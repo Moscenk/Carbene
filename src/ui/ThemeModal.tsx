@@ -1,0 +1,179 @@
+import React from 'react';
+import { Check, Palette, RotateCcw, X } from 'lucide-react';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import {
+  DEFAULT_THEME_ID,
+  THEME_PRESETS,
+  type CustomThemeColors,
+} from '../theme/themes';
+
+const CUSTOM_FIELDS: Array<{ key: keyof CustomThemeColors; label: string; hint: string }> = [
+  { key: 'canvasBg', label: '无限画布底色', hint: '背景与网格区' },
+  { key: 'surface', label: '卡片与工具栏底色', hint: '节点卡片、顶栏与抽屉' },
+  { key: 'ink', label: '主文字与键线墨色', hint: '骨架线条与正文' },
+  { key: 'border', label: '边框与分割线', hint: '1px 细线层级' },
+  { key: 'accent', label: '强调色 / 弯箭头', hint: '选中态、箭头与徽章' },
+  { key: 'viewer3dBg', label: '3D 视窗背景色', hint: '右侧 3Dmol 画布底色' },
+];
+
+export const ThemeModal: React.FC = () => {
+  const open = useWorkspaceStore((s) => s.showThemeModal);
+  const setOpen = useWorkspaceStore((s) => s.setShowThemeModal);
+  const themeId = useWorkspaceStore((s) => s.themeId);
+  const customColors = useWorkspaceStore((s) => s.customColors);
+  const setThemePreset = useWorkspaceStore((s) => s.setThemePreset);
+  const updateCustomColor = useWorkspaceStore((s) => s.updateCustomColor);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+      onClick={() => setOpen(false)}
+    >
+      <div
+        className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Palette className="w-4 h-4 text-sky-400" />
+            <span className="text-sm font-semibold text-slate-100">
+              外观主题与自定义配色
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 overflow-y-auto space-y-5">
+          {/* 内置预设方案 */}
+          <section>
+            <div className="text-xs font-semibold text-slate-200 mb-2.5">
+              内置配色预设（点击即时生效）
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {THEME_PRESETS.map((preset) => {
+                const active = themeId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setThemePreset(preset.id)}
+                    className={`text-left rounded-lg p-2.5 border transition-all ${
+                      active
+                        ? 'border-sky-400 ring-2 ring-sky-500/25 bg-slate-950/60'
+                        : 'border-slate-800 hover:border-slate-600 bg-slate-950/30'
+                    }`}
+                  >
+                    {/* 色卡预览条 */}
+                    <div
+                      className="h-10 rounded-md border mb-2 p-1.5 flex items-center justify-between"
+                      style={{
+                        backgroundColor: preset.canvasBg,
+                        borderColor: preset.border,
+                      }}
+                    >
+                      <div
+                        className="h-full w-14 rounded border flex items-center justify-center text-[10px] font-bold font-mono"
+                        style={{
+                          backgroundColor: preset.surface,
+                          borderColor: preset.border,
+                          color: preset.ink,
+                        }}
+                      >
+                        Cb
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border"
+                          style={{ backgroundColor: preset.ink, borderColor: preset.border }}
+                        />
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border"
+                          style={{ backgroundColor: preset.accent, borderColor: preset.border }}
+                        />
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border"
+                          style={{ backgroundColor: preset.viewer3dBg, borderColor: preset.border }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-semibold text-slate-100">{preset.name}</span>
+                      {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+                    </div>
+                    <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+                      {preset.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 自定义配色编辑器 */}
+          <section className="pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between mb-2.5">
+              <div>
+                <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  自定义配色方案
+                  {themeId === 'custom' && (
+                    <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px]">
+                      当前使用中
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  任意调节以下 6 项核心色值，实时应用并自动持久化到本地
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setThemePreset(DEFAULT_THEME_ID)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              >
+                <RotateCcw className="w-3 h-3" />
+                恢复电纸书默认
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {CUSTOM_FIELDS.map((field) => {
+                const value = customColors[field.key];
+                return (
+                  <label
+                    key={field.key}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 cursor-pointer hover:border-slate-600"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-slate-100">{field.label}</div>
+                      <div className="text-[10px] text-slate-400">{field.hint}</div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono text-[11px] text-slate-300 uppercase">
+                        {value}
+                      </span>
+                      <input
+                        type="color"
+                        value={value}
+                        onChange={(e) => updateCustomColor(field.key, e.target.value)}
+                        className="w-7 h-7 rounded cursor-pointer border border-slate-700 bg-transparent p-0"
+                      />
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+};

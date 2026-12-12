@@ -1,0 +1,315 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Command, Search, X } from 'lucide-react';
+import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+
+interface PaletteAction {
+  id: string;
+  category: string;
+  label: string;
+  keywords: string;
+  run: () => void;
+}
+
+export const CommandPalette: React.FC = () => {
+  const open = useWorkspaceStore((s) => s.commandPaletteOpen);
+  const setOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
+
+  const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
+  const openNodeEditor = useWorkspaceStore((s) => s.openNodeEditor);
+  const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
+  const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
+  const loadMechanismPreset = useWorkspaceStore((s) => s.loadMechanismPreset);
+  const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
+  const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
+  const toggleHbdHbaBadges = useWorkspaceStore((s) => s.toggleHbdHbaBadges);
+  const toggleAtomIds = useWorkspaceStore((s) => s.toggleAtomIds);
+  const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
+  const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
+  const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
+  const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
+  const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
+  const setThemePreset = useWorkspaceStore((s) => s.setThemePreset);
+  const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
+  const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
+  const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
+
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpen(!open);
+      } else if (e.key === 'Escape' && open) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, setOpen]);
+
+  const actions = useMemo<PaletteAction[]>(() => {
+    const base: PaletteAction[] = [
+      {
+        id: 'toggle-view',
+        category: '画布与编辑',
+        label: editingNodeId ? '返回无限合成画布总览' : '进入当前选中节点的 2D 分子编辑器',
+        keywords: 'canvas editor 2d 返回 画布 编辑',
+        run: () => (editingNodeId ? closeNodeEditor() : openNodeEditor(activeNodeId)),
+      },
+      {
+        id: 'new-node',
+        category: '画布与编辑',
+        label: '新建空白分子节点',
+        keywords: 'new node blank 新建 节点',
+        run: () => addBlankNode(),
+      },
+      {
+        id: 'save-sqlite',
+        category: '文件与项目',
+        label: '保存当前多步合成路线到 SQLite 项目库 (.chemdoc)',
+        keywords: 'save sqlite chemdoc 保存 项目',
+        run: () => void saveCurrentProject(),
+      },
+      {
+        id: 'open-theme',
+        category: '外观与配色',
+        label: '打开外观主题与自定义配色（电纸书 / 纯黑白灰 / 暗夜 / 自定义）',
+        keywords: 'theme color palette epaper dark mono 主题 配色 电纸书 黑白灰 暗夜',
+        run: () => setShowThemeModal(true),
+      },
+      {
+        id: 'theme-epaper',
+        category: '外观与配色',
+        label: '切换主题：电纸书暖纸（默认）',
+        keywords: 'epaper warm paper 电纸书 暖纸',
+        run: () => setThemePreset('epaper-warm'),
+      },
+      {
+        id: 'theme-mono',
+        category: '外观与配色',
+        label: '切换主题：纯黑白灰高对比',
+        keywords: 'mono black white high contrast 纯黑白灰 高对比',
+        run: () => setThemePreset('mono-high-contrast'),
+      },
+      {
+        id: 'theme-dark',
+        category: '外观与配色',
+        label: '切换主题：经典暗夜模式',
+        keywords: 'dark night 暗夜 深色',
+        run: () => setThemePreset('dark-slate'),
+      },
+      {
+        id: 'open-export',
+        category: '科研导出与引擎',
+        label: '打开 ACS SVG / Smart-PNG / LaTeX chemfig 导出与本地引擎体检',
+        keywords: 'export svg png chemfig latex acs xtb obabel 导出 引擎',
+        run: () => setShowExportModal(true),
+      },
+      {
+        id: 'xtb-refine',
+        category: 'L3 量子化学计算',
+        label: '运行 GFN2-xTB 真实 3D 构象优化与福井指数计算',
+        keywords: 'xtb gfn2 fukui quantum 3d 优化 量化',
+        run: () => void triggerXtbRefine(),
+      },
+      {
+        id: 'toggle-3d',
+        category: '工作区抽屉',
+        label: '展开 / 折叠右侧 3D 实时构象视窗',
+        keywords: '3d 3dmol conformer drawer 抽屉',
+        run: toggle3DDrawer,
+      },
+      {
+        id: 'toggle-batch',
+        category: '工作区抽屉',
+        label: '展开 / 折叠底部多分子 SDF 高通量筛选表',
+        keywords: 'sdf batch lipinski table 批量 筛选',
+        run: toggleBatchDrawer,
+      },
+      {
+        id: 'toggle-copilot',
+        category: '工作区抽屉',
+        label: '展开 / 折叠确定性查库与 AI 化学副驾驶',
+        keywords: 'ai copilot opsin pubchem 查库 副驾驶',
+        run: toggleCopilotDrawer,
+      },
+      {
+        id: 'heatmap-gasteiger',
+        category: '原子叠层',
+        label: '开启 Gasteiger 部分电荷热图',
+        keywords: 'gasteiger charge heatmap 电荷 热图',
+        run: () => setHeatmapMode('gasteiger'),
+      },
+      {
+        id: 'heatmap-fukui-nuc',
+        category: '原子叠层',
+        label: '开启 Fukui f⁻ 亲核反应位点热图',
+        keywords: 'fukui nuc 亲核 热图',
+        run: () => setHeatmapMode('fukui-nuc'),
+      },
+      {
+        id: 'heatmap-fukui-elec',
+        category: '原子叠层',
+        label: '开启 Fukui f⁺ 亲电反应位点热图',
+        keywords: 'fukui elec 亲电 热图',
+        run: () => setHeatmapMode('fukui-elec'),
+      },
+      {
+        id: 'heatmap-off',
+        category: '原子叠层',
+        label: '关闭原子热图叠层',
+        keywords: 'heatmap off 关闭 热图',
+        run: () => setHeatmapMode('none'),
+      },
+      {
+        id: 'toggle-lp',
+        category: '原子叠层',
+        label: '切换孤对电子显示',
+        keywords: 'lone pair 孤对电子',
+        run: toggleLonePairs,
+      },
+      {
+        id: 'toggle-hbd',
+        category: '原子叠层',
+        label: '切换氢键给体/受体 (HBD/HBA) 徽章',
+        keywords: 'hbd hba hydrogen bond 氢键',
+        run: toggleHbdHbaBadges,
+      },
+      {
+        id: 'toggle-atom-ids',
+        category: '原子叠层',
+        label: '切换原子编号显示',
+        keywords: 'atom id number 编号',
+        run: toggleAtomIds,
+      },
+      {
+        id: 'lookup-caffeine',
+        category: '快捷查库导入',
+        label: '导入示例分子：咖啡因 (Caffeine)',
+        keywords: 'caffeine 咖啡因',
+        run: () => void importByNameOrSmiles('咖啡因'),
+      },
+      {
+        id: 'lookup-aspirin',
+        category: '快捷查库导入',
+        label: '导入示例分子：阿司匹林 (Aspirin)',
+        keywords: 'aspirin 阿司匹林',
+        run: () => void importByNameOrSmiles('阿司匹林'),
+      },
+    ];
+
+    const presetActions: PaletteAction[] = MECHANISM_PRESETS.map((preset) => ({
+      id: `preset-${preset.id}`,
+      category: '弯箭头机理预设（进入 2D 编辑器）',
+      label: `加载机理：${preset.name}`,
+      keywords: `${preset.name} ${preset.subtitle} mechanism preset 机理 弯箭头`,
+      run: () => {
+        loadMechanismPreset(preset.id, true);
+        openNodeEditor(useWorkspaceStore.getState().activeNodeId, true);
+      },
+    }));
+
+    return [...base, ...presetActions];
+  }, [
+    activeNodeId,
+    addBlankNode,
+    closeNodeEditor,
+    editingNodeId,
+    importByNameOrSmiles,
+    loadMechanismPreset,
+    openNodeEditor,
+    saveCurrentProject,
+    setHeatmapMode,
+    setShowExportModal,
+    setShowThemeModal,
+    setThemePreset,
+    toggle3DDrawer,
+    toggleAtomIds,
+    toggleBatchDrawer,
+    toggleCopilotDrawer,
+    toggleHbdHbaBadges,
+    toggleLonePairs,
+    triggerXtbRefine,
+  ]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return actions;
+    return actions.filter(
+      (a) =>
+        a.label.toLowerCase().includes(q) ||
+        a.category.toLowerCase().includes(q) ||
+        a.keywords.toLowerCase().includes(q),
+    );
+  }, [actions, query]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-start justify-center pt-20 p-4"
+      onClick={() => setOpen(false)}
+    >
+      <div
+        className="w-full max-w-xl bg-slate-900 border border-slate-700 rounded-xl shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-slate-800">
+          <Search className="w-4 h-4 text-sky-400" />
+          <input
+            autoFocus
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="输入命令直达任何功能（如：导出 chemfig、xTB、咖啡因、Diels-Alder、氢键）..."
+            className="flex-1 bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="p-1 rounded text-slate-400 hover:text-slate-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="max-h-96 overflow-y-auto p-2 space-y-1">
+          {filtered.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-500">
+              未找到匹配命令。按 Esc 关闭，或直接在顶部查库栏输入分子名称/SMILES。
+            </div>
+          ) : (
+            filtered.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => {
+                  a.run();
+                  setOpen(false);
+                  setQuery('');
+                }}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 flex items-center justify-between gap-2 transition-colors"
+              >
+                <span className="text-xs text-slate-100">{a.label}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 shrink-0">
+                  {a.category}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="px-3.5 py-2 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between text-[10px] text-slate-500">
+          <span className="inline-flex items-center gap-1">
+            <Command className="w-3 h-3" />
+            统一工作区 · 无模式隔离 · 所有功能全局直达
+          </span>
+          <span>Esc 关闭</span>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,1045 @@
+import { create } from 'zustand';
+import {
+  exportV2000Molfile,
+  extractSmartSvgMetadata,
+  extractSmartPngLocal,
+  recomputeStoichDagLocal,
+} from '../kernel/dagAndExport';
+import {
+  analyzeGraph,
+  cancelL3Compute,
+  dbSaveProject,
+  getEngineCapabilities,
+  parseMolfileV2000,
+  parseSdfBatch,
+  recomputeCanvasDag,
+  runCurvedArrows,
+  runXtbRefine,
+} from '../kernel/kernelBridge';
+import { analyzeGraphLocal, applyCurvedArrowsLocal, cloneGraph, computeSummary } from '../kernel/localKernel';
+import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
+import type {
+  BondStereo,
+  CanvasDocument,
+  CanvasNode,
+  ChemGraph,
+  CurvedArrowOp,
+  EngineCapabilities,
+  SdfBatchRow,
+} from '../kernel/types';
+import { lookupStructureByName } from '../services/lookupService';
+import {
+  applyThemeToDocument,
+  loadPersistedTheme,
+  resolveTheme,
+  savePersistedTheme,
+  THEME_PRESETS,
+  type CustomThemeColors,
+} from '../theme/themes';
+import { clean2DGraphWorker, molfileTo3DSdfWorker, smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
+
+export type EditorTool =
+  | 'bond'
+  | 'arrow2'
+  | 'arrow1'
+  | 'benzene'
+  | 'cyclohexane'
+  | 'cyclopentane'
+  | 'wedge'
+  | 'dash'
+  | 'erase';
+
+export type HeatmapMode = 'none' | 'gasteiger' | 'fukui-nuc' | 'fukui-elec';
+export type RenderStyle3D = 'ball-stick' | 'sphere' | 'stick';
+export type SurfaceMode3D = 'none' | 'vdw' | 'esp';
+
+function buildInitialThreeStepDoc(): CanvasDocument {
+  const malonic = MECHANISM_PRESETS[0].graph;
+  const ester = MECHANISM_PRESETS[1].graph;
+  const daPreset = MECHANISM_PRESETS[2];
+  const daProduct = applyCurvedArrowsLocal(daPreset.graph, daPreset.suggestedArrows).product;
+
+  // 构造一条开箱可玩的 3 步串联合成路线演示文档
+  const n1: CanvasNode = {
+    id: 'node-1',
+    title: '步骤 1 起始原料（乙酸甲酯体系）',
+    x: 60,
+    y: 120,
+    graph: cloneGraph(ester),
+    notes: '修改投料克数观察整条合成路线实时级联重算',
+  };
+  const n2: CanvasNode = {
+    id: 'node-2',
+    title: '步骤 2 中间体（丙二酸环化模型）',
+    x: 490,
+    y: 120,
+    graph: cloneGraph(malonic),
+    notes: '双击进入自研 2D 编辑器体验六元环协同弯箭头脱羧',
+  };
+  const n3: CanvasNode = {
+    id: 'node-3',
+    title: '步骤 3 目标产物（环己烯 · Diels-Alder 产物）',
+    x: 920,
+    y: 120,
+    graph: cloneGraph(daProduct),
+    notes: '由 Diels-Alder [4+2] 协同环加成生成闭合环己烯，理论产量由前两步收率自动级联计算',
+  };
+
+  const raw: CanvasDocument = {
+    id: 'carbene-route-1',
+    title: '默认多步合成工作台',
+    nodes: [n1, n2, n3],
+    edges: [
+      {
+        id: 'edge-1',
+        reactants: [
+          {
+            node_id: 'node-1',
+            coeff: 1,
+            equiv: 1,
+            mass_g: 10.0,
+            moles_mmol: 0,
+            is_limiting: true,
+          },
+        ],
+        products: [
+          {
+            node_id: 'node-2',
+            coeff: 1,
+            equiv: 1,
+            mass_g: null,
+            moles_mmol: 0,
+            is_limiting: false,
+          },
+        ],
+        yield_percent: 85,
+        reagents_text: 'NaOH / H₂O, rt',
+        mechanism_arrows: [],
+      },
+      {
+        id: 'edge-2',
+        reactants: [
+          {
+            node_id: 'node-2',
+            coeff: 1,
+            equiv: 1,
+            mass_g: null,
+            moles_mmol: 0,
+            is_limiting: true,
+          },
+        ],
+        products: [
+          {
+            node_id: 'node-3',
+            coeff: 1,
+            equiv: 1,
+            mass_g: null,
+            moles_mmol: 0,
+            is_limiting: false,
+          },
+        ],
+        yield_percent: 78,
+        reagents_text: 'Δ 140 °C, 甲苯',
+        mechanism_arrows: [],
+      },
+    ],
+  };
+
+  return recomputeStoichDagLocal(raw);
+}
+
+export interface WorkspaceState {
+  doc: CanvasDocument;
+  activeNodeId: string;
+  editingNodeId: string | null; // null = 无限画布总览；非 null = 共享 2D 分子编辑态
+  undoStack: CanvasDocument[];
+  redoStack: CanvasDocument[];
+
+  // 共享 2D 编辑器状态
+  activeTool: EditorTool;
+  activeElement: number;
+  draftArrows: CurvedArrowOp[];
+  mechanismError: string | null;
+
+  // 视觉叠层与可折叠抽屉（统一工作区，永不锁死功能）
+  showLonePairs: boolean;
+  heatmapMode: HeatmapMode;
+  showHbdHbaBadges: boolean;
+  showAtomIds: boolean;
+  show3DDrawer: boolean;
+  showCopilotDrawer: boolean;
+  showBatchDrawer: boolean;
+  showExportModal: boolean;
+  showThemeModal: boolean;
+  commandPaletteOpen: boolean;
+  themeId: string;
+  customColors: CustomThemeColors;
+
+  // 3D 与 L3 xTB 状态
+  active3DSdf: string;
+  active3DSource: 'MMFF94s' | 'GFN2-xTB' | null;
+  active3DError: string | null;
+  showBondLengths3D: boolean;
+  is3DLoading: boolean;
+  isXtbRunning: boolean;
+  renderStyle3D: RenderStyle3D;
+  surfaceMode3D: SurfaceMode3D;
+  showHydrogens3D: boolean;
+  xtbCustomPath: string;
+  obabelCustomPath: string;
+  capabilities: EngineCapabilities | null;
+
+  // 批量多分子 SDF 筛选表
+  batchRows: SdfBatchRow[];
+  batchSourceName: string;
+
+  statusMessage: string;
+
+  // Actions
+  refreshCapabilities: () => Promise<void>;
+  setXtbCustomPath: (p: string) => void;
+  setObabelCustomPath: (p: string) => void;
+  selectNode: (nodeId: string) => void;
+  openNodeEditor: (nodeId: string, preserveDraftArrows?: boolean) => void;
+  closeNodeEditor: () => void;
+  moveNode: (nodeId: string, x: number, y: number) => void;
+  addBlankNode: (x?: number, y?: number, title?: string) => void;
+  deleteNode: (nodeId: string) => Promise<void>;
+  connectNodesWithReaction: (fromNodeId: string, toNodeId: string) => Promise<void>;
+  updateEdgeYield: (edgeId: string, yieldPercent: number) => Promise<void>;
+  updateEdgeReactantMass: (edgeId: string, nodeId: string, massG: number) => Promise<void>;
+  updateEdgeReagents: (edgeId: string, text: string) => void;
+
+  // 2D 编辑动作（针对当前 activeNodeId）
+  setActiveTool: (tool: EditorTool) => void;
+  setActiveElement: (atomicNum: number) => void;
+  commitActiveGraphEdit: (mutator: (draft: ChemGraph) => void, label?: string) => Promise<void>;
+  cycleBondOrder: (bondId: number) => Promise<void>;
+  setBondStereo: (bondId: number, stereo: BondStereo) => Promise<void>;
+  setAtomElement: (atomId: number, atomicNum: number) => Promise<void>;
+  adjustAtomCharge: (atomId: number, delta: number) => Promise<void>;
+  deleteAtom: (atomId: number) => Promise<void>;
+  deleteBond: (bondId: number) => Promise<void>;
+  cleanActive2DLayout: () => Promise<void>;
+
+  // 弯箭头草稿与生长新节点
+  addDraftArrow: (op: CurvedArrowOp) => void;
+  removeLastDraftArrow: () => void;
+  clearDraftArrows: () => void;
+  submitDraftArrows: () => Promise<void>;
+  loadMechanismPreset: (presetId: string, withArrows?: boolean) => void;
+
+  // 叠层、3D 与抽屉开关
+  toggleLonePairs: () => void;
+  setHeatmapMode: (mode: HeatmapMode) => void;
+  toggleHbdHbaBadges: () => void;
+  toggleAtomIds: () => void;
+  toggle3DDrawer: () => void;
+  toggleCopilotDrawer: () => void;
+  toggleBatchDrawer: () => void;
+  setShowExportModal: (open: boolean) => void;
+  setShowThemeModal: (open: boolean) => void;
+  setThemePreset: (themeId: string) => void;
+  updateCustomColor: (key: keyof CustomThemeColors, hex: string) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+  setRenderStyle3D: (style: RenderStyle3D) => void;
+  setSurfaceMode3D: (mode: SurfaceMode3D) => void;
+  toggleHydrogens3D: () => void;
+  toggleBondLengths3D: () => void;
+
+  // 3D L0 Worker & L3 xTB 调度
+  refreshActive3D: () => Promise<void>;
+  triggerXtbRefine: () => Promise<void>;
+
+  // 确定性查库、导入导出与项目存取
+  importByNameOrSmiles: (query: string) => Promise<void>;
+  importGraphAsNewNode: (title: string, graph: ChemGraph, sourceLabel?: string) => Promise<void>;
+  importRawFile: (fileName: string, ext: string, text: string | null, binary?: Uint8Array) => Promise<void>;
+  saveCurrentProject: () => Promise<void>;
+  loadProjectDocument: (doc: CanvasDocument) => void;
+  undo: () => void;
+  redo: () => void;
+}
+
+const initialDoc = buildInitialThreeStepDoc();
+const initialThemePersisted = loadPersistedTheme();
+applyThemeToDocument(resolveTheme(initialThemePersisted.themeId, initialThemePersisted.customColors));
+let latest3DJobId = 0;
+
+export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
+  doc: initialDoc,
+  activeNodeId: initialDoc.nodes[0].id,
+  editingNodeId: null,
+  undoStack: [],
+  redoStack: [],
+
+  activeTool: 'bond',
+  activeElement: 6,
+  draftArrows: [],
+  mechanismError: null,
+
+  showLonePairs: true,
+  heatmapMode: 'none',
+  showHbdHbaBadges: true,
+  showAtomIds: false,
+  show3DDrawer: true,
+  showCopilotDrawer: false,
+  showBatchDrawer: false,
+  showExportModal: false,
+  showThemeModal: false,
+  commandPaletteOpen: false,
+  themeId: initialThemePersisted.themeId,
+  customColors: initialThemePersisted.customColors,
+
+  active3DSdf: '',
+  active3DSource: null,
+  active3DError: null,
+  showBondLengths3D: false,
+  is3DLoading: false,
+  isXtbRunning: false,
+  renderStyle3D: 'ball-stick',
+  surfaceMode3D: 'none',
+  showHydrogens3D: true,
+  xtbCustomPath: '',
+  obabelCustomPath: '',
+  capabilities: null,
+
+  batchRows: [],
+  batchSourceName: '',
+
+  statusMessage: '统一工作区就绪：双击任意分子卡片进入 2D/弯箭头编辑，或在底部实时调整投料与收率',
+
+  refreshCapabilities: async () => {
+    const { xtbCustomPath, obabelCustomPath } = get();
+    const caps = await getEngineCapabilities(xtbCustomPath, obabelCustomPath);
+    set({ capabilities: caps });
+  },
+
+  setXtbCustomPath: (p) => set({ xtbCustomPath: p }),
+  setObabelCustomPath: (p) => set({ obabelCustomPath: p }),
+
+  selectNode: (nodeId) => {
+    if (get().activeNodeId === nodeId) return;
+    set({ activeNodeId: nodeId, draftArrows: [], mechanismError: null });
+    void get().refreshActive3D();
+  },
+
+  openNodeEditor: (nodeId, preserveDraftArrows = false) => {
+    set((s) => ({
+      activeNodeId: nodeId,
+      editingNodeId: nodeId,
+      draftArrows: preserveDraftArrows ? s.draftArrows : [],
+      mechanismError: null,
+      statusMessage: preserveDraftArrows && s.draftArrows.length > 0
+        ? `已进入 2D 编辑器并保留 ${s.draftArrows.length} 根预置弯箭头，按 Enter 立即推演`
+        : '已进入共享 2D 分子编辑器（支持 30° 吸附绘键与协同弯箭头推演）',
+    }));
+    void get().refreshActive3D();
+  },
+
+  closeNodeEditor: () => {
+    set({
+      editingNodeId: null,
+      draftArrows: [],
+      mechanismError: null,
+      statusMessage: '已返回可计算无限合成画布',
+    });
+  },
+
+  moveNode: (nodeId, x, y) => {
+    set((s) => ({
+      doc: {
+        ...s.doc,
+        nodes: s.doc.nodes.map((n) => (n.id === nodeId ? { ...n, x, y } : n)),
+      },
+    }));
+  },
+
+  addBlankNode: (x, y, title) => {
+    const { doc } = get();
+    const id = `node-${Date.now()}`;
+    const offsetX = x ?? 120 + (doc.nodes.length % 4) * 320;
+    const offsetY = y ?? 120 + Math.floor(doc.nodes.length / 4) * 240;
+    const newNode: CanvasNode = {
+      id,
+      title: title || `新分子 #${doc.nodes.length + 1}`,
+      x: offsetX,
+      y: offsetY,
+      graph: {
+        id,
+        revision: 1,
+        atoms: [],
+        bonds: [],
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      },
+      notes: '',
+    };
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
+      activeNodeId: id,
+      editingNodeId: id,
+      statusMessage: `已新建分子节点「${newNode.title}」`,
+    }));
+  },
+
+  deleteNode: async (nodeId) => {
+    const { doc, activeNodeId, editingNodeId } = get();
+    if (doc.nodes.length <= 1) {
+      set({ statusMessage: '画布至少保留 1 个分子节点' });
+      return;
+    }
+    const nextNodes = doc.nodes.filter((n) => n.id !== nodeId);
+    const nextEdges = doc.edges.filter(
+      (e) =>
+        !e.reactants.some((r) => r.node_id === nodeId) &&
+        !e.products.some((p) => p.node_id === nodeId)
+    );
+    const updated = await recomputeCanvasDag({ ...doc, nodes: nextNodes, edges: nextEdges });
+    const nextActive = activeNodeId === nodeId ? nextNodes[0].id : activeNodeId;
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: updated,
+      activeNodeId: nextActive,
+      editingNodeId: editingNodeId === nodeId ? null : editingNodeId,
+      statusMessage: '已删除节点并刷新合成路线当量',
+    }));
+  },
+
+  connectNodesWithReaction: async (fromNodeId, toNodeId) => {
+    if (fromNodeId === toNodeId) return;
+    const { doc } = get();
+    const edgeId = `edge-${Date.now()}`;
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      edges: [
+        ...doc.edges,
+        {
+          id: edgeId,
+          reactants: [
+            {
+              node_id: fromNodeId,
+              coeff: 1,
+              equiv: 1,
+              mass_g: 5.0,
+              moles_mmol: 0,
+              is_limiting: true,
+            },
+          ],
+          products: [
+            {
+              node_id: toNodeId,
+              coeff: 1,
+              equiv: 1,
+              mass_g: null,
+              moles_mmol: 0,
+              is_limiting: false,
+            },
+          ],
+          yield_percent: 80,
+          reagents_text: '反应条件',
+          mechanism_arrows: [],
+        },
+      ],
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      statusMessage: '已建立反应连线并自动计算投料当量',
+    }));
+  },
+
+  updateEdgeYield: async (edgeId, yieldPercent) => {
+    const { doc } = get();
+    const clamped = Math.max(0, Math.min(100, yieldPercent));
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      edges: doc.edges.map((e) => (e.id === edgeId ? { ...e, yield_percent: clamped } : e)),
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set({
+      doc: recomputed,
+      statusMessage: `已更新单步收率为 ${clamped}%，整条合成路线已级联重算`,
+    });
+  },
+
+  updateEdgeReactantMass: async (edgeId, nodeId, massG) => {
+    const { doc } = get();
+    const safeMass = Math.max(0.001, massG);
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      edges: doc.edges.map((e) =>
+        e.id === edgeId
+          ? {
+              ...e,
+              reactants: e.reactants.map((r) =>
+                r.node_id === nodeId ? { ...r, mass_g: safeMass } : r
+              ),
+            }
+          : e
+      ),
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set({
+      doc: recomputed,
+      statusMessage: `已更新起始投料为 ${safeMass} g，下游所有步骤已毫秒级联重算`,
+    });
+  },
+
+  updateEdgeReagents: (edgeId, text) => {
+    set((s) => ({
+      doc: {
+        ...s.doc,
+        edges: s.doc.edges.map((e) => (e.id === edgeId ? { ...e, reagents_text: text } : e)),
+      },
+    }));
+  },
+
+  setActiveTool: (tool) => set({ activeTool: tool }),
+  setActiveElement: (atomicNum) => set({ activeElement: atomicNum }),
+
+  commitActiveGraphEdit: async (mutator, label) => {
+    const { doc, activeNodeId } = get();
+    const targetNode = doc.nodes.find((n) => n.id === activeNodeId);
+    if (!targetNode) return;
+
+    void cancelL3Compute();
+    const nextGraph = cloneGraph(targetNode.graph);
+    mutator(nextGraph);
+    nextGraph.revision += 1;
+
+    const analyzed = await analyzeGraph(nextGraph, true);
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      nodes: doc.nodes.map((n) =>
+        n.id === activeNodeId ? { ...n, graph: analyzed.graph } : n
+      ),
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      draftArrows: [],
+      mechanismError: null,
+      statusMessage: label || '结构已更新（L1 描述符与 DAG 当量已实时刷新）',
+    }));
+    void get().refreshActive3D();
+  },
+
+  cycleBondOrder: async (bondId) => {
+    await get().commitActiveGraphEdit((draft) => {
+      const b = draft.bonds.find((x) => x.id === bondId);
+      if (b) b.order = b.order >= 3 ? 1 : b.order + 1;
+    }, '已切换化学键级');
+  },
+
+  setBondStereo: async (bondId, stereo) => {
+    await get().commitActiveGraphEdit((draft) => {
+      const b = draft.bonds.find((x) => x.id === bondId);
+      if (b) b.stereo = b.stereo === stereo ? 'None' : stereo;
+    }, '已切换立体键型');
+  },
+
+  setAtomElement: async (atomId, atomicNum) => {
+    await get().commitActiveGraphEdit((draft) => {
+      const a = draft.atoms.find((x) => x.id === atomId);
+      if (a) a.atomic_num = atomicNum;
+    }, '已修改原子元素');
+  },
+
+  adjustAtomCharge: async (atomId, delta) => {
+    await get().commitActiveGraphEdit((draft) => {
+      const a = draft.atoms.find((x) => x.id === atomId);
+      if (a) a.formal_charge = Math.max(-4, Math.min(4, a.formal_charge + delta));
+    }, '已调整形式电荷');
+  },
+
+  deleteAtom: async (atomId) => {
+    await get().commitActiveGraphEdit((draft) => {
+      draft.atoms = draft.atoms.filter((a) => a.id !== atomId);
+      draft.bonds = draft.bonds.filter((b) => b.from !== atomId && b.to !== atomId);
+    }, '已删除原子');
+  },
+
+  deleteBond: async (bondId) => {
+    await get().commitActiveGraphEdit((draft) => {
+      draft.bonds = draft.bonds.filter((b) => b.id !== bondId);
+    }, '已删除化学键');
+  },
+
+  cleanActive2DLayout: async () => {
+    const { doc, activeNodeId } = get();
+    const node = doc.nodes.find((n) => n.id === activeNodeId);
+    if (!node || node.graph.atoms.length === 0) return;
+    try {
+      const cleaned = await clean2DGraphWorker(node.graph);
+      await get().commitActiveGraphEdit((draft) => {
+        draft.atoms.forEach((a) => {
+          if (cleaned[a.id]) {
+            a.pos_2d = cleaned[a.id];
+          }
+        });
+      }, '已按标准键长 (72 px) 与标准键角重排 2D 示意图');
+    } catch (err: unknown) {
+      set({
+        statusMessage: `2D 规范重排失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  },
+
+  addDraftArrow: (op) =>
+    set((s) => ({
+      draftArrows: [...s.draftArrows, op],
+      mechanismError: null,
+      statusMessage: `草稿态已添加 ${s.draftArrows.length + 1} 根弯箭头，按 Enter 推演并在画布右侧生长产物节点`,
+    })),
+
+  removeLastDraftArrow: () =>
+    set((s) => ({ draftArrows: s.draftArrows.slice(0, -1), mechanismError: null })),
+
+  clearDraftArrows: () =>
+    set({ draftArrows: [], mechanismError: null, statusMessage: '已清空弯箭头草稿' }),
+
+  submitDraftArrows: async () => {
+    const { doc, activeNodeId, draftArrows } = get();
+    const srcNode = doc.nodes.find((n) => n.id === activeNodeId);
+    if (!srcNode || draftArrows.length === 0) return;
+
+    try {
+      const t0 = performance.now();
+      const res = await runCurvedArrows(srcNode.graph, draftArrows);
+
+      // 结算后自动按化学绘图规范重排 2D 骨架坐标（统一 72 px 键长与 120°/180° 标准键角，如 CO₂ 自动拉直）
+      const productGraph = cloneGraph(res.product);
+      try {
+        const cleaned = await clean2DGraphWorker(productGraph);
+        productGraph.atoms.forEach((a) => {
+          if (cleaned[a.id]) {
+            a.pos_2d = cleaned[a.id];
+            a.pos_3d = null;
+          }
+        });
+      } catch {
+        // 极端拓扑无法自动规整时保留原坐标
+      }
+      const elapsed = (performance.now() - t0).toFixed(2);
+
+      // 自动在无限画布右侧生长新产物节点 + 机理反应边！
+      const prodNodeId = `node-${Date.now()}`;
+      const prodNode: CanvasNode = {
+        id: prodNodeId,
+        title: `推演产物 (${res.summary.formula})`,
+        x: srcNode.x + 360,
+        y: srcNode.y + 30,
+        graph: { ...productGraph, id: prodNodeId },
+        notes: `由「${srcNode.title}」经 ${draftArrows.length} 根弯箭头推演生成（转移 ${res.total_electrons_moved}e，已自动 2D 规范重排）`,
+      };
+
+      const nextDoc: CanvasDocument = {
+        ...doc,
+        nodes: [...doc.nodes, prodNode],
+        edges: [
+          ...doc.edges,
+          {
+            id: `edge-${Date.now()}`,
+            reactants: [
+              {
+                node_id: srcNode.id,
+                coeff: 1,
+                equiv: 1,
+                mass_g: 5.0,
+                moles_mmol: 0,
+                is_limiting: true,
+              },
+            ],
+            products: [
+              {
+                node_id: prodNodeId,
+                coeff: 1,
+                equiv: 1,
+                mass_g: null,
+                moles_mmol: 0,
+                is_limiting: false,
+              },
+            ],
+            yield_percent: 90,
+            reagents_text: `弯箭头机理 (${res.total_electrons_moved}e)`,
+            mechanism_arrows: [...draftArrows],
+          },
+        ],
+      };
+
+      const recomputed = await recomputeCanvasDag(nextDoc);
+      set((s) => ({
+        undoStack: [...s.undoStack.slice(-29), s.doc],
+        redoStack: [],
+        doc: recomputed,
+        activeNodeId: prodNodeId,
+        editingNodeId: null, // 回到无限画布直观看到左侧反应物 -> 右侧生长出的产物节点与反应边！
+        draftArrows: [],
+        mechanismError: null,
+        statusMessage: `BE 矩阵推演完成（${elapsed} ms）：已在画布右侧自动生长产物节点「${prodNode.title}」（断键 ${res.bonds_broken}，成键 ${res.bonds_formed}）`,
+      }));
+      void get().refreshActive3D();
+    } catch (err: unknown) {
+      set({
+        mechanismError: err instanceof Error ? err.message : String(err),
+        statusMessage: '弯箭头推演未通过电子守恒或八隅体校验',
+      });
+    }
+  },
+
+  loadMechanismPreset: (presetId, withArrows = true) => {
+    const preset = MECHANISM_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const { doc, activeNodeId } = get();
+    const analyzed = analyzeGraphLocal(preset.graph, true);
+    const nextDoc = recomputeStoichDagLocal({
+      ...doc,
+      nodes: doc.nodes.map((n) =>
+        n.id === activeNodeId
+          ? { ...n, title: preset.name, graph: analyzed.graph, notes: preset.subtitle }
+          : n
+      ),
+    });
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: nextDoc,
+      editingNodeId: activeNodeId,
+      draftArrows: withArrows ? [...preset.suggestedArrows] : [],
+      activeTool: withArrows && preset.suggestedArrows.length > 0 ? 'arrow2' : 'bond',
+      mechanismError: null,
+      statusMessage: `已加载机理模板「${preset.name}」— ${preset.hint}`,
+    }));
+    void get().refreshActive3D();
+  },
+
+  toggleLonePairs: () => set((s) => ({ showLonePairs: !s.showLonePairs })),
+  setHeatmapMode: (mode) => set({ heatmapMode: mode }),
+  toggleHbdHbaBadges: () => set((s) => ({ showHbdHbaBadges: !s.showHbdHbaBadges })),
+  toggleAtomIds: () => set((s) => ({ showAtomIds: !s.showAtomIds })),
+  toggle3DDrawer: () => set((s) => ({ show3DDrawer: !s.show3DDrawer })),
+  toggleCopilotDrawer: () => set((s) => ({ showCopilotDrawer: !s.showCopilotDrawer })),
+  toggleBatchDrawer: () => set((s) => ({ showBatchDrawer: !s.showBatchDrawer })),
+  setShowExportModal: (open) => set({ showExportModal: open }),
+  setShowThemeModal: (open) => set({ showThemeModal: open }),
+  setThemePreset: (themeId) => {
+    const preset = THEME_PRESETS.find((t) => t.id === themeId);
+    const nextCustom: CustomThemeColors = preset
+      ? {
+          canvasBg: preset.canvasBg,
+          surface: preset.surface,
+          ink: preset.ink,
+          border: preset.border,
+          accent: preset.accent,
+          viewer3dBg: preset.viewer3dBg,
+        }
+      : get().customColors;
+    const theme = resolveTheme(themeId, nextCustom);
+    applyThemeToDocument(theme);
+    savePersistedTheme({ themeId, customColors: nextCustom });
+    set({
+      themeId,
+      customColors: nextCustom,
+      statusMessage: `已切换外观主题：${theme.name}`,
+    });
+  },
+  updateCustomColor: (key, hex) => {
+    const nextCustom: CustomThemeColors = { ...get().customColors, [key]: hex };
+    const theme = resolveTheme('custom', nextCustom);
+    applyThemeToDocument(theme);
+    savePersistedTheme({ themeId: 'custom', customColors: nextCustom });
+    set({
+      themeId: 'custom',
+      customColors: nextCustom,
+      statusMessage: '已应用自定义配色方案',
+    });
+  },
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  setRenderStyle3D: (style) => set({ renderStyle3D: style }),
+  setSurfaceMode3D: (mode) => set({ surfaceMode3D: mode }),
+  toggleHydrogens3D: () => set((s) => ({ showHydrogens3D: !s.showHydrogens3D })),
+  toggleBondLengths3D: () => set((s) => ({ showBondLengths3D: !s.showBondLengths3D })),
+
+  refreshActive3D: async () => {
+    const { doc, activeNodeId } = get();
+    const node = doc.nodes.find((n) => n.id === activeNodeId);
+    if (!node || node.graph.atoms.length === 0) {
+      set({ active3DSdf: '', active3DSource: null, active3DError: null, is3DLoading: false });
+      return;
+    }
+
+    // 若该节点已存在 L3 GFN2-xTB 计算的精确 3D 坐标，直接展示最高精度构象
+    if (node.graph.atoms.every((a) => a.pos_3d !== null)) {
+      set({
+        active3DSdf: exportV2000Molfile(node.graph, node.title),
+        active3DSource: 'GFN2-xTB',
+        active3DError: null,
+        is3DLoading: false,
+      });
+      return;
+    }
+
+    const jobId = ++latest3DJobId;
+    set({ is3DLoading: true, active3DError: null });
+    try {
+      const mol2d = exportV2000Molfile(node.graph, node.title);
+      const sdf3d = await molfileTo3DSdfWorker(mol2d);
+      if (jobId !== latest3DJobId) return;
+      set({
+        active3DSdf: sdf3d,
+        active3DSource: 'MMFF94s',
+        active3DError: null,
+        is3DLoading: false,
+      });
+    } catch (err: unknown) {
+      if (jobId !== latest3DJobId) return;
+      // 绝不将 2D 平面坐标伪装成 3D：力场不支持（如过渡金属/自由基）时明确提示使用 GFN2-xTB 物理精修
+      set({
+        active3DSdf: '',
+        active3DSource: null,
+        active3DError: err instanceof Error ? err.message : String(err),
+        is3DLoading: false,
+      });
+    }
+  },
+
+  triggerXtbRefine: async () => {
+    const { doc, activeNodeId, xtbCustomPath } = get();
+    const node = doc.nodes.find((n) => n.id === activeNodeId);
+    if (!node || node.graph.atoms.length === 0) return;
+
+    set({ isXtbRunning: true, statusMessage: '正在后台执行 L3 GFN2-xTB 量子化学构象优化与福井反应指数计算…' });
+    try {
+      const res = await runXtbRefine(node.graph, xtbCustomPath);
+      const nextGraph = cloneGraph(node.graph);
+      if (res.optimized_coords_3d.length === nextGraph.atoms.length) {
+        nextGraph.atoms.forEach((a, i) => {
+          a.pos_3d = res.optimized_coords_3d[i];
+        });
+      }
+      if (res.partial_charges.length === nextGraph.atoms.length) {
+        nextGraph.overlays.partial_charges = res.partial_charges;
+        nextGraph.overlays.charge_source = 'XtbL3';
+      }
+      if (res.fukui_nucleophilic.length === nextGraph.atoms.length) {
+        nextGraph.overlays.fukui_nucleophilic = res.fukui_nucleophilic;
+      }
+      if (res.fukui_electrophilic.length === nextGraph.atoms.length) {
+        nextGraph.overlays.fukui_electrophilic = res.fukui_electrophilic;
+      }
+
+      set((s) => ({
+        doc: {
+          ...s.doc,
+          nodes: s.doc.nodes.map((n) =>
+            n.id === activeNodeId ? { ...n, graph: nextGraph } : n
+          ),
+        },
+        active3DSdf: exportV2000Molfile(nextGraph, node.title),
+        active3DSource: 'GFN2-xTB',
+        active3DError: null,
+        heatmapMode: 'fukui-nuc',
+        isXtbRunning: false,
+        statusMessage: `L3 GFN2-xTB 精修完成（能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh），已将福井反应位点热图染回 2D 原子`,
+      }));
+    } catch (err: unknown) {
+      set({
+        isXtbRunning: false,
+        statusMessage: err instanceof Error ? err.message : 'xTB 计算失败',
+      });
+    }
+  },
+
+  importByNameOrSmiles: async (query) => {
+    const q = query.trim();
+    if (!q) return;
+    set({ statusMessage: `正在通过确定性查库链解析「${q}」…` });
+    try {
+      let smiles = q;
+      let title = q;
+      let sourceLabel = 'SMILES';
+
+      // 先走确定性字典 -> OPSIN -> PubChem；若本身就是合法 SMILES 则直接进 Worker
+      try {
+        const hit = await lookupStructureByName(q);
+        smiles = hit.smiles;
+        title = hit.name;
+        sourceLabel =
+          hit.source === 'local-dict'
+            ? '本地离线字典'
+            : hit.source === 'opsin'
+              ? 'OPSIN 确定性解析'
+              : 'PubChem 确定性查库';
+      } catch {
+        // 允许用户直接输入 SMILES
+      }
+
+      const mol2d = await smilesTo2DMolfileWorker(smiles);
+      const [, graph] = await parseMolfileV2000(mol2d, `lookup-${Date.now()}`);
+      await get().importGraphAsNewNode(title, graph, sourceLabel);
+    } catch (err: unknown) {
+      set({
+        statusMessage: err instanceof Error ? err.message : `解析「${q}」失败`,
+      });
+    }
+  },
+
+  importGraphAsNewNode: async (title, graph, sourceLabel) => {
+    const { doc } = get();
+    const id = `node-${Date.now()}`;
+    const analyzed = await analyzeGraph(graph, true);
+    const newNode: CanvasNode = {
+      id,
+      title,
+      x: 100 + (doc.nodes.length % 4) * 340,
+      y: 380 + Math.floor(doc.nodes.length / 4) * 230,
+      graph: { ...analyzed.graph, id },
+      notes: sourceLabel ? `来源：${sourceLabel}` : '',
+    };
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
+      activeNodeId: id,
+      statusMessage: `已导入「${title}」（${computeSummary(analyzed.graph).formula}${sourceLabel ? ` · ${sourceLabel}` : ''}）`,
+    }));
+    void get().refreshActive3D();
+  },
+
+  importRawFile: async (fileName, ext, text, binary) => {
+    const lower = ext.toLowerCase();
+
+    // 1. Smart-PNG 本地回溯
+    if (lower === 'png') {
+      let parsed: ChemGraph | null = null;
+      if (text) {
+        try {
+          parsed = JSON.parse(text) as ChemGraph;
+        } catch {
+          parsed = null;
+        }
+      } else if (binary) {
+        parsed = extractSmartPngLocal(binary);
+      }
+      if (!parsed) {
+        set({ statusMessage: `「${fileName}」不含 Carbene Smart-PNG 元数据` });
+        return;
+      }
+      await get().importGraphAsNewNode(fileName.replace(/\.png$/i, ''), parsed, 'Smart-PNG 100% 还原');
+      return;
+    }
+
+    if (!text) return;
+
+    // 2. Smart-SVG 本地回溯
+    if (lower === 'svg') {
+      const g = extractSmartSvgMetadata(text);
+      if (g) {
+        await get().importGraphAsNewNode(fileName.replace(/\.svg$/i, ''), g, 'Smart-SVG 100% 还原');
+      } else {
+        set({ statusMessage: `「${fileName}」不含 Carbene 元数据` });
+      }
+      return;
+    }
+
+    // 3. .chemdoc 项目文档
+    if (lower === 'chemdoc' || lower === 'json') {
+      try {
+        const parsedDoc = JSON.parse(text) as CanvasDocument;
+        if (Array.isArray(parsedDoc.nodes) && parsedDoc.nodes.length > 0) {
+          const recomputed = await recomputeCanvasDag(parsedDoc);
+          set({
+            doc: recomputed,
+            activeNodeId: recomputed.nodes[0].id,
+            editingNodeId: null,
+            statusMessage: `已打开合成路线项目「${recomputed.title}」`,
+          });
+          void get().refreshActive3D();
+          return;
+        }
+      } catch {
+        // 继续尝试其他格式
+      }
+    }
+
+    // 4. 多分子 .sdf 上下文自动弹出底部筛选抽屉
+    if ((lower === 'sdf' || lower === 'sd') && text.includes('$$$$')) {
+      const rows = await parseSdfBatch(text);
+      if (rows.length >= 2) {
+        set({
+          batchRows: rows,
+          batchSourceName: fileName,
+          showBatchDrawer: true,
+          statusMessage: `已解析多分子 SDF（${rows.length} 条记录），底部高通量筛选表已自动展开`,
+        });
+        return;
+      }
+    }
+
+    // 5. 单分子 V2000 .mol / .sdf
+    if (text.includes('V2000')) {
+      const [title, g] = await parseMolfileV2000(text, `file-${Date.now()}`);
+      await get().importGraphAsNewNode(title || fileName, g, 'V2000 Molfile');
+      return;
+    }
+
+    set({ statusMessage: `暂无法直接解析「${fileName}」（支持 .chemdoc / Smart-PNG / Smart-SVG / .mol / .sdf）` });
+  },
+
+  saveCurrentProject: async () => {
+    const { doc } = get();
+    await dbSaveProject(doc);
+    set({ statusMessage: `已将「${doc.title}」保存到本地 SQLite 项目库` });
+  },
+
+  loadProjectDocument: (doc) => {
+    const recomputed = recomputeStoichDagLocal(doc);
+    set({
+      doc: recomputed,
+      activeNodeId: recomputed.nodes[0]?.id || '',
+      editingNodeId: null,
+      statusMessage: `已加载本地项目「${recomputed.title}」`,
+    });
+    void get().refreshActive3D();
+  },
+
+  undo: () => {
+    const { undoStack, doc } = get();
+    if (undoStack.length === 0) return;
+    const prev = undoStack[undoStack.length - 1];
+    set((s) => ({
+      doc: prev,
+      undoStack: s.undoStack.slice(0, -1),
+      redoStack: [...s.redoStack, doc],
+      statusMessage: '已撤销上一步操作',
+    }));
+  },
+
+  redo: () => {
+    const { redoStack, doc } = get();
+    if (redoStack.length === 0) return;
+    const next = redoStack[redoStack.length - 1];
+    set((s) => ({
+      doc: next,
+      undoStack: [...s.undoStack, doc],
+      redoStack: s.redoStack.slice(0, -1),
+      statusMessage: '已重做操作',
+    }));
+  },
+}));

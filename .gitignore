@@ -1,0 +1,43 @@
+# ---- 依赖与构建产物 ----
+node_modules/
+.pnpm-store/
+dist/
+target/
+src-tauri/target/
+
+# ---- 构建期自动生成（scripts/copy-ocl-resources.mjs 产出） ----
+public/ocl_resources.json
+
+# ---- Tauri 生成的 schema（构建期重建，仅用于 IDE 补全） ----
+src-tauri/gen/schemas/
+
+# ---- 本地数据库与用户数据 ----
+*.sqlite
+*.sqlite-*
+*.db
+*.db-journal
+
+# ---- 运行期本地导出与日志 ----
+*.chemdoc
+*.log
+exports/
+
+# ---- 操作系统与编辑器 ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ---- 本地环境变量与密钥（严禁提交） ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- 临时目录 ----
+tmp/
+_scratch/

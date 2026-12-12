@@ -1,0 +1,210 @@
+use chem_core::{
+    apply_curved_arrows, export_acs_svg, export_latex_chemfig, parse_multi_sdf,
+    parse_v2000_molfile, recompute_stoich_dag, refresh_l1_overlays, CanvasDocument, ChemGraph,
+    CurvedArrowOp, GraphSummary, MechanismResult, SdfBatchRow,
+};
+use serde::Serialize;
+use tauri::{AppHandle, State};
+
+use crate::ai_proxy::{stream_openai_chat, AiStreamRequest};
+use crate::dispatcher::ComputeDispatcher;
+use crate::onnx_runner::{inspect_onnx_slot, OnnxSlotStatus};
+use crate::sidecar_obabel::{check_obabel_status, convert_with_obabel, ObabelStatus};
+use crate::sidecar_xtb::{check_xtb_status, run_xtb_calculation, XtbEngineStatus, XtbResult};
+use crate::storage::{
+    copy_png_bytes_to_clipboard, copy_text_to_os_clipboard, list_projects_from_db,
+    load_project_from_db, open_chem_file_dialog, save_project_to_db, save_smart_png_dialog,
+    save_text_dialog, OpenedFilePayload, SavedProjectSummary,
+};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeInfo {
+    pub app_name: String,
+    pub version: String,
+    pub platform: String,
+    pub arch: String,
+    pub kernel: String,
+}
+
+#[derive(Serialize)]
+pub struct AnalyzeGraphResponse {
+    pub graph: ChemGraph,
+    pub summary: GraphSummary,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineCapabilities {
+    pub xtb: XtbEngineStatus,
+    pub obabel: ObabelStatus,
+    pub onnx: OnnxSlotStatus,
+}
+
+#[tauri::command]
+pub fn get_runtime_info() -> RuntimeInfo {
+    RuntimeInfo {
+        app_name: "Carbene".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        platform: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        kernel: "rust-chem-core-v3".to_string(),
+    }
+}
+
+#[tauri::command]
+pub fn get_engine_capabilities(
+    app: AppHandle,
+    xtb_path: Option<String>,
+    obabel_path: Option<String>,
+) -> EngineCapabilities {
+    EngineCapabilities {
+        xtb: check_xtb_status(&app, xtb_path.as_deref()),
+        obabel: check_obabel_status(&app, obabel_path.as_deref()),
+        onnx: inspect_onnx_slot(&app),
+    }
+}
+
+#[tauri::command]
+pub fn analyze_graph(mut graph: ChemGraph, perceive_h: bool) -> AnalyzeGraphResponse {
+    if perceive_h {
+        graph.perceive_implicit_h_and_lone_pairs();
+    }
+    let summary = refresh_l1_overlays(&mut graph);
+    AnalyzeGraphResponse { graph, summary }
+}
+
+#[tauri::command]
+pub fn run_curved_arrows(
+    reactant: ChemGraph,
+    arrows: Vec<CurvedArrowOp>,
+) -> Result<MechanismResult, String> {
+    apply_curved_arrows(&reactant, &arrows).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn recompute_canvas_dag(mut doc: CanvasDocument) -> CanvasDocument {
+    recompute_stoich_dag(&mut doc);
+    doc
+}
+
+#[tauri::command]
+pub fn export_graph_acs_svg(graph: ChemGraph) -> String {
+    export_acs_svg(&graph)
+}
+
+#[tauri::command]
+pub fn export_graph_chemfig(graph: ChemGraph) -> String {
+    export_latex_chemfig(&graph)
+}
+
+#[tauri::command]
+pub fn parse_molfile_v2000(content: String, id: String) -> Result<(String, ChemGraph), String> {
+    parse_v2000_molfile(&content, &id)
+}
+
+#[tauri::command]
+pub fn parse_sdf_batch(content: String) -> Vec<SdfBatchRow> {
+    parse_multi_sdf(&content)
+}
+
+#[tauri::command]
+pub async fn run_xtb_refine(
+    app: AppHandle,
+    dispatcher: State<'_, ComputeDispatcher>,
+    graph: ChemGraph,
+    custom_path: Option<String>,
+) -> Result<XtbResult, String> {
+    let (rev, cancel_rx) = dispatcher.begin_l3_job();
+    let res = run_xtb_calculation(&app, &graph, custom_path.as_deref(), cancel_rx).await?;
+    if !dispatcher.is_latest(rev) {
+        return Err("计算结果已过期".to_string());
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn cancel_l3_compute(dispatcher: State<'_, ComputeDispatcher>) {
+    dispatcher.cancel_active();
+}
+
+#[tauri::command]
+pub async fn obabel_convert(
+    app: AppHandle,
+    content: String,
+    from_ext: String,
+    to_ext: String,
+    custom_path: Option<String>,
+) -> Result<String, String> {
+    convert_with_obabel(
+        &app,
+        content.as_bytes(),
+        &from_ext,
+        &to_ext,
+        custom_path.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub fn copy_png_to_clipboard(png_base64: String) -> Result<(), String> {
+    copy_png_bytes_to_clipboard(&png_base64)
+}
+
+#[tauri::command]
+pub fn copy_text_to_clipboard(text: String) -> Result<(), String> {
+    copy_text_to_os_clipboard(&text)
+}
+
+#[tauri::command]
+pub async fn save_text_file(
+    app: AppHandle,
+    default_name: String,
+    filter_name: String,
+    extensions: Vec<String>,
+    content: String,
+) -> Result<Option<String>, String> {
+    save_text_dialog(&app, default_name, filter_name, extensions, content).await
+}
+
+#[tauri::command]
+pub async fn save_smart_png_file(
+    app: AppHandle,
+    default_name: String,
+    png_base64: String,
+    graph_json: String,
+) -> Result<Option<String>, String> {
+    save_smart_png_dialog(&app, default_name, png_base64, graph_json).await
+}
+
+#[tauri::command]
+pub async fn open_chem_file(app: AppHandle) -> Result<Option<OpenedFilePayload>, String> {
+    open_chem_file_dialog(&app).await
+}
+
+#[tauri::command]
+pub fn db_save_project(
+    app: AppHandle,
+    id: String,
+    title: String,
+    doc_json: String,
+    node_count: i64,
+    edge_count: i64,
+) -> Result<(), String> {
+    save_project_to_db(&app, &id, &title, &doc_json, node_count, edge_count)
+}
+
+#[tauri::command]
+pub fn db_list_projects(app: AppHandle) -> Result<Vec<SavedProjectSummary>, String> {
+    list_projects_from_db(&app)
+}
+
+#[tauri::command]
+pub fn db_load_project(app: AppHandle, id: String) -> Result<String, String> {
+    load_project_from_db(&app, &id)
+}
+
+#[tauri::command]
+pub async fn ai_stream_chat(app: AppHandle, request: AiStreamRequest) -> Result<(), String> {
+    stream_openai_chat(app, request).await
+}

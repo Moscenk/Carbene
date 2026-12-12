@@ -1,0 +1,184 @@
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Cpu } from 'lucide-react';
+import { InfiniteCanvas } from './canvas/InfiniteCanvas';
+import { StoichBar } from './canvas/StoichBar';
+import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
+import { computeSummary } from './kernel/localKernel';
+import { useWorkspaceStore } from './store/useWorkspaceStore';
+import { BatchSdfDrawer } from './ui/BatchSdfDrawer';
+import { CommandPalette } from './ui/CommandPalette';
+import { CopilotDrawer } from './ui/CopilotDrawer';
+import { ExportEnginesModal } from './ui/ExportEnginesModal';
+import { ThemeModal } from './ui/ThemeModal';
+import { TopToolbar } from './ui/TopToolbar';
+import { Mol3DViewer } from './viewer3d/Mol3DViewer';
+
+export const App: React.FC = () => {
+  const doc = useWorkspaceStore((s) => s.doc);
+  const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
+  const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
+  const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
+  const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
+  const statusMessage = useWorkspaceStore((s) => s.statusMessage);
+  const capabilities = useWorkspaceStore((s) => s.capabilities);
+  const refreshActive3D = useWorkspaceStore((s) => s.refreshActive3D);
+  const refreshCapabilities = useWorkspaceStore((s) => s.refreshCapabilities);
+  const importRawFile = useWorkspaceStore((s) => s.importRawFile);
+  const undo = useWorkspaceStore((s) => s.undo);
+  const redo = useWorkspaceStore((s) => s.redo);
+
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+
+  const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+  const summary = activeNode ? computeSummary(activeNode.graph) : null;
+
+  useEffect(() => {
+    void refreshCapabilities();
+    void refreshActive3D();
+  }, [refreshCapabilities, refreshActive3D]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))
+      ) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undo, redo]);
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    if (!isDraggingFile) setIsDraggingFile(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (e.currentTarget === e.target) {
+      setIsDraggingFile(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    for (const file of files) {
+      const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+      if (ext === 'png') {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        await importRawFile(file.name, ext, null, buf);
+      } else {
+        const text = await file.text();
+        await importRawFile(file.name, ext, text);
+      }
+    }
+  };
+
+  return (
+    <div
+      className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden relative"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={(e) => void handleDrop(e)}
+    >
+      <TopToolbar />
+
+      {/* 主工作区：左侧统一画布（无限画布 / 2D 编辑器） + 右侧可折叠 3D 与 AI 抽屉 */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
+            {editingNodeId ? <Editor2DCanvas /> : <InfiniteCanvas />}
+          </div>
+
+          {/* 上下文自适应生长：检测到反应边时浮现投料计算栏 */}
+          {!editingNodeId && <StoichBar />}
+
+          {/* 底部可折叠抽屉：多分子 SDF 高通量筛选表 */}
+          {showBatchDrawer && <BatchSdfDrawer />}
+        </main>
+
+        {/* 右侧可折叠抽屉：3D 实时构象与 xTB 面板 */}
+        {show3DDrawer && <Mol3DViewer />}
+
+        {/* 右侧可折叠抽屉：确定性查库与 AI 化学副驾驶 */}
+        {showCopilotDrawer && <CopilotDrawer />}
+      </div>
+
+      {/* 底部精简状态栏 */}
+      <footer className="h-7 shrink-0 bg-slate-900 border-t border-slate-800 px-3 flex items-center justify-between text-[11px] text-slate-400">
+        <div className="flex items-center gap-3 min-w-0 truncate">
+          <span className="text-slate-200 font-medium truncate max-w-[200px]">
+            {activeNode?.title ?? '未选中节点'}
+          </span>
+          {summary && (
+            <>
+              <span className="font-mono text-sky-300">{summary.formula}</span>
+              <span className="font-mono">MW {summary.mol_weight.toFixed(2)}</span>
+              <span className="font-mono hidden md:inline">
+                Exact {summary.exact_mass.toFixed(4)}
+              </span>
+              <span className="hidden lg:inline">
+                HBD {summary.hbd_count} / HBA {summary.hba_count}
+              </span>
+              {(activeNode?.graph.overlays.diagnostics.length ?? 0) > 0 ? (
+                <span className="inline-flex items-center gap-1 text-amber-300">
+                  <AlertTriangle className="w-3 h-3" />
+                  {(activeNode?.graph.overlays.diagnostics.length ?? 0)} 项化合价/配位提示
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-emerald-400">
+                  <CheckCircle2 className="w-3 h-3" />
+                  电子守恒校验正常
+                </span>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="truncate max-w-[360px] text-slate-300">{statusMessage}</span>
+          <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-500">
+            <Cpu className="w-3 h-3" />
+            {capabilities?.xtb.available ? 'xTB✓' : 'xTB○'} ·{' '}
+            {capabilities?.obabel.available ? 'obabel✓' : 'obabel○'} ·{' '}
+            {capabilities?.onnx.discovered_models.length ?? 0} ONNX
+          </span>
+        </div>
+      </footer>
+
+      {/* 拖放导入浮层 */}
+      {isDraggingFile && (
+        <div className="fixed inset-0 z-40 bg-sky-950/75 border-2 border-dashed border-sky-400 flex items-center justify-center pointer-events-none">
+          <div className="rounded-xl bg-slate-900/95 border border-sky-500/50 px-6 py-4 text-center shadow-2xl">
+            <div className="text-sm font-semibold text-sky-300">
+              松手即可导入化学文件
+            </div>
+            <div className="text-xs text-slate-400 mt-1">
+              支持 Smart-PNG（自动还原可编辑分子图）、Smart-SVG、.mol、多分子 .sdf 与 .chemdoc
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ExportEnginesModal />
+      <ThemeModal />
+      <CommandPalette />
+    </div>
+  );
+};
+
+export default App;

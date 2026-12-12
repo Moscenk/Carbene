@@ -1,0 +1,424 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import {
+  embedSmartPngLocal,
+  exportAcsSvgLocal,
+  exportLatexChemfigLocal,
+  extractSmartPngLocal,
+  parseMultiSdfLocal,
+  parseV2000MolfileLocal,
+  recomputeStoichDagLocal,
+} from './dagAndExport';
+import { analyzeGraphLocal, applyCurvedArrowsLocal } from './localKernel';
+import type {
+  AnalyzeGraphResponse,
+  CanvasDocument,
+  ChemGraph,
+  CurvedArrowOp,
+  EngineCapabilities,
+  MechanismResult,
+  SavedProjectSummary,
+  SdfBatchRow,
+  XtbResult,
+} from './types';
+
+export interface RuntimeInfo {
+  appName: string;
+  version: string;
+  platform: string;
+  arch: string;
+  kernel: string;
+}
+
+export interface OpenedFilePayload {
+  fileName: string;
+  extension: string;
+  textContent: string | null;
+  smartGraphJson: string | null;
+}
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+export async function getRuntimeInfo(): Promise<RuntimeInfo> {
+  if (isTauriRuntime()) {
+    return invoke<RuntimeInfo>('get_runtime_info');
+  }
+  return {
+    appName: 'Carbene',
+    version: '3.0.0',
+    platform: 'web-preview',
+    arch: 'ts-mirror',
+    kernel: 'chem-core-ts-mirror',
+  };
+}
+
+export async function getEngineCapabilities(
+  xtbPath?: string,
+  obabelPath?: string
+): Promise<EngineCapabilities> {
+  if (isTauriRuntime()) {
+    return invoke<EngineCapabilities>('get_engine_capabilities', {
+      xtbPath: xtbPath || null,
+      obabelPath: obabelPath || null,
+    });
+  }
+  return {
+    xtb: {
+      available: false,
+      binary_path: null,
+      message: '浏览器预览模式：请在 Tauri 桌面端连接本地 GFN2-xTB 引擎',
+    },
+    obabel: {
+      available: false,
+      binary_path: null,
+      message: '浏览器预览模式：常规 .mol/.sdf/.xyz 已原生支持',
+    },
+    onnx: {
+      ready: false,
+      discovered_models: [],
+      message: 'L2 ONNX 槽位已就绪（零冗余预置权重）',
+    },
+  };
+}
+
+export async function analyzeGraph(
+  graph: ChemGraph,
+  perceiveH = true
+): Promise<AnalyzeGraphResponse> {
+  if (isTauriRuntime()) {
+    return invoke<AnalyzeGraphResponse>('analyze_graph', { graph, perceiveH });
+  }
+  return analyzeGraphLocal(graph, perceiveH);
+}
+
+export async function runCurvedArrows(
+  reactant: ChemGraph,
+  arrows: CurvedArrowOp[]
+): Promise<MechanismResult> {
+  if (isTauriRuntime()) {
+    return invoke<MechanismResult>('run_curved_arrows', { reactant, arrows });
+  }
+  return applyCurvedArrowsLocal(reactant, arrows);
+}
+
+export async function recomputeCanvasDag(doc: CanvasDocument): Promise<CanvasDocument> {
+  if (isTauriRuntime()) {
+    return invoke<CanvasDocument>('recompute_canvas_dag', { doc });
+  }
+  return recomputeStoichDagLocal(doc);
+}
+
+export async function exportGraphAcsSvg(graph: ChemGraph): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('export_graph_acs_svg', { graph });
+  }
+  return exportAcsSvgLocal(graph);
+}
+
+export async function exportGraphChemfig(graph: ChemGraph): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('export_graph_chemfig', { graph });
+  }
+  return exportLatexChemfigLocal(graph);
+}
+
+export async function parseMolfileV2000(
+  content: string,
+  id: string
+): Promise<[string, ChemGraph]> {
+  if (isTauriRuntime()) {
+    return invoke<[string, ChemGraph]>('parse_molfile_v2000', { content, id });
+  }
+  return parseV2000MolfileLocal(content, id);
+}
+
+export async function parseSdfBatch(content: string): Promise<SdfBatchRow[]> {
+  if (isTauriRuntime()) {
+    return invoke<SdfBatchRow[]>('parse_sdf_batch', { content });
+  }
+  return parseMultiSdfLocal(content);
+}
+
+export async function runXtbRefine(
+  graph: ChemGraph,
+  customPath?: string
+): Promise<XtbResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('GFN2-xTB 物理精修仅在 Tauri 桌面端可用（浏览器预览已提供 L0 3D 构象与 L1 Gasteiger 热图）');
+  }
+  return invoke<XtbResult>('run_xtb_refine', {
+    graph,
+    customPath: customPath || null,
+  });
+}
+
+export async function cancelL3Compute(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('cancel_l3_compute');
+  }
+}
+
+export async function copyPngToClipboard(pngDataUrl: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('copy_png_to_clipboard', { pngBase64: pngDataUrl });
+    return;
+  }
+  const resp = await fetch(pngDataUrl);
+  const blob = await resp.blob();
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  } else {
+    throw new Error('当前浏览器不支持图像剪贴板写入，请使用“导出 Smart-PNG”或在 Tauri 桌面端操作');
+  }
+}
+
+export async function copyTextToClipboard(text: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('copy_text_to_clipboard', { text });
+    return;
+  }
+  await navigator.clipboard.writeText(text);
+}
+
+export async function saveTextFile(
+  defaultName: string,
+  filterName: string,
+  extensions: string[],
+  content: string
+): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>('save_text_file', {
+      defaultName,
+      filterName,
+      extensions,
+      content,
+    });
+  }
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = defaultName;
+  a.click();
+  URL.revokeObjectURL(url);
+  return defaultName;
+}
+
+export async function saveSmartPngFile(
+  defaultName: string,
+  pngDataUrl: string,
+  graphJson: string
+): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>('save_smart_png_file', {
+      defaultName,
+      pngBase64: pngDataUrl,
+      graphJson,
+    });
+  }
+  const resp = await fetch(pngDataUrl);
+  const rawBytes = new Uint8Array(await resp.arrayBuffer());
+  const smartBytes = embedSmartPngLocal(rawBytes, graphJson);
+  const blob = new Blob([smartBytes.slice().buffer], { type: 'image/png' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = defaultName;
+  a.click();
+  URL.revokeObjectURL(url);
+  return defaultName;
+}
+
+export async function openChemFile(): Promise<OpenedFilePayload | null> {
+  if (isTauriRuntime()) {
+    return invoke<OpenedFilePayload | null>('open_chem_file');
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.chemdoc,.mol,.sdf,.sd,.png,.svg,.json';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) {
+        resolve(null);
+        return;
+      }
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      if (ext === 'png') {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const g = extractSmartPngLocal(bytes);
+        resolve({
+          fileName: file.name,
+          extension: ext,
+          textContent: null,
+          smartGraphJson: g ? JSON.stringify(g) : null,
+        });
+        return;
+      }
+      resolve({
+        fileName: file.name,
+        extension: ext,
+        textContent: await file.text(),
+        smartGraphJson: null,
+      });
+    };
+    input.click();
+  });
+}
+
+// ===== 本地 SQLite .chemdoc 项目存取（浏览器回退 localStorage） =====
+
+const BROWSER_PROJECTS_KEY = 'carbene_projects';
+
+export async function dbSaveProject(doc: CanvasDocument): Promise<void> {
+  const docJson = JSON.stringify(doc);
+  if (isTauriRuntime()) {
+    await invoke<void>('db_save_project', {
+      id: doc.id,
+      title: doc.title,
+      docJson,
+      nodeCount: doc.nodes.length,
+      edgeCount: doc.edges.length,
+    });
+    return;
+  }
+  const map = JSON.parse(localStorage.getItem(BROWSER_PROJECTS_KEY) || '{}') as Record<
+    string,
+    { summary: SavedProjectSummary; docJson: string }
+  >;
+  map[doc.id] = {
+    summary: {
+      id: doc.id,
+      title: doc.title,
+      updatedAt: Math.floor(Date.now() / 1000),
+      nodeCount: doc.nodes.length,
+      edgeCount: doc.edges.length,
+    },
+    docJson,
+  };
+  localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(map));
+}
+
+export async function dbListProjects(): Promise<SavedProjectSummary[]> {
+  if (isTauriRuntime()) {
+    return invoke<SavedProjectSummary[]>('db_list_projects');
+  }
+  const map = JSON.parse(localStorage.getItem(BROWSER_PROJECTS_KEY) || '{}') as Record<
+    string,
+    { summary: SavedProjectSummary }
+  >;
+  return Object.values(map)
+    .map((x) => x.summary)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function dbLoadProject(id: string): Promise<CanvasDocument> {
+  if (isTauriRuntime()) {
+    const raw = await invoke<string>('db_load_project', { id });
+    return JSON.parse(raw) as CanvasDocument;
+  }
+  const map = JSON.parse(localStorage.getItem(BROWSER_PROJECTS_KEY) || '{}') as Record<
+    string,
+    { docJson: string }
+  >;
+  if (!map[id]) throw new Error('未找到对应项目');
+  return JSON.parse(map[id].docJson) as CanvasDocument;
+}
+
+// ===== AI 副驾驶 SSE 流式接口 =====
+
+export async function streamAiChat(opts: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  messages: Array<{ role: string; content: string }>;
+  onDelta: (delta: string) => void;
+  onDone: () => void;
+  onError: (err: string) => void;
+}): Promise<void> {
+  const requestId = `req_${Date.now()}`;
+  if (isTauriRuntime()) {
+    let unlisten: UnlistenFn | null = null;
+    try {
+      unlisten = await listen<{
+        requestId: string;
+        delta?: string;
+        done: boolean;
+        error?: string;
+      }>('ai-chat-stream', (ev) => {
+        if (ev.payload.requestId !== requestId) return;
+        if (ev.payload.delta) opts.onDelta(ev.payload.delta);
+        if (ev.payload.error) opts.onError(ev.payload.error);
+        if (ev.payload.done) {
+          opts.onDone();
+          unlisten?.();
+        }
+      });
+      await invoke('ai_stream_chat', {
+        request: {
+          requestId,
+          baseUrl: opts.baseUrl,
+          apiKey: opts.apiKey,
+          model: opts.model,
+          messages: opts.messages,
+        },
+      });
+    } catch (e) {
+      unlisten?.();
+      opts.onError(e instanceof Error ? e.message : String(e));
+    }
+    return;
+  }
+
+  try {
+    const resp = await fetch(`${opts.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${opts.apiKey.trim()}`,
+      },
+      body: JSON.stringify({
+        model: opts.model,
+        messages: opts.messages,
+        stream: true,
+        temperature: 0.3,
+      }),
+    });
+    if (!resp.ok || !resp.body) {
+      throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+    }
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') {
+          opts.onDone();
+          return;
+        }
+        try {
+          const parsed = JSON.parse(payload) as {
+            choices?: Array<{ delta?: { content?: string } }>;
+          };
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (delta) opts.onDelta(delta);
+        } catch {
+          // 忽略残片
+        }
+      }
+    }
+    opts.onDone();
+  } catch (e) {
+    opts.onError(e instanceof Error ? e.message : String(e));
+  }
+}

@@ -1,0 +1,525 @@
+import {
+  analyzeGraphLocal,
+  computeSummary,
+  elementByNum,
+  elementBySymbol,
+} from './localKernel';
+import type {
+  BondStereo,
+  CanvasDocument,
+  ChemGraph,
+  SdfBatchRow,
+} from './types';
+
+const SMART_PNG_KEYWORD = 'CarbeneGraph';
+const PNG_SIG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function round4(v: number): number {
+  return Math.round(v * 10000) / 10000;
+}
+
+/**
+ * 与 crates/chem-core/src/stoich_dag.rs 100% 同构的拓扑级联当量计算引擎
+ */
+export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
+  const doc: CanvasDocument = JSON.parse(JSON.stringify(input)) as CanvasDocument;
+  const mwMap = new Map<string, number>();
+  for (const node of doc.nodes) {
+    const s = computeSummary(node.graph);
+    mwMap.set(node.id, Math.max(1.0, s.mol_weight));
+  }
+
+  const producerEdge = new Map<string, number>();
+  doc.edges.forEach((edge, eIdx) => {
+    for (const p of edge.products) {
+      producerEdge.set(p.node_id, eIdx);
+    }
+  });
+
+  const edgeInDeg = new Array<number>(doc.edges.length).fill(0);
+  const adj: number[][] = Array.from({ length: doc.edges.length }, () => []);
+  doc.edges.forEach((edge, eIdx) => {
+    for (const r of edge.reactants) {
+      const prev = producerEdge.get(r.node_id);
+      if (prev !== undefined && prev !== eIdx) {
+        adj[prev].push(eIdx);
+        edgeInDeg[eIdx]++;
+      }
+    }
+  });
+
+  const queue: number[] = [];
+  edgeInDeg.forEach((d, idx) => {
+    if (d === 0) queue.push(idx);
+  });
+
+  const order: number[] = [];
+  while (queue.length > 0) {
+    const u = queue.shift()!;
+    order.push(u);
+    for (const v of adj[u]) {
+      edgeInDeg[v]--;
+      if (edgeInDeg[v] === 0) queue.push(v);
+    }
+  }
+  for (let i = 0; i < doc.edges.length; i++) {
+    if (!order.includes(i)) order.push(i);
+  }
+
+  const upstreamMmol = new Map<string, number>();
+
+  for (const eIdx of order) {
+    const edge = doc.edges[eIdx];
+    if (edge.reactants.length === 0) continue;
+
+    let limIdx = edge.reactants.findIndex((r) => upstreamMmol.has(r.node_id));
+    if (limIdx < 0) limIdx = edge.reactants.findIndex((r) => r.is_limiting);
+    if (limIdx < 0) limIdx = 0;
+
+    edge.reactants.forEach((r, idx) => {
+      r.is_limiting = idx === limIdx;
+    });
+
+    const lim = edge.reactants[limIdx];
+    const limMw = mwMap.get(lim.node_id) ?? 100;
+    const limCoeff = Math.max(1e-6, lim.coeff);
+
+    let limMmol: number;
+    if (upstreamMmol.has(lim.node_id)) {
+      limMmol = upstreamMmol.get(lim.node_id)!;
+      lim.moles_mmol = round4(limMmol);
+      lim.mass_g = round4((limMmol / 1000) * limMw);
+    } else if (lim.mass_g !== null && Number.isFinite(lim.mass_g)) {
+      limMmol = (lim.mass_g / limMw) * 1000;
+      lim.moles_mmol = round4(limMmol);
+    } else {
+      limMmol = Math.max(1, lim.moles_mmol || 10);
+      lim.moles_mmol = round4(limMmol);
+      lim.mass_g = round4((limMmol / 1000) * limMw);
+    }
+
+    const extent = limMmol / limCoeff;
+
+    edge.reactants.forEach((r, idx) => {
+      if (idx === limIdx) {
+        r.equiv = 1.0;
+        return;
+      }
+      const mw = mwMap.get(r.node_id) ?? 100;
+      const eq = Math.max(0.01, r.equiv);
+      const mmol = limMmol * eq;
+      r.moles_mmol = round4(mmol);
+      r.mass_g = round4((mmol / 1000) * mw);
+    });
+
+    const yf = Math.max(0, Math.min(100, edge.yield_percent)) / 100;
+    for (const p of edge.products) {
+      const mw = mwMap.get(p.node_id) ?? 100;
+      const pMmol = extent * Math.max(1e-6, p.coeff) * yf;
+      p.moles_mmol = round4(pMmol);
+      p.mass_g = round4((pMmol / 1000) * mw);
+      upstreamMmol.set(p.node_id, pMmol);
+    }
+  }
+
+  return doc;
+}
+
+export function exportAcsSvgLocal(graph: ChemGraph): string {
+  if (graph.atoms.length === 0) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"></svg>';
+  }
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  for (const a of graph.atoms) {
+    minX = Math.min(minX, a.pos_2d[0]);
+    maxX = Math.max(maxX, a.pos_2d[0]);
+    minY = Math.min(minY, a.pos_2d[1]);
+    maxY = Math.max(maxY, a.pos_2d[1]);
+  }
+  const pad = 42;
+  const w = Math.max(60, maxX - minX) + pad * 2;
+  const h = Math.max(60, maxY - minY) + pad * 2;
+  const ox = minX - pad;
+  const oy = minY - pad;
+  const map = new Map(graph.atoms.map((a) => [a.id, a]));
+
+  let body = '';
+  for (const b of graph.bonds) {
+    const a = map.get(b.from);
+    const c = map.get(b.to);
+    if (!a || !c) continue;
+    const x1 = a.pos_2d[0] - ox;
+    const y1 = a.pos_2d[1] - oy;
+    const x2 = c.pos_2d[0] - ox;
+    const y2 = c.pos_2d[1] - oy;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / len;
+    const ny = dx / len;
+
+    if (b.order === 2) {
+      const off = 2.8;
+      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+    } else if (b.order === 3) {
+      for (const m of [-4, 0, 4]) {
+        body += `<line x1="${(x1 + nx * m).toFixed(1)}" y1="${(y1 + ny * m).toFixed(1)}" x2="${(x2 + nx * m).toFixed(1)}" y2="${(y2 + ny * m).toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
+      }
+    } else {
+      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
+    }
+  }
+
+  for (const a of graph.atoms) {
+    const hasBonds = graph.bonds.some((b) => b.from === a.id || b.to === a.id);
+    if (a.atomic_num === 6 && hasBonds && a.formal_charge === 0 && a.radical_electrons === 0) {
+      continue;
+    }
+    const x = a.pos_2d[0] - ox;
+    const y = a.pos_2d[1] - oy;
+    const sym = elementByNum(a.atomic_num).symbol;
+    const label = a.implicit_h === 0 ? sym : a.implicit_h === 1 ? `${sym}H` : `${sym}H${a.implicit_h}`;
+    body += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10.5" fill="#ffffff"/>`;
+    body += `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${label}</text>`;
+  }
+
+  const meta = JSON.stringify(graph)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w)}" height="${Math.round(h)}" viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}"><metadata id="carbene-graph">${meta}</metadata><rect width="100%" height="100%" fill="#ffffff"/>${body}</svg>`;
+}
+
+export function extractSmartSvgMetadata(svgText: string): ChemGraph | null {
+  const m = svgText.match(/<metadata\s+id=["']carbene-graph["'][^>]*>([\s\S]*?)<\/metadata>/i);
+  if (!m) return null;
+  try {
+    const decoded = m[1]
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+    return JSON.parse(decoded) as ChemGraph;
+  } catch {
+    return null;
+  }
+}
+
+export function exportLatexChemfigLocal(graph: ChemGraph): string {
+  if (graph.atoms.length === 0) return '% 空结构';
+  const n = graph.atoms.length;
+  const idToIdx = new Map(graph.atoms.map((a, i) => [a.id, i]));
+  const adj: Array<Array<{ to: number; order: number }>> = Array.from({ length: n }, () => []);
+  for (const b of graph.bonds) {
+    const u = idToIdx.get(b.from);
+    const v = idToIdx.get(b.to);
+    if (u !== undefined && v !== undefined) {
+      adj[u].push({ to: v, order: b.order });
+      adj[v].push({ to: u, order: b.order });
+    }
+  }
+
+  const visited = new Set<number>();
+  const backEdges = new Set<string>();
+  const hooks = new Map<number, string[]>();
+  const findBack = (u: number, p: number) => {
+    visited.add(u);
+    for (const e of adj[u]) {
+      if (e.to === p) continue;
+      if (visited.has(e.to)) {
+        backEdges.add(u < e.to ? `${u}-${e.to}` : `${e.to}-${u}`);
+      } else {
+        findBack(e.to, u);
+      }
+    }
+  };
+  for (let start = 0; start < n; start++) {
+    if (!visited.has(start)) {
+      findBack(start, -1);
+    }
+  }
+
+  let rIdx = 0;
+  for (const key of backEdges) {
+    const [u, v] = key.split('-').map(Number);
+    rIdx++;
+    const h = `?[r${rIdx}]`;
+    if (!hooks.has(u)) hooks.set(u, []);
+    if (!hooks.has(v)) hooks.set(v, []);
+    hooks.get(u)!.push(h);
+    hooks.get(v)!.push(h);
+  }
+
+  visited.clear();
+  const build = (u: number, p: number): string => {
+    visited.add(u);
+    const atom = graph.atoms[u];
+    const sym = elementByNum(atom.atomic_num).symbol;
+    const label = atom.atomic_num === 6 && adj[u].length > 0 ? '' : sym;
+    const hk = (hooks.get(u) || []).join('');
+    const children = adj[u].filter((e) => {
+      if (e.to === p || visited.has(e.to)) return false;
+      const key = u < e.to ? `${u}-${e.to}` : `${e.to}-${u}`;
+      return !backEdges.has(key);
+    });
+    let out = `${label}${hk}`;
+    children.forEach((ch, idx) => {
+      const t = graph.atoms[ch.to];
+      const dx = t.pos_2d[0] - atom.pos_2d[0];
+      const dy = -(t.pos_2d[1] - atom.pos_2d[1]);
+      const angle = ((Math.round((Math.atan2(dy, dx) * 180) / Math.PI) % 360) + 360) % 360;
+      const symB = ch.order === 2 ? '=' : ch.order === 3 ? '~' : '-';
+      const sub = build(ch.to, u);
+      out += idx < children.length - 1 ? `(${symB}[:${angle}]${sub})` : `${symB}[:${angle}]${sub}`;
+    });
+    return out;
+  };
+
+  const components: string[] = [];
+  for (let start = 0; start < n; start++) {
+    if (!visited.has(start)) {
+      components.push(`\\chemfig{${build(start, -1)}}`);
+    }
+  }
+  return `% 需在 LaTeX 导言区引入 \\usepackage{chemfig}\n${components.join(' + ')}`;
+}
+
+function crc32(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i++) {
+    crc ^= data[i];
+    for (let k = 0; k < 8; k++) {
+      crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+export function embedSmartPngLocal(pngBytes: Uint8Array, graphJson: string): Uint8Array {
+  if (pngBytes.length < 20) throw new Error('无效 PNG 字节流');
+  const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
+  let offset = 8;
+  let iendPos = -1;
+  while (offset + 12 <= pngBytes.length) {
+    const len = view.getUint32(offset, false);
+    const type = String.fromCharCode(
+      pngBytes[offset + 4],
+      pngBytes[offset + 5],
+      pngBytes[offset + 6],
+      pngBytes[offset + 7]
+    );
+    if (type === 'IEND') {
+      iendPos = offset;
+      break;
+    }
+    offset += 12 + len;
+  }
+  if (iendPos < 0) throw new Error('PNG 缺少 IEND 块');
+
+  const enc = new TextEncoder();
+  const kwBytes = enc.encode(SMART_PNG_KEYWORD);
+  const jsonBytes = enc.encode(graphJson);
+  const payload = new Uint8Array(kwBytes.length + 1 + jsonBytes.length);
+  payload.set(kwBytes, 0);
+  payload[kwBytes.length] = 0;
+  payload.set(jsonBytes, kwBytes.length + 1);
+
+  const typeBytes = enc.encode('tEXt');
+  const crcInput = new Uint8Array(4 + payload.length);
+  crcInput.set(typeBytes, 0);
+  crcInput.set(payload, 4);
+  const crcVal = crc32(crcInput);
+
+  const out = new Uint8Array(pngBytes.length + 12 + payload.length);
+  out.set(pngBytes.subarray(0, iendPos), 0);
+  const outView = new DataView(out.buffer);
+  outView.setUint32(iendPos, payload.length, false);
+  out.set(typeBytes, iendPos + 4);
+  out.set(payload, iendPos + 8);
+  outView.setUint32(iendPos + 8 + payload.length, crcVal, false);
+  out.set(pngBytes.subarray(iendPos), iendPos + 12 + payload.length);
+  return out;
+}
+
+export function extractSmartPngLocal(pngBytes: Uint8Array): ChemGraph | null {
+  if (pngBytes.length < 20) return null;
+  for (let i = 0; i < 8; i++) {
+    if (pngBytes[i] !== PNG_SIG[i]) return null;
+  }
+  const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
+  const dec = new TextDecoder();
+  let offset = 8;
+  while (offset + 12 <= pngBytes.length) {
+    const len = view.getUint32(offset, false);
+    if (offset + 12 + len > pngBytes.length) break;
+    const type = String.fromCharCode(
+      pngBytes[offset + 4],
+      pngBytes[offset + 5],
+      pngBytes[offset + 6],
+      pngBytes[offset + 7]
+    );
+    if (type === 'tEXt') {
+      const data = pngBytes.subarray(offset + 8, offset + 8 + len);
+      const nul = data.indexOf(0);
+      if (nul > 0 && dec.decode(data.subarray(0, nul)) === SMART_PNG_KEYWORD) {
+        try {
+          return JSON.parse(dec.decode(data.subarray(nul + 1))) as ChemGraph;
+        } catch {
+          return null;
+        }
+      }
+    }
+    offset += 12 + len;
+  }
+  return null;
+}
+
+export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string {
+  const nAtoms = graph.atoms.length;
+  const nBonds = graph.bonds.length;
+  const idTo1Based = new Map(graph.atoms.map((a, i) => [a.id, i + 1]));
+  const lines: string[] = [
+    title,
+    '  Carbene',
+    '',
+    `${String(nAtoms).padStart(3)}${String(nBonds).padStart(3)}  0  0  0  0  0  0  0  0999 V2000`,
+  ];
+
+  for (const a of graph.atoms) {
+    const sym = elementByNum(a.atomic_num).symbol.padEnd(3, ' ');
+    const x = a.pos_3d ? a.pos_3d[0] : (a.pos_2d[0] - 300) / 46;
+    const y = a.pos_3d ? a.pos_3d[1] : -(a.pos_2d[1] - 240) / 46;
+    const z = a.pos_3d ? a.pos_3d[2] : 0;
+    lines.push(
+      `${x.toFixed(4).padStart(10)}${y.toFixed(4).padStart(10)}${z.toFixed(4).padStart(10)} ${sym} 0  0  0  0  0  0  0  0  0  0  0  0`
+    );
+  }
+
+  for (const b of graph.bonds) {
+    const u = idTo1Based.get(b.from);
+    const v = idTo1Based.get(b.to);
+    if (!u || !v) continue;
+    const stereo = b.stereo === 'Wedge' ? 1 : b.stereo === 'Dash' ? 6 : 0;
+    lines.push(`${String(u).padStart(3)}${String(v).padStart(3)}${String(b.order).padStart(3)}${String(stereo).padStart(3)}  0  0  0`);
+  }
+
+  const charged = graph.atoms
+    .map((a, i) => ({ idx: i + 1, fc: a.formal_charge }))
+    .filter((c) => c.fc !== 0);
+  if (charged.length > 0) {
+    const pairs = charged.map((c) => `${String(c.idx).padStart(4)}${String(c.fc).padStart(4)}`).join('');
+    lines.push(`M  CHG${String(charged.length).padStart(3)}${pairs}`);
+  }
+  lines.push('M  END');
+  return lines.join('\n');
+}
+
+export function parseV2000MolfileLocal(content: string, id: string): [string, ChemGraph] {
+  const lines = content.split(/\r?\n/);
+  const countsIdx = lines.findIndex((l) => l.includes('V2000'));
+  if (countsIdx < 0) throw new Error('未检测到标准 V2000 计数行');
+
+  const title = lines[0]?.trim() || 'Imported_Molecule';
+  const countsLine = lines[countsIdx];
+  const nAtoms = parseInt(countsLine.slice(0, 3).trim(), 10) || 0;
+  const nBonds = parseInt(countsLine.slice(3, 6).trim(), 10) || 0;
+
+  const raw: ChemGraph = {
+    id,
+    revision: 1,
+    atoms: [],
+    bonds: [],
+    overlays: {
+      partial_charges: [],
+      charge_source: 'GasteigerL1',
+      fukui_nucleophilic: null,
+      fukui_electrophilic: null,
+      hbd_atoms: [],
+      hba_atoms: [],
+      diagnostics: [],
+    },
+  };
+
+  for (let i = 0; i < nAtoms; i++) {
+    const line = lines[countsIdx + 1 + i] || '';
+    const x = parseFloat(line.slice(0, 10).trim()) || 0;
+    const y = parseFloat(line.slice(10, 20).trim()) || 0;
+    const z = parseFloat(line.slice(20, 30).trim()) || 0;
+    const sym = line.slice(31, 34).trim() || 'C';
+    const meta = elementBySymbol(sym);
+    raw.atoms.push({
+      id: i + 1,
+      atomic_num: meta ? meta.atomic_num : 6,
+      formal_charge: 0,
+      lone_pairs: 0,
+      radical_electrons: 0,
+      implicit_h: 0,
+      pos_2d: [Math.round((300 + x * 46) * 10) / 10, Math.round((240 - y * 46) * 10) / 10],
+      pos_3d: Math.abs(z) > 1e-4 ? [x, y, z] : null,
+    });
+  }
+
+  for (let j = 0; j < nBonds; j++) {
+    const line = lines[countsIdx + 1 + nAtoms + j] || '';
+    const from = parseInt(line.slice(0, 3).trim(), 10) || 0;
+    const to = parseInt(line.slice(3, 6).trim(), 10) || 0;
+    const rawOrder = parseInt(line.slice(6, 9).trim(), 10) || 1;
+    const order = rawOrder === 4 ? 2 : Math.max(1, Math.min(3, rawOrder));
+    const stereoCode = parseInt(line.slice(9, 12).trim(), 10) || 0;
+    const stereo: BondStereo = stereoCode === 1 ? 'Wedge' : stereoCode === 6 ? 'Dash' : 'None';
+    if (from > 0 && to > 0) {
+      raw.bonds.push({ id: j + 1, from, to, order, stereo });
+    }
+  }
+
+  for (const line of lines.slice(countsIdx + 1 + nAtoms + nBonds)) {
+    if (line.startsWith('M  CHG')) {
+      const toks = line.slice(6).trim().split(/\s+/);
+      const cnt = parseInt(toks[0] || '0', 10) || 0;
+      for (let k = 0; k < cnt; k++) {
+        const aid = parseInt(toks[1 + k * 2] || '0', 10);
+        const chg = parseInt(toks[2 + k * 2] || '0', 10);
+        const atom = raw.atoms.find((a) => a.id === aid);
+        if (atom && !Number.isNaN(chg)) atom.formal_charge = chg;
+      }
+    }
+  }
+
+  const analyzed = analyzeGraphLocal(raw, true);
+  return [title, analyzed.graph];
+}
+
+export function parseMultiSdfLocal(content: string): SdfBatchRow[] {
+  const rows: SdfBatchRow[] = [];
+  const chunks = content.split('$$$$');
+  for (let i = 0; i < chunks.length; i++) {
+    const trimmed = chunks[i].trim();
+    if (!trimmed || !trimmed.includes('V2000')) continue;
+    try {
+      const [name, graph] = parseV2000MolfileLocal(trimmed, `sdf-${i + 1}`);
+      const summary = computeSummary(graph);
+      let violations = 0;
+      if (summary.mol_weight > 500) violations++;
+      if (summary.hbd_count > 5) violations++;
+      if (summary.hba_count > 10) violations++;
+      rows.push({
+        index: rows.length + 1,
+        name,
+        formula: summary.formula,
+        mol_weight: summary.mol_weight,
+        exact_mass: summary.exact_mass,
+        hbd_count: summary.hbd_count,
+        hba_count: summary.hba_count,
+        heavy_atoms: summary.heavy_atoms,
+        lipinski_violations: violations,
+        graph,
+      });
+    } catch {
+      // 跳过损坏记录
+    }
+  }
+  return rows;
+}

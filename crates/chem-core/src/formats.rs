@@ -1,0 +1,173 @@
+use serde::{Deserialize, Serialize};
+use crate::descriptors::{compute_summary, refresh_l1_overlays};
+use crate::elements::{element_by_num, element_by_symbol};
+use crate::graph::{AtomNode, BondEdge, BondStereo, ChemGraph};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SdfBatchRow {
+    pub index: usize,
+    pub name: String,
+    pub formula: String,
+    pub mol_weight: f64,
+    pub exact_mass: f64,
+    pub hbd_count: usize,
+    pub hba_count: usize,
+    pub heavy_atoms: usize,
+    pub lipinski_violations: usize,
+    pub graph: ChemGraph,
+}
+
+/// 纯 Rust 解析标准 V2000 Molfile 为 ChemGraph（零 GPL/外部依赖）
+pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph), String> {
+    let lines: Vec<&str> = content.lines().collect();
+    let counts_idx = lines
+        .iter()
+        .position(|l| l.contains("V2000"))
+        .ok_or_else(|| "未检测到标准 V2000 计数行".to_string())?;
+
+    let title = lines
+        .first()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Imported_Molecule")
+        .to_string();
+
+    let counts_line = lines[counts_idx];
+    let n_atoms: usize = counts_line
+        .get(0..3)
+        .unwrap_or("0")
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    let n_bonds: usize = counts_line
+        .get(3..6)
+        .unwrap_or("0")
+        .trim()
+        .parse()
+        .unwrap_or(0);
+
+    if n_atoms == 0 {
+        return Err("Molfile 原子数为 0".to_string());
+    }
+
+    let mut graph = ChemGraph::new(id);
+    for i in 0..n_atoms {
+        let line = lines
+            .get(counts_idx + 1 + i)
+            .ok_or_else(|| "Molfile 原子块提前截断".to_string())?;
+        let x: f64 = line.get(0..10).unwrap_or("0").trim().parse().unwrap_or(0.0);
+        let y: f64 = line.get(10..20).unwrap_or("0").trim().parse().unwrap_or(0.0);
+        let z: f64 = line.get(20..30).unwrap_or("0").trim().parse().unwrap_or(0.0);
+        let sym = line.get(31..34).unwrap_or("C").trim();
+        let atomic_num = element_by_symbol(sym).map(|e| e.atomic_num).unwrap_or(6);
+
+        let mut atom = AtomNode::new((i + 1) as u32, atomic_num, 300.0 + x * 46.0, 240.0 - y * 46.0);
+        if z.abs() > 1e-4 {
+            atom.pos_3d = Some([x, y, z]);
+        }
+        graph.atoms.push(atom);
+    }
+
+    for j in 0..n_bonds {
+        let line = lines
+            .get(counts_idx + 1 + n_atoms + j)
+            .ok_or_else(|| "Molfile 化学键块提前截断".to_string())?;
+        let from: u32 = line.get(0..3).unwrap_or("0").trim().parse().unwrap_or(0);
+        let to: u32 = line.get(3..6).unwrap_or("0").trim().parse().unwrap_or(0);
+        let raw_order: u8 = line.get(6..9).unwrap_or("1").trim().parse().unwrap_or(1);
+        let order = if raw_order == 4 { 2 } else { raw_order.clamp(1, 3) };
+        let stereo_code: u8 = line.get(9..12).unwrap_or("0").trim().parse().unwrap_or(0);
+        let stereo = match stereo_code {
+            1 => BondStereo::Wedge,
+            6 => BondStereo::Dash,
+            _ => BondStereo::None,
+        };
+        if from > 0 && to > 0 {
+            graph.bonds.push(BondEdge {
+                id: (j + 1) as u32,
+                from,
+                to,
+                order,
+                stereo,
+            });
+        }
+    }
+
+    // 解析 M  CHG 形式电荷行
+    for line in &lines[counts_idx + 1 + n_atoms + n_bonds..] {
+        if line.starts_with("M  CHG") {
+            let tokens: Vec<&str> = line[6..].split_whitespace().collect();
+            if let Some(cnt_str) = tokens.first() {
+                let cnt: usize = cnt_str.parse().unwrap_or(0);
+                for k in 0..cnt {
+                    if let (Some(idx_s), Some(chg_s)) = (tokens.get(1 + k * 2), tokens.get(2 + k * 2))
+                    {
+                        if let (Ok(aid), Ok(chg)) = (idx_s.parse::<u32>(), chg_s.parse::<i8>()) {
+                            if let Some(a) = graph.atoms.iter_mut().find(|a| a.id == aid) {
+                                a.formal_charge = chg;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    graph.perceive_implicit_h_and_lone_pairs();
+    refresh_l1_overlays(&mut graph);
+    Ok((title, graph))
+}
+
+/// 纯 Rust 批量解析多分子 .sdf 并计算 Lipinski 基础筛选项
+pub fn parse_multi_sdf(content: &str) -> Vec<SdfBatchRow> {
+    let mut rows = Vec::new();
+    for (idx, chunk) in content.split("$$$$").enumerate() {
+        let trimmed = chunk.trim();
+        if trimmed.is_empty() || !trimmed.contains("V2000") {
+            continue;
+        }
+        if let Ok((name, graph)) = parse_v2000_molfile(trimmed, &format!("sdf-{}", idx + 1)) {
+            let summary = compute_summary(&graph);
+            let mut violations = 0usize;
+            if summary.mol_weight > 500.0 {
+                violations += 1;
+            }
+            if summary.hbd_count > 5 {
+                violations += 1;
+            }
+            if summary.hba_count > 10 {
+                violations += 1;
+            }
+            rows.push(SdfBatchRow {
+                index: rows.len() + 1,
+                name,
+                formula: summary.formula,
+                mol_weight: summary.mol_weight,
+                exact_mass: summary.exact_mass,
+                hbd_count: summary.hbd_count,
+                hba_count: summary.hba_count,
+                heavy_atoms: summary.heavy_atoms,
+                lipinski_violations: violations,
+                graph,
+            });
+        }
+    }
+    rows
+}
+
+/// 将 ChemGraph（含 3D 坐标或 2D 坐标）导出为标准 XYZ（供 xTB Sidecar 使用）
+pub fn export_xyz(graph: &ChemGraph, comment: &str) -> String {
+    let mut lines = Vec::with_capacity(graph.atoms.len() + 2);
+    lines.push(graph.atoms.len().to_string());
+    lines.push(comment.to_string());
+
+    for a in &graph.atoms {
+        let sym = element_by_num(a.atomic_num).symbol;
+        let [x, y, z] = a
+            .pos_3d
+            .unwrap_or([(a.pos_2d[0] - 300.0) / 42.0, -(a.pos_2d[1] - 240.0) / 42.0, 0.0]);
+        lines.push(format!("{sym:<2}  {x:12.6}  {y:12.6}  {z:12.6}"));
+    }
+
+    lines.join("\n")
+}

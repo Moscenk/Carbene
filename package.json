@@ -1,0 +1,54 @@
+{
+  "name": "carbene",
+  "version": "0.1.0",
+  "description": "A local-first, offline-capable desktop chemistry workbench with a pure Rust BE-matrix curved-arrow engine, computable infinite synthesis canvas, and real-time 3D conformers.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Moscenk/Carbene.git"
+  },
+  "homepage": "https://github.com/Moscenk/Carbene#readme",
+  "bugs": {
+    "url": "https://github.com/Moscenk/Carbene/issues"
+  },
+  "author": "Moscenk",
+  "private": true,
+  "keywords": [
+    "chemistry",
+    "cheminformatics",
+    "tauri",
+    "rust",
+    "react",
+    "molecular-editor",
+    "desktop-app",
+    "agplv3"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/copy-ocl-resources.mjs",
+    "dev": "vite",
+    "build": "node scripts/copy-ocl-resources.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "3dmol": "^2.5.5",
+    "@tauri-apps/api": "^2.2.0",
+    "lucide-react": "^0.469.0",
+    "openchemlib": "^9.26.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.2.7",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^5.4.21"
+  }
+}
