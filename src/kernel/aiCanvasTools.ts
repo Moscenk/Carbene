@@ -13,7 +13,14 @@ import {
   type AiToolDefinition,
 } from './kernelBridge';
 import { computeSummary } from './localKernel';
-import type { CanvasDocument, CanvasNode, ChemGraph } from './types';
+import type {
+  CanvasDocument,
+  CanvasNode,
+  CanvasNodeKind,
+  ChemGraph,
+  ReactionArrowKind,
+} from './types';
+import { applyAutoLayoutToNodes } from '../canvas/canvasAutoLayout';
 import { lookupStructureByName } from '../services/lookupService';
 import {
   clean2DGraphWorker,
@@ -34,14 +41,19 @@ export interface RouteNodeDraft {
   title: string;
   smiles: string;
   notes?: string;
+  kind?: CanvasNodeKind;
+  spin_label?: string;
 }
 
 export interface RouteStepDraft {
-  from_key: string;
-  to_key: string;
+  from_keys: string[];
+  to_keys: string[];
   reagents: string;
   yield_percent?: number;
   start_mass_g?: number;
+  arrow_kind?: ReactionArrowKind;
+  step_label?: string;
+  mechanism_atlas_id?: string;
 }
 
 export type CanvasToolArgs =
@@ -50,6 +62,8 @@ export type CanvasToolArgs =
       title: string;
       smiles: string;
       notes?: string;
+      kind?: CanvasNodeKind;
+      spin_label?: string;
       x?: number;
       y?: number;
     }
@@ -61,11 +75,14 @@ export type CanvasToolArgs =
     }
   | {
       tool: 'connect_reaction_edge';
-      from_node_id: string;
-      to_node_id: string;
+      from_node_ids: string[];
+      to_node_ids: string[];
       reagents: string;
       yield_percent?: number;
       start_mass_g?: number;
+      arrow_kind?: ReactionArrowKind;
+      step_label?: string;
+      mechanism_atlas_id?: string;
     }
   | {
       tool: 'update_node_notes';
@@ -94,19 +111,44 @@ export interface CanvasToolProposal {
   resultMessage?: string;
 }
 
+export const VALID_MECHANISM_ATLAS_IDS = [
+  'carbene_ccl2_generation',
+  'carbene_singlet_cyclopropanation',
+  'carbene_triplet_skell',
+  'carbene_wolff',
+  'carbene_reimer_tiemann',
+  'radical_alkane_bromination',
+  'sn2_walden',
+  'e2_anti',
+  'alkene_epoxidation_mcpba',
+  'aldol_addition',
+  'inorg_lewis_bf3_nh3',
+  'inorg_octahedral_d_sub',
+  'inorg_redox_set',
+] as const;
+
 export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
   {
     type: 'function',
     function: {
       name: 'add_molecule_node',
       description:
-        '向化学画布新增一个分子节点（需经用户人工批准后才会实际写入画布）。请提供标准 SMILES 与清晰的中文/英文分子标题。',
+        '向化学画布新增一个分子/中间体/过渡态/无机物节点（需经用户人工批准后才会实际写入画布）。支持教材级方括号 [⋯] / [⋯]‡ 与自旋标签标注。',
       parameters: {
         type: 'object',
         properties: {
-          title: { type: 'string', description: '分子节点标题（如：阿司匹林、水杨酸、1-溴丁烷）' },
-          smiles: { type: 'string', description: '规范 SMILES 字符串（如 CC(=O)Oc1ccccc1C(=O)O）' },
+          title: { type: 'string', description: '分子节点标题（如：阿司匹林、二氯卡宾、三氯甲基阴离子）' },
+          smiles: { type: 'string', description: '规范 SMILES 字符串（如 CC(=O)Oc1ccccc1C(=O)O 或 Cl[C]Cl）' },
           notes: { type: 'string', description: '可选的实验备注、机理提示或理化说明' },
+          kind: {
+            type: 'string',
+            enum: ['molecule', 'intermediate', 'transition_state', 'reagent'],
+            description: '节点类型：molecule=普通物质，intermediate=反应中间体([⋯]方括号)，transition_state=过渡态([⋯]‡)，reagent=显式共反应物',
+          },
+          spin_label: {
+            type: 'string',
+            description: '可选电子/自旋态徽标（如：单线态 ↑↓、三线态 ↑↑、1,3-双自由基 ↑↑、自由基 •）',
+          },
           x: { type: 'number', description: '可选画布 X 坐标' },
           y: { type: 'number', description: '可选画布 Y 坐标' },
         },
@@ -119,14 +161,14 @@ export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'add_reaction_route',
       description:
-        '向画布一次性提议写入一条完整的多步合成路线（包含多个分子节点与反应箭头连线，需用户人工批准后才会写入）。适合设计合成路线或构建教学机理步骤。',
+        '向画布一次性提议写入一条完整的多步反应/机理路线（支持多反应物 A + B ⟶ [中间体] ⟶ C + D、可逆箭头 ⇌、自旋标签、绑定内置教材机理图谱，并自动分层排版，需用户人工批准后写入）。优先把核心参与反应物写成独立节点并用 from_keys 数组相连，而不是全部压缩进 reagents 文本。',
       parameters: {
         type: 'object',
         properties: {
-          title: { type: 'string', description: '路线标题（如：水杨酸乙酰化制备阿司匹林）' },
+          title: { type: 'string', description: '路线标题（如：单线态卡宾环丙烷化路线）' },
           nodes: {
             type: 'array',
-            description: '路线中涉及的分子节点列表',
+            description: '路线中涉及的所有物质、共反应物、中间体与产物节点',
             items: {
               type: 'object',
               properties: {
@@ -134,23 +176,53 @@ export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
                 title: { type: 'string', description: '节点名称' },
                 smiles: { type: 'string', description: '规范 SMILES' },
                 notes: { type: 'string', description: '可选备注' },
+                kind: {
+                  type: 'string',
+                  enum: ['molecule', 'intermediate', 'transition_state', 'reagent'],
+                  description: '节点类型（intermediate 显示 [⋯]，transition_state 显示 [⋯]‡）',
+                },
+                spin_label: {
+                  type: 'string',
+                  description: '可选电子/自旋态标签（如：单线态 ↑↓、三线态 ↑↑、双自由基 ↑↑）',
+                },
               },
               required: ['key', 'title', 'smiles'],
             },
           },
           steps: {
             type: 'array',
-            description: '串联分子节点的反应步骤',
+            description: '串联节点的反应步骤（支持多反应物 from_keys 数组与多产物 to_keys 数组自动显示 "+" 号）',
             items: {
               type: 'object',
               properties: {
-                from_key: { type: 'string', description: '反应物节点 key' },
-                to_key: { type: 'string', description: '产物节点 key' },
-                reagents: { type: 'string', description: '试剂与反应条件（如 Ac₂O / H₂SO₄, 70°C）' },
+                from_keys: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: '反应物节点 key 列表（推荐，如 ["n1", "n2"] 表示 n1 + n2 共反应）',
+                },
+                to_keys: {
+                  type: 'array',
+                  items: { type: 'string' },
+                  description: '产物/中间体节点 key 列表（推荐，如 ["n3", "n4"] 表示生成 n3 + n4）',
+                },
+                from_key: { type: 'string', description: '单反应物兼容写法（等同 from_keys: [from_key]）' },
+                to_key: { type: 'string', description: '单产物兼容写法（等同 to_keys: [to_key]）' },
+                reagents: { type: 'string', description: '催化剂/溶剂/温度等反应条件（如 H₂O, 25 °C 或 hν / 敏化剂）' },
+                step_label: { type: 'string', description: '可选步骤机理简述（如：协同 2e 环丙烷化）' },
+                arrow_kind: {
+                  type: 'string',
+                  enum: ['forward', 'equilibrium', 'resonance', 'retrosynthesis'],
+                  description: '反应箭头类型：forward(→)、equilibrium(⇌)、resonance(↔)、retrosynthesis(⇒)',
+                },
+                mechanism_atlas_id: {
+                  type: 'string',
+                  enum: [...VALID_MECHANISM_ATLAS_IDS],
+                  description: '可选绑定内置 13 套教材级分步机理图谱 ID 之一',
+                },
                 yield_percent: { type: 'number', description: '单步预估收率 (1-100)' },
                 start_mass_g: { type: 'number', description: '仅起始步可选填初始投料质量 (g)' },
               },
-              required: ['from_key', 'to_key', 'reagents'],
+              required: ['reagents'],
             },
           },
         },
@@ -163,17 +235,38 @@ export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'connect_reaction_edge',
       description:
-        '在画布上已有的两个分子节点之间建立反应箭头连线（需用户人工批准后生效）。请使用系统上下文中提供的真实 node_id。',
+        '在画布上已有分子节点之间建立反应箭头连线（支持多反应物 from_node_ids 与多产物 to_node_ids、可逆箭头与图谱绑定，并自动重排，需用户人工批准后生效）。请使用系统上下文中提供的真实 node_id。',
       parameters: {
         type: 'object',
         properties: {
-          from_node_id: { type: 'string', description: '起始反应物节点 ID' },
-          to_node_id: { type: 'string', description: '目标产物节点 ID' },
+          from_node_ids: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '反应物节点 ID 列表（多反应物自动显示 "+" 号）',
+          },
+          to_node_ids: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '产物节点 ID 列表（多产物自动显示 "+" 号）',
+          },
+          from_node_id: { type: 'string', description: '单反应物兼容写法' },
+          to_node_id: { type: 'string', description: '单产物兼容写法' },
           reagents: { type: 'string', description: '试剂与反应条件文本' },
+          step_label: { type: 'string', description: '可选步骤简述' },
+          arrow_kind: {
+            type: 'string',
+            enum: ['forward', 'equilibrium', 'resonance', 'retrosynthesis'],
+            description: '箭头类型：forward / equilibrium / resonance / retrosynthesis',
+          },
+          mechanism_atlas_id: {
+            type: 'string',
+            enum: [...VALID_MECHANISM_ATLAS_IDS],
+            description: '可选绑定内置教材分步机理图谱 ID',
+          },
           yield_percent: { type: 'number', description: '收率百分比 (1-100)，默认 85' },
           start_mass_g: { type: 'number', description: '可选反应物投料克数 (g)，默认 5.0' },
         },
-        required: ['from_node_id', 'to_node_id', 'reagents'],
+        required: ['reagents'],
       },
     },
   },
@@ -225,6 +318,43 @@ function asOptionalNumber(v: unknown): number | undefined {
   return undefined;
 }
 
+function asOptionalNodeKind(v: unknown): CanvasNodeKind | undefined {
+  if (v === 'molecule' || v === 'intermediate' || v === 'transition_state' || v === 'reagent') {
+    return v;
+  }
+  return undefined;
+}
+
+function asOptionalArrowKind(v: unknown): ReactionArrowKind | undefined {
+  if (v === 'forward' || v === 'equilibrium' || v === 'resonance' || v === 'retrosynthesis') {
+    return v;
+  }
+  return undefined;
+}
+
+function asStringList(arrVal: unknown, singleVal?: unknown, altSingleVal?: unknown): string[] {
+  const out: string[] = [];
+  const push = (s: string) => {
+    const t = s.trim();
+    if (t && !out.includes(t)) out.push(t);
+  };
+  if (Array.isArray(arrVal)) {
+    for (const item of arrVal) {
+      if (typeof item === 'string') push(item);
+    }
+  }
+  if (typeof singleVal === 'string') push(singleVal);
+  if (typeof altSingleVal === 'string') push(altSingleVal);
+  return out;
+}
+
+function arrowKindGlyph(kind?: ReactionArrowKind): string {
+  if (kind === 'equilibrium') return '⇌';
+  if (kind === 'resonance') return '↔';
+  if (kind === 'retrosynthesis') return '⇒';
+  return '→';
+}
+
 function normalizeProposal(
   rawId: string,
   rawName: string,
@@ -237,10 +367,14 @@ function normalizeProposal(
     const smiles = asNonEmptyString(rawObj.smiles);
     if (!smiles) return null;
     const notes = asNonEmptyString(rawObj.notes) || undefined;
+    const kind = asOptionalNodeKind(rawObj.kind);
+    const spin_label = asNonEmptyString(rawObj.spin_label ?? rawObj.spinLabel) || undefined;
     const x = asOptionalNumber(rawObj.x);
     const y = asOptionalNumber(rawObj.y);
     const displayTitle = title || smiles;
     const details = [`SMILES: ${smiles}`];
+    if (kind && kind !== 'molecule') details.push(`类型: ${kind}`);
+    if (spin_label) details.push(`电子/自旋态: ${spin_label}`);
     if (notes) details.push(`备注: ${notes}`);
     return {
       id: rawId,
@@ -248,7 +382,7 @@ function normalizeProposal(
       label: '新增分子节点',
       summary: `写入「${displayTitle}」到画布`,
       details,
-      args: { tool: 'add_molecule_node', title: displayTitle, smiles, notes, x, y },
+      args: { tool: 'add_molecule_node', title: displayTitle, smiles, notes, kind, spin_label, x, y },
       status: 'pending',
     };
   }
@@ -268,6 +402,8 @@ function normalizeProposal(
           title: asNonEmptyString(o.title) || asNonEmptyString(o.name) || `分子 ${idx + 1}`,
           smiles,
           notes: asNonEmptyString(o.notes) || undefined,
+          kind: asOptionalNodeKind(o.kind),
+          spin_label: asNonEmptyString(o.spin_label ?? o.spinLabel) || undefined,
         };
       })
       .filter((x): x is RouteNodeDraft => x !== null);
@@ -278,36 +414,58 @@ function normalizeProposal(
       .map((item): RouteStepDraft | null => {
         if (!item || typeof item !== 'object') return null;
         const o = item as Record<string, unknown>;
-        const from_key = asNonEmptyString(o.from_key) || asNonEmptyString(o.from);
-        const to_key = asNonEmptyString(o.to_key) || asNonEmptyString(o.to);
-        if (!validKeys.has(from_key) || !validKeys.has(to_key) || from_key === to_key) return null;
+        const from_keys = asStringList(o.from_keys ?? o.fromKeys, o.from_key, o.from).filter((k) =>
+          validKeys.has(k)
+        );
+        const to_keys = asStringList(o.to_keys ?? o.toKeys, o.to_key, o.to).filter((k) =>
+          validKeys.has(k)
+        );
+        if (from_keys.length === 0 || to_keys.length === 0) return null;
+        if (from_keys.length === 1 && to_keys.length === 1 && from_keys[0] === to_keys[0]) return null;
+        const rawAtlas = asNonEmptyString(o.mechanism_atlas_id ?? o.mechanismAtlasId);
+        const mechanism_atlas_id = (VALID_MECHANISM_ATLAS_IDS as readonly string[]).includes(rawAtlas)
+          ? rawAtlas
+          : undefined;
         return {
-          from_key,
-          to_key,
+          from_keys,
+          to_keys,
           reagents: asNonEmptyString(o.reagents) || '反应条件待定',
           yield_percent: asOptionalNumber(o.yield_percent),
           start_mass_g: asOptionalNumber(o.start_mass_g),
+          arrow_kind: asOptionalArrowKind(o.arrow_kind ?? o.arrowKind),
+          step_label: asNonEmptyString(o.step_label ?? o.stepLabel) || undefined,
+          mechanism_atlas_id,
         };
       })
       .filter((x): x is RouteStepDraft => x !== null);
 
     const nodeMap = new Map(nodes.map((n) => [n.key, n]));
     const details: string[] = [
-      ...nodes.map((n) => `分子 [${n.key}] ${n.title} · ${n.smiles}`),
+      ...nodes.map((n) => {
+        const tag =
+          n.kind === 'transition_state'
+            ? '[过渡态‡] '
+            : n.kind === 'intermediate'
+              ? '[中间体] '
+              : '';
+        const spin = n.spin_label ? ` (${n.spin_label})` : '';
+        return `分子 [${n.key}] ${tag}${n.title}${spin} · ${n.smiles}`;
+      }),
       ...steps.map((s) => {
-        const fromName = nodeMap.get(s.from_key)?.title ?? s.from_key;
-        const toName = nodeMap.get(s.to_key)?.title ?? s.to_key;
+        const fromNames = s.from_keys.map((k) => nodeMap.get(k)?.title ?? k).join(' + ');
+        const toNames = s.to_keys.map((k) => nodeMap.get(k)?.title ?? k).join(' + ');
         const yText = s.yield_percent !== undefined ? ` (${s.yield_percent}%)` : '';
-        return `反应：${fromName} —[${s.reagents}${yText}]→ ${toName}`;
+        const atlasText = s.mechanism_atlas_id ? ` [图谱:${s.mechanism_atlas_id}]` : '';
+        return `反应：${fromNames} —[${s.reagents}${yText}]${arrowKindGlyph(s.arrow_kind)} ${toNames}${atlasText}`;
       }),
     ];
     return {
       id: rawId,
       name,
-      label: '写入多步合成路线',
+      label: '写入多步合成/机理路线',
       summary: routeTitle
-        ? `写入「${routeTitle}」（${nodes.length} 个分子，${steps.length} 步反应）`
-        : `写入 ${nodes.length} 个分子节点与 ${steps.length} 条反应边`,
+        ? `写入「${routeTitle}」（${nodes.length} 个物质，${steps.length} 步反应，自动排版）`
+        : `写入 ${nodes.length} 个物质节点与 ${steps.length} 条反应边（自动排版）`,
       details,
       args: { tool: 'add_reaction_route', title: routeTitle, nodes, steps },
       status: 'pending',
@@ -315,28 +473,54 @@ function normalizeProposal(
   }
 
   if (name === 'connect_reaction_edge') {
-    const from_node_id = asNonEmptyString(rawObj.from_node_id);
-    const to_node_id = asNonEmptyString(rawObj.to_node_id);
+    const from_node_ids = asStringList(
+      rawObj.from_node_ids ?? rawObj.fromNodeIds,
+      rawObj.from_node_id,
+      rawObj.from
+    );
+    const to_node_ids = asStringList(
+      rawObj.to_node_ids ?? rawObj.toNodeIds,
+      rawObj.to_node_id,
+      rawObj.to
+    );
     const reagents = asNonEmptyString(rawObj.reagents);
-    if (!from_node_id || !to_node_id || from_node_id === to_node_id) return null;
+    if (from_node_ids.length === 0 || to_node_ids.length === 0) return null;
+    if (
+      from_node_ids.length === 1 &&
+      to_node_ids.length === 1 &&
+      from_node_ids[0] === to_node_ids[0]
+    ) {
+      return null;
+    }
     const yield_percent = asOptionalNumber(rawObj.yield_percent);
     const start_mass_g = asOptionalNumber(rawObj.start_mass_g);
+    const arrow_kind = asOptionalArrowKind(rawObj.arrow_kind ?? rawObj.arrowKind);
+    const step_label = asNonEmptyString(rawObj.step_label ?? rawObj.stepLabel) || undefined;
+    const rawAtlas = asNonEmptyString(rawObj.mechanism_atlas_id ?? rawObj.mechanismAtlasId);
+    const mechanism_atlas_id = (VALID_MECHANISM_ATLAS_IDS as readonly string[]).includes(rawAtlas)
+      ? rawAtlas
+      : undefined;
     return {
       id: rawId,
       name,
       label: '建立反应连线',
-      summary: `连接 ${from_node_id} → ${to_node_id}`,
+      summary: `连接 ${from_node_ids.join(' + ')} ${arrowKindGlyph(arrow_kind)} ${to_node_ids.join(' + ')}`,
       details: [
         `试剂/条件：${reagents || '待填写'}`,
+        ...(step_label ? [`步骤说明：${step_label}`] : []),
+        ...(mechanism_atlas_id ? [`绑定机理图谱：${mechanism_atlas_id}`] : []),
         ...(yield_percent !== undefined ? [`收率：${yield_percent}%`] : []),
       ],
       args: {
         tool: 'connect_reaction_edge',
-        from_node_id,
-        to_node_id,
+        from_node_ids,
+        to_node_ids,
         reagents,
         yield_percent,
         start_mass_g,
+        arrow_kind,
+        step_label,
+        mechanism_atlas_id,
       },
       status: 'pending',
     };
@@ -615,6 +799,8 @@ export async function executeCanvasToolProposal(
       title: args.title,
       x,
       y,
+      kind: args.kind,
+      spin_label: args.spin_label,
       graph,
       notes: args.notes || `由 AI 副驾驶提议并经人工批准写入（SMILES: ${resolvedSmiles}）`,
     };
@@ -662,42 +848,49 @@ export async function executeCanvasToolProposal(
         title: item.title,
         x: 60 + i * 430,
         y: baseY,
+        kind: item.kind,
+        spin_label: item.spin_label,
         graph,
         notes: item.notes || `由 AI 副驾驶路线提议并经人工批准写入（SMILES: ${resolvedSmiles}）`,
       });
     }
 
-    const producedKeys = new Set(args.steps.map((s) => s.to_key));
+    const producedKeys = new Set(args.steps.flatMap((s) => s.to_keys));
     const newEdges = args.steps
       .map((st, idx) => {
-        const fromId = keyToNodeId.get(st.from_key);
-        const toId = keyToNodeId.get(st.to_key);
-        if (!fromId || !toId) return null;
-        const isRootReactant = !producedKeys.has(st.from_key);
+        const reactantIds = st.from_keys
+          .map((k) => ({ key: k, id: keyToNodeId.get(k) }))
+          .filter((x): x is { key: string; id: string } => Boolean(x.id));
+        const productIds = st.to_keys
+          .map((k) => keyToNodeId.get(k))
+          .filter((id): id is string => Boolean(id));
+        if (reactantIds.length === 0 || productIds.length === 0) return null;
         return {
           id: `edge-ai-${baseTs}-${idx}`,
-          reactants: [
-            {
-              node_id: fromId,
+          reactants: reactantIds.map((r, rIdx) => {
+            const isRootReactant = !producedKeys.has(r.key);
+            return {
+              node_id: r.id,
               coeff: 1,
-              equiv: 1,
-              mass_g: isRootReactant ? (st.start_mass_g ?? 5.0) : null,
+              equiv: rIdx === 0 ? 1 : 1.1,
+              mass_g: rIdx === 0 && isRootReactant ? (st.start_mass_g ?? 5.0) : null,
               moles_mmol: 0,
-              is_limiting: true,
-            },
-          ],
-          products: [
-            {
-              node_id: toId,
-              coeff: 1,
-              equiv: 1,
-              mass_g: null,
-              moles_mmol: 0,
-              is_limiting: false,
-            },
-          ],
+              is_limiting: rIdx === 0,
+            };
+          }),
+          products: productIds.map((pid) => ({
+            node_id: pid,
+            coeff: 1,
+            equiv: 1,
+            mass_g: null,
+            moles_mmol: 0,
+            is_limiting: false,
+          })),
           yield_percent: Math.max(1, Math.min(100, st.yield_percent ?? 85)),
           reagents_text: st.reagents,
+          arrow_kind: st.arrow_kind ?? 'forward',
+          step_label: st.step_label,
+          mechanism_atlas_id: st.mechanism_atlas_id,
           mechanism_arrows: [],
         };
       })
@@ -709,6 +902,7 @@ export async function executeCanvasToolProposal(
       nodes: [...doc.nodes, ...newNodes],
       edges: [...doc.edges, ...newEdges],
     };
+    mergedDoc.nodes = applyAutoLayoutToNodes(mergedDoc);
     const recomputed = await recomputeCanvasDag(mergedDoc);
     const firstId = newNodes[0]?.id ?? store.activeNodeId;
     useWorkspaceStore.setState((s) => ({
@@ -717,19 +911,23 @@ export async function executeCanvasToolProposal(
       doc: recomputed,
       activeNodeId: firstId,
       editingNodeId: null,
-      statusMessage: `已批准并写入合成路线：新增 ${newNodes.length} 个分子节点与 ${newEdges.length} 条反应边`,
+      statusMessage: `已批准并写入合成路线：新增 ${newNodes.length} 个物质节点与 ${newEdges.length} 条反应边（已自动排版）`,
     }));
     void useWorkspaceStore.getState().refreshActive3D();
     return repairs.length > 0
-      ? `已写入 ${newNodes.length} 个分子与 ${newEdges.length} 步反应（${repairs.join('；')}）`
-      : `已写入 ${newNodes.length} 个分子与 ${newEdges.length} 步反应，投料收率已自动级联计算`;
+      ? `已写入 ${newNodes.length} 个物质与 ${newEdges.length} 步反应并自动排版（${repairs.join('；')}）`
+      : `已写入 ${newNodes.length} 个物质与 ${newEdges.length} 步反应，已完成自动排版与投料级联计算`;
   }
 
   if (args.tool === 'connect_reaction_edge') {
     const doc = useWorkspaceStore.getState().doc;
-    const fromNode = doc.nodes.find((n) => n.id === args.from_node_id);
-    const toNode = doc.nodes.find((n) => n.id === args.to_node_id);
-    if (!fromNode || !toNode) {
+    const fromNodes = args.from_node_ids
+      .map((id) => doc.nodes.find((n) => n.id === id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    const toNodes = args.to_node_ids
+      .map((id) => doc.nodes.find((n) => n.id === id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    if (fromNodes.length === 0 || toNodes.length === 0) {
       throw new Error('未在当前画布找到指定的起止节点 ID');
     }
     const nextDoc: CanvasDocument = {
@@ -738,40 +936,42 @@ export async function executeCanvasToolProposal(
         ...doc.edges,
         {
           id: `edge-ai-${Date.now()}`,
-          reactants: [
-            {
-              node_id: fromNode.id,
-              coeff: 1,
-              equiv: 1,
-              mass_g: args.start_mass_g ?? 5.0,
-              moles_mmol: 0,
-              is_limiting: true,
-            },
-          ],
-          products: [
-            {
-              node_id: toNode.id,
-              coeff: 1,
-              equiv: 1,
-              mass_g: null,
-              moles_mmol: 0,
-              is_limiting: false,
-            },
-          ],
+          reactants: fromNodes.map((fn, idx) => ({
+            node_id: fn.id,
+            coeff: 1,
+            equiv: idx === 0 ? 1 : 1.1,
+            mass_g: idx === 0 ? (args.start_mass_g ?? 5.0) : null,
+            moles_mmol: 0,
+            is_limiting: idx === 0,
+          })),
+          products: toNodes.map((tn) => ({
+            node_id: tn.id,
+            coeff: 1,
+            equiv: 1,
+            mass_g: null,
+            moles_mmol: 0,
+            is_limiting: false,
+          })),
           yield_percent: Math.max(1, Math.min(100, args.yield_percent ?? 85)),
           reagents_text: args.reagents,
+          arrow_kind: args.arrow_kind ?? 'forward',
+          step_label: args.step_label,
+          mechanism_atlas_id: args.mechanism_atlas_id,
           mechanism_arrows: [],
         },
       ],
     };
+    nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
+    const fromLabel = fromNodes.map((n) => n.title).join(' + ');
+    const toLabel = toNodes.map((n) => n.title).join(' + ');
     useWorkspaceStore.setState((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
       redoStack: [],
       doc: recomputed,
-      statusMessage: `已批准并建立反应边：「${fromNode.title}」→「${toNode.title}」`,
+      statusMessage: `已批准并建立反应边：「${fromLabel}」${arrowKindGlyph(args.arrow_kind)}「${toLabel}」`,
     }));
-    return `已连接「${fromNode.title}」→「${toNode.title}」`;
+    return `已连接「${fromLabel}」${arrowKindGlyph(args.arrow_kind)}「${toLabel}」并自动重排`;
   }
 
   if (args.tool === 'update_node_notes') {

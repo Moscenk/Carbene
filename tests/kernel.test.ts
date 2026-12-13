@@ -939,10 +939,79 @@ check('多反应物自动排版 + 13 套教材机理图谱 + 宇宙沙盒跨领�
       }
     }
   }
-  return `13 textbook visual mechanisms + 5 sandbox pathways + 0-overlap hyperedge auto-layout OK`;
+  // 校验全部 13 套机理图谱的语义几何锚点（每个键、孤对电子、自由基、弯箭头起点/终点均严格指向存在的原子或索引）
+  let totalSteps = 0;
+  let totalArrows = 0;
+  let totalLonePairs = 0;
+  for (const mech of MECHANISM_VISUAL_ATLAS) {
+    for (const step of mech.steps) {
+      totalSteps++;
+      const atomMap = new Map(step.atoms.map((a) => [a.id, a]));
+      for (const a of step.atoms) {
+        for (const lp of a.lonePairs ?? []) {
+          totalLonePairs++;
+          if (!Number.isFinite(lp.angleDeg)) {
+            throw new Error(`Invalid lonePair angleDeg in ${mech.id} step ${step.stepNumber} atom ${a.id}`);
+          }
+        }
+        for (const rad of a.radicals ?? []) {
+          if (!Number.isFinite(rad.angleDeg)) {
+            throw new Error(`Invalid radical angleDeg in ${mech.id} step ${step.stepNumber} atom ${a.id}`);
+          }
+        }
+      }
+      for (const b of step.bonds) {
+        if (!atomMap.has(b.from) || !atomMap.has(b.to)) {
+          throw new Error(`Dangling bond ${b.from}-${b.to} in ${mech.id} step ${step.stepNumber}`);
+        }
+      }
+      const checkAnchor = (anchor: unknown, side: string) => {
+        if (Array.isArray(anchor)) {
+          if (anchor.length !== 2 || !Number.isFinite(anchor[0]) || !Number.isFinite(anchor[1])) {
+            throw new Error(`Invalid raw coordinate anchor (${side}) in ${mech.id} step ${step.stepNumber}`);
+          }
+          return;
+        }
+        const obj = anchor as Record<string, unknown>;
+        if (typeof obj.atom === 'string') {
+          if (!atomMap.has(obj.atom)) {
+            throw new Error(`Missing atom anchor ${obj.atom} (${side}) in ${mech.id} step ${step.stepNumber}`);
+          }
+        } else if (typeof obj.lonePair === 'string') {
+          const at = atomMap.get(obj.lonePair);
+          const idx = typeof obj.index === 'number' ? obj.index : 0;
+          if (!at || !at.lonePairs || !at.lonePairs[idx]) {
+            throw new Error(`Missing lonePair anchor ${obj.lonePair}[${idx}] (${side}) in ${mech.id} step ${step.stepNumber}`);
+          }
+        } else if (typeof obj.radical === 'string') {
+          const at = atomMap.get(obj.radical);
+          const idx = typeof obj.index === 'number' ? obj.index : 0;
+          if (!at || !at.radicals || !at.radicals[idx]) {
+            throw new Error(`Missing radical anchor ${obj.radical}[${idx}] (${side}) in ${mech.id} step ${step.stepNumber}`);
+          }
+        } else if (Array.isArray(obj.bond)) {
+          if (!atomMap.has(obj.bond[0]) || !atomMap.has(obj.bond[1])) {
+            throw new Error(`Missing bond anchor ${obj.bond.join('-')} (${side}) in ${mech.id} step ${step.stepNumber}`);
+          }
+        } else if (Array.isArray(obj.midpoint)) {
+          if (!atomMap.has(obj.midpoint[0]) || !atomMap.has(obj.midpoint[1])) {
+            throw new Error(`Missing midpoint anchor ${obj.midpoint.join('-')} (${side}) in ${mech.id} step ${step.stepNumber}`);
+          }
+        } else {
+          throw new Error(`Unknown arrow anchor (${side}) in ${mech.id} step ${step.stepNumber}`);
+        }
+      };
+      for (const ar of step.arrows) {
+        totalArrows++;
+        checkAnchor(ar.from, 'from');
+        checkAnchor(ar.to, 'to');
+      }
+    }
+  }
+  return `13 textbook visual mechanisms (${totalSteps} steps, ${totalArrows} anchored arrows, ${totalLonePairs} tangent lone pairs) + 5 sandbox pathways + 0-overlap hyperedge auto-layout OK`;
 });
 
-console.log('===== CARBENE v0.4.0 AUTOMATED TEST SUITE =====');
+console.log('===== CARBENE v0.5.0 AUTOMATED TEST SUITE =====');
 let failed = 0;
 for (const r of results) {
   console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + ' :: ' + r.detail);

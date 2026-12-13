@@ -46,10 +46,17 @@ Carbene 把**画分子、查物性、推机理、算投料、看 3D 与波谱**�
 
 ![Curved-arrow mechanism editor](docs/assets/screenshot-mechanism.png)
 
-#### 2. 多步合成画布与投料收率计算
-- 无限画布支持拖拽、缩放和多步反应连线，首次打开为空白画布，也提供一键加载示例路线。
-- 底部投料栏会自动读取整条合成路线：改一下起始原料克数或任意一步收率，后面每一步的摩尔数和理论产量会自动跟着算好。
-- 每条反应箭头上点 **`机理 ▾`** 即可原地查看内置 **189+ 条反应机理**（含试剂条件、选择性、分步机理），可直接在你的底物上生成产物并做同锅试剂安全检查（如拦截 `NaOH + PCl₃`、`H₂O + LiAlH₄` 等危险组合）。
+#### 2. 多反应物合成画布、直接拖拽推演与教材级机理图谱（v0.5.0 全新升级）
+- **显式多反应物与教材级方程式**：画布原生支持 `A + B ⟶ [中间体] ⟶ C + D` 超边方程、单向 / 可逆（`⇌`）/ 共振（`↔`）/ 逆合成（`⇒`）箭头、以及自动分层排版（零重叠）。无法稳定存在的活性中间体（如 `:CCl₂`、`:CH₂`、`[Cl₃C⁻]`、`[1,3-双自由基]`）自动以**虚线边框 + `[ ⋯ ]` 方括号 + 自旋徽标**区分，过渡态标注 `[ ⋯ ]‡`。
+- **像沙盒一样直接操作卡片**：
+  - **直接拖卡碰撞混合**：把一张物质卡片拖到另一张卡片上松手，立即触发跨领域反应自动推演（卡宾 / 自由基 / 经典有机 / 无机路易斯酸碱 / 配合物取代 / 氧化还原）并弹出分步机理图谱；
+  - **直接拉线与加入共反应物**：从卡片右侧端口拖出实时连线到另一张卡片即可建 `A → B`，把卡片或端口拖放到任意已有反应箭头上即可直接合并为共反应物（`+`）；单击右侧端口快捷延伸下一步。
+- **内置 Carbene 旗舰教学关 & 13 套分步机理图谱**：首次打开为空白画布，可一键加载「单线态 `:CCl₂`（2e 协同）vs 三线态 `:CH₂`（133.7° · 1e 自由基 Skell 对照）」旗舰教学关，并在反应箭头上点击 **`图谱 ▾`** 逐帧查看带语义几何锚定（`2e` 红实头弯箭头 / `1e` 橙半钩鱼钩 / 外切孤对电子）的 13 套教材级分步机理图谱，或一键在右侧 3D 窗口播放反应过程动画。
+- **投料收率级联与 189+ 机理查表**：底部投料栏实时联动整条多步路线，改动起始克数或任意一步收率，下游摩尔数和理论产量自动刷新；每条反应边同时提供 189+ 条有机反应机理查表与同锅试剂安全检查（如拦截 `NaOH + PCl₃`、`H₂O + LiAlH₄` 等危险组合）。
+
+![Carbene v0.5.0 multi-reactant synthesis canvas](docs/assets/screenshot-carbene-route.png)
+
+![Textbook step-by-step visual mechanism atlas](docs/assets/screenshot-mechanism-atlas.png)
 
 #### 3. 3D 构象、轨道与本地量子计算
 - **实时 3D 构象**：自动生成经 MMFF94s 力场优化的 3D 结构，支持球棍 / 填充 / 棒状、范德华 / 极性表面、真实键长测量与前线轨道（HOMO / LUMO）体积等值面显示。
@@ -70,7 +77,7 @@ Carbene 把**画分子、查物性、推机理、算投料、看 3D 与波谱**�
 #### 6. AI 化学副驾驶（支持本地模型与自定义 API）
 - 不内置任何私有 Key；未配置模型时可使用内置本地分析。
 - 内置 4 个精简预设：**Gemini**、**DeepSeek**、**Qwen 本地**、**用户自定义（支持 API / 本地双模式）**，支持拉取模型列表、自由增删自定义配置，以及展示模型的思考过程（`<think>` / `reasoning_content`）。
-- 模型回答前可**自动调用本地只读工具**查询物质百科、189+ 反应机理库和试剂安全；需要修改或写入画布时，必须由你**人工确认**（或手动开启自动写入），避免画布被乱改。
+- 模型回答前可**自动调用本地只读工具**查询物质百科、189+ 反应机理库和试剂安全；需要修改或写入画布时，AI 原生支持输出**多反应物 `+` 超边、虚线方括号 `[⋯]` 中间体 / `[⋯]‡` 过渡态、自旋态标签、可逆箭头与绑定内置教材机理图谱**并自动分层排版，且默认需经你**人工确认**（或手动开启自动写入），避免画布被乱改。
 
 #### 7. 科研导出与绿色便携体验
 - 支持导出高 DPI PNG、**Smart-PNG**（内嵌分子数据，贴进 Word/PPT 后拖回软件还能继续编辑）、ACS 风格 SVG、离线 LaTeX `\chemfig` 代码、V2000 `.mol`、多分子 `.sdf` 批量筛选表和 `.chemdoc` 项目文件。
@@ -132,11 +139,11 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 ### Key Features
 
 - **2D Drawing & Curved-Arrow Mechanisms**: Textbook-grade skeletal rendering (proper heteroatom anchoring, vertical H stacking for in-chain `–NH–`, exact bond clipping, automatic collision-free atom badges), isometric 2D projections with crossing-bond depth breaks for 3D cages (adamantane, amantadine, cubane, norbornane, bicyclo[2.2.2]octane, prismane), `2e` curved arrows and `1e` radical fish-hooks powered by a Rust BE-matrix engine, and **170+ templates** with attach/ring-fusion support.
-- **Multi-Step Synthesis Canvas & Stoichiometry**: Drag-and-drop synthesis routes where editing starting mass or any step's yield automatically updates all downstream moles and theoretical yields. Click `机理 ▾` on any reaction arrow to inspect **189+ reaction mechanisms**, screen incompatible reagents, and generate products directly from your substrate.
+- **Multi-Reactant Canvas, Direct Card Interaction & Visual Mechanism Atlas (v0.5.0)**: Native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedge equations with automatic layered layout, distinct **dashed borders + `[ ⋯ ]` / `[ ⋯ ]‡` brackets + spin badges** for unstable intermediates/transition states, and direct spatial gestures (drag a card onto another card to collide and auto-deduce reactions across organic/carbene/inorganic domains, drag a card or right-edge port handle onto an existing arrow to join as a `+` co-reactant, or drag port-to-card to connect). Includes a flagship **Singlet `:CCl₂` vs. Triplet `:CH₂` (133.7° Skell)** teaching canvas, **13 geometrically anchored textbook visual mechanism atlases** (`2e` curved arrows + `1e` radical fish-hooks + tangent lone pairs), 3D reaction trajectory playback, **189+ searchable mechanisms**, incompatible-reagent safety checks, and live cascading stoichiometry.
 - **3D Conformers & Local Quantum Chemistry**: MMFF94s-minimized 3D conformers, HOMO/LUMO volumetric `.cube` orbitals, and direct integration with open-source **GFN2-xTB** (drop `xtb` into `data/binaries/xtb/` for geometry optimization, Fukui `f⁻`/`f⁺` heatmaps, and real Hessian vibrational mode animations). One-click ORCA `.inp` / Gaussian `.gjf` export and `.cube`/`.out` drag-and-drop import.
 - **Spectroscopy, Descriptors & Biopolymers**: ¹H/¹³C NMR (HOSE codes + solvent switching + click-to-highlight atoms on the 2D canvas), IR, CIP `(R)/(S)` & `(E)/(Z)`, LogP/TPSA, Hückel MO, crystal field theory (CFT), titration curves, peptide/DNA/RNA sequence builders (`pep:AGFV`, `dna:ATGC`), and OCSR image-to-structure recognition.
 - **Offline Substance Database + PubChem Fallback**: Ships with **316+ curated lab reagents** (CAS, mp/bp, pKa, solubility, GHS safety notes), supports a local **SQLite FTS5** database (`data/kb/substances.sqlite` — build a **15,800+ compound** CC0 Wikidata bilingual DB in ~8.8 MB via [`scripts/build-substances-sqlite.py`](scripts/build-substances-sqlite.py)), and falls back online to PubChem + GHS summaries (with automatic Chinese→English/CAS resolution via Wikidata).
-- **AI Chemistry Copilot**: Zero hardcoded keys; connects to Gemini, DeepSeek, local Ollama/vLLM, or any OpenAI-compatible endpoint. Supports reasoning/thinking trace display, automatic read-only KB tool calls, and human-approved canvas writes.
+- **AI Chemistry Copilot**: Zero hardcoded keys; connects to Gemini, DeepSeek, local Ollama/vLLM, or any OpenAI-compatible endpoint. Supports reasoning/thinking trace display, automatic read-only KB tool calls, and human-approved canvas writes with full support for multi-reactant `+` hyperedges, `[⋯]` intermediates, spin labels, arrow styles, visual atlas links, and auto-layout.
 - **Publication Export & Portable Layout**: High-DPI PNG, reversible **Smart-PNG** (drag exported PNG back to edit), ACS SVG, offline LaTeX `\chemfig`, V2000 `.mol`, multi-molecule `.sdf` screening table, and `.chemdoc` projects.
 
 ### Build & Test

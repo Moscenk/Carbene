@@ -5,6 +5,8 @@ import {
   type MechAtlasDomain,
   type MechAtlasEntry,
   type MechVisualStep,
+  type VisualArrowAnchor,
+  type VisualAtom,
   type VisualElectronArrow,
 } from '../kernel/mechanismVisualAtlas';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
@@ -17,47 +19,198 @@ interface MechanismVisualViewerProps {
   compact?: boolean;
 }
 
-function renderCurvedElectronArrow(arrow: VisualElectronArrow, idx: number, isDark: boolean) {
-  const [x1, y1] = arrow.from;
-  const [x2, y2] = arrow.to;
-  const mx = (x1 + x2) / 2;
-  const my = (y1 + y2) / 2;
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  const cx = mx + nx * arrow.bend;
-  const cy = my + ny * arrow.bend;
+/** 依据标签文字长度估算半宽/半高，供键线裁剪、孤对电子外接圆、电荷角标与箭头端点精确定位 */
+function labelHalfBox(label: string): { hw: number; hh: number } {
+  // 下标字符较窄，其余拉丁/方括号字符按约 8.5px 计
+  let width = 0;
+  for (const ch of label) {
+    if ('₀₁₂₃₄₅₆₇₈₉'.includes(ch)) width += 5.5;
+    else if (ch === 'I' || ch === 'l' || ch === '(' || ch === ')' || ch === '[' || ch === ']' || ch === '-') width += 5.2;
+    else width += 8.6;
+  }
+  return {
+    hw: Math.max(9, width / 2 + 3),
+    hh: 10.5,
+  };
+}
+
+/** 射线从 (0,0) 沿单位向量 (ux, uy) 射出，穿出椭圆包络 (rx, ry) 的距离 */
+function ellipseRadiusAlong(ux: number, uy: number, rx: number, ry: number): number {
+  const denom = Math.hypot(ux / rx, uy / ry);
+  return denom > 1e-6 ? 1 / denom : Math.max(rx, ry);
+}
+
+/** 计算孤对电子或单电子中心坐标及外切方向单位向量 */
+function resolveFeaturePoint(
+  atom: VisualAtom,
+  angleDeg: number,
+  extraPad = 7
+): { cx: number; cy: number; ux: number; uy: number; tx: number; ty: number } {
+  const rad = (angleDeg * Math.PI) / 180;
+  const ux = Math.cos(rad);
+  const uy = Math.sin(rad);
+  const { hw, hh } = labelHalfBox(atom.label);
+  const r = ellipseRadiusAlong(ux, uy, hw + extraPad, hh + extraPad);
+  return {
+    cx: atom.x + ux * r,
+    cy: atom.y + uy * r,
+    ux,
+    uy,
+    tx: -uy,
+    ty: ux,
+  };
+}
+
+interface ResolvedAnchor {
+  x: number;
+  y: number;
+  /** 若锚点落在原子中心，需在箭头首尾裁剪掉原子文字包络 */
+  clipAtom?: VisualAtom;
+  /** 起点为孤对/自由基/键中点时只留极小空隙 */
+  softPad: number;
+}
+
+function resolveAnchor(
+  anchor: VisualArrowAnchor,
+  atomMap: Map<string, VisualAtom>
+): ResolvedAnchor | null {
+  if (Array.isArray(anchor)) {
+    return { x: anchor[0], y: anchor[1], softPad: 0 };
+  }
+  if ('atom' in anchor) {
+    const a = atomMap.get(anchor.atom);
+    if (!a) return null;
+    return { x: a.x, y: a.y, clipAtom: a, softPad: 5 };
+  }
+  if ('lonePair' in anchor) {
+    const a = atomMap.get(anchor.lonePair);
+    const lp = a?.lonePairs?.[anchor.index ?? 0];
+    if (!a || !lp) return null;
+    const pt = resolveFeaturePoint(a, lp.angleDeg, 7);
+    return { x: pt.cx, y: pt.cy, softPad: 6 };
+  }
+  if ('radical' in anchor) {
+    const a = atomMap.get(anchor.radical);
+    const rad = a?.radicals?.[anchor.index ?? 0];
+    if (!a || !rad) return null;
+    const pt = resolveFeaturePoint(a, rad.angleDeg, 8);
+    return { x: pt.cx, y: pt.cy, softPad: 6 };
+  }
+  if ('bond' in anchor) {
+    const a1 = atomMap.get(anchor.bond[0]);
+    const a2 = atomMap.get(anchor.bond[1]);
+    if (!a1 || !a2) return null;
+    return { x: (a1.x + a2.x) / 2, y: (a1.y + a2.y) / 2, softPad: 5 };
+  }
+  if ('midpoint' in anchor) {
+    const a1 = atomMap.get(anchor.midpoint[0]);
+    const a2 = atomMap.get(anchor.midpoint[1]);
+    if (!a1 || !a2) return null;
+    return { x: (a1.x + a2.x) / 2, y: (a1.y + a2.y) / 2, softPad: 3 };
+  }
+  return null;
+}
+
+function renderCurvedElectronArrow(
+  arrow: VisualElectronArrow,
+  idx: number,
+  atomMap: Map<string, VisualAtom>,
+  isDark: boolean
+) {
+  const src = resolveAnchor(arrow.from, atomMap);
+  const dst = resolveAnchor(arrow.to, atomMap);
+  if (!src || !dst) return null;
+
+  const rawDx = dst.x - src.x;
+  const rawDy = dst.y - src.y;
+  const rawLen = Math.hypot(rawDx, rawDy) || 1;
+  const nx = -rawDy / rawLen;
+  const ny = rawDx / rawLen;
+
+  // 先用原始起止点计算二次贝塞尔控制点
+  const cx = (src.x + dst.x) / 2 + nx * arrow.bend;
+  const cy = (src.y + dst.y) / 2 + ny * arrow.bend;
+
+  // 沿起点出射切线 (cx - src.x, cy - src.y) 精确裁剪起点
+  const sdx = cx - src.x;
+  const sdy = cy - src.y;
+  const sLen = Math.hypot(sdx, sdy) || 1;
+  const sux = sdx / sLen;
+  const suy = sdy / sLen;
+  const startTrim = src.clipAtom
+    ? ellipseRadiusAlong(sux, suy, labelHalfBox(src.clipAtom.label).hw + 5, labelHalfBox(src.clipAtom.label).hh + 5)
+    : src.softPad;
+  const x1 = src.x + sux * startTrim;
+  const y1 = src.y + suy * startTrim;
+
+  // 沿终点入射切线 (dst.x - cx, dst.y - cy) 精确裁剪终点，使箭头直指目标外缘不刺字
+  const edx = dst.x - cx;
+  const edy = dst.y - cy;
+  const eLen = Math.hypot(edx, edy) || 1;
+  const eux = edx / eLen;
+  const euy = edy / eLen;
+  const endTrim = dst.clipAtom
+    ? ellipseRadiusAlong(eux, euy, labelHalfBox(dst.clipAtom.label).hw + 6, labelHalfBox(dst.clipAtom.label).hh + 6)
+    : dst.softPad;
+  const x2 = dst.x - eux * endTrim;
+  const y2 = dst.y - euy * endTrim;
+
   const tipAngle = Math.atan2(y2 - cy, x2 - cx);
+  const color =
+    arrow.kind === '1e'
+      ? isDark
+        ? '#fbbf24'
+        : '#c2410c'
+      : isDark
+        ? '#fb7185'
+        : '#dc2626';
 
-  const color = arrow.kind === '1e' ? (isDark ? '#fbbf24' : '#c2410c') : (isDark ? '#fb7185' : '#dc2626');
-  const headLen = 9;
-  const a1 = tipAngle + Math.PI * 0.82;
-  const a2 = tipAngle - Math.PI * 0.82;
-  const hx1 = x2 + Math.cos(a1) * headLen;
-  const hy1 = y2 + Math.sin(a1) * headLen;
-  const hx2 = x2 + Math.cos(a2) * headLen;
-  const hy2 = y2 + Math.sin(a2) * headLen;
+  const headLen = 9.5;
+  const spread = 0.44;
+  // 1e 单电子鱼钩半钩始终画在弧线外凸侧，符合教材规范
+  const barbSign = arrow.bend >= 0 ? -1 : 1;
+  const aOuter = tipAngle + Math.PI + barbSign * spread;
+  const aInner = tipAngle + Math.PI - barbSign * spread;
+  const hx1 = x2 + Math.cos(aOuter) * headLen;
+  const hy1 = y2 + Math.sin(aOuter) * headLen;
+  const hx2 = x2 + Math.cos(aInner) * headLen;
+  const hy2 = y2 + Math.sin(aInner) * headLen;
 
-  const labelX = (x1 + 2 * cx + x2) / 4;
-  const labelY = (y1 + 2 * cy + y2) / 4 + (arrow.bend < 0 ? -7 : 12);
+  // 标签放在二次贝塞尔中点 B(0.5) 外凸法向上，避免撞线
+  const midX = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
+  const midY = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+  const chordMx = (x1 + x2) / 2;
+  const chordMy = (y1 + y2) / 2;
+  let ox = midX - chordMx;
+  let oy = midY - chordMy;
+  const oLen = Math.hypot(ox, oy);
+  if (oLen > 1e-3) {
+    ox /= oLen;
+    oy /= oLen;
+  } else {
+    ox = nx;
+    oy = ny;
+  }
+  const labelX = midX + ox * 11;
+  const labelY = midY + oy * 11 + 3;
 
   return (
     <g key={`earrow-${idx}`}>
       <path
-        d={`M ${x1} ${y1} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2} ${y2}`}
+        d={`M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`}
         fill="none"
         stroke={color}
-        strokeWidth={2.1}
+        strokeWidth={2.0}
         strokeLinecap="round"
       />
       {arrow.kind === '2e' ? (
-        <polygon points={`${x2},${y2} ${hx1.toFixed(1)},${hy1.toFixed(1)} ${hx2.toFixed(1)},${hy2.toFixed(1)}`} fill={color} />
+        <polygon
+          points={`${x2.toFixed(1)},${y2.toFixed(1)} ${hx1.toFixed(1)},${hy1.toFixed(1)} ${hx2.toFixed(1)},${hy2.toFixed(1)}`}
+          fill={color}
+        />
       ) : (
-        /* 1e 单电子鱼钩：标准单侧半钩箭头 */
         <path
-          d={`M ${x2} ${y2} L ${hx1.toFixed(1)} ${hy1.toFixed(1)}`}
+          d={`M ${x2.toFixed(1)} ${y2.toFixed(1)} L ${hx1.toFixed(1)} ${hy1.toFixed(1)}`}
           fill="none"
           stroke={color}
           strokeWidth={2.2}
@@ -66,8 +219,8 @@ function renderCurvedElectronArrow(arrow: VisualElectronArrow, idx: number, isDa
       )}
       {arrow.label && (
         <text
-          x={labelX}
-          y={labelY}
+          x={labelX.toFixed(1)}
+          y={labelY.toFixed(1)}
           textAnchor="middle"
           fontSize="10"
           fontWeight={600}
@@ -89,7 +242,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
 
   return (
     <svg
-      viewBox="0 0 520 242"
+      viewBox="0 0 520 246"
       className="w-full rounded-lg border border-slate-800"
       style={{ background: bgFill }}
     >
@@ -155,7 +308,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
         </text>
       ))}
 
-      {/* 化学键（含单/双/三/楔形/虚线/部分成断键/配位键） */}
+      {/* 化学键（按标签包围盒精确裁剪两端） */}
       {step.bonds.map((b, i) => {
         const a1 = atomMap.get(b.from);
         const a2 = atomMap.get(b.to);
@@ -167,8 +320,10 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
         const uy = dy / len;
         const nx = -uy;
         const ny = ux;
-        const pad1 = a1.label.length > 2 ? 22 : 15;
-        const pad2 = a2.label.length > 2 ? 22 : 15;
+        const box1 = labelHalfBox(a1.label);
+        const box2 = labelHalfBox(a2.label);
+        const pad1 = ellipseRadiusAlong(ux, uy, box1.hw + 3, box1.hh + 3);
+        const pad2 = ellipseRadiusAlong(-ux, -uy, box2.hw + 3, box2.hh + 3);
         const x1 = a1.x + ux * pad1;
         const y1 = a1.y + uy * pad1;
         const x2 = a2.x - ux * pad2;
@@ -198,7 +353,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
           return (
             <polygon
               key={`b-${i}`}
-              points={`${x1},${y1} ${(x2 + nx * w).toFixed(1)},${(y2 + ny * w).toFixed(1)} ${(x2 - nx * w).toFixed(1)},${(y2 - ny * w).toFixed(1)}`}
+              points={`${x1.toFixed(1)},${y1.toFixed(1)} ${(x2 + nx * w).toFixed(1)},${(y2 + ny * w).toFixed(1)} ${(x2 - nx * w).toFixed(1)},${(y2 - ny * w).toFixed(1)}`}
               fill={bondStroke}
             />
           );
@@ -270,8 +425,9 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
         );
       })}
 
-      {/* 原子、空轨道、孤对电子与自由基自旋 */}
+      {/* 原子、空轨道、切向孤对电子与自由基自旋 */}
       {step.atoms.map((a) => {
+        const box = labelHalfBox(a.label);
         const labelColor =
           a.accent === 'carbene'
             ? isDark ? '#38bdf8' : '#0369a1'
@@ -284,22 +440,23 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
                   : textMain;
         return (
           <g key={a.id}>
-            {a.emptyOrbital && (
-              <g
-                transform={`translate(${a.x + a.emptyOrbital.dx}, ${a.y + a.emptyOrbital.dy}) rotate(${a.emptyOrbital.angleDeg})`}
-              >
-                <ellipse
-                  cx={0}
-                  cy={0}
-                  rx={12}
-                  ry={6}
-                  fill="none"
-                  stroke={isDark ? '#38bdf8' : '#0284c7'}
-                  strokeWidth={1.3}
-                  strokeDasharray="3 2"
-                />
-              </g>
-            )}
+            {a.emptyOrbital && (() => {
+              const pt = resolveFeaturePoint(a, a.emptyOrbital.angleDeg, 12);
+              return (
+                <g transform={`translate(${pt.cx.toFixed(1)}, ${pt.cy.toFixed(1)}) rotate(${a.emptyOrbital.angleDeg})`}>
+                  <ellipse
+                    cx={0}
+                    cy={0}
+                    rx={12}
+                    ry={6}
+                    fill="none"
+                    stroke={isDark ? '#38bdf8' : '#0284c7'}
+                    strokeWidth={1.3}
+                    strokeDasharray="3 2"
+                  />
+                </g>
+              );
+            })()}
             <text
               x={a.x}
               y={a.y + 5}
@@ -313,7 +470,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
             </text>
             {a.charge && (
               <text
-                x={a.x + (a.label.length > 2 ? 22 : 12)}
+                x={a.x + box.hw + 2}
                 y={a.y - 6}
                 fontSize="11"
                 fontWeight={700}
@@ -322,39 +479,59 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
                 {a.charge}
               </text>
             )}
-            {(a.lonePairs ?? []).map(([dx, dy], li) => (
-              <g key={`lp-${li}`}>
-                <circle cx={a.x + dx - 3} cy={a.y + dy} r={2.3} fill={isDark ? '#38bdf8' : '#0284c7'} />
-                <circle cx={a.x + dx + 3} cy={a.y + dy} r={2.3} fill={isDark ? '#38bdf8' : '#0284c7'} />
-              </g>
-            ))}
-            {(a.radicals ?? []).map((rad, ri) => (
-              <g key={`rad-${ri}`}>
-                <circle
-                  cx={a.x + rad.dx}
-                  cy={a.y + rad.dy}
-                  r={3}
-                  fill={isDark ? '#fbbf24' : '#d97706'}
-                />
-                {rad.spin && (
-                  <text
-                    x={a.x + rad.dx + 6}
-                    y={a.y + rad.dy + 4}
-                    fontSize="11"
-                    fontWeight={800}
-                    fill={isDark ? '#fbbf24' : '#b45309'}
-                  >
-                    {rad.spin === 'up' ? '↑' : '↓'}
-                  </text>
-                )}
-              </g>
-            ))}
+            {(a.lonePairs ?? []).map((lp, li) => {
+              const pt = resolveFeaturePoint(a, lp.angleDeg, 7);
+              const sep = 3.5;
+              return (
+                <g key={`lp-${li}`}>
+                  <circle
+                    cx={(pt.cx + pt.tx * sep).toFixed(1)}
+                    cy={(pt.cy + pt.ty * sep).toFixed(1)}
+                    r={2.3}
+                    fill={isDark ? '#38bdf8' : '#0284c7'}
+                  />
+                  <circle
+                    cx={(pt.cx - pt.tx * sep).toFixed(1)}
+                    cy={(pt.cy - pt.ty * sep).toFixed(1)}
+                    r={2.3}
+                    fill={isDark ? '#38bdf8' : '#0284c7'}
+                  />
+                </g>
+              );
+            })}
+            {(a.radicals ?? []).map((rad, ri) => {
+              const pt = resolveFeaturePoint(a, rad.angleDeg, 8);
+              const spinX = pt.cx + pt.ux * 9;
+              const spinY = pt.cy + pt.uy * 9 + 4;
+              return (
+                <g key={`rad-${ri}`}>
+                  <circle
+                    cx={pt.cx.toFixed(1)}
+                    cy={pt.cy.toFixed(1)}
+                    r={3.1}
+                    fill={isDark ? '#fbbf24' : '#d97706'}
+                  />
+                  {rad.spin && (
+                    <text
+                      x={spinX.toFixed(1)}
+                      y={spinY.toFixed(1)}
+                      textAnchor="middle"
+                      fontSize="11"
+                      fontWeight={800}
+                      fill={isDark ? '#fbbf24' : '#b45309'}
+                    >
+                      {rad.spin === 'up' ? '↑' : '↓'}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
           </g>
         );
       })}
 
-      {/* 电子流弯箭头 (2e 实头 / 1e 鱼钩) */}
-      {step.arrows.map((ar, idx) => renderCurvedElectronArrow(ar, idx, isDark))}
+      {/* 电子流弯箭头 (2e 实头 / 1e 鱼钩 · 严格几何锚定与切线裁剪) */}
+      {step.arrows.map((ar, idx) => renderCurvedElectronArrow(ar, idx, atomMap, isDark))}
 
       {/* 底部教材注释 */}
       {(step.callouts ?? []).map((c, idx) => (

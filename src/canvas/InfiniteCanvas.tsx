@@ -12,7 +12,6 @@ import {
   FolderOpen,
   GraduationCap,
   LayoutGrid,
-  Link2,
   Maximize2,
   Play,
   Plus,
@@ -105,6 +104,7 @@ export const InfiniteCanvas: React.FC = () => {
   const loadTeachingCanvas = useWorkspaceStore((s) => s.loadTeachingCanvas);
   const autoLayoutCanvas = useWorkspaceStore((s) => s.autoLayoutCanvas);
   const addReactantToEdge = useWorkspaceStore((s) => s.addReactantToEdge);
+  const removeReactantFromEdge = useWorkspaceStore((s) => s.removeReactantFromEdge);
   const deduceSandboxReactionOnCanvas = useWorkspaceStore((s) => s.deduceSandboxReactionOnCanvas);
   const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
@@ -117,7 +117,6 @@ export const InfiniteCanvas: React.FC = () => {
 
   const [pan, setPan] = useState({ x: 30, y: 20 });
   const [zoom, setZoom] = useState(0.95);
-  const [connectFromId, setConnectFromId] = useState<string | null>(null);
   const [openEdgeId, setOpenEdgeId] = useState<string | null>(null);
   const [edgeConditions, setEdgeConditions] = useState<Record<string, ReactionConditionsInput>>({});
   const [expandedMechId, setExpandedMechId] = useState<string | null>(null);
@@ -129,6 +128,27 @@ export const InfiniteCanvas: React.FC = () => {
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
   const [atlasModalId, setAtlasModalId] = useState<string | null>(null);
   const [showAtlasModal, setShowAtlasModal] = useState(false);
+
+  // 直接拖拽卡片碰撞混合 / 拖到箭头加入共反应物 / 从卡片端口拉线连线
+  type DirectDropTarget =
+    | { type: 'card'; nodeId: string; mode: 'mix' | 'connect' }
+    | { type: 'edge'; edgeId: string };
+  const [dropTarget, setDropTarget] = useState<DirectDropTarget | null>(null);
+  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
+  const [wirePreview, setWirePreview] = useState<{
+    fromNodeId: string;
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
+  const [unmatchedMixPrompt, setUnmatchedMixPrompt] = useState<{
+    fromId: string;
+    toId: string;
+    fromTitle: string;
+    toTitle: string;
+    summary: string;
+  } | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -145,7 +165,17 @@ export const InfiniteCanvas: React.FC = () => {
     startY: number;
     origX: number;
     origY: number;
+    moved: boolean;
   } | null>(null);
+  const portDragRef = useRef<{
+    fromNodeId: string;
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
+  const dropTargetRef = useRef<DirectDropTarget | null>(null);
 
   const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
 
@@ -185,6 +215,101 @@ export const InfiniteCanvas: React.FC = () => {
     const nextPanY = Math.round((vh - (bounds.maxY - bounds.minY) * nextZoom) / 2 - bounds.minY * nextZoom);
     setZoom(Number(nextZoom.toFixed(2)));
     setPan({ x: nextPanX, y: nextPanY });
+  };
+
+  // 支持 URL 深链接（如 Web Demo ?showcase=carbene 或 ?showcase=atlas:carbene_triplet_skell）
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const showcase = params.get('showcase');
+      if (!showcase) return;
+      if (showcase === 'carbene' || showcase === 'alkene') {
+        loadTeachingCanvas(showcase);
+        window.setTimeout(() => {
+          const laid = autoLayoutCanvas();
+          fitBoundsToViewport(laid.bounds);
+        }, 60);
+      } else if (showcase.startsWith('atlas')) {
+        const id = showcase.includes(':') ? showcase.split(':')[1] : 'carbene_triplet_skell';
+        loadTeachingCanvas('carbene');
+        window.setTimeout(() => {
+          const laid = autoLayoutCanvas();
+          fitBoundsToViewport(laid.bounds);
+          setAtlasModalId(id);
+          setShowAtlasModal(true);
+        }, 60);
+      }
+    } catch {
+      // ignore invalid URL params
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /** 计算每条反应边中心条件胶囊的世界坐标 */
+  const getEdgePillCenters = () => {
+    const out: Array<{ edgeId: string; mx: number; my: number }> = [];
+    for (const edge of doc.edges) {
+      const rNodes = edge.reactants
+        .map((r) => nodeMap.get(r.node_id))
+        .filter((n): n is CanvasNode => Boolean(n));
+      const pNodes = edge.products
+        .map((p) => nodeMap.get(p.node_id))
+        .filter((n): n is CanvasNode => Boolean(n));
+      if (rNodes.length === 0 || pNodes.length === 0) continue;
+      const x1 = Math.max(...rNodes.map((n) => n.x + CARD_W));
+      const y1 = rNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / rNodes.length;
+      const x2 = Math.min(...pNodes.map((n) => n.x));
+      const y2 = pNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / pNodes.length;
+      out.push({ edgeId: edge.id, mx: (x1 + x2) / 2, my: (y1 + y2) / 2 });
+    }
+    return out;
+  };
+
+  const clientToWorld = (clientX: number, clientY: number) => {
+    const rect = canvasHostRef.current?.getBoundingClientRect();
+    const ox = rect ? rect.left : 0;
+    const oy = rect ? rect.top : 0;
+    return {
+      x: (clientX - ox - pan.x) / zoom,
+      y: (clientY - oy - pan.y) / zoom,
+    };
+  };
+
+  const detectHitTargetForNode = (
+    sourceNodeId: string,
+    wx: number,
+    wy: number,
+    mode: 'mix' | 'connect'
+  ): DirectDropTarget | null => {
+    // 1. 优先命中反应箭头条件胶囊 -> 加入为该步共反应物 (+)
+    const edgePadX = mode === 'mix' ? 118 : 88;
+    const edgePadY = mode === 'mix' ? 62 : 42;
+    for (const ep of getEdgePillCenters()) {
+      const edge = doc.edges.find((e) => e.id === ep.edgeId);
+      if (!edge) continue;
+      if (
+        edge.reactants.some((r) => r.node_id === sourceNodeId) ||
+        edge.products.some((p) => p.node_id === sourceNodeId)
+      ) {
+        continue;
+      }
+      if (Math.abs(wx - ep.mx) <= edgePadX && Math.abs(wy - ep.my) <= edgePadY) {
+        return { type: 'edge', edgeId: ep.edgeId };
+      }
+    }
+    // 2. 命中另一张分子卡片 -> 拖卡片碰撞则混合推演，拖端口连线则建立 A → B
+    for (const other of doc.nodes) {
+      if (other.id === sourceNodeId) continue;
+      if (
+        wx >= other.x - 10 &&
+        wx <= other.x + CARD_W + 10 &&
+        wy >= other.y - 10 &&
+        wy <= other.y + CARD_H + 10
+      ) {
+        return { type: 'card', nodeId: other.id, mode };
+      }
+    }
+    return null;
   };
 
   const handleAutoLayoutAndFit = () => {
@@ -246,7 +371,7 @@ export const InfiniteCanvas: React.FC = () => {
 
   const handleBgPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    setConnectFromId(null);
+    setUnmatchedMixPrompt(null);
     panDragRef.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -256,13 +381,54 @@ export const InfiniteCanvas: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    // 1. 从卡片右侧端口拉出的实时连线
+    if (portDragRef.current) {
+      const p = portDragRef.current;
+      if (!p.moved && Math.hypot(e.clientX - p.startClientX, e.clientY - p.startClientY) > 6) {
+        p.moved = true;
+      }
+      if (p.moved) {
+        const w = clientToWorld(e.clientX, e.clientY);
+        const hit = detectHitTargetForNode(p.fromNodeId, w.x, w.y, 'connect');
+        dropTargetRef.current = hit;
+        setDropTarget(hit);
+        setWirePreview({
+          fromNodeId: p.fromNodeId,
+          x1: p.startX,
+          y1: p.startY,
+          x2: w.x,
+          y2: w.y,
+        });
+      }
+      return;
+    }
+
+    // 2. 直接拖动分子卡片（拖到另一张卡片碰撞混合，或拖到箭头胶囊加入共反应物）
     if (nodeDragRef.current) {
       const d = nodeDragRef.current;
       const dx = (e.clientX - d.startX) / zoom;
       const dy = (e.clientY - d.startY) / zoom;
-      moveNode(d.nodeId, Math.round(d.origX + dx), Math.round(d.origY + dy));
+      if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 6) {
+        d.moved = true;
+        setDraggingNodeId(d.nodeId);
+      }
+      const nextX = Math.round(d.origX + dx);
+      const nextY = Math.round(d.origY + dy);
+      moveNode(d.nodeId, nextX, nextY);
+      if (d.moved) {
+        const hit = detectHitTargetForNode(
+          d.nodeId,
+          nextX + CARD_W / 2,
+          nextY + CARD_H / 2,
+          'mix'
+        );
+        dropTargetRef.current = hit;
+        setDropTarget(hit);
+      }
       return;
     }
+
+    // 3. 画布平移
     if (panDragRef.current) {
       const p = panDragRef.current;
       setPan({
@@ -273,8 +439,76 @@ export const InfiniteCanvas: React.FC = () => {
   };
 
   const handlePointerUp = () => {
+    const activeTarget = dropTargetRef.current;
+    dropTargetRef.current = null;
+    setDropTarget(null);
+
+    if (portDragRef.current) {
+      const p = portDragRef.current;
+      portDragRef.current = null;
+      setWirePreview(null);
+      if (!p.moved) {
+        // 单击卡片右侧端口：快捷延伸下一步反应
+        void spawnReactionStepFromNode(p.fromNodeId);
+      } else if (activeTarget?.type === 'edge') {
+        void addReactantToEdge(activeTarget.edgeId, p.fromNodeId).then(() => {
+          const laid = autoLayoutCanvas();
+          fitBoundsToViewport(laid.bounds);
+        });
+      } else if (activeTarget?.type === 'card') {
+        void connectNodesWithReaction(p.fromNodeId, activeTarget.nodeId);
+      }
+      return;
+    }
+
+    if (nodeDragRef.current) {
+      const d = nodeDragRef.current;
+      nodeDragRef.current = null;
+      setDraggingNodeId(null);
+
+      if (d.moved && activeTarget?.type === 'edge') {
+        // 卡片直接拖放到反应箭头上 -> 加入为共反应物 (+) 并自动排版
+        void addReactantToEdge(activeTarget.edgeId, d.nodeId).then(() => {
+          const laid = autoLayoutCanvas();
+          fitBoundsToViewport(laid.bounds);
+        });
+        return;
+      }
+
+      if (d.moved && activeTarget?.type === 'card') {
+        const srcNode = nodeMap.get(d.nodeId);
+        const dstNode = nodeMap.get(activeTarget.nodeId);
+        // 卡片直接拖到另一张卡片上 -> 碰撞触发宇宙沙盒自动推演！
+        void deduceSandboxReactionOnCanvas([d.nodeId, activeTarget.nodeId]).then((res) => {
+          if (res.matched) {
+            setUnmatchedMixPrompt(null);
+            window.setTimeout(() => {
+              const laid = autoLayoutCanvas();
+              fitBoundsToViewport(laid.bounds);
+            }, 30);
+            if (res.atlasId) {
+              setAtlasModalId(res.atlasId);
+              setShowAtlasModal(true);
+            }
+          } else {
+            // 未命中内置沙盒规则：把拖动的卡片优雅弹回原位，同时提供一键连线按钮
+            moveNode(d.nodeId, d.origX, d.origY);
+            if (srcNode && dstNode) {
+              setUnmatchedMixPrompt({
+                fromId: srcNode.id,
+                toId: dstNode.id,
+                fromTitle: srcNode.title,
+                toTitle: dstNode.title,
+                summary: res.safetyWarning || res.summary,
+              });
+            }
+          }
+        });
+        return;
+      }
+    }
+
     panDragRef.current = null;
-    nodeDragRef.current = null;
   };
 
   const handleQuickOpenFile = async () => {
@@ -471,6 +705,27 @@ export const InfiniteCanvas: React.FC = () => {
               </g>
             );
           })}
+
+          {/* 实时拖拽连线预览（从卡片右侧端口拉出） */}
+          {wirePreview && (() => {
+            const dx = Math.max(48, Math.abs(wirePreview.x2 - wirePreview.x1) * 0.45);
+            const wireCol =
+              dropTarget?.type === 'edge'
+                ? '#f59e0b'
+                : dropTarget?.type === 'card'
+                  ? '#10b981'
+                  : '#38bdf8';
+            return (
+              <path
+                d={`M ${wirePreview.x1} ${wirePreview.y1} C ${wirePreview.x1 + dx} ${wirePreview.y1}, ${wirePreview.x2 - dx} ${wirePreview.y2}, ${wirePreview.x2} ${wirePreview.y2}`}
+                fill="none"
+                stroke={wireCol}
+                strokeWidth={3}
+                strokeDasharray="7 5"
+                markerEnd="url(#dag-arrow-active)"
+              />
+            );
+          })()}
         </svg>
 
         {/* 交互式反应边条件与机理下拉触发条（直接内嵌在主画布反应箭头上） */}
@@ -490,6 +745,7 @@ export const InfiniteCanvas: React.FC = () => {
           const mx = (x1 + x2) / 2;
           const my = (y1 + y2) / 2;
           const isEdgeOpen = openEdgeId === edge.id;
+          const isEdgeDropHover = dropTarget?.type === 'edge' && dropTarget.edgeId === edge.id;
           const hasVisualAtlas = Boolean(
             matchVisualMechanismForEdge(edge.reagents_text, edge.mechanism_atlas_id, edge.step_label)
           );
@@ -503,12 +759,19 @@ export const InfiniteCanvas: React.FC = () => {
                 width: 148,
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              className={`absolute rounded-lg border shadow-lg px-2 py-1 text-center transition-colors ${
-                isEdgeOpen
-                  ? 'bg-slate-900 border-amber-400 ring-2 ring-amber-400/30'
-                  : 'bg-slate-900/95 border-slate-700 hover:border-sky-400'
+              className={`absolute rounded-lg border shadow-lg px-2 py-1 text-center transition-all ${
+                isEdgeDropHover
+                  ? 'bg-amber-500/25 border-amber-400 ring-4 ring-amber-400/45 scale-105 z-30'
+                  : isEdgeOpen
+                    ? 'bg-slate-900 border-amber-400 ring-2 ring-amber-400/30'
+                    : 'bg-slate-900/95 border-slate-700 hover:border-sky-400'
               }`}
             >
+              {isEdgeDropHover && (
+                <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-semibold text-[10px] shadow-lg">
+                  松手加入共反应物 (+)
+                </div>
+              )}
               <div
                 className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate"
                 title={edge.reagents_text || edge.step_label}
@@ -541,14 +804,16 @@ export const InfiniteCanvas: React.FC = () => {
           );
         })}
 
-        {/* 分子卡片节点层（支持中间体方括号 [⋯]、过渡态 [⋯]‡、自旋标签与沙盒多选） */}
+        {/* 分子卡片节点层（支持直接拖卡碰撞混合、右侧端口拉线连线/加共反应物、中间体方括号与自旋标签） */}
         {doc.nodes.map((node) => {
           const isSelected = node.id === activeNodeId;
           const isSandboxPicked = selectedSandboxIds.includes(node.id);
           const isIntermediate = node.kind === 'intermediate';
           const isTs = node.kind === 'transition_state';
           const summary = computeSummary(node.graph);
-          const isConnectSource = connectFromId === node.id;
+          const isDraggingThis = draggingNodeId === node.id;
+          const cardDrop =
+            dropTarget?.type === 'card' && dropTarget.nodeId === node.id ? dropTarget : null;
 
           return (
             <div
@@ -558,6 +823,7 @@ export const InfiniteCanvas: React.FC = () => {
                 top: node.y,
                 width: CARD_W,
                 height: CARD_H,
+                zIndex: isDraggingThis ? 40 : cardDrop ? 30 : 10,
               }}
               onPointerDown={(e) => {
                 e.stopPropagation();
@@ -565,155 +831,180 @@ export const InfiniteCanvas: React.FC = () => {
                   toggleSandboxSelect(node.id);
                   return;
                 }
-                if (connectFromId && connectFromId !== node.id) {
-                  void connectNodesWithReaction(connectFromId, node.id);
-                  setConnectFromId(null);
-                  return;
-                }
                 selectNode(node.id);
+                setUnmatchedMixPrompt(null);
                 nodeDragRef.current = {
                   nodeId: node.id,
                   startX: e.clientX,
                   startY: e.clientY,
                   origX: node.x,
                   origY: node.y,
+                  moved: false,
                 };
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 openNodeEditor(node.id);
               }}
-              className={`absolute rounded-xl bg-slate-900/95 border shadow-xl flex flex-col overflow-hidden cursor-default transition-shadow ${
-                isSandboxPicked
-                  ? 'border-emerald-400 ring-2 ring-emerald-400/50'
-                  : isConnectSource
-                    ? 'border-amber-400 ring-2 ring-amber-400/40'
-                    : isSelected
-                      ? 'border-sky-400 ring-2 ring-sky-500/30'
-                      : isIntermediate || isTs
-                        ? 'border-amber-500/50 border-dashed hover:border-amber-400'
-                        : 'border-slate-800 hover:border-slate-600'
-              }`}
+              className={`group absolute rounded-xl bg-slate-900/95 shadow-xl flex flex-col overflow-visible cursor-grab active:cursor-grabbing transition-shadow ${
+                isIntermediate || isTs ? 'border-2 border-dashed' : 'border'
+              } ${
+                cardDrop?.mode === 'mix'
+                  ? 'border-emerald-400 ring-4 ring-emerald-400/45'
+                  : cardDrop?.mode === 'connect'
+                    ? 'border-sky-400 ring-4 ring-sky-400/45'
+                    : isSandboxPicked
+                      ? 'border-emerald-400 ring-2 ring-emerald-400/50'
+                      : isSelected
+                        ? isTs
+                          ? 'border-rose-400 ring-2 ring-sky-500/35'
+                          : isIntermediate
+                            ? 'border-amber-400 ring-2 ring-sky-500/35'
+                            : 'border-sky-400 ring-2 ring-sky-500/30'
+                        : isTs
+                          ? 'border-rose-500/85 hover:border-rose-400'
+                          : isIntermediate
+                            ? 'border-amber-500/85 hover:border-amber-400'
+                            : 'border-slate-800 hover:border-slate-600'
+              } ${isDraggingThis ? 'opacity-90 shadow-2xl' : ''}`}
             >
-              {/* 卡片头 */}
-              <div className="h-8 px-2 border-b border-slate-800 flex items-center justify-between gap-1 bg-slate-950/80 shrink-0">
-                <div className="min-w-0 flex items-center gap-1">
-                  <button
-                    type="button"
-                    title="选中加入沙盒混合推演（也可用 Shift+点击多选）"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSandboxSelect(node.id);
-                    }}
-                    className={`p-0.5 rounded shrink-0 ${
-                      isSandboxPicked ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
-                    }`}
-                  >
-                    {isSandboxPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
-                  </button>
-                  <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate">
-                    {isIntermediate || isTs ? `[ ${node.title} ]${isTs ? '‡' : ''}` : node.title}
-                  </span>
+              {/* 碰撞混合 / 端口连线悬停浮标 */}
+              {cardDrop && (
+                <div
+                  className={`pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 rounded-full font-semibold text-[11px] shadow-lg z-40 ${
+                    cardDrop.mode === 'mix'
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-sky-400 text-slate-950'
+                  }`}
+                >
+                  {cardDrop.mode === 'mix'
+                    ? `松手碰撞混合推演：+ ${node.title}`
+                    : `松手建立反应连线 → ${node.title}`}
                 </div>
-                <div className="flex items-center gap-0.5 shrink-0">
-                  <button
-                    type="button"
-                    title="从此分子直接延伸一步反应（生成反应箭头与可查机理的下游产物节点）"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void spawnReactionStepFromNode(node.id);
-                    }}
-                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300 hover:bg-slate-800"
-                  >
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    title="建立反应连线（点击此按钮后再点目标产物卡片）"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setConnectFromId(isConnectSource ? null : node.id);
-                    }}
-                    className={`p-1 rounded transition-colors ${
-                      isConnectSource
-                        ? 'bg-amber-500/30 text-amber-300'
-                        : 'text-slate-400 hover:text-sky-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    <Link2 className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    title="进入 2D 编辑与弯箭头推演"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openNodeEditor(node.id);
-                    }}
-                    className="p-1 rounded text-slate-400 hover:text-emerald-300 hover:bg-slate-800"
-                  >
-                    <Edit3 className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    title="删除节点"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void deleteNode(node.id);
-                    }}
-                    className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-800"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
+              )}
 
-              {/* 极简静态 SVG 预览（中间体/过渡态自动叠加教材方括号与自旋徽标） */}
-              <div className="flex-1 bg-[#0b1120] relative overflow-hidden">
-                {(isIntermediate || isTs) && (
-                  <>
-                    <div className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 border-amber-400/75" />
-                    <div className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 border-amber-400/75" />
-                    {isTs && (
-                      <span className="pointer-events-none absolute right-3.5 top-1 text-xs font-bold text-amber-400">
-                        ‡
-                      </span>
-                    )}
-                  </>
-                )}
-                {node.spin_label && (
-                  <span className="pointer-events-none absolute left-3 top-1.5 z-10 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium text-amber-300">
-                    {node.spin_label}
-                  </span>
-                )}
-                {node.graph.atoms.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500">
-                    双击绘制结构
+              {/* 右侧直接连线端口（拖到另一张卡片建连线；拖到反应箭头加共反应物；单击延伸下一步） */}
+              <button
+                type="button"
+                title="拖到另一张卡片建立反应连线；拖到已有反应箭头加入共反应物 (+)；单击直接延伸下一步"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  selectNode(node.id);
+                  setUnmatchedMixPrompt(null);
+                  portDragRef.current = {
+                    fromNodeId: node.id,
+                    startClientX: e.clientX,
+                    startClientY: e.clientY,
+                    startX: node.x + CARD_W,
+                    startY: node.y + CARD_H / 2,
+                    moved: false,
+                  };
+                }}
+                onClick={(e) => e.stopPropagation()}
+                className="absolute -right-2.5 top-1/2 -translate-y-1/2 z-20 w-5 h-5 rounded-full bg-slate-900 border-2 border-sky-400/80 hover:border-amber-400 hover:bg-amber-400 hover:text-slate-950 text-sky-300 shadow-md flex items-center justify-center transition-all opacity-75 group-hover:opacity-100 hover:scale-115 cursor-crosshair"
+              >
+                <ArrowRight className="w-2.5 h-2.5" />
+              </button>
+
+              {/* 内部裁剪容器 */}
+              <div className="flex-1 min-h-0 flex flex-col rounded-xl overflow-hidden">
+                {/* 卡片头 */}
+                <div className="h-8 px-2 border-b border-slate-800 flex items-center justify-between gap-1 bg-slate-950/80 shrink-0">
+                  <div className="min-w-0 flex items-center gap-1">
+                    <button
+                      type="button"
+                      title="选中加入沙盒多物质推演（或直接把一张卡片拖到另一张卡片上碰撞混合）"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSandboxSelect(node.id);
+                      }}
+                      className={`p-0.5 rounded shrink-0 ${
+                        isSandboxPicked ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      {isSandboxPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
+                    </button>
+                    <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate">
+                      {isIntermediate || isTs ? `[ ${node.title} ]${isTs ? '‡' : ''}` : node.title}
+                    </span>
                   </div>
-                ) : (
-                  <svg
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      title="进入 2D 编辑与弯箭头推演"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openNodeEditor(node.id);
+                      }}
+                      className="p-1 rounded text-slate-400 hover:text-emerald-300 hover:bg-slate-800"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      title="删除节点"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void deleteNode(node.id);
+                      }}
+                      className="p-1 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-800"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 极简静态 SVG 预览（中间体/过渡态自动叠加教材方括号与自旋徽标） */}
+                <div className="flex-1 bg-[#0b1120] relative overflow-hidden">
+                  {(isIntermediate || isTs) && (
+                    <>
+                      <div className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 border-amber-400/75" />
+                      <div className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 border-amber-400/75" />
+                      {isTs && (
+                        <span className="pointer-events-none absolute right-3.5 top-1 text-xs font-bold text-amber-400">
+                          ‡
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {node.spin_label && (
+                    <span className="pointer-events-none absolute left-3 top-1.5 z-10 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium text-amber-300">
+                      {node.spin_label}
+                    </span>
+                  )}
+                  {node.graph.atoms.length === 0 ? (
+                    <div className="h-full flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500">
+                      双击绘制结构
+                    </div>
+                  ) : (
+                    <svg
                       viewBox={computeGraphViewBox(node)}
                       preserveAspectRatio="xMidYMid meet"
                       className="w-full h-full"
                     >
-                    <MoleculeSvg
-                      graph={node.graph}
-                      showLonePairs={showLonePairs}
-                      showGasteigerHeatmap={heatmapMode !== 'none'}
-                      heatmapMode={heatmapMode}
-                      showHbdHbaBadges={showHbdHbaBadges}
-                      showCipLabels={isSelected && showCipLabels}
-                      cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
-                      cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
-                      highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
-                    />
-                  </svg>
-                )}
-              </div>
+                      <MoleculeSvg
+                        graph={node.graph}
+                        showLonePairs={showLonePairs}
+                        showGasteigerHeatmap={heatmapMode !== 'none'}
+                        heatmapMode={heatmapMode}
+                        showHbdHbaBadges={showHbdHbaBadges}
+                        showCipLabels={isSelected && showCipLabels}
+                        cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
+                        cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
+                        highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
+                      />
+                    </svg>
+                  )}
+                </div>
 
-              {/* 底部理化摘要 */}
-              <div className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0">
-                <span className="text-sky-300">{summary.formula || '空'}</span>
-                <span>MW {summary.mol_weight.toFixed(2)}</span>
+                {/* 底部理化摘要 */}
+                <div className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0">
+                  <span className="text-sky-300">{summary.formula || '空'}</span>
+                  <span>MW {summary.mol_weight.toFixed(2)}</span>
+                </div>
               </div>
             </div>
           );
@@ -977,14 +1268,11 @@ export const InfiniteCanvas: React.FC = () => {
               </div>
             )}
 
-            {/* 显式共反应物管理 + 3D 动画 */}
+            {/* 本步参与反应物标签（移除下拉菜单：直接拖卡片或端口到此箭头即可添加共反应物） */}
             <div className="p-2 rounded-lg bg-slate-950/75 border border-slate-800 space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
                 <span className="font-medium text-slate-300">
-                  参与反应物（{openEdge.reactants.length}）：
-                  {openEdge.reactants
-                    .map((r) => nodeMap.get(r.node_id)?.title ?? r.node_id)
-                    .join(' + ')}
+                  本步反应物（{openEdge.reactants.length}）
                 </span>
                 {!openEdgeVisualMech && (
                   <button
@@ -997,36 +1285,29 @@ export const InfiniteCanvas: React.FC = () => {
                   </button>
                 )}
               </div>
-              {doc.nodes.some(
-                (n) =>
-                  !openEdge.reactants.some((r) => r.node_id === n.id) &&
-                  !openEdge.products.some((p) => p.node_id === n.id)
-              ) && (
-                <select
-                  defaultValue=""
-                  onChange={(e) => {
-                    const nid = e.target.value;
-                    if (nid) {
-                      void addReactantToEdge(openEdge.id, nid);
-                      e.target.value = '';
-                    }
-                  }}
-                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200"
-                >
-                  <option value="">+ 将画布上的其他物质加为本步共反应物…</option>
-                  {doc.nodes
-                    .filter(
-                      (n) =>
-                        !openEdge.reactants.some((r) => r.node_id === n.id) &&
-                        !openEdge.products.some((p) => p.node_id === n.id)
-                    )
-                    .map((n) => (
-                      <option key={n.id} value={n.id}>
-                        + {n.title}
-                      </option>
-                    ))}
-                </select>
-              )}
+              <div className="flex flex-wrap items-center gap-1">
+                {openEdge.reactants.map((r, idx) => (
+                  <React.Fragment key={r.node_id}>
+                    {idx > 0 && <span className="text-amber-400 font-bold text-xs">+</span>}
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200">
+                      {nodeMap.get(r.node_id)?.title ?? r.node_id}
+                      {openEdge.reactants.length > 1 && (
+                        <button
+                          type="button"
+                          title="从本步移出该共反应物"
+                          onClick={() => void removeReactantFromEdge(openEdge.id, r.node_id)}
+                          className="text-slate-400 hover:text-rose-400"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </span>
+                  </React.Fragment>
+                ))}
+              </div>
+              <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-500">
+                提示：直接将任意卡片或卡片右侧端口拖放到此反应箭头上即可合并为共反应物 (+)
+              </div>
             </div>
 
             {/* 条件输入与实时温度/溶剂/热光控制 */}
@@ -1295,9 +1576,33 @@ export const InfiniteCanvas: React.FC = () => {
         </div>
       )}
 
-      {connectFromId && (
-        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs text-amber-200">
-          请点击目标产物分子卡片以建立反应连线（点击空白处取消）
+      {/* 未命中内置沙盒规则时的轻量快捷操作提示 */}
+      {unmatchedMixPrompt && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/95 border border-sky-500/60 shadow-2xl text-xs backdrop-blur-md"
+        >
+          <span className="text-slate-200 max-w-[360px] truncate" title={unmatchedMixPrompt.summary}>
+            「{unmatchedMixPrompt.fromTitle}」+「{unmatchedMixPrompt.toTitle}」未命中内置沙盒规则
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const { fromId, toId } = unmatchedMixPrompt;
+              setUnmatchedMixPrompt(null);
+              void connectNodesWithReaction(fromId, toId);
+            }}
+            className="px-2.5 py-0.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold shrink-0"
+          >
+            连成 A → B
+          </button>
+          <button
+            type="button"
+            onClick={() => setUnmatchedMixPrompt(null)}
+            className="p-0.5 rounded text-slate-400 hover:text-slate-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

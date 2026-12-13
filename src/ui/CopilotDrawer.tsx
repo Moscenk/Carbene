@@ -947,12 +947,29 @@ export const CopilotDrawer: React.FC = () => {
               );
               const nodeMap = new Map(nextNodes.map((n) => [n.key, n]));
               const nextDetails = [
-                ...nextNodes.map((n) => `分子 [${n.key}] ${n.title} · ${n.smiles}`),
+                ...nextNodes.map((n) => {
+                  const tag =
+                    n.kind === 'transition_state'
+                      ? '[过渡态‡] '
+                      : n.kind === 'intermediate'
+                        ? '[中间体] '
+                        : '';
+                  const spin = n.spin_label ? ` (${n.spin_label})` : '';
+                  return `分子 [${n.key}] ${tag}${n.title}${spin} · ${n.smiles}`;
+                }),
                 ...p.args.steps.map((s) => {
-                  const fromName = nodeMap.get(s.from_key)?.title ?? s.from_key;
-                  const toName = nodeMap.get(s.to_key)?.title ?? s.to_key;
+                  const fromNames = s.from_keys.map((k) => nodeMap.get(k)?.title ?? k).join(' + ');
+                  const toNames = s.to_keys.map((k) => nodeMap.get(k)?.title ?? k).join(' + ');
                   const yText = s.yield_percent !== undefined ? ` (${s.yield_percent}%)` : '';
-                  return `反应：${fromName} —[${s.reagents}${yText}]→ ${toName}`;
+                  const arrowGlyph =
+                    s.arrow_kind === 'equilibrium'
+                      ? '⇌'
+                      : s.arrow_kind === 'resonance'
+                        ? '↔'
+                        : s.arrow_kind === 'retrosynthesis'
+                          ? '⇒'
+                          : '→';
+                  return `反应：${fromNames} —[${s.reagents}${yText}]${arrowGlyph} ${toNames}`;
                 }),
               ];
               return {
@@ -1026,7 +1043,15 @@ export const CopilotDrawer: React.FC = () => {
       doc.nodes.length === 0
         ? '当前画布为空（0 个分子节点）。'
         : `当前画布已有节点：\n${doc.nodes
-            .map((n) => `  - id="${n.id}" | 标题="${n.title}" | 分子式=${computeSummary(n.graph).formula}`)
+            .map((n) => {
+              const extra = [
+                n.kind && n.kind !== 'molecule' ? `类型=${n.kind}` : '',
+                n.spin_label ? `自旋=${n.spin_label}` : '',
+              ]
+                .filter(Boolean)
+                .join(' | ');
+              return `  - id="${n.id}" | 标题="${n.title}" | 分子式=${computeSummary(n.graph).formula}${extra ? ` | ${extra}` : ''}`;
+            })
             .join('\n')}`;
 
     const sysPrompt = [
@@ -1042,11 +1067,15 @@ export const CopilotDrawer: React.FC = () => {
       '- run_chem_kernel_check(mode, reagents?): 调用确定性内核——同锅试剂安全红牌 / 当前分子 Eyring 反应边预测 / 精确质量与结构简式。',
       '重要：凡是涉及具体试剂或溶剂的物性、安全、相容性，人名反应机理，合成路线规划，或你不确定的事实，**必须先调用上述只读工具核实**，再基于返回结果作答。不要凭记忆臆断。',
       '',
-      '【画布写入工具（人工审批门控）】',
+      '【画布写入工具（支持 v0.5.0 全新教材显示逻辑 · 人工审批门控）】',
       '1. 你拥有写入画布的工具：add_molecule_node、add_reaction_route、connect_reaction_edge、update_node_notes、replace_node_structure。',
-      '2. 当用户要求把结构画到画布上、设计并写入合成路线、连线或补笔记时，请直接调用相应工具，不必反复确认——写入不会立即生效，界面会弹出审批卡片由用户把关。',
-      '3. 若用户只是提问、解释机理或核对数据，则不要调用写入工具，用文字回答即可。',
-      '4. 填写 SMILES 时务必核对每个环编号成对闭合（如四氢萘为 C1CCCc2ccccc21，不是 C1CCCc2ccccc2）且碳链数目准确。',
+      '2. 画布支持完整教材级化学方程式渲染（写入后自动分层排版）：',
+      '   - 多反应物/多产物（A + B ⟶ C + D）：在 add_reaction_route.steps 中优先使用 from_keys: ["n1","n2"]、to_keys: ["n3","n4"]（或在 connect_reaction_edge 用 from_node_ids/to_node_ids），把关键参与反应物画为独立卡片并用 "+" 相连，不要把核心反应物全塞进 reagents 文本。',
+      '   - 中间体与过渡态：节点设置 kind="intermediate"（自动渲染 [ ⋯ ] 方括号）或 kind="transition_state"（自动渲染 [ ⋯ ]‡），并可用 spin_label 标注电子/自旋态（如 "单线态 ↑↓"、"三线态 ↑↑"、"1,3-双自由基 ↑↑"）。',
+      '   - 箭头与分步机理图谱：步骤可设置 arrow_kind（"forward"/"equilibrium"/"resonance"/"retrosynthesis"）、step_label，并在匹配时绑定 mechanism_atlas_id（如 carbene_ccl2_generation、carbene_singlet_cyclopropanation、carbene_triplet_skell、sn2_walden、e2_anti、inorg_lewis_bf3_nh3 等 13 套内置教材图谱）。',
+      '3. 当用户要求把结构画到画布上、设计并写入合成/机理路线、连线或补笔记时，请直接调用相应工具，不必反复确认——写入不会立即生效，界面会弹出审批卡片由用户把关。',
+      '4. 若用户只是提问、解释机理或核对数据，则不要调用写入工具，用文字回答即可。',
+      '5. 填写 SMILES 时务必核对每个环编号成对闭合（如四氢萘为 C1CCCc2ccccc21，不是 C1CCCc2ccccc2）且碳链数目准确。',
       ...chemSkills
         .filter((sk) => activeSkillIds.includes(sk.id))
         .flatMap((sk) => ['', sk.instructions]),

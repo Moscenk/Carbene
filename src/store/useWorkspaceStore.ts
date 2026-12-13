@@ -235,6 +235,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
     title: '单线态二氯卡宾 (:CCl₂)',
     x: 0,
     y: 0,
+    kind: 'intermediate',
     spin_label: '单线态 ↑↓',
     graph: buildPresetGraph('carb-ccl2', pCcl2.atoms, pCcl2.bonds, true),
     notes: 'sp² 孤对电子 + 空 2p 轨道，与烯烃发生 2e 一步协同环丙烷化',
@@ -283,6 +284,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
     title: '三线态卡宾 (:CH₂)',
     x: 0,
     y: 0,
+    kind: 'intermediate',
     spin_label: '三线态 ↑↑ · 133.7°',
     graph: buildPresetGraph('carb-ch2-triplet', pCh2.atoms, pCh2.bonds, true),
     notes: '软件 Logo 本体！两个平行自旋未成对电子只能通过 1e 鱼钩分步反应',
@@ -714,6 +716,7 @@ export interface WorkspaceState {
   loadTeachingCanvas: (variant?: 'carbene' | 'alkene') => void;
   autoLayoutCanvas: () => AutoLayoutResult;
   addReactantToEdge: (edgeId: string, nodeId: string) => Promise<void>;
+  removeReactantFromEdge: (edgeId: string, nodeId: string) => Promise<void>;
   deduceSandboxReactionOnCanvas: (nodeIds: string[]) => Promise<{
     matched: boolean;
     title: string;
@@ -1073,6 +1076,36 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       redoStack: [],
       doc: recomputed,
       statusMessage: '已将所选物质作为共反应物加入该反应步，并自动重排画布',
+    }));
+  },
+
+  removeReactantFromEdge: async (edgeId, nodeId) => {
+    const { doc } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge || edge.reactants.length <= 1) return;
+    const remaining = edge.reactants.filter((r) => r.node_id !== nodeId);
+    if (remaining.length === edge.reactants.length) return;
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      edges: doc.edges.map((e) =>
+        e.id === edgeId
+          ? {
+              ...e,
+              reactants: remaining.map((r, idx) => ({
+                ...r,
+                is_limiting: idx === 0,
+              })),
+            }
+          : e
+      ),
+    };
+    nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      statusMessage: '已从该反应步移出该共反应物，并自动重排画布',
     }));
   },
 
