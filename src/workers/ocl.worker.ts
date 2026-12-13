@@ -5,6 +5,7 @@ import {
   Molecule,
   MoleculeProperties,
   Resources,
+  SSSearcher,
 } from 'openchemlib';
 import { getDiastereotopicAtomIDs, getHoseCodesForAtom } from 'openchemlib-utils';
 import { computeCageLayoutCoords } from '../editor2d/cageLayoutTemplates';
@@ -72,7 +73,15 @@ type WorkerRequest =
   | { id: number; type: 'clean-2d'; payload: Clean2DPayload }
   | { id: number; type: 'graph-to-smiles'; payload: Clean2DPayload }
   | { id: number; type: 'analyze-chem'; payload: AnalyzeChemPayload }
-  | { id: number; type: 'sanitize-stereo'; payload: { graph: ChemGraph; racemic?: boolean } };
+  | { id: number; type: 'sanitize-stereo'; payload: { graph: ChemGraph; racemic?: boolean } }
+  | {
+      id: number;
+      type: 'batch-substructure-filter';
+      payload: {
+        querySmiles: string;
+        items: Array<{ index: number; molfile: string }>;
+      };
+    };
 
 function clean2DGraph(payload: Clean2DPayload): Record<number, [number, number]> {
   const { atoms, bonds } = payload;
@@ -413,6 +422,37 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       ff.minimise({ maxIts: 500, gradTol: 1e-4, funcTol: 1e-6 });
       const sdf3d = conf.toMolfile();
       self.postMessage({ id, ok: true, result: sdf3d });
+      return;
+    }
+
+    if (type === 'batch-substructure-filter') {
+      const q = payload.querySmiles.trim();
+      if (!q) {
+        self.postMessage({ id, ok: true, result: payload.items.map((x) => x.index) });
+        return;
+      }
+      const queryMol = Molecule.fromSmiles(q);
+      if (!queryMol || queryMol.getAllAtoms() === 0) {
+        throw new Error('无效的子结构 SMILES/片段');
+      }
+      queryMol.setFragment(true);
+      const searcher = new SSSearcher();
+      searcher.setFragment(queryMol);
+      const matched: number[] = [];
+      for (const item of payload.items) {
+        try {
+          const target = Molecule.fromMolfile(item.molfile);
+          if (target && target.getAllAtoms() > 0) {
+            searcher.setMolecule(target);
+            if (searcher.isFragmentInMolecule()) {
+              matched.push(item.index);
+            }
+          }
+        } catch {
+          // 跳过无法解析的单条 SDF 记录
+        }
+      }
+      self.postMessage({ id, ok: true, result: matched });
     }
   } catch (err: unknown) {
     self.postMessage({

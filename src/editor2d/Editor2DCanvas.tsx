@@ -1,5 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Copy,
+  FlipHorizontal2,
+  FlipVertical2,
+  RotateCcw,
+  RotateCw,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { elementBySymbol } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, ChemGraph, ElectronSource, ElectronTarget } from '../kernel/types';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
@@ -14,6 +23,17 @@ import {
   snapTo30Deg,
 } from './geometry';
 import { MoleculeSvg } from './MoleculeSvg';
+import {
+  expandSuperatomOnGraph,
+  findSuperatomSpec,
+  setAtomFoldedSuperatom,
+  SUPERATOM_LIBRARY,
+} from './superatoms';
+import {
+  addPolymerSGroup,
+  assignEnhancedStereoGroup,
+  setAtomRGroupLabel,
+} from '../kernel/advancedChemFeatures';
 
 const HOTKEY_ELEMENTS: Record<string, string> = {
   c: 'C',
@@ -45,8 +65,23 @@ interface DragArrowPreview {
   electrons: 1 | 2;
 }
 
+interface Marquee2D {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  additive: boolean;
+}
+
+interface DragMoveSelection {
+  startX: number;
+  startY: number;
+  dx: number;
+  dy: number;
+}
+
 /**
- * 单一共享 2D 分子编辑器与语义化弯箭头交互层（仅在双击/选中节点进入编辑态时激活）
+ * 单一共享 2D 分子编辑器与语义化弯箭头交互层（支持框选子图、平移/旋转/翻转/复制粘贴、右键菜单）
  */
 export const Editor2DCanvas: React.FC = () => {
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -54,11 +89,11 @@ export const Editor2DCanvas: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const activeTool = useWorkspaceStore((s) => s.activeTool);
+  const setActiveTool = useWorkspaceStore((s) => s.setActiveTool);
   const activeTemplate = useWorkspaceStore((s) => s.activeTemplate);
   const setActiveTemplate = useWorkspaceStore((s) => s.setActiveTemplate);
   const templateGraphCacheRef = useRef<Map<string, ChemGraph>>(new Map());
 
-  /** 解析模板 SMILES 为 2D 图（带缓存，避免每次点击都重算） */
   const resolveTemplateGraph = async (smiles: string): Promise<ChemGraph | null> => {
     const cached = templateGraphCacheRef.current.get(smiles);
     if (cached) return cached;
@@ -72,7 +107,6 @@ export const Editor2DCanvas: React.FC = () => {
     }
   };
 
-  // Esc 退出模板贴附模式
   useEffect(() => {
     if (!activeTemplate) return;
     const onKey = (ev: KeyboardEvent) => {
@@ -81,6 +115,7 @@ export const Editor2DCanvas: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [activeTemplate, setActiveTemplate]);
+
   const activeElement = useWorkspaceStore((s) => s.activeElement);
   const draftArrows = useWorkspaceStore((s) => s.draftArrows);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
@@ -127,14 +162,114 @@ export const Editor2DCanvas: React.FC = () => {
 
   const [hoveredAtomId, setHoveredAtomId] = useState<number | null>(null);
   const [hoveredBondId, setHoveredBondId] = useState<number | null>(null);
+  const [hotspotPrompt, setHotspotPrompt] = useState<{ atomId: number; value: string; expandMode: boolean } | null>(null);
   const [dragBond, setDragBond] = useState<DragBondPreview | null>(null);
   const [dragArrow, setDragArrow] = useState<DragArrowPreview | null>(null);
+  const [selectedAtomIds, setSelectedAtomIds] = useState<number[]>([]);
+  const [marquee, setMarquee] = useState<Marquee2D | null>(null);
+  const [dragMove, setDragMove] = useState<DragMoveSelection | null>(null);
+  const [clipboardFrag, setClipboardFrag] = useState<{
+    atoms: AtomNode[];
+    bonds: BondEdge[];
+  } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number;
+    y: number;
+    atomId: number | null;
+    bondId: number | null;
+  } | null>(null);
 
-  const clientToSvg = (e: React.PointerEvent): [number, number] => {
+  const clientToSvg = (e: React.PointerEvent | React.MouseEvent): [number, number] => {
     const svg = svgRef.current;
     if (!svg) return [0, 0];
     const rect = svg.getBoundingClientRect();
     return [e.clientX - rect.left, e.clientY - rect.top];
+  };
+
+  const rotateSelected = (deg: number) => {
+    if (selectedAtomIds.length === 0) return;
+    const selSet = new Set(selectedAtomIds);
+    const rad = (deg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    void commitActiveGraphEdit((draft) => {
+      const targets = draft.atoms.filter((a) => selSet.has(a.id));
+      if (targets.length === 0) return;
+      const cx = targets.reduce((s, a) => s + a.pos_2d[0], 0) / targets.length;
+      const cy = targets.reduce((s, a) => s + a.pos_2d[1], 0) / targets.length;
+      for (const a of targets) {
+        const dx = a.pos_2d[0] - cx;
+        const dy = a.pos_2d[1] - cy;
+        a.pos_2d = [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
+      }
+    }, `已旋转选中结构 ${deg > 0 ? `+${deg}°` : `${deg}°`}`);
+  };
+
+  const flipSelected = (axis: 'x' | 'y') => {
+    if (selectedAtomIds.length === 0) return;
+    const selSet = new Set(selectedAtomIds);
+    void commitActiveGraphEdit((draft) => {
+      const targets = draft.atoms.filter((a) => selSet.has(a.id));
+      if (targets.length === 0) return;
+      const cx = targets.reduce((s, a) => s + a.pos_2d[0], 0) / targets.length;
+      const cy = targets.reduce((s, a) => s + a.pos_2d[1], 0) / targets.length;
+      for (const a of targets) {
+        a.pos_2d =
+          axis === 'x'
+            ? [2 * cx - a.pos_2d[0], a.pos_2d[1]]
+            : [a.pos_2d[0], 2 * cy - a.pos_2d[1]];
+      }
+    }, `已${axis === 'x' ? '水平' : '垂直'}翻转选中结构`);
+  };
+
+  const copySelectedAtoms = () => {
+    if (selectedAtomIds.length === 0) return;
+    const selSet = new Set(selectedAtomIds);
+    const atoms = graph.atoms
+      .filter((a) => selSet.has(a.id))
+      .map((a) => ({ ...a, pos_2d: [...a.pos_2d] as [number, number] }));
+    const bonds = graph.bonds
+      .filter((b) => selSet.has(b.from) && selSet.has(b.to))
+      .map((b) => ({ ...b }));
+    setClipboardFrag({ atoms, bonds });
+  };
+
+  const pasteClipboardAtoms = () => {
+    if (!clipboardFrag || clipboardFrag.atoms.length === 0) return;
+    void commitActiveGraphEdit((draft) => {
+      let nextAtomId = draft.atoms.reduce((m, a) => Math.max(m, a.id), 0) + 1;
+      let nextBondId = draft.bonds.reduce((m, b) => Math.max(m, b.id), 0) + 1;
+      const idMap = new Map<number, number>();
+      const newIds: number[] = [];
+      for (const a of clipboardFrag.atoms) {
+        const nid = nextAtomId++;
+        idMap.set(a.id, nid);
+        newIds.push(nid);
+        draft.atoms.push({
+          ...a,
+          id: nid,
+          pos_2d: [a.pos_2d[0] + 34, a.pos_2d[1] + 34],
+        });
+      }
+      for (const b of clipboardFrag.bonds) {
+        const nf = idMap.get(b.from);
+        const nt = idMap.get(b.to);
+        if (nf && nt) {
+          draft.bonds.push({ ...b, id: nextBondId++, from: nf, to: nt });
+        }
+      }
+      setSelectedAtomIds(newIds);
+    }, `已粘贴 ${clipboardFrag.atoms.length} 个原子基团`);
+  };
+
+  const deleteSelectedAtoms = () => {
+    if (selectedAtomIds.length === 0) return;
+    const selSet = new Set(selectedAtomIds);
+    setSelectedAtomIds([]);
+    void commitActiveGraphEdit((draft) => {
+      draft.atoms = draft.atoms.filter((a) => !selSet.has(a.id));
+      draft.bonds = draft.bonds.filter((b) => !selSet.has(b.from) && !selSet.has(b.to));
+    }, `已删除选中的 ${selSet.size} 个原子`);
   };
 
   useEffect(() => {
@@ -157,59 +292,122 @@ export const Editor2DCanvas: React.FC = () => {
         redo();
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setSelectedAtomIds(graph.atoms.map((a) => a.id));
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && selectedAtomIds.length > 0) {
+        e.preventDefault();
+        copySelectedAtoms();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && clipboardFrag) {
+        e.preventDefault();
+        pasteClipboardAtoms();
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedAtomIds.length > 0 && hoveredAtomId === null) {
+        e.preventDefault();
+        deleteSelectedAtoms();
+        return;
+      }
       if (e.key === 'Enter' && draftArrows.length > 0) {
         e.preventDefault();
         void submitDraftArrows();
         return;
       }
       if (e.key === 'Escape') {
+        setCtxMenu(null);
         if (draftArrows.length > 0) {
           e.preventDefault();
           clearDraftArrows();
+        } else if (selectedAtomIds.length > 0) {
+          setSelectedAtomIds([]);
         }
         return;
       }
 
+      if (e.key === ' ' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setSelectedAtomIds(graph.atoms.map((a) => a.id));
+        return;
+      }
+
+      // ChemDraw 风格悬停热键：悬停化学键直接按 1/2/3 改键级、w/d 设楔形/虚线、Delete 删键
+      if (hoveredBondId !== null && hoveredAtomId === null) {
+        const bk = e.key.toLowerCase();
+        if (bk === '1' || bk === '2' || bk === '3') {
+          e.preventDefault();
+          const targetOrder = Number(bk);
+          void commitActiveGraphEdit((draft) => {
+            const b = draft.bonds.find((x) => x.id === hoveredBondId);
+            if (b) b.order = targetOrder;
+          }, `悬停热键设置键级为 ${targetOrder}`);
+          return;
+        }
+        if (bk === 'w' || bk === 'd') {
+          e.preventDefault();
+          void setBondStereo(hoveredBondId, bk === 'w' ? 'Wedge' : 'Dash');
+          return;
+        }
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault();
+          void deleteBond(hoveredBondId);
+          return;
+        }
+      }
+
       if (hoveredAtomId !== null) {
         const k = e.key.toLowerCase();
+        if (e.key === 'Enter' && draftArrows.length === 0) {
+          e.preventDefault();
+          const cur = graph.atoms.find((a) => a.id === hoveredAtomId);
+          setHotspotPrompt({
+            atomId: hoveredAtomId,
+            value: cur?.superatom_label || cur?.r_group_label || '',
+            expandMode: true,
+          });
+          return;
+        }
+        if (k === 'e') {
+          const cur = graph.atoms.find((a) => a.id === hoveredAtomId);
+          if (cur?.superatom_label && findSuperatomSpec(cur.superatom_label)) {
+            e.preventDefault();
+            void commitActiveGraphEdit((draft) => {
+              expandSuperatomOnGraph(draft, hoveredAtomId, cur.superatom_label!);
+            }, `已展开超原子 ${cur.superatom_label}`);
+            return;
+          }
+        }
+        if (k === 'r') {
+          e.preventDefault();
+          void commitActiveGraphEdit((draft) => {
+            setAtomRGroupLabel(draft, hoveredAtomId, 'R1');
+          }, '标记为马库什 R1 基团');
+          return;
+        }
         if (HOTKEY_ELEMENTS[k]) {
           const meta = elementBySymbol(HOTKEY_ELEMENTS[k]);
           if (meta) {
             e.preventDefault();
             void setAtomElement(hoveredAtomId, meta.atomic_num);
           }
-          return;
-        }
-        if (e.key === '+' || e.key === '=') {
+        } else if (e.key === '+' || e.key === '=') {
           e.preventDefault();
           void adjustAtomCharge(hoveredAtomId, 1);
-          return;
-        }
-        if (e.key === '-' || e.key === '_') {
+        } else if (e.key === '-') {
           e.preventDefault();
           void adjustAtomCharge(hoveredAtomId, -1);
-          return;
-        }
-        if (e.key === 'Delete' || e.key === 'Backspace') {
+        } else if (e.key === 'Delete' || e.key === 'Backspace') {
           e.preventDefault();
           void deleteAtom(hoveredAtomId);
         }
       }
     };
-
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    hoveredAtomId,
-    draftArrows.length,
-    setAtomElement,
-    adjustAtomCharge,
-    deleteAtom,
-    submitDraftArrows,
-    clearDraftArrows,
-    undo,
-    redo,
-  ]);
+  });
 
   const stampRingAt = async (cx: number, cy: number, sides: number, aromatic: boolean) => {
     const coords = buildRingCoords(cx, cy, sides, BOND_LEN);
@@ -258,9 +456,9 @@ export const Editor2DCanvas: React.FC = () => {
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    setCtxMenu(null);
     if (e.button !== 0) return;
     const [x, y] = clientToSvg(e);
-    // 模板贴附模式：空白处印章式放置整块模板
     if (activeTemplate) {
       void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
         if (!tplG) return;
@@ -269,6 +467,13 @@ export const Editor2DCanvas: React.FC = () => {
         }, `已放置模板：${activeTemplate.nameZh}`);
       });
       return;
+    }
+    if (activeTool === 'select' || e.shiftKey) {
+      setMarquee({ x0: x, y0: y, x1: x, y1: y, additive: e.shiftKey });
+      return;
+    }
+    if (selectedAtomIds.length > 0) {
+      setSelectedAtomIds([]);
     }
     if (activeTool === 'benzene') return void stampRingAt(x, y, 6, true);
     if (activeTool === 'cyclohexane') return void stampRingAt(x, y, 6, false);
@@ -280,9 +485,9 @@ export const Editor2DCanvas: React.FC = () => {
 
   const handleAtomPointerDown = (atom: AtomNode, e: React.PointerEvent) => {
     e.stopPropagation();
+    setCtxMenu(null);
     if (e.button !== 0) return;
 
-    // 模板贴附模式：点击原子把模板挂载到该原子
     if (activeTemplate) {
       void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
         if (!tplG) return;
@@ -290,6 +495,21 @@ export const Editor2DCanvas: React.FC = () => {
           attachTemplateToAtom(draft, tplG, atom.id);
         }, `已将模板「${activeTemplate.nameZh}」贴附到原子 #${atom.id}`);
       });
+      return;
+    }
+
+    if (activeTool === 'select') {
+      const [x, y] = clientToSvg(e);
+      if (e.shiftKey) {
+        setSelectedAtomIds((prev) =>
+          prev.includes(atom.id) ? prev.filter((id) => id !== atom.id) : [...prev, atom.id]
+        );
+        return;
+      }
+      if (!selectedAtomIds.includes(atom.id)) {
+        setSelectedAtomIds([atom.id]);
+      }
+      setDragMove({ startX: x, startY: y, dx: 0, dy: 0 });
       return;
     }
 
@@ -319,9 +539,9 @@ export const Editor2DCanvas: React.FC = () => {
 
   const handleBondPointerDown = (bond: BondEdge, e: React.PointerEvent) => {
     e.stopPropagation();
+    setCtxMenu(null);
     if (e.button !== 0) return;
 
-    // 模板贴附模式：点击化学键并环融合
     if (activeTemplate) {
       void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
         if (!tplG) return;
@@ -329,6 +549,17 @@ export const Editor2DCanvas: React.FC = () => {
           fuseTemplateToBond(draft, tplG, bond.id);
         }, `已将模板「${activeTemplate.nameZh}」并环融合到化学键 #${bond.id}`);
       });
+      return;
+    }
+
+    if (activeTool === 'select') {
+      const [x, y] = clientToSvg(e);
+      if (e.shiftKey) {
+        setSelectedAtomIds((prev) => Array.from(new Set([...prev, bond.from, bond.to])));
+      } else if (!selectedAtomIds.includes(bond.from) || !selectedAtomIds.includes(bond.to)) {
+        setSelectedAtomIds([bond.from, bond.to]);
+      }
+      setDragMove({ startX: x, startY: y, dx: 0, dy: 0 });
       return;
     }
 
@@ -353,6 +584,14 @@ export const Editor2DCanvas: React.FC = () => {
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const [x, y] = clientToSvg(e);
+    if (marquee) {
+      setMarquee({ ...marquee, x1: x, y1: y });
+      return;
+    }
+    if (dragMove) {
+      setDragMove({ ...dragMove, dx: x - dragMove.startX, dy: y - dragMove.startY });
+      return;
+    }
     if (dragBond) {
       const dist = Math.hypot(x - dragBond.x0, y - dragBond.y0);
       if (dist < 14) {
@@ -368,6 +607,48 @@ export const Editor2DCanvas: React.FC = () => {
 
   const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
     const [x, y] = clientToSvg(e);
+
+    if (marquee) {
+      const minX = Math.min(marquee.x0, marquee.x1);
+      const maxX = Math.max(marquee.x0, marquee.x1);
+      const minY = Math.min(marquee.y0, marquee.y1);
+      const maxY = Math.max(marquee.y0, marquee.y1);
+      const dragged = maxX - minX > 6 || maxY - minY > 6;
+      if (dragged) {
+        const hit = graph.atoms
+          .filter(
+            (a) =>
+              a.pos_2d[0] >= minX &&
+              a.pos_2d[0] <= maxX &&
+              a.pos_2d[1] >= minY &&
+              a.pos_2d[1] <= maxY
+          )
+          .map((a) => a.id);
+        setSelectedAtomIds((prev) =>
+          marquee.additive ? Array.from(new Set([...prev, ...hit])) : hit
+        );
+      } else if (!marquee.additive) {
+        setSelectedAtomIds([]);
+      }
+      setMarquee(null);
+      return;
+    }
+
+    if (dragMove) {
+      const { dx, dy } = dragMove;
+      setDragMove(null);
+      if (Math.hypot(dx, dy) > 3 && selectedAtomIds.length > 0) {
+        const selSet = new Set(selectedAtomIds);
+        void commitActiveGraphEdit((draft) => {
+          for (const a of draft.atoms) {
+            if (selSet.has(a.id)) {
+              a.pos_2d = [a.pos_2d[0] + dx, a.pos_2d[1] + dy];
+            }
+          }
+        }, `已移动选中的 ${selSet.size} 个原子`);
+      }
+      return;
+    }
 
     if (dragBond) {
       const moved = Math.hypot(dragBond.x1 - dragBond.x0, dragBond.y1 - dragBond.y0) > 10;
@@ -484,35 +765,113 @@ export const Editor2DCanvas: React.FC = () => {
     }
   };
 
+  const mergedHighlightedAtoms = useMemo(
+    () => Array.from(new Set([...highlightedAtomIds, ...selectedAtomIds])),
+    [highlightedAtomIds, selectedAtomIds]
+  );
+
+  const selectionBox = useMemo(() => {
+    if (selectedAtomIds.length === 0) return null;
+    const selSet = new Set(selectedAtomIds);
+    const pts = graph.atoms.filter((a) => selSet.has(a.id));
+    if (pts.length === 0) return null;
+    const dx = dragMove?.dx ?? 0;
+    const dy = dragMove?.dy ?? 0;
+    const minX = Math.min(...pts.map((a) => a.pos_2d[0] + dx)) - 18;
+    const maxX = Math.max(...pts.map((a) => a.pos_2d[0] + dx)) + 18;
+    const minY = Math.min(...pts.map((a) => a.pos_2d[1] + dy)) - 18;
+    const maxY = Math.max(...pts.map((a) => a.pos_2d[1] + dy)) + 18;
+    return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+  }, [graph.atoms, selectedAtomIds, dragMove]);
+
   if (!activeNode) return null;
 
   return (
     <div className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col">
-      {/* 顶部返回无限画布面包屑 */}
-      <div className="h-9 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0">
-        <div className="flex items-center gap-2">
+      {/* 顶部返回无限画布面包屑 + 框选操作栏 */}
+      <div className="h-9 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={closeNodeEditor}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             返回无限合成画布
           </button>
-          <span className="text-slate-400">正在编辑节点：</span>
-          <span className="font-semibold text-sky-300">{activeNode.title}</span>
+          <span className="text-slate-400 shrink-0">正在编辑：</span>
+          <span className="font-semibold text-sky-300 truncate max-w-[140px]">{activeNode.title}</span>
           <button
             type="button"
             onClick={() => void cleanActive2DLayout()}
-            className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
+            className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
             title="整理 2D 键长与键角（不影响热图与 3D 构象）"
           >
             <Sparkles className="w-3 h-3 text-sky-400" />
             整理 2D
           </button>
+
+          {selectedAtomIds.length > 0 && (
+            <div className="flex items-center gap-1 pl-2 ml-1 border-l border-slate-700">
+              <span className="text-sky-300 font-mono text-[11px] mr-0.5">
+                已选 {selectedAtomIds.length} 原子
+              </span>
+              <button
+                type="button"
+                onClick={() => rotateSelected(-15)}
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                title="逆时针旋转 15°"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => rotateSelected(15)}
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                title="顺时针旋转 15°"
+              >
+                <RotateCw className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => flipSelected('x')}
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                title="水平镜像翻转"
+              >
+                <FlipHorizontal2 className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => flipSelected('y')}
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                title="垂直镜像翻转"
+              >
+                <FlipVertical2 className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  copySelectedAtoms();
+                  pasteClipboardAtoms();
+                }}
+                className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+                title="复制并粘贴选中基团 (Ctrl+C / Ctrl+V)"
+              >
+                <Copy className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={deleteSelectedAtoms}
+                className="p-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-300"
+                title="删除选中原子 (Delete)"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
+          )}
         </div>
-        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500 hidden md:inline">
-          画好弯箭头后按 Enter 自动生成产物
+        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500 hidden xl:inline shrink-0">
+          按住 Shift 框选或切「框选」工具拖动整块结构 · Ctrl+A 全选 · Enter 推演弯箭头
         </span>
       </div>
 
@@ -527,10 +886,32 @@ export const Editor2DCanvas: React.FC = () => {
 
         <svg
           ref={svgRef}
-          className="relative w-full h-full touch-none"
+          className={`relative w-full h-full touch-none ${
+            activeTool === 'select' ? 'cursor-default' : 'cursor-crosshair'
+          }`}
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const [x, y] = clientToSvg(e);
+            const hitAtom = graph.atoms.find(
+              (a) => Math.hypot(a.pos_2d[0] - x, a.pos_2d[1] - y) < 20
+            );
+            const hitBond = !hitAtom
+              ? graph.bonds.find((b) => {
+                  const m = getBondMidpoint(graph, b);
+                  return m ? Math.hypot(m[0] - x, m[1] - y) < 18 : false;
+                })
+              : undefined;
+            setCtxMenu({
+              x: e.clientX,
+              y: e.clientY,
+              atomId: hitAtom?.id ?? null,
+              bondId: hitBond?.id ?? null,
+            });
+          }}
         >
           <MoleculeSvg
             graph={graph}
@@ -543,7 +924,7 @@ export const Editor2DCanvas: React.FC = () => {
             showCipLabels={showCipLabels}
             cipAtoms={activeOclAnalysis?.cipAtoms}
             cipBonds={activeOclAnalysis?.cipBonds}
-            highlightedAtomIds={highlightedAtomIds}
+            highlightedAtomIds={mergedHighlightedAtoms}
             hoveredAtomId={hoveredAtomId}
             hoveredBondId={hoveredBondId}
             interactive
@@ -554,6 +935,35 @@ export const Editor2DCanvas: React.FC = () => {
             onBondPointerEnter={(b) => setHoveredBondId(b.id)}
             onBondPointerLeave={() => setHoveredBondId(null)}
           />
+
+          {selectionBox && (
+            <rect
+              x={selectionBox.x}
+              y={selectionBox.y}
+              width={selectionBox.w}
+              height={selectionBox.h}
+              rx={6}
+              fill="rgba(56, 189, 248, 0.08)"
+              stroke="#38bdf8"
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+              className="pointer-events-none"
+            />
+          )}
+
+          {marquee && (
+            <rect
+              x={Math.min(marquee.x0, marquee.x1)}
+              y={Math.min(marquee.y0, marquee.y1)}
+              width={Math.abs(marquee.x1 - marquee.x0)}
+              height={Math.abs(marquee.y1 - marquee.y0)}
+              fill="rgba(56, 189, 248, 0.14)"
+              stroke="#38bdf8"
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+              className="pointer-events-none"
+            />
+          )}
 
           {dragBond && Math.hypot(dragBond.x1 - dragBond.x0, dragBond.y1 - dragBond.y0) > 10 && (
             <line
@@ -584,6 +994,207 @@ export const Editor2DCanvas: React.FC = () => {
             );
           })()}
         </svg>
+
+        {ctxMenu && (
+          <div
+            className="fixed z-50 min-w-[168px] rounded-lg bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
+            style={{ left: ctxMenu.x, top: ctxMenu.y }}
+            onClick={() => setCtxMenu(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveTool(activeTool === 'select' ? 'bond' : 'select')}
+              className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+            >
+              {activeTool === 'select' ? '切换为「绘键/原子」工具' : '切换为「框选/移动」工具'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedAtomIds(graph.atoms.map((a) => a.id))}
+              className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+            >
+              全选分子原子 (Ctrl+A)
+            </button>
+            {selectedAtomIds.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    copySelectedAtoms();
+                    pasteClipboardAtoms();
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                >
+                  复制并粘贴选中基团
+                </button>
+                <button
+                  type="button"
+                  onClick={() => rotateSelected(30)}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                >
+                  顺时针旋转 30°
+                </button>
+                <button
+                  type="button"
+                  onClick={deleteSelectedAtoms}
+                  className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300"
+                >
+                  删除选中原子 ({selectedAtomIds.length})
+                </button>
+              </>
+            )}
+            {selectedAtomIds.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  void commitActiveGraphEdit((draft) => {
+                    addPolymerSGroup(draft, selectedAtomIds, 'n', 'SRU');
+                  }, `已为 ${selectedAtomIds.length} 个原子添加聚合物重复单元 [...]n`);
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-violet-300"
+              >
+                包装为聚合物 S-Group [...]n
+              </button>
+            )}
+            {ctxMenu.atomId !== null && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cur = graph.atoms.find((a) => a.id === ctxMenu.atomId);
+                    setHotspotPrompt({
+                      atomId: ctxMenu.atomId!,
+                      value: cur?.superatom_label || cur?.r_group_label || '',
+                      expandMode: true,
+                    });
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-emerald-300 border-t border-slate-800"
+                >
+                  超原子缩写 / R-group (Enter)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void commitActiveGraphEdit((draft) => {
+                      const a = draft.atoms.find((x) => x.id === ctxMenu.atomId);
+                      const curKind = a?.enhanced_stereo?.kind;
+                      const nextKind = !curKind ? 'ABS' : curKind === 'ABS' ? 'OR' : curKind === 'OR' ? 'AND' : null;
+                      assignEnhancedStereoGroup(draft, ctxMenu.atomId!, nextKind, 1);
+                    }, '切换增强立体化学标注 (ABS / OR1 / AND1)');
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-amber-300"
+                >
+                  切换增强立体 (ABS / OR1 / AND1)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deleteAtom(ctxMenu.atomId!)}
+                  className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300 border-t border-slate-800"
+                >
+                  删除原子 #{ctxMenu.atomId}
+                </button>
+              </>
+            )}
+            {ctxMenu.bondId !== null && (
+              <button
+                type="button"
+                onClick={() => void deleteBond(ctxMenu.bondId!)}
+                className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300 border-t border-slate-800"
+              >
+                删除化学键 #{ctxMenu.bondId}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void cleanActive2DLayout()}
+              className="w-full text-left px-3 py-1.5 hover:bg-slate-800 border-t border-slate-800"
+            >
+              整理 2D 构型
+            </button>
+          </div>
+        )}
+
+        {/* ChemDraw 风格 Hotspot 超原子缩写 / R-group 快捷输入浮窗 */}
+        {hotspotPrompt && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-16 left-1/2 -translate-x-1/2 z-40 w-[340px] rounded-xl bg-slate-900/95 border border-emerald-500/50 shadow-2xl p-3 text-xs text-slate-200 space-y-2 backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-emerald-300">
+                Hotspot 超原子 / R-group（原子 #{hotspotPrompt.atomId}）
+              </span>
+              <button
+                type="button"
+                onClick={() => setHotspotPrompt(null)}
+                className="text-slate-400 hover:text-slate-100"
+              >
+                ✕
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const val = hotspotPrompt.value.trim();
+                const aid = hotspotPrompt.atomId;
+                const expand = hotspotPrompt.expandMode;
+                setHotspotPrompt(null);
+                if (!val) return;
+                void commitActiveGraphEdit((draft) => {
+                  if (expand && findSuperatomSpec(val)) {
+                    expandSuperatomOnGraph(draft, aid, val);
+                  } else {
+                    setAtomFoldedSuperatom(draft, aid, val);
+                  }
+                }, `Hotspot 应用 ${val}`);
+              }}
+              className="space-y-2"
+            >
+              <input
+                autoFocus
+                value={hotspotPrompt.value}
+                onChange={(e) => setHotspotPrompt({ ...hotspotPrompt, value: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setHotspotPrompt(null);
+                }}
+                placeholder="输入 Boc / Ph / OTf / Ts / CO2Me / CF3 / R1..."
+                className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs focus:border-emerald-400 focus:outline-none"
+              />
+              <div className="flex flex-wrap gap-1">
+                {['Ph', 'Boc', 'OTf', 'CO2Me', 'CF3', 'Ts', 'TMS', 'R1'].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setHotspotPrompt({ ...hotspotPrompt, value: chip })}
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-200 font-mono text-[10px]"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={hotspotPrompt.expandMode}
+                    onChange={(e) => setHotspotPrompt({ ...hotspotPrompt, expandMode: e.target.checked })}
+                    className="accent-emerald-400"
+                  />
+                  <span>立即展开为完整原子图（不勾选则折叠缩写）</span>
+                </label>
+                <button
+                  type="submit"
+                  className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold"
+                >
+                  应用
+                </button>
+              </div>
+              <div className="text-[10px] text-slate-400">
+                内置 {SUPERATOM_LIBRARY.length} 种超原子缩写；悬停原子按 E 可展开已折叠缩写，悬停键按 1/2/3/W/D 快速改键。
+              </div>
+            </form>
+          </div>
+        )}
 
         {(draftArrows.length > 0 || mechanismError) && (
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[92%]">

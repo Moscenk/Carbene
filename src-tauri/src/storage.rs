@@ -362,7 +362,7 @@ pub async fn open_chem_file_dialog(app: &AppHandle) -> Result<Option<OpenedFileP
         .file()
         .add_filter(
             "化学文件与 Smart 图片",
-            &["chemdoc", "mol", "sdf", "sd", "xyz", "png", "svg", "cdx", "cif", "mol2"],
+            &["chemdoc", "cdxml", "mol", "sdf", "sd", "xyz", "png", "svg", "cdx", "cif", "mol2"],
         )
         .pick_file(move |path| {
             let _ = tx.send(path);

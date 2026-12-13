@@ -1,3 +1,4 @@
+import { materializeSuperatomsForCompute } from '../editor2d/superatoms';
 import type {
   AnalyzeGraphResponse,
   AtomNode,
@@ -391,6 +392,7 @@ export function computeGasteigerCharges(graph: ChemGraph): number[] {
 }
 
 export function computeSummary(graph: ChemGraph): GraphSummary {
+  const materialized = materializeSuperatomsForCompute(graph);
   const counts = new Map<string, number>();
   let exactMass = 0;
   let molWeight = 0;
@@ -398,7 +400,7 @@ export function computeSummary(graph: ChemGraph): GraphSummary {
   let netCharge = 0;
   const hInfo = elementByNum(1);
 
-  for (const atom of graph.atoms) {
+  for (const atom of materialized.atoms) {
     const info = elementByNum(atom.atomic_num);
     counts.set(info.symbol, (counts.get(info.symbol) ?? 0) + 1);
     exactMass += info.exact_mass;

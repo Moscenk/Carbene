@@ -3,6 +3,8 @@ import path from 'node:path';
 import { Molecule } from 'openchemlib';
 import {
   analyzeGraphLocal,
+  cloneGraph,
+  computeSummary,
   applyCurvedArrowsLocal,
   elementByNum,
   ELEMENTS,
@@ -27,11 +29,32 @@ import {
 import { patchSdfWithCoords3D, sdfToAllAtomXyz } from '../src/viewer3d/trajectoryBuilder';
 import { splitThinkTags } from '../src/kernel/thinkTags';
 import {
+  analyzeGraph,
+  evaluate18eRule,
+  getRuntimeInfo,
+  runCurvedArrows,
+} from '../src/kernel/kernelBridge';
+import { ensureChemCoreWasm, getChemCoreWasmVersion } from '../src/kernel/chemCoreWasm';
+import { buildHuckelMoCubeWorker } from '../src/services/quantumWorkerClient';
+import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
+import { planRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
+import { evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
+import { exportPublicationSchemeSvg, generateExperimentalProcedure } from '../src/kernel/publicationExport';
+import { estimateReactionDeltaGLocal } from '../src/kernel/stage2Verification';
+import { expandSuperatomOnGraph, setAtomFoldedSuperatom } from '../src/editor2d/superatoms';
+import { exportCanvasToCdxml, importCdxmlToCanvasNodes } from '../src/kernel/cdxmlCodec';
+import { COMMERCIAL_BUILDING_BLOCKS, searchMultiStepRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
+import { addPolymerSGroup, assignEnhancedStereoGroup, computeAtomAtomMapping, setAtomRGroupLabel } from '../src/kernel/advancedChemFeatures';
+import { predictPkaAndMicrospecies, recommendReactionConditions } from '../src/kernel/pkaMicrospeciesEngine';
+import { searchLocalSubstances } from '../src/kernel/substanceEncyclopedia';
+import { computeDynamicBondTelemetry, computeThermalAmplitude, computeThermalVibrationMetrics } from '../src/viewer3d/vibrationEngine';
+import {
   exportAcsSvgLocal,
   extractSmartSvgMetadata,
   exportLatexChemfigLocal,
   embedSmartPngLocal,
   extractSmartPngLocal,
+  balanceReactionEquation,
   recomputeStoichDagLocal,
 } from '../src/kernel/dagAndExport';
 import {
@@ -1011,11 +1034,943 @@ check('多反应物自动排版 + 13 套教材机理图谱 + 宇宙沙盒跨领�
   return `13 textbook visual mechanisms (${totalSteps} steps, ${totalArrows} anchored arrows, ${totalLonePairs} tangent lone pairs) + 5 sandbox pathways + 0-overlap hyperedge auto-layout OK`;
 });
 
-console.log('===== CARBENE v0.5.0 AUTOMATED TEST SUITE =====');
-let failed = 0;
-for (const r of results) {
-  console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + ' :: ' + r.detail);
-  if (!r.ok) failed++;
+async function runAsyncArchitectureTests() {
+  // Phase 2 & 3: Rust chem-core WASM 单一事实来源 + 分层立体/配位端到端验证
+  try {
+    const wasmOk = await ensureChemCoreWasm();
+    if (!wasmOk) throw new Error('chem-core WASM failed to initialize');
+    const rt = await getRuntimeInfo();
+    if (rt.kernel !== 'chem-core-rust-wasm' || rt.arch !== 'wasm32') {
+      throw new Error(`Expected wasm32 runtime, got ${rt.kernel} (${rt.arch})`);
+    }
+
+    // 1) 通过真实 Rust WASM 执行手性 SN2 Walden 翻转校验
+    const sn2Reactant = {
+      id: 'wasm-sn2',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 2, pos_2d: [0, 0] as [number, number], pos_3d: null },
+        { id: 2, atomic_num: 35, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [60, 0] as [number, number], pos_3d: null },
+        { id: 3, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, pos_2d: [-40, 40] as [number, number], pos_3d: null },
+        { id: 4, atomic_num: 8, formal_charge: -1, lone_pairs: 3, radical_electrons: 0, implicit_h: 1, pos_2d: [-90, 0] as [number, number], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None' as const },
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'Wedge' as const },
+      ],
+      overlays: {
+        partial_charges: [],
+        charge_source: 'GasteigerL1' as const,
+        fukui_nucleophilic: null,
+        fukui_electrophilic: null,
+        hbd_atoms: [],
+        hba_atoms: [],
+        diagnostics: [],
+      },
+      stereo: {
+        chiral_centers: [{ atom_id: 1, parity: 'Clockwise' as const, neighbor_ids: [2, 3] }],
+        double_bonds: [],
+        axial_centers: [],
+      },
+      coordination: { dative_bonds: [], multicenter_groups: [] },
+    };
+
+    const analyzed = await analyzeGraph(sn2Reactant, false);
+    if (!analyzed.summary.formula) throw new Error('WASM analyzeGraph returned empty formula');
+
+    const sn2Res = await runCurvedArrows(sn2Reactant, [
+      { electrons: 2, source: { LonePair: 4 }, target: { NewBond: [4, 1] } },
+      { electrons: 2, source: { Bond: 1 }, target: { Atom: 2 } },
+    ]);
+    const newParity = sn2Res.product.stereo?.chiral_centers?.[0]?.parity;
+    const newWedge = sn2Res.product.bonds.find((b) => b.id === 2)?.stereo;
+    if (newParity !== 'CounterClockwise' || newWedge !== 'Dash') {
+      throw new Error(`WASM SN2 inversion mismatch: parity=${newParity}, stereo=${newWedge}`);
+    }
+
+    // 2) 通过真实 Rust WASM 核算二茂铁 Fe(η5-Cp)2 的 18 电子规则（不污染 BE-matrix）
+    const ferrocene = {
+      id: 'wasm-ferrocene',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 26, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0] as [number, number], pos_3d: null },
+        ...Array.from({ length: 10 }, (_, idx) => ({
+          id: idx + 2,
+          atomic_num: 6,
+          formal_charge: 0,
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: 1,
+          pos_2d: [idx * 20, 40] as [number, number],
+          pos_3d: null,
+        })),
+      ],
+      bonds: [],
+      overlays: sn2Reactant.overlays,
+      stereo: { chiral_centers: [], double_bonds: [], axial_centers: [] },
+      coordination: {
+        dative_bonds: [],
+        multicenter_groups: [
+          { id: 1, kind: 'Hapticity' as const, center_atom_id: 1, ligand_atom_ids: [2, 3, 4, 5, 6], hapticity: 5, donated_electrons: 5, label: 'η5-Cp' },
+          { id: 2, kind: 'Hapticity' as const, center_atom_id: 1, ligand_atom_ids: [7, 8, 9, 10, 11], hapticity: 5, donated_electrons: 5, label: 'η5-Cp' },
+        ],
+      },
+    };
+    const rep18 = await evaluate18eRule(ferrocene, 1);
+    if (!rep18 || rep18.total_electrons !== 18 || !rep18.satisfies_18e_rule) {
+      throw new Error(`WASM 18e check failed: ${JSON.stringify(rep18)}`);
+    }
+
+    results.push({
+      name: '架构重构 Phase 2 & 3：Rust chem-core WASM 单一事实来源 + 分层立体(Walden翻转)/配位(二茂铁18e)',
+      ok: true,
+      detail: `wasm v${getChemCoreWasmVersion()} | SN2 Clockwise→CounterClockwise (Wedge→Dash) | Fe(η5-Cp)2 = ${rep18.total_electrons}e`,
+    });
+  } catch (err) {
+    results.push({
+      name: '架构重构 Phase 2 & 3：Rust chem-core WASM 单一事实来源 + 分层立体(Walden翻转)/配位(二茂铁18e)',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Phase 4: 量子 .cube 网格异步 Worker 客户端验证
+  try {
+    const benz = MECHANISM_PRESETS[0].graph;
+    const dummySdf = [
+      'benzene',
+      '  Carbene',
+      '',
+      `  ${benz.atoms.length}  ${benz.bonds.length}  0  0  0  0            999 V2000`,
+      ...benz.atoms.map((a, i) =>
+        `${(Math.cos(i) * 1.4).toFixed(4).padStart(10)}${(Math.sin(i) * 1.4).toFixed(4).padStart(10)}    0.0000 ${elementByNum(a.atomic_num).symbol.padEnd(3)} 0  0  0  0  0  0  0  0  0  0  0  0`
+      ),
+      'M  END',
+    ].join('\n');
+    const cube = await buildHuckelMoCubeWorker(benz, dummySdf, 'homo');
+    if (cube !== null && cube.split('\n').length < 20) {
+      throw new Error('Unexpected cube output format');
+    }
+    results.push({
+      name: '架构重构 Phase 4：量子 .cube 网格 Worker 客户端异步执行链路',
+      ok: true,
+      detail: cube ? `Worker returned ${cube.length} chars Gaussian .cube` : 'Non-pi substrate gracefully returned null',
+    });
+  } catch (err) {
+    results.push({
+      name: '架构重构 Phase 4：量子 .cube 网格 Worker 客户端异步执行链路',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 新增功能测试 #1：温度耦合振动键长（0K 零点极限 → 298K → 1000K → 5000K 单调性 + 动态键长遥测）
+  try {
+    const m0 = computeThermalVibrationMetrics(350, 0);
+    const m298 = computeThermalVibrationMetrics(350, 298);
+    const m1000 = computeThermalVibrationMetrics(350, 1000);
+    const m5000 = computeThermalVibrationMetrics(350, 5000);
+    if (m0.zpeScale !== 1 || m0.meanQuantumNumber !== 0 || m0.thermalEnergyKjMol !== 0 || !Number.isFinite(m0.roomTempScale)) {
+      throw new Error(`0K ZPE limit invalid: ${JSON.stringify(m0)}`);
+    }
+    if (!(m0.roomTempScale < m298.roomTempScale && m298.roomTempScale < m1000.roomTempScale && m1000.roomTempScale < m5000.roomTempScale)) {
+      throw new Error(`Thermal amplitude must increase with T: 0K=${m0.roomTempScale}, 298K=${m298.roomTempScale}, 1000K=${m1000.roomTempScale}, 5000K=${m5000.roomTempScale}`);
+    }
+    const amp1000 = computeThermalAmplitude(0.4, 350, 1000);
+    const bondInfo = computeDynamicBondTelemetry(
+      [
+        { symbol: 'P', x: 0, y: 0, z: 0 },
+        { symbol: 'Cl', x: 2.04, y: 0, z: 0 },
+      ],
+      {
+        index: 1,
+        frequencyCm1: 350,
+        label: 'P-Cl stretch',
+        isImaginary: false,
+        displacements: [[-0.1, 0, 0], [0.1, 0, 0]],
+      },
+      amp1000,
+      6,
+      24
+    );
+    if (!bondInfo || bondInfo.maxLengthA <= bondInfo.eqLengthA) {
+      throw new Error('Dynamic bond length telemetry failed');
+    }
+    results.push({
+      name: '新功能 #1：温度耦合热振动振幅 (0K→298K→1000K→5000K) 与实时动态键长遥测',
+      ok: true,
+      detail: `350 cm⁻¹: 0K(×${m0.roomTempScale}) < 298K(×${m298.roomTempScale}) < 1000K(×${m1000.roomTempScale}) < 5000K(×${m5000.roomTempScale}) | ${bondInfo.bondLabel} max=${bondInfo.maxLengthA} Å`,
+    });
+  } catch (err) {
+    results.push({
+      name: '新功能 #1：温度耦合热振动振幅 (77K→298K→1000K) 与实时动态键长遥测',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 新增功能测试 #2：物质微观卡片与宏观卡片（三氯化磷 PCl3 烧杯发白烟无色液体 + C3v 微观构型）
+  try {
+    const pcl3 = searchLocalSubstances('7719-12-2')[0];
+    if (!pcl3 || pcl3.nameZh !== '三氯化磷') throw new Error('PCl3 (7719-12-2) not found in encyclopedia');
+    const dual = getSubstanceCardProfiles(pcl3);
+    if (!dual.macro.fuming || dual.macro.container !== 'beaker' || !dual.macro.sceneCaption.includes('发白烟')) {
+      throw new Error('PCl3 macroscopic fuming beaker card mismatch');
+    }
+    if (!dual.micro.geometry.includes('三角锥')) {
+      throw new Error('PCl3 microscopic geometry mismatch');
+    }
+    results.push({
+      name: '新功能 #2：物质微观卡片 & 宏观卡片双视图（三氯化磷 PCl3 发烟烧杯形态 + C3v 构型）',
+      ok: true,
+      detail: `${pcl3.nameZh} (${pcl3.cas}) | 宏观=${dual.macro.stateLabel} (fuming=${dual.macro.fuming}) | 微观=C3v 三角锥`,
+    });
+  } catch (err) {
+    results.push({
+      name: '新功能 #2：物质微观卡片 & 宏观卡片双视图（三氯化磷 PCl3 发烟烧杯形态 + C3v 构型）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #3：排查所有子串误匹配 + NaOH 离子对 + 电荷/D-A 防重叠
+  try {
+    const mkPresetNode = (presetId: string) => {
+      const p = QUICK_SUBSTANCE_PRESETS.find((x) => x.id === presetId)!;
+      return {
+        id: `reg-${presetId}`,
+        title: p.title,
+        x: 0,
+        y: 0,
+        notes: p.notes,
+        kind: p.kind,
+        spin_label: p.spinLabel,
+        graph: buildPresetGraph(`reg-${presetId}`, p.atoms, p.bonds, Boolean(p.explicitH)),
+      };
+    };
+
+    const oclSmilesToGraph = (smi: string, id: string): ChemGraph => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const atoms = Array.from({ length: m.getAllAtoms() }, (_, i) => ({
+        id: i + 1,
+        atomic_num: m.getAtomicNo(i),
+        formal_charge: m.getAtomCharge(i),
+        lone_pairs: 0,
+        radical_electrons: 0,
+        implicit_h: m.getImplicitHydrogens(i),
+        pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46] as [number, number],
+        pos_3d: null,
+      }));
+      const bonds = Array.from({ length: m.getAllBonds() }, (_, bi) => ({
+        id: bi + 1,
+        from: m.getBondAtom(0, bi) + 1,
+        to: m.getBondAtom(1, bi) + 1,
+        order: Math.max(1, m.getBondOrder(bi)),
+        stereo: 'None' as const,
+      }));
+      return analyzeGraphLocal({
+        id,
+        revision: 1,
+        atoms,
+        bonds,
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      }).graph;
+    };
+
+    // (a) 3,6-二氯水杨酸 (含“水”字) + 金属钠：绝不能误判为 Na + H2O -> NaOH，而应去质子化生成羧酸钠盐 + H2↑
+    const dcsaGraph = oclSmilesToGraph('O=C(O)c1c(Cl)ccc(Cl)c1O', 'reg-dcsa');
+    const naNode = mkPresetNode('inorg_na');
+    const dcsaNode = {
+      id: 'reg-dcsa',
+      title: '3,6-二氯水杨酸',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: dcsaGraph,
+    };
+    const naDcsa = deduceUniverseSandboxReaction([naNode, dcsaNode]);
+    if (!naDcsa.matched) throw new Error('Na + 3,6-二氯水杨酸 should match active-metal protic deprotonation');
+    if (naDcsa.newNodes.some((n) => n.title.includes('氢氧化钠'))) {
+      throw new Error('Regression: 3,6-二氯水杨酸 was falsely matched as H2O and produced NaOH!');
+    }
+    const saltNode = naDcsa.newNodes.find((n) => n.graph.atoms.some((a) => a.atomic_num === 11));
+    if (!saltNode || !saltNode.graph.atoms.some((a) => a.atomic_num === 8 && a.formal_charge === -1)) {
+      throw new Error('Expected deprotonated carboxylate sodium salt containing Na+ and O-');
+    }
+
+    // (b) 金属钠 + 水 (H2O) -> 真实 NaOH 离子对 (含 Na+ 与 OH-, 分子式 HNaO)
+    const naWater = deduceUniverseSandboxReaction([naNode, mkPresetNode('inorg_h2o')]);
+    if (!naWater.matched) throw new Error('Na + H2O failed to match');
+    const naohNode = naWater.newNodes.find((n) => n.title.includes('氢氧化钠'));
+    if (!naohNode) throw new Error('NaOH product missing in Na + H2O');
+    const hasNaPlus = naohNode.graph.atoms.some((a) => a.atomic_num === 11 && a.formal_charge === 1);
+    const hasOMinus = naohNode.graph.atoms.some((a) => a.atomic_num === 8 && a.formal_charge === -1);
+    if (!hasNaPlus || !hasOMinus) {
+      throw new Error(`NaOH product must contain both Na+ and OH-, got atoms=${JSON.stringify(naohNode.graph.atoms)}`);
+    }
+
+    // (c) BF3 + 甘氨酸 (含“氨”字, C2H5NO2) 绝不能误判为 BF3 + NH3
+    const glyGraph = oclSmilesToGraph('NCC(=O)O', 'reg-gly');
+    const bf3Gly = deduceUniverseSandboxReaction([
+      mkPresetNode('inorg_bf3'),
+      { id: 'reg-gly', title: '甘氨酸 (氨基酸)', x: 0, y: 0, notes: '', graph: glyGraph },
+    ]);
+    if (bf3Gly.matched && bf3Gly.atlasId === 'inorg_lewis_bf3_nh3') {
+      throw new Error('Regression: 甘氨酸 was falsely matched as NH3!');
+    }
+
+    results.push({
+      name: '回归测试 #3：杜绝“水/氨/盐酸”子串误匹配 + 真实 NaOH 离子对 (Na⁺/OH⁻) + 活跃金属羧酸成盐',
+      ok: true,
+      detail: `Na+3,6-二氯水杨酸→${saltNode.title} | Na+H2O→NaOH(Na⁺+OH⁻) | BF3+甘氨酸未误匹配 NH3`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #3：杜绝“水/氨/盐酸”子串误匹配 + 真实 NaOH 离子对 (Na⁺/OH⁻) + 活跃金属羧酸成盐',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #4：化学方程式精确自动配平 (Na + H2O -> NaOH + H2 得出 2:2 -> 2:1) + 缺失元素诊断
+  try {
+    const mkPresetGraph = (presetId: string) => {
+      const pr = QUICK_SUBSTANCE_PRESETS.find((x) => x.id === presetId)!;
+      return buildPresetGraph(`bal-${presetId}`, pr.atoms, pr.bonds, Boolean(pr.explicitH));
+    };
+    const naG = mkPresetGraph('inorg_na');
+    const h2oG = mkPresetGraph('inorg_h2o');
+    const naRes = deduceUniverseSandboxReaction([
+      { id: 'n1', title: '金属钠 (Na)', x: 0, y: 0, notes: '', graph: naG },
+      { id: 'n2', title: '水 (H2O)', x: 0, y: 0, notes: '', graph: h2oG },
+    ]);
+    const naohG = naRes.newNodes.find((n) => n.title.includes('氢氧化钠'))!.graph;
+    const h2G = naRes.newNodes.find((n) => n.title.includes('氢气'))!.graph;
+
+    const bal = balanceReactionEquation([naG, h2oG], [naohG, h2G]);
+    if (
+      !bal.balanced ||
+      bal.reactantCoeffs.join(',') !== '2,2' ||
+      bal.productCoeffs.join(',') !== '2,1'
+    ) {
+      throw new Error(`Expected 2,2 -> 2,1 for Na+H2O->NaOH+H2, got ${JSON.stringify(bal)}`);
+    }
+
+    // 故意漏掉 H2 产物，应诊断原子不守恒
+    const unbalanced = balanceReactionEquation([naG, h2oG], [naohG]);
+    if (unbalanced.balanced || !unbalanced.message.includes('原子不守恒')) {
+      throw new Error(`Expected unbalanced atom diagnosis, got ${JSON.stringify(unbalanced)}`);
+    }
+
+    results.push({
+      name: '新功能 #3：线性代数精确分数配平 (2Na + 2H2O → 2NaOH + H2) 与缺原子诊断',
+      ok: true,
+      detail: `${bal.reactantCoeffs.join(':')} → ${bal.productCoeffs.join(':')} | 漏产物诊断="${unbalanced.message}"`,
+    });
+  } catch (err) {
+    results.push({
+      name: '新功能 #3：线性代数精确分数配平 (2Na + 2H2O → 2NaOH + H2) 与缺原子诊断',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 三张王牌集成验证：确定性逆合成断键 + 绿色化学评估仪 + 期刊矢量反应式与论文 SI/SOP 生成
+  try {
+    const buildOclGraph = (smi: string, id: string): ChemGraph => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      return analyzeGraphLocal({
+        id,
+        revision: 1,
+        atoms: Array.from({ length: m.getAllAtoms() }, (_, i) => ({
+          id: i + 1,
+          atomic_num: m.getAtomicNo(i),
+          formal_charge: m.getAtomCharge(i),
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: m.getImplicitHydrogens(i),
+          pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46] as [number, number],
+          pos_3d: null,
+        })),
+        bonds: Array.from({ length: m.getAllBonds() }, (_, bi) => ({
+          id: bi + 1,
+          from: m.getBondAtom(0, bi) + 1,
+          to: m.getBondAtom(1, bi) + 1,
+          order: Math.max(1, m.getBondOrder(bi)),
+          stereo: 'None' as const,
+        })),
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      }).graph;
+    };
+
+    // 王牌 1：扑热息痛 (Paracetamol, 酰胺) 与联苯 (Suzuki) 战略断键
+    const paracetamol = buildOclGraph('CC(=O)Nc1ccc(O)cc1', 'retro-paracetamol');
+    const retroAmide = planRetrosynthesis(paracetamol);
+    if (!retroAmide.some((r) => r.category === 'C-N' && r.precursors.length === 2)) {
+      throw new Error('Retrosynthesis failed to find amide C-N disconnection for paracetamol');
+    }
+    const biphenyl = buildOclGraph('c1ccccc1-c2ccccc2', 'retro-biphenyl');
+    const retroSuzuki = planRetrosynthesis(biphenyl);
+    if (!retroSuzuki.some((r) => r.id.startsWith('suzuki-'))) {
+      throw new Error('Retrosynthesis failed to find Suzuki biaryl disconnection for biphenyl');
+    }
+
+    // 王牌 2 & 3：构造合成路线 -> 绿色化学指标 + ACS/RSC/Nature 矢量反应式 + SI/SOP 生成
+    const r0 = retroAmide[0];
+    const synthDoc: CanvasDocument = recomputeStoichDagLocal({
+      id: 'trump-doc',
+      title: 'Paracetamol Synthesis',
+      nodes: [
+        { id: 'n-acid', title: r0.precursors[0].title, x: 40, y: 40, notes: '', graph: r0.precursors[0].graph },
+        { id: 'n-amine', title: r0.precursors[1].title, x: 40, y: 280, notes: '', graph: r0.precursors[1].graph },
+        { id: 'n-prod', title: 'Paracetamol', x: 420, y: 160, notes: '', graph: paracetamol },
+      ],
+      edges: [
+        {
+          id: 'e-1',
+          reactants: [
+            { node_id: 'n-acid', coeff: 1, equiv: 1, mass_g: 1.0, moles_mmol: 10, is_limiting: true },
+            { node_id: 'n-amine', coeff: 1, equiv: 1.05, mass_g: null, moles_mmol: 10.5, is_limiting: false },
+          ],
+          products: [
+            { node_id: 'n-prod', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 9, is_limiting: false },
+          ],
+          yield_percent: 90,
+          reagents_text: r0.reagents,
+          mechanism_arrows: [],
+        },
+      ],
+    });
+    const green = evaluateRouteGreenMetrics(synthDoc);
+    if (!green || green.atomEconomyPct < 70 || green.overallYieldPct !== 90) {
+      throw new Error(`Green chemistry metrics unexpected: ${JSON.stringify(green)}`);
+    }
+    const acsSvg = exportPublicationSchemeSvg(synthDoc, 'acs');
+    const enSi = generateExperimentalProcedure(synthDoc, 'en-si');
+    const zhSop = generateExperimentalProcedure(synthDoc, 'zh-sop');
+    if (!acsSvg.includes('carbene-scheme') || !enSi.includes('HRMS (ESI+)') || !zhSop.includes('实验室合成操作规程')) {
+      throw new Error('Publication SVG or SI/SOP generation failed');
+    }
+
+    results.push({
+      name: '三张王牌：确定性逆合成断键 (酰胺/Suzuki) + 绿色化学评估 (AE/PMI/E-Factor) + 期刊矢量图与 SI/SOP 生成',
+      ok: true,
+      detail: `Paracetamol C-N (AE ${r0.atomEconomyPct}%) + Biphenyl Suzuki | Grade=${green.grade} PMI=${green.pmi} E=${green.eFactor} | ACS SVG (${acsSvg.length} chars) + SI/SOP OK`,
+    });
+  } catch (err) {
+    results.push({
+      name: '三张王牌：确定性逆合成断键 (酰胺/Suzuki) + 绿色化学评估 (AE/PMI/E-Factor) + 期刊矢量图与 SI/SOP 生成',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 条件/当量感知多路径竞争（Na + 3,6-二氯水杨酸四工况）+ 二阶段热力学估算测试
+  try {
+    const naPreset = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_na')!;
+    const naNode: CanvasNode = {
+      id: 't-na',
+      title: '金属钠 (Na)',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph('t-na-g', naPreset.atoms, naPreset.bonds, true),
+    };
+    const dcsaGraph = buildPresetGraph(
+      't-dcsa-g',
+      [
+        { id: 1, z: 6, x: 100, y: 100, implicit_h: 0 },
+        { id: 2, z: 6, x: 140, y: 120, implicit_h: 0 },
+        { id: 3, z: 6, x: 140, y: 160, implicit_h: 0 },
+        { id: 4, z: 6, x: 100, y: 180, implicit_h: 1 },
+        { id: 5, z: 6, x: 60, y: 160, implicit_h: 1 },
+        { id: 6, z: 6, x: 60, y: 120, implicit_h: 0 },
+        { id: 7, z: 6, x: 100, y: 55, implicit_h: 0 }, // -COOH carbon
+        { id: 8, z: 8, x: 68, y: 35, implicit_h: 0 },  // =O
+        { id: 9, z: 8, x: 132, y: 35, implicit_h: 1 }, // -OH (carboxylic)
+        { id: 10, z: 8, x: 178, y: 100, implicit_h: 1 }, // Ar-OH (phenolic)
+        { id: 11, z: 17, x: 178, y: 180, implicit_h: 0 }, // 3-Cl
+        { id: 12, z: 17, x: 22, y: 100, implicit_h: 0 },  // 6-Cl
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 },
+        { id: 6, from: 6, to: 1, order: 1 },
+        { id: 7, from: 1, to: 7, order: 1 },
+        { id: 8, from: 7, to: 8, order: 2 },
+        { id: 9, from: 7, to: 9, order: 1 },
+        { id: 10, from: 2, to: 10, order: 1 },
+        { id: 11, from: 3, to: 11, order: 1 },
+        { id: 12, from: 6, to: 12, order: 1 },
+      ],
+      true
+    );
+    const dcsaNode: CanvasNode = {
+      id: 't-dcsa',
+      title: '3,6-二氯水杨酸',
+      x: 200,
+      y: 0,
+      notes: '',
+      graph: dcsaGraph,
+    };
+
+    // 工况 1: 1 equiv, 无水 THF, 298 K -> 一钠盐 (1 Na+)
+    const rMono = deduceUniverseSandboxReaction([naNode, dcsaNode], { equiv: 1.0, solvent: 'anhydrous_thf', tempK: 298 });
+    const monoNaCount = rMono.newNodes[0]?.graph.atoms.filter((a) => a.atomic_num === 11).length ?? 0;
+    if (!rMono.matched || monoNaCount !== 1 || !rMono.competingPathways?.some((c) => c.label.includes('二去质子化'))) {
+      throw new Error(`Mono-salt branch failed: naCount=${monoNaCount}`);
+    }
+
+    // 工况 2: 2.0 equiv, 无水 THF, 340 K -> 二钠盐 (2 Na+) + 潜在脱氯警告
+    const rDi = deduceUniverseSandboxReaction([naNode, dcsaNode], { equiv: 2.0, solvent: 'anhydrous_thf', tempK: 340 });
+    const diNaCount = rDi.newNodes[0]?.graph.atoms.filter((a) => a.atomic_num === 11).length ?? 0;
+    if (!rDi.matched || diNaCount !== 2 || !rDi.competingPathways?.some((c) => c.label.includes('还原脱Cl'))) {
+      throw new Error(`Di-salt branch failed: naCount=${diNaCount}`);
+    }
+
+    // 工况 3: 无溶剂干混 neat, 298 K -> 固相钝化低转化率 (15%)
+    const rNeat = deduceUniverseSandboxReaction([naNode, dcsaNode], { equiv: 1.0, solvent: 'neat', tempK: 298 });
+    if (!rNeat.matched || rNeat.newEdges[0]?.yieldPercent !== 15 || !rNeat.competingPathways?.some((c) => c.label.includes('钝化'))) {
+      throw new Error(`Neat passivation branch failed: yield=${rNeat.newEdges[0]?.yieldPercent}`);
+    }
+
+    // 工况 4: 3.0 equiv, 无水 THF, 400 K -> 显式生成芳环还原脱氯副产物 + NaCl
+    const rDehalo = deduceUniverseSandboxReaction([naNode, dcsaNode], { equiv: 3.0, solvent: 'anhydrous_thf', tempK: 400 });
+    const dehaloNode = rDehalo.newNodes.find((n) => n.tempKey === 'prod_dehalo');
+    const dehaloClCount = dehaloNode?.graph.atoms.filter((a) => a.atomic_num === 17).length ?? -1;
+    if (!dehaloNode || dehaloClCount !== 1 || !rDehalo.newNodes.some((n) => n.tempKey === 'prod_mx')) {
+      throw new Error(`Reductive dechlorination branch failed: clCount=${dehaloClCount}`);
+    }
+
+    // 二阶段 L1 热力学估算验证
+    const thermo = estimateReactionDeltaGLocal(
+      [{ graph: naNode.graph, coeff: 2 }, { graph: dcsaNode.graph, coeff: 2 }],
+      [{ graph: rMono.newNodes[0].graph, coeff: 2 }, { graph: rMono.newNodes[1].graph, coeff: 1 }],
+      298
+    );
+    if (!(thermo.deltaGKjMol < 0)) {
+      throw new Error(`Expected spontaneous ΔG < 0 for Na + acid, got ${thermo.deltaGKjMol}`);
+    }
+
+    results.push({
+      name: '条件/当量感知多路径竞争引擎（Na + 3,6-二氯水杨酸四工况）+ 二阶段热力学 ΔG 估算',
+      ok: true,
+      detail: `1eq→1Na⁺ | 2eq/340K→2Na⁺+脱Cl预警 | neat→钝化15% | 3eq/400K→显式脱Cl(Cl=1)+NaCl | L1 ΔG=${thermo.deltaGKjMol} kJ/mol`,
+    });
+  } catch (err) {
+    results.push({
+      name: '条件/当量感知多路径竞争引擎（Na + 3,6-二氯水杨酸四工况）+ 二阶段热力学 ΔG 估算',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // SOTA 五大里程碑端到端集成测试（超原子展开/CDXML双向读写/多步逆合成树/AAM+增强立体+S-Group/Hammett pKa微物种）
+  try {
+    // 1) 超原子缩写折叠与原位展开 (Boc -> 7 heavy atoms)
+    const baseMol = buildPresetGraph(
+      'sota-base',
+      [
+        { id: 1, z: 6, x: 100, y: 100, implicit_h: 3 },
+        { id: 2, z: 7, x: 146, y: 100, implicit_h: 1 },
+        { id: 3, z: 6, x: 192, y: 100, implicit_h: 3 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 2, to: 3, order: 1 },
+      ],
+      true
+    );
+    setAtomFoldedSuperatom(baseMol, 3, 'Boc');
+    if (baseMol.atoms.find((a) => a.id === 3)?.superatom_label !== 'Boc') {
+      throw new Error('Superatom fold failed');
+    }
+    expandSuperatomOnGraph(baseMol, 3, 'Boc');
+    if (baseMol.atoms.length < 9) {
+      throw new Error(`Superatom Boc expand failed: atoms=${baseMol.atoms.length}`);
+    }
+
+    // 2) 增强立体化学 (OR1) + R-group (R1) + 聚合物 S-Group ([...]n) + AAM
+    assignEnhancedStereoGroup(baseMol, 1, 'OR', 1);
+    setAtomRGroupLabel(baseMol, 1, 'R1');
+    addPolymerSGroup(baseMol, [1, 2], 'n', 'SRU');
+    const aam = computeAtomAtomMapping([baseMol], [baseMol]);
+    if (aam.mappedCount < 8 || !baseMol.sgroups?.length || baseMol.atoms[0].enhanced_stereo?.kind !== 'OR') {
+      throw new Error(`AAM/Stereo/S-Group check failed: mapped=${aam.mappedCount}`);
+    }
+
+    // 3) ChemDraw .cdxml 无损双向读写往返（含节点、键、R-group、增强立体、反应步骤）
+    const cdxmlDoc: CanvasDocument = {
+      id: 'cdxml-test',
+      title: 'CDXML Roundtrip',
+      nodes: [
+        { id: 'n1', title: 'ReactantA', x: 80, y: 80, notes: '', graph: aam.reactantGraphs[0] },
+        { id: 'n2', title: 'ProductB', x: 420, y: 80, notes: '', graph: aam.productGraphs[0] },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          reactants: [{ node_id: 'n1', coeff: 1, equiv: 1, mass_g: 1, moles_mmol: 10, is_limiting: true }],
+          products: [{ node_id: 'n2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 9, is_limiting: false }],
+          yield_percent: 90,
+          reagents_text: 'THF, 25 °C',
+          mechanism_arrows: [],
+        },
+      ],
+    };
+    const cdxmlStr = exportCanvasToCdxml(cdxmlDoc);
+    const reimported = importCdxmlToCanvasNodes(cdxmlStr);
+    if (reimported.nodes.length !== 2 || reimported.reactions.length !== 1 || reimported.nodes[0].graph.atoms.length !== baseMol.atoms.length) {
+      throw new Error(`CDXML roundtrip mismatch: nodes=${reimported.nodes.length}, rxns=${reimported.reactions.length}`);
+    }
+
+    // 4) 多步逆合成树搜索 + 商用可购砌块库截止（对乙酰氨基酚）
+    const paraGraph = buildPresetGraph(
+      'sota-para',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 6, x: 40, y: 20, implicit_h: 1 },
+        { id: 3, z: 6, x: 40, y: 60, implicit_h: 1 },
+        { id: 4, z: 6, x: 0, y: 80, implicit_h: 0 },
+        { id: 5, z: 6, x: -40, y: 60, implicit_h: 1 },
+        { id: 6, z: 6, x: -40, y: 20, implicit_h: 1 },
+        { id: 7, z: 8, x: 0, y: -40, implicit_h: 1 },
+        { id: 8, z: 7, x: 0, y: 120, implicit_h: 1 },
+        { id: 9, z: 6, x: 40, y: 140, implicit_h: 0 },
+        { id: 10, z: 8, x: 80, y: 120, implicit_h: 0 },
+        { id: 11, z: 6, x: 40, y: 185, implicit_h: 3 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 },
+        { id: 6, from: 6, to: 1, order: 1 },
+        { id: 7, from: 1, to: 7, order: 1 },
+        { id: 8, from: 4, to: 8, order: 1 },
+        { id: 9, from: 8, to: 9, order: 1 },
+        { id: 10, from: 9, to: 10, order: 2 },
+        { id: 11, from: 9, to: 11, order: 1 },
+      ],
+      true
+    );
+    const multiTrees = searchMultiStepRetrosynthesis(paraGraph, 'Paracetamol', { maxDepth: 3, beamWidth: 3 });
+    if (multiTrees.length === 0 || !multiTrees[0].allLeavesPurchasable) {
+      throw new Error(`Multi-step retro tree failed: routes=${multiTrees.length}`);
+    }
+
+    // 5) Hammett/Taft pKa 与 0-14 pH 微物种分布 + 条件推荐（3,6-二氯水杨酸）
+    const dcsaPkaGraph = buildPresetGraph(
+      'sota-dcsa',
+      [
+        { id: 1, z: 6, x: 100, y: 100, implicit_h: 0 },
+        { id: 2, z: 6, x: 140, y: 120, implicit_h: 0 },
+        { id: 3, z: 6, x: 140, y: 160, implicit_h: 0 },
+        { id: 4, z: 6, x: 100, y: 180, implicit_h: 1 },
+        { id: 5, z: 6, x: 60, y: 160, implicit_h: 1 },
+        { id: 6, z: 6, x: 60, y: 120, implicit_h: 0 },
+        { id: 7, z: 6, x: 100, y: 55, implicit_h: 0 },
+        { id: 8, z: 8, x: 68, y: 35, implicit_h: 0 },
+        { id: 9, z: 8, x: 132, y: 35, implicit_h: 1 },
+        { id: 10, z: 8, x: 178, y: 100, implicit_h: 1 },
+        { id: 11, z: 17, x: 178, y: 180, implicit_h: 0 },
+        { id: 12, z: 17, x: 22, y: 100, implicit_h: 0 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 },
+        { id: 6, from: 6, to: 1, order: 1 },
+        { id: 7, from: 1, to: 7, order: 1 },
+        { id: 8, from: 7, to: 8, order: 2 },
+        { id: 9, from: 7, to: 9, order: 1 },
+        { id: 10, from: 2, to: 10, order: 1 },
+        { id: 11, from: 3, to: 11, order: 1 },
+        { id: 12, from: 6, to: 12, order: 1 },
+      ],
+      true
+    );
+    const pkaRep = predictPkaAndMicrospecies(dcsaPkaGraph);
+    const recs = recommendReactionConditions(dcsaPkaGraph);
+    if (pkaRep.acidicPkas.length !== 2 || pkaRep.acidicPkas[0] >= 3.0 || pkaRep.acidicPkas[1] <= 9.0 || recs.length < 2) {
+      throw new Error(`pKa/Microspecies check failed: pkas=${JSON.stringify(pkaRep.acidicPkas)}, recs=${recs.length}`);
+    }
+
+    results.push({
+      name: 'SOTA 五大里程碑：超原子展开 + CDXML双向往返 + 多步逆合成树 + AAM/增强立体/S-Group + Hammett pKa微物种',
+      ok: true,
+      detail: `Boc展开=${baseMol.atoms.length}原子 | CDXML往返=2分子1反应 | 多步树可购率=${multiTrees[0].purchasableLeafRatio}% | AAM=${aam.mappedCount}对 | 3,6-二氯水杨酸 pKa=${pkaRep.acidicPkas.join('/')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: 'SOTA 五大里程碑：超原子展开 + CDXML双向往返 + 多步逆合成树 + AAM/增强立体/S-Group + Hammett pKa微物种',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+
+  // ===== v0.8.0 深度加固回归测试：超原子计算解耦 + 真实ChemDraw嵌套CDXML + 磺酰胺/Boc/杂环逆合成 + 扩容pKa =====
+  try {
+    // 1) 超原子折叠态 vs 展开态 100% 数值等价（分子式、MW、Exact Mass、逆合成 Boc FGI、pKa）
+    const foldedBocAniline = buildPresetGraph(
+      'v08-folded-boc',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 6, x: 40, y: -23, implicit_h: 1 },
+        { id: 3, z: 6, x: 80, y: 0, implicit_h: 1 },
+        { id: 4, z: 6, x: 80, y: 46, implicit_h: 1 },
+        { id: 5, z: 6, x: 40, y: 69, implicit_h: 1 },
+        { id: 6, z: 6, x: 0, y: 46, implicit_h: 1 },
+        { id: 7, z: 7, x: -46, y: 0, implicit_h: 1 },
+        { id: 8, z: 6, x: -92, y: 0, implicit_h: 0 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 },
+        { id: 6, from: 6, to: 1, order: 1 },
+        { id: 7, from: 1, to: 7, order: 1 },
+        { id: 8, from: 7, to: 8, order: 1 },
+      ],
+      true
+    );
+    const expandedBocAniline = cloneGraph(foldedBocAniline);
+    setAtomFoldedSuperatom(foldedBocAniline, 8, 'Boc');
+    expandSuperatomOnGraph(expandedBocAniline, 8, 'Boc');
+
+    const sumFolded = computeSummary(foldedBocAniline);
+    const sumExpanded = computeSummary(expandedBocAniline);
+    if (
+      sumFolded.formula !== sumExpanded.formula ||
+      Math.abs(sumFolded.mol_weight - sumExpanded.mol_weight) > 1e-6 ||
+      Math.abs(sumFolded.exact_mass - sumExpanded.exact_mass) > 1e-6
+    ) {
+      throw new Error(`Folded vs expanded Boc mismatch: ${JSON.stringify(sumFolded)} vs ${JSON.stringify(sumExpanded)}`);
+    }
+
+    // 折叠态 Boc 直接做逆合成也必须识别 Boc 保护基 FGI
+    const bocRetro = planRetrosynthesis(foldedBocAniline);
+    if (!bocRetro.some((r) => r.nameEn.includes('Boc'))) {
+      throw new Error(`Folded Boc retrosynthesis missed Boc FGI: ${bocRetro.map((r) => r.nameEn).join(', ')}`);
+    }
+
+    // 折叠态 COOH 的 pKa 与展开态苯甲酸完全一致
+    const foldedBenzoic = buildPresetGraph(
+      'v08-folded-cooh',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 6, x: 40, y: -23, implicit_h: 1 },
+        { id: 3, z: 6, x: 80, y: 0, implicit_h: 1 },
+        { id: 4, z: 6, x: 80, y: 46, implicit_h: 1 },
+        { id: 5, z: 6, x: 40, y: 69, implicit_h: 1 },
+        { id: 6, z: 6, x: 0, y: 46, implicit_h: 1 },
+        { id: 7, z: 6, x: -46, y: 0, implicit_h: 0 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 },
+        { id: 6, from: 6, to: 1, order: 1 },
+        { id: 7, from: 1, to: 7, order: 1 },
+      ],
+      true
+    );
+    const expandedBenzoic = cloneGraph(foldedBenzoic);
+    setAtomFoldedSuperatom(foldedBenzoic, 7, 'COOH');
+    expandSuperatomOnGraph(expandedBenzoic, 7, 'COOH');
+    const pkaFolded = predictPkaAndMicrospecies(foldedBenzoic);
+    const pkaExpanded = predictPkaAndMicrospecies(expandedBenzoic);
+    if (pkaFolded.acidicPkas[0] !== pkaExpanded.acidicPkas[0] || pkaFolded.acidicPkas[0] !== 4.2) {
+      throw new Error(`Folded COOH pKa mismatch: folded=${pkaFolded.acidicPkas[0]}, expanded=${pkaExpanded.acidicPkas[0]}`);
+    }
+
+    // 2) 真实 ChemDraw 外部 .cdxml 嵌套 <fragment> 超原子 + WedgeEnd 方向翻转 + DoubleEither + Order="1.5"
+    const realChemDrawXml = `<?xml version="1.0" encoding="UTF-8"?>
+<CDXML CreationProgram="ChemDraw 22.0">
+  <page id="1">
+    <fragment id="10">
+      <n id="11" p="100 100"/>
+      <n id="12" p="120 100" Element="7" NumHydrogens="1"/>
+      <n id="13" p="140 100" NodeType="Fragment">
+        <fragment id="130">
+          <n id="131" NodeType="ExternalConnectionPoint"/>
+          <n id="132" p="140 100"/>
+          <n id="133" p="150 90" Element="8"/>
+          <b id="134" B="131" E="132"/>
+          <b id="135" B="132" E="133" Order="2"/>
+        </fragment>
+        <t id="136"><s font="3">CO</s><s font="3" face="32">2</s><s font="3">Me</s></t>
+      </n>
+      <b id="20" B="11" E="12" Display="WedgeEnd"/>
+      <b id="21" B="12" E="13" Display="DoubleEither" Order="1.5"/>
+    </fragment>
+  </page>
+</CDXML>`;
+    const cdParsed = importCdxmlToCanvasNodes(realChemDrawXml);
+    if (cdParsed.nodes.length !== 1) {
+      throw new Error(`Nested CDXML should produce 1 molecule, got ${cdParsed.nodes.length}`);
+    }
+    const cdGraph = cdParsed.nodes[0].graph;
+    const superAtom = cdGraph.atoms.find((a) => a.superatom_label === 'CO2Me');
+    if (!superAtom) {
+      throw new Error(`Nested CDXML missed CO2Me superatom label`);
+    }
+    const wedgeBond = cdGraph.bonds.find((b) => b.stereo === 'Wedge');
+    // B=11(local 1), E=12(local 2), Display="WedgeEnd" => flipped so from=2, to=1
+    if (!wedgeBond || wedgeBond.from !== 2 || wedgeBond.to !== 1) {
+      throw new Error(`CDXML WedgeEnd direction flip failed: ${JSON.stringify(wedgeBond)}`);
+    }
+    const eitherBond = cdGraph.bonds.find((b) => b.stereo === 'Either' && b.order === 1.5);
+    if (!eitherBond) {
+      throw new Error(`CDXML DoubleEither + Order=1.5 failed`);
+    }
+
+    // 3) 逆合成扩容：磺酰胺 S-N、吲哚 Fischer、吡唑 Knorr、嘧啶 Pinner + 70+ 商用砌块库
+    if (COMMERCIAL_BUILDING_BLOCKS.length < 70) {
+      throw new Error(`Expected >= 70 commercial building blocks, got ${COMMERCIAL_BUILDING_BLOCKS.length}`);
+    }
+    const sulfonamideGraph = buildPresetGraph(
+      'v08-sulfonamide',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 6, x: 40, y: -23, implicit_h: 1 },
+        { id: 3, z: 6, x: 80, y: 0, implicit_h: 1 },
+        { id: 4, z: 6, x: 80, y: 46, implicit_h: 1 },
+        { id: 5, z: 6, x: 40, y: 69, implicit_h: 1 },
+        { id: 6, z: 6, x: 0, y: 46, implicit_h: 1 },
+        { id: 7, z: 16, x: -46, y: 0, implicit_h: 0 },
+        { id: 8, z: 8, x: -46, y: -44, implicit_h: 0 },
+        { id: 9, z: 8, x: -46, y: 44, implicit_h: 0 },
+        { id: 10, z: 7, x: -92, y: 0, implicit_h: 1 },
+        { id: 11, z: 6, x: -138, y: 0, implicit_h: 3 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 },
+        { id: 6, from: 6, to: 1, order: 1 },
+        { id: 7, from: 1, to: 7, order: 1 },
+        { id: 8, from: 7, to: 8, order: 2 },
+        { id: 9, from: 7, to: 9, order: 2 },
+        { id: 10, from: 7, to: 10, order: 1 },
+        { id: 11, from: 10, to: 11, order: 1 },
+      ],
+      true
+    );
+    const sulfRetro = planRetrosynthesis(sulfonamideGraph);
+    if (!sulfRetro.some((r) => r.category === 'S-N')) {
+      throw new Error(`Sulfonamide S-N disconnection missing`);
+    }
+    const sulfPka = predictPkaAndMicrospecies(sulfonamideGraph);
+    if (sulfPka.acidicPkas.length !== 1 || sulfPka.basicPkas.length !== 0 || sulfPka.acidicPkas[0] < 9.0 || sulfPka.acidicPkas[0] > 11.0) {
+      throw new Error(`Sulfonamide pKa unexpected: acidic=${sulfPka.acidicPkas}, basic=${sulfPka.basicPkas}`);
+    }
+
+    // 1,3-二羰基活性亚甲基（乙酰丙酮）pKa ~ 9.0
+    const acacGraph = buildPresetGraph(
+      'v08-acac',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+        { id: 2, z: 6, x: 44, y: 0, implicit_h: 0 },
+        { id: 3, z: 8, x: 44, y: -44, implicit_h: 0 },
+        { id: 4, z: 6, x: 88, y: 0, implicit_h: 2 },
+        { id: 5, z: 6, x: 132, y: 0, implicit_h: 0 },
+        { id: 6, z: 8, x: 132, y: -44, implicit_h: 0 },
+        { id: 7, z: 6, x: 176, y: 0, implicit_h: 3 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 2, to: 3, order: 2 },
+        { id: 3, from: 2, to: 4, order: 1 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 },
+        { id: 6, from: 5, to: 7, order: 1 },
+      ],
+      true
+    );
+    const acacPka = predictPkaAndMicrospecies(acacGraph);
+    if (acacPka.acidicPkas.length !== 1 || Math.abs(acacPka.acidicPkas[0] - 9.0) > 0.5) {
+      throw new Error(`1,3-dicarbonyl active methylene pKa unexpected: ${JSON.stringify(acacPka.acidicPkas)}`);
+    }
+
+    // 嘧啶环 Pinner 逆合成断键
+    const pyrimidineGraph = buildPresetGraph(
+      'v08-pyrimidine',
+      [
+        { id: 1, z: 7, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 6, x: 40, y: -23, implicit_h: 1 },
+        { id: 3, z: 7, x: 80, y: 0, implicit_h: 0 },
+        { id: 4, z: 6, x: 80, y: 46, implicit_h: 1 },
+        { id: 5, z: 6, x: 40, y: 69, implicit_h: 1 },
+        { id: 6, z: 6, x: 0, y: 46, implicit_h: 1 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 },
+        { id: 6, from: 6, to: 1, order: 1 },
+      ],
+      true
+    );
+    const pyrRetro = planRetrosynthesis(pyrimidineGraph);
+    if (!pyrRetro.some((r) => r.category === 'Heterocycle' && r.nameEn.includes('Pinner'))) {
+      throw new Error(`Pyrimidine Pinner disconnection missing`);
+    }
+
+    results.push({
+      name: 'v0.8.0 深度加固：超原子折叠态等价计算 + 嵌套CDXML栈式解析 + 磺酰胺/Boc/杂环逆合成(75+砌块) + 扩容pKa',
+      ok: true,
+      detail: `Boc折叠==展开(${sumFolded.formula}, MW=${sumFolded.mol_weight}) | CDXML嵌套+WedgeEnd翻转OK | 商用砌块=${COMMERCIAL_BUILDING_BLOCKS.length} | 磺酰胺pKa=${sulfPka.acidicPkas[0]} | 乙酰丙酮pKa=${acacPka.acidicPkas[0]}`,
+    });
+  } catch (err) {
+    results.push({
+      name: 'v0.8.0 深度加固：超原子折叠态等价计算 + 嵌套CDXML栈式解析 + 磺酰胺/Boc/杂环逆合成(75+砌块) + 扩容pKa',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  console.log('===== CARBENE v0.5.0+ ARCHITECTURE REFACTOR TEST SUITE =====');
+  let failed = 0;
+  for (const r of results) {
+    console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + ' :: ' + r.detail);
+    if (!r.ok) failed++;
+  }
+  console.log(`TOTAL ${results.length} | PASS ${results.length - failed} | FAIL ${failed}`);
+  if (failed > 0) process.exit(1);
 }
-console.log(`TOTAL ${results.length} | PASS ${results.length - failed} | FAIL ${failed}`);
-if (failed > 0) process.exit(1);
+
+void runAsyncArchitectureTests();

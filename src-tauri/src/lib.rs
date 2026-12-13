@@ -1,6 +1,7 @@
 mod ai_proxy;
 mod commands;
 mod dispatcher;
+mod job_runner;
 mod kb_sqlite;
 mod onnx_runner;
 mod sidecar_iupac;
@@ -10,6 +11,7 @@ mod sidecar_xtb;
 mod storage;
 
 use dispatcher::ComputeDispatcher;
+use job_runner::CubeBlobCache;
 #[cfg(desktop)]
 use tauri::Manager;
 
@@ -38,11 +40,13 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(ComputeDispatcher::default())
+        .manage(CubeBlobCache::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_runtime_info,
             commands::get_engine_capabilities,
             commands::analyze_graph,
             commands::run_curved_arrows,
+            commands::evaluate_18e_rule_cmd,
             commands::recompute_canvas_dag,
             commands::export_graph_acs_svg,
             commands::export_graph_chemfig,
@@ -72,6 +76,7 @@ pub fn run() {
             commands::get_orca_status,
             commands::run_xtb_freq_cube,
             commands::run_orca_job,
+            commands::fetch_cube_blob,
             commands::get_iupac_sidecar_status,
             commands::convert_iupac_offline,
             commands::list_data_subdir_json,

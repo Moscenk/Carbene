@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Plus, Sparkles, X } from 'lucide-react';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
+import { batchSubstructureFilterWorker } from '../services/oclWorkerClient';
 import { saveTextFile } from '../kernel/kernelBridge';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
@@ -14,15 +15,54 @@ export const BatchSdfDrawer: React.FC = () => {
 
   const [maxMw, setMaxMw] = useState('');
   const [lipinskiOnly, setLipinskiOnly] = useState(false);
+  const [substructQuery, setSubstructQuery] = useState('');
+  const [substructMatches, setSubstructMatches] = useState<Set<number> | null>(null);
+  const [substructBusy, setSubstructBusy] = useState(false);
+  const [substructErr, setSubstructErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    const q = substructQuery.trim();
+    if (!q || rows.length === 0) {
+      setSubstructMatches(null);
+      setSubstructErr(null);
+      setSubstructBusy(false);
+      return;
+    }
+    let cancelled = false;
+    setSubstructBusy(true);
+    setSubstructErr(null);
+    const items = rows.map((r) => ({
+      index: r.index,
+      molfile: exportV2000Molfile(r.graph, r.name),
+    }));
+    batchSubstructureFilterWorker(q, items)
+      .then((matched) => {
+        if (!cancelled) {
+          setSubstructMatches(new Set(matched));
+          setSubstructBusy(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setSubstructMatches(null);
+          setSubstructErr(err instanceof Error ? err.message : '子结构解析失败');
+          setSubstructBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [substructQuery, rows]);
 
   const filtered = useMemo(() => {
     const mwLim = maxMw.trim() ? Number(maxMw) : null;
     return rows.filter((r) => {
       if (lipinskiOnly && r.lipinski_violations > 1) return false;
       if (mwLim !== null && !Number.isNaN(mwLim) && r.mol_weight > mwLim) return false;
+      if (substructMatches !== null && !substructMatches.has(r.index)) return false;
       return true;
     });
-  }, [rows, maxMw, lipinskiOnly]);
+  }, [rows, maxMw, lipinskiOnly, substructMatches]);
 
   const handleLoadDemoSdf = async () => {
     const sdf = MECHANISM_PRESETS.map(
@@ -74,6 +114,25 @@ export const BatchSdfDrawer: React.FC = () => {
               className="w-16 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-200 font-mono"
             />
           </label>
+          <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+            子结构
+            <input
+              type="text"
+              value={substructQuery}
+              onChange={(e) => setSubstructQuery(e.target.value)}
+              placeholder="SMILES 如 c1ccccc1"
+              title="后台 Web Worker 执行 OpenChemLib SSSearcher 子结构过滤"
+              className="w-32 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-200 font-mono"
+            />
+          </label>
+          {substructBusy && (
+            <span className="text-[10px] text-sky-300 font-mono">筛选中…</span>
+          )}
+          {substructErr && (
+            <span className="text-[10px] text-rose-300 font-mono" title={substructErr}>
+              SMILES 无效
+            </span>
+          )}
           <button
             type="button"
             onClick={() => void handleLoadDemoSdf()}

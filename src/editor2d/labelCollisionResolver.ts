@@ -31,7 +31,7 @@ export interface Segment2D {
   toId: number;
 }
 
-export type BadgeKind = 'charge' | 'cip' | 'hbdHba' | 'atomId';
+export type BadgeKind = 'charge' | 'cip' | 'hbdHba' | 'atomId' | 'partialCharge';
 
 export interface ResolvedBadgePlacement {
   atomId: number;
@@ -218,12 +218,13 @@ export function resolveMoleculeBadgePlacements(
     }
   }
 
-  // 3. 按优先级依次放置：charge -> cip -> hbdHba -> atomId
+  // 3. 按优先级依次放置：charge -> cip -> hbdHba -> partialCharge -> atomId
   const priorityOrder: Record<BadgeKind, number> = {
     charge: 0,
     cip: 1,
     hbdHba: 2,
-    atomId: 3,
+    partialCharge: 3,
+    atomId: 4,
   };
   const orderedReqs = [...requests].sort(
     (a, b) => priorityOrder[a.kind] - priorityOrder[b.kind]

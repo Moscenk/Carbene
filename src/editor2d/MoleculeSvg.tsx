@@ -147,6 +147,19 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         preferAngle: Math.PI / 4,
       });
     }
+    const pqIdx = graph.atoms.findIndex((at) => at.id === a.id);
+    const pqVal = pqIdx >= 0 ? graph.overlays.partial_charges[pqIdx] : undefined;
+    if (showGasteigerHeatmap && typeof pqVal === 'number') {
+      const lbl = labelLayouts.get(a.id);
+      badgeRequests.push({
+        atomId: a.id,
+        kind: 'partialCharge',
+        width: 30,
+        height: 11,
+        baseRadius: lbl?.hPlacement === 'bottom' ? 32 : 24,
+        preferAngle: Math.PI / 2,
+      });
+    }
   }
   const badgePlacements = resolveMoleculeBadgePlacements(
     graph,
@@ -743,20 +756,25 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </g>
             )}
 
-            {/* Gasteiger 部分电荷数值 */}
-            {showGasteigerHeatmap && typeof partialQ === 'number' && (
-              <text
-                x={x}
-                y={label.hPlacement === 'bottom' ? y + 34 : y + 24}
-                textAnchor="middle"
-                fill={partialQ < 0 ? '#fca5a5' : '#7dd3fc'}
-                fontSize={9.5}
-                fontFamily="ui-monospace, monospace"
-                className="pointer-events-none"
-              >
-                {partialQ >= 0 ? `+${partialQ.toFixed(2)}` : partialQ.toFixed(2)}
-              </text>
-            )}
+            {/* Gasteiger 部分电荷数值（纳入统一 2D 避碰布局，杜绝与 D/A、HBD/HBA 重叠） */}
+            {showGasteigerHeatmap && typeof partialQ === 'number' && (() => {
+              const partialPos = badgePlacements.get(`${atom.id}:partialCharge`);
+              const px = partialPos ? partialPos.x : x;
+              const py = partialPos ? partialPos.y + 3 : (label.hPlacement === 'bottom' ? y + 34 : y + 24);
+              return (
+                <text
+                  x={px}
+                  y={py}
+                  textAnchor="middle"
+                  fill={partialQ < 0 ? '#fca5a5' : '#7dd3fc'}
+                  fontSize={9.5}
+                  fontFamily="ui-monospace, monospace"
+                  className="pointer-events-none"
+                >
+                  {partialQ >= 0 ? `+${partialQ.toFixed(2)}` : partialQ.toFixed(2)}
+                </text>
+              );
+            })()}
 
             {/* HBD / HBA 角标（统一 2D 避碰布局 + 明暗高对比度） */}
             {(isHbd || isHba) && hbdPos && (
@@ -818,8 +836,119 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </text>
             )}
 
+            {/* 折叠超原子缩写 / R-group 标签渲染 (Boc / OTf / Ph / R1) */}
+            {(atom.r_group_label || atom.superatom_label) && (() => {
+              const tag = atom.r_group_label || atom.superatom_label || '';
+              const isRg = Boolean(atom.r_group_label);
+              const pillW = Math.max(24, tag.length * 8.2 + 8);
+              return (
+                <g className="pointer-events-none">
+                  <rect
+                    x={x - pillW / 2}
+                    y={y - 10}
+                    width={pillW}
+                    height={20}
+                    rx={5}
+                    fill="var(--cb-mol-bg)"
+                    stroke={isRg ? '#a855f7' : '#0d9488'}
+                    strokeWidth={1.3}
+                  />
+                  <text
+                    x={x}
+                    y={y + 4.5}
+                    textAnchor="middle"
+                    fill={isRg ? '#a855f7' : '#0d9488'}
+                    fontSize={12.5}
+                    fontWeight={700}
+                    fontFamily="Helvetica, Arial, 'Inter', sans-serif"
+                  >
+                    {tag}
+                  </text>
+                </g>
+              );
+            })()}
+
+            {/* 原子-原子映射编号 (:1, :2, ...) */}
+            {atom.atom_map_num !== undefined && (
+              <text
+                x={x + 12}
+                y={y - 9}
+                textAnchor="start"
+                fill="#0284c7"
+                fontSize={9.5}
+                fontWeight={700}
+                fontFamily="ui-monospace, monospace"
+                className="pointer-events-none"
+              >
+                :{atom.atom_map_num}
+              </text>
+            )}
+
+            {/* 增强立体化学基团标注 (abs / or1 / and1) */}
+            {atom.enhanced_stereo && (
+              <text
+                x={x - 10}
+                y={y + 18}
+                textAnchor="middle"
+                fill={
+                  atom.enhanced_stereo.kind === 'ABS'
+                    ? '#10b981'
+                    : atom.enhanced_stereo.kind === 'OR'
+                      ? '#f59e0b'
+                      : '#a855f7'
+                }
+                fontSize={9}
+                fontWeight={700}
+                fontStyle="italic"
+                fontFamily="ui-monospace, monospace"
+                className="pointer-events-none"
+              >
+                {atom.enhanced_stereo.kind === 'ABS'
+                  ? 'abs'
+                  : `${atom.enhanced_stereo.kind.toLowerCase()}${atom.enhanced_stereo.group_id}`}
+              </text>
+            )}
+
             {/* 隐形命中圆 */}
             {interactive && <circle cx={x} cy={y} r={16} fill="transparent" />}
+          </g>
+        );
+      })}
+
+      {/* 4b. 聚合物重复单元 S-Group 括号 ([...]n) */}
+      {(graph.sgroups ?? []).map((sg) => {
+        const sgAtoms = graph.atoms.filter((a) => sg.atom_ids.includes(a.id));
+        if (sgAtoms.length === 0) return null;
+        const minX = Math.min(...sgAtoms.map((a) => a.pos_2d[0])) - 18;
+        const maxX = Math.max(...sgAtoms.map((a) => a.pos_2d[0])) + 18;
+        const minY = Math.min(...sgAtoms.map((a) => a.pos_2d[1])) - 20;
+        const maxY = Math.max(...sgAtoms.map((a) => a.pos_2d[1])) + 20;
+        const tick = 8;
+        return (
+          <g key={sg.id} className="pointer-events-none">
+            <path
+              d={`M ${minX + tick} ${minY} L ${minX} ${minY} L ${minX} ${maxY} L ${minX + tick} ${maxY}`}
+              fill="none"
+              stroke="#6366f1"
+              strokeWidth={1.8}
+            />
+            <path
+              d={`M ${maxX - tick} ${minY} L ${maxX} ${minY} L ${maxX} ${maxY} L ${maxX - tick} ${maxY}`}
+              fill="none"
+              stroke="#6366f1"
+              strokeWidth={1.8}
+            />
+            <text
+              x={maxX + 4}
+              y={maxY + 3}
+              fill="#6366f1"
+              fontSize={12}
+              fontWeight={700}
+              fontStyle="italic"
+              fontFamily="Helvetica, Arial, sans-serif"
+            >
+              {sg.label}
+            </text>
           </g>
         );
       })}

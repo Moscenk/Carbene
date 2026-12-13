@@ -88,7 +88,7 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
 
     const lim = edge.reactants[limIdx];
     const limMw = mwMap.get(lim.node_id) ?? 100;
-    const limCoeff = Math.max(1e-6, lim.coeff);
+    const limCoeff = Math.max(1e-6, lim.coeff || 1);
 
     let limMmol: number;
     if (upstreamMmol.has(lim.node_id)) {
@@ -112,7 +112,8 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
         return;
       }
       const mw = mwMap.get(r.node_id) ?? 100;
-      const eq = Math.max(0.01, r.equiv);
+      const stoichRatio = Math.max(1e-6, r.coeff || 1) / limCoeff;
+      const eq = Math.max(0.001, r.equiv > 0 ? r.equiv : stoichRatio);
       const mmol = limMmol * eq;
       r.moles_mmol = round4(mmol);
       r.mass_g = round4((mmol / 1000) * mw);
@@ -129,6 +130,206 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
   }
 
   return doc;
+}
+
+
+export interface ReactionBalanceResult {
+  balanced: boolean;
+  reactantCoeffs: number[];
+  productCoeffs: number[];
+  missingOnRight: Record<string, number>;
+  missingOnLeft: Record<string, number>;
+  message: string;
+}
+
+interface Rational {
+  n: number;
+  d: number;
+}
+
+function gcdInt(a: number, b: number): number {
+  let x = Math.abs(Math.round(a));
+  let y = Math.abs(Math.round(b));
+  while (y !== 0) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x || 1;
+}
+
+function lcmInt(a: number, b: number): number {
+  if (a === 0 || b === 0) return 0;
+  return Math.abs(a * b) / gcdInt(a, b);
+}
+
+function makeRat(n: number, d = 1): Rational {
+  if (n === 0) return { n: 0, d: 1 };
+  const sign = d < 0 ? -1 : 1;
+  const nn = n * sign;
+  const dd = Math.abs(d);
+  const g = gcdInt(nn, dd);
+  return { n: nn / g, d: dd / g };
+}
+
+function subRat(a: Rational, b: Rational): Rational {
+  return makeRat(a.n * b.d - b.n * a.d, a.d * b.d);
+}
+
+function mulRat(a: Rational, b: Rational): Rational {
+  return makeRat(a.n * b.n, a.d * b.d);
+}
+
+function divRat(a: Rational, b: Rational): Rational {
+  return makeRat(a.n * b.d, a.d * b.n);
+}
+
+function countGraphElements(graph: ChemGraph): { counts: Record<string, number>; charge: number } {
+  const counts: Record<string, number> = {};
+  let charge = 0;
+  for (const a of graph.atoms) {
+    const sym = elementByNum(a.atomic_num).symbol;
+    counts[sym] = (counts[sym] ?? 0) + 1;
+    if (a.implicit_h > 0) {
+      counts.H = (counts.H ?? 0) + a.implicit_h;
+    }
+    charge += a.formal_charge;
+  }
+  return { counts, charge };
+}
+
+/**
+ * 精确有理数高斯消元化学方程式配平器（支持元素守恒 + 电荷守恒）
+ */
+export function balanceReactionEquation(
+  reactants: ChemGraph[],
+  products: ChemGraph[]
+): ReactionBalanceResult {
+  const nr = reactants.length;
+  const np = products.length;
+  const nCols = nr + np;
+  if (nr === 0 || np === 0) {
+    return {
+      balanced: false,
+      reactantCoeffs: reactants.map(() => 1),
+      productCoeffs: products.map(() => 1),
+      missingOnRight: {},
+      missingOnLeft: {},
+      message: '反应物与产物均不能为空',
+    };
+  }
+
+  const rData = reactants.map(countGraphElements);
+  const pData = products.map(countGraphElements);
+  const elemSet = new Set<string>();
+  const leftTotals: Record<string, number> = {};
+  const rightTotals: Record<string, number> = {};
+
+  for (const d of rData) {
+    for (const [el, cnt] of Object.entries(d.counts)) {
+      elemSet.add(el);
+      leftTotals[el] = (leftTotals[el] ?? 0) + cnt;
+    }
+  }
+  for (const d of pData) {
+    for (const [el, cnt] of Object.entries(d.counts)) {
+      elemSet.add(el);
+      rightTotals[el] = (rightTotals[el] ?? 0) + cnt;
+    }
+  }
+
+  const missingOnRight: Record<string, number> = {};
+  const missingOnLeft: Record<string, number> = {};
+  for (const el of elemSet) {
+    const diff = (leftTotals[el] ?? 0) - (rightTotals[el] ?? 0);
+    if (diff > 0) missingOnRight[el] = diff;
+    else if (diff < 0) missingOnLeft[el] = -diff;
+  }
+
+  const rows: Rational[][] = [];
+  for (const el of Array.from(elemSet).sort()) {
+    const row: Rational[] = [];
+    for (const d of rData) row.push(makeRat(d.counts[el] ?? 0));
+    for (const d of pData) row.push(makeRat(-(d.counts[el] ?? 0)));
+    rows.push(row);
+  }
+  // 电荷守恒行
+  const chgRow: Rational[] = [];
+  for (const d of rData) chgRow.push(makeRat(d.charge));
+  for (const d of pData) chgRow.push(makeRat(-d.charge));
+  if (chgRow.some((x) => x.n !== 0)) {
+    rows.push(chgRow);
+  }
+
+  // RREF 高斯消元
+  const nRows = rows.length;
+  const pivotCols: number[] = [];
+  let r = 0;
+  for (let c = 0; c < nCols && r < nRows; c++) {
+    let piv = r;
+    while (piv < nRows && rows[piv][c].n === 0) piv++;
+    if (piv === nRows) continue;
+    [rows[r], rows[piv]] = [rows[piv], rows[r]];
+    const inv = rows[r][c];
+    for (let j = c; j < nCols; j++) {
+      rows[r][j] = divRat(rows[r][j], inv);
+    }
+    for (let i = 0; i < nRows; i++) {
+      if (i === r || rows[i][c].n === 0) continue;
+      const factor = rows[i][c];
+      for (let j = c; j < nCols; j++) {
+        rows[i][j] = subRat(rows[i][j], mulRat(factor, rows[r][j]));
+      }
+    }
+    pivotCols.push(c);
+    r++;
+  }
+
+  const freeCols = Array.from({ length: nCols }, (_, i) => i).filter((c) => !pivotCols.includes(c));
+  if (freeCols.length === 1) {
+    const freeCol = freeCols[0];
+    const vec: Rational[] = Array.from({ length: nCols }, () => makeRat(0));
+    vec[freeCol] = makeRat(1);
+    pivotCols.forEach((pc, pRow) => {
+      vec[pc] = makeRat(-rows[pRow][freeCol].n, rows[pRow][freeCol].d);
+    });
+
+    let commonDen = 1;
+    for (const v of vec) commonDen = lcmInt(commonDen, v.d);
+    let ints = vec.map((v) => (v.n * commonDen) / v.d);
+    if (ints[0] < 0) ints = ints.map((x) => -x);
+    if (ints.every((x) => x > 0)) {
+      let g = ints[0];
+      for (let i = 1; i < ints.length; i++) g = gcdInt(g, ints[i]);
+      ints = ints.map((x) => x / g);
+      const rCoeffs = ints.slice(0, nr);
+      const pCoeffs = ints.slice(nr);
+      return {
+        balanced: true,
+        reactantCoeffs: rCoeffs,
+        productCoeffs: pCoeffs,
+        missingOnRight: {},
+        missingOnLeft: {},
+        message: `已自动配平为最小整数比：${rCoeffs.join(' : ')} → ${pCoeffs.join(' : ')}`,
+      };
+    }
+  }
+
+  const parts: string[] = [];
+  if (Object.keys(missingOnRight).length > 0) {
+    parts.push('右侧缺少 ' + Object.entries(missingOnRight).map(([k, v]) => `${v}×${k}`).join('、'));
+  }
+  if (Object.keys(missingOnLeft).length > 0) {
+    parts.push('左侧缺少 ' + Object.entries(missingOnLeft).map(([k, v]) => `${v}×${k}`).join('、'));
+  }
+  return {
+    balanced: false,
+    reactantCoeffs: reactants.map(() => 1),
+    productCoeffs: products.map(() => 1),
+    missingOnRight,
+    missingOnLeft,
+    message: parts.length > 0 ? `原子不守恒：${parts.join('；')}` : '当前反应式存在多解或欠定，无法唯一配平',
+  };
 }
 
 export function exportAcsSvgLocal(graph: ChemGraph): string {

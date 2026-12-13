@@ -25,6 +25,7 @@ import {
   type ComplexGeometry,
 } from '../kernel/inorganicCftEngine';
 import { generateOfflineIupacName } from '../kernel/iupacEngine';
+import { predictPkaAndMicrospecies, recommendReactionConditions } from '../kernel/pkaMicrospeciesEngine';
 import { computeSummary } from '../kernel/localKernel';
 import {
   ACID_PRESETS,
@@ -248,13 +249,53 @@ export const MolecularInspectorDrawer: React.FC = () => {
     ctx.putImageData(img, 0, 0);
   }, [inspectorTab, toolSubTab, orbSpec, nuclearZ]);
 
-  const tabs: Array<{ id: InspectorTab; label: string; icon: React.ReactNode }> = [
-    { id: '3d', label: '3D/轨道', icon: <Box className="w-3.5 h-3.5" /> },
-    { id: 'spec', label: '波谱', icon: <Waves className="w-3.5 h-3.5" /> },
-    { id: 'quantum', label: '手性/量化', icon: <Orbit className="w-3.5 h-3.5" /> },
-    { id: 'build', label: '模板/大分子', icon: <Dna className="w-3.5 h-3.5" /> },
-    { id: 'tools', label: '配位/物化', icon: <Gem className="w-3.5 h-3.5" /> },
-  ];
+  const DEFAULT_TAB_ORDER: InspectorTab[] = ['3d', 'spec', 'quantum', 'build', 'tools'];
+  const [tabOrder, setTabOrder] = useState<InspectorTab[]>(() => {
+    try {
+      const saved = localStorage.getItem('carbene.inspectorTabOrder.v1');
+      if (saved) {
+        const parsed = JSON.parse(saved) as string[];
+        const valid = parsed.filter((id): id is InspectorTab =>
+          (DEFAULT_TAB_ORDER as string[]).includes(id)
+        );
+        for (const id of DEFAULT_TAB_ORDER) {
+          if (!valid.includes(id)) valid.push(id);
+        }
+        return valid;
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_TAB_ORDER;
+  });
+  const [dragTabId, setDragTabId] = useState<InspectorTab | null>(null);
+
+  const reorderTabs = (fromId: InspectorTab, toId: InspectorTab) => {
+    if (fromId === toId) return;
+    setTabOrder((prev) => {
+      const next = [...prev];
+      const fi = next.indexOf(fromId);
+      const ti = next.indexOf(toId);
+      if (fi < 0 || ti < 0) return prev;
+      const [item] = next.splice(fi, 1);
+      next.splice(ti, 0, item);
+      try {
+        localStorage.setItem('carbene.inspectorTabOrder.v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const tabMetaMap: Record<InspectorTab, { id: InspectorTab; label: string; icon: React.ReactNode }> = {
+    '3d': { id: '3d', label: '3D/轨道', icon: <Box className="w-3.5 h-3.5" /> },
+    spec: { id: 'spec', label: '波谱', icon: <Waves className="w-3.5 h-3.5" /> },
+    quantum: { id: 'quantum', label: '手性/量化', icon: <Orbit className="w-3.5 h-3.5" /> },
+    build: { id: 'build', label: '模板/大分子', icon: <Dna className="w-3.5 h-3.5" /> },
+    tools: { id: 'tools', label: '配位/物化', icon: <Gem className="w-3.5 h-3.5" /> },
+  };
+  const tabs = tabOrder.map((id) => tabMetaMap[id]);
 
   const cipAtomEntries = activeOclAnalysis?.cipAtoms ?? [];
   const cipBondEntries = activeOclAnalysis?.cipBonds ?? [];
@@ -299,6 +340,23 @@ export const MolecularInspectorDrawer: React.FC = () => {
           <button
             key={t.id}
             type="button"
+            draggable
+            onDragStart={(e) => {
+              setDragTabId(t.id);
+              e.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragOver={(e) => {
+              if (dragTabId && dragTabId !== t.id) e.preventDefault();
+            }}
+            onDrop={(e) => {
+              if (dragTabId && dragTabId !== t.id) {
+                e.preventDefault();
+                reorderTabs(dragTabId, t.id);
+              }
+              setDragTabId(null);
+            }}
+            onDragEnd={() => setDragTabId(null)}
+            title="点击切换 · 可拖拽调整标签顺序"
             onClick={() => {
               setInspectorTab(t.id);
               if (t.id !== 'spec' && highlightedAtomIds.length > 0) {
@@ -309,7 +367,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
               inspectorTab === t.id
                 ? 'border-sky-400 text-sky-300 bg-slate-900'
                 : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/40'
-            }`}
+            } ${dragTabId === t.id ? 'opacity-50' : ''}`}
           >
             {t.icon}
             <span className="truncate max-w-full">{t.label}</span>
@@ -1194,6 +1252,81 @@ export const MolecularInspectorDrawer: React.FC = () => {
               </>
             )}
 
+            {toolSubTab === 'titration' && (
+              <>
+                {activeNode && (() => {
+                  const pkaRep = predictPkaAndMicrospecies(activeNode.graph);
+                  const condRecs = recommendReactionConditions(activeNode.graph);
+                  const colors = ['#38bdf8', '#10b981', '#f59e0b', '#a855f7', '#f43f5e'];
+                  return (
+                    <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-2.5 space-y-2 select-text">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-sky-300">实时 pKa 与微物种分布（Hammett/Taft）</span>
+                        {pkaRep.isoelectricPoint !== null && (
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300">
+                            pI ≈ {pkaRep.isoelectricPoint}
+                          </span>
+                        )}
+                      </div>
+                      {pkaRep.sites.length === 0 ? (
+                        <div className="text-[11px] text-slate-400">当前分子未检出水相可电离酸碱位点（pH 0–14 呈中性）。</div>
+                      ) : (
+                        <>
+                          <div className="space-y-1">
+                            {pkaRep.sites.map((site, i) => (
+                              <div key={i} className="flex items-center justify-between gap-2 text-[11px] bg-slate-900/80 rounded px-2 py-1">
+                                <span className="text-slate-200">{site.groupLabel} (#{site.atomId})</span>
+                                <span className="font-mono font-semibold text-amber-300">pKa ≈ {site.pka}</span>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            生理 pH 7.4 优势形态：<span className="text-emerald-300 font-medium">{pkaRep.dominantAtPh74.label}</span>（{pkaRep.dominantAtPh74.fractionPct}%，净电荷 {pkaRep.dominantAtPh74.netCharge > 0 ? '+' : ''}{pkaRep.dominantAtPh74.netCharge}）
+                          </div>
+                          <svg viewBox="0 0 260 90" className="w-full h-24 rounded bg-slate-900 border border-slate-800">
+                            <line x1="22" y1="74" x2="250" y2="74" stroke="#334155" strokeWidth="1" />
+                            <line x1="22" y1="10" x2="22" y2="74" stroke="#334155" strokeWidth="1" />
+                            {pkaRep.speciesLabels.map((lbl, sIdx) => {
+                              const pts = pkaRep.curve
+                                .map((pt) => {
+                                  const x = 22 + (pt.ph / 14) * 228;
+                                  const y = 74 - (pt.fractions[sIdx] ?? 0) * 62;
+                                  return `${x.toFixed(1)},${y.toFixed(1)}`;
+                                })
+                                .join(' ');
+                              return (
+                                <polyline
+                                  key={lbl}
+                                  fill="none"
+                                  stroke={colors[sIdx % colors.length]}
+                                  strokeWidth="1.8"
+                                  points={pts}
+                                />
+                              );
+                            })}
+                            <text x="22" y="86" fontSize="8" fill="#94a3b8">pH 0</text>
+                            <text x="130" y="86" fontSize="8" fill="#94a3b8">7</text>
+                            <text x="236" y="86" fontSize="8" fill="#94a3b8">14</text>
+                          </svg>
+                          {condRecs.length > 0 && (
+                            <div className="space-y-1 pt-1 border-t border-slate-800">
+                              <div className="text-[10px] font-semibold text-emerald-300">数据驱动碱 / 溶剂条件推荐</div>
+                              {condRecs.map((rec, rIdx) => (
+                                <div key={rIdx} className="rounded bg-slate-900/70 border border-slate-800 px-2 py-1 text-[10px] space-y-0.5">
+                                  <div className="font-semibold text-slate-200">{rec.goal}：{rec.recommendedBaseOrReagent}</div>
+                                  <div className="text-slate-400">{rec.solvent} · {rec.tempRange}</div>
+                                  <div className="text-slate-300">{rec.rationale}</div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+              </>
+            )}
             {toolSubTab === 'titration' && (
               <>
                 <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">

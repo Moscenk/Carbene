@@ -4,7 +4,9 @@ use thiserror::Error;
 
 use crate::descriptors::{refresh_l1_overlays, GraphSummary};
 use crate::elements::element_by_num;
+use crate::coordination::reconcile_coordination_after_reaction;
 use crate::graph::{BondEdge, BondStereo, ChemGraph, DiagSeverity};
+use crate::stereo::{reconcile_stereo_after_reaction, StereoTransitionEvent};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ElectronSource {
@@ -61,6 +63,8 @@ pub struct MechanismResult {
     pub total_electrons_moved: u32,
     pub bonds_broken: usize,
     pub bonds_formed: usize,
+    #[serde(default)]
+    pub stereo_events: Vec<StereoTransitionEvent>,
 }
 
 /// 纯 Rust Ugi 键-电子矩阵（BE 矩阵）语义化弯箭头求解器
@@ -219,6 +223,8 @@ pub fn apply_curved_arrows(
     let mut next_bond_id: u32 = reactant.bonds.iter().map(|b| b.id).max().unwrap_or(0) + 1;
     let mut bonds_broken = 0usize;
     let mut bonds_formed = 0usize;
+    let mut broken_pairs: Vec<(u32, u32)> = Vec::new();
+    let mut formed_pairs: Vec<(u32, u32)> = Vec::new();
 
     for i in 0..n {
         for j in (i + 1)..n {
@@ -226,8 +232,10 @@ pub fn apply_curved_arrows(
             let new_e = final_be[i][j];
             if old_e > 0 && new_e == 0 {
                 bonds_broken += 1;
+                broken_pairs.push((reactant.atoms[i].id, reactant.atoms[j].id));
             } else if old_e == 0 && new_e > 0 {
                 bonds_formed += 1;
+                formed_pairs.push((reactant.atoms[i].id, reactant.atoms[j].id));
             }
 
             if new_e > 0 {
@@ -293,12 +301,17 @@ pub fn apply_curved_arrows(
         return Err(MechanismError::OctetViolation(err_diag.message.clone()));
     }
 
+    // 5. 独立立体化学层与扩展配位层后校验（Walden 翻转 / 外消旋化 / 悬空配位清理）
+    let stereo_events = reconcile_stereo_after_reaction(&mut product, &broken_pairs, &formed_pairs);
+    reconcile_coordination_after_reaction(&mut product);
+
     Ok(MechanismResult {
         product,
         summary,
         total_electrons_moved,
         bonds_broken,
         bonds_formed,
+        stereo_events,
     })
 }
 
@@ -531,5 +544,140 @@ mod tests {
             .diagnostics
             .iter()
             .all(|d| d.severity != DiagSeverity::Error));
+    }
+
+    #[test]
+    fn test_layered_stereo_sn2_walden_inversion_and_sn1_racemization() {
+        use crate::stereo::{ChiralCenterConstraint, StereoTransitionKind, TetrahedralParity};
+
+        // 构造手性碳 C(1) 连 Br(2, 离去基) + 甲基 C(3, Wedge) + 亲核试剂 HO-(4)
+        use crate::graph::AtomNode;
+        let mut g = ChemGraph::new("sn2-chiral");
+        g.atoms.push(AtomNode::new(1, 6, 0.0, 0.0));
+        g.atoms.push(AtomNode::new(2, 35, 1.5, 0.0));
+        g.atoms.push(AtomNode::new(3, 6, -1.0, 1.0));
+        g.atoms.push(AtomNode::new(4, 8, -2.5, 0.0));
+        g.atoms[3].formal_charge = -1;
+        g.bonds.push(BondEdge { id: 1, from: 1, to: 2, order: 1, stereo: BondStereo::None });
+        g.bonds.push(BondEdge { id: 2, from: 1, to: 3, order: 1, stereo: BondStereo::Wedge });
+        g.perceive_implicit_h_and_lone_pairs();
+        g.stereo.chiral_centers.push(ChiralCenterConstraint {
+            atom_id: 1,
+            parity: TetrahedralParity::Clockwise,
+            neighbor_ids: vec![2, 3],
+        });
+
+        // 1) SN2 协同背面进攻：O(4) 孤对进攻 C(1)，C(1)-Br(2) 键离去到 Br(2)
+        let sn2 = apply_curved_arrows(
+            &g,
+            &[
+                CurvedArrowOp {
+                    electrons: 2,
+                    source: ElectronSource::LonePair(4),
+                    target: ElectronTarget::NewBond(4, 1),
+                },
+                CurvedArrowOp {
+                    electrons: 2,
+                    source: ElectronSource::Bond(1),
+                    target: ElectronTarget::Atom(2),
+                },
+            ],
+        )
+        .expect("SN2 concerted arrows should succeed");
+
+        assert_eq!(
+            sn2.product.stereo.chiral_centers[0].parity,
+            TetrahedralParity::CounterClockwise
+        );
+        assert!(sn2
+            .stereo_events
+            .iter()
+            .any(|e| e.target_id == 1 && e.kind == StereoTransitionKind::Inverted));
+        let wedge_bond = sn2
+            .product
+            .bonds
+            .iter()
+            .find(|b| b.id == 2)
+            .expect("C-Me bond should remain");
+        assert_eq!(wedge_bond.stereo, BondStereo::Dash);
+
+        // 2) SN1 单独离去（仅 C-Br 异裂生成平面碳正离子）-> 外消旋化
+        let sn1 = apply_curved_arrows(
+            &g,
+            &[CurvedArrowOp {
+                electrons: 2,
+                source: ElectronSource::Bond(1),
+                target: ElectronTarget::Atom(2),
+            }],
+        )
+        .expect("SN1 ionization should succeed");
+        assert_eq!(
+            sn1.product.stereo.chiral_centers[0].parity,
+            TetrahedralParity::Racemic
+        );
+        assert!(sn1
+            .stereo_events
+            .iter()
+            .any(|e| e.target_id == 1 && e.kind == StereoTransitionKind::Racemized));
+        let cleared_bond = sn1
+            .product
+            .bonds
+            .iter()
+            .find(|b| b.id == 2)
+            .expect("C-Me bond should remain");
+        assert_eq!(cleared_bond.stereo, BondStereo::None);
+    }
+
+    #[test]
+    fn test_layered_coordination_ferrocene_18e_and_pd_dative_bonds() {
+        use crate::coordination::{
+            evaluate_18e_rule, DativeBond, MultiCenterGroup, MultiCenterKind,
+        };
+
+        // 1) 二茂铁 Fe(η5-Cp)2：Fe(8e) + 2 * η5-Cp(5e) = 18e，完全不污染 BE-matrix 共价键
+        use crate::graph::AtomNode;
+        let mut fc = ChemGraph::new("ferrocene");
+        fc.atoms.push(AtomNode::new(1, 26, 0.0, 0.0)); // Fe
+        for id in 2..=11 {
+            fc.atoms.push(AtomNode::new(id, 6, id as f64, 0.0));
+        }
+        fc.coordination.multicenter_groups.push(MultiCenterGroup {
+            id: 1,
+            kind: MultiCenterKind::Hapticity,
+            center_atom_id: 1,
+            ligand_atom_ids: vec![2, 3, 4, 5, 6],
+            hapticity: 5,
+            donated_electrons: 5,
+            label: Some("η5-Cp (top)".to_string()),
+        });
+        fc.coordination.multicenter_groups.push(MultiCenterGroup {
+            id: 2,
+            kind: MultiCenterKind::Hapticity,
+            center_atom_id: 1,
+            ligand_atom_ids: vec![7, 8, 9, 10, 11],
+            hapticity: 5,
+            donated_electrons: 5,
+            label: Some("η5-Cp (bottom)".to_string()),
+        });
+        let rep = evaluate_18e_rule(&fc, 1).expect("Fe 18e report");
+        assert_eq!(rep.total_electrons, 18);
+        assert!(rep.satisfies_18e_rule);
+
+        // 2) Pd(PPh3)4：Pd(10e) + 4 * L-type dative P(2e) = 18e
+        let mut pd = ChemGraph::new("pd-pph3-4");
+        pd.atoms.push(AtomNode::new(1, 46, 0.0, 0.0)); // Pd
+        for i in 2..=5 {
+            pd.atoms.push(AtomNode::new(i, 15, i as f64, 0.0)); // P
+            pd.coordination.dative_bonds.push(DativeBond {
+                id: i,
+                donor_atom_id: i,
+                acceptor_atom_id: 1,
+                donated_electrons: 2,
+                label: Some("PPh3".to_string()),
+            });
+        }
+        let pd_rep = evaluate_18e_rule(&pd, 1).expect("Pd 18e report");
+        assert_eq!(pd_rep.total_electrons, 18);
+        assert!(pd_rep.satisfies_18e_rule);
     }
 }

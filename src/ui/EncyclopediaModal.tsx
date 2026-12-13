@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Copy, Database, Globe, Loader2, Plus, Search, ShieldAlert, X } from 'lucide-react';
+import { Atom, BookOpen, Copy, Database, FlaskConical, Globe, Layers, Loader2, Plus, Search, ShieldAlert, X } from 'lucide-react';
 import type { KbSqliteStats } from '../kernel/kernelBridge';
 import {
   ensureExtendedSubstancesLoaded,
@@ -12,7 +12,13 @@ import {
   type SubstanceCategory,
   type SubstanceEntryWithSource,
 } from '../kernel/substanceEncyclopedia';
+import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { parseMolfileV2000 } from '../kernel/kernelBridge';
+import { getSubstanceCardProfiles } from '../kernel/substanceCards';
+import type { ChemGraph } from '../kernel/types';
+import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { SubstanceMacroVisual } from './SubstanceMacroVisual';
 
 export const EncyclopediaModal: React.FC = () => {
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
@@ -22,6 +28,8 @@ export const EncyclopediaModal: React.FC = () => {
   const [category, setCategory] = useState<SubstanceCategory | 'all'>('all');
   const [selected, setSelected] = useState<SubstanceEntryWithSource | null>(null);
   const [copiedCas, setCopiedCas] = useState(false);
+  const [cardView, setCardView] = useState<'dual' | 'macro' | 'micro'>('dual');
+  const [previewGraph, setPreviewGraph] = useState<ChemGraph | null>(null);
   const [subRev, setSubRev] = useState(0);
   const [sqliteStats, setSqliteStats] = useState<KbSqliteStats | null>(null);
   const [sqliteList, setSqliteList] = useState<SubstanceEntryWithSource[]>([]);
@@ -113,6 +121,26 @@ export const EncyclopediaModal: React.FC = () => {
   }, [mergedOfflineList, onlineHit]);
 
   const active = selected && list.some((x) => x.id === selected.id) ? selected : list[0] ?? null;
+  const cardProfiles = useMemo(() => (active ? getSubstanceCardProfiles(active) : null), [active]);
+
+  useEffect(() => {
+    if (!active?.smiles) {
+      setPreviewGraph(null);
+      return;
+    }
+    let cancelled = false;
+    void smilesTo2DMolfileWorker(active.smiles)
+      .then((mol) => parseMolfileV2000(mol, `enc-${active.id}`))
+      .then(([, g]) => {
+        if (!cancelled) setPreviewGraph(g);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewGraph(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active?.id, active?.smiles]);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
@@ -279,6 +307,99 @@ export const EncyclopediaModal: React.FC = () => {
                     插入画布
                   </button>
                 </div>
+
+                {/* 微观卡片 / 宏观卡片 双视图切换 */}
+                {cardProfiles && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-300">物质双维度视图</span>
+                      <div className="inline-flex rounded-md border border-slate-800 bg-slate-900 p-0.5 text-[11px]">
+                        {(
+                          [
+                            { id: 'dual', label: '双卡对比', icon: Layers },
+                            { id: 'macro', label: '宏观卡片', icon: FlaskConical },
+                            { id: 'micro', label: '微观卡片', icon: Atom },
+                          ] as const
+                        ).map((tab) => {
+                          const Icon = tab.icon;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setCardView(tab.id)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition-colors ${
+                                cardView === tab.id
+                                  ? 'bg-sky-500 text-slate-950 font-semibold'
+                                  : 'text-slate-300 hover:text-slate-100'
+                              }`}
+                            >
+                              <Icon className="w-3 h-3" />
+                              {tab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className={`grid gap-2.5 ${cardView === 'dual' ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                      {(cardView === 'dual' || cardView === 'macro') && (
+                        <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
+                              <FlaskConical className="w-3.5 h-3.5" />
+                              宏观卡片 · 实验室形态
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-200">
+                              {cardProfiles.macro.stateLabel}
+                            </span>
+                          </div>
+                          <SubstanceMacroVisual macro={cardProfiles.macro} formula={active.formula} />
+                          <div className="text-[11px] text-slate-200 leading-relaxed">
+                            {cardProfiles.macro.sceneCaption}
+                          </div>
+                          <div className="space-y-1 text-[11px] text-slate-300 border-t border-slate-800 pt-1.5">
+                            <div><span className="text-slate-400">气味：</span>{cardProfiles.macro.odor}</div>
+                            <div><span className="text-slate-400">空气/水行为：</span>{cardProfiles.macro.airWaterBehavior}</div>
+                            <div><span className="text-slate-400">储存规范：</span>{cardProfiles.macro.storage}</div>
+                            {cardProfiles.macro.extraPhysical && (
+                              <div><span className="text-slate-400">补充物性：</span>{cardProfiles.macro.extraPhysical}</div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {(cardView === 'dual' || cardView === 'micro') && (
+                        <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300">
+                              <Atom className="w-3.5 h-3.5" />
+                              微观卡片 · 分子与电子结构
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-300">
+                              MW {active.mw}
+                            </span>
+                          </div>
+                          <div className="w-full h-36 rounded-lg border border-slate-800 bg-slate-950/80 flex items-center justify-center overflow-hidden p-1.5">
+                            {previewGraph ? (
+                              <MoleculeSvg graph={previewGraph} showLonePairs={false} interactive={false} />
+                            ) : (
+                              <div className="font-mono text-[11px] text-slate-400 px-3 text-center break-all">
+                                {active.smiles}
+                              </div>
+                            )}
+                          </div>
+                          <div className="space-y-1 text-[11px] text-slate-300 border-t border-slate-800 pt-1.5">
+                            <div><span className="text-slate-400">空间构型：</span>{cardProfiles.micro.geometry}</div>
+                            <div><span className="text-slate-400">轨道杂化：</span>{cardProfiles.micro.hybridization}</div>
+                            <div><span className="text-slate-400">极性特征：</span>{cardProfiles.micro.polarity}</div>
+                            <div><span className="text-slate-400">电子结构：</span>{cardProfiles.micro.electronicFeature}</div>
+                            <div><span className="text-slate-400">反应位点：</span>{cardProfiles.micro.reactiveSites}</div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-3 gap-2 font-mono">
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">

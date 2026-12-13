@@ -362,3 +362,143 @@ export function buildVibrationFramesXyz(
   }
   return frames;
 }
+
+export interface ThermalVibrationMetrics {
+  tempK: number;
+  frequencyCm1: number;
+  /** 相对于绝对零度零点振动 (ZPE) 的均方根振幅倍率 sqrt(coth(hcν / 2kBT)) */
+  zpeScale: number;
+  /** 相对于 298.15 K 室温的振幅倍率 */
+  roomTempScale: number;
+  /** 平均热激发量子数 <n> = 1 / (exp(hcν / kBT) - 1) */
+  meanQuantumNumber: number;
+  /** 热能 kBT (kJ/mol) */
+  thermalEnergyKjMol: number;
+}
+
+export interface DynamicBondTelemetry {
+  bondLabel: string;
+  eqLengthA: number;
+  currentLengthA: number;
+  minLengthA: number;
+  maxLengthA: number;
+  deltaMaxA: number;
+}
+
+/**
+ * 基于量子谐振子 Bose-Einstein 热布居计算温度相关的均方根振动振幅：
+ * <x^2>(T) = (ħ / 2μω) * coth(hcν̃ / 2k_B T)
+ * 其中 hc / (2 k_B) ≈ 0.71938 K·cm
+ */
+export function computeThermalVibrationMetrics(
+  frequencyCm1: number,
+  tempK: number
+): ThermalVibrationMetrics {
+  const safeT = Math.max(0, Math.min(5000, tempK));
+  const nu = Math.max(40, Math.abs(frequencyCm1) || 600);
+  const coth = (x: number): number => {
+    if (x > 25) return 1.0;
+    const e2x = Math.exp(2 * x);
+    return (e2x + 1) / Math.max(1e-9, e2x - 1);
+  };
+  const xRoom = (0.71938 * nu) / 298.15;
+  const cothRoom = coth(xRoom);
+
+  // 0 K 绝对零度：严格取量子零点振动极限 (ZPE: coth -> 1, <n> = 0, kBT = 0)
+  if (safeT <= 0.01) {
+    return {
+      tempK: 0,
+      frequencyCm1: nu,
+      zpeScale: 1.0,
+      roomTempScale: Number(Math.sqrt(1.0 / cothRoom).toFixed(3)),
+      meanQuantumNumber: 0,
+      thermalEnergyKjMol: 0,
+    };
+  }
+
+  const xT = (0.71938 * nu) / safeT;
+  const cothT = coth(xT);
+  const zpeScale = Math.sqrt(cothT);
+  const roomScale = Math.sqrt(cothT / cothRoom);
+  const meanN = xT > 25 ? 0 : 1 / Math.max(1e-9, Math.exp(2 * xT) - 1);
+
+  return {
+    tempK: safeT,
+    frequencyCm1: nu,
+    zpeScale: Number(zpeScale.toFixed(3)),
+    roomTempScale: Number(roomScale.toFixed(3)),
+    meanQuantumNumber: Number(meanN.toFixed(3)),
+    thermalEnergyKjMol: Number((0.00831446 * safeT).toFixed(2)),
+  };
+}
+
+/** 将用户基础振幅按温度 T (0 K – 5000 K) 的量子热布居进行物理缩放 */
+export function computeThermalAmplitude(
+  baseAmplitude: number,
+  frequencyCm1: number,
+  tempK: number
+): number {
+  const m = computeThermalVibrationMetrics(frequencyCm1, tempK);
+  return Number(Math.max(0.06, Math.min(2.2, baseAmplitude * m.roomTempScale)).toFixed(4));
+}
+
+/** 计算当前振动模态中伸展幅度最大的化学键在当前帧的实时动态键长 (Å) */
+export function computeDynamicBondTelemetry(
+  atoms: VibrationAtom[],
+  mode: VibrationMode,
+  effectiveAmplitude: number,
+  frameIndex: number,
+  frameCount = 24
+): DynamicBondTelemetry | null {
+  if (atoms.length < 2) return null;
+  let bestPair: { i: number; j: number; eq: number; maxDelta: number; minL: number; maxL: number } | null = null;
+
+  for (let i = 0; i < atoms.length; i++) {
+    for (let j = i + 1; j < atoms.length; j++) {
+      const a = atoms[i];
+      const b = atoms[j];
+      const eq = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+      if (eq < 0.6 || eq > 2.25) continue;
+      const [dxi, dyi, dzi] = mode.displacements[i] ?? [0, 0, 0];
+      const [dxj, dyj, dzj] = mode.displacements[j] ?? [0, 0, 0];
+      const plus = Math.hypot(
+        a.x + dxi * effectiveAmplitude - (b.x + dxj * effectiveAmplitude),
+        a.y + dyi * effectiveAmplitude - (b.y + dyj * effectiveAmplitude),
+        a.z + dzi * effectiveAmplitude - (b.z + dzj * effectiveAmplitude)
+      );
+      const minus = Math.hypot(
+        a.x - dxi * effectiveAmplitude - (b.x - dxj * effectiveAmplitude),
+        a.y - dyi * effectiveAmplitude - (b.y - dyj * effectiveAmplitude),
+        a.z - dzi * effectiveAmplitude - (b.z - dzj * effectiveAmplitude)
+      );
+      const minL = Math.min(eq, plus, minus);
+      const maxL = Math.max(eq, plus, minus);
+      const maxDelta = maxL - minL;
+      if (!bestPair || maxDelta > bestPair.maxDelta) {
+        bestPair = { i, j, eq, maxDelta, minL, maxL };
+      }
+    }
+  }
+  if (!bestPair) return null;
+
+  const { i, j, eq, minL, maxL } = bestPair;
+  const phase = Math.sin((2 * Math.PI * frameIndex) / frameCount) * effectiveAmplitude;
+  const a = atoms[i];
+  const b = atoms[j];
+  const [dxi, dyi, dzi] = mode.displacements[i] ?? [0, 0, 0];
+  const [dxj, dyj, dzj] = mode.displacements[j] ?? [0, 0, 0];
+  const cur = Math.hypot(
+    a.x + dxi * phase - (b.x + dxj * phase),
+    a.y + dyi * phase - (b.y + dyj * phase),
+    a.z + dzi * phase - (b.z + dzj * phase)
+  );
+
+  return {
+    bondLabel: `${a.symbol}${i + 1}–${b.symbol}${j + 1}`,
+    eqLengthA: Number(eq.toFixed(3)),
+    currentLengthA: Number(cur.toFixed(3)),
+    minLengthA: Number(minL.toFixed(3)),
+    maxLengthA: Number(maxL.toFixed(3)),
+    deltaMaxA: Number(((maxL - minL) / 2).toFixed(3)),
+  };
+}

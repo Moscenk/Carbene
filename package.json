@@ -1,6 +1,6 @@
 {
   "name": "carbene",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A local-first, offline-capable desktop chemistry workbench built with Rust (chem-core BE-matrix engine), React/TypeScript 2D editor & labs, and real-time 3D conformers.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -30,7 +30,8 @@
     "build": "node scripts/copy-ocl-resources.mjs && tsc --noEmit && vite build",
     "test": "node scripts/run-tests.mjs",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:wasm": "node scripts/build-wasm.mjs"
   },
   "dependencies": {
     "3dmol": "^2.5.5",

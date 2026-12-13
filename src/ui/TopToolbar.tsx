@@ -9,9 +9,11 @@ import {
   Download,
   Eraser,
   FolderOpen,
+  GitBranch,
   Grid3X3,
   Hexagon,
   Layers,
+  MousePointer2,
   Palette,
   Pentagon,
   Plus,
@@ -90,6 +92,7 @@ export const TopToolbar: React.FC = () => {
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
   const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
+  const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
   const toggleFormulaAnnotations = useWorkspaceStore((s) => s.toggleFormulaAnnotations);
   const showFormulaAnnotations = useWorkspaceStore((s) => s.showFormulaAnnotations);
   const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
@@ -103,6 +106,59 @@ export const TopToolbar: React.FC = () => {
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
+
+  const DEFAULT_RIGHT_ORDER = [
+    'inspector',
+    'periodic',
+    'retro',
+    'encyclopedia',
+    'ocsr',
+    'annotate',
+    'batch',
+    'copilot',
+    'theme',
+    'export',
+    'cmd',
+  ] as const;
+  type ToolbarRightId = (typeof DEFAULT_RIGHT_ORDER)[number];
+
+  const [rightOrder, setRightOrder] = useState<ToolbarRightId[]>(() => {
+    try {
+      const saved = localStorage.getItem('carbene.toolbarOrder.v1');
+      if (saved) {
+        const parsed = JSON.parse(saved) as string[];
+        const valid = parsed.filter((id): id is ToolbarRightId =>
+          (DEFAULT_RIGHT_ORDER as readonly string[]).includes(id)
+        );
+        for (const id of DEFAULT_RIGHT_ORDER) {
+          if (!valid.includes(id)) valid.push(id);
+        }
+        return valid;
+      }
+    } catch {
+      // ignore
+    }
+    return [...DEFAULT_RIGHT_ORDER];
+  });
+  const [dragToolbarId, setDragToolbarId] = useState<ToolbarRightId | null>(null);
+
+  const reorderToolbarItem = (fromId: ToolbarRightId, toId: ToolbarRightId) => {
+    if (fromId === toId) return;
+    setRightOrder((prev) => {
+      const next = [...prev];
+      const fi = next.indexOf(fromId);
+      const ti = next.indexOf(toId);
+      if (fi < 0 || ti < 0) return prev;
+      const [item] = next.splice(fi, 1);
+      next.splice(ti, 0, item);
+      try {
+        localStorage.setItem('carbene.toolbarOrder.v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const [quickQuery, setQuickQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -165,6 +221,7 @@ export const TopToolbar: React.FC = () => {
   };
 
   const toolButtons: Array<{ id: EditorTool; label: string; icon: React.ReactNode }> = [
+    { id: 'select', label: '框选', icon: <MousePointer2 className="w-3.5 h-3.5" /> },
     { id: 'bond', label: '键/原子', icon: <Atom className="w-3.5 h-3.5" /> },
     { id: 'arrow2', label: '2e弯箭头', icon: <CornerUpRight className="w-3.5 h-3.5" /> },
     { id: 'arrow1', label: '1e鱼钩', icon: <Zap className="w-3.5 h-3.5" /> },
@@ -389,133 +446,189 @@ export const TopToolbar: React.FC = () => {
 
         <div className="w-px h-5 bg-slate-800 mx-0.5" />
 
-        <button
-          type="button"
-          onClick={toggle3DDrawer}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-            show3DDrawer
-              ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-              : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
-          }`}
-          title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化）"
-        >
-          <Layers className="w-3.5 h-3.5" />
-          检查器
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowPeriodicModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
-          title="打开完整 118 元素交互式周期表"
-        >
-          <Grid3X3 className="w-3.5 h-3.5 text-amber-400" />
-          元素表
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowEncyclopediaModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
-          title="打开化学物质百科（CAS / 熔沸点 / pKa / GHS 安全 / 一键插入）"
-        >
-          <BookOpen className="w-3.5 h-3.5 text-sky-400" />
-          百科
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowOcsrModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
-          title="图片识别转 2D 结构式 (OCSR · 支持拖图/粘贴截图)"
-        >
-          <Camera className="w-3.5 h-3.5 text-emerald-400" />
-          识图
-        </button>
-        <button
-          type="button"
-          onClick={toggleFormulaAnnotations}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border"
-          style={
-            showFormulaAnnotations
-              ? { background: 'var(--cb-toggle-on-bg)', borderColor: 'var(--cb-toggle-on-border)', color: 'var(--cb-toggle-on-fg)' }
-              : { background: 'var(--cb-toggle-off-bg)', borderColor: 'var(--cb-toggle-off-border)', color: 'var(--cb-toggle-off-fg)' }
-          }
-          title="一键在画布节点下方标注结构简式、分子式、分子量与精确质量"
-        >
-          <Tag className="w-3.5 h-3.5" />
-          一键标注
-        </button>
-        <button
-          type="button"
-          onClick={toggleBatchDrawer}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-            showBatchDrawer
-              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-              : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
-          }`}
-          title="展开/折叠多分子 SDF 高通量筛选表"
-        >
-          <Table2 className="w-3.5 h-3.5" />
-          批量
-          {batchCount > 0 && (
-            <span className="px-1 rounded bg-emerald-500/30 text-emerald-200 text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
-              {batchCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleCopilotDrawer}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-            showCopilotDrawer
-              ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
-              : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
-          }`}
-          title={
-            isAiModelActive
-              ? `AI 副驾驶已启用：${aiConfig?.model}`
-              : '打开 / 关闭 AI 副驾驶与查库'
-          }
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          AI/查库
-          {isAiModelActive && (
-            <span
-              className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
-              aria-label="模型已启用"
-            />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowThemeModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-          title="切换电纸书 / 纯黑白灰 / 暗夜预设或自定义配色"
-        >
-          <Palette className="w-3.5 h-3.5 text-sky-400" />
-          主题
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowExportModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-          title="导出图片、LaTeX 代码与本地引擎设置"
-        >
-          <Download className="w-3.5 h-3.5 text-sky-400" />
-          导出
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setCommandPaletteOpen(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono"
-          title="打开全局命令面板 (Ctrl/Cmd + K)"
-        >
-          <Command className="w-3 h-3" />K
-        </button>
+        {(() => {
+          const rightButtonMap: Record<ToolbarRightId, React.ReactNode> = {
+            inspector: (
+              <button
+                type="button"
+                onClick={toggle3DDrawer}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+                  show3DDrawer
+                    ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                    : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
+                }`}
+                title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化） · 可拖拽调整顺序"
+              >
+                <Layers className="w-3.5 h-3.5" />
+                检查器
+              </button>
+            ),
+            periodic: (
+              <button
+                type="button"
+                onClick={() => setShowPeriodicModal(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+                title="打开完整 118 元素交互式周期表 · 可拖拽调整顺序"
+              >
+                <Grid3X3 className="w-3.5 h-3.5 text-amber-400" />
+                元素表
+              </button>
+            ),
+            retro: (
+              <button
+                type="button"
+                onClick={() => setShowRetroModal(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+                title="确定性逆合成战略断键规划器 (⇒) · 可拖拽调整顺序"
+              >
+                <GitBranch className="w-3.5 h-3.5 text-violet-400" />
+                逆合成
+              </button>
+            ),
+            encyclopedia: (
+              <button
+                type="button"
+                onClick={() => setShowEncyclopediaModal(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+                title="打开化学物质百科（CAS / 熔沸点 / pKa / GHS 安全 / 一键插入） · 可拖拽调整顺序"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+                百科
+              </button>
+            ),
+            ocsr: (
+              <button
+                type="button"
+                onClick={() => setShowOcsrModal(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+                title="图片识别转 2D 结构式 (OCSR · 支持拖图/粘贴截图) · 可拖拽调整顺序"
+              >
+                <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                识图
+              </button>
+            ),
+            annotate: (
+              <button
+                type="button"
+                onClick={toggleFormulaAnnotations}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border"
+                style={
+                  showFormulaAnnotations
+                    ? { background: 'var(--cb-toggle-on-bg)', borderColor: 'var(--cb-toggle-on-border)', color: 'var(--cb-toggle-on-fg)' }
+                    : { background: 'var(--cb-toggle-off-bg)', borderColor: 'var(--cb-toggle-off-border)', color: 'var(--cb-toggle-off-fg)' }
+                }
+                title="一键在画布节点下方标注结构简式、分子式、分子量与精确质量 · 可拖拽调整顺序"
+              >
+                <Tag className="w-3.5 h-3.5" />
+                一键标注
+              </button>
+            ),
+            batch: (
+              <button
+                type="button"
+                onClick={toggleBatchDrawer}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+                  showBatchDrawer
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
+                }`}
+                title="展开/折叠多分子 SDF 高通量筛选表 · 可拖拽调整顺序"
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                批量
+                {batchCount > 0 && (
+                  <span className="px-1 rounded bg-emerald-500/30 text-emerald-200 text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
+                    {batchCount}
+                  </span>
+                )}
+              </button>
+            ),
+            copilot: (
+              <button
+                type="button"
+                onClick={toggleCopilotDrawer}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+                  showCopilotDrawer
+                    ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
+                    : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
+                }`}
+                title={
+                  isAiModelActive
+                    ? `AI 副驾驶已启用：${aiConfig?.model} · 可拖拽调整顺序`
+                    : '打开 / 关闭 AI 副驾驶与查库 · 可拖拽调整顺序'
+                }
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                AI/查库
+                {isAiModelActive && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                    aria-label="模型已启用"
+                  />
+                )}
+              </button>
+            ),
+            theme: (
+              <button
+                type="button"
+                onClick={() => setShowThemeModal(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                title="切换电纸书 / 纯黑白灰 / 暗夜预设或自定义配色 · 可拖拽调整顺序"
+              >
+                <Palette className="w-3.5 h-3.5 text-sky-400" />
+                主题
+              </button>
+            ),
+            export: (
+              <button
+                type="button"
+                onClick={() => setShowExportModal(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                title="导出图片、LaTeX 代码与本地引擎设置 · 可拖拽调整顺序"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-400" />
+                导出
+              </button>
+            ),
+            cmd: (
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono"
+                title="打开全局命令面板 (Ctrl/Cmd + K) · 可拖拽调整顺序"
+              >
+                <Command className="w-3 h-3" />K
+              </button>
+            ),
+          };
+          return rightOrder.map((id) => (
+            <div
+              key={id}
+              draggable
+              onDragStart={(e) => {
+                setDragToolbarId(id);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', id);
+              }}
+              onDragOver={(e) => {
+                if (dragToolbarId && dragToolbarId !== id) {
+                  e.preventDefault();
+                }
+              }}
+              onDrop={(e) => {
+                if (dragToolbarId && dragToolbarId !== id) {
+                  e.preventDefault();
+                  reorderToolbarItem(dragToolbarId, id);
+                }
+                setDragToolbarId(null);
+              }}
+              onDragEnd={() => setDragToolbarId(null)}
+              className={`shrink-0 transition-opacity ${dragToolbarId === id ? 'opacity-50' : ''}`}
+            >
+              {rightButtonMap[id]}
+            </div>
+          ));
+        })()}
       </div>
     </header>
   );

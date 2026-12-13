@@ -55,6 +55,7 @@ body {
 :root[data-theme-mode='light'] .bg-slate-950\/60,
 :root[data-theme-mode='light'] .bg-slate-950\/50,
 :root[data-theme-mode='light'] .bg-slate-950\/40,
+:root[data-theme-mode='light'] .bg-slate-950\/35,
 :root[data-theme-mode='light'] .bg-slate-950\/30 {
   background-color: var(--cb-surface-alt) !important;
 }
@@ -62,7 +63,8 @@ body {
 /* 弹窗半透明遮罩层保持柔和暗幕，不被替换为不透明浅底 */
 :root[data-theme-mode='light'] .fixed.inset-0.bg-slate-950\/70,
 :root[data-theme-mode='light'] .fixed.inset-0.bg-slate-950\/75,
-:root[data-theme-mode='light'] .fixed.inset-0.bg-slate-950\/80 {
+:root[data-theme-mode='light'] .fixed.inset-0.bg-slate-950\/80,
+:root[data-theme-mode='light'] .fixed.inset-0.bg-sky-950\/75 {
   background-color: rgba(15, 23, 42, 0.42) !important;
 }
 
@@ -78,6 +80,8 @@ body {
 
 :root[data-theme-mode='light'] .bg-slate-800,
 :root[data-theme-mode='light'] .bg-slate-800\/60,
+:root[data-theme-mode='light'] .bg-slate-800\/70,
+:root[data-theme-mode='light'] .bg-slate-800\/80,
 :root[data-theme-mode='light'] .bg-slate-700,
 :root[data-theme-mode='light'] .hover\:bg-slate-800:hover,
 :root[data-theme-mode='light'] .hover\:bg-slate-700:hover,
@@ -87,6 +91,7 @@ body {
 }
 
 /* 语义提示卡片浅底色（替代暗夜模式下的 *-950 深色块） */
+:root[data-theme-mode='light'] .bg-rose-950\/35,
 :root[data-theme-mode='light'] .bg-rose-950\/40,
 :root[data-theme-mode='light'] .bg-rose-950\/50,
 :root[data-theme-mode='light'] .bg-rose-950\/60,

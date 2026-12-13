@@ -325,10 +325,13 @@ for (const theme of presets) {
 
 // ---------- 5. 覆盖度：浅色主题必须显式映射的风险浅色字 ----------
 const lightMappedClasses = new Set();
-for (const rule of lightTextRules) {
+// 文字规则与背景规则都要收集：之前只收集了文字规则，
+// 导致 bg-slate-800/80 这类「已映射」的类被误判为未映射（反之也会漏掉真正未映射的）。
+for (const rule of [...lightTextRules, ...lightBgRules]) {
   const isSolidBtnSubRule = /\.bg-(?:sky|emerald|violet)-[56]00\s+\.text-/.test(rule.sel);
   for (const cm of rule.sel.matchAll(/\.([a-zA-Z0-9\\/_:-]+)/g)) {
     if (isSolidBtnSubRule) continue;
+    // CSS 选择器里类名的 / 与 : 写作 \/ 与 \:，需要还原成 Tailwind 里的原始写法
     lightMappedClasses.add(cm[1].replace(/\\\//g, '/').replace(/\\:/g, ':'));
   }
 }
@@ -339,10 +342,26 @@ for (const f of tsxFiles) {
 }
 const unmappedText = [...usedRiskText].filter((c) => !lightMappedClasses.has(c)).sort();
 
+// 5b. 覆盖度：深色底类必须显式映射到浅色主题
+// 盲区案例：bg-slate-800/80 未映射 → 浅色主题下仍为深底 rgb(30,41,59)，
+// 而 text-sky-300 被映射成深蓝 rgb(23,73,120)，实测对比度仅 1.57:1。
+const usedRiskBg = new Set();
+const riskBgRegex =
+  /\bbg-(?:(?:slate|sky|emerald|amber|rose|violet|indigo|orange|cyan|teal)-(?:950|900|800)|slate-700)(?:\/\d+)?\b/g;
+for (const f of tsxFiles) {
+  for (const m of readFileSync(f, 'utf8').matchAll(riskBgRegex)) usedRiskBg.add(m[0]);
+}
+const unmappedBg = [...usedRiskBg].filter((c) => !lightMappedClasses.has(c)).sort();
+
 // ---------- 汇总 ----------
-if (failures.length > 0 || unmappedText.length > 0) {
+if (failures.length > 0 || unmappedText.length > 0 || unmappedBg.length > 0) {
   console.error('FAIL  文本对比度门禁未通过（前景 × 背景成对判定，硬性 >= ' + MIN + ':1）');
   if (unmappedText.length) console.error('  浅色主题未映射的浅色文字类:', unmappedText.join(', '));
+  if (unmappedBg.length)
+    console.error(
+      '  浅色主题未映射的深色底类（会残留深底 + 深色文字 → 低对比）:',
+      unmappedBg.join(', ')
+    );
   if (failures.length) console.error('  对比度不足的 文字/背景 组合:\n    ' + failures.join('\n    '));
   process.exit(1);
 }

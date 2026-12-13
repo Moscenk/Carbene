@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObabelStatus {
@@ -70,38 +68,33 @@ pub async fn convert_with_obabel(
     let bin = resolve_obabel_binary(app, custom_path)
         .ok_or_else(|| "未检测到 obabel CLI，无法转换该专有科研格式".to_string())?;
 
-    let mut cmd = Command::new(&bin);
-    cmd.arg(format!("-i{from_ext}"))
-        .arg(format!("-o{to_ext}"))
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-
+    let mut envs = Vec::new();
     if let Ok(res_dir) = app.path().resource_dir() {
         let plugin_dir = res_dir.join("obabel_plugins");
         if plugin_dir.exists() {
-            cmd.env("BABEL_LIBDIR", &plugin_dir);
-            cmd.env("BABEL_DATADIR", &plugin_dir);
+            let p_str = plugin_dir.to_string_lossy().to_string();
+            envs.push(("BABEL_LIBDIR".to_string(), p_str.clone()));
+            envs.push(("BABEL_DATADIR".to_string(), p_str));
         }
     }
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("启动 obabel 失败: {e}"))?;
+    let out = crate::job_runner::run_external_job(
+        crate::job_runner::ExternalJobSpec {
+            job_name: "obabel".to_string(),
+            program: bin,
+            args: vec![format!("-i{from_ext}"), format!("-o{to_ext}")],
+            envs,
+            cwd: None,
+            stdin_bytes: Some(input_bytes.to_vec()),
+            timeout: std::time::Duration::from_secs(20),
+            stream_event: None,
+        },
+        Some(app),
+        None,
+    )
+    .await?;
 
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(input_bytes)
-            .await
-            .map_err(|e| format!("写入 obabel stdin 失败: {e}"))?;
-    }
-
-    let out = child
-        .wait_with_output()
-        .await
-        .map_err(|e| format!("等待 obabel 失败: {e}"))?;
-
-    if !out.status.success() {
+    if !out.success {
         let err = String::from_utf8_lossy(&out.stderr);
         return Err(format!("obabel 格式转换失败: {err}"));
     }

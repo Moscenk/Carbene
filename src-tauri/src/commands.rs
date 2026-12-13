@@ -1,5 +1,5 @@
 use chem_core::{
-    apply_curved_arrows, export_acs_svg, export_latex_chemfig, parse_multi_sdf,
+    apply_curved_arrows, evaluate_18e_rule, export_acs_svg, ElectronCountReport, export_latex_chemfig, parse_multi_sdf,
     parse_v2000_molfile, recompute_stoich_dag, refresh_l1_overlays, CanvasDocument, ChemGraph,
     CurvedArrowOp, GraphSummary, MechanismResult, SdfBatchRow,
 };
@@ -14,6 +14,7 @@ use crate::kb_sqlite::{
     KbSqliteStats, SqliteSubstanceRow,
 };
 use crate::dispatcher::ComputeDispatcher;
+use crate::job_runner::CubeBlobCache;
 use crate::onnx_runner::{inspect_onnx_slot, OnnxSlotStatus};
 use crate::sidecar_obabel::{check_obabel_status, convert_with_obabel, ObabelStatus};
 use crate::sidecar_rxn::{
@@ -100,6 +101,14 @@ pub fn run_curved_arrows(
     arrows: Vec<CurvedArrowOp>,
 ) -> Result<MechanismResult, String> {
     apply_curved_arrows(&reactant, &arrows).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn evaluate_18e_rule_cmd(
+    graph: ChemGraph,
+    metal_atom_id: u32,
+) -> Option<ElectronCountReport> {
+    evaluate_18e_rule(&graph, metal_atom_id)
 }
 
 #[tauri::command]
@@ -317,16 +326,46 @@ pub fn get_orca_status(app: AppHandle, custom_path: Option<String>) -> OrcaEngin
     check_orca_status(&app, custom_path.as_deref())
 }
 
+const CUBE_BINARY_IPC_THRESHOLD: usize = 256 * 1024;
+
+fn offload_large_cube_to_binary_ipc(cache: &CubeBlobCache, res: &mut QuantumCubeFreqResult) {
+    if let Some(ref content) = res.cube_content {
+        let size = content.len();
+        res.cube_size_bytes = Some(size);
+        if size > CUBE_BINARY_IPC_THRESHOLD {
+            let name = res
+                .cube_file_name
+                .clone()
+                .unwrap_or_else(|| "orbital.cube".to_string());
+            let blob_id = cache.insert(name, content.as_bytes().to_vec());
+            res.cube_blob_id = Some(blob_id);
+            res.cube_content = None;
+        }
+    }
+}
+
+#[tauri::command]
+pub fn fetch_cube_blob(
+    cache: State<'_, CubeBlobCache>,
+    blob_id: String,
+) -> Result<tauri::ipc::Response, String> {
+    let (_name, bytes) = cache
+        .get(&blob_id)
+        .ok_or_else(|| format!("未找到或已过期的 .cube 二进制缓存: {blob_id}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 #[tauri::command]
 pub async fn run_xtb_freq_cube(
     app: AppHandle,
     dispatcher: State<'_, ComputeDispatcher>,
+    cube_cache: State<'_, CubeBlobCache>,
     graph: ChemGraph,
     custom_path: Option<String>,
     xyz_override: Option<String>,
 ) -> Result<QuantumCubeFreqResult, String> {
     let (rev, cancel_rx) = dispatcher.begin_l3_job();
-    let res = run_xtb_freq_and_cube(
+    let mut res = run_xtb_freq_and_cube(
         &app,
         &graph,
         custom_path.as_deref(),
@@ -337,6 +376,7 @@ pub async fn run_xtb_freq_cube(
     if !dispatcher.is_latest(rev) {
         return Err("计算结果已过期".to_string());
     }
+    offload_large_cube_to_binary_ipc(&cube_cache, &mut res);
     Ok(res)
 }
 
@@ -344,13 +384,14 @@ pub async fn run_xtb_freq_cube(
 pub async fn run_orca_job(
     app: AppHandle,
     dispatcher: State<'_, ComputeDispatcher>,
+    cube_cache: State<'_, CubeBlobCache>,
     graph: ChemGraph,
     method_line: Option<String>,
     custom_path: Option<String>,
     xyz_override: Option<String>,
 ) -> Result<QuantumCubeFreqResult, String> {
     let (rev, cancel_rx) = dispatcher.begin_l3_job();
-    let res = run_orca_calculation(
+    let mut res = run_orca_calculation(
         &app,
         &graph,
         method_line.as_deref(),
@@ -362,6 +403,7 @@ pub async fn run_orca_job(
     if !dispatcher.is_latest(rev) {
         return Err("计算结果已过期".to_string());
     }
+    offload_large_cube_to_binary_ipc(&cube_cache, &mut res);
     Ok(res)
 }
 

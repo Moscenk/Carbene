@@ -151,3 +151,18 @@ export function graphToSmilesWorker(graph: ChemGraph): Promise<string> {
     });
   });
 }
+
+export function batchSubstructureFilterWorker(
+  querySmiles: string,
+  items: Array<{ index: number; molfile: string }>
+): Promise<number[]> {
+  return new Promise((resolve, reject) => {
+    const id = reqSeq++;
+    pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+    getWorker().postMessage({
+      id,
+      type: 'batch-substructure-filter',
+      payload: { querySmiles, items },
+    });
+  });
+}

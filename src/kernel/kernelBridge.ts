@@ -9,12 +9,24 @@ import {
   parseV2000MolfileLocal,
   recomputeStoichDagLocal,
 } from './dagAndExport';
+import {
+  analyzeGraphWasm,
+  ensureChemCoreWasm,
+  evaluate18eRuleWasm,
+  exportAcsSvgWasm,
+  exportLatexChemfigWasm,
+  parseMolfileV2000Wasm,
+  parseSdfBatchWasm,
+  recomputeStoichDagWasm,
+  runCurvedArrowsWasm,
+} from './chemCoreWasm';
 import { analyzeGraphLocal, applyCurvedArrowsLocal } from './localKernel';
 import type {
   AnalyzeGraphResponse,
   CanvasDocument,
   ChemGraph,
   CurvedArrowOp,
+  ElectronCountReport,
   EngineCapabilities,
   MechanismResult,
   SavedProjectSummary,
@@ -45,12 +57,13 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   if (isTauriRuntime()) {
     return invoke<RuntimeInfo>('get_runtime_info');
   }
+  const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.5.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.6.0',
     platform: 'web-preview',
-    arch: 'ts-mirror',
-    kernel: 'chem-core-ts-mirror',
+    arch: wasmOk ? 'wasm32' : 'ts-fallback',
+    kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
   };
 }
 
@@ -90,6 +103,9 @@ export async function analyzeGraph(
   if (isTauriRuntime()) {
     return invoke<AnalyzeGraphResponse>('analyze_graph', { graph, perceiveH });
   }
+  if (await ensureChemCoreWasm()) {
+    return analyzeGraphWasm(graph, perceiveH);
+  }
   return analyzeGraphLocal(graph, perceiveH);
 }
 
@@ -100,12 +116,18 @@ export async function runCurvedArrows(
   if (isTauriRuntime()) {
     return invoke<MechanismResult>('run_curved_arrows', { reactant, arrows });
   }
+  if (await ensureChemCoreWasm()) {
+    return runCurvedArrowsWasm(reactant, arrows);
+  }
   return applyCurvedArrowsLocal(reactant, arrows);
 }
 
 export async function recomputeCanvasDag(doc: CanvasDocument): Promise<CanvasDocument> {
   if (isTauriRuntime()) {
     return invoke<CanvasDocument>('recompute_canvas_dag', { doc });
+  }
+  if (await ensureChemCoreWasm()) {
+    return recomputeStoichDagWasm(doc);
   }
   return recomputeStoichDagLocal(doc);
 }
@@ -114,12 +136,18 @@ export async function exportGraphAcsSvg(graph: ChemGraph): Promise<string> {
   if (isTauriRuntime()) {
     return invoke<string>('export_graph_acs_svg', { graph });
   }
+  if (await ensureChemCoreWasm()) {
+    return exportAcsSvgWasm(graph);
+  }
   return exportAcsSvgLocal(graph);
 }
 
 export async function exportGraphChemfig(graph: ChemGraph): Promise<string> {
   if (isTauriRuntime()) {
     return invoke<string>('export_graph_chemfig', { graph });
+  }
+  if (await ensureChemCoreWasm()) {
+    return exportLatexChemfigWasm(graph);
   }
   return exportLatexChemfigLocal(graph);
 }
@@ -131,6 +159,9 @@ export async function parseMolfileV2000(
   if (isTauriRuntime()) {
     return invoke<[string, ChemGraph]>('parse_molfile_v2000', { content, id });
   }
+  if (await ensureChemCoreWasm()) {
+    return parseMolfileV2000Wasm(content, id);
+  }
   return parseV2000MolfileLocal(content, id);
 }
 
@@ -138,7 +169,26 @@ export async function parseSdfBatch(content: string): Promise<SdfBatchRow[]> {
   if (isTauriRuntime()) {
     return invoke<SdfBatchRow[]>('parse_sdf_batch', { content });
   }
+  if (await ensureChemCoreWasm()) {
+    return parseSdfBatchWasm(content);
+  }
   return parseMultiSdfLocal(content);
+}
+
+export async function evaluate18eRule(
+  graph: ChemGraph,
+  metalAtomId: number
+): Promise<ElectronCountReport | null> {
+  if (isTauriRuntime()) {
+    return invoke<ElectronCountReport | null>('evaluate_18e_rule_cmd', {
+      graph,
+      metalAtomId,
+    });
+  }
+  if (await ensureChemCoreWasm()) {
+    return evaluate18eRuleWasm(graph, metalAtomId);
+  }
+  return null;
 }
 
 export async function runXtbRefine(
@@ -240,7 +290,7 @@ export async function openChemFile(): Promise<OpenedFilePayload | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.chemdoc,.mol,.sdf,.sd,.png,.svg,.json';
+    input.accept = '.chemdoc,.cdxml,.mol,.sdf,.sd,.png,.svg,.json';
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) {
@@ -726,8 +776,23 @@ export interface QuantumCubeFreqResult {
   totalEnergyHartree: number | null;
   cubeFileName: string | null;
   cubeContent: string | null;
+  cubeBlobId?: string | null;
+  cubeSizeBytes?: number | null;
   vibrationOutputText: string | null;
   summary: string;
+}
+
+/** 通过 Tauri v2 原生二进制 IPC (tauri::ipc::Response -> ArrayBuffer) 零 JSON 拷贝拉取大体积 .cube 文件 */
+export async function fetchCubeBlobBinary(blobId: string): Promise<ArrayBuffer> {
+  if (!isTauriRuntime()) {
+    throw new Error('二进制 .cube IPC 仅在 Tauri 桌面端可用');
+  }
+  return invoke<ArrayBuffer>('fetch_cube_blob', { blobId });
+}
+
+export async function fetchCubeBlobText(blobId: string): Promise<string> {
+  const buf = await fetchCubeBlobBinary(blobId);
+  return new TextDecoder('utf-8').decode(buf);
 }
 
 export interface IupacSidecarStatus {

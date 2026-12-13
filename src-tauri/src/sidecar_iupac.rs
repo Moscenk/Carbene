@@ -2,8 +2,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
 use crate::storage::resolve_data_root;
 
@@ -114,35 +112,33 @@ pub fn check_iupac_sidecar_status(app: &AppHandle) -> IupacSidecarStatus {
 }
 
 async fn run_opsin_name_to_smiles(app: &AppHandle, name: &str) -> Result<String, String> {
-    let mut cmd = if let Some(jar) = resolve_opsin_jar(app) {
+    let (program, args) = if let Some(jar) = resolve_opsin_jar(app) {
         let java = find_in_path(&["java.exe", "java"])
             .ok_or_else(|| "已找到 opsin.jar 但未检测到 Java 运行时".to_string())?;
-        let mut c = Command::new(java);
-        c.arg("-jar").arg(jar).arg("-osmi");
-        c
+        (java, vec!["-jar".to_string(), jar.to_string_lossy().to_string(), "-osmi".to_string()])
     } else if let Some(cli) = find_in_path(&["opsin.exe", "opsin"]) {
-        let mut c = Command::new(cli);
-        c.arg("-osmi");
-        c
+        (cli, vec!["-osmi".to_string()])
     } else {
         return Err("未检测到本地 OPSIN JAR 或命令行工具".to_string());
     };
 
-    cmd.stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
+    let output = crate::job_runner::run_external_job(
+        crate::job_runner::ExternalJobSpec {
+            job_name: "opsin".to_string(),
+            program,
+            args,
+            envs: Vec::new(),
+            cwd: None,
+            stdin_bytes: Some(format!("{name}\n").into_bytes()),
+            timeout: Duration::from_secs(12),
+            stream_event: None,
+        },
+        Some(app),
+        None,
+    )
+    .await?;
 
-    let mut child = cmd.spawn().map_err(|e| format!("启动 OPSIN 失败: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(format!("{name}\n").as_bytes()).await;
-    }
-
-    let output = tokio::time::timeout(Duration::from_secs(12), child.wait_with_output())
-        .await
-        .map_err(|_| "OPSIN 离线解析超时 (12s)".to_string())?
-        .map_err(|e| format!("OPSIN 执行异常: {e}"))?;
-
-    if !output.status.success() {
+    if !output.success {
         return Err("OPSIN 无法解析该系统命名".to_string());
     }
     let smiles = String::from_utf8_lossy(&output.stdout)
@@ -167,22 +163,32 @@ async fn run_stout_sidecar(app: &AppHandle, mode: &str, input: &str) -> Result<I
         .map(|p| p.to_string_lossy().to_string())
         .unwrap_or_default();
 
-    let mut cmd = Command::new(python);
-    cmd.arg(script)
-        .arg("--mode")
-        .arg(mode)
-        .arg("--input")
-        .arg(input);
+    let mut args = vec![
+        script.to_string_lossy().to_string(),
+        "--mode".to_string(),
+        mode.to_string(),
+        "--input".to_string(),
+        input.to_string(),
+    ];
     if !model_dir.is_empty() {
-        cmd.arg("--model-dir").arg(model_dir);
+        args.push("--model-dir".to_string());
+        args.push(model_dir);
     }
-    cmd.stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-
-    let output = tokio::time::timeout(Duration::from_secs(20), cmd.output())
-        .await
-        .map_err(|_| "STOUT 离线推理超时 (20s)".to_string())?
-        .map_err(|e| format!("STOUT 子进程异常: {e}"))?;
+    let output = crate::job_runner::run_external_job(
+        crate::job_runner::ExternalJobSpec {
+            job_name: "stout".to_string(),
+            program: python,
+            args,
+            envs: Vec::new(),
+            cwd: None,
+            stdin_bytes: None,
+            timeout: Duration::from_secs(20),
+            stream_event: None,
+        },
+        Some(app),
+        None,
+    )
+    .await?;
 
     let stdout_str = String::from_utf8_lossy(&output.stdout);
     let parsed: serde_json::Value = serde_json::from_str(stdout_str.trim())

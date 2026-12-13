@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
+use crate::coordination::CoordinationLayer;
 use crate::elements::element_by_num;
+use crate::stereo::StereoLayer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BondStereo {
@@ -96,6 +98,12 @@ pub struct ChemGraph {
     pub atoms: Vec<AtomNode>,
     pub bonds: Vec<BondEdge>,
     pub overlays: AtomOverlayCache,
+    /// 独立立体化学层（四面体手性奇偶性 / 双键顺反 / 轴手性），与 BE-matrix 解耦
+    #[serde(default)]
+    pub stereo: StereoLayer,
+    /// 扩展配位与非经典多中心键层（零级配位键 / η^n 哈普托配位 / 3c-2e 桥键），不污染 BE-matrix
+    #[serde(default)]
+    pub coordination: CoordinationLayer,
 }
 
 impl ChemGraph {
@@ -106,6 +114,8 @@ impl ChemGraph {
             atoms: Vec::new(),
             bonds: Vec::new(),
             overlays: AtomOverlayCache::default(),
+            stereo: StereoLayer::default(),
+            coordination: CoordinationLayer::default(),
         }
     }
 

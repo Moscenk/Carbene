@@ -1,3 +1,4 @@
+import { buildHuckelMoCubeWorker } from '../services/quantumWorkerClient';
 import { resolveTheme } from '../theme/themes';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as $3Dmol from '3dmol';
@@ -26,6 +27,7 @@ import {
   getOrcaStatus,
   isTauriRuntime,
   runOrcaJob,
+  fetchCubeBlobText,
   runXtbFreqCube,
   saveTextFile,
 } from '../kernel/kernelBridge';
@@ -37,7 +39,6 @@ import {
   type SurfaceMode3D,
 } from '../store/useWorkspaceStore';
 import {
-  buildHuckelMoCube,
   exportGaussianInput,
   exportOrcaInput,
 } from './orbitalVolumetric';
@@ -123,8 +124,7 @@ function renderOrbitalVolumetricOrLobes(
   isoval: number,
   customCube?: string | null
 ) {
-  const cubeText =
-    customCube || (mode !== 'none' ? buildHuckelMoCube(graph, sdf, mode) : null);
+  const cubeText = customCube || null;
 
   if (cubeText) {
     try {
@@ -259,6 +259,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const [vibDataset, setVibDataset] = useState<ParsedVibrationDataset | null>(null);
   const [vibModeIdx, setVibModeIdx] = useState(0);
   const [vibFrame, setVibFrame] = useState(0);
+  const [workerHuckelCube, setWorkerHuckelCube] = useState<string | null>(null);
   const [vibPlaying, setVibPlaying] = useState(true);
   const [vibAmp, setVibAmp] = useState(0.42);
   const [quantumBusy, setQuantumBusy] = useState<'xtb-freq' | 'orca' | null>(null);
@@ -274,6 +275,24 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   }, [xtbCustomPath]);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+
+  useEffect(() => {
+    if (customCubeData || !active3DSdf || !activeNode?.graph || orbitalOverlay3D === 'none') {
+      setWorkerHuckelCube(null);
+      return;
+    }
+    let cancelled = false;
+    buildHuckelMoCubeWorker(activeNode.graph, active3DSdf, orbitalOverlay3D)
+      .then((cube) => {
+        if (!cancelled) setWorkerHuckelCube(cube);
+      })
+      .catch(() => {
+        if (!cancelled) setWorkerHuckelCube(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeNode?.graph, active3DSdf, orbitalOverlay3D, customCubeData]);
 
   const applyStyle = useCallback(
     (
@@ -482,7 +501,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       showBondLengths,
       orbitalOverlay3D,
       customCubeIsoval,
-      null,
+      workerHuckelCube,
       activeNode?.graph
     );
     viewer.zoomTo();
@@ -502,6 +521,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     surfaceMode,
     showBondLengths,
     orbitalOverlay3D,
+    workerHuckelCube,
     activeNode?.graph,
   ]);
 
@@ -551,8 +571,9 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     try {
       const allAtomXyz = sdfToAllAtomXyz(active3DSdf, activeNode.title);
       const res = await runXtbFreqCube(activeNode.graph, xtbCustomPath, allAtomXyz);
-      if (res.cubeContent) {
-        setCustomCubeData({ name: res.cubeFileName || 'xtb_orbital.cube', content: res.cubeContent });
+      const xtbCubeText = res.cubeContent ?? (res.cubeBlobId ? await fetchCubeBlobText(res.cubeBlobId) : null);
+      if (xtbCubeText) {
+        setCustomCubeData({ name: res.cubeFileName || 'xtb_orbital.cube', content: xtbCubeText });
       }
       if (res.vibrationOutputText) {
         const parsed = parseQuantumVibrationFile(res.vibrationOutputText);
@@ -586,8 +607,9 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     try {
       const allAtomXyz = sdfToAllAtomXyz(active3DSdf, activeNode.title);
       const res = await runOrcaJob(activeNode.graph, '! B3LYP def2-SVP Opt Freq', undefined, allAtomXyz);
-      if (res.cubeContent) {
-        setCustomCubeData({ name: res.cubeFileName || 'orca_eldens.cube', content: res.cubeContent });
+      const orcaCubeText = res.cubeContent ?? (res.cubeBlobId ? await fetchCubeBlobText(res.cubeBlobId) : null);
+      if (orcaCubeText) {
+        setCustomCubeData({ name: res.cubeFileName || 'orca_eldens.cube', content: orcaCubeText });
       }
       if (res.vibrationOutputText) {
         const parsed = parseQuantumVibrationFile(res.vibrationOutputText);

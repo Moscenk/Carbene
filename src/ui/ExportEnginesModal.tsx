@@ -19,6 +19,8 @@ import {
   saveSmartPngFile,
   saveTextFile,
 } from '../kernel/kernelBridge';
+import { exportPublicationSchemeSvg, generateExperimentalProcedure, type JournalStylePreset } from '../kernel/publicationExport';
+import { exportCanvasToCdxml } from '../kernel/cdxmlCodec';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 async function svgToPngDataUrl(svgString: string, scale = 3): Promise<string> {
@@ -71,7 +73,9 @@ export const ExportEnginesModal: React.FC = () => {
   const importAppConfig = useWorkspaceStore((s) => s.importAppConfig);
   const exportWorkspaceDocument = useWorkspaceStore((s) => s.exportWorkspaceDocument);
 
-  const [tab, setTab] = useState<'export' | 'engines'>('export');
+  const [tab, setTab] = useState<'export' | 'publication' | 'engines'>('export');
+  const [journalPreset, setJournalPreset] = useState<JournalStylePreset>('acs');
+  const [sopLang, setSopLang] = useState<'en-si' | 'zh-sop'>('en-si');
   const isDesktop = isTauriRuntime();
   const [svgPreview, setSvgPreview] = useState('');
   const [chemfig, setChemfig] = useState('');
@@ -149,6 +153,18 @@ export const ExportEnginesModal: React.FC = () => {
               <ImageIcon className="w-3.5 h-3.5" />
               ACS / Smart-PNG / LaTeX 导出
             </button>
+            <button
+              type="button"
+              onClick={() => setTab('publication')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium ${
+                tab === 'publication'
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <FileCode2 className="w-3.5 h-3.5" />
+              期刊反应式 / SI & SOP
+            </button>
             {isDesktop && (
               <button
                 type="button"
@@ -181,7 +197,127 @@ export const ExportEnginesModal: React.FC = () => {
             </div>
           )}
 
-          {tab === 'export' ? (
+          {tab === 'publication' ? (() => {
+            const schemeSvg = exportPublicationSchemeSvg(doc, journalPreset);
+            const sopText = generateExperimentalProcedure(doc, sopLang);
+            return (
+              <div className="space-y-4 select-text">
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-semibold text-slate-200">全画布多步反应式出版级矢量图</span>
+                    <div className="flex items-center gap-1">
+                      {(['acs', 'rsc', 'nature'] as const).map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setJournalPreset(preset)}
+                          className={`px-2 py-0.5 rounded uppercase text-[11px] font-mono border ${
+                            journalPreset === preset
+                              ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                              : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-slate-200'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveTextFile(
+                            `carbene_scheme_${journalPreset}.svg`,
+                            '出版级反应式 SVG',
+                            ['svg'],
+                            schemeSvg
+                          ).then(() => flash(`已导出 ${journalPreset.toUpperCase()} 规范全画布矢量反应式`))
+                        }
+                        className="ml-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40"
+                      >
+                        <Download className="w-3 h-3" />
+                        导出反应式 SVG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveTextFile(
+                            `carbene_scheme.cdxml`,
+                            'ChemDraw XML (.cdxml)',
+                            ['cdxml'],
+                            exportCanvasToCdxml(doc)
+                          ).then(() => flash('已导出 ChemDraw 标准 .cdxml 文件（兼容 ChemDraw / KingDraw / Ketcher）'))
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                      >
+                        <Download className="w-3 h-3" />
+                        导出 ChemDraw (.cdxml)
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    className="rounded bg-white p-2 max-h-48 overflow-auto flex items-center justify-center"
+                    dangerouslySetInnerHTML={{ __html: schemeSvg }}
+                  />
+                </div>
+
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="font-semibold text-slate-200">一键生成论文 SI 实验部分 / 中文实验室 SOP</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSopLang('en-si')}
+                        className={`px-2 py-0.5 rounded text-[11px] border ${
+                          sopLang === 'en-si'
+                            ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                            : 'bg-slate-900 text-slate-400 border-slate-700'
+                        }`}
+                      >
+                        English SI (JACS)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSopLang('zh-sop')}
+                        className={`px-2 py-0.5 rounded text-[11px] border ${
+                          sopLang === 'zh-sop'
+                            ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                            : 'bg-slate-900 text-slate-400 border-slate-700'
+                        }`}
+                      >
+                        中文实验室 SOP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyTextToClipboard(sopText).then(() => flash('已复制实验规程到剪贴板'))
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                      >
+                        <Copy className="w-3 h-3" />
+                        复制
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveTextFile(
+                            sopLang === 'en-si' ? 'supporting_information.md' : 'lab_sop.md',
+                            'Markdown 实验规程',
+                            ['md'],
+                            sopText
+                          ).then(() => flash('已导出 Markdown 实验规程'))
+                        }
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                      >
+                        <Download className="w-3 h-3" />
+                        导出 .md
+                      </button>
+                    </div>
+                  </div>
+                  <pre className="p-2.5 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-200 whitespace-pre-wrap max-h-56 overflow-y-auto">
+                    {sopText}
+                  </pre>
+                </div>
+              </div>
+            );
+          })() : tab === 'export' ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <button

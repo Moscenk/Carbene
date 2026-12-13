@@ -481,6 +481,11 @@ pub struct QuantumCubeFreqResult {
     pub total_energy_hartree: Option<f64>,
     pub cube_file_name: Option<String>,
     pub cube_content: Option<String>,
+    /// 当 .cube 体积较大 (>256 KB) 时通过 Tauri v2 二进制 IPC `fetch_cube_blob` 零 JSON 拷贝拉取
+    #[serde(default)]
+    pub cube_blob_id: Option<String>,
+    #[serde(default)]
+    pub cube_size_bytes: Option<usize>,
     pub vibration_output_text: Option<String>,
     pub summary: String,
 }
@@ -680,6 +685,8 @@ pub async fn run_xtb_freq_and_cube(
         total_energy_hartree,
         cube_file_name,
         cube_content,
+        cube_blob_id: None,
+        cube_size_bytes: None,
         vibration_output_text,
         summary: "GFN2-xTB --ohess 优化与简正振动频率计算完成".to_string(),
     })
@@ -805,6 +812,8 @@ pub async fn run_orca_calculation(
         total_energy_hartree,
         cube_file_name,
         cube_content,
+        cube_blob_id: None,
+        cube_size_bytes: None,
         vibration_output_text: Some(stdout_str),
         summary: format!("ORCA ({header}) 优化、频率与 Cube 计算完成"),
     })

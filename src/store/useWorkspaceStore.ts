@@ -13,12 +13,20 @@ import {
 import {
   buildPresetGraph,
   deduceUniverseSandboxReaction,
+  DEFAULT_SANDBOX_CONDITIONS,
   QUICK_SUBSTANCE_PRESETS,
+  type CompetingPathwayNote,
+  type SandboxReactionConditions,
+  type Stage2VerificationReport,
 } from '../kernel/universalReactionSandbox';
+import { runStage2ReactionVerification } from '../kernel/stage2Verification';
+import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
+import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
 export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 import { create } from 'zustand';
 import {
+  balanceReactionEquation,
   exportV2000Molfile,
   extractSmartSvgMetadata,
   extractSmartPngLocal,
@@ -48,6 +56,7 @@ import {
   type ReactionPredictionResult,
 } from '../kernel/kernelBridge';
 import { analyzeGraphLocal, cloneGraph, computeSummary } from '../kernel/localKernel';
+import type { RetrosynthesisDisconnection } from '../kernel/retrosynthesisEngine';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
 import type {
   BondStereo,
@@ -112,6 +121,7 @@ export interface PersistedAiConfig {
 }
 
 export type EditorTool =
+  | 'select'
   | 'bond'
   | 'arrow2'
   | 'arrow1'
@@ -622,6 +632,7 @@ function buildTeachingRouteDoc(): CanvasDocument {
 export interface WorkspaceState {
   doc: CanvasDocument;
   activeNodeId: string;
+  selectedNodeIds: string[];
   editingNodeId: string | null; // null = 无限画布总览；非 null = 共享 2D 分子编辑态
   undoStack: CanvasDocument[];
   redoStack: CanvasDocument[];
@@ -678,6 +689,7 @@ export interface WorkspaceState {
   showSandboxModal: boolean;
   showQuantumModal: boolean;
   showPeriodicModal: boolean;
+  showRetroModal: boolean;
   orbitalOverlay3D: OrbitalOverlay3D;
   activeTrajectory: ActiveTrajectoryState | null;
   is3DLoading: boolean;
@@ -702,9 +714,14 @@ export interface WorkspaceState {
   setObabelCustomPath: (p: string) => void;
   setAiConfig: (cfg: PersistedAiConfig) => void;
   selectNode: (nodeId: string) => void;
+  setSelectedNodeIds: (ids: string[]) => void;
+  toggleNodeSelection: (nodeId: string, additive?: boolean) => void;
   openNodeEditor: (nodeId: string, preserveDraftArrows?: boolean) => void;
   closeNodeEditor: () => void;
   moveNode: (nodeId: string, x: number, y: number) => void;
+  moveNodesBatch: (moves: Array<{ nodeId: string; x: number; y: number }>) => void;
+  duplicateNodes: (nodeIds: string[]) => void;
+  deleteNodesBatch: (nodeIds: string[]) => Promise<void>;
   addBlankNode: (x?: number, y?: number, title?: string) => void;
   addPresetSubstanceNode: (opts: {
     title: string;
@@ -717,12 +734,28 @@ export interface WorkspaceState {
   autoLayoutCanvas: () => AutoLayoutResult;
   addReactantToEdge: (edgeId: string, nodeId: string) => Promise<void>;
   removeReactantFromEdge: (edgeId: string, nodeId: string) => Promise<void>;
-  deduceSandboxReactionOnCanvas: (nodeIds: string[]) => Promise<{
+  sandboxConditions: SandboxReactionConditions;
+  setSandboxConditions: (patch: Partial<SandboxReactionConditions>) => void;
+  lastSandboxReport: {
+    title: string;
+    summary: string;
+    safetyWarning?: string;
+    conditionsUsed?: SandboxReactionConditions;
+    competingPathways?: CompetingPathwayNote[];
+    stage2Report?: Stage2VerificationReport;
+    isStage2Running?: boolean;
+  } | null;
+  clearLastSandboxReport: () => void;
+  deduceSandboxReactionOnCanvas: (
+    nodeIds: string[],
+    overrideConditions?: Partial<SandboxReactionConditions>
+  ) => Promise<{
     matched: boolean;
     title: string;
     summary: string;
     atlasId?: string;
     safetyWarning?: string;
+    competingPathways?: CompetingPathwayNote[];
   }>;
   playEdge3DTrajectory: (edgeId: string) => Promise<void>;
   clearCanvas: () => void;
@@ -733,6 +766,16 @@ export interface WorkspaceState {
   insertTemplateSmiles: (name: string, smiles: string, note?: string) => Promise<void>;
   updateEdgeYield: (edgeId: string, yieldPercent: number) => Promise<void>;
   updateEdgeReactantMass: (edgeId: string, nodeId: string, massG: number) => Promise<void>;
+  updateEdgeStoichEntry: (
+    edgeId: string,
+    side: 'reactants' | 'products',
+    nodeId: string,
+    patch: { coeff?: number; equiv?: number; mass_g?: number; is_limiting?: boolean }
+  ) => Promise<void>;
+  reorderEdgeEntries: (edgeId: string, side: 'reactants' | 'products', fromIdx: number, toIdx: number) => void;
+  reorderEdges: (fromIdx: number, toIdx: number) => void;
+  autoBalanceEdge: (edgeId: string) => Promise<{ balanced: boolean; message: string }>;
+  autoMapEdgeAtoms: (edgeId: string) => { mappedCount: number };
   updateEdgeReagents: (edgeId: string, text: string) => void;
 
   // 2D 编辑动作（针对当前 activeNodeId）
@@ -777,6 +820,8 @@ export interface WorkspaceState {
   setShowSandboxModal: (open: boolean) => void;
   setShowQuantumModal: (open: boolean) => void;
   setShowPeriodicModal: (open: boolean) => void;
+  setShowRetroModal: (open: boolean) => void;
+  applyRetrosynthesisToCanvas: (targetNodeId: string, route: RetrosynthesisDisconnection, direction: 'retro' | 'forward') => Promise<void>;
   setOrbitalOverlay3D: (mode: OrbitalOverlay3D) => void;
   setActiveTrajectory: (traj: ActiveTrajectoryState | null) => void;
   hydratePersistedConfig: () => Promise<void>;
@@ -829,6 +874,7 @@ let latestAnalysisJobId = 0;
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   doc: initialDoc,
   activeNodeId: '',
+  selectedNodeIds: [],
   editingNodeId: null,
   undoStack: [],
   redoStack: [],
@@ -861,6 +907,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showSandboxModal: false,
   showQuantumModal: false,
   showPeriodicModal: false,
+  showRetroModal: false,
+  sandboxConditions: { ...DEFAULT_SANDBOX_CONDITIONS },
+  lastSandboxReport: null,
   orbitalOverlay3D: 'none',
   activeTrajectory: null,
   commandPaletteOpen: false,
@@ -907,9 +956,42 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setAiConfig: (cfg) => { set({ aiConfig: cfg }); void get().persistCurrentConfig(); },
 
   selectNode: (nodeId) => {
-    if (get().activeNodeId === nodeId) return;
-    set({ activeNodeId: nodeId, draftArrows: [], mechanismError: null, highlightedAtomIds: [] });
-    void get().refreshActive3D();
+    const cur = get();
+    if (cur.activeNodeId === nodeId && cur.selectedNodeIds.length === 1 && cur.selectedNodeIds[0] === nodeId) return;
+    set({
+      activeNodeId: nodeId,
+      selectedNodeIds: nodeId ? [nodeId] : [],
+      draftArrows: [],
+      mechanismError: null,
+      highlightedAtomIds: [],
+    });
+    if (cur.activeNodeId !== nodeId && nodeId) {
+      void get().refreshActive3D();
+    }
+  },
+
+  setSelectedNodeIds: (ids) => {
+    const unique = Array.from(new Set(ids));
+    const cur = get();
+    const nextActive = unique.length > 0 ? (unique.includes(cur.activeNodeId) ? cur.activeNodeId : unique[0]) : cur.activeNodeId;
+    set({ selectedNodeIds: unique, activeNodeId: nextActive });
+    if (nextActive && nextActive !== cur.activeNodeId) {
+      void get().refreshActive3D();
+    }
+  },
+
+  toggleNodeSelection: (nodeId, additive = true) => {
+    const cur = get();
+    if (!additive) {
+      get().selectNode(nodeId);
+      return;
+    }
+    const exists = cur.selectedNodeIds.includes(nodeId);
+    const next = exists
+      ? cur.selectedNodeIds.filter((id) => id !== nodeId)
+      : [...cur.selectedNodeIds, nodeId];
+    const nextActive = next.length > 0 ? (next.includes(cur.activeNodeId) ? cur.activeNodeId : next[0]) : cur.activeNodeId;
+    set({ selectedNodeIds: next, activeNodeId: nextActive });
   },
 
   openNodeEditor: (nodeId, preserveDraftArrows = false) => {
@@ -943,6 +1025,83 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         nodes: s.doc.nodes.map((n) => (n.id === nodeId ? { ...n, x, y } : n)),
       },
     }));
+  },
+
+  moveNodesBatch: (moves) => {
+    const moveMap = new Map(moves.map((m) => [m.nodeId, m]));
+    set((s) => ({
+      doc: {
+        ...s.doc,
+        nodes: s.doc.nodes.map((n) => {
+          const mv = moveMap.get(n.id);
+          return mv ? { ...n, x: mv.x, y: mv.y } : n;
+        }),
+      },
+    }));
+  },
+
+  duplicateNodes: (nodeIds) => {
+    const { doc, undoStack } = get();
+    const idSet = new Set(nodeIds);
+    const targets = doc.nodes.filter((n) => idSet.has(n.id));
+    if (targets.length === 0) return;
+    const nextUndo = [...undoStack.slice(-29), doc];
+    const now = Date.now();
+    const clones: CanvasNode[] = targets.map((n, idx) => {
+      const nid = `node-${now}-${idx}`;
+      const g = cloneGraph(n.graph);
+      g.id = nid;
+      return {
+        ...n,
+        id: nid,
+        title: `${n.title} (副本)`,
+        x: n.x + 36,
+        y: n.y + 36,
+        graph: g,
+      };
+    });
+    const cloneIds = clones.map((c) => c.id);
+    set({
+      doc: { ...doc, nodes: [...doc.nodes, ...clones] },
+      undoStack: nextUndo,
+      redoStack: [],
+      selectedNodeIds: cloneIds,
+      activeNodeId: cloneIds[0] ?? get().activeNodeId,
+      statusMessage: `已复制 ${clones.length} 个分子卡片`,
+    });
+  },
+
+  deleteNodesBatch: async (nodeIds) => {
+    const { doc, undoStack, activeNodeId, editingNodeId } = get();
+    const idSet = new Set(nodeIds);
+    if (idSet.size === 0) return;
+    const nextUndo = [...undoStack.slice(-29), doc];
+    const remainingNodes = doc.nodes.filter((n) => !idSet.has(n.id));
+    const remainingEdges = doc.edges
+      .map((e) => ({
+        ...e,
+        reactants: e.reactants.filter((r) => !idSet.has(r.node_id)),
+        products: e.products.filter((p) => !idSet.has(p.node_id)),
+      }))
+      .filter((e) => e.reactants.length > 0 && e.products.length > 0);
+    const recomputed = await recomputeCanvasDag({
+      ...doc,
+      nodes: remainingNodes,
+      edges: remainingEdges,
+    });
+    const nextActive = idSet.has(activeNodeId) ? recomputed.nodes[0]?.id ?? '' : activeNodeId;
+    set({
+      doc: recomputed,
+      undoStack: nextUndo,
+      redoStack: [],
+      activeNodeId: nextActive,
+      selectedNodeIds: nextActive ? [nextActive] : [],
+      editingNodeId: editingNodeId && idSet.has(editingNodeId) ? null : editingNodeId,
+      statusMessage: `已删除 ${idSet.size} 个分子节点`,
+    });
+    if (nextActive && nextActive !== activeNodeId) {
+      void get().refreshActive3D();
+    }
   },
 
   addBlankNode: (x, y, title) => {
@@ -1109,20 +1268,46 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }));
   },
 
-  deduceSandboxReactionOnCanvas: async (nodeIds) => {
-    const { doc } = get();
+  setSandboxConditions: (patch) =>
+    set((s) => ({
+      sandboxConditions: {
+        ...s.sandboxConditions,
+        ...patch,
+      },
+    })),
+
+  clearLastSandboxReport: () => set({ lastSandboxReport: null }),
+
+  deduceSandboxReactionOnCanvas: async (nodeIds, overrideConditions) => {
+    const state = get();
+    const { doc, sandboxConditions } = state;
+    const mergedCond: SandboxReactionConditions = {
+      ...sandboxConditions,
+      ...(overrideConditions || {}),
+    };
     const selectedNodes = nodeIds
       .map((id) => doc.nodes.find((n) => n.id === id))
       .filter((n): n is CanvasNode => Boolean(n));
-    const res = deduceUniverseSandboxReaction(selectedNodes);
+    const res = deduceUniverseSandboxReaction(selectedNodes, mergedCond);
     if (!res.matched || res.newNodes.length === 0) {
-      set({ statusMessage: res.safetyWarning ? `⚠️ ${res.safetyWarning}` : res.summary });
+      set({
+        statusMessage: res.safetyWarning ? `⚠️ ${res.safetyWarning}` : res.summary,
+        lastSandboxReport: {
+          title: res.title,
+          summary: res.summary,
+          safetyWarning: res.safetyWarning,
+          conditionsUsed: res.conditionsUsed ?? mergedCond,
+          competingPathways: res.competingPathways,
+          isStage2Running: false,
+        },
+      });
       return {
         matched: false,
         title: res.title,
         summary: res.summary,
         atlasId: res.atlasId,
         safetyWarning: res.safetyWarning,
+        competingPathways: res.competingPathways,
       };
     }
 
@@ -1156,8 +1341,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         .filter(Boolean)
         .map((nid, rIdx) => ({
           node_id: nid,
-          coeff: 1,
-          equiv: rIdx === 0 ? 1 : 1.1,
+          coeff: eb.reactantCoeffs?.[rIdx] ?? 1,
+          equiv: eb.reactantEquivs?.[rIdx] ?? (rIdx === 0 ? 1 : 1.1),
           mass_g: rIdx === 0 ? 5.0 : null,
           moles_mmol: 0,
           is_limiting: rIdx === 0,
@@ -1165,9 +1350,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       products: eb.productRefs
         .map(resolveRef)
         .filter(Boolean)
-        .map((nid) => ({
+        .map((nid, pIdx) => ({
           node_id: nid,
-          coeff: 1,
+          coeff: eb.productCoeffs?.[pIdx] ?? 1,
           equiv: 1,
           mass_g: null,
           moles_mmol: 0,
@@ -1190,11 +1375,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const recomputed = await recomputeCanvasDag(nextDoc);
 
     const lastCreatedId = createdNodes[createdNodes.length - 1]?.id ?? doc.nodes[0]?.id ?? '';
+    const shouldRunStage2 = mergedCond.enableStage2Verify !== false;
     set((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
       redoStack: [],
       doc: recomputed,
       activeNodeId: lastCreatedId,
+      lastSandboxReport: {
+        title: res.title,
+        summary: res.summary,
+        safetyWarning: res.safetyWarning,
+        conditionsUsed: res.conditionsUsed ?? mergedCond,
+        competingPathways: res.competingPathways,
+        isStage2Running: shouldRunStage2,
+      },
       statusMessage: res.safetyWarning
         ? `⚠️ ${res.title}：${res.safetyWarning}`
         : `沙盒推演完成：${res.title}`,
@@ -1206,12 +1400,39 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       void get().playEdge3DTrajectory(createdEdges[createdEdges.length - 1].id);
     }
 
+    // 默认可选的二阶段校验：异步执行 ReactionT5 交叉校验 + GFN2-xTB ΔG 热力学筛选（浏览器环境透明回退 L1 估算）
+    if (shouldRunStage2) {
+      void runStage2ReactionVerification(selectedNodes, res.newNodes, mergedCond, {
+        enableReactionT5: true,
+        enableXtbThermo: true,
+        reactionModelEnabled: state.reactionModelEnabled,
+        reactionModelInstalled: Boolean(state.reactionModelStatus?.installed),
+        reactionModelDir: state.reactionModelDir || undefined,
+        pythonCustomPath: state.pythonCustomPath || undefined,
+        xtbAvailable: Boolean(state.capabilities?.xtb?.available),
+        xtbCustomPath: state.xtbCustomPath || undefined,
+      }).then((stage2Report) => {
+        set((s) => ({
+          lastSandboxReport: s.lastSandboxReport
+            ? { ...s.lastSandboxReport, stage2Report, isStage2Running: false }
+            : null,
+        }));
+      }).catch(() => {
+        set((s) => ({
+          lastSandboxReport: s.lastSandboxReport
+            ? { ...s.lastSandboxReport, isStage2Running: false }
+            : null,
+        }));
+      });
+    }
+
     return {
       matched: true,
       title: res.title,
       summary: res.summary,
       atlasId: res.atlasId,
       safetyWarning: res.safetyWarning,
+      competingPathways: res.competingPathways,
     };
   },
 
@@ -1503,6 +1724,163 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       doc: recomputed,
       statusMessage: `已更新起始投料为 ${safeMass} g，下游所有步骤已毫秒级联重算`,
     });
+  },
+
+  updateEdgeStoichEntry: async (edgeId, side, nodeId, patch) => {
+    const { doc } = get();
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      edges: doc.edges.map((e) => {
+        if (e.id !== edgeId) return e;
+        const limEntry = e.reactants.find((r) => r.is_limiting) ?? e.reactants[0];
+        const limCoeff = Math.max(1e-6, limEntry?.coeff || 1);
+        if (side === 'reactants') {
+          const nextReactants = e.reactants.map((r) => {
+            if (patch.is_limiting) {
+              if (r.node_id === nodeId) {
+                return { ...r, is_limiting: true, equiv: 1.0 };
+              }
+              return { ...r, is_limiting: false };
+            }
+            if (r.node_id !== nodeId) return r;
+            const nextCoeff = patch.coeff !== undefined ? Math.max(0.01, patch.coeff) : r.coeff;
+            const nextEquiv =
+              patch.equiv !== undefined
+                ? Math.max(0.001, patch.equiv)
+                : patch.coeff !== undefined && !r.is_limiting
+                  ? Math.round((nextCoeff / limCoeff) * 1000) / 1000
+                  : r.equiv;
+            const nextMass = patch.mass_g !== undefined ? Math.max(0.0001, patch.mass_g) : r.mass_g;
+            return { ...r, coeff: nextCoeff, equiv: nextEquiv, mass_g: nextMass };
+          });
+          return { ...e, reactants: nextReactants };
+        }
+        const nextProducts = e.products.map((p) =>
+          p.node_id === nodeId
+            ? {
+                ...p,
+                coeff: patch.coeff !== undefined ? Math.max(0.01, patch.coeff) : p.coeff,
+              }
+            : p
+        );
+        return { ...e, products: nextProducts };
+      }),
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set({
+      doc: recomputed,
+      statusMessage: '已更新反应化学计量比并实时级联重算投料与理论产量',
+    });
+  },
+
+  reorderEdgeEntries: (edgeId, side, fromIdx, toIdx) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
+    set((s) => ({
+      doc: {
+        ...s.doc,
+        edges: s.doc.edges.map((e) => {
+          if (e.id !== edgeId) return e;
+          const list = [...e[side]];
+          if (fromIdx >= list.length || toIdx >= list.length) return e;
+          const [item] = list.splice(fromIdx, 1);
+          list.splice(toIdx, 0, item);
+          return { ...e, [side]: list };
+        }),
+      },
+      statusMessage: `已调整${side === 'reactants' ? '反应物' : '产物'}显示顺序`,
+    }));
+  },
+
+  reorderEdges: (fromIdx, toIdx) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
+    set((s) => {
+      const nextEdges = [...s.doc.edges];
+      if (fromIdx >= nextEdges.length || toIdx >= nextEdges.length) return s;
+      const [moved] = nextEdges.splice(fromIdx, 1);
+      nextEdges.splice(toIdx, 0, moved);
+      return {
+        doc: { ...s.doc, edges: nextEdges },
+        statusMessage: '已调整反应步骤排列顺序',
+      };
+    });
+  },
+
+  autoBalanceEdge: async (edgeId) => {
+    const { doc } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return { balanced: false, message: '未找到反应边' };
+    const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+    const rGraphs = edge.reactants
+      .map((r) => nodeMap.get(r.node_id)?.graph)
+      .filter((g): g is ChemGraph => Boolean(g));
+    const pGraphs = edge.products
+      .map((p) => nodeMap.get(p.node_id)?.graph)
+      .filter((g): g is ChemGraph => Boolean(g));
+    if (rGraphs.length !== edge.reactants.length || pGraphs.length !== edge.products.length) {
+      return { balanced: false, message: '部分节点结构缺失' };
+    }
+    const res = balanceReactionEquation(rGraphs, pGraphs);
+    if (!res.balanced) {
+      set({ statusMessage: res.message });
+      return { balanced: false, message: res.message };
+    }
+    const limIdx = Math.max(0, edge.reactants.findIndex((r) => r.is_limiting));
+    const limCoeff = res.reactantCoeffs[limIdx] || 1;
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      edges: doc.edges.map((e) =>
+        e.id === edgeId
+          ? {
+              ...e,
+              reactants: e.reactants.map((r, i) => ({
+                ...r,
+                coeff: res.reactantCoeffs[i],
+                equiv: Math.round((res.reactantCoeffs[i] / limCoeff) * 1000) / 1000,
+              })),
+              products: e.products.map((p, i) => ({
+                ...p,
+                coeff: res.productCoeffs[i],
+              })),
+            }
+          : e
+      ),
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set({
+      doc: recomputed,
+      statusMessage: res.message,
+    });
+    return { balanced: true, message: res.message };
+  },
+
+  autoMapEdgeAtoms: (edgeId) => {
+    const { doc } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return { mappedCount: 0 };
+    const rNodes = edge.reactants
+      .map((r) => doc.nodes.find((n) => n.id === r.node_id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    const pNodes = edge.products
+      .map((p) => doc.nodes.find((n) => n.id === p.node_id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    if (rNodes.length === 0 || pNodes.length === 0) return { mappedCount: 0 };
+    const res = computeAtomAtomMapping(
+      rNodes.map((n) => n.graph),
+      pNodes.map((n) => n.graph)
+    );
+    const updatedMap = new Map<string, ChemGraph>();
+    rNodes.forEach((n, i) => updatedMap.set(n.id, res.reactantGraphs[i]));
+    pNodes.forEach((n, i) => updatedMap.set(n.id, res.productGraphs[i]));
+    set((st) => ({
+      undoStack: [...st.undoStack.slice(-29), st.doc],
+      redoStack: [],
+      doc: {
+        ...st.doc,
+        nodes: st.doc.nodes.map((n) => (updatedMap.has(n.id) ? { ...n, graph: updatedMap.get(n.id)! } : n)),
+      },
+      statusMessage: `已完成反应原子-原子映射 (AAM)：共映射 ${res.mappedCount} 对重原子`,
+    }));
+    return { mappedCount: res.mappedCount };
   },
 
   updateEdgeReagents: (edgeId, text) => {
@@ -1798,6 +2176,89 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setShowSandboxModal: (open) => set({ showSandboxModal: open }),
   setShowQuantumModal: (open) => set({ showQuantumModal: open }),
   setShowPeriodicModal: (open) => set({ showPeriodicModal: open }),
+  setShowRetroModal: (open) => set({ showRetroModal: open }),
+  applyRetrosynthesisToCanvas: async (targetNodeId, route, direction) => {
+    const { doc, undoStack } = get();
+    const targetNode = doc.nodes.find((n) => n.id === targetNodeId);
+    if (!targetNode) return;
+    const now = Date.now();
+    const createdNodes: CanvasNode[] = route.precursors.map((bp, idx) => {
+      const nid = `retro-${now}-${idx}`;
+      const g = cloneGraph(bp.graph);
+      g.id = nid;
+      const offsetX = direction === 'retro' ? 420 : -420;
+      const offsetY = (idx - (route.precursors.length - 1) / 2) * 280;
+      return {
+        id: nid,
+        title: bp.title,
+        x: Math.round(targetNode.x + offsetX),
+        y: Math.round(targetNode.y + offsetY),
+        notes: `${route.nameZh} (${route.reagents})`,
+        graph: g,
+      };
+    });
+    const newEdge: ReactionEdge =
+      direction === 'retro'
+        ? {
+            id: `edge-retro-${now}`,
+            reactants: [{ node_id: targetNode.id, coeff: 1, equiv: 1, mass_g: 1.0, moles_mmol: 5, is_limiting: true }],
+            products: createdNodes.map((n) => ({
+              node_id: n.id,
+              coeff: 1,
+              equiv: 1,
+              mass_g: null,
+              moles_mmol: 5,
+              is_limiting: false,
+            })),
+            yield_percent: route.estimatedYield,
+            reagents_text: route.reagents,
+            step_label: route.nameZh,
+            arrow_kind: 'retrosynthesis',
+            mechanism_arrows: [],
+          }
+        : {
+            id: `edge-fwd-${now}`,
+            reactants: createdNodes.map((n, idx) => ({
+              node_id: n.id,
+              coeff: 1,
+              equiv: idx === 0 ? 1.0 : 1.1,
+              mass_g: idx === 0 ? 1.0 : null,
+              moles_mmol: 5,
+              is_limiting: idx === 0,
+            })),
+            products: [
+              {
+                node_id: targetNode.id,
+                coeff: 1,
+                equiv: 1,
+                mass_g: null,
+                moles_mmol: 5,
+                is_limiting: false,
+              },
+            ],
+            yield_percent: route.estimatedYield,
+            reagents_text: route.reagents,
+            step_label: route.nameZh,
+            arrow_kind: 'forward',
+            mechanism_arrows: [],
+          };
+    const nextRaw: CanvasDocument = {
+      ...doc,
+      nodes: [...doc.nodes, ...createdNodes],
+      edges: [...doc.edges, newEdge],
+    };
+    const recomputed = await recomputeCanvasDag(nextRaw);
+    const positionedDoc: CanvasDocument = {
+      ...recomputed,
+      nodes: applyAutoLayoutToNodes(recomputed),
+    };
+    set({
+      doc: positionedDoc,
+      undoStack: [...undoStack.slice(-29), doc],
+      redoStack: [],
+      statusMessage: `已铺开「${route.nameZh}」(${direction === 'retro' ? '逆合成 ⇒' : '正向合成 →'})，原子经济性 ${route.atomEconomyPct}%`,
+    });
+  },
   setOrbitalOverlay3D: (mode) => set({ orbitalOverlay3D: mode }),
   setActiveTrajectory: (traj) => set((s) => ({
     activeTrajectory: traj,
@@ -2425,6 +2886,53 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         set({ statusMessage: `「${fileName}」不含 Carbene 元数据` });
       }
       return;
+    }
+
+    // 2b. ChemDraw .cdxml 无损导入（多分子 + 反应箭头步骤）
+    if (lower === 'cdxml' || text.includes('<CDXML')) {
+      const parsed = importCdxmlToCanvasNodes(text);
+      if (parsed.nodes.length > 0) {
+        const curDoc = get().doc;
+        const stamp = Date.now();
+        const newEdges: ReactionEdge[] = parsed.reactions.map((rxn, idx) => ({
+          id: `cdxml-edge-${stamp}-${idx}`,
+          reactants: rxn.reactantIndices.map((ni, rIdx) => ({
+            node_id: parsed.nodes[ni].id,
+            coeff: 1,
+            equiv: rIdx === 0 ? 1 : 1.1,
+            mass_g: rIdx === 0 ? 1.0 : null,
+            moles_mmol: 0,
+            is_limiting: rIdx === 0,
+          })),
+          products: rxn.productIndices.map((ni) => ({
+            node_id: parsed.nodes[ni].id,
+            coeff: 1,
+            equiv: 1,
+            mass_g: null,
+            moles_mmol: 0,
+            is_limiting: false,
+          })),
+          yield_percent: rxn.yieldPercent,
+          reagents_text: rxn.reagentsText,
+          mechanism_arrows: [],
+        }));
+        const mergedDoc: CanvasDocument = {
+          ...curDoc,
+          nodes: [...curDoc.nodes, ...parsed.nodes],
+          edges: [...curDoc.edges, ...newEdges],
+        };
+        mergedDoc.nodes = applyAutoLayoutToNodes(mergedDoc);
+        const recomputed = await recomputeCanvasDag(mergedDoc);
+        set((st) => ({
+          undoStack: [...st.undoStack.slice(-29), st.doc],
+          redoStack: [],
+          doc: recomputed,
+          activeNodeId: parsed.nodes[0].id,
+          statusMessage: `已导入 ChemDraw CDXML「${fileName}」：${parsed.nodes.length} 个分子、${newEdges.length} 步反应`,
+        }));
+        void get().refreshActive3D();
+        return;
+      }
     }
 
     // 3. .chemdoc 项目文档

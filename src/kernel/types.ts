@@ -12,6 +12,21 @@ export interface ValenceDiag {
   message: string;
 }
 
+export type EnhancedStereoKind = 'ABS' | 'OR' | 'AND';
+
+export interface EnhancedStereoTag {
+  kind: EnhancedStereoKind;
+  group_id: number;
+}
+
+export interface PolymerSGroup {
+  id: string;
+  kind: 'SRU' | 'SUP' | 'MUL' | 'GEN';
+  label: string;
+  atom_ids: number[];
+  repeat_pattern?: string;
+}
+
 export interface AtomNode {
   id: number;
   atomic_num: number;
@@ -21,6 +36,14 @@ export interface AtomNode {
   implicit_h: number;
   pos_2d: [number, number];
   pos_3d: [number, number, number] | null;
+  /** 反应原子-原子映射编号 (:1, :2, ...) */
+  atom_map_num?: number;
+  /** 马库什 R-group 标签 (如 R1, R2) */
+  r_group_label?: string;
+  /** 折叠态化学超原子缩写标签 (如 Boc, Ph, OTf, CO2Me) */
+  superatom_label?: string;
+  /** 增强立体化学基团标注 (ABS / OR1 / AND1) */
+  enhanced_stereo?: EnhancedStereoTag;
 }
 
 export interface BondEdge {
@@ -41,12 +64,90 @@ export interface AtomOverlayCache {
   diagnostics: ValenceDiag[];
 }
 
+export type TetrahedralParity = 'Clockwise' | 'CounterClockwise' | 'Racemic' | 'Unspecified';
+export type DoubleBondConfig = 'Cis' | 'Trans' | 'Either' | 'Unspecified';
+export type AxialConfig = 'Ra' | 'Sa' | 'Unspecified';
+export type StereoTransitionKind = 'Retained' | 'Inverted' | 'Racemized' | 'DoubleBondCleared';
+export type MultiCenterKind = 'Hapticity' | 'ThreeCenterTwoElectron' | 'Agostic';
+
+export interface ChiralCenterConstraint {
+  atom_id: number;
+  parity: TetrahedralParity;
+  neighbor_ids: number[];
+}
+
+export interface DoubleBondStereoConstraint {
+  bond_id: number;
+  config: DoubleBondConfig;
+  ref_from: number;
+  ref_to: number;
+}
+
+export interface AxialStereoConstraint {
+  axis_atoms: [number, number];
+  config: AxialConfig;
+}
+
+export interface StereoLayer {
+  chiral_centers: ChiralCenterConstraint[];
+  double_bonds: DoubleBondStereoConstraint[];
+  axial_centers: AxialStereoConstraint[];
+}
+
+export interface StereoTransitionEvent {
+  target_id: number;
+  kind: StereoTransitionKind;
+  detail: string;
+}
+
+export interface DativeBond {
+  id: number;
+  donor_atom_id: number;
+  acceptor_atom_id: number;
+  donated_electrons: number;
+  label?: string | null;
+}
+
+export interface MultiCenterGroup {
+  id: number;
+  kind: MultiCenterKind;
+  center_atom_id: number;
+  ligand_atom_ids: number[];
+  hapticity: number;
+  donated_electrons: number;
+  label?: string | null;
+}
+
+export interface CoordinationLayer {
+  dative_bonds: DativeBond[];
+  multicenter_groups: MultiCenterGroup[];
+}
+
+export interface ElectronCountReport {
+  metal_atom_id: number;
+  symbol: string;
+  metal_valence_electrons: number;
+  covalent_x_electrons: number;
+  dative_l_electrons: number;
+  multicenter_electrons: number;
+  formal_charge_adjustment: number;
+  total_electrons: number;
+  satisfies_18e_rule: boolean;
+  summary: string;
+}
+
 export interface ChemGraph {
   id: string;
   revision: number;
   atoms: AtomNode[];
   bonds: BondEdge[];
   overlays: AtomOverlayCache;
+  /** 独立立体化学层（与 BE-matrix 电子层解耦） */
+  stereo?: StereoLayer;
+  /** 扩展配位与非经典多中心键层（不污染 BE-matrix 共价键级） */
+  coordination?: CoordinationLayer;
+  /** 聚合物重复单元 / 超原子 / 多重基团 S-Group 标注 */
+  sgroups?: PolymerSGroup[];
 }
 
 export type ElectronSource =
@@ -85,6 +186,7 @@ export interface MechanismResult {
   total_electrons_moved: number;
   bonds_broken: number;
   bonds_formed: number;
+  stereo_events?: StereoTransitionEvent[];
 }
 
 // ===== 里程碑 2：可计算无限合成画布 & 响应式当量 DAG =====

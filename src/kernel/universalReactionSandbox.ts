@@ -528,10 +528,58 @@ export interface SandboxNodeBlueprint {
   graph: ChemGraph;
 }
 
+export type SandboxSolvent =
+  | 'anhydrous_thf'
+  | 'neat'
+  | 'water'
+  | 'protic_alcohol'
+  | 'liquid_nh3';
+
+export interface SandboxReactionConditions {
+  /** 关键试剂相对底物的摩尔当量（默认 1.0） */
+  equiv: number;
+  /** 溶剂体系（默认 anhydrous_thf 无水 THF/乙醚） */
+  solvent: SandboxSolvent;
+  /** 反应温度 K（默认 298 K / 25 °C） */
+  tempK: number;
+  /** 是否自动执行二阶段校验（ReactionT5 + GFN2-xTB ΔG 筛选） */
+  enableStage2Verify?: boolean;
+}
+
+export const DEFAULT_SANDBOX_CONDITIONS: SandboxReactionConditions = {
+  equiv: 1.0,
+  solvent: 'anhydrous_thf',
+  tempK: 298,
+  enableStage2Verify: true,
+};
+
+export interface CompetingPathwayNote {
+  label: string;
+  severity: 'info' | 'warning' | 'danger';
+  estimatedShare: string;
+  mechanism: string;
+  sideProducts: string;
+}
+
+export interface Stage2VerificationReport {
+  engine: 'reactiont5' | 'xtb_delta_g' | 'hybrid' | 'local_thermo_est';
+  status: 'verified' | 'diverged' | 'unavailable' | 'skipped';
+  deltaGKjMol?: number | null;
+  deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est';
+  aiTopSmiles?: string | null;
+  aiConfidence?: number | null;
+  summary: string;
+  details: string[];
+}
+
 export interface SandboxEdgeBlueprint {
   /** 'existing:<nodeId>' 或 'new:<tempKey>' */
   reactantRefs: string[];
   productRefs: string[];
+  /** 可选化学计量系数与当量（与 reactantRefs / productRefs 一一对应） */
+  reactantCoeffs?: number[];
+  reactantEquivs?: number[];
+  productCoeffs?: number[];
   reagentsText: string;
   stepLabel: string;
   yieldPercent: number;
@@ -545,6 +593,9 @@ export interface SandboxDeductionResult {
   summary: string;
   atlasId?: string;
   safetyWarning?: string;
+  conditionsUsed?: SandboxReactionConditions;
+  competingPathways?: CompetingPathwayNote[];
+  stage2Report?: Stage2VerificationReport;
   newNodes: SandboxNodeBlueprint[];
   newEdges: SandboxEdgeBlueprint[];
 }
@@ -564,12 +615,23 @@ function hasAny(sig: string, kws: string[]): boolean {
  * 自动识别反应类型、校验安全冲突、生成显式中间体 [⋯] 与全部产物节点（含副产物），
  * 并关联教材级 2D 分步弯箭头/鱼钩图谱与 3D 动画！
  */
-export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): SandboxDeductionResult {
+export function deduceUniverseSandboxReaction(
+  selectedNodes: CanvasNode[],
+  rawConditions?: Partial<SandboxReactionConditions>
+): SandboxDeductionResult {
+  const cond: SandboxReactionConditions = {
+    equiv: Math.max(0.1, Number(rawConditions?.equiv ?? DEFAULT_SANDBOX_CONDITIONS.equiv) || 1.0),
+    solvent: rawConditions?.solvent ?? DEFAULT_SANDBOX_CONDITIONS.solvent,
+    tempK: Math.max(77, Math.min(2000, Math.round(rawConditions?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK))),
+    enableStage2Verify: rawConditions?.enableStage2Verify ?? DEFAULT_SANDBOX_CONDITIONS.enableStage2Verify,
+  };
+
   if (selectedNodes.length < 2) {
     return {
       matched: false,
       title: '请至少选中 2 种物质',
       summary: '按住 Shift 点击画布上的 2 张及以上物质卡片，即可自动推演它们混合后的反应过程与机理。',
+      conditionsUsed: cond,
       newNodes: [],
       newEdges: [],
     };
@@ -577,13 +639,143 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
 
   const combinedText = selectedNodes.map((n) => n.title).join(' + ');
   const conflicts = checkReagentCompatibility(combinedText);
-  const sigs = selectedNodes.map((n) => ({ node: n, sig: nodeSig(n) }));
+  const sigs = selectedNodes.map((n) => ({
+    node: n,
+    sig: nodeSig(n),
+    formula: computeSummary(n.graph).formula,
+  }));
 
   const findBy = (kws: string[]) => sigs.find((x) => hasAny(x.sig, kws))?.node ?? null;
+  const findByFormula = (formulas: string[]) =>
+    sigs.find((x) => formulas.includes(x.formula))?.node ?? null;
 
-  // 1. 氯仿 + 强碱 HO- -> [Cl3C-] -> :CCl2 + Cl- + H2O
-  const chcl3 = findBy(['chcl3', '氯仿', 'chloroform']);
-  const oh = findBy(['ho⁻', 'naoh', 'koh', '氢氧根', '氢氧化钠', 'oh-']);
+  // 辅助拓扑校验：是否存在真实 C=C 双键（避免被名称含“烯”但非目标烯烃的分子误触发）
+  const hasCCDoubleBond = (g: ChemGraph): boolean => {
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    return g.bonds.some(
+      (b) => b.order === 2 && amap.get(b.from)?.atomic_num === 6 && amap.get(b.to)?.atomic_num === 6
+    );
+  };
+
+  // 辅助拓扑校验：按酸性排序返回所有活泼羟基氧 (-COOH > 酚 Ar-OH > 醇 R-OH)
+  type AcidicOhSite = { atomId: number; kind: 'carboxylic' | 'phenolic' | 'alcohol'; rank: number };
+  const findAllAcidicOhSites = (g: ChemGraph): AcidicOhSite[] => {
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    const adj = new Map<number, Array<{ to: number; order: number }>>();
+    for (const a of g.atoms) adj.set(a.id, []);
+    for (const b of g.bonds) {
+      adj.get(b.from)?.push({ to: b.to, order: b.order });
+      adj.get(b.to)?.push({ to: b.from, order: b.order });
+    }
+    const sites: AcidicOhSite[] = [];
+    for (const a of g.atoms) {
+      if (a.atomic_num !== 8 || a.formal_charge !== 0) continue;
+      const nbs = adj.get(a.id) ?? [];
+      const hasExplicitH = nbs.some((e) => amap.get(e.to)?.atomic_num === 1);
+      const hasH = (a.implicit_h || 0) >= 1 || hasExplicitH;
+      if (!hasH) continue;
+      const cEdge = nbs.find((e) => e.order === 1 && amap.get(e.to)?.atomic_num === 6);
+      if (!cEdge) continue;
+      const cNbs = adj.get(cEdge.to) ?? [];
+      const isCarboxylic = cNbs.some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 8);
+      const isPhenolic = !isCarboxylic && cNbs.some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 6);
+      const kind = isCarboxylic ? 'carboxylic' : isPhenolic ? 'phenolic' : 'alcohol';
+      const rank = isCarboxylic ? 3 : isPhenolic ? 2 : 1;
+      sites.push({ atomId: a.id, kind, rank });
+    }
+    return sites.sort((a, b) => b.rank - a.rank);
+  };
+
+  // 辅助拓扑校验：检测芳环或 sp2 碳上的可还原脱卤位点 (Ar-Cl / Ar-Br / Ar-I)
+  type ArylHalideSite = { cId: number; xId: number; xZ: number; bondId: number; sym: string };
+  const findArylHalideSites = (g: ChemGraph): ArylHalideSite[] => {
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    const adj = new Map<number, Array<{ to: number; order: number; bondId: number }>>();
+    for (const a of g.atoms) adj.set(a.id, []);
+    for (const b of g.bonds) {
+      adj.get(b.from)?.push({ to: b.to, order: b.order, bondId: b.id });
+      adj.get(b.to)?.push({ to: b.from, order: b.order, bondId: b.id });
+    }
+    const halos: ArylHalideSite[] = [];
+    for (const b of g.bonds) {
+      if (b.order !== 1) continue;
+      const a1 = amap.get(b.from);
+      const a2 = amap.get(b.to);
+      if (!a1 || !a2) continue;
+      const pair =
+        a1.atomic_num === 6 && (a2.atomic_num === 17 || a2.atomic_num === 35 || a2.atomic_num === 53)
+          ? { c: a1, x: a2 }
+          : a2.atomic_num === 6 && (a1.atomic_num === 17 || a1.atomic_num === 35 || a1.atomic_num === 53)
+            ? { c: a2, x: a1 }
+            : null;
+      if (!pair) continue;
+      const cNbs = adj.get(pair.c.id) ?? [];
+      const isSp2Carbon = cNbs.some((e) => e.order >= 2 && amap.get(e.to)?.atomic_num === 6);
+      if (!isSp2Carbon) continue;
+      const sym = pair.x.atomic_num === 17 ? 'Cl' : pair.x.atomic_num === 35 ? 'Br' : 'I';
+      halos.push({ cId: pair.c.id, xId: pair.x.id, xZ: pair.x.atomic_num, bondId: b.id, sym });
+    }
+    return halos;
+  };
+
+  // 原位去质子化指定的一组 -OH 位点并在旁配对金属阳离子 M+
+  const deprotonateOhSites = (baseGraph: ChemGraph, targetIds: number[], metalZ: number, suffix: string): ChemGraph => {
+    const saltGraph: ChemGraph = JSON.parse(JSON.stringify(baseGraph)) as ChemGraph;
+    saltGraph.id = `sb-salt-${suffix}-${Date.now()}`;
+    saltGraph.revision += 1;
+    let nextAtomId = Math.max(0, ...saltGraph.atoms.map((a) => a.id)) + 1;
+    for (let idx = 0; idx < targetIds.length; idx++) {
+      const targetO = saltGraph.atoms.find((a) => a.id === targetIds[idx]);
+      if (!targetO) continue;
+      if ((targetO.implicit_h || 0) > 0) {
+        targetO.implicit_h -= 1;
+      } else {
+        const hBondIdx = saltGraph.bonds.findIndex((b) => {
+          const otherId = b.from === targetO.id ? b.to : b.to === targetO.id ? b.from : null;
+          return otherId !== null && saltGraph.atoms.find((a) => a.id === otherId)?.atomic_num === 1;
+        });
+        if (hBondIdx >= 0) {
+          const hb = saltGraph.bonds[hBondIdx];
+          const hId = hb.from === targetO.id ? hb.to : hb.from;
+          saltGraph.bonds.splice(hBondIdx, 1);
+          saltGraph.atoms = saltGraph.atoms.filter((a) => a.id !== hId);
+        }
+      }
+      targetO.formal_charge = -1;
+      targetO.lone_pairs = 3;
+      const dx = idx % 2 === 0 ? -48 : 48;
+      const dy = idx % 2 === 0 ? 0 : -24;
+      saltGraph.atoms.push({
+        id: nextAtomId++,
+        atomic_num: metalZ,
+        formal_charge: 1,
+        lone_pairs: 0,
+        radical_electrons: 0,
+        implicit_h: 0,
+        pos_2d: [targetO.pos_2d[0] + dx, targetO.pos_2d[1] + dy],
+        pos_3d: null,
+      });
+    }
+    return analyzeGraphLocal(saltGraph, false).graph;
+  };
+
+  // 原位执行一次芳环单电子还原脱卤 (Ar-X -> Ar-H)
+  const dehalogenateFirstSite = (baseGraph: ChemGraph, site: ArylHalideSite): ChemGraph => {
+    const g: ChemGraph = JSON.parse(JSON.stringify(baseGraph)) as ChemGraph;
+    g.id = `sb-dehalo-${Date.now()}`;
+    g.revision += 1;
+    g.bonds = g.bonds.filter((b) => b.id !== site.bondId);
+    g.atoms = g.atoms.filter((a) => a.id !== site.xId);
+    const cAtom = g.atoms.find((a) => a.id === site.cId);
+    if (cAtom) {
+      cAtom.implicit_h = (cAtom.implicit_h || 0) + 1;
+    }
+    return analyzeGraphLocal(g, false).graph;
+  };
+
+  // 1. 氯仿 + 强碱 HO- -> [Cl3C-] -> :CCl2 + Cl- + H2O（严格按分子式校验）
+  const chcl3 = findByFormula(['CHCl3']);
+  const oh = findByFormula(['HO', 'HNaO', 'HKO', 'HLiO']);
   if (chcl3 && oh) {
     const interGraph = buildPresetGraph(
       'sb-cl3c',
@@ -654,8 +846,8 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
   }
 
   // 2. 单线态 :CCl2 + 烯烃 -> 顺式协同环丙烷化
-  const ccl2 = findBy(['ccl2', '二氯卡宾']);
-  const alkene = findBy(['丁烯', 'butene', '烯', 'c4h8', 'c6h10']);
+  const ccl2 = findByFormula(['CCl2']);
+  const alkene = sigs.find((x) => x.formula !== 'CCl2' && x.formula !== 'CH2' && hasCCDoubleBond(x.node.graph) && (hasAny(x.sig, ['丁烯', 'butene', '烯', 'c4h8', 'c6h10']) || x.node.graph.atoms.length <= 10))?.node ?? null;
   if (ccl2 && alkene) {
     const prod = buildPresetGraph(
       'sb-cis-ccl2-cyc',
@@ -707,7 +899,7 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
   }
 
   // 3. 三线态 :CH2 + 烯烃 -> [1,3-双自由基] -> 顺式 + 反式环丙烷（Skell 假说）
-  const ch2 = findBy(['三线态', '亚甲基', 'ch2', 'triplet']);
+  const ch2 = findByFormula(['CH2']);
   if (ch2 && alkene) {
     const dirad = buildPresetGraph(
       'sb-dirad',
@@ -813,8 +1005,8 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
   }
 
   // 4. 无机：BF3 + NH3 -> F3B-NH3 路易斯酸碱加合物
-  const bf3 = findBy(['bf3', '三氟化硼']);
-  const nh3 = findBy(['nh3', '氨']);
+  const bf3 = findByFormula(['BF3']);
+  const nh3 = findByFormula(['H3N', 'NH3']);
   if (bf3 && nh3) {
     const adduct = buildPresetGraph(
       'sb-bf3-nh3',
@@ -863,7 +1055,7 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
 
   // 5. 无机配合物：[Co(NH3)5Cl]2+ + H2O -> [Co(NH3)5]3+ -> [Co(NH3)5(H2O)]3+ + Cl-
   const coCl = findBy(['co(nh3)5cl', '氯五氨合钴']);
-  const h2o = findBy(['h2o', '水']);
+  const h2o = findByFormula(['H2O']);
   if (coCl && h2o) {
     const inter5 = buildPresetGraph(
       'sb-co5',
@@ -958,8 +1150,8 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
   }
 
   // 6. 无机沉淀：AgNO3 + NaCl / HCl -> AgCl↓ + NaNO3
-  const agno3 = findBy(['agno3', '硝酸银']);
-  const clSource = findBy(['nacl', '氯化钠', 'hcl', '盐酸']);
+  const agno3 = findByFormula(['AgNO3']);
+  const clSource = findByFormula(['ClNa', 'NaCl', 'ClH', 'HCl', 'Cl', 'ClK', 'KCl']);
   if (agno3 && clSource) {
     const agcl = buildPresetGraph(
       'sb-agcl',
@@ -997,8 +1189,8 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
   }
 
   // 7. 无机产气：HCl + NaHCO3 -> NaCl + H2O + CO2↑
-  const hcl = findBy(['hcl', '氯化氢', '盐酸']);
-  const nahco3 = findBy(['nahco3', '碳酸氢钠']);
+  const hcl = findByFormula(['ClH', 'HCl']);
+  const nahco3 = findByFormula(['CHNaO3']);
   if (hcl && nahco3) {
     const co2 = buildPresetGraph(
       'sb-co2',
@@ -1071,9 +1263,13 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
     };
   }
 
-  // 9. 活泼金属遇水：Na + H2O -> NaOH + 1/2 H2↑（伴安全预警）
-  const na = sigs.find((x) => x.sig.includes('金属钠') || computeSummary(x.node.graph).formula === 'Na')?.node ?? null;
-  if (na && h2o) {
+  // 9. 活泼金属遇纯水（严格 H2O）：2 Na + 2 H2O -> 2 NaOH (Na+ OH- 离子对) + H2↑
+  const alkaliMetal = findByFormula(['Na', 'K', 'Li']);
+  if (alkaliMetal && h2o) {
+    const metalAtom = alkaliMetal.graph.atoms[0];
+    const metalZ = metalAtom?.atomic_num ?? 11;
+    const metalSym = metalZ === 19 ? 'K' : metalZ === 3 ? 'Li' : 'Na';
+    const metalName = metalZ === 19 ? '钾' : metalZ === 3 ? '锂' : '钠';
     const h2 = buildPresetGraph(
       'sb-h2',
       [
@@ -1083,21 +1279,30 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
       [{ id: 1, from: 1, to: 2, order: 1 }],
       true
     );
-    const ohP = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_oh')!;
+    // 真实离子对结构 [M+] + [OH-]（完整包含金属阳离子，保证分子式与 3D 结构准确）
+    const mohGraph = buildPresetGraph(
+      `sb-${metalSym.toLowerCase()}oh`,
+      [
+        { id: 1, z: metalZ, x: 215, y: 190, formal_charge: 1, implicit_h: 0, lone_pairs: 0 },
+        { id: 2, z: 8, x: 295, y: 190, formal_charge: -1, implicit_h: 1, lone_pairs: 3 },
+      ],
+      [],
+      true
+    );
     return {
       matched: true,
-      title: '金属钠遇水剧烈单电子氧化还原（2 Na + 2 H₂O → 2 NaOH + H₂↑）',
-      summary: 'Na 的 3s¹ 单电子迅速还原水分子中的 H⁺，剧烈放热并释放易燃 H₂ 气体！',
-      safetyWarning: '高危剧烈放热反应：金属钠遇水可能引燃释放出的氢气并发生飞溅爆炸！',
+      title: `金属${metalName}遇水剧烈单电子氧化还原（2 ${metalSym} + 2 H₂O → 2 ${metalSym}OH + H₂↑）`,
+      summary: `${metalSym} 的外层单电子迅速还原水分子中的 H⁺，生成 ${metalSym}⁺ OH⁻ 强碱离子对并剧烈释放易燃 H₂ 气体！`,
+      safetyWarning: `高危剧烈放热反应：金属${metalName}遇水可能引燃释放出的氢气并发生飞溅爆炸！`,
       atlasId: 'inorg_redox_set',
       newNodes: [
-        { tempKey: 'prod_naoh', title: '氢氧化钠 (NaOH)', notes: '强碱性溶液', graph: buildPresetGraph('sb-naoh', ohP.atoms, ohP.bonds, true) },
+        { tempKey: 'prod_moh', title: `氢氧化${metalName} (${metalSym}OH)`, notes: `${metalSym}⁺ / OH⁻ 强碱离子对`, graph: mohGraph },
         { tempKey: 'prod_h2', title: '氢气 (H₂↑)', spinLabel: '易燃气体', notes: '单电子还原产氢', graph: h2 },
       ],
       newEdges: [
         {
-          reactantRefs: [`existing:${na.id}`, `existing:${h2o.id}`],
-          productRefs: ['new:prod_naoh', 'new:prod_h2'],
+          reactantRefs: [`existing:${alkaliMetal.id}`, `existing:${h2o.id}`],
+          productRefs: ['new:prod_moh', 'new:prod_h2'],
           reagentsText: '剧烈放热 SET',
           stepLabel: '单电子放氢',
           yieldPercent: 99,
@@ -1106,6 +1311,304 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
         },
       ],
     };
+  }
+
+  // 9b. 活泼金属 (Na/K/Li) + 含活泼质子或芳基卤代位点的有机底物（如 3,6-二氯水杨酸）
+  //     完整支持：当量比 (1 equiv 一盐 vs ≥2 equiv 二盐) + 溶剂 (无水THF/无溶剂钝化/水相/醇/液氨) + 温度 + 芳环还原脱氯竞争分支
+  if (alkaliMetal) {
+    const organicCand = sigs
+      .filter((x) => x.node.id !== alkaliMetal.id && x.formula !== 'H2O')
+      .map((x) => ({
+        node: x.node,
+        ohSites: findAllAcidicOhSites(x.node.graph),
+        haloSites: findArylHalideSites(x.node.graph),
+        heavyCount: x.node.graph.atoms.filter((a) => a.atomic_num > 1).length,
+      }))
+      .find((x) => x.ohSites.length > 0 || x.haloSites.length > 0);
+
+    if (organicCand) {
+      const metalZ = alkaliMetal.graph.atoms[0]?.atomic_num ?? 11;
+      const metalSym = metalZ === 19 ? 'K' : metalZ === 3 ? 'Li' : 'Na';
+      const metalName = metalZ === 19 ? '钾' : metalZ === 3 ? '锂' : '钠';
+      const solventLabelMap: Record<SandboxSolvent, string> = {
+        anhydrous_thf: '无水 THF / 乙醚',
+        neat: '无溶剂干混',
+        water: '水相 (H₂O)',
+        protic_alcohol: '醇相 (MeOH/EtOH)',
+        liquid_nh3: '液氨 (NH₃(l))',
+      };
+      const solventLabel = solventLabelMap[cond.solvent];
+      const tempC = Math.round(cond.tempK - 273.15);
+      const h2 = buildPresetGraph(
+        'sb-h2-org',
+        [
+          { id: 1, z: 1, x: 224, y: 190 },
+          { id: 2, z: 1, x: 296, y: 190 },
+        ],
+        [{ id: 1, from: 1, to: 2, order: 1 }],
+        true
+      );
+      const competingPathways: CompetingPathwayNote[] = [];
+
+      // Case 9b-I: 含至少 1 个活泼羟基质子 (-COOH / Ar-OH / R-OH)
+      if (organicCand.ohSites.length > 0) {
+        const primarySite = organicCand.ohSites[0];
+        const secondarySite = organicCand.ohSites.length >= 2 ? organicCand.ohSites[1] : null;
+        const labelOf = (k: AcidicOhSite['kind']) =>
+          k === 'carboxylic' ? '羧基 (-COOH)' : k === 'phenolic' ? '酚羟基 (Ar-OH)' : '醇羟基 (R-OH)';
+
+        const isNeatSolidPassivated =
+          cond.solvent === 'neat' && organicCand.heavyCount >= 8 && cond.tempK < 450;
+        const doDiDeprotonation =
+          Boolean(secondarySite) && cond.equiv >= 1.9 && !isNeatSolidPassivated;
+        const targetSites = doDiDeprotonation && secondarySite ? [primarySite, secondarySite] : [primarySite];
+        const saltGraph = deprotonateOhSites(
+          organicCand.node.graph,
+          targetSites.map((s) => s.atomId),
+          metalZ,
+          doDiDeprotonation ? 'di' : 'mono'
+        );
+
+        // 判定是否触发显著的芳环单电子还原脱卤竞争副反应 (Ar-Cl/Br/I -> Ar-H + MX)
+        const hasArylHalide = organicCand.haloSites.length > 0;
+        const strongReductiveDehalo =
+          hasArylHalide &&
+          (cond.solvent === 'liquid_nh3' ||
+            (cond.equiv >= 2.5 && cond.tempK >= 373) ||
+            (cond.solvent === 'neat' && cond.tempK >= 450) ||
+            (cond.solvent === 'protic_alcohol' && cond.equiv >= 2.2));
+        const mildDehaloRisk =
+          hasArylHalide && !strongReductiveDehalo && (cond.tempK >= 333 || cond.equiv >= 2.0);
+
+        const saltLabel = doDiDeprotonation
+          ? `${organicCand.node.title}二${metalName}盐 (2 ${metalSym}⁺)`
+          : isNeatSolidPassivated
+            ? `${organicCand.node.title}表层一${metalName}盐（钝化受阻）`
+            : `${organicCand.node.title}一${metalName}盐 (${metalSym}⁺)`;
+
+        const newNodes: SandboxNodeBlueprint[] = [
+          {
+            tempKey: 'prod_org_salt',
+            title: saltLabel,
+            notes: doDiDeprotonation
+              ? `${labelOf(primarySite.kind)} + ${labelOf(secondarySite!.kind)} 双去质子化二${metalName}盐（${cond.equiv} equiv ${metalSym}, ${solventLabel}, ${cond.tempK} K）`
+              : `${labelOf(primarySite.kind)} 优先去质子化一${metalName}盐（${cond.equiv} equiv ${metalSym}, ${solventLabel}, ${cond.tempK} K）`,
+            graph: saltGraph,
+          },
+          {
+            tempKey: 'prod_h2_org',
+            title: '氢气 (H₂↑)',
+            spinLabel: '易燃气体',
+            notes: '活泼质子被金属单电子还原释放 H₂',
+            graph: h2,
+          },
+        ];
+
+        const metalCoeff = doDiDeprotonation ? 2 : 2;
+        const subCoeff = doDiDeprotonation ? 1 : 2;
+        const saltCoeff = doDiDeprotonation ? 1 : 2;
+        const h2Coeff = 1;
+
+        let mainYield = doDiDeprotonation ? 88 : 94;
+        if (isNeatSolidPassivated) mainYield = 15;
+        else if (strongReductiveDehalo) mainYield = cond.solvent === 'liquid_nh3' ? 42 : 58;
+
+        const newEdges: SandboxEdgeBlueprint[] = [
+          {
+            reactantRefs: [`existing:${alkaliMetal.id}`, `existing:${organicCand.node.id}`],
+            productRefs: ['new:prod_org_salt', 'new:prod_h2_org'],
+            reactantCoeffs: [metalCoeff, subCoeff],
+            reactantEquivs: [cond.equiv, 1.0],
+            productCoeffs: [saltCoeff, h2Coeff],
+            reagentsText: `${cond.equiv} equiv ${metalSym} · ${solventLabel} · ${cond.tempK} K (${tempC} °C)`,
+            stepLabel: isNeatSolidPassivated
+              ? '固相表层钝化受阻'
+              : doDiDeprotonation
+                ? `双去质子化二${metalName}盐`
+                : `优先${labelOf(primarySite.kind)}成盐`,
+            yieldPercent: mainYield,
+            arrowKind: 'forward',
+          },
+        ];
+
+        // 竞争路径 1：二去质子化提示（当前 1 equiv 但分子还有第二个酸性位点）
+        if (secondarySite && !doDiDeprotonation) {
+          competingPathways.push({
+            label: `二去质子化竞争（${labelOf(secondarySite.kind)}）`,
+            severity: 'info',
+            estimatedShare: cond.equiv >= 1.4 ? '15–35%' : '< 5%',
+            mechanism: `当 ${metalSym} 投料提升至 ≥ 2.0 equiv 并适当加热时，次酸性位点 ${labelOf(secondarySite.kind)} 也会被继续去质子化`,
+            sideProducts: `${organicCand.node.title}二${metalName}盐 + H₂↑`,
+          });
+        }
+
+        // 竞争路径 2：固-固表层钝化警告
+        let safetyWarning = `放热产氢反应：金属${metalName}与酸性羟基反应放出易燃 H₂ 气体，需严格控温并在通风橱中操作。`;
+        if (isNeatSolidPassivated) {
+          competingPathways.push({
+            label: '固-固界面包覆钝化（反应停滞）',
+            severity: 'warning',
+            estimatedShare: '主控瓶颈 (~85% 原料未转化)',
+            mechanism: `高熔点固态底物与金属${metalName}在无溶剂低温（${cond.tempK} K）下仅在接触面微弱反应，生成的不溶${metalName}盐壳迅速阻断传质`,
+            sideProducts: '未反应固体原料 + 局部过热热点',
+          });
+          safetyWarning = `固相干混钝化与失控风险：${cond.tempK} K 下无溶剂混合极易表层钝化（转化率低），若强行加热至熔融（≥ 450 K）将瞬间剧烈放热并诱发脱氯/焦化。`;
+        }
+
+        // 竞争路径 3：水相溶剂优先剧烈产氢
+        if (cond.solvent === 'water') {
+          competingPathways.push({
+            label: `水相主导竞争：2 ${metalSym} + 2 H₂O → 2 ${metalSym}OH + H₂↑`,
+            severity: 'danger',
+            estimatedShare: '动力学绝对主导 (> 95% 初期消耗)',
+            mechanism: `过量水溶剂与金属${metalName}瞬间发生剧烈单电子放氢生成 ${metalSym}OH，随后由 ${metalSym}OH 在水相中与底物发生酸碱中和成盐`,
+            sideProducts: `${metalSym}OH 强碱溶液 + 大量易燃 H₂↑（飞溅/燃爆风险）`,
+          });
+          safetyWarning = `高危遇水爆炸风险：当前溶剂为水相，金属${metalName}将先与水剧烈反应放热并引燃 H₂↑，严禁直接向水溶液中投入大块金属${metalName}！`;
+        }
+
+        // 竞争路径 4：芳环单电子还原脱卤 (Ar-Cl/Br/I -> Ar-H + MX)
+        if (strongReductiveDehalo) {
+          const firstHalo = organicCand.haloSites[0];
+          const dehaloGraph = dehalogenateFirstSite(saltGraph, firstHalo);
+          const mxGraph = buildPresetGraph(
+            `sb-${metalSym.toLowerCase()}${firstHalo.sym.toLowerCase()}`,
+            [
+              { id: 1, z: metalZ, x: 215, y: 190, formal_charge: 1, implicit_h: 0, lone_pairs: 0 },
+              { id: 2, z: firstHalo.xZ, x: 295, y: 190, formal_charge: -1, implicit_h: 0, lone_pairs: 4 },
+            ],
+            [],
+            true
+          );
+          newNodes.push(
+            {
+              tempKey: 'prod_dehalo',
+              title: `还原脱${firstHalo.sym}副产物 (${computeSummary(dehaloGraph).formula})`,
+              notes: `SET 单电子进攻芳环 C–${firstHalo.sym} σ* 轨道发生还原脱卤的竞争副产物`,
+              graph: dehaloGraph,
+            },
+            {
+              tempKey: 'prod_mx',
+              title: `${metalSym}${firstHalo.sym}（脱卤副产盐）`,
+              notes: `芳环还原脱${firstHalo.sym}释放的卤化${metalName}离子对`,
+              graph: mxGraph,
+            }
+          );
+          newEdges.push({
+            reactantRefs: [`existing:${alkaliMetal.id}`, `existing:${organicCand.node.id}`],
+            productRefs: ['new:prod_dehalo', 'new:prod_mx'],
+            reactantCoeffs: [2, 1],
+            reactantEquivs: [cond.equiv, 1.0],
+            productCoeffs: [1, 1],
+            reagentsText: `竞争副路径：SET 还原脱${firstHalo.sym} (${solventLabel}, ${cond.tempK} K)`,
+            stepLabel: `竞争：芳环还原脱${firstHalo.sym}`,
+            yieldPercent: cond.solvent === 'liquid_nh3' ? 52 : 34,
+            arrowKind: 'forward',
+          });
+          competingPathways.push({
+            label: `芳环单电子还原脱${firstHalo.sym}（强竞争副路径）`,
+            severity: 'danger',
+            estimatedShare: cond.solvent === 'liquid_nh3' ? '45–70%' : '25–45%',
+            mechanism: `在 ${solventLabel} / ${cond.tempK} K / ${cond.equiv} equiv 过量 ${metalSym} 下，溶剂化电子或金属表面单电子注入芳环 C–${firstHalo.sym} 反键轨道，裂解为芳基自由基并进一步还原质子化（亦可伴随 Wurtz–Fittig 芳基偶联）`,
+            sideProducts: `单脱${firstHalo.sym}盐 + ${metalSym}${firstHalo.sym}（过量时可进一步全脱卤）`,
+          });
+          safetyWarning = `⚠️ 强还原脱卤竞争警告：当前条件（${cond.equiv} equiv ${metalSym}, ${solventLabel}, ${cond.tempK} K）下不仅会去质子化成盐，还会触发芳环 C–${firstHalo.sym} 还原脱卤副反应，生成 ${metalSym}${firstHalo.sym} 与脱卤混合物！`;
+        } else if (mildDehaloRisk) {
+          const firstHalo = organicCand.haloSites[0];
+          competingPathways.push({
+            label: `潜在芳环还原脱${firstHalo.sym}风险`,
+            severity: 'warning',
+            estimatedShare: '5–15%',
+            mechanism: `底物含有 ${organicCand.haloSites.length} 个芳基卤代位点 (Ar–${firstHalo.sym})，继续升温（≥ 373 K）或加大 ${metalSym} 过量（≥ 2.5 equiv）将显著诱发 SET 还原脱卤`,
+            sideProducts: `脱${firstHalo.sym}副产物 + ${metalSym}${firstHalo.sym}`,
+          });
+        }
+
+        const title = isNeatSolidPassivated
+          ? `金属${metalName}与${organicCand.node.title}（无溶剂固相钝化受阻）`
+          : strongReductiveDehalo
+            ? `金属${metalName}与${organicCand.node.title}：成盐放氢 ⇄ 芳环还原脱卤竞争`
+            : doDiDeprotonation
+              ? `金属${metalName}与${organicCand.node.title}的双去质子化二${metalName}盐反应`
+              : `金属${metalName}与${organicCand.node.title}的${labelOf(primarySite.kind)}置换放氢反应`;
+
+        const summary = isNeatSolidPassivated
+          ? `无溶剂 ${cond.tempK} K 条件下高熔点固体底物与金属 ${metalSym} 仅发生表层微弱反应并被不溶盐壳钝化（预估转化率 ~15%）；建议改用无水 THF 溶剂或控制熔融风险。`
+          : strongReductiveDehalo
+            ? `在 ${cond.equiv} equiv ${metalSym} / ${solventLabel} / ${cond.tempK} K 条件下，除去质子化生成${doDiDeprotonation ? '二' : '一'}${metalName}盐与 H₂↑ 外，还显式触发了芳环 C–${organicCand.haloSites[0].sym} 单电子还原脱卤竞争路径（生成 ${metalSym}${organicCand.haloSites[0].sym} 与脱卤产物）。`
+            : doDiDeprotonation
+              ? `在 ${cond.equiv} equiv 过量 ${metalSym}（${solventLabel}, ${cond.tempK} K）下，${labelOf(primarySite.kind)} 与 ${labelOf(secondarySite!.kind)} 依次去质子化，生成对应二${metalName}盐并释放 H₂↑。`
+              : `在 ${cond.equiv} equiv ${metalSym}（${solventLabel}, ${cond.tempK} K）下，优先还原酸性最强的 ${labelOf(primarySite.kind)} 生成一${metalName}盐并放出 H₂↑。`;
+
+        return {
+          matched: true,
+          title,
+          summary,
+          safetyWarning,
+          conditionsUsed: cond,
+          competingPathways,
+          newNodes,
+          newEdges,
+        };
+      }
+
+      // Case 9b-II: 无活泼羟基、但含芳基卤代位点 (如氯苯 + Na -> 还原脱卤 / Wurtz-Fittig 竞争)
+      if (organicCand.haloSites.length > 0) {
+        const firstHalo = organicCand.haloSites[0];
+        const dehaloGraph = dehalogenateFirstSite(organicCand.node.graph, firstHalo);
+        const mxGraph = buildPresetGraph(
+          `sb-${metalSym.toLowerCase()}${firstHalo.sym.toLowerCase()}`,
+          [
+            { id: 1, z: metalZ, x: 215, y: 190, formal_charge: 1, implicit_h: 0, lone_pairs: 0 },
+            { id: 2, z: firstHalo.xZ, x: 295, y: 190, formal_charge: -1, implicit_h: 0, lone_pairs: 4 },
+          ],
+          [],
+          true
+        );
+        competingPathways.push({
+          label: 'Wurtz–Fittig 芳基自由基偶联竞争',
+          severity: 'warning',
+          estimatedShare: cond.solvent === 'anhydrous_thf' ? '30–50%' : '10–25%',
+          mechanism: `无质子源时芳基钠/芳基自由基易发生自偶联生成联芳基副产物`,
+          sideProducts: `联芳基二聚体 + ${metalSym}${firstHalo.sym}`,
+        });
+        return {
+          matched: true,
+          title: `金属${metalName}介导芳基卤化物还原脱${firstHalo.sym}（含偶联竞争）`,
+          summary: `在 ${cond.equiv} equiv ${metalSym} / ${solventLabel} / ${cond.tempK} K 条件下，金属 ${metalSym} 通过单电子转移裂解 Ar–${firstHalo.sym} 键生成脱卤产物与 ${metalSym}${firstHalo.sym}。`,
+          safetyWarning: `强还原脱卤反应：注意控制放热与自由基自偶联副产物。`,
+          conditionsUsed: cond,
+          competingPathways,
+          newNodes: [
+            {
+              tempKey: 'prod_dehalo_only',
+              title: `还原脱${firstHalo.sym}产物 (${computeSummary(dehaloGraph).formula})`,
+              notes: `Ar–${firstHalo.sym} 还原脱卤主产物`,
+              graph: dehaloGraph,
+            },
+            {
+              tempKey: 'prod_mx_only',
+              title: `${metalSym}${firstHalo.sym}`,
+              notes: `脱卤生成的卤化${metalName}`,
+              graph: mxGraph,
+            },
+          ],
+          newEdges: [
+            {
+              reactantRefs: [`existing:${alkaliMetal.id}`, `existing:${organicCand.node.id}`],
+              productRefs: ['new:prod_dehalo_only', 'new:prod_mx_only'],
+              reactantCoeffs: [2, 1],
+              reactantEquivs: [cond.equiv, 1.0],
+              productCoeffs: [1, 1],
+              reagentsText: `${cond.equiv} equiv ${metalSym} · ${solventLabel} · ${cond.tempK} K`,
+              stepLabel: `SET 还原脱${firstHalo.sym}`,
+              yieldPercent: cond.tempK >= 350 ? 72 : 45,
+              arrowKind: 'forward',
+            },
+          ],
+        };
+      }
+    }
   }
 
   // 10. 无机氧化还原：[Fe(H2O)6]2+ + [Fe(CN)6]3-
@@ -1140,18 +1643,33 @@ export function deduceUniverseSandboxReaction(selectedNodes: CanvasNode[]): Sand
   // 11. 通用有机底物 + 试剂自动桥接（调用现有 189+ 反应机理知识库与真实拓扑图变换！）
   const primary = selectedNodes[0];
   const reagentStr = selectedNodes.slice(1).map((n) => n.title).join(' + ');
+  const kbSolvent =
+    cond.solvent === 'water' || cond.solvent === 'protic_alcohol'
+      ? 'polar_protic'
+      : cond.solvent === 'neat'
+        ? 'nonpolar'
+        : 'polar_aprotic';
   const analysis = analyzeReactionEdge(primary.graph, reagentStr, {
-    tempK: 298,
-    solvent: 'polar_aprotic',
+    tempK: cond.tempK,
+    solvent: kbSolvent,
     energyMode: 'thermal',
   });
   const top = analysis.matches[0];
   if (top?.productGraph) {
+    const competingPathways: CompetingPathwayNote[] = analysis.matches.slice(1, 3).map((m) => ({
+      label: m.entry.nameZh,
+      severity: m.branchingPercent >= 25 ? 'warning' : 'info',
+      estimatedShare: `${Math.round(m.branchingPercent)}%`,
+      mechanism: m.reason,
+      sideProducts: m.productFormula ? `候选副产物 (${m.productFormula})` : '竞争机理路径',
+    }));
     return {
       matched: true,
       title: `${top.entry.nameZh}（自动推演）`,
-      summary: `${top.reason}（预估分支比 ${top.branchingPercent}%）`,
+      summary: `${top.reason}（预估分支比 ${top.branchingPercent}% · ${cond.tempK} K）`,
       safetyWarning: conflicts.length > 0 ? conflicts.map((c) => `${c.title}：${c.detail}`).join('；') : undefined,
+      conditionsUsed: cond,
+      competingPathways,
       newNodes: [
         {
           tempKey: 'prod_auto',

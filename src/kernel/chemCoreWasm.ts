@@ -1,0 +1,164 @@
+/**
+ * Rust `chem-core` WebAssembly 单一事实来源桥接层（Web Demo 与 Node 测试共用）
+ * 桌面端通过 Tauri IPC 直接调用原生 Rust `chem-core`；
+ * Web 端通过本模块调用同一份 Rust 代码编译出的 `chem_core_wasm_bg.wasm`，消除双内核行为漂移。
+ */
+import initWasm, {
+  initSync,
+  analyze_graph_json,
+  chem_core_version,
+  evaluate_18e_rule_json,
+  export_acs_svg_json,
+  export_latex_chemfig_json,
+  parse_molfile_v2000_json,
+  parse_sdf_batch_json,
+  recompute_stoich_dag_json,
+  run_curved_arrows_json,
+} from '../wasm/chem_core_wasm/chem_core_wasm.js';
+import type {
+  AnalyzeGraphResponse,
+  CanvasDocument,
+  ChemGraph,
+  CurvedArrowOp,
+  ElectronCountReport,
+  MechanismResult,
+  SdfBatchRow,
+} from './types';
+
+let wasmReady = false;
+let wasmInitPromise: Promise<boolean> | null = null;
+let wasmInitError: string | null = null;
+
+export function isChemCoreWasmReady(): boolean {
+  return wasmReady;
+}
+
+export function getChemCoreWasmError(): string | null {
+  return wasmInitError;
+}
+
+/**
+ * 幂等初始化 Rust `chem-core` WASM 模块：
+ * - 浏览器环境：使用 Vite 打包后的 `.wasm` 资源 URL 异步流式实例化
+ * - Node 测试环境：直接同步读取本地 `.wasm` 字节并调用 `initSync`
+ */
+export async function ensureChemCoreWasm(): Promise<boolean> {
+  if (wasmReady) return true;
+  if (wasmInitPromise) return wasmInitPromise;
+
+  wasmInitPromise = (async () => {
+    try {
+      const proc = (globalThis as { process?: { versions?: { node?: string }; cwd?: () => string } }).process;
+      const isNode = Boolean(proc?.versions?.node) && typeof window === 'undefined';
+
+      if (isNode && proc?.cwd) {
+        // Node 自动化测试环境：动态加载 node:fs 并同步实例化编译产物，避免污染浏览器构建
+        const fsSpec = 'node:' + 'fs';
+        const pathSpec = 'node:' + 'path';
+        const fsMod = (await import(/* @vite-ignore */ fsSpec)) as {
+          readFileSync: (p: string) => Uint8Array;
+        };
+        const pathMod = (await import(/* @vite-ignore */ pathSpec)) as {
+          resolve: (...segs: string[]) => string;
+        };
+        const wasmPath = pathMod.resolve(
+          proc.cwd(),
+          'src',
+          'wasm',
+          'chem_core_wasm',
+          'chem_core_wasm_bg.wasm'
+        );
+        const bytes = fsMod.readFileSync(wasmPath);
+        initSync({ module: bytes });
+      } else {
+        const wasmUrl = new URL(
+          '../wasm/chem_core_wasm/chem_core_wasm_bg.wasm',
+          import.meta.url
+        );
+        await initWasm({ module_or_path: wasmUrl });
+      }
+      wasmReady = true;
+      wasmInitError = null;
+      return true;
+    } catch (err) {
+      wasmInitError = err instanceof Error ? err.message : String(err);
+      wasmReady = false;
+      return false;
+    }
+  })();
+
+  return wasmInitPromise;
+}
+
+export function getChemCoreWasmVersion(): string {
+  if (!wasmReady) return 'uninitialized';
+  return chem_core_version();
+}
+
+export async function analyzeGraphWasm(
+  graph: ChemGraph,
+  perceiveH: boolean
+): Promise<AnalyzeGraphResponse> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = analyze_graph_json(JSON.stringify(graph), perceiveH);
+  return JSON.parse(out) as AnalyzeGraphResponse;
+}
+
+export async function runCurvedArrowsWasm(
+  reactant: ChemGraph,
+  arrows: CurvedArrowOp[]
+): Promise<MechanismResult> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = run_curved_arrows_json(JSON.stringify(reactant), JSON.stringify(arrows));
+  return JSON.parse(out) as MechanismResult;
+}
+
+export async function recomputeStoichDagWasm(
+  doc: CanvasDocument
+): Promise<CanvasDocument> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = recompute_stoich_dag_json(JSON.stringify(doc));
+  return JSON.parse(out) as CanvasDocument;
+}
+
+export async function exportAcsSvgWasm(graph: ChemGraph): Promise<string> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  return export_acs_svg_json(JSON.stringify(graph));
+}
+
+export async function exportLatexChemfigWasm(graph: ChemGraph): Promise<string> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  return export_latex_chemfig_json(JSON.stringify(graph));
+}
+
+export async function parseMolfileV2000Wasm(
+  content: string,
+  id: string
+): Promise<[string, ChemGraph]> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = parse_molfile_v2000_json(content, id);
+  return JSON.parse(out) as [string, ChemGraph];
+}
+
+export async function parseSdfBatchWasm(content: string): Promise<SdfBatchRow[]> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = parse_sdf_batch_json(content);
+  return JSON.parse(out) as SdfBatchRow[];
+}
+
+export async function evaluate18eRuleWasm(
+  graph: ChemGraph,
+  metalAtomId: number
+): Promise<ElectronCountReport | null> {
+  const ok = await ensureChemCoreWasm();
+  if (!ok) throw new Error(wasmInitError || 'chem-core WASM 不可用');
+  const out = evaluate_18e_rule_json(JSON.stringify(graph), metalAtomId);
+  return JSON.parse(out) as ElectronCountReport | null;
+}

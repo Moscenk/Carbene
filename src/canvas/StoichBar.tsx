@@ -1,91 +1,220 @@
-import React from 'react';
-import { ArrowRight, Calculator } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowRight, Calculator, GripVertical, Scale } from 'lucide-react';
+import { evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
 import { computeSummary } from '../kernel/localKernel';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 /**
- * 上下文自适应反应投料与收率计算条：
- * 仅当无限画布上存在反应边（ReactionEdge）时自动浮现，修改任意原料克数或单步收率，整条路线实时级联刷新。
+ * 上下文自适应反应投料、化学计量比与收率计算条：
+ * - 完整渲染每一步的全部反应物与全部产物（含副产物）
+ * - 支持原地编辑计量系数 (coeff)、当量 (equiv)、投料克数 (g)、限量试剂标记与一键自动配平
+ * - 支持拖拽调整反应步骤顺序与单步内反应物/产物显示顺序
  */
 export const StoichBar: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const updateEdgeYield = useWorkspaceStore((s) => s.updateEdgeYield);
-  const updateEdgeReactantMass = useWorkspaceStore((s) => s.updateEdgeReactantMass);
+  const updateEdgeStoichEntry = useWorkspaceStore((s) => s.updateEdgeStoichEntry);
+  const reorderEdgeEntries = useWorkspaceStore((s) => s.reorderEdgeEntries);
+  const reorderEdges = useWorkspaceStore((s) => s.reorderEdges);
+  const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
+
+  const [dragEdgeIdx, setDragEdgeIdx] = useState<number | null>(null);
+  const [dragEntry, setDragEntry] = useState<{
+    edgeId: string;
+    side: 'reactants' | 'products';
+    index: number;
+  } | null>(null);
 
   if (doc.edges.length === 0) return null;
 
   const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+  const greenMetrics = evaluateRouteGreenMetrics(doc);
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));
 
   return (
-    <section className="shrink-0 bg-slate-900/95 border-t border-slate-800 px-3 py-2 text-xs">
-      <div className="flex items-center gap-2 mb-1.5">
+    <section className="shrink-0 bg-slate-900/95 border-t border-slate-800 px-3 py-2 text-xs select-text">
+      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
         <Calculator className="w-3.5 h-3.5 text-emerald-400" />
         <span className="font-semibold text-slate-200">
-          投料与收率计算（{doc.edges.length} 步）
+          化学计量与收率计算（{doc.edges.length} 步）
         </span>
         <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-          修改原料克数或单步收率，下游产量自动更新
+          显示全部反应物/产物比例与当量；可拖拽调整顺序
         </span>
+        {greenMetrics && (
+          <div
+            className="ml-auto flex items-center gap-1.5 flex-wrap font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+            title={greenMetrics.summaryNote}
+          >
+            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+              绿色评级 {greenMetrics.grade}
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+              总收率 {greenMetrics.overallYieldPct}%
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
+              AE {greenMetrics.atomEconomyPct}%
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+              RME {greenMetrics.rmePct}% · PMI {greenMetrics.pmi} · E={greenMetrics.eFactor}
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
         {doc.edges.map((edge, idx) => {
-          const r = edge.reactants[0];
-          const p = edge.products[0];
-          if (!r || !p) return null;
-          const rNode = nodeMap.get(r.node_id);
-          const pNode = nodeMap.get(p.node_id);
-          const rSummary = rNode ? computeSummary(rNode.graph) : null;
-          const pSummary = pNode ? computeSummary(pNode.graph) : null;
-          const isUpstreamDerived = producedIds.has(r.node_id);
+          if (edge.reactants.length === 0 && edge.products.length === 0) return null;
 
           return (
             <div
               key={edge.id}
-              className="shrink-0 rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 flex items-center gap-3"
+              draggable
+              onDragStart={(e) => {
+                if (dragEntry) return;
+                setDragEdgeIdx(idx);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', `edge:${idx}`);
+              }}
+              onDragOver={(e) => {
+                if (dragEdgeIdx !== null && dragEdgeIdx !== idx) {
+                  e.preventDefault();
+                }
+              }}
+              onDrop={(e) => {
+                if (dragEdgeIdx !== null && dragEdgeIdx !== idx) {
+                  e.preventDefault();
+                  reorderEdges(dragEdgeIdx, idx);
+                }
+                setDragEdgeIdx(null);
+              }}
+              onDragEnd={() => setDragEdgeIdx(null)}
+              className={`shrink-0 rounded-lg bg-slate-950/90 border px-3 py-2 flex items-center gap-2.5 transition-colors ${
+                dragEdgeIdx === idx ? 'border-sky-400 opacity-75' : 'border-slate-800'
+              }`}
             >
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
-                Step {idx + 1}
-              </div>
-
-              {/* 反应物 */}
-              <div className="space-y-0.5">
+              {/* 步骤标签与配平按钮 */}
+              <div className="flex flex-col items-center gap-1 self-stretch justify-between pr-1 border-r border-slate-800/80">
+                <div
+                  className="inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 cursor-grab active:cursor-grabbing"
+                  title="拖动调整步骤顺序"
+                >
+                  <GripVertical className="w-2.5 h-2.5 opacity-70" />
+                  <span>Step {idx + 1}</span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => selectNode(r.node_id)}
-                  className="text-left font-medium text-slate-200 hover:text-sky-300 truncate max-w-[130px] block"
+                  onClick={() => void autoBalanceEdge(edge.id)}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] bg-violet-500/15 text-violet-300 border border-violet-500/30 hover:bg-violet-500/25"
+                  title="线性代数自动配平化学方程式"
                 >
-                  {rNode?.title || r.node_id}
+                  <Scale className="w-2.5 h-2.5" />
+                  <span>配平</span>
                 </button>
-                <div className="flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-slate-400">
-                  {isUpstreamDerived ? (
-                    <span className="text-emerald-300">
-                      承接 {r.mass_g?.toFixed(2) ?? '—'} g
-                    </span>
-                  ) : (
-                    <label className="inline-flex items-center gap-1 text-amber-300">
-                      投料
+              </div>
+
+              {/* 全部反应物 */}
+              <div className="space-y-1">
+                {edge.reactants.map((r, rIdx) => {
+                  const rNode = nodeMap.get(r.node_id);
+                  const rSummary = rNode ? computeSummary(rNode.graph) : null;
+                  const isUpstreamDerived = producedIds.has(r.node_id);
+                  return (
+                    <div
+                      key={r.node_id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        setDragEntry({ edgeId: edge.id, side: 'reactants', index: rIdx });
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={(e) => {
+                        if (dragEntry && dragEntry.edgeId === edge.id && dragEntry.side === 'reactants') {
+                          e.preventDefault();
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.stopPropagation();
+                        if (
+                          dragEntry &&
+                          dragEntry.edgeId === edge.id &&
+                          dragEntry.side === 'reactants' &&
+                          dragEntry.index !== rIdx
+                        ) {
+                          e.preventDefault();
+                          reorderEdgeEntries(edge.id, 'reactants', dragEntry.index, rIdx);
+                        }
+                        setDragEntry(null);
+                      }}
+                      onDragEnd={() => setDragEntry(null)}
+                      className="flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono bg-slate-900/70 rounded px-1.5 py-0.5 border border-slate-800/80"
+                    >
+                      <span className="cursor-grab text-slate-500 hover:text-slate-300" title="拖动调整反应物顺序">
+                        <GripVertical className="w-3 h-3" />
+                      </span>
                       <input
                         type="number"
-                        step="0.5"
-                        min="0.01"
-                        value={r.mass_g ?? 1}
+                        step="1"
+                        min="0.1"
+                        value={r.coeff}
+                        title="化学计量系数"
                         onChange={(e) => {
                           const v = parseFloat(e.target.value);
                           if (!Number.isNaN(v) && v > 0) {
-                            void updateEdgeReactantMass(edge.id, r.node_id, v);
+                            void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { coeff: v });
                           }
                         }}
-                        className="w-16 px-1 py-0.5 rounded bg-slate-900 border border-amber-500/40 text-amber-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-amber-400"
+                        className="w-10 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 text-center focus:outline-none focus:border-sky-400"
                       />
-                      g
-                    </label>
-                  )}
-                  <span>· {r.moles_mmol.toFixed(1)} mmol</span>
-                  {rSummary && <span className="text-slate-500">(MW {rSummary.mol_weight})</span>}
-                </div>
+                      <span className="text-slate-500">×</span>
+                      <button
+                        type="button"
+                        onClick={() => selectNode(r.node_id)}
+                        className="text-left font-sans font-medium text-slate-200 hover:text-sky-300 truncate max-w-[110px]"
+                        title={rNode?.title || r.node_id}
+                      >
+                        {rNode?.title || r.node_id}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { is_limiting: true })
+                        }
+                        className={`px-1 py-0.5 rounded text-[10px] border ${
+                          r.is_limiting
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                            : 'bg-slate-900 text-slate-500 border-slate-700 hover:text-slate-300'
+                        }`}
+                        title="点击设为限量试剂"
+                      >
+                        {r.is_limiting ? '限量' : `${r.equiv.toFixed(2)}eq`}
+                      </button>
+                      {isUpstreamDerived ? (
+                        <span className="text-emerald-300">承接 {r.mass_g?.toFixed(2) ?? '—'}g</span>
+                      ) : (
+                        <label className="inline-flex items-center gap-0.5 text-amber-300">
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0.01"
+                            value={r.mass_g ?? 1}
+                            onChange={(e) => {
+                              const v = parseFloat(e.target.value);
+                              if (!Number.isNaN(v) && v > 0) {
+                                void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { mass_g: v });
+                              }
+                            }}
+                            className="w-14 px-1 py-0.5 rounded bg-slate-950 border border-amber-500/40 text-amber-200 focus:outline-none focus:border-amber-400"
+                          />
+                          g
+                        </label>
+                      )}
+                      <span className="text-slate-400">{r.moles_mmol.toFixed(1)}mmol</span>
+                      {rSummary && <span className="text-slate-500 hidden xl:inline">({rSummary.formula})</span>}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* 收率调节 */}
@@ -105,26 +234,79 @@ export const StoichBar: React.FC = () => {
                       const v = parseFloat(e.target.value);
                       if (!Number.isNaN(v)) void updateEdgeYield(edge.id, v);
                     }}
-                    className="w-12 px-1 py-0.5 rounded bg-slate-900 border border-sky-500/40 text-sky-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none"
+                    className="w-11 px-1 py-0.5 rounded bg-slate-900 border border-sky-500/40 text-sky-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none"
                   />
                   %
                 </label>
               </div>
 
-              {/* 理论产物 */}
-              <div className="space-y-0.5">
-                <button
-                  type="button"
-                  onClick={() => selectNode(p.node_id)}
-                  className="text-left font-medium text-emerald-300 hover:text-emerald-200 truncate max-w-[130px] block"
-                >
-                  {pNode?.title || p.node_id}
-                </button>
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-slate-300">
-                  产出 <strong className="text-emerald-300">{p.mass_g?.toFixed(2) ?? '—'} g</strong> ·{' '}
-                  {p.moles_mmol.toFixed(1)} mmol
-                  {pSummary && <span className="text-slate-500 ml-1">(MW {pSummary.mol_weight})</span>}
-                </div>
+              {/* 全部产物 */}
+              <div className="space-y-1">
+                {edge.products.map((p, pIdx) => {
+                  const pNode = nodeMap.get(p.node_id);
+                  const pSummary = pNode ? computeSummary(pNode.graph) : null;
+                  return (
+                    <div
+                      key={p.node_id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        setDragEntry({ edgeId: edge.id, side: 'products', index: pIdx });
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={(e) => {
+                        if (dragEntry && dragEntry.edgeId === edge.id && dragEntry.side === 'products') {
+                          e.preventDefault();
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.stopPropagation();
+                        if (
+                          dragEntry &&
+                          dragEntry.edgeId === edge.id &&
+                          dragEntry.side === 'products' &&
+                          dragEntry.index !== pIdx
+                        ) {
+                          e.preventDefault();
+                          reorderEdgeEntries(edge.id, 'products', dragEntry.index, pIdx);
+                        }
+                        setDragEntry(null);
+                      }}
+                      onDragEnd={() => setDragEntry(null)}
+                      className="flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono bg-slate-900/70 rounded px-1.5 py-0.5 border border-slate-800/80"
+                    >
+                      <span className="cursor-grab text-slate-500 hover:text-slate-300" title="拖动调整产物顺序">
+                        <GripVertical className="w-3 h-3" />
+                      </span>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0.1"
+                        value={p.coeff}
+                        title="产物化学计量系数"
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!Number.isNaN(v) && v > 0) {
+                            void updateEdgeStoichEntry(edge.id, 'products', p.node_id, { coeff: v });
+                          }
+                        }}
+                        className="w-10 px-1 py-0.5 rounded bg-slate-950 border border-emerald-500/40 text-emerald-300 text-center focus:outline-none"
+                      />
+                      <span className="text-slate-500">×</span>
+                      <button
+                        type="button"
+                        onClick={() => selectNode(p.node_id)}
+                        className="text-left font-sans font-medium text-emerald-300 hover:text-emerald-200 truncate max-w-[110px]"
+                        title={pNode?.title || p.node_id}
+                      >
+                        {pNode?.title || p.node_id}
+                      </button>
+                      <span className="text-slate-200 font-semibold">{p.mass_g?.toFixed(2) ?? '—'}g</span>
+                      <span className="text-slate-400">{p.moles_mmol.toFixed(1)}mmol</span>
+                      {pSummary && <span className="text-slate-500 hidden xl:inline">({pSummary.formula})</span>}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           );

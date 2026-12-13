@@ -33,7 +33,7 @@ try {
   const esbuildBin = findEsbuildBin();
   execFileSync(
     esbuildBin,
-    [testEntry, '--bundle', '--platform=node', `--outfile=${bundleOut}`],
+    ['tests/kernel.test.ts', '--bundle', '--platform=node', '--outfile=.tmp-test/kernel.test.cjs'],
     { cwd: root, stdio: 'inherit' }
   );
   execFileSync(process.execPath, [bundleOut], { cwd: root, stdio: 'inherit' });

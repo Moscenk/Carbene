@@ -4,6 +4,8 @@ import {
   ArrowRight,
   BookOpen,
   CheckSquare,
+  Copy,
+  Scale,
   ChevronDown,
   ChevronUp,
   Edit3,
@@ -26,6 +28,7 @@ import {
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
+import type { SandboxSolvent } from '../kernel/universalReactionSandbox';
 import { matchVisualMechanismForEdge } from '../kernel/mechanismVisualAtlas';
 import {
   analyzeReactionEdge,
@@ -91,6 +94,16 @@ function computeGraphViewBox(node: CanvasNode): string {
 export const InfiniteCanvas: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
+  const setSelectedNodeIds = useWorkspaceStore((s) => s.setSelectedNodeIds);
+  const toggleNodeSelection = useWorkspaceStore((s) => s.toggleNodeSelection);
+  const moveNodesBatch = useWorkspaceStore((s) => s.moveNodesBatch);
+  const duplicateNodes = useWorkspaceStore((s) => s.duplicateNodes);
+  const deleteNodesBatch = useWorkspaceStore((s) => s.deleteNodesBatch);
+  const updateEdgeStoichEntry = useWorkspaceStore((s) => s.updateEdgeStoichEntry);
+  const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
+  const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
+  const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
@@ -106,6 +119,12 @@ export const InfiniteCanvas: React.FC = () => {
   const addReactantToEdge = useWorkspaceStore((s) => s.addReactantToEdge);
   const removeReactantFromEdge = useWorkspaceStore((s) => s.removeReactantFromEdge);
   const deduceSandboxReactionOnCanvas = useWorkspaceStore((s) => s.deduceSandboxReactionOnCanvas);
+  const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
+  const setSandboxConditions = useWorkspaceStore((s) => s.setSandboxConditions);
+  const lastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
+  const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
+  const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
+  const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
   const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const importGraphAsNewNode = useWorkspaceStore((s) => s.importGraphAsNewNode);
@@ -156,15 +175,117 @@ export const InfiniteCanvas: React.FC = () => {
     return subscribeReactionKbLoaded(() => setKbRev((v) => v + 1));
   }, []);
 
-  const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
-    null
-  );
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target as HTMLElement | null)?.isContentEditable
+      ) {
+        return;
+      }
+      if (e.code === 'Space') {
+        setSpacePressed(true);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setSelectedNodeIds(doc.nodes.map((n) => n.id));
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        const targets = selectedNodeIds.length > 0 ? selectedNodeIds : activeNodeId ? [activeNodeId] : [];
+        if (targets.length > 0) {
+          e.preventDefault();
+          duplicateNodes(targets);
+        }
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const targets = selectedNodeIds.length > 0 ? selectedNodeIds : activeNodeId ? [activeNodeId] : [];
+        if (targets.length > 0) {
+          e.preventDefault();
+          void deleteNodesBatch(targets);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        setCanvasCtxMenu(null);
+        setEditingStoichBadge(null);
+        if (selectedNodeIds.length > 1) {
+          setSelectedNodeIds(activeNodeId ? [activeNodeId] : []);
+        }
+        return;
+      }
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        const targets = selectedNodeIds.length > 0 ? selectedNodeIds : activeNodeId ? [activeNodeId] : [];
+        if (targets.length > 0) {
+          e.preventDefault();
+          const step = e.shiftKey ? 24 : 6;
+          const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+          const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+          const moves = doc.nodes
+            .filter((n) => targets.includes(n.id))
+            .map((n) => ({ nodeId: n.id, x: n.x + dx, y: n.y + dy }));
+          moveNodesBatch(moves);
+        }
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePressed(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [doc.nodes, selectedNodeIds, activeNodeId, setSelectedNodeIds, duplicateNodes, deleteNodesBatch, moveNodesBatch]);
+
+  const [spacePressed, setSpacePressed] = useState(false);
+  const [marqueeBox, setMarqueeBox] = useState<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    additive: boolean;
+  } | null>(null);
+  const [canvasCtxMenu, setCanvasCtxMenu] = useState<{
+    clientX: number;
+    clientY: number;
+    worldX: number;
+    worldY: number;
+    nodeId: string | null;
+    edgeId: string | null;
+  } | null>(null);
+  const [editingStoichBadge, setEditingStoichBadge] = useState<{
+    edgeId: string;
+    side: 'reactants' | 'products';
+    nodeId: string;
+    coeff: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const panDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    button: number;
+    moved: boolean;
+  } | null>(null);
+  const marqueeRef = useRef<{
+    startWx: number;
+    startWy: number;
+    additive: boolean;
+  } | null>(null);
   const nodeDragRef = useRef<{
     nodeId: string;
     startX: number;
     startY: number;
     origX: number;
     origY: number;
+    batchOrig: Array<{ nodeId: string; x: number; y: number }>;
     moved: boolean;
   } | null>(null);
   const portDragRef = useRef<{
@@ -365,19 +486,55 @@ export const InfiniteCanvas: React.FC = () => {
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.08 : 0.92;
-    setZoom((z) => Math.max(0.35, Math.min(2.2, Number((z * factor).toFixed(3)))));
+    const rect = canvasHostRef.current?.getBoundingClientRect();
+    const factor = e.deltaY < 0 ? 1.09 : 0.915;
+    const nextZoom = Math.max(0.32, Math.min(2.4, Number((zoom * factor).toFixed(3))));
+    if (rect) {
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      const wx = (cx - pan.x) / zoom;
+      const wy = (cy - pan.y) / zoom;
+      setPan({
+        x: Math.round(cx - wx * nextZoom),
+        y: Math.round(cy - wy * nextZoom),
+      });
+    }
+    setZoom(nextZoom);
   };
 
   const handleBgPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
+    setCanvasCtxMenu(null);
+    setEditingStoichBadge(null);
     setUnmatchedMixPrompt(null);
-    panDragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: pan.x,
-      origY: pan.y,
+
+    // 鼠标中键、右键拖拽、或 Space+左键 => 平移画布
+    if (e.button === 1 || e.button === 2 || (e.button === 0 && spacePressed)) {
+      panDragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: pan.x,
+        origY: pan.y,
+        button: e.button,
+        moved: false,
+      };
+      return;
+    }
+
+    if (e.button !== 0) return;
+    // 左键拖拽空白处 => 现代矩形框选 (Marquee)
+    const w = clientToWorld(e.clientX, e.clientY);
+    marqueeRef.current = {
+      startWx: w.x,
+      startWy: w.y,
+      additive: e.shiftKey,
     };
+    setMarqueeBox({
+      x0: w.x,
+      y0: w.y,
+      x1: w.x,
+      y1: w.y,
+      additive: e.shiftKey,
+    });
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
@@ -403,7 +560,7 @@ export const InfiniteCanvas: React.FC = () => {
       return;
     }
 
-    // 2. 直接拖动分子卡片（拖到另一张卡片碰撞混合，或拖到箭头胶囊加入共反应物）
+    // 2. 拖动单个或整组已选中的分子卡片
     if (nodeDragRef.current) {
       const d = nodeDragRef.current;
       const dx = (e.clientX - d.startX) / zoom;
@@ -412,25 +569,51 @@ export const InfiniteCanvas: React.FC = () => {
         d.moved = true;
         setDraggingNodeId(d.nodeId);
       }
-      const nextX = Math.round(d.origX + dx);
-      const nextY = Math.round(d.origY + dy);
-      moveNode(d.nodeId, nextX, nextY);
-      if (d.moved) {
-        const hit = detectHitTargetForNode(
-          d.nodeId,
-          nextX + CARD_W / 2,
-          nextY + CARD_H / 2,
-          'mix'
+      if (d.batchOrig.length > 1) {
+        moveNodesBatch(
+          d.batchOrig.map((item) => ({
+            nodeId: item.nodeId,
+            x: Math.round(item.x + dx),
+            y: Math.round(item.y + dy),
+          }))
         );
-        dropTargetRef.current = hit;
-        setDropTarget(hit);
+      } else {
+        const nextX = Math.round(d.origX + dx);
+        const nextY = Math.round(d.origY + dy);
+        moveNode(d.nodeId, nextX, nextY);
+        if (d.moved) {
+          const hit = detectHitTargetForNode(
+            d.nodeId,
+            nextX + CARD_W / 2,
+            nextY + CARD_H / 2,
+            'mix'
+          );
+          dropTargetRef.current = hit;
+          setDropTarget(hit);
+        }
       }
       return;
     }
 
-    // 3. 画布平移
+    // 3. 矩形框选实时更新
+    if (marqueeRef.current) {
+      const w = clientToWorld(e.clientX, e.clientY);
+      setMarqueeBox({
+        x0: marqueeRef.current.startWx,
+        y0: marqueeRef.current.startWy,
+        x1: w.x,
+        y1: w.y,
+        additive: marqueeRef.current.additive,
+      });
+      return;
+    }
+
+    // 4. 画布平移
     if (panDragRef.current) {
       const p = panDragRef.current;
+      if (!p.moved && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 4) {
+        p.moved = true;
+      }
       setPan({
         x: p.origX + (e.clientX - p.startX),
         y: p.origY + (e.clientY - p.startY),
@@ -438,7 +621,7 @@ export const InfiniteCanvas: React.FC = () => {
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent) => {
     const activeTarget = dropTargetRef.current;
     dropTargetRef.current = null;
     setDropTarget(null);
@@ -508,7 +691,51 @@ export const InfiniteCanvas: React.FC = () => {
       }
     }
 
-    panDragRef.current = null;
+    if (marqueeRef.current && marqueeBox) {
+      const minX = Math.min(marqueeBox.x0, marqueeBox.x1);
+      const maxX = Math.max(marqueeBox.x0, marqueeBox.x1);
+      const minY = Math.min(marqueeBox.y0, marqueeBox.y1);
+      const maxY = Math.max(marqueeBox.y0, marqueeBox.y1);
+      const dragged = maxX - minX > 8 || maxY - minY > 8;
+      if (dragged) {
+        const hitIds = doc.nodes
+          .filter(
+            (n) =>
+              n.x < maxX &&
+              n.x + CARD_W > minX &&
+              n.y < maxY &&
+              n.y + CARD_H > minY
+          )
+          .map((n) => n.id);
+        setSelectedNodeIds(
+          marqueeRef.current.additive
+            ? Array.from(new Set([...selectedNodeIds, ...hitIds]))
+            : hitIds
+        );
+      } else if (!marqueeRef.current.additive) {
+        setSelectedNodeIds([]);
+      }
+      marqueeRef.current = null;
+      setMarqueeBox(null);
+      return;
+    }
+
+    if (panDragRef.current) {
+      const p = panDragRef.current;
+      panDragRef.current = null;
+      if (p.button === 2 && !p.moved) {
+        const w = clientToWorld(e.clientX, e.clientY);
+        setCanvasCtxMenu({
+          clientX: e.clientX,
+          clientY: e.clientY,
+          worldX: Math.round(w.x),
+          worldY: Math.round(w.y),
+          nodeId: null,
+          edgeId: null,
+        });
+      }
+      return;
+    }
   };
 
   const handleQuickOpenFile = async () => {
@@ -533,11 +760,20 @@ export const InfiniteCanvas: React.FC = () => {
   return (
     <div
       ref={canvasHostRef}
-      className="relative flex-1 min-h-0 w-full h-full bg-[#080d1a] overflow-hidden cursor-grab active:cursor-grabbing"
+      className={`relative flex-1 min-h-0 w-full h-full bg-[#080d1a] overflow-hidden ${
+        spacePressed ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
+      }`}
       onWheel={handleWheel}
       onPointerDown={handleBgPointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onContextMenu={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+        const selText = window.getSelection()?.toString().trim() ?? '';
+        if (selText.length > 0) return;
+        e.preventDefault();
+      }}
     >
       {/* 无限网格背景 */}
       <div
@@ -728,6 +964,73 @@ export const InfiniteCanvas: React.FC = () => {
           })()}
         </svg>
 
+        {/* 反应化学计量比与当量徽章层（点击可原地修改系数） */}
+        {doc.edges.map((edge) => {
+          const rNodes = edge.reactants
+            .map((r) => ({ entry: r, node: nodeMap.get(r.node_id) }))
+            .filter((x): x is { entry: (typeof edge.reactants)[number]; node: CanvasNode } => Boolean(x.node));
+          const pNodes = edge.products
+            .map((p) => ({ entry: p, node: nodeMap.get(p.node_id) }))
+            .filter((x): x is { entry: (typeof edge.products)[number]; node: CanvasNode } => Boolean(x.node));
+          if (rNodes.length === 0 || pNodes.length === 0) return null;
+
+          return (
+            <React.Fragment key={`stoich-badges-${edge.id}`}>
+              {rNodes.map(({ entry, node }) => (
+                <button
+                  key={`rb-${edge.id}-${node.id}`}
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingStoichBadge({
+                      edgeId: edge.id,
+                      side: 'reactants',
+                      nodeId: node.id,
+                      coeff: String(entry.coeff),
+                      x: node.x + CARD_W + 6,
+                      y: node.y + CARD_H / 2 - 28,
+                    });
+                  }}
+                  style={{ left: node.x + CARD_W + 4, top: node.y + CARD_H / 2 - 28 }}
+                  title="点击修改反应物化学计量比"
+                  className={`absolute z-20 px-1.5 py-0.5 rounded-full text-[10px] font-mono border shadow-sm transition-transform hover:scale-105 ${
+                    entry.is_limiting
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
+                      : 'bg-slate-900/95 text-sky-300 border-sky-500/40'
+                  }`}
+                >
+                  {entry.coeff}× {entry.is_limiting ? '限量' : `${entry.equiv.toFixed(1)}eq`}
+                </button>
+              ))}
+              {pNodes.map(({ entry, node }) => (
+                <button
+                  key={`pb-${edge.id}-${node.id}`}
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingStoichBadge({
+                      edgeId: edge.id,
+                      side: 'products',
+                      nodeId: node.id,
+                      coeff: String(entry.coeff),
+                      x: node.x - 42,
+                      y: node.y + CARD_H / 2 - 28,
+                    });
+                  }}
+                  style={{ left: node.x - 42, top: node.y + CARD_H / 2 - 28 }}
+                  title="点击修改产物化学计量系数"
+                  className="absolute z-20 px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shadow-sm transition-transform hover:scale-105"
+                >
+                  {entry.coeff}×
+                </button>
+              ))}
+            </React.Fragment>
+          );
+        })}
+
+
         {/* 交互式反应边条件与机理下拉触发条（直接内嵌在主画布反应箭头上） */}
         {doc.edges.map((edge) => {
           const rNodes = edge.reactants
@@ -780,12 +1083,21 @@ export const InfiniteCanvas: React.FC = () => {
               </div>
               <div className="mt-0.5 flex items-center justify-between gap-1 whitespace-nowrap text-[calc(0.625rem*var(--cb-text-scale))]">
                 <span className="font-mono text-sky-300 shrink-0">{edge.yield_percent}%</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenEdgeId(isEdgeOpen ? null : edge.id);
-                    setShowAllKb(false);
-                  }}
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void autoBalanceEdge(edge.id)}
+                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-violet-500/20 hover:bg-violet-500/35 text-violet-300"
+                    title="自动配平化学方程式"
+                  >
+                    <Scale className="w-2.5 h-2.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenEdgeId(isEdgeOpen ? null : edge.id);
+                      setShowAllKb(false);
+                    }}
                   className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isEdgeOpen
                       ? 'bg-amber-500 text-slate-950'
@@ -799,6 +1111,7 @@ export const InfiniteCanvas: React.FC = () => {
                   {hasVisualAtlas ? '图谱' : '机理'}
                   <ChevronDown className="w-2.5 h-2.5" />
                 </button>
+                </div>
               </div>
             </div>
           );
@@ -806,7 +1119,7 @@ export const InfiniteCanvas: React.FC = () => {
 
         {/* 分子卡片节点层（支持直接拖卡碰撞混合、右侧端口拉线连线/加共反应物、中间体方括号与自旋标签） */}
         {doc.nodes.map((node) => {
-          const isSelected = node.id === activeNodeId;
+          const isSelected = node.id === activeNodeId || selectedNodeIds.includes(node.id);
           const isSandboxPicked = selectedSandboxIds.includes(node.id);
           const isIntermediate = node.kind === 'intermediate';
           const isTs = node.kind === 'transition_state';
@@ -825,20 +1138,49 @@ export const InfiniteCanvas: React.FC = () => {
                 height: CARD_H,
                 zIndex: isDraggingThis ? 40 : cardDrop ? 30 : 10,
               }}
-              onPointerDown={(e) => {
+              onContextMenu={(e) => {
+                const selText = window.getSelection()?.toString().trim() ?? '';
+                if (selText.length > 0) return;
+                e.preventDefault();
                 e.stopPropagation();
+                if (!selectedNodeIds.includes(node.id)) {
+                  selectNode(node.id);
+                }
+                const w = clientToWorld(e.clientX, e.clientY);
+                setCanvasCtxMenu({
+                  clientX: e.clientX,
+                  clientY: e.clientY,
+                  worldX: Math.round(w.x),
+                  worldY: Math.round(w.y),
+                  nodeId: node.id,
+                  edgeId: null,
+                });
+              }}
+              onPointerDown={(e) => {
+                if (e.button === 2) return;
+                e.stopPropagation();
+                setCanvasCtxMenu(null);
                 if (e.shiftKey) {
-                  toggleSandboxSelect(node.id);
+                  toggleNodeSelection(node.id, true);
                   return;
                 }
-                selectNode(node.id);
+                const alreadyInMulti = selectedNodeIds.includes(node.id) && selectedNodeIds.length > 1;
+                if (!alreadyInMulti) {
+                  selectNode(node.id);
+                }
                 setUnmatchedMixPrompt(null);
+                const batchOrig = alreadyInMulti
+                  ? doc.nodes
+                      .filter((n) => selectedNodeIds.includes(n.id))
+                      .map((n) => ({ nodeId: n.id, x: n.x, y: n.y }))
+                  : [{ nodeId: node.id, x: node.x, y: node.y }];
                 nodeDragRef.current = {
                   nodeId: node.id,
                   startX: e.clientX,
                   startY: e.clientY,
                   origX: node.x,
                   origY: node.y,
+                  batchOrig,
                   moved: false,
                 };
               }}
@@ -925,7 +1267,7 @@ export const InfiniteCanvas: React.FC = () => {
                     >
                       {isSandboxPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
                     </button>
-                    <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate">
+                    <span onPointerDown={(e) => e.stopPropagation()} className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate select-text cursor-text">
                       {isIntermediate || isTs ? `[ ${node.title} ]${isTs ? '‡' : ''}` : node.title}
                     </span>
                   </div>
@@ -1001,7 +1343,7 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
 
                 {/* 底部理化摘要 */}
-                <div className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0">
+                <div onPointerDown={(e) => e.stopPropagation()} className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text cursor-text">
                   <span className="text-sky-300">{summary.formula || '空'}</span>
                   <span>MW {summary.mol_weight.toFixed(2)}</span>
                 </div>
@@ -1009,7 +1351,402 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           );
         })}
+        {/* 矩形框选区域 */}
+        {marqueeBox && (
+          <div
+            className="pointer-events-none absolute border-2 border-sky-400 bg-sky-400/15 rounded-sm z-50"
+            style={{
+              left: Math.min(marqueeBox.x0, marqueeBox.x1),
+              top: Math.min(marqueeBox.y0, marqueeBox.y1),
+              width: Math.abs(marqueeBox.x1 - marqueeBox.x0),
+              height: Math.abs(marqueeBox.y1 - marqueeBox.y0),
+            }}
+          />
+        )}
+
+        {/* 化学计量比原地行内编辑器 */}
+        {editingStoichBadge && (
+          <form
+            style={{ left: editingStoichBadge.x, top: editingStoichBadge.y }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const v = parseFloat(editingStoichBadge.coeff);
+              if (!Number.isNaN(v) && v > 0) {
+                void updateEdgeStoichEntry(
+                  editingStoichBadge.edgeId,
+                  editingStoichBadge.side,
+                  editingStoichBadge.nodeId,
+                  { coeff: v }
+                );
+              }
+              setEditingStoichBadge(null);
+            }}
+            className="absolute z-50 flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-sky-500 shadow-2xl text-xs"
+          >
+            <span className="text-slate-400 px-1">系数</span>
+            <input
+              autoFocus
+              type="number"
+              step="0.5"
+              min="0.1"
+              value={editingStoichBadge.coeff}
+              onChange={(e) =>
+                setEditingStoichBadge({ ...editingStoichBadge, coeff: e.target.value })
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setEditingStoichBadge(null);
+              }}
+              className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="px-2 py-0.5 rounded bg-sky-500 text-slate-950 font-semibold"
+            >
+              确定
+            </button>
+          </form>
+        )}
       </div>
+
+      {/* 多选悬浮快捷操作条 */}
+      {selectedNodeIds.length >= 2 && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/95 border border-sky-500/50 shadow-2xl text-xs backdrop-blur-md"
+        >
+          <span className="text-sky-300 font-semibold px-1">
+            已框选 {selectedNodeIds.length} 项
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void deduceSandboxReactionOnCanvas(selectedNodeIds).then((res) => {
+                window.setTimeout(() => {
+                  const laid = autoLayoutCanvas();
+                  fitBoundsToViewport(laid.bounds);
+                }, 30);
+                if (res.matched && res.atlasId) {
+                  setAtlasModalId(res.atlasId);
+                  setShowAtlasModal(true);
+                }
+              });
+            }}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold"
+          >
+            <Sparkles className="w-3 h-3" />
+            混合推演
+          </button>
+          {selectedNodeIds.length === 2 && (
+            <button
+              type="button"
+              onClick={() => void connectNodesWithReaction(selectedNodeIds[0], selectedNodeIds[1])}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+            >
+              <ArrowRight className="w-3 h-3" />
+              建反应边
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const selected = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
+              if (selected.length < 2) return;
+              const avgY = Math.round(selected.reduce((s, n) => s + n.y, 0) / selected.length);
+              moveNodesBatch(selected.map((n) => ({ nodeId: n.id, x: n.x, y: avgY })));
+            }}
+            className="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
+          >
+            水平对齐
+          </button>
+          <button
+            type="button"
+            onClick={() => duplicateNodes(selectedNodeIds)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
+            title="复制选中卡片 (Ctrl+D)"
+          >
+            <Copy className="w-3 h-3" />
+            复制
+          </button>
+          <button
+            type="button"
+            onClick={() => void deleteNodesBatch(selectedNodeIds)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300"
+            title="批量删除 (Delete)"
+          >
+            <Trash2 className="w-3 h-3" />
+            删除
+          </button>
+          <span className="h-3.5 w-px bg-slate-700 mx-0.5" />
+          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300" title="关键试剂相对底物的摩尔当量">
+            <span>当量</span>
+            <input
+              type="number"
+              min={0.2}
+              max={20}
+              step={0.5}
+              value={sandboxConditions.equiv}
+              onChange={(e) => setSandboxConditions({ equiv: Math.max(0.1, Number(e.target.value) || 1) })}
+              className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[11px]"
+            />
+          </label>
+          <select
+            value={sandboxConditions.solvent}
+            onChange={(e) => setSandboxConditions({ solvent: e.target.value as SandboxSolvent })}
+            className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200 text-[11px]"
+            title="反应溶剂体系"
+          >
+            <option value="anhydrous_thf">无水 THF</option>
+            <option value="neat">无溶剂干混</option>
+            <option value="water">水相 H₂O</option>
+            <option value="protic_alcohol">醇相 ROH</option>
+            <option value="liquid_nh3">液氨 NH₃(l)</option>
+          </select>
+          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300" title="反应温度 (K)">
+            <input
+              type="number"
+              min={77}
+              max={1500}
+              step={10}
+              value={sandboxConditions.tempK}
+              onChange={(e) => setSandboxConditions({ tempK: Math.max(77, Math.min(1500, Number(e.target.value) || 298)) })}
+              className="w-14 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-[11px]"
+            />
+            <span>K</span>
+          </label>
+          <label
+            className="inline-flex items-center gap-1 text-[11px] text-emerald-300 cursor-pointer select-none"
+            title="默认开启：使用桌面端 ReactionT5v2 与 GFN2-xTB ΔG 进行二阶段交叉校验（浏览器自动回退 L1 估算）"
+          >
+            <input
+              type="checkbox"
+              checked={sandboxConditions.enableStage2Verify !== false}
+              onChange={(e) => setSandboxConditions({ enableStage2Verify: e.target.checked })}
+              className="accent-emerald-400"
+            />
+            <span>二阶段校验</span>
+          </label>
+        </div>
+      )}
+
+      {/* 沙盒推演诊断、竞争路径预警与二阶段校验浮卡 */}
+      {lastSandboxReport && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute bottom-14 left-3 z-30 w-[380px] max-w-[92vw] max-h-[55vh] overflow-y-auto rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-2xl p-3 text-xs text-slate-200 space-y-2 backdrop-blur-md select-text"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="font-semibold text-slate-100 leading-snug">{lastSandboxReport.title}</div>
+              {lastSandboxReport.conditionsUsed && (
+                <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
+                  条件：{lastSandboxReport.conditionsUsed.equiv} equiv · {lastSandboxReport.conditionsUsed.solvent} · {lastSandboxReport.conditionsUsed.tempK} K
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={clearLastSandboxReport}
+              className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-100"
+              title="关闭诊断卡"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="text-[11px] text-slate-300 leading-relaxed">{lastSandboxReport.summary}</div>
+
+          {lastSandboxReport.safetyWarning && (
+            <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[11px] text-rose-200 leading-relaxed">
+              {lastSandboxReport.safetyWarning}
+            </div>
+          )}
+
+          {lastSandboxReport.competingPathways && lastSandboxReport.competingPathways.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-amber-300">竞争路径与副反应预警</div>
+              {lastSandboxReport.competingPathways.map((cp, idx) => (
+                <div
+                  key={idx}
+                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] space-y-0.5 ${
+                    cp.severity === 'danger'
+                      ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
+                      : cp.severity === 'warning'
+                        ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                        : 'bg-sky-500/10 border-sky-500/35 text-sky-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 font-semibold">
+                    <span>{cp.label}</span>
+                    <span className="font-mono text-[10px] opacity-90">{cp.estimatedShare}</span>
+                  </div>
+                  <div className="opacity-90 leading-relaxed">{cp.mechanism}</div>
+                  <div className="text-[10px] opacity-80">副产物：{cp.sideProducts}</div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 二阶段校验结果条（ReactionT5 + GFN2-xTB ΔG / L1 估算） */}
+          {(lastSandboxReport.isStage2Running || lastSandboxReport.stage2Report) && (
+            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-emerald-300">
+                  二阶段校验（ReactionT5 / xTB ΔG）
+                </span>
+                {lastSandboxReport.stage2Report?.deltaGSource && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                    {lastSandboxReport.stage2Report.deltaGSource}
+                  </span>
+                )}
+              </div>
+              {lastSandboxReport.isStage2Running ? (
+                <div className="text-slate-400">正在运行二阶段热力学与 AI 交叉校验…</div>
+              ) : lastSandboxReport.stage2Report ? (
+                <>
+                  <div
+                    className={
+                      lastSandboxReport.stage2Report.status === 'diverged'
+                        ? 'text-amber-300 font-medium'
+                        : 'text-emerald-200'
+                    }
+                  >
+                    {lastSandboxReport.stage2Report.summary}
+                  </div>
+                  <ul className="space-y-0.5 text-[10px] text-slate-400 list-disc pl-3.5">
+                    {lastSandboxReport.stage2Report.details.map((d, i) => (
+                      <li key={i}>{d}</li>
+                    ))}
+                  </ul>
+                  <div className="flex items-center gap-2 pt-1">
+                    {lastSandboxReport.stage2Report.aiTopSmiles && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void materializePredictedProduct(
+                            lastSandboxReport.stage2Report!.aiTopSmiles!,
+                            'ReactionT5 二阶段候选',
+                            lastSandboxReport.stage2Report!.aiConfidence ?? 0.5
+                          )
+                        }
+                        className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[10px]"
+                      >
+                        落盘 AI 候选产物
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowPredictModal(true)}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]"
+                    >
+                      配置 ReactionT5
+                    </button>
+                  </div>
+                </>
+              ) : null}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 画布自定义右键上下文菜单 */}
+      {canvasCtxMenu && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setCanvasCtxMenu(null)}
+          style={{ left: canvasCtxMenu.clientX, top: canvasCtxMenu.clientY }}
+          className="fixed z-50 min-w-[180px] rounded-lg bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
+        >
+          {canvasCtxMenu.nodeId ? (() => {
+            const targetNode = nodeMap.get(canvasCtxMenu.nodeId);
+            const sum = targetNode ? computeSummary(targetNode.graph) : null;
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openNodeEditor(canvasCtxMenu.nodeId!)}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 font-medium text-sky-300"
+                >
+                  编辑 2D 结构与弯箭头
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (targetNode) void navigator.clipboard?.writeText(targetNode.title);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                >
+                  复制物质名称
+                </button>
+                {sum?.formula && (
+                  <button
+                    type="button"
+                    onClick={() => void navigator.clipboard?.writeText(sum.formula)}
+                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                  >
+                    复制分子式 ({sum.formula})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => duplicateNodes([canvasCtxMenu.nodeId!])}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 border-t border-slate-800"
+                >
+                  复制分子卡片 (Ctrl+D)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectNode(canvasCtxMenu.nodeId!);
+                    setShowRetroModal(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-violet-300 font-medium"
+                >
+                  逆合成断键规划 (⇒)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void spawnReactionStepFromNode(canvasCtxMenu.nodeId!)}
+                  className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                >
+                  延伸下一步反应
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deleteNode(canvasCtxMenu.nodeId!)}
+                  className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300 border-t border-slate-800"
+                >
+                  删除节点
+                </button>
+              </>
+            );
+          })() : (
+            <>
+              <button
+                type="button"
+                onClick={() => addBlankNode(canvasCtxMenu.worldX, canvasCtxMenu.worldY)}
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-sky-300 font-medium"
+              >
+                在此处新建分子节点
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedNodeIds(doc.nodes.map((n) => n.id))}
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+              >
+                全选画布节点 (Ctrl+A)
+              </button>
+              <button
+                type="button"
+                onClick={handleAutoLayoutAndFit}
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 border-t border-slate-800"
+              >
+                一键自动排版并居中
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {/* 空白画布欢迎引导卡片（仅在画布无任何分子节点时居中呈现） */}
       {doc.nodes.length === 0 && (

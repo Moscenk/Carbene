@@ -43,6 +43,9 @@ const EncyclopediaModal = lazy(() =>
 const OcsrModal = lazy(() =>
   import('./ui/OcsrModal').then((m) => ({ default: m.OcsrModal }))
 );
+const RetrosynthesisModal = lazy(() =>
+  import('./ui/RetrosynthesisModal').then((m) => ({ default: m.RetrosynthesisModal }))
+);
 const ThemeModal = lazy(() =>
   import('./ui/ThemeModal').then((m) => ({ default: m.ThemeModal }))
 );
@@ -62,6 +65,7 @@ export const App: React.FC = () => {
   const showThemeModal = useWorkspaceStore((s) => s.showThemeModal);
 const showEncyclopediaModal = useWorkspaceStore((s) => s.showEncyclopediaModal);
 const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
+  const showRetroModal = useWorkspaceStore((s) => s.showRetroModal);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const refreshActive3D = useWorkspaceStore((s) => s.refreshActive3D);
@@ -144,7 +148,20 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
 
   return (
     <div
-      className="h-full w-full flex flex-col bg-slate-950 text-slate-100 overflow-hidden relative"
+      className="h-full w-full flex flex-col bg-slate-950 text-slate-100 overflow-hidden relative select-text"
+      onContextMenu={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        const selectedText = window.getSelection()?.toString().trim() ?? '';
+        if (selectedText.length > 0) return;
+        e.preventDefault();
+      }}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={(e) => void handleDrop(e)}
@@ -267,6 +284,7 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
         {showThemeModal && <ThemeModal />}
         {showEncyclopediaModal && <EncyclopediaModal />}
         {showOcsrModal && <OcsrModal />}
+        {showRetroModal && <RetrosynthesisModal />}
       </Suspense>
       <CommandPalette />
     </div>

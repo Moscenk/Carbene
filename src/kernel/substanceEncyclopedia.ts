@@ -1093,6 +1093,24 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     safetyTips: '明确人类致癌物（骨髓抑制/白血病风险），常规溶剂用途务必用甲苯或二甲苯替代。',
     typicalUses: '芳香性 (4n+2) 与亲电芳环取代 (SEAr) 基准模型分子。',
   },
+  {
+    id: 'sub-pcl3',
+    nameZh: '三氯化磷',
+    nameEn: 'Phosphorus trichloride',
+    aliases: ['PCl3', '氯化磷', '三氯磷', 'phosphorus(III) chloride'],
+    cas: '7719-12-2',
+    category: '无机酸碱与基础原料',
+    formula: 'Cl3P',
+    mw: 137.33,
+    smiles: 'ClP(Cl)Cl',
+    mpC: '-93.6 °C',
+    bpC: '76.1 °C',
+    density: '1.574 g/cm³',
+    solubility: '遇水剧烈水解为亚磷酸和氯化氢；溶于苯、乙醚、二氯甲烷、四氯化碳',
+    ghsHazards: ['急性毒性 (吸入/经口)', '皮肤腐蚀', '遇水剧烈反应', '严重眼损伤'],
+    safetyTips: '烧杯中遇湿空气强烈发白烟（HCl 酸雾）；严禁接触水或醇类直接大批量混合，必须在干燥通风橱中操作并佩戴防酸面罩',
+    typicalUses: '有机合成核心氯化试剂（羧酸→酰氯、醇→氯代烃）、制备亚磷酸酯/膦配体与农药中间体',
+  },
 ];
 
 const CUSTOM_SUBSTANCES_KEY = 'carbene.custom_substances.v1';
