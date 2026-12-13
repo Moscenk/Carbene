@@ -37,6 +37,10 @@ try {
     { cwd: root, stdio: 'inherit' }
   );
   execFileSync(process.execPath, [bundleOut], { cwd: root, stdio: 'inherit' });
+  execFileSync(process.execPath, [path.join(root, 'scripts', 'check-theme-contrast.mjs')], {
+    cwd: root,
+    stdio: 'inherit',
+  });
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

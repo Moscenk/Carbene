@@ -96,6 +96,20 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 AI 副驾驶默认绝不硬编码任何私有 API Key，开箱自带**零 API Key 本地确定性化学诊断**（融合 CIP、HMO 反应位点、IR/NMR 与 24 条反应知识库零幻觉回答）；设置中仅内置 4 个模型源预设（**Gemini 官方** / **DeepSeek 官方** / **Qwen 本地** / **用户自定义（支持 API / 本地双模式）**），并支持用户自由新增或删除自定义双模式端点。
 
+#### 内置模型思考过程可视化
+
+接入的任何大语言模型（官方 API 或本地 / 云端自建端点，如 AMD GPU Cloud 上的 Qwen 系）在回答时，Carbene 会以可折叠的**「思考过程」面板**实时展示思维链，正文输出后自动折叠、点击即可回看。
+
+- **双通道解析**：原生 `reasoning_content` / `reasoning` / `thinking` 字段，以及把思考写进正文的 `think` / `<thought>` 标签式网关，都能正确拆分——思考文本不会混进正式回答。
+- **请求端思考开关**：自动附带 `chat_template_kwargs.enable_thinking` 与 `enable_thinking`；端点若严格校验返回 400/422，会逐级降级重试（先去掉思考参数、再去掉 tools），不会把老服务打挂。
+- **可持久化开关**：模式条上的「思考过程·开/关」会记住你的选择。
+
+#### 化学语义与 2D 排版的一劳永逸防线
+
+- **统一 ChemGraph Sanitizer 门禁**：任何结构（机理产物、AI 写入、手绘、导入）落画布前都过同一道 OpenChemLib 清洗——非手性中心上的非法楔形/虚线、外消旋反应误标的单一 `(R)/(S)`、三元环里两条楔形挤向同一杂原子，都会被自动清理或按 IUPAC 规则重选立体键。
+- **统一 2D 标签避碰求解器**：形式电荷、CIP `(R)/(S)`、HBD/HBA、原子编号等所有原子角标不再写死偏移，而是按「最大空白键角扇区 + 360° 扫描 + 渐进外推半径」求解，并对每个角标包围盒与全部化学键线段做严格几何相交检测——环朝上、朝下、三元环还是桥环，数学上都不会压键。
+- **不变量 CI 门禁**：立体化学合法性（`getStereoProblem()` 必须为 0）、48 模板 + 三元环的**零撞键/零重叠**几何断言、以及**文本对比度硬性 ≥ 3:1**（仅文本，不约束图形与 UI 元素）三项硬不变量接入 CI，任何人改 UI 或加新角标，撞键 1 像素或文字对比度不足都直接红灯。
+
 #### 电纸书纸墨美学与自定义主题
 
 默认采用电纸书暖纸配色，长时间阅读密集结构不刺眼。内置 5 套预设（电纸书暖纸、纯黑白高对比、经典暗夜、冷白实验室、护眼松绿纸），另有 6 项自定义色板，即时生效并持久化到本地。
@@ -173,6 +187,14 @@ pnpm tauri build
 ```
 
 产物位于 `src-tauri/target/release/bundle/`（Windows 下为 MSI / NSIS 安装包）。
+
+> **直接用 cargo 构建独立 exe？** 必须开启 `custom-protocol` feature，
+> 否则二进制会去连开发服务器（`http://localhost:5173`）而不是加载内嵌前端，启动后白屏：
+
+```powershell
+pnpm build                                        # 产出 dist/
+cargo build --release -p carbene --features custom-protocol
+```
 
 > **注意**
 > 仓库内置 `.npmrc` 以避免 pnpm 发布时间策略误拦截依赖。
@@ -332,6 +354,15 @@ pnpm tauri build
 ```
 
 Bundle artifacts land in `src-tauri/target/release/bundle/` (MSI / NSIS on Windows).
+
+> **Building the standalone executable directly with cargo?**
+> The `custom-protocol` Cargo feature must be enabled, otherwise the binary tries to load the dev server
+> (`http://localhost:5173`) instead of the embedded frontend and shows a blank window:
+
+```powershell
+pnpm build                                        # produces dist/
+cargo build --release -p carbene --features custom-protocol
+```
 
 > **NOTE**
 > A `.npmrc` is committed to avoid pnpm release-age policy false positives.

@@ -1,6 +1,6 @@
 [package]
 name = "carbene"
-version = "0.1.1"
+version = "0.3.0"
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
@@ -10,6 +10,12 @@ description = "Carbene — a local-first desktop chemistry workbench built with 
 [lib]
 name = "carbene_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# 生产构建必须开启：把 dist/ 前端产物内嵌进二进制，而不是去连 devUrl 开发服务器。
+# 直接用 cargo 构建（不经 tauri CLI）时必须显式加 --features custom-protocol，
+# 否则打出来的 exe 会尝试访问 http://localhost:5173 而白屏。
+custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

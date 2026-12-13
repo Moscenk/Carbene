@@ -18,6 +18,9 @@ pub struct AiStreamRequest {
     pub messages: Vec<AiMessage>,
     #[serde(default)]
     pub tools: Option<serde_json::Value>,
+    /// 可选的额外请求体字段（如思考模式开关 chat_template_kwargs / enable_thinking）
+    #[serde(default)]
+    pub extra: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -25,9 +28,23 @@ pub struct AiStreamRequest {
 struct AiStreamEvent {
     request_id: String,
     delta: Option<String>,
+    /// 思维链增量（reasoning_content / reasoning / thinking 等 OpenAI 兼容字段）
+    reasoning_delta: Option<String>,
     tool_call_delta: Option<serde_json::Value>,
     done: bool,
     error: Option<String>,
+}
+
+/// 从流式 delta 中提取思维链文本，兼容主流 OpenAI 兼容端的不同字段命名。
+fn extract_reasoning_delta(delta_obj: &serde_json::Value) -> Option<String> {
+    for key in ["reasoning_content", "reasoning", "thinking", "thinking_content"] {
+        if let Some(s) = delta_obj.get(key).and_then(|v| v.as_str()) {
+            if !s.is_empty() {
+                return Some(s.to_string());
+            }
+        }
+    }
+    None
 }
 
 pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<(), String> {
@@ -44,6 +61,11 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
         body["tools"] = tools.clone();
         body["tool_choice"] = serde_json::json!("auto");
     }
+    if let Some(serde_json::Value::Object(extra)) = &req.extra {
+        for (k, v) in extra {
+            body[k] = v.clone();
+        }
+    }
 
     let mut resp = client
         .post(&url)
@@ -52,6 +74,30 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
         .send()
         .await
         .map_err(|e| format!("请求 AI 接口失败: {e}"))?;
+
+    // 逐级降级：先去掉思考模式等扩展字段，再去掉 tools，兼容严格校验的 OpenAI 兼容端
+    if req.extra.is_some()
+        && (resp.status() == reqwest::StatusCode::BAD_REQUEST
+            || resp.status() == reqwest::StatusCode::UNPROCESSABLE_ENTITY)
+    {
+        let mut retry = serde_json::json!({
+            "model": req.model,
+            "messages": req.messages,
+            "stream": true,
+            "temperature": 0.3
+        });
+        if let Some(tools) = &req.tools {
+            retry["tools"] = tools.clone();
+            retry["tool_choice"] = serde_json::json!("auto");
+        }
+        resp = client
+            .post(&url)
+            .bearer_auth(req.api_key.trim())
+            .json(&retry)
+            .send()
+            .await
+            .map_err(|e| format!("请求 AI 接口失败: {e}"))?;
+    }
 
     // 部分轻量级兼容端不支持 OpenAI tools 参数时返回 400/422，自动降级为纯文本对话并保留 ```carbene-tool 协议
     if req.tools.is_some()
@@ -99,6 +145,7 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
                     AiStreamEvent {
                         request_id: req.request_id.clone(),
                         delta: None,
+                        reasoning_delta: None,
                         tool_call_delta: None,
                         done: true,
                         error: None,
@@ -109,13 +156,15 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(data) {
                 let delta_obj = &val["choices"][0]["delta"];
                 let text_delta = delta_obj["content"].as_str().map(|s| s.to_string());
+                let reasoning_delta = extract_reasoning_delta(delta_obj);
                 let tc_delta = delta_obj.get("tool_calls").filter(|v| v.is_array()).cloned();
-                if text_delta.is_some() || tc_delta.is_some() {
+                if text_delta.is_some() || reasoning_delta.is_some() || tc_delta.is_some() {
                     let _ = app.emit(
                         "ai-chat-stream",
                         AiStreamEvent {
                             request_id: req.request_id.clone(),
                             delta: text_delta,
+                            reasoning_delta,
                             tool_call_delta: tc_delta,
                             done: false,
                             error: None,
@@ -131,6 +180,7 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
         AiStreamEvent {
             request_id: req.request_id,
             delta: None,
+            reasoning_delta: None,
             tool_call_delta: None,
             done: true,
             error: None,

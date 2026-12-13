@@ -414,6 +414,17 @@ function finalizeToolCalls(map: Map<number, AiToolCall>): AiToolCall[] {
     .filter((v) => v.name.trim().length > 0);
 }
 
+/**
+ * 请求端「思考模式」开关。
+ * vLLM / SGLang 用 chat_template_kwargs.enable_thinking，
+ * 阿里云 DashScope 兼容模式用顶层 enable_thinking，
+ * 其余 OpenAI 兼容端会忽略未知字段；若服务端严格校验而返回 400/422，会自动降级重试。
+ */
+const REASONING_REQUEST_EXTRA: Record<string, unknown> = {
+  chat_template_kwargs: { enable_thinking: true },
+  enable_thinking: true,
+};
+
 export async function streamAiChat(opts: {
   baseUrl: string;
   apiKey: string;
@@ -421,6 +432,14 @@ export async function streamAiChat(opts: {
   messages: Array<{ role: string; content: string }>;
   tools?: AiToolDefinition[];
   onDelta: (delta: string) => void;
+  /**
+   * 思维链增量回调（可选）。
+   * 兼容多种 OpenAI 兼容端的字段命名：reasoning_content / reasoning / thinking / thinking_content。
+   * 未提供该回调时，推理内容会被静默丢弃，不影响正常回答。
+   */
+  onReasoning?: (delta: string) => void;
+  /** 可选：请求端思考模式开关（如 vLLM/DashScope 的 enable_thinking），失败会自动降级重试 */
+  requestReasoning?: boolean;
   onToolCalls?: (calls: AiToolCall[]) => void;
   onDone: () => void;
   onError: (err: string) => void;
@@ -439,11 +458,13 @@ export async function streamAiChat(opts: {
       unlisten = await listen<{
         requestId: string;
         delta?: string;
+        reasoningDelta?: string;
         toolCallDelta?: RawToolCallDelta[];
         done: boolean;
         error?: string;
       }>('ai-chat-stream', (ev) => {
         if (ev.payload.requestId !== requestId) return;
+        if (ev.payload.reasoningDelta) opts.onReasoning?.(ev.payload.reasoningDelta);
         if (ev.payload.delta) opts.onDelta(ev.payload.delta);
         if (ev.payload.toolCallDelta) {
           accumulateToolCallDeltas(toolAcc, ev.payload.toolCallDelta);
@@ -463,6 +484,7 @@ export async function streamAiChat(opts: {
           model: opts.model,
           messages: opts.messages,
           ...(opts.tools && opts.tools.length > 0 ? { tools: opts.tools } : {}),
+          ...(opts.requestReasoning ? { extra: REASONING_REQUEST_EXTRA } : {}),
         },
       });
     } catch (e) {
@@ -474,12 +496,13 @@ export async function streamAiChat(opts: {
 
   try {
     const endpoint = `${opts.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-    const makePayload = (withTools: boolean) =>
+    const makePayload = (withTools: boolean, withReasoning: boolean) =>
       JSON.stringify({
         model: opts.model,
         messages: opts.messages,
         stream: true,
         temperature: 0.3,
+        ...(withReasoning ? REASONING_REQUEST_EXTRA : {}),
         ...(withTools && opts.tools && opts.tools.length > 0
           ? { tools: opts.tools, tool_choice: 'auto' }
           : {}),
@@ -488,17 +511,17 @@ export async function streamAiChat(opts: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${opts.apiKey.trim()}`,
     };
-    let resp = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: makePayload(true),
-    });
+    const post = (withTools: boolean, withReasoning: boolean) =>
+      fetch(endpoint, { method: 'POST', headers, body: makePayload(withTools, withReasoning) });
+
+    const wantReasoning = Boolean(opts.requestReasoning);
+    let resp = await post(true, wantReasoning);
+    // 逐级降级：先去掉思考模式参数，再去掉工具参数，兼容严格校验的兼容端
+    if (wantReasoning && (resp.status === 400 || resp.status === 422)) {
+      resp = await post(true, false);
+    }
     if (opts.tools && opts.tools.length > 0 && (resp.status === 400 || resp.status === 422)) {
-      resp = await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: makePayload(false),
-      });
+      resp = await post(false, false);
     }
     if (!resp.ok || !resp.body) {
       throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
@@ -526,11 +549,23 @@ export async function streamAiChat(opts: {
             choices?: Array<{
               delta?: {
                 content?: string;
+                reasoning_content?: string;
+                reasoning?: string;
+                thinking?: string;
+                thinking_content?: string;
                 tool_calls?: RawToolCallDelta[];
               };
             }>;
           };
           const delta = parsed.choices?.[0]?.delta;
+          const reasoningDelta =
+            delta?.reasoning_content ??
+            delta?.reasoning ??
+            delta?.thinking ??
+            delta?.thinking_content;
+          if (typeof reasoningDelta === 'string' && reasoningDelta.length > 0) {
+            opts.onReasoning?.(reasoningDelta);
+          }
           if (delta?.content) opts.onDelta(delta.content);
           if (delta?.tool_calls) accumulateToolCallDeltas(toolAcc, delta.tool_calls);
         } catch {

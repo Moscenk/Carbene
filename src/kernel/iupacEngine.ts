@@ -222,6 +222,47 @@ export function generateOfflineIupacName(
   const root = EN_CHAIN_NAME[chainLen] || `C${longestChain.length}-chain`;
   const chainSet = new Set(longestChain);
 
+  // 按 IUPAC 最小位次规则决定主链正序还是倒序（主官能团位次优先 → 重键位次 → 取代基位次）
+  const scoreDirection = (seq: number[]) => {
+    const fgLocs: number[] = [];
+    const multLocs: number[] = [];
+    const subLocs: number[] = [];
+    for (let i = 0; i < seq.length; i++) {
+      const cid = seq[i];
+      const loc = i + 1;
+      const nbrs = adj.get(cid) ?? [];
+      const hasDblO = nbrs.some((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8);
+      const hasOH = nbrs.some(
+        (n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 8 && (atomMap.get(n.to)?.implicit_h ?? 0) > 0
+      );
+      const hasN = nbrs.some((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 7);
+      if (hasDblO || hasOH || hasN) fgLocs.push(loc);
+      for (const n of nbrs) {
+        if (chainSet.has(n.to)) {
+          if (n.order >= 2) multLocs.push(loc);
+        } else {
+          const z = atomMap.get(n.to)?.atomic_num ?? 0;
+          if ([6, 9, 17, 35, 53].includes(z)) subLocs.push(loc);
+        }
+      }
+    }
+    return { fgLocs, multLocs, subLocs };
+  };
+  const compareLocVec = (a: number[], b: number[]): number => {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return a.length - b.length;
+  };
+  const fwd = scoreDirection(longestChain);
+  const revSeq = [...longestChain].reverse();
+  const rev = scoreDirection(revSeq);
+  const cmpFg = compareLocVec(rev.fgLocs, fwd.fgLocs);
+  const cmpMult = cmpFg !== 0 ? cmpFg : compareLocVec(rev.multLocs, fwd.multLocs);
+  const cmpSub = cmpMult !== 0 ? cmpMult : compareLocVec(rev.subLocs, fwd.subLocs);
+  const orderedChain = cmpSub < 0 ? revSeq : longestChain;
+
   // 识别主官能团与卤素取代基
   let hasAcid = false;
   let hasAldehyde = false;
@@ -232,8 +273,8 @@ export function generateOfflineIupacName(
   let hasTriple = false;
   const prefixes: string[] = [];
 
-  for (let i = 0; i < longestChain.length; i++) {
-    const cid = longestChain[i];
+  for (let i = 0; i < orderedChain.length; i++) {
+    const cid = orderedChain[i];
     const loc = i + 1;
     const nbrs = adj.get(cid) ?? [];
     const hasDblO = nbrs.some((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8);

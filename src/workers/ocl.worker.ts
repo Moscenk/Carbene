@@ -7,6 +7,8 @@ import {
   Resources,
 } from 'openchemlib';
 import { getDiastereotopicAtomIDs, getHoseCodesForAtom } from 'openchemlib-utils';
+import { sanitizeGraphWithOclMolecule } from '../kernel/chemSanitizer';
+import type { ChemGraph } from '../kernel/types';
 
 /**
  * L0 严格隔离 Web Worker（绝不阻塞主线程 UI）：
@@ -68,7 +70,8 @@ type WorkerRequest =
   | { id: number; type: 'mol-to-3d'; payload: string }
   | { id: number; type: 'clean-2d'; payload: Clean2DPayload }
   | { id: number; type: 'graph-to-smiles'; payload: Clean2DPayload }
-  | { id: number; type: 'analyze-chem'; payload: AnalyzeChemPayload };
+  | { id: number; type: 'analyze-chem'; payload: AnalyzeChemPayload }
+  | { id: number; type: 'sanitize-stereo'; payload: { graph: ChemGraph; racemic?: boolean } };
 
 function clean2DGraph(payload: Clean2DPayload): Record<number, [number, number]> {
   const { atoms, bonds } = payload;
@@ -209,6 +212,14 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     if (type === 'clean-2d') {
       const coords = clean2DGraph(payload);
       self.postMessage({ id, ok: true, result: coords });
+      return;
+    }
+
+    if (type === 'sanitize-stereo') {
+      const res = sanitizeGraphWithOclMolecule(payload.graph, Molecule, {
+        racemic: payload.racemic,
+      });
+      self.postMessage({ id, ok: true, result: res });
       return;
     }
 

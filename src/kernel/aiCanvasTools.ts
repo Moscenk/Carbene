@@ -15,7 +15,11 @@ import {
 import { computeSummary } from './localKernel';
 import type { CanvasDocument, CanvasNode, ChemGraph } from './types';
 import { lookupStructureByName } from '../services/lookupService';
-import { clean2DGraphWorker, smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
+import {
+  clean2DGraphWorker,
+  sanitizeStereoGraphWorker,
+  smilesTo2DMolfileWorker,
+} from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 export type CanvasToolName =
@@ -561,7 +565,7 @@ async function buildAnalyzedGraphFromSmiles(
     }
   }
 
-  const [, parsedGraph] = await parseMolfileV2000(mol2d, nodeId);
+  let [, parsedGraph] = await parseMolfileV2000(mol2d, nodeId);
   try {
     const cleaned = await clean2DGraphWorker(parsedGraph);
     parsedGraph.atoms.forEach((a) => {
@@ -572,6 +576,12 @@ async function buildAnalyzedGraphFromSmiles(
     });
   } catch {
     // 保留 OCL 生成坐标
+  }
+  try {
+    const sanitized = await sanitizeStereoGraphWorker(parsedGraph, false);
+    parsedGraph = sanitized.graph;
+  } catch {
+    // fallback to parsed stereo
   }
   const analyzed = await analyzeGraph(parsedGraph, true);
   return {

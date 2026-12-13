@@ -1,3 +1,4 @@
+import type { OclSanitizeResult } from '../kernel/chemSanitizer';
 import type { ChemGraph } from '../kernel/types';
 
 let workerInstance: Worker | null = null;
@@ -108,6 +109,21 @@ export function analyzeChemWorker(graph: ChemGraph): Promise<OclChemAnalysisResu
           stereo: b.stereo,
         })),
       },
+    });
+  });
+}
+
+export function sanitizeStereoGraphWorker(
+  graph: ChemGraph,
+  racemic = false
+): Promise<OclSanitizeResult> {
+  return new Promise((resolve, reject) => {
+    const id = reqSeq++;
+    pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+    getWorker().postMessage({
+      id,
+      type: 'sanitize-stereo',
+      payload: { graph, racemic },
     });
   });
 }

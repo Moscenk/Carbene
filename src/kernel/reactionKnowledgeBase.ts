@@ -6,6 +6,7 @@
  * 2. 同时提供分步弯箭头机理讲解、Eyring 竞争分支比 ΔG‡(T) 与同锅试剂安全红牌，直接内嵌于主画布反应边。
  */
 
+import { sanitizeChemGraphStereoLocal } from './chemSanitizer';
 import { analyzeGraphLocal, cloneGraph } from './localKernel';
 import { checkReagentCompatibility, type ReagentConflict } from './reagentSafety';
 import type { AtomNode, ChemGraph } from './types';
@@ -580,6 +581,17 @@ export function applyReactionTransformOnGraph(
   mechId: string,
   rawReagents: string
 ): ChemGraph | null {
+  const raw = applyReactionTransformOnGraphInner(substrate, mechId, rawReagents);
+  if (!raw) return null;
+  // 全局立体化学门禁：清除任何落在非手性中心或小环杂原子上的非法楔形/虚线键
+  return sanitizeChemGraphStereoLocal(raw);
+}
+
+function applyReactionTransformOnGraphInner(
+  substrate: ChemGraph,
+  mechId: string,
+  rawReagents: string
+): ChemGraph | null {
   const g = cloneGraph(substrate);
   g.id = `${substrate.id}-${mechId}-prod`;
   g.revision += 1;
@@ -766,8 +778,9 @@ export function applyReactionTransformOnGraph(
           pos_3d: null,
         });
         const b1 = nextBondId(g);
-        g.bonds.push({ id: b1, from: a.id, to: oId, order: 1, stereo: 'Wedge' });
-        g.bonds.push({ id: b1 + 1, from: c.id, to: oId, order: 1, stereo: 'Wedge' });
+        // 非手性过氧酸（mCPBA）进攻非手性烯烃得外消旋环氧化物，按 IUPAC 2006 规范画平面单键，不强加单一绝对楔形构型
+        g.bonds.push({ id: b1, from: a.id, to: oId, order: 1, stereo: 'None' });
+        g.bonds.push({ id: b1 + 1, from: c.id, to: oId, order: 1, stereo: 'None' });
         return analyzeGraphLocal(g, true).graph;
       }
       if (mechId === 'alkene_bromination') {
@@ -781,8 +794,9 @@ export function applyReactionTransformOnGraph(
           { id: id2, atomic_num: halZ, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: pos2, pos_3d: null }
         );
         const b1 = nextBondId(g);
-        g.bonds.push({ id: b1, from: a.id, to: id1, order: 1, stereo: 'Wedge' });
-        g.bonds.push({ id: b1 + 1, from: c.id, to: id2, order: 1, stereo: 'Dash' });
+        // 非手性烯烃经溴鎓离子加成得外消旋/内消旋体，按 IUPAC 规范使用平面单键，避免误标单一绝对 (R)/(S)
+        g.bonds.push({ id: b1, from: a.id, to: id1, order: 1, stereo: 'None' });
+        g.bonds.push({ id: b1 + 1, from: c.id, to: id2, order: 1, stereo: 'None' });
         return analyzeGraphLocal(g, true).graph;
       }
       // hydrohal (Markovnikov) vs hydroboration (Anti-Markovnikov)

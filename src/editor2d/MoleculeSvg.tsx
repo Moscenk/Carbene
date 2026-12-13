@@ -14,6 +14,10 @@ import {
   getAtomPos,
   type AtomLabelLayout,
 } from './geometry';
+import {
+  resolveMoleculeBadgePlacements,
+  type AtomBadgeRequest,
+} from './labelCollisionResolver';
 
 interface MoleculeSvgProps {
   graph: ChemGraph;
@@ -93,10 +97,60 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     neighborMap.get(b.to)?.orders.push(b.order);
   }
   const labelLayouts = new Map<number, AtomLabelLayout>();
+  const lonePairsByAtom = new Map<number, Array<[number, number]>>();
+  const badgeRequests: AtomBadgeRequest[] = [];
   for (const a of graph.atoms) {
     const nb = neighborMap.get(a.id)!;
-    labelLayouts.set(a.id, computeAtomLabelLayout(a, nb.coords, nb.orders));
+    const layout = computeAtomLabelLayout(a, nb.coords, nb.orders);
+    labelLayouts.set(a.id, layout);
+    if (showLonePairs) {
+      lonePairsByAtom.set(a.id, computeLonePairDots(a, nb.coords, 18, layout.hPlacement));
+    }
+    if (a.formal_charge !== 0) {
+      badgeRequests.push({
+        atomId: a.id,
+        kind: 'charge',
+        width: 15,
+        height: 15,
+        baseRadius: 17,
+        preferAngle: -Math.PI / 4,
+      });
+    }
+    if (showCipLabels && cipAtomMap.has(a.id)) {
+      badgeRequests.push({
+        atomId: a.id,
+        kind: 'cip',
+        width: 22,
+        height: 14,
+        baseRadius: 21,
+      });
+    }
+    if (showHbdHbaBadges && (hbdSet.has(a.id) || hbaSet.has(a.id))) {
+      badgeRequests.push({
+        atomId: a.id,
+        kind: 'hbdHba',
+        width: 22,
+        height: 11,
+        baseRadius: 22,
+      });
+    }
+    if (showAtomIds) {
+      badgeRequests.push({
+        atomId: a.id,
+        kind: 'atomId',
+        width: 18,
+        height: 10,
+        baseRadius: 20,
+        preferAngle: Math.PI / 4,
+      });
+    }
   }
+  const badgePlacements = resolveMoleculeBadgePlacements(
+    graph,
+    labelLayouts,
+    lonePairsByAtom,
+    badgeRequests
+  );
 
   return (
     <g>
@@ -163,8 +217,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
         const renderLines = () => {
           if (bond.order === 1 && bond.stereo === 'Wedge') {
-            const wx = nx * 5.2;
-            const wy = ny * 5.2;
+            const wx = nx * 3.8;
+            const wy = ny * 3.8;
             const pts = `${x1},${y1} ${x2 + wx},${y2 + wy} ${x2 - wx},${y2 - wy}`;
             return <polygon points={pts} fill={strokeColor} />;
           }
@@ -376,7 +430,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       {graph.atoms.map((atom, idx) => {
         const [x, y] = atom.pos_2d;
         const elem = elementByNum(atom.atomic_num);
-        const neighborCoords = neighborMap.get(atom.id)?.coords ?? [];
         const label = labelLayouts.get(atom.id)!;
 
         const isHovered = hoveredAtomId === atom.id;
@@ -384,24 +437,18 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const atomCip = showCipLabels ? cipAtomMap.get(atom.id) : undefined;
         const diag = diagMap.get(atom.id);
         const chargeText = renderChargeBadge(atom.formal_charge);
-        const lpDots = showLonePairs
-          ? computeLonePairDots(atom, neighborCoords, 18, label.hPlacement)
-          : [];
+        const lpDots = lonePairsByAtom.get(atom.id) ?? [];
         const partialQ = graph.overlays.partial_charges[idx];
         const isHbd = showHbdHbaBadges && hbdSet.has(atom.id);
         const isHba = showHbdHbaBadges && hbaSet.has(atom.id);
         const atomColor = getThemedElementColor(atom.atomic_num, elem.color, isDark);
 
-        // 根据隐式氢排布位置自适应微调电荷徽章与 HBD/HBA 徽章，避免遮挡
         const symHalfW = Math.max(5.5, label.symbol.length * 4.6);
         const hSubW = label.implicitH > 1 ? 6 : 0;
-        const chargeDx =
-          label.hPlacement === 'right' && label.implicitH > 0
-            ? symHalfW + 15 + hSubW
-            : symHalfW + 8;
-        const chargeDy = label.hPlacement === 'top' ? -15 : -11;
-        const hbdDx = label.hPlacement === 'left' && label.implicitH > 0 ? -(symHalfW + 18 + hSubW) : -15;
-        const hbdDy = label.hPlacement === 'top' ? -24 : -13;
+        const chargePos = badgePlacements.get(`${atom.id}:charge`);
+        const hbdPos = badgePlacements.get(`${atom.id}:hbdHba`);
+        const cipPos = badgePlacements.get(`${atom.id}:cip`);
+        const atomIdPos = badgePlacements.get(`${atom.id}:atomId`);
 
         const renderHydrogenPart = () => {
           if (!label.visible || label.implicitH <= 0 || label.hPlacement === 'none') return null;
@@ -607,9 +654,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               />
             ))}
 
-            {/* 形式电荷徽章 */}
-            {chargeText && (
-              <g transform={`translate(${x + chargeDx}, ${y + chargeDy})`} className="pointer-events-none">
+            {/* 形式电荷徽章（统一 2D 避碰布局） */}
+            {chargeText && chargePos && (
+              <g transform={`translate(${chargePos.x}, ${chargePos.y})`} className="pointer-events-none">
                 <circle
                   r={7.5}
                   fill={atom.formal_charge > 0 ? '#0284c7' : '#e11d48'}
@@ -643,13 +690,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </text>
             )}
 
-            {/* HBD / HBA 角标 */}
-            {(isHbd || isHba) && (
+            {/* HBD / HBA 角标（统一 2D 避碰布局 + 明暗高对比度） */}
+            {(isHbd || isHba) && hbdPos && (
               <text
-                x={x + hbdDx}
-                y={y + hbdDy}
+                x={hbdPos.x}
+                y={hbdPos.y + 3}
                 textAnchor="middle"
-                fill={isHbd ? '#34d399' : '#c084fc'}
+                fill={
+                  isHbd
+                    ? isDark ? '#34d399' : '#0f766e'
+                    : isDark ? '#c084fc' : '#7e22ce'
+                }
                 fontSize={8.5}
                 fontWeight={700}
                 className="pointer-events-none"
@@ -658,9 +709,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </text>
             )}
 
-            {/* CIP 手性构型 (R)/(S) 角标 */}
-            {atomCip && (
-              <g transform={`translate(${x - 16}, ${y + 15})`} className="pointer-events-none">
+            {/* CIP 手性构型 (R)/(S) 角标（统一 2D 避碰布局） */}
+            {atomCip && cipPos && (
+              <g transform={`translate(${cipPos.x}, ${cipPos.y})`} className="pointer-events-none">
                 <rect
                   x={-11}
                   y={-7.5}
@@ -684,11 +735,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </g>
             )}
 
-            {/* 可选原子编号 */}
-            {showAtomIds && (
+            {/* 可选原子编号（统一 2D 避碰布局） */}
+            {showAtomIds && atomIdPos && (
               <text
-                x={x + 14}
-                y={y + 15}
+                x={atomIdPos.x}
+                y={atomIdPos.y + 3}
+                textAnchor="middle"
                 fill="#64748b"
                 fontSize={9}
                 fontFamily="ui-monospace, monospace"

@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BrainCircuit,
   Check,
+  ChevronDown,
+  ChevronRight,
   Cloud,
   Cpu,
   Database,
@@ -28,6 +31,7 @@ import {
   type CanvasToolProposal,
 } from '../kernel/aiCanvasTools';
 import { generateOfflineIupacName } from '../kernel/iupacEngine';
+import { splitThinkTags } from '../kernel/thinkTags';
 import { fetchAiModels, streamAiChat, type AiToolCall } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import { solveHuckelMO } from '../kernel/quantumEngine';
@@ -45,6 +49,12 @@ interface ChatMsg {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /** 思维链原文（来自 reasoning_content / reasoning / thinking 等字段） */
+  reasoning?: string;
+  /** 该条消息的思考过程是否展开（默认展开，回答开始后自动折叠） */
+  reasoningOpen?: boolean;
+  /** 本条消息是否来自外部大模型（内置模型）而非离线确定性诊断 */
+  fromModel?: boolean;
   toolProposals?: CanvasToolProposal[];
 }
 
@@ -99,6 +109,7 @@ const BUILTIN_PROVIDER_PRESETS: ProviderPreset[] = [
   },
 ];
 
+const SHOW_REASONING_KEY = 'carbene_ai_show_reasoning';
 const CUSTOM_PRESETS_KEY = 'carbene_ai_custom_presets';
 const SAVED_MODELS_KEY = 'carbene_ai_saved_models';
 const SAVED_ENDPOINTS_KEY = 'carbene_ai_saved_endpoints';
@@ -466,6 +477,26 @@ export const CopilotDrawer: React.FC = () => {
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [editingProposalId, setEditingProposalId] = useState<string | null>(null);
+  /** 是否在对话中展示内置模型的思考过程（默认开启，可持久化关闭） */
+  const [showReasoning, setShowReasoning] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SHOW_REASONING_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleShowReasoning = () => {
+    setShowReasoning((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SHOW_REASONING_KEY, next ? 'true' : 'false');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const allPresets = [...BUILTIN_PROVIDER_PRESETS, ...customPresets];
   const activePresetObj = allPresets.find((p) => p.id === selectedPresetId);
@@ -925,13 +956,24 @@ export const CopilotDrawer: React.FC = () => {
       setMessages((prev) => [
         ...prev,
         userMsg,
-        { id: assistantId, role: 'assistant', content: localReply },
+        { id: assistantId, role: 'assistant', content: localReply, fromModel: false },
       ]);
       setPrompt('');
       return;
     }
 
-    setMessages((prev) => [...prev, userMsg, { id: assistantId, role: 'assistant', content: '' }]);
+    setMessages((prev) => [
+      ...prev,
+      userMsg,
+      {
+        id: assistantId,
+        role: 'assistant',
+        content: '',
+        reasoning: '',
+        reasoningOpen: true,
+        fromModel: true,
+      },
+    ]);
     setPrompt('');
     setStreaming(true);
 
@@ -962,6 +1004,8 @@ export const CopilotDrawer: React.FC = () => {
     ].join('\n');
 
     let accText = '';
+    let accReasoning = '';
+    let accRawStream = '';
     let accToolCalls: AiToolCall[] = [];
 
     await streamAiChat({
@@ -974,17 +1018,56 @@ export const CopilotDrawer: React.FC = () => {
         ...messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
         { role: 'user', content: q },
       ],
-      onDelta: (delta) => {
-        accText += delta;
+      requestReasoning: true,
+      onReasoning: (delta) => {
+        accReasoning += delta;
         setMessages((prev) =>
-          prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + delta } : m))
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, reasoning: (m.reasoning ?? '') + delta }
+              : m
+          )
+        );
+      },
+      onDelta: (delta) => {
+        accRawStream += delta;
+        // 兼容把思考内容写在 content 里的 think 标签式模型
+        const split = splitThinkTags(accRawStream);
+        const mergedReasoning = (accReasoning + split.reasoning).trim();
+        accText = split.content;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  content: split.content,
+                  reasoning: mergedReasoning || undefined,
+                  // 正文一开始输出，就把思考过程自动折叠（用户仍可点开）
+                  reasoningOpen: split.content.length > 0 ? false : m.reasoningOpen,
+                }
+              : m
+          )
         );
       },
       onToolCalls: (calls) => {
         accToolCalls = calls;
       },
       onDone: () => {
-        const proposals = parseCanvasToolProposals(accToolCalls, accText);
+        // 没有思维链时清掉空字符串，避免渲染空面板
+        const finalSplit = splitThinkTags(accRawStream);
+        const finalReasoning = (accReasoning + finalSplit.reasoning).trim();
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  content: finalSplit.content || m.content,
+                  reasoning: finalReasoning || undefined,
+                }
+              : m
+          )
+        );
+        const proposals = parseCanvasToolProposals(accToolCalls, finalSplit.content || accText);
         if (proposals.length > 0) {
           setMessages((prev) =>
             prev.map((m) =>
@@ -1015,6 +1098,8 @@ export const CopilotDrawer: React.FC = () => {
               ? {
                   ...m,
                   content: `外部 LLM 连接失败（${err}），已自动回退到本地确定性化学分析：\n\n${fallback}`,
+                  fromModel: false,
+                  reasoningOpen: false,
                 }
               : m
           )
@@ -1084,6 +1169,21 @@ export const CopilotDrawer: React.FC = () => {
               <ShieldCheck className="w-2.5 h-2.5" />
               画布工具·需批准
             </span>
+          )}
+          {isRemoteModelActive && (
+            <button
+              type="button"
+              onClick={toggleShowReasoning}
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[9px] ${
+                showReasoning
+                  ? 'bg-violet-500/15 border-violet-500/40 text-violet-300'
+                  : 'border-slate-700 text-slate-400 hover:text-slate-200'
+              }`}
+              title="是否展示内置模型的思考过程（reasoning / thinking 流）"
+            >
+              <BrainCircuit className="w-2.5 h-2.5" />
+              思考过程{showReasoning ? '·开' : '·关'}
+            </button>
           )}
           <button
             type="button"
@@ -1552,7 +1652,43 @@ export const CopilotDrawer: React.FC = () => {
                   : 'bg-slate-950 border border-slate-800 text-slate-200'
               }`}
             >
-              <div className="whitespace-pre-wrap leading-relaxed">{m.content || '思考中…'}</div>
+              {/* 内置模型（已接入的大语言模型，API 或本地来源）的思考过程 */}
+              {m.role === 'assistant' && m.fromModel && showReasoning && m.reasoning && (
+                <div className="mb-2 rounded border border-slate-700 bg-slate-950/60 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMessages((prev) =>
+                        prev.map((x) =>
+                          x.id === m.id ? { ...x, reasoningOpen: !x.reasoningOpen } : x
+                        )
+                      )
+                    }
+                    className="w-full flex items-center gap-1 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-800/60"
+                    title="显示 / 收起该模型的思考过程"
+                  >
+                    {m.reasoningOpen ? (
+                      <ChevronDown className="w-3 h-3 shrink-0" />
+                    ) : (
+                      <ChevronRight className="w-3 h-3 shrink-0" />
+                    )}
+                    <BrainCircuit className="w-3 h-3 shrink-0" />
+                    <span className="font-medium">思考过程</span>
+                    <span className="text-slate-500">
+                      {streaming && m.reasoningOpen && !m.content ? '推理中…' : `${m.reasoning.length} 字`}
+                    </span>
+                  </button>
+                  {m.reasoningOpen && (
+                    <div className="px-2 py-1.5 border-t border-slate-700 text-[11px] leading-relaxed whitespace-pre-wrap text-slate-400 font-mono max-h-56 overflow-y-auto">
+                      {m.reasoning}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="whitespace-pre-wrap leading-relaxed">
+                {m.content || (m.reasoning ? '（正在思考…）' : '思考中…')}
+              </div>
 
               {/* 模型发起的画布写入工具提议（严格人工审批门控） */}
               {proposals.length > 0 && (

@@ -1,9 +1,16 @@
+import { Molecule } from 'openchemlib';
 import {
   analyzeGraphLocal,
   applyCurvedArrowsLocal,
   elementByNum,
   ELEMENTS,
 } from '../src/kernel/localKernel';
+import {
+  sanitizeChemGraphStereoLocal,
+  sanitizeGraphWithOclMolecule,
+} from '../src/kernel/chemSanitizer';
+import { auditMoleculeBadgeCollisions } from '../src/editor2d/labelCollisionResolver';
+import { splitThinkTags } from '../src/kernel/thinkTags';
 import {
   exportAcsSvgLocal,
   extractSmartSvgMetadata,
@@ -504,6 +511,194 @@ check('3D 体积波函数 .cube 生成 + ORCA/Gaussian 导出 + HOSE/溶剂波�
     throw new Error('D2O should quench exchangeable -OH proton');
   }
   return `HOMO .cube (${cube.length} chars) + ORCA/Gaussian + CDCl3/D2O/HOSE OK`;
+});
+
+check('立体化学不变量 & OpenChemLib Sanitizer 门禁（外消旋体禁标单一 R/S + 最小位次 IUPAC）', () => {
+  // 1. 1-溴丁烷最小位次离线 IUPAC 命名必须是 1-bromo-butane（绝不是 4-bromo-butane）
+  const bromobutane = mkGraph(
+    'c4br',
+    [[1, 6], [2, 6], [3, 6], [4, 6], [5, 35]],
+    [[1, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1]]
+  );
+  const nameBr = generateOfflineIupacName(bromobutane);
+  if (nameBr !== '1-bromo-butane') {
+    throw new Error(`Expected 1-bromo-butane, got ${nameBr}`);
+  }
+
+  // 2. 1-丁烯经 mCPBA 环氧化与 Br2 加成不得产生非法楔形键或单一绝对 (R)/(S) 假手性
+  const butene = mkGraph(
+    'butene',
+    [[1, 6], [2, 6], [3, 6], [4, 6]],
+    [[1, 2, 1], [2, 3, 1], [3, 4, 2]]
+  );
+  const epox = applyReactionTransformOnGraph(butene, 'alkene_epoxidation', 'mCPBA / CH2Cl2');
+  const dibrom = applyReactionTransformOnGraph(butene, 'alkene_bromination', 'Br2 / CCl4');
+  if (!epox || !dibrom) throw new Error('Epoxidation or bromination transform returned null');
+
+  const epoxCheck = sanitizeGraphWithOclMolecule(epox, Molecule);
+  const dibromCheck = sanitizeGraphWithOclMolecule(dibrom, Molecule);
+  if (epoxCheck.invalidStereoBondsAfter !== 0 || epoxCheck.cipCentersAfter.length !== 0) {
+    throw new Error(`Achiral epoxidation produced invalid stereo/CIP: ${JSON.stringify(epoxCheck)}`);
+  }
+  if (dibromCheck.invalidStereoBondsAfter !== 0 || dibromCheck.cipCentersAfter.length !== 0) {
+    throw new Error(`Achiral bromination produced invalid stereo/CIP: ${JSON.stringify(dibromCheck)}`);
+  }
+  if (epox.bonds.some((b) => b.stereo !== 'None') || dibrom.bonds.some((b) => b.stereo !== 'None')) {
+    throw new Error('Achiral alkene addition should produce planar racemic bonds');
+  }
+
+  // 3. 蓄意构造历史 Bug：两条 Wedge 键同时指向三元环环氧 O，验证 Sanitizer 自动清除并归零假 (R)
+  const sabotaged = mkGraph(
+    'bad-epox',
+    [[1, 6], [2, 6], [3, 6], [4, 6], [5, 8]],
+    [[1, 2, 1], [2, 3, 1], [3, 4, 1], [3, 5, 1, 'Wedge'], [4, 5, 1, 'Wedge']]
+  );
+  // 给倒置三元环显式几何坐标
+  sabotaged.atoms[0].pos_2d = [360, 180];
+  sabotaged.atoms[1].pos_2d = [298, 144];
+  sabotaged.atoms[2].pos_2d = [236, 180];
+  sabotaged.atoms[3].pos_2d = [164, 180];
+  sabotaged.atoms[4].pos_2d = [200, 242];
+  const fixedLocal = sanitizeChemGraphStereoLocal(sabotaged);
+  const fixedOcl = sanitizeGraphWithOclMolecule(sabotaged, Molecule);
+  if (fixedLocal.bonds.some((b) => b.stereo !== 'None')) {
+    throw new Error('Local sanitizer failed to clear double-wedge epoxide');
+  }
+  if (fixedOcl.invalidStereoBondsAfter !== 0 || fixedOcl.cipCentersAfter.length !== 0) {
+    throw new Error(`OCL sanitizer failed to clear sabotaged epoxide: ${JSON.stringify(fixedOcl)}`);
+  }
+
+  return `IUPAC=${nameBr} | epox/Br2 0 stereo problems | sabotaged double-wedge auto-sanitized`;
+});
+
+check('2D 标签零碰撞不变量（倒置三元环 HBA + 全部 48 个内置结构模板 0 撞键 / 0 重叠）', () => {
+  // 1. 复现用户截图中的倒置三元环（O 朝下，两条 C-O 键朝左上/右上）并强制开启 HBA + 孤对 + CIP 角标
+  const epoxDown = mkGraph(
+    'epox-down',
+    [[1, 6], [2, 6], [3, 6], [4, 6], [5, 8]],
+    [[1, 2, 1], [2, 3, 1], [3, 4, 1], [3, 5, 1], [4, 5, 1]]
+  );
+  epoxDown.atoms[0].pos_2d = [360, 180];
+  epoxDown.atoms[1].pos_2d = [298, 144];
+  epoxDown.atoms[2].pos_2d = [236, 180];
+  epoxDown.atoms[3].pos_2d = [164, 180];
+  epoxDown.atoms[4].pos_2d = [200, 242];
+  const epoxAudit = auditMoleculeBadgeCollisions(epoxDown, {
+    showLonePairs: true,
+    showHbdHba: true,
+    cipAtoms: [{ atomId: 3, label: 'R' }],
+  });
+  if (epoxAudit.bondCollisions > 0 || epoxAudit.badgeOverlaps > 0) {
+    throw new Error(`Downward epoxide badge collision detected: ${JSON.stringify(epoxAudit)}`);
+  }
+
+  // 2. 用 OpenChemLib 为全部 48 个模板生成标准 72px 2D 坐标并校验零碰撞
+  let totalBadgesChecked = epoxAudit.totalBadges;
+  let totalBondHits = 0;
+  let totalOverlaps = 0;
+  for (const tpl of STRUCTURE_TEMPLATES) {
+    const mol = Molecule.fromSmiles(tpl.smiles);
+    mol.inventCoordinates();
+    const nAtoms = mol.getAllAtoms();
+    const nBonds = mol.getAllBonds();
+    const rawCoords: Array<[number, number]> = [];
+    for (let i = 0; i < nAtoms; i++) rawCoords.push([mol.getAtomX(i), mol.getAtomY(i)]);
+    let sumLen = 0;
+    let cnt = 0;
+    for (let bi = 0; bi < nBonds; bi++) {
+      const a1 = mol.getBondAtom(0, bi);
+      const a2 = mol.getBondAtom(1, bi);
+      const d = Math.hypot(rawCoords[a1][0] - rawCoords[a2][0], rawCoords[a1][1] - rawCoords[a2][1]);
+      if (d > 1e-4) {
+        sumLen += d;
+        cnt++;
+      }
+    }
+    const scale = cnt > 0 ? 72 / (sumLen / cnt) : 72;
+    const g = analyzeGraphLocal(
+      {
+        id: tpl.id,
+        revision: 1,
+        atoms: Array.from({ length: nAtoms }, (_, i) => ({
+          id: i + 1,
+          atomic_num: mol.getAtomicNo(i),
+          formal_charge: mol.getAtomCharge(i),
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: 0,
+          pos_2d: [rawCoords[i][0] * scale, rawCoords[i][1] * scale],
+          pos_3d: null,
+        })),
+        bonds: Array.from({ length: nBonds }, (_, bi) => {
+          const order = mol.getBondOrder(bi);
+          return {
+            id: bi + 1,
+            from: mol.getBondAtom(0, bi) + 1,
+            to: mol.getBondAtom(1, bi) + 1,
+            order: order >= 3 ? 3 : order === 2 ? 2 : 1,
+            stereo: 'None' as const,
+          };
+        }),
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      },
+      true
+    ).graph;
+    const audit = auditMoleculeBadgeCollisions(g, { showLonePairs: true, showHbdHba: true });
+    totalBadgesChecked += audit.totalBadges;
+    totalBondHits += audit.bondCollisions;
+    totalOverlaps += audit.badgeOverlaps;
+  }
+
+  if (totalBondHits > 0 || totalOverlaps > 0) {
+    throw new Error(
+      `2D badge collision guard failed across 48 templates: bondHits=${totalBondHits}, overlaps=${totalOverlaps}`
+    );
+  }
+  return `48 templates + epoxide verified | ${totalBadgesChecked} badges | 0 bond hits, 0 overlaps`;
+});
+
+check('内置模型思考过程解析：reasoning_content 与 think 标签双通道均正确拆分', () => {
+    // A. 标准 reasoning_content 字段（DeepSeek-R1 / Qwen3 官方 API / vLLM 原生）
+    const nativeField = '先核对底物：1-溴丁烷是伯卤代烃。';
+    const a = splitThinkTags(nativeField);
+    if (a.reasoning !== '' || a.content !== nativeField) {
+      throw new Error('无 think 标签的正文被误判: ' + JSON.stringify(a));
+    }
+
+    // B. 网关把思考写在 content 里用  thinking 包裹（常见于 AMD GPU Cloud 等聚合端点）
+    const tagged = '<think>先核对底物，t-BuOK 走 E2。再用 mCPBA 环氧化。</think>【结论】三步路线成立。';
+    const b = splitThinkTags(tagged);
+    if (!b.reasoning.includes('t-BuOK') || b.content !== '【结论】三步路线成立。') {
+      throw new Error('think 标签拆分错误: ' + JSON.stringify(b));
+    }
+    if (b.thinking) throw new Error('已闭合的 think 标签不应标记为思考中');
+
+    // C. 流式进行中：开标签尚未闭合，此时思考文本必须全部归入 reasoning，正文保持为空
+    const streaming = '先想一想……<think';
+    const partial = splitThinkTags('先想一想……<thinking>正在分析底物');
+    if (!partial.thinking || !partial.reasoning.includes('正在分析底物') || partial.content !== '先想一想……') {
+      throw new Error('流式未闭合 think 处理错误: ' + JSON.stringify(partial));
+    }
+    if (splitThinkTags(streaming).content !== streaming) {
+      throw new Error('半截开标签被误当成思维链');
+    }
+
+    // D. 多段思考（模型中途重新进入思考）应全部合并，正文只保留真正的回答
+    const multi = 'A<thought>t1</thought>B<thought>t2</thought>C';
+    const d = splitThinkTags(multi);
+    if (d.reasoning !== 't1t2' || d.content !== 'ABC') {
+      throw new Error('多段思考合并错误: ' + JSON.stringify(d));
+    }
+
+  return 'native/content-tag/streaming/multi 4 通道全部正确拆分';
 });
 
 console.log('===== CARBENE v0.3.0 AUTOMATED TEST SUITE =====');

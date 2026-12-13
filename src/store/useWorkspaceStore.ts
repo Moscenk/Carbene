@@ -56,6 +56,7 @@ import {
   analyzeChemWorker,
   clean2DGraphWorker,
   molfileTo3DSdfWorker,
+  sanitizeStereoGraphWorker,
   smilesTo2DMolfileWorker,
   type OclChemAnalysisResult,
 } from '../services/oclWorkerClient';
@@ -787,7 +788,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const targetNode = doc.nodes.find((n) => n.id === targetNodeId);
     if (!targetNode) return;
 
-    const cloned = cloneGraph(productGraph);
+    let cloned = cloneGraph(productGraph);
     cloned.id = targetNodeId;
     try {
       const cleaned = await clean2DGraphWorker(cloned);
@@ -799,6 +800,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       });
     } catch {
       // keep transformed 2D coordinates
+    }
+    try {
+      const sanitized = await sanitizeStereoGraphWorker(cloned, false);
+      cloned = sanitized.graph;
+    } catch {
+      // fallback to local sanitizer already applied
     }
     const analyzed = await analyzeGraph(cloned, true);
     const nextDoc: CanvasDocument = {
