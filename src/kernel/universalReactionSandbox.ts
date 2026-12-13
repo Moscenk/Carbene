@@ -1257,7 +1257,7 @@ export function deduceUniverseSandboxReaction(
     };
   }
 
-  // 6. 无机沉淀：AgNO3 + NaCl / HCl -> AgCl↓ + NaNO3
+  // 6. 无机沉淀：AgNO3 + NaCl / KCl / HCl / Cl- -> AgCl↓ + NaNO3 / KNO3 / HNO3 / NO3-
   const agno3 = findByFormula(['AgNO3']);
   const clSource = findByFormula(['ClNa', 'NaCl', 'ClH', 'HCl', 'Cl', 'ClK', 'KCl']);
   if (agno3 && clSource) {
@@ -1270,10 +1270,42 @@ export function deduceUniverseSandboxReaction(
       [{ id: 1, from: 1, to: 2, order: 1 }],
       true
     );
+    const clFormula = computeSummary(clSource.graph).formula;
+    const counterZ =
+      clFormula.includes('Na') ? 11 : clFormula.includes('K') ? 19 : clFormula === 'Cl' ? null : 1;
+    const counterTitle =
+      counterZ === 11
+        ? '硝酸钠 (NaNO₃)'
+        : counterZ === 19
+          ? '硝酸钾 (KNO₃)'
+          : counterZ === 1
+            ? '硝酸 (HNO₃)'
+            : '硝酸根 (NO₃⁻)';
+    const nitrateAtoms: Array<{ id: number; z: number; x: number; y: number; formal_charge?: number; lone_pairs?: number }> = [
+      { id: 1, z: 7, x: 260, y: 190, formal_charge: 1 },
+      { id: 2, z: 8, x: 260, y: 120, lone_pairs: 2 },
+      { id: 3, z: 8, x: 200, y: 225, formal_charge: -1, lone_pairs: 3 },
+      { id: 4, z: 8, x: 320, y: 225, formal_charge: -1, lone_pairs: 3 },
+    ];
+    const nitrateBonds = [
+      { id: 1, from: 1, to: 2, order: 2 },
+      { id: 2, from: 1, to: 3, order: 1 },
+      { id: 3, from: 1, to: 4, order: 1 },
+    ];
+    if (counterZ === 1) {
+      nitrateAtoms[3].formal_charge = 0;
+      nitrateAtoms[3].lone_pairs = 2;
+      nitrateAtoms.push({ id: 5, z: 1, x: 370, y: 225 });
+      nitrateBonds.push({ id: 4, from: 4, to: 5, order: 1 });
+    } else if (counterZ === 11 || counterZ === 19) {
+      nitrateAtoms.push({ id: 5, z: counterZ, x: 140, y: 225, formal_charge: 1 });
+    }
+    const nitrateGraph = buildPresetGraph('sb-nitrate-byprod', nitrateAtoms, nitrateBonds, true);
+
     return {
       matched: true,
       title: '无机离子沉淀反应（Ag⁺ + Cl⁻ → AgCl↓）',
-      summary: '银离子与氯离子快速结合生成极难溶白色氯化银沉淀（Ksp = 1.8 × 10⁻¹⁰）。',
+      summary: `银离子与氯离子快速结合生成极难溶白色氯化银沉淀（Ksp = 1.8 × 10⁻¹⁰），同时生成伴随产物 ${counterTitle}。`,
       newNodes: [
         {
           tempKey: 'prod_agcl',
@@ -1282,11 +1314,17 @@ export function deduceUniverseSandboxReaction(
           notes: 'Ag⁺ 与 Cl⁻ 快速离子结合析出白色沉淀',
           graph: agcl,
         },
+        {
+          tempKey: 'prod_nitrate',
+          title: counterTitle,
+          notes: '复分解伴随产物（保持原子与电荷守恒）',
+          graph: nitrateGraph,
+        },
       ],
       newEdges: [
         {
           reactantRefs: [`existing:${agno3.id}`, `existing:${clSource.id}`],
-          productRefs: ['new:prod_agcl'],
+          productRefs: ['new:prod_agcl', 'new:prod_nitrate'],
           reagentsText: '水溶液室温',
           stepLabel: '离子沉淀',
           yieldPercent: 99,
@@ -1328,15 +1366,29 @@ export function deduceUniverseSandboxReaction(
         },
         {
           tempKey: 'prod_h2o',
-          title: '水 (H₂O) + NaCl',
-          notes: '中和副产物',
+          title: '水 (H₂O)',
+          notes: '中和产物',
           graph: buildPresetGraph('sb-h2o-2', h2oP.atoms, h2oP.bonds, true),
+        },
+        {
+          tempKey: 'prod_nacl',
+          title: '氯化钠 (NaCl)',
+          notes: '中和盐副产物（保持原子守恒）',
+          graph: buildPresetGraph(
+            'sb-nacl-2',
+            [
+              { id: 1, z: 11, x: 222, y: 190, formal_charge: 1 },
+              { id: 2, z: 17, x: 298, y: 190, formal_charge: -1, lone_pairs: 4 },
+            ],
+            [],
+            true
+          ),
         },
       ],
       newEdges: [
         {
           reactantRefs: [`existing:${hcl.id}`, `existing:${nahco3.id}`],
-          productRefs: ['new:prod_co2', 'new:prod_h2o'],
+          productRefs: ['new:prod_co2', 'new:prod_h2o', 'new:prod_nacl'],
           reagentsText: '质子化 → [H₂CO₃] 分解',
           stepLabel: '酸碱中和产气',
           yieldPercent: 98,

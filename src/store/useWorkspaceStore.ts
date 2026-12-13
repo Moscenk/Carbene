@@ -1458,7 +1458,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     // 默认可选的二阶段校验：异步执行 ReactionT5 交叉校验 + GFN2-xTB ΔG 热力学筛选（浏览器环境透明回退 L1 估算）
     if (shouldRunStage2) {
-      void runStage2ReactionVerification(selectedNodes, res.newNodes, mergedCond, {
+      const primaryEdge = res.newEdges[res.newEdges.length - 1];
+      const participatingReactants = primaryEdge
+        ? primaryEdge.reactantRefs
+            .filter((r) => r.startsWith('existing:'))
+            .map((r) => selectedNodes.find((n) => n.id === r.slice('existing:'.length)))
+            .filter((n): n is CanvasNode => Boolean(n))
+        : selectedNodes;
+      const stage2Reactants = participatingReactants.length > 0 ? participatingReactants : selectedNodes;
+      const stage2ReactantCoeffs = primaryEdge?.reactantCoeffs;
+      const stage2ProductCoeffs = primaryEdge?.productCoeffs;
+      void runStage2ReactionVerification(stage2Reactants, res.newNodes, mergedCond, {
+        reactantCoeffs: stage2ReactantCoeffs,
+        productCoeffs: stage2ProductCoeffs,
         enableReactionT5: true,
         enableXtbThermo: true,
         reactionModelEnabled: state.reactionModelEnabled,
@@ -1536,6 +1548,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       redoStack: [],
       doc: emptyDoc,
       activeNodeId: '',
+      selectedNodeIds: [],
+      lastSandboxReport: null,
       editingNodeId: null,
       draftArrows: [],
       mechanismError: null,
@@ -1566,6 +1580,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       redoStack: [],
       doc: updated,
       activeNodeId: nextActive,
+      selectedNodeIds: s.selectedNodeIds.filter((id) => id !== nodeId && nextNodes.some((n) => n.id === id)),
       editingNodeId: editingNodeId === nodeId ? null : editingNodeId,
       statusMessage:
         nextNodes.length > 0
@@ -3061,23 +3076,37 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { undoStack, doc } = get();
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
-    set((s) => ({
-      doc: prev,
-      undoStack: s.undoStack.slice(0, -1),
-      redoStack: [...s.redoStack, doc],
-      statusMessage: '已撤销上一步操作',
-    }));
+    set((s) => {
+      const validIds = new Set(prev.nodes.map((n) => n.id));
+      const nextSel = s.selectedNodeIds.filter((id) => validIds.has(id));
+      const nextActive = validIds.has(s.activeNodeId) ? s.activeNodeId : (prev.nodes[0]?.id ?? '');
+      return {
+        doc: prev,
+        undoStack: s.undoStack.slice(0, -1),
+        redoStack: [...s.redoStack, doc],
+        selectedNodeIds: nextSel,
+        activeNodeId: nextActive,
+        statusMessage: '已撤销上一步操作',
+      };
+    });
   },
 
   redo: () => {
     const { redoStack, doc } = get();
     if (redoStack.length === 0) return;
     const next = redoStack[redoStack.length - 1];
-    set((s) => ({
-      doc: next,
-      undoStack: [...s.undoStack, doc],
-      redoStack: s.redoStack.slice(0, -1),
-      statusMessage: '已重做操作',
-    }));
+    set((s) => {
+      const validIds = new Set(next.nodes.map((n) => n.id));
+      const nextSel = s.selectedNodeIds.filter((id) => validIds.has(id));
+      const nextActive = validIds.has(s.activeNodeId) ? s.activeNodeId : (next.nodes[0]?.id ?? '');
+      return {
+        doc: next,
+        undoStack: [...s.undoStack, doc],
+        redoStack: s.redoStack.slice(0, -1),
+        selectedNodeIds: nextSel,
+        activeNodeId: nextActive,
+        statusMessage: '已重做操作',
+      };
+    });
   },
 }));

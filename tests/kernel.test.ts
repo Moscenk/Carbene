@@ -40,7 +40,7 @@ import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
 import { planRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
 import { evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
 import { exportPublicationSchemeSvg, generateExperimentalProcedure } from '../src/kernel/publicationExport';
-import { estimateReactionDeltaGLocal } from '../src/kernel/stage2Verification';
+import { checkReactionAtomBalance, estimateReactionDeltaGLocal, runStage2ReactionVerification } from '../src/kernel/stage2Verification';
 import { expandSuperatomOnGraph, setAtomFoldedSuperatom } from '../src/editor2d/superatoms';
 import { exportCanvasToCdxml, importCdxmlToCanvasNodes } from '../src/kernel/cdxmlCodec';
 import { COMMERCIAL_BUILDING_BLOCKS, searchMultiStepRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
@@ -2136,6 +2136,91 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #40：苯酚+氯仿(无碱NR/强碱Reimer-Tiemann→水杨醛) + 双分子骨架融合(乙酰苯胺C8H9NO) + pKa酸碱质子转移',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+
+  // 41. 回归测试 #41：无机沉淀原子守恒 (AgNO3 + NaCl -> AgCl↓ + NaNO3) + 固相 Ksp ΔG 修正 + 未配平门禁
+  try {
+    const agno3Preset = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_agno3')!;
+    const naclPreset = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_nacl')!;
+    const agno3Node = {
+      id: 't-agno3',
+      title: agno3Preset.title,
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph('t-agno3', agno3Preset.atoms, agno3Preset.bonds, true),
+    };
+    const naclNode = {
+      id: 't-nacl',
+      title: naclPreset.title,
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph('t-nacl', naclPreset.atoms, naclPreset.bonds, true),
+    };
+    const pptRes = deduceUniverseSandboxReaction([agno3Node, naclNode]);
+    if (!pptRes.matched || pptRes.newNodes.length < 2) {
+      throw new Error(`AgNO3 + NaCl must output both AgCl and NaNO3, got ${pptRes.newNodes.length} nodes`);
+    }
+    const bal = checkReactionAtomBalance(
+      [agno3Node.graph, naclNode.graph],
+      pptRes.newNodes.map((n) => n.graph)
+    );
+    if (!bal.balanced) {
+      throw new Error(`AgNO3 + NaCl products not atom balanced: ${bal.diffText}`);
+    }
+    const s2Ppt = await runStage2ReactionVerification(
+      [agno3Node, naclNode],
+      pptRes.newNodes,
+      { equiv: 1, solvent: 'anhydrous_thf', tempK: 298, enableStage2Verify: true },
+      {
+        enableReactionT5: false,
+        enableXtbThermo: true,
+        reactionModelEnabled: false,
+        reactionModelInstalled: false,
+        xtbAvailable: false,
+      }
+    );
+    if (s2Ppt.deltaGKjMol === null || s2Ppt.deltaGKjMol >= -40 || s2Ppt.status !== 'verified') {
+      throw new Error(`AgCl Ksp ΔG expected ~ -55.6 kJ/mol & verified, got ΔG=${s2Ppt.deltaGKjMol}, status=${s2Ppt.status}`);
+    }
+
+    // 故意传入缺少副产物的未配平单产物，必须被原子守恒门禁拦截（不得算出 +41131.5 kJ/mol）
+    const unbalReport = await runStage2ReactionVerification(
+      [agno3Node, naclNode],
+      [
+        {
+          tempKey: 'only_agcl',
+          title: 'AgCl',
+          notes: 'unbalanced test',
+          graph: pptRes.newNodes[0].graph,
+        },
+      ],
+      { equiv: 1, solvent: 'anhydrous_thf', tempK: 298, enableStage2Verify: true },
+      {
+        enableReactionT5: false,
+        enableXtbThermo: true,
+        reactionModelEnabled: false,
+        reactionModelInstalled: false,
+        xtbAvailable: false,
+      }
+    );
+    if (unbalReport.deltaGKjMol !== null) {
+      throw new Error(`Unbalanced reaction should skip ΔG subtraction, got ${unbalReport.deltaGKjMol}`);
+    }
+
+    results.push({
+      name: '回归测试 #41：AgNO3+NaCl→AgCl↓+NaNO3 原子守恒 + Ksp 固相 ΔG(-55.6 kJ/mol) + 未配平门禁',
+      ok: true,
+      detail: `balanced=true | Ksp ΔG=${s2Ppt.deltaGKjMol} kJ/mol | unbalanced_gate=skipped`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #41：AgNO3+NaCl→AgCl↓+NaNO3 原子守恒 + Ksp 固相 ΔG(-55.6 kJ/mol) + 未配平门禁',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

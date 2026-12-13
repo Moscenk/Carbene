@@ -1411,13 +1411,13 @@ export const InfiniteCanvas: React.FC = () => {
       </div>
 
       {/* 多选悬浮快捷操作条 */}
-      {selectedNodeIds.length >= 2 && (
+      {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length >= 2 && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/95 border border-sky-500/50 shadow-2xl text-xs backdrop-blur-md"
         >
           <span className="text-sky-300 font-semibold px-1">
-            已框选 {selectedNodeIds.length} 项
+            已框选 {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length} 项
           </span>
           <button
             type="button"

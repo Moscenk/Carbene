@@ -136,8 +136,80 @@ export function estimateReactionDeltaGLocal(
   };
 }
 
+const ATOM_SYMBOL_MAP: Record<number, string> = {
+  1: 'H', 3: 'Li', 6: 'C', 7: 'N', 8: 'O', 9: 'F', 11: 'Na',
+  15: 'P', 16: 'S', 17: 'Cl', 19: 'K', 35: 'Br', 47: 'Ag', 53: 'I',
+};
+
+function countElements(graphs: ChemGraph[], coeffs?: number[]): Map<number, number> {
+  const counts = new Map<number, number>();
+  graphs.forEach((g, idx) => {
+    const c = coeffs?.[idx] ?? 1;
+    for (const a of g.atoms) {
+      counts.set(a.atomic_num, (counts.get(a.atomic_num) ?? 0) + c);
+      if (a.implicit_h > 0) {
+        counts.set(1, (counts.get(1) ?? 0) + a.implicit_h * c);
+      }
+    }
+  });
+  return counts;
+}
+
+export function checkReactionAtomBalance(
+  reactantGraphs: ChemGraph[],
+  productGraphs: ChemGraph[],
+  reactantCoeffs?: number[],
+  productCoeffs?: number[]
+): { balanced: boolean; diffText: string } {
+  const rCounts = countElements(reactantGraphs, reactantCoeffs);
+  const pCounts = countElements(productGraphs, productCoeffs);
+  const allZ = new Set([...rCounts.keys(), ...pCounts.keys()]);
+  const diffs: string[] = [];
+  for (const z of Array.from(allZ).sort((a, b) => a - b)) {
+    const r = rCounts.get(z) ?? 0;
+    const p = pCounts.get(z) ?? 0;
+    if (r !== p) {
+      const sym = ATOM_SYMBOL_MAP[z] ?? `Z${z}`;
+      diffs.push(`${sym}: 左${r}/右${p}`);
+    }
+  }
+  return { balanced: diffs.length === 0, diffText: diffs.join(', ') };
+}
+
+function parseKspPrecipitationDeltaG(
+  productBlueprints: SandboxNodeBlueprint[],
+  tempK: number
+): { isPrecipitation: boolean; deltaGKjMol: number | null; label: string } {
+  const text = productBlueprints
+    .map((bp) => `${bp.title} ${bp.spinLabel ?? ''} ${bp.notes}`)
+    .join(' ');
+  const isPrecipitation = text.includes('沉淀') || text.includes('Ksp');
+  if (!isPrecipitation) {
+    return { isPrecipitation: false, deltaGKjMol: null, label: '' };
+  }
+  // 解析如 "Ksp 1.8×10⁻¹⁰" 或 "Ksp = 1.8e-10"
+  const supMap: Record<string, string> = {
+    '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+    '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-',
+  };
+  const normText = text.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]/g, (ch) => supMap[ch] ?? ch);
+  const m = normText.match(/Ksp\s*=?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:[×x*]\s*10\^?(-?[0-9]+)|e(-?[0-9]+))/i);
+  if (m) {
+    const mantissa = parseFloat(m[1]);
+    const exp = parseInt(m[2] ?? m[3], 10);
+    const ksp = mantissa * Math.pow(10, exp);
+    if (ksp > 0 && Number.isFinite(ksp)) {
+      const dg = Math.round(((8.31446 * tempK * Math.log(ksp)) / 1000) * 10) / 10;
+      return { isPrecipitation: true, deltaGKjMol: dg, label: `${mantissa}×10^${exp}` };
+    }
+  }
+  return { isPrecipitation: true, deltaGKjMol: null, label: '' };
+}
+
 export interface Stage2VerifyOptions {
   mode?: 'verify' | 'fallback_predict';
+  reactantCoeffs?: number[];
+  productCoeffs?: number[];
   enableReactionT5: boolean;
   enableXtbThermo: boolean;
   reactionModelEnabled: boolean;
@@ -180,15 +252,18 @@ async function parseSmilesToGraphSafe(smiles: string, id: string): Promise<ChemG
  */
 async function computeSequentialXtbSumHartree(
   graphs: ChemGraph[],
-  xtbCustomPath?: string
+  xtbCustomPath?: string,
+  coeffs?: number[]
 ): Promise<number | null> {
   let total = 0;
-  for (const g of graphs) {
+  for (let i = 0; i < graphs.length; i++) {
+    const g = graphs[i];
+    const c = coeffs?.[i] ?? 1;
     const res = await runXtbRefine(g, xtbCustomPath);
     if (typeof res.total_energy_hartree !== 'number') {
       return null;
     }
-    total += res.total_energy_hartree;
+    total += res.total_energy_hartree * c;
   }
   return total;
 }
@@ -221,7 +296,8 @@ export async function runStage2ReactionVerification(
     try {
       reactantXtbSum = await computeSequentialXtbSumHartree(
         reactantNodes.map((n) => n.graph),
-        opts.xtbCustomPath
+        opts.xtbCustomPath,
+        opts.reactantCoeffs
       );
     } catch (e) {
       details.push(`GFN2-xTB 反应物基准能量计算异常：${e instanceof Error ? e.message : String(e)}`);
@@ -339,7 +415,29 @@ export async function runStage2ReactionVerification(
   let usedXtb = false;
 
   if (productBlueprints.length > 0) {
-    if (
+    const balance = checkReactionAtomBalance(
+      reactantNodes.map((n) => n.graph),
+      productBlueprints.map((bp) => bp.graph),
+      opts.reactantCoeffs,
+      opts.productCoeffs
+    );
+    const ppt = parseKspPrecipitationDeltaG(productBlueprints, conditions.tempK);
+
+    if (ppt.isPrecipitation) {
+      if (ppt.deltaGKjMol !== null) {
+        deltaGKjMol = ppt.deltaGKjMol;
+        deltaGSource = 'L1-BDE-Est';
+        details.push(
+          `检测到固相沉淀生成（Ksp = ${ppt.label}）：单分子气相 GFN2-xTB 不含三维晶格能，已按沉淀溶解平衡 ΔG° = RT·ln(Ksp) 计算为 ${deltaGKjMol} kJ/mol`
+        );
+      } else {
+        details.push('检测到固相沉淀生成：单分子气相 GFN2-xTB 不含晶格能，已跳过气相能量差');
+      }
+    } else if (!balance.balanced) {
+      details.push(
+        `左右两侧原子未完全配平（${balance.diffText}），已跳过整式 ΔE 相减，避免因省略伴随产物或计量比导致 ΔG 虚高`
+      );
+    } else if (
       opts.enableXtbThermo &&
       tauri &&
       opts.xtbAvailable &&
@@ -349,7 +447,8 @@ export async function runStage2ReactionVerification(
       try {
         const sumP = await computeSequentialXtbSumHartree(
           productBlueprints.map((bp) => bp.graph),
-          opts.xtbCustomPath
+          opts.xtbCustomPath,
+          opts.productCoeffs
         );
         if (sumP !== null) {
           const deltaEKj = (sumP - reactantXtbSum) * HARTREE_TO_KJ_MOL;
@@ -378,10 +477,10 @@ export async function runStage2ReactionVerification(
       );
     }
 
-    if (!usedXtb) {
+    if (!usedXtb && !ppt.isPrecipitation && balance.balanced) {
       const est = estimateReactionDeltaGLocal(
-        reactantNodes.map((n) => ({ graph: n.graph, coeff: 1 })),
-        productBlueprints.map((bp) => ({ graph: bp.graph, coeff: 1 })),
+        reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
+        productBlueprints.map((bp, i) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[i] ?? 1 })),
         conditions.tempK
       );
       deltaGKjMol = est.deltaGKjMol;
@@ -398,7 +497,7 @@ export async function runStage2ReactionVerification(
 
   const thermoVerdictText =
     deltaGKjMol === null
-      ? '热力学未评估'
+      ? '已跳过未配平/固相整式相减（见下方原子守恒说明）'
       : deltaGKjMol < -10
         ? `热力学自发有利（ΔG ≈ ${deltaGKjMol} kJ/mol，${deltaGSource}）`
         : deltaGKjMol <= 15
