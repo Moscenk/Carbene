@@ -70,6 +70,48 @@ export function clean2DGraphWorker(
   });
 }
 
+export interface OclChemAnalysisResult {
+  canonicalSmiles: string;
+  cipAtoms: Array<{ atomId: number; label: 'R' | 'S' | 'r' | 's' }>;
+  cipBonds: Array<{ bondId: number; label: 'E' | 'Z' }>;
+  cLogP: number;
+  cLogS: number;
+  tpsa: number;
+  rotatableBonds: number;
+  hbd: number;
+  hba: number;
+  stereoCenterCount: number;
+  diastereotopicIds: Record<number, string>;
+  hoseCodes: Record<number, string[]>;
+}
+
+export function analyzeChemWorker(graph: ChemGraph): Promise<OclChemAnalysisResult> {
+  return new Promise((resolve, reject) => {
+    const id = reqSeq++;
+    pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+    getWorker().postMessage({
+      id,
+      type: 'analyze-chem',
+      payload: {
+        atoms: graph.atoms.map((a) => ({
+          id: a.id,
+          atomic_num: a.atomic_num,
+          formal_charge: a.formal_charge,
+          radical_electrons: a.radical_electrons,
+          pos_2d: a.pos_2d,
+        })),
+        bonds: graph.bonds.map((b) => ({
+          id: b.id,
+          from: b.from,
+          to: b.to,
+          order: b.order,
+          stereo: b.stereo,
+        })),
+      },
+    });
+  });
+}
+
 export function graphToSmilesWorker(graph: ChemGraph): Promise<string> {
   return new Promise((resolve, reject) => {
     const id = reqSeq++;

@@ -74,22 +74,25 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 同时提供重金属-重原子键长量测叠层，便于直观核对构象质量。
 
-#### 反应沙盒与寓教于乐闯关
+#### 主画布内联反应机理查表与真实产物转化（24 条本地机理知识库）
 
-自由组合底物、试剂、温度（180–600 K）、溶剂类型、pH 与热/光（Δ / hν）激发模式，基于 Eyring 过渡态方程实时计算竞争路径分支比（Sₙ2 / E2 / Sₙ1 / E1、Woodward–Hoffmann 热 [4+2] vs 光 [2+2] 等），支持生成产物至画布与 25 帧 3D 反应插值动画，并内置互动闯关任务条实时判定通关状态。
+反应沙盒已直接融合进无限画布的每一条反应箭头：点击箭头上的 **`机理 ▾`** 即可在画布原位调整试剂、温度（250–500 K）、溶剂与热/光（Δ / hν）模式，实时检查同锅试剂安全红牌，并从内置 **24 条本地机理知识库**（启发自 PMechDB / RMechDB / Clayden）查阅 Eyring 竞争分支比与分步弯箭头讲解。
 
-![Reaction sandbox](docs/assets/screenshot-sandbox.png)
+不同于写死示例产物的教学工具，Carbene 会直接在你画布上的**真实底物分子图**上执行子图匹配与拓扑图变换（含 Sₙ2 瓦尔登楔形↔虚线翻转、E2 Zaitsev vs Hofmann 区域选择性、羰基还原、格氏加成、烯烃加成/环氧化、醇氧化、SₑAr、Diels–Alder 等），一键将真实产物写入下游节点并级联重算全路线当量。
 
-#### 本科化学全栈实验室与交互式元素周期表
+#### 统一右侧分子检查器（3D 体积轨道 · 波谱联动 · 手性量化 · 48 模板与生物大分子）
 
-- **分子轨道与前线轨道（HMO / FMO）**：精确 Jacobi 求解共轭 π 体系本征值与离域能（含杂原子与异核双键 2×2 精确局域参考）、HOMO/LUMO 系数及 3D 轨道叠层。
-- **杂化 / VSEPR 与氢原子薛定谔波函数**：实时渲染 $\psi_{n,l,m}(x,0,z)$ 截面相位云图与径向分布函数 $P(r)$。
-- **纯离线有机波谱（IR / ¹H NMR / ¹³C NMR）**：基于 Weisfeiler–Lehman 拓扑对称性自动归并化学等价质子与碳原子（排除等价质子自裂分），直读分子拓扑生成 4000→400 cm⁻¹ 洛伦兹红外透射曲线与 12→0 ppm 帕斯卡多重峰 ¹H NMR 谱图。
-- **无机晶体场理论（CFT）**：八面体 / 四面体 / 平面四方配合物的 d 轨道能级分裂与 ↑↓ 自旋排布图、CFSE 与成对能代价（$+mP$）、磁矩 $\mu_{\text{eff}}$、高斯吸收带透射积分真实互补显色（含 $d^5$ 自旋禁阻与 $\text{Cu}^{2+}$ 宽带红尾天蓝色）与 Jahn–Teller 畸变分析。
-- **物理/分析化学**：$\Delta G^\circ(T)$、Arrhenius 动力学与严格电荷守恒的多元酸碱滴定曲线。
-- **完整 118 元素交互式周期表**：涵盖第 1–7 周期及镧系/锕系全部 118 种元素，Rust/TS 双端内核完整收录物性参数，一键切换 2D 绘图原子。
+右侧可折叠**分子检查器**将所有分子级分析统一在同一上下文中，无需在多个隔离弹窗间来回切换：
 
-![Full-stack chemistry lab](docs/assets/screenshot-quantum.png)
+- **3D 构象与专业体积轨道 (`.cube`)**：MMFF94s 强制收敛 3D 构象 + 实时生成 Slater $2p_z$ 体积波函数 `.cube` 等值面（HOMO / LUMO 正负相位半透明等值面，支持调节 isovalue），支持拖放导入外部 ORCA / Gaussian / Multiwfn / xTB 生成的真实 `.cube` 文件，并提供一键导出 **ORCA `.inp`** 与 **Gaussian `.gjf`** 输入文件。
+- **波谱分析（HOSE 码 + 非对映异位归并 + 2D 峰↔原子联动高亮）**：集成 `openchemlib-utils` 真实非对映异位原子 ID 与 Sphere 1–3 HOSE 码，支持溶剂峰切换（`CDCl₃` / `DMSO-d₆` / `D₂O` 活泼氢淬灭）与芳环邻/间/对位取代基位移增量；悬停或点击任意 ¹H / ¹³C NMR 或 IR 谱峰，左侧 2D 分子图对应原子实时亮起金色定位环。
+- **CIP 立体化学、离线 IUPAC 与成药性描述符**：基于 OpenChemLib 实时感知 `(R)/(S)` 手性中心与 `(E)/(Z)` 双键并直接在 2D 结构图叠加立体标注；同步输出离线 IUPAC 命名参考、Canonical SMILES、cLogP / cLogS / TPSA / 可旋转键、HMO 分子轨道与杂化/VSEPR。
+- **48 常用模板库 + 生物大分子构建器**：内置 5 大类 48 个常用有机/杂环/桥环/保护基/配体/药物模板；支持 20 种天然 L-氨基酸多肽构建（单字母 `pep:AGFV` / 三字母 `Ala-Gly-Phe-Val`、N-Ac / C-NH₂ 封端、实时 MW / 等电点 pI / pH 7.4 净电荷）与 DNA / RNA 寡核苷酸构建（`dna:ATGC` / `rna:AUGC`、MW / GC% / $T_m$）。
+- **无机晶体场 CFT / 滴定热力学 / 氢原子薛定谔波函数**：均收纳于检查器「配位/物化」标签页；完整 **118 元素周期表**已完成浅色电纸书与暗夜双主题高对比度适配，支持在 2D 绘图栏一键唤出。
+
+#### 零 Key 离线化学诊断 + 免费开源 LLM 预设
+
+AI 副驾驶默认绝不硬编码任何私有 API Key，开箱即内置**零 API Key 本地确定性化学诊断**（直接融合 CIP、HMO 反应位点、IR/NMR 与 24 条反应知识库零幻觉回答），同时在设置中提供 **Ollama / LM Studio（本机永久免费离线）** 以及 **SiliconFlow / 智谱 GLM-4-Flash / Gemini Flash / OpenRouter `:free` / DeepSeek** 一键预设。
 
 #### 电纸书纸墨美学与自定义主题
 
@@ -103,10 +106,10 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 | 层 | 技术 | 职责 | 开箱可用 |
 |---|---|---|---|
-| **L0** | OpenChemLib-JS（独立 Web Worker） | SMILES → 2D 排布、2D 几何清理、MMFF94s 强制收敛的 3D 构象 | 是 |
-| **L0** | 3Dmol.js（WebGL） | 球棍 / 填充 / 棒状渲染，vdW / 极性表面，键长量测 | 是 |
+| **L0** | OpenChemLib-JS + `openchemlib-utils`（独立 Web Worker） | SMILES → 2D 排布、2D 几何清理、MMFF94s 强制收敛 3D 构象、CIP `(R)/(S)` & `(E)/(Z)` 立体感知、cLogP/TPSA、非对映异位原子 ID 与 Sphere 1–3 HOSE 码 | 是 |
+| **L0** | 3Dmol.js（WebGL） | 球棍 / 填充 / 棒状渲染，vdW / 极性表面，真实 `.cube` 体积波函数等值面，键长量测 | 是 |
 | **L1** | Rust `chem-core` | 弯箭头 BE 矩阵、化合价诊断、Gasteiger 电荷、多步 DAG 当量级联、ACS SVG、离线 LaTeX `chemfig`、CRC-32 Smart-PNG、原生 V2000 / 多分子 SDF 解析与 Lipinski 筛选表 | 是 |
-| **L1** | TypeScript 本地科学引擎 | 试剂名规范与同锅互斥体检（`reagentSafety`）、反应沙盒（`reactionSandbox`）、HMO/薛定谔（`quantumEngine`）、IR/NMR 波谱（`spectroscopyEngine`）、无机 CFT（`inorganicCftEngine`）、滴定/动力学（`physChemEngine`） | 是 |
+| **L1** | TypeScript 本地科学引擎 | 24 条反应机理知识库与底物图变换（`reactionKnowledgeBase`）、48 模板库（`templateLibrary`）、多肽/DNA/RNA 构建（`biopolymerEngine`）、离线 IUPAC（`iupacEngine`）、`.cube`/ORCA/Gaussian 导出（`orbitalVolumetric`）、试剂安全（`reagentSafety`）、HMO/波谱/CFT/滴定 | 是 |
 | **L2** | 可选 Python sidecar + 本地 ONNX 槽位 | 离线正向反应预测（ReactionT5v2-forward）、自定义 ONNX 推理 | 默认关闭，按需启用 |
 | **L3** | GFN2-xTB CLI | 半经验量化构象优化、部分电荷、福井亲核/亲电指数 | 需自备 `xtb` |
 | **L3** | OpenBabel CLI | 专有格式互转（cdx / cif / mol2） | 需自备 `obabel` |

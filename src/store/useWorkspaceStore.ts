@@ -52,7 +52,15 @@ import {
   THEME_PRESETS,
   type CustomThemeColors,
 } from '../theme/themes';
-import { clean2DGraphWorker, molfileTo3DSdfWorker, smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
+import {
+  analyzeChemWorker,
+  clean2DGraphWorker,
+  molfileTo3DSdfWorker,
+  smilesTo2DMolfileWorker,
+  type OclChemAnalysisResult,
+} from '../services/oclWorkerClient';
+
+export type InspectorTab = '3d' | 'spec' | 'quantum' | 'build' | 'tools';
 
 export type EditorTool =
   | 'bond'
@@ -182,6 +190,12 @@ export interface WorkspaceState {
   heatmapMode: HeatmapMode;
   showHbdHbaBadges: boolean;
   showAtomIds: boolean;
+  showCipLabels: boolean;
+  highlightedAtomIds: number[];
+  activeOclAnalysis: OclChemAnalysisResult | null;
+  inspectorTab: InspectorTab;
+  customCubeData: { name: string; content: string } | null;
+  customCubeIsoval: number;
   show3DDrawer: boolean;
   showCopilotDrawer: boolean;
   showBatchDrawer: boolean;
@@ -236,6 +250,9 @@ export interface WorkspaceState {
   addBlankNode: (x?: number, y?: number, title?: string) => void;
   deleteNode: (nodeId: string) => Promise<void>;
   connectNodesWithReaction: (fromNodeId: string, toNodeId: string) => Promise<void>;
+  spawnReactionStepFromNode: (nodeId: string) => Promise<void>;
+  applyEdgeMechanismProduct: (edgeId: string, productGraph: ChemGraph, mechanismTitle: string) => Promise<void>;
+  insertTemplateSmiles: (name: string, smiles: string, note?: string) => Promise<void>;
   updateEdgeYield: (edgeId: string, yieldPercent: number) => Promise<void>;
   updateEdgeReactantMass: (edgeId: string, nodeId: string, massG: number) => Promise<void>;
   updateEdgeReagents: (edgeId: string, text: string) => void;
@@ -264,6 +281,11 @@ export interface WorkspaceState {
   setHeatmapMode: (mode: HeatmapMode) => void;
   toggleHbdHbaBadges: () => void;
   toggleAtomIds: () => void;
+  toggleCipLabels: () => void;
+  setHighlightedAtomIds: (ids: number[]) => void;
+  setInspectorTab: (tab: InspectorTab) => void;
+  setCustomCubeData: (cube: { name: string; content: string } | null) => void;
+  setCustomCubeIsoval: (v: number) => void;
   toggle3DDrawer: () => void;
   toggleCopilotDrawer: () => void;
   toggleBatchDrawer: () => void;
@@ -296,6 +318,7 @@ export interface WorkspaceState {
 
   // 3D L0 Worker & L3 xTB 调度
   refreshActive3D: () => Promise<void>;
+  refreshActiveChemAnalysis: () => Promise<void>;
   triggerXtbRefine: () => Promise<void>;
 
   // 确定性查库、导入导出与项目存取
@@ -312,6 +335,7 @@ const initialDoc = buildInitialThreeStepDoc();
 const initialThemePersisted = loadPersistedTheme();
 applyThemeToDocument(resolveTheme(initialThemePersisted.themeId, initialThemePersisted.customColors));
 let latest3DJobId = 0;
+let latestAnalysisJobId = 0;
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   doc: initialDoc,
@@ -329,6 +353,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   heatmapMode: 'none',
   showHbdHbaBadges: true,
   showAtomIds: false,
+  showCipLabels: true,
+  highlightedAtomIds: [],
+  activeOclAnalysis: null,
+  inspectorTab: '3d',
+  customCubeData: null,
+  customCubeIsoval: 0.025,
   show3DDrawer: true,
   showCopilotDrawer: false,
   showBatchDrawer: false,
@@ -381,7 +411,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   selectNode: (nodeId) => {
     if (get().activeNodeId === nodeId) return;
-    set({ activeNodeId: nodeId, draftArrows: [], mechanismError: null });
+    set({ activeNodeId: nodeId, draftArrows: [], mechanismError: null, highlightedAtomIds: [] });
     void get().refreshActive3D();
   },
 
@@ -520,6 +550,125 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       doc: recomputed,
       statusMessage: '已建立反应连线并自动计算投料当量',
     }));
+  },
+
+  spawnReactionStepFromNode: async (nodeId) => {
+    const { doc } = get();
+    const srcNode = doc.nodes.find((n) => n.id === nodeId);
+    if (!srcNode) return;
+    const prodId = `node-${Date.now()}`;
+    const edgeId = `edge-${Date.now()}`;
+    const prodGraph = cloneGraph(srcNode.graph);
+    prodGraph.id = prodId;
+    const prodNode: CanvasNode = {
+      id: prodId,
+      title: `${srcNode.title} → 下一步产物`,
+      x: srcNode.x + 430,
+      y: srcNode.y,
+      graph: prodGraph,
+      notes: '点击反应箭头上的「机理 ▾」可查阅条件机理并自动生成真实转化产物',
+    };
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      nodes: [...doc.nodes, prodNode],
+      edges: [
+        ...doc.edges,
+        {
+          id: edgeId,
+          reactants: [
+            {
+              node_id: srcNode.id,
+              coeff: 1,
+              equiv: 1,
+              mass_g: 5.0,
+              moles_mmol: 0,
+              is_limiting: true,
+            },
+          ],
+          products: [
+            {
+              node_id: prodId,
+              coeff: 1,
+              equiv: 1,
+              mass_g: null,
+              moles_mmol: 0,
+              is_limiting: false,
+            },
+          ],
+          yield_percent: 85,
+          reagents_text: 'NaOH / EtOH, Δ',
+          mechanism_arrows: [],
+        },
+      ],
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      activeNodeId: srcNode.id,
+      statusMessage: `已从「${srcNode.title}」延伸新反应步：点击箭头上的「机理 ▾」查阅知识库并应用产物`,
+    }));
+  },
+
+  applyEdgeMechanismProduct: async (edgeId, productGraph, mechanismTitle) => {
+    const { doc } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge || edge.products.length === 0) return;
+    const targetNodeId = edge.products[0].node_id;
+    const targetNode = doc.nodes.find((n) => n.id === targetNodeId);
+    if (!targetNode) return;
+
+    const cloned = cloneGraph(productGraph);
+    cloned.id = targetNodeId;
+    try {
+      const cleaned = await clean2DGraphWorker(cloned);
+      cloned.atoms.forEach((a) => {
+        if (cleaned[a.id]) {
+          a.pos_2d = cleaned[a.id];
+          a.pos_3d = null;
+        }
+      });
+    } catch {
+      // keep transformed 2D coordinates
+    }
+    const analyzed = await analyzeGraph(cloned, true);
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      nodes: doc.nodes.map((n) =>
+        n.id === targetNodeId
+          ? {
+              ...n,
+              title: `${mechanismTitle} 产物 (${analyzed.summary.formula})`,
+              graph: analyzed.graph,
+              notes: `由反应机理「${mechanismTitle}」直接对底物拓扑图转化生成`,
+            }
+          : n
+      ),
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      activeNodeId: targetNodeId,
+      highlightedAtomIds: [],
+      statusMessage: `已应用机理「${mechanismTitle}」并生成真实转化产物（${analyzed.summary.formula}），全路线当量已级联重算`,
+    }));
+    void get().refreshActive3D();
+  },
+
+  insertTemplateSmiles: async (name, smiles, note) => {
+    set({ statusMessage: `正在生成模板「${name}」的规范 2D 结构…` });
+    try {
+      const mol2d = await smilesTo2DMolfileWorker(smiles);
+      const [, parsedGraph] = await parseMolfileV2000(mol2d, `tpl-${Date.now()}`);
+      await get().importGraphAsNewNode(name, parsedGraph, note || '内置模板库');
+    } catch (err: unknown) {
+      set({
+        statusMessage: `插入模板「${name}」失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
   },
 
   updateEdgeYield: async (edgeId, yieldPercent) => {
@@ -794,6 +943,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setHeatmapMode: (mode) => set({ heatmapMode: mode }),
   toggleHbdHbaBadges: () => set((s) => ({ showHbdHbaBadges: !s.showHbdHbaBadges })),
   toggleAtomIds: () => set((s) => ({ showAtomIds: !s.showAtomIds })),
+  toggleCipLabels: () => set((s) => ({ showCipLabels: !s.showCipLabels })),
+  setHighlightedAtomIds: (ids) => set({ highlightedAtomIds: ids }),
+  setInspectorTab: (tab) => set({ inspectorTab: tab, show3DDrawer: true }),
+  setCustomCubeData: (cube) => set({ customCubeData: cube }),
+  setCustomCubeIsoval: (v) => set({ customCubeIsoval: Math.max(0.002, Math.min(0.2, v)) }),
   toggle3DDrawer: () => set((s) => ({ show3DDrawer: !s.show3DDrawer })),
   toggleCopilotDrawer: () => set((s) => ({ showCopilotDrawer: !s.showCopilotDrawer })),
   toggleBatchDrawer: () => set((s) => ({ showBatchDrawer: !s.showBatchDrawer })),
@@ -1137,7 +1291,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   toggleHydrogens3D: () => set((s) => ({ showHydrogens3D: !s.showHydrogens3D })),
   toggleBondLengths3D: () => set((s) => ({ showBondLengths3D: !s.showBondLengths3D })),
 
+  refreshActiveChemAnalysis: async () => {
+    const { doc, activeNodeId } = get();
+    const node = doc.nodes.find((n) => n.id === activeNodeId);
+    if (!node || node.graph.atoms.length === 0) {
+      set({ activeOclAnalysis: null });
+      return;
+    }
+    const jobId = ++latestAnalysisJobId;
+    try {
+      const res = await analyzeChemWorker(node.graph);
+      if (jobId !== latestAnalysisJobId) return;
+      set({ activeOclAnalysis: res });
+    } catch {
+      if (jobId !== latestAnalysisJobId) return;
+      set({ activeOclAnalysis: null });
+    }
+  },
+
   refreshActive3D: async () => {
+    void get().refreshActiveChemAnalysis();
     const { doc, activeNodeId } = get();
     const node = doc.nodes.find((n) => n.id === activeNodeId);
     if (!node || node.graph.atoms.length === 0) {

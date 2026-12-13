@@ -22,6 +22,10 @@ interface MoleculeSvgProps {
   showGasteigerHeatmap?: boolean;
   showHbdHbaBadges?: boolean;
   showAtomIds?: boolean;
+  showCipLabels?: boolean;
+  cipAtoms?: Array<{ atomId: number; label: 'R' | 'S' | 'r' | 's' }>;
+  cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
+  highlightedAtomIds?: number[];
   hoveredAtomId?: number | null;
   hoveredBondId?: number | null;
   interactive?: boolean;
@@ -47,6 +51,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   showGasteigerHeatmap = false,
   showHbdHbaBadges = true,
   showAtomIds = false,
+  showCipLabels = false,
+  cipAtoms,
+  cipBonds,
+  highlightedAtomIds = [],
   hoveredAtomId = null,
   hoveredBondId = null,
   interactive = false,
@@ -65,6 +73,9 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
   const hbdSet = new Set(graph.overlays.hbd_atoms);
   const hbaSet = new Set(graph.overlays.hba_atoms);
+  const highlightSet = new Set(highlightedAtomIds);
+  const cipAtomMap = new Map((cipAtoms ?? []).map((c) => [c.atomId, c.label]));
+  const cipBondMap = new Map((cipBonds ?? []).map((c) => [c.bondId, c.label]));
   const diagMap = new Map(graph.overlays.diagnostics.map((d) => [d.atom_id, d]));
 
   // 预先为每个原子计算 IUPAC/ACS 教材级标签布局（重原子锚定 + 链内杂原子垂直堆叠 H + 键裁剪包围盒）
@@ -298,6 +309,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
         const mx = (rawX1 + rawX2) / 2;
         const my = (rawY1 + rawY2) / 2;
+        const bondCip = showCipLabels ? cipBondMap.get(bond.id) : undefined;
 
         return (
           <g
@@ -308,6 +320,30 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             onPointerLeave={interactive ? () => onBondPointerLeave?.() : undefined}
           >
             {renderLines()}
+            {bondCip && (
+              <g transform={`translate(${mx + nx * 13}, ${my + ny * 13})`} className="pointer-events-none">
+                <rect
+                  x={-11}
+                  y={-7.5}
+                  width={22}
+                  height={14}
+                  rx={4}
+                  fill={isDark ? '#312e81' : '#eef2ff'}
+                  stroke={isDark ? '#818cf8' : '#4f46e5'}
+                  strokeWidth={0.9}
+                />
+                <text
+                  y={3}
+                  textAnchor="middle"
+                  fill={isDark ? '#e0e7ff' : '#3730a3'}
+                  fontSize={9.5}
+                  fontWeight={700}
+                  fontStyle="italic"
+                >
+                  ({bondCip})
+                </text>
+              </g>
+            )}
             {/* 隐形宽命中条 + 悬停键中点指示圆（供弯箭头拾取或升键级） */}
             {interactive && (
               <>
@@ -344,6 +380,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const label = labelLayouts.get(atom.id)!;
 
         const isHovered = hoveredAtomId === atom.id;
+        const isSpecHighlighted = highlightSet.has(atom.id);
+        const atomCip = showCipLabels ? cipAtomMap.get(atom.id) : undefined;
         const diag = diagMap.get(atom.id);
         const chargeText = renderChargeBadge(atom.formal_charge);
         const lpDots = showLonePairs
@@ -486,6 +524,31 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               />
             )}
 
+            {/* 波谱峰联动高亮光环（悬停/点击 NMR 或 IR 峰定位到对应原子） */}
+            {isSpecHighlighted && (
+              <g className="pointer-events-none">
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={19}
+                  fill="#f59e0b"
+                  fillOpacity={0.28}
+                  stroke="#d97706"
+                  strokeWidth={2.2}
+                />
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={24}
+                  fill="none"
+                  stroke="#f59e0b"
+                  strokeOpacity={0.55}
+                  strokeWidth={1.3}
+                  strokeDasharray="4 3"
+                />
+              </g>
+            )}
+
             {/* 悬停高亮环 */}
             {isHovered && (
               <circle
@@ -593,6 +656,32 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               >
                 {isHbd && isHba ? 'D/A' : isHbd ? 'HBD' : 'HBA'}
               </text>
+            )}
+
+            {/* CIP 手性构型 (R)/(S) 角标 */}
+            {atomCip && (
+              <g transform={`translate(${x - 16}, ${y + 15})`} className="pointer-events-none">
+                <rect
+                  x={-11}
+                  y={-7.5}
+                  width={22}
+                  height={14}
+                  rx={4}
+                  fill={isDark ? '#4c1d95' : '#f3e8ff'}
+                  stroke={isDark ? '#c084fc' : '#7e22ce'}
+                  strokeWidth={0.9}
+                />
+                <text
+                  y={3}
+                  textAnchor="middle"
+                  fill={isDark ? '#f3e8ff' : '#6b21a8'}
+                  fontSize={9.5}
+                  fontWeight={700}
+                  fontStyle="italic"
+                >
+                  ({atomCip})
+                </text>
+              </g>
             )}
 
             {/* 可选原子编号 */}

@@ -8,6 +8,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  FileCode2,
   Loader2,
   Orbit,
   PanelRightClose,
@@ -15,6 +16,7 @@ import {
   Play,
   RotateCcw,
   Ruler,
+  Upload,
   X,
 } from 'lucide-react';
 import { solveHuckelMO } from '../kernel/quantumEngine';
@@ -26,6 +28,11 @@ import {
   type RenderStyle3D,
   type SurfaceMode3D,
 } from '../store/useWorkspaceStore';
+import {
+  buildHuckelMoCube,
+  exportGaussianInput,
+  exportOrcaInput,
+} from './orbitalVolumetric';
 import { parseSdfAtoms3D } from './trajectoryBuilder';
 
 const ESP_COLORS: Record<string, string> = {
@@ -89,20 +96,55 @@ function extractHeavyBondMeasures(sdf: string): HeavyBondMeasure[] {
   return out;
 }
 
-/** 根据 Jacobi 求解的 HMO/FMO 系数，在 3D 共轭原子法线上下渲染正/负相位 p_z 轨道瓣 */
-function renderFrontierOrbitalLobes(
+/**
+ * 渲染真实的 3D 体积波函数等值面 (.cube)：
+ * 优先调用 3Dmol.js addVolumetricData 渲染正/负相位半透明等值面（支持外部 ORCA/Gaussian/Multiwfn .cube 或内置 Hückel Slater 2p_z 体积网格），
+ * 仅在无法构造网格时退化为球瓣近似。
+ */
+function renderOrbitalVolumetricOrLobes(
   viewer: $3Dmol.GLViewer,
   graph: ChemGraph,
   sdf: string,
-  mode: OrbitalOverlay3D
+  mode: OrbitalOverlay3D,
+  isoval: number,
+  customCube?: string | null
 ) {
+  const cubeText =
+    customCube || (mode !== 'none' ? buildHuckelMoCube(graph, sdf, mode) : null);
+
+  if (cubeText) {
+    try {
+      const vAny = viewer as unknown as {
+        addVolumetricData: (
+          data: string,
+          format: string,
+          spec: Record<string, unknown>
+        ) => void;
+      };
+      vAny.addVolumetricData(cubeText, 'cube', {
+        isoval: Math.abs(isoval),
+        color: '#38bdf8',
+        opacity: 0.72,
+        smoothness: 2,
+      });
+      vAny.addVolumetricData(cubeText, 'cube', {
+        isoval: -Math.abs(isoval),
+        color: '#fb7185',
+        opacity: 0.72,
+        smoothness: 2,
+      });
+      return;
+    } catch {
+      // Fallback to discrete p_z lobes below
+    }
+  }
+
   if (mode === 'none') return;
   const huckel = solveHuckelMO(graph);
   if (!huckel.hasPiSystem) return;
   const sdfHeavy = parseSdfAtoms3D(sdf).filter((a) => a.symbol !== 'H');
   if (sdfHeavy.length === 0) return;
 
-  // Estimate average plane normal from heavy atoms (fallback to Z axis)
   let nx = 0;
   let ny = 0;
   let nz = 1;
@@ -162,9 +204,10 @@ function renderFrontierOrbitalLobes(
   }
 }
 
-export const Mol3DViewer: React.FC = () => {
+export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<$3Dmol.GLViewer | null>(null);
+  const cubeFileRef = useRef<HTMLInputElement | null>(null);
 
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
@@ -178,6 +221,8 @@ export const Mol3DViewer: React.FC = () => {
   const showHydrogens = useWorkspaceStore((s) => s.showHydrogens3D);
   const showBondLengths = useWorkspaceStore((s) => s.showBondLengths3D);
   const orbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
+  const customCubeData = useWorkspaceStore((s) => s.customCubeData);
+  const customCubeIsoval = useWorkspaceStore((s) => s.customCubeIsoval);
   const activeTrajectory = useWorkspaceStore((s) => s.activeTrajectory);
 
   const setRenderStyle = useWorkspaceStore((s) => s.setRenderStyle3D);
@@ -185,6 +230,8 @@ export const Mol3DViewer: React.FC = () => {
   const toggleHydrogens = useWorkspaceStore((s) => s.toggleHydrogens3D);
   const toggleBondLengths = useWorkspaceStore((s) => s.toggleBondLengths3D);
   const setOrbitalOverlay3D = useWorkspaceStore((s) => s.setOrbitalOverlay3D);
+  const setCustomCubeData = useWorkspaceStore((s) => s.setCustomCubeData);
+  const setCustomCubeIsoval = useWorkspaceStore((s) => s.setCustomCubeIsoval);
   const setActiveTrajectory = useWorkspaceStore((s) => s.setActiveTrajectory);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
@@ -206,6 +253,8 @@ export const Mol3DViewer: React.FC = () => {
       sdf: string,
       withBondLengths: boolean,
       orbMode: OrbitalOverlay3D,
+      isoval: number,
+      customCube?: string | null,
       graph?: ChemGraph
     ) => {
       viewer.setStyle({}, {});
@@ -250,8 +299,15 @@ export const Mol3DViewer: React.FC = () => {
         }
       }
 
-      if (graph && sdf && orbMode !== 'none') {
-        renderFrontierOrbitalLobes(viewer, graph, sdf, orbMode);
+      if (customCube || (graph && sdf && orbMode !== 'none')) {
+        renderOrbitalVolumetricOrLobes(
+          viewer,
+          graph!,
+          sdf,
+          orbMode,
+          isoval,
+          customCube
+        );
       }
 
       viewer.render();
@@ -318,11 +374,32 @@ export const Mol3DViewer: React.FC = () => {
     if (activeTrajectory) {
       const xyz = activeTrajectory.trajectory.framesXyz[trajFrame] ?? activeTrajectory.trajectory.framesXyz[0];
       viewer.addModel(xyz, 'xyz');
-      applyStyle(viewer, renderStyle, showHydrogens, 'none', '', false, 'none');
+      applyStyle(viewer, renderStyle, showHydrogens, 'none', '', false, 'none', customCubeIsoval, null);
       if (trajFrame === 0) {
         viewer.zoomTo();
         viewer.zoom(0.84);
       }
+      viewer.render();
+      return;
+    }
+
+    if (customCubeData) {
+      // 外部 .cube 文件自带原子坐标与 3D 体积格点
+      viewer.addModel(customCubeData.content, 'cube');
+      applyStyle(
+        viewer,
+        renderStyle,
+        showHydrogens,
+        'none',
+        '',
+        false,
+        'none',
+        customCubeIsoval,
+        customCubeData.content,
+        activeNode?.graph
+      );
+      viewer.zoomTo();
+      viewer.zoom(0.84);
       viewer.render();
       return;
     }
@@ -340,6 +417,8 @@ export const Mol3DViewer: React.FC = () => {
       active3DSdf,
       showBondLengths,
       orbitalOverlay3D,
+      customCubeIsoval,
+      null,
       activeNode?.graph
     );
     viewer.zoomTo();
@@ -349,6 +428,8 @@ export const Mol3DViewer: React.FC = () => {
     activeTrajectory,
     trajFrame,
     active3DSdf,
+    customCubeData,
+    customCubeIsoval,
     applyStyle,
     renderStyle,
     showHydrogens,
@@ -369,34 +450,85 @@ export const Mol3DViewer: React.FC = () => {
     setOrbitalOverlay3D(order[(order.indexOf(orbitalOverlay3D) + 1) % order.length]);
   };
 
+  const handleCubeFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    setCustomCubeData({ name: file.name, content: text });
+    e.target.value = '';
+  };
+
+  const handleExportOrca = async () => {
+    if (!activeNode) return;
+    const content = exportOrcaInput(activeNode.graph, active3DSdf || null);
+    const safe = activeNode.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'molecule';
+    await saveTextFile(`${safe}_orca.inp`, 'ORCA 输入文件', ['inp'], content);
+  };
+
+  const handleExportGaussian = async () => {
+    if (!activeNode) return;
+    const content = exportGaussianInput(activeNode.graph, active3DSdf || null);
+    const safe = activeNode.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'molecule';
+    await saveTextFile(`${safe}_gaussian.gjf`, 'Gaussian 输入文件', ['gjf'], content);
+  };
+
+  const showIsovalBar = !activeTrajectory && (orbitalOverlay3D !== 'none' || customCubeData !== null);
+
   return (
-    <aside className="w-80 xl:w-96 shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden">
-      <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-1.5">
-          <Box className="w-3.5 h-3.5 text-sky-400" />
-          <span className="text-xs font-semibold text-slate-100">
-            {activeTrajectory ? '3D 反应路径动画' : '3D 构象与物理精修'}
-          </span>
-          {!activeTrajectory && active3DSource && (
-            <span
-              className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-                active3DSource === 'GFN2-xTB'
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-sky-500/15 text-sky-300'
-              }`}
-            >
-              {active3DSource}
+    <div
+      className={
+        embedded
+          ? 'flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-900'
+          : 'w-80 xl:w-96 shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden'
+      }
+      onDragOver={(e) => {
+        e.preventDefault();
+      }}
+      onDrop={(e) => {
+        const f = e.dataTransfer.files?.[0];
+        if (f && /\.(cube|cub)$/i.test(f.name)) {
+          e.preventDefault();
+          e.stopPropagation();
+          void f.text().then((content) => setCustomCubeData({ name: f.name, content }));
+        }
+      }}
+    >
+      <input
+        ref={cubeFileRef}
+        type="file"
+        accept=".cube,.cub,.txt"
+        className="hidden"
+        onChange={(e) => void handleCubeFileChange(e)}
+      />
+
+      {!embedded && (
+        <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-1.5">
+            <Box className="w-3.5 h-3.5 text-sky-400" />
+            <span className="text-xs font-semibold text-slate-100">
+              {activeTrajectory ? '3D 反应路径动画' : '3D 构象与体积轨道'}
             </span>
-          )}
+            {!activeTrajectory && active3DSource && (
+              <span
+                className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                  active3DSource === 'GFN2-xTB'
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'bg-sky-500/15 text-sky-300'
+                }`}
+              >
+                {active3DSource}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={toggle3DDrawer}
+            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+          >
+            <PanelRightClose className="w-4 h-4" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={toggle3DDrawer}
-          className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
-        >
-          <PanelRightClose className="w-4 h-4" />
-        </button>
-      </div>
+      )}
 
       {/* 样式、前线轨道与键长标注条 */}
       <div className="px-2.5 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[11px] bg-slate-950/60 shrink-0">
@@ -491,9 +623,41 @@ export const Mol3DViewer: React.FC = () => {
         </div>
       </div>
 
-      {/* L3 GFN2-xTB 一键精修按钮 */}
+      {/* 体积等值面滑块 & 外部 .cube 状态条 */}
+      {showIsovalBar && (
+        <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/70 flex items-center gap-2 text-[10px] shrink-0">
+          <span className="font-mono text-violet-300 shrink-0">
+            {customCubeData ? `Cube: ${customCubeData.name}` : `${orbitalOverlay3D.toUpperCase()} .cube`}
+          </span>
+          <input
+            type="range"
+            min={0.005}
+            max={0.12}
+            step={0.005}
+            value={customCubeIsoval}
+            onChange={(e) => setCustomCubeIsoval(Number(e.target.value))}
+            className="flex-1 accent-violet-400"
+            title="调整波函数等值面阈值 (isovalue)"
+          />
+          <span className="font-mono text-slate-300 w-10 text-right">
+            ±{customCubeIsoval.toFixed(3)}
+          </span>
+          {customCubeData && (
+            <button
+              type="button"
+              onClick={() => setCustomCubeData(null)}
+              className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+              title="清除外部 .cube 文件"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* L3 GFN2-xTB + 外部 .cube + ORCA / Gaussian 专业量化桥接条 */}
       {!activeTrajectory && (
-        <div className="px-2.5 py-2 border-b border-slate-800 bg-slate-950/40 shrink-0">
+        <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/40 space-y-1.5 shrink-0">
           <button
             type="button"
             disabled={isXtbRunning || !activeNodeId}
@@ -507,6 +671,35 @@ export const Mol3DViewer: React.FC = () => {
             )}
             {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : 'L3 GFN2-xTB 物理精修 + 福井热图'}
           </button>
+          <div className="grid grid-cols-3 gap-1 text-[10px]">
+            <button
+              type="button"
+              onClick={() => cubeFileRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              title="导入 ORCA / Gaussian / Multiwfn / xTB 生成的真实 .cube 体积网格（也支持直接拖放）"
+            >
+              <Upload className="w-3 h-3 text-violet-400" />
+              载入 .cube
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportOrca()}
+              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              title="导出 ORCA 5/6 DFT 输入文件 (.inp)"
+            >
+              <FileCode2 className="w-3 h-3 text-sky-400" />
+              ORCA .inp
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportGaussian()}
+              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              title="导出 Gaussian 16 输入文件 (.gjf)"
+            >
+              <FileCode2 className="w-3 h-3 text-amber-400" />
+              Gaussian .gjf
+            </button>
+          </div>
         </div>
       )}
 
@@ -593,6 +786,6 @@ export const Mol3DViewer: React.FC = () => {
           </div>
         </div>
       )}
-    </aside>
+    </div>
   );
 };

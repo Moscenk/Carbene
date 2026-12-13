@@ -57,6 +57,9 @@ export const Editor2DCanvas: React.FC = () => {
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showAtomIds = useWorkspaceStore((s) => s.showAtomIds);
+  const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
+  const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
+  const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
   const mechanismError = useWorkspaceStore((s) => s.mechanismError);
 
   const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
@@ -458,6 +461,10 @@ export const Editor2DCanvas: React.FC = () => {
             showGasteigerHeatmap={heatmapMode !== 'none'}
             showHbdHbaBadges={showHbdHbaBadges}
             showAtomIds={showAtomIds}
+            showCipLabels={showCipLabels}
+            cipAtoms={activeOclAnalysis?.cipAtoms}
+            cipBonds={activeOclAnalysis?.cipBonds}
+            highlightedAtomIds={highlightedAtomIds}
             hoveredAtomId={hoveredAtomId}
             hoveredBondId={hoveredBondId}
             interactive

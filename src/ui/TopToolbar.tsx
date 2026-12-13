@@ -1,19 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   Atom,
-  Box,
-  ChevronDown,
   Command,
   CornerUpRight,
   Download,
   Eraser,
-  FlaskConical,
-  Grid3X3,
-  Orbit,
-  TestTubes,
   FolderOpen,
+  Grid3X3,
   Hexagon,
+  Layers,
   Palette,
   Pentagon,
   Plus,
@@ -80,11 +76,8 @@ export const TopToolbar: React.FC = () => {
 
   const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
   const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
-  const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
-  const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
-  const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
-  const reactionModelEnabled = useWorkspaceStore((s) => s.reactionModelEnabled);
+  const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
 
   const undo = useWorkspaceStore((s) => s.undo);
@@ -98,27 +91,7 @@ export const TopToolbar: React.FC = () => {
 
   const [quickQuery, setQuickQuery] = useState('');
   const [searching, setSearching] = useState(false);
-  const [labMenuOpen, setLabMenuOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const labMenuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!labMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (labMenuRef.current && !labMenuRef.current.contains(e.target as Node)) {
-        setLabMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLabMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [labMenuOpen]);
 
   const handleQuickLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -305,6 +278,22 @@ export const TopToolbar: React.FC = () => {
                   {elementByNum(activeElement).symbol}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => setShowPeriodicModal(true)}
+                className="px-1.5 py-0.5 rounded text-[11px] text-amber-300 hover:bg-slate-800 border-l border-slate-800 ml-0.5"
+                title="打开 118 元素周期表选定绘图元素"
+              >
+                118▾
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectorTab('build')}
+                className="px-1.5 py-0.5 rounded text-[11px] text-sky-300 hover:bg-slate-800"
+                title="打开 48 常用模板与多肽/核酸构建器"
+              >
+                模板
+              </button>
             </div>
           </>
         ) : (
@@ -317,7 +306,7 @@ export const TopToolbar: React.FC = () => {
               type="text"
               value={quickQuery}
               onChange={(e) => setQuickQuery(e.target.value)}
-              placeholder="输入分子名 / SMILES（如：咖啡因、CNC(=O)C、c1ccccc1）"
+              placeholder="分子名 / SMILES / pep:AGFV / dna:ATGC / 2-溴丙烷"
               className="flex-1 min-w-0 bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
             />
             <button
@@ -390,10 +379,20 @@ export const TopToolbar: React.FC = () => {
               ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
               : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
           }`}
-          title="展开/折叠右侧 3D 实时构象与 xTB 面板"
+          title="展开/折叠右侧统一分子检查器（3D 体积轨道 / 波谱 IR·NMR / CIP 手性与量化 / 48 模板与生物大分子 / 晶体场与滴定）"
         >
-          <Box className="w-3.5 h-3.5" />
-          3D
+          <Layers className="w-3.5 h-3.5" />
+          检查器
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowPeriodicModal(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+          title="打开完整 118 元素交互式周期表"
+        >
+          <Grid3X3 className="w-3.5 h-3.5 text-amber-400" />
+          元素表
         </button>
 
         <button
@@ -414,95 +413,6 @@ export const TopToolbar: React.FC = () => {
             </span>
           )}
         </button>
-
-        {/* 实验室功能收纳菜单（释放顶栏空间，同步支持 Ctrl+K 直达） */}
-        <div ref={labMenuRef} className="relative">
-          <button
-            type="button"
-            onClick={() => setLabMenuOpen((v) => !v)}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border ${
-              labMenuOpen
-                ? 'bg-sky-500/25 text-sky-200 border-sky-400'
-                : 'bg-sky-500/15 text-sky-300 border-sky-500/40 hover:bg-sky-500/25'
-            }`}
-            title="打开化学实验室工具集（反应沙盒 / 全栈实验室 / 118 元素周期表 / 离线反应预测）"
-          >
-            <Orbit className="w-3.5 h-3.5" />
-            实验室
-            {reactionModelEnabled && (
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" title="离线反应预测模型已启用" />
-            )}
-            <ChevronDown className="w-3 h-3 opacity-80" />
-          </button>
-
-          {labMenuOpen && (
-            <div className="absolute right-0 mt-1.5 w-64 rounded-lg bg-slate-900 border border-slate-700 shadow-2xl py-1 z-50">
-              <button
-                type="button"
-                onClick={() => {
-                  setLabMenuOpen(false);
-                  setShowSandboxModal(true);
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-slate-800 flex items-start gap-2.5"
-              >
-                <TestTubes className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-xs font-medium text-slate-100">反应沙盒与闯关</div>
-                  <div className="text-[10px] text-slate-400">Eyring 动力学竞争 · 光/热切换 · 3D 轨迹</div>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLabMenuOpen(false);
-                  setShowQuantumModal(true);
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-slate-800 flex items-start gap-2.5"
-              >
-                <Orbit className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-xs font-medium text-slate-100">全栈化学实验室</div>
-                  <div className="text-[10px] text-slate-400">HMO · 波谱 IR/NMR · 晶体场 CFT · 滴定</div>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLabMenuOpen(false);
-                  setShowPeriodicModal(true);
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-slate-800 flex items-start gap-2.5"
-              >
-                <Grid3X3 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-xs font-medium text-slate-100">元素周期表 (118 元素)</div>
-                  <div className="text-[10px] text-slate-400">含镧系/锕系 · 一键设为 2D 绘图元素</div>
-                </div>
-              </button>
-              <div className="my-1 border-t border-slate-800" />
-              <button
-                type="button"
-                onClick={() => {
-                  setLabMenuOpen(false);
-                  setShowPredictModal(true);
-                }}
-                className="w-full px-3 py-2 text-left hover:bg-slate-800 flex items-start gap-2.5"
-              >
-                <FlaskConical
-                  className={`w-4 h-4 shrink-0 mt-0.5 ${
-                    reactionModelEnabled ? 'text-emerald-400' : 'text-slate-400'
-                  }`}
-                />
-                <div>
-                  <div className="text-xs font-medium text-slate-100">
-                    离线反应预测 (L2){reactionModelEnabled ? ' · 已启用' : ''}
-                  </div>
-                  <div className="text-[10px] text-slate-400">ReactionT5v2-forward · 默认关闭按需下载</div>
-                </div>
-              </button>
-            </div>
-          )}
-        </div>
 
         <button
           type="button"

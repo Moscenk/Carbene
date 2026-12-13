@@ -1,8 +1,13 @@
+import { buildNucleicFromSequence, buildPeptideFromSequence } from '../kernel/biopolymerEngine';
+import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
+
 /**
  * 确定性名称转结构查库链（严格按优先级执行，零幻觉）：
- * 1. 本地内置高频分子字典（离线 0 ms）
- * 2. OPSIN 系统 IUPAC 命名解析 API
- * 3. PubChem REST API
+ * 1. 生物大分子序列快捷指令（pep:AGFV / dna:ATGC / rna:AUGC）
+ * 2. 本地内置高频分子字典 + 离线系统 IUPAC 解析（0 ms）
+ * 3. 纯本地标准 SMILES 识别
+ * 4. OPSIN 系统 IUPAC 命名解析 API（联网时）
+ * 5. PubChem REST API（联网时）
  */
 
 export interface LookupResult {
@@ -37,7 +42,36 @@ export const LOCAL_MOLECULE_DICT: Array<{ aliases: string[]; name: string; smile
 
 export async function lookupStructureByName(query: string): Promise<LookupResult> {
   const q = query.trim();
-  if (!q) throw new Error('请输入化合物名称或 SMILES');
+  if (!q) throw new Error('请输入化合物名称、SMILES 或序列（如 pep:AGFV / dna:ATGC）');
+
+  // 0. 生物大分子序列构建快捷指令（pep: / dna: / rna:）
+  if (/^pep:/i.test(q)) {
+    const pep = buildPeptideFromSequence(q);
+    return {
+      name: `肽链 ${pep.sequence1} (pI ${pep.isoelectricPoint})`,
+      smiles: pep.smiles,
+      source: 'local-dict',
+      verified: true,
+    };
+  }
+  if (/^dna:/i.test(q)) {
+    const nuc = buildNucleicFromSequence(q, 'DNA');
+    return {
+      name: `DNA 5'-${nuc.sequence}-3' (Tm ${nuc.tmCelsius}°C)`,
+      smiles: nuc.smiles,
+      source: 'local-dict',
+      verified: true,
+    };
+  }
+  if (/^rna:/i.test(q)) {
+    const nuc = buildNucleicFromSequence(q, 'RNA');
+    return {
+      name: `RNA 5'-${nuc.sequence}-3' (Tm ${nuc.tmCelsius}°C)`,
+      smiles: nuc.smiles,
+      source: 'local-dict',
+      verified: true,
+    };
+  }
 
   // 1. 本地离线字典优先
   const lower = q.toLowerCase();
@@ -48,6 +82,17 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     return {
       name: localHit.name,
       smiles: localHit.smiles,
+      source: 'local-dict',
+      verified: true,
+    };
+  }
+
+  // 1.2 离线中英文系统 IUPAC 命名快速解析（如 2-bromopropane、2-溴丙烷、对氯苯甲酸、1-丁醇）
+  const offlineIupac = parseSimpleIupacOffline(q);
+  if (offlineIupac) {
+    return {
+      name: offlineIupac.name,
+      smiles: offlineIupac.smiles,
       source: 'local-dict',
       verified: true,
     };

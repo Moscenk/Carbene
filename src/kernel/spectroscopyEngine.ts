@@ -22,6 +22,17 @@ export interface IrSpectrumResult {
   curve: Array<{ cm1: number; transmittance: number }>;
 }
 
+export type NmrSolvent = 'CDCl3' | 'DMSO-d6' | 'D2O' | 'none';
+
+export interface SpectroscopyOptions {
+  /** OpenChemLib-Utils 真实非对映异位原子 ID（优先于 WL 哈希用于精确立体等价归并） */
+  diastereotopicIds?: Record<number, string>;
+  /** OpenChemLib-Utils HOSE 码（Sphere 1–3） */
+  hoseCodes?: Record<number, string[]>;
+  /** 核磁测试溶剂（自动添加残余溶剂峰，D₂O 自动淬灭活泼氢） */
+  solvent?: NmrSolvent;
+}
+
 export interface HnmrSignal {
   atomId: number;
   atomIds: number[];
@@ -31,6 +42,8 @@ export interface HnmrSignal {
   multiplicity: 's' | 'd' | 't' | 'q' | 'quint' | 'm';
   jHz: number;
   environment: string;
+  hoseCode?: string;
+  isSolvent?: boolean;
 }
 
 export interface CnmrSignal {
@@ -39,6 +52,8 @@ export interface CnmrSignal {
   equivalentCount: number;
   shiftPpm: number;
   environment: string;
+  hoseCode?: string;
+  isSolvent?: boolean;
 }
 
 export interface SpectroscopyResult {
@@ -47,6 +62,8 @@ export interface SpectroscopyResult {
   /** Sampled ¹H NMR curve from 12.5 down to 0 ppm (IUPAC right-to-left) */
   hnmrCurve: Array<{ ppm: number; intensity: number }>;
   cnmr: CnmrSignal[];
+  solvent: NmrSolvent;
+  symmetrySource: 'diastereotopic-ocl' | 'wl-topology';
 }
 
 function buildAdj(graph: ChemGraph) {
@@ -206,7 +223,85 @@ function synthesizeHnmrCurve(signals: HnmrSignal[]): Array<{ ppm: number; intens
   }));
 }
 
-export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
+function computeAromaticSubstituentDelta(
+  atomId: number,
+  atomMap: Map<number, AtomNode>,
+  adj: Map<number, Array<{ to: number; order: number }>>,
+  aromaticAtoms: Set<number>,
+  isCarbonylC: Set<number>
+): { dH: number; dC: number } {
+  if (!aromaticAtoms.has(atomId)) return { dH: 0, dC: 0 };
+  // BFS up to 3 aromatic bonds to find ortho (d=1), meta (d=2), para (d=3) substituents
+  const dist = new Map<number, number>([[atomId, 0]]);
+  const queue: number[] = [atomId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const d = dist.get(cur)!;
+    if (d >= 3) continue;
+    for (const nb of adj.get(cur) ?? []) {
+      if (!aromaticAtoms.has(nb.to) || dist.has(nb.to)) continue;
+      dist.set(nb.to, d + 1);
+      queue.push(nb.to);
+    }
+  }
+
+  let dH = 0;
+  let dC = 0;
+  for (const [ringAtomId, d] of dist.entries()) {
+    if (d === 0) continue;
+    for (const nb of adj.get(ringAtomId) ?? []) {
+      if (aromaticAtoms.has(nb.to)) continue;
+      const sub = atomMap.get(nb.to);
+      if (!sub || sub.atomic_num === 1) continue;
+      const subNbrs = adj.get(sub.id) ?? [];
+      // Classify substituent electronic effect (Hammett σ-like increment table)
+      let type: 'edg_strong' | 'edg_weak' | 'ewg_strong' | 'ewg_carbonyl' | 'halogen' = 'edg_weak';
+      if (sub.atomic_num === 8 || (sub.atomic_num === 7 && !subNbrs.some((x) => atomMap.get(x.to)?.atomic_num === 8))) {
+        type = 'edg_strong'; // -OH, -OR, -NH2, -NR2
+      } else if (sub.atomic_num === 7 && subNbrs.some((x) => atomMap.get(x.to)?.atomic_num === 8)) {
+        type = 'ewg_strong'; // -NO2
+      } else if (isCarbonylC.has(sub.id) || (sub.atomic_num === 6 && subNbrs.some((x) => x.order === 3 && atomMap.get(x.to)?.atomic_num === 7))) {
+        type = 'ewg_carbonyl'; // -CHO, -COR, -COOH, -COOR, -CN
+      } else if (sub.atomic_num === 9 || sub.atomic_num === 17 || sub.atomic_num === 35 || sub.atomic_num === 53) {
+        type = 'halogen';
+      } else if (sub.atomic_num === 6) {
+        type = 'edg_weak'; // alkyl
+      }
+
+      if (type === 'edg_strong') {
+        if (d === 1) { dH -= 0.45; dC -= 13.5; }
+        else if (d === 2) { dH -= 0.10; dC += 1.0; }
+        else if (d === 3) { dH -= 0.40; dC -= 7.8; }
+      } else if (type === 'ewg_strong') {
+        if (d === 1) { dH += 0.92; dC -= 4.8; }
+        else if (d === 2) { dH += 0.25; dC += 1.0; }
+        else if (d === 3) { dH += 0.38; dC += 6.0; }
+      } else if (type === 'ewg_carbonyl') {
+        if (d === 1) { dH += 0.62; dC += 1.5; }
+        else if (d === 2) { dH += 0.14; dC += 0.2; }
+        else if (d === 3) { dH += 0.26; dC += 4.5; }
+      } else if (type === 'halogen') {
+        if (d === 1) { dH += 0.05; dC += 0.3; }
+        else if (d === 2) { dH -= 0.05; dC += 1.2; }
+        else if (d === 3) { dH -= 0.12; dC -= 1.8; }
+      } else {
+        if (d === 1) { dH -= 0.15; dC += 0.7; }
+        else if (d === 2) { dH -= 0.10; dC -= 0.1; }
+        else if (d === 3) { dH -= 0.18; dC -= 2.8; }
+      }
+    }
+  }
+  return { dH, dC };
+}
+
+export function predictSpectroscopy(
+  graph: ChemGraph,
+  options?: SpectroscopyOptions
+): SpectroscopyResult {
+  const solvent: NmrSolvent = options?.solvent ?? 'none';
+  const diaMap = options?.diastereotopicIds;
+  const hoseMap = options?.hoseCodes;
+  const useDiastereotopic = Boolean(diaMap && Object.keys(diaMap).length > 0);
   const { atomMap, adj } = buildAdj(graph);
   const irPeakMap = new Map<string, IrPeak>();
   const addIrPeak = (peak: IrPeak) => {
@@ -226,7 +321,20 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
   };
 
   const aromaticAtoms = detectAromaticRingAtoms(graph, atomMap, adj);
-  const symClass = computeSymmetryClasses(graph, atomMap, adj, aromaticAtoms, totalProtons);
+  const wlSymClass = computeSymmetryClasses(graph, atomMap, adj, aromaticAtoms, totalProtons);
+  const symClass = new Map<number, string>();
+  for (const a of graph.atoms) {
+    if (useDiastereotopic && diaMap?.[a.id]) {
+      symClass.set(a.id, `D:${diaMap[a.id]}`);
+    } else {
+      symClass.set(a.id, wlSymClass.get(a.id) ?? `U${a.id}`);
+    }
+  }
+  const getHose = (atomId: number): string | undefined => {
+    const codes = hoseMap?.[atomId];
+    if (!codes || codes.length === 0) return undefined;
+    return codes[1] || codes[0];
+  };
 
   const hasTripleCC = new Set<number>();
   const hasDoubleCC = new Set<number>();
@@ -322,18 +430,21 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
         atomIds: [a.id],
       });
       const baseEnv = isCarboxylic ? '羧酸 –COOH (宽单峰)' : isPhenolic ? '酚羟基 Ar–OH (活泼氢)' : '醇羟基 –OH (活泼氢)';
-      rawHnmr.push({
-        atomId: a.id,
-        atomIds: [a.id],
-        cls,
-        shiftPpm: isCarboxylic ? 11.4 : isPhenolic ? 5.8 : 3.2,
-        protons,
-        neighbors: 0,
-        multiplicity: 's',
-        jHz: 0,
-        environment: baseEnv,
-        baseEnv,
-      });
+      if (solvent !== 'D2O') {
+        rawHnmr.push({
+          atomId: a.id,
+          atomIds: [a.id],
+          cls,
+          shiftPpm: isCarboxylic ? (solvent === 'DMSO-d6' ? 12.1 : 11.4) : isPhenolic ? (solvent === 'DMSO-d6' ? 9.3 : 5.8) : (solvent === 'DMSO-d6' ? 4.4 : 3.2),
+          protons,
+          neighbors: 0,
+          multiplicity: 's',
+          jHz: 0,
+          environment: baseEnv,
+          baseEnv,
+          hoseCode: getHose(a.id),
+        });
+      }
     } else if (a.atomic_num === 7 && protons > 0) {
       addIrPeak({
         wavenumber: 3360,
@@ -343,18 +454,21 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
         atomIds: [a.id],
       });
       const baseEnv = '氨基/酰胺 –NH';
-      rawHnmr.push({
-        atomId: a.id,
-        atomIds: [a.id],
-        cls,
-        shiftPpm: nbrs.some((n) => isCarbonylC.has(n.to)) ? 7.6 : 2.1,
-        protons,
-        neighbors: 0,
-        multiplicity: 's',
-        jHz: 0,
-        environment: baseEnv,
-        baseEnv,
-      });
+      if (solvent !== 'D2O') {
+        rawHnmr.push({
+          atomId: a.id,
+          atomIds: [a.id],
+          cls,
+          shiftPpm: nbrs.some((n) => isCarbonylC.has(n.to)) ? (solvent === 'DMSO-d6' ? 8.1 : 7.6) : 2.1,
+          protons,
+          neighbors: 0,
+          multiplicity: 's',
+          jHz: 0,
+          environment: baseEnv,
+          baseEnv,
+          hoseCode: getHose(a.id),
+        });
+      }
     }
 
     if (a.atomic_num === 6) {
@@ -363,6 +477,7 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
       const isCO = isCarbonylC.has(a.id);
       const isAr = aromaticAtoms.has(a.id);
 
+      const arDelta = isAr ? computeAromaticSubstituentDelta(a.id, atomMap, adj, aromaticAtoms, isCarbonylC) : { dH: 0, dC: 0 };
       let cShift = 18.0;
       let cEnv = '饱和烷烃 sp³ 碳';
       if (isCO) {
@@ -381,7 +496,7 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
         cShift = isNitrile ? 117.5 : 74.0;
         cEnv = isNitrile ? '腈基碳 (–C≡N)' : '炔烃 sp 碳 (–C≡C–)';
       } else if (isAr || hasDouble) {
-        cShift = isAr ? 128.5 : 126.0;
+        cShift = (isAr ? 128.5 + arDelta.dC : 126.0);
         cEnv = isAr ? '芳环 sp² 碳' : '烯烃 sp² 碳 (C=C)';
         for (const n of nbrs) {
           const z = atomMap.get(n.to)?.atomic_num ?? 0;
@@ -431,7 +546,7 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
           hShift = 2.5;
           hEnv = '端炔氢 ≡C–H';
         } else if (isAr || hasDouble) {
-          hShift = isAr ? 7.25 : 5.45;
+          hShift = isAr ? 7.25 + arDelta.dH : 5.45;
           hEnv = isAr ? '芳环氢 Ar–H' : '烯烃氢 =C–H';
         } else {
           const cDeg = nbrs.filter((n) => atomMap.get(n.to)?.atomic_num === 6).length;
@@ -482,6 +597,7 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
           jHz: typicalJ,
           environment: `C#${a.id} · ${hEnv}`,
           baseEnv: hEnv,
+          hoseCode: getHose(a.id),
         });
       }
     }
@@ -514,19 +630,25 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
         multiplicity: sig.multiplicity,
         jHz: sig.jHz,
         environment: `${idTag} · ${sig.baseEnv}`,
+        hoseCode: sig.hoseCode,
       };
     })
     .sort((a, b) => b.shiftPpm - a.shiftPpm);
 
   // 按化学等价类归并 ¹³C NMR 信号
-  const mergedC = new Map<string, { atomIds: number[]; shiftPpm: number; baseEnv: string }>();
+  const mergedC = new Map<string, { atomIds: number[]; shiftPpm: number; baseEnv: string; hoseCode?: string }>();
   for (const sig of rawCnmr) {
     const key = `${sig.cls}|${sig.shiftPpm}`;
     const prev = mergedC.get(key);
     if (prev) {
       prev.atomIds.push(sig.atomId);
     } else {
-      mergedC.set(key, { atomIds: [sig.atomId], shiftPpm: sig.shiftPpm, baseEnv: sig.baseEnv });
+      mergedC.set(key, {
+        atomIds: [sig.atomId],
+        shiftPpm: sig.shiftPpm,
+        baseEnv: sig.baseEnv,
+        hoseCode: getHose(sig.atomId),
+      });
     }
   }
   const cnmr: CnmrSignal[] = Array.from(mergedC.values())
@@ -539,9 +661,23 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
         equivalentCount: cnt,
         shiftPpm: g.shiftPpm,
         environment: `${prefix} · ${g.baseEnv}`,
+        hoseCode: g.hoseCode,
       };
     })
     .sort((a, b) => b.shiftPpm - a.shiftPpm);
+
+  // 注入核磁溶剂残余峰（不污染真实原子列表，atomIds=[]，isSolvent=true）
+  if (solvent === 'CDCl3') {
+    hnmr.push({ atomId: -1, atomIds: [], shiftPpm: 7.26, protons: 0.4, neighbors: 0, multiplicity: 's', jHz: 0, environment: '溶剂残余峰 · CHCl₃ (CDCl₃)', isSolvent: true });
+    cnmr.push({ atomId: -1, atomIds: [], equivalentCount: 1, shiftPpm: 77.16, environment: '溶剂三重峰 · CDCl₃ (1:1:1)', isSolvent: true });
+  } else if (solvent === 'DMSO-d6') {
+    hnmr.push({ atomId: -1, atomIds: [], shiftPpm: 2.50, protons: 0.5, neighbors: 0, multiplicity: 'quint', jHz: 1.9, environment: '溶剂残余峰 · DMSO-d₅ (五重峰)', isSolvent: true });
+    cnmr.push({ atomId: -1, atomIds: [], equivalentCount: 1, shiftPpm: 39.52, environment: '溶剂七重峰 · DMSO-d₆', isSolvent: true });
+  } else if (solvent === 'D2O') {
+    hnmr.push({ atomId: -1, atomIds: [], shiftPpm: 4.79, protons: 0.7, neighbors: 0, multiplicity: 's', jHz: 0, environment: '溶剂峰 · HDO (D₂O，活泼氢已交换淬灭)', isSolvent: true });
+  }
+  hnmr.sort((a, b) => b.shiftPpm - a.shiftPpm);
+  cnmr.sort((a, b) => b.shiftPpm - a.shiftPpm);
 
   const irPeaks = Array.from(irPeakMap.values()).sort((a, b) => b.wavenumber - a.wavenumber);
 
@@ -562,5 +698,7 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
     hnmr,
     hnmrCurve: synthesizeHnmrCurve(hnmr),
     cnmr,
+    solvent,
+    symmetrySource: useDiastereotopic ? 'diastereotopic-ocl' : 'wl-topology',
   };
 }

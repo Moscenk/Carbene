@@ -1,5 +1,12 @@
 /// <reference lib="webworker" />
-import { ConformerGenerator, ForceFieldMMFF94, Molecule, Resources } from 'openchemlib';
+import {
+  ConformerGenerator,
+  ForceFieldMMFF94,
+  Molecule,
+  MoleculeProperties,
+  Resources,
+} from 'openchemlib';
+import { getDiastereotopicAtomIDs, getHoseCodesForAtom } from 'openchemlib-utils';
 
 /**
  * L0 严格隔离 Web Worker（绝不阻塞主线程 UI）：
@@ -38,11 +45,29 @@ interface Clean2DPayload {
   }>;
 }
 
+interface AnalyzeChemPayload {
+  atoms: Array<{
+    id: number;
+    atomic_num: number;
+    formal_charge: number;
+    radical_electrons: number;
+    pos_2d: [number, number];
+  }>;
+  bonds: Array<{
+    id: number;
+    from: number;
+    to: number;
+    order: number;
+    stereo: 'None' | 'Wedge' | 'Dash';
+  }>;
+}
+
 type WorkerRequest =
   | { id: number; type: 'smiles-to-2d'; payload: string }
   | { id: number; type: 'mol-to-3d'; payload: string }
   | { id: number; type: 'clean-2d'; payload: Clean2DPayload }
-  | { id: number; type: 'graph-to-smiles'; payload: Clean2DPayload };
+  | { id: number; type: 'graph-to-smiles'; payload: Clean2DPayload }
+  | { id: number; type: 'analyze-chem'; payload: AnalyzeChemPayload };
 
 function clean2DGraph(payload: Clean2DPayload): Record<number, [number, number]> {
   const { atoms, bonds } = payload;
@@ -214,6 +239,111 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       mol.ensureHelperArrays(Molecule.cHelperParities);
       const smi = mol.toSmiles();
       self.postMessage({ id, ok: true, result: smi });
+      return;
+    }
+
+    if (type === 'analyze-chem') {
+      const { atoms, bonds } = payload;
+      const mol = new Molecule(atoms.length, bonds.length);
+      const idToOcl = new Map<number, number>();
+      const oclToId = new Map<number, number>();
+      for (const a of atoms) {
+        const idx = mol.addAtom(a.atomic_num);
+        if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
+        if (a.radical_electrons === 1) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateD);
+        else if (a.radical_electrons >= 2) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateT);
+        // OpenChemLib 内部 2D 坐标系与 SVG 同样是 Y 轴向下，直接按比例传入以严格保持 (R)/(S) 立体手性一致
+        mol.setAtomX(idx, a.pos_2d[0] / 48);
+        mol.setAtomY(idx, a.pos_2d[1] / 48);
+        idToOcl.set(a.id, idx);
+        oclToId.set(idx, a.id);
+      }
+
+      const oclBondToId = new Map<number, number>();
+      for (const b of bonds) {
+        const i1 = idToOcl.get(b.from);
+        const i2 = idToOcl.get(b.to);
+        if (i1 !== undefined && i2 !== undefined) {
+          const bi = mol.addBond(i1, i2);
+          let bt = Molecule.cBondTypeSingle;
+          if (b.order >= 3) bt = Molecule.cBondTypeTriple;
+          else if (b.order === 2) bt = Molecule.cBondTypeDouble;
+          else if (b.stereo === 'Wedge') bt = Molecule.cBondTypeUp;
+          else if (b.stereo === 'Dash') bt = Molecule.cBondTypeDown;
+          mol.setBondType(bi, bt);
+          oclBondToId.set(bi, b.id);
+        }
+      }
+
+      mol.ensureHelperArrays(Molecule.cHelperCIP);
+      const cipAtoms: Array<{ atomId: number; label: 'R' | 'S' | 'r' | 's' }> = [];
+      for (let i = 0; i < mol.getAllAtoms(); i++) {
+        const parity = mol.getAtomCIPParity(i);
+        const aid = oclToId.get(i);
+        if (!aid || parity === Molecule.cAtomCIPParityNone || parity === Molecule.cAtomCIPParityProblem) continue;
+        const isPseudo = mol.isAtomParityPseudo(i);
+        const label =
+          parity === Molecule.cAtomCIPParityRorM
+            ? isPseudo ? 'r' : 'R'
+            : isPseudo ? 's' : 'S';
+        cipAtoms.push({ atomId: aid, label });
+      }
+
+      const cipBonds: Array<{ bondId: number; label: 'E' | 'Z' }> = [];
+      for (let i = 0; i < mol.getAllBonds(); i++) {
+        const parity = mol.getBondCIPParity(i);
+        const bid = oclBondToId.get(i);
+        if (!bid || parity === Molecule.cBondCIPParityNone || parity === Molecule.cBondCIPParityProblem) continue;
+        cipBonds.push({
+          bondId: bid,
+          label: parity === Molecule.cBondCIPParityEorP ? 'E' : 'Z',
+        });
+      }
+
+      const props = new MoleculeProperties(mol);
+      let diastereotopicIds: Record<number, string> = {};
+      const hoseCodes: Record<number, string[]> = {};
+      try {
+        const diaArr = getDiastereotopicAtomIDs(mol);
+        for (let i = 0; i < diaArr.length; i++) {
+          const aid = oclToId.get(i);
+          if (aid !== undefined) diastereotopicIds[aid] = diaArr[i];
+        }
+      } catch {
+        diastereotopicIds = {};
+      }
+      try {
+        // 为重原子计算 Sphere 1..3 标准 OpenChemLib HOSE 码（供 NMRShiftDB2 查表与波谱归属）
+        for (let i = 0; i < Math.min(mol.getAllAtoms(), 80); i++) {
+          const aid = oclToId.get(i);
+          if (aid === undefined) continue;
+          const z = mol.getAtomicNo(i);
+          if (z === 6 || z === 7 || z === 8 || z === 9 || z === 15) {
+            hoseCodes[aid] = getHoseCodesForAtom(mol, i, { maxSphereSize: 3 });
+          }
+        }
+      } catch {
+        // 忽略极端配合物 HOSE 异常
+      }
+
+      self.postMessage({
+        id,
+        ok: true,
+        result: {
+          canonicalSmiles: mol.toSmiles(),
+          cipAtoms,
+          cipBonds,
+          cLogP: Number(props.logP.toFixed(2)),
+          cLogS: Number(props.logS.toFixed(2)),
+          tpsa: Number(props.polarSurfaceArea.toFixed(1)),
+          rotatableBonds: props.rotatableBondCount,
+          hbd: props.donorCount,
+          hba: props.acceptorCount,
+          stereoCenterCount: props.stereoCenterCount,
+          diastereotopicIds,
+          hoseCodes,
+        },
+      });
       return;
     }
 

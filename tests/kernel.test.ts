@@ -25,6 +25,25 @@ import {
 } from '../src/kernel/inorganicCftEngine';
 import { predictSpectroscopy } from '../src/kernel/spectroscopyEngine';
 import { simulateReactionSandbox } from '../src/kernel/reactionSandbox';
+import {
+  analyzeReactionEdge,
+  applyReactionTransformOnGraph,
+  REACTION_KNOWLEDGE_BASE,
+} from '../src/kernel/reactionKnowledgeBase';
+import { STRUCTURE_TEMPLATES } from '../src/kernel/templateLibrary';
+import {
+  buildNucleicFromSequence,
+  buildPeptideFromSequence,
+} from '../src/kernel/biopolymerEngine';
+import {
+  generateOfflineIupacName,
+  parseSimpleIupacOffline,
+} from '../src/kernel/iupacEngine';
+import {
+  buildHuckelMoCube,
+  exportGaussianInput,
+  exportOrcaInput,
+} from '../src/viewer3d/orbitalVolumetric';
 import type { CanvasDocument, ChemGraph } from '../src/kernel/types';
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
@@ -374,7 +393,120 @@ check('Smart-SVG / Smart-PNG / chemfig / DAG 收率级联往返正常', () => {
   return `SVG + PNG + chemfig + DAG (${prodMmol} mmol) OK`;
 });
 
-console.log('===== CARBENE v0.2.0 AUTOMATED TEST SUITE =====');
+// ===== 8. v0.3.0 Reaction Knowledge Base & Real Skeleton Graph Transforms =====
+check('反应机理知识库 (24 条) + 底物真实拓扑图变换 (SN2 瓦尔登翻转 / E2 Zaitsev & Hofmann / NaBH4)', () => {
+  if (REACTION_KNOWLEDGE_BASE.length < 20) {
+    throw new Error(`Expected >=20 reaction KB entries, got ${REACTION_KNOWLEDGE_BASE.length}`);
+  }
+  // 2-bromobutane with Wedge C-Br
+  const bromo2 = mkGraph(
+    '2-br-butane',
+    [[1,6],[2,6],[3,6],[4,6],[5,35]],
+    [[1,2,1],[2,3,1],[3,4,1],[2,5,1]]
+  );
+  bromo2.bonds[3].stereo = 'Wedge';
+  const sn2Prod = applyReactionTransformOnGraph(bromo2, 'sn2', 'NaOH / DMSO');
+  if (!sn2Prod || sn2Prod.atoms.find((a) => a.id === 5)?.atomic_num !== 8 || sn2Prod.bonds[3].stereo !== 'Dash') {
+    throw new Error('SN2 Walden inversion or OH replacement failed');
+  }
+  const e2Zaitsev = applyReactionTransformOnGraph(bromo2, 'e2', 'NaOH / EtOH, Δ');
+  if (!e2Zaitsev || !e2Zaitsev.bonds.some((b) => b.order === 2 && ((b.from === 2 && b.to === 3) || (b.from === 3 && b.to === 2)))) {
+    throw new Error('E2 Zaitsev should form C2=C3 double bond');
+  }
+  const e2Hofmann = applyReactionTransformOnGraph(bromo2, 'e2', 't-BuOK');
+  if (!e2Hofmann || !e2Hofmann.bonds.some((b) => b.order === 2 && ((b.from === 1 && b.to === 2) || (b.from === 2 && b.to === 1)))) {
+    throw new Error('E2 Hofmann should form terminal C1=C2 double bond');
+  }
+  const edgeRes = analyzeReactionEdge(bromo2, 'NaOH / EtOH, Δ', {
+    tempK: 390,
+    solvent: 'polar_aprotic',
+    energyMode: 'thermal',
+  });
+  if (edgeRes.matches.length === 0) throw new Error('analyzeReactionEdge returned no matches');
+  return `${REACTION_KNOWLEDGE_BASE.length} KB entries | SN2 Wedge->Dash | E2 Zaitsev & Hofmann OK`;
+});
+
+// ===== 9. v0.3.0 48 Templates, Biopolymers, Offline IUPAC, Volumetric .cube & Spectroscopy Solvent =====
+check('48 结构模板库 + 多肽/DNA/RNA 构建器 + 离线 IUPAC 双向解析', () => {
+  if (STRUCTURE_TEMPLATES.length < 48) {
+    throw new Error(`Expected >=48 templates, got ${STRUCTURE_TEMPLATES.length}`);
+  }
+  const pep1 = buildPeptideFromSequence('AGFV');
+  const pep2 = buildPeptideFromSequence('Ala-Gly-Phe-Val', { nTermCap: 'Ac', cTermCap: 'NH2' });
+  if (pep1.length !== 4 || pep1.smiles !== buildPeptideFromSequence('Ala-Gly-Phe-Val').smiles) {
+    throw new Error('Peptide 1-letter vs 3-letter mismatch');
+  }
+  if (pep2.nTermCap !== 'Ac' || pep2.cTermCap !== 'NH2') throw new Error('Peptide caps failed');
+
+  const dna = buildNucleicFromSequence('ATGC', 'DNA');
+  const rna = buildNucleicFromSequence('AUGC', 'RNA');
+  if (dna.gcPercent !== 50 || rna.gcPercent !== 50 || dna.length !== 4) {
+    throw new Error(`Nucleic stats mismatch: DNA GC=${dna.gcPercent}, RNA GC=${rna.gcPercent}`);
+  }
+
+  const p1 = parseSimpleIupacOffline('2-bromopropane');
+  const p2 = parseSimpleIupacOffline('2-溴丙烷');
+  if (!p1 || !p2 || !p1.smiles.includes('Br') || !p2.smiles.includes('Br')) {
+    throw new Error(`Offline IUPAC parse failed: ${JSON.stringify([p1, p2])}`);
+  }
+  const bz = mkGraph('bz', [[1,6],[2,6],[3,6],[4,6],[5,6],[6,6]], [[1,2,2],[2,3,1],[3,4,2],[4,5,1],[5,6,2],[6,1,1]]);
+  if (generateOfflineIupacName(bz) !== 'benzene') throw new Error('Offline IUPAC benzene naming failed');
+
+  return `${STRUCTURE_TEMPLATES.length} templates | AGFV pI=${pep1.isoelectricPoint} | ATGC Tm=${dna.tmCelsius}°C | IUPAC OK`;
+});
+
+check('3D 体积波函数 .cube 生成 + ORCA/Gaussian 导出 + HOSE/溶剂波谱升级', () => {
+  const bz = mkGraph('bz', [[1,6],[2,6],[3,6],[4,6],[5,6],[6,6]], [[1,2,2],[2,3,1],[3,4,2],[4,5,1],[5,6,2],[6,1,1]]);
+  const fakeBzSdf = [
+    'benzene',
+    '  Carbene',
+    '',
+    '  6  6  0  0  0  0  0  0  0  0999 V2000',
+    '    1.3900    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0',
+    '    0.6950    1.2038    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0',
+    '   -0.6950    1.2038    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0',
+    '   -1.3900    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0',
+    '   -0.6950   -1.2038    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0',
+    '    0.6950   -1.2038    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0',
+    '  1  2  2  0  0  0  0',
+    '  2  3  1  0  0  0  0',
+    '  3  4  2  0  0  0  0',
+    '  4  5  1  0  0  0  0',
+    '  5  6  2  0  0  0  0',
+    '  6  1  1  0  0  0  0',
+    'M  END',
+    '$$$$',
+  ].join('\n');
+  const cube = buildHuckelMoCube(bz, fakeBzSdf, 'homo');
+  if (!cube || !cube.includes('HOMO') || cube.split('\n').length < 50) {
+    throw new Error('Huckel .cube generation failed');
+  }
+  const orca = exportOrcaInput(bz, fakeBzSdf);
+  const gjf = exportGaussianInput(bz, fakeBzSdf);
+  if (!orca.includes('* xyz 0 1') || !gjf.includes('%chk=')) {
+    throw new Error('ORCA or Gaussian export failed');
+  }
+
+  // Spectroscopy with solvent + D2O exchangeable-H quenching + HOSE propagation
+  const etoh = mkGraph('etoh', [[1,6],[2,6],[3,8]], [[1,2,1],[2,3,1]]);
+  const specCdcl3 = predictSpectroscopy(etoh, {
+    solvent: 'CDCl3',
+    hoseCodes: { 1: ['C(C)', 'C(C(O))'], 2: ['C(CO)', 'C(CO)'] },
+  });
+  const specD2o = predictSpectroscopy(etoh, { solvent: 'D2O' });
+  if (!specCdcl3.hnmr.some((s) => s.isSolvent && s.shiftPpm === 7.26)) {
+    throw new Error('Missing CDCl3 residual solvent peak');
+  }
+  if (!specCdcl3.hnmr.some((s) => s.hoseCode === 'C(C(O))')) {
+    throw new Error('Missing HOSE code propagation');
+  }
+  if (specD2o.hnmr.some((s) => !s.isSolvent && s.environment.includes('醇羟基'))) {
+    throw new Error('D2O should quench exchangeable -OH proton');
+  }
+  return `HOMO .cube (${cube.length} chars) + ORCA/Gaussian + CDCl3/D2O/HOSE OK`;
+});
+
+console.log('===== CARBENE v0.3.0 AUTOMATED TEST SUITE =====');
 let failed = 0;
 for (const r of results) {
   console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + ' :: ' + r.detail);

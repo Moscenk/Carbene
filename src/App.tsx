@@ -8,9 +8,9 @@ import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { CommandPalette } from './ui/CommandPalette';
 import { TopToolbar } from './ui/TopToolbar';
 
-// 按需懒加载重型抽屉与实验室弹窗（显著缩小首屏 JS 体积）
-const Mol3DViewer = lazy(() =>
-  import('./viewer3d/Mol3DViewer').then((m) => ({ default: m.Mol3DViewer }))
+// 按需懒加载重型抽屉与弹窗（显著缩小首屏 JS 体积）
+const MolecularInspectorDrawer = lazy(() =>
+  import('./ui/MolecularInspectorDrawer').then((m) => ({ default: m.MolecularInspectorDrawer }))
 );
 const BatchSdfDrawer = lazy(() =>
   import('./ui/BatchSdfDrawer').then((m) => ({ default: m.BatchSdfDrawer }))
@@ -111,7 +111,11 @@ export const App: React.FC = () => {
     const files = Array.from(e.dataTransfer.files || []);
     for (const file of files) {
       const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-      if (ext === 'png') {
+      if (ext === 'cube' || ext === 'cub') {
+        const text = await file.text();
+        useWorkspaceStore.getState().setCustomCubeData({ name: file.name, content: text });
+        useWorkspaceStore.getState().setInspectorTab('3d');
+      } else if (ext === 'png') {
         const buf = new Uint8Array(await file.arrayBuffer());
         await importRawFile(file.name, ext, null, buf);
       } else {
@@ -148,10 +152,10 @@ export const App: React.FC = () => {
           )}
         </main>
 
-        {/* 右侧可折叠抽屉：3D 实时构象与 xTB 面板 */}
+        {/* 右侧统一分子检查器（3D 体积轨道 / HOSE 波谱 / CIP 手性与量化 / 48 模板与生物大分子 / 晶体场与滴定） */}
         {show3DDrawer && (
           <Suspense fallback={null}>
-            <Mol3DViewer />
+            <MolecularInspectorDrawer />
           </Suspense>
         )}
 

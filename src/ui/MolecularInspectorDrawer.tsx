@@ -1,0 +1,1305 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Atom,
+  Box,
+  Copy,
+  Dna,
+  Eye,
+  Gem,
+  Layers,
+  Orbit,
+  PanelRightClose,
+  Search,
+  Sparkles,
+  Waves,
+} from 'lucide-react';
+import {
+  buildNucleicFromSequence,
+  buildPeptideFromSequence,
+} from '../kernel/biopolymerEngine';
+import {
+  computeCftAnalysis,
+  METAL_IONS,
+  SPECTROCHEMICAL_LIGANDS,
+  type ComplexGeometry,
+} from '../kernel/inorganicCftEngine';
+import { generateOfflineIupacName } from '../kernel/iupacEngine';
+import { computeSummary } from '../kernel/localKernel';
+import {
+  ACID_PRESETS,
+  computeThermoKinetics,
+  simulateTitrationCurve,
+} from '../kernel/physChemEngine';
+import {
+  analyzeHybridizationVsepr,
+  evalHydrogenEnergyEv,
+  evalHydrogenPsi,
+  HYDROGEN_ORBITALS,
+  solveHuckelMO,
+} from '../kernel/quantumEngine';
+import {
+  predictSpectroscopy,
+  type NmrSolvent,
+} from '../kernel/spectroscopyEngine';
+import {
+  STRUCTURE_TEMPLATES,
+  type TemplateCategory,
+} from '../kernel/templateLibrary';
+
+const TEMPLATE_CATEGORIES: TemplateCategory[] = [
+  '芳环与杂环',
+  '环系与桥环',
+  '保护基与官能团',
+  '配体与催化剂',
+  '药物与天然骨架',
+];
+import {
+  useWorkspaceStore,
+  type InspectorTab,
+} from '../store/useWorkspaceStore';
+import { Mol3DViewer } from '../viewer3d/Mol3DViewer';
+
+export const MolecularInspectorDrawer: React.FC = () => {
+  const doc = useWorkspaceStore((s) => s.doc);
+  const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const active3DSource = useWorkspaceStore((s) => s.active3DSource);
+  const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
+  const inspectorTab = useWorkspaceStore((s) => s.inspectorTab);
+  const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
+  const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
+  const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
+  const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
+  const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
+  const setHighlightedAtomIds = useWorkspaceStore((s) => s.setHighlightedAtomIds);
+  const orbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
+  const setOrbitalOverlay3D = useWorkspaceStore((s) => s.setOrbitalOverlay3D);
+  const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
+
+  const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+
+  // Spectroscopy tab state
+  const [solvent, setSolvent] = useState<NmrSolvent>('CDCl3');
+  const [specSubTab, setSpecSubTab] = useState<'hnmr' | 'cnmr' | 'ir'>('hnmr');
+
+  // Build tab state (48 Templates + Peptide + DNA/RNA)
+  const [buildSubTab, setBuildSubTab] = useState<'templates' | 'peptide' | 'nucleic'>('templates');
+  const [tplCategory, setTplCategory] = useState<TemplateCategory | 'all'>('all');
+  const [tplQuery, setTplQuery] = useState('');
+  const [pepSeq, setPepSeq] = useState('AGFV');
+  const [pepNAcetyl, setPepNAcetyl] = useState(false);
+  const [pepCAmide, setPepCAmide] = useState(false);
+  const [nucSeq, setNucSeq] = useState('ATGC');
+  const [nucKind, setNucKind] = useState<'DNA' | 'RNA'>('DNA');
+
+  // PhysChem / CFT / Schrödinger tab state
+  const [toolSubTab, setToolSubTab] = useState<'cft' | 'titration' | 'schrodinger'>('cft');
+  const [metalId, setMetalId] = useState('cu2');
+  const [ligandId, setLigandId] = useState('h2o');
+  const [cftGeom, setCftGeom] = useState<ComplexGeometry>('octahedral');
+  const [acidId, setAcidId] = useState('h3po4');
+  const [deltaHKj, setDeltaHKj] = useState(-45);
+  const [deltaSJ, setDeltaSJ] = useState(-110);
+  const [eaKj, setEaKj] = useState(75);
+  const [thermoTempK, setThermoTempK] = useState(298);
+  const [selectedOrbId, setSelectedOrbId] = useState('2pz');
+  const [nuclearZ, setNuclearZ] = useState(1);
+  const psiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [copiedSmiles, setCopiedSmiles] = useState(false);
+
+  const summary = useMemo(
+    () => (activeNode ? computeSummary(activeNode.graph) : null),
+    [activeNode]
+  );
+
+  const spec = useMemo(() => {
+    if (!activeNode) return null;
+    return predictSpectroscopy(activeNode.graph, {
+      solvent,
+      diastereotopicIds: activeOclAnalysis?.diastereotopicIds,
+      hoseCodes: activeOclAnalysis?.hoseCodes,
+    });
+  }, [activeNode, solvent, activeOclAnalysis]);
+
+  const huckel = useMemo(
+    () => (activeNode ? solveHuckelMO(activeNode.graph) : null),
+    [activeNode]
+  );
+
+  const hybridList = useMemo(
+    () => (activeNode ? analyzeHybridizationVsepr(activeNode.graph) : []),
+    [activeNode]
+  );
+
+  const offlineIupac = useMemo(
+    () =>
+      activeNode
+        ? generateOfflineIupacName(activeNode.graph, activeOclAnalysis?.cipAtoms)
+        : '',
+    [activeNode, activeOclAnalysis?.cipAtoms]
+  );
+
+  const filteredTemplates = useMemo(() => {
+    const q = tplQuery.trim().toLowerCase();
+    return STRUCTURE_TEMPLATES.filter((t) => {
+      if (tplCategory !== 'all' && t.category !== tplCategory) return false;
+      if (!q) return true;
+      return (
+        t.nameZh.toLowerCase().includes(q) ||
+        t.nameEn.toLowerCase().includes(q) ||
+        t.smiles.toLowerCase().includes(q) ||
+        t.formulaHint.toLowerCase().includes(q)
+      );
+    });
+  }, [tplCategory, tplQuery]);
+
+  const peptidePreview = useMemo(() => {
+    try {
+      return {
+        ok: true as const,
+        data: buildPeptideFromSequence(pepSeq, {
+          nTermCap: pepNAcetyl ? 'Ac' : 'H',
+          cTermCap: pepCAmide ? 'NH2' : 'OH',
+        }),
+      };
+    } catch (e) {
+      return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
+    }
+  }, [pepSeq, pepNAcetyl, pepCAmide]);
+
+  const nucleicPreview = useMemo(() => {
+    try {
+      return {
+        ok: true as const,
+        data: buildNucleicFromSequence(nucSeq, nucKind),
+      };
+    } catch (e) {
+      return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
+    }
+  }, [nucSeq, nucKind]);
+
+  const metalSpec = METAL_IONS.find((m) => m.id === metalId) ?? METAL_IONS[4];
+  const ligandSpec = SPECTROCHEMICAL_LIGANDS.find((l) => l.id === ligandId) ?? SPECTROCHEMICAL_LIGANDS[4];
+  const cft = useMemo(() => computeCftAnalysis(metalSpec, ligandSpec, cftGeom), [metalSpec, ligandSpec, cftGeom]);
+
+  const acidPreset = ACID_PRESETS.find((a) => a.id === acidId) ?? ACID_PRESETS[3];
+  const titration = useMemo(() => simulateTitrationCurve(acidPreset, 0.1, 25, 0.1), [acidPreset]);
+  const thermo = useMemo(
+    () =>
+      computeThermoKinetics({
+        deltaHKj,
+        deltaSJ,
+        eaKj,
+        preExpA: 1e13,
+        tempK: thermoTempK,
+      }),
+    [deltaHKj, deltaSJ, eaKj, thermoTempK]
+  );
+
+  const orbSpec = HYDROGEN_ORBITALS.find((o) => o.id === selectedOrbId) ?? HYDROGEN_ORBITALS[2];
+
+  // Draw 2D Schrödinger hydrogen wavefunction cross-section when active
+  useEffect(() => {
+    if (inspectorTab !== 'tools' || toolSubTab !== 'schrodinger') return;
+    const canvas = psiCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const size = 200;
+    canvas.width = size;
+    canvas.height = size;
+    const img = ctx.createImageData(size, size);
+    const range = orbSpec.n === 1 ? 6 : orbSpec.n === 2 ? 14 : 24;
+    const vals = new Float64Array(size * size);
+    let maxAbs = 1e-12;
+    for (let py = 0; py < size; py++) {
+      const z = range * (1 - (2 * py) / (size - 1));
+      for (let px = 0; px < size; px++) {
+        const x = range * ((2 * px) / (size - 1) - 1);
+        const psi = evalHydrogenPsi(orbSpec.n, orbSpec.l, orbSpec.m, x, 0, z, nuclearZ);
+        vals[py * size + px] = psi;
+        if (Math.abs(psi) > maxAbs) maxAbs = Math.abs(psi);
+      }
+    }
+    for (let i = 0; i < size * size; i++) {
+      const v = vals[i] / maxAbs;
+      const mag = Math.pow(Math.abs(v), 0.55);
+      const idx = i * 4;
+      if (v >= 0) {
+        img.data[idx] = Math.round(15 + 41 * mag);
+        img.data[idx + 1] = Math.round(23 + 175 * mag);
+        img.data[idx + 2] = Math.round(42 + 213 * mag);
+      } else {
+        img.data[idx] = Math.round(15 + 236 * mag);
+        img.data[idx + 1] = Math.round(23 + 88 * mag);
+        img.data[idx + 2] = Math.round(42 + 95 * mag);
+      }
+      img.data[idx + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [inspectorTab, toolSubTab, orbSpec, nuclearZ]);
+
+  const tabs: Array<{ id: InspectorTab; label: string; icon: React.ReactNode }> = [
+    { id: '3d', label: '3D/轨道', icon: <Box className="w-3.5 h-3.5" /> },
+    { id: 'spec', label: '波谱', icon: <Waves className="w-3.5 h-3.5" /> },
+    { id: 'quantum', label: '手性/量化', icon: <Orbit className="w-3.5 h-3.5" /> },
+    { id: 'build', label: '模板/大分子', icon: <Dna className="w-3.5 h-3.5" /> },
+    { id: 'tools', label: '配位/物化', icon: <Gem className="w-3.5 h-3.5" /> },
+  ];
+
+  const cipAtomEntries = activeOclAnalysis?.cipAtoms ?? [];
+  const cipBondEntries = activeOclAnalysis?.cipBonds ?? [];
+
+  return (
+    <aside className="w-[360px] xl:w-[410px] shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden">
+      {/* Header */}
+      <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0 flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span className="text-xs font-semibold text-slate-100 truncate">
+            分子检查器 · {activeNode?.title || '未选中'}
+          </span>
+          {active3DSource && inspectorTab === '3d' && (
+            <span
+              className={`text-[10px] font-mono px-1.5 py-0.5 rounded shrink-0 ${
+                active3DSource === 'GFN2-xTB'
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-sky-500/15 text-sky-300'
+              }`}
+            >
+              {active3DSource}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={toggle3DDrawer}
+          className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 shrink-0"
+          title="收起右侧分子检查器"
+        >
+          <PanelRightClose className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Unified Tab Strip */}
+      <div className="px-1.5 pt-1.5 border-b border-slate-800 bg-slate-950/60 grid grid-cols-5 gap-1 shrink-0">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => {
+              setInspectorTab(t.id);
+              if (t.id !== 'spec' && highlightedAtomIds.length > 0) {
+                setHighlightedAtomIds([]);
+              }
+            }}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-t-md text-[10px] font-medium border-b-2 transition-colors ${
+              inspectorTab === t.id
+                ? 'border-sky-400 text-sky-300 bg-slate-900'
+                : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/40'
+            }`}
+          >
+            {t.icon}
+            <span className="truncate max-w-full">{t.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Tab 1: 3D Conformer, Volumetric .cube Orbitals, ORCA/Gaussian Bridge */}
+      {inspectorTab === '3d' && <Mol3DViewer embedded />}
+
+      {/* Tab 2: Spectroscopy (HOSE + Diastereotopic NMR & IR + 2D Peak↔Atom Highlight) */}
+      {inspectorTab === 'spec' && spec && (
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+            <div className="inline-flex rounded bg-slate-950 p-0.5 border border-slate-800 text-[11px]">
+              {(
+                [
+                  { id: 'hnmr', label: '¹H NMR' },
+                  { id: 'cnmr', label: '¹³C NMR' },
+                  { id: 'ir', label: 'IR 红外' },
+                ] as const
+              ).map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setSpecSubTab(st.id)}
+                  className={`px-2 py-0.5 rounded ${
+                    specSubTab === st.id
+                      ? 'bg-sky-500 text-white'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1">
+              <span className="text-[10px] text-slate-400">溶剂:</span>
+              <select
+                value={solvent}
+                onChange={(e) => setSolvent(e.target.value as NmrSolvent)}
+                className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-200"
+              >
+                <option value="CDCl3">CDCl₃</option>
+                <option value="DMSO-d6">DMSO-d₆</option>
+                <option value="D2O">D₂O (淬灭活泼氢)</option>
+                <option value="none">纯样 (无溶剂峰)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between text-[10px] px-2 py-1 rounded bg-slate-950/70 border border-slate-800 text-slate-400">
+            <span>
+              对称归并引擎：
+              <strong className="text-sky-300 ml-1">
+                {spec.symmetrySource === 'diastereotopic-ocl'
+                  ? 'OpenChemLib 非对映异位 + HOSE 码'
+                  : 'WL 拓扑等价类'}
+              </strong>
+            </span>
+            {highlightedAtomIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setHighlightedAtomIds([])}
+                className="text-amber-300 hover:underline"
+              >
+                清除高亮 ({highlightedAtomIds.length})
+              </button>
+            )}
+          </div>
+
+          <div className="text-[10px] text-slate-400">
+            提示：悬停或点击下方任意谱峰，2D 分子图对应原子将同步亮起金环。
+          </div>
+
+          {specSubTab === 'hnmr' && (
+            <>
+              {/* ¹H NMR SVG Curve (12.5 -> 0 ppm) */}
+              <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800">
+                <svg viewBox="0 0 340 120" className="w-full h-28">
+                  <line x1="20" y1="98" x2="328" y2="98" stroke="#475569" strokeWidth="1" />
+                  {[12, 10, 8, 6, 4, 2, 0].map((ppm) => {
+                    const x = 20 + ((12.5 - ppm) / 12.5) * 308;
+                    return (
+                      <g key={ppm}>
+                        <line x1={x} y1="98" x2={x} y2="103" stroke="#64748b" strokeWidth="1" />
+                        <text x={x} y="114" textAnchor="middle" fill="#94a3b8" fontSize="9">
+                          {ppm}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  <polyline
+                    fill="none"
+                    stroke="#38bdf8"
+                    strokeWidth="1.4"
+                    points={spec.hnmrCurve
+                      .map((pt) => {
+                        const x = 20 + ((12.5 - pt.ppm) / 12.5) * 308;
+                        const y = 98 - (pt.intensity / 100) * 84;
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                      })
+                      .join(' ')}
+                  />
+                </svg>
+              </div>
+
+              {/* ¹H Signal Table with HOSE & 2D Atom Highlight */}
+              <div className="space-y-1">
+                {spec.hnmr.map((sig, idx) => {
+                  const isActive =
+                    sig.atomIds.length > 0 &&
+                    sig.atomIds.some((id) => highlightedAtomIds.includes(id));
+                  return (
+                    <div
+                      key={`${sig.atomId}-${idx}`}
+                      onMouseEnter={() =>
+                        sig.atomIds.length > 0 && setHighlightedAtomIds(sig.atomIds)
+                      }
+                      onMouseLeave={() => setHighlightedAtomIds([])}
+                      onClick={() =>
+                        sig.atomIds.length > 0 &&
+                        setHighlightedAtomIds(isActive ? [] : sig.atomIds)
+                      }
+                      className={`p-2 rounded border transition-colors cursor-pointer ${
+                        sig.isSolvent
+                          ? 'bg-slate-950/40 border-slate-800/70 opacity-75'
+                          : isActive
+                            ? 'bg-amber-500/15 border-amber-400/70'
+                            : 'bg-slate-950/70 border-slate-800 hover:border-sky-500/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono">
+                        <span className="font-semibold text-sky-300">
+                          δ {sig.shiftPpm.toFixed(2)} ppm
+                        </span>
+                        <span className="text-[11px] text-emerald-300">
+                          {sig.isSolvent
+                            ? 'Solvent'
+                            : `${sig.multiplicity}, ${sig.protons}H${sig.jHz > 0 ? `, J=${sig.jHz}Hz` : ''}`}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-300 mt-0.5">{sig.environment}</div>
+                      {sig.hoseCode && (
+                        <div className="text-[9px] font-mono text-slate-500 truncate mt-0.5">
+                          HOSE: {sig.hoseCode}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {specSubTab === 'cnmr' && (
+            <div className="space-y-1">
+              {spec.cnmr.map((sig, idx) => {
+                const isActive =
+                  sig.atomIds.length > 0 &&
+                  sig.atomIds.some((id) => highlightedAtomIds.includes(id));
+                return (
+                  <div
+                    key={`${sig.atomId}-${idx}`}
+                    onMouseEnter={() =>
+                      sig.atomIds.length > 0 && setHighlightedAtomIds(sig.atomIds)
+                    }
+                    onMouseLeave={() => setHighlightedAtomIds([])}
+                    onClick={() =>
+                      sig.atomIds.length > 0 &&
+                      setHighlightedAtomIds(isActive ? [] : sig.atomIds)
+                    }
+                    className={`p-2 rounded border transition-colors cursor-pointer ${
+                      sig.isSolvent
+                        ? 'bg-slate-950/40 border-slate-800/70 opacity-75'
+                        : isActive
+                          ? 'bg-amber-500/15 border-amber-400/70'
+                          : 'bg-slate-950/70 border-slate-800 hover:border-sky-500/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-mono">
+                      <span className="font-semibold text-violet-300">
+                        δ {sig.shiftPpm.toFixed(1)} ppm
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        {sig.isSolvent ? 'Solvent' : `${sig.equivalentCount}×C`}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-300 mt-0.5">{sig.environment}</div>
+                    {sig.hoseCode && (
+                      <div className="text-[9px] font-mono text-slate-500 truncate mt-0.5">
+                        HOSE: {sig.hoseCode}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {specSubTab === 'ir' && (
+            <>
+              <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800">
+                <svg viewBox="0 0 340 120" className="w-full h-28">
+                  <line x1="20" y1="98" x2="328" y2="98" stroke="#475569" strokeWidth="1" />
+                  {[4000, 3000, 2000, 1500, 1000, 500].map((wn) => {
+                    const x = 20 + ((4000 - wn) / 3600) * 308;
+                    return (
+                      <g key={wn}>
+                        <line x1={x} y1="98" x2={x} y2="103" stroke="#64748b" strokeWidth="1" />
+                        <text x={x} y="114" textAnchor="middle" fill="#94a3b8" fontSize="8.5">
+                          {wn}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  <polyline
+                    fill="none"
+                    stroke="#34d399"
+                    strokeWidth="1.4"
+                    points={spec.ir.curve
+                      .map((pt) => {
+                        const x = 20 + ((4000 - pt.cm1) / 3600) * 308;
+                        const y = 98 - (pt.transmittance / 100) * 86;
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                      })
+                      .join(' ')}
+                  />
+                </svg>
+              </div>
+              <div className="space-y-1">
+                {spec.ir.peaks.map((p, idx) => {
+                  const isActive = p.atomIds.some((id) => highlightedAtomIds.includes(id));
+                  return (
+                    <div
+                      key={`${p.wavenumber}-${idx}`}
+                      onMouseEnter={() => setHighlightedAtomIds(p.atomIds)}
+                      onMouseLeave={() => setHighlightedAtomIds([])}
+                      onClick={() => setHighlightedAtomIds(isActive ? [] : p.atomIds)}
+                      className={`p-2 rounded border cursor-pointer flex items-center justify-between gap-2 ${
+                        isActive
+                          ? 'bg-amber-500/15 border-amber-400/70'
+                          : 'bg-slate-950/70 border-slate-800 hover:border-emerald-500/60'
+                      }`}
+                    >
+                      <span className="font-mono font-semibold text-emerald-300">
+                        {p.wavenumber} cm⁻¹
+                      </span>
+                      <span className="text-[11px] text-slate-300 text-right">{p.assignment}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Tab 3: CIP Stereochemistry, Offline IUPAC, PhysChem Descriptors, HMO/FMO, Hybridization */}
+      {inspectorTab === 'quantum' && activeNode && (
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+          {/* CIP Stereochemistry Card */}
+          <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-slate-100">CIP 立体化学 (OpenChemLib)</span>
+              <button
+                type="button"
+                onClick={toggleCipLabels}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] border ${
+                  showCipLabels
+                    ? 'bg-violet-500/20 text-violet-300 border-violet-500/50'
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                }`}
+              >
+                <Eye className="w-3 h-3" />
+                2D (R)/(S) 标注 {showCipLabels ? '开' : '关'}
+              </button>
+            </div>
+            {cipAtomEntries.length === 0 && cipBondEntries.length === 0 ? (
+              <div className="text-[11px] text-slate-400">
+                当前结构未检出确定构型的手性中心或 E/Z 双键（可在 2D 编辑中使用楔形/虚线键标定手性，或导入如 <span className="font-mono text-sky-300">ibuprofen</span>）。
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {cipAtomEntries.map((item) => (
+                  <button
+                    key={`cip-a-${item.atomId}`}
+                    type="button"
+                    onMouseEnter={() => setHighlightedAtomIds([item.atomId])}
+                    onMouseLeave={() => setHighlightedAtomIds([])}
+                    className="px-2 py-0.5 rounded bg-violet-500/20 border border-violet-500/40 text-violet-200 font-mono text-[11px]"
+                  >
+                    原子 #{item.atomId}: ({item.label})
+                  </button>
+                ))}
+                {cipBondEntries.map((item) => (
+                  <span
+                    key={`cip-b-${item.bondId}`}
+                    className="px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 font-mono text-[11px]"
+                  >
+                    双键 #{item.bondId}: ({item.label})
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="pt-1 border-t border-slate-800/80 space-y-1">
+              <div className="text-[10px] text-slate-400">离线 IUPAC 命名参考：</div>
+              <div className="font-mono text-[11px] text-sky-300 break-all">
+                {offlineIupac || '—'}
+              </div>
+              {activeOclAnalysis?.canonicalSmiles && (
+                <div className="flex items-center justify-between gap-1 pt-0.5">
+                  <span className="font-mono text-[10px] text-slate-400 truncate">
+                    SMILES: {activeOclAnalysis.canonicalSmiles}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(activeOclAnalysis.canonicalSmiles);
+                      setCopiedSmiles(true);
+                      window.setTimeout(() => setCopiedSmiles(false), 1200);
+                    }}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-300 shrink-0"
+                  >
+                    <Copy className="w-2.5 h-2.5" />
+                    {copiedSmiles ? '已复制' : '复制'}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* PhysChem & Drug-Likeness (OpenChemLib real descriptors) */}
+          <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
+            <div className="font-semibold text-slate-100">物化与成药性描述符 (OpenChemLib)</div>
+            <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
+              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                <div className="text-[9px] text-slate-400">MW</div>
+                <div className="text-slate-100">{summary ? summary.mol_weight.toFixed(2) : '—'}</div>
+              </div>
+              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                <div className="text-[9px] text-slate-400">cLogP</div>
+                <div className="text-sky-300">
+                  {activeOclAnalysis ? activeOclAnalysis.cLogP.toFixed(2) : '…'}
+                </div>
+              </div>
+              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                <div className="text-[9px] text-slate-400">TPSA (Å²)</div>
+                <div className="text-emerald-300">
+                  {activeOclAnalysis ? activeOclAnalysis.tpsa.toFixed(1) : '…'}
+                </div>
+              </div>
+              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                <div className="text-[9px] text-slate-400">cLogS</div>
+                <div className="text-slate-200">
+                  {activeOclAnalysis ? activeOclAnalysis.cLogS.toFixed(2) : '…'}
+                </div>
+              </div>
+              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                <div className="text-[9px] text-slate-400">HBD / HBA</div>
+                <div className="text-slate-200">
+                  {activeOclAnalysis
+                    ? `${activeOclAnalysis.hbd} / ${activeOclAnalysis.hba}`
+                    : `${summary?.hbd_count ?? 0} / ${summary?.hba_count ?? 0}`}
+                </div>
+              </div>
+              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                <div className="text-[9px] text-slate-400">可旋转键</div>
+                <div className="text-slate-200">
+                  {activeOclAnalysis ? activeOclAnalysis.rotatableBonds : '…'}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Hückel MO / FMO */}
+          {huckel && (
+            <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-100">Hückel 分子轨道 (HMO/FMO)</span>
+                {huckel.hasPiSystem && (
+                  <div className="flex gap-1">
+                    {(['none', 'homo', 'lumo'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          setOrbitalOverlay3D(m);
+                          if (m !== 'none') setInspectorTab('3d');
+                        }}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                          orbitalOverlay3D === m
+                            ? 'bg-violet-500 text-white'
+                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        }`}
+                        title="在 3D 视窗渲染真实体积波函数等值面"
+                      >
+                        {m === 'none' ? '关' : `3D ${m.toUpperCase()}`}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {!huckel.hasPiSystem ? (
+                <div className="text-[11px] text-slate-400">{huckel.aromaticityNote}</div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                      <div className="text-[9px] text-slate-400">HOMO–LUMO 能隙</div>
+                      <div className="text-emerald-300">
+                        {huckel.homoLumoGapBeta !== null
+                          ? `${huckel.homoLumoGapBeta.toFixed(2)} |β| (${huckel.homoLumoGapEv?.toFixed(1)} eV)`
+                          : '—'}
+                      </div>
+                    </div>
+                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                      <div className="text-[9px] text-slate-400">π 离域能</div>
+                      <div className="text-amber-300">
+                        {huckel.delocalizationEnergyBeta.toFixed(2)} |β|
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-300">{huckel.aromaticityNote}</div>
+                  <div className="max-h-36 overflow-y-auto space-y-1">
+                    {[...huckel.orbitals].reverse().map((o) => (
+                      <div
+                        key={o.index}
+                        className={`flex items-center justify-between px-2 py-1 rounded text-[10px] font-mono border ${
+                          o.label === 'HOMO' || o.label === 'SOMO'
+                            ? 'bg-sky-500/15 border-sky-500/50 text-sky-200'
+                            : o.label === 'LUMO'
+                              ? 'bg-violet-500/15 border-violet-500/50 text-violet-200'
+                              : 'bg-slate-900 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        <span>
+                          ψ{o.index} ({o.label})
+                        </span>
+                        <span>
+                          α {o.xBeta >= 0 ? `+${o.xBeta.toFixed(2)}` : o.xBeta.toFixed(2)}β
+                        </span>
+                        <span className="text-amber-300">
+                          {o.occupancy === 2 ? '↑↓' : o.occupancy === 1 ? '↑' : '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Hybridization & VSEPR */}
+          {hybridList.length > 0 && (
+            <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
+              <div className="flex items-center gap-1 font-semibold text-slate-100">
+                <Layers className="w-3.5 h-3.5 text-sky-400" />
+                杂化轨道与 VSEPR 构型
+              </div>
+              <div className="max-h-40 overflow-y-auto divide-y divide-slate-800/70 font-mono text-[10px]">
+                {hybridList.map((h) => (
+                  <div
+                    key={h.atomId}
+                    onMouseEnter={() => setHighlightedAtomIds([h.atomId])}
+                    onMouseLeave={() => setHighlightedAtomIds([])}
+                    className="py-1 flex items-center justify-between gap-2 hover:bg-slate-900/70 px-1 rounded"
+                  >
+                    <span className="text-slate-100 font-semibold">
+                      {h.symbol}#{h.atomId}
+                    </span>
+                    <span className="text-sky-300">{h.hybridization}</span>
+                    <span className="text-emerald-300">{h.idealAngle}</span>
+                    <span className="font-sans text-slate-300 truncate">{h.molecularGeometry}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 4: 48 Structure Templates + Biopolymer (Peptide / DNA / RNA) Builder */}
+      {inspectorTab === 'build' && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+          <div className="p-2.5 border-b border-slate-800 flex gap-1 bg-slate-950/50 shrink-0">
+            {(
+              [
+                { id: 'templates', label: `48 常用模板` },
+                { id: 'peptide', label: '多肽序列' },
+                { id: 'nucleic', label: 'DNA / RNA' },
+              ] as const
+            ).map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                onClick={() => setBuildSubTab(sub.id)}
+                className={`flex-1 py-1 rounded text-[11px] font-medium transition-colors ${
+                  buildSubTab === sub.id
+                    ? 'bg-sky-500 text-white'
+                    : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                }`}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+
+          {buildSubTab === 'templates' && (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 space-y-2">
+              <div className="relative shrink-0">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                <input
+                  value={tplQuery}
+                  onChange={(e) => setTplQuery(e.target.value)}
+                  placeholder="搜索杂环/保护基/配体/药物（如 Boc, 吲哚, BINAP）"
+                  className="w-full pl-7 pr-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setTplCategory('all')}
+                  className={`px-2 py-0.5 rounded text-[10px] ${
+                    tplCategory === 'all'
+                      ? 'bg-sky-500 text-white'
+                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  }`}
+                >
+                  全部 ({STRUCTURE_TEMPLATES.length})
+                </button>
+                {TEMPLATE_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setTplCategory(cat)}
+                    className={`px-2 py-0.5 rounded text-[10px] ${
+                      tplCategory === cat
+                        ? 'bg-sky-500 text-white'
+                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 gap-1.5 pr-0.5 content-start">
+                {filteredTemplates.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() =>
+                      void insertTemplateSmiles(
+                        `${tpl.nameZh} (${tpl.nameEn})`,
+                        tpl.smiles,
+                        `模板库 · ${tpl.category}`
+                      )
+                    }
+                    className="text-left p-2 rounded-lg bg-slate-950/80 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/60 transition-colors"
+                  >
+                    <div className="font-semibold text-slate-100 text-[11px] truncate">
+                      {tpl.nameZh}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {tpl.nameEn} · {tpl.formulaHint}
+                    </div>
+                    <div className="text-[9px] font-mono text-sky-400/80 truncate mt-0.5">
+                      {tpl.smiles}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {buildSubTab === 'peptide' && (
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+              <div className="text-[11px] text-slate-400">
+                支持 20 种天然 L-氨基酸单字母（如 <span className="font-mono text-sky-300">AGFV</span>、<span className="font-mono text-sky-300">RGD</span>、<span className="font-mono text-sky-300">YGGFL</span>）或三字母连字符写法（<span className="font-mono text-sky-300">Ala-Gly-Phe-Val</span>）。也可在全局查库直接输入 <span className="font-mono text-sky-300">pep:RGD</span>。
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[11px] text-slate-300 font-medium">肽链序列 (N → C)</label>
+                <input
+                  value={pepSeq}
+                  onChange={(e) => setPepSeq(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                  placeholder="例如 AGFV 或 Ala-Gly-Phe-Val"
+                />
+                <div className="flex items-center gap-3 pt-1 text-[11px] text-slate-300">
+                  <label className="inline-flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pepNAcetyl}
+                      onChange={(e) => setPepNAcetyl(e.target.checked)}
+                    />
+                    N-端乙酰化 (Ac-)
+                  </label>
+                  <label className="inline-flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pepCAmide}
+                      onChange={(e) => setPepCAmide(e.target.checked)}
+                    />
+                    C-端酰胺化 (-NH₂)
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1">
+                {['RGD', 'AGFV', 'YGGFL', 'GKH', 'CYS-GLY'].map((ex) => (
+                  <button
+                    key={ex}
+                    type="button"
+                    onClick={() => setPepSeq(ex)}
+                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-sky-300"
+                  >
+                    {ex}
+                  </button>
+                ))}
+              </div>
+
+              {peptidePreview.ok ? (
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                  <div className="font-mono text-[11px] text-sky-300">
+                    {peptidePreview.data.sequence3}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
+                    <div className="p-1.5 rounded bg-slate-900">
+                      <div className="text-[9px] text-slate-400">MW</div>
+                      <div>{peptidePreview.data.approxMw.toFixed(1)}</div>
+                    </div>
+                    <div className="p-1.5 rounded bg-slate-900">
+                      <div className="text-[9px] text-slate-400">等电点 pI</div>
+                      <div className="text-emerald-300">{peptidePreview.data.isoelectricPoint}</div>
+                    </div>
+                    <div className="p-1.5 rounded bg-slate-900">
+                      <div className="text-[9px] text-slate-400">净电荷 pH7.4</div>
+                      <div className="text-amber-300">
+                        {peptidePreview.data.netChargePh74 >= 0 ? '+' : ''}
+                        {peptidePreview.data.netChargePh74}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void insertTemplateSmiles(
+                        `多肽 ${peptidePreview.data.sequence3}`,
+                        peptidePreview.data.smiles,
+                        `多肽构建器 (MW=${peptidePreview.data.approxMw.toFixed(1)}, pI=${peptidePreview.data.isoelectricPoint})`
+                      )
+                    }
+                    className="w-full py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-semibold"
+                  >
+                    生成多肽 2D/3D 结构到画布
+                  </button>
+                </div>
+              ) : (
+                <div className="p-2 rounded bg-rose-950/40 border border-rose-500/40 text-rose-200 text-[11px]">
+                  {peptidePreview.error}
+                </div>
+              )}
+            </div>
+          )}
+
+          {buildSubTab === 'nucleic' && (
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+              <div className="text-[11px] text-slate-400">
+                自动按 5&apos;→3&apos; 磷酸二酯键构建 DNA / RNA 寡核苷酸骨架与手性核糖，同时估算 GC% 与 Wallace 解链温度 Tₘ。全局查库支持 <span className="font-mono text-sky-300">dna:ATGC</span> / <span className="font-mono text-sky-300">rna:AUGC</span>。
+              </div>
+              <div className="flex gap-1.5">
+                {(['DNA', 'RNA'] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => {
+                      setNucKind(k);
+                      if (k === 'RNA') setNucSeq((s) => s.replace(/T/gi, 'U'));
+                      else setNucSeq((s) => s.replace(/U/gi, 'T'));
+                    }}
+                    className={`flex-1 py-1 rounded text-[11px] font-semibold ${
+                      nucKind === k
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {k}
+                  </button>
+                ))}
+              </div>
+              <input
+                value={nucSeq}
+                onChange={(e) => setNucSeq(e.target.value.toUpperCase())}
+                className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 font-mono text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                placeholder={nucKind === 'DNA' ? '例如 ATGC' : '例如 AUGC'}
+              />
+
+              {nucleicPreview.ok ? (
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
+                    <div className="p-1.5 rounded bg-slate-900">
+                      <div className="text-[9px] text-slate-400">MW</div>
+                      <div>{nucleicPreview.data.approxMw.toFixed(1)}</div>
+                    </div>
+                    <div className="p-1.5 rounded bg-slate-900">
+                      <div className="text-[9px] text-slate-400">GC 含量</div>
+                      <div className="text-sky-300">{nucleicPreview.data.gcPercent}%</div>
+                    </div>
+                    <div className="p-1.5 rounded bg-slate-900">
+                      <div className="text-[9px] text-slate-400">估算 Tₘ</div>
+                      <div className="text-amber-300">{nucleicPreview.data.tmCelsius} °C</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void insertTemplateSmiles(
+                        `${nucleicPreview.data.kind} 5'-${nucleicPreview.data.sequence}-3'`,
+                        nucleicPreview.data.smiles,
+                        `核酸构建器 (${nucleicPreview.data.kind}, GC=${nucleicPreview.data.gcPercent}%)`
+                      )
+                    }
+                    className="w-full py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                  >
+                    生成寡核苷酸 2D/3D 结构到画布
+                  </button>
+                </div>
+              ) : (
+                <div className="p-2 rounded bg-rose-950/40 border border-rose-500/40 text-rose-200 text-[11px]">
+                  {nucleicPreview.error}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 5: Inorganic CFT, Titration/Thermo, Hydrogen Schrödinger */}
+      {inspectorTab === 'tools' && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
+          <div className="p-2.5 border-b border-slate-800 flex gap-1 bg-slate-950/50 shrink-0">
+            {(
+              [
+                { id: 'cft', label: '晶体场 CFT', icon: <Gem className="w-3 h-3" /> },
+                { id: 'titration', label: '滴定/热力学', icon: <Activity className="w-3 h-3" /> },
+                { id: 'schrodinger', label: '氢轨道 ψ', icon: <Atom className="w-3 h-3" /> },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setToolSubTab(s.id)}
+                className={`flex-1 inline-flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium ${
+                  toolSubTab === s.id
+                    ? 'bg-sky-500 text-white'
+                    : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                }`}
+              >
+                {s.icon}
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+            {toolSubTab === 'cft' && (
+              <>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <select
+                    value={metalId}
+                    onChange={(e) => setMetalId(e.target.value)}
+                    className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-slate-100"
+                  >
+                    {METAL_IONS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={ligandId}
+                    onChange={(e) => setLigandId(e.target.value)}
+                    className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-slate-100"
+                  >
+                    {SPECTROCHEMICAL_LIGANDS.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.formula} ({l.nameZh})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={cftGeom}
+                    onChange={(e) => setCftGeom(e.target.value as ComplexGeometry)}
+                    className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-slate-100"
+                  >
+                    <option value="octahedral">八面体 Oh</option>
+                    <option value="tetrahedral">四面体 Td</option>
+                    <option value="square_planar">平面四方 D4h</option>
+                  </select>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-3">
+                  <div
+                    className="w-12 h-12 rounded-full border-2 border-slate-600 shrink-0 shadow-inner"
+                    style={{ backgroundColor: cft.observedColorHex }}
+                  />
+                  <div className="space-y-0.5 text-[11px]">
+                    <div className="font-semibold text-slate-100">
+                      {cft.observedColorName} ({cft.spinState})
+                    </div>
+                    <div className="font-mono text-sky-300">
+                      Δ = {cft.deltaCm1.toFixed(0)} cm⁻¹ · λ ≈ {cft.lambdaAbsNm ? `${cft.lambdaAbsNm.toFixed(0)} nm` : '无可见吸收'}
+                    </div>
+                    <div className="font-mono text-slate-400">
+                      μ = {cft.magneticMomentBM.toFixed(2)} BM · JT: {cft.jahnTeller}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
+                  <div className="text-[11px] font-mono text-emerald-300">
+                    CFSE = {cft.cfseFormulaText} ({cft.cfseKjMol.toFixed(1)} kJ/mol)
+                  </div>
+                  {cft.spinForbidden && (
+                    <div className="text-[10px] text-amber-300">
+                      注：d⁵ 高自旋跃迁为自旋禁阻（Laporte + Spin forbidden），溶液呈极浅色。
+                    </div>
+                  )}
+                  <div className="space-y-1 pt-1">
+                    {cft.levels.map((lv) => (
+                      <div
+                        key={lv.label}
+                        className="flex items-center justify-between px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[10px]"
+                      >
+                        <span className="text-sky-300">{lv.label}</span>
+                        <span className="text-slate-400">
+                          {lv.energyRelDeltaO >= 0 ? `+${lv.energyRelDeltaO.toFixed(2)}` : lv.energyRelDeltaO.toFixed(2)} Δ₀
+                        </span>
+                        <span className="text-amber-300">
+                          {lv.slotElectrons.map((occ) => (occ === 2 ? '[↑↓]' : occ === 1 ? '[↑ ]' : '[  ]')).join(' ')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {toolSubTab === 'titration' && (
+              <>
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-100">多元酸碱滴定曲线</span>
+                    <select
+                      value={acidId}
+                      onChange={(e) => setAcidId(e.target.value)}
+                      className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-100"
+                    >
+                      {ACID_PRESETS.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <svg viewBox="0 0 320 130" className="w-full h-32">
+                    <line x1="28" y1="108" x2="305" y2="108" stroke="#475569" strokeWidth="1" />
+                    <line x1="28" y1="12" x2="28" y2="108" stroke="#475569" strokeWidth="1" />
+                    {[0, 7, 14].map((ph) => {
+                      const y = 108 - (ph / 14) * 92;
+                      return (
+                        <text key={ph} x="22" y={y + 3} textAnchor="end" fill="#94a3b8" fontSize="9">
+                          {ph}
+                        </text>
+                      );
+                    })}
+                    <polyline
+                      fill="none"
+                      stroke="#38bdf8"
+                      strokeWidth="1.6"
+                      points={titration.points
+                        .map((pt) => {
+                          const maxV = titration.points[titration.points.length - 1]?.volumeMl || 60;
+                          const x = 28 + (pt.volumeMl / maxV) * 274;
+                          const y = 108 - (pt.pH / 14) * 92;
+                          return `${x.toFixed(1)},${y.toFixed(1)}`;
+                        })
+                        .join(' ')}
+                    />
+                  </svg>
+                  <div className="text-[10px] text-slate-400">
+                    化学计量点：{titration.equivalencePoints.map((ep) => `${ep.volumeMl.toFixed(1)} mL (pH ${ep.pH.toFixed(2)})`).join(' · ')}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                  <div className="font-semibold text-slate-100">热力学与 Arrhenius 动力学</div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <label className="space-y-0.5">
+                      <span className="text-slate-400">ΔH° (kJ/mol): {deltaHKj}</span>
+                      <input
+                        type="range"
+                        min={-150}
+                        max={150}
+                        value={deltaHKj}
+                        onChange={(e) => setDeltaHKj(Number(e.target.value))}
+                        className="w-full accent-sky-400"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-slate-400">ΔS° (J/mol·K): {deltaSJ}</span>
+                      <input
+                        type="range"
+                        min={-250}
+                        max={250}
+                        value={deltaSJ}
+                        onChange={(e) => setDeltaSJ(Number(e.target.value))}
+                        className="w-full accent-sky-400"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-slate-400">Eₐ (kJ/mol): {eaKj}</span>
+                      <input
+                        type="range"
+                        min={15}
+                        max={160}
+                        value={eaKj}
+                        onChange={(e) => setEaKj(Number(e.target.value))}
+                        className="w-full accent-amber-400"
+                      />
+                    </label>
+                    <label className="space-y-0.5">
+                      <span className="text-slate-400">温度 T (K): {thermoTempK}</span>
+                      <input
+                        type="range"
+                        min={200}
+                        max={600}
+                        value={thermoTempK}
+                        onChange={(e) => setThermoTempK(Number(e.target.value))}
+                        className="w-full accent-emerald-400"
+                      />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[10px]">
+                    <div className="p-1.5 rounded bg-slate-900">
+                      <div className="text-slate-400">ΔG°</div>
+                      <div className="text-sky-300">{thermo.deltaGKj.toFixed(1)} kJ</div>
+                    </div>
+                    <div className="p-1.5 rounded bg-slate-900">
+                      <div className="text-slate-400">K_eq</div>
+                      <div className="text-emerald-300">{thermo.kEq.toExponential(1)}</div>
+                    </div>
+                    <div className="p-1.5 rounded bg-slate-900">
+                      <div className="text-slate-400">k (s⁻¹)</div>
+                      <div className="text-amber-300">{thermo.kArrhenius.toExponential(1)}</div>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {toolSubTab === 'schrodinger' && (
+              <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <select
+                    value={selectedOrbId}
+                    onChange={(e) => setSelectedOrbId(e.target.value)}
+                    className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
+                  >
+                    {HYDROGEN_ORBITALS.map((o) => (
+                      <option key={o.id} value={o.id}>
+                        {o.label} (n={o.n}, l={o.l}, m={o.m})
+                      </option>
+                    ))}
+                  </select>
+                  <label className="text-[11px] text-slate-300 flex items-center gap-1">
+                    Z={nuclearZ}
+                    <input
+                      type="range"
+                      min={1}
+                      max={6}
+                      value={nuclearZ}
+                      onChange={(e) => setNuclearZ(Number(e.target.value))}
+                      className="w-16 accent-sky-400"
+                    />
+                  </label>
+                </div>
+                <div className="flex justify-center">
+                  <canvas
+                    ref={psiCanvasRef}
+                    className="rounded-lg border border-slate-700 w-[200px] h-[200px]"
+                  />
+                </div>
+                <div className="text-[10px] font-mono text-slate-400 text-center">
+                  Eₙ = {evalHydrogenEnergyEv(orbSpec.n, nuclearZ).toFixed(2)} eV · 蓝=+ψ · 红=−ψ
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+};

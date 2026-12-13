@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Grid3X3, Search, X } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { resolveTheme } from '../theme/themes';
 
 interface ElementCell {
   z: number;
@@ -135,17 +136,37 @@ const ELEMENTS_DATA: ElementCell[] = [
   { z: 118, sym: 'Og', zh: '鿫', mass: 294.0, en: null, group: 18, period: 7, cat: 'noble', config: '[Rn] 5f¹⁴6d¹⁰7s²7p⁶' },
 ];
 
-const CAT_STYLE: Record<ElementCell['cat'], string> = {
-  nonmetal: 'bg-sky-950/80 border-sky-500/50 text-sky-200',
-  noble: 'bg-violet-950/80 border-violet-500/50 text-violet-200',
-  alkali: 'bg-rose-950/80 border-rose-500/50 text-rose-200',
-  alkaline: 'bg-orange-950/80 border-orange-500/50 text-orange-200',
-  metalloid: 'bg-teal-950/80 border-teal-500/50 text-teal-200',
-  halogen: 'bg-emerald-950/80 border-emerald-500/50 text-emerald-200',
-  transition: 'bg-amber-950/70 border-amber-500/40 text-amber-200',
-  post: 'bg-slate-800/80 border-slate-500/50 text-slate-200',
-  lanth: 'bg-indigo-950/80 border-indigo-500/50 text-indigo-200',
-  act: 'bg-fuchsia-950/80 border-fuchsia-500/50 text-fuchsia-200',
+interface CatPalette {
+  bg: string;
+  border: string;
+  text: string;
+}
+
+// 明确分离浅色电纸书/高对比模式与暗夜模式色板，避免浅色主题下深字压深底（WCAG AAA 高对比）
+const CAT_PALETTE_LIGHT: Record<ElementCell['cat'], CatPalette> = {
+  nonmetal: { bg: '#e0f2fe', border: '#0284c7', text: '#0c4a6e' },
+  noble: { bg: '#ede9fe', border: '#7c3aed', text: '#4c1d95' },
+  alkali: { bg: '#ffe4e6', border: '#e11d48', text: '#881337' },
+  alkaline: { bg: '#ffedd5', border: '#ea580c', text: '#7c2d12' },
+  metalloid: { bg: '#ccfbf1', border: '#0d9488', text: '#134e4a' },
+  halogen: { bg: '#d1fae5', border: '#059669', text: '#064e3b' },
+  transition: { bg: '#fef3c7', border: '#d97706', text: '#78350f' },
+  post: { bg: '#e2e8f0', border: '#475569', text: '#0f172a' },
+  lanth: { bg: '#e0e7ff', border: '#4f46e5', text: '#312e81' },
+  act: { bg: '#fae8ff', border: '#c026d3', text: '#701a75' },
+};
+
+const CAT_PALETTE_DARK: Record<ElementCell['cat'], CatPalette> = {
+  nonmetal: { bg: 'rgba(12, 74, 110, 0.72)', border: '#38bdf8', text: '#e0f2fe' },
+  noble: { bg: 'rgba(76, 29, 149, 0.72)', border: '#a78bfa', text: '#ede9fe' },
+  alkali: { bg: 'rgba(136, 19, 55, 0.72)', border: '#fb7185', text: '#ffe4e6' },
+  alkaline: { bg: 'rgba(124, 45, 18, 0.72)', border: '#fb923c', text: '#ffedd5' },
+  metalloid: { bg: 'rgba(19, 78, 74, 0.72)', border: '#2dd4bf', text: '#ccfbf1' },
+  halogen: { bg: 'rgba(6, 78, 59, 0.72)', border: '#34d399', text: '#d1fae5' },
+  transition: { bg: 'rgba(120, 53, 15, 0.72)', border: '#fbbf24', text: '#fef3c7' },
+  post: { bg: 'rgba(51, 65, 85, 0.85)', border: '#94a3b8', text: '#f1f5f9' },
+  lanth: { bg: 'rgba(49, 46, 129, 0.72)', border: '#818cf8', text: '#e0e7ff' },
+  act: { bg: 'rgba(112, 26, 117, 0.72)', border: '#e879f9', text: '#fae8ff' },
 };
 
 export const PeriodicTableModal: React.FC = () => {
@@ -155,6 +176,10 @@ export const PeriodicTableModal: React.FC = () => {
   const setActiveElement = useWorkspaceStore((s) => s.setActiveElement);
   const activeTool = useWorkspaceStore((s) => s.activeTool);
   const setActiveTool = useWorkspaceStore((s) => s.setActiveTool);
+  const themeId = useWorkspaceStore((s) => s.themeId);
+  const customColors = useWorkspaceStore((s) => s.customColors);
+  const isDark = resolveTheme(themeId, customColors).isDark;
+  const paletteMap = isDark ? CAT_PALETTE_DARK : CAT_PALETTE_LIGHT;
 
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<ElementCell>(ELEMENTS_DATA[5]); // Default Carbon
@@ -226,7 +251,14 @@ export const PeriodicTableModal: React.FC = () => {
           {/* Selected Element Detail Card */}
           <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className={`w-12 h-12 rounded-lg border flex flex-col items-center justify-center ${CAT_STYLE[selected.cat]}`}>
+              <div
+                className="w-12 h-12 rounded-lg border flex flex-col items-center justify-center"
+                style={{
+                  backgroundColor: paletteMap[selected.cat].bg,
+                  borderColor: paletteMap[selected.cat].border,
+                  color: paletteMap[selected.cat].text,
+                }}
+              >
                 <span className="text-[9px] font-mono leading-none">{selected.z}</span>
                 <span className="text-lg font-bold leading-tight">{selected.sym}</span>
               </div>
@@ -264,28 +296,40 @@ export const PeriodicTableModal: React.FC = () => {
             >
               {/* 57-71 / 89-103 占位提示格 */}
               <div
-                style={{ gridColumn: 3, gridRow: 6 }}
-                className="p-1 rounded border border-dashed border-indigo-500/40 bg-indigo-950/30 text-indigo-300 flex flex-col items-center justify-center text-center select-none"
+                style={{
+                  gridColumn: 3,
+                  gridRow: 6,
+                  backgroundColor: paletteMap.lanth.bg,
+                  borderColor: paletteMap.lanth.border,
+                  color: paletteMap.lanth.text,
+                }}
+                className="p-1 rounded border border-dashed flex flex-col items-center justify-center text-center select-none"
               >
                 <div className="text-[8px] font-mono leading-none">57–71</div>
                 <div className="text-[10px] font-semibold mt-0.5">镧系</div>
               </div>
               <div
-                style={{ gridColumn: 3, gridRow: 7 }}
-                className="p-1 rounded border border-dashed border-fuchsia-500/40 bg-fuchsia-950/30 text-fuchsia-300 flex flex-col items-center justify-center text-center select-none"
+                style={{
+                  gridColumn: 3,
+                  gridRow: 7,
+                  backgroundColor: paletteMap.act.bg,
+                  borderColor: paletteMap.act.border,
+                  color: paletteMap.act.text,
+                }}
+                className="p-1 rounded border border-dashed flex flex-col items-center justify-center text-center select-none"
               >
                 <div className="text-[8px] font-mono leading-none">89–103</div>
                 <div className="text-[10px] font-semibold mt-0.5">锕系</div>
               </div>
               <div
-                style={{ gridColumn: '1 / span 3', gridRow: 9 }}
-                className="flex items-center justify-end pr-2 text-[10px] text-indigo-300 font-medium select-none"
+                style={{ gridColumn: '1 / span 3', gridRow: 9, color: paletteMap.lanth.text }}
+                className="flex items-center justify-end pr-2 text-[10px] font-semibold select-none"
               >
                 镧系 (La–Lu) →
               </div>
               <div
-                style={{ gridColumn: '1 / span 3', gridRow: 10 }}
-                className="flex items-center justify-end pr-2 text-[10px] text-fuchsia-300 font-medium select-none"
+                style={{ gridColumn: '1 / span 3', gridRow: 10, color: paletteMap.act.text }}
+                className="flex items-center justify-end pr-2 text-[10px] font-semibold select-none"
               >
                 锕系 (Ac–Lr) →
               </div>
@@ -294,19 +338,26 @@ export const PeriodicTableModal: React.FC = () => {
                 const dimmed = matchedSet !== null && !matchedSet.has(el.z);
                 const isSel = selected.z === el.z;
                 const gridRow = el.period >= 8 ? el.period + 1 : el.period;
+                const pal = paletteMap[el.cat];
                 return (
                   <button
                     key={el.z}
                     type="button"
                     onClick={() => setSelected(el)}
-                    style={{ gridColumn: el.group, gridRow }}
-                    className={`p-1 rounded border text-center transition-all ${CAT_STYLE[el.cat]} ${
+                    style={{
+                      gridColumn: el.group,
+                      gridRow,
+                      backgroundColor: pal.bg,
+                      borderColor: pal.border,
+                      color: pal.text,
+                    }}
+                    className={`p-1 rounded border text-center transition-all ${
                       dimmed ? 'opacity-20' : 'opacity-100'
-                    } ${isSel ? 'ring-2 ring-white scale-105 z-10' : 'hover:scale-105'}`}
+                    } ${isSel ? (isDark ? 'ring-2 ring-white scale-105 z-10' : 'ring-2 ring-slate-900 scale-105 z-10') : 'hover:scale-105'}`}
                   >
-                    <div className="text-[8px] font-mono opacity-80 leading-none">{el.z}</div>
+                    <div className="text-[8px] font-mono opacity-85 leading-none">{el.z}</div>
                     <div className="text-xs font-bold leading-tight">{el.sym}</div>
-                    <div className="text-[9px] opacity-80 leading-none">{el.zh}</div>
+                    <div className="text-[9px] opacity-90 leading-none">{el.zh}</div>
                   </button>
                 );
               })}
@@ -314,7 +365,7 @@ export const PeriodicTableModal: React.FC = () => {
           </div>
 
           {/* 分类图例 */}
-          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-2 text-[10px] pt-1 border-t border-slate-800/80">
             {(
               [
                 ['alkali', '碱金属'],
@@ -329,7 +380,15 @@ export const PeriodicTableModal: React.FC = () => {
                 ['act', '锕系'],
               ] as const
             ).map(([cat, label]) => (
-              <span key={cat} className={`px-1.5 py-0.5 rounded border ${CAT_STYLE[cat]}`}>
+              <span
+                key={cat}
+                className="px-2 py-0.5 rounded border font-medium"
+                style={{
+                  backgroundColor: paletteMap[cat].bg,
+                  borderColor: paletteMap[cat].border,
+                  color: paletteMap[cat].text,
+                }}
+              >
                 {label}
               </span>
             ))}

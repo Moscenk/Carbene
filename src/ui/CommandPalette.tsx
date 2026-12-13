@@ -25,6 +25,8 @@ export const CommandPalette: React.FC = () => {
   const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
   const toggleHbdHbaBadges = useWorkspaceStore((s) => s.toggleHbdHbaBadges);
   const toggleAtomIds = useWorkspaceStore((s) => s.toggleAtomIds);
+  const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
+  const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
@@ -76,6 +78,41 @@ export const CommandPalette: React.FC = () => {
         label: '保存当前多步合成路线到 SQLite 项目库 (.chemdoc)',
         keywords: 'save sqlite chemdoc 保存 项目',
         run: () => void saveCurrentProject(),
+      },
+      {
+        id: 'inspector-spec',
+        category: '分子检查器',
+        label: '打开波谱分析（HOSE NMR / IR + 2D 原子高亮联动）',
+        keywords: 'nmr ir spectroscopy hose spectrum 波谱 核磁 红外',
+        run: () => setInspectorTab('spec'),
+      },
+      {
+        id: 'inspector-quantum',
+        category: '分子检查器',
+        label: '打开手性 CIP (R)/(S) · 物化 cLogP · HMO 分子轨道',
+        keywords: 'cip r s e z clogp tpsa hmo homo lumo 手性 量化 轨道',
+        run: () => setInspectorTab('quantum'),
+      },
+      {
+        id: 'inspector-build',
+        category: '分子检查器',
+        label: '打开 48 常用模板库与多肽 / DNA / RNA 序列构建器',
+        keywords: 'template peptide dna rna biopolymer 模板 多肽 核酸 大分子',
+        run: () => setInspectorTab('build'),
+      },
+      {
+        id: 'inspector-tools',
+        category: '分子检查器',
+        label: '打开无机晶体场 CFT · 多元滴定 · 氢原子轨道 ψ',
+        keywords: 'cft titration schrodinger 晶体场 滴定 薛定谔',
+        run: () => setInspectorTab('tools'),
+      },
+      {
+        id: 'toggle-cip',
+        category: '原子叠层',
+        label: '切换 2D CIP 手性 (R)/(S) 与 (E)/(Z) 标注',
+        keywords: 'cip r s e z stereo 手性 立体',
+        run: toggleCipLabels,
       },
       {
         id: 'open-sandbox',
@@ -264,6 +301,8 @@ export const CommandPalette: React.FC = () => {
     setThemePreset,
     toggle3DDrawer,
     toggleAtomIds,
+    toggleCipLabels,
+    setInspectorTab,
     toggleBatchDrawer,
     toggleCopilotDrawer,
     toggleHbdHbaBadges,

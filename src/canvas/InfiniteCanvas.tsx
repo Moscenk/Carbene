@@ -1,15 +1,30 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRight,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
   Edit3,
+  Flame,
+  FlaskConical,
   Link2,
   Maximize2,
   Plus,
+  Sparkles,
+  Sun,
   Trash2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { computeSummary } from '../kernel/localKernel';
+import {
+  analyzeReactionEdge,
+  REACTION_KNOWLEDGE_BASE,
+  type ReactionConditionsInput,
+} from '../kernel/reactionKnowledgeBase';
 import type { CanvasNode } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -67,6 +82,9 @@ export const InfiniteCanvas: React.FC = () => {
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
+  const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
+  const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
+  const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
 
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const openNodeEditor = useWorkspaceStore((s) => s.openNodeEditor);
@@ -74,10 +92,18 @@ export const InfiniteCanvas: React.FC = () => {
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
   const connectNodesWithReaction = useWorkspaceStore((s) => s.connectNodesWithReaction);
+  const spawnReactionStepFromNode = useWorkspaceStore((s) => s.spawnReactionStepFromNode);
+  const updateEdgeReagents = useWorkspaceStore((s) => s.updateEdgeReagents);
+  const applyEdgeMechanismProduct = useWorkspaceStore((s) => s.applyEdgeMechanismProduct);
 
   const [pan, setPan] = useState({ x: 30, y: 20 });
   const [zoom, setZoom] = useState(0.95);
   const [connectFromId, setConnectFromId] = useState<string | null>(null);
+  const [openEdgeId, setOpenEdgeId] = useState<string | null>(null);
+  const [edgeConditions, setEdgeConditions] = useState<Record<string, ReactionConditionsInput>>({});
+  const [expandedMechId, setExpandedMechId] = useState<string | null>(null);
+  const [showAllKb, setShowAllKb] = useState(false);
+  const [kbQuery, setKbQuery] = useState('');
 
   const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
     null
@@ -91,6 +117,44 @@ export const InfiniteCanvas: React.FC = () => {
   } | null>(null);
 
   const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+
+  const defaultCond: ReactionConditionsInput = {
+    tempK: 298,
+    solvent: 'polar_aprotic',
+    energyMode: 'thermal',
+  };
+
+  const openEdge = openEdgeId ? doc.edges.find((e) => e.id === openEdgeId) ?? null : null;
+  const openEdgeReactant = openEdge?.reactants[0]?.node_id
+    ? nodeMap.get(openEdge.reactants[0].node_id) ?? null
+    : null;
+  const openEdgeProduct = openEdge?.products[0]?.node_id
+    ? nodeMap.get(openEdge.products[0].node_id) ?? null
+    : null;
+  const openEdgeCond: ReactionConditionsInput = openEdge
+    ? edgeConditions[openEdge.id] ?? defaultCond
+    : defaultCond;
+
+  const edgeAnalysis = useMemo(() => {
+    if (!openEdge || !openEdgeReactant) return null;
+    return analyzeReactionEdge(
+      openEdgeReactant.graph,
+      openEdge.reagents_text,
+      openEdgeCond
+    );
+  }, [openEdge, openEdgeReactant, openEdgeCond]);
+
+  const filteredKb = useMemo(() => {
+    const q = kbQuery.trim().toLowerCase();
+    if (!q) return REACTION_KNOWLEDGE_BASE;
+    return REACTION_KNOWLEDGE_BASE.filter(
+      (k) =>
+        k.nameZh.toLowerCase().includes(q) ||
+        k.nameEn.toLowerCase().includes(q) ||
+        k.category.toLowerCase().includes(q) ||
+        k.typicalReagents.toLowerCase().includes(q)
+    );
+  }, [kbQuery]);
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
@@ -181,52 +245,83 @@ export const InfiniteCanvas: React.FC = () => {
             const y1 = rNode.y + CARD_H / 2;
             const x2 = pNode.x;
             const y2 = pNode.y + CARD_H / 2;
-            const mx = (x1 + x2) / 2;
-            const my = (y1 + y2) / 2;
             const path = `M ${x1} ${y1} C ${x1 + 50} ${y1}, ${x2 - 50} ${y2}, ${x2 - 6} ${y2}`;
+            const isEdgeOpen = openEdgeId === edge.id;
 
             return (
               <g key={edge.id}>
                 <path
                   d={path}
                   fill="none"
-                  stroke="var(--cb-accent)"
-                  strokeWidth={2.4}
+                  stroke={isEdgeOpen ? '#f59e0b' : 'var(--cb-accent)'}
+                  strokeWidth={isEdgeOpen ? 3.2 : 2.4}
                   markerEnd="url(#dag-arrow)"
                 />
-                <rect
-                  x={mx - 58}
-                  y={my - 22}
-                  width={116}
-                  height={38}
-                  rx={6}
-                  fill="var(--cb-surface)"
-                  stroke="var(--cb-border)"
-                />
-                <text
-                  x={mx}
-                  y={my - 6}
-                  textAnchor="middle"
-                  fill="var(--cb-ink)"
-                  fontSize={10}
-                  fontWeight={600}
-                >
-                  {edge.reagents_text.slice(0, 16)}
-                </text>
-                <text
-                  x={mx}
-                  y={my + 9}
-                  textAnchor="middle"
-                  fill="var(--cb-accent)"
-                  fontSize={10}
-                  fontFamily="ui-monospace, monospace"
-                >
-                  收率 {edge.yield_percent}%
-                </text>
               </g>
             );
           })}
         </svg>
+
+        {/* 交互式反应边条件与机理下拉触发条（直接内嵌在主画布反应箭头上） */}
+        {doc.edges.map((edge) => {
+          const rId = edge.reactants[0]?.node_id;
+          const pId = edge.products[0]?.node_id;
+          const rNode = rId ? nodeMap.get(rId) : undefined;
+          const pNode = pId ? nodeMap.get(pId) : undefined;
+          if (!rNode || !pNode) return null;
+
+          const x1 = rNode.x + CARD_W;
+          const y1 = rNode.y + CARD_H / 2;
+          const x2 = pNode.x;
+          const y2 = pNode.y + CARD_H / 2;
+          const mx = (x1 + x2) / 2;
+          const my = (y1 + y2) / 2;
+          const isEdgeOpen = openEdgeId === edge.id;
+
+          return (
+            <div
+              key={`edge-pill-${edge.id}`}
+              style={{
+                left: mx - 68,
+                top: my - 28,
+                width: 136,
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`absolute rounded-lg border shadow-lg px-2 py-1 text-center transition-colors ${
+                isEdgeOpen
+                  ? 'bg-slate-900 border-amber-400 ring-2 ring-amber-400/30'
+                  : 'bg-slate-900/95 border-slate-700 hover:border-sky-400'
+              }`}
+            >
+              <div
+                className="text-[10px] font-semibold text-slate-100 truncate"
+                title={edge.reagents_text}
+              >
+                {edge.reagents_text || '点击设置条件'}
+              </div>
+              <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px]">
+                <span className="font-mono text-sky-300">{edge.yield_percent}%</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenEdgeId(isEdgeOpen ? null : edge.id);
+                    setShowAllKb(false);
+                  }}
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors ${
+                    isEdgeOpen
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300'
+                  }`}
+                  title="展开该反应步的条件沙盒、机理查表与真实产物推演"
+                >
+                  <FlaskConical className="w-2.5 h-2.5" />
+                  机理
+                  <ChevronDown className="w-2.5 h-2.5" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
 
         {/* 分子卡片节点层 */}
         {doc.nodes.map((node) => {
@@ -277,6 +372,17 @@ export const InfiniteCanvas: React.FC = () => {
                   {node.title}
                 </span>
                 <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    title="从此分子直接延伸一步反应（生成反应箭头与可查机理的下游产物节点）"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void spawnReactionStepFromNode(node.id);
+                    }}
+                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[10px] text-amber-300 hover:bg-slate-800"
+                  >
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
                   <button
                     type="button"
                     title="建立反应连线（点击此按钮后再点目标产物卡片）"
@@ -334,6 +440,10 @@ export const InfiniteCanvas: React.FC = () => {
                       showLonePairs={showLonePairs}
                       showGasteigerHeatmap={heatmapMode !== 'none'}
                       showHbdHbaBadges={showHbdHbaBadges}
+                      showCipLabels={isSelected && showCipLabels}
+                      cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
+                      cipBonds={isSelected ? activeOclAnalysis?.cipBonds : undefined}
+                      highlightedAtomIds={isSelected ? highlightedAtomIds : undefined}
                     />
                   </svg>
                 )}
@@ -393,6 +503,317 @@ export const InfiniteCanvas: React.FC = () => {
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
       </div>
+
+      {/* 主画布内联反应条件与机理知识库下拉面板 */}
+      {openEdge && openEdgeReactant && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className="absolute top-3 left-3 z-30 w-[400px] max-w-[calc(100%-24px)] max-h-[calc(100%-24px)] rounded-xl bg-slate-900/98 border border-amber-500/50 shadow-2xl flex flex-col overflow-hidden text-xs backdrop-blur-md"
+        >
+          {/* Header */}
+          <div className="px-3 py-2 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0 flex items-center gap-1.5">
+              <FlaskConical className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="font-semibold text-slate-100 truncate">
+                反应机理查表 · {openEdgeReactant.title}
+              </span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowAllKb((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] border ${
+                  showAllKb
+                    ? 'bg-sky-500 text-white border-sky-400'
+                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                }`}
+              >
+                <BookOpen className="w-3 h-3" />
+                {showAllKb ? '返回当前匹配' : `全部知识库 (${REACTION_KNOWLEDGE_BASE.length})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenEdgeId(null)}
+                className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+            {/* 条件输入与实时温度/溶剂/热光控制 */}
+            <div className="space-y-2 p-2.5 rounded-lg bg-slate-950/75 border border-slate-800">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-slate-300">反应试剂 / 条件</span>
+                {openEdgeProduct && (
+                  <span className="text-[10px] text-slate-400 truncate max-w-[190px]">
+                    目标：{openEdgeProduct.title}
+                  </span>
+                )}
+              </div>
+              <input
+                value={openEdge.reagents_text}
+                onChange={(e) => updateEdgeReagents(openEdge.id, e.target.value)}
+                placeholder="输入试剂如 NaOH / DMSO, t-BuOK, NaBH4, PCC, mCPBA, HNO3/H2SO4..."
+                className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
+              />
+              <div className="flex flex-wrap gap-1">
+                {[
+                  'NaOH / DMSO',
+                  'NaOH / EtOH, Δ',
+                  't-BuOK',
+                  'NaBH4 / MeOH',
+                  'PCC / CH2Cl2',
+                  'mCPBA',
+                  'Br2 / FeBr3',
+                  'HNO3 / H2SO4',
+                  'SOCl2',
+                ].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => updateEdgeReagents(openEdge.id, r)}
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-sky-300"
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 pt-1 text-[10px]">
+                <label className="space-y-0.5">
+                  <span className="text-slate-400">温度 {openEdgeCond.tempK} K</span>
+                  <input
+                    type="range"
+                    min={250}
+                    max={500}
+                    step={5}
+                    value={openEdgeCond.tempK}
+                    onChange={(e) =>
+                      setEdgeConditions((prev) => ({
+                        ...prev,
+                        [openEdge.id]: { ...openEdgeCond, tempK: Number(e.target.value) },
+                      }))
+                    }
+                    className="w-full accent-amber-400"
+                  />
+                </label>
+                <select
+                  value={openEdgeCond.solvent}
+                  onChange={(e) =>
+                    setEdgeConditions((prev) => ({
+                      ...prev,
+                      [openEdge.id]: {
+                        ...openEdgeCond,
+                        solvent: e.target.value as ReactionConditionsInput['solvent'],
+                      },
+                    }))
+                  }
+                  className="bg-slate-900 border border-slate-700 rounded px-1 py-1 text-slate-200"
+                >
+                  <option value="polar_aprotic">极性非质子</option>
+                  <option value="polar_protic">极性质子</option>
+                  <option value="nonpolar">非极性</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEdgeConditions((prev) => ({
+                      ...prev,
+                      [openEdge.id]: {
+                        ...openEdgeCond,
+                        energyMode: openEdgeCond.energyMode === 'thermal' ? 'photochemical' : 'thermal',
+                      },
+                    }))
+                  }
+                  className={`inline-flex items-center justify-center gap-1 rounded border font-medium ${
+                    openEdgeCond.energyMode === 'photochemical'
+                      ? 'bg-violet-500/20 border-violet-400 text-violet-200'
+                      : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  }`}
+                >
+                  {openEdgeCond.energyMode === 'photochemical' ? (
+                    <>
+                      <Sun className="w-3 h-3" /> 光照 hν
+                    </>
+                  ) : (
+                    <>
+                      <Flame className="w-3 h-3" /> 加热 Δ
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* 同锅试剂安全警报 */}
+            {edgeAnalysis && edgeAnalysis.reagentConflicts.length > 0 && (
+              <div className="space-y-1">
+                {edgeAnalysis.reagentConflicts.map((c, idx) => (
+                  <div
+                    key={idx}
+                    className={`p-2 rounded-lg border text-[11px] flex items-start gap-1.5 ${
+                      c.severity === 'error'
+                        ? 'bg-rose-950/60 border-rose-500/60 text-rose-200'
+                        : 'bg-amber-950/50 border-amber-500/50 text-amber-200'
+                    }`}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-semibold">{c.title}</div>
+                      <div className="text-[10px] opacity-90">{c.detail}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {showAllKb ? (
+              <div className="space-y-2">
+                <input
+                  value={kbQuery}
+                  onChange={(e) => setKbQuery(e.target.value)}
+                  placeholder="检索全部 24 条开源风格机理条目（如 SN2, Diels-Alder, 氧化, Suzuki）"
+                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-100"
+                />
+                {filteredKb.map((entry) => {
+                  const isExp = expandedMechId === entry.id;
+                  return (
+                    <div
+                      key={entry.id}
+                      className="p-2 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-100">{entry.nameZh}</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
+                          {entry.sourceRef}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        典型试剂：{entry.typicalReagents}
+                      </div>
+                      <div className="text-[10px] text-emerald-300/90">{entry.selectivity}</div>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedMechId(isExp ? null : entry.id)}
+                        className="inline-flex items-center gap-0.5 text-[10px] text-sky-400 hover:underline"
+                      >
+                        {isExp ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                        {isExp ? '收起分步机理' : `查看分步机理 (${entry.steps.length} 步)`}
+                      </button>
+                      {isExp && (
+                        <div className="pt-1 space-y-1 border-t border-slate-800">
+                          <div className="text-[9px] font-mono text-slate-500 break-all">
+                            SMIRKS: {entry.smirks}
+                          </div>
+                          {entry.steps.map((st, i) => (
+                            <div key={i} className="p-1.5 rounded bg-slate-900 text-[10px]">
+                              <div className="font-semibold text-amber-300">
+                                {i + 1}. {st.title}（{st.arrowSummary}）
+                              </div>
+                              <div className="text-slate-300">{st.detail}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              edgeAnalysis && (
+                <div className="space-y-2">
+                  {/* 底物自动识别的官能团特征 */}
+                  <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                    <span className="text-slate-400">底物检出位点:</span>
+                    {edgeAnalysis.substrateFeatures.length === 0 ? (
+                      <span className="text-slate-500">未检出常见反应官能团（可点右上角浏览全部知识库）</span>
+                    ) : (
+                      edgeAnalysis.substrateFeatures.map((f, i) => (
+                        <span
+                          key={i}
+                          className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300"
+                        >
+                          {f}
+                        </span>
+                      ))
+                    )}
+                  </div>
+
+                  {edgeAnalysis.matches.length === 0 ? (
+                    <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-[11px] text-slate-400">
+                      当前底物与试剂组合暂无直接匹配路径。请尝试调整上方试剂关键字（如 NaOH / NaBH₄ / PCC / mCPBA），或点击右上角查看全部 {REACTION_KNOWLEDGE_BASE.length} 条本地机理知识库。
+                    </div>
+                  ) : (
+                    edgeAnalysis.matches.map((m) => {
+                      const isExp = expandedMechId === m.entry.id;
+                      return (
+                        <div
+                          key={m.entry.id}
+                          className="p-2.5 rounded-lg bg-slate-950/85 border border-slate-800 hover:border-sky-500/50 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-100">{m.entry.nameZh}</span>
+                            <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">
+                              {m.branchingPercent.toFixed(1)}%
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-slate-400">
+                            <span>{m.reason}</span>
+                            <span className="font-mono">ΔG‡ ≈ {m.effectiveBarrierKj} kJ/mol</span>
+                          </div>
+                          <div className="text-[10px] text-sky-300/90">{m.entry.selectivity}</div>
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedMechId(isExp ? null : m.entry.id)}
+                              className="inline-flex items-center gap-0.5 text-[10px] text-slate-300 hover:text-sky-300"
+                            >
+                              {isExp ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                              机理详情 ({m.entry.sourceRef})
+                            </button>
+                            {m.productGraph && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void applyEdgeMechanismProduct(
+                                    openEdge.id,
+                                    m.productGraph!,
+                                    m.entry.nameZh
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[10px]"
+                              >
+                                <Sparkles className="w-3 h-3" />
+                                生成产物 ({m.productFormula})
+                              </button>
+                            )}
+                          </div>
+                          {isExp && (
+                            <div className="pt-1.5 space-y-1 border-t border-slate-800">
+                              <div className="text-[9px] font-mono text-slate-500 break-all">
+                                SMIRKS: {m.entry.smirks}
+                              </div>
+                              {m.entry.steps.map((st, i) => (
+                                <div key={i} className="p-1.5 rounded bg-slate-900 text-[10px]">
+                                  <div className="font-semibold text-amber-300">
+                                    第 {i + 1} 步 · {st.title}（{st.arrowSummary}）
+                                  </div>
+                                  <div className="text-slate-300 mt-0.5">{st.detail}</div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )
+            )}
+          </div>
+        </div>
+      )}
 
       {connectFromId && (
         <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs text-amber-200">
