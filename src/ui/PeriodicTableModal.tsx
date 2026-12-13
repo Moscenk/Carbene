@@ -278,7 +278,7 @@ export const PeriodicTableModal: React.FC = () => {
                 if (activeTool === 'erase') setActiveTool('bond');
                 setShowPeriodicModal(false);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-xs font-medium text-white"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-xs font-medium text-slate-950"
             >
               <Check className="w-3.5 h-3.5" />
               {activeElement === selected.z ? '当前已选用该元素' : `设为 2D 绘图元素 (${selected.sym})`}

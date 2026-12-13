@@ -187,7 +187,7 @@ export const ExportEnginesModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleCopyPng()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-500 hover:bg-sky-400 text-white font-medium"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-medium"
                 >
                   <ClipboardCopy className="w-3.5 h-3.5" />
                   复制高 DPI PNG（贴入 Word/PPT）

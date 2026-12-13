@@ -340,7 +340,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   onClick={() => setSpecSubTab(st.id)}
                   className={`px-2 py-0.5 rounded ${
                     specSubTab === st.id
-                      ? 'bg-sky-500 text-white'
+                      ? 'bg-sky-500 text-slate-950'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -820,7 +820,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 onClick={() => setBuildSubTab(sub.id)}
                 className={`flex-1 py-1 rounded text-[11px] font-medium transition-colors ${
                   buildSubTab === sub.id
-                    ? 'bg-sky-500 text-white'
+                    ? 'bg-sky-500 text-slate-950'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
               >
@@ -846,7 +846,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   onClick={() => setTplCategory('all')}
                   className={`px-2 py-0.5 rounded text-[10px] ${
                     tplCategory === 'all'
-                      ? 'bg-sky-500 text-white'
+                      ? 'bg-sky-500 text-slate-950'
                       : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                   }`}
                 >
@@ -859,7 +859,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     onClick={() => setTplCategory(cat)}
                     className={`px-2 py-0.5 rounded text-[10px] ${
                       tplCategory === cat
-                        ? 'bg-sky-500 text-white'
+                        ? 'bg-sky-500 text-slate-950'
                         : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                     }`}
                   >
@@ -960,7 +960,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         `多肽构建器 (MW=${peptidePreview.data.approxMw.toFixed(1)}, pI=${peptidePreview.data.isoelectricPoint})`
                       )
                     }
-                    className="w-full py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-semibold"
+                    className="w-full py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-slate-950 font-semibold"
                   >
                     生成多肽 2D/3D 结构到画布
                   </button>
@@ -1034,7 +1034,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         `核酸构建器 (${nucleicPreview.data.kind}, GC=${nucleicPreview.data.gcPercent}%)`
                       )
                     }
-                    className="w-full py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+                    className="w-full py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
                   >
                     生成寡核苷酸 2D/3D 结构到画布
                   </button>
@@ -1070,7 +1070,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 onClick={() => setToolSubTab(s.id)}
                 className={`flex-1 inline-flex items-center justify-center gap-1 py-1 rounded text-[11px] font-medium ${
                   toolSubTab === s.id
-                    ? 'bg-sky-500 text-white'
+                    ? 'bg-sky-500 text-slate-950'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
               >

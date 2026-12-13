@@ -628,7 +628,7 @@ export const InfiniteCanvas: React.FC = () => {
                 onClick={() => setShowAllKb((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] border ${
                   showAllKb
-                    ? 'bg-sky-500 text-white border-sky-400'
+                    ? 'bg-sky-500 text-slate-950 border-sky-400'
                     : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
                 }`}
               >

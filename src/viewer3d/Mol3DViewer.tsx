@@ -545,7 +545,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               type="button"
               onClick={() => setRenderStyle(s.id)}
               className={`px-2 py-0.5 rounded ${
-                renderStyle === s.id ? 'bg-sky-500 text-white' : 'text-slate-400 hover:text-slate-200'
+                renderStyle === s.id ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               {s.label}
@@ -566,7 +566,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               type="button"
               onClick={() => setSurfaceMode(m.id)}
               className={`px-1.5 py-0.5 rounded ${
-                surfaceMode === m.id ? 'bg-sky-500 text-white' : 'text-slate-400 hover:text-slate-200'
+                surfaceMode === m.id ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               {m.label}
@@ -593,7 +593,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             onClick={toggleBondLengths}
             className={`p-1 rounded border transition-colors ${
               showBondLengths
-                ? 'bg-sky-500 text-white border-sky-400'
+                ? 'bg-sky-500 text-slate-950 border-sky-400'
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-transparent'
             }`}
             title={showBondLengths ? '隐藏 3D 键长 (Å)' : '显示 3D 真实键长 (Å)'}
@@ -750,7 +750,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             <button
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
-              className="p-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white"
+              className="p-1.5 rounded bg-sky-600 hover:bg-sky-500 text-slate-950"
               title={isPlaying ? '暂停' : '播放'}
             >
               {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
