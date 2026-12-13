@@ -59,6 +59,20 @@ async function svgToPngDataUrl(svgString: string, scale = 3): Promise<string> {
 export const ExportEnginesModal: React.FC = () => {
   const open = useWorkspaceStore((s) => s.showExportModal);
   const setOpen = useWorkspaceStore((s) => s.setShowExportModal);
+  const tab = useWorkspaceStore((s) => s.exportModalTab);
+  const setTab = useWorkspaceStore((s) => s.setExportModalTab);
+  const reactionModelEnabled = useWorkspaceStore((s) => s.reactionModelEnabled);
+  const setReactionModelEnabled = useWorkspaceStore((s) => s.setReactionModelEnabled);
+  const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
+  const refreshReactionModelStatus = useWorkspaceStore((s) => s.refreshReactionModelStatus);
+  const downloadOfflineReactionModel = useWorkspaceStore((s) => s.downloadOfflineReactionModel);
+  const installOfflineReactionDeps = useWorkspaceStore((s) => s.installOfflineReactionDeps);
+  const isDownloadingModel = useWorkspaceStore((s) => s.isDownloadingModel);
+  const isInstallingReactionDeps = useWorkspaceStore((s) => s.isInstallingReactionDeps);
+  const pythonCustomPath = useWorkspaceStore((s) => s.pythonCustomPath);
+  const setPythonCustomPath = useWorkspaceStore((s) => s.setPythonCustomPath);
+  const reactionModelDir = useWorkspaceStore((s) => s.reactionModelDir);
+  const setReactionModelDir = useWorkspaceStore((s) => s.setReactionModelDir);
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
@@ -75,7 +89,6 @@ export const ExportEnginesModal: React.FC = () => {
   const importAppConfig = useWorkspaceStore((s) => s.importAppConfig);
   const exportWorkspaceDocument = useWorkspaceStore((s) => s.exportWorkspaceDocument);
 
-  const [tab, setTab] = useState<'export' | 'publication' | 'engines'>('export');
   const [journalPreset, setJournalPreset] = useState<JournalStylePreset>('acs');
   const [sopLang, setSopLang] = useState<'en-si' | 'zh-sop'>('en-si');
   const isDesktop = isTauriRuntime();
@@ -83,12 +96,15 @@ export const ExportEnginesModal: React.FC = () => {
   const [chemfig, setChemfig] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [xtbMirror, setXtbMirror] = useState('');
+  const [hfMirror, setHfMirror] = useState('');
+  const [pipMirror, setPipMirror] = useState('');
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
   useEffect(() => {
     if (!open) return;
     void refreshCapabilities();
+    void refreshReactionModelStatus();
     if (!activeNode) return;
     void (async () => {
       const [svg, tex] = await Promise.all([
@@ -98,7 +114,7 @@ export const ExportEnginesModal: React.FC = () => {
       setSvgPreview(svg);
       setChemfig(tex);
     })();
-  }, [open, activeNode, refreshCapabilities]);
+  }, [open, activeNode, refreshCapabilities, refreshReactionModelStatus]);
 
   if (!open) return null;
 
@@ -456,11 +472,104 @@ export const ExportEnginesModal: React.FC = () => {
                         setNotice(null);
                         void downloadXtbEngine(xtbMirror.trim() || undefined)
                           .then(() => setNotice('GFN2-xTB 已下载并安装到 data/binaries/xtb/'))
-                          .catch((err) => setNotice(err instanceof Error ? err.message : String(err)));
+                          .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)));
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                     >
                       {isDownloadingXtb ? '正在下载解压 xTB…' : '一键下载安装 GFN2-xTB (v6.7.1)'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-emerald-300">ReactionT5v2-forward 离线反应预测（MIT）</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setReactionModelEnabled(!reactionModelEnabled)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+                        reactionModelEnabled
+                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                          : 'bg-slate-800 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {reactionModelEnabled ? '已启用' : '已关闭'}
+                    </button>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
+                        reactionModelStatus?.installed
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {reactionModelStatus?.installed ? '已就绪' : '待安装'}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-slate-400">{reactionModelStatus?.message ?? '正在检测 Python 与模型状态…'}</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={pythonCustomPath}
+                    onChange={(e) => setPythonCustomPath(e.target.value)}
+                    placeholder="可选：自定义 Python 路径（留空自动探测）"
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  />
+                  <input
+                    type="text"
+                    value={reactionModelDir}
+                    onChange={(e) => setReactionModelDir(e.target.value)}
+                    placeholder="可选：自定义模型目录（留空使用 data/models/）"
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  />
+                </div>
+                {isDesktop && reactionModelStatus?.pythonAvailable && !reactionModelStatus?.depsOk && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={pipMirror}
+                      onChange={(e) => setPipMirror(e.target.value)}
+                      placeholder="可选 PyPI 镜像（如 https://pypi.tuna.tsinghua.edu.cn/simple）"
+                      className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isInstallingReactionDeps}
+                      onClick={() => {
+                        setNotice(null);
+                        void installOfflineReactionDeps(pipMirror.trim() || undefined)
+                          .then(() => setNotice('ReactionT5 Python 依赖安装完成'))
+                          .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)));
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    >
+                      {isInstallingReactionDeps ? '正在 pip 安装依赖…' : '一键安装 Python 依赖 (torch + transformers)'}
+                    </button>
+                  </div>
+                )}
+                {isDesktop && !reactionModelStatus?.installed && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={hfMirror}
+                      onChange={(e) => setHfMirror(e.target.value)}
+                      placeholder="可选 HF 镜像（如 https://hf-mirror.com，留空直连）"
+                      className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isDownloadingModel || !reactionModelStatus?.pythonAvailable || !reactionModelStatus?.depsOk}
+                      onClick={() => {
+                        setNotice(null);
+                        void downloadOfflineReactionModel(hfMirror.trim() || undefined)
+                          .then(() => setNotice('ReactionT5v2-forward 权重已下载并启用'))
+                          .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)));
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    >
+                      {isDownloadingModel ? '正在下载权重…' : '一键下载 ReactionT5v2 (~900 MB)'}
                     </button>
                   </div>
                 )}

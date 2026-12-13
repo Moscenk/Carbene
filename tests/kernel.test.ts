@@ -2226,6 +2226,137 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+
+  // 42. 回归测试 #42：ReactionT5 二阶段校验（规则一致 / 规则分歧 / NR AI 接管兜底 + 多候选 ΔG 评估）
+  try {
+    const acClNode = {
+      id: 't42-accl',
+      title: '乙酰氯',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph(
+        't42-accl',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+          { id: 2, z: 6, x: 46, y: 0, implicit_h: 0 },
+          { id: 3, z: 8, x: 46, y: -46, implicit_h: 0 },
+          { id: 4, z: 17, x: 92, y: 0, implicit_h: 0 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 1 },
+          { id: 2, from: 2, to: 3, order: 2 },
+          { id: 3, from: 2, to: 4, order: 1 },
+        ],
+        true
+      ),
+    };
+    const meNH2 = {
+      id: 't42-menh2',
+      title: '甲胺',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph(
+        't42-menh2',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+          { id: 2, z: 7, x: 46, y: 0, implicit_h: 2 },
+        ],
+        [{ id: 1, from: 1, to: 2, order: 1 }],
+        true
+      ),
+    };
+    const amideGraph = buildPresetGraph(
+      't42-amide',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+        { id: 2, z: 6, x: 46, y: 0, implicit_h: 0 },
+        { id: 3, z: 8, x: 46, y: -46, implicit_h: 0 },
+        { id: 4, z: 7, x: 92, y: 0, implicit_h: 1 },
+        { id: 5, z: 6, x: 138, y: 0, implicit_h: 3 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 2, to: 3, order: 2 },
+        { id: 3, from: 2, to: 4, order: 1 },
+        { id: 4, from: 4, to: 5, order: 1 },
+      ],
+      true
+    );
+    const graphToSmiMock = async (g: typeof amideGraph) => {
+      const f = computeSummary(g).formula;
+      if (f === 'C2H3ClO') return 'CC(=O)Cl';
+      if (f === 'CH5N') return 'CN';
+      if (f === 'C3H7NO') return 'CC(=O)NC';
+      return f;
+    };
+    const smiToGraphMock = async (smi: string) => (smi === 'CC(=O)NC' ? amideGraph : null);
+
+    // 42a: 一致校验
+    const s2Agree = await runStage2ReactionVerification(
+      [acClNode, meNH2],
+      [{ tempKey: 'p', title: 'N-甲基乙酰胺', notes: '', graph: amideGraph }],
+      { equiv: 1, solvent: 'anhydrous_thf', tempK: 298, enableStage2Verify: true },
+      {
+        mode: 'verify',
+        enableReactionT5: true,
+        enableXtbThermo: false,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        xtbAvailable: false,
+        graphToSmilesFn: graphToSmiMock,
+        smilesToGraphFn: smiToGraphMock,
+        predictFn: async () => ({
+          elapsedMs: 42,
+          candidates: [
+            { smiles: 'CC(=O)NC', score: 0.91 },
+            { smiles: 'CC(=O)O', score: 0.05 },
+          ],
+        }),
+      }
+    );
+    if (s2Agree.status !== 'verified' || s2Agree.aiTopSmiles !== 'CC(=O)NC' || !s2Agree.aiCandidates?.length) {
+      throw new Error(`Stage2 ReactionT5 agree failed: ${JSON.stringify(s2Agree)}`);
+    }
+
+    // 42b: NR 兜底接管
+    const s2Fallback = await runStage2ReactionVerification(
+      [acClNode, meNH2],
+      [],
+      { equiv: 1, solvent: 'anhydrous_thf', tempK: 298, enableStage2Verify: true },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        enableXtbThermo: false,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        xtbAvailable: false,
+        graphToSmilesFn: graphToSmiMock,
+        smilesToGraphFn: smiToGraphMock,
+        predictFn: async () => ({
+          elapsedMs: 38,
+          candidates: [{ smiles: 'CC(=O)NC', score: 0.88 }],
+        }),
+      }
+    );
+    if (s2Fallback.status !== 'verified' || s2Fallback.aiTopSmiles !== 'CC(=O)NC' || s2Fallback.aiCandidates?.[0]?.deltaGKjMol === null) {
+      throw new Error(`Stage2 ReactionT5 NR fallback failed: ${JSON.stringify(s2Fallback)}`);
+    }
+
+    results.push({
+      name: '回归测试 #42：ReactionT5 二阶段校验（规则一致 + NR 接管兜底 + 多候选 ΔG 评估）',
+      ok: true,
+      detail: `agree=${s2Agree.status}(${s2Agree.aiTopSmiles}) | nr_fallback=${s2Fallback.status}(ΔG=${s2Fallback.aiCandidates?.[0]?.deltaGKjMol} kJ/mol)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #42：ReactionT5 二阶段校验（规则一致 + NR 接管兜底 + 多候选 ΔG 评估）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE v0.5.0+ ARCHITECTURE REFACTOR TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

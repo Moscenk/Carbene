@@ -72,6 +72,7 @@ pub fn run() {
             commands::save_app_config,
             commands::import_config_file,
             commands::get_reaction_model_status,
+            commands::install_reaction_deps_cmd,
             commands::download_reaction_model,
             commands::predict_reaction_offline,
             commands::get_orca_status,

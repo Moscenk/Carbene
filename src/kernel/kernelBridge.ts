@@ -60,7 +60,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.3.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.5.0',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -659,6 +659,8 @@ export interface ReactionModelStatus {
   modelDir: string;
   pythonAvailable: boolean;
   pythonPath: string | null;
+  depsOk?: boolean;
+  missingDeps?: string[];
   scriptFound: boolean;
   scriptPath: string | null;
   message: string;
@@ -735,10 +737,27 @@ export async function getReactionModelStatus(
     modelDir: '仅桌面端支持本地开源模型权重',
     pythonAvailable: false,
     pythonPath: null,
+    depsOk: false,
+    missingDeps: ['torch', 'transformers', 'sentencepiece'],
     scriptFound: false,
     scriptPath: null,
     message: '离线反应预测需在桌面端（Tauri）运行本地 Python Sidecar',
   };
+}
+
+export async function installReactionDeps(
+  customModelDir?: string,
+  customPython?: string,
+  pipMirror?: string
+): Promise<ReactionModelStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error('Python 依赖安装仅在桌面端可用');
+  }
+  return invoke<ReactionModelStatus>('install_reaction_deps_cmd', {
+    customModelDir: customModelDir || null,
+    customPython: customPython || null,
+    pipMirror: pipMirror || null,
+  });
 }
 
 export async function downloadReactionModel(

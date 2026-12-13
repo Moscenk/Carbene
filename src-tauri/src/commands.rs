@@ -18,7 +18,7 @@ use crate::job_runner::CubeBlobCache;
 use crate::onnx_runner::{inspect_onnx_slot, OnnxSlotStatus};
 use crate::sidecar_obabel::{check_obabel_status, convert_with_obabel, ObabelStatus};
 use crate::sidecar_rxn::{
-    download_reaction_model as run_download_reaction_model,
+    download_reaction_model as run_download_reaction_model, install_reaction_deps,
     get_reaction_model_status as inspect_reaction_model_status,
     predict_reaction_offline as run_predict_reaction_offline, ReactionModelStatus,
     ReactionPredictionResult,
@@ -291,6 +291,22 @@ pub fn get_reaction_model_status(
     custom_python: Option<String>,
 ) -> Result<ReactionModelStatus, String> {
     inspect_reaction_model_status(&app, custom_model_dir.as_deref(), custom_python.as_deref())
+}
+
+#[tauri::command]
+pub async fn install_reaction_deps_cmd(
+    app: AppHandle,
+    custom_model_dir: Option<String>,
+    custom_python: Option<String>,
+    pip_mirror: Option<String>,
+) -> Result<crate::sidecar_rxn::ReactionModelStatus, String> {
+    install_reaction_deps(
+        &app,
+        custom_model_dir.as_deref(),
+        custom_python.as_deref(),
+        pip_mirror.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]

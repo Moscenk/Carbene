@@ -218,6 +218,10 @@ export interface Stage2VerifyOptions {
   pythonCustomPath?: string;
   xtbAvailable: boolean;
   xtbCustomPath?: string;
+  /** 可选注入预测与 SMILES 转换函数（用于单元测试与桌面端自定义后端） */
+  predictFn?: (reactant: string, reagent: string, topK: number) => Promise<{ candidates: Array<{ smiles: string; score: number }>; elapsedMs: number }>;
+  graphToSmilesFn?: (graph: ChemGraph) => Promise<string>;
+  smilesToGraphFn?: (smiles: string, id: string) => Promise<ChemGraph | null>;
 }
 
 function solventToReagentSmiles(solvent: SandboxReactionConditions['solvent']): string {
@@ -305,10 +309,10 @@ export async function runStage2ReactionVerification(
   }
 
   // --- Stage 2A: ReactionT5v2-forward 独立交叉验证 / NR 兜底预测 ---
-  if (opts.enableReactionT5 && tauri && opts.reactionModelEnabled && opts.reactionModelInstalled) {
+  if (opts.enableReactionT5 && ((tauri && opts.reactionModelEnabled && opts.reactionModelInstalled) || opts.predictFn)) {
     try {
       const smilesList = await Promise.all(
-        reactantNodes.map((n) => graphToSmilesWorker(n.graph).catch(() => ''))
+        reactantNodes.map((n) => (opts.graphToSmilesFn ? opts.graphToSmilesFn(n.graph) : graphToSmilesWorker(n.graph)).catch(() => ''))
       );
       const validSmiles = smilesList.filter(Boolean);
       if (validSmiles.length > 0) {
@@ -320,17 +324,19 @@ export async function runStage2ReactionVerification(
         }
         const reagentSmi = reagentParts.join('.');
 
-        const pred = await predictReactionOffline(
-          substrateSmi,
-          reagentSmi,
-          3,
-          opts.reactionModelDir,
-          opts.pythonCustomPath
-        );
+        const pred = opts.predictFn
+          ? await opts.predictFn(substrateSmi, reagentSmi, 3)
+          : await predictReactionOffline(
+              substrateSmi,
+              reagentSmi,
+              3,
+              opts.reactionModelDir,
+              opts.pythonCustomPath
+            );
 
         const mainProduct = productBlueprints[0];
         const ruleProductSmiles = mainProduct
-          ? await graphToSmilesWorker(mainProduct.graph).catch(() => '')
+          ? await (opts.graphToSmilesFn ? opts.graphToSmilesFn(mainProduct.graph) : graphToSmilesWorker(mainProduct.graph)).catch(() => '')
           : '';
 
         // 对 ReactionT5 返回的 Top-3 候选产物逐一进行 GFN2-xTB / L1 热力学 ΔG 评估
@@ -342,7 +348,7 @@ export async function runStage2ReactionVerification(
           let candDeltaG: number | null = null;
           let candSource: 'GFN2-xTB' | 'L1-BDE-Est' = 'L1-BDE-Est';
 
-          const candGraph = await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
+          const candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
           if (candGraph) {
             if (reactantXtbSum !== null && opts.xtbAvailable) {
               try {

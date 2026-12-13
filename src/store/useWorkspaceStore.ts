@@ -41,6 +41,7 @@ import {
   parseSdfBatch,
   recomputeCanvasDag,
   downloadReactionModel,
+  installReactionDeps,
   downloadXtbBinary,
   enablePortableMode as invokeEnablePortableMode,
   getPortableInfo,
@@ -659,6 +660,7 @@ export interface WorkspaceState {
   showCopilotDrawer: boolean;
   showBatchDrawer: boolean;
   showExportModal: boolean;
+  exportModalTab: 'export' | 'publication' | 'engines';
   showThemeModal: boolean;
   showEncyclopediaModal: boolean;
   showOcsrModal: boolean;
@@ -673,6 +675,7 @@ export interface WorkspaceState {
   pythonCustomPath: string;
   reactionModelStatus: ReactionModelStatus | null;
   isDownloadingModel: boolean;
+  isInstallingReactionDeps: boolean;
   isDownloadingXtb: boolean;
   isPredictingReaction: boolean;
   lastReactionPrediction: ReactionPredictionResult | null;
@@ -814,6 +817,11 @@ export interface WorkspaceState {
   toggleCopilotDrawer: () => void;
   toggleBatchDrawer: () => void;
   setShowExportModal: (open: boolean) => void;
+  setExportModalTab: (t: 'export' | 'publication' | 'engines') => void;
+  openEnginesModal: () => void;
+  setPythonCustomPath: (p: string) => void;
+  setReactionModelDir: (p: string) => void;
+  installOfflineReactionDeps: (pipMirror?: string) => Promise<void>;
   setShowThemeModal: (open: boolean) => void;
   setShowEncyclopediaModal: (open: boolean) => void;
   setShowOcsrModal: (open: boolean) => void;
@@ -922,6 +930,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   pythonCustomPath: '',
   reactionModelStatus: null,
   isDownloadingModel: false,
+  isInstallingReactionDeps: false,
+  exportModalTab: 'export',
   isDownloadingXtb: false,
   isPredictingReaction: false,
   lastReactionPrediction: null,
@@ -2220,13 +2230,48 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   toggleAtomIds: () => set((s) => ({ showAtomIds: !s.showAtomIds })),
   toggleCipLabels: () => set((s) => ({ showCipLabels: !s.showCipLabels })),
   setHighlightedAtomIds: (ids) => set({ highlightedAtomIds: ids }),
-  setInspectorTab: (tab) => set({ inspectorTab: tab, show3DDrawer: true }),
+  setInspectorTab: (tab) => set({ inspectorTab: tab, show3DDrawer: true, showCopilotDrawer: false }),
   setCustomCubeData: (cube) => set({ customCubeData: cube }),
   setCustomCubeIsoval: (v) => set({ customCubeIsoval: Math.max(0.002, Math.min(0.2, v)) }),
-  toggle3DDrawer: () => set((s) => ({ show3DDrawer: !s.show3DDrawer })),
-  toggleCopilotDrawer: () => set((s) => ({ showCopilotDrawer: !s.showCopilotDrawer })),
+  toggle3DDrawer: () =>
+    set((s) => ({
+      show3DDrawer: !s.show3DDrawer,
+      showCopilotDrawer: !s.show3DDrawer ? false : s.showCopilotDrawer,
+    })),
+  toggleCopilotDrawer: () =>
+    set((s) => ({
+      showCopilotDrawer: !s.showCopilotDrawer,
+      show3DDrawer: !s.showCopilotDrawer ? false : s.show3DDrawer,
+    })),
   toggleBatchDrawer: () => set((s) => ({ showBatchDrawer: !s.showBatchDrawer })),
   setShowExportModal: (open) => set({ showExportModal: open }),
+  setExportModalTab: (t) => set({ exportModalTab: t }),
+  openEnginesModal: () => set({ exportModalTab: 'engines', showExportModal: true }),
+  setPythonCustomPath: (p) => { set({ pythonCustomPath: p }); void get().persistCurrentConfig(); },
+  setReactionModelDir: (p) => { set({ reactionModelDir: p }); void get().persistCurrentConfig(); },
+  installOfflineReactionDeps: async (pipMirror) => {
+    const { reactionModelDir, pythonCustomPath } = get();
+    set({
+      isInstallingReactionDeps: true,
+      statusMessage: '正在安装 Python 依赖 (torch + transformers + sentencepiece)…',
+    });
+    try {
+      const st = await installReactionDeps(reactionModelDir, pythonCustomPath, pipMirror);
+      set({
+        reactionModelStatus: st,
+        isInstallingReactionDeps: false,
+        statusMessage: st.depsOk
+          ? 'ReactionT5 Python 依赖已安装就绪'
+          : st.message,
+      });
+    } catch (e) {
+      set({
+        isInstallingReactionDeps: false,
+        statusMessage: e instanceof Error ? e.message : '安装 Python 依赖失败',
+      });
+      throw e;
+    }
+  },
   setShowThemeModal: (open) => set({ showThemeModal: open }),
   setShowEncyclopediaModal: (open) => set({ showEncyclopediaModal: open }),
   setShowOcsrModal: (open) => set({ showOcsrModal: open }),

@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   Copy,
   FlipHorizontal2,
   FlipVertical2,
@@ -127,7 +126,6 @@ export const Editor2DCanvas: React.FC = () => {
   const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
   const mechanismError = useWorkspaceStore((s) => s.mechanismError);
 
-  const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
   const cleanActive2DLayout = useWorkspaceStore((s) => s.cleanActive2DLayout);
   const commitActiveGraphEdit = useWorkspaceStore((s) => s.commitActiveGraphEdit);
   const cycleBondOrder = useWorkspaceStore((s) => s.cycleBondOrder);
@@ -791,14 +789,6 @@ export const Editor2DCanvas: React.FC = () => {
       {/* 顶部返回无限画布面包屑 + 框选操作栏 */}
       <div className="h-9 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={closeNodeEditor}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            返回无限合成画布
-          </button>
           <span className="text-slate-400 shrink-0">正在编辑：</span>
           <span className="font-semibold text-sky-300 truncate max-w-[140px]">{activeNode.title}</span>
           <button

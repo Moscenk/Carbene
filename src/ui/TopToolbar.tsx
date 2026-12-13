@@ -1,13 +1,17 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Atom,
   BookOpen,
   Camera,
+  Cpu,
+  ChevronDown,
   Command,
   CornerUpRight,
   Download,
   Eraser,
+  Eye,
+  FlaskConical,
   FolderOpen,
   GitBranch,
   Grid3X3,
@@ -24,6 +28,7 @@ import {
   Table2,
   Tag,
   Undo2,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import { isTauriRuntime, openChemFile } from '../kernel/kernelBridge';
@@ -93,6 +98,10 @@ export const TopToolbar: React.FC = () => {
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
   const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
+  const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
+  const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
+  const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
+  const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const toggleFormulaAnnotations = useWorkspaceStore((s) => s.toggleFormulaAnnotations);
   const showFormulaAnnotations = useWorkspaceStore((s) => s.showFormulaAnnotations);
   const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
@@ -107,58 +116,26 @@ export const TopToolbar: React.FC = () => {
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
 
-  const DEFAULT_RIGHT_ORDER = [
-    'inspector',
-    'periodic',
-    'retro',
-    'encyclopedia',
-    'ocsr',
-    'annotate',
-    'batch',
-    'copilot',
-    'theme',
-    'export',
-    'cmd',
-  ] as const;
-  type ToolbarRightId = (typeof DEFAULT_RIGHT_ORDER)[number];
+  const [openMenu, setOpenMenu] = useState<'view' | 'tools' | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
 
-  const [rightOrder, setRightOrder] = useState<ToolbarRightId[]>(() => {
-    try {
-      const saved = localStorage.getItem('carbene.toolbarOrder.v1');
-      if (saved) {
-        const parsed = JSON.parse(saved) as string[];
-        const valid = parsed.filter((id): id is ToolbarRightId =>
-          (DEFAULT_RIGHT_ORDER as readonly string[]).includes(id)
-        );
-        for (const id of DEFAULT_RIGHT_ORDER) {
-          if (!valid.includes(id)) valid.push(id);
-        }
-        return valid;
+  useEffect(() => {
+    if (!openMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
       }
-    } catch {
-      // ignore
-    }
-    return [...DEFAULT_RIGHT_ORDER];
-  });
-  const [dragToolbarId, setDragToolbarId] = useState<ToolbarRightId | null>(null);
-
-  const reorderToolbarItem = (fromId: ToolbarRightId, toId: ToolbarRightId) => {
-    if (fromId === toId) return;
-    setRightOrder((prev) => {
-      const next = [...prev];
-      const fi = next.indexOf(fromId);
-      const ti = next.indexOf(toId);
-      if (fi < 0 || ti < 0) return prev;
-      const [item] = next.splice(fi, 1);
-      next.splice(ti, 0, item);
-      try {
-        localStorage.setItem('carbene.toolbarOrder.v1', JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenu]);
 
   const [quickQuery, setQuickQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -395,8 +372,8 @@ export const TopToolbar: React.FC = () => {
         )}
       </div>
 
-      {/* 右侧统一抽屉开关、叠层与命令面板 */}
-      <div className="flex items-center gap-1 shrink-0 overflow-x-auto no-scrollbar">
+      {/* 右侧三层精简功能区：历史 + 核心高频操作 + 视图/工具箱分组菜单 + ⌘K */}
+      <div className="flex items-center gap-1 shrink-0" ref={menuContainerRef}>
         <button
           type="button"
           onClick={undo}
@@ -420,215 +397,296 @@ export const TopToolbar: React.FC = () => {
 
         <button
           type="button"
-          onClick={toggleLonePairs}
-          className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-            showLonePairs
-              ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-              : 'bg-slate-800/60 text-slate-400 border-slate-700 hover:text-slate-200'
+          onClick={toggle3DDrawer}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+            show3DDrawer
+              ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+              : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
           }`}
-          title="显示/隐藏孤对电子"
+          title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化）"
         >
-          孤对
+          <Layers className="w-3.5 h-3.5" />
+          检查器
         </button>
 
         <button
           type="button"
-          onClick={cycleHeatmap}
-          className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-            heatmapMode !== 'none'
-              ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
-              : 'bg-slate-800/60 text-slate-400 border-slate-700 hover:text-slate-200'
-          }`}
-          title="切换电荷 / 福井指数热图"
+          onClick={() => setShowRetroModal(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+          title="确定性逆合成战略断键规划器 (⇒)"
         >
-          {HEATMAP_LABEL[heatmapMode]}
+          <GitBranch className="w-3.5 h-3.5 text-violet-400" />
+          逆合成
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleCopilotDrawer}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+            showCopilotDrawer
+              ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
+              : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
+          }`}
+          title={
+            isAiModelActive
+              ? `AI 副驾驶已启用：${aiConfig?.model}`
+              : '切换 AI 副驾驶与查库面板'
+          }
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          AI/查库
+          {isAiModelActive && (
+            <span
+              className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+              aria-label="模型已启用"
+            />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowExportModal(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+          title="导出图片、LaTeX/CDXML 与计算引擎中心"
+        >
+          <Download className="w-3.5 h-3.5 text-sky-400" />
+          导出
         </button>
 
         <div className="w-px h-5 bg-slate-800 mx-0.5" />
 
-        {(() => {
-          const rightButtonMap: Record<ToolbarRightId, React.ReactNode> = {
-            inspector: (
+        {/* 视图叠层分组菜单（孤对电子 / 电荷福井热图 / 一键标注） */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenMenu((m) => (m === 'view' ? null : 'view'))}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+              openMenu === 'view' || showLonePairs || heatmapMode !== 'none' || showFormulaAnnotations
+                ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
+            }`}
+            title="画布叠层与标注选项（孤对电子 / 热图 / 一键标注）"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            视图
+            <ChevronDown className="w-3 h-3 opacity-75" />
+          </button>
+
+          {openMenu === 'view' && (
+            <div className="absolute right-0 top-full mt-1.5 w-56 z-50 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 space-y-1 text-xs">
               <button
                 type="button"
-                onClick={toggle3DDrawer}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-                  show3DDrawer
-                    ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                    : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
-                }`}
-                title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化） · 可拖拽调整顺序"
+                onClick={toggleLonePairs}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
-                <Layers className="w-3.5 h-3.5" />
-                检查器
+                <span>孤对电子显示</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                    showLonePairs ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {showLonePairs ? '开' : '关'}
+                </span>
               </button>
-            ),
-            periodic: (
+
               <button
                 type="button"
-                onClick={() => setShowPeriodicModal(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
-                title="打开完整 118 元素交互式周期表 · 可拖拽调整顺序"
+                onClick={cycleHeatmap}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
-                <Grid3X3 className="w-3.5 h-3.5 text-amber-400" />
-                元素表
+                <span>电子热图模式</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] ${
+                    heatmapMode !== 'none' ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {HEATMAP_LABEL[heatmapMode].replace('热图: ', '')}
+                </span>
               </button>
-            ),
-            retro: (
-              <button
-                type="button"
-                onClick={() => setShowRetroModal(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
-                title="确定性逆合成战略断键规划器 (⇒) · 可拖拽调整顺序"
-              >
-                <GitBranch className="w-3.5 h-3.5 text-violet-400" />
-                逆合成
-              </button>
-            ),
-            encyclopedia: (
-              <button
-                type="button"
-                onClick={() => setShowEncyclopediaModal(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
-                title="打开化学物质百科（CAS / 熔沸点 / pKa / GHS 安全 / 一键插入） · 可拖拽调整顺序"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-sky-400" />
-                百科
-              </button>
-            ),
-            ocsr: (
-              <button
-                type="button"
-                onClick={() => setShowOcsrModal(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
-                title="图片识别转 2D 结构式 (OCSR · 支持拖图/粘贴截图) · 可拖拽调整顺序"
-              >
-                <Camera className="w-3.5 h-3.5 text-emerald-400" />
-                识图
-              </button>
-            ),
-            annotate: (
+
               <button
                 type="button"
                 onClick={toggleFormulaAnnotations}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border"
-                style={
-                  showFormulaAnnotations
-                    ? { background: 'var(--cb-toggle-on-bg)', borderColor: 'var(--cb-toggle-on-border)', color: 'var(--cb-toggle-on-fg)' }
-                    : { background: 'var(--cb-toggle-off-bg)', borderColor: 'var(--cb-toggle-off-border)', color: 'var(--cb-toggle-off-fg)' }
-                }
-                title="一键在画布节点下方标注结构简式、分子式、分子量与精确质量 · 可拖拽调整顺序"
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
-                <Tag className="w-3.5 h-3.5" />
-                一键标注
+                <span className="inline-flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-sky-400" />
+                  一键标注分子式/MW
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                    showFormulaAnnotations ? 'bg-sky-500/20 text-sky-300' : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {showFormulaAnnotations ? '开' : '关'}
+                </span>
               </button>
-            ),
-            batch: (
+            </div>
+          )}
+        </div>
+
+        {/* 工具箱分组菜单（元素表 / 百科 / 识图 / 批量 / 主题） */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenMenu((m) => (m === 'tools' ? null : 'tools'))}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+              openMenu === 'tools' || showBatchDrawer
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
+            }`}
+            title="化学工具箱（元素周期表 / 物质百科 / OCSR 识图 / 批量筛选 / 主题）"
+          >
+            <Wrench className="w-3.5 h-3.5" />
+            工具箱
+            {batchCount > 0 && (
+              <span className="px-1 rounded bg-emerald-500/30 text-emerald-200 text-[10px] font-mono">
+                {batchCount}
+              </span>
+            )}
+            <ChevronDown className="w-3 h-3 opacity-75" />
+          </button>
+
+          {openMenu === 'tools' && (
+            <div className="absolute right-0 top-full mt-1.5 w-60 z-50 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 space-y-0.5 text-xs">
+              <div className="px-2 py-0.5 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                参考与识别
+              </div>
               <button
                 type="button"
-                onClick={toggleBatchDrawer}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-                  showBatchDrawer
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                    : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
-                }`}
-                title="展开/折叠多分子 SDF 高通量筛选表 · 可拖拽调整顺序"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowPeriodicModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
-                <Table2 className="w-3.5 h-3.5" />
-                批量
+                <Grid3X3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>118 元素周期表</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowEncyclopediaModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>化学物质百科</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowOcsrModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <Camera className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>图片识图 (OCSR)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  toggleBatchDrawer();
+                }}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Table2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>批量筛选表 (SDF)</span>
+                </span>
                 {batchCount > 0 && (
-                  <span className="px-1 rounded bg-emerald-500/30 text-emerald-200 text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono">
                     {batchCount}
                   </span>
                 )}
               </button>
-            ),
-            copilot: (
+
+              <div className="my-1 border-t border-slate-800" />
+              <div className="px-2 py-0.5 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                反应与计算引擎
+              </div>
+
               <button
                 type="button"
-                onClick={toggleCopilotDrawer}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-                  showCopilotDrawer
-                    ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
-                    : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
-                }`}
-                title={
-                  isAiModelActive
-                    ? `AI 副驾驶已启用：${aiConfig?.model} · 可拖拽调整顺序`
-                    : '打开 / 关闭 AI 副驾驶与查库 · 可拖拽调整顺序'
-                }
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowSandboxModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                AI/查库
-                {isAiModelActive && (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
-                    aria-label="模型已启用"
-                  />
-                )}
+                <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>反应沙盒与互动闯关</span>
               </button>
-            ),
-            theme: (
+
               <button
                 type="button"
-                onClick={() => setShowThemeModal(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-                title="切换电纸书 / 纯黑白灰 / 暗夜预设或自定义配色 · 可拖拽调整顺序"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowQuantumModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
-                <Palette className="w-3.5 h-3.5 text-sky-400" />
-                主题
+                <Atom className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                <span>量子 / 波谱 / CFT 实验室</span>
               </button>
-            ),
-            export: (
+
+              {isDesktop && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowPredictModal(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>AI 反应预测 (ReactionT5)</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => setShowExportModal(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-                title="导出图片、LaTeX 代码与本地引擎设置 · 可拖拽调整顺序"
+                onClick={() => {
+                  setOpenMenu(null);
+                  openEnginesModal();
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
-                <Download className="w-3.5 h-3.5 text-sky-400" />
-                导出
+                <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>计算引擎中心 (T5 / xTB)</span>
               </button>
-            ),
-            cmd: (
+
+              <div className="my-1 border-t border-slate-800" />
+
               <button
                 type="button"
-                onClick={() => setCommandPaletteOpen(true)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono"
-                title="打开全局命令面板 (Ctrl/Cmd + K) · 可拖拽调整顺序"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowThemeModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
-                <Command className="w-3 h-3" />K
+                <Palette className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>主题与配色</span>
               </button>
-            ),
-          };
-          return rightOrder.map((id) => (
-            <div
-              key={id}
-              draggable
-              onDragStart={(e) => {
-                setDragToolbarId(id);
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', id);
-              }}
-              onDragOver={(e) => {
-                if (dragToolbarId && dragToolbarId !== id) {
-                  e.preventDefault();
-                }
-              }}
-              onDrop={(e) => {
-                if (dragToolbarId && dragToolbarId !== id) {
-                  e.preventDefault();
-                  reorderToolbarItem(dragToolbarId, id);
-                }
-                setDragToolbarId(null);
-              }}
-              onDragEnd={() => setDragToolbarId(null)}
-              className={`shrink-0 transition-opacity ${dragToolbarId === id ? 'opacity-50' : ''}`}
-            >
-              {rightButtonMap[id]}
             </div>
-          ));
-        })()}
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setCommandPaletteOpen(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono"
+          title="打开全局命令面板 (Ctrl/Cmd + K)"
+        >
+          <Command className="w-3 h-3" />K
+        </button>
       </div>
     </header>
   );

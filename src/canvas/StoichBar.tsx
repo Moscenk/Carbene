@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Calculator, GripVertical, Scale } from 'lucide-react';
+import { ArrowRight, Calculator, ChevronDown, ChevronUp, GripVertical, Scale } from 'lucide-react';
 import { evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
 import { computeSummary } from '../kernel/localKernel';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
@@ -19,6 +19,7 @@ export const StoichBar: React.FC = () => {
   const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
 
+  const [collapsed, setCollapsed] = useState(false);
   const [dragEdgeIdx, setDragEdgeIdx] = useState<number | null>(null);
   const [dragEntry, setDragEntry] = useState<{
     edgeId: string;
@@ -33,15 +34,25 @@ export const StoichBar: React.FC = () => {
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));
 
   return (
-    <section className="shrink-0 bg-slate-900/95 border-t border-slate-800 px-3 py-2 text-xs select-text">
-      <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-        <Calculator className="w-3.5 h-3.5 text-emerald-400" />
-        <span className="font-semibold text-slate-200">
-          化学计量与收率计算（{doc.edges.length} 步）
-        </span>
-        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-          显示全部反应物/产物比例与当量；可拖拽调整顺序
-        </span>
+    <section className="shrink-0 bg-slate-900/95 border-t border-slate-800 px-3 py-1.5 text-xs select-text">
+      <div className={`flex items-center gap-2 flex-wrap ${collapsed ? '' : 'mb-1.5'}`}>
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className="inline-flex items-center gap-1.5 text-left hover:text-sky-300 transition-colors"
+          title={collapsed ? '展开反应投料与化学计量计算条' : '折叠反应投料计算条以释放画布空间'}
+        >
+          {collapsed ? <ChevronUp className="w-3.5 h-3.5 text-slate-400" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-400" />}
+          <Calculator className="w-3.5 h-3.5 text-emerald-400" />
+          <span className="font-semibold text-slate-200">
+            化学计量与收率计算（{doc.edges.length} 步）
+          </span>
+        </button>
+        {!collapsed && (
+          <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hidden sm:inline">
+            可原地编辑系数/当量/收率或拖拽调整顺序
+          </span>
+        )}
         {greenMetrics && (
           <div
             className="ml-auto flex items-center gap-1.5 flex-wrap font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
@@ -63,6 +74,7 @@ export const StoichBar: React.FC = () => {
         )}
       </div>
 
+      {!collapsed && (
       <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
         {doc.edges.map((edge, idx) => {
           if (edge.reactants.length === 0 && edge.products.length === 0) return null;
@@ -312,6 +324,7 @@ export const StoichBar: React.FC = () => {
           );
         })}
       </div>
+      )}
     </section>
   );
 };

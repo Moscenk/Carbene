@@ -18,6 +18,8 @@ pub struct ReactionModelStatus {
     pub model_dir: String,
     pub python_available: bool,
     pub python_path: Option<String>,
+    pub deps_ok: bool,
+    pub missing_deps: Vec<String>,
     pub script_found: bool,
     pub script_path: Option<String>,
     pub message: String,
@@ -110,6 +112,28 @@ fn has_model_weights(dir: &Path) -> bool {
     has_cfg && has_weights
 }
 
+fn probe_python_deps(python: &str, script: &Path) -> (bool, Vec<String>) {
+    let mut cmd = std::process::Command::new(python);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    if let Ok(out) = cmd.arg(script).arg("--check-deps").output() {
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        #[derive(Deserialize)]
+        struct DepResp {
+            ok: bool,
+            #[serde(default)]
+            missing: Vec<String>,
+        }
+        if let Ok(parsed) = serde_json::from_str::<DepResp>(stdout.trim()) {
+            return (parsed.ok, parsed.missing);
+        }
+    }
+    (false, vec!["torch".to_string(), "transformers".to_string(), "sentencepiece".to_string()])
+}
+
 pub fn get_reaction_model_status(
     app: &AppHandle,
     custom_model_dir: Option<&str>,
@@ -119,13 +143,19 @@ pub fn get_reaction_model_status(
     let installed = has_model_weights(&model_dir);
     let python_path = find_python(custom_python);
     let script_path = find_sidecar_script(app);
+    let (deps_ok, missing_deps) = match (&python_path, &script_path) {
+        (Some(py), Some(sc)) => probe_python_deps(py, sc),
+        _ => (false, vec!["torch".to_string(), "transformers".to_string(), "sentencepiece".to_string()]),
+    };
 
-    let message = if !python_path.is_some() {
-        "未检测到本地 Python 运行时（需 Python 3.9+ 及 transformers / torch）".to_string()
+    let message = if python_path.is_none() {
+        "未检测到本地 Python 运行时（需 Python 3.9+）".to_string()
     } else if script_path.is_none() {
         "未找到离线推理脚本 scripts/rxn_sidecar.py".to_string()
+    } else if !deps_ok {
+        format!("缺少 Python 依赖：{}（可一键 pip 安装）", missing_deps.join(", "))
     } else if !installed {
-        "模型尚未下载（默认不预装，可按需一键下载到本地目录后纯离线使用）".to_string()
+        "Python 依赖已就绪，模型权重尚未下载（按需一键下载后可纯离线使用）".to_string()
     } else {
         "离线开源模型 ReactionT5v2-forward 已就绪（纯本地断网推理）".to_string()
     };
@@ -136,10 +166,39 @@ pub fn get_reaction_model_status(
         model_dir: model_dir.to_string_lossy().to_string(),
         python_available: python_path.is_some(),
         python_path,
+        deps_ok,
+        missing_deps,
         script_found: script_path.is_some(),
         script_path: script_path.map(|p| p.to_string_lossy().to_string()),
         message,
     })
+}
+
+pub async fn install_reaction_deps(
+    app: &AppHandle,
+    custom_model_dir: Option<&str>,
+    custom_python: Option<&str>,
+    pip_mirror: Option<&str>,
+) -> Result<ReactionModelStatus, String> {
+    let python = find_python(custom_python)
+        .ok_or_else(|| "未检测到本地 Python 运行时，请先安装 Python 3.9+".to_string())?;
+    let mut cmd = Command::new(&python);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.args(["-m", "pip", "install", "torch", "transformers", "sentencepiece"]);
+    if let Some(m) = pip_mirror.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        cmd.arg("-i").arg(m);
+    }
+    let out = cmd
+        .output()
+        .await
+        .map_err(|e| format!("启动 pip 安装进程失败: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        return Err(format!("安装 Python 依赖失败：{} {}", stderr.trim(), stdout.trim()));
+    }
+    get_reaction_model_status(app, custom_model_dir, custom_python)
 }
 
 pub async fn download_reaction_model(

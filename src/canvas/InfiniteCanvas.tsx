@@ -123,8 +123,7 @@ export const InfiniteCanvas: React.FC = () => {
   const setSandboxConditions = useWorkspaceStore((s) => s.setSandboxConditions);
   const lastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
   const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
-  const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
-  const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
+  const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
   const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
@@ -144,7 +143,6 @@ export const InfiniteCanvas: React.FC = () => {
   const [kbQuery, setKbQuery] = useState('');
   const [kbCategory, setKbCategory] = useState<ReactionCategory | 'all'>('all');
   const [kbRev, setKbRev] = useState(0);
-  const [selectedSandboxIds, setSelectedSandboxIds] = useState<string[]>([]);
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
   const [atlasModalId, setAtlasModalId] = useState<string | null>(null);
   const [showAtlasModal, setShowAtlasModal] = useState(false);
@@ -439,25 +437,6 @@ export const InfiniteCanvas: React.FC = () => {
     fitBoundsToViewport(res.bounds);
   };
 
-  const toggleSandboxSelect = (nodeId: string) => {
-    setSelectedSandboxIds((prev) =>
-      prev.includes(nodeId) ? prev.filter((id) => id !== nodeId) : [...prev, nodeId]
-    );
-  };
-
-  const handleRunSandboxDeduction = async () => {
-    if (selectedSandboxIds.length < 2) return;
-    const res = await deduceSandboxReactionOnCanvas(selectedSandboxIds);
-    setSelectedSandboxIds([]);
-    window.setTimeout(() => {
-      const laid = autoLayoutCanvas();
-      fitBoundsToViewport(laid.bounds);
-    }, 30);
-    if (res.matched && res.atlasId) {
-      setAtlasModalId(res.atlasId);
-      setShowAtlasModal(true);
-    }
-  };
 
   const allKbEntries = useMemo(() => getAllReactionKbEntries(), [kbRev]);
 
@@ -1121,7 +1100,7 @@ export const InfiniteCanvas: React.FC = () => {
         {/* 分子卡片节点层（支持直接拖卡碰撞混合、右侧端口拉线连线/加共反应物、中间体方括号与自旋标签） */}
         {doc.nodes.map((node) => {
           const isSelected = node.id === activeNodeId || selectedNodeIds.includes(node.id);
-          const isSandboxPicked = selectedSandboxIds.includes(node.id);
+          const isMultiPicked = selectedNodeIds.includes(node.id);
           const isIntermediate = node.kind === 'intermediate';
           const isTs = node.kind === 'transition_state';
           const summary = computeSummary(node.graph);
@@ -1196,7 +1175,7 @@ export const InfiniteCanvas: React.FC = () => {
                   ? 'border-emerald-400 ring-4 ring-emerald-400/45'
                   : cardDrop?.mode === 'connect'
                     ? 'border-sky-400 ring-4 ring-sky-400/45'
-                    : isSandboxPicked
+                    : isMultiPicked && selectedNodeIds.length >= 2
                       ? 'border-emerald-400 ring-2 ring-emerald-400/50'
                       : isSelected
                         ? isTs
@@ -1256,17 +1235,17 @@ export const InfiniteCanvas: React.FC = () => {
                   <div className="min-w-0 flex items-center gap-1">
                     <button
                       type="button"
-                      title="选中加入沙盒多物质推演（或直接把一张卡片拖到另一张卡片上碰撞混合）"
+                      title="多选加入反应推演/批量操作（或 Shift+点击 / 框选）"
                       onPointerDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
-                        toggleSandboxSelect(node.id);
+                        toggleNodeSelection(node.id, true);
                       }}
                       className={`p-0.5 rounded shrink-0 ${
-                        isSandboxPicked ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
+                        isMultiPicked ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
                       }`}
                     >
-                      {isSandboxPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
+                      {isMultiPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
                     </button>
                     <span onPointerDown={(e) => e.stopPropagation()} className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate select-text cursor-text">
                       {isIntermediate || isTs ? `[ ${node.title} ]${isTs ? '‡' : ''}` : node.title}
@@ -1414,7 +1393,7 @@ export const InfiniteCanvas: React.FC = () => {
       {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length >= 2 && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/95 border border-sky-500/50 shadow-2xl text-xs backdrop-blur-md"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center max-w-[92vw] gap-1.5 px-3 py-1.5 rounded-2xl bg-slate-900/95 border border-sky-500/50 shadow-2xl text-xs backdrop-blur-md"
         >
           <span className="text-sky-300 font-semibold px-1">
             已框选 {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length} 项
@@ -1438,7 +1417,7 @@ export const InfiniteCanvas: React.FC = () => {
             <Sparkles className="w-3 h-3" />
             混合推演
           </button>
-          {selectedNodeIds.length === 2 && (
+          {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length === 2 && (
             <button
               type="button"
               onClick={() => void connectNodesWithReaction(selectedNodeIds[0], selectedNodeIds[1])}
@@ -1483,9 +1462,9 @@ export const InfiniteCanvas: React.FC = () => {
             <span>当量</span>
             <input
               type="number"
-              min={0.2}
+              min={0.1}
               max={20}
-              step={0.5}
+              step="any"
               value={sandboxConditions.equiv}
               onChange={(e) => setSandboxConditions({ equiv: Math.max(0.1, Number(e.target.value) || 1) })}
               className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[11px]"
@@ -1527,6 +1506,14 @@ export const InfiniteCanvas: React.FC = () => {
             />
             <span>二阶段校验</span>
           </label>
+          <button
+            type="button"
+            onClick={() => selectNode('')}
+            className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 ml-0.5"
+            title="清空多选"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -1534,14 +1521,20 @@ export const InfiniteCanvas: React.FC = () => {
       {lastSandboxReport && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="absolute bottom-14 left-3 z-30 w-[380px] max-w-[92vw] max-h-[55vh] overflow-y-auto rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-2xl p-3 text-xs text-slate-200 space-y-2 backdrop-blur-md select-text"
+          className="absolute bottom-14 left-3 z-30 w-[380px] max-w-[92vw] max-h-[45vh] overflow-y-auto rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-2xl p-3 text-xs text-slate-200 space-y-2 backdrop-blur-md select-text"
         >
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="font-semibold text-slate-100 leading-snug">{lastSandboxReport.title}</div>
               {lastSandboxReport.conditionsUsed && (
                 <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                  条件：{lastSandboxReport.conditionsUsed.equiv} equiv · {lastSandboxReport.conditionsUsed.solvent} · {lastSandboxReport.conditionsUsed.tempK} K
+                  条件：{lastSandboxReport.conditionsUsed.equiv} equiv · {({
+                    anhydrous_thf: '无水 THF',
+                    neat: '无溶剂干混',
+                    water: '水相 H₂O',
+                    protic_alcohol: '醇相 ROH',
+                    liquid_nh3: '液氨 NH₃(l)',
+                  } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · {lastSandboxReport.conditionsUsed.tempK} K
                 </div>
               )}
             </div>
@@ -1680,14 +1673,14 @@ export const InfiniteCanvas: React.FC = () => {
                       )}
                     <button
                       type="button"
-                      onClick={() => setShowPredictModal(true)}
+                      onClick={() => openEnginesModal()}
                       className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]"
                     >
                       配置 ReactionT5
                     </button>
                     <button
                       type="button"
-                      onClick={() => setShowExportModal(true)}
+                      onClick={() => openEnginesModal()}
                       className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]"
                     >
                       配置 / 安装 xTB
@@ -1893,34 +1886,6 @@ export const InfiniteCanvas: React.FC = () => {
         </div>
       )}
 
-      {/* 顶部悬浮：宇宙沙盒多物质自动推演条（勾选或 Shift+点击 >= 2 张卡片自动浮现） */}
-      {selectedSandboxIds.length > 0 && (
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/95 border border-emerald-500/60 shadow-2xl text-xs backdrop-blur-md"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span className="text-slate-200">
-            沙盒已选 <strong className="text-emerald-300">{selectedSandboxIds.length}</strong> 种物质
-          </span>
-          <button
-            type="button"
-            disabled={selectedSandboxIds.length < 2}
-            onClick={() => void handleRunSandboxDeduction()}
-            className="px-2.5 py-0.5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-semibold"
-          >
-            自动推演反应 + 机理
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedSandboxIds([])}
-            className="p-0.5 rounded text-slate-400 hover:text-slate-100"
-            title="清空选择"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
 
       {/* 右下角画布悬浮控件 */}
       <div
@@ -1980,11 +1945,19 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => {
-            setPan({ x: 30, y: 20 });
-            setZoom(0.95);
+            if (doc.nodes.length > 0) {
+              const minX = Math.min(...doc.nodes.map((n) => n.x));
+              const maxX = Math.max(...doc.nodes.map((n) => n.x + CARD_W));
+              const minY = Math.min(...doc.nodes.map((n) => n.y));
+              const maxY = Math.max(...doc.nodes.map((n) => n.y + CARD_H));
+              fitBoundsToViewport({ minX, maxX, minY, maxY });
+            } else {
+              setPan({ x: 30, y: 20 });
+              setZoom(0.95);
+            }
           }}
           className="p-1 rounded hover:bg-slate-800 text-slate-300"
-          title="重置画布视角"
+          title="适应全部卡片到视口居中"
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
@@ -2365,7 +2338,7 @@ export const InfiniteCanvas: React.FC = () => {
       )}
 
       {/* 未命中内置沙盒规则时的轻量快捷操作提示 */}
-      {unmatchedMixPrompt && (
+      {unmatchedMixPrompt && selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length < 2 && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/95 border border-sky-500/60 shadow-2xl text-xs backdrop-blur-md"

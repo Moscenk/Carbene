@@ -68,6 +68,8 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   const showRetroModal = useWorkspaceStore((s) => s.showRetroModal);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
+  const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
+  const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const refreshActive3D = useWorkspaceStore((s) => s.refreshActive3D);
   const refreshCapabilities = useWorkspaceStore((s) => s.refreshCapabilities);
   const hydratePersistedConfig = useWorkspaceStore((s) => s.hydratePersistedConfig);
@@ -94,6 +96,24 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        const st = useWorkspaceStore.getState();
+        if (st.commandPaletteOpen) {
+          st.setCommandPaletteOpen(false);
+          return;
+        }
+        if (st.showExportModal) { st.setShowExportModal(false); return; }
+        if (st.showRetroModal) { st.setShowRetroModal(false); return; }
+        if (st.showPredictModal) { st.setShowPredictModal(false); return; }
+        if (st.showSandboxModal) { st.setShowSandboxModal(false); return; }
+        if (st.showQuantumModal) { st.setShowQuantumModal(false); return; }
+        if (st.showPeriodicModal) { st.setShowPeriodicModal(false); return; }
+        if (st.showEncyclopediaModal) { st.setShowEncyclopediaModal(false); return; }
+        if (st.showOcsrModal) { st.setShowOcsrModal(false); return; }
+        if (st.showThemeModal) { st.setShowThemeModal(false); return; }
+        if (st.showBatchDrawer) { st.toggleBatchDrawer(); return; }
+        return;
+      }
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement
@@ -240,12 +260,17 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
         <div className="flex items-center gap-3 shrink-0 min-w-0">
           <span className="truncate max-w-[360px] min-w-0 text-slate-300">{statusMessage}</span>
           {isTauriRuntime() ? (
-            <span className="hidden xl:inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500">
+            <button
+              type="button"
+              onClick={openEnginesModal}
+              title="点击打开计算引擎中心（配置/安装 ReactionT5、GFN2-xTB、OpenBabel）"
+              className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 hover:text-slate-200 transition-colors"
+            >
               <Cpu className="w-3 h-3" />
+              {reactionModelStatus?.installed ? 'ReactionT5✓' : 'ReactionT5○'} ·{' '}
               {capabilities?.xtb.available ? 'xTB✓' : 'xTB○'} ·{' '}
-              {capabilities?.obabel.available ? 'obabel✓' : 'obabel○'} ·{' '}
-              {capabilities?.onnx.discovered_models.length ?? 0} ONNX
-            </span>
+              {capabilities?.obabel.available ? 'obabel✓' : 'obabel○'}
+            </button>
           ) : (
             <a
               href="https://github.com/Moscenk/Carbene/releases/latest"

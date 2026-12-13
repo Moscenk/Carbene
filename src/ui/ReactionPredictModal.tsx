@@ -27,16 +27,14 @@ export const ReactionPredictModal: React.FC = () => {
   const setReactionModelEnabled = useWorkspaceStore((s) => s.setReactionModelEnabled);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const refreshReactionModelStatus = useWorkspaceStore((s) => s.refreshReactionModelStatus);
-  const downloadOfflineReactionModel = useWorkspaceStore((s) => s.downloadOfflineReactionModel);
+  const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const runOfflineReactionPrediction = useWorkspaceStore((s) => s.runOfflineReactionPrediction);
   const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
-  const isDownloadingModel = useWorkspaceStore((s) => s.isDownloadingModel);
   const isPredictingReaction = useWorkspaceStore((s) => s.isPredictingReaction);
   const lastPrediction = useWorkspaceStore((s) => s.lastReactionPrediction);
 
   const [reactantSmiles, setReactantSmiles] = useState('');
   const [reagentInput, setReagentInput] = useState('');
-  const [hfMirror, setHfMirror] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
@@ -71,14 +69,7 @@ export const ReactionPredictModal: React.FC = () => {
     }
   };
 
-  const handleDownload = async () => {
-    setLocalError(null);
-    try {
-      await downloadOfflineReactionModel(hfMirror.trim() || undefined);
-    } catch (e) {
-      setLocalError(e instanceof Error ? e.message : String(e));
-    }
-  };
+
 
   return (
     <div
@@ -168,25 +159,20 @@ export const ReactionPredictModal: React.FC = () => {
                 </div>
 
                 {!reactionModelStatus.installed && (
-                  <div className="pt-1.5 flex flex-wrap items-center gap-2">
-                    <input
-                      value={hfMirror}
-                      onChange={(e) => setHfMirror(e.target.value)}
-                      placeholder="可选镜像地址（如 https://hf-mirror.com，留空直连）"
-                      className="flex-1 min-w-[200px] bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200 outline-none focus:border-sky-500"
-                    />
+                  <div className="pt-1.5 flex items-center justify-between gap-2">
+                    <span className="text-slate-400">
+                      引擎安装、Python 依赖与权重下载已统一至「计算引擎中心」管理
+                    </span>
                     <button
                       type="button"
-                      disabled={isDownloadingModel || !reactionModelStatus.pythonAvailable}
-                      onClick={() => void handleDownload()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 text-xs font-semibold"
+                      onClick={() => {
+                        setOpen(false);
+                        openEnginesModal();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-xs font-medium"
                     >
-                      {isDownloadingModel ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Download className="w-3.5 h-3.5" />
-                      )}
-                      {isDownloadingModel ? '正在下载权重…' : '按需下载模型 (~900 MB)'}
+                      <Download className="w-3.5 h-3.5" />
+                      前往引擎中心安装配置
                     </button>
                   </div>
                 )}
@@ -259,7 +245,7 @@ export const ReactionPredictModal: React.FC = () => {
                 hasBlockingConflict
               }
               onClick={() => void handlePredict()}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 text-xs font-semibold transition-colors"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-sky-700 hover:bg-sky-600 disabled:opacity-40 text-white text-xs font-semibold transition-colors"
             >
               {isPredictingReaction ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
