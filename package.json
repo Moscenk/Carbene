@@ -31,7 +31,11 @@
     "test": "node scripts/run-tests.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
-    "build:wasm": "node scripts/build-wasm.mjs"
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "version:show": "node scripts/bump-version.mjs --show",
+    "version:patch": "node scripts/bump-version.mjs patch",
+    "version:minor": "node scripts/bump-version.mjs minor",
+    "version:major": "node scripts/bump-version.mjs major"
   },
   "dependencies": {
     "3dmol": "^2.5.5",

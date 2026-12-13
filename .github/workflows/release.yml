@@ -71,6 +71,37 @@ jobs:
           pnpm test
           cargo test --workspace
 
+      # 从 annotated tag 的注释生成发布说明。
+      # 之前这里写死了 releaseBody 模板，导致每个版本的 Release 页只有一句
+      # 构建产物说明，tag 里写的完整 changelog 从未显示过。
+      - name: Extract release notes from tag annotation
+        id: notes
+        shell: bash
+        run: |
+          NOTES_FILE="$RUNNER_TEMP/release_notes.md"
+          # 取 tag 注释正文（去掉 tag 名、打 tag 人与日期等签名行）
+          git for-each-ref --format='%(contents)' "refs/tags/${{ github.ref_name }}" \
+            | sed '/^-----BEGIN PGP SIGNATURE-----$/,/^-----END PGP SIGNATURE-----$/d' \
+            > "$NOTES_FILE" || true
+          # 注释为空时退回提交标题，避免 Release 页空白
+          if [ ! -s "$NOTES_FILE" ]; then
+            git log -1 --pretty=%B "${{ github.ref_name }}" > "$NOTES_FILE"
+          fi
+          {
+            cat "$NOTES_FILE"
+            echo ""
+            echo "---"
+            echo ""
+            echo "### 构建产物 / Build artifacts"
+            echo ""
+            echo "- Windows: `Carbene-${{ github.ref_name }}-windows-x64-portable.exe`（免安装便携版）、`.msi` / `-setup.exe` 安装包"
+            echo "- macOS: `.dmg`（Apple Silicon / Intel）"
+            echo "- Linux: `.AppImage` / `.deb` / `.rpm`"
+            echo ""
+            echo "完整变更见 [`${{ github.ref_name }}`](https://github.com/${{ github.repository }}/compare/${{ github.ref_name }}) 之前的提交历史。"
+          } > "$RUNNER_TEMP/release_body.md"
+          echo "path=$RUNNER_TEMP/release_body.md" >> "$GITHUB_OUTPUT"
+
       - name: Build Tauri bundles and upload to Release
         uses: tauri-apps/tauri-action@v0
         env:
@@ -80,7 +111,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Carbene ${{ github.ref_name }}'
-          releaseBody: 'Automated multi-platform build for Windows (.exe portable + .msi/.exe installer), macOS (.dmg), and Linux (.AppImage/.deb).'
+          releaseBody: ${{ steps.notes.outputs.path }}
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

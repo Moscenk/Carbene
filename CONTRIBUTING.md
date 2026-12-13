@@ -38,7 +38,39 @@ pnpm tauri dev            # 完整桌面端模式
 
 ---
 
-### 3. 代码与化学数据审核标准
+### 3. 版本号规则（重要）
+
+本项目采用语义化版本 `MAJOR.MINOR.PATCH`，但**当前处于 0.x 阶段**，含义约定如下：
+
+| 改动类型 | 版本位 | 示例 | 判断标准 |
+|---|---|---|---|
+| 修 Bug、文案、样式微调、依赖升级 | **PATCH** | 0.7.0 → 0.7.1 | 用户感知不到新能力 |
+| 新增用户可见功能 / 显著能力提升 | **MINOR** | 0.7.1 → 0.8.0 | 有新的可用功能或明显改进 |
+| 不兼容变更、里程碑 | **MAJOR** | 0.x → 1.0.0 | 破坏性改动或正式版 |
+
+**不要为每次提交都发版**。只有构成「一次可描述的改进」时才升版本号；一天内连续发多个 MINOR 版本通常说明改动应合并为一次发布。
+
+版本号统一用脚本修改，**禁止手改**（共 5 处需同步，手改必漏）：
+
+```bash
+pnpm version:show      # 查看当前版本
+pnpm version:patch     # 修 Bug 类改动
+pnpm version:minor     # 有显著新功能
+pnpm version:major     # 里程碑
+
+# 或直接指定
+node scripts/bump-version.mjs 0.7.2
+```
+
+脚本会同步 `package.json`、workspace `Cargo.toml`、`src-tauri/Cargo.toml`、
+`tauri.conf.json` 与 `src/kernel/kernelBridge.ts` 的版本兜底值
+（`crates/*` 继承 workspace 版本，无需单独改）。
+
+发版时 tag 注释会被自动写入 Release 说明，请写清「新增 / 修复」两段。
+
+---
+
+### 4. 代码与化学数据审核标准
 
 - **化学正确性优先**：分子式、精确质量、价态校验、手性 `(R)/(S)`、电子守恒或机理箭头出错属于实质性 Bug，而非小瑕疵。外消旋体禁止误标单一构型。
 - **拒绝静默降级**：无法完成的量子/构象计算或查库必须明确提示原因，严禁把未优化或错误的几何结构伪装成有效结果。
@@ -48,7 +80,7 @@ pnpm tauri dev            # 完整桌面端模式
 
 ---
 
-### 4. 提交 Bug / 化学误判反馈
+### 5. 提交 Bug / 化学误判反馈
 
 欢迎使用仓库自带的 Issue 模板，特别是反馈**化学结构/价态/波谱/机理误判**时，请尽量附上：
 - 复现用的 **SMILES**、`.mol` / `.sdf` / `.chemdoc` 片段（比纯截图更有助于快速定位）；
@@ -88,6 +120,37 @@ pnpm tauri dev            # Desktop app
 ```
 
 See [README.md](README.md) for full build and packaging instructions.
+
+### Versioning rules (important)
+
+This project uses semantic versioning `MAJOR.MINOR.PATCH`, but we are in the **0.x phase**, where the convention is:
+
+| Change type | Bump | Example | Test |
+|---|---|---|---|
+| Bug fix, copy tweak, minor styling, dependency bump | **PATCH** | 0.7.0 → 0.7.1 | Users gain no new capability |
+| New user-visible feature or clear capability improvement | **MINOR** | 0.7.1 → 0.8.0 | There is something new to use |
+| Breaking change or milestone | **MAJOR** | 0.x → 1.0.0 | Incompatible or "1.0 ready" |
+
+**Do not cut a release for every commit.** Bump only when you have one describable improvement. Several MINOR releases in a single day usually means those changes should have shipped together.
+
+Always change the version with the script, **never by hand** (five files must stay in sync, so manual edits will drift):
+
+```bash
+pnpm version:show      # current version
+pnpm version:patch     # bug-fix level
+pnpm version:minor     # significant new features
+pnpm version:major     # milestone
+
+# or set it explicitly
+node scripts/bump-version.mjs 0.7.2
+```
+
+The script updates `package.json`, the workspace `Cargo.toml`, `src-tauri/Cargo.toml`,
+`tauri.conf.json` and the fallback in `src/kernel/kernelBridge.ts`
+(`crates/*` inherit the workspace version).
+
+The tag annotation becomes the release notes automatically, so write both
+"new" and "fixed" sections there.
 
 ### What gets reviewed
 
