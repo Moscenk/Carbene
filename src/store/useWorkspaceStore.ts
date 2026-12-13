@@ -62,6 +62,24 @@ import {
 
 export type InspectorTab = '3d' | 'spec' | 'quantum' | 'build' | 'tools';
 
+export interface CustomAiPresetItem {
+  id: string;
+  label: string;
+  deployMode: 'api' | 'local';
+  baseUrl: string;
+  model: string;
+}
+
+export interface PersistedAiConfig {
+  presetId: string;
+  deployMode: 'api' | 'local';
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  useLocalOnly: boolean;
+  customPresets: CustomAiPresetItem[];
+}
+
 export type EditorTool =
   | 'bond'
   | 'arrow2'
@@ -231,6 +249,7 @@ export interface WorkspaceState {
   showHydrogens3D: boolean;
   xtbCustomPath: string;
   obabelCustomPath: string;
+  aiConfig: PersistedAiConfig | null;
   capabilities: EngineCapabilities | null;
 
   // 批量多分子 SDF 筛选表
@@ -243,6 +262,7 @@ export interface WorkspaceState {
   refreshCapabilities: () => Promise<void>;
   setXtbCustomPath: (p: string) => void;
   setObabelCustomPath: (p: string) => void;
+  setAiConfig: (cfg: PersistedAiConfig) => void;
   selectNode: (nodeId: string) => void;
   openNodeEditor: (nodeId: string, preserveDraftArrows?: boolean) => void;
   closeNodeEditor: () => void;
@@ -393,6 +413,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showHydrogens3D: true,
   xtbCustomPath: '',
   obabelCustomPath: '',
+  aiConfig: null,
   capabilities: null,
 
   batchRows: [],
@@ -408,6 +429,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   setXtbCustomPath: (p) => { set({ xtbCustomPath: p }); void get().persistCurrentConfig(); },
   setObabelCustomPath: (p) => { set({ obabelCustomPath: p }); void get().persistCurrentConfig(); },
+  setAiConfig: (cfg) => { set({ aiConfig: cfg }); void get().persistCurrentConfig(); },
 
   selectNode: (nodeId) => {
     if (get().activeNodeId === nodeId) return;
@@ -975,6 +997,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       reactionModelEnabled: s.reactionModelEnabled,
       reactionModelDir: s.reactionModelDir,
       pythonCustomPath: s.pythonCustomPath,
+      ...(s.aiConfig ? { aiConfig: s.aiConfig } : {}),
     };
     try {
       await saveAppConfigJson(JSON.stringify(payload, null, 2));
@@ -1001,11 +1024,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         reactionModelEnabled: boolean;
         reactionModelDir: string;
         pythonCustomPath: string;
+        aiConfig: PersistedAiConfig;
       }>;
       const nextThemeId = cfg.themeId || get().themeId;
       const nextCustom = { ...get().customColors, ...(cfg.customColors || {}) };
       applyThemeToDocument(resolveTheme(nextThemeId, nextCustom));
       savePersistedTheme({ themeId: nextThemeId, customColors: nextCustom });
+      if (cfg.aiConfig) {
+        try {
+          localStorage.setItem('carbene_ai_preset_id', cfg.aiConfig.presetId || 'gemini');
+          localStorage.setItem('carbene_ai_deploy_mode', cfg.aiConfig.deployMode || 'api');
+          localStorage.setItem('carbene_ai_url', cfg.aiConfig.baseUrl || '');
+          localStorage.setItem('carbene_ai_model', cfg.aiConfig.model || '');
+          localStorage.setItem('carbene_ai_key', cfg.aiConfig.apiKey || '');
+          localStorage.setItem('carbene_ai_local_only', cfg.aiConfig.useLocalOnly ? 'true' : 'false');
+          if (Array.isArray(cfg.aiConfig.customPresets)) {
+            localStorage.setItem('carbene_ai_custom_presets', JSON.stringify(cfg.aiConfig.customPresets));
+          }
+        } catch {
+          // ignore storage errors
+        }
+      }
       set({
         themeId: nextThemeId,
         customColors: nextCustom,
@@ -1014,6 +1053,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         reactionModelEnabled: Boolean(cfg.reactionModelEnabled),
         reactionModelDir: cfg.reactionModelDir ?? '',
         pythonCustomPath: cfg.pythonCustomPath ?? '',
+        aiConfig: cfg.aiConfig ?? get().aiConfig,
       });
     } catch {
       // ignore malformed config

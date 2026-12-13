@@ -7,7 +7,6 @@
 **A local-first, offline-capable desktop chemistry workbench**  
 Rust `chem-core` BE-matrix engine · React/TypeScript 2D editor & chemistry labs · Real-time 3D conformers
 
-[![CI](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml/badge.svg)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
 [![Web Demo](https://img.shields.io/badge/Web%20Demo-Try%20Online-0ea5e9?logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
@@ -94,7 +93,7 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 #### 零 Key 离线化学诊断 + 克制的模型源配置
 
-AI 副驾驶默认绝不硬编码任何私有 API Key，开箱自带**零 API Key 本地确定性化学诊断**（融合 CIP、HMO 反应位点、IR/NMR 与 24 条反应知识库零幻觉回答）；设置中仅内置 4 个模型源预设（**Gemini 官方** / **DeepSeek 官方** / **本地模型** / **用户自定义**），并支持用户自由新增或删除自己的 OpenAI 兼容端点。
+AI 副驾驶默认绝不硬编码任何私有 API Key，开箱自带**零 API Key 本地确定性化学诊断**（融合 CIP、HMO 反应位点、IR/NMR 与 24 条反应知识库零幻觉回答）；设置中仅内置 4 个模型源预设（**Gemini 官方** / **DeepSeek 官方** / **Qwen 本地** / **用户自定义（支持 API / 本地双模式）**），并支持用户自由新增或删除自定义双模式端点。
 
 #### 电纸书纸墨美学与自定义主题
 
@@ -254,7 +253,7 @@ Instead of returning hardcoded textbook SMILES, Carbene applies real subgraph ma
 
 #### Zero-key offline chemistry assistant + minimal LLM presets
 
-No API keys are ever hardcoded. Without any API key, the copilot runs a deterministic offline chemistry diagnosis powered by CIP, HMO, IR/NMR and the 24-entry reaction KB. Settings ship with 4 clean presets (**Gemini**, **DeepSeek**, **Local model**, **Custom**) plus user-defined preset add/remove.
+No API keys are ever hardcoded. Without any API key, the copilot runs a deterministic offline chemistry diagnosis powered by CIP, HMO, IR/NMR and the 24-entry reaction KB. Settings ship with 4 clean presets (**Gemini**, **DeepSeek**, **Qwen Local**, **Custom (API / Local dual-mode)**) plus user-defined dual-mode preset add/remove.
 
 #### E-paper ink aesthetic with custom themes
 
