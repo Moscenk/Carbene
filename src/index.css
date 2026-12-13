@@ -234,6 +234,12 @@ body {
   background-color: var(--cb-mol-bg) !important;
 }
 
+/* 浅色主题：开关文字直接用 accent，并保证与纸面对比度（accent 均为深色，实测 >= 4.5:1） */
+:root[data-theme-mode='light'] {
+  --cb-toggle-off-fg: var(--cb-ink-muted);
+  --cb-toggle-on-fg: var(--cb-accent);
+}
+
 /* 暗夜模式下同步自定义变量 */
 :root[data-theme-mode='dark'] .bg-\[\#080d1a\] {
   background-color: var(--cb-canvas) !important;
@@ -264,6 +270,20 @@ body {
 :root {
   --cb-ui-scale: 1;
   --cb-text-scale: 1;
+
+  /* 语义化状态开关配色：全部由主题 accent / surface / border 派生，
+   * 因此 5 套内置主题与自定义配色都会自动跟随，不会出现「主题是灰阶、开关却是紫色」的割裂。 */
+  /* 关闭态：中性（走 border / ink-muted），只有图标与文案区分 */
+  --cb-toggle-off-bg: transparent;
+  --cb-toggle-off-border: var(--cb-border);
+  --cb-toggle-off-fg: var(--cb-ink-muted);
+  /* 开启态：accent 淡染 + accent 文字 */
+  --cb-toggle-on-bg: color-mix(in srgb, var(--cb-accent) 14%, transparent);
+  --cb-toggle-on-border: color-mix(in srgb, var(--cb-accent) 55%, transparent);
+  --cb-toggle-on-fg: var(--cb-accent);
+  /* 需要「注意」的开启态（如自动写入）：同样用 accent，但底纹更实，不引入第二种色相 */
+  --cb-toggle-attn-bg: color-mix(in srgb, var(--cb-accent) 20%, transparent);
+  --cb-toggle-attn-border: color-mix(in srgb, var(--cb-accent) 70%, transparent);
 }
 
 /*

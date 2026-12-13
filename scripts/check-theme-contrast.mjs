@@ -285,6 +285,27 @@ for (const t of usedDarkTexts) {
   }
 }
 
+// ---------- 3.5 语义化开关配色（由 accent 派生）----------
+// 开关文字落在「accent 淡染叠加在纸面/卡片上」的实际背景上，必须成对判定。
+// 关闭态文字用 inkMuted、边框用 border；开启态文字用 accent、底色用 accent 14%/20% 叠 surface。
+for (const theme of presets) {
+  const surface = theme.surface;
+  const surfaceAlt = theme.surfaceAlt || theme.surface;
+  // 开启态：accent 14% / 20% 叠在 surface 与 surfaceAlt 上
+  for (const [bgName, base, pct] of [
+    ['toggle-on bg (accent 14% on surface)', surface, 0.14],
+    ['toggle-on bg (accent 14% on surfaceAlt)', surfaceAlt, 0.14],
+    ['toggle-attn bg (accent 20% on surface)', surface, 0.2],
+    ['toggle-attn bg (accent 20% on surfaceAlt)', surfaceAlt, 0.2],
+  ]) {
+    const bg = mixHex(theme.accent, base, pct);
+    checkPair('toggle:' + theme.id, 'toggle-on fg (accent)', theme.accent, bgName, bg);
+  }
+  // 关闭态：inkMuted 落在 surface / surfaceAlt 上
+  checkPair('toggle:' + theme.id, 'toggle-off fg (inkMuted)', theme.inkMuted, 'surface', surface);
+  checkPair('toggle:' + theme.id, 'toggle-off fg (inkMuted)', theme.inkMuted, 'surfaceAlt', surfaceAlt);
+}
+
 // ---------- 4. 内置主题调色板（含暗夜）----------
 for (const theme of presets) {
   const surfaces = [

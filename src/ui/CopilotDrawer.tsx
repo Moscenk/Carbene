@@ -1206,11 +1206,20 @@ export const CopilotDrawer: React.FC = () => {
             <button
               type="button"
               onClick={toggleAutoApplyTools}
-              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] ${
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] transition-colors"
+              style={
                 autoApplyTools
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:border-amber-400'
-              }`}
+                  ? {
+                      background: 'var(--cb-toggle-attn-bg)',
+                      borderColor: 'var(--cb-toggle-attn-border)',
+                      color: 'var(--cb-toggle-on-fg)',
+                    }
+                  : {
+                      background: 'var(--cb-toggle-off-bg)',
+                      borderColor: 'var(--cb-toggle-off-border)',
+                      color: 'var(--cb-toggle-off-fg)',
+                    }
+              }
               title={
                 autoApplyTools
                   ? '已开启自动写入：模型提出的画布写入会直接生效，不再逐条等待批准。点击改回人工批准。'
@@ -1229,11 +1238,20 @@ export const CopilotDrawer: React.FC = () => {
             <button
               type="button"
               onClick={toggleShowReasoning}
-              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] ${
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] transition-colors"
+              style={
                 showReasoning
-                  ? 'bg-violet-500/15 border-violet-500/40 text-violet-300'
-                  : 'border-slate-700 text-slate-400 hover:text-slate-200'
-              }`}
+                  ? {
+                      background: 'var(--cb-toggle-on-bg)',
+                      borderColor: 'var(--cb-toggle-on-border)',
+                      color: 'var(--cb-toggle-on-fg)',
+                    }
+                  : {
+                      background: 'var(--cb-toggle-off-bg)',
+                      borderColor: 'var(--cb-toggle-off-border)',
+                      color: 'var(--cb-toggle-off-fg)',
+                    }
+              }
               title="是否展示内置模型的思考过程（reasoning / thinking 流）"
             >
               <BrainCircuit className="w-2.5 h-2.5" />
@@ -1709,7 +1727,13 @@ export const CopilotDrawer: React.FC = () => {
             >
               {/* 内置模型（已接入的大语言模型，API 或本地来源）的思考过程 */}
               {m.role === 'assistant' && m.fromModel && showReasoning && m.reasoning && (
-                <div className="mb-2 rounded border border-slate-700 bg-slate-950/60 overflow-hidden">
+                <div
+                  className="mb-2 rounded border overflow-hidden"
+                  style={{
+                    borderColor: 'var(--cb-toggle-on-border)',
+                    background: 'var(--cb-toggle-on-bg)',
+                  }}
+                >
                   <button
                     type="button"
                     onClick={() =>
@@ -1719,7 +1743,8 @@ export const CopilotDrawer: React.FC = () => {
                         )
                       )
                     }
-                    className="w-full flex items-center gap-1 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:bg-slate-800/60"
+                    className="w-full flex items-center gap-1 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] hover:opacity-80"
+                    style={{ color: 'var(--cb-toggle-on-fg)' }}
                     title="显示 / 收起该模型的思考过程"
                   >
                     {m.reasoningOpen ? (
@@ -1729,12 +1754,18 @@ export const CopilotDrawer: React.FC = () => {
                     )}
                     <BrainCircuit className="w-3 h-3 shrink-0" />
                     <span className="font-medium">思考过程</span>
-                    <span className="text-slate-500">
+                    <span className="opacity-60">
                       {streaming && m.reasoningOpen && !m.content ? '推理中…' : `${m.reasoning.length} 字`}
                     </span>
                   </button>
                   {m.reasoningOpen && (
-                    <div className="px-2 py-1.5 border-t border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] leading-relaxed whitespace-pre-wrap text-slate-400 font-mono max-h-56 overflow-y-auto">
+                    <div
+                      className="px-2 py-1.5 border-t text-[calc(0.6875rem*var(--cb-text-scale))] leading-relaxed whitespace-pre-wrap font-mono max-h-56 overflow-y-auto"
+                      style={{
+                        borderColor: 'var(--cb-toggle-on-border)',
+                        color: 'var(--cb-ink-muted)',
+                      }}
+                    >
                       {m.reasoning}
                     </div>
                   )}
