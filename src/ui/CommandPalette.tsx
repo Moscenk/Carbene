@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Command, Search, X } from 'lucide-react';
+import { isTauriRuntime } from '../kernel/kernelBridge';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -56,6 +57,7 @@ export const CommandPalette: React.FC = () => {
   }, [open, setOpen]);
 
   const actions = useMemo<PaletteAction[]>(() => {
+    const isDesktop = isTauriRuntime();
     const base: PaletteAction[] = [
       {
         id: 'toggle-view',
@@ -71,13 +73,17 @@ export const CommandPalette: React.FC = () => {
         keywords: 'new node blank 新建 节点',
         run: () => addBlankNode(),
       },
-      {
-        id: 'save-sqlite',
-        category: '文件与项目',
-        label: '保存当前多步合成路线到 SQLite 项目库 (.chemdoc)',
-        keywords: 'save sqlite chemdoc 保存 项目',
-        run: () => void saveCurrentProject(),
-      },
+      ...(isDesktop
+        ? [
+            {
+              id: 'save-sqlite',
+              category: '文件与项目',
+              label: '保存当前多步合成路线到 SQLite 项目库 (.chemdoc)',
+              keywords: 'save sqlite chemdoc 保存 项目',
+              run: () => void saveCurrentProject(),
+            },
+          ]
+        : []),
       {
         id: 'inspector-spec',
         category: '分子检查器',
@@ -134,13 +140,17 @@ export const CommandPalette: React.FC = () => {
         keywords: 'periodic table elements 118 周期表 元素',
         run: () => setShowPeriodicModal(true),
       },
-      {
-        id: 'open-reaction-predict',
-        category: '化学实验室',
-        label: '打开离线正向反应预测 (L2 ReactionT5v2)',
-        keywords: 'predict reaction t5 ml 预测',
-        run: () => setShowPredictModal(true),
-      },
+      ...(isDesktop
+        ? [
+            {
+              id: 'open-reaction-predict',
+              category: '化学实验室',
+              label: '打开离线正向反应预测 (L2 ReactionT5v2)',
+              keywords: 'predict reaction t5 ml 预测',
+              run: () => setShowPredictModal(true),
+            },
+          ]
+        : []),
       {
         id: 'open-theme',
         category: '外观与配色',
@@ -176,13 +186,17 @@ export const CommandPalette: React.FC = () => {
         keywords: 'export svg png chemfig latex acs xtb obabel 导出 引擎',
         run: () => setShowExportModal(true),
       },
-      {
-        id: 'xtb-refine',
-        category: 'L3 量子化学计算',
-        label: '运行 GFN2-xTB 真实 3D 构象优化与福井指数计算',
-        keywords: 'xtb gfn2 fukui quantum 3d 优化 量化',
-        run: () => void triggerXtbRefine(),
-      },
+      ...(isDesktop
+        ? [
+            {
+              id: 'xtb-refine',
+              category: 'L3 量子化学计算',
+              label: '运行 GFN2-xTB 真实 3D 构象优化与福井指数计算',
+              keywords: 'xtb gfn2 fukui quantum 3d 优化 量化',
+              run: () => void triggerXtbRefine(),
+            },
+          ]
+        : []),
       {
         id: 'toggle-3d',
         category: '工作区抽屉',

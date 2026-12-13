@@ -1,0 +1,27 @@
+name: 软件故障反馈 (Bug Report)
+description: 报告界面布局、文件导入导出、崩溃或性能问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: "1. 打开 ...\n2. 点击 ...\n3. 出现 ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: 实际现象与报错信息（可附截图）
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 版本号与系统
+      placeholder: "例如：v0.3.0 / Windows 11 / Chrome 130"
+    validations:
+      required: false

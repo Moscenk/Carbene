@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 在线试玩版 (GitHub Pages)
+    url: https://moscenk.github.io/Carbene/
+    about: 无需下载，直接在浏览器中体验 Carbene 2D/3D、波谱与反应机理工作台
+  - name: 下载最新版本 (Releases)
+    url: https://github.com/Moscenk/Carbene/releases
+    about: 获取 Windows 便携绿色版与其他平台发行包

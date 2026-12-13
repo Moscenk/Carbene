@@ -1,0 +1,19 @@
+name: 功能建议 (Feature Request)
+description: 提出新的化学引擎、工作流或界面改进建议
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景与痛点
+      description: 您在什么化学学习或科研场景下需要这个能力？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的交互或功能方案
+    validations:
+      required: true

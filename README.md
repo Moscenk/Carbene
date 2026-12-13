@@ -7,12 +7,14 @@
 **A local-first, offline-capable desktop chemistry workbench**  
 Rust `chem-core` BE-matrix engine · React/TypeScript 2D editor & chemistry labs · Real-time 3D conformers
 
+[![CI](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml/badge.svg)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
+[![Web Demo](https://img.shields.io/badge/Web%20Demo-Try%20Online-0ea5e9?logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
 [![Rust + TypeScript](https://img.shields.io/badge/Stack-Rust%20%2B%20TypeScript-B7410E?logo=rust&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)]()
 
-*[中文](#中文) · [English](#english)*
+**[🚀 零下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · *[中文](#中文) · [English](#english)*
 
 </div>
 

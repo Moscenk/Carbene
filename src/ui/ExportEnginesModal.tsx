@@ -15,6 +15,7 @@ import {
   copyTextToClipboard,
   exportGraphAcsSvg,
   exportGraphChemfig,
+  isTauriRuntime,
   saveSmartPngFile,
   saveTextFile,
 } from '../kernel/kernelBridge';
@@ -71,6 +72,7 @@ export const ExportEnginesModal: React.FC = () => {
   const exportWorkspaceDocument = useWorkspaceStore((s) => s.exportWorkspaceDocument);
 
   const [tab, setTab] = useState<'export' | 'engines'>('export');
+  const isDesktop = isTauriRuntime();
   const [svgPreview, setSvgPreview] = useState('');
   const [chemfig, setChemfig] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -147,18 +149,20 @@ export const ExportEnginesModal: React.FC = () => {
               <ImageIcon className="w-3.5 h-3.5" />
               ACS / Smart-PNG / LaTeX 导出
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('engines')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium ${
-                tab === 'engines'
-                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Cpu className="w-3.5 h-3.5" />
-              L1 / L2 / L3 统一计算引擎状态
-            </button>
+            {isDesktop && (
+              <button
+                type="button"
+                onClick={() => setTab('engines')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium ${
+                  tab === 'engines'
+                    ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Cpu className="w-3.5 h-3.5" />
+                L1 / L2 / L3 统一计算引擎状态
+              </button>
+            )}
           </div>
           <button
             type="button"

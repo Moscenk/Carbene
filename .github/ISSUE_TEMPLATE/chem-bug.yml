@@ -1,0 +1,55 @@
+name: 化学结构 / 价态 / 波谱 / 机理误判反馈
+description: 报告 2D 绘图规范、CIP (R)/(S)、弯箭头推演、IR/NMR 波谱或反应机理知识库中的化学误差
+title: "[Chem] "
+labels: ["chemistry", "bug"]
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: 问题类别
+      options:
+        - 2D 分子渲染 / 杂原子与键裁剪规范
+        - CIP 立体化学 (R)/(S) 或 (E)/(Z) 误判
+        - 弯箭头 BE 矩阵电子守恒 / 化合价诊断
+        - IR / ¹H NMR / ¹³C NMR 波谱归属或化学位移
+        - 反应机理知识库 / 真实底物转化产物
+        - 3D 构象 (MMFF94s) 或体积轨道 (.cube)
+        - 无机晶体场 (CFT) / 滴定 / 多肽与核酸构建
+    validations:
+      required: true
+
+  - type: input
+    id: smiles
+    attributes:
+      label: 复现分子 SMILES（或序列 / 名称）
+      description: 贴入单个分子 SMILES（如 CC(C)Cc1ccc(cc1)[C@@H](C)C(=O)O）或直接上传 .chemdoc / Smart-PNG 到下方说明框
+      placeholder: "例如：CC(Br)CC 或 pep:AGFV"
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望的化学结果
+      description: 说明符合 IUPAC / 教材 / 实验文献的正确结果（可附文献或谱图参考）
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Carbene 实际输出（可拖入截图 / Smart-PNG / .chemdoc）
+      description: 描述软件当前给出的错误结果或截图
+    validations:
+      required: true
+
+  - type: dropdown
+    id: env
+    attributes:
+      label: 运行环境
+      options:
+        - Windows 便携版 (.exe)
+        - GitHub Pages 在线试玩版 (浏览器)
+        - macOS / Linux 源码构建
+    validations:
+      required: false

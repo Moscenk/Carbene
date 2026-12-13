@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { solveHuckelMO } from '../kernel/quantumEngine';
-import { saveTextFile } from '../kernel/kernelBridge';
+import { isTauriRuntime, saveTextFile } from '../kernel/kernelBridge';
 import type { ChemGraph } from '../kernel/types';
 import {
   useWorkspaceStore,
@@ -655,22 +655,24 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         </div>
       )}
 
-      {/* L3 GFN2-xTB + 外部 .cube + ORCA / Gaussian 专业量化桥接条 */}
+      {/* L3 GFN2-xTB（仅桌面端）+ 外部 .cube + ORCA / Gaussian 专业量化桥接条 */}
       {!activeTrajectory && (
         <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/40 space-y-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={isXtbRunning || !activeNodeId}
-            onClick={() => void triggerXtbRefine()}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-xs text-emerald-300 font-medium transition-colors"
-          >
-            {isXtbRunning ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Cpu className="w-3.5 h-3.5" />
-            )}
-            {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : 'L3 GFN2-xTB 物理精修 + 福井热图'}
-          </button>
+          {isTauriRuntime() && (
+            <button
+              type="button"
+              disabled={isXtbRunning || !activeNodeId}
+              onClick={() => void triggerXtbRefine()}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-xs text-emerald-300 font-medium transition-colors"
+            >
+              {isXtbRunning ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Cpu className="w-3.5 h-3.5" />
+              )}
+              {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : 'L3 GFN2-xTB 物理精修 + 福井热图'}
+            </button>
+          )}
           <div className="grid grid-cols-3 gap-1 text-[10px]">
             <button
               type="button"

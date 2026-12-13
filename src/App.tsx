@@ -1,8 +1,9 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Cpu } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Cpu, Download } from 'lucide-react';
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
+import { isTauriRuntime } from './kernel/kernelBridge';
 import { computeSummary } from './kernel/localKernel';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { CommandPalette } from './ui/CommandPalette';
@@ -200,12 +201,25 @@ export const App: React.FC = () => {
 
         <div className="flex items-center gap-3 shrink-0">
           <span className="truncate max-w-[360px] text-slate-300">{statusMessage}</span>
-          <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-500">
-            <Cpu className="w-3 h-3" />
-            {capabilities?.xtb.available ? 'xTB✓' : 'xTB○'} ·{' '}
-            {capabilities?.obabel.available ? 'obabel✓' : 'obabel○'} ·{' '}
-            {capabilities?.onnx.discovered_models.length ?? 0} ONNX
-          </span>
+          {isTauriRuntime() ? (
+            <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-500">
+              <Cpu className="w-3 h-3" />
+              {capabilities?.xtb.available ? 'xTB✓' : 'xTB○'} ·{' '}
+              {capabilities?.obabel.available ? 'obabel✓' : 'obabel○'} ·{' '}
+              {capabilities?.onnx.discovered_models.length ?? 0} ONNX
+            </span>
+          ) : (
+            <a
+              href="https://github.com/Moscenk/Carbene/releases/latest"
+              target="_blank"
+              rel="noreferrer"
+              className="hidden sm:inline-flex items-center gap-1 text-[10px] text-sky-400 hover:underline"
+              title="当前为浏览器在线试玩版；下载桌面端可获得本地 SQLite 与 xTB/OpenBabel 支持"
+            >
+              <Download className="w-3 h-3" />
+              在线试玩版 · 下载桌面版
+            </a>
+          )}
         </div>
       </footer>
 

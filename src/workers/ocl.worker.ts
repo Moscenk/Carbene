@@ -20,7 +20,8 @@ let resourcesLoaded = false;
 async function ensureResources(): Promise<void> {
   if (resourcesLoaded) return;
   try {
-    const resp = await fetch('/ocl_resources.json');
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+    const resp = await fetch(`${base}ocl_resources.json`);
     if (resp.ok) {
       const json = await resp.json();
       Resources.register(json);

@@ -21,7 +21,7 @@ import {
   Undo2,
   Zap,
 } from 'lucide-react';
-import { openChemFile } from '../kernel/kernelBridge';
+import { isTauriRuntime, openChemFile } from '../kernel/kernelBridge';
 import { elementByNum } from '../kernel/localKernel';
 import { CarbeneLogo } from './CarbeneLogo';
 import {
@@ -89,6 +89,7 @@ export const TopToolbar: React.FC = () => {
   const [quickQuery, setQuickQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const isDesktop = isTauriRuntime();
 
   const handleQuickLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -198,15 +199,17 @@ export const TopToolbar: React.FC = () => {
               <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
               打开
             </button>
-            <button
-              type="button"
-              onClick={() => void saveCurrentProject()}
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs border border-slate-700"
-              title="保存到本地 SQLite 项目库 (.chemdoc)"
-            >
-              <Save className="w-3.5 h-3.5 text-emerald-400" />
-              保存
-            </button>
+            {isDesktop && (
+              <button
+                type="button"
+                onClick={() => void saveCurrentProject()}
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs border border-slate-700"
+                title="保存到本地 SQLite 项目库 (.chemdoc)"
+              >
+                <Save className="w-3.5 h-3.5 text-emerald-400" />
+                保存
+              </button>
+            )}
           </>
         )}
 

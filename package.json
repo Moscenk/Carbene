@@ -1,6 +1,6 @@
 {
   "name": "carbene",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "description": "A local-first, offline-capable desktop chemistry workbench built with Rust (chem-core BE-matrix engine), React/TypeScript 2D editor & labs, and real-time 3D conformers.",
   "license": "AGPL-3.0-only",
   "type": "module",
