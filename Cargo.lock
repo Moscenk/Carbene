@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "carbene"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "chem-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -540,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "chem-core-wasm"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chem-core",
  "serde",

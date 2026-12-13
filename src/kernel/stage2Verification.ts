@@ -1,12 +1,13 @@
 import { computeSummary } from './localKernel';
-import { isTauriRuntime, predictReactionOffline, runXtbRefine } from './kernelBridge';
+import { isTauriRuntime, parseMolfileV2000, predictReactionOffline, runXtbRefine } from './kernelBridge';
 import type { CanvasNode, ChemGraph } from './types';
 import type {
   SandboxNodeBlueprint,
   SandboxReactionConditions,
+  Stage2CandidateEval,
   Stage2VerificationReport,
 } from './universalReactionSandbox';
-import { graphToSmilesWorker } from '../services/oclWorkerClient';
+import { graphToSmilesWorker, smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 
 const HARTREE_TO_KJ_MOL = 2625.499639;
 
@@ -68,7 +69,6 @@ function estimateGraphStabilizationKj(graph: ChemGraph): { bondSumKj: number; is
     if (ih > 0) {
       bondSum += ih * lookupBondEnergyKj(1, a.atomic_num, 1);
     }
-    // 碱金属/碱土金属单质升华内聚能较低，而形成 M+ 离子对（溶剂化 + 晶格能）带来显著稳定化
     if ((a.atomic_num === 3 || a.atomic_num === 11 || a.atomic_num === 19) && a.formal_charge > 0) {
       positiveMetalIons += 1;
     }
@@ -77,12 +77,15 @@ function estimateGraphStabilizationKj(graph: ChemGraph): { bondSumKj: number; is
     }
   }
 
-  // 每形成一对 M+···X- 离子对（羧酸盐/酚盐/卤化钠）在溶剂化或晶格中的净热力学稳定化估算
   const ionPairs = Math.min(positiveMetalIons, negativeAnions);
   bondSum += ionPairs * 265;
 
   const summary = computeSummary(graph);
-  const isGas = summary.formula === 'H2' || summary.formula === 'CO2' || summary.formula === 'CH4' || summary.formula === 'NH3';
+  const isGas =
+    summary.formula === 'H2' ||
+    summary.formula === 'CO2' ||
+    summary.formula === 'CH4' ||
+    summary.formula === 'NH3';
   return { bondSumKj: bondSum, isGas };
 }
 
@@ -119,12 +122,10 @@ export function estimateReactionDeltaGLocal(
     if (st.isGas) gasProducts += c;
   }
 
-  // ΔH = Σ BDE(断键/反应物) - Σ BDE(成键/产物)
   const deltaHKjMol = Math.round((reactantStability - productStability) * 10) / 10;
   const gasEvolvedMoles = Math.max(0, gasProducts - gasReactants);
-  // 每放出 1 mol 气体（如 H2↑ / CO2↑）带来约 +130.7 J/(mol·K) 的平动熵增
   const deltaSKjPerK = gasEvolvedMoles * 0.1307;
-  const minusTDeltaSKjMol = Math.round((-tempK * deltaSKjPerK) * 10) / 10;
+  const minusTDeltaSKjMol = Math.round(-tempK * deltaSKjPerK * 10) / 10;
   const deltaGKjMol = Math.round((deltaHKjMol + minusTDeltaSKjMol) * 10) / 10;
 
   return {
@@ -136,6 +137,7 @@ export function estimateReactionDeltaGLocal(
 }
 
 export interface Stage2VerifyOptions {
+  mode?: 'verify' | 'fallback_predict';
   enableReactionT5: boolean;
   enableXtbThermo: boolean;
   reactionModelEnabled: boolean;
@@ -146,10 +148,55 @@ export interface Stage2VerifyOptions {
   xtbCustomPath?: string;
 }
 
+function solventToReagentSmiles(solvent: SandboxReactionConditions['solvent']): string {
+  switch (solvent) {
+    case 'water':
+      return 'O';
+    case 'protic_alcohol':
+      return 'CCO';
+    case 'liquid_nh3':
+      return 'N';
+    case 'anhydrous_thf':
+      return 'C1CCOC1';
+    case 'neat':
+    default:
+      return '';
+  }
+}
+
+async function parseSmilesToGraphSafe(smiles: string, id: string): Promise<ChemGraph | null> {
+  try {
+    const mol2d = await smilesTo2DMolfileWorker(smiles);
+    const [, graph] = await parseMolfileV2000(mol2d, id);
+    if (!graph || graph.atoms.length === 0) return null;
+    return graph;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * 二阶段校验管线：
- * 1) 桌面端已启用并安装 ReactionT5v2-forward 时，独立预测候选产物并与一阶段规则结果交叉比对；
- * 2) 桌面端 GFN2-xTB 可用时，实算反应物与产物的单点/优化电子能，计算 ΔG_rxn (kJ/mol) 热力学可行性；
+ * 顺序调用 GFN2-xTB 计算一组分子的电子能总和（顺序执行，避免 ComputeDispatcher 并发取消）。
+ */
+async function computeSequentialXtbSumHartree(
+  graphs: ChemGraph[],
+  xtbCustomPath?: string
+): Promise<number | null> {
+  let total = 0;
+  for (const g of graphs) {
+    const res = await runXtbRefine(g, xtbCustomPath);
+    if (typeof res.total_energy_hartree !== 'number') {
+      return null;
+    }
+    total += res.total_energy_hartree;
+  }
+  return total;
+}
+
+/**
+ * 二阶段校验 / AI 接管管线：
+ * 1) 桌面端已启用并安装 ReactionT5v2-forward 时，独立预测 Top-3 候选产物并与一阶段规则结果交叉比对（或在一阶段 NR 时直接接管）；
+ * 2) 桌面端 GFN2-xTB 可用时，顺序实算反应物与各候选产物的电子能，计算 ΔG_rxn (kJ/mol) 并进行热力学重排筛选；
  * 3) 若均不可用（如浏览器 Web Demo），自动透明回退到 L1 BDE + 熵变热力学估算并标明来源。
  */
 export async function runStage2ReactionVerification(
@@ -160,12 +207,28 @@ export async function runStage2ReactionVerification(
 ): Promise<Stage2VerificationReport> {
   const details: string[] = [];
   const tauri = isTauriRuntime();
+  const mode = opts.mode ?? 'verify';
+  const norm = (s: string) => s.replace(/\s+/g, '');
 
   let aiTopSmiles: string | null = null;
   let aiConfidence: number | null = null;
   let aiVerdict: 'verified' | 'diverged' | 'unavailable' = 'unavailable';
+  const aiCandidates: Stage2CandidateEval[] = [];
 
-  // --- Stage 2A: ReactionT5v2-forward 独立交叉验证 ---
+  // 预先计算反应物 GFN2-xTB 能量总和（若可用，后续多候选对比可直接复用，无需重复算反应物）
+  let reactantXtbSum: number | null = null;
+  if (opts.enableXtbThermo && tauri && opts.xtbAvailable && reactantNodes.length <= 4) {
+    try {
+      reactantXtbSum = await computeSequentialXtbSumHartree(
+        reactantNodes.map((n) => n.graph),
+        opts.xtbCustomPath
+      );
+    } catch (e) {
+      details.push(`GFN2-xTB 反应物基准能量计算异常：${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  // --- Stage 2A: ReactionT5v2-forward 独立交叉验证 / NR 兜底预测 ---
   if (opts.enableReactionT5 && tauri && opts.reactionModelEnabled && opts.reactionModelInstalled) {
     try {
       const smilesList = await Promise.all(
@@ -174,7 +237,13 @@ export async function runStage2ReactionVerification(
       const validSmiles = smilesList.filter(Boolean);
       if (validSmiles.length > 0) {
         const substrateSmi = validSmiles[0];
-        const reagentSmi = validSmiles.slice(1).join('.');
+        const condSolventSmi = solventToReagentSmiles(conditions.solvent);
+        const reagentParts = validSmiles.slice(1);
+        if (condSolventSmi && !reagentParts.includes(condSolventSmi)) {
+          reagentParts.push(condSolventSmi);
+        }
+        const reagentSmi = reagentParts.join('.');
+
         const pred = await predictReactionOffline(
           substrateSmi,
           reagentSmi,
@@ -182,16 +251,65 @@ export async function runStage2ReactionVerification(
           opts.reactionModelDir,
           opts.pythonCustomPath
         );
-        const top = pred.candidates[0];
+
+        const mainProduct = productBlueprints[0];
+        const ruleProductSmiles = mainProduct
+          ? await graphToSmilesWorker(mainProduct.graph).catch(() => '')
+          : '';
+
+        // 对 ReactionT5 返回的 Top-3 候选产物逐一进行 GFN2-xTB / L1 热力学 ΔG 评估
+        for (let idx = 0; idx < pred.candidates.length; idx++) {
+          const cand = pred.candidates[idx];
+          const isRuleMatch =
+            Boolean(ruleProductSmiles) && norm(ruleProductSmiles) === norm(cand.smiles);
+
+          let candDeltaG: number | null = null;
+          let candSource: 'GFN2-xTB' | 'L1-BDE-Est' = 'L1-BDE-Est';
+
+          const candGraph = await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
+          if (candGraph) {
+            if (reactantXtbSum !== null && opts.xtbAvailable) {
+              try {
+                const prodSum = await computeSequentialXtbSumHartree([candGraph], opts.xtbCustomPath);
+                if (prodSum !== null) {
+                  const dEKj = (prodSum - reactantXtbSum) * HARTREE_TO_KJ_MOL;
+                  candDeltaG = Math.round(dEKj * 10) / 10;
+                  candSource = 'GFN2-xTB';
+                }
+              } catch {
+                // 回退至 L1
+              }
+            }
+            if (candDeltaG === null) {
+              const est = estimateReactionDeltaGLocal(
+                reactantNodes.map((n) => ({ graph: n.graph, coeff: 1 })),
+                [{ graph: candGraph, coeff: 1 }],
+                conditions.tempK
+              );
+              candDeltaG = est.deltaGKjMol;
+              candSource = 'L1-BDE-Est';
+            }
+          }
+
+          aiCandidates.push({
+            smiles: cand.smiles,
+            score: cand.score,
+            deltaGKjMol: candDeltaG,
+            deltaGSource: candSource,
+            isRuleMatch,
+          });
+        }
+
+        const top = aiCandidates[0];
         if (top) {
           aiTopSmiles = top.smiles;
           aiConfidence = top.score;
-          const mainProduct = productBlueprints[0];
-          const ruleProductSmiles = mainProduct
-            ? await graphToSmilesWorker(mainProduct.graph).catch(() => '')
-            : '';
-          const norm = (s: string) => s.replace(/\s+/g, '');
-          if (ruleProductSmiles && norm(ruleProductSmiles) === norm(top.smiles)) {
+          if (mode === 'fallback_predict') {
+            aiVerdict = 'diverged';
+            details.push(
+              `规则引擎未命中时已由 ReactionT5v2 接管（耗时 ${pred.elapsedMs} ms）：Top-1 = ${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，ΔG ≈ ${top.deltaGKjMol ?? '—'} kJ/mol [${top.deltaGSource}]）`
+            );
+          } else if (ruleProductSmiles && norm(ruleProductSmiles) === norm(top.smiles)) {
             aiVerdict = 'verified';
             details.push(
               `ReactionT5v2 交叉校验一致：Top-1 SMILES = ${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，耗时 ${pred.elapsedMs} ms）`
@@ -199,7 +317,7 @@ export async function runStage2ReactionVerification(
           } else {
             aiVerdict = 'diverged';
             details.push(
-              `ReactionT5v2 给出不同候选主产物：${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%），建议结合条件比对副反应/竞争路径`
+              `ReactionT5v2 给出不同候选主产物：${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，ΔG ≈ ${top.deltaGKjMol ?? '—'} kJ/mol [${top.deltaGSource}]），建议结合条件比对竞争路径`
             );
           }
         }
@@ -210,65 +328,72 @@ export async function runStage2ReactionVerification(
   } else if (opts.enableReactionT5) {
     details.push(
       tauri
-        ? 'ReactionT5v2 未开启或尚未下载本地权重（可在「AI 反应预测」中按需开启以启用二阶段 AI 交叉校验）'
+        ? 'ReactionT5v2 未开启或尚未下载本地权重（可在「AI 反应预测」中一键下载并开启）'
         : '当前为浏览器预览环境，ReactionT5v2 离线大模型仅在 Tauri 桌面端运行'
     );
   }
 
-  // --- Stage 2B: GFN2-xTB 实算热力学 ΔG 筛选 ---
+  // --- Stage 2B: GFN2-xTB 实算一阶段规则产物热力学 ΔG 筛选 ---
   let deltaGKjMol: number | null = null;
   let deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' = 'L1-BDE-Est';
   let usedXtb = false;
 
-  if (opts.enableXtbThermo && tauri && opts.xtbAvailable && reactantNodes.length <= 4 && productBlueprints.length <= 4) {
-    try {
-      const rResults = await Promise.all(
-        reactantNodes.map((n) => runXtbRefine(n.graph, opts.xtbCustomPath))
-      );
-      const pResults = await Promise.all(
-        productBlueprints.map((bp) => runXtbRefine(bp.graph, opts.xtbCustomPath))
-      );
-      const rAllOk = rResults.every((r) => typeof r.total_energy_hartree === 'number');
-      const pAllOk = pResults.every((p) => typeof p.total_energy_hartree === 'number');
-      if (rAllOk && pAllOk) {
-        const sumR = rResults.reduce((acc, r) => acc + (r.total_energy_hartree ?? 0), 0);
-        const sumP = pResults.reduce((acc, p) => acc + (p.total_energy_hartree ?? 0), 0);
-        const deltaEKj = (sumP - sumR) * HARTREE_TO_KJ_MOL;
-        const gasProducts = productBlueprints.filter((bp) => {
-          const f = computeSummary(bp.graph).formula;
-          return f === 'H2' || f === 'CO2' || f === 'CH4' || f === 'NH3';
-        }).length;
-        const entropyCorrection = -conditions.tempK * gasProducts * 0.1307;
-        deltaGKjMol = Math.round((deltaEKj + entropyCorrection) * 10) / 10;
-        deltaGSource = 'GFN2-xTB';
-        usedXtb = true;
+  if (productBlueprints.length > 0) {
+    if (
+      opts.enableXtbThermo &&
+      tauri &&
+      opts.xtbAvailable &&
+      reactantXtbSum !== null &&
+      productBlueprints.length <= 4
+    ) {
+      try {
+        const sumP = await computeSequentialXtbSumHartree(
+          productBlueprints.map((bp) => bp.graph),
+          opts.xtbCustomPath
+        );
+        if (sumP !== null) {
+          const deltaEKj = (sumP - reactantXtbSum) * HARTREE_TO_KJ_MOL;
+          const gasProducts = productBlueprints.filter((bp) => {
+            const f = computeSummary(bp.graph).formula;
+            return f === 'H2' || f === 'CO2' || f === 'CH4' || f === 'NH3';
+          }).length;
+          const entropyCorrection = -conditions.tempK * gasProducts * 0.1307;
+          deltaGKjMol = Math.round((deltaEKj + entropyCorrection) * 10) / 10;
+          deltaGSource = 'GFN2-xTB';
+          usedXtb = true;
+          details.push(
+            `GFN2-xTB 热力学筛选完成（${conditions.tempK} K）：ΔE = ${deltaEKj.toFixed(1)} kJ/mol，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
+          );
+        }
+      } catch (e) {
         details.push(
-          `GFN2-xTB 热力学筛选完成（${conditions.tempK} K）：ΔE = ${deltaEKj.toFixed(1)} kJ/mol，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
+          `GFN2-xTB 热力学计算未完成，回退至 L1 估算：${e instanceof Error ? e.message : String(e)}`
         );
       }
-    } catch (e) {
-      details.push(`GFN2-xTB 热力学计算未完成，回退至 L1 估算：${e instanceof Error ? e.message : String(e)}`);
+    } else if (opts.enableXtbThermo) {
+      details.push(
+        tauri
+          ? '未检测到本地 xtb 可执行文件，已回退至 L1 键能 + 熵变估算（可在「引擎与导出」中一键安装 GFN2-xTB）'
+          : '浏览器环境使用 L1 键能 + 气体熵变快速估算 ΔG（桌面端安装 xTB 后自动切换为 GFN2-xTB 实算）'
+      );
     }
-  } else if (opts.enableXtbThermo) {
-    details.push(
-      tauri
-        ? '未检测到本地 xtb 可执行文件，已回退至 L1 键能 + 熵变热力学估算'
-        : '浏览器环境使用 L1 键能 + 气体熵变快速估算 ΔG（桌面端安装 xtb 后自动切换为 GFN2-xTB 实算）'
-    );
-  }
 
-  // --- 回退：L1 BDE + 气体熵变热力学估算 ---
-  if (!usedXtb) {
-    const est = estimateReactionDeltaGLocal(
-      reactantNodes.map((n) => ({ graph: n.graph, coeff: 1 })),
-      productBlueprints.map((bp) => ({ graph: bp.graph, coeff: 1 })),
-      conditions.tempK
-    );
-    deltaGKjMol = est.deltaGKjMol;
-    deltaGSource = 'L1-BDE-Est';
-    details.push(
-      `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
-    );
+    if (!usedXtb) {
+      const est = estimateReactionDeltaGLocal(
+        reactantNodes.map((n) => ({ graph: n.graph, coeff: 1 })),
+        productBlueprints.map((bp) => ({ graph: bp.graph, coeff: 1 })),
+        conditions.tempK
+      );
+      deltaGKjMol = est.deltaGKjMol;
+      deltaGSource = 'L1-BDE-Est';
+      details.push(
+        `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
+      );
+    }
+  } else if (aiCandidates.length > 0 && aiCandidates[0].deltaGKjMol !== null) {
+    deltaGKjMol = aiCandidates[0].deltaGKjMol;
+    deltaGSource = aiCandidates[0].deltaGSource;
+    usedXtb = deltaGSource === 'GFN2-xTB';
   }
 
   const thermoVerdictText =
@@ -290,16 +415,24 @@ export async function runStage2ReactionVerification(
           : 'local_thermo_est';
 
   const status: Stage2VerificationReport['status'] =
-    aiVerdict === 'diverged' || (deltaGKjMol !== null && deltaGKjMol > 15)
-      ? 'diverged'
-      : 'verified';
+    mode === 'fallback_predict'
+      ? aiTopSmiles
+        ? 'verified'
+        : 'unavailable'
+      : aiVerdict === 'diverged' || (deltaGKjMol !== null && deltaGKjMol > 15)
+        ? 'diverged'
+        : 'verified';
 
   const summary =
-    aiVerdict === 'diverged'
-      ? `二阶段交叉校验发现分歧：ReactionT5 建议 ${aiTopSmiles}；${thermoVerdictText}`
-      : aiVerdict === 'verified'
-        ? `二阶段校验通过（ReactionT5 一致 + ${thermoVerdictText}）`
-        : `二阶段热力学校验：${thermoVerdictText}`;
+    mode === 'fallback_predict'
+      ? aiTopSmiles
+        ? `ReactionT5 + ${deltaGSource} 接管预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
+        : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 权重'
+      : aiVerdict === 'diverged'
+        ? `二阶段交叉校验发现分歧：ReactionT5 建议 ${aiTopSmiles}；${thermoVerdictText}`
+        : aiVerdict === 'verified'
+          ? `二阶段校验通过（ReactionT5 一致 + ${thermoVerdictText}）`
+          : `二阶段热力学校验：${thermoVerdictText}`;
 
   return {
     engine,
@@ -308,6 +441,7 @@ export async function runStage2ReactionVerification(
     deltaGSource,
     aiTopSmiles,
     aiConfidence,
+    aiCandidates: aiCandidates.length > 0 ? aiCandidates : undefined,
     summary,
     details,
   };

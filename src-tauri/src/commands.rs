@@ -28,7 +28,7 @@ use crate::sidecar_iupac::{
 };
 use crate::sidecar_xtb::{
     check_orca_status, check_xtb_status, run_orca_calculation, run_xtb_calculation,
-    run_xtb_freq_and_cube, OrcaEngineStatus, QuantumCubeFreqResult, XtbEngineStatus, XtbResult,
+    download_xtb_binary, run_xtb_freq_and_cube, OrcaEngineStatus, QuantumCubeFreqResult, XtbEngineStatus, XtbResult,
 };
 use crate::storage::{
     copy_png_bytes_to_clipboard, copy_text_to_os_clipboard,
@@ -135,6 +135,14 @@ pub fn parse_molfile_v2000(content: String, id: String) -> Result<(String, ChemG
 #[tauri::command]
 pub fn parse_sdf_batch(content: String) -> Vec<SdfBatchRow> {
     parse_multi_sdf(&content)
+}
+
+#[tauri::command]
+pub async fn download_xtb_binary_cmd(
+    app: AppHandle,
+    mirror_prefix: Option<String>,
+) -> Result<crate::sidecar_xtb::XtbEngineStatus, String> {
+    download_xtb_binary(&app, mirror_prefix.as_deref()).await
 }
 
 #[tauri::command]

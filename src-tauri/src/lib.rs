@@ -52,6 +52,7 @@ pub fn run() {
             commands::export_graph_chemfig,
             commands::parse_molfile_v2000,
             commands::parse_sdf_batch,
+            commands::download_xtb_binary_cmd,
             commands::run_xtb_refine,
             commands::cancel_l3_compute,
             commands::obabel_convert,

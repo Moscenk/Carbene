@@ -67,6 +67,8 @@ export const ExportEnginesModal: React.FC = () => {
   const setXtbCustomPath = useWorkspaceStore((s) => s.setXtbCustomPath);
   const setObabelCustomPath = useWorkspaceStore((s) => s.setObabelCustomPath);
   const refreshCapabilities = useWorkspaceStore((s) => s.refreshCapabilities);
+  const downloadXtbEngine = useWorkspaceStore((s) => s.downloadXtbEngine);
+  const isDownloadingXtb = useWorkspaceStore((s) => s.isDownloadingXtb);
   const portableInfo = useWorkspaceStore((s) => s.portableInfo);
   const activatePortableMode = useWorkspaceStore((s) => s.activatePortableMode);
   const exportAppConfig = useWorkspaceStore((s) => s.exportAppConfig);
@@ -80,6 +82,7 @@ export const ExportEnginesModal: React.FC = () => {
   const [svgPreview, setSvgPreview] = useState('');
   const [chemfig, setChemfig] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [xtbMirror, setXtbMirror] = useState('');
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
@@ -437,6 +440,30 @@ export const ExportEnginesModal: React.FC = () => {
                   placeholder="可选：手动指定本机 xtb.exe 路径（留空则自动搜索随包 binaries/ 与 PATH）"
                   className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 />
+                {isDesktop && !capabilities?.xtb.available && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={xtbMirror}
+                      onChange={(e) => setXtbMirror(e.target.value)}
+                      placeholder="可选 GitHub 镜像前缀（如 https://ghfast.top，留空直连）"
+                      className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isDownloadingXtb}
+                      onClick={() => {
+                        setNotice(null);
+                        void downloadXtbEngine(xtbMirror.trim() || undefined)
+                          .then(() => setNotice('GFN2-xTB 已下载并安装到 data/binaries/xtb/'))
+                          .catch((err) => setNotice(err instanceof Error ? err.message : String(err)));
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    >
+                      {isDownloadingXtb ? '正在下载解压 xTB…' : '一键下载安装 GFN2-xTB (v6.7.1)'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">

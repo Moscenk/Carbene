@@ -1,3 +1,4 @@
+import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
 import { analyzeGraphLocal, computeSummary } from './localKernel';
 import { analyzeReactionEdge } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
@@ -561,6 +562,14 @@ export interface CompetingPathwayNote {
   sideProducts: string;
 }
 
+export interface Stage2CandidateEval {
+  smiles: string;
+  score: number;
+  deltaGKjMol: number | null;
+  deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est';
+  isRuleMatch?: boolean;
+}
+
 export interface Stage2VerificationReport {
   engine: 'reactiont5' | 'xtb_delta_g' | 'hybrid' | 'local_thermo_est';
   status: 'verified' | 'diverged' | 'unavailable' | 'skipped';
@@ -568,6 +577,7 @@ export interface Stage2VerificationReport {
   deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est';
   aiTopSmiles?: string | null;
   aiConfidence?: number | null;
+  aiCandidates?: Stage2CandidateEval[];
   summary: string;
   details: string[];
 }
@@ -776,6 +786,104 @@ export function deduceUniverseSandboxReaction(
   // 1. 氯仿 + 强碱 HO- -> [Cl3C-] -> :CCl2 + Cl- + H2O（严格按分子式校验）
   const chcl3 = findByFormula(['CHCl3']);
   const oh = findByFormula(['HO', 'HNaO', 'HKO', 'HLiO']);
+  // 10b. Reimer–Tiemann 反应精确条件分支（苯酚 + 氯仿 CHCl₃）
+  const phenolNode = findByFormula(['C6H6O']);
+  const chloroformNode = findByFormula(['CHCl3']);
+  if (phenolNode && chloroformNode) {
+    const strongBaseNode =
+      oh ||
+      findByFormula(['HNaO', 'HKO', 'NaOH', 'KOH']) ||
+      sigs.find((x) => /naoh|koh|氢氧化钠|氢氧化钾/i.test(x.sig))?.node;
+
+    if (!strongBaseNode) {
+      return {
+        matched: false,
+        title: '无自发反应：苯酚与氯仿仅互溶（缺少强碱）',
+        summary:
+          '苯酚与氯仿（CHCl₃）直接混合不发生 Sₙ2 取代（CHCl₃ 多氯位阻大且不走 Sₙ2），氯仿仅作有机溶剂溶解苯酚。若需触发经典的 Reimer–Tiemann 反应生成水杨醛，请加入强碱（如 HO⁻ / NaOH / KOH）并在水相加热至 65–70 °C，先使 CHCl₃ 经 α-消除生成二氯卡宾 (:CCl₂)。',
+        conditionsUsed: cond,
+        newNodes: [],
+        newEdges: [],
+      };
+    }
+
+    // 有强碱存在 -> 真实 Reimer–Tiemann 反应生成水杨醛 (2-羟基苯甲醛, C7H6O2) + Cl⁻ + H₂O
+    const salicylaldehyde = buildPresetGraph(
+      'sb-salicylaldehyde',
+      [
+        { id: 1, z: 6, x: 260, y: 140, implicit_h: 0 },
+        { id: 2, z: 6, x: 300, y: 163, implicit_h: 0 },
+        { id: 3, z: 6, x: 300, y: 209, implicit_h: 1 },
+        { id: 4, z: 6, x: 260, y: 232, implicit_h: 1 },
+        { id: 5, z: 6, x: 220, y: 209, implicit_h: 1 },
+        { id: 6, z: 6, x: 220, y: 163, implicit_h: 1 },
+        { id: 7, z: 8, x: 260, y: 94, implicit_h: 1, lone_pairs: 2 },
+        { id: 8, z: 6, x: 340, y: 140, implicit_h: 1 },
+        { id: 9, z: 8, x: 340, y: 94, implicit_h: 0, lone_pairs: 2 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 },
+        { id: 6, from: 6, to: 1, order: 1 },
+        { id: 7, from: 1, to: 7, order: 1 },
+        { id: 8, from: 2, to: 8, order: 1 },
+        { id: 9, from: 8, to: 9, order: 2 },
+      ],
+      true
+    );
+    const clIon = buildPresetGraph('sb-rt-cl', [{ id: 1, z: 17, x: 260, y: 190, formal_charge: -1, lone_pairs: 4 }], [], true);
+    const h2oP = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_h2o')!;
+    return {
+      matched: true,
+      title: 'Reimer–Tiemann 邻位甲酰化反应（苯酚 + CHCl₃ + 强碱 → 水杨醛）',
+      summary:
+        '强碱先使 CHCl₃ 经 α-消除生成亲电单线态二氯卡宾 (:CCl₂)，随后进攻酚氧负离子的邻位并经水相水解、酸化得主产物水杨醛（2-羟基苯甲醛）。',
+      conditionsUsed: cond,
+      competingPathways: [
+        {
+          label: '对位甲酰化副产物（对羟基苯甲醛）',
+          severity: 'info',
+          estimatedShare: '10–15%',
+          mechanism: '二氯卡宾 (:CCl₂) 进攻酚氧负离子对位碳',
+          sideProducts: '4-羟基苯甲醛 (C₇H₆O₂)',
+        },
+      ],
+      newNodes: [
+        {
+          tempKey: 'prod_salicylaldehyde',
+          title: '水杨醛 (2-羟基苯甲醛, C7H6O2)',
+          notes: 'Reimer–Tiemann 主产物（分子内氢键稳定邻位）',
+          graph: salicylaldehyde,
+        },
+        {
+          tempKey: 'prod_rt_cl',
+          title: '氯离子 (Cl⁻ / NaCl)',
+          notes: '三当量 Cl⁻ 离去副产物',
+          graph: clIon,
+        },
+        {
+          tempKey: 'prod_rt_h2o',
+          title: '水 (H₂O)',
+          notes: '酸碱中和及水解副产物',
+          graph: buildPresetGraph('sb-rt-h2o', h2oP.atoms, h2oP.bonds, true),
+        },
+      ],
+      newEdges: [
+        {
+          reactantRefs: [`existing:${phenolNode.id}`, `existing:${chloroformNode.id}`, `existing:${strongBaseNode.id}`],
+          productRefs: ['new:prod_salicylaldehyde', 'new:prod_rt_cl', 'new:prod_rt_h2o'],
+          reagentsText: '1) 强碱水溶液, 65–70 °C (:CCl₂); 2) H₃O⁺',
+          stepLabel: 'Reimer–Tiemann 反应',
+          yieldPercent: 62,
+          arrowKind: 'forward',
+        },
+      ],
+    };
+  }
+
   if (chcl3 && oh) {
     const interGraph = buildPresetGraph(
       'sb-cl3c',
@@ -1640,7 +1748,13 @@ export function deduceUniverseSandboxReaction(
     };
   }
 
-  // 11. 通用有机底物 + 试剂自动桥接（调用现有 189+ 反应机理知识库与真实拓扑图变换！）
+  // 10c. 真实双分子拓扑图融合引擎（酰氯胺解/酯化、醛酮亚胺缩合、单卤代烷 N-烷基化、pKa 驱动酸碱质子转移）
+  if (selectedNodes.length === 2) {
+    const fused = tryBimolecularGraphCoupling(selectedNodes[0], selectedNodes[1]);
+    if (fused) return fused;
+  }
+
+  // 11. 通用有机底物 + 试剂自动桥接（调用现有 189+ 反应机理知识库，并强制通过碳骨架守恒门禁！）
   const primary = selectedNodes[0];
   const reagentStr = selectedNodes.slice(1).map((n) => n.title).join(' + ');
   const kbSolvent =
@@ -1655,7 +1769,7 @@ export function deduceUniverseSandboxReaction(
     energyMode: 'thermal',
   });
   const top = analysis.matches[0];
-  if (top?.productGraph) {
+  if (top?.productGraph && passesCarbonConservationGate(selectedNodes, top.productGraph)) {
     const competingPathways: CompetingPathwayNote[] = analysis.matches.slice(1, 3).map((m) => ({
       label: m.entry.nameZh,
       severity: m.branchingPercent >= 25 ? 'warning' : 'info',

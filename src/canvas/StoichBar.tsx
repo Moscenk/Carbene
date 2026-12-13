@@ -155,8 +155,8 @@ export const StoichBar: React.FC = () => {
                       </span>
                       <input
                         type="number"
-                        step="1"
-                        min="0.1"
+                        step="any"
+                        min="0.01"
                         value={r.coeff}
                         title="化学计量系数"
                         onChange={(e) => {
@@ -196,7 +196,7 @@ export const StoichBar: React.FC = () => {
                         <label className="inline-flex items-center gap-0.5 text-amber-300">
                           <input
                             type="number"
-                            step="0.5"
+                            step="any"
                             min="0.01"
                             value={r.mass_g ?? 1}
                             onChange={(e) => {
@@ -280,8 +280,8 @@ export const StoichBar: React.FC = () => {
                       </span>
                       <input
                         type="number"
-                        step="1"
-                        min="0.1"
+                        step="any"
+                        min="0.01"
                         value={p.coeff}
                         title="产物化学计量系数"
                         onChange={(e) => {

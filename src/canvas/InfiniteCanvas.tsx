@@ -124,6 +124,7 @@ export const InfiniteCanvas: React.FC = () => {
   const lastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
   const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
   const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
+  const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
   const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
   const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
@@ -1388,8 +1389,8 @@ export const InfiniteCanvas: React.FC = () => {
             <input
               autoFocus
               type="number"
-              step="0.5"
-              min="0.1"
+              step="any"
+              min="0.01"
               value={editingStoichBadge.coeff}
               onChange={(e) =>
                 setEditingStoichBadge({ ...editingStoichBadge, coeff: e.target.value })
@@ -1618,28 +1619,78 @@ export const InfiniteCanvas: React.FC = () => {
                       <li key={i}>{d}</li>
                     ))}
                   </ul>
-                  <div className="flex items-center gap-2 pt-1">
-                    {lastSandboxReport.stage2Report.aiTopSmiles && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void materializePredictedProduct(
-                            lastSandboxReport.stage2Report!.aiTopSmiles!,
-                            'ReactionT5 二阶段候选',
-                            lastSandboxReport.stage2Report!.aiConfidence ?? 0.5
-                          )
-                        }
-                        className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[10px]"
-                      >
-                        落盘 AI 候选产物
-                      </button>
+                  {lastSandboxReport.stage2Report.aiCandidates &&
+                    lastSandboxReport.stage2Report.aiCandidates.length > 0 && (
+                      <div className="space-y-1 pt-1">
+                        {lastSandboxReport.stage2Report.aiCandidates.map((cand, idx) => (
+                          <div
+                            key={`${cand.smiles}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[10px]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="font-mono text-slate-200 truncate">
+                                #{idx + 1} {cand.smiles}
+                                {cand.isRuleMatch && (
+                                  <span className="ml-1.5 text-emerald-400">[与规则一致]</span>
+                                )}
+                              </div>
+                              <div className="text-slate-400">
+                                置信 {(cand.score * 100).toFixed(1)}%
+                                {cand.deltaGKjMol !== null && (
+                                  <span className="ml-2 font-mono text-sky-300">
+                                    ΔG ≈ {cand.deltaGKjMol > 0 ? '+' : ''}
+                                    {cand.deltaGKjMol} kJ/mol ({cand.deltaGSource})
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void materializePredictedProduct(
+                                  cand.smiles,
+                                  `ReactionT5 + ${cand.deltaGSource}`,
+                                  cand.score
+                                )
+                              }
+                              className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300"
+                            >
+                              落盘
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     )}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {!lastSandboxReport.stage2Report.aiCandidates?.length &&
+                      lastSandboxReport.stage2Report.aiTopSmiles && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void materializePredictedProduct(
+                              lastSandboxReport.stage2Report!.aiTopSmiles!,
+                              'ReactionT5 二阶段候选',
+                              lastSandboxReport.stage2Report!.aiConfidence ?? 0.5
+                            )
+                          }
+                          className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[10px]"
+                        >
+                          落盘 AI 候选产物
+                        </button>
+                      )}
                     <button
                       type="button"
                       onClick={() => setShowPredictModal(true)}
                       className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]"
                     >
                       配置 ReactionT5
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowExportModal(true)}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]"
+                    >
+                      配置 / 安装 xTB
                     </button>
                   </div>
                 </>

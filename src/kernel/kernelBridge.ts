@@ -60,7 +60,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.6.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.3.0',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -189,6 +189,17 @@ export async function evaluate18eRule(
     return evaluate18eRuleWasm(graph, metalAtomId);
   }
   return null;
+}
+
+export async function downloadXtbBinary(
+  mirrorPrefix?: string
+): Promise<EngineCapabilities['xtb']> {
+  if (!isTauriRuntime()) {
+    throw new Error('GFN2-xTB 仅支持在 Tauri 桌面端下载与运行');
+  }
+  return invoke<EngineCapabilities['xtb']>('download_xtb_binary_cmd', {
+    mirrorPrefix: mirrorPrefix || null,
+  });
 }
 
 export async function runXtbRefine(

@@ -818,3 +818,173 @@ pub async fn run_orca_calculation(
         summary: format!("ORCA ({header}) 优化、频率与 Cube 计算完成"),
     })
 }
+
+/// 一键从官方 GitHub Releases (grimme-lab/xtb v6.7.1) 下载并解压 GFN2-xTB 至本地 data/binaries/xtb/
+pub async fn download_xtb_binary(
+    app: &AppHandle,
+    mirror_prefix: Option<&str>,
+) -> Result<XtbEngineStatus, String> {
+    let (data_root, _) = resolve_data_root(app)?;
+    let target_dir = data_root.join("binaries").join("xtb");
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|e| format!("创建 xtb 目标目录失败: {e}"))?;
+
+    let (asset_name, is_zip) = if cfg!(target_os = "windows") {
+        ("xtb-6.7.1-windows-x86_64.zip", true)
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            ("xtb-6.7.1-macos-arm64.tar.xz", false)
+        } else {
+            ("xtb-6.7.1-macos-x86_64.tar.xz", false)
+        }
+    } else {
+        ("xtb-6.7.1-linux-x86_64.tar.xz", false)
+    };
+
+    let base_url = format!(
+        "https://github.com/grimme-lab/xtb/releases/download/v6.7.1/{asset_name}"
+    );
+    let download_url = match mirror_prefix.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(prefix) => format!("{}/{}", prefix.trim_end_matches('/'), base_url),
+        None => base_url,
+    };
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(300))
+        .user_agent("Carbene-Desktop/0.6.0")
+        .build()
+        .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+
+    let resp = client
+        .get(&download_url)
+        .send()
+        .await
+        .map_err(|e| format!("请求 xTB 发行包失败 ({download_url}): {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!(
+            "下载 xTB 失败，HTTP 状态码 {}（可尝试填写 GitHub 镜像前缀，如 https://ghfast.top）",
+            resp.status()
+        ));
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("读取 xTB 压缩包数据失败: {e}"))?;
+
+    let archive_path = target_dir.join(asset_name);
+    std::fs::write(&archive_path, &bytes)
+        .map_err(|e| format!("写入 xTB 压缩包失败: {e}"))?;
+
+    // 解压到 data/binaries/xtb（strip-components=1 去除顶层版本号目录）
+    let extract_res = if is_zip {
+        #[cfg(target_os = "windows")]
+        {
+            let mut cmd = Command::new("powershell");
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            cmd.args([
+                "-NoProfile",
+                "-Command",
+                &format!(
+                    "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                    archive_path.to_string_lossy().replace('\'', "''"),
+                    target_dir.to_string_lossy().replace('\'', "''")
+                ),
+            ])
+            .output()
+            .await
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Command::new("unzip")
+                .args([
+                    "-o",
+                    &archive_path.to_string_lossy(),
+                    "-d",
+                    &target_dir.to_string_lossy(),
+                ])
+                .output()
+                .await
+        }
+    } else {
+        Command::new("tar")
+            .args([
+                "-xf",
+                &archive_path.to_string_lossy(),
+                "-C",
+                &target_dir.to_string_lossy(),
+                "--strip-components=1",
+            ])
+            .output()
+            .await
+    };
+
+    let _ = std::fs::remove_file(&archive_path);
+
+    let out = extract_res.map_err(|e| format!("解压 xTB 压缩包失败: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "解压 xTB 失败: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+
+    // 若 zip 解压出了嵌套目录（如 xtb-dist/bin/xtb.exe），自动提升一层或确保 resolve_xtb_binary 可找到
+    if let Ok(entries) = std::fs::read_dir(&target_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() && p.join("bin").is_dir() && p.file_name().and_then(|n| n.to_str()) != Some("bin") {
+                let src_bin = p.join("bin");
+                let dst_bin = target_dir.join("bin");
+                let _ = std::fs::create_dir_all(&dst_bin);
+                if let Ok(files) = std::fs::read_dir(&src_bin) {
+                    for f in files.flatten() {
+                        let fp = f.path();
+                        if let Some(name) = fp.file_name() {
+                            let _ = std::fs::copy(&fp, dst_bin.join(name));
+                        }
+                    }
+                }
+                let src_share = p.join("share");
+                if src_share.is_dir() {
+                    let dst_share = target_dir.join("share");
+                    let _ = std::fs::create_dir_all(&dst_share);
+                    if let Ok(s_entries) = std::fs::read_dir(&src_share) {
+                        for se in s_entries.flatten() {
+                            let sp = se.path();
+                            if sp.is_dir() {
+                                if let Some(sname) = sp.file_name() {
+                                    let sub_dst = dst_share.join(sname);
+                                    let _ = std::fs::create_dir_all(&sub_dst);
+                                    if let Ok(sf) = std::fs::read_dir(&sp) {
+                                        for item in sf.flatten() {
+                                            if let Some(iname) = item.path().file_name() {
+                                                let _ = std::fs::copy(item.path(), sub_dst.join(iname));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let bin_path = target_dir.join("bin").join("xtb");
+        if bin_path.exists() {
+            if let Ok(meta) = std::fs::metadata(&bin_path) {
+                let mut perms = meta.permissions();
+                perms.set_mode(0o755);
+                let _ = std::fs::set_permissions(&bin_path, perms);
+            }
+        }
+    }
+
+    Ok(check_xtb_status(app, None))
+}

@@ -1963,6 +1963,184 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+
+  // ===== 回归测试 #40：杜绝苯酚+氯仿误走 SN2 丢苯环 + Reimer-Tiemann 条件分支 + 双分子真实骨架融合 + pKa酸碱质子转移 =====
+  try {
+    const phenolNode = {
+      id: 't-phenol',
+      title: '苯酚',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph(
+        't-phenol',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 0 },
+          { id: 2, z: 6, x: 40, y: 23, implicit_h: 1 },
+          { id: 3, z: 6, x: 40, y: 69, implicit_h: 1 },
+          { id: 4, z: 6, x: 0, y: 92, implicit_h: 1 },
+          { id: 5, z: 6, x: -40, y: 69, implicit_h: 1 },
+          { id: 6, z: 6, x: -40, y: 23, implicit_h: 1 },
+          { id: 7, z: 8, x: 0, y: -46, implicit_h: 1 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 2, to: 3, order: 1 },
+          { id: 3, from: 3, to: 4, order: 2 },
+          { id: 4, from: 4, to: 5, order: 1 },
+          { id: 5, from: 5, to: 6, order: 2 },
+          { id: 6, from: 6, to: 1, order: 1 },
+          { id: 7, from: 1, to: 7, order: 1 },
+        ],
+        true
+      ),
+    };
+    const chcl3P = QUICK_SUBSTANCE_PRESETS.find((x) => x.id === 'org_chcl3')!;
+    const chcl3Node = {
+      id: 't-chcl3',
+      title: '氯仿 (CHCl₃)',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph('t-chcl3', chcl3P.atoms, chcl3P.bonds, Boolean(chcl3P.explicitH)),
+    };
+    const ohP = QUICK_SUBSTANCE_PRESETS.find((x) => x.id === 'inorg_oh')!;
+    const ohNode = {
+      id: 't-oh',
+      title: '氢氧根 (HO⁻)',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph('t-oh', ohP.atoms, ohP.bonds, Boolean(ohP.explicitH)),
+    };
+
+    // 1) 无强碱：苯酚 + 氯仿绝不能误判 SN2 产出 CH2Cl2O，必须返回无自发反应并提示 Reimer-Tiemann 需强碱
+    const nrRes = deduceUniverseSandboxReaction([phenolNode, chcl3Node]);
+    if (nrRes.matched || !nrRes.summary.includes('Reimer')) {
+      throw new Error(`Phenol + CHCl3 without base should be NR, got matched=${nrRes.matched}, title=${nrRes.title}`);
+    }
+
+    // 2) 加强碱 HO⁻：苯酚 + 氯仿 + HO⁻ -> 水杨醛 (C7H6O2)
+    const rtRes = deduceUniverseSandboxReaction([phenolNode, chcl3Node, ohNode]);
+    const rtMain = rtRes.newNodes[0];
+    if (!rtRes.matched || !rtMain || computeSummary(rtMain.graph).formula !== 'C7H6O2') {
+      throw new Error(`Reimer-Tiemann failed: matched=${rtRes.matched}, prod=${rtMain ? computeSummary(rtMain.graph).formula : 'none'}`);
+    }
+
+    // 3) 真实双分子骨架融合：乙酰氯 (C2H3ClO) + 苯胺 (C6H7N) -> 乙酰苯胺 (C8H9NO) + HCl（完整保留 8 个碳）
+    const acClNode = {
+      id: 't-accl',
+      title: '乙酰氯',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph(
+        't-accl',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+          { id: 2, z: 6, x: 46, y: 0, implicit_h: 0 },
+          { id: 3, z: 8, x: 46, y: -46, implicit_h: 0 },
+          { id: 4, z: 17, x: 92, y: 0, implicit_h: 0 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 1 },
+          { id: 2, from: 2, to: 3, order: 2 },
+          { id: 3, from: 2, to: 4, order: 1 },
+        ],
+        true
+      ),
+    };
+    const anilineNode = {
+      id: 't-aniline',
+      title: '苯胺',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph(
+        't-aniline',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 0 },
+          { id: 2, z: 6, x: 40, y: 23, implicit_h: 1 },
+          { id: 3, z: 6, x: 40, y: 69, implicit_h: 1 },
+          { id: 4, z: 6, x: 0, y: 92, implicit_h: 1 },
+          { id: 5, z: 6, x: -40, y: 69, implicit_h: 1 },
+          { id: 6, z: 6, x: -40, y: 23, implicit_h: 1 },
+          { id: 7, z: 7, x: 0, y: -46, implicit_h: 2 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 2, to: 3, order: 1 },
+          { id: 3, from: 3, to: 4, order: 2 },
+          { id: 4, from: 4, to: 5, order: 1 },
+          { id: 5, from: 5, to: 6, order: 2 },
+          { id: 6, from: 6, to: 1, order: 1 },
+          { id: 7, from: 1, to: 7, order: 1 },
+        ],
+        true
+      ),
+    };
+    const amideRes = deduceUniverseSandboxReaction([acClNode, anilineNode]);
+    if (!amideRes.matched || computeSummary(amideRes.newNodes[0].graph).formula !== 'C8H9NO') {
+      throw new Error(`Bimolecular amide fusion failed: ${amideRes.newNodes[0] ? computeSummary(amideRes.newNodes[0].graph).formula : 'none'}`);
+    }
+
+    // 4) pKa 驱动普适 Brønsted 酸碱质子转移：乙酸 + 甲胺 -> 乙酸根 (C2H3O2⁻) + 甲铵阳离子 (CH6N⁺)
+    const acohNode = {
+      id: 't-acoh',
+      title: '乙酸',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph(
+        't-acoh',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+          { id: 2, z: 6, x: 46, y: 0, implicit_h: 0 },
+          { id: 3, z: 8, x: 46, y: -46, implicit_h: 0 },
+          { id: 4, z: 8, x: 92, y: 0, implicit_h: 1 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 1 },
+          { id: 2, from: 2, to: 3, order: 2 },
+          { id: 3, from: 2, to: 4, order: 1 },
+        ],
+        true
+      ),
+    };
+    const meNH2Node = {
+      id: 't-menh2',
+      title: '甲胺',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph(
+        't-menh2',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+          { id: 2, z: 7, x: 46, y: 0, implicit_h: 2 },
+        ],
+        [{ id: 1, from: 1, to: 2, order: 1 }],
+        true
+      ),
+    };
+    const abRes = deduceUniverseSandboxReaction([acohNode, meNH2Node]);
+    if (!abRes.matched || !abRes.title.includes('质子转移')) {
+      throw new Error(`pKa-driven Brønsted acid-base transfer failed: ${abRes.title}`);
+    }
+
+    results.push({
+      name: '回归测试 #40：苯酚+氯仿(无碱NR/强碱Reimer-Tiemann→水杨醛) + 双分子骨架融合(乙酰苯胺C8H9NO) + pKa酸碱质子转移',
+      ok: true,
+      detail: 'PhOH+CHCl3=NR | +HO⁻→水杨醛(C7H6O2) | AcCl+PhNH2→C8H9NO+HCl | AcOH+MeNH2→pKa质子转移',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #40：苯酚+氯仿(无碱NR/强碱Reimer-Tiemann→水杨醛) + 双分子骨架融合(乙酰苯胺C8H9NO) + pKa酸碱质子转移',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE v0.5.0+ ARCHITECTURE REFACTOR TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

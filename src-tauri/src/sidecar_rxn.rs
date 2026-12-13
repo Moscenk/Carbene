@@ -5,6 +5,9 @@ use tokio::process::Command;
 
 use crate::storage::resolve_data_root;
 
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 pub const DEFAULT_MODEL_ID: &str = "sagawa/ReactionT5v2-forward";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,6 +161,8 @@ pub async fn download_reaction_model(
         .map_err(|e| format!("创建模型目录失败: {e}"))?;
 
     let mut cmd = Command::new(&python);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
     cmd.arg(&script)
         .arg("--download")
         .arg("--model-id")
@@ -210,7 +215,10 @@ pub async fn predict_reaction_offline(
         .ok_or_else(|| "未找到 scripts/rxn_sidecar.py".to_string())?;
 
     let start = std::time::Instant::now();
-    let out = Command::new(&python)
+    let mut cmd = Command::new(&python);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd
         .arg(&script)
         .arg("--predict")
         .arg("--model-dir")

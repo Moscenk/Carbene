@@ -41,6 +41,7 @@ import {
   parseSdfBatch,
   recomputeCanvasDag,
   downloadReactionModel,
+  downloadXtbBinary,
   enablePortableMode as invokeEnablePortableMode,
   getPortableInfo,
   getReactionModelStatus,
@@ -672,6 +673,7 @@ export interface WorkspaceState {
   pythonCustomPath: string;
   reactionModelStatus: ReactionModelStatus | null;
   isDownloadingModel: boolean;
+  isDownloadingXtb: boolean;
   isPredictingReaction: boolean;
   lastReactionPrediction: ReactionPredictionResult | null;
   themeId: string;
@@ -710,6 +712,7 @@ export interface WorkspaceState {
 
   // Actions
   refreshCapabilities: () => Promise<void>;
+  downloadXtbEngine: (mirrorPrefix?: string) => Promise<void>;
   setXtbCustomPath: (p: string) => void;
   setObabelCustomPath: (p: string) => void;
   setAiConfig: (cfg: PersistedAiConfig) => void;
@@ -919,6 +922,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   pythonCustomPath: '',
   reactionModelStatus: null,
   isDownloadingModel: false,
+  isDownloadingXtb: false,
   isPredictingReaction: false,
   lastReactionPrediction: null,
   themeId: initialThemePersisted.themeId,
@@ -949,6 +953,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { xtbCustomPath, obabelCustomPath } = get();
     const caps = await getEngineCapabilities(xtbCustomPath, obabelCustomPath);
     set({ capabilities: caps });
+  },
+
+  downloadXtbEngine: async (mirrorPrefix) => {
+    set({
+      isDownloadingXtb: true,
+      statusMessage: '正在从 GitHub Releases 下载并解压 GFN2-xTB (v6.7.1)…',
+    });
+    try {
+      const xtbStatus = await downloadXtbBinary(mirrorPrefix);
+      const { xtbCustomPath, obabelCustomPath } = get();
+      const caps = await getEngineCapabilities(xtbCustomPath, obabelCustomPath);
+      set({
+        capabilities: caps,
+        isDownloadingXtb: false,
+        statusMessage: xtbStatus.available
+          ? `GFN2-xTB 已安装就绪（${xtbStatus.binary_path ?? 'binaries/xtb'}）`
+          : xtbStatus.message,
+      });
+    } catch (e) {
+      set({
+        isDownloadingXtb: false,
+        statusMessage: e instanceof Error ? e.message : '下载安装 GFN2-xTB 失败',
+      });
+      throw e;
+    }
   },
 
   setXtbCustomPath: (p) => { set({ xtbCustomPath: p }); void get().persistCurrentConfig(); },
@@ -1290,6 +1319,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       .filter((n): n is CanvasNode => Boolean(n));
     const res = deduceUniverseSandboxReaction(selectedNodes, mergedCond);
     if (!res.matched || res.newNodes.length === 0) {
+      const canFallbackStage2 = mergedCond.enableStage2Verify !== false && selectedNodes.length > 0;
+      const curState = get();
       set({
         statusMessage: res.safetyWarning ? `⚠️ ${res.safetyWarning}` : res.summary,
         lastSandboxReport: {
@@ -1298,9 +1329,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           safetyWarning: res.safetyWarning,
           conditionsUsed: res.conditionsUsed ?? mergedCond,
           competingPathways: res.competingPathways,
-          isStage2Running: false,
+          isStage2Running: canFallbackStage2,
         },
       });
+      if (canFallbackStage2) {
+        void runStage2ReactionVerification(selectedNodes, [], mergedCond, {
+          mode: 'fallback_predict',
+          enableReactionT5: true,
+          enableXtbThermo: true,
+          reactionModelEnabled: curState.reactionModelEnabled,
+          reactionModelInstalled: Boolean(curState.reactionModelStatus?.installed),
+          reactionModelDir: curState.reactionModelDir || undefined,
+          pythonCustomPath: curState.pythonCustomPath || undefined,
+          xtbAvailable: Boolean(curState.capabilities?.xtb?.available),
+          xtbCustomPath: curState.xtbCustomPath || undefined,
+        }).then((stage2Report) => {
+          set((s) => ({
+            lastSandboxReport: s.lastSandboxReport
+              ? { ...s.lastSandboxReport, stage2Report, isStage2Running: false }
+              : null,
+          }));
+        }).catch(() => {
+          set((s) => ({
+            lastSandboxReport: s.lastSandboxReport
+              ? { ...s.lastSandboxReport, isStage2Running: false }
+              : null,
+          }));
+        });
+      }
       return {
         matched: false,
         title: res.title,
@@ -2457,7 +2513,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { reactionModelDir, pythonCustomPath } = get();
     try {
       const st = await getReactionModelStatus(reactionModelDir, pythonCustomPath);
-      set({ reactionModelStatus: st });
+      set((s) => ({
+        reactionModelStatus: st,
+        reactionModelEnabled: st.installed ? true : s.reactionModelEnabled,
+      }));
     } catch {
       // ignore
     }
@@ -2473,9 +2532,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const st = await downloadReactionModel(reactionModelDir, pythonCustomPath, hfEndpoint);
       set({
         reactionModelStatus: st,
+        reactionModelEnabled: st.installed ? true : get().reactionModelEnabled,
         isDownloadingModel: false,
-        statusMessage: 'ReactionT5v2-forward 权重已下载完成，现可彻底断网离线预测',
+        statusMessage: 'ReactionT5v2-forward 权重已下载完成并自动启用，现可彻底断网离线预测',
       });
+      void get().persistCurrentConfig();
     } catch (e) {
       set({
         isDownloadingModel: false,

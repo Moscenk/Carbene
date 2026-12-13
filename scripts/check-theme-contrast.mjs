@@ -325,13 +325,12 @@ for (const theme of presets) {
 
 // ---------- 5. 覆盖度：浅色主题必须显式映射的风险浅色字 ----------
 const lightMappedClasses = new Set();
-// 文字规则与背景规则都要收集：之前只收集了文字规则，
-// 导致 bg-slate-800/80 这类「已映射」的类被误判为未映射（反之也会漏掉真正未映射的）。
+// 文字规则与背景规则都要收集：只收集文字规则会让背景规则对覆盖度检查不可见，
+// 从而漏掉「bg-slate-800/80 未映射 → 深底 + 深色文字 → 低对比」这类真实缺陷。
 for (const rule of [...lightTextRules, ...lightBgRules]) {
   const isSolidBtnSubRule = /\.bg-(?:sky|emerald|violet)-[56]00\s+\.text-/.test(rule.sel);
   for (const cm of rule.sel.matchAll(/\.([a-zA-Z0-9\\/_:-]+)/g)) {
     if (isSolidBtnSubRule) continue;
-    // CSS 选择器里类名的 / 与 : 写作 \/ 与 \:，需要还原成 Tailwind 里的原始写法
     lightMappedClasses.add(cm[1].replace(/\\\//g, '/').replace(/\\:/g, ':'));
   }
 }

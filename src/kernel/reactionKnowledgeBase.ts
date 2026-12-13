@@ -643,8 +643,14 @@ function applyReactionTransformOnGraphInner(
             ? [c, a]
             : [null, null];
       if (!cAtom || !xAtom) continue;
-      // 跳过酰氯
-      if ((adj.get(cAtom.id) ?? []).some((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8)) continue;
+      // 跳过酰氯、烯基/炔基卤代烃、以及多卤甲烷/偕多卤代烃（如 CHCl3 / CH2Cl2 / CCl4 不走 Sₙ2）
+      const cNbrs = adj.get(cAtom.id) ?? [];
+      if (cNbrs.some((n) => n.order >= 2)) continue;
+      const halogensOnC = cNbrs.filter((n) => {
+        const z = atomMap.get(n.to)?.atomic_num ?? 0;
+        return z === 9 || z === 17 || z === 35 || z === 53;
+      }).length;
+      if (halogensOnC >= 2) continue;
 
       if (/nacn|kcn|cn-|氰/i.test(lower)) {
         // 替换为 –C≡N
@@ -1060,7 +1066,12 @@ export function analyzeReactionEdge(
         else if (hasCl) hasAcylChloride = true;
         else if (!hasSingleO && !hasN) hasAldehydeOrKetone = true;
       } else if (!aromatic.has(a.id)) {
-        if (nbrs.some((n) => n.order === 1 && isHal(atomMap.get(n.to)?.atomic_num ?? 0))) {
+        const hasMultipleBond = nbrs.some((n) => n.order >= 2);
+        const halogensOnC = nbrs.filter((n) => {
+          const z = atomMap.get(n.to)?.atomic_num ?? 0;
+          return z === 9 || z === 17 || z === 35 || z === 53;
+        }).length;
+        if (!hasMultipleBond && halogensOnC === 1 && nbrs.some((n) => n.order === 1 && isHal(atomMap.get(n.to)?.atomic_num ?? 0))) {
           hasAlkylHalide = true;
           halideDeg = Math.max(1, Math.min(3, nbrs.filter((n) => atomMap.get(n.to)?.atomic_num === 6).length));
         }
@@ -1115,7 +1126,7 @@ export function analyzeReactionEdge(
     const isBulky = /t-?buo|叔丁醇|lda|dbu/i.test(lower);
     const isStrongBase = /naoh|koh|etona|meona|氢氧|强碱/i.test(lower) || isBulky;
     const isGoodNuc = /nacn|kcn|cn-|ki|nai|sh-/i.test(lower);
-    const isProtic = /h2o|水|etoh|meoh|乙醇|甲醇/i.test(lower) || conditions.solvent === 'polar_protic';
+    const isProtic = /h2o|水|etoh|meoh|乙醇|甲醇/i.test(lower) || (!lower && conditions.solvent === 'polar_protic');
     const aproticBonus = conditions.solvent === 'polar_aprotic' ? -12 : +8;
     const proticIonBonus = conditions.solvent === 'polar_protic' ? -16 : +12;
 
