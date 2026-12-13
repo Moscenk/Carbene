@@ -86,10 +86,10 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const [buildSubTab, setBuildSubTab] = useState<'templates' | 'peptide' | 'nucleic'>('templates');
   const [tplCategory, setTplCategory] = useState<TemplateCategory | 'all'>('all');
   const [tplQuery, setTplQuery] = useState('');
-  const [pepSeq, setPepSeq] = useState('AGFV');
+  const [pepSeq, setPepSeq] = useState('');
   const [pepNAcetyl, setPepNAcetyl] = useState(false);
   const [pepCAmide, setPepCAmide] = useState(false);
-  const [nucSeq, setNucSeq] = useState('ATGC');
+  const [nucSeq, setNucSeq] = useState('');
   const [nucKind, setNucKind] = useState<'DNA' | 'RNA'>('DNA');
 
   // PhysChem / CFT / Schrödinger tab state
@@ -154,27 +154,31 @@ export const MolecularInspectorDrawer: React.FC = () => {
   }, [tplCategory, tplQuery]);
 
   const peptidePreview = useMemo(() => {
+    if (!pepSeq.trim()) return { ok: false as const, empty: true as const, error: '' };
     try {
       return {
         ok: true as const,
+        empty: false as const,
         data: buildPeptideFromSequence(pepSeq, {
           nTermCap: pepNAcetyl ? 'Ac' : 'H',
           cTermCap: pepCAmide ? 'NH2' : 'OH',
         }),
       };
     } catch (e) {
-      return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
+      return { ok: false as const, empty: false as const, error: e instanceof Error ? e.message : String(e) };
     }
   }, [pepSeq, pepNAcetyl, pepCAmide]);
 
   const nucleicPreview = useMemo(() => {
+    if (!nucSeq.trim()) return { ok: false as const, empty: true as const, error: '' };
     try {
       return {
         ok: true as const,
+        empty: false as const,
         data: buildNucleicFromSequence(nucSeq, nucKind),
       };
     } catch (e) {
-      return { ok: false as const, error: e instanceof Error ? e.message : String(e) };
+      return { ok: false as const, empty: false as const, error: e instanceof Error ? e.message : String(e) };
     }
   }, [nucSeq, nucKind]);
 
@@ -907,19 +911,6 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex flex-wrap gap-1">
-                {['RGD', 'AGFV', 'YGGFL', 'GKH', 'CYS-GLY'].map((ex) => (
-                  <button
-                    key={ex}
-                    type="button"
-                    onClick={() => setPepSeq(ex)}
-                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-sky-300"
-                  >
-                    {ex}
-                  </button>
-                ))}
-              </div>
-
               {peptidePreview.ok ? (
                 <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
                   <div className="font-mono text-[11px] text-sky-300">
@@ -955,6 +946,10 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   >
                     生成多肽 2D/3D 结构到画布
                   </button>
+                </div>
+              ) : peptidePreview.empty ? (
+                <div className="p-2.5 rounded bg-slate-950/60 border border-slate-800 text-slate-400 text-[11px]">
+                  输入 1 字母或 3 字母氨基酸序列后，此处将实时显示分子量、等电点 pI 与生成按钮。
                 </div>
               ) : (
                 <div className="p-2 rounded bg-rose-950/40 border border-rose-500/40 text-rose-200 text-[11px]">
@@ -1025,6 +1020,10 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   >
                     生成寡核苷酸 2D/3D 结构到画布
                   </button>
+                </div>
+              ) : nucleicPreview.empty ? (
+                <div className="p-2.5 rounded bg-slate-950/60 border border-slate-800 text-slate-400 text-[11px]">
+                  输入 5&apos;→3&apos; 碱基序列后，此处将实时计算 MW、GC% 与估算 Tₘ。
                 </div>
               ) : (
                 <div className="p-2 rounded bg-rose-950/40 border border-rose-500/40 text-rose-200 text-[11px]">

@@ -39,9 +39,6 @@ const QUICK_ELEMENTS: Array<{ z: number; symbol: string; title: string }> = [
   { z: 9, symbol: 'F', title: '氟' },
   { z: 17, symbol: 'Cl', title: '氯' },
   { z: 35, symbol: 'Br', title: '溴' },
-  { z: 79, symbol: 'Au', title: '金 (过渡金属)' },
-  { z: 27, symbol: 'Co', title: '钴 (过渡金属)' },
-  { z: 46, symbol: 'Pd', title: '钯 (过渡金属)' },
 ];
 
 const HEATMAP_CYCLE: HeatmapMode[] = ['none', 'gasteiger', 'fukui-nuc', 'fukui-elec'];

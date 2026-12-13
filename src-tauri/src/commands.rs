@@ -56,7 +56,7 @@ pub fn get_runtime_info() -> RuntimeInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
         platform: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
-        kernel: "rust-chem-core-v3".to_string(),
+        kernel: "rust-chem-core".to_string(),
     }
 }
 

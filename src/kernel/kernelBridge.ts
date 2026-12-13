@@ -47,7 +47,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   }
   return {
     appName: 'Carbene',
-    version: '3.0.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.2.0',
     platform: 'web-preview',
     arch: 'ts-mirror',
     kernel: 'chem-core-ts-mirror',
@@ -464,8 +464,8 @@ export async function getPortableInfo(): Promise<PortableInfo> {
   return {
     isPortable: false,
     dataDir: '浏览器 localStorage（非桌面端）',
-    dbPath: 'localStorage://carbene_projects_v3',
-    configPath: 'localStorage://carbene_config_v3',
+    dbPath: 'localStorage://carbene_projects',
+    configPath: 'localStorage://carbene_config',
     modelsDir: '需在 Tauri 桌面端使用本地模型目录',
   };
 }
@@ -481,15 +481,15 @@ export async function loadAppConfigJson(): Promise<string | null> {
   if (isTauriRuntime()) {
     return invoke<string | null>('load_app_config');
   }
-  return localStorage.getItem('carbene_config_v3');
+  return localStorage.getItem('carbene_config') ?? localStorage.getItem('carbene_config_v3');
 }
 
 export async function saveAppConfigJson(configJson: string): Promise<string> {
   if (isTauriRuntime()) {
     return invoke<string>('save_app_config', { configJson });
   }
-  localStorage.setItem('carbene_config_v3', configJson);
-  return 'localStorage://carbene_config_v3';
+  localStorage.setItem('carbene_config', configJson);
+  return 'localStorage://carbene_config';
 }
 
 export async function importConfigFile(): Promise<string | null> {

@@ -39,7 +39,6 @@ export const CommandPalette: React.FC = () => {
   const setThemePreset = useWorkspaceStore((s) => s.setThemePreset);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
-  const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
 
   const [query, setQuery] = useState('');
 
@@ -254,20 +253,6 @@ export const CommandPalette: React.FC = () => {
         keywords: 'atom id number 编号',
         run: toggleAtomIds,
       },
-      {
-        id: 'lookup-caffeine',
-        category: '快捷查库导入',
-        label: '导入示例分子：咖啡因 (Caffeine)',
-        keywords: 'caffeine 咖啡因',
-        run: () => void importByNameOrSmiles('咖啡因'),
-      },
-      {
-        id: 'lookup-aspirin',
-        category: '快捷查库导入',
-        label: '导入示例分子：阿司匹林 (Aspirin)',
-        keywords: 'aspirin 阿司匹林',
-        run: () => void importByNameOrSmiles('阿司匹林'),
-      },
     ];
 
     const presetActions: PaletteAction[] = MECHANISM_PRESETS.map((preset) => ({
@@ -287,7 +272,6 @@ export const CommandPalette: React.FC = () => {
     addBlankNode,
     closeNodeEditor,
     editingNodeId,
-    importByNameOrSmiles,
     loadMechanismPreset,
     openNodeEditor,
     saveCurrentProject,

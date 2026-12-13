@@ -124,16 +124,6 @@ export const ExportEnginesModal: React.FC = () => {
     flash('已导出 ACS 规范 Smart-SVG');
   };
 
-  const handleExportChemdoc = async () => {
-    await saveTextFile(
-      `${doc.title.replace(/\s+/g, '_')}.chemdoc`,
-      'Carbene 合成路线文档',
-      ['chemdoc'],
-      JSON.stringify(doc, null, 2)
-    );
-    flash('已导出完整 .chemdoc 合成路线项目文件');
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-[2px] p-4"
@@ -213,14 +203,6 @@ export const ExportEnginesModal: React.FC = () => {
                 >
                   <Download className="w-3.5 h-3.5" />
                   保存 Smart-SVG
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleExportChemdoc()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  导出 .chemdoc 整图
                 </button>
               </div>
 

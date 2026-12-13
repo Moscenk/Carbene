@@ -556,31 +556,9 @@ export const InfiniteCanvas: React.FC = () => {
               <input
                 value={openEdge.reagents_text}
                 onChange={(e) => updateEdgeReagents(openEdge.id, e.target.value)}
-                placeholder="输入试剂如 NaOH / DMSO, t-BuOK, NaBH4, PCC, mCPBA, HNO3/H2SO4..."
+                placeholder="输入试剂/条件（如 NaOH/DMSO、t-BuOK、NaBH4、PCC、mCPBA…）"
                 className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
               />
-              <div className="flex flex-wrap gap-1">
-                {[
-                  'NaOH / DMSO',
-                  'NaOH / EtOH, Δ',
-                  't-BuOK',
-                  'NaBH4 / MeOH',
-                  'PCC / CH2Cl2',
-                  'mCPBA',
-                  'Br2 / FeBr3',
-                  'HNO3 / H2SO4',
-                  'SOCl2',
-                ].map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => updateEdgeReagents(openEdge.id, r)}
-                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-sky-300"
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
               <div className="grid grid-cols-3 gap-1.5 pt-1 text-[10px]">
                 <label className="space-y-0.5">
                   <span className="text-slate-400">温度 {openEdgeCond.tempK} K</span>

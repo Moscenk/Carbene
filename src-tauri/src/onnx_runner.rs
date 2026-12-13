@@ -8,7 +8,7 @@ pub struct OnnxSlotStatus {
     pub message: String,
 }
 
-/// L2 ONNX 推理槽位（遵循改进版 v3 策略：零预置冗余权重，严格要求特征与 chem-core / 3D 坐标对齐）
+/// L2 ONNX 推理槽位（零预置冗余权重，严格要求特征与 chem-core / 3D 坐标对齐）
 pub fn inspect_onnx_slot(app: &AppHandle) -> OnnxSlotStatus {
     let mut models = Vec::new();
     if let Ok(res_dir) = app.path().resource_dir() {

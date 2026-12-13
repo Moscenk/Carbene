@@ -90,9 +90,9 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 - **48 常用模板库 + 生物大分子构建器**：内置 5 大类 48 个常用有机/杂环/桥环/保护基/配体/药物模板；支持 20 种天然 L-氨基酸多肽构建（单字母 `pep:AGFV` / 三字母 `Ala-Gly-Phe-Val`、N-Ac / C-NH₂ 封端、实时 MW / 等电点 pI / pH 7.4 净电荷）与 DNA / RNA 寡核苷酸构建（`dna:ATGC` / `rna:AUGC`、MW / GC% / $T_m$）。
 - **无机晶体场 CFT / 滴定热力学 / 氢原子薛定谔波函数**：均收纳于检查器「配位/物化」标签页；完整 **118 元素周期表**已完成浅色电纸书与暗夜双主题高对比度适配，支持在 2D 绘图栏一键唤出。
 
-#### 零 Key 离线化学诊断 + 免费开源 LLM 预设
+#### 零 Key 离线化学诊断 + 克制的模型源配置
 
-AI 副驾驶默认绝不硬编码任何私有 API Key，开箱即内置**零 API Key 本地确定性化学诊断**（直接融合 CIP、HMO 反应位点、IR/NMR 与 24 条反应知识库零幻觉回答），同时在设置中提供 **Ollama / LM Studio（本机永久免费离线）** 以及 **SiliconFlow / 智谱 GLM-4-Flash / Gemini Flash / OpenRouter `:free` / DeepSeek** 一键预设。
+AI 副驾驶默认绝不硬编码任何私有 API Key，开箱自带**零 API Key 本地确定性化学诊断**（融合 CIP、HMO 反应位点、IR/NMR 与 24 条反应知识库零幻觉回答）；设置中仅内置 4 个模型源预设（**本地模型** / **DeepSeek 官方** / **Gemini 官方** / **用户自定义**），并支持用户自由新增或删除自己的 OpenAI 兼容端点。
 
 #### 电纸书纸墨美学与自定义主题
 
@@ -236,18 +236,23 @@ Generated conformers are **mandatorily minimized under MMFF94s**; the app never 
 
 A heavy-atom bond-length measurement overlay is available for checking conformer quality at a glance.
 
-#### Reaction sandbox & interactive challenges
+#### Inline canvas reaction mechanism lookup & real graph transforms (24-entry KB)
 
-Combine substrates, reagents, temperature (180–600 K), solvent class, pH and thermal/photochemical (Δ / hν) modes to compute real-time Eyring pathway branching ratios (Sₙ2 / E2 / Sₙ1 / E1, Woodward–Hoffmann thermal [4+2] vs. photochemical [2+2]), spawn predicted products onto the canvas, play 25-frame 3D interpolated reaction trajectories, and test your intuition against built-in interactive challenges.
+The reaction sandbox is merged directly into every reaction arrow on the infinite canvas: click **`机理 ▾`** on any reaction edge to edit reagents, temperature (250–500 K), solvent and thermal/photochemical (Δ / hν) conditions, check same-pot reagent safety alerts, and browse the built-in **24-entry local mechanism knowledge base** (inspired by PMechDB / RMechDB / Clayden) with Eyring branching ratios and step-by-step arrow explanations.
 
-#### Full-stack undergraduate chemistry lab & interactive periodic table
+Instead of returning hardcoded textbook SMILES, Carbene applies real subgraph matching and topology transforms directly on your substrate `ChemGraph` (including Sₙ2 Walden wedge↔dash inversion, E2 Zaitsev vs. Hofmann selectivity, carbonyl reduction, Grignard, alkene additions/epoxidation, alcohol oxidation, SₑAr, Diels–Alder), updating downstream nodes and cascading route stoichiometry automatically.
 
-- **HMO / FMO**: Exact Jacobi Hückel π solver with heteroatom-accurate 2×2 localized reference delocalization energies, HOMO/LUMO coefficients, and 3D orbital overlays.
-- **Hybridization / VSEPR & Hydrogen Schrödinger wavefunctions**: Real-time $\psi_{n,l,m}(x,0,z)$ phase cross-sections and radial probability distributions $P(r)$.
-- **Offline organic spectroscopy (IR / ¹H NMR / ¹³C NMR)**: Weisfeiler–Lehman topological symmetry merging for chemically equivalent protons/carbons (preventing self-splitting), Lorentzian-broadened IR transmittance curves (4000 → 400 cm⁻¹), and 12 → 0 ppm Pascal multiplet ¹H NMR spectrum charts directly from the molecular graph.
-- **Inorganic Crystal Field Theory (CFT)**: Octahedral, tetrahedral and square-planar d-orbital splitting diagrams with ↑↓ spin arrows, CFSE with electron pairing penalty ($+mP$), spin-only magnetic moment $\mu_{\text{eff}}$, Gaussian absorption-band RGB solution color synthesis (capturing spin-forbidden $d^5$ pale tints and broadened $\text{Cu}^{2+}$ sky-blue), and Jahn–Teller distortion analysis.
-- **Physical & analytical chemistry**: $\Delta G^\circ(T)$, Arrhenius kinetics, and exact charge-balance polyprotic titration curves.
-- **Complete 118-element interactive periodic table**: Periods 1–7 plus lanthanides and actinides, backed by full 118-element property tables across both Rust and TS kernels for one-click 2D drawing.
+#### Unified right-side Molecular Inspector (3D `.cube` orbitals · HOSE NMR · CIP · 48 templates & biopolymers)
+
+- **3D conformers & volumetric `.cube` orbitals**: MMFF94s-converged 3D conformers + real Slater $2p_z$ volumetric `.cube` HOMO/LUMO isosurfaces (adjustable isovalue), drag-and-drop external `.cube` loading (ORCA / Gaussian / Multiwfn / xTB), and one-click **ORCA `.inp`** / **Gaussian `.gjf`** export.
+- **Spectroscopy (HOSE + diastereotopic symmetry + 2D peak↔atom highlight)**: Powered by `openchemlib-utils` diastereotopic atom IDs & Sphere 1–3 HOSE codes, with solvent switching (`CDCl₃` / `DMSO-d₆` / `D₂O` exchangeable-H quenching) and aromatic ortho/meta/para shift increments; hovering or clicking any IR / ¹H / ¹³C NMR peak highlights the exact atoms on the 2D canvas.
+- **CIP stereochemistry, offline IUPAC & physchem descriptors**: Real OpenChemLib `(R)/(S)` & `(E)/(Z)` perception overlaid on 2D structures, offline IUPAC naming helper, canonical SMILES, cLogP / cLogS / TPSA / rotatable bonds, HMO/FMO and VSEPR hybridization.
+- **48 structure templates & biopolymer builders**: 48 curated organic/heterocycle/ring/protecting-group/ligand/drug templates + 20 natural L-amino acid peptide builder (`pep:AGFV` / `Ala-Gly-Phe-Val`, N-Ac / C-NH₂ caps, MW / pI / pH 7.4 charge) + DNA / RNA oligonucleotide builder (`dna:ATGC` / `rna:AUGC`, MW / GC% / $T_m$).
+- **Inorganic CFT, titration & Schrödinger wavefunctions**: Consolidated into the Inspector's coordination/physchem tab; complete **118-element periodic table** with high-contrast light/dark palettes accessible right from the 2D drawing strip.
+
+#### Zero-key offline chemistry assistant + minimal LLM presets
+
+No API keys are ever hardcoded. Without any API key, the copilot runs a deterministic offline chemistry diagnosis powered by CIP, HMO, IR/NMR and the 24-entry reaction KB. Settings ship with 4 clean presets (**Local model**, **DeepSeek**, **Gemini**, **Custom**) plus user-defined preset add/remove.
 
 #### E-paper ink aesthetic with custom themes
 
@@ -261,10 +266,10 @@ No hard mode separation. The toolbar adapts to context, a global `Ctrl/Cmd + K` 
 
 | Layer | Tech | Responsibility | Out of the box |
 |---|---|---|---|
-| **L0** | OpenChemLib-JS in a dedicated Web Worker | SMILES → 2D layout, 2D cleanup, MMFF94s-converged 3D conformers | Yes |
-| **L0** | 3Dmol.js (WebGL) | Ball-and-stick / space-fill / stick, vdW / polar surfaces, bond measurement | Yes |
+| **L0** | OpenChemLib-JS + `openchemlib-utils` in a dedicated Web Worker | SMILES → 2D layout, 2D cleanup, MMFF94s-converged 3D conformers, CIP `(R)/(S)` & `(E)/(Z)`, cLogP/TPSA, diastereotopic IDs & Sphere 1–3 HOSE codes | Yes |
+| **L0** | 3Dmol.js (WebGL) | Ball-and-stick / space-fill / stick, vdW / polar surfaces, volumetric `.cube` orbital isosurfaces, bond measurement | Yes |
 | **L1** | Rust `chem-core` | BE-matrix curved arrows, valence diagnostics, Gasteiger charges, stoichiometry DAG, ACS SVG, offline LaTeX `chemfig`, CRC-32 Smart-PNG, native V2000 / multi-molecule SDF parsing with Lipinski table | Yes |
-| **L1** | TypeScript local science engines | Reagent safety screening (`reagentSafety`), reaction sandbox (`reactionSandbox`), HMO/Schrödinger (`quantumEngine`), IR/NMR spectroscopy (`spectroscopyEngine`), inorganic CFT (`inorganicCftEngine`), titration & kinetics (`physChemEngine`) | Yes |
+| **L1** | TypeScript local science engines | 24-entry reaction KB & real graph transforms (`reactionKnowledgeBase`), 48 templates (`templateLibrary`), peptide/DNA/RNA builder (`biopolymerEngine`), offline IUPAC (`iupacEngine`), `.cube`/ORCA/Gaussian export (`orbitalVolumetric`), reagent safety, HMO/NMR/CFT/titration | Yes |
 | **L2** | Optional Python sidecar + local ONNX slot | Offline forward reaction prediction (ReactionT5v2-forward), custom ONNX inference | Off by default |
 | **L3** | GFN2-xTB CLI | Semi-empirical optimization, partial charges, Fukui indices | Bring your own `xtb` |
 | **L3** | OpenBabel CLI | Proprietary format conversion (cdx / cif / mol2) | Bring your own `obabel` |
