@@ -52,27 +52,178 @@ export function chargeToHeatmapColor(q: number): string {
   return `rgba(56, 189, 248, ${intensity.toFixed(2)})`;
 }
 
+export type HydrogenPlacement = 'none' | 'right' | 'left' | 'top' | 'bottom';
+
+export interface AtomLabelLayout {
+  visible: boolean;
+  symbol: string;
+  implicitH: number;
+  hPlacement: HydrogenPlacement;
+  /** Tight half-width / half-height of the heavy-atom box centered at (x, y) for bond clipping */
+  boxHalfW: number;
+  boxHalfH: number;
+  /** Full text string (for backward compatibility / accessibility) */
+  text: string;
+  hOnLeft: boolean;
+}
+
+const LEFT_HYDRIDE_ELEMENTS = new Set([8, 9, 16, 17, 34, 35, 52, 53]); // H2O, HF, H2S, HCl, H2Se, HBr, H2Te, HI
+
+/**
+ * 依据 IUPAC 2008 / ACS 1996（ChemDraw）规范计算原子符号与隐式氢的排布：
+ * 1. 重原子符号（O/N/S/P/Cl 等）始终精准锚定在键交点 (x, y)，绝不因 H 而偏移；
+ * 2. 碳链/环内多键杂原子（如 R–NH–R、酰胺 –C(=O)–NH–R'、吡咯/哌啶 NH）的 H 垂直堆叠在远离双键张角的空旷侧（上方或下方），彻底避免“键指向 H”的假象；
+ * 3. 端基杂原子按成键方向自动翻转（HO– / –OH、H₂N– / –NH₂），重原子保持在键端点；
+ * 4. 累积二烯中心碳（=C=）按规范显式标出 C。
+ */
+export function computeAtomLabelLayout(
+  atom: AtomNode,
+  neighborCoords: Array<[number, number]>,
+  neighborBondOrders?: number[]
+): AtomLabelLayout {
+  const sym = elementByNum(atom.atomic_num).symbol;
+  const deg = neighborCoords.length;
+
+  // 累积二烯（allene =C=）：2 条双键的中心碳按 IUPAC 规范应显式显示 C
+  const isAlleneCenter =
+    atom.atomic_num === 6 &&
+    deg === 2 &&
+    Boolean(neighborBondOrders && neighborBondOrders.every((o) => o === 2));
+
+  if (
+    atom.atomic_num === 6 &&
+    deg > 0 &&
+    atom.formal_charge === 0 &&
+    atom.radical_electrons === 0 &&
+    !isAlleneCenter
+  ) {
+    return {
+      visible: false,
+      symbol: sym,
+      implicitH: atom.implicit_h,
+      hPlacement: 'none',
+      boxHalfW: 0,
+      boxHalfH: 0,
+      text: '',
+      hOnLeft: false,
+    };
+  }
+
+  const boxHalfW = Math.max(8.5, sym.length * 4.8 + 4.0);
+  const boxHalfH = 9.5;
+  const impH = atom.implicit_h;
+
+  if (impH <= 0) {
+    return {
+      visible: true,
+      symbol: sym,
+      implicitH: 0,
+      hPlacement: 'none',
+      boxHalfW,
+      boxHalfH,
+      text: sym,
+      hOnLeft: false,
+    };
+  }
+
+  let hPlacement: HydrogenPlacement = 'right';
+  if (deg === 0) {
+    hPlacement = LEFT_HYDRIDE_ELEMENTS.has(atom.atomic_num) ? 'left' : 'right';
+  } else {
+    const [ax, ay] = atom.pos_2d;
+    let sumUx = 0;
+    let sumUy = 0;
+    let hasLeft = false;
+    let hasRight = false;
+    for (const [nx, ny] of neighborCoords) {
+      const dx = nx - ax;
+      const dy = ny - ay;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
+      sumUx += ux;
+      sumUy += uy;
+      if (ux < -0.25) hasLeft = true;
+      if (ux > 0.25) hasRight = true;
+    }
+
+    if (deg >= 2 && hasLeft && hasRight) {
+      // 碳链/环内杂原子（左右均有键）：H 垂直堆叠在开角外侧（键向下则 H 在上，键向上则 H 在下）
+      hPlacement = sumUy >= -0.05 ? 'top' : 'bottom';
+    } else if (deg === 1) {
+      // 端基杂原子：邻居在右侧则 H 置左（HO– / H₂N–），否则 H 置右（–OH / –NH₂）
+      hPlacement = sumUx > 0.25 ? 'left' : 'right';
+    } else {
+      // 多键且均偏向同一侧（例如六元环左/右侧垂直边上的 NH）：H 放在另一侧空旷水平方向
+      hPlacement = sumUx > 0.15 ? 'left' : 'right';
+    }
+  }
+
+  const hStr = impH === 1 ? 'H' : `H${impH}`;
+  const hOnLeft = hPlacement === 'left';
+  return {
+    visible: true,
+    symbol: sym,
+    implicitH: impH,
+    hPlacement,
+    boxHalfW,
+    boxHalfH,
+    text: hOnLeft ? `${hStr}${sym}` : `${sym}${hStr}`,
+    hOnLeft,
+  };
+}
+
 export function formatAtomLabel(
   atom: AtomNode,
   neighborCoords: Array<[number, number]>
 ): { text: string; hOnLeft: boolean } {
-  const sym = elementByNum(atom.atomic_num).symbol;
-  if (atom.atomic_num === 6 && neighborCoords.length > 0 && atom.formal_charge === 0 && atom.radical_electrons === 0) {
-    return { text: '', hOnLeft: false };
-  }
-  if (atom.implicit_h <= 0) {
-    return { text: sym, hOnLeft: false };
-  }
-  // 智能判断邻接键平均方向：若邻接原子都在右侧，则将 H 排在左侧（如 HO-）
-  const avgDx =
-    neighborCoords.length > 0
-      ? neighborCoords.reduce((s, [nx]) => s + (nx - atom.pos_2d[0]), 0) / neighborCoords.length
-      : -1;
-  const hOnLeft = avgDx > 8;
-  const hStr = atom.implicit_h === 1 ? 'H' : `H${atom.implicit_h}`;
+  const layout = computeAtomLabelLayout(atom, neighborCoords);
+  return { text: layout.text, hOnLeft: layout.hOnLeft };
+}
+
+/**
+ * 计算化学键线段在可见原子标签外接矩形边界处的精确裁剪端点（Bond Clipping），
+ * 使单/双/三键与立体键干净地止于元素符号外缘，避免键线刺穿文字或留下生硬圆洞。
+ */
+export function clipBondEndpoints(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  startLayout: AtomLabelLayout | null,
+  endLayout: AtomLabelLayout | null
+): { x1: number; y1: number; x2: number; y2: number; dx: number; dy: number; len: number } {
+  const rawDx = x2 - x1;
+  const rawDy = y2 - y1;
+  const rawLen = Math.hypot(rawDx, rawDy) || 1;
+  const ux = rawDx / rawLen;
+  const uy = rawDy / rawLen;
+
+  const rayBoxExit = (layout: AtomLabelLayout | null, dirX: number, dirY: number): number => {
+    if (!layout || !layout.visible) return 0;
+    const tx = Math.abs(dirX) > 1e-4 ? layout.boxHalfW / Math.abs(dirX) : Infinity;
+    const ty = Math.abs(dirY) > 1e-4 ? layout.boxHalfH / Math.abs(dirY) : Infinity;
+    const d = Math.min(tx, ty);
+    return Math.min(d, rawLen * 0.42);
+  };
+
+  const trimA = rayBoxExit(startLayout, ux, uy);
+  const trimB = rayBoxExit(endLayout, -ux, -uy);
+
+  const cx1 = x1 + ux * trimA;
+  const cy1 = y1 + uy * trimA;
+  const cx2 = x2 - ux * trimB;
+  const cy2 = y2 - uy * trimB;
+  const dx = cx2 - cx1;
+  const dy = cy2 - cy1;
   return {
-    text: hOnLeft ? `${hStr}${sym}` : `${sym}${hStr}`,
-    hOnLeft,
+    x1: cx1,
+    y1: cy1,
+    x2: cx2,
+    y2: cy2,
+    dx,
+    dy,
+    len: Math.hypot(dx, dy) || 1,
   };
 }
 
@@ -82,26 +233,38 @@ export function formatAtomLabel(
 export function computeLonePairDots(
   atom: AtomNode,
   neighborCoords: Array<[number, number]>,
-  radius = 18
+  radius = 18,
+  hPlacement: HydrogenPlacement = 'none'
 ): Array<[number, number]> {
   const totalGroups = atom.lone_pairs + (atom.radical_electrons > 0 ? 1 : 0);
   if (totalGroups === 0) return [];
 
   const [x, y] = atom.pos_2d;
-  // 计算所有邻居的平均反方向作为首选空旷角
+  // 把隐式氢占位方向也计入“已占用扇区”，防止孤对电子点与堆叠的 H 发生碰撞
+  const occupiedDirs: Array<[number, number]> = neighborCoords.map(([nx, ny]) => {
+    const dx = nx - x;
+    const dy = ny - y;
+    const len = Math.hypot(dx, dy) || 1;
+    return [dx / len, dy / len];
+  });
+  if (hPlacement === 'top') occupiedDirs.push([0, -1]);
+  else if (hPlacement === 'bottom') occupiedDirs.push([0, 1]);
+  else if (hPlacement === 'left') occupiedDirs.push([-1, 0]);
+  else if (hPlacement === 'right') occupiedDirs.push([1, 0]);
+
   let openAngle = -Math.PI / 2;
-  if (neighborCoords.length > 0) {
+  if (occupiedDirs.length > 0) {
     let sx = 0;
     let sy = 0;
-    for (const [nx, ny] of neighborCoords) {
-      const dx = nx - x;
-      const dy = ny - y;
-      const len = Math.hypot(dx, dy) || 1;
-      sx += dx / len;
-      sy += dy / len;
+    for (const [ux, uy] of occupiedDirs) {
+      sx += ux;
+      sy += uy;
     }
     if (Math.hypot(sx, sy) > 0.05) {
       openAngle = Math.atan2(-sy, -sx);
+    } else if (hPlacement === 'top' || hPlacement === 'bottom') {
+      // 左右成键 + 垂直堆叠 H 时，孤对电子放在侧面偏离 H 的空位
+      openAngle = hPlacement === 'top' ? Math.PI * 0.18 : -Math.PI * 0.18;
     }
   }
 

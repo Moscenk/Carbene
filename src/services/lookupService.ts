@@ -53,6 +53,22 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     };
   }
 
+  // 1.5 纯本地 SMILES 快速识别（避免将 c1ccccc1、CNC(=O)C 等直接发往外网触发 CORS/404）
+  const looksLikeSmiles =
+    !/\s/.test(q) &&
+    /^[A-Za-z0-9@+\-[\]()\\/#=%.]+$/.test(q) &&
+    (/[=#()[\]@\\/]/.test(q) ||
+      /[a-zA-Z]\d/.test(q) ||
+      /^(?:[BCNOPSFI]|Cl|Br)+$/.test(q));
+  if (looksLikeSmiles) {
+    return {
+      name: q,
+      smiles: q,
+      source: 'local-dict',
+      verified: true,
+    };
+  }
+
   // 2. OPSIN 系统 IUPAC 命名解析
   try {
     const opsinResp = await fetch(

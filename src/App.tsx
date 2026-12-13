@@ -1,21 +1,41 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Cpu } from 'lucide-react';
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
 import { computeSummary } from './kernel/localKernel';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
-import { BatchSdfDrawer } from './ui/BatchSdfDrawer';
 import { CommandPalette } from './ui/CommandPalette';
-import { CopilotDrawer } from './ui/CopilotDrawer';
-import { ExportEnginesModal } from './ui/ExportEnginesModal';
-import { PeriodicTableModal } from './ui/PeriodicTableModal';
-import { QuantumLabModal } from './ui/QuantumLabModal';
-import { ReactionPredictModal } from './ui/ReactionPredictModal';
-import { SandboxLabModal } from './ui/SandboxLabModal';
-import { ThemeModal } from './ui/ThemeModal';
 import { TopToolbar } from './ui/TopToolbar';
-import { Mol3DViewer } from './viewer3d/Mol3DViewer';
+
+// 按需懒加载重型抽屉与实验室弹窗（显著缩小首屏 JS 体积）
+const Mol3DViewer = lazy(() =>
+  import('./viewer3d/Mol3DViewer').then((m) => ({ default: m.Mol3DViewer }))
+);
+const BatchSdfDrawer = lazy(() =>
+  import('./ui/BatchSdfDrawer').then((m) => ({ default: m.BatchSdfDrawer }))
+);
+const CopilotDrawer = lazy(() =>
+  import('./ui/CopilotDrawer').then((m) => ({ default: m.CopilotDrawer }))
+);
+const ExportEnginesModal = lazy(() =>
+  import('./ui/ExportEnginesModal').then((m) => ({ default: m.ExportEnginesModal }))
+);
+const PeriodicTableModal = lazy(() =>
+  import('./ui/PeriodicTableModal').then((m) => ({ default: m.PeriodicTableModal }))
+);
+const QuantumLabModal = lazy(() =>
+  import('./ui/QuantumLabModal').then((m) => ({ default: m.QuantumLabModal }))
+);
+const ReactionPredictModal = lazy(() =>
+  import('./ui/ReactionPredictModal').then((m) => ({ default: m.ReactionPredictModal }))
+);
+const SandboxLabModal = lazy(() =>
+  import('./ui/SandboxLabModal').then((m) => ({ default: m.SandboxLabModal }))
+);
+const ThemeModal = lazy(() =>
+  import('./ui/ThemeModal').then((m) => ({ default: m.ThemeModal }))
+);
 
 export const App: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
@@ -24,6 +44,12 @@ export const App: React.FC = () => {
   const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
   const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
+  const showExportModal = useWorkspaceStore((s) => s.showExportModal);
+  const showPredictModal = useWorkspaceStore((s) => s.showPredictModal);
+  const showSandboxModal = useWorkspaceStore((s) => s.showSandboxModal);
+  const showQuantumModal = useWorkspaceStore((s) => s.showQuantumModal);
+  const showPeriodicModal = useWorkspaceStore((s) => s.showPeriodicModal);
+  const showThemeModal = useWorkspaceStore((s) => s.showThemeModal);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const refreshActive3D = useWorkspaceStore((s) => s.refreshActive3D);
@@ -115,14 +141,26 @@ export const App: React.FC = () => {
           {!editingNodeId && <StoichBar />}
 
           {/* 底部可折叠抽屉：多分子 SDF 高通量筛选表 */}
-          {showBatchDrawer && <BatchSdfDrawer />}
+          {showBatchDrawer && (
+            <Suspense fallback={null}>
+              <BatchSdfDrawer />
+            </Suspense>
+          )}
         </main>
 
         {/* 右侧可折叠抽屉：3D 实时构象与 xTB 面板 */}
-        {show3DDrawer && <Mol3DViewer />}
+        {show3DDrawer && (
+          <Suspense fallback={null}>
+            <Mol3DViewer />
+          </Suspense>
+        )}
 
         {/* 右侧可折叠抽屉：确定性查库与 AI 化学副驾驶 */}
-        {showCopilotDrawer && <CopilotDrawer />}
+        {showCopilotDrawer && (
+          <Suspense fallback={null}>
+            <CopilotDrawer />
+          </Suspense>
+        )}
       </div>
 
       {/* 底部精简状态栏 */}
@@ -181,12 +219,14 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      <ExportEnginesModal />
-      <ReactionPredictModal />
-      <SandboxLabModal />
-      <QuantumLabModal />
-      <PeriodicTableModal />
-      <ThemeModal />
+      <Suspense fallback={null}>
+        {showExportModal && <ExportEnginesModal />}
+        {showPredictModal && <ReactionPredictModal />}
+        {showSandboxModal && <SandboxLabModal />}
+        {showQuantumModal && <QuantumLabModal />}
+        {showPeriodicModal && <PeriodicTableModal />}
+        {showThemeModal && <ThemeModal />}
+      </Suspense>
       <CommandPalette />
     </div>
   );

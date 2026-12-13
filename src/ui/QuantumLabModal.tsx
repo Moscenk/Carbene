@@ -139,6 +139,18 @@ export const QuantumLabModal: React.FC = () => {
     ctx.stroke();
   }, [showQuantumModal, tab, orbSpec, nuclearZ]);
 
+  useEffect(() => {
+    if (!showQuantumModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowQuantumModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showQuantumModal, setShowQuantumModal]);
+
   if (!showQuantumModal) return null;
 
   const activate3DOrbital = (mode: 'homo' | 'lumo' | 'none') => {
@@ -149,7 +161,12 @@ export const QuantumLabModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setShowQuantumModal(false);
+      }}
+    >
       <div className="w-full max-w-5xl max-h-[90vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-900/95">
@@ -541,6 +558,58 @@ export const QuantumLabModal: React.FC = () => {
                 </div>
               </div>
 
+              {/* Visual ¹H NMR Multiplet Spectrum (12 -> 0 ppm IUPAC right-to-left) */}
+              <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-200">
+                    模拟 ¹H NMR 多重峰谱图（12 → 0 ppm · 已按拓扑对称性自动归并化学等价质子）
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    独立信号 {spec.hnmr.length} 组
+                  </span>
+                </div>
+                {(() => {
+                  const W = 720;
+                  const H = 150;
+                  const pad = 26;
+                  const toX = (ppm: number) => pad + ((12.5 - ppm) / 12.5) * (W - pad * 2);
+                  const toY = (val: number) => H - pad - (val / 100) * (H - pad * 2 - 12);
+                  const poly = spec.hnmrCurve
+                    .map((pt) => `${toX(pt.ppm).toFixed(1)},${toY(pt.intensity).toFixed(1)}`)
+                    .join(' ');
+                  return (
+                    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-36 bg-slate-900 rounded-lg border border-slate-800">
+                      {[12, 10, 8, 6, 4, 2, 0].map((tick) => (
+                        <g key={tick}>
+                          <line x1={toX(tick)} y1={pad - 8} x2={toX(tick)} y2={H - pad} stroke="#1e293b" strokeWidth="1" />
+                          <text x={toX(tick)} y={H - 8} textAnchor="middle" fontSize="9" fill="#94a3b8">
+                            {tick}
+                          </text>
+                        </g>
+                      ))}
+                      <line x1={pad} y1={H - pad} x2={W - pad} y2={H - pad} stroke="#334155" strokeWidth="1" />
+                      {spec.hnmr.length > 0 && (
+                        <polyline fill="none" stroke="#10b981" strokeWidth="1.6" points={poly} />
+                      )}
+                      {spec.hnmr.slice(0, 8).map((h, i) => (
+                        <text
+                          key={i}
+                          x={toX(h.shiftPpm)}
+                          y={16 + (i % 2) * 11}
+                          textAnchor="middle"
+                          fontSize="8.5"
+                          fill="#6ee7b7"
+                          fontFamily="ui-monospace, monospace"
+                        >
+                          {h.protons}H({h.multiplicity})
+                        </text>
+                      ))}
+                      <text x={W - 60} y={H - 8} fontSize="9" fill="#94a3b8">δ (ppm)</text>
+                    </svg>
+                  );
+                })()}
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 overflow-x-auto">
                   <div className="text-xs font-semibold text-slate-200 mb-2">
@@ -705,8 +774,11 @@ export const QuantumLabModal: React.FC = () => {
                   </div>
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
                     <div className="text-slate-400">CFSE 稳定化能</div>
-                    <div className="text-emerald-300 font-semibold">{cft.cfseDeltaUnits} Δ</div>
-                    <div className="text-[10px] text-slate-500">({cft.cfseKjMol} kJ/mol)</div>
+                    <div className="text-emerald-300 font-semibold">{cft.cfseFormulaText}</div>
+                    <div className="text-[10px] text-slate-500">
+                      轨道 {cft.cfseKjMol} kJ/mol
+                      {cft.pairingPenaltyCount > 0 ? ` · 含成对能 ${cft.netCfseWithPairingKjMol} kJ/mol` : ''}
+                    </div>
                   </div>
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
                     <div className="text-slate-400">磁矩 μ_eff (未成对 e⁻)</div>
@@ -715,6 +787,7 @@ export const QuantumLabModal: React.FC = () => {
                     </div>
                     <div className="text-[10px] text-slate-500">
                       {cft.unpairedElectrons > 0 ? '顺磁性' : '抗磁性'}
+                      {cft.spinForbidden ? ' · d⁵ 自旋禁阻' : ''}
                     </div>
                   </div>
                   <div className="p-2.5 rounded bg-slate-900 border border-slate-800">
@@ -735,6 +808,66 @@ export const QuantumLabModal: React.FC = () => {
                           : '无显著 Jahn–Teller 畸变（简并轨道电子占据对称）'}
                     </div>
                   </div>
+                </div>
+
+                {/* d-Orbital Crystal Field Splitting Energy Diagram SVG */}
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
+                  <div className="flex items-center justify-between text-[11px] mb-1">
+                    <span className="text-slate-300 font-semibold">d 轨道晶体场能级分裂与自旋排布</span>
+                    <span className="text-slate-400 font-mono text-[10px]">
+                      虚线 = 球对称能级重心 (0)
+                    </span>
+                  </div>
+                  {(() => {
+                    const W = 440;
+                    const H = 175;
+                    const minE = -0.75;
+                    const maxE = cft.geometry === 'square_planar' ? 1.4 : 0.85;
+                    const toY = (e: number) => 22 + ((maxE - e) / (maxE - minE)) * (H - 42);
+                    const zeroY = toY(0);
+                    return (
+                      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-40">
+                        <line x1={26} y1={zeroY} x2={W - 20} y2={zeroY} stroke="#475569" strokeDasharray="4 3" strokeWidth="1" />
+                        <text x={14} y={zeroY + 3} fontSize="9" fill="#64748b" fontFamily="ui-monospace, monospace">0</text>
+                        {cft.levels.map((lv, li) => {
+                          const y = toY(lv.energyRelDeltaO);
+                          const nSlots = lv.slotElectrons.length;
+                          const slotW = 36;
+                          const gap = 12;
+                          const totalW = nSlots * slotW + (nSlots - 1) * gap;
+                          const startX = (W - totalW) / 2;
+                          return (
+                            <g key={li}>
+                              <text x={startX - 10} y={y + 4} textAnchor="end" fontSize="10" fill="#94a3b8" fontFamily="ui-monospace, monospace">
+                                {lv.label}
+                              </text>
+                              <text x={startX + totalW + 10} y={y + 4} textAnchor="start" fontSize="9.5" fill="#64748b" fontFamily="ui-monospace, monospace">
+                                {lv.energyRelDeltaO >= 0 ? `+${lv.energyRelDeltaO.toFixed(2)}` : lv.energyRelDeltaO.toFixed(2)}Δ₀
+                              </text>
+                              {lv.slotElectrons.map((cnt, si) => {
+                                const sx = startX + si * (slotW + gap);
+                                return (
+                                  <g key={si}>
+                                    <line x1={sx} y1={y} x2={sx + slotW} y2={y} stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" />
+                                    {cnt >= 1 && (
+                                      <text x={sx + slotW * 0.34} y={y - 3} textAnchor="middle" fontSize="13" fontWeight="700" fill="#fbbf24">
+                                        ↑
+                                      </text>
+                                    )}
+                                    {cnt >= 2 && (
+                                      <text x={sx + slotW * 0.68} y={y - 3} textAnchor="middle" fontSize="13" fontWeight="700" fill="#fb7185">
+                                        ↓
+                                      </text>
+                                    )}
+                                  </g>
+                                );
+                              })}
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

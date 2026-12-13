@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -45,6 +45,18 @@ export const SandboxLabModal: React.FC = () => {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   // 寓教于乐：互动化学闯关任务（实时判定当前沙盒条件是否达成目标）
   const [challengeIdx, setChallengeIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!showSandboxModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowSandboxModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showSandboxModal, setShowSandboxModal]);
 
   const sim = useMemo(() => {
     if (!activeNode) return null;
@@ -220,7 +232,12 @@ export const SandboxLabModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setShowSandboxModal(false);
+      }}
+    >
       <div className="w-full max-w-5xl max-h-[90vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-900/95">

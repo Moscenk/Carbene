@@ -1,4 +1,9 @@
-import { computeDoubleBondLayout } from '../editor2d/geometry';
+import {
+  clipBondEndpoints,
+  computeAtomLabelLayout,
+  computeDoubleBondLayout,
+  type AtomLabelLayout,
+} from '../editor2d/geometry';
 import {
   analyzeGraphLocal,
   computeSummary,
@@ -146,21 +151,42 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
   const ox = minX - pad;
   const oy = minY - pad;
   const map = new Map(graph.atoms.map((a) => [a.id, a]));
+  const nbrMap = new Map<number, { coords: Array<[number, number]>; orders: number[] }>();
+  for (const a of graph.atoms) nbrMap.set(a.id, { coords: [], orders: [] });
+  for (const b of graph.bonds) {
+    const u = map.get(b.from);
+    const v = map.get(b.to);
+    if (!u || !v) continue;
+    nbrMap.get(b.from)?.coords.push(v.pos_2d);
+    nbrMap.get(b.from)?.orders.push(b.order);
+    nbrMap.get(b.to)?.coords.push(u.pos_2d);
+    nbrMap.get(b.to)?.orders.push(b.order);
+  }
+  const layouts = new Map<number, AtomLabelLayout>();
+  for (const a of graph.atoms) {
+    const nb = nbrMap.get(a.id)!;
+    layouts.set(a.id, computeAtomLabelLayout(a, nb.coords, nb.orders));
+  }
 
   let body = '';
   for (const b of graph.bonds) {
     const a = map.get(b.from);
     const c = map.get(b.to);
     if (!a || !c) continue;
-    const x1 = a.pos_2d[0] - ox;
-    const y1 = a.pos_2d[1] - oy;
-    const x2 = c.pos_2d[0] - ox;
-    const y2 = c.pos_2d[1] - oy;
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const len = Math.max(1, Math.hypot(dx, dy));
-    const nx = -dy / len;
-    const ny = dx / len;
+    const rawX1 = a.pos_2d[0] - ox;
+    const rawY1 = a.pos_2d[1] - oy;
+    const rawX2 = c.pos_2d[0] - ox;
+    const rawY2 = c.pos_2d[1] - oy;
+    const rawDx = rawX2 - rawX1;
+    const rawDy = rawY2 - rawY1;
+    const rawLen = Math.max(1, Math.hypot(rawDx, rawDy));
+    const nx = -rawDy / rawLen;
+    const ny = rawDx / rawLen;
+
+    const layoutA = layouts.get(b.from) ?? null;
+    const layoutB = layouts.get(b.to) ?? null;
+    const clipped = clipBondEndpoints(rawX1, rawY1, rawX2, rawY2, layoutA, layoutB);
+    const { x1, y1, x2, y2, dx, dy } = clipped;
 
     if (b.order === 1 && b.stereo === 'Wedge') {
       const wx = nx * 4.6;
@@ -179,10 +205,12 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
       const layout = computeDoubleBondLayout(graph, b, nx, ny);
       if (layout.mode === 'inner') {
         const gap = 5.0 * layout.side;
-        const ix1 = x1 + dx * layout.trimStart + nx * gap;
-        const iy1 = y1 + dy * layout.trimStart + ny * gap;
-        const ix2 = x1 + dx * (1 - layout.trimEnd) + nx * gap;
-        const iy2 = y1 + dy * (1 - layout.trimEnd) + ny * gap;
+        const effTrimStart = layoutA?.visible ? 0.04 : layout.trimStart;
+        const effTrimEnd = layoutB?.visible ? 0.04 : layout.trimEnd;
+        const ix1 = x1 + dx * effTrimStart + nx * gap;
+        const iy1 = y1 + dy * effTrimStart + ny * gap;
+        const ix2 = x1 + dx * (1 - effTrimEnd) + nx * gap;
+        const iy2 = y1 + dy * (1 - effTrimEnd) + ny * gap;
         body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
         body += `<line x1="${ix1.toFixed(1)}" y1="${iy1.toFixed(1)}" x2="${ix2.toFixed(1)}" y2="${iy2.toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
       } else {
@@ -192,10 +220,12 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
       }
     } else if (b.order === 3) {
       const off = 4.2;
-      const sx1 = x1 + dx * 0.08;
-      const sy1 = y1 + dy * 0.08;
-      const sx2 = x1 + dx * 0.92;
-      const sy2 = y1 + dy * 0.92;
+      const t1 = layoutA?.visible ? 0.02 : 0.08;
+      const t2 = layoutB?.visible ? 0.98 : 0.92;
+      const sx1 = x1 + dx * t1;
+      const sy1 = y1 + dy * t1;
+      const sx2 = x1 + dx * t2;
+      const sy2 = y1 + dy * t2;
       body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
       body += `<line x1="${(sx1 + nx * off).toFixed(1)}" y1="${(sy1 + ny * off).toFixed(1)}" x2="${(sx2 + nx * off).toFixed(1)}" y2="${(sy2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-linecap="round"/>`;
       body += `<line x1="${(sx1 - nx * off).toFixed(1)}" y1="${(sy1 - ny * off).toFixed(1)}" x2="${(sx2 - nx * off).toFixed(1)}" y2="${(sy2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-linecap="round"/>`;
@@ -205,27 +235,18 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
   }
 
   for (const a of graph.atoms) {
-    const nbrs = graph.bonds
-      .filter((b) => b.from === a.id || b.to === a.id)
-      .map((b) => map.get(b.from === a.id ? b.to : b.from))
-      .filter((n): n is NonNullable<typeof n> => Boolean(n));
-    const hasBonds = nbrs.length > 0;
-    if (a.atomic_num === 6 && hasBonds && a.formal_charge === 0 && a.radical_electrons === 0) {
-      continue;
-    }
+    const layout = layouts.get(a.id)!;
+    if (!layout.visible) continue;
     const x = a.pos_2d[0] - ox;
     const y = a.pos_2d[1] - oy;
-    const sym = elementByNum(a.atomic_num).symbol;
-    const avgDx = hasBonds
-      ? nbrs.reduce((s, n) => s + (n.pos_2d[0] - a.pos_2d[0]), 0) / nbrs.length
-      : 0;
-    const hLeft = hasBonds && avgDx > 2 && a.implicit_h > 0;
-    const hPart =
-      a.implicit_h === 0
+    const sym = layout.symbol;
+    const symHalfW = Math.max(5.0, sym.length * 4.3);
+    const hMarkup =
+      layout.implicitH === 0
         ? ''
-        : a.implicit_h === 1
+        : layout.implicitH === 1
           ? 'H'
-          : `H<tspan dy="3" font-size="9">${a.implicit_h}</tspan><tspan dy="-3"></tspan>`;
+          : `H<tspan dy="3" font-size="9">${layout.implicitH}</tspan><tspan dy="-3"></tspan>`;
     const chargeStr =
       a.formal_charge === 0
         ? ''
@@ -241,9 +262,19 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
       chargeStr || radStr
         ? `<tspan dy="-5" font-size="9">${chargeStr}${radStr}</tspan>`
         : '';
-    const labelMarkup = hLeft ? `${hPart}${sym}${supPart}` : `${sym}${hPart}${supPart}`;
-    body += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="#ffffff"/>`;
-    body += `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${labelMarkup}</text>`;
+
+    body += `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${sym}${layout.hPlacement === 'none' || layout.hPlacement === 'left' || layout.hPlacement === 'bottom' ? supPart : ''}</text>`;
+    if (layout.implicitH > 0) {
+      if (layout.hPlacement === 'right') {
+        body += `<text x="${(x + symHalfW + 0.5).toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="start" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${hMarkup}${supPart}</text>`;
+      } else if (layout.hPlacement === 'left') {
+        body += `<text x="${(x - symHalfW - 0.5).toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="end" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${hMarkup}</text>`;
+      } else if (layout.hPlacement === 'top') {
+        body += `<text x="${x.toFixed(1)}" y="${(y - 9.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#111827">${hMarkup}${supPart}</text>`;
+      } else if (layout.hPlacement === 'bottom') {
+        body += `<text x="${x.toFixed(1)}" y="${(y + 18.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#111827">${hMarkup}</text>`;
+      }
+    }
   }
 
   const meta = JSON.stringify(graph)

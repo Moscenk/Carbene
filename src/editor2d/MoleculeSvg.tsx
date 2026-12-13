@@ -5,12 +5,14 @@ import { getThemedElementColor, resolveTheme } from '../theme/themes';
 import type { AtomNode, BondEdge, ChemGraph, CurvedArrowOp } from '../kernel/types';
 import {
   chargeToHeatmapColor,
+  clipBondEndpoints,
   computeArrowEndpoints,
+  computeAtomLabelLayout,
   computeCurvedArrowPath,
   computeDoubleBondLayout,
   computeLonePairDots,
-  formatAtomLabel,
   getAtomPos,
+  type AtomLabelLayout,
 } from './geometry';
 
 interface MoleculeSvgProps {
@@ -65,6 +67,26 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const hbaSet = new Set(graph.overlays.hba_atoms);
   const diagMap = new Map(graph.overlays.diagnostics.map((d) => [d.atom_id, d]));
 
+  // 预先为每个原子计算 IUPAC/ACS 教材级标签布局（重原子锚定 + 链内杂原子垂直堆叠 H + 键裁剪包围盒）
+  const neighborMap = new Map<number, { coords: Array<[number, number]>; orders: number[] }>();
+  for (const a of graph.atoms) {
+    neighborMap.set(a.id, { coords: [], orders: [] });
+  }
+  for (const b of graph.bonds) {
+    const u = atomMap.get(b.from);
+    const v = atomMap.get(b.to);
+    if (!u || !v) continue;
+    neighborMap.get(b.from)?.coords.push(v.pos_2d);
+    neighborMap.get(b.from)?.orders.push(b.order);
+    neighborMap.get(b.to)?.coords.push(u.pos_2d);
+    neighborMap.get(b.to)?.orders.push(b.order);
+  }
+  const labelLayouts = new Map<number, AtomLabelLayout>();
+  for (const a of graph.atoms) {
+    const nb = neighborMap.get(a.id)!;
+    labelLayouts.set(a.id, computeAtomLabelLayout(a, nb.coords, nb.orders));
+  }
+
   return (
     <g>
       {/* 1. Gasteiger 电荷热图底层光晕 */}
@@ -112,13 +134,19 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const b = atomMap.get(bond.to);
         if (!a || !b) return null;
 
-        const [x1, y1] = a.pos_2d;
-        const [x2, y2] = b.pos_2d;
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const len = Math.hypot(dx, dy) || 1;
-        const nx = -dy / len;
-        const ny = dx / len;
+        const [rawX1, rawY1] = a.pos_2d;
+        const [rawX2, rawY2] = b.pos_2d;
+        const rawDx = rawX2 - rawX1;
+        const rawDy = rawY2 - rawY1;
+        const rawLen = Math.hypot(rawDx, rawDy) || 1;
+        const nx = -rawDy / rawLen;
+        const ny = rawDx / rawLen;
+
+        const layoutA = labelLayouts.get(bond.from) ?? null;
+        const layoutB = labelLayouts.get(bond.to) ?? null;
+        const clipped = clipBondEndpoints(rawX1, rawY1, rawX2, rawY2, layoutA, layoutB);
+        const { x1, y1, x2, y2, dx, dy } = clipped;
+
         const isHovered = hoveredBondId === bond.id;
         const strokeColor = isHovered ? 'var(--cb-accent)' : 'var(--cb-bond)';
 
@@ -159,10 +187,13 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             const layout = computeDoubleBondLayout(graph, bond, nx, ny);
             if (layout.mode === 'inner') {
               const gap = 5.6 * layout.side;
-              const ix1 = x1 + dx * layout.trimStart + nx * gap;
-              const iy1 = y1 + dy * layout.trimStart + ny * gap;
-              const ix2 = x1 + dx * (1 - layout.trimEnd) + nx * gap;
-              const iy2 = y1 + dy * (1 - layout.trimEnd) + ny * gap;
+              // 若端点已因杂原子标签裁剪，则内侧 π 键不再过度二次内缩
+              const effTrimStart = layoutA?.visible ? 0.04 : layout.trimStart;
+              const effTrimEnd = layoutB?.visible ? 0.04 : layout.trimEnd;
+              const ix1 = x1 + dx * effTrimStart + nx * gap;
+              const iy1 = y1 + dy * effTrimStart + ny * gap;
+              const ix2 = x1 + dx * (1 - effTrimEnd) + nx * gap;
+              const iy2 = y1 + dy * (1 - effTrimEnd) + ny * gap;
               return (
                 <g>
                   <line
@@ -213,8 +244,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
           if (bond.order === 3) {
             const off = 4.6;
-            const t1 = 0.08;
-            const t2 = 0.92;
+            const t1 = layoutA?.visible ? 0.02 : 0.08;
+            const t2 = layoutB?.visible ? 0.98 : 0.92;
             const sx1 = x1 + dx * t1;
             const sy1 = y1 + dy * t1;
             const sx2 = x1 + dx * t2;
@@ -265,8 +296,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           );
         };
 
-        const mx = (x1 + x2) / 2;
-        const my = (y1 + y2) / 2;
+        const mx = (rawX1 + rawX2) / 2;
+        const my = (rawY1 + rawY2) / 2;
 
         return (
           <g
@@ -281,10 +312,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {interactive && (
               <>
                 <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
+                  x1={rawX1}
+                  y1={rawY1}
+                  x2={rawX2}
+                  y2={rawY2}
                   stroke="transparent"
                   strokeWidth={16}
                 />
@@ -305,24 +336,134 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })}
 
-      {/* 4. 原子节点（元素符号、隐式氢智能排布、孤对电子、形式电荷、HBD/HBA 与诊断环） */}
+      {/* 4. 原子节点（重原子精准居中锚定 + 碳链杂原子垂直堆叠 H + 化学下标 + 孤对电子/电荷） */}
       {graph.atoms.map((atom, idx) => {
         const [x, y] = atom.pos_2d;
         const elem = elementByNum(atom.atomic_num);
-        const neighborCoords: Array<[number, number]> = graph.bonds
-          .filter((b) => b.from === atom.id || b.to === atom.id)
-          .map((b) => atomMap.get(b.from === atom.id ? b.to : b.from))
-          .filter((n): n is AtomNode => Boolean(n))
-          .map((n) => n.pos_2d);
+        const neighborCoords = neighborMap.get(atom.id)?.coords ?? [];
+        const label = labelLayouts.get(atom.id)!;
 
-        const { text } = formatAtomLabel(atom, neighborCoords);
         const isHovered = hoveredAtomId === atom.id;
         const diag = diagMap.get(atom.id);
         const chargeText = renderChargeBadge(atom.formal_charge);
-        const lpDots = showLonePairs ? computeLonePairDots(atom, neighborCoords) : [];
+        const lpDots = showLonePairs
+          ? computeLonePairDots(atom, neighborCoords, 18, label.hPlacement)
+          : [];
         const partialQ = graph.overlays.partial_charges[idx];
         const isHbd = showHbdHbaBadges && hbdSet.has(atom.id);
         const isHba = showHbdHbaBadges && hbaSet.has(atom.id);
+        const atomColor = getThemedElementColor(atom.atomic_num, elem.color, isDark);
+
+        // 根据隐式氢排布位置自适应微调电荷徽章与 HBD/HBA 徽章，避免遮挡
+        const symHalfW = Math.max(5.5, label.symbol.length * 4.6);
+        const hSubW = label.implicitH > 1 ? 6 : 0;
+        const chargeDx =
+          label.hPlacement === 'right' && label.implicitH > 0
+            ? symHalfW + 15 + hSubW
+            : symHalfW + 8;
+        const chargeDy = label.hPlacement === 'top' ? -15 : -11;
+        const hbdDx = label.hPlacement === 'left' && label.implicitH > 0 ? -(symHalfW + 18 + hSubW) : -15;
+        const hbdDy = label.hPlacement === 'top' ? -24 : -13;
+
+        const renderHydrogenPart = () => {
+          if (!label.visible || label.implicitH <= 0 || label.hPlacement === 'none') return null;
+          const hCount = label.implicitH;
+          if (label.hPlacement === 'right') {
+            const hx = x + symHalfW + 0.5;
+            return (
+              <g className="pointer-events-none">
+                <rect
+                  x={hx - 1}
+                  y={y - 8}
+                  width={11 + hSubW}
+                  height={16}
+                  rx={3}
+                  fill="var(--cb-mol-bg)"
+                  fillOpacity={0.9}
+                />
+                <text
+                  x={hx}
+                  y={y + 5}
+                  textAnchor="start"
+                  fill={atomColor}
+                  fontSize={14}
+                  fontWeight={700}
+                  fontFamily="Helvetica, Arial, 'Inter', sans-serif"
+                >
+                  H
+                  {hCount > 1 && (
+                    <tspan dy="3.5" fontSize={10} fontWeight={700}>
+                      {hCount}
+                    </tspan>
+                  )}
+                </text>
+              </g>
+            );
+          }
+          if (label.hPlacement === 'left') {
+            const hx = x - symHalfW - 0.5;
+            return (
+              <g className="pointer-events-none">
+                <rect
+                  x={hx - (10 + hSubW)}
+                  y={y - 8}
+                  width={11 + hSubW}
+                  height={16}
+                  rx={3}
+                  fill="var(--cb-mol-bg)"
+                  fillOpacity={0.9}
+                />
+                <text
+                  x={hx}
+                  y={y + 5}
+                  textAnchor="end"
+                  fill={atomColor}
+                  fontSize={14}
+                  fontWeight={700}
+                  fontFamily="Helvetica, Arial, 'Inter', sans-serif"
+                >
+                  H
+                  {hCount > 1 && (
+                    <tspan dy="3.5" fontSize={10} fontWeight={700}>
+                      {hCount}
+                    </tspan>
+                  )}
+                </text>
+              </g>
+            );
+          }
+          // 碳链/环内杂原子：H 垂直堆叠于重原子正上方或正下方（IUPAC / ChemDraw 教材标准）
+          const hy = label.hPlacement === 'top' ? y - 14.5 : y + 14.5;
+          return (
+            <g className="pointer-events-none">
+              <rect
+                x={x - (6 + hSubW * 0.5)}
+                y={hy - 7.5}
+                width={12 + hSubW}
+                height={15}
+                rx={3}
+                fill="var(--cb-mol-bg)"
+                fillOpacity={0.9}
+              />
+              <text
+                x={x}
+                y={hy + 4.8}
+                textAnchor="middle"
+                fill={atomColor}
+                fontSize={13.5}
+                fontWeight={700}
+                fontFamily="Helvetica, Arial, 'Inter', sans-serif"
+              >
+                H
+                {hCount > 1 && (
+                  <tspan dy="3.2" fontSize={9.5} fontWeight={700}>
+                    {hCount}
+                  </tspan>
+                )}
+              </text>
+            </g>
+          );
+        };
 
         return (
           <g
@@ -358,31 +499,38 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               />
             )}
 
-            {/* 原子标签底遮罩（避免化学键穿过文字） */}
-            {text && (
-              <circle
-                cx={x}
-                cy={y}
-                r={text.length > 2 ? 14 : 11}
+            {/* 重原子紧致背景底衬（避免背景网格点干扰字母） */}
+            {label.visible && (
+              <rect
+                x={x - symHalfW - 2}
+                y={y - 8.5}
+                width={symHalfW * 2 + 4}
+                height={17}
+                rx={3.5}
                 fill="var(--cb-mol-bg)"
+                fillOpacity={0.92}
+                className="pointer-events-none"
               />
             )}
 
-            {/* 原子符号文本 */}
-            {text && (
+            {/* 重原子符号（始终严格锚定于成键交点 x, y） */}
+            {label.visible && (
               <text
                 x={x}
                 y={y + 5}
                 textAnchor="middle"
-                fill={getThemedElementColor(atom.atomic_num, elem.color, isDark)}
+                fill={atomColor}
                 fontSize={14}
                 fontWeight={700}
-                fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                fontFamily="Helvetica, Arial, 'Inter', sans-serif"
                 className="pointer-events-none"
               >
-                {text}
+                {label.symbol}
               </text>
             )}
+
+            {/* 隐式氢（智能左/右/上/下排布 + 规范下标） */}
+            {renderHydrogenPart()}
 
             {/* 孤对电子点对 / 自由基单点 */}
             {lpDots.map(([dx, dy], dIdx) => (
@@ -398,7 +546,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
             {/* 形式电荷徽章 */}
             {chargeText && (
-              <g transform={`translate(${x + 13}, ${y - 12})`} className="pointer-events-none">
+              <g transform={`translate(${x + chargeDx}, ${y + chargeDy})`} className="pointer-events-none">
                 <circle
                   r={7.5}
                   fill={atom.formal_charge > 0 ? '#0284c7' : '#e11d48'}
@@ -421,7 +569,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {showGasteigerHeatmap && typeof partialQ === 'number' && (
               <text
                 x={x}
-                y={y + 24}
+                y={label.hPlacement === 'bottom' ? y + 34 : y + 24}
                 textAnchor="middle"
                 fill={partialQ < 0 ? '#fca5a5' : '#7dd3fc'}
                 fontSize={9.5}
@@ -435,8 +583,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {/* HBD / HBA 角标 */}
             {(isHbd || isHba) && (
               <text
-                x={x - 14}
-                y={y - 12}
+                x={x + hbdDx}
+                y={y + hbdDy}
                 textAnchor="middle"
                 fill={isHbd ? '#34d399' : '#c084fc'}
                 fontSize={8.5}

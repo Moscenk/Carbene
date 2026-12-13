@@ -1,7 +1,8 @@
 /**
  * 纯离线有机波谱预测引擎（IR 红外光谱 + 1H NMR 核磁共振氢谱 + 13C NMR 碳谱）
- * 直接读取当前画布分子的 ChemGraph 拓扑结构，基于官能团特征频率与 Shoolery / Grant–Paul 加和规则
- * 实时计算峰位、裂分（n+1 帕斯卡三角多重峰）与洛伦兹展宽谱图。
+ * - 基于 Weisfeiler–Lehman 拓扑迭代划分化学等价原子（自动归并对称氢/碳，排除等价质子自裂分）
+ * - 自动统计隐式氢 + 显式氢，支持 5/6 元共轭芳香环检测与 IR 峰去重合并
+ * - 合成 4000 → 400 cm⁻¹ 洛伦兹红外透射曲线与 12 → 0 ppm 帕斯卡多重峰 ¹H NMR 谱图曲线
  */
 
 import { elementByNum } from './localKernel';
@@ -23,6 +24,7 @@ export interface IrSpectrumResult {
 
 export interface HnmrSignal {
   atomId: number;
+  atomIds: number[];
   shiftPpm: number;
   protons: number;
   neighbors: number;
@@ -33,6 +35,8 @@ export interface HnmrSignal {
 
 export interface CnmrSignal {
   atomId: number;
+  atomIds: number[];
+  equivalentCount: number;
   shiftPpm: number;
   environment: string;
 }
@@ -40,6 +44,8 @@ export interface CnmrSignal {
 export interface SpectroscopyResult {
   ir: IrSpectrumResult;
   hnmr: HnmrSignal[];
+  /** Sampled ¹H NMR curve from 12.5 down to 0 ppm (IUPAC right-to-left) */
+  hnmrCurve: Array<{ ppm: number; intensity: number }>;
   cnmr: CnmrSignal[];
 }
 
@@ -52,6 +58,51 @@ function buildAdj(graph: ChemGraph) {
     adj.get(b.to)?.push({ to: b.from, order: b.order });
   }
   return { atomMap, adj };
+}
+
+/**
+ * 6 轮 Weisfeiler–Lehman 拓扑邻域签名迭代：划分化学等价重原子类。
+ * 注意：芳香环内凯库勒单双键交替时，对芳环键统一按芳香键级 1.5 编码，确保苯/吡啶/对二甲苯等对称性精确归并。
+ */
+function computeSymmetryClasses(
+  graph: ChemGraph,
+  atomMap: Map<number, AtomNode>,
+  adj: Map<number, Array<{ to: number; order: number }>>,
+  aromaticAtoms: Set<number>,
+  totalProtons: (atom: AtomNode) => number
+): Map<number, string> {
+  let sigs = new Map<number, string>();
+  for (const a of graph.atoms) {
+    if (a.atomic_num === 1) continue;
+    const deg = (adj.get(a.id) ?? []).filter((n) => atomMap.get(n.to)?.atomic_num !== 1).length;
+    sigs.set(
+      a.id,
+      `${a.atomic_num}:${a.formal_charge}:${totalProtons(a)}:${deg}:${aromaticAtoms.has(a.id) ? 1 : 0}`
+    );
+  }
+
+  for (let iter = 0; iter < 6; iter++) {
+    const next = new Map<number, string>();
+    for (const a of graph.atoms) {
+      if (a.atomic_num === 1) continue;
+      const nbrTokens = (adj.get(a.id) ?? [])
+        .filter((n) => atomMap.get(n.to)?.atomic_num !== 1)
+        .map((n) => {
+          const effOrder = aromaticAtoms.has(a.id) && aromaticAtoms.has(n.to) ? 'ar' : String(n.order);
+          return `${effOrder}-${sigs.get(n.to) ?? ''}`;
+        })
+        .sort();
+      next.set(a.id, `${sigs.get(a.id)}[${nbrTokens.join(',')}]`);
+    }
+    // 压缩签名长度为紧凑类别号，避免字符串指数增长
+    const unique = Array.from(new Set(next.values())).sort();
+    const idMap = new Map(unique.map((v, i) => [v, `C${i}`]));
+    sigs = new Map();
+    for (const [aid, raw] of next.entries()) {
+      sigs.set(aid, idMap.get(raw) ?? raw);
+    }
+  }
+  return sigs;
 }
 
 function detectAromaticRingAtoms(
@@ -70,7 +121,6 @@ function detectAromaticRingAtoms(
     return nb?.order ?? 0;
   };
 
-  // Find simple 5- and 6-membered conjugated cycles (BFS/DFS bounded depth)
   const atomIds = graph.atoms.map((a) => a.id).filter(ringCandidate);
   for (const start of atomIds) {
     const stack: Array<{ path: number[]; visited: Set<number> }> = [
@@ -82,7 +132,6 @@ function detectAromaticRingAtoms(
       const nbrs = adj.get(cur) ?? [];
       for (const n of nbrs) {
         if (n.to === start && (path.length === 5 || path.length === 6)) {
-          // Count double bonds along this cycle
           let doubleCount = 0;
           let heteroCount = 0;
           for (let i = 0; i < path.length; i++) {
@@ -92,13 +141,16 @@ function detectAromaticRingAtoms(
             const z = atomMap.get(u)?.atomic_num ?? 0;
             if (z === 7 || z === 8 || z === 16) heteroCount += 1;
           }
-          if ((path.length === 6 && doubleCount >= 3) || (path.length === 5 && doubleCount >= 2 && heteroCount >= 1)) {
+          if (
+            (path.length === 6 && doubleCount >= 3) ||
+            (path.length === 5 && doubleCount >= 2 && heteroCount >= 1)
+          ) {
             for (const id of path) aromatic.add(id);
           }
           continue;
         }
         if (path.length >= 6) continue;
-        if (n.to <= start) continue; // canonical cycle traversal
+        if (n.to <= start) continue;
         if (visited.has(n.to) || !ringCandidate(n.to)) continue;
         const nextVisited = new Set(visited);
         nextVisited.add(n.to);
@@ -107,6 +159,51 @@ function detectAromaticRingAtoms(
     }
   }
   return aromatic;
+}
+
+const PASCAL_WEIGHTS: Record<HnmrSignal['multiplicity'], number[]> = {
+  s: [1],
+  d: [1, 1],
+  t: [1, 2, 1],
+  q: [1, 3, 3, 1],
+  quint: [1, 4, 6, 4, 1],
+  m: [1, 3, 5, 5, 3, 1],
+};
+
+function synthesizeHnmrCurve(signals: HnmrSignal[]): Array<{ ppm: number; intensity: number }> {
+  // 采样 12.5 → 0.0 ppm（步长 0.04 ppm，约 313 点），采用 200 MHz 教学等效展宽让裂分清晰可见
+  const lines: Array<{ center: number; amp: number; width: number }> = [];
+  for (const sig of signals) {
+    const weights = PASCAL_WEIGHTS[sig.multiplicity];
+    const sumW = weights.reduce((a, b) => a + b, 0);
+    const isBroad = sig.environment.includes('活泼氢') || sig.environment.includes('–COOH') || sig.environment.includes('–NH');
+    const stepPpm = sig.jHz > 0 ? Math.max(0.045, sig.jHz / 140) : 0;
+    const halfSpan = ((weights.length - 1) / 2) * stepPpm;
+    for (let i = 0; i < weights.length; i++) {
+      lines.push({
+        center: sig.shiftPpm - halfSpan + i * stepPpm,
+        amp: (sig.protons * weights[i]) / sumW,
+        width: isBroad ? 0.14 : 0.028,
+      });
+    }
+  }
+
+  const raw: Array<{ ppm: number; intensity: number }> = [];
+  let maxI = 1e-6;
+  for (let ppm = 12.5; ppm >= -0.001; ppm -= 0.04) {
+    let val = 0;
+    for (const ln of lines) {
+      const d = (ppm - ln.center) / ln.width;
+      if (Math.abs(d) > 12) continue;
+      val += ln.amp / (1 + d * d);
+    }
+    if (val > maxI) maxI = val;
+    raw.push({ ppm: Number(Math.max(0, ppm).toFixed(2)), intensity: val });
+  }
+  return raw.map((pt) => ({
+    ppm: pt.ppm,
+    intensity: Number(((pt.intensity / maxI) * 100).toFixed(1)),
+  }));
 }
 
 export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
@@ -128,10 +225,9 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
     return atom.implicit_h + explicitH;
   };
 
-  const hnmr: HnmrSignal[] = [];
-  const cnmr: CnmrSignal[] = [];
-
   const aromaticAtoms = detectAromaticRingAtoms(graph, atomMap, adj);
+  const symClass = computeSymmetryClasses(graph, atomMap, adj, aromaticAtoms, totalProtons);
+
   const hasTripleCC = new Set<number>();
   const hasDoubleCC = new Set<number>();
   const isCarbonylC = new Set<number>();
@@ -194,7 +290,6 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
     }
   }
 
-  // Aromatic / Alkene C=C IR bands
   const nonAromaticDoubleCC = Array.from(hasDoubleCC).filter((id) => !aromaticAtoms.has(id));
   if (aromaticAtoms.size > 0) {
     addIrPeak({ wavenumber: 1600, intensity: 0.55, width: 18, assignment: '芳环骨架 C=C 伸缩', atomIds: Array.from(aromaticAtoms) });
@@ -204,6 +299,9 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
     addIrPeak({ wavenumber: 1645, intensity: 0.45, width: 20, assignment: '烯烃 C=C 伸缩', atomIds: nonAromaticDoubleCC });
   }
 
+  const rawHnmr: Array<HnmrSignal & { cls: string; baseEnv: string }> = [];
+  const rawCnmr: Array<{ atomId: number; cls: string; shiftPpm: number; baseEnv: string }> = [];
+
   let addedSp3CH = false;
   let addedSp2CH = false;
   let addedSpCH = false;
@@ -211,7 +309,8 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
   for (const a of graph.atoms) {
     const nbrs = adj.get(a.id) ?? [];
     const protons = totalProtons(a);
-    // O-H / N-H IR + 1H NMR
+    const cls = symClass.get(a.id) ?? `U${a.id}`;
+
     if (a.atomic_num === 8 && protons > 0) {
       const isCarboxylic = nbrs.some((n) => isCarbonylC.has(n.to));
       const isPhenolic = nbrs.some((n) => aromaticAtoms.has(n.to));
@@ -222,14 +321,18 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
         assignment: isCarboxylic ? '羧酸 O–H 宽强吸收 (氢键缔合)' : '醇/酚 O–H 宽吸收',
         atomIds: [a.id],
       });
-      hnmr.push({
+      const baseEnv = isCarboxylic ? '羧酸 –COOH (宽单峰)' : isPhenolic ? '酚羟基 Ar–OH (活泼氢)' : '醇羟基 –OH (活泼氢)';
+      rawHnmr.push({
         atomId: a.id,
+        atomIds: [a.id],
+        cls,
         shiftPpm: isCarboxylic ? 11.4 : isPhenolic ? 5.8 : 3.2,
         protons,
         neighbors: 0,
         multiplicity: 's',
         jHz: 0,
-        environment: isCarboxylic ? '羧酸 –COOH (宽单峰)' : isPhenolic ? '酚羟基 Ar–OH (活泼氢)' : '醇羟基 –OH (活泼氢)',
+        environment: baseEnv,
+        baseEnv,
       });
     } else if (a.atomic_num === 7 && protons > 0) {
       addIrPeak({
@@ -239,25 +342,27 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
         assignment: '胺/酰胺 N–H 伸缩',
         atomIds: [a.id],
       });
-      hnmr.push({
+      const baseEnv = '氨基/酰胺 –NH';
+      rawHnmr.push({
         atomId: a.id,
+        atomIds: [a.id],
+        cls,
         shiftPpm: nbrs.some((n) => isCarbonylC.has(n.to)) ? 7.6 : 2.1,
         protons,
         neighbors: 0,
         multiplicity: 's',
         jHz: 0,
-        environment: '氨基/酰胺 –NH',
+        environment: baseEnv,
+        baseEnv,
       });
     }
 
-    // Carbon: 13C NMR & C-H 1H NMR + C-H IR
     if (a.atomic_num === 6) {
       const hasDouble = nbrs.some((n) => n.order === 2);
       const hasTriple = nbrs.some((n) => n.order === 3);
       const isCO = isCarbonylC.has(a.id);
       const isAr = aromaticAtoms.has(a.id);
 
-      // 13C chemical shift estimation (Grant-Paul inspired)
       let cShift = 18.0;
       let cEnv = '饱和烷烃 sp³ 碳';
       if (isCO) {
@@ -297,13 +402,14 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
           else if (isCarbonylC.has(n.to)) { cShift += 14; cEnv = '羰基 α-碳'; }
         }
       }
-      cnmr.push({
+
+      rawCnmr.push({
         atomId: a.id,
+        cls,
         shiftPpm: Number(Math.min(220, Math.max(0, cShift)).toFixed(1)),
-        environment: `${elementByNum(a.atomic_num).symbol}#${a.id} · ${cEnv}`,
+        baseEnv: cEnv,
       });
 
-      // 1H NMR for protons on this carbon
       if (protons > 0) {
         if (hasTriple && !addedSpCH) {
           addedSpCH = true;
@@ -341,10 +447,11 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
           }
         }
 
-        // Count vicinal protons on adjacent carbons for n+1 splitting
+        // 仅统计【非化学等价】邻碳质子参与 n+1 裂分（例如苯环 6 个对称氢互不裂分 -> 单峰 s）
         const vicinalH = nbrs.reduce((sum, n) => {
           const nb = atomMap.get(n.to);
           if (!nb || nb.atomic_num !== 6) return sum;
+          if (symClass.get(nb.id) === cls) return sum;
           return sum + totalProtons(nb);
         }, 0);
 
@@ -361,18 +468,80 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
                     ? 'quint'
                     : 'm';
 
-        hnmr.push({
+        const typicalJ =
+          vicinalH === 0 ? 0 : isCO ? 1.8 : isAr ? 7.8 : hasDouble ? 11.5 : 7.1;
+
+        rawHnmr.push({
           atomId: a.id,
+          atomIds: [a.id],
+          cls,
           shiftPpm: Number(Math.min(13, Math.max(0.2, hShift)).toFixed(2)),
           protons,
           neighbors: vicinalH,
           multiplicity,
-          jHz: vicinalH > 0 ? (isCO ? 1.8 : 7.1) : 0,
+          jHz: typicalJ,
           environment: `C#${a.id} · ${hEnv}`,
+          baseEnv: hEnv,
         });
       }
     }
   }
+
+  // 按化学等价类归并 ¹H NMR 信号
+  const mergedH = new Map<string, HnmrSignal & { baseEnv: string }>();
+  for (const sig of rawHnmr) {
+    const key = `${sig.cls}|${sig.shiftPpm}|${sig.multiplicity}`;
+    const prev = mergedH.get(key);
+    if (prev) {
+      prev.protons += sig.protons;
+      prev.atomIds.push(sig.atomId);
+    } else {
+      mergedH.set(key, { ...sig, atomIds: [sig.atomId] });
+    }
+  }
+  const hnmr: HnmrSignal[] = Array.from(mergedH.values())
+    .map((sig) => {
+      const idTag =
+        sig.atomIds.length > 1
+          ? `等价×${sig.atomIds.length} (#${sig.atomIds.slice(0, 3).join(',')}${sig.atomIds.length > 3 ? '…' : ''})`
+          : `#${sig.atomId}`;
+      return {
+        atomId: sig.atomId,
+        atomIds: sig.atomIds,
+        shiftPpm: sig.shiftPpm,
+        protons: sig.protons,
+        neighbors: sig.neighbors,
+        multiplicity: sig.multiplicity,
+        jHz: sig.jHz,
+        environment: `${idTag} · ${sig.baseEnv}`,
+      };
+    })
+    .sort((a, b) => b.shiftPpm - a.shiftPpm);
+
+  // 按化学等价类归并 ¹³C NMR 信号
+  const mergedC = new Map<string, { atomIds: number[]; shiftPpm: number; baseEnv: string }>();
+  for (const sig of rawCnmr) {
+    const key = `${sig.cls}|${sig.shiftPpm}`;
+    const prev = mergedC.get(key);
+    if (prev) {
+      prev.atomIds.push(sig.atomId);
+    } else {
+      mergedC.set(key, { atomIds: [sig.atomId], shiftPpm: sig.shiftPpm, baseEnv: sig.baseEnv });
+    }
+  }
+  const cnmr: CnmrSignal[] = Array.from(mergedC.values())
+    .map((g) => {
+      const cnt = g.atomIds.length;
+      const prefix = cnt > 1 ? `${cnt}×C (等价)` : `${elementByNum(6).symbol}#${g.atomIds[0]}`;
+      return {
+        atomId: g.atomIds[0],
+        atomIds: g.atomIds,
+        equivalentCount: cnt,
+        shiftPpm: g.shiftPpm,
+        environment: `${prefix} · ${g.baseEnv}`,
+      };
+    })
+    .sort((a, b) => b.shiftPpm - a.shiftPpm);
 
   const irPeaks = Array.from(irPeakMap.values()).sort((a, b) => b.wavenumber - a.wavenumber);
 
@@ -390,7 +559,8 @@ export function predictSpectroscopy(graph: ChemGraph): SpectroscopyResult {
 
   return {
     ir: { peaks: irPeaks, curve },
-    hnmr: hnmr.sort((a, b) => b.shiftPpm - a.shiftPpm),
-    cnmr: cnmr.sort((a, b) => b.shiftPpm - a.shiftPpm),
+    hnmr,
+    hnmrCurve: synthesizeHnmrCurve(hnmr),
+    cnmr,
   };
 }

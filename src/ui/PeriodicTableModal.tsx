@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Grid3X3, Search, X } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -53,27 +53,86 @@ const ELEMENTS_DATA: ElementCell[] = [
   { z: 36, sym: 'Kr', zh: '氪', mass: 83.798, en: 3.00, group: 18, period: 4, cat: 'noble', config: '[Ar] 3d¹⁰4s²4p⁶' },
   { z: 37, sym: 'Rb', zh: '铷', mass: 85.468, en: 0.82, group: 1, period: 5, cat: 'alkali', config: '[Kr] 5s¹' },
   { z: 38, sym: 'Sr', zh: '锶', mass: 87.62, en: 0.95, group: 2, period: 5, cat: 'alkaline', config: '[Kr] 5s²' },
+  { z: 39, sym: 'Y', zh: '钇', mass: 88.906, en: 1.22, group: 3, period: 5, cat: 'transition', config: '[Kr] 4d¹5s²' },
+  { z: 40, sym: 'Zr', zh: '锆', mass: 91.224, en: 1.33, group: 4, period: 5, cat: 'transition', config: '[Kr] 4d²5s²' },
+  { z: 41, sym: 'Nb', zh: '铌', mass: 92.906, en: 1.60, group: 5, period: 5, cat: 'transition', config: '[Kr] 4d⁴5s¹' },
   { z: 42, sym: 'Mo', zh: '钼', mass: 95.95, en: 2.16, group: 6, period: 5, cat: 'transition', config: '[Kr] 4d⁵5s¹' },
+  { z: 43, sym: 'Tc', zh: '锝', mass: 98.0, en: 1.90, group: 7, period: 5, cat: 'transition', config: '[Kr] 4d⁵5s²' },
   { z: 44, sym: 'Ru', zh: '钌', mass: 101.07, en: 2.20, group: 8, period: 5, cat: 'transition', config: '[Kr] 4d⁷5s¹' },
   { z: 45, sym: 'Rh', zh: '铑', mass: 102.91, en: 2.28, group: 9, period: 5, cat: 'transition', config: '[Kr] 4d⁸5s¹' },
   { z: 46, sym: 'Pd', zh: '钯', mass: 106.42, en: 2.20, group: 10, period: 5, cat: 'transition', config: '[Kr] 4d¹⁰' },
   { z: 47, sym: 'Ag', zh: '银', mass: 107.87, en: 1.93, group: 11, period: 5, cat: 'transition', config: '[Kr] 4d¹⁰5s¹' },
   { z: 48, sym: 'Cd', zh: '镉', mass: 112.41, en: 1.69, group: 12, period: 5, cat: 'transition', config: '[Kr] 4d¹⁰5s²' },
+  { z: 49, sym: 'In', zh: '铟', mass: 114.82, en: 1.78, group: 13, period: 5, cat: 'post', config: '[Kr] 4d¹⁰5s²5p¹' },
   { z: 50, sym: 'Sn', zh: '锡', mass: 118.71, en: 1.96, group: 14, period: 5, cat: 'post', config: '[Kr] 4d¹⁰5s²5p²' },
   { z: 51, sym: 'Sb', zh: '锑', mass: 121.76, en: 2.05, group: 15, period: 5, cat: 'metalloid', config: '[Kr] 4d¹⁰5s²5p³' },
   { z: 52, sym: 'Te', zh: '碲', mass: 127.6, en: 2.10, group: 16, period: 5, cat: 'metalloid', config: '[Kr] 4d¹⁰5s²5p⁴' },
-  { z: 53, sym: 'I', zh: '碘', mass: 126.9, en: 2.66, group: 17, period: 5, cat: 'halogen', config: '[Kr] 4d¹⁰5s²5p⁵' },
+  { z: 53, sym: 'I', zh: '碘', mass: 126.904, en: 2.66, group: 17, period: 5, cat: 'halogen', config: '[Kr] 4d¹⁰5s²5p⁵' },
   { z: 54, sym: 'Xe', zh: '氙', mass: 131.29, en: 2.60, group: 18, period: 5, cat: 'noble', config: '[Kr] 4d¹⁰5s²5p⁶' },
   { z: 55, sym: 'Cs', zh: '铯', mass: 132.91, en: 0.79, group: 1, period: 6, cat: 'alkali', config: '[Xe] 6s¹' },
   { z: 56, sym: 'Ba', zh: '钡', mass: 137.33, en: 0.89, group: 2, period: 6, cat: 'alkaline', config: '[Xe] 6s²' },
+  { z: 57, sym: 'La', zh: '镧', mass: 138.91, en: 1.10, group: 4, period: 8, cat: 'lanth', config: '[Xe] 5d¹6s²' },
+  { z: 58, sym: 'Ce', zh: '铈', mass: 140.12, en: 1.12, group: 5, period: 8, cat: 'lanth', config: '[Xe] 4f¹5d¹6s²' },
+  { z: 59, sym: 'Pr', zh: '镨', mass: 140.91, en: 1.13, group: 6, period: 8, cat: 'lanth', config: '[Xe] 4f³6s²' },
+  { z: 60, sym: 'Nd', zh: '钕', mass: 144.24, en: 1.14, group: 7, period: 8, cat: 'lanth', config: '[Xe] 4f⁴6s²' },
+  { z: 61, sym: 'Pm', zh: '钷', mass: 145.0, en: 1.13, group: 8, period: 8, cat: 'lanth', config: '[Xe] 4f⁵6s²' },
+  { z: 62, sym: 'Sm', zh: '钐', mass: 150.36, en: 1.17, group: 9, period: 8, cat: 'lanth', config: '[Xe] 4f⁶6s²' },
+  { z: 63, sym: 'Eu', zh: '铕', mass: 151.96, en: 1.20, group: 10, period: 8, cat: 'lanth', config: '[Xe] 4f⁷6s²' },
+  { z: 64, sym: 'Gd', zh: '钆', mass: 157.25, en: 1.20, group: 11, period: 8, cat: 'lanth', config: '[Xe] 4f⁷5d¹6s²' },
+  { z: 65, sym: 'Tb', zh: '铽', mass: 158.93, en: 1.20, group: 12, period: 8, cat: 'lanth', config: '[Xe] 4f⁹6s²' },
+  { z: 66, sym: 'Dy', zh: '镝', mass: 162.5, en: 1.22, group: 13, period: 8, cat: 'lanth', config: '[Xe] 4f¹⁰6s²' },
+  { z: 67, sym: 'Ho', zh: '钬', mass: 164.93, en: 1.23, group: 14, period: 8, cat: 'lanth', config: '[Xe] 4f¹¹6s²' },
+  { z: 68, sym: 'Er', zh: '铒', mass: 167.26, en: 1.24, group: 15, period: 8, cat: 'lanth', config: '[Xe] 4f¹²6s²' },
+  { z: 69, sym: 'Tm', zh: '铥', mass: 168.93, en: 1.25, group: 16, period: 8, cat: 'lanth', config: '[Xe] 4f¹³6s²' },
+  { z: 70, sym: 'Yb', zh: '镱', mass: 173.05, en: 1.10, group: 17, period: 8, cat: 'lanth', config: '[Xe] 4f¹⁴6s²' },
+  { z: 71, sym: 'Lu', zh: '镥', mass: 174.97, en: 1.27, group: 18, period: 8, cat: 'lanth', config: '[Xe] 4f¹⁴5d¹6s²' },
+  { z: 72, sym: 'Hf', zh: '铪', mass: 178.49, en: 1.30, group: 4, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d²6s²' },
+  { z: 73, sym: 'Ta', zh: '钽', mass: 180.95, en: 1.50, group: 5, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d³6s²' },
   { z: 74, sym: 'W', zh: '钨', mass: 183.84, en: 2.36, group: 6, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d⁴6s²' },
+  { z: 75, sym: 'Re', zh: '铼', mass: 186.21, en: 1.90, group: 7, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d⁵6s²' },
   { z: 76, sym: 'Os', zh: '锇', mass: 190.23, en: 2.20, group: 8, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d⁶6s²' },
   { z: 77, sym: 'Ir', zh: '铱', mass: 192.22, en: 2.20, group: 9, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d⁷6s²' },
-  { z: 78, sym: 'Pt', zh: '铂', mass: 195.08, en: 2.28, group: 10, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d⁹6s¹' },
-  { z: 79, sym: 'Au', zh: '金', mass: 196.97, en: 2.54, group: 11, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d¹⁰6s¹' },
+  { z: 78, sym: 'Pt', zh: '铂', mass: 195.084, en: 2.28, group: 10, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d⁹6s¹' },
+  { z: 79, sym: 'Au', zh: '金', mass: 196.967, en: 2.54, group: 11, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d¹⁰6s¹' },
   { z: 80, sym: 'Hg', zh: '汞', mass: 200.59, en: 2.00, group: 12, period: 6, cat: 'transition', config: '[Xe] 4f¹⁴5d¹⁰6s²' },
+  { z: 81, sym: 'Tl', zh: '铊', mass: 204.38, en: 1.62, group: 13, period: 6, cat: 'post', config: '[Xe] 4f¹⁴5d¹⁰6s²6p¹' },
   { z: 82, sym: 'Pb', zh: '铅', mass: 207.2, en: 2.33, group: 14, period: 6, cat: 'post', config: '[Xe] 4f¹⁴5d¹⁰6s²6p²' },
   { z: 83, sym: 'Bi', zh: '铋', mass: 208.98, en: 2.02, group: 15, period: 6, cat: 'post', config: '[Xe] 4f¹⁴5d¹⁰6s²6p³' },
+  { z: 84, sym: 'Po', zh: '钋', mass: 209.0, en: 2.00, group: 16, period: 6, cat: 'metalloid', config: '[Xe] 4f¹⁴5d¹⁰6s²6p⁴' },
+  { z: 85, sym: 'At', zh: '砹', mass: 210.0, en: 2.20, group: 17, period: 6, cat: 'halogen', config: '[Xe] 4f¹⁴5d¹⁰6s²6p⁵' },
+  { z: 86, sym: 'Rn', zh: '氡', mass: 222.0, en: null, group: 18, period: 6, cat: 'noble', config: '[Xe] 4f¹⁴5d¹⁰6s²6p⁶' },
+  { z: 87, sym: 'Fr', zh: '钫', mass: 223.0, en: 0.70, group: 1, period: 7, cat: 'alkali', config: '[Rn] 7s¹' },
+  { z: 88, sym: 'Ra', zh: '镭', mass: 226.0, en: 0.90, group: 2, period: 7, cat: 'alkaline', config: '[Rn] 7s²' },
+  { z: 89, sym: 'Ac', zh: '锕', mass: 227.0, en: 1.10, group: 4, period: 9, cat: 'act', config: '[Rn] 6d¹7s²' },
+  { z: 90, sym: 'Th', zh: '钍', mass: 232.04, en: 1.30, group: 5, period: 9, cat: 'act', config: '[Rn] 6d²7s²' },
+  { z: 91, sym: 'Pa', zh: '镤', mass: 231.04, en: 1.50, group: 6, period: 9, cat: 'act', config: '[Rn] 5f²6d¹7s²' },
+  { z: 92, sym: 'U', zh: '铀', mass: 238.03, en: 1.38, group: 7, period: 9, cat: 'act', config: '[Rn] 5f³6d¹7s²' },
+  { z: 93, sym: 'Np', zh: '镎', mass: 237.0, en: 1.36, group: 8, period: 9, cat: 'act', config: '[Rn] 5f⁴6d¹7s²' },
+  { z: 94, sym: 'Pu', zh: '钚', mass: 244.0, en: 1.28, group: 9, period: 9, cat: 'act', config: '[Rn] 5f⁶7s²' },
+  { z: 95, sym: 'Am', zh: '镅', mass: 243.0, en: 1.30, group: 10, period: 9, cat: 'act', config: '[Rn] 5f⁷7s²' },
+  { z: 96, sym: 'Cm', zh: '锔', mass: 247.0, en: 1.30, group: 11, period: 9, cat: 'act', config: '[Rn] 5f⁷6d¹7s²' },
+  { z: 97, sym: 'Bk', zh: '锫', mass: 247.0, en: 1.30, group: 12, period: 9, cat: 'act', config: '[Rn] 5f⁹7s²' },
+  { z: 98, sym: 'Cf', zh: '锎', mass: 251.0, en: 1.30, group: 13, period: 9, cat: 'act', config: '[Rn] 5f¹⁰7s²' },
+  { z: 99, sym: 'Es', zh: '锿', mass: 252.0, en: 1.30, group: 14, period: 9, cat: 'act', config: '[Rn] 5f¹¹7s²' },
+  { z: 100, sym: 'Fm', zh: '镄', mass: 257.0, en: 1.30, group: 15, period: 9, cat: 'act', config: '[Rn] 5f¹²7s²' },
+  { z: 101, sym: 'Md', zh: '钔', mass: 258.0, en: 1.30, group: 16, period: 9, cat: 'act', config: '[Rn] 5f¹³7s²' },
+  { z: 102, sym: 'No', zh: '锘', mass: 259.0, en: 1.30, group: 17, period: 9, cat: 'act', config: '[Rn] 5f¹⁴7s²' },
+  { z: 103, sym: 'Lr', zh: '铹', mass: 266.0, en: 1.30, group: 18, period: 9, cat: 'act', config: '[Rn] 5f¹⁴7s²7p¹' },
+  { z: 104, sym: 'Rf', zh: '𬬻', mass: 267.0, en: null, group: 4, period: 7, cat: 'transition', config: '[Rn] 5f¹⁴6d²7s²' },
+  { z: 105, sym: 'Db', zh: '𬭊', mass: 268.0, en: null, group: 5, period: 7, cat: 'transition', config: '[Rn] 5f¹⁴6d³7s²' },
+  { z: 106, sym: 'Sg', zh: '𬭳', mass: 269.0, en: null, group: 6, period: 7, cat: 'transition', config: '[Rn] 5f¹⁴6d⁴7s²' },
+  { z: 107, sym: 'Bh', zh: '𬭛', mass: 270.0, en: null, group: 7, period: 7, cat: 'transition', config: '[Rn] 5f¹⁴6d⁵7s²' },
+  { z: 108, sym: 'Hs', zh: '𬭶', mass: 277.0, en: null, group: 8, period: 7, cat: 'transition', config: '[Rn] 5f¹⁴6d⁶7s²' },
+  { z: 109, sym: 'Mt', zh: '鿏', mass: 278.0, en: null, group: 9, period: 7, cat: 'transition', config: '[Rn] 5f¹⁴6d⁷7s²' },
+  { z: 110, sym: 'Ds', zh: '𫟼', mass: 281.0, en: null, group: 10, period: 7, cat: 'transition', config: '[Rn] 5f¹⁴6d⁸7s²' },
+  { z: 111, sym: 'Rg', zh: '𬬭', mass: 282.0, en: null, group: 11, period: 7, cat: 'transition', config: '[Rn] 5f¹⁴6d⁹7s²' },
+  { z: 112, sym: 'Cn', zh: '鿔', mass: 285.0, en: null, group: 12, period: 7, cat: 'transition', config: '[Rn] 5f¹⁴6d¹⁰7s²' },
+  { z: 113, sym: 'Nh', zh: '鿭', mass: 286.0, en: null, group: 13, period: 7, cat: 'post', config: '[Rn] 5f¹⁴6d¹⁰7s²7p¹' },
+  { z: 114, sym: 'Fl', zh: '𫓧', mass: 289.0, en: null, group: 14, period: 7, cat: 'post', config: '[Rn] 5f¹⁴6d¹⁰7s²7p²' },
+  { z: 115, sym: 'Mc', zh: '镆', mass: 290.0, en: null, group: 15, period: 7, cat: 'post', config: '[Rn] 5f¹⁴6d¹⁰7s²7p³' },
+  { z: 116, sym: 'Lv', zh: '𫟷', mass: 293.0, en: null, group: 16, period: 7, cat: 'post', config: '[Rn] 5f¹⁴6d¹⁰7s²7p⁴' },
+  { z: 117, sym: 'Ts', zh: '鿬', mass: 294.0, en: null, group: 17, period: 7, cat: 'halogen', config: '[Rn] 5f¹⁴6d¹⁰7s²7p⁵' },
+  { z: 118, sym: 'Og', zh: '鿫', mass: 294.0, en: null, group: 18, period: 7, cat: 'noble', config: '[Rn] 5f¹⁴6d¹⁰7s²7p⁶' },
 ];
 
 const CAT_STYLE: Record<ElementCell['cat'], string> = {
@@ -100,6 +159,18 @@ export const PeriodicTableModal: React.FC = () => {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<ElementCell>(ELEMENTS_DATA[5]); // Default Carbon
 
+  useEffect(() => {
+    if (!showPeriodicModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowPeriodicModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showPeriodicModal, setShowPeriodicModal]);
+
   const matchedSet = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return null;
@@ -116,13 +187,18 @@ export const PeriodicTableModal: React.FC = () => {
   if (!showPeriodicModal) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-      <div className="w-full max-w-5xl max-h-[90vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) setShowPeriodicModal(false);
+      }}
+    >
+      <div className="w-full max-w-6xl max-h-[92vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Grid3X3 className="w-4 h-4 text-amber-400" />
             <h2 className="text-sm font-semibold text-slate-100">
-              交互式化学元素周期表（点击选中并一键切换为 2D 绘图原子）
+              完整 118 元素交互式周期表（点击选中并一键切换为 2D 绘图原子）
             </h2>
           </div>
           <div className="flex items-center gap-2">
@@ -177,21 +253,53 @@ export const PeriodicTableModal: React.FC = () => {
             </button>
           </div>
 
-          {/* 18-Column Grid */}
+          {/* 18-Column Standard IUPAC Grid (Periods 1–7 + Lanthanides & Actinides) */}
           <div className="overflow-x-auto pb-2">
             <div
-              className="grid gap-1 min-w-[760px]"
-              style={{ gridTemplateColumns: 'repeat(18, minmax(0, 1fr))' }}
+              className="grid gap-1 min-w-[820px]"
+              style={{
+                gridTemplateColumns: 'repeat(18, minmax(0, 1fr))',
+                gridTemplateRows: 'repeat(7, auto) 10px repeat(2, auto)',
+              }}
             >
+              {/* 57-71 / 89-103 占位提示格 */}
+              <div
+                style={{ gridColumn: 3, gridRow: 6 }}
+                className="p-1 rounded border border-dashed border-indigo-500/40 bg-indigo-950/30 text-indigo-300 flex flex-col items-center justify-center text-center select-none"
+              >
+                <div className="text-[8px] font-mono leading-none">57–71</div>
+                <div className="text-[10px] font-semibold mt-0.5">镧系</div>
+              </div>
+              <div
+                style={{ gridColumn: 3, gridRow: 7 }}
+                className="p-1 rounded border border-dashed border-fuchsia-500/40 bg-fuchsia-950/30 text-fuchsia-300 flex flex-col items-center justify-center text-center select-none"
+              >
+                <div className="text-[8px] font-mono leading-none">89–103</div>
+                <div className="text-[10px] font-semibold mt-0.5">锕系</div>
+              </div>
+              <div
+                style={{ gridColumn: '1 / span 3', gridRow: 9 }}
+                className="flex items-center justify-end pr-2 text-[10px] text-indigo-300 font-medium select-none"
+              >
+                镧系 (La–Lu) →
+              </div>
+              <div
+                style={{ gridColumn: '1 / span 3', gridRow: 10 }}
+                className="flex items-center justify-end pr-2 text-[10px] text-fuchsia-300 font-medium select-none"
+              >
+                锕系 (Ac–Lr) →
+              </div>
+
               {ELEMENTS_DATA.map((el) => {
                 const dimmed = matchedSet !== null && !matchedSet.has(el.z);
                 const isSel = selected.z === el.z;
+                const gridRow = el.period >= 8 ? el.period + 1 : el.period;
                 return (
                   <button
                     key={el.z}
                     type="button"
                     onClick={() => setSelected(el)}
-                    style={{ gridColumn: el.group, gridRow: el.period }}
+                    style={{ gridColumn: el.group, gridRow }}
                     className={`p-1 rounded border text-center transition-all ${CAT_STYLE[el.cat]} ${
                       dimmed ? 'opacity-20' : 'opacity-100'
                     } ${isSel ? 'ring-2 ring-white scale-105 z-10' : 'hover:scale-105'}`}
@@ -203,6 +311,28 @@ export const PeriodicTableModal: React.FC = () => {
                 );
               })}
             </div>
+          </div>
+
+          {/* 分类图例 */}
+          <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
+            {(
+              [
+                ['alkali', '碱金属'],
+                ['alkaline', '碱土金属'],
+                ['transition', '过渡金属'],
+                ['post', '贫金属'],
+                ['metalloid', '类金属'],
+                ['nonmetal', '非金属'],
+                ['halogen', '卤素'],
+                ['noble', '稀有气体'],
+                ['lanth', '镧系'],
+                ['act', '锕系'],
+              ] as const
+            ).map(([cat, label]) => (
+              <span key={cat} className={`px-1.5 py-0.5 rounded border ${CAT_STYLE[cat]}`}>
+                {label}
+              </span>
+            ))}
           </div>
         </div>
       </div>

@@ -48,21 +48,167 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
         }
     }
 
+    let mut adj_orders: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
+    for a in &graph.atoms {
+        adj_orders.insert(a.id, Vec::new());
+    }
+    for b in &graph.bonds {
+        if let Some(v) = adj_orders.get_mut(&b.from) {
+            v.push(b.order);
+        }
+        if let Some(v) = adj_orders.get_mut(&b.to) {
+            v.push(b.order);
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum HPlace {
+        None,
+        Right,
+        Left,
+        Top,
+        Bottom,
+    }
+
+    struct LabelInfo {
+        visible: bool,
+        sym: &'static str,
+        h_place: HPlace,
+        box_half_w: f64,
+        box_half_h: f64,
+    }
+
+    let mut label_infos: BTreeMap<u32, LabelInfo> = BTreeMap::new();
+    for a in &graph.atoms {
+        let nbrs = adj.get(&a.id).cloned().unwrap_or_default();
+        let orders = adj_orders.get(&a.id).cloned().unwrap_or_default();
+        let deg = nbrs.len();
+        let sym = element_by_num(a.atomic_num).symbol;
+        let is_allene = a.atomic_num == 6 && deg == 2 && orders.iter().all(|&o| o == 2);
+        if a.atomic_num == 6
+            && deg > 0
+            && a.formal_charge == 0
+            && a.radical_electrons == 0
+            && !is_allene
+        {
+            label_infos.insert(
+                a.id,
+                LabelInfo {
+                    visible: false,
+                    sym,
+                    h_place: HPlace::None,
+                    box_half_w: 0.0,
+                    box_half_h: 0.0,
+                },
+            );
+            continue;
+        }
+        let h_place = if a.implicit_h == 0 {
+            HPlace::None
+        } else if deg == 0 {
+            if matches!(a.atomic_num, 8 | 9 | 16 | 17 | 34 | 35 | 52 | 53) {
+                HPlace::Left
+            } else {
+                HPlace::Right
+            }
+        } else {
+            let mut sum_ux = 0.0;
+            let mut sum_uy = 0.0;
+            let mut has_left = false;
+            let mut has_right = false;
+            for id in &nbrs {
+                if let Some(n) = atom_map.get(id) {
+                    let dx = n.pos_2d[0] - a.pos_2d[0];
+                    let dy = n.pos_2d[1] - a.pos_2d[1];
+                    let len = dx.hypot(dy).max(1.0);
+                    let ux = dx / len;
+                    let uy = dy / len;
+                    sum_ux += ux;
+                    sum_uy += uy;
+                    if ux < -0.25 {
+                        has_left = true;
+                    }
+                    if ux > 0.25 {
+                        has_right = true;
+                    }
+                }
+            }
+            if deg >= 2 && has_left && has_right {
+                if sum_uy >= -0.05 {
+                    HPlace::Top
+                } else {
+                    HPlace::Bottom
+                }
+            } else if deg == 1 {
+                if sum_ux > 0.25 {
+                    HPlace::Left
+                } else {
+                    HPlace::Right
+                }
+            } else if sum_ux > 0.15 {
+                HPlace::Left
+            } else {
+                HPlace::Right
+            }
+        };
+        label_infos.insert(
+            a.id,
+            LabelInfo {
+                visible: true,
+                sym,
+                h_place,
+                box_half_w: (sym.len() as f64 * 4.8 + 4.0).max(8.5),
+                box_half_h: 9.5,
+            },
+        );
+    }
+
+    let ray_exit = |info: Option<&LabelInfo>, dir_x: f64, dir_y: f64, raw_len: f64| -> f64 {
+        let Some(li) = info else { return 0.0 };
+        if !li.visible {
+            return 0.0;
+        }
+        let tx = if dir_x.abs() > 1e-4 {
+            li.box_half_w / dir_x.abs()
+        } else {
+            f64::INFINITY
+        };
+        let ty = if dir_y.abs() > 1e-4 {
+            li.box_half_h / dir_y.abs()
+        } else {
+            f64::INFINITY
+        };
+        tx.min(ty).min(raw_len * 0.42)
+    };
+
     let mut body = String::new();
-    // 1. 化学键（ACS 标准黑线 1.8px；环内双键严格采用居中主键 + 内侧内缩副键）
+    // 1. 化学键（ACS 标准黑线 1.8px；按重原子包围盒精确裁剪端点 + 环内双键居中主键与内侧内缩副键）
     for b in &graph.bonds {
         let (Some(a), Some(c)) = (atom_map.get(&b.from), atom_map.get(&b.to)) else {
             continue;
         };
-        let x1 = a.pos_2d[0] - ox;
-        let y1 = a.pos_2d[1] - oy;
-        let x2 = c.pos_2d[0] - ox;
-        let y2 = c.pos_2d[1] - oy;
+        let raw_x1 = a.pos_2d[0] - ox;
+        let raw_y1 = a.pos_2d[1] - oy;
+        let raw_x2 = c.pos_2d[0] - ox;
+        let raw_y2 = c.pos_2d[1] - oy;
+        let raw_dx = raw_x2 - raw_x1;
+        let raw_dy = raw_y2 - raw_y1;
+        let raw_len = raw_dx.hypot(raw_dy).max(1.0);
+        let ux = raw_dx / raw_len;
+        let uy = raw_dy / raw_len;
+        let nx = -uy;
+        let ny = ux;
+
+        let info_a = label_infos.get(&b.from);
+        let info_b = label_infos.get(&b.to);
+        let trim_a = ray_exit(info_a, ux, uy, raw_len);
+        let trim_b = ray_exit(info_b, -ux, -uy, raw_len);
+        let x1 = raw_x1 + ux * trim_a;
+        let y1 = raw_y1 + uy * trim_a;
+        let x2 = raw_x2 - ux * trim_b;
+        let y2 = raw_y2 - uy * trim_b;
         let dx = x2 - x1;
         let dy = y2 - y1;
-        let len = dx.hypot(dy).max(1.0);
-        let nx = -dy / len;
-        let ny = dx / len;
 
         if b.order == 1 && b.stereo == BondStereo::Wedge {
             let wx = nx * 4.6;
@@ -186,10 +332,20 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
 
             if use_inner {
                 let gap = 5.0 * side;
-                let ix1 = x1 + dx * trim_start + nx * gap;
-                let iy1 = y1 + dy * trim_start + ny * gap;
-                let ix2 = x1 + dx * (1.0 - trim_end) + nx * gap;
-                let iy2 = y1 + dy * (1.0 - trim_end) + ny * gap;
+                let eff_start = if info_a.map(|i| i.visible).unwrap_or(false) {
+                    0.04
+                } else {
+                    trim_start
+                };
+                let eff_end = if info_b.map(|i| i.visible).unwrap_or(false) {
+                    0.04
+                } else {
+                    trim_end
+                };
+                let ix1 = x1 + dx * eff_start + nx * gap;
+                let iy1 = y1 + dy * eff_start + ny * gap;
+                let ix2 = x1 + dx * (1.0 - eff_end) + nx * gap;
+                let iy2 = y1 + dy * (1.0 - eff_end) + ny * gap;
                 body.push_str(&format!(
                     "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#111827\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>"
                 ));
@@ -209,10 +365,12 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
             }
         } else if b.order == 3 {
             let off = 4.2;
-            let sx1 = x1 + dx * 0.08;
-            let sy1 = y1 + dy * 0.08;
-            let sx2 = x1 + dx * 0.92;
-            let sy2 = y1 + dy * 0.92;
+            let t1 = if info_a.map(|i| i.visible).unwrap_or(false) { 0.02 } else { 0.08 };
+            let t2 = if info_b.map(|i| i.visible).unwrap_or(false) { 0.98 } else { 0.92 };
+            let sx1 = x1 + dx * t1;
+            let sy1 = y1 + dy * t1;
+            let sx2 = x1 + dx * t2;
+            let sy2 = y1 + dy * t2;
             body.push_str(&format!(
                 "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#111827\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>"
             ));
@@ -231,27 +389,18 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
         }
     }
 
-    // 2. 原子标签（白底遮罩 + HO/OH 朝向 + 化学下标 + 形式电荷与自由基）
+    // 2. 原子标签（重原子严格居中锚定 + 碳链杂原子垂直堆叠 H + 化学下标 + 形式电荷与自由基）
     for a in &graph.atoms {
-        let nbrs = adj.get(&a.id).cloned().unwrap_or_default();
-        let has_bonds = !nbrs.is_empty();
-        if a.atomic_num == 6 && has_bonds && a.formal_charge == 0 && a.radical_electrons == 0 {
+        let Some(info) = label_infos.get(&a.id) else {
+            continue;
+        };
+        if !info.visible {
             continue;
         }
         let x = a.pos_2d[0] - ox;
         let y = a.pos_2d[1] - oy;
-        let sym = element_by_num(a.atomic_num).symbol;
-        let avg_dx = if has_bonds {
-            let sum: f64 = nbrs
-                .iter()
-                .filter_map(|id| atom_map.get(id))
-                .map(|n| n.pos_2d[0] - a.pos_2d[0])
-                .sum();
-            sum / nbrs.len() as f64
-        } else {
-            0.0
-        };
-        let h_left = has_bonds && avg_dx > 2.0 && a.implicit_h > 0;
+        let sym = info.sym;
+        let sym_half_w = (sym.len() as f64 * 4.3).max(5.0);
         let h_part = match a.implicit_h {
             0 => String::new(),
             1 => "H".to_string(),
@@ -270,18 +419,41 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
         } else {
             String::new()
         };
-        let label_markup = if h_left {
-            format!("{h_part}{sym}{sup_part}")
-        } else {
-            format!("{sym}{h_part}{sup_part}")
-        };
+        let attach_sup_to_sym = matches!(info.h_place, HPlace::None | HPlace::Left | HPlace::Bottom);
         body.push_str(&format!(
-            "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"11.0\" fill=\"#ffffff\"/>"
+            "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"13\" font-weight=\"600\" fill=\"#111827\">{sym}{}</text>",
+            y + 4.5,
+            if attach_sup_to_sym { &sup_part } else { "" }
         ));
-        body.push_str(&format!(
-            "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"13\" font-weight=\"600\" fill=\"#111827\">{label_markup}</text>",
-            y + 4.5
-        ));
+        if a.implicit_h > 0 {
+            match info.h_place {
+                HPlace::Right => {
+                    body.push_str(&format!(
+                        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"start\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"13\" font-weight=\"600\" fill=\"#111827\">{h_part}{sup_part}</text>",
+                        x + sym_half_w + 0.5, y + 4.5
+                    ));
+                }
+                HPlace::Left => {
+                    body.push_str(&format!(
+                        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"13\" font-weight=\"600\" fill=\"#111827\">{h_part}</text>",
+                        x - sym_half_w - 0.5, y + 4.5
+                    ));
+                }
+                HPlace::Top => {
+                    body.push_str(&format!(
+                        "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"12.5\" font-weight=\"600\" fill=\"#111827\">{h_part}{sup_part}</text>",
+                        y - 9.5
+                    ));
+                }
+                HPlace::Bottom => {
+                    body.push_str(&format!(
+                        "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"12.5\" font-weight=\"600\" fill=\"#111827\">{h_part}</text>",
+                        y + 18.5
+                    ));
+                }
+                HPlace::None => {}
+            }
+        }
     }
 
     let meta_json = serde_json::to_string(graph)
@@ -530,5 +702,26 @@ mod tests {
         let smart = embed_smart_png_metadata(&fake_png, &json).unwrap();
         let extracted = extract_smart_png_metadata(&smart).unwrap();
         assert_eq!(extracted, json);
+    }
+
+    #[test]
+    fn test_all_118_elements_and_inchain_nh_svg() {
+        for z in 1u8..=118u8 {
+            assert_eq!(element_by_num(z).atomic_num, z, "Element Z={z} fell back!");
+        }
+        // Dimethylamine CH3-NH-CH3 with peak vertex (bonds pointing down-left & down-right)
+        let mut g = ChemGraph::new("dma");
+        g.atoms.push(AtomNode::new(1, 6, 100.0, 140.0));
+        let mut n = AtomNode::new(2, 7, 155.0, 108.0);
+        n.implicit_h = 1;
+        g.atoms.push(n);
+        g.atoms.push(AtomNode::new(3, 6, 210.0, 140.0));
+        g.bonds.push(BondEdge { id: 1, from: 1, to: 2, order: 1, stereo: BondStereo::None });
+        g.bonds.push(BondEdge { id: 2, from: 2, to: 3, order: 1, stereo: BondStereo::None });
+        let svg = export_acs_svg(&g);
+        // N centered at x=97.0 (155 - (100-42)), H stacked vertically above N at same x with text-anchor="middle"
+        assert!(svg.contains(">N</text>"), "N must be rendered independently centered");
+        assert!(svg.contains(">H</text>"), "H must be stacked separately above N");
+        assert!(!svg.contains(">NH</text>"), "In-chain NH must not render horizontally as NH");
     }
 }

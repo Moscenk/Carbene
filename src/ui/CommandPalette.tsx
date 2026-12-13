@@ -30,6 +30,10 @@ export const CommandPalette: React.FC = () => {
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
   const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
+  const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
+  const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
+  const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
+  const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
   const setThemePreset = useWorkspaceStore((s) => s.setThemePreset);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
@@ -72,6 +76,34 @@ export const CommandPalette: React.FC = () => {
         label: '保存当前多步合成路线到 SQLite 项目库 (.chemdoc)',
         keywords: 'save sqlite chemdoc 保存 项目',
         run: () => void saveCurrentProject(),
+      },
+      {
+        id: 'open-sandbox',
+        category: '化学实验室',
+        label: '打开反应沙盒与互动闯关 (Eyring 竞争 / 光热切换 / 3D 轨迹)',
+        keywords: 'sandbox reaction eyring sn2 e2 diels alder 沙盒 闯关 反应',
+        run: () => setShowSandboxModal(true),
+      },
+      {
+        id: 'open-quantum-lab',
+        category: '化学实验室',
+        label: '打开全栈化学实验室（HMO / 薛定谔 / IR·NMR 波谱 / 晶体场 CFT / 滴定）',
+        keywords: 'quantum huckel homo lumo ir nmr spectroscopy cft titration 量子 波谱 红外 核磁 晶体场 滴定 实验室',
+        run: () => setShowQuantumModal(true),
+      },
+      {
+        id: 'open-periodic-table',
+        category: '化学实验室',
+        label: '打开完整 118 元素交互式周期表',
+        keywords: 'periodic table elements 118 周期表 元素',
+        run: () => setShowPeriodicModal(true),
+      },
+      {
+        id: 'open-reaction-predict',
+        category: '化学实验室',
+        label: '打开离线正向反应预测 (L2 ReactionT5v2)',
+        keywords: 'predict reaction t5 ml 预测',
+        run: () => setShowPredictModal(true),
       },
       {
         id: 'open-theme',
@@ -225,6 +257,10 @@ export const CommandPalette: React.FC = () => {
     setHeatmapMode,
     setShowExportModal,
     setShowThemeModal,
+    setShowSandboxModal,
+    setShowQuantumModal,
+    setShowPeriodicModal,
+    setShowPredictModal,
     setThemePreset,
     toggle3DDrawer,
     toggleAtomIds,

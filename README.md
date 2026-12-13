@@ -56,9 +56,11 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 价态诊断分级处理：第二周期严格八隅体校验（超限即报错），第三周期及以上超价态给温和提示，d 区过渡金属（`Au`、`Co`、`Pd`、`Pt` 等）自动切换到配位数与 18 电子参考模式，不会误拦配合物绘制。
 
-#### 2D 几何守恒
+#### 2D 教材级绘图规范（IUPAC 2008 / ACS 1996）
 
-环系原子按正多边形求解布局，键长与环内角严格一致（六元环 6 条键等长、内角 120°）。弯箭头推演只改变成键关系、不破坏既有几何，因此新闭合的环不会出现偏斜拉伸。
+- **几何守恒**：环系原子按正多边形求解布局，键长与环内角严格一致（六元环 6 条键等长、内角 120°）；弯箭头推演只改变成键关系、不破坏既有几何。
+- **杂原子精准锚定与链内 H 垂直堆叠**：重原子（O、N、S、P、Cl 等）始终严格锚定于成键交点；碳链或环内多键杂原子（如仲胺 `R–NH–R`、酰胺 `–C(=O)–NH–R'`、吡咯/哌啶）的隐式氢自动垂直堆叠在开角外侧（峰顶向上、谷底向下），彻底避免“化学键指向 H”的视觉误导；端基杂原子自动左右翻转（`HO–` / `–OH`、`H₂N–` / `–NH₂`）并使用规范化学下标；累积二烯中心碳（`=C=`）显式标出 `C`。
+- **精确键线裁剪（Bond Clipping）**：实时 2D 画布与导出 ACS SVG（Rust / TS 双端一致）均按重原子外接矩形精确裁剪单/双/三键与立体键端点，键线止于字母外缘不刺穿文字。
 
 ![Curved-arrow mechanism editor](docs/assets/screenshot-mechanism.png)
 
@@ -82,10 +84,10 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 - **分子轨道与前线轨道（HMO / FMO）**：精确 Jacobi 求解共轭 π 体系本征值与离域能（含杂原子与异核双键 2×2 精确局域参考）、HOMO/LUMO 系数及 3D 轨道叠层。
 - **杂化 / VSEPR 与氢原子薛定谔波函数**：实时渲染 $\psi_{n,l,m}(x,0,z)$ 截面相位云图与径向分布函数 $P(r)$。
-- **纯离线有机波谱（IR / ¹H NMR / ¹³C NMR）**：直读分子拓扑生成 4000→400 cm⁻¹ 洛伦兹展宽红外透射曲线、官能团特征峰归属及核磁化学位移与 $n+1$ 裂分。
-- **无机晶体场理论（CFT）**：八面体 / 四面体 / 平面四方配合物的高低自旋、CFSE 稳定化能、磁矩 $\mu_{\text{eff}}$、溶液互补显色与 Jahn–Teller 畸变分析。
+- **纯离线有机波谱（IR / ¹H NMR / ¹³C NMR）**：基于 Weisfeiler–Lehman 拓扑对称性自动归并化学等价质子与碳原子（排除等价质子自裂分），直读分子拓扑生成 4000→400 cm⁻¹ 洛伦兹红外透射曲线与 12→0 ppm 帕斯卡多重峰 ¹H NMR 谱图。
+- **无机晶体场理论（CFT）**：八面体 / 四面体 / 平面四方配合物的 d 轨道能级分裂与 ↑↓ 自旋排布图、CFSE 与成对能代价（$+mP$）、磁矩 $\mu_{\text{eff}}$、高斯吸收带透射积分真实互补显色（含 $d^5$ 自旋禁阻与 $\text{Cu}^{2+}$ 宽带红尾天蓝色）与 Jahn–Teller 畸变分析。
 - **物理/分析化学**：$\Delta G^\circ(T)$、Arrhenius 动力学与严格电荷守恒的多元酸碱滴定曲线。
-- **交互式元素周期表**：覆盖 59 种主族与过渡金属元素，支持检索并一键切换 2D 绘图元素（Rust/TS 双端完整物性支持）。
+- **完整 118 元素交互式周期表**：涵盖第 1–7 周期及镧系/锕系全部 118 种元素，Rust/TS 双端内核完整收录物性参数，一键切换 2D 绘图原子。
 
 ![Full-stack chemistry lab](docs/assets/screenshot-quantum.png)
 
@@ -146,9 +148,11 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 **前置依赖**：Node.js 18+、`pnpm`、Rust 工具链（`rustup`，含 MSVC Build Tools 或对应平台链接器）。
 
 ```powershell
-# 1. Rust 内核单元测试
+# 1. Rust 内核单元测试 + TS 确定性内核单元测试
 cd src-tauri
 cargo test --workspace
+cd ..
+pnpm test
 
 # 2. 前端 + 桌面开发模式
 pnpm install
@@ -208,9 +212,11 @@ Bond breaking, bond formation and formal-charge updates are applied automaticall
 
 Valence diagnostics are tiered: strict octet enforcement for period 2, gentle hypervalence notices for period 3 and beyond, and automatic coordination-number / 18-electron mode for d-block metals (`Au`, `Co`, `Pd`, `Pt`) so organometallic structures are never falsely blocked.
 
-#### 2D geometric integrity
+#### Textbook-grade 2D rendering (IUPAC 2008 / ACS 1996)
 
-Ring atoms are laid out on exact regular polygons — a six-membered ring gets six equal bonds and 120° interior angles. Curved-arrow deduction changes bonding only and never shears the existing geometry, so newly closed rings are not distorted.
+- **Geometric integrity**: Ring atoms are laid out on exact regular polygons (six equal bonds and 120° interior angles for six-membered rings). Curved-arrow deduction updates bonding only and never shears existing coordinates.
+- **Heavy-atom anchoring & vertical H stacking for in-chain heteroatoms**: Every heteroatom symbol (`O`, `N`, `S`, `P`, `Cl`, etc.) is anchored strictly at the bond vertex; divalent/in-chain heteroatoms with implicit hydrogens (e.g. secondary amines `R–NH–R`, amides `–C(=O)–NH–R'`, pyrrole/piperidine) stack `H` vertically above or below along the open bisector so bonds always point to the heteroatom rather than `H`. Terminal groups flip automatically (`HO–` / `–OH`, `H₂N–` / `–NH₂`) with proper subscripts, and allene central carbons (`=C=`) are shown explicitly.
+- **Exact bond clipping**: Both live 2D rendering and exported ACS SVGs (in Rust and TS) clip single, double, triple and stereo bonds precisely at each visible atom's bounding box.
 
 #### Reagent safety screening (local and deterministic)
 
@@ -230,10 +236,10 @@ Combine substrates, reagents, temperature (180–600 K), solvent class, pH and t
 
 - **HMO / FMO**: Exact Jacobi Hückel π solver with heteroatom-accurate 2×2 localized reference delocalization energies, HOMO/LUMO coefficients, and 3D orbital overlays.
 - **Hybridization / VSEPR & Hydrogen Schrödinger wavefunctions**: Real-time $\psi_{n,l,m}(x,0,z)$ phase cross-sections and radial probability distributions $P(r)$.
-- **Offline organic spectroscopy (IR / ¹H NMR / ¹³C NMR)**: Lorentzian-broadened IR transmittance curves (4000 → 400 cm⁻¹), functional-group peak assignment, and NMR chemical shift + $n+1$ splitting tables directly from the molecular graph.
-- **Inorganic Crystal Field Theory (CFT)**: Octahedral, tetrahedral and square-planar splitting ($\Delta$), high/low-spin classification, CFSE, spin-only magnetic moment $\mu_{\text{eff}}$, complementary solution color, and Jahn–Teller distortion analysis.
+- **Offline organic spectroscopy (IR / ¹H NMR / ¹³C NMR)**: Weisfeiler–Lehman topological symmetry merging for chemically equivalent protons/carbons (preventing self-splitting), Lorentzian-broadened IR transmittance curves (4000 → 400 cm⁻¹), and 12 → 0 ppm Pascal multiplet ¹H NMR spectrum charts directly from the molecular graph.
+- **Inorganic Crystal Field Theory (CFT)**: Octahedral, tetrahedral and square-planar d-orbital splitting diagrams with ↑↓ spin arrows, CFSE with electron pairing penalty ($+mP$), spin-only magnetic moment $\mu_{\text{eff}}$, Gaussian absorption-band RGB solution color synthesis (capturing spin-forbidden $d^5$ pale tints and broadened $\text{Cu}^{2+}$ sky-blue), and Jahn–Teller distortion analysis.
 - **Physical & analytical chemistry**: $\Delta G^\circ(T)$, Arrhenius kinetics, and exact charge-balance polyprotic titration curves.
-- **Interactive periodic table**: Searchable 59-element table (main-group + transition metals) backed by matching Rust/TS element properties for one-click 2D drawing.
+- **Complete 118-element interactive periodic table**: Periods 1–7 plus lanthanides and actinides, backed by full 118-element property tables across both Rust and TS kernels for one-click 2D drawing.
 
 #### E-paper ink aesthetic with custom themes
 
