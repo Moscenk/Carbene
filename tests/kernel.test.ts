@@ -374,7 +374,7 @@ check('Smart-SVG / Smart-PNG / chemfig / DAG 收率级联往返正常', () => {
   return `SVG + PNG + chemfig + DAG (${prodMmol} mmol) OK`;
 });
 
-console.log('===== CARBENE v0.4.0 AUTOMATED TEST SUITE =====');
+console.log('===== CARBENE v0.2.0 AUTOMATED TEST SUITE =====');
 let failed = 0;
 for (const r of results) {
   console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + ' :: ' + r.detail);

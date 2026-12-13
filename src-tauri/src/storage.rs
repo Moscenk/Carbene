@@ -36,13 +36,33 @@ pub struct PortableInfo {
     pub models_dir: String,
 }
 
-/// 检测是否处于便携模式：只要可执行文件同级目录存在 `portable.flag` 或 `data/` 目录即自动启用。
+fn is_readonly_system_dir(dir: &std::path::Path) -> bool {
+    let lower = dir.to_string_lossy().to_ascii_lowercase();
+    lower.contains("\\program files\\")
+        || lower.contains("\\program files (x86)\\")
+        || lower.contains("\\windows\\")
+}
+
+/// 默认采用传统绿色便携模式：优先把全部运行数据（SQLite、配置、模型、WebView2 缓存）留在程序同级 `data/` 目录。
+/// 仅当同级存在 `system-data.flag`、或程序位于只读系统安装目录（如 `Program Files`）且无写入权限时，才回退到系统 `app_data_dir()`。
 pub fn detect_portable_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let exe_dir = exe.parent()?;
-    let flag = exe_dir.join("portable.flag");
+    if exe_dir.join("system-data.flag").exists() {
+        return None;
+    }
     let data_dir = exe_dir.join("data");
-    if flag.exists() || data_dir.is_dir() {
+    let explicit_portable = exe_dir.join("portable.flag").exists() || data_dir.is_dir();
+    if !explicit_portable && is_readonly_system_dir(exe_dir) {
+        return None;
+    }
+    if std::fs::create_dir_all(&data_dir).is_err() {
+        return None;
+    }
+    // 校验目录确实可写（避免只读介质或受保护目录静默失败）
+    let probe = data_dir.join(".write_probe");
+    if std::fs::write(&probe, b"ok").is_ok() {
+        let _ = std::fs::remove_file(&probe);
         Some(data_dir)
     } else {
         None

@@ -143,10 +143,10 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 引擎缺失时应用不会静默失败，而是给出明确引导，并保持其余功能完整可用。
 
-### 运行时文件与便携数据目录
+### 运行时文件与默认绿色便携目录
 
-- **默认模式**：发布版 `carbene.exe` 已通过 Tauri v2 将前端资源与 SQLite 库静态内嵌进单个可执行文件，复用 Windows 系统自带的 Edge WebView2 运行时；运行期自动在系统用户目录（`%APPDATA%\com.carbene.desktop\`）保存 SQLite 项目库、配置与模型目录。
-- **便携模式**：只需在 `carbene.exe` 同级目录放置空文件 `portable.flag` 或新建 `data/` 文件夹，程序即自动将 SQLite、配置、模型及 WebView2 缓存全部重定向至 `<exe_dir>\data\`，实现完全免污染 U 盘便携运行。
+- **默认绿色便携模式**：发布版 `Carbene.exe` 已通过 Tauri v2 将前端资源与 SQLite 库内嵌进单个可执行文件，复用 Windows 系统自带 Edge WebView2 运行时；首次运行即自动在程序同级目录创建 `data/` 文件夹，集中保存 `carbene.sqlite`（项目库）、`config.json`（配置）、`models/`（可选模型）与 `webview2/` 缓存，不污染 C 盘，整目录拷贝即可迁移。
+- **只读安装目录回退**：仅当程序被放进无写权限的系统目录（如 `Program Files`）或同级存在 `system-data.flag` 时，才会自动回退到 `%APPDATA%\com.carbene.desktop\`。
 
 ### 构建与测试
 
@@ -299,10 +299,10 @@ No hard mode separation. The toolbar adapts to context, a global `Ctrl/Cmd + K` 
 
 A missing engine never fails silently — Carbene explains what is missing and keeps everything else usable.
 
-### Runtime files & portable data directory
+### Runtime files & default portable data folder
 
-- **Standard mode**: Release `carbene.exe` embeds the frontend bundle and SQLite library inside a single binary via Tauri v2 and reuses the OS WebView2 runtime, storing SQLite projects, settings, and optional model files in `%APPDATA%\com.carbene.desktop\`.
-- **Portable mode**: Place an empty `portable.flag` file or a `data/` directory next to `carbene.exe` to automatically redirect SQLite, settings, models, and the WebView2 cache into `<exe_dir>\data\`.
+- **Portable green-software mode (default)**: Release `Carbene.exe` embeds the frontend bundle and SQLite library inside a single binary via Tauri v2 while reusing Windows WebView2. On first launch it automatically creates a `data/` folder right next to `Carbene.exe` storing `carbene.sqlite`, `config.json`, `models/`, and `webview2/` cache—copy the folder anywhere with zero C-drive clutter.
+- **Read-only fallback**: Only if placed in a read-only directory (such as `Program Files`) or when a `system-data.flag` file is present next to the executable does it fall back to `%APPDATA%\com.carbene.desktop\`.
 
 ### Build & test
 
