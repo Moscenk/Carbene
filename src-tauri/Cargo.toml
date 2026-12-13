@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Carbene — a local-first desktop chemistry workbench with a pure Rust BE-matrix curved-arrow engine and computable infinite synthesis canvas"
+description = "Carbene — a local-first desktop chemistry workbench built with Rust (chem-core) and React/TypeScript"
 
 [lib]
 name = "carbene_lib"

@@ -5,11 +5,11 @@
 # Carbene
 
 **A local-first, offline-capable desktop chemistry workbench**  
-Pure Rust BE-matrix curved-arrow engine · Computable infinite synthesis canvas · Real-time 3D conformers
+Rust `chem-core` BE-matrix engine · React/TypeScript 2D editor & chemistry labs · Real-time 3D conformers
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
-[![Pure Rust](https://img.shields.io/badge/Kernel-Pure%20Rust-B7410E?logo=rust&logoColor=white)](crates/chem-core)
+[![Rust + TypeScript](https://img.shields.io/badge/Stack-Rust%20%2B%20TypeScript-B7410E?logo=rust&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)]()
 
 *[中文](#中文) · [English](#english)*
@@ -35,7 +35,7 @@ Pure Rust BE-matrix curved-arrow engine · Computable infinite synthesis canvas 
 
 Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作台。它把「画分子」与「推机理」放进同一块无限画布：你在左侧画出反应物，用弯箭头描述电子如何迁移，引擎在右侧把真实产物「长」出来，并把整条多步合成路线的投料与收率串成可实时重算的 DAG。
 
-化学推理核心——弯箭头电子推演、化合价诊断、当量级联、格式解析与导出——**全部是纯 Rust 实现**，不依赖任何外部进程，也不需要联网。
+底层化学内核（`crates/chem-core`）——弯箭头电子推演、化合价诊断、当量级联、格式解析与导出——由 **Rust 实现（无 C++ FFI / RDKit 绑定）**；交互界面、2D/3D 可视化以及本科化学实验室引擎（量子/波谱/晶体场/滴定/反应沙盒）由 **TypeScript / React**（配合 OpenChemLib-JS 与 3Dmol.js）实现，全部开箱离线运行，不强制依赖 Python 或外网。
 
 ### 核心亮点
 
@@ -45,7 +45,7 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 提交一组弯箭头后，产物会作为**真实节点**生长到画布右侧，并带出一条可继续编辑的反应边。
 
-#### 语义化弯箭头引擎（Pure Rust BE-Matrix）
+#### 语义化弯箭头引擎（Rust `chem-core` BE-Matrix）
 
 整数电子数 Ugi BE 矩阵求解器，同一套矩阵同时支持两类箭头：
 
@@ -105,8 +105,8 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 |---|---|---|---|
 | **L0** | OpenChemLib-JS（独立 Web Worker） | SMILES → 2D 排布、2D 几何清理、MMFF94s 强制收敛的 3D 构象 | 是 |
 | **L0** | 3Dmol.js（WebGL） | 球棍 / 填充 / 棒状渲染，vdW / 极性表面，键长量测 | 是 |
-| **L1** | 纯 Rust `chem-core` | Gasteiger 电荷、ACS SVG、离线 LaTeX `chemfig`、CRC-32 Smart-PNG、原生 V2000 / 多分子 SDF 解析与 Lipinski 筛选表 | 是 |
-| **L1** | 纯 TS `reagentSafety` | 试剂名规范与同锅互斥体检 | 是 |
+| **L1** | Rust `chem-core` | 弯箭头 BE 矩阵、化合价诊断、Gasteiger 电荷、多步 DAG 当量级联、ACS SVG、离线 LaTeX `chemfig`、CRC-32 Smart-PNG、原生 V2000 / 多分子 SDF 解析与 Lipinski 筛选表 | 是 |
+| **L1** | TypeScript 本地科学引擎 | 试剂名规范与同锅互斥体检（`reagentSafety`）、反应沙盒（`reactionSandbox`）、HMO/薛定谔（`quantumEngine`）、IR/NMR 波谱（`spectroscopyEngine`）、无机 CFT（`inorganicCftEngine`）、滴定/动力学（`physChemEngine`） | 是 |
 | **L2** | 可选 Python sidecar + 本地 ONNX 槽位 | 离线正向反应预测（ReactionT5v2-forward）、自定义 ONNX 推理 | 默认关闭，按需启用 |
 | **L3** | GFN2-xTB CLI | 半经验量化构象优化、部分电荷、福井亲核/亲电指数 | 需自备 `xtb` |
 | **L3** | OpenBabel CLI | 专有格式互转（cdx / cif / mol2） | 需自备 `obabel` |
@@ -139,9 +139,14 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 > **关于反应预测的 Python 依赖。** 这是本仓库中**唯一**需要 Python 的功能，且完全可选：
 > 安装包不含任何模型权重，默认关闭。启用后推理脚本会强制设置
 > `HF_HUB_OFFLINE=1` 与 `local_files_only=True`，**全程断网在本地运行**，不会上传你的分子结构。
-> 其余所有核心化学功能均不经过 Python，纯 Rust 实现。
+> 其余所有核心与实验室功能均不经过 Python，由本地 Rust（`chem-core`）+ TypeScript/JS 引擎直接运行。
 
 引擎缺失时应用不会静默失败，而是给出明确引导，并保持其余功能完整可用。
+
+### 运行时文件与便携数据目录
+
+- **默认模式**：发布版 `carbene.exe` 已通过 Tauri v2 将前端资源与 SQLite 库静态内嵌进单个可执行文件，复用 Windows 系统自带的 Edge WebView2 运行时；运行期自动在系统用户目录（`%APPDATA%\com.carbene.desktop\`）保存 SQLite 项目库、配置与模型目录。
+- **便携模式**：只需在 `carbene.exe` 同级目录放置空文件 `portable.flag` 或新建 `data/` 文件夹，程序即自动将 SQLite、配置、模型及 WebView2 缓存全部重定向至 `<exe_dir>\data\`，实现完全免污染 U 盘便携运行。
 
 ### 构建与测试
 
@@ -191,7 +196,7 @@ pnpm tauri build
 
 Carbene is a **fully local, offline-capable** desktop chemistry workbench. It puts *drawing molecules* and *reasoning about mechanisms* on the same infinite canvas: you draw the reactants, describe electron flow with curved arrows, and the engine **grows the actual product** on the right — chaining the whole multi-step route into a DAG that recomputes feedstock and yields in real time.
 
-The chemical reasoning core — curved-arrow electron deduction, valence diagnostics, stoichiometry cascade, and format parsing/export — is **written entirely in Rust**, with no external process and no network requirement.
+The low-level chemistry kernel (`crates/chem-core`) — curved-arrow electron deduction, valence diagnostics, stoichiometry cascade, and format parsing/export — is **written in Rust with no C++ FFI (no RDKit bindings)**; the interactive UI, 2D/3D views, and undergraduate chemistry lab engines (HMO, spectroscopy, CFT, titration, reaction sandbox, reagent safety) run locally in **TypeScript / React** alongside OpenChemLib-JS and 3Dmol.js, completely offline with no mandatory Python runtime.
 
 ### Features
 
@@ -201,7 +206,7 @@ Reaction nodes are freely draggable and connectable. Change the starting mass of
 
 Submitting a set of curved arrows grows the product as a **real node** on the right, together with a reaction edge you can keep editing.
 
-#### Semantic curved-arrow engine (pure Rust BE-matrix)
+#### Semantic curved-arrow engine (Rust `chem-core` BE-matrix)
 
 An integer electron-count Ugi BE-matrix solver handling both arrow kinds with the same matrix:
 
@@ -255,8 +260,8 @@ No hard mode separation. The toolbar adapts to context, a global `Ctrl/Cmd + K` 
 |---|---|---|---|
 | **L0** | OpenChemLib-JS in a dedicated Web Worker | SMILES → 2D layout, 2D cleanup, MMFF94s-converged 3D conformers | Yes |
 | **L0** | 3Dmol.js (WebGL) | Ball-and-stick / space-fill / stick, vdW / polar surfaces, bond measurement | Yes |
-| **L1** | Pure Rust `chem-core` | Gasteiger charges, ACS SVG, offline LaTeX chemfig, CRC-32 Smart-PNG, native V2000 / multi-molecule SDF parsing with Lipinski table | Yes |
-| **L1** | Pure TS `reagentSafety` | Reagent normalization and same-pot incompatibility screening | Yes |
+| **L1** | Rust `chem-core` | BE-matrix curved arrows, valence diagnostics, Gasteiger charges, stoichiometry DAG, ACS SVG, offline LaTeX `chemfig`, CRC-32 Smart-PNG, native V2000 / multi-molecule SDF parsing with Lipinski table | Yes |
+| **L1** | TypeScript local science engines | Reagent safety screening (`reagentSafety`), reaction sandbox (`reactionSandbox`), HMO/Schrödinger (`quantumEngine`), IR/NMR spectroscopy (`spectroscopyEngine`), inorganic CFT (`inorganicCftEngine`), titration & kinetics (`physChemEngine`) | Yes |
 | **L2** | Optional Python sidecar + local ONNX slot | Offline forward reaction prediction (ReactionT5v2-forward), custom ONNX inference | Off by default |
 | **L3** | GFN2-xTB CLI | Semi-empirical optimization, partial charges, Fukui indices | Bring your own `xtb` |
 | **L3** | OpenBabel CLI | Proprietary format conversion (cdx / cif / mol2) | Bring your own `obabel` |
@@ -290,9 +295,14 @@ No hard mode separation. The toolbar adapts to context, a global `Ctrl/Cmd + K` 
 > that uses Python, and it is entirely optional: the installer ships **no model weights** and the module
 > is **off by default**. When enabled, the inference script forces `HF_HUB_OFFLINE=1` and
 > `local_files_only=True`, so it **runs fully offline** and never uploads your structures.
-> Every core chemistry feature runs in pure Rust and never touches Python.
+> Every core and lab feature runs locally in Rust (`chem-core`) + TypeScript/JS and never touches Python.
 
 A missing engine never fails silently — Carbene explains what is missing and keeps everything else usable.
+
+### Runtime files & portable data directory
+
+- **Standard mode**: Release `carbene.exe` embeds the frontend bundle and SQLite library inside a single binary via Tauri v2 and reuses the OS WebView2 runtime, storing SQLite projects, settings, and optional model files in `%APPDATA%\com.carbene.desktop\`.
+- **Portable mode**: Place an empty `portable.flag` file or a `data/` directory next to `carbene.exe` to automatically redirect SQLite, settings, models, and the WebView2 cache into `<exe_dir>\data\`.
 
 ### Build & test
 
@@ -333,5 +343,5 @@ Full terms in [LICENSE](LICENSE). Independent licenses of third-party components
 ---
 
 <div align="center">
-<sub>Built with Tauri v2 · React 18 · 3Dmol.js · OpenChemLib-JS · and a pure Rust chemistry kernel.</sub>
+<sub>Built with Tauri v2 · Rust (`chem-core`) · React 18 / TypeScript · 3Dmol.js · OpenChemLib-JS.</sub>
 </div>

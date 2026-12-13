@@ -35,6 +35,6 @@
       "icons/icon.png"
     ],
     "shortDescription": "A local-first desktop chemistry workbench.",
-    "longDescription": "A local-first, offline-capable desktop chemistry workbench with a pure Rust BE-matrix curved-arrow engine, computable infinite synthesis canvas, and real-time 3D conformers."
+    "longDescription": "A local-first, offline-capable desktop chemistry workbench built with Rust (chem-core BE-matrix engine), React/TypeScript 2D editor & labs, and real-time 3D conformers."
   }
 }
