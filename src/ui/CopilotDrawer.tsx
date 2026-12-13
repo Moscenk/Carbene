@@ -22,6 +22,7 @@ import {
   Trash2,
   Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   CANVAS_AI_TOOLS,
@@ -110,6 +111,7 @@ const BUILTIN_PROVIDER_PRESETS: ProviderPreset[] = [
 ];
 
 const SHOW_REASONING_KEY = 'carbene_ai_show_reasoning';
+const AUTO_APPLY_TOOLS_KEY = 'carbene_ai_auto_apply_tools';
 const CUSTOM_PRESETS_KEY = 'carbene_ai_custom_presets';
 const SAVED_MODELS_KEY = 'carbene_ai_saved_models';
 const SAVED_ENDPOINTS_KEY = 'carbene_ai_saved_endpoints';
@@ -485,6 +487,31 @@ export const CopilotDrawer: React.FC = () => {
       return true;
     }
   });
+
+  /**
+   * 画布写入自动应用开关。
+   * 关闭（默认）：模型提出的每一条写入都停在「待人工批准」，由用户逐条或一键批准。
+   * 开启：提议解析完成后立即写入画布，不再逐条拦截（写入结果仍逐条回显，可继续手动重试）。
+   */
+  const [autoApplyTools, setAutoApplyTools] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(AUTO_APPLY_TOOLS_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleAutoApplyTools = () => {
+    setAutoApplyTools((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(AUTO_APPLY_TOOLS_KEY, next ? 'true' : 'false');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const toggleShowReasoning = () => {
     setShowReasoning((prev) => {
@@ -1069,6 +1096,7 @@ export const CopilotDrawer: React.FC = () => {
         );
         const proposals = parseCanvasToolProposals(accToolCalls, finalSplit.content || accText);
         if (proposals.length > 0) {
+          const autoRun = autoApplyTools;
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
@@ -1076,12 +1104,22 @@ export const CopilotDrawer: React.FC = () => {
                     ...m,
                     content:
                       stripToolFencesForDisplay(m.content) ||
-                      `已生成 ${proposals.length} 项画布写入提议，请核对下方内容并点击「批准并写入画布」。`,
+                      (autoRun
+                        ? `已生成 ${proposals.length} 项画布写入，正在自动写入画布…`
+                        : `已生成 ${proposals.length} 项画布写入提议，请核对下方内容并点击「批准并写入画布」。`),
                     toolProposals: proposals,
                   }
                 : m
             )
           );
+          if (autoRun) {
+            // 自动写入：逐条执行，保留每条的结果回显
+            void (async () => {
+              for (const proposal of proposals) {
+                await handleApproveProposal(assistantId, proposal);
+              }
+            })();
+          }
         }
         setStreaming(false);
       },
@@ -1165,13 +1203,27 @@ export const CopilotDrawer: React.FC = () => {
         </span>
         <div className="flex items-center gap-1.5 shrink-0">
           {isRemoteModelActive && (
-            <span
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[calc(0.5625rem*var(--cb-text-scale))]"
-              title="模型可调用画布写入工具，每次写入均须人工批准"
+            <button
+              type="button"
+              onClick={toggleAutoApplyTools}
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] ${
+                autoApplyTools
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : 'bg-amber-500/15 border-amber-500/30 text-amber-300 hover:border-amber-400'
+              }`}
+              title={
+                autoApplyTools
+                  ? '已开启自动写入：模型提出的画布写入会直接生效，不再逐条等待批准。点击改回人工批准。'
+                  : '当前需人工批准：模型提出的每条画布写入都需你点击「批准并写入画布」。点击改为自动写入。'
+              }
             >
-              <ShieldCheck className="w-2.5 h-2.5" />
-              画布工具·需批准
-            </span>
+              {autoApplyTools ? (
+                <Zap className="w-2.5 h-2.5" />
+              ) : (
+                <ShieldCheck className="w-2.5 h-2.5" />
+              )}
+              自动写入{autoApplyTools ? '·开' : '·关'}
+            </button>
           )}
           {isRemoteModelActive && (
             <button
