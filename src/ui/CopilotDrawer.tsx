@@ -465,6 +465,7 @@ export const CopilotDrawer: React.FC = () => {
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [streaming, setStreaming] = useState(false);
+  const [editingProposalId, setEditingProposalId] = useState<string | null>(null);
 
   const allPresets = [...BUILTIN_PROVIDER_PRESETS, ...customPresets];
   const activePresetObj = allPresets.find((p) => p.id === selectedPresetId);
@@ -849,6 +850,56 @@ export const CopilotDrawer: React.FC = () => {
     );
   };
 
+  const handleUpdateProposalSmiles = (
+    msgId: string,
+    proposalId: string,
+    nodeKey: string | null,
+    nextSmiles: string
+  ) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== msgId || !m.toolProposals) return m;
+        return {
+          ...m,
+          toolProposals: m.toolProposals.map((p) => {
+            if (p.id !== proposalId) return p;
+            if (p.args.tool === 'add_molecule_node' || p.args.tool === 'replace_node_structure') {
+              const nextArgs = { ...p.args, smiles: nextSmiles };
+              const nextDetails = [
+                `${p.args.tool === 'replace_node_structure' ? '新 ' : ''}SMILES: ${nextSmiles}`,
+                ...(p.args.notes ? [`备注: ${p.args.notes}`] : []),
+              ];
+              return { ...p, args: nextArgs, details: nextDetails, status: 'pending', resultMessage: undefined };
+            }
+            if (p.args.tool === 'add_reaction_route' && nodeKey) {
+              const nextNodes = p.args.nodes.map((n) =>
+                n.key === nodeKey ? { ...n, smiles: nextSmiles } : n
+              );
+              const nodeMap = new Map(nextNodes.map((n) => [n.key, n]));
+              const nextDetails = [
+                ...nextNodes.map((n) => `分子 [${n.key}] ${n.title} · ${n.smiles}`),
+                ...p.args.steps.map((s) => {
+                  const fromName = nodeMap.get(s.from_key)?.title ?? s.from_key;
+                  const toName = nodeMap.get(s.to_key)?.title ?? s.to_key;
+                  const yText = s.yield_percent !== undefined ? ` (${s.yield_percent}%)` : '';
+                  return `反应：${fromName} —[${s.reagents}${yText}]→ ${toName}`;
+                }),
+              ];
+              return {
+                ...p,
+                args: { ...p.args, nodes: nextNodes },
+                details: nextDetails,
+                status: 'pending',
+                resultMessage: undefined,
+              };
+            }
+            return p;
+          }),
+        };
+      })
+    );
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = prompt.trim();
@@ -907,6 +958,7 @@ export const CopilotDrawer: React.FC = () => {
       '1. 你拥有写入画布的工具：add_molecule_node（新增单个分子）、add_reaction_route（一次性写入多步合成路线与反应边）、connect_reaction_edge（连接画布已有节点）、update_node_notes（更新节点标题或笔记）、replace_node_structure（替换节点结构）。',
       '2. 当用户明确要求向画布绘制/添加分子、设计并写入合成路线、连线或补充笔记时，请优先调用相应工具（若无法触发原生工具调用，也可输出 ```carbene-tool JSON``` 代码块）。',
       '3. 所有工具调用都不会直接生效，界面会向用户弹出审批卡片，经人工点击「批准并写入画布」后才会执行；请同时用 1-2 句中文向用户说明你的提议。',
+      '4. 填写 SMILES 时务必核对每个环编号成对闭合（如四氢萘为 C1CCCc2ccccc21，不是 C1CCCc2ccccc2）且碳链数目准确。',
     ].join('\n');
 
     let accText = '';
@@ -1496,7 +1548,7 @@ export const CopilotDrawer: React.FC = () => {
               key={m.id}
               className={`rounded-lg p-2.5 ${
                 m.role === 'user'
-                  ? 'bg-sky-500/15 border border-sky-500/30 text-sky-100 ml-6'
+                  ? 'bg-sky-500/15 border border-sky-500/30 text-slate-100 ml-6'
                   : 'bg-slate-950 border border-slate-800 text-slate-200'
               }`}
             >
@@ -1574,7 +1626,7 @@ export const CopilotDrawer: React.FC = () => {
 
                       <div className="text-[11px] font-medium text-slate-100">{p.summary}</div>
 
-                      {p.details.length > 0 && (
+                      {p.details.length > 0 && editingProposalId !== p.id && (
                         <div className="space-y-0.5 text-[10px] font-mono text-slate-300 bg-slate-950/70 rounded p-1.5 border border-slate-800/80">
                           {p.details.map((line, i) => (
                             <div key={i} className="break-all">
@@ -1583,6 +1635,40 @@ export const CopilotDrawer: React.FC = () => {
                           ))}
                         </div>
                       )}
+
+                      {editingProposalId === p.id &&
+                        (p.args.tool === 'add_molecule_node' ||
+                          p.args.tool === 'replace_node_structure' ||
+                          p.args.tool === 'add_reaction_route') && (
+                          <div className="space-y-1.5 bg-slate-950/70 rounded p-2 border border-slate-800/80">
+                            {p.args.tool === 'add_reaction_route' ? (
+                              p.args.nodes.map((node) => (
+                                <div key={node.key} className="space-y-0.5">
+                                  <div className="text-[10px] text-slate-300 font-medium">
+                                    [{node.key}] {node.title}
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={node.smiles}
+                                    onChange={(e) =>
+                                      handleUpdateProposalSmiles(m.id, p.id, node.key, e.target.value)
+                                    }
+                                    className="w-full px-1.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[10px] text-slate-100"
+                                  />
+                                </div>
+                              ))
+                            ) : (
+                              <input
+                                type="text"
+                                value={p.args.smiles}
+                                onChange={(e) =>
+                                  handleUpdateProposalSmiles(m.id, p.id, null, e.target.value)
+                                }
+                                className="w-full px-1.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[10px] text-slate-100"
+                              />
+                            )}
+                          </div>
+                        )}
 
                       {p.resultMessage && (
                         <div
@@ -1602,15 +1688,34 @@ export const CopilotDrawer: React.FC = () => {
                         <div className="flex items-center gap-1.5 pt-0.5">
                           <button
                             type="button"
-                            onClick={() => void handleApproveProposal(m.id, p)}
+                            onClick={() => {
+                              setEditingProposalId(null);
+                              void handleApproveProposal(m.id, p);
+                            }}
                             className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium"
                           >
                             <Check className="w-3 h-3" />
                             {p.status === 'error' ? '重试写入画布' : '批准并写入画布'}
                           </button>
+                          {(p.args.tool === 'add_molecule_node' ||
+                            p.args.tool === 'replace_node_structure' ||
+                            p.args.tool === 'add_reaction_route') && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingProposalId(editingProposalId === p.id ? null : p.id)
+                              }
+                              className="inline-flex items-center justify-center py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px]"
+                            >
+                              {editingProposalId === p.id ? '完成' : '改SMILES'}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => handleRejectProposal(m.id, p.id)}
+                            onClick={() => {
+                              setEditingProposalId(null);
+                              handleRejectProposal(m.id, p.id);
+                            }}
                             className="inline-flex items-center justify-center gap-1 py-1 px-2.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
                           >
                             <X className="w-3 h-3" />

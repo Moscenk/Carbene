@@ -431,20 +431,136 @@ export function stripToolFencesForDisplay(text: string): string {
   return text.replace(/```carbene-tool\s*[\s\S]*?```/gi, '').trim();
 }
 
+/** 从标题中抽取候选分子名称（如 "步骤 2 · 四氢化萘（四氢萘）" -> ["四氢化萘", "四氢萘"]） */
+function extractCandidateNames(title?: string): string[] {
+  if (!title) return [];
+  const cleaned = title
+    .replace(/^步骤\s*\d+\s*[·:：\-–—]\s*/i, '')
+    .replace(/^\[[^\]]+\]\s*/, '')
+    .trim();
+  const out: string[] = [];
+  const pushUnique = (s: string) => {
+    const t = s.trim();
+    if (t && !out.includes(t)) out.push(t);
+  };
+  pushUnique(cleaned);
+  // 拆开中英文括号中的主名称与别名
+  const mainPart = cleaned.replace(/[（(][^）)]*[）)]/g, '').trim();
+  pushUnique(mainPart);
+  const parenRegex = /[（(]([^）)]+)[）)]/g;
+  let m: RegExpExecArray | null;
+  while ((m = parenRegex.exec(cleaned)) !== null) {
+    for (const part of m[1].split(/[\/、,;；]/)) {
+      pushUnique(part);
+    }
+  }
+  return out;
+}
+
+/**
+ * 针对大模型最常见的 SMILES 语法笔误（漏写闭合环号如 C1CCCc2ccccc2、漏写右括号）做确定性启发式修复。
+ */
+export function repairSimpleSmilesSyntax(smiles: string): string | null {
+  let s = smiles.trim().replace(/\s+/g, '');
+  if (!s) return null;
+
+  // 1. 补全未闭合的圆括号
+  let openParens = 0;
+  for (const ch of s) {
+    if (ch === '(') openParens++;
+    else if (ch === ')' && openParens > 0) openParens--;
+  }
+  if (openParens > 0) {
+    s += ')'.repeat(openParens);
+  }
+
+  // 2. 统计方括号外出现次数为奇数的环编号（如 C1CCCc2ccccc2 缺一个 1）
+  const digitCounts = new Map<string, number>();
+  let inBracket = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '[') {
+      inBracket = true;
+      continue;
+    }
+    if (ch === ']') {
+      inBracket = false;
+      continue;
+    }
+    if (!inBracket && ch >= '1' && ch <= '9') {
+      digitCounts.set(ch, (digitCounts.get(ch) ?? 0) + 1);
+    }
+  }
+
+  const danglingDigits = Array.from(digitCounts.entries())
+    .filter(([, cnt]) => cnt % 2 === 1)
+    .map(([d]) => d);
+
+  if (danglingDigits.length > 0) {
+    s += danglingDigits.join('');
+  }
+
+  return s !== smiles.trim() ? s : null;
+}
+
 async function buildAnalyzedGraphFromSmiles(
   smilesOrName: string,
-  nodeId: string
-): Promise<ChemGraph> {
-  let targetSmiles = smilesOrName.trim();
+  nodeId: string,
+  fallbackTitle?: string
+): Promise<{ graph: ChemGraph; resolvedSmiles: string; repairNote?: string }> {
+  const rawSmiles = smilesOrName.trim();
+  let targetSmiles = rawSmiles;
   let mol2d = '';
+  let repairNote: string | undefined;
+
+  // 1. 直接解析模型给出的 SMILES
   try {
     mol2d = await smilesTo2DMolfileWorker(targetSmiles);
-  } catch {
-    // 若模型误传了英文/中文分子名而非 SMILES，自动走确定性名称解析兜底
-    const hit = await lookupStructureByName(targetSmiles);
-    targetSmiles = hit.smiles;
-    mol2d = await smilesTo2DMolfileWorker(targetSmiles);
+  } catch (rawErr) {
+    // 2. 优先按分子标题走确定性查库（本地字典 / 离线 IUPAC / OPSIN / PubChem）修正模型手误 SMILES
+    const candidates = [
+      ...extractCandidateNames(fallbackTitle),
+      rawSmiles,
+    ];
+    let recovered = false;
+    for (const cand of candidates) {
+      try {
+        const hit = await lookupStructureByName(cand);
+        if (hit.smiles && hit.smiles !== rawSmiles) {
+          mol2d = await smilesTo2DMolfileWorker(hit.smiles);
+          targetSmiles = hit.smiles;
+          repairNote = `${fallbackTitle || rawSmiles}：模型 SMILES 语法有误，已按名称确定性修正为 ${hit.smiles}`;
+          recovered = true;
+          break;
+        }
+      } catch {
+        // 继续尝试下一个候选名
+      }
+    }
+
+    // 3. 若名称查库未命中，尝试启发式补全悬空环闭合号 / 括号
+    if (!recovered) {
+      const repaired = repairSimpleSmilesSyntax(rawSmiles);
+      if (repaired) {
+        try {
+          mol2d = await smilesTo2DMolfileWorker(repaired);
+          targetSmiles = repaired;
+          repairNote = `${fallbackTitle || rawSmiles}：已自动补全 SMILES 环闭合/括号 (${repaired})，请核验`;
+          recovered = true;
+        } catch {
+          // 仍失败则抛出清晰错误
+        }
+      }
+    }
+
+    if (!recovered) {
+      const msg = rawErr instanceof Error ? rawErr.message : String(rawErr);
+      throw new Error(
+        `无法解析「${fallbackTitle || rawSmiles}」的 SMILES（${rawSmiles}）：${msg}。可点击卡片中的「编辑 SMILES」手动修正后重试。`
+      );
+    }
   }
+
   const [, parsedGraph] = await parseMolfileV2000(mol2d, nodeId);
   try {
     const cleaned = await clean2DGraphWorker(parsedGraph);
@@ -458,7 +574,11 @@ async function buildAnalyzedGraphFromSmiles(
     // 保留 OCL 生成坐标
   }
   const analyzed = await analyzeGraph(parsedGraph, true);
-  return { ...analyzed.graph, id: nodeId };
+  return {
+    graph: { ...analyzed.graph, id: nodeId },
+    resolvedSmiles: targetSmiles,
+    repairNote,
+  };
 }
 
 /**
@@ -472,7 +592,11 @@ export async function executeCanvasToolProposal(
 
   if (args.tool === 'add_molecule_node') {
     const nodeId = `node-ai-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    const graph = await buildAnalyzedGraphFromSmiles(args.smiles, nodeId);
+    const { graph, resolvedSmiles, repairNote } = await buildAnalyzedGraphFromSmiles(
+      args.smiles,
+      nodeId,
+      args.title
+    );
     const doc = useWorkspaceStore.getState().doc;
     const x = args.x ?? 80 + (doc.nodes.length % 4) * 340;
     const y = args.y ?? 120 + Math.floor(doc.nodes.length / 4) * 280;
@@ -482,7 +606,7 @@ export async function executeCanvasToolProposal(
       x,
       y,
       graph,
-      notes: args.notes || `由 AI 副驾驶提议并经人工批准写入（SMILES: ${args.smiles}）`,
+      notes: args.notes || `由 AI 副驾驶提议并经人工批准写入（SMILES: ${resolvedSmiles}）`,
     };
     const nextDoc: CanvasDocument = {
       ...doc,
@@ -497,7 +621,9 @@ export async function executeCanvasToolProposal(
       statusMessage: `已批准并写入分子「${args.title}」（${computeSummary(graph).formula}）`,
     }));
     void useWorkspaceStore.getState().refreshActive3D();
-    return `已写入分子「${args.title}」（${computeSummary(graph).formula}）`;
+    return repairNote
+      ? `已写入分子「${args.title}」（${computeSummary(graph).formula}）· ${repairNote}`
+      : `已写入分子「${args.title}」（${computeSummary(graph).formula}）`;
   }
 
   if (args.tool === 'add_reaction_route') {
@@ -509,11 +635,17 @@ export async function executeCanvasToolProposal(
     const baseTs = Date.now();
     const keyToNodeId = new Map<string, string>();
     const newNodes: CanvasNode[] = [];
+    const repairs: string[] = [];
 
     for (let i = 0; i < args.nodes.length; i++) {
       const item = args.nodes[i];
       const nodeId = `node-ai-${baseTs}-${i}`;
-      const graph = await buildAnalyzedGraphFromSmiles(item.smiles, nodeId);
+      const { graph, resolvedSmiles, repairNote } = await buildAnalyzedGraphFromSmiles(
+        item.smiles,
+        nodeId,
+        item.title
+      );
+      if (repairNote) repairs.push(repairNote);
       keyToNodeId.set(item.key, nodeId);
       newNodes.push({
         id: nodeId,
@@ -521,7 +653,7 @@ export async function executeCanvasToolProposal(
         x: 60 + i * 430,
         y: baseY,
         graph,
-        notes: item.notes || `由 AI 副驾驶路线提议并经人工批准写入（SMILES: ${item.smiles}）`,
+        notes: item.notes || `由 AI 副驾驶路线提议并经人工批准写入（SMILES: ${resolvedSmiles}）`,
       });
     }
 
@@ -578,7 +710,9 @@ export async function executeCanvasToolProposal(
       statusMessage: `已批准并写入合成路线：新增 ${newNodes.length} 个分子节点与 ${newEdges.length} 条反应边`,
     }));
     void useWorkspaceStore.getState().refreshActive3D();
-    return `已写入 ${newNodes.length} 个分子与 ${newEdges.length} 步反应，投料收率已自动级联计算`;
+    return repairs.length > 0
+      ? `已写入 ${newNodes.length} 个分子与 ${newEdges.length} 步反应（${repairs.join('；')}）`
+      : `已写入 ${newNodes.length} 个分子与 ${newEdges.length} 步反应，投料收率已自动级联计算`;
   }
 
   if (args.tool === 'connect_reaction_edge') {
@@ -659,7 +793,11 @@ export async function executeCanvasToolProposal(
     const doc = useWorkspaceStore.getState().doc;
     const target = doc.nodes.find((n) => n.id === args.node_id);
     if (!target) throw new Error(`未找到节点 ${args.node_id}`);
-    const graph = await buildAnalyzedGraphFromSmiles(args.smiles, target.id);
+    const { graph, repairNote } = await buildAnalyzedGraphFromSmiles(
+      args.smiles,
+      target.id,
+      args.title ?? target.title
+    );
     const nextDoc: CanvasDocument = {
       ...doc,
       nodes: doc.nodes.map((n) =>
@@ -682,7 +820,9 @@ export async function executeCanvasToolProposal(
       statusMessage: `已批准并替换节点「${args.title ?? target.title}」结构（${computeSummary(graph).formula}）`,
     }));
     void useWorkspaceStore.getState().refreshActive3D();
-    return `已替换节点结构为 ${computeSummary(graph).formula}`;
+    return repairNote
+      ? `已替换节点结构为 ${computeSummary(graph).formula}（${repairNote}）`
+      : `已替换节点结构为 ${computeSummary(graph).formula}`;
   }
 
   throw new Error('未知的画布工具');
