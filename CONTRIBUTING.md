@@ -38,7 +38,31 @@ pnpm tauri dev            # 完整桌面端模式
 
 ---
 
-### 3. 版本号规则（重要）
+### 3. 贡献者声明（DCO）
+
+本项目采用 **Developer Certificate of Origin 1.1**（DCO），而非 CLA。完整文本见 [DCO](DCO)。
+
+**为什么不签 CLA**：CLA 要求贡献者签署法律文件、转让或授权版权，通常用于保留未来闭源商业双授权的可能。Carbene 是纯 AGPL-3.0 项目，没有商业双授权计划，因此不需要 CLA。AGPL 的 inbound=outbound 已经保证「贡献的代码也以 AGPL 发布」。
+
+**DCO 只需一行**：在提交信息末尾加 `Signed-off-by`，声明你有权提交该代码并同意以本项目许可证发布。
+
+```bash
+git commit -s -m "fix: 修正某某化学误判"
+```
+
+产生的提交信息会多一行：
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+多数编辑器与 IDE 支持自动添加签名；也可用 `git config --global format.signoff true` 全局开启。
+
+**未签名的 PR 会被 CI 拦截**。历史提交不做追溯。
+
+---
+
+### 4. 版本号规则（重要）
 
 本项目采用语义化版本 `MAJOR.MINOR.PATCH`，但**当前处于 0.x 阶段**，含义约定如下：
 
@@ -70,7 +94,7 @@ node scripts/bump-version.mjs 0.7.2
 
 ---
 
-### 4. 代码与化学数据审核标准
+### 5. 代码与化学数据审核标准
 
 - **化学正确性优先**：分子式、精确质量、价态校验、手性 `(R)/(S)`、电子守恒或机理箭头出错属于实质性 Bug，而非小瑕疵。外消旋体禁止误标单一构型。
 - **拒绝静默降级**：无法完成的量子/构象计算或查库必须明确提示原因，严禁把未优化或错误的几何结构伪装成有效结果。
@@ -80,7 +104,7 @@ node scripts/bump-version.mjs 0.7.2
 
 ---
 
-### 5. 提交 Bug / 化学误判反馈
+### 6. 提交 Bug / 化学误判反馈
 
 欢迎使用仓库自带的 Issue 模板，特别是反馈**化学结构/价态/波谱/机理误判**时，请尽量附上：
 - 复现用的 **SMILES**、`.mol` / `.sdf` / `.chemdoc` 片段（比纯截图更有助于快速定位）；
@@ -120,6 +144,28 @@ pnpm tauri dev            # Desktop app
 ```
 
 See [README.md](README.md) for full build and packaging instructions.
+
+### Developer Certificate of Origin (DCO)
+
+This project uses the **Developer Certificate of Origin 1.1** (DCO), not a CLA. Full text: [DCO](DCO).
+
+**Why no CLA.** A CLA asks contributors to sign a legal document transferring or licensing copyright, usually to keep the door open for a closed-source commercial dual license. Carbene is plain AGPL-3.0 with no dual-licensing plan, so a CLA would add friction for no benefit. AGPL's inbound=outbound already ensures contributed code stays AGPL.
+
+**DCO costs one line.** Append a `Signed-off-by` trailer to your commit message, certifying you have the right to submit the code under the project's license.
+
+```bash
+git commit -s -m "fix: correct a chemistry misjudgement"
+```
+
+which produces:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+Most editors and IDEs add this automatically; you can also enable it globally with `git config --global format.signoff true`.
+
+**Pull requests without a sign-off are blocked by CI.** Existing history is not retroactively checked.
 
 ### Versioning rules (important)
 
