@@ -123,8 +123,8 @@ export const EncyclopediaModal: React.FC = () => {
             <span className="font-semibold text-sm text-slate-100">化学物质百科</span>
             <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[11px]">
               {sqliteStats?.exists && sqliteStats.totalCount > 0
-                ? `离线 SQLite ${sqliteStats.totalCount.toLocaleString()} 条（+内置 ${totalLocalCount}）· 联网 PubChem（1.19 亿）`
-                : `本地 ${totalLocalCount} 条速查 · 联网自动查 PubChem（1.19 亿）· AI 可自动调用`}
+                ? `离线库 ${sqliteStats.totalCount.toLocaleString()} 条 · 联网查 PubChem`
+                : `内置 ${totalLocalCount} 条 · 联网查 PubChem`}
             </span>
           </div>
           <button
@@ -192,7 +192,7 @@ export const EncyclopediaModal: React.FC = () => {
             )}
             {!sqliteLoading && !onlineLoading && list.length === 0 && (
               <div className="px-3 py-3 space-y-1 text-slate-400">
-                <div>本地速查表与离线库未收录「{query.trim()}」。</div>
+                <div>离线库未收录「{query.trim()}」。</div>
                 {onlineTried && !onlineHit && (
                   <div className="text-amber-300">
                     PubChem 也未命中（可能拼写有误、或当前无网络连接）。可改用英文名、CAS 号或直接输入 SMILES。

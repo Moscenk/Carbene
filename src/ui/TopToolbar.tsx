@@ -47,9 +47,9 @@ const QUICK_ELEMENTS: Array<{ z: number; symbol: string; title: string }> = [
 const HEATMAP_CYCLE: HeatmapMode[] = ['none', 'gasteiger', 'fukui-nuc', 'fukui-elec'];
 const HEATMAP_LABEL: Record<HeatmapMode, string> = {
   none: '热图: 关',
-  gasteiger: '热图: Gasteiger',
-  'fukui-nuc': '热图: Fukui f⁻',
-  'fukui-elec': '热图: Fukui f⁺',
+  gasteiger: '电荷热图',
+  'fukui-nuc': '福井 f⁻',
+  'fukui-elec': '福井 f⁺',
 };
 
 export const TopToolbar: React.FC = () => {
@@ -382,7 +382,7 @@ export const TopToolbar: React.FC = () => {
               ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
               : 'bg-slate-800/60 text-slate-400 border-slate-700 hover:text-slate-200'
           }`}
-          title="循环切换 Gasteiger 电荷 / Fukui 亲核 / Fukui 亲电热图"
+          title="切换电荷 / 福井指数热图"
         >
           {HEATMAP_LABEL[heatmapMode]}
         </button>
@@ -397,7 +397,7 @@ export const TopToolbar: React.FC = () => {
               ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
               : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
           }`}
-          title="展开/折叠右侧统一分子检查器（3D 体积轨道 / 波谱 IR·NMR / CIP 手性与量化 / 170+ 模板与生物大分子 / 晶体场与滴定）"
+          title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化）"
         >
           <Layers className="w-3.5 h-3.5" />
           检查器
@@ -474,8 +474,8 @@ export const TopToolbar: React.FC = () => {
           }`}
           title={
             isAiModelActive
-              ? `AI 副驾驶已启用：${aiConfig?.model}（点击展开）`
-              : '展开/折叠确定性查库与 AI 化学副驾驶'
+              ? `AI 副驾驶已启用：${aiConfig?.model}`
+              : '打开 / 关闭 AI 副驾驶与查库'
           }
         >
           <Sparkles className="w-3.5 h-3.5" />
@@ -502,7 +502,7 @@ export const TopToolbar: React.FC = () => {
           type="button"
           onClick={() => setShowExportModal(true)}
           className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-          title="ACS SVG / Smart-PNG / LaTeX chemfig 导出与本地引擎体检"
+          title="导出图片、LaTeX 代码与本地引擎设置"
         >
           <Download className="w-3.5 h-3.5 text-sky-400" />
           导出

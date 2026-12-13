@@ -955,7 +955,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       doc: recomputed,
       draftArrows: [],
       mechanismError: null,
-      statusMessage: label || '结构已更新（L1 描述符与 DAG 当量已实时刷新）',
+      statusMessage: label || '结构已更新',
     }));
     void get().refreshActive3D();
   },
@@ -1007,16 +1007,29 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!node || node.graph.atoms.length === 0) return;
     try {
       const cleaned = await clean2DGraphWorker(node.graph);
-      await get().commitActiveGraphEdit((draft) => {
-        draft.atoms.forEach((a) => {
-          if (cleaned[a.id]) {
-            a.pos_2d = cleaned[a.id];
-          }
-        });
-      }, '已按标准键长 (72 px) 与标准键角重排 2D 示意图');
+      // 纯 2D 排版整理：仅更新 pos_2d，绝不重跑 analyzeGraph / refreshActive3D，
+      // 完整保留已计算的 GFN2-xTB 电荷、福井热图与 3D 构象
+      const nextGraph = cloneGraph(node.graph);
+      nextGraph.atoms.forEach((a) => {
+        if (cleaned[a.id]) {
+          a.pos_2d = cleaned[a.id];
+        }
+      });
+      nextGraph.revision += 1;
+      set((s) => ({
+        undoStack: [...s.undoStack.slice(-29), s.doc],
+        redoStack: [],
+        doc: {
+          ...s.doc,
+          nodes: s.doc.nodes.map((n) =>
+            n.id === activeNodeId ? { ...n, graph: nextGraph } : n
+          ),
+        },
+        statusMessage: '已整理 2D 结构排布（已保留电荷热图与 3D 构象）',
+      }));
     } catch (err: unknown) {
       set({
-        statusMessage: `2D 规范重排失败：${err instanceof Error ? err.message : String(err)}`,
+        statusMessage: `2D 重排失败：${err instanceof Error ? err.message : String(err)}`,
       });
     }
   },
@@ -1685,7 +1698,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const node = doc.nodes.find((n) => n.id === activeNodeId);
     if (!node || node.graph.atoms.length === 0) return;
 
-    set({ isXtbRunning: true, statusMessage: '正在后台执行 L3 GFN2-xTB 量子化学构象优化与福井反应指数计算…' });
+    set({ isXtbRunning: true, statusMessage: '正在运行 xTB 构象优化与福井指数计算…' });
     try {
       const allAtomXyz = sdfToAllAtomXyz(active3DSdf, node.title);
       const res = await runXtbRefine(node.graph, xtbCustomPath, allAtomXyz);
@@ -1723,7 +1736,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         active3DError: null,
         heatmapMode: 'fukui-nuc',
         isXtbRunning: false,
-        statusMessage: `L3 GFN2-xTB 精修完成（能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh），已将福井反应位点热图染回 2D 原子`,
+        statusMessage: `xTB 优化完成（能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh），已更新福井热图`,
       }));
     } catch (err: unknown) {
       set({
@@ -1736,7 +1749,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   importByNameOrSmiles: async (query) => {
     const q = query.trim();
     if (!q) return;
-    set({ statusMessage: `正在通过确定性查库链解析「${q}」…` });
+    set({ statusMessage: `正在查找「${q}」…` });
     try {
       let smiles = q;
       let title = q;
@@ -1749,10 +1762,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         title = hit.name;
         sourceLabel =
           hit.source === 'local-dict'
-            ? '本地离线字典'
-            : hit.source === 'opsin'
-              ? 'OPSIN 确定性解析'
-              : 'PubChem 确定性查库';
+            ? '本地词库'
+            : hit.source === 'sqlite-kb'
+              ? '离线数据库'
+              : hit.source === 'opsin'
+                ? 'OPSIN'
+                : 'PubChem';
       } catch {
         // 允许用户直接输入 SMILES
       }

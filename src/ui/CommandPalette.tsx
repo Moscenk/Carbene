@@ -170,7 +170,7 @@ export const CommandPalette: React.FC = () => {
             {
               id: 'open-reaction-predict',
               category: '化学实验室',
-              label: '打开离线正向反应预测 (L2 ReactionT5v2)',
+              label: '离线反应预测 (ReactionT5)',
               keywords: 'predict reaction t5 ml 预测',
               run: () => setShowPredictModal(true),
             },
@@ -215,8 +215,8 @@ export const CommandPalette: React.FC = () => {
         ? [
             {
               id: 'xtb-refine',
-              category: 'L3 量子化学计算',
-              label: '运行 GFN2-xTB 真实 3D 构象优化与福井指数计算',
+              category: '量子化学计算',
+              label: '运行 xTB 3D 构象优化与福井热图',
               keywords: 'xtb gfn2 fukui quantum 3d 优化 量化',
               run: () => void triggerXtbRefine(),
             },
@@ -239,7 +239,7 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'toggle-copilot',
         category: '工作区抽屉',
-        label: '展开 / 折叠确定性查库与 AI 化学副驾驶',
+        label: '打开 / 关闭 AI 副驾驶与查库',
         keywords: 'ai copilot opsin pubchem 查库 副驾驶',
         run: toggleCopilotDrawer,
       },

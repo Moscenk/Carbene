@@ -1333,7 +1333,7 @@ export const CopilotDrawer: React.FC = () => {
       >
         <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-emerald-300 flex items-center gap-1">
           <Database className="w-3 h-3" />
-          确定性查库（本地字典/IUPAC/多肽/DNA → OPSIN → PubChem）
+          快速查库（名称 / CAS / SMILES / 序列）
         </div>
         <div className="flex gap-1.5">
           <input
@@ -1761,7 +1761,7 @@ export const CopilotDrawer: React.FC = () => {
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
         {messages.length === 0 && (
           <div className="text-slate-400 text-center py-8 leading-relaxed">
-            未配置 API Key 时自动启用<strong>内置离线化学诊断</strong>（基于 CIP、HMO、IR/NMR 与 189+ 条反应知识库零幻觉回答）；点击右上角「模型源」可接入官方 API 或本地模型。
+            未配置模型时可使用<strong>本地离线分析</strong>；点击右上角「配置」可接入在线 API 或本地模型。
           </div>
         )}
         {messages.map((m) => {

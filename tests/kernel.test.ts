@@ -26,6 +26,7 @@ import {
 import {
   clipBondEndpoints,
   computeAtomLabelLayout,
+  fukuiToHeatmapColor,
 } from '../src/editor2d/geometry';
 import { MECHANISM_PRESETS } from '../src/kernel/mechanismPresets';
 import { solveHuckelMO } from '../src/kernel/quantumEngine';
@@ -822,7 +823,12 @@ check('三维笼状/桥环教材 2D 等轴测投影与全原子 SDF→XYZ 往返
   if (!patched || !patched.includes('0.7720')) {
     throw new Error('patchSdfWithCoords3D failed');
   }
-  return '6 cage projections (minDist >= 28px) + all-atom SDF<->XYZ verified';
+  const nucCol = fukuiToHeatmapColor(0.35, 'nuc');
+  const elecCol = fukuiToHeatmapColor(0.35, 'elec');
+  if (!nucCol.startsWith('rgba(244, 63, 94') || !elecCol.startsWith('rgba(14, 165, 233')) {
+    throw new Error(`Fukui heatmap colors unexpected: nuc=${nucCol}, elec=${elecCol}`);
+  }
+  return '6 cage projections (minDist >= 28px) + all-atom SDF<->XYZ + Fukui heatmap verified';
 });
 
 console.log('===== CARBENE v0.4.0 AUTOMATED TEST SUITE =====');

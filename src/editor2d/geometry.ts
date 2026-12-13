@@ -52,6 +52,18 @@ export function chargeToHeatmapColor(q: number): string {
   return `rgba(56, 189, 248, ${intensity.toFixed(2)})`;
 }
 
+export function fukuiToHeatmapColor(val: number, kind: 'nuc' | 'elec'): string {
+  const clamped = Math.max(0, Math.min(0.6, val));
+  if (clamped < 0.02) return 'rgba(148, 163, 184, 0.12)';
+  const intensity = Math.min(0.72, 0.16 + clamped * 1.25);
+  if (kind === 'nuc') {
+    // f-（易受亲电进攻的亲核位点）：暖玫红
+    return `rgba(244, 63, 94, ${intensity.toFixed(2)})`;
+  }
+  // f+（易受亲核进攻的亲电位点）：靛青蓝
+  return `rgba(14, 165, 233, ${intensity.toFixed(2)})`;
+}
+
 export type HydrogenPlacement = 'none' | 'right' | 'left' | 'top' | 'bottom';
 
 export interface AtomLabelLayout {

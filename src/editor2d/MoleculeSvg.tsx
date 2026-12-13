@@ -11,6 +11,7 @@ import {
   computeCurvedArrowPath,
   computeDoubleBondLayout,
   computeLonePairDots,
+  fukuiToHeatmapColor,
   getAtomPos,
   type AtomLabelLayout,
 } from './geometry';
@@ -24,6 +25,7 @@ interface MoleculeSvgProps {
   draftArrows?: CurvedArrowOp[];
   showLonePairs?: boolean;
   showGasteigerHeatmap?: boolean;
+  heatmapMode?: 'none' | 'gasteiger' | 'fukui-nuc' | 'fukui-elec';
   showHbdHbaBadges?: boolean;
   showAtomIds?: boolean;
   showCipLabels?: boolean;
@@ -53,6 +55,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   draftArrows = [],
   showLonePairs = true,
   showGasteigerHeatmap = false,
+  heatmapMode,
   showHbdHbaBadges = true,
   showAtomIds = false,
   showCipLabels = false,
@@ -199,17 +202,23 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
   return (
     <g>
-      {/* 1. Gasteiger 电荷热图底层光晕 */}
-      {showGasteigerHeatmap &&
+      {/* 1. 电子密度 / 福井指数热图底层光晕 */}
+      {(heatmapMode ? heatmapMode !== 'none' : showGasteigerHeatmap) &&
         graph.atoms.map((atom, idx) => {
-          const q = graph.overlays.partial_charges[idx] ?? 0;
+          const mode = heatmapMode ?? (showGasteigerHeatmap ? 'gasteiger' : 'none');
+          let fill = chargeToHeatmapColor(graph.overlays.partial_charges[idx] ?? 0);
+          if (mode === 'fukui-nuc' && graph.overlays.fukui_nucleophilic) {
+            fill = fukuiToHeatmapColor(graph.overlays.fukui_nucleophilic[idx] ?? 0, 'nuc');
+          } else if (mode === 'fukui-elec' && graph.overlays.fukui_electrophilic) {
+            fill = fukuiToHeatmapColor(graph.overlays.fukui_electrophilic[idx] ?? 0, 'elec');
+          }
           return (
             <circle
               key={`heat-${atom.id}`}
               cx={atom.pos_2d[0]}
               cy={atom.pos_2d[1]}
               r={24}
-              fill={chargeToHeatmapColor(q)}
+              fill={fill}
               className="pointer-events-none"
             />
           );

@@ -479,6 +479,7 @@ export const InfiniteCanvas: React.FC = () => {
                       graph={node.graph}
                       showLonePairs={showLonePairs}
                       showGasteigerHeatmap={heatmapMode !== 'none'}
+                      heatmapMode={heatmapMode}
                       showHbdHbaBadges={showHbdHbaBadges}
                       showCipLabels={isSelected && showCipLabels}
                       cipAtoms={isSelected ? activeOclAnalysis?.cipAtoms : undefined}
@@ -563,10 +564,10 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-emerald-200">
-                      加载专门教学示范画布
+                      加载示例合成路线
                     </div>
                     <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5 truncate">
-                      1-溴丁烷 → 1-丁烯（E2 消除）→ 1,2-环氧丁烷（mCPBA 环氧化）· 体验机理查表与收率级联
+                      1-溴丁烷 → 1-丁烯 → 1,2-环氧丁烷 · 查看反应机理与收率计算
                     </div>
                   </div>
                 </div>

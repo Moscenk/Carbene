@@ -160,7 +160,7 @@ export const ExportEnginesModal: React.FC = () => {
                 }`}
               >
                 <Cpu className="w-3.5 h-3.5" />
-                L1 / L2 / L3 统一计算引擎状态
+                本地计算引擎
               </button>
             )}
           </div>
@@ -270,19 +270,19 @@ export const ExportEnginesModal: React.FC = () => {
             <div className="space-y-3">
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-emerald-300">L1 纯 Rust chem-core 内核</span>
+                  <span className="font-semibold text-emerald-300">内置化学内核 (Rust)</span>
                   <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                    已内置 (&lt;1 ms)
+                    已内置
                   </span>
                 </div>
                 <p className="text-slate-400">
-                  BE 矩阵弯箭头求解器、多步合成 DAG 级联算料、Gasteiger 电荷、V2000/SDF 原生解析、Smart-PNG 元数据读写。
+                  弯箭头推演、投料收率计算、电荷分析、Mol/SDF 解析与 Smart-PNG 导出。
                 </p>
               </div>
 
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-sky-300">L3 GFN2-xTB 半经验量化引擎</span>
+                  <span className="font-semibold text-sky-300">GFN2-xTB 量化引擎</span>
                   <span
                     className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
                       capabilities?.xtb.available
@@ -305,7 +305,7 @@ export const ExportEnginesModal: React.FC = () => {
 
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-violet-300">L3 OpenBabel CLI 格式桥接（可选）</span>
+                  <span className="font-semibold text-violet-300">OpenBabel 格式转换（可选）</span>
                   <span
                     className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
                       capabilities?.obabel.available
@@ -376,7 +376,7 @@ export const ExportEnginesModal: React.FC = () => {
 
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-200">L2 ONNX 推理槽位</span>
+                  <span className="font-semibold text-slate-200">ONNX 本地推理（可选）</span>
                   <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[calc(0.6875rem*var(--cb-text-scale))]">
                     {capabilities?.onnx.ready ? '已挂载模型' : '槽位就绪'}
                   </span>

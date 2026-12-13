@@ -4,6 +4,7 @@ import * as $3Dmol from '3dmol';
 import {
   Atom,
   Box,
+  ChevronDown,
   Cpu,
   Download,
   Eye,
@@ -264,6 +265,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const [quantumMsg, setQuantumMsg] = useState<string | null>(null);
   const [xtbReady, setXtbReady] = useState<boolean | null>(null);
   const [orcaReady, setOrcaReady] = useState<boolean | null>(null);
+  const [showMoreQuantum, setShowMoreQuantum] = useState(false);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -815,95 +817,131 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         </div>
       )}
 
-      {/* L3 GFN2-xTB（仅桌面端）+ 外部 .cube + ORCA / Gaussian 专业量化桥接条 */}
+      {/* 精简量化与振动控制栏：主行仅保留高频操作，外部文件导入/导出与 ORCA 收纳在「更多」中 */}
       {!activeTrajectory && (
         <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/40 space-y-1.5 shrink-0">
-          {isTauriRuntime() && (
-            <div className="space-y-1">
+          <div className="flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
+            {isTauriRuntime() && (
               <button
                 type="button"
                 disabled={isXtbRunning || quantumBusy !== null || !activeNodeId}
                 onClick={() => void triggerXtbRefine()}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-xs text-emerald-300 font-medium transition-colors"
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-300 font-medium transition-colors"
+                title="使用 GFN2-xTB 优化 3D 构象并计算福井热图"
               >
                 {isXtbRunning ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2 className="w-3 h-3 animate-spin" />
                 ) : (
-                  <Cpu className="w-3.5 h-3.5" />
+                  <Cpu className="w-3 h-3" />
                 )}
-                {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : `L3 GFN2-xTB 物理精修 + 福井热图${xtbReady === true ? '（已就绪）' : xtbReady === false ? '（未安装）' : ''}`}
+                {isXtbRunning ? '计算中…' : 'xTB 优化'}
+                {xtbReady === true && !isXtbRunning && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                )}
               </button>
-              <div className="grid grid-cols-2 gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
-                <button
-                  type="button"
-                  disabled={quantumBusy !== null || !activeNodeId}
-                  onClick={() => void handleRunXtbFreq()}
-                  className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-teal-500/15 hover:bg-teal-500/25 disabled:opacity-40 border border-teal-500/35 text-emerald-200"
-                  title="运行 xtb --ohess 并自动回读 g98.out 简正振动模态与 .cube"
-                >
-                  {quantumBusy === 'xtb-freq' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Cpu className="w-3 h-3" />}
-                  xTB 频率/振动
-                </button>
+            )}
+            <button
+              type="button"
+              disabled={quantumBusy !== null || !activeNodeId || (!isTauriRuntime() && !active3DSdf)}
+              onClick={() => {
+                if (isTauriRuntime() && xtbReady) {
+                  void handleRunXtbFreq();
+                } else {
+                  handlePreviewApproxVib();
+                }
+              }}
+              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 font-medium"
+              title={
+                isTauriRuntime() && xtbReady
+                  ? '运行 xTB 频率计算并播放分子振动动画'
+                  : '预览分子特征振动动画'
+              }
+            >
+              {quantumBusy === 'xtb-freq' ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Play className="w-3 h-3 text-emerald-400" />
+              )}
+              {quantumBusy === 'xtb-freq' ? '计算中…' : '振动动画'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMoreQuantum((v) => !v)}
+              className={`inline-flex items-center gap-0.5 px-2 py-1 rounded border transition-colors ${
+                showMoreQuantum
+                  ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+              }`}
+              title="导入 .cube / .out 文件、导出 ORCA / Gaussian 输入或运行 ORCA"
+            >
+              更多
+              <ChevronDown
+                className={`w-3 h-3 transition-transform ${showMoreQuantum ? 'rotate-180' : ''}`}
+              />
+            </button>
+          </div>
+
+          {showMoreQuantum && (
+            <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800/70 text-[calc(0.625rem*var(--cb-text-scale))]">
+              <button
+                type="button"
+                onClick={() => cubeFileRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                title="导入 .cube 轨道文件或 xTB / ORCA 频率输出（也支持直接拖放）"
+              >
+                <Upload className="w-3 h-3 text-violet-400" />
+                导入 .cube / .out
+              </button>
+              <button
+                type="button"
+                disabled={!active3DSdf}
+                onClick={handlePreviewApproxVib}
+                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 border border-slate-700"
+                title="快速预览近似振动（无需等待量化频率计算）"
+              >
+                <Play className="w-3 h-3 text-sky-400" />
+                快速近似振动
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportOrca()}
+                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                title="导出 ORCA 输入文件 (.inp)"
+              >
+                <FileCode2 className="w-3 h-3 text-sky-400" />
+                导出 ORCA .inp
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportGaussian()}
+                className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                title="导出 Gaussian 输入文件 (.gjf)"
+              >
+                <FileCode2 className="w-3 h-3 text-amber-400" />
+                导出 Gaussian .gjf
+              </button>
+              {isTauriRuntime() && (
                 <button
                   type="button"
                   disabled={quantumBusy !== null || !activeNodeId}
                   onClick={() => void handleRunOrca()}
-                  className={`inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded disabled:opacity-40 border ${
+                  className={`col-span-2 inline-flex items-center justify-center gap-1 px-2 py-1 rounded disabled:opacity-40 border ${
                     orcaReady === false
                       ? 'bg-slate-800/70 hover:bg-slate-800 border-slate-700 text-slate-400'
                       : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/35 text-indigo-200'
                   }`}
-                  title={
-                    orcaReady === false
-                      ? '本机尚未安装 ORCA（学术免费软件约 3 GB，需独立安装；点击查看指引或下方导出 .inp）'
-                      : '一键直跑本地 ORCA (B3LYP/def2-SVP Opt Freq) 并自动回读 .cube 与振动频率'
-                  }
                 >
-                  {quantumBusy === 'orca' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Orbit className="w-3 h-3" />}
-                  {orcaReady === false ? 'ORCA（未安装）' : 'ORCA 一键直跑'}
+                  {quantumBusy === 'orca' ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Orbit className="w-3 h-3" />
+                  )}
+                  {orcaReady === false ? 'ORCA（本机未安装）' : '运行本机 ORCA'}
                 </button>
-              </div>
+              )}
             </div>
           )}
-          <div className="grid grid-cols-4 gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
-            <button
-              type="button"
-              onClick={() => cubeFileRef.current?.click()}
-              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-              title="导入 ORCA / Gaussian / Multiwfn / xTB 生成的真实 .cube 体积网格（也支持直接拖放）"
-            >
-              <Upload className="w-3 h-3 text-violet-400" />
-              载入 .cube
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleExportOrca()}
-              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-              title="导出 ORCA 5/6 DFT 输入文件 (.inp)"
-            >
-              <FileCode2 className="w-3 h-3 text-sky-400" />
-              ORCA .inp
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleExportGaussian()}
-              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-              title="导出 Gaussian 16 输入文件 (.gjf)"
-            >
-              <FileCode2 className="w-3 h-3 text-amber-400" />
-              Gaussian .gjf
-            </button>
-            <button
-              type="button"
-              disabled={!active3DSdf}
-              onClick={handlePreviewApproxVib}
-              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-emerald-300 border border-slate-700"
-              title="预览分子特征振动模态（也可直接拖入 xTB g98.out 或 ORCA .out 文件）"
-            >
-              <Play className="w-3 h-3" />
-              振动模态
-            </button>
-          </div>
+
           {quantumMsg && (
             <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1 leading-snug">
               {quantumMsg}
@@ -917,17 +955,17 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         {is3DLoading && !activeTrajectory && (
           <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/90 border border-sky-500/40 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">
             <Loader2 className="w-3 h-3 animate-spin" />
-            MMFF94s 优化中…
+            生成 3D 构象…
           </div>
         )}
         {!activeTrajectory && !active3DSdf && !is3DLoading && active3DError && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center text-slate-400 text-xs gap-2">
             <Atom className="w-8 h-8 opacity-50 text-amber-400" />
             <div className="font-medium text-slate-200">
-              当前体系超出 MMFF94s 经典力场参数范围
+              当前分子超出经典力场支持范围
             </div>
             <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 leading-relaxed">
-              为保证 3D 构象真实性，不以 2D 平面坐标替代。请点击上方「L3 GFN2-xTB 物理精修」进行半经验量子化学优化。
+              可点击上方「xTB 优化」进行量子化学构象优化。
             </div>
           </div>
         )}

@@ -23,10 +23,10 @@ export const StoichBar: React.FC = () => {
       <div className="flex items-center gap-2 mb-1.5">
         <Calculator className="w-3.5 h-3.5 text-emerald-400" />
         <span className="font-semibold text-slate-200">
-          响应式合成路线投料与收率级联表（{doc.edges.length} 步反应）
+          投料与收率计算（{doc.edges.length} 步）
         </span>
         <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-          修改起始原料克数或任意单步收率，下游所有步骤的摩尔数与理论产量毫秒级自动重算
+          修改原料克数或单步收率，下游产量自动更新
         </span>
       </div>
 
