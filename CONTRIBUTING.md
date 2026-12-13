@@ -12,7 +12,7 @@
 
 ### 1. 开源许可（纯 AGPL-3.0）
 
-Carbene 基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源（详见 [LICENSE](LICENSE)）。
+Carbene 基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源（详见 [COPYING](COPYING)）。
 
 本项目**不设置商业双重许可保留条款**，采用最简单的开源社区通行规则（**Inbound = Outbound**）：你提交的代码、数据或文档贡献，默认与仓库保持一致，按 **AGPL-3.0** 开源共享，无需签署额外的 CLA。
 
@@ -97,7 +97,7 @@ Thanks for your interest in improving Carbene! Bug reports, chemistry fixes, mec
 
 ### License (AGPL-3.0, Inbound = Outbound)
 
-Carbene is licensed under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)).
+Carbene is licensed under the **GNU Affero General Public License v3.0** (see [COPYING](COPYING)).
 
 There is **no CLA and no commercial dual-license reservation**. All contributions submitted via pull request are accepted under the same **AGPL-3.0** license as the project itself.
 

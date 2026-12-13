@@ -121,7 +121,7 @@ pnpm tauri build
 
 ### 开源协议
 
-本项目基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源，详见 [LICENSE](LICENSE) 与 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
+本项目基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源，详见 [COPYING](COPYING) 与 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
 
 ---
 
@@ -157,4 +157,4 @@ pnpm tauri build
 
 ### License
 
-Released under **AGPL-3.0**. See [LICENSE](LICENSE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Released under **AGPL-3.0**. See [COPYING](COPYING) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
