@@ -60,7 +60,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.5.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.3.1',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -205,7 +205,8 @@ export async function downloadXtbBinary(
 export async function runXtbRefine(
   graph: ChemGraph,
   customPath?: string,
-  xyzOverride?: string | null
+  xyzOverride?: string | null,
+  solvent?: string | null
 ): Promise<XtbResult> {
   if (!isTauriRuntime()) {
     throw new Error('GFN2-xTB 物理精修仅在 Tauri 桌面端可用（浏览器预览已提供 L0 3D 构象与 L1 Gasteiger 热图）');
@@ -214,6 +215,7 @@ export async function runXtbRefine(
     graph,
     customPath: customPath || null,
     xyzOverride: xyzOverride || null,
+    solvent: solvent?.trim() ? solvent.trim() : null,
   });
 }
 

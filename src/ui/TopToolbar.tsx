@@ -106,6 +106,9 @@ export const TopToolbar: React.FC = () => {
   const showFormulaAnnotations = useWorkspaceStore((s) => s.showFormulaAnnotations);
   const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
+  const locale = useWorkspaceStore((s) => s.locale);
+  const setLocale = useWorkspaceStore((s) => s.setLocale);
+  const isEn = locale === 'en';
 
   const undo = useWorkspaceStore((s) => s.undo);
   const redo = useWorkspaceStore((s) => s.redo);
@@ -240,7 +243,7 @@ export const TopToolbar: React.FC = () => {
               title="新建空白分子节点"
             >
               <Plus className="w-3.5 h-3.5 text-sky-400" />
-              新节点
+              {isEn ? 'New' : '新节点'}
             </button>
             <button
               type="button"
@@ -249,7 +252,7 @@ export const TopToolbar: React.FC = () => {
               title="打开 .mol / .sdf / .chemdoc / Smart-PNG / Smart-SVG"
             >
               <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-              打开
+              {isEn ? 'Open' : '打开'}
             </button>
             {isDesktop && (
               <button
@@ -259,7 +262,7 @@ export const TopToolbar: React.FC = () => {
                 title="保存到本地 SQLite 项目库 (.chemdoc)"
               >
                 <Save className="w-3.5 h-3.5 text-emerald-400" />
-                保存
+                {isEn ? 'Save' : '保存'}
               </button>
             )}
           </>
@@ -468,7 +471,7 @@ export const TopToolbar: React.FC = () => {
             title="画布叠层与标注选项（孤对电子 / 热图 / 一键标注）"
           >
             <Eye className="w-3.5 h-3.5" />
-            视图
+            {isEn ? 'View' : '视图'}
             <ChevronDown className="w-3 h-3 opacity-75" />
           </button>
 
@@ -538,7 +541,7 @@ export const TopToolbar: React.FC = () => {
             title="化学工具箱（元素周期表 / 物质百科 / OCSR 识图 / 批量筛选 / 主题）"
           >
             <Wrench className="w-3.5 h-3.5" />
-            工具箱
+            {isEn ? 'Tools' : '工具箱'}
             {batchCount > 0 && (
               <span className="px-1 rounded bg-emerald-500/30 text-emerald-200 text-[10px] font-mono">
                 {batchCount}
@@ -681,9 +684,18 @@ export const TopToolbar: React.FC = () => {
 
         <button
           type="button"
+          onClick={() => setLocale(isEn ? 'zh' : 'en')}
+          className="inline-flex items-center px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono"
+          title={isEn ? '切换为中文界面' : 'Switch to English UI'}
+        >
+          {isEn ? '中' : 'EN'}
+        </button>
+
+        <button
+          type="button"
           onClick={() => setCommandPaletteOpen(true)}
           className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono"
-          title="打开全局命令面板 (Ctrl/Cmd + K)"
+          title={isEn ? 'Command Palette (Ctrl/Cmd + K)' : '打开全局命令面板 (Ctrl/Cmd + K)'}
         >
           <Command className="w-3 h-3" />K
         </button>

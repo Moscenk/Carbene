@@ -152,6 +152,7 @@ pub async fn run_xtb_refine(
     graph: ChemGraph,
     custom_path: Option<String>,
     xyz_override: Option<String>,
+    solvent: Option<String>,
 ) -> Result<XtbResult, String> {
     let (rev, cancel_rx) = dispatcher.begin_l3_job();
     let res = run_xtb_calculation(
@@ -159,6 +160,7 @@ pub async fn run_xtb_refine(
         &graph,
         custom_path.as_deref(),
         xyz_override.as_deref(),
+        solvent.as_deref(),
         cancel_rx,
     )
     .await?;

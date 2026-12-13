@@ -22,7 +22,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **$133.7^\circ$**（实验测得的 $\tilde{X}\,^3B_1$ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。
 
-![Carbene v0.3.0 workbench: Singlet :CCl₂ vs Triplet :CH₂ multi-reactant canvas with dashed intermediates and 3D viewer](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.3.1 workbench: three-tier toolbar, carbene singlet/triplet multi-reactant canvas with dashed intermediates, green-metrics bar and 3D viewer](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -45,13 +45,15 @@ Carbene 把**画分子、查物性、推机理、算投料、看 3D 与波谱**�
 - **弯箭头推演产物**：在同一张图上画双电子弯箭头（`2e`）或单电子自由基鱼钩（`1e`），按 `Enter` 自动结算断键、成键、形式电荷并生成产物节点。支持完整 118 种元素，过渡金属配合物不会被八隅体规则误拦。
 - **模板贴附与并环**：内置 **170+ 结构模板**（芳环、杂环、桥环、保护基、配体、常见药物），支持直接插入节点，也支持像 ChemDraw 一样点原子挂载、点化学键并环。
 
-#### 2. 多反应物合成画布、直接拖拽推演与教材级机理图谱（v0.3.0）
+#### 2. 多反应物合成画布、直接拖拽推演与教材级机理图谱
 - **显式多反应物与教材级方程式**：画布原生支持 `A + B ⟶ [中间体] ⟶ C + D` 超边方程、单向 / 可逆（`⇌`）/ 共振（`↔`）/ 逆合成（`⇒`）箭头、以及自动分层排版（零重叠）。无法稳定存在的活性中间体（如 `:CCl₂`、`:CH₂`、`[Cl₃C⁻]`、`[1,3-双自由基]`）自动以**虚线边框 + `[ ⋯ ]` 方括号 + 自旋徽标**区分，过渡态标注 `[ ⋯ ]‡`。
 - **像沙盒一样直接操作卡片**：
   - **直接拖卡碰撞混合**：把一张物质卡片拖到另一张卡片上松手，立即触发跨领域反应自动推演（卡宾 / 自由基 / 经典有机 / 无机路易斯酸碱 / 配合物取代 / 氧化还原）并弹出分步机理图谱；
   - **直接拉线与加入共反应物**：从卡片右侧端口拖出实时连线到另一张卡片即可建 `A → B`，把卡片或端口拖放到任意已有反应箭头上即可直接合并为共反应物（`+`）；单击右侧端口快捷延伸下一步。
 - **内置 Carbene 旗舰教学关 & 13 套分步机理图谱**：首次打开为空白画布，可一键加载「单线态 `:CCl₂`（2e 协同）vs 三线态 `:CH₂`（133.7° · 1e 自由基 Skell 对照）」旗舰教学关，并在反应箭头上点击 **`图谱 ▾`** 逐帧查看带语义几何锚定（`2e` 红实头弯箭头 / `1e` 橙半钩鱼钩 / 外切孤对电子）的 13 套教材级分步机理图谱，或一键在右侧 3D 窗口播放反应过程动画。
 - **投料收率级联与 189+ 机理查表**：底部投料栏实时联动整条多步路线，改动起始克数或任意一步收率，下游摩尔数和理论产量自动刷新；每条反应边同时提供 189+ 条有机反应机理查表与同锅试剂安全检查（如拦截 `NaOH + PCl₃`、`H₂O + LiAlH₄` 等危险组合）。
+
+![Three-tier toolbar: core actions, 视图 overlays and 工具箱 secondary tools](docs/assets/screenshot-toolbar.png)
 
 ![Textbook 2e polar mechanism atlas: CHCl₃ + HO⁻ → :CCl₂](docs/assets/screenshot-mechanism-atlas.png)
 
@@ -87,15 +89,25 @@ Carbene 把**画分子、查物性、推机理、算投料、看 3D 与波谱**�
 
 ### 快速使用与扩展
 
-| 功能 | 开箱可用？ | 说明 |
+**应用内提供图形化「计算引擎中心」**（顶栏「导出」→ 本地计算引擎）：xTB 与 ReactionT5 可在界面上**一键下载安装**，其余引擎（ORCA / OpenBabel）在面板中填写路径即可，不需要编辑配置文件。
+
+| 功能 | 开箱可用？ | 如何启用 |
 |---|---|---|
-| 2D 绘图、弯箭头、3D 构象、波谱、百科、导出 | ✅ 开箱即用 | 零配置，离线可用 |
-| 万级中文离线物质库（1.58 万+） | 可选数据包 | 运行 `python scripts/build-substances-sqlite.py --output data/kb/substances.sqlite` 生成 |
-| GFN2-xTB 构象优化 / 福井热图 / 振动频率 | 需自备开源 `xtb` | 从 [grimme-lab/xtb](https://github.com/grimme-lab/xtb/releases) 下载解压到 `data/binaries/xtb/` 或加入 `PATH` |
-| ORCA DFT 直跑 | 需自备学术 `orca` | 需自行注册下载，放入 `data/binaries/orca/` 或直接导出 `.inp` 文件 |
-| OpenBabel 专有格式转换（`.cdx`/`.cif`） | 需自备 `obabel` | 放入 `PATH` 或在「导出 → 本地计算引擎」中指定路径 |
-| 离线正向反应预测（ReactionT5） | 可选 Python 模块 | 默认关闭，需 Python 3.9+ 与 PyTorch，在应用内按需下载权重后纯离线运行 |
-| AI 副驾驶 | 需自备模型 | 填写你自己的 OpenAI 兼容 API 或本地 Ollama / vLLM 地址 |
+| 2D 绘图、弯箭头、3D 构象、波谱、百科、导出 | ✅ **开箱即用** | 零配置，全程离线 |
+| 离线物质速查（316 条，含 GHS 安全要点） | ✅ **开箱即用** | 内置，另可在联网时自动回落 PubChem（1.19 亿化合物） |
+| 万级中文离线物质库（1.58 万+） | 🔘 **脚本生成** | 运行 `python scripts/build-substances-sqlite.py --output data/kb/substances.sqlite`，生成后应用自动识别（无需重启）。不生成时仍可用 316 条内置速查表 + PubChem 联网补全 |
+| 离线正向反应预测（ReactionT5） | 🔘 **一键安装** | 引擎中心 → 依次点「一键安装 Python 依赖」与「一键下载模型（约 760 MB）」。支持 HF 镜像输入框（国内填 `https://hf-mirror.com`），下载后**全程断网**运行 |
+| GFN2-xTB 构象优化 / 福井热图 / 振动频率 | 🔘 **一键安装** | 引擎中心 → xTB 面板「一键下载并解压」（自动从 GitHub Releases 取对应平台包）；也可手动放入 `data/binaries/xtb/` 或加入 `PATH` |
+| OpenBabel 格式转换（`.cdx` / `.cif` / `.mol2`） | ⚠️ **需自备** | 引擎中心 → OpenBabel 面板可直接填写 `obabel.exe` 路径；或放入 `PATH`。OpenBabel 官方只提供源码与第三方打包，无稳定的跨平台官方二进制，故未做一键下载 |
+| ORCA DFT 直跑 | ⚠️ **需自行获取** | ORCA 需在官网注册申请（学术免费但**不可再分发**），因此无法内置下载。获取后放入 `data/binaries/orca/` 或指定路径；也可只导出 `.inp` 到超算运行 |
+| AI 副驾驶 | ⚠️ **需自备模型** | 填写你自己的 OpenAI 兼容 API（Gemini / DeepSeek / Qwen 等），或本地 Ollama / vLLM 地址 |
+
+> **为什么 xTB 能一键装，ORCA 不能？**
+> xTB 是 LGPL-2.1 开源许可，可直接从官方 Releases 下载分发；
+> ORCA 的许可明确禁止再分发，只能由用户自行注册获取。Carbene 不会替用户绕过这个限制。
+
+> **ReactionT5 在 CPU 上完全够用。** 本机实测：INT8 ONNX 版单次预测 **0.33 秒**，PyTorch FP32 版 1.91 秒；六个测试反应 Top-1 输出**完全一致**；磁盘占用 192 MB 而非 758 MB。
+> 因此桌面端**不需要 CUDA，也不需要 1.7 GB 的 PyTorch 运行栈**。
 
 ---
 
@@ -138,12 +150,29 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 ### Key Features
 
 - **2D Drawing & Curved-Arrow Mechanisms**: Textbook-grade skeletal rendering (proper heteroatom anchoring, vertical H stacking for in-chain `–NH–`, exact bond clipping, automatic collision-free atom badges), isometric 2D projections with crossing-bond depth breaks for 3D cages (adamantane, amantadine, cubane, norbornane, bicyclo[2.2.2]octane, prismane), `2e` curved arrows and `1e` radical fish-hooks powered by a Rust BE-matrix engine, and **170+ templates** with attach/ring-fusion support.
-- **Multi-Reactant Canvas, Direct Card Interaction & Visual Mechanism Atlas (v0.3.0)**: Native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedge equations with automatic layered layout, distinct **dashed borders + `[ ⋯ ]` / `[ ⋯ ]‡` brackets + spin badges** for unstable intermediates/transition states, and direct spatial gestures (drag a card onto another card to collide and auto-deduce reactions across organic/carbene/inorganic domains, drag a card or right-edge port handle onto an existing arrow to join as a `+` co-reactant, or drag port-to-card to connect). Includes a flagship **Singlet `:CCl₂` vs. Triplet `:CH₂` (133.7° Skell)** teaching canvas, **13 geometrically anchored textbook visual mechanism atlases** (`2e` curved arrows + `1e` radical fish-hooks + tangent lone pairs), 3D reaction trajectory playback, **189+ searchable mechanisms**, incompatible-reagent safety checks, and live cascading stoichiometry.
+- **Multi-Reactant Canvas, Direct Card Interaction & Visual Mechanism Atlas**: Native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedge equations with automatic layered layout, distinct **dashed borders + `[ ⋯ ]` / `[ ⋯ ]‡` brackets + spin badges** for unstable intermediates/transition states, and direct spatial gestures (drag a card onto another card to collide and auto-deduce reactions across organic/carbene/inorganic domains, drag a card or right-edge port handle onto an existing arrow to join as a `+` co-reactant, or drag port-to-card to connect). Includes a flagship **Singlet `:CCl₂` vs. Triplet `:CH₂` (133.7° Skell)** teaching canvas, **13 geometrically anchored textbook visual mechanism atlases** (`2e` curved arrows + `1e` radical fish-hooks + tangent lone pairs), 3D reaction trajectory playback, **189+ searchable mechanisms**, incompatible-reagent safety checks, and live cascading stoichiometry.
 - **3D Conformers & Local Quantum Chemistry**: MMFF94s-minimized 3D conformers, HOMO/LUMO volumetric `.cube` orbitals, and direct integration with open-source **GFN2-xTB** (drop `xtb` into `data/binaries/xtb/` for geometry optimization, Fukui `f⁻`/`f⁺` heatmaps, and real Hessian vibrational mode animations). One-click ORCA `.inp` / Gaussian `.gjf` export and `.cube`/`.out` drag-and-drop import.
 - **Spectroscopy, Descriptors & Biopolymers**: ¹H/¹³C NMR (HOSE codes + solvent switching + click-to-highlight atoms on the 2D canvas), IR, CIP `(R)/(S)` & `(E)/(Z)`, LogP/TPSA, Hückel MO, crystal field theory (CFT), titration curves, peptide/DNA/RNA sequence builders (`pep:AGFV`, `dna:ATGC`), and OCSR image-to-structure recognition.
 - **Offline Substance Database + PubChem Fallback**: Ships with **316+ curated lab reagents** (CAS, mp/bp, pKa, solubility, GHS safety notes), supports a local **SQLite FTS5** database (`data/kb/substances.sqlite` — build a **15,800+ compound** CC0 Wikidata bilingual DB in ~8.8 MB via [`scripts/build-substances-sqlite.py`](scripts/build-substances-sqlite.py)), and falls back online to PubChem + GHS summaries (with automatic Chinese→English/CAS resolution via Wikidata).
 - **AI Chemistry Copilot**: Zero hardcoded keys; connects to Gemini, DeepSeek, local Ollama/vLLM, or any OpenAI-compatible endpoint. Supports reasoning/thinking trace display, automatic read-only KB tool calls, and human-approved canvas writes with full support for multi-reactant `+` hyperedges, `[⋯]` intermediates, spin labels, arrow styles, visual atlas links, and auto-layout.
 - **Publication Export & Portable Layout**: High-DPI PNG, reversible **Smart-PNG** (drag exported PNG back to edit), ACS SVG, offline LaTeX `\chemfig`, V2000 `.mol`, multi-molecule `.sdf` screening table, and `.chemdoc` projects.
+
+### Quick start & optional engines
+
+Optional engines are managed in the in-app **Engine Center** (toolbar `导出` → 本地计算引擎). xTB and ReactionT5 install with one click; ORCA and OpenBabel take a path. No config files to edit.
+
+| Capability | Out of the box? | How to enable |
+|---|---|---|
+| 2D drawing, curved arrows, 3D conformers, spectroscopy, encyclopedia, export | ✅ **Ready** | Zero configuration, fully offline |
+| Offline substance quick-reference (316 entries with GHS notes) | ✅ **Ready** | Built in; falls back to PubChem (119M compounds) when online |
+| Large offline compound DB (15.8k+) | 🔘 **Script** | Run `python scripts/build-substances-sqlite.py --output data/kb/substances.sqlite`; the app picks it up automatically |
+| Offline forward reaction prediction (ReactionT5) | 🔘 **One click** | Engine Center → "install Python deps", then "download model (~760 MB)". A HF mirror field is provided (use `https://hf-mirror.com` in mainland China). Runs **fully offline** afterwards |
+| GFN2-xTB optimization / Fukui heatmaps / vibrational modes | 🔘 **One click** | Engine Center → xTB panel "download and unpack" (fetches the right release for your platform) |
+| OpenBabel format conversion (`.cdx` / `.cif` / `.mol2`) | ⚠️ **Bring your own** | Point the panel at `obabel.exe`, or put it on `PATH`. OpenBabel publishes no stable cross-platform binary, so it is not auto-downloaded |
+| ORCA DFT | ⚠️ **Bring your own** | ORCA is free for academics but **may not be redistributed**, so it cannot ship or auto-download. Drop it in `data/binaries/orca/` or just export `.inp` for a cluster |
+| AI copilot | ⚠️ **Bring your own model** | Any OpenAI-compatible endpoint (Gemini / DeepSeek / Qwen), or a local Ollama / vLLM server |
+
+> **ReactionT5 on CPU is practical.** Measured on this repository's test machine: 0.33 s per prediction with the INT8 ONNX build versus 1.91 s with PyTorch FP32, identical Top-1 output across six test reactions, and 192 MB on disk instead of 758 MB. The desktop build therefore does not need CUDA or a 1.7 GB PyTorch stack.
 
 ### Build & Test
 

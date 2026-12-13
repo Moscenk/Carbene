@@ -222,6 +222,34 @@ export interface Stage2VerifyOptions {
   predictFn?: (reactant: string, reagent: string, topK: number) => Promise<{ candidates: Array<{ smiles: string; score: number }>; elapsedMs: number }>;
   graphToSmilesFn?: (graph: ChemGraph) => Promise<string>;
   smilesToGraphFn?: (smiles: string, id: string) => Promise<ChemGraph | null>;
+  runXtbFn?: (
+    graph: ChemGraph,
+    customPath?: string,
+    xyzOverride?: string | null,
+    solvent?: string | null
+  ) => Promise<{ total_energy_hartree: number | null }>;
+}
+
+/**
+ * 将沙盘溶剂选项映射为 GFN2-xTB `--alpb <solvent>` 隐式溶剂化模型标识。
+ */
+export function mapSandboxSolventToAlpb(
+  solvent: SandboxReactionConditions['solvent'] | string | undefined
+): string | null {
+  if (!solvent) return null;
+  const s = solvent.trim().toLowerCase();
+  if (s === 'water' || s === 'aqueous') return 'water';
+  if (s === 'anhydrous_thf' || s === 'thf') return 'thf';
+  if (s === 'protic_alcohol' || s === 'ethanol' || s === 'etoh') return 'ethanol';
+  if (s === 'methanol' || s === 'meoh') return 'methanol';
+  if (s === 'dmso') return 'dmso';
+  if (s === 'dmf') return 'dmf';
+  if (s === 'acetonitrile' || s === 'mecn') return 'acetonitrile';
+  if (s === 'dcm' || s === 'ch2cl2') return 'ch2cl2';
+  if (s === 'toluene') return 'toluene';
+  if (s === 'acetone') return 'acetone';
+  if (s === 'liquid_nh3' || s === 'neat' || s === 'gas') return null;
+  return null;
 }
 
 function solventToReagentSmiles(solvent: SandboxReactionConditions['solvent']): string {
@@ -257,13 +285,16 @@ async function parseSmilesToGraphSafe(smiles: string, id: string): Promise<ChemG
 async function computeSequentialXtbSumHartree(
   graphs: ChemGraph[],
   xtbCustomPath?: string,
-  coeffs?: number[]
+  coeffs?: number[],
+  alpbSolvent?: string | null,
+  runXtbFn?: Stage2VerifyOptions['runXtbFn']
 ): Promise<number | null> {
   let total = 0;
+  const runner = runXtbFn ?? runXtbRefine;
   for (let i = 0; i < graphs.length; i++) {
     const g = graphs[i];
     const c = coeffs?.[i] ?? 1;
-    const res = await runXtbRefine(g, xtbCustomPath);
+    const res = await runner(g, xtbCustomPath, null, alpbSolvent ?? null);
     if (typeof res.total_energy_hartree !== 'number') {
       return null;
     }
@@ -294,14 +325,19 @@ export async function runStage2ReactionVerification(
   let aiVerdict: 'verified' | 'diverged' | 'unavailable' = 'unavailable';
   const aiCandidates: Stage2CandidateEval[] = [];
 
+  const alpbSolvent = mapSandboxSolventToAlpb(conditions.solvent);
+  const canUseXtb = opts.enableXtbThermo && ((tauri && opts.xtbAvailable) || Boolean(opts.runXtbFn));
+
   // 预先计算反应物 GFN2-xTB 能量总和（若可用，后续多候选对比可直接复用，无需重复算反应物）
   let reactantXtbSum: number | null = null;
-  if (opts.enableXtbThermo && tauri && opts.xtbAvailable && reactantNodes.length <= 4) {
+  if (canUseXtb && reactantNodes.length <= 4) {
     try {
       reactantXtbSum = await computeSequentialXtbSumHartree(
         reactantNodes.map((n) => n.graph),
         opts.xtbCustomPath,
-        opts.reactantCoeffs
+        opts.reactantCoeffs,
+        alpbSolvent,
+        opts.runXtbFn
       );
     } catch (e) {
       details.push(`GFN2-xTB 反应物基准能量计算异常：${e instanceof Error ? e.message : String(e)}`);
@@ -350,9 +386,9 @@ export async function runStage2ReactionVerification(
 
           const candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
           if (candGraph) {
-            if (reactantXtbSum !== null && opts.xtbAvailable) {
+            if (reactantXtbSum !== null && (opts.xtbAvailable || Boolean(opts.runXtbFn))) {
               try {
-                const prodSum = await computeSequentialXtbSumHartree([candGraph], opts.xtbCustomPath);
+                const prodSum = await computeSequentialXtbSumHartree([candGraph], opts.xtbCustomPath, undefined, alpbSolvent, opts.runXtbFn);
                 if (prodSum !== null) {
                   const dEKj = (prodSum - reactantXtbSum) * HARTREE_TO_KJ_MOL;
                   candDeltaG = Math.round(dEKj * 10) / 10;
@@ -444,9 +480,7 @@ export async function runStage2ReactionVerification(
         `左右两侧原子未完全配平（${balance.diffText}），已跳过整式 ΔE 相减，避免因省略伴随产物或计量比导致 ΔG 虚高`
       );
     } else if (
-      opts.enableXtbThermo &&
-      tauri &&
-      opts.xtbAvailable &&
+      canUseXtb &&
       reactantXtbSum !== null &&
       productBlueprints.length <= 4
     ) {
@@ -454,7 +488,9 @@ export async function runStage2ReactionVerification(
         const sumP = await computeSequentialXtbSumHartree(
           productBlueprints.map((bp) => bp.graph),
           opts.xtbCustomPath,
-          opts.productCoeffs
+          opts.productCoeffs,
+          alpbSolvent,
+          opts.runXtbFn
         );
         if (sumP !== null) {
           const deltaEKj = (sumP - reactantXtbSum) * HARTREE_TO_KJ_MOL;
@@ -467,7 +503,7 @@ export async function runStage2ReactionVerification(
           deltaGSource = 'GFN2-xTB';
           usedXtb = true;
           details.push(
-            `GFN2-xTB 热力学筛选完成（${conditions.tempK} K）：ΔE = ${deltaEKj.toFixed(1)} kJ/mol，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
+            `GFN2-xTB${alpbSolvent ? ` (--alpb ${alpbSolvent})` : ''} 热力学筛选完成（${conditions.tempK} K）：ΔE = ${deltaEKj.toFixed(1)} kJ/mol，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
           );
         }
       } catch (e) {

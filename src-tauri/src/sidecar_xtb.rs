@@ -318,6 +318,7 @@ pub async fn run_xtb_calculation(
     graph: &ChemGraph,
     custom_path: Option<&str>,
     xyz_override: Option<&str>,
+    solvent: Option<&str>,
     mut cancel_rx: oneshot::Receiver<()>,
 ) -> Result<XtbResult, String> {
     let bin = resolve_xtb_binary(app, custom_path)
@@ -344,6 +345,10 @@ pub async fn run_xtb_calculation(
     let net_charge: i32 = graph.atoms.iter().map(|a| a.formal_charge as i32).sum();
     let unpaired: u32 = graph.atoms.iter().map(|a| a.radical_electrons as u32).sum();
 
+    let safe_solvent = solvent
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+
     let mut cmd = Command::new(&bin);
     configure_xtb_env(&mut cmd, &bin);
     cmd.current_dir(&work_dir)
@@ -354,8 +359,11 @@ pub async fn run_xtb_calculation(
         .arg("--chrg")
         .arg(net_charge.to_string())
         .arg("--uhf")
-        .arg(unpaired.to_string())
-        .stdout(std::process::Stdio::piped())
+        .arg(unpaired.to_string());
+    if let Some(sol) = safe_solvent {
+        cmd.arg("--alpb").arg(sol);
+    }
+    cmd.stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
 
     let mut child = cmd
@@ -443,6 +451,9 @@ pub async fn run_xtb_calculation(
         .arg(net_charge.to_string())
         .arg("--uhf")
         .arg(unpaired.to_string());
+    if let Some(sol) = safe_solvent {
+        fcmd.arg("--alpb").arg(sol);
+    }
     if let Ok(Ok(fout)) =
         tokio::time::timeout(Duration::from_secs(15), fcmd.output()).await
     {

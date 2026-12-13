@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Cpu, Download } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Cpu, Download, Plus, X } from 'lucide-react';
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
@@ -76,6 +76,12 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const undo = useWorkspaceStore((s) => s.undo);
   const redo = useWorkspaceStore((s) => s.redo);
+  const tabs = useWorkspaceStore((s) => s.tabs);
+  const activeTabId = useWorkspaceStore((s) => s.activeTabId);
+  const newTab = useWorkspaceStore((s) => s.newTab);
+  const switchTab = useWorkspaceStore((s) => s.switchTab);
+  const closeTab = useWorkspaceStore((s) => s.closeTab);
+  const locale = useWorkspaceStore((s) => s.locale);
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
@@ -187,6 +193,52 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
       onDrop={(e) => void handleDrop(e)}
     >
       <TopToolbar />
+
+      {/* 多文档标签栏（支持多路线并行对照） */}
+      <div className="h-8 shrink-0 bg-slate-950/90 border-b border-slate-800/80 px-3 flex items-center gap-1 overflow-x-auto no-scrollbar">
+        {tabs.map((tab) => {
+          const isActive = tab.id === activeTabId;
+          const displayTitle = isActive ? (doc.title || tab.title) : tab.title;
+          return (
+            <div
+              key={tab.id}
+              className={`group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] border transition-colors shrink-0 ${
+                isActive
+                  ? 'bg-slate-800 text-slate-100 border-slate-700 font-medium'
+                  : 'bg-slate-900/60 text-slate-400 border-transparent hover:bg-slate-900 hover:text-slate-200'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => switchTab(tab.id)}
+                className="truncate max-w-[140px] text-left"
+                title={displayTitle}
+              >
+                {displayTitle}
+              </button>
+              {tabs.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => closeTab(tab.id)}
+                  aria-label="Close tab"
+                  className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-700"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => newTab()}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 hover:bg-slate-800/80 shrink-0"
+          title={locale === 'en' ? 'New workspace tab' : '新建工作区标签页'}
+        >
+          <Plus className="w-3 h-3" />
+          <span className="hidden sm:inline">{locale === 'en' ? 'New Tab' : '新标签'}</span>
+        </button>
+      </div>
 
       {/* 主工作区：左侧统一画布（无限画布 / 2D 编辑器） + 右侧可折叠 3D 与 AI 抽屉 */}
       <div className="flex-1 min-h-0 flex overflow-hidden">

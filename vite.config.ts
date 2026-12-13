@@ -15,12 +15,28 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(pkg.version),
   },
   build: {
+    chunkSizeWarningLimit: 650,
     rollupOptions: {
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/3dmol')) return 'vendor-3dmol';
+          if (id.includes('node_modules/openchemlib')) return 'vendor-openchemlib';
           if (id.includes('node_modules/react') || id.includes('node_modules/zustand')) return 'vendor-react';
           if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
+          if (
+            id.includes('/src/kernel/reactionKnowledgeBase') ||
+            id.includes('/src/kernel/substanceEncyclopedia') ||
+            id.includes('/src/kernel/mechanismVisualAtlas') ||
+            id.includes('/src/kernel/templateLibrary')
+          ) {
+            return 'chem-knowledge-data';
+          }
+          if (
+            id.includes('/src/kernel/retrosynthesisEngine') ||
+            id.includes('/src/kernel/universalReactionSandbox')
+          ) {
+            return 'chem-engines';
+          }
           return undefined;
         },
       },

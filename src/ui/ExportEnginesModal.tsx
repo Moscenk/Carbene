@@ -269,6 +269,18 @@ export const ExportEnginesModal: React.FC = () => {
                         <Download className="w-3 h-3" />
                         导出 ChemDraw (.cdxml)
                       </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyTextToClipboard(exportCanvasToCdxml(doc)).then(() =>
+                            flash('已复制 ChemDraw CDXML 到系统剪贴板，可直接 Ctrl+V 粘贴至 ChemDraw / KingDraw')
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                      >
+                        <Copy className="w-3 h-3" />
+                        复制 CDXML
+                      </button>
                     </div>
                   </div>
                   <div
@@ -346,6 +358,18 @@ export const ExportEnginesModal: React.FC = () => {
                 >
                   <ClipboardCopy className="w-3.5 h-3.5" />
                   复制高 DPI PNG（贴入 Word/PPT）
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void copyTextToClipboard(exportCanvasToCdxml(doc)).then(() =>
+                      flash('已复制 ChemDraw CDXML 到系统剪贴板，可直接 Ctrl+V 粘贴至 ChemDraw / KingDraw')
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium"
+                >
+                  <Copy className="w-3.5 h-3.5 text-sky-400" />
+                  复制 CDXML（贴入 ChemDraw）
                 </button>
                 <button
                   type="button"
@@ -569,7 +593,9 @@ export const ExportEnginesModal: React.FC = () => {
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                     >
-                      {isDownloadingModel ? '正在下载权重…' : '一键下载 ReactionT5v2 (~900 MB)'}
+                      {isDownloadingModel
+                        ? '正在下载权重…'
+                        : '一键下载 ReactionT5v2 模型（约 760 MB，自动启用）'}
                     </button>
                   </div>
                 )}

@@ -40,7 +40,8 @@ import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
 import { planRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
 import { evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
 import { exportPublicationSchemeSvg, generateExperimentalProcedure } from '../src/kernel/publicationExport';
-import { checkReactionAtomBalance, estimateReactionDeltaGLocal, runStage2ReactionVerification } from '../src/kernel/stage2Verification';
+import { checkReactionAtomBalance, estimateReactionDeltaGLocal, mapSandboxSolventToAlpb, runStage2ReactionVerification } from '../src/kernel/stage2Verification';
+import { parseHelmNotation } from '../src/kernel/biopolymerEngine';
 import { expandSuperatomOnGraph, setAtomFoldedSuperatom } from '../src/editor2d/superatoms';
 import { exportCanvasToCdxml, importCdxmlToCanvasNodes } from '../src/kernel/cdxmlCodec';
 import { COMMERCIAL_BUILDING_BLOCKS, searchMultiStepRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
@@ -2352,6 +2353,131 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #42：ReactionT5 二阶段校验（规则一致 + NR 接管兜底 + 多候选 ΔG 评估）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 43. 回归测试 #43：HELM v2 折叠大分子（环肽二硫键交联 + 高分子 SRU）与扩充商用砌块库 (>=150)
+  try {
+    const cyclicPeptide = parseHelmNotation('PEPTIDE1{A.C.G.K.C}$PEPTIDE1,PEPTIDE1,2:R3-5:R3$$$V2.0');
+    if (
+      !cyclicPeptide.isCyclic ||
+      !cyclicPeptide.hasCrosslinks ||
+      cyclicPeptide.totalMonomers !== 5 ||
+      cyclicPeptide.connections[0]?.kind !== 'disulfide'
+    ) {
+      throw new Error(`HELM cyclic peptide parse failed: ${JSON.stringify(cyclicPeptide)}`);
+    }
+    const sruPolymer = parseHelmNotation('CHEM1{[EO]}n|PEPTIDE1{G.G}$$$$V2.0');
+    if (!sruPolymer.hasPolymerSru || sruPolymer.chains.length !== 2) {
+      throw new Error(`HELM SRU polymer parse failed: ${JSON.stringify(sruPolymer)}`);
+    }
+    if (COMMERCIAL_BUILDING_BLOCKS.length < 150) {
+      throw new Error(`Expected >= 150 commercial building blocks, got ${COMMERCIAL_BUILDING_BLOCKS.length}`);
+    }
+    results.push({
+      name: '回归测试 #43：HELM v2 折叠大分子（环肽二硫键 + SRU 聚合物）+ 商用砌块库扩充 (>=150)',
+      ok: true,
+      detail: `HELM cyclic(${cyclicPeptide.totalMonomers} aa, disulfide) + SRU(${sruPolymer.chains.length} chains) | building_blocks=${COMMERCIAL_BUILDING_BLOCKS.length}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #43：HELM v2 折叠大分子（环肽二硫键 + SRU 聚合物）+ 商用砌块库扩充 (>=150)',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 44. 回归测试 #44：GFN2-xTB --alpb 隐式溶剂映射透传 + CDXML 一键复制编码验证
+  try {
+    if (
+      mapSandboxSolventToAlpb('water') !== 'water' ||
+      mapSandboxSolventToAlpb('anhydrous_thf') !== 'thf' ||
+      mapSandboxSolventToAlpb('neat') !== null
+    ) {
+      throw new Error('mapSandboxSolventToAlpb mapping mismatch');
+    }
+    const passedSolvents: Array<string | null | undefined> = [];
+    const rNode = {
+      id: 't44-r',
+      title: '乙醇',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: buildPresetGraph(
+        't44-r',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+          { id: 2, z: 6, x: 46, y: 0, implicit_h: 2 },
+          { id: 3, z: 8, x: 92, y: 0, implicit_h: 1 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 1 },
+          { id: 2, from: 2, to: 3, order: 1 },
+        ],
+        true
+      ),
+    };
+    const pNode = {
+      tempKey: 't44-p',
+      title: '二甲醚',
+      notes: '',
+      graph: buildPresetGraph(
+        't44-p',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+          { id: 2, z: 8, x: 46, y: 0, implicit_h: 0 },
+          { id: 3, z: 6, x: 92, y: 0, implicit_h: 3 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 1 },
+          { id: 2, from: 2, to: 3, order: 1 },
+        ],
+        true
+      ),
+    };
+    const s2Alpb = await runStage2ReactionVerification(
+      [rNode],
+      [pNode],
+      { equiv: 1, solvent: 'anhydrous_thf', tempK: 298, enableStage2Verify: true },
+      {
+        enableReactionT5: false,
+        enableXtbThermo: true,
+        reactionModelEnabled: false,
+        reactionModelInstalled: false,
+        xtbAvailable: true,
+        runXtbFn: async (g, _cp, _xyz, solvent) => {
+          passedSolvents.push(solvent);
+          return { total_energy_hartree: g.id === 't44-r' ? -11.5 : -11.52 };
+        },
+      }
+    );
+    if (
+      s2Alpb.deltaGSource !== 'GFN2-xTB' ||
+      passedSolvents.length !== 2 ||
+      passedSolvents.some((s) => s !== 'thf') ||
+      !s2Alpb.details.some((d) => d.includes('--alpb thf'))
+    ) {
+      throw new Error(`Expected --alpb thf forwarding, got solvents=${JSON.stringify(passedSolvents)}, details=${JSON.stringify(s2Alpb.details)}`);
+    }
+    const cdxml = exportCanvasToCdxml({
+      id: 't44-doc',
+      title: 'Test CDXML',
+      nodes: [rNode],
+      edges: [],
+    });
+    if (!cdxml.includes('<CDXML') || !cdxml.includes('</CDXML>')) {
+      throw new Error('Invalid CDXML export output');
+    }
+    results.push({
+      name: '回归测试 #44：GFN2-xTB --alpb 隐式溶剂透传 + CDXML 剪贴板导出验证',
+      ok: true,
+      detail: `alpb=${passedSolvents.join(',')} | ΔG=${s2Alpb.deltaGKjMol} kJ/mol | cdxml=${cdxml.length} chars`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #44：GFN2-xTB --alpb 隐式溶剂透传 + CDXML 剪贴板导出验证',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

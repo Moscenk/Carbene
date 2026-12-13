@@ -73,6 +73,7 @@ body {
 :root[data-theme-mode='light'] .bg-slate-900\/95,
 :root[data-theme-mode='light'] .bg-slate-900\/90,
 :root[data-theme-mode='light'] .bg-slate-900\/80,
+:root[data-theme-mode='light'] .bg-slate-900\/60,
 :root[data-theme-mode='light'] .bg-slate-900\/70,
 :root[data-theme-mode='light'] .bg-slate-900\/40 {
   background-color: var(--cb-surface) !important;

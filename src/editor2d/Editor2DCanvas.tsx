@@ -116,6 +116,8 @@ export const Editor2DCanvas: React.FC = () => {
   }, [activeTemplate, setActiveTemplate]);
 
   const activeElement = useWorkspaceStore((s) => s.activeElement);
+  const setActiveElement = useWorkspaceStore((s) => s.setActiveElement);
+  const [showShortcutHelp, setShowShortcutHelp] = useState(false);
   const draftArrows = useWorkspaceStore((s) => s.draftArrows);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
@@ -315,7 +317,16 @@ export const Editor2DCanvas: React.FC = () => {
         void submitDraftArrows();
         return;
       }
+      if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
+        e.preventDefault();
+        setShowShortcutHelp((v) => !v);
+        return;
+      }
       if (e.key === 'Escape') {
+        if (showShortcutHelp) {
+          setShowShortcutHelp(false);
+          return;
+        }
         setCtxMenu(null);
         if (draftArrows.length > 0) {
           e.preventDefault();
@@ -400,6 +411,27 @@ export const Editor2DCanvas: React.FC = () => {
         } else if (e.key === 'Delete' || e.key === 'Backspace') {
           e.preventDefault();
           void deleteAtom(hoveredAtomId);
+        }
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'v') {
+          e.preventDefault();
+          setActiveTool('select');
+        } else if (k === 'e') {
+          e.preventDefault();
+          setActiveTool('erase');
+        } else if (k === 'z') {
+          e.preventDefault();
+          setActiveTool('benzene');
+        } else if (HOTKEY_ELEMENTS[k]) {
+          const meta = elementBySymbol(HOTKEY_ELEMENTS[k]);
+          if (meta) {
+            e.preventDefault();
+            setActiveElement(meta.atomic_num);
+            if (activeTool === 'erase' || activeTool === 'select') {
+              setActiveTool('bond');
+            }
+          }
         }
       }
     };
@@ -1224,6 +1256,54 @@ export const Editor2DCanvas: React.FC = () => {
                 </button>
               </div>
             )}
+          </div>
+        )}
+        {/* 右下角快捷键速查按钮 */}
+        <button
+          type="button"
+          onClick={() => setShowShortcutHelp((v) => !v)}
+          className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300 shadow-lg font-mono"
+          title="快捷键速查表 (?)"
+        >
+          ? 快捷键
+        </button>
+
+        {showShortcutHelp && (
+          <div
+            className="absolute inset-0 z-40 flex items-center justify-center bg-slate-950/70 backdrop-blur-[2px] p-4"
+            onMouseDown={() => setShowShortcutHelp(false)}
+          >
+            <div
+              className="w-full max-w-md rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-4 space-y-3 text-xs text-slate-200"
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span className="font-semibold text-slate-100">2D 编辑器快捷键速查（ChemDraw 风格）</span>
+                <button
+                  type="button"
+                  onClick={() => setShowShortcutHelp(false)}
+                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
+                >
+                  Esc
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="space-y-1">
+                  <div className="text-slate-400 font-semibold">元素热键（悬停/切换）</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">C N O P S</kbd> 碳/氮/氧/磷/硫</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">F L R I</kbd> 氟/氯/溴/碘</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">B H</kbd> 硼 / 氢</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">+ / -</kbd> 悬停增减形式电荷</div>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-slate-400 font-semibold">键/工具与编辑</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">1 / 2 / 3</kbd> 悬停键改单/双/三键</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">W / D</kbd> 悬停键设楔形/虚线键</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">V / E / Z</kbd> 框选 / 橡皮 / 苯环</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">Space / ? / ⌘K</kbd> 全选 / 帮助 / 命令</div>
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>

@@ -18,8 +18,8 @@ def test_check_deps() -> None:
         text=True,
     )
     data = json.loads(proc.stdout.strip())
-    assert "ok" in data and "missing" in data, f"Unexpected check-deps output: {data}"
-    print(f"PASS  rxn_sidecar --check-deps :: ok={data['ok']} missing={data['missing']}")
+    assert "ok" in data and "missing" in data and "onnxReady" in data, f"Unexpected check-deps output: {data}"
+    print(f"PASS  rxn_sidecar --check-deps :: ok={data['ok']} onnxReady={data['onnxReady']} missing={data['missing']}")
 
 
 def test_predict_subprocess_with_stub() -> None:
@@ -129,11 +129,64 @@ class AutoModelForSeq2SeqLM:
         )
         assert proc.returncode == 0, f"rxn_sidecar --predict failed: {proc.stderr}"
         out = json.loads(proc.stdout.strip())
+        assert out.get("backend") == "torch", f"Expected torch fallback backend, got {out}"
         preds = out["predictions"]
         assert len(preds) == 2, f"Expected deduplicated 2 predictions, got {preds}"
         assert preds[0]["smiles"] == "CC(=O)Nc1ccccc1"
         assert 0.85 < preds[0]["score"] < 0.87, f"Bad score: {preds[0]['score']}"
-        print(f"PASS  rxn_sidecar --predict offline E2E :: {preds}")
+        print(f"PASS  rxn_sidecar --predict offline E2E (torch) :: {preds}")
+
+        # Now add ONNX stub + quantized weight file and verify auto-routing to ONNX INT8 path
+        (model_dir / "encoder_model_quantized.onnx").write_bytes(b"stub-onnx")
+        (stub_dir / "onnxruntime.py").write_text("__version__ = '1.18.0'\n", encoding="utf-8")
+        opt_pkg = stub_dir / "optimum"
+        opt_pkg.mkdir()
+        (opt_pkg / "__init__.py").write_text("", encoding="utf-8")
+        (opt_pkg / "onnxruntime.py").write_text(
+            """
+class _Scores:
+    def tolist(self):
+        return [-0.10]
+
+class _GenOut:
+    sequences = [[1]]
+    sequences_scores = _Scores()
+
+class ORTModelForSeq2SeqLM:
+    @classmethod
+    def from_pretrained(cls, path, local_files_only=False):
+        assert local_files_only is True
+        return cls()
+
+    def generate(self, **kwargs):
+        return _GenOut()
+""",
+            encoding="utf-8",
+        )
+        proc_onnx = subprocess.run(
+            [
+                sys.executable,
+                str(SIDECAR),
+                "--predict",
+                "--model-dir",
+                str(model_dir),
+                "--reactant",
+                "CC(=O)Cl",
+                "--reagent",
+                "Nc1ccccc1",
+                "--top-k",
+                "3",
+                "--backend",
+                "auto",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert proc_onnx.returncode == 0, f"rxn_sidecar ONNX --predict failed: {proc_onnx.stderr}"
+        out_onnx = json.loads(proc_onnx.stdout.strip())
+        assert out_onnx.get("backend") == "onnx", f"Expected onnx auto backend, got {out_onnx}"
+        print(f"PASS  rxn_sidecar --predict offline E2E (onnx INT8) :: {out_onnx['predictions']}")
 
 
 if __name__ == "__main__":

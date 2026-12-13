@@ -873,6 +873,23 @@ export interface WorkspaceState {
   loadProjectDocument: (doc: CanvasDocument) => void;
   undo: () => void;
   redo: () => void;
+
+  // 多文档标签页与中/英双语切换
+  locale: 'zh' | 'en';
+  setLocale: (locale: 'zh' | 'en') => void;
+  tabs: Array<{
+    id: string;
+    title: string;
+    doc: CanvasDocument;
+    activeNodeId: string;
+    editingNodeId: string | null;
+    undoStack: CanvasDocument[];
+    redoStack: CanvasDocument[];
+  }>;
+  activeTabId: string;
+  newTab: (title?: string) => void;
+  switchTab: (tabId: string) => void;
+  closeTab: (tabId: string) => void;
 }
 
 const initialDoc = buildEmptyCanvasDoc();
@@ -883,6 +900,19 @@ let latest3DJobId = 0;
 let latestAnalysisJobId = 0;
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
+  locale: 'zh',
+  tabs: [
+    {
+      id: 'tab-1',
+      title: initialDoc.title || '工作区 1',
+      doc: initialDoc,
+      activeNodeId: '',
+      editingNodeId: null,
+      undoStack: [],
+      redoStack: [],
+    },
+  ],
+  activeTabId: 'tab-1',
   doc: initialDoc,
   activeNodeId: '',
   selectedNodeIds: [],
@@ -2586,7 +2616,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { reactionModelDir, pythonCustomPath } = get();
     set({
       isDownloadingModel: true,
-      statusMessage: '正在按需下载 ReactionT5v2-forward 开源权重到本地目录（首次下载约 900 MB）…',
+      statusMessage: '正在下载 ReactionT5v2-forward 模型（约 760 MB，仅首次）…',
     });
     try {
       const st = await downloadReactionModel(reactionModelDir, pythonCustomPath, hfEndpoint);
@@ -3152,6 +3182,109 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         activeNodeId: nextActive,
         statusMessage: '已重做操作',
       };
+    });
+  },
+
+  setLocale: (locale) => {
+    set({
+      locale,
+      statusMessage: locale === 'en' ? 'Switched interface language to English' : '已切换界面语言为中文',
+    });
+  },
+
+  newTab: (title) => {
+    const s = get();
+    const syncedTabs = s.tabs.map((t) =>
+      t.id === s.activeTabId
+        ? {
+            ...t,
+            title: s.doc.title || t.title,
+            doc: s.doc,
+            activeNodeId: s.activeNodeId,
+            editingNodeId: s.editingNodeId,
+            undoStack: s.undoStack,
+            redoStack: s.redoStack,
+          }
+        : t
+    );
+    const nextNum = syncedTabs.length + 1;
+    const newId = `tab-${Date.now()}-${nextNum}`;
+    const blank = buildEmptyCanvasDoc();
+    blank.id = `carbene-workspace-${nextNum}`;
+    blank.title = title?.trim() || (s.locale === 'en' ? `Workspace ${nextNum}` : `工作区 ${nextNum}`);
+    const nextTab = {
+      id: newId,
+      title: blank.title,
+      doc: blank,
+      activeNodeId: '',
+      editingNodeId: null,
+      undoStack: [] as CanvasDocument[],
+      redoStack: [] as CanvasDocument[],
+    };
+    set({
+      tabs: [...syncedTabs, nextTab],
+      activeTabId: newId,
+      doc: blank,
+      activeNodeId: '',
+      selectedNodeIds: [],
+      editingNodeId: null,
+      undoStack: [],
+      redoStack: [],
+      statusMessage: s.locale === 'en' ? `Opened ${blank.title}` : `已新建标签页：${blank.title}`,
+    });
+  },
+
+  switchTab: (tabId) => {
+    const s = get();
+    if (tabId === s.activeTabId) return;
+    const target = s.tabs.find((t) => t.id === tabId);
+    if (!target) return;
+    const syncedTabs = s.tabs.map((t) =>
+      t.id === s.activeTabId
+        ? {
+            ...t,
+            title: s.doc.title || t.title,
+            doc: s.doc,
+            activeNodeId: s.activeNodeId,
+            editingNodeId: s.editingNodeId,
+            undoStack: s.undoStack,
+            redoStack: s.redoStack,
+          }
+        : t
+    );
+    set({
+      tabs: syncedTabs,
+      activeTabId: target.id,
+      doc: target.doc,
+      activeNodeId: target.activeNodeId,
+      selectedNodeIds: [],
+      editingNodeId: target.editingNodeId,
+      undoStack: target.undoStack,
+      redoStack: target.redoStack,
+      statusMessage: s.locale === 'en' ? `Switched to ${target.title}` : `已切换至：${target.title}`,
+    });
+  },
+
+  closeTab: (tabId) => {
+    const s = get();
+    if (s.tabs.length <= 1) return;
+    const idx = s.tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    const remaining = s.tabs.filter((t) => t.id !== tabId);
+    if (tabId !== s.activeTabId) {
+      set({ tabs: remaining });
+      return;
+    }
+    const nextTarget = remaining[Math.min(idx, remaining.length - 1)];
+    set({
+      tabs: remaining,
+      activeTabId: nextTarget.id,
+      doc: nextTarget.doc,
+      activeNodeId: nextTarget.activeNodeId,
+      selectedNodeIds: [],
+      editingNodeId: nextTarget.editingNodeId,
+      undoStack: nextTarget.undoStack,
+      redoStack: nextTarget.redoStack,
     });
   },
 }));
