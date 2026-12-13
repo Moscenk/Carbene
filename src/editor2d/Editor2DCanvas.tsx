@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import { elementBySymbol } from '../kernel/localKernel';
-import type { AtomNode, BondEdge, ElectronSource, ElectronTarget } from '../kernel/types';
+import type { AtomNode, BondEdge, ChemGraph, ElectronSource, ElectronTarget } from '../kernel/types';
+import { parseMolfileV2000 } from '../kernel/kernelBridge';
+import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
+import { attachTemplateToAtom, fuseTemplateToBond, stampTemplateAtPoint } from './templateFusion';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
   BOND_LEN,
@@ -51,6 +54,33 @@ export const Editor2DCanvas: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const activeTool = useWorkspaceStore((s) => s.activeTool);
+  const activeTemplate = useWorkspaceStore((s) => s.activeTemplate);
+  const setActiveTemplate = useWorkspaceStore((s) => s.setActiveTemplate);
+  const templateGraphCacheRef = useRef<Map<string, ChemGraph>>(new Map());
+
+  /** 解析模板 SMILES 为 2D 图（带缓存，避免每次点击都重算） */
+  const resolveTemplateGraph = async (smiles: string): Promise<ChemGraph | null> => {
+    const cached = templateGraphCacheRef.current.get(smiles);
+    if (cached) return cached;
+    try {
+      const molfile = await smilesTo2DMolfileWorker(smiles);
+      const [, g] = await parseMolfileV2000(molfile, 'tpl-stamp');
+      templateGraphCacheRef.current.set(smiles, g);
+      return g;
+    } catch {
+      return null;
+    }
+  };
+
+  // Esc 退出模板贴附模式
+  useEffect(() => {
+    if (!activeTemplate) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setActiveTemplate(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeTemplate, setActiveTemplate]);
   const activeElement = useWorkspaceStore((s) => s.activeElement);
   const draftArrows = useWorkspaceStore((s) => s.draftArrows);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
@@ -230,6 +260,16 @@ export const Editor2DCanvas: React.FC = () => {
   const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
     const [x, y] = clientToSvg(e);
+    // 模板贴附模式：空白处印章式放置整块模板
+    if (activeTemplate) {
+      void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
+        if (!tplG) return;
+        void commitActiveGraphEdit((draft) => {
+          stampTemplateAtPoint(draft, tplG, x, y);
+        }, `已放置模板：${activeTemplate.nameZh}`);
+      });
+      return;
+    }
     if (activeTool === 'benzene') return void stampRingAt(x, y, 6, true);
     if (activeTool === 'cyclohexane') return void stampRingAt(x, y, 6, false);
     if (activeTool === 'cyclopentane') return void stampRingAt(x, y, 5, false);
@@ -241,6 +281,17 @@ export const Editor2DCanvas: React.FC = () => {
   const handleAtomPointerDown = (atom: AtomNode, e: React.PointerEvent) => {
     e.stopPropagation();
     if (e.button !== 0) return;
+
+    // 模板贴附模式：点击原子把模板挂载到该原子
+    if (activeTemplate) {
+      void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
+        if (!tplG) return;
+        void commitActiveGraphEdit((draft) => {
+          attachTemplateToAtom(draft, tplG, atom.id);
+        }, `已将模板「${activeTemplate.nameZh}」贴附到原子 #${atom.id}`);
+      });
+      return;
+    }
 
     if (activeTool === 'erase') return void deleteAtom(atom.id);
     if (activeTool === 'benzene') return void stampRingAt(atom.pos_2d[0] + BOND_LEN, atom.pos_2d[1], 6, true);
@@ -269,6 +320,17 @@ export const Editor2DCanvas: React.FC = () => {
   const handleBondPointerDown = (bond: BondEdge, e: React.PointerEvent) => {
     e.stopPropagation();
     if (e.button !== 0) return;
+
+    // 模板贴附模式：点击化学键并环融合
+    if (activeTemplate) {
+      void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
+        if (!tplG) return;
+        void commitActiveGraphEdit((draft) => {
+          fuseTemplateToBond(draft, tplG, bond.id);
+        }, `已将模板「${activeTemplate.nameZh}」并环融合到化学键 #${bond.id}`);
+      });
+      return;
+    }
 
     if (activeTool === 'erase') return void deleteBond(bond.id);
     if (activeTool === 'wedge') return void setBondStereo(bond.id, 'Wedge');

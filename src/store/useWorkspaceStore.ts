@@ -329,6 +329,11 @@ export interface WorkspaceState {
   showBatchDrawer: boolean;
   showExportModal: boolean;
   showThemeModal: boolean;
+  showEncyclopediaModal: boolean;
+  showOcsrModal: boolean;
+  showFormulaAnnotations: boolean;
+  /** 当前处于 2D 贴附/并环模式的模板（null 表示未激活） */
+  activeTemplate: { id: string; nameZh: string; smiles: string } | null;
   showPredictModal: boolean;
   commandPaletteOpen: boolean;
   portableInfo: PortableInfo | null;
@@ -427,6 +432,10 @@ export interface WorkspaceState {
   toggleBatchDrawer: () => void;
   setShowExportModal: (open: boolean) => void;
   setShowThemeModal: (open: boolean) => void;
+  setShowEncyclopediaModal: (open: boolean) => void;
+  setShowOcsrModal: (open: boolean) => void;
+  toggleFormulaAnnotations: () => void;
+  setActiveTemplate: (tpl: { id: string; nameZh: string; smiles: string } | null) => void;
   setShowPredictModal: (open: boolean) => void;
   setShowSandboxModal: (open: boolean) => void;
   setShowQuantumModal: (open: boolean) => void;
@@ -507,6 +516,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showBatchDrawer: false,
   showExportModal: false,
   showThemeModal: false,
+  showEncyclopediaModal: false,
+  showOcsrModal: false,
+  showFormulaAnnotations: false,
+  activeTemplate: null,
   showPredictModal: false,
   showSandboxModal: false,
   showQuantumModal: false,
@@ -910,7 +923,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }));
   },
 
-  setActiveTool: (tool) => set({ activeTool: tool }),
+  setActiveTool: (tool) => set({ activeTool: tool, activeTemplate: null }),
   setActiveElement: (atomicNum) => set({ activeElement: atomicNum }),
 
   commitActiveGraphEdit: async (mutator, label) => {
@@ -1162,6 +1175,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   toggleBatchDrawer: () => set((s) => ({ showBatchDrawer: !s.showBatchDrawer })),
   setShowExportModal: (open) => set({ showExportModal: open }),
   setShowThemeModal: (open) => set({ showThemeModal: open }),
+  setShowEncyclopediaModal: (open) => set({ showEncyclopediaModal: open }),
+  setShowOcsrModal: (open) => set({ showOcsrModal: open }),
+  toggleFormulaAnnotations: () =>
+    set((s) => ({ showFormulaAnnotations: !s.showFormulaAnnotations })),
+  setActiveTemplate: (tpl) =>
+    set((s) => {
+      if (!tpl) return { activeTemplate: null };
+      const targetId = s.editingNodeId || s.activeNodeId || s.doc.nodes[0]?.id || '';
+      return {
+        activeTemplate: tpl,
+        editingNodeId: targetId || null,
+        ...(targetId ? { activeNodeId: targetId } : {}),
+        statusMessage: `已进入 2D 模板贴附/并环模式：${tpl.nameZh}（点击原子挂载、点击键并环融合）`,
+      };
+    }),
   setShowPredictModal: (open) => set({ showPredictModal: open }),
   setShowSandboxModal: (open) => set({ showSandboxModal: open }),
   setShowQuantumModal: (open) => set({ showQuantumModal: open }),

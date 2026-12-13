@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   Atom,
+  BookOpen,
+  Camera,
   Command,
   CornerUpRight,
   Download,
@@ -18,6 +20,7 @@ import {
   Search,
   Sparkles,
   Table2,
+  Tag,
   Undo2,
   Zap,
 } from 'lucide-react';
@@ -85,6 +88,10 @@ export const TopToolbar: React.FC = () => {
   const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
   const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
+  const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
+  const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
+  const toggleFormulaAnnotations = useWorkspaceStore((s) => s.toggleFormulaAnnotations);
+  const showFormulaAnnotations = useWorkspaceStore((s) => s.showFormulaAnnotations);
   const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
 
@@ -406,6 +413,38 @@ export const TopToolbar: React.FC = () => {
           元素表
         </button>
 
+        <button
+          type="button"
+          onClick={() => setShowEncyclopediaModal(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+          title="打开化学物质百科（CAS / 熔沸点 / pKa / GHS 安全 / 一键插入）"
+        >
+          <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+          百科
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowOcsrModal(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+          title="图片识别转 2D 结构式 (OCSR · 支持拖图/粘贴截图)"
+        >
+          <Camera className="w-3.5 h-3.5 text-emerald-400" />
+          识图
+        </button>
+        <button
+          type="button"
+          onClick={toggleFormulaAnnotations}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border"
+          style={
+            showFormulaAnnotations
+              ? { background: 'var(--cb-toggle-on-bg)', borderColor: 'var(--cb-toggle-on-border)', color: 'var(--cb-toggle-on-fg)' }
+              : { background: 'var(--cb-toggle-off-bg)', borderColor: 'var(--cb-toggle-off-border)', color: 'var(--cb-toggle-off-fg)' }
+          }
+          title="一键在画布节点下方标注结构简式、分子式、分子量与精确质量"
+        >
+          <Tag className="w-3.5 h-3.5" />
+          一键标注
+        </button>
         <button
           type="button"
           onClick={toggleBatchDrawer}

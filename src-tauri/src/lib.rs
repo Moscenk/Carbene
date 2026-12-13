@@ -2,6 +2,7 @@ mod ai_proxy;
 mod commands;
 mod dispatcher;
 mod onnx_runner;
+mod sidecar_iupac;
 mod sidecar_obabel;
 mod sidecar_rxn;
 mod sidecar_xtb;
@@ -67,6 +68,12 @@ pub fn run() {
             commands::get_reaction_model_status,
             commands::download_reaction_model,
             commands::predict_reaction_offline,
+            commands::get_orca_status,
+            commands::run_xtb_freq_cube,
+            commands::run_orca_job,
+            commands::get_iupac_sidecar_status,
+            commands::convert_iupac_offline,
+            commands::list_data_subdir_json,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Carbene");

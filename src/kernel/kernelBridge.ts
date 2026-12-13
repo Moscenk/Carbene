@@ -47,7 +47,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   }
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.2.1',
     platform: 'web-preview',
     arch: 'ts-mirror',
     kernel: 'chem-core-ts-mirror',
@@ -710,4 +710,99 @@ export async function predictReactionOffline(
     customModelDir: customModelDir || null,
     customPython: customPython || null,
   });
+}
+
+export interface OrcaEngineStatus {
+  available: boolean;
+  binaryPath: string | null;
+  message: string;
+}
+
+export interface QuantumCubeFreqResult {
+  engine: string;
+  optimizedCoords3d: Array<[number, number, number]>;
+  totalEnergyHartree: number | null;
+  cubeFileName: string | null;
+  cubeContent: string | null;
+  vibrationOutputText: string | null;
+  summary: string;
+}
+
+export interface IupacSidecarStatus {
+  opsinAvailable: boolean;
+  stoutAvailable: boolean;
+  opsinPath: string | null;
+  stoutModelDir: string | null;
+  message: string;
+}
+
+export interface IupacSidecarResult {
+  ok: boolean;
+  output: string | null;
+  engine: string;
+  error: string | null;
+}
+
+export async function getOrcaStatus(customPath?: string): Promise<OrcaEngineStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      available: false,
+      binaryPath: null,
+      message: '浏览器预览模式：请在 Tauri 桌面端连接本机 ORCA',
+    };
+  }
+  return invoke<OrcaEngineStatus>('get_orca_status', { customPath: customPath || null });
+}
+
+export async function runXtbFreqCube(
+  graph: ChemGraph,
+  customPath?: string
+): Promise<QuantumCubeFreqResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('xTB --ohess 频率与轨道计算仅在 Tauri 桌面端可用（浏览器端可直接拖入 g98.out / .cube 或使用近似振动预览）');
+  }
+  return invoke<QuantumCubeFreqResult>('run_xtb_freq_cube', {
+    graph,
+    customPath: customPath || null,
+  });
+}
+
+export async function runOrcaJob(
+  graph: ChemGraph,
+  methodLine?: string,
+  customPath?: string
+): Promise<QuantumCubeFreqResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('ORCA 一键直跑仅在 Tauri 桌面端可用（浏览器端可导出 .inp 并拖入算完的 .out / .cube）');
+  }
+  return invoke<QuantumCubeFreqResult>('run_orca_job', {
+    graph,
+    methodLine: methodLine || null,
+    customPath: customPath || null,
+  });
+}
+
+export async function getIupacSidecarStatus(): Promise<IupacSidecarStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      opsinAvailable: false,
+      stoutAvailable: false,
+      opsinPath: null,
+      stoutModelDir: null,
+      message: '浏览器模式使用内置离线规则引擎；桌面端可放 data/models/opsin.jar 或 stout/ 启用全离线命名',
+    };
+  }
+  return invoke<IupacSidecarStatus>('get_iupac_sidecar_status');
+}
+
+export async function convertIupacOffline(
+  mode: 'name2smiles' | 'smiles2name',
+  input: string
+): Promise<IupacSidecarResult | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<IupacSidecarResult>('convert_iupac_offline', { mode, input });
+  } catch {
+    return null;
+  }
 }

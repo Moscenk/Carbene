@@ -405,3 +405,44 @@ pub async fn open_chem_file_dialog(app: &AppHandle) -> Result<Option<OpenedFileP
         smart_graph_json: None,
     }))
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataJsonFile {
+    pub file_name: String,
+    pub content: String,
+}
+
+/// 读取便携数据目录 <data_root>/<subdir>/ 下的所有 .json 文件（仅允许白名单子目录 "kb" 与 "nmr"）
+pub fn list_data_subdir_json(app: &AppHandle, subdir: &str) -> Result<Vec<DataJsonFile>, String> {
+    if subdir != "kb" && subdir != "nmr" {
+        return Err(format!("不支持的数据子目录: {subdir}"));
+    }
+    let (root, _) = resolve_data_root(app)?;
+    let target_dir = root.join(subdir);
+    if !target_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let entries = std::fs::read_dir(&target_dir)
+        .map_err(|e| format!("读取 data/{subdir} 目录失败: {e}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_json = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|ext| ext.eq_ignore_ascii_case("json"))
+            .unwrap_or(false);
+        if is_json {
+            if let Ok(content) = std::fs::read_to_string(&path) {
+                let file_name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "data.json".to_string());
+                out.push(DataJsonFile { file_name, content });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.file_name.cmp(&b.file_name));
+    Ok(out)
+}

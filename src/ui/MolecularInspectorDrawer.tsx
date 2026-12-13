@@ -75,6 +75,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const orbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
   const setOrbitalOverlay3D = useWorkspaceStore((s) => s.setOrbitalOverlay3D);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
+  const setActiveTemplate = useWorkspaceStore((s) => s.setActiveTemplate);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
@@ -872,17 +873,9 @@ export const MolecularInspectorDrawer: React.FC = () => {
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-2 gap-1.5 pr-0.5 content-start">
                 {filteredTemplates.map((tpl) => (
-                  <button
+                  <div
                     key={tpl.id}
-                    type="button"
-                    onClick={() =>
-                      void insertTemplateSmiles(
-                        `${tpl.nameZh} (${tpl.nameEn})`,
-                        tpl.smiles,
-                        `模板库 · ${tpl.category}`
-                      )
-                    }
-                    className="text-left p-2 rounded-lg bg-slate-950/80 hover:bg-slate-800 border border-slate-800 hover:border-sky-500/60 transition-colors"
+                    className="rounded-lg bg-slate-950/80 border border-slate-800 p-2 space-y-1.5"
                   >
                     <div className="font-semibold text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] truncate">
                       {tpl.nameZh}
@@ -890,10 +883,41 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
                       {tpl.nameEn} · {tpl.formulaHint}
                     </div>
-                    <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono text-sky-400/80 truncate mt-0.5">
+                    <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono text-sky-400/80 truncate">
                       {tpl.smiles}
                     </div>
-                  </button>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void insertTemplateSmiles(
+                            `${tpl.nameZh} (${tpl.nameEn})`,
+                            tpl.smiles,
+                            `模板库 · ${tpl.category}`
+                          )
+                        }
+                        className="flex-1 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200 transition-colors"
+                        title="作为新分子节点插入主画布"
+                      >
+                        插入节点
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActiveTemplate({ id: tpl.id, nameZh: tpl.nameZh, smiles: tpl.smiles })
+                        }
+                        className="flex-1 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] transition-colors"
+                        style={{
+                          background: 'var(--cb-toggle-on-bg)',
+                          borderColor: 'var(--cb-toggle-on-border)',
+                          color: 'var(--cb-toggle-on-fg)',
+                        }}
+                        title="进入 2D 编辑器贴附/并环模式（点击原子挂载、点击键并环融合）"
+                      >
+                        贴附/并环
+                      </button>
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>

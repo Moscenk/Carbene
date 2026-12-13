@@ -275,3 +275,333 @@ pub async fn run_xtb_calculation(
         charge_source: ComputeSource::XtbL3,
     })
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrcaEngineStatus {
+    pub available: bool,
+    pub binary_path: Option<String>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuantumCubeFreqResult {
+    pub engine: String,
+    pub optimized_coords_3d: Vec<[f64; 3]>,
+    pub total_energy_hartree: Option<f64>,
+    pub cube_file_name: Option<String>,
+    pub cube_content: Option<String>,
+    pub vibration_output_text: Option<String>,
+    pub summary: String,
+}
+
+pub fn resolve_orca_binary(app: &AppHandle, custom_path: Option<&str>) -> Option<PathBuf> {
+    if let Some(p) = custom_path.filter(|s| !s.trim().is_empty()) {
+        let pb = PathBuf::from(p.trim());
+        if pb.exists() {
+            return Some(pb);
+        }
+    }
+
+    let bin_name = if cfg!(target_os = "windows") {
+        "orca.exe"
+    } else {
+        "orca"
+    };
+
+    if let Ok(res_dir) = app.path().resource_dir() {
+        let candidate = res_dir.join("binaries").join(bin_name);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(bin_name);
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+pub fn check_orca_status(app: &AppHandle, custom_path: Option<&str>) -> OrcaEngineStatus {
+    match resolve_orca_binary(app, custom_path) {
+        Some(path) => OrcaEngineStatus {
+            available: true,
+            binary_path: Some(path.to_string_lossy().to_string()),
+            message: "ORCA 量子化学引擎已就绪（支持自动回读 .cube 与简正频率）".to_string(),
+        },
+        None => OrcaEngineStatus {
+            available: false,
+            binary_path: None,
+            message: "未检测到本机 ORCA 可执行文件（可安装 ORCA 并加入 PATH，或在设置中指定路径）"
+                .to_string(),
+        },
+    }
+}
+
+fn read_first_cube_in_dir(dir: &Path) -> (Option<String>, Option<String>) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut cube_files: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.extension()
+                    .and_then(|s| s.to_str())
+                    .map(|ext| ext.eq_ignore_ascii_case("cube") || ext.eq_ignore_ascii_case("cub"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        cube_files.sort();
+        if let Some(first) = cube_files.first() {
+            if let Ok(content) = std::fs::read_to_string(first) {
+                let name = first
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "orbital.cube".to_string());
+                return (Some(name), Some(content));
+            }
+        }
+    }
+    (None, None)
+}
+
+/// 一键运行本地 GFN2-xTB 几何优化 + Hessian 频率分析（--ohess），自动回读 g98.out 简正振动模态与 .cube 文件
+pub async fn run_xtb_freq_and_cube(
+    app: &AppHandle,
+    graph: &ChemGraph,
+    custom_path: Option<&str>,
+    mut cancel_rx: oneshot::Receiver<()>,
+) -> Result<QuantumCubeFreqResult, String> {
+    let bin = resolve_xtb_binary(app, custom_path)
+        .ok_or_else(|| "未检测到 xtb 可执行文件，请在设置中指定 xtb 路径或随包内置".to_string())?;
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let work_dir = std::env::temp_dir().join(format!("carbene_xtb_freq_{stamp}"));
+    std::fs::create_dir_all(&work_dir).map_err(|e| format!("创建临时计算目录失败: {e}"))?;
+    let _guard = TempDirGuard(work_dir.clone());
+
+    let input_xyz = work_dir.join("input.xyz");
+    std::fs::write(&input_xyz, export_xyz(graph, &graph.id))
+        .map_err(|e| format!("写入 XYZ 失败: {e}"))?;
+
+    let net_charge: i32 = graph.atoms.iter().map(|a| a.formal_charge as i32).sum();
+    let unpaired: u32 = graph.atoms.iter().map(|a| a.radical_electrons as u32).sum();
+
+    let mut cmd = Command::new(&bin);
+    cmd.current_dir(&work_dir)
+        .arg("input.xyz")
+        .arg("--ohess")
+        .arg("--molden")
+        .arg("--chrg")
+        .arg(net_charge.to_string())
+        .arg("--uhf")
+        .arg(unpaired.to_string())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("启动 xTB 频率计算子进程失败: {e}"))?;
+
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        if let Some(mut out) = stdout_pipe {
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut out, &mut buf).await;
+        }
+        buf
+    });
+    let stderr_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        if let Some(mut err) = stderr_pipe {
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut err, &mut buf).await;
+        }
+        buf
+    });
+
+    let status = tokio::select! {
+        _ = &mut cancel_rx => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err("xTB 频率计算已取消".to_string());
+        }
+        _ = tokio::time::sleep(Duration::from_secs(60)) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err("xTB 频率计算超过 60 秒已自动中止".to_string());
+        }
+        res = child.wait() => {
+            res.map_err(|e| format!("等待 xTB 子进程异常: {e}"))?
+        }
+    };
+
+    let stdout_bytes = stdout_task.await.unwrap_or_default();
+    let stderr_bytes = stderr_task.await.unwrap_or_default();
+    if !status.success() {
+        let stderr = String::from_utf8_lossy(&stderr_bytes);
+        return Err(format!(
+            "xTB --ohess 返回非零退出码 ({:?}): {}",
+            status.code(),
+            stderr.lines().take(4).collect::<Vec<_>>().join(" ")
+        ));
+    }
+
+    let opt_xyz_path = work_dir.join("xtbopt.xyz");
+    let optimized_coords_3d = if opt_xyz_path.exists() {
+        parse_xyz_coords(&std::fs::read_to_string(&opt_xyz_path).unwrap_or_default())
+    } else {
+        Vec::new()
+    };
+
+    let stdout_str = String::from_utf8_lossy(&stdout_bytes);
+    let (_, _, total_energy_hartree) = parse_vfukui_stdout(&stdout_str, graph.atoms.len());
+    let g98_path = work_dir.join("g98.out");
+    let vibration_output_text = if g98_path.exists() {
+        std::fs::read_to_string(&g98_path).ok()
+    } else {
+        None
+    };
+    let (cube_file_name, cube_content) = read_first_cube_in_dir(&work_dir);
+
+    Ok(QuantumCubeFreqResult {
+        engine: "xtb".to_string(),
+        optimized_coords_3d,
+        total_energy_hartree,
+        cube_file_name,
+        cube_content,
+        vibration_output_text,
+        summary: "GFN2-xTB --ohess 优化与简正振动频率计算完成".to_string(),
+    })
+}
+
+/// 一键运行本地 ORCA DFT (Opt Freq + 电子密度/轨道 Cube)，自动回读 .cube 与简正振动频率
+pub async fn run_orca_calculation(
+    app: &AppHandle,
+    graph: &ChemGraph,
+    method_line: Option<&str>,
+    custom_path: Option<&str>,
+    mut cancel_rx: oneshot::Receiver<()>,
+) -> Result<QuantumCubeFreqResult, String> {
+    let bin = resolve_orca_binary(app, custom_path)
+        .ok_or_else(|| "未检测到本机 ORCA 可执行文件，请在设置中指定 ORCA 路径或将其加入 PATH".to_string())?;
+
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let work_dir = std::env::temp_dir().join(format!("carbene_orca_{stamp}"));
+    std::fs::create_dir_all(&work_dir).map_err(|e| format!("创建 ORCA 临时目录失败: {e}"))?;
+    let _guard = TempDirGuard(work_dir.clone());
+
+    let net_charge: i32 = graph.atoms.iter().map(|a| a.formal_charge as i32).sum();
+    let unpaired: u32 = graph.atoms.iter().map(|a| a.radical_electrons as u32).sum();
+    let mult = unpaired + 1;
+    let xyz_full = export_xyz(graph, &graph.id);
+    let xyz_body: String = xyz_full.lines().skip(2).collect::<Vec<_>>().join("\n");
+
+    let header = method_line
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("! B3LYP def2-SVP Opt Freq");
+
+    let inp_content = format!(
+        "{header}\n%plots\n  dim1 40\n  dim2 40\n  dim3 40\n  Format Gaussian_Cube\n  ElDens(\"orca_eldens.cube\");\nend\n* xyz {net_charge} {mult}\n{xyz_body}\n*\n"
+    );
+    let inp_path = work_dir.join("job.inp");
+    std::fs::write(&inp_path, inp_content).map_err(|e| format!("写入 ORCA 输入文件失败: {e}"))?;
+
+    let mut cmd = Command::new(&bin);
+    cmd.current_dir(&work_dir)
+        .arg("job.inp")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("启动 ORCA 子进程失败: {e}"))?;
+
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        if let Some(mut out) = stdout_pipe {
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut out, &mut buf).await;
+        }
+        buf
+    });
+    let stderr_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        if let Some(mut err) = stderr_pipe {
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut err, &mut buf).await;
+        }
+        buf
+    });
+
+    let status = tokio::select! {
+        _ = &mut cancel_rx => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err("ORCA 计算已取消".to_string());
+        }
+        _ = tokio::time::sleep(Duration::from_secs(180)) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err("ORCA 计算超过 180 秒已自动中止".to_string());
+        }
+        res = child.wait() => {
+            res.map_err(|e| format!("等待 ORCA 子进程异常: {e}"))?
+        }
+    };
+
+    let stdout_bytes = stdout_task.await.unwrap_or_default();
+    let stderr_bytes = stderr_task.await.unwrap_or_default();
+    let stdout_str = String::from_utf8_lossy(&stdout_bytes).to_string();
+
+    if !status.success() && !stdout_str.contains("ORCA TERMINATED NORMALLY") {
+        let stderr = String::from_utf8_lossy(&stderr_bytes);
+        return Err(format!(
+            "ORCA 运行失败 ({:?}): {}",
+            status.code(),
+            stderr.lines().take(4).collect::<Vec<_>>().join(" ")
+        ));
+    }
+
+    let opt_xyz_path = work_dir.join("job.xyz");
+    let optimized_coords_3d = if opt_xyz_path.exists() {
+        parse_xyz_coords(&std::fs::read_to_string(&opt_xyz_path).unwrap_or_default())
+    } else {
+        Vec::new()
+    };
+
+    let mut total_energy_hartree = None;
+    for line in stdout_str.lines() {
+        if line.contains("FINAL SINGLE POINT ENERGY") {
+            if let Some(last) = line.split_whitespace().last() {
+                if let Ok(val) = last.parse::<f64>() {
+                    total_energy_hartree = Some(val);
+                }
+            }
+        }
+    }
+
+    let (cube_file_name, cube_content) = read_first_cube_in_dir(&work_dir);
+
+    Ok(QuantumCubeFreqResult {
+        engine: "orca".to_string(),
+        optimized_coords_3d,
+        total_energy_hartree,
+        cube_file_name,
+        cube_content,
+        vibration_output_text: Some(stdout_str),
+        summary: format!("ORCA ({header}) 优化、频率与 Cube 计算完成"),
+    })
+}

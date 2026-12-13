@@ -16,13 +16,19 @@ use crate::sidecar_rxn::{
     predict_reaction_offline as run_predict_reaction_offline, ReactionModelStatus,
     ReactionPredictionResult,
 };
-use crate::sidecar_xtb::{check_xtb_status, run_xtb_calculation, XtbEngineStatus, XtbResult};
+use crate::sidecar_iupac::{
+    check_iupac_sidecar_status, offline_iupac_convert, IupacSidecarResult, IupacSidecarStatus,
+};
+use crate::sidecar_xtb::{
+    check_orca_status, check_xtb_status, run_orca_calculation, run_xtb_calculation,
+    run_xtb_freq_and_cube, OrcaEngineStatus, QuantumCubeFreqResult, XtbEngineStatus, XtbResult,
+};
 use crate::storage::{
     copy_png_bytes_to_clipboard, copy_text_to_os_clipboard,
     enable_portable_mode as activate_portable_mode, get_portable_info as inspect_portable_info,
     import_config_dialog, list_projects_from_db, load_app_config_json, load_project_from_db,
     open_chem_file_dialog, save_app_config_json, save_project_to_db, save_smart_png_dialog,
-    save_text_dialog, OpenedFilePayload, PortableInfo, SavedProjectSummary,
+    list_data_subdir_json as read_data_subdir_json, save_text_dialog, DataJsonFile, OpenedFilePayload, PortableInfo, SavedProjectSummary,
 };
 
 #[derive(Serialize)]
@@ -290,4 +296,66 @@ pub async fn predict_reaction_offline(
         custom_python.as_deref(),
     )
     .await
+}
+
+#[tauri::command]
+pub fn get_orca_status(app: AppHandle, custom_path: Option<String>) -> OrcaEngineStatus {
+    check_orca_status(&app, custom_path.as_deref())
+}
+
+#[tauri::command]
+pub async fn run_xtb_freq_cube(
+    app: AppHandle,
+    dispatcher: State<'_, ComputeDispatcher>,
+    graph: ChemGraph,
+    custom_path: Option<String>,
+) -> Result<QuantumCubeFreqResult, String> {
+    let (rev, cancel_rx) = dispatcher.begin_l3_job();
+    let res = run_xtb_freq_and_cube(&app, &graph, custom_path.as_deref(), cancel_rx).await?;
+    if !dispatcher.is_latest(rev) {
+        return Err("计算结果已过期".to_string());
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn run_orca_job(
+    app: AppHandle,
+    dispatcher: State<'_, ComputeDispatcher>,
+    graph: ChemGraph,
+    method_line: Option<String>,
+    custom_path: Option<String>,
+) -> Result<QuantumCubeFreqResult, String> {
+    let (rev, cancel_rx) = dispatcher.begin_l3_job();
+    let res = run_orca_calculation(
+        &app,
+        &graph,
+        method_line.as_deref(),
+        custom_path.as_deref(),
+        cancel_rx,
+    )
+    .await?;
+    if !dispatcher.is_latest(rev) {
+        return Err("计算结果已过期".to_string());
+    }
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn get_iupac_sidecar_status(app: AppHandle) -> IupacSidecarStatus {
+    check_iupac_sidecar_status(&app)
+}
+
+#[tauri::command]
+pub async fn convert_iupac_offline(
+    app: AppHandle,
+    mode: String,
+    input: String,
+) -> Result<IupacSidecarResult, String> {
+    offline_iupac_convert(&app, &mode, &input).await
+}
+
+#[tauri::command]
+pub fn list_data_subdir_json(app: AppHandle, subdir: String) -> Result<Vec<DataJsonFile>, String> {
+    read_data_subdir_json(&app, &subdir)
 }

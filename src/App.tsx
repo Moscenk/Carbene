@@ -34,6 +34,12 @@ const ReactionPredictModal = lazy(() =>
 const SandboxLabModal = lazy(() =>
   import('./ui/SandboxLabModal').then((m) => ({ default: m.SandboxLabModal }))
 );
+const EncyclopediaModal = lazy(() =>
+  import('./ui/EncyclopediaModal').then((m) => ({ default: m.EncyclopediaModal }))
+);
+const OcsrModal = lazy(() =>
+  import('./ui/OcsrModal').then((m) => ({ default: m.OcsrModal }))
+);
 const ThemeModal = lazy(() =>
   import('./ui/ThemeModal').then((m) => ({ default: m.ThemeModal }))
 );
@@ -51,6 +57,8 @@ export const App: React.FC = () => {
   const showQuantumModal = useWorkspaceStore((s) => s.showQuantumModal);
   const showPeriodicModal = useWorkspaceStore((s) => s.showPeriodicModal);
   const showThemeModal = useWorkspaceStore((s) => s.showThemeModal);
+const showEncyclopediaModal = useWorkspaceStore((s) => s.showEncyclopediaModal);
+const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const refreshActive3D = useWorkspaceStore((s) => s.refreshActive3D);
@@ -249,6 +257,8 @@ export const App: React.FC = () => {
         {showQuantumModal && <QuantumLabModal />}
         {showPeriodicModal && <PeriodicTableModal />}
         {showThemeModal && <ThemeModal />}
+        {showEncyclopediaModal && <EncyclopediaModal />}
+        {showOcsrModal && <OcsrModal />}
       </Suspense>
       <CommandPalette />
     </div>

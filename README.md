@@ -118,6 +118,13 @@ AI 副驾驶默认绝不硬编码任何私有 API Key，开箱自带**零 API Ke
 
 知识库可通过 `public/data/kb/reactions_extended.json` 持续扩充，后续新增词条无需改代码。
 
+#### 物质百科 · 结构式识图 · 模板贴附并环 · 振动模态
+
+- **化学物质百科**：内置 56+ 条常用溶剂、酸碱、氧化还原剂、催化配体与药物的结构化词条——CAS 号、分子式、MW、熔沸点、密度、pKa、溶解性、SMILES、典型用途与 GHS 危害/安全操作要点，支持中英文名、缩写、CAS 或用途关键词检索，一键插入画布。
+- **结构式识图（OCSR）**：上传/拖入/粘贴论文截图、教材结构式或手绘照片，经视觉模型识别后交由 OpenChemLib 做确定性价键校验，转换为可编辑的 2D 结构；识别结果实时预览。
+- **模板贴附与并环融合**：模板库每个条目除「插入节点」外，新增「贴附/并环」模式——点击原子把模板挂载上去，点击化学键做并环融合，等价于 ChemDraw 的环并合操作；Esc 退出。
+- **振动模态动画**：解析 ORCA/GFN2-xTB 频率输出得到真实简正模态，也可对现有 3D 构象合成特征近似模态，逐模态播放并调节振幅。
+
 #### 化学语义与 2D 排版的一劳永逸防线
 
 - **统一 ChemGraph Sanitizer 门禁**：任何结构（机理产物、AI 写入、手绘、导入）落画布前都过同一道 OpenChemLib 清洗——非手性中心上的非法楔形/虚线、外消旋反应误标的单一 `(R)/(S)`、三元环里两条楔形挤向同一杂原子，都会被自动清理或按 IUPAC 规则重选立体键。
@@ -304,6 +311,13 @@ The system prompt instructs the model to **consult these tools before answering*
 Read-only calls run automatically because they cannot modify anything; canvas writes still go through approval or the auto-apply switch. Every lookup leaves a trace badge in the conversation (for example "物质百科(\"DMSO\") · 命中 1 条") so you can see exactly what the model consulted.
 
 The knowledge base keeps growing via `public/data/kb/reactions_extended.json`; new entries need no code changes.
+
+#### Substance encyclopedia, OCSR, template attach/fuse, and vibrational modes
+
+- **Chemistry encyclopedia**: 56+ structured entries for common solvents, acids/bases, redox reagents, ligands and drugs - CAS, formula, MW, mp/bp, density, pKa, solubility, SMILES, typical uses, plus GHS hazards and handling notes. Search by name, abbreviation, CAS or use; insert into the canvas in one click.
+- **Structure recognition (OCSR)**: upload, drag or paste a paper screenshot, textbook structure or clear photo; a vision model proposes the structure and OpenChemLib validates valences before it becomes an editable 2D molecule.
+- **Template attach and ring fusion**: every template offers an "attach/fuse" mode alongside "insert node" - click an atom to attach the template, or click a bond to fuse rings, mirroring ChemDraw ring fusion. Esc exits.
+- **Vibrational mode animation**: parse real normal modes from ORCA / GFN2-xTB frequency output, or synthesize approximate modes for the current 3D conformer, then play each mode with adjustable amplitude.
 
 #### E-paper ink aesthetic with custom themes
 

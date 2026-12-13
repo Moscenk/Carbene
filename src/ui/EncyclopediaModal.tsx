@@ -1,0 +1,217 @@
+import React, { useMemo, useState } from 'react';
+import { BookOpen, Copy, Plus, Search, ShieldAlert, X } from 'lucide-react';
+import {
+  searchSubstances,
+  SUBSTANCE_CATEGORIES,
+  type SubstanceCategory,
+  type SubstanceEntry,
+} from '../kernel/substanceEncyclopedia';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+
+export const EncyclopediaModal: React.FC = () => {
+  const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
+  const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
+
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<SubstanceCategory | 'all'>('all');
+  const [selected, setSelected] = useState<SubstanceEntry | null>(null);
+  const [copiedCas, setCopiedCas] = useState(false);
+
+  const list = useMemo(() => searchSubstances(query, category), [query, category]);
+  const active = selected && list.some((x) => x.id === selected.id) ? selected : list[0] ?? null;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="w-full max-w-4xl h-[82vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-sky-400" />
+            <span className="font-semibold text-sm text-slate-100">化学物质百科</span>
+            <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[11px]">
+              离线可查 · {list.length} 条 · AI 可自动调用
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowEncyclopediaModal(false)}
+            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-3 border-b border-slate-800 space-y-2 bg-slate-950/50">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="按中英文名、缩写、CAS 号、分子式或用途搜索（如 DMSO、67-68-5、mCPBA、BINAP、布洛芬）"
+              className="w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCategory('all')}
+              className={`px-2 py-0.5 rounded text-[11px] ${
+                category === 'all'
+                  ? 'bg-sky-500 text-slate-950 font-semibold'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              全部
+            </button>
+            {SUBSTANCE_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategory(cat)}
+                className={`px-2 py-0.5 rounded text-[11px] ${
+                  category === cat
+                    ? 'bg-sky-500 text-slate-950 font-semibold'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex-1 min-h-0 grid grid-cols-12 overflow-hidden">
+          {/* 左侧词条列表 */}
+          <div className="col-span-5 border-r border-slate-800 overflow-y-auto divide-y divide-slate-800/70">
+            {list.map((item) => {
+              const isCur = active?.id === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSelected(item)}
+                  className={`w-full text-left px-3 py-2.5 transition-colors ${
+                    isCur ? 'bg-sky-500/15 border-l-2 border-sky-400' : 'hover:bg-slate-800/70'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-100 truncate">{item.nameZh}</span>
+                    <span className="font-mono text-[11px] text-sky-300 shrink-0">{item.formula}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 mt-0.5">
+                    <span className="truncate">{item.nameEn}</span>
+                    <span className="font-mono shrink-0">CAS {item.cas}</span>
+                  </div>
+                </button>
+              );
+            })}
+            {list.length === 0 && (
+              <div className="p-6 text-center text-slate-400">未找到匹配的物质词条。</div>
+            )}
+          </div>
+
+          {/* 右侧物性与安全详情 */}
+          <div className="col-span-7 overflow-y-auto p-4 space-y-3 bg-slate-950/35">
+            {active ? (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-100">{active.nameZh}</h3>
+                    <div className="text-slate-400 text-xs">{active.nameEn}</div>
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5 font-mono text-[11px]">
+                      <span className="px-2 py-0.5 rounded bg-slate-800 text-sky-300">
+                        CAS: {active.cas}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(active.cas);
+                          setCopiedCas(true);
+                          window.setTimeout(() => setCopiedCas(false), 1200);
+                        }}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                      >
+                        <Copy className="w-3 h-3" />
+                        {copiedCas ? '已复制' : '复制 CAS'}
+                      </button>
+                      <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                        {active.category}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void insertTemplateSmiles(
+                        active.nameZh,
+                        active.smiles,
+                        `CAS ${active.cas} | ${active.formula} | MW ${active.mw}\n用途：${active.typicalUses}\n安全：${active.safetyTips}`
+                      );
+                      setShowEncyclopediaModal(false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    插入画布
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 font-mono">
+                  <div className="p-2 rounded bg-slate-900 border border-slate-800">
+                    <div className="text-[10px] text-slate-400">分子式 / MW</div>
+                    <div className="text-slate-100 mt-0.5">
+                      {active.formula} · {active.mw}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-slate-900 border border-slate-800">
+                    <div className="text-[10px] text-slate-400">熔点 / 沸点</div>
+                    <div className="text-slate-100 mt-0.5">
+                      {active.mpC} / {active.bpC}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded bg-slate-900 border border-slate-800">
+                    <div className="text-[10px] text-slate-400">密度 / pKa</div>
+                    <div className="text-slate-100 mt-0.5">
+                      {active.density}
+                      {active.pka ? ` · pKa ${active.pka}` : ''}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
+                  <div className="text-[11px] font-semibold text-slate-200">溶解性与 SMILES</div>
+                  <div className="text-slate-300">{active.solubility}</div>
+                  <div className="font-mono text-[11px] text-sky-300 break-all">
+                    SMILES: {active.smiles}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
+                  <div className="text-[11px] font-semibold text-slate-200">典型化学用途</div>
+                  <div className="text-slate-300 leading-relaxed">{active.typicalUses}</div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-rose-950/35 border border-rose-500/40 space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-semibold text-rose-300">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    GHS 危害与实验安全要点
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {active.ghsHazards.map((h) => (
+                      <span
+                        key={h}
+                        className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 text-[11px]"
+                      >
+                        {h}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="text-slate-200 leading-relaxed">{active.safetyTips}</div>
+                </div>
+              </>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

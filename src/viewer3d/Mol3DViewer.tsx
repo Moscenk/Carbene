@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { solveHuckelMO } from '../kernel/quantumEngine';
-import { isTauriRuntime, saveTextFile } from '../kernel/kernelBridge';
+import { isTauriRuntime, runOrcaJob, runXtbFreqCube, saveTextFile } from '../kernel/kernelBridge';
 import type { ChemGraph } from '../kernel/types';
 import {
   useWorkspaceStore,
@@ -34,6 +34,12 @@ import {
   exportOrcaInput,
 } from './orbitalVolumetric';
 import { parseSdfAtoms3D } from './trajectoryBuilder';
+import {
+  buildVibrationFramesXyz,
+  parseQuantumVibrationFile,
+  synthesizeApproxVibrationModes,
+  type ParsedVibrationDataset,
+} from './vibrationEngine';
 
 const ESP_COLORS: Record<string, string> = {
   O: '#ef4444',
@@ -241,6 +247,13 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
   const [trajFrame, setTrajFrame] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
+  const [vibDataset, setVibDataset] = useState<ParsedVibrationDataset | null>(null);
+  const [vibModeIdx, setVibModeIdx] = useState(0);
+  const [vibFrame, setVibFrame] = useState(0);
+  const [vibPlaying, setVibPlaying] = useState(true);
+  const [vibAmp, setVibAmp] = useState(0.42);
+  const [quantumBusy, setQuantumBusy] = useState<'xtb-freq' | 'orca' | null>(null);
+  const [quantumMsg, setQuantumMsg] = useState<string | null>(null);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
@@ -362,6 +375,27 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     return () => window.clearInterval(timer);
   }, [activeTrajectory, isPlaying]);
 
+  // Clear local approximate vibration preview when switching molecule
+  useEffect(() => {
+    setVibDataset(null);
+    setVibModeIdx(0);
+    setQuantumMsg(null);
+  }, [activeNodeId]);
+
+  const activeVibFrames = React.useMemo(() => {
+    if (!vibDataset || vibDataset.modes.length === 0) return null;
+    const mode = vibDataset.modes[Math.min(vibModeIdx, vibDataset.modes.length - 1)];
+    return buildVibrationFramesXyz(vibDataset.atoms, mode, vibAmp, 24);
+  }, [vibDataset, vibModeIdx, vibAmp]);
+
+  useEffect(() => {
+    if (!activeVibFrames || !vibPlaying || activeTrajectory) return;
+    const timer = window.setInterval(() => {
+      setVibFrame((f) => (f + 1) % activeVibFrames.length);
+    }, 65);
+    return () => window.clearInterval(timer);
+  }, [activeVibFrames, vibPlaying, activeTrajectory]);
+
   // Render either active trajectory frame OR single molecule 3D conformer
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -376,6 +410,18 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       viewer.addModel(xyz, 'xyz');
       applyStyle(viewer, renderStyle, showHydrogens, 'none', '', false, 'none', customCubeIsoval, null);
       if (trajFrame === 0) {
+        viewer.zoomTo();
+        viewer.zoom(0.84);
+      }
+      viewer.render();
+      return;
+    }
+
+    if (activeVibFrames && activeVibFrames.length > 0) {
+      const xyz = activeVibFrames[vibFrame % activeVibFrames.length];
+      viewer.addModel(xyz, 'xyz');
+      applyStyle(viewer, renderStyle, showHydrogens, 'none', '', false, 'none', customCubeIsoval, null);
+      if (vibFrame === 0) {
         viewer.zoomTo();
         viewer.zoom(0.84);
       }
@@ -427,6 +473,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   }, [
     activeTrajectory,
     trajFrame,
+    activeVibFrames,
+    vibFrame,
     active3DSdf,
     customCubeData,
     customCubeIsoval,
@@ -450,12 +498,97 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     setOrbitalOverlay3D(order[(order.indexOf(orbitalOverlay3D) + 1) % order.length]);
   };
 
+  const loadQuantumFileText = (name: string, text: string) => {
+    if (/\.(cube|cub)$/i.test(name)) {
+      setVibDataset(null);
+      setCustomCubeData({ name, content: text });
+      setQuantumMsg(`已载入 3D 体积轨道：${name}`);
+      return;
+    }
+    const parsedVib = parseQuantumVibrationFile(text);
+    if (parsedVib) {
+      setCustomCubeData(null);
+      setVibDataset(parsedVib);
+      setVibModeIdx(0);
+      setVibFrame(0);
+      setVibPlaying(true);
+      setQuantumMsg(`已解析 ${parsedVib.modes.length} 个简正振动模态（${name}）`);
+      return;
+    }
+    setCustomCubeData({ name, content: text });
+  };
+
   const handleCubeFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
-    setCustomCubeData({ name: file.name, content: text });
+    loadQuantumFileText(file.name, text);
     e.target.value = '';
+  };
+
+  const handleRunXtbFreq = async () => {
+    if (!activeNode) return;
+    setQuantumBusy('xtb-freq');
+    setQuantumMsg('正在运行 GFN2-xTB --ohess 频率与轨道计算…');
+    try {
+      const res = await runXtbFreqCube(activeNode.graph);
+      if (res.cubeContent) {
+        setCustomCubeData({ name: res.cubeFileName || 'xtb_orbital.cube', content: res.cubeContent });
+      }
+      if (res.vibrationOutputText) {
+        const parsed = parseQuantumVibrationFile(res.vibrationOutputText);
+        if (parsed) {
+          setVibDataset(parsed);
+          setVibModeIdx(0);
+          setVibFrame(0);
+          setVibPlaying(true);
+        }
+      }
+      setQuantumMsg(res.summary);
+    } catch (err) {
+      setQuantumMsg(err instanceof Error ? err.message : 'xTB 频率计算失败');
+    } finally {
+      setQuantumBusy(null);
+    }
+  };
+
+  const handleRunOrca = async () => {
+    if (!activeNode) return;
+    setQuantumBusy('orca');
+    setQuantumMsg('正在运行本地 ORCA (B3LYP/def2-SVP Opt Freq + Cube)…');
+    try {
+      const res = await runOrcaJob(activeNode.graph, '! B3LYP def2-SVP Opt Freq');
+      if (res.cubeContent) {
+        setCustomCubeData({ name: res.cubeFileName || 'orca_eldens.cube', content: res.cubeContent });
+      }
+      if (res.vibrationOutputText) {
+        const parsed = parseQuantumVibrationFile(res.vibrationOutputText);
+        if (parsed) {
+          setVibDataset(parsed);
+          setVibModeIdx(0);
+          setVibFrame(0);
+          setVibPlaying(true);
+        }
+      }
+      setQuantumMsg(res.summary);
+    } catch (err) {
+      setQuantumMsg(err instanceof Error ? err.message : 'ORCA 计算失败');
+    } finally {
+      setQuantumBusy(null);
+    }
+  };
+
+  const handlePreviewApproxVib = () => {
+    if (!active3DSdf) return;
+    const approx = synthesizeApproxVibrationModes(active3DSdf);
+    if (approx) {
+      setCustomCubeData(null);
+      setVibDataset(approx);
+      setVibModeIdx(0);
+      setVibFrame(0);
+      setVibPlaying(true);
+      setQuantumMsg('已开启特征振动模态交互预览（桌面端可一键直跑 xTB/ORCA 获取精确 Hessian）');
+    }
   };
 
   const handleExportOrca = async () => {
@@ -487,17 +620,17 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       }}
       onDrop={(e) => {
         const f = e.dataTransfer.files?.[0];
-        if (f && /\.(cube|cub)$/i.test(f.name)) {
+        if (f && /\.(cube|cub|out|log)$/i.test(f.name)) {
           e.preventDefault();
           e.stopPropagation();
-          void f.text().then((content) => setCustomCubeData({ name: f.name, content }));
+          void f.text().then((content) => loadQuantumFileText(f.name, content));
         }
       }}
     >
       <input
         ref={cubeFileRef}
         type="file"
-        accept=".cube,.cub,.txt"
+        accept=".cube,.cub,.out,.log,.txt"
         className="hidden"
         onChange={(e) => void handleCubeFileChange(e)}
       />
@@ -660,21 +793,45 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       {!activeTrajectory && (
         <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/40 space-y-1.5 shrink-0">
           {isTauriRuntime() && (
-            <button
-              type="button"
-              disabled={isXtbRunning || !activeNodeId}
-              onClick={() => void triggerXtbRefine()}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-xs text-emerald-300 font-medium transition-colors"
-            >
-              {isXtbRunning ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Cpu className="w-3.5 h-3.5" />
-              )}
-              {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : 'L3 GFN2-xTB 物理精修 + 福井热图'}
-            </button>
+            <div className="space-y-1">
+              <button
+                type="button"
+                disabled={isXtbRunning || quantumBusy !== null || !activeNodeId}
+                onClick={() => void triggerXtbRefine()}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-xs text-emerald-300 font-medium transition-colors"
+              >
+                {isXtbRunning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Cpu className="w-3.5 h-3.5" />
+                )}
+                {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : 'L3 GFN2-xTB 物理精修 + 福井热图'}
+              </button>
+              <div className="grid grid-cols-2 gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
+                <button
+                  type="button"
+                  disabled={quantumBusy !== null || !activeNodeId}
+                  onClick={() => void handleRunXtbFreq()}
+                  className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-teal-500/15 hover:bg-teal-500/25 disabled:opacity-40 border border-teal-500/35 text-emerald-200"
+                  title="运行 xtb --ohess 并自动回读 g98.out 简正振动模态与 .cube"
+                >
+                  {quantumBusy === 'xtb-freq' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Cpu className="w-3 h-3" />}
+                  xTB 频率/轨道
+                </button>
+                <button
+                  type="button"
+                  disabled={quantumBusy !== null || !activeNodeId}
+                  onClick={() => void handleRunOrca()}
+                  className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-40 border border-indigo-500/35 text-indigo-200"
+                  title="一键直跑本地 ORCA (B3LYP/def2-SVP Opt Freq) 并自动回读 .cube 与振动频率"
+                >
+                  {quantumBusy === 'orca' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Orbit className="w-3 h-3" />}
+                  ORCA 一键直跑
+                </button>
+              </div>
+            </div>
           )}
-          <div className="grid grid-cols-3 gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
+          <div className="grid grid-cols-4 gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
             <button
               type="button"
               onClick={() => cubeFileRef.current?.click()}
@@ -702,7 +859,22 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               <FileCode2 className="w-3 h-3 text-amber-400" />
               Gaussian .gjf
             </button>
+            <button
+              type="button"
+              disabled={!active3DSdf}
+              onClick={handlePreviewApproxVib}
+              className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-emerald-300 border border-slate-700"
+              title="预览分子特征振动模态（也可直接拖入 xTB g98.out 或 ORCA .out 文件）"
+            >
+              <Play className="w-3 h-3" />
+              振动模态
+            </button>
           </div>
+          {quantumMsg && (
+            <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1 leading-snug">
+              {quantumMsg}
+            </div>
+          )}
         </div>
       )}
 
@@ -732,6 +904,60 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           </div>
         )}
       </div>
+
+      {/* 3D 简正振动模态动画控制器 */}
+      {!activeTrajectory && vibDataset && vibDataset.modes.length > 0 && (
+        <div className="p-2.5 border-t border-slate-800 bg-slate-950/95 space-y-2 shrink-0">
+          <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
+            <span className="font-semibold text-emerald-300 truncate">
+              振动动画 · {vibDataset.source === 'orca-out' ? 'ORCA DFT' : vibDataset.source === 'xtb-g98' ? 'GFN2-xTB Hessian' : '特征近似模态'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setVibDataset(null)}
+              className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+              title="退出振动动画"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <select
+            value={vibModeIdx}
+            onChange={(e) => {
+              setVibModeIdx(Number(e.target.value));
+              setVibFrame(0);
+            }}
+            className="w-full rounded bg-slate-900 border border-slate-700 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
+          >
+            {vibDataset.modes.map((m, idx) => (
+              <option key={m.index} value={idx}>
+                {m.label}{m.intensityKmMol !== undefined ? ` · IR ${m.intensityKmMol} km/mol` : ''}
+              </option>
+            ))}
+          </select>
+          <div className="flex items-center gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
+            <button
+              type="button"
+              onClick={() => setVibPlaying((p) => !p)}
+              className="p-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+              title={vibPlaying ? '暂停振动' : '播放振动'}
+            >
+              {vibPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            </button>
+            <span className="text-slate-400 shrink-0">振幅</span>
+            <input
+              type="range"
+              min={0.15}
+              max={0.9}
+              step={0.05}
+              value={vibAmp}
+              onChange={(e) => setVibAmp(Number(e.target.value))}
+              className="flex-1 accent-emerald-400"
+            />
+            <span className="font-mono text-slate-300 w-9 text-right">{vibAmp.toFixed(2)}Å</span>
+          </div>
+        </div>
+      )}
 
       {/* 3D 反应路径动画控制器 */}
       {activeTrajectory && (
