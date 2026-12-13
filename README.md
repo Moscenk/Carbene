@@ -94,7 +94,7 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 #### 零 Key 离线化学诊断 + 克制的模型源配置
 
-AI 副驾驶默认绝不硬编码任何私有 API Key，开箱自带**零 API Key 本地确定性化学诊断**（融合 CIP、HMO 反应位点、IR/NMR 与 24 条反应知识库零幻觉回答）；设置中仅内置 4 个模型源预设（**本地模型** / **DeepSeek 官方** / **Gemini 官方** / **用户自定义**），并支持用户自由新增或删除自己的 OpenAI 兼容端点。
+AI 副驾驶默认绝不硬编码任何私有 API Key，开箱自带**零 API Key 本地确定性化学诊断**（融合 CIP、HMO 反应位点、IR/NMR 与 24 条反应知识库零幻觉回答）；设置中仅内置 4 个模型源预设（**Gemini 官方** / **DeepSeek 官方** / **本地模型** / **用户自定义**），并支持用户自由新增或删除自己的 OpenAI 兼容端点。
 
 #### 电纸书纸墨美学与自定义主题
 
@@ -254,7 +254,7 @@ Instead of returning hardcoded textbook SMILES, Carbene applies real subgraph ma
 
 #### Zero-key offline chemistry assistant + minimal LLM presets
 
-No API keys are ever hardcoded. Without any API key, the copilot runs a deterministic offline chemistry diagnosis powered by CIP, HMO, IR/NMR and the 24-entry reaction KB. Settings ship with 4 clean presets (**Local model**, **DeepSeek**, **Gemini**, **Custom**) plus user-defined preset add/remove.
+No API keys are ever hardcoded. Without any API key, the copilot runs a deterministic offline chemistry diagnosis powered by CIP, HMO, IR/NMR and the 24-entry reaction KB. Settings ship with 4 clean presets (**Gemini**, **DeepSeek**, **Local model**, **Custom**) plus user-defined preset add/remove.
 
 #### E-paper ink aesthetic with custom themes
 

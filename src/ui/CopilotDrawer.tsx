@@ -36,8 +36,22 @@ interface ProviderPreset {
   userAdded?: boolean;
 }
 
-/** 仅保留 4 个克制的内置模型源预设（本地模型 / DeepSeek 官方 / Gemini 官方 / 用户自定义），并支持用户自由新增 */
+/** 仅保留 4 个内置模型源预设（Gemini 官方 / DeepSeek 官方 / 本地模型 / 用户自定义），并支持用户自由新增 */
 const BUILTIN_PROVIDER_PRESETS: ProviderPreset[] = [
+  {
+    id: 'gemini',
+    label: 'Gemini 官方',
+    tag: '官方 API',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'hydrogen',
+  },
+  {
+    id: 'deepseek',
+    label: 'DeepSeek 官方',
+    tag: '官方 API',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-flash',
+  },
   {
     id: 'local',
     label: '本地模型',
@@ -45,20 +59,6 @@ const BUILTIN_PROVIDER_PRESETS: ProviderPreset[] = [
     baseUrl: 'http://localhost:11434/v1',
     model: '',
     keyFree: true,
-  },
-  {
-    id: 'deepseek',
-    label: 'DeepSeek 官方',
-    tag: '官方 API',
-    baseUrl: 'https://api.deepseek.com/v1',
-    model: 'deepseek-chat',
-  },
-  {
-    id: 'gemini',
-    label: 'Gemini 官方',
-    tag: '官方 API',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    model: 'gemini-2.0-flash',
   },
   {
     id: 'custom',
@@ -228,12 +228,14 @@ export const CopilotDrawer: React.FC = () => {
   const [showSettings, setShowSettings] = useState(false);
   const [customPresets, setCustomPresets] = useState<ProviderPreset[]>(() => loadCustomPresets());
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
-    () => localStorage.getItem('carbene_ai_preset_id') || 'local'
+    () => localStorage.getItem('carbene_ai_preset_id') || 'gemini'
   );
   const [baseUrl, setBaseUrl] = useState(() =>
-    readStored('carbene_ai_url', 'cs_v3_ai_url') || 'http://localhost:11434/v1'
+    readStored('carbene_ai_url', 'cs_v3_ai_url') || 'https://generativelanguage.googleapis.com/v1beta/openai'
   );
-  const [model, setModel] = useState(() => readStored('carbene_ai_model', 'cs_v3_ai_model'));
+  const [model, setModel] = useState(() =>
+    readStored('carbene_ai_model', 'cs_v3_ai_model') || 'hydrogen'
+  );
   const [apiKey, setApiKey] = useState(() => readStored('carbene_ai_key', 'cs_v3_ai_key'));
   const [useLocalOnly, setUseLocalOnly] = useState(() => {
     const savedFlag = localStorage.getItem('carbene_ai_local_only') ?? localStorage.getItem('cs_v3_ai_local_only');
@@ -581,7 +583,7 @@ export const CopilotDrawer: React.FC = () => {
             type="text"
             value={model}
             onChange={(e) => setModel(e.target.value)}
-            placeholder="模型名（如 qwen2.5:14b / deepseek-chat / gemini-2.0-flash）"
+            placeholder="模型名（如 hydrogen / deepseek-flash / 本地模型名）"
             className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-100"
           />
           <input
