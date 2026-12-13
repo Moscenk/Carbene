@@ -18,13 +18,23 @@
 }
 
 html,
-body,
-#root {
+body {
   width: 100%;
   height: 100%;
   margin: 0;
   padding: 0;
   overflow: hidden;
+  background-color: var(--cb-canvas);
+  color: var(--cb-ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif;
+}
+
+#root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
   background-color: var(--cb-canvas);
   color: var(--cb-ink);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif;
@@ -240,4 +250,47 @@ body,
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+/* ============================================================================
+ * 界面缩放与文字缩放（自适应分辨率 + 用户可调字号）
+ *
+ * 两套独立倍率，均通过 CSS 变量实现，不改变任何组件的 Tailwind 类名：
+ *  --cb-ui-scale   界面整体倍率：同时缩放文字、间距、图标、圆角（zoom 生效于整棵子树）
+ *  --cb-text-scale 纯文字倍率：只放大/缩小文本，布局不动
+ *
+ * 说明：字号体系已全部改为 rem（如 text-[0.6875rem]），因此根字号缩放即可整体放大文字；
+ * 而 zoom 会连同 padding / gap / icon 一起缩放，适合高 DPI 小屏或远距离阅读。
+ * ============================================================================ */
+:root {
+  --cb-ui-scale: 1;
+  --cb-text-scale: 1;
+}
+
+/*
+ * 界面整体缩放用「根字号」驱动，而不是 zoom：
+ * Tailwind 的 spacing / 图标 / 字号全部是 rem 制，改根字号即可等比放大整套 UI，
+ * 且不会像 zoom 那样破坏 100vw/100vh 与媒体查询（zoom 不改变视口宽度，
+ * 导致布局仍按原分辨率排版、内容被裁切）。
+ */
+html {
+  font-size: calc(16px * var(--cb-ui-scale));
+}
+
+/* 纯文字缩放：只作用在字号上，不影响 padding / gap / 图标尺寸。
+ * 源码里的 text-[Nrem] 已改写为 calc(Nrem * var(--cb-text-scale))，
+ * 这里再补齐 Tailwind 命名档位（text-xs / sm / base …），两者口径一致。 */
+#root .text-xs   { font-size: calc(0.75rem  * var(--cb-text-scale)); }
+#root .text-sm   { font-size: calc(0.875rem * var(--cb-text-scale)); }
+#root .text-base { font-size: calc(1rem     * var(--cb-text-scale)); }
+#root .text-lg   { font-size: calc(1.125rem * var(--cb-text-scale)); }
+#root .text-xl   { font-size: calc(1.25rem  * var(--cb-text-scale)); }
+#root .text-2xl  { font-size: calc(1.5rem   * var(--cb-text-scale)); }
+#root .text-3xl  { font-size: calc(1.875rem * var(--cb-text-scale)); }
+
+/* 浏览器/系统级别的无障碍字号偏好也应被尊重 */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

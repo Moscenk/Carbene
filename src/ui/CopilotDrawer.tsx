@@ -1124,7 +1124,10 @@ export const CopilotDrawer: React.FC = () => {
   );
 
   return (
-    <aside className="w-80 xl:w-96 shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden text-xs">
+    <aside
+      className="shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden text-xs"
+      style={{ width: 'clamp(17rem, 24vw, 26rem)' }}
+    >
       <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0">
         <span className="font-semibold text-slate-100 flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-sky-400" />
@@ -1134,7 +1137,7 @@ export const CopilotDrawer: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowSettings((v) => !v)}
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] border ${
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
               showSettings
                 ? 'bg-sky-600 text-slate-950 border-sky-500'
                 : 'text-slate-300 border-slate-700 hover:bg-slate-800'
@@ -1155,7 +1158,7 @@ export const CopilotDrawer: React.FC = () => {
       </div>
 
       {/* 当前模式指示条 */}
-      <div className="px-3 py-1 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2 text-[10px] shrink-0">
+      <div className="px-3 py-1 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
         <span className="inline-flex items-center gap-1 text-emerald-300 font-mono truncate min-w-0">
           <Cpu className="w-3 h-3 shrink-0" />
           <span className="truncate">{activeModeLabel}</span>
@@ -1163,7 +1166,7 @@ export const CopilotDrawer: React.FC = () => {
         <div className="flex items-center gap-1.5 shrink-0">
           {isRemoteModelActive && (
             <span
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px]"
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[calc(0.5625rem*var(--cb-text-scale))]"
               title="模型可调用画布写入工具，每次写入均须人工批准"
             >
               <ShieldCheck className="w-2.5 h-2.5" />
@@ -1174,7 +1177,7 @@ export const CopilotDrawer: React.FC = () => {
             <button
               type="button"
               onClick={toggleShowReasoning}
-              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[9px] ${
+              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] ${
                 showReasoning
                   ? 'bg-violet-500/15 border-violet-500/40 text-violet-300'
                   : 'border-slate-700 text-slate-400 hover:text-slate-200'
@@ -1204,7 +1207,7 @@ export const CopilotDrawer: React.FC = () => {
         }}
         className="p-2.5 border-b border-slate-800 bg-slate-950/60 space-y-1.5 shrink-0"
       >
-        <div className="text-[11px] font-medium text-emerald-300 flex items-center gap-1">
+        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-emerald-300 flex items-center gap-1">
           <Database className="w-3 h-3" />
           确定性查库（本地字典/IUPAC/多肽/DNA → OPSIN → PubChem）
         </div>
@@ -1228,11 +1231,11 @@ export const CopilotDrawer: React.FC = () => {
       {showSettings && (
         <div className="p-2.5 border-b border-slate-800 bg-slate-950 space-y-2 shrink-0 max-h-[62vh] overflow-y-auto">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-semibold text-slate-300">模型源预设</span>
+            <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-300">模型源预设</span>
             <button
               type="button"
               onClick={() => setAddingPreset((v) => !v)}
-              className="inline-flex items-center gap-0.5 text-[10px] text-sky-400 hover:underline"
+              className="inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-400 hover:underline"
             >
               <Plus className="w-3 h-3" />
               {addingPreset ? '取消新增' : '新增预设'}
@@ -1245,7 +1248,7 @@ export const CopilotDrawer: React.FC = () => {
               return (
                 <div
                   key={p.id}
-                  className={`relative rounded border text-[10px] transition-colors ${
+                  className={`relative rounded border text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
                     active
                       ? 'bg-sky-600 border-sky-500 text-slate-950'
                       : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
@@ -1258,7 +1261,7 @@ export const CopilotDrawer: React.FC = () => {
                   >
                     <div className="font-semibold truncate">{p.label}</div>
                     <div
-                      className={`text-[9px] truncate ${
+                      className={`text-[calc(0.5625rem*var(--cb-text-scale))] truncate ${
                         active ? 'text-sky-100' : 'text-emerald-400'
                       }`}
                     >
@@ -1285,8 +1288,8 @@ export const CopilotDrawer: React.FC = () => {
           {/* 自定义预设 & 新增预设的双模式开关（API 部署 / 本地部署） */}
           {activePresetObj?.dualMode && (
             <div className="flex items-center justify-between gap-1.5 pt-0.5">
-              <span className="text-[10px] text-slate-400">部署模式：</span>
-              <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800 text-[10px]">
+              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">部署模式：</span>
+              <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))]">
                 <button
                   type="button"
                   onClick={() => handleSwitchDualMode('api')}
@@ -1318,8 +1321,8 @@ export const CopilotDrawer: React.FC = () => {
           {addingPreset && (
             <div className="p-2 rounded bg-slate-900 border border-sky-500/40 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-medium text-sky-300">新增自定义模型源</span>
-                <div className="inline-flex rounded bg-slate-950 p-0.5 border border-slate-800 text-[10px]">
+                <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-medium text-sky-300">新增自定义模型源</span>
+                <div className="inline-flex rounded bg-slate-950 p-0.5 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))]">
                   <button
                     type="button"
                     onClick={() => {
@@ -1351,7 +1354,7 @@ export const CopilotDrawer: React.FC = () => {
                 value={newPresetName}
                 onChange={(e) => setNewPresetName(e.target.value)}
                 placeholder="预设名称（如：课题组服务器 / 本地 LM Studio）"
-                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-100"
+                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
               />
               <input
                 type="text"
@@ -1362,14 +1365,14 @@ export const CopilotDrawer: React.FC = () => {
                     ? '本地地址（默认 http://localhost:11434/v1）'
                     : 'API Base URL（OpenAI 兼容 /v1）'
                 }
-                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 font-mono text-[11px] text-slate-100"
+                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
               />
               <input
                 type="text"
                 value={newPresetModel}
                 onChange={(e) => setNewPresetModel(e.target.value)}
                 placeholder="默认模型名（可选，留空自填）"
-                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 font-mono text-[11px] text-slate-100"
+                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
               />
               <button
                 type="button"
@@ -1378,7 +1381,7 @@ export const CopilotDrawer: React.FC = () => {
                   (newPresetMode === 'api' && !newPresetUrl.trim())
                 }
                 onClick={handleAddCustomPreset}
-                className="w-full py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-slate-950 text-[11px] font-medium"
+                className="w-full py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-slate-950 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
               >
                 保存为预设
               </button>
@@ -1394,7 +1397,7 @@ export const CopilotDrawer: React.FC = () => {
                 ? '本地服务地址（如 http://localhost:11434/v1）'
                 : 'API Base URL（如 https://api.deepseek.com/v1）'
             }
-            className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-100"
+            className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
           />
           <input
             type="password"
@@ -1405,18 +1408,18 @@ export const CopilotDrawer: React.FC = () => {
                 ? '本地部署可留空（免 Key）'
                 : 'API Key（留空则使用内置离线化学诊断）'
             }
-            className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-100"
+            className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
           />
           <input
             type="text"
             value={model}
             onChange={(e) => setModel(e.target.value)}
             placeholder="当前使用模型 ID（可手填或点击下方拉取列表选择）"
-            className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-100"
+            className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
           />
 
           {/* 模型列表管理条：拉取列表 / 添加全部模型 / 移除失效模型 */}
-          <div className="grid grid-cols-3 gap-1 text-[10px]">
+          <div className="grid grid-cols-3 gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
             <button
               type="button"
               disabled={fetchingModels || !baseUrl.trim()}
@@ -1455,7 +1458,7 @@ export const CopilotDrawer: React.FC = () => {
 
           {modelStatus && (
             <div
-              className={`px-2 py-1 rounded text-[10px] border ${
+              className={`px-2 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
                 modelStatus.kind === 'err'
                   ? 'bg-rose-950/50 border-rose-500/40 text-rose-200'
                   : modelStatus.kind === 'ok'
@@ -1470,7 +1473,7 @@ export const CopilotDrawer: React.FC = () => {
           {/* 当前源已保存的模型列表（一键切换 / 失效标红 / 单项移除） */}
           {currentSavedModels.length > 0 && (
             <div className="p-2 rounded bg-slate-900/90 border border-slate-800 space-y-1.5">
-              <div className="flex items-center justify-between text-[10px] text-slate-400">
+              <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
                 <span>已保存模型 ({currentSavedModels.length})</span>
                 <button
                   type="button"
@@ -1487,7 +1490,7 @@ export const CopilotDrawer: React.FC = () => {
                   return (
                     <span
                       key={mId}
-                      className={`inline-flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded border text-[10px] font-mono ${
+                      className={`inline-flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
                         isInvalid
                           ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
                           : isCurrent
@@ -1504,7 +1507,7 @@ export const CopilotDrawer: React.FC = () => {
                         {mId}
                       </button>
                       {isInvalid && (
-                        <span className="px-1 rounded bg-rose-500/30 text-[9px] font-sans">
+                        <span className="px-1 rounded bg-rose-500/30 text-[calc(0.5625rem*var(--cb-text-scale))] font-sans">
                           失效
                         </span>
                       )}
@@ -1528,7 +1531,7 @@ export const CopilotDrawer: React.FC = () => {
           {/* 在线拉取的模型候选列表（搜索过滤 + 单项添加/切换） */}
           {hasRemoteForCurrentUrl && remoteModels && remoteModels.length > 0 && (
             <div className="p-2 rounded bg-slate-900/90 border border-sky-500/30 space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-[10px]">
+              <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
                 <span className="text-sky-300 font-medium">
                   在线可用模型 ({filteredRemoteModels.length}/{remoteModels.length})
                 </span>
@@ -1546,7 +1549,7 @@ export const CopilotDrawer: React.FC = () => {
                   value={modelFilter}
                   onChange={(e) => setModelFilter(e.target.value)}
                   placeholder="筛选模型名…"
-                  className="w-full px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-100"
+                  className="w-full px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-100"
                 />
               )}
               <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
@@ -1556,7 +1559,7 @@ export const CopilotDrawer: React.FC = () => {
                   return (
                     <div
                       key={mId}
-                      className="flex items-center justify-between gap-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-800 hover:border-sky-500/40 text-[10px] font-mono"
+                      className="flex items-center justify-between gap-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-800 hover:border-sky-500/40 text-[calc(0.625rem*var(--cb-text-scale))] font-mono"
                     >
                       <button
                         type="button"
@@ -1576,7 +1579,7 @@ export const CopilotDrawer: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleToggleSingleModel(mId)}
-                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-sans text-[9px] shrink-0 ${
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-sans text-[calc(0.5625rem*var(--cb-text-scale))] shrink-0 ${
                           isAdded
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                             : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
@@ -1664,7 +1667,7 @@ export const CopilotDrawer: React.FC = () => {
                         )
                       )
                     }
-                    className="w-full flex items-center gap-1 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-800/60"
+                    className="w-full flex items-center gap-1 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:bg-slate-800/60"
                     title="显示 / 收起该模型的思考过程"
                   >
                     {m.reasoningOpen ? (
@@ -1679,7 +1682,7 @@ export const CopilotDrawer: React.FC = () => {
                     </span>
                   </button>
                   {m.reasoningOpen && (
-                    <div className="px-2 py-1.5 border-t border-slate-700 text-[11px] leading-relaxed whitespace-pre-wrap text-slate-400 font-mono max-h-56 overflow-y-auto">
+                    <div className="px-2 py-1.5 border-t border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] leading-relaxed whitespace-pre-wrap text-slate-400 font-mono max-h-56 overflow-y-auto">
                       {m.reasoning}
                     </div>
                   )}
@@ -1694,7 +1697,7 @@ export const CopilotDrawer: React.FC = () => {
               {proposals.length > 0 && (
                 <div className="mt-2.5 space-y-2">
                   {pendingProposals.length >= 2 && (
-                    <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-[10px]">
+                    <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-[calc(0.625rem*var(--cb-text-scale))]">
                       <span className="text-amber-200 font-medium">
                         共 {pendingProposals.length} 项待批准画布写入
                       </span>
@@ -1731,12 +1734,12 @@ export const CopilotDrawer: React.FC = () => {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300">
+                        <span className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-amber-300">
                           <Wrench className="w-3 h-3 shrink-0" />
                           {p.label}
                         </span>
                         <span
-                          className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
+                          className={`text-[calc(0.5625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded font-medium ${
                             p.status === 'approved'
                               ? 'bg-emerald-500/20 text-emerald-300'
                               : p.status === 'rejected'
@@ -1760,10 +1763,10 @@ export const CopilotDrawer: React.FC = () => {
                         </span>
                       </div>
 
-                      <div className="text-[11px] font-medium text-slate-100">{p.summary}</div>
+                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-slate-100">{p.summary}</div>
 
                       {p.details.length > 0 && editingProposalId !== p.id && (
-                        <div className="space-y-0.5 text-[10px] font-mono text-slate-300 bg-slate-950/70 rounded p-1.5 border border-slate-800/80">
+                        <div className="space-y-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-300 bg-slate-950/70 rounded p-1.5 border border-slate-800/80">
                           {p.details.map((line, i) => (
                             <div key={i} className="break-all">
                               {line}
@@ -1780,7 +1783,7 @@ export const CopilotDrawer: React.FC = () => {
                             {p.args.tool === 'add_reaction_route' ? (
                               p.args.nodes.map((node) => (
                                 <div key={node.key} className="space-y-0.5">
-                                  <div className="text-[10px] text-slate-300 font-medium">
+                                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 font-medium">
                                     [{node.key}] {node.title}
                                   </div>
                                   <input
@@ -1789,7 +1792,7 @@ export const CopilotDrawer: React.FC = () => {
                                     onChange={(e) =>
                                       handleUpdateProposalSmiles(m.id, p.id, node.key, e.target.value)
                                     }
-                                    className="w-full px-1.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[10px] text-slate-100"
+                                    className="w-full px-1.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-100"
                                   />
                                 </div>
                               ))
@@ -1800,7 +1803,7 @@ export const CopilotDrawer: React.FC = () => {
                                 onChange={(e) =>
                                   handleUpdateProposalSmiles(m.id, p.id, null, e.target.value)
                                 }
-                                className="w-full px-1.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[10px] text-slate-100"
+                                className="w-full px-1.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-100"
                               />
                             )}
                           </div>
@@ -1808,7 +1811,7 @@ export const CopilotDrawer: React.FC = () => {
 
                       {p.resultMessage && (
                         <div
-                          className={`text-[10px] ${
+                          className={`text-[calc(0.625rem*var(--cb-text-scale))] ${
                             p.status === 'approved'
                               ? 'text-emerald-300'
                               : p.status === 'error'
@@ -1828,7 +1831,7 @@ export const CopilotDrawer: React.FC = () => {
                               setEditingProposalId(null);
                               void handleApproveProposal(m.id, p);
                             }}
-                            className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-medium"
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
                           >
                             <Check className="w-3 h-3" />
                             {p.status === 'error' ? '重试写入画布' : '批准并写入画布'}
@@ -1841,7 +1844,7 @@ export const CopilotDrawer: React.FC = () => {
                               onClick={() =>
                                 setEditingProposalId(editingProposalId === p.id ? null : p.id)
                               }
-                              className="inline-flex items-center justify-center py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[10px]"
+                              className="inline-flex items-center justify-center py-1 px-2 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))]"
                             >
                               {editingProposalId === p.id ? '完成' : '改SMILES'}
                             </button>
@@ -1852,7 +1855,7 @@ export const CopilotDrawer: React.FC = () => {
                               setEditingProposalId(null);
                               handleRejectProposal(m.id, p.id);
                             }}
-                            className="inline-flex items-center justify-center gap-1 py-1 px-2.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
+                            className="inline-flex items-center justify-center gap-1 py-1 px-2.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.6875rem*var(--cb-text-scale))]"
                           >
                             <X className="w-3 h-3" />
                             拒绝
@@ -1860,7 +1863,7 @@ export const CopilotDrawer: React.FC = () => {
                         </div>
                       )}
                       {p.status === 'executing' && (
-                        <div className="inline-flex items-center gap-1 text-[10px] text-sky-300">
+                        <div className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300">
                           <Loader2 className="w-3 h-3 animate-spin" />
                           正在调用化学内核解析结构并写入画布…
                         </div>
@@ -1875,15 +1878,15 @@ export const CopilotDrawer: React.FC = () => {
                   key={idx}
                   className="mt-2 p-2 rounded bg-amber-500/10 border border-amber-500/40 space-y-1.5"
                 >
-                  <div className="flex items-center gap-1 text-[10px] text-amber-300 font-medium">
+                  <div className="flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300 font-medium">
                     <AlertTriangle className="w-3 h-3" />
                     AI 推演结构，请核验
                   </div>
-                  <div className="font-mono text-[10px] text-slate-300 break-all">{sm}</div>
+                  <div className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 break-all">{sm}</div>
                   <button
                     type="button"
                     onClick={() => void importByNameOrSmiles(sm)}
-                    className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[11px]"
+                    className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[calc(0.6875rem*var(--cb-text-scale))]"
                   >
                     载入到画布核验
                   </button>

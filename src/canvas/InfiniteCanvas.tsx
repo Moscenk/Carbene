@@ -319,20 +319,20 @@ export const InfiniteCanvas: React.FC = () => {
               }`}
             >
               <div
-                className="text-[10px] font-semibold text-slate-100 truncate"
+                className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate"
                 title={edge.reagents_text}
               >
                 {edge.reagents_text || '点击设置条件'}
               </div>
-              <div className="mt-0.5 flex items-center justify-between gap-1 text-[10px]">
-                <span className="font-mono text-sky-300">{edge.yield_percent}%</span>
+              <div className="mt-0.5 flex items-center justify-between gap-1 whitespace-nowrap text-[calc(0.625rem*var(--cb-text-scale))]">
+                <span className="font-mono text-sky-300 shrink-0">{edge.yield_percent}%</span>
                 <button
                   type="button"
                   onClick={() => {
                     setOpenEdgeId(isEdgeOpen ? null : edge.id);
                     setShowAllKb(false);
                   }}
-                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors ${
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isEdgeOpen
                       ? 'bg-amber-500 text-slate-950'
                       : 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300'
@@ -393,7 +393,7 @@ export const InfiniteCanvas: React.FC = () => {
             >
               {/* 卡片头 */}
               <div className="h-8 px-2.5 border-b border-slate-800 flex items-center justify-between gap-1 bg-slate-950/80 shrink-0">
-                <span className="text-[11px] font-semibold text-slate-200 truncate">
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate">
                   {node.title}
                 </span>
                 <div className="flex items-center gap-0.5 shrink-0">
@@ -404,7 +404,7 @@ export const InfiniteCanvas: React.FC = () => {
                       e.stopPropagation();
                       void spawnReactionStepFromNode(node.id);
                     }}
-                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[10px] text-amber-300 hover:bg-slate-800"
+                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300 hover:bg-slate-800"
                   >
                     <ArrowRight className="w-3 h-3" />
                   </button>
@@ -451,7 +451,7 @@ export const InfiniteCanvas: React.FC = () => {
               {/* 极简静态 SVG 预览（零事件监听，确保高帧率） */}
               <div className="flex-1 bg-[#0b1120] relative overflow-hidden">
                 {node.graph.atoms.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-[11px] text-slate-500">
+                  <div className="h-full flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500">
                     双击绘制结构
                   </div>
                 ) : (
@@ -475,7 +475,7 @@ export const InfiniteCanvas: React.FC = () => {
               </div>
 
               {/* 底部理化摘要 */}
-              <div className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between text-[10px] font-mono text-slate-400 shrink-0">
+              <div className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0">
                 <span className="text-sky-300">{summary.formula || '空'}</span>
                 <span>MW {summary.mol_weight.toFixed(2)}</span>
               </div>
@@ -494,7 +494,7 @@ export const InfiniteCanvas: React.FC = () => {
             className="pointer-events-auto w-full max-w-lg rounded-2xl bg-slate-900/95 border border-slate-800 shadow-2xl p-6 space-y-5 backdrop-blur-md"
           >
             <div className="space-y-1.5 text-center">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-[11px] font-medium text-sky-300">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-sky-300">
                 <Sparkles className="w-3 h-3" />
                 空白化学工作画布
               </div>
@@ -517,7 +517,7 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-slate-100">新建分子并绘制</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">进入 2D 骨架与弯箭头编辑器</div>
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5">进入 2D 骨架与弯箭头编辑器</div>
                 </div>
               </button>
 
@@ -531,7 +531,7 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-slate-100">打开本地化学文件</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">.chemdoc / .mol / .sdf / Smart-PNG</div>
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5">.chemdoc / .mol / .sdf / Smart-PNG</div>
                 </div>
               </button>
             </div>
@@ -550,7 +550,7 @@ export const InfiniteCanvas: React.FC = () => {
                     <div className="text-xs font-semibold text-emerald-200">
                       加载专门教学示范画布
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5 truncate">
                       1-溴丁烷 → 1-丁烯（E2 消除）→ 1,2-环氧丁烷（mCPBA 环氧化）· 体验机理查表与收率级联
                     </div>
                   </div>
@@ -583,7 +583,7 @@ export const InfiniteCanvas: React.FC = () => {
         >
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
-        <span className="font-mono text-[11px] text-slate-400 w-10 text-center">
+        <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 w-10 text-center">
           {Math.round(zoom * 100)}%
         </span>
         <button
@@ -626,7 +626,7 @@ export const InfiniteCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowAllKb((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] border ${
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
                   showAllKb
                     ? 'bg-sky-500 text-slate-950 border-sky-400'
                     : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
@@ -649,9 +649,9 @@ export const InfiniteCanvas: React.FC = () => {
             {/* 条件输入与实时温度/溶剂/热光控制 */}
             <div className="space-y-2 p-2.5 rounded-lg bg-slate-950/75 border border-slate-800">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-slate-300">反应试剂 / 条件</span>
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-slate-300">反应试剂 / 条件</span>
                 {openEdgeProduct && (
-                  <span className="text-[10px] text-slate-400 truncate max-w-[190px]">
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate max-w-[190px]">
                     目标：{openEdgeProduct.title}
                   </span>
                 )}
@@ -662,7 +662,7 @@ export const InfiniteCanvas: React.FC = () => {
                 placeholder="输入试剂/条件（如 NaOH/DMSO、t-BuOK、NaBH4、PCC、mCPBA…）"
                 className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
               />
-              <div className="grid grid-cols-3 gap-1.5 pt-1 text-[10px]">
+              <div className="grid grid-cols-3 gap-1.5 pt-1 text-[calc(0.625rem*var(--cb-text-scale))]">
                 <label className="space-y-0.5">
                   <span className="text-slate-400">温度 {openEdgeCond.tempK} K</span>
                   <input
@@ -733,7 +733,7 @@ export const InfiniteCanvas: React.FC = () => {
                 {edgeAnalysis.reagentConflicts.map((c, idx) => (
                   <div
                     key={idx}
-                    className={`p-2 rounded-lg border text-[11px] flex items-start gap-1.5 ${
+                    className={`p-2 rounded-lg border text-[calc(0.6875rem*var(--cb-text-scale))] flex items-start gap-1.5 ${
                       c.severity === 'error'
                         ? 'bg-rose-950/60 border-rose-500/60 text-rose-200'
                         : 'bg-amber-950/50 border-amber-500/50 text-amber-200'
@@ -742,7 +742,7 @@ export const InfiniteCanvas: React.FC = () => {
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <div>
                       <div className="font-semibold">{c.title}</div>
-                      <div className="text-[10px] opacity-90">{c.detail}</div>
+                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] opacity-90">{c.detail}</div>
                     </div>
                   </div>
                 ))}
@@ -755,7 +755,7 @@ export const InfiniteCanvas: React.FC = () => {
                   value={kbQuery}
                   onChange={(e) => setKbQuery(e.target.value)}
                   placeholder="检索全部 24 条开源风格机理条目（如 SN2, Diels-Alder, 氧化, Suzuki）"
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-100"
+                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
                 />
                 {filteredKb.map((entry) => {
                   const isExp = expandedMechId === entry.id;
@@ -766,29 +766,29 @@ export const InfiniteCanvas: React.FC = () => {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-slate-100">{entry.nameZh}</span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
+                        <span className="text-[calc(0.5625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
                           {entry.sourceRef}
                         </span>
                       </div>
-                      <div className="text-[10px] text-slate-400">
+                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
                         典型试剂：{entry.typicalReagents}
                       </div>
-                      <div className="text-[10px] text-emerald-300/90">{entry.selectivity}</div>
+                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-emerald-300/90">{entry.selectivity}</div>
                       <button
                         type="button"
                         onClick={() => setExpandedMechId(isExp ? null : entry.id)}
-                        className="inline-flex items-center gap-0.5 text-[10px] text-sky-400 hover:underline"
+                        className="inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-400 hover:underline"
                       >
                         {isExp ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                         {isExp ? '收起分步机理' : `查看分步机理 (${entry.steps.length} 步)`}
                       </button>
                       {isExp && (
                         <div className="pt-1 space-y-1 border-t border-slate-800">
-                          <div className="text-[9px] font-mono text-slate-500 break-all">
+                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
                             SMIRKS: {entry.smirks}
                           </div>
                           {entry.steps.map((st, i) => (
-                            <div key={i} className="p-1.5 rounded bg-slate-900 text-[10px]">
+                            <div key={i} className="p-1.5 rounded bg-slate-900 text-[calc(0.625rem*var(--cb-text-scale))]">
                               <div className="font-semibold text-amber-300">
                                 {i + 1}. {st.title}（{st.arrowSummary}）
                               </div>
@@ -805,7 +805,7 @@ export const InfiniteCanvas: React.FC = () => {
               edgeAnalysis && (
                 <div className="space-y-2">
                   {/* 底物自动识别的官能团特征 */}
-                  <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                  <div className="flex flex-wrap items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
                     <span className="text-slate-400">底物检出位点:</span>
                     {edgeAnalysis.substrateFeatures.length === 0 ? (
                       <span className="text-slate-500">未检出常见反应官能团（可点右上角浏览全部知识库）</span>
@@ -822,7 +822,7 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
 
                   {edgeAnalysis.matches.length === 0 ? (
-                    <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-[11px] text-slate-400">
+                    <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                       当前底物与试剂组合暂无直接匹配路径。请尝试调整上方试剂关键字（如 NaOH / NaBH₄ / PCC / mCPBA），或点击右上角查看全部 {REACTION_KNOWLEDGE_BASE.length} 条本地机理知识库。
                     </div>
                   ) : (
@@ -835,20 +835,20 @@ export const InfiniteCanvas: React.FC = () => {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-slate-100">{m.entry.nameZh}</span>
-                            <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">
+                            <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">
                               {m.branchingPercent.toFixed(1)}%
                             </span>
                           </div>
-                          <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
                             <span>{m.reason}</span>
                             <span className="font-mono">ΔG‡ ≈ {m.effectiveBarrierKj} kJ/mol</span>
                           </div>
-                          <div className="text-[10px] text-sky-300/90">{m.entry.selectivity}</div>
+                          <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300/90">{m.entry.selectivity}</div>
                           <div className="flex items-center justify-between gap-2 pt-1">
                             <button
                               type="button"
                               onClick={() => setExpandedMechId(isExp ? null : m.entry.id)}
-                              className="inline-flex items-center gap-0.5 text-[10px] text-slate-300 hover:text-sky-300"
+                              className="inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:text-sky-300"
                             >
                               {isExp ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                               机理详情 ({m.entry.sourceRef})
@@ -863,7 +863,7 @@ export const InfiniteCanvas: React.FC = () => {
                                     m.entry.nameZh
                                   )
                                 }
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[10px]"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))]"
                               >
                                 <Sparkles className="w-3 h-3" />
                                 生成产物 ({m.productFormula})
@@ -872,11 +872,11 @@ export const InfiniteCanvas: React.FC = () => {
                           </div>
                           {isExp && (
                             <div className="pt-1.5 space-y-1 border-t border-slate-800">
-                              <div className="text-[9px] font-mono text-slate-500 break-all">
+                              <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
                                 SMIRKS: {m.entry.smirks}
                               </div>
                               {m.entry.steps.map((st, i) => (
-                                <div key={i} className="p-1.5 rounded bg-slate-900 text-[10px]">
+                                <div key={i} className="p-1.5 rounded bg-slate-900 text-[calc(0.625rem*var(--cb-text-scale))]">
                                   <div className="font-semibold text-amber-300">
                                     第 {i + 1} 步 · {st.title}（{st.arrowSummary}）
                                   </div>

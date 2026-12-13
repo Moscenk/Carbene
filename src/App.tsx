@@ -128,7 +128,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="h-screen w-screen flex flex-col bg-slate-950 text-slate-100 overflow-hidden relative"
+      className="h-full w-full flex flex-col bg-slate-950 text-slate-100 overflow-hidden relative"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={(e) => void handleDrop(e)}
@@ -169,9 +169,9 @@ export const App: React.FC = () => {
       </div>
 
       {/* 底部精简状态栏 */}
-      <footer className="h-7 shrink-0 bg-slate-900 border-t border-slate-800 px-3 flex items-center justify-between text-[11px] text-slate-400">
-        <div className="flex items-center gap-3 min-w-0 truncate">
-          <span className="text-slate-200 font-medium truncate max-w-[220px]">
+      <footer className="min-h-7 shrink-0 bg-slate-900 border-t border-slate-800 px-3 py-1 flex items-center justify-between gap-3 whitespace-nowrap text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden whitespace-nowrap">
+          <span className="text-slate-200 font-medium truncate min-w-0 max-w-[220px] shrink">
             {activeNode?.title ?? '空白画布'}
           </span>
           {!summary && (
@@ -181,22 +181,22 @@ export const App: React.FC = () => {
           )}
           {summary && (
             <>
-              <span className="font-mono text-sky-300">{summary.formula}</span>
-              <span className="font-mono">MW {summary.mol_weight.toFixed(2)}</span>
-              <span className="font-mono hidden md:inline">
+              <span className="font-mono text-sky-300 shrink-0">{summary.formula}</span>
+              <span className="font-mono shrink-0">MW {summary.mol_weight.toFixed(2)}</span>
+              <span className="font-mono hidden md:inline shrink-0">
                 Exact {summary.exact_mass.toFixed(4)}
               </span>
-              <span className="hidden lg:inline">
+              <span className="hidden lg:inline shrink-0">
                 HBD {summary.hbd_count} / HBA {summary.hba_count}
               </span>
               {(activeNode?.graph.overlays.diagnostics.length ?? 0) > 0 ? (
-                <span className="inline-flex items-center gap-1 text-amber-300">
-                  <AlertTriangle className="w-3 h-3" />
+                <span className="inline-flex items-center gap-1 text-amber-300 shrink-0">
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
                   {(activeNode?.graph.overlays.diagnostics.length ?? 0)} 项化合价/配位提示
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-emerald-400">
-                  <CheckCircle2 className="w-3 h-3" />
+                <span className="inline-flex items-center gap-1 text-emerald-400 shrink-0">
+                  <CheckCircle2 className="w-3 h-3 shrink-0" />
                   电子守恒校验正常
                 </span>
               )}
@@ -204,10 +204,10 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
-          <span className="truncate max-w-[360px] text-slate-300">{statusMessage}</span>
+        <div className="flex items-center gap-3 shrink-0 min-w-0">
+          <span className="truncate max-w-[360px] min-w-0 text-slate-300">{statusMessage}</span>
           {isTauriRuntime() ? (
-            <span className="hidden xl:inline-flex items-center gap-1 text-[10px] font-mono text-slate-500">
+            <span className="hidden xl:inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500">
               <Cpu className="w-3 h-3" />
               {capabilities?.xtb.available ? 'xTB✓' : 'xTB○'} ·{' '}
               {capabilities?.obabel.available ? 'obabel✓' : 'obabel○'} ·{' '}
@@ -218,7 +218,7 @@ export const App: React.FC = () => {
               href="https://github.com/Moscenk/Carbene/releases/latest"
               target="_blank"
               rel="noreferrer"
-              className="hidden sm:inline-flex items-center gap-1 text-[10px] text-sky-400 hover:underline"
+              className="hidden sm:inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-400 hover:underline"
               title="当前为浏览器在线试玩版；下载桌面端可获得本地 SQLite 与 xTB/OpenBabel 支持"
             >
               <Download className="w-3 h-3" />

@@ -45,11 +45,16 @@ import type {
 } from '../kernel/types';
 import { lookupStructureByName } from '../services/lookupService';
 import {
+  applyScaleToDocument,
   applyThemeToDocument,
   loadPersistedTheme,
   resolveTheme,
   savePersistedTheme,
+  TEXT_SCALE_MAX,
+  TEXT_SCALE_MIN,
   THEME_PRESETS,
+  UI_SCALE_MAX,
+  UI_SCALE_MIN,
   type CustomThemeColors,
 } from '../theme/themes';
 import {
@@ -336,6 +341,10 @@ export interface WorkspaceState {
   lastReactionPrediction: ReactionPredictionResult | null;
   themeId: string;
   customColors: CustomThemeColors;
+  /** 界面整体缩放倍率（含间距与图标） */
+  uiScale: number;
+  /** 纯文字缩放倍率 */
+  textScale: number;
 
   // 3D 与 L3 xTB 状态
   active3DSdf: string;
@@ -437,6 +446,12 @@ export interface WorkspaceState {
   materializePredictedProduct: (smiles: string, reagentsText: string, score: number) => Promise<void>;
   setThemePreset: (themeId: string) => void;
   updateCustomColor: (key: keyof CustomThemeColors, hex: string) => void;
+  /** 设置界面整体缩放倍率（含间距与图标） */
+  setUiScale: (value: number) => void;
+  /** 设置纯文字缩放倍率 */
+  setTextScale: (value: number) => void;
+  /** 一键重置两项缩放到标准 */
+  resetScale: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setRenderStyle3D: (style: RenderStyle3D) => void;
   setSurfaceMode3D: (mode: SurfaceMode3D) => void;
@@ -461,6 +476,7 @@ export interface WorkspaceState {
 const initialDoc = buildEmptyCanvasDoc();
 const initialThemePersisted = loadPersistedTheme();
 applyThemeToDocument(resolveTheme(initialThemePersisted.themeId, initialThemePersisted.customColors));
+applyScaleToDocument(initialThemePersisted.uiScale ?? 1, initialThemePersisted.textScale ?? 1);
 let latest3DJobId = 0;
 let latestAnalysisJobId = 0;
 
@@ -508,6 +524,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   lastReactionPrediction: null,
   themeId: initialThemePersisted.themeId,
   customColors: initialThemePersisted.customColors,
+  uiScale: initialThemePersisted.uiScale ?? 1,
+  textScale: initialThemePersisted.textScale ?? 1,
 
   active3DSdf: '',
   active3DSource: null,
@@ -1497,7 +1515,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       : get().customColors;
     const theme = resolveTheme(themeId, nextCustom);
     applyThemeToDocument(theme);
-    savePersistedTheme({ themeId, customColors: nextCustom });
+    savePersistedTheme({
+      themeId,
+      customColors: nextCustom,
+      uiScale: get().uiScale,
+      textScale: get().textScale,
+    });
     window.setTimeout(() => void get().persistCurrentConfig(), 0);
     set({
       themeId,
@@ -1509,13 +1532,53 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const nextCustom: CustomThemeColors = { ...get().customColors, [key]: hex };
     const theme = resolveTheme('custom', nextCustom);
     applyThemeToDocument(theme);
-    savePersistedTheme({ themeId: 'custom', customColors: nextCustom });
+    savePersistedTheme({
+      themeId: 'custom',
+      customColors: nextCustom,
+      uiScale: get().uiScale,
+      textScale: get().textScale,
+    });
     window.setTimeout(() => void get().persistCurrentConfig(), 0);
     set({
       themeId: 'custom',
       customColors: nextCustom,
       statusMessage: '已应用自定义配色方案',
     });
+  },
+  setUiScale: (value) => {
+    const next = Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Number(value) || 1));
+    applyScaleToDocument(next, get().textScale);
+    savePersistedTheme({
+      themeId: get().themeId,
+      customColors: get().customColors,
+      uiScale: next,
+      textScale: get().textScale,
+    });
+    window.setTimeout(() => void get().persistCurrentConfig(), 0);
+    set({ uiScale: next, statusMessage: `界面缩放：${Math.round(next * 100)}%` });
+  },
+  setTextScale: (value) => {
+    const next = Math.min(TEXT_SCALE_MAX, Math.max(TEXT_SCALE_MIN, Number(value) || 1));
+    applyScaleToDocument(get().uiScale, next);
+    savePersistedTheme({
+      themeId: get().themeId,
+      customColors: get().customColors,
+      uiScale: get().uiScale,
+      textScale: next,
+    });
+    window.setTimeout(() => void get().persistCurrentConfig(), 0);
+    set({ textScale: next, statusMessage: `文字缩放：${Math.round(next * 100)}%` });
+  },
+  resetScale: () => {
+    applyScaleToDocument(1, 1);
+    savePersistedTheme({
+      themeId: get().themeId,
+      customColors: get().customColors,
+      uiScale: 1,
+      textScale: 1,
+    });
+    window.setTimeout(() => void get().persistCurrentConfig(), 0);
+    set({ uiScale: 1, textScale: 1, statusMessage: '已重置界面与文字缩放为标准' });
   },
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   setRenderStyle3D: (style) => set({ renderStyle3D: style }),

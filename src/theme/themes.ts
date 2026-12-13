@@ -171,9 +171,56 @@ export function buildCustomTheme(colors: CustomThemeColors): ThemePalette {
   };
 }
 
+/** 界面缩放档位：既提供预设档，也允许任意数值 */
+export const UI_SCALE_PRESETS = [
+  { id: 'compact', label: '紧凑', value: 0.85 },
+  { id: 'normal', label: '标准', value: 1 },
+  { id: 'comfortable', label: '舒适', value: 1.15 },
+  { id: 'large', label: '大', value: 1.3 },
+  { id: 'xlarge', label: '特大', value: 1.5 },
+] as const;
+
+/** 文字缩放档位（只放大文字，不改变布局尺寸） */
+export const TEXT_SCALE_PRESETS = [
+  { id: 'small', label: '小', value: 0.9 },
+  { id: 'normal', label: '标准', value: 1 },
+  { id: 'large', label: '大', value: 1.15 },
+  { id: 'xlarge', label: '特大', value: 1.3 },
+] as const;
+
+export const UI_SCALE_MIN = 0.75;
+export const UI_SCALE_MAX = 2;
+export const TEXT_SCALE_MIN = 0.8;
+export const TEXT_SCALE_MAX = 1.8;
+
 export interface PersistedThemeState {
   themeId: string;
   customColors: CustomThemeColors;
+  /** 界面整体缩放倍率（含间距、图标） */
+  uiScale?: number;
+  /** 纯文字缩放倍率 */
+  textScale?: number;
+}
+
+function clamp(v: number, min: number, max: number): number {
+  if (!Number.isFinite(v)) return 1;
+  return Math.min(max, Math.max(min, v));
+}
+
+/**
+ * 应用缩放：写入 CSS 变量，全局生效且不触碰任何组件的类名。
+ * - uiScale   → --cb-ui-scale（作用于 #root 的 zoom）
+ * - textScale → --cb-text-scale（作用于 html 根字号，所有 rem 字号等比跟随）
+ */
+export function applyScaleToDocument(uiScale: number, textScale: number): void {
+  if (typeof document === 'undefined') return;
+  const ui = clamp(uiScale, UI_SCALE_MIN, UI_SCALE_MAX);
+  const text = clamp(textScale, TEXT_SCALE_MIN, TEXT_SCALE_MAX);
+  const root = document.documentElement;
+  root.style.setProperty('--cb-ui-scale', String(ui));
+  root.style.setProperty('--cb-text-scale', String(text));
+  root.setAttribute('data-ui-scale', String(ui));
+  root.setAttribute('data-text-scale', String(text));
 }
 
 export function loadPersistedTheme(): PersistedThemeState {
@@ -187,6 +234,8 @@ export function loadPersistedTheme(): PersistedThemeState {
       accent: THEME_PRESETS[0].accent,
       viewer3dBg: THEME_PRESETS[0].viewer3dBg,
     },
+    uiScale: 1,
+    textScale: 1,
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -198,6 +247,8 @@ export function loadPersistedTheme(): PersistedThemeState {
         ...fallback.customColors,
         ...(parsed.customColors || {}),
       },
+      uiScale: clamp(Number(parsed.uiScale ?? 1), UI_SCALE_MIN, UI_SCALE_MAX),
+      textScale: clamp(Number(parsed.textScale ?? 1), TEXT_SCALE_MIN, TEXT_SCALE_MAX),
     };
   } catch {
     return fallback;

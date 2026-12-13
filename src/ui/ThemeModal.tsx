@@ -1,9 +1,11 @@
 import React from 'react';
-import { Check, Palette, RotateCcw, X } from 'lucide-react';
+import { Check, Maximize, Palette, RotateCcw, Type, X } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
   DEFAULT_THEME_ID,
+  TEXT_SCALE_PRESETS,
   THEME_PRESETS,
+  UI_SCALE_PRESETS,
   type CustomThemeColors,
 } from '../theme/themes';
 
@@ -23,6 +25,11 @@ export const ThemeModal: React.FC = () => {
   const customColors = useWorkspaceStore((s) => s.customColors);
   const setThemePreset = useWorkspaceStore((s) => s.setThemePreset);
   const updateCustomColor = useWorkspaceStore((s) => s.updateCustomColor);
+  const uiScale = useWorkspaceStore((s) => s.uiScale);
+  const textScale = useWorkspaceStore((s) => s.textScale);
+  const setUiScale = useWorkspaceStore((s) => s.setUiScale);
+  const setTextScale = useWorkspaceStore((s) => s.setTextScale);
+  const resetScale = useWorkspaceStore((s) => s.resetScale);
 
   if (!open) return null;
 
@@ -80,7 +87,7 @@ export const ThemeModal: React.FC = () => {
                       }}
                     >
                       <div
-                        className="h-full w-14 rounded border flex items-center justify-center text-[10px] font-bold font-mono"
+                        className="h-full w-14 rounded border flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] font-bold font-mono"
                         style={{
                           backgroundColor: preset.surface,
                           borderColor: preset.border,
@@ -109,12 +116,126 @@ export const ThemeModal: React.FC = () => {
                       <span className="text-xs font-semibold text-slate-100">{preset.name}</span>
                       {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
                     </div>
-                    <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+                    <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5 leading-snug">
                       {preset.description}
                     </p>
                   </button>
                 );
               })}
+            </div>
+          </section>
+
+          {/* 界面缩放与文字大小 */}
+          <section className="pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between mb-2.5">
+              <div>
+                <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <Maximize className="w-3.5 h-3.5 text-sky-400" />
+                  界面缩放与文字大小
+                </div>
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                  适配不同分辨率与观看距离；两项独立生效并自动持久化
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={resetScale}
+                disabled={uiScale === 1 && textScale === 1}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40"
+              >
+                <RotateCcw className="w-3 h-3" />
+                重置为标准
+              </button>
+            </div>
+
+            {/* 界面整体缩放 */}
+            <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 mb-2.5">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-100">
+                  <Maximize className="w-3 h-3 text-sky-400" />
+                  界面整体缩放
+                </div>
+                <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">
+                  {Math.round(uiScale * 100)}%
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {UI_SCALE_PRESETS.map((preset) => {
+                  const active = Math.abs(uiScale - preset.value) < 0.001;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setUiScale(preset.value)}
+                      className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border transition-colors ${
+                        active
+                          ? 'bg-sky-500 text-slate-950 border-sky-400 font-semibold'
+                          : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                      }`}
+                    >
+                      {preset.label} {Math.round(preset.value * 100)}%
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="range"
+                min={75}
+                max={200}
+                step={5}
+                value={Math.round(uiScale * 100)}
+                onChange={(e) => setUiScale(Number(e.target.value) / 100)}
+                className="w-full accent-sky-500 cursor-pointer"
+                aria-label="界面整体缩放"
+              />
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-1">
+                同时放大文字、间距与图标；适合小屏高 DPI 或远距离阅读
+              </div>
+            </div>
+
+            {/* 纯文字缩放 */}
+            <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-100">
+                  <Type className="w-3 h-3 text-emerald-400" />
+                  文字大小
+                </div>
+                <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-emerald-300">
+                  {Math.round(textScale * 100)}%
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {TEXT_SCALE_PRESETS.map((preset) => {
+                  const active = Math.abs(textScale - preset.value) < 0.001;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setTextScale(preset.value)}
+                      className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border transition-colors ${
+                        active
+                          ? 'bg-emerald-600 text-white border-emerald-500 font-semibold'
+                          : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                      }`}
+                    >
+                      {preset.label} {Math.round(preset.value * 100)}%
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="range"
+                min={80}
+                max={180}
+                step={5}
+                value={Math.round(textScale * 100)}
+                onChange={(e) => setTextScale(Number(e.target.value) / 100)}
+                className="w-full accent-emerald-500 cursor-pointer"
+                aria-label="文字大小"
+              />
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-1">
+                只放大文字，布局尺寸不变；适合只想看清小字号的场景
+              </div>
             </div>
           </section>
 
@@ -125,19 +246,19 @@ export const ThemeModal: React.FC = () => {
                 <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                   自定义配色方案
                   {themeId === 'custom' && (
-                    <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))]">
                       当前使用中
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                   任意调节以下 6 项核心色值，实时应用并自动持久化到本地
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setThemePreset(DEFAULT_THEME_ID)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
               >
                 <RotateCcw className="w-3 h-3" />
                 恢复电纸书默认
@@ -154,10 +275,10 @@ export const ThemeModal: React.FC = () => {
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-slate-100">{field.label}</div>
-                      <div className="text-[10px] text-slate-400">{field.hint}</div>
+                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">{field.hint}</div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-mono text-[11px] text-slate-300 uppercase">
+                      <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 uppercase">
                         {value}
                       </span>
                       <input

@@ -268,7 +268,7 @@ export const SandboxLabModal: React.FC = () => {
                 key={idx}
                 type="button"
                 onClick={() => setChallengeIdx(challengeIdx === idx ? null : idx)}
-                className={`px-2 py-0.5 rounded border text-[11px] ${
+                className={`px-2 py-0.5 rounded border text-[calc(0.6875rem*var(--cb-text-scale))] ${
                   challengeIdx === idx
                     ? 'bg-amber-500/20 border-amber-400 text-amber-200'
                     : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -280,7 +280,7 @@ export const SandboxLabModal: React.FC = () => {
           </div>
           {activeChallenge && (
             <div
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[calc(0.6875rem*var(--cb-text-scale))] ${
                 challengePassed
                   ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
                   : 'bg-slate-900 border-slate-700 text-slate-300'
@@ -305,17 +305,17 @@ export const SandboxLabModal: React.FC = () => {
             <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-200">1. 当前反应釜底物</span>
-                <span className="text-[11px] font-mono text-sky-300 truncate max-w-[180px]">
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-sky-300 truncate max-w-[180px]">
                   {activeNode?.title ?? '未选中'}
                 </span>
               </div>
               {sim && (
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                   自动识别官能团：<span className="text-emerald-300">{sim.substrateSummary}</span>
                 </div>
               )}
               <div className="pt-1">
-                <div className="text-[10px] text-slate-500 mb-1">一键投入经典教学底物：</div>
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 mb-1">一键投入经典教学底物：</div>
                 <div className="flex flex-wrap gap-1">
                   {SANDBOX_SUBSTANCE_PRESETS.filter((p) => p.role === 'substrate').map((p) => (
                     <button
@@ -323,7 +323,7 @@ export const SandboxLabModal: React.FC = () => {
                       type="button"
                       onClick={() => void handleLoadSubstratePreset(p.name, p.smiles)}
                       title={p.note}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 border border-slate-700"
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200 border border-slate-700"
                     >
                       {p.name.split(' ')[0]}
                     </button>
@@ -354,7 +354,7 @@ export const SandboxLabModal: React.FC = () => {
                     type="button"
                     onClick={() => handleAddReagentChip(p.formula)}
                     title={p.note}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-900/50 text-[10px] text-slate-300 border border-slate-700"
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-900/50 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 border border-slate-700"
                   >
                     <Plus className="w-2.5 h-2.5" />
                     {p.formula}
@@ -369,7 +369,7 @@ export const SandboxLabModal: React.FC = () => {
 
               {/* Temperature */}
               <div>
-                <div className="flex items-center justify-between text-[11px] mb-1">
+                <div className="flex items-center justify-between text-[calc(0.6875rem*var(--cb-text-scale))] mb-1">
                   <span className="inline-flex items-center gap-1 text-slate-300">
                     <Thermometer className="w-3.5 h-3.5 text-amber-400" />
                     反应温度 T
@@ -391,8 +391,8 @@ export const SandboxLabModal: React.FC = () => {
 
               {/* Solvent */}
               <div>
-                <div className="text-[11px] text-slate-300 mb-1">溶剂极性与质子性</div>
-                <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 mb-1">溶剂极性与质子性</div>
+                <div className="grid grid-cols-3 gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
                   {(
                     [
                       { id: 'polar_aprotic', label: '极性非质子\n(DMSO/DMF)' },
@@ -417,7 +417,7 @@ export const SandboxLabModal: React.FC = () => {
               </div>
 
               {/* Thermal vs Photochemical */}
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="grid grid-cols-2 gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
                 <button
                   type="button"
                   onClick={() => setEnergyMode('thermal')}
@@ -446,7 +446,7 @@ export const SandboxLabModal: React.FC = () => {
 
               {/* pH */}
               <div>
-                <div className="flex items-center justify-between text-[11px] mb-1">
+                <div className="flex items-center justify-between text-[calc(0.6875rem*var(--cb-text-scale))] mb-1">
                   <span className="text-slate-300">酸碱环境 pH</span>
                   <span className="font-mono text-sky-300">pH {ph.toFixed(1)}</span>
                 </div>
@@ -491,7 +491,7 @@ export const SandboxLabModal: React.FC = () => {
                   <span className="text-xs font-semibold text-slate-200">
                     实时 Eyring 动力学竞争与产物分支比 (Curtin–Hammett)
                   </span>
-                  <span className="text-[10px] font-mono text-slate-400">
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400">
                     k = (k_BT/h) exp(−ΔG‡/RT)
                   </span>
                 </div>
@@ -526,7 +526,7 @@ export const SandboxLabModal: React.FC = () => {
                           style={{ width: `${Math.max(2, p.branchingPercent)}%` }}
                         />
                       </div>
-                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
                         <span>{p.conditionNote}</span>
                         <span className="font-mono shrink-0 ml-2">
                           ΔG‡ = {p.deltaGBarrierKj.toFixed(1)} kJ/mol
@@ -546,7 +546,7 @@ export const SandboxLabModal: React.FC = () => {
                     <BookOpen className="w-3.5 h-3.5" />
                     自动引用经典机理：{selectedPath.mechanism.nameZh}
                   </div>
-                  <span className="text-[10px] text-slate-400 font-mono">
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 font-mono">
                     {selectedPath.mechanism.citation}
                   </span>
                 </div>
@@ -554,7 +554,7 @@ export const SandboxLabModal: React.FC = () => {
                 {/* Reaction Coordinate Energy Profile */}
                 {renderEnergySvg(selectedPath)}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">
                     <div className="text-slate-400 font-medium mb-0.5">动力学速率方程</div>
                     <div className="font-mono text-sky-300">{selectedPath.mechanism.rateLaw}</div>
@@ -565,12 +565,12 @@ export const SandboxLabModal: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="p-2 rounded bg-slate-900 border border-slate-800 text-[11px] space-y-1">
+                <div className="p-2 rounded bg-slate-900 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1">
                   <div className="text-violet-300 font-medium">前线轨道 (FMO) / 轨道对称性解释</div>
                   <p className="text-slate-200 leading-relaxed">{selectedPath.mechanism.fmoExplanation}</p>
                 </div>
 
-                <div className="text-[11px] text-slate-300 space-y-0.5">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 space-y-0.5">
                   {selectedPath.mechanism.stepsSummary.map((st, i) => (
                     <div key={i}>{st}</div>
                   ))}

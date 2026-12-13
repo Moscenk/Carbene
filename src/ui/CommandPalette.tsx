@@ -394,7 +394,7 @@ export const CommandPalette: React.FC = () => {
                 className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-800 flex items-center justify-between gap-2 transition-colors"
               >
                 <span className="text-xs text-slate-100">{a.label}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 shrink-0">
+                <span className="text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 shrink-0">
                   {a.category}
                 </span>
               </button>
@@ -402,7 +402,7 @@ export const CommandPalette: React.FC = () => {
           )}
         </div>
 
-        <div className="px-3.5 py-2 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between text-[10px] text-slate-500">
+        <div className="px-3.5 py-2 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
           <span className="inline-flex items-center gap-1">
             <Command className="w-3 h-3" />
             统一工作区 · 无模式隔离 · 所有功能全局直达

@@ -479,8 +479,9 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       className={
         embedded
           ? 'flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-900'
-          : 'w-80 xl:w-96 shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden'
+          : 'shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden'
       }
+      style={embedded ? undefined : { width: 'clamp(17rem, 24vw, 26rem)' }}
       onDragOver={(e) => {
         e.preventDefault();
       }}
@@ -510,7 +511,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             </span>
             {!activeTrajectory && active3DSource && (
               <span
-                className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
+                className={`text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded ${
                   active3DSource === 'GFN2-xTB'
                     ? 'bg-emerald-500/20 text-emerald-300'
                     : 'bg-sky-500/15 text-sky-300'
@@ -531,7 +532,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       )}
 
       {/* 样式、前线轨道与键长标注条 */}
-      <div className="px-2.5 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[11px] bg-slate-950/60 shrink-0">
+      <div className="px-2.5 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950/60 shrink-0">
         <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
           {(
             [
@@ -578,7 +579,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           <button
             type="button"
             onClick={cycleOrbital}
-            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors ${
+            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors ${
               orbitalOverlay3D !== 'none'
                 ? 'bg-violet-500 text-white border-violet-400'
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-transparent'
@@ -625,7 +626,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
       {/* 体积等值面滑块 & 外部 .cube 状态条 */}
       {showIsovalBar && (
-        <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/70 flex items-center gap-2 text-[10px] shrink-0">
+        <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/70 flex items-center gap-2 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
           <span className="font-mono text-violet-300 shrink-0">
             {customCubeData ? `Cube: ${customCubeData.name}` : `${orbitalOverlay3D.toUpperCase()} .cube`}
           </span>
@@ -673,7 +674,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : 'L3 GFN2-xTB 物理精修 + 福井热图'}
             </button>
           )}
-          <div className="grid grid-cols-3 gap-1 text-[10px]">
+          <div className="grid grid-cols-3 gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
             <button
               type="button"
               onClick={() => cubeFileRef.current?.click()}
@@ -708,7 +709,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       <div className="relative flex-1 w-full h-full">
         <div ref={containerRef} className="w-full h-full" />
         {is3DLoading && !activeTrajectory && (
-          <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/90 border border-sky-500/40 text-[11px] text-sky-300">
+          <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/90 border border-sky-500/40 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">
             <Loader2 className="w-3 h-3 animate-spin" />
             MMFF94s 优化中…
           </div>
@@ -719,7 +720,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             <div className="font-medium text-slate-200">
               当前体系超出 MMFF94s 经典力场参数范围
             </div>
-            <div className="text-[11px] text-slate-400 leading-relaxed">
+            <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 leading-relaxed">
               为保证 3D 构象真实性，不以 2D 平面坐标替代。请点击上方「L3 GFN2-xTB 物理精修」进行半经验量子化学优化。
             </div>
           </div>
@@ -735,7 +736,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       {/* 3D 反应路径动画控制器 */}
       {activeTrajectory && (
         <div className="p-2.5 border-t border-slate-800 bg-slate-950/95 space-y-2 shrink-0">
-          <div className="flex items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
             <span className="font-semibold text-sky-300 truncate">{activeTrajectory.title}</span>
             <button
               type="button"
@@ -782,7 +783,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               <Download className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+          <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400">
             <span>ξ = {xi.toFixed(2)} · {stageText}</span>
             <span>帧 {trajFrame + 1} / {activeTrajectory.trajectory.frameCount}</span>
           </div>

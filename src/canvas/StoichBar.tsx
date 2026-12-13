@@ -25,7 +25,7 @@ export const StoichBar: React.FC = () => {
         <span className="font-semibold text-slate-200">
           响应式合成路线投料与收率级联表（{doc.edges.length} 步反应）
         </span>
-        <span className="text-[11px] text-slate-400">
+        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
           修改起始原料克数或任意单步收率，下游所有步骤的摩尔数与理论产量毫秒级自动重算
         </span>
       </div>
@@ -46,7 +46,7 @@ export const StoichBar: React.FC = () => {
               key={edge.id}
               className="shrink-0 rounded-lg bg-slate-950/90 border border-slate-800 px-3 py-2 flex items-center gap-3"
             >
-              <div className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
                 Step {idx + 1}
               </div>
 
@@ -59,7 +59,7 @@ export const StoichBar: React.FC = () => {
                 >
                   {rNode?.title || r.node_id}
                 </button>
-                <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-400">
+                <div className="flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-slate-400">
                   {isUpstreamDerived ? (
                     <span className="text-emerald-300">
                       承接 {r.mass_g?.toFixed(2) ?? '—'} g
@@ -78,7 +78,7 @@ export const StoichBar: React.FC = () => {
                             void updateEdgeReactantMass(edge.id, r.node_id, v);
                           }
                         }}
-                        className="w-16 px-1 py-0.5 rounded bg-slate-900 border border-amber-500/40 text-amber-200 font-mono text-[11px] focus:outline-none focus:border-amber-400"
+                        className="w-16 px-1 py-0.5 rounded bg-slate-900 border border-amber-500/40 text-amber-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-amber-400"
                       />
                       g
                     </label>
@@ -90,11 +90,11 @@ export const StoichBar: React.FC = () => {
 
               {/* 收率调节 */}
               <div className="flex flex-col items-center px-1">
-                <span className="text-[10px] text-slate-400 truncate max-w-[96px]">
+                <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate max-w-[96px]">
                   {edge.reagents_text}
                 </span>
                 <ArrowRight className="w-4 h-4 text-sky-400 my-0.5" />
-                <label className="inline-flex items-center gap-1 text-[10px] text-sky-300">
+                <label className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300">
                   收率
                   <input
                     type="number"
@@ -105,7 +105,7 @@ export const StoichBar: React.FC = () => {
                       const v = parseFloat(e.target.value);
                       if (!Number.isNaN(v)) void updateEdgeYield(edge.id, v);
                     }}
-                    className="w-12 px-1 py-0.5 rounded bg-slate-900 border border-sky-500/40 text-sky-200 font-mono text-[11px] focus:outline-none"
+                    className="w-12 px-1 py-0.5 rounded bg-slate-900 border border-sky-500/40 text-sky-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none"
                   />
                   %
                 </label>
@@ -120,7 +120,7 @@ export const StoichBar: React.FC = () => {
                 >
                   {pNode?.title || p.node_id}
                 </button>
-                <div className="text-[11px] font-mono text-slate-300">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-slate-300">
                   产出 <strong className="text-emerald-300">{p.mass_g?.toFixed(2) ?? '—'} g</strong> ·{' '}
                   {p.moles_mmol.toFixed(1)} mmol
                   {pSummary && <span className="text-slate-500 ml-1">(MW {pSummary.mol_weight})</span>}

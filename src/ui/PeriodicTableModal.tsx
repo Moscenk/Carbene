@@ -259,14 +259,14 @@ export const PeriodicTableModal: React.FC = () => {
                   color: paletteMap[selected.cat].text,
                 }}
               >
-                <span className="text-[9px] font-mono leading-none">{selected.z}</span>
+                <span className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono leading-none">{selected.z}</span>
                 <span className="text-lg font-bold leading-tight">{selected.sym}</span>
               </div>
               <div className="text-xs space-y-0.5">
                 <div className="font-semibold text-slate-100">
                   {selected.zh} ({selected.sym}) · 原子序数 Z = {selected.z}
                 </div>
-                <div className="text-slate-400 font-mono text-[11px]">
+                <div className="text-slate-400 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
                   相对原子质量 {selected.mass} · Pauling 电负性 {selected.en ?? '—'} · 电子排布 {selected.config}
                 </div>
               </div>
@@ -305,8 +305,8 @@ export const PeriodicTableModal: React.FC = () => {
                 }}
                 className="p-1 rounded border border-dashed flex flex-col items-center justify-center text-center select-none"
               >
-                <div className="text-[8px] font-mono leading-none">57–71</div>
-                <div className="text-[10px] font-semibold mt-0.5">镧系</div>
+                <div className="text-[calc(0.5rem*var(--cb-text-scale))] font-mono leading-none">57–71</div>
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold mt-0.5">镧系</div>
               </div>
               <div
                 style={{
@@ -318,18 +318,18 @@ export const PeriodicTableModal: React.FC = () => {
                 }}
                 className="p-1 rounded border border-dashed flex flex-col items-center justify-center text-center select-none"
               >
-                <div className="text-[8px] font-mono leading-none">89–103</div>
-                <div className="text-[10px] font-semibold mt-0.5">锕系</div>
+                <div className="text-[calc(0.5rem*var(--cb-text-scale))] font-mono leading-none">89–103</div>
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold mt-0.5">锕系</div>
               </div>
               <div
                 style={{ gridColumn: '1 / span 3', gridRow: 9, color: paletteMap.lanth.text }}
-                className="flex items-center justify-end pr-2 text-[10px] font-semibold select-none"
+                className="flex items-center justify-end pr-2 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold select-none"
               >
                 镧系 (La–Lu) →
               </div>
               <div
                 style={{ gridColumn: '1 / span 3', gridRow: 10, color: paletteMap.act.text }}
-                className="flex items-center justify-end pr-2 text-[10px] font-semibold select-none"
+                className="flex items-center justify-end pr-2 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold select-none"
               >
                 锕系 (Ac–Lr) →
               </div>
@@ -355,9 +355,9 @@ export const PeriodicTableModal: React.FC = () => {
                       dimmed ? 'opacity-20' : 'opacity-100'
                     } ${isSel ? (isDark ? 'ring-2 ring-white scale-105 z-10' : 'ring-2 ring-slate-900 scale-105 z-10') : 'hover:scale-105'}`}
                   >
-                    <div className="text-[8px] font-mono opacity-85 leading-none">{el.z}</div>
+                    <div className="text-[calc(0.5rem*var(--cb-text-scale))] font-mono opacity-85 leading-none">{el.z}</div>
                     <div className="text-xs font-bold leading-tight">{el.sym}</div>
-                    <div className="text-[9px] opacity-90 leading-none">{el.zh}</div>
+                    <div className="text-[calc(0.5625rem*var(--cb-text-scale))] opacity-90 leading-none">{el.zh}</div>
                   </button>
                 );
               })}
@@ -365,7 +365,7 @@ export const PeriodicTableModal: React.FC = () => {
           </div>
 
           {/* 分类图例 */}
-          <div className="flex flex-wrap items-center gap-2 text-[10px] pt-1 border-t border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-2 text-[calc(0.625rem*var(--cb-text-scale))] pt-1 border-t border-slate-800/80">
             {(
               [
                 ['alkali', '碱金属'],

@@ -50,13 +50,13 @@ export const BatchSdfDrawer: React.FC = () => {
           <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
           <span className="font-semibold text-slate-100">多分子 SDF 高通量筛选</span>
           {sourceName && <span className="text-slate-400">· {sourceName}</span>}
-          <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
+          <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
             {filtered.length} / {rows.length}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300">
+          <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
             <input
               type="checkbox"
               checked={lipinskiOnly}
@@ -64,7 +64,7 @@ export const BatchSdfDrawer: React.FC = () => {
             />
             仅 Lipinski ≤ 1
           </label>
-          <label className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+          <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
             MW ≤
             <input
               type="number"
@@ -77,7 +77,7 @@ export const BatchSdfDrawer: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleLoadDemoSdf()}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[11px]"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.6875rem*var(--cb-text-scale))]"
           >
             <Sparkles className="w-3 h-3" />
             加载演示 SDF
@@ -86,7 +86,7 @@ export const BatchSdfDrawer: React.FC = () => {
             type="button"
             disabled={filtered.length === 0}
             onClick={() => void handleExportCsv()}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-300 text-[11px]"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-300 text-[calc(0.6875rem*var(--cb-text-scale))]"
           >
             <Download className="w-3 h-3" />
             导出 CSV
@@ -108,7 +108,7 @@ export const BatchSdfDrawer: React.FC = () => {
           </div>
         ) : (
           <table className="w-full text-left border-collapse">
-            <thead className="sticky top-0 bg-slate-950 text-[11px] text-slate-400 border-b border-slate-800">
+            <thead className="sticky top-0 bg-slate-950 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 border-b border-slate-800">
               <tr>
                 <th className="py-1.5 px-3">#</th>
                 <th className="py-1.5 px-3">名称</th>
@@ -131,7 +131,7 @@ export const BatchSdfDrawer: React.FC = () => {
                   </td>
                   <td className="py-1.5 px-3">
                     <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded ${
+                      className={`text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded ${
                         r.lipinski_violations <= 1
                           ? 'bg-emerald-500/15 text-emerald-300'
                           : 'bg-amber-500/15 text-amber-300'
@@ -144,7 +144,7 @@ export const BatchSdfDrawer: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void importGraphAsNewNode(r.name, r.graph, 'SDF 筛选导入')}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[11px]"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[calc(0.6875rem*var(--cb-text-scale))]"
                     >
                       <Plus className="w-3 h-3" />
                       加入画布

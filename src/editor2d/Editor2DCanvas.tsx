@@ -442,14 +442,14 @@ export const Editor2DCanvas: React.FC = () => {
           <button
             type="button"
             onClick={() => void cleanActive2DLayout()}
-            className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-medium"
+            className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
             title="按化学绘图规范重排 2D 骨架图（统一 72 px 键长与 120°/180° 标准键角）"
           >
             <Sparkles className="w-3 h-3 text-sky-400" />
             2D 规范重排
           </button>
         </div>
-        <span className="text-[11px] text-slate-500 hidden md:inline">
+        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500 hidden md:inline">
           提交弯箭头后将自动在无限画布右侧生长产物节点与反应边
         </span>
       </div>

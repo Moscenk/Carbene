@@ -164,20 +164,20 @@ export const TopToolbar: React.FC = () => {
     { id: 'benzene', label: '苯环', icon: <Hexagon className="w-3.5 h-3.5" /> },
     { id: 'cyclohexane', label: '六元环', icon: <Hexagon className="w-3.5 h-3.5 opacity-70" /> },
     { id: 'cyclopentane', label: '五元环', icon: <Pentagon className="w-3.5 h-3.5" /> },
-    { id: 'wedge', label: '楔形键', icon: <span className="text-[11px] font-bold">▲</span> },
-    { id: 'dash', label: '虚线键', icon: <span className="text-[11px] font-bold">≡</span> },
+    { id: 'wedge', label: '楔形键', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold">▲</span> },
+    { id: 'dash', label: '虚线键', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold">≡</span> },
     { id: 'erase', label: '擦除', icon: <Eraser className="w-3.5 h-3.5" /> },
   ];
 
   return (
-    <header className="h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 flex items-center justify-between gap-2 select-none">
+    <header className="h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 flex items-center justify-between gap-2 select-none min-w-0">
       {/* 左侧品牌与上下文返回/新建 */}
-      <div className="flex items-center gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 pr-2 border-r border-slate-800">
+      <div className="flex items-center gap-2 shrink min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 pr-2 border-r border-slate-800 shrink-0">
           <CarbeneLogo size={26} className="shrink-0" />
           <div className="leading-tight hidden sm:block">
             <div className="text-xs font-semibold text-slate-100">Carbene</div>
-            <div className="text-[9px] text-slate-400">v{__APP_VERSION__}</div>
+            <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">v{__APP_VERSION__}</div>
           </div>
         </div>
 
@@ -247,7 +247,7 @@ export const TopToolbar: React.FC = () => {
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTool(t.id)}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] transition-colors ${
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                     activeTool === t.id
                       ? 'bg-sky-500 text-slate-950 font-semibold'
                       : 'text-slate-300 hover:bg-slate-800'
@@ -269,7 +269,7 @@ export const TopToolbar: React.FC = () => {
                     setActiveElement(el.z);
                     if (activeTool === 'erase') setActiveTool('bond');
                   }}
-                  className={`px-1.5 py-0.5 rounded text-[11px] font-mono transition-colors ${
+                  className={`px-1.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
                     activeElement === el.z
                       ? 'bg-emerald-500 text-slate-950 font-bold'
                       : 'text-slate-300 hover:bg-slate-800'
@@ -283,7 +283,7 @@ export const TopToolbar: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowPeriodicModal(true)}
-                  className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-amber-500 text-slate-950 font-bold"
+                  className="px-1.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-mono bg-amber-500 text-slate-950 font-bold"
                   title="当前已从周期表选用的元素（点击重新选择）"
                 >
                   {elementByNum(activeElement).symbol}
@@ -292,7 +292,7 @@ export const TopToolbar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowPeriodicModal(true)}
-                className="px-1.5 py-0.5 rounded text-[11px] text-amber-300 hover:bg-slate-800 border-l border-slate-800 ml-0.5"
+                className="px-1.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] text-amber-300 hover:bg-slate-800 border-l border-slate-800 ml-0.5"
                 title="打开 118 元素周期表选定绘图元素"
               >
                 118▾
@@ -300,7 +300,7 @@ export const TopToolbar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setInspectorTab('build')}
-                className="px-1.5 py-0.5 rounded text-[11px] text-sky-300 hover:bg-slate-800"
+                className="px-1.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 hover:bg-slate-800"
                 title="打开 48 常用模板与多肽/核酸构建器"
               >
                 模板
@@ -310,7 +310,7 @@ export const TopToolbar: React.FC = () => {
         ) : (
           <form
             onSubmit={(e) => void handleQuickLookup(e)}
-            className="flex items-center gap-1.5 w-full max-w-md min-w-[180px] bg-slate-950 border border-slate-800 focus-within:border-sky-500/60 rounded-md px-2.5 py-1"
+            className="flex items-center gap-1.5 flex-1 min-w-[7rem] max-w-xl bg-slate-950 border border-slate-800 focus-within:border-sky-500/60 rounded-md px-2.5 py-1"
           >
             <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <input
@@ -323,7 +323,7 @@ export const TopToolbar: React.FC = () => {
             <button
               type="submit"
               disabled={searching}
-              className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[11px] disabled:opacity-50"
+              className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-50"
             >
               {searching ? '解析中' : '导入'}
             </button>
@@ -332,7 +332,7 @@ export const TopToolbar: React.FC = () => {
       </div>
 
       {/* 右侧统一抽屉开关、叠层与命令面板 */}
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex items-center gap-1 shrink-0 overflow-x-auto no-scrollbar">
         <button
           type="button"
           onClick={undo}
@@ -357,7 +357,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={toggleLonePairs}
-          className={`px-2 py-1 rounded text-[11px] border ${
+          className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
             showLonePairs
               ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
               : 'bg-slate-800/60 text-slate-400 border-slate-700 hover:text-slate-200'
@@ -370,7 +370,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={cycleHeatmap}
-          className={`px-2 py-1 rounded text-[11px] border ${
+          className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
             heatmapMode !== 'none'
               ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
               : 'bg-slate-800/60 text-slate-400 border-slate-700 hover:text-slate-200'
@@ -385,7 +385,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={toggle3DDrawer}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border ${
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
             show3DDrawer
               ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
               : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
@@ -399,7 +399,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowPeriodicModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
           title="打开完整 118 元素交互式周期表"
         >
           <Grid3X3 className="w-3.5 h-3.5 text-amber-400" />
@@ -409,7 +409,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={toggleBatchDrawer}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border ${
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
             showBatchDrawer
               ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
               : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
@@ -419,7 +419,7 @@ export const TopToolbar: React.FC = () => {
           <Table2 className="w-3.5 h-3.5" />
           批量
           {batchCount > 0 && (
-            <span className="px-1 rounded bg-emerald-500/30 text-emerald-200 text-[10px] font-mono">
+            <span className="px-1 rounded bg-emerald-500/30 text-emerald-200 text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
               {batchCount}
             </span>
           )}
@@ -428,7 +428,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={toggleCopilotDrawer}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border ${
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
             showCopilotDrawer
               ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
               : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
@@ -452,7 +452,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowThemeModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
           title="切换电纸书 / 纯黑白灰 / 暗夜预设或自定义配色"
         >
           <Palette className="w-3.5 h-3.5 text-sky-400" />
@@ -462,7 +462,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowExportModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
           title="ACS SVG / Smart-PNG / LaTeX chemfig 导出与本地引擎体检"
         >
           <Download className="w-3.5 h-3.5 text-sky-400" />
@@ -472,7 +472,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 hover:bg-slate-800 text-slate-300 border border-slate-700 font-mono"
           title="打开全局命令面板 (Ctrl/Cmd + K)"
         >
           <Command className="w-3 h-3" />K

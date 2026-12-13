@@ -261,7 +261,7 @@ export const ExportEnginesModal: React.FC = () => {
                     复制
                   </button>
                 </div>
-                <pre className="font-mono text-[11px] text-slate-300 whitespace-pre-wrap break-all bg-slate-900 p-2.5 rounded border border-slate-800 max-h-28 overflow-y-auto">
+                <pre className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 whitespace-pre-wrap break-all bg-slate-900 p-2.5 rounded border border-slate-800 max-h-28 overflow-y-auto">
                   {chemfig}
                 </pre>
               </div>
@@ -271,7 +271,7 @@ export const ExportEnginesModal: React.FC = () => {
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-emerald-300">L1 纯 Rust chem-core 内核</span>
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px]">
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[calc(0.6875rem*var(--cb-text-scale))]">
                     已内置 (&lt;1 ms)
                   </span>
                 </div>
@@ -284,7 +284,7 @@ export const ExportEnginesModal: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-sky-300">L3 GFN2-xTB 半经验量化引擎</span>
                   <span
-                    className={`px-2 py-0.5 rounded text-[11px] ${
+                    className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
                       capabilities?.xtb.available
                         ? 'bg-emerald-500/20 text-emerald-300'
                         : 'bg-amber-500/20 text-amber-300'
@@ -299,7 +299,7 @@ export const ExportEnginesModal: React.FC = () => {
                   value={xtbCustomPath}
                   onChange={(e) => setXtbCustomPath(e.target.value)}
                   placeholder="可选：手动指定本机 xtb.exe 路径（留空则自动搜索随包 binaries/ 与 PATH）"
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[11px]"
+                  className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 />
               </div>
 
@@ -307,7 +307,7 @@ export const ExportEnginesModal: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-violet-300">L3 OpenBabel CLI 格式桥接（可选）</span>
                   <span
-                    className={`px-2 py-0.5 rounded text-[11px] ${
+                    className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
                       capabilities?.obabel.available
                         ? 'bg-emerald-500/20 text-emerald-300'
                         : 'bg-slate-800 text-slate-400'
@@ -322,7 +322,7 @@ export const ExportEnginesModal: React.FC = () => {
                   value={obabelCustomPath}
                   onChange={(e) => setObabelCustomPath(e.target.value)}
                   placeholder="可选：手动指定 obabel.exe 路径以支持 .cdx / .cif / .mol2"
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[11px]"
+                  className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 />
               </div>
 
@@ -330,7 +330,7 @@ export const ExportEnginesModal: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-amber-300">移动硬盘便携模式与配置迁移</span>
                   <span
-                    className={`px-2 py-0.5 rounded text-[11px] ${
+                    className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
                       portableInfo?.isPortable
                         ? 'bg-emerald-500/20 text-emerald-300'
                         : 'bg-slate-800 text-slate-300'
@@ -343,7 +343,7 @@ export const ExportEnginesModal: React.FC = () => {
                   在程序同级放置 <code className="text-slate-200">portable.flag</code> 或 <code className="text-slate-200">data/</code> 目录，即可将数据库、配置、WebView2 缓存与可选模型全部收拢到移动硬盘同级目录，插拔换电脑零污染运行。
                 </p>
                 {portableInfo && (
-                  <div className="text-[10px] font-mono text-slate-500 break-all">
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
                     当前数据目录：{portableInfo.dataDir}
                   </div>
                 )}
@@ -352,7 +352,7 @@ export const ExportEnginesModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void activatePortableMode().then(() => flash('已生成 portable.flag 与同级 data/ 目录，重启后生效'))}
-                      className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-medium"
+                      className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
                     >
                       一键切换为便携模式
                     </button>
@@ -360,14 +360,14 @@ export const ExportEnginesModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => void exportAppConfig().then(() => flash('已导出 carbene-config.json'))}
-                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px]"
+                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))]"
                   >
                     导出配置 (.json)
                   </button>
                   <button
                     type="button"
                     onClick={() => void importAppConfig().then(() => flash('已导入配置'))}
-                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px]"
+                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))]"
                   >
                     导入配置 (.json)
                   </button>
@@ -377,7 +377,7 @@ export const ExportEnginesModal: React.FC = () => {
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-200">L2 ONNX 推理槽位</span>
-                  <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[11px]">
+                  <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[calc(0.6875rem*var(--cb-text-scale))]">
                     {capabilities?.onnx.ready ? '已挂载模型' : '槽位就绪'}
                   </span>
                 </div>

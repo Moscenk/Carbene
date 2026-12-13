@@ -95,7 +95,7 @@ export const ReactionPredictModal: React.FC = () => {
             <h2 className="text-sm font-semibold text-slate-100">
               纯离线反应预测（ReactionT5v2-forward）
             </h2>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+            <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
               MIT · 默认关闭
             </span>
           </div>
@@ -116,7 +116,7 @@ export const ReactionPredictModal: React.FC = () => {
                 <div className="text-xs font-semibold text-slate-100 flex items-center gap-2">
                   启用离线反应预测模块
                   <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded ${
+                    className={`text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded ${
                       reactionModelEnabled
                         ? 'bg-emerald-500/20 text-emerald-300'
                         : 'bg-slate-800 text-slate-400'
@@ -125,7 +125,7 @@ export const ReactionPredictModal: React.FC = () => {
                     {reactionModelEnabled ? '已开启' : '已关闭（默认）'}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-0.5">
                   本体安装包不含任何 AI 权重；开启并下载到本地目录后，所有预测严格断网在本地运行。
                 </div>
               </div>
@@ -144,7 +144,7 @@ export const ReactionPredictModal: React.FC = () => {
             </div>
 
             {reactionModelStatus && (
-              <div className="pt-2 border-t border-slate-800/80 text-[11px] space-y-1.5">
+              <div className="pt-2 border-t border-slate-800/80 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-300 flex items-center gap-1.5">
                     {reactionModelStatus.installed ? (
@@ -163,7 +163,7 @@ export const ReactionPredictModal: React.FC = () => {
                     刷新
                   </button>
                 </div>
-                <div className="text-[10px] font-mono text-slate-500 break-all">
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
                   权重目录：{reactionModelStatus.modelDir}
                 </div>
 
@@ -173,7 +173,7 @@ export const ReactionPredictModal: React.FC = () => {
                       value={hfMirror}
                       onChange={(e) => setHfMirror(e.target.value)}
                       placeholder="可选镜像地址（如 https://hf-mirror.com，留空直连）"
-                      className="flex-1 min-w-[200px] bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-sky-500"
+                      className="flex-1 min-w-[200px] bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200 outline-none focus:border-sky-500"
                     />
                     <button
                       type="button"
@@ -219,7 +219,7 @@ export const ReactionPredictModal: React.FC = () => {
                 className="w-full bg-slate-950 border border-slate-700 rounded-md px-3 py-1.5 text-xs text-slate-100 outline-none focus:border-sky-500"
               />
               {parsedReagents.smilesList.length > 0 && (
-                <div className="mt-1 text-[10px] font-mono text-slate-500">
+                <div className="mt-1 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500">
                   解析为试剂 SMILES：{parsedReagents.smilesList.join('.')}
                 </div>
               )}
@@ -239,8 +239,8 @@ export const ReactionPredictModal: React.FC = () => {
                   <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                   {c.title}
                 </div>
-                <div className="text-[11px] opacity-90 leading-relaxed">{c.detail}</div>
-                <div className="text-[11px] text-sky-300">建议：{c.suggestion}</div>
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] opacity-90 leading-relaxed">{c.detail}</div>
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">建议：{c.suggestion}</div>
               </div>
             ))}
 
@@ -281,7 +281,7 @@ export const ReactionPredictModal: React.FC = () => {
                 <span className="font-semibold text-slate-200">
                   预测候选产物（耗时 {lastPrediction.elapsedMs} ms · 纯离线）
                 </span>
-                <span className="text-[11px] text-slate-400">
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                   点击任意候选即自动生成规范 2D（72 px）+ 真实 3D 构象
                 </span>
               </div>
@@ -293,10 +293,10 @@ export const ReactionPredictModal: React.FC = () => {
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">
+                        <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">
                           Top {idx + 1}
                         </span>
-                        <span className="text-[11px] font-mono text-emerald-300">
+                        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-emerald-300">
                           置信分 {(cand.score * 100).toFixed(1)}%
                         </span>
                       </div>
