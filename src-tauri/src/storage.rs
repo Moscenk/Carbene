@@ -26,12 +26,138 @@ pub struct OpenedFilePayload {
     pub smart_graph_json: Option<String>,
 }
 
-fn db_path(app: &AppHandle) -> Result<PathBuf, String> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableInfo {
+    pub is_portable: bool,
+    pub data_dir: String,
+    pub db_path: String,
+    pub config_path: String,
+    pub models_dir: String,
+}
+
+/// 检测是否处于便携模式：只要可执行文件同级目录存在 `portable.flag` 或 `data/` 目录即自动启用。
+pub fn detect_portable_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let exe_dir = exe.parent()?;
+    let flag = exe_dir.join("portable.flag");
+    let data_dir = exe_dir.join("data");
+    if flag.exists() || data_dir.is_dir() {
+        Some(data_dir)
+    } else {
+        None
+    }
+}
+
+/// 必须在 Tauri Builder 初始化 WebView2 之前调用：便携模式下将 WebView2 用户数据目录重定向到同级 data/webview2，
+/// 保证插入移动硬盘换机器运行时不污染宿主 C 盘，且避免全局锁文件冲突。
+pub fn configure_portable_webview_env() {
+    if let Some(data_dir) = detect_portable_dir() {
+        let wv_dir = data_dir.join("webview2");
+        let _ = std::fs::create_dir_all(&wv_dir);
+        if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
+            // SAFETY: 在 main/run 最早期、任何子线程启动前设置环境变量
+            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv_dir);
+        }
+    }
+}
+
+/// 解析应用数据根目录：便携模式优先返回 `<exe_dir>/data`，否则返回系统 `app_data_dir()`。
+pub fn resolve_data_root(app: &AppHandle) -> Result<(PathBuf, bool), String> {
+    if let Some(portable_dir) = detect_portable_dir() {
+        std::fs::create_dir_all(&portable_dir)
+            .map_err(|e| format!("创建便携数据目录失败: {e}"))?;
+        return Ok((portable_dir, true));
+    }
     let dir = app
         .path()
         .app_data_dir()
         .map_err(|e| format!("无法获取应用数据目录: {e}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建数据目录失败: {e}"))?;
+    Ok((dir, false))
+}
+
+pub fn get_portable_info(app: &AppHandle) -> Result<PortableInfo, String> {
+    let (root, is_portable) = resolve_data_root(app)?;
+    let models_dir = root.join("models");
+    Ok(PortableInfo {
+        is_portable,
+        data_dir: root.to_string_lossy().to_string(),
+        db_path: root.join("carbene.sqlite").to_string_lossy().to_string(),
+        config_path: root.join("config.json").to_string_lossy().to_string(),
+        models_dir: models_dir.to_string_lossy().to_string(),
+    })
+}
+
+/// 在可执行文件同级目录创建 `portable.flag` 与 `data/` 目录，将当前配置与数据库迁移过去。
+pub fn enable_portable_mode(app: &AppHandle) -> Result<PortableInfo, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("无法获取程序路径: {e}"))?;
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| "无法解析程序所在目录".to_string())?;
+    let flag_path = exe_dir.join("portable.flag");
+    let portable_data = exe_dir.join("data");
+    std::fs::create_dir_all(&portable_data)
+        .map_err(|e| format!("无法创建便携 data 目录（可能缺少写权限）: {e}"))?;
+    std::fs::write(&flag_path, "Carbene Portable Mode Enabled\n")
+        .map_err(|e| format!("无法创建 portable.flag: {e}"))?;
+
+    // 若原系统数据目录已有数据库或配置，复制到便携目录方便无缝迁移
+    if let Ok(sys_dir) = app.path().app_data_dir() {
+        for fname in ["carbene.sqlite", "config.json"] {
+            let src = sys_dir.join(fname);
+            let dst = portable_data.join(fname);
+            if src.exists() && !dst.exists() {
+                let _ = std::fs::copy(&src, &dst);
+            }
+        }
+    }
+
+    get_portable_info(app)
+}
+
+pub fn load_app_config_json(app: &AppHandle) -> Result<Option<String>, String> {
+    let (root, _) = resolve_data_root(app)?;
+    let cfg_path = root.join("config.json");
+    if !cfg_path.exists() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&cfg_path)
+        .map_err(|e| format!("读取配置文件失败: {e}"))?;
+    Ok(Some(text))
+}
+
+pub fn save_app_config_json(app: &AppHandle, config_json: &str) -> Result<String, String> {
+    let (root, _) = resolve_data_root(app)?;
+    let cfg_path = root.join("config.json");
+    std::fs::write(&cfg_path, config_json)
+        .map_err(|e| format!("写入配置文件失败: {e}"))?;
+    Ok(cfg_path.to_string_lossy().to_string())
+}
+
+pub async fn import_config_dialog(app: &AppHandle) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .add_filter("Carbene 配置文件", &["json"])
+        .pick_file(move |path| {
+            let _ = tx.send(path);
+        });
+
+    let chosen = rx.await.map_err(|_| "导入配置对话框取消".to_string())?;
+    let Some(fp) = chosen else {
+        return Ok(None);
+    };
+    let path_buf = fp
+        .into_path()
+        .map_err(|e| format!("无法解析配置文件路径: {e}"))?;
+    let text = std::fs::read_to_string(&path_buf)
+        .map_err(|e| format!("读取配置文件失败: {e}"))?;
+    Ok(Some(text))
+}
+
+fn db_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let (dir, _) = resolve_data_root(app)?;
     Ok(dir.join("carbene.sqlite"))
 }
 

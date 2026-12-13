@@ -7,6 +7,10 @@ import {
   CornerUpRight,
   Download,
   Eraser,
+  FlaskConical,
+  Grid3X3,
+  Orbit,
+  TestTubes,
   FolderOpen,
   Hexagon,
   Palette,
@@ -21,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { openChemFile } from '../kernel/kernelBridge';
+import { elementByNum } from '../kernel/localKernel';
 import { CarbeneLogo } from './CarbeneLogo';
 import {
   useWorkspaceStore,
@@ -74,6 +79,11 @@ export const TopToolbar: React.FC = () => {
 
   const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
   const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
+  const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
+  const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
+  const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
+  const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
+  const reactionModelEnabled = useWorkspaceStore((s) => s.reactionModelEnabled);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
 
   const undo = useWorkspaceStore((s) => s.undo);
@@ -164,7 +174,7 @@ export const TopToolbar: React.FC = () => {
           <CarbeneLogo size={26} className="shrink-0" />
           <div className="leading-tight hidden sm:block">
             <div className="text-xs font-semibold text-slate-100">Carbene</div>
-            <div className="text-[9px] text-slate-400">v3.0 统一工作台</div>
+            <div className="text-[9px] text-slate-400">v{__APP_VERSION__}</div>
           </div>
         </div>
 
@@ -219,7 +229,11 @@ export const TopToolbar: React.FC = () => {
       </div>
 
       {/* 中间区域：上下文自适应生长（2D 编辑器工具条 OR 无限画布快速查库） */}
-      <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar">
+      <div
+        className={`flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar ${
+          editingNodeId ? 'justify-start' : 'justify-center'
+        }`}
+      >
         {editingNodeId ? (
           <>
             <div className="flex items-center gap-0.5 bg-slate-950/80 border border-slate-800 rounded-md p-0.5 shrink-0">
@@ -260,6 +274,16 @@ export const TopToolbar: React.FC = () => {
                   {el.symbol}
                 </button>
               ))}
+              {!QUICK_ELEMENTS.some((e) => e.z === activeElement) && (
+                <button
+                  type="button"
+                  onClick={() => setShowPeriodicModal(true)}
+                  className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-amber-500 text-slate-950 font-bold"
+                  title="当前已从周期表选用的元素（点击重新选择）"
+                >
+                  {elementByNum(activeElement).symbol}
+                </button>
+              )}
             </div>
           </>
         ) : (
@@ -368,6 +392,50 @@ export const TopToolbar: React.FC = () => {
               {batchCount}
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowSandboxModal(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25"
+          title="打开反应沙盒 (Universe Sandbox)：自由投入物质、调控温压溶剂光照、实时动力学竞争与 3D 反应动画"
+        >
+          <TestTubes className="w-3.5 h-3.5" />
+          沙盒
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowQuantumModal(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border bg-sky-500/15 text-sky-300 border-sky-500/40 hover:bg-sky-500/25"
+          title="打开量子化学与物化实验室：HMO/FMO 前线轨道、杂化与 VSEPR、氢原子薛定谔方程、热力学与酸碱滴定"
+        >
+          <Orbit className="w-3.5 h-3.5" />
+          全栈实验室
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowPeriodicModal(true)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25"
+          title="打开交互式化学元素周期表并一键选择绘图原子"
+        >
+          <Grid3X3 className="w-3.5 h-3.5" />
+          周期表
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowPredictModal(true)}
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border ${
+            reactionModelEnabled
+              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+              : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
+          }`}
+          title="纯离线开源反应预测（ReactionT5v2-forward，默认关闭、按需下载）"
+        >
+          <FlaskConical className="w-3.5 h-3.5" />
+          预测
         </button>
 
         <button

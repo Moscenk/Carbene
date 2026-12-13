@@ -69,3 +69,27 @@ export function clean2DGraphWorker(
     });
   });
 }
+
+export function graphToSmilesWorker(graph: ChemGraph): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const id = reqSeq++;
+    pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+    getWorker().postMessage({
+      id,
+      type: 'graph-to-smiles',
+      payload: {
+        atoms: graph.atoms.map((a) => ({
+          id: a.id,
+          atomic_num: a.atomic_num,
+          formal_charge: a.formal_charge,
+          radical_electrons: a.radical_electrons,
+        })),
+        bonds: graph.bonds.map((b) => ({
+          from: b.from,
+          to: b.to,
+          order: b.order,
+        })),
+      },
+    });
+  });
+}

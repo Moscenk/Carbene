@@ -1,3 +1,4 @@
+import { computeDoubleBondLayout } from '../editor2d/geometry';
 import {
   analyzeGraphLocal,
   computeSummary,
@@ -161,30 +162,88 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
     const nx = -dy / len;
     const ny = dx / len;
 
-    if (b.order === 2) {
-      const off = 2.8;
-      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
-    } else if (b.order === 3) {
-      for (const m of [-4, 0, 4]) {
-        body += `<line x1="${(x1 + nx * m).toFixed(1)}" y1="${(y1 + ny * m).toFixed(1)}" x2="${(x2 + nx * m).toFixed(1)}" y2="${(y2 + ny * m).toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
+    if (b.order === 1 && b.stereo === 'Wedge') {
+      const wx = nx * 4.6;
+      const wy = ny * 4.6;
+      body += `<polygon points="${x1.toFixed(1)},${y1.toFixed(1)} ${(x2 + wx).toFixed(1)},${(y2 + wy).toFixed(1)} ${(x2 - wx).toFixed(1)},${(y2 - wy).toFixed(1)}" fill="#111827"/>`;
+    } else if (b.order === 1 && b.stereo === 'Dash') {
+      const steps = 6;
+      for (let i = 0; i < steps; i++) {
+        const t = (i + 1) / (steps + 1);
+        const px = x1 + dx * t;
+        const py = y1 + dy * t;
+        const hw = 1.4 + t * 3.4;
+        body += `<line x1="${(px + nx * hw).toFixed(1)}" y1="${(py + ny * hw).toFixed(1)}" x2="${(px - nx * hw).toFixed(1)}" y2="${(py - ny * hw).toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
       }
+    } else if (b.order === 2) {
+      const layout = computeDoubleBondLayout(graph, b, nx, ny);
+      if (layout.mode === 'inner') {
+        const gap = 5.0 * layout.side;
+        const ix1 = x1 + dx * layout.trimStart + nx * gap;
+        const iy1 = y1 + dy * layout.trimStart + ny * gap;
+        const ix2 = x1 + dx * (1 - layout.trimEnd) + nx * gap;
+        const iy2 = y1 + dy * (1 - layout.trimEnd) + ny * gap;
+        body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
+        body += `<line x1="${ix1.toFixed(1)}" y1="${iy1.toFixed(1)}" x2="${ix2.toFixed(1)}" y2="${iy2.toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
+      } else {
+        const off = 2.6;
+        body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+        body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+      }
+    } else if (b.order === 3) {
+      const off = 4.2;
+      const sx1 = x1 + dx * 0.08;
+      const sy1 = y1 + dy * 0.08;
+      const sx2 = x1 + dx * 0.92;
+      const sy2 = y1 + dy * 0.92;
+      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+      body += `<line x1="${(sx1 + nx * off).toFixed(1)}" y1="${(sy1 + ny * off).toFixed(1)}" x2="${(sx2 + nx * off).toFixed(1)}" y2="${(sy2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-linecap="round"/>`;
+      body += `<line x1="${(sx1 - nx * off).toFixed(1)}" y1="${(sy1 - ny * off).toFixed(1)}" x2="${(sx2 - nx * off).toFixed(1)}" y2="${(sy2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-linecap="round"/>`;
     } else {
       body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
     }
   }
 
   for (const a of graph.atoms) {
-    const hasBonds = graph.bonds.some((b) => b.from === a.id || b.to === a.id);
+    const nbrs = graph.bonds
+      .filter((b) => b.from === a.id || b.to === a.id)
+      .map((b) => map.get(b.from === a.id ? b.to : b.from))
+      .filter((n): n is NonNullable<typeof n> => Boolean(n));
+    const hasBonds = nbrs.length > 0;
     if (a.atomic_num === 6 && hasBonds && a.formal_charge === 0 && a.radical_electrons === 0) {
       continue;
     }
     const x = a.pos_2d[0] - ox;
     const y = a.pos_2d[1] - oy;
     const sym = elementByNum(a.atomic_num).symbol;
-    const label = a.implicit_h === 0 ? sym : a.implicit_h === 1 ? `${sym}H` : `${sym}H${a.implicit_h}`;
-    body += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10.5" fill="#ffffff"/>`;
-    body += `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${label}</text>`;
+    const avgDx = hasBonds
+      ? nbrs.reduce((s, n) => s + (n.pos_2d[0] - a.pos_2d[0]), 0) / nbrs.length
+      : 0;
+    const hLeft = hasBonds && avgDx > 2 && a.implicit_h > 0;
+    const hPart =
+      a.implicit_h === 0
+        ? ''
+        : a.implicit_h === 1
+          ? 'H'
+          : `H<tspan dy="3" font-size="9">${a.implicit_h}</tspan><tspan dy="-3"></tspan>`;
+    const chargeStr =
+      a.formal_charge === 0
+        ? ''
+        : a.formal_charge === 1
+          ? '+'
+          : a.formal_charge === -1
+            ? '−'
+            : a.formal_charge > 1
+              ? `${a.formal_charge}+`
+              : `${Math.abs(a.formal_charge)}−`;
+    const radStr = a.radical_electrons > 0 ? '•'.repeat(a.radical_electrons) : '';
+    const supPart =
+      chargeStr || radStr
+        ? `<tspan dy="-5" font-size="9">${chargeStr}${radStr}</tspan>`
+        : '';
+    const labelMarkup = hLeft ? `${hPart}${sym}${supPart}` : `${sym}${hPart}${supPart}`;
+    body += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11" fill="#ffffff"/>`;
+    body += `<text x="${x.toFixed(1)}" y="${(y + 4.5).toFixed(1)}" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#111827">${labelMarkup}</text>`;
   }
 
   const meta = JSON.stringify(graph)

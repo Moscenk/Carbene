@@ -7,6 +7,7 @@ import {
   chargeToHeatmapColor,
   computeArrowEndpoints,
   computeCurvedArrowPath,
+  computeDoubleBondLayout,
   computeLonePairDots,
   formatAtomLabel,
   getAtomPos,
@@ -155,7 +156,37 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (bond.order === 2) {
-            const off = 3.2;
+            const layout = computeDoubleBondLayout(graph, bond, nx, ny);
+            if (layout.mode === 'inner') {
+              const gap = 5.6 * layout.side;
+              const ix1 = x1 + dx * layout.trimStart + nx * gap;
+              const iy1 = y1 + dy * layout.trimStart + ny * gap;
+              const ix2 = x1 + dx * (1 - layout.trimEnd) + nx * gap;
+              const iy2 = y1 + dy * (1 - layout.trimEnd) + ny * gap;
+              return (
+                <g>
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={strokeColor}
+                    strokeWidth={2.2}
+                    strokeLinecap="round"
+                  />
+                  <line
+                    x1={ix1}
+                    y1={iy1}
+                    x2={ix2}
+                    y2={iy2}
+                    stroke={strokeColor}
+                    strokeWidth={2.0}
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            }
+            const off = 3.0;
             return (
               <g>
                 <line
@@ -164,7 +195,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   x2={x2 + nx * off}
                   y2={y2 + ny * off}
                   stroke={strokeColor}
-                  strokeWidth={2.2}
+                  strokeWidth={2.1}
                   strokeLinecap="round"
                 />
                 <line
@@ -173,7 +204,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   x2={x2 - nx * off}
                   y2={y2 - ny * off}
                   stroke={strokeColor}
-                  strokeWidth={2.2}
+                  strokeWidth={2.1}
                   strokeLinecap="round"
                 />
               </g>
@@ -182,6 +213,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
           if (bond.order === 3) {
             const off = 4.6;
+            const t1 = 0.08;
+            const t2 = 0.92;
+            const sx1 = x1 + dx * t1;
+            const sy1 = y1 + dy * t1;
+            const sx2 = x1 + dx * t2;
+            const sy2 = y1 + dy * t2;
             return (
               <g>
                 <line
@@ -194,21 +231,21 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   strokeLinecap="round"
                 />
                 <line
-                  x1={x1 + nx * off}
-                  y1={y1 + ny * off}
-                  x2={x2 + nx * off}
-                  y2={y2 + ny * off}
+                  x1={sx1 + nx * off}
+                  y1={sy1 + ny * off}
+                  x2={sx2 + nx * off}
+                  y2={sy2 + ny * off}
                   stroke={strokeColor}
-                  strokeWidth={2.0}
+                  strokeWidth={1.9}
                   strokeLinecap="round"
                 />
                 <line
-                  x1={x1 - nx * off}
-                  y1={y1 - ny * off}
-                  x2={x2 - nx * off}
-                  y2={y2 - ny * off}
+                  x1={sx1 - nx * off}
+                  y1={sy1 - ny * off}
+                  x2={sx2 - nx * off}
+                  y2={sy2 - ny * off}
                   stroke={strokeColor}
-                  strokeWidth={2.0}
+                  strokeWidth={1.9}
                   strokeLinecap="round"
                 />
               </g>

@@ -10,11 +10,19 @@ use crate::ai_proxy::{stream_openai_chat, AiStreamRequest};
 use crate::dispatcher::ComputeDispatcher;
 use crate::onnx_runner::{inspect_onnx_slot, OnnxSlotStatus};
 use crate::sidecar_obabel::{check_obabel_status, convert_with_obabel, ObabelStatus};
+use crate::sidecar_rxn::{
+    download_reaction_model as run_download_reaction_model,
+    get_reaction_model_status as inspect_reaction_model_status,
+    predict_reaction_offline as run_predict_reaction_offline, ReactionModelStatus,
+    ReactionPredictionResult,
+};
 use crate::sidecar_xtb::{check_xtb_status, run_xtb_calculation, XtbEngineStatus, XtbResult};
 use crate::storage::{
-    copy_png_bytes_to_clipboard, copy_text_to_os_clipboard, list_projects_from_db,
-    load_project_from_db, open_chem_file_dialog, save_project_to_db, save_smart_png_dialog,
-    save_text_dialog, OpenedFilePayload, SavedProjectSummary,
+    copy_png_bytes_to_clipboard, copy_text_to_os_clipboard,
+    enable_portable_mode as activate_portable_mode, get_portable_info as inspect_portable_info,
+    import_config_dialog, list_projects_from_db, load_app_config_json, load_project_from_db,
+    open_chem_file_dialog, save_app_config_json, save_project_to_db, save_smart_png_dialog,
+    save_text_dialog, OpenedFilePayload, PortableInfo, SavedProjectSummary,
 };
 
 #[derive(Serialize)]
@@ -207,4 +215,74 @@ pub fn db_load_project(app: AppHandle, id: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn ai_stream_chat(app: AppHandle, request: AiStreamRequest) -> Result<(), String> {
     stream_openai_chat(app, request).await
+}
+
+#[tauri::command]
+pub fn get_portable_info(app: AppHandle) -> Result<PortableInfo, String> {
+    inspect_portable_info(&app)
+}
+
+#[tauri::command]
+pub fn enable_portable_mode(app: AppHandle) -> Result<PortableInfo, String> {
+    activate_portable_mode(&app)
+}
+
+#[tauri::command]
+pub fn load_app_config(app: AppHandle) -> Result<Option<String>, String> {
+    load_app_config_json(&app)
+}
+
+#[tauri::command]
+pub fn save_app_config(app: AppHandle, config_json: String) -> Result<String, String> {
+    save_app_config_json(&app, &config_json)
+}
+
+#[tauri::command]
+pub async fn import_config_file(app: AppHandle) -> Result<Option<String>, String> {
+    import_config_dialog(&app).await
+}
+
+#[tauri::command]
+pub fn get_reaction_model_status(
+    app: AppHandle,
+    custom_model_dir: Option<String>,
+    custom_python: Option<String>,
+) -> Result<ReactionModelStatus, String> {
+    inspect_reaction_model_status(&app, custom_model_dir.as_deref(), custom_python.as_deref())
+}
+
+#[tauri::command]
+pub async fn download_reaction_model(
+    app: AppHandle,
+    custom_model_dir: Option<String>,
+    custom_python: Option<String>,
+    hf_endpoint: Option<String>,
+) -> Result<ReactionModelStatus, String> {
+    run_download_reaction_model(
+        &app,
+        custom_model_dir.as_deref(),
+        custom_python.as_deref(),
+        hf_endpoint.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn predict_reaction_offline(
+    app: AppHandle,
+    reactant_smiles: String,
+    reagent_smiles: String,
+    top_k: Option<usize>,
+    custom_model_dir: Option<String>,
+    custom_python: Option<String>,
+) -> Result<ReactionPredictionResult, String> {
+    run_predict_reaction_offline(
+        &app,
+        &reactant_smiles,
+        &reagent_smiles,
+        top_k.unwrap_or(5),
+        custom_model_dir.as_deref(),
+        custom_python.as_deref(),
+    )
+    .await
 }

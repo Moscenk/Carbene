@@ -1,22 +1,32 @@
 import { resolveTheme } from '../theme/themes';
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as $3Dmol from '3dmol';
 import {
   Atom,
   Box,
   Cpu,
+  Download,
   Eye,
   EyeOff,
   Loader2,
+  Orbit,
   PanelRightClose,
+  Pause,
+  Play,
   RotateCcw,
   Ruler,
+  X,
 } from 'lucide-react';
+import { solveHuckelMO } from '../kernel/quantumEngine';
+import { saveTextFile } from '../kernel/kernelBridge';
+import type { ChemGraph } from '../kernel/types';
 import {
   useWorkspaceStore,
+  type OrbitalOverlay3D,
   type RenderStyle3D,
   type SurfaceMode3D,
 } from '../store/useWorkspaceStore';
+import { parseSdfAtoms3D } from './trajectoryBuilder';
 
 const ESP_COLORS: Record<string, string> = {
   O: '#ef4444',
@@ -79,10 +89,84 @@ function extractHeavyBondMeasures(sdf: string): HeavyBondMeasure[] {
   return out;
 }
 
+/** 根据 Jacobi 求解的 HMO/FMO 系数，在 3D 共轭原子法线上下渲染正/负相位 p_z 轨道瓣 */
+function renderFrontierOrbitalLobes(
+  viewer: $3Dmol.GLViewer,
+  graph: ChemGraph,
+  sdf: string,
+  mode: OrbitalOverlay3D
+) {
+  if (mode === 'none') return;
+  const huckel = solveHuckelMO(graph);
+  if (!huckel.hasPiSystem) return;
+  const sdfHeavy = parseSdfAtoms3D(sdf).filter((a) => a.symbol !== 'H');
+  if (sdfHeavy.length === 0) return;
+
+  // Estimate average plane normal from heavy atoms (fallback to Z axis)
+  let nx = 0;
+  let ny = 0;
+  let nz = 1;
+  if (sdfHeavy.length >= 3) {
+    const p0 = sdfHeavy[0];
+    const p1 = sdfHeavy[1];
+    const p2 = sdfHeavy[2];
+    const ux = p1.x - p0.x;
+    const uy = p1.y - p0.y;
+    const uz = p1.z - p0.z;
+    const vx = p2.x - p0.x;
+    const vy = p2.y - p0.y;
+    const vz = p2.z - p0.z;
+    const cx = uy * vz - uz * vy;
+    const cy = uz * vx - ux * vz;
+    const cz = ux * vy - uy * vx;
+    const norm = Math.hypot(cx, cy, cz);
+    if (norm > 1e-4) {
+      nx = cx / norm;
+      ny = cy / norm;
+      nz = cz / norm;
+    }
+  }
+
+  const graphHeavyIndex = new Map<number, number>();
+  let hIdx = 0;
+  for (const a of graph.atoms) {
+    if (a.atomic_num !== 1) {
+      graphHeavyIndex.set(a.id, hIdx++);
+    }
+  }
+
+  for (const m of huckel.atomMetrics) {
+    const coeff = mode === 'homo' ? m.homoCoeff : m.lumoCoeff;
+    const absC = Math.abs(coeff);
+    if (absC < 0.08) continue;
+    const idx = graphHeavyIndex.get(m.atomId);
+    if (idx === undefined || idx >= sdfHeavy.length) continue;
+    const pos = sdfHeavy[idx];
+    const radius = 0.25 + absC * 0.72;
+    const dist = radius * 0.85;
+    const posColor = coeff >= 0 ? '#38bdf8' : '#fb7185';
+    const negColor = coeff >= 0 ? '#fb7185' : '#38bdf8';
+
+    viewer.addSphere({
+      center: { x: pos.x + nx * dist, y: pos.y + ny * dist, z: pos.z + nz * dist },
+      radius,
+      color: posColor,
+      opacity: 0.62,
+    });
+    viewer.addSphere({
+      center: { x: pos.x - nx * dist, y: pos.y - ny * dist, z: pos.z - nz * dist },
+      radius,
+      color: negColor,
+      opacity: 0.62,
+    });
+  }
+}
+
 export const Mol3DViewer: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<$3Dmol.GLViewer | null>(null);
 
+  const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const active3DSdf = useWorkspaceStore((s) => s.active3DSdf);
   const active3DSource = useWorkspaceStore((s) => s.active3DSource);
@@ -93,16 +177,25 @@ export const Mol3DViewer: React.FC = () => {
   const surfaceMode = useWorkspaceStore((s) => s.surfaceMode3D);
   const showHydrogens = useWorkspaceStore((s) => s.showHydrogens3D);
   const showBondLengths = useWorkspaceStore((s) => s.showBondLengths3D);
+  const orbitalOverlay3D = useWorkspaceStore((s) => s.orbitalOverlay3D);
+  const activeTrajectory = useWorkspaceStore((s) => s.activeTrajectory);
 
   const setRenderStyle = useWorkspaceStore((s) => s.setRenderStyle3D);
   const setSurfaceMode = useWorkspaceStore((s) => s.setSurfaceMode3D);
   const toggleHydrogens = useWorkspaceStore((s) => s.toggleHydrogens3D);
   const toggleBondLengths = useWorkspaceStore((s) => s.toggleBondLengths3D);
+  const setOrbitalOverlay3D = useWorkspaceStore((s) => s.setOrbitalOverlay3D);
+  const setActiveTrajectory = useWorkspaceStore((s) => s.setActiveTrajectory);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
   const viewerBg = resolveTheme(themeId, customColors).viewer3dBg;
+
+  const [trajFrame, setTrajFrame] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(true);
+
+  const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
   const applyStyle = useCallback(
     (
@@ -111,11 +204,14 @@ export const Mol3DViewer: React.FC = () => {
       withH: boolean,
       surface: SurfaceMode3D,
       sdf: string,
-      withBondLengths: boolean
+      withBondLengths: boolean,
+      orbMode: OrbitalOverlay3D,
+      graph?: ChemGraph
     ) => {
       viewer.setStyle({}, {});
       viewer.removeAllSurfaces();
       viewer.removeAllLabels();
+      viewer.removeAllShapes();
       const sel = withH ? {} : { elem: 'H', invert: true };
 
       if (style === 'ball-stick') {
@@ -154,6 +250,10 @@ export const Mol3DViewer: React.FC = () => {
         }
       }
 
+      if (graph && sdf && orbMode !== 'none') {
+        renderFrontierOrbitalLobes(viewer, graph, sdf, orbMode);
+      }
+
       viewer.render();
     },
     []
@@ -188,30 +288,96 @@ export const Mol3DViewer: React.FC = () => {
     viewer.render();
   }, [viewerBg]);
 
+  // Reset frame & auto-play when new trajectory arrives
+  useEffect(() => {
+    if (activeTrajectory) {
+      setTrajFrame(0);
+      setIsPlaying(true);
+    }
+  }, [activeTrajectory]);
+
+  // Trajectory animation playback timer
+  useEffect(() => {
+    if (!activeTrajectory || !isPlaying) return;
+    const total = activeTrajectory.trajectory.frameCount;
+    const timer = window.setInterval(() => {
+      setTrajFrame((f) => (f + 1) % total);
+    }, 110);
+    return () => window.clearInterval(timer);
+  }, [activeTrajectory, isPlaying]);
+
+  // Render either active trajectory frame OR single molecule 3D conformer
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer) return;
     viewer.removeAllSurfaces();
     viewer.removeAllLabels();
+    viewer.removeAllShapes();
     viewer.removeAllModels();
+
+    if (activeTrajectory) {
+      const xyz = activeTrajectory.trajectory.framesXyz[trajFrame] ?? activeTrajectory.trajectory.framesXyz[0];
+      viewer.addModel(xyz, 'xyz');
+      applyStyle(viewer, renderStyle, showHydrogens, 'none', '', false, 'none');
+      if (trajFrame === 0) {
+        viewer.zoomTo();
+        viewer.zoom(0.84);
+      }
+      viewer.render();
+      return;
+    }
+
     if (!active3DSdf) {
       viewer.render();
       return;
     }
     viewer.addModel(active3DSdf, 'sdf');
-    applyStyle(viewer, renderStyle, showHydrogens, surfaceMode, active3DSdf, showBondLengths);
+    applyStyle(
+      viewer,
+      renderStyle,
+      showHydrogens,
+      surfaceMode,
+      active3DSdf,
+      showBondLengths,
+      orbitalOverlay3D,
+      activeNode?.graph
+    );
     viewer.zoomTo();
     viewer.zoom(0.86);
     viewer.render();
-  }, [active3DSdf, applyStyle, renderStyle, showHydrogens, surfaceMode, showBondLengths]);
+  }, [
+    activeTrajectory,
+    trajFrame,
+    active3DSdf,
+    applyStyle,
+    renderStyle,
+    showHydrogens,
+    surfaceMode,
+    showBondLengths,
+    orbitalOverlay3D,
+    activeNode?.graph,
+  ]);
+
+  const xi =
+    activeTrajectory && activeTrajectory.trajectory.frameCount > 1
+      ? trajFrame / (activeTrajectory.trajectory.frameCount - 1)
+      : 0;
+  const stageText = xi < 0.25 ? '反应物 (Reactant)' : xi > 0.75 ? '产物 (Product)' : '过渡态区域 (TS ‡)';
+
+  const cycleOrbital = () => {
+    const order: OrbitalOverlay3D[] = ['none', 'homo', 'lumo'];
+    setOrbitalOverlay3D(order[(order.indexOf(orbitalOverlay3D) + 1) % order.length]);
+  };
 
   return (
     <aside className="w-80 xl:w-96 shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden">
       <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-1.5">
           <Box className="w-3.5 h-3.5 text-sky-400" />
-          <span className="text-xs font-semibold text-slate-100">3D 构象与物理精修</span>
-          {active3DSource && (
+          <span className="text-xs font-semibold text-slate-100">
+            {activeTrajectory ? '3D 反应路径动画' : '3D 构象与物理精修'}
+          </span>
+          {!activeTrajectory && active3DSource && (
             <span
               className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
                 active3DSource === 'GFN2-xTB'
@@ -232,7 +398,7 @@ export const Mol3DViewer: React.FC = () => {
         </button>
       </div>
 
-      {/* 样式与键长标注条 */}
+      {/* 样式、前线轨道与键长标注条 */}
       <div className="px-2.5 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[11px] bg-slate-950/60 shrink-0">
         <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
           {(
@@ -279,6 +445,19 @@ export const Mol3DViewer: React.FC = () => {
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onClick={cycleOrbital}
+            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[10px] font-mono transition-colors ${
+              orbitalOverlay3D !== 'none'
+                ? 'bg-violet-500 text-white border-violet-400'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-transparent'
+            }`}
+            title="在 3D 分子上叠加 Hückel HOMO / LUMO 前线轨道相位瓣（蓝=+，红=−）"
+          >
+            <Orbit className="w-3 h-3" />
+            {orbitalOverlay3D === 'none' ? 'MO' : orbitalOverlay3D.toUpperCase()}
+          </button>
+          <button
+            type="button"
             onClick={toggleBondLengths}
             className={`p-1 rounded border transition-colors ${
               showBondLengths
@@ -313,31 +492,33 @@ export const Mol3DViewer: React.FC = () => {
       </div>
 
       {/* L3 GFN2-xTB 一键精修按钮 */}
-      <div className="px-2.5 py-2 border-b border-slate-800 bg-slate-950/40 shrink-0">
-        <button
-          type="button"
-          disabled={isXtbRunning || !activeNodeId}
-          onClick={() => void triggerXtbRefine()}
-          className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-xs text-emerald-300 font-medium transition-colors"
-        >
-          {isXtbRunning ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <Cpu className="w-3.5 h-3.5" />
-          )}
-          {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : 'L3 GFN2-xTB 物理精修 + 福井热图'}
-        </button>
-      </div>
+      {!activeTrajectory && (
+        <div className="px-2.5 py-2 border-b border-slate-800 bg-slate-950/40 shrink-0">
+          <button
+            type="button"
+            disabled={isXtbRunning || !activeNodeId}
+            onClick={() => void triggerXtbRefine()}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-xs text-emerald-300 font-medium transition-colors"
+          >
+            {isXtbRunning ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Cpu className="w-3.5 h-3.5" />
+            )}
+            {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : 'L3 GFN2-xTB 物理精修 + 福井热图'}
+          </button>
+        </div>
+      )}
 
       <div className="relative flex-1 w-full h-full">
         <div ref={containerRef} className="w-full h-full" />
-        {is3DLoading && (
+        {is3DLoading && !activeTrajectory && (
           <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/90 border border-sky-500/40 text-[11px] text-sky-300">
             <Loader2 className="w-3 h-3 animate-spin" />
             MMFF94s 优化中…
           </div>
         )}
-        {!active3DSdf && !is3DLoading && active3DError && (
+        {!activeTrajectory && !active3DSdf && !is3DLoading && active3DError && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center text-slate-400 text-xs gap-2">
             <Atom className="w-8 h-8 opacity-50 text-amber-400" />
             <div className="font-medium text-slate-200">
@@ -348,13 +529,70 @@ export const Mol3DViewer: React.FC = () => {
             </div>
           </div>
         )}
-        {!active3DSdf && !is3DLoading && !active3DError && (
+        {!activeTrajectory && !active3DSdf && !is3DLoading && !active3DError && (
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-500 text-xs">
             <Atom className="w-8 h-8 mb-2 opacity-50" />
             选中任意分子节点实时计算 3D 构象
           </div>
         )}
       </div>
+
+      {/* 3D 反应路径动画控制器 */}
+      {activeTrajectory && (
+        <div className="p-2.5 border-t border-slate-800 bg-slate-950/95 space-y-2 shrink-0">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-sky-300 truncate">{activeTrajectory.title}</span>
+            <button
+              type="button"
+              onClick={() => setActiveTrajectory(null)}
+              className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+              title="退出 3D 反应动画，返回单分子构象"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsPlaying((p) => !p)}
+              className="p-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white"
+              title={isPlaying ? '暂停' : '播放'}
+            >
+              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={activeTrajectory.trajectory.frameCount - 1}
+              value={trajFrame}
+              onChange={(e) => {
+                setIsPlaying(false);
+                setTrajFrame(Number(e.target.value));
+              }}
+              className="flex-1 accent-sky-400"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                void saveTextFile(
+                  'reaction-trajectory.xyz',
+                  'XYZ 轨迹',
+                  ['xyz'],
+                  activeTrajectory.trajectory.multiFrameXyz
+                )
+              }
+              className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200"
+              title="导出多帧 XYZ 反应轨迹文件"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>ξ = {xi.toFixed(2)} · {stageText}</span>
+            <span>帧 {trajFrame + 1} / {activeTrajectory.trajectory.frameCount}</span>
+          </div>
+        </div>
+      )}
     </aside>
   );
 };

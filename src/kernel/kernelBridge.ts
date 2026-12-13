@@ -422,3 +422,135 @@ export async function streamAiChat(opts: {
     opts.onError(e instanceof Error ? e.message : String(e));
   }
 }
+
+// ===== 便携化、配置文件迁移与离线开源反应预测模型桥接 =====
+
+export interface PortableInfo {
+  isPortable: boolean;
+  dataDir: string;
+  dbPath: string;
+  configPath: string;
+  modelsDir: string;
+}
+
+export interface ReactionModelStatus {
+  installed: boolean;
+  modelId: string;
+  modelDir: string;
+  pythonAvailable: boolean;
+  pythonPath: string | null;
+  scriptFound: boolean;
+  scriptPath: string | null;
+  message: string;
+}
+
+export interface ReactionCandidate {
+  smiles: string;
+  score: number;
+}
+
+export interface ReactionPredictionResult {
+  modelId: string;
+  reactantSmiles: string;
+  reagentSmiles: string;
+  candidates: ReactionCandidate[];
+  elapsedMs: number;
+}
+
+export async function getPortableInfo(): Promise<PortableInfo> {
+  if (isTauriRuntime()) {
+    return invoke<PortableInfo>('get_portable_info');
+  }
+  return {
+    isPortable: false,
+    dataDir: '浏览器 localStorage（非桌面端）',
+    dbPath: 'localStorage://carbene_projects_v3',
+    configPath: 'localStorage://carbene_config_v3',
+    modelsDir: '需在 Tauri 桌面端使用本地模型目录',
+  };
+}
+
+export async function enablePortableMode(): Promise<PortableInfo> {
+  if (!isTauriRuntime()) {
+    throw new Error('便携模式仅在桌面端（carbene.exe）可用');
+  }
+  return invoke<PortableInfo>('enable_portable_mode');
+}
+
+export async function loadAppConfigJson(): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>('load_app_config');
+  }
+  return localStorage.getItem('carbene_config_v3');
+}
+
+export async function saveAppConfigJson(configJson: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('save_app_config', { configJson });
+  }
+  localStorage.setItem('carbene_config_v3', configJson);
+  return 'localStorage://carbene_config_v3';
+}
+
+export async function importConfigFile(): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>('import_config_file');
+  }
+  return null;
+}
+
+export async function getReactionModelStatus(
+  customModelDir?: string,
+  customPython?: string
+): Promise<ReactionModelStatus> {
+  if (isTauriRuntime()) {
+    return invoke<ReactionModelStatus>('get_reaction_model_status', {
+      customModelDir: customModelDir || null,
+      customPython: customPython || null,
+    });
+  }
+  return {
+    installed: false,
+    modelId: 'sagawa/ReactionT5v2-forward',
+    modelDir: '仅桌面端支持本地开源模型权重',
+    pythonAvailable: false,
+    pythonPath: null,
+    scriptFound: false,
+    scriptPath: null,
+    message: '离线反应预测需在桌面端（Tauri）运行本地 Python Sidecar',
+  };
+}
+
+export async function downloadReactionModel(
+  customModelDir?: string,
+  customPython?: string,
+  hfEndpoint?: string
+): Promise<ReactionModelStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error('离线模型下载仅在桌面端可用');
+  }
+  return invoke<ReactionModelStatus>('download_reaction_model', {
+    customModelDir: customModelDir || null,
+    customPython: customPython || null,
+    hfEndpoint: hfEndpoint || null,
+  });
+}
+
+export async function predictReactionOffline(
+  reactantSmiles: string,
+  reagentSmiles: string,
+  topK = 5,
+  customModelDir?: string,
+  customPython?: string
+): Promise<ReactionPredictionResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('纯离线反应预测需在桌面端运行');
+  }
+  return invoke<ReactionPredictionResult>('predict_reaction_offline', {
+    reactantSmiles,
+    reagentSmiles,
+    topK,
+    customModelDir: customModelDir || null,
+    customPython: customPython || null,
+  });
+}

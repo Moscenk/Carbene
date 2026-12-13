@@ -3,6 +3,7 @@ mod commands;
 mod dispatcher;
 mod onnx_runner;
 mod sidecar_obabel;
+mod sidecar_rxn;
 mod sidecar_xtb;
 mod storage;
 
@@ -12,6 +13,9 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 便携模式探测：若 exe 同级存在 portable.flag 或 data/ 目录，提前把 WebView2 缓存重定向至 data/webview2
+    storage::configure_portable_webview_env();
+
     let mut builder = tauri::Builder::default();
 
     // 桌面端单实例防双开（须在最前注册，二次启动时直接唤醒已有窗口并退出新进程，避免 WebView2 锁文件冲突）
@@ -54,6 +58,14 @@ pub fn run() {
             commands::db_list_projects,
             commands::db_load_project,
             commands::ai_stream_chat,
+            commands::get_portable_info,
+            commands::enable_portable_mode,
+            commands::load_app_config,
+            commands::save_app_config,
+            commands::import_config_file,
+            commands::get_reaction_model_status,
+            commands::download_reaction_model,
+            commands::predict_reaction_offline,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Carbene");

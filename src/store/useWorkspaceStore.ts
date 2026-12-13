@@ -1,3 +1,7 @@
+import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
+import type { ReactionTrajectory } from '../viewer3d/trajectoryBuilder';
+export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
+export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 import { create } from 'zustand';
 import {
   exportV2000Molfile,
@@ -13,8 +17,20 @@ import {
   parseMolfileV2000,
   parseSdfBatch,
   recomputeCanvasDag,
+  downloadReactionModel,
+  enablePortableMode as invokeEnablePortableMode,
+  getPortableInfo,
+  getReactionModelStatus,
+  importConfigFile,
+  loadAppConfigJson,
+  predictReactionOffline,
   runCurvedArrows,
   runXtbRefine,
+  saveAppConfigJson,
+  saveTextFile,
+  type PortableInfo,
+  type ReactionModelStatus,
+  type ReactionPredictionResult,
 } from '../kernel/kernelBridge';
 import { analyzeGraphLocal, applyCurvedArrowsLocal, cloneGraph, computeSummary } from '../kernel/localKernel';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
@@ -171,7 +187,16 @@ export interface WorkspaceState {
   showBatchDrawer: boolean;
   showExportModal: boolean;
   showThemeModal: boolean;
+  showPredictModal: boolean;
   commandPaletteOpen: boolean;
+  portableInfo: PortableInfo | null;
+  reactionModelEnabled: boolean;
+  reactionModelDir: string;
+  pythonCustomPath: string;
+  reactionModelStatus: ReactionModelStatus | null;
+  isDownloadingModel: boolean;
+  isPredictingReaction: boolean;
+  lastReactionPrediction: ReactionPredictionResult | null;
   themeId: string;
   customColors: CustomThemeColors;
 
@@ -180,6 +205,11 @@ export interface WorkspaceState {
   active3DSource: 'MMFF94s' | 'GFN2-xTB' | null;
   active3DError: string | null;
   showBondLengths3D: boolean;
+  showSandboxModal: boolean;
+  showQuantumModal: boolean;
+  showPeriodicModal: boolean;
+  orbitalOverlay3D: OrbitalOverlay3D;
+  activeTrajectory: ActiveTrajectoryState | null;
   is3DLoading: boolean;
   isXtbRunning: boolean;
   renderStyle3D: RenderStyle3D;
@@ -239,6 +269,23 @@ export interface WorkspaceState {
   toggleBatchDrawer: () => void;
   setShowExportModal: (open: boolean) => void;
   setShowThemeModal: (open: boolean) => void;
+  setShowPredictModal: (open: boolean) => void;
+  setShowSandboxModal: (open: boolean) => void;
+  setShowQuantumModal: (open: boolean) => void;
+  setShowPeriodicModal: (open: boolean) => void;
+  setOrbitalOverlay3D: (mode: OrbitalOverlay3D) => void;
+  setActiveTrajectory: (traj: ActiveTrajectoryState | null) => void;
+  hydratePersistedConfig: () => Promise<void>;
+  persistCurrentConfig: () => Promise<void>;
+  exportAppConfig: () => Promise<void>;
+  importAppConfig: () => Promise<void>;
+  exportWorkspaceDocument: () => Promise<void>;
+  activatePortableMode: () => Promise<void>;
+  setReactionModelEnabled: (enabled: boolean) => void;
+  refreshReactionModelStatus: () => Promise<void>;
+  downloadOfflineReactionModel: (hfEndpoint?: string) => Promise<void>;
+  runOfflineReactionPrediction: (reactantSmiles: string, reagentSmiles: string) => Promise<void>;
+  materializePredictedProduct: (smiles: string, reagentsText: string, score: number) => Promise<void>;
   setThemePreset: (themeId: string) => void;
   updateCustomColor: (key: keyof CustomThemeColors, hex: string) => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -287,7 +334,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showBatchDrawer: false,
   showExportModal: false,
   showThemeModal: false,
+  showPredictModal: false,
+  showSandboxModal: false,
+  showQuantumModal: false,
+  showPeriodicModal: false,
+  orbitalOverlay3D: 'none',
+  activeTrajectory: null,
   commandPaletteOpen: false,
+  portableInfo: null,
+  reactionModelEnabled: false,
+  reactionModelDir: '',
+  pythonCustomPath: '',
+  reactionModelStatus: null,
+  isDownloadingModel: false,
+  isPredictingReaction: false,
+  lastReactionPrediction: null,
   themeId: initialThemePersisted.themeId,
   customColors: initialThemePersisted.customColors,
 
@@ -315,8 +376,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ capabilities: caps });
   },
 
-  setXtbCustomPath: (p) => set({ xtbCustomPath: p }),
-  setObabelCustomPath: (p) => set({ obabelCustomPath: p }),
+  setXtbCustomPath: (p) => { set({ xtbCustomPath: p }); void get().persistCurrentConfig(); },
+  setObabelCustomPath: (p) => { set({ obabelCustomPath: p }); void get().persistCurrentConfig(); },
 
   selectNode: (nodeId) => {
     if (get().activeNodeId === nodeId) return;
@@ -738,6 +799,304 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   toggleBatchDrawer: () => set((s) => ({ showBatchDrawer: !s.showBatchDrawer })),
   setShowExportModal: (open) => set({ showExportModal: open }),
   setShowThemeModal: (open) => set({ showThemeModal: open }),
+  setShowPredictModal: (open) => set({ showPredictModal: open }),
+  setShowSandboxModal: (open) => set({ showSandboxModal: open }),
+  setShowQuantumModal: (open) => set({ showQuantumModal: open }),
+  setShowPeriodicModal: (open) => set({ showPeriodicModal: open }),
+  setOrbitalOverlay3D: (mode) => set({ orbitalOverlay3D: mode }),
+  setActiveTrajectory: (traj) => set((s) => ({
+    activeTrajectory: traj,
+    show3DDrawer: traj ? true : s.show3DDrawer,
+    statusMessage: traj ? `已加载 3D 反应路径动画：${traj.title}` : '已退出 3D 反应动画',
+  })),
+
+  persistCurrentConfig: async () => {
+    const s = get();
+    const payload = {
+      version: 1,
+      themeId: s.themeId,
+      customColors: s.customColors,
+      xtbCustomPath: s.xtbCustomPath,
+      obabelCustomPath: s.obabelCustomPath,
+      reactionModelEnabled: s.reactionModelEnabled,
+      reactionModelDir: s.reactionModelDir,
+      pythonCustomPath: s.pythonCustomPath,
+    };
+    try {
+      await saveAppConfigJson(JSON.stringify(payload, null, 2));
+    } catch {
+      // 忽略只读环境写入失败
+    }
+  },
+
+  hydratePersistedConfig: async () => {
+    try {
+      const pInfo = await getPortableInfo();
+      set({ portableInfo: pInfo });
+    } catch {
+      // ignore
+    }
+    try {
+      const raw = await loadAppConfigJson();
+      if (!raw) return;
+      const cfg = JSON.parse(raw) as Partial<{
+        themeId: string;
+        customColors: CustomThemeColors;
+        xtbCustomPath: string;
+        obabelCustomPath: string;
+        reactionModelEnabled: boolean;
+        reactionModelDir: string;
+        pythonCustomPath: string;
+      }>;
+      const nextThemeId = cfg.themeId || get().themeId;
+      const nextCustom = { ...get().customColors, ...(cfg.customColors || {}) };
+      applyThemeToDocument(resolveTheme(nextThemeId, nextCustom));
+      savePersistedTheme({ themeId: nextThemeId, customColors: nextCustom });
+      set({
+        themeId: nextThemeId,
+        customColors: nextCustom,
+        xtbCustomPath: cfg.xtbCustomPath ?? get().xtbCustomPath,
+        obabelCustomPath: cfg.obabelCustomPath ?? get().obabelCustomPath,
+        reactionModelEnabled: Boolean(cfg.reactionModelEnabled),
+        reactionModelDir: cfg.reactionModelDir ?? '',
+        pythonCustomPath: cfg.pythonCustomPath ?? '',
+      });
+    } catch {
+      // ignore malformed config
+    }
+  },
+
+  exportAppConfig: async () => {
+    const s = get();
+    const payload = JSON.stringify(
+      {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        themeId: s.themeId,
+        customColors: s.customColors,
+        xtbCustomPath: s.xtbCustomPath,
+        obabelCustomPath: s.obabelCustomPath,
+        reactionModelEnabled: s.reactionModelEnabled,
+        reactionModelDir: s.reactionModelDir,
+        pythonCustomPath: s.pythonCustomPath,
+      },
+      null,
+      2
+    );
+    await saveTextFile('carbene-config.json', 'Carbene 配置文件', ['json'], payload);
+    set({ statusMessage: '已导出软件配置文件 carbene-config.json（可跨设备导入还原）' });
+  },
+
+  importAppConfig: async () => {
+    const raw = await importConfigFile();
+    if (!raw) return;
+    try {
+      const cfg = JSON.parse(raw) as Partial<{
+        themeId: string;
+        customColors: CustomThemeColors;
+        xtbCustomPath: string;
+        obabelCustomPath: string;
+        reactionModelEnabled: boolean;
+        reactionModelDir: string;
+        pythonCustomPath: string;
+      }>;
+      const nextThemeId = cfg.themeId || get().themeId;
+      const nextCustom = { ...get().customColors, ...(cfg.customColors || {}) };
+      applyThemeToDocument(resolveTheme(nextThemeId, nextCustom));
+      savePersistedTheme({ themeId: nextThemeId, customColors: nextCustom });
+      set({
+        themeId: nextThemeId,
+        customColors: nextCustom,
+        xtbCustomPath: cfg.xtbCustomPath ?? get().xtbCustomPath,
+        obabelCustomPath: cfg.obabelCustomPath ?? get().obabelCustomPath,
+        reactionModelEnabled: Boolean(cfg.reactionModelEnabled),
+        reactionModelDir: cfg.reactionModelDir ?? '',
+        pythonCustomPath: cfg.pythonCustomPath ?? '',
+        statusMessage: '已导入并应用配置文件，同步更新本地设置',
+      });
+      await get().persistCurrentConfig();
+      void get().refreshCapabilities();
+    } catch {
+      set({ statusMessage: '配置文件 JSON 格式无效，导入取消' });
+    }
+  },
+
+  exportWorkspaceDocument: async () => {
+    const { doc } = get();
+    const safeName = doc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workspace';
+    await saveTextFile(
+      `${safeName}.chemdoc`,
+      'Carbene 工作文档 (.chemdoc)',
+      ['chemdoc', 'json'],
+      JSON.stringify(doc, null, 2)
+    );
+    set({ statusMessage: `已导出完整工作文档 ${safeName}.chemdoc（含全部画布节点与合成路线）` });
+  },
+
+  activatePortableMode: async () => {
+    try {
+      const info = await invokeEnablePortableMode();
+      set({
+        portableInfo: info,
+        statusMessage: `已开启便携模式（已生成 portable.flag 与同级 data/ 目录，重启后生效）`,
+      });
+      await get().persistCurrentConfig();
+    } catch (e) {
+      set({ statusMessage: e instanceof Error ? e.message : '开启便携模式失败' });
+    }
+  },
+
+  setReactionModelEnabled: (enabled) => {
+    set({
+      reactionModelEnabled: enabled,
+      statusMessage: enabled
+        ? '已开启纯离线反应预测模块（需先确认本地权重已下载）'
+        : '已关闭离线反应预测模块',
+    });
+    void get().persistCurrentConfig();
+  },
+
+  refreshReactionModelStatus: async () => {
+    const { reactionModelDir, pythonCustomPath } = get();
+    try {
+      const st = await getReactionModelStatus(reactionModelDir, pythonCustomPath);
+      set({ reactionModelStatus: st });
+    } catch {
+      // ignore
+    }
+  },
+
+  downloadOfflineReactionModel: async (hfEndpoint) => {
+    const { reactionModelDir, pythonCustomPath } = get();
+    set({
+      isDownloadingModel: true,
+      statusMessage: '正在按需下载 ReactionT5v2-forward 开源权重到本地目录（首次下载约 900 MB）…',
+    });
+    try {
+      const st = await downloadReactionModel(reactionModelDir, pythonCustomPath, hfEndpoint);
+      set({
+        reactionModelStatus: st,
+        isDownloadingModel: false,
+        statusMessage: 'ReactionT5v2-forward 权重已下载完成，现可彻底断网离线预测',
+      });
+    } catch (e) {
+      set({
+        isDownloadingModel: false,
+        statusMessage: e instanceof Error ? e.message : '下载模型权重失败',
+      });
+      throw e;
+    }
+  },
+
+  runOfflineReactionPrediction: async (reactantSmiles, reagentSmiles) => {
+    const { reactionModelDir, pythonCustomPath } = get();
+    set({
+      isPredictingReaction: true,
+      statusMessage: '正在纯离线运行 ReactionT5v2-forward 预测候选产物…',
+    });
+    try {
+      const res = await predictReactionOffline(
+        reactantSmiles,
+        reagentSmiles,
+        5,
+        reactionModelDir,
+        pythonCustomPath
+      );
+      set({
+        lastReactionPrediction: res,
+        isPredictingReaction: false,
+        statusMessage: `离线预测完成（${res.elapsedMs} ms）：生成 ${res.candidates.length} 个候选产物`,
+      });
+    } catch (e) {
+      set({
+        isPredictingReaction: false,
+        statusMessage: e instanceof Error ? e.message : '离线反应预测失败',
+      });
+      throw e;
+    }
+  },
+
+  materializePredictedProduct: async (smiles, reagentsText, score) => {
+    const { doc, activeNodeId } = get();
+    const srcNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+    try {
+      const mol2d = await smilesTo2DMolfileWorker(smiles);
+      const prodNodeId = `node-pred-${Date.now()}`;
+      const [, parsedGraph] = await parseMolfileV2000(mol2d, prodNodeId);
+      const analyzed = await analyzeGraph(parsedGraph, true);
+      const productGraph = cloneGraph(analyzed.graph);
+      try {
+        const cleaned = await clean2DGraphWorker(productGraph);
+        productGraph.atoms.forEach((a) => {
+          if (cleaned[a.id]) {
+            a.pos_2d = cleaned[a.id];
+            a.pos_3d = null;
+          }
+        });
+      } catch {
+        // 保留 OCL 初始 2D
+      }
+
+      const prodNode: CanvasNode = {
+        id: prodNodeId,
+        title: `预测产物 (${analyzed.summary.formula})`,
+        x: (srcNode?.x ?? 60) + 430,
+        y: (srcNode?.y ?? 100) + 20,
+        graph: { ...productGraph, id: prodNodeId },
+        notes: `ReactionT5v2-forward 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${smiles}）`,
+      };
+
+      const nextDoc: CanvasDocument = {
+        ...doc,
+        nodes: [...doc.nodes, prodNode],
+        edges: srcNode
+          ? [
+              ...doc.edges,
+              {
+                id: `edge-pred-${Date.now()}`,
+                reactants: [
+                  {
+                    node_id: srcNode.id,
+                    coeff: 1,
+                    equiv: 1,
+                    mass_g: 5.0,
+                    moles_mmol: 0,
+                    is_limiting: true,
+                  },
+                ],
+                products: [
+                  {
+                    node_id: prodNodeId,
+                    coeff: 1,
+                    equiv: 1,
+                    mass_g: null,
+                    moles_mmol: 0,
+                    is_limiting: false,
+                  },
+                ],
+                yield_percent: Math.round(Math.max(10, Math.min(99, score * 100))),
+                reagents_text: reagentsText,
+                mechanism_arrows: [],
+              },
+            ]
+          : doc.edges,
+      };
+      const recomputed = await recomputeCanvasDag(nextDoc);
+      set((s) => ({
+        undoStack: [...s.undoStack.slice(-29), s.doc],
+        redoStack: [],
+        doc: recomputed,
+        activeNodeId: prodNodeId,
+        editingNodeId: null,
+        statusMessage: `已生成预测产物节点「${prodNode.title}」（已自动规范 2D 并启动真实 3D 构象计算）`,
+      }));
+      void get().refreshActive3D();
+    } catch (e) {
+      set({
+        statusMessage: `预测 SMILES 解析失败：${e instanceof Error ? e.message : String(e)}`,
+      });
+    }
+  },
   setThemePreset: (themeId) => {
     const preset = THEME_PRESETS.find((t) => t.id === themeId);
     const nextCustom: CustomThemeColors = preset
@@ -753,6 +1112,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const theme = resolveTheme(themeId, nextCustom);
     applyThemeToDocument(theme);
     savePersistedTheme({ themeId, customColors: nextCustom });
+    window.setTimeout(() => void get().persistCurrentConfig(), 0);
     set({
       themeId,
       customColors: nextCustom,
@@ -764,6 +1124,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const theme = resolveTheme('custom', nextCustom);
     applyThemeToDocument(theme);
     savePersistedTheme({ themeId: 'custom', customColors: nextCustom });
+    window.setTimeout(() => void get().persistCurrentConfig(), 0);
     set({
       themeId: 'custom',
       customColors: nextCustom,

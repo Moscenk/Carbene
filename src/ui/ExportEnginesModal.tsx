@@ -64,6 +64,11 @@ export const ExportEnginesModal: React.FC = () => {
   const setXtbCustomPath = useWorkspaceStore((s) => s.setXtbCustomPath);
   const setObabelCustomPath = useWorkspaceStore((s) => s.setObabelCustomPath);
   const refreshCapabilities = useWorkspaceStore((s) => s.refreshCapabilities);
+  const portableInfo = useWorkspaceStore((s) => s.portableInfo);
+  const activatePortableMode = useWorkspaceStore((s) => s.activatePortableMode);
+  const exportAppConfig = useWorkspaceStore((s) => s.exportAppConfig);
+  const importAppConfig = useWorkspaceStore((s) => s.importAppConfig);
+  const exportWorkspaceDocument = useWorkspaceStore((s) => s.exportWorkspaceDocument);
 
   const [tab, setTab] = useState<'export' | 'engines'>('export');
   const [svgPreview, setSvgPreview] = useState('');
@@ -219,6 +224,32 @@ export const ExportEnginesModal: React.FC = () => {
                 </button>
               </div>
 
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void exportWorkspaceDocument().then(() => flash('已导出完整工作文档 (.chemdoc)'))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  导出完整工作文档 (.chemdoc)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportAppConfig().then(() => flash('已导出软件配置 carbene-config.json'))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+                >
+                  <Download className="w-3.5 h-3.5 text-sky-400" />
+                  导出软件配置 (.json)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void importAppConfig().then(() => flash('已导入软件配置'))}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+                >
+                  导入软件配置 (.json)
+                </button>
+              </div>
+
               {svgPreview && (
                 <div
                   className="rounded-lg bg-white p-3 flex items-center justify-center max-h-56 overflow-hidden border border-slate-700"
@@ -307,6 +338,54 @@ export const ExportEnginesModal: React.FC = () => {
                   placeholder="可选：手动指定 obabel.exe 路径以支持 .cdx / .cif / .mol2"
                   className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[11px]"
                 />
+              </div>
+
+              <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-amber-300">移动硬盘便携模式与配置迁移</span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[11px] ${
+                      portableInfo?.isPortable
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {portableInfo?.isPortable ? '便携模式已生效' : '标准安装模式'}
+                  </span>
+                </div>
+                <p className="text-slate-400">
+                  在程序同级放置 <code className="text-slate-200">portable.flag</code> 或 <code className="text-slate-200">data/</code> 目录，即可将数据库、配置、WebView2 缓存与可选模型全部收拢到移动硬盘同级目录，插拔换电脑零污染运行。
+                </p>
+                {portableInfo && (
+                  <div className="text-[10px] font-mono text-slate-500 break-all">
+                    当前数据目录：{portableInfo.dataDir}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {!portableInfo?.isPortable && (
+                    <button
+                      type="button"
+                      onClick={() => void activatePortableMode().then(() => flash('已生成 portable.flag 与同级 data/ 目录，重启后生效'))}
+                      className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-medium"
+                    >
+                      一键切换为便携模式
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void exportAppConfig().then(() => flash('已导出 carbene-config.json'))}
+                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px]"
+                  >
+                    导出配置 (.json)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void importAppConfig().then(() => flash('已导入配置'))}
+                    className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px]"
+                  >
+                    导入配置 (.json)
+                  </button>
+                </div>
               </div>
 
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">

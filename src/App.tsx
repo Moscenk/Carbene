@@ -9,6 +9,10 @@ import { BatchSdfDrawer } from './ui/BatchSdfDrawer';
 import { CommandPalette } from './ui/CommandPalette';
 import { CopilotDrawer } from './ui/CopilotDrawer';
 import { ExportEnginesModal } from './ui/ExportEnginesModal';
+import { PeriodicTableModal } from './ui/PeriodicTableModal';
+import { QuantumLabModal } from './ui/QuantumLabModal';
+import { ReactionPredictModal } from './ui/ReactionPredictModal';
+import { SandboxLabModal } from './ui/SandboxLabModal';
 import { ThemeModal } from './ui/ThemeModal';
 import { TopToolbar } from './ui/TopToolbar';
 import { Mol3DViewer } from './viewer3d/Mol3DViewer';
@@ -24,6 +28,7 @@ export const App: React.FC = () => {
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const refreshActive3D = useWorkspaceStore((s) => s.refreshActive3D);
   const refreshCapabilities = useWorkspaceStore((s) => s.refreshCapabilities);
+  const hydratePersistedConfig = useWorkspaceStore((s) => s.hydratePersistedConfig);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const undo = useWorkspaceStore((s) => s.undo);
   const redo = useWorkspaceStore((s) => s.redo);
@@ -34,9 +39,11 @@ export const App: React.FC = () => {
   const summary = activeNode ? computeSummary(activeNode.graph) : null;
 
   useEffect(() => {
-    void refreshCapabilities();
-    void refreshActive3D();
-  }, [refreshCapabilities, refreshActive3D]);
+    void hydratePersistedConfig().then(() => {
+      void refreshCapabilities();
+      void refreshActive3D();
+    });
+  }, [hydratePersistedConfig, refreshCapabilities, refreshActive3D]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -175,6 +182,10 @@ export const App: React.FC = () => {
       )}
 
       <ExportEnginesModal />
+      <ReactionPredictModal />
+      <SandboxLabModal />
+      <QuantumLabModal />
+      <PeriodicTableModal />
       <ThemeModal />
       <CommandPalette />
     </div>

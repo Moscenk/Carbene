@@ -35,7 +35,7 @@ Pure Rust BE-matrix curved-arrow engine · Computable infinite synthesis canvas 
 
 Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作台。它把「画分子」与「推机理」放进同一块无限画布：你在左侧画出反应物，用弯箭头描述电子如何迁移，引擎在右侧把真实产物「长」出来，并把整条多步合成路线的投料与收率串成可实时重算的 DAG。
 
-没有 Python 解释器，没有 C++ FFI，没有内嵌 Conda，也不需要联网。核心化学推理是一个用纯 Rust 编写的整数电子数矩阵求解器。
+化学推理核心——弯箭头电子推演、化合价诊断、当量级联、格式解析与导出——**全部是纯 Rust 实现**，不依赖任何外部进程，也不需要联网。
 
 ### 核心亮点
 
@@ -62,42 +62,54 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 
 ![Curved-arrow mechanism editor](docs/assets/screenshot-mechanism.png)
 
+#### 试剂安全体检（纯本地确定性）
+
+在调用任何模型之前，先把常见中英文试剂名规范为 SMILES，并拦截**明显会同锅自毁或剧烈放热**的组合（如 `NaOH` + `PCl₃`、`H₂O` + `LiAlH₄`），给出严重度、原因与替代建议。全部为本地查表逻辑，零联网、毫秒级。
+
 #### 3D 构象强制收敛（MMFF94s）
 
 3D 构象生成后**强制通过 MMFF94s 力场收敛**，不会静默降级为未优化坐标或伪装成 3D 的 2D 平面。若体系超出经典力场参数范围，会明确提示，而不是给出误导性的几何。
 
 同时提供重金属-重原子键长量测叠层，便于直观核对构象质量。
 
+#### 反应沙盒与寓教于乐闯关
+
+自由组合底物、试剂、温度（180–600 K）、溶剂类型、pH 与热/光（Δ / hν）激发模式，基于 Eyring 过渡态方程实时计算竞争路径分支比（Sₙ2 / E2 / Sₙ1 / E1、Woodward–Hoffmann 热 [4+2] vs 光 [2+2] 等），支持生成产物至画布与 25 帧 3D 反应插值动画，并内置互动闯关任务条实时判定通关状态。
+
+![Reaction sandbox](docs/assets/screenshot-sandbox.png)
+
+#### 本科化学全栈实验室与交互式元素周期表
+
+- **分子轨道与前线轨道（HMO / FMO）**：精确 Jacobi 求解共轭 π 体系本征值与离域能（含杂原子与异核双键 2×2 精确局域参考）、HOMO/LUMO 系数及 3D 轨道叠层。
+- **杂化 / VSEPR 与氢原子薛定谔波函数**：实时渲染 $\psi_{n,l,m}(x,0,z)$ 截面相位云图与径向分布函数 $P(r)$。
+- **纯离线有机波谱（IR / ¹H NMR / ¹³C NMR）**：直读分子拓扑生成 4000→400 cm⁻¹ 洛伦兹展宽红外透射曲线、官能团特征峰归属及核磁化学位移与 $n+1$ 裂分。
+- **无机晶体场理论（CFT）**：八面体 / 四面体 / 平面四方配合物的高低自旋、CFSE 稳定化能、磁矩 $\mu_{\text{eff}}$、溶液互补显色与 Jahn–Teller 畸变分析。
+- **物理/分析化学**：$\Delta G^\circ(T)$、Arrhenius 动力学与严格电荷守恒的多元酸碱滴定曲线。
+- **交互式元素周期表**：覆盖 59 种主族与过渡金属元素，支持检索并一键切换 2D 绘图元素（Rust/TS 双端完整物性支持）。
+
+![Full-stack chemistry lab](docs/assets/screenshot-quantum.png)
+
 #### 电纸书纸墨美学与自定义主题
 
-默认采用电纸书暖纸配色，长时间阅读密集结构不刺眼。内置 5 套预设：
-
-| 预设 | 定位 |
-|---|---|
-| 电纸书暖纸 | 默认，温润米白底 + 浓墨线条 |
-| 纯黑白高对比 | 无冷暖倾向，适合 ACS 印刷 |
-| 经典暗夜 | 深蓝灰底，夜间高专注 |
-| 冷白实验室 | 清爽中性白 + 科研钴蓝 |
-| 护眼松绿纸 | 柔和绿调，缓解长时间浏览 |
-
-另有 6 项自定义色板（画布底色、卡片底色、主文字墨色、边框、强调色、3D 视窗背景），即时生效并持久化到本地。
-
-#### 100% 离线统一内置引擎（零 Python / 零 C++ FFI）
-
-| 层 | 技术 | 职责 | 开箱可用 |
-|---|---|---|---|
-| **L0** | OpenChemLib-JS（独立 Web Worker） | SMILES → 2D 排布、2D 几何清理、MMFF94s 强制收敛的 3D 构象 | ✅ |
-| **L0** | 3Dmol.js（WebGL） | 球棍 / 填充 / 棒状渲染，vdW / 极性表面，键长量测 | ✅ |
-| **L1** | 纯 Rust `chem-core` | Gasteiger 电荷、ACS SVG、离线 LaTeX `\chemfig`、CRC-32 Smart-PNG、原生 V2000 / 多分子 SDF 解析与 Lipinski 筛选表 | ✅ |
-| **L2** | ONNX 插件槽 | 自动侦测 `resources/models/*.onnx` | 需自备模型 |
-| **L3** | GFN2-xTB CLI | 半经验量化构象优化、部分电荷、福井亲核/亲电指数 | 需自备 `xtb` |
-| **L3** | OpenBabel CLI | `.cdx` / `.cif` / `.mol2` 等专有格式互转 | 需自备 `obabel` |
-
-**Smart-PNG** 是一种可逆格式：导出的 PNG 内嵌经 CRC-32 校验的 `tEXt` 块，把图片拖回窗口即可还原成**可继续编辑**的分子图——贴进 Word/PPT 之后仍能找回原始结构。
+默认采用电纸书暖纸配色，长时间阅读密集结构不刺眼。内置 5 套预设（电纸书暖纸、纯黑白高对比、经典暗夜、冷白实验室、护眼松绿纸），另有 6 项自定义色板，即时生效并持久化到本地。
 
 #### 统一工作区
 
 没有硬性模式隔离。工具条随上下文自适应浮现，全局 `Ctrl/Cmd + K` 命令面板可直达任何功能，项目通过本地 SQLite 持久化保存与恢复。
+
+### 引擎分层
+
+| 层 | 技术 | 职责 | 开箱可用 |
+|---|---|---|---|
+| **L0** | OpenChemLib-JS（独立 Web Worker） | SMILES → 2D 排布、2D 几何清理、MMFF94s 强制收敛的 3D 构象 | 是 |
+| **L0** | 3Dmol.js（WebGL） | 球棍 / 填充 / 棒状渲染，vdW / 极性表面，键长量测 | 是 |
+| **L1** | 纯 Rust `chem-core` | Gasteiger 电荷、ACS SVG、离线 LaTeX `chemfig`、CRC-32 Smart-PNG、原生 V2000 / 多分子 SDF 解析与 Lipinski 筛选表 | 是 |
+| **L1** | 纯 TS `reagentSafety` | 试剂名规范与同锅互斥体检 | 是 |
+| **L2** | 可选 Python sidecar + 本地 ONNX 槽位 | 离线正向反应预测（ReactionT5v2-forward）、自定义 ONNX 推理 | 默认关闭，按需启用 |
+| **L3** | GFN2-xTB CLI | 半经验量化构象优化、部分电荷、福井亲核/亲电指数 | 需自备 `xtb` |
+| **L3** | OpenBabel CLI | 专有格式互转（cdx / cif / mol2） | 需自备 `obabel` |
+
+**Smart-PNG** 是一种可逆格式：导出的 PNG 内嵌经 CRC-32 校验的 `tEXt` 块，把图片拖回窗口即可还原成**可继续编辑**的分子图——贴进 Word/PPT 之后仍能找回原始结构。
 
 ### 开箱即得 vs. 需自备
 
@@ -106,21 +118,28 @@ Carbene 是一个**完全本地运行、可离线使用**的桌面化学工作�
 - 2D 分子编辑与弯箭头机理推演
 - 反应 DAG 与投料 / 收率级联计算
 - 3D 构象实时查看（MMFF94s 强制收敛 + 3Dmol 渲染）
+- 试剂安全体检
 - Gasteiger 部分电荷热图、HBD/HBA 徽章、化合价诊断
-- ACS SVG / LaTeX `\chemfig` / Smart-PNG / V2000 / 多分子 SDF 导出与解析
+- ACS SVG / LaTeX `chemfig` / Smart-PNG / V2000 / 多分子 SDF 导出与解析
 - 本地 SQLite 项目存取
 - 5 套主题与自定义配色
 
-**需要你自备（不随源码仓库分发）：**
+**需要你自备（不随源码仓库与安装包分发）：**
 
 | 能力 | 需要什么 | 如何启用 |
 |---|---|---|
+| 离线反应预测（L2） | Python 3.9+ 与 torch / transformers / sentencepiece（可选 rdkit） | 默认关闭；在「反应预测」弹窗中按需下载权重（约 900 MB）到本地目录 |
+| L2 自定义 ONNX 推理 | 自定义 ONNX 模型 | 放入模型目录后自动侦测 |
 | L3 量子化学精修、福井热图 | `xtb` 可执行文件（LGPL-3.0） | 放入 `PATH`，或在「导出 / 引擎」中指定绝对路径 |
-| 专有格式互转（`.cdx`/`.cif`/`.mol2`） | `obabel` 可执行文件（GPL-2.0） | 同上 |
-| L2 ONNX 推理 | 自定义 `.onnx` 模型 | 放入 `src-tauri/resources/models/` |
+| 专有格式互转 | `obabel` 可执行文件（GPL-2.0） | 同上 |
 | AI 化学副驾驶 | 任意 OpenAI 兼容端点 + 你自己的 Key | 在「AI / 查库」抽屉本地填写，直连你的服务商 |
 
-引擎缺失时应用不会静默失败，而是给出明确引导，并保持 L0 / L1 功能完整可用。
+> **关于反应预测的 Python 依赖。** 这是本仓库中**唯一**需要 Python 的功能，且完全可选：
+> 安装包不含任何模型权重，默认关闭。启用后推理脚本会强制设置
+> `HF_HUB_OFFLINE=1` 与 `local_files_only=True`，**全程断网在本地运行**，不会上传你的分子结构。
+> 其余所有核心化学功能均不经过 Python，纯 Rust 实现。
+
+引擎缺失时应用不会静默失败，而是给出明确引导，并保持其余功能完整可用。
 
 ### 构建与测试
 
@@ -143,8 +162,10 @@ pnpm tauri build
 
 > **注意**
 > 仓库内置 `.npmrc` 以避免 pnpm 发布时间策略误拦截依赖。
-> 若构建环境的 `%TEMP%` 路径包含空格（例如位于 `C:\Program Files\...` 之下），
-> Rust 的 C 依赖编译与 esbuild 可能失败，请先将 `TMP`/`TEMP` 指向无空格目录。
+> 若构建环境的 `%TEMP%` 路径包含空格，Rust 的 C 依赖编译与 esbuild 可能失败，
+> 请先将 `TMP`/`TEMP` 指向无空格目录。
+> 开发模式下若用 `.cmd` 包装脚本启动 vite，会残留 `cmd.exe` 控制台窗口；
+> 可使用 `scripts/dev-server.ps1` 直接调用 vite 的 JS 入口来避免。
 
 ### 开源协议
 
@@ -166,7 +187,7 @@ pnpm tauri build
 
 Carbene is a **fully local, offline-capable** desktop chemistry workbench. It puts *drawing molecules* and *reasoning about mechanisms* on the same infinite canvas: you draw the reactants, describe electron flow with curved arrows, and the engine **grows the actual product** on the right — chaining the whole multi-step route into a DAG that recomputes feedstock and yields in real time.
 
-No Python interpreter. No C++ FFI. No embedded Conda. No network required. The chemical reasoning core is an integer electron-count matrix solver written in pure Rust.
+The chemical reasoning core — curved-arrow electron deduction, valence diagnostics, stoichiometry cascade, and format parsing/export — is **written entirely in Rust**, with no external process and no network requirement.
 
 ### Features
 
@@ -185,11 +206,15 @@ An integer electron-count Ugi BE-matrix solver handling both arrow kinds with th
 
 Bond breaking, bond formation and formal-charge updates are applied automatically, with electron conservation enforced. Invalid operations are rejected explicitly (insufficient electron source, unpaired fish-hook settlement, leftover odd bonding electrons).
 
-Valence diagnostics are tiered: strict octet enforcement for period 2, gentle hypervalence notices for period 3 and beyond, and automatic coordination-number / 18-electron mode for d-block metals (`Au`, `Co`, `Pd`, `Pt`, …) so organometallic structures are never falsely blocked.
+Valence diagnostics are tiered: strict octet enforcement for period 2, gentle hypervalence notices for period 3 and beyond, and automatic coordination-number / 18-electron mode for d-block metals (`Au`, `Co`, `Pd`, `Pt`) so organometallic structures are never falsely blocked.
 
 #### 2D geometric integrity
 
 Ring atoms are laid out on exact regular polygons — a six-membered ring gets six equal bonds and 120° interior angles. Curved-arrow deduction changes bonding only and never shears the existing geometry, so newly closed rings are not distorted.
+
+#### Reagent safety screening (local and deterministic)
+
+Before any model is invoked, common reagent names are normalized to SMILES and **obviously self-destructive or violently exothermic same-pot combinations** are intercepted (e.g. NaOH + PCl3, H2O + LiAlH4), with severity, cause and an alternative suggestion. Pure local lookup — no network, millisecond latency.
 
 #### 3D conformers, forced to converge (MMFF94s)
 
@@ -197,36 +222,40 @@ Generated conformers are **mandatorily minimized under MMFF94s**; the app never 
 
 A heavy-atom bond-length measurement overlay is available for checking conformer quality at a glance.
 
+#### Reaction sandbox & interactive challenges
+
+Combine substrates, reagents, temperature (180–600 K), solvent class, pH and thermal/photochemical (Δ / hν) modes to compute real-time Eyring pathway branching ratios (Sₙ2 / E2 / Sₙ1 / E1, Woodward–Hoffmann thermal [4+2] vs. photochemical [2+2]), spawn predicted products onto the canvas, play 25-frame 3D interpolated reaction trajectories, and test your intuition against built-in interactive challenges.
+
+#### Full-stack undergraduate chemistry lab & interactive periodic table
+
+- **HMO / FMO**: Exact Jacobi Hückel π solver with heteroatom-accurate 2×2 localized reference delocalization energies, HOMO/LUMO coefficients, and 3D orbital overlays.
+- **Hybridization / VSEPR & Hydrogen Schrödinger wavefunctions**: Real-time $\psi_{n,l,m}(x,0,z)$ phase cross-sections and radial probability distributions $P(r)$.
+- **Offline organic spectroscopy (IR / ¹H NMR / ¹³C NMR)**: Lorentzian-broadened IR transmittance curves (4000 → 400 cm⁻¹), functional-group peak assignment, and NMR chemical shift + $n+1$ splitting tables directly from the molecular graph.
+- **Inorganic Crystal Field Theory (CFT)**: Octahedral, tetrahedral and square-planar splitting ($\Delta$), high/low-spin classification, CFSE, spin-only magnetic moment $\mu_{\text{eff}}$, complementary solution color, and Jahn–Teller distortion analysis.
+- **Physical & analytical chemistry**: $\Delta G^\circ(T)$, Arrhenius kinetics, and exact charge-balance polyprotic titration curves.
+- **Interactive periodic table**: Searchable 59-element table (main-group + transition metals) backed by matching Rust/TS element properties for one-click 2D drawing.
+
 #### E-paper ink aesthetic with custom themes
 
-The default palette is warm e-paper — comfortable for long sessions over dense structures. Five presets ship:
-
-| Preset | Positioning |
-|---|---|
-| Warm e-paper | Default. Warm off-white with dense ink strokes |
-| Pure high-contrast B&W | Neutral, suited to ACS print |
-| Classic midnight | Deep blue-grey for focused night work |
-| Cool lab white | Crisp neutral white with research cobalt |
-| Eye-care sage paper | Soft green, for extended browsing |
-
-Six custom color slots (canvas, surface, ink, border, accent, 3D viewport) apply instantly and persist locally.
-
-#### 100% offline unified built-in engine (zero Python / zero C++ FFI)
-
-| Layer | Tech | Responsibility | Out of the box |
-|---|---|---|---|
-| **L0** | OpenChemLib-JS in a dedicated Web Worker | SMILES → 2D layout, 2D cleanup, MMFF94s-converged 3D conformers | ✅ |
-| **L0** | 3Dmol.js (WebGL) | Ball-and-stick / space-fill / stick, vdW / polar surfaces, bond measurement | ✅ |
-| **L1** | Pure Rust `chem-core` | Gasteiger charges, ACS SVG, offline LaTeX `\chemfig`, CRC-32 Smart-PNG, native V2000 / multi-molecule SDF parsing with Lipinski table | ✅ |
-| **L2** | ONNX plugin slot | Auto-discovers `resources/models/*.onnx` | Bring your own model |
-| **L3** | GFN2-xTB CLI | Semi-empirical optimization, partial charges, Fukui indices | Bring your own `xtb` |
-| **L3** | OpenBabel CLI | `.cdx` / `.cif` / `.mol2` conversion | Bring your own `obabel` |
-
-**Smart-PNG** is a reversible format: the exported PNG embeds a CRC-32-checked `tEXt` chunk, so dragging the image back into the window restores an **editable** molecular graph — structure survives a round trip through Word or PowerPoint.
+The default palette is warm e-paper — comfortable for long sessions over dense structures. Five presets ship: warm e-paper, pure high-contrast B&W, classic midnight, cool lab white, and eye-care sage paper. Six custom color slots apply instantly and persist locally.
 
 #### Unified workspace
 
 No hard mode separation. The toolbar adapts to context, a global `Ctrl/Cmd + K` command palette reaches every feature, and projects persist through local SQLite.
+
+### Engine layers
+
+| Layer | Tech | Responsibility | Out of the box |
+|---|---|---|---|
+| **L0** | OpenChemLib-JS in a dedicated Web Worker | SMILES → 2D layout, 2D cleanup, MMFF94s-converged 3D conformers | Yes |
+| **L0** | 3Dmol.js (WebGL) | Ball-and-stick / space-fill / stick, vdW / polar surfaces, bond measurement | Yes |
+| **L1** | Pure Rust `chem-core` | Gasteiger charges, ACS SVG, offline LaTeX chemfig, CRC-32 Smart-PNG, native V2000 / multi-molecule SDF parsing with Lipinski table | Yes |
+| **L1** | Pure TS `reagentSafety` | Reagent normalization and same-pot incompatibility screening | Yes |
+| **L2** | Optional Python sidecar + local ONNX slot | Offline forward reaction prediction (ReactionT5v2-forward), custom ONNX inference | Off by default |
+| **L3** | GFN2-xTB CLI | Semi-empirical optimization, partial charges, Fukui indices | Bring your own `xtb` |
+| **L3** | OpenBabel CLI | Proprietary format conversion (cdx / cif / mol2) | Bring your own `obabel` |
+
+**Smart-PNG** is a reversible format: the exported PNG embeds a CRC-32-checked `tEXt` chunk, so dragging the image back into the window restores an **editable** molecular graph — structure survives a round trip through Word or PowerPoint.
 
 ### Out of the box vs. bring your own
 
@@ -235,21 +264,29 @@ No hard mode separation. The toolbar adapts to context, a global `Ctrl/Cmd + K` 
 - 2D molecule editing and curved-arrow mechanism deduction
 - Reaction DAG with feedstock / yield cascade computation
 - Real-time 3D conformers (MMFF94s forced convergence + 3Dmol rendering)
+- Reagent safety screening
 - Gasteiger partial-charge heatmap, HBD/HBA badges, valence diagnostics
-- ACS SVG / LaTeX `\chemfig` / Smart-PNG / V2000 / multi-molecule SDF export and parsing
+- ACS SVG / LaTeX chemfig / Smart-PNG / V2000 / multi-molecule SDF export and parsing
 - Local SQLite project persistence
 - Five themes plus custom palette
 
-**Requires components you supply (not distributed in this repository):**
+**Requires components you supply (not distributed in this repository or the installer):**
 
 | Capability | What you need | How to enable |
 |---|---|---|
-| L3 quantum refinement, Fukui heatmaps | `xtb` executable (LGPL-3.0) | Put it on `PATH`, or set an absolute path in *Export / Engines* |
-| Proprietary conversion (`.cdx`/`.cif`/`.mol2`) | `obabel` executable (GPL-2.0) | Same as above |
-| L2 ONNX inference | Your own `.onnx` model | Place under `src-tauri/resources/models/` |
-| AI chemistry co-pilot | Any OpenAI-compatible endpoint + your own key | Enter locally in the *AI / Lookup* drawer; requests go straight to your provider |
+| Offline reaction prediction (L2) | Python 3.9+ with torch / transformers / sentencepiece (optional rdkit) | Off by default; download weights (~900 MB) into a local directory from the Reaction Prediction dialog |
+| L2 custom ONNX inference | Your own ONNX model | Place under the model directory; detected automatically |
+| L3 quantum refinement, Fukui heatmaps | `xtb` executable (LGPL-3.0) | Put it on `PATH`, or set an absolute path in Export / Engines |
+| Proprietary format conversion | `obabel` executable (GPL-2.0) | Same as above |
+| AI chemistry co-pilot | Any OpenAI-compatible endpoint + your own key | Enter locally in the AI / Lookup drawer; requests go straight to your provider |
 
-A missing engine never fails silently — Carbene explains what is missing and keeps L0/L1 fully usable.
+> **On the Python dependency for reaction prediction.** This is the *only* feature in the repository
+> that uses Python, and it is entirely optional: the installer ships **no model weights** and the module
+> is **off by default**. When enabled, the inference script forces `HF_HUB_OFFLINE=1` and
+> `local_files_only=True`, so it **runs fully offline** and never uploads your structures.
+> Every core chemistry feature runs in pure Rust and never touches Python.
+
+A missing engine never fails silently — Carbene explains what is missing and keeps everything else usable.
 
 ### Build & test
 
@@ -272,8 +309,10 @@ Bundle artifacts land in `src-tauri/target/release/bundle/` (MSI / NSIS on Windo
 
 > **NOTE**
 > A `.npmrc` is committed to avoid pnpm release-age policy false positives.
-> If your build environment `%TEMP%` path contains spaces (e.g. under `C:\Program Files\...`),
-> Rust C-dependency compilation and esbuild may fail — point `TMP`/`TEMP` at a space-free directory first.
+> If your build environment `%TEMP%` path contains spaces, Rust C-dependency compilation and esbuild may
+> fail — point `TMP`/`TEMP` at a space-free directory first.
+> Starting vite through a `.cmd` wrapper in dev mode leaves a lingering `cmd.exe` console window;
+> use `scripts/dev-server.ps1` to invoke the vite JS entry directly instead.
 
 ### License
 

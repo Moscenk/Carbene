@@ -14,8 +14,15 @@ import type { CanvasNode } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 const CARD_W = 280;
-const CARD_H = 196;
+const CARD_H = 244;
 
+/**
+ * 计算分子卡片的 viewBox。
+ *
+ * SVG 默认 preserveAspectRatio="xMidYMid meet" 会按容器较紧的一边等比缩放，
+ * 因此 viewBox 的宽高比必须与卡片可视区一致，否则分子会被缩成一小块、四周留大片空白。
+ * 这里把 viewBox 撑到卡片宽高比，再让分子在其中居中。
+ */
 function computeGraphViewBox(node: CanvasNode): string {
   if (node.graph.atoms.length === 0) return '0 0 300 200';
   let minX = Infinity,
@@ -28,10 +35,25 @@ function computeGraphViewBox(node: CanvasNode): string {
     minY = Math.min(minY, a.pos_2d[1]);
     maxY = Math.max(maxY, a.pos_2d[1]);
   }
-  const pad = 48;
-  const w = Math.max(120, maxX - minX + pad * 2);
-  const h = Math.max(90, maxY - minY + pad * 2);
-  return `${(minX - pad).toFixed(0)} ${(minY - pad).toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`;
+
+  // 原子坐标之外，元素符号标签、隐式氢与电荷会溢出边界，留足内边距避免被裁。
+  const pad = 52;
+  const contentW = Math.max(120, maxX - minX + pad * 2);
+  const contentH = Math.max(90, maxY - minY + pad * 2);
+
+  // 卡片预览区宽高比（须与实际渲染容器一致，否则 meet 缩放会留大片空白）
+  const RATIO = 1.52;
+  let w = contentW;
+  let h = contentH;
+  if (w / h < RATIO) {
+    w = h * RATIO;
+  } else {
+    h = w / RATIO;
+  }
+
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return `${(cx - w / 2).toFixed(0)} ${(cy - h / 2).toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`;
 }
 
 /**
@@ -302,7 +324,11 @@ export const InfiniteCanvas: React.FC = () => {
                     双击绘制结构
                   </div>
                 ) : (
-                  <svg viewBox={computeGraphViewBox(node)} className="w-full h-full">
+                  <svg
+                      viewBox={computeGraphViewBox(node)}
+                      preserveAspectRatio="xMidYMid meet"
+                      className="w-full h-full"
+                    >
                     <MoleculeSvg
                       graph={node.graph}
                       showLonePairs={showLonePairs}

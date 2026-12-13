@@ -204,3 +204,126 @@ export function computeCurvedArrowPath(
     tipPoint: [ex, ey],
   };
 }
+
+export interface DoubleBondLayout {
+  /** 'inner' = 一根居中全长主单键 + 内侧缩短的第二根 π 键；'centered' = 两根居中对称平行线（如羰基 C=O、孤立乙烯） */
+  mode: 'inner' | 'centered';
+  /** 仅 mode === 'inner' 时有意义：+1 表示沿法向量 (nx, ny) 偏移，-1 表示沿 (-nx, -ny) 偏移 */
+  side: 1 | -1;
+  /** 内侧第二根键在两端各内缩的比例（如 0.15 表示取 [0.15, 0.85]） */
+  trimStart: number;
+  trimEnd: number;
+}
+
+/**
+ * 依据 IUPAC / ACS (ChemDraw) 2D 化学绘图规范计算双键绘制方式：
+ * 1. 环内双键（3~8 元环）：一根居中全长主键 + 一根偏向最小环质心内侧且两端内缩的 π 键；
+ * 2. 端基杂原子双键（如 C=O、C=S、O=C=O）或孤立乙烯 CH2=CH2：两根居中对称平行线；
+ * 3. 非环链内/带支链烯烃（如 1,3-丁二烯、取代烯烃）：一根居中全长主键 + 一根偏向取代基内弯侧的内缩 π 键。
+ */
+export function computeDoubleBondLayout(
+  graph: ChemGraph,
+  bond: BondEdge,
+  nx: number,
+  ny: number
+): DoubleBondLayout {
+  const atomMap = new Map(graph.atoms.map((a) => [a.id, a]));
+  const a = atomMap.get(bond.from);
+  const b = atomMap.get(bond.to);
+  if (!a || !b) {
+    return { mode: 'centered', side: 1, trimStart: 0, trimEnd: 0 };
+  }
+
+  // 构建邻接表
+  const adj = new Map<number, number[]>();
+  for (const at of graph.atoms) adj.set(at.id, []);
+  for (const e of graph.bonds) {
+    adj.get(e.from)?.push(e.to);
+    adj.get(e.to)?.push(e.from);
+  }
+
+  // 1. BFS 查找包含 (from, to) 的最小环（3~8 元环）
+  const queue: number[][] = [[bond.from]];
+  const visited = new Set<number>([bond.from]);
+  let shortestRing: number[] | null = null;
+
+  while (queue.length > 0 && !shortestRing) {
+    const path = queue.shift()!;
+    const last = path[path.length - 1];
+    if (path.length >= 8) continue;
+    for (const nbr of adj.get(last) || []) {
+      // 跳过直连边 (bond.from, bond.to) 本身
+      if (path.length === 1 && nbr === bond.to) continue;
+      if (nbr === bond.to) {
+        shortestRing = [...path, bond.to];
+        break;
+      }
+      if (!visited.has(nbr)) {
+        visited.add(nbr);
+        queue.push([...path, nbr]);
+      }
+    }
+  }
+
+  const mx = (a.pos_2d[0] + b.pos_2d[0]) / 2;
+  const my = (a.pos_2d[1] + b.pos_2d[1]) / 2;
+
+  if (shortestRing && shortestRing.length >= 3) {
+    let cx = 0;
+    let cy = 0;
+    for (const id of shortestRing) {
+      const pt = atomMap.get(id);
+      if (pt) {
+        cx += pt.pos_2d[0];
+        cy += pt.pos_2d[1];
+      }
+    }
+    cx /= shortestRing.length;
+    cy /= shortestRing.length;
+    const dot = (cx - mx) * nx + (cy - my) * ny;
+    return {
+      mode: 'inner',
+      side: dot >= 0 ? 1 : -1,
+      trimStart: 0.15,
+      trimEnd: 0.15,
+    };
+  }
+
+  // 2. 非环双键：端基杂原子双键（如 C=O、O=C=O、C=NH）或孤立乙烯 CH2=CH2 居中对称
+  const degA = (adj.get(bond.from) || []).length;
+  const degB = (adj.get(bond.to) || []).length;
+  const isTerminalHetero =
+    (degA === 1 && a.atomic_num !== 6) || (degB === 1 && b.atomic_num !== 6);
+  if (isTerminalHetero || (degA <= 1 && degB <= 1)) {
+    return { mode: 'centered', side: 1, trimStart: 0, trimEnd: 0 };
+  }
+
+  // 3. 非环带取代基烯烃（如 1,3-丁二烯、顺/反烯烃）：一根居中主线 + 偏向取代基内弯侧的内缩副线
+  let sx = 0;
+  let sy = 0;
+  for (const nbr of adj.get(bond.from) || []) {
+    if (nbr === bond.to) continue;
+    const pt = atomMap.get(nbr);
+    if (pt) {
+      sx += pt.pos_2d[0] - a.pos_2d[0];
+      sy += pt.pos_2d[1] - a.pos_2d[1];
+    }
+  }
+  for (const nbr of adj.get(bond.to) || []) {
+    if (nbr === bond.from) continue;
+    const pt = atomMap.get(nbr);
+    if (pt) {
+      sx += pt.pos_2d[0] - b.pos_2d[0];
+      sy += pt.pos_2d[1] - b.pos_2d[1];
+    }
+  }
+  const dot = sx * nx + sy * ny;
+  // 若两侧取代基完全反式对称抵消（dot ≈ 0），取固定一致的侧边
+  const side: 1 | -1 = Math.abs(dot) > 1e-2 ? (dot > 0 ? 1 : -1) : 1;
+  return {
+    mode: 'inner',
+    side,
+    trimStart: degA > 1 ? 0.13 : 0.04,
+    trimEnd: degB > 1 ? 0.13 : 0.04,
+  };
+}

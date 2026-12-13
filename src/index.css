@@ -129,3 +129,12 @@ body,
 :root[data-theme-mode='dark'] .bg-\[\#0b1120\] {
   background-color: var(--cb-mol-bg) !important;
 }
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

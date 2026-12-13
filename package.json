@@ -1,6 +1,6 @@
 {
   "name": "carbene",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "A local-first, offline-capable desktop chemistry workbench with a pure Rust BE-matrix curved-arrow engine, computable infinite synthesis canvas, and real-time 3D conformers.",
   "license": "AGPL-3.0-only",
   "type": "module",

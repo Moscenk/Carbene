@@ -41,7 +41,8 @@ interface Clean2DPayload {
 type WorkerRequest =
   | { id: number; type: 'smiles-to-2d'; payload: string }
   | { id: number; type: 'mol-to-3d'; payload: string }
-  | { id: number; type: 'clean-2d'; payload: Clean2DPayload };
+  | { id: number; type: 'clean-2d'; payload: Clean2DPayload }
+  | { id: number; type: 'graph-to-smiles'; payload: Clean2DPayload };
 
 function clean2DGraph(payload: Clean2DPayload): Record<number, [number, number]> {
   const { atoms, bonds } = payload;
@@ -182,6 +183,37 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
     if (type === 'clean-2d') {
       const coords = clean2DGraph(payload);
       self.postMessage({ id, ok: true, result: coords });
+      return;
+    }
+
+    if (type === 'graph-to-smiles') {
+      const { atoms, bonds } = payload;
+      const mol = new Molecule(atoms.length, bonds.length);
+      const idToOcl = new Map<number, number>();
+      for (const a of atoms) {
+        const idx = mol.addAtom(a.atomic_num);
+        if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
+        if (a.radical_electrons === 1) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateD);
+        else if (a.radical_electrons >= 2) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateT);
+        idToOcl.set(a.id, idx);
+      }
+      for (const b of bonds) {
+        const i1 = idToOcl.get(b.from);
+        const i2 = idToOcl.get(b.to);
+        if (i1 !== undefined && i2 !== undefined) {
+          const bi = mol.addBond(i1, i2);
+          const bt =
+            b.order >= 3
+              ? Molecule.cBondTypeTriple
+              : b.order === 2
+                ? Molecule.cBondTypeDouble
+                : Molecule.cBondTypeSingle;
+          mol.setBondType(bi, bt);
+        }
+      }
+      mol.ensureHelperArrays(Molecule.cHelperParities);
+      const smi = mol.toSmiles();
+      self.postMessage({ id, ok: true, result: smi });
       return;
     }
 

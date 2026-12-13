@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use crate::elements::element_by_num;
 use crate::graph::{BondStereo, ChemGraph};
 
@@ -35,8 +35,21 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
         atom_map.insert(a.id, a);
     }
 
+    let mut adj: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for a in &graph.atoms {
+        adj.insert(a.id, Vec::new());
+    }
+    for b in &graph.bonds {
+        if let Some(v) = adj.get_mut(&b.from) {
+            v.push(b.to);
+        }
+        if let Some(v) = adj.get_mut(&b.to) {
+            v.push(b.from);
+        }
+    }
+
     let mut body = String::new();
-    // 1. 化学键（ACS 标准黑线 1.8px）
+    // 1. 化学键（ACS 标准黑线 1.8px；环内双键严格采用居中主键 + 内侧内缩副键）
     for b in &graph.bonds {
         let (Some(a), Some(c)) = (atom_map.get(&b.from), atom_map.get(&b.to)) else {
             continue;
@@ -52,8 +65,8 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
         let ny = dx / len;
 
         if b.order == 1 && b.stereo == BondStereo::Wedge {
-            let wx = nx * 4.5;
-            let wy = ny * 4.5;
+            let wx = nx * 4.6;
+            let wy = ny * 4.6;
             body.push_str(&format!(
                 "<polygon points=\"{x1:.1},{y1:.1} {:.1},{:.1} {:.1},{:.1}\" fill=\"#111827\"/>",
                 x2 + wx,
@@ -61,24 +74,156 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
                 x2 - wx,
                 y2 - wy
             ));
-        } else if b.order == 2 {
-            let off = 2.8;
-            body.push_str(&format!(
-                "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#111827\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>",
-                x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off
-            ));
-            body.push_str(&format!(
-                "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#111827\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>",
-                x1 - nx * off, y1 - ny * off, x2 - nx * off, y2 - ny * off
-            ));
-        } else if b.order == 3 {
-            let off = 4.0;
-            for mult in [-1.0, 0.0, 1.0] {
+        } else if b.order == 1 && b.stereo == BondStereo::Dash {
+            let steps = 6usize;
+            for i in 0..steps {
+                let t = (i + 1) as f64 / (steps + 1) as f64;
+                let px = x1 + dx * t;
+                let py = y1 + dy * t;
+                let hw = 1.4 + t * 3.4;
                 body.push_str(&format!(
                     "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#111827\" stroke-width=\"1.6\" stroke-linecap=\"round\"/>",
-                    x1 + nx * off * mult, y1 + ny * off * mult, x2 + nx * off * mult, y2 + ny * off * mult
+                    px + nx * hw, py + ny * hw, px - nx * hw, py - ny * hw
                 ));
             }
+        } else if b.order == 2 {
+            // BFS 寻找包含 (b.from, b.to) 的最小环（3~8 元环）
+            let mut queue: VecDeque<Vec<u32>> = VecDeque::new();
+            let mut visited: BTreeSet<u32> = BTreeSet::new();
+            queue.push_back(vec![b.from]);
+            visited.insert(b.from);
+            let mut shortest_ring: Option<Vec<u32>> = None;
+            while let Some(path) = queue.pop_front() {
+                if shortest_ring.is_some() {
+                    break;
+                }
+                if path.len() >= 8 {
+                    continue;
+                }
+                let last = *path.last().unwrap();
+                if let Some(nbrs) = adj.get(&last) {
+                    for &nbr in nbrs {
+                        if path.len() == 1 && nbr == b.to {
+                            continue;
+                        }
+                        if nbr == b.to {
+                            let mut ring = path.clone();
+                            ring.push(b.to);
+                            shortest_ring = Some(ring);
+                            break;
+                        }
+                        if visited.insert(nbr) {
+                            let mut next_path = path.clone();
+                            next_path.push(nbr);
+                            queue.push_back(next_path);
+                        }
+                    }
+                }
+            }
+
+            let mut use_inner = false;
+            let mut side = 1.0_f64;
+            let mut trim_start = 0.15_f64;
+            let mut trim_end = 0.15_f64;
+
+            if let Some(ring) = shortest_ring {
+                if ring.len() >= 3 {
+                    let mut cx = 0.0;
+                    let mut cy = 0.0;
+                    for id in &ring {
+                        if let Some(pt) = atom_map.get(id) {
+                            cx += pt.pos_2d[0];
+                            cy += pt.pos_2d[1];
+                        }
+                    }
+                    cx /= ring.len() as f64;
+                    cy /= ring.len() as f64;
+                    let mx = (a.pos_2d[0] + c.pos_2d[0]) * 0.5;
+                    let my = (a.pos_2d[1] + c.pos_2d[1]) * 0.5;
+                    let dot = (cx - mx) * nx + (cy - my) * ny;
+                    use_inner = true;
+                    side = if dot >= 0.0 { 1.0 } else { -1.0 };
+                }
+            } else {
+                let deg_a = adj.get(&b.from).map(|v| v.len()).unwrap_or(0);
+                let deg_b = adj.get(&b.to).map(|v| v.len()).unwrap_or(0);
+                let is_terminal_hetero =
+                    (deg_a == 1 && a.atomic_num != 6) || (deg_b == 1 && c.atomic_num != 6);
+                if !is_terminal_hetero && !(deg_a <= 1 && deg_b <= 1) {
+                    let mut sx = 0.0;
+                    let mut sy = 0.0;
+                    if let Some(nbrs) = adj.get(&b.from) {
+                        for &nbr in nbrs {
+                            if nbr != b.to {
+                                if let Some(pt) = atom_map.get(&nbr) {
+                                    sx += pt.pos_2d[0] - a.pos_2d[0];
+                                    sy += pt.pos_2d[1] - a.pos_2d[1];
+                                }
+                            }
+                        }
+                    }
+                    if let Some(nbrs) = adj.get(&b.to) {
+                        for &nbr in nbrs {
+                            if nbr != b.from {
+                                if let Some(pt) = atom_map.get(&nbr) {
+                                    sx += pt.pos_2d[0] - c.pos_2d[0];
+                                    sy += pt.pos_2d[1] - c.pos_2d[1];
+                                }
+                            }
+                        }
+                    }
+                    let dot = sx * nx + sy * ny;
+                    use_inner = true;
+                    side = if dot.abs() > 1e-2 {
+                        if dot > 0.0 { 1.0 } else { -1.0 }
+                    } else {
+                        1.0
+                    };
+                    trim_start = if deg_a > 1 { 0.13 } else { 0.04 };
+                    trim_end = if deg_b > 1 { 0.13 } else { 0.04 };
+                }
+            }
+
+            if use_inner {
+                let gap = 5.0 * side;
+                let ix1 = x1 + dx * trim_start + nx * gap;
+                let iy1 = y1 + dy * trim_start + ny * gap;
+                let ix2 = x1 + dx * (1.0 - trim_end) + nx * gap;
+                let iy2 = y1 + dy * (1.0 - trim_end) + ny * gap;
+                body.push_str(&format!(
+                    "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#111827\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>"
+                ));
+                body.push_str(&format!(
+                    "<line x1=\"{ix1:.1}\" y1=\"{iy1:.1}\" x2=\"{ix2:.1}\" y2=\"{iy2:.1}\" stroke=\"#111827\" stroke-width=\"1.6\" stroke-linecap=\"round\"/>"
+                ));
+            } else {
+                let off = 2.6;
+                body.push_str(&format!(
+                    "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#111827\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>",
+                    x1 + nx * off, y1 + ny * off, x2 + nx * off, y2 + ny * off
+                ));
+                body.push_str(&format!(
+                    "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#111827\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>",
+                    x1 - nx * off, y1 - ny * off, x2 - nx * off, y2 - ny * off
+                ));
+            }
+        } else if b.order == 3 {
+            let off = 4.2;
+            let sx1 = x1 + dx * 0.08;
+            let sy1 = y1 + dy * 0.08;
+            let sx2 = x1 + dx * 0.92;
+            let sy2 = y1 + dy * 0.92;
+            body.push_str(&format!(
+                "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#111827\" stroke-width=\"1.7\" stroke-linecap=\"round\"/>"
+            ));
+            body.push_str(&format!(
+                "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#111827\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>",
+                sx1 + nx * off, sy1 + ny * off, sx2 + nx * off, sy2 + ny * off
+            ));
+            body.push_str(&format!(
+                "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#111827\" stroke-width=\"1.5\" stroke-linecap=\"round\"/>",
+                sx1 - nx * off, sy1 - ny * off, sx2 - nx * off, sy2 - ny * off
+            ));
         } else {
             body.push_str(&format!(
                 "<line x1=\"{x1:.1}\" y1=\"{y1:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#111827\" stroke-width=\"1.8\" stroke-linecap=\"round\"/>"
@@ -86,27 +231,55 @@ pub fn export_acs_svg(graph: &ChemGraph) -> String {
         }
     }
 
-    // 2. 原子标签（白底遮罩 + Helvetica/Arial 期刊字体）
+    // 2. 原子标签（白底遮罩 + HO/OH 朝向 + 化学下标 + 形式电荷与自由基）
     for a in &graph.atoms {
-        let has_bonds = graph.bonds.iter().any(|b| b.from == a.id || b.to == a.id);
+        let nbrs = adj.get(&a.id).cloned().unwrap_or_default();
+        let has_bonds = !nbrs.is_empty();
         if a.atomic_num == 6 && has_bonds && a.formal_charge == 0 && a.radical_electrons == 0 {
             continue;
         }
         let x = a.pos_2d[0] - ox;
         let y = a.pos_2d[1] - oy;
         let sym = element_by_num(a.atomic_num).symbol;
-        let label = if a.implicit_h == 0 {
-            sym.to_string()
-        } else if a.implicit_h == 1 {
-            format!("{sym}H")
+        let avg_dx = if has_bonds {
+            let sum: f64 = nbrs
+                .iter()
+                .filter_map(|id| atom_map.get(id))
+                .map(|n| n.pos_2d[0] - a.pos_2d[0])
+                .sum();
+            sum / nbrs.len() as f64
         } else {
-            format!("{sym}H{}", a.implicit_h)
+            0.0
+        };
+        let h_left = has_bonds && avg_dx > 2.0 && a.implicit_h > 0;
+        let h_part = match a.implicit_h {
+            0 => String::new(),
+            1 => "H".to_string(),
+            n => format!("H<tspan dy=\"3\" font-size=\"9\">{n}</tspan><tspan dy=\"-3\"></tspan>"),
+        };
+        let charge_str = match a.formal_charge {
+            0 => String::new(),
+            1 => "+".to_string(),
+            -1 => "−".to_string(),
+            q if q > 1 => format!("{q}+"),
+            q => format!("{}−", q.abs()),
+        };
+        let rad_str = "•".repeat(a.radical_electrons as usize);
+        let sup_part = if !charge_str.is_empty() || !rad_str.is_empty() {
+            format!("<tspan dy=\"-5\" font-size=\"9\">{charge_str}{rad_str}</tspan>")
+        } else {
+            String::new()
+        };
+        let label_markup = if h_left {
+            format!("{h_part}{sym}{sup_part}")
+        } else {
+            format!("{sym}{h_part}{sup_part}")
         };
         body.push_str(&format!(
-            "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"10.5\" fill=\"#ffffff\"/>"
+            "<circle cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"11.0\" fill=\"#ffffff\"/>"
         ));
         body.push_str(&format!(
-            "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"13\" font-weight=\"600\" fill=\"#111827\">{label}</text>",
+            "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-family=\"Helvetica, Arial, sans-serif\" font-size=\"13\" font-weight=\"600\" fill=\"#111827\">{label_markup}</text>",
             y + 4.5
         ));
     }
