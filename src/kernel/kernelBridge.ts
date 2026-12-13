@@ -364,29 +364,93 @@ export async function fetchAiModels(baseUrl: string, apiKey: string): Promise<st
   return Array.from(new Set(raw)).sort();
 }
 
+export interface AiToolDefinition {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+export interface AiToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+}
+
+interface RawToolCallDelta {
+  index?: number;
+  id?: string;
+  function?: {
+    name?: string;
+    arguments?: string;
+  };
+}
+
+function accumulateToolCallDeltas(
+  map: Map<number, AiToolCall>,
+  deltas: RawToolCallDelta[] | undefined
+) {
+  if (!Array.isArray(deltas)) return;
+  for (const tc of deltas) {
+    const idx = typeof tc.index === 'number' ? tc.index : map.size;
+    const prev = map.get(idx) ?? {
+      id: tc.id || `call_${idx}_${Date.now()}`,
+      name: '',
+      arguments: '',
+    };
+    if (tc.id) prev.id = tc.id;
+    if (tc.function?.name) prev.name += tc.function.name;
+    if (tc.function?.arguments) prev.arguments += tc.function.arguments;
+    map.set(idx, prev);
+  }
+}
+
+function finalizeToolCalls(map: Map<number, AiToolCall>): AiToolCall[] {
+  return Array.from(map.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([, v]) => v)
+    .filter((v) => v.name.trim().length > 0);
+}
+
 export async function streamAiChat(opts: {
   baseUrl: string;
   apiKey: string;
   model: string;
   messages: Array<{ role: string; content: string }>;
+  tools?: AiToolDefinition[];
   onDelta: (delta: string) => void;
+  onToolCalls?: (calls: AiToolCall[]) => void;
   onDone: () => void;
   onError: (err: string) => void;
 }): Promise<void> {
   const requestId = `req_${Date.now()}`;
+  const toolAcc = new Map<number, AiToolCall>();
+  const flushTools = () => {
+    if (!opts.onToolCalls) return;
+    const calls = finalizeToolCalls(toolAcc);
+    if (calls.length > 0) opts.onToolCalls(calls);
+  };
+
   if (isTauriRuntime()) {
     let unlisten: UnlistenFn | null = null;
     try {
       unlisten = await listen<{
         requestId: string;
         delta?: string;
+        toolCallDelta?: RawToolCallDelta[];
         done: boolean;
         error?: string;
       }>('ai-chat-stream', (ev) => {
         if (ev.payload.requestId !== requestId) return;
         if (ev.payload.delta) opts.onDelta(ev.payload.delta);
+        if (ev.payload.toolCallDelta) {
+          accumulateToolCallDeltas(toolAcc, ev.payload.toolCallDelta);
+        }
         if (ev.payload.error) opts.onError(ev.payload.error);
         if (ev.payload.done) {
+          flushTools();
           opts.onDone();
           unlisten?.();
         }
@@ -398,6 +462,7 @@ export async function streamAiChat(opts: {
           apiKey: opts.apiKey,
           model: opts.model,
           messages: opts.messages,
+          ...(opts.tools && opts.tools.length > 0 ? { tools: opts.tools } : {}),
         },
       });
     } catch (e) {
@@ -408,19 +473,33 @@ export async function streamAiChat(opts: {
   }
 
   try {
-    const resp = await fetch(`${opts.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${opts.apiKey.trim()}`,
-      },
-      body: JSON.stringify({
+    const endpoint = `${opts.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const makePayload = (withTools: boolean) =>
+      JSON.stringify({
         model: opts.model,
         messages: opts.messages,
         stream: true,
         temperature: 0.3,
-      }),
+        ...(withTools && opts.tools && opts.tools.length > 0
+          ? { tools: opts.tools, tool_choice: 'auto' }
+          : {}),
+      });
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${opts.apiKey.trim()}`,
+    };
+    let resp = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: makePayload(true),
     });
+    if (opts.tools && opts.tools.length > 0 && (resp.status === 400 || resp.status === 422)) {
+      resp = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: makePayload(false),
+      });
+    }
     if (!resp.ok || !resp.body) {
       throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
     }
@@ -438,20 +517,28 @@ export async function streamAiChat(opts: {
         if (!line.startsWith('data:')) continue;
         const payload = line.slice(5).trim();
         if (payload === '[DONE]') {
+          flushTools();
           opts.onDone();
           return;
         }
         try {
           const parsed = JSON.parse(payload) as {
-            choices?: Array<{ delta?: { content?: string } }>;
+            choices?: Array<{
+              delta?: {
+                content?: string;
+                tool_calls?: RawToolCallDelta[];
+              };
+            }>;
           };
-          const delta = parsed.choices?.[0]?.delta?.content;
-          if (delta) opts.onDelta(delta);
+          const delta = parsed.choices?.[0]?.delta;
+          if (delta?.content) opts.onDelta(delta.content);
+          if (delta?.tool_calls) accumulateToolCallDeltas(toolAcc, delta.tool_calls);
         } catch {
           // 忽略残片
         }
       }
     }
+    flushTools();
     opts.onDone();
   } catch (e) {
     opts.onError(e instanceof Error ? e.message : String(e));

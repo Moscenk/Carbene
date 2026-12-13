@@ -21,6 +21,8 @@ export const CommandPalette: React.FC = () => {
   const openNodeEditor = useWorkspaceStore((s) => s.openNodeEditor);
   const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
+  const loadTeachingCanvas = useWorkspaceStore((s) => s.loadTeachingCanvas);
+  const clearCanvas = useWorkspaceStore((s) => s.clearCanvas);
   const loadMechanismPreset = useWorkspaceStore((s) => s.loadMechanismPreset);
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
   const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
@@ -62,9 +64,18 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'toggle-view',
         category: '画布与编辑',
-        label: editingNodeId ? '返回无限合成画布总览' : '进入当前选中节点的 2D 分子编辑器',
+        label: editingNodeId
+          ? '返回无限合成画布总览'
+          : activeNodeId
+            ? '进入当前选中节点的 2D 分子编辑器'
+            : '新建分子并进入 2D 编辑器',
         keywords: 'canvas editor 2d 返回 画布 编辑',
-        run: () => (editingNodeId ? closeNodeEditor() : openNodeEditor(activeNodeId)),
+        run: () =>
+          editingNodeId
+            ? closeNodeEditor()
+            : activeNodeId
+              ? openNodeEditor(activeNodeId)
+              : addBlankNode(),
       },
       {
         id: 'new-node',
@@ -72,6 +83,20 @@ export const CommandPalette: React.FC = () => {
         label: '新建空白分子节点',
         keywords: 'new node blank 新建 节点',
         run: () => addBlankNode(),
+      },
+      {
+        id: 'load-teaching-canvas',
+        category: '画布与编辑',
+        label: '加载专门教学示范画布（1-溴丁烷 → 1-丁烯 → 1,2-环氧丁烷）',
+        keywords: 'teaching tutorial demo 教学 示范 示例 路线',
+        run: () => loadTeachingCanvas(),
+      },
+      {
+        id: 'clear-canvas',
+        category: '画布与编辑',
+        label: '清空当前画布恢复空白工作区',
+        keywords: 'clear reset empty blank 清空 空白 画布',
+        run: () => clearCanvas(),
       },
       ...(isDesktop
         ? [
@@ -284,9 +309,11 @@ export const CommandPalette: React.FC = () => {
   }, [
     activeNodeId,
     addBlankNode,
+    clearCanvas,
     closeNodeEditor,
     editingNodeId,
     loadMechanismPreset,
+    loadTeachingCanvas,
     openNodeEditor,
     saveCurrentProject,
     setHeatmapMode,

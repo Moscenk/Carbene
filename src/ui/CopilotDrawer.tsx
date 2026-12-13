@@ -14,12 +14,21 @@ import {
   RefreshCw,
   Send,
   Settings,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
+import {
+  CANVAS_AI_TOOLS,
+  executeCanvasToolProposal,
+  parseCanvasToolProposals,
+  stripToolFencesForDisplay,
+  type CanvasToolProposal,
+} from '../kernel/aiCanvasTools';
 import { generateOfflineIupacName } from '../kernel/iupacEngine';
-import { fetchAiModels, streamAiChat } from '../kernel/kernelBridge';
+import { fetchAiModels, streamAiChat, type AiToolCall } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import { solveHuckelMO } from '../kernel/quantumEngine';
 import { analyzeReactionEdge } from '../kernel/reactionKnowledgeBase';
@@ -29,12 +38,14 @@ import type { OclChemAnalysisResult } from '../services/oclWorkerClient';
 import {
   useWorkspaceStore,
   type CustomAiPresetItem,
+  type SavedEndpointSnapshot,
 } from '../store/useWorkspaceStore';
 
 interface ChatMsg {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  toolProposals?: CanvasToolProposal[];
 }
 
 type DeployMode = 'api' | 'local';
@@ -90,6 +101,7 @@ const BUILTIN_PROVIDER_PRESETS: ProviderPreset[] = [
 
 const CUSTOM_PRESETS_KEY = 'carbene_ai_custom_presets';
 const SAVED_MODELS_KEY = 'carbene_ai_saved_models';
+const SAVED_ENDPOINTS_KEY = 'carbene_ai_saved_endpoints';
 
 function toProviderPreset(item: CustomAiPresetItem): ProviderPreset {
   const mode: DeployMode = item.deployMode === 'local' ? 'local' : 'api';
@@ -168,6 +180,39 @@ function saveCustomPresetsLocal(list: ProviderPreset[]) {
 function saveModelsMapLocal(map: Record<string, string[]>) {
   try {
     localStorage.setItem(SAVED_MODELS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadSavedEndpointsMap(): Record<string, SavedEndpointSnapshot> {
+  try {
+    const raw = localStorage.getItem(SAVED_ENDPOINTS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, SavedEndpointSnapshot> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (v && typeof v === 'object') {
+        const obj = v as Partial<SavedEndpointSnapshot>;
+        if (typeof obj.baseUrl === 'string') {
+          out[k] = {
+            baseUrl: obj.baseUrl,
+            model: typeof obj.model === 'string' ? obj.model : '',
+            deployMode: obj.deployMode === 'local' ? 'local' : 'api',
+          };
+        }
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveEndpointsMapLocal(map: Record<string, SavedEndpointSnapshot>) {
+  try {
+    localStorage.setItem(SAVED_ENDPOINTS_KEY, JSON.stringify(map));
   } catch {
     // ignore storage errors
   }
@@ -302,25 +347,66 @@ export const CopilotDrawer: React.FC = () => {
 
   const [lookupInput, setLookupInput] = useState('');
   const [showSettings, setShowSettings] = useState(false);
-  const [customPresets, setCustomPresets] = useState<ProviderPreset[]>(() => loadCustomPresets());
+  const [customPresets, setCustomPresets] = useState<ProviderPreset[]>(() =>
+    Array.isArray(persistedAiConfig?.customPresets)
+      ? persistedAiConfig.customPresets.map(toProviderPreset)
+      : loadCustomPresets()
+  );
   const [savedModelsByPreset, setSavedModelsByPreset] = useState<Record<string, string[]>>(() =>
-    loadSavedModelsMap()
+    persistedAiConfig?.savedModelsByPreset
+      ? persistedAiConfig.savedModelsByPreset
+      : loadSavedModelsMap()
   );
+  const [savedEndpointsByPreset, setSavedEndpointsByPreset] = useState<
+    Record<string, SavedEndpointSnapshot>
+  >(() => {
+    const base = loadSavedEndpointsMap();
+    if (persistedAiConfig?.savedEndpointsByPreset) {
+      return { ...base, ...persistedAiConfig.savedEndpointsByPreset };
+    }
+    if (persistedAiConfig?.baseUrl) {
+      const pid = persistedAiConfig.presetId || 'gemini';
+      return {
+        ...base,
+        [pid]: {
+          baseUrl: persistedAiConfig.baseUrl,
+          model: persistedAiConfig.model || '',
+          deployMode: persistedAiConfig.deployMode === 'local' ? 'local' : 'api',
+        },
+      };
+    }
+    return base;
+  });
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
-    () => localStorage.getItem('carbene_ai_preset_id') || 'gemini'
+    () => persistedAiConfig?.presetId || localStorage.getItem('carbene_ai_preset_id') || 'gemini'
   );
-  const [deployMode, setDeployMode] = useState<DeployMode>(
-    () => (localStorage.getItem('carbene_ai_deploy_mode') === 'local' ? 'local' : 'api')
-  );
-  const [baseUrl, setBaseUrl] = useState(() =>
-    readStored('carbene_ai_url', 'cs_v3_ai_url') ||
-    'https://generativelanguage.googleapis.com/v1beta/openai'
-  );
-  const [model, setModel] = useState(() =>
-    readStored('carbene_ai_model', 'cs_v3_ai_model') || 'hydrogen'
-  );
-  const [apiKey, setApiKey] = useState(() => readStored('carbene_ai_key', 'cs_v3_ai_key'));
+  const [deployMode, setDeployMode] = useState<DeployMode>(() => {
+    if (persistedAiConfig) return persistedAiConfig.deployMode === 'local' ? 'local' : 'api';
+    return localStorage.getItem('carbene_ai_deploy_mode') === 'local' ? 'local' : 'api';
+  });
+  const [baseUrl, setBaseUrl] = useState(() => {
+    if (persistedAiConfig && typeof persistedAiConfig.baseUrl === 'string') {
+      return persistedAiConfig.baseUrl;
+    }
+    return (
+      readStored('carbene_ai_url', 'cs_v3_ai_url') ||
+      'https://generativelanguage.googleapis.com/v1beta/openai'
+    );
+  });
+  const [model, setModel] = useState(() => {
+    if (persistedAiConfig && typeof persistedAiConfig.model === 'string') {
+      return persistedAiConfig.model;
+    }
+    return readStored('carbene_ai_model', 'cs_v3_ai_model') || 'hydrogen';
+  });
+  const [apiKey, setApiKey] = useState(() => {
+    if (persistedAiConfig && typeof persistedAiConfig.apiKey === 'string') {
+      return persistedAiConfig.apiKey;
+    }
+    return readStored('carbene_ai_key', 'cs_v3_ai_key');
+  });
   const [useLocalOnly, setUseLocalOnly] = useState(() => {
+    if (persistedAiConfig) return Boolean(persistedAiConfig.useLocalOnly);
     const savedFlag =
       localStorage.getItem('carbene_ai_local_only') ?? localStorage.getItem('cs_v3_ai_local_only');
     const savedKey = readStored('carbene_ai_key', 'cs_v3_ai_key');
@@ -339,8 +425,10 @@ export const CopilotDrawer: React.FC = () => {
   // 从便携 data/config.json 自动水合本机 AI 配置（如存在）
   useEffect(() => {
     if (!persistedAiConfig) return;
-    setSelectedPresetId(persistedAiConfig.presetId || 'gemini');
-    setDeployMode(persistedAiConfig.deployMode === 'local' ? 'local' : 'api');
+    const pid = persistedAiConfig.presetId || 'gemini';
+    const mode: DeployMode = persistedAiConfig.deployMode === 'local' ? 'local' : 'api';
+    setSelectedPresetId(pid);
+    setDeployMode(mode);
     setBaseUrl(persistedAiConfig.baseUrl || '');
     setModel(persistedAiConfig.model || '');
     setApiKey(persistedAiConfig.apiKey || '');
@@ -351,6 +439,20 @@ export const CopilotDrawer: React.FC = () => {
     if (persistedAiConfig.savedModelsByPreset) {
       setSavedModelsByPreset(persistedAiConfig.savedModelsByPreset);
     }
+    setSavedEndpointsByPreset((prev) => {
+      const merged: Record<string, SavedEndpointSnapshot> = {
+        ...prev,
+        ...(persistedAiConfig.savedEndpointsByPreset || {}),
+      };
+      if (persistedAiConfig.baseUrl) {
+        merged[pid] = {
+          baseUrl: persistedAiConfig.baseUrl,
+          model: persistedAiConfig.model || '',
+          deployMode: mode,
+        };
+      }
+      return merged;
+    });
   }, [persistedAiConfig]);
 
   // 新增自定义预设表单（支持 API 部署 / 本地部署双模式）
@@ -382,7 +484,19 @@ export const CopilotDrawer: React.FC = () => {
     useLocalOnly: boolean;
     customList: ProviderPreset[];
     savedMap: Record<string, string[]>;
+    endpointsMap?: Record<string, SavedEndpointSnapshot>;
   }) => {
+    const nextEndpoints: Record<string, SavedEndpointSnapshot> = {
+      ...(next.endpointsMap ?? savedEndpointsByPreset),
+    };
+    if (next.baseUrl.trim()) {
+      nextEndpoints[next.presetId] = {
+        baseUrl: next.baseUrl.trim(),
+        model: next.model.trim(),
+        deployMode: next.deployMode,
+      };
+    }
+    setSavedEndpointsByPreset(nextEndpoints);
     try {
       localStorage.setItem('carbene_ai_preset_id', next.presetId);
       localStorage.setItem('carbene_ai_deploy_mode', next.deployMode);
@@ -395,6 +509,7 @@ export const CopilotDrawer: React.FC = () => {
     }
     saveCustomPresetsLocal(next.customList);
     saveModelsMapLocal(next.savedMap);
+    saveEndpointsMapLocal(nextEndpoints);
     setAiConfig({
       presetId: next.presetId,
       deployMode: next.deployMode,
@@ -404,6 +519,7 @@ export const CopilotDrawer: React.FC = () => {
       useLocalOnly: next.useLocalOnly,
       customPresets: serializeCustomPresets(next.customList),
       savedModelsByPreset: next.savedMap,
+      savedEndpointsByPreset: nextEndpoints,
     });
   };
 
@@ -426,16 +542,41 @@ export const CopilotDrawer: React.FC = () => {
   };
 
   const applyPreset = (p: ProviderPreset) => {
-    setSelectedPresetId(p.id);
-    setDeployMode(p.deployMode);
-    setBaseUrl(p.baseUrl);
+    // 重复点击当前已选预设时绝不清空用户已填写的 Base URL / 模型名
+    if (p.id === selectedPresetId) return;
+
+    // 切走前先记住当前预设的自定义地址与模型，切回时自动还原
+    let nextEndpoints = savedEndpointsByPreset;
+    if (baseUrl.trim() || model.trim()) {
+      nextEndpoints = {
+        ...savedEndpointsByPreset,
+        [selectedPresetId]: {
+          baseUrl: baseUrl.trim(),
+          model: model.trim(),
+          deployMode,
+        },
+      };
+      setSavedEndpointsByPreset(nextEndpoints);
+      saveEndpointsMapLocal(nextEndpoints);
+    }
+
+    const remembered = nextEndpoints[p.id];
     const saved = savedModelsByPreset[p.id];
-    setModel(p.model || (saved && saved[0]) || '');
+    const nextMode = p.dualMode && remembered?.deployMode ? remembered.deployMode : p.deployMode;
+    const nextUrl = remembered?.baseUrl?.trim() ? remembered.baseUrl : p.baseUrl;
+    const nextModel = remembered?.model?.trim()
+      ? remembered.model
+      : p.model || (saved && saved[0]) || '';
+
+    setSelectedPresetId(p.id);
+    setDeployMode(nextMode);
+    setBaseUrl(nextUrl);
+    setModel(nextModel);
     setRemoteModels(null);
     setRemoteFetchedUrl('');
     setModelStatus(null);
     setModelFilter('');
-    if (p.deployMode === 'local') {
+    if (nextMode === 'local') {
       setUseLocalOnly(false);
     }
   };
@@ -616,6 +757,98 @@ export const CopilotDrawer: React.FC = () => {
     setShowSettings(false);
   };
 
+  const handleApproveProposal = async (msgId: string, proposal: CanvasToolProposal) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId
+          ? {
+              ...m,
+              toolProposals: m.toolProposals?.map((p) =>
+                p.id === proposal.id
+                  ? { ...p, status: 'executing', resultMessage: undefined }
+                  : p
+              ),
+            }
+          : m
+      )
+    );
+    try {
+      const resultMsg = await executeCanvasToolProposal(proposal);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? {
+                ...m,
+                toolProposals: m.toolProposals?.map((p) =>
+                  p.id === proposal.id
+                    ? { ...p, status: 'approved', resultMessage: resultMsg }
+                    : p
+                ),
+              }
+            : m
+        )
+      );
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? {
+                ...m,
+                toolProposals: m.toolProposals?.map((p) =>
+                  p.id === proposal.id
+                    ? { ...p, status: 'error', resultMessage: errMsg }
+                    : p
+                ),
+              }
+            : m
+        )
+      );
+    }
+  };
+
+  const handleRejectProposal = (msgId: string, proposalId: string) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId
+          ? {
+              ...m,
+              toolProposals: m.toolProposals?.map((p) =>
+                p.id === proposalId
+                  ? { ...p, status: 'rejected', resultMessage: '已由用户拒绝，未修改画布' }
+                  : p
+              ),
+            }
+          : m
+      )
+    );
+  };
+
+  const handleApproveAllProposals = async (msgId: string, proposals: CanvasToolProposal[]) => {
+    for (const p of proposals) {
+      if (p.status === 'pending' || p.status === 'error') {
+        await handleApproveProposal(msgId, p);
+      }
+    }
+  };
+
+  const handleRejectAllProposals = (msgId: string) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId
+          ? {
+              ...m,
+              toolProposals: m.toolProposals?.map((p) =>
+                p.status === 'pending' || p.status === 'error'
+                  ? { ...p, status: 'rejected', resultMessage: '已由用户拒绝，未修改画布' }
+                  : p
+              ),
+            }
+          : m
+      )
+    );
+  };
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     const q = prompt.trim();
@@ -626,9 +859,10 @@ export const CopilotDrawer: React.FC = () => {
 
     const allowKeyFree = deployMode === 'local' || isLocalhostEndpoint(baseUrl);
     const canCallRemote =
+      !useLocalOnly &&
       Boolean(baseUrl.trim()) &&
       Boolean(model.trim()) &&
-      (Boolean(apiKey.trim()) || (!useLocalOnly && allowKeyFree));
+      (Boolean(apiKey.trim()) || allowKeyFree);
 
     if (!canCallRemote) {
       const localReply = buildLocalChemAssistantReply(
@@ -656,23 +890,66 @@ export const CopilotDrawer: React.FC = () => {
       activeOclAnalysis,
       q
     );
-    const sysPrompt = `你是 Carbene 的严谨化学副驾驶。以下是由 Carbene 本地确定性内核实时计算出的当前分子事实（节点「${activeNode?.title ?? '空'}」），请严格以这些确定性数据为依据用中文简洁回答，不要编造与数据矛盾的分子式或构型；若建议新分子结构，请放在 \`\`\`smiles 代码块中：\n${chemFacts}`;
+    const canvasNodesList =
+      doc.nodes.length === 0
+        ? '当前画布为空（0 个分子节点）。'
+        : `当前画布已有节点：\n${doc.nodes
+            .map((n) => `  - id="${n.id}" | 标题="${n.title}" | 分子式=${computeSummary(n.graph).formula}`)
+            .join('\n')}`;
+
+    const sysPrompt = [
+      `你是 Carbene 的严谨化学副驾驶。以下是由 Carbene 本地确定性内核实时计算出的当前分子事实（节点「${activeNode?.title ?? '空'}」），请严格以这些确定性数据为依据用中文简洁回答，不要编造与数据矛盾的分子式或构型：`,
+      chemFacts,
+      '',
+      canvasNodesList,
+      '',
+      '【画布写入工具权限说明（人工审批门控）】',
+      '1. 你拥有写入画布的工具：add_molecule_node（新增单个分子）、add_reaction_route（一次性写入多步合成路线与反应边）、connect_reaction_edge（连接画布已有节点）、update_node_notes（更新节点标题或笔记）、replace_node_structure（替换节点结构）。',
+      '2. 当用户明确要求向画布绘制/添加分子、设计并写入合成路线、连线或补充笔记时，请优先调用相应工具（若无法触发原生工具调用，也可输出 ```carbene-tool JSON``` 代码块）。',
+      '3. 所有工具调用都不会直接生效，界面会向用户弹出审批卡片，经人工点击「批准并写入画布」后才会执行；请同时用 1-2 句中文向用户说明你的提议。',
+    ].join('\n');
+
+    let accText = '';
+    let accToolCalls: AiToolCall[] = [];
 
     await streamAiChat({
       baseUrl: baseUrl.trim(),
       apiKey: apiKey.trim() || 'local',
       model: model.trim(),
+      tools: CANVAS_AI_TOOLS,
       messages: [
         { role: 'system', content: sysPrompt },
         ...messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
         { role: 'user', content: q },
       ],
       onDelta: (delta) => {
+        accText += delta;
         setMessages((prev) =>
           prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + delta } : m))
         );
       },
-      onDone: () => setStreaming(false),
+      onToolCalls: (calls) => {
+        accToolCalls = calls;
+      },
+      onDone: () => {
+        const proposals = parseCanvasToolProposals(accToolCalls, accText);
+        if (proposals.length > 0) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId
+                ? {
+                    ...m,
+                    content:
+                      stripToolFencesForDisplay(m.content) ||
+                      `已生成 ${proposals.length} 项画布写入提议，请核对下方内容并点击「批准并写入画布」。`,
+                    toolProposals: proposals,
+                  }
+                : m
+            )
+          );
+        }
+        setStreaming(false);
+      },
       onError: (err) => {
         const fallback = buildLocalChemAssistantReply(
           q,
@@ -696,12 +973,14 @@ export const CopilotDrawer: React.FC = () => {
   };
 
   const allowKeyFreeNow = deployMode === 'local' || isLocalhostEndpoint(baseUrl);
-  const activeModeLabel =
-    baseUrl.trim() && model.trim() && apiKey.trim()
-      ? `${activePresetObj?.label ?? 'API'} · ${model.trim()}`
-      : baseUrl.trim() && model.trim() && !useLocalOnly && allowKeyFreeNow
-        ? `${activePresetObj?.label ?? '本地'} · ${model.trim()}`
-        : '内置离线化学诊断 (免Key)';
+  const isRemoteModelActive =
+    !useLocalOnly &&
+    Boolean(baseUrl.trim()) &&
+    Boolean(model.trim()) &&
+    (Boolean(apiKey.trim()) || allowKeyFreeNow);
+  const activeModeLabel = isRemoteModelActive
+    ? `${activePresetObj?.label ?? (allowKeyFreeNow ? '本地' : 'API')} · ${model.trim()}`
+    : '内置离线化学诊断 (免Key)';
 
   const filteredRemoteModels = (remoteModels ?? []).filter((id) =>
     !modelFilter.trim() ? true : id.toLowerCase().includes(modelFilter.trim().toLowerCase())
@@ -739,18 +1018,29 @@ export const CopilotDrawer: React.FC = () => {
       </div>
 
       {/* 当前模式指示条 */}
-      <div className="px-3 py-1 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between text-[10px] shrink-0">
-        <span className="inline-flex items-center gap-1 text-emerald-300 font-mono truncate">
+      <div className="px-3 py-1 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2 text-[10px] shrink-0">
+        <span className="inline-flex items-center gap-1 text-emerald-300 font-mono truncate min-w-0">
           <Cpu className="w-3 h-3 shrink-0" />
-          {activeModeLabel}
+          <span className="truncate">{activeModeLabel}</span>
         </span>
-        <button
-          type="button"
-          onClick={() => setShowSettings((v) => !v)}
-          className="text-sky-400 hover:underline shrink-0"
-        >
-          {showSettings ? '收起配置' : '配置'}
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isRemoteModelActive && (
+            <span
+              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[9px]"
+              title="模型可调用画布写入工具，每次写入均须人工批准"
+            >
+              <ShieldCheck className="w-2.5 h-2.5" />
+              画布工具·需批准
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowSettings((v) => !v)}
+            className="text-sky-400 hover:underline shrink-0"
+          >
+            {showSettings ? '收起配置' : '配置'}
+          </button>
+        </div>
       </div>
 
       {/* 1. 确定性名称转结构查库条（零幻觉优先） */}
@@ -1197,6 +1487,10 @@ export const CopilotDrawer: React.FC = () => {
         )}
         {messages.map((m) => {
           const smilesCards = m.role === 'assistant' ? extractSmilesBlocks(m.content) : [];
+          const proposals = m.toolProposals ?? [];
+          const pendingProposals = proposals.filter(
+            (p) => p.status === 'pending' || p.status === 'error'
+          );
           return (
             <div
               key={m.id}
@@ -1207,6 +1501,134 @@ export const CopilotDrawer: React.FC = () => {
               }`}
             >
               <div className="whitespace-pre-wrap leading-relaxed">{m.content || '思考中…'}</div>
+
+              {/* 模型发起的画布写入工具提议（严格人工审批门控） */}
+              {proposals.length > 0 && (
+                <div className="mt-2.5 space-y-2">
+                  {pendingProposals.length >= 2 && (
+                    <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-[10px]">
+                      <span className="text-amber-200 font-medium">
+                        共 {pendingProposals.length} 项待批准画布写入
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleApproveAllProposals(m.id, proposals)}
+                          className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+                        >
+                          全部批准
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRejectAllProposals(m.id)}
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                        >
+                          全部拒绝
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {proposals.map((p) => (
+                    <div
+                      key={p.id}
+                      className={`p-2 rounded-lg border space-y-1.5 ${
+                        p.status === 'approved'
+                          ? 'bg-emerald-950/35 border-emerald-500/40'
+                          : p.status === 'rejected'
+                            ? 'bg-slate-900/70 border-slate-800 opacity-75'
+                            : p.status === 'error'
+                              ? 'bg-rose-950/40 border-rose-500/50'
+                              : 'bg-amber-500/10 border-amber-500/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300">
+                          <Wrench className="w-3 h-3 shrink-0" />
+                          {p.label}
+                        </span>
+                        <span
+                          className={`text-[9px] px-1.5 py-0.5 rounded font-medium ${
+                            p.status === 'approved'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : p.status === 'rejected'
+                                ? 'bg-slate-800 text-slate-400'
+                                : p.status === 'executing'
+                                  ? 'bg-sky-500/20 text-sky-300'
+                                  : p.status === 'error'
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : 'bg-amber-500/20 text-amber-200'
+                          }`}
+                        >
+                          {p.status === 'approved'
+                            ? '已批准并写入'
+                            : p.status === 'rejected'
+                              ? '已拒绝'
+                              : p.status === 'executing'
+                                ? '写入中…'
+                                : p.status === 'error'
+                                  ? '写入失败'
+                                  : '待人工批准'}
+                        </span>
+                      </div>
+
+                      <div className="text-[11px] font-medium text-slate-100">{p.summary}</div>
+
+                      {p.details.length > 0 && (
+                        <div className="space-y-0.5 text-[10px] font-mono text-slate-300 bg-slate-950/70 rounded p-1.5 border border-slate-800/80">
+                          {p.details.map((line, i) => (
+                            <div key={i} className="break-all">
+                              {line}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {p.resultMessage && (
+                        <div
+                          className={`text-[10px] ${
+                            p.status === 'approved'
+                              ? 'text-emerald-300'
+                              : p.status === 'error'
+                                ? 'text-rose-300'
+                                : 'text-slate-400'
+                          }`}
+                        >
+                          {p.resultMessage}
+                        </div>
+                      )}
+
+                      {(p.status === 'pending' || p.status === 'error') && (
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleApproveProposal(m.id, p)}
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium"
+                          >
+                            <Check className="w-3 h-3" />
+                            {p.status === 'error' ? '重试写入画布' : '批准并写入画布'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRejectProposal(m.id, p.id)}
+                            className="inline-flex items-center justify-center gap-1 py-1 px-2.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
+                          >
+                            <X className="w-3 h-3" />
+                            拒绝
+                          </button>
+                        </div>
+                      )}
+                      {p.status === 'executing' && (
+                        <div className="inline-flex items-center gap-1 text-[10px] text-sky-300">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          正在调用化学内核解析结构并写入画布…
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {smilesCards.map((sm, idx) => (
                 <div
                   key={idx}

@@ -32,7 +32,7 @@ import {
   type ReactionModelStatus,
   type ReactionPredictionResult,
 } from '../kernel/kernelBridge';
-import { analyzeGraphLocal, applyCurvedArrowsLocal, cloneGraph, computeSummary } from '../kernel/localKernel';
+import { analyzeGraphLocal, cloneGraph, computeSummary } from '../kernel/localKernel';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
 import type {
   BondStereo,
@@ -70,6 +70,12 @@ export interface CustomAiPresetItem {
   model: string;
 }
 
+export interface SavedEndpointSnapshot {
+  baseUrl: string;
+  model?: string;
+  deployMode?: 'api' | 'local';
+}
+
 export interface PersistedAiConfig {
   presetId: string;
   deployMode: 'api' | 'local';
@@ -79,6 +85,7 @@ export interface PersistedAiConfig {
   useLocalOnly: boolean;
   customPresets: CustomAiPresetItem[];
   savedModelsByPreset?: Record<string, string[]>;
+  savedEndpointsByPreset?: Record<string, SavedEndpointSnapshot>;
 }
 
 export type EditorTool =
@@ -96,48 +103,144 @@ export type HeatmapMode = 'none' | 'gasteiger' | 'fukui-nuc' | 'fukui-elec';
 export type RenderStyle3D = 'ball-stick' | 'sphere' | 'stick';
 export type SurfaceMode3D = 'none' | 'vdw' | 'esp';
 
-function buildInitialThreeStepDoc(): CanvasDocument {
-  const malonic = MECHANISM_PRESETS[0].graph;
-  const ester = MECHANISM_PRESETS[1].graph;
-  const daPreset = MECHANISM_PRESETS[2];
-  const daProduct = applyCurvedArrowsLocal(daPreset.graph, daPreset.suggestedArrows).product;
+function buildEmptyCanvasDoc(): CanvasDocument {
+  return {
+    id: 'carbene-workspace',
+    title: '未命名化学画布',
+    nodes: [],
+    edges: [],
+  };
+}
 
-  // 构造一条开箱可玩的 3 步串联合成路线演示文档
+function makeTeachingGraph(
+  id: string,
+  atoms: Array<{ id: number; z: number; x: number; y: number }>,
+  bonds: Array<{ id: number; from: number; to: number; order: number }>
+): ChemGraph {
+  const raw: ChemGraph = {
+    id,
+    revision: 1,
+    atoms: atoms.map((a) => ({
+      id: a.id,
+      atomic_num: a.z,
+      formal_charge: 0,
+      radical_electrons: 0,
+      isotope: null,
+      pos_2d: [a.x, a.y],
+      pos_3d: null,
+      implicit_h: 0,
+      lone_pairs: 0,
+    })),
+    bonds: bonds.map((b) => ({
+      id: b.id,
+      from: b.from,
+      to: b.to,
+      order: b.order,
+      stereo: 'None',
+    })),
+    overlays: {
+      partial_charges: [],
+      charge_source: 'GasteigerL1',
+      fukui_nucleophilic: null,
+      fukui_electrophilic: null,
+      hbd_atoms: [],
+      hba_atoms: [],
+      diagnostics: [],
+    },
+  };
+  return analyzeGraphLocal(raw, true).graph;
+}
+
+/**
+ * 专门的教学示范合成路线：1-溴丁烷 —(t-BuOK, Δ / E2)→ 1-丁烯 —(mCPBA, CH₂Cl₂ / 环氧化)→ 1,2-环氧丁烷
+ * 每一步底物、试剂与产物均严格符合真实有机化学，且与反应箭头「机理 ▾」查表及底部收率级联完全联动。
+ */
+function buildTeachingRouteDoc(): CanvasDocument {
+  const bromobutane = makeTeachingGraph(
+    'teach-node-1',
+    [
+      { id: 1, z: 6, x: 100, y: 220 },
+      { id: 2, z: 6, x: 162.4, y: 184 },
+      { id: 3, z: 6, x: 224.7, y: 220 },
+      { id: 4, z: 6, x: 287.1, y: 184 },
+      { id: 5, z: 35, x: 349.4, y: 220 },
+    ],
+    [
+      { id: 1, from: 1, to: 2, order: 1 },
+      { id: 2, from: 2, to: 3, order: 1 },
+      { id: 3, from: 3, to: 4, order: 1 },
+      { id: 4, from: 4, to: 5, order: 1 },
+    ]
+  );
+
+  const butene = makeTeachingGraph(
+    'teach-node-2',
+    [
+      { id: 1, z: 6, x: 120, y: 220 },
+      { id: 2, z: 6, x: 182.4, y: 184 },
+      { id: 3, z: 6, x: 244.7, y: 220 },
+      { id: 4, z: 6, x: 307.1, y: 184 },
+    ],
+    [
+      { id: 1, from: 1, to: 2, order: 1 },
+      { id: 2, from: 2, to: 3, order: 1 },
+      { id: 3, from: 3, to: 4, order: 2 },
+    ]
+  );
+
+  const epoxybutane = makeTeachingGraph(
+    'teach-node-3',
+    [
+      { id: 1, z: 6, x: 120, y: 220 },
+      { id: 2, z: 6, x: 182.4, y: 184 },
+      { id: 3, z: 6, x: 244.7, y: 220 },
+      { id: 4, z: 6, x: 316.7, y: 220 },
+      { id: 5, z: 8, x: 280.7, y: 157.6 },
+    ],
+    [
+      { id: 1, from: 1, to: 2, order: 1 },
+      { id: 2, from: 2, to: 3, order: 1 },
+      { id: 3, from: 3, to: 4, order: 1 },
+      { id: 4, from: 3, to: 5, order: 1 },
+      { id: 5, from: 4, to: 5, order: 1 },
+    ]
+  );
+
   const n1: CanvasNode = {
-    id: 'node-1',
-    title: '步骤 1 起始原料（乙酸甲酯体系）',
+    id: 'teach-node-1',
+    title: '步骤 1 · 1-溴丁烷（起始卤代烃）',
     x: 60,
-    y: 120,
-    graph: cloneGraph(ester),
-    notes: '修改投料克数观察整条合成路线实时级联重算',
+    y: 110,
+    graph: bromobutane,
+    notes: '在底部投料栏修改克数观察整条合成路线实时级联重算；点击右侧箭头「机理 ▾」查看 E2 消除细节',
   };
   const n2: CanvasNode = {
-    id: 'node-2',
-    title: '步骤 2 中间体（丙二酸环化模型）',
+    id: 'teach-node-2',
+    title: '步骤 2 · 1-丁烯（E2 消除中间体）',
     x: 490,
-    y: 120,
-    graph: cloneGraph(malonic),
-    notes: '双击进入自研 2D 编辑器体验六元环协同弯箭头脱羧',
+    y: 110,
+    graph: butene,
+    notes: '大位阻强碱 t-BuOK 促使 1-溴丁烷经反式共平面 E2 消除高选择性生成端烯；右侧可查看 ¹H NMR 与 3D 构象',
   };
   const n3: CanvasNode = {
-    id: 'node-3',
-    title: '步骤 3 目标产物（环己烯 · Diels-Alder 产物）',
+    id: 'teach-node-3',
+    title: '步骤 3 · 1,2-环氧丁烷（目标环氧化物）',
     x: 920,
-    y: 120,
-    graph: cloneGraph(daProduct),
-    notes: '由 Diels-Alder [4+2] 协同环加成生成闭合环己烯，理论产量由前两步收率自动级联计算',
+    y: 110,
+    graph: epoxybutane,
+    notes: 'mCPBA 经蝴蝶式协同过渡态完成环氧化；双击任意卡片即可进入 2D 结构与弯箭头编辑器',
   };
 
   const raw: CanvasDocument = {
-    id: 'carbene-route-1',
-    title: '默认多步合成工作台',
+    id: 'carbene-teaching-route',
+    title: '教学示范：1-溴丁烷 → 1-丁烯 → 1,2-环氧丁烷',
     nodes: [n1, n2, n3],
     edges: [
       {
-        id: 'edge-1',
+        id: 'teach-edge-1',
         reactants: [
           {
-            node_id: 'node-1',
+            node_id: 'teach-node-1',
             coeff: 1,
             equiv: 1,
             mass_g: 10.0,
@@ -147,7 +250,7 @@ function buildInitialThreeStepDoc(): CanvasDocument {
         ],
         products: [
           {
-            node_id: 'node-2',
+            node_id: 'teach-node-2',
             coeff: 1,
             equiv: 1,
             mass_g: null,
@@ -156,14 +259,14 @@ function buildInitialThreeStepDoc(): CanvasDocument {
           },
         ],
         yield_percent: 85,
-        reagents_text: 'NaOH / H₂O, rt',
+        reagents_text: 't-BuOK / Δ',
         mechanism_arrows: [],
       },
       {
-        id: 'edge-2',
+        id: 'teach-edge-2',
         reactants: [
           {
-            node_id: 'node-2',
+            node_id: 'teach-node-2',
             coeff: 1,
             equiv: 1,
             mass_g: null,
@@ -173,7 +276,7 @@ function buildInitialThreeStepDoc(): CanvasDocument {
         ],
         products: [
           {
-            node_id: 'node-3',
+            node_id: 'teach-node-3',
             coeff: 1,
             equiv: 1,
             mass_g: null,
@@ -181,8 +284,8 @@ function buildInitialThreeStepDoc(): CanvasDocument {
             is_limiting: false,
           },
         ],
-        yield_percent: 78,
-        reagents_text: 'Δ 140 °C, 甲苯',
+        yield_percent: 90,
+        reagents_text: 'mCPBA / CH₂Cl₂',
         mechanism_arrows: [],
       },
     ],
@@ -269,6 +372,8 @@ export interface WorkspaceState {
   closeNodeEditor: () => void;
   moveNode: (nodeId: string, x: number, y: number) => void;
   addBlankNode: (x?: number, y?: number, title?: string) => void;
+  loadTeachingCanvas: () => void;
+  clearCanvas: () => void;
   deleteNode: (nodeId: string) => Promise<void>;
   connectNodesWithReaction: (fromNodeId: string, toNodeId: string) => Promise<void>;
   spawnReactionStepFromNode: (nodeId: string) => Promise<void>;
@@ -352,7 +457,7 @@ export interface WorkspaceState {
   redo: () => void;
 }
 
-const initialDoc = buildInitialThreeStepDoc();
+const initialDoc = buildEmptyCanvasDoc();
 const initialThemePersisted = loadPersistedTheme();
 applyThemeToDocument(resolveTheme(initialThemePersisted.themeId, initialThemePersisted.customColors));
 let latest3DJobId = 0;
@@ -360,7 +465,7 @@ let latestAnalysisJobId = 0;
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   doc: initialDoc,
-  activeNodeId: initialDoc.nodes[0].id,
+  activeNodeId: '',
   editingNodeId: null,
   undoStack: [],
   redoStack: [],
@@ -420,7 +525,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   batchRows: [],
   batchSourceName: '',
 
-  statusMessage: '统一工作区就绪：双击任意分子卡片进入 2D/弯箭头编辑，或在底部实时调整投料与收率',
+  statusMessage: '空白工作区就绪：可新建分子开始绘制、搜索导入结构，或加载教学示范画布',
 
   refreshCapabilities: async () => {
     const { xtbCustomPath, obabelCustomPath } = get();
@@ -439,6 +544,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   openNodeEditor: (nodeId, preserveDraftArrows = false) => {
+    const target = get().doc.nodes.find((n) => n.id === nodeId);
+    if (!target) return;
     set((s) => ({
       activeNodeId: nodeId,
       editingNodeId: nodeId,
@@ -506,28 +613,66 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }));
   },
 
+  loadTeachingCanvas: () => {
+    const teachingDoc = buildTeachingRouteDoc();
+    set((s) => ({
+      undoStack: s.doc.nodes.length > 0 ? [...s.undoStack.slice(-29), s.doc] : s.undoStack,
+      redoStack: [],
+      doc: teachingDoc,
+      activeNodeId: teachingDoc.nodes[0]?.id ?? '',
+      editingNodeId: null,
+      draftArrows: [],
+      mechanismError: null,
+      highlightedAtomIds: [],
+      statusMessage: '已加载教学示范画布：1-溴丁烷 → 1-丁烯 → 1,2-环氧丁烷（可点击箭头「机理 ▾」或双击进入 2D 编辑）',
+    }));
+    void get().refreshActive3D();
+  },
+
+  clearCanvas: () => {
+    const emptyDoc = buildEmptyCanvasDoc();
+    set((s) => ({
+      undoStack: s.doc.nodes.length > 0 ? [...s.undoStack.slice(-29), s.doc] : s.undoStack,
+      redoStack: [],
+      doc: emptyDoc,
+      activeNodeId: '',
+      editingNodeId: null,
+      draftArrows: [],
+      mechanismError: null,
+      highlightedAtomIds: [],
+      active3DSdf: '',
+      active3DSource: null,
+      active3DError: null,
+      activeOclAnalysis: null,
+      statusMessage: '已清空画布',
+    }));
+  },
+
   deleteNode: async (nodeId) => {
     const { doc, activeNodeId, editingNodeId } = get();
-    if (doc.nodes.length <= 1) {
-      set({ statusMessage: '画布至少保留 1 个分子节点' });
-      return;
-    }
     const nextNodes = doc.nodes.filter((n) => n.id !== nodeId);
     const nextEdges = doc.edges.filter(
       (e) =>
         !e.reactants.some((r) => r.node_id === nodeId) &&
         !e.products.some((p) => p.node_id === nodeId)
     );
-    const updated = await recomputeCanvasDag({ ...doc, nodes: nextNodes, edges: nextEdges });
-    const nextActive = activeNodeId === nodeId ? nextNodes[0].id : activeNodeId;
+    const updated =
+      nextNodes.length > 0
+        ? await recomputeCanvasDag({ ...doc, nodes: nextNodes, edges: nextEdges })
+        : { ...doc, nodes: [], edges: [] };
+    const nextActive = activeNodeId === nodeId ? (nextNodes[0]?.id ?? '') : activeNodeId;
     set((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
       redoStack: [],
       doc: updated,
       activeNodeId: nextActive,
       editingNodeId: editingNodeId === nodeId ? null : editingNodeId,
-      statusMessage: '已删除节点并刷新合成路线当量',
+      statusMessage:
+        nextNodes.length > 0
+          ? '已删除节点并刷新合成路线当量'
+          : '已删除节点，当前为空白画布',
     }));
+    void get().refreshActive3D();
   },
 
   connectNodesWithReaction: async (fromNodeId, toNodeId) => {
@@ -941,19 +1086,35 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!preset) return;
     const { doc, activeNodeId } = get();
     const analyzed = analyzeGraphLocal(preset.graph, true);
+    const hasTarget = doc.nodes.some((n) => n.id === activeNodeId);
+    const targetId = hasTarget ? activeNodeId : `node-${Date.now()}`;
+    const nextNodes = hasTarget
+      ? doc.nodes.map((n) =>
+          n.id === activeNodeId
+            ? { ...n, title: preset.name, graph: analyzed.graph, notes: preset.subtitle }
+            : n
+        )
+      : [
+          ...doc.nodes,
+          {
+            id: targetId,
+            title: preset.name,
+            x: 120,
+            y: 120,
+            graph: { ...analyzed.graph, id: targetId },
+            notes: preset.subtitle,
+          },
+        ];
     const nextDoc = recomputeStoichDagLocal({
       ...doc,
-      nodes: doc.nodes.map((n) =>
-        n.id === activeNodeId
-          ? { ...n, title: preset.name, graph: analyzed.graph, notes: preset.subtitle }
-          : n
-      ),
+      nodes: nextNodes,
     });
     set((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
       redoStack: [],
       doc: nextDoc,
-      editingNodeId: activeNodeId,
+      activeNodeId: targetId,
+      editingNodeId: targetId,
       draftArrows: withArrows ? [...preset.suggestedArrows] : [],
       activeTool: withArrows && preset.suggestedArrows.length > 0 ? 'arrow2' : 'bond',
       mechanismError: null,
@@ -1031,9 +1192,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const nextCustom = { ...get().customColors, ...(cfg.customColors || {}) };
       applyThemeToDocument(resolveTheme(nextThemeId, nextCustom));
       savePersistedTheme({ themeId: nextThemeId, customColors: nextCustom });
+      let hydratedAiConfig: PersistedAiConfig | undefined = cfg.aiConfig;
       if (cfg.aiConfig) {
+        const pid = cfg.aiConfig.presetId || 'gemini';
+        const endpointsMap: Record<string, SavedEndpointSnapshot> = {
+          ...(cfg.aiConfig.savedEndpointsByPreset || {}),
+        };
+        if (cfg.aiConfig.baseUrl && !endpointsMap[pid]) {
+          endpointsMap[pid] = {
+            baseUrl: cfg.aiConfig.baseUrl,
+            model: cfg.aiConfig.model || '',
+            deployMode: cfg.aiConfig.deployMode === 'local' ? 'local' : 'api',
+          };
+        }
+        hydratedAiConfig = {
+          ...cfg.aiConfig,
+          savedEndpointsByPreset: endpointsMap,
+        };
         try {
-          localStorage.setItem('carbene_ai_preset_id', cfg.aiConfig.presetId || 'gemini');
+          localStorage.setItem('carbene_ai_preset_id', pid);
           localStorage.setItem('carbene_ai_deploy_mode', cfg.aiConfig.deployMode || 'api');
           localStorage.setItem('carbene_ai_url', cfg.aiConfig.baseUrl || '');
           localStorage.setItem('carbene_ai_model', cfg.aiConfig.model || '');
@@ -1048,6 +1225,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
               JSON.stringify(cfg.aiConfig.savedModelsByPreset)
             );
           }
+          localStorage.setItem('carbene_ai_saved_endpoints', JSON.stringify(endpointsMap));
         } catch {
           // ignore storage errors
         }
@@ -1060,7 +1238,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         reactionModelEnabled: Boolean(cfg.reactionModelEnabled),
         reactionModelDir: cfg.reactionModelDir ?? '',
         pythonCustomPath: cfg.pythonCustomPath ?? '',
-        aiConfig: cfg.aiConfig ?? get().aiConfig,
+        aiConfig: hydratedAiConfig ?? get().aiConfig,
       });
     } catch {
       // ignore malformed config

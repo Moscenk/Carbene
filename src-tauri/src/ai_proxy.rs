@@ -16,6 +16,8 @@ pub struct AiStreamRequest {
     pub api_key: String,
     pub model: String,
     pub messages: Vec<AiMessage>,
+    #[serde(default)]
+    pub tools: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -23,6 +25,7 @@ pub struct AiStreamRequest {
 struct AiStreamEvent {
     request_id: String,
     delta: Option<String>,
+    tool_call_delta: Option<serde_json::Value>,
     done: bool,
     error: Option<String>,
 }
@@ -31,23 +34,49 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
     let url = format!("{}/chat/completions", req.base_url.trim_end_matches('/'));
     let client = reqwest::Client::new();
 
-    let resp = client
+    let mut body = serde_json::json!({
+        "model": req.model,
+        "messages": req.messages,
+        "stream": true,
+        "temperature": 0.3
+    });
+    if let Some(tools) = &req.tools {
+        body["tools"] = tools.clone();
+        body["tool_choice"] = serde_json::json!("auto");
+    }
+
+    let mut resp = client
         .post(&url)
         .bearer_auth(req.api_key.trim())
-        .json(&serde_json::json!({
-            "model": req.model,
-            "messages": req.messages,
-            "stream": true,
-            "temperature": 0.3
-        }))
+        .json(&body)
         .send()
         .await
         .map_err(|e| format!("请求 AI 接口失败: {e}"))?;
 
+    // 部分轻量级兼容端不支持 OpenAI tools 参数时返回 400/422，自动降级为纯文本对话并保留 ```carbene-tool 协议
+    if req.tools.is_some()
+        && (resp.status() == reqwest::StatusCode::BAD_REQUEST
+            || resp.status() == reqwest::StatusCode::UNPROCESSABLE_ENTITY)
+    {
+        let fallback_body = serde_json::json!({
+            "model": req.model,
+            "messages": req.messages,
+            "stream": true,
+            "temperature": 0.3
+        });
+        resp = client
+            .post(&url)
+            .bearer_auth(req.api_key.trim())
+            .json(&fallback_body)
+            .send()
+            .await
+            .map_err(|e| format!("请求 AI 接口失败: {e}"))?;
+    }
+
     if !resp.status().is_success() {
         let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        return Err(format!("AI 接口返回 {status}: {body}"));
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(format!("AI 接口返回 {status}: {err_body}"));
     }
 
     let mut stream = resp.bytes_stream();
@@ -70,6 +99,7 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
                     AiStreamEvent {
                         request_id: req.request_id.clone(),
                         delta: None,
+                        tool_call_delta: None,
                         done: true,
                         error: None,
                     },
@@ -77,12 +107,16 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
                 return Ok(());
             }
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(data) {
-                if let Some(delta) = val["choices"][0]["delta"]["content"].as_str() {
+                let delta_obj = &val["choices"][0]["delta"];
+                let text_delta = delta_obj["content"].as_str().map(|s| s.to_string());
+                let tc_delta = delta_obj.get("tool_calls").filter(|v| v.is_array()).cloned();
+                if text_delta.is_some() || tc_delta.is_some() {
                     let _ = app.emit(
                         "ai-chat-stream",
                         AiStreamEvent {
                             request_id: req.request_id.clone(),
-                            delta: Some(delta.to_string()),
+                            delta: text_delta,
+                            tool_call_delta: tc_delta,
                             done: false,
                             error: None,
                         },
@@ -97,6 +131,7 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
         AiStreamEvent {
             request_id: req.request_id,
             delta: None,
+            tool_call_delta: None,
             done: true,
             error: None,
         },

@@ -79,7 +79,21 @@ export const Editor2DCanvas: React.FC = () => {
   const redo = useWorkspaceStore((s) => s.redo);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
-  const graph = activeNode.graph;
+  const graph = activeNode?.graph ?? {
+    id: 'empty',
+    revision: 0,
+    atoms: [],
+    bonds: [],
+    overlays: {
+      partial_charges: [],
+      charge_source: 'GasteigerL1' as const,
+      fukui_nucleophilic: null,
+      fukui_electrophilic: null,
+      hbd_atoms: [],
+      hba_atoms: [],
+      diagnostics: [],
+    },
+  };
 
   const [hoveredAtomId, setHoveredAtomId] = useState<number | null>(null);
   const [hoveredBondId, setHoveredBondId] = useState<number | null>(null);
@@ -407,6 +421,8 @@ export const Editor2DCanvas: React.FC = () => {
       }
     }
   };
+
+  if (!activeNode) return null;
 
   return (
     <div className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col">

@@ -8,6 +8,8 @@ import {
   Edit3,
   Flame,
   FlaskConical,
+  FolderOpen,
+  GraduationCap,
   Link2,
   Maximize2,
   Plus,
@@ -19,6 +21,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import {
   analyzeReactionEdge,
@@ -90,6 +93,9 @@ export const InfiniteCanvas: React.FC = () => {
   const openNodeEditor = useWorkspaceStore((s) => s.openNodeEditor);
   const moveNode = useWorkspaceStore((s) => s.moveNode);
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
+  const loadTeachingCanvas = useWorkspaceStore((s) => s.loadTeachingCanvas);
+  const importRawFile = useWorkspaceStore((s) => s.importRawFile);
+  const importGraphAsNewNode = useWorkspaceStore((s) => s.importGraphAsNewNode);
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
   const connectNodesWithReaction = useWorkspaceStore((s) => s.connectNodesWithReaction);
   const spawnReactionStepFromNode = useWorkspaceStore((s) => s.spawnReactionStepFromNode);
@@ -193,6 +199,25 @@ export const InfiniteCanvas: React.FC = () => {
   const handlePointerUp = () => {
     panDragRef.current = null;
     nodeDragRef.current = null;
+  };
+
+  const handleQuickOpenFile = async () => {
+    const opened = await openChemFile();
+    if (!opened) return;
+    if (opened.smartGraphJson) {
+      try {
+        const parsed = JSON.parse(opened.smartGraphJson);
+        await importGraphAsNewNode(
+          opened.fileName.replace(/\.[^.]+$/, ''),
+          parsed,
+          'Smart-PNG'
+        );
+        return;
+      } catch {
+        // fall through
+      }
+    }
+    await importRawFile(opened.fileName, opened.extension, opened.textContent);
   };
 
   return (
@@ -458,6 +483,84 @@ export const InfiniteCanvas: React.FC = () => {
           );
         })}
       </div>
+
+      {/* 空白画布欢迎引导卡片（仅在画布无任何分子节点时居中呈现） */}
+      {doc.nodes.length === 0 && (
+        <div
+          className="absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none"
+        >
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="pointer-events-auto w-full max-w-lg rounded-2xl bg-slate-900/95 border border-slate-800 shadow-2xl p-6 space-y-5 backdrop-blur-md"
+          >
+            <div className="space-y-1.5 text-center">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-[11px] font-medium text-sky-300">
+                <Sparkles className="w-3 h-3" />
+                空白化学工作画布
+              </div>
+              <h2 className="text-base font-semibold text-slate-100">
+                从空白画布开始你的结构绘制或合成设计
+              </h2>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                可直接新建分子进入 2D 编辑器、在顶部查库栏输入分子名 / SMILES / 多肽序列，或拖入本地 <span className="font-mono">.chemdoc / .mol / .sdf / Smart-PNG</span> 文件。
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => addBlankNode()}
+                className="flex items-center gap-3 p-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-left transition-colors"
+              >
+                <div className="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-500/30 flex items-center justify-center shrink-0">
+                  <Plus className="w-4 h-4 text-sky-300" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-100">新建分子并绘制</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">进入 2D 骨架与弯箭头编辑器</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleQuickOpenFile()}
+                className="flex items-center gap-3 p-3 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-left transition-colors"
+              >
+                <div className="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+                  <FolderOpen className="w-4 h-4 text-amber-300" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-100">打开本地化学文件</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5">.chemdoc / .mol / .sdf / Smart-PNG</div>
+                </div>
+              </button>
+            </div>
+
+            <div className="pt-1 border-t border-slate-800/80">
+              <button
+                type="button"
+                onClick={loadTeachingCanvas}
+                className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-left transition-colors group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center shrink-0">
+                    <GraduationCap className="w-4 h-4 text-emerald-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-emerald-200">
+                      加载专门教学示范画布
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                      1-溴丁烷 → 1-丁烯（E2 消除）→ 1,2-环氧丁烷（mCPBA 环氧化）· 体验机理查表与收率级联
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="w-4 h-4 text-emerald-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 右下角画布悬浮控件 */}
       <div

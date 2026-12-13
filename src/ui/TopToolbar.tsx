@@ -70,6 +70,17 @@ export const TopToolbar: React.FC = () => {
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const batchCount = useWorkspaceStore((s) => s.batchRows.length);
+  const aiConfig = useWorkspaceStore((s) => s.aiConfig);
+
+  const isAiModelActive = Boolean(
+    aiConfig &&
+      !aiConfig.useLocalOnly &&
+      aiConfig.baseUrl?.trim() &&
+      aiConfig.model?.trim() &&
+      (aiConfig.apiKey?.trim() ||
+        aiConfig.deployMode === 'local' ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(aiConfig.baseUrl.trim()))
+  );
 
   const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
   const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
@@ -422,10 +433,20 @@ export const TopToolbar: React.FC = () => {
               ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
               : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
           }`}
-          title="展开/折叠确定性查库与 AI 化学副驾驶"
+          title={
+            isAiModelActive
+              ? `AI 副驾驶已启用：${aiConfig?.model}（点击展开）`
+              : '展开/折叠确定性查库与 AI 化学副驾驶'
+          }
         >
           <Sparkles className="w-3.5 h-3.5" />
           AI/查库
+          {isAiModelActive && (
+            <span
+              className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+              aria-label="模型已启用"
+            />
+          )}
         </button>
 
         <button

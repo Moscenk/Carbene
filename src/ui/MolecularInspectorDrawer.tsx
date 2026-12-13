@@ -314,6 +314,15 @@ export const MolecularInspectorDrawer: React.FC = () => {
       {inspectorTab === '3d' && <Mol3DViewer embedded />}
 
       {/* Tab 2: Spectroscopy (HOSE + Diastereotopic NMR & IR + 2D Peak↔Atom Highlight) */}
+      {inspectorTab === 'spec' && !spec && (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-xs text-slate-400 space-y-2">
+          <Waves className="w-7 h-7 text-slate-600" />
+          <div className="font-medium text-slate-300">尚未选中分子节点</div>
+          <div className="text-[11px] text-slate-500">
+            请先在画布新建/导入分子，或加载教学示范画布后查看 ¹H / ¹³C NMR 与 IR 波谱联动。
+          </div>
+        </div>
+      )}
       {inspectorTab === 'spec' && spec && (
         <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
           <div className="flex items-center justify-between gap-1.5 flex-wrap">
@@ -562,6 +571,15 @@ export const MolecularInspectorDrawer: React.FC = () => {
       )}
 
       {/* Tab 3: CIP Stereochemistry, Offline IUPAC, PhysChem Descriptors, HMO/FMO, Hybridization */}
+      {inspectorTab === 'quantum' && !activeNode && (
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-xs text-slate-400 space-y-2">
+          <Orbit className="w-7 h-7 text-slate-600" />
+          <div className="font-medium text-slate-300">尚未选中分子节点</div>
+          <div className="text-[11px] text-slate-500">
+            请先新建或导入分子后查看 CIP 立体构型、物化描述符与 Hückel 前线轨道。
+          </div>
+        </div>
+      )}
       {inspectorTab === 'quantum' && activeNode && (
         <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
           {/* CIP Stereochemistry Card */}

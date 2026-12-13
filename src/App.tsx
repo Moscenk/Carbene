@@ -171,9 +171,14 @@ export const App: React.FC = () => {
       {/* 底部精简状态栏 */}
       <footer className="h-7 shrink-0 bg-slate-900 border-t border-slate-800 px-3 flex items-center justify-between text-[11px] text-slate-400">
         <div className="flex items-center gap-3 min-w-0 truncate">
-          <span className="text-slate-200 font-medium truncate max-w-[200px]">
-            {activeNode?.title ?? '未选中节点'}
+          <span className="text-slate-200 font-medium truncate max-w-[220px]">
+            {activeNode?.title ?? '空白画布'}
           </span>
+          {!summary && (
+            <span className="text-slate-500 hidden sm:inline">
+              新建分子、搜索导入结构，或加载教学示范画布
+            </span>
+          )}
           {summary && (
             <>
               <span className="font-mono text-sky-300">{summary.formula}</span>
