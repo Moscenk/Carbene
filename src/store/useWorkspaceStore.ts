@@ -1,9 +1,20 @@
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import {
+  buildReactionTrajectory,
   patchSdfWithCoords3D,
   sdfToAllAtomXyz,
   type ReactionTrajectory,
 } from '../viewer3d/trajectoryBuilder';
+import {
+  applyAutoLayoutToNodes,
+  computeReactionCanvasLayout,
+  type AutoLayoutResult,
+} from '../canvas/canvasAutoLayout';
+import {
+  buildPresetGraph,
+  deduceUniverseSandboxReaction,
+  QUICK_SUBSTANCE_PRESETS,
+} from '../kernel/universalReactionSandbox';
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
 export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 import { create } from 'zustand';
@@ -42,9 +53,11 @@ import type {
   BondStereo,
   CanvasDocument,
   CanvasNode,
+  CanvasNodeKind,
   ChemGraph,
   CurvedArrowOp,
   EngineCapabilities,
+  ReactionEdge,
   SdfBatchRow,
 } from '../kernel/types';
 import { lookupStructureByName } from '../services/lookupService';
@@ -162,8 +175,308 @@ function makeTeachingGraph(
 }
 
 /**
- * 专门的教学示范合成路线：1-溴丁烷 —(t-BuOK, Δ / E2)→ 1-丁烯 —(mCPBA, CH₂Cl₂ / 环氧化)→ 1,2-环氧丁烷
- * 每一步底物、试剂与产物均严格符合真实有机化学，且与反应箭头「机理 ▾」查表及底部收率级联完全联动。
+ * Carbene 品牌旗舰教学关卡：单线态二氯卡宾 (:CCl₂) vs 三线态亚甲基 (:CH₂ · Logo 133.7°) 自由基环丙烷化对比
+ *
+ * 完整检验多反应物「+」显式展示、中间体方括号 [⋯]、2e 弯箭头与 1e 单电子鱼钩、以及分层自动排版：
+ * - 路线 A（上方 · 单线态 2e 极性协同）：CHCl₃ + HO⁻ ⇌ [Cl₃C⁻] → :CCl₂ + 顺-2-丁烯 → 顺-1,1-二氯-2,3-二甲基环丙烷（立体保持）
+ * - 路线 B（下方 · 三线态 1e 自由基 Skell 对比）：:CH₂ (↑↑) + 顺-2-丁烯 → [1,3-双自由基 ↑↑] → 顺式 + 反式-1,2-二甲基环丙烷（构型混杂）
+ */
+function buildCarbeneTeachingRouteDoc(): CanvasDocument {
+  const byPreset = (id: string) => QUICK_SUBSTANCE_PRESETS.find((p) => p.id === id)!;
+  const pChcl3 = byPreset('org_chcl3');
+  const pOh = byPreset('inorg_oh');
+  const pCcl2 = byPreset('carbene_ccl2');
+  const pButene = byPreset('org_cis_2_butene');
+  const pCh2 = byPreset('carbene_ch2_triplet');
+
+  const nChcl3: CanvasNode = {
+    id: 'carb-chcl3',
+    title: '氯仿 (CHCl₃)',
+    x: 0,
+    y: 0,
+    graph: buildPresetGraph('carb-chcl3', pChcl3.atoms, pChcl3.bonds, false),
+    notes: '三个氯的吸电子效应使 α-H 显酸性，可被强碱 HO⁻ 夺取引发 α-消除',
+  };
+  const nOh: CanvasNode = {
+    id: 'carb-oh',
+    title: '氢氧根 (HO⁻)',
+    x: 0,
+    y: 0,
+    kind: 'reagent',
+    graph: buildPresetGraph('carb-oh', pOh.atoms, pOh.bonds, true),
+    notes: '显式共反应物：用孤对电子夺取氯仿 α-H',
+  };
+  const nCl3c: CanvasNode = {
+    id: 'carb-cl3c',
+    title: '三氯甲基负离子 (Cl₃C⁻)',
+    x: 0,
+    y: 0,
+    kind: 'intermediate',
+    spin_label: '碳负离子中间体',
+    graph: buildPresetGraph(
+      'carb-cl3c',
+      [
+        { id: 1, z: 6, x: 260, y: 190, formal_charge: -1, implicit_h: 0, lone_pairs: 1 },
+        { id: 2, z: 17, x: 260, y: 122, implicit_h: 0, lone_pairs: 3 },
+        { id: 3, z: 17, x: 202, y: 224, implicit_h: 0, lone_pairs: 3 },
+        { id: 4, z: 17, x: 318, y: 224, implicit_h: 0, lone_pairs: 3 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+        { id: 3, from: 1, to: 4, order: 1 },
+      ],
+      true
+    ),
+    notes: 'α-消除前体：失去 Cl⁻ 生成二价 6 电子卡宾 :CCl₂',
+  };
+  const nCcl2: CanvasNode = {
+    id: 'carb-ccl2',
+    title: '单线态二氯卡宾 (:CCl₂)',
+    x: 0,
+    y: 0,
+    spin_label: '单线态 ↑↓',
+    graph: buildPresetGraph('carb-ccl2', pCcl2.atoms, pCcl2.bonds, true),
+    notes: 'sp² 孤对电子 + 空 2p 轨道，与烯烃发生 2e 一步协同环丙烷化',
+  };
+  const nButeneA: CanvasNode = {
+    id: 'carb-butene-a',
+    title: '顺-2-丁烯 (立体探针)',
+    x: 0,
+    y: 0,
+    graph: buildPresetGraph('carb-butene-a', pButene.atoms, pButene.bonds, false),
+    notes: 'Skell 立体化学探针：检验环丙烷化是否保持顺式构型',
+  };
+  const nCisCcl2Prod: CanvasNode = {
+    id: 'carb-prod-cis-ccl2',
+    title: '顺-1,1-二氯-2,3-二甲基环丙烷',
+    x: 0,
+    y: 0,
+    spin_label: '100% 顺式保持',
+    graph: buildPresetGraph(
+      'carb-prod-cis-ccl2',
+      [
+        { id: 1, z: 6, x: 260, y: 138 },
+        { id: 2, z: 6, x: 222, y: 204 },
+        { id: 3, z: 6, x: 298, y: 204 },
+        { id: 4, z: 17, x: 214, y: 86 },
+        { id: 5, z: 17, x: 306, y: 86 },
+        { id: 6, z: 6, x: 158, y: 232 },
+        { id: 7, z: 6, x: 362, y: 232 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+        { id: 3, from: 2, to: 3, order: 1 },
+        { id: 4, from: 1, to: 4, order: 1 },
+        { id: 5, from: 1, to: 5, order: 1 },
+        { id: 6, from: 2, to: 6, order: 1, stereo: 'Wedge' },
+        { id: 7, from: 3, to: 7, order: 1, stereo: 'Wedge' },
+      ]
+    ),
+    notes: '单线态卡宾一步协同加成，原始 (Z)-顺式构型 100% 保持',
+  };
+
+  // === 路线 B：三线态卡宾 :CH2（Logo 133.7°）+ 顺-2-丁烯 -> [1,3-双自由基] -> 顺 + 反混合产物 ===
+  const nCh2Triplet: CanvasNode = {
+    id: 'carb-ch2-triplet',
+    title: '三线态卡宾 (:CH₂)',
+    x: 0,
+    y: 0,
+    spin_label: '三线态 ↑↑ · 133.7°',
+    graph: buildPresetGraph('carb-ch2-triplet', pCh2.atoms, pCh2.bonds, true),
+    notes: '软件 Logo 本体！两个平行自旋未成对电子只能通过 1e 鱼钩分步反应',
+  };
+  const nButeneB: CanvasNode = {
+    id: 'carb-butene-b',
+    title: '顺-2-丁烯 (自由基对照)',
+    x: 0,
+    y: 0,
+    graph: buildPresetGraph('carb-butene-b', pButene.atoms, pButene.bonds, false),
+    notes: '与上方单线态路线采用完全相同的顺式烯烃底物对照',
+  };
+  const nDiradical: CanvasNode = {
+    id: 'carb-diradical',
+    title: '1,3-双自由基中间体',
+    x: 0,
+    y: 0,
+    kind: 'intermediate',
+    spin_label: '双自由基 ↑↑ → ↑↓',
+    graph: buildPresetGraph(
+      'carb-diradical',
+      [
+        { id: 1, z: 6, x: 224, y: 122, implicit_h: 2, radical_electrons: 1 },
+        { id: 2, z: 6, x: 224, y: 194, implicit_h: 1 },
+        { id: 3, z: 6, x: 296, y: 194, implicit_h: 1, radical_electrons: 1 },
+        { id: 4, z: 6, x: 160, y: 224, implicit_h: 3 },
+        { id: 5, z: 6, x: 360, y: 166, implicit_h: 3 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 2, to: 4, order: 1, stereo: 'Wedge' },
+        { id: 4, from: 3, to: 5, order: 1, stereo: 'Dash' },
+      ],
+      true
+    ),
+    notes: 'C2–C3 变为单键可快速旋转（速率大于自旋翻转 ISC），导致立体构型混杂',
+  };
+  const nCisProd: CanvasNode = {
+    id: 'carb-prod-cis',
+    title: '顺-1,2-二甲基环丙烷',
+    x: 0,
+    y: 0,
+    spin_label: '顺式异构体',
+    graph: buildPresetGraph(
+      'carb-prod-cis',
+      [
+        { id: 1, z: 6, x: 260, y: 136 },
+        { id: 2, z: 6, x: 222, y: 202 },
+        { id: 3, z: 6, x: 298, y: 202 },
+        { id: 4, z: 6, x: 158, y: 230 },
+        { id: 5, z: 6, x: 362, y: 230 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+        { id: 3, from: 2, to: 3, order: 1 },
+        { id: 4, from: 2, to: 4, order: 1, stereo: 'Wedge' },
+        { id: 5, from: 3, to: 5, order: 1, stereo: 'Wedge' },
+      ]
+    ),
+    notes: '三线态自由基关环产物之一（顺式）',
+  };
+  const nTransProd: CanvasNode = {
+    id: 'carb-prod-trans',
+    title: '反-1,2-二甲基环丙烷',
+    x: 0,
+    y: 0,
+    spin_label: '反式异构体（键旋转产物）',
+    graph: buildPresetGraph(
+      'carb-prod-trans',
+      [
+        { id: 1, z: 6, x: 260, y: 136 },
+        { id: 2, z: 6, x: 222, y: 202 },
+        { id: 3, z: 6, x: 298, y: 202 },
+        { id: 4, z: 6, x: 158, y: 230 },
+        { id: 5, z: 6, x: 362, y: 230 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+        { id: 3, from: 2, to: 3, order: 1 },
+        { id: 4, from: 2, to: 4, order: 1, stereo: 'Wedge' },
+        { id: 5, from: 3, to: 5, order: 1, stereo: 'Dash' },
+      ]
+    ),
+    notes: '双自由基单键旋转后关环生成反式产物，直接印证 Skell 假说',
+  };
+
+  const raw: CanvasDocument = {
+    id: 'carbene-signature-route',
+    title: 'Carbene 旗舰教学关：单线态 :CCl₂ vs 三线态 :CH₂ 自由基环丙烷化',
+    nodes: [
+      nChcl3,
+      nOh,
+      nCl3c,
+      nCcl2,
+      nButeneA,
+      nCisCcl2Prod,
+      nCh2Triplet,
+      nButeneB,
+      nDiradical,
+      nCisProd,
+      nTransProd,
+    ],
+    edges: [
+      {
+        id: 'carb-e1',
+        reactants: [
+          { node_id: 'carb-chcl3', coeff: 1, equiv: 1, mass_g: 11.94, moles_mmol: 0, is_limiting: true },
+          { node_id: 'carb-oh', coeff: 1, equiv: 1.2, mass_g: null, moles_mmol: 0, is_limiting: false },
+        ],
+        products: [
+          { node_id: 'carb-cl3c', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+        ],
+        yield_percent: 95,
+        reagents_text: '质子转移 (−H₂O)',
+        step_label: '夺取 α-H',
+        arrow_kind: 'equilibrium',
+        mechanism_atlas_id: 'carbene_ccl2_generation',
+        mechanism_arrows: [],
+      },
+      {
+        id: 'carb-e2',
+        reactants: [
+          { node_id: 'carb-cl3c', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true },
+        ],
+        products: [
+          { node_id: 'carb-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+        ],
+        yield_percent: 90,
+        reagents_text: 'α-消除 (−Cl⁻)',
+        step_label: '生成单线态卡宾',
+        arrow_kind: 'forward',
+        mechanism_atlas_id: 'carbene_ccl2_generation',
+        mechanism_arrows: [],
+      },
+      {
+        id: 'carb-e3',
+        reactants: [
+          { node_id: 'carb-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true },
+          { node_id: 'carb-butene-a', coeff: 1, equiv: 1.1, mass_g: null, moles_mmol: 0, is_limiting: false },
+        ],
+        products: [
+          { node_id: 'carb-prod-cis-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+        ],
+        yield_percent: 92,
+        reagents_text: '2e 协同环加成',
+        step_label: '单线态立体保持',
+        arrow_kind: 'forward',
+        mechanism_atlas_id: 'carbene_singlet_cyclopropanation',
+        mechanism_arrows: [],
+      },
+      {
+        id: 'carb-e4',
+        reactants: [
+          { node_id: 'carb-ch2-triplet', coeff: 1, equiv: 1, mass_g: 1.4, moles_mmol: 0, is_limiting: true },
+          { node_id: 'carb-butene-b', coeff: 1, equiv: 1.1, mass_g: null, moles_mmol: 0, is_limiting: false },
+        ],
+        products: [
+          { node_id: 'carb-diradical', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+        ],
+        yield_percent: 95,
+        reagents_text: '1e 鱼钩自由基加合',
+        step_label: '三线态分步进攻',
+        arrow_kind: 'forward',
+        mechanism_atlas_id: 'carbene_triplet_skell',
+        mechanism_arrows: [],
+      },
+      {
+        id: 'carb-e5',
+        reactants: [
+          { node_id: 'carb-diradical', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true },
+        ],
+        products: [
+          { node_id: 'carb-prod-cis', coeff: 0.5, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          { node_id: 'carb-prod-trans', coeff: 0.5, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+        ],
+        yield_percent: 85,
+        reagents_text: '键旋转 + 自旋翻转 (ISC)',
+        step_label: '顺/反构型混杂',
+        arrow_kind: 'forward',
+        mechanism_atlas_id: 'carbene_triplet_skell',
+        mechanism_arrows: [],
+      },
+    ],
+  };
+
+  raw.nodes = applyAutoLayoutToNodes(raw);
+  return recomputeStoichDagLocal(raw);
+}
+
+/**
+ * 经典教学示范合成路线（保留备用）：1-溴丁烷 —(t-BuOK, Δ / E2)→ 1-丁烯 —(mCPBA / 环氧化)→ 1,2-环氧丁烷
  */
 function buildTeachingRouteDoc(): CanvasDocument {
   const bromobutane = makeTeachingGraph(
@@ -391,7 +704,24 @@ export interface WorkspaceState {
   closeNodeEditor: () => void;
   moveNode: (nodeId: string, x: number, y: number) => void;
   addBlankNode: (x?: number, y?: number, title?: string) => void;
-  loadTeachingCanvas: () => void;
+  addPresetSubstanceNode: (opts: {
+    title: string;
+    graph: ChemGraph;
+    kind?: CanvasNodeKind;
+    spinLabel?: string;
+    notes?: string;
+  }) => Promise<void>;
+  loadTeachingCanvas: (variant?: 'carbene' | 'alkene') => void;
+  autoLayoutCanvas: () => AutoLayoutResult;
+  addReactantToEdge: (edgeId: string, nodeId: string) => Promise<void>;
+  deduceSandboxReactionOnCanvas: (nodeIds: string[]) => Promise<{
+    matched: boolean;
+    title: string;
+    summary: string;
+    atlasId?: string;
+    safetyWarning?: string;
+  }>;
+  playEdge3DTrajectory: (edgeId: string) => Promise<void>;
   clearCanvas: () => void;
   deleteNode: (nodeId: string) => Promise<void>;
   connectNodesWithReaction: (fromNodeId: string, toNodeId: string) => Promise<void>;
@@ -649,8 +979,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }));
   },
 
-  loadTeachingCanvas: () => {
-    const teachingDoc = buildTeachingRouteDoc();
+  addPresetSubstanceNode: async (opts) => {
+    const { doc } = get();
+    const id = `node-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const newNode: CanvasNode = {
+      id,
+      title: opts.title,
+      x: 80 + (doc.nodes.length % 4) * 330,
+      y: 70 + Math.floor(doc.nodes.length / 4) * 300,
+      graph: { ...opts.graph, id },
+      notes: opts.notes || '',
+      kind: opts.kind,
+      spin_label: opts.spinLabel,
+    };
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
+      activeNodeId: id,
+      statusMessage: `已添加物质「${opts.title}」（${computeSummary(newNode.graph).formula}）`,
+    }));
+    void get().refreshActive3D();
+  },
+
+  loadTeachingCanvas: (variant = 'carbene') => {
+    const teachingDoc =
+      variant === 'alkene' ? buildTeachingRouteDoc() : buildCarbeneTeachingRouteDoc();
     set((s) => ({
       undoStack: s.doc.nodes.length > 0 ? [...s.undoStack.slice(-29), s.doc] : s.undoStack,
       redoStack: [],
@@ -660,9 +1014,209 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       draftArrows: [],
       mechanismError: null,
       highlightedAtomIds: [],
-      statusMessage: '已加载教学示范画布：1-溴丁烷 → 1-丁烯 → 1,2-环氧丁烷（可点击箭头「机理 ▾」或双击进入 2D 编辑）',
+      statusMessage:
+        variant === 'alkene'
+          ? '已加载示例路线：1-溴丁烷 → 1-丁烯 → 1,2-环氧丁烷'
+          : '已加载 Carbene 旗舰教学关：单线态 :CCl₂（2e 协同）vs 三线态 :CH₂（1e 自由基 Skell 对照），点击箭头「机理 ▾」查看分步图谱',
     }));
     void get().refreshActive3D();
+  },
+
+  autoLayoutCanvas: () => {
+    const { doc } = get();
+    const layout = computeReactionCanvasLayout(doc);
+    const nextNodes = doc.nodes.map((n) => {
+      const p = layout.positions[n.id];
+      return p ? { ...n, x: p.x, y: p.y } : n;
+    });
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: { ...s.doc, nodes: nextNodes },
+      statusMessage: '已按反应步骤自动排版画布',
+    }));
+    return layout;
+  },
+
+  addReactantToEdge: async (edgeId, nodeId) => {
+    const { doc } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return;
+    if (edge.reactants.some((r) => r.node_id === nodeId) || edge.products.some((p) => p.node_id === nodeId)) {
+      return;
+    }
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      edges: doc.edges.map((e) =>
+        e.id === edgeId
+          ? {
+              ...e,
+              reactants: [
+                ...e.reactants,
+                {
+                  node_id: nodeId,
+                  coeff: 1,
+                  equiv: 1.1,
+                  mass_g: null,
+                  moles_mmol: 0,
+                  is_limiting: false,
+                },
+              ],
+            }
+          : e
+      ),
+    };
+    nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      statusMessage: '已将所选物质作为共反应物加入该反应步，并自动重排画布',
+    }));
+  },
+
+  deduceSandboxReactionOnCanvas: async (nodeIds) => {
+    const { doc } = get();
+    const selectedNodes = nodeIds
+      .map((id) => doc.nodes.find((n) => n.id === id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    const res = deduceUniverseSandboxReaction(selectedNodes);
+    if (!res.matched || res.newNodes.length === 0) {
+      set({ statusMessage: res.safetyWarning ? `⚠️ ${res.safetyWarning}` : res.summary });
+      return {
+        matched: false,
+        title: res.title,
+        summary: res.summary,
+        atlasId: res.atlasId,
+        safetyWarning: res.safetyWarning,
+      };
+    }
+
+    const stamp = Date.now();
+    const keyToId = new Map<string, string>();
+    const createdNodes: CanvasNode[] = res.newNodes.map((bp, idx) => {
+      const id = `sb-node-${stamp}-${idx}`;
+      keyToId.set(bp.tempKey, id);
+      return {
+        id,
+        title: bp.title,
+        x: 0,
+        y: 0,
+        kind: bp.kind,
+        spin_label: bp.spinLabel,
+        notes: bp.notes,
+        graph: { ...bp.graph, id },
+      };
+    });
+
+    const resolveRef = (ref: string): string => {
+      if (ref.startsWith('existing:')) return ref.slice('existing:'.length);
+      if (ref.startsWith('new:')) return keyToId.get(ref.slice('new:'.length)) ?? '';
+      return ref;
+    };
+
+    const createdEdges: ReactionEdge[] = res.newEdges.map((eb, idx) => ({
+      id: `sb-edge-${stamp}-${idx}`,
+      reactants: eb.reactantRefs
+        .map(resolveRef)
+        .filter(Boolean)
+        .map((nid, rIdx) => ({
+          node_id: nid,
+          coeff: 1,
+          equiv: rIdx === 0 ? 1 : 1.1,
+          mass_g: rIdx === 0 ? 5.0 : null,
+          moles_mmol: 0,
+          is_limiting: rIdx === 0,
+        })),
+      products: eb.productRefs
+        .map(resolveRef)
+        .filter(Boolean)
+        .map((nid) => ({
+          node_id: nid,
+          coeff: 1,
+          equiv: 1,
+          mass_g: null,
+          moles_mmol: 0,
+          is_limiting: false,
+        })),
+      yield_percent: eb.yieldPercent,
+      reagents_text: eb.reagentsText,
+      step_label: eb.stepLabel,
+      arrow_kind: eb.arrowKind ?? 'forward',
+      mechanism_atlas_id: eb.atlasId,
+      mechanism_arrows: [],
+    }));
+
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      nodes: [...doc.nodes, ...createdNodes],
+      edges: [...doc.edges, ...createdEdges],
+    };
+    nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
+    const recomputed = await recomputeCanvasDag(nextDoc);
+
+    const lastCreatedId = createdNodes[createdNodes.length - 1]?.id ?? doc.nodes[0]?.id ?? '';
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      activeNodeId: lastCreatedId,
+      statusMessage: res.safetyWarning
+        ? `⚠️ ${res.title}：${res.safetyWarning}`
+        : `沙盒推演完成：${res.title}`,
+    }));
+    void get().refreshActive3D();
+
+    // 自动构建 3D 反应路径动画（从首个反应物到最终产物）
+    if (createdEdges.length > 0) {
+      void get().playEdge3DTrajectory(createdEdges[createdEdges.length - 1].id);
+    }
+
+    return {
+      matched: true,
+      title: res.title,
+      summary: res.summary,
+      atlasId: res.atlasId,
+      safetyWarning: res.safetyWarning,
+    };
+  },
+
+  playEdge3DTrajectory: async (edgeId) => {
+    const { doc } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return;
+    const rNode = doc.nodes.find((n) => n.id === edge.reactants[0]?.node_id);
+    const pNode = doc.nodes.find((n) => n.id === edge.products[0]?.node_id);
+    if (!rNode || !pNode || rNode.graph.atoms.length === 0 || pNode.graph.atoms.length === 0) return;
+
+    const toSdf = async (node: CanvasNode): Promise<string> => {
+      const mol2d = exportV2000Molfile(node.graph, node.title);
+      try {
+        return await molfileTo3DSdfWorker(mol2d);
+      } catch {
+        // 自由基/金属配合物超出 MMFF94s 时回退为分子坐标以保证 3D 反应路径动画可播放
+        return mol2d;
+      }
+    };
+
+    try {
+      const [rSdf, pSdf] = await Promise.all([toSdf(rNode), toSdf(pNode)]);
+      const traj = buildReactionTrajectory(rSdf, pSdf, 25);
+      if (!traj) return;
+      set({
+        activeTrajectory: {
+          title: `${rNode.title} → ${pNode.title}`,
+          trajectory: traj,
+          energyProfile: [],
+        },
+        show3DDrawer: true,
+        inspectorTab: '3d',
+        statusMessage: `已生成 3D 反应路径动画：${rNode.title} → ${pNode.title}`,
+      });
+    } catch {
+      // 忽略异常
+    }
   },
 
   clearCanvas: () => {

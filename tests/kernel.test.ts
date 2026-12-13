@@ -13,6 +13,17 @@ import {
 } from '../src/kernel/chemSanitizer';
 import { auditMoleculeBadgeCollisions } from '../src/editor2d/labelCollisionResolver';
 import { computeCageLayoutCoords } from '../src/editor2d/cageLayoutTemplates';
+import {
+  CANVAS_CARD_H,
+  CANVAS_CARD_W,
+  computeReactionCanvasLayout,
+} from '../src/canvas/canvasAutoLayout';
+import { MECHANISM_VISUAL_ATLAS } from '../src/kernel/mechanismVisualAtlas';
+import {
+  buildPresetGraph,
+  deduceUniverseSandboxReaction,
+  QUICK_SUBSTANCE_PRESETS,
+} from '../src/kernel/universalReactionSandbox';
 import { patchSdfWithCoords3D, sdfToAllAtomXyz } from '../src/viewer3d/trajectoryBuilder';
 import { splitThinkTags } from '../src/kernel/thinkTags';
 import {
@@ -829,6 +840,106 @@ check('三维笼状/桥环教材 2D 等轴测投影与全原子 SDF→XYZ 往返
     throw new Error(`Fukui heatmap colors unexpected: nuc=${nucCol}, elec=${elecCol}`);
   }
   return '6 cage projections (minDist >= 28px) + all-atom SDF<->XYZ + Fukui heatmap verified';
+});
+
+check('多反应物自动排版 + 13 套教材机理图谱 + 宇宙沙盒跨领域推演（卡宾单/三线态 + 无机配位 + 氧化还原）', () => {
+  const domains = new Set(MECHANISM_VISUAL_ATLAS.map((m) => m.domain));
+  if (!domains.has('carbene') || !domains.has('organic') || !domains.has('inorganic')) {
+    throw new Error(`Missing mechanism atlas domains: ${Array.from(domains).join(',')}`);
+  }
+  if (MECHANISM_VISUAL_ATLAS.length < 13) {
+    throw new Error(`Expected >= 13 visual mechanisms, got ${MECHANISM_VISUAL_ATLAS.length}`);
+  }
+
+  const mkNodeFromPreset = (presetId: string) => {
+    const p = QUICK_SUBSTANCE_PRESETS.find((x) => x.id === presetId)!;
+    return {
+      id: `t-${presetId}`,
+      title: p.title,
+      x: 0,
+      y: 0,
+      notes: p.notes,
+      kind: p.kind,
+      spin_label: p.spinLabel,
+      graph: buildPresetGraph(`t-${presetId}`, p.atoms, p.bonds, Boolean(p.explicitH)),
+    };
+  };
+
+  const ccl2Res = deduceUniverseSandboxReaction([mkNodeFromPreset('org_chcl3'), mkNodeFromPreset('inorg_oh')]);
+  if (!ccl2Res.matched || ccl2Res.atlasId !== 'carbene_ccl2_generation' || ccl2Res.newNodes.length < 3) {
+    throw new Error(`Carbene CCl2 sandbox deduction failed`);
+  }
+  const skellRes = deduceUniverseSandboxReaction([mkNodeFromPreset('carbene_ch2_triplet'), mkNodeFromPreset('org_cis_2_butene')]);
+  if (!skellRes.matched || skellRes.atlasId !== 'carbene_triplet_skell' || skellRes.newNodes.length < 3) {
+    throw new Error(`Triplet carbene Skell deduction failed`);
+  }
+  const lewisRes = deduceUniverseSandboxReaction([mkNodeFromPreset('inorg_bf3'), mkNodeFromPreset('inorg_nh3')]);
+  if (!lewisRes.matched || lewisRes.atlasId !== 'inorg_lewis_bf3_nh3') {
+    throw new Error(`Inorganic BF3+NH3 deduction failed`);
+  }
+  const coRes = deduceUniverseSandboxReaction([mkNodeFromPreset('coord_co_cl'), mkNodeFromPreset('inorg_h2o')]);
+  if (!coRes.matched || coRes.atlasId !== 'inorg_octahedral_d_sub' || !coRes.newNodes.some((n) => n.kind === 'intermediate')) {
+    throw new Error(`Inorganic Co octahedral D-mechanism deduction failed`);
+  }
+  const naRes = deduceUniverseSandboxReaction([mkNodeFromPreset('inorg_na'), mkNodeFromPreset('inorg_h2o')]);
+  if (!naRes.matched || !naRes.safetyWarning) {
+    throw new Error(`Na + H2O safety warning missing`);
+  }
+
+  const sampleDoc = {
+    id: 'layout-test',
+    title: 'layout-test',
+    nodes: [
+      mkNodeFromPreset('carbene_ch2_triplet'),
+      mkNodeFromPreset('org_cis_2_butene'),
+      ...skellRes.newNodes.map((bp, i) => ({
+        id: `out-${i}`,
+        title: bp.title,
+        x: 0,
+        y: 0,
+        notes: bp.notes,
+        graph: bp.graph,
+      })),
+    ],
+    edges: [
+      {
+        id: 'e1',
+        reactants: [
+          { node_id: 't-carbene_ch2_triplet', coeff: 1, equiv: 1, mass_g: 1, moles_mmol: 1, is_limiting: true },
+          { node_id: 't-org_cis_2_butene', coeff: 1, equiv: 1, mass_g: 1, moles_mmol: 1, is_limiting: false },
+        ],
+        products: [{ node_id: 'out-0', coeff: 1, equiv: 1, mass_g: 1, moles_mmol: 1, is_limiting: false }],
+        yield_percent: 95,
+        reagents_text: '1e',
+        mechanism_arrows: [],
+      },
+      {
+        id: 'e2',
+        reactants: [{ node_id: 'out-0', coeff: 1, equiv: 1, mass_g: 1, moles_mmol: 1, is_limiting: true }],
+        products: [
+          { node_id: 'out-1', coeff: 0.5, equiv: 1, mass_g: 1, moles_mmol: 1, is_limiting: false },
+          { node_id: 'out-2', coeff: 0.5, equiv: 1, mass_g: 1, moles_mmol: 1, is_limiting: false },
+        ],
+        yield_percent: 85,
+        reagents_text: 'ISC',
+        mechanism_arrows: [],
+      },
+    ],
+  };
+  const laid = computeReactionCanvasLayout(sampleDoc);
+  const posList = Object.entries(laid.positions);
+  for (let i = 0; i < posList.length; i++) {
+    for (let j = i + 1; j < posList.length; j++) {
+      const a = posList[i][1];
+      const b = posList[j][1];
+      const overlapX = a.x < b.x + CANVAS_CARD_W && a.x + CANVAS_CARD_W > b.x;
+      const overlapY = a.y < b.y + CANVAS_CARD_H && a.y + CANVAS_CARD_H > b.y;
+      if (overlapX && overlapY) {
+        throw new Error(`Auto-layout card overlap between ${posList[i][0]} and ${posList[j][0]}`);
+      }
+    }
+  }
+  return `13 textbook visual mechanisms + 5 sandbox pathways + 0-overlap hyperedge auto-layout OK`;
 });
 
 console.log('===== CARBENE v0.4.0 AUTOMATED TEST SUITE =====');

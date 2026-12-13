@@ -89,6 +89,9 @@ export interface MechanismResult {
 
 // ===== 里程碑 2：可计算无限合成画布 & 响应式当量 DAG =====
 
+export type CanvasNodeKind = 'molecule' | 'intermediate' | 'transition_state' | 'reagent';
+export type ReactionArrowKind = 'forward' | 'equilibrium' | 'resonance' | 'retrosynthesis';
+
 export interface CanvasNode {
   id: string;
   title: string;
@@ -96,6 +99,8 @@ export interface CanvasNode {
   y: number;
   graph: ChemGraph;
   notes: string;
+  kind?: CanvasNodeKind;
+  spin_label?: string;
 }
 
 export interface StoichEntry {
@@ -114,6 +119,9 @@ export interface ReactionEdge {
   yield_percent: number;
   reagents_text: string;
   mechanism_arrows: CurvedArrowOp[];
+  arrow_kind?: ReactionArrowKind;
+  mechanism_atlas_id?: string;
+  step_label?: string;
 }
 
 export interface CanvasDocument {

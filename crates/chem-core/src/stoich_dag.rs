@@ -5,6 +5,24 @@ use crate::be_matrix::CurvedArrowOp;
 use crate::descriptors::compute_summary;
 use crate::graph::ChemGraph;
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasNodeKind {
+    Molecule,
+    Intermediate,
+    TransitionState,
+    Reagent,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReactionArrowKind {
+    Forward,
+    Equilibrium,
+    Resonance,
+    Retrosynthesis,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CanvasNode {
     pub id: String,
@@ -13,6 +31,10 @@ pub struct CanvasNode {
     pub y: f64,
     pub graph: ChemGraph,
     pub notes: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<CanvasNodeKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spin_label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +55,12 @@ pub struct ReactionEdge {
     pub yield_percent: f64, // 0.0..=100.0
     pub reagents_text: String,
     pub mechanism_arrows: Vec<CurvedArrowOp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrow_kind: Option<ReactionArrowKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mechanism_atlas_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,6 +233,8 @@ mod tests {
             y: 0.0,
             graph: g,
             notes: String::new(),
+            kind: None,
+            spin_label: None,
         }
     }
 
@@ -242,6 +272,9 @@ mod tests {
                     yield_percent: 80.0, // -> 80 mmol
                     reagents_text: "Step 1".into(),
                     mechanism_arrows: vec![],
+                    arrow_kind: None,
+                    mechanism_atlas_id: None,
+                    step_label: None,
                 },
                 ReactionEdge {
                     id: "e2".into(),
@@ -264,6 +297,9 @@ mod tests {
                     yield_percent: 50.0, // -> 40 mmol
                     reagents_text: "Step 2".into(),
                     mechanism_arrows: vec![],
+                    arrow_kind: None,
+                    mechanism_atlas_id: None,
+                    step_label: None,
                 },
                 ReactionEdge {
                     id: "e3".into(),
@@ -286,6 +322,9 @@ mod tests {
                     yield_percent: 90.0, // -> 36 mmol
                     reagents_text: "Step 3".into(),
                     mechanism_arrows: vec![],
+                    arrow_kind: None,
+                    mechanism_atlas_id: None,
+                    step_label: None,
                 },
             ],
         };

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
+  CheckSquare,
   ChevronDown,
   ChevronUp,
   Edit3,
@@ -10,10 +11,13 @@ import {
   FlaskConical,
   FolderOpen,
   GraduationCap,
+  LayoutGrid,
   Link2,
   Maximize2,
+  Play,
   Plus,
   Sparkles,
+  Square,
   Sun,
   Trash2,
   X,
@@ -23,6 +27,7 @@ import {
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
+import { matchVisualMechanismForEdge } from '../kernel/mechanismVisualAtlas';
 import {
   analyzeReactionEdge,
   ensureExtendedReactionKbLoaded,
@@ -33,6 +38,8 @@ import {
 } from '../kernel/reactionKnowledgeBase';
 import type { CanvasNode } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { QuickAddSubstanceModal } from '../ui/QuickAddSubstanceModal';
+import { MechanismVisualViewer } from './MechanismVisualViewer';
 
 const CARD_W = 280;
 const CARD_H = 244;
@@ -95,8 +102,11 @@ export const InfiniteCanvas: React.FC = () => {
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const openNodeEditor = useWorkspaceStore((s) => s.openNodeEditor);
   const moveNode = useWorkspaceStore((s) => s.moveNode);
-  const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const loadTeachingCanvas = useWorkspaceStore((s) => s.loadTeachingCanvas);
+  const autoLayoutCanvas = useWorkspaceStore((s) => s.autoLayoutCanvas);
+  const addReactantToEdge = useWorkspaceStore((s) => s.addReactantToEdge);
+  const deduceSandboxReactionOnCanvas = useWorkspaceStore((s) => s.deduceSandboxReactionOnCanvas);
+  const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const importGraphAsNewNode = useWorkspaceStore((s) => s.importGraphAsNewNode);
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
@@ -115,6 +125,11 @@ export const InfiniteCanvas: React.FC = () => {
   const [kbQuery, setKbQuery] = useState('');
   const [kbCategory, setKbCategory] = useState<ReactionCategory | 'all'>('all');
   const [kbRev, setKbRev] = useState(0);
+  const [selectedSandboxIds, setSelectedSandboxIds] = useState<string[]>([]);
+  const [showQuickAddModal, setShowQuickAddModal] = useState(false);
+  const [atlasModalId, setAtlasModalId] = useState<string | null>(null);
+  const [showAtlasModal, setShowAtlasModal] = useState(false);
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     void ensureExtendedReactionKbLoaded().then(() => setKbRev((v) => v + 1));
@@ -150,6 +165,52 @@ export const InfiniteCanvas: React.FC = () => {
   const openEdgeCond: ReactionConditionsInput = openEdge
     ? edgeConditions[openEdge.id] ?? defaultCond
     : defaultCond;
+  const openEdgeVisualMech = openEdge
+    ? matchVisualMechanismForEdge(
+        openEdge.reagents_text,
+        openEdge.mechanism_atlas_id,
+        openEdge.step_label
+      )
+    : null;
+
+  const fitBoundsToViewport = (bounds: { minX: number; minY: number; maxX: number; maxY: number }) => {
+    const el = canvasHostRef.current;
+    if (!el || bounds.maxX <= bounds.minX) return;
+    const vw = el.clientWidth;
+    const vh = el.clientHeight;
+    const bw = bounds.maxX - bounds.minX + 120;
+    const bh = bounds.maxY - bounds.minY + 120;
+    const nextZoom = Math.max(0.38, Math.min(0.96, Math.min(vw / bw, vh / bh)));
+    const nextPanX = Math.round((vw - (bounds.maxX - bounds.minX) * nextZoom) / 2 - bounds.minX * nextZoom);
+    const nextPanY = Math.round((vh - (bounds.maxY - bounds.minY) * nextZoom) / 2 - bounds.minY * nextZoom);
+    setZoom(Number(nextZoom.toFixed(2)));
+    setPan({ x: nextPanX, y: nextPanY });
+  };
+
+  const handleAutoLayoutAndFit = () => {
+    const res = autoLayoutCanvas();
+    fitBoundsToViewport(res.bounds);
+  };
+
+  const toggleSandboxSelect = (nodeId: string) => {
+    setSelectedSandboxIds((prev) =>
+      prev.includes(nodeId) ? prev.filter((id) => id !== nodeId) : [...prev, nodeId]
+    );
+  };
+
+  const handleRunSandboxDeduction = async () => {
+    if (selectedSandboxIds.length < 2) return;
+    const res = await deduceSandboxReactionOnCanvas(selectedSandboxIds);
+    setSelectedSandboxIds([]);
+    window.setTimeout(() => {
+      const laid = autoLayoutCanvas();
+      fitBoundsToViewport(laid.bounds);
+    }, 30);
+    if (res.matched && res.atlasId) {
+      setAtlasModalId(res.atlasId);
+      setShowAtlasModal(true);
+    }
+  };
 
   const allKbEntries = useMemo(() => getAllReactionKbEntries(), [kbRev]);
 
@@ -237,6 +298,7 @@ export const InfiniteCanvas: React.FC = () => {
 
   return (
     <div
+      ref={canvasHostRef}
       className="relative flex-1 min-h-0 w-full h-full bg-[#080d1a] overflow-hidden cursor-grab active:cursor-grabbing"
       onWheel={handleWheel}
       onPointerDown={handleBgPointerDown}
@@ -260,7 +322,7 @@ export const InfiniteCanvas: React.FC = () => {
           transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
         }}
       >
-        {/* DAG 反应箭头连线层 */}
+        {/* 多反应物/多产物超边（A + B ⟶ C + D）反应箭头与 "+" 徽标层 */}
         <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1}>
           <defs>
             <marker
@@ -273,30 +335,139 @@ export const InfiniteCanvas: React.FC = () => {
             >
               <polygon points="0 0, 10 4, 0 8" fill="var(--cb-accent)" />
             </marker>
+            <marker
+              id="dag-arrow-active"
+              markerWidth="10"
+              markerHeight="8"
+              refX="9"
+              refY="4"
+              orient="auto"
+            >
+              <polygon points="0 0, 10 4, 0 8" fill="#f59e0b" />
+            </marker>
+            <marker
+              id="dag-arrow-rev"
+              markerWidth="10"
+              markerHeight="8"
+              refX="1"
+              refY="4"
+              orient="auto"
+            >
+              <polygon points="10 0, 0 4, 10 8" fill="var(--cb-accent)" />
+            </marker>
           </defs>
           {doc.edges.map((edge) => {
-            const rId = edge.reactants[0]?.node_id;
-            const pId = edge.products[0]?.node_id;
-            const rNode = rId ? nodeMap.get(rId) : undefined;
-            const pNode = pId ? nodeMap.get(pId) : undefined;
-            if (!rNode || !pNode) return null;
+            const rNodes = edge.reactants
+              .map((r) => nodeMap.get(r.node_id))
+              .filter((n): n is CanvasNode => Boolean(n));
+            const pNodes = edge.products
+              .map((p) => nodeMap.get(p.node_id))
+              .filter((n): n is CanvasNode => Boolean(n));
+            if (rNodes.length === 0 || pNodes.length === 0) return null;
 
-            const x1 = rNode.x + CARD_W;
-            const y1 = rNode.y + CARD_H / 2;
-            const x2 = pNode.x;
-            const y2 = pNode.y + CARD_H / 2;
-            const path = `M ${x1} ${y1} C ${x1 + 50} ${y1}, ${x2 - 50} ${y2}, ${x2 - 6} ${y2}`;
+            const sortedR = [...rNodes].sort((a, b) => a.y - b.y);
+            const sortedP = [...pNodes].sort((a, b) => a.y - b.y);
+            const rxMax = Math.max(...sortedR.map((n) => n.x + CARD_W));
+            const ryMid =
+              sortedR.reduce((s, n) => s + n.y + CARD_H / 2, 0) / sortedR.length;
+            const pxMin = Math.min(...sortedP.map((n) => n.x));
+            const pyMid =
+              sortedP.reduce((s, n) => s + n.y + CARD_H / 2, 0) / sortedP.length;
+
+            const span = Math.max(40, pxMin - rxMax);
+            const leftJuncX = sortedR.length > 1 ? rxMax + Math.min(34, span * 0.22) : rxMax;
+            const rightJuncX = sortedP.length > 1 ? pxMin - Math.min(34, span * 0.22) : pxMin - 6;
             const isEdgeOpen = openEdgeId === edge.id;
+            const strokeCol = isEdgeOpen ? '#f59e0b' : 'var(--cb-accent)';
+            const sw = isEdgeOpen ? 3.2 : 2.4;
+            const markerEnd = isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
+            const arrowKind = edge.arrow_kind ?? 'forward';
 
             return (
               <g key={edge.id}>
-                <path
-                  d={path}
-                  fill="none"
-                  stroke={isEdgeOpen ? '#f59e0b' : 'var(--cb-accent)'}
-                  strokeWidth={isEdgeOpen ? 3.2 : 2.4}
-                  markerEnd="url(#dag-arrow)"
-                />
+                {/* 多反应物汇合支线 + 同列 "+" 号 */}
+                {sortedR.length > 1 &&
+                  sortedR.map((rn) => {
+                    const x0 = rn.x + CARD_W;
+                    const y0 = rn.y + CARD_H / 2;
+                    return (
+                      <path
+                        key={`in-${rn.id}`}
+                        d={`M ${x0} ${y0} C ${x0 + 20} ${y0}, ${leftJuncX - 10} ${ryMid}, ${leftJuncX} ${ryMid}`}
+                        fill="none"
+                        stroke={strokeCol}
+                        strokeWidth={2}
+                      />
+                    );
+                  })}
+                {sortedR.length > 1 &&
+                  sortedR.slice(0, -1).map((rn, idx) => {
+                    const next = sortedR[idx + 1];
+                    const px = (rn.x + next.x) / 2 + CARD_W / 2;
+                    const py = (rn.y + CARD_H + next.y) / 2;
+                    return (
+                      <g key={`rplus-${rn.id}-${next.id}`}>
+                        <circle cx={px} cy={py} r={14} fill="var(--cb-surface)" stroke={strokeCol} strokeWidth={1.6} />
+                        <text x={px} y={py + 6} textAnchor="middle" fontSize="19" fontWeight={700} fill={strokeCol}>
+                          +
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                {/* 主反应箭头干线（支持单向 / 可逆 ⇌ / 共振 ↔ / 逆合成 ⇒） */}
+                {arrowKind === 'equilibrium' ? (
+                  <g>
+                    <line x1={leftJuncX} y1={ryMid - 4} x2={rightJuncX} y2={pyMid - 4} stroke={strokeCol} strokeWidth={2.1} markerEnd={markerEnd} />
+                    <line x1={leftJuncX + 6} y1={ryMid + 4} x2={rightJuncX - 2} y2={pyMid + 4} stroke={strokeCol} strokeWidth={2.1} markerStart="url(#dag-arrow-rev)" />
+                  </g>
+                ) : arrowKind === 'retrosynthesis' ? (
+                  <g>
+                    <line x1={leftJuncX} y1={ryMid - 3.5} x2={rightJuncX - 6} y2={pyMid - 3.5} stroke={strokeCol} strokeWidth={2} />
+                    <line x1={leftJuncX} y1={ryMid + 3.5} x2={rightJuncX - 6} y2={pyMid + 3.5} stroke={strokeCol} strokeWidth={2} />
+                    <path d={`M ${rightJuncX - 10} ${pyMid - 9} L ${rightJuncX + 2} ${pyMid} L ${rightJuncX - 10} ${pyMid + 9}`} fill="none" stroke={strokeCol} strokeWidth={2.2} />
+                  </g>
+                ) : (
+                  <path
+                    d={`M ${leftJuncX} ${ryMid} C ${leftJuncX + 36} ${ryMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
+                    fill="none"
+                    stroke={strokeCol}
+                    strokeWidth={sw}
+                    markerEnd={sortedP.length === 1 ? markerEnd : undefined}
+                    markerStart={arrowKind === 'resonance' ? 'url(#dag-arrow-rev)' : undefined}
+                  />
+                )}
+
+                {/* 多产物分叉支线 + 同列 "+" 号 */}
+                {sortedP.length > 1 &&
+                  sortedP.map((pn) => {
+                    const x1 = pn.x - 6;
+                    const y1 = pn.y + CARD_H / 2;
+                    return (
+                      <path
+                        key={`out-${pn.id}`}
+                        d={`M ${rightJuncX} ${pyMid} C ${rightJuncX + 16} ${pyMid}, ${x1 - 18} ${y1}, ${x1} ${y1}`}
+                        fill="none"
+                        stroke={strokeCol}
+                        strokeWidth={2.2}
+                        markerEnd={markerEnd}
+                      />
+                    );
+                  })}
+                {sortedP.length > 1 &&
+                  sortedP.slice(0, -1).map((pn, idx) => {
+                    const next = sortedP[idx + 1];
+                    const px = (pn.x + next.x) / 2 + CARD_W / 2;
+                    const py = (pn.y + CARD_H + next.y) / 2;
+                    return (
+                      <g key={`pplus-${pn.id}-${next.id}`}>
+                        <circle cx={px} cy={py} r={14} fill="var(--cb-surface)" stroke={strokeCol} strokeWidth={1.6} />
+                        <text x={px} y={py + 6} textAnchor="middle" fontSize="19" fontWeight={700} fill={strokeCol}>
+                          +
+                        </text>
+                      </g>
+                    );
+                  })}
               </g>
             );
           })}
@@ -304,27 +475,32 @@ export const InfiniteCanvas: React.FC = () => {
 
         {/* 交互式反应边条件与机理下拉触发条（直接内嵌在主画布反应箭头上） */}
         {doc.edges.map((edge) => {
-          const rId = edge.reactants[0]?.node_id;
-          const pId = edge.products[0]?.node_id;
-          const rNode = rId ? nodeMap.get(rId) : undefined;
-          const pNode = pId ? nodeMap.get(pId) : undefined;
-          if (!rNode || !pNode) return null;
+          const rNodes = edge.reactants
+            .map((r) => nodeMap.get(r.node_id))
+            .filter((n): n is CanvasNode => Boolean(n));
+          const pNodes = edge.products
+            .map((p) => nodeMap.get(p.node_id))
+            .filter((n): n is CanvasNode => Boolean(n));
+          if (rNodes.length === 0 || pNodes.length === 0) return null;
 
-          const x1 = rNode.x + CARD_W;
-          const y1 = rNode.y + CARD_H / 2;
-          const x2 = pNode.x;
-          const y2 = pNode.y + CARD_H / 2;
+          const x1 = Math.max(...rNodes.map((n) => n.x + CARD_W));
+          const y1 = rNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / rNodes.length;
+          const x2 = Math.min(...pNodes.map((n) => n.x));
+          const y2 = pNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / pNodes.length;
           const mx = (x1 + x2) / 2;
           const my = (y1 + y2) / 2;
           const isEdgeOpen = openEdgeId === edge.id;
+          const hasVisualAtlas = Boolean(
+            matchVisualMechanismForEdge(edge.reagents_text, edge.mechanism_atlas_id, edge.step_label)
+          );
 
           return (
             <div
               key={`edge-pill-${edge.id}`}
               style={{
-                left: mx - 68,
-                top: my - 28,
-                width: 136,
+                left: mx - 74,
+                top: my - 30,
+                width: 148,
               }}
               onPointerDown={(e) => e.stopPropagation()}
               className={`absolute rounded-lg border shadow-lg px-2 py-1 text-center transition-colors ${
@@ -335,9 +511,9 @@ export const InfiniteCanvas: React.FC = () => {
             >
               <div
                 className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate"
-                title={edge.reagents_text}
+                title={edge.reagents_text || edge.step_label}
               >
-                {edge.reagents_text || '点击设置条件'}
+                {edge.reagents_text || edge.step_label || '点击设置条件'}
               </div>
               <div className="mt-0.5 flex items-center justify-between gap-1 whitespace-nowrap text-[calc(0.625rem*var(--cb-text-scale))]">
                 <span className="font-mono text-sky-300 shrink-0">{edge.yield_percent}%</span>
@@ -350,12 +526,14 @@ export const InfiniteCanvas: React.FC = () => {
                   className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isEdgeOpen
                       ? 'bg-amber-500 text-slate-950'
-                      : 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300'
+                      : hasVisualAtlas
+                        ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300'
+                        : 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300'
                   }`}
-                  title="展开该反应步的条件沙盒、机理查表与真实产物推演"
+                  title="查看分步机理图谱、条件与 3D 反应动画"
                 >
                   <FlaskConical className="w-2.5 h-2.5" />
-                  机理
+                  {hasVisualAtlas ? '图谱' : '机理'}
                   <ChevronDown className="w-2.5 h-2.5" />
                 </button>
               </div>
@@ -363,9 +541,12 @@ export const InfiniteCanvas: React.FC = () => {
           );
         })}
 
-        {/* 分子卡片节点层 */}
+        {/* 分子卡片节点层（支持中间体方括号 [⋯]、过渡态 [⋯]‡、自旋标签与沙盒多选） */}
         {doc.nodes.map((node) => {
           const isSelected = node.id === activeNodeId;
+          const isSandboxPicked = selectedSandboxIds.includes(node.id);
+          const isIntermediate = node.kind === 'intermediate';
+          const isTs = node.kind === 'transition_state';
           const summary = computeSummary(node.graph);
           const isConnectSource = connectFromId === node.id;
 
@@ -380,6 +561,10 @@ export const InfiniteCanvas: React.FC = () => {
               }}
               onPointerDown={(e) => {
                 e.stopPropagation();
+                if (e.shiftKey) {
+                  toggleSandboxSelect(node.id);
+                  return;
+                }
                 if (connectFromId && connectFromId !== node.id) {
                   void connectNodesWithReaction(connectFromId, node.id);
                   setConnectFromId(null);
@@ -399,18 +584,37 @@ export const InfiniteCanvas: React.FC = () => {
                 openNodeEditor(node.id);
               }}
               className={`absolute rounded-xl bg-slate-900/95 border shadow-xl flex flex-col overflow-hidden cursor-default transition-shadow ${
-                isConnectSource
-                  ? 'border-amber-400 ring-2 ring-amber-400/40'
-                  : isSelected
-                    ? 'border-sky-400 ring-2 ring-sky-500/30'
-                    : 'border-slate-800 hover:border-slate-600'
+                isSandboxPicked
+                  ? 'border-emerald-400 ring-2 ring-emerald-400/50'
+                  : isConnectSource
+                    ? 'border-amber-400 ring-2 ring-amber-400/40'
+                    : isSelected
+                      ? 'border-sky-400 ring-2 ring-sky-500/30'
+                      : isIntermediate || isTs
+                        ? 'border-amber-500/50 border-dashed hover:border-amber-400'
+                        : 'border-slate-800 hover:border-slate-600'
               }`}
             >
               {/* 卡片头 */}
-              <div className="h-8 px-2.5 border-b border-slate-800 flex items-center justify-between gap-1 bg-slate-950/80 shrink-0">
-                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate">
-                  {node.title}
-                </span>
+              <div className="h-8 px-2 border-b border-slate-800 flex items-center justify-between gap-1 bg-slate-950/80 shrink-0">
+                <div className="min-w-0 flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="选中加入沙盒混合推演（也可用 Shift+点击多选）"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSandboxSelect(node.id);
+                    }}
+                    className={`p-0.5 rounded shrink-0 ${
+                      isSandboxPicked ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
+                    }`}
+                  >
+                    {isSandboxPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
+                  </button>
+                  <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate">
+                    {isIntermediate || isTs ? `[ ${node.title} ]${isTs ? '‡' : ''}` : node.title}
+                  </span>
+                </div>
                 <div className="flex items-center gap-0.5 shrink-0">
                   <button
                     type="button"
@@ -463,8 +667,24 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               </div>
 
-              {/* 极简静态 SVG 预览（零事件监听，确保高帧率） */}
+              {/* 极简静态 SVG 预览（中间体/过渡态自动叠加教材方括号与自旋徽标） */}
               <div className="flex-1 bg-[#0b1120] relative overflow-hidden">
+                {(isIntermediate || isTs) && (
+                  <>
+                    <div className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 border-amber-400/75" />
+                    <div className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 border-amber-400/75" />
+                    {isTs && (
+                      <span className="pointer-events-none absolute right-3.5 top-1 text-xs font-bold text-amber-400">
+                        ‡
+                      </span>
+                    )}
+                  </>
+                )}
+                {node.spin_label && (
+                  <span className="pointer-events-none absolute left-3 top-1.5 z-10 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium text-amber-300">
+                    {node.spin_label}
+                  </span>
+                )}
                 {node.graph.atoms.length === 0 ? (
                   <div className="h-full flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500">
                     双击绘制结构
@@ -525,15 +745,15 @@ export const InfiniteCanvas: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => addBlankNode()}
+                onClick={() => setShowQuickAddModal(true)}
                 className="flex items-center gap-3 p-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-left transition-colors"
               >
                 <div className="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-500/30 flex items-center justify-center shrink-0">
                   <Plus className="w-4 h-4 text-sky-300" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-100">新建分子并绘制</div>
-                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5">进入 2D 骨架与弯箭头编辑器</div>
+                  <div className="text-xs font-semibold text-slate-100">添加物质 / 沙盒拼装</div>
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5">无机 / 配合物 / 卡宾 / 有机 / 手绘</div>
                 </div>
               </button>
 
@@ -552,10 +772,16 @@ export const InfiniteCanvas: React.FC = () => {
               </button>
             </div>
 
-            <div className="pt-1 border-t border-slate-800/80">
+            <div className="pt-1 border-t border-slate-800/80 space-y-2">
               <button
                 type="button"
-                onClick={loadTeachingCanvas}
+                onClick={() => {
+                  loadTeachingCanvas('carbene');
+                  window.setTimeout(() => {
+                    const laid = autoLayoutCanvas();
+                    fitBoundsToViewport(laid.bounds);
+                  }, 30);
+                }}
                 className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-left transition-colors group"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -564,17 +790,56 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-emerald-200">
-                      加载示例合成路线
+                      加载 Carbene 旗舰教学关（单线态 vs 三线态卡宾）
                     </div>
                     <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5 truncate">
-                      1-溴丁烷 → 1-丁烯 → 1,2-环氧丁烷 · 查看反应机理与收率计算
+                      :CCl₂ 协同 2e 环丙烷化 vs :CH₂ (133.7°) 1e 自由基 Skell 对照实验
                     </div>
                   </div>
                 </div>
                 <ArrowRight className="w-4 h-4 text-emerald-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAtlasModalId('carbene_triplet_skell');
+                  setShowAtlasModal(true);
+                }}
+                className="w-full py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 font-medium"
+              >
+                浏览 13 套教材级分步机理图谱（卡宾 / 自由基 / 有机 / 无机）
+              </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* 顶部悬浮：宇宙沙盒多物质自动推演条（勾选或 Shift+点击 >= 2 张卡片自动浮现） */}
+      {selectedSandboxIds.length > 0 && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/95 border border-emerald-500/60 shadow-2xl text-xs backdrop-blur-md"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="text-slate-200">
+            沙盒已选 <strong className="text-emerald-300">{selectedSandboxIds.length}</strong> 种物质
+          </span>
+          <button
+            type="button"
+            disabled={selectedSandboxIds.length < 2}
+            onClick={() => void handleRunSandboxDeduction()}
+            className="px-2.5 py-0.5 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-semibold"
+          >
+            自动推演反应 + 机理
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedSandboxIds([])}
+            className="p-0.5 rounded text-slate-400 hover:text-slate-100"
+            title="清空选择"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -585,11 +850,34 @@ export const InfiniteCanvas: React.FC = () => {
       >
         <button
           type="button"
-          onClick={() => addBlankNode()}
+          onClick={() => setShowQuickAddModal(true)}
           className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium"
+          title="添加无机、配合物、卡宾/自由基、有机或空白分子"
         >
           <Plus className="w-3.5 h-3.5" />
-          新建分子节点
+          添加物质
+        </button>
+        <button
+          type="button"
+          onClick={handleAutoLayoutAndFit}
+          disabled={doc.nodes.length === 0}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 font-medium"
+          title="按多反应物与反应步骤自动排版画布并适配视角"
+        >
+          <LayoutGrid className="w-3.5 h-3.5 text-emerald-400" />
+          自动排版
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAtlasModalId(openEdgeVisualMech?.id ?? 'carbene_ccl2_generation');
+            setShowAtlasModal(true);
+          }}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium"
+          title="打开 13 套教材级分步机理图谱（卡宾/自由基/有机/无机）"
+        >
+          <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+          机理图谱
         </button>
         <button
           type="button"
@@ -662,6 +950,85 @@ export const InfiniteCanvas: React.FC = () => {
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+            {/* 教材级可视化分步机理图谱 + 3D 动画快捷条 */}
+            {openEdgeVisualMech && (
+              <div className="p-2.5 rounded-lg bg-slate-950/90 border border-emerald-500/40 space-y-2">
+                <MechanismVisualViewer compact initialAtlasId={openEdgeVisualMech.id} />
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAtlasModalId(openEdgeVisualMech.id);
+                      setShowAtlasModal(true);
+                    }}
+                    className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 hover:underline"
+                  >
+                    放大查看完整图谱 (13 套)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void playEdge3DTrajectory(openEdge.id)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                  >
+                    <Play className="w-3 h-3" />
+                    播放 3D 反应动画
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 显式共反应物管理 + 3D 动画 */}
+            <div className="p-2 rounded-lg bg-slate-950/75 border border-slate-800 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
+                <span className="font-medium text-slate-300">
+                  参与反应物（{openEdge.reactants.length}）：
+                  {openEdge.reactants
+                    .map((r) => nodeMap.get(r.node_id)?.title ?? r.node_id)
+                    .join(' + ')}
+                </span>
+                {!openEdgeVisualMech && (
+                  <button
+                    type="button"
+                    onClick={() => void playEdge3DTrajectory(openEdge.id)}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 shrink-0"
+                  >
+                    <Play className="w-2.5 h-2.5" />
+                    3D 动画
+                  </button>
+                )}
+              </div>
+              {doc.nodes.some(
+                (n) =>
+                  !openEdge.reactants.some((r) => r.node_id === n.id) &&
+                  !openEdge.products.some((p) => p.node_id === n.id)
+              ) && (
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const nid = e.target.value;
+                    if (nid) {
+                      void addReactantToEdge(openEdge.id, nid);
+                      e.target.value = '';
+                    }
+                  }}
+                  className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200"
+                >
+                  <option value="">+ 将画布上的其他物质加为本步共反应物…</option>
+                  {doc.nodes
+                    .filter(
+                      (n) =>
+                        !openEdge.reactants.some((r) => r.node_id === n.id) &&
+                        !openEdge.products.some((p) => p.node_id === n.id)
+                    )
+                    .map((n) => (
+                      <option key={n.id} value={n.id}>
+                        + {n.title}
+                      </option>
+                    ))}
+                </select>
+              )}
+            </div>
+
             {/* 条件输入与实时温度/溶剂/热光控制 */}
             <div className="space-y-2 p-2.5 rounded-lg bg-slate-950/75 border border-slate-800">
               <div className="flex items-center justify-between gap-2">
@@ -932,6 +1299,17 @@ export const InfiniteCanvas: React.FC = () => {
         <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs text-amber-200">
           请点击目标产物分子卡片以建立反应连线（点击空白处取消）
         </div>
+      )}
+
+      {showQuickAddModal && (
+        <QuickAddSubstanceModal onClose={() => setShowQuickAddModal(false)} />
+      )}
+
+      {showAtlasModal && (
+        <MechanismVisualViewer
+          initialAtlasId={atlasModalId}
+          onClose={() => setShowAtlasModal(false)}
+        />
       )}
     </div>
   );
