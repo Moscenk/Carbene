@@ -20,6 +20,7 @@ import {
   formatSubstanceForAi,
   lookupPubChem,
   searchLocalSubstances,
+  searchSqliteSubstances,
   type SubstanceCategory,
 } from './substanceEncyclopedia';
 import type { ChemGraph } from './types';
@@ -41,7 +42,7 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'lookup_substance_encyclopedia',
       description:
-        '查询化学物质数据。优先命中本地速查表（316+ 条高频溶剂/酸碱/氧化还原剂/催化剂/有机基础原料/石化单体/生化与药物的 CAS、分子式、MW、熔沸点、pKa、溶解性、GHS 危害与安全要点）；本地未收录时自动联网检索 PubChem（1.19 亿化合物，返回分子式、MW、IUPAC 名与 SMILES）。在讨论具体试剂物性、安全隐患或选溶剂时请优先调用。注意：PubChem 结果不含 GHS 安全数据。',
+        '查询化学物质数据（三级检索引擎）：(1) 内置 316+ 精选高频试剂/溶剂/催化剂/药物的完整 CAS、物性、pKa、GHS 与安全要点；(2) 桌面端本地 SQLite FTS5 开源万级离线库（Wikidata CC0 等，毫秒级支持中英文名与 CAS）；(3) 自动联网检索 PubChem（1.19 亿化合物 + PUG-View GHS 危害摘要）。查询生僻物质时请优先传英文名或 CAS 号以提高命中率。',
       parameters: {
         type: 'object',
         properties: {
@@ -132,7 +133,17 @@ export async function executeReadOnlyChemTool(
         resultText: hits.map(formatSubstanceForAi).join('\n\n'),
       };
     }
-    // 本地速查表（56 条高价值溶剂/试剂）未命中时，回落到 PubChem 在线库（1.19 亿化合物）
+    // 第二级：桌面端本地 SQLite FTS5 万级开源离线库（data/kb/substances.sqlite）
+    const sqlHits = await searchSqliteSubstances(q, cat, 5);
+    if (sqlHits.length > 0) {
+      return {
+        toolCallId: call.id,
+        toolName: name,
+        badge: `本地 SQLite 离线库("${q}") · 命中 ${sqlHits.length} 条`,
+        resultText: sqlHits.map(formatSubstanceForAi).join('\n\n'),
+      };
+    }
+    // 第三级：PubChem 在线库（1.19 亿化合物 + PUG-View GHS 危害摘要）
     const online = await lookupPubChem(q);
     if (!online) {
       return {
@@ -140,8 +151,8 @@ export async function executeReadOnlyChemTool(
         toolName: name,
         badge: `物质检索("${q}") · 无命中`,
         resultText:
-          `本地速查表与 PubChem 在线库均未找到与「${q}」匹配的词条。` +
-          `若不确定，请如实告知用户该化合物未收录，不要编造 CAS、物性或安全数据。`,
+          `本地速查表、本地 SQLite 离线库与 PubChem 在线库均未找到与「${q}」匹配的词条。` +
+          `可尝试使用英文 IUPAC/通用名或 CAS 号重试；若仍未命中，请如实告知用户不要编造物性数据。`,
       };
     }
     return {

@@ -32,6 +32,44 @@ export function parseSdfAtoms3D(sdf: string): Atom3D[] {
   return atoms;
 }
 
+/** 将含显式氢的 3D SDF 转为标准全原子 XYZ（供 xTB / ORCA 量子化学引擎使用） */
+export function sdfToAllAtomXyz(sdf: string, title = 'Carbene3D'): string | null {
+  if (!sdf) return null;
+  const atoms = parseSdfAtoms3D(sdf);
+  if (atoms.length === 0) return null;
+  const lines = [String(atoms.length), title];
+  for (const a of atoms) {
+    lines.push(
+      `${a.symbol.padEnd(2, ' ')}  ${a.x.toFixed(6).padStart(12, ' ')}  ${a.y.toFixed(6).padStart(12, ' ')}  ${a.z.toFixed(6).padStart(12, ' ')}`
+    );
+  }
+  return lines.join('\n');
+}
+
+/** 将 xTB/ORCA 优化后的全原子 3D 坐标写回原 SDF（保留键连接与显式氢） */
+export function patchSdfWithCoords3D(
+  sdf: string,
+  coords: Array<[number, number, number]>
+): string | null {
+  if (!sdf || coords.length === 0) return null;
+  const lines = sdf.split(/\r?\n/);
+  if (lines.length < 4) return null;
+  const nAtoms = parseInt(lines[3].slice(0, 3).trim(), 10);
+  if (!Number.isFinite(nAtoms) || nAtoms <= 0 || coords.length < nAtoms) return null;
+  const out = [...lines];
+  for (let i = 0; i < nAtoms; i++) {
+    const line = out[4 + i];
+    if (!line || line.length < 31) return null;
+    const [x, y, z] = coords[i];
+    out[4 + i] =
+      x.toFixed(4).padStart(10, ' ') +
+      y.toFixed(4).padStart(10, ' ') +
+      z.toFixed(4).padStart(10, ' ') +
+      line.slice(30);
+  }
+  return out.join('\n');
+}
+
 function centerAtoms(atoms: Atom3D[]): Atom3D[] {
   if (atoms.length === 0) return [];
   let cx = 0;

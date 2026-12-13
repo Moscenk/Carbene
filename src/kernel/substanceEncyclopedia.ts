@@ -5,6 +5,13 @@
  * - 支持导入外部 JSON 词条包扩展
  */
 
+import {
+  getKbSqliteStats,
+  searchKbSqlite,
+  type KbSqliteStats,
+  type SqliteSubstanceRow,
+} from './kernelBridge';
+
 export type SubstanceCategory =
   | '常用溶剂'
   | '有机酸碱与缩合剂'
@@ -1238,16 +1245,149 @@ export function formatSubstanceForAi(entry: SubstanceEntry): string {
  * 返回的数据结构与 SubstanceEntry 对齐，因此 UI 与 AI 工具无需区分来源。
  * ============================================================================ */
 
-/** 物质条目的来源：本地内置 / 用户自定义 / PubChem 在线 */
-export type SubstanceSource = 'builtin' | 'custom' | 'pubchem';
+/** 物质条目的来源：本地内置 / 离线 SQLite 开源库 / 用户自定义 / PubChem 在线 */
+export type SubstanceSource = 'builtin' | 'sqlite' | 'custom' | 'pubchem';
 
 export interface SubstanceEntryWithSource extends SubstanceEntry {
   source: SubstanceSource;
   /** PubChem CID（仅在线结果有） */
   cid?: number;
+  /** 数据来源标签（如 Wikidata-CC0 / Carbene-Curated） */
+  dataSource?: string;
+}
+
+const VALID_CATEGORIES = new Set<string>(SUBSTANCE_CATEGORIES);
+
+function normalizeSubstanceCategory(raw: string): SubstanceCategory {
+  return VALID_CATEGORIES.has(raw) ? (raw as SubstanceCategory) : '有机基础原料与中间体';
+}
+
+function sqliteRowToEntry(row: SqliteSubstanceRow): SubstanceEntryWithSource {
+  return {
+    id: row.id,
+    nameZh: row.nameZh || row.nameEn,
+    nameEn: row.nameEn || row.nameZh,
+    aliases: Array.isArray(row.aliases) ? row.aliases : [],
+    cas: row.cas || '',
+    category: normalizeSubstanceCategory(row.category),
+    formula: row.formula || '',
+    mw: Number.isFinite(row.mw) ? row.mw : 0,
+    smiles: row.smiles || '',
+    mpC: row.mpC || '—',
+    bpC: row.bpC || '—',
+    density: row.density || '—',
+    ...(row.pka ? { pka: row.pka } : {}),
+    solubility: row.solubility || '—',
+    ghsHazards: Array.isArray(row.ghsHazards) ? row.ghsHazards : [],
+    safetyTips:
+      row.safetyTips ||
+      '开源化学库离线词条（不含完整实验室操作规程，实际操作前请查阅化学品 SDS）。',
+    typicalUses:
+      row.typicalUses ||
+      `离线开源化学物质库收录词条${row.dataSource ? `（${row.dataSource}）` : ''}。`,
+    source: 'sqlite',
+    dataSource: row.dataSource,
+  };
+}
+
+export async function getSqliteKbStats(): Promise<KbSqliteStats> {
+  return getKbSqliteStats();
+}
+
+export async function searchSqliteSubstances(
+  query: string,
+  category?: SubstanceCategory | 'all',
+  limit = 60
+): Promise<SubstanceEntryWithSource[]> {
+  const rows = await searchKbSqlite(query, category, limit);
+  return rows.map(sqliteRowToEntry);
+}
+
+export async function searchSubstancesMerged(
+  query: string,
+  category?: SubstanceCategory | 'all',
+  limit = 60
+): Promise<SubstanceEntryWithSource[]> {
+  const local = searchLocalSubstances(query, category);
+  const sqlite = await searchSqliteSubstances(query, category, limit);
+  if (sqlite.length === 0) return local;
+
+  const seenIds = new Set<string>(local.map((x) => x.id));
+  const seenCas = new Set<string>(
+    local.map((x) => x.cas.trim().toLowerCase()).filter((c) => c.length > 0)
+  );
+  const merged = [...local];
+  for (const row of sqlite) {
+    const casKey = row.cas.trim().toLowerCase();
+    if (seenIds.has(row.id) || (casKey && seenCas.has(casKey))) continue;
+    seenIds.add(row.id);
+    if (casKey) seenCas.add(casKey);
+    merged.push(row);
+  }
+  return merged;
 }
 
 const PUBCHEM_BASE = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug';
+const PUBCHEM_VIEW_BASE = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug_view';
+
+const GHS_PICTOGRAM_ZH: Record<string, string> = {
+  Flammable: '易燃',
+  'Acute Toxic': '急性毒性',
+  Corrosive: '腐蚀性',
+  'Health Hazard': '健康危害',
+  Irritant: '刺激性',
+  'Environmental Hazard': '环境危害',
+  Oxidizer: '氧化性',
+  Explosive: '爆炸性',
+  'Compressed Gas': '高压气体',
+};
+
+/** 尽最大努力从 PubChem PUG-View 提取 GHS 象形图与 H 语句（3.5s 超时，不影响主查询） */
+async function fetchPubChemGhsSummary(
+  cid: number
+): Promise<{ hazards: string[]; statements: string[] }> {
+  const url = `${PUBCHEM_VIEW_BASE}/data/compound/${cid}/JSON?heading=GHS+Classification`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 3500) : null;
+  try {
+    const resp = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (!resp.ok) return { hazards: [], statements: [] };
+    const json = (await resp.json()) as unknown;
+    const hazards = new Set<string>();
+    const statements = new Set<string>();
+
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item);
+        return;
+      }
+      const rec = node as Record<string, unknown>;
+      if (typeof rec.Extra === 'string') {
+        const mapped = GHS_PICTOGRAM_ZH[rec.Extra.trim()];
+        if (mapped) hazards.add(mapped);
+      }
+      if (typeof rec.String === 'string') {
+        const s = rec.String.trim();
+        if (/^H[234]\d{2}\b/.test(s) && statements.size < 4) {
+          statements.add(s);
+        }
+      }
+      for (const v of Object.values(rec)) {
+        if (v && typeof v === 'object') walk(v);
+      }
+    };
+    walk(json);
+    return {
+      hazards: Array.from(hazards),
+      statements: Array.from(statements),
+    };
+  } catch {
+    return { hazards: [], statements: [] };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /** 把 PubChem 的 property 结果转换成统一的 SubstanceEntry */
 function pubchemToEntry(prop: Record<string, unknown>, query: string): SubstanceEntryWithSource | null {
@@ -1273,10 +1413,11 @@ function pubchemToEntry(prop: Record<string, unknown>, query: string): Substance
     density: '—',
     solubility: '—',
     ghsHazards: [],
-    safetyTips: '在线结果：PubChem 未在此查询中返回 GHS 危害与安全要点，请查阅该化合物的 SDS。',
+    safetyTips: '在线结果：PubChem 未返回 GHS 分类条目，使用前请查阅官方 SDS。',
     typicalUses: `PubChem 在线检索结果（CID ${cid}）${title ? ` · ${title}` : ''}`,
     source: 'pubchem',
     cid,
+    dataSource: `PubChem CID ${cid}`,
   };
 }
 
@@ -1284,8 +1425,86 @@ const PUBCHEM_CACHE = new Map<string, SubstanceEntryWithSource | null>();
 const PUBCHEM_TIMEOUT_MS = 8000;
 
 /**
- * 在线检索 PubChem。命中返回条目，未命中/超时/离线返回 null。
- * 结果按 query 缓存，避免同一关键词重复打网络。
+ * 若输入含中文且 PubChem 英文名接口未命中，自动通过 Wikidata CORS API (wbsearchentities + wbgetentities)
+ * 将中文化学名翻译为英文名 / CAS / SMILES，再回查 PubChem 物性与 GHS。
+ */
+async function resolveChineseViaWikidata(
+  zhQuery: string
+): Promise<{ enName?: string; cas?: string; smiles?: string; desc?: string } | null> {
+  if (!/[\u4e00-\u9fff]/.test(zhQuery)) return null;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+  try {
+    const searchUrl =
+      `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(zhQuery)}` +
+      '&language=zh&uselang=zh&format=json&origin=*&limit=4';
+    const sResp = await fetch(searchUrl, controller ? { signal: controller.signal } : undefined);
+    if (!sResp.ok) return null;
+    const sJson = (await sResp.json()) as { search?: Array<{ id?: string; description?: string }> };
+    const ids = (sJson.search ?? []).map((x) => x.id).filter((id): id is string => Boolean(id));
+    if (ids.length === 0) return null;
+
+    const entUrl =
+      `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${ids.join('|')}` +
+      '&props=labels|claims|descriptions&languages=en|zh&format=json&origin=*';
+    const eResp = await fetch(entUrl, controller ? { signal: controller.signal } : undefined);
+    if (!eResp.ok) return null;
+    const eJson = (await eResp.json()) as {
+      entities?: Record<
+        string,
+        {
+          labels?: { en?: { value?: string }; zh?: { value?: string } };
+          descriptions?: { zh?: { value?: string }; en?: { value?: string } };
+          claims?: Record<string, Array<{ mainsnak?: { datavalue?: { value?: unknown } } }>>;
+        }
+      >;
+    };
+    for (const id of ids) {
+      const ent = eJson.entities?.[id];
+      if (!ent) continue;
+      const casVal = ent.claims?.P231?.[0]?.mainsnak?.datavalue?.value;
+      const smilesVal = ent.claims?.P233?.[0]?.mainsnak?.datavalue?.value;
+      const enVal = ent.labels?.en?.value;
+      if (typeof smilesVal === 'string' || typeof casVal === 'string') {
+        return {
+          enName: typeof enVal === 'string' ? enVal : undefined,
+          cas: typeof casVal === 'string' ? casVal : undefined,
+          smiles: typeof smilesVal === 'string' ? smilesVal : undefined,
+          desc: ent.descriptions?.zh?.value || ent.descriptions?.en?.value,
+        };
+      }
+    }
+    const firstEnt = eJson.entities?.[ids[0]];
+    if (firstEnt?.labels?.en?.value) {
+      return { enName: firstEnt.labels.en.value };
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function fetchPubChemPropertyByName(
+  name: string,
+  signal?: AbortSignal
+): Promise<Record<string, unknown> | null> {
+  const url =
+    `${PUBCHEM_BASE}/compound/name/${encodeURIComponent(name)}` +
+    '/property/MolecularFormula,MolecularWeight,IUPACName,ConnectivitySMILES/JSON';
+  const resp = await fetch(url, signal ? { signal } : undefined);
+  if (!resp.ok) return null;
+  const data = (await resp.json()) as {
+    PropertyTable?: { Properties?: Array<Record<string, unknown>> };
+  };
+  const props = data.PropertyTable?.Properties;
+  return props && props.length > 0 ? props[0] : null;
+}
+
+/**
+ * 在线检索 PubChem（PUG REST 物性 + PUG-View GHS 安全摘要；中文名自动经 Wikidata 映射为英文名/CAS/SMILES）。
+ * 命中返回条目，未命中/超时/离线返回 null。结果按 query 缓存。
  */
 export async function lookupPubChem(query: string): Promise<SubstanceEntryWithSource | null> {
   const q = query.trim();
@@ -1293,25 +1512,66 @@ export async function lookupPubChem(query: string): Promise<SubstanceEntryWithSo
   const key = q.toLowerCase();
   if (PUBCHEM_CACHE.has(key)) return PUBCHEM_CACHE.get(key) ?? null;
 
-  const url =
-    `${PUBCHEM_BASE}/compound/name/${encodeURIComponent(q)}` +
-    '/property/MolecularFormula,MolecularWeight,IUPACName,ConnectivitySMILES/JSON';
-
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), PUBCHEM_TIMEOUT_MS) : null;
   try {
-    const resp = await fetch(url, controller ? { signal: controller.signal } : undefined);
-    if (!resp.ok) {
-      PUBCHEM_CACHE.set(key, null);
-      return null;
+    let prop: Record<string, unknown> | null = null;
+    let wdHint: { enName?: string; cas?: string; smiles?: string; desc?: string } | null = null;
+
+    // 若为纯中文词条，先经 Wikidata 翻译为英文名/CAS 再查 PubChem（避免 PubChem 404）
+    if (/[\u4e00-\u9fff]/.test(q)) {
+      wdHint = await resolveChineseViaWikidata(q);
+      for (const cand of [wdHint?.cas, wdHint?.enName].filter((s): s is string => Boolean(s))) {
+        prop = await fetchPubChemPropertyByName(cand, controller?.signal);
+        if (prop) break;
+      }
+    } else {
+      prop = await fetchPubChemPropertyByName(q, controller?.signal);
     }
-    const data = (await resp.json()) as { PropertyTable?: { Properties?: Array<Record<string, unknown>> } };
-    const props = data.PropertyTable?.Properties;
-    const entry = props && props.length > 0 ? pubchemToEntry(props[0], q) : null;
+
+    let entry = prop ? pubchemToEntry(prop, q) : null;
+    if (entry && wdHint) {
+      if (wdHint.cas && !entry.cas) entry.cas = wdHint.cas;
+      if (wdHint.enName) entry.nameEn = wdHint.enName;
+      if (wdHint.desc) entry.typicalUses = `${wdHint.desc}（${entry.typicalUses}）`;
+    } else if (!entry && wdHint?.smiles) {
+      entry = {
+        id: `wikidata-online-${encodeURIComponent(q)}`,
+        nameZh: q,
+        nameEn: wdHint.enName || q,
+        aliases: wdHint.enName ? [wdHint.enName] : [],
+        cas: wdHint.cas || '',
+        category: '有机基础原料与中间体',
+        formula: '',
+        mw: 0,
+        smiles: wdHint.smiles,
+        mpC: '—',
+        bpC: '—',
+        density: '—',
+        solubility: '—',
+        ghsHazards: [],
+        safetyTips: 'Wikidata 在线检索结果，操作前请查阅官方 SDS。',
+        typicalUses: wdHint.desc || 'Wikidata 在线开源化学词条',
+        source: 'pubchem',
+        dataSource: 'Wikidata Online',
+      };
+    }
+
+    if (entry?.cid) {
+      const ghs = await fetchPubChemGhsSummary(entry.cid);
+      if (ghs.hazards.length > 0) {
+        entry.ghsHazards = ghs.hazards;
+      }
+      if (ghs.statements.length > 0) {
+        entry.safetyTips = `PubChem GHS 危险声明：${ghs.statements.join('；')}（仍须核对官方 SDS）。`;
+      } else if (ghs.hazards.length > 0) {
+        entry.safetyTips = `PubChem GHS 象形图：${ghs.hazards.join('、')}（完整防护措施请查阅官方 SDS）。`;
+      }
+    }
     PUBCHEM_CACHE.set(key, entry);
     return entry;
   } catch {
-    // 网络不可用/超时：缓存 null 但允许后续重试（不长期毒化缓存）
+    // 网络不可用/超时：不长期毒化缓存，允许后续重试
     return null;
   } finally {
     if (timer) clearTimeout(timer);

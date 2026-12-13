@@ -20,7 +20,14 @@ import {
   X,
 } from 'lucide-react';
 import { solveHuckelMO } from '../kernel/quantumEngine';
-import { isTauriRuntime, runOrcaJob, runXtbFreqCube, saveTextFile } from '../kernel/kernelBridge';
+import {
+  getEngineCapabilities,
+  getOrcaStatus,
+  isTauriRuntime,
+  runOrcaJob,
+  runXtbFreqCube,
+  saveTextFile,
+} from '../kernel/kernelBridge';
 import type { ChemGraph } from '../kernel/types';
 import {
   useWorkspaceStore,
@@ -33,7 +40,7 @@ import {
   exportGaussianInput,
   exportOrcaInput,
 } from './orbitalVolumetric';
-import { parseSdfAtoms3D } from './trajectoryBuilder';
+import { parseSdfAtoms3D, sdfToAllAtomXyz } from './trajectoryBuilder';
 import {
   buildVibrationFramesXyz,
   parseQuantumVibrationFile,
@@ -241,6 +248,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const setActiveTrajectory = useWorkspaceStore((s) => s.setActiveTrajectory);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
+  const xtbCustomPath = useWorkspaceStore((s) => s.xtbCustomPath);
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
   const viewerBg = resolveTheme(themeId, customColors).viewer3dBg;
@@ -254,6 +262,14 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const [vibAmp, setVibAmp] = useState(0.42);
   const [quantumBusy, setQuantumBusy] = useState<'xtb-freq' | 'orca' | null>(null);
   const [quantumMsg, setQuantumMsg] = useState<string | null>(null);
+  const [xtbReady, setXtbReady] = useState<boolean | null>(null);
+  const [orcaReady, setOrcaReady] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void getEngineCapabilities(xtbCustomPath).then((caps) => setXtbReady(caps.xtb.available));
+    void getOrcaStatus().then((st) => setOrcaReady(st.available));
+  }, [xtbCustomPath]);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
@@ -529,9 +545,10 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const handleRunXtbFreq = async () => {
     if (!activeNode) return;
     setQuantumBusy('xtb-freq');
-    setQuantumMsg('正在运行 GFN2-xTB --ohess 频率与轨道计算…');
+    setQuantumMsg('正在运行 GFN2-xTB --ohess 频率与简正振动模态计算…');
     try {
-      const res = await runXtbFreqCube(activeNode.graph);
+      const allAtomXyz = sdfToAllAtomXyz(active3DSdf, activeNode.title);
+      const res = await runXtbFreqCube(activeNode.graph, xtbCustomPath, allAtomXyz);
       if (res.cubeContent) {
         setCustomCubeData({ name: res.cubeFileName || 'xtb_orbital.cube', content: res.cubeContent });
       }
@@ -544,7 +561,9 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           setVibPlaying(true);
         }
       }
-      setQuantumMsg(res.summary);
+      setQuantumMsg(
+        `${res.summary}${res.totalEnergyHartree != null ? `（E = ${res.totalEnergyHartree.toFixed(4)} Eh）` : ''}`
+      );
     } catch (err) {
       setQuantumMsg(err instanceof Error ? err.message : 'xTB 频率计算失败');
     } finally {
@@ -554,10 +573,17 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
   const handleRunOrca = async () => {
     if (!activeNode) return;
+    if (orcaReady === false) {
+      setQuantumMsg(
+        '本机未检测到 ORCA（学术免费软件约 3 GB，因协议限制不能随包分发，需至 orcaforum.kofo.mpg.de 安装并加入 PATH 或放入 data/binaries/orca/）。可点击下方「ORCA .inp」导出输入文件，或直接使用左侧 GFN2-xTB 即时计算。'
+      );
+      return;
+    }
     setQuantumBusy('orca');
     setQuantumMsg('正在运行本地 ORCA (B3LYP/def2-SVP Opt Freq + Cube)…');
     try {
-      const res = await runOrcaJob(activeNode.graph, '! B3LYP def2-SVP Opt Freq');
+      const allAtomXyz = sdfToAllAtomXyz(active3DSdf, activeNode.title);
+      const res = await runOrcaJob(activeNode.graph, '! B3LYP def2-SVP Opt Freq', undefined, allAtomXyz);
       if (res.cubeContent) {
         setCustomCubeData({ name: res.cubeFileName || 'orca_eldens.cube', content: res.cubeContent });
       }
@@ -805,7 +831,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 ) : (
                   <Cpu className="w-3.5 h-3.5" />
                 )}
-                {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : 'L3 GFN2-xTB 物理精修 + 福井热图'}
+                {isXtbRunning ? 'L3 GFN2-xTB 计算中…' : `L3 GFN2-xTB 物理精修 + 福井热图${xtbReady === true ? '（已就绪）' : xtbReady === false ? '（未安装）' : ''}`}
               </button>
               <div className="grid grid-cols-2 gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
                 <button
@@ -816,17 +842,25 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                   title="运行 xtb --ohess 并自动回读 g98.out 简正振动模态与 .cube"
                 >
                   {quantumBusy === 'xtb-freq' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Cpu className="w-3 h-3" />}
-                  xTB 频率/轨道
+                  xTB 频率/振动
                 </button>
                 <button
                   type="button"
                   disabled={quantumBusy !== null || !activeNodeId}
                   onClick={() => void handleRunOrca()}
-                  className="inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded bg-indigo-500/15 hover:bg-indigo-500/25 disabled:opacity-40 border border-indigo-500/35 text-indigo-200"
-                  title="一键直跑本地 ORCA (B3LYP/def2-SVP Opt Freq) 并自动回读 .cube 与振动频率"
+                  className={`inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded disabled:opacity-40 border ${
+                    orcaReady === false
+                      ? 'bg-slate-800/70 hover:bg-slate-800 border-slate-700 text-slate-400'
+                      : 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/35 text-indigo-200'
+                  }`}
+                  title={
+                    orcaReady === false
+                      ? '本机尚未安装 ORCA（学术免费软件约 3 GB，需独立安装；点击查看指引或下方导出 .inp）'
+                      : '一键直跑本地 ORCA (B3LYP/def2-SVP Opt Freq) 并自动回读 .cube 与振动频率'
+                  }
                 >
                   {quantumBusy === 'orca' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Orbit className="w-3 h-3" />}
-                  ORCA 一键直跑
+                  {orcaReady === false ? 'ORCA（未安装）' : 'ORCA 一键直跑'}
                 </button>
               </div>
             </div>

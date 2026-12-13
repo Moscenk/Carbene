@@ -7,6 +7,7 @@ import {
   Resources,
 } from 'openchemlib';
 import { getDiastereotopicAtomIDs, getHoseCodesForAtom } from 'openchemlib-utils';
+import { computeCageLayoutCoords } from '../editor2d/cageLayoutTemplates';
 import { sanitizeGraphWithOclMolecule } from '../kernel/chemSanitizer';
 import type { ChemGraph } from '../kernel/types';
 
@@ -139,6 +140,12 @@ function clean2DGraph(payload: Clean2DPayload): Record<number, [number, number]>
     pos.set(id, [x * scale, y * scale]);
   }
 
+  // 若命中经典三维笼状/桥环骨架（金刚烷/金刚烷胺/立方烷/降冰片烷/双环[2.2.2]辛烷/棱柱烷），直接套用教材级等轴测投影
+  const cageCoords = computeCageLayoutCoords(atoms, bonds, pos);
+  if (cageCoords) {
+    return cageCoords;
+  }
+
   // 对 inventCoordinates 自动折叠掉的显式氢，按标准 72 px / 120° 补回父原子外侧
   for (const a of atoms) {
     if (pos.has(a.id)) continue;
@@ -204,6 +211,38 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         throw new Error('SMILES 解析失败');
       }
       mol.inventCoordinates();
+
+      // 若为经典三维笼状/桥环分子（金刚烷/金刚烷胺/立方烷/降冰片烷/双环[2.2.2]辛烷/棱柱烷），自动套用教材级等轴测 2D 投影
+      const nAtoms = mol.getAllAtoms();
+      const nBonds = mol.getAllBonds();
+      if (nAtoms >= 6 && nAtoms <= 64) {
+        const cageAtoms: Array<{ id: number; atomic_num: number }> = [];
+        const cageBonds: Array<{ from: number; to: number }> = [];
+        const existing = new Map<number, [number, number]>();
+        for (let i = 0; i < nAtoms; i++) {
+          const aid = i + 1;
+          cageAtoms.push({ id: aid, atomic_num: mol.getAtomicNo(i) });
+          existing.set(aid, [mol.getAtomX(i) * 46, mol.getAtomY(i) * 46]);
+        }
+        for (let j = 0; j < nBonds; j++) {
+          cageBonds.push({
+            from: mol.getBondAtom(0, j) + 1,
+            to: mol.getBondAtom(1, j) + 1,
+          });
+        }
+        const cageCoords = computeCageLayoutCoords(cageAtoms, cageBonds, existing);
+        if (cageCoords) {
+          for (let i = 0; i < nAtoms; i++) {
+            const p = cageCoords[i + 1];
+            if (p) {
+              // OCL Molfile 坐标系与 SVG 同样 Y 轴向下，按 46 px/Å 写回（parse_v2000_molfile 读出时乘 46 并翻转 Y，因此这里取 -Y 以保证最终 SVG 正立）
+              mol.setAtomX(i, (p[0] - 310) / 46);
+              mol.setAtomY(i, (p[1] - 240) / 46);
+            }
+          }
+        }
+      }
+
       const molfile2d = mol.toMolfile();
       self.postMessage({ id, ok: true, result: molfile2d });
       return;

@@ -152,6 +152,51 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     badgeRequests
   );
 
+  // 检测三维笼状/桥环投影中的非邻接键交叉，为“前景键”生成 ChemDraw 风格白色断口护套，突出 3D 纵深层次
+  const crossingOverBonds = new Set<number>();
+  for (let i = 0; i < graph.bonds.length; i++) {
+    const bi = graph.bonds[i];
+    const ai1 = atomMap.get(bi.from);
+    const ai2 = atomMap.get(bi.to);
+    if (!ai1 || !ai2) continue;
+    for (let j = i + 1; j < graph.bonds.length; j++) {
+      const bj = graph.bonds[j];
+      if (
+        bi.from === bj.from ||
+        bi.from === bj.to ||
+        bi.to === bj.from ||
+        bi.to === bj.to
+      ) {
+        continue;
+      }
+      const aj1 = atomMap.get(bj.from);
+      const aj2 = atomMap.get(bj.to);
+      if (!aj1 || !aj2) continue;
+      const [x1, y1] = ai1.pos_2d;
+      const [x2, y2] = ai2.pos_2d;
+      const [x3, y3] = aj1.pos_2d;
+      const [x4, y4] = aj2.pos_2d;
+      const denom = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+      if (Math.abs(denom) < 1e-4) continue;
+      const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
+      const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom;
+      if (t > 0.14 && t < 0.86 && u > 0.14 && u < 0.86) {
+        // 优先让下方（更大 Y，等轴测视觉前景）键压过上方背键
+        const midYi = (y1 + y2) * 0.5;
+        const midYj = (y3 + y4) * 0.5;
+        crossingOverBonds.add(midYi >= midYj ? bi.id : bj.id);
+      }
+    }
+  }
+  const orderedBonds =
+    crossingOverBonds.size > 0
+      ? [
+          ...graph.bonds.filter((b) => !crossingOverBonds.has(b.id)),
+          ...graph.bonds.filter((b) => crossingOverBonds.has(b.id)),
+        ]
+      : graph.bonds;
+  const bondBridgeHaloColor = isDark ? '#0f172a' : '#f8f6f1';
+
   return (
     <g>
       {/* 1. Gasteiger 电荷热图底层光晕 */}
@@ -193,8 +238,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })}
 
-      {/* 3. 化学键渲染（含单/双/三键与楔形/虚线立体键 + 中点命中区） */}
-      {graph.bonds.map((bond) => {
+      {/* 3. 化学键渲染（含单/双/三键、楔形/虚线立体键与三维桥环交叉断口护套） */}
+      {orderedBonds.map((bond) => {
         const a = atomMap.get(bond.from);
         const b = atomMap.get(bond.to);
         if (!a || !b) return null;
@@ -348,16 +393,30 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             );
           }
 
+          const isOverCrossing = crossingOverBonds.has(bond.id);
           return (
-            <line
-              x1={x1}
-              y1={y1}
-              x2={x2}
-              y2={y2}
-              stroke={strokeColor}
-              strokeWidth={2.2}
-              strokeLinecap="round"
-            />
+            <g>
+              {isOverCrossing && (
+                <line
+                  x1={x1 + dx * 0.1}
+                  y1={y1 + dy * 0.1}
+                  x2={x2 - dx * 0.1}
+                  y2={y2 - dy * 0.1}
+                  stroke={bondBridgeHaloColor}
+                  strokeWidth={7.5}
+                  strokeLinecap="round"
+                />
+              )}
+              <line
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={strokeColor}
+                strokeWidth={2.2}
+                strokeLinecap="round"
+              />
+            </g>
           );
         };
 

@@ -7,6 +7,12 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::ai_proxy::{fetch_openai_models, stream_openai_chat, AiStreamRequest};
+use crate::kb_sqlite::{
+    kb_sqlite_import_pack as run_kb_sqlite_import,
+    kb_sqlite_search as run_kb_sqlite_search,
+    kb_sqlite_stats as run_kb_sqlite_stats,
+    KbSqliteStats, SqliteSubstanceRow,
+};
 use crate::dispatcher::ComputeDispatcher;
 use crate::onnx_runner::{inspect_onnx_slot, OnnxSlotStatus};
 use crate::sidecar_obabel::{check_obabel_status, convert_with_obabel, ObabelStatus};
@@ -128,9 +134,17 @@ pub async fn run_xtb_refine(
     dispatcher: State<'_, ComputeDispatcher>,
     graph: ChemGraph,
     custom_path: Option<String>,
+    xyz_override: Option<String>,
 ) -> Result<XtbResult, String> {
     let (rev, cancel_rx) = dispatcher.begin_l3_job();
-    let res = run_xtb_calculation(&app, &graph, custom_path.as_deref(), cancel_rx).await?;
+    let res = run_xtb_calculation(
+        &app,
+        &graph,
+        custom_path.as_deref(),
+        xyz_override.as_deref(),
+        cancel_rx,
+    )
+    .await?;
     if !dispatcher.is_latest(rev) {
         return Err("计算结果已过期".to_string());
     }
@@ -309,9 +323,17 @@ pub async fn run_xtb_freq_cube(
     dispatcher: State<'_, ComputeDispatcher>,
     graph: ChemGraph,
     custom_path: Option<String>,
+    xyz_override: Option<String>,
 ) -> Result<QuantumCubeFreqResult, String> {
     let (rev, cancel_rx) = dispatcher.begin_l3_job();
-    let res = run_xtb_freq_and_cube(&app, &graph, custom_path.as_deref(), cancel_rx).await?;
+    let res = run_xtb_freq_and_cube(
+        &app,
+        &graph,
+        custom_path.as_deref(),
+        xyz_override.as_deref(),
+        cancel_rx,
+    )
+    .await?;
     if !dispatcher.is_latest(rev) {
         return Err("计算结果已过期".to_string());
     }
@@ -325,6 +347,7 @@ pub async fn run_orca_job(
     graph: ChemGraph,
     method_line: Option<String>,
     custom_path: Option<String>,
+    xyz_override: Option<String>,
 ) -> Result<QuantumCubeFreqResult, String> {
     let (rev, cancel_rx) = dispatcher.begin_l3_job();
     let res = run_orca_calculation(
@@ -332,6 +355,7 @@ pub async fn run_orca_job(
         &graph,
         method_line.as_deref(),
         custom_path.as_deref(),
+        xyz_override.as_deref(),
         cancel_rx,
     )
     .await?;
@@ -358,4 +382,24 @@ pub async fn convert_iupac_offline(
 #[tauri::command]
 pub fn list_data_subdir_json(app: AppHandle, subdir: String) -> Result<Vec<DataJsonFile>, String> {
     read_data_subdir_json(&app, &subdir)
+}
+
+#[tauri::command]
+pub fn kb_sqlite_stats(app: AppHandle) -> Result<KbSqliteStats, String> {
+    run_kb_sqlite_stats(&app)
+}
+
+#[tauri::command]
+pub fn kb_sqlite_search(
+    app: AppHandle,
+    query: String,
+    category: Option<String>,
+    limit: Option<u32>,
+) -> Result<Vec<SqliteSubstanceRow>, String> {
+    run_kb_sqlite_search(&app, &query, category, limit)
+}
+
+#[tauri::command]
+pub fn kb_sqlite_import_pack(app: AppHandle, entries_json: String) -> Result<usize, String> {
+    run_kb_sqlite_import(&app, &entries_json)
 }

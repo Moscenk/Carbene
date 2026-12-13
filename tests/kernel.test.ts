@@ -12,6 +12,8 @@ import {
   sanitizeGraphWithOclMolecule,
 } from '../src/kernel/chemSanitizer';
 import { auditMoleculeBadgeCollisions } from '../src/editor2d/labelCollisionResolver';
+import { computeCageLayoutCoords } from '../src/editor2d/cageLayoutTemplates';
+import { patchSdfWithCoords3D, sdfToAllAtomXyz } from '../src/viewer3d/trajectoryBuilder';
 import { splitThinkTags } from '../src/kernel/thinkTags';
 import {
   exportAcsSvgLocal,
@@ -749,6 +751,78 @@ check('v0.4.0 全量离线知识库包核验（316+ 物质百科 / 170+ 结构�
     throw new Error('Core builtin counts unexpectedly shrunk');
   }
   return `${allSubs.length} substances + ${allTpls.length} templates + ${allRxns.length} reactions (100% OCL SMILES verified)`;
+});
+
+check('三维笼状/桥环教材 2D 等轴测投影与全原子 SDF→XYZ 往返校验（金刚烷胺/立方烷/降冰片烷）', () => {
+  const cases: Array<[string, string, number]> = [
+    ['cubane', 'C12C3C4C1C5C2C3C45', 8],
+    ['adamantane', 'C1C2CC3CC1CC(C2)C3', 10],
+    ['amantadine', 'NC12CC3CC(CC(C3)C1)C2', 11],
+    ['norbornane', 'C1CC2CCC1C2', 7],
+    ['bicyclo222', 'C1CC2CCC1CC2', 8],
+    ['prismane', 'C12C3C1C4C2C34', 6],
+  ];
+  for (const [name, smi, expectedHeavy] of cases) {
+    const m = Molecule.fromSmiles(smi);
+    m.inventCoordinates();
+    const atoms = Array.from({ length: m.getAllAtoms() }, (_, i) => ({
+      id: i + 1,
+      atomic_num: m.getAtomicNo(i),
+    }));
+    const bonds = Array.from({ length: m.getAllBonds() }, (_, bi) => ({
+      from: m.getBondAtom(0, bi) + 1,
+      to: m.getBondAtom(1, bi) + 1,
+    }));
+    const existing = new Map<number, [number, number]>(
+      atoms.map((a, i) => [a.id, [m.getAtomX(i) * 46, m.getAtomY(i) * 46]])
+    );
+    const coords = computeCageLayoutCoords(atoms, bonds, existing);
+    if (!coords) throw new Error(`Cage template failed to match ${name} (${smi})`);
+    const ids = Object.keys(coords).map(Number);
+    if (ids.length !== expectedHeavy) {
+      throw new Error(`${name}: expected ${expectedHeavy} placed atoms, got ${ids.length}`);
+    }
+    // 校验所有顶点两两距离 >= 28 px（杜绝坍缩或重叠）
+    let minPair = Infinity;
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        const a = coords[ids[i]];
+        const b = coords[ids[j]];
+        const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (d < minPair) minPair = d;
+      }
+    }
+    if (minPair < 28) {
+      throw new Error(`${name}: vertices collapsed (minPair=${minPair.toFixed(1)} px)`);
+    }
+  }
+
+  // 全原子 SDF -> XYZ -> patchSdfWithCoords3D 往返验证（供 GFN2-xTB / ORCA 使用）
+  const mockSdf = [
+    'Water',
+    '  Carbene',
+    '',
+    '  3  2  0  0  0  0  0  0  0  0999 V2000',
+    '    0.0000    0.0000    0.0000 O   0  0  0  0  0  0  0  0  0  0  0  0',
+    '    0.7570    0.5860    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0',
+    '   -0.7570    0.5860    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0',
+    '  1  2  1  0',
+    '  1  3  1  0',
+    'M  END',
+  ].join('\n');
+  const xyz = sdfToAllAtomXyz(mockSdf, 'Water');
+  if (!xyz || !xyz.startsWith('3\nWater\n') || !xyz.includes('H ')) {
+    throw new Error(`sdfToAllAtomXyz failed: ${xyz}`);
+  }
+  const patched = patchSdfWithCoords3D(mockSdf, [
+    [0.0, 0.011, 0.0],
+    [0.772, 0.581, 0.0],
+    [-0.772, 0.581, 0.0],
+  ]);
+  if (!patched || !patched.includes('0.7720')) {
+    throw new Error('patchSdfWithCoords3D failed');
+  }
+  return '6 cage projections (minDist >= 28px) + all-atom SDF<->XYZ verified';
 });
 
 console.log('===== CARBENE v0.4.0 AUTOMATED TEST SUITE =====');

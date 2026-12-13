@@ -143,7 +143,8 @@ export async function parseSdfBatch(content: string): Promise<SdfBatchRow[]> {
 
 export async function runXtbRefine(
   graph: ChemGraph,
-  customPath?: string
+  customPath?: string,
+  xyzOverride?: string | null
 ): Promise<XtbResult> {
   if (!isTauriRuntime()) {
     throw new Error('GFN2-xTB 物理精修仅在 Tauri 桌面端可用（浏览器预览已提供 L0 3D 构象与 L1 Gasteiger 热图）');
@@ -151,6 +152,7 @@ export async function runXtbRefine(
   return invoke<XtbResult>('run_xtb_refine', {
     graph,
     customPath: customPath || null,
+    xyzOverride: xyzOverride || null,
   });
 }
 
@@ -756,7 +758,8 @@ export async function getOrcaStatus(customPath?: string): Promise<OrcaEngineStat
 
 export async function runXtbFreqCube(
   graph: ChemGraph,
-  customPath?: string
+  customPath?: string,
+  xyzOverride?: string | null
 ): Promise<QuantumCubeFreqResult> {
   if (!isTauriRuntime()) {
     throw new Error('xTB --ohess 频率与轨道计算仅在 Tauri 桌面端可用（浏览器端可直接拖入 g98.out / .cube 或使用近似振动预览）');
@@ -764,13 +767,15 @@ export async function runXtbFreqCube(
   return invoke<QuantumCubeFreqResult>('run_xtb_freq_cube', {
     graph,
     customPath: customPath || null,
+    xyzOverride: xyzOverride || null,
   });
 }
 
 export async function runOrcaJob(
   graph: ChemGraph,
   methodLine?: string,
-  customPath?: string
+  customPath?: string,
+  xyzOverride?: string | null
 ): Promise<QuantumCubeFreqResult> {
   if (!isTauriRuntime()) {
     throw new Error('ORCA 一键直跑仅在 Tauri 桌面端可用（浏览器端可导出 .inp 并拖入算完的 .out / .cube）');
@@ -779,6 +784,7 @@ export async function runOrcaJob(
     graph,
     methodLine: methodLine || null,
     customPath: customPath || null,
+    xyzOverride: xyzOverride || null,
   });
 }
 
@@ -805,4 +811,82 @@ export async function convertIupacOffline(
   } catch {
     return null;
   }
+}
+
+// ===== 离线大规模化学物质 SQLite + FTS5 全文检索引擎（data/kb/substances.sqlite） =====
+
+export interface KbSqliteStats {
+  exists: boolean;
+  path: string;
+  totalCount: number;
+  sizeBytes: number;
+  sources: string[];
+}
+
+export interface SqliteSubstanceRow {
+  id: string;
+  nameZh: string;
+  nameEn: string;
+  aliases: string[];
+  cas: string;
+  category: string;
+  formula: string;
+  mw: number;
+  smiles: string;
+  mpC: string;
+  bpC: string;
+  density: string;
+  pka?: string;
+  solubility: string;
+  ghsHazards: string[];
+  safetyTips: string;
+  typicalUses: string;
+  dataSource: string;
+}
+
+export async function getKbSqliteStats(): Promise<KbSqliteStats> {
+  if (!isTauriRuntime()) {
+    return {
+      exists: false,
+      path: 'data/kb/substances.sqlite',
+      totalCount: 0,
+      sizeBytes: 0,
+      sources: [],
+    };
+  }
+  try {
+    return await invoke<KbSqliteStats>('kb_sqlite_stats');
+  } catch {
+    return {
+      exists: false,
+      path: 'data/kb/substances.sqlite',
+      totalCount: 0,
+      sizeBytes: 0,
+      sources: [],
+    };
+  }
+}
+
+export async function searchKbSqlite(
+  query: string,
+  category?: string,
+  limit = 50
+): Promise<SqliteSubstanceRow[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<SqliteSubstanceRow[]>('kb_sqlite_search', {
+      query,
+      category: category && category !== 'all' ? category : null,
+      limit,
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function importKbSqlitePack(entriesJson: string): Promise<number> {
+  if (!isTauriRuntime()) {
+    throw new Error('离线 SQLite 物质库导入仅在 Tauri 桌面端可用');
+  }
+  return invoke<number>('kb_sqlite_import_pack', { entriesJson });
 }

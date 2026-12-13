@@ -1,6 +1,7 @@
 mod ai_proxy;
 mod commands;
 mod dispatcher;
+mod kb_sqlite;
 mod onnx_runner;
 mod sidecar_iupac;
 mod sidecar_obabel;
@@ -74,6 +75,9 @@ pub fn run() {
             commands::get_iupac_sidecar_status,
             commands::convert_iupac_offline,
             commands::list_data_subdir_json,
+            commands::kb_sqlite_stats,
+            commands::kb_sqlite_search,
+            commands::kb_sqlite_import_pack,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Carbene");

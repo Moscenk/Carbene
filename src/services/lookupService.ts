@@ -1,5 +1,6 @@
 import { buildNucleicFromSequence, buildPeptideFromSequence } from '../kernel/biopolymerEngine';
 import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
+import { searchKbSqlite } from '../kernel/kernelBridge';
 import { getAllSubstances } from '../kernel/substanceEncyclopedia';
 import { getAllStructureTemplates } from '../kernel/templateLibrary';
 
@@ -15,7 +16,7 @@ import { getAllStructureTemplates } from '../kernel/templateLibrary';
 export interface LookupResult {
   name: string;
   smiles: string;
-  source: 'local-dict' | 'opsin' | 'pubchem';
+  source: 'local-dict' | 'sqlite-kb' | 'opsin' | 'pubchem';
   verified: boolean;
 }
 
@@ -68,6 +69,14 @@ export const LOCAL_MOLECULE_DICT: Array<{ aliases: string[]; name: string; smile
   { aliases: ['chloroform', '氯仿', '三氯甲烷'], name: '氯仿 (Chloroform)', smiles: 'ClC(Cl)Cl' },
   { aliases: ['acetonitrile', '乙腈'], name: '乙腈 (Acetonitrile)', smiles: 'CC#N' },
   { aliases: ['dmf', 'n,n-dimethylformamide', '二甲基甲酰胺'], name: 'DMF', smiles: 'CN(C)C=O' },
+  { aliases: ['adamantane', '金刚烷'], name: '金刚烷 (Adamantane)', smiles: 'C1C2CC3CC1CC(C2)C3' },
+  { aliases: ['amantadine', '1-aminoadamantane', '金刚烷胺', '1-氨基金刚烷'], name: '金刚烷胺 (Amantadine)', smiles: 'NC12CC3CC(CC(C3)C1)C2' },
+  { aliases: ['memantine', '美金刚'], name: '美金刚 (Memantine)', smiles: 'CC12CC3CC(C)(C1)CC(N)(C3)C2' },
+  { aliases: ['cubane', '立方烷'], name: '立方烷 (Cubane)', smiles: 'C12C3C4C1C5C2C3C45' },
+  { aliases: ['norbornane', '降冰片烷'], name: '降冰片烷 (Norbornane)', smiles: 'C1CC2CCC1C2' },
+  { aliases: ['camphor', '樟脑'], name: '樟脑 (Camphor)', smiles: 'CC1(C)C2CCC1(C)C(=O)C2' },
+  { aliases: ['bicyclo[2.2.2]octane', '双环[2.2.2]辛烷'], name: '双环[2.2.2]辛烷', smiles: 'C1CC2CCC1CC2' },
+  { aliases: ['prismane', '棱柱烷'], name: '棱柱烷 (Prismane)', smiles: 'C12C3C1C4C2C34' },
 ];
 
 export async function lookupStructureByName(query: string): Promise<LookupResult> {
@@ -172,6 +181,30 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
       source: 'local-dict',
       verified: true,
     };
+  }
+
+  // 1.8 桌面端本地 SQLite FTS5 万级开源化学物质库（毫秒级离线查 CAS/中英文名 → SMILES）
+  try {
+    const sqlHits = await searchKbSqlite(q, undefined, 5);
+    const exactSql =
+      sqlHits.find(
+        (r) =>
+          r.smiles &&
+          (r.cas.toLowerCase() === lower ||
+            r.nameZh.toLowerCase() === lower ||
+            r.nameEn.toLowerCase() === lower ||
+            r.aliases.some((a) => a.toLowerCase() === lower))
+      ) ?? sqlHits.find((r) => Boolean(r.smiles));
+    if (exactSql && exactSql.smiles) {
+      return {
+        name: exactSql.nameZh || exactSql.nameEn || q,
+        smiles: exactSql.smiles,
+        source: 'sqlite-kb',
+        verified: true,
+      };
+    }
+  } catch {
+    // 非桌面端或未安装 SQLite 数据包时静默继续
   }
 
   // 2. OPSIN 系统 IUPAC 命名解析

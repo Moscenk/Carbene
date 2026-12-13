@@ -132,6 +132,7 @@ export interface XtbResult {
   fukui_electrophilic: number[];
   total_energy_hartree: number | null;
   charge_source: ComputeSource;
+  optimized_xyz?: string | null;
 }
 
 export interface EngineCapabilities {

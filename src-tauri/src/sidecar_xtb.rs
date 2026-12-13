@@ -1,10 +1,14 @@
+use crate::storage::resolve_data_root;
+use chem_core::{element_by_num, export_xyz, ChemGraph, ComputeSource};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use chem_core::{export_xyz, ChemGraph, ComputeSource};
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tokio::process::Command;
 use tokio::sync::oneshot;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct XtbEngineStatus {
@@ -21,6 +25,8 @@ pub struct XtbResult {
     pub fukui_electrophilic: Vec<f64>, // f+ (亲核进攻位点)
     pub total_energy_hartree: Option<f64>,
     pub charge_source: ComputeSource,
+    #[serde(default)]
+    pub optimized_xyz: Option<String>,
 }
 
 /// 临时目录 RAII 守卫：无论计算成功、超时或崩溃，退出作用域必定清理临时目录
@@ -31,7 +37,125 @@ impl Drop for TempDirGuard {
     }
 }
 
-/// 优先定位 Tauri 随包内置的 binaries/xtb，其次回退到本机 PATH 中的 xtb
+/// 优先使用绿色数据目录下的 `data/tmp` 作为量化计算工作目录，规避 Windows `%TEMP%` 路径引发的 gfortran `OPEN(NEWUNIT=...)` 异常
+fn resolve_quantum_work_dir(app: &AppHandle, prefix: &str) -> Result<PathBuf, String> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let base = resolve_data_root(app)
+        .map(|(root, _)| root.join("tmp"))
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let work_dir = base.join(format!("{prefix}_{stamp}"));
+    std::fs::create_dir_all(&work_dir).map_err(|e| format!("创建临时计算目录失败: {e}"))?;
+    Ok(work_dir)
+}
+
+/// 当未提供全原子 3D XYZ 时，将 ChemGraph 补齐隐式氢与轻微非平面 3D 坐标，避免 xTB/ORCA 收到缺氢骨架导致 SCF 失败
+fn build_all_atom_xyz_fallback(graph: &ChemGraph) -> String {
+    let has_implicit_h = graph.atoms.iter().any(|a| a.implicit_h > 0);
+    let all_flat = graph.atoms.iter().all(|a| a.pos_3d.is_none());
+    if !has_implicit_h && !all_flat {
+        return export_xyz(graph, &graph.id);
+    }
+
+    let mut coords: Vec<(String, [f64; 3])> = Vec::new();
+    let mut heavy_pos: std::collections::HashMap<u32, [f64; 3]> = std::collections::HashMap::new();
+    for (idx, a) in graph.atoms.iter().enumerate() {
+        let sym = element_by_num(a.atomic_num).symbol.to_string();
+        let p = a.pos_3d.unwrap_or([
+            (a.pos_2d[0] - 300.0) / 42.0,
+            -(a.pos_2d[1] - 240.0) / 42.0,
+            if idx % 2 == 0 { 0.12 } else { -0.12 },
+        ]);
+        heavy_pos.insert(a.id, p);
+        coords.push((sym, p));
+    }
+
+    let h_offsets: [[f64; 3]; 4] = [
+        [0.0, 0.0, 1.08],
+        [0.0, 0.0, -1.08],
+        [0.94, 0.54, 0.36],
+        [-0.94, -0.54, -0.36],
+    ];
+    for a in &graph.atoms {
+        if a.implicit_h == 0 {
+            continue;
+        }
+        let base = heavy_pos[&a.id];
+        let mut avg = [0.0f64; 3];
+        let mut n_nb = 0.0;
+        for b in &graph.bonds {
+            let other = if b.from == a.id {
+                Some(b.to)
+            } else if b.to == a.id {
+                Some(b.from)
+            } else {
+                None
+            };
+            if let Some(oid) = other {
+                if let Some(op) = heavy_pos.get(&oid) {
+                    avg[0] += op[0] - base[0];
+                    avg[1] += op[1] - base[1];
+                    avg[2] += op[2] - base[2];
+                    n_nb += 1.0;
+                }
+            }
+        }
+        let mut out = if n_nb > 0.0 {
+            [-avg[0] / n_nb, -avg[1] / n_nb, -avg[2] / n_nb]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let norm = (out[0] * out[0] + out[1] * out[1] + out[2] * out[2]).sqrt();
+        if norm > 1e-4 {
+            out = [out[0] / norm, out[1] / norm, out[2] / norm];
+        } else {
+            out = [0.0, 0.0, 1.0];
+        }
+
+        for k in 0..(a.implicit_h as usize) {
+            let off = h_offsets[k % 4];
+            let dx = out[0] * 0.72 + off[0] * 0.65;
+            let dy = out[1] * 0.72 + off[1] * 0.65;
+            let dz = out[2] * 0.72 + off[2] * 0.65;
+            let d = (dx * dx + dy * dy + dz * dz).sqrt().max(0.2);
+            coords.push((
+                "H".to_string(),
+                [
+                    base[0] + dx / d * 1.09,
+                    base[1] + dy / d * 1.09,
+                    base[2] + dz / d * 1.09,
+                ],
+            ));
+        }
+    }
+
+    let mut lines = Vec::with_capacity(coords.len() + 2);
+    lines.push(coords.len().to_string());
+    lines.push(graph.id.clone());
+    for (sym, [x, y, z]) in coords {
+        lines.push(format!("{sym:<2}  {x:12.6}  {y:12.6}  {z:12.6}"));
+    }
+    lines.join("\n")
+}
+
+fn configure_xtb_env(cmd: &mut Command, bin: &Path) {
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    if let Some(share_dir) = bin
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|p| p.join("share").join("xtb"))
+    {
+        if share_dir.exists() {
+            cmd.env("XTBPATH", share_dir);
+        }
+    }
+}
+
+/// 优先定位用户指定路径、便携 `data/binaries/`、随包内置 `binaries/`，其次回退到本机 PATH 中的 xtb
 pub fn resolve_xtb_binary(app: &AppHandle, custom_path: Option<&str>) -> Option<PathBuf> {
     if let Some(p) = custom_path.filter(|s| !s.trim().is_empty()) {
         let pb = PathBuf::from(p.trim());
@@ -46,6 +170,25 @@ pub fn resolve_xtb_binary(app: &AppHandle, custom_path: Option<&str>) -> Option<
         "xtb"
     };
 
+    if let Ok((data_root, _)) = resolve_data_root(app) {
+        let candidates = [
+            data_root.join("binaries").join(bin_name),
+            data_root.join("binaries").join("xtb").join(bin_name),
+            data_root.join("binaries").join("xtb").join("bin").join(bin_name),
+            data_root
+                .join("binaries")
+                .join("xtb")
+                .join("stage")
+                .join("bin")
+                .join(bin_name),
+        ];
+        for c in candidates {
+            if c.exists() {
+                return Some(c);
+            }
+        }
+    }
+
     if let Ok(res_dir) = app.path().resource_dir() {
         let candidate = res_dir.join("binaries").join(bin_name);
         if candidate.exists() {
@@ -58,9 +201,13 @@ pub fn resolve_xtb_binary(app: &AppHandle, custom_path: Option<&str>) -> Option<
             .map(|d| d.to_path_buf())
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no parent"))
     }) {
-        let candidate = exe_dir.join(bin_name);
-        if candidate.exists() {
-            return Some(candidate);
+        for candidate in [
+            exe_dir.join("binaries").join(bin_name),
+            exe_dir.join(bin_name),
+        ] {
+            if candidate.exists() {
+                return Some(candidate);
+            }
         }
     }
 
@@ -134,7 +281,7 @@ fn parse_vfukui_stdout(stdout: &str, n_atoms: usize) -> (Vec<f64>, Vec<f64>, Opt
                 }
             }
         }
-        if line.contains("Fukui") && line.contains("f(+)") {
+        if line.contains("f(+)") && line.contains("f(-)") {
             in_fukui = true;
             continue;
         }
@@ -165,37 +312,45 @@ fn parse_vfukui_stdout(stdout: &str, n_atoms: usize) -> (Vec<f64>, Vec<f64>, Opt
     (f_minus, f_plus, total_energy)
 }
 
-/// 在隔离临时目录中异步执行 GFN2-xTB（支持过期 revision 强杀与 25s 超时保护）
+/// 在隔离临时目录中异步执行 GFN2-xTB（支持全原子 3D 输入、--opt 优化 + --vfukui 福井指数、过期取消与 30s 超时保护）
 pub async fn run_xtb_calculation(
     app: &AppHandle,
     graph: &ChemGraph,
     custom_path: Option<&str>,
+    xyz_override: Option<&str>,
     mut cancel_rx: oneshot::Receiver<()>,
 ) -> Result<XtbResult, String> {
     let bin = resolve_xtb_binary(app, custom_path)
-        .ok_or_else(|| "未检测到 xtb 可执行文件，请在设置中指定 xtb 路径或随包内置".to_string())?;
+        .ok_or_else(|| "未检测到 xtb 可执行文件（可将 xtb.exe 放至 data/binaries/xtb/ 或在设置中指定路径）".to_string())?;
 
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let work_dir = std::env::temp_dir().join(format!("carbene_xtb_{stamp}"));
-    std::fs::create_dir_all(&work_dir).map_err(|e| format!("创建临时计算目录失败: {e}"))?;
+    let work_dir = resolve_quantum_work_dir(app, "carbene_xtb")?;
     let _guard = TempDirGuard(work_dir.clone());
 
+    let xyz_text = xyz_override
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| build_all_atom_xyz_fallback(graph));
+    let n_xyz_atoms: usize = xyz_text
+        .lines()
+        .next()
+        .and_then(|l| l.trim().parse::<usize>().ok())
+        .unwrap_or(graph.atoms.len())
+        .max(graph.atoms.len());
+
     let input_xyz = work_dir.join("input.xyz");
-    std::fs::write(&input_xyz, export_xyz(graph, &graph.id))
-        .map_err(|e| format!("写入 XYZ 失败: {e}"))?;
+    std::fs::write(&input_xyz, &xyz_text).map_err(|e| format!("写入 XYZ 失败: {e}"))?;
 
     let net_charge: i32 = graph.atoms.iter().map(|a| a.formal_charge as i32).sum();
     let unpaired: u32 = graph.atoms.iter().map(|a| a.radical_electrons as u32).sum();
 
     let mut cmd = Command::new(&bin);
+    configure_xtb_env(&mut cmd, &bin);
     cmd.current_dir(&work_dir)
         .arg("input.xyz")
         .arg("--opt")
         .arg("normal")
-        .arg("--vfukui")
+        .arg("--norestart")
         .arg("--chrg")
         .arg(net_charge.to_string())
         .arg("--uhf")
@@ -207,7 +362,6 @@ pub async fn run_xtb_calculation(
         .spawn()
         .map_err(|e| format!("启动 xTB 子进程失败: {e}"))?;
 
-    // 提前取出 stdout/stderr 管道并发读取，避免管道缓冲区满死锁，同时允许 select! 中安全调用 child.kill()
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
 
@@ -232,10 +386,10 @@ pub async fn run_xtb_calculation(
             let _ = child.wait().await;
             return Err("计算已因画布新编辑自动取消".to_string());
         }
-        _ = tokio::time::sleep(Duration::from_secs(25)) => {
+        _ = tokio::time::sleep(Duration::from_secs(30)) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
-            return Err("xTB 计算超过 25 秒已自动中止".to_string());
+            return Err("xTB 计算超过 30 秒已自动中止".to_string());
         }
         res = child.wait() => {
             res.map_err(|e| format!("等待 xTB 子进程异常: {e}"))?
@@ -247,24 +401,58 @@ pub async fn run_xtb_calculation(
 
     if !status.success() {
         let stderr = String::from_utf8_lossy(&stderr_bytes);
-        return Err(format!(
-            "xTB 返回非零退出码 ({:?}): {}",
-            status.code(),
+        let stdout = String::from_utf8_lossy(&stdout_bytes);
+        let err_hint = if !stderr.trim().is_empty() {
             stderr.lines().take(4).collect::<Vec<_>>().join(" ")
-        ));
+        } else {
+            stdout.lines().rev().take(4).collect::<Vec<_>>().join(" ")
+        };
+        return Err(format!("xTB 返回非零退出码 ({:?}): {}", status.code(), err_hint));
     }
 
     let opt_xyz_path = work_dir.join("xtbopt.xyz");
-    let optimized_coords_3d = if opt_xyz_path.exists() {
-        parse_xyz_coords(&std::fs::read_to_string(&opt_xyz_path).unwrap_or_default())
+    let optimized_xyz = if opt_xyz_path.exists() {
+        std::fs::read_to_string(&opt_xyz_path).ok()
     } else {
-        Vec::new()
+        None
     };
+    let optimized_coords_3d = optimized_xyz
+        .as_deref()
+        .map(parse_xyz_coords)
+        .unwrap_or_default();
 
     let partial_charges = parse_charges_file(&work_dir.join("charges"));
     let stdout_str = String::from_utf8_lossy(&stdout_bytes);
-    let (fukui_nucleophilic, fukui_electrophilic, total_energy_hartree) =
-        parse_vfukui_stdout(&stdout_str, graph.atoms.len());
+    let (_, _, total_energy_hartree) = parse_vfukui_stdout(&stdout_str, n_xyz_atoms);
+
+    // 第二步：对优化后的几何快速执行单点 --vfukui（~0.05s）获取真实福井 f(+)/f(-) 指数
+    let mut fukui_nucleophilic = vec![0.0; n_xyz_atoms];
+    let mut fukui_electrophilic = vec![0.0; n_xyz_atoms];
+    let fukui_input = if opt_xyz_path.exists() {
+        "xtbopt.xyz"
+    } else {
+        "input.xyz"
+    };
+    let mut fcmd = Command::new(&bin);
+    configure_xtb_env(&mut fcmd, &bin);
+    fcmd.current_dir(&work_dir)
+        .arg(fukui_input)
+        .arg("--vfukui")
+        .arg("--norestart")
+        .arg("--chrg")
+        .arg(net_charge.to_string())
+        .arg("--uhf")
+        .arg(unpaired.to_string());
+    if let Ok(Ok(fout)) =
+        tokio::time::timeout(Duration::from_secs(15), fcmd.output()).await
+    {
+        if fout.status.success() {
+            let f_stdout = String::from_utf8_lossy(&fout.stdout);
+            let (fm, fp, _) = parse_vfukui_stdout(&f_stdout, n_xyz_atoms);
+            fukui_nucleophilic = fm;
+            fukui_electrophilic = fp;
+        }
+    }
 
     Ok(XtbResult {
         optimized_coords_3d,
@@ -273,6 +461,7 @@ pub async fn run_xtb_calculation(
         fukui_electrophilic,
         total_energy_hartree,
         charge_source: ComputeSource::XtbL3,
+        optimized_xyz,
     })
 }
 
@@ -309,6 +498,17 @@ pub fn resolve_orca_binary(app: &AppHandle, custom_path: Option<&str>) -> Option
     } else {
         "orca"
     };
+
+    if let Ok((data_root, _)) = resolve_data_root(app) {
+        for candidate in [
+            data_root.join("binaries").join(bin_name),
+            data_root.join("binaries").join("orca").join(bin_name),
+        ] {
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
 
     if let Ok(res_dir) = app.path().resource_dir() {
         let candidate = res_dir.join("binaries").join(bin_name);
@@ -375,31 +575,33 @@ pub async fn run_xtb_freq_and_cube(
     app: &AppHandle,
     graph: &ChemGraph,
     custom_path: Option<&str>,
+    xyz_override: Option<&str>,
     mut cancel_rx: oneshot::Receiver<()>,
 ) -> Result<QuantumCubeFreqResult, String> {
     let bin = resolve_xtb_binary(app, custom_path)
-        .ok_or_else(|| "未检测到 xtb 可执行文件，请在设置中指定 xtb 路径或随包内置".to_string())?;
+        .ok_or_else(|| "未检测到 xtb 可执行文件（可将 xtb.exe 放至 data/binaries/xtb/ 或在设置中指定路径）".to_string())?;
 
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let work_dir = std::env::temp_dir().join(format!("carbene_xtb_freq_{stamp}"));
-    std::fs::create_dir_all(&work_dir).map_err(|e| format!("创建临时计算目录失败: {e}"))?;
+    let work_dir = resolve_quantum_work_dir(app, "carbene_xtb_freq")?;
     let _guard = TempDirGuard(work_dir.clone());
 
+    let xyz_text = xyz_override
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| build_all_atom_xyz_fallback(graph));
     let input_xyz = work_dir.join("input.xyz");
-    std::fs::write(&input_xyz, export_xyz(graph, &graph.id))
-        .map_err(|e| format!("写入 XYZ 失败: {e}"))?;
+    std::fs::write(&input_xyz, &xyz_text).map_err(|e| format!("写入 XYZ 失败: {e}"))?;
 
     let net_charge: i32 = graph.atoms.iter().map(|a| a.formal_charge as i32).sum();
     let unpaired: u32 = graph.atoms.iter().map(|a| a.radical_electrons as u32).sum();
 
     let mut cmd = Command::new(&bin);
+    configure_xtb_env(&mut cmd, &bin);
     cmd.current_dir(&work_dir)
         .arg("input.xyz")
         .arg("--ohess")
         .arg("--molden")
+        .arg("--norestart")
         .arg("--chrg")
         .arg(net_charge.to_string())
         .arg("--uhf")
@@ -489,23 +691,23 @@ pub async fn run_orca_calculation(
     graph: &ChemGraph,
     method_line: Option<&str>,
     custom_path: Option<&str>,
+    xyz_override: Option<&str>,
     mut cancel_rx: oneshot::Receiver<()>,
 ) -> Result<QuantumCubeFreqResult, String> {
     let bin = resolve_orca_binary(app, custom_path)
-        .ok_or_else(|| "未检测到本机 ORCA 可执行文件，请在设置中指定 ORCA 路径或将其加入 PATH".to_string())?;
+        .ok_or_else(|| "本机尚未安装 ORCA（学术免费软件，需至 orcaforum.kofo.mpg.de 下载并加入 PATH 或放入 data/binaries/orca/；可先点击「ORCA .inp」导出输入文件）".to_string())?;
 
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let work_dir = std::env::temp_dir().join(format!("carbene_orca_{stamp}"));
-    std::fs::create_dir_all(&work_dir).map_err(|e| format!("创建 ORCA 临时目录失败: {e}"))?;
+    let work_dir = resolve_quantum_work_dir(app, "carbene_orca")?;
     let _guard = TempDirGuard(work_dir.clone());
 
     let net_charge: i32 = graph.atoms.iter().map(|a| a.formal_charge as i32).sum();
     let unpaired: u32 = graph.atoms.iter().map(|a| a.radical_electrons as u32).sum();
     let mult = unpaired + 1;
-    let xyz_full = export_xyz(graph, &graph.id);
+    let xyz_full = xyz_override
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| build_all_atom_xyz_fallback(graph));
     let xyz_body: String = xyz_full.lines().skip(2).collect::<Vec<_>>().join("\n");
 
     let header = method_line
@@ -520,6 +722,8 @@ pub async fn run_orca_calculation(
     std::fs::write(&inp_path, inp_content).map_err(|e| format!("写入 ORCA 输入文件失败: {e}"))?;
 
     let mut cmd = Command::new(&bin);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
     cmd.current_dir(&work_dir)
         .arg("job.inp")
         .stdout(std::process::Stdio::piped())

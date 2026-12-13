@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Copy, Globe, Loader2, Plus, Search, ShieldAlert, X } from 'lucide-react';
+import { BookOpen, Copy, Database, Globe, Loader2, Plus, Search, ShieldAlert, X } from 'lucide-react';
+import type { KbSqliteStats } from '../kernel/kernelBridge';
 import {
   ensureExtendedSubstancesLoaded,
+  getSqliteKbStats,
   lookupPubChem,
   searchLocalSubstances,
+  searchSqliteSubstances,
   subscribeSubstancesLoaded,
   SUBSTANCE_CATEGORIES,
   type SubstanceCategory,
@@ -20,9 +23,13 @@ export const EncyclopediaModal: React.FC = () => {
   const [selected, setSelected] = useState<SubstanceEntryWithSource | null>(null);
   const [copiedCas, setCopiedCas] = useState(false);
   const [subRev, setSubRev] = useState(0);
+  const [sqliteStats, setSqliteStats] = useState<KbSqliteStats | null>(null);
+  const [sqliteList, setSqliteList] = useState<SubstanceEntryWithSource[]>([]);
+  const [sqliteLoading, setSqliteLoading] = useState(false);
 
   useEffect(() => {
     void ensureExtendedSubstancesLoaded().then(() => setSubRev((v) => v + 1));
+    void getSqliteKbStats().then(setSqliteStats);
     return subscribeSubstancesLoaded(() => setSubRev((v) => v + 1));
   }, []);
 
@@ -34,10 +41,50 @@ export const EncyclopediaModal: React.FC = () => {
   const totalLocalCount = useMemo(() => searchLocalSubstances('', 'all').length, [subRev]);
   const localList = useMemo(() => searchLocalSubstances(query, category), [query, category, subRev]);
 
-  // 本地无命中且输入非空时，自动向 PubChem 检索（覆盖 1.19 亿化合物）
+  // 离线 SQLite FTS5 万级物质库检索（毫秒级，零网络消耗）
+  useEffect(() => {
+    if (!sqliteStats?.exists || sqliteStats.totalCount <= 0) {
+      setSqliteList([]);
+      setSqliteLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSqliteLoading(true);
+    const timer = setTimeout(() => {
+      void searchSqliteSubstances(query, category, 60).then((rows) => {
+        if (cancelled) return;
+        setSqliteList(rows);
+        setSqliteLoading(false);
+      });
+    }, 80);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, category, sqliteStats?.exists, sqliteStats?.totalCount]);
+
+  // 合并本地精选（316+）与 SQLite 开源大库（按 id / CAS 去重，优先保留精选条目）
+  const mergedOfflineList: SubstanceEntryWithSource[] = useMemo(() => {
+    if (sqliteList.length === 0) return localList;
+    const seenIds = new Set(localList.map((x) => x.id));
+    const seenCas = new Set(
+      localList.map((x) => x.cas.trim().toLowerCase()).filter((c) => c.length > 0)
+    );
+    const merged = [...localList];
+    for (const row of sqliteList) {
+      const casKey = row.cas.trim().toLowerCase();
+      if (seenIds.has(row.id) || (casKey && seenCas.has(casKey))) continue;
+      seenIds.add(row.id);
+      if (casKey) seenCas.add(casKey);
+      merged.push(row);
+    }
+    return merged;
+  }, [localList, sqliteList]);
+
+  // 本地精选与 SQLite 离线库均无命中且输入非空时，自动向 PubChem 检索（覆盖 1.19 亿化合物 + GHS）
   useEffect(() => {
     const q = query.trim();
-    if (!q || localList.length > 0) {
+    if (!q || sqliteLoading || mergedOfflineList.length > 0) {
       setOnlineHit(null);
       setOnlineTried('');
       setOnlineLoading(false);
@@ -57,14 +104,13 @@ export const EncyclopediaModal: React.FC = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, localList.length]);
+  }, [query, sqliteLoading, mergedOfflineList.length]);
 
   const list: SubstanceEntryWithSource[] = useMemo(() => {
-    const base = localList;
-    if (base.length > 0) return base;
+    if (mergedOfflineList.length > 0) return mergedOfflineList;
     if (onlineHit) return [onlineHit];
     return [];
-  }, [localList, onlineHit]);
+  }, [mergedOfflineList, onlineHit]);
 
   const active = selected && list.some((x) => x.id === selected.id) ? selected : list[0] ?? null;
 
@@ -76,7 +122,9 @@ export const EncyclopediaModal: React.FC = () => {
             <BookOpen className="w-4 h-4 text-sky-400" />
             <span className="font-semibold text-sm text-slate-100">化学物质百科</span>
             <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[11px]">
-              本地 {totalLocalCount} 条速查 · 联网自动查 PubChem（1.19 亿）· AI 可自动调用
+              {sqliteStats?.exists && sqliteStats.totalCount > 0
+                ? `离线 SQLite ${sqliteStats.totalCount.toLocaleString()} 条（+内置 ${totalLocalCount}）· 联网 PubChem（1.19 亿）`
+                : `本地 ${totalLocalCount} 条速查 · 联网自动查 PubChem（1.19 亿）· AI 可自动调用`}
             </span>
           </div>
           <button
@@ -130,18 +178,24 @@ export const EncyclopediaModal: React.FC = () => {
         <div className="flex-1 min-h-0 grid grid-cols-12 overflow-hidden">
           {/* 左侧词条列表 */}
           <div className="col-span-5 border-r border-slate-800 overflow-y-auto divide-y divide-slate-800/70">
+            {sqliteLoading && list.length === 0 && (
+              <div className="px-3 py-3 flex items-center gap-2 text-slate-400">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                正在检索本地 SQLite 离线化学库…
+              </div>
+            )}
             {onlineLoading && (
               <div className="px-3 py-3 flex items-center gap-2 text-slate-400">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                正在检索 PubChem（1.19 亿化合物）…
+                正在检索 PubChem（1.19 亿化合物 + GHS 安全摘要）…
               </div>
             )}
-            {!onlineLoading && list.length === 0 && (
+            {!sqliteLoading && !onlineLoading && list.length === 0 && (
               <div className="px-3 py-3 space-y-1 text-slate-400">
-                <div>本地速查表未收录「{query.trim()}」。</div>
+                <div>本地速查表与离线库未收录「{query.trim()}」。</div>
                 {onlineTried && !onlineHit && (
                   <div className="text-amber-300">
-                    PubChem 也未命中（可能拼写有误、或当前无网络连接）。可改用 CAS 号或直接输入 SMILES。
+                    PubChem 也未命中（可能拼写有误、或当前无网络连接）。可改用英文名、CAS 号或直接输入 SMILES。
                   </div>
                 )}
                 {!onlineTried && <div>输入后会自动联网检索 PubChem。</div>}
@@ -161,20 +215,18 @@ export const EncyclopediaModal: React.FC = () => {
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-slate-100 truncate flex items-center gap-1">
                       {item.source === 'pubchem' && <Globe className="w-3 h-3 shrink-0 text-sky-400" />}
+                      {item.source === 'sqlite' && <Database className="w-3 h-3 shrink-0 text-emerald-400" />}
                       {item.nameZh}
                     </span>
                     <span className="font-mono text-[11px] text-sky-300 shrink-0">{item.formula}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 mt-0.5">
                     <span className="truncate">{item.nameEn}</span>
-                    <span className="font-mono shrink-0">CAS {item.cas}</span>
+                    <span className="font-mono shrink-0">{item.cas ? `CAS ${item.cas}` : '—'}</span>
                   </div>
                 </button>
               );
             })}
-            {list.length === 0 && (
-              <div className="p-6 text-center text-slate-400">未找到匹配的物质词条。</div>
-            )}
           </div>
 
           {/* 右侧物性与安全详情 */}
@@ -204,6 +256,11 @@ export const EncyclopediaModal: React.FC = () => {
                       <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300">
                         {active.category}
                       </span>
+                      {active.dataSource && (
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300">
+                          {active.dataSource}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <button

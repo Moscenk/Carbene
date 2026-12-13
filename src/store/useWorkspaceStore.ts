@@ -1,5 +1,9 @@
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
-import type { ReactionTrajectory } from '../viewer3d/trajectoryBuilder';
+import {
+  patchSdfWithCoords3D,
+  sdfToAllAtomXyz,
+  type ReactionTrajectory,
+} from '../viewer3d/trajectoryBuilder';
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
 export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 import { create } from 'zustand';
@@ -1677,29 +1681,35 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   triggerXtbRefine: async () => {
-    const { doc, activeNodeId, xtbCustomPath } = get();
+    const { doc, activeNodeId, xtbCustomPath, active3DSdf } = get();
     const node = doc.nodes.find((n) => n.id === activeNodeId);
     if (!node || node.graph.atoms.length === 0) return;
 
     set({ isXtbRunning: true, statusMessage: '正在后台执行 L3 GFN2-xTB 量子化学构象优化与福井反应指数计算…' });
     try {
-      const res = await runXtbRefine(node.graph, xtbCustomPath);
+      const allAtomXyz = sdfToAllAtomXyz(active3DSdf, node.title);
+      const res = await runXtbRefine(node.graph, xtbCustomPath, allAtomXyz);
       const nextGraph = cloneGraph(node.graph);
-      if (res.optimized_coords_3d.length === nextGraph.atoms.length) {
+      const nHeavy = nextGraph.atoms.length;
+      if (res.optimized_coords_3d.length >= nHeavy) {
         nextGraph.atoms.forEach((a, i) => {
           a.pos_3d = res.optimized_coords_3d[i];
         });
       }
-      if (res.partial_charges.length === nextGraph.atoms.length) {
-        nextGraph.overlays.partial_charges = res.partial_charges;
+      if (res.partial_charges.length >= nHeavy) {
+        nextGraph.overlays.partial_charges = res.partial_charges.slice(0, nHeavy);
         nextGraph.overlays.charge_source = 'XtbL3';
       }
-      if (res.fukui_nucleophilic.length === nextGraph.atoms.length) {
-        nextGraph.overlays.fukui_nucleophilic = res.fukui_nucleophilic;
+      if (res.fukui_nucleophilic.length >= nHeavy) {
+        nextGraph.overlays.fukui_nucleophilic = res.fukui_nucleophilic.slice(0, nHeavy);
       }
-      if (res.fukui_electrophilic.length === nextGraph.atoms.length) {
-        nextGraph.overlays.fukui_electrophilic = res.fukui_electrophilic;
+      if (res.fukui_electrophilic.length >= nHeavy) {
+        nextGraph.overlays.fukui_electrophilic = res.fukui_electrophilic.slice(0, nHeavy);
       }
+
+      const patchedSdf =
+        patchSdfWithCoords3D(active3DSdf, res.optimized_coords_3d) ??
+        exportV2000Molfile(nextGraph, node.title);
 
       set((s) => ({
         doc: {
@@ -1708,7 +1718,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             n.id === activeNodeId ? { ...n, graph: nextGraph } : n
           ),
         },
-        active3DSdf: exportV2000Molfile(nextGraph, node.title),
+        active3DSdf: patchedSdf,
         active3DSource: 'GFN2-xTB',
         active3DError: null,
         heatmapMode: 'fukui-nuc',
