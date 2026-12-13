@@ -78,6 +78,7 @@ export interface PersistedAiConfig {
   apiKey: string;
   useLocalOnly: boolean;
   customPresets: CustomAiPresetItem[];
+  savedModelsByPreset?: Record<string, string[]>;
 }
 
 export type EditorTool =
@@ -1040,6 +1041,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           localStorage.setItem('carbene_ai_local_only', cfg.aiConfig.useLocalOnly ? 'true' : 'false');
           if (Array.isArray(cfg.aiConfig.customPresets)) {
             localStorage.setItem('carbene_ai_custom_presets', JSON.stringify(cfg.aiConfig.customPresets));
+          }
+          if (cfg.aiConfig.savedModelsByPreset && typeof cfg.aiConfig.savedModelsByPreset === 'object') {
+            localStorage.setItem(
+              'carbene_ai_saved_models',
+              JSON.stringify(cfg.aiConfig.savedModelsByPreset)
+            );
           }
         } catch {
           // ignore storage errors

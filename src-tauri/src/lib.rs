@@ -58,6 +58,7 @@ pub fn run() {
             commands::db_list_projects,
             commands::db_load_project,
             commands::ai_stream_chat,
+            commands::ai_fetch_models,
             commands::get_portable_info,
             commands::enable_portable_mode,
             commands::load_app_config,

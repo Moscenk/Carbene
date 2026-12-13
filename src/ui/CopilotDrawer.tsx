@@ -1,19 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   Cloud,
   Cpu,
   Database,
+  Eraser,
   HardDrive,
+  ListPlus,
+  Loader2,
   PanelRightClose,
   Plus,
+  RefreshCw,
   Send,
   Settings,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { generateOfflineIupacName } from '../kernel/iupacEngine';
-import { streamAiChat } from '../kernel/kernelBridge';
+import { fetchAiModels, streamAiChat } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import { solveHuckelMO } from '../kernel/quantumEngine';
 import { analyzeReactionEdge } from '../kernel/reactionKnowledgeBase';
@@ -83,6 +89,7 @@ const BUILTIN_PROVIDER_PRESETS: ProviderPreset[] = [
 ];
 
 const CUSTOM_PRESETS_KEY = 'carbene_ai_custom_presets';
+const SAVED_MODELS_KEY = 'carbene_ai_saved_models';
 
 function toProviderPreset(item: CustomAiPresetItem): ProviderPreset {
   const mode: DeployMode = item.deployMode === 'local' ? 'local' : 'api';
@@ -120,6 +127,26 @@ function loadCustomPresets(): ProviderPreset[] {
   }
 }
 
+function loadSavedModelsMap(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(SAVED_MODELS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(v)) {
+        out[k] = Array.from(
+          new Set(v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0))
+        );
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 function serializeCustomPresets(list: ProviderPreset[]): CustomAiPresetItem[] {
   return list.map((p) => ({
     id: p.id,
@@ -133,6 +160,14 @@ function serializeCustomPresets(list: ProviderPreset[]): CustomAiPresetItem[] {
 function saveCustomPresetsLocal(list: ProviderPreset[]) {
   try {
     localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(serializeCustomPresets(list)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function saveModelsMapLocal(map: Record<string, string[]>) {
+  try {
+    localStorage.setItem(SAVED_MODELS_KEY, JSON.stringify(map));
   } catch {
     // ignore storage errors
   }
@@ -268,6 +303,9 @@ export const CopilotDrawer: React.FC = () => {
   const [lookupInput, setLookupInput] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [customPresets, setCustomPresets] = useState<ProviderPreset[]>(() => loadCustomPresets());
+  const [savedModelsByPreset, setSavedModelsByPreset] = useState<Record<string, string[]>>(() =>
+    loadSavedModelsMap()
+  );
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
     () => localStorage.getItem('carbene_ai_preset_id') || 'gemini'
   );
@@ -289,6 +327,15 @@ export const CopilotDrawer: React.FC = () => {
     return savedFlag !== 'false' && !savedKey;
   });
 
+  // 远端模型列表拉取状态
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [remoteModels, setRemoteModels] = useState<string[] | null>(null);
+  const [remoteFetchedUrl, setRemoteFetchedUrl] = useState<string>('');
+  const [modelFilter, setModelFilter] = useState('');
+  const [modelStatus, setModelStatus] = useState<{ kind: 'info' | 'ok' | 'err'; text: string } | null>(
+    null
+  );
+
   // 从便携 data/config.json 自动水合本机 AI 配置（如存在）
   useEffect(() => {
     if (!persistedAiConfig) return;
@@ -300,6 +347,9 @@ export const CopilotDrawer: React.FC = () => {
     setUseLocalOnly(Boolean(persistedAiConfig.useLocalOnly));
     if (Array.isArray(persistedAiConfig.customPresets)) {
       setCustomPresets(persistedAiConfig.customPresets.map(toProviderPreset));
+    }
+    if (persistedAiConfig.savedModelsByPreset) {
+      setSavedModelsByPreset(persistedAiConfig.savedModelsByPreset);
     }
   }, [persistedAiConfig]);
 
@@ -318,6 +368,11 @@ export const CopilotDrawer: React.FC = () => {
   const activePresetObj = allPresets.find((p) => p.id === selectedPresetId);
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
+  const currentSavedModels = savedModelsByPreset[selectedPresetId] ?? [];
+  const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/, '');
+  const hasRemoteForCurrentUrl = remoteModels !== null && remoteFetchedUrl === normalizedBaseUrl;
+  const remoteSet = hasRemoteForCurrentUrl ? new Set(remoteModels) : null;
+
   const persistAll = (next: {
     presetId: string;
     deployMode: DeployMode;
@@ -326,6 +381,7 @@ export const CopilotDrawer: React.FC = () => {
     apiKey: string;
     useLocalOnly: boolean;
     customList: ProviderPreset[];
+    savedMap: Record<string, string[]>;
   }) => {
     try {
       localStorage.setItem('carbene_ai_preset_id', next.presetId);
@@ -338,6 +394,7 @@ export const CopilotDrawer: React.FC = () => {
       // ignore
     }
     saveCustomPresetsLocal(next.customList);
+    saveModelsMapLocal(next.savedMap);
     setAiConfig({
       presetId: next.presetId,
       deployMode: next.deployMode,
@@ -346,6 +403,25 @@ export const CopilotDrawer: React.FC = () => {
       apiKey: next.apiKey,
       useLocalOnly: next.useLocalOnly,
       customPresets: serializeCustomPresets(next.customList),
+      savedModelsByPreset: next.savedMap,
+    });
+  };
+
+  const updateCurrentSavedModels = (nextList: string[], overrideModel?: string) => {
+    const deduped = Array.from(new Set(nextList.map((s) => s.trim()).filter(Boolean)));
+    const nextMap = { ...savedModelsByPreset, [selectedPresetId]: deduped };
+    setSavedModelsByPreset(nextMap);
+    const nextModel = overrideModel !== undefined ? overrideModel : model;
+    if (overrideModel !== undefined) setModel(overrideModel);
+    persistAll({
+      presetId: selectedPresetId,
+      deployMode,
+      baseUrl: baseUrl.trim(),
+      model: nextModel.trim(),
+      apiKey,
+      useLocalOnly,
+      customList: customPresets,
+      savedMap: nextMap,
     });
   };
 
@@ -353,7 +429,12 @@ export const CopilotDrawer: React.FC = () => {
     setSelectedPresetId(p.id);
     setDeployMode(p.deployMode);
     setBaseUrl(p.baseUrl);
-    setModel(p.model);
+    const saved = savedModelsByPreset[p.id];
+    setModel(p.model || (saved && saved[0]) || '');
+    setRemoteModels(null);
+    setRemoteFetchedUrl('');
+    setModelStatus(null);
+    setModelFilter('');
     if (p.deployMode === 'local') {
       setUseLocalOnly(false);
     }
@@ -366,7 +447,6 @@ export const CopilotDrawer: React.FC = () => {
     } else if (mode === 'api' && baseUrl.trim() === 'http://localhost:11434/v1') {
       setBaseUrl('');
     }
-    // 同步更新用户自定义预设项本身的部署模式标签
     if (activePresetObj?.userAdded) {
       const nextList = customPresets.map((item) =>
         item.id === activePresetObj.id
@@ -379,6 +459,98 @@ export const CopilotDrawer: React.FC = () => {
       );
       setCustomPresets(nextList);
       saveCustomPresetsLocal(nextList);
+    }
+  };
+
+  const handleFetchRemoteList = async (): Promise<string[] | null> => {
+    const targetUrl = baseUrl.trim().replace(/\/+$/, '');
+    if (!targetUrl) {
+      setModelStatus({ kind: 'err', text: '请先填写 Base URL 再拉取模型列表' });
+      return null;
+    }
+    setFetchingModels(true);
+    setModelStatus({ kind: 'info', text: '正在拉取 /models 在线模型列表…' });
+    try {
+      const list = await fetchAiModels(targetUrl, apiKey);
+      setRemoteModels(list);
+      setRemoteFetchedUrl(targetUrl);
+      if (list.length === 0) {
+        setModelStatus({ kind: 'info', text: '接口返回成功，但模型列表为空（0 个）' });
+      } else {
+        setModelStatus({ kind: 'ok', text: `已拉取 ${list.length} 个可用模型` });
+      }
+      return list;
+    } catch (err) {
+      setModelStatus({
+        kind: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    } finally {
+      setFetchingModels(false);
+    }
+  };
+
+  const handleAddAllModels = async () => {
+    const list = hasRemoteForCurrentUrl && remoteModels ? remoteModels : await handleFetchRemoteList();
+    if (!list || list.length === 0) return;
+    const beforeCount = currentSavedModels.length;
+    const merged = Array.from(new Set([...currentSavedModels, ...list]));
+    const addedCount = merged.length - beforeCount;
+    const nextActiveModel = model.trim() ? model : list[0];
+    updateCurrentSavedModels(merged, nextActiveModel);
+    setModelStatus({
+      kind: 'ok',
+      text:
+        addedCount > 0
+          ? `已添加 ${addedCount} 个模型（当前共保存 ${merged.length} 个）`
+          : `全部 ${list.length} 个模型均已在列表中`,
+    });
+  };
+
+  const handlePruneInvalidModels = async () => {
+    // 总是拉取最新 /models 进行权威比对，避免用过期的旧缓存误删
+    const fresh = await handleFetchRemoteList();
+    if (!fresh) return;
+    const validSet = new Set(fresh);
+    const currentTrimmed = model.trim();
+    const hadCurrentInvalid = Boolean(currentTrimmed) && !validSet.has(currentTrimmed);
+
+    const kept = currentSavedModels.filter((m) => validSet.has(m));
+    const removedCount = currentSavedModels.length - kept.length;
+
+    let nextModel = model;
+    if (hadCurrentInvalid) {
+      nextModel = kept[0] ?? '';
+    }
+
+    if (removedCount === 0 && !hadCurrentInvalid) {
+      setModelStatus({
+        kind: 'ok',
+        text:
+          currentSavedModels.length > 0
+            ? `已校验：全部 ${currentSavedModels.length} 个已保存模型均在线有效`
+            : '当前模型有效，无可清理的失效模型',
+      });
+      return;
+    }
+
+    updateCurrentSavedModels(kept, nextModel);
+    const extra = hadCurrentInvalid
+      ? `；当前失效模型「${currentTrimmed}」已${nextModel ? `切换为 ${nextModel}` : '清空'}`
+      : '';
+    setModelStatus({
+      kind: 'ok',
+      text: `已移除 ${removedCount + (hadCurrentInvalid && !currentSavedModels.includes(currentTrimmed) ? 1 : 0)} 个失效模型（剩余 ${kept.length} 个有效）${extra}`,
+    });
+  };
+
+  const handleToggleSingleModel = (modelId: string) => {
+    if (currentSavedModels.includes(modelId)) {
+      const next = currentSavedModels.filter((m) => m !== modelId);
+      updateCurrentSavedModels(next);
+    } else {
+      updateCurrentSavedModels([...currentSavedModels, modelId], model.trim() ? undefined : modelId);
     }
   };
 
@@ -407,8 +579,12 @@ export const CopilotDrawer: React.FC = () => {
 
   const handleDeleteCustomPreset = (id: string) => {
     const next = customPresets.filter((p) => p.id !== id);
+    const nextMap = { ...savedModelsByPreset };
+    delete nextMap[id];
     setCustomPresets(next);
+    setSavedModelsByPreset(nextMap);
     saveCustomPresetsLocal(next);
+    saveModelsMapLocal(nextMap);
     if (selectedPresetId === id) {
       applyPreset(BUILTIN_PROVIDER_PRESETS[0]);
     }
@@ -420,6 +596,13 @@ export const CopilotDrawer: React.FC = () => {
     const allowKeyFree = deployMode === 'local' || isLocalhostEndpoint(trimmedUrl);
     const shouldUseLocalOnly = !trimmedUrl || (!apiKey.trim() && !allowKeyFree);
     setUseLocalOnly(shouldUseLocalOnly);
+    // 保存配置时若填了模型名，自动收录进当前源的已保存模型列表
+    const nextSavedForPreset =
+      trimmedModel && !currentSavedModels.includes(trimmedModel)
+        ? [...currentSavedModels, trimmedModel]
+        : currentSavedModels;
+    const nextMap = { ...savedModelsByPreset, [selectedPresetId]: nextSavedForPreset };
+    setSavedModelsByPreset(nextMap);
     persistAll({
       presetId: selectedPresetId,
       deployMode,
@@ -428,6 +611,7 @@ export const CopilotDrawer: React.FC = () => {
       apiKey,
       useLocalOnly: shouldUseLocalOnly,
       customList: customPresets,
+      savedMap: nextMap,
     });
     setShowSettings(false);
   };
@@ -519,6 +703,10 @@ export const CopilotDrawer: React.FC = () => {
         ? `${activePresetObj?.label ?? '本地'} · ${model.trim()}`
         : '内置离线化学诊断 (免Key)';
 
+  const filteredRemoteModels = (remoteModels ?? []).filter((id) =>
+    !modelFilter.trim() ? true : id.toLowerCase().includes(modelFilter.trim().toLowerCase())
+  );
+
   return (
     <aside className="w-80 xl:w-96 shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden text-xs">
       <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0">
@@ -596,7 +784,7 @@ export const CopilotDrawer: React.FC = () => {
       </form>
 
       {showSettings && (
-        <div className="p-2.5 border-b border-slate-800 bg-slate-950 space-y-2 shrink-0 max-h-96 overflow-y-auto">
+        <div className="p-2.5 border-b border-slate-800 bg-slate-950 space-y-2 shrink-0 max-h-[62vh] overflow-y-auto">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-semibold text-slate-300">模型源预设</span>
             <button
@@ -767,13 +955,6 @@ export const CopilotDrawer: React.FC = () => {
             className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-100"
           />
           <input
-            type="text"
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            placeholder="模型名（如 hydrogen / deepseek-flash / 本地模型名）"
-            className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-100"
-          />
-          <input
             type="password"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
@@ -784,7 +965,197 @@ export const CopilotDrawer: React.FC = () => {
             }
             className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-100"
           />
-          <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            placeholder="当前使用模型 ID（可手填或点击下方拉取列表选择）"
+            className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-100"
+          />
+
+          {/* 模型列表管理条：拉取列表 / 添加全部模型 / 移除失效模型 */}
+          <div className="grid grid-cols-3 gap-1 text-[10px]">
+            <button
+              type="button"
+              disabled={fetchingModels || !baseUrl.trim()}
+              onClick={() => void handleFetchRemoteList()}
+              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-sky-300 font-medium"
+              title="向当前 Base URL 的 /models 接口拉取在线可用模型列表"
+            >
+              {fetchingModels ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3 h-3" />
+              )}
+              拉取列表
+            </button>
+            <button
+              type="button"
+              disabled={fetchingModels || !baseUrl.trim()}
+              onClick={() => void handleAddAllModels()}
+              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-emerald-300 font-medium"
+              title="一键将在线拉取到的全部模型添加到当前源的已保存模型列表"
+            >
+              <ListPlus className="w-3 h-3" />
+              添加全部
+            </button>
+            <button
+              type="button"
+              disabled={fetchingModels || !baseUrl.trim()}
+              onClick={() => void handlePruneInvalidModels()}
+              className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-amber-300 font-medium"
+              title="重新校验 /models 并一键移除所有已下架或不可用的失效模型"
+            >
+              <Eraser className="w-3 h-3" />
+              移除失效
+            </button>
+          </div>
+
+          {modelStatus && (
+            <div
+              className={`px-2 py-1 rounded text-[10px] border ${
+                modelStatus.kind === 'err'
+                  ? 'bg-rose-950/50 border-rose-500/40 text-rose-200'
+                  : modelStatus.kind === 'ok'
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-200'
+                    : 'bg-slate-900 border-slate-700 text-slate-300'
+              }`}
+            >
+              {modelStatus.text}
+            </div>
+          )}
+
+          {/* 当前源已保存的模型列表（一键切换 / 失效标红 / 单项移除） */}
+          {currentSavedModels.length > 0 && (
+            <div className="p-2 rounded bg-slate-900/90 border border-slate-800 space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <span>已保存模型 ({currentSavedModels.length})</span>
+                <button
+                  type="button"
+                  onClick={() => updateCurrentSavedModels([])}
+                  className="text-slate-500 hover:text-rose-400"
+                >
+                  清空
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto">
+                {currentSavedModels.map((mId) => {
+                  const isCurrent = model.trim() === mId;
+                  const isInvalid = remoteSet !== null && !remoteSet.has(mId);
+                  return (
+                    <span
+                      key={mId}
+                      className={`inline-flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded border text-[10px] font-mono ${
+                        isInvalid
+                          ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                          : isCurrent
+                            ? 'bg-sky-600 border-sky-500 text-white'
+                            : 'bg-slate-950 border-slate-700 text-slate-200'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setModel(mId)}
+                        className="truncate max-w-[175px]"
+                        title={`点击切换为 ${mId}`}
+                      >
+                        {mId}
+                      </button>
+                      {isInvalid && (
+                        <span className="px-1 rounded bg-rose-500/30 text-[9px] font-sans">
+                          失效
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCurrentSavedModels(currentSavedModels.filter((x) => x !== mId))
+                        }
+                        title="移除此模型"
+                        className="opacity-70 hover:opacity-100"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 在线拉取的模型候选列表（搜索过滤 + 单项添加/切换） */}
+          {hasRemoteForCurrentUrl && remoteModels && remoteModels.length > 0 && (
+            <div className="p-2 rounded bg-slate-900/90 border border-sky-500/30 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[10px]">
+                <span className="text-sky-300 font-medium">
+                  在线可用模型 ({filteredRemoteModels.length}/{remoteModels.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRemoteModels(null)}
+                  className="text-slate-400 hover:text-slate-200"
+                >
+                  收起
+                </button>
+              </div>
+              {remoteModels.length > 6 && (
+                <input
+                  type="text"
+                  value={modelFilter}
+                  onChange={(e) => setModelFilter(e.target.value)}
+                  placeholder="筛选模型名…"
+                  className="w-full px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-100"
+                />
+              )}
+              <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                {filteredRemoteModels.map((mId) => {
+                  const isAdded = currentSavedModels.includes(mId);
+                  const isCurrent = model.trim() === mId;
+                  return (
+                    <div
+                      key={mId}
+                      className="flex items-center justify-between gap-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-800 hover:border-sky-500/40 text-[10px] font-mono"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModel(mId);
+                          if (!isAdded) {
+                            updateCurrentSavedModels([...currentSavedModels, mId], mId);
+                          }
+                        }}
+                        className={`flex-1 text-left truncate ${
+                          isCurrent ? 'text-sky-300 font-semibold' : 'text-slate-200'
+                        }`}
+                        title={`选用 ${mId}`}
+                      >
+                        {mId}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSingleModel(mId)}
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-sans text-[9px] shrink-0 ${
+                          isAdded
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                        }`}
+                      >
+                        {isAdded ? (
+                          <>
+                            <Check className="w-2.5 h-2.5" /> 已加
+                          </>
+                        ) : (
+                          '+ 添加'
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex gap-1.5 pt-0.5">
             <button
               type="button"
               onClick={() => {
@@ -798,6 +1169,7 @@ export const CopilotDrawer: React.FC = () => {
                   apiKey: '',
                   useLocalOnly: true,
                   customList: customPresets,
+                  savedMap: savedModelsByPreset,
                 });
                 setShowSettings(false);
               }}

@@ -6,7 +6,7 @@ use chem_core::{
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use crate::ai_proxy::{stream_openai_chat, AiStreamRequest};
+use crate::ai_proxy::{fetch_openai_models, stream_openai_chat, AiStreamRequest};
 use crate::dispatcher::ComputeDispatcher;
 use crate::onnx_runner::{inspect_onnx_slot, OnnxSlotStatus};
 use crate::sidecar_obabel::{check_obabel_status, convert_with_obabel, ObabelStatus};
@@ -215,6 +215,11 @@ pub fn db_load_project(app: AppHandle, id: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn ai_stream_chat(app: AppHandle, request: AiStreamRequest) -> Result<(), String> {
     stream_openai_chat(app, request).await
+}
+
+#[tauri::command]
+pub async fn ai_fetch_models(base_url: String, api_key: String) -> Result<Vec<String>, String> {
+    fetch_openai_models(base_url, api_key).await
 }
 
 #[tauri::command]

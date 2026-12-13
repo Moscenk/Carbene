@@ -327,7 +327,42 @@ export async function dbLoadProject(id: string): Promise<CanvasDocument> {
   return JSON.parse(map[id].docJson) as CanvasDocument;
 }
 
-// ===== AI 副驾驶 SSE 流式接口 =====
+// ===== AI 副驾驶模型列表拉取 & SSE 流式接口 =====
+
+export async function fetchAiModels(baseUrl: string, apiKey: string): Promise<string[]> {
+  const cleanUrl = baseUrl.trim().replace(/\/+$/, '');
+  if (!cleanUrl) throw new Error('请先填写 Base URL');
+  if (isTauriRuntime()) {
+    return invoke<string[]>('ai_fetch_models', {
+      baseUrl: cleanUrl,
+      apiKey: apiKey.trim(),
+    });
+  }
+  const headers: Record<string, string> = {};
+  if (apiKey.trim()) {
+    headers.Authorization = `Bearer ${apiKey.trim()}`;
+  }
+  const resp = await fetch(`${cleanUrl}/models`, { headers });
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+  }
+  const json = (await resp.json()) as {
+    data?: Array<{ id?: string }>;
+    models?: Array<{ name?: string; id?: string }>;
+  };
+  const raw: string[] = [];
+  if (Array.isArray(json.data)) {
+    for (const item of json.data) {
+      if (item?.id?.trim()) raw.push(item.id.trim());
+    }
+  } else if (Array.isArray(json.models)) {
+    for (const item of json.models) {
+      const id = item?.name?.trim() || item?.id?.trim();
+      if (id) raw.push(id);
+    }
+  }
+  return Array.from(new Set(raw)).sort();
+}
 
 export async function streamAiChat(opts: {
   baseUrl: string;
