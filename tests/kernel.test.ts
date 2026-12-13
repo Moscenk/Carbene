@@ -514,15 +514,16 @@ check('3D 体积波函数 .cube 生成 + ORCA/Gaussian 导出 + HOSE/溶剂波�
 });
 
 check('立体化学不变量 & OpenChemLib Sanitizer 门禁（外消旋体禁标单一 R/S + 最小位次 IUPAC）', () => {
-  // 1. 1-溴丁烷最小位次离线 IUPAC 命名必须是 1-bromo-butane（绝不是 4-bromo-butane）
+  // 1. 1-溴丁烷离线 IUPAC 命名必须是 1-bromobutane
+  //    （IUPAC 规范：取代基前缀与母体之间不加多余连字符；且必须是最小位次 1- 而非 4-）
   const bromobutane = mkGraph(
     'c4br',
     [[1, 6], [2, 6], [3, 6], [4, 6], [5, 35]],
     [[1, 2, 1], [2, 3, 1], [3, 4, 1], [4, 5, 1]]
   );
   const nameBr = generateOfflineIupacName(bromobutane);
-  if (nameBr !== '1-bromo-butane') {
-    throw new Error(`Expected 1-bromo-butane, got ${nameBr}`);
+  if (nameBr !== '1-bromobutane') {
+    throw new Error(`Expected 1-bromobutane, got ${nameBr}`);
   }
 
   // 2. 1-丁烯经 mCPBA 环氧化与 Br2 加成不得产生非法楔形键或单一绝对 (R)/(S) 假手性
@@ -701,7 +702,7 @@ check('内置模型思考过程解析：reasoning_content 与 think 标签双通
   return 'native/content-tag/streaming/multi 4 通道全部正确拆分';
 });
 
-console.log('===== CARBENE v0.3.0 AUTOMATED TEST SUITE =====');
+console.log('===== CARBENE v0.4.0 AUTOMATED TEST SUITE =====');
 let failed = 0;
 for (const r of results) {
   console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + ' :: ' + r.detail);

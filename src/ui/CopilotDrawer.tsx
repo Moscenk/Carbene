@@ -31,6 +31,12 @@ import {
   stripToolFencesForDisplay,
   type CanvasToolProposal,
 } from '../kernel/aiCanvasTools';
+import {
+  executeReadOnlyChemTool,
+  isReadOnlyChemTool,
+  READONLY_CHEM_AI_TOOLS,
+} from '../kernel/aiReadOnlyTools';
+import { getAllChemSkills, type ChemSkillDefinition } from '../kernel/chemSkills';
 import { generateOfflineIupacName } from '../kernel/iupacEngine';
 import { splitThinkTags } from '../kernel/thinkTags';
 import { fetchAiModels, streamAiChat, type AiToolCall } from '../kernel/kernelBridge';
@@ -57,6 +63,8 @@ interface ChatMsg {
   /** 本条消息是否来自外部大模型（内置模型）而非离线确定性诊断 */
   fromModel?: boolean;
   toolProposals?: CanvasToolProposal[];
+  /** 已自动执行的只读化学知识库工具调用轨迹 */
+  toolTraces?: Array<{ badge: string }>;
 }
 
 type DeployMode = 'api' | 'local';
@@ -512,6 +520,10 @@ export const CopilotDrawer: React.FC = () => {
       return next;
     });
   };
+
+  /** 化学技能包：把领域操作要点注入系统提示词，显著提升弱化学模型的表现 */
+  const [chemSkills] = useState<ChemSkillDefinition[]>(() => getAllChemSkills());
+  const activeSkillIds = chemSkills.map((sk) => sk.id);
 
   const toggleShowReasoning = () => {
     setShowReasoning((prev) => {
@@ -1023,128 +1035,170 @@ export const CopilotDrawer: React.FC = () => {
       '',
       canvasNodesList,
       '',
-      '【画布写入工具权限说明（人工审批门控）】',
-      '1. 你拥有写入画布的工具：add_molecule_node（新增单个分子）、add_reaction_route（一次性写入多步合成路线与反应边）、connect_reaction_edge（连接画布已有节点）、update_node_notes（更新节点标题或笔记）、replace_node_structure（替换节点结构）。',
-      '2. 当用户明确要求向画布绘制/添加分子、设计并写入合成路线、连线或补充笔记时，请优先调用相应工具（若无法触发原生工具调用，也可输出 ```carbene-tool JSON``` 代码块）。',
-      '3. 所有工具调用都不会直接生效，界面会向用户弹出审批卡片，经人工点击「批准并写入画布」后才会执行；请同时用 1-2 句中文向用户说明你的提议。',
+      '【只读化学知识库与内核自检工具（免审批，系统自动执行并回传结果）】',
+      '你拥有 3 个只读化学工具，可以随时直接调用，系统会自动执行并把确定性结果回传给你继续作答：',
+      '- lookup_substance_encyclopedia(query): 查本地物质百科（CAS、分子式、MW、熔沸点、pKa、溶解性、GHS 危害、安全要点、用途、SMILES）。',
+      '- search_reaction_mechanism_kb(query): 检索本地反应机理知识库（SMIRKS、典型试剂、ΔH‡/ΔS‡、选择性与分步弯箭头）。',
+      '- run_chem_kernel_check(mode, reagents?): 调用确定性内核——同锅试剂安全红牌 / 当前分子 Eyring 反应边预测 / 精确质量与结构简式。',
+      '重要：凡是涉及具体试剂或溶剂的物性、安全、相容性，人名反应机理，合成路线规划，或你不确定的事实，**必须先调用上述只读工具核实**，再基于返回结果作答。不要凭记忆臆断。',
+      '',
+      '【画布写入工具（人工审批门控）】',
+      '1. 你拥有写入画布的工具：add_molecule_node、add_reaction_route、connect_reaction_edge、update_node_notes、replace_node_structure。',
+      '2. 当用户要求把结构画到画布上、设计并写入合成路线、连线或补笔记时，请直接调用相应工具，不必反复确认——写入不会立即生效，界面会弹出审批卡片由用户把关。',
+      '3. 若用户只是提问、解释机理或核对数据，则不要调用写入工具，用文字回答即可。',
       '4. 填写 SMILES 时务必核对每个环编号成对闭合（如四氢萘为 C1CCCc2ccccc21，不是 C1CCCc2ccccc2）且碳链数目准确。',
+      ...chemSkills
+        .filter((sk) => activeSkillIds.includes(sk.id))
+        .flatMap((sk) => ['', sk.instructions]),
     ].join('\n');
 
-    let accText = '';
-    let accReasoning = '';
-    let accRawStream = '';
-    let accToolCalls: AiToolCall[] = [];
+    const allTools = [...READONLY_CHEM_AI_TOOLS, ...CANVAS_AI_TOOLS];
+    const baseHistory: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+      { role: 'system', content: sysPrompt },
+      ...messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+      { role: 'user', content: q },
+    ];
+    const allTraces: Array<{ badge: string }> = [];
 
-    await streamAiChat({
-      baseUrl: baseUrl.trim(),
-      apiKey: apiKey.trim() || 'local',
-      model: model.trim(),
-      tools: CANVAS_AI_TOOLS,
-      messages: [
-        { role: 'system', content: sysPrompt },
-        ...messages.slice(-6).map((m) => ({ role: m.role, content: m.content })),
-        { role: 'user', content: q },
-      ],
-      requestReasoning: true,
-      onReasoning: (delta) => {
-        accReasoning += delta;
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? { ...m, reasoning: (m.reasoning ?? '') + delta }
-              : m
-          )
-        );
-      },
-      onDelta: (delta) => {
-        accRawStream += delta;
-        // 兼容把思考内容写在 content 里的 think 标签式模型
-        const split = splitThinkTags(accRawStream);
-        const mergedReasoning = (accReasoning + split.reasoning).trim();
-        accText = split.content;
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  content: split.content,
-                  reasoning: mergedReasoning || undefined,
-                  // 正文一开始输出，就把思考过程自动折叠（用户仍可点开）
-                  reasoningOpen: split.content.length > 0 ? false : m.reasoningOpen,
-                }
-              : m
-          )
-        );
-      },
-      onToolCalls: (calls) => {
-        accToolCalls = calls;
-      },
-      onDone: () => {
-        // 没有思维链时清掉空字符串，避免渲染空面板
-        const finalSplit = splitThinkTags(accRawStream);
-        const finalReasoning = (accReasoning + finalSplit.reasoning).trim();
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  content: finalSplit.content || m.content,
-                  reasoning: finalReasoning || undefined,
-                }
-              : m
-          )
-        );
-        const proposals = parseCanvasToolProposals(accToolCalls, finalSplit.content || accText);
-        if (proposals.length > 0) {
-          const autoRun = autoApplyTools;
+    const runAgentRound = async (
+      roundMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+      round: number
+    ): Promise<void> => {
+      let accText = '';
+      let accReasoning = '';
+      let accRawStream = '';
+      let accToolCalls: AiToolCall[] = [];
+      let hadError = false;
+
+      await streamAiChat({
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim() || 'local',
+        model: model.trim(),
+        tools: allTools,
+        messages: roundMessages,
+        requestReasoning: true,
+        onReasoning: (delta) => {
+          accReasoning += delta;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId ? { ...m, reasoning: (m.reasoning ?? '') + delta } : m
+            )
+          );
+        },
+        onDelta: (delta) => {
+          accRawStream += delta;
+          const split = splitThinkTags(accRawStream);
+          const mergedReasoning = (accReasoning + split.reasoning).trim();
+          accText = split.content;
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantId
                 ? {
                     ...m,
-                    content:
-                      stripToolFencesForDisplay(m.content) ||
-                      (autoRun
-                        ? `已生成 ${proposals.length} 项画布写入，正在自动写入画布…`
-                        : `已生成 ${proposals.length} 项画布写入提议，请核对下方内容并点击「批准并写入画布」。`),
-                    toolProposals: proposals,
+                    content: split.content,
+                    reasoning: mergedReasoning || undefined,
+                    // 思考过程保持展开：用户既然打开了「思考过程」开关，就该直接看到内容，
+                    // 而不是每次都要手动点开（之前这里一旦有正文就自动折叠，造成「没显示」的错觉）。
+                    reasoningOpen: true,
                   }
                 : m
             )
           );
-          if (autoRun) {
-            // 自动写入：逐条执行，保留每条的结果回显
-            void (async () => {
-              for (const proposal of proposals) {
-                await handleApproveProposal(assistantId, proposal);
-              }
-            })();
-          }
-        }
+        },
+        onToolCalls: (calls) => {
+          accToolCalls = calls;
+        },
+        onDone: () => {},
+        onError: (err) => {
+          hadError = true;
+          const fallback = buildLocalChemAssistantReply(
+            q,
+            activeNode?.title ?? '空节点',
+            activeNode?.graph ?? null,
+            activeOclAnalysis
+          );
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId
+                ? {
+                    ...m,
+                    content: `外部 LLM 连接失败（${err}），已自动回退到本地确定性化学分析：\n\n${fallback}`,
+                    fromModel: false,
+                    reasoningOpen: false,
+                  }
+                : m
+            )
+          );
+        },
+      });
+
+      if (hadError) {
         setStreaming(false);
-      },
-      onError: (err) => {
-        const fallback = buildLocalChemAssistantReply(
-          q,
-          activeNode?.title ?? '空节点',
-          activeNode?.graph ?? null,
-          activeOclAnalysis
+        return;
+      }
+
+      // 只读知识库工具：自动执行并回灌结果，最多 3 轮，避免无限循环
+      const readOnlyCalls = accToolCalls.filter((c) => isReadOnlyChemTool(c.name));
+      const writeCalls = accToolCalls.filter((c) => !isReadOnlyChemTool(c.name));
+
+      if (readOnlyCalls.length > 0 && round < 3) {
+        const executed = await Promise.all(
+          readOnlyCalls.map((c) => executeReadOnlyChemTool(c, activeNode?.graph ?? null))
         );
+        for (const tr of executed) allTraces.push({ badge: tr.badge });
         setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  content: `外部 LLM 连接失败（${err}），已自动回退到本地确定性化学分析：\n\n${fallback}`,
-                  fromModel: false,
-                  reasoningOpen: false,
-                }
-              : m
-          )
+          prev.map((m) => (m.id === assistantId ? { ...m, toolTraces: [...allTraces] } : m))
         );
-        setStreaming(false);
-      },
-    });
+        const toolObsText = executed
+          .map((tr) => `【工具返回 · ${tr.badge}】\n${tr.resultText}`)
+          .join('\n\n');
+        const nextMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+          ...roundMessages,
+          {
+            role: 'assistant',
+            content: accText || `已调用本地化学知识库工具：${executed.map((e) => e.badge).join('；')}`,
+          },
+          {
+            role: 'user',
+            content: `以下是 Carbene 本地百科与确定性内核返回的真实查询结果，请严格据此继续回答用户问题（如需写入画布请再调用画布写入工具）：\n\n${toolObsText}`,
+          },
+        ];
+        await runAgentRound(nextMessages, round + 1);
+        return;
+      }
+
+      const finalSplit = splitThinkTags(accRawStream);
+      const finalReasoning = (accReasoning + finalSplit.reasoning).trim();
+      const proposals = parseCanvasToolProposals(writeCalls, finalSplit.content || accText);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId
+            ? {
+                ...m,
+                content:
+                  proposals.length > 0
+                    ? stripToolFencesForDisplay(finalSplit.content || m.content) ||
+                      (autoApplyTools
+                        ? `已生成 ${proposals.length} 项画布写入，正在自动写入画布…`
+                        : `已生成 ${proposals.length} 项画布写入提议，请核对下方内容并点击「批准并写入画布」。`)
+                    : finalSplit.content || m.content,
+                reasoning: finalReasoning || undefined,
+                toolTraces: allTraces.length > 0 ? [...allTraces] : m.toolTraces,
+                ...(proposals.length > 0 ? { toolProposals: proposals } : {}),
+              }
+            : m
+        )
+      );
+
+      if (proposals.length > 0 && autoApplyTools) {
+        for (const proposal of proposals) {
+          await handleApproveProposal(assistantId, proposal);
+        }
+      }
+      setStreaming(false);
+    };
+
+    await runAgentRound(baseHistory, 1);
   };
 
   const allowKeyFreeNow = deployMode === 'local' || isLocalhostEndpoint(baseUrl);
@@ -1775,6 +1829,26 @@ export const CopilotDrawer: React.FC = () => {
               <div className="whitespace-pre-wrap leading-relaxed">
                 {m.content || (m.reasoning ? '（正在思考…）' : '思考中…')}
               </div>
+
+              {/* 已自动执行的只读知识库工具轨迹（免审批） */}
+              {m.toolTraces && m.toolTraces.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {m.toolTraces.map((tr, i) => (
+                    <span
+                      key={i}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+                      style={{
+                        background: 'var(--cb-toggle-on-bg)',
+                        borderColor: 'var(--cb-toggle-on-border)',
+                        color: 'var(--cb-toggle-on-fg)',
+                      }}
+                    >
+                      <Database className="w-2.5 h-2.5" />
+                      {tr.badge}
+                    </span>
+                  ))}
+                </div>
+              )}
 
               {/* 模型发起的画布写入工具提议（严格人工审批门控） */}
               {proposals.length > 0 && (

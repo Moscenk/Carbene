@@ -10,6 +10,32 @@ import { sanitizeChemGraphStereoLocal } from './chemSanitizer';
 import { analyzeGraphLocal, cloneGraph } from './localKernel';
 import { checkReagentCompatibility, type ReagentConflict } from './reagentSafety';
 import type { AtomNode, ChemGraph } from './types';
+import {
+  getExternalAndCustomReactionEntries,
+  ensureExtendedReactionKbLoaded,
+  registerReactionKbPack,
+  addCustomReactionEntry,
+  removeCustomReactionEntry,
+  importCustomReactionKbJson,
+  exportCustomReactionKbJson,
+  getCustomReactionEntries,
+  getReactionKbStats,
+  type SerializedReactionKbEntry,
+  type SerializedReactionKbPack,
+} from './reactionKbLoader';
+
+export {
+  ensureExtendedReactionKbLoaded,
+  registerReactionKbPack,
+  addCustomReactionEntry,
+  removeCustomReactionEntry,
+  importCustomReactionKbJson,
+  exportCustomReactionKbJson,
+  getCustomReactionEntries,
+  getReactionKbStats,
+  type SerializedReactionKbEntry,
+  type SerializedReactionKbPack,
+};
 
 export type ReactionCategory =
   | '取代 (Substitution)'
@@ -967,6 +993,35 @@ function applyReactionTransformOnGraphInner(
 /**
  * 在主画布反应边上直接执行的统一机理查表与 Eyring 竞争分析引擎
  */
+/** 返回合并后的全量反应机理词条（内置 24 核心 + data/kb/ 扩展 132+ + 用户自定义词条） */
+export function getAllReactionKbEntries(): ReactionKbEntry[] {
+  const map = new Map<string, ReactionKbEntry>();
+  for (const e of REACTION_KNOWLEDGE_BASE) map.set(e.id, e);
+  for (const e of getExternalAndCustomReactionEntries()) {
+    if (!map.has(e.id) || e.sourceRef === '用户自定义 KB') {
+      map.set(e.id, e);
+    }
+  }
+  return Array.from(map.values());
+}
+
+/** 关键词与分类检索全量反应知识库 */
+export function searchReactionKb(query: string, category?: ReactionCategory | '全部'): ReactionKbEntry[] {
+  const q = query.trim().toLowerCase();
+  return getAllReactionKbEntries().filter((e) => {
+    if (category && category !== '全部' && e.category !== category) return false;
+    if (!q) return true;
+    return (
+      e.nameZh.toLowerCase().includes(q) ||
+      e.nameEn.toLowerCase().includes(q) ||
+      e.typicalReagents.toLowerCase().includes(q) ||
+      e.smirks.toLowerCase().includes(q) ||
+      e.conditionsNote.toLowerCase().includes(q) ||
+      e.id.toLowerCase().includes(q)
+    );
+  });
+}
+
 export function analyzeReactionEdge(
   substrate: ChemGraph,
   rawReagents: string,
@@ -1042,7 +1097,8 @@ export function analyzeReactionEdge(
   else if (hasNonArAlkene) substrateFeatures.push('烯烃双键 (C=C)');
   if (hasAromatic) substrateFeatures.push('芳香共轭环');
 
-  const kbById = new Map(REACTION_KNOWLEDGE_BASE.map((e) => [e.id, e]));
+  const allEntries = getAllReactionKbEntries();
+  const kbById = new Map(allEntries.map((e) => [e.id, e]));
   const rawCands: Array<{ entry: ReactionKbEntry; barrier: number; reason: string }> = [];
 
   const pushCand = (id: string, barrierAdjust: number, reason: string) => {
@@ -1124,11 +1180,16 @@ export function analyzeReactionEdge(
     if (/suzuki|b\(oh\)2|硼酸|pd\(/i.test(lower)) pushCand('suzuki_coupling', 0, 'Pd(0) 催化 Suzuki–Miyaura 交叉偶联');
   }
 
-  if (rawCands.length === 0 && lower) {
-    // 兜底：按试剂关键字在知识库中模糊检索最相近的机理条目，方便用户查阅
-    for (const entry of REACTION_KNOWLEDGE_BASE) {
+  // 扩展知识库（data/kb/ 132+ 人名反应与用户自定义词条）试剂正则命中补充
+  if (lower) {
+    const existingIds = new Set(rawCands.map((c) => c.entry.id));
+    for (const entry of allEntries) {
+      if (existingIds.has(entry.id)) continue;
       if (entry.reagentRegex.test(lower)) {
-        pushCand(entry.id, 0, '基于试剂特征从本地反应知识库匹配');
+        // 若核心引擎已有匹配，仅追加扩展/自定义高相关条目（上限 6 条避免刷屏）
+        if (rawCands.length >= 6) break;
+        pushCand(entry.id, rawCands.length > 0 ? 4 : 0, `基于试剂特征匹配 ${entry.sourceRef}`);
+        existingIds.add(entry.id);
       }
     }
   }

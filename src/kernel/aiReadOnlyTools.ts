@@ -1,0 +1,249 @@
+/**
+ * Carbene AI 只读化学知识库与内核自检工具集（自动执行，无需写入审批）
+ * 让已连接的大模型在回答前主动查阅：
+ * 1. 化学物质百科（CAS、熔沸点、pKa、GHS 危害、安全要点、SMILES）
+ * 2. 156+ 反应机理知识库（SMIRKS、试剂条件、ΔH‡/ΔS‡、选择性、分步弯箭头）
+ * 3. Carbene 本地确定性化学引擎（同锅试剂红牌检查、当前分子反应边 Eyring 分支比、精确质量与结构简式）
+ */
+
+import { computeMolecularAnnotation } from './condensedFormula';
+import type { AiToolCall, AiToolDefinition } from './kernelBridge';
+import {
+  analyzeReactionEdge,
+  ensureExtendedReactionKbLoaded,
+  searchReactionKb,
+  type ReactionCategory,
+} from './reactionKnowledgeBase';
+import { checkReagentCompatibility } from './reagentSafety';
+import { formatSubstanceForAi, searchSubstances, type SubstanceCategory } from './substanceEncyclopedia';
+import type { ChemGraph } from './types';
+
+export type ReadOnlyChemToolName =
+  | 'lookup_substance_encyclopedia'
+  | 'search_reaction_mechanism_kb'
+  | 'run_chem_kernel_check';
+
+export const READONLY_CHEM_TOOL_NAMES = new Set<string>([
+  'lookup_substance_encyclopedia',
+  'search_reaction_mechanism_kb',
+  'run_chem_kernel_check',
+]);
+
+export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
+  {
+    type: 'function',
+    function: {
+      name: 'lookup_substance_encyclopedia',
+      description:
+        '查询 Carbene 本地化学物质百科（含常见溶剂、酸碱、氧化还原剂、金属催化剂与经典药物的 CAS 号、分子式、MW、熔沸点、pKa、溶解性、GHS 危害、安全操作要点、典型用途与 SMILES）。在讨论具体试剂物性、安全隐患或选溶剂时请优先调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '中英文名称、缩写、CAS 号或用途关键词（如 DMSO、mCPBA、67-68-5、钯催化）' },
+          category: { type: 'string', description: '可选分类过滤（如 常用溶剂、氧化剂与还原剂）' },
+        },
+        required: ['query'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'search_reaction_mechanism_kb',
+      description:
+        '检索 Carbene 内置及外置 data/kb/ 共 156+ 条反应机理知识库（含人名反应、金属催化偶联、周环反应、重排与基础取代消除），返回 SMIRKS、典型试剂、ΔH‡/ΔS‡、选择性规律与分步弯箭头电子流。在规划合成路线或讲解反应机理时请优先调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '反应名称、试剂或机理关键词（如 Suzuki、Heck、Wittig、Diels-Alder、SN2、Swern）' },
+          category: { type: 'string', description: '可选反应分类' },
+        },
+        required: ['query'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'run_chem_kernel_check',
+      description:
+        '调用 Carbene 确定性化学内核执行即时核查：(1) mode="reagent_safety" 检查同锅试剂安全冲突红牌；(2) mode="reaction_edge" 对当前画布激活分子运行 Eyring 竞争分支比与拓扑产物预测；(3) mode="active_annotation" 计算当前分子的精确质量 (Exact Mass)、结构简式与离线 IUPAC 命名。',
+      parameters: {
+        type: 'object',
+        properties: {
+          mode: {
+            type: 'string',
+            enum: ['reagent_safety', 'reaction_edge', 'active_annotation'],
+            description: '确定性核查模式',
+          },
+          reagents: { type: 'string', description: '试剂组合字符串（reagent_safety / reaction_edge 模式必填）' },
+          tempK: { type: 'number', description: '反应温度 (K)，默认 298' },
+          solvent: {
+            type: 'string',
+            enum: ['polar_aprotic', 'polar_protic', 'nonpolar'],
+            description: '溶剂极性类型，默认 polar_aprotic',
+          },
+        },
+        required: ['mode'],
+      },
+    },
+  },
+];
+
+export interface ExecutedReadOnlyToolTrace {
+  toolCallId: string;
+  toolName: ReadOnlyChemToolName;
+  badge: string;
+  resultText: string;
+}
+
+export function isReadOnlyChemTool(name: string): name is ReadOnlyChemToolName {
+  return READONLY_CHEM_TOOL_NAMES.has(name);
+}
+
+export async function executeReadOnlyChemTool(
+  call: AiToolCall,
+  activeGraph: ChemGraph | null
+): Promise<ExecutedReadOnlyToolTrace> {
+  const name = call.name as ReadOnlyChemToolName;
+  let args: Record<string, unknown> = {};
+  try {
+    args = JSON.parse(call.arguments || '{}') as Record<string, unknown>;
+  } catch {
+    args = {};
+  }
+
+  if (name === 'lookup_substance_encyclopedia') {
+    const q = String(args.query || '').trim();
+    const cat = args.category ? (String(args.category) as SubstanceCategory) : undefined;
+    const hits = searchSubstances(q, cat).slice(0, 5);
+    if (hits.length === 0) {
+      return {
+        toolCallId: call.id,
+        toolName: name,
+        badge: `物质百科("${q}") · 无命中`,
+        resultText: `未在本地化学物质百科中找到与「${q}」直接匹配的词条。`,
+      };
+    }
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `物质百科("${q}") · 命中 ${hits.length} 条`,
+      resultText: hits.map(formatSubstanceForAi).join('\n\n'),
+    };
+  }
+
+  if (name === 'search_reaction_mechanism_kb') {
+    await ensureExtendedReactionKbLoaded();
+    const q = String(args.query || '').trim();
+    const cat = args.category ? (String(args.category) as ReactionCategory) : undefined;
+    const hits = searchReactionKb(q, cat).slice(0, 5);
+    if (hits.length === 0) {
+      return {
+        toolCallId: call.id,
+        toolName: name,
+        badge: `机理知识库("${q}") · 无命中`,
+        resultText: `未在 156+ 本地反应机理知识库中找到与「${q}」匹配的词条。`,
+      };
+    }
+    const formatted = hits
+      .map((e) =>
+        [
+          `【${e.nameZh} (${e.nameEn})】分类: ${e.category} | 来源: ${e.sourceRef}`,
+          `  SMIRKS: ${e.smirks || '—'}`,
+          `  典型试剂: ${e.typicalReagents}`,
+          `  动力学参考: ΔH‡ ≈ ${e.typicalDeltaHKj} kJ/mol, ΔS‡ ≈ ${e.typicalDeltaSJ} J/(mol·K)`,
+          `  条件与选择性: ${e.conditionsNote}；${e.selectivity}`,
+          `  关键步骤: ${e.steps.map((s, i) => `${i + 1}.${s.title} (${s.arrowSummary}): ${s.detail}`).join(' | ')}`,
+        ].join('\n')
+      )
+      .join('\n\n');
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `机理知识库("${q}") · 命中 ${hits.length} 条`,
+      resultText: formatted,
+    };
+  }
+
+  // run_chem_kernel_check
+  const mode = String(args.mode || 'reagent_safety');
+  if (mode === 'reagent_safety') {
+    const reagents = String(args.reagents || '').trim();
+    const conflicts = checkReagentCompatibility(reagents);
+    if (conflicts.length === 0) {
+      return {
+        toolCallId: call.id,
+        toolName: name,
+        badge: `同锅安全核查 · 未见红牌`,
+        resultText: `同锅试剂相容性引擎对「${reagents}」未检出高危爆炸/剧烈放热红牌冲突（仍须遵守常规实验室 SOP）。`,
+      };
+    }
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `同锅安全核查 · ${conflicts.length} 项警告`,
+      resultText: conflicts
+        .map((c) => `[${c.severity.toUpperCase()}] ${c.title}: ${c.detail}`)
+        .join('\n'),
+    };
+  }
+
+  if (mode === 'active_annotation') {
+    if (!activeGraph || activeGraph.atoms.length === 0) {
+      return {
+        toolCallId: call.id,
+        toolName: name,
+        badge: '结构标注核查 · 空分子',
+        resultText: '当前画布未选中非空分子节点。',
+      };
+    }
+    const ann = computeMolecularAnnotation(activeGraph);
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `结构标注 · ${ann.formula} (MW ${ann.molWeight.toFixed(2)})`,
+      resultText: `分子式: ${ann.formula} | 结构简式: ${ann.condensedFormula} | 分子量 MW: ${ann.molWeight.toFixed(2)} | 精确质量 Exact Mass: ${ann.exactMass.toFixed(4)} | 离线 IUPAC: ${ann.iupacName || '—'}`,
+    };
+  }
+
+  // reaction_edge
+  if (!activeGraph || activeGraph.atoms.length === 0) {
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: '反应边预测 · 无激活分子',
+      resultText: '当前画布无激活底物分子，无法运行反应边 Eyring 分支比计算。',
+    };
+  }
+  await ensureExtendedReactionKbLoaded();
+  const reagents = String(args.reagents || '').trim();
+  const tempK = Number(args.tempK) || 298;
+  const solvent = (args.solvent as 'polar_aprotic' | 'polar_protic' | 'nonpolar') || 'polar_aprotic';
+  const analysis = analyzeReactionEdge(activeGraph, reagents, {
+    tempK,
+    solvent,
+    energyMode: 'thermal',
+  });
+  const lines = [
+    `底物特征: ${analysis.substrateFeatures.join('、') || '未识别特定官能团'}`,
+    analysis.reagentConflicts.length > 0
+      ? `安全红牌: ${analysis.reagentConflicts.map((c) => `${c.title}(${c.detail})`).join('；')}`
+      : '同锅试剂安全核查: 无红牌冲突',
+    analysis.matches.length > 0
+      ? `匹配路径 (T=${tempK}K, ${solvent}):\n${analysis.matches
+          .slice(0, 4)
+          .map(
+            (m) =>
+              `- ${m.entry.nameZh}: 分支比 ${m.branchingPercent}%, ΔG‡=${m.effectiveBarrierKj} kJ/mol, 产物=${m.productFormula ?? '参见机理'}, 理由=${m.reason}`
+          )
+          .join('\n')}`
+      : '未匹配到直接竞争路径。',
+  ];
+  return {
+    toolCallId: call.id,
+    toolName: name,
+    badge: `反应边预测 · 命中 ${analysis.matches.length} 条路径`,
+    resultText: lines.join('\n'),
+  };
+}

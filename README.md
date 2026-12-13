@@ -104,6 +104,20 @@ AI 副驾驶默认绝不硬编码任何私有 API Key，开箱自带**零 API Ke
 - **请求端思考开关**：自动附带 `chat_template_kwargs.enable_thinking` 与 `enable_thinking`；端点若严格校验返回 400/422，会逐级降级重试（先去掉思考参数、再去掉 tools），不会把老服务打挂。
 - **可持久化开关**：模式条上的「思考过程·开/关」会记住你的选择。
 
+#### 模型可主动调用本地化学知识库（免审批）
+
+接入的大模型不再只能"凭记忆"回答化学问题。Carbene 暴露 3 个**只读**化学工具，模型可随时调用，系统自动执行并把确定性结果回灌给模型继续作答（最多 3 轮）：
+
+- `lookup_substance_encyclopedia`：本地物质百科（CAS、分子式、MW、熔沸点、pKa、溶解性、GHS 危害、安全要点、SMILES）。
+- `search_reaction_mechanism_kb`：反应机理知识库检索（SMIRKS、典型试剂、ΔH‡/ΔS‡、选择性与分步弯箭头）。
+- `run_chem_kernel_check`：确定性内核——同锅试剂安全红牌 / Eyring 反应边预测 / 精确质量与结构简式。
+
+系统提示词明确要求：涉及试剂物性、安全相容性、人名反应机理、路线规划或不确定的事实时，**必须先查库再作答**。
+只读工具**免审批自动执行**（只读不写，无副作用）；画布写入工具仍走人工审批或「自动写入」开关。
+对话中会显示每次查库的轨迹徽章（如「物质百科(“DMSO”) · 命中 1 条」），可追溯模型到底查了什么。
+
+知识库可通过 `public/data/kb/reactions_extended.json` 持续扩充，后续新增词条无需改代码。
+
 #### 化学语义与 2D 排版的一劳永逸防线
 
 - **统一 ChemGraph Sanitizer 门禁**：任何结构（机理产物、AI 写入、手绘、导入）落画布前都过同一道 OpenChemLib 清洗——非手性中心上的非法楔形/虚线、外消旋反应误标的单一 `(R)/(S)`、三元环里两条楔形挤向同一杂原子，都会被自动清理或按 IUPAC 规则重选立体键。
@@ -277,6 +291,19 @@ Instead of returning hardcoded textbook SMILES, Carbene applies real subgraph ma
 #### Zero-key offline chemistry assistant + minimal LLM presets
 
 No API keys are ever hardcoded. Without any API key, the copilot runs a deterministic offline chemistry diagnosis powered by CIP, HMO, IR/NMR and the 24-entry reaction KB. Settings ship with 4 clean presets (**Gemini**, **DeepSeek**, **Qwen Local**, **Custom (API / Local dual-mode)**) plus user-defined dual-mode preset add/remove.
+
+#### The model can call the local chemistry knowledge base (no approval needed)
+
+Connected LLMs are no longer limited to answering from memory. Carbene exposes three **read-only** chemistry tools; the model may call them at any time and the app executes them automatically, feeding the deterministic results back for up to 3 rounds:
+
+- `lookup_substance_encyclopedia`: local substance encyclopedia (CAS, formula, MW, melting/boiling points, pKa, solubility, GHS hazards, handling notes, SMILES).
+- `search_reaction_mechanism_kb`: reaction-mechanism knowledge base (SMIRKS, typical reagents, dH#/dS#, selectivity, step-by-step curved arrows).
+- `run_chem_kernel_check`: deterministic kernel checks - same-pot reagent incompatibility, Eyring reaction-edge prediction, exact mass and condensed formula.
+
+The system prompt instructs the model to **consult these tools before answering** whenever a question touches reagent properties, safety compatibility, named-reaction mechanisms, route planning, or anything it is unsure about.
+Read-only calls run automatically because they cannot modify anything; canvas writes still go through approval or the auto-apply switch. Every lookup leaves a trace badge in the conversation (for example "物质百科(\"DMSO\") · 命中 1 条") so you can see exactly what the model consulted.
+
+The knowledge base keeps growing via `public/data/kb/reactions_extended.json`; new entries need no code changes.
 
 #### E-paper ink aesthetic with custom themes
 

@@ -47,7 +47,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   }
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.3.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.0',
     platform: 'web-preview',
     arch: 'ts-mirror',
     kernel: 'chem-core-ts-mirror',
