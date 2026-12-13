@@ -1,6 +1,6 @@
 # Contributing to Carbene / 参与 Carbene 开发
 
-感谢你对 Carbene 的关注与贡献！下方包含中英文贡献指南（法律条款以英文原文为准，中文为对照说明）。
+欢迎参与 Carbene 的开源开发！无论是修复化学细节、补充反应机理与物质数据、改进界面交互，还是提交 Bug 反馈，都非常欢迎。
 
 *[中文](#中文) · [English](#english)*
 
@@ -10,18 +10,11 @@
 
 ## 中文
 
-### 1. 贡献许可与双重许可保留条款
+### 1. 开源许可（纯 AGPL-3.0）
 
-Carbene 目前基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 发布（详见 [LICENSE](LICENSE)）。
+Carbene 基于 **GNU Affero General Public License v3.0（AGPL-3.0）** 开源（详见 [LICENSE](LICENSE)）。
 
-**向本项目提交 Pull Request、补丁或其他代码/数据贡献，即表示你同意：**
-
-1. 你是该贡献的原始作者，或有权提交该内容；
-2. 你授予项目维护者一项**永久、全球、非独占、免版税、不可撤销**的许可，允许其使用、复制、修改、分发以及**重新许可（relicense）**你的贡献（包括在未来以商业许可或其他协议发布）；
-3. 你的贡献同时按 AGPL-3.0 条款随本项目开源，不附加额外限制。
-
-> **为什么需要这条声明？**  
-> 本项目保留未来提供商业双重许可的可能。无需单独签署 CLA，发起 PR 即视为同意上述条款。如果你不愿接受该条款，欢迎直接提 Issue 描述需求或 Bug，由维护者自行实现。
+本项目**不设置商业双重许可保留条款**，采用最简单的开源社区通行规则（**Inbound = Outbound**）：你提交的代码、数据或文档贡献，默认与仓库保持一致，按 **AGPL-3.0** 开源共享，无需签署额外的 CLA。
 
 ---
 
@@ -33,7 +26,7 @@ Carbene 目前基于 **GNU Affero General Public License v3.0（AGPL-3.0）** �
 # 1. 安装前端依赖（自动同步 OpenChemLib 资源）
 pnpm install
 
-# 2. 运行全部门禁检查（提交 PR 前必须全部通过）
+# 2. 提交 PR 前请确保全部门禁通过
 pnpm exec tsc --noEmit
 pnpm test                 # 29+ 项化学内核/立体化学/2D 避碰/机理锚点测试 + 459 组主题对比度门禁
 cargo test --workspace    # Rust chem-core 与 Tauri SQLite FTS5 单元测试
@@ -68,36 +61,13 @@ pnpm tauri dev            # 完整桌面端模式
 
 ## English
 
-Thanks for your interest in improving Carbene.
+Thanks for your interest in improving Carbene! Bug reports, chemistry fixes, mechanism/substance additions, and UI improvements are all welcome.
 
-### Licensing of contributions
+### License (AGPL-3.0, Inbound = Outbound)
 
-Carbene is released under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)).
+Carbene is licensed under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)).
 
-**By submitting a pull request, patch, or any other contribution to this project, you agree that:**
-
-1. You are the original author of the contribution, or you have the right to submit it;
-2. You grant the project maintainer a **perpetual, worldwide, non-exclusive, royalty-free, irrevocable**
-   license to use, reproduce, modify, distribute, and **relicense** your contribution, including under
-   commercial or other license terms;
-3. Your contribution is provided under the same AGPL-3.0 terms as the rest of the project, and does not
-   impose any additional restrictions.
-
-#### Why this matters
-
-This is a **dual-license reservation clause**. Carbene is distributed under AGPL-3.0 today. Clause 2 keeps
-the option open for the maintainer to also offer the project under a separate commercial license in the
-future. Without this grant, a single external contribution would permanently prevent that — the contributor
-would retain copyright over their part and could not be relicensed without their explicit permission.
-
-If you are not comfortable with this, please open an issue describing the change you want instead of
-submitting a patch, and a maintainer can implement it. You are never required to contribute.
-
-#### Sign-off
-
-There is no separate CLA document to sign. The act of opening a pull request constitutes acceptance of the
-terms above. If your employer holds rights to work you create, please make sure you are authorized to
-contribute under these terms.
+There is **no CLA and no commercial dual-license reservation**. All contributions submitted via pull request are accepted under the same **AGPL-3.0** license as the project itself.
 
 ### Development setup & required checks
 

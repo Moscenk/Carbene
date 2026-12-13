@@ -22,7 +22,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **$133.7^\circ$**（实验测得的 $\tilde{X}\,^3B_1$ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。
 
-![Carbene workbench](docs/assets/screenshot-epaper.png)
+![Carbene v0.5.0 workbench: Singlet :CCl₂ vs Triplet :CH₂ multi-reactant canvas with dashed intermediates and 3D viewer](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -45,8 +45,6 @@ Carbene 把**画分子、查物性、推机理、算投料、看 3D 与波谱**�
 - **弯箭头推演产物**：在同一张图上画双电子弯箭头（`2e`）或单电子自由基鱼钩（`1e`），按 `Enter` 自动结算断键、成键、形式电荷并生成产物节点。支持完整 118 种元素，过渡金属配合物不会被八隅体规则误拦。
 - **模板贴附与并环**：内置 **170+ 结构模板**（芳环、杂环、桥环、保护基、配体、常见药物），支持直接插入节点，也支持像 ChemDraw 一样点原子挂载、点化学键并环。
 
-![Curved-arrow mechanism editor](docs/assets/screenshot-mechanism.png)
-
 #### 2. 多反应物合成画布、直接拖拽推演与教材级机理图谱（v0.5.0 全新升级）
 - **显式多反应物与教材级方程式**：画布原生支持 `A + B ⟶ [中间体] ⟶ C + D` 超边方程、单向 / 可逆（`⇌`）/ 共振（`↔`）/ 逆合成（`⇒`）箭头、以及自动分层排版（零重叠）。无法稳定存在的活性中间体（如 `:CCl₂`、`:CH₂`、`[Cl₃C⁻]`、`[1,3-双自由基]`）自动以**虚线边框 + `[ ⋯ ]` 方括号 + 自旋徽标**区分，过渡态标注 `[ ⋯ ]‡`。
 - **像沙盒一样直接操作卡片**：
@@ -55,9 +53,9 @@ Carbene 把**画分子、查物性、推机理、算投料、看 3D 与波谱**�
 - **内置 Carbene 旗舰教学关 & 13 套分步机理图谱**：首次打开为空白画布，可一键加载「单线态 `:CCl₂`（2e 协同）vs 三线态 `:CH₂`（133.7° · 1e 自由基 Skell 对照）」旗舰教学关，并在反应箭头上点击 **`图谱 ▾`** 逐帧查看带语义几何锚定（`2e` 红实头弯箭头 / `1e` 橙半钩鱼钩 / 外切孤对电子）的 13 套教材级分步机理图谱，或一键在右侧 3D 窗口播放反应过程动画。
 - **投料收率级联与 189+ 机理查表**：底部投料栏实时联动整条多步路线，改动起始克数或任意一步收率，下游摩尔数和理论产量自动刷新；每条反应边同时提供 189+ 条有机反应机理查表与同锅试剂安全检查（如拦截 `NaOH + PCl₃`、`H₂O + LiAlH₄` 等危险组合）。
 
-![Carbene v0.5.0 multi-reactant synthesis canvas](docs/assets/screenshot-carbene-route.png)
+![Textbook 2e polar mechanism atlas: CHCl₃ + HO⁻ → :CCl₂](docs/assets/screenshot-mechanism-atlas.png)
 
-![Textbook step-by-step visual mechanism atlas](docs/assets/screenshot-mechanism-atlas.png)
+![Textbook 1e radical fish-hook atlas: Triplet :CH₂ Skell hypothesis](docs/assets/screenshot-triplet-atlas.png)
 
 #### 3. 3D 构象、轨道与本地量子计算
 - **实时 3D 构象**：自动生成经 MMFF94s 力场优化的 3D 结构，支持球棍 / 填充 / 棒状、范德华 / 极性表面、真实键长测量与前线轨道（HOMO / LUMO）体积等值面显示。
