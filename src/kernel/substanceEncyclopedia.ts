@@ -10,6 +10,7 @@ export type SubstanceCategory =
   | '有机酸碱与缩合剂'
   | '氧化剂与还原剂'
   | '催化配体与金属试剂'
+  | '有机基础原料与中间体'
   | '药物与天然产物'
   | '无机酸碱与基础原料';
 
@@ -38,6 +39,7 @@ export const SUBSTANCE_CATEGORIES: SubstanceCategory[] = [
   '有机酸碱与缩合剂',
   '氧化剂与还原剂',
   '催化配体与金属试剂',
+  '有机基础原料与中间体',
   '药物与天然产物',
   '无机酸碱与基础原料',
 ];
@@ -1087,7 +1089,90 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
 ];
 
 const CUSTOM_SUBSTANCES_KEY = 'carbene.custom_substances.v1';
+let extendedSubstances: SubstanceEntry[] = [];
 let extraSubstances: SubstanceEntry[] = [];
+let extendedSubLoaded = false;
+let extendedSubPromise: Promise<number> | null = null;
+const subListeners = new Set<() => void>();
+
+function notifySubListeners(): void {
+  for (const fn of subListeners) {
+    try { fn(); } catch { /* ignore */ }
+  }
+}
+
+export function subscribeSubstancesLoaded(fn: () => void): () => void {
+  subListeners.add(fn);
+  return () => { subListeners.delete(fn); };
+}
+
+export function registerSubstancePack(entries: SubstanceEntry[]): number {
+  const map = new Map<string, SubstanceEntry>();
+  for (const s of extendedSubstances) map.set(s.id, s);
+  let added = 0;
+  for (const item of entries) {
+    if (!item || typeof item.id !== 'string' || typeof item.nameZh !== 'string') continue;
+    if (!map.has(item.id)) added++;
+    map.set(item.id, item);
+  }
+  extendedSubstances = Array.from(map.values());
+  extendedSubLoaded = true;
+  if (added > 0) notifySubListeners();
+  return added;
+}
+
+/** 按需加载内置扩展百科 public/data/kb/substances_extended.json + 桌面端 data/kb/substances*.json */
+export async function ensureExtendedSubstancesLoaded(): Promise<number> {
+  if (extendedSubLoaded && extendedSubstances.length > 0) return extendedSubstances.length;
+  if (extendedSubPromise) return extendedSubPromise;
+
+  extendedSubPromise = (async () => {
+    if (typeof fetch === 'function') {
+      try {
+        const res = await fetch('./data/kb/substances_extended.json');
+        if (res.ok) {
+          const pack = (await res.json()) as { entries?: SubstanceEntry[] } | SubstanceEntry[];
+          const list = Array.isArray(pack) ? pack : (pack.entries ?? []);
+          registerSubstancePack(list);
+        }
+      } catch {
+        // 离线或 Node 环境忽略
+      }
+    }
+
+    try {
+      const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const files = await invoke<Array<{ fileName: string; content: string }>>('list_data_subdir_json', {
+          subdir: 'kb',
+        });
+        for (const f of files) {
+          if (!/^substance/i.test(f.fileName)) continue;
+          try {
+            const parsed = JSON.parse(f.content) as { entries?: SubstanceEntry[] } | SubstanceEntry[];
+            const list = Array.isArray(parsed) ? parsed : (parsed.entries ?? []);
+            registerSubstancePack(list);
+          } catch {
+            // skip invalid json
+          }
+        }
+      }
+    } catch {
+      // ignore non-tauri
+    }
+
+    extendedSubLoaded = true;
+    notifySubListeners();
+    return extendedSubstances.length;
+  })();
+
+  try {
+    return await extendedSubPromise;
+  } finally {
+    extendedSubPromise = null;
+  }
+}
 
 function hydrateExtra(): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
@@ -1107,6 +1192,9 @@ hydrateExtra();
 export function getAllSubstances(): SubstanceEntry[] {
   const map = new Map<string, SubstanceEntry>();
   for (const s of BUILTIN_SUBSTANCES) map.set(s.id, s);
+  for (const s of extendedSubstances) {
+    if (!map.has(s.id)) map.set(s.id, s);
+  }
   for (const s of extraSubstances) map.set(s.id, s);
   return Array.from(map.values());
 }
@@ -1140,4 +1228,104 @@ export function formatSubstanceForAi(entry: SubstanceEntry): string {
     `  安全要点: ${entry.safetyTips}`,
     `  典型用途: ${entry.typicalUses}`,
   ].join('\n');
+}
+/* ============================================================================
+ * PubChem 在线检索（覆盖 1.19 亿化合物）
+ *
+ * 本地 56 条词条只是「离线可用的高价值速查表」，不是百科的全部。
+ * 当本地未命中、或用户主动联网检索时，回落到 PubChem PUG REST：
+ *   https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/{query}/property/.../JSON
+ * 返回的数据结构与 SubstanceEntry 对齐，因此 UI 与 AI 工具无需区分来源。
+ * ============================================================================ */
+
+/** 物质条目的来源：本地内置 / 用户自定义 / PubChem 在线 */
+export type SubstanceSource = 'builtin' | 'custom' | 'pubchem';
+
+export interface SubstanceEntryWithSource extends SubstanceEntry {
+  source: SubstanceSource;
+  /** PubChem CID（仅在线结果有） */
+  cid?: number;
+}
+
+const PUBCHEM_BASE = 'https://pubchem.ncbi.nlm.nih.gov/rest/pug';
+
+/** 把 PubChem 的 property 结果转换成统一的 SubstanceEntry */
+function pubchemToEntry(prop: Record<string, unknown>, query: string): SubstanceEntryWithSource | null {
+  const cid = Number(prop.CID);
+  const formula = String(prop.MolecularFormula ?? '').trim();
+  if (!Number.isFinite(cid) || !formula) return null;
+  const smiles = String(prop.ConnectivitySMILES ?? prop.SMILES ?? prop.CanonicalSMILES ?? '').trim();
+  const iupac = String(prop.IUPACName ?? '').trim();
+  const mw = Number(prop.MolecularWeight ?? 0);
+  const title = iupac || query;
+  return {
+    id: `pubchem-${cid}`,
+    nameZh: query,
+    nameEn: iupac || query,
+    aliases: [`CID ${cid}`, ...(iupac && iupac !== query ? [iupac] : [])],
+    cas: '',
+    category: '药物与天然产物',
+    formula,
+    mw: Number.isFinite(mw) ? mw : 0,
+    smiles,
+    mpC: '—',
+    bpC: '—',
+    density: '—',
+    solubility: '—',
+    ghsHazards: [],
+    safetyTips: '在线结果：PubChem 未在此查询中返回 GHS 危害与安全要点，请查阅该化合物的 SDS。',
+    typicalUses: `PubChem 在线检索结果（CID ${cid}）${title ? ` · ${title}` : ''}`,
+    source: 'pubchem',
+    cid,
+  };
+}
+
+const PUBCHEM_CACHE = new Map<string, SubstanceEntryWithSource | null>();
+const PUBCHEM_TIMEOUT_MS = 8000;
+
+/**
+ * 在线检索 PubChem。命中返回条目，未命中/超时/离线返回 null。
+ * 结果按 query 缓存，避免同一关键词重复打网络。
+ */
+export async function lookupPubChem(query: string): Promise<SubstanceEntryWithSource | null> {
+  const q = query.trim();
+  if (!q) return null;
+  const key = q.toLowerCase();
+  if (PUBCHEM_CACHE.has(key)) return PUBCHEM_CACHE.get(key) ?? null;
+
+  const url =
+    `${PUBCHEM_BASE}/compound/name/${encodeURIComponent(q)}` +
+    '/property/MolecularFormula,MolecularWeight,IUPACName,ConnectivitySMILES/JSON';
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), PUBCHEM_TIMEOUT_MS) : null;
+  try {
+    const resp = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (!resp.ok) {
+      PUBCHEM_CACHE.set(key, null);
+      return null;
+    }
+    const data = (await resp.json()) as { PropertyTable?: { Properties?: Array<Record<string, unknown>> } };
+    const props = data.PropertyTable?.Properties;
+    const entry = props && props.length > 0 ? pubchemToEntry(props[0], q) : null;
+    PUBCHEM_CACHE.set(key, entry);
+    return entry;
+  } catch {
+    // 网络不可用/超时：缓存 null 但允许后续重试（不长期毒化缓存）
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** 本地检索结果（带来源标记） */
+export function searchLocalSubstances(
+  query: string,
+  category?: SubstanceCategory | 'all'
+): SubstanceEntryWithSource[] {
+  const customIds = new Set(extraSubstances.map((s) => s.id));
+  return searchSubstances(query, category).map((s) => ({
+    ...s,
+    source: customIds.has(s.id) ? ('custom' as const) : ('builtin' as const),
+  }));
 }

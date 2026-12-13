@@ -1,5 +1,7 @@
 import { buildNucleicFromSequence, buildPeptideFromSequence } from '../kernel/biopolymerEngine';
 import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
+import { getAllSubstances } from '../kernel/substanceEncyclopedia';
+import { getAllStructureTemplates } from '../kernel/templateLibrary';
 
 /**
  * 确定性名称转结构查库链（严格按优先级执行，零幻觉）：
@@ -101,7 +103,7 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     };
   }
 
-  // 1. 本地离线字典优先
+  // 1. 本地离线字典优先（直连 316+ 本地物质百科 + 170+ 结构模板 + 基础别名）
   const lower = q.toLowerCase();
   const localHit = LOCAL_MOLECULE_DICT.find((item) =>
     item.aliases.some((a) => a.toLowerCase() === lower)
@@ -110,6 +112,36 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     return {
       name: localHit.name,
       smiles: localHit.smiles,
+      source: 'local-dict',
+      verified: true,
+    };
+  }
+
+  // 1.1 离线物质百科精确匹配（支持中英文名、别名、CAS 号）
+  const encHit = getAllSubstances().find(
+    (s) =>
+      s.nameZh.toLowerCase() === lower ||
+      s.nameEn.toLowerCase() === lower ||
+      (s.cas && s.cas.toLowerCase() === lower) ||
+      s.aliases.some((a) => a.toLowerCase() === lower)
+  );
+  if (encHit && encHit.smiles) {
+    return {
+      name: encHit.nameZh,
+      smiles: encHit.smiles,
+      source: 'local-dict',
+      verified: true,
+    };
+  }
+
+  // 1.15 离线结构模板库精确匹配（170+ 常见骨架/杂环/药物/配体）
+  const tplHit = getAllStructureTemplates().find(
+    (t) => t.nameZh.toLowerCase() === lower || t.nameEn.toLowerCase() === lower
+  );
+  if (tplHit && tplHit.smiles) {
+    return {
+      name: tplHit.nameZh,
+      smiles: tplHit.smiles,
       source: 'local-dict',
       verified: true,
     };

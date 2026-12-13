@@ -20,6 +20,7 @@ import {
   exportCustomReactionKbJson,
   getCustomReactionEntries,
   getReactionKbStats,
+  subscribeReactionKbLoaded,
   type SerializedReactionKbEntry,
   type SerializedReactionKbPack,
 } from './reactionKbLoader';
@@ -33,6 +34,7 @@ export {
   exportCustomReactionKbJson,
   getCustomReactionEntries,
   getReactionKbStats,
+  subscribeReactionKbLoaded,
   type SerializedReactionKbEntry,
   type SerializedReactionKbPack,
 };

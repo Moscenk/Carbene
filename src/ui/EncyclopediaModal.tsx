@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
-import { BookOpen, Copy, Plus, Search, ShieldAlert, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { BookOpen, Copy, Globe, Loader2, Plus, Search, ShieldAlert, X } from 'lucide-react';
 import {
-  searchSubstances,
+  ensureExtendedSubstancesLoaded,
+  lookupPubChem,
+  searchLocalSubstances,
+  subscribeSubstancesLoaded,
   SUBSTANCE_CATEGORIES,
   type SubstanceCategory,
-  type SubstanceEntry,
+  type SubstanceEntryWithSource,
 } from '../kernel/substanceEncyclopedia';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -14,10 +17,55 @@ export const EncyclopediaModal: React.FC = () => {
 
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<SubstanceCategory | 'all'>('all');
-  const [selected, setSelected] = useState<SubstanceEntry | null>(null);
+  const [selected, setSelected] = useState<SubstanceEntryWithSource | null>(null);
   const [copiedCas, setCopiedCas] = useState(false);
+  const [subRev, setSubRev] = useState(0);
 
-  const list = useMemo(() => searchSubstances(query, category), [query, category]);
+  useEffect(() => {
+    void ensureExtendedSubstancesLoaded().then(() => setSubRev((v) => v + 1));
+    return subscribeSubstancesLoaded(() => setSubRev((v) => v + 1));
+  }, []);
+
+  // PubChem 在线补全
+  const [onlineHit, setOnlineHit] = useState<SubstanceEntryWithSource | null>(null);
+  const [onlineLoading, setOnlineLoading] = useState(false);
+  const [onlineTried, setOnlineTried] = useState('');
+
+  const totalLocalCount = useMemo(() => searchLocalSubstances('', 'all').length, [subRev]);
+  const localList = useMemo(() => searchLocalSubstances(query, category), [query, category, subRev]);
+
+  // 本地无命中且输入非空时，自动向 PubChem 检索（覆盖 1.19 亿化合物）
+  useEffect(() => {
+    const q = query.trim();
+    if (!q || localList.length > 0) {
+      setOnlineHit(null);
+      setOnlineTried('');
+      setOnlineLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setOnlineLoading(true);
+    const timer = setTimeout(() => {
+      void lookupPubChem(q).then((hit) => {
+        if (cancelled) return;
+        setOnlineHit(hit);
+        setOnlineTried(q);
+        setOnlineLoading(false);
+      });
+    }, 350); // 防抖，避免逐字符打网络
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, localList.length]);
+
+  const list: SubstanceEntryWithSource[] = useMemo(() => {
+    const base = localList;
+    if (base.length > 0) return base;
+    if (onlineHit) return [onlineHit];
+    return [];
+  }, [localList, onlineHit]);
+
   const active = selected && list.some((x) => x.id === selected.id) ? selected : list[0] ?? null;
 
   return (
@@ -28,7 +76,7 @@ export const EncyclopediaModal: React.FC = () => {
             <BookOpen className="w-4 h-4 text-sky-400" />
             <span className="font-semibold text-sm text-slate-100">化学物质百科</span>
             <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[11px]">
-              离线可查 · {list.length} 条 · AI 可自动调用
+              本地 {totalLocalCount} 条速查 · 联网自动查 PubChem（1.19 亿）· AI 可自动调用
             </span>
           </div>
           <button
@@ -82,6 +130,23 @@ export const EncyclopediaModal: React.FC = () => {
         <div className="flex-1 min-h-0 grid grid-cols-12 overflow-hidden">
           {/* 左侧词条列表 */}
           <div className="col-span-5 border-r border-slate-800 overflow-y-auto divide-y divide-slate-800/70">
+            {onlineLoading && (
+              <div className="px-3 py-3 flex items-center gap-2 text-slate-400">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                正在检索 PubChem（1.19 亿化合物）…
+              </div>
+            )}
+            {!onlineLoading && list.length === 0 && (
+              <div className="px-3 py-3 space-y-1 text-slate-400">
+                <div>本地速查表未收录「{query.trim()}」。</div>
+                {onlineTried && !onlineHit && (
+                  <div className="text-amber-300">
+                    PubChem 也未命中（可能拼写有误、或当前无网络连接）。可改用 CAS 号或直接输入 SMILES。
+                  </div>
+                )}
+                {!onlineTried && <div>输入后会自动联网检索 PubChem。</div>}
+              </div>
+            )}
             {list.map((item) => {
               const isCur = active?.id === item.id;
               return (
@@ -94,7 +159,10 @@ export const EncyclopediaModal: React.FC = () => {
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-100 truncate">{item.nameZh}</span>
+                    <span className="font-semibold text-slate-100 truncate flex items-center gap-1">
+                      {item.source === 'pubchem' && <Globe className="w-3 h-3 shrink-0 text-sky-400" />}
+                      {item.nameZh}
+                    </span>
                     <span className="font-mono text-[11px] text-sky-300 shrink-0">{item.formula}</span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 mt-0.5">

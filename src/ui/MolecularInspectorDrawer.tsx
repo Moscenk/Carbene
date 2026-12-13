@@ -43,17 +43,12 @@ import {
   type NmrSolvent,
 } from '../kernel/spectroscopyEngine';
 import {
-  STRUCTURE_TEMPLATES,
+  ensureExtendedTemplatesLoaded,
+  getAllStructureTemplates,
+  subscribeTemplatesLoaded,
+  TEMPLATE_CATEGORIES,
   type TemplateCategory,
 } from '../kernel/templateLibrary';
-
-const TEMPLATE_CATEGORIES: TemplateCategory[] = [
-  '芳环与杂环',
-  '环系与桥环',
-  '保护基与官能团',
-  '配体与催化剂',
-  '药物与天然骨架',
-];
 import {
   useWorkspaceStore,
   type InspectorTab,
@@ -87,6 +82,12 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const [buildSubTab, setBuildSubTab] = useState<'templates' | 'peptide' | 'nucleic'>('templates');
   const [tplCategory, setTplCategory] = useState<TemplateCategory | 'all'>('all');
   const [tplQuery, setTplQuery] = useState('');
+  const [tplRev, setTplRev] = useState(0);
+
+  useEffect(() => {
+    void ensureExtendedTemplatesLoaded().then(() => setTplRev((v) => v + 1));
+    return subscribeTemplatesLoaded(() => setTplRev((v) => v + 1));
+  }, []);
   const [pepSeq, setPepSeq] = useState('');
   const [pepNAcetyl, setPepNAcetyl] = useState(false);
   const [pepCAmide, setPepCAmide] = useState(false);
@@ -140,9 +141,11 @@ export const MolecularInspectorDrawer: React.FC = () => {
     [activeNode, activeOclAnalysis?.cipAtoms]
   );
 
+  const allTemplates = useMemo(() => getAllStructureTemplates(), [tplRev]);
+
   const filteredTemplates = useMemo(() => {
     const q = tplQuery.trim().toLowerCase();
-    return STRUCTURE_TEMPLATES.filter((t) => {
+    return allTemplates.filter((t) => {
       if (tplCategory !== 'all' && t.category !== tplCategory) return false;
       if (!q) return true;
       return (
@@ -152,7 +155,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
         t.formulaHint.toLowerCase().includes(q)
       );
     });
-  }, [tplCategory, tplQuery]);
+  }, [allTemplates, tplCategory, tplQuery]);
 
   const peptidePreview = useMemo(() => {
     if (!pepSeq.trim()) return { ok: false as const, empty: true as const, error: '' };
@@ -813,7 +816,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
           <div className="p-2.5 border-b border-slate-800 flex gap-1 bg-slate-950/50 shrink-0">
             {(
               [
-                { id: 'templates', label: `48 常用模板` },
+                { id: 'templates', label: `结构模板 (${allTemplates.length})` },
                 { id: 'peptide', label: '多肽序列' },
                 { id: 'nucleic', label: 'DNA / RNA' },
               ] as const
@@ -854,7 +857,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                       : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                   }`}
                 >
-                  全部 ({STRUCTURE_TEMPLATES.length})
+                  全部 ({allTemplates.length})
                 </button>
                 {TEMPLATE_CATEGORIES.map((cat) => (
                   <button

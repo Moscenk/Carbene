@@ -1,0 +1,6175 @@
+{
+  "version": "0.2.1",
+  "source": "Carbene Curated Offline Chemical Encyclopedia (OpenChemLib Verified)",
+  "entries": [
+    {
+      "id": "nmp",
+      "nameZh": "N-甲基吡咯烷酮",
+      "nameEn": "N-Methyl-2-pyrrolidone (NMP)",
+      "aliases": [
+        "NMP"
+      ],
+      "cas": "872-50-4",
+      "category": "常用溶剂",
+      "formula": "C5H9NO",
+      "mw": 99.13,
+      "smiles": "CN1CCCC1=O",
+      "mpC": "-24 °C",
+      "bpC": "202 °C",
+      "density": "1.028 g/mL",
+      "solubility": "与水及多数有机溶剂混溶",
+      "ghsHazards": [
+        "生殖毒性",
+        "刺激性"
+      ],
+      "safetyTips": "强渗透性与生殖毒性，须通风橱操作。",
+      "typicalUses": "高沸点极性非质子溶剂；锂电池涂布、聚酰亚胺与交叉偶联。"
+    },
+    {
+      "id": "dmac",
+      "nameZh": "N,N-二甲基乙酰胺",
+      "nameEn": "N,N-Dimethylacetamide (DMAc)",
+      "aliases": [
+        "DMAc",
+        "DMA"
+      ],
+      "cas": "127-19-5",
+      "category": "常用溶剂",
+      "formula": "C4H9NO",
+      "mw": 87.12,
+      "smiles": "CC(=O)N(C)C",
+      "mpC": "-20 °C",
+      "bpC": "165 °C",
+      "density": "0.937 g/mL",
+      "solubility": "与水及有机溶剂混溶",
+      "ghsHazards": [
+        "生殖毒性",
+        "急性毒性"
+      ],
+      "safetyTips": "具肝毒性及致畸风险，避免与强碱高温长时间共热。",
+      "typicalUses": "极性非质子溶剂，耐碱性略优于 DMF；纺丝与偶联介质。"
+    },
+    {
+      "id": "dme",
+      "nameZh": "1,2-二甲氧基乙烷",
+      "nameEn": "1,2-Dimethoxyethane (DME)",
+      "aliases": [
+        "DME",
+        "乙二醇二甲醚",
+        "glyme"
+      ],
+      "cas": "110-71-4",
+      "category": "常用溶剂",
+      "formula": "C4H10O2",
+      "mw": 90.12,
+      "smiles": "COCCOC",
+      "mpC": "-58 °C",
+      "bpC": "85 °C",
+      "density": "0.868 g/mL",
+      "solubility": "与水及有机溶剂混溶",
+      "ghsHazards": [
+        "高度易燃",
+        "生殖毒性",
+        "过氧化物风险"
+      ],
+      "safetyTips": "易生过氧化物，须避光密闭保存。",
+      "typicalUses": "双齿配位醚溶剂；Suzuki 偶联、钠/钾金属还原与有机金属反应。"
+    },
+    {
+      "id": "mtbe",
+      "nameZh": "甲基叔丁基醚",
+      "nameEn": "Methyl tert-butyl ether (MTBE)",
+      "aliases": [
+        "MTBE"
+      ],
+      "cas": "1634-04-4",
+      "category": "常用溶剂",
+      "formula": "C5H12O",
+      "mw": 88.15,
+      "smiles": "COC(C)(C)C",
+      "mpC": "-109 °C",
+      "bpC": "55.2 °C",
+      "density": "0.740 g/mL",
+      "solubility": "微溶于水 (42 g/L)，易溶于有机溶剂",
+      "ghsHazards": [
+        "高度易燃",
+        "刺激性"
+      ],
+      "safetyTips": "极易挥发易燃，但相比乙醚极不易生成过氧化物。",
+      "typicalUses": "工业/实验室萃取与重结晶常用低沸点安全醚类溶剂。"
+    },
+    {
+      "id": "cpme",
+      "nameZh": "环戊基甲醚",
+      "nameEn": "Cyclopentyl methyl ether (CPME)",
+      "aliases": [
+        "CPME"
+      ],
+      "cas": "5614-37-9",
+      "category": "常用溶剂",
+      "formula": "C6H12O",
+      "mw": 100.16,
+      "smiles": "COC1CCCC1",
+      "mpC": "-140 °C",
+      "bpC": "106 °C",
+      "density": "0.860 g/mL",
+      "solubility": "难溶于水，与有机溶剂混溶",
+      "ghsHazards": [
+        "高度易燃",
+        "刺激性"
+      ],
+      "safetyTips": "极不易形成过氧化物，酸碱稳定性强，绿色替代 THF/二氧六环。",
+      "typicalUses": "格氏反应、催化偶联与两相萃取的绿色疏水醚溶剂。"
+    },
+    {
+      "id": "2me_thf",
+      "nameZh": "2-甲基四氢呋喃",
+      "nameEn": "2-Methyltetrahydrofuran (2-MeTHF)",
+      "aliases": [
+        "2-MeTHF"
+      ],
+      "cas": "96-47-9",
+      "category": "常用溶剂",
+      "formula": "C5H10O",
+      "mw": 86.13,
+      "smiles": "CC1CCCO1",
+      "mpC": "-136 °C",
+      "bpC": "80.2 °C",
+      "density": "0.854 g/mL",
+      "solubility": "部分溶于水 (14%)，易分相",
+      "ghsHazards": [
+        "高度易燃",
+        "腐蚀性"
+      ],
+      "safetyTips": "可由生物质糠醛制得；仍需防过氧化物。",
+      "typicalUses": "格氏/有机锂反应的绿色溶剂，后处理可直接水洗分相。"
+    },
+    {
+      "id": "ipa",
+      "nameZh": "异丙醇",
+      "nameEn": "Isopropanol (IPA)",
+      "aliases": [
+        "IPA",
+        "2-丙醇",
+        "iPrOH"
+      ],
+      "cas": "67-63-0",
+      "category": "常用溶剂",
+      "formula": "C3H8O",
+      "mw": 60.1,
+      "smiles": "CC(C)O",
+      "mpC": "-89 °C",
+      "bpC": "82.6 °C",
+      "density": "0.786 g/mL",
+      "pka": "16.5 (H2O)",
+      "solubility": "与水及有机溶剂混溶",
+      "ghsHazards": [
+        "高度易燃",
+        "刺激性"
+      ],
+      "safetyTips": "易燃蒸气；避免与强氧化剂混存。",
+      "typicalUses": "极性质子溶剂、重结晶介质、MPV 还原氢源、光学清洗剂。"
+    },
+    {
+      "id": "n_butanol",
+      "nameZh": "正丁醇",
+      "nameEn": "1-Butanol",
+      "aliases": [
+        "n-BuOH",
+        "1-丁醇"
+      ],
+      "cas": "71-36-3",
+      "category": "常用溶剂",
+      "formula": "C4H10O",
+      "mw": 74.12,
+      "smiles": "CCCCO",
+      "mpC": "-89.8 °C",
+      "bpC": "117.7 °C",
+      "density": "0.810 g/mL",
+      "pka": "16.1 (H2O)",
+      "solubility": "部分溶于水 (73 g/L)",
+      "ghsHazards": [
+        "易燃",
+        "刺激性"
+      ],
+      "safetyTips": "蒸气刺激眼鼻，远离火源。",
+      "typicalUses": "中高沸点醇溶剂、酯化原料、与水共沸除水介质。"
+    },
+    {
+      "id": "tbuoh",
+      "nameZh": "叔丁醇",
+      "nameEn": "tert-Butanol",
+      "aliases": [
+        "t-BuOH",
+        "2-甲基-2-丙醇"
+      ],
+      "cas": "75-65-0",
+      "category": "常用溶剂",
+      "formula": "C4H10O",
+      "mw": 74.12,
+      "smiles": "CC(C)(C)O",
+      "mpC": "25.5 °C",
+      "bpC": "82.4 °C",
+      "density": "0.781 g/mL",
+      "pka": "17.0 (H2O)",
+      "solubility": "与水混溶",
+      "ghsHazards": [
+        "高度易燃",
+        "刺激性"
+      ],
+      "safetyTips": "冬季常温常凝固为固体，需温水浴融化。",
+      "typicalUses": "大位阻低亲核性质子溶剂；Sharpless 双羟化、t-BuOK 消除介质。"
+    },
+    {
+      "id": "ethylene_glycol",
+      "nameZh": "乙二醇",
+      "nameEn": "Ethylene glycol",
+      "aliases": [
+        "EG",
+        "1,2-乙二醇"
+      ],
+      "cas": "107-21-1",
+      "category": "常用溶剂",
+      "formula": "C2H6O2",
+      "mw": 62.07,
+      "smiles": "OCCO",
+      "mpC": "-12.9 °C",
+      "bpC": "197.3 °C",
+      "density": "1.113 g/mL",
+      "pka": "15.1 (H2O)",
+      "solubility": "与水、乙醇混溶",
+      "ghsHazards": [
+        "急性毒性",
+        "器官毒性"
+      ],
+      "safetyTips": "味甜但误服剧毒（代谢为草酸致肾衰）。",
+      "typicalUses": "防冻液、PET 聚酯单体、醛酮缩酮保护基试剂、高沸点反应介质。"
+    },
+    {
+      "id": "glycerol",
+      "nameZh": "丙三醇",
+      "nameEn": "Glycerol",
+      "aliases": [
+        "甘油"
+      ],
+      "cas": "56-81-5",
+      "category": "常用溶剂",
+      "formula": "C3H8O3",
+      "mw": 92.09,
+      "smiles": "OCC(O)CO",
+      "mpC": "17.8 °C",
+      "bpC": "290 °C",
+      "density": "1.261 g/mL",
+      "pka": "14.1 (H2O)",
+      "solubility": "与水混溶，不溶于乙醚",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "遇强氧化剂（KMnO4、CrO3）可剧烈自燃爆炸。",
+      "typicalUses": "绿色高沸点氢键溶剂、三酰甘油骨架、Skraup 喹啉合成。"
+    },
+    {
+      "id": "dce",
+      "nameZh": "1,2-二氯乙烷",
+      "nameEn": "1,2-Dichloroethane (DCE)",
+      "aliases": [
+        "DCE",
+        "二氯乙烷"
+      ],
+      "cas": "107-06-2",
+      "category": "常用溶剂",
+      "formula": "C2H4Cl2",
+      "mw": 98.96,
+      "smiles": "ClCCCl",
+      "mpC": "-35.5 °C",
+      "bpC": "83.5 °C",
+      "density": "1.253 g/mL",
+      "solubility": "难溶于水，与有机溶剂混溶",
+      "ghsHazards": [
+        "高度易燃",
+        "致癌物",
+        "急性毒性"
+      ],
+      "safetyTips": "明确致癌疑虑与肝肾毒性，严格通风橱密闭操作。",
+      "typicalUses": "中沸点非配位卤代溶剂；Friedel–Crafts、复分解与 C–H 活化。"
+    },
+    {
+      "id": "ccl4",
+      "nameZh": "四氯化碳",
+      "nameEn": "Carbon tetrachloride",
+      "aliases": [
+        "CCl4",
+        "四氯甲烷"
+      ],
+      "cas": "56-23-5",
+      "category": "常用溶剂",
+      "formula": "CCl4",
+      "mw": 153.82,
+      "smiles": "ClC(Cl)(Cl)Cl",
+      "mpC": "-22.9 °C",
+      "bpC": "76.7 °C",
+      "density": "1.594 g/mL",
+      "solubility": "不溶于水，与非极性溶剂混溶",
+      "ghsHazards": [
+        "急性毒性",
+        "致癌疑虑",
+        "臭氧层破坏"
+      ],
+      "safetyTips": "剧毒且严重破坏臭氧层，已严格管控；禁止用于钠火灭火（生成光气）。",
+      "typicalUses": "传统自由基溴代 (NBS) 与红外/拉曼无氢背景溶剂。"
+    },
+    {
+      "id": "chlorobenzene",
+      "nameZh": "氯苯",
+      "nameEn": "Chlorobenzene",
+      "aliases": [
+        "PhCl"
+      ],
+      "cas": "108-90-7",
+      "category": "常用溶剂",
+      "formula": "C6H5Cl",
+      "mw": 112.56,
+      "smiles": "Clc1ccccc1",
+      "mpC": "-45.2 °C",
+      "bpC": "131.7 °C",
+      "density": "1.106 g/mL",
+      "solubility": "不溶于水，与有机溶剂混溶",
+      "ghsHazards": [
+        "易燃",
+        "急性毒性",
+        "环境危害"
+      ],
+      "safetyTips": "高沸点芳烃卤代溶剂，通风橱使用。",
+      "typicalUses": "高温 Friedel–Crafts、热重排与金属催化 C–H 活化溶剂。"
+    },
+    {
+      "id": "o_xylene",
+      "nameZh": "邻二甲苯",
+      "nameEn": "o-Xylene",
+      "aliases": [
+        "1,2-二甲苯"
+      ],
+      "cas": "95-47-6",
+      "category": "常用溶剂",
+      "formula": "C8H10",
+      "mw": 106.17,
+      "smiles": "Cc1ccccc1C",
+      "mpC": "-25.2 °C",
+      "bpC": "144.4 °C",
+      "density": "0.880 g/mL",
+      "solubility": "不溶于水，易溶于有机溶剂",
+      "ghsHazards": [
+        "易燃",
+        "刺激性"
+      ],
+      "safetyTips": "易燃芳烃，长期吸入损伤神经系统。",
+      "typicalUses": "高沸点非极性回流溶剂；苯酐工业氧化原料。"
+    },
+    {
+      "id": "p_xylene",
+      "nameZh": "对二甲苯",
+      "nameEn": "p-Xylene",
+      "aliases": [
+        "PX",
+        "1,4-二甲苯"
+      ],
+      "cas": "106-42-3",
+      "category": "常用溶剂",
+      "formula": "C8H10",
+      "mw": 106.17,
+      "smiles": "Cc1ccc(C)cc1",
+      "mpC": "13.3 °C",
+      "bpC": "138.4 °C",
+      "density": "0.861 g/mL",
+      "solubility": "不溶于水，易溶于有机溶剂",
+      "ghsHazards": [
+        "易燃",
+        "刺激性"
+      ],
+      "safetyTips": "熔点较高，低温易结晶。",
+      "typicalUses": "工业制备对苯二甲酸 (PTA/PET) 核心石化芳烃原料。"
+    },
+    {
+      "id": "m_xylene",
+      "nameZh": "间二甲苯",
+      "nameEn": "m-Xylene",
+      "aliases": [
+        "1,3-二甲苯"
+      ],
+      "cas": "108-38-3",
+      "category": "常用溶剂",
+      "formula": "C8H10",
+      "mw": 106.17,
+      "smiles": "Cc1cccc(C)c1",
+      "mpC": "-47.9 °C",
+      "bpC": "139.1 °C",
+      "density": "0.864 g/mL",
+      "solubility": "不溶于水，易溶于有机溶剂",
+      "ghsHazards": [
+        "易燃",
+        "刺激性"
+      ],
+      "safetyTips": "易燃蒸气，注意防静电。",
+      "typicalUses": "间苯二甲酸原料与高温芳香溶剂。"
+    },
+    {
+      "id": "heptane",
+      "nameZh": "正庚烷",
+      "nameEn": "n-Heptane",
+      "aliases": [
+        "庚烷"
+      ],
+      "cas": "142-82-5",
+      "category": "常用溶剂",
+      "formula": "C7H16",
+      "mw": 100.2,
+      "smiles": "CCCCCCC",
+      "mpC": "-90.6 °C",
+      "bpC": "98.4 °C",
+      "density": "0.684 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "吸入危害",
+        "环境危害"
+      ],
+      "safetyTips": "比正己烷神经毒性低得多，推荐替代正己烷用于柱层析。",
+      "typicalUses": "过柱洗脱剂、重结晶反溶剂、辛烷值 0 基准物。"
+    },
+    {
+      "id": "pentane",
+      "nameZh": "正戊烷",
+      "nameEn": "n-Pentane",
+      "aliases": [
+        "戊烷"
+      ],
+      "cas": "109-66-0",
+      "category": "常用溶剂",
+      "formula": "C5H12",
+      "mw": 72.15,
+      "smiles": "CCCCC",
+      "mpC": "-129.8 °C",
+      "bpC": "36.1 °C",
+      "density": "0.626 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "极度易燃",
+        "吸入危害"
+      ],
+      "safetyTips": "沸点极低 (36 °C)，蒸气比空气重，严禁明火与电火花。",
+      "typicalUses": "超低沸点非极性萃取/重结晶溶剂，易旋蒸除尽。"
+    },
+    {
+      "id": "cyclohexane",
+      "nameZh": "环己烷",
+      "nameEn": "Cyclohexane",
+      "aliases": [
+        "CyH"
+      ],
+      "cas": "110-82-7",
+      "category": "常用溶剂",
+      "formula": "C6H12",
+      "mw": 84.16,
+      "smiles": "C1CCCCC1",
+      "mpC": "6.5 °C",
+      "bpC": "80.7 °C",
+      "density": "0.779 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "吸入危害",
+        "环境危害"
+      ],
+      "safetyTips": "易燃，比苯安全得多。",
+      "typicalUses": "非极性溶剂、椅式构象模型、己二酸/己内酰胺工业前体。"
+    },
+    {
+      "id": "nitromethane",
+      "nameZh": "硝基甲烷",
+      "nameEn": "Nitromethane",
+      "aliases": [
+        "MeNO2"
+      ],
+      "cas": "75-52-5",
+      "category": "常用溶剂",
+      "formula": "CH3NO2",
+      "mw": 61.04,
+      "smiles": "C[N+](=O)[O-]",
+      "mpC": "-28.5 °C",
+      "bpC": "101.2 °C",
+      "density": "1.137 g/mL",
+      "pka": "10.2 (H2O)",
+      "solubility": "微溶于水，溶于有机溶剂",
+      "ghsHazards": [
+        "易燃",
+        "爆炸风险",
+        "致癌疑虑"
+      ],
+      "safetyTips": "与强碱或胺混合可形成对撞击敏感的爆炸性盐，禁止强热封管。",
+      "typicalUses": "Henry 硝基醇醛缩合底物；强极性非配位溶剂。"
+    },
+    {
+      "id": "mek",
+      "nameZh": "丁酮",
+      "nameEn": "2-Butanone (MEK)",
+      "aliases": [
+        "MEK",
+        "甲乙酮"
+      ],
+      "cas": "78-93-3",
+      "category": "常用溶剂",
+      "formula": "C4H8O",
+      "mw": 72.11,
+      "smiles": "CCC(=O)C",
+      "mpC": "-86 °C",
+      "bpC": "79.6 °C",
+      "density": "0.805 g/mL",
+      "pka": "20 (H2O)",
+      "solubility": "部分溶于水 (275 g/L)",
+      "ghsHazards": [
+        "高度易燃",
+        "刺激性"
+      ],
+      "safetyTips": "易燃，刺激眼睛。",
+      "typicalUses": "工业涂料与实验室常用中沸点酮类溶剂。"
+    },
+    {
+      "id": "hfip",
+      "nameZh": "六氟异丙醇",
+      "nameEn": "1,1,1,3,3,3-Hexafluoroisopropanol (HFIP)",
+      "aliases": [
+        "HFIP"
+      ],
+      "cas": "920-66-1",
+      "category": "常用溶剂",
+      "formula": "C3H2OF6",
+      "mw": 168.04,
+      "smiles": "OC(C(F)(F)F)C(F)(F)F",
+      "mpC": "-4 °C",
+      "bpC": "58.2 °C",
+      "density": "1.596 g/mL",
+      "pka": "9.3 (H2O)",
+      "solubility": "与水及有机溶剂混溶",
+      "ghsHazards": [
+        "腐蚀性",
+        "生殖毒性"
+      ],
+      "safetyTips": "强腐蚀性并可致严重眼灼伤，必须戴护目镜与耐化手套。",
+      "typicalUses": "强氢键给体/弱亲核溶剂；稳定阳离子中间体、加速环氧化与 C–H 活化。"
+    },
+    {
+      "id": "tfe",
+      "nameZh": "2,2,2-三氟乙醇",
+      "nameEn": "2,2,2-Trifluoroethanol (TFE)",
+      "aliases": [
+        "TFE"
+      ],
+      "cas": "75-89-8",
+      "category": "常用溶剂",
+      "formula": "C2H3OF3",
+      "mw": 100.04,
+      "smiles": "OCC(F)(F)F",
+      "mpC": "-43.5 °C",
+      "bpC": "74 °C",
+      "density": "1.393 g/mL",
+      "pka": "12.4 (H2O)",
+      "solubility": "与水混溶",
+      "ghsHazards": [
+        "易燃",
+        "急性毒性",
+        "生殖毒性"
+      ],
+      "safetyTips": "具生殖毒性与严重眼刺激。",
+      "typicalUses": "强电离能力弱亲核质子溶剂，常用于氧化偶联与多肽构象研究。"
+    },
+    {
+      "id": "sulfolane",
+      "nameZh": "环丁砜",
+      "nameEn": "Sulfolane",
+      "aliases": [
+        "四氢噻吩-1,1-二氧化物"
+      ],
+      "cas": "126-33-0",
+      "category": "常用溶剂",
+      "formula": "C4H8O2S",
+      "mw": 120.17,
+      "smiles": "O=S1(=O)CCCC1",
+      "mpC": "27.5 °C",
+      "bpC": "285 °C",
+      "density": "1.261 g/mL",
+      "solubility": "与水及多数有机溶剂混溶",
+      "ghsHazards": [
+        "急性毒性",
+        "生殖毒性"
+      ],
+      "safetyTips": "室温常呈蜡状固体。",
+      "typicalUses": "超高沸点极性非质子溶剂；芳烃抽提与高温亲核氟代。"
+    },
+    {
+      "id": "propylene_carbonate",
+      "nameZh": "碳酸丙烯酯",
+      "nameEn": "Propylene carbonate (PC)",
+      "aliases": [
+        "PC"
+      ],
+      "cas": "108-32-7",
+      "category": "常用溶剂",
+      "formula": "C4H6O3",
+      "mw": 102.09,
+      "smiles": "CC1COC(=O)O1",
+      "mpC": "-48.8 °C",
+      "bpC": "242 °C",
+      "density": "1.205 g/mL",
+      "solubility": "部分溶于水，与有机溶剂混溶",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "低毒高闪点绿色极性溶剂。",
+      "typicalUses": "锂离子电池电解液核心溶剂；绿色替代 DMF/NMP。"
+    },
+    {
+      "id": "cs2",
+      "nameZh": "二硫化碳",
+      "nameEn": "Carbon disulfide",
+      "aliases": [
+        "CS2"
+      ],
+      "cas": "75-15-0",
+      "category": "常用溶剂",
+      "formula": "CS2",
+      "mw": 76.14,
+      "smiles": "S=C=S",
+      "mpC": "-111.5 °C",
+      "bpC": "46.3 °C",
+      "density": "1.263 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "极度易燃",
+        "急性毒性",
+        "生殖毒性"
+      ],
+      "safetyTips": "自燃点仅 90 °C（热水管即可引燃！），剧毒恶臭，极度危险。",
+      "typicalUses": "红外光谱无 C–H 窗口溶剂、硫单质溶剂、黄原酸酯合成。"
+    },
+    {
+      "id": "pyridine_d5",
+      "nameZh": "苯甲醚",
+      "nameEn": "Anisole",
+      "aliases": [
+        "甲氧基苯"
+      ],
+      "cas": "100-66-3",
+      "category": "常用溶剂",
+      "formula": "C7H8O",
+      "mw": 108.14,
+      "smiles": "COc1ccccc1",
+      "mpC": "-37.5 °C",
+      "bpC": "153.8 °C",
+      "density": "0.995 g/mL",
+      "solubility": "不溶于水，易溶于有机溶剂",
+      "ghsHazards": [
+        "易燃"
+      ],
+      "safetyTips": "较环保的芳醚高沸点溶剂。",
+      "typicalUses": "绿色高沸点溶剂、富电子芳环 SEAr 邻对位定位模型。"
+    },
+    {
+      "id": "edci",
+      "nameZh": "1-(3-二甲氨基丙基)-3-乙基碳二亚胺",
+      "nameEn": "EDCI (EDC)",
+      "aliases": [
+        "EDC",
+        "EDCI"
+      ],
+      "cas": "1892-57-5",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C8H17N3",
+      "mw": 155.24,
+      "smiles": "CCN=C=NCCCN(C)C",
+      "mpC": "110 °C (HCl盐)",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "水溶性极好（盐酸盐）",
+      "ghsHazards": [
+        "刺激性",
+        "致敏性"
+      ],
+      "safetyTips": "副产物脲可水洗除尽，比 DCC 更易纯化；仍具皮肤致敏性。",
+      "typicalUses": "水相与有机相酰胺/多肽缩合首选碳二亚胺。"
+    },
+    {
+      "id": "hobt",
+      "nameZh": "1-羟基苯并三唑",
+      "nameEn": "HOBt",
+      "aliases": [
+        "HOBt"
+      ],
+      "cas": "2592-95-2",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C6H5N3O",
+      "mw": 135.13,
+      "smiles": "On1nnc2ccccc12",
+      "mpC": "155 °C (分解)",
+      "bpC": "分解",
+      "density": "固体",
+      "pka": "4.6 (H2O)",
+      "solubility": "溶于 DMF、醇",
+      "ghsHazards": [
+        "爆炸风险(无水)",
+        "易燃固体"
+      ],
+      "safetyTips": "无水品受热撞击可爆燃，实验室必须使用含水一水合物。",
+      "typicalUses": "与 EDC/DCC 联用抑制多肽缩合消旋化。"
+    },
+    {
+      "id": "hatu",
+      "nameZh": "HATU 缩合剂",
+      "nameEn": "HATU",
+      "aliases": [
+        "HATU"
+      ],
+      "cas": "148893-10-1",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C10H15N6O",
+      "mw": 235.27,
+      "smiles": "CN(C)C(=[N+](C)C)On1nnc2cccnc12",
+      "mpC": "183 °C (分解)",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "溶于 DMF、MeCN",
+      "ghsHazards": [
+        "刺激性",
+        "致敏性"
+      ],
+      "safetyTips": "极强皮肤与呼吸道致敏原，严禁吸入粉尘；高温有放热分解风险。",
+      "typicalUses": "高难度空间位阻酰胺与固相多肽高效缩合剂。"
+    },
+    {
+      "id": "cdi",
+      "nameZh": "N,N'-羰基二咪唑",
+      "nameEn": "1,1'-Carbonyldiimidazole (CDI)",
+      "aliases": [
+        "CDI"
+      ],
+      "cas": "530-62-1",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C7H6N4O",
+      "mw": 162.15,
+      "smiles": "O=C(n1ccnc1)n2ccnc2",
+      "mpC": "116 °C",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "遇水迅速分解放 CO2，溶于 THF/DMF",
+      "ghsHazards": [
+        "腐蚀性",
+        "急性毒性"
+      ],
+      "safetyTips": "极度吸湿水解，反应释放 CO2 需留排气口。",
+      "typicalUses": "温和活化羧酸合成酰胺/酯/酮，无卤素副产物。"
+    },
+    {
+      "id": "nhydroxysuccinimide",
+      "nameZh": "N-羟基丁二酰亚胺",
+      "nameEn": "N-Hydroxysuccinimide (NHS)",
+      "aliases": [
+        "NHS"
+      ],
+      "cas": "6066-82-6",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C4H5NO3",
+      "mw": 115.09,
+      "smiles": "ON1C(=O)CCC1=O",
+      "mpC": "93 °C",
+      "bpC": "分解",
+      "density": "固体",
+      "pka": "6.0",
+      "solubility": "溶于水、DMF、THF",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "防潮保存。",
+      "typicalUses": "与 EDC 制备 NHS 活性酯，用于生物偶联与蛋白标记。"
+    },
+    {
+      "id": "oxalyl_chloride",
+      "nameZh": "草酰氯",
+      "nameEn": "Oxalyl chloride",
+      "aliases": [
+        "(COCl)2"
+      ],
+      "cas": "79-37-8",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C2O2Cl2",
+      "mw": 126.93,
+      "smiles": "O=C(Cl)C(=O)Cl",
+      "mpC": "-9 °C",
+      "bpC": "63 °C",
+      "density": "1.455 g/mL",
+      "solubility": "遇水剧烈分解放 HCl/CO/CO2",
+      "ghsHazards": [
+        "剧毒",
+        "腐蚀性",
+        "遇水放毒气"
+      ],
+      "safetyTips": "水解产生剧毒 CO 与 HCl，务必在低温无水通风橱中滴加。",
+      "typicalUses": "Swern 氧化核心试剂；温和制备酰氯（催化 DMF）。"
+    },
+    {
+      "id": "pocl3",
+      "nameZh": "三氯氧磷",
+      "nameEn": "Phosphoryl chloride (POCl3)",
+      "aliases": [
+        "POCl3",
+        "氧氯化磷"
+      ],
+      "cas": "10025-87-3",
+      "category": "有机酸碱与缩合剂",
+      "formula": "OCl3P",
+      "mw": 153.33,
+      "smiles": "O=P(Cl)(Cl)Cl",
+      "mpC": "1.2 °C",
+      "bpC": "105.8 °C",
+      "density": "1.645 g/mL",
+      "solubility": "遇水猛烈放热分解",
+      "ghsHazards": [
+        "剧毒",
+        "腐蚀性",
+        "遇水剧烈反应"
+      ],
+      "safetyTips": "严禁直接大量倒水淬灭，须缓慢滴入冰水。",
+      "typicalUses": "Vilsmeier–Haack 甲酰化、杂环氯化、酰胺脱水制腈。"
+    },
+    {
+      "id": "pcl3",
+      "nameZh": "三氯化磷",
+      "nameEn": "Phosphorus trichloride (PCl3)",
+      "aliases": [
+        "PCl3"
+      ],
+      "cas": "7719-12-2",
+      "category": "有机酸碱与缩合剂",
+      "formula": "Cl3P",
+      "mw": 137.33,
+      "smiles": "ClP(Cl)Cl",
+      "mpC": "-93.6 °C",
+      "bpC": "76.1 °C",
+      "density": "1.574 g/mL",
+      "solubility": "遇水剧烈水解生 H3PO3 和 HCl",
+      "ghsHazards": [
+        "剧毒",
+        "腐蚀性"
+      ],
+      "safetyTips": "在空气中发白烟，严禁与强碱/水直接混投。",
+      "typicalUses": "醇氯化、羧酸制酰氯、亚磷酸酯合成。"
+    },
+    {
+      "id": "pbr3",
+      "nameZh": "三溴化磷",
+      "nameEn": "Phosphorus tribromide (PBr3)",
+      "aliases": [
+        "PBr3"
+      ],
+      "cas": "7789-60-8",
+      "category": "有机酸碱与缩合剂",
+      "formula": "Br3P",
+      "mw": 270.69,
+      "smiles": "BrP(Br)Br",
+      "mpC": "-41.5 °C",
+      "bpC": "173 °C",
+      "density": "2.85 g/mL",
+      "solubility": "遇水猛烈分解放 HBr",
+      "ghsHazards": [
+        "腐蚀性",
+        "刺激性"
+      ],
+      "safetyTips": "强发烟腐蚀，低温滴加。",
+      "typicalUses": "伯/仲醇无重排高选择性转化为溴代烷。"
+    },
+    {
+      "id": "tscl",
+      "nameZh": "对甲苯磺酰氯",
+      "nameEn": "p-Toluenesulfonyl chloride (TsCl)",
+      "aliases": [
+        "TsCl",
+        "甲苯磺酰氯"
+      ],
+      "cas": "98-59-9",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C7H7O2ClS",
+      "mw": 190.65,
+      "smiles": "Cc1ccc(S(=O)(=O)Cl)cc1",
+      "mpC": "68 °C",
+      "bpC": "146 °C (15 mmHg)",
+      "density": "固体",
+      "solubility": "溶于 DCM、吡啶、THF，不溶于水",
+      "ghsHazards": [
+        "腐蚀性",
+        "刺激性"
+      ],
+      "safetyTips": "吸湿易水解为对甲苯磺酸，密封冷藏。",
+      "typicalUses": "将醇转化为极佳离去基 –OTs 或保护胺基为磺酰胺。"
+    },
+    {
+      "id": "mscl",
+      "nameZh": "甲磺酰氯",
+      "nameEn": "Methanesulfonyl chloride (MsCl)",
+      "aliases": [
+        "MsCl"
+      ],
+      "cas": "124-63-0",
+      "category": "有机酸碱与缩合剂",
+      "formula": "CH3O2ClS",
+      "mw": 114.55,
+      "smiles": "CS(=O)(=O)Cl",
+      "mpC": "-32 °C",
+      "bpC": "161 °C",
+      "density": "1.480 g/mL",
+      "solubility": "溶于有机溶剂，遇水缓慢水解",
+      "ghsHazards": [
+        "剧毒",
+        "腐蚀性"
+      ],
+      "safetyTips": "催泪性强且吸入毒性高，严格通风橱操作。",
+      "typicalUses": "配合 Et3N 迅速将醇转化为 –OMs 离去基。"
+    },
+    {
+      "id": "tf2o",
+      "nameZh": "三氟甲磺酸酐",
+      "nameEn": "Trifluoromethanesulfonic anhydride (Tf2O)",
+      "aliases": [
+        "Tf2O",
+        "三氟甲磺酐"
+      ],
+      "cas": "358-23-6",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C2O5F6S2",
+      "mw": 282.14,
+      "smiles": "O=S(=O)(OS(=O)(=O)C(F)(F)F)C(F)(F)F",
+      "mpC": "-80 °C",
+      "bpC": "82 °C",
+      "density": "1.677 g/mL",
+      "solubility": "遇水剧烈水解为超强酸 TfOH",
+      "ghsHazards": [
+        "强腐蚀性",
+        "急性毒性"
+      ],
+      "safetyTips": "强吸湿发烟，低温无水使用。",
+      "typicalUses": "将酚/烯醇转化为超级离去基 –OTf（用于 Suzuki/Heck 偶联）。"
+    },
+    {
+      "id": "tbscl",
+      "nameZh": "叔丁基二甲基氯硅烷",
+      "nameEn": "tert-Butyldimethylsilyl chloride (TBSCl)",
+      "aliases": [
+        "TBSCl",
+        "TBDMSCl"
+      ],
+      "cas": "18162-48-6",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C6H15ClSi",
+      "mw": 150.72,
+      "smiles": "CC(C)(C)[Si](C)(C)Cl",
+      "mpC": "88 °C",
+      "bpC": "125 °C",
+      "density": "固体",
+      "solubility": "溶于 DMF、DCM、THF",
+      "ghsHazards": [
+        "易燃固体",
+        "腐蚀性"
+      ],
+      "safetyTips": "吸湿释放 HCl，通常与咪唑联用。",
+      "typicalUses": "最经典醇羟基硅醚保护基（抗碱稳定，TBAF 可选择性脱除）。"
+    },
+    {
+      "id": "tmscl",
+      "nameZh": "三甲基氯硅烷",
+      "nameEn": "Trimethylsilyl chloride (TMSCl)",
+      "aliases": [
+        "TMSCl"
+      ],
+      "cas": "75-77-4",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C3H9ClSi",
+      "mw": 108.64,
+      "smiles": "C[Si](C)(C)Cl",
+      "mpC": "-57.7 °C",
+      "bpC": "57 °C",
+      "density": "0.856 g/mL",
+      "solubility": "遇水立即水解生 HCl",
+      "ghsHazards": [
+        "高度易燃",
+        "强腐蚀性",
+        "急性毒性"
+      ],
+      "safetyTips": "极易挥发发烟，注意密闭低温保存。",
+      "typicalUses": "硅烷化保护、制备烯醇硅醚、加速格氏/铜试剂共轭加成。"
+    },
+    {
+      "id": "tbaf",
+      "nameZh": "四丁基氟化铵",
+      "nameEn": "Tetrabutylammonium fluoride (TBAF)",
+      "aliases": [
+        "TBAF"
+      ],
+      "cas": "429-41-4",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C16H36NF",
+      "mw": 261.47,
+      "smiles": "CCCC[N+](CCCC)(CCCC)CCCC.[F-]",
+      "mpC": "62 °C",
+      "bpC": "分解",
+      "density": "常见 1M THF 溶液",
+      "solubility": "溶于 THF、水",
+      "ghsHazards": [
+        "腐蚀性",
+        "易燃(THF液)"
+      ],
+      "safetyTips": "具强吸湿性与强碱性，市售品通常含 ~5% 水。",
+      "typicalUses": "专一高效脱除 TMS/TBS/TBDPS 等所有硅醚保护基（Si–F 键极强）。"
+    },
+    {
+      "id": "ac2o",
+      "nameZh": "乙酸酐",
+      "nameEn": "Acetic anhydride (Ac2O)",
+      "aliases": [
+        "Ac2O",
+        "醋酐"
+      ],
+      "cas": "108-24-7",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C4H6O3",
+      "mw": 102.09,
+      "smiles": "CC(=O)OC(=O)C",
+      "mpC": "-73 °C",
+      "bpC": "139.8 °C",
+      "density": "1.082 g/mL",
+      "solubility": "溶于有机溶剂，遇水缓慢水解为乙酸",
+      "ghsHazards": [
+        "易燃",
+        "腐蚀性",
+        "易制毒管控"
+      ],
+      "safetyTips": "强烈催泪腐蚀，属易制毒化学品须合规登记。",
+      "typicalUses": "醇/酚/胺乙酰化（阿司匹林合成核心试剂）、Perkin 缩合。"
+    },
+    {
+      "id": "cbzcl",
+      "nameZh": "氯甲酸苄酯",
+      "nameEn": "Benzyl chloroformate (CbzCl)",
+      "aliases": [
+        "CbzCl"
+      ],
+      "cas": "501-53-1",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C8H7O2Cl",
+      "mw": 170.59,
+      "smiles": "O=C(Cl)OCc1ccccc1",
+      "mpC": "0 °C",
+      "bpC": "103 °C (20 mmHg)",
+      "density": "1.195 g/mL",
+      "solubility": "溶于有机溶剂，遇水分解放 CO2/HCl",
+      "ghsHazards": [
+        "腐蚀性",
+        "致癌疑虑"
+      ],
+      "safetyTips": "室温缓慢分解产生压力，务必 2–8 °C 冷藏并小心开盖泄压。",
+      "typicalUses": "引入 Cbz 氨基保护基（催化氢解 Pd/C 温和脱除）。"
+    },
+    {
+      "id": "fmoc_cl",
+      "nameZh": "氯甲酸-9-芴甲酯",
+      "nameEn": "Fmoc-Cl",
+      "aliases": [
+        "FmocCl"
+      ],
+      "cas": "28920-43-6",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C15H11O2Cl",
+      "mw": 258.7,
+      "smiles": "O=C(Cl)OCC1c2ccccc2c3ccccc13",
+      "mpC": "62 °C",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "溶于 DCM、二氧六环",
+      "ghsHazards": [
+        "腐蚀性",
+        "刺激性"
+      ],
+      "safetyTips": "避免接触湿气。",
+      "typicalUses": "固相多肽合成核心 Fmoc 氨基保护试剂（哌啶碱敏脱保护）。"
+    },
+    {
+      "id": "formic_acid",
+      "nameZh": "甲酸",
+      "nameEn": "Formic acid",
+      "aliases": [
+        "HCOOH",
+        "蚁酸"
+      ],
+      "cas": "64-18-6",
+      "category": "有机酸碱与缩合剂",
+      "formula": "CH2O2",
+      "mw": 46.02,
+      "smiles": "O=CO",
+      "mpC": "8.4 °C",
+      "bpC": "100.8 °C",
+      "density": "1.220 g/mL",
+      "pka": "3.75 (H2O)",
+      "solubility": "与水、乙醇混溶",
+      "ghsHazards": [
+        "易燃",
+        "强腐蚀性"
+      ],
+      "safetyTips": "浓甲酸长期存放可缓慢分解产生 CO 导致瓶内增压，须定期泄压。",
+      "typicalUses": "Eschweiler–Clarke 甲基化、转移加氢氢源、LC-MS 流动相添加剂。"
+    },
+    {
+      "id": "oxalic_acid",
+      "nameZh": "草酸",
+      "nameEn": "Oxalic acid",
+      "aliases": [
+        "乙二酸"
+      ],
+      "cas": "144-62-7",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C2H2O4",
+      "mw": 90.03,
+      "smiles": "O=C(O)C(=O)O",
+      "mpC": "189 °C (无水)",
+      "bpC": "升华",
+      "density": "1.90 g/cm³",
+      "pka": "1.25 / 4.14",
+      "solubility": "溶于水、乙醇",
+      "ghsHazards": [
+        "急性毒性",
+        "腐蚀性"
+      ],
+      "safetyTips": "具肾毒性与腐蚀性，误服危险。",
+      "typicalUses": "氧化还原滴定基准物、除锈络合剂、酸催化水解。"
+    },
+    {
+      "id": "citric_acid",
+      "nameZh": "柠檬酸",
+      "nameEn": "Citric acid",
+      "aliases": [
+        "枸橼酸"
+      ],
+      "cas": "77-92-9",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C6H8O7",
+      "mw": 192.12,
+      "smiles": "O=C(O)CC(O)(C(=O)O)CC(=O)O",
+      "mpC": "153 °C",
+      "bpC": "分解",
+      "density": "1.665 g/cm³",
+      "pka": "3.13 / 4.76 / 6.40",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "安全有机三元弱酸，注意眼刺激。",
+      "typicalUses": "pH 缓冲体系、金属螯合剂、三羧酸循环核心中间体。"
+    },
+    {
+      "id": "pts",
+      "nameZh": "对甲苯磺酸",
+      "nameEn": "p-Toluenesulfonic acid (TsOH)",
+      "aliases": [
+        "TsOH",
+        "p-TSA"
+      ],
+      "cas": "104-15-4",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C7H8O3S",
+      "mw": 172.2,
+      "smiles": "Cc1ccc(S(=O)(=O)O)cc1",
+      "mpC": "106 °C (一水)",
+      "bpC": "140 °C (20 mmHg)",
+      "density": "固体",
+      "pka": "-2.8 (H2O)",
+      "solubility": "易溶于水、醇、有机溶剂",
+      "ghsHazards": [
+        "腐蚀性"
+      ],
+      "safetyTips": "强有机固体酸，防潮。",
+      "typicalUses": "有机相强酸催化剂：缩醛/缩酮保护、Fischer 酯化、醇脱水。"
+    },
+    {
+      "id": "tfoh",
+      "nameZh": "三氟甲磺酸",
+      "nameEn": "Trifluoromethanesulfonic acid (TfOH)",
+      "aliases": [
+        "TfOH",
+        "三氟甲基磺酸"
+      ],
+      "cas": "1493-13-6",
+      "category": "有机酸碱与缩合剂",
+      "formula": "CHO3F3S",
+      "mw": 150.08,
+      "smiles": "O=S(=O)(O)C(F)(F)F",
+      "mpC": "-40 °C",
+      "bpC": "162 °C",
+      "density": "1.696 g/mL",
+      "pka": "-14.7 (超强酸)",
+      "solubility": "与水剧烈放热混溶",
+      "ghsHazards": [
+        "极强腐蚀性"
+      ],
+      "safetyTips": "已知最强单质子有机超强酸之一，见空气猛烈发烟，严防灼伤。",
+      "typicalUses": "超强酸催化阳离子聚合、Friedel–Crafts 反应与糖苷化。"
+    },
+    {
+      "id": "benzoic_acid",
+      "nameZh": "苯甲酸",
+      "nameEn": "Benzoic acid",
+      "aliases": [
+        "安息香酸"
+      ],
+      "cas": "65-85-0",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C7H6O2",
+      "mw": 122.12,
+      "smiles": "O=C(O)c1ccccc1",
+      "mpC": "122.4 °C",
+      "bpC": "249.2 °C",
+      "density": "1.27 g/cm³",
+      "pka": "4.20 (H2O)",
+      "solubility": "微溶于冷水，易溶于热水与有机溶剂",
+      "ghsHazards": [
+        "刺激性",
+        "器官毒性"
+      ],
+      "safetyTips": "易升华，避免吸入粉尘。",
+      "typicalUses": "芳香羧酸模型、酸碱滴定与量热基准物、食品防腐剂。"
+    },
+    {
+      "id": "piperidine",
+      "nameZh": "哌啶",
+      "nameEn": "Piperidine",
+      "aliases": [
+        "六氢吡啶"
+      ],
+      "cas": "110-89-4",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C5H11N",
+      "mw": 85.15,
+      "smiles": "C1CCNCC1",
+      "mpC": "-10.5 °C",
+      "bpC": "106 °C",
+      "density": "0.862 g/mL",
+      "pka": "11.12 (共轭酸)",
+      "solubility": "与水及有机溶剂混溶",
+      "ghsHazards": [
+        "高度易燃",
+        "急性毒性",
+        "腐蚀性"
+      ],
+      "safetyTips": "胡椒臭味，吸入和经皮毒性高，属管控易制毒试剂。",
+      "typicalUses": "20% 哌啶/DMF 标准脱 Fmoc 保护基试剂；Knoevenagel 缩合催化剂。"
+    },
+    {
+      "id": "morpholine",
+      "nameZh": "吗啉",
+      "nameEn": "Morpholine",
+      "aliases": [
+        "1,4-氧氮杂环己烷"
+      ],
+      "cas": "110-91-8",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C4H9NO",
+      "mw": 87.12,
+      "smiles": "C1COCCN1",
+      "mpC": "-4.9 °C",
+      "bpC": "128.3 °C",
+      "density": "1.007 g/mL",
+      "pka": "8.36 (共轭酸)",
+      "solubility": "与水混溶",
+      "ghsHazards": [
+        "易燃",
+        "腐蚀性",
+        "急性毒性"
+      ],
+      "safetyTips": "经皮吸收快，须戴手套通风橱操作。",
+      "typicalUses": "Stork 烯胺合成、Pd 催化脱 Alloc 清除剂、药物常见水溶性基团。"
+    },
+    {
+      "id": "imidazole",
+      "nameZh": "咪唑",
+      "nameEn": "Imidazole",
+      "aliases": [
+        "1,3-二氮唑"
+      ],
+      "cas": "288-32-4",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C3H4N2",
+      "mw": 68.08,
+      "smiles": "c1c[nH]cn1",
+      "mpC": "90 °C",
+      "bpC": "256 °C",
+      "density": "固体",
+      "pka": "6.95 (共轭酸) / 14.5",
+      "solubility": "极易溶于水与极性有机溶剂",
+      "ghsHazards": [
+        "腐蚀性",
+        "生殖毒性"
+      ],
+      "safetyTips": "具生殖毒性疑虑。",
+      "typicalUses": "TBS 硅醚保护专用碱催化剂；His 标签蛋白镍柱洗脱液。"
+    },
+    {
+      "id": "lutidine",
+      "nameZh": "2,6-二甲基吡啶",
+      "nameEn": "2,6-Lutidine",
+      "aliases": [
+        "2,6-卢剔啶"
+      ],
+      "cas": "108-48-5",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C7H9N",
+      "mw": 107.16,
+      "smiles": "Cc1cccc(C)n1",
+      "mpC": "-6 °C",
+      "bpC": "144 °C",
+      "density": "0.925 g/mL",
+      "pka": "6.65 (共轭酸)",
+      "solubility": "溶于水及有机溶剂",
+      "ghsHazards": [
+        "易燃",
+        "急性毒性"
+      ],
+      "safetyTips": "难闻吡啶气味，通风橱操作。",
+      "typicalUses": "大位阻弱亲核有机碱，常配合 TBSOTf 保护仲/叔醇。"
+    },
+    {
+      "id": "lhm_ds",
+      "nameZh": "双(三甲基硅基)氨基锂",
+      "nameEn": "LiHMDS (LHMDS)",
+      "aliases": [
+        "LiHMDS",
+        "LHMDS"
+      ],
+      "cas": "4039-32-1",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C6H18NLiSi2",
+      "mw": 167.33,
+      "smiles": "[Li]N([Si](C)(C)C)[Si](C)(C)C",
+      "mpC": "71 °C",
+      "bpC": "114 °C (1 mmHg)",
+      "density": "常见 1M THF 溶液",
+      "pka": "26 (THF)",
+      "solubility": "溶于 THF/甲苯，遇水剧烈水解",
+      "ghsHazards": [
+        "易燃",
+        "腐蚀性",
+        "遇湿放热"
+      ],
+      "safetyTips": "严格无水无氧注射器操作。",
+      "typicalUses": "大位阻非亲核强碱，生成动力学烯醇锂且比 LDA 更温和。"
+    },
+    {
+      "id": "khmds",
+      "nameZh": "双(三甲基硅基)氨基钾",
+      "nameEn": "KHMDS",
+      "aliases": [
+        "KHMDS"
+      ],
+      "cas": "40949-94-8",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C6H18NKSi2",
+      "mw": 199.49,
+      "smiles": "[K]N([Si](C)(C)C)[Si](C)(C)C",
+      "mpC": "固体",
+      "bpC": "溶液常用",
+      "density": "常见 0.5M 甲苯液",
+      "pka": "26",
+      "solubility": "遇水剧烈分解",
+      "ghsHazards": [
+        "高度易燃",
+        "腐蚀性"
+      ],
+      "safetyTips": "无水无氧操作。",
+      "typicalUses": "钾离子配位弱、促进 (Z)-选择性 Wittig 与阴离子氧-Cope 重排。"
+    },
+    {
+      "id": "naome",
+      "nameZh": "甲醇钠",
+      "nameEn": "Sodium methoxide",
+      "aliases": [
+        "MeONa",
+        "NaOMe"
+      ],
+      "cas": "124-41-4",
+      "category": "有机酸碱与缩合剂",
+      "formula": "CH3ONa",
+      "mw": 54.02,
+      "smiles": "C[O-].[Na+]",
+      "mpC": ">300 °C",
+      "bpC": "分解",
+      "density": "固体/30%甲醇液",
+      "pka": "15.5",
+      "solubility": "溶于甲醇，遇水水解为 NaOH",
+      "ghsHazards": [
+        "易燃固体",
+        "自热",
+        "强腐蚀性"
+      ],
+      "safetyTips": "固体暴露潮湿空气可自燃放热。",
+      "typicalUses": "Claisen 酯缩合、脱乙酰基 (Zemplén 反应)、E2 消除强碱。"
+    },
+    {
+      "id": "k2co3",
+      "nameZh": "碳酸钾",
+      "nameEn": "Potassium carbonate",
+      "aliases": [
+        "K2CO3"
+      ],
+      "cas": "584-08-7",
+      "category": "有机酸碱与缩合剂",
+      "formula": "CO3K2",
+      "mw": 138.2,
+      "smiles": "O=C([O-])[O-].[K+].[K+]",
+      "mpC": "891 °C",
+      "bpC": "分解",
+      "density": "2.43 g/cm³",
+      "pka": "10.33 (HCO3-)",
+      "solubility": "易溶于水，微溶于 DMF/丙酮",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "易吸潮结块，无水反应前需烘箱干燥。",
+      "typicalUses": "酚/胺烷基化、Suzuki 偶联、脱 TMS/乙酰基最常用温和无机碱。"
+    },
+    {
+      "id": "cs2co3",
+      "nameZh": "碳酸铯",
+      "nameEn": "Cesium carbonate",
+      "aliases": [
+        "Cs2CO3"
+      ],
+      "cas": "534-17-8",
+      "category": "有机酸碱与缩合剂",
+      "formula": "CO3Cs2",
+      "mw": 325.83,
+      "smiles": "O=C([O-])[O-].[Cs+].[Cs+]",
+      "mpC": "610 °C (分解)",
+      "bpC": "分解",
+      "density": "4.07 g/cm³",
+      "pka": "10.33",
+      "solubility": "极易溶于水，在 DMF/DMSO 中溶解度远高于 K2CO3",
+      "ghsHazards": [
+        "刺激性",
+        "生殖毒性"
+      ],
+      "safetyTips": "极易吸湿，手套箱或干燥器保存。",
+      "typicalUses": "“铯效应”促进大环化、Buchwald–Hartwig 与 Ullmann 偶联。"
+    },
+    {
+      "id": "nahco3",
+      "nameZh": "碳酸氢钠",
+      "nameEn": "Sodium bicarbonate",
+      "aliases": [
+        "NaHCO3",
+        "小苏打"
+      ],
+      "cas": "144-55-8",
+      "category": "有机酸碱与缩合剂",
+      "formula": "CHO3Na",
+      "mw": 84.01,
+      "smiles": "O=C(O)[O-].[Na+]",
+      "mpC": "50 °C (开始分解)",
+      "bpC": "分解",
+      "density": "2.20 g/cm³",
+      "pka": "6.35 / 10.33",
+      "solubility": "溶于水 (96 g/L)",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "遇酸大量产生 CO2 气泡，分液漏斗放气防冲塞。",
+      "typicalUses": "后处理洗酸、温和中和弱碱、缓冲液。"
+    },
+    {
+      "id": "urea",
+      "nameZh": "尿素",
+      "nameEn": "Urea",
+      "aliases": [
+        "碳酰胺"
+      ],
+      "cas": "57-13-6",
+      "category": "有机酸碱与缩合剂",
+      "formula": "CH4N2O",
+      "mw": 60.06,
+      "smiles": "NC(N)=O",
+      "mpC": "133 °C",
+      "bpC": "分解",
+      "density": "1.32 g/cm³",
+      "pka": "0.1 (共轭酸)",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "安全低毒；历史上 Wöhler 首次由无机物合成的有机物。",
+      "typicalUses": "蛋白变性剂、低共熔溶剂组分、有机合成氢键供体。"
+    },
+    {
+      "id": "proline",
+      "nameZh": "L-脯氨酸",
+      "nameEn": "L-Proline",
+      "aliases": [
+        "Pro",
+        "L-Proline"
+      ],
+      "cas": "147-85-3",
+      "category": "有机酸碱与缩合剂",
+      "formula": "C5H9NO2",
+      "mw": 115.13,
+      "smiles": "O=C(O)[C@@H]1CCCN1",
+      "mpC": "221 °C (分解)",
+      "bpC": "分解",
+      "density": "固体",
+      "pka": "1.99 / 10.60",
+      "solubility": "极易溶于水，溶于 DMSO",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "天然氨基酸，安全无毒。",
+      "typicalUses": "经典不对称有机小分子催化剂（List–Barbas 分子间不对称 Aldol/Mannich）。"
+    },
+    {
+      "id": "nabh3cn",
+      "nameZh": "氰基硼氢化钠",
+      "nameEn": "Sodium cyanoborohydride",
+      "aliases": [
+        "NaBH3CN"
+      ],
+      "cas": "25895-60-7",
+      "category": "氧化剂与还原剂",
+      "formula": "CH3NBNa",
+      "mw": 62.84,
+      "smiles": "[Na+].[BH3-]C#N",
+      "mpC": "240 °C (分解)",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "溶于水、甲醇、THF",
+      "ghsHazards": [
+        "易燃固体",
+        "剧毒",
+        "遇酸放剧毒 HCN"
+      ],
+      "safetyTips": "严禁与强酸在无通风条件下混合（产生致命氰化氢 HCN）！",
+      "typicalUses": "pH 4–6 下选择性还原亚胺而不还原醛酮（还原胺化）。"
+    },
+    {
+      "id": "nabh_oac3",
+      "nameZh": "三乙酰氧基硼氢化钠",
+      "nameEn": "Sodium triacetoxyborohydride",
+      "aliases": [
+        "NaBH(OAc)3",
+        "STAB"
+      ],
+      "cas": "56553-60-7",
+      "category": "氧化剂与还原剂",
+      "formula": "C6H10O6BNa",
+      "mw": 211.94,
+      "smiles": "CC(=O)O[BH-](OC(C)=O)OC(C)=O.[Na+]",
+      "mpC": "116 °C (分解)",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "溶于 DCE、THF，遇水分解",
+      "ghsHazards": [
+        "易燃固体",
+        "腐蚀性"
+      ],
+      "safetyTips": "比 NaBH3CN 安全得多（无氰化物毒性），但仍需防潮。",
+      "typicalUses": "现代还原胺化首选温和高效还原剂。"
+    },
+    {
+      "id": "bh3_thf",
+      "nameZh": "硼烷",
+      "nameEn": "Borane",
+      "aliases": [
+        "BH3",
+        "BH3·THF",
+        "硼烷四氢呋喃"
+      ],
+      "cas": "13283-31-3",
+      "category": "氧化剂与还原剂",
+      "formula": "H3B",
+      "mw": 13.83,
+      "smiles": "[BH3]",
+      "mpC": "-165 °C (二聚)",
+      "bpC": "溶液常用",
+      "density": "1M THF 溶液",
+      "solubility": "遇水/醇剧烈放 H2",
+      "ghsHazards": [
+        "高度易燃",
+        "遇湿放易燃气"
+      ],
+      "safetyTips": "低温氮气保护储存，淬灭时冰浴缓慢滴加甲醇/水。",
+      "typicalUses": "烯烃反马氏顺式硼氢化-氧化；选择性还原羧酸优于酯。"
+    },
+    {
+      "id": "et3sih",
+      "nameZh": "三乙基硅烷",
+      "nameEn": "Triethylsilane",
+      "aliases": [
+        "Et3SiH"
+      ],
+      "cas": "617-86-7",
+      "category": "氧化剂与还原剂",
+      "formula": "C6H16Si",
+      "mw": 116.28,
+      "smiles": "CC[SiH](CC)CC",
+      "mpC": "-157 °C",
+      "bpC": "107 °C",
+      "density": "0.728 g/mL",
+      "solubility": "溶于有机溶剂，不溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "刺激性"
+      ],
+      "safetyTips": "与 Pd/C 或强碱混合可能迅速放氢。",
+      "typicalUses": "离子型加氢还原（配合 TFA 还原苄醇/缩醛）、温和硅氢化。"
+    },
+    {
+      "id": "sncl2",
+      "nameZh": "氯化亚锡",
+      "nameEn": "Tin(II) chloride",
+      "aliases": [
+        "SnCl2"
+      ],
+      "cas": "7772-99-8",
+      "category": "氧化剂与还原剂",
+      "formula": "Cl2Sn",
+      "mw": 189.62,
+      "smiles": "Cl[Sn]Cl",
+      "mpC": "247 °C",
+      "bpC": "623 °C",
+      "density": "3.95 g/cm³",
+      "solubility": "溶于水、乙醇、乙酸乙酯",
+      "ghsHazards": [
+        "腐蚀性",
+        "急性毒性",
+        "环境危害"
+      ],
+      "safetyTips": "易被空气氧化，密封保存。",
+      "typicalUses": "温和选择性将芳香硝基还原为苯胺（耐受卤素与羰基）。"
+    },
+    {
+      "id": "zinc",
+      "nameZh": "锌粉 (典型还原模型)",
+      "nameEn": "Zinc",
+      "aliases": [
+        "Zn",
+        "锌"
+      ],
+      "cas": "7440-66-6",
+      "category": "氧化剂与还原剂",
+      "formula": "Zn",
+      "mw": 65.39,
+      "smiles": "[Zn]",
+      "mpC": "419.5 °C",
+      "bpC": "907 °C",
+      "density": "7.14 g/cm³",
+      "solubility": "不溶于水，溶于酸碱",
+      "ghsHazards": [
+        "遇湿易燃(超细粉)",
+        "环境危害"
+      ],
+      "safetyTips": "超细锌粉遇潮湿或酸释放氢气，远离火源。",
+      "typicalUses": "Clemmensen 还原、Reformatsky 反应、脱 Troc/苄基/臭氧化物还原淬灭。"
+    },
+    {
+      "id": "raney_ni",
+      "nameZh": "甲酸铵",
+      "nameEn": "Ammonium formate",
+      "aliases": [
+        "HCOONH4"
+      ],
+      "cas": "540-69-2",
+      "category": "氧化剂与还原剂",
+      "formula": "CH5NO2",
+      "mw": 63.06,
+      "smiles": "O=C[O-].[NH4+]",
+      "mpC": "116 °C",
+      "bpC": "180 °C (分解)",
+      "density": "1.28 g/cm³",
+      "solubility": "极易溶于水、甲醇",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "易吸湿。",
+      "typicalUses": "配合 Pd/C 进行安全无高压氢气瓶的催化转移加氢与脱苄基。"
+    },
+    {
+      "id": "hydrazine",
+      "nameZh": "水合肼",
+      "nameEn": "Hydrazine",
+      "aliases": [
+        "N2H4",
+        "联氨"
+      ],
+      "cas": "302-01-2",
+      "category": "氧化剂与还原剂",
+      "formula": "H4N2",
+      "mw": 32.05,
+      "smiles": "NN",
+      "mpC": "2 °C",
+      "bpC": "114 °C",
+      "density": "1.021 g/mL",
+      "pka": "8.1 (共轭酸)",
+      "solubility": "与水、醇混溶",
+      "ghsHazards": [
+        "剧毒",
+        "致癌物",
+        "易燃",
+        "腐蚀性"
+      ],
+      "safetyTips": "强还原性与致癌性，严禁接触氧化剂或金属催化剂以防爆炸。",
+      "typicalUses": "Wolff–Kishner 羰基脱氧还原、Gabriel 反应脱邻苯二甲酰亚胺。"
+    },
+    {
+      "id": "ibx",
+      "nameZh": "2-碘酰基苯甲酸 (IBX)",
+      "nameEn": "2-Iodoxybenzoic acid (IBX)",
+      "aliases": [
+        "IBX"
+      ],
+      "cas": "61717-82-6",
+      "category": "氧化剂与还原剂",
+      "formula": "C7H4O4I",
+      "mw": 279,
+      "smiles": "O=C1Oc2ccccc2[I](=O)(=O)1",
+      "mpC": "233 °C (爆燃)",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "仅溶于 DMSO、热 EtOAc/MeCN",
+      "ghsHazards": [
+        "爆炸风险(撞击/高温)",
+        "氧化性"
+      ],
+      "safetyTips": "干燥 IBX 受剧烈撞击或 >200 °C 可能爆炸，低温避震存放。",
+      "typicalUses": "高选择性将伯/仲醇氧化为醛/酮，高温可将酮氧化脱氢为 α,β-不饱和酮。"
+    },
+    {
+      "id": "jones_cro3",
+      "nameZh": "三氧化铬",
+      "nameEn": "Chromium trioxide",
+      "aliases": [
+        "CrO3",
+        "铬酐"
+      ],
+      "cas": "1333-82-0",
+      "category": "氧化剂与还原剂",
+      "formula": "O3Cr",
+      "mw": 99.99,
+      "smiles": "O=[Cr](=O)=O",
+      "mpC": "197 °C",
+      "bpC": "分解",
+      "density": "2.70 g/cm³",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "强氧化剂",
+        "一级致癌物",
+        "剧毒"
+      ],
+      "safetyTips": "六价铬为明确人类致癌物，遇乙醇/丙酮等有机溶剂可瞬间着火；废液须还原为 Cr(III) 后专门回收。",
+      "typicalUses": "Jones 氧化试剂（伯醇→羧酸，仲醇→酮）。"
+    },
+    {
+      "id": "mno2",
+      "nameZh": "二氧化锰",
+      "nameEn": "Manganese dioxide",
+      "aliases": [
+        "MnO2"
+      ],
+      "cas": "1313-13-9",
+      "category": "氧化剂与还原剂",
+      "formula": "O2Mn",
+      "mw": 86.94,
+      "smiles": "O=[Mn]=O",
+      "mpC": "535 °C (分解)",
+      "bpC": "—",
+      "density": "5.03 g/cm³",
+      "solubility": "不溶于水及有机溶剂",
+      "ghsHazards": [
+        "氧化性",
+        "急性毒性"
+      ],
+      "safetyTips": "避免吸入粉尘，远离强还原剂。",
+      "typicalUses": "高选择性氧化烯丙醇/苄醇为 α,β-不饱和醛酮，不碰饱和醇。"
+    },
+    {
+      "id": "oso4",
+      "nameZh": "四氧化锇",
+      "nameEn": "Osmium tetroxide",
+      "aliases": [
+        "OsO4"
+      ],
+      "cas": "20816-12-0",
+      "category": "氧化剂与还原剂",
+      "formula": "O4Os",
+      "mw": 254.23,
+      "smiles": "O=[Os](=O)(=O)=O",
+      "mpC": "40.6 °C",
+      "bpC": "130 °C",
+      "density": "4.91 g/cm³",
+      "solubility": "溶于水、叔丁醇、有机溶剂",
+      "ghsHazards": [
+        "极剧毒",
+        "致盲风险",
+        "氧化性"
+      ],
+      "safetyTips": "极易挥发且蒸气迅速氧化角膜致永久失明！现代实验室一律用催化量 K2OsO4 + NMO 替代。",
+      "typicalUses": "Upjohn / Sharpless 烯烃顺式邻二醇化；Lemieux–Johnson 氧化断裂。"
+    },
+    {
+      "id": "nmo",
+      "nameZh": "N-甲基吗啉-N-氧化物",
+      "nameEn": "N-Methylmorpholine N-oxide (NMO)",
+      "aliases": [
+        "NMO"
+      ],
+      "cas": "7529-22-8",
+      "category": "氧化剂与还原剂",
+      "formula": "C5H11NO2",
+      "mw": 117.15,
+      "smiles": "C[N+]1([O-])CCOCC1",
+      "mpC": "180 °C (无水)",
+      "bpC": "分解",
+      "density": "固体/50%水液",
+      "solubility": "极易溶于水、丙酮、DCM",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "相对温和安全的共氧化剂。",
+      "typicalUses": "Upjohn 双羟化 (OsO4) 与 Ley–Griffith 氧化 (TPAP) 标准共氧化剂。"
+    },
+    {
+      "id": "oxone",
+      "nameZh": "过硫酸氢钾 (活性组分)",
+      "nameEn": "Peroxymonosulfate (Oxone active)",
+      "aliases": [
+        "Oxone",
+        "KHSO5"
+      ],
+      "cas": "70693-62-8",
+      "category": "氧化剂与还原剂",
+      "formula": "H2O5S",
+      "mw": 114.08,
+      "smiles": "O=S(=O)(O)OO",
+      "mpC": "分解",
+      "bpC": "—",
+      "density": "固体",
+      "solubility": "溶于水",
+      "ghsHazards": [
+        "氧化性",
+        "腐蚀性"
+      ],
+      "safetyTips": "温和环保的固体过氧氧化剂，避开易燃有机物干混。",
+      "typicalUses": "Shi 不对称环氧化、硫醚氧化制砜、Baeyer–Villiger 氧化。"
+    },
+    {
+      "id": "naocl",
+      "nameZh": "次氯酸钠",
+      "nameEn": "Sodium hypochlorite",
+      "aliases": [
+        "NaClO",
+        "NaOCl",
+        "漂白水"
+      ],
+      "cas": "7681-52-9",
+      "category": "氧化剂与还原剂",
+      "formula": "OClNa",
+      "mw": 74.44,
+      "smiles": "[Na+].[O-]Cl",
+      "mpC": "18 °C (五水)",
+      "bpC": "分解",
+      "density": "水溶液",
+      "pka": "7.53 (HClO)",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "腐蚀性",
+        "氧化性",
+        "遇酸放氯气"
+      ],
+      "safetyTips": "严禁与盐酸/洁厕灵等强酸混合（立即产生剧毒氯气 Cl2）！",
+      "typicalUses": "Anelli–Montanari TEMPO 催化醇氧化、Jacobsen 环氧化、卤仿反应。"
+    },
+    {
+      "id": "naio4",
+      "nameZh": "高碘酸钠",
+      "nameEn": "Sodium periodate",
+      "aliases": [
+        "NaIO4"
+      ],
+      "cas": "7790-28-5",
+      "category": "氧化剂与还原剂",
+      "formula": "O4INa",
+      "mw": 213.89,
+      "smiles": "[Na+].O=[I](=O)(=O)[O-]",
+      "mpC": "300 °C (分解)",
+      "bpC": "—",
+      "density": "3.86 g/cm³",
+      "solubility": "溶于水",
+      "ghsHazards": [
+        "氧化性",
+        "腐蚀性",
+        "器官毒性"
+      ],
+      "safetyTips": "避光存放，勿与强还原剂干混。",
+      "typicalUses": "Malaprade 邻二醇氧化断裂为醛酮；Lemieux–Johnson 反应。"
+    },
+    {
+      "id": "ddq",
+      "nameZh": "2,3-二氯-5,6-二氰基对苯醌 (DDQ)",
+      "nameEn": "DDQ",
+      "aliases": [
+        "DDQ"
+      ],
+      "cas": "84-58-2",
+      "category": "氧化剂与还原剂",
+      "formula": "C8N2O2Cl2",
+      "mw": 227.01,
+      "smiles": "N#CC1=C(C#N)C(=O)C(Cl)=C(Cl)C1=O",
+      "mpC": "213 °C",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "溶于 DCM、苯、THF",
+      "ghsHazards": [
+        "剧毒",
+        "遇水放 HCN"
+      ],
+      "safetyTips": "遇水缓慢分解释放剧毒 HCN，通风橱密封干燥保存。",
+      "typicalUses": "温和脱除 PMB 保护基、芳构化脱氢与苄位选择性氧化。"
+    },
+    {
+      "id": "ncs",
+      "nameZh": "N-氯代丁二酰亚胺",
+      "nameEn": "N-Chlorosuccinimide (NCS)",
+      "aliases": [
+        "NCS"
+      ],
+      "cas": "128-09-6",
+      "category": "氧化剂与还原剂",
+      "formula": "C4H4NO2Cl",
+      "mw": 133.53,
+      "smiles": "O=C1CCC(=O)N1Cl",
+      "mpC": "149 °C",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "溶于 DMF、DCM、MeCN",
+      "ghsHazards": [
+        "腐蚀性",
+        "急性毒性",
+        "氧化性"
+      ],
+      "safetyTips": "避光防潮，远离强还原剂。",
+      "typicalUses": "温和亲电氯化剂、Corey–Kim 氧化、苄位/杂环选择性氯化。"
+    },
+    {
+      "id": "nis",
+      "nameZh": "N-碘代丁二酰亚胺",
+      "nameEn": "N-Iodosuccinimide (NIS)",
+      "aliases": [
+        "NIS"
+      ],
+      "cas": "516-12-1",
+      "category": "氧化剂与还原剂",
+      "formula": "C4H4NO2I",
+      "mw": 224.98,
+      "smiles": "O=C1CCC(=O)N1I",
+      "mpC": "200 °C",
+      "bpC": "分解",
+      "density": "固体",
+      "solubility": "溶于 MeCN、DCM、DMF",
+      "ghsHazards": [
+        "刺激性",
+        "急性毒性"
+      ],
+      "safetyTips": "见光易析出碘变棕，棕色瓶避光冷藏。",
+      "typicalUses": "富电子芳环/杂环碘代、烯烃碘内酯化、硫苷糖基化活化剂。"
+    },
+    {
+      "id": "selectfluor",
+      "nameZh": "Selectfluor 氟化剂 (阳离子)",
+      "nameEn": "Selectfluor",
+      "aliases": [
+        "F-TEDA"
+      ],
+      "cas": "140681-55-6",
+      "category": "氧化剂与还原剂",
+      "formula": "C7H14N2ClF",
+      "mw": 180.65,
+      "smiles": "F[N+]12CC[N+](CCl)(CC1)CC2",
+      "mpC": "260 °C (分解)",
+      "bpC": "—",
+      "density": "固体",
+      "solubility": "溶于 MeCN、水、DMF",
+      "ghsHazards": [
+        "氧化性",
+        "腐蚀性"
+      ],
+      "safetyTips": "稳定无挥发的白色固体，但仍有氧化性与眼刺激。",
+      "typicalUses": "最经典温和亲电氟化试剂（烯醇硅醚、芳环、β-酮酯单氟化）。"
+    },
+    {
+      "id": "dast",
+      "nameZh": "二乙氨基三氟化硫 (DAST)",
+      "nameEn": "DAST",
+      "aliases": [
+        "DAST"
+      ],
+      "cas": "38078-09-0",
+      "category": "氧化剂与还原剂",
+      "formula": "C4H10NF3S",
+      "mw": 161.19,
+      "smiles": "CCN(CC)S(F)(F)F",
+      "mpC": "—",
+      "bpC": "46 °C (10 mmHg)",
+      "density": "1.316 g/mL",
+      "solubility": "遇水猛烈分解放 HF",
+      "ghsHazards": [
+        "极强腐蚀性",
+        "热爆炸风险(>90°C)"
+      ],
+      "safetyTips": "严禁加热超过 50 °C（可能爆裂分解），全程低温无水通风橱操作。",
+      "typicalUses": "将醇直接转化为氟代烷（R–OH → R–F），将醛酮转化为偕二氟代物。"
+    },
+    {
+      "id": "ozone",
+      "nameZh": "臭氧",
+      "nameEn": "Ozone",
+      "aliases": [
+        "O3"
+      ],
+      "cas": "10028-15-6",
+      "category": "氧化剂与还原剂",
+      "formula": "O3",
+      "mw": 48,
+      "smiles": "[O-][O+]=O",
+      "mpC": "-192.2 °C",
+      "bpC": "-111.9 °C",
+      "density": "气体",
+      "solubility": "低温溶于 DCM/MeOH",
+      "ghsHazards": [
+        "剧毒气体",
+        "强氧化剂",
+        "臭氧化物爆炸风险"
+      ],
+      "safetyTips": "反应中形成的臭氧化物低温易爆，必须加 Me2S/PPh3/Zn 彻底还原淬灭并测过氧化物阴性后才可旋蒸！",
+      "typicalUses": "烯烃/炔烃低温氧化断裂生成醛酮/羧酸。"
+    },
+    {
+      "id": "dms",
+      "nameZh": "二甲基硫醚",
+      "nameEn": "Dimethyl sulfide (DMS)",
+      "aliases": [
+        "Me2S",
+        "DMS"
+      ],
+      "cas": "75-18-3",
+      "category": "氧化剂与还原剂",
+      "formula": "C2H6S",
+      "mw": 62.14,
+      "smiles": "CSC",
+      "mpC": "-98 °C",
+      "bpC": "37.3 °C",
+      "density": "0.846 g/mL",
+      "solubility": "不溶于水，易溶于有机溶剂",
+      "ghsHazards": [
+        "极度易燃",
+        "强烈恶臭"
+      ],
+      "safetyTips": "极易挥发、恶臭难散，用漂白水氧化除味；全程通风橱操作。",
+      "typicalUses": "臭氧化标准还原淬灭剂、Swern 氧化副产物、Corey–Chaykovsky 试剂前体。"
+    },
+    {
+      "id": "dead",
+      "nameZh": "偶氮二甲酸二乙酯 (DEAD)",
+      "nameEn": "Diethyl azodicarboxylate (DEAD)",
+      "aliases": [
+        "DEAD"
+      ],
+      "cas": "1972-28-7",
+      "category": "氧化剂与还原剂",
+      "formula": "C6H10N2O4",
+      "mw": 174.16,
+      "smiles": "CCOC(=O)N=NC(=O)OCC",
+      "mpC": "—",
+      "bpC": "106 °C (13 mmHg)",
+      "density": "1.106 g/mL",
+      "solubility": "溶于 THF、甲苯",
+      "ghsHazards": [
+        "热爆炸风险",
+        "易燃",
+        "急性毒性"
+      ],
+      "safetyTips": "纯品受热/撞击极易爆炸，现普遍改用 40% 甲苯溶液或更安全的 DIAD。",
+      "typicalUses": "Mitsunobu 反应核心氧化偶联剂（构型完全翻转）。"
+    },
+    {
+      "id": "diad",
+      "nameZh": "偶氮二甲酸二异丙酯 (DIAD)",
+      "nameEn": "Diisopropyl azodicarboxylate (DIAD)",
+      "aliases": [
+        "DIAD"
+      ],
+      "cas": "2446-83-5",
+      "category": "氧化剂与还原剂",
+      "formula": "C8H14N2O4",
+      "mw": 202.21,
+      "smiles": "CC(C)OC(=O)N=NC(=O)OC(C)C",
+      "mpC": "3 °C",
+      "bpC": "75 °C (0.25 mmHg)",
+      "density": "1.027 g/mL",
+      "solubility": "溶于 THF、DCM、甲苯",
+      "ghsHazards": [
+        "易燃",
+        "刺激性",
+        "热敏感"
+      ],
+      "safetyTips": "比 DEAD 稳定，但仍应低温避光存放、避免直接加热纯品。",
+      "typicalUses": "配合 PPh3 执行 Mitsunobu 反应（醇→酯/醚/叠氮/邻苯二甲酰亚胺，100% 构型翻转）。"
+    },
+    {
+      "id": "bbr3",
+      "nameZh": "三溴化硼",
+      "nameEn": "Boron tribromide (BBr3)",
+      "aliases": [
+        "BBr3"
+      ],
+      "cas": "10294-33-4",
+      "category": "氧化剂与还原剂",
+      "formula": "BBr3",
+      "mw": 250.52,
+      "smiles": "BrB(Br)Br",
+      "mpC": "-46.3 °C",
+      "bpC": "91.3 °C",
+      "density": "2.65 g/mL",
+      "solubility": "遇水爆炸性水解放 HBr",
+      "ghsHazards": [
+        "剧毒",
+        "强腐蚀性",
+        "遇水猛烈反应"
+      ],
+      "safetyTips": "通常使用 1M DCM 溶液，-78 °C 冰浴滴加，严禁沾水。",
+      "typicalUses": "芳基甲醚（Ar–OMe → Ar–OH）脱甲基最强效标准试剂。"
+    },
+    {
+      "id": "tmsi",
+      "nameZh": "三甲基碘硅烷",
+      "nameEn": "Trimethylsilyl iodide (TMSI)",
+      "aliases": [
+        "TMSI",
+        "Me3SiI"
+      ],
+      "cas": "16029-98-4",
+      "category": "氧化剂与还原剂",
+      "formula": "C3H9ISi",
+      "mw": 200.09,
+      "smiles": "C[Si](C)(C)I",
+      "mpC": "—",
+      "bpC": "106 °C",
+      "density": "1.406 g/mL",
+      "solubility": "遇水猛烈水解",
+      "ghsHazards": [
+        "高度易燃",
+        "腐蚀性"
+      ],
+      "safetyTips": "见光变暗，低温铜丝稳定保存。",
+      "typicalUses": "温和裂解甲醚、羧酸酯与氨基甲酸酯（Cbz/Boc）。"
+    },
+    {
+      "id": "i2",
+      "nameZh": "碘单质",
+      "nameEn": "Iodine",
+      "aliases": [
+        "I2",
+        "碘"
+      ],
+      "cas": "7553-56-2",
+      "category": "氧化剂与还原剂",
+      "formula": "I2",
+      "mw": 253.8,
+      "smiles": "II",
+      "mpC": "113.7 °C",
+      "bpC": "184.3 °C",
+      "density": "4.93 g/cm³",
+      "solubility": "微溶于水，易溶于 KI 水溶液、乙醇、有机溶剂",
+      "ghsHazards": [
+        "急性毒性",
+        "环境危害"
+      ],
+      "safetyTips": "易升华，蒸气刺激呼吸道，严禁与氨水混合（生成极易爆炸的 NI3！）。",
+      "typicalUses": "格氏反应引发剂、TLC 显色剂、碘内酯化、氧化偶联与碘量法滴定。"
+    },
+    {
+      "id": "tbhp",
+      "nameZh": "叔丁基过氧化氢",
+      "nameEn": "tert-Butyl hydroperoxide (TBHP)",
+      "aliases": [
+        "TBHP"
+      ],
+      "cas": "75-91-2",
+      "category": "氧化剂与还原剂",
+      "formula": "C4H10O2",
+      "mw": 90.12,
+      "smiles": "CC(C)(C)OO",
+      "mpC": "-8 °C",
+      "bpC": "分解",
+      "density": "0.94 g/mL (70%水)",
+      "pka": "12.8",
+      "solubility": "溶于水与有机溶剂",
+      "ghsHazards": [
+        "有机过氧化物",
+        "易燃",
+        "腐蚀性"
+      ],
+      "safetyTips": "严禁将纯品蒸干，常以 70% 水溶液或 5.5M 癸烷溶液安全使用。",
+      "typicalUses": "Sharpless 不对称环氧化核心氧化剂、烯丙位氧化与自由基引发。"
+    },
+    {
+      "id": "kmno4_h2o",
+      "nameZh": "重铬酸钾",
+      "nameEn": "Potassium dichromate",
+      "aliases": [
+        "K2Cr2O7"
+      ],
+      "cas": "7778-50-9",
+      "category": "氧化剂与还原剂",
+      "formula": "O7Cr2K2",
+      "mw": 294.18,
+      "smiles": "O=[Cr](=O)([O-])O[Cr](=O)(=O)[O-].[K+].[K+]",
+      "mpC": "398 °C",
+      "bpC": "500 °C (分解)",
+      "density": "2.68 g/cm³",
+      "solubility": "溶于水 (115 g/L)",
+      "ghsHazards": [
+        "强氧化剂",
+        "一级致癌物",
+        "剧毒"
+      ],
+      "safetyTips": "六价铬剧毒致癌，已逐步被更环保氧化剂替代。",
+      "typicalUses": "经典强氧化剂、COD 测定与传统铬酸洗液。"
+    },
+    {
+      "id": "pd_pph3_4",
+      "nameZh": "四(三苯基膦)钯",
+      "nameEn": "Tetrakis(triphenylphosphine)palladium(0)",
+      "aliases": [
+        "Pd(PPh3)4"
+      ],
+      "cas": "14221-01-3",
+      "category": "催化配体与金属试剂",
+      "formula": "C18H15P",
+      "mw": 262.29,
+      "smiles": "c1ccc(P(c2ccccc2)c3ccccc3)cc1",
+      "mpC": "103 °C (分解)",
+      "bpC": "—",
+      "density": "亮黄色固体",
+      "solubility": "溶于甲苯、THF、DCM",
+      "ghsHazards": [
+        "对空气/光敏感"
+      ],
+      "safetyTips": "见空气迅速氧化变暗失活，须充氩气低温避光保存（纯品呈鲜柠檬黄）。",
+      "typicalUses": "Suzuki、Stille、Sonogashira、Tsuji–Trost 反应最经典 Pd(0) 催化剂。"
+    },
+    {
+      "id": "pd2dba3",
+      "nameZh": "三(二亚苄基丙酮)二钯 (配体 dba)",
+      "nameEn": "Dibenzylideneacetone (dba ligand)",
+      "aliases": [
+        "Pd2(dba)3",
+        "dba"
+      ],
+      "cas": "51364-51-3",
+      "category": "催化配体与金属试剂",
+      "formula": "C17H14O",
+      "mw": 234.3,
+      "smiles": "O=C(/C=C/c1ccccc1)/C=C/c2ccccc2",
+      "mpC": "152 °C (配合物)",
+      "bpC": "—",
+      "density": "深紫色固体",
+      "solubility": "溶于 DCM、甲苯、THF",
+      "ghsHazards": [
+        "空气较稳定"
+      ],
+      "safetyTips": "配体游离易调控，常与 XPhos/BINAP/dppf 现场配位。",
+      "typicalUses": "Buchwald–Hartwig 胺化与高难度偶联首选 Pd(0) 前体。"
+    },
+    {
+      "id": "dppf",
+      "nameZh": "1,1'-双(二苯基膦)二茂铁配体单元",
+      "nameEn": "dppf (bis-phosphine ligand)",
+      "aliases": [
+        "dppf"
+      ],
+      "cas": "12150-46-8",
+      "category": "催化配体与金属试剂",
+      "formula": "C17H14P",
+      "mw": 249.27,
+      "smiles": "c1ccc(P(c2ccccc2)c3cccc3)cc1",
+      "mpC": "181 °C",
+      "bpC": "—",
+      "density": "橙黄色固体",
+      "solubility": "溶于 DCM、甲苯",
+      "ghsHazards": [
+        "低毒性"
+      ],
+      "safetyTips": "大咬合角双齿膦配体，极显著加速还原消除。",
+      "typicalUses": "Pd(dppf)Cl2 核心配体，用于高难度芳基氯/烷基硼酸 Suzuki 偶联。"
+    },
+    {
+      "id": "dppe",
+      "nameZh": "1,2-双(二苯基膦)乙烷 (dppe)",
+      "nameEn": "1,2-Bis(diphenylphosphino)ethane (dppe)",
+      "aliases": [
+        "dppe"
+      ],
+      "cas": "1663-45-2",
+      "category": "催化配体与金属试剂",
+      "formula": "C26H24P2",
+      "mw": 398.42,
+      "smiles": "c1ccc(P(CCP(c2ccccc2)c3ccccc3)c4ccccc4)cc1",
+      "mpC": "140 °C",
+      "bpC": "—",
+      "density": "白色固体",
+      "solubility": "溶于 DCM、甲苯、THF",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "空气中比单膦稳定，仍宜惰气保存。",
+      "typicalUses": "经典五元螯合环双齿膦配体，广泛用于 Pd/Ni/Rh/Ru 催化。"
+    },
+    {
+      "id": "pcy3",
+      "nameZh": "三环己基膦 (PCy3)",
+      "nameEn": "Tricyclohexylphosphine (PCy3)",
+      "aliases": [
+        "PCy3"
+      ],
+      "cas": "2622-14-2",
+      "category": "催化配体与金属试剂",
+      "formula": "C18H33P",
+      "mw": 280.43,
+      "smiles": "C1CCC(P(C2CCCCC2)C3CCCCC3)CC1",
+      "mpC": "82 °C",
+      "bpC": "—",
+      "density": "白色固体",
+      "solubility": "溶于甲苯、THF",
+      "ghsHazards": [
+        "易燃",
+        "对空气敏感"
+      ],
+      "safetyTips": "富电子大位阻膦，空气中易氧化为膦氧化物，常以 HBF4 盐安全称量。",
+      "typicalUses": "Grubbs 催化剂配体；活化惰性芳基氯进行交叉偶联。"
+    },
+    {
+      "id": "xphos",
+      "nameZh": "XPhos 联芳膦配体",
+      "nameEn": "XPhos",
+      "aliases": [
+        "XPhos"
+      ],
+      "cas": "564483-18-7",
+      "category": "催化配体与金属试剂",
+      "formula": "C33H49P",
+      "mw": 476.73,
+      "smiles": "CC(C)c1cc(C(C)C)c(-c2ccccc2P(C3CCCCC3)C4CCCCC4)c(C(C)C)c1",
+      "mpC": "187 °C",
+      "bpC": "—",
+      "density": "白色固体",
+      "solubility": "溶于甲苯、THF、二氧六环",
+      "ghsHazards": [
+        "空气稳定"
+      ],
+      "safetyTips": "空气稳定的 Buchwald 联芳单膦配体。",
+      "typicalUses": "高效催化惰性芳基氯/甲磺酸酯的 Suzuki 与 Buchwald–Hartwig 偶联。"
+    },
+    {
+      "id": "sphos",
+      "nameZh": "SPhos 联芳膦配体",
+      "nameEn": "SPhos",
+      "aliases": [
+        "SPhos"
+      ],
+      "cas": "657408-07-6",
+      "category": "催化配体与金属试剂",
+      "formula": "C26H35O2P",
+      "mw": 410.54,
+      "smiles": "COc1cccc(OC)c1-c2ccccc2P(C3CCCCC3)C4CCCCC4",
+      "mpC": "165 °C",
+      "bpC": "—",
+      "density": "白色固体",
+      "solubility": "溶于甲苯、THF",
+      "ghsHazards": [
+        "空气稳定"
+      ],
+      "safetyTips": "对空气稳定，易称量。",
+      "typicalUses": "超大位阻双邻位取代芳基 Suzuki–Miyaura 偶联冠军配体。"
+    },
+    {
+      "id": "bpy",
+      "nameZh": "2,2'-联吡啶",
+      "nameEn": "2,2'-Bipyridine (bpy)",
+      "aliases": [
+        "bpy",
+        "bipy"
+      ],
+      "cas": "366-18-7",
+      "category": "催化配体与金属试剂",
+      "formula": "C10H8N2",
+      "mw": 156.19,
+      "smiles": "c1ccc(-c2ccccn2)nc1",
+      "mpC": "70 °C",
+      "bpC": "273 °C",
+      "density": "固体",
+      "pka": "4.33 (共轭酸)",
+      "solubility": "溶于醇、有机溶剂，微溶于水",
+      "ghsHazards": [
+        "急性毒性"
+      ],
+      "safetyTips": "强二价铁螯合剂（血红色络合物）。",
+      "typicalUses": "光氧化还原催化剂 [Ru(bpy)3]2+ 配体、Ni/Cu 催化 C–H 活化与偶联。"
+    },
+    {
+      "id": "phen",
+      "nameZh": "1,10-菲咯啉",
+      "nameEn": "1,10-Phenanthroline (phen)",
+      "aliases": [
+        "phen",
+        "邻菲罗啉"
+      ],
+      "cas": "66-71-7",
+      "category": "催化配体与金属试剂",
+      "formula": "C12H8N2",
+      "mw": 180.21,
+      "smiles": "c1cnc2c(c1)ccc3cccnc32",
+      "mpC": "117 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "4.86 (共轭酸)",
+      "solubility": "溶于醇、丙酮",
+      "ghsHazards": [
+        "急性毒性",
+        "环境危害"
+      ],
+      "safetyTips": "刚性双齿氮配体。",
+      "typicalUses": "光度法测铁标准显色剂；Cu 催化 Ullmann 与 C–N/C–O 偶联配体。"
+    },
+    {
+      "id": "cui",
+      "nameZh": "碘化亚铜",
+      "nameEn": "Copper(I) iodide",
+      "aliases": [
+        "CuI"
+      ],
+      "cas": "7681-65-4",
+      "category": "催化配体与金属试剂",
+      "formula": "CuI",
+      "mw": 190.45,
+      "smiles": "[Cu]I",
+      "mpC": "606 °C",
+      "bpC": "1290 °C",
+      "density": "5.67 g/cm³",
+      "solubility": "不溶于水，溶于 MeCN/胺配位体系",
+      "ghsHazards": [
+        "刺激性",
+        "环境危害"
+      ],
+      "safetyTips": "避光防潮防氧化变棕。",
+      "typicalUses": "Sonogashira 助催化剂、Ullmann 偶联、CuAAC 点击化学、Gilman 铜锂试剂前体。"
+    },
+    {
+      "id": "bf3_oet2",
+      "nameZh": "三氟化硼",
+      "nameEn": "Boron trifluoride",
+      "aliases": [
+        "BF3",
+        "BF3·OEt2"
+      ],
+      "cas": "7637-07-2",
+      "category": "催化配体与金属试剂",
+      "formula": "BF3",
+      "mw": 67.81,
+      "smiles": "FB(F)F",
+      "mpC": "-127 °C",
+      "bpC": "-100 °C (气)",
+      "density": "常用乙醚络合物",
+      "solubility": "遇水剧烈水解放 HF",
+      "ghsHazards": [
+        "剧毒",
+        "强腐蚀性",
+        "高度易燃(乙醚液)"
+      ],
+      "safetyTips": "乙醚络合物易发烟腐蚀，低温无水注射器操作。",
+      "typicalUses": "经典硬路易斯酸：环氧化物开环、缩酮化、Friedel–Crafts、糖苷化。"
+    },
+    {
+      "id": "ticl4",
+      "nameZh": "四氯化钛",
+      "nameEn": "Titanium(IV) chloride",
+      "aliases": [
+        "TiCl4"
+      ],
+      "cas": "7550-45-0",
+      "category": "催化配体与金属试剂",
+      "formula": "Cl4Ti",
+      "mw": 189.68,
+      "smiles": "Cl[Ti](Cl)(Cl)Cl",
+      "mpC": "-24 °C",
+      "bpC": "136.4 °C",
+      "density": "1.726 g/mL",
+      "solubility": "遇空气湿气猛烈发白烟(TiO2+HCl)",
+      "ghsHazards": [
+        "剧毒",
+        "强腐蚀性",
+        "遇水剧烈反应"
+      ],
+      "safetyTips": "极强发烟，-78 °C 严格无水 DCM 溶液操作。",
+      "typicalUses": "Mukaiyama 羟醛缩合、McMurry 偶联、Ziegler–Natta 催化前体。"
+    },
+    {
+      "id": "zncl2",
+      "nameZh": "氯化锌",
+      "nameEn": "Zinc chloride",
+      "aliases": [
+        "ZnCl2"
+      ],
+      "cas": "7646-85-7",
+      "category": "催化配体与金属试剂",
+      "formula": "Cl2Zn",
+      "mw": 136.3,
+      "smiles": "Cl[Zn]Cl",
+      "mpC": "290 °C",
+      "bpC": "732 °C",
+      "density": "2.91 g/cm³",
+      "solubility": "极易溶于水、乙醇、乙醚",
+      "ghsHazards": [
+        "强腐蚀性",
+        "环境危害"
+      ],
+      "safetyTips": "极易潮解，无水反应前需熔融或真空烘烤。",
+      "typicalUses": "Lucas 试剂、Negishi 偶联转金属化、温和路易斯酸催化剂。"
+    },
+    {
+      "id": "fecl3",
+      "nameZh": "三氯化铁",
+      "nameEn": "Iron(III) chloride",
+      "aliases": [
+        "FeCl3"
+      ],
+      "cas": "7705-08-0",
+      "category": "催化配体与金属试剂",
+      "formula": "Cl3Fe",
+      "mw": 162.2,
+      "smiles": "Cl[Fe](Cl)Cl",
+      "mpC": "306 °C (无水)",
+      "bpC": "315 °C (分解)",
+      "density": "2.90 g/cm³",
+      "solubility": "极易溶于水、醇、醚",
+      "ghsHazards": [
+        "腐蚀性",
+        "急性毒性"
+      ],
+      "safetyTips": "强吸湿性，水溶液显强酸性。",
+      "typicalUses": "芳环亲电氯化催化剂、酚类显色鉴定制剂、氧化偶联与蚀刻。"
+    },
+    {
+      "id": "sec_buli",
+      "nameZh": "仲丁基锂",
+      "nameEn": "sec-Butyllithium",
+      "aliases": [
+        "s-BuLi"
+      ],
+      "cas": "598-30-1",
+      "category": "催化配体与金属试剂",
+      "formula": "C4H9Li",
+      "mw": 64.06,
+      "smiles": "[Li]C(C)CC",
+      "mpC": "—",
+      "bpC": "溶液常用",
+      "density": "1.4M 环己烷液",
+      "pka": "~51",
+      "solubility": "遇水/空气立即剧烈着火",
+      "ghsHazards": [
+        "极度自燃(Pyrophoric)",
+        "强腐蚀性"
+      ],
+      "safetyTips": "碱性与自燃风险均高于 n-BuLi！必须严格 Schlenk 无水无氧 -78 °C 操作。",
+      "typicalUses": "邻位定向金属化 (DoM)、手性 (-)-鹰爪豆碱不对称锂化。"
+    },
+    {
+      "id": "t_buli",
+      "nameZh": "叔丁基锂",
+      "nameEn": "tert-Butyllithium",
+      "aliases": [
+        "t-BuLi"
+      ],
+      "cas": "594-19-4",
+      "category": "催化配体与金属试剂",
+      "formula": "C4H9Li",
+      "mw": 64.06,
+      "smiles": "[Li]C(C)(C)C",
+      "mpC": "—",
+      "bpC": "溶液常用",
+      "density": "1.7M 戊烷液",
+      "pka": "~53",
+      "solubility": "接触空气瞬间喷火爆炸",
+      "ghsHazards": [
+        "极端自燃(Pyrophoric)",
+        "致命火灾风险"
+      ],
+      "safetyTips": "实验室最危险试剂之一！严禁使用塑料注射器大体积抽取，必须采用双针管/插管法并在防燃防火毯防护下操作。",
+      "typicalUses": "极端高活性卤锂交换（2 equiv，瞬间将芳基/乙烯基溴转化为有机锂）。"
+    },
+    {
+      "id": "meli",
+      "nameZh": "甲基锂",
+      "nameEn": "Methyllithium",
+      "aliases": [
+        "MeLi"
+      ],
+      "cas": "917-54-4",
+      "category": "催化配体与金属试剂",
+      "formula": "CH3Li",
+      "mw": 21.98,
+      "smiles": "[Li]C",
+      "mpC": "—",
+      "bpC": "溶液常用",
+      "density": "1.6M 乙醚液",
+      "pka": "~48",
+      "solubility": "遇水空气剧烈着火",
+      "ghsHazards": [
+        "自燃",
+        "高度易燃",
+        "腐蚀性"
+      ],
+      "safetyTips": "严格惰气低温操作。",
+      "typicalUses": "将羧酸直接转化为甲基酮、制备二甲基铜锂 (Me2CuLi)。"
+    },
+    {
+      "id": "me_mgbr",
+      "nameZh": "甲基溴化镁",
+      "nameEn": "Methylmagnesium bromide",
+      "aliases": [
+        "MeMgBr"
+      ],
+      "cas": "75-16-1",
+      "category": "催化配体与金属试剂",
+      "formula": "CH3BrMg",
+      "mw": 119.24,
+      "smiles": "C[Mg]Br",
+      "mpC": "—",
+      "bpC": "溶液常用",
+      "density": "3M 乙醚/THF 液",
+      "pka": "~48",
+      "solubility": "遇水/质子立即剧烈放甲烷",
+      "ghsHazards": [
+        "高度易燃",
+        "遇湿放易燃气",
+        "腐蚀性"
+      ],
+      "safetyTips": "无水无氧滴加，严防冲料。",
+      "typicalUses": "最常用格氏试剂：醛→仲醇、酮/酯→叔醇、Weinreb 酰胺→甲基酮。"
+    },
+    {
+      "id": "b2pin2",
+      "nameZh": "联硼酸频那醇酯",
+      "nameEn": "Bis(pinacolato)diboron (B2pin2)",
+      "aliases": [
+        "B2pin2"
+      ],
+      "cas": "73183-34-3",
+      "category": "催化配体与金属试剂",
+      "formula": "C12H24O4B2",
+      "mw": 253.94,
+      "smiles": "CC1(C)OB(B2OC(C)(C)C(C)(C)O2)OC1(C)C",
+      "mpC": "138 °C",
+      "bpC": "—",
+      "density": "白色固体",
+      "solubility": "溶于二氧六环、DMSO、THF",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "空气稳定、易于称量的固体硼化试剂。",
+      "typicalUses": "Miyaura 硼化反应与 Ir 催化芳环 C–H 硼化核心试剂。"
+    },
+    {
+      "id": "cu_so4",
+      "nameZh": "硫酸铜",
+      "nameEn": "Copper(II) sulfate",
+      "aliases": [
+        "CuSO4",
+        "胆矾"
+      ],
+      "cas": "7758-98-7",
+      "category": "催化配体与金属试剂",
+      "formula": "O4CuS",
+      "mw": 159.61,
+      "smiles": "O=S(=O)([O-])[O-].[Cu+2]",
+      "mpC": "110 °C (-4H2O)",
+      "bpC": "—",
+      "density": "3.60 g/cm³",
+      "solubility": "易溶于水（蓝色溶液）",
+      "ghsHazards": [
+        "急性毒性",
+        "环境危害"
+      ],
+      "safetyTips": "无水品白色，吸水变蓝（检水剂）；铜盐对水生生物剧毒。",
+      "typicalUses": "配合抗坏血酸钠执行 CuAAC 叠氮-炔点击化学；d9 晶体场 Jahn–Teller 经典案例。"
+    },
+    {
+      "id": "edta",
+      "nameZh": "乙二胺四乙酸 (EDTA)",
+      "nameEn": "EDTA",
+      "aliases": [
+        "EDTA"
+      ],
+      "cas": "60-00-4",
+      "category": "催化配体与金属试剂",
+      "formula": "C10H16N2O8",
+      "mw": 292.24,
+      "smiles": "O=C(O)CN(CC(=O)O)CCN(CC(=O)O)CC(=O)O",
+      "mpC": "240 °C (分解)",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "2.0 / 2.7 / 6.2 / 10.3",
+      "solubility": "游离酸微溶于水，二钠盐易溶",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "六齿鳌合配体，相对安全。",
+      "typicalUses": "络合滴定测定水硬度与金属离子浓度、生物缓冲液除二价金属离子。"
+    },
+    {
+      "id": "crown_18_6",
+      "nameZh": "18-冠-6",
+      "nameEn": "18-Crown-6",
+      "aliases": [
+        "18-crown-6",
+        "冠醚"
+      ],
+      "cas": "17455-13-9",
+      "category": "催化配体与金属试剂",
+      "formula": "C12H24O6",
+      "mw": 264.32,
+      "smiles": "C1COCCOCCOCCOCCOCCO1",
+      "mpC": "42 °C",
+      "bpC": "116 °C (0.2 mmHg)",
+      "density": "固体",
+      "solubility": "溶于水及多数有机溶剂",
+      "ghsHazards": [
+        "急性毒性",
+        "刺激性"
+      ],
+      "safetyTips": "高亲和力络合 K+，具一定神经毒性。",
+      "typicalUses": "专一络合 K+ 释放“裸阴离子”，极大加速 KF/KCN/KOAc 非均相亲核取代。"
+    },
+    {
+      "id": "dipea_salt",
+      "nameZh": "四丁基溴化铵 (TBAB)",
+      "nameEn": "Tetrabutylammonium bromide (TBAB)",
+      "aliases": [
+        "TBAB"
+      ],
+      "cas": "1643-19-2",
+      "category": "催化配体与金属试剂",
+      "formula": "C16H36NBr",
+      "mw": 322.37,
+      "smiles": "CCCC[N+](CCCC)(CCCC)CCCC.[Br-]",
+      "mpC": "103 °C",
+      "bpC": "—",
+      "density": "固体",
+      "solubility": "溶于水、DCM、MeCN",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "吸湿，密封保存。",
+      "typicalUses": "最经典相转移催化剂 (PTC)，将水相阴离子带入有机相。"
+    },
+    {
+      "id": "salen",
+      "nameZh": "Salen 双席夫碱配体",
+      "nameEn": "Salen ligand",
+      "aliases": [
+        "Salen"
+      ],
+      "cas": "94-93-9",
+      "category": "催化配体与金属试剂",
+      "formula": "C16H16N2O2",
+      "mw": 268.32,
+      "smiles": "Oc1ccccc1/C=N/CC/N=C/c2ccccc2O",
+      "mpC": "126 °C",
+      "bpC": "—",
+      "density": "黄色固体",
+      "solubility": "溶于 DCM、乙醇",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "四齿 N2O2 平面配体。",
+      "typicalUses": "Jacobsen Mn(salen) 不对称环氧化与 Co(salen) 环氧化物水解动力学拆分核心骨架。"
+    },
+    {
+      "id": "naphthalene",
+      "nameZh": "萘",
+      "nameEn": "Naphthalene",
+      "aliases": [
+        "焦油脑",
+        "卫生球"
+      ],
+      "cas": "91-20-3",
+      "category": "有机基础原料与中间体",
+      "formula": "C10H8",
+      "mw": 128.17,
+      "smiles": "c1ccc2ccccc2c1",
+      "mpC": "80.3 °C",
+      "bpC": "218 °C",
+      "density": "1.14 g/cm³",
+      "solubility": "不溶于水，易溶于苯、乙醚",
+      "ghsHazards": [
+        "易燃固体",
+        "致癌疑虑",
+        "环境危害"
+      ],
+      "safetyTips": "易升华，具特征气味。",
+      "typicalUses": "最简单稠环芳烃（10π 芳香性）、加氢裂解制 BTX 与苯酐原料。"
+    },
+    {
+      "id": "tetralin",
+      "nameZh": "四氢萘",
+      "nameEn": "Tetralin (1,2,3,4-Tetrahydronaphthalene)",
+      "aliases": [
+        "四氢化萘",
+        "1,2,3,4-四氢萘"
+      ],
+      "cas": "119-64-2",
+      "category": "有机基础原料与中间体",
+      "formula": "C10H12",
+      "mw": 132.21,
+      "smiles": "C1CCCc2ccccc21",
+      "mpC": "-35.8 °C",
+      "bpC": "207.6 °C",
+      "density": "0.970 g/mL",
+      "solubility": "不溶于水，与有机溶剂混溶",
+      "ghsHazards": [
+        "刺激性",
+        "致癌疑虑",
+        "过氧化物风险"
+      ],
+      "safetyTips": "易生苄位过氧化物，避免长期敞口存放。",
+      "typicalUses": "萘部分加氢关键中间体、供氢溶剂（煤液化/重油加氢裂解）。"
+    },
+    {
+      "id": "decalin",
+      "nameZh": "十氢萘",
+      "nameEn": "Decalin (Decahydronaphthalene)",
+      "aliases": [
+        "十氢化萘"
+      ],
+      "cas": "91-17-8",
+      "category": "有机基础原料与中间体",
+      "formula": "C10H18",
+      "mw": 138.25,
+      "smiles": "C1CCC2CCCCC2C1",
+      "mpC": "-43 °C (顺) / -31 °C (反)",
+      "bpC": "190 °C",
+      "density": "0.896 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "易燃",
+        "急性毒性",
+        "环境危害"
+      ],
+      "safetyTips": "反式十氢萘为刚性双椅构象模型。",
+      "typicalUses": "萘完全加氢产物、高沸点饱和烃溶剂、储氢载体。"
+    },
+    {
+      "id": "butylbenzene",
+      "nameZh": "正丁基苯",
+      "nameEn": "n-Butylbenzene",
+      "aliases": [
+        "丁基苯"
+      ],
+      "cas": "104-51-8",
+      "category": "有机基础原料与中间体",
+      "formula": "C10H14",
+      "mw": 134.22,
+      "smiles": "CCCCc1ccccc1",
+      "mpC": "-88 °C",
+      "bpC": "183 °C",
+      "density": "0.860 g/mL",
+      "solubility": "不溶于水，与有机溶剂混溶",
+      "ghsHazards": [
+        "易燃",
+        "环境危害"
+      ],
+      "safetyTips": "易燃芳烃液体。",
+      "typicalUses": "四氢萘选择性开环产物、烷基苯裂解研究模型。"
+    },
+    {
+      "id": "ethylbenzene",
+      "nameZh": "乙苯",
+      "nameEn": "Ethylbenzene",
+      "aliases": [
+        "EB"
+      ],
+      "cas": "100-41-4",
+      "category": "有机基础原料与中间体",
+      "formula": "C8H10",
+      "mw": 106.17,
+      "smiles": "CCc1ccccc1",
+      "mpC": "-95 °C",
+      "bpC": "136.2 °C",
+      "density": "0.867 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "致癌疑虑",
+        "吸入危害"
+      ],
+      "safetyTips": "易燃液体，通风操作。",
+      "typicalUses": "脱氢制苯乙烯的核心大宗石化中间体。"
+    },
+    {
+      "id": "styrene",
+      "nameZh": "苯乙烯",
+      "nameEn": "Styrene",
+      "aliases": [
+        "乙烯基苯"
+      ],
+      "cas": "100-42-5",
+      "category": "有机基础原料与中间体",
+      "formula": "C8H8",
+      "mw": 104.15,
+      "smiles": "C=Cc1ccccc1",
+      "mpC": "-30.6 °C",
+      "bpC": "145 °C",
+      "density": "0.906 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "易燃",
+        "生殖毒性",
+        "易自聚"
+      ],
+      "safetyTips": "受热或失阻聚剂易发生放热聚合，市售品含 TBC 阻聚剂并需冷藏。",
+      "typicalUses": "聚苯乙烯 (PS)、ABS、丁苯橡胶核心聚合单体；烯烃反应模型。"
+    },
+    {
+      "id": "phenol",
+      "nameZh": "苯酚",
+      "nameEn": "Phenol",
+      "aliases": [
+        "石炭酸"
+      ],
+      "cas": "108-95-2",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H6O",
+      "mw": 94.11,
+      "smiles": "Oc1ccccc1",
+      "mpC": "40.5 °C",
+      "bpC": "181.7 °C",
+      "density": "1.07 g/cm³",
+      "pka": "9.95 (H2O)",
+      "solubility": "中溶于水 (83 g/L)，易溶于有机溶剂",
+      "ghsHazards": [
+        "剧毒",
+        "强腐蚀性",
+        "致突变疑虑"
+      ],
+      "safetyTips": "经皮极速吸收造成深度白色化学灼伤且具局部麻醉效应（不觉剧痛却已严重中毒），接触皮肤立即用 PEG-400 或大量清水冲洗！",
+      "typicalUses": "酚醛树脂、双酚 A、阿司匹林（经 Kolbe–Schmitt）核心原料。"
+    },
+    {
+      "id": "aniline",
+      "nameZh": "苯胺",
+      "nameEn": "Aniline",
+      "aliases": [
+        "氨基苯"
+      ],
+      "cas": "62-53-3",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H7N",
+      "mw": 93.13,
+      "smiles": "Nc1ccccc1",
+      "mpC": "-6.3 °C",
+      "bpC": "184.1 °C",
+      "density": "1.022 g/mL",
+      "pka": "4.63 (共轭酸)",
+      "solubility": "微溶于水 (36 g/L)，与有机溶剂混溶",
+      "ghsHazards": [
+        "剧毒",
+        "致癌疑虑",
+        "高铁血红蛋白症"
+      ],
+      "safetyTips": "经皮吸收迅速致高铁血红蛋白血症（发绀），见光空气变棕。",
+      "typicalUses": "聚氨酯 MDI、偶氮染料（重氮化）、磺胺药物与乙酰苯胺前体。"
+    },
+    {
+      "id": "nitrobenzene",
+      "nameZh": "硝基苯",
+      "nameEn": "Nitrobenzene",
+      "aliases": [
+        "密斑油"
+      ],
+      "cas": "98-95-3",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H5NO2",
+      "mw": 123.11,
+      "smiles": "O=[N+]([O-])c1ccccc1",
+      "mpC": "5.7 °C",
+      "bpC": "210.9 °C",
+      "density": "1.199 g/mL",
+      "solubility": "难溶于水，溶于有机溶剂",
+      "ghsHazards": [
+        "剧毒",
+        "致癌疑虑",
+        "生殖毒性"
+      ],
+      "safetyTips": "苦杏仁味剧毒，强经皮吸收。",
+      "typicalUses": "硝化苯产物、苯胺原料、强钝化间位定位基模型。"
+    },
+    {
+      "id": "benzaldehyde",
+      "nameZh": "苯甲醛",
+      "nameEn": "Benzaldehyde",
+      "aliases": [
+        "苦杏仁油"
+      ],
+      "cas": "100-52-7",
+      "category": "有机基础原料与中间体",
+      "formula": "C7H6O",
+      "mw": 106.12,
+      "smiles": "O=Cc1ccccc1",
+      "mpC": "-26 °C",
+      "bpC": "178.1 °C",
+      "density": "1.044 g/mL",
+      "solubility": "微溶于水，与有机溶剂混溶",
+      "ghsHazards": [
+        "急性毒性",
+        "易被空气氧化"
+      ],
+      "safetyTips": "久置瓶口易氧化析出白色苯甲酸晶体。",
+      "typicalUses": "Cannizzaro、安息香缩合、Wittig、Perkin、交叉羟醛缩合经典芳醛。"
+    },
+    {
+      "id": "acetophenone",
+      "nameZh": "苯乙酮",
+      "nameEn": "Acetophenone",
+      "aliases": [
+        "甲基苯基酮"
+      ],
+      "cas": "98-86-2",
+      "category": "有机基础原料与中间体",
+      "formula": "C8H8O",
+      "mw": 120.15,
+      "smiles": "CC(=O)c1ccccc1",
+      "mpC": "19.7 °C",
+      "bpC": "202 °C",
+      "density": "1.028 g/mL",
+      "pka": "19 (H2O)",
+      "solubility": "微溶于水，溶于有机溶剂",
+      "ghsHazards": [
+        "急性毒性",
+        "刺激性"
+      ],
+      "safetyTips": "冬季易凝结。",
+      "typicalUses": "Friedel–Crafts 酰基化模型、不对称氢化制手性苯乙醇底物。"
+    },
+    {
+      "id": "benzophenone",
+      "nameZh": "二苯甲酮",
+      "nameEn": "Benzophenone",
+      "aliases": [
+        "二苯酮"
+      ],
+      "cas": "119-61-9",
+      "category": "有机基础原料与中间体",
+      "formula": "C13H10O",
+      "mw": 182.22,
+      "smiles": "O=C(c1ccccc1)c2ccccc2",
+      "mpC": "48.5 °C",
+      "bpC": "305.4 °C",
+      "density": "1.11 g/cm³",
+      "solubility": "不溶于水，易溶于 THF/乙醚",
+      "ghsHazards": [
+        "致癌疑虑",
+        "环境危害"
+      ],
+      "safetyTips": "低挥发白色晶体。",
+      "typicalUses": "金属钠除水回流指示剂（无水无氧呈深蓝色酮自由基负离子）、光敏剂。"
+    },
+    {
+      "id": "bromobenzene",
+      "nameZh": "溴苯",
+      "nameEn": "Bromobenzene",
+      "aliases": [
+        "PhBr"
+      ],
+      "cas": "108-86-1",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H5Br",
+      "mw": 157.01,
+      "smiles": "Brc1ccccc1",
+      "mpC": "-30.8 °C",
+      "bpC": "156 °C",
+      "density": "1.495 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "易燃",
+        "刺激性",
+        "环境危害"
+      ],
+      "safetyTips": "高密度液体。",
+      "typicalUses": "制备苯基格氏试剂 (PhMgBr) 与 Suzuki/Heck/Buchwald 交叉偶联基准底物。"
+    },
+    {
+      "id": "iodobenzene",
+      "nameZh": "碘苯",
+      "nameEn": "Iodobenzene",
+      "aliases": [
+        "PhI"
+      ],
+      "cas": "591-50-4",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H5I",
+      "mw": 204.01,
+      "smiles": "Ic1ccccc1",
+      "mpC": "-31.3 °C",
+      "bpC": "188.3 °C",
+      "density": "1.831 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "急性毒性"
+      ],
+      "safetyTips": "避光存放。",
+      "typicalUses": "高活性交叉偶联底物、高价碘试剂（PhI(OAc)2）前体。"
+    },
+    {
+      "id": "benzyl_bromide",
+      "nameZh": "溴苄",
+      "nameEn": "Benzyl bromide",
+      "aliases": [
+        "BnBr",
+        "α-溴甲苯"
+      ],
+      "cas": "100-39-0",
+      "category": "有机基础原料与中间体",
+      "formula": "C7H7Br",
+      "mw": 171.04,
+      "smiles": "BrCc1ccccc1",
+      "mpC": "-3 °C",
+      "bpC": "198 °C",
+      "density": "1.438 g/mL",
+      "solubility": "不溶于水，溶于有机溶剂",
+      "ghsHazards": [
+        "强催泪剂",
+        "腐蚀性"
+      ],
+      "safetyTips": "极强催泪性，哪怕微量挥发即可致剧烈流泪，全程通风橱操作！",
+      "typicalUses": "引入苄基 (Bn) 保护基核心试剂；极高活性 SN2 亲电体。"
+    },
+    {
+      "id": "benzyl_alcohol",
+      "nameZh": "苯甲醇",
+      "nameEn": "Benzyl alcohol",
+      "aliases": [
+        "苄醇"
+      ],
+      "cas": "100-51-6",
+      "category": "有机基础原料与中间体",
+      "formula": "C7H8O",
+      "mw": 108.14,
+      "smiles": "OCc1ccccc1",
+      "mpC": "-15.2 °C",
+      "bpC": "205.3 °C",
+      "density": "1.044 g/mL",
+      "pka": "15.4",
+      "solubility": "微溶于水 (40 g/L)",
+      "ghsHazards": [
+        "急性毒性",
+        "刺激性"
+      ],
+      "safetyTips": "氧化易得苯甲醛。",
+      "typicalUses": "伯苄醇氧化模型、高沸点溶剂、香料/注射剂抑菌剂。"
+    },
+    {
+      "id": "bromobutane_1",
+      "nameZh": "1-溴丁烷",
+      "nameEn": "1-Bromobutane",
+      "aliases": [
+        "正丁基溴"
+      ],
+      "cas": "109-65-9",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H9Br",
+      "mw": 137.02,
+      "smiles": "CCCCBr",
+      "mpC": "-112.4 °C",
+      "bpC": "101.6 °C",
+      "density": "1.276 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "刺激性",
+        "环境危害"
+      ],
+      "safetyTips": "易燃卤代烃，通风操作。",
+      "typicalUses": "1° 卤代烃 SN2 与 E2 竞争教学基准底物；制备 n-BuLi 与丁基格氏试剂。"
+    },
+    {
+      "id": "bromopropane_2",
+      "nameZh": "2-溴丙烷",
+      "nameEn": "2-Bromopropane",
+      "aliases": [
+        "异丙基溴"
+      ],
+      "cas": "75-26-3",
+      "category": "有机基础原料与中间体",
+      "formula": "C3H7Br",
+      "mw": 122.99,
+      "smiles": "CC(C)Br",
+      "mpC": "-89 °C",
+      "bpC": "59.4 °C",
+      "density": "1.310 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "生殖毒性"
+      ],
+      "safetyTips": "具生殖毒性，通风操作。",
+      "typicalUses": "2° 卤代烃 SN2/E2/SN1 温控竞争经典教学底物。"
+    },
+    {
+      "id": "tbu_cl",
+      "nameZh": "叔丁基氯",
+      "nameEn": "tert-Butyl chloride",
+      "aliases": [
+        "2-氯-2-甲基丙烷"
+      ],
+      "cas": "507-20-0",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H9Cl",
+      "mw": 92.57,
+      "smiles": "CC(C)(C)Cl",
+      "mpC": "-25.4 °C",
+      "bpC": "50.7 °C",
+      "density": "0.842 g/mL",
+      "solubility": "不溶于水，水中迅速溶剂解",
+      "ghsHazards": [
+        "高度易燃"
+      ],
+      "safetyTips": "室温与水即发生 SN1 水解生成叔丁醇和 HCl。",
+      "typicalUses": "3° 卤代烃纯 SN1/E1 溶剂解教学经典底物。"
+    },
+    {
+      "id": "butene_1",
+      "nameZh": "1-丁烯",
+      "nameEn": "1-Butene",
+      "aliases": [
+        "α-丁烯"
+      ],
+      "cas": "106-98-9",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H8",
+      "mw": 56.11,
+      "smiles": "CCC=C",
+      "mpC": "-185.3 °C",
+      "bpC": "-6.3 °C",
+      "density": "气体",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "极度易燃气体"
+      ],
+      "safetyTips": "压缩液化易燃气体。",
+      "typicalUses": "端烯加成、环氧化与聚乙烯共聚单体。"
+    },
+    {
+      "id": "cyclohexene",
+      "nameZh": "环己烯",
+      "nameEn": "Cyclohexene",
+      "aliases": [
+        "四氢苯"
+      ],
+      "cas": "110-83-8",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H10",
+      "mw": 82.15,
+      "smiles": "C1=CCCCC1",
+      "mpC": "-103.5 °C",
+      "bpC": "83 °C",
+      "density": "0.811 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "急性毒性",
+        "过氧化物风险"
+      ],
+      "safetyTips": "易在烯丙位生成过氧化物。",
+      "typicalUses": "烯烃亲电加成（反式双溴代）、环氧化、Diels–Alder 产物模型。"
+    },
+    {
+      "id": "butadiene_1_3",
+      "nameZh": "1,3-丁二烯",
+      "nameEn": "1,3-Butadiene",
+      "aliases": [
+        "丁二烯"
+      ],
+      "cas": "106-99-0",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H6",
+      "mw": 54.09,
+      "smiles": "C=CC=C",
+      "mpC": "-108.9 °C",
+      "bpC": "-4.4 °C",
+      "density": "气体",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "极度易燃气体",
+        "一级致癌物",
+        "致突变物"
+      ],
+      "safetyTips": "明确人类致癌物且易自聚生成爆炸性过氧化物。",
+      "typicalUses": "最简单共轭二烯（4π Hückel 与 Diels–Alder [4+2] 基准底物）；合成橡胶核心单体。"
+    },
+    {
+      "id": "isoprene",
+      "nameZh": "异戊二烯",
+      "nameEn": "Isoprene",
+      "aliases": [
+        "2-甲基-1,3-丁二烯"
+      ],
+      "cas": "78-79-5",
+      "category": "有机基础原料与中间体",
+      "formula": "C5H8",
+      "mw": 68.12,
+      "smiles": "C=CC(=C)C",
+      "mpC": "-146 °C",
+      "bpC": "34.1 °C",
+      "density": "0.681 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "极度易燃",
+        "致癌疑虑",
+        "易自聚"
+      ],
+      "safetyTips": "沸点 34 °C 极易挥发，须含阻聚剂冷藏。",
+      "typicalUses": "天然橡胶单体、萜类天然产物生物合成 5 碳单元。"
+    },
+    {
+      "id": "cyclopentadiene",
+      "nameZh": "环戊二烯",
+      "nameEn": "Cyclopentadiene",
+      "aliases": [
+        "CpH"
+      ],
+      "cas": "542-92-7",
+      "category": "有机基础原料与中间体",
+      "formula": "C5H6",
+      "mw": 66.1,
+      "smiles": "C1C=CC=C1",
+      "mpC": "-85 °C",
+      "bpC": "40.8 °C",
+      "density": "0.802 g/mL",
+      "pka": "16 (H2O)",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "刺激性"
+      ],
+      "safetyTips": "室温迅速发生自身 Diels–Alder 二聚生成双环戊二烯，使用前需热裂解现蒸！",
+      "typicalUses": "超快 Diels–Alder 双烯体（锁定 s-cis）；二茂铁 Cp⁻ 芳香阴离子前体。"
+    },
+    {
+      "id": "ethylene",
+      "nameZh": "乙烯",
+      "nameEn": "Ethylene",
+      "aliases": [
+        "Ethene"
+      ],
+      "cas": "74-85-1",
+      "category": "有机基础原料与中间体",
+      "formula": "C2H4",
+      "mw": 28.05,
+      "smiles": "C=C",
+      "mpC": "-169.2 °C",
+      "bpC": "-103.7 °C",
+      "density": "气体",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "极度易燃气体"
+      ],
+      "safetyTips": "石油化工第一大基础原料。",
+      "typicalUses": "聚乙烯单体、最简单 π 键与 Woodward–Hoffmann 基准亲二烯体。"
+    },
+    {
+      "id": "acetylene",
+      "nameZh": "乙炔",
+      "nameEn": "Acetylene",
+      "aliases": [
+        "电石气"
+      ],
+      "cas": "74-86-2",
+      "category": "有机基础原料与中间体",
+      "formula": "C2H2",
+      "mw": 26.04,
+      "smiles": "C#C",
+      "mpC": "-80.8 °C (升华)",
+      "bpC": "-84 °C",
+      "density": "气体",
+      "pka": "25",
+      "solubility": "溶于丙酮",
+      "ghsHazards": [
+        "极度易燃气体",
+        "高压分解爆炸"
+      ],
+      "safetyTips": "常压以上纯乙炔极易分解爆炸，钢瓶内须溶于丙酮并填充多孔填料！",
+      "typicalUses": "sp 杂化三键线性模型、端炔酸碱性与 Sonogashira 基准。"
+    },
+    {
+      "id": "phenylacetylene",
+      "nameZh": "苯乙炔",
+      "nameEn": "Phenylacetylene",
+      "aliases": [
+        "乙炔基苯"
+      ],
+      "cas": "536-74-3",
+      "category": "有机基础原料与中间体",
+      "formula": "C8H6",
+      "mw": 102.14,
+      "smiles": "C#Cc1ccccc1",
+      "mpC": "-44.8 °C",
+      "bpC": "142 °C",
+      "density": "0.930 g/mL",
+      "pka": "23",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "易燃",
+        "吸入危害"
+      ],
+      "safetyTips": "易燃液体，避免与铜/银氨溶液混合（生成易爆金属炔化物）。",
+      "typicalUses": "端炔 IR 3300 cm⁻¹ 模型、CuAAC 点击化学与 Sonogashira 标准底物。"
+    },
+    {
+      "id": "formaldehyde",
+      "nameZh": "甲醛",
+      "nameEn": "Formaldehyde",
+      "aliases": [
+        "蚁醛",
+        "福尔马林"
+      ],
+      "cas": "50-00-0",
+      "category": "有机基础原料与中间体",
+      "formula": "CH2O",
+      "mw": 30.03,
+      "smiles": "C=O",
+      "mpC": "-92 °C",
+      "bpC": "-19 °C",
+      "density": "37%水溶液",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "一级致癌物",
+        "剧毒",
+        "腐蚀性",
+        "致敏性"
+      ],
+      "safetyTips": "明确致癌物与强黏膜刺激，常以 37% 福尔马林或多聚甲醛形式使用。",
+      "typicalUses": "Mannich 反应、Eschweiler–Clarke 甲基化、酚醛树脂与生物标本固定。"
+    },
+    {
+      "id": "acetaldehyde",
+      "nameZh": "乙醛",
+      "nameEn": "Acetaldehyde",
+      "aliases": [
+        "醋醛"
+      ],
+      "cas": "75-07-0",
+      "category": "有机基础原料与中间体",
+      "formula": "C2H4O",
+      "mw": 44.05,
+      "smiles": "CC=O",
+      "mpC": "-123.5 °C",
+      "bpC": "20.2 °C",
+      "density": "0.784 g/mL",
+      "solubility": "与水混溶",
+      "ghsHazards": [
+        "极度易燃",
+        "一级致癌物"
+      ],
+      "safetyTips": "沸点仅 20 °C，室温即沸腾，须冰浴冷藏操作。",
+      "typicalUses": "羟醛缩合教学模型、Wacker 乙烯氧化工业产物。"
+    },
+    {
+      "id": "cyclohexanone",
+      "nameZh": "环己酮",
+      "nameEn": "Cyclohexanone",
+      "aliases": [
+        "环己烷酮"
+      ],
+      "cas": "108-94-1",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H10O",
+      "mw": 98.14,
+      "smiles": "O=C1CCCCC1",
+      "mpC": "-31 °C",
+      "bpC": "155.6 °C",
+      "density": "0.948 g/mL",
+      "pka": "16.7",
+      "solubility": "微溶于水 (86 g/L)",
+      "ghsHazards": [
+        "易燃",
+        "急性毒性"
+      ],
+      "safetyTips": "蒸气刺激眼与呼吸道。",
+      "typicalUses": "Baeyer–Villiger 氧化制己内酯、Beckmann 重排制己内酰胺（尼龙-6 原料）。"
+    },
+    {
+      "id": "ethyl_acetoacetate",
+      "nameZh": "乙酰乙酸乙酯",
+      "nameEn": "Ethyl acetoacetate",
+      "aliases": [
+        "EAA"
+      ],
+      "cas": "141-97-9",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H10O3",
+      "mw": 130.14,
+      "smiles": "CCOC(=O)CC(=O)C",
+      "mpC": "-45 °C",
+      "bpC": "180.8 °C",
+      "density": "1.028 g/mL",
+      "pka": "10.7 (H2O)",
+      "solubility": "微溶于水，易溶于有机溶剂",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "安全稳定的酮-烯醇互变异构经典分子。",
+      "typicalUses": "乙酰乙酸乙酯合成法、Hantzsch 二氢吡啶与 Knorr 吡咯合成。"
+    },
+    {
+      "id": "diethyl_malonate",
+      "nameZh": "丙二酸二乙酯",
+      "nameEn": "Diethyl malonate",
+      "aliases": [
+        "DEM"
+      ],
+      "cas": "105-53-3",
+      "category": "有机基础原料与中间体",
+      "formula": "C7H12O4",
+      "mw": 160.17,
+      "smiles": "CCOC(=O)CC(=O)OCC",
+      "mpC": "-50 °C",
+      "bpC": "199 °C",
+      "density": "1.055 g/mL",
+      "pka": "13.3 (H2O)",
+      "solubility": "微溶于水，溶于有机溶剂",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "安全低毒。",
+      "typicalUses": "丙二酸酯合成取代乙酸、Michael 加成与 Knoevenagel 缩合核心碳负离子前体。"
+    },
+    {
+      "id": "malonic_acid",
+      "nameZh": "丙二酸",
+      "nameEn": "Malonic acid",
+      "aliases": [
+        "胡萝卜酸"
+      ],
+      "cas": "141-82-2",
+      "category": "有机基础原料与中间体",
+      "formula": "C3H4O4",
+      "mw": 104.06,
+      "smiles": "O=C(O)CC(=O)O",
+      "mpC": "135 °C (分解)",
+      "bpC": "分解",
+      "density": "1.619 g/cm³",
+      "pka": "2.83 / 5.69",
+      "solubility": "极易溶于水、乙醇",
+      "ghsHazards": [
+        "急性毒性",
+        "强眼损伤"
+      ],
+      "safetyTips": "140 °C 以上脱羧生成乙酸和 CO2。",
+      "typicalUses": "六元环协同热脱羧经典机理模型、Knoevenagel–Doebner 缩合。"
+    },
+    {
+      "id": "succinic_acid",
+      "nameZh": "丁二酸",
+      "nameEn": "Succinic acid",
+      "aliases": [
+        "琥珀酸"
+      ],
+      "cas": "110-15-6",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H6O4",
+      "mw": 118.09,
+      "smiles": "O=C(O)CCC(=O)O",
+      "mpC": "184 °C",
+      "bpC": "235 °C (脱水)",
+      "density": "1.56 g/cm³",
+      "pka": "4.21 / 5.64",
+      "solubility": "溶于水、乙醇",
+      "ghsHazards": [
+        "眼刺激"
+      ],
+      "safetyTips": "安全生物基二元酸。",
+      "typicalUses": "三羧酸循环中间体、PBS 可降解塑料单体、丁二酸酐前体。"
+    },
+    {
+      "id": "adipic_acid",
+      "nameZh": "己二酸",
+      "nameEn": "Adipic acid",
+      "aliases": [
+        "肥酸"
+      ],
+      "cas": "124-04-9",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H10O4",
+      "mw": 146.14,
+      "smiles": "O=C(O)CCCCC(=O)O",
+      "mpC": "152 °C",
+      "bpC": "337 °C",
+      "density": "1.36 g/cm³",
+      "pka": "4.43 / 5.41",
+      "solubility": "溶于热水与乙醇",
+      "ghsHazards": [
+        "眼刺激"
+      ],
+      "safetyTips": "粉尘有轻微爆炸风险。",
+      "typicalUses": "尼龙-6,6 缩聚核心单体（全球年产数百万吨）。"
+    },
+    {
+      "id": "terephthalic_acid",
+      "nameZh": "对苯二甲酸",
+      "nameEn": "Terephthalic acid (PTA)",
+      "aliases": [
+        "PTA"
+      ],
+      "cas": "100-21-0",
+      "category": "有机基础原料与中间体",
+      "formula": "C8H6O4",
+      "mw": 166.13,
+      "smiles": "O=C(O)c1ccc(C(=O)O)cc1",
+      "mpC": "300 °C (升华)",
+      "bpC": "升华",
+      "density": "1.52 g/cm³",
+      "pka": "3.51 / 4.82",
+      "solubility": "几乎不溶于水与常见溶剂，溶于 DMSO/碱液",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "高度对称刚性对位二酸。",
+      "typicalUses": "PET 聚酯瓶/涤纶核心单体、MOF-5 金属有机框架配体。"
+    },
+    {
+      "id": "phthalic_anhydride",
+      "nameZh": "邻苯二甲酸酐",
+      "nameEn": "Phthalic anhydride",
+      "aliases": [
+        "苯酐"
+      ],
+      "cas": "85-44-9",
+      "category": "有机基础原料与中间体",
+      "formula": "C8H4O3",
+      "mw": 148.12,
+      "smiles": "O=C1OC(=O)c2ccccc12",
+      "mpC": "131.6 °C",
+      "bpC": "295 °C",
+      "density": "1.53 g/cm³",
+      "solubility": "微溶于水（缓慢水解），溶于有机溶剂",
+      "ghsHazards": [
+        "强致敏性",
+        "腐蚀性"
+      ],
+      "safetyTips": "粉尘具强烈呼吸道与皮肤致敏性。",
+      "typicalUses": "邻苯二甲酸酯增塑剂、醇酸树脂、酚酞指示剂与 Gabriel 试剂前体。"
+    },
+    {
+      "id": "maleic_anhydride",
+      "nameZh": "马来酸酐",
+      "nameEn": "Maleic anhydride",
+      "aliases": [
+        "顺丁烯二酸酐"
+      ],
+      "cas": "108-31-6",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H2O3",
+      "mw": 98.06,
+      "smiles": "O=C1OC(=O)C=C1",
+      "mpC": "52.8 °C",
+      "bpC": "202 °C",
+      "density": "1.48 g/cm³",
+      "solubility": "遇水水解为马来酸，溶于有机溶剂",
+      "ghsHazards": [
+        "强腐蚀性",
+        "致敏性",
+        "急性毒性"
+      ],
+      "safetyTips": "强刺激性与致敏性，严防吸入升华物。",
+      "typicalUses": "缺电子亲二烯体标杆（与环戊二烯室温瞬间发生 endo-Diels–Alder）。"
+    },
+    {
+      "id": "acrylonitrile",
+      "nameZh": "丙烯腈",
+      "nameEn": "Acrylonitrile",
+      "aliases": [
+        "乙烯基氰"
+      ],
+      "cas": "107-13-1",
+      "category": "有机基础原料与中间体",
+      "formula": "C3H3N",
+      "mw": 53.06,
+      "smiles": "C=CC#N",
+      "mpC": "-83.5 °C",
+      "bpC": "77.3 °C",
+      "density": "0.806 g/mL",
+      "solubility": "溶于水 (73 g/L) 与有机溶剂",
+      "ghsHazards": [
+        "高度易燃",
+        "剧毒",
+        "致癌物",
+        "易自聚"
+      ],
+      "safetyTips": "剧毒致癌且遇碱易猛烈自聚爆炸！",
+      "typicalUses": "腈纶/ABS 单体、经典 Michael 受体（氰乙基化）。"
+    },
+    {
+      "id": "methyl_acrylate",
+      "nameZh": "丙烯酸甲酯",
+      "nameEn": "Methyl acrylate",
+      "aliases": [
+        "MA"
+      ],
+      "cas": "96-33-3",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H6O2",
+      "mw": 86.09,
+      "smiles": "COC(=O)C=C",
+      "mpC": "-76.5 °C",
+      "bpC": "80.5 °C",
+      "density": "0.956 g/mL",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "急性毒性",
+        "致敏性",
+        "易自聚"
+      ],
+      "safetyTips": "刺鼻催泪，须含 MEHQ 阻聚剂低温存放。",
+      "typicalUses": "Michael 受体、Heck 偶联标准端烯、丙烯酸酯聚合单体。"
+    },
+    {
+      "id": "mma",
+      "nameZh": "甲基丙烯酸甲酯",
+      "nameEn": "Methyl methacrylate (MMA)",
+      "aliases": [
+        "MMA"
+      ],
+      "cas": "80-62-6",
+      "category": "有机基础原料与中间体",
+      "formula": "C5H8O2",
+      "mw": 100.12,
+      "smiles": "COC(=O)C(=C)C",
+      "mpC": "-48 °C",
+      "bpC": "100.5 °C",
+      "density": "0.940 g/mL",
+      "solubility": "难溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "致敏性",
+        "易自聚"
+      ],
+      "safetyTips": "须阻聚低温保存。",
+      "typicalUses": "有机玻璃 (PMMA) 单体、ATRP/RAFT 活性自由基聚合基准单体。"
+    },
+    {
+      "id": "bisphenol_a",
+      "nameZh": "双酚 A",
+      "nameEn": "Bisphenol A (BPA)",
+      "aliases": [
+        "BPA"
+      ],
+      "cas": "80-05-7",
+      "category": "有机基础原料与中间体",
+      "formula": "C15H16O2",
+      "mw": 228.29,
+      "smiles": "CC(C)(c1ccc(O)cc1)c2ccc(O)cc2",
+      "mpC": "158 °C",
+      "bpC": "220 °C (4 mmHg)",
+      "density": "1.20 g/cm³",
+      "pka": "9.6",
+      "solubility": "难溶于水，易溶于醇/丙酮",
+      "ghsHazards": [
+        "生殖毒性",
+        "内分泌干扰物",
+        "致敏性"
+      ],
+      "safetyTips": "环境雌激素，婴幼儿食品接触材料已禁用。",
+      "typicalUses": "聚碳酸酯 (PC) 与环氧树脂核心单体。"
+    },
+    {
+      "id": "caprolactam",
+      "nameZh": "ε-己内酰胺",
+      "nameEn": "ε-Caprolactam",
+      "aliases": [
+        "己内酰胺"
+      ],
+      "cas": "105-60-2",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H11NO",
+      "mw": 113.16,
+      "smiles": "O=C1CCCCCN1",
+      "mpC": "69 °C",
+      "bpC": "270 °C",
+      "density": "1.02 g/cm³",
+      "solubility": "极易溶于水与有机溶剂",
+      "ghsHazards": [
+        "急性毒性",
+        "刺激性"
+      ],
+      "safetyTips": "环己酮肟经 Beckmann 重排工业制得。",
+      "typicalUses": "开环聚合生产尼龙-6（锦纶）核心单体。"
+    },
+    {
+      "id": "epoxybutane_1_2",
+      "nameZh": "1,2-环氧丁烷",
+      "nameEn": "1,2-Epoxybutane",
+      "aliases": [
+        "1-丁烯氧化物"
+      ],
+      "cas": "106-88-7",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H8O",
+      "mw": 72.11,
+      "smiles": "CCC1CO1",
+      "mpC": "-150 °C",
+      "bpC": "63.3 °C",
+      "density": "0.830 g/mL",
+      "solubility": "部分溶于水 (82 g/L)",
+      "ghsHazards": [
+        "高度易燃",
+        "致癌疑虑",
+        "急性毒性"
+      ],
+      "safetyTips": "高张力三元环醚，易与酸碱发生放热开环。",
+      "typicalUses": "Carbene 教学路线产物、含氯溶剂酸捕获稳定剂、环氧化物开环模型。"
+    },
+    {
+      "id": "ethylene_oxide",
+      "nameZh": "环氧乙烷",
+      "nameEn": "Ethylene oxide",
+      "aliases": [
+        "EO",
+        "氧化乙烯"
+      ],
+      "cas": "75-21-8",
+      "category": "有机基础原料与中间体",
+      "formula": "C2H4O",
+      "mw": 44.05,
+      "smiles": "C1CO1",
+      "mpC": "-112.5 °C",
+      "bpC": "10.7 °C",
+      "density": "气体/低温液",
+      "solubility": "与水混溶",
+      "ghsHazards": [
+        "极度易燃",
+        "一级致癌物",
+        "致突变物",
+        "爆炸风险"
+      ],
+      "safetyTips": "气态极易爆且剧毒致癌；严禁无资质实验室擅自操作。",
+      "typicalUses": "医疗器械低温灭菌、乙二醇/PEG/非离子表面活性剂核心工业中间体。"
+    },
+    {
+      "id": "epichlorohydrin",
+      "nameZh": "环氧氯丙烷",
+      "nameEn": "Epichlorohydrin",
+      "aliases": [
+        "ECH"
+      ],
+      "cas": "106-89-8",
+      "category": "有机基础原料与中间体",
+      "formula": "C3H5OCl",
+      "mw": 92.52,
+      "smiles": "ClCC1CO1",
+      "mpC": "-57 °C",
+      "bpC": "116.5 °C",
+      "density": "1.181 g/mL",
+      "solubility": "微溶于水，易溶于有机溶剂",
+      "ghsHazards": [
+        "易燃",
+        "剧毒",
+        "致癌物",
+        "腐蚀性"
+      ],
+      "safetyTips": "强烷基化剂，剧毒致癌。",
+      "typicalUses": "环氧树脂合成关键双官能团砌块、手性 β-受体阻滞剂前体。"
+    },
+    {
+      "id": "furan",
+      "nameZh": "呋喃",
+      "nameEn": "Furan",
+      "aliases": [
+        "氧杂茂"
+      ],
+      "cas": "110-00-9",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H4O",
+      "mw": 68.07,
+      "smiles": "c1ccoc1",
+      "mpC": "-85.6 °C",
+      "bpC": "31.3 °C",
+      "density": "0.936 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "极度易燃",
+        "致癌物",
+        "急性毒性"
+      ],
+      "safetyTips": "沸点仅 31 °C，易挥发且易生成过氧化物。",
+      "typicalUses": "富电子 6π 杂芳环、极易发生 Diels–Alder 环加成、氢化制 THF。"
+    },
+    {
+      "id": "thiophene",
+      "nameZh": "噻吩",
+      "nameEn": "Thiophene",
+      "aliases": [
+        "硫杂茂"
+      ],
+      "cas": "110-02-1",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H4S",
+      "mw": 84.14,
+      "smiles": "c1ccsc1",
+      "mpC": "-38.2 °C",
+      "bpC": "84.2 °C",
+      "density": "1.051 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "高度易燃",
+        "急性毒性"
+      ],
+      "safetyTips": "沸点与苯极接近（84 vs 80 °C）。",
+      "typicalUses": "芳香性最接近苯的五元杂环；有机半导体 (P3HT/PEDOT) 与药物核心骨架。"
+    },
+    {
+      "id": "pyrrole",
+      "nameZh": "吡咯",
+      "nameEn": "Pyrrole",
+      "aliases": [
+        "氮杂茂"
+      ],
+      "cas": "109-97-7",
+      "category": "有机基础原料与中间体",
+      "formula": "C4H5N",
+      "mw": 67.09,
+      "smiles": "c1cc[nH]c1",
+      "mpC": "-23.4 °C",
+      "bpC": "130 °C",
+      "density": "0.967 g/mL",
+      "pka": "17.5 (NH) / -3.8 (共轭酸)",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "易燃",
+        "急性毒性",
+        "强眼损伤"
+      ],
+      "safetyTips": "见空气变黑聚合，遇强酸立即聚合生成吡咯红。",
+      "typicalUses": "卟啉/血红素/叶绿素基本结构单元；极富电子 SEAr α-位取代模型。"
+    },
+    {
+      "id": "indole",
+      "nameZh": "吲哚",
+      "nameEn": "Indole",
+      "aliases": [
+        "苯并吡咯"
+      ],
+      "cas": "120-72-9",
+      "category": "有机基础原料与中间体",
+      "formula": "C8H7N",
+      "mw": 117.15,
+      "smiles": "c1ccc2[nH]ccc2c1",
+      "mpC": "52.5 °C",
+      "bpC": "254 °C",
+      "density": "1.17 g/cm³",
+      "pka": "16.9 (NH)",
+      "solubility": "微溶于冷水，易溶于有机溶剂",
+      "ghsHazards": [
+        "急性毒性",
+        "眼损伤"
+      ],
+      "safetyTips": "高浓度呈粪臭味，极稀时具茉莉花香。",
+      "typicalUses": "色氨酸/血清素/褪黑素/大批生物碱核心杂环；C3 位高亲核性。"
+    },
+    {
+      "id": "quinoline",
+      "nameZh": "喹啉",
+      "nameEn": "Quinoline",
+      "aliases": [
+        "苯并吡啶"
+      ],
+      "cas": "91-22-5",
+      "category": "有机基础原料与中间体",
+      "formula": "C9H7N",
+      "mw": 129.16,
+      "smiles": "c1ccc2ncccc2c1",
+      "mpC": "-15 °C",
+      "bpC": "237.6 °C",
+      "density": "1.093 g/mL",
+      "pka": "4.90 (共轭酸)",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "急性毒性",
+        "致癌疑虑",
+        "致突变疑虑"
+      ],
+      "safetyTips": "高沸点碱性杂环液体。",
+      "typicalUses": "抗疟药（奎宁/氯喹）与氟喹诺酮母核；Lindlar 催化剂毒化剂。"
+    },
+    {
+      "id": "pyridine_n_oxide",
+      "nameZh": "吡啶-N-氧化物",
+      "nameEn": "Pyridine N-oxide",
+      "aliases": [
+        "PyO"
+      ],
+      "cas": "694-59-7",
+      "category": "有机基础原料与中间体",
+      "formula": "C5H5NO",
+      "mw": 95.1,
+      "smiles": "[O-][n+]1ccccc1",
+      "mpC": "66 °C",
+      "bpC": "270 °C",
+      "density": "固体",
+      "pka": "0.79",
+      "solubility": "极易溶于水与极性溶剂",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "极易吸湿。",
+      "typicalUses": "既可活化吡啶 4-位亲电硝化，也可发生 2-位亲核取代与 C–H 芳基化。"
+    },
+    {
+      "id": "furan_2_carbaldehyde",
+      "nameZh": "糠醛",
+      "nameEn": "Furfural",
+      "aliases": [
+        "2-呋喃甲醛"
+      ],
+      "cas": "98-01-1",
+      "category": "有机基础原料与中间体",
+      "formula": "C5H4O2",
+      "mw": 96.08,
+      "smiles": "O=Cc1ccco1",
+      "mpC": "-36.5 °C",
+      "bpC": "161.7 °C",
+      "density": "1.160 g/mL",
+      "solubility": "溶于水 (83 g/L)",
+      "ghsHazards": [
+        "剧毒",
+        "致癌疑虑",
+        "易燃"
+      ],
+      "safetyTips": "生物质玉米芯水解大宗绿色平台化合物，但具急性毒性。",
+      "typicalUses": "呋喃、2-MeTHF、糠醇与生物基树脂核心上游原料。"
+    },
+    {
+      "id": "ethyl_benzoate",
+      "nameZh": "苯甲酸乙酯",
+      "nameEn": "Ethyl benzoate",
+      "aliases": [
+        "安息香酸乙酯"
+      ],
+      "cas": "93-89-0",
+      "category": "有机基础原料与中间体",
+      "formula": "C9H10O2",
+      "mw": 150.18,
+      "smiles": "CCOC(=O)c1ccccc1",
+      "mpC": "-34.6 °C",
+      "bpC": "212.6 °C",
+      "density": "1.050 g/mL",
+      "solubility": "不溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "果香气味。",
+      "typicalUses": "芳香酯皂化、Claisen 交叉缩合与格氏加成经典底物。"
+    },
+    {
+      "id": "phenylboronic_acid",
+      "nameZh": "苯硼酸",
+      "nameEn": "Phenylboronic acid",
+      "aliases": [
+        "PhB(OH)2"
+      ],
+      "cas": "98-80-6",
+      "category": "有机基础原料与中间体",
+      "formula": "C6H7O2B",
+      "mw": 121.93,
+      "smiles": "OB(O)c1ccccc1",
+      "mpC": "216 °C",
+      "bpC": "分解",
+      "density": "固体",
+      "pka": "8.8 (H2O)",
+      "solubility": "溶于热水、甲醇、THF",
+      "ghsHazards": [
+        "急性毒性"
+      ],
+      "safetyTips": "稳定白色固体，易脱水形成环三硼氧烷。",
+      "typicalUses": "Suzuki–Miyaura 与 Chan–Lam 偶联最经典基准底物；顺式二醇糖传感器。"
+    },
+    {
+      "id": "cyanobenzene",
+      "nameZh": "苯甲腈",
+      "nameEn": "Benzonitrile",
+      "aliases": [
+        "PhCN"
+      ],
+      "cas": "100-47-0",
+      "category": "有机基础原料与中间体",
+      "formula": "C7H5N",
+      "mw": 103.12,
+      "smiles": "N#Cc1ccccc1",
+      "mpC": "-13 °C",
+      "bpC": "191 °C",
+      "density": "1.010 g/mL",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "急性毒性"
+      ],
+      "safetyTips": "苦杏仁味，注意通风。",
+      "typicalUses": "芳腈水解/还原模型、高介电常数配位溶剂、PdCl2(PhCN)2 配体。"
+    },
+    {
+      "id": "phenolphthalein",
+      "nameZh": "酚酞",
+      "nameEn": "Phenolphthalein",
+      "aliases": [
+        "酸碱指示剂"
+      ],
+      "cas": "77-09-8",
+      "category": "有机基础原料与中间体",
+      "formula": "C20H14O4",
+      "mw": 318.33,
+      "smiles": "O=C1OC(c2ccc(O)cc2)(c3ccc(O)cc3)c4ccccc14",
+      "mpC": "262 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "9.3 (变色)",
+      "solubility": "不溶于水，溶于乙醇",
+      "ghsHazards": [
+        "致癌疑虑",
+        "致突变疑虑",
+        "生殖毒性"
+      ],
+      "safetyTips": "常规用 0.1–1% 乙醇溶液滴定，避免直接吸入固体粉尘。",
+      "typicalUses": "经典酸碱滴定指示剂（pH < 8.2 无色，pH 8.2–10.0 粉红/深红）。"
+    },
+    {
+      "id": "methyl_orange",
+      "nameZh": "甲基橙 (游离酸式)",
+      "nameEn": "Methyl orange (acid form)",
+      "aliases": [
+        "MO"
+      ],
+      "cas": "547-58-0",
+      "category": "有机基础原料与中间体",
+      "formula": "C14H15N3O3S",
+      "mw": 305.36,
+      "smiles": "CN(C)c1ccc(/N=N/c2ccc(S(=O)(=O)O)cc2)cc1",
+      "mpC": ">300 °C",
+      "bpC": "—",
+      "density": "橙色固体",
+      "pka": "3.47 (变色)",
+      "solubility": "溶于热水",
+      "ghsHazards": [
+        "剧毒"
+      ],
+      "safetyTips": "偶氮染料，勿误服。",
+      "typicalUses": "经典酸碱滴定指示剂（pH < 3.1 红色，pH > 4.4 黄色）。"
+    },
+    {
+      "id": "naproxen",
+      "nameZh": "(S)-萘普生",
+      "nameEn": "(S)-Naproxen",
+      "aliases": [
+        "萘普生"
+      ],
+      "cas": "22204-53-1",
+      "category": "药物与天然产物",
+      "formula": "C14H14O3",
+      "mw": 230.26,
+      "smiles": "COc1ccc2cc([C@H](C)C(=O)O)ccc2c1",
+      "mpC": "153 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "4.15",
+      "solubility": "难溶于水，溶于乙醇/丙酮",
+      "ghsHazards": [
+        "急性毒性"
+      ],
+      "safetyTips": "(S)-构型为消炎镇痛药，(R)-构型具肝毒性——经典手性药物案例！",
+      "typicalUses": "非甾体抗炎药 (NSAID)、不对称氢化工业代表作。"
+    },
+    {
+      "id": "diclofenac",
+      "nameZh": "双氯芬酸",
+      "nameEn": "Diclofenac",
+      "aliases": [
+        "扶他林活性成分"
+      ],
+      "cas": "15307-86-5",
+      "category": "药物与天然产物",
+      "formula": "C14H11NO2Cl2",
+      "mw": 296.15,
+      "smiles": "O=C(O)Cc1ccccc1Nc2c(Cl)cccc2Cl",
+      "mpC": "156 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "4.15",
+      "solubility": "难溶于水（钠盐可溶）",
+      "ghsHazards": [
+        "急性毒性",
+        "生殖毒性",
+        "环境危害"
+      ],
+      "safetyTips": "对鸟类与水生生物生态毒性高。",
+      "typicalUses": "强效非甾体抗炎镇痛药 (COX 抑制剂)。"
+    },
+    {
+      "id": "penicillin_g",
+      "nameZh": "青霉素 G",
+      "nameEn": "Penicillin G (Benzylpenicillin)",
+      "aliases": [
+        "盘尼西林"
+      ],
+      "cas": "61-33-6",
+      "category": "药物与天然产物",
+      "formula": "C16H18N2O4S",
+      "mw": 334.39,
+      "smiles": "CC1(C)S[C@@H]2[C@H](NC(=O)Cc3ccccc3)C(=O)N2[C@H]1C(=O)O",
+      "mpC": "—",
+      "bpC": "分解",
+      "density": "固体",
+      "pka": "2.74",
+      "solubility": "钠/钾盐极易溶于水",
+      "ghsHazards": [
+        "强致敏性"
+      ],
+      "safetyTips": "高张力四元 β-内酰胺环对酸碱和 β-内酰胺酶敏感，易引发过敏。",
+      "typicalUses": "人类首个临床广谱 β-内酰胺抗生素，抑制细菌细胞壁转肽酶。"
+    },
+    {
+      "id": "amoxicillin",
+      "nameZh": "阿莫西林",
+      "nameEn": "Amoxicillin",
+      "aliases": [
+        "羟氨苄青霉素"
+      ],
+      "cas": "26787-78-0",
+      "category": "药物与天然产物",
+      "formula": "C16H19N3O5S",
+      "mw": 365.41,
+      "smiles": "CC1(C)S[C@@H]2[C@H](NC(=O)[C@H](N)c3ccc(O)cc3)C(=O)N2[C@H]1C(=O)O",
+      "mpC": "194 °C (分解)",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "2.4 / 7.4 / 9.6",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "致敏性"
+      ],
+      "safetyTips": "青霉素过敏者禁用。",
+      "typicalUses": "口服广谱半合成青霉素类抗生素。"
+    },
+    {
+      "id": "isoniazid",
+      "nameZh": "异烟肼",
+      "nameEn": "Isoniazid",
+      "aliases": [
+        "雷米封"
+      ],
+      "cas": "54-85-3",
+      "category": "药物与天然产物",
+      "formula": "C6H7N3O",
+      "mw": 137.14,
+      "smiles": "NNC(=O)c1ccncc1",
+      "mpC": "171 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "1.8 / 3.5 / 10.8",
+      "solubility": "易溶于水",
+      "ghsHazards": [
+        "急性毒性"
+      ],
+      "safetyTips": "经典一线抗结核药物。",
+      "typicalUses": "异烟酸酰肼，抑制结核分枝杆菌分枝菌酸合成。"
+    },
+    {
+      "id": "sulfanilamide",
+      "nameZh": "磺胺",
+      "nameEn": "Sulfanilamide",
+      "aliases": [
+        "对氨基苯磺酰胺"
+      ],
+      "cas": "63-74-1",
+      "category": "药物与天然产物",
+      "formula": "C6H8N2O2S",
+      "mw": 172.21,
+      "smiles": "Nc1ccc(S(N)(=O)=O)cc1",
+      "mpC": "165 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "10.4",
+      "solubility": "溶于热水、乙醇",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "开创化学治疗时代的先导分子。",
+      "typicalUses": "竞争性抑制二氢叶酸合成酶（模拟对氨基苯甲酸 PABA）。"
+    },
+    {
+      "id": "artemisinin",
+      "nameZh": "青蒿素",
+      "nameEn": "Artemisinin",
+      "aliases": [
+        "黄花蒿素"
+      ],
+      "cas": "63968-64-9",
+      "category": "药物与天然产物",
+      "formula": "C15H22O5",
+      "mw": 282.33,
+      "smiles": "C[C@@H]1CC[C@H]2[C@@H](C)C(=O)O[C@@H]3O[C@@]4(C)CC[C@@H]1[C@]23OO4",
+      "mpC": "156 °C",
+      "bpC": "—",
+      "density": "白色针状晶",
+      "solubility": "不溶于水，溶于氯仿/丙酮/乙醇",
+      "ghsHazards": [
+        "低毒性"
+      ],
+      "safetyTips": "含独特的 1,2,4-三氧六环过氧桥（高温强酸易破坏）。",
+      "typicalUses": "屠呦呦诺贝尔奖抗疟核心药物，过氧桥在血红素铁活化下产生自由基杀灭疟原虫。"
+    },
+    {
+      "id": "quinine",
+      "nameZh": "奎宁",
+      "nameEn": "Quinine",
+      "aliases": [
+        "金鸡纳霜"
+      ],
+      "cas": "130-95-0",
+      "category": "药物与天然产物",
+      "formula": "C20H24N2O2",
+      "mw": 324.42,
+      "smiles": "COc1ccc2nccc([C@@H](O)[C@H]3C[C@@H]4CCN3C[C@@H]4C=C)c2c1",
+      "mpC": "177 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "4.1 / 8.5",
+      "solubility": "微溶于水，易溶于乙醇/氯仿",
+      "ghsHazards": [
+        "急性毒性",
+        "致敏性"
+      ],
+      "safetyTips": "极苦，紫外光下呈鲜亮蓝色荧光（荧光量子产率标准物）。",
+      "typicalUses": "经典抗疟生物碱、不对称催化金鸡纳手性有机催化剂母核。"
+    },
+    {
+      "id": "cholesterol",
+      "nameZh": "胆固醇",
+      "nameEn": "Cholesterol",
+      "aliases": [
+        "胆甾醇"
+      ],
+      "cas": "57-88-5",
+      "category": "药物与天然产物",
+      "formula": "C27H46O",
+      "mw": 386.66,
+      "smiles": "CC(C)CCCC(C)[C@H]1CC[C@H]2[C@@H]3CC=C4C[C@@H](O)CC[C@]4(C)[C@H]3CC[C@]12C",
+      "mpC": "148 °C",
+      "bpC": "360 °C",
+      "density": "1.067 g/cm³",
+      "solubility": "不溶于水，溶于氯仿/乙醚",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "含 8 个手性中心的经典四环甾体分子。",
+      "typicalUses": "真核细胞膜流动性调节核心脂质；甾体激素与维生素 D 生物前体。"
+    },
+    {
+      "id": "testosterone",
+      "nameZh": "睾酮",
+      "nameEn": "Testosterone",
+      "aliases": [
+        "睾丸素"
+      ],
+      "cas": "58-22-0",
+      "category": "药物与天然产物",
+      "formula": "C19H28O2",
+      "mw": 288.43,
+      "smiles": "C[C@]12CC[C@H]3[C@@H](CCC4=CC(=O)CC[C@@]34C)[C@@H]1CC[C@@H]2O",
+      "mpC": "155 °C",
+      "bpC": "—",
+      "density": "固体",
+      "solubility": "不溶于水，溶于乙醇/氯仿",
+      "ghsHazards": [
+        "生殖毒性",
+        "致癌疑虑"
+      ],
+      "safetyTips": "主要雄性甾体激素（含共轭烯酮与 17β-羟基）。",
+      "typicalUses": "甾体激素药化与生物合成核心代表。"
+    },
+    {
+      "id": "estradiol",
+      "nameZh": "雌二醇",
+      "nameEn": "17β-Estradiol",
+      "aliases": [
+        "E2"
+      ],
+      "cas": "50-28-2",
+      "category": "药物与天然产物",
+      "formula": "C18H24O2",
+      "mw": 272.39,
+      "smiles": "C[C@]12CC[C@H]3[C@@H](CCc4cc(O)ccc34)[C@@H]1CC[C@@H]2O",
+      "mpC": "178 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "10.3 (酚OH)",
+      "solubility": "难溶于水，溶于乙醇/DMSO",
+      "ghsHazards": [
+        "致癌物",
+        "生殖毒性"
+      ],
+      "safetyTips": "A 环芳构化的天然雌激素。",
+      "typicalUses": "内分泌生理与核受体研究核心配体。"
+    },
+    {
+      "id": "vitamin_c",
+      "nameZh": "维生素 C (L-抗坏血酸)",
+      "nameEn": "L-Ascorbic acid (Vitamin C)",
+      "aliases": [
+        "抗坏血酸",
+        "Vc"
+      ],
+      "cas": "50-81-7",
+      "category": "药物与天然产物",
+      "formula": "C6H8O6",
+      "mw": 176.12,
+      "smiles": "O=C1O[C@H]([C@@H](O)CO)C(O)=C1O",
+      "mpC": "190 °C (分解)",
+      "bpC": "—",
+      "density": "1.65 g/cm³",
+      "pka": "4.17 / 11.6",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "烯二醇酸性强于普通醇，水溶液易被空气氧化。",
+      "typicalUses": "水溶性抗氧化剂、胶原羟化辅酶、CuAAC 点击化学绿色还原剂（Cu2+→Cu+）。"
+    },
+    {
+      "id": "nicotine",
+      "nameZh": "(S)-尼古丁",
+      "nameEn": "(S)-Nicotine",
+      "aliases": [
+        "烟碱"
+      ],
+      "cas": "54-11-5",
+      "category": "药物与天然产物",
+      "formula": "C10H14N2",
+      "mw": 162.24,
+      "smiles": "CN1CCC[C@H]1c2cccnc2",
+      "mpC": "-79 °C",
+      "bpC": "247 °C",
+      "density": "1.010 g/mL",
+      "pka": "3.1 / 8.0",
+      "solubility": "与水及有机溶剂混溶",
+      "ghsHazards": [
+        "极剧毒"
+      ],
+      "safetyTips": "纯尼古丁经皮吸收极快可致命！",
+      "typicalUses": "烟碱型乙酰胆碱受体激动剂、经典吡啶-吡咯烷生物碱。"
+    },
+    {
+      "id": "dopamine",
+      "nameZh": "多巴胺",
+      "nameEn": "Dopamine",
+      "aliases": [
+        "3-羟酪胺"
+      ],
+      "cas": "51-61-6",
+      "category": "药物与天然产物",
+      "formula": "C8H11NO2",
+      "mw": 153.18,
+      "smiles": "NCCc1ccc(O)c(O)c1",
+      "mpC": "128 °C (游离)",
+      "bpC": "—",
+      "density": "固体(常为HCl盐)",
+      "pka": "8.9 / 10.6",
+      "solubility": "盐酸盐易溶于水",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "邻苯二酚结构在碱性/空气中极易氧化聚合生成黑色聚多巴胺 (PDA)。",
+      "typicalUses": "核心儿茶酚胺神经递质；仿生表面涂层聚多巴胺单体。"
+    },
+    {
+      "id": "adrenaline",
+      "nameZh": "肾上腺素",
+      "nameEn": "Epinephrine (Adrenaline)",
+      "aliases": [
+        "副肾素"
+      ],
+      "cas": "51-43-4",
+      "category": "药物与天然产物",
+      "formula": "C9H13NO3",
+      "mw": 183.21,
+      "smiles": "CNC[C@H](O)c1ccc(O)c(O)c1",
+      "mpC": "211 °C (分解)",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "8.6 / 9.9",
+      "solubility": "微溶于水，溶于酸液",
+      "ghsHazards": [
+        "剧毒"
+      ],
+      "safetyTips": "急救强心升压激素，遇光空气氧化变红。",
+      "typicalUses": "交感神经 α/β 受体激动剂、经典手性儿茶酚胺。"
+    },
+    {
+      "id": "serotonin",
+      "nameZh": "5-羟色胺 (血清素)",
+      "nameEn": "Serotonin (5-HT)",
+      "aliases": [
+        "血清素",
+        "5-HT"
+      ],
+      "cas": "50-67-9",
+      "category": "药物与天然产物",
+      "formula": "C10H12N2O",
+      "mw": 176.22,
+      "smiles": "NCCc1c[nH]c2ccc(O)cc12",
+      "mpC": "167 °C (HCl)",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "9.97 / 10.7",
+      "solubility": "盐酸盐溶于水",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "色氨酸衍生的吲哚胺神经递质。",
+      "typicalUses": "情绪、睡眠与胃肠调控核心单胺类神经递质。"
+    },
+    {
+      "id": "melatonin",
+      "nameZh": "褪黑素",
+      "nameEn": "Melatonin",
+      "aliases": [
+        "美拉托宁"
+      ],
+      "cas": "73-31-4",
+      "category": "药物与天然产物",
+      "formula": "C13H16N2O2",
+      "mw": 232.28,
+      "smiles": "COc1ccc2[nH]cc(CCNC(C)=O)c2c1",
+      "mpC": "117 °C",
+      "bpC": "—",
+      "density": "固体",
+      "solubility": "微溶于水，溶于乙醇/DMSO",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "松果体分泌的昼夜节律调节激素。",
+      "typicalUses": "吲哚乙酰胺结构模型、生物钟研究与抗氧化。"
+    },
+    {
+      "id": "resveratrol",
+      "nameZh": "反式白藜芦醇",
+      "nameEn": "trans-Resveratrol",
+      "aliases": [
+        "白藜芦醇"
+      ],
+      "cas": "501-36-0",
+      "category": "药物与天然产物",
+      "formula": "C14H12O3",
+      "mw": 228.25,
+      "smiles": "Oc1ccc(/C=C/c2cc(O)cc(O)c2)cc1",
+      "mpC": "261 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "8.8 / 9.8",
+      "solubility": "难溶于水，溶于乙醇/DMSO",
+      "ghsHazards": [
+        "眼刺激"
+      ],
+      "safetyTips": "紫外光下可异构化为顺式。",
+      "typicalUses": "天然二苯乙烯多酚，强抗氧化与共轭 (E)-双键模型。"
+    },
+    {
+      "id": "curcumin",
+      "nameZh": "姜黄素 (二酮式)",
+      "nameEn": "Curcumin",
+      "aliases": [
+        "姜黄素"
+      ],
+      "cas": "458-37-7",
+      "category": "药物与天然产物",
+      "formula": "C21H20O6",
+      "mw": 368.38,
+      "smiles": "COc1cc(/C=C/C(=O)CC(=O)/C=C/c2ccc(O)c(OC)c2)ccc1O",
+      "mpC": "183 °C",
+      "bpC": "—",
+      "density": "橙黄色固体",
+      "pka": "8.4 / 9.9",
+      "solubility": "不溶于水，溶于乙醇/DMSO",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "溶液中主要以氢键稳定的共轭烯醇式存在。",
+      "typicalUses": "天然多酚色素、pH 指示剂（碱中变红棕）、硼酸显色试剂。"
+    },
+    {
+      "id": "quercetin",
+      "nameZh": "槲皮素",
+      "nameEn": "Quercetin",
+      "aliases": [
+        "栎精"
+      ],
+      "cas": "117-39-5",
+      "category": "药物与天然产物",
+      "formula": "C15H10O7",
+      "mw": 302.24,
+      "smiles": "O=c1c(O)c(-c2ccc(O)c(O)c2)oc3cc(O)cc(O)c13",
+      "mpC": "316 °C",
+      "bpC": "—",
+      "density": "黄色固体",
+      "pka": "7.0",
+      "solubility": "难溶于水，溶于 DMSO/乙醇",
+      "ghsHazards": [
+        "急性毒性"
+      ],
+      "safetyTips": "典型黄酮醇天然多酚。",
+      "typicalUses": "抗氧化黄酮类代表、金属螯合剂与激酶抑制剂。"
+    },
+    {
+      "id": "menthol",
+      "nameZh": "(-)-薄荷醇",
+      "nameEn": "(-)-Menthol",
+      "aliases": [
+        "薄荷脑"
+      ],
+      "cas": "2216-51-5",
+      "category": "药物与天然产物",
+      "formula": "C10H20O",
+      "mw": 156.27,
+      "smiles": "CC(C)[C@@H]1CC[C@@H](C)C[C@H]1O",
+      "mpC": "43 °C",
+      "bpC": "212 °C",
+      "density": "0.89 g/cm³",
+      "solubility": "微溶于水，易溶于乙醇/有机溶剂",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "全平伏键 (e,e,e) 环己烷椅式构象最经典教科书案例！",
+      "typicalUses": "清凉剂、天然手性辅基与手性拆分试剂。"
+    },
+    {
+      "id": "camphor",
+      "nameZh": "樟脑",
+      "nameEn": "(+)-Camphor",
+      "aliases": [
+        "坎酮"
+      ],
+      "cas": "464-49-3",
+      "category": "药物与天然产物",
+      "formula": "C10H16O",
+      "mw": 152.24,
+      "smiles": "CC1(C)[C@@H]2CC[C@@]1(C)C(=O)C2",
+      "mpC": "179 °C",
+      "bpC": "209 °C",
+      "density": "0.99 g/cm³",
+      "solubility": "难溶于水，易溶于有机溶剂",
+      "ghsHazards": [
+        "易燃固体",
+        "急性毒性"
+      ],
+      "safetyTips": "极易升华，具浓烈樟脑香。",
+      "typicalUses": "刚性双环单萜、樟脑磺酸 (CSA) 手性酸前体与冰点降低测分子量溶剂。"
+    },
+    {
+      "id": "vanillin",
+      "nameZh": "香兰素",
+      "nameEn": "Vanillin",
+      "aliases": [
+        "香草醛"
+      ],
+      "cas": "121-33-5",
+      "category": "药物与天然产物",
+      "formula": "C8H8O3",
+      "mw": 152.15,
+      "smiles": "COc1cc(C=O)ccc1O",
+      "mpC": "81.5 °C",
+      "bpC": "285 °C",
+      "density": "1.056 g/cm³",
+      "pka": "7.40",
+      "solubility": "微溶于冷水，易溶于乙醇",
+      "ghsHazards": [
+        "眼刺激"
+      ],
+      "safetyTips": "最经典香料分子之一。",
+      "typicalUses": "TLC 通用显色剂（硫酸香兰素）、木质素降解产物。"
+    },
+    {
+      "id": "coumarin",
+      "nameZh": "香豆素",
+      "nameEn": "Coumarin",
+      "aliases": [
+        "1,2-苯并吡喃酮"
+      ],
+      "cas": "91-64-5",
+      "category": "药物与天然产物",
+      "formula": "C9H6O2",
+      "mw": 146.14,
+      "smiles": "O=c1ccc2ccccc2o1",
+      "mpC": "71 °C",
+      "bpC": "301.7 °C",
+      "density": "0.935 g/cm³",
+      "solubility": "微溶于冷水，易溶于乙醇/氯仿",
+      "ghsHazards": [
+        "急性毒性",
+        "致敏性"
+      ],
+      "safetyTips": "新割青草香气，华法林等抗凝药母核。",
+      "typicalUses": "荧光染料骨架、Pechmann 缩合产物、光二聚反应模型。"
+    },
+    {
+      "id": "sucrose",
+      "nameZh": "蔗糖",
+      "nameEn": "Sucrose",
+      "aliases": [
+        "白糖"
+      ],
+      "cas": "57-50-1",
+      "category": "药物与天然产物",
+      "formula": "C12H22O11",
+      "mw": 342.3,
+      "smiles": "OC[C@H]1O[C@H](O[C@]2(CO)O[C@H](CO)[C@@H](O)[C@@H]2O)[C@H](O)[C@@H](O)[C@@H]1O",
+      "mpC": "186 °C (分解)",
+      "bpC": "—",
+      "density": "1.587 g/cm³",
+      "pka": "12.6",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "非还原性二糖（α-D-吡喃葡萄糖-(1→2)-β-D-呋喃果糖）。",
+      "typicalUses": "旋光测定基准物、糖苷键水解动力学模型。"
+    },
+    {
+      "id": "fructose",
+      "nameZh": "D-果糖 (呋喃糖式)",
+      "nameEn": "D-Fructose",
+      "aliases": [
+        "果糖"
+      ],
+      "cas": "57-48-7",
+      "category": "药物与天然产物",
+      "formula": "C6H12O6",
+      "mw": 180.16,
+      "smiles": "OC[C@H]1O[C@](O)(CO)[C@@H](O)[C@@H]1O",
+      "mpC": "103 °C",
+      "bpC": "—",
+      "density": "1.69 g/cm³",
+      "pka": "12.0",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "最甜的天然酮己糖。",
+      "typicalUses": "生物质脱水制 5-羟甲基糠醛 (HMF) 核心原料。"
+    },
+    {
+      "id": "ribose",
+      "nameZh": "D-核糖",
+      "nameEn": "D-Ribose",
+      "aliases": [
+        "核糖"
+      ],
+      "cas": "50-69-1",
+      "category": "药物与天然产物",
+      "formula": "C5H10O5",
+      "mw": 150.13,
+      "smiles": "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H]1O",
+      "mpC": "87 °C",
+      "bpC": "—",
+      "density": "固体",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "RNA 与 ATP 的五碳醛糖骨架。",
+      "typicalUses": "核苷、核酸与辅酶生物合成基石。"
+    },
+    {
+      "id": "glycine",
+      "nameZh": "甘氨酸",
+      "nameEn": "Glycine (Gly)",
+      "aliases": [
+        "Gly",
+        "G",
+        "氨基乙酸"
+      ],
+      "cas": "56-40-6",
+      "category": "药物与天然产物",
+      "formula": "C2H5NO2",
+      "mw": 75.07,
+      "smiles": "NCC(=O)O",
+      "mpC": "233 °C (分解)",
+      "bpC": "—",
+      "density": "1.61 g/cm³",
+      "pka": "2.34 / 9.60",
+      "solubility": "易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "唯一不含手性中心的标准蛋白质氨基酸（pI = 5.97）。",
+      "typicalUses": "多肽柔性连接臂、SDS-PAGE 电泳缓冲液、抑制性神经递质。"
+    },
+    {
+      "id": "alanine",
+      "nameZh": "L-丙氨酸",
+      "nameEn": "L-Alanine (Ala)",
+      "aliases": [
+        "Ala",
+        "A"
+      ],
+      "cas": "56-41-7",
+      "category": "药物与天然产物",
+      "formula": "C3H7NO2",
+      "mw": 89.09,
+      "smiles": "C[C@H](N)C(=O)O",
+      "mpC": "297 °C (分解)",
+      "bpC": "—",
+      "density": "1.43 g/cm³",
+      "pka": "2.34 / 9.69",
+      "solubility": "易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "标准手性 (S)-L-氨基酸验证基准（pI = 6.00）。",
+      "typicalUses": "蛋白质 α-螺旋稳定残基、CIP (S) 构型核验标杆。"
+    },
+    {
+      "id": "phenylalanine",
+      "nameZh": "L-苯丙氨酸",
+      "nameEn": "L-Phenylalanine (Phe)",
+      "aliases": [
+        "Phe",
+        "F"
+      ],
+      "cas": "63-91-2",
+      "category": "药物与天然产物",
+      "formula": "C9H11NO2",
+      "mw": 165.19,
+      "smiles": "N[C@@H](Cc1ccccc1)C(=O)O",
+      "mpC": "283 °C (分解)",
+      "bpC": "—",
+      "density": "1.29 g/cm³",
+      "pka": "1.83 / 9.13",
+      "solubility": "溶于水 (29 g/L)",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "人体必需芳香氨基酸（pI = 5.48）。",
+      "typicalUses": "阿斯巴甜合成原料、蛋白疏水核心与 UV 257 nm 吸收。"
+    },
+    {
+      "id": "tryptophan",
+      "nameZh": "L-色氨酸",
+      "nameEn": "L-Tryptophan (Trp)",
+      "aliases": [
+        "Trp",
+        "W"
+      ],
+      "cas": "73-22-3",
+      "category": "药物与天然产物",
+      "formula": "C11H12N2O2",
+      "mw": 204.23,
+      "smiles": "N[C@@H](Cc1c[nH]c2ccccc12)C(=O)O",
+      "mpC": "289 °C (分解)",
+      "bpC": "—",
+      "density": "1.34 g/cm³",
+      "pka": "2.38 / 9.39",
+      "solubility": "微溶于水 (11 g/L)",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "必需氨基酸，蛋白内源荧光（280 nm 激发）主要贡献者。",
+      "typicalUses": "血清素与烟酸生物合成前体、Pictet–Spengler 反应底物。"
+    },
+    {
+      "id": "cysteine",
+      "nameZh": "L-半胱氨酸",
+      "nameEn": "L-Cysteine (Cys)",
+      "aliases": [
+        "Cys",
+        "C"
+      ],
+      "cas": "52-90-4",
+      "category": "药物与天然产物",
+      "formula": "C3H7NO2S",
+      "mw": 121.16,
+      "smiles": "N[C@@H](CS)C(=O)O",
+      "mpC": "220 °C (分解)",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "1.96 / 8.18 (SH) / 10.28",
+      "solubility": "易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "注意：由于硫原子序数高，天然 L-半胱氨酸是唯一呈 CIP (R)-构型的标准 L-氨基酸！",
+      "typicalUses": "形成蛋白二硫键、天然化学连接 (NCL)、谷胱甘肽抗氧化核心。"
+    },
+    {
+      "id": "lysine",
+      "nameZh": "L-赖氨酸",
+      "nameEn": "L-Lysine (Lys)",
+      "aliases": [
+        "Lys",
+        "K"
+      ],
+      "cas": "56-87-1",
+      "category": "药物与天然产物",
+      "formula": "C6H14N2O2",
+      "mw": 146.19,
+      "smiles": "NCCCC[C@H](N)C(=O)O",
+      "mpC": "224 °C (分解)",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "2.18 / 8.95 / 10.53",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "碱性必需氨基酸（pI = 9.74）。",
+      "typicalUses": "ε-氨基参与蛋白乙酰化/泛素化与 NHS 活性酯偶联位点。"
+    },
+    {
+      "id": "glutamic_acid",
+      "nameZh": "L-谷氨酸",
+      "nameEn": "L-Glutamic acid (Glu)",
+      "aliases": [
+        "Glu",
+        "E",
+        "味精母酸"
+      ],
+      "cas": "56-86-0",
+      "category": "药物与天然产物",
+      "formula": "C5H9NO4",
+      "mw": 147.13,
+      "smiles": "N[C@@H](CCC(=O)O)C(=O)O",
+      "mpC": "205 °C (分解)",
+      "bpC": "—",
+      "density": "1.54 g/cm³",
+      "pka": "2.19 / 4.25 / 9.67",
+      "solubility": "微溶于水（一钠盐 MSG 极易溶）",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "酸性氨基酸（pI = 3.22）。",
+      "typicalUses": "中枢兴奋性神经递质、食品鲜味剂谷氨酸钠 (MSG) 母体。"
+    },
+    {
+      "id": "adenine",
+      "nameZh": "腺嘌呤",
+      "nameEn": "Adenine (A)",
+      "aliases": [
+        "A",
+        "6-氨基嘌呤"
+      ],
+      "cas": "73-24-5",
+      "category": "药物与天然产物",
+      "formula": "C5H5N5",
+      "mw": 135.13,
+      "smiles": "Nc1ncnc2[nH]cnc12",
+      "mpC": "360 °C (分解)",
+      "bpC": "升华",
+      "density": "固体",
+      "pka": "4.15 / 9.80",
+      "solubility": "微溶于冷水，溶于酸碱液",
+      "ghsHazards": [
+        "急性毒性"
+      ],
+      "safetyTips": "DNA/RNA 嘌呤碱基（与 T/U 形成 2 条氢键）。",
+      "typicalUses": "核酸碱基配对、ATP/NAD+/FAD 能量与氧化还原辅酶核心。"
+    },
+    {
+      "id": "guanine",
+      "nameZh": "鸟嘌呤",
+      "nameEn": "Guanine (G)",
+      "aliases": [
+        "G"
+      ],
+      "cas": "73-40-5",
+      "category": "药物与天然产物",
+      "formula": "C5H5N5O",
+      "mw": 151.13,
+      "smiles": "Nc1nc2[nH]cnc2c(=O)[nH]1",
+      "mpC": ">360 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "3.3 / 9.2 / 12.3",
+      "solubility": "几乎不溶于水，溶于酸碱",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "与胞嘧啶 C 形成 3 条氢键（GC 含量越高 DNA Tm 越高）。",
+      "typicalUses": "DNA/RNA 嘌呤碱基、G-四链体自组装核心。"
+    },
+    {
+      "id": "cytosine",
+      "nameZh": "胞嘧啶",
+      "nameEn": "Cytosine (C)",
+      "aliases": [
+        "C"
+      ],
+      "cas": "71-30-7",
+      "category": "药物与天然产物",
+      "formula": "C4H5N3O",
+      "mw": 111.1,
+      "smiles": "Nc1cc[nH]c(=O)n1",
+      "mpC": "320 °C (分解)",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "4.45 / 12.2",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "刺激性"
+      ],
+      "safetyTips": "嘧啶碱基，表观遗传 5-甲基胞嘧啶修饰位点。",
+      "typicalUses": "DNA/RNA 碱基配对（G≡C）。"
+    },
+    {
+      "id": "thymine",
+      "nameZh": "胸腺嘧啶",
+      "nameEn": "Thymine (T)",
+      "aliases": [
+        "T",
+        "5-甲基尿嘧啶"
+      ],
+      "cas": "65-71-4",
+      "category": "药物与天然产物",
+      "formula": "C5H6N2O2",
+      "mw": 126.11,
+      "smiles": "Cc1c[nH]c(=O)[nH]c1=O",
+      "mpC": "316 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "9.9",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "DNA 特有碱基；紫外光下邻近胸腺嘧啶易发生 [2+2] 光二聚造成 DNA 损伤。",
+      "typicalUses": "DNA 双螺旋碱基配对（A=T）。"
+    },
+    {
+      "id": "uracil",
+      "nameZh": "尿嘧啶",
+      "nameEn": "Uracil (U)",
+      "aliases": [
+        "U"
+      ],
+      "cas": "66-22-8",
+      "category": "药物与天然产物",
+      "formula": "C4H4N2O2",
+      "mw": 112.09,
+      "smiles": "O=c1cc[nH]c(=O)[nH]1",
+      "mpC": "335 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "9.45",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "RNA 特有嘧啶碱基；5-氟尿嘧啶 (5-FU) 为经典抗癌药。",
+      "typicalUses": "RNA 碱基配对（A=U）。"
+    },
+    {
+      "id": "atp",
+      "nameZh": "三磷酸腺苷 (ATP)",
+      "nameEn": "Adenosine triphosphate (ATP)",
+      "aliases": [
+        "ATP"
+      ],
+      "cas": "56-65-5",
+      "category": "药物与天然产物",
+      "formula": "C10H16N5O13P3",
+      "mw": 507.18,
+      "smiles": "Nc1ncnc2c1ncn2[C@@H]3O[C@H](COP(=O)(O)OP(=O)(O)OP(=O)(O)O)[C@@H](O)[C@H]3O",
+      "mpC": "187 °C (二钠盐)",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "6.5 (末端磷酸)",
+      "solubility": "二钠盐易溶于水",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "水解 ΔG°' ≈ -30.5 kJ/mol，低温冷冻保存防磷酸酐键水解。",
+      "typicalUses": "生命体通用能量货币与磷酸化激酶底物。"
+    },
+    {
+      "id": "lactic_acid",
+      "nameZh": "L-乳酸",
+      "nameEn": "L-Lactic acid",
+      "aliases": [
+        "2-羟基丙酸"
+      ],
+      "cas": "79-33-4",
+      "category": "药物与天然产物",
+      "formula": "C3H6O3",
+      "mw": 90.08,
+      "smiles": "C[C@H](O)C(=O)O",
+      "mpC": "53 °C (L-纯品)",
+      "bpC": "122 °C (15 mmHg)",
+      "density": "1.209 g/mL",
+      "pka": "3.86",
+      "solubility": "与水、乙醇混溶",
+      "ghsHazards": [
+        "腐蚀性"
+      ],
+      "safetyTips": "手性 α-羟基酸。",
+      "typicalUses": "生物可降解聚乳酸 (PLA) 单体、肌肉糖酵解产物。"
+    },
+    {
+      "id": "tartaric_acid",
+      "nameZh": "L-(+)-酒石酸",
+      "nameEn": "L-(+)-Tartaric acid",
+      "aliases": [
+        "2,3-二羟基丁二酸"
+      ],
+      "cas": "87-69-4",
+      "category": "药物与天然产物",
+      "formula": "C4H6O6",
+      "mw": 150.09,
+      "smiles": "O=C(O)[C@H](O)[C@@H](O)C(=O)O",
+      "mpC": "171 °C",
+      "bpC": "—",
+      "density": "1.79 g/cm³",
+      "pka": "2.98 / 4.34",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "眼损伤"
+      ],
+      "safetyTips": "巴斯德分子手性发现的里程碑分子（含外消旋体与内消旋体！）。",
+      "typicalUses": "Sharpless 不对称环氧化手性配体 (DET/DIPT) 来源、外消旋胺手性拆分剂。"
+    },
+    {
+      "id": "nicotinamide",
+      "nameZh": "烟酰胺",
+      "nameEn": "Nicotinamide (Vitamin B3)",
+      "aliases": [
+        "维生素B3",
+        "尼克酰胺"
+      ],
+      "cas": "98-92-0",
+      "category": "药物与天然产物",
+      "formula": "C6H6N2O",
+      "mw": 122.13,
+      "smiles": "NC(=O)c1cccnc1",
+      "mpC": "129 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "3.35",
+      "solubility": "极易溶于水、乙醇",
+      "ghsHazards": [
+        "眼刺激"
+      ],
+      "safetyTips": "安全水溶性维生素。",
+      "typicalUses": "辅酶 NAD+/NADP+ 氧化还原活性烟酰胺环核心。"
+    },
+    {
+      "id": "biotin",
+      "nameZh": "D-生物素 (维生素 B7)",
+      "nameEn": "D-Biotin",
+      "aliases": [
+        "生物素",
+        "Vitamin H"
+      ],
+      "cas": "58-85-5",
+      "category": "药物与天然产物",
+      "formula": "C10H16N2O3S",
+      "mw": 244.31,
+      "smiles": "O=C(O)CCCC[C@@H]1SC[C@@H]2NC(=O)N[C@H]12",
+      "mpC": "232 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "4.5",
+      "solubility": "微溶于水，溶于稀碱/DMSO",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "与链霉亲和素结合常数 Kd ≈ 10⁻¹⁵ M（自然界最强非共价作用之一）。",
+      "typicalUses": "羧化酶辅酶；化学生物学亲和下拉与荧光标记金标准标签。"
+    },
+    {
+      "id": "warfarin",
+      "nameZh": "华法林",
+      "nameEn": "Warfarin",
+      "aliases": [
+        "苄丙酮香豆素"
+      ],
+      "cas": "81-81-2",
+      "category": "药物与天然产物",
+      "formula": "C19H16O4",
+      "mw": 308.33,
+      "smiles": "CC(=O)CC(c1ccccc1)c2c(O)c3ccccc3oc2=O",
+      "mpC": "161 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "5.05",
+      "solubility": "难溶于水，溶于丙酮/碱液",
+      "ghsHazards": [
+        "极剧毒",
+        "生殖毒性"
+      ],
+      "safetyTips": "强抗凝出血风险，亦用作杀鼠剂，须严格安全防护。",
+      "typicalUses": "维生素 K 环氧化物还原酶抑制剂、香豆素类口服抗凝药。"
+    },
+    {
+      "id": "fluconazole",
+      "nameZh": "氟康唑",
+      "nameEn": "Fluconazole",
+      "aliases": [
+        "大扶康"
+      ],
+      "cas": "86386-73-4",
+      "category": "药物与天然产物",
+      "formula": "C13H12N6OF2",
+      "mw": 306.28,
+      "smiles": "OC(Cn1cncn1)(Cn2cncn2)c3ccc(F)cc3F",
+      "mpC": "139 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "1.76",
+      "solubility": "微溶于水，溶于甲醇/DMSO",
+      "ghsHazards": [
+        "急性毒性",
+        "生殖毒性"
+      ],
+      "safetyTips": "三唑类抗真菌药典范。",
+      "typicalUses": "抑制真菌羊毛甾醇 14α-去甲基化酶（CYP51）。"
+    },
+    {
+      "id": "sildenafil",
+      "nameZh": "西地那非",
+      "nameEn": "Sildenafil",
+      "aliases": [
+        "万艾可活性成分"
+      ],
+      "cas": "139755-83-2",
+      "category": "药物与天然产物",
+      "formula": "C22H30N6O4S",
+      "mw": 474.58,
+      "smiles": "CCCc1nn(C)c2c(=O)[nH]c(-c3cc(S(=O)(=O)N4CCN(C)CC4)ccc3OCC)nc12",
+      "mpC": "187 °C",
+      "bpC": "—",
+      "density": "固体",
+      "pka": "6.5 / 9.2",
+      "solubility": "柠檬酸盐微溶于水",
+      "ghsHazards": [
+        "药物活性"
+      ],
+      "safetyTips": "经典基于结构设计的 PDE5 抑制剂。",
+      "typicalUses": "吡唑并嘧啶酮药物分子药化设计代表。"
+    },
+    {
+      "id": "lidocaine",
+      "nameZh": "利多卡因",
+      "nameEn": "Lidocaine",
+      "aliases": [
+        "昔罗卡因"
+      ],
+      "cas": "137-58-6",
+      "category": "药物与天然产物",
+      "formula": "C14H22N2O",
+      "mw": 234.34,
+      "smiles": "CCN(CC)CC(=O)Nc1c(C)cccc1C",
+      "mpC": "68.5 °C",
+      "bpC": "181 °C (4 mmHg)",
+      "density": "固体",
+      "pka": "7.9",
+      "solubility": "游离碱难溶于水，盐酸盐极易溶",
+      "ghsHazards": [
+        "急性毒性"
+      ],
+      "safetyTips": "2,6-二甲基空间位阻保护酰胺键免受快速水解。",
+      "typicalUses": "经典酰胺类局部麻醉药与抗心律失常药。"
+    },
+    {
+      "id": "hcl",
+      "nameZh": "氯化氢 (盐酸)",
+      "nameEn": "Hydrochloric acid (HCl)",
+      "aliases": [
+        "HCl",
+        "盐酸"
+      ],
+      "cas": "7647-01-0",
+      "category": "无机酸碱与基础原料",
+      "formula": "HCl",
+      "mw": 36.46,
+      "smiles": "Cl",
+      "mpC": "-114.2 °C",
+      "bpC": "-85.1 °C (气)",
+      "density": "1.19 g/mL (37%)",
+      "pka": "-6.3",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "强腐蚀性",
+        "急性毒性"
+      ],
+      "safetyTips": "浓盐酸挥发强刺激性酸雾，须通风橱量取；严禁与次氯酸钠或高锰酸钾混存（放剧毒 Cl2）。",
+      "typicalUses": "实验室最常用强无机酸、脱 Boc、酸化淬灭与酸碱滴定。"
+    },
+    {
+      "id": "hbr",
+      "nameZh": "溴化氢 (氢溴酸)",
+      "nameEn": "Hydrobromic acid (HBr)",
+      "aliases": [
+        "HBr",
+        "氢溴酸"
+      ],
+      "cas": "10035-10-6",
+      "category": "无机酸碱与基础原料",
+      "formula": "HBr",
+      "mw": 80.91,
+      "smiles": "Br",
+      "mpC": "-86.9 °C",
+      "bpC": "-66.8 °C (气)",
+      "density": "1.49 g/mL (48%)",
+      "pka": "-8.7",
+      "solubility": "极易溶于水、乙酸",
+      "ghsHazards": [
+        "强腐蚀性",
+        "刺激性"
+      ],
+      "safetyTips": "酸性强于 HCl，久置见光易氧化析出 Br2 变黄。",
+      "typicalUses": "烯烃马氏/反马氏加成、芳醚脱甲基、脱 Cbz（33% HBr/AcOH）。"
+    },
+    {
+      "id": "hi",
+      "nameZh": "碘化氢 (氢碘酸)",
+      "nameEn": "Hydroiodic acid (HI)",
+      "aliases": [
+        "HI",
+        "氢碘酸"
+      ],
+      "cas": "10034-85-2",
+      "category": "无机酸碱与基础原料",
+      "formula": "HI",
+      "mw": 127.91,
+      "smiles": "I",
+      "mpC": "-50.8 °C",
+      "bpC": "-35.4 °C (气)",
+      "density": "1.70 g/mL (57%)",
+      "pka": "-9.3",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "强腐蚀性",
+        "还原性"
+      ],
+      "safetyTips": "最强氢卤酸且具强还原性，极易氧化变深棕色。",
+      "typicalUses": "强力醚键裂解、还原醇/碘代烃。"
+    },
+    {
+      "id": "hf",
+      "nameZh": "氢氟酸",
+      "nameEn": "Hydrofluoric acid (HF)",
+      "aliases": [
+        "HF",
+        "氟化氢"
+      ],
+      "cas": "7664-39-3",
+      "category": "无机酸碱与基础原料",
+      "formula": "HF",
+      "mw": 20.01,
+      "smiles": "F",
+      "mpC": "-83.6 °C",
+      "bpC": "19.5 °C",
+      "density": "1.15 g/mL (48%)",
+      "pka": "3.17",
+      "solubility": "与水混溶",
+      "ghsHazards": [
+        "极剧毒",
+        "致命深度骨腐蚀"
+      ],
+      "safetyTips": "极度危险！穿透皮肤螯合血钙可致心脏骤停，操作室必须常备葡萄糖酸钙凝胶急救并严禁使用玻璃器皿（腐蚀 SiO2）！",
+      "typicalUses": "半导体二氧化硅刻蚀、硅醚脱保护（HF·Py 更安全）。"
+    },
+    {
+      "id": "h3po4",
+      "nameZh": "磷酸",
+      "nameEn": "Phosphoric acid",
+      "aliases": [
+        "H3PO4",
+        "正磷酸"
+      ],
+      "cas": "7664-38-2",
+      "category": "无机酸碱与基础原料",
+      "formula": "H3O4P",
+      "mw": 97.99,
+      "smiles": "O=P(O)(O)O",
+      "mpC": "42.4 °C (纯品)",
+      "bpC": "158 °C (85%)",
+      "density": "1.685 g/mL (85%)",
+      "pka": "2.15 / 7.20 / 12.35",
+      "solubility": "与水混溶",
+      "ghsHazards": [
+        "腐蚀性"
+      ],
+      "safetyTips": "三元中强酸，85% 浓磷酸呈粘稠无色液体，无氧化性。",
+      "typicalUses": "多元酸分级滴定经典体系、PBS 缓冲液、醇脱水制烯烃（无炭化）。"
+    },
+    {
+      "id": "hclo4",
+      "nameZh": "高氯酸",
+      "nameEn": "Perchloric acid",
+      "aliases": [
+        "HClO4"
+      ],
+      "cas": "7601-90-3",
+      "category": "无机酸碱与基础原料",
+      "formula": "HO4Cl",
+      "mw": 100.46,
+      "smiles": "O=Cl(=O)(=O)O",
+      "mpC": "-17 °C (70%)",
+      "bpC": "203 °C (72%共沸)",
+      "density": "1.67 g/mL",
+      "pka": "-10",
+      "solubility": "与水混溶",
+      "ghsHazards": [
+        "强氧化性酸",
+        "极强腐蚀性",
+        "爆炸风险"
+      ],
+      "safetyTips": "热浓高氯酸接触任何有机物/木头/灰尘可瞬间猛烈爆炸！必须在专用水洗防爆通风橱中使用。",
+      "typicalUses": "最强无机含氧酸、非水滴定与样品消解。"
+    },
+    {
+      "id": "h3bo3",
+      "nameZh": "硼酸",
+      "nameEn": "Boric acid",
+      "aliases": [
+        "H3BO3"
+      ],
+      "cas": "10043-35-3",
+      "category": "无机酸碱与基础原料",
+      "formula": "H3O3B",
+      "mw": 61.83,
+      "smiles": "OB(O)O",
+      "mpC": "170.9 °C",
+      "bpC": "300 °C",
+      "density": "1.435 g/cm³",
+      "pka": "9.24 (路易斯酸)",
+      "solubility": "溶于热水、甘油",
+      "ghsHazards": [
+        "生殖毒性"
+      ],
+      "safetyTips": "一元路易斯弱酸（结合 OH⁻ 释放 H⁺），可与顺式二醇形成更强配位酸。",
+      "typicalUses": "pH 缓冲、核反应堆中子吸收剂、玻璃釉料与温和脱水催化剂。"
+    },
+    {
+      "id": "koh",
+      "nameZh": "氢氧化钾",
+      "nameEn": "Potassium hydroxide",
+      "aliases": [
+        "KOH",
+        "苛性钾"
+      ],
+      "cas": "1310-58-3",
+      "category": "无机酸碱与基础原料",
+      "formula": "HOK",
+      "mw": 56.1,
+      "smiles": "[K+].[OH-]",
+      "mpC": "360 °C",
+      "bpC": "1327 °C",
+      "density": "2.04 g/cm³",
+      "pka": "14.7",
+      "solubility": "极易溶于水、乙醇",
+      "ghsHazards": [
+        "强腐蚀性",
+        "急性毒性"
+      ],
+      "safetyTips": "极易潮解并吸收空气 CO2，溶水剧烈放热。",
+      "typicalUses": "KOH/EtOH 加热 E2 消除、皂化、碱熔与碱性电池电解质。"
+    },
+    {
+      "id": "lioh",
+      "nameZh": "氢氧化锂",
+      "nameEn": "Lithium hydroxide",
+      "aliases": [
+        "LiOH"
+      ],
+      "cas": "1310-65-2",
+      "category": "无机酸碱与基础原料",
+      "formula": "HOLi",
+      "mw": 23.95,
+      "smiles": "[Li+].[OH-]",
+      "mpC": "462 °C",
+      "bpC": "924 °C (分解)",
+      "density": "1.46 g/cm³",
+      "pka": "13.6",
+      "solubility": "溶于水 (128 g/L)",
+      "ghsHazards": [
+        "强腐蚀性",
+        "急性毒性"
+      ],
+      "safetyTips": "Li+ 强配位羰基氧，使酯水解远比 NaOH/KOH 温和选择性高。",
+      "typicalUses": "温和室温酯皂化（THF/H2O，不破坏手性中心）、航天器 CO2 吸收剂。"
+    },
+    {
+      "id": "nh3",
+      "nameZh": "氨 (氨水)",
+      "nameEn": "Ammonia",
+      "aliases": [
+        "NH3",
+        "氨水",
+        "NH4OH"
+      ],
+      "cas": "7664-41-7",
+      "category": "无机酸碱与基础原料",
+      "formula": "H3N",
+      "mw": 17.03,
+      "smiles": "N",
+      "mpC": "-77.7 °C",
+      "bpC": "-33.3 °C",
+      "density": "0.90 g/mL (28%水)",
+      "pka": "9.25 (NH4+)",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "有毒气体",
+        "腐蚀性",
+        "环境危害"
+      ],
+      "safetyTips": "浓氨水夏季易挥发冲盖，低温开启；严禁与 I2 或漂白水混存。",
+      "typicalUses": "液氨 Birch 还原介质、酰氯氨解、配合物经典配体 [Cu(NH3)4]2+。"
+    },
+    {
+      "id": "h2o",
+      "nameZh": "水",
+      "nameEn": "Water",
+      "aliases": [
+        "H2O",
+        "去离子水"
+      ],
+      "cas": "7732-18-5",
+      "category": "无机酸碱与基础原料",
+      "formula": "H2O",
+      "mw": 18.01,
+      "smiles": "O",
+      "mpC": "0.0 °C",
+      "bpC": "100.0 °C",
+      "density": "0.998 g/mL",
+      "pka": "15.7 (H2O) / -1.7 (H3O+)",
+      "solubility": "通用极性质子溶剂",
+      "ghsHazards": [
+        "安全"
+      ],
+      "safetyTips": "注意严禁将水直接倒入浓硫酸或遇水自燃试剂（Na/K/LiAlH4/t-BuLi）。",
+      "typicalUses": "生命与化学最核心溶剂、VSEPR 104.5° 折线构型基准、弱场配体。"
+    },
+    {
+      "id": "nacl",
+      "nameZh": "氯化钠",
+      "nameEn": "Sodium chloride",
+      "aliases": [
+        "NaCl",
+        "食盐"
+      ],
+      "cas": "7647-14-5",
+      "category": "无机酸碱与基础原料",
+      "formula": "ClNa",
+      "mw": 58.44,
+      "smiles": "[Na+].[Cl-]",
+      "mpC": "801 °C",
+      "bpC": "1465 °C",
+      "density": "2.165 g/cm³",
+      "solubility": "易溶于水 (359 g/L)",
+      "ghsHazards": [
+        "安全"
+      ],
+      "safetyTips": "饱和食盐水 (Brine) 具高离子强度。",
+      "typicalUses": "萃取后处理破乳与预干燥有机相标准洗涤液。"
+    },
+    {
+      "id": "na2so4",
+      "nameZh": "无水硫酸钠",
+      "nameEn": "Sodium sulfate (anhydrous)",
+      "aliases": [
+        "Na2SO4"
+      ],
+      "cas": "7757-82-6",
+      "category": "无机酸碱与基础原料",
+      "formula": "O4Na2S",
+      "mw": 142.04,
+      "smiles": "O=S(=O)([O-])[O-].[Na+].[Na+]",
+      "mpC": "884 °C",
+      "bpC": "1429 °C",
+      "density": "2.66 g/cm³",
+      "solubility": "溶于水，完全不溶于有机溶剂",
+      "ghsHazards": [
+        "安全"
+      ],
+      "safetyTips": "中性温和干燥剂，吸水量大（可达十水合物）但速度略慢于 MgSO4。",
+      "typicalUses": "有机萃取液后处理最常用中性干燥剂（兼容酸敏官能团）。"
+    },
+    {
+      "id": "mgso4",
+      "nameZh": "无水硫酸镁",
+      "nameEn": "Magnesium sulfate (anhydrous)",
+      "aliases": [
+        "MgSO4"
+      ],
+      "cas": "7487-88-9",
+      "category": "无机酸碱与基础原料",
+      "formula": "O4MgS",
+      "mw": 120.37,
+      "smiles": "O=S(=O)([O-])[O-].[Mg+2]",
+      "mpC": "1124 °C",
+      "bpC": "—",
+      "density": "2.66 g/cm³",
+      "solubility": "溶于水，不溶于有机溶剂",
+      "ghsHazards": [
+        "安全"
+      ],
+      "safetyTips": "干燥极快但具微弱路易斯酸性且粉末极细（过滤慢）。",
+      "typicalUses": "有机相快速高效干燥剂。"
+    },
+    {
+      "id": "na2s2o3",
+      "nameZh": "硫代硫酸钠",
+      "nameEn": "Sodium thiosulfate",
+      "aliases": [
+        "Na2S2O3",
+        "海波",
+        "大苏打"
+      ],
+      "cas": "7772-98-7",
+      "category": "无机酸碱与基础原料",
+      "formula": "O3Na2S2",
+      "mw": 158.11,
+      "smiles": "O=S(=S)([O-])[O-].[Na+].[Na+]",
+      "mpC": "48 °C (五水)",
+      "bpC": "分解",
+      "density": "1.667 g/cm³",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "安全"
+      ],
+      "safetyTips": "还原剂，安全温和。",
+      "typicalUses": "淬灭过量 Br2/I2/mCPBA/NaOCl/NBS 标准洗涤液；碘量法标准滴定液。"
+    },
+    {
+      "id": "nh4cl",
+      "nameZh": "氯化铵",
+      "nameEn": "Ammonium chloride",
+      "aliases": [
+        "NH4Cl"
+      ],
+      "cas": "12125-02-9",
+      "category": "无机酸碱与基础原料",
+      "formula": "H4NCl",
+      "mw": 53.49,
+      "smiles": "[NH4+].[Cl-]",
+      "mpC": "338 °C (升华)",
+      "bpC": "520 °C",
+      "density": "1.527 g/cm³",
+      "pka": "9.25",
+      "solubility": "易溶于水",
+      "ghsHazards": [
+        "急性毒性",
+        "眼刺激"
+      ],
+      "safetyTips": "饱和水溶液 pH ≈ 5，温和弱酸。",
+      "typicalUses": "淬灭格氏试剂、有机锂、醇盐而不致酸敏基团分解的首选试剂。"
+    },
+    {
+      "id": "ki",
+      "nameZh": "碘化钾",
+      "nameEn": "Potassium iodide",
+      "aliases": [
+        "KI"
+      ],
+      "cas": "7681-11-0",
+      "category": "无机酸碱与基础原料",
+      "formula": "IK",
+      "mw": 166,
+      "smiles": "[K+].[I-]",
+      "mpC": "681 °C",
+      "bpC": "1330 °C",
+      "density": "3.12 g/cm³",
+      "solubility": "极易溶于水、丙酮、DMF",
+      "ghsHazards": [
+        "低危害"
+      ],
+      "safetyTips": "碘离子既是极强亲核试剂又是极佳离去基。",
+      "typicalUses": "Finkelstein 卤素交换、催化氯代烃 SN2 亲核取代、氧化还原淀粉试纸。"
+    },
+    {
+      "id": "kf",
+      "nameZh": "氟化钾",
+      "nameEn": "Potassium fluoride",
+      "aliases": [
+        "KF"
+      ],
+      "cas": "7789-23-3",
+      "category": "无机酸碱与基础原料",
+      "formula": "FK",
+      "mw": 58.1,
+      "smiles": "[K+].[F-]",
+      "mpC": "858 °C",
+      "bpC": "1505 °C",
+      "density": "2.48 g/cm³",
+      "pka": "3.17 (HF)",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "剧毒"
+      ],
+      "safetyTips": "误服或吸入有毒，严禁与强酸混合（生成 HF）。",
+      "typicalUses": "脱硅保护基、Hiyama 偶联活化剂、配合 18-冠-6 进行亲核氟代。"
+    },
+    {
+      "id": "nacn",
+      "nameZh": "氰化钠",
+      "nameEn": "Sodium cyanide",
+      "aliases": [
+        "NaCN"
+      ],
+      "cas": "143-33-9",
+      "category": "无机酸碱与基础原料",
+      "formula": "CNNa",
+      "mw": 49.01,
+      "smiles": "[Na+].[C-]#N",
+      "mpC": "563.7 °C",
+      "bpC": "1496 °C",
+      "density": "1.60 g/cm³",
+      "pka": "9.21 (HCN)",
+      "solubility": "易溶于水、DMSO",
+      "ghsHazards": [
+        "极端剧毒",
+        "遇酸放致命 HCN",
+        "环境剧毒"
+      ],
+      "safetyTips": "极度剧毒管控危化品！严禁接触任何酸类，须双人双锁管理。",
+      "typicalUses": "SN2 增长一碳链制腈、Strecker 氨基酸合成、安息香缩合与强场配体 CN⁻。"
+    },
+    {
+      "id": "nan3",
+      "nameZh": "叠氮化钠",
+      "nameEn": "Sodium azide",
+      "aliases": [
+        "NaN3"
+      ],
+      "cas": "26628-22-8",
+      "category": "无机酸碱与基础原料",
+      "formula": "N3Na",
+      "mw": 65.01,
+      "smiles": "[Na+].[N-]=[N+]=[N-]",
+      "mpC": "275 °C (爆裂分解)",
+      "bpC": "—",
+      "density": "1.85 g/cm³",
+      "pka": "4.72 (HN3)",
+      "solubility": "易溶于水、DMSO",
+      "ghsHazards": [
+        "极端剧毒",
+        "爆炸风险",
+        "严禁与 DCM/重金属接触"
+      ],
+      "safetyTips": "极度危险！严禁与二氯甲烷（生成易爆二叠氮甲烷）、酸（剧毒易爆 HN3）或金属药勺/铜铅管道接触！",
+      "typicalUses": "合成有机叠氮用于 CuAAC 点击化学、Curtius 重排与 Staudinger 还原。"
+    },
+    {
+      "id": "nano2",
+      "nameZh": "亚硝酸钠",
+      "nameEn": "Sodium nitrite",
+      "aliases": [
+        "NaNO2"
+      ],
+      "cas": "7632-00-0",
+      "category": "无机酸碱与基础原料",
+      "formula": "NO2Na",
+      "mw": 69,
+      "smiles": "[Na+].[O-]N=O",
+      "mpC": "271 °C",
+      "bpC": "320 °C (分解)",
+      "density": "2.168 g/cm³",
+      "pka": "3.35 (HNO2)",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "氧化性",
+        "剧毒",
+        "环境危害"
+      ],
+      "safetyTips": "外观酷似食盐但误服剧毒！与仲胺酸性条件可生成致癌亚硝胺。",
+      "typicalUses": "芳胺低温重氮化（Sandmeyer 反应核心试剂）。"
+    },
+    {
+      "id": "agno3",
+      "nameZh": "硝酸银",
+      "nameEn": "Silver nitrate",
+      "aliases": [
+        "AgNO3"
+      ],
+      "cas": "7761-88-8",
+      "category": "无机酸碱与基础原料",
+      "formula": "NO3Ag",
+      "mw": 169.87,
+      "smiles": "[Ag+].[O-][N+](=O)[O-]",
+      "mpC": "212 °C",
+      "bpC": "440 °C (分解)",
+      "density": "4.35 g/cm³",
+      "solubility": "极易溶于水",
+      "ghsHazards": [
+        "氧化性",
+        "强腐蚀性",
+        "环境剧毒"
+      ],
+      "safetyTips": "沾染皮肤见光留下难洗黑色银斑；严禁与氨水乙醇长期存放（生成雷酸银/氮化银爆炸！）。",
+      "typicalUses": "卤离子定性定量（Mohr/Volhard 法）、Tollens 银镜试剂、糖苷化卤离子捕获。"
+    },
+    {
+      "id": "co2",
+      "nameZh": "二氧化碳",
+      "nameEn": "Carbon dioxide",
+      "aliases": [
+        "CO2",
+        "干冰"
+      ],
+      "cas": "124-38-9",
+      "category": "无机酸碱与基础原料",
+      "formula": "CO2",
+      "mw": 44.01,
+      "smiles": "O=C=O",
+      "mpC": "-78.5 °C (升华)",
+      "bpC": "升华",
+      "density": "气体/固体干冰",
+      "pka": "6.35 (H2CO3)",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "窒息风险",
+        "冻伤风险(干冰)"
+      ],
+      "safetyTips": "干冰 -78 °C 严禁徒手抓取，严禁密封于耐压不足的容器中（防爆炸）。",
+      "typicalUses": "格氏/有机锂羧基化制羧酸、丙酮/干冰 -78 °C 低温冷浴、超临界萃取。"
+    },
+    {
+      "id": "co",
+      "nameZh": "一氧化碳",
+      "nameEn": "Carbon monoxide",
+      "aliases": [
+        "CO"
+      ],
+      "cas": "630-08-0",
+      "category": "无机酸碱与基础原料",
+      "formula": "CO",
+      "mw": 28.01,
+      "smiles": "[C-]#[O+]",
+      "mpC": "-205 °C",
+      "bpC": "-191.5 °C",
+      "density": "气体",
+      "solubility": "难溶于水",
+      "ghsHazards": [
+        "极剧毒气体",
+        "极度易燃",
+        "生殖毒性"
+      ],
+      "safetyTips": "无色无味致命气体（强结合血红蛋白），必须配 CO 报警器于通风橱操作。",
+      "typicalUses": "羰基化反应、氢甲酰化 (Oxo)、Monsanto 乙酸合成与最强场 π-受体配体。"
+    },
+    {
+      "id": "h2",
+      "nameZh": "氢气",
+      "nameEn": "Hydrogen",
+      "aliases": [
+        "H2"
+      ],
+      "cas": "1333-74-0",
+      "category": "无机酸碱与基础原料",
+      "formula": "H2",
+      "mw": 2.02,
+      "smiles": "[H][H]",
+      "mpC": "-259.2 °C",
+      "bpC": "-252.9 °C",
+      "density": "极轻气体",
+      "solubility": "难溶于水",
+      "ghsHazards": [
+        "极度易燃易爆气体"
+      ],
+      "safetyTips": "爆炸极限极宽 (4–75%)，加氢换气务必先氮气/氩气彻底置换空气，防止 Pd/C 引燃！",
+      "typicalUses": "催化加氢、不对称氢化、脱 Cbz/Bn 保护基、清洁能源。"
+    },
+    {
+      "id": "cl2",
+      "nameZh": "氯气",
+      "nameEn": "Chlorine",
+      "aliases": [
+        "Cl2"
+      ],
+      "cas": "7782-50-5",
+      "category": "无机酸碱与基础原料",
+      "formula": "Cl2",
+      "mw": 70.91,
+      "smiles": "ClCl",
+      "mpC": "-101.5 °C",
+      "bpC": "-34.0 °C",
+      "density": "黄绿色有毒气体",
+      "solubility": "溶于水生成氯水",
+      "ghsHazards": [
+        "极剧毒气体",
+        "强氧化剂",
+        "腐蚀性"
+      ],
+      "safetyTips": "窒息性剧毒气体，实验室优先用 NCS 或磺酰氯替代。",
+      "typicalUses": "烷烃自由基氯化、烯烃加成、芳环亲电氯化与 PVC 工业。"
+    },
+    {
+      "id": "so2",
+      "nameZh": "二氧化硫",
+      "nameEn": "Sulfur dioxide",
+      "aliases": [
+        "SO2"
+      ],
+      "cas": "7446-09-5",
+      "category": "无机酸碱与基础原料",
+      "formula": "O2S",
+      "mw": 64.06,
+      "smiles": "O=S=O",
+      "mpC": "-72 °C",
+      "bpC": "-10 °C",
+      "density": "刺激性气体",
+      "pka": "1.81 (H2SO3)",
+      "solubility": "易溶于水",
+      "ghsHazards": [
+        "有毒气体",
+        "腐蚀性"
+      ],
+      "safetyTips": "强烈刺激呼吸道。",
+      "typicalUses": "亚硫酸盐前体、磺酰化试剂、极性无机溶剂。"
+    },
+    {
+      "id": "h2s",
+      "nameZh": "硫化氢",
+      "nameEn": "Hydrogen sulfide",
+      "aliases": [
+        "H2S"
+      ],
+      "cas": "7783-06-4",
+      "category": "无机酸碱与基础原料",
+      "formula": "H2S",
+      "mw": 34.08,
+      "smiles": "S",
+      "mpC": "-85.5 °C",
+      "bpC": "-60.3 °C",
+      "density": "臭鸡蛋味剧毒气体",
+      "pka": "7.0 / 19",
+      "solubility": "溶于水",
+      "ghsHazards": [
+        "极剧毒气体",
+        "极度易燃"
+      ],
+      "safetyTips": "高浓度瞬间麻痹嗅觉神经（闻不到臭味反而最致命！），极度危险。",
+      "typicalUses": "硫醇/硫醚工业合成、经典定性分析沉淀重金属离子。"
+    },
+    {
+      "id": "ch4",
+      "nameZh": "甲烷",
+      "nameEn": "Methane",
+      "aliases": [
+        "CH4",
+        "天然气主成分"
+      ],
+      "cas": "74-82-8",
+      "category": "无机酸碱与基础原料",
+      "formula": "CH4",
+      "mw": 16.04,
+      "smiles": "C",
+      "mpC": "-182.5 °C",
+      "bpC": "-161.5 °C",
+      "density": "气体",
+      "pka": "~50",
+      "solubility": "难溶于水",
+      "ghsHazards": [
+        "极度易燃气体"
+      ],
+      "safetyTips": "正四面体 sp³ (109.5°) 分子构型基准。",
+      "typicalUses": "清洁燃料、水蒸气重整制合成气 (CO+H2)。"
+    },
+    {
+      "id": "n2",
+      "nameZh": "氮气",
+      "nameEn": "Nitrogen",
+      "aliases": [
+        "N2",
+        "液氮"
+      ],
+      "cas": "7727-37-9",
+      "category": "无机酸碱与基础原料",
+      "formula": "N2",
+      "mw": 28.01,
+      "smiles": "N#N",
+      "mpC": "-210.0 °C",
+      "bpC": "-195.8 °C",
+      "density": "气体/液氮",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "密闭空间窒息风险",
+        "液氮冻伤"
+      ],
+      "safetyTips": "密闭房间液氮泄漏可致缺氧窒息；液氮冷阱严禁冷凝液氧（防爆炸）。",
+      "typicalUses": "Schlenk 无水无氧保护气、液氮低温冷阱、Haber–Bosch 合成氨原料。"
+    },
+    {
+      "id": "o2",
+      "nameZh": "氧气",
+      "nameEn": "Oxygen",
+      "aliases": [
+        "O2"
+      ],
+      "cas": "7782-44-7",
+      "category": "无机酸碱与基础原料",
+      "formula": "O2",
+      "mw": 32,
+      "smiles": "O=O",
+      "mpC": "-218.8 °C",
+      "bpC": "-183.0 °C",
+      "density": "气体",
+      "solubility": "微溶于水",
+      "ghsHazards": [
+        "强助燃氧化剂"
+      ],
+      "safetyTips": "顺磁性三线态双自由基（MO 理论经典胜利！）；严禁氧气钢瓶阀沾油脂。",
+      "typicalUses": "绿色需氧氧化催化（Pd/Cu/TEMPO）、燃烧与呼吸作用。"
+    },
+    {
+      "id": "na2co3",
+      "nameZh": "碳酸钠",
+      "nameEn": "Sodium carbonate",
+      "aliases": [
+        "Na2CO3",
+        "纯碱",
+        "苏打"
+      ],
+      "cas": "497-19-8",
+      "category": "无机酸碱与基础原料",
+      "formula": "CO3Na2",
+      "mw": 105.99,
+      "smiles": "O=C([O-])[O-].[Na+].[Na+]",
+      "mpC": "851 °C",
+      "bpC": "1600 °C",
+      "density": "2.54 g/cm³",
+      "pka": "10.33",
+      "solubility": "易溶于水",
+      "ghsHazards": [
+        "眼刺激"
+      ],
+      "safetyTips": "强碱弱酸盐，水溶液碱性较强。",
+      "typicalUses": "酸碱滴定标定盐酸基准物、Suzuki 偶联常用水相碱。"
+    },
+    {
+      "id": "ca_co3",
+      "nameZh": "碳酸钙",
+      "nameEn": "Calcium carbonate",
+      "aliases": [
+        "CaCO3",
+        "石灰石"
+      ],
+      "cas": "471-34-1",
+      "category": "无机酸碱与基础原料",
+      "formula": "CO3Ca",
+      "mw": 100.09,
+      "smiles": "O=C([O-])[O-].[Ca+2]",
+      "mpC": "825 °C (分解)",
+      "bpC": "—",
+      "density": "2.71 g/cm³",
+      "solubility": "不溶于水，溶于酸",
+      "ghsHazards": [
+        "安全"
+      ],
+      "safetyTips": "安全无机矿盐。",
+      "typicalUses": "Lindlar 催化剂载体 (Pd/CaCO3/Pb)、中性除酸剂。"
+    },
+    {
+      "id": "fe_so4",
+      "nameZh": "硫酸亚铁",
+      "nameEn": "Iron(II) sulfate",
+      "aliases": [
+        "FeSO4",
+        "绿矾"
+      ],
+      "cas": "7720-78-7",
+      "category": "无机酸碱与基础原料",
+      "formula": "O4FeS",
+      "mw": 151.91,
+      "smiles": "O=S(=O)([O-])[O-].[Fe+2]",
+      "mpC": "64 °C (七水)",
+      "bpC": "—",
+      "density": "1.898 g/cm³",
+      "solubility": "易溶于水（浅绿色）",
+      "ghsHazards": [
+        "急性毒性",
+        "刺激性"
+      ],
+      "safetyTips": "空气中易氧化为黄褐色三价铁。",
+      "typicalUses": "Fenton 试剂（Fe2+/H2O2 产羟基自由基 ·OH）、d6 高自旋八面体配合物模型。"
+    },
+    {
+      "id": "kscn",
+      "nameZh": "硫氰酸钾",
+      "nameEn": "Potassium thiocyanate",
+      "aliases": [
+        "KSCN"
+      ],
+      "cas": "333-20-0",
+      "category": "无机酸碱与基础原料",
+      "formula": "CNKS",
+      "mw": 97.18,
+      "smiles": "[K+].[S-]C#N",
+      "mpC": "173 °C",
+      "bpC": "500 °C (分解)",
+      "density": "1.886 g/cm³",
+      "solubility": "极易溶于水（强烈吸热）、丙酮",
+      "ghsHazards": [
+        "急性毒性",
+        "遇酸放毒气"
+      ],
+      "safetyTips": "与 Fe3+ 瞬间生成血红色 [Fe(SCN)]2+ 络合物。",
+      "typicalUses": "三价铁高灵敏检验、两可亲核试剂（S/N 双位点）。"
+    },
+    {
+      "id": "h2o2_urea",
+      "nameZh": "过氧化尿素 (UHP)",
+      "nameEn": "Urea hydrogen peroxide (UHP)",
+      "aliases": [
+        "UHP"
+      ],
+      "cas": "124-43-6",
+      "category": "无机酸碱与基础原料",
+      "formula": "CH6N2O3",
+      "mw": 94.07,
+      "smiles": "NC(N)=O.OO",
+      "mpC": "85 °C (分解)",
+      "bpC": "—",
+      "density": "固体",
+      "solubility": "溶于水、甲醇、DMF",
+      "ghsHazards": [
+        "氧化性",
+        "腐蚀性"
+      ],
+      "safetyTips": "无水固体 H2O2 替代品，比高浓液态 H2O2 安全得多。",
+      "typicalUses": "无水条件环氧化、Baeyer–Villiger 氧化与 N-氧化。"
+    }
+  ]
+}

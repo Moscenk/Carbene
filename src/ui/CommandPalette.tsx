@@ -126,7 +126,7 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'inspector-build',
         category: '分子检查器',
-        label: '打开 48 常用模板库与多肽 / DNA / RNA 序列构建器',
+        label: '打开 170+ 结构模板库与多肽 / DNA / RNA 序列构建器',
         keywords: 'template peptide dna rna biopolymer 模板 多肽 核酸 大分子',
         run: () => setInspectorTab('build'),
       },

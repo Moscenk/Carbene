@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "0.2.1",
   "source": "Carbene Extended Organic/Organometallic/Pericyclic Reaction KB (PMechDB / ORD / Clayden)",
   "entries": [
     {
@@ -3431,6 +3431,844 @@
           "title": "1,4-共轭加成烯酮并释放 NHC",
           "arrowSummary": "直接得 1,4-二酮",
           "detail": "无缝衔接杂环合成。"
+        }
+      ]
+    },
+    {
+      "id": "naphthalene_hydrocracking",
+      "nameZh": "稠环芳烃加氢裂解 (萘 → 四氢萘 → BTX)",
+      "nameEn": "Polycyclic Aromatic Hydrocracking (Naphthalene to BTX)",
+      "category": "氧化还原 (Redox)",
+      "smirks": "c1ccc2ccccc2c1 + H2 >> C1CCCc2ccccc21 >> CCCCc1ccccc1 >> c1ccccc1",
+      "sourceRef": "Industrial Catalysis · Petrochem",
+      "typicalReagents": "H₂ (5–8 MPa), Ni-Mo/Al₂O₃ 或 Pt/USY 分子筛 (350–450 °C)",
+      "reagentPattern": "加氢裂解|hydrocrack|ni-?mo|usy|四氢萘|btx|双功能催化",
+      "typicalDeltaHKj": 112,
+      "typicalDeltaSJ": -78,
+      "conditionsNote": "金属-酸双功能催化：金属位负责芳环加氢与氢解，分子筛 B 酸位负责环烷环开环与 β-断裂",
+      "selectivity": "先加氢生成四氢萘（热力学可逆），再选择性开环得正丁基苯并脱烷基制高附加值 BTX",
+      "steps": [
+        {
+          "title": "金属位芳环部分加氢",
+          "arrowSummary": "萘 + 2H₂ → 四氢萘",
+          "detail": "Ni-MoS₂ 或 Pt 金属位活化 H₂，选择性饱和一侧苯环生成四氢萘。"
+        },
+        {
+          "title": "分子筛酸性位开环与 β-断裂",
+          "arrowSummary": "四氢萘 → 丁基苯 → 苯 + C₄ 烷烃",
+          "detail": "质子化开环生成烷基苯，继而发生酸催化脱烷基或氢解得到苯/甲苯/二甲苯。"
+        }
+      ]
+    },
+    {
+      "id": "catalytic_reforming",
+      "nameZh": "烷烃催化重整芳构化",
+      "nameEn": "Catalytic Reforming / Dehydrocyclization",
+      "category": "氧化还原 (Redox)",
+      "smirks": "CCCCCC >> c1ccccc1 + 4 H2",
+      "sourceRef": "Industrial Catalysis",
+      "typicalReagents": "Pt-Re/Al₂O₃-Cl (480–520 °C, H₂ 抑制积炭)",
+      "reagentPattern": "催化重整|reforming|芳构化|pt-re|脱氢环化",
+      "typicalDeltaHKj": 135,
+      "typicalDeltaSJ": 45,
+      "conditionsNote": "强吸热反应，高温低压有利脱氢芳构化，工业生产 BTX 与高辛烷值汽油核心工艺",
+      "selectivity": "C6–C8 直链烷烃经环化脱氢高选择性转化为苯、甲苯、二甲苯",
+      "steps": [
+        {
+          "title": "脱氢环化生成环烷烃",
+          "arrowSummary": "C₆H₁₄ → 环己烷 + H₂",
+          "detail": "金属-酸双功能位促使直链烷烃脱氢闭环。"
+        },
+        {
+          "title": "快速脱氢芳构化",
+          "arrowSummary": "环己烷 → 苯 + 3H₂",
+          "detail": "Pt 金属位迅速脱去 3 分子 H₂ 形成热力学稳定的 6π 芳环。"
+        }
+      ]
+    },
+    {
+      "id": "hydroformylation_oxo",
+      "nameZh": "烯烃氢甲酰化 (Oxo 羰基合成)",
+      "nameEn": "Hydroformylation (Oxo Process)",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "R-CH=CH2 + CO + H2 >> R-CH2-CH2-CHO",
+      "sourceRef": "Industrial Catalysis · Organometallics",
+      "typicalReagents": "HRh(CO)(PPh₃)₃ 或 Co₂(CO)₈, CO/H₂ 合成气",
+      "reagentPattern": "氢甲酰化|hydroformyl|oxo|rh.*co.*h2|合成气",
+      "typicalDeltaHKj": 72,
+      "typicalDeltaSJ": -115,
+      "conditionsNote": "100% 原子经济性工业大宗反应，大位阻双膦配体（如 BIPHEPHOS）可使直链/支链比 > 99:1",
+      "selectivity": "Rh/大位阻膦催化优先生成直链正构醛 (n-aldehyde)",
+      "steps": [
+        {
+          "title": "Rh–H 迁移插入与 CO 插入",
+          "arrowSummary": "C=C → Rh–CH₂CH₂R → Rh–C(=O)CH₂CH₂R",
+          "detail": "烯烃顺式氢金属化后发生 CO 迁移插入生成酰基铑中间体。"
+        },
+        {
+          "title": "H₂ 氧化加成与还原消除",
+          "arrowSummary": "释放醛并再生 HRh 催化剂",
+          "detail": "无任何副产物生成。"
+        }
+      ]
+    },
+    {
+      "id": "photoredox_metallaphotoredox_cn",
+      "nameZh": "光/镍协同催化芳基卤化碳-氮/碳-碳偶联",
+      "nameEn": "Metallaphotoredox Ni/Ir Cross-Coupling",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "Ar-Br + R-COOH >> Ar-R + CO2",
+      "sourceRef": "MacMillan · Science / Nature",
+      "typicalReagents": "Ir[dF(CF₃)ppy]₂(dtbbpy)PF₆, NiCl₂·glyme, 蓝光 LED (450 nm)",
+      "reagentPattern": "光催化|photoredox|ir\\(|ru\\(bpy|蓝光|led|脱羧偶联",
+      "typicalDeltaHKj": 54,
+      "typicalDeltaSJ": -70,
+      "conditionsNote": "可见光激发 Ir/Ru 光敏剂执行单电子转移 (SET)，羧酸脱羧生成烷基自由基被 Ni(II) 捕获实现 sp²–sp³ 偶联",
+      "selectivity": "室温极温和条件，耐受游离羟基、杂环与复杂药物官能团",
+      "steps": [
+        {
+          "title": "光敏剂单电子氧化脱羧",
+          "arrowSummary": "RCOO⁻ —(SET)→ R· + CO₂",
+          "detail": "激发态 *Ir(III) 氧化羧酸根产生自由基 R·。"
+        },
+        {
+          "title": "镍催化自由基捕获与还原消除",
+          "arrowSummary": "Ar–Ni(II)–Br + R· → Ar–Ni(III)(R)Br → Ar–R",
+          "detail": "从高价 Ni(III) 快速还原消除构筑 C(sp²)–C(sp³) 键。"
+        }
+      ]
+    },
+    {
+      "id": "minisci_reaction",
+      "nameZh": "Minisci 缺电子杂环自由基烷基化",
+      "nameEn": "Minisci Radical Alkylation of Heteroarenes",
+      "category": "芳环取代 (SEAr)",
+      "smirks": "c1ccncc1 + R· >> c1cc(R)ncc1",
+      "sourceRef": "PMechDB · MedChem",
+      "typicalReagents": "AgNO₃ / (NH₄)₂S₂O₈ 或光催化，RCOOH / RSO₂Na，酸性条件 (TFA)",
+      "reagentPattern": "minisci|米尼斯基|过硫酸铵.*银|杂环自由基",
+      "typicalDeltaHKj": 58,
+      "typicalDeltaSJ": -76,
+      "conditionsNote": "酸性条件下吡啶/喹啉质子化变得极度缺电子，亲核性烷基自由基专一进攻 C2/C4 位",
+      "selectivity": "药物后期官能团化 (LSF) 黄金手段，直接对含氮杂环引入甲基/环丙基/三氟甲基",
+      "steps": [
+        {
+          "title": "亲核自由基进攻质子化杂环",
+          "arrowSummary": "R· → C2(吡啶鎓)",
+          "detail": "极性匹配加速加成生成自由基阳离子中间体。"
+        },
+        {
+          "title": "单电子氧化与去质子芳构化",
+          "arrowSummary": "恢复 6π 杂芳环",
+          "detail": "氧化剂夺去电子并脱质子完成取代。"
+        }
+      ]
+    },
+    {
+      "id": "ir_ch_borylation",
+      "nameZh": "铱催化位阻主导芳环 C–H 硼化",
+      "nameEn": "Ir-Catalyzed Sterically Controlled C–H Borylation",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "Ar-H + B2pin2 >> Ar-Bpin",
+      "sourceRef": "Hartwig · Ishiyama–Miyaura",
+      "typicalReagents": "[Ir(OMe)(cod)]₂, dtbpy, B₂pin₂ (THF/己烷, 60–80 °C)",
+      "reagentPattern": "ir.*b2pin2|dtbpy|c-h硼化|ishiyama|miyaura.*b2pin2",
+      "typicalDeltaHKj": 74,
+      "typicalDeltaSJ": -88,
+      "conditionsNote": "几乎完全由空间位阻控制区域选择性，无需导向基即可把芳环间位/最空旷 C–H 直接转为 Bpin",
+      "selectivity": "1,3-二取代苯专一在 5-位（唯一无邻位位阻位点）硼化，完美互补经典 SEAr 电子效应定位",
+      "steps": [
+        {
+          "title": "Ir(III) 三硼基配合物活化 C–H",
+          "arrowSummary": "(dtbpy)Ir(Bpin)₃ + Ar–H → Ir(V)(H)(Ar)(Bpin)₃",
+          "detail": "选择性氧化加成至位阻最小的 C–H 键。"
+        },
+        {
+          "title": "还原消除释放 Ar–Bpin",
+          "arrowSummary": "生成芳基硼酸酯并释放 HBpin",
+          "detail": "产物可直接衔接 Suzuki 偶联或氧化为酚。"
+        }
+      ]
+    },
+    {
+      "id": "catellani_reaction",
+      "nameZh": "Catellani 降冰片烯接力邻位/ipso 双官能团化",
+      "nameEn": "Catellani Reaction",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "Ar-I + R-X + Nu >> o-R-Ar-Nu",
+      "sourceRef": "ORD · Organometallics",
+      "typicalReagents": "Pd(OAc)₂, 降冰片烯 (NBE), 亲电试剂 R-X, 终止试剂",
+      "reagentPattern": "catellani|降冰片烯.*pd|nbe.*pd",
+      "typicalDeltaHKj": 82,
+      "typicalDeltaSJ": -96,
+      "conditionsNote": "降冰片烯充当瞬态助催化剂，经五元钯环接力一步完成芳环邻位与 ipso 位双重构筑",
+      "selectivity": "高区域选择性邻位修饰 + ipso 偶联，一步替代 3–4 步传统合成",
+      "steps": [
+        {
+          "title": "Pd 氧化加成与降冰片烯迁移插入",
+          "arrowSummary": "Ar–Pd–I + NBE → 邻位 C–H 活化五元钯环",
+          "detail": "由于顺式 β-H 不存在，迫使发生邻位 C–H 活化。"
+        },
+        {
+          "title": "邻位偶联、β-碳消除脱 NBE 与 ipso 终止",
+          "arrowSummary": "再生降冰片烯并输出双取代芳烃",
+          "detail": "高度优雅的级联金属有机循环。"
+        }
+      ]
+    },
+    {
+      "id": "hiyama_coupling",
+      "nameZh": "Hiyama 有机硅交叉偶联",
+      "nameEn": "Hiyama Cross-Coupling",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "Ar-X + R-SiR'3 >> Ar-R",
+      "sourceRef": "ORD · Green Chem",
+      "typicalReagents": "Pd 催化剂, TBAF / KF / NaOH 活化剂 (THF)",
+      "reagentPattern": "hiyama|桧山|tbaf.*si|有机硅偶联",
+      "typicalDeltaHKj": 74,
+      "typicalDeltaSJ": -86,
+      "conditionsNote": "无毒、稳定且易处理的有机硅替代有机锡，需氟离子 (F⁻) 生成五配位硅酸盐活化 C–Si 键",
+      "selectivity": "高立体保持，绿色低毒",
+      "steps": [
+        {
+          "title": "F⁻ 活化生成五配位硅酸盐",
+          "arrowSummary": "R–SiR'₃ + F⁻ → [R–Si(F)R'₃]⁻",
+          "detail": "极大极化 C–Si 键实现向 Pd(II) 转金属化。"
+        },
+        {
+          "title": "转金属化与还原消除",
+          "arrowSummary": "Ar–Pd–R → Ar–R",
+          "detail": "释放无毒氟硅副产物。"
+        }
+      ]
+    },
+    {
+      "id": "cuaac_click",
+      "nameZh": "CuAAC 铜催化叠氮-端炔点击化学",
+      "nameEn": "Copper-Catalyzed Azide–Alkyne Cycloaddition (CuAAC)",
+      "category": "周环反应 (Pericyclic)",
+      "smirks": "R-N3 + R'-C#CH >> 1,4-disubstituted 1,2,3-triazole",
+      "sourceRef": "Nobel 2022 · Sharpless–Meldal",
+      "typicalReagents": "CuSO₄·5H₂O, 抗坏血酸钠 (NaAsc), 水/t-BuOH 或 CuI/DIPEA",
+      "reagentPattern": "cuaac|click|点击化学|cuso4.*抗坏血酸|叠氮.*炔",
+      "typicalDeltaHKj": 52,
+      "typicalDeltaSJ": -85,
+      "conditionsNote": "室温水相高效定量完成，耐受几乎全部生物与有机官能团，是化学生物学与材料科学黄金连接工具",
+      "selectivity": "100% 区域专一生成 1,4-二取代 1,2,3-三唑（热 Huisgen 则得 1,4/1,5 混合物）",
+      "steps": [
+        {
+          "title": "双核 Cu(I) 炔化物形成与叠氮配位",
+          "arrowSummary": "R'C≡CCu + RN₃ → 六元含铜环中间体",
+          "detail": "双铜协同机理大幅降低环加成能垒。"
+        },
+        {
+          "title": "缩环质子化释放 1,4-三唑",
+          "arrowSummary": "专一生成 1,4-二取代 1,2,3-三唑",
+          "detail": "定量近 100% 收率。"
+        }
+      ]
+    },
+    {
+      "id": "spaac_bioorthogonal",
+      "nameZh": "SPAAC 无铜环张力促进生物正交点击反应",
+      "nameEn": "Strain-Promoted Azide–Alkyne Cycloaddition (SPAAC)",
+      "category": "周环反应 (Pericyclic)",
+      "smirks": "R-N3 + DBCO/BCN >> Triazole conjugate",
+      "sourceRef": "Nobel 2022 · Bertozzi",
+      "typicalReagents": "DBCO / BCN 环辛炔探针 (生理缓冲液 PBS, 37 °C, 无铜)",
+      "reagentPattern": "spaac|dbco|bcn|生物正交|环辛炔",
+      "typicalDeltaHKj": 56,
+      "typicalDeltaSJ": -95,
+      "conditionsNote": "利用环辛炔（C≡C 弯曲至 ~160°）高达 ~75 kJ/mol 的环张力驱动室温无金属生物正交偶联",
+      "selectivity": "完全避免 Cu(I) 细胞毒性，可直接用于活细胞与活体糖链/蛋白实时荧光成像",
+      "steps": [
+        {
+          "title": "张力驱动协同 [3+2] 偶极环加成",
+          "arrowSummary": "叠氮 + 环辛炔 → 稳定三唑偶联体",
+          "detail": "一步协同、无副产物、生理条件完全正交。"
+        }
+      ]
+    },
+    {
+      "id": "iedda_tetrazine",
+      "nameZh": "IEDDA 四嗪-反式环辛烯超快生物正交反应",
+      "nameEn": "Inverse Electron-Demand Diels–Alder (Tetrazine–TCO)",
+      "category": "周环反应 (Pericyclic)",
+      "smirks": "Tetrazine + trans-Cyclooctene >> Dihydropyridazine + N2",
+      "sourceRef": "Bioorthogonal Chem · Fox",
+      "typicalReagents": "四嗪探针 + 反式环辛烯 (TCO) (水相/活体, 秒级完成)",
+      "reagentPattern": "iedda|四嗪|tetrazine|tco|反式环辛烯",
+      "typicalDeltaHKj": 42,
+      "typicalDeltaSJ": -90,
+      "conditionsNote": "速率常数高达 10⁴–10⁶ M⁻¹s⁻¹（比 SPAAC 快一百万倍！），是目前最快生物正交反应",
+      "selectivity": "逆电子需求 [4+2] 后立即不可逆释放 N₂ 锁定产物",
+      "steps": [
+        {
+          "title": "逆电子需求 [4+2] 环加成",
+          "arrowSummary": "TCO (HOMO) → 四嗪 (LUMO)",
+          "detail": "环张力与能级匹配导致极低活化能。"
+        },
+        {
+          "title": "逆 Diels–Alder 释放 N₂",
+          "arrowSummary": "不可逆脱氮生成二氢哒嗪",
+          "detail": "迅速定量完成。"
+        }
+      ]
+    },
+    {
+      "id": "sharpless_ad",
+      "nameZh": "Sharpless 不对称双羟化 (AD-mix)",
+      "nameEn": "Sharpless Asymmetric Dihydroxylation",
+      "category": "氧化还原 (Redox)",
+      "smirks": "C=C >> Enantioenriched syn-1,2-Diol",
+      "sourceRef": "Nobel 2001 · Clayden Ch.41",
+      "typicalReagents": "AD-mix-α 或 AD-mix-β (K₂OsO₄, (DHQ)₂PHAL/(DHQD)₂PHAL, K₃Fe(CN)₆, K₂CO₃), t-BuOH/H₂O",
+      "reagentPattern": "ad-?mix|sharpless.*双羟|dhq|dhqd|不对称双羟",
+      "typicalDeltaHKj": 56,
+      "typicalDeltaSJ": -98,
+      "conditionsNote": "无需烯丙基导向基即可对非官能化烯烃实现极高对映选择性顺式双羟化",
+      "selectivity": "AD-mix-α 从烯烃 α（底）面进攻，AD-mix-β 从 β（顶）面进攻，通常 >95% ee",
+      "steps": [
+        {
+          "title": "手性金鸡纳配体口袋内 [3+2] 顺式环加成",
+          "arrowSummary": "OsO₄ + C=C → 环状锇酸酯",
+          "detail": "配体加速催化 (LAC) 确保仅在手性口袋内反应。"
+        },
+        {
+          "title": "水相水解与铁氰化钾再氧化",
+          "arrowSummary": "释放手性邻二醇并再生 Os(VIII)",
+          "detail": "可加 MeSO₂NH₂ 加速多取代烯烃水解。"
+        }
+      ]
+    },
+    {
+      "id": "evans_aldol",
+      "nameZh": "Evans 手性恶唑烷酮不对称 syn-羟醛缩合",
+      "nameEn": "Evans Asymmetric Aldol Reaction",
+      "category": "羰基/酰基 (Carbonyl & Acyl)",
+      "smirks": "R-CH2-C(=O)-Xc + R'-CHO >> syn-β-Hydroxy Imide",
+      "sourceRef": "Clayden Ch.41",
+      "typicalReagents": "Bu₂BOTf, DIPEA (DCM, -78 °C → 0 °C)",
+      "reagentPattern": "evans|恶唑烷酮|bu2botf|不对称羟醛",
+      "typicalDeltaHKj": 54,
+      "typicalDeltaSJ": -105,
+      "conditionsNote": "通过 Bu₂BOTf/DIPEA 专一生成 (Z)-硼烯醇，经紧凑 Zimmerman–Traxler 六元椅式过渡态实现超高 dr 与 ee",
+      "selectivity": "Evans syn 选择性通常 >99:1 dr，手性辅基随后可用 LiOH/H₂O₂ 温和回收",
+      "steps": [
+        {
+          "title": "形成 (Z)-硼烯醇化物",
+          "arrowSummary": "Bu₂BOTf + DIPEA 专一烯醇化",
+          "detail": "B–O 键短而紧凑，放大空间立体识别。"
+        },
+        {
+          "title": "六元椅式过渡态加成醛",
+          "arrowSummary": "偶极反平行排列锁定手性面",
+          "detail": "高选择性得 syn-羟醛产物。"
+        }
+      ]
+    },
+    {
+      "id": "pechmann_coumarin",
+      "nameZh": "Pechmann 酚与 β-酮酯缩合制香豆素",
+      "nameEn": "Pechmann Condensation",
+      "category": "芳环取代 (SEAr)",
+      "smirks": "Ar-OH + R-C(=O)-CH2-COOR' >> Coumarin",
+      "sourceRef": "Clayden Ch.30",
+      "typicalReagents": "间苯二酚等富电子酚, 乙酰乙酸乙酯, 浓 H₂SO₄ / TFA / 甲磺酸",
+      "reagentPattern": "pechmann|佩希曼|香豆素合成",
+      "typicalDeltaHKj": 68,
+      "typicalDeltaSJ": -84,
+      "conditionsNote": "制备荧光香豆素染料最简捷的工业与教学方法（间苯二酚效果最佳）",
+      "selectivity": "给电子基团活化间苯二酚在室温至微热即可定量成环",
+      "steps": [
+        {
+          "title": "酯交换与亲电芳环进攻酮羰基",
+          "arrowSummary": "酚邻位进攻质子化酮基",
+          "detail": "构建内酯并环骨架。"
+        },
+        {
+          "title": "脱水生成共轭香豆素环",
+          "arrowSummary": "释放 H₂O 与 EtOH",
+          "detail": "产物具强烈蓝色荧光。"
+        }
+      ]
+    },
+    {
+      "id": "biginelli_mcr",
+      "nameZh": "Biginelli 三组分二氢嘧啶酮合成",
+      "nameEn": "Biginelli Multicomponent Reaction",
+      "category": "羰基/酰基 (Carbonyl & Acyl)",
+      "smirks": "Ar-CHO + β-Ketoester + Urea >> Dihydropyrimidinone",
+      "sourceRef": "MCR · Organic Synthesis",
+      "typicalReagents": "醛, 乙酰乙酸乙酯, 尿素, 催化量 HCl / FeCl₃ / Yb(OTf)₃ (EtOH, Δ)",
+      "reagentPattern": "biginelli|比吉内利|尿素.*乙酰乙酸|二氢嘧啶酮",
+      "typicalDeltaHKj": 72,
+      "typicalDeltaSJ": -98,
+      "conditionsNote": "经典三组分一锅法 (MCR)，无需中间体分离直接构建钙通道调控药效团",
+      "selectivity": "反应温和、耐受水相、操作极简",
+      "steps": [
+        {
+          "title": "醛与尿素生成酰基亚胺中间体",
+          "arrowSummary": "Ar–CHO + H₂NCONH₂ → 酰基亚胺",
+          "detail": "酸催化决速步。"
+        },
+        {
+          "title": "β-酮酯亲核进攻与分子内环合脱水",
+          "arrowSummary": "闭合六元二氢嘧啶酮环",
+          "detail": "一步成型。"
+        }
+      ]
+    },
+    {
+      "id": "julia_kocienski",
+      "nameZh": "Julia–Kocienski 杂芳砜一步 (E)-烯化",
+      "nameEn": "Julia–Kocienski Olefination",
+      "category": "羰基/酰基 (Carbonyl & Acyl)",
+      "smirks": "R-CH2-SO2-PT + R'-CHO >> (E)-R-CH=CH-R'",
+      "sourceRef": "Clayden Ch.31 · Total Synthesis",
+      "typicalReagents": "KHMDS / LiHMDS, 1-苯基-1H-四唑-5-基砜 (PT-砜), DME/THF (-78 °C)",
+      "reagentPattern": "julia|kocienski|朱利亚|四唑砜|pt-?砜",
+      "typicalDeltaHKj": 60,
+      "typicalDeltaSJ": -88,
+      "conditionsNote": "相比传统两步 Julia 反应无需钠汞齐还原，一锅经 Smiles 重排与脱 SO₂ 高选择性构建 (E)-双键",
+      "selectivity": "KHMDS/DME 条件对直链醛通常可得 >95:5 (E)/(Z) 选择性",
+      "steps": [
+        {
+          "title": "砜负离子加成醛并发生 Smiles 杂环迁移",
+          "arrowSummary": "O⁻ 进攻四唑环迁移至氧原子",
+          "detail": "形成不稳定的亚磺酸根中间体。"
+        },
+        {
+          "title": "协同脱除 SO₂ 与杂芳醇盐",
+          "arrowSummary": "高选择性释放 (E)-烯烃",
+          "detail": "全合成拼接大片段主力手段。"
+        }
+      ]
+    },
+    {
+      "id": "tebbe_olefination",
+      "nameZh": "Tebbe / Petasis 钛卡宾酯亚甲基化",
+      "nameEn": "Tebbe / Petasis Olefination",
+      "category": "羰基/酰基 (Carbonyl & Acyl)",
+      "smirks": "R-C(=O)-OR' >> R-C(=CH2)-OR'",
+      "sourceRef": "Clayden Ch.31",
+      "typicalReagents": "Tebbe 试剂 Cp₂Ti(μ-CH₂)(μ-Cl)AlMe₂ 或 Petasis 试剂 Cp₂TiMe₂ (THF/甲苯)",
+      "reagentPattern": "tebbe|petasis|钛卡宾|cp2time2",
+      "typicalDeltaHKj": 62,
+      "typicalDeltaSJ": -85,
+      "conditionsNote": "能直接把 Wittig 搞不定的**酯、内酯和酰胺**亚甲基化为烯醇醚/烯胺，且非碱性不引起手性 α-位消旋！",
+      "selectivity": "对易消旋手性酮与酯表现极佳",
+      "steps": [
+        {
+          "title": "生成高亲氧钛亚甲基 [Cp₂Ti=CH₂] 并与 C=O [2+2] 环加成",
+          "arrowSummary": "形成四元氧钛环丁烷",
+          "detail": "极强 Ti–O 亲和力驱动。"
+        },
+        {
+          "title": "逆 [2+2] 释放烯烃与 [Cp₂Ti=O]",
+          "arrowSummary": "高产率得端烯或烯醇醚",
+          "detail": "条件温和无消旋。"
+        }
+      ]
+    },
+    {
+      "id": "takai_olefination",
+      "nameZh": "Takai 铬介导醛制备 (E)-乙烯基碘",
+      "nameEn": "Takai Olefination",
+      "category": "羰基/酰基 (Carbonyl & Acyl)",
+      "smirks": "R-CHO + CHI3 + CrCl2 >> (E)-R-CH=CH-I",
+      "sourceRef": "Total Synthesis · ORD",
+      "typicalReagents": "CrCl₂ (6 eq), CHI₃ (2 eq) (THF, 0 °C → rt)",
+      "reagentPattern": "takai|高井|crcl2.*chi3|碘仿.*铬",
+      "typicalDeltaHKj": 62,
+      "typicalDeltaSJ": -90,
+      "conditionsNote": "温和将醛直接延长一碳并高立体专一转化为 (E)-烯基碘（完美对接后续 Suzuki/Stille/NHK 偶联）",
+      "selectivity": "(E)/(Z) 选择性常 >95:5",
+      "steps": [
+        {
+          "title": "CrCl₂ 还原碘仿生成偕二铬试剂",
+          "arrowSummary": "CHI₃ + 4CrCl₂ → I–CH(CrCl₂)₂",
+          "detail": "双金属卡宾等价体。"
+        },
+        {
+          "title": "加成醛并反式消除铬氧物种",
+          "arrowSummary": "高立体选择性生成 (E)-乙烯基碘",
+          "detail": "天然产物全合成常用。"
+        }
+      ]
+    },
+    {
+      "id": "nhk_coupling",
+      "nameZh": "Nozaki–Hiyama–Kishi (NHK) 铬/镍温和醛烯基化",
+      "nameEn": "Nozaki–Hiyama–Kishi (NHK) Reaction",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "R-CHO + R'-CH=CH-I >> R-CH(OH)-CH=CH-R'",
+      "sourceRef": "Total Synthesis · Kishi",
+      "typicalReagents": "CrCl₂, 催化量 NiCl₂ (0.5–1 mol%) (DMSO/DMF, 室温)",
+      "reagentPattern": "nhk|nozaki|hiyama.*kishi|crcl2.*nicl2",
+      "typicalDeltaHKj": 60,
+      "typicalDeltaSJ": -88,
+      "conditionsNote": "海葵毒素 (Palytoxin) 全合成功勋反应！极其温和的化学选择性：只进攻醛，完全忽略酮、酯、酰胺、环氧化物甚至游离羟基",
+      "selectivity": "对极复杂多官能团分子几乎 100% 化学选择性",
+      "steps": [
+        {
+          "title": "Ni(0) 氧化加成烯基碘并向 Cr(III) 转金属化",
+          "arrowSummary": "生成低碱性烯基铬(III) 试剂",
+          "detail": "避免强碱副反应。"
+        },
+        {
+          "title": "专一亲核加成醛基",
+          "arrowSummary": "得到烯丙醇产物",
+          "detail": "保持双键原始立体构型。"
+        }
+      ]
+    },
+    {
+      "id": "seyferth_gilbert_ohira",
+      "nameZh": "Ohira–Bestmann 温和一锅醛制端炔",
+      "nameEn": "Ohira–Bestmann Homologation",
+      "category": "消除 (Elimination)",
+      "smirks": "R-CHO + Bestmann Reagent >> R-C#CH",
+      "sourceRef": "Organic Synthesis",
+      "typicalReagents": "Ohira–Bestmann 试剂（α-重氮-β-氧代膦酸二甲酯）, K₂CO₃ (MeOH, 室温)",
+      "reagentPattern": "ohira|bestmann|seyferth-?gilbert|重氮膦酸",
+      "typicalDeltaHKj": 58,
+      "typicalDeltaSJ": -78,
+      "conditionsNote": "无需 -78 °C 与 n-BuLi，室温甲醇/碳酸钾一锅温和把醛转化为端炔，不消旋邻位手性中心！",
+      "selectivity": "现代合成取代 Corey–Fuchs 的首选温和路线",
+      "steps": [
+        {
+          "title": "甲醇解生成重氮甲基膦酸负离子并加成醛",
+          "arrowSummary": "HWE 式脱磷酸酯得重氮烯烃",
+          "detail": "室温平稳进行。"
+        },
+        {
+          "title": "脱 N₂ 与 1,2-H 迁移成端炔",
+          "arrowSummary": "R–CH=C=N₂ → R–C≡CH + N₂",
+          "detail": "经亚乙烯基卡宾瞬时重排。"
+        }
+      ]
+    },
+    {
+      "id": "mc_murry",
+      "nameZh": "McMurry 低价钛催化醛酮脱氧偶联制烯烃",
+      "nameEn": "McMurry Coupling",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "2 R2C=O >> R2C=CR2",
+      "sourceRef": "Clayden · Organometallics",
+      "typicalReagents": "TiCl₃ / TiCl₄ + Zn–Cu 偶或 LiAlH₄ (DME/THF, 回流)",
+      "reagentPattern": "mcmurry|麦克默里|ticl3.*zn|ticl4.*zn",
+      "typicalDeltaHKj": 82,
+      "typicalDeltaSJ": -72,
+      "conditionsNote": "极强脱氧偶联能力，甚至能构建极端空间位阻的四取代烯烃与张力大环烯烃（如紫杉醇环系）",
+      "selectivity": "低温可停在邻二醇（频哪醇偶联），加热回流彻底脱氧生成双键",
+      "steps": [
+        {
+          "title": "低价钛单电子还原羰基生成自由基偶联",
+          "arrowSummary": "2 R₂C=O → 钛氧频哪醇中间体",
+          "detail": "构建 C–C 单键。"
+        },
+        {
+          "title": "脱除 TiO₂ 形成 C=C 双键",
+          "arrowSummary": "极强 Ti=O 键驱动脱氧成烯",
+          "detail": "可构建超大位阻四取代烯。"
+        }
+      ]
+    },
+    {
+      "id": "henry_nitroaldol",
+      "nameZh": "Henry 硝基烷烃与醛酮硝基羟醛缩合",
+      "nameEn": "Henry (Nitroaldol) Reaction",
+      "category": "羰基/酰基 (Carbonyl & Acyl)",
+      "smirks": "R-CHO + R'-CH2NO2 >> R-CH(OH)-CH(NO2)-R'",
+      "sourceRef": "Clayden Ch.26",
+      "typicalReagents": "催化量弱碱 (Et₃N, DBU, KF, NaOH) 或 Cu(II)-手性配体 (不对称)",
+      "reagentPattern": "henry|亨利|硝基甲烷.*醛|nitroaldol",
+      "typicalDeltaHKj": 62,
+      "typicalDeltaSJ": -88,
+      "conditionsNote": "硝基烷烃 α-H 酸性强 (pKa ~10)，极温和弱碱即可缩合；产物 β-硝基醇可脱水制硝基烯或还原为 β-氨基醇",
+      "selectivity": "反应可逆，温和弱碱条件选择性优异",
+      "steps": [
+        {
+          "title": "碱脱硝基烷烃 α-质子成硝基负离子",
+          "arrowSummary": "MeNO₂ + B → ⁻CH₂NO₂",
+          "detail": "温和去质子。"
+        },
+        {
+          "title": "亲核加成醛羰基并质子化",
+          "arrowSummary": "得 β-硝基醇",
+          "detail": "可进一步脱水得共轭硝基烯烃。"
+        }
+      ]
+    },
+    {
+      "id": "ring_closing_metathesis",
+      "nameZh": "Grubbs 钌催化关环复分解 (RCM)",
+      "nameEn": "Ring-Closing Metathesis (RCM)",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "C=C-(CH2)n-C=C >> Cycloalkene + C=C",
+      "sourceRef": "Nobel 2005 · Grubbs–Schrock",
+      "typicalReagents": "Grubbs II / Hoveyda–Grubbs II 钌卡宾催化剂 (DCM/甲苯, 室温–80 °C)",
+      "reagentPattern": "rcm|grubbs|hoveyda|复分解|metathesis|钌卡宾",
+      "typicalDeltaHKj": 56,
+      "typicalDeltaSJ": 15,
+      "conditionsNote": "彻底革新中大环及天然产物合成！高稀释度下释放挥发性乙烯气体 (C₂H₄) 熵增驱动闭环",
+      "selectivity": "Grubbs II 催化剂空气耐受性好，兼容醇、酰胺、酯与多种杂环",
+      "steps": [
+        {
+          "title": "Chauvin [2+2] 环加成生成四元金属环丁烷",
+          "arrowSummary": "[Ru]=CHR + C=C → 四元钌环丁烷",
+          "detail": "先与一条端烯反应脱苯乙烯。"
+        },
+        {
+          "title": "分子内 [2+2] 与逆 [2+2] 释放乙烯闭环",
+          "arrowSummary": "生成环烯烃并逸出乙烯气体",
+          "detail": "熵增不可逆推动反应到底。"
+        }
+      ]
+    },
+    {
+      "id": "cross_metathesis",
+      "nameZh": "烯烃交叉复分解 (CM)",
+      "nameEn": "Olefin Cross-Metathesis (CM)",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "R1-CH=CH2 + R2-CH=CH2 >> (E)-R1-CH=CH-R2 + C=C",
+      "sourceRef": "Nobel 2005 · Grubbs",
+      "typicalReagents": "Grubbs II / Hoveyda–Grubbs II (DCM/DCE, 40 °C)",
+      "reagentPattern": "交叉复分解|cross.?metathesis|hoveyda-?grubbs",
+      "typicalDeltaHKj": 58,
+      "typicalDeltaSJ": 10,
+      "conditionsNote": "按 Grubbs 烯烃分类模型（I 类易自聚端烯 × II/III 类缺电子丙烯酸酯）可实现高选择性交叉偶联而不自聚",
+      "selectivity": "热力学主导高 (E)-反式双键选择性",
+      "steps": [
+        {
+          "title": "Chauvin 金属卡宾循环交换双键片段",
+          "arrowSummary": "两分子端烯交换脱去乙烯",
+          "detail": "温和构筑内烯。"
+        }
+      ]
+    },
+    {
+      "id": "koenigs_knorr_glycosylation",
+      "nameZh": "Koenigs–Knorr / 硫苷立体选择性糖苷化",
+      "nameEn": "Glycosylation (Koenigs–Knorr / Thioglycoside)",
+      "category": "取代 (Substitution)",
+      "smirks": "Glycosyl-Br/SR + R-OH >> 1,2-trans-Glycoside",
+      "sourceRef": "Carbohydrate Chem · Clayden",
+      "typicalReagents": "AgOTf / Ag₂CO₃ (溴代糖) 或 NIS/TfOH (硫苷), 4Å 分子筛 (DCM)",
+      "reagentPattern": "koenigs-?knorr|糖苷化|glycosyl|nis.*tfoh|agotf",
+      "typicalDeltaHKj": 64,
+      "typicalDeltaSJ": -88,
+      "conditionsNote": "C2 位若有酰基保护基（如 OAc/OBz），通过邻基参与形成环状二氧戊环鎓离子，100% 控制立体化学！",
+      "selectivity": "C2-OAc/OBz 邻基参与专一生成 1,2-反式糖苷（如 β-葡萄糖苷）",
+      "steps": [
+        {
+          "title": "离去基活化与 C2-酰基邻基参与",
+          "arrowSummary": "形成氧碳鎓 → 酰氧鎓五元桥环",
+          "detail": "完全遮挡同侧进攻面。"
+        },
+        {
+          "title": "糖受体醇从背面专一进攻异头碳",
+          "arrowSummary": "专一得 1,2-反式糖苷",
+          "detail": "寡糖与糖疫苗合成核心步骤。"
+        }
+      ]
+    },
+    {
+      "id": "atrp_polymerization",
+      "nameZh": "ATRP 原子转移自由基活性聚合",
+      "nameEn": "Atom Transfer Radical Polymerization (ATRP)",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "R-Br + n (CH2=CH-EWG) >> R-(CH2-CH(EWG))n-Br",
+      "sourceRef": "Matyjaszewski · Polymer Chem",
+      "typicalReagents": "CuBr / PMDETA 或 TPMA 配体, α-溴代酯引发剂 (苯乙烯/MMA/丙烯酸酯)",
+      "reagentPattern": "atrp|原子转移|活性自由基|cubr.*pmdeta|tpma",
+      "typicalDeltaHKj": 54,
+      "typicalDeltaSJ": -98,
+      "conditionsNote": "通过 Cu(I)/Cu(II) 可逆休眠-活化平衡将瞬时自由基浓度压至 10⁻⁸ M，抑制双基终止，实现超窄分子量分布 (PDI < 1.1)",
+      "selectivity": "可精准定制嵌段共聚物、星形与刷状高分子",
+      "steps": [
+        {
+          "title": "Cu(I) 夺取休眠链端溴生成增长自由基",
+          "arrowSummary": "P_n–Br + Cu(I) ⇌ P_n· + Cu(II)–Br",
+          "detail": "快速可逆平衡主导，绝大多数链处于休眠态。"
+        },
+        {
+          "title": "加成少量单体后立即休眠",
+          "arrowSummary": "所有高分子链同步匀速生长",
+          "detail": "链端保留 –Br 可直接再引发第二嵌段。"
+        }
+      ]
+    },
+    {
+      "id": "raft_polymerization",
+      "nameZh": "RAFT 可逆加成-断裂链转移活性聚合",
+      "nameEn": "RAFT Controlled Radical Polymerization",
+      "category": "偶联/重排 (Coupling & Rearrangement)",
+      "smirks": "R-S-C(=S)-Z + n Monomer >> R-(M)n-S-C(=S)-Z",
+      "sourceRef": "CSIRO · Polymer Chem",
+      "typicalReagents": "AIBN 引发剂, 链转移剂 CTA (二硫代酯/三硫代碳酸酯)",
+      "reagentPattern": "raft|链转移|三硫代碳酸酯|二硫代酯|aibn.*cta",
+      "typicalDeltaHKj": 56,
+      "typicalDeltaSJ": -92,
+      "conditionsNote": "无过渡金属残留（非常适合生物医用高分子与水相聚合），兼容酸性、碱性及几乎全部乙烯基单体",
+      "selectivity": "窄分散度 (Đ < 1.15) 且极易构筑多嵌段聚合物",
+      "steps": [
+        {
+          "title": "增长自由基加成到 CTA 的 C=S 双键",
+          "arrowSummary": "经对称中间体自由基快速可逆断裂",
+          "detail": "所有链均等分享生长机会。"
+        }
+      ]
+    },
+    {
+      "id": "barton_mccombie",
+      "nameZh": "Barton–McCombie 醇自由基脱氧还原",
+      "nameEn": "Barton–McCombie Deoxygenation",
+      "category": "氧化还原 (Redox)",
+      "smirks": "R-OH >> R-O-C(=S)-SMe >> R-H",
+      "sourceRef": "Clayden Ch.37 · Radical Chem",
+      "typicalReagents": "1) NaH, CS₂, MeI (成黄原酸酯)  2) Bu₃SnH 或 (Me₃Si)₃SiH, AIBN (甲苯, 80 °C)",
+      "reagentPattern": "barton-?mccombie|巴顿.*脱氧|黄原酸酯|bu3snh.*aibn|ttmss",
+      "typicalDeltaHKj": 64,
+      "typicalDeltaSJ": -60,
+      "conditionsNote": "将仲醇（特别是糖类或大位阻复杂天然产物羟基）温和自由基脱氧为 C–H，不引发碳正离子重排或消除！",
+      "selectivity": "现代常用低毒 (TMS)₃SiH 或 NHC–BH₃ 替代高毒 Bu₃SnH",
+      "steps": [
+        {
+          "title": "锡/硅自由基进攻黄原酸酯 C=S 硫原子",
+          "arrowSummary": "β-断裂释放 R· 与强 C=O 键羰基硫副产物",
+          "detail": "形成强 C=O 键驱动 C–O 键均裂。"
+        },
+        {
+          "title": "R· 攫取氢原子生成脱氧产物 R–H",
+          "arrowSummary": "链式自由基循环延续",
+          "detail": "耐受极端复杂多官能团结构。"
+        }
+      ]
+    },
+    {
+      "id": "krapcho_decarboxylation",
+      "nameZh": "Krapcho 中性盐介导 β-酮酯/丙二酸酯脱烷氧羰基",
+      "nameEn": "Krapcho Decarboxylation",
+      "category": "消除 (Elimination)",
+      "smirks": "EWG-CH(R)-COOMe + NaCl/DMSO/H2O >> EWG-CH2-R + CO2 + MeCl",
+      "sourceRef": "Organic Synthesis",
+      "typicalReagents": "NaCl / LiCl / NaCN, 湿 DMSO (140–160 °C)",
+      "reagentPattern": "krapcho|克拉普乔|nacl.*dmso|licl.*dmso.*脱羧",
+      "typicalDeltaHKj": 96,
+      "typicalDeltaSJ": 24,
+      "conditionsNote": "无需强酸强碱水解！在中性湿 DMSO 中一步将丙二酸二甲酯或 β-酮酯脱去一个酯基（特别适合酸碱敏感底物）",
+      "selectivity": "甲酯远快于乙酯（Cl⁻ 对甲基执行 SN2 亲核脱烷基）",
+      "steps": [
+        {
+          "title": "Cl⁻ 在极性非质子 DMSO 中 SN2 进攻甲酯甲基",
+          "arrowSummary": "释放 CH₃Cl 并生成羧酸根",
+          "detail": "绕开常规酸碱水解。"
+        },
+        {
+          "title": "热脱羧与湿 DMSO 质子化",
+          "arrowSummary": "放出 CO₂ 得单官能团产物",
+          "detail": "条件中性、操作极简。"
+        }
+      ]
+    },
+    {
+      "id": "strecker_amino_acid",
+      "nameZh": "Strecker 醛/胺/氰化物合成 α-氨基酸",
+      "nameEn": "Strecker Amino Acid Synthesis",
+      "category": "羰基/酰基 (Carbonyl & Acyl)",
+      "smirks": "R-CHO + NH3 + HCN >> R-CH(NH2)-CN >> R-CH(NH2)-COOH",
+      "sourceRef": "Clayden · Prebiotic Chem",
+      "typicalReagents": "1) NH₄Cl, NaCN (或 TMSCN + 手性催化剂)  2) H₃O⁺ 水解",
+      "reagentPattern": "strecker|斯特雷克|nh4cl.*nacn|tmscn.*亚胺",
+      "typicalDeltaHKj": 66,
+      "typicalDeltaSJ": -90,
+      "conditionsNote": "生命起源前化学与现代不对称合成非天然 α-氨基酸的核心反应",
+      "selectivity": "使用手性硫脲/胍催化 TMSCN 加成亚胺可得 >95% ee 手性 α-氨基腈",
+      "steps": [
+        {
+          "title": "醛与胺成亚胺，CN⁻ 亲核加成制 α-氨基腈",
+          "arrowSummary": "R–CH=NH + CN⁻ → R–CH(NH₂)–CN",
+          "detail": "构建核心碳骨架与氮源。"
+        },
+        {
+          "title": "酸性彻底水解腈基为羧基",
+          "arrowSummary": "–CN → –COOH",
+          "detail": "得到 α-氨基酸。"
+        }
+      ]
+    },
+    {
+      "id": "wurtz_fittig_reformatsky",
+      "nameZh": "Reformatsky 锌烯醇化物温和制备 β-羟基酯",
+      "nameEn": "Reformatsky Reaction",
+      "category": "羰基/酰基 (Carbonyl & Acyl)",
+      "smirks": "Br-CH2-COOR + Zn + R'-CHO >> R'-CH(OH)-CH2-COOR",
+      "sourceRef": "Clayden Ch.26",
+      "typicalReagents": "活化锌粉 (Zn), α-溴代酯, 醛/酮 (THF/Et₂O)",
+      "reagentPattern": "reformatsky|雷福尔马茨基|锌.*溴乙酸|α-溴代酯",
+      "typicalDeltaHKj": 62,
+      "typicalDeltaSJ": -86,
+      "conditionsNote": "锌烯醇化物碱性极低且温和，只选择性进攻醛/酮而不与自身酯基发生 Claisen 缩合（格氏试剂做不到！）",
+      "selectivity": "兼容分子内酯基、腈基与大位阻酮",
+      "steps": [
+        {
+          "title": "Zn 插入 C–Br 键形成碳-锌/氧-锌烯醇化物",
+          "arrowSummary": "BrCH₂COOR + Zn → BrZn–CH₂COOR",
+          "detail": "中性条件原位生成。"
+        },
+        {
+          "title": "六元环过渡态亲核加成醛/酮并水解",
+          "arrowSummary": "高产率得 β-羟基酯",
+          "detail": "无自身缩合副产物。"
+        }
+      ]
+    },
+    {
+      "id": "finkelstein_reaction",
+      "nameZh": "Finkelstein 丙酮沉淀驱动卤素交换 (Cl/Br → I)",
+      "nameEn": "Finkelstein Halide Exchange",
+      "category": "取代 (Substitution)",
+      "smirks": "R-Cl/Br + NaI (acetone) >> R-I + NaCl/NaBr↓",
+      "sourceRef": "Clayden Ch.15 · Le Chatelier",
+      "typicalReagents": "NaI (干丙酮, 回流)",
+      "reagentPattern": "finkelstein|芬克尔斯坦|nai.*丙酮|卤素交换",
+      "typicalDeltaHKj": 68,
+      "typicalDeltaSJ": -84,
+      "conditionsNote": "勒夏特列原理经典杰作：NaI 溶于丙酮，而副产物 NaCl/NaBr 几乎完全不溶于丙酮而析出白色沉淀，把可逆 SN2 反应 100% 拉向碘代烷！",
+      "selectivity": "伯卤代烃极快，仲卤代烃较慢且构型翻转",
+      "steps": [
+        {
+          "title": "I⁻ 在极性非质子丙酮中 SN2 取代 Cl⁻/Br⁻",
+          "arrowSummary": "NaCl/NaBr 沉淀析出不可逆驱动平衡",
+          "detail": "一步高收率制碘代烷。"
+        }
+      ]
+    },
+    {
+      "id": "pinner_reaction",
+      "nameZh": "Pinner 腈酸催化醇解制亚胺酯/原酸酯/脒",
+      "nameEn": "Pinner Reaction",
+      "category": "羰基/酰基 (Carbonyl & Acyl)",
+      "smirks": "R-C#N + R'OH + HCl >> R-C(=NH2+Cl-)OR' >> Ester / Amidine",
+      "sourceRef": "Organic Synthesis · Heterocycles",
+      "typicalReagents": "无水 HCl 气体, EtOH/MeOH (0 °C)，后 NH₃ (制脒) 或 H₂O (制酯)",
+      "reagentPattern": "pinner|平纳|亚胺酯|脒合成",
+      "typicalDeltaHKj": 70,
+      "typicalDeltaSJ": -84,
+      "conditionsNote": "制备药化重要碱性基团**脒 (Amidine)** 以及杂环（嘧啶/咪唑啉/恶唑啉）前体亚胺酯的标准方法",
+      "selectivity": "须严格无水，否则亚胺酯直接水解为羧酸酯",
+      "steps": [
+        {
+          "title": "质子化腈被醇亲核进攻生成 Pinner 亚胺酯盐酸盐",
+          "arrowSummary": "R–C≡NH⁺ + R'OH → R–C(=NH₂⁺)OR'",
+          "detail": "结晶性良好的中间体。"
+        },
+        {
+          "title": "氨解得脒 / 醇解得原酸酯 / 水解得酯",
+          "arrowSummary": "多向发散合成平台",
+          "detail": "广泛用于药化杂环构筑。"
         }
       ]
     }

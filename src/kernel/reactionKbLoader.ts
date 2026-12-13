@@ -37,6 +37,18 @@ let customEntries: ReactionKbEntry[] = [];
 let extendedLoaded = false;
 let loadingPromise: Promise<number> | null = null;
 let loadedSources: string[] = ['内置核心 (24)'];
+const rxnListeners = new Set<() => void>();
+
+function notifyRxnListeners(): void {
+  for (const fn of rxnListeners) {
+    try { fn(); } catch { /* ignore */ }
+  }
+}
+
+export function subscribeReactionKbLoaded(fn: () => void): () => void {
+  rxnListeners.add(fn);
+  return () => { rxnListeners.delete(fn); };
+}
 
 function compilePattern(pattern: string): RegExp {
   try {
@@ -130,6 +142,7 @@ export function registerReactionKbPack(pack: SerializedReactionKbPack | Serializ
   if (sourceLabel && !loadedSources.includes(sourceLabel)) {
     loadedSources.push(sourceLabel);
   }
+  if (added > 0) notifyRxnListeners();
   return added;
 }
 
@@ -161,6 +174,7 @@ export async function ensureExtendedReactionKbLoaded(): Promise<number> {
           subdir: 'kb',
         });
         for (const f of files) {
+          if (/^(substance|template)/i.test(f.fileName)) continue;
           try {
             const parsed = JSON.parse(f.content) as SerializedReactionKbPack | SerializedReactionKbEntry[];
             registerReactionKbPack(parsed, `data/kb/${f.fileName}`);
@@ -174,6 +188,7 @@ export async function ensureExtendedReactionKbLoaded(): Promise<number> {
     }
 
     extendedLoaded = true;
+    notifyRxnListeners();
     return extendedEntries.length;
   })();
 

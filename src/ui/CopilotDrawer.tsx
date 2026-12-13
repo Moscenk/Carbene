@@ -1761,7 +1761,7 @@ export const CopilotDrawer: React.FC = () => {
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
         {messages.length === 0 && (
           <div className="text-slate-400 text-center py-8 leading-relaxed">
-            未配置 API Key 时自动启用<strong>内置离线化学诊断</strong>（基于 CIP、HMO、IR/NMR 与 24 条反应知识库零幻觉回答）；点击右上角「模型源」可接入官方 API 或本地模型。
+            未配置 API Key 时自动启用<strong>内置离线化学诊断</strong>（基于 CIP、HMO、IR/NMR 与 189+ 条反应知识库零幻觉回答）；点击右上角「模型源」可接入官方 API 或本地模型。
           </div>
         )}
         {messages.map((m) => {

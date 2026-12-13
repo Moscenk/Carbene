@@ -15,7 +15,13 @@ import {
   type ReactionCategory,
 } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
-import { formatSubstanceForAi, searchSubstances, type SubstanceCategory } from './substanceEncyclopedia';
+import {
+  ensureExtendedSubstancesLoaded,
+  formatSubstanceForAi,
+  lookupPubChem,
+  searchLocalSubstances,
+  type SubstanceCategory,
+} from './substanceEncyclopedia';
 import type { ChemGraph } from './types';
 
 export type ReadOnlyChemToolName =
@@ -35,7 +41,7 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'lookup_substance_encyclopedia',
       description:
-        '查询 Carbene 本地化学物质百科（含常见溶剂、酸碱、氧化还原剂、金属催化剂与经典药物的 CAS 号、分子式、MW、熔沸点、pKa、溶解性、GHS 危害、安全操作要点、典型用途与 SMILES）。在讨论具体试剂物性、安全隐患或选溶剂时请优先调用。',
+        '查询化学物质数据。优先命中本地速查表（316+ 条高频溶剂/酸碱/氧化还原剂/催化剂/有机基础原料/石化单体/生化与药物的 CAS、分子式、MW、熔沸点、pKa、溶解性、GHS 危害与安全要点）；本地未收录时自动联网检索 PubChem（1.19 亿化合物，返回分子式、MW、IUPAC 名与 SMILES）。在讨论具体试剂物性、安全隐患或选溶剂时请优先调用。注意：PubChem 结果不含 GHS 安全数据。',
       parameters: {
         type: 'object',
         properties: {
@@ -51,7 +57,7 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'search_reaction_mechanism_kb',
       description:
-        '检索 Carbene 内置及外置 data/kb/ 共 156+ 条反应机理知识库（含人名反应、金属催化偶联、周环反应、重排与基础取代消除），返回 SMIRKS、典型试剂、ΔH‡/ΔS‡、选择性规律与分步弯箭头电子流。在规划合成路线或讲解反应机理时请优先调用。',
+        '检索 Carbene 内置及外置 data/kb/ 共 189+ 条反应机理知识库（含人名反应、金属催化偶联、光氧化还原、点击化学、不对称催化、杂环合成、石化加氢裂解、周环反应与重排），返回 SMIRKS、典型试剂、ΔH‡/ΔS‡、选择性规律与分步弯箭头电子流。在规划合成路线或讲解反应机理时请优先调用。',
       parameters: {
         type: 'object',
         properties: {
@@ -114,22 +120,35 @@ export async function executeReadOnlyChemTool(
   }
 
   if (name === 'lookup_substance_encyclopedia') {
+    await ensureExtendedSubstancesLoaded();
     const q = String(args.query || '').trim();
     const cat = args.category ? (String(args.category) as SubstanceCategory) : undefined;
-    const hits = searchSubstances(q, cat).slice(0, 5);
-    if (hits.length === 0) {
+    const hits = searchLocalSubstances(q, cat).slice(0, 5);
+    if (hits.length > 0) {
       return {
         toolCallId: call.id,
         toolName: name,
-        badge: `物质百科("${q}") · 无命中`,
-        resultText: `未在本地化学物质百科中找到与「${q}」直接匹配的词条。`,
+        badge: `本地物质速查("${q}") · 命中 ${hits.length} 条`,
+        resultText: hits.map(formatSubstanceForAi).join('\n\n'),
+      };
+    }
+    // 本地速查表（56 条高价值溶剂/试剂）未命中时，回落到 PubChem 在线库（1.19 亿化合物）
+    const online = await lookupPubChem(q);
+    if (!online) {
+      return {
+        toolCallId: call.id,
+        toolName: name,
+        badge: `物质检索("${q}") · 无命中`,
+        resultText:
+          `本地速查表与 PubChem 在线库均未找到与「${q}」匹配的词条。` +
+          `若不确定，请如实告知用户该化合物未收录，不要编造 CAS、物性或安全数据。`,
       };
     }
     return {
       toolCallId: call.id,
       toolName: name,
-      badge: `物质百科("${q}") · 命中 ${hits.length} 条`,
-      resultText: hits.map(formatSubstanceForAi).join('\n\n'),
+      badge: `PubChem 在线("${q}") · CID ${online.cid}`,
+      resultText: formatSubstanceForAi(online),
     };
   }
 

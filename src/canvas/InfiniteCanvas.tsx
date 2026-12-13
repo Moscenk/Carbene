@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -25,7 +25,10 @@ import { openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import {
   analyzeReactionEdge,
-  REACTION_KNOWLEDGE_BASE,
+  ensureExtendedReactionKbLoaded,
+  getAllReactionKbEntries,
+  subscribeReactionKbLoaded,
+  type ReactionCategory,
   type ReactionConditionsInput,
 } from '../kernel/reactionKnowledgeBase';
 import type { CanvasNode } from '../kernel/types';
@@ -110,6 +113,13 @@ export const InfiniteCanvas: React.FC = () => {
   const [expandedMechId, setExpandedMechId] = useState<string | null>(null);
   const [showAllKb, setShowAllKb] = useState(false);
   const [kbQuery, setKbQuery] = useState('');
+  const [kbCategory, setKbCategory] = useState<ReactionCategory | 'all'>('all');
+  const [kbRev, setKbRev] = useState(0);
+
+  useEffect(() => {
+    void ensureExtendedReactionKbLoaded().then(() => setKbRev((v) => v + 1));
+    return subscribeReactionKbLoaded(() => setKbRev((v) => v + 1));
+  }, []);
 
   const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(
     null
@@ -141,6 +151,8 @@ export const InfiniteCanvas: React.FC = () => {
     ? edgeConditions[openEdge.id] ?? defaultCond
     : defaultCond;
 
+  const allKbEntries = useMemo(() => getAllReactionKbEntries(), [kbRev]);
+
   const edgeAnalysis = useMemo(() => {
     if (!openEdge || !openEdgeReactant) return null;
     return analyzeReactionEdge(
@@ -148,19 +160,22 @@ export const InfiniteCanvas: React.FC = () => {
       openEdge.reagents_text,
       openEdgeCond
     );
-  }, [openEdge, openEdgeReactant, openEdgeCond]);
+  }, [openEdge, openEdgeReactant, openEdgeCond, kbRev]);
 
   const filteredKb = useMemo(() => {
     const q = kbQuery.trim().toLowerCase();
-    if (!q) return REACTION_KNOWLEDGE_BASE;
-    return REACTION_KNOWLEDGE_BASE.filter(
-      (k) =>
+    return allKbEntries.filter((k) => {
+      if (kbCategory !== 'all' && k.category !== kbCategory) return false;
+      if (!q) return true;
+      return (
         k.nameZh.toLowerCase().includes(q) ||
         k.nameEn.toLowerCase().includes(q) ||
         k.category.toLowerCase().includes(q) ||
-        k.typicalReagents.toLowerCase().includes(q)
-    );
-  }, [kbQuery]);
+        k.typicalReagents.toLowerCase().includes(q) ||
+        k.conditionsNote.toLowerCase().includes(q)
+      );
+    });
+  }, [allKbEntries, kbQuery, kbCategory]);
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
@@ -633,7 +648,7 @@ export const InfiniteCanvas: React.FC = () => {
                 }`}
               >
                 <BookOpen className="w-3 h-3" />
-                {showAllKb ? '返回当前匹配' : `全部知识库 (${REACTION_KNOWLEDGE_BASE.length})`}
+                {showAllKb ? '返回当前匹配' : `全部知识库 (${allKbEntries.length})`}
               </button>
               <button
                 type="button"
@@ -754,9 +769,25 @@ export const InfiniteCanvas: React.FC = () => {
                 <input
                   value={kbQuery}
                   onChange={(e) => setKbQuery(e.target.value)}
-                  placeholder="检索全部 24 条开源风格机理条目（如 SN2, Diels-Alder, 氧化, Suzuki）"
+                  placeholder={`检索全部 ${allKbEntries.length} 条本地机理（如 SN2, Suzuki, Click, 加氢裂解, 光催化, 吲哚）`}
                   className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
                 />
+                <div className="flex flex-wrap gap-1">
+                  {(['all', '取代 (Substitution)', '消除 (Elimination)', '烯烃加成 (Alkene Addition)', '羰基/酰基 (Carbonyl & Acyl)', '芳环取代 (SEAr)', '氧化还原 (Redox)', '周环反应 (Pericyclic)', '偶联/重排 (Coupling & Rearrangement)'] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setKbCategory(cat)}
+                      className={`px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] border ${
+                        kbCategory === cat
+                          ? 'bg-sky-500 text-slate-950 border-sky-400 font-semibold'
+                          : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                      }`}
+                    >
+                      {cat === 'all' ? `全部 (${allKbEntries.length})` : cat.split(' ')[0]}
+                    </button>
+                  ))}
+                </div>
                 {filteredKb.map((entry) => {
                   const isExp = expandedMechId === entry.id;
                   return (
@@ -823,7 +854,7 @@ export const InfiniteCanvas: React.FC = () => {
 
                   {edgeAnalysis.matches.length === 0 ? (
                     <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                      当前底物与试剂组合暂无直接匹配路径。请尝试调整上方试剂关键字（如 NaOH / NaBH₄ / PCC / mCPBA），或点击右上角查看全部 {REACTION_KNOWLEDGE_BASE.length} 条本地机理知识库。
+                      当前底物与试剂组合暂无直接匹配路径。请尝试调整上方试剂关键字（如 NaOH / NaBH₄ / PCC / mCPBA），或点击右上角查看全部 {allKbEntries.length} 条本地机理知识库。
                     </div>
                   ) : (
                     edgeAnalysis.matches.map((m) => {

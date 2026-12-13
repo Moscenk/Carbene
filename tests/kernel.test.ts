@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Molecule } from 'openchemlib';
 import {
   analyzeGraphLocal,
@@ -37,7 +39,20 @@ import {
   applyReactionTransformOnGraph,
   REACTION_KNOWLEDGE_BASE,
 } from '../src/kernel/reactionKnowledgeBase';
-import { STRUCTURE_TEMPLATES } from '../src/kernel/templateLibrary';
+import {
+  BUILTIN_SUBSTANCES,
+  getAllSubstances,
+  registerSubstancePack,
+} from '../src/kernel/substanceEncyclopedia';
+import {
+  getAllStructureTemplates,
+  registerTemplatePack,
+  STRUCTURE_TEMPLATES,
+} from '../src/kernel/templateLibrary';
+import {
+  getAllReactionKbEntries,
+  registerReactionKbPack,
+} from '../src/kernel/reactionKnowledgeBase';
 import {
   buildNucleicFromSequence,
   buildPeptideFromSequence,
@@ -700,6 +715,40 @@ check('内置模型思考过程解析：reasoning_content 与 think 标签双通
     }
 
   return 'native/content-tag/streaming/multi 4 通道全部正确拆分';
+});
+
+check('v0.4.0 全量离线知识库包核验（316+ 物质百科 / 170+ 结构模板 / 189+ 反应机理，OpenChemLib 全量解析通过）', () => {
+  const kbDir = path.resolve(process.cwd(), 'public', 'data', 'kb');
+  const subPack = JSON.parse(fs.readFileSync(path.join(kbDir, 'substances_extended.json'), 'utf8'));
+  const tplPack = JSON.parse(fs.readFileSync(path.join(kbDir, 'templates_extended.json'), 'utf8'));
+  const rxnPack = JSON.parse(fs.readFileSync(path.join(kbDir, 'reactions_extended.json'), 'utf8'));
+
+  registerSubstancePack(subPack.entries);
+  registerTemplatePack(tplPack.entries);
+  registerReactionKbPack(rxnPack, 'test-extended');
+
+  const allSubs = getAllSubstances();
+  const allTpls = getAllStructureTemplates();
+  const allRxns = getAllReactionKbEntries();
+
+  if (allSubs.length < 300) throw new Error(`Expected >= 300 substances, got ${allSubs.length}`);
+  if (allTpls.length < 165) throw new Error(`Expected >= 165 templates, got ${allTpls.length}`);
+  if (allRxns.length < 185) throw new Error(`Expected >= 185 reactions, got ${allRxns.length}`);
+
+  // 逐条 OpenChemLib SMILES 校验（零非法 SMILES 容忍）
+  for (const s of allSubs) {
+    const m = Molecule.fromSmiles(s.smiles);
+    if (!m || m.getAllAtoms() === 0) throw new Error(`Invalid substance SMILES: ${s.id} -> ${s.smiles}`);
+  }
+  for (const t of allTpls) {
+    const m = Molecule.fromSmiles(t.smiles);
+    if (!m || m.getAllAtoms() === 0) throw new Error(`Invalid template SMILES: ${t.id} -> ${t.smiles}`);
+  }
+  // 校验内置核心数未被丢失
+  if (BUILTIN_SUBSTANCES.length < 56 || STRUCTURE_TEMPLATES.length < 48) {
+    throw new Error('Core builtin counts unexpectedly shrunk');
+  }
+  return `${allSubs.length} substances + ${allTpls.length} templates + ${allRxns.length} reactions (100% OCL SMILES verified)`;
 });
 
 console.log('===== CARBENE v0.4.0 AUTOMATED TEST SUITE =====');

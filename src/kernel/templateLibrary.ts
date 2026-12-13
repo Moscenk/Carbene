@@ -8,7 +8,17 @@ export type TemplateCategory =
   | '环系与桥环'
   | '保护基与官能团'
   | '配体与催化剂'
+  | '糖类与生物单元'
   | '药物与天然骨架';
+
+export const TEMPLATE_CATEGORIES: TemplateCategory[] = [
+  '芳环与杂环',
+  '环系与桥环',
+  '保护基与官能团',
+  '配体与催化剂',
+  '糖类与生物单元',
+  '药物与天然骨架',
+];
 
 export interface StructureTemplate {
   id: string;
@@ -78,3 +88,96 @@ export const STRUCTURE_TEMPLATES: StructureTemplate[] = [
   { id: 'penicillin-g', nameZh: '青霉素 G', nameEn: 'Penicillin G', category: '药物与天然骨架', smiles: 'CC1(C)S[C@@H]2[C@H](NC(=O)Cc3ccccc3)C(=O)N2[C@H]1C(=O)O', formulaHint: 'C₁₆H₁₈N₂O₄S' },
   { id: 'cholesterol', nameZh: '胆固醇', nameEn: 'Cholesterol', category: '药物与天然骨架', smiles: 'CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C', formulaHint: 'C₂₇H₄₆O' },
 ];
+
+let extendedTemplates: StructureTemplate[] = [];
+let extendedTplLoaded = false;
+let extendedTplPromise: Promise<number> | null = null;
+const tplListeners = new Set<() => void>();
+
+function notifyTplListeners(): void {
+  for (const fn of tplListeners) {
+    try { fn(); } catch { /* ignore */ }
+  }
+}
+
+export function subscribeTemplatesLoaded(fn: () => void): () => void {
+  tplListeners.add(fn);
+  return () => { tplListeners.delete(fn); };
+}
+
+export function registerTemplatePack(entries: StructureTemplate[]): number {
+  const map = new Map<string, StructureTemplate>();
+  for (const t of extendedTemplates) map.set(t.id, t);
+  let added = 0;
+  for (const item of entries) {
+    if (!item || typeof item.id !== 'string' || typeof item.smiles !== 'string') continue;
+    if (!map.has(item.id)) added++;
+    map.set(item.id, item);
+  }
+  extendedTemplates = Array.from(map.values());
+  extendedTplLoaded = true;
+  if (added > 0) notifyTplListeners();
+  return added;
+}
+
+/** 按需加载内置扩展模板 public/data/kb/templates_extended.json + 桌面端 data/kb/templates*.json */
+export async function ensureExtendedTemplatesLoaded(): Promise<number> {
+  if (extendedTplLoaded && extendedTemplates.length > 0) return extendedTemplates.length;
+  if (extendedTplPromise) return extendedTplPromise;
+
+  extendedTplPromise = (async () => {
+    if (typeof fetch === 'function') {
+      try {
+        const res = await fetch('./data/kb/templates_extended.json');
+        if (res.ok) {
+          const pack = (await res.json()) as { entries?: StructureTemplate[] } | StructureTemplate[];
+          const list = Array.isArray(pack) ? pack : (pack.entries ?? []);
+          registerTemplatePack(list);
+        }
+      } catch {
+        // 离线或 Node 环境忽略
+      }
+    }
+
+    try {
+      const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const files = await invoke<Array<{ fileName: string; content: string }>>('list_data_subdir_json', {
+          subdir: 'kb',
+        });
+        for (const f of files) {
+          if (!/^template/i.test(f.fileName)) continue;
+          try {
+            const parsed = JSON.parse(f.content) as { entries?: StructureTemplate[] } | StructureTemplate[];
+            const list = Array.isArray(parsed) ? parsed : (parsed.entries ?? []);
+            registerTemplatePack(list);
+          } catch {
+            // skip invalid json
+          }
+        }
+      }
+    } catch {
+      // ignore non-tauri
+    }
+
+    extendedTplLoaded = true;
+    notifyTplListeners();
+    return extendedTemplates.length;
+  })();
+
+  try {
+    return await extendedTplPromise;
+  } finally {
+    extendedTplPromise = null;
+  }
+}
+
+export function getAllStructureTemplates(): StructureTemplate[] {
+  const map = new Map<string, StructureTemplate>();
+  for (const t of STRUCTURE_TEMPLATES) map.set(t.id, t);
+  for (const t of extendedTemplates) {
+    if (!map.has(t.id)) map.set(t.id, t);
+  }
+  return Array.from(map.values());
+}

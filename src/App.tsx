@@ -5,6 +5,9 @@ import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
 import { isTauriRuntime } from './kernel/kernelBridge';
 import { computeSummary } from './kernel/localKernel';
+import { ensureExtendedReactionKbLoaded } from './kernel/reactionKnowledgeBase';
+import { ensureExtendedSubstancesLoaded } from './kernel/substanceEncyclopedia';
+import { ensureExtendedTemplatesLoaded } from './kernel/templateLibrary';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { CommandPalette } from './ui/CommandPalette';
 import { TopToolbar } from './ui/TopToolbar';
@@ -74,6 +77,11 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   const summary = activeNode ? computeSummary(activeNode.graph) : null;
 
   useEffect(() => {
+    void Promise.all([
+      ensureExtendedSubstancesLoaded(),
+      ensureExtendedTemplatesLoaded(),
+      ensureExtendedReactionKbLoaded(),
+    ]);
     void hydratePersistedConfig().then(() => {
       void refreshCapabilities();
       void refreshActive3D();

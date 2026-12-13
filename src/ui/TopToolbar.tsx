@@ -308,7 +308,7 @@ export const TopToolbar: React.FC = () => {
                 type="button"
                 onClick={() => setInspectorTab('build')}
                 className="px-1.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 hover:bg-slate-800"
-                title="打开 48 常用模板与多肽/核酸构建器"
+                title="打开 170+ 结构模板与多肽/核酸构建器"
               >
                 模板
               </button>
@@ -397,7 +397,7 @@ export const TopToolbar: React.FC = () => {
               ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
               : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
           }`}
-          title="展开/折叠右侧统一分子检查器（3D 体积轨道 / 波谱 IR·NMR / CIP 手性与量化 / 48 模板与生物大分子 / 晶体场与滴定）"
+          title="展开/折叠右侧统一分子检查器（3D 体积轨道 / 波谱 IR·NMR / CIP 手性与量化 / 170+ 模板与生物大分子 / 晶体场与滴定）"
         >
           <Layers className="w-3.5 h-3.5" />
           检查器
