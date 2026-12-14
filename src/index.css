@@ -73,28 +73,6 @@ body {
 :root[data-theme-mode='light'] .bg-slate-900\/95,
 :root[data-theme-mode='light'] .bg-slate-900\/90,
 :root[data-theme-mode='light'] .bg-slate-900\/80,
-/* amber 实验性提示区（PyTorch 降级路径） */
-:root[data-theme-mode='light'] .bg-amber-800 {
-  background-color: oklch(0.62 0.14 65) !important;
-}
-:root[data-theme-mode='light'] .bg-amber-950\/20 {
-  background-color: oklch(0.96 0.035 85) !important;
-  border-color: oklch(0.80 0.09 75) !important;
-}
-:root[data-theme-mode='light'] .text-amber-300\/90 {
-  color: oklch(0.42 0.11 65) !important;
-}
-:root[data-theme-mode='light'] .text-amber-200 {
-  color: oklch(0.36 0.12 60) !important;
-}
-/* emerald 推荐标记 */
-:root[data-theme-mode='light'] .text-emerald-400\/90 {
-  color: oklch(0.45 0.12 155) !important;
-}
-:root[data-theme-mode='light'] .bg-emerald-700 {
-  background-color: oklch(0.50 0.13 158) !important;
-}
-
 :root[data-theme-mode='light'] .bg-slate-900\/60,
 :root[data-theme-mode='light'] .bg-slate-900\/70,
 :root[data-theme-mode='light'] .bg-slate-900\/40 {
@@ -341,4 +319,25 @@ html {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ===== 引擎中心：INT8 推荐标记与 PyTorch 实验性提示（独立块，勿插入选择器列表） ===== */
+:root[data-theme-mode='light'] .bg-emerald-700 {
+  background-color: oklch(0.50 0.13 158) !important;
+}
+:root[data-theme-mode='light'] .text-emerald-400\/90 {
+  color: oklch(0.45 0.12 155) !important;
+}
+:root[data-theme-mode='light'] .bg-amber-800 {
+  background-color: oklch(0.62 0.14 65) !important;
+}
+:root[data-theme-mode='light'] .bg-amber-950\/20 {
+  background-color: oklch(0.96 0.035 85) !important;
+  border-color: oklch(0.80 0.09 75) !important;
+}
+:root[data-theme-mode='light'] .text-amber-300\/90 {
+  color: oklch(0.42 0.11 65) !important;
+}
+:root[data-theme-mode='light'] .text-amber-200 {
+  color: oklch(0.36 0.12 60) !important;
 }

@@ -22,7 +22,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **$133.7^\circ$**（实验测得的 $\tilde{X}\,^3B_1$ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。
 
-![Carbene v0.3.1 workbench: three-tier toolbar, carbene singlet/triplet multi-reactant canvas with dashed intermediates, green-metrics bar and 3D viewer](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.3.3 workbench in the default epaper-warm theme: three-tier toolbar, carbene singlet/triplet multi-reactant canvas with dashed intermediates, green-metrics bar and 3D viewer](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -55,7 +55,9 @@ Carbene 把**画分子、查物性、推机理、算投料、看 3D 与波谱**�
 
 ![Three-tier toolbar: core actions, 视图 overlays and 工具箱 secondary tools](docs/assets/screenshot-toolbar.png)
 
-![Textbook 2e polar mechanism atlas: CHCl₃ + HO⁻ → :CCl₂](docs/assets/screenshot-mechanism-atlas.png)
+![Textbook mechanism atlas (epaper-warm theme): CHCl₃ + HO⁻ → :CCl₂ with 2e curved arrows, plus the radical and inorganic entries in the same panel](docs/assets/screenshot-mechanism-atlas.png)
+
+![Offline substance encyclopedia: 1056 curated entries with Hill-system formulas, CAS, GHS hazard labels and dual macro/micro cards](docs/assets/screenshot-encyclopedia.png)
 
 ![Textbook 1e radical fish-hook atlas: Triplet :CH₂ Skell hypothesis](docs/assets/screenshot-triplet-atlas.png)
 
