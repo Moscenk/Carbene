@@ -6171,5 +6171,11 @@
       "safetyTips": "无水固体 H2O2 替代品，比高浓液态 H2O2 安全得多。",
       "typicalUses": "无水条件环氧化、Baeyer–Villiger 氧化与 N-氧化。"
     }
-  ]
+  ],
+  "standard": "custom curated (ChEBI mapping planned)",
+  "coverage": {
+    "total": 260,
+    "standardized": 0,
+    "custom": 260
+  }
 }

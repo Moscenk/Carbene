@@ -4323,5 +4323,10 @@
       ]
     }
   ],
-  "standard": "RXNO (RSC Name Reaction Ontology), CC-BY-4.0"
+  "standard": "RXNO (RSC Name Reaction Ontology), CC-BY-4.0",
+  "coverage": {
+    "total": 165,
+    "standardized": 25,
+    "custom": 140
+  }
 }

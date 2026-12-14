@@ -2202,5 +2202,10 @@
       "smiles": "NCCCC(=O)O",
       "formulaHint": "C₄H₉NO₂"
     }
-  ]
+  ],
+  "standard": "SMILES (IUPAC/OpenSMILES), validated via OpenChemLib",
+  "coverage": {
+    "total": 275,
+    "validated": 275
+  }
 }
