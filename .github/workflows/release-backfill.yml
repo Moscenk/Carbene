@@ -1,23 +1,26 @@
-name: Backfill Release Artifacts
-
 # 为历史 tag 补建多平台产物。
-# 旧 tag 指向的提交里 release.yml 还没有 workflow_dispatch，
-# 因此无法直接对它们 workflow_dispatch；这里用「从 tag 检出 + 手动指定 tag」的方式回填。
+
+name: Backfill Release Artifacts
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要回填产物的 tag（如 v0.1.0）'
+        description: '要回填产物的 tag（如 v0.4.0）'
         required: true
         type: string
+      windows_only:
+        description: '仅构建 Windows 产物（跳过 macOS/Linux）'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 jobs:
   backfill:
-    name: Backfill (${{ inputs.tag }})
+    name: Backfill (${{ inputs.tag }} - ${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
@@ -39,45 +42,85 @@ jobs:
 
     steps:
       - name: Checkout target tag
+        if: ${{ !inputs.windows_only || matrix.is_windows }}
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
 
       - name: Setup pnpm
+        if: ${{ !inputs.windows_only || matrix.is_windows }}
         uses: pnpm/action-setup@v4
         with:
           version: 10
 
       - name: Setup Node.js
+        if: ${{ !inputs.windows_only || matrix.is_windows }}
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: 'pnpm'
 
       - name: Install Rust stable
+        if: ${{ !inputs.windows_only || matrix.is_windows }}
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Install Linux Tauri dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: ${{ (!inputs.windows_only || matrix.is_windows) && matrix.platform == 'ubuntu-22.04' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev
 
       - name: Cache Rust build
+        if: ${{ !inputs.windows_only || matrix.is_windows }}
         uses: swatinem/rust-cache@v2
         with:
           workspaces: '. -> target'
 
       - name: Install frontend dependencies
+        if: ${{ !inputs.windows_only || matrix.is_windows }}
         run: pnpm install --frozen-lockfile
 
+      - name: Fetch optional Tier 1 Core offline DB bundle for desktop release
+        if: ${{ !inputs.windows_only || matrix.is_windows }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TIER1_URL="https://github.com/${{ github.repository }}/releases/download/kb-tier1-core-v2.0.0/carbene-tier1-core-v2.0.0.zip"
+          if curl -fsSL "$TIER1_URL" -o "$RUNNER_TEMP/carbene-tier1-core.zip"; then
+            mkdir -p src-tauri/resources/kb
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -o -q "$RUNNER_TEMP/carbene-tier1-core.zip" -d src-tauri/resources/kb/
+            elif command -v 7z >/dev/null 2>&1; then
+              7z x -y "-osrc-tauri/resources/kb" "$RUNNER_TEMP/carbene-tier1-core.zip" >/dev/null
+            else
+              ZIP_SRC="$RUNNER_TEMP/carbene-tier1-core.zip" pwsh -NoProfile -Command 'Expand-Archive -LiteralPath $env:ZIP_SRC -DestinationPath "src-tauri/resources/kb" -Force'
+            fi
+            rm -f "$RUNNER_TEMP/carbene-tier1-core.zip"
+            node -e '
+              const fs = require("fs");
+              const p = "src-tauri/tauri.conf.json";
+              const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
+              if (!cfg.bundle.resources.includes("resources/kb/*")) {
+                cfg.bundle.resources.push("resources/kb/*");
+              }
+              fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
+            '
+            echo "Bundled carbene_core.sqlite into src-tauri/resources/kb/"
+          else
+            echo "Tier 1 core archive not found at $TIER1_URL; building lightweight binary."
+          fi
+
       - name: Build and upload to the tag's release
+        if: ${{ !inputs.windows_only || matrix.is_windows }}
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ inputs.tag }}
           releaseName: 'Carbene ${{ inputs.tag }}'
@@ -99,4 +142,16 @@ jobs:
             $out = "Carbene-$ver-windows-x64-portable.exe"
             Copy-Item -Force $exe $out
             gh release upload $tag $out --clobber
+            if (Test-Path "src-tauri/resources/kb/carbene_core.sqlite") {
+              $stageDir = "$env:RUNNER_TEMP\portable-full"
+              New-Item -ItemType Directory -Force -Path "$stageDir\data\kb" | Out-Null
+              Copy-Item -Force $exe "$stageDir\Carbene.exe"
+              Copy-Item -Force "src-tauri/resources/kb/carbene_core.sqlite" "$stageDir\data\kb\carbene_core.sqlite"
+              if (Test-Path "src-tauri/resources/kb/NOTICE.txt") {
+                Copy-Item -Force "src-tauri/resources/kb/NOTICE.txt" "$stageDir\data\kb\NOTICE.txt"
+              }
+              $zipOut = "Carbene-$ver-windows-x64-portable-full.zip"
+              Compress-Archive -Path "$stageDir\*" -DestinationPath $zipOut -Force
+              gh release upload $tag $zipOut --clobber
+            }
           }
