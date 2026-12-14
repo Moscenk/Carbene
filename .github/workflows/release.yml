@@ -117,7 +117,13 @@ jobs:
           TIER1_URL="https://github.com/${{ github.repository }}/releases/download/kb-tier1-core-v2.0.0/carbene-tier1-core-v2.0.0.zip"
           if curl -fsSL "$TIER1_URL" -o "$RUNNER_TEMP/carbene-tier1-core.zip"; then
             mkdir -p src-tauri/resources/kb
-            unzip -o -q "$RUNNER_TEMP/carbene-tier1-core.zip" -d src-tauri/resources/kb/
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -o -q "$RUNNER_TEMP/carbene-tier1-core.zip" -d src-tauri/resources/kb/
+            elif command -v 7z >/dev/null 2>&1; then
+              7z x -y "-osrc-tauri/resources/kb" "$RUNNER_TEMP/carbene-tier1-core.zip" >/dev/null
+            else
+              ZIP_SRC="$RUNNER_TEMP/carbene-tier1-core.zip" pwsh -NoProfile -Command 'Expand-Archive -LiteralPath $env:ZIP_SRC -DestinationPath "src-tauri/resources/kb" -Force'
+            fi
             rm -f "$RUNNER_TEMP/carbene-tier1-core.zip"
             node -e '
               const fs = require("fs");
