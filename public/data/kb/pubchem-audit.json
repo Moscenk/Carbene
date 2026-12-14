@@ -1,0 +1,153 @@
+{
+  "generatedAt": "2026-12-14T05:45:16.354Z",
+  "source": "PubChem PUG REST (public domain)",
+  "endpoint": "https://pubchem.ncbi.nlm.nih.gov/rest/pug",
+  "policy": "build-time only; snapshot shipped so the app never needs network",
+  "throttledDuringRun": false,
+  "requests": 16,
+  "summary": {
+    "checked": 8,
+    "verified": 8,
+    "mismatch": 0,
+    "unreachable": 0,
+    "skippedNoCas": 0
+  },
+  "records": [
+    {
+      "id": "nmp",
+      "kind": "substance",
+      "cas": "872-50-4",
+      "local": {
+        "formula": "C5H9NO",
+        "mw": 99.13,
+        "smiles": "CN1CCCC1=O"
+      },
+      "pubchem": {
+        "cid": 13387,
+        "formula": "C5H9NO",
+        "mw": "99.13"
+      },
+      "status": "verified",
+      "issues": []
+    },
+    {
+      "id": "dmac",
+      "kind": "substance",
+      "cas": "127-19-5",
+      "local": {
+        "formula": "C4H9NO",
+        "mw": 87.12,
+        "smiles": "CC(=O)N(C)C"
+      },
+      "pubchem": {
+        "cid": 31374,
+        "formula": "C4H9NO",
+        "mw": "87.12"
+      },
+      "status": "verified",
+      "issues": []
+    },
+    {
+      "id": "dme",
+      "kind": "substance",
+      "cas": "110-71-4",
+      "local": {
+        "formula": "C4H10O2",
+        "mw": 90.12,
+        "smiles": "COCCOC"
+      },
+      "pubchem": {
+        "cid": 8071,
+        "formula": "C4H10O2",
+        "mw": "90.12"
+      },
+      "status": "verified",
+      "issues": []
+    },
+    {
+      "id": "mtbe",
+      "kind": "substance",
+      "cas": "1634-04-4",
+      "local": {
+        "formula": "C5H12O",
+        "mw": 88.15,
+        "smiles": "COC(C)(C)C"
+      },
+      "pubchem": {
+        "cid": 15413,
+        "formula": "C5H12O",
+        "mw": "88.15"
+      },
+      "status": "verified",
+      "issues": []
+    },
+    {
+      "id": "cpme",
+      "kind": "substance",
+      "cas": "5614-37-9",
+      "local": {
+        "formula": "C6H12O",
+        "mw": 100.16,
+        "smiles": "COC1CCCC1"
+      },
+      "pubchem": {
+        "cid": 138539,
+        "formula": "C6H12O",
+        "mw": "100.16"
+      },
+      "status": "verified",
+      "issues": []
+    },
+    {
+      "id": "2me_thf",
+      "kind": "substance",
+      "cas": "96-47-9",
+      "local": {
+        "formula": "C5H10O",
+        "mw": 86.13,
+        "smiles": "CC1CCCO1"
+      },
+      "pubchem": {
+        "cid": 7301,
+        "formula": "C5H10O",
+        "mw": "86.13"
+      },
+      "status": "verified",
+      "issues": []
+    },
+    {
+      "id": "ipa",
+      "kind": "substance",
+      "cas": "67-63-0",
+      "local": {
+        "formula": "C3H8O",
+        "mw": 60.1,
+        "smiles": "CC(C)O"
+      },
+      "pubchem": {
+        "cid": 3776,
+        "formula": "C3H8O",
+        "mw": "60.10"
+      },
+      "status": "verified",
+      "issues": []
+    },
+    {
+      "id": "n_butanol",
+      "kind": "substance",
+      "cas": "71-36-3",
+      "local": {
+        "formula": "C4H10O",
+        "mw": 74.12,
+        "smiles": "CCCCO"
+      },
+      "pubchem": {
+        "cid": 263,
+        "formula": "C4H10O",
+        "mw": "74.12"
+      },
+      "status": "verified",
+      "issues": []
+    }
+  ]
+}

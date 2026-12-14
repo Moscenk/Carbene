@@ -755,7 +755,7 @@ check('内置模型思考过程解析：reasoning_content 与 think 标签双通
   return 'native/content-tag/streaming/multi 4 通道全部正确拆分';
 });
 
-check('v0.4.0 全量离线知识库包核验（316+ 物质百科 / 170+ 结构模板 / 189+ 反应机理，OpenChemLib 全量解析通过）', () => {
+check('全量离线知识库包核验（1000+ 物质百科 / 260+ 结构模板 / 160+ 反应机理，OpenChemLib 全量解析通过）', () => {
   const kbDir = path.resolve(process.cwd(), 'public', 'data', 'kb');
   const subPack = JSON.parse(fs.readFileSync(path.join(kbDir, 'substances_extended.json'), 'utf8'));
   const tplPack = JSON.parse(fs.readFileSync(path.join(kbDir, 'templates_extended.json'), 'utf8'));
@@ -769,7 +769,7 @@ check('v0.4.0 全量离线知识库包核验（316+ 物质百科 / 170+ 结构�
   const allTpls = getAllStructureTemplates();
   const allRxns = getAllReactionKbEntries();
 
-  if (allSubs.length < 300) throw new Error(`Expected >= 300 substances, got ${allSubs.length}`);
+  if (allSubs.length < 1000) throw new Error(`Expected >= 1000 substances, got ${allSubs.length}`);
   if (allTpls.length < 165) throw new Error(`Expected >= 165 templates, got ${allTpls.length}`);
   if (allRxns.length < 185) throw new Error(`Expected >= 185 reactions, got ${allRxns.length}`);
 

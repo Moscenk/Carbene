@@ -83,52 +83,52 @@ const SUBSCRIPT_MAP = {
   '\u2085': '5', '\u2086': '6', '\u2087': '7', '\u2088': '8', '\u2089': '9',
 };
 
-/** 归一分母式：Unicode 下标转 ASCII，去空格，小写 */
-function normFormula(s) {
+/** Unicode 下标转 ASCII，去空格与电荷标记；**保留大小写**（元素边界靠大写界定） */
+function normalizeFormulaRaw(s) {
   if (typeof s !== 'string') return '';
   let out = '';
   for (const ch of s) out += SUBSCRIPT_MAP[ch] ?? ch;
-  return out.replace(/\s+/g, '').toLowerCase();
+  return out.replace(/\s+/g, '').replace(/[⁻⁺+\-]/g, '');
 }
 
-/**
- * 解析分子式为 {元素: 数量}，元素顺序无关。
- * 例：C8H7ClO2 与 C8H7ClO2 等价；C8H7O2Cl 也等价。
- */
-const TWO_LETTER_ELEMENTS = new Set([
-  'he','li','be','ne','na','mg','al','si','cl','ar','ca','sc','ti','cr','mn','fe','co',
-  'ni','cu','zn','ga','ge','as','se','br','kr','rb','sr','yr','zr','nb','mo','tc','ru',
-  'rh','pd','ag','cd','in','sn','sb','te','i','xe','cs','ba','la','ce','pr','nd','pm',
-  'sm','eu','gd','tb','dy','ho','er','tm','yb','lu','hf','ta','re','os','ir','pt','au',
-  'hg','tl','pb','bi','po','at','rn','fr','ra','ac','th','pa','np','pu','am','cm','bk',
-  'cf','es','fm','md','no','lr','rf','db','sg','bh','hs','mt','ds','rg','cn','nh','fl',
-  'mc','lv','ts','og','de','se',
+const ELEMENTS_2 = new Set([
+  'He','Li','Be','Ne','Na','Mg','Al','Si','Cl','Ar','Ca','Sc','Ti','Cr','Mn','Fe','Co',
+  'Ni','Cu','Zn','Ga','Ge','As','Se','Br','Kr','Rb','Sr','Y','Zr','Nb','Mo','Tc','Ru',
+  'Rh','Pd','Ag','Cd','In','Sn','Sb','Te','I','Xe','Cs','Ba','La','Ce','Pr','Nd','Pm',
+  'Sm','Eu','Gd','Tb','Dy','Ho','Er','Tm','Yb','Lu','Hf','Ta','Re','Os','Ir','Pt','Au',
+  'Hg','Tl','Pb','Bi','Po','At','Rn','Fr','Ra','Ac','Th','Pa','Np','Pu','Am','Cm','Bk',
+  'Cf','Es','Fm','Md','No','Lr','Rf','Db','Sg','Bh','Hs','Mt','Ds','Rg','Cn','Nh','Fl',
+  'Mc','Lv','Ts','Og','De',
 ]);
 
+/**
+ * 解析分子式为 {元素: 数量}。
+ * 元素边界依据大写字母（化学式惯例）：首个字符大写，可跟一个小写字母。
+ * 因此 CCl2O = C + Cl2 + O，KMnO4 = K + Mn + O4。
+ */
 function parseFormula(s) {
-  const norm = normFormula(s).replace(/[⁻⁺+\-]/g, '');
-  if (!norm) return null;
+  const raw = normalizeFormulaRaw(s);
+  if (!raw) return null;
   const out = {};
   let i = 0;
-  while (i < norm.length) {
-    // 优先尝试双字母元素符号
-    let el = norm[i];
-    let consumed = 1;
-    const two = norm.slice(i, i + 2);
-    if (two.length === 2 && TWO_LETTER_ELEMENTS.has(two)) {
-      el = two;
-      consumed = 2;
+  while (i < raw.length) {
+    const c0 = raw[i];
+    if (!/[A-Z]/.test(c0)) return null; // 非标准化学式（如全小写描述）
+    let el = c0;
+    if (i + 1 < raw.length && /[a-z]/.test(raw[i + 1])) {
+      const cand = c0 + raw[i + 1];
+      if (ELEMENTS_2.has(cand)) {
+        el = cand;
+        i += 2;
+      } else {
+        i += 1;
+      }
+    } else {
+      i += 1;
     }
-    if (!/^[a-z]$/.test(el[0])) return null; // 非字母 → 非公式描述
-    i += consumed;
-    // 读数字
     let num = '';
-    while (i < norm.length && /\d/.test(norm[i])) {
-      num += norm[i];
-      i++;
-    }
-    const cnt = num ? Number(num) : 1;
-    out[el] = (out[el] ?? 0) + cnt;
+    while (i < raw.length && /\d/.test(raw[i])) num += raw[i++];
+    out[el] = (out[el] ?? 0) + (num ? Number(num) : 1);
   }
   return out;
 }
@@ -143,6 +143,34 @@ function sameFormula(a, b) {
     if ((x[k] ?? 0) !== (y[k] ?? 0)) return false;
   }
   return true;
+}
+
+/** Hill 顺序键序列：含碳 C,H 优先，其余字母序；无碳全字母序 */
+function hillOrder(counts) {
+  const keys = Object.keys(counts);
+  if (keys.includes('C')) {
+    const head = ['C'];
+    if (keys.includes('H')) head.push('H');
+    return [...head, ...keys.filter((k) => k !== 'C' && k !== 'H').sort()];
+  }
+  return keys.sort();
+}
+
+/**
+ * 检查分子式书写是否规范：
+ *  1) 元素顺序符合 Hill 系统
+ *  2) 数量用 Unicode 下标
+ * 返回 null 表示已规范，否则返回建议值。
+ */
+function formulaNotationIssue(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const counts = parseFormula(raw);
+  if (!counts) return null; // 非标准描述（如 "Ru 配合物"）不判定
+  const want = hillOrder(counts)
+    .map((el) => (counts[el] === 1 ? el : el + counts[el]))
+    .join('')
+    .replace(/\d/g, (c) => String.fromCharCode(0x2080 + Number(c)));
+  return raw === want ? null : want;
 }
 
 function checkSmiles(ctx, smiles) {
@@ -248,13 +276,22 @@ function validateSubstances() {
     const m = checkSmiles(ctx, s.smiles);
     if (m) {
       const prev = seenSmiles.get(s.smiles);
-      if (prev) warn(ctx, `SMILES 与 ${prev} 重复: ${s.smiles}`);
+      if (prev) warn(ctx, `SMILES 与 ${prev} 完全相同（疑似同物异名或立体未标注）: ${s.smiles}`);
       else seenSmiles.set(s.smiles, s.id);
 
       const computedFormula = formulaFromSmiles(s.smiles);
       if (computedFormula && s.formula && !sameFormula(computedFormula, s.formula)) {
         warn(ctx, `formula 不符: 声明 ${s.formula}，SMILES 实为 ${computedFormula}`);
       }
+
+      // 书写规范：Hill 顺序 + Unicode 下标
+      const fixFormula = formulaNotationIssue(s.formula);
+      if (fixFormula) {
+        warn(ctx, `formula 书写不规范（应为 Hill 顺序 + 下标）: ${s.formula} -> ${fixFormula}`);
+      }
+
+      // 立体化学缺失检测：若同分子式的另条目 SMILES 不带 @，提示可能重复
+      // （另见下方 seenFormulaSmiles）
 
       const computedMw = mwFromSmiles(s.smiles);
       if (computedMw != null && typeof s.mw === 'number') {
@@ -313,6 +350,11 @@ function validateTemplates() {
       const computedFormula = formulaFromSmiles(t.smiles);
       if (computedFormula && t.formulaHint && !sameFormula(computedFormula, t.formulaHint)) {
         warn(ctx, `formulaHint 不符: 声明 ${t.formulaHint}，SMILES 实为 ${computedFormula}`);
+      }
+
+      const fixHint = formulaNotationIssue(t.formulaHint);
+      if (fixHint) {
+        warn(ctx, `formulaHint 书写不规范（应为 Hill 顺序 + 下标）: ${t.formulaHint} -> ${fixHint}`);
       }
     }
 
