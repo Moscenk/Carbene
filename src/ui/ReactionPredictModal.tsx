@@ -140,50 +140,58 @@ export const ReactionPredictModal: React.FC = () => {
               </button>
             </div>
 
-            {reactionModelStatus && (
-              <div className="pt-2 border-t border-slate-800/80 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-300 flex items-center gap-1.5">
-                    {reactionModelStatus.installed ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-                    )}
-                    {reactionModelStatus.message}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void refreshReactionModelStatus()}
-                    className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    刷新
-                  </button>
-                </div>
-                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
-                  权重目录：{reactionModelStatus.modelDir}
-                </div>
-
-                {!reactionModelStatus.installed && (
-                  <div className="pt-1.5 flex items-center justify-between gap-2">
-                    <span className="text-slate-400">
-                      引擎安装、Python 依赖与权重下载已统一至「计算引擎中心」管理
+            {reactionModelStatus && (() => {
+              const reactionReady = Boolean(
+                reactionModelStatus.installed &&
+                  reactionModelStatus.pythonAvailable &&
+                  reactionModelStatus.scriptFound &&
+                  reactionModelStatus.depsOk
+              );
+              return (
+                <div className="pt-2 border-t border-slate-800/80 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-300 flex items-center gap-1.5">
+                      {reactionReady ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                      )}
+                      {reactionModelStatus.message}
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setOpen(false);
-                        openEnginesModal();
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-xs font-medium"
+                      onClick={() => void refreshReactionModelStatus()}
+                      className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200"
                     >
-                      <Download className="w-3.5 h-3.5" />
-                      前往引擎中心安装配置
+                      <RefreshCw className="w-3 h-3" />
+                      刷新
                     </button>
                   </div>
-                )}
-              </div>
-            )}
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
+                    权重目录：{reactionModelStatus.modelDir}
+                  </div>
+
+                  {!reactionReady && (
+                    <div className="pt-1.5 flex items-center justify-between gap-2">
+                      <span className="text-slate-400">
+                        引擎安装、Python 依赖与权重下载已统一至「计算引擎中心」管理
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          openEnginesModal();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-xs font-medium"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        前往引擎中心安装配置
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           {/* 2. 反应物 + 试剂输入与互斥体检 */}
@@ -246,7 +254,12 @@ export const ReactionPredictModal: React.FC = () => {
               type="button"
               disabled={
                 !reactionModelEnabled ||
-                !reactionModelStatus?.installed ||
+                !(
+                  reactionModelStatus?.installed &&
+                  reactionModelStatus?.pythonAvailable &&
+                  reactionModelStatus?.scriptFound &&
+                  reactionModelStatus?.depsOk
+                ) ||
                 isPredictingReaction ||
                 hasBlockingConflict
               }

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
@@ -10,21 +12,32 @@ pub struct OnnxSlotStatus {
 
 /// L2 ONNX 推理槽位（零预置冗余权重，严格要求特征与 chem-core / 3D 坐标对齐）
 pub fn inspect_onnx_slot(app: &AppHandle) -> OnnxSlotStatus {
-    let mut models = Vec::new();
+    let mut scan_dirs: Vec<PathBuf> = Vec::new();
     if let Ok(res_dir) = app.path().resource_dir() {
-        let model_dir = res_dir.join("models");
-        if let Ok(entries) = std::fs::read_dir(&model_dir) {
+        scan_dirs.push(res_dir.join("models"));
+    }
+    if let Ok((data_root, _)) = crate::storage::resolve_data_root(app) {
+        let models_root = data_root.join("models");
+        scan_dirs.push(models_root.clone());
+        scan_dirs.push(models_root.join("ReactionT5v2-forward"));
+        scan_dirs.push(models_root.join("ReactionT5v2-forward-onnx"));
+    }
+
+    let mut discovered = BTreeSet::new();
+    for dir in scan_dirs {
+        if let Ok(entries) = std::fs::read_dir(&dir) {
             for entry in entries.flatten() {
                 let p = entry.path();
                 if p.extension().and_then(|e| e.to_str()) == Some("onnx") {
                     if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                        models.push(name.to_string());
+                        discovered.insert(name.to_string());
                     }
                 }
             }
         }
     }
 
+    let models: Vec<String> = discovered.into_iter().collect();
     if models.is_empty() {
         OnnxSlotStatus {
             ready: false,

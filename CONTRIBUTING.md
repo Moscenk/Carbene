@@ -68,13 +68,13 @@ Signed-off-by: Your Name <you@example.com>
 
 | 改动类型 | 版本位 | 示例 | 判断标准 |
 |---|---|---|---|
-| 修 Bug、文案、样式微调、依赖升级 | **PATCH** | 0.7.0 → 0.7.1 | 用户感知不到新能力 |
-| 新增用户可见功能 / 显著能力提升 | **MINOR** | 0.7.1 → 0.8.0 | 有新的可用功能或明显改进 |
+| 修 Bug、文案、样式微调、依赖升级 | **PATCH** | 0.4.0 → 0.4.1 | 用户感知不到新能力 |
+| 新增用户可见功能 / 显著能力提升 | **MINOR** | 0.4.1 → 0.5.0 | 有新的可用功能或明显改进 |
 | 不兼容变更、里程碑 | **MAJOR** | 0.x → 1.0.0 | 破坏性改动或正式版 |
 
 **不要为每次提交都发版**。只有构成「一次可描述的改进」时才升版本号；一天内连续发多个 MINOR 版本通常说明改动应合并为一次发布。
 
-版本号统一用脚本修改，**禁止手改**（共 5 处需同步，手改必漏）：
+版本号统一用脚本修改，**禁止手改**（共 6 处需同步，手改必漏）：
 
 ```bash
 pnpm version:show      # 查看当前版本
@@ -83,11 +83,11 @@ pnpm version:minor     # 有显著新功能
 pnpm version:major     # 里程碑
 
 # 或直接指定
-node scripts/bump-version.mjs 0.7.2
+node scripts/bump-version.mjs 0.4.2
 ```
 
 脚本会同步 `package.json`、workspace `Cargo.toml`、`src-tauri/Cargo.toml`、
-`tauri.conf.json` 与 `src/kernel/kernelBridge.ts` 的版本兜底值
+`src-tauri/tauri.conf.json`、`src/kernel/kernelBridge.ts` 的版本兜底值与 `public/sw.js`
 （`crates/*` 继承 workspace 版本，无需单独改）。
 
 发版时 tag 注释会被自动写入 Release 说明，请写清「新增 / 修复」两段。
@@ -173,13 +173,13 @@ This project uses semantic versioning `MAJOR.MINOR.PATCH`, but we are in the **0
 
 | Change type | Bump | Example | Test |
 |---|---|---|---|
-| Bug fix, copy tweak, minor styling, dependency bump | **PATCH** | 0.7.0 → 0.7.1 | Users gain no new capability |
-| New user-visible feature or clear capability improvement | **MINOR** | 0.7.1 → 0.8.0 | There is something new to use |
+| Bug fix, copy tweak, minor styling, dependency bump | **PATCH** | 0.4.0 → 0.4.1 | Users gain no new capability |
+| New user-visible feature or clear capability improvement | **MINOR** | 0.4.1 → 0.5.0 | There is something new to use |
 | Breaking change or milestone | **MAJOR** | 0.x → 1.0.0 | Incompatible or "1.0 ready" |
 
 **Do not cut a release for every commit.** Bump only when you have one describable improvement. Several MINOR releases in a single day usually means those changes should have shipped together.
 
-Always change the version with the script, **never by hand** (five files must stay in sync, so manual edits will drift):
+Always change the version with the script, **never by hand** (six files must stay in sync, so manual edits will drift):
 
 ```bash
 pnpm version:show      # current version
@@ -188,11 +188,11 @@ pnpm version:minor     # significant new features
 pnpm version:major     # milestone
 
 # or set it explicitly
-node scripts/bump-version.mjs 0.7.2
+node scripts/bump-version.mjs 0.4.2
 ```
 
 The script updates `package.json`, the workspace `Cargo.toml`, `src-tauri/Cargo.toml`,
-`tauri.conf.json` and the fallback in `src/kernel/kernelBridge.ts`
+`src-tauri/tauri.conf.json`, the fallback in `src/kernel/kernelBridge.ts`, and `public/sw.js`
 (`crates/*` inherit the workspace version).
 
 The tag annotation becomes the release notes automatically, so write both

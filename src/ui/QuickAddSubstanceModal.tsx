@@ -11,35 +11,17 @@ import {
   type SubstanceCategory,
   type SubstanceEntryWithSource,
 } from '../kernel/substanceEncyclopedia';
-import {
-  buildPresetGraph,
-  QUICK_SUBSTANCE_PRESETS,
-  type QuickSubstanceDomain,
-  type QuickSubstancePreset,
-} from '../kernel/universalReactionSandbox';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 interface QuickAddSubstanceModalProps {
   onClose: () => void;
 }
 
-type ModalTab = 'all_kb' | QuickSubstanceDomain;
-
-const DOMAIN_TABS: Array<{ id: ModalTab; label: string }> = [
-  { id: 'all_kb', label: '全部物质库' },
-  { id: 'carbene_radical', label: '卡宾 / 自由基' },
-  { id: 'inorganic', label: '无机酸碱盐' },
-  { id: 'coordination', label: '配合物 / 金属' },
-  { id: 'organic', label: '经典有机' },
-];
-
 export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ onClose }) => {
-  const addPresetSubstanceNode = useWorkspaceStore((s) => s.addPresetSubstanceNode);
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
 
-  const [tab, setTab] = useState<ModalTab>('all_kb');
   const [category, setCategory] = useState<SubstanceCategory | 'all'>('all');
   const [query, setQuery] = useState('');
   const [pageSize, setPageSize] = useState(60);
@@ -81,7 +63,6 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const hasStrongTier0Hit = !qTrim || hasExactTier0 || localList.length >= 10;
   const hasTier1Db = Boolean(sqliteStats?.exists && sqliteStats.tier1Count > 0);
   const shouldQueryTier1 =
-    tab === 'all_kb' &&
     Boolean(sqliteStats?.exists && sqliteStats.totalCount > 0 && qTrim) &&
     (!hasStrongTier0Hit || expandedTier1Query === qTrim);
 
@@ -109,7 +90,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
 
   useEffect(() => {
     setPageSize(60);
-  }, [query, category, tab]);
+  }, [query, category]);
 
   const mergedOfflineList: SubstanceEntryWithSource[] = useMemo(() => {
     if (sqliteList.length === 0) return localList;
@@ -132,38 +113,6 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     () => mergedOfflineList.slice(0, pageSize),
     [mergedOfflineList, pageSize]
   );
-
-  const presets = useMemo(() => {
-    if (tab === 'all_kb') return [];
-    return QUICK_SUBSTANCE_PRESETS.filter((p) => {
-      if (p.domain !== tab) return false;
-      if (!qLower) return true;
-      return (
-        p.title.toLowerCase().includes(qLower) ||
-        p.tag.toLowerCase().includes(qLower) ||
-        p.formulaHint.toLowerCase().includes(qLower) ||
-        p.notes.toLowerCase().includes(qLower)
-      );
-    });
-  }, [tab, qLower]);
-
-  const handleInsertPreset = async (preset: QuickSubstancePreset) => {
-    const graph = buildPresetGraph(
-      `preset-${preset.id}-${Date.now()}`,
-      preset.atoms,
-      preset.bonds,
-      Boolean(preset.explicitH)
-    );
-    await addPresetSubstanceNode({
-      title: preset.title,
-      graph,
-      kind: preset.kind,
-      spinLabel: preset.spinLabel,
-      notes: preset.notes,
-    });
-    setAddedCount((c) => c + 1);
-    setLastAddedLabel(preset.title);
-  };
 
   const handleInsertSubstance = async (entry: SubstanceEntryWithSource) => {
     if (!entry.smiles) return;
@@ -250,63 +199,39 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             </button>
           </form>
 
-          {/* 域标签切换条 */}
+          {/* 细分分类筛选栏 */}
           <div className="flex flex-wrap items-center gap-1.5">
-            {DOMAIN_TABS.map((t) => (
+            <button
+              type="button"
+              onClick={() => setCategory('all')}
+              className={`px-2.5 py-1 rounded-md text-[11px] transition-colors ${
+                category === 'all'
+                  ? 'bg-sky-500 text-slate-950 font-semibold'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              全部分类
+            </button>
+            {SUBSTANCE_CATEGORIES.map((cat) => (
               <button
-                key={t.id}
+                key={cat}
                 type="button"
-                onClick={() => setTab(t.id)}
-                className={`px-2.5 py-1 rounded-md text-xs transition-colors ${
-                  tab === t.id
+                onClick={() => setCategory(cat)}
+                className={`px-2.5 py-1 rounded-md text-[11px] transition-colors ${
+                  category === cat
                     ? 'bg-sky-500 text-slate-950 font-semibold'
                     : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                 }`}
               >
-                {t.label}
-                {t.id === 'all_kb' ? ` (${totalLocalCount.toLocaleString()})` : ''}
+                {cat}
               </button>
             ))}
-            <span className="ml-auto text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-              可连续点击「放到画布」，添加 2 种及以上后按 Shift 多选即可混合推演
-            </span>
           </div>
-
-          {tab === 'all_kb' && (
-            <div className="flex flex-wrap gap-1">
-              <button
-                type="button"
-                onClick={() => setCategory('all')}
-                className={`px-2 py-0.5 rounded text-[11px] ${
-                  category === 'all'
-                    ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                }`}
-              >
-                全部分类
-              </button>
-              {SUBSTANCE_CATEGORIES.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategory(cat)}
-                  className={`px-2 py-0.5 rounded text-[11px] ${
-                    category === cat
-                      ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-4">
-          {tab === 'all_kb' ? (
-            <div className="space-y-3">
-              {sqliteLoading && visibleKbItems.length === 0 && (
+          <div className="space-y-3">
+            {sqliteLoading && visibleKbItems.length === 0 && (
                 <div className="py-6 flex items-center justify-center gap-2 text-slate-300">
                   <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
                   <span>正在检索本地 Tier 1 SQLite 离线库…</span>
@@ -409,64 +334,22 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                 </div>
               )}
 
-              {hasStrongTier0Hit && qTrim && hasTier1Db && expandedTier1Query !== qTrim && (
-                <div className="flex justify-center pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setExpandedTier1Query(qTrim)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[11px]"
-                  >
-                    <Database className="w-3.5 h-3.5" />
-                    <span>
-                      已优先命中 Tier 0 极速库（{localList.length} 条）· 点击展开检索 Tier 1 扩充库（+
-                      {(sqliteStats?.tier1Count ?? 0).toLocaleString()} 条）
-                    </span>
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {presets.map((p) => (
-                <div
-                  key={p.id}
-                  className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-sky-500/50 transition-colors flex flex-col justify-between gap-2"
+            {hasStrongTier0Hit && qTrim && hasTier1Db && expandedTier1Query !== qTrim && (
+              <div className="flex justify-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => setExpandedTier1Query(qTrim)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[11px]"
                 >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-100">{p.title}</span>
-                      <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 shrink-0">
-                        {p.formulaHint}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]">
-                        {p.tag}
-                      </span>
-                      {p.spinLabel && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[calc(0.625rem*var(--cb-text-scale))]">
-                          {p.spinLabel}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-1.5 leading-relaxed">
-                      {p.notes}
-                    </p>
-                  </div>
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => void handleInsertPreset(p)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium"
-                    >
-                      <Plus className="w-3 h-3" />
-                      放到画布
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                  <Database className="w-3.5 h-3.5" />
+                  <span>
+                    已优先命中 Tier 0 极速库（{localList.length} 条）· 点击展开检索 Tier 1 扩充库（+
+                    {(sqliteStats?.tier1Count ?? 0).toLocaleString()} 条）
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="px-4 py-2.5 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between gap-3 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">

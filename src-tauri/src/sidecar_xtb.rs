@@ -862,7 +862,7 @@ pub async fn download_xtb_binary(
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(300))
-        .user_agent("Carbene-Desktop/0.6.0")
+        .user_agent(concat!("Carbene-Desktop/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
 

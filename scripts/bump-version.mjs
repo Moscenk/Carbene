@@ -3,19 +3,19 @@
  * Carbene 版本号管理（单一入口）
  *
  * 背景：版本号原本分散在 6 个文件里手改，容易漏改导致
- * 「exe 显示 0.5.0、package.json 写 0.6.0」这类不一致。
+ * 「exe 显示 0.3.3、package.json 写 0.4.0」这类不一致。
  *
  * 用法：
- *   node scripts/bump-version.mjs patch        # 0.7.0 -> 0.7.1  修 Bug / 小改动
- *   node scripts/bump-version.mjs minor        # 0.7.0 -> 0.8.0  有显著新功能
- *   node scripts/bump-version.mjs major        # 0.7.0 -> 1.0.0  不兼容变更 / 里程碑
- *   node scripts/bump-version.mjs 0.7.2        # 直接指定版本号
+ *   node scripts/bump-version.mjs patch        # 0.4.0 -> 0.4.1  修 Bug / 小改动
+ *   node scripts/bump-version.mjs minor        # 0.4.0 -> 0.5.0  有显著新功能
+ *   node scripts/bump-version.mjs major        # 0.4.0 -> 1.0.0  不兼容变更 / 里程碑
+ *   node scripts/bump-version.mjs 0.4.2        # 直接指定版本号
  *   node scripts/bump-version.mjs --show       # 只打印当前版本
  *   node scripts/bump-version.mjs patch --dry  # 预览改动，不落盘
  *
  * 同步位置：package.json、workspace Cargo.toml、src-tauri/Cargo.toml、
- *          crates/chem-core/Cargo.toml、crates/chem-core-wasm/Cargo.toml、
- *          src-tauri/tauri.conf.json、src/kernel/kernelBridge.ts 的版本兜底值
+ *          crates/chem-core/Cargo.toml（继承 workspace）、crates/chem-core-wasm/Cargo.toml（继承 workspace）、
+ *          src-tauri/tauri.conf.json、src/kernel/kernelBridge.ts 的版本兜底值、public/sw.js
  */
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -32,6 +32,7 @@ const TARGETS = [
   // crates/* 使用 version.workspace = true，继承 workspace.package.version，无需单独改写
   { file: 'src-tauri/tauri.conf.json', re: /("version"\s*:\s*")(\d+\.\d+\.\d+)(")/ },
   { file: 'src/kernel/kernelBridge.ts', re: /(__APP_VERSION__\s*:\s*')(\d+\.\d+\.\d+)(')/ },
+  { file: 'public/sw.js', re: /(const\s+VERSION\s*=\s*'carbene-v)(\d+\.\d+\.\d+)(')/ },
 ];
 
 function readCurrent() {

@@ -1,3 +1,5 @@
+//! WebAssembly (`wasm-bindgen`) bridge exposing `chem-core` to the browser Web Demo and Vite frontend.
+
 use chem_core::{
     apply_curved_arrows, evaluate_18e_rule, export_acs_svg, export_latex_chemfig, parse_multi_sdf,
     parse_v2000_molfile, recompute_stoich_dag, refresh_l1_overlays, CanvasDocument, ChemGraph,

@@ -21,7 +21,7 @@ export const BUILTIN_CHEM_SKILLS: ChemSkillDefinition[] = [
     name: '逆合成与断键规划 (Retrosynthesis)',
     shortLabel: '逆合成规划',
     category: '合成与机理',
-    description: '基于 Corey 合成子分析法拆解目标分子，调用 156+ 机理库与物质百科评估可行路线与试剂安全。',
+    description: '基于 Corey 合成子分析法拆解目标分子，调用 189+ 机理库与物质百科评估可行路线与试剂安全。',
     recommendedTools: ['search_reaction_mechanism_kb', 'lookup_substance_encyclopedia', 'add_reaction_route'],
     instructions: [
       '【已激活化学 Skill：逆合成与断键规划】',

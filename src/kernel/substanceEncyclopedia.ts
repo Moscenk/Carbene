@@ -15,12 +15,12 @@ import {
 
 export type SubstanceCategory =
   | '常用溶剂'
-  | '有机酸碱与缩合剂'
+  | '无机酸碱与基础原料'
   | '氧化剂与还原剂'
   | '催化配体与金属试剂'
+  | '有机酸碱与缩合剂'
   | '有机基础原料与中间体'
-  | '药物与天然产物'
-  | '无机酸碱与基础原料';
+  | '药物与天然产物';
 
 export interface SubstanceEntry {
   id: string;
@@ -44,12 +44,12 @@ export interface SubstanceEntry {
 
 export const SUBSTANCE_CATEGORIES: SubstanceCategory[] = [
   '常用溶剂',
-  '有机酸碱与缩合剂',
+  '无机酸碱与基础原料',
   '氧化剂与还原剂',
   '催化配体与金属试剂',
+  '有机酸碱与缩合剂',
   '有机基础原料与中间体',
   '药物与天然产物',
-  '无机酸碱与基础原料',
 ];
 
 export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [

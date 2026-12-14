@@ -2,7 +2,7 @@
  * Carbene AI 只读化学知识库与内核自检工具集（自动执行，无需写入审批）
  * 让已连接的大模型在回答前主动查阅：
  * 1. 化学物质百科（CAS、熔沸点、pKa、GHS 危害、安全要点、SMILES）
- * 2. 156+ 反应机理知识库（SMIRKS、试剂条件、ΔH‡/ΔS‡、选择性、分步弯箭头）
+ * 2. 189+ 反应机理知识库（SMIRKS、试剂条件、ΔH‡/ΔS‡、选择性、分步弯箭头）
  * 3. Carbene 本地确定性化学引擎（同锅试剂红牌检查、当前分子反应边 Eyring 分支比、精确质量与结构简式）
  */
 
@@ -42,7 +42,7 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'lookup_substance_encyclopedia',
       description:
-        '查询化学物质数据（三级检索引擎）：(1) 内置 316+ 精选高频试剂/溶剂/催化剂/药物的完整 CAS、物性、pKa、GHS 与安全要点；(2) 桌面端本地 SQLite FTS5 开源万级离线库（Wikidata CC0 等，毫秒级支持中英文名与 CAS）；(3) 自动联网检索 PubChem（1.19 亿化合物 + PUG-View GHS 危害摘要）。查询生僻物质时请优先传英文名或 CAS 号以提高命中率。',
+        '查询化学物质数据（三级检索引擎）：(1) 内置 10,000 条 Tier 0 精选（核心高配 316 条含完整实测物性/pKa + 全量含 CAS/分子式/GHS 与安全要点）；(2) 桌面端本地 SQLite FTS5 核心库（carbene_core.sqlite，567,468 条物质 + 12 张参考表，毫秒级支持中英文名与 CAS）；(3) 自动联网检索 PubChem（1.19 亿化合物 + PUG-View GHS 危害摘要）。查询生僻物质时请优先传英文名或 CAS 号以提高命中率。',
       parameters: {
         type: 'object',
         properties: {
@@ -174,7 +174,7 @@ export async function executeReadOnlyChemTool(
         toolCallId: call.id,
         toolName: name,
         badge: `机理知识库("${q}") · 无命中`,
-        resultText: `未在 156+ 本地反应机理知识库中找到与「${q}」匹配的词条。`,
+        resultText: `未在 189+ 本地反应机理知识库中找到与「${q}」匹配的词条。`,
       };
     }
     const formatted = hits

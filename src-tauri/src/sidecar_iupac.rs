@@ -5,6 +5,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::storage::resolve_data_root;
 
+const EMBEDDED_STOUT_SIDECAR: &str = include_str!("../../scripts/stout_sidecar.py");
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IupacSidecarStatus {
@@ -66,19 +68,38 @@ fn resolve_stout_dir(app: &AppHandle) -> Option<PathBuf> {
 }
 
 fn resolve_stout_script(app: &AppHandle) -> Option<PathBuf> {
-    if let Ok(res_dir) = app.path().resource_dir() {
-        let candidate = res_dir.join("scripts").join("stout_sidecar.py");
-        if candidate.exists() {
-            return Some(candidate);
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("scripts").join("stout_sidecar.py"));
+            candidates.push(dir.join("resources").join("stout_sidecar.py"));
         }
+    }
+    if let Ok(res_dir) = app.path().resource_dir() {
+        candidates.push(res_dir.join("scripts").join("stout_sidecar.py"));
+        candidates.push(res_dir.join("_up_").join("scripts").join("stout_sidecar.py"));
+        candidates.push(res_dir.join("stout_sidecar.py"));
     }
     if let Ok(cwd) = std::env::current_dir() {
-        let candidate = cwd.join("scripts").join("stout_sidecar.py");
-        if candidate.exists() {
-            return Some(candidate);
-        }
+        candidates.push(cwd.join("scripts").join("stout_sidecar.py"));
+        candidates.push(cwd.join("..").join("scripts").join("stout_sidecar.py"));
     }
-    None
+    if let Some(existing) = candidates.into_iter().find(|p| p.exists()) {
+        return Some(existing);
+    }
+
+    let (data_root, _) = resolve_data_root(app).ok()?;
+    let scripts_dir = data_root.join("scripts");
+    std::fs::create_dir_all(&scripts_dir).ok()?;
+    let target = scripts_dir.join("stout_sidecar.py");
+    let needs_write = match std::fs::read_to_string(&target) {
+        Ok(existing) => existing != EMBEDDED_STOUT_SIDECAR,
+        Err(_) => true,
+    };
+    if needs_write {
+        std::fs::write(&target, EMBEDDED_STOUT_SIDECAR).ok()?;
+    }
+    Some(target)
 }
 
 pub fn check_iupac_sidecar_status(app: &AppHandle) -> IupacSidecarStatus {

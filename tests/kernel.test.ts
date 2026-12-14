@@ -462,7 +462,7 @@ check('Smart-SVG / Smart-PNG / chemfig / DAG 收率级联往返正常', () => {
   return `SVG + PNG + chemfig + DAG (${prodMmol} mmol) OK`;
 });
 
-// ===== 8. v0.3.0 Reaction Knowledge Base & Real Skeleton Graph Transforms =====
+// ===== 8. Reaction Knowledge Base & Real Skeleton Graph Transforms =====
 check('反应机理知识库 (24 条) + 底物真实拓扑图变换 (SN2 瓦尔登翻转 / E2 Zaitsev & Hofmann / NaBH4)', () => {
   if (REACTION_KNOWLEDGE_BASE.length < 20) {
     throw new Error(`Expected >=20 reaction KB entries, got ${REACTION_KNOWLEDGE_BASE.length}`);
@@ -495,7 +495,7 @@ check('反应机理知识库 (24 条) + 底物真实拓扑图变换 (SN2 瓦尔�
   return `${REACTION_KNOWLEDGE_BASE.length} KB entries | SN2 Wedge->Dash | E2 Zaitsev & Hofmann OK`;
 });
 
-// ===== 9. v0.3.0 48 Templates, Biopolymers, Offline IUPAC, Volumetric .cube & Spectroscopy Solvent =====
+// ===== 9. Structure Templates, Biopolymers, Offline IUPAC, Volumetric .cube & Spectroscopy Solvent =====
 check('48 结构模板库 + 多肽/DNA/RNA 构建器 + 离线 IUPAC 双向解析', () => {
   if (STRUCTURE_TEMPLATES.length < 48) {
     throw new Error(`Expected >=48 templates, got ${STRUCTURE_TEMPLATES.length}`);
@@ -972,7 +972,7 @@ check('多反应物自动排版 + 25 套教材机理图谱 + 宇宙沙盒跨领�
       }
     }
   }
-  // 校验全部 13 套机理图谱的语义几何锚点（每个键、孤对电子、自由基、弯箭头起点/终点均严格指向存在的原子或索引）
+  // 校验全部 25 套机理图谱的语义几何锚点（每个键、孤对电子、自由基、弯箭头起点/终点均严格指向存在的原子或索引）
   let totalSteps = 0;
   let totalArrows = 0;
   let totalLonePairs = 0;
@@ -1744,7 +1744,7 @@ async function runAsyncArchitectureTests() {
   }
 
 
-  // ===== v0.8.0 深度加固回归测试：超原子计算解耦 + 真实ChemDraw嵌套CDXML + 磺酰胺/Boc/杂环逆合成 + 扩容pKa =====
+  // ===== 深度加固回归测试：超原子计算解耦 + 真实ChemDraw嵌套CDXML + 磺酰胺/Boc/杂环逆合成 + 扩容pKa =====
   try {
     // 1) 超原子折叠态 vs 展开态 100% 数值等价（分子式、MW、Exact Mass、逆合成 Boc FGI、pKa）
     const foldedBocAniline = buildPresetGraph(
@@ -1961,13 +1961,13 @@ async function runAsyncArchitectureTests() {
     }
 
     results.push({
-      name: 'v0.8.0 深度加固：超原子折叠态等价计算 + 嵌套CDXML栈式解析 + 磺酰胺/Boc/杂环逆合成(75+砌块) + 扩容pKa',
+      name: '深度加固回归测试：超原子折叠态等价计算 + 嵌套CDXML栈式解析 + 磺酰胺/Boc/杂环逆合成(75+砌块) + 扩容pKa',
       ok: true,
       detail: `Boc折叠==展开(${sumFolded.formula}, MW=${sumFolded.mol_weight}) | CDXML嵌套+WedgeEnd翻转OK | 商用砌块=${COMMERCIAL_BUILDING_BLOCKS.length} | 磺酰胺pKa=${sulfPka.acidicPkas[0]} | 乙酰丙酮pKa=${acacPka.acidicPkas[0]}`,
     });
   } catch (err) {
     results.push({
-      name: 'v0.8.0 深度加固：超原子折叠态等价计算 + 嵌套CDXML栈式解析 + 磺酰胺/Boc/杂环逆合成(75+砌块) + 扩容pKa',
+      name: '深度加固回归测试：超原子折叠态等价计算 + 嵌套CDXML栈式解析 + 磺酰胺/Boc/杂环逆合成(75+砌块) + 扩容pKa',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });
@@ -2812,7 +2812,7 @@ async function runAsyncArchitectureTests() {
     });
   }
 
-  console.log('===== CARBENE v0.5.0+ ARCHITECTURE REFACTOR TEST SUITE =====');
+  console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {
     console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + ' :: ' + r.detail);

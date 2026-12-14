@@ -1,6 +1,6 @@
 # Third-Party Licenses
 
-Carbene itself is licensed under the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)).
+Carbene itself is licensed under the **GNU Affero General Public License v3.0** (see [COPYING](COPYING)).
 This document acknowledges the third-party components the project builds on, and the optional
 external engines it can drive. Each component remains under its own license.
 
@@ -66,11 +66,22 @@ The Rust dependency tree is declared in `Cargo.lock`. Core crate licenses in use
 
 ---
 
+## Offline Chemical Knowledge Base & Optional ML Weights
+
+Carbene bundles license-clean curated Tier 0 entries (`CC0` / `Public Domain` / original `AGPL-3.0`) and optionally downloads/loads the **Tier 1 Core Offline Database (`carbene_core.sqlite` v2.0.0)** and **ReactionT5v2** inference weights from official releases:
+
+| Dataset / Model | Purpose | License | Reference |
+|---|---|---|---|
+| **PubChemLite for Exposomics** (2026-05-29) | 557,468 Tier 1 compounds (`carbene_core.sqlite`) | **CC-BY-4.0** | <https://zenodo.org/records/20439729> |
+| **NASA Glenn CEA** | 2,030 inorganic thermodynamic species ($\Delta_f H^\circ$, $S^\circ$, NASA-9) | **Apache-2.0** | <https://github.com/nasa/cea> |
+| **Wikidata Chemistry & NCBI PubChem** | Multilingual chemical labels, CAS mappings, GHS summaries | **CC0-1.0 / Public Domain** | <https://www.wikidata.org/> |
+| **ReactionT5v2-forward (INT8 ONNX)** | Optional offline forward reaction prediction (`192 MB`) | **Apache-2.0** | <https://huggingface.co/sagawa/ReactionT5v2-forward> |
+
+---
+
 ## Optional external engines (NOT bundled)
 
-Carbene runs completely offline with its built-in L0/L1 layers. The following are **optional**:
-the user must obtain them separately and point Carbene at their executable path.
-They are never downloaded automatically and are not distributed in this repository.
+Carbene runs completely offline with its built-in L0/L1 layers. `xtb` can be downloaded inside Engine Center directly from its official LGPL GitHub Releases; `OpenBabel` and `ORCA` must be supplied separately by the user.
 
 | Engine | Purpose | License | Notes |
 |---|---|---|---|

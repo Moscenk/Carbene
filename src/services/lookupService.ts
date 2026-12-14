@@ -112,7 +112,7 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     };
   }
 
-  // 1. 本地离线字典优先（直连 316+ 本地物质百科 + 170+ 结构模板 + 基础别名）
+  // 1. 本地离线字典优先（直连 10,000 条 Tier 0 本地物质百科 + 304+ 结构模板 + 基础别名）
   const lower = q.toLowerCase();
   const localHit = LOCAL_MOLECULE_DICT.find((item) =>
     item.aliases.some((a) => a.toLowerCase() === lower)
@@ -144,7 +144,7 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     };
   }
 
-  // 1.15 离线结构模板库精确匹配（170+ 常见骨架/杂环/药物/配体）
+  // 1.15 离线结构模板库精确匹配（304+ 常见骨架/杂环/药物/配体）
   const tplHit = getAllStructureTemplates().find(
     (t) => t.nameZh.toLowerCase() === lower || t.nameEn.toLowerCase() === lower
   );

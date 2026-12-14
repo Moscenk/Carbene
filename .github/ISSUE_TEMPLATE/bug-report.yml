@@ -22,6 +22,6 @@ body:
     id: version
     attributes:
       label: 版本号与系统
-      placeholder: "例如：v0.3.0 / Windows 11 / Chrome 130"
+      placeholder: "例如：v0.4.0 / Windows 11 / Chrome 130"
     validations:
       required: false

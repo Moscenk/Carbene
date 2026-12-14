@@ -1067,7 +1067,7 @@ export const CopilotDrawer: React.FC = () => {
       '- run_chem_kernel_check(mode, reagents?): 调用确定性内核——同锅试剂安全红牌 / 当前分子 Eyring 反应边预测 / 精确质量与结构简式。',
       '重要：凡是涉及具体试剂或溶剂的物性、安全、相容性，人名反应机理，合成路线规划，或你不确定的事实，**必须先调用上述只读工具核实**，再基于返回结果作答。不要凭记忆臆断。',
       '',
-      '【画布写入工具（支持 v0.5.0 全新教材显示逻辑 · 人工审批门控）】',
+      '【画布写入工具（支持教材级反应画布显示逻辑 · 人工审批门控）】',
       '1. 你拥有写入画布的工具：add_molecule_node、add_reaction_route、connect_reaction_edge、update_node_notes、replace_node_structure。',
       '2. 画布支持完整教材级化学方程式渲染（写入后自动分层排版）：',
       '   - 多反应物/多产物（A + B ⟶ C + D）：在 add_reaction_route.steps 中优先使用 from_keys: ["n1","n2"]、to_keys: ["n3","n4"]（或在 connect_reaction_edge 用 from_node_ids/to_node_ids），把关键参与反应物画为独立卡片并用 "+" 相连，不要把核心反应物全塞进 reagents 文本。',

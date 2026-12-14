@@ -589,31 +589,45 @@ export const ExportEnginesModal: React.FC = () => {
               </div>
 
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-emerald-300">ReactionT5v2-forward 离线反应预测（MIT）</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setReactionModelEnabled(!reactionModelEnabled)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
-                        reactionModelEnabled
-                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-                          : 'bg-slate-800 border-slate-700 text-slate-400'
-                      }`}
-                    >
-                      {reactionModelEnabled ? '已启用' : '已关闭'}
-                    </button>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
-                        reactionModelStatus?.installed
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-amber-500/20 text-amber-300'
-                      }`}
-                    >
-                      {reactionModelStatus?.installed ? '已就绪' : '待安装'}
-                    </span>
-                  </div>
-                </div>
+                {(() => {
+                  const reactionReady = Boolean(
+                    reactionModelStatus?.installed &&
+                      reactionModelStatus?.pythonAvailable &&
+                      reactionModelStatus?.scriptFound &&
+                      reactionModelStatus?.depsOk
+                  );
+                  return (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-emerald-300">ReactionT5v2-forward 离线反应预测（MIT）</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setReactionModelEnabled(!reactionModelEnabled)}
+                          className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+                            reactionModelEnabled
+                              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                              : 'bg-slate-800 border-slate-700 text-slate-400'
+                          }`}
+                        >
+                          {reactionModelEnabled ? '已启用' : '已关闭'}
+                        </button>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
+                            reactionReady
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          {reactionReady
+                            ? '已就绪'
+                            : reactionModelStatus?.installed
+                              ? '环境待补齐'
+                              : '待安装'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <p className="text-slate-400">{reactionModelStatus?.message ?? '正在检测 Python 与模型状态…'}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input

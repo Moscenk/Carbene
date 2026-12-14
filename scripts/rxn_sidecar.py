@@ -23,6 +23,7 @@ import math
 import os
 import sys
 from pathlib import Path
+from typing import Optional
 
 
 def canonicalize_smiles(smi: str) -> str:
@@ -67,13 +68,31 @@ def is_onnx_runtime_available() -> bool:
         return False
 
 
-def check_deps() -> None:
+def check_deps(model_dir: Optional[Path] = None) -> None:
     missing = []
-    for pkg in ("torch", "transformers", "sentencepiece"):
-        try:
-            __import__(pkg)
-        except ImportError:
-            missing.append(pkg)
+    if model_dir is not None and has_onnx_weights(model_dir):
+        onnx_missing = []
+        for pkg in ("onnxruntime", "transformers", "numpy"):
+            try:
+                __import__(pkg)
+            except ImportError:
+                onnx_missing.append(pkg)
+        if not onnx_missing:
+            missing = []
+        else:
+            torch_missing = []
+            for pkg in ("torch", "transformers", "sentencepiece"):
+                try:
+                    __import__(pkg)
+                except ImportError:
+                    torch_missing.append(pkg)
+            missing = torch_missing if torch_missing else []
+    else:
+        for pkg in ("torch", "transformers", "sentencepiece"):
+            try:
+                __import__(pkg)
+            except ImportError:
+                missing.append(pkg)
     onnx_ready = is_onnx_runtime_available()
     cuda_available = False
     gpu_name = None
@@ -317,11 +336,10 @@ def do_predict(model_dir: Path, reactant: str, reagent: str, top_k: int, backend
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     try:
-        import torch
-        from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+        from transformers import AutoTokenizer
     except ImportError as exc:
         sys.stderr.write(
-            f"缺少 Python 依赖（需安装 torch、transformers、sentencepiece）: {exc}\n"
+            f"缺少 Python 依赖（需安装 transformers）: {exc}\n"
         )
         sys.exit(2)
 
@@ -331,22 +349,27 @@ def do_predict(model_dir: Path, reactant: str, reagent: str, top_k: int, backend
 
     tokenizer = AutoTokenizer.from_pretrained(str(model_dir), local_files_only=True)
     prompt = f"REACTANT:{reactant.strip()}REAGENT:{reagent.strip() if reagent.strip() else ' '}"
-    inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=256)
     num_beams = max(top_k, 5)
 
-    cuda_ready = bool(torch.cuda.is_available())
+    cuda_ready = False
+    try:
+        import torch as _torch
+        cuda_ready = bool(_torch.cuda.is_available())
+    except Exception:
+        cuda_ready = False
+
     use_onnx = False
     if backend == "onnx":
         use_onnx = is_onnx_runtime_available() and has_onnx_weights(model_dir)
         if not use_onnx:
-            sys.stderr.write("已指定 --backend onnx，但缺少 onnxruntime/optimum 或 ONNX 权重文件\n")
+            sys.stderr.write("已指定 --backend onnx，但缺少 onnxruntime 或 ONNX 权重文件\n")
             sys.exit(4)
     elif backend == "auto" and not cuda_ready:
         use_onnx = is_onnx_runtime_available() and has_onnx_weights(model_dir)
 
     active_backend = "torch"
     if use_onnx:
-        # 原生 onnxruntime 贪心解码：不依赖 optimum，避免其与新版 Python/transformers 的兼容问题
+        # 原生 onnxruntime 贪心解码：不依赖 optimum 或 PyTorch
         text, score = predict_onnx_native(model_dir, prompt, tokenizer, top_k)
         cleaned = text.replace(" ", "").strip()
         canon = canonicalize_smiles(cleaned) or cleaned
@@ -362,6 +385,16 @@ def do_predict(model_dir: Path, reactant: str, reagent: str, top_k: int, backend
         return
 
     else:
+        try:
+            import torch
+            from transformers import AutoModelForSeq2SeqLM
+        except ImportError as exc:
+            sys.stderr.write(
+                f"缺少 Python 依赖（PyTorch 回退推理需安装 torch、transformers、sentencepiece）: {exc}\n"
+            )
+            sys.exit(2)
+
+        inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=256)
         device = (
             "cuda"
             if torch.cuda.is_available()
@@ -430,7 +463,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.check_deps:
-        check_deps()
+        check_deps(Path(args.model_dir) if args.model_dir else None)
         return
 
     if not args.model_dir:

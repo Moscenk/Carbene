@@ -1,3 +1,6 @@
+//! Core pure-Rust chemistry kernel (`chem-core`): BE-matrix reaction evaluator,
+//! layered stereochemistry, 18-electron coordination checks, stoichiometry DAG, and exports.
+
 pub mod be_matrix;
 pub mod coordination;
 pub mod descriptors;

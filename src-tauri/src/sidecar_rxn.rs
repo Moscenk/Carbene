@@ -9,6 +9,8 @@ use crate::storage::resolve_data_root;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+const EMBEDDED_RXN_SIDECAR: &str = include_str!("../../scripts/rxn_sidecar.py");
+
 pub const DEFAULT_MODEL_ID: &str = "sagawa/ReactionT5v2-forward";
 
 /// 预量化 INT8 ONNX 模型包（192 MB，无需 PyTorch/CUDA，仅需 onnxruntime）。
@@ -79,10 +81,13 @@ fn find_python(custom_python: Option<&str>) -> Option<String> {
     let candidates = ["python3", "python"];
 
     for bin in candidates {
-        if let Ok(out) = std::process::Command::new(bin)
-            .arg("--version")
-            .output()
+        let mut cmd = std::process::Command::new(bin);
+        #[cfg(target_os = "windows")]
         {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        if let Ok(out) = cmd.arg("--version").output() {
             if out.status.success() {
                 return Some(bin.to_string());
             }
@@ -91,7 +96,7 @@ fn find_python(custom_python: Option<&str>) -> Option<String> {
     None
 }
 
-fn find_sidecar_script(app: &AppHandle) -> Option<PathBuf> {
+fn ensure_sidecar_script(app: &AppHandle) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -101,13 +106,51 @@ fn find_sidecar_script(app: &AppHandle) -> Option<PathBuf> {
     }
     if let Ok(res_dir) = app.path().resource_dir() {
         candidates.push(res_dir.join("scripts").join("rxn_sidecar.py"));
+        candidates.push(res_dir.join("_up_").join("scripts").join("rxn_sidecar.py"));
         candidates.push(res_dir.join("rxn_sidecar.py"));
     }
     if let Ok(cwd) = std::env::current_dir() {
         candidates.push(cwd.join("scripts").join("rxn_sidecar.py"));
         candidates.push(cwd.join("..").join("scripts").join("rxn_sidecar.py"));
     }
-    candidates.into_iter().find(|p| p.exists())
+    if let Some(existing) = candidates.into_iter().find(|p| p.exists()) {
+        return Some(existing);
+    }
+
+    // 单文件绿色便携包兜底：将编译期内嵌脚本自动释放到 <data_root>/scripts/rxn_sidecar.py
+    let (data_root, _) = resolve_data_root(app).ok()?;
+    let scripts_dir = data_root.join("scripts");
+    std::fs::create_dir_all(&scripts_dir).ok()?;
+    let target = scripts_dir.join("rxn_sidecar.py");
+    let needs_write = match std::fs::read_to_string(&target) {
+        Ok(existing) => existing != EMBEDDED_RXN_SIDECAR,
+        Err(_) => true,
+    };
+    if needs_write {
+        std::fs::write(&target, EMBEDDED_RXN_SIDECAR).ok()?;
+    }
+    Some(target)
+}
+
+fn has_onnx_pair(dir: &Path) -> bool {
+    if !dir.is_dir() || !dir.join("config.json").exists() {
+        return false;
+    }
+    let has_enc = [
+        "encoder_model_int8.onnx",
+        "encoder_model_quantized.onnx",
+        "encoder_model.onnx",
+    ]
+    .iter()
+    .any(|n| dir.join(n).exists());
+    let has_dec = [
+        "decoder_model_int8.onnx",
+        "decoder_model_quantized.onnx",
+        "decoder_model.onnx",
+    ]
+    .iter()
+    .any(|n| dir.join(n).exists());
+    has_enc && has_dec
 }
 
 fn has_model_weights(dir: &Path) -> bool {
@@ -117,18 +160,36 @@ fn has_model_weights(dir: &Path) -> bool {
     let has_cfg = dir.join("config.json").exists();
     let has_weights = dir.join("model.safetensors").exists()
         || dir.join("pytorch_model.bin").exists()
+        || dir.join("encoder_model_int8.onnx").exists()
+        || dir.join("encoder_model_quantized.onnx").exists()
         || dir.join("encoder_model.onnx").exists();
     has_cfg && has_weights
 }
 
-fn probe_python_deps(python: &str, script: &Path) -> (bool, Vec<String>) {
+fn resolve_effective_model_dir(model_dir: &Path, has_custom_dir: bool) -> PathBuf {
+    if !has_custom_dir && !has_onnx_pair(model_dir) {
+        if let Some(name) = model_dir.file_name().and_then(|s| s.to_str()) {
+            let sibling = model_dir.with_file_name(format!("{name}-onnx"));
+            if has_onnx_pair(&sibling) {
+                return sibling;
+            }
+        }
+    }
+    model_dir.to_path_buf()
+}
+
+fn probe_python_deps(python: &str, script: &Path, model_dir: Option<&Path>) -> (bool, Vec<String>) {
     let mut cmd = std::process::Command::new(python);
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    if let Ok(out) = cmd.arg(script).arg("--check-deps").output() {
+    cmd.arg(script).arg("--check-deps");
+    if let Some(mdir) = model_dir {
+        cmd.arg("--model-dir").arg(mdir);
+    }
+    if let Ok(out) = cmd.output() {
         let stdout = String::from_utf8_lossy(&out.stdout);
         #[derive(Deserialize)]
         struct DepResp {
@@ -148,23 +209,27 @@ pub fn get_reaction_model_status(
     custom_model_dir: Option<&str>,
     custom_python: Option<&str>,
 ) -> Result<ReactionModelStatus, String> {
-    let model_dir = resolve_model_dir(app, custom_model_dir)?;
-    let installed = has_model_weights(&model_dir);
+    let base_model_dir = resolve_model_dir(app, custom_model_dir)?;
+    let has_custom_dir = custom_model_dir.map(|s| !s.trim().is_empty()).unwrap_or(false);
+    let effective_dir = resolve_effective_model_dir(&base_model_dir, has_custom_dir);
+    let installed = has_model_weights(&effective_dir) || has_model_weights(&base_model_dir);
     let python_path = find_python(custom_python);
-    let script_path = find_sidecar_script(app);
+    let script_path = ensure_sidecar_script(app);
     let (deps_ok, missing_deps) = match (&python_path, &script_path) {
-        (Some(py), Some(sc)) => probe_python_deps(py, sc),
+        (Some(py), Some(sc)) => probe_python_deps(py, sc, Some(&effective_dir)),
         _ => (false, vec!["torch".to_string(), "transformers".to_string(), "sentencepiece".to_string()]),
     };
 
     let message = if python_path.is_none() {
         "未检测到本地 Python 运行时（需 Python 3.9+）".to_string()
     } else if script_path.is_none() {
-        "未找到离线推理脚本 scripts/rxn_sidecar.py".to_string()
+        "无法初始化离线推理脚本 rxn_sidecar.py（请检查数据目录写入权限）".to_string()
     } else if !deps_ok {
         format!("缺少 Python 依赖：{}（可一键 pip 安装）", missing_deps.join(", "))
     } else if !installed {
         "Python 依赖已就绪，模型权重尚未下载（按需一键下载后可纯离线使用）".to_string()
+    } else if has_onnx_pair(&effective_dir) {
+        "离线开源模型 ReactionT5v2-forward（INT8 ONNX 加速）已就绪（纯本地断网推理）".to_string()
     } else {
         "离线开源模型 ReactionT5v2-forward 已就绪（纯本地断网推理）".to_string()
     };
@@ -172,7 +237,7 @@ pub fn get_reaction_model_status(
     Ok(ReactionModelStatus {
         installed,
         model_id: DEFAULT_MODEL_ID.to_string(),
-        model_dir: model_dir.to_string_lossy().to_string(),
+        model_dir: effective_dir.to_string_lossy().to_string(),
         python_available: python_path.is_some(),
         python_path,
         deps_ok,
@@ -395,11 +460,11 @@ pub async fn export_reaction_model_onnx(
         .script_path
         .ok_or_else(|| "未找到 scripts/rxn_sidecar.py".to_string())?;
 
-    if !status.installed {
+    if !has_model_weights(&resolve_model_dir(app, custom_model_dir)?) && !status.installed {
         return Err("请先下载 ReactionT5 模型权重，再导出 ONNX".to_string());
     }
 
-    let model_dir = PathBuf::from(&status.model_dir);
+    let model_dir = resolve_model_dir(app, custom_model_dir)?;
     let onnx_dir = model_dir.with_file_name(format!(
         "{}-onnx",
         model_dir
@@ -455,6 +520,12 @@ pub async fn predict_reaction_offline(
         .script_path
         .ok_or_else(|| "未找到 scripts/rxn_sidecar.py".to_string())?;
 
+    let reagent_arg = if reagent_smiles.trim().is_empty() {
+        " "
+    } else {
+        reagent_smiles
+    };
+
     let start = std::time::Instant::now();
     let mut cmd = Command::new(&python);
     #[cfg(target_os = "windows")]
@@ -464,10 +535,8 @@ pub async fn predict_reaction_offline(
         .arg("--predict")
         .arg("--model-dir")
         .arg(&status.model_dir)
-        .arg("--reactant")
-        .arg(reactant_smiles)
-        .arg("--reagent")
-        .arg(reagent_smiles)
+        .arg(format!("--reactant={reactant_smiles}"))
+        .arg(format!("--reagent={reagent_arg}"))
         .arg("--top-k")
         .arg(top_k.clamp(1, 10).to_string())
         // 严格离线：禁止推理阶段发起任何网络请求
@@ -497,4 +566,43 @@ pub async fn predict_reaction_offline(
         candidates: parsed.predictions,
         elapsed_ms: start.elapsed().as_millis() as u64,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_rxn_sidecar_is_present() {
+        assert!(!EMBEDDED_RXN_SIDECAR.trim().is_empty());
+        assert!(EMBEDDED_RXN_SIDECAR.contains("def check_deps"));
+        assert!(EMBEDDED_RXN_SIDECAR.contains("def do_predict"));
+    }
+
+    #[test]
+    fn int8_onnx_weights_and_pair_are_recognized() {
+        let unique = format!(
+            "carbene-rxn-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(unique);
+        let onnx_dir = dir.join("ReactionT5v2-forward-onnx");
+        std::fs::create_dir_all(&onnx_dir).unwrap();
+        std::fs::write(onnx_dir.join("config.json"), b"{}").unwrap();
+        std::fs::write(onnx_dir.join("encoder_model_int8.onnx"), b"enc").unwrap();
+        std::fs::write(onnx_dir.join("decoder_model_int8.onnx"), b"dec").unwrap();
+
+        assert!(has_onnx_pair(&onnx_dir));
+        assert!(has_model_weights(&onnx_dir));
+        let base_dir = dir.join("ReactionT5v2-forward");
+        assert_eq!(resolve_effective_model_dir(&base_dir, false), onnx_dir);
+        assert_eq!(resolve_effective_model_dir(&base_dir, true), base_dir);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

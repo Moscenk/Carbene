@@ -347,7 +347,7 @@ export const TopToolbar: React.FC = () => {
                 type="button"
                 onClick={() => setInspectorTab('build')}
                 className="px-1.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 hover:bg-slate-800"
-                title="打开 170+ 结构模板与多肽/核酸构建器"
+                title="打开 304+ 结构模板与多肽/核酸构建器"
               >
                 模板
               </button>
