@@ -11,21 +11,25 @@ permissions:
 
 jobs:
   publish-tauri:
-    name: Build & release (${{ matrix.platform }})
+    name: Build & release (${{ matrix.platform }} / ${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: windows-latest
+            label: x64
             args: ''
             is_windows: true
           - platform: macos-latest
+            label: arm64
             args: '--target aarch64-apple-darwin'
             is_windows: false
           - platform: macos-latest
+            label: x64
             args: '--target x86_64-apple-darwin'
             is_windows: false
           - platform: ubuntu-22.04
+            label: x64
             args: ''
             is_windows: false
 
