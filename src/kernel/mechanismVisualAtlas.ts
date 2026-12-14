@@ -960,6 +960,868 @@ export const MECHANISM_VISUAL_ATLAS: MechAtlasEntry[] = [
       },
     ],
   },
+
+  // =========================================================================
+  // 14. Diels–Alder [4+2] 协同环加成
+  // =========================================================================
+  {
+    id: 'diels_alder_4_2',
+    titleZh: 'Diels–Alder [4+2] 协同环加成',
+    titleEn: 'Diels–Alder [4+2] Cycloaddition',
+    domain: 'organic',
+    equationSummary: '1,3-丁二烯 (4π) + 亲双烯体 (2π) ⟶ 环己烯衍生物',
+    electronKindLabel: '2e 六电子周环协同转移（顺式内型主导）',
+    sourceRef: 'Woodward–Hoffmann Rules · Clayden Ch.34',
+    keywords: ['diels', 'alder', '4+2', '环加成', '双烯', '周环'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1：s-顺式二烯与亲双烯体六中心芳香性过渡态协同闭环',
+        stageKind: 'transition_state',
+        bracketBox: { x: 86, y: 36, w: 348, h: 170, isTs: true, topRight: '‡' },
+        atoms: [
+          { id: 'c1', x: 196, y: 74, label: 'CH₂', accent: 'nucleophile' },
+          { id: 'c2', x: 138, y: 102, label: 'CH' },
+          { id: 'c3', x: 138, y: 150, label: 'CH' },
+          { id: 'c4', x: 196, y: 178, label: 'CH₂', accent: 'nucleophile' },
+          { id: 'c5', x: 306, y: 74, label: 'CH', accent: 'carbene' },
+          { id: 'c6', x: 306, y: 178, label: 'CH–EWG', accent: 'carbene' },
+        ],
+        bonds: [
+          { from: 'c1', to: 'c2', style: 'double' },
+          { from: 'c2', to: 'c3', style: 'single' },
+          { from: 'c3', to: 'c4', style: 'double' },
+          { from: 'c5', to: 'c6', style: 'double' },
+          { from: 'c1', to: 'c5', style: 'partial' },
+          { from: 'c4', to: 'c6', style: 'partial' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['c1', 'c2'] }, to: { midpoint: ['c1', 'c5'] }, bend: -20, label: '新 σ 键' },
+          { kind: '2e', from: { bond: ['c5', 'c6'] }, to: { midpoint: ['c4', 'c6'] }, bend: 20, label: '新 σ 键' },
+          { kind: '2e', from: { bond: ['c3', 'c4'] }, to: { bond: ['c2', 'c3'] }, bend: -24, label: 'π 键移位' },
+        ],
+        callouts: [{ x: 260, y: 224, text: '基态热允许 [4πs + 2πs] 协同反应，endo 次级轨道作用占优', tone: 'stereo' }],
+        caption: '1,3-丁二烯必须先转至 s-cis 构象，与亲双烯体经芳香性 6π 过渡态一次协同形成 2 条 C–C σ 键与 1 条新 C=C 双键。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：生成六元环己烯产物（立体化学严格保持）',
+        stageKind: 'product',
+        atoms: [
+          { id: 'p1', x: 224, y: 68, label: 'CH₂' },
+          { id: 'p2', x: 158, y: 102, label: 'CH' },
+          { id: 'p3', x: 158, y: 154, label: 'CH' },
+          { id: 'p4', x: 224, y: 188, label: 'CH₂' },
+          { id: 'p5', x: 294, y: 154, label: 'CH–EWG' },
+          { id: 'p6', x: 294, y: 102, label: 'CH₂' },
+        ],
+        bonds: [
+          { from: 'p1', to: 'p2', style: 'single' },
+          { from: 'p2', to: 'p3', style: 'double' },
+          { from: 'p3', to: 'p4', style: 'single' },
+          { from: 'p4', to: 'p5', style: 'single' },
+          { from: 'p5', to: 'p6', style: 'single' },
+          { from: 'p6', to: 'p1', style: 'single' },
+        ],
+        arrows: [],
+        callouts: [{ x: 260, y: 224, text: '顺式双烯取代基在环己烯上保持顺式相对构型', tone: 'stereo' }],
+        caption: '环加成无中间体生成，亲双烯体上的顺反构型与双烯外内构型 100% 传递到产物六元环。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 15. SN1 碳正离子单分子亲核取代
+  // =========================================================================
+  {
+    id: 'sn1_carbocation',
+    titleZh: 'Sₙ1 单分子亲核取代（碳正离子外消旋化）',
+    titleEn: 'Unimolecular Nucleophilic Substitution (SN1)',
+    domain: 'organic',
+    equationSummary: 'R₃C–Br ⟶ [R₃C⁺] + Br⁻ ⟶ R₃C–Nu (外消旋)',
+    electronKindLabel: '2e 分步解离（平面 sp² 碳正离子）',
+    sourceRef: 'Ingold Mechanism · Clayden Ch.15',
+    keywords: ['sn1', '碳正离子', '单分子', '外消旋', 'solvolysis', '溶剂解'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1（决速步）：C–Br 异裂解离生成平面 sp² 碳正离子',
+        stageKind: 'reactants',
+        atoms: [
+          { id: 'r1', x: 120, y: 80, label: 'Me' },
+          { id: 'c', x: 204, y: 122, label: 'C', accent: 'carbene' },
+          { id: 'r2', x: 132, y: 174, label: 'Et' },
+          { id: 'r3', x: 184, y: 54, label: 'Ph' },
+          { id: 'br', x: 326, y: 122, label: 'Br', lonePairs: [{ angleDeg: -90 }, { angleDeg: 90 }], accent: 'leaving' },
+        ],
+        bonds: [
+          { from: 'r1', to: 'c', style: 'wedge' },
+          { from: 'r2', to: 'c', style: 'dash' },
+          { from: 'r3', to: 'c', style: 'single' },
+          { from: 'c', to: 'br', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['c', 'br'] }, to: { atom: 'br' }, bend: -28, label: '决速异裂' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '速率 v = k[R₃C–Br]，极性质子溶剂稳定离去 Br⁻', tone: 'info' }],
+        caption: '三级/苄基卤代烃 C–X 键在极性溶剂中自发异裂，无需亲核试剂参与即可完成决速步骤。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：亲核试剂从平面碳正离子两侧等概率进攻',
+        stageKind: 'intermediate',
+        bracketBox: { x: 108, y: 34, w: 200, h: 172, topRight: '+' },
+        plusSigns: [[352, 122]],
+        atoms: [
+          { id: 'c', x: 206, y: 122, label: 'C', charge: '+', emptyOrbital: { angleDeg: 0 }, accent: 'carbene' },
+          { id: 'r1', x: 206, y: 54, label: 'Ph' },
+          { id: 'r2', x: 134, y: 158, label: 'Me' },
+          { id: 'r3', x: 268, y: 162, label: 'Et' },
+          { id: 'nu', x: 422, y: 122, label: 'H₂O', lonePairs: [{ angleDeg: 180 }], accent: 'nucleophile' },
+        ],
+        bonds: [
+          { from: 'r1', to: 'c', style: 'single' },
+          { from: 'r2', to: 'c', style: 'single' },
+          { from: 'r3', to: 'c', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'nu' }, to: { atom: 'c' }, bend: -32, label: '双面亲核进攻' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '空 2p 轨道上下叶对称，导致产物发生外消旋化', tone: 'stereo' }],
+        caption: '平面 sp² 碳正离子拥有空 2p 轨道，亲核试剂可从左/右两面分别进攻，生成 (R)+(S) 混合构型。',
+      },
+      {
+        stepNumber: 3,
+        title: '步骤 3：去质子化得到外消旋替代产物',
+        stageKind: 'product',
+        atoms: [
+          { id: 'c', x: 228, y: 122, label: 'C' },
+          { id: 'p1', x: 228, y: 56, label: 'Ph' },
+          { id: 'p2', x: 156, y: 160, label: 'Me' },
+          { id: 'p3', x: 300, y: 160, label: 'Et' },
+          { id: 'oh', x: 320, y: 92, label: 'OH' },
+        ],
+        bonds: [
+          { from: 'p1', to: 'c', style: 'single' },
+          { from: 'p2', to: 'c', style: 'wedge' },
+          { from: 'p3', to: 'c', style: 'dash' },
+          { from: 'c', to: 'oh', style: 'single' },
+        ],
+        arrows: [],
+        callouts: [{ x: 260, y: 222, text: '外消旋混合醇产物 (±)-R₃C–OH', tone: 'stereo' }],
+        caption: '溶剂夺取氧鎓质子后得到稳定醇产物，立体化学呈外消旋（伴随少量构型翻转主导的离子对效应）。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 16. 芳环亲电取代 SEAr（苯硝化 · Wheland σ-络合物）
+  // =========================================================================
+  {
+    id: 'sear_benzene_nitration',
+    titleZh: '芳环亲电取代 SᴇAr（苯硝化 · Wheland 中间体）',
+    titleEn: 'Electrophilic Aromatic Substitution (Nitration)',
+    domain: 'organic',
+    equationSummary: 'C₆H₆ + NO₂⁺ ⟶ [Wheland σ-络合物]⁺ ⟶ C₆H₅–NO₂ + H⁺',
+    electronKindLabel: '2e 芳环 π 进攻与芳香性恢复',
+    sourceRef: 'PMechDB · Clayden Ch.21',
+    keywords: ['硝化', 'sear', '芳环', '亲电取代', 'no2', 'hno3', 'h2so4', 'friedel'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1（决速步）：苯环 π 电子进攻硝鎓离子 NO₂⁺ 破坏芳香性',
+        stageKind: 'reactants',
+        plusSigns: [[292, 122]],
+        atoms: [
+          { id: 'b1', x: 148, y: 66, label: 'CH' },
+          { id: 'b2', x: 204, y: 96, label: 'CH', accent: 'nucleophile' },
+          { id: 'b3', x: 204, y: 152, label: 'CH' },
+          { id: 'b4', x: 148, y: 182, label: 'CH' },
+          { id: 'b5', x: 92, y: 152, label: 'CH' },
+          { id: 'b6', x: 92, y: 96, label: 'CH' },
+          { id: 'no2', x: 374, y: 122, label: 'NO₂', charge: '+', accent: 'carbene' },
+        ],
+        bonds: [
+          { from: 'b1', to: 'b2', style: 'double' },
+          { from: 'b2', to: 'b3', style: 'single' },
+          { from: 'b3', to: 'b4', style: 'double' },
+          { from: 'b4', to: 'b5', style: 'single' },
+          { from: 'b5', to: 'b6', style: 'double' },
+          { from: 'b6', to: 'b1', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['b1', 'b2'] }, to: { atom: 'no2' }, bend: -36, label: 'π 进攻 NO₂⁺' },
+        ],
+        callouts: [{ x: 260, y: 224, text: '由 H₂SO₄/HNO₃ 混酸原位生成强亲电试剂 NO₂⁺', tone: 'info' }],
+        caption: '苯环 π 键进攻线形硝鎓离子 NO₂⁺，C2 由 sp² 转为四面体 sp³，形成短暂失去芳香性的阳离子中间体。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：碱夺取 Wheland σ-络合物质子迅速恢复芳香性',
+        stageKind: 'intermediate',
+        bracketBox: { x: 66, y: 38, w: 230, h: 170, topRight: '+' },
+        atoms: [
+          { id: 'b1', x: 148, y: 66, label: 'CH', charge: '+' },
+          { id: 'b2', x: 204, y: 98, label: 'C', accent: 'carbene' },
+          { id: 'no2', x: 262, y: 74, label: 'NO₂' },
+          { id: 'h', x: 264, y: 132, label: 'H' },
+          { id: 'b3', x: 204, y: 154, label: 'CH' },
+          { id: 'b4', x: 148, y: 184, label: 'CH' },
+          { id: 'b5', x: 92, y: 154, label: 'CH' },
+          { id: 'b6', x: 92, y: 98, label: 'CH' },
+          { id: 'base', x: 392, y: 132, label: 'HSO₄', charge: '−', lonePairs: [{ angleDeg: 180 }], accent: 'nucleophile' },
+        ],
+        bonds: [
+          { from: 'b1', to: 'b2', style: 'single' },
+          { from: 'b2', to: 'no2', style: 'single' },
+          { from: 'b2', to: 'h', style: 'single' },
+          { from: 'b2', to: 'b3', style: 'single' },
+          { from: 'b3', to: 'b4', style: 'double' },
+          { from: 'b4', to: 'b5', style: 'single' },
+          { from: 'b5', to: 'b6', style: 'double' },
+          { from: 'b6', to: 'b1', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'base' }, to: { atom: 'h' }, bend: -26, label: '夺取质子' },
+          { kind: '2e', from: { bond: ['b2', 'h'] }, to: { bond: ['b1', 'b2'] }, bend: -22, label: '重整 6π 芳环' },
+        ],
+        callouts: [{ x: 260, y: 224, text: '恢复 150 kJ/mol 芳香稳定化能，因此发生取代而非加成', tone: 'stereo' }],
+        caption: '弱碱 HSO₄⁻ 夺取同一碳上的质子，C–H σ 电子对回流成环 π 键，芳环快速恢复稳定六隅体。',
+      },
+      {
+        stepNumber: 3,
+        title: '步骤 3：得到硝基苯产物 + H₂SO₄ 催化剂再生',
+        stageKind: 'product',
+        plusSigns: [[336, 122]],
+        atoms: [
+          { id: 'b1', x: 180, y: 66, label: 'CH' },
+          { id: 'b2', x: 236, y: 98, label: 'C–NO₂' },
+          { id: 'b3', x: 236, y: 154, label: 'CH' },
+          { id: 'b4', x: 180, y: 184, label: 'CH' },
+          { id: 'b5', x: 124, y: 154, label: 'CH' },
+          { id: 'b6', x: 124, y: 98, label: 'CH' },
+          { id: 'acid', x: 404, y: 122, label: 'H₂SO₄' },
+        ],
+        bonds: [
+          { from: 'b1', to: 'b2', style: 'double' },
+          { from: 'b2', to: 'b3', style: 'single' },
+          { from: 'b3', to: 'b4', style: 'double' },
+          { from: 'b4', to: 'b5', style: 'single' },
+          { from: 'b5', to: 'b6', style: 'double' },
+          { from: 'b6', to: 'b1', style: 'single' },
+        ],
+        arrows: [],
+        callouts: [{ x: 260, y: 224, text: '取代硝基（–NO₂）强吸电子钝化芳环，抑制过度二硝化', tone: 'info' }],
+        caption: '生成淡黄色硝基苯，硫酸作为质子转移催化剂循环再生。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 17. 格氏试剂 107° 羰基亲核加成
+  // =========================================================================
+  {
+    id: 'grignard_carbonyl_addition',
+    titleZh: '格氏试剂（RMgBr）Bürgi–Dunitz 107° 羰基加成',
+    titleEn: 'Grignard Reagent Nucleophilic Carbonyl Addition',
+    domain: 'organic',
+    equationSummary: 'R₂C=O + R′–MgBr ⟶ [R₂R′C–O⁻ MgBr⁺] ⟶ R₂R′C–OH',
+    electronKindLabel: '2e C–Mg σ 键极性亲核进攻',
+    sourceRef: 'Clayden Ch.9 / Ch.12',
+    keywords: ['格氏', 'grignard', 'rmgbr', 'mgbr', '羰基加成'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1：极化 C(δ⁻)–Mg(δ⁺) 沿 107° 轨道进攻羰基 π*',
+        stageKind: 'reactants',
+        atoms: [
+          { id: 'c', x: 196, y: 120, label: 'C', accent: 'carbene' },
+          { id: 'o', x: 196, y: 54, label: 'O', lonePairs: [{ angleDeg: -135 }, { angleDeg: -45 }], accent: 'leaving' },
+          { id: 'r1', x: 122, y: 156, label: 'Ph' },
+          { id: 'r2', x: 266, y: 156, label: 'H' },
+          { id: 'rc', x: 356, y: 154, label: 'R′', charge: 'δ−', accent: 'nucleophile' },
+          { id: 'mg', x: 438, y: 154, label: 'MgBr', charge: 'δ+' },
+        ],
+        bonds: [
+          { from: 'c', to: 'o', style: 'double' },
+          { from: 'r1', to: 'c', style: 'single' },
+          { from: 'r2', to: 'c', style: 'single' },
+          { from: 'rc', to: 'mg', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['rc', 'mg'] }, to: { atom: 'c' }, bend: 28, label: '107° 成 C–C 键' },
+          { kind: '2e', from: { bond: ['c', 'o'] }, to: { atom: 'o' }, bend: -26, label: 'π 归 O⁻' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '必须无水无氧（THF/Et₂O），微量水/质子会立即淬灭 RMgBr', tone: 'warn' }],
+        caption: '高极化的 R′–MgBr σ 电子对进攻缺电子羰基碳，同时 C=O π 电子退至氧原子形成四面体镁盐醇氧中间体。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：酸性水溶液（NH₄Cl/H₃O⁺）淬灭质子化得醇',
+        stageKind: 'intermediate',
+        atoms: [
+          { id: 'c', x: 210, y: 124, label: 'C' },
+          { id: 'o', x: 210, y: 60, label: 'O', charge: '−', lonePairs: [{ angleDeg: 0 }, { angleDeg: 180 }], accent: 'nucleophile' },
+          { id: 'r1', x: 136, y: 162, label: 'Ph' },
+          { id: 'r2', x: 210, y: 192, label: 'R′' },
+          { id: 'r3', x: 282, y: 162, label: 'H' },
+          { id: 'hp', x: 356, y: 60, label: 'H–OH₂', charge: '+' },
+        ],
+        bonds: [
+          { from: 'c', to: 'o', style: 'single' },
+          { from: 'c', to: 'r1', style: 'single' },
+          { from: 'c', to: 'r2', style: 'wedge' },
+          { from: 'c', to: 'r3', style: 'dash' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'o', index: 0 }, to: { atom: 'hp' }, bend: -26, label: '质子化淬灭' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '温和 NH₄Cl 水溶液质子化得到二级醇产物（避免强酸脱水）', tone: 'stereo' }],
+        caption: '醇氧负离子攫取弱酸质子，生成构筑全新 C–C 单键后的高附加值醇类产物。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 18. Fischer 酸催化酯化反应
+  // =========================================================================
+  {
+    id: 'fischer_esterification',
+    titleZh: 'Fischer 酸催化酯化（加成–消除四面体机理）',
+    titleEn: 'Fischer Acid-Catalyzed Esterification',
+    domain: 'organic',
+    equationSummary: 'RCOOH + R′OH ⇌ RCOOR′ + H₂O (H⁺ 催化)',
+    electronKindLabel: '2e 可逆质子化–亲核加成–脱水消除',
+    sourceRef: 'Clayden Ch.10',
+    keywords: ['fischer', '酯化', 'esterification', '羧酸', '酯'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1：酸催化剂质子化羰基氧，大幅增强羰基碳亲电性',
+        stageKind: 'reactants',
+        atoms: [
+          { id: 'r', x: 112, y: 146, label: 'R' },
+          { id: 'c', x: 184, y: 120, label: 'C', accent: 'carbene' },
+          { id: 'o1', x: 184, y: 54, label: 'O', lonePairs: [{ angleDeg: 0 }], accent: 'nucleophile' },
+          { id: 'oh', x: 256, y: 146, label: 'OH' },
+          { id: 'hp', x: 356, y: 54, label: 'H⁺' },
+        ],
+        bonds: [
+          { from: 'r', to: 'c', style: 'single' },
+          { from: 'c', to: 'o1', style: 'double' },
+          { from: 'c', to: 'oh', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'o1' }, to: { atom: 'hp' }, bend: -26, label: '质子化活化' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '中性醇是弱亲核试剂，必须先质子化羰基降低 LUMO 能量', tone: 'info' }],
+        caption: '酸催化质子化发生在电负性更高的 sp² 羰基氧上，形成共振稳定的正离子活化中间体。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：醇分子 R′OH 亲核进攻质子化羰基形成四面体中间体',
+        stageKind: 'intermediate',
+        bracketBox: { x: 86, y: 34, w: 224, h: 170, topRight: '+' },
+        atoms: [
+          { id: 'r', x: 118, y: 148, label: 'R' },
+          { id: 'c', x: 188, y: 120, label: 'C', accent: 'carbene' },
+          { id: 'oh1', x: 188, y: 56, label: 'OH', charge: '+' },
+          { id: 'oh2', x: 258, y: 148, label: 'OH' },
+          { id: 'roh', x: 374, y: 120, label: 'R′OH', lonePairs: [{ angleDeg: 180 }], accent: 'nucleophile' },
+        ],
+        bonds: [
+          { from: 'r', to: 'c', style: 'single' },
+          { from: 'c', to: 'oh1', style: 'double' },
+          { from: 'c', to: 'oh2', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'roh' }, to: { atom: 'c' }, bend: 28, label: '四面体加成' },
+          { kind: '2e', from: { bond: ['c', 'oh1'] }, to: { atom: 'oh1' }, bend: -24, label: 'π 电子归氧' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '过量醇或共沸分水（Dean–Stark）驱动可逆平衡向酯移动', tone: 'info' }],
+        caption: '醇孤对电子亲核进攻活化羰基碳，π 电子退回质子化羟基，转为电中性的半原酸酯四面体中间体。',
+      },
+      {
+        stepNumber: 3,
+        title: '步骤 3：质子转移后消除优良离去基 H₂O 得到酯产物',
+        stageKind: 'product',
+        atoms: [
+          { id: 'r', x: 132, y: 146, label: 'R' },
+          { id: 'c', x: 204, y: 120, label: 'C' },
+          { id: 'oh', x: 204, y: 56, label: 'OH', lonePairs: [{ angleDeg: 0 }], accent: 'nucleophile' },
+          { id: 'or', x: 274, y: 152, label: 'OR′' },
+          { id: 'w', x: 304, y: 84, label: 'OH₂', charge: '+', accent: 'leaving' },
+        ],
+        bonds: [
+          { from: 'r', to: 'c', style: 'single' },
+          { from: 'c', to: 'oh', style: 'single' },
+          { from: 'c', to: 'or', style: 'single' },
+          { from: 'c', to: 'w', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'oh' }, to: { bond: ['c', 'oh'] }, bend: -26, label: '推动离去' },
+          { kind: '2e', from: { bond: ['c', 'w'] }, to: { atom: 'w' }, bend: -24, label: '脱去 H₂O' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '保留的酰氧基来自醇 R′OH（¹⁸O 同位素示踪证实）', tone: 'stereo' }],
+        caption: '一个羟基质子化变为优良离去基 H₂O，邻近羟基孤对电子回落重建 C=O 双键并将水分子挤出。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 19. Wittig 磷叶立德烯烃化反应
+  // =========================================================================
+  {
+    id: 'wittig_olefination',
+    titleZh: 'Wittig 磷叶立德烯烃化（氧杂磷环丁烷）',
+    titleEn: 'Wittig Olefination via Oxaphosphetane',
+    domain: 'organic',
+    equationSummary: 'R₂C=O + Ph₃P⁺–C⁻HR′ ⟶ [氧杂磷环丁烷] ⟶ R₂C=CHR′ + Ph₃P=O',
+    electronKindLabel: '2e [2+2] / 逆-[2+2] 四元环裂解（Ph₃P=O 驱动）',
+    sourceRef: 'Vedejs Mechanism · Clayden Ch.27',
+    keywords: ['wittig', '叶立德', 'ylide', '烯烃化', 'ph3p', '磷叶立德'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1：磷叶立德与羰基 [2+2] 环加成生成四元氧杂磷环丁烷',
+        stageKind: 'reactants',
+        atoms: [
+          { id: 'c1', x: 158, y: 84, label: 'R₂C', accent: 'carbene' },
+          { id: 'o', x: 282, y: 84, label: 'O', lonePairs: [{ angleDeg: 90 }], accent: 'nucleophile' },
+          { id: 'c2', x: 158, y: 158, label: 'CHR′', charge: '−', lonePairs: [{ angleDeg: -90 }], accent: 'nucleophile' },
+          { id: 'p', x: 282, y: 158, label: 'Ph₃P', charge: '+' },
+        ],
+        bonds: [
+          { from: 'c1', to: 'o', style: 'double' },
+          { from: 'c2', to: 'p', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'c2' }, to: { atom: 'c1' }, bend: -24, label: '碳亲核进攻' },
+          { kind: '2e', from: { bond: ['c1', 'o'] }, to: { atom: 'p' }, bend: -26, label: 'P–O 成键闭环' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '非稳定型叶立德低温下优先得 (Z)-烯烃；稳定型叶立德得 (E)-烯烃', tone: 'stereo' }],
+        caption: '叶立德碳负离子与羰基协同或经异步闭合形成四元氧杂磷环丁烷中间体。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：四元氧杂磷环丁烷协同顺式消除（逆-[2+2]）',
+        stageKind: 'intermediate',
+        bracketBox: { x: 112, y: 52, w: 296, h: 142 },
+        atoms: [
+          { id: 'c1', x: 178, y: 86, label: 'R₂C' },
+          { id: 'o', x: 308, y: 86, label: 'O' },
+          { id: 'c2', x: 178, y: 156, label: 'CHR′' },
+          { id: 'p', x: 308, y: 156, label: 'Ph₃P' },
+        ],
+        bonds: [
+          { from: 'c1', to: 'o', style: 'single' },
+          { from: 'o', to: 'p', style: 'single' },
+          { from: 'p', to: 'c2', style: 'single' },
+          { from: 'c2', to: 'c1', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['c2', 'p'] }, to: { bond: ['c1', 'c2'] }, bend: 24, label: '生成 C=C 双键' },
+          { kind: '2e', from: { bond: ['c1', 'o'] }, to: { bond: ['o', 'p'] }, bend: -24, label: '生成强 P=O 键' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '热力学总驱动力来自超强三苯基氧膦键（BDE ≈ 540 kJ/mol）', tone: 'info' }],
+        caption: '四元环发生逆-[2+2] 顺式分解，位置专一地把 C=O 原位替换为 C=C 双键（无双键异构位置模糊）。',
+      },
+      {
+        stepNumber: 3,
+        title: '步骤 3：专一位置生成目标烯烃 + Ph₃P=O 副产物',
+        stageKind: 'product',
+        plusSigns: [[274, 122]],
+        atoms: [
+          { id: 'c1', x: 120, y: 122, label: 'R₂C' },
+          { id: 'c2', x: 224, y: 122, label: 'CHR′' },
+          { id: 'p', x: 344, y: 122, label: 'Ph₃P' },
+          { id: 'o', x: 432, y: 122, label: 'O' },
+        ],
+        bonds: [
+          { from: 'c1', to: 'c2', style: 'double' },
+          { from: 'p', to: 'o', style: 'double' },
+        ],
+        arrows: [],
+        callouts: [{ x: 260, y: 222, text: 'C=C 严格锁定在原羰基位置，不会发生重排移位', tone: 'stereo' }],
+        caption: '反应不可逆，Ph₃P=O 沉淀或柱层析除去后即得单一区域异构烯烃。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 20. Suzuki–Miyaura 钯催化交叉偶联循环
+  // =========================================================================
+  {
+    id: 'suzuki_miyaura_coupling',
+    titleZh: 'Suzuki–Miyaura 钯催化交叉偶联循环',
+    titleEn: 'Suzuki–Miyaura Pd-Catalyzed Cross-Coupling',
+    domain: 'organic',
+    equationSummary: 'Ar¹–Br + Ar²–B(OH)₂ + OH⁻ ⟶ Ar¹–Ar² (Pd⁰ 催化)',
+    electronKindLabel: '2e 氧化加成 → 碱活化转金属 → 还原消除',
+    sourceRef: 'Nobel 2010 · Clayden Ch.40',
+    keywords: ['suzuki', 'miyaura', 'pd', '偶联', '硼酸', 'pd(pph3)4'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1：Pd(0) 对 Ar¹–Br 发生氧化加成（0 → +2 价）',
+        stageKind: 'reactants',
+        plusSigns: [[254, 122]],
+        atoms: [
+          { id: 'pd', x: 146, y: 122, label: 'L₂Pd⁰', lonePairs: [{ angleDeg: 0 }], accent: 'metal' },
+          { id: 'ar1', x: 332, y: 122, label: 'Ar¹' },
+          { id: 'br', x: 416, y: 122, label: 'Br', accent: 'leaving' },
+        ],
+        bonds: [
+          { from: 'ar1', to: 'br', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'pd' }, to: { atom: 'ar1' }, bend: -30, label: 'Pd(0) 插入' },
+          { kind: '2e', from: { bond: ['ar1', 'br'] }, to: { atom: 'pd' }, bend: 30, label: 'Br⁻ 配位' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '活性排序 Ar–I > Ar–OTf ≈ Ar–Br >> Ar–Cl（富电子大位阻膦加速 Ar–Cl）', tone: 'info' }],
+        caption: '低配位 14e L₂Pd(0) 物种切入 Ar¹–Br 键，形成平面四方 Ar¹–Pd(II)–Br 氧化加成配合物。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2（核心亮点）：碱活化硼酸成四配位硼酸盐并发生转金属',
+        stageKind: 'intermediate',
+        atoms: [
+          { id: 'ar1', x: 132, y: 122, label: 'Ar¹' },
+          { id: 'pd', x: 212, y: 122, label: 'Pd(II)', accent: 'metal' },
+          { id: 'oh', x: 212, y: 62, label: 'OH' },
+          { id: 'b', x: 308, y: 122, label: 'B(OH)₃', charge: '−', accent: 'nucleophile' },
+          { id: 'ar2', x: 398, y: 122, label: 'Ar²' },
+        ],
+        bonds: [
+          { from: 'ar1', to: 'pd', style: 'single' },
+          { from: 'pd', to: 'oh', style: 'single' },
+          { from: 'pd', to: 'b', style: 'partial' },
+          { from: 'b', to: 'ar2', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['b', 'ar2'] }, to: { atom: 'pd' }, bend: -32, label: '构型保持转金属' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '无碱不发生反应！HO⁻ 生成 Pd–OH / Ar²–B(OH)₃⁻ 显著提高芳基负电性', tone: 'warn' }],
+        caption: '碱（OH⁻/CO₃²⁻/F⁻）活化中性硼酸为高亲核性四配位硼酸盐或生成 Pd–OH，促使 Ar² 顺式转移至 Pd(II) 中心。',
+      },
+      {
+        stepNumber: 3,
+        title: '步骤 3：顺式配合物还原消除构建联芳 Ar¹–Ar² 并再生 Pd(0)',
+        stageKind: 'product',
+        plusSigns: [[330, 122]],
+        atoms: [
+          { id: 'ar1', x: 146, y: 84, label: 'Ar¹' },
+          { id: 'pd', x: 214, y: 122, label: 'L₂Pd(II)', accent: 'metal' },
+          { id: 'ar2', x: 146, y: 162, label: 'Ar²' },
+          { id: 'prod', x: 404, y: 122, label: 'Ar¹–Ar²' },
+        ],
+        bonds: [
+          { from: 'ar1', to: 'pd', style: 'single' },
+          { from: 'ar2', to: 'pd', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['ar1', 'pd'] }, to: { atom: 'ar2' }, bend: 24, label: '顺式 C–C 偶联' },
+          { kind: '2e', from: { bond: ['ar2', 'pd'] }, to: { atom: 'pd' }, bend: 24, label: 'Pd(II) → Pd(0)' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '温和兼容水分、温和碱及众多官能团，毒理副产物 B(OH)₃ 易水洗除去', tone: 'stereo' }],
+        caption: 'Ar¹ 与 Ar² 在钯中心处于顺位（cis）时迅速发生还原消除，放出目标联芳化合物并再生 Pd(0) 继续催化循环。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 21. Claisen 酯缩合反应
+  // =========================================================================
+  {
+    id: 'claisen_condensation',
+    titleZh: 'Claisen 酯缩合反应（β-酮酸酯合成）',
+    titleEn: 'Claisen Ester Condensation',
+    domain: 'organic',
+    equationSummary: '2 RCH₂COOR′ + NaOEt ⟶ β-酮酸酯烯醇钠盐 ⟶(H⁺) β-酮酸酯',
+    electronKindLabel: '2e 烯醇负离子亲核酰基取代 + 酸碱驱动',
+    sourceRef: 'Clayden Ch.26',
+    keywords: ['claisen', '缩合', 'β-酮酯', 'naoet', '烯醇负离子'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1：酯烯醇负离子进攻第二分子酯羰基（加成生成四面体中间体）',
+        stageKind: 'reactants',
+        atoms: [
+          { id: 'c1', x: 126, y: 122, label: 'CH', charge: '−', lonePairs: [{ angleDeg: -90 }], accent: 'nucleophile' },
+          { id: 'co1', x: 64, y: 122, label: 'CO₂Et' },
+          { id: 'c2', x: 274, y: 122, label: 'C', accent: 'carbene' },
+          { id: 'o2', x: 274, y: 56, label: 'O', accent: 'leaving' },
+          { id: 'r', x: 274, y: 186, label: 'CH₂R' },
+          { id: 'oet', x: 356, y: 122, label: 'OEt', accent: 'leaving' },
+        ],
+        bonds: [
+          { from: 'co1', to: 'c1', style: 'single' },
+          { from: 'c2', to: 'o2', style: 'double' },
+          { from: 'c2', to: 'r', style: 'single' },
+          { from: 'c2', to: 'oet', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'c1' }, to: { atom: 'c2' }, bend: -28, label: '亲核酰基加成' },
+          { kind: '2e', from: { bond: ['c2', 'o2'] }, to: { atom: 'o2' }, bend: -22, label: 'π 电子归 O⁻' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '须使用与酯烷氧基匹配的醇盐（如 EtO⁻ 配乙酯）防止酯交换混杂', tone: 'warn' }],
+        caption: '一分子酯在等当量强碱作用下生成碳端亲核的烯醇负离子，进攻另一分子酯羰基碳。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：消除 EtO⁻ 后立即被 EtO⁻ 夺取活性亚甲基 α-H 推动平衡完全右移',
+        stageKind: 'intermediate',
+        atoms: [
+          { id: 'c2', x: 214, y: 122, label: 'C' },
+          { id: 'o2', x: 214, y: 56, label: 'O', charge: '−', lonePairs: [{ angleDeg: 0 }], accent: 'nucleophile' },
+          { id: 'oet', x: 288, y: 154, label: 'OEt', accent: 'leaving' },
+          { id: 'c1', x: 138, y: 154, label: 'CH₂CO₂Et' },
+        ],
+        bonds: [
+          { from: 'c2', to: 'o2', style: 'single' },
+          { from: 'c2', to: 'oet', style: 'single' },
+          { from: 'c2', to: 'c1', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'o2' }, to: { bond: ['c2', 'o2'] }, bend: -24, label: '重建 C=O' },
+          { kind: '2e', from: { bond: ['c2', 'oet'] }, to: { atom: 'oet' }, bend: -22, label: 'EtO⁻ 离去' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '后步 EtO⁻ 不可逆夺取 α-质子（pKa ≈ 11 < 16）才是反应总驱动力！', tone: 'info' }],
+        caption: '四面体中间体消除 EtO⁻ 生成 β-酮酸酯后，EtO⁻ 立即将其烯醇化锁定在产物端，最后酸化释放成品。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 22. Beckmann 肟反式迁移重排
+  // =========================================================================
+  {
+    id: 'beckmann_rearrangement',
+    titleZh: 'Beckmann 肟重排（己内酰胺工业路线）',
+    titleEn: 'Beckmann Oxime-to-Amide Rearrangement',
+    domain: 'organic',
+    equationSummary: 'R₂C=N–OH + H⁺ ⟶ [反位 R 1,2-迁移伴脱水] ⟶ R–C(=O)–NH–R',
+    electronKindLabel: '2e 反式立体专一 1,2-协同迁移',
+    sourceRef: 'Clayden Ch.36 / 尼龙-6 单体合成',
+    keywords: ['beckmann', '重排', '肟', '内酰胺', 'oxime'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1：与 –OH₂⁺ 呈 180° 反位的烷基同步迁移并挤出 H₂O',
+        stageKind: 'reactants',
+        atoms: [
+          { id: 'r1', x: 132, y: 76, label: 'R¹', accent: 'nucleophile' },
+          { id: 'c', x: 204, y: 122, label: 'C' },
+          { id: 'r2', x: 132, y: 168, label: 'R²' },
+          { id: 'n', x: 300, y: 122, label: 'N', accent: 'carbene' },
+          { id: 'w', x: 378, y: 166, label: 'OH₂', charge: '+', accent: 'leaving' },
+        ],
+        bonds: [
+          { from: 'r1', to: 'c', style: 'single' },
+          { from: 'r2', to: 'c', style: 'single' },
+          { from: 'c', to: 'n', style: 'double' },
+          { from: 'n', to: 'w', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['r1', 'c'] }, to: { atom: 'n' }, bend: -30, label: '反式 1,2-迁移' },
+          { kind: '2e', from: { bond: ['n', 'w'] }, to: { atom: 'w' }, bend: -24, label: 'H₂O 离去' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '严格遵守立体电子反式（anti-periplanar）迁移选择性！', tone: 'stereo' }],
+        caption: '避免游离高能氮正离子：处于 –OH₂⁺ 正后方 180° 反位的基团 R¹ 协同迁移至氮，同时挤出稳定水分子。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：氮鎓离子被水捕获后互变异构为稳定酰胺',
+        stageKind: 'intermediate',
+        bracketBox: { x: 108, y: 66, w: 204, h: 112, topRight: '+' },
+        atoms: [
+          { id: 'r2', x: 134, y: 122, label: 'R²' },
+          { id: 'c', x: 206, y: 122, label: 'C', charge: '+', accent: 'carbene' },
+          { id: 'nr1', x: 284, y: 122, label: 'NR¹' },
+          { id: 'h2o', x: 392, y: 122, label: 'H₂O', lonePairs: [{ angleDeg: 180 }], accent: 'nucleophile' },
+        ],
+        bonds: [
+          { from: 'r2', to: 'c', style: 'single' },
+          { from: 'c', to: 'nr1', style: 'triple' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'h2o' }, to: { atom: 'c' }, bend: 30, label: '水捕获并互变→酰胺' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '环己酮肟经 Beckmann 重排即得尼龙-6 单体己内酰胺', tone: 'info' }],
+        caption: '线形亚硝鎓/氮杂炔中间体经水进攻及烯醇–酰胺互变异构，最终生成热力学极稳定的酰胺或内酰胺。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 23. 烯烃 HBr 马氏规则亲电加成
+  // =========================================================================
+  {
+    id: 'alkene_hbr_markovnikov',
+    titleZh: '烯烃 HBr 亲电加成（Markovnikov 区域选择性）',
+    titleEn: 'Electrophilic Alkene Hydrobromination (Markovnikov)',
+    domain: 'organic',
+    equationSummary: 'R–CH=CH₂ + H–Br ⟶ [R–CH⁺–CH₃] + Br⁻ ⟶ R–CH(Br)–CH₃',
+    electronKindLabel: '2e 碳正离子稳定度控（马氏规则）',
+    sourceRef: 'Clayden Ch.19',
+    keywords: ['hbr', '马氏规则', 'markovnikov', '亲电加成', '卤化氢'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1（决速步）：C=C π 键质子化生成更稳定的高取代碳正离子',
+        stageKind: 'reactants',
+        plusSigns: [[274, 122]],
+        atoms: [
+          { id: 'r', x: 76, y: 122, label: 'R' },
+          { id: 'c1', x: 146, y: 122, label: 'CH', accent: 'carbene' },
+          { id: 'c2', x: 226, y: 122, label: 'CH₂', accent: 'nucleophile' },
+          { id: 'h', x: 326, y: 122, label: 'H' },
+          { id: 'br', x: 404, y: 122, label: 'Br', accent: 'leaving' },
+        ],
+        bonds: [
+          { from: 'r', to: 'c1', style: 'single' },
+          { from: 'c1', to: 'c2', style: 'double' },
+          { from: 'h', to: 'br', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['c1', 'c2'] }, to: { atom: 'h' }, bend: -32, label: 'C2 优先加 H⁺' },
+          { kind: '2e', from: { bond: ['h', 'br'] }, to: { atom: 'br' }, bend: -22, label: 'Br⁻ 离去' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '二/三级碳正离子超共轭远稳于一级碳正离子，决定质子优先加在少氢端', tone: 'info' }],
+        caption: 'H⁺ 优先加到含氢较多的末端 C2 上，使正电荷落在超共轭最稳定的内侧碳 C1 上。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：Br⁻ 捕获碳正离子生成马氏卤代产物',
+        stageKind: 'intermediate',
+        bracketBox: { x: 64, y: 68, w: 228, h: 108, topRight: '+' },
+        atoms: [
+          { id: 'r', x: 98, y: 122, label: 'R' },
+          { id: 'c1', x: 174, y: 122, label: 'CH', charge: '+', emptyOrbital: { angleDeg: -90 }, accent: 'carbene' },
+          { id: 'c2', x: 256, y: 122, label: 'CH₃' },
+          { id: 'br', x: 382, y: 122, label: 'Br', charge: '−', lonePairs: [{ angleDeg: 180 }], accent: 'nucleophile' },
+        ],
+        bonds: [
+          { from: 'r', to: 'c1', style: 'single' },
+          { from: 'c1', to: 'c2', style: 'single' },
+        ],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'br' }, to: { atom: 'c1' }, bend: -34, label: '亲核捕获 → Br' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '若含 ROOR 过氧化物则会改走 1e 自由基反马氏链增长', tone: 'warn' }],
+        caption: '溴负离子迅速捕获二次碳正离子，得到专一区域选择性的马氏溴代烷产物。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 24. 烯烃硼氢化顺式反马氏协同加成
+  // =========================================================================
+  {
+    id: 'hydroboration_syn_addition',
+    titleZh: '烯烃硼氢化协同加成（顺式 + 反马氏规则）',
+    titleEn: 'Hydroboration Syn Anti-Markovnikov Addition',
+    domain: 'organic',
+    equationSummary: 'R–CH=CH₂ + BH₃·THF ⟶ R–CH₂–CH₂–BH₂ ⟶(H₂O₂/OH⁻) R–CH₂–CH₂–OH',
+    electronKindLabel: '2e 四中心协同过渡态（同面顺式）',
+    sourceRef: 'H. C. Brown (Nobel 1979) · Clayden Ch.19',
+    keywords: ['硼氢化', 'hydroboration', 'bh3', '9-bbn', '反马氏', 'h2o2'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1：C=C π 键配位缺电子 B 并伴随 B–H(δ⁻) 顺式迁移至取代端',
+        stageKind: 'transition_state',
+        bracketBox: { x: 96, y: 42, w: 328, h: 162, isTs: true, topRight: '‡' },
+        atoms: [
+          { id: 'r', x: 118, y: 158, label: 'R' },
+          { id: 'c1', x: 196, y: 158, label: 'CH', charge: 'δ+' },
+          { id: 'c2', x: 304, y: 158, label: 'CH₂', accent: 'nucleophile' },
+          { id: 'b', x: 304, y: 84, label: 'BH₂', accent: 'carbene' },
+          { id: 'h', x: 196, y: 84, label: 'H', charge: 'δ−', accent: 'nucleophile' },
+        ],
+        bonds: [
+          { from: 'r', to: 'c1', style: 'single' },
+          { from: 'c1', to: 'c2', style: 'double' },
+          { from: 'b', to: 'h', style: 'single' },
+          { from: 'c2', to: 'b', style: 'partial' },
+          { from: 'c1', to: 'h', style: 'partial' },
+        ],
+        arrows: [
+          { kind: '2e', from: { bond: ['c1', 'c2'] }, to: { atom: 'b' }, bend: 24, label: 'π 进攻 B 空轨道' },
+          { kind: '2e', from: { bond: ['b', 'h'] }, to: { atom: 'c1' }, bend: -24, label: 'H⁻ 同面转移' },
+        ],
+        callouts: [{ x: 260, y: 222, text: '位阻（B 接末端）+ 电子（δ+ 落在内侧碳）双重一致，彻底无碳正离子重排', tone: 'stereo' }],
+        caption: 'BH₃ 含空 2p 轨道，沿烯烃同一侧形成四元环协同过渡态，把硼接在少取代末端、H 接在多取代内侧。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：生成顺式反马氏烷基硼，经 H₂O₂/HO⁻ 构型保持氧化为反马氏醇',
+        stageKind: 'product',
+        atoms: [
+          { id: 'r', x: 116, y: 132, label: 'R' },
+          { id: 'c1', x: 198, y: 132, label: 'CH' },
+          { id: 'c2', x: 296, y: 132, label: 'CH₂' },
+          { id: 'b', x: 296, y: 68, label: 'BH₂ (→ OH)' },
+          { id: 'h', x: 198, y: 68, label: 'H' },
+        ],
+        bonds: [
+          { from: 'r', to: 'c1', style: 'single' },
+          { from: 'c1', to: 'c2', style: 'single' },
+          { from: 'c1', to: 'h', style: 'wedge' },
+          { from: 'c2', to: 'b', style: 'wedge' },
+        ],
+        arrows: [],
+        callouts: [{ x: 260, y: 222, text: 'H₂O₂/NaOH 后处理以 100% 构型保持将 C–B 键转化为 C–OH 键', tone: 'stereo' }],
+        caption: '最终在双键同一侧（syn）分别引入 H 与 OH，实现净反马氏规则水合且无碳正离子重排。',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 25. 无机金属置换氧化还原：Zn(s) + Cu²⁺ ⟶ Zn²⁺ + Cu(s)
+  // =========================================================================
+  {
+    id: 'inorg_redox_zn_cu',
+    titleZh: '无机 · 标准电极电势驱动氧化还原（Zn + Cu²⁺）',
+    titleEn: 'Standard Electrode Potential Driven Redox (Daniell Cell)',
+    domain: 'inorganic',
+    equationSummary: 'Zn(s) + Cu²⁺(aq) ⟶ Zn²⁺(aq) + Cu(s)  (ΔE° = +1.10 V)',
+    electronKindLabel: '2e 电极电势差 ΔE° 驱动电子转移',
+    sourceRef: 'IUPAC Electrochemistry · ΔG° = -nFΔE°',
+    keywords: ['zn', 'cu', '电极电势', 'daniell', '原电池', '金属置换', '无机'],
+    steps: [
+      {
+        stepNumber: 1,
+        title: '步骤 1：强还原剂 Zn (E° = -0.76 V) 向 Cu²⁺ (E° = +0.34 V) 转移 2e⁻',
+        stageKind: 'reactants',
+        plusSigns: [[258, 122]],
+        atoms: [
+          { id: 'zn', x: 146, y: 122, label: 'Zn(s)', lonePairs: [{ angleDeg: -35 }], accent: 'nucleophile' },
+          { id: 'cu2', x: 372, y: 122, label: 'Cu', charge: '2+', emptyOrbital: { angleDeg: 180 }, accent: 'metal' },
+        ],
+        bonds: [],
+        arrows: [
+          { kind: '2e', from: { lonePair: 'zn' }, to: { atom: 'cu2' }, bend: -42, label: '2e⁻ (ΔE° = +1.10 V)' },
+        ],
+        callouts: [{ x: 260, y: 204, text: 'ΔG° = −nFΔE° = −212.3 kJ/mol < 0，自发向右反应并析出紫红色铜单质', tone: 'info' }],
+        caption: '高电势差（+1.10 V）驱使 Zn 4s 电子流向 Cu²⁺ 空 d/s 轨道，蓝色 Cu²⁺ 溶液逐渐褪色并析出金属铜。',
+      },
+      {
+        stepNumber: 2,
+        title: '步骤 2：生成无色 Zn²⁺ 水合离子与单质 Cu 沉积',
+        stageKind: 'product',
+        plusSigns: [[258, 122]],
+        atoms: [
+          { id: 'zn2', x: 146, y: 122, label: 'Zn(aq)', charge: '2+' },
+          { id: 'cu0', x: 372, y: 122, label: 'Cu(s) ↓', accent: 'metal' },
+        ],
+        bonds: [],
+        arrows: [],
+        callouts: [{ x: 260, y: 204, text: '电子守恒配平 1 : 1，半反应系数按最小公倍数自动平衡', tone: 'stereo' }],
+        caption: '氧化还原反应完成：Zn 被氧化进入溶液，Cu²⁺ 被还原析出红色单质铜。',
+      },
+    ],
+  },
 ];
 
 export function findVisualMechanismById(id?: string | null): MechAtlasEntry | null {

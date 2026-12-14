@@ -12,20 +12,22 @@
 
 | 版本 | 支持状态 |
 | --- | --- |
-| `0.6.x` | 正常维护与安全修复 |
-| `< 0.6.0` | 已停止支持，请升级至 `0.6.x` |
+| `0.4.x` | 正常维护与安全修复 |
+| `< 0.4.0` | 已停止支持，请升级至 `0.4.x` |
 
 ### 2. 安全边界与设计原则
 
-- **纯本地优先**：Carbene 的化学内核（`chem-core` + OpenChemLib Worker）、本地物质库（SQLite FTS5）以及可选的 Python ReactionT5 / GFN2-xTB / ORCA Sidecar 均在本机运行，**不会主动上传用户画布结构或本地文件**（仅在用户主动点击联网查库或配置远程 LLM API 时发起请求）。
-- **外部引擎命令参数隔离**：Rust 桌面端调用 `xtb`（如 `--alpb <solvent>`）、`obabel`、`orca` 与 `python` sidecar 时，均通过显式参数数组传参（禁止拼接 shell 字符串），并对路径和溶剂参数做白名单字符校验。
+- **纯本地优先与只读隔离**：Carbene 的化学内核（`chem-core` + OpenChemLib Worker）、内置 Tier 0 词条（`10,000` 条）、Tier 1 统一离线核心数据库（`carbene_core.sqlite`，`567,468` 条物质 + 12 张参考表，以 `PRAGMA query_only = ON` 只读打开）以及可选 ReactionT5 INT8 ONNX / GFN2-xTB / ORCA / OpenBabel Sidecar 均在本机运行，**不会主动上传用户画布结构或本地文件**（仅在用户主动触发 PubChem/Wikidata/OPSIN 联网检索或配置远程 LLM API 时发起请求）。
+- **离线资源完整性校验**：桌面端自动下载的预量化推理模型包（`ReactionT5v2-Optimized-INT8.zip`）与 Tier 1 核心离线库包（`carbene-tier1-core-v2.0.0.zip`）均在解压安装前执行 **SHA-256 摘要校验**，并做表结构校验后原子替换；便携模式下全部运行数据隔离于程序同级 `data/` 目录。
+- **外部引擎命令参数隔离**：Rust 桌面端调用 `xtb`（含 `--alpb <solvent>`）、`obabel`、`orca` 与 `python` sidecar 时，严格通过显式参数数组传参（禁止拼接 shell 字符串），并对路径和溶剂参数做白名单字符校验。
+- **导出与 AI 隐私门控**：ELN 打印版 HTML/SVG 导出对用户输入名称与条件做 HTML 实体转义；AI 副驾驶不内置任何私有 API Key，密钥仅保存于本地 `data/config.json`，所有画布写入操作默认经人工确认后执行。
 
 ### 3. 报告安全漏洞
 
 如发现以下安全问题，**请勿直接公开提交 Issue**：
-- Tauri IPC 命令的路径遍历或任意命令注入风险；
-- `.chemdoc` / `.cdxml` / `.mol` / `.sdf` / Smart-PNG 解析导致的恶意代码执行或 XSS；
-- 依赖链中的高危漏洞。
+- Tauri IPC 命令的路径遍历、SQLite 只读隔离绕过或任意命令注入风险；
+- `.chemdoc` / `.cdxml` / `.mol` / `.sdf` / Smart-PNG / HTML 导出导致的恶意代码执行或 XSS；
+- 依赖链或离线数据包中的高危漏洞。
 
 请通过 GitHub Security Advisories（`Security -> Advisories -> Report a vulnerability`）私下提交复现步骤与最小测试文件。我们通常在 **72 小时**内响应并在确认后优先发布修复版本。
 
@@ -39,13 +41,15 @@
 
 | Version | Supported |
 | --- | --- |
-| `0.6.x` | Actively supported |
-| `< 0.6.0` | End of life — please upgrade to `0.6.x` |
+| `0.4.x` | Actively supported |
+| `< 0.4.0` | End of life — please upgrade to `0.4.x` |
 
 ### Security Model
 
-- **Offline-first by default**: The chemistry kernel, local SQLite FTS5 encyclopedia, and optional Python ReactionT5 / GFN2-xTB / ORCA sidecars run locally and never transmit canvas data unless you explicitly trigger an online lookup or configure a remote LLM endpoint.
-- **Process isolation**: Tauri sidecar invocations (`xtb`, `obabel`, `orca`, `python`) pass explicit argument vectors without shell interpolation and validate solvent/path inputs.
+- **Offline-first & read-only isolation**: The Rust chemistry kernel (`chem-core`), OpenChemLib Worker, Tier 0 built-in dictionary (`10,000` curated entries), Tier 1 Core offline SQLite engine (`carbene_core.sqlite` with `567,468` substances and 12 chemistry reference tables, opened with `PRAGMA query_only = ON`), and optional ReactionT5 INT8 ONNX / GFN2-xTB / ORCA / OpenBabel sidecars run locally and never transmit canvas data unless you explicitly trigger an online lookup or configure a remote LLM endpoint.
+- **Asset integrity & portable boundary**: Official downloadable offline packages (`ReactionT5v2-Optimized-INT8.zip` and `carbene-tier1-core-v2.0.0.zip`) undergo strict **SHA-256 verification** and SQLite schema validation before atomic placement inside the portable `data/` directory.
+- **Process isolation & output escaping**: Tauri sidecar invocations (`xtb`, `obabel`, `orca`, `python`) pass explicit argument vectors without shell interpolation and validate solvent/path inputs; printable ELN HTML/SVG exports escape user-supplied strings.
+- **AI Copilot privacy**: Zero hardcoded keys; user credentials remain locally in `data/config.json`, and AI canvas mutations require human approval by default.
 
 ### Reporting a Vulnerability
 

@@ -87,6 +87,20 @@ pub fn run() {
             commands::kb_sqlite_stats,
             commands::kb_sqlite_search,
             commands::kb_sqlite_import_pack,
+            commands::kb_sqlite_install_tier1,
+            commands::kb_sqlite_pick_and_install_tier1,
+            commands::kb_core_meta,
+            commands::kb_core_thermo_search,
+            commands::kb_core_elements,
+            commands::kb_core_electrochemistry,
+            commands::kb_core_ksp,
+            commands::kb_core_pka,
+            commands::kb_core_reaction_rules,
+            commands::kb_core_mechanisms,
+            commands::kb_core_templates,
+            commands::kb_core_solvents,
+            commands::kb_core_spectroscopy,
+            commands::kb_core_cft,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Carbene");

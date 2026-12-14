@@ -8,11 +8,26 @@ use tauri::{AppHandle, State};
 
 use crate::ai_proxy::{fetch_openai_models, stream_openai_chat, AiStreamRequest};
 use crate::kb_sqlite::{
+    install_tier1_core_kb,
+    kb_core_cft as run_kb_core_cft,
+    kb_core_electrochemistry as run_kb_core_electrochemistry,
+    kb_core_elements as run_kb_core_elements,
+    kb_core_ksp as run_kb_core_ksp,
+    kb_core_mechanisms as run_kb_core_mechanisms,
+    kb_core_meta as run_kb_core_meta,
+    kb_core_pka as run_kb_core_pka,
+    kb_core_reaction_rules as run_kb_core_reaction_rules,
+    kb_core_solvents as run_kb_core_solvents,
+    kb_core_spectroscopy as run_kb_core_spectroscopy,
+    kb_core_templates as run_kb_core_templates,
+    kb_core_thermo_search as run_kb_core_thermo_search,
     kb_sqlite_import_pack as run_kb_sqlite_import,
     kb_sqlite_search as run_kb_sqlite_search,
     kb_sqlite_stats as run_kb_sqlite_stats,
     KbSqliteStats, SqliteSubstanceRow,
 };
+use serde_json::Value as JsonValue;
+use tauri_plugin_dialog::DialogExt;
 use crate::dispatcher::ComputeDispatcher;
 use crate::job_runner::CubeBlobCache;
 use crate::onnx_runner::{inspect_onnx_slot, OnnxSlotStatus};
@@ -492,11 +507,130 @@ pub fn kb_sqlite_search(
     query: String,
     category: Option<String>,
     limit: Option<u32>,
+    tier_mode: Option<String>,
 ) -> Result<Vec<SqliteSubstanceRow>, String> {
-    run_kb_sqlite_search(&app, &query, category, limit)
+    run_kb_sqlite_search(&app, &query, category, limit, tier_mode)
 }
 
 #[tauri::command]
 pub fn kb_sqlite_import_pack(app: AppHandle, entries_json: String) -> Result<usize, String> {
     run_kb_sqlite_import(&app, &entries_json)
+}
+
+#[tauri::command]
+pub async fn kb_sqlite_install_tier1(
+    app: AppHandle,
+    local_path: Option<String>,
+    mirror_prefix: Option<String>,
+) -> Result<KbSqliteStats, String> {
+    install_tier1_core_kb(&app, local_path, mirror_prefix).await
+}
+
+#[tauri::command]
+pub async fn kb_sqlite_pick_and_install_tier1(app: AppHandle) -> Result<KbSqliteStats, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .add_filter("Carbene Tier 1 核心离线库", &["zip", "sqlite"])
+        .pick_file(move |path| {
+            let _ = tx.send(path);
+        });
+    let chosen = rx
+        .await
+        .map_err(|_| "已取消选择 Tier 1 离线库文件".to_string())?;
+    let file_path = chosen
+        .ok_or_else(|| "未选择任何文件".to_string())?
+        .into_path()
+        .map_err(|e| format!("无法解析所选文件路径: {e}"))?;
+    install_tier1_core_kb(&app, Some(file_path.to_string_lossy().to_string()), None).await
+}
+
+#[tauri::command]
+pub fn kb_core_meta(app: AppHandle) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_meta(&app)
+}
+
+#[tauri::command]
+pub fn kb_core_thermo_search(
+    app: AppHandle,
+    query: String,
+    limit: Option<u32>,
+) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_thermo_search(&app, &query, limit)
+}
+
+#[tauri::command]
+pub fn kb_core_elements(app: AppHandle) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_elements(&app)
+}
+
+#[tauri::command]
+pub fn kb_core_electrochemistry(
+    app: AppHandle,
+    query: String,
+    limit: Option<u32>,
+) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_electrochemistry(&app, &query, limit)
+}
+
+#[tauri::command]
+pub fn kb_core_ksp(
+    app: AppHandle,
+    query: String,
+    limit: Option<u32>,
+) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_ksp(&app, &query, limit)
+}
+
+#[tauri::command]
+pub fn kb_core_pka(
+    app: AppHandle,
+    query: String,
+    limit: Option<u32>,
+) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_pka(&app, &query, limit)
+}
+
+#[tauri::command]
+pub fn kb_core_reaction_rules(
+    app: AppHandle,
+    category: Option<String>,
+    query: String,
+    limit: Option<u32>,
+) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_reaction_rules(&app, category.as_deref(), &query, limit)
+}
+
+#[tauri::command]
+pub fn kb_core_mechanisms(app: AppHandle, query: String) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_mechanisms(&app, &query)
+}
+
+#[tauri::command]
+pub fn kb_core_templates(
+    app: AppHandle,
+    category: Option<String>,
+    query: String,
+    limit: Option<u32>,
+) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_templates(&app, category.as_deref(), &query, limit)
+}
+
+#[tauri::command]
+pub fn kb_core_solvents(app: AppHandle, query: String) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_solvents(&app, &query)
+}
+
+#[tauri::command]
+pub fn kb_core_spectroscopy(
+    app: AppHandle,
+    technique: Option<String>,
+    query: String,
+) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_spectroscopy(&app, technique.as_deref(), &query)
+}
+
+#[tauri::command]
+pub fn kb_core_cft(app: AppHandle, kind: Option<String>) -> Result<Vec<JsonValue>, String> {
+    run_kb_core_cft(&app, kind.as_deref())
 }

@@ -48,6 +48,7 @@ import { COMMERCIAL_BUILDING_BLOCKS, searchMultiStepRetrosynthesis } from '../sr
 import { addPolymerSGroup, assignEnhancedStereoGroup, computeAtomAtomMapping, setAtomRGroupLabel } from '../src/kernel/advancedChemFeatures';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from '../src/kernel/pkaMicrospeciesEngine';
 import { searchLocalSubstances } from '../src/kernel/substanceEncyclopedia';
+import { lookupStructureByName } from '../src/services/lookupService';
 import { computeDynamicBondTelemetry, computeThermalAmplitude, computeThermalVibrationMetrics } from '../src/viewer3d/vibrationEngine';
 import {
   exportAcsSvgLocal,
@@ -874,13 +875,13 @@ check('三维笼状/桥环教材 2D 等轴测投影与全原子 SDF→XYZ 往返
   return '6 cage projections (minDist >= 28px) + all-atom SDF<->XYZ + Fukui heatmap verified';
 });
 
-check('多反应物自动排版 + 13 套教材机理图谱 + 宇宙沙盒跨领域推演（卡宾单/三线态 + 无机配位 + 氧化还原）', () => {
+check('多反应物自动排版 + 25 套教材机理图谱 + 宇宙沙盒跨领域推演（卡宾单/三线态 + 无机配位 + 氧化还原）', () => {
   const domains = new Set(MECHANISM_VISUAL_ATLAS.map((m) => m.domain));
   if (!domains.has('carbene') || !domains.has('organic') || !domains.has('inorganic')) {
     throw new Error(`Missing mechanism atlas domains: ${Array.from(domains).join(',')}`);
   }
-  if (MECHANISM_VISUAL_ATLAS.length < 13) {
-    throw new Error(`Expected >= 13 visual mechanisms, got ${MECHANISM_VISUAL_ATLAS.length}`);
+  if (MECHANISM_VISUAL_ATLAS.length < 25) {
+    throw new Error(`Expected >= 25 visual mechanisms, got ${MECHANISM_VISUAL_ATLAS.length}`);
   }
 
   const mkNodeFromPreset = (presetId: string) => {
@@ -2782,6 +2783,30 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #47：ELN 实验单导出（密度→mL 体积换算、安全预警与 MD/HTML/CSV）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #48: Tier 0 优先查库链路 & 层级标识校验
+  try {
+    const t0Hits = searchLocalSubstances('dmso', 'all');
+    if (t0Hits.length === 0 || t0Hits.some((h) => h.tier !== 0)) {
+      throw new Error(`Expected Tier 0 tagged hits for dmso, got: ${JSON.stringify(t0Hits.slice(0, 2))}`);
+    }
+    const luAspirin = await lookupStructureByName('aspirin');
+    const luCas = await lookupStructureByName('67-68-5');
+    if (luAspirin.source !== 'local-dict' || luCas.source !== 'local-dict' || !luCas.smiles) {
+      throw new Error(`Expected Tier 0 local-dict hit prior to SQLite/network, got aspirin=${luAspirin.source}, cas=${luCas.source}`);
+    }
+    results.push({
+      name: '回归测试 #48：Tier 0（1 万条）优先检索短路与层级标识校验',
+      ok: true,
+      detail: `tier0_dmso=${t0Hits.length} (tier=${t0Hits[0].tier}) | aspirin=${luAspirin.source} | CAS_67-68-5=${luCas.source} (${luCas.smiles})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #48：Tier 0（1 万条）优先检索短路与层级标识校验',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

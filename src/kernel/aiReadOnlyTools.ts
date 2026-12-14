@@ -129,17 +129,18 @@ export async function executeReadOnlyChemTool(
       return {
         toolCallId: call.id,
         toolName: name,
-        badge: `本地物质速查("${q}") · 命中 ${hits.length} 条`,
+        badge: `Tier 0 极速库("${q}") · 命中 ${hits.length} 条`,
         resultText: hits.map(formatSubstanceForAi).join('\n\n'),
       };
     }
-    // 第二级：桌面端本地 SQLite FTS5 万级开源离线库（data/kb/substances.sqlite）
-    const sqlHits = await searchSqliteSubstances(q, cat, 5);
+    // 第二级：桌面端本地 SQLite FTS5 离线库（Tier 0 → Tier 1 PubChemLite 55 万+）
+    const sqlHits = await searchSqliteSubstances(q, cat, 5, 'tier0_first');
     if (sqlHits.length > 0) {
+      const hasT1 = sqlHits.some((h) => (h.tier ?? 1) > 0);
       return {
         toolCallId: call.id,
         toolName: name,
-        badge: `本地 SQLite 离线库("${q}") · 命中 ${sqlHits.length} 条`,
+        badge: `${hasT1 ? 'Tier 1 离线库' : 'SQLite 离线库'}("${q}") · 命中 ${sqlHits.length} 条`,
         resultText: sqlHits.map(formatSubstanceForAi).join('\n\n'),
       };
     }

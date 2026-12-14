@@ -1072,7 +1072,7 @@ export const CopilotDrawer: React.FC = () => {
       '2. 画布支持完整教材级化学方程式渲染（写入后自动分层排版）：',
       '   - 多反应物/多产物（A + B ⟶ C + D）：在 add_reaction_route.steps 中优先使用 from_keys: ["n1","n2"]、to_keys: ["n3","n4"]（或在 connect_reaction_edge 用 from_node_ids/to_node_ids），把关键参与反应物画为独立卡片并用 "+" 相连，不要把核心反应物全塞进 reagents 文本。',
       '   - 中间体与过渡态：节点设置 kind="intermediate"（自动渲染 [ ⋯ ] 方括号）或 kind="transition_state"（自动渲染 [ ⋯ ]‡），并可用 spin_label 标注电子/自旋态（如 "单线态 ↑↓"、"三线态 ↑↑"、"1,3-双自由基 ↑↑"）。',
-      '   - 箭头与分步机理图谱：步骤可设置 arrow_kind（"forward"/"equilibrium"/"resonance"/"retrosynthesis"）、step_label，并在匹配时绑定 mechanism_atlas_id（如 carbene_ccl2_generation、carbene_singlet_cyclopropanation、carbene_triplet_skell、sn2_walden、e2_anti、inorg_lewis_bf3_nh3 等 13 套内置教材图谱）。',
+      '   - 箭头与分步机理图谱：步骤可设置 arrow_kind（"forward"/"equilibrium"/"resonance"/"retrosynthesis"）、step_label，并在匹配时绑定 mechanism_atlas_id（如 carbene_ccl2_generation、carbene_singlet_cyclopropanation、carbene_triplet_skell、sn2_walden、e2_anti、diels_alder_4_2、suzuki_miyaura_coupling、inorg_lewis_bf3_nh3 等 25 套内置教材图谱）。',
       '3. 当用户要求把结构画到画布上、设计并写入合成/机理路线、连线或补笔记时，请直接调用相应工具，不必反复确认——写入不会立即生效，界面会弹出审批卡片由用户把关。',
       '4. 若用户只是提问、解释机理或核对数据，则不要调用写入工具，用文字回答即可。',
       '5. 填写 SMILES 时务必核对每个环编号成对闭合（如四氢萘为 C1CCCc2ccccc21，不是 C1CCCc2ccccc2）且碳链数目准确。',

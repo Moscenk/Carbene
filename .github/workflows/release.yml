@@ -108,6 +108,31 @@ jobs:
             echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Fetch optional Tier 1 Core offline DB bundle for desktop release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TIER1_URL="https://github.com/${{ github.repository }}/releases/download/kb-tier1-core-v2.0.0/carbene-tier1-core-v2.0.0.zip"
+          if curl -fsSL "$TIER1_URL" -o "$RUNNER_TEMP/carbene-tier1-core.zip"; then
+            mkdir -p src-tauri/resources/kb
+            unzip -o -q "$RUNNER_TEMP/carbene-tier1-core.zip" -d src-tauri/resources/kb/
+            rm -f "$RUNNER_TEMP/carbene-tier1-core.zip"
+            node -e '
+              const fs = require("fs");
+              const p = "src-tauri/tauri.conf.json";
+              const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
+              if (!cfg.bundle.resources.includes("resources/kb/*")) {
+                cfg.bundle.resources.push("resources/kb/*");
+              }
+              fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
+            '
+            echo "Bundled carbene_core.sqlite into src-tauri/resources/kb/"
+          else
+            echo "Tier 1 core archive not found at $TIER1_URL; building lightweight binary."
+          fi
+
       - name: Build Tauri bundles and upload to Release
         uses: tauri-apps/tauri-action@v0
         env:
@@ -134,3 +159,15 @@ jobs:
           $out = "Carbene-$ver-windows-x64-portable.exe"
           Copy-Item -Force $exe $out
           gh release upload "${{ github.ref_name }}" $out --clobber
+          if (Test-Path "src-tauri/resources/kb/carbene_core.sqlite") {
+            $stageDir = "$env:RUNNER_TEMP\portable-full"
+            New-Item -ItemType Directory -Force -Path "$stageDir\data\kb" | Out-Null
+            Copy-Item -Force $exe "$stageDir\Carbene.exe"
+            Copy-Item -Force "src-tauri/resources/kb/carbene_core.sqlite" "$stageDir\data\kb\carbene_core.sqlite"
+            if (Test-Path "src-tauri/resources/kb/NOTICE.txt") {
+              Copy-Item -Force "src-tauri/resources/kb/NOTICE.txt" "$stageDir\data\kb\NOTICE.txt"
+            }
+            $zipOut = "Carbene-$ver-windows-x64-portable-full.zip"
+            Compress-Archive -Path "$stageDir\*" -DestinationPath $zipOut -Force
+            gh release upload "${{ github.ref_name }}" $zipOut --clobber
+          }

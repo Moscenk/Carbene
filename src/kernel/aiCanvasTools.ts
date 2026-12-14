@@ -21,6 +21,7 @@ import type {
   ReactionArrowKind,
 } from './types';
 import { applyAutoLayoutToNodes } from '../canvas/canvasAutoLayout';
+import { MECHANISM_VISUAL_ATLAS } from './mechanismVisualAtlas';
 import { lookupStructureByName } from '../services/lookupService';
 import {
   clean2DGraphWorker,
@@ -111,21 +112,7 @@ export interface CanvasToolProposal {
   resultMessage?: string;
 }
 
-export const VALID_MECHANISM_ATLAS_IDS = [
-  'carbene_ccl2_generation',
-  'carbene_singlet_cyclopropanation',
-  'carbene_triplet_skell',
-  'carbene_wolff',
-  'carbene_reimer_tiemann',
-  'radical_alkane_bromination',
-  'sn2_walden',
-  'e2_anti',
-  'alkene_epoxidation_mcpba',
-  'aldol_addition',
-  'inorg_lewis_bf3_nh3',
-  'inorg_octahedral_d_sub',
-  'inorg_redox_set',
-] as const;
+export const VALID_MECHANISM_ATLAS_IDS = MECHANISM_VISUAL_ATLAS.map((m) => m.id);
 
 export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
   {
@@ -217,7 +204,7 @@ export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
                 mechanism_atlas_id: {
                   type: 'string',
                   enum: [...VALID_MECHANISM_ATLAS_IDS],
-                  description: '可选绑定内置 13 套教材级分步机理图谱 ID 之一',
+                  description: '可选绑定内置 25 套教材级分步机理图谱 ID 之一',
                 },
                 yield_percent: { type: 'number', description: '单步预估收率 (1-100)' },
                 start_mass_g: { type: 'number', description: '仅起始步可选填初始投料质量 (g)' },

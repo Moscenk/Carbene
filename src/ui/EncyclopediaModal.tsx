@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Atom, BookOpen, Copy, Database, FlaskConical, Globe, Layers, Loader2, Plus, Search, ShieldAlert, X } from 'lucide-react';
-import type { KbSqliteStats } from '../kernel/kernelBridge';
+import { Atom, BookOpen, Copy, Database, FlaskConical, FolderOpen, Globe, Layers, Loader2, Plus, Search, ShieldAlert, X } from 'lucide-react';
+import { isTauriRuntime, pickAndInstallTier1Kb, type KbSqliteStats } from '../kernel/kernelBridge';
 import {
   ensureExtendedSubstancesLoaded,
   getSqliteKbStats,
@@ -34,6 +34,10 @@ export const EncyclopediaModal: React.FC = () => {
   const [sqliteStats, setSqliteStats] = useState<KbSqliteStats | null>(null);
   const [sqliteList, setSqliteList] = useState<SubstanceEntryWithSource[]>([]);
   const [sqliteLoading, setSqliteLoading] = useState(false);
+  const [expandedTier1Query, setExpandedTier1Query] = useState<string | null>(null);
+  const [tier1Importing, setTier1Importing] = useState(false);
+  const [tier1ImportError, setTier1ImportError] = useState<string | null>(null);
+  const tauriDesktop = isTauriRuntime();
 
   useEffect(() => {
     void ensureExtendedSubstancesLoaded().then(() => setSubRev((v) => v + 1));
@@ -49,17 +53,40 @@ export const EncyclopediaModal: React.FC = () => {
   const totalLocalCount = useMemo(() => searchLocalSubstances('', 'all').length, [subRev]);
   const localList = useMemo(() => searchLocalSubstances(query, category), [query, category, subRev]);
 
-  // 离线 SQLite FTS5 万级物质库检索（毫秒级，零网络消耗）
+  const qTrim = query.trim();
+  const qLower = qTrim.toLowerCase();
+  const hasExactTier0 = useMemo(
+    () =>
+      Boolean(
+        qLower &&
+          localList.some(
+            (s) =>
+              s.nameZh.toLowerCase() === qLower ||
+              s.nameEn.toLowerCase() === qLower ||
+              (s.cas && s.cas.toLowerCase() === qLower) ||
+              s.aliases.some((a) => a.toLowerCase() === qLower)
+          )
+      ),
+    [localList, qLower]
+  );
+  const hasStrongTier0Hit = !qTrim || hasExactTier0 || localList.length >= 10;
+  const hasTier1Db = Boolean(sqliteStats?.exists && sqliteStats.tier1Count > 0);
+  const shouldQueryTier1 =
+    Boolean(sqliteStats?.exists && sqliteStats.totalCount > 0 && qTrim) &&
+    (!hasStrongTier0Hit || expandedTier1Query === qTrim);
+
+  // 严格 Tier 0 优先短路：空查询或强命中 Tier 0（1 万条）时不自动打 55 万级 SQLite，仅未强命中或手动点击展开时再查 Tier 1
   useEffect(() => {
-    if (!sqliteStats?.exists || sqliteStats.totalCount <= 0) {
+    if (!shouldQueryTier1) {
       setSqliteList([]);
       setSqliteLoading(false);
       return;
     }
     let cancelled = false;
     setSqliteLoading(true);
+    const tierMode = hasTier1Db ? 'tier1_only' : 'tier0_first';
     const timer = setTimeout(() => {
-      void searchSqliteSubstances(query, category, 60).then((rows) => {
+      void searchSqliteSubstances(qTrim, category, 60, tierMode).then((rows) => {
         if (cancelled) return;
         setSqliteList(rows);
         setSqliteLoading(false);
@@ -69,9 +96,9 @@ export const EncyclopediaModal: React.FC = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, category, sqliteStats?.exists, sqliteStats?.totalCount]);
+  }, [shouldQueryTier1, qTrim, category, hasTier1Db]);
 
-  // 合并本地精选（316+）与 SQLite 开源大库（按 id / CAS 去重，优先保留精选条目）
+  // 合并 Tier 0 内存库与 Tier 1 SQLite 扩充库（按 id / CAS 去重，Tier 0 始终置顶）
   const mergedOfflineList: SubstanceEntryWithSource[] = useMemo(() => {
     if (sqliteList.length === 0) return localList;
     const seenIds = new Set(localList.map((x) => x.id));
@@ -91,8 +118,7 @@ export const EncyclopediaModal: React.FC = () => {
 
   // 本地精选与 SQLite 离线库均无命中且输入非空时，自动向 PubChem 检索（覆盖 1.19 亿化合物 + GHS）
   useEffect(() => {
-    const q = query.trim();
-    if (!q || sqliteLoading || mergedOfflineList.length > 0) {
+    if (!qTrim || sqliteLoading || mergedOfflineList.length > 0) {
       setOnlineHit(null);
       setOnlineTried('');
       setOnlineLoading(false);
@@ -101,10 +127,10 @@ export const EncyclopediaModal: React.FC = () => {
     let cancelled = false;
     setOnlineLoading(true);
     const timer = setTimeout(() => {
-      void lookupPubChem(q).then((hit) => {
+      void lookupPubChem(qTrim).then((hit) => {
         if (cancelled) return;
         setOnlineHit(hit);
-        setOnlineTried(q);
+        setOnlineTried(qTrim);
         setOnlineLoading(false);
       });
     }, 350); // 防抖，避免逐字符打网络
@@ -112,7 +138,7 @@ export const EncyclopediaModal: React.FC = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, sqliteLoading, mergedOfflineList.length]);
+  }, [qTrim, sqliteLoading, mergedOfflineList.length]);
 
   const list: SubstanceEntryWithSource[] = useMemo(() => {
     if (mergedOfflineList.length > 0) return mergedOfflineList;
@@ -150,19 +176,52 @@ export const EncyclopediaModal: React.FC = () => {
             <BookOpen className="w-4 h-4 text-sky-400" />
             <span className="font-semibold text-sm text-slate-100">化学物质百科</span>
             <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[11px]">
-              {sqliteStats?.exists && sqliteStats.totalCount > 0
-                ? `离线库 ${sqliteStats.totalCount.toLocaleString()} 条 · 联网查 PubChem`
-                : `内置 ${totalLocalCount} 条 · 联网查 PubChem`}
+              {sqliteStats?.exists && sqliteStats.tier1Count > 0
+                ? `Tier 0 极速 ${totalLocalCount.toLocaleString()} · Tier 1 离线 ${sqliteStats.tier1Count.toLocaleString()} · 联网 PubChem`
+                : sqliteStats?.exists && sqliteStats.totalCount > 0
+                  ? `Tier 0 极速 ${totalLocalCount.toLocaleString()} · 离线库 ${sqliteStats.totalCount.toLocaleString()} · 联网 PubChem`
+                  : `Tier 0 极速 ${totalLocalCount.toLocaleString()} · 联网 PubChem`}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowEncyclopediaModal(false)}
-            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {tauriDesktop && (!sqliteStats?.exists || sqliteStats.tier1Count === 0) && (
+              <button
+                type="button"
+                disabled={tier1Importing}
+                onClick={async () => {
+                  setTier1Importing(true);
+                  setTier1ImportError(null);
+                  try {
+                    const nextStats = await pickAndInstallTier1Kb();
+                    setSqliteStats(nextStats);
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    if (!msg.includes('未选择')) setTier1ImportError(msg);
+                  } finally {
+                    setTier1Importing(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] disabled:opacity-50"
+                title="选择本地 carbene-tier1-core-v2.0.0.zip 或 carbene_core.sqlite 导入"
+              >
+                {tier1Importing ? <Loader2 className="w-3 h-3 animate-spin" /> : <FolderOpen className="w-3 h-3" />}
+                {tier1Importing ? '正在导入 Tier 1…' : '导入 Tier 1 离线库'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowEncyclopediaModal(false)}
+              className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
+        {tier1ImportError && (
+          <div className="px-4 py-1.5 bg-rose-950/35 border-b border-rose-500/40 text-rose-200 text-[11px]">
+            导入 Tier 1 失败：{tier1ImportError}
+          </div>
+        )}
 
         <div className="p-3 border-b border-slate-800 space-y-2 bg-slate-950/50">
           <div className="relative">
@@ -242,9 +301,17 @@ export const EncyclopediaModal: React.FC = () => {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-slate-100 truncate flex items-center gap-1">
-                      {item.source === 'pubchem' && <Globe className="w-3 h-3 shrink-0 text-sky-400" />}
-                      {item.source === 'sqlite' && <Database className="w-3 h-3 shrink-0 text-emerald-400" />}
-                      {item.nameZh}
+                      {item.source === 'pubchem' ? (
+                        <Globe className="w-3 h-3 shrink-0 text-sky-400" />
+                      ) : item.source === 'sqlite' && (item.tier ?? 1) > 0 ? (
+                        <>
+                          <Database className="w-3 h-3 shrink-0 text-sky-400" />
+                          <span className="px-1 py-0 rounded bg-sky-500/15 text-sky-300 font-mono text-[9px] shrink-0">T1</span>
+                        </>
+                      ) : (
+                        <span className="px-1 py-0 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[9px] shrink-0">T0</span>
+                      )}
+                      <span className="truncate">{item.nameZh}</span>
                     </span>
                     <span className="font-mono text-[11px] text-sky-300 shrink-0">{item.formula}</span>
                   </div>
@@ -255,6 +322,21 @@ export const EncyclopediaModal: React.FC = () => {
                 </button>
               );
             })}
+            {hasStrongTier0Hit && qTrim && hasTier1Db && expandedTier1Query !== qTrim && (
+              <div className="p-2.5 bg-slate-950/40">
+                <button
+                  type="button"
+                  onClick={() => setExpandedTier1Query(qTrim)}
+                  className="w-full px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[11px] flex items-center justify-center gap-1.5"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>
+                    已优先命中 Tier 0 极速库（{localList.length} 条）· 展开检索 Tier 1（+
+                    {(sqliteStats?.tier1Count ?? 0).toLocaleString()} 条）
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* 右侧物性与安全详情 */}
@@ -287,6 +369,11 @@ export const EncyclopediaModal: React.FC = () => {
                       {active.dataSource && (
                         <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300">
                           {active.dataSource}
+                        </span>
+                      )}
+                      {typeof active.xlogp === 'number' && (
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300">
+                          XLogP {active.xlogp}
                         </span>
                       )}
                     </div>
@@ -448,6 +535,14 @@ export const EncyclopediaModal: React.FC = () => {
                         className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 text-[11px]"
                       >
                         {h}
+                      </span>
+                    ))}
+                    {(active.ghsCodes ?? []).map((code) => (
+                      <span
+                        key={code}
+                        className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 font-mono text-[11px]"
+                      >
+                        {code}
                       </span>
                     ))}
                   </div>

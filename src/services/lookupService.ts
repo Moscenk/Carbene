@@ -1,7 +1,7 @@
 import { buildNucleicFromSequence, buildPeptideFromSequence } from '../kernel/biopolymerEngine';
 import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
 import { searchKbSqlite } from '../kernel/kernelBridge';
-import { getAllSubstances } from '../kernel/substanceEncyclopedia';
+import { ensureExtendedSubstancesLoaded, getAllSubstances } from '../kernel/substanceEncyclopedia';
 import { getAllStructureTemplates } from '../kernel/templateLibrary';
 
 /**
@@ -126,7 +126,8 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     };
   }
 
-  // 1.1 离线物质百科精确匹配（支持中英文名、别名、CAS 号）
+  // 1.1 先确保 Tier 0 10,000 条扩展词条已就绪，再在内存百科精确匹配（毫秒级）
+  await ensureExtendedSubstancesLoaded();
   const encHit = getAllSubstances().find(
     (s) =>
       s.nameZh.toLowerCase() === lower ||
@@ -183,9 +184,9 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     };
   }
 
-  // 1.8 桌面端本地 SQLite FTS5 万级开源化学物质库（毫秒级离线查 CAS/中英文名 → SMILES）
+  // 1.8 桌面端本地 SQLite FTS5 万级/五十万级离线库（严格 Tier 0 优先 → Tier 1 兜底）
   try {
-    const sqlHits = await searchKbSqlite(q, undefined, 5);
+    const sqlHits = await searchKbSqlite(q, undefined, 5, 'tier0_first');
     const exactSql =
       sqlHits.find(
         (r) =>

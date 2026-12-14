@@ -956,9 +956,15 @@ export interface KbSqliteStats {
   exists: boolean;
   path: string;
   totalCount: number;
+  tier0Count: number;
+  tier1Count: number;
   sizeBytes: number;
+  dbKind: string;
   sources: string[];
+  extraTables: string[];
 }
+
+export type KbTierSearchMode = 'tier0_first' | 'tier0_only' | 'tier1_only';
 
 export interface SqliteSubstanceRow {
   id: string;
@@ -976,19 +982,26 @@ export interface SqliteSubstanceRow {
   pka?: string;
   solubility: string;
   ghsHazards: string[];
+  ghsCodes?: string[];
+  xlogp?: number;
   safetyTips: string;
   typicalUses: string;
   dataSource: string;
+  tier?: number;
 }
 
 export async function getKbSqliteStats(): Promise<KbSqliteStats> {
   if (!isTauriRuntime()) {
     return {
       exists: false,
-      path: 'data/kb/substances.sqlite',
+      path: 'data/kb/carbene_core.sqlite',
       totalCount: 0,
+      tier0Count: 0,
+      tier1Count: 0,
       sizeBytes: 0,
+      dbKind: 'none',
       sources: [],
+      extraTables: [],
     };
   }
   try {
@@ -996,10 +1009,14 @@ export async function getKbSqliteStats(): Promise<KbSqliteStats> {
   } catch {
     return {
       exists: false,
-      path: 'data/kb/substances.sqlite',
+      path: 'data/kb/carbene_core.sqlite',
       totalCount: 0,
+      tier0Count: 0,
+      tier1Count: 0,
       sizeBytes: 0,
+      dbKind: 'none',
       sources: [],
+      extraTables: [],
     };
   }
 }
@@ -1007,7 +1024,8 @@ export async function getKbSqliteStats(): Promise<KbSqliteStats> {
 export async function searchKbSqlite(
   query: string,
   category?: string,
-  limit = 50
+  limit = 50,
+  tierMode: KbTierSearchMode = 'tier0_first'
 ): Promise<SqliteSubstanceRow[]> {
   if (!isTauriRuntime()) return [];
   try {
@@ -1015,6 +1033,7 @@ export async function searchKbSqlite(
       query,
       category: category && category !== 'all' ? category : null,
       limit,
+      tierMode,
     });
   } catch {
     return [];
@@ -1027,3 +1046,58 @@ export async function importKbSqlitePack(entriesJson: string): Promise<number> {
   }
   return invoke<number>('kb_sqlite_import_pack', { entriesJson });
 }
+
+export async function installTier1Kb(
+  localPath?: string,
+  mirrorPrefix?: string
+): Promise<KbSqliteStats> {
+  if (!isTauriRuntime()) {
+    throw new Error('Tier 1 离线库安装仅在 Tauri 桌面端可用');
+  }
+  return invoke<KbSqliteStats>('kb_sqlite_install_tier1', {
+    localPath: localPath ?? null,
+    mirrorPrefix: mirrorPrefix ?? null,
+  });
+}
+
+export async function pickAndInstallTier1Kb(): Promise<KbSqliteStats> {
+  if (!isTauriRuntime()) {
+    throw new Error('Tier 1 离线库导入仅在 Tauri 桌面端可用');
+  }
+  return invoke<KbSqliteStats>('kb_sqlite_pick_and_install_tier1');
+}
+
+async function queryCoreTable(
+  cmd: string,
+  args: Record<string, unknown> = {}
+): Promise<Array<Record<string, unknown>>> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<Array<Record<string, unknown>>>(cmd, args);
+  } catch {
+    return [];
+  }
+}
+
+export const kbCoreMeta = () => queryCoreTable('kb_core_meta');
+export const kbCoreThermoSearch = (query: string, limit = 50) =>
+  queryCoreTable('kb_core_thermo_search', { query, limit });
+export const kbCoreElements = () => queryCoreTable('kb_core_elements');
+export const kbCoreElectrochemistry = (query = '', limit = 100) =>
+  queryCoreTable('kb_core_electrochemistry', { query, limit });
+export const kbCoreKsp = (query = '', limit = 100) =>
+  queryCoreTable('kb_core_ksp', { query, limit });
+export const kbCorePka = (query = '', limit = 100) =>
+  queryCoreTable('kb_core_pka', { query, limit });
+export const kbCoreReactionRules = (category?: string, query = '', limit = 200) =>
+  queryCoreTable('kb_core_reaction_rules', { category: category ?? null, query, limit });
+export const kbCoreMechanisms = (query = '') =>
+  queryCoreTable('kb_core_mechanisms', { query });
+export const kbCoreTemplates = (category?: string, query = '', limit = 200) =>
+  queryCoreTable('kb_core_templates', { category: category ?? null, query, limit });
+export const kbCoreSolvents = (query = '') =>
+  queryCoreTable('kb_core_solvents', { query });
+export const kbCoreSpectroscopy = (technique?: string, query = '') =>
+  queryCoreTable('kb_core_spectroscopy', { technique: technique ?? null, query });
+export const kbCoreCft = (kind?: string) =>
+  queryCoreTable('kb_core_cft', { kind: kind ?? null });

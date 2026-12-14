@@ -1952,7 +1952,7 @@ export const InfiniteCanvas: React.FC = () => {
                 }}
                 className="w-full py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 font-medium"
               >
-                浏览 13 套教材级分步机理图谱（卡宾 / 自由基 / 有机 / 无机）
+                浏览 25 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾 / 自由基 / 有机 / 无机）
               </button>
             </div>
           </div>
@@ -1991,7 +1991,7 @@ export const InfiniteCanvas: React.FC = () => {
             setShowAtlasModal(true);
           }}
           className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium"
-          title="打开 13 套教材级分步机理图谱（卡宾/自由基/有机/无机）"
+          title="打开 25 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾/自由基/有机/无机）"
         >
           <BookOpen className="w-3.5 h-3.5 text-amber-400" />
           机理图谱

@@ -9,6 +9,7 @@ import {
   getKbSqliteStats,
   searchKbSqlite,
   type KbSqliteStats,
+  type KbTierSearchMode,
   type SqliteSubstanceRow,
 } from './kernelBridge';
 
@@ -1272,6 +1273,12 @@ export interface SubstanceEntryWithSource extends SubstanceEntry {
   cid?: number;
   /** 数据来源标签（如 Wikidata-CC0 / Carbene-Curated） */
   dataSource?: string;
+  /** 离线库层级：0 = 精选 1 万，1 = PubChemLite 扩展 */
+  tier?: number;
+  /** 结构化 GHS 危险码（v2.0.0） */
+  ghsCodes?: string[];
+  /** 脂水分配系数 XLogP（v2.0.0） */
+  xlogp?: number;
 }
 
 const VALID_CATEGORIES = new Set<string>(SUBSTANCE_CATEGORIES);
@@ -1297,6 +1304,8 @@ function sqliteRowToEntry(row: SqliteSubstanceRow): SubstanceEntryWithSource {
     ...(row.pka ? { pka: row.pka } : {}),
     solubility: row.solubility || '—',
     ghsHazards: Array.isArray(row.ghsHazards) ? row.ghsHazards : [],
+    ...(Array.isArray(row.ghsCodes) && row.ghsCodes.length > 0 ? { ghsCodes: row.ghsCodes } : {}),
+    ...(typeof row.xlogp === 'number' && Number.isFinite(row.xlogp) ? { xlogp: row.xlogp } : {}),
     safetyTips:
       row.safetyTips ||
       '开源化学库离线词条（不含完整实验室操作规程，实际操作前请查阅化学品 SDS）。',
@@ -1305,6 +1314,7 @@ function sqliteRowToEntry(row: SqliteSubstanceRow): SubstanceEntryWithSource {
       `离线开源化学物质库收录词条${row.dataSource ? `（${row.dataSource}）` : ''}。`,
     source: 'sqlite',
     dataSource: row.dataSource,
+    tier: row.tier,
   };
 }
 
@@ -1315,9 +1325,10 @@ export async function getSqliteKbStats(): Promise<KbSqliteStats> {
 export async function searchSqliteSubstances(
   query: string,
   category?: SubstanceCategory | 'all',
-  limit = 60
+  limit = 60,
+  tierMode: KbTierSearchMode = 'tier0_first'
 ): Promise<SubstanceEntryWithSource[]> {
-  const rows = await searchKbSqlite(query, category, limit);
+  const rows = await searchKbSqlite(query, category, limit, tierMode);
   return rows.map(sqliteRowToEntry);
 }
 
@@ -1605,5 +1616,6 @@ export function searchLocalSubstances(
   return searchSubstances(query, category).map((s) => ({
     ...s,
     source: customIds.has(s.id) ? ('custom' as const) : ('builtin' as const),
+    tier: 0,
   }));
 }
