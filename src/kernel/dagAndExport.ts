@@ -347,10 +347,16 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
     maxY = Math.max(maxY, a.pos_2d[1]);
   }
   const pad = 42;
-  const w = Math.max(60, maxX - minX) + pad * 2;
-  const h = Math.max(60, maxY - minY) + pad * 2;
-  const ox = minX - pad;
-  const oy = minY - pad;
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const MIN_W = 60;
+  const MIN_H = 60;
+  const w = Math.max(MIN_W, spanX + pad * 2);
+  const h = Math.max(MIN_H, spanY + pad * 2);
+  // 居中：当内容某个方向不足最小尺寸时，把剩余空间平分到两侧，
+  // 而不是从 minX/minY 起算让内容偏到左上角。
+  const ox = minX - (w - spanX) / 2;
+  const oy = minY - (h - spanY) / 2;
   const map = new Map(graph.atoms.map((a) => [a.id, a]));
   const nbrMap = new Map<number, { coords: Array<[number, number]>; orders: number[] }>();
   for (const a of graph.atoms) nbrMap.set(a.id, { coords: [], orders: [] });

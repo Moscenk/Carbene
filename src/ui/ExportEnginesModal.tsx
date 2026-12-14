@@ -8,6 +8,7 @@ import {
   FileCode2,
   Image as ImageIcon,
   RefreshCw,
+  TriangleAlert,
   X,
 } from 'lucide-react';
 import {
@@ -61,6 +62,42 @@ async function svgToPngDataUrl(svgString: string, scale = 3): Promise<string> {
   });
 }
 
+
+/** 下载进度条：下载中显示百分比与已下载体积，解压中显示阶段文案 */
+function DownloadProgressBar({
+  progress,
+}: {
+  progress?: { downloaded: number; total: number; phase: string };
+}) {
+  if (!progress) return null;
+  if (progress.phase === 'done') return null;
+  const { downloaded, total, phase } = progress;
+  const pct = total > 0 ? Math.min(100, (downloaded / total) * 100) : null;
+  const mb = (n: number) => (n / 1024 / 1024).toFixed(1);
+  return (
+    <div className="w-full space-y-1">
+      <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+        <span>
+          {phase === 'extracting'
+            ? '正在解压…'
+            : pct === null
+              ? `已下载 ${mb(downloaded)} MB`
+              : `已下载 ${mb(downloaded)} / ${mb(total)} MB`}
+        </span>
+        {pct !== null && phase === 'downloading' && <span>{pct.toFixed(0)}%</span>}
+      </div>
+      <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+        <div
+          className={`h-full rounded-full transition-[width] duration-200 ${
+            phase === 'extracting' ? 'bg-amber-500 animate-pulse' : 'bg-sky-500'
+          }`}
+          style={{ width: phase === 'extracting' ? '100%' : `${pct ?? 5}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export const ExportEnginesModal: React.FC = () => {
   const open = useWorkspaceStore((s) => s.showExportModal);
   const setOpen = useWorkspaceStore((s) => s.setShowExportModal);
@@ -93,6 +130,7 @@ export const ExportEnginesModal: React.FC = () => {
   const refreshCapabilities = useWorkspaceStore((s) => s.refreshCapabilities);
   const downloadXtbEngine = useWorkspaceStore((s) => s.downloadXtbEngine);
   const isDownloadingXtb = useWorkspaceStore((s) => s.isDownloadingXtb);
+  const downloadProgress = useWorkspaceStore((s) => s.downloadProgress);
   const portableInfo = useWorkspaceStore((s) => s.portableInfo);
   const activatePortableMode = useWorkspaceStore((s) => s.activatePortableMode);
   const exportAppConfig = useWorkspaceStore((s) => s.exportAppConfig);
@@ -104,7 +142,7 @@ export const ExportEnginesModal: React.FC = () => {
   const isDesktop = isTauriRuntime();
   const [svgPreview, setSvgPreview] = useState('');
   const [chemfig, setChemfig] = useState('');
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
   const [xtbMirror, setXtbMirror] = useState('');
   const [hfMirror, setHfMirror] = useState('');
   const [pipMirror, setPipMirror] = useState('');
@@ -129,9 +167,11 @@ export const ExportEnginesModal: React.FC = () => {
   if (!open) return null;
 
   const flash = (msg: string) => {
-    setNotice(msg);
+    setNotice({ text: msg, kind: 'ok' });
     window.setTimeout(() => setNotice(null), 2400);
   };
+  // 错误需要用户读完：不自动清除，直到下一次操作
+  const flashError = (msg: string) => setNotice({ text: msg, kind: 'error' });
 
   const handleCopyPng = async () => {
     if (!svgPreview) return;
@@ -220,9 +260,27 @@ export const ExportEnginesModal: React.FC = () => {
 
         <div className="p-4 overflow-y-auto space-y-4 text-xs">
           {notice && (
-            <div className="px-3 py-2 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 flex items-center gap-1.5">
-              <Check className="w-3.5 h-3.5 shrink-0" />
-              {notice}
+            <div
+              className={`px-3 py-2 rounded-md border flex items-start gap-1.5 ${
+                notice.kind === 'error'
+                  ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                  : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+              }`}
+            >
+              {notice.kind === 'error' ? (
+                <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              ) : (
+                <Check className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              )}
+              <span className="flex-1 break-words">{notice.text}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="shrink-0 opacity-70 hover:opacity-100"
+                title="关闭"
+              >
+                <X className="w-3 h-3" />
+              </button>
             </div>
           )}
 
@@ -577,12 +635,12 @@ export const ExportEnginesModal: React.FC = () => {
                       onClick={() => {
                         setNotice(null);
                         void downloadXtbEngine(xtbMirror.trim() || undefined)
-                          .then(() => setNotice('GFN2-xTB 已下载并安装到 data/binaries/xtb/'))
-                          .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)));
+                          .then(() => flash('GFN2-xTB 已下载并安装到 data/binaries/xtb/'))
+                          .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)));
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                     >
-                      {isDownloadingXtb ? '正在下载解压 xTB…' : '一键下载安装 GFN2-xTB (v6.7.1)'}
+                      {isDownloadingXtb ? '正在下载解压 xTB…' : '一键下载安装 GFN2-xTB (v6.8.0)'}
                     </button>
                   </div>
                 )}
@@ -590,11 +648,13 @@ export const ExportEnginesModal: React.FC = () => {
 
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
                 {(() => {
+                  // ONNX INT8 路径只依赖 onnxruntime：模型已下载 + python 可用 + onnxReady 即视为就绪，
+                  // 不能再要求 depsOk（那是 torch/transformers 的 PyTorch 路径）。
                   const reactionReady = Boolean(
                     reactionModelStatus?.installed &&
                       reactionModelStatus?.pythonAvailable &&
                       reactionModelStatus?.scriptFound &&
-                      reactionModelStatus?.depsOk
+                      (reactionModelStatus?.depsOk || reactionModelStatus?.onnxReady)
                   );
                   return (
                     <div className="flex items-center justify-between gap-2">
@@ -660,8 +720,8 @@ export const ExportEnginesModal: React.FC = () => {
                       onClick={() => {
                         setNotice(null);
                         void installOfflineReactionDeps(pipMirror.trim() || undefined)
-                          .then(() => setNotice('ReactionT5 Python 依赖安装完成'))
-                          .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)));
+                          .then(() => flash('ReactionT5 Python 依赖安装完成'))
+                          .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)));
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                     >
@@ -680,9 +740,9 @@ export const ExportEnginesModal: React.FC = () => {
                           setNotice(null);
                           setIsDownloadingInt8(true);
                           void downloadInt8Model(hfMirror.trim() || undefined)
-                            .then(() => setNotice('INT8 模型已就绪，可全程离线预测'))
+                            .then(() => flash('INT8 模型已就绪，可全程离线预测'))
                             .catch((err: unknown) =>
-                              setNotice(err instanceof Error ? err.message : String(err))
+                              flashError(err instanceof Error ? err.message : String(err))
                             )
                             .finally(() => setIsDownloadingInt8(false));
                         }}
@@ -700,6 +760,9 @@ export const ExportEnginesModal: React.FC = () => {
                       体积为 PyTorch 版（758 MB）的四分之一，推理快约 6 倍，Top-1 结果一致；
                       只需 onnxruntime（约 45 MB），解压即用。
                     </p>
+                    {isDownloadingInt8 && (
+                      <DownloadProgressBar progress={downloadProgress['t5-int8']} />
+                    )}
                     <input
                       type="text"
                       value={hfMirror}
@@ -731,8 +794,8 @@ export const ExportEnginesModal: React.FC = () => {
                             onClick={() => {
                               setNotice(null);
                               void downloadOfflineReactionModel(hfMirror.trim() || undefined)
-                                .then(() => setNotice('PyTorch 权重已下载并启用'))
-                                .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)));
+                                .then(() => flash('PyTorch 权重已下载并启用'))
+                                .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)));
                             }}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                           >
@@ -841,9 +904,9 @@ export const ExportEnginesModal: React.FC = () => {
                       setNotice(null);
                       setIsExportingOnnx(true);
                       void exportReactionModelOnnx()
-                        .then(() => setNotice('ONNX INT8 模型已导出，后续推理自动加速'))
+                        .then(() => flash('ONNX INT8 模型已导出，后续推理自动加速'))
                         .catch((err: unknown) =>
-                          setNotice(err instanceof Error ? err.message : String(err))
+                          flashError(err instanceof Error ? err.message : String(err))
                         )
                         .finally(() => setIsExportingOnnx(false));
                     }}

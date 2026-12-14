@@ -1,4 +1,11 @@
 import { computeSummary } from './localKernel';
+import {
+  autoCompleteSmallByproducts,
+  checkRearrangementPlausibility,
+  estimateKineticBarrierBep,
+  proposeCurvedArrowsLocal,
+  tryAutoRepairMildHallucination,
+} from './propertyReactivityEngine';
 import { isTauriRuntime, parseMolfileV2000, predictReactionOffline, runXtbRefine } from './kernelBridge';
 import type { CanvasNode, ChemGraph } from './types';
 import type {
@@ -42,6 +49,16 @@ function lookupBondEnergyKj(z1: number, z2: number, order: number): number {
     '7-8-2': 607, // N=O
     '8-8-1': 146, // O-O
     '8-8-2': 498, // O=O
+    '1-15-1': 322, // P-H
+    '6-15-1': 264, // P-C
+    '8-15-1': 335, // P-O
+    '8-15-2': 544, // P=O
+    '15-17-1': 326, // P-Cl
+    '1-16-1': 347, // S-H
+    '6-16-1': 272, // C-S
+    '8-16-1': 265, // S-O
+    '8-16-2': 523, // S=O
+    '16-17-1': 255, // S-Cl
   };
   if (table[key] !== undefined) return table[key];
   if (order >= 2) return 560;
@@ -176,6 +193,62 @@ export function checkReactionAtomBalance(
   return { balanced: diffs.length === 0, diffText: diffs.join(', ') };
 }
 
+/**
+ * 校验候选主产物是否出现“无中生有”的超额重原子（例如 1 equiv 苯凭空生成含 3 个苯环的 Ph3PO）。
+ * ReactionT5 只输出主产物时允许少于反应物原子（省略副产物），但绝不允许某元素重原子数超过反应物总和。
+ */
+export function checkCandidateExcessAtoms(
+  reactantGraphs: ChemGraph[],
+  candidateGraph: ChemGraph,
+  reactantCoeffs?: number[],
+  assumeAllExcess = false
+): { hasExcess: boolean; excessText: string } {
+  const rCounts = countElements(reactantGraphs, reactantCoeffs);
+  const pCounts = countElements([candidateGraph], [1]);
+  const excesses: string[] = [];
+  for (const [z, pVal] of Array.from(pCounts.entries()).sort((a, b) => a[0] - b[0])) {
+    const rVal = rCounts.get(z) ?? 0;
+    if (rVal === 0 && pVal > 0) {
+      const sym = ATOM_SYMBOL_MAP[z] ?? `Z${z}`;
+      excesses.push(`${sym}: 反应物无/产物${pVal}`);
+    } else if (!assumeAllExcess && pVal > rVal) {
+      const sym = ATOM_SYMBOL_MAP[z] ?? `Z${z}`;
+      excesses.push(`${sym}: 反应物${rVal}/产物${pVal}`);
+    } else if (assumeAllExcess && z !== 1 && pVal > rVal) {
+      const rC = rCounts.get(6) ?? 0;
+      const pC = pCounts.get(6) ?? 0;
+      // 若碳骨架未发生多聚增长(pC <= rC)却凭空多出杂原子(如 DBU 9C 2N -> 9C 3N)，或重原子超 2 倍，判为 AI 幻觉
+      if (pVal > rVal * 2 || (z !== 6 && pC <= rC)) {
+        const sym = ATOM_SYMBOL_MAP[z] ?? `Z${z}`;
+        excesses.push(`${sym}: 反应物${rVal}/产物${pVal}（骨架未增长却多出杂原子）`);
+      }
+    }
+  }
+  return { hasExcess: excesses.length > 0, excessText: excesses.join(', ') };
+}
+
+/**
+ * 为 ReactionT5v2 自动挑选主要有机底物（含碳数最多优先，其次重原子数最多），
+ * 避免画布首节点为无机酸（如 HNO3）时把无机酸错喂进 REACTANT: 槽位引发分布外幻觉。
+ */
+function pickPrimarySubstrateIndex(nodes: CanvasNode[], validMask: boolean[]): number {
+  let bestIdx = -1;
+  let bestC = -1;
+  let bestHeavy = -1;
+  for (let i = 0; i < nodes.length; i++) {
+    if (!validMask[i]) continue;
+    const atoms = nodes[i].graph.atoms;
+    const cCount = atoms.filter((a) => a.atomic_num === 6).length;
+    const heavyCount = atoms.filter((a) => a.atomic_num !== 1).length;
+    if (cCount > bestC || (cCount === bestC && heavyCount > bestHeavy)) {
+      bestIdx = i;
+      bestC = cCount;
+      bestHeavy = heavyCount;
+    }
+  }
+  return bestIdx;
+}
+
 function parseKspPrecipitationDeltaG(
   productBlueprints: SandboxNodeBlueprint[],
   tempK: number
@@ -208,6 +281,8 @@ function parseKspPrecipitationDeltaG(
 
 export interface Stage2VerifyOptions {
   mode?: 'verify' | 'fallback_predict';
+  /** Phase 2 预留：守恒型图编辑模型槽位（默认 reactiont5，后续可切换 graph2edits / megan） */
+  graphEditBackend?: 'reactiont5' | 'graph2edits' | 'megan';
   reactantCoeffs?: number[];
   productCoeffs?: number[];
   enableReactionT5: boolean;
@@ -260,6 +335,16 @@ function solventToReagentSmiles(solvent: SandboxReactionConditions['solvent']): 
       return 'CCO';
     case 'liquid_nh3':
       return 'N';
+    case 'ccl4':
+      return 'ClC(Cl)(Cl)Cl';
+    case 'dcm':
+      return 'ClCCl';
+    case 'toluene':
+      return 'Cc1ccccc1';
+    case 'acetonitrile':
+      return 'CC#N';
+    case 'dmso':
+      return 'CS(=O)C';
     case 'anhydrous_thf':
       return 'C1CCOC1';
     case 'neat':
@@ -345,16 +430,25 @@ export async function runStage2ReactionVerification(
   }
 
   // --- Stage 2A: ReactionT5v2-forward 独立交叉验证 / NR 兜底预测 ---
-  if (opts.enableReactionT5 && ((tauri && opts.reactionModelEnabled && opts.reactionModelInstalled) || opts.predictFn)) {
+  const totalReactantCarbons = reactantNodes.reduce(
+    (sum, n) => sum + n.graph.atoms.filter((a) => a.atomic_num === 6).length,
+    0
+  );
+  const isPureInorganicMixture = reactantNodes.length > 0 && totalReactantCarbons === 0;
+  if (isPureInorganicMixture) {
+    details.push('当前为纯无机无碳体系，已跳过仅适用于有机反应的 ReactionT5v2，由 Layer 0 无机物性引擎主导推演。');
+  }
+  if (!isPureInorganicMixture && opts.enableReactionT5 && ((tauri && opts.reactionModelEnabled && opts.reactionModelInstalled) || opts.predictFn)) {
     try {
       const smilesList = await Promise.all(
         reactantNodes.map((n) => (opts.graphToSmilesFn ? opts.graphToSmilesFn(n.graph) : graphToSmilesWorker(n.graph)).catch(() => ''))
       );
-      const validSmiles = smilesList.filter(Boolean);
-      if (validSmiles.length > 0) {
-        const substrateSmi = validSmiles[0];
+      const validMask = smilesList.map((s) => Boolean(s));
+      const primaryIdx = pickPrimarySubstrateIndex(reactantNodes, validMask);
+      if (primaryIdx >= 0) {
+        const substrateSmi = smilesList[primaryIdx];
         const condSolventSmi = solventToReagentSmiles(conditions.solvent);
-        const reagentParts = validSmiles.slice(1);
+        const reagentParts = smilesList.filter((s, idx) => Boolean(s) && idx !== primaryIdx);
         if (condSolventSmi && !reagentParts.includes(condSolventSmi)) {
           reagentParts.push(condSolventSmi);
         }
@@ -375,37 +469,157 @@ export async function runStage2ReactionVerification(
           ? await (opts.graphToSmilesFn ? opts.graphToSmilesFn(mainProduct.graph) : graphToSmilesWorker(mainProduct.graph)).catch(() => '')
           : '';
 
-        // 对 ReactionT5 返回的 Top-3 候选产物逐一进行 GFN2-xTB / L1 热力学 ΔG 评估
+        const reactantGraphs = reactantNodes.map((n) => n.graph);
+        const allNodesHaveRatio =
+          reactantNodes.length > 0 &&
+          reactantNodes.every((n) => typeof n.stoich_ratio === 'number' && Number.isFinite(n.stoich_ratio) && n.stoich_ratio > 0);
+        // 「过量」（stoich_mode='excess'）只是让该反应物「有剩余」的标注：
+        // 它不改变配平系数（否则会破坏原子守恒），也不改变 ΔG 的量。
+        const excessFlags = reactantNodes.map((n) => n.stoich_mode === 'excess');
+        const effectiveCoeffs =
+          opts.reactantCoeffs ??
+          (allNodesHaveRatio ? reactantNodes.map((n) => n.stoich_ratio as number) : undefined);
+        const assumeAllExcess = !effectiveCoeffs;
+        if (assumeAllExcess) {
+          details.push('全部按「足量（按一阶段给出的配平系数恰好反应完）」模式校验，且禁止对未配平候选产物直接相减估算 ΔG。');
+        } else if (excessFlags.some(Boolean)) {
+          const names = reactantNodes
+            .filter((n) => n.stoich_mode === 'excess')
+            .map((n) => n.title)
+            .join(' / ');
+          details.push(`按「过量」模式校验：${names} 标为过量（有剩余，推动平衡右移）；原子守恒仍按配平系数核算。`);
+        }
+        let rejectedHallucinations = 0;
+
+        // 预处理反应物规范 SMILES 与图签名（拦截 ReactionT5 原样回显未反应底物）
+        const reactantNormSet = new Set(smilesList.filter(Boolean).map((sm) => norm(sm)));
+        const graphSig = (g: ChemGraph): string => {
+          const m = new Map<number, number>();
+          for (const a of g.atoms) {
+            m.set(a.atomic_num, (m.get(a.atomic_num) ?? 0) + 1);
+            if (a.implicit_h > 0) m.set(1, (m.get(1) ?? 0) + a.implicit_h);
+          }
+          const atomsKey = [...m.entries()].sort((a, b) => a[0] - b[0]).map(([z, c]) => `${z}:${c}`).join(',');
+          return `${atomsKey}|b=${g.bonds.length}`;
+        };
+        const reactantSigSet = new Set(reactantGraphs.map(graphSig));
+
+        // 对 ReactionT5 返回的 Top-3 候选产物先做底物回显拦截与原子守恒门控，仅对严格配平候选计算 ΔG
         for (let idx = 0; idx < pred.candidates.length; idx++) {
           const cand = pred.candidates[idx];
+          if (reactantNormSet.has(norm(cand.smiles))) {
+            details.push(`已过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：与原反应物完全一致（原样回显未反应底物），不作为新产物展示`);
+            continue;
+          }
           const isRuleMatch =
             Boolean(ruleProductSmiles) && norm(ruleProductSmiles) === norm(cand.smiles);
 
           let candDeltaG: number | null = null;
           let candSource: 'GFN2-xTB' | 'L1-BDE-Est' = 'L1-BDE-Est';
+          let candAtomMismatch: string | undefined;
 
           const candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
+          if (candGraph && reactantSigSet.has(graphSig(candGraph))) {
+            details.push(`已过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：分子图与原反应物一致（原样回显未反应底物），不作为新产物展示`);
+            continue;
+          }
           if (candGraph) {
-            if (reactantXtbSum !== null && (opts.xtbAvailable || Boolean(opts.runXtbFn))) {
-              try {
-                const prodSum = await computeSequentialXtbSumHartree([candGraph], opts.xtbCustomPath, undefined, alpbSolvent, opts.runXtbFn);
-                if (prodSum !== null) {
-                  const dEKj = (prodSum - reactantXtbSum) * HARTREE_TO_KJ_MOL;
-                  candDeltaG = Math.round(dEKj * 10) / 10;
-                  candSource = 'GFN2-xTB';
-                }
-              } catch {
-                // 回退至 L1
-              }
-            }
-            if (candDeltaG === null) {
-              const est = estimateReactionDeltaGLocal(
-                reactantNodes.map((n) => ({ graph: n.graph, coeff: 1 })),
-                [{ graph: candGraph, coeff: 1 }],
-                conditions.tempK
+            const excess = checkCandidateExcessAtoms(reactantGraphs, candGraph, effectiveCoeffs, assumeAllExcess);
+            const balance = checkReactionAtomBalance(reactantGraphs, [candGraph], effectiveCoeffs, [1]);
+
+            if (excess.hasExcess) {
+              rejectedHallucinations += 1;
+              details.push(
+                `已拦截 ReactionT5 候选 #${idx + 1} (${cand.smiles})：违背原子守恒（${excess.excessText}），疑似分布外 AI 幻觉，禁止计算失真 ΔG`
               );
-              candDeltaG = est.deltaGKjMol;
-              candSource = 'L1-BDE-Est';
+              continue;
+            }
+
+            if (balance.balanced) {
+              const plausExact = checkRearrangementPlausibility(reactantGraphs, candGraph, []);
+              if (!plausExact.plausible) {
+                rejectedHallucinations += 1;
+                details.push(
+                  `已拦截 ReactionT5 候选 #${idx + 1} (${cand.smiles})：${plausExact.reason}，跳过 ΔG 评估`
+                );
+                continue;
+              }
+              if (reactantXtbSum !== null && (opts.xtbAvailable || Boolean(opts.runXtbFn))) {
+                try {
+                  const prodSum = await computeSequentialXtbSumHartree([candGraph], opts.xtbCustomPath, undefined, alpbSolvent, opts.runXtbFn);
+                  if (prodSum !== null) {
+                    const dEKj = (prodSum - reactantXtbSum) * HARTREE_TO_KJ_MOL;
+                    candDeltaG = Math.round(dEKj * 10) / 10;
+                    candSource = 'GFN2-xTB';
+                  }
+                } catch {
+                  // 回退至 L1
+                }
+              }
+              if (candDeltaG === null) {
+                const est = estimateReactionDeltaGLocal(
+                  reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
+                  [{ graph: candGraph, coeff: 1 }],
+                  conditions.tempK
+                );
+                candDeltaG = est.deltaGKjMol;
+                candSource = 'L1-BDE-Est';
+              }
+            } else {
+              // 尝试 Layer 1 常见小分子副产物自动配平（H2O/HCl/CO2/NH3 等）；仅配平成功才计算 ΔG
+              const autoBal = autoCompleteSmallByproducts(reactantGraphs, candGraph, effectiveCoeffs);
+              if (autoBal.unreactedReactantDetected) {
+                rejectedHallucinations += 1;
+                details.push(
+                  `已拦截 ReactionT5 候选 #${idx + 1} (${cand.smiles})：剩余原子 (${autoBal.unreactedFormula}) 恰好等于未参与反应的原始反应物，属于单组分异构化/未反应幻觉，禁止拆解底物硬凑配平`
+                );
+                continue;
+              }
+              if (autoBal.balanced) {
+                const plaus = checkRearrangementPlausibility(reactantGraphs, candGraph, autoBal.byproducts);
+                if (!plaus.plausible) {
+                  rejectedHallucinations += 1;
+                  details.push(
+                    `已拦截 ReactionT5 候选 #${idx + 1} (${cand.smiles})：${plaus.reason}，跳过 ΔG 评估`
+                  );
+                  continue;
+                }
+                const rawEst = estimateReactionDeltaGLocal(
+                  reactantNodes.map((n, i) => ({ graph: n.graph, coeff: effectiveCoeffs?.[i] ?? 1 })),
+                  [{ graph: candGraph, coeff: 1 }],
+                  conditions.tempK
+                );
+                const balancedDeltaH = Math.round((rawEst.deltaHKjMol - autoBal.extraBondSumKj) * 10) / 10;
+                const balancedMinusTDS =
+                  Math.round((rawEst.minusTDeltaSKjMol - conditions.tempK * autoBal.extraGasMoles * 0.1307) * 10) / 10;
+                candDeltaG = Math.round((balancedDeltaH + balancedMinusTDS) * 10) / 10;
+                candSource = 'L1-BDE-Est';
+                details.push(
+                  `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 已自动补全副产物（+ ${autoBal.byproductsText}）完成原子配平，配平后 ΔG ≈ ${candDeltaG} kJ/mol [L1-BDE-Est]`
+                );
+              } else {
+                // 尝试对带电杂原子做轻度质子化态自动修正（绝不盲改重原子骨架）
+                const mildFix = tryAutoRepairMildHallucination(reactantGraphs, candGraph, effectiveCoeffs);
+                if (mildFix.repaired && mildFix.repairedGraph) {
+                  const rBondSum = reactantGraphs.reduce(
+                    (acc, g, i) => acc + estimateGraphStabilizationKj(g).bondSumKj * (effectiveCoeffs?.[i] ?? 1),
+                    0
+                  );
+                  const pBondSum = estimateGraphStabilizationKj(mildFix.repairedGraph).bondSumKj + mildFix.extraBondSumKj;
+                  const deltaH = rBondSum - pBondSum;
+                  const deltaG = deltaH - 0.045 * conditions.tempK * (mildFix.extraGasMoles - 0);
+                  candDeltaG = Math.round(deltaG * 10) / 10;
+                  candSource = 'L1-BDE-Est';
+                  details.push(
+                    `ReactionT5 候选 #${idx + 1} (${cand.smiles}) ${mildFix.repairSummary}，修正后配平 ΔG ≈ ${candDeltaG} kJ/mol`
+                  );
+                } else {
+                  candAtomMismatch = balance.diffText;
+                  details.push(
+                    `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 无法用常见小分子副产物自动配平（${balance.diffText}），已跳过未配平整式 ΔG 相减以避免数值失真`
+                  );
+                }
+              }
             }
           }
 
@@ -415,6 +629,7 @@ export async function runStage2ReactionVerification(
             deltaGKjMol: candDeltaG,
             deltaGSource: candSource,
             isRuleMatch,
+            atomMismatchWarning: candAtomMismatch,
           });
         }
 
@@ -422,10 +637,11 @@ export async function runStage2ReactionVerification(
         if (top) {
           aiTopSmiles = top.smiles;
           aiConfidence = top.score;
+          const dgText = top.deltaGKjMol !== null ? `ΔG ≈ ${top.deltaGKjMol} kJ/mol [${top.deltaGSource}]` : '未配平/跳过整式 ΔG';
           if (mode === 'fallback_predict') {
             aiVerdict = 'diverged';
             details.push(
-              `规则引擎未命中时已由 ReactionT5v2 接管（耗时 ${pred.elapsedMs} ms）：Top-1 = ${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，ΔG ≈ ${top.deltaGKjMol ?? '—'} kJ/mol [${top.deltaGSource}]）`
+              `规则引擎未命中时已由 ReactionT5v2 接管（耗时 ${pred.elapsedMs} ms）：Top-1 = ${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，${dgText}）`
             );
           } else if (ruleProductSmiles && norm(ruleProductSmiles) === norm(top.smiles)) {
             aiVerdict = 'verified';
@@ -435,9 +651,14 @@ export async function runStage2ReactionVerification(
           } else {
             aiVerdict = 'diverged';
             details.push(
-              `ReactionT5v2 给出不同候选主产物：${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，ΔG ≈ ${top.deltaGKjMol ?? '—'} kJ/mol [${top.deltaGSource}]），建议结合条件比对竞争路径`
+              `ReactionT5v2 给出不同候选主产物：${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，${dgText}），建议结合条件比对竞争路径`
             );
           }
+        } else if (rejectedHallucinations > 0) {
+          aiVerdict = 'diverged';
+          details.push(
+            `ReactionT5v2 返回的 ${rejectedHallucinations} 个候选产物均违背原子守恒（含超额原子），已全部安全拦截。`
+          );
         }
       }
     } catch (e) {
@@ -541,7 +762,7 @@ export async function runStage2ReactionVerification(
     deltaGKjMol === null
       ? '已跳过未配平/固相整式相减（见下方原子守恒说明）'
       : deltaGKjMol < -10
-        ? `热力学自发有利（ΔG ≈ ${deltaGKjMol} kJ/mol，${deltaGSource}）`
+        ? `热力学放能（未评估活化能垒，实际速率取决于温度与催化剂）（ΔG ≈ ${deltaGKjMol} kJ/mol，${deltaGSource}）`
         : deltaGKjMol <= 15
           ? `近热力学平衡区间（ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol，${deltaGSource}），受当量与平衡移动控制`
           : `热力学不利（ΔG ≈ +${deltaGKjMol} kJ/mol，${deltaGSource}），需外加驱动力或存在更有利副路径`;
@@ -568,21 +789,39 @@ export async function runStage2ReactionVerification(
     mode === 'fallback_predict'
       ? aiTopSmiles
         ? `ReactionT5 + ${deltaGSource} 接管预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
-        : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 权重'
+        : aiVerdict === 'diverged'
+          ? 'ReactionT5v2 候选产物均违背原子守恒（已拦截 AI 幻觉），请检查同锅试剂相容性或改用分步反应条件'
+          : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 权重'
       : aiVerdict === 'diverged'
         ? `二阶段交叉校验发现分歧：ReactionT5 建议 ${aiTopSmiles}；${thermoVerdictText}`
         : aiVerdict === 'verified'
           ? `二阶段校验通过（ReactionT5 一致 + ${thermoVerdictText}）`
           : `二阶段热力学校验：${thermoVerdictText}`;
 
+  const kinEval =
+    deltaGKjMol !== null
+      ? estimateKineticBarrierBep('sn2_nucleophilic', deltaGKjMol, conditions.tempK)
+      : null;
+  const curvedArrowSuggestions = proposeCurvedArrowsLocal(reactantNodes, 3);
+  const confidenceTier: Stage2VerificationReport['confidenceTier'] =
+    status === 'verified' && deltaGKjMol !== null && deltaGKjMol < -10 && kinEval?.kineticVerdict !== 'kinetically_blocked'
+      ? 'high'
+      : aiCandidates.length > 1 || status === 'diverged'
+        ? 'competing'
+        : 'out_of_domain';
+
   return {
     engine,
     status,
+    confidenceTier,
     deltaGKjMol,
+    deltaGDaggerKjMol: kinEval?.deltaGDaggerKjMol ?? null,
+    kineticVerdict: kinEval?.halfLifeLabel ?? null,
     deltaGSource,
     aiTopSmiles,
     aiConfidence,
     aiCandidates: aiCandidates.length > 0 ? aiCandidates : undefined,
+    curvedArrowSuggestions,
     summary,
     details,
   };

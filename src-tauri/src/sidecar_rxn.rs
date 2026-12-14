@@ -30,6 +30,8 @@ pub struct ReactionModelStatus {
     pub python_available: bool,
     pub python_path: Option<String>,
     pub deps_ok: bool,
+    /// ONNX INT8 路径是否可用（仅需 onnxruntime，不需要 torch）
+    pub onnx_ready: bool,
     pub missing_deps: Vec<String>,
     pub script_found: bool,
     pub script_path: Option<String>,
@@ -178,7 +180,7 @@ fn resolve_effective_model_dir(model_dir: &Path, has_custom_dir: bool) -> PathBu
     model_dir.to_path_buf()
 }
 
-fn probe_python_deps(python: &str, script: &Path, model_dir: Option<&Path>) -> (bool, Vec<String>) {
+fn probe_python_deps(python: &str, script: &Path, model_dir: Option<&Path>) -> (bool, Vec<String>, bool) {
     let mut cmd = std::process::Command::new(python);
     #[cfg(target_os = "windows")]
     {
@@ -196,12 +198,18 @@ fn probe_python_deps(python: &str, script: &Path, model_dir: Option<&Path>) -> (
             ok: bool,
             #[serde(default)]
             missing: Vec<String>,
+            #[serde(default, rename = "onnxReady")]
+            onnx_ready: bool,
         }
         if let Ok(parsed) = serde_json::from_str::<DepResp>(stdout.trim()) {
-            return (parsed.ok, parsed.missing);
+            return (parsed.ok, parsed.missing, parsed.onnx_ready);
         }
     }
-    (false, vec!["torch".to_string(), "transformers".to_string(), "sentencepiece".to_string()])
+    (
+        false,
+        vec!["torch".to_string(), "transformers".to_string(), "sentencepiece".to_string()],
+        false,
+    )
 }
 
 pub fn get_reaction_model_status(
@@ -215,12 +223,22 @@ pub fn get_reaction_model_status(
     let installed = has_model_weights(&effective_dir) || has_model_weights(&base_model_dir);
     let python_path = find_python(custom_python);
     let script_path = ensure_sidecar_script(app);
-    let (deps_ok, missing_deps) = match (&python_path, &script_path) {
+    let (deps_ok, missing_deps, onnx_ready) = match (&python_path, &script_path) {
         (Some(py), Some(sc)) => probe_python_deps(py, sc, Some(&effective_dir)),
-        _ => (false, vec!["torch".to_string(), "transformers".to_string(), "sentencepiece".to_string()]),
+        _ => (
+            false,
+            vec!["torch".to_string(), "transformers".to_string(), "sentencepiece".to_string()],
+            false,
+        ),
     };
 
-    let message = if python_path.is_none() {
+    // ONNX INT8 路径只需要 onnxruntime：不再要求 torch/transformers，
+    // 也不因为缺少 torch 而把「已下载的模型」显示成环境未就绪。
+    let onnx_model = has_onnx_pair(&effective_dir);
+
+    let message = if onnx_model && onnx_ready && python_path.is_some() {
+        "离线开源模型 ReactionT5v2-forward（INT8 ONNX 加速）已就绪（纯本地断网推理）".to_string()
+    } else if python_path.is_none() {
         "未检测到本地 Python 运行时（需 Python 3.9+）".to_string()
     } else if script_path.is_none() {
         "无法初始化离线推理脚本 rxn_sidecar.py（请检查数据目录写入权限）".to_string()
@@ -228,7 +246,7 @@ pub fn get_reaction_model_status(
         format!("缺少 Python 依赖：{}（可一键 pip 安装）", missing_deps.join(", "))
     } else if !installed {
         "Python 依赖已就绪，模型权重尚未下载（按需一键下载后可纯离线使用）".to_string()
-    } else if has_onnx_pair(&effective_dir) {
+    } else if onnx_model {
         "离线开源模型 ReactionT5v2-forward（INT8 ONNX 加速）已就绪（纯本地断网推理）".to_string()
     } else {
         "离线开源模型 ReactionT5v2-forward 已就绪（纯本地断网推理）".to_string()
@@ -241,6 +259,7 @@ pub fn get_reaction_model_status(
         python_available: python_path.is_some(),
         python_path,
         deps_ok,
+        onnx_ready,
         missing_deps,
         script_found: script_path.is_some(),
         script_path: script_path.map(|p| p.to_string_lossy().to_string()),
@@ -328,6 +347,107 @@ pub async fn download_reaction_model(
     get_reaction_model_status(app, custom_model_dir, custom_python)
 }
 
+/// 下载进度事件名（前端监听此事件以显示进度条）
+pub const PROGRESS_EVENT: &str = "download-progress";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadProgress {
+    /// 组件标识："xtb" / "t5-int8"
+    pub component: String,
+    /// 已下载字节
+    pub downloaded: u64,
+    /// 总字节（服务端未提供时为 0）
+    pub total: u64,
+    /// 阶段："downloading" | "extracting" | "done" | "error"
+    pub phase: String,
+    /// 可选的错误消息
+    pub error: Option<String>,
+}
+
+impl DownloadProgress {
+    pub fn emit(&self, app: &AppHandle) {
+        use tauri::Emitter;
+        let _ = app.emit(PROGRESS_EVENT, self.clone());
+    }
+}
+
+/// 带进度事件的流式下载。返回完整字节。
+///
+/// 相比 resp.bytes()（一次性读完全部内容、无任何反馈），这里逐块读取并
+/// 通过 download-progress 事件上报，前端据此渲染进度条。192 MB 的模型
+/// 下载期间用户不会再面对一个「像卡死」的按钮。
+pub async fn download_with_progress(
+    app: &AppHandle,
+    url: &str,
+    component: &str,
+) -> Result<Vec<u8>, String> {
+    use futures_util::StreamExt;
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(1800))
+        .user_agent(format!("Carbene-Desktop/{}", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| {
+            let msg = format!("请求下载失败 ({url}): {e}");
+            DownloadProgress {
+                component: component.to_string(),
+                downloaded: 0,
+                total: 0,
+                phase: "error".into(),
+                error: Some(msg.clone()),
+            }
+            .emit(app);
+            msg
+        })?;
+
+    if !resp.status().is_success() {
+        let msg = format!("下载失败，HTTP {}（可尝试填写镜像前缀）", resp.status());
+        DownloadProgress {
+            component: component.to_string(),
+            downloaded: 0,
+            total: 0,
+            phase: "error".into(),
+            error: Some(msg.clone()),
+        }
+        .emit(app);
+        return Err(msg);
+    }
+
+    let total = resp.content_length().unwrap_or(0);
+    let mut downloaded: u64 = 0;
+    let mut buf: Vec<u8> = Vec::with_capacity(total as usize);
+    let mut last_reported = 0u64;
+
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| format!("读取下载数据失败: {e}"))?;
+        buf.extend_from_slice(&chunk);
+        downloaded += chunk.len() as u64;
+
+        // 每 256 KB 或完成时上报一次，避免事件风暴
+        if downloaded - last_reported >= 256 * 1024 || downloaded == total {
+            last_reported = downloaded;
+            DownloadProgress {
+                component: component.to_string(),
+                downloaded,
+                total,
+                phase: "downloading".into(),
+                error: None,
+            }
+            .emit(app);
+        }
+    }
+
+    Ok(buf)
+}
+
 /// 下载预量化的 INT8 ONNX 模型包并解压到 model_dir。
 ///
 /// 相比下载 PyTorch 权重（758 MB）再本地导出（需 torch/transformers 约 1.7 GB 依赖，
@@ -352,29 +472,7 @@ pub async fn download_int8_model(
         None => INT8_DOWNLOAD_URL.to_string(),
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .user_agent("Carbene-Desktop")
-        .build()
-        .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
-
-    let resp = client
-        .get(&download_url)
-        .send()
-        .await
-        .map_err(|e| format!("请求 INT8 模型包失败 ({download_url}): {e}"))?;
-
-    if !resp.status().is_success() {
-        return Err(format!(
-            "下载 INT8 模型包失败，HTTP {}（可尝试填写 GitHub 镜像前缀，如 https://ghfast.top）",
-            resp.status()
-        ));
-    }
-
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("读取模型包数据失败: {e}"))?;
+    let bytes = download_with_progress(app, &download_url, "t5-int8").await?;
 
     // 完整性校验：只对官方地址启用（镜像可能改写包内容）
     if mirror_prefix.is_none() && !INT8_SHA256.is_empty() {
@@ -388,6 +486,15 @@ pub async fn download_int8_model(
             ));
         }
     }
+
+    DownloadProgress {
+        component: "t5-int8".into(),
+        downloaded: bytes.len() as u64,
+        total: bytes.len() as u64,
+        phase: "extracting".into(),
+        error: None,
+    }
+    .emit(app);
 
     let archive_path = model_dir.join(INT8_ASSET_NAME);
     std::fs::write(&archive_path, &bytes).map_err(|e| format!("写入模型包失败: {e}"))?;
@@ -440,6 +547,15 @@ pub async fn download_int8_model(
             model_dir.display()
         ));
     }
+
+    DownloadProgress {
+        component: "t5-int8".into(),
+        downloaded: bytes.len() as u64,
+        total: bytes.len() as u64,
+        phase: "done".into(),
+        error: None,
+    }
+    .emit(app);
 
     Ok(model_dir.to_string_lossy().to_string())
 }

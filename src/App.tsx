@@ -71,6 +71,7 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const refreshActive3D = useWorkspaceStore((s) => s.refreshActive3D);
+  const refreshReactionModelStatus = useWorkspaceStore((s) => s.refreshReactionModelStatus);
   const refreshCapabilities = useWorkspaceStore((s) => s.refreshCapabilities);
   const hydratePersistedConfig = useWorkspaceStore((s) => s.hydratePersistedConfig);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
@@ -108,8 +109,12 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
     void hydratePersistedConfig().then(() => {
       void refreshCapabilities();
       void refreshActive3D();
+      // T5 模型状态只在打开引擎面板时才会刷新；启动时主动探测一次，
+      // 否则 reactionModelStatus 一直是 null，UI 判定「未就绪」，用户每次
+      // 启动都要手动点一下开关/下载。
+      void refreshReactionModelStatus();
     });
-  }, [hydratePersistedConfig, refreshCapabilities, refreshActive3D]);
+  }, [hydratePersistedConfig, refreshCapabilities, refreshActive3D, refreshReactionModelStatus]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

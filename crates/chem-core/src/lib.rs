@@ -1,33 +1,81 @@
 //! Core pure-Rust chemistry kernel (`chem-core`): BE-matrix reaction evaluator,
-//! layered stereochemistry, 18-electron coordination checks, stoichiometry DAG, and exports.
+//! layered stereochemistry, 18-electron coordination checks, stoichiometry DAG,
+//! flat CSR topology, SSSR/Hückel aromaticity, SMILES/Kekulization, CIP (R/S, E/Z),
+//! ECFP4/VF2/SMARTS, 2D SDG, tautomer canonicalization, 3D UFF minimizer,
+//! 3D->2D wedge projection, Chair/Haworth/Fischer/Newman/Sawhorse projections,
+//! LaTeX chemnum, organic superatoms, clipboard SVG roundtrip, NMR/IR, CDXML, and Workstation.
 
 pub mod be_matrix;
+pub mod cdxml;
+pub mod cip;
+pub mod conformer_3d;
 pub mod coordination;
 pub mod descriptors;
 pub mod elements;
 pub mod export;
+pub mod fingerprint;
 pub mod formats;
 pub mod graph;
+pub mod layout_2d;
+pub mod projections;
+pub mod pub_tools;
+pub mod rings;
+pub mod smarts;
+pub mod smiles;
+pub mod spectroscopy;
 pub mod stereo;
 pub mod stoich_dag;
+pub mod tautomer;
+pub mod topology;
+pub mod reactivity;
+pub mod workstation;
 
 pub use be_matrix::{
     apply_curved_arrows, CurvedArrowOp, ElectronSource, ElectronTarget, MechanismError,
     MechanismResult,
 };
+pub use cdxml::{export_cdxml, parse_cdxml, parse_v3000_molfile};
+pub use cip::{assign_cip_labels, compare_cip_substituents, CipConfig, CipReport, EzConfig};
+pub use conformer_3d::{generate_3d_conformer, Conformer3DReport};
 pub use coordination::{
     evaluate_18e_rule, reconcile_coordination_after_reaction, CoordinationLayer, DativeBond,
     ElectronCountReport, MultiCenterGroup, MultiCenterKind,
 };
-pub use descriptors::{compute_gasteiger_charges, compute_summary, refresh_l1_overlays, GraphSummary};
+pub use descriptors::{
+    compute_ertl_tpsa, compute_extended_descriptors, compute_gasteiger_charges,
+    compute_gasteiger_charges_with_topo, compute_summary, compute_wildman_crippen_logp_mr,
+    refresh_l1_overlays, ExtendedDescriptors, GraphSummary,
+};
 pub use elements::{element_by_num, element_by_symbol, ElementInfo};
 pub use export::{
     embed_smart_png_metadata, export_acs_svg, export_latex_chemfig, extract_smart_png_metadata,
+};
+pub use fingerprint::{
+    compute_morgan_ecfp4, compute_morgan_fingerprint, find_substruct_matches, has_substruct_match,
+    FingerprintIndex, MorganFingerprint,
 };
 pub use formats::{export_xyz, parse_multi_sdf, parse_v2000_molfile, SdfBatchRow};
 pub use graph::{
     AtomNode, AtomOverlayCache, BondEdge, BondStereo, ChemGraph, ComputeSource, DiagSeverity,
     ValenceDiag,
+};
+pub use layout_2d::generate_2d_coords;
+pub use projections::{
+    convert_projection, project_3d_to_2d_with_wedges, Projection2DReport, ProjectionKind,
+};
+pub use pub_tools::{
+    detect_contractible_groups, expand_superatom, export_clipboard_svg_bundle,
+    export_latex_chemnum, parse_clipboard_svg_bundle, ContractibleGroupHit, SuperatomDefinition,
+    SUPERATOM_LIBRARY,
+};
+pub use rings::{perceive_rings_and_aromaticity, RingInfo};
+pub use smarts::{
+    detect_functional_groups, find_smarts_matches, parse_smarts, smarts_match, FunctionalGroupHit,
+    SmartsPattern,
+};
+pub use smiles::{parse_smiles, to_canonical_smiles};
+pub use spectroscopy::{
+    compute_hose_code, predict_spectroscopy, C13Peak, H1Peak, IrBand, SpectroscopyPrediction,
 };
 pub use stereo::{
     reconcile_stereo_after_reaction, AxialConfig, AxialStereoConstraint, ChiralCenterConstraint,
@@ -37,3 +85,13 @@ pub use stereo::{
 pub use stoich_dag::{
     recompute_stoich_dag, CanvasDocument, CanvasNode, ReactionEdge, StoichEntry,
 };
+pub use tautomer::{
+    canonicalize_tautomer, normalize_functional_groups, strip_salts, TautomerResult,
+};
+pub use topology::{AdjEdge, MolTopology};
+pub use reactivity::{
+    estimate_kinetic_barrier_bep, evaluate_mixture_reactivity, profile_species,
+    propose_curved_arrows, CurvedArrowProposal, KineticAssessment, MixtureReactivityReport,
+    PropertyPathway, ReactiveSite, SpeciesReactivityProfile,
+};
+pub use workstation::{analyze_molecule_workstation, WorkstationAnalysis};

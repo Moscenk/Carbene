@@ -30,6 +30,7 @@ import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenera
 import { openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import type { SandboxSolvent } from '../kernel/universalReactionSandbox';
+import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
 import { matchVisualMechanismForEdge } from '../kernel/mechanismVisualAtlas';
 import {
   analyzeReactionEdge,
@@ -137,6 +138,14 @@ export const InfiniteCanvas: React.FC = () => {
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const importGraphAsNewNode = useWorkspaceStore((s) => s.importGraphAsNewNode);
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
+  const setNodeStoichRatio = useWorkspaceStore((s) => s.setNodeStoichRatio);
+  const setNodeStoichMode = useWorkspaceStore((s) => s.setNodeStoichMode);
+  const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
+  const [ratioDraft, setRatioDraft] = useState<string>('');
+  const solventRec = useMemo(() => {
+    const picked = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
+    return recommendOptimalSolvent(picked.length > 0 ? picked : doc.nodes.slice(0, 4));
+  }, [doc.nodes, selectedNodeIds]);
   const connectNodesWithReaction = useWorkspaceStore((s) => s.connectNodesWithReaction);
   const spawnReactionStepFromNode = useWorkspaceStore((s) => s.spawnReactionStepFromNode);
   const updateEdgeReagents = useWorkspaceStore((s) => s.updateEdgeReagents);
@@ -1325,6 +1334,81 @@ export const InfiniteCanvas: React.FC = () => {
                     </span>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
+                    {editingRatioNodeId === node.id ? (
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        autoFocus
+                        value={ratioDraft}
+                        placeholder="足量"
+                        title="输入分子数量比例（留空回车恢复默认足量）"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setRatioDraft(e.target.value)}
+                        onBlur={() => {
+                          const v = parseFloat(ratioDraft.trim());
+                          setNodeStoichRatio(node.id, Number.isFinite(v) && v > 0 ? v : null);
+                          setEditingRatioNodeId(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            const v = parseFloat(ratioDraft.trim());
+                            setNodeStoichRatio(node.id, Number.isFinite(v) && v > 0 ? v : null);
+                            setEditingRatioNodeId(null);
+                          } else if (e.key === 'Escape') {
+                            setEditingRatioNodeId(null);
+                          }
+                        }}
+                        className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-sky-500/70 text-[10px] text-sky-200 focus:outline-none"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        title={
+                          typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0
+                            ? `当前反应分子比例：×${node.stoich_ratio}（点击修改数字；留空回车恢复足量）`
+                            : node.stoich_mode === 'excess'
+                              ? '该反应物设为过量（excess）：推动平衡向右，不改变配平系数（点击切换为足量）'
+                              : '足量（足量 = 按一阶段给出的配平系数恰好反应完，点击切换为过量）'
+                        }
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0) {
+                            // 有具体比例：打开输入框修改
+                            setRatioDraft(String(node.stoich_ratio));
+                            setEditingRatioNodeId(node.id);
+                            return;
+                          }
+                          // 足量 <-> 过量 循环
+                          setNodeStoichMode(node.id, node.stoich_mode === 'excess' ? 'stoichiometric' : 'excess');
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          // 双击：输入具体比例
+                          setRatioDraft(
+                            typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0
+                              ? String(node.stoich_ratio)
+                              : ''
+                          );
+                          setEditingRatioNodeId(node.id);
+                        }}
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors ${
+                          typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0
+                            ? 'bg-sky-500/20 border-sky-500/50 text-sky-200 hover:bg-sky-500/30'
+                            : node.stoich_mode === 'excess'
+                              ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 hover:bg-amber-500/30'
+                              : 'bg-slate-800/80 border-slate-700 text-slate-400 hover:text-amber-200 hover:border-amber-500/40'
+                        }`}
+                      >
+                        {typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0
+                          ? `×${node.stoich_ratio}`
+                          : node.stoich_mode === 'excess'
+                            ? '过量'
+                            : '足量'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       title="进入 2D 编辑与弯箭头推演"
@@ -1543,18 +1627,48 @@ export const InfiniteCanvas: React.FC = () => {
               className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[11px]"
             />
           </label>
-          <select
-            value={sandboxConditions.solvent}
-            onChange={(e) => setSandboxConditions({ solvent: e.target.value as SandboxSolvent })}
-            className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200 text-[11px]"
-            title="反应溶剂体系"
-          >
-            <option value="anhydrous_thf">无水 THF</option>
-            <option value="neat">无溶剂干混</option>
-            <option value="water">水相 H₂O</option>
-            <option value="protic_alcohol">醇相 ROH</option>
-            <option value="liquid_nh3">液氨 NH₃(l)</option>
-          </select>
+          <div className="inline-flex items-center gap-1">
+            <select
+              value={sandboxConditions.solvent}
+              onChange={(e) => setSandboxConditions({ solvent: e.target.value as SandboxSolvent })}
+              className={`px-1.5 py-0.5 rounded bg-slate-950 border text-slate-200 text-[11px] ${
+                solventRec.avoidSolvents.includes(sandboxConditions.solvent)
+                  ? 'border-rose-500/70 text-rose-200'
+                  : 'border-slate-700'
+              }`}
+              title={`反应溶剂体系（推荐：${solventRec.label} — ${solventRec.reason}）`}
+            >
+              {(
+                [
+                  ['neat', '无溶剂'],
+                  ['water', '水 H₂O'],
+                  ['ccl4', '四氯化碳 CCl₄'],
+                  ['dcm', '二氯甲烷 DCM'],
+                  ['anhydrous_thf', '无水 THF'],
+                  ['toluene', '甲苯 Toluene'],
+                  ['acetonitrile', '乙腈 MeCN'],
+                  ['dmso', 'DMSO'],
+                  ['protic_alcohol', '醇相 ROH'],
+                  ['liquid_nh3', '液氨 NH₃(l)'],
+                ] as Array<[SandboxSolvent, string]>
+              ).map(([val, lbl]) => (
+                <option key={val} value={val}>
+                  {lbl}
+                  {solventRec.solvent === val ? ' ★ 推荐' : solventRec.avoidSolvents.includes(val) ? ' ⚠️ 慎用' : ''}
+                </option>
+              ))}
+            </select>
+            {sandboxConditions.solvent !== solventRec.solvent && (
+              <button
+                type="button"
+                onClick={() => setSandboxConditions({ solvent: solventRec.solvent })}
+                title={solventRec.reason}
+                className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 text-[10px] whitespace-nowrap"
+              >
+                推荐:{solventRec.label}
+              </button>
+            )}
+          </div>
           <label className="inline-flex items-center gap-1 text-[11px] text-slate-300" title="反应温度 (K)">
             <input
               type="number"
@@ -1601,10 +1715,15 @@ export const InfiniteCanvas: React.FC = () => {
               <div className="font-semibold text-slate-100 leading-snug">{lastSandboxReport.title}</div>
               {lastSandboxReport.conditionsUsed && (
                 <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                  条件：{lastSandboxReport.conditionsUsed.equiv} equiv · {({
+                  条件：{lastSandboxReport.stoichSummary ?? (lastSandboxReport.stoichNotice ? '按配平系数（足量）' : `${lastSandboxReport.conditionsUsed.equiv} equiv`)} · {({
+                    neat: '无溶剂',
+                    water: '水 H₂O',
+                    ccl4: '四氯化碳 CCl₄',
+                    dcm: '二氯甲烷 DCM',
                     anhydrous_thf: '无水 THF',
-                    neat: '无溶剂干混',
-                    water: '水相 H₂O',
+                    toluene: '甲苯 Toluene',
+                    acetonitrile: '乙腈 MeCN',
+                    dmso: 'DMSO',
                     protic_alcohol: '醇相 ROH',
                     liquid_nh3: '液氨 NH₃(l)',
                   } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · {lastSandboxReport.conditionsUsed.tempK} K
@@ -1622,6 +1741,51 @@ export const InfiniteCanvas: React.FC = () => {
           </div>
 
           <div className="text-[11px] text-slate-300 leading-relaxed">{lastSandboxReport.summary}</div>
+
+          {(lastSandboxReport.confidenceTier || lastSandboxReport.kineticsSummary) && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+              {lastSandboxReport.confidenceTier && (
+                <span
+                  className={`px-2 py-0.5 rounded-full font-semibold border ${
+                    lastSandboxReport.confidenceTier === 'high'
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : lastSandboxReport.confidenceTier === 'competing'
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        : 'bg-slate-800 border-slate-600 text-slate-300'
+                  }`}
+                >
+                  {lastSandboxReport.confidenceTier === 'high'
+                    ? '高确定度'
+                    : lastSandboxReport.confidenceTier === 'competing'
+                      ? '多路径竞争'
+                      : '超域 · 建议转交 AI 副驾驶 / 2D 弯箭头'}
+                </span>
+              )}
+              {lastSandboxReport.kineticsSummary && (
+                <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/35 text-indigo-200 font-mono">
+                  {lastSandboxReport.kineticsSummary}
+                </span>
+              )}
+            </div>
+          )}
+
+          {lastSandboxReport.stoichNotice && (
+            <div className="rounded-lg bg-sky-500/10 border border-sky-500/30 px-2.5 py-1.5 text-[11px] text-sky-200 leading-relaxed">
+              {lastSandboxReport.stoichNotice}
+            </div>
+          )}
+
+          {lastSandboxReport.curvedArrowSuggestions && lastSandboxReport.curvedArrowSuggestions.length > 0 && (
+            <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 space-y-1">
+              <div className="text-[10px] font-semibold text-cyan-300">守恒型电子流向建议（Top-{lastSandboxReport.curvedArrowSuggestions.length} 弯箭头参考）</div>
+              {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
+                <div key={idx} className="text-[10px] text-slate-300 flex items-center justify-between gap-2">
+                  <span className="truncate">{arr.rationale}</span>
+                  <span className="text-cyan-400 font-mono shrink-0">{Math.round(arr.score * 100)}%</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {lastSandboxReport.safetyWarning && (
             <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[11px] text-rose-200 leading-relaxed">
@@ -1708,6 +1872,11 @@ export const InfiniteCanvas: React.FC = () => {
                                     {cand.deltaGKjMol} kJ/mol ({cand.deltaGSource})
                                   </span>
                                 )}
+                                {cand.atomMismatchWarning && (
+                                  <span className="ml-2 font-mono text-rose-300">
+                                    原子不守恒预警（{cand.atomMismatchWarning}）
+                                  </span>
+                                )}
                               </div>
                             </div>
                             <button
@@ -1715,13 +1884,18 @@ export const InfiniteCanvas: React.FC = () => {
                               onClick={() =>
                                 void materializePredictedProduct(
                                   cand.smiles,
-                                  `ReactionT5 + ${cand.deltaGSource}`,
-                                  cand.score
+                                  cand.atomMismatchWarning ? '原子不守恒参考碎片' : `ReactionT5 + ${cand.deltaGSource}`,
+                                  cand.score,
+                                  cand.atomMismatchWarning
                                 )
                               }
-                              className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300"
+                              className={
+                                cand.atomMismatchWarning
+                                  ? 'shrink-0 px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200'
+                                  : 'shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300'
+                              }
                             >
-                              落盘
+                              {cand.atomMismatchWarning ? '仅作碎片落盘' : '落盘'}
                             </button>
                           </div>
                         ))}

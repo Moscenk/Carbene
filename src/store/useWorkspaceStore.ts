@@ -19,6 +19,7 @@ import {
   type SandboxReactionConditions,
   type Stage2VerificationReport,
 } from '../kernel/universalReactionSandbox';
+import type { CurvedArrowSuggestionLocal, SolventRecommendation } from '../kernel/propertyReactivityEngine';
 import { runStage2ReactionVerification } from '../kernel/stage2Verification';
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
 import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
@@ -43,6 +44,7 @@ import {
   downloadReactionModel,
   exportReactionModelOnnx,
   downloadInt8Model,
+  onDownloadProgress,
   installReactionDeps,
   downloadXtbBinary,
   enablePortableMode as invokeEnablePortableMode,
@@ -780,6 +782,8 @@ export interface WorkspaceState {
   isDownloadingModel: boolean;
   isInstallingReactionDeps: boolean;
   isDownloadingXtb: boolean;
+  /** 当前下载进度：组件名 -> { downloaded, total, phase } */
+  downloadProgress: Record<string, { downloaded: number; total: number; phase: string }>;
   isPredictingReaction: boolean;
   lastReactionPrediction: ReactionPredictionResult | null;
   themeId: string;
@@ -849,6 +853,12 @@ export interface WorkspaceState {
     title: string;
     summary: string;
     safetyWarning?: string;
+    stoichNotice?: string;
+    stoichSummary?: string;
+    confidenceTier?: 'high' | 'competing' | 'out_of_domain';
+    kineticsSummary?: string;
+    curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
+    recommendedSolvent?: SolventRecommendation;
     conditionsUsed?: SandboxReactionConditions;
     competingPathways?: CompetingPathwayNote[];
     stage2Report?: Stage2VerificationReport;
@@ -870,6 +880,9 @@ export interface WorkspaceState {
   computeEdgeThermodynamics: (edgeId: string, tempK?: number) => Promise<void>;
   clearCanvas: () => void;
   deleteNode: (nodeId: string) => Promise<void>;
+  setNodeStoichRatio: (nodeId: string, ratio: number | null) => void;
+  /** 设置计量模式：'stoichiometric'（足量/自动配平）或 'excess'（过量） */
+  setNodeStoichMode: (nodeId: string, mode: 'stoichiometric' | 'excess') => void;
   connectNodesWithReaction: (fromNodeId: string, toNodeId: string) => Promise<void>;
   spawnReactionStepFromNode: (nodeId: string) => Promise<void>;
   applyEdgeMechanismProduct: (edgeId: string, productGraph: ChemGraph, mechanismTitle: string) => Promise<void>;
@@ -953,7 +966,7 @@ export interface WorkspaceState {
   exportReactionModelOnnx: () => Promise<void>;
   downloadInt8Model: (mirrorPrefix?: string) => Promise<void>;
   runOfflineReactionPrediction: (reactantSmiles: string, reagentSmiles: string) => Promise<void>;
-  materializePredictedProduct: (smiles: string, reagentsText: string, score: number) => Promise<void>;
+  materializePredictedProduct: (smiles: string, reagentsText: string, score: number, atomMismatchWarning?: string) => Promise<void>;
   setThemePreset: (themeId: string) => void;
   updateCustomColor: (key: keyof CustomThemeColors, hex: string) => void;
   /** 设置界面整体缩放倍率（含间距与图标） */
@@ -1081,6 +1094,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   isInstallingReactionDeps: false,
   exportModalTab: 'export',
   isDownloadingXtb: false,
+  downloadProgress: {},
   isPredictingReaction: false,
   lastReactionPrediction: null,
   themeId: initialThemePersisted.themeId,
@@ -1116,10 +1130,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   downloadXtbEngine: async (mirrorPrefix) => {
     set({
       isDownloadingXtb: true,
-      statusMessage: '正在从 GitHub Releases 下载并解压 GFN2-xTB (v6.7.1)…',
+      statusMessage: '正在从 GitHub Releases 下载并解压 GFN2-xTB (v6.8.0)…',
     });
+    const stopXtbp = trackDownloadProgress();
     try {
       const xtbStatus = await downloadXtbBinary(mirrorPrefix);
+      stopXtbp();
+      set((s) => ({
+        downloadProgress: { ...s.downloadProgress, xtb: { downloaded: 0, total: 0, phase: 'done' } },
+      }));
       const { xtbCustomPath, obabelCustomPath } = get();
       const caps = await getEngineCapabilities(xtbCustomPath, obabelCustomPath);
       set({
@@ -1485,6 +1504,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           title: res.title,
           summary: res.summary,
           safetyWarning: res.safetyWarning,
+          stoichNotice: res.stoichNotice,
+          stoichSummary: res.stoichSummary,
+          confidenceTier: res.confidenceTier,
+          kineticsSummary: res.kineticsSummary,
+          curvedArrowSuggestions: res.curvedArrowSuggestions,
+          recommendedSolvent: res.recommendedSolvent,
           conditionsUsed: res.conditionsUsed ?? mergedCond,
           competingPathways: res.competingPathways,
           isStage2Running: canFallbackStage2,
@@ -1553,14 +1578,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       reactants: eb.reactantRefs
         .map(resolveRef)
         .filter(Boolean)
-        .map((nid, rIdx) => ({
-          node_id: nid,
-          coeff: eb.reactantCoeffs?.[rIdx] ?? 1,
-          equiv: eb.reactantEquivs?.[rIdx] ?? (rIdx === 0 ? 1 : 1.1),
-          mass_g: rIdx === 0 ? 5.0 : null,
-          moles_mmol: 0,
-          is_limiting: rIdx === 0,
-        })),
+        .map((nid, rIdx) => {
+          // 若该反应物节点被标为「过量」（stoich_mode='excess'），
+          // 在当量上体现为过量（2 equiv），并取消它的限量身份（过量不会成为限量试剂）。
+          const n = selectedNodes.find((x) => x.id === nid);
+          const isExcess = n?.stoich_mode === 'excess';
+          return {
+            node_id: nid,
+            coeff: eb.reactantCoeffs?.[rIdx] ?? 1,
+            equiv: isExcess ? 2 : (eb.reactantEquivs?.[rIdx] ?? (rIdx === 0 ? 1 : 1.1)),
+            mass_g: rIdx === 0 && !isExcess ? 5.0 : null,
+            moles_mmol: 0,
+            is_limiting: rIdx === 0 && !isExcess,
+          };
+        }),
       products: eb.productRefs
         .map(resolveRef)
         .filter(Boolean)
@@ -1599,6 +1630,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         title: res.title,
         summary: res.summary,
         safetyWarning: res.safetyWarning,
+        stoichNotice: res.stoichNotice,
+        stoichSummary: res.stoichSummary,
+        confidenceTier: res.confidenceTier,
+        kineticsSummary: res.kineticsSummary,
+        curvedArrowSuggestions: res.curvedArrowSuggestions,
+        recommendedSolvent: res.recommendedSolvent,
         conditionsUsed: res.conditionsUsed ?? mergedCond,
         competingPathways: res.competingPathways,
         isStage2Running: shouldRunStage2,
@@ -1629,7 +1666,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       void runStage2ReactionVerification(stage2Reactants, res.newNodes, mergedCond, {
         reactantCoeffs: stage2ReactantCoeffs,
         productCoeffs: stage2ProductCoeffs,
-        enableReactionT5: true,
+        // 一阶段已给出守恒产物+配平系数时，T5 只作交叉验证没必要再跑；
+        // 只有一阶段没给出产物（回退路径）才让 T5 接管预测。
+        enableReactionT5: !res.layer0ProductsComplete,
         enableXtbThermo: true,
         reactionModelEnabled: state.reactionModelEnabled,
         reactionModelInstalled: Boolean(state.reactionModelStatus?.installed),
@@ -1739,7 +1778,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         productBps,
         {
           equiv: edge.reactants[0]?.equiv ?? 1,
-          solvent: 'anhydrous_thf',
+          solvent: 'neat',
           tempK,
           enableStage2Verify: true,
         },
@@ -1814,6 +1853,46 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       activeOclAnalysis: null,
       statusMessage: '已清空画布',
     }));
+  },
+
+  setNodeStoichRatio: (nodeId, ratio) => {
+    const clean =
+      typeof ratio === 'number' && Number.isFinite(ratio) && ratio > 0
+        ? Math.round(ratio * 100) / 100
+        : null;
+    set((state) => {
+      let targetTitle = '';
+      const nodes = state.doc.nodes.map((n) => {
+        if (n.id !== nodeId) return n;
+        targetTitle = n.title;
+        return { ...n, stoich_ratio: clean };
+      });
+      return {
+        doc: { ...state.doc, nodes },
+        statusMessage: clean !== null
+          ? `已设置「${targetTitle}」分子数量比例为 ×${clean}`
+          : `已将「${targetTitle}」恢复为默认足量（自动配平）`,
+      };
+    });
+  },
+
+  setNodeStoichMode: (nodeId, mode) => {
+    set((state) => {
+      let targetTitle = '';
+      const nodes = state.doc.nodes.map((n) => {
+        if (n.id !== nodeId) return n;
+        targetTitle = n.title;
+        // 切到 'excess' 时清掉显式比例（过量走默认系数 + 过量标注）
+        return { ...n, stoich_mode: mode, stoich_ratio: mode === 'excess' ? null : n.stoich_ratio };
+      });
+      return {
+        doc: { ...state.doc, nodes },
+        statusMessage:
+          mode === 'excess'
+            ? `已设置「${targetTitle}」为过量（excess）`
+            : `已将「${targetTitle}」设为足量（按配平系数）`,
+      };
+    });
   },
 
   deleteNode: async (nodeId) => {
@@ -2853,8 +2932,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   downloadInt8Model: async (mirrorPrefix) => {
     const { reactionModelDir } = get();
     set({ statusMessage: '正在下载 ReactionT5 INT8 模型（192 MB，解压后即可离线推理）…' });
+    const stopT5p = trackDownloadProgress();
     try {
       const dir = await downloadInt8Model(reactionModelDir, mirrorPrefix);
+      stopT5p();
       const st = await getReactionModelStatus(reactionModelDir, get().pythonCustomPath);
       set({
         reactionModelStatus: st,
@@ -2863,6 +2944,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       });
       void get().refreshCapabilities();
     } catch (err) {
+      stopT5p();
       set({
         statusMessage: `INT8 模型下载失败：${err instanceof Error ? err.message : String(err)}`,
       });
@@ -2937,7 +3019,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  materializePredictedProduct: async (smiles, reagentsText, score) => {
+  materializePredictedProduct: async (smiles, reagentsText, score, atomMismatchWarning) => {
     const { doc, activeNodeId } = get();
     const srcNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
     try {
@@ -2960,11 +3042,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
       const prodNode: CanvasNode = {
         id: prodNodeId,
-        title: `预测产物 (${analyzed.summary.formula})`,
+        title: atomMismatchWarning ? `预测碎片 (${analyzed.summary.formula})` : `预测产物 (${analyzed.summary.formula})`,
         x: (srcNode?.x ?? 60) + 430,
         y: (srcNode?.y ?? 100) + 20,
         graph: { ...productGraph, id: prodNodeId },
-        notes: `ReactionT5v2-forward 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${smiles}）`,
+        notes: atomMismatchWarning
+          ? `ReactionT5v2-forward 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${smiles}）· ⚠ 原子不守恒参考碎片（${atomMismatchWarning}），仅供结构提示、非真实产物`
+          : `ReactionT5v2-forward 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${smiles}）`,
       };
 
       const nextDoc: CanvasDocument = {
@@ -3805,3 +3889,15 @@ useWorkspaceStore.subscribe((state, prev) => {
     }, 600);
   }
 });
+
+/** 订阅下载进度事件，把进度写入 store；返回取消函数 */
+function trackDownloadProgress() {
+  return onDownloadProgress((e) => {
+    useWorkspaceStore.setState((s) => ({
+      downloadProgress: {
+        ...s.downloadProgress,
+        [e.component]: { downloaded: e.downloaded, total: e.total, phase: e.phase },
+      },
+    }));
+  });
+}

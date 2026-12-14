@@ -1,0 +1,2591 @@
+/**
+ * 四层反应漏斗前端确定性引擎（Layer 0–3，纯本地毫秒级，零 O(N²) 查表）：
+ * - Layer 0: O(N) 单分子物理化学属性提取（E°、pKa、水敏水解、官能团亲核/亲电中心、离子溶解度、溶剂推荐）
+ * - Layer 1: 守恒型 Top-K 弯箭头电子流建议器 + 常见小分子副产物自动配平器
+ * - Layer 2: Bell–Evans–Polanyi (BEP) + Eyring 动力学能垒 ΔG‡ 估算
+ * - Layer 3: 三级确定度输出（high / competing / out_of_domain）
+ */
+
+import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
+import type { CanvasNode, ChemGraph } from './types';
+import type { SandboxSolvent } from './universalReactionSandbox';
+
+export interface ReactiveSiteLocal {
+  atomId: number;
+  atomicNum: number;
+  role: string;
+  score: number;
+  rationale: string;
+  displayLabel?: string;
+}
+
+export interface HuckelRingReport {
+  atomIds: number[];
+  ringSize: number;
+  piElectrons: number;
+  classification: 'aromatic' | 'antiaromatic' | 'nonaromatic';
+  ruleLabel: string;
+}
+
+export interface HmoFmoReport {
+  piAtomIds: number[];
+  piElectrons: number;
+  /** 以 |β| 为单位的相对能级：数值越小（越负）能量越高；HOMO-LUMO 能隙 = homoEnergyBeta - lumoEnergyBeta */
+  homoEnergyBeta: number;
+  lumoEnergyBeta: number;
+  homoLumoGapBeta: number;
+  homoCoeffsSq: Record<number, number>;
+  lumoCoeffsSq: Record<number, number>;
+  topHomoAtomId: number | null;
+  topLumoAtomId: number | null;
+}
+
+export interface SpeciesReactivityProfileLocal {
+  id: string;
+  title: string;
+  formula: string;
+  heavyAtoms: number;
+  carbonCount: number;
+  oxidantE0V: number | null;
+  reductantE0V: number | null;
+  pkaAcid: number | null;
+  pkaConjAcid: number | null;
+  waterSensitiveHalide: boolean;
+  containsProticOrWater: boolean;
+  isWater: boolean;
+  isStrongHydride: boolean;
+  isHydrideDonor: boolean;
+  isEtherSolvent: boolean;
+  isFlammableHydrocarbon: boolean;
+  isDioxygen: boolean;
+  isDihydrogen: boolean;
+  isDinitrogen: boolean;
+  isIonicSalt: boolean;
+  isAcylHalide: boolean;
+  isAnhydride: boolean;
+  isAcylNucleophile: boolean;
+  acylNucleophileStrength: 'strong' | 'alcohol' | 'phenol_aniline' | null;
+  isAcylationCatalyst: boolean;
+  hasSn2AlkylHalide: boolean;
+  sn2LeavingHalogenZ: number | null;
+  isSn2Nucleophile: boolean;
+  sn2NuHalogenZ: number | null;
+  hasNonAromaticAlkene: boolean;
+  isAlkeneElectrophile: boolean;
+  hasAldehydeOrKetone: boolean;
+  isCarbonylNucleophile: boolean;
+  cations: string[];
+  anions: string[];
+  huckelRings: HuckelRingReport[];
+  hasAromaticRing: boolean;
+  hasAntiaromaticRing: boolean;
+  hasConjugatedDiene: boolean;
+  hasEnoneDienophile: boolean;
+  isSoftConjugateNucleophile: boolean;
+  fmo: HmoFmoReport | null;
+  donorSites: ReactiveSiteLocal[];
+  acceptorSites: ReactiveSiteLocal[];
+}
+
+export interface KineticAssessmentLocal {
+  reactionClass: string;
+  deltaGKjMol: number;
+  deltaGDaggerKjMol: number;
+  tempK: number;
+  halfLifeLabel: string;
+  kineticVerdict: 'instantaneous' | 'room_temp_feasible' | 'needs_heating_or_catalyst' | 'kinetically_blocked';
+}
+
+export interface CurvedArrowSuggestionLocal {
+  fromTitle: string;
+  fromAtomId: number;
+  toTitle: string;
+  toAtomId: number;
+  arrowKind: 'lone_pair_attack' | 'pi_attack' | 'proton_transfer';
+  score: number;
+  atomConserved: true;
+  rationale: string;
+}
+
+/** 一阶段（Layer 0）直接给出的产物/副产物结构描述，让结果能落到画布卡片而无需依赖 ReactionT5 */
+export interface PathwayProductSpec {
+  /** 产物 SMILES（可选；与 graph 二选一，graph 优先） */
+  smiles?: string;
+  /** 产物分子图（同步构造，沙盒可直接落成节点） */
+  graph?: ChemGraph;
+  title: string;
+  /** 计量系数（相对反应物最简整数比） */
+  coeff: number;
+  /** 是否为副产物（画布上标注为副产物） */
+  isByproduct?: boolean;
+  /** 说明文字（如离去基团、气体符号） */
+  notes?: string;
+}
+
+export interface PropertyPathwayLocal {
+  title: string;
+  reactionClass: string;
+  severity: 'info' | 'warning' | 'danger';
+  confidenceTier: 'high' | 'competing' | 'out_of_domain';
+  summary: string;
+  deltaGKjMol: number | null;
+  kinetics: KineticAssessmentLocal | null;
+  /**
+   * 守恒配平的产物/副产物清单（一阶段可落地用）。
+   * 只有当一阶段能给出完整守恒的产物集合时才填写；为空则退回到
+   * 文字提示 / 手动推演 / ReactionT5。
+   */
+  products?: PathwayProductSpec[];
+  /** 反应物的计量系数（与输入节点顺序对应）；缺省视为全部 1 */
+  reactantCoeffs?: number[];
+  /** 配平方程式的文字形式（如 "PCl3 + 2 HNO3 -> POCl3 + 2 NO2 + H2O"） */
+  balancedEquation?: string;
+}
+
+export interface SolventRecommendation {
+  solvent: SandboxSolvent;
+  label: string;
+  reason: string;
+  avoidSolvents: SandboxSolvent[];
+}
+
+export interface MixtureReactivityLocalReport {
+  confidenceTier: 'high' | 'competing' | 'out_of_domain';
+  profiles: SpeciesReactivityProfileLocal[];
+  pathways: PropertyPathwayLocal[];
+  curvedArrowSuggestions: CurvedArrowSuggestionLocal[];
+  warnings: string[];
+  recommendedSolvent: SolventRecommendation;
+}
+
+export interface SmallByproductSpec {
+  formula: string;
+  smiles: string;
+  atoms: Record<number, number>;
+  bondSumKj: number;
+  isGas: boolean;
+}
+
+/** 常见无机小分子、盐类与经典有机离去基团副产物基库（用于 ReactionT5 合法主产物的自动配平补全） */
+const SMALL_BYPRODUCT_BASIS: SmallByproductSpec[] = [
+  // 无机小分子与常见气体
+  { formula: 'H2O', smiles: 'O', atoms: { 1: 2, 8: 1 }, bondSumKj: 926, isGas: false },
+  { formula: 'HCl', smiles: 'Cl', atoms: { 1: 1, 17: 1 }, bondSumKj: 431, isGas: true },
+  { formula: 'HBr', smiles: 'Br', atoms: { 1: 1, 35: 1 }, bondSumKj: 366, isGas: true },
+  { formula: 'HI', smiles: 'I', atoms: { 1: 1, 53: 1 }, bondSumKj: 299, isGas: true },
+  { formula: 'HF', smiles: 'F', atoms: { 1: 1, 9: 1 }, bondSumKj: 567, isGas: true },
+  { formula: 'NH3', smiles: 'N', atoms: { 1: 3, 7: 1 }, bondSumKj: 1173, isGas: true },
+  { formula: 'CO2', smiles: 'O=C=O', atoms: { 6: 1, 8: 2 }, bondSumKj: 1598, isGas: true },
+  { formula: 'H2', smiles: '[H][H]', atoms: { 1: 2 }, bondSumKj: 436, isGas: true },
+  { formula: 'N2', smiles: 'N#N', atoms: { 7: 2 }, bondSumKj: 945, isGas: true },
+  { formula: 'H2S', smiles: 'S', atoms: { 1: 2, 16: 1 }, bondSumKj: 694, isGas: true },
+  { formula: 'NO2', smiles: '[O-][N+]=O', atoms: { 7: 1, 8: 2 }, bondSumKj: 937, isGas: true },
+  { formula: 'SO2', smiles: 'O=S=O', atoms: { 16: 1, 8: 2 }, bondSumKj: 1046, isGas: true },
+  // 常见无机盐与氢氧化物副产物
+  { formula: 'LiCl', smiles: '[Li+].[Cl-]', atoms: { 3: 1, 17: 1 }, bondSumKj: 469, isGas: false },
+  { formula: 'LiBr', smiles: '[Li+].[Br-]', atoms: { 3: 1, 35: 1 }, bondSumKj: 423, isGas: false },
+  { formula: 'LiI', smiles: '[Li+].[I-]', atoms: { 3: 1, 53: 1 }, bondSumKj: 352, isGas: false },
+  { formula: 'NaCl', smiles: '[Na+].[Cl-]', atoms: { 11: 1, 17: 1 }, bondSumKj: 411, isGas: false },
+  { formula: 'NaBr', smiles: '[Na+].[Br-]', atoms: { 11: 1, 35: 1 }, bondSumKj: 367, isGas: false },
+  { formula: 'NaI', smiles: '[Na+].[I-]', atoms: { 11: 1, 53: 1 }, bondSumKj: 304, isGas: false },
+  { formula: 'KCl', smiles: '[K+].[Cl-]', atoms: { 19: 1, 17: 1 }, bondSumKj: 427, isGas: false },
+  { formula: 'KBr', smiles: '[K+].[Br-]', atoms: { 19: 1, 35: 1 }, bondSumKj: 380, isGas: false },
+  { formula: 'KI', smiles: '[K+].[I-]', atoms: { 19: 1, 53: 1 }, bondSumKj: 325, isGas: false },
+  { formula: 'NaOH', smiles: '[Na+].[OH-]', atoms: { 11: 1, 8: 1, 1: 1 }, bondSumKj: 760, isGas: false },
+  { formula: 'KOH', smiles: '[K+].[OH-]', atoms: { 19: 1, 8: 1, 1: 1 }, bondSumKj: 760, isGas: false },
+  { formula: 'LiOH', smiles: '[Li+].[OH-]', atoms: { 3: 1, 8: 1, 1: 1 }, bondSumKj: 780, isGas: false },
+  { formula: 'AgCl', smiles: '[Ag+].[Cl-]', atoms: { 47: 1, 17: 1 }, bondSumKj: 314, isGas: false },
+  { formula: 'AgBr', smiles: '[Ag+].[Br-]', atoms: { 47: 1, 35: 1 }, bondSumKj: 293, isGas: false },
+  { formula: 'AgI', smiles: '[Ag+].[I-]', atoms: { 47: 1, 53: 1 }, bondSumKj: 255, isGas: false },
+  // 常见有机离去基团与经典合成副产物（酯/酸酐/Wittig/Mitsunobu/磺酸酯）
+  { formula: 'CH3OH', smiles: 'CO', atoms: { 6: 1, 1: 4, 8: 1 }, bondSumKj: 2039, isGas: false },
+  { formula: 'C2H5OH', smiles: 'CCO', atoms: { 6: 2, 1: 6, 8: 1 }, bondSumKj: 3224, isGas: false },
+  { formula: 'iPrOH', smiles: 'CC(C)O', atoms: { 6: 3, 1: 8, 8: 1 }, bondSumKj: 4409, isGas: false },
+  { formula: 'tBuOH', smiles: 'CC(C)(C)O', atoms: { 6: 4, 1: 10, 8: 1 }, bondSumKj: 5594, isGas: false },
+  { formula: 'PhOH', smiles: 'Oc1ccccc1', atoms: { 6: 6, 1: 6, 8: 1 }, bondSumKj: 5970, isGas: false },
+  { formula: 'HCOOH', smiles: 'O=CO', atoms: { 6: 1, 1: 2, 8: 2 }, bondSumKj: 2018, isGas: false },
+  { formula: 'AcOH', smiles: 'CC(=O)O', atoms: { 6: 2, 1: 4, 8: 2 }, bondSumKj: 3203, isGas: false },
+  { formula: 'EtCO2H', smiles: 'CCC(=O)O', atoms: { 6: 3, 1: 6, 8: 2 }, bondSumKj: 4388, isGas: false },
+  { formula: 'BzOH', smiles: 'O=C(O)c1ccccc1', atoms: { 6: 7, 1: 6, 8: 2 }, bondSumKj: 7130, isGas: false },
+  { formula: 'MsOH', smiles: 'CS(=O)(=O)O', atoms: { 6: 1, 1: 4, 16: 1, 8: 3 }, bondSumKj: 3150, isGas: false },
+  { formula: 'TsOH', smiles: 'Cc1ccc(S(=O)(=O)O)cc1', atoms: { 6: 7, 1: 8, 16: 1, 8: 3 }, bondSumKj: 8420, isGas: false },
+  { formula: 'NaOTs', smiles: '[Na+].Cc1ccc(S(=O)(=O)[O-])cc1', atoms: { 11: 1, 6: 7, 1: 7, 16: 1, 8: 3 }, bondSumKj: 8380, isGas: false },
+  { formula: 'Ph3PO', smiles: 'O=P(c1ccccc1)(c1ccccc1)c1ccccc1', atoms: { 6: 18, 1: 15, 15: 1, 8: 1 }, bondSumKj: 17450, isGas: false },
+  { formula: 'MeNH2', smiles: 'CN', atoms: { 6: 1, 1: 5, 7: 1 }, bondSumKj: 2305, isGas: false },
+  { formula: 'EtNH2', smiles: 'CCN', atoms: { 6: 2, 1: 7, 7: 1 }, bondSumKj: 3490, isGas: false },
+  { formula: 'Me2NH', smiles: 'CNC', atoms: { 6: 2, 1: 7, 7: 1 }, bondSumKj: 3480, isGas: false },
+  { formula: 'Et3N', smiles: 'CCN(CC)CC', atoms: { 6: 6, 1: 15, 7: 1 }, bondSumKj: 8220, isGas: false },
+];
+
+/** 常见水相难溶盐沉淀规则（通用阳离子 × 阴离子 Ksp 表） */
+const INSOLUBLE_ION_PAIRS: Record<string, Record<string, string>> = {
+  'Ag+': {
+    'Cl-': 'AgCl↓ (白色沉淀)',
+    'Br-': 'AgBr↓ (淡黄色沉淀)',
+    'I-': 'AgI↓ (黄色沉淀)',
+    'CO3^2-': 'Ag₂CO₃↓ (淡黄色沉淀)',
+    'OH-': 'Ag₂O↓ (棕褐色沉淀)',
+    'S^2-': 'Ag₂S↓ (黑色沉淀)',
+  },
+  'Pb2+': {
+    'Cl-': 'PbCl₂↓ (白色沉淀)',
+    'Br-': 'PbBr₂↓ (白色沉淀)',
+    'I-': 'PbI₂↓ (亮黄色沉淀)',
+    'SO4^2-': 'PbSO₄↓ (白色沉淀)',
+    'CO3^2-': 'PbCO₃↓ (白色沉淀)',
+    'OH-': 'Pb(OH)₂↓ (白色沉淀)',
+    'S^2-': 'PbS↓ (黑色沉淀)',
+  },
+  'Ba2+': {
+    'SO4^2-': 'BaSO₄↓ (白色沉淀)',
+    'CO3^2-': 'BaCO₃↓ (白色沉淀)',
+  },
+  'Ca2+': {
+    'CO3^2-': 'CaCO₃↓ (白色沉淀)',
+  },
+  'Cu2+': {
+    'OH-': 'Cu(OH)₂↓ (蓝色絮状沉淀)',
+    'CO3^2-': 'CuCO₃↓ (蓝绿色沉淀)',
+    'S^2-': 'CuS↓ (黑色沉淀)',
+  },
+  'Fe3+': {
+    'OH-': 'Fe(OH)₃↓ (红褐色沉淀)',
+  },
+  'Fe2+': {
+    'OH-': 'Fe(OH)₂↓ (白色/灰绿色沉淀)',
+    'CO3^2-': 'FeCO₃↓ (浅色沉淀)',
+    'S^2-': 'FeS↓ (黑色沉淀)',
+  },
+  'Mg2+': {
+    'OH-': 'Mg(OH)₂↓ (白色沉淀)',
+    'CO3^2-': 'MgCO₃↓ (白色沉淀)',
+  },
+  'Zn2+': {
+    'OH-': 'Zn(OH)₂↓ (白色沉淀)',
+    'CO3^2-': 'ZnCO₃↓ (白色沉淀)',
+    'S^2-': 'ZnS↓ (白色沉淀)',
+  },
+};
+
+function paulingEn(z: number): number {
+  const map: Record<number, number> = {
+    1: 2.2, 3: 0.98, 5: 2.04, 6: 2.55, 7: 3.04, 8: 3.44, 9: 3.98,
+    11: 0.93, 14: 1.9, 15: 2.19, 16: 2.58, 17: 3.16, 19: 0.82, 35: 2.96, 53: 2.66,
+  };
+  return map[z] ?? 2.0;
+}
+
+/** Layer 2: Bell–Evans–Polanyi (BEP) + Eyring 动力学能垒估算器 */
+export function estimateKineticBarrierBep(
+  reactionClass: string,
+  deltaGKjMol: number,
+  tempK = 298.15
+): KineticAssessmentLocal {
+  const t = Math.max(77, tempK);
+  const params: Record<string, [number, number, number]> = {
+    acid_base: [6.0, 0.15, 2.0],
+    ionic_precipitation: [10.0, 0.10, 4.0],
+    hydrolysis_halide: [22.0, 0.20, 12.0],
+    hydride_quench: [18.0, 0.15, 10.0],
+    inorganic_redox_fast: [32.0, 0.25, 18.0],
+    acyl_substitution: [48.0, 0.30, 22.0],
+    alkene_electrophilic_addition: [56.0, 0.30, 28.0],
+    carbonyl_reduction: [54.0, 0.30, 26.0],
+    carbonyl_addition: [62.0, 0.35, 30.0],
+    michael_conjugate_addition: [58.0, 0.30, 28.0],
+    diels_alder_cycloaddition: [78.0, 0.25, 42.0],
+    antiaromatic_instability: [20.0, 0.15, 10.0],
+    sn2_nucleophilic: [76.0, 0.40, 25.0],
+    eas_aromatic: [95.0, 0.50, 35.0],
+    combustion_alkane: [195.0, 0.10, 165.0],
+    kinetically_blocked_gas: [185.0, 0.10, 155.0],
+    radical_abstraction: [55.0, 0.35, 20.0],
+  };
+  const [e0, alpha, floor] = params[reactionClass] ?? [85.0, 0.40, 20.0];
+  const deltaGDagger = Math.max(floor, e0 + alpha * deltaGKjMol);
+  return buildKineticFromBarrier(reactionClass, deltaGKjMol, deltaGDagger, t);
+}
+
+/** 由给定活化能垒 ΔG‡ 直接按 Eyring 方程计算速率常数与半衰期 */
+export function buildKineticFromBarrier(
+  reactionClass: string,
+  deltaGKjMol: number,
+  deltaGDagger: number,
+  tempK = 298.15
+): KineticAssessmentLocal {
+  const t = Math.max(77, tempK);
+  const kbTOverH = 2.0836619e10 * t;
+  const exponent = -(deltaGDagger * 1000) / (8.3144626 * t);
+  const k = exponent < -700 ? 0 : kbTOverH * Math.exp(exponent);
+  const halfLifeS = k > 1e-30 ? 0.693147 / k : Infinity;
+
+  let halfLifeLabel = '> 1 年（动力学阻滞）';
+  if (halfLifeS < 1e-3) halfLifeLabel = '< 1 ms（瞬时）';
+  else if (halfLifeS < 1.0) halfLifeLabel = `${Math.round(halfLifeS * 1000)} ms（极快）`;
+  else if (halfLifeS < 60.0) halfLifeLabel = `${halfLifeS.toFixed(1)} s（秒级）`;
+  else if (halfLifeS < 3600.0) halfLifeLabel = `${(halfLifeS / 60).toFixed(1)} min（分钟级）`;
+  else if (halfLifeS < 86400.0 * 30) halfLifeLabel = `${(halfLifeS / 3600).toFixed(1)} h（小时/天级）`;
+
+  const kineticVerdict: KineticAssessmentLocal['kineticVerdict'] =
+    deltaGDagger <= 45
+      ? 'instantaneous'
+      : deltaGDagger <= 92
+        ? 'room_temp_feasible'
+        : deltaGDagger <= 135
+          ? 'needs_heating_or_catalyst'
+          : 'kinetically_blocked';
+
+  return {
+    reactionClass,
+    deltaGKjMol: Math.round(deltaGKjMol * 10) / 10,
+    deltaGDaggerKjMol: Math.round(deltaGDagger * 10) / 10,
+    tempK: t,
+    halfLifeLabel,
+    kineticVerdict,
+  };
+}
+
+
+/**
+ * 休克尔（4n+2）与反休克尔（4n）规则芳香性判定引擎（O(V+E)，跨表示兼容 SMILES / Molfile order=4 / Kekulé）
+ */
+export function analyzeHuckelRings(
+  g: ChemGraph,
+  amap: Map<number, ChemGraph['atoms'][number]>,
+  adj: Map<number, Array<{ to: number; order: number }>>
+): { rings: HuckelRingReport[]; aromaticAtomIds: Set<number>; antiaromaticAtomIds: Set<number> } {
+  const rings: HuckelRingReport[] = [];
+  const aromaticAtomIds = new Set<number>();
+  const antiaromaticAtomIds = new Set<number>();
+  const seenKeys = new Set<string>();
+
+  // 辅助：判断原子是否可能参与共轭平面环（排除 4 单键 sp3 碳）
+  const isRingAtomConjugable = (a: ChemGraph['atoms'][number], ringSet: Set<number>): { ok: boolean; piE: number } => {
+    const nbs = adj.get(a.id) ?? [];
+    const ringEdges = nbs.filter((e) => ringSet.has(e.to));
+    const hasRingUnsat = ringEdges.some((e) => e.order >= 1.5);
+    const hasExoDouble = nbs.some((e) => !ringSet.has(e.to) && e.order >= 2);
+    const heavyDeg = nbs.filter((e) => amap.get(e.to)?.atomic_num !== 1).length;
+
+    if (a.atomic_num === 6) {
+      if (a.is_aromatic || hasRingUnsat) return { ok: true, piE: 1 };
+      if (a.formal_charge < 0) return { ok: true, piE: 2 }; // 环戊二烯负离子 C- 献 2π
+      if (a.formal_charge > 0) return { ok: true, piE: 0 }; // 环庚三烯/环丙烯/环戊二烯正离子 C+ 献 0π
+      if (hasExoDouble) return { ok: true, piE: 0 }; // 环外羰基 C=O（如醌/环丙烯酮）
+      return { ok: false, piE: 0 }; // sp3 CH2 阻断共轭
+    }
+    if (a.atomic_num === 5) {
+      return { ok: true, piE: 0 }; // 硼空 p 轨道献 0π
+    }
+    if (a.atomic_num === 7) {
+      if (hasRingUnsat) return { ok: true, piE: 1 }; // 吡啶型 =N- 献 1π
+      // 吡咯/咪唑型 -NH- / -NR-（环内全单键，孤对进环献 2π）
+      if (a.formal_charge === 0 && heavyDeg <= 3) return { ok: true, piE: 2 };
+      return { ok: false, piE: 0 };
+    }
+    if (a.atomic_num === 8 || a.atomic_num === 16) {
+      if (hasRingUnsat && a.formal_charge > 0) return { ok: true, piE: 1 }; // 吡喃鎓 O+
+      if (a.formal_charge === 0 && ringEdges.length === 2 && !hasExoDouble) return { ok: true, piE: 2 }; // 呋喃/噻吩献 2π
+      return { ok: false, piE: 0 };
+    }
+    return { ok: false, piE: 0 };
+  };
+
+  // 查找所有 3..7 元最小无弦简单环
+  const atomIds = g.atoms.filter((a) => a.atomic_num !== 1 && (adj.get(a.id)?.length ?? 0) >= 2).map((a) => a.id);
+  for (const startId of atomIds) {
+    const path: number[] = [startId];
+    const dfs = (cur: number, depth: number) => {
+      for (const e of adj.get(cur) ?? []) {
+        const next = e.to;
+        if (next === startId && depth >= 3) {
+          const sortedKey = [...path].sort((a, b) => a - b).join(',');
+          if (seenKeys.has(sortedKey)) continue;
+          // 排除带内部弦的大环（保证是基本单环）
+          let hasChord = false;
+          for (let i = 0; i < path.length && !hasChord; i++) {
+            for (let j = i + 2; j < path.length; j++) {
+              if (i === 0 && j === path.length - 1) continue;
+              if ((adj.get(path[i]) ?? []).some((x) => x.to === path[j])) {
+                hasChord = true;
+                break;
+              }
+            }
+          }
+          if (hasChord) continue;
+          seenKeys.add(sortedKey);
+
+          const ringSet = new Set(path);
+          let allConj = true;
+          let piSum = 0;
+          for (const id of path) {
+            const atom = amap.get(id)!;
+            const res = isRingAtomConjugable(atom, ringSet);
+            if (!res.ok) {
+              allConj = false;
+              break;
+            }
+            piSum += res.piE;
+          }
+          if (!allConj) continue;
+
+          // 休克尔 4n+2 vs 反休克尔 4n 判定
+          let classification: HuckelRingReport['classification'] = 'nonaromatic';
+          let ruleLabel = `${piSum}π 非芳香环`;
+          if (piSum >= 2 && (piSum - 2) % 4 === 0) {
+            classification = 'aromatic';
+            ruleLabel = `Hückel 4n+2 芳香环 (${piSum}π, n=${(piSum - 2) / 4})`;
+            for (const id of path) aromaticAtomIds.add(id);
+          } else if (piSum >= 4 && piSum % 4 === 0) {
+            classification = 'antiaromatic';
+            ruleLabel = `反休克尔 4n 反芳香环 (${piSum}π, n=${piSum / 4})`;
+            for (const id of path) antiaromaticAtomIds.add(id);
+          }
+          rings.push({ atomIds: [...path], ringSize: path.length, piElectrons: piSum, classification, ruleLabel });
+          continue;
+        }
+        if (depth < 7 && next > startId && !path.includes(next)) {
+          path.push(next);
+          dfs(next, depth + 1);
+          path.pop();
+        }
+      }
+    };
+    dfs(startId, 1);
+  }
+
+  // 兜底保留显式 Molfile order=4 / 1.5 或 is_aromatic 标记（兼容 10π 萘等稠环无单环路径情况）
+  for (const b of g.bonds) {
+    if (b.order === 4 || b.order === 1.5) {
+      aromaticAtomIds.add(b.from);
+      aromaticAtomIds.add(b.to);
+    }
+  }
+  for (const a of g.atoms) {
+    if (a.is_aromatic) aromaticAtomIds.add(a.id);
+  }
+
+  return { rings, aromaticAtomIds, antiaromaticAtomIds };
+}
+
+/** 轻量 Jacobi 实对称矩阵特征值求解器（N <= 24 耗时 < 0.2 ms，零外部依赖） */
+function jacobiSymmetricEigen(mat: number[][]): { values: number[]; vectors: number[][] } {
+  const n = mat.length;
+  const a = mat.map((row) => [...row]);
+  const v: number[][] = Array.from({ length: n }, (_, i) =>
+    Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))
+  );
+  const maxIter = Math.min(200, n * n * 6);
+  for (let iter = 0; iter < maxIter; iter++) {
+    let p = 0;
+    let q = 1;
+    let maxOff = 0;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const val = Math.abs(a[i][j]);
+        if (val > maxOff) {
+          maxOff = val;
+          p = i;
+          q = j;
+        }
+      }
+    }
+    if (maxOff < 1e-8) break;
+    const diff = a[q][q] - a[p][p];
+    const t = Math.abs(diff) < 1e-12
+      ? 1.0
+      : (() => {
+          const tau = diff / (2 * a[p][q]);
+          return (tau >= 0 ? 1 : -1) / (Math.abs(tau) + Math.sqrt(1 + tau * tau));
+        })();
+    const c = 1 / Math.sqrt(1 + t * t);
+    const sn = t * c;
+    const app = a[p][p];
+    const aqq = a[q][q];
+    const apq = a[p][q];
+    a[p][p] = app - t * apq;
+    a[q][q] = aqq + t * apq;
+    a[p][q] = 0;
+    a[q][p] = 0;
+    for (let k = 0; k < n; k++) {
+      if (k === p || k === q) continue;
+      const akp = a[k][p];
+      const akq = a[k][q];
+      a[k][p] = a[p][k] = c * akp - sn * akq;
+      a[k][q] = a[q][k] = sn * akp + c * akq;
+    }
+    for (let k = 0; k < n; k++) {
+      const vkp = v[k][p];
+      const vkq = v[k][q];
+      v[k][p] = c * vkp - sn * vkq;
+      v[k][q] = sn * vkp + c * vkq;
+    }
+  }
+  const values = Array.from({ length: n }, (_, i) => a[i][i]);
+  return { values, vectors: v };
+}
+
+/**
+ * 杂原子休克尔分子轨道（Heteroatom-HMO）+ 前线分子轨道（FMO: HOMO / LUMO）求解器
+ * 使用 Streitwieser 库仑积分 h_X 与共振积分 k_XY（单位 |β|，β < 0，故 x 值越大能量越低）
+ */
+export function computeHeteroatomHmoFmo(
+  g: ChemGraph,
+  amap: Map<number, ChemGraph['atoms'][number]>,
+  adj: Map<number, Array<{ to: number; order: number }>>,
+  aromaticAtomIds: Set<number>
+): HmoFmoReport | null {
+  // 1. 收集所有参与 π 共轭的原子（双键/三键/芳香原子 + 与 π 体系直接相连的孤对杂原子 N/O/S）
+  const unsatSet = new Set<number>();
+  for (const b of g.bonds) {
+    if (b.order >= 1.5) {
+      const a1 = amap.get(b.from);
+      const a2 = amap.get(b.to);
+      if (a1 && [5, 6, 7, 8, 16].includes(a1.atomic_num)) unsatSet.add(a1.id);
+      if (a2 && [5, 6, 7, 8, 16].includes(a2.atomic_num)) unsatSet.add(a2.id);
+    }
+  }
+  for (const id of aromaticAtomIds) unsatSet.add(id);
+  if (unsatSet.size < 2) return null;
+
+  const piSet = new Set<number>(unsatSet);
+  for (const id of unsatSet) {
+    for (const e of adj.get(id) ?? []) {
+      const nb = amap.get(e.to);
+      if (!nb || piSet.has(nb.id)) continue;
+      if ([7, 8, 16].includes(nb.atomic_num) && nb.formal_charge <= 0) {
+        piSet.add(nb.id);
+      }
+    }
+  }
+
+  // 2. 选取最大的连通 π 共轭子图（上限 24 原子以保证 < 0.2 ms 实时响应）
+  const visited = new Set<number>();
+  let bestComp: number[] = [];
+  for (const id of piSet) {
+    if (visited.has(id)) continue;
+    const comp: number[] = [];
+    const q = [id];
+    visited.add(id);
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      comp.push(cur);
+      for (const e of adj.get(cur) ?? []) {
+        if (piSet.has(e.to) && !visited.has(e.to)) {
+          visited.add(e.to);
+          q.push(e.to);
+        }
+      }
+    }
+    if (comp.length > bestComp.length) bestComp = comp;
+  }
+  if (bestComp.length < 2 || bestComp.length > 24) return null;
+
+  const n = bestComp.length;
+  const idxMap = new Map<number, number>(bestComp.map((id, i) => [id, i]));
+  const hMat: number[][] = Array.from({ length: n }, () => Array(n).fill(0));
+  let totalPiE = 0;
+
+  // Streitwieser 杂原子参数
+  for (let i = 0; i < n; i++) {
+    const a = amap.get(bestComp[i])!;
+    const inUnsat = unsatSet.has(a.id);
+    let hX = 0.0;
+    let piE = 1;
+    if (a.atomic_num === 6) {
+      hX = a.formal_charge < 0 ? -0.5 : a.formal_charge > 0 ? 0.5 : 0.0;
+      piE = a.formal_charge < 0 ? 2 : a.formal_charge > 0 ? 0 : 1;
+    } else if (a.atomic_num === 7) {
+      if (inUnsat && (adj.get(a.id) ?? []).some((e) => e.order >= 1.5 && idxMap.has(e.to))) {
+        hX = 0.5; // 吡啶/亚胺型 =N-
+        piE = 1;
+      } else {
+        hX = 1.5; // 吡咯/胺孤对 -NH-
+        piE = 2;
+      }
+    } else if (a.atomic_num === 8) {
+      if (inUnsat && (adj.get(a.id) ?? []).some((e) => e.order >= 2 && idxMap.has(e.to))) {
+        hX = 1.0; // 羰基 =O
+        piE = 1;
+      } else {
+        hX = 2.0; // 呋喃/羟基/醚孤对 -O-
+        piE = 2;
+      }
+    } else if (a.atomic_num === 16) {
+      hX = inUnsat ? 0.5 : 1.0;
+      piE = inUnsat ? 1 : 2;
+    } else if (a.atomic_num === 5) {
+      hX = -1.0;
+      piE = 0;
+    }
+    hMat[i][i] = hX;
+    totalPiE += piE;
+  }
+
+  for (const b of g.bonds) {
+    const i = idxMap.get(b.from);
+    const j = idxMap.get(b.to);
+    if (i === undefined || j === undefined) continue;
+    const z1 = amap.get(b.from)!.atomic_num;
+    const z2 = amap.get(b.to)!.atomic_num;
+    let kXY = 1.0;
+    if (z1 === 6 && z2 === 6) kXY = 1.0;
+    else if ((z1 === 6 && z2 === 8) || (z1 === 8 && z2 === 6)) kXY = b.order >= 2 ? 1.0 : 0.8;
+    else if ((z1 === 6 && z2 === 7) || (z1 === 7 && z2 === 6)) kXY = b.order >= 2 ? 1.0 : 0.8;
+    else if (z1 === 16 || z2 === 16) kXY = 0.7;
+    hMat[i][j] = kXY;
+    hMat[j][i] = kXY;
+  }
+
+  const { values, vectors } = jacobiSymmetricEigen(hMat);
+  // 按能量从低到高排序（β < 0，所以 x 值从大到小排列！）
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => values[b] - values[a]);
+  const occCount = Math.min(n, Math.max(1, Math.floor(totalPiE / 2)));
+  const homoCol = order[occCount - 1];
+  const lumoCol = occCount < n ? order[occCount] : order[n - 1];
+
+  const homoEnergyBeta = Math.round(values[homoCol] * 1000) / 1000;
+  const lumoEnergyBeta = Math.round(values[lumoCol] * 1000) / 1000;
+  const homoLumoGapBeta = Math.round(Math.max(0, homoEnergyBeta - lumoEnergyBeta) * 1000) / 1000;
+
+  const homoCoeffsSq: Record<number, number> = {};
+  const lumoCoeffsSq: Record<number, number> = {};
+  let topHomoAtomId: number | null = null;
+  let topHomoVal = -1;
+  let topLumoAtomId: number | null = null;
+  let topLumoVal = -1;
+
+  for (let i = 0; i < n; i++) {
+    const atomId = bestComp[i];
+    const hc = Math.round(vectors[i][homoCol] * vectors[i][homoCol] * 1000) / 1000;
+    const lc = Math.round(vectors[i][lumoCol] * vectors[i][lumoCol] * 1000) / 1000;
+    homoCoeffsSq[atomId] = hc;
+    lumoCoeffsSq[atomId] = lc;
+    if (hc > topHomoVal) {
+      topHomoVal = hc;
+      topHomoAtomId = atomId;
+    }
+    if (lc > topLumoVal) {
+      topLumoVal = lc;
+      topLumoAtomId = atomId;
+    }
+  }
+
+  return {
+    piAtomIds: bestComp,
+    piElectrons: totalPiE,
+    homoEnergyBeta,
+    lumoEnergyBeta,
+    homoLumoGapBeta,
+    homoCoeffsSq,
+    lumoCoeffsSq,
+    topHomoAtomId,
+    topLumoAtomId,
+  };
+}
+
+/** Layer 0: O(N) 单分子物性提取（纯图结构与通用物化规律，零反应对硬编码） */
+export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileLocal {
+  const g = node.graph;
+  const summary = computeSummary(g);
+  const formula = summary.formula;
+  const heavyAtoms = g.atoms.filter((a) => a.atomic_num !== 1).length;
+  const carbonCount = g.atoms.filter((a) => a.atomic_num === 6).length;
+  const amap = new Map(g.atoms.map((a) => [a.id, a]));
+  const adj = new Map<number, Array<{ to: number; order: number }>>();
+  for (const a of g.atoms) adj.set(a.id, []);
+  for (const b of g.bonds) {
+    adj.get(b.from)?.push({ to: b.to, order: b.order });
+    adj.get(b.to)?.push({ to: b.from, order: b.order });
+  }
+
+  let oxidantE0V: number | null = null;
+  let reductantE0V: number | null = null;
+  let pkaAcid: number | null = null;
+  let pkaConjAcid: number | null = null;
+  let waterSensitiveHalide = false;
+  let containsProticOrWater = false;
+  let isWater = false;
+  let isStrongHydride = false;
+  let isHydrideDonor = false;
+  let isEtherSolvent = false;
+  let isFlammableHydrocarbon = false;
+  let isDioxygen = false;
+  let isDihydrogen = false;
+  let isDinitrogen = false;
+  let isIonicSalt = false;
+  let isAcylHalide = false;
+  let isAnhydride = false;
+  let isAcylNucleophile = false;
+  let acylNucleophileStrength: 'strong' | 'alcohol' | 'phenol_aniline' | null = null;
+  let isAcylationCatalyst = false;
+  const upgradeAcylNu = (lvl: 'strong' | 'alcohol' | 'phenol_aniline') => {
+    const rank = { phenol_aniline: 1, alcohol: 2, strong: 3 };
+    if (!acylNucleophileStrength || rank[lvl] > rank[acylNucleophileStrength]) {
+      acylNucleophileStrength = lvl;
+    }
+  };
+  let hasSn2AlkylHalide = false;
+  let sn2LeavingHalogenZ: number | null = null;
+  let isSn2Nucleophile = false;
+  let sn2NuHalogenZ: number | null = null;
+  let hasNonAromaticAlkene = false;
+  let isAlkeneElectrophile = false;
+  let hasAldehydeOrKetone = false;
+  let isCarbonylNucleophile = false;
+  const cations: string[] = [];
+  const anions: string[] = [];
+
+  const hasHydrogenOn = (atomId: number): boolean => {
+    const a = amap.get(atomId);
+    if (!a) return false;
+    if ((a.implicit_h || 0) > 0) return true;
+    return (adj.get(atomId) ?? []).some((e) => amap.get(e.to)?.atomic_num === 1);
+  };
+
+  // 休克尔 (4n+2) / 反休克尔 (4n) 芳香环感知 + 杂原子 HMO/FMO 前线轨道求解
+  const huckel = analyzeHuckelRings(g, amap, adj);
+  const aromaticAtomIds = huckel.aromaticAtomIds;
+  const isAtomAromatic = (atomId: number): boolean => aromaticAtomIds.has(atomId);
+  const hasAromaticRing = huckel.rings.some((r) => r.classification === 'aromatic') || aromaticAtomIds.size >= 5;
+  const hasAntiaromaticRing = huckel.rings.some((r) => r.classification === 'antiaromatic');
+  const fmo = computeHeteroatomHmoFmo(g, amap, adj, aromaticAtomIds);
+  let hasConjugatedDiene = false;
+  let hasEnoneDienophile = false;
+  let isSoftConjugateNucleophile = false;
+
+  // --- 1. Small inorganic / diatomic / simple mineral species by exact formula ---
+  if (formula === 'HNO3' || formula === 'NO3H') {
+    oxidantE0V = 0.96;
+    pkaAcid = -1.4;
+    containsProticOrWater = true;
+  } else if (formula === 'H2SO4' || formula === 'H2O4S') {
+    oxidantE0V = 0.17;
+    pkaAcid = -3.0;
+    containsProticOrWater = true;
+  } else if (formula === 'HCl' || formula === 'ClH') {
+    pkaAcid = -6.3;
+    containsProticOrWater = true;
+    isAlkeneElectrophile = true;
+  } else if (formula === 'HBr' || formula === 'BrH') {
+    pkaAcid = -9.0;
+    reductantE0V = 1.07;
+    containsProticOrWater = true;
+    isAlkeneElectrophile = true;
+  } else if (formula === 'HI' || formula === 'IH') {
+    pkaAcid = -10.0;
+    reductantE0V = 0.54;
+    containsProticOrWater = true;
+    isAlkeneElectrophile = true;
+  } else if (formula === 'H2O' || formula === 'OH2') {
+    pkaAcid = 15.7;
+    pkaConjAcid = -1.7;
+    containsProticOrWater = true;
+    isWater = true;
+  } else if (formula === 'H2O2') {
+    oxidantE0V = 1.78;
+    reductantE0V = 0.68;
+    containsProticOrWater = true;
+  } else if (formula === 'Cl3P' || formula === 'PCl3') {
+    reductantE0V = -0.28;
+    waterSensitiveHalide = true;
+  } else if (['Cl3OP', 'POCl3', 'Cl2OS', 'SOCl2', 'Cl5P', 'PCl5', 'Cl4Si', 'SiCl4'].includes(formula)) {
+    waterSensitiveHalide = true;
+  } else if (formula === 'O2') {
+    oxidantE0V = 1.23;
+    isDioxygen = true;
+  } else if (formula === 'H2') {
+    reductantE0V = 0.0;
+    isDihydrogen = true;
+  } else if (formula === 'N2') {
+    isDinitrogen = true;
+  } else if (formula === 'Br2') {
+    oxidantE0V = 1.07;
+    isAlkeneElectrophile = true;
+  } else if (formula === 'Cl2') {
+    oxidantE0V = 1.36;
+    isAlkeneElectrophile = true;
+  } else if (formula === 'I2') {
+    oxidantE0V = 0.54;
+  } else if (formula === 'CHN' || formula === 'HCN') {
+    pkaAcid = 9.2;
+    isCarbonylNucleophile = true;
+  } else if (formula === 'H3N' || formula === 'NH3') {
+    pkaConjAcid = 9.25;
+    isAcylNucleophile = true;
+    upgradeAcylNu('strong');
+    isSn2Nucleophile = true;
+    isCarbonylNucleophile = true;
+  }
+
+  // --- 2. General hydrocarbon perception (alkanes, cycloalkanes, arenes) ---
+  const onlyCH = g.atoms.length > 0 && g.atoms.every((a) => a.atomic_num === 6 || a.atomic_num === 1) && carbonCount > 0;
+  const hasUnsat = g.bonds.some((b) => b.order >= 2);
+  if (onlyCH) {
+    isFlammableHydrocarbon = true;
+    if (reductantE0V === null) reductantE0V = 0.17;
+  }
+
+  // --- 3. General bond-level perception (water-sensitive halides, alkenes, P(III)) ---
+  for (const b of g.bonds) {
+    const a1 = amap.get(b.from);
+    const a2 = amap.get(b.to);
+    if (!a1 || !a2) continue;
+    const minZ = Math.min(a1.atomic_num, a2.atomic_num);
+    const maxZ = Math.max(a1.atomic_num, a2.atomic_num);
+    if (
+      (minZ === 15 && (maxZ === 17 || maxZ === 35)) ||
+      (minZ === 16 && (maxZ === 17 || maxZ === 35)) ||
+      (minZ === 14 && (maxZ === 17 || maxZ === 35))
+    ) {
+      waterSensitiveHalide = true;
+    }
+    if (a1.atomic_num === 6 && a2.atomic_num === 6 && b.order === 2 && !isAtomAromatic(a1.id) && !isAtomAromatic(a2.id)) {
+      hasNonAromaticAlkene = true;
+    }
+    if (a1.atomic_num === 15 || a2.atomic_num === 15) {
+      const pAtom = a1.atomic_num === 15 ? a1 : a2;
+      const pNbs = adj.get(pAtom.id) ?? [];
+      const hasPO = pNbs.some((e) => e.order >= 2 && amap.get(e.to)?.atomic_num === 8);
+      if (!hasPO && pNbs.length <= 3 && reductantE0V === null) {
+        reductantE0V = -0.20;
+      }
+    }
+  }
+
+  // --- 4. General atom/functional-group & ion perception ---
+  for (const a of g.atoms) {
+    const nbs = adj.get(a.id) ?? [];
+    const heavyNbs = nbs.filter((e) => amap.get(e.to)?.atomic_num !== 1);
+    const hasH = hasHydrogenOn(a.id);
+
+    // 4a. Monatomic metal cations & zero-valent metals
+    if (heavyNbs.length === 0) {
+      if (a.formal_charge > 0) {
+        isIonicSalt = true;
+        if (a.atomic_num === 47 && a.formal_charge === 1) cations.push('Ag+');
+        else if (a.atomic_num === 56 && a.formal_charge === 2) cations.push('Ba2+');
+        else if (a.atomic_num === 82 && a.formal_charge === 2) cations.push('Pb2+');
+        else if (a.atomic_num === 20 && a.formal_charge === 2) cations.push('Ca2+');
+        else if (a.atomic_num === 29 && a.formal_charge === 2) cations.push('Cu2+');
+        else if (a.atomic_num === 26 && a.formal_charge === 3) cations.push('Fe3+');
+        else if (a.atomic_num === 26 && a.formal_charge === 2) {
+          cations.push('Fe2+');
+          reductantE0V = Math.min(reductantE0V ?? 99, 0.77);
+        } else if (a.atomic_num === 12 && a.formal_charge === 2) cations.push('Mg2+');
+        else if (a.atomic_num === 30 && a.formal_charge === 2) cations.push('Zn2+');
+      } else if (a.formal_charge === 0 && g.atoms.length === 1) {
+        // Elemental metals (Cu, Zn, Fe, Mg, Na, K, Al, Ag)
+        const metalE0: Record<number, number> = {
+          3: -3.04, 11: -2.71, 12: -2.37, 13: -1.66, 19: -2.93, 20: -2.87,
+          26: -0.44, 29: 0.34, 30: -0.76, 47: 0.80,
+        };
+        if (metalE0[a.atomic_num] !== undefined) {
+          reductantE0V = metalE0[a.atomic_num];
+        }
+      } else if (a.formal_charge < 0) {
+        isIonicSalt = true;
+        if (a.atomic_num === 1 && a.formal_charge === -1) {
+          // Hydride ion [H-]
+          isStrongHydride = true;
+          isHydrideDonor = true;
+          reductantE0V = Math.min(reductantE0V ?? 99, -2.25);
+          pkaConjAcid = Math.max(pkaConjAcid ?? -99, 35.0);
+        } else if (a.atomic_num === 17 && a.formal_charge === -1) {
+          anions.push('Cl-');
+        } else if (a.atomic_num === 35 && a.formal_charge === -1) {
+          anions.push('Br-');
+          reductantE0V = Math.min(reductantE0V ?? 99, 1.07);
+          isSn2Nucleophile = true;
+          sn2NuHalogenZ = 35;
+        } else if (a.atomic_num === 53 && a.formal_charge === -1) {
+          anions.push('I-');
+          reductantE0V = Math.min(reductantE0V ?? 99, 0.54);
+          isSn2Nucleophile = true;
+          sn2NuHalogenZ = 53;
+        } else if (a.atomic_num === 8 && a.formal_charge === -1 && hasH) {
+          // Hydroxide [OH-]
+          anions.push('OH-');
+          pkaConjAcid = Math.max(pkaConjAcid ?? -99, 15.7);
+          containsProticOrWater = true;
+          isSn2Nucleophile = true;
+        } else if (a.atomic_num === 16 && a.formal_charge === -1 && hasH) {
+          // Hydrosulfide [SH-]
+          isSn2Nucleophile = true;
+        } else if (a.atomic_num === 16 && a.formal_charge === -2) {
+          anions.push('S^2-');
+        }
+      }
+    }
+
+    // 4b. Complex hydride ions ([AlH4-], [BH4-])
+    if (a.atomic_num === 13 && a.formal_charge === -1) {
+      isStrongHydride = true;
+      isHydrideDonor = true;
+      isIonicSalt = true;
+      reductantE0V = Math.min(reductantE0V ?? 99, -2.25);
+      pkaConjAcid = Math.max(pkaConjAcid ?? -99, 35.0);
+    }
+    if (a.atomic_num === 5 && a.formal_charge === -1) {
+      isHydrideDonor = true;
+      isIonicSalt = true;
+      reductantE0V = Math.min(reductantE0V ?? 99, -1.24);
+    }
+
+    // 4c. Oxo-anions & high-valent transition metal oxidants
+    if (a.atomic_num === 25) {
+      const oNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 8);
+      if (oNbs.length >= 4) {
+        oxidantE0V = Math.max(oxidantE0V ?? -99, 1.51); // MnO4-
+        isIonicSalt = true;
+      }
+    }
+    if (a.atomic_num === 24) {
+      const oNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 8);
+      if (oNbs.length >= 3) {
+        oxidantE0V = Math.max(oxidantE0V ?? -99, 1.33); // CrO4^2- / Cr2O7^2-
+        isIonicSalt = true;
+      }
+    }
+    if (a.atomic_num === 16) {
+      const oNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 8);
+      const sNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 16);
+      const negONbs = oNbs.filter((e) => (amap.get(e.to)?.formal_charge ?? 0) < 0);
+      const ohONbs = oNbs.filter((e) => (amap.get(e.to)?.formal_charge ?? 0) === 0 && hasHydrogenOn(e.to));
+      const cNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 6);
+      if (oNbs.length === 4 && ohONbs.length >= 1) {
+        // 硫酸 H2SO4 / 硫酸氢根 HSO4-
+        pkaAcid = Math.min(pkaAcid ?? 99, ohONbs.length >= 2 ? -3.0 : 1.99);
+        containsProticOrWater = true;
+      } else if (oNbs.length === 3 && cNbs.length === 1 && ohONbs.length >= 1) {
+        // 磺酸 R-SO3H (如 TsOH/MsOH)
+        pkaAcid = Math.min(pkaAcid ?? 99, -2.5);
+        containsProticOrWater = true;
+      } else if (oNbs.length === 1 && cNbs.length === 2) {
+        // 亚砜 R2S=O / R2[S+]-[O-] (如 DMSO，氧中心强路易斯/布朗斯特碱，共轭酸 pKaH ≈ -1.5)
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, -1.5);
+      }
+      if (oNbs.length === 4 && negONbs.length >= 2) {
+        anions.push('SO4^2-');
+        isIonicSalt = true;
+      } else if (oNbs.length === 3 && sNbs.length === 1 && negONbs.length >= 1) {
+        // Thiosulfate S2O3^2-
+        reductantE0V = Math.min(reductantE0V ?? 99, 0.08);
+        isIonicSalt = true;
+      } else if (oNbs.length === 3 && sNbs.length === 0 && negONbs.length >= 1) {
+        // Sulfite SO3^2- / HSO3-
+        reductantE0V = Math.min(reductantE0V ?? 99, -0.09);
+        isIonicSalt = true;
+      }
+    }
+
+    // 4d. Anionic organic nucleophiles (CN-, RO-, RS-, N3-)
+    if (a.atomic_num === 6 && a.formal_charge === -1 && nbs.some((e) => e.order === 3 && amap.get(e.to)?.atomic_num === 7)) {
+      isSn2Nucleophile = true;
+      isCarbonylNucleophile = true;
+      isIonicSalt = true;
+    }
+    if (a.atomic_num === 8 && a.formal_charge === -1 && heavyNbs.length === 1 && amap.get(heavyNbs[0].to)?.atomic_num === 6) {
+      const cAtom = amap.get(heavyNbs[0].to)!;
+      const cHasDoubleO = (adj.get(cAtom.id) ?? []).some((e) => e.order >= 2 && amap.get(e.to)?.atomic_num === 8);
+      if (!cHasDoubleO) {
+        // Alkoxide RO-
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 16.0);
+        isSn2Nucleophile = true;
+        isIonicSalt = true;
+      }
+    }
+    if (a.atomic_num === 16 && a.formal_charge === -1 && heavyNbs.length === 1 && amap.get(heavyNbs[0].to)?.atomic_num === 6) {
+      // Thiolate RS-
+      isSn2Nucleophile = true;
+      isIonicSalt = true;
+    }
+    if (a.atomic_num === 7 && a.formal_charge === -1 && nbs.some((e) => amap.get(e.to)?.atomic_num === 7)) {
+      // Azide N3-
+      isSn2Nucleophile = true;
+      isIonicSalt = true;
+    }
+
+    // 4e. Carbonyl, acyl halide, anhydride, carbonate/bicarbonate, and SN2 alkyl halide perception
+    if (a.atomic_num === 6) {
+      const doubleO = nbs.find((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 8);
+      if (doubleO) {
+        const otherHeavy = heavyNbs.filter((e) => e.to !== doubleO.to);
+        const oSingleNbs = otherHeavy.filter((e) => e.order === 1 && amap.get(e.to)?.atomic_num === 8);
+        const negO = oSingleNbs.filter((e) => (amap.get(e.to)?.formal_charge ?? 0) < 0);
+        const ohNb = oSingleNbs.filter((e) => (amap.get(e.to)?.formal_charge ?? 0) === 0 && hasHydrogenOn(e.to));
+
+        if (negO.length === 2 && otherHeavy.length === 2) {
+          // Carbonate CO3^2-
+          anions.push('CO3^2-');
+          pkaConjAcid = Math.max(pkaConjAcid ?? -99, 10.3);
+          isIonicSalt = true;
+        } else if (negO.length === 1 && ohNb.length === 1 && otherHeavy.length === 2) {
+          // Bicarbonate HCO3-
+          pkaConjAcid = Math.max(pkaConjAcid ?? -99, 6.35);
+          pkaAcid = Math.min(pkaAcid ?? 99, 10.3);
+          isIonicSalt = true;
+        } else if (otherHeavy.some((e) => {
+          const z = amap.get(e.to)?.atomic_num;
+          return z === 17 || z === 35;
+        })) {
+          // Acyl chloride / bromide: R-C(=O)-Cl/Br
+          isAcylHalide = true;
+          waterSensitiveHalide = true;
+        } else if (oSingleNbs.some((e) => {
+          const oAdj = adj.get(e.to) ?? [];
+          return oAdj.some((oe) => oe.to !== a.id && amap.get(oe.to)?.atomic_num === 6 &&
+            (adj.get(oe.to) ?? []).some((ce) => ce.order === 2 && amap.get(ce.to)?.atomic_num === 8));
+        })) {
+          // Acid anhydride: R-C(=O)-O-C(=O)-R'
+          isAnhydride = true;
+        } else if (otherHeavy.every((e) => amap.get(e.to)?.atomic_num === 6)) {
+          // Pure aldehyde or ketone (carbonyl C only bonded to C and/or H)
+          hasAldehydeOrKetone = true;
+        }
+      } else if (!isAtomAromatic(a.id) && nbs.every((e) => e.order === 1)) {
+        // sp3 carbon: check SN2 alkyl halide (exactly 1 Cl/Br/I, <= 2 carbon neighbors)
+        const halNbs = heavyNbs.filter((e) => {
+          const z = amap.get(e.to)?.atomic_num;
+          return z === 17 || z === 35 || z === 53;
+        });
+        const cNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 6);
+        if (halNbs.length === 1 && cNbs.length <= 2 && heavyNbs.length === halNbs.length + cNbs.length) {
+          hasSn2AlkylHalide = true;
+          sn2LeavingHalogenZ = amap.get(halNbs[0].to)?.atomic_num ?? null;
+        }
+      }
+    }
+
+    // 4f. Oxygen functional groups (OH acids/alcohols/phenols, ethers)
+    if (a.atomic_num === 8 && a.formal_charge === 0 && hasH) {
+      containsProticOrWater = true;
+      const cNb = nbs.find((e) => amap.get(e.to)?.atomic_num === 6);
+      if (cNb) {
+        const cAtom = amap.get(cNb.to)!;
+        const cAdj = adj.get(cNb.to) ?? [];
+        const isCooh = cAdj.some((e) => e.order >= 2 && e.to !== a.id && amap.get(e.to)?.atomic_num === 8);
+        if (isCooh) {
+          // Check alpha-halogens (e.g. CF3COOH)
+          const alphaC = cAdj.find((e) => amap.get(e.to)?.atomic_num === 6);
+          const alphaHalCount = alphaC
+            ? (adj.get(alphaC.to) ?? []).filter((e) => {
+                const z = amap.get(e.to)?.atomic_num;
+                return z === 9 || z === 17;
+              }).length
+            : 0;
+          const pka = !alphaC ? 3.75 : alphaHalCount >= 2 ? 0.5 : 4.7;
+          pkaAcid = Math.min(pkaAcid ?? 99, pka);
+        } else if (isAtomAromatic(cAtom.id)) {
+          // Phenol Ar-OH (孤对电子与苯环共轭，无催化亲核性较弱)
+          pkaAcid = Math.min(pkaAcid ?? 99, 10.0);
+          isAcylNucleophile = true;
+          upgradeAcylNu('phenol_aniline');
+        } else {
+          // Alcohol R-OH
+          pkaAcid = Math.min(pkaAcid ?? 99, 15.5);
+          isAcylNucleophile = true;
+          upgradeAcylNu('alcohol');
+        }
+      }
+    }
+    if (a.atomic_num === 8 && !hasH && nbs.filter((e) => amap.get(e.to)?.atomic_num === 6).length === 2 && !hasUnsat) {
+      isEtherSolvent = true;
+      pkaConjAcid = Math.max(pkaConjAcid ?? -99, -2.5);
+    }
+
+    // 4g. Sulfur functional groups (thiols R-SH / Ar-SH)
+    if (a.atomic_num === 16 && a.formal_charge === 0 && hasH && heavyNbs.some((e) => amap.get(e.to)?.atomic_num === 6)) {
+      containsProticOrWater = true;
+      pkaAcid = Math.min(pkaAcid ?? 99, 10.0);
+      isAcylNucleophile = true;
+      upgradeAcylNu('alcohol');
+    }
+
+    // 4h. Nitrogen functional groups (amines, pyridines, amidines/DBU)
+    if (a.atomic_num === 7 && a.formal_charge === 0) {
+      const isAmide = heavyNbs.some((e) => {
+        const c = amap.get(e.to);
+        return c?.atomic_num === 6 && (adj.get(c.id) ?? []).some((ce) => ce.order === 2 && amap.get(ce.to)?.atomic_num === 8);
+      });
+      if (isAmide) {
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, -0.5);
+      }
+      if (isAtomAromatic(a.id) && !hasH && heavyNbs.length === 2) {
+        // Pyridine / DMAP-type aromatic N (亲核酰化催化剂)
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 5.2);
+        isAcylationCatalyst = true;
+      } else if (!isAtomAromatic(a.id) && !isAmide) {
+        const doubleC = nbs.find((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 6);
+        if (doubleC) {
+          // Check amidine motif N=C-N (e.g. DBU)
+          const cAdj = adj.get(doubleC.to) ?? [];
+          const hasSecondN = cAdj.some((e) => e.to !== a.id && amap.get(e.to)?.atomic_num === 7);
+          pkaConjAcid = Math.max(pkaConjAcid ?? -99, hasSecondN ? 13.5 : 7.0);
+        } else if (!nbs.some((e) => e.order >= 2)) {
+          // Aliphatic or aromatic primary/secondary/tertiary amine
+          const attachedToAromatic = heavyNbs.some((e) => isAtomAromatic(e.to));
+          pkaConjAcid = Math.max(pkaConjAcid ?? -99, attachedToAromatic ? 4.6 : 10.5);
+          if (hasH) {
+            isAcylNucleophile = true;
+            upgradeAcylNu(attachedToAromatic ? 'phenol_aniline' : 'strong');
+            // Primary amine (only 1 heavy neighbor) readily condenses with aldehydes/ketones
+            if (heavyNbs.length === 1 && !attachedToAromatic) {
+              isCarbonylNucleophile = true;
+            }
+          }
+          if (!attachedToAromatic) {
+            isSn2Nucleophile = true;
+          }
+        }
+      }
+    }
+
+    if (Math.abs(a.formal_charge) >= 1 && [3, 11, 19, 20, 47, 56, 82].includes(a.atomic_num)) {
+      isIonicSalt = true;
+    }
+  }
+
+  // --- 4i. 共轭二烯、α,β-不饱和羰基/亲双烯体、软亲核试剂与环戊二烯休克尔酸性感知 ---
+  for (const b of g.bonds) {
+    const a1 = amap.get(b.from);
+    const a2 = amap.get(b.to);
+    if (!a1 || !a2) continue;
+    // 共轭二烯：非芳香 C=C-C=C（两条不共端点的 C=C 通过一条 C-C 单键相连）
+    if (a1.atomic_num === 6 && a2.atomic_num === 6 && b.order === 1 && !isAtomAromatic(a1.id) && !isAtomAromatic(a2.id)) {
+      const a1DblC = (adj.get(a1.id) ?? []).some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 6 && !isAtomAromatic(e.to));
+      const a2DblC = (adj.get(a2.id) ?? []).some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 6 && !isAtomAromatic(e.to));
+      if (a1DblC && a2DblC) hasConjugatedDiene = true;
+      // α,β-不饱和羰基/腈（吸电子亲双烯体 / Michael 受体）：非芳香 C=C 连 C=O 或 C#N
+      const a1Ewg = (adj.get(a1.id) ?? []).some((e) => (e.order === 2 && amap.get(e.to)?.atomic_num === 8) || (e.order === 3 && amap.get(e.to)?.atomic_num === 7));
+      const a2Ewg = (adj.get(a2.id) ?? []).some((e) => (e.order === 2 && amap.get(e.to)?.atomic_num === 8) || (e.order === 3 && amap.get(e.to)?.atomic_num === 7));
+      if ((a1DblC && a2Ewg) || (a2DblC && a1Ewg)) hasEnoneDienophile = true;
+    }
+  }
+  // 环戊二烯（5元环 2 双键 + 1 CH2）：去质子化生成 6π Hückel 芳香环戊二烯负离子，酸性反常增强（pKa ≈ 16）
+  if (formula === 'C5H6' && hasConjugatedDiene) {
+    pkaAcid = Math.min(pkaAcid ?? 99, 16.0);
+  }
+  // 软共轭亲核试剂（硫醇/硫醇盐/氰化物/二级胺）偏好 1,4-Michael 前线轨道控制加成
+  if (g.atoms.some((a) => (a.atomic_num === 16 && (a.formal_charge < 0 || hasHydrogenOn(a.id))) || (a.atomic_num === 6 && a.formal_charge === -1 && (adj.get(a.id) ?? []).some((e) => e.order === 3 && amap.get(e.to)?.atomic_num === 7)))) {
+    isSoftConjugateNucleophile = true;
+  }
+
+  // --- 5. Reactive donor/acceptor sites (for Layer 1 curved-arrow proposer) ---
+  const donorSites: ReactiveSiteLocal[] = [];
+  const acceptorSites: ReactiveSiteLocal[] = [];
+  for (const a of g.atoms) {
+    const nbs = adj.get(a.id) ?? [];
+    const heavyNbsLocal = nbs.filter((e) => amap.get(e.to)?.atomic_num !== 1);
+    const bondOrderSum = nbs.reduce((s, e) => s + e.order, 0) + (a.implicit_h || 0);
+    const en = paulingEn(a.atomic_num);
+    let deltaPol = 0;
+    for (const e of nbs) {
+      const nb = amap.get(e.to);
+      if (nb) deltaPol += (paulingEn(nb.atomic_num) - en) * e.order;
+    }
+
+    // 孤对电子供体校验：高价硫/磷（如 H2SO4 中 6 价 S、磷酸中 5 价 P）无孤对电子，禁止列入孤对电子亲核中心
+    const hasLonePair =
+      (a.atomic_num === 7 && bondOrderSum <= 3) ||
+      (a.atomic_num === 8 && bondOrderSum <= 2) ||
+      (a.atomic_num === 15 && bondOrderSum <= 3) ||
+      (a.atomic_num === 16 && bondOrderSum <= 4 && heavyNbsLocal.filter((e) => amap.get(e.to)?.atomic_num === 8).length <= 1);
+
+    const isSulfoxideO =
+      a.atomic_num === 8 &&
+      heavyNbsLocal.some((e) => {
+        const sAtom = amap.get(e.to);
+        if (!sAtom || sAtom.atomic_num !== 16) return false;
+        const sNbs = (adj.get(sAtom.id) ?? []).filter((se) => amap.get(se.to)?.atomic_num !== 1);
+        return sNbs.filter((se) => amap.get(se.to)?.atomic_num === 8).length === 1;
+      });
+
+    if (a.formal_charge < 0) {
+      donorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'anionic_donor', score: 0.95, rationale: '负电荷亲核中心' });
+    } else if ([7, 8, 15, 16].includes(a.atomic_num) && a.formal_charge === 0 && hasLonePair) {
+      const score = isSulfoxideO
+        ? 0.88
+        : a.atomic_num === 15
+          ? 0.85
+          : a.atomic_num === 7
+            ? 0.82
+            : a.atomic_num === 16
+              ? 0.72
+              : 0.68;
+      donorSites.push({
+        atomId: a.id,
+        atomicNum: a.atomic_num,
+        role: 'lone_pair_donor',
+        score,
+        rationale: isSulfoxideO ? '亚砜氧孤对电子碱中心' : '孤对电子亲核中心',
+      });
+    } else if (a.atomic_num === 6 && nbs.some((e) => e.order >= 2 && amap.get(e.to)?.atomic_num === 6)) {
+      donorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'pi_donor', score: 0.60, rationale: 'π 键富电子碳中心' });
+    }
+
+    // 显式/隐式酸性氢（O-H / S-H / H-X / 酸性 N-H）纳入亲电质子转移受体位点
+    const isAcidicHeavyCarrier =
+      (a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53 || (a.atomic_num === 7 && (pkaAcid ?? 99) <= 5)) &&
+      hasHydrogenOn(a.id);
+    if (isAcidicHeavyCarrier && pkaAcid !== null && pkaAcid <= 11) {
+      const protonScore = pkaAcid <= 0 ? 0.96 : pkaAcid <= 5 ? 0.88 : 0.76;
+      const explicitHs = nbs.filter((e) => amap.get(e.to)?.atomic_num === 1);
+      if (explicitHs.length > 0) {
+        for (const eh of explicitHs) {
+          acceptorSites.push({
+            atomId: eh.to,
+            atomicNum: 1,
+            role: 'acidic_proton',
+            score: protonScore,
+            rationale: '酸性活性质子（质子转移受体）',
+          });
+        }
+      } else if (a.implicit_h > 0) {
+        acceptorSites.push({
+          atomId: a.id,
+          atomicNum: 1,
+          role: 'acidic_proton',
+          score: protonScore,
+          rationale: '酸性活性质子（质子转移受体）',
+          displayLabel: `H(酸性${a.element}#${a.id}-H)`,
+        });
+      }
+    }
+
+    // 四面体含氧酸中心硫（如 H2SO4/HSO4-，连接 4 个氧）受位阻与强酸质子优先效应屏蔽，不作为高活性重原子亲电位点
+    const isShieldedOxoacidCenter =
+      (a.atomic_num === 16 || a.atomic_num === 15) &&
+      heavyNbsLocal.filter((e) => amap.get(e.to)?.atomic_num === 8).length >= 4;
+
+    if (a.formal_charge > 0 && [6, 7, 15, 16].includes(a.atomic_num)) {
+      acceptorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'cationic_acceptor', score: 0.95, rationale: '正电荷亲电中心' });
+    } else if (!isShieldedOxoacidCenter && deltaPol > 0.65 && [6, 15, 16].includes(a.atomic_num)) {
+      acceptorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'polarized_electrophile', score: Math.min(0.92, 0.60 + deltaPol * 0.15), rationale: '高极化缺电子中心' });
+    }
+  }
+  donorSites.sort((a, b) => b.score - a.score);
+  acceptorSites.sort((a, b) => b.score - a.score);
+
+  return {
+    id: node.id,
+    title: node.title,
+    formula,
+    heavyAtoms,
+    carbonCount,
+    oxidantE0V,
+    reductantE0V,
+    pkaAcid,
+    pkaConjAcid,
+    waterSensitiveHalide,
+    containsProticOrWater,
+    isWater,
+    isStrongHydride,
+    isHydrideDonor,
+    isEtherSolvent,
+    isFlammableHydrocarbon,
+    isDioxygen,
+    isDihydrogen,
+    isDinitrogen,
+    isIonicSalt,
+    isAcylHalide,
+    isAnhydride,
+    isAcylNucleophile,
+    acylNucleophileStrength,
+    isAcylationCatalyst: isAcylationCatalyst || (pkaAcid !== null && pkaAcid <= 0),
+    hasSn2AlkylHalide,
+    sn2LeavingHalogenZ,
+    isSn2Nucleophile,
+    sn2NuHalogenZ,
+    hasNonAromaticAlkene,
+    isAlkeneElectrophile,
+    hasAldehydeOrKetone,
+    isCarbonylNucleophile,
+    cations,
+    anions,
+    huckelRings: huckel.rings,
+    hasAromaticRing,
+    hasAntiaromaticRing,
+    hasConjugatedDiene,
+    hasEnoneDienophile,
+    isSoftConjugateNucleophile,
+    fmo,
+    donorSites,
+    acceptorSites,
+  };
+}
+
+/** 由离子符号构造一个最简离子/盐图（供 Layer 0 沉淀产物用）。
+ *  只支持「单原子阴离子」(Cl-/Br-/I-/S^2-) —— 复合阴离子 (OH-/SO4^2-/CO3^2-) 需要
+ *  多原子结构，未构造时返回 null（该路径就只给文字，交给 T5 或手动）。
+ *  产物的原子/电荷都必须守恒，否则宁可不发产物。 */
+function buildIonPairGraphLocal(cation: string, anion: string, suffix: string): ChemGraph | null {
+  const Z_OF: Record<string, number> = {
+    Ag: 47, Pb: 82, Ba: 56, Ca: 20, Cu: 29, Fe: 26, Mg: 12, Zn: 30, Na: 11, K: 19, Li: 3,
+    Cl: 17, Br: 35, I: 53, O: 8, S: 16,
+  };
+  const parseSimpleIon = (label: string): { z: number; charge: number } | null => {
+    // 单原子离子：元素符号 + 可选数字 + 电荷（如 Cl-, Fe3+, S^2-）
+    const m = /^([A-Z][a-z]?)(\d*)\^?(\d*)([+-])$/.exec(label);
+    if (!m) return null;
+    const z = Z_OF[m[1]];
+    if (!z) return null;
+    const mult1 = m[2] ? Number(m[2]) : 0;
+    const mult2 = m[3] ? Number(m[3]) : 0;
+    const mag = mult1 || mult2 || 1;
+    return { z, charge: m[4] === '+' ? mag : -mag };
+  };
+  // 复合阴离子（OH-/SO4^2-/CO3^2-）不支持
+  if (anion.includes('^') && !/^[A-Z][a-z]?\^?\d?[+-]$/.test(anion)) return null;
+  if (anion === 'OH-') return null;
+  const c = parseSimpleIon(cation);
+  const a = parseSimpleIon(anion);
+  if (!c || !a) return null;
+  // 只处理「单原子阴离子」：anion 必须是单个元素符号（+电荷）
+  const anionElement = anion.split(/[\^0-9+-]/)[0];
+  if (anionElement.length > 2) return null;
+
+  const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
+  const g = gcd(Math.abs(c.charge), Math.abs(a.charge));
+  const nCat = Math.abs(a.charge) / g;
+  const nAn = Math.abs(c.charge) / g;
+
+  const atoms: ChemGraph['atoms'] = [];
+  let id = 1;
+  for (let i = 0; i < nCat; i++) {
+    atoms.push({
+      id: id++, atomic_num: c.z, formal_charge: c.charge, lone_pairs: 0,
+      radical_electrons: 0, implicit_h: 0, pos_2d: [i * 90, 0], pos_3d: null,
+    });
+  }
+  for (let i = 0; i < nAn; i++) {
+    atoms.push({
+      id: id++, atomic_num: a.z, formal_charge: a.charge, lone_pairs: 0,
+      radical_electrons: 0, implicit_h: 0, pos_2d: [i * 90 + 120, 60], pos_3d: null,
+    });
+  }
+  const raw: ChemGraph = {
+    id: `l0-ppt-${suffix}`, revision: 1, atoms, bonds: [],
+    overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null,
+      fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+  };
+  return analyzeGraphLocal(raw, false).graph;
+}
+
+/**
+ * 一阶段（Layer 0）质子转移产物构造器：把酸性位点上的一个质子（显式 H 或隐式 H）
+ * 搬到碱性位点的孤对电子上，返回 [去质子化后的酸, 质子化后的碱] 两个新图。
+ * 只在两边的电荷与隐式氢都被正确更新时返回结果，否则返回 null（避免造出错误产物）。
+ */
+export function buildProtonTransferProductsLocal(
+  acidGraph: ChemGraph,
+  acidProtonAtomId: number,
+  baseGraph: ChemGraph,
+  baseAcceptorAtomId: number,
+  /** 是否把碱图中的旁观金属阳离子转移给共轭碱成盐（如 Na+ 与羧酸根配对） */
+  pairSpectatorCationsWithAcid = true
+): [ChemGraph, ChemGraph] | null {
+  const acid = cloneGraph(acidGraph);
+  const base = cloneGraph(baseGraph);
+
+  // --- 酸：去掉一个质子 ---
+  const acidAtom = acid.atoms.find((a) => a.id === acidProtonAtomId);
+  if (!acidAtom) return null;
+  const acidAdj = new Map<number, Array<{ to: number; order: number }>>();
+  for (const a of acid.atoms) acidAdj.set(a.id, []);
+  for (const b of acid.bonds) {
+    acidAdj.get(b.from)?.push({ to: b.to, order: b.order });
+    acidAdj.get(b.to)?.push({ to: b.from, order: b.order });
+  }
+  const explicitH = (acidAdj.get(acidAtom.id) ?? []).find(
+    (e) => acid.atoms.find((a) => a.id === e.to)?.atomic_num === 1
+  );
+  if (explicitH) {
+    // 显式 H：删掉该原子与键
+    acid.bonds = acid.bonds.filter((b) => b.from !== explicitH.to && b.to !== explicitH.to);
+    acid.atoms = acid.atoms.filter((a) => a.id !== explicitH.to);
+    acidAtom.formal_charge = (acidAtom.formal_charge ?? 0) - 1;
+  } else if ((acidAtom.implicit_h ?? 0) > 0) {
+    acidAtom.implicit_h = (acidAtom.implicit_h ?? 0) - 1;
+    acidAtom.formal_charge = (acidAtom.formal_charge ?? 0) - 1;
+  } else {
+    // 既没有显式 H 也没有隐式 H：不能安全去质子化
+    return null;
+  }
+
+  // --- 碱：接受一个质子 ---
+  const baseAtom = base.atoms.find((a) => a.id === baseAcceptorAtomId);
+  if (!baseAtom) return null;
+  baseAtom.implicit_h = (baseAtom.implicit_h ?? 0) + 1;
+  baseAtom.formal_charge = (baseAtom.formal_charge ?? 0) + 1;
+
+  // 重新感知价层（不重新计算隐式氢，保留我们刚设的值）
+  const acidFinal = analyzeGraphLocal(acid, false).graph;
+  const baseFinal = analyzeGraphLocal(base, false).graph;
+  // 校验电荷守恒（总电荷必须守恒）
+  const sumCharge = (g: ChemGraph) => g.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
+  const before = sumCharge(acidGraph) + sumCharge(baseGraph);
+  const after = sumCharge(acidFinal) + sumCharge(baseFinal);
+  if (before !== after) return null;
+
+  // 旁观金属阳离子（如 Na+/K+/Li+）应当与共轭碱配对成盐，
+  // 而不是留在中性化后的碱那一侧（否则会得到 "H2O + Na+" 这种畸变片段）。
+  if (pairSpectatorCationsWithAcid && (acidAtom.formal_charge ?? 0) < 0) {
+    const isAlkaliOrAlkaline = (z: number) => [3, 4, 11, 12, 19, 20, 37, 38, 55, 56].includes(z);
+    const freeCations = baseFinal.atoms.filter((a) => isAlkaliOrAlkaline(a.atomic_num) && (a.formal_charge ?? 0) > 0);
+    if (freeCations.length > 0) {
+      const moved = baseFinal.atoms.filter((a) => freeCations.includes(a));
+      baseFinal.atoms = baseFinal.atoms.filter((a) => !freeCations.includes(a));
+      // 补回坐标避免重叠：给酸图里新加的阳离子一个偏移位
+      const maxX = acidFinal.atoms.reduce((m, a) => Math.max(m, a.pos_2d?.[0] ?? 0), 0);
+      moved.forEach((a, i) => {
+        a.pos_2d = [maxX + 60 + i * 30, 20];
+        acidFinal.atoms.push(a);
+      });
+      // 保留电荷守恒（只是搬运，不变电荷）
+    }
+  }
+  return [acidFinal, baseFinal];
+}
+
+/** 根据当前画布选中物种自动推荐最佳溶剂（用于下拉框 ★ 推荐 高亮与一键切换） */
+export function recommendOptimalSolvent(nodes: CanvasNode[]): SolventRecommendation {
+  if (nodes.length === 0) {
+    return {
+      solvent: 'neat',
+      label: '无溶剂',
+      reason: '未选中反应物，默认无溶剂体系',
+      avoidSolvents: [],
+    };
+  }
+  const profiles = nodes.map(profileSpeciesLocal);
+  const hasHydride = profiles.some((p) => p.isStrongHydride);
+  const hasHalide = profiles.some((p) => p.waterSensitiveHalide);
+  const hasStrongOxidant = profiles.some((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
+  const hasHalogen = profiles.some((p) => p.formula === 'Br2' || p.formula === 'Cl2');
+  const hasAlkane = profiles.some((p) => p.isFlammableHydrocarbon);
+  const hasIonicSalt = profiles.some((p) => p.isIonicSalt);
+
+  if (hasHydride) {
+    return {
+      solvent: 'anhydrous_thf',
+      label: '无水 THF',
+      reason: '强氢负离子/金属有机试剂需在无水非质子醚类溶剂中稳定存在',
+      avoidSolvents: ['water', 'protic_alcohol'],
+    };
+  }
+  if (hasStrongOxidant && !hasHalide) {
+    return {
+      solvent: 'dcm',
+      label: '二氯甲烷 DCM',
+      reason: '强氧化性体系需耐氧化惰性溶剂，严禁使用 THF/乙醚等易氧化醚类',
+      avoidSolvents: ['anhydrous_thf', 'protic_alcohol'],
+    };
+  }
+  if (hasHalide) {
+    return {
+      solvent: 'dcm',
+      label: '二氯甲烷 DCM',
+      reason: 'PCl₃/SOCl₂/酰氯等水敏卤化物需无水惰性氯代溶剂（或 CCl₄/甲苯），避免水相水解',
+      avoidSolvents: ['water', 'protic_alcohol'],
+    };
+  }
+  if (hasHalogen && hasAlkane) {
+    return {
+      solvent: 'ccl4',
+      label: '四氯化碳 CCl₄',
+      reason: '卤素与烃类自由基/加成反应经典非极性惰性溶剂',
+      avoidSolvents: ['water', 'anhydrous_thf'],
+    };
+  }
+  if (hasIonicSalt) {
+    return {
+      solvent: 'water',
+      label: '水 H₂O',
+      reason: '无机离子盐/沉淀或酸碱中和在水相中电离充分',
+      avoidSolvents: ['ccl4', 'toluene'],
+    };
+  }
+  return {
+    solvent: 'neat',
+    label: '无溶剂',
+    reason: '当前体系无强制溶剂依赖，默认按无溶剂（neat）推演，可按需切换',
+    avoidSolvents: [],
+  };
+}
+
+/** 3 轮 Weisfeiler-Lehman 拓扑对称等价类（自动合并对称等价原子，如乙酸酐 C#2/C#5） */
+function computeAtomSymmetryClasses(g: ChemGraph): Map<number, string> {
+  const adj = new Map<number, Array<{ to: number; order: number; arom: boolean }>>();
+  for (const a of g.atoms) adj.set(a.id, []);
+  for (const b of g.bonds) {
+    adj.get(b.from)?.push({ to: b.to, order: b.order, arom: Boolean(b.is_aromatic) });
+    adj.get(b.to)?.push({ to: b.from, order: b.order, arom: Boolean(b.is_aromatic) });
+  }
+  let labels = new Map<number, string>();
+  for (const a of g.atoms) {
+    const deg = (adj.get(a.id) ?? []).length;
+    labels.set(a.id, `${a.atomic_num}:${a.formal_charge}:${a.implicit_h}:${deg}:${a.is_aromatic ? 1 : 0}`);
+  }
+  for (let round = 0; round < 3; round++) {
+    const next = new Map<number, string>();
+    for (const a of g.atoms) {
+      const nbSig = (adj.get(a.id) ?? [])
+        .map((e) => `${e.arom ? 'a' : e.order}:${labels.get(e.to) ?? ''}`)
+        .sort()
+        .join(',');
+      next.set(a.id, `${labels.get(a.id)}|[${nbSig}]`);
+    }
+    labels = next;
+  }
+  return labels;
+}
+
+function atomSymLabel(g: ChemGraph, atomId: number): string {
+  const a = g.atoms.find((x) => x.id === atomId);
+  return a ? `${a.element}#${atomId}` : `#${atomId}`;
+}
+
+/** Layer 1: 守恒型 Top-K 弯箭头建议器（对称等价原子合并 + 元素符号前缀） */
+export function proposeCurvedArrowsLocal(nodes: CanvasNode[], topK = 3): CurvedArrowSuggestionLocal[] {
+  const profiles = nodes.map(profileSpeciesLocal);
+  const symMaps = nodes.map((n) => computeAtomSymmetryClasses(n.graph));
+
+  interface MergedArrowBucket {
+    fromTitle: string;
+    toTitle: string;
+    fromAtomIds: number[];
+    toAtomIds: number[];
+    fromGraph: ChemGraph;
+    toGraph: ChemGraph;
+    toDisplayLabels: string[];
+    fromRationale: string;
+    toRationale: string;
+    arrowKind: CurvedArrowSuggestionLocal['arrowKind'];
+    score: number;
+    fmoTag: string;
+  }
+  const buckets = new Map<string, MergedArrowBucket>();
+
+  for (let i = 0; i < profiles.length; i++) {
+    for (let j = 0; j < profiles.length; j++) {
+      if (i === j) continue;
+      for (const d of profiles[i].donorSites.slice(0, 4)) {
+        for (const a of profiles[j].acceptorSites.slice(0, 4)) {
+          const fmoD = profiles[i].fmo;
+          const fmoA = profiles[j].fmo;
+          const homoC2 = fmoD?.homoCoeffsSq[d.atomId] ?? 0;
+          const lumoC2 = fmoA?.lumoCoeffsSq[a.atomId] ?? 0;
+          let fmoBonus = 0;
+          let fmoTag = '';
+          if (fmoD && fmoA && homoC2 > 0.05 && lumoC2 > 0.05) {
+            const gap = Math.max(0.35, Math.abs(fmoD.homoEnergyBeta - fmoA.lumoEnergyBeta));
+            fmoBonus = Math.min(0.18, (homoC2 * lumoC2) / gap * 0.45);
+            fmoTag = ` [FMO: HOMO c²=${homoC2.toFixed(2)} → LUMO c²=${lumoC2.toFixed(2)}]`;
+          }
+          const isAromPiToAcyl =
+            d.role === 'pi_donor' &&
+            profiles[i].hasAromaticRing &&
+            (profiles[j].isAnhydride || profiles[j].isAcylHalide || profiles[j].hasAldehydeOrKetone);
+          const piPenalty = isAromPiToAcyl ? 0.22 : 0;
+          const isProtonTransfer = a.role === 'acidic_proton' && (d.role === 'lone_pair_donor' || d.role === 'anionic_donor');
+          const protonBonus = isProtonTransfer && (profiles[j].pkaAcid ?? 99) <= 0 ? 0.08 : 0;
+          const score = Math.max(
+            0.1,
+            Math.min(0.99, Math.round((d.score * 0.50 + a.score * 0.45 + fmoBonus + protonBonus - piPenalty) * 1000) / 1000)
+          );
+          const arrowKind: CurvedArrowSuggestionLocal['arrowKind'] = isProtonTransfer
+            ? 'proton_transfer'
+            : d.role === 'pi_donor'
+              ? 'pi_attack'
+              : 'lone_pair_attack';
+          const dSym = symMaps[i].get(d.atomId) ?? String(d.atomId);
+          const aSym = `${a.role}:${symMaps[j].get(a.atomId) ?? String(a.atomId)}`;
+          const key = `${i}|${dSym}|${j}|${aSym}|${arrowKind}`;
+          const existing = buckets.get(key);
+          if (existing) {
+            if (!existing.fromAtomIds.includes(d.atomId)) existing.fromAtomIds.push(d.atomId);
+            if (!existing.toAtomIds.includes(a.atomId)) {
+              existing.toAtomIds.push(a.atomId);
+              if (a.displayLabel && !existing.toDisplayLabels.includes(a.displayLabel)) {
+                existing.toDisplayLabels.push(a.displayLabel);
+              }
+            }
+            if (score > existing.score) {
+              existing.score = score;
+              existing.fmoTag = fmoTag;
+            }
+          } else {
+            buckets.set(key, {
+              fromTitle: profiles[i].title,
+              toTitle: profiles[j].title,
+              fromAtomIds: [d.atomId],
+              toAtomIds: [a.atomId],
+              fromGraph: nodes[i].graph,
+              toGraph: nodes[j].graph,
+              toDisplayLabels: a.displayLabel ? [a.displayLabel] : [],
+              fromRationale: d.rationale,
+              toRationale: a.rationale,
+              arrowKind,
+              score,
+              fmoTag,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  const out: CurvedArrowSuggestionLocal[] = [...buckets.values()].map((b) => {
+    b.fromAtomIds.sort((x, y) => x - y);
+    b.toAtomIds.sort((x, y) => x - y);
+    const fromLabel = b.fromAtomIds.map((id) => atomSymLabel(b.fromGraph, id)).join('/');
+    const toLabel = b.toDisplayLabels.length > 0
+      ? b.toDisplayLabels.join('/')
+      : b.toAtomIds.map((id) => atomSymLabel(b.toGraph, id)).join('/');
+    return {
+      fromTitle: b.fromTitle,
+      fromAtomId: b.fromAtomIds[0],
+      toTitle: b.toTitle,
+      toAtomId: b.toAtomIds[0],
+      arrowKind: b.arrowKind,
+      score: b.score,
+      atomConserved: true,
+      rationale: `${b.fromTitle} ${fromLabel} (${b.fromRationale}) → ${b.toTitle} ${toLabel} (${b.toRationale})${b.fmoTag}`,
+    };
+  });
+  out.sort((a, b) => b.score - a.score);
+  return out.slice(0, Math.max(1, topK));
+}
+
+/** Layer 0–2 混合体系物性漏斗总入口 */
+export function evaluateMixtureReactivityLocal(
+  nodes: CanvasNode[],
+  solvent: SandboxSolvent,
+  tempK = 298.15,
+  catalyst = ''
+): MixtureReactivityLocalReport {
+  const profiles = nodes.map(profileSpeciesLocal);
+  const pathways: PropertyPathwayLocal[] = [];
+  const warnings: string[] = [];
+  const recommendedSolvent = recommendOptimalSolvent(nodes);
+
+  const solventIsProtic = solvent === 'water' || solvent === 'protic_alcohol';
+  const solventIsEther = solvent === 'anhydrous_thf';
+  const protics = profiles.filter((p) => p.containsProticOrWater);
+
+  // 1) Water-sensitive inorganic halide hydrolysis & acyl halide hydrolysis with H2O
+  const inorganicHalides = profiles.filter((p) => p.waterSensitiveHalide && !p.isAcylHalide);
+  const acylHalides = profiles.filter((p) => p.isAcylHalide);
+  const hasWaterReactant = profiles.some((p) => p.isWater);
+  if (inorganicHalides.length > 0 && (protics.length > 0 || solventIsProtic)) {
+    const hasStrongBase = profiles.some((p) => p.anions.includes('OH-') || (p.pkaConjAcid ?? 0) >= 14);
+    const hasIonicBase = profiles.some((p) => p.isIonicSalt && (p.anions.includes('OH-') || (p.pkaConjAcid ?? 0) >= 14));
+    const isNonpolarAprotic = solvent === 'dcm' || solvent === 'toluene' || solvent === 'ccl4';
+    const isHeterogeneous = hasIonicBase && isNonpolarAprotic;
+    const isPocl3Only = inorganicHalides.every((p) => p.formula === 'Cl3OP' || p.formula === 'POCl3');
+    const dg = -210;
+    let kin = estimateKineticBarrierBep('hydrolysis_halide', dg, tempK);
+    if (isHeterogeneous) {
+      kin = {
+        ...kin,
+        deltaGDaggerKjMol: 78.0,
+        halfLifeLabel: '非均相传质受限（固-液界面缓慢反应）',
+        kineticVerdict: 'room_temp_feasible',
+      };
+    } else if (isPocl3Only) {
+      kin = {
+        ...kin,
+        deltaGDaggerKjMol: 52.0,
+        halfLifeLabel: '分钟级（初期分层较慢，放热后自催化加速）',
+        kineticVerdict: 'room_temp_feasible',
+      };
+    }
+    const hydDesc = isHeterogeneous
+      ? `离子型强碱在非极性非质子溶剂（${solvent.toUpperCase()}）中几乎不溶，与水敏卤化物仅在固-液界面发生较慢的非均相碱性水解（传质受限，非瞬时均相反应）；产物为含氧酸盐与金属卤化物（如 Li₃PO₄ + LiCl + H₂O），足量强碱中和下不逸出 HCl 酸雾。`
+      : hasStrongBase
+        ? `水敏无机卤化物遇强碱/氢氧化物发生碱性水解（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}），放热生成含氧酸盐与金属卤化物（如 LiCl/NaCl），足量碱中和下不逸出 HCl 酸雾。`
+        : `水敏无机卤化物遇含水/质子体系发生水解（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}），放热并析出 HCl/HBr 酸雾。`;
+    pathways.push({
+      title: isHeterogeneous
+        ? `水敏卤化物非均相碱性水解（${inorganicHalides.map((p) => p.formula).join(' / ')}）`
+        : `水敏卤化物${isPocl3Only ? '' : '剧烈'}${hasStrongBase ? '碱性水解' : '水解/醇解'}（${inorganicHalides.map((p) => p.formula).join(' / ')}）`,
+      reactionClass: 'hydrolysis_halide',
+      severity: isHeterogeneous ? 'warning' : 'danger',
+      confidenceTier: 'high',
+      summary: hydDesc,
+      deltaGKjMol: dg,
+      kinetics: kin,
+    });
+  } else if (acylHalides.length > 0 && (hasWaterReactant || solvent === 'water')) {
+    const dg = -115;
+    const kin = estimateKineticBarrierBep('hydrolysis_halide', dg, tempK);
+    pathways.push({
+      title: `酰卤水解（${acylHalides.map((p) => p.title).join(' / ')} + H₂O）`,
+      reactionClass: 'hydrolysis_halide',
+      severity: 'warning',
+      confidenceTier: 'high',
+      summary: `酰卤遇水迅速发生水解生成羧酸与 HX（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+      deltaGKjMol: dg,
+      kinetics: kin,
+    });
+  }
+
+  // 2) Strong hydride protic quench (LiAlH4 / NaH + H2O / ROH)
+  const strongHydrides = profiles.filter((p) => p.isStrongHydride);
+  if (strongHydrides.length > 0 && (protics.length > 0 || solventIsProtic)) {
+    const dg = -185;
+    const kin = estimateKineticBarrierBep('hydride_quench', dg, tempK);
+    pathways.push({
+      title: `强氢负离子剧烈淬灭析氢（${strongHydrides.map((p) => p.title).join(' / ')}）`,
+      reactionClass: 'hydride_quench',
+      severity: 'danger',
+      confidenceTier: 'high',
+      summary: `强氢负离子遇水/质子溶剂立即发生剧烈质子淬灭并大量析出 H₂ 气体（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+      deltaGKjMol: dg,
+      kinetics: kin,
+    });
+  }
+
+  // 3) Kinetically blocked uncatalyzed gas/hydrocarbon reactions at 298 K
+  const hasH2 = profiles.some((p) => p.isDihydrogen);
+  const hasN2 = profiles.some((p) => p.isDinitrogen);
+  const hasAlkene = profiles.some((p) => p.hasNonAromaticAlkene);
+  if (hasN2 && hasH2) {
+    const dg = -33;
+    const kin = estimateKineticBarrierBep('kinetically_blocked_gas', dg, tempK);
+    pathways.push({
+      title: '热力学有利但常温动力学阻滞（N₂ + H₂ 合成氨）',
+      reactionClass: 'kinetically_blocked_gas',
+      severity: 'info',
+      confidenceTier: 'high',
+      summary: `N≡N 三键键能高达 945 kJ/mol，常温无铁催化剂时活化能垒极高（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}），不会自发反应。`,
+      deltaGKjMol: dg,
+      kinetics: kin,
+    });
+  }
+  if (hasAlkene && hasH2) {
+    const dg = -101;
+    const kin = estimateKineticBarrierBep('kinetically_blocked_gas', dg, tempK);
+    pathways.push({
+      title: '热力学有利但常温动力学阻滞（烯烃 + H₂ 无催化氢化）',
+      reactionClass: 'kinetically_blocked_gas',
+      severity: 'info',
+      confidenceTier: 'high',
+      summary: `烯烃与 H₂ 协同加成受轨道对称性禁阻，无 Pd/Pt/Ni 等过渡金属催化剂时能垒极高（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}），常温不自发反应。`,
+      deltaGKjMol: dg,
+      kinetics: kin,
+    });
+  }
+
+  // 4) Redox (ΔE° > 0.15 V)
+  for (const ox of profiles) {
+    if (ox.oxidantE0V === null) continue;
+    for (const red of profiles) {
+      if (ox.id === red.id || red.reductantE0V === null) continue;
+      // Hydrocarbons (alkanes/arenes/alkenes) are kinetically inert to fast inorganic redox at 298 K
+      // without UV/spark/Lewis acid; they only enter the O2 combustion kinetically-blocked branch below.
+      if (red.isFlammableHydrocarbon && !ox.isDioxygen) continue;
+      const dE = ox.oxidantE0V - red.reductantE0V;
+      if (dE <= 0.15) continue;
+      if (ox.isDioxygen && (red.isFlammableHydrocarbon || red.isDihydrogen)) {
+        const dg = red.isDihydrogen ? -237 : -818;
+        const kin = estimateKineticBarrierBep('combustion_alkane', dg, tempK);
+        pathways.push({
+          title: `热力学有利但常温动力学阻滞（${red.title} + ${ox.title}）`,
+          reactionClass: 'combustion_alkane',
+          severity: 'info',
+          confidenceTier: 'high',
+          summary: `虽然氧化燃烧热力学极有利（ΔG ≈ ${dg} kJ/mol），但常温无火花/催化剂时活化能垒极高（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}），不会自发反应。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+        });
+      } else {
+        const dg = Math.round(-2 * 96.485 * dE * 10) / 10;
+        const kin = estimateKineticBarrierBep('inorganic_redox_fast', dg, tempK);
+        pathways.push({
+          title: `自发氧化还原（${ox.title} 氧化 ${red.title}，ΔE° ≈ +${dE.toFixed(2)} V）`,
+          reactionClass: 'inorganic_redox_fast',
+          severity: 'danger',
+          confidenceTier: 'high',
+          summary: `标准电势差 ΔE° = +${dE.toFixed(2)} V（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}），氧化还原将优先发生。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+        });
+      }
+    }
+  }
+
+  // 5) Inorganic ionic precipitation (double displacement, distinct reactants)
+  if (solvent === 'water' || solvent === 'neat') {
+    for (let i = 0; i < profiles.length; i++) {
+      for (let j = 0; j < profiles.length; j++) {
+        if (i === j) continue;
+        for (const cat of profiles[i].cations) {
+          const table = INSOLUBLE_ION_PAIRS[cat];
+          if (!table) continue;
+          for (const an of profiles[j].anions) {
+            const ppt = table[an];
+            if (!ppt) continue;
+            const dg = -48;
+            const kin = estimateKineticBarrierBep('ionic_precipitation', dg, tempK);
+            // 构造难溶盐的离子图（AgCl / PbI2 等）；构造不成时该路径只给文字
+            const pptGraph = buildIonPairGraphLocal(cat, an, `${cat}-${an}`);
+            const pptProducts: PathwayProductSpec[] | undefined = pptGraph
+              ? [{ graph: pptGraph, title: `${ppt}`, coeff: 1, notes: '难溶离子化合物沉淀' }]
+              : undefined;
+            pathways.push({
+              title: `离子复分解沉淀（${cat} + ${an} → ${ppt}）`,
+              reactionClass: 'ionic_precipitation',
+              severity: 'info',
+              confidenceTier: 'high',
+              summary: `${profiles[i].title} 提供 ${cat} 与 ${profiles[j].title} 提供的 ${an} 结合生成难溶物 ${ppt}（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+              deltaGKjMol: dg,
+              kinetics: kin,
+              ...(pptProducts ? { products: pptProducts } : {}),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 6) Nucleophilic acyl substitution: 亲核体强度 × 亲电体活性 × 催化剂能垒矩阵
+  const hasAcylCatalystInText = /dmap|pyrid|吡啶|h2so4|硫酸|tsoh|hcl|alcl3|bf3|酸催化|碱催化|et3n|三乙胺/i.test(catalyst || '');
+  const hasAcylCatalystNode = profiles.some((p) => p.isAcylationCatalyst);
+  const hasAcylationCatalyst = hasAcylCatalystInText || hasAcylCatalystNode;
+  for (const elec of profiles) {
+    if (!elec.isAcylHalide && !elec.isAnhydride) continue;
+    for (const nu of profiles) {
+      if (elec.id === nu.id || !nu.isAcylNucleophile) continue;
+      const strength = nu.acylNucleophileStrength ?? 'alcohol';
+      const dg = elec.isAcylHalide
+        ? (strength === 'strong' ? -82 : -64)
+        : (strength === 'strong' ? -56 : strength === 'phenol_aniline' ? -38 : -44);
+      let baseBarrier = 65;
+      if (elec.isAcylHalide) {
+        baseBarrier = strength === 'strong' ? 30 : strength === 'alcohol' ? 52 : 72;
+      } else {
+        baseBarrier = strength === 'strong' ? 38 : strength === 'alcohol' ? 92 : 102;
+      }
+      const barrier = hasAcylationCatalyst ? Math.max(28, baseBarrier - 38) : baseBarrier;
+      const kin = buildKineticFromBarrier('acyl_substitution', dg, barrier, tempK);
+      const slowHint =
+        !hasAcylationCatalyst && barrier >= 90 && tempK < 340
+          ? `；当前 ${Math.round(tempK)} K 无催化剂条件下反应缓慢，建议加入 DMAP/吡啶或强酸催化并适当加热`
+          : hasAcylationCatalyst
+            ? '（已检测到酰化催化剂，活化能垒显著降低）'
+            : '';
+      pathways.push({
+        title: `亲核酰基取代（${elec.title} + ${nu.title}）`,
+        reactionClass: 'acyl_substitution',
+        severity: 'info',
+        confidenceTier: 'high',
+        summary: `${nu.title} 进攻 ${elec.title} 的高极化酰基碳，经四面体中间体消除离去基团生成酯/酰胺/硫酯（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）${slowHint}。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+      });
+    }
+  }
+
+  // 7) Alkene electrophilic addition (C=C + Br2/Cl2/HCl/HBr/HI)
+  for (const alk of profiles) {
+    if (!alk.hasNonAromaticAlkene) continue;
+    for (const elec of profiles) {
+      if (alk.id === elec.id || !elec.isAlkeneElectrophile) continue;
+      const dg = -95;
+      const kin = estimateKineticBarrierBep('alkene_electrophilic_addition', dg, tempK);
+      pathways.push({
+        title: `烯烃亲电加成（${alk.title} + ${elec.title}）`,
+        reactionClass: 'alkene_electrophilic_addition',
+        severity: 'info',
+        confidenceTier: 'high',
+        summary: `${alk.title} 的 π 键进攻亲电试剂 ${elec.title}，按马氏规则/反式加成生成卤代烷（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+      });
+    }
+  }
+
+  // 8) Carbonyl nucleophilic reduction & addition (aldehyde/ketone + BH4-/AlH4-/HCN/RNH2)
+  for (const carb of profiles) {
+    if (!carb.hasAldehydeOrKetone) continue;
+    for (const nu of profiles) {
+      if (carb.id === nu.id) continue;
+      if (nu.isHydrideDonor) {
+        const dg = -110;
+        const kin = estimateKineticBarrierBep('carbonyl_reduction', dg, tempK);
+        pathways.push({
+          title: `羰基氢负离子还原（${carb.title} + ${nu.title}）`,
+          reactionClass: 'carbonyl_reduction',
+          severity: 'info',
+          confidenceTier: 'high',
+          summary: `${nu.title} 向 ${carb.title} 的羰基碳转移氢负离子，还原为相应醇类（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+        });
+      } else if (nu.isCarbonylNucleophile) {
+        const dg = -35;
+        const kin = estimateKineticBarrierBep('carbonyl_addition', dg, tempK);
+        pathways.push({
+          title: `羰基亲核加成/缩合（${carb.title} + ${nu.title}）`,
+          reactionClass: 'carbonyl_addition',
+          severity: 'info',
+          confidenceTier: 'high',
+          summary: `${nu.title} 亲核进攻 ${carb.title} 羰基碳，生成氰醇或亚胺加成产物（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+        });
+      }
+    }
+  }
+
+  // 9) SN2 nucleophilic substitution (primary/secondary sp3 C-X + strong nucleophile)
+  for (const sub of profiles) {
+    if (!sub.hasSn2AlkylHalide) continue;
+    for (const nu of profiles) {
+      if (sub.id === nu.id || !nu.isSn2Nucleophile) continue;
+      // Avoid degenerate halide self-exchange (e.g. R-Cl + Cl- or R-I + I-)
+      if (nu.sn2NuHalogenZ !== null && sub.sn2LeavingHalogenZ !== null && nu.sn2NuHalogenZ <= sub.sn2LeavingHalogenZ) {
+        continue;
+      }
+      const dg = -55;
+      const kin = estimateKineticBarrierBep('sn2_nucleophilic', dg, tempK);
+      pathways.push({
+        title: `SN2 双分子亲核取代（${sub.title} + ${nu.title}）`,
+        reactionClass: 'sn2_nucleophilic',
+        severity: 'info',
+        confidenceTier: 'high',
+        summary: `${nu.title} 从背面进攻 ${sub.title} 的 sp³ 卤代碳并协同离去卤素离子（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+      });
+    }
+  }
+
+  // 10) Brønsted acid-base proton transfer (ΔpKa > 2, skip if already captured as hydride quench)
+  const hasHydrideQuench = pathways.some((p) => p.reactionClass === 'hydride_quench');
+  if (!hasHydrideQuench) {
+    for (const acid of profiles) {
+      if (acid.pkaAcid === null) continue;
+      for (const base of profiles) {
+        if (acid.id === base.id || base.pkaConjAcid === null) continue;
+        // Do not emit acid-base for pure acyl substitution / carbonyl addition pairs unless ΔpKa is genuinely > 2
+        const dpka = base.pkaConjAcid - acid.pkaAcid;
+        const minDpka = acid.pkaAcid <= -2.0 ? 0.5 : 2.0;
+        if (dpka > minDpka) {
+          const dg = Math.round(-5.708 * dpka * (tempK / 298.15) * 10) / 10;
+          const kin = estimateKineticBarrierBep('acid_base', dg, tempK);
+          const isDmsoH2so4 = (base.formula === 'C2H6OS' && acid.formula === 'H2O4S');
+          const extraNote = isDmsoH2so4
+            ? '；DMSO 亚砜氧被浓硫酸快速质子化生成 [Me₂S=OH]⁺ HSO₄⁻ 盐（强烈放热）；若受热（>330 K）易进一步触发 Pummerer 重排与氧化分解（析出 SO₂ / Me₂S）'
+            : '';
+          // 用酸性位点与碱性位点构造守恒的质子转移产物图（成功则一阶段可直接落盘）
+          const acidProtonSite = acid.acceptorSites.find((s) => s.role === 'acidic_proton');
+          const baseDonorSite = base.donorSites[0]
+            ?? base.acceptorSites.find((s) => s.role === 'lone_pair_donor');
+          const acidNodeRef = nodes.find((n) => n.id === acid.id);
+          const baseNodeRef = nodes.find((n) => n.id === base.id);
+          let ptProducts: PathwayProductSpec[] | undefined;
+          if (acidProtonSite && baseDonorSite && acidNodeRef && baseNodeRef) {
+            const pt = buildProtonTransferProductsLocal(
+              acidNodeRef.graph,
+              acidProtonSite.atomId,
+              baseNodeRef.graph,
+              baseDonorSite.atomId
+            );
+            if (pt) {
+              const [acidDeProt, baseProt] = pt;
+              const acidSum = computeSummary(acidDeProt);
+              const baseSum = computeSummary(baseProt);
+              // 若共轭碱已与阳离子配对成盐（如 CH3COO-Na+），标题写成「乙酸钠」
+              const isSalt = acidDeProt.atoms.some(
+                (a) => [3, 4, 11, 12, 19, 20, 37, 38, 55, 56].includes(a.atomic_num) && (a.formal_charge ?? 0) > 0
+              );
+              const acidLabel = isSalt
+                ? `${acid.title} 的盐（${acidSum.formula}）`
+                : `${acid.title} 共轭碱（${acidSum.formula}）`;
+              const baseLabel = `${base.title} 质子化产物（${baseSum.formula}）`;
+              ptProducts = [
+                {
+                  graph: acidDeProt,
+                  title: acidLabel,
+                  coeff: 1,
+                  isByproduct: isSalt,
+                  notes: isSalt ? '质子转移后酸阴离子被金属阳离子中和成盐' : '质子转移后酸的共轭碱',
+                },
+                {
+                  graph: baseProt,
+                  title: baseLabel,
+                  coeff: 1,
+                  notes: '质子转移后碱的共轭酸',
+                },
+              ];
+            }
+          }
+          pathways.push({
+            title: `酸碱质子转移成盐（${acid.title} + ${base.title}，ΔpKa ≈ +${dpka.toFixed(1)}）`,
+            reactionClass: 'acid_base',
+            severity: isDmsoH2so4 && tempK >= 330 ? 'warning' : 'info',
+            confidenceTier: 'high',
+            summary: `ΔpKa = +${dpka.toFixed(1)}，质子转移热力学自发（ΔG ≈ ${dg} kJ/mol）且近无能垒（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）${extraNote}。`,
+            deltaGKjMol: dg,
+            kinetics: kin,
+            ...(ptProducts ? { products: ptProducts } : {}),
+          });
+          if (isDmsoH2so4 && tempK >= 330) {
+            const pKin = buildKineticFromBarrier('pummerer_decomposition', -85, 88, tempK);
+            pathways.push({
+              title: '受热副反应预警：Pummerer 重排与浓硫酸氧化分解',
+              reactionClass: 'pummerer_decomposition',
+              severity: 'danger',
+              confidenceTier: 'competing',
+              summary: `在 ${Math.round(tempK)} K 加热条件下，质子化 DMSO 易脱水发生 Pummerer 重排并被浓硫酸氧化分解，放出 SO₂、Me₂S 并伴随失控放热风险。`,
+              deltaGKjMol: -85,
+              kinetics: pKin,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 10b) Anti-Hückel (4n) antiaromatic instability detection
+  for (const sp of profiles) {
+    if (sp.hasAntiaromaticRing) {
+      const antiRing = sp.huckelRings.find((r) => r.classification === 'antiaromatic');
+      const dg = -135;
+      const kin = estimateKineticBarrierBep('antiaromatic_instability', dg, tempK);
+      const gapInfo = sp.fmo ? `，HMO HOMO-LUMO 能隙 = ${sp.fmo.homoLumoGapBeta.toFixed(2)} |β|` : '';
+      pathways.push({
+        title: `反休克尔 4n 反芳香高危不稳定（${sp.title}，${antiRing?.ruleLabel ?? '4nπ'}）`,
+        reactionClass: 'antiaromatic_instability',
+        severity: 'danger',
+        confidenceTier: 'high',
+        summary: `${sp.title} 含 ${antiRing?.ruleLabel ?? '4nπ 反芳香环'}${gapInfo}，电子高度去稳定化，常温下极易发生自二聚/开环淬灭（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol）。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+      });
+    }
+  }
+
+  // 10c) FMO-guided Diels-Alder [4+2] cycloaddition (conjugated diene + electron-deficient dienophile)
+  for (const diene of profiles) {
+    if (!diene.hasConjugatedDiene) continue;
+    for (const dienophile of profiles) {
+      if (diene.id === dienophile.id || !dienophile.hasEnoneDienophile) continue;
+      const dg = -92;
+      const kin = estimateKineticBarrierBep('diels_alder_cycloaddition', dg, tempK);
+      const fmoDetail = diene.fmo && dienophile.fmo
+        ? `（FMO: HOMO_diene=${diene.fmo.homoEnergyBeta.toFixed(2)}|β|, LUMO_dienophile=${dienophile.fmo.lumoEnergyBeta.toFixed(2)}|β|）`
+        : '';
+      pathways.push({
+        title: `Diels–Alder [4+2] 环加成（${diene.title} + ${dienophile.title}）`,
+        reactionClass: 'diels_alder_cycloaddition',
+        severity: 'info',
+        confidenceTier: 'high',
+        summary: `共轭二烯 ${diene.title} 与缺电子亲双烯体 ${dienophile.title} 前线轨道对称性允许协同 [4+2] 环加成${fmoDetail}（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+      });
+    }
+  }
+
+  // 10d) FMO-guided Michael 1,4-conjugate addition (α,β-unsaturated carbonyl + soft nucleophile)
+  for (const enone of profiles) {
+    if (!enone.hasEnoneDienophile) continue;
+    for (const nu of profiles) {
+      if (enone.id === nu.id || !nu.isSoftConjugateNucleophile) continue;
+      const dg = -64;
+      const kin = estimateKineticBarrierBep('michael_conjugate_addition', dg, tempK);
+      const lumoAtom = enone.fmo?.topLumoAtomId;
+      const lumoC2 = lumoAtom ? enone.fmo?.lumoCoeffsSq[lumoAtom] : null;
+      const fmoHint = lumoAtom && lumoC2 ? `（LUMO 最大密度位点 #${lumoAtom}, c²=${lumoC2.toFixed(2)}，轨道控制 1,4-共轭加成）` : '';
+      pathways.push({
+        title: `Michael 1,4-共轭加成（${enone.title} + ${nu.title}）`,
+        reactionClass: 'michael_conjugate_addition',
+        severity: 'info',
+        confidenceTier: 'high',
+        summary: `软亲核试剂 ${nu.title} 受前线轨道控制优先进攻 α,β-不饱和受体 ${enone.title} 的 β-碳${fmoHint}（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+      });
+    }
+  }
+
+  // 11) Solvent safety warnings
+  const hasStrongOx = profiles.some((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
+  if (hasStrongOx && (solventIsEther || profiles.some((p) => p.isEtherSolvent))) {
+    warnings.push('高危溶剂冲突：强氧化剂与醚类溶剂（THF/乙醚）共存存在剧烈氧化开环与过氧化失控风险。');
+  }
+  if (profiles.some((p) => p.isStrongHydride) && (protics.length > 0 || solventIsProtic)) {
+    warnings.push('高危淬灭冲突：强氢负离子还原剂（LiAlH₄/NaH）与水/质子试剂剧烈放热析出 H₂。');
+  }
+
+  const curvedArrowSuggestions = proposeCurvedArrowsLocal(nodes, 3);
+  const confidenceTier: MixtureReactivityLocalReport['confidenceTier'] =
+    pathways.length === 1 && warnings.length === 0
+      ? 'high'
+      : pathways.length > 0
+        ? 'competing'
+        : 'out_of_domain';
+
+  return {
+    confidenceTier,
+    profiles,
+    pathways,
+    curvedArrowSuggestions,
+    warnings,
+    recommendedSolvent,
+  };
+}
+
+/**
+ * Layer 1 副产物自动配平器：
+ * 当 ReactionT5 输出合法主产物（不含超额原子）但省略小分子副产物时，
+ * 尝试用 1–2 种常见小分子副产物（最多各 3 分子）精确配平残余原子差。
+ */
+export function autoCompleteSmallByproducts(
+  reactantGraphs: ChemGraph[],
+  candidateGraph: ChemGraph,
+  reactantCoeffs?: number[]
+): {
+  balanced: boolean;
+  byproducts: Array<{ spec: SmallByproductSpec; coeff: number }>;
+  byproductsText: string;
+  extraBondSumKj: number;
+  extraGasMoles: number;
+  unreactedReactantDetected?: boolean;
+  unreactedFormula?: string;
+} {
+  const countMap = (graphs: ChemGraph[], coeffs?: number[]) => {
+    const m = new Map<number, number>();
+    graphs.forEach((g, idx) => {
+      const c = coeffs?.[idx] ?? 1;
+      for (const a of g.atoms) {
+        m.set(a.atomic_num, (m.get(a.atomic_num) ?? 0) + c);
+        if (a.implicit_h > 0) m.set(1, (m.get(1) ?? 0) + a.implicit_h * c);
+      }
+    });
+    return m;
+  };
+
+  const rMap = countMap(reactantGraphs, reactantCoeffs);
+  const pMap = countMap([candidateGraph], [1]);
+  const diff = new Map<number, number>();
+  const allZ = new Set([...rMap.keys(), ...pMap.keys()]);
+  for (const z of allZ) {
+    const d = (rMap.get(z) ?? 0) - (pMap.get(z) ?? 0);
+    if (d < 0) {
+      return { balanced: false, byproducts: [], byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
+    }
+    if (d > 0) diff.set(z, d);
+  }
+  if (diff.size === 0) {
+    return { balanced: true, byproducts: [], byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
+  }
+
+  // 未反应底物优先匹配守卫：若剩余原子差恰好等于某一输入反应物（或其整数倍）的完整分子式，
+  // 说明候选产物仅消耗了另一组分（如苯酚异构化而乙酸酐未反应），禁止把完整未反应物拆解成碎片硬凑配平
+  if (reactantGraphs.length >= 2) {
+    const formatMapFormula = (m: Map<number, number>): string => {
+      const sym: Record<number, string> = { 6: 'C', 1: 'H', 7: 'N', 8: 'O', 15: 'P', 16: 'S', 9: 'F', 17: 'Cl', 35: 'Br', 53: 'I', 3: 'Li', 11: 'Na', 19: 'K' };
+      const order = [6, 1, 7, 8, 9, 15, 16, 17, 35, 53, 3, 11, 19];
+      const keys = [...m.keys()].sort((a, b) => (order.indexOf(a) === -1 ? 999 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 999 : order.indexOf(b)));
+      return keys.map((z) => `${sym[z] ?? `Z${z}`}${m.get(z)! > 1 ? m.get(z) : ''}`).join('');
+    };
+    for (let idx = 0; idx < reactantGraphs.length; idx++) {
+      const g = reactantGraphs[idx];
+      const heavyCnt = g.atoms.filter((a) => a.atomic_num !== 1).length;
+      if (heavyCnt < 2) continue;
+      const singleMap = countMap([g], [1]);
+      if (singleMap.size !== diff.size) continue;
+      const maxK = Math.max(1, Math.round(reactantCoeffs?.[idx] ?? 1));
+      for (let k = 1; k <= maxK; k++) {
+        let exact = true;
+        for (const [z, cnt] of singleMap.entries()) {
+          if (diff.get(z) !== cnt * k) {
+            exact = false;
+            break;
+          }
+        }
+        if (exact) {
+          return {
+            balanced: false,
+            byproducts: [],
+            byproductsText: '',
+            extraBondSumKj: 0,
+            extraGasMoles: 0,
+            unreactedReactantDetected: true,
+            unreactedFormula: formatMapFormula(diff),
+          };
+        }
+      }
+    }
+  }
+
+  // 动态离去基团基库：从反应物图拓扑自动提取酯/酸酐/磺酸酯切分产生的有机离去基团（如 R'OH、R'COOH）
+  const dynamicBasis: SmallByproductSpec[] = [];
+  const collectSubtreeAtoms = (g: ChemGraph, startId: number, blockedId: number): Record<number, number> | null => {
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    const adj = new Map<number, number[]>();
+    for (const a of g.atoms) adj.set(a.id, []);
+    for (const b of g.bonds) {
+      adj.get(b.from)?.push(b.to);
+      adj.get(b.to)?.push(b.from);
+    }
+    const visited = new Set<number>([blockedId]);
+    const queue = [startId];
+    const counts: Record<number, number> = {};
+    let heavy = 0;
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (visited.has(cur)) continue;
+      visited.add(cur);
+      const atom = amap.get(cur);
+      if (!atom) continue;
+      if (atom.atomic_num !== 1) heavy++;
+      counts[atom.atomic_num] = (counts[atom.atomic_num] ?? 0) + 1;
+      if (atom.implicit_h > 0) counts[1] = (counts[1] ?? 0) + atom.implicit_h;
+      for (const nb of adj.get(cur) ?? []) {
+        if (nb === blockedId && cur !== startId) return null; // 环内断裂不视为简单离去基团
+        if (!visited.has(nb)) queue.push(nb);
+      }
+    }
+    if (heavy === 0 || heavy >= g.atoms.filter((a) => a.atomic_num !== 1).length) return null;
+    // 补 1 个质子成闭壳层中性离去分子（如 -OR -> HOR, -OC(=O)R -> HOOC-R）
+    counts[1] = (counts[1] ?? 0) + 1;
+    return counts;
+  };
+
+  for (const g of reactantGraphs) {
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    const adj = new Map<number, Array<{ to: number; order: number }>>();
+    for (const a of g.atoms) adj.set(a.id, []);
+    for (const b of g.bonds) {
+      adj.get(b.from)?.push({ to: b.to, order: b.order });
+      adj.get(b.to)?.push({ to: b.from, order: b.order });
+    }
+    for (const a of g.atoms) {
+      if (a.atomic_num === 6) {
+        const hasDoubleO = (adj.get(a.id) ?? []).some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 8);
+        if (!hasDoubleO) continue;
+        // 酰基 C(=O)-X 单键（酯 -OR、酸酐 -OC(=O)R、酰胺 -NR2、硫酯 -SR）
+        for (const e of adj.get(a.id) ?? []) {
+          if (e.order !== 1) continue;
+          const nb = amap.get(e.to);
+          if (!nb || ![7, 8, 16].includes(nb.atomic_num)) continue;
+          const sub = collectSubtreeAtoms(g, nb.id, a.id);
+          if (sub) {
+            const cCnt = sub[6] ?? 0;
+            const hCnt = sub[1] ?? 0;
+            const oCnt = sub[8] ?? 0;
+            const nCnt = sub[7] ?? 0;
+            const sCnt = sub[16] ?? 0;
+            const formula = `${cCnt ? `C${cCnt > 1 ? cCnt : ''}` : ''}${hCnt ? `H${hCnt > 1 ? hCnt : ''}` : ''}${nCnt ? `N${nCnt > 1 ? nCnt : ''}` : ''}${oCnt ? `O${oCnt > 1 ? oCnt : ''}` : ''}${sCnt ? `S${sCnt > 1 ? sCnt : ''}` : ''}`;
+            if (formula) {
+              dynamicBasis.push({
+                formula: `${formula}(离去基)`,
+                smiles: '',
+                atoms: sub,
+                bondSumKj: Math.max(800, Object.values(sub).reduce((acc, v) => acc + v * 360, 0)),
+                isGas: false,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 检查反应物是否真实含羧基(-COOH)/碳酸(氢)根，无此基团时禁止强行凑出 CO2 副产物（防止烷烃+酸酐等荒谬脱氧重排）
+  const hasDecarboxylationPrecursor = reactantGraphs.some((g) => {
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    const adj = new Map<number, Array<{ to: number; order: number }>>();
+    for (const a of g.atoms) adj.set(a.id, []);
+    for (const b of g.bonds) {
+      adj.get(b.from)?.push({ to: b.to, order: b.order });
+      adj.get(b.to)?.push({ to: b.from, order: b.order });
+    }
+    return g.atoms.some((a) => {
+      if (a.atomic_num !== 6) return false;
+      const nbs = adj.get(a.id) ?? [];
+      const hasDblO = nbs.some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 8);
+      if (!hasDblO) return false;
+      const singleO = nbs.filter((e) => e.order === 1 && amap.get(e.to)?.atomic_num === 8);
+      // -COOH (带 H 的羟基氧) 或碳酸酯/碳酸根/碳酸氢根（2 个单键氧）
+      return singleO.length >= 2 || singleO.some((e) => {
+        const oAtom = amap.get(e.to)!;
+        const oHasH = (oAtom.implicit_h || 0) > 0 || (adj.get(oAtom.id) ?? []).some((oe) => amap.get(oe.to)?.atomic_num === 1);
+        return oHasH || oAtom.formal_charge < 0;
+      });
+    });
+  });
+
+  const combinedBasis = [...SMALL_BYPRODUCT_BASIS, ...dynamicBasis].filter(
+    (spec) => spec.formula !== 'CO2' || hasDecarboxylationPrecursor
+  );
+  const eligible = combinedBasis.filter((spec) =>
+    Object.keys(spec.atoms).every((zStr) => (diff.get(Number(zStr)) ?? 0) >= spec.atoms[Number(zStr)])
+  );
+
+  const matchesDiff = (picked: Array<{ spec: SmallByproductSpec; coeff: number }>): boolean => {
+    const sum = new Map<number, number>();
+    for (const { spec, coeff } of picked) {
+      for (const [zStr, cnt] of Object.entries(spec.atoms)) {
+        const z = Number(zStr);
+        sum.set(z, (sum.get(z) ?? 0) + cnt * coeff);
+      }
+    }
+    if (sum.size !== diff.size) return false;
+    for (const [z, d] of diff.entries()) {
+      if (sum.get(z) !== d) return false;
+    }
+    return true;
+  };
+
+  for (const s1 of eligible) {
+    for (let c1 = 1; c1 <= 3; c1++) {
+      if (matchesDiff([{ spec: s1, coeff: c1 }])) {
+        return {
+          balanced: true,
+          byproducts: [{ spec: s1, coeff: c1 }],
+          byproductsText: c1 > 1 ? `${c1} ${s1.formula}` : s1.formula,
+          extraBondSumKj: s1.bondSumKj * c1,
+          extraGasMoles: s1.isGas ? c1 : 0,
+        };
+      }
+    }
+  }
+  for (let i = 0; i < eligible.length; i++) {
+    for (let j = i + 1; j < eligible.length; j++) {
+      for (let c1 = 1; c1 <= 3; c1++) {
+        for (let c2 = 1; c2 <= 3; c2++) {
+          const pair = [
+            { spec: eligible[i], coeff: c1 },
+            { spec: eligible[j], coeff: c2 },
+          ];
+          if (matchesDiff(pair)) {
+            return {
+              balanced: true,
+              byproducts: pair,
+              byproductsText: pair.map((x) => (x.coeff > 1 ? `${x.coeff} ${x.spec.formula}` : x.spec.formula)).join(' + '),
+              extraBondSumKj: eligible[i].bondSumKj * c1 + eligible[j].bondSumKj * c2,
+              extraGasMoles: (eligible[i].isGas ? c1 : 0) + (eligible[j].isGas ? c2 : 0),
+            };
+          }
+        }
+      }
+    }
+  }
+
+  return { balanced: false, byproducts: [], byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
+}
+
+/**
+ * 轻度 AI 幻觉自动修复器（仅修复可确定性闭环的质子化态/形式电荷偏差，绝不盲改重原子骨架）：
+ * - 场景：ReactionT5 偶发将中性产物写成去质子化阴离子（如 [O-]C(=O)R）或质子化阳离子（如 [NH3+]R），
+ *   导致氢原子数偏差 ±1~2 且未配平。
+ * - 策略：对候选图上的带电杂原子（O/N/S/P）尝试中和质子化态（补/去 1–2 个 H），重新通过
+ *   autoCompleteSmallByproducts 校验；若能精确配平，则返回修复后的图与透明修补说明。
+ * - 严禁盲改：若碳骨架少 CH₂ 或杂原子数多出/缺失（如 DBU 9C2N -> 8C2N 或 9C3N），直接返回 repaired=false 予以拦截。
+ */
+export function tryAutoRepairMildHallucination(
+  reactantGraphs: ChemGraph[],
+  candidateGraph: ChemGraph,
+  reactantCoeffs?: number[]
+): {
+  repaired: boolean;
+  repairedGraph: ChemGraph | null;
+  repairSummary: string;
+  byproductsText: string;
+  extraBondSumKj: number;
+  extraGasMoles: number;
+} {
+  // 1. 先检查重原子差：如果重原子本身出现负差（凭空多出重原子），不可自动修复
+  const countHeavy = (graphs: ChemGraph[], coeffs?: number[]) => {
+    const m = new Map<number, number>();
+    graphs.forEach((g, idx) => {
+      const c = coeffs?.[idx] ?? 1;
+      for (const a of g.atoms) {
+        if (a.atomic_num === 1) continue;
+        m.set(a.atomic_num, (m.get(a.atomic_num) ?? 0) + c);
+      }
+    });
+    return m;
+  };
+  const rHeavy = countHeavy(reactantGraphs, reactantCoeffs);
+  const pHeavy = countHeavy([candidateGraph], [1]);
+  for (const [z, pv] of pHeavy.entries()) {
+    if (pv > (rHeavy.get(z) ?? 0)) {
+      return { repaired: false, repairedGraph: null, repairSummary: '', byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
+    }
+  }
+
+  // 2. 尝试对候选图中的带电杂原子（O-/S-/N- 补 H；NH3+/OH2+/NH+ 去 H）做质子化态中和
+  const chargedHeteros = candidateGraph.atoms.filter(
+    (a) => a.formal_charge !== 0 && [7, 8, 15, 16].includes(a.atomic_num)
+  );
+  if (chargedHeteros.length === 0) {
+    return { repaired: false, repairedGraph: null, repairSummary: '', byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
+  }
+
+  const clone: ChemGraph = {
+    ...candidateGraph,
+    atoms: candidateGraph.atoms.map((a) => ({ ...a, pos_2d: [...a.pos_2d] as [number, number] })),
+    bonds: candidateGraph.bonds.map((b) => ({ ...b })),
+  };
+  const edits: string[] = [];
+  for (const a of clone.atoms) {
+    if (![7, 8, 15, 16].includes(a.atomic_num)) continue;
+    if (a.formal_charge < 0) {
+      const addH = Math.min(2, Math.abs(a.formal_charge));
+      a.implicit_h = (a.implicit_h || 0) + addH;
+      a.formal_charge += addH;
+      edits.push(`#${a.id} 补 ${addH} H 中和负电荷`);
+    } else if (a.formal_charge > 0 && (a.implicit_h || 0) >= a.formal_charge) {
+      const remH = a.formal_charge;
+      a.implicit_h -= remH;
+      a.formal_charge -= remH;
+      edits.push(`#${a.id} 去 ${remH} H 中和正电荷`);
+    }
+  }
+  if (edits.length === 0) {
+    return { repaired: false, repairedGraph: null, repairSummary: '', byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
+  }
+
+  const recheck = autoCompleteSmallByproducts(reactantGraphs, clone, reactantCoeffs);
+  if (recheck.balanced) {
+    return {
+      repaired: true,
+      repairedGraph: clone,
+      repairSummary: `轻度质子化幻觉已自动修正（${edits.join('，')}）${recheck.byproductsText ? `并补全副产物 ${recheck.byproductsText}` : ''}`,
+      byproductsText: recheck.byproductsText,
+      extraBondSumKj: recheck.extraBondSumKj,
+      extraGasMoles: recheck.extraGasMoles,
+    };
+  }
+  return { repaired: false, repairedGraph: null, repairSummary: '', byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
+}
+
+/** 判断单分子图是否为完全惰性的非张力饱和烷烃（仅含 C/H、全单键、无三元张力环，如十氢萘/环己烷/正己烷） */
+export function isInertUnstrainedAlkaneGraph(g: ChemGraph): boolean {
+  if (g.atoms.length === 0) return false;
+  const carbons = g.atoms.filter((a) => a.atomic_num === 6);
+  if (carbons.length === 0) return false;
+  if (!g.atoms.every((a) => (a.atomic_num === 6 || a.atomic_num === 1) && a.formal_charge === 0 && a.radical_electrons === 0)) {
+    return false;
+  }
+  if (g.bonds.some((b) => b.order > 1)) return false;
+  // 排除三元张力环（环丙烷）
+  const adj = new Map<number, Set<number>>();
+  for (const a of g.atoms) adj.set(a.id, new Set());
+  for (const b of g.bonds) {
+    adj.get(b.from)?.add(b.to);
+    adj.get(b.to)?.add(b.from);
+  }
+  for (const b of g.bonds) {
+    const n1 = adj.get(b.from);
+    const n2 = adj.get(b.to);
+    if (n1 && n2) {
+      for (const x of n1) {
+        if (n2.has(x)) return false; // 3-membered ring
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * 最大重排幅度（化学距离）约束门控：
+ * 在分子式配平后、进入 ΔG 评估前，统计重原子键类型多重集的 L1 变化量与环数突变，
+ * 拦截诸如「十氢萘 + 乙酸酐 → 全氢芴 + H2O + CO2」这类单步断/成键 > 6 根或无端扩环的动力学死锁幻觉。
+ */
+export function checkRearrangementPlausibility(
+  reactantGraphs: ChemGraph[],
+  candidateGraph: ChemGraph,
+  byproducts: Array<{ spec: SmallByproductSpec; coeff: number }> = []
+): { plausible: boolean; bondEditDistance: number; reason: string } {
+  const bondHistogram = (graphs: ChemGraph[]) => {
+    const hist = new Map<string, number>();
+    for (const g of graphs) {
+      const amap = new Map(g.atoms.map((a) => [a.id, a]));
+      for (const b of g.bonds) {
+        const a1 = amap.get(b.from);
+        const a2 = amap.get(b.to);
+        if (!a1 || !a2 || a1.atomic_num === 1 || a2.atomic_num === 1) continue;
+        const z1 = Math.min(a1.atomic_num, a2.atomic_num);
+        const z2 = Math.max(a1.atomic_num, a2.atomic_num);
+        const ord = b.order >= 1.5 && b.order < 2 ? 1.5 : Math.round(b.order);
+        const key = `${z1}-${z2}:${ord}`;
+        hist.set(key, (hist.get(key) ?? 0) + 1);
+      }
+    }
+    return hist;
+  };
+
+  const ringCount = (g: ChemGraph): number => {
+    const heavyIds = new Set(g.atoms.filter((a) => a.atomic_num !== 1).map((a) => a.id));
+    if (heavyIds.size === 0) return 0;
+    const adj = new Map<number, number[]>();
+    for (const id of heavyIds) adj.set(id, []);
+    let e = 0;
+    for (const b of g.bonds) {
+      if (heavyIds.has(b.from) && heavyIds.has(b.to)) {
+        adj.get(b.from)!.push(b.to);
+        adj.get(b.to)!.push(b.from);
+        e++;
+      }
+    }
+    const vis = new Set<number>();
+    let comps = 0;
+    for (const id of heavyIds) {
+      if (vis.has(id)) continue;
+      comps++;
+      const q = [id];
+      vis.add(id);
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        for (const nb of adj.get(cur) ?? []) {
+          if (!vis.has(nb)) { vis.add(nb); q.push(nb); }
+        }
+      }
+    }
+    return Math.max(0, e - heavyIds.size + comps);
+  };
+
+  const rHist = bondHistogram(reactantGraphs);
+  const pHist = bondHistogram([candidateGraph]);
+  // 常见重原子副产物的键型近似补入（CO2: 2×6-8:2, SO2: 2×8-16:2, NO2: 2×7-8:1.5）
+  for (const { spec, coeff } of byproducts) {
+    if (spec.formula === 'CO2') pHist.set('6-8:2', (pHist.get('6-8:2') ?? 0) + 2 * coeff);
+    else if (spec.formula === 'SO2') pHist.set('8-16:2', (pHist.get('8-16:2') ?? 0) + 2 * coeff);
+    else if (spec.formula === 'NO2') pHist.set('7-8:1.5', (pHist.get('7-8:1.5') ?? 0) + 2 * coeff);
+  }
+
+  let l1 = 0;
+  const allKeys = new Set([...rHist.keys(), ...pHist.keys()]);
+  for (const k of allKeys) {
+    l1 += Math.abs((rHist.get(k) ?? 0) - (pHist.get(k) ?? 0));
+  }
+
+  const rRings = reactantGraphs.reduce((acc, g) => acc + ringCount(g), 0);
+  const pRings = ringCount(candidateGraph);
+  const hasInertAlkane = reactantGraphs.some(isInertUnstrainedAlkaneGraph);
+
+  if (hasInertAlkane && pRings > rRings) {
+    return {
+      plausible: false,
+      bondEditDistance: l1,
+      reason: `惰性饱和烷烃体系中出现无端扩环（环数 ${rRings} → ${pRings}，重原子键变动 ${l1} 处），属于动力学死锁重排幻觉`,
+    };
+  }
+  if (l1 > 6) {
+    return {
+      plausible: false,
+      bondEditDistance: l1,
+      reason: `骨架重排幅度超出常规单步反应上限（重原子键型变动 ${l1} > 6），疑似代数巧合配平幻觉`,
+    };
+  }
+  return { plausible: true, bondEditDistance: l1, reason: '' };
+}

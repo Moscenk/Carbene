@@ -60,7 +60,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.1',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -662,6 +662,8 @@ export interface ReactionModelStatus {
   pythonAvailable: boolean;
   pythonPath: string | null;
   depsOk?: boolean;
+  /** ONNX INT8 路径可用（仅需 onnxruntime，无需 torch） */
+  onnxReady?: boolean;
   missingDeps?: string[];
   scriptFound: boolean;
   scriptPath: string | null;
@@ -787,6 +789,36 @@ export async function downloadReactionModel(
  *
  * mirrorPrefix 可填 GitHub 加速前缀（如 https://ghfast.top），留空用官方地址。
  */
+export type DownloadProgressEvent = {
+  component: string;
+  downloaded: number;
+  total: number;
+  phase: 'downloading' | 'extracting' | 'done' | 'error';
+  error?: string | null;
+};
+
+/**
+ * 订阅下载进度事件（xTB / T5 INT8 共用）。
+ * 返回取消订阅函数；非 Tauri 环境返回空函数。
+ */
+export function onDownloadProgress(
+  handler: (e: DownloadProgressEvent) => void
+): () => void {
+  if (!isTauriRuntime()) return () => {};
+  let unlisten: UnlistenFn | null = null;
+  let cancelled = false;
+  void listen<DownloadProgressEvent>('download-progress', (event) => {
+    handler(event.payload);
+  }).then((fn) => {
+    if (cancelled) fn();
+    else unlisten = fn;
+  });
+  return () => {
+    cancelled = true;
+    if (unlisten) unlisten();
+  };
+}
+
 export async function downloadInt8Model(
   customModelDir?: string,
   mirrorPrefix?: string

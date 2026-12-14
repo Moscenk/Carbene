@@ -176,7 +176,9 @@ body {
 :root[data-theme-mode='light'] .text-sky-300,
 :root[data-theme-mode='light'] .text-sky-300\/90,
 :root[data-theme-mode='light'] .text-sky-400,
-:root[data-theme-mode='light'] .text-sky-400\/80 {
+:root[data-theme-mode='light'] .text-sky-400\/80,
+:root[data-theme-mode='light'] .text-cyan-300,
+:root[data-theme-mode='light'] .text-cyan-400 {
   color: #174978 !important;
 }
 

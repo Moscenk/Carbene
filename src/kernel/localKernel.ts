@@ -179,17 +179,18 @@ export function cloneGraph(graph: ChemGraph): ChemGraph {
     })),
     bonds: graph.bonds.map((b) => ({ ...b })),
     overlays: {
-      partial_charges: [...graph.overlays.partial_charges],
-      charge_source: graph.overlays.charge_source,
-      fukui_nucleophilic: graph.overlays.fukui_nucleophilic
+      // 对缺省 overlays 宽容：部分来源（如 benchmark 的极简图）不填 overlays
+      partial_charges: [...(graph.overlays?.partial_charges ?? [])],
+      charge_source: graph.overlays?.charge_source ?? 'GasteigerL1',
+      fukui_nucleophilic: graph.overlays?.fukui_nucleophilic
         ? [...graph.overlays.fukui_nucleophilic]
         : null,
-      fukui_electrophilic: graph.overlays.fukui_electrophilic
+      fukui_electrophilic: graph.overlays?.fukui_electrophilic
         ? [...graph.overlays.fukui_electrophilic]
         : null,
-      hbd_atoms: [...graph.overlays.hbd_atoms],
-      hba_atoms: [...graph.overlays.hba_atoms],
-      diagnostics: graph.overlays.diagnostics.map((d) => ({ ...d })),
+      hbd_atoms: [...(graph.overlays?.hbd_atoms ?? [])],
+      hba_atoms: [...(graph.overlays?.hba_atoms ?? [])],
+      diagnostics: (graph.overlays?.diagnostics ?? []).map((d) => ({ ...d })),
     },
   };
 }
@@ -199,7 +200,8 @@ export function perceiveImplicitHAndLonePairs(graph: ChemGraph): void {
     const explicitSum = explicitBondOrderSum(graph, atom.id);
     const elem = elementByNum(atom.atomic_num);
 
-    if (elem.is_transition_metal) {
+    const isMainGroupMetal = [3, 4, 11, 12, 13, 19, 20, 31, 37, 38, 49, 50, 55, 56, 81, 82, 83].includes(atom.atomic_num);
+    if (elem.is_transition_metal || (isMainGroupMetal && (atom.formal_charge > 0 || explicitSum === 0))) {
       atom.implicit_h = 0;
       const nb = elem.valence_electrons - atom.formal_charge - explicitSum;
       atom.lone_pairs = nb > 0 ? Math.floor(nb / 2) : 0;

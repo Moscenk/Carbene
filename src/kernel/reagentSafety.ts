@@ -18,8 +18,8 @@ const COMMON_REAGENTS: Record<string, { smiles: string; tags: string[] }> = {
   氢氧化钾: { smiles: '[K+].[OH-]', tags: ['strong_base', 'protic'] },
   h2o: { smiles: 'O', tags: ['water', 'protic'] },
   水: { smiles: 'O', tags: ['water', 'protic'] },
-  pcl3: { smiles: 'ClP(Cl)Cl', tags: ['water_sensitive_halide', 'chlorinating'] },
-  三氯化磷: { smiles: 'ClP(Cl)Cl', tags: ['water_sensitive_halide', 'chlorinating'] },
+  pcl3: { smiles: 'ClP(Cl)Cl', tags: ['water_sensitive_halide', 'chlorinating', 'reducing_phosphorus'] },
+  三氯化磷: { smiles: 'ClP(Cl)Cl', tags: ['water_sensitive_halide', 'chlorinating', 'reducing_phosphorus'] },
   pocl3: { smiles: 'O=P(Cl)(Cl)Cl', tags: ['water_sensitive_halide', 'chlorinating'] },
   三氯氧磷: { smiles: 'O=P(Cl)(Cl)Cl', tags: ['water_sensitive_halide', 'chlorinating'] },
   socl2: { smiles: 'O=S(Cl)Cl', tags: ['water_sensitive_halide', 'chlorinating'] },
@@ -34,6 +34,9 @@ const COMMON_REAGENTS: Record<string, { smiles: string; tags: string[] }> = {
   h2so4: { smiles: 'OS(=O)(=O)O', tags: ['strong_acid', 'protic'] },
   硫酸: { smiles: 'OS(=O)(=O)O', tags: ['strong_acid', 'protic'] },
   hno3: { smiles: 'O=[N+]([O-])O', tags: ['strong_acid', 'oxidant', 'protic'] },
+  硝酸: { smiles: 'O=[N+]([O-])O', tags: ['strong_acid', 'oxidant', 'protic'] },
+  发烟硝酸: { smiles: 'O=[N+]([O-])O', tags: ['strong_acid', 'oxidant', 'protic'] },
+  nitricacid: { smiles: 'O=[N+]([O-])O', tags: ['strong_acid', 'oxidant', 'protic'] },
   nacn: { smiles: '[Na+].[C-]#N', tags: ['cyanide'] },
   kcn: { smiles: '[K+].[C-]#N', tags: ['cyanide'] },
   mcpba: { smiles: 'O=C(OO)c1cccc(Cl)c1', tags: ['oxidant'] },
@@ -42,7 +45,10 @@ const COMMON_REAGENTS: Record<string, { smiles: string; tags: string[] }> = {
   et3n: { smiles: 'CCN(CC)CC', tags: ['weak_base'] },
   tea: { smiles: 'CCN(CC)CC', tags: ['weak_base'] },
   dmf: { smiles: 'CN(C)C=O', tags: ['solvent'] },
-  thf: { smiles: 'C1CCOC1', tags: ['solvent'] },
+  thf: { smiles: 'C1CCOC1', tags: ['solvent', 'ether_solvent'] },
+  四氢呋喃: { smiles: 'C1CCOC1', tags: ['solvent', 'ether_solvent'] },
+  乙醚: { smiles: 'CCOCC', tags: ['solvent', 'ether_solvent'] },
+  et2o: { smiles: 'CCOCC', tags: ['solvent', 'ether_solvent'] },
   dcm: { smiles: 'ClCCl', tags: ['solvent'] },
   br2: { smiles: 'BrBr', tags: ['halogen'] },
   cl2: { smiles: 'ClCl', tags: ['halogen'] },
@@ -139,6 +145,26 @@ export function checkReagentCompatibility(rawReagents: string): ReagentConflict[
       title: '检测到强酸与强碱同锅输入',
       detail: '强酸与强碱在同一体系中会直接中和，建议拆分为分步条件（例如先碱水解再酸化）。',
       suggestion: '先运行第一步，再对生成的产物节点运行第二步。',
+    });
+  }
+
+  if (tags.has('oxidant') && tags.has('reducing_phosphorus')) {
+    issues.push({
+      severity: 'error',
+      title: '高危氧化还原冲突：强氧化剂（浓 HNO₃）与 P(III) 卤化磷（PCl₃）',
+      detail:
+        '浓硝酸与 PCl₃ 混合会发生剧烈放热的氧化还原及水解反应（PCl₃ + 2 HNO₃ → POCl₃ + 2 NO₂↑ + H₂O，进一步水解生成 H₃PO₄ 与大量 HCl 气体），并释放有毒红棕色 NOₓ 烟雾。',
+      suggestion: '切勿将浓硝酸与 PCl₃ 同锅混合；若目标为芳环硝化，请改用浓 H₂SO₄ / 浓 HNO₃ 混酸体系并移除 PCl₃。',
+    });
+  }
+
+  if (tags.has('oxidant') && tags.has('strong_acid') && tags.has('ether_solvent')) {
+    issues.push({
+      severity: 'error',
+      title: '高危溶剂冲突：强氧化性酸（浓 HNO₃）与醚类溶剂（THF / 乙醚）',
+      detail:
+        '浓硝酸与 THF 等醚类溶剂混合存在剧烈氧化开环、过氧化及失控放热风险，不能作为硝化或强氧化体系的反应溶剂。',
+      suggestion: '请将溶剂切换为无溶剂（neat）、二氯甲烷或冰醋酸等耐氧化体系。',
     });
   }
 

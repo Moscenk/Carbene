@@ -2,6 +2,7 @@ mod ai_proxy;
 mod commands;
 mod dispatcher;
 mod job_runner;
+mod kb_fp_index;
 mod kb_sqlite;
 mod onnx_runner;
 mod sidecar_iupac;
@@ -17,12 +18,10 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // 便携模式探测：若 exe 同级存在 portable.flag 或 data/ 目录，提前把 WebView2 缓存重定向至 data/webview2
     storage::configure_portable_webview_env();
 
     let mut builder = tauri::Builder::default();
 
-    // 桌面端单实例防双开（须在最前注册，二次启动时直接唤醒已有窗口并退出新进程，避免 WebView2 锁文件冲突）
     #[cfg(desktop)]
     {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -101,6 +100,27 @@ pub fn run() {
             commands::kb_core_solvents,
             commands::kb_core_spectroscopy,
             commands::kb_core_cft,
+            commands::chem_parse_smiles,
+            commands::chem_to_canonical_smiles,
+            commands::chem_extended_descriptors,
+            commands::chem_assign_cip,
+            commands::chem_smarts_match,
+            commands::chem_detect_functional_groups,
+            commands::chem_canonicalize_tautomer,
+            commands::chem_generate_3d_conformer,
+            commands::chem_predict_spectroscopy,
+            commands::chem_parse_cdxml,
+            commands::chem_export_cdxml,
+            commands::chem_parse_molfile_v3000,
+            commands::chem_project_3d_to_2d,
+            commands::chem_convert_projection,
+            commands::chem_expand_superatom,
+            commands::chem_detect_contractible_groups,
+            commands::chem_export_latex_chemnum,
+            commands::chem_export_clipboard_svg,
+            commands::chem_parse_clipboard_svg,
+            commands::chem_analyze_workstation,
+            commands::kb_sqlite_similarity_search,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Carbene");

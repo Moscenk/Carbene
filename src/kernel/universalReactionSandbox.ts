@@ -1,8 +1,14 @@
 import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
-import { analyzeGraphLocal, computeSummary } from './localKernel';
+import { balanceReactionEquation } from './dagAndExport';
+import { analyzeGraphLocal, computeSummary , cloneGraph } from './localKernel';
 import { analyzeReactionEdge } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
+import {
+  evaluateMixtureReactivityLocal,
+  type CurvedArrowSuggestionLocal,
+  type SolventRecommendation,
+} from './propertyReactivityEngine';
 import type {
   BondStereo,
   CanvasNode,
@@ -531,26 +537,33 @@ export interface SandboxNodeBlueprint {
 }
 
 export type SandboxSolvent =
-  | 'anhydrous_thf'
   | 'neat'
   | 'water'
+  | 'ccl4'
+  | 'dcm'
+  | 'anhydrous_thf'
+  | 'toluene'
+  | 'acetonitrile'
+  | 'dmso'
   | 'protic_alcohol'
   | 'liquid_nh3';
 
 export interface SandboxReactionConditions {
   /** 关键试剂相对底物的摩尔当量（默认 1.0） */
   equiv: number;
-  /** 溶剂体系（默认 anhydrous_thf 无水 THF/乙醚） */
+  /** 溶剂体系（默认 neat 无溶剂） */
   solvent: SandboxSolvent;
   /** 反应温度 K（默认 298 K / 25 °C） */
   tempK: number;
   /** 是否自动执行二阶段校验（ReactionT5 + GFN2-xTB ΔG 筛选） */
   enableStage2Verify?: boolean;
+  /** 催化剂（可选，如 DMAP / 吡啶 / 强酸），影响能垒估算 */
+  catalyst?: string;
 }
 
 export const DEFAULT_SANDBOX_CONDITIONS: SandboxReactionConditions = {
   equiv: 1.0,
-  solvent: 'anhydrous_thf',
+  solvent: 'neat',
   tempK: 298,
   enableStage2Verify: true,
 };
@@ -569,13 +582,18 @@ export interface Stage2CandidateEval {
   deltaGKjMol: number | null;
   deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est';
   isRuleMatch?: boolean;
+  atomMismatchWarning?: string;
 }
 
 export interface Stage2VerificationReport {
   engine: 'reactiont5' | 'xtb_delta_g' | 'hybrid' | 'local_thermo_est';
   status: 'verified' | 'diverged' | 'unavailable' | 'skipped';
+  confidenceTier?: 'high' | 'competing' | 'out_of_domain';
   deltaGKjMol?: number | null;
+  deltaGDaggerKjMol?: number | null;
+  kineticVerdict?: string | null;
   deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est';
+  curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
   aiTopSmiles?: string | null;
   aiConfidence?: number | null;
   aiCandidates?: Stage2CandidateEval[];
@@ -604,6 +622,23 @@ export interface SandboxDeductionResult {
   summary: string;
   atlasId?: string;
   safetyWarning?: string;
+  /** 分子数量比例提示（未指定时默认全部过量并提示用户） */
+  stoichNotice?: string;
+  /** 计量模式摘要（如 "dmso(足量) : h2so4(过量)"），供顶部条件栏显示 */
+  stoichSummary?: string;
+  /**
+   * 一阶段（Layer 0）是否已给出完整的守恒产物（含副产物与配平系数）。
+   * 为 true 时画布已能落盘产物，不再需要调用 ReactionT5 兜底。
+   */
+  layer0ProductsComplete?: boolean;
+  /** 三级确定度分级：high(高确定度) / competing(多路径竞争) / out_of_domain(超域提示) */
+  confidenceTier?: 'high' | 'competing' | 'out_of_domain';
+  /** 动力学能垒 ΔG‡ 摘要 */
+  kineticsSummary?: string;
+  /** 守恒型 Top-K 弯箭头建议 */
+  curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
+  /** 当前反应物体系的最佳推荐溶剂 */
+  recommendedSolvent?: SolventRecommendation;
   conditionsUsed?: SandboxReactionConditions;
   competingPathways?: CompetingPathwayNote[];
   stage2Report?: Stage2VerificationReport;
@@ -626,7 +661,68 @@ function hasAny(sig: string, kws: string[]): boolean {
  * 自动识别反应类型、校验安全冲突、生成显式中间体 [⋯] 与全部产物节点（含副产物），
  * 并关联教材级 2D 分步弯箭头/鱼钩图谱与 3D 动画！
  */
+function buildStoichNotice(selectedNodes: CanvasNode[]): {
+  notice: string;
+  allUnspecified: boolean;
+  ratioSummary: string;
+} {
+  const specify = (n: CanvasNode) =>
+    typeof n.stoich_ratio === 'number' && Number.isFinite(n.stoich_ratio) && n.stoich_ratio > 0;
+  const parts = selectedNodes.map((n) =>
+    specify(n)
+      ? `${n.title}(×${n.stoich_ratio})`
+      : n.stoich_mode === 'excess'
+        ? `${n.title}(过量)`
+        : `${n.title}(足量)`
+  );
+  const specifiedCount = selectedNodes.filter(specify).length;
+  const excessCount = selectedNodes.filter((n) => !specify(n) && n.stoich_mode === 'excess').length;
+  const ratioSummary = parts.join(' : ');
+  if (specifiedCount === 0 && excessCount === 0) {
+    return {
+      allUnspecified: true,
+      ratioSummary,
+      notice: `全部按「足量（按一阶段给出的配平系数恰好反应完）」推演（${ratioSummary}）；点击物质卡片右上角的「足量」可切换为过量或填精确比例。`,
+    };
+  }
+  if (specifiedCount === 0) {
+    return {
+      allUnspecified: false,
+      ratioSummary,
+      notice: `按「过量」模式推演（${ratioSummary}）：过量项不改变配平系数，仅推动平衡右移。`,
+    };
+  }
+  if (specifiedCount < selectedNodes.length) {
+    return {
+      allUnspecified: false,
+      ratioSummary,
+      notice: `部分物质指定了分子比例，未指定项按「足量（自动配平）」处理：${ratioSummary}。`,
+    };
+  }
+  return {
+    allUnspecified: false,
+    ratioSummary,
+    notice: `按指定分子数量比例推演：${ratioSummary}。`,
+  };
+}
+
 export function deduceUniverseSandboxReaction(
+  selectedNodes: CanvasNode[],
+  rawConditions?: Partial<SandboxReactionConditions>
+): SandboxDeductionResult {
+  const rawResult = deduceUniverseSandboxReactionInner(selectedNodes, rawConditions);
+  if (selectedNodes.length >= 2 && !rawResult.stoichNotice) {
+    const stoich = buildStoichNotice(selectedNodes);
+    rawResult.stoichNotice = stoich.notice;
+    rawResult.stoichSummary = stoich.ratioSummary;
+    if (stoich.allUnspecified && !rawResult.summary.includes('默认按「足量')) {
+      rawResult.summary = `${rawResult.summary}（提示：未指定分子比例，已默认按足量（自动配平）推演）`;
+    }
+  }
+  return rawResult;
+}
+
+function deduceUniverseSandboxReactionInner(
   selectedNodes: CanvasNode[],
   rawConditions?: Partial<SandboxReactionConditions>
 ): SandboxDeductionResult {
@@ -649,12 +745,27 @@ export function deduceUniverseSandboxReaction(
   }
 
   const combinedText = selectedNodes.map((n) => n.title).join(' + ');
-  const conflicts = checkReagentCompatibility(combinedText);
   const sigs = selectedNodes.map((n) => ({
     node: n,
     sig: nodeSig(n),
     formula: computeSummary(n.graph).formula,
   }));
+  const solventCompatTag =
+    cond.solvent === 'anhydrous_thf'
+      ? 'THF'
+      : cond.solvent === 'water'
+        ? 'H2O'
+        : cond.solvent === 'protic_alcohol'
+          ? 'EtOH'
+          : '';
+  const compatInput = [
+    combinedText,
+    ...sigs.map((x) => x.formula),
+    solventCompatTag,
+  ]
+    .filter(Boolean)
+    .join(' + ');
+  const conflicts = checkReagentCompatibility(compatInput);
 
   const findBy = (kws: string[]) => sigs.find((x) => hasAny(x.sig, kws))?.node ?? null;
   const findByFormula = (formulas: string[]) =>
@@ -1258,6 +1369,137 @@ export function deduceUniverseSandboxReaction(
     };
   }
 
+  // 5.5 高危无机氧化还原：浓硝酸 (HNO3) + 三氯化磷 (PCl3) -> POCl3 + 2 NO2↑ + H2O（剧烈放热，优先于苯环亲电取代）
+  const hno3Node = findByFormula(['HNO3', 'NO3H']) ?? findBy(['硝酸', 'hno3']);
+  const pcl3Node = findByFormula(['Cl3P', 'PCl3']) ?? findBy(['三氯化磷', 'pcl3']);
+  if (hno3Node && pcl3Node && hno3Node.id !== pcl3Node.id) {
+    const pocl3Graph = buildPresetGraph(
+      'sb-pocl3',
+      [
+        { id: 1, z: 15, x: 260, y: 190 },
+        { id: 2, z: 8, x: 260, y: 120, lone_pairs: 2 },
+        { id: 3, z: 17, x: 200, y: 225, lone_pairs: 3 },
+        { id: 4, z: 17, x: 320, y: 225, lone_pairs: 3 },
+        { id: 5, z: 17, x: 260, y: 260, lone_pairs: 3 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 1, to: 3, order: 1 },
+        { id: 3, from: 1, to: 4, order: 1 },
+        { id: 4, from: 1, to: 5, order: 1 },
+      ],
+      true
+    );
+    const no2Graph = buildPresetGraph(
+      'sb-no2',
+      [
+        { id: 1, z: 7, x: 260, y: 190, radical_electrons: 1 },
+        { id: 2, z: 8, x: 200, y: 155, lone_pairs: 2 },
+        { id: 3, z: 8, x: 320, y: 155, lone_pairs: 2 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 1, to: 3, order: 2 },
+      ],
+      true
+    );
+    const h2oGraph = buildPresetGraph(
+      'sb-h2o-redox',
+      [
+        { id: 1, z: 8, x: 260, y: 190, lone_pairs: 2 },
+        { id: 2, z: 1, x: 215, y: 225 },
+        { id: 3, z: 1, x: 305, y: 225 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+      ],
+      true
+    );
+
+    const hasBenzene = Boolean(findByFormula(['C6H6']) ?? findBy(['苯', 'benzene']));
+    const thfWarn =
+      cond.solvent === 'anhydrous_thf'
+        ? ' 当前溶剂为无水 THF：浓硝酸与醚类混合存在剧烈氧化开环与失控放热风险，请勿在实验中使用。'
+        : '';
+    const benzeneNote = hasBenzene
+      ? ' 体系中的苯（C₆H₆）在常温下基本作为旁观者（仅极微量副反应硝化）；若目标为合成硝基苯，请移除 PCl₃ 与 THF，改用浓 H₂SO₄ + 浓 HNO₃ 混酸体系。'
+      : '';
+
+    const competingPathways: CompetingPathwayNote[] = [
+      {
+        label: '浓硝酸含水相引发的剧烈水解与进一步氧化',
+        severity: 'danger',
+        estimatedShare: '主竞争路径',
+        mechanism: '浓硝酸中约 30–35% 水分会使 PCl₃ / POCl₃ 剧烈水解并放热，放出大量刺激性 HCl 酸雾',
+        sideProducts: 'H₃PO₃ / H₃PO₄ + 3 HCl↑',
+      },
+    ];
+    if (cond.solvent === 'anhydrous_thf') {
+      competingPathways.push({
+        label: '浓 HNO₃ + THF 溶剂氧化开环（高危）',
+        severity: 'danger',
+        estimatedShare: '安全红牌',
+        mechanism: '强氧化性硝酸进攻 THF α-C-H 引发放热氧化开环与过氧化风险',
+        sideProducts: '丁二酸/氧化降解碎片 + NOₓ↑',
+      });
+    }
+    if (hasBenzene) {
+      competingPathways.push({
+        label: '苯环硝化（需改用浓 H₂SO₄ + 浓 HNO₃）',
+        severity: 'info',
+        estimatedShare: '微量 / 需换条件',
+        mechanism: '常温下缺少强质子酸脱水生成高浓度 NO₂⁺，PCl₃ 先被硝酸氧化消耗',
+        sideProducts: '硝基苯 (C₆H₅NO₂) 痕量',
+      });
+    }
+
+    return {
+      matched: true,
+      title: '高危无机氧化还原：PCl₃ + 2 HNO₃ → POCl₃ + 2 NO₂↑ + H₂O',
+      summary: `P(III) 强还原剂三氯化磷与强氧化剂浓硝酸优先发生剧烈放热氧化还原（P⁺³ → P⁺⁵，N⁺⁵ → N⁺⁴），生成三氯氧磷并放出有毒红棕色 NO₂ 气体。${benzeneNote}${thfWarn}`,
+      safetyWarning:
+        conflicts.length > 0
+          ? conflicts.map((c) => `${c.title}：${c.detail}`).join('；')
+          : '高危放热氧化还原：PCl₃ 与浓 HNO₃ 混合会剧烈放热并释放有毒 NO₂ 与 HCl 气体，严禁在 THF 等醚类溶剂中操作。',
+      conditionsUsed: cond,
+      competingPathways,
+      newNodes: [
+        {
+          tempKey: 'prod_pocl3',
+          title: '三氯氧磷 (POCl₃)',
+          notes: 'P(III) 被浓硝酸氧化至 P(V) 的主无机产物；遇水继续剧烈水解为 H₃PO₄ + 3 HCl↑',
+          graph: pocl3Graph,
+        },
+        {
+          tempKey: 'prod_no2',
+          title: '二氧化氮 (NO₂↑)',
+          spinLabel: '红棕色有毒自由基气体',
+          notes: '浓硝酸还原产物（2 equiv）',
+          graph: no2Graph,
+        },
+        {
+          tempKey: 'prod_h2o',
+          title: '水 (H₂O)',
+          notes: '氧化还原伴随产物，并会进一步触发 PCl₃/POCl₃ 水解',
+          graph: h2oGraph,
+        },
+      ],
+      newEdges: [
+        {
+          reactantRefs: [`existing:${pcl3Node.id}`, `existing:${hno3Node.id}`],
+          productRefs: ['new:prod_pocl3', 'new:prod_no2', 'new:prod_h2o'],
+          reactantCoeffs: [1, 2],
+          productCoeffs: [1, 2, 1],
+          reagentsText: '剧烈放热氧化还原（安全红牌）',
+          stepLabel: 'PCl₃ + 2 HNO₃ → POCl₃ + 2 NO₂↑ + H₂O',
+          yieldPercent: 85,
+          arrowKind: 'forward',
+        },
+      ],
+    };
+  }
+
   // 6. 无机沉淀：AgNO3 + NaCl / KCl / HCl / Cl- -> AgCl↓ + NaNO3 / KNO3 / HNO3 / NO3-
   const agno3 = findByFormula(['AgNO3']);
   const clSource = findByFormula(['ClNa', 'NaCl', 'ClH', 'HCl', 'Cl', 'ClK', 'KCl']);
@@ -1492,9 +1734,14 @@ export function deduceUniverseSandboxReaction(
       const metalSym = metalZ === 19 ? 'K' : metalZ === 3 ? 'Li' : 'Na';
       const metalName = metalZ === 19 ? '钾' : metalZ === 3 ? '锂' : '钠';
       const solventLabelMap: Record<SandboxSolvent, string> = {
-        anhydrous_thf: '无水 THF / 乙醚',
-        neat: '无溶剂干混',
+        neat: '无溶剂',
         water: '水相 (H₂O)',
+        ccl4: '四氯化碳 (CCl₄)',
+        dcm: '二氯甲烷 (DCM)',
+        anhydrous_thf: '无水 THF / 乙醚',
+        toluene: '甲苯 (Toluene)',
+        acetonitrile: '乙腈 (MeCN)',
+        dmso: 'DMSO',
         protic_alcohol: '醇相 (MeOH/EtOH)',
         liquid_nh3: '液氨 (NH₃(l))',
       };
@@ -1821,7 +2068,7 @@ export function deduceUniverseSandboxReaction(
   const kbSolvent =
     cond.solvent === 'water' || cond.solvent === 'protic_alcohol'
       ? 'polar_protic'
-      : cond.solvent === 'neat'
+      : cond.solvent === 'neat' || cond.solvent === 'ccl4' || cond.solvent === 'toluene'
         ? 'nonpolar'
         : 'polar_aprotic';
   const analysis = analyzeReactionEdge(primary.graph, reagentStr, {
@@ -1877,10 +2124,113 @@ export function deduceUniverseSandboxReaction(
     };
   }
 
+  // Layer 0 物种物性漏斗兜底（零查表：覆盖 CH4+O2 动力学阻滞、未知酸碱/氧化还原/水解及 Top-K 弯箭头建议）
+  const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '');
+  if (layer0.pathways.length > 0) {
+    const primaryPw = layer0.pathways[0];
+    const kinStr = primaryPw.kinetics
+      ? `ΔG ≈ ${primaryPw.kinetics.deltaGKjMol} kJ/mol · 活化能垒 ΔG‡ ≈ ${primaryPw.kinetics.deltaGDaggerKjMol} kJ/mol（${primaryPw.kinetics.halfLifeLabel}）`
+      : undefined;
+
+    // 一阶段能给出守恒的产物结构时，直接落成画布节点并建边（不再需要 ReactionT5）
+    if (primaryPw.products && primaryPw.products.length > 0) {
+      const productNodes = primaryPw.products;
+      const newNodesL0: SandboxNodeBlueprint[] = productNodes.map((prod, idx) => {
+        const g = prod.graph ? cloneGraph(prod.graph) : null;
+        const summary = g ? computeSummary(g) : null;
+        return {
+          tempKey: idx === 0 ? 'prod_auto' : `prod_auto_${idx}`,
+          title: summary && !prod.title
+            ? `${summary.formula}`
+            : prod.title,
+          notes: prod.notes || `一阶段（Layer 0）${primaryPw.reactionClass} 推演产物`,
+          graph: g as ChemGraph,
+          spinLabel: prod.isByproduct ? '副产物' : undefined,
+        };
+      }).filter((n) => n.graph !== null && n.graph !== undefined) as SandboxNodeBlueprint[];
+
+      if (newNodesL0.length > 0) {
+        // 用精确有理数配平器算最简整数系数（一阶段自带「足量」比例）
+        let balanced = { reactantCoeffs: primaryPw.reactantCoeffs, productCoeffs: productNodes.map((p) => p.coeff) };
+        try {
+          const bal = balanceReactionEquation(
+            selectedNodes.map((n) => n.graph),
+            newNodesL0.map((n) => n.graph)
+          );
+          if (bal.balanced && bal.reactantCoeffs.length === selectedNodes.length && bal.productCoeffs.length === newNodesL0.length) {
+            balanced = { reactantCoeffs: bal.reactantCoeffs, productCoeffs: bal.productCoeffs };
+          }
+        } catch { /* 保持默认系数 */ }
+
+        const newEdgesL0: SandboxEdgeBlueprint[] = [
+          {
+            reactantRefs: selectedNodes.map((n) => `existing:${n.id}`),
+            productRefs: newNodesL0.map((n) => `new:${n.tempKey}`),
+            reactantCoeffs: balanced.reactantCoeffs,
+            productCoeffs: balanced.productCoeffs,
+            reagentsText: primaryPw.title,
+            stepLabel: primaryPw.title,
+            yieldPercent: 85,
+            arrowKind: 'forward',
+          },
+        ];
+        return {
+          matched: true,
+          layer0ProductsComplete: true,
+          title: primaryPw.title,
+          summary: primaryPw.summary,
+          safetyWarning: layer0.warnings.length > 0 ? layer0.warnings.join('；') : undefined,
+          confidenceTier: primaryPw.confidenceTier,
+          kineticsSummary: kinStr,
+          curvedArrowSuggestions: layer0.curvedArrowSuggestions,
+          recommendedSolvent: layer0.recommendedSolvent,
+          conditionsUsed: cond,
+          competingPathways: layer0.pathways.slice(1).map((pw) => ({
+            label: pw.title,
+            severity: pw.severity,
+            estimatedShare: pw.kinetics ? `ΔG‡ ≈ ${pw.kinetics.deltaGDaggerKjMol} kJ/mol` : pw.reactionClass,
+            mechanism: pw.summary,
+            sideProducts: pw.reactionClass === 'hydrolysis_halide' ? '含氧酸/盐 + 卤化氢或卤化盐' : pw.reactionClass === 'hydride_quench' ? 'H₂↑ + 金属氢氧化物/醇盐' : '按化学计量比守恒配平',
+          })),
+          newNodes: newNodesL0,
+          newEdges: newEdgesL0,
+        };
+      }
+    }
+
+    return {
+      matched: false,
+      title: primaryPw.title,
+      summary: primaryPw.summary,
+      safetyWarning: layer0.warnings.length > 0 ? layer0.warnings.join('；') : undefined,
+      confidenceTier: layer0.confidenceTier,
+      kineticsSummary: kinStr,
+      curvedArrowSuggestions: layer0.curvedArrowSuggestions,
+      recommendedSolvent: layer0.recommendedSolvent,
+      conditionsUsed: cond,
+      competingPathways: layer0.pathways.slice(1).map((pw) => ({
+        label: pw.title,
+        severity: pw.severity,
+        estimatedShare: pw.kinetics ? `ΔG‡ ≈ ${pw.kinetics.deltaGDaggerKjMol} kJ/mol` : pw.reactionClass,
+        mechanism: pw.summary,
+        sideProducts: pw.reactionClass === 'hydrolysis_halide' ? '含氧酸/盐 + 卤化氢或卤化盐' : pw.reactionClass === 'hydride_quench' ? 'H₂↑ + 金属氢氧化物/醇盐' : pw.reactionClass === 'ionic_precipitation' ? '难溶无机沉淀 + 旁观离子' : pw.reactionClass === 'acyl_substitution' ? '羧酸 / 卤化氢 / 醇（离去基团）' : '按化学计量比守恒配平',
+      })),
+      newNodes: [],
+      newEdges: [],
+    };
+  }
+
   return {
     matched: false,
-    title: '未找到直接自发反应路径',
-    summary: `「${combinedText}」在常温下未匹配到已知自发基元反应；你可以添加催化剂/热光条件、用 2D 弯箭头手动推演，或向右侧 AI 副驾驶提问。`,
+    title: '超出常规自发基元反应适用域',
+    summary:
+      layer0.curvedArrowSuggestions.length > 0
+        ? `「${combinedText}」在 ${cond.tempK} K 下未触发高确定度自发路径；建议参考下方守恒型弯箭头电子流向手动推演，或转交右侧 AI 副驾驶定性分析。`
+        : `「${combinedText}」在 ${cond.tempK} K 下未检测到有效的电子给体-受体活性位点（无自发基元路径）；可在上方添加催化剂或升高温度后重试，或转交右侧 AI 副驾驶定性分析。`,
+    confidenceTier: 'out_of_domain',
+    curvedArrowSuggestions: layer0.curvedArrowSuggestions,
+    recommendedSolvent: layer0.recommendedSolvent,
+    conditionsUsed: cond,
     newNodes: [],
     newEdges: [],
   };

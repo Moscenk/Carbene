@@ -30,6 +30,8 @@ export interface PolymerSGroup {
 export interface AtomNode {
   id: number;
   atomic_num: number;
+  /** r10 的 reactivity engine 会读 atom.element（元素符号）。未设置时按 atomic_num 解析。 */
+  element?: string;
   formal_charge: number;
   lone_pairs: number;
   radical_electrons: number;
@@ -44,6 +46,12 @@ export interface AtomNode {
   superatom_label?: string;
   /** 增强立体化学基团标注 (ABS / OR1 / AND1) */
   enhanced_stereo?: EnhancedStereoTag;
+  /**
+   * 芳香性标记。部分来源（SMILES 解析、CDXML 导入、基准测试 parser）会设置；
+   * Molfile V2000 把芳香键存成 order=4 或 Kekulé 交替单双键时不带此字段，
+   * propertyReactivityEngine 因此还做跨表示检测，不只依赖它。
+   */
+  is_aromatic?: boolean;
 }
 
 export interface BondEdge {
@@ -52,6 +60,8 @@ export interface BondEdge {
   to: number;
   order: number; // 1, 2, 3
   stereo: BondStereo;
+  /** 芳香键标记（r10 reactivity engine 读取；order=4 的 Molfile 芳香键可用） */
+  is_aromatic?: boolean;
 }
 
 export interface AtomOverlayCache {
@@ -203,6 +213,15 @@ export interface CanvasNode {
   notes: string;
   kind?: CanvasNodeKind;
   spin_label?: string;
+  /**
+   * 计量模式：
+   *  - 'stoichiometric'（默认）足量：按配平系数恰好反应完
+   *  - 'excess' 过量：该反应物过量推动平衡（仍按配平系数写方程，但标注过量）
+   *  - undefined 等同于 'stoichiometric'
+   */
+  stoich_mode?: 'stoichiometric' | 'excess';
+  /** 显式分子数量比例（摩尔当量）；设置后优先于 stoich_mode 的默认系数 */
+  stoich_ratio?: number | null;
 }
 
 export interface StoichEntry {

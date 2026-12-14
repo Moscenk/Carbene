@@ -634,3 +634,211 @@ pub fn kb_core_spectroscopy(
 pub fn kb_core_cft(app: AppHandle, kind: Option<String>) -> Result<Vec<JsonValue>, String> {
     run_kb_core_cft(&app, kind.as_deref())
 }
+
+// === 新增纯 Rust chem-core RDKit 级扩展 Tauri 命令（兼容 v0.4.0）===
+
+#[derive(serde::Serialize)]
+pub struct ChemConformerResponse {
+    pub graph: chem_core::ChemGraph,
+    pub report: chem_core::Conformer3DReport,
+}
+
+#[tauri::command]
+pub fn chem_parse_smiles(
+    smiles: String,
+    id: Option<String>,
+    auto_layout_2d: Option<bool>,
+) -> Result<(chem_core::ChemGraph, chem_core::GraphSummary), String> {
+    let mut graph = chem_core::parse_smiles(&smiles, id.unwrap_or_else(|| "mol".to_string()))?;
+    if auto_layout_2d.unwrap_or(true) {
+        chem_core::generate_2d_coords(&mut graph);
+    }
+    let summary = chem_core::refresh_l1_overlays(&mut graph);
+    Ok((graph, summary))
+}
+
+#[tauri::command]
+pub fn chem_to_canonical_smiles(graph: chem_core::ChemGraph) -> String {
+    chem_core::to_canonical_smiles(&graph)
+}
+
+#[tauri::command]
+pub fn chem_extended_descriptors(
+    graph: chem_core::ChemGraph,
+) -> chem_core::ExtendedDescriptors {
+    let topo = chem_core::MolTopology::from_graph(&graph);
+    let rings = chem_core::perceive_rings_and_aromaticity(&graph, &topo);
+    chem_core::compute_extended_descriptors(&graph, &topo, &rings)
+}
+
+#[tauri::command]
+pub fn chem_assign_cip(graph: chem_core::ChemGraph) -> chem_core::CipReport {
+    let topo = chem_core::MolTopology::from_graph(&graph);
+    chem_core::assign_cip_labels(&graph, &topo)
+}
+
+#[tauri::command]
+pub fn chem_smarts_match(graph: chem_core::ChemGraph, smarts: String) -> Result<bool, String> {
+    chem_core::smarts_match(&graph, &smarts)
+}
+
+#[tauri::command]
+pub fn chem_detect_functional_groups(
+    graph: chem_core::ChemGraph,
+) -> Vec<chem_core::FunctionalGroupHit> {
+    chem_core::detect_functional_groups(&graph)
+}
+
+#[tauri::command]
+pub fn chem_canonicalize_tautomer(
+    graph: chem_core::ChemGraph,
+) -> chem_core::TautomerResult {
+    chem_core::canonicalize_tautomer(&graph, 32)
+}
+
+#[tauri::command]
+pub fn chem_generate_3d_conformer(
+    mut graph: chem_core::ChemGraph,
+    max_iters: Option<usize>,
+) -> ChemConformerResponse {
+    let report = chem_core::generate_3d_conformer(&mut graph, max_iters.unwrap_or(150));
+    ChemConformerResponse { graph, report }
+}
+
+#[tauri::command]
+pub fn chem_predict_spectroscopy(
+    graph: chem_core::ChemGraph,
+) -> chem_core::SpectroscopyPrediction {
+    chem_core::predict_spectroscopy(&graph)
+}
+
+#[tauri::command]
+pub fn chem_parse_cdxml(cdxml: String, id: Option<String>) -> Result<chem_core::ChemGraph, String> {
+    chem_core::parse_cdxml(&cdxml, id.unwrap_or_else(|| "cdxml_mol".to_string()))
+}
+
+#[tauri::command]
+pub fn chem_export_cdxml(graph: chem_core::ChemGraph) -> String {
+    chem_core::export_cdxml(&graph)
+}
+
+#[tauri::command]
+pub fn chem_parse_molfile_v3000(
+    content: String,
+    id: Option<String>,
+) -> Result<chem_core::ChemGraph, String> {
+    chem_core::parse_v3000_molfile(&content, id.unwrap_or_else(|| "v3000_mol".to_string()))
+}
+
+// === 3D->2D 投影、五大构象互转、论文排版、一站式工作站与 56 万库离线 ECFP4 检索 Tauri 命令 ===
+
+#[tauri::command]
+pub fn chem_project_3d_to_2d(
+    graph: chem_core::ChemGraph,
+    rx_deg: f64,
+    ry_deg: f64,
+    rz_deg: f64,
+) -> chem_core::Projection2DReport {
+    chem_core::project_3d_to_2d_with_wedges(&graph, rx_deg, ry_deg, rz_deg)
+}
+
+#[tauri::command]
+pub fn chem_convert_projection(
+    graph: chem_core::ChemGraph,
+    kind: chem_core::ProjectionKind,
+    front_atom_id: Option<u32>,
+    back_atom_id: Option<u32>,
+) -> Result<chem_core::Projection2DReport, String> {
+    let focus = match (front_atom_id, back_atom_id) {
+        (Some(f), Some(b)) => Some((f, b)),
+        _ => None,
+    };
+    chem_core::convert_projection(&graph, kind, focus)
+}
+
+#[tauri::command]
+pub fn chem_expand_superatom(abbr: String) -> Result<chem_core::ChemGraph, String> {
+    chem_core::expand_superatom(&abbr)
+}
+
+#[tauri::command]
+pub fn chem_detect_contractible_groups(
+    graph: chem_core::ChemGraph,
+) -> Vec<chem_core::ContractibleGroupHit> {
+    chem_core::detect_contractible_groups(&graph)
+}
+
+#[tauri::command]
+pub fn chem_export_latex_chemnum(
+    figure_pdf_path: String,
+    compound_keys: Vec<(String, f64, f64)>,
+    caption: String,
+    label: String,
+) -> String {
+    chem_core::export_latex_chemnum(&figure_pdf_path, &compound_keys, &caption, &label)
+}
+
+#[tauri::command]
+pub fn chem_export_clipboard_svg(graph: chem_core::ChemGraph) -> Result<String, String> {
+    chem_core::export_clipboard_svg_bundle(&graph)
+}
+
+#[tauri::command]
+pub fn chem_parse_clipboard_svg(svg: String) -> Result<chem_core::ChemGraph, String> {
+    chem_core::parse_clipboard_svg_bundle(&svg)
+}
+
+#[tauri::command]
+pub fn chem_analyze_workstation(
+    mut graph: chem_core::ChemGraph,
+) -> chem_core::WorkstationAnalysis {
+    chem_core::analyze_molecule_workstation(&mut graph)
+}
+
+#[tauri::command]
+pub fn kb_sqlite_similarity_search(
+    app: AppHandle,
+    query_smiles: String,
+    min_tanimoto: Option<f64>,
+    top_k: Option<usize>,
+) -> Result<Vec<crate::kb_fp_index::SimilaritySearchHit>, String> {
+    crate::kb_fp_index::run_kb_similarity_search(
+        &app,
+        &query_smiles,
+        min_tanimoto.unwrap_or(0.45),
+        top_k.unwrap_or(30),
+    )
+}
+
+
+#[tauri::command]
+pub async fn run_xtb_reaction_path(
+    app: AppHandle,
+    reactant_xyz: String,
+    product_xyz: String,
+    net_charge: i32,
+    unpaired: u32,
+    solvent: Option<String>,
+    custom_path: Option<String>,
+) -> Result<crate::sidecar_xtb::XtbPathResult, String> {
+    crate::sidecar_xtb::run_xtb_path(
+        &app,
+        &reactant_xyz,
+        &product_xyz,
+        net_charge,
+        unpaired,
+        solvent.as_deref(),
+        custom_path.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub fn evaluate_mixture_reactivity_cmd(
+    graphs: Vec<chem_core::ChemGraph>,
+    solvent: String,
+    temp_k: f64,
+) -> chem_core::MixtureReactivityReport {
+    let refs: Vec<&chem_core::ChemGraph> = graphs.iter().collect();
+    chem_core::evaluate_mixture_reactivity(&refs, &solvent, temp_k)
+}

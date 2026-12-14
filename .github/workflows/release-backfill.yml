@@ -1,5 +1,3 @@
-# 为历史 tag 补建多平台产物。
-
 name: Backfill Release Artifacts
 
 on:

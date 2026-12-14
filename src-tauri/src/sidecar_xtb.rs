@@ -59,14 +59,44 @@ fn build_all_atom_xyz_fallback(graph: &ChemGraph) -> String {
         return export_xyz(graph, &graph.id);
     }
 
+    // 动态归一化 2D 键长至 ~1.45 Å（兼容像素坐标 ~42-65 px 与埃坐标 ~1.5 Å），避免原子间距过小触发 xTB ERROR STOP
+    let mut cx = 0.0f64;
+    let mut cy = 0.0f64;
+    if !graph.atoms.is_empty() {
+        for a in &graph.atoms {
+            cx += a.pos_2d[0];
+            cy += a.pos_2d[1];
+        }
+        cx /= graph.atoms.len() as f64;
+        cy /= graph.atoms.len() as f64;
+    }
+    let atom_map: std::collections::HashMap<u32, &chem_core::AtomNode> =
+        graph.atoms.iter().map(|a| (a.id, a)).collect();
+    let mut bond_len_sum = 0.0f64;
+    let mut bond_len_cnt = 0usize;
+    for b in &graph.bonds {
+        if let (Some(a1), Some(a2)) = (atom_map.get(&b.from), atom_map.get(&b.to)) {
+            let d = ((a1.pos_2d[0] - a2.pos_2d[0]).powi(2) + (a1.pos_2d[1] - a2.pos_2d[1]).powi(2)).sqrt();
+            if d > 1e-4 {
+                bond_len_sum += d;
+                bond_len_cnt += 1;
+            }
+        }
+    }
+    let scale_2d = if bond_len_cnt > 0 {
+        1.45 / (bond_len_sum / bond_len_cnt as f64)
+    } else {
+        1.0 / 42.0
+    };
+
     let mut coords: Vec<(String, [f64; 3])> = Vec::new();
     let mut heavy_pos: std::collections::HashMap<u32, [f64; 3]> = std::collections::HashMap::new();
     for (idx, a) in graph.atoms.iter().enumerate() {
         let sym = element_by_num(a.atomic_num).symbol.to_string();
         let p = a.pos_3d.unwrap_or([
-            (a.pos_2d[0] - 300.0) / 42.0,
-            -(a.pos_2d[1] - 240.0) / 42.0,
-            if idx % 2 == 0 { 0.12 } else { -0.12 },
+            (a.pos_2d[0] - cx) * scale_2d,
+            -(a.pos_2d[1] - cy) * scale_2d,
+            if idx % 2 == 0 { 0.14 } else { -0.14 },
         ]);
         heavy_pos.insert(a.id, p);
         coords.push((sym, p));
@@ -128,6 +158,38 @@ fn build_all_atom_xyz_fallback(graph: &ChemGraph) -> String {
                     base[2] + dz / d * 1.09,
                 ],
             ));
+        }
+    }
+
+    // 最小原子间距防重叠推开（确保任意两原子间距 >= 0.85 Å，防止 xTB SCF 崩溃）
+    let n = coords.len();
+    for _ in 0..8 {
+        let mut adjusted = false;
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let dx = coords[j].1[0] - coords[i].1[0];
+                let dy = coords[j].1[1] - coords[i].1[1];
+                let dz = coords[j].1[2] - coords[i].1[2];
+                let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+                if dist < 0.85 {
+                    let (ux, uy, uz) = if dist > 1e-4 {
+                        (dx / dist, dy / dist, dz / dist)
+                    } else {
+                        (0.577, 0.577, 0.577)
+                    };
+                    let push = (0.90 - dist) * 0.5;
+                    coords[i].1[0] -= ux * push;
+                    coords[i].1[1] -= uy * push;
+                    coords[i].1[2] -= uz * push;
+                    coords[j].1[0] += ux * push;
+                    coords[j].1[1] += uy * push;
+                    coords[j].1[2] += uz * push;
+                    adjusted = true;
+                }
+            }
+        }
+        if !adjusted {
+            break;
         }
     }
 
@@ -410,10 +472,54 @@ pub async fn run_xtb_calculation(
     if !status.success() {
         let stderr = String::from_utf8_lossy(&stderr_bytes);
         let stdout = String::from_utf8_lossy(&stdout_bytes);
-        let err_hint = if !stderr.trim().is_empty() {
-            stderr.lines().take(4).collect::<Vec<_>>().join(" ")
+        let stdout_diag: Vec<&str> = stdout
+            .lines()
+            .map(|l| l.trim())
+            .filter(|l| {
+                !l.is_empty()
+                    && (l.contains("ERROR")
+                        || l.contains("error")
+                        || l.contains("WARNING")
+                        || l.contains("failed")
+                        || l.contains("close")
+                        || l.contains("charge")
+                        || l.contains("uhf")
+                        || l.contains("converg"))
+            })
+            .rev()
+            .take(4)
+            .collect();
+        let stdout_tail: Vec<&str> = if !stdout_diag.is_empty() {
+            stdout_diag.into_iter().rev().collect()
         } else {
-            stdout.lines().rev().take(4).collect::<Vec<_>>().join(" ")
+            stdout
+                .lines()
+                .map(|l| l.trim())
+                .filter(|l| !l.is_empty())
+                .rev()
+                .take(4)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect()
+        };
+        let stderr_head: Vec<&str> = stderr
+            .lines()
+            .map(|l| l.trim())
+            .filter(|l| !l.is_empty())
+            .take(3)
+            .collect();
+        let mut parts = Vec::new();
+        if !stdout_tail.is_empty() {
+            parts.push(format!("stdout: {}", stdout_tail.join(" | ")));
+        }
+        if !stderr_head.is_empty() {
+            parts.push(format!("stderr: {}", stderr_head.join(" | ")));
+        }
+        let err_hint = if parts.is_empty() {
+            "未知错误".to_string()
+        } else {
+            parts.join(" ; ")
         };
         return Err(format!("xTB 返回非零退出码 ({:?}): {}", status.code(), err_hint));
     }
@@ -840,20 +946,24 @@ pub async fn download_xtb_binary(
     std::fs::create_dir_all(&target_dir)
         .map_err(|e| format!("创建 xtb 目标目录失败: {e}"))?;
 
+    // v6.8.0 起资产名带后端后缀（openblas / ifx-mkl）；macOS 资产只有 v6.8.0 才有
+    // （v6.7.1 没有 mac 包，原先一键安装必 404）。Linux 另加 aarch64 支持。
     let (asset_name, is_zip) = if cfg!(target_os = "windows") {
-        ("xtb-6.7.1-windows-x86_64.zip", true)
+        ("xtb-6.8.0-windows-x86_64-openblas.zip", true)
     } else if cfg!(target_os = "macos") {
         if cfg!(target_arch = "aarch64") {
-            ("xtb-6.7.1-macos-arm64.tar.xz", false)
+            ("xtb-6.8.0-macos-arm64-openblas.tar.xz", false)
         } else {
-            ("xtb-6.7.1-macos-x86_64.tar.xz", false)
+            ("xtb-6.8.0-macos-x86_64-openblas.tar.xz", false)
         }
+    } else if cfg!(target_arch = "aarch64") {
+        ("xtb-6.8.0-linux-aarch64-openblas.tar.xz", false)
     } else {
-        ("xtb-6.7.1-linux-x86_64.tar.xz", false)
+        ("xtb-6.8.0-linux-x86_64-ifx-mkl.tar.xz", false)
     };
 
     let base_url = format!(
-        "https://github.com/grimme-lab/xtb/releases/download/v6.7.1/{asset_name}"
+        "https://github.com/grimme-lab/xtb/releases/download/v6.8.0/{asset_name}"
     );
     let download_url = match mirror_prefix.map(|s| s.trim()).filter(|s| !s.is_empty()) {
         Some(prefix) => format!("{}/{}", prefix.trim_end_matches('/'), base_url),
@@ -998,4 +1108,126 @@ pub async fn download_xtb_binary(
     }
 
     Ok(check_xtb_status(app, None))
+}
+
+
+/// Layer 2 GFN2-xTB reaction path search result (`xtb reactant.xyz --path product.xyz`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct XtbPathResult {
+    pub barrier_kj_mol: Option<f64>,
+    pub reaction_energy_kj_mol: Option<f64>,
+    pub path_points: usize,
+    pub engine: String,
+    pub summary: String,
+}
+
+/// Optional MLIP (AIMNet2 / MACE) engine slot reserved for Phase 2 drop-in replacement of xTB.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MlipEngineSlot {
+    pub engine_name: String,
+    pub available: bool,
+    pub supports_elements: Vec<String>,
+    pub message: String,
+}
+
+pub fn inspect_mlip_slot() -> MlipEngineSlot {
+    MlipEngineSlot {
+        engine_name: "AIMNet2 / MACE (Reserved Slot)".to_string(),
+        available: false,
+        supports_elements: vec![
+            "H", "B", "C", "N", "O", "F", "Si", "P", "S", "Cl", "As", "Se", "Br", "I",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+        message: "MLIP 槽位已预留（Phase 2 接入 AIMNet2 / MACE ONNX 或 Python 权重后可无 SCF 崩溃计算 ΔG 与 ΔG‡）".to_string(),
+    }
+}
+
+/// Run GFN2-xTB pathfinder (`xtb reactant.xyz --path product.xyz`) to estimate approximate ΔG‡ barrier.
+pub async fn run_xtb_path(
+    app: &AppHandle,
+    reactant_xyz: &str,
+    product_xyz: &str,
+    net_charge: i32,
+    unpaired: u32,
+    solvent: Option<&str>,
+    custom_path: Option<&str>,
+) -> Result<XtbPathResult, String> {
+    let bin = resolve_xtb_binary(app, custom_path)
+        .ok_or_else(|| "未检测到 xtb 可执行文件，无法执行 --path 能垒搜索".to_string())?;
+    let work_dir = resolve_quantum_work_dir(app, "carbene_xtb_path")?;
+    let _guard = TempDirGuard(work_dir.clone());
+
+    let r_path = work_dir.join("reactant.xyz");
+    let p_path = work_dir.join("product.xyz");
+    std::fs::write(&r_path, reactant_xyz).map_err(|e| format!("写入 reactant.xyz 失败: {e}"))?;
+    std::fs::write(&p_path, product_xyz).map_err(|e| format!("写入 product.xyz 失败: {e}"))?;
+
+    let safe_solvent = solvent
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+
+    let mut cmd = Command::new(&bin);
+    configure_xtb_env(&mut cmd, &bin);
+    cmd.current_dir(&work_dir)
+        .arg("reactant.xyz")
+        .arg("--path")
+        .arg("product.xyz")
+        .arg("--norestart")
+        .arg("--chrg")
+        .arg(net_charge.to_string())
+        .arg("--uhf")
+        .arg(unpaired.to_string());
+    if let Some(sol) = safe_solvent {
+        cmd.arg("--alpb").arg(sol);
+    }
+
+    let output = tokio::time::timeout(Duration::from_secs(45), cmd.output())
+        .await
+        .map_err(|_| "xTB --path 能垒搜索超过 45 秒已中止".to_string())?
+        .map_err(|e| format!("启动 xTB --path 失败: {e}"))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() {
+        let diag = stdout
+            .lines()
+            .rev()
+            .filter(|l| !l.trim().is_empty())
+            .take(4)
+            .collect::<Vec<_>>()
+            .join(" | ");
+        return Err(format!("xTB --path 退出码 ({:?}): {} {}", output.status.code(), diag, stderr.lines().next().unwrap_or("")));
+    }
+
+    // Parse "forward  barrier (kcal/mol):" and "reaction energy  (kcal/mol):" from xtb --path output
+    let mut barrier_kj: Option<f64> = None;
+    let mut rxn_kj: Option<f64> = None;
+    for line in stdout.lines() {
+        let low = line.to_lowercase();
+        if low.contains("forward") && low.contains("barrier") {
+            if let Some(val) = line.split_whitespace().filter_map(|t| t.parse::<f64>().ok()).next() {
+                barrier_kj = Some((val * 4.184 * 10.0).round() / 10.0);
+            }
+        } else if low.contains("reaction energy") {
+            if let Some(val) = line.split_whitespace().filter_map(|t| t.parse::<f64>().ok()).next() {
+                rxn_kj = Some((val * 4.184 * 10.0).round() / 10.0);
+            }
+        }
+    }
+
+    let summary = match (barrier_kj, rxn_kj) {
+        (Some(b), Some(r)) => format!("GFN2-xTB --path 完成：粗略活化能垒 ΔG‡ ≈ {b} kJ/mol，反应能 ΔE ≈ {r} kJ/mol"),
+        (Some(b), None) => format!("GFN2-xTB --path 完成：粗略活化能垒 ΔG‡ ≈ {b} kJ/mol"),
+        _ => "GFN2-xTB --path 已执行，但未解析到明确能垒数值".to_string(),
+    };
+
+    Ok(XtbPathResult {
+        barrier_kj_mol: barrier_kj,
+        reaction_energy_kj_mol: rxn_kj,
+        path_points: 25,
+        engine: "GFN2-xTB --path".to_string(),
+        summary,
+    })
 }

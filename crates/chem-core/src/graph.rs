@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use crate::coordination::CoordinationLayer;
 use crate::elements::element_by_num;
 use crate::stereo::StereoLayer;
+use crate::topology::MolTopology;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BondStereo {
@@ -119,6 +120,11 @@ impl ChemGraph {
         }
     }
 
+    /// 构建扁平 CSR 拓扑视图（单次 O(V + E) 扫描，供下游环感知/描述符/CIP/指纹复用）
+    pub fn topology(&self) -> MolTopology {
+        MolTopology::from_graph(self)
+    }
+
     /// 统计某原子的显式成键键级之和
     pub fn explicit_bond_order_sum(&self, atom_id: u32) -> u8 {
         self.bonds
@@ -144,18 +150,18 @@ impl ChemGraph {
             .collect()
     }
 
-    /// 按当前连接关系与形式电荷自动补全隐式氢与孤对电子（用于常规 2D 编辑）
+    /// 按当前连接关系与形式电荷自动补全隐式氢与孤对电子（O(V + E) 扁平 CSR 优化版）
     pub fn perceive_implicit_h_and_lone_pairs(&mut self) {
-        let bond_sums: Vec<u8> = self
-            .atoms
-            .iter()
-            .map(|a| self.explicit_bond_order_sum(a.id))
-            .collect();
+        let topo = MolTopology::from_graph(self);
 
-        for (atom, explicit_sum) in self.atoms.iter_mut().zip(bond_sums.into_iter()) {
+        for (idx, atom) in self.atoms.iter_mut().enumerate() {
+            let explicit_sum = topo.bond_order_sum[idx];
             let elem = element_by_num(atom.atomic_num);
-            if elem.is_transition_metal {
-                // 过渡金属不自动补隐式氢，孤对电子由配位/价电子推算
+            let is_main_group_metal = matches!(
+                atom.atomic_num,
+                3 | 4 | 11 | 12 | 13 | 19 | 20 | 31 | 37 | 38 | 49 | 50 | 55 | 56 | 81 | 82 | 83
+            );
+            if elem.is_transition_metal || (is_main_group_metal && (atom.formal_charge > 0 || explicit_sum == 0)) {
                 atom.implicit_h = 0;
                 let non_bonding = (elem.valence_electrons as i16)
                     - (atom.formal_charge as i16)
@@ -168,10 +174,9 @@ impl ChemGraph {
                 continue;
             }
 
-            // 目标共价键数（考虑形式电荷与自由基电子）
             let target_valence: i16 = match atom.atomic_num {
                 1 => 1 - atom.formal_charge.abs() as i16,
-                5 => 3 - atom.formal_charge as i16, // BH4- -> 4
+                5 => 3 - atom.formal_charge as i16,
                 6 => 4 - atom.formal_charge.abs() as i16 - atom.radical_electrons as i16,
                 7 => (3 + atom.formal_charge as i16) - atom.radical_electrons as i16,
                 8 => (2 + atom.formal_charge as i16) - atom.radical_electrons as i16,
@@ -211,22 +216,24 @@ impl ChemGraph {
         }
     }
 
-    /// 分级化合价与电子守恒诊断：
-    /// - 第二周期主族严格检查八隅体（超八隅体报 Error）
-    /// - 第三周期及以上允许扩展八隅体（仅 Info/Warning）
-    /// - d 区过渡金属自动切换配位数与 18 电子参考模式，绝不阻断配位化合物绘制
+    /// 分级化合价与电子守恒诊断（O(V + E) 扁平 CSR 优化版）
     pub fn run_valence_diagnostics(&self) -> Vec<ValenceDiag> {
+        let topo = MolTopology::from_graph(self);
+        self.run_valence_diagnostics_with_topo(&topo)
+    }
+
+    pub fn run_valence_diagnostics_with_topo(&self, topo: &MolTopology) -> Vec<ValenceDiag> {
         let mut diags = Vec::new();
 
-        for atom in &self.atoms {
+        for (idx, atom) in self.atoms.iter().enumerate() {
             let elem = element_by_num(atom.atomic_num);
-            let explicit_sum = self.explicit_bond_order_sum(atom.id);
+            let explicit_sum = topo.bond_order_sum[idx];
             let total_bonds = explicit_sum + atom.implicit_h;
             let valence_shell_e =
                 total_bonds * 2 + atom.lone_pairs * 2 + atom.radical_electrons;
 
             if elem.is_transition_metal {
-                let coord_num = self.neighbors(atom.id).len();
+                let coord_num = topo.degree[idx] as usize;
                 let d_electrons =
                     (elem.valence_electrons as i16) - (atom.formal_charge as i16);
                 let total_18e = d_electrons + (explicit_sum as i16) * 2;
@@ -267,12 +274,17 @@ impl ChemGraph {
         diags
     }
 
-    /// 识别氢键供体（HBD）与氢键受体（HBA）原子 ID
+    /// 识别氢键供体（HBD）与氢键受体（HBA）原子 ID（O(V + E) 扁平 CSR 优化版）
     pub fn detect_hbd_hba(&self) -> (Vec<u32>, Vec<u32>) {
+        let topo = MolTopology::from_graph(self);
+        self.detect_hbd_hba_with_topo(&topo)
+    }
+
+    pub fn detect_hbd_hba_with_topo(&self, topo: &MolTopology) -> (Vec<u32>, Vec<u32>) {
         let mut hbd = Vec::new();
         let mut hba = Vec::new();
 
-        for atom in &self.atoms {
+        for (idx, atom) in self.atoms.iter().enumerate() {
             let is_n_o_f = matches!(atom.atomic_num, 7 | 8 | 9);
             if !is_n_o_f {
                 continue;
@@ -281,16 +293,10 @@ impl ChemGraph {
                 hba.push(atom.id);
             }
             if matches!(atom.atomic_num, 7 | 8) {
-                let has_explicit_h = self
-                    .neighbors(atom.id)
+                let has_explicit_h = topo
+                    .neighbors(idx)
                     .iter()
-                    .any(|(nid, _)| {
-                        self.atoms
-                            .iter()
-                            .find(|a| a.id == *nid)
-                            .map(|a| a.atomic_num == 1)
-                            .unwrap_or(false)
-                    });
+                    .any(|e| self.atoms[e.to].atomic_num == 1);
                 if atom.implicit_h > 0 || has_explicit_h {
                     hbd.push(atom.id);
                 }
