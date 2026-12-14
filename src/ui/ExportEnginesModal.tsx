@@ -595,13 +595,13 @@ export const ExportEnginesModal: React.FC = () => {
                             )
                             .finally(() => setIsDownloadingInt8(false));
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-600 hover:brightness-110 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                       >
                         {isDownloadingInt8
                           ? '正在下载 INT8 模型…'
                           : '一键下载 ReactionT5 INT8 模型（192 MB）'}
                       </button>
-                      <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-emerald-400/90">
+                      <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-emerald-400">
                         推荐 · 无需 PyTorch/CUDA
                       </span>
                     </div>
@@ -626,10 +626,10 @@ export const ExportEnginesModal: React.FC = () => {
                       {showExperimental ? '收起实验性选项' : '实验性：使用完整 PyTorch 权重（⟶）'}
                     </button>
                     {showExperimental && (
-                      <div className="rounded border border-amber-800/60 bg-amber-950/20 p-2.5 space-y-2">
-                        <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300/90">
+                      <div className="rounded border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-2">
+                        <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300">
                           需要 758 MB 权重 + 约 1.7 GB 的 torch/transformers 依赖，推理慢约 6 倍。
-                          <strong className="text-amber-200"> 对精度的提升非常有限</strong>
+                          <strong className="text-amber-300"> 对精度的提升非常有限</strong>
                           （六个测试反应 Top-1 与本页 INT8 版完全一致），
                           仅在你需要微调模型或排查 INT8 问题时使用。
                         </p>
@@ -643,7 +643,7 @@ export const ExportEnginesModal: React.FC = () => {
                                 .then(() => setNotice('PyTorch 权重已下载并启用'))
                                 .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)));
                             }}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-800 hover:bg-amber-700 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                           >
                             {isDownloadingModel ? '正在下载…' : '下载 PyTorch 权重（758 MB）'}
                           </button>
