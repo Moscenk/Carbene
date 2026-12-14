@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
-import { ArrowRight, Calculator, ChevronDown, ChevronUp, GripVertical, Scale } from 'lucide-react';
+import { ArrowRight, Calculator, ChevronDown, ChevronUp, FileSpreadsheet, GripVertical, Scale } from 'lucide-react';
+import {
+  generateElnMarkdown,
+  generateElnPrintableHtml,
+  generateElnStoichCsv,
+} from '../kernel/elnExport';
 import { evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
+import { copyTextToClipboard, saveTextFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -20,6 +26,8 @@ export const StoichBar: React.FC = () => {
   const selectNode = useWorkspaceStore((s) => s.selectNode);
 
   const [collapsed, setCollapsed] = useState(false);
+  const [showElnMenu, setShowElnMenu] = useState(false);
+  const [elnFeedback, setElnFeedback] = useState<string | null>(null);
   const [dragEdgeIdx, setDragEdgeIdx] = useState<number | null>(null);
   const [dragEntry, setDragEntry] = useState<{
     edgeId: string;
@@ -70,6 +78,68 @@ export const StoichBar: React.FC = () => {
             <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
               RME {greenMetrics.rmePct}% · PMI {greenMetrics.pmi} · E={greenMetrics.eFactor}
             </span>
+            <div className="relative font-sans">
+              <button
+                type="button"
+                onClick={() => setShowElnMenu((v) => !v)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-semibold"
+                title="一键导出带液体加样体积 (mL/μL)、GHS 危险卡与绿色指标的 ELN 实验记录单"
+              >
+                <FileSpreadsheet className="w-3 h-3" />
+                {elnFeedback ?? '导出实验单'}
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {showElnMenu && (
+                <div
+                  onMouseLeave={() => setShowElnMenu(false)}
+                  className="absolute right-0 bottom-full mb-1 z-50 w-52 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowElnMenu(false);
+                      void copyTextToClipboard(generateElnMarkdown(doc)).then(() => {
+                        setElnFeedback('已复制 Markdown');
+                        window.setTimeout(() => setElnFeedback(null), 2000);
+                      });
+                    }}
+                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                  >
+                    复制 ELN Markdown 实验单
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowElnMenu(false);
+                      void saveTextFile('carbene_eln_report.md', 'ELN 实验记录单 (.md)', ['md'], generateElnMarkdown(doc));
+                    }}
+                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                  >
+                    导出 Markdown 记录 (.md)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowElnMenu(false);
+                      void saveTextFile('carbene_eln_printable.html', '可打印实验报告 (.html / PDF)', ['html'], generateElnPrintableHtml(doc));
+                    }}
+                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-emerald-300 font-medium"
+                  >
+                    导出打印版实验单 (.html/PDF)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowElnMenu(false);
+                      void saveTextFile('carbene_stoichiometry.csv', 'Excel 投料表 (.csv)', ['csv'], generateElnStoichCsv(doc));
+                    }}
+                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                  >
+                    导出 Excel 投料表 (.csv)
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

@@ -14,6 +14,8 @@ import { resolveTheme } from '../theme/themes';
 
 interface MechanismVisualViewerProps {
   initialAtlasId?: string | null;
+  /** 若提供当前底物实时生成的动态机理，则置顶展示于列表并默认优先呈现 */
+  dynamicEntry?: MechAtlasEntry | null;
   onClose?: () => void;
   /** 嵌入式精简视图（如内嵌在反应边弹层中） */
   compact?: boolean;
@@ -559,6 +561,7 @@ const StepStageSvg: React.FC<{ step: MechVisualStep; isDark: boolean }> = ({ ste
 
 export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
   initialAtlasId,
+  dynamicEntry = null,
   onClose,
   compact = false,
 }) => {
@@ -568,7 +571,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
 
   const [domain, setDomain] = useState<MechAtlasDomain | 'all'>('all');
   const [selectedId, setSelectedId] = useState<string>(
-    initialAtlasId || MECHANISM_VISUAL_ATLAS[0].id
+    initialAtlasId || dynamicEntry?.id || MECHANISM_VISUAL_ATLAS[0].id
   );
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -577,12 +580,20 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
     if (initialAtlasId) {
       setSelectedId(initialAtlasId);
       setStepIdx(0);
+    } else if (dynamicEntry) {
+      setSelectedId(dynamicEntry.id);
+      setStepIdx(0);
     }
-  }, [initialAtlasId]);
+  }, [initialAtlasId, dynamicEntry]);
 
-  const filtered = MECHANISM_VISUAL_ATLAS.filter((m) => domain === 'all' || m.domain === domain);
+  const allEntries = dynamicEntry
+    ? [dynamicEntry, ...MECHANISM_VISUAL_ATLAS]
+    : MECHANISM_VISUAL_ATLAS;
+  const filtered = allEntries.filter(
+    (m) => domain === 'all' || m.id === dynamicEntry?.id || m.domain === domain
+  );
   const activeEntry: MechAtlasEntry =
-    MECHANISM_VISUAL_ATLAS.find((m) => m.id === selectedId) ?? filtered[0] ?? MECHANISM_VISUAL_ATLAS[0];
+    allEntries.find((m) => m.id === selectedId) ?? filtered[0] ?? MECHANISM_VISUAL_ATLAS[0];
   const safeStepIdx = Math.min(stepIdx, activeEntry.steps.length - 1);
   const activeStep = activeEntry.steps[safeStepIdx];
 

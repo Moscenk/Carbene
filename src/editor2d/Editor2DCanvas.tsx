@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ClipboardCopy,
   Copy,
   FlipHorizontal2,
   FlipVertical2,
@@ -10,8 +11,13 @@ import {
 } from 'lucide-react';
 import { elementBySymbol } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, ChemGraph, ElectronSource, ElectronTarget } from '../kernel/types';
-import { parseMolfileV2000 } from '../kernel/kernelBridge';
-import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
+import {
+  copyPngToClipboard,
+  copyTextToClipboard,
+  exportGraphAcsSvg,
+  parseMolfileV2000,
+} from '../kernel/kernelBridge';
+import { graphToSmilesWorker, smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 import { attachTemplateToAtom, fuseTemplateToBond, stampTemplateAtPoint } from './templateFusion';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
@@ -62,6 +68,71 @@ interface DragArrowPreview {
   start: [number, number];
   cursor: [number, number];
   electrons: 1 | 2;
+}
+
+interface DragChainPreview {
+  startAtomId: number | null;
+  points: Array<[number, number]>;
+}
+
+/** 计算 ChemDraw 锯齿碳链工具在起止拖拽方向上的多折线顶点 */
+function computeChainPoints(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): Array<[number, number]> {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 16) return [[x0, y0]];
+  const stepAdvance = BOND_LEN * Math.cos(Math.PI / 6);
+  const nBonds = Math.max(1, Math.min(20, Math.round(dist / stepAdvance)));
+  const axisAngle = Math.atan2(dy, dx);
+  const pts: Array<[number, number]> = [[x0, y0]];
+  let cx = x0;
+  let cy = y0;
+  for (let i = 0; i < nBonds; i++) {
+    const offsetAngle = i % 2 === 0 ? -Math.PI / 6 : Math.PI / 6;
+    const ang = axisAngle + offsetAngle;
+    cx += BOND_LEN * Math.cos(ang);
+    cy += BOND_LEN * Math.sin(ang);
+    pts.push([Math.round(cx * 10) / 10, Math.round(cy * 10) / 10]);
+  }
+  return pts;
+}
+
+async function svgMarkupToPngDataUrl(svgString: string, scale = 3): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = (img.width || 480) * scale;
+        const h = (img.height || 320) * scale;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('无法创建 2D Canvas');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('SVG 光栅化失败'));
+    };
+    img.src = url;
+  });
 }
 
 interface Marquee2D {
@@ -164,7 +235,9 @@ export const Editor2DCanvas: React.FC = () => {
   const [hoveredBondId, setHoveredBondId] = useState<number | null>(null);
   const [hotspotPrompt, setHotspotPrompt] = useState<{ atomId: number; value: string; expandMode: boolean } | null>(null);
   const [dragBond, setDragBond] = useState<DragBondPreview | null>(null);
+  const [dragChain, setDragChain] = useState<DragChainPreview | null>(null);
   const [dragArrow, setDragArrow] = useState<DragArrowPreview | null>(null);
+  const [clipNotice, setClipNotice] = useState<string | null>(null);
   const [selectedAtomIds, setSelectedAtomIds] = useState<number[]>([]);
   const [marquee, setMarquee] = useState<Marquee2D | null>(null);
   const [dragMove, setDragMove] = useState<DragMoveSelection | null>(null);
@@ -232,6 +305,56 @@ export const Editor2DCanvas: React.FC = () => {
       .filter((b) => selSet.has(b.from) && selSet.has(b.to))
       .map((b) => ({ ...b }));
     setClipboardFrag({ atoms, bonds });
+    const subGraph: ChemGraph = { ...graph, atoms, bonds };
+    void graphToSmilesWorker(subGraph)
+      .then((smi) => {
+        if (smi) void copyTextToClipboard(smi);
+      })
+      .catch(() => {});
+  };
+
+  const handleCopyImageToClipboard = async () => {
+    if (graph.atoms.length === 0) return;
+    try {
+      const svg = await exportGraphAcsSvg(graph);
+      const png = await svgMarkupToPngDataUrl(svg, 3);
+      await copyPngToClipboard(png);
+      setClipNotice('已复制 3x 高清图，可直接 Ctrl+V 粘贴到 Word/PPT');
+      window.setTimeout(() => setClipNotice(null), 2600);
+    } catch (e) {
+      setClipNotice(e instanceof Error ? e.message : '复制高清图失败');
+      window.setTimeout(() => setClipNotice(null), 2600);
+    }
+  };
+
+  const handleSystemClipboardPaste = async () => {
+    if (clipboardFrag && clipboardFrag.atoms.length > 0) {
+      pasteClipboardAtoms();
+      return;
+    }
+    try {
+      const text = (await navigator.clipboard?.readText())?.trim() ?? '';
+      if (!text) return;
+      if (text.includes('V2000') || text.includes('<CDXML')) {
+        await useWorkspaceStore.getState().importRawFile(
+          text.includes('<CDXML') ? 'clipboard.cdxml' : 'clipboard.mol',
+          text.includes('<CDXML') ? 'cdxml' : 'mol',
+          text
+        );
+        return;
+      }
+      if (!text.includes('\n') && text.length <= 320 && /^[A-Za-z0-9@+\-\[\]()=#$./\\:%]+$/.test(text)) {
+        const mol2d = await smilesTo2DMolfileWorker(text);
+        const [, imported] = await parseMolfileV2000(mol2d, 'paste-frag');
+        if (imported.atoms.length > 0) {
+          await commitActiveGraphEdit((draft) => {
+            stampTemplateAtPoint(draft, imported, 260, 190);
+          }, `已从剪贴板 SMILES 粘贴结构 (${text})`);
+        }
+      }
+    } catch {
+      // 浏览器无剪贴板读取权限时静默跳过
+    }
   };
 
   const pasteClipboardAtoms = () => {
@@ -297,14 +420,24 @@ export const Editor2DCanvas: React.FC = () => {
         setSelectedAtomIds(graph.atoms.map((a) => a.id));
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && selectedAtomIds.length > 0) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
         e.preventDefault();
-        copySelectedAtoms();
+        if (selectedAtomIds.length > 0) {
+          copySelectedAtoms();
+        } else if (graph.atoms.length > 0) {
+          void graphToSmilesWorker(graph).then((smi) => {
+            if (smi) {
+              void copyTextToClipboard(smi);
+              setClipNotice(`已复制 SMILES 到系统剪贴板：${smi}`);
+              window.setTimeout(() => setClipNotice(null), 2200);
+            }
+          });
+        }
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && clipboardFrag) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
         e.preventDefault();
-        pasteClipboardAtoms();
+        void handleSystemClipboardPaste();
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedAtomIds.length > 0 && hoveredAtomId === null) {
@@ -389,7 +522,7 @@ export const Editor2DCanvas: React.FC = () => {
             return;
           }
         }
-        if (k === 'r') {
+        if (k === 'r' && e.shiftKey) {
           e.preventDefault();
           void commitActiveGraphEdit((draft) => {
             setAtomRGroupLabel(draft, hoveredAtomId, 'R1');
@@ -417,6 +550,12 @@ export const Editor2DCanvas: React.FC = () => {
         if (k === 'v') {
           e.preventDefault();
           setActiveTool('select');
+        } else if (k === 'k') {
+          e.preventDefault();
+          setActiveTool('chain');
+        } else if (k === 'b') {
+          e.preventDefault();
+          setActiveTool('bond');
         } else if (k === 'e') {
           e.preventDefault();
           setActiveTool('erase');
@@ -510,6 +649,8 @@ export const Editor2DCanvas: React.FC = () => {
     if (activeTool === 'cyclopentane') return void stampRingAt(x, y, 5, false);
     if (activeTool === 'bond') {
       setDragBond({ fromAtomId: null, x0: x, y0: y, x1: x, y1: y });
+    } else if (activeTool === 'chain') {
+      setDragChain({ startAtomId: null, points: [[x, y]] });
     }
   };
 
@@ -563,6 +704,11 @@ export const Editor2DCanvas: React.FC = () => {
         y0: atom.pos_2d[1],
         x1: atom.pos_2d[0],
         y1: atom.pos_2d[1],
+      });
+    } else if (activeTool === 'chain') {
+      setDragChain({
+        startAtomId: atom.id,
+        points: [[atom.pos_2d[0], atom.pos_2d[1]]],
       });
     }
   };
@@ -622,6 +768,14 @@ export const Editor2DCanvas: React.FC = () => {
       setDragMove({ ...dragMove, dx: x - dragMove.startX, dy: y - dragMove.startY });
       return;
     }
+    if (dragChain) {
+      const origin = dragChain.points[0];
+      setDragChain({
+        ...dragChain,
+        points: computeChainPoints(origin[0], origin[1], x, y),
+      });
+      return;
+    }
     if (dragBond) {
       const dist = Math.hypot(x - dragBond.x0, y - dragBond.y0);
       if (dist < 14) {
@@ -676,6 +830,63 @@ export const Editor2DCanvas: React.FC = () => {
             }
           }
         }, `已移动选中的 ${selSet.size} 个原子`);
+      }
+      return;
+    }
+
+    if (dragChain) {
+      const pts = dragChain.points;
+      const startAtomId = dragChain.startAtomId;
+      setDragChain(null);
+      if (pts.length >= 2) {
+        void commitActiveGraphEdit((draft) => {
+          let nextAtomId = draft.atoms.reduce((m, a) => Math.max(m, a.id), 0) + 1;
+          let nextBondId = draft.bonds.reduce((m, b) => Math.max(m, b.id), 0) + 1;
+          const chainIds: number[] = [];
+          for (let i = 0; i < pts.length; i++) {
+            if (i === 0 && startAtomId !== null) {
+              chainIds.push(startAtomId);
+              continue;
+            }
+            const [px, py] = pts[i];
+            const hit = draft.atoms.find(
+              (a) => Math.hypot(a.pos_2d[0] - px, a.pos_2d[1] - py) < 18
+            );
+            if (hit) {
+              chainIds.push(hit.id);
+            } else {
+              const id = nextAtomId++;
+              draft.atoms.push({
+                id,
+                atomic_num: 6,
+                formal_charge: 0,
+                lone_pairs: 0,
+                radical_electrons: 0,
+                implicit_h: 0,
+                pos_2d: [px, py],
+                pos_3d: null,
+              });
+              chainIds.push(id);
+            }
+          }
+          for (let i = 0; i < chainIds.length - 1; i++) {
+            const u = chainIds[i];
+            const v = chainIds[i + 1];
+            if (u === v) continue;
+            const exists = draft.bonds.some(
+              (b) => (b.from === u && b.to === v) || (b.from === v && b.to === u)
+            );
+            if (!exists) {
+              draft.bonds.push({
+                id: nextBondId++,
+                from: u,
+                to: v,
+                order: 1,
+                stereo: 'None',
+              });
+            }
+          }
+        }, `已拉出 C${pts.length} 锯齿碳链`);
       }
       return;
     }
@@ -832,6 +1043,21 @@ export const Editor2DCanvas: React.FC = () => {
             <Sparkles className="w-3 h-3 text-sky-400" />
             整理 2D
           </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyImageToClipboard()}
+            disabled={graph.atoms.length === 0}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-40 border border-sky-500/40 text-sky-300 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
+            title="复制 3x 高清白底结构图到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT"
+          >
+            <ClipboardCopy className="w-3 h-3" />
+            复制高清图
+          </button>
+          {clipNotice && (
+            <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] shrink-0">
+              {clipNotice}
+            </span>
+          )}
 
           {selectedAtomIds.length > 0 && (
             <div className="flex items-center gap-1 pl-2 ml-1 border-l border-slate-700">
@@ -880,6 +1106,53 @@ export const Editor2DCanvas: React.FC = () => {
                 title="复制并粘贴选中基团 (Ctrl+C / Ctrl+V)"
               >
                 <Copy className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const selSet = new Set(selectedAtomIds);
+                  void commitActiveGraphEdit((draft) => {
+                    for (const a of draft.atoms) {
+                      if (selSet.has(a.id)) a.formal_charge += 1;
+                    }
+                  }, '选中原子形式电荷 +1');
+                }}
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[11px]"
+                title="选中原子电荷 +1"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const selSet = new Set(selectedAtomIds);
+                  void commitActiveGraphEdit((draft) => {
+                    for (const a of draft.atoms) {
+                      if (selSet.has(a.id)) a.formal_charge -= 1;
+                    }
+                  }, '选中原子形式电荷 -1');
+                }}
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 font-mono text-[11px]"
+                title="选中原子电荷 -1"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const selSet = new Set(selectedAtomIds);
+                  void commitActiveGraphEdit((draft) => {
+                    for (const a of draft.atoms) {
+                      if (selSet.has(a.id)) {
+                        a.radical_electrons = a.radical_electrons > 0 ? 0 : 1;
+                      }
+                    }
+                  }, '切换单电子自由基标记 •');
+                }}
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[11px]"
+                title="切换自由基单电子 •"
+              >
+                •
               </button>
               <button
                 type="button"
@@ -999,6 +1272,33 @@ export const Editor2DCanvas: React.FC = () => {
               className="pointer-events-none"
             />
           )}
+
+          {dragChain && dragChain.points.length >= 2 && (() => {
+            const pts = dragChain.points;
+            const poly = pts.map((p) => p.join(',')).join(' ');
+            const tip = pts[pts.length - 1];
+            return (
+              <g className="pointer-events-none">
+                <polyline
+                  points={poly}
+                  fill="none"
+                  stroke="#10b981"
+                  strokeWidth={2.5}
+                  strokeDasharray="5 3"
+                  strokeLinejoin="round"
+                />
+                {pts.map((p, i) => (
+                  <circle key={i} cx={p[0]} cy={p[1]} r={3.2} fill="#10b981" />
+                ))}
+                <g transform={`translate(${tip[0] + 12}, ${tip[1] - 16})`}>
+                  <rect x={0} y={-11} width={44} height={18} rx={6} fill="#059669" />
+                  <text x={22} y={2} textAnchor="middle" fontSize={11} fontWeight={700} fill="#ffffff">
+                    C{pts.length}
+                  </text>
+                </g>
+              </g>
+            );
+          })()}
 
           {dragArrow && (() => {
             const { path, tipAngle, tipPoint } = computeCurvedArrowPath(
@@ -1291,7 +1591,7 @@ export const Editor2DCanvas: React.FC = () => {
                 <div className="space-y-1">
                   <div className="text-slate-400 font-semibold">元素热键（悬停/切换）</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">C N O P S</kbd> 碳/氮/氧/磷/硫</div>
-                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">F L R I</kbd> 氟/氯/溴/碘</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">F L R I</kbd> 氟/氯/溴/碘（Shift+R 标 R1）</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">B H</kbd> 硼 / 氢</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">+ / -</kbd> 悬停增减形式电荷</div>
                 </div>
@@ -1299,8 +1599,8 @@ export const Editor2DCanvas: React.FC = () => {
                   <div className="text-slate-400 font-semibold">键/工具与编辑</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">1 / 2 / 3</kbd> 悬停键改单/双/三键</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">W / D</kbd> 悬停键设楔形/虚线键</div>
-                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">V / E / Z</kbd> 框选 / 橡皮 / 苯环</div>
-                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">Space / ? / ⌘K</kbd> 全选 / 帮助 / 命令</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">V / B / K / E / Z</kbd> 框选/键/碳链/橡皮/苯环</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">Ctrl+C / V</kbd> 复制SMILES/跨软件粘贴</div>
                 </div>
               </div>
             </div>

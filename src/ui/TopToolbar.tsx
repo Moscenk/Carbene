@@ -25,6 +25,7 @@ import {
   Save,
   Search,
   Sparkles,
+  Spline,
   Table2,
   Tag,
   Undo2,
@@ -201,8 +202,9 @@ export const TopToolbar: React.FC = () => {
   };
 
   const toolButtons: Array<{ id: EditorTool; label: string; icon: React.ReactNode }> = [
-    { id: 'select', label: '框选', icon: <MousePointer2 className="w-3.5 h-3.5" /> },
-    { id: 'bond', label: '键/原子', icon: <Atom className="w-3.5 h-3.5" /> },
+    { id: 'select', label: '框选 (V)', icon: <MousePointer2 className="w-3.5 h-3.5" /> },
+    { id: 'bond', label: '键/原子 (B)', icon: <Atom className="w-3.5 h-3.5" /> },
+    { id: 'chain', label: '碳链 (K)', icon: <Spline className="w-3.5 h-3.5" /> },
     { id: 'arrow2', label: '2e弯箭头', icon: <CornerUpRight className="w-3.5 h-3.5" /> },
     { id: 'arrow1', label: '1e鱼钩', icon: <Zap className="w-3.5 h-3.5" /> },
     { id: 'benzene', label: '苯环', icon: <Hexagon className="w-3.5 h-3.5" /> },

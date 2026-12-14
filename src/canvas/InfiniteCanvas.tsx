@@ -26,6 +26,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
+import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
 import { openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import type { SandboxSolvent } from '../kernel/universalReactionSandbox';
@@ -126,6 +127,13 @@ export const InfiniteCanvas: React.FC = () => {
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
   const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
+  const computeEdgeThermodynamics = useWorkspaceStore((s) => s.computeEdgeThermodynamics);
+  const edgeThermoById = useWorkspaceStore((s) => s.edgeThermoById);
+  const openPredictWithNodes = useWorkspaceStore((s) => s.openPredictWithNodes);
+  const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
+  const activeTabId = useWorkspaceStore((s) => s.activeTabId);
+  const tabs = useWorkspaceStore((s) => s.tabs);
+  const setTabViewport = useWorkspaceStore((s) => s.setTabViewport);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const importGraphAsNewNode = useWorkspaceStore((s) => s.importGraphAsNewNode);
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
@@ -174,6 +182,28 @@ export const InfiniteCanvas: React.FC = () => {
     return subscribeReactionKbLoaded(() => setKbRev((v) => v + 1));
   }, []);
 
+  // 多标签页切换时自动还原各自画布的平移与缩放视口
+  const lastLoadedTabRef = useRef<string>(activeTabId);
+  useEffect(() => {
+    if (lastLoadedTabRef.current === activeTabId) return;
+    lastLoadedTabRef.current = activeTabId;
+    const targetTab = tabs.find((t) => t.id === activeTabId);
+    if (targetTab?.viewport) {
+      setPan({ x: targetTab.viewport.panX, y: targetTab.viewport.panY });
+      setZoom(targetTab.viewport.zoom);
+    } else {
+      setPan({ x: 30, y: 20 });
+      setZoom(0.95);
+    }
+    setOpenEdgeId(null);
+    setUnmatchedMixPrompt(null);
+  }, [activeTabId, tabs]);
+
+  useEffect(() => {
+    setTabViewport(activeTabId, { panX: pan.x, panY: pan.y, zoom });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pan.x, pan.y, zoom]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -197,6 +227,23 @@ export const InfiniteCanvas: React.FC = () => {
           e.preventDefault();
           duplicateNodes(targets);
         }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        void navigator.clipboard?.readText().then((clip) => {
+          const text = clip?.trim() ?? '';
+          if (!text) return;
+          if (text.includes('V2000') || text.includes('<CDXML')) {
+            void importRawFile(
+              text.includes('<CDXML') ? 'clipboard.cdxml' : 'clipboard.mol',
+              text.includes('<CDXML') ? 'cdxml' : 'mol',
+              text
+            );
+          } else if (!text.includes('\n') && text.length <= 320) {
+            void importByNameOrSmiles(text);
+          }
+        }).catch(() => {});
         return;
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -322,6 +369,16 @@ export const InfiniteCanvas: React.FC = () => {
         openEdge.step_label
       )
     : null;
+  const openEdgeDynamicMech = useMemo(() => {
+    if (!openEdge || !openEdgeReactant) return null;
+    return generateDynamicVisualMechanism(
+      openEdgeReactant.graph,
+      openEdgeProduct?.graph ?? null,
+      openEdge.reagents_text,
+      openEdgeReactant.title
+    );
+  }, [openEdge, openEdgeReactant, openEdgeProduct]);
+  const openEdgeThermo = openEdge ? edgeThermoById[openEdge.id] : undefined;
 
   const fitBoundsToViewport = (bounds: { minX: number; minY: number; maxX: number; maxY: number }) => {
     const el = canvasHostRef.current;
@@ -1032,6 +1089,7 @@ export const InfiniteCanvas: React.FC = () => {
           const hasVisualAtlas = Boolean(
             matchVisualMechanismForEdge(edge.reagents_text, edge.mechanism_atlas_id, edge.step_label)
           );
+          const edgeThermo = edgeThermoById[edge.id];
 
           return (
             <div
@@ -1050,6 +1108,21 @@ export const InfiniteCanvas: React.FC = () => {
                     : 'bg-slate-900/95 border-slate-700 hover:border-sky-400'
               }`}
             >
+              {edgeThermo && edgeThermo.deltaGKjMol !== null && (
+                <div
+                  title={edgeThermo.summary}
+                  className={`pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0 rounded-full text-[9px] font-mono border shadow-sm ${
+                    edgeThermo.deltaGKjMol < -10
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : edgeThermo.deltaGKjMol <= 15
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                        : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                  }`}
+                >
+                  ΔG {edgeThermo.deltaGKjMol > 0 ? '+' : ''}
+                  {edgeThermo.deltaGKjMol.toFixed(1)} kJ/mol ({edgeThermo.source})
+                </div>
+              )}
               {isEdgeDropHover && (
                 <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-semibold text-[10px] shadow-lg">
                   松手加入共反应物 (+)
@@ -2002,29 +2075,44 @@ export const InfiniteCanvas: React.FC = () => {
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
-            {/* 教材级可视化分步机理图谱 + 3D 动画快捷条 */}
-            {openEdgeVisualMech && (
+            {/* 教材级可视化分步机理图谱（优先展示当前底物实时动态机理）+ 3D 动画 + ΔG 实算 */}
+            {(openEdgeDynamicMech || openEdgeVisualMech) && (
               <div className="p-2.5 rounded-lg bg-slate-950/90 border border-emerald-500/40 space-y-2">
-                <MechanismVisualViewer compact initialAtlasId={openEdgeVisualMech.id} />
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800">
+                <MechanismVisualViewer
+                  compact
+                  initialAtlasId={openEdgeDynamicMech ? openEdgeDynamicMech.id : openEdgeVisualMech?.id}
+                  dynamicEntry={openEdgeDynamicMech}
+                />
+                <div className="flex items-center justify-between gap-1.5 flex-wrap pt-1 border-t border-slate-800">
                   <button
                     type="button"
                     onClick={() => {
-                      setAtlasModalId(openEdgeVisualMech.id);
+                      setAtlasModalId(openEdgeDynamicMech?.id ?? openEdgeVisualMech?.id ?? null);
                       setShowAtlasModal(true);
                     }}
                     className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 hover:underline"
                   >
-                    放大查看完整图谱 (13 套)
+                    放大图谱
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void playEdge3DTrajectory(openEdge.id)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
-                  >
-                    <Play className="w-3 h-3" />
-                    播放 3D 反应动画
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={openEdgeThermo?.loading}
+                      onClick={() => void computeEdgeThermodynamics(openEdge.id, openEdgeCond.tempK)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                      title="调用桌面 GFN2-xTB（或浏览器 BDE+熵变估算）实算反应 ΔG"
+                    >
+                      {openEdgeThermo?.loading ? '计算 ΔG…' : '计算 ΔG'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void playEdge3DTrajectory(openEdge.id)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                    >
+                      <Play className="w-3 h-3" />
+                      3D 动画
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -2035,17 +2123,32 @@ export const InfiniteCanvas: React.FC = () => {
                 <span className="font-medium text-slate-300">
                   本步反应物（{openEdge.reactants.length}）
                 </span>
-                {!openEdgeVisualMech && (
-                  <button
-                    type="button"
-                    onClick={() => void playEdge3DTrajectory(openEdge.id)}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 shrink-0"
-                  >
-                    <Play className="w-2.5 h-2.5" />
-                    3D 动画
-                  </button>
+                {!(openEdgeDynamicMech || openEdgeVisualMech) && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={openEdgeThermo?.loading}
+                      onClick={() => void computeEdgeThermodynamics(openEdge.id, openEdgeCond.tempK)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300"
+                    >
+                      {openEdgeThermo?.loading ? '计算中…' : '计算 ΔG'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void playEdge3DTrajectory(openEdge.id)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300"
+                    >
+                      <Play className="w-2.5 h-2.5" />
+                      3D 动画
+                    </button>
+                  </div>
                 )}
               </div>
+              {openEdgeThermo && !openEdgeThermo.loading && (
+                <div className="text-[10px] px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                  {openEdgeThermo.summary}
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-1">
                 {openEdge.reactants.map((r, idx) => (
                   <React.Fragment key={r.node_id}>
@@ -2351,6 +2454,18 @@ export const InfiniteCanvas: React.FC = () => {
             onClick={() => {
               const { fromId, toId } = unmatchedMixPrompt;
               setUnmatchedMixPrompt(null);
+              void openPredictWithNodes([fromId, toId]);
+            }}
+            className="px-2.5 py-0.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold shrink-0"
+            title="规则库未覆盖时，直接调用离线 ReactionT5 AI 预测产物"
+          >
+            ReactionT5 预测
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const { fromId, toId } = unmatchedMixPrompt;
+              setUnmatchedMixPrompt(null);
               void connectNodesWithReaction(fromId, toId);
             }}
             className="px-2.5 py-0.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold shrink-0"
@@ -2374,6 +2489,7 @@ export const InfiniteCanvas: React.FC = () => {
       {showAtlasModal && (
         <MechanismVisualViewer
           initialAtlasId={atlasModalId}
+          dynamicEntry={openEdgeDynamicMech}
           onClose={() => setShowAtlasModal(false)}
         />
       )}

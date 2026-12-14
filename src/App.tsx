@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Cpu, Download, Plus, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Copy, Cpu, Download, GraduationCap, Plus, Sparkles, X } from 'lucide-react';
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
@@ -79,11 +79,22 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   const tabs = useWorkspaceStore((s) => s.tabs);
   const activeTabId = useWorkspaceStore((s) => s.activeTabId);
   const newTab = useWorkspaceStore((s) => s.newTab);
+  const newTabWithPreset = useWorkspaceStore((s) => s.newTabWithPreset);
   const switchTab = useWorkspaceStore((s) => s.switchTab);
   const closeTab = useWorkspaceStore((s) => s.closeTab);
+  const closeOtherTabs = useWorkspaceStore((s) => s.closeOtherTabs);
+  const renameTab = useWorkspaceStore((s) => s.renameTab);
+  const duplicateTab = useWorkspaceStore((s) => s.duplicateTab);
+  const reorderTabs = useWorkspaceStore((s) => s.reorderTabs);
+  const clearCanvas = useWorkspaceStore((s) => s.clearCanvas);
   const locale = useWorkspaceStore((s) => s.locale);
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [editingTabId, setEditingTabId] = useState<string | null>(null);
+  const [editingTabTitle, setEditingTabTitle] = useState('');
+  const [dragTabIdx, setDragTabIdx] = useState<number | null>(null);
+  const [showNewTabMenu, setShowNewTabMenu] = useState(false);
+  const [tabCtxMenu, setTabCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
   const summary = activeNode ? computeSummary(activeNode.graph) : null;
@@ -103,6 +114,9 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setShowNewTabMenu(false);
+        setTabCtxMenu(null);
+        setEditingTabId(null);
         const st = useWorkspaceStore.getState();
         if (st.commandPaletteOpen) {
           st.setCommandPaletteOpen(false);
@@ -122,8 +136,50 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
       }
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target as HTMLElement | null)?.isContentEditable
       ) {
+        return;
+      }
+      // 浏览器式多标签页快捷键：Alt+N / Ctrl+Shift+T / 桌面 Ctrl+T 新建；Alt+W / 桌面 Ctrl+W 关闭；Alt+1..9 直达；Alt+←/→ 或 Ctrl+Tab 切换
+      if (
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 't') ||
+        (e.altKey && e.key.toLowerCase() === 'n') ||
+        (isTauriRuntime() && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 't')
+      ) {
+        e.preventDefault();
+        newTab();
+        return;
+      }
+      if (
+        (e.altKey && e.key.toLowerCase() === 'w') ||
+        (isTauriRuntime() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w')
+      ) {
+        e.preventDefault();
+        closeTab(useWorkspaceStore.getState().activeTabId);
+        return;
+      }
+      if (
+        (e.ctrlKey && e.key === 'Tab') ||
+        (e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft'))
+      ) {
+        e.preventDefault();
+        const st = useWorkspaceStore.getState();
+        if (st.tabs.length > 1) {
+          const curIdx = st.tabs.findIndex((t) => t.id === st.activeTabId);
+          const forward = e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey);
+          const nextIdx = (curIdx + (forward ? 1 : -1) + st.tabs.length) % st.tabs.length;
+          switchTab(st.tabs[nextIdx].id);
+        }
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= '1' && e.key <= '9') {
+        const st = useWorkspaceStore.getState();
+        const target = st.tabs[Number(e.key) - 1];
+        if (target) {
+          e.preventDefault();
+          switchTab(target.id);
+        }
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -139,7 +195,7 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo]);
+  }, [undo, redo, newTab, closeTab, switchTab]);
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -194,50 +250,264 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
     >
       <TopToolbar />
 
-      {/* 多文档标签栏（支持多路线并行对照） */}
-      <div className="h-8 shrink-0 bg-slate-950/90 border-b border-slate-800/80 px-3 flex items-center gap-1 overflow-x-auto no-scrollbar">
-        {tabs.map((tab) => {
-          const isActive = tab.id === activeTabId;
-          const displayTitle = isActive ? (doc.title || tab.title) : tab.title;
-          return (
-            <div
-              key={tab.id}
-              className={`group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] border transition-colors shrink-0 ${
-                isActive
-                  ? 'bg-slate-800 text-slate-100 border-slate-700 font-medium'
-                  : 'bg-slate-900/60 text-slate-400 border-transparent hover:bg-slate-900 hover:text-slate-200'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => switchTab(tab.id)}
-                className="truncate max-w-[140px] text-left"
-                title={displayTitle}
+      {/* 浏览器式多文档标签栏（支持双击改名、拖拽排序、中键关闭、右键菜单、一键模板新建） */}
+      <div
+        className="h-9 shrink-0 bg-slate-950/90 border-b border-slate-800 px-3 flex items-end gap-1 select-none relative"
+        onClick={() => {
+          if (tabCtxMenu) setTabCtxMenu(null);
+        }}
+      >
+        <div className="flex items-end gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0 pt-1">
+          {tabs.map((tab, idx) => {
+            const isActive = tab.id === activeTabId;
+            const liveDoc = isActive ? doc : tab.doc;
+            const displayTitle = liveDoc.title || tab.title;
+            const nodeCount = liveDoc.nodes.length;
+            const isEditing = editingTabId === tab.id;
+            return (
+              <div
+                key={tab.id}
+                draggable={!isEditing}
+                onDragStart={(e) => {
+                  setDragTabIdx(idx);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragOver={(e) => {
+                  if (dragTabIdx !== null && dragTabIdx !== idx) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragTabIdx !== null && dragTabIdx !== idx) {
+                    reorderTabs(dragTabIdx, idx);
+                  }
+                  setDragTabIdx(null);
+                }}
+                onDragEnd={() => setDragTabIdx(null)}
+                onAuxClick={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    closeTab(tab.id);
+                  }
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowNewTabMenu(false);
+                  setTabCtxMenu({ x: e.clientX, y: e.clientY, tabId: tab.id });
+                }}
+                onClick={() => {
+                  if (!isEditing) switchTab(tab.id);
+                }}
+                className={`group relative inline-flex items-center gap-1.5 h-8 px-2.5 rounded-t-lg text-[calc(0.6875rem*var(--cb-text-scale))] border border-b-0 transition-all shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'bg-slate-900 text-slate-100 border-slate-700 border-t-2 border-t-sky-400 font-semibold shadow-sm'
+                    : 'bg-slate-950/60 text-slate-400 border-transparent hover:bg-slate-900/70 hover:text-slate-200'
+                }`}
               >
-                {displayTitle}
-              </button>
-              {tabs.length > 1 && (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    nodeCount > 0 ? 'bg-emerald-400' : 'bg-slate-600'
+                  }`}
+                />
+                {isEditing ? (
+                  <input
+                    autoFocus
+                    value={editingTabTitle}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setEditingTabTitle(e.target.value)}
+                    onBlur={() => {
+                      renameTab(tab.id, editingTabTitle);
+                      setEditingTabId(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        renameTab(tab.id, editingTabTitle);
+                        setEditingTabId(null);
+                      } else if (e.key === 'Escape') {
+                        setEditingTabId(null);
+                      }
+                    }}
+                    className="w-28 px-1 py-0.5 rounded bg-slate-950 border border-sky-400 text-slate-100 text-[11px] focus:outline-none"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      switchTab(tab.id);
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setEditingTabId(tab.id);
+                      setEditingTabTitle(displayTitle);
+                    }}
+                    className="truncate max-w-[148px] text-left"
+                    title={`${displayTitle}（双击重命名 · 右键更多 · 中键关闭）`}
+                  >
+                    {displayTitle}
+                  </button>
+                )}
+                <span className="px-1 py-0 rounded bg-slate-800/80 text-slate-400 font-mono text-[10px] shrink-0">
+                  {nodeCount > 0 ? nodeCount : (locale === 'en' ? 'empty' : '空')}
+                </span>
                 <button
                   type="button"
-                  onClick={() => closeTab(tab.id)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    closeTab(tab.id);
+                  }}
                   aria-label="Close tab"
-                  className="p-0.5 rounded text-slate-500 hover:text-slate-200 hover:bg-slate-700"
+                  title={tabs.length <= 1 ? (locale === 'en' ? 'Reset to blank canvas' : '关闭并重置为空白画布') : (locale === 'en' ? 'Close tab (Alt+W)' : '关闭标签页 (Alt+W)')}
+                  className={`p-0.5 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-opacity ${
+                    isActive ? 'opacity-90' : 'opacity-60 group-hover:opacity-100'
+                  }`}
                 >
                   <X className="w-3 h-3" />
                 </button>
-              )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 新建标签按钮 + 模板快速创建下拉 */}
+        <div className="relative flex items-center gap-0.5 pb-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setShowNewTabMenu(false);
+              newTab();
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-l-md bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 hover:text-slate-100"
+            title={locale === 'en' ? 'New blank canvas tab (Alt+N)' : '新建空白画布标签页 (Alt+N)'}
+          >
+            <Plus className="w-3.5 h-3.5 text-sky-400" />
+            <span className="hidden sm:inline">{locale === 'en' ? 'New Canvas' : '新画布'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowNewTabMenu((v) => !v)}
+            className="px-1.5 py-1 rounded-r-md bg-slate-900/80 hover:bg-slate-800 border border-l-0 border-slate-800 text-slate-400 hover:text-slate-100"
+            title={locale === 'en' ? 'New tab from template' : '从预设教学模板新建画布标签页'}
+          >
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+          {showNewTabMenu && (
+            <div
+              onMouseLeave={() => setShowNewTabMenu(false)}
+              className="absolute right-0 top-full mt-1 z-50 w-60 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewTabMenu(false);
+                  newTabWithPreset('blank');
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 flex items-center gap-2"
+              >
+                <Plus className="w-3.5 h-3.5 text-sky-400" />
+                <span>新建空白画布</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewTabMenu(false);
+                  newTabWithPreset('carbene');
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 flex items-center gap-2 text-emerald-300"
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                <span>Carbene 旗舰关（单/三线态）</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewTabMenu(false);
+                  newTabWithPreset('alkene');
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 flex items-center gap-2 text-amber-300"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>经典两步合成（E2 + 环氧化）</span>
+              </button>
             </div>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => newTab()}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 hover:bg-slate-800/80 shrink-0"
-          title={locale === 'en' ? 'New workspace tab' : '新建工作区标签页'}
-        >
-          <Plus className="w-3 h-3" />
-          <span className="hidden sm:inline">{locale === 'en' ? 'New Tab' : '新标签'}</span>
-        </button>
+          )}
+        </div>
+
+        {/* 标签页右键上下文菜单 */}
+        {tabCtxMenu && (
+          <div
+            style={{ left: tabCtxMenu.x, top: tabCtxMenu.y }}
+            onMouseLeave={() => setTabCtxMenu(null)}
+            className="fixed z-50 w-44 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const t = tabs.find((x) => x.id === tabCtxMenu.tabId);
+                setEditingTabId(tabCtxMenu.tabId);
+                setEditingTabTitle((tabCtxMenu.tabId === activeTabId ? doc.title : t?.title) || '');
+                setTabCtxMenu(null);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+            >
+              重命名画布
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                duplicateTab(tabCtxMenu.tabId);
+                setTabCtxMenu(null);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-slate-800 flex items-center gap-1.5"
+            >
+              <Copy className="w-3 h-3 text-sky-400" />
+              复制此画布到新标签
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                newTab();
+                setTabCtxMenu(null);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+            >
+              新建空白画布
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                switchTab(tabCtxMenu.tabId);
+                clearCanvas();
+                setTabCtxMenu(null);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-slate-800 border-t border-slate-800"
+            >
+              清空当前画布内容
+            </button>
+            {tabs.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  closeOtherTabs(tabCtxMenu.tabId);
+                  setTabCtxMenu(null);
+                }}
+                className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+              >
+                关闭其他标签页
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                closeTab(tabCtxMenu.tabId);
+                setTabCtxMenu(null);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300 border-t border-slate-800"
+            >
+              {tabs.length <= 1 ? '关闭并重置画布' : '关闭此标签页'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 主工作区：左侧统一画布（无限画布 / 2D 编辑器） + 右侧可折叠 3D 与 AI 抽屉 */}

@@ -104,6 +104,14 @@ import {
   exportGaussianInput,
   exportOrcaInput,
 } from '../src/viewer3d/orbitalVolumetric';
+import { evaluateRedoxPair } from '../src/kernel/inorganicRedoxEngine';
+import { generateDynamicVisualMechanism } from '../src/kernel/dynamicMechanismGenerator';
+import {
+  computeElnSheetData,
+  generateElnMarkdown,
+  generateElnPrintableHtml,
+  generateElnStoichCsv,
+} from '../src/kernel/elnExport';
 import type { CanvasDocument, ChemGraph } from '../src/kernel/types';
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
@@ -2478,6 +2486,302 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #44：GFN2-xTB --alpb 隐式溶剂透传 + CDXML 剪贴板导出验证',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #45: 无机氧化还原电极电势引擎 & 电子守恒配平
+  try {
+    const mkCanvasSpecies = (id: string, title: string, z: number, charge = 0) => ({
+      id,
+      title,
+      notes: '',
+      x: 0,
+      y: 0,
+      graph: buildPresetGraph(
+        id,
+        [{ id: 1, z, x: 0, y: 0, formal_charge: charge, implicit_h: 0 }],
+        [],
+        true
+      ),
+    });
+    const znNode = mkCanvasSpecies('redox-zn', 'Zn(s)', 30, 0);
+    const cu2Node = mkCanvasSpecies('redox-cu2', 'Cu2+', 29, 2);
+    const rSpont = evaluateRedoxPair(znNode, cu2Node);
+    if (
+      !rSpont ||
+      !rSpont.spontaneous ||
+      Math.abs(rSpont.deltaE0Volt - 1.1) > 0.02 ||
+      rSpont.deltaG0KjMol >= -200 ||
+      rSpont.electronsTransferred !== 2
+    ) {
+      throw new Error(`Unexpected Zn + Cu2+ result: ${JSON.stringify(rSpont)}`);
+    }
+
+    const cuNode = mkCanvasSpecies('redox-cu', 'Cu(s)', 29, 0);
+    const zn2Node = mkCanvasSpecies('redox-zn2', 'Zn2+', 30, 2);
+    const rNonSpont = evaluateRedoxPair(cuNode, zn2Node);
+    if (!rNonSpont || rNonSpont.spontaneous || rNonSpont.deltaE0Volt >= -1.05) {
+      throw new Error(`Expected Cu + Zn2+ non-spontaneous, got: ${JSON.stringify(rNonSpont)}`);
+    }
+
+    const cl2Node = {
+      id: 'redox-cl2',
+      title: 'Cl2',
+      notes: '',
+      x: 0,
+      y: 0,
+      graph: buildPresetGraph(
+        'redox-cl2',
+        [
+          { id: 1, z: 17, x: 0, y: 0, implicit_h: 0 },
+          { id: 2, z: 17, x: 40, y: 0, implicit_h: 0 },
+        ],
+        [{ id: 1, from: 1, to: 2, order: 1 }],
+        true
+      ),
+    };
+    const iodideNode = mkCanvasSpecies('redox-i', 'I-', 53, -1);
+    const rHalogen = evaluateRedoxPair(cl2Node, iodideNode);
+    if (!rHalogen || !rHalogen.spontaneous || !rHalogen.balancedEquation.includes('2')) {
+      throw new Error(`Unexpected Cl2 + I- balance: ${JSON.stringify(rHalogen)}`);
+    }
+    results.push({
+      name: '回归测试 #45：无机氧化还原 E° 电势差判据、ΔG° 计算与电子守恒配平',
+      ok: true,
+      detail: `Zn+Cu²⁺ ΔE°=${rSpont.deltaE0Volt.toFixed(2)}V ΔG°=${rSpont.deltaG0KjMol.toFixed(1)}kJ/mol | ${rHalogen.balancedEquation}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #45：无机氧化还原 E° 电势差判据、ΔG° 计算与电子守恒配平',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #46: 动态 2e 教材级机理投影（SN2 / E2 / 环氧化）与锚点完整性校验
+  try {
+    const bromobutane = buildPresetGraph(
+      'dyn-brbu',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+        { id: 2, z: 6, x: 44, y: -24, implicit_h: 2 },
+        { id: 3, z: 6, x: 88, y: 0, implicit_h: 2 },
+        { id: 4, z: 6, x: 132, y: -24, implicit_h: 2 },
+        { id: 5, z: 35, x: 176, y: 0, implicit_h: 0 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 1 },
+        { id: 4, from: 4, to: 5, order: 1 },
+      ],
+      false
+    );
+    const butene = buildPresetGraph(
+      'dyn-butene',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+        { id: 2, z: 6, x: 44, y: -24, implicit_h: 2 },
+        { id: 3, z: 6, x: 88, y: 0, implicit_h: 1 },
+        { id: 4, z: 6, x: 132, y: -24, implicit_h: 2 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 },
+      ],
+      false
+    );
+    const dynSn2 = generateDynamicVisualMechanism(bromobutane, null, 'NaOH / DMSO', '1-溴丁烷');
+    const dynE2 = generateDynamicVisualMechanism(bromobutane, butene, 't-BuOK / Δ', '1-溴丁烷');
+    const cyclohexene = buildPresetGraph(
+      'dyn-cyhex',
+      [
+        { id: 1, z: 6, x: 40, y: 0, implicit_h: 1 },
+        { id: 2, z: 6, x: 84, y: 0, implicit_h: 1 },
+        { id: 3, z: 6, x: 106, y: 38, implicit_h: 2 },
+        { id: 4, z: 6, x: 84, y: 76, implicit_h: 2 },
+        { id: 5, z: 6, x: 40, y: 76, implicit_h: 2 },
+        { id: 6, z: 6, x: 18, y: 38, implicit_h: 2 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 1 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 1 },
+        { id: 6, from: 6, to: 1, order: 1 },
+      ],
+      false
+    );
+    const cyclohexeneOxide = buildPresetGraph(
+      'dyn-cyhex-epox',
+      [
+        { id: 1, z: 6, x: 40, y: 0, implicit_h: 1 },
+        { id: 2, z: 6, x: 84, y: 0, implicit_h: 1 },
+        { id: 3, z: 6, x: 106, y: 38, implicit_h: 2 },
+        { id: 4, z: 6, x: 84, y: 76, implicit_h: 2 },
+        { id: 5, z: 6, x: 40, y: 76, implicit_h: 2 },
+        { id: 6, z: 6, x: 18, y: 38, implicit_h: 2 },
+        { id: 7, z: 8, x: 62, y: -28, implicit_h: 0 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 1 },
+        { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 1 },
+        { id: 6, from: 6, to: 1, order: 1 },
+        { id: 7, from: 1, to: 7, order: 1 },
+        { id: 8, from: 2, to: 7, order: 1 },
+      ],
+      false
+    );
+    const dynEpox = generateDynamicVisualMechanism(cyclohexene, cyclohexeneOxide, 'mCPBA / CH2Cl2', '环己烯');
+
+    const validateEntryAnchors = (entry: ReturnType<typeof generateDynamicVisualMechanism>, label: string) => {
+      if (!entry || entry.steps.length < 2) {
+        throw new Error(`${label}: expected dynamic mechanism with >=2 steps`);
+      }
+      for (const st of entry.steps) {
+        const atomMap = new Map(st.atoms.map((a) => [a.id, a]));
+        const bondSet = new Set(st.bonds.flatMap((b) => [`${b.from}|${b.to}`, `${b.to}|${b.from}`]));
+        for (const b of st.bonds) {
+          if (!atomMap.has(b.from) || !atomMap.has(b.to)) {
+            throw new Error(`${label} ${st.id}: dangling bond ${b.from}->${b.to}`);
+          }
+        }
+        for (const arr of st.arrows) {
+          const validEnd = (end: typeof arr.from) => {
+            if ('atom' in end) return atomMap.has(end.atom);
+            if ('lonePair' in end) {
+              const owner = atomMap.get(end.lonePair);
+              return Boolean(owner?.lonePairs && owner.lonePairs.length > (end.index ?? 0));
+            }
+            if ('radical' in end) {
+              const owner = atomMap.get(end.radical);
+              return Boolean(owner?.radicals && owner.radicals.length > (end.index ?? 0));
+            }
+            if ('bond' in end) {
+              return atomMap.has(end.bond[0]) && atomMap.has(end.bond[1]) && bondSet.has(`${end.bond[0]}|${end.bond[1]}`);
+            }
+            return true;
+          };
+          if (!validEnd(arr.from) || !validEnd(arr.to)) {
+            throw new Error(`${label} ${st.stepNumber}: broken arrow anchor ${JSON.stringify(arr)}`);
+          }
+        }
+      }
+    };
+    validateEntryAnchors(dynSn2, 'SN2');
+    validateEntryAnchors(dynE2, 'E2');
+    validateEntryAnchors(dynEpox, 'Epoxidation');
+    results.push({
+      name: '回归测试 #46：动态 2e 教材级机理投影（SN2/E2/环氧化）与锚点校验',
+      ok: true,
+      detail: `SN2(${dynSn2?.steps.length}步), E2(${dynE2?.steps.length}步), Epox(${dynEpox?.steps.length}步) 锚点全部闭环`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #46：动态 2e 教材级机理投影（SN2/E2/环氧化）与锚点校验',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #47: ELN 实验记录单导出（液体密度->体积换算、绿色化学评分、Markdown/HTML/CSV）
+  try {
+    const chcl3Graph = buildPresetGraph(
+      'eln-chcl3',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 1 },
+        { id: 2, z: 17, x: 42, y: -18, implicit_h: 0 },
+        { id: 3, z: 17, x: 42, y: 18, implicit_h: 0 },
+        { id: 4, z: 17, x: -42, y: 0, implicit_h: 0 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+        { id: 3, from: 1, to: 4, order: 1 },
+      ],
+      false
+    );
+    const prodGraph = buildPresetGraph(
+      'eln-prod',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 17, x: 42, y: 0, implicit_h: 0 },
+        { id: 3, z: 17, x: -42, y: 0, implicit_h: 0 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+      ],
+      false
+    );
+    const elnDoc: CanvasDocument = {
+      id: 'eln-test-doc',
+      title: 'ELN 液体密度换算验证',
+      nodes: [
+        { id: 'n-sub', title: '氯仿 (CHCl3)', notes: '', x: 0, y: 0, graph: chcl3Graph },
+        { id: 'n-prd', title: '二氯卡宾', notes: '', x: 320, y: 0, graph: prodGraph },
+      ],
+      edges: [
+        {
+          id: 'e-1',
+          reactants: [
+            {
+              node_id: 'n-sub',
+              coeff: 1,
+              equiv: 1,
+              mass_g: null,
+              moles_mmol: 15,
+              is_limiting: true,
+            },
+          ],
+          products: [
+            {
+              node_id: 'n-prd',
+              coeff: 1,
+              equiv: 1,
+              mass_g: null,
+              moles_mmol: 12,
+              is_limiting: false,
+            },
+          ],
+          yield_percent: 80,
+          reagents_text: '50% NaOH(aq), TEBAC / CHCl3',
+          mechanism_arrows: [],
+        },
+      ],
+    };
+    const sheet = computeElnSheetData(elnDoc);
+    const chcl3Row = sheet.steps[0]?.rows.find((r) => r.role === '限量原料');
+    if (!chcl3Row || !chcl3Row.densityGPerMl || !chcl3Row.volumeLabel.includes('mL')) {
+      throw new Error(`Expected CHCl3 density & mL volume conversion, got: ${JSON.stringify(chcl3Row)}`);
+    }
+    const md = generateElnMarkdown(elnDoc);
+    const html = generateElnPrintableHtml(elnDoc);
+    const csv = generateElnStoichCsv(elnDoc);
+    if (!md.includes('ELN 液体密度换算验证') || !md.includes('mL')) {
+      throw new Error('Markdown ELN missing title or volume column');
+    }
+    if (!html.includes('<svg') || !html.includes('<!DOCTYPE html>')) {
+      throw new Error('Printable HTML ELN missing embedded SVG or HTML doctype');
+    }
+    if (!csv.includes('Volume') && !csv.includes('体积')) {
+      throw new Error('CSV ELN missing volume header');
+    }
+    results.push({
+      name: '回归测试 #47：ELN 实验单导出（密度→mL 体积换算、安全预警与 MD/HTML/CSV）',
+      ok: true,
+      detail: `ρ=${chcl3Row.densityGPerMl} g/mL -> ${chcl3Row.volumeLabel} | md=${md.length}B | html=${html.length}B | csv=${csv.length}B`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #47：ELN 实验单导出（密度→mL 体积换算、安全预警与 MD/HTML/CSV）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

@@ -32,6 +32,7 @@ export const ReactionPredictModal: React.FC = () => {
   const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
   const isPredictingReaction = useWorkspaceStore((s) => s.isPredictingReaction);
   const lastPrediction = useWorkspaceStore((s) => s.lastReactionPrediction);
+  const predictModalSeed = useWorkspaceStore((s) => s.predictModalSeed);
 
   const [reactantSmiles, setReactantSmiles] = useState('');
   const [reagentInput, setReagentInput] = useState('');
@@ -42,12 +43,17 @@ export const ReactionPredictModal: React.FC = () => {
   useEffect(() => {
     if (!open) return;
     void refreshReactionModelStatus();
+    if (predictModalSeed && predictModalSeed.reactantSmiles) {
+      setReactantSmiles(predictModalSeed.reactantSmiles);
+      if (predictModalSeed.reagentText) setReagentInput(predictModalSeed.reagentText);
+      return;
+    }
     if (activeNode && activeNode.graph.atoms.length > 0) {
       void graphToSmilesWorker(activeNode.graph)
         .then((smi) => setReactantSmiles(smi))
         .catch(() => setReactantSmiles(''));
     }
-  }, [open, activeNode, refreshReactionModelStatus]);
+  }, [open, activeNode, predictModalSeed, refreshReactionModelStatus]);
 
   const parsedReagents = useMemo(() => parseReagentsInput(reagentInput), [reagentInput]);
   const conflicts = useMemo(() => checkReagentCompatibility(reagentInput), [reagentInput]);

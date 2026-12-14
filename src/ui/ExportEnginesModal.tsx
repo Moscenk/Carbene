@@ -20,6 +20,11 @@ import {
   saveTextFile,
 } from '../kernel/kernelBridge';
 import { exportPublicationSchemeSvg, generateExperimentalProcedure, type JournalStylePreset } from '../kernel/publicationExport';
+import {
+  generateElnMarkdown,
+  generateElnPrintableHtml,
+  generateElnStoichCsv,
+} from '../kernel/elnExport';
 import { exportCanvasToCdxml } from '../kernel/cdxmlCodec';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -350,6 +355,78 @@ export const ExportEnginesModal: React.FC = () => {
                   <pre className="p-2.5 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-200 whitespace-pre-wrap max-h-56 overflow-y-auto">
                     {sopText}
                   </pre>
+                </div>
+
+                <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <div className="font-semibold text-slate-200">
+                        ELN 电子实验记录单（含液体体积 mL/μL、密度与 GHS 安全表）
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        自动按化学计量质量与内置物质密度换算液体取用量，并汇总同锅禁忌与 GHS 安全提示。
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyTextToClipboard(generateElnMarkdown(doc)).then(() =>
+                          flash('已复制 ELN Markdown 实验记录单')
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                    >
+                      <Copy className="w-3 h-3" />
+                      复制 Markdown
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void saveTextFile(
+                          'carbene_eln_report.md',
+                          'ELN 实验记录单 (.md)',
+                          ['md'],
+                          generateElnMarkdown(doc)
+                        ).then(() => flash('已导出 ELN 实验记录单 (.md)'))
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                    >
+                      <Download className="w-3 h-3" />
+                      导出 .md
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void saveTextFile(
+                          'carbene_eln_printable.html',
+                          '可打印实验报告 (.html)',
+                          ['html'],
+                          generateElnPrintableHtml(doc)
+                        ).then(() => flash('已导出打印版 ELN 实验单（浏览器打开即可打印/另存为 PDF）'))
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-medium"
+                    >
+                      <Download className="w-3 h-3" />
+                      导出打印版 HTML/PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void saveTextFile(
+                          'carbene_stoichiometry.csv',
+                          'Excel 投料表 (.csv)',
+                          ['csv'],
+                          generateElnStoichCsv(doc)
+                        ).then(() => flash('已导出 Excel 兼容投料表 (.csv)'))
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                    >
+                      <Download className="w-3 h-3" />
+                      导出 Excel (.csv)
+                    </button>
+                  </div>
                 </div>
               </div>
             );

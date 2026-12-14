@@ -90,6 +90,7 @@ import {
 import {
   analyzeChemWorker,
   clean2DGraphWorker,
+  graphToSmilesWorker,
   molfileTo3DSdfWorker,
   sanitizeStereoGraphWorker,
   smilesTo2DMolfileWorker,
@@ -127,6 +128,7 @@ export interface PersistedAiConfig {
 export type EditorTool =
   | 'select'
   | 'bond'
+  | 'chain'
   | 'arrow2'
   | 'arrow1'
   | 'benzene'
@@ -135,6 +137,103 @@ export type EditorTool =
   | 'wedge'
   | 'dash'
   | 'erase';
+
+export interface TabViewport {
+  panX: number;
+  panY: number;
+  zoom: number;
+}
+
+export interface WorkspaceTabItem {
+  id: string;
+  title: string;
+  doc: CanvasDocument;
+  activeNodeId: string;
+  editingNodeId: string | null;
+  undoStack: CanvasDocument[];
+  redoStack: CanvasDocument[];
+  viewport?: TabViewport;
+}
+
+export interface EdgeThermoEntry {
+  deltaGKjMol: number | null;
+  source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox';
+  tempK: number;
+  verdict: string;
+  summary: string;
+  loading?: boolean;
+}
+
+const TABS_STORAGE_KEY = 'carbene_workspace_tabs_v1';
+
+function loadPersistedWorkspaceTabs(): { tabs: WorkspaceTabItem[]; activeTabId: string } | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(TABS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { tabs?: unknown[]; activeTabId?: string };
+    if (!Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
+    const validTabs: WorkspaceTabItem[] = [];
+    for (const item of parsed.tabs) {
+      if (!item || typeof item !== 'object') continue;
+      const t = item as Partial<WorkspaceTabItem>;
+      if (typeof t.id !== 'string' || !t.doc || !Array.isArray(t.doc.nodes) || !Array.isArray(t.doc.edges)) {
+        continue;
+      }
+      validTabs.push({
+        id: t.id,
+        title: typeof t.title === 'string' && t.title.trim() ? t.title : t.doc.title || '工作区',
+        doc: t.doc,
+        activeNodeId: typeof t.activeNodeId === 'string' ? t.activeNodeId : (t.doc.nodes[0]?.id ?? ''),
+        editingNodeId: null,
+        undoStack: [],
+        redoStack: [],
+        viewport:
+          t.viewport &&
+          typeof t.viewport.panX === 'number' &&
+          typeof t.viewport.panY === 'number' &&
+          typeof t.viewport.zoom === 'number'
+            ? t.viewport
+            : undefined,
+      });
+    }
+    if (validTabs.length === 0) return null;
+    const activeTabId =
+      typeof parsed.activeTabId === 'string' && validTabs.some((t) => t.id === parsed.activeTabId)
+        ? parsed.activeTabId
+        : validTabs[0].id;
+    return { tabs: validTabs, activeTabId };
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedWorkspaceTabs(
+  tabs: WorkspaceTabItem[],
+  activeTabId: string,
+  activeDoc: CanvasDocument,
+  activeNodeId: string
+) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const compact = tabs.map((t) => {
+      const docSnap = t.id === activeTabId ? activeDoc : t.doc;
+      return {
+        id: t.id,
+        title: (t.id === activeTabId ? activeDoc.title : t.title) || t.title,
+        doc: docSnap,
+        activeNodeId: t.id === activeTabId ? activeNodeId : t.activeNodeId,
+        viewport: t.viewport,
+      };
+    });
+    const serialized = JSON.stringify({ tabs: compact, activeTabId });
+    if (serialized.length <= 2 * 1024 * 1024) {
+      localStorage.setItem(TABS_STORAGE_KEY, serialized);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export type HeatmapMode = 'none' | 'gasteiger' | 'fukui-nuc' | 'fukui-elec';
 export type RenderStyle3D = 'ball-stick' | 'sphere' | 'stick';
@@ -670,6 +769,8 @@ export interface WorkspaceState {
   /** 当前处于 2D 贴附/并环模式的模板（null 表示未激活） */
   activeTemplate: { id: string; nameZh: string; smiles: string } | null;
   showPredictModal: boolean;
+  predictModalSeed: { reactantSmiles: string; reagentText: string } | null;
+  edgeThermoById: Record<string, EdgeThermoEntry>;
   commandPaletteOpen: boolean;
   portableInfo: PortableInfo | null;
   reactionModelEnabled: boolean;
@@ -766,6 +867,7 @@ export interface WorkspaceState {
     competingPathways?: CompetingPathwayNote[];
   }>;
   playEdge3DTrajectory: (edgeId: string) => Promise<void>;
+  computeEdgeThermodynamics: (edgeId: string, tempK?: number) => Promise<void>;
   clearCanvas: () => void;
   deleteNode: (nodeId: string) => Promise<void>;
   connectNodesWithReaction: (fromNodeId: string, toNodeId: string) => Promise<void>;
@@ -830,6 +932,8 @@ export interface WorkspaceState {
   toggleFormulaAnnotations: () => void;
   setActiveTemplate: (tpl: { id: string; nameZh: string; smiles: string } | null) => void;
   setShowPredictModal: (open: boolean) => void;
+  setPredictModalSeed: (seed: { reactantSmiles: string; reagentText: string } | null) => void;
+  openPredictWithNodes: (nodeIds: string[]) => Promise<void>;
   setShowSandboxModal: (open: boolean) => void;
   setShowQuantumModal: (open: boolean) => void;
   setShowPeriodicModal: (open: boolean) => void;
@@ -881,22 +985,40 @@ export interface WorkspaceState {
   // 多文档标签页与中/英双语切换
   locale: 'zh' | 'en';
   setLocale: (locale: 'zh' | 'en') => void;
-  tabs: Array<{
-    id: string;
-    title: string;
-    doc: CanvasDocument;
-    activeNodeId: string;
-    editingNodeId: string | null;
-    undoStack: CanvasDocument[];
-    redoStack: CanvasDocument[];
-  }>;
+  tabs: WorkspaceTabItem[];
   activeTabId: string;
   newTab: (title?: string) => void;
+  newTabWithPreset: (preset: 'blank' | 'carbene' | 'alkene') => void;
   switchTab: (tabId: string) => void;
   closeTab: (tabId: string) => void;
+  closeOtherTabs: (tabId: string) => void;
+  renameTab: (tabId: string, title: string) => void;
+  duplicateTab: (tabId: string) => void;
+  reorderTabs: (fromIndex: number, toIndex: number) => void;
+  setTabViewport: (tabId: string, viewport: TabViewport) => void;
 }
 
-const initialDoc = buildEmptyCanvasDoc();
+const persistedTabs = loadPersistedWorkspaceTabs();
+const initialDoc = persistedTabs
+  ? (persistedTabs.tabs.find((t) => t.id === persistedTabs.activeTabId)?.doc ?? buildEmptyCanvasDoc())
+  : buildEmptyCanvasDoc();
+const initialTabs: WorkspaceTabItem[] = persistedTabs
+  ? persistedTabs.tabs
+  : [
+      {
+        id: 'tab-1',
+        title: initialDoc.title || '工作区 1',
+        doc: initialDoc,
+        activeNodeId: '',
+        editingNodeId: null,
+        undoStack: [],
+        redoStack: [],
+      },
+    ];
+const initialActiveTabId = persistedTabs ? persistedTabs.activeTabId : 'tab-1';
+const initialActiveNodeId = persistedTabs
+  ? (initialTabs.find((t) => t.id === initialActiveTabId)?.activeNodeId ?? initialDoc.nodes[0]?.id ?? '')
+  : '';
 const initialThemePersisted = loadPersistedTheme();
 applyThemeToDocument(resolveTheme(initialThemePersisted.themeId, initialThemePersisted.customColors));
 applyScaleToDocument(initialThemePersisted.uiScale ?? 1, initialThemePersisted.textScale ?? 1);
@@ -905,20 +1027,10 @@ let latestAnalysisJobId = 0;
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   locale: 'zh',
-  tabs: [
-    {
-      id: 'tab-1',
-      title: initialDoc.title || '工作区 1',
-      doc: initialDoc,
-      activeNodeId: '',
-      editingNodeId: null,
-      undoStack: [],
-      redoStack: [],
-    },
-  ],
-  activeTabId: 'tab-1',
+  tabs: initialTabs,
+  activeTabId: initialActiveTabId,
   doc: initialDoc,
-  activeNodeId: '',
+  activeNodeId: initialActiveNodeId,
   selectedNodeIds: [],
   editingNodeId: null,
   undoStack: [],
@@ -949,6 +1061,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showFormulaAnnotations: false,
   activeTemplate: null,
   showPredictModal: false,
+  predictModalSeed: null,
+  edgeThermoById: {},
   showSandboxModal: false,
   showQuantumModal: false,
   showPeriodicModal: false,
@@ -1582,6 +1696,102 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       });
     } catch {
       // 忽略异常
+    }
+  },
+
+  computeEdgeThermodynamics: async (edgeId, tempK = 298) => {
+    const state = get();
+    const edge = state.doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return;
+    const nodeMap = new Map(state.doc.nodes.map((n) => [n.id, n]));
+    const rNodes = edge.reactants
+      .map((r) => nodeMap.get(r.node_id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    const pNodes = edge.products
+      .map((p) => nodeMap.get(p.node_id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    if (rNodes.length === 0 || pNodes.length === 0) return;
+
+    set((s) => ({
+      edgeThermoById: {
+        ...s.edgeThermoById,
+        [edgeId]: {
+          deltaGKjMol: s.edgeThermoById[edgeId]?.deltaGKjMol ?? null,
+          source: s.edgeThermoById[edgeId]?.source ?? 'L1-BDE-Est',
+          tempK,
+          verdict: '计算中…',
+          summary: '正在计算反应热力学 ΔG…',
+          loading: true,
+        },
+      },
+    }));
+
+    const productBps = pNodes.map((pn, idx) => ({
+      tempKey: `p-${idx}`,
+      title: pn.title,
+      notes: pn.notes,
+      graph: pn.graph,
+    }));
+
+    try {
+      const report = await runStage2ReactionVerification(
+        rNodes,
+        productBps,
+        {
+          equiv: edge.reactants[0]?.equiv ?? 1,
+          solvent: 'anhydrous_thf',
+          tempK,
+          enableStage2Verify: true,
+        },
+        {
+          mode: 'verify',
+          reactantCoeffs: edge.reactants.map((r) => r.coeff),
+          productCoeffs: edge.products.map((p) => p.coeff),
+          enableReactionT5: false,
+          reactionModelEnabled: false,
+          reactionModelInstalled: false,
+          enableXtbThermo: true,
+          xtbAvailable: Boolean(state.capabilities?.xtb?.available),
+          xtbCustomPath: state.xtbCustomPath || undefined,
+        }
+      );
+      const dg = report.deltaGKjMol ?? null;
+      const verdict =
+        dg === null
+          ? '未配平/跳过'
+          : dg < -10
+            ? '自发有利'
+            : dg <= 15
+              ? '近平衡'
+              : '热力学不利';
+      set((s) => ({
+        edgeThermoById: {
+          ...s.edgeThermoById,
+          [edgeId]: {
+            deltaGKjMol: dg,
+            source: report.deltaGSource ?? 'L1-BDE-Est',
+            tempK,
+            verdict,
+            summary: report.summary,
+            loading: false,
+          },
+        },
+        statusMessage: report.summary,
+      }));
+    } catch (e) {
+      set((s) => ({
+        edgeThermoById: {
+          ...s.edgeThermoById,
+          [edgeId]: {
+            deltaGKjMol: null,
+            source: 'L1-BDE-Est',
+            tempK,
+            verdict: '计算失败',
+            summary: e instanceof Error ? e.message : String(e),
+            loading: false,
+          },
+        },
+      }));
     }
   },
 
@@ -2322,7 +2532,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         statusMessage: `已进入 2D 模板贴附/并环模式：${tpl.nameZh}（点击原子挂载、点击键并环融合）`,
       };
     }),
-  setShowPredictModal: (open) => set({ showPredictModal: open }),
+  setShowPredictModal: (open) =>
+    set(open ? { showPredictModal: true } : { showPredictModal: false, predictModalSeed: null }),
+  setPredictModalSeed: (seed) => set({ predictModalSeed: seed }),
+  openPredictWithNodes: async (nodeIds) => {
+    const { doc } = get();
+    const targetNodes = nodeIds
+      .map((id) => doc.nodes.find((n) => n.id === id))
+      .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
+    const smiList: string[] = [];
+    for (const n of targetNodes) {
+      try {
+        const s = await graphToSmilesWorker(n.graph);
+        if (s) smiList.push(s);
+      } catch {
+        // skip unparseable graph
+      }
+    }
+    set({
+      predictModalSeed: {
+        reactantSmiles: smiList.join('.'),
+        reagentText: '',
+      },
+      showPredictModal: true,
+    });
+  },
   setShowSandboxModal: (open) => set({ showSandboxModal: open }),
   setShowQuantumModal: (open) => set({ showQuantumModal: open }),
   setShowPeriodicModal: (open) => set({ showPeriodicModal: open }),
@@ -3251,17 +3485,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const blank = buildEmptyCanvasDoc();
     blank.id = `carbene-workspace-${nextNum}`;
     blank.title = title?.trim() || (s.locale === 'en' ? `Workspace ${nextNum}` : `工作区 ${nextNum}`);
-    const nextTab = {
+    const nextTab: WorkspaceTabItem = {
       id: newId,
       title: blank.title,
       doc: blank,
       activeNodeId: '',
       editingNodeId: null,
-      undoStack: [] as CanvasDocument[],
-      redoStack: [] as CanvasDocument[],
+      undoStack: [],
+      redoStack: [],
     };
+    const nextTabs = [...syncedTabs, nextTab];
+    savePersistedWorkspaceTabs(nextTabs, newId, blank, '');
     set({
-      tabs: [...syncedTabs, nextTab],
+      tabs: nextTabs,
       activeTabId: newId,
       doc: blank,
       activeNodeId: '',
@@ -3269,8 +3505,61 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       editingNodeId: null,
       undoStack: [],
       redoStack: [],
-      statusMessage: s.locale === 'en' ? `Opened ${blank.title}` : `已新建标签页：${blank.title}`,
+      statusMessage: s.locale === 'en' ? `Opened ${blank.title}` : `已新建画布标签页：${blank.title}`,
     });
+  },
+
+  newTabWithPreset: (preset) => {
+    const s = get();
+    const syncedTabs = s.tabs.map((t) =>
+      t.id === s.activeTabId
+        ? {
+            ...t,
+            title: s.doc.title || t.title,
+            doc: s.doc,
+            activeNodeId: s.activeNodeId,
+            editingNodeId: s.editingNodeId,
+            undoStack: s.undoStack,
+            redoStack: s.redoStack,
+          }
+        : t
+    );
+    const nextNum = syncedTabs.length + 1;
+    const newId = `tab-${Date.now()}-${nextNum}`;
+    const doc =
+      preset === 'carbene'
+        ? buildCarbeneTeachingRouteDoc()
+        : preset === 'alkene'
+          ? buildTeachingRouteDoc()
+          : buildEmptyCanvasDoc();
+    if (preset === 'blank') {
+      doc.id = `carbene-workspace-${nextNum}`;
+      doc.title = s.locale === 'en' ? `Workspace ${nextNum}` : `工作区 ${nextNum}`;
+    }
+    const firstActiveId = doc.nodes[0]?.id ?? '';
+    const nextTab: WorkspaceTabItem = {
+      id: newId,
+      title: doc.title,
+      doc,
+      activeNodeId: firstActiveId,
+      editingNodeId: null,
+      undoStack: [],
+      redoStack: [],
+    };
+    const nextTabs = [...syncedTabs, nextTab];
+    savePersistedWorkspaceTabs(nextTabs, newId, doc, firstActiveId);
+    set({
+      tabs: nextTabs,
+      activeTabId: newId,
+      doc,
+      activeNodeId: firstActiveId,
+      selectedNodeIds: [],
+      editingNodeId: null,
+      undoStack: [],
+      redoStack: [],
+      statusMessage: s.locale === 'en' ? `Opened tab: ${doc.title}` : `已在新标签页打开：${doc.title}`,
+    });
+    if (firstActiveId) void get().refreshActive3D();
   },
 
   switchTab: (tabId) => {
@@ -3291,6 +3580,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           }
         : t
     );
+    savePersistedWorkspaceTabs(syncedTabs, target.id, target.doc, target.activeNodeId);
     set({
       tabs: syncedTabs,
       activeTabId: target.id,
@@ -3300,21 +3590,53 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       editingNodeId: target.editingNodeId,
       undoStack: target.undoStack,
       redoStack: target.redoStack,
-      statusMessage: s.locale === 'en' ? `Switched to ${target.title}` : `已切换至：${target.title}`,
+      statusMessage: s.locale === 'en' ? `Switched to ${target.title}` : `已切换至画布：${target.title}`,
     });
+    if (target.activeNodeId) void get().refreshActive3D();
   },
 
   closeTab: (tabId) => {
     const s = get();
-    if (s.tabs.length <= 1) return;
+    if (s.tabs.length <= 1) {
+      const fresh = buildEmptyCanvasDoc();
+      const resetId = s.tabs[0]?.id || 'tab-1';
+      const resetTabs: WorkspaceTabItem[] = [
+        {
+          id: resetId,
+          title: fresh.title,
+          doc: fresh,
+          activeNodeId: '',
+          editingNodeId: null,
+          undoStack: [],
+          redoStack: [],
+          viewport: { panX: 30, panY: 20, zoom: 0.95 },
+        },
+      ];
+      savePersistedWorkspaceTabs(resetTabs, resetId, fresh, '');
+      set({
+        tabs: resetTabs,
+        activeTabId: resetId,
+        doc: fresh,
+        activeNodeId: '',
+        selectedNodeIds: [],
+        editingNodeId: null,
+        undoStack: [],
+        redoStack: [],
+        lastSandboxReport: null,
+        statusMessage: s.locale === 'en' ? 'Reset workspace to blank canvas' : '已重置为空白画布',
+      });
+      return;
+    }
     const idx = s.tabs.findIndex((t) => t.id === tabId);
     if (idx === -1) return;
     const remaining = s.tabs.filter((t) => t.id !== tabId);
     if (tabId !== s.activeTabId) {
+      savePersistedWorkspaceTabs(remaining, s.activeTabId, s.doc, s.activeNodeId);
       set({ tabs: remaining });
       return;
     }
     const nextTarget = remaining[Math.min(idx, remaining.length - 1)];
+    savePersistedWorkspaceTabs(remaining, nextTarget.id, nextTarget.doc, nextTarget.activeNodeId);
     set({
       tabs: remaining,
       activeTabId: nextTarget.id,
@@ -3324,6 +3646,162 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       editingNodeId: nextTarget.editingNodeId,
       undoStack: nextTarget.undoStack,
       redoStack: nextTarget.redoStack,
+      statusMessage: s.locale === 'en' ? `Closed tab, switched to ${nextTarget.title}` : `已关闭标签页，切换至：${nextTarget.title}`,
+    });
+    if (nextTarget.activeNodeId) void get().refreshActive3D();
+  },
+
+  closeOtherTabs: (tabId) => {
+    const s = get();
+    const keep = s.tabs.find((t) => t.id === tabId);
+    if (!keep) return;
+    const syncedKeep: WorkspaceTabItem =
+      keep.id === s.activeTabId
+        ? {
+            ...keep,
+            title: s.doc.title || keep.title,
+            doc: s.doc,
+            activeNodeId: s.activeNodeId,
+            editingNodeId: s.editingNodeId,
+            undoStack: s.undoStack,
+            redoStack: s.redoStack,
+          }
+        : keep;
+    savePersistedWorkspaceTabs([syncedKeep], syncedKeep.id, syncedKeep.doc, syncedKeep.activeNodeId);
+    set({
+      tabs: [syncedKeep],
+      activeTabId: syncedKeep.id,
+      doc: syncedKeep.doc,
+      activeNodeId: syncedKeep.activeNodeId,
+      selectedNodeIds: [],
+      editingNodeId: syncedKeep.editingNodeId,
+      undoStack: syncedKeep.undoStack,
+      redoStack: syncedKeep.redoStack,
+      statusMessage: s.locale === 'en' ? `Kept only ${syncedKeep.title}` : `已关闭其他标签页，保留：${syncedKeep.title}`,
+    });
+  },
+
+  renameTab: (tabId, title) => {
+    const clean = title.trim();
+    if (!clean) return;
+    set((s) => {
+      const nextDoc = s.activeTabId === tabId ? { ...s.doc, title: clean } : s.doc;
+      const nextTabs = s.tabs.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              title: clean,
+              doc: s.activeTabId === tabId ? nextDoc : { ...t.doc, title: clean },
+            }
+          : t
+      );
+      savePersistedWorkspaceTabs(nextTabs, s.activeTabId, nextDoc, s.activeNodeId);
+      return {
+        tabs: nextTabs,
+        doc: nextDoc,
+        statusMessage: s.locale === 'en' ? `Renamed canvas to ${clean}` : `已重命名画布为「${clean}」`,
+      };
+    });
+  },
+
+  duplicateTab: (tabId) => {
+    const s = get();
+    const idx = s.tabs.findIndex((t) => t.id === tabId);
+    if (idx === -1) return;
+    const src = s.tabs[idx];
+    const srcDoc = src.id === s.activeTabId ? s.doc : src.doc;
+    const clonedDoc = JSON.parse(JSON.stringify(srcDoc)) as CanvasDocument;
+    const newId = `tab-${Date.now()}-${s.tabs.length + 1}`;
+    const copyTitle = `${(src.id === s.activeTabId ? s.doc.title : src.title) || '画布'} (副本)`;
+    clonedDoc.id = `${srcDoc.id}-copy-${Date.now()}`;
+    clonedDoc.title = copyTitle;
+
+    const syncedTabs = s.tabs.map((t) =>
+      t.id === s.activeTabId
+        ? {
+            ...t,
+            title: s.doc.title || t.title,
+            doc: s.doc,
+            activeNodeId: s.activeNodeId,
+            editingNodeId: s.editingNodeId,
+            undoStack: s.undoStack,
+            redoStack: s.redoStack,
+          }
+        : t
+    );
+    const clonedTab: WorkspaceTabItem = {
+      id: newId,
+      title: copyTitle,
+      doc: clonedDoc,
+      activeNodeId: clonedDoc.nodes[0]?.id ?? '',
+      editingNodeId: null,
+      undoStack: [],
+      redoStack: [],
+      viewport: src.viewport,
+    };
+    const nextTabs = [
+      ...syncedTabs.slice(0, idx + 1),
+      clonedTab,
+      ...syncedTabs.slice(idx + 1),
+    ];
+    savePersistedWorkspaceTabs(nextTabs, newId, clonedDoc, clonedTab.activeNodeId);
+    set({
+      tabs: nextTabs,
+      activeTabId: newId,
+      doc: clonedDoc,
+      activeNodeId: clonedTab.activeNodeId,
+      selectedNodeIds: [],
+      editingNodeId: null,
+      undoStack: [],
+      redoStack: [],
+      statusMessage: s.locale === 'en' ? `Duplicated tab: ${copyTitle}` : `已复制并打开新画布：${copyTitle}`,
+    });
+  },
+
+  reorderTabs: (fromIndex, toIndex) => {
+    set((s) => {
+      if (
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= s.tabs.length ||
+        toIndex >= s.tabs.length
+      ) {
+        return {};
+      }
+      const next = [...s.tabs];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      savePersistedWorkspaceTabs(next, s.activeTabId, s.doc, s.activeNodeId);
+      return { tabs: next };
+    });
+  },
+
+  setTabViewport: (tabId, viewport) => {
+    set((s) => {
+      const target = s.tabs.find((t) => t.id === tabId);
+      if (
+        !target ||
+        (target.viewport &&
+          target.viewport.panX === viewport.panX &&
+          target.viewport.panY === viewport.panY &&
+          target.viewport.zoom === viewport.zoom)
+      ) {
+        return s;
+      }
+      const nextTabs = s.tabs.map((t) => (t.id === tabId ? { ...t, viewport } : t));
+      return { tabs: nextTabs };
     });
   },
 }));
+
+let tabPersistTimer: ReturnType<typeof setTimeout> | null = null;
+useWorkspaceStore.subscribe((state, prev) => {
+  if (state.doc !== prev.doc || state.activeTabId !== prev.activeTabId || state.tabs !== prev.tabs) {
+    if (tabPersistTimer) clearTimeout(tabPersistTimer);
+    tabPersistTimer = setTimeout(() => {
+      const cur = useWorkspaceStore.getState();
+      savePersistedWorkspaceTabs(cur.tabs, cur.activeTabId, cur.doc, cur.activeNodeId);
+    }, 600);
+  }
+});

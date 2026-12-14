@@ -1,4 +1,5 @@
 import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
+import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { analyzeGraphLocal, computeSummary } from './localKernel';
 import { analyzeReactionEdge } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
@@ -1798,6 +1799,14 @@ export function deduceUniverseSandboxReaction(
         },
       ],
     };
+  }
+
+  // 10b. 通用无机氧化还原半反应 + 标准电极电势 (ΔE° / ΔG°) 自动配平引擎
+  if (selectedNodes.length === 2) {
+    const redox = evaluateRedoxPair(selectedNodes[0], selectedNodes[1]);
+    if (redox) {
+      return redox.deduction;
+    }
   }
 
   // 10c. 真实双分子拓扑图融合引擎（酰氯胺解/酯化、醛酮亚胺缩合、单卤代烷 N-烷基化、pKa 驱动酸碱质子转移）
