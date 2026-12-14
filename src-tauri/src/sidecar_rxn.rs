@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tokio::process::Command;
@@ -9,6 +10,14 @@ use crate::storage::resolve_data_root;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub const DEFAULT_MODEL_ID: &str = "sagawa/ReactionT5v2-forward";
+
+/// 预量化 INT8 ONNX 模型包（192 MB，无需 PyTorch/CUDA，仅需 onnxruntime）。
+/// 体积是 PyTorch 权重（758 MB）的四分之一，推理快约 6 倍，Top-1 输出一致。
+pub const INT8_ASSET_NAME: &str = "ReactionT5v2-Optimized-INT8.zip";
+pub const INT8_RELEASE_TAG: &str = "model-t5-int8-v1";
+pub const INT8_DOWNLOAD_URL: &str = "https://github.com/Moscenk/Carbene/releases/download/model-t5-int8-v1/ReactionT5v2-Optimized-INT8.zip";
+/// 已在发布时验证过的压缩包 SHA256；为空则跳过校验（用于自定义镜像）
+pub const INT8_SHA256: &str = "2c18e2909a917eda8b7eb18f3bc3a855d8fcd016ee5c49a4427cb5c39463a4de";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -252,6 +261,122 @@ pub async fn download_reaction_model(
     }
 
     get_reaction_model_status(app, custom_model_dir, custom_python)
+}
+
+/// 下载预量化的 INT8 ONNX 模型包并解压到 model_dir。
+///
+/// 相比下载 PyTorch 权重（758 MB）再本地导出（需 torch/transformers 约 1.7 GB 依赖，
+/// 导出约 60 秒），这里只需 192 MB 且仅依赖 onnxruntime（约 45 MB），
+/// 解压即用，无需 Python 环境参与推理。
+///
+/// mirror_prefix 可填 GitHub 加速前缀（如 https://ghfast.top），留空用官方地址。
+pub async fn download_int8_model(
+    app: &AppHandle,
+    custom_model_dir: Option<&str>,
+    mirror_prefix: Option<&str>,
+) -> Result<String, String> {
+    let model_dir = resolve_model_dir(app, custom_model_dir)?;
+    std::fs::create_dir_all(&model_dir).map_err(|e| format!("创建模型目录失败: {e}"))?;
+
+    let download_url = match mirror_prefix.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(prefix) => format!(
+            "{}/{}",
+            prefix.trim_end_matches('/'),
+            INT8_DOWNLOAD_URL
+        ),
+        None => INT8_DOWNLOAD_URL.to_string(),
+    };
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(1800))
+        .user_agent("Carbene-Desktop")
+        .build()
+        .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+
+    let resp = client
+        .get(&download_url)
+        .send()
+        .await
+        .map_err(|e| format!("请求 INT8 模型包失败 ({download_url}): {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!(
+            "下载 INT8 模型包失败，HTTP {}（可尝试填写 GitHub 镜像前缀，如 https://ghfast.top）",
+            resp.status()
+        ));
+    }
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("读取模型包数据失败: {e}"))?;
+
+    // 完整性校验：只对官方地址启用（镜像可能改写包内容）
+    if mirror_prefix.is_none() && !INT8_SHA256.is_empty() {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(&bytes);
+        let got = format!("{:x}", hasher.finalize());
+        if got != INT8_SHA256 {
+            return Err(format!(
+                "模型包校验失败（期望 {INT8_SHA256}，实际 {got}）。可能下载不完整，请重试。"
+            ));
+        }
+    }
+
+    let archive_path = model_dir.join(INT8_ASSET_NAME);
+    std::fs::write(&archive_path, &bytes).map_err(|e| format!("写入模型包失败: {e}"))?;
+
+    // 解压到 model_dir（zip 内是平铺的 7 个文件，无顶层目录）
+    #[cfg(target_os = "windows")]
+    let extract_res = {
+        let mut cmd = Command::new("powershell");
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.args([
+            "-NoProfile",
+            "-Command",
+            &format!(
+                "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                archive_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
+                model_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
+            ),
+        ])
+        .output()
+        .await
+    };
+
+    #[cfg(not(target_os = "windows"))]
+    let extract_res = Command::new("unzip")
+        .args([
+            "-o",
+            &archive_path.to_string_lossy(),
+            "-d",
+            &model_dir.to_string_lossy(),
+        ])
+        .output()
+        .await;
+
+    let _ = std::fs::remove_file(&archive_path);
+
+    let out = extract_res.map_err(|e| format!("解压模型包失败: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "解压 INT8 模型包失败: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+
+    // 解压后确认关键文件到位
+    let enc = model_dir.join("encoder_model_int8.onnx");
+    let dec = model_dir.join("decoder_model_int8.onnx");
+    if !enc.exists() || !dec.exists() {
+        return Err(format!(
+            "解压完成但未找到 INT8 权重（encoder/decoder），目录: {}",
+            model_dir.display()
+        ));
+    }
+
+    Ok(model_dir.to_string_lossy().to_string())
 }
 
 /// 把本地 PyTorch 模型导出为 ONNX INT8 量化格式，用于 CPU 快速推理。

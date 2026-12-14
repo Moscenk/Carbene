@@ -42,6 +42,7 @@ import {
   recomputeCanvasDag,
   downloadReactionModel,
   exportReactionModelOnnx,
+  downloadInt8Model,
   installReactionDeps,
   downloadXtbBinary,
   enablePortableMode as invokeEnablePortableMode,
@@ -846,6 +847,7 @@ export interface WorkspaceState {
   refreshReactionModelStatus: () => Promise<void>;
   downloadOfflineReactionModel: (hfEndpoint?: string) => Promise<void>;
   exportReactionModelOnnx: () => Promise<void>;
+  downloadInt8Model: (mirrorPrefix?: string) => Promise<void>;
   runOfflineReactionPrediction: (reactantSmiles: string, reagentSmiles: string) => Promise<void>;
   materializePredictedProduct: (smiles: string, reagentsText: string, score: number) => Promise<void>;
   setThemePreset: (themeId: string) => void;
@@ -2614,6 +2616,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  downloadInt8Model: async (mirrorPrefix) => {
+    const { reactionModelDir } = get();
+    set({ statusMessage: '正在下载 ReactionT5 INT8 模型（192 MB，解压后即可离线推理）…' });
+    try {
+      const dir = await downloadInt8Model(reactionModelDir, mirrorPrefix);
+      const st = await getReactionModelStatus(reactionModelDir, get().pythonCustomPath);
+      set({
+        reactionModelStatus: st,
+        reactionModelEnabled: true,
+        statusMessage: `ReactionT5 INT8 模型已就绪（${dir}），全程离线推理`,
+      });
+      void get().refreshCapabilities();
+    } catch (err) {
+      set({
+        statusMessage: `INT8 模型下载失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+      throw err;
+    }
+  },
   exportReactionModelOnnx: async () => {
     const { reactionModelDir, pythonCustomPath } = get();
     set({ statusMessage: '正在导出 ONNX INT8 量化模型（首次约 1-2 分钟）…' });

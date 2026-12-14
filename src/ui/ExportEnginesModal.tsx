@@ -67,7 +67,10 @@ export const ExportEnginesModal: React.FC = () => {
   const refreshReactionModelStatus = useWorkspaceStore((s) => s.refreshReactionModelStatus);
   const downloadOfflineReactionModel = useWorkspaceStore((s) => s.downloadOfflineReactionModel);
   const exportReactionModelOnnx = useWorkspaceStore((s) => s.exportReactionModelOnnx);
+  const downloadInt8Model = useWorkspaceStore((s) => s.downloadInt8Model);
   const [isExportingOnnx, setIsExportingOnnx] = React.useState(false);
+  const [isDownloadingInt8, setIsDownloadingInt8] = React.useState(false);
+  const [showExperimental, setShowExperimental] = React.useState(false);
   const installOfflineReactionDeps = useWorkspaceStore((s) => s.installOfflineReactionDeps);
   const isDownloadingModel = useWorkspaceStore((s) => s.isDownloadingModel);
   const isInstallingReactionDeps = useWorkspaceStore((s) => s.isInstallingReactionDeps);
@@ -576,29 +579,82 @@ export const ExportEnginesModal: React.FC = () => {
                   </div>
                 )}
                 {isDesktop && !reactionModelStatus?.installed && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <div className="space-y-2 pt-1">
+                    {/* 默认路径：预量化 INT8（192 MB，仅需 onnxruntime） */}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isDownloadingInt8}
+                        onClick={() => {
+                          setNotice(null);
+                          setIsDownloadingInt8(true);
+                          void downloadInt8Model(hfMirror.trim() || undefined)
+                            .then(() => setNotice('INT8 模型已就绪，可全程离线预测'))
+                            .catch((err: unknown) =>
+                              setNotice(err instanceof Error ? err.message : String(err))
+                            )
+                            .finally(() => setIsDownloadingInt8(false));
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                      >
+                        {isDownloadingInt8
+                          ? '正在下载 INT8 模型…'
+                          : '一键下载 ReactionT5 INT8 模型（192 MB）'}
+                      </button>
+                      <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-emerald-400/90">
+                        推荐 · 无需 PyTorch/CUDA
+                      </span>
+                    </div>
+                    <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
+                      体积为 PyTorch 版（758 MB）的四分之一，推理快约 6 倍，Top-1 结果一致；
+                      只需 onnxruntime（约 45 MB），解压即用。
+                    </p>
                     <input
                       type="text"
                       value={hfMirror}
                       onChange={(e) => setHfMirror(e.target.value)}
-                      placeholder="可选 HF 镜像（如 https://hf-mirror.com，留空直连）"
-                      className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                      placeholder="可选 GitHub 加速前缀（如 https://ghfast.top，留空直连）"
+                      className="w-full px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                     />
+
+                    {/* 实验性路径：PyTorch FP32 */}
                     <button
                       type="button"
-                      disabled={isDownloadingModel || !reactionModelStatus?.pythonAvailable || !reactionModelStatus?.depsOk}
-                      onClick={() => {
-                        setNotice(null);
-                        void downloadOfflineReactionModel(hfMirror.trim() || undefined)
-                          .then(() => setNotice('ReactionT5v2-forward 权重已下载并启用'))
-                          .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)));
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                      onClick={() => setShowExperimental((v) => !v)}
+                      className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 underline decoration-dotted"
                     >
-                      {isDownloadingModel
-                        ? '正在下载权重…'
-                        : '一键下载 ReactionT5v2 模型（约 760 MB，自动启用）'}
+                      {showExperimental ? '收起实验性选项' : '实验性：使用完整 PyTorch 权重（⟶）'}
                     </button>
+                    {showExperimental && (
+                      <div className="rounded border border-amber-800/60 bg-amber-950/20 p-2.5 space-y-2">
+                        <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300/90">
+                          需要 758 MB 权重 + 约 1.7 GB 的 torch/transformers 依赖，推理慢约 6 倍。
+                          <strong className="text-amber-200"> 对精度的提升非常有限</strong>
+                          （六个测试反应 Top-1 与本页 INT8 版完全一致），
+                          仅在你需要微调模型或排查 INT8 问题时使用。
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isDownloadingModel || !reactionModelStatus?.pythonAvailable || !reactionModelStatus?.depsOk}
+                            onClick={() => {
+                              setNotice(null);
+                              void downloadOfflineReactionModel(hfMirror.trim() || undefined)
+                                .then(() => setNotice('PyTorch 权重已下载并启用'))
+                                .catch((err: unknown) => setNotice(err instanceof Error ? err.message : String(err)));
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-800 hover:bg-amber-700 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                          >
+                            {isDownloadingModel ? '正在下载…' : '下载 PyTorch 权重（758 MB）'}
+                          </button>
+                        </div>
+                        {(!reactionModelStatus?.pythonAvailable || !reactionModelStatus?.depsOk) && (
+                          <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
+                            该路径需要先安装 Python 依赖（见上方按钮）。
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

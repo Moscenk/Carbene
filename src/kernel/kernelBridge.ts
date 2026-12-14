@@ -778,6 +778,29 @@ export async function downloadReactionModel(
 }
 
 /**
+ * 下载预量化的 INT8 ONNX 模型包（192 MB）。
+ *
+ * 相比下载 PyTorch 权重（758 MB）再本地导出，这条路：
+ *  - 体积小 4 倍
+ *  - 只依赖 onnxruntime（约 45 MB），不需要 torch/transformers（约 1.7 GB）
+ *  - 解压即用，不需要 Python 参与推理
+ *
+ * mirrorPrefix 可填 GitHub 加速前缀（如 https://ghfast.top），留空用官方地址。
+ */
+export async function downloadInt8Model(
+  customModelDir?: string,
+  mirrorPrefix?: string
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error('INT8 模型下载需要桌面端环境');
+  }
+  return invoke<string>('download_int8_model', {
+    customModelDir: customModelDir || null,
+    mirrorPrefix: mirrorPrefix || null,
+  });
+}
+
+/**
  * 把本地 ReactionT5 模型导出为 ONNX INT8，用于 CPU 快速推理。
  * 实测：体积 758 MB → 192 MB，单次 1.91 s → 0.33 s，Top-1 输出一致。
  */

@@ -313,6 +313,20 @@ pub async fn install_reaction_deps_cmd(
 }
 
 #[tauri::command]
+pub async fn download_int8_model(
+    app: AppHandle,
+    custom_model_dir: Option<String>,
+    mirror_prefix: Option<String>,
+) -> Result<String, String> {
+    crate::sidecar_rxn::download_int8_model(
+        &app,
+        custom_model_dir.as_deref(),
+        mirror_prefix.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn export_reaction_model_onnx(
     app: AppHandle,
     custom_model_dir: Option<String>,
