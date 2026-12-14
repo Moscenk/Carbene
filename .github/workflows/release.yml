@@ -95,7 +95,7 @@ jobs:
             echo ""
             echo "### 构建产物 / Build artifacts"
             echo ""
-            printf -- "- Windows: \`Carbene-%s-windows-x64-portable.exe\`（免安装便携版）、\`.msi\` / \`-setup.exe\` 安装包\n" "$VER_NUM"
+            printf -- "- Windows: \`Carbene-%s-windows-x64-portable-lite.exe\`（轻量便携版，不含离线数据库）、\`Carbene-%s-windows-x64-portable-full.zip\`（全量便携版，含离线数据库）、\`.msi\` / \`-setup.exe\` 安装包\n" "$VER_NUM" "$VER_NUM"
             echo '- macOS: `.dmg`（Apple Silicon / Intel）'
             echo '- Linux: `.AppImage` / `.deb` / `.rpm`'
             echo ""
@@ -162,7 +162,7 @@ jobs:
           $ver = "${{ github.ref_name }}".TrimStart('v')
           $exe = "target/release/carbene.exe"
           if (-not (Test-Path $exe)) { $exe = "src-tauri/target/release/carbene.exe" }
-          $out = "Carbene-$ver-windows-x64-portable.exe"
+          $out = "Carbene-$ver-windows-x64-portable-lite.exe"
           Copy-Item -Force $exe $out
           gh release upload "${{ github.ref_name }}" $out --clobber
           if (Test-Path "src-tauri/resources/kb/carbene_core.sqlite") {

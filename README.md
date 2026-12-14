@@ -138,7 +138,7 @@ pnpm tauri build
 
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
-Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or run the portable desktop build (`Carbene.exe`) which keeps all projects, settings, and offline databases in an adjacent `data/` folder.
+Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or run the portable desktop build (`Carbene.exe`) which keeps all projects, settings, and offline databases in an adjacent `data/` folder. Two Windows portable builds are published: `Carbene-<ver>-windows-x64-portable-lite.exe` (18 MB, no bundled database) and `Carbene-<ver>-windows-x64-portable-full.zip` (with the Tier 1 offline database).
 
 ### Key Features
 
