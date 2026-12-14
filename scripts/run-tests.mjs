@@ -41,6 +41,11 @@ try {
     cwd: root,
     stdio: 'inherit',
   });
+  // 知识库数据质量门禁：CAS 校验位、分子式/分子量一致性、占位符文案、重复项
+  execFileSync(process.execPath, [path.join(root, 'scripts', 'validate-kb.mjs')], {
+    cwd: root,
+    stdio: 'inherit',
+  });
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
 }

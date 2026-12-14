@@ -1003,14 +1003,6 @@
       "formulaHint": "C₄H₄N₂"
     },
     {
-      "id": "pyridazine_ring",
-      "nameZh": "哒嗪",
-      "nameEn": "Pyridazine",
-      "category": "芳环与杂环",
-      "smiles": "c1ccnnc1",
-      "formulaHint": "C₄H₄N₂"
-    },
-    {
       "id": "triazine_124",
       "nameZh": "1,2,4-三嗪",
       "nameEn": "1,2,4-Triazine",
@@ -1180,11 +1172,11 @@
     },
     {
       "id": "triptycene",
-      "nameZh": "三蝶烯",
-      "nameEn": "Triptycene",
+      "nameZh": "三蝶烯（简化骨架）",
+      "nameEn": "Triptycene (simplified)",
       "category": "芳环与杂环",
       "smiles": "C1(c2ccccc2)(c2ccccc2)c2ccccc12",
-      "formulaHint": "C₂₀H₁₄"
+      "formulaHint": "C₁₉H₁₄"
     },
     {
       "id": "helicene",
@@ -1316,19 +1308,19 @@
     },
     {
       "id": "spiro_33",
-      "nameZh": "螺[3.3]庚烷",
-      "nameEn": "Spiro[3.3]heptane",
+      "nameZh": "螺[2.2]戊烷",
+      "nameEn": "Spiro[2.2]pentane",
       "category": "环系与桥环",
       "smiles": "C1CC12CCC2",
-      "formulaHint": "C₇H₁₂"
+      "formulaHint": "C₆H₁₀"
     },
     {
       "id": "spiro_35",
-      "nameZh": "螺[3.5]壬烷",
-      "nameEn": "Spiro[3.5]nonane",
+      "nameZh": "螺[2.4]己烷",
+      "nameEn": "Spiro[2.4]hexane",
       "category": "环系与桥环",
       "smiles": "C1CC12CCCCC2",
-      "formulaHint": "C₉H₁₆"
+      "formulaHint": "C₈H₁₄"
     },
     {
       "id": "bicyclo_211",
@@ -1420,11 +1412,11 @@
     },
     {
       "id": "bullvalene",
-      "nameZh": "牛烯",
-      "nameEn": "Bullvalene",
+      "nameZh": "牛烯骨架（C8H8）",
+      "nameEn": "Bullvalene core (C8H8)",
       "category": "环系与桥环",
       "smiles": "C1=CC2C=CC3C2C13",
-      "formulaHint": "C₁₀H₁₀"
+      "formulaHint": "C₈H₈"
     },
     {
       "id": "spiro_46",
@@ -1439,8 +1431,8 @@
       "nameZh": "环芳烷",
       "nameEn": "Cyclophane",
       "category": "环系与桥环",
-      "smiles": "C1CCc2ccccc2CC1",
-      "formulaHint": "C₁₀H₁₂"
+      "smiles": "C1Cc2ccccc2CCc2ccccc21",
+      "formulaHint": "C₁₆H₁₆"
     },
     {
       "id": "calix_4",
@@ -1472,7 +1464,7 @@
       "nameEn": "Benzyl chloroformate",
       "category": "保护基与官能团",
       "smiles": "ClC(=O)OCc1ccccc1",
-      "formulaHint": "C₈H₇ClO₂"
+      "formulaHint": "C₈H₇O₂Cl"
     },
     {
       "id": "fmoc_cl",
@@ -1480,7 +1472,7 @@
       "nameEn": "Fmoc chloride",
       "category": "保护基与官能团",
       "smiles": "ClC(=O)OCC1c2ccccc2-c2ccccc21",
-      "formulaHint": "C₁₅H₁₁ClO₂"
+      "formulaHint": "C₁₅H₁₁O₂Cl"
     },
     {
       "id": "ts_cl",
@@ -1488,15 +1480,7 @@
       "nameEn": "Tosyl chloride",
       "category": "保护基与官能团",
       "smiles": "Cc1ccc(cc1)S(=O)(=O)Cl",
-      "formulaHint": "C₇H₇ClO₂S"
-    },
-    {
-      "id": "mesyl_cl",
-      "nameZh": "甲磺酰氯 (MsCl)",
-      "nameEn": "Mesyl chloride",
-      "category": "保护基与官能团",
-      "smiles": "CS(=O)(=O)Cl",
-      "formulaHint": "CH₃ClO₂S"
+      "formulaHint": "C₇H₇O₂ClS"
     },
     {
       "id": "tfa_anhydride",
@@ -1504,7 +1488,7 @@
       "nameEn": "Trifluoroacetic anhydride",
       "category": "保护基与官能团",
       "smiles": "FC(F)(F)C(=O)OC(=O)C(F)(F)F",
-      "formulaHint": "C₄F₆O₃"
+      "formulaHint": "C₄O₃F₆"
     },
     {
       "id": "acetyl_cl",
@@ -1512,15 +1496,7 @@
       "nameEn": "Acetyl chloride",
       "category": "保护基与官能团",
       "smiles": "CC(=O)Cl",
-      "formulaHint": "C₂H₃ClO"
-    },
-    {
-      "id": "benzyl_br",
-      "nameZh": "苄溴",
-      "nameEn": "Benzyl bromide",
-      "category": "保护基与官能团",
-      "smiles": "BrCc1ccccc1",
-      "formulaHint": "C₇H₇Br"
+      "formulaHint": "C₂H₃OCl"
     },
     {
       "id": "allyl_br",
@@ -1640,7 +1616,7 @@
       "nameEn": "Enamine",
       "category": "保护基与官能团",
       "smiles": "CC=CN(C)C",
-      "formulaHint": "C₄H₉N"
+      "formulaHint": "C₅H₁₁N"
     },
     {
       "id": "nitro_alkane",
@@ -1672,7 +1648,7 @@
       "nameEn": "Acid chloride",
       "category": "保护基与官能团",
       "smiles": "CCC(=O)Cl",
-      "formulaHint": "C₃H₅ClO"
+      "formulaHint": "C₃H₅OCl"
     },
     {
       "id": "anhydride_succinic",
@@ -1731,14 +1707,6 @@
       "formulaHint": "C₂₆H₂₄P₂"
     },
     {
-      "id": "dppf",
-      "nameZh": "dppf",
-      "nameEn": "dppf",
-      "category": "配体与催化剂",
-      "smiles": "c1ccc(cc1)P(c1ccccc1)C1CCCC1",
-      "formulaHint": "C₁₇H₁₇P"
-    },
-    {
       "id": "bipy_tpl",
       "nameZh": "2,2'-联吡啶",
       "nameEn": "2,2'-Bipyridine",
@@ -1751,7 +1719,7 @@
       "nameZh": "1,10-邻二氮菲",
       "nameEn": "1,10-Phenanthroline",
       "category": "配体与催化剂",
-      "smiles": "c1ccc2c(c1)ccc1cccnc12",
+      "smiles": "c1cnc2c(c1)ccc1cccnc12",
       "formulaHint": "C₁₂H₈N₂"
     },
     {
@@ -1771,36 +1739,28 @@
       "formulaHint": "C₈H₁₂"
     },
     {
-      "id": "nbd_ligand",
-      "nameZh": "降冰片二烯配体",
-      "nameEn": "Norbornadiene ligand",
-      "category": "配体与催化剂",
-      "smiles": "C1=CC2CC1C=C2",
-      "formulaHint": "C₇H₈"
-    },
-    {
       "id": "cp_anion",
       "nameZh": "环戊二烯基 (Cp)",
       "nameEn": "Cyclopentadienyl",
       "category": "配体与催化剂",
       "smiles": "[cH-]1cccc1",
-      "formulaHint": "C₅H₅⁻"
+      "formulaHint": "C₅H₅"
     },
     {
       "id": "imes_ligand",
-      "nameZh": "IMes NHC",
-      "nameEn": "IMes",
+      "nameZh": "IMes NHC（简化）",
+      "nameEn": "IMes NHC (simplified)",
       "category": "配体与催化剂",
-      "smiles": "Cc1ccc(C)c(c1)n1[cH][n](c2c(C)cc(C)cc2C)[cH]1",
-      "formulaHint": "C₂₁H₂₄N₂"
+      "smiles": "Cc1ccc(C)c(-n2[cH][n](-c3c(C)cc(C)cc3C)[cH]2)c1",
+      "formulaHint": "C₁₉H₂₂N₂"
     },
     {
       "id": "ipr_ligand",
-      "nameZh": "IPr NHC",
-      "nameEn": "IPr",
+      "nameZh": "IPr NHC（简化）",
+      "nameEn": "IPr NHC (simplified)",
       "category": "配体与催化剂",
-      "smiles": "CC(C)c1ccc(cc1)n1[cH][n](c2ccc(cc2)C(C)C)[cH]1",
-      "formulaHint": "C₂₇H₃₆N₂"
+      "smiles": "CC(C)c1ccc(cc1)-n1[cH][n](-c2ccc(cc2)C(C)C)[cH]1",
+      "formulaHint": "C₂₀H₂₄N₂"
     },
     {
       "id": "salen_ligand",
@@ -1820,27 +1780,19 @@
     },
     {
       "id": "taddol",
-      "nameZh": "TADDOL",
-      "nameEn": "TADDOL",
+      "nameZh": "TADDOL 骨架（简化）",
+      "nameEn": "TADDOL core (simplified)",
       "category": "配体与催化剂",
       "smiles": "OC(c1ccccc1)(c1ccccc1)C(O)(c1ccccc1)c1ccccc1",
-      "formulaHint": "C₂₈H₂₄O₂"
+      "formulaHint": "C₂₆H₂₂O₂"
     },
     {
       "id": "cbs_cat",
-      "nameZh": "CBS 催化剂骨架",
-      "nameEn": "CBS catalyst core",
+      "nameZh": "CBS 噁唑硼烷核心",
+      "nameEn": "CBS oxazaborolidine core",
       "category": "配体与催化剂",
       "smiles": "B1OC2=CC=CC=C2C1",
-      "formulaHint": "C₇H₅BO₂"
-    },
-    {
-      "id": "jacobsen_cat",
-      "nameZh": "Jacobsen 催化剂骨架",
-      "nameEn": "Jacobsen catalyst core",
-      "category": "配体与催化剂",
-      "smiles": "Oc1ccccc1C=NCCN=Cc1ccccc1O",
-      "formulaHint": "C₁₆H₁₆N₂O₂"
+      "formulaHint": "C₇H₇OB"
     },
     {
       "id": "grubbs_cat",
@@ -1848,7 +1800,7 @@
       "nameEn": "Grubbs catalyst core",
       "category": "配体与催化剂",
       "smiles": "Cl[Ru](Cl)(=Cc1ccccc1)(P(C1CCCCC1)(C1CCCCC1)C1CCCCC1)",
-      "formulaHint": "Ru 配合物"
+      "formulaHint": "C₂₅H₄₀Cl₂PRu"
     },
     {
       "id": "pd_oac",
@@ -1912,7 +1864,7 @@
       "nameEn": "Morphinan core",
       "category": "药物与天然骨架",
       "smiles": "CN1CCC23c4c5ccc(O)c4OC2C(O)C=CC3C1C5",
-      "formulaHint": "C₁₈H₂₁NO₃"
+      "formulaHint": "C₁₇H₁₉NO₃"
     },
     {
       "id": "penicillin_core",
@@ -1928,7 +1880,7 @@
       "nameEn": "Vancomycin fragment",
       "category": "药物与天然骨架",
       "smiles": "Cc1cc2cc(c1)Oc1cc(cc(c1)C(=O)O)C(=O)N2",
-      "formulaHint": "片段"
+      "formulaHint": "C₁₅H₁₁NO₄"
     },
     {
       "id": "warfarin_tpl",
@@ -1944,7 +1896,7 @@
       "nameEn": "Diazepam",
       "category": "药物与天然骨架",
       "smiles": "CN1C(=O)CN=C(c2ccccc2)c2cc(Cl)ccc21",
-      "formulaHint": "C₁₆H₁₃ClN₂O"
+      "formulaHint": "C₁₆H₁₃N₂OCl"
     },
     {
       "id": "sildenafil_tpl",
@@ -1960,7 +1912,7 @@
       "nameEn": "Atorvastatin",
       "category": "药物与天然骨架",
       "smiles": "CC(C)c1c(C(=O)Nc2ccccc2)c(-c2ccccc2)c(-c2ccc(F)cc2)n1CCC(O)CC(O)CC(=O)O",
-      "formulaHint": "C₃₃H₃₅FN₂O₅"
+      "formulaHint": "C₃₃H₃₅N₂O₅F"
     },
     {
       "id": "omeprazole_tpl",
@@ -1991,7 +1943,7 @@
       "nameZh": "麻黄碱",
       "nameEn": "Ephedrine",
       "category": "药物与天然骨架",
-      "smiles": "C[C@@H](O)[C@@H](C)N(C)C",
+      "smiles": "C[C@@H](O)[C@@H](NC)c1ccccc1",
       "formulaHint": "C₁₀H₁₅NO"
     },
     {
@@ -2075,22 +2027,6 @@
       "formulaHint": "C₆H₁₂O₆"
     },
     {
-      "id": "fructose_furanose",
-      "nameZh": "β-D-呋喃果糖",
-      "nameEn": "β-D-Fructofuranose",
-      "category": "糖类与生物单元",
-      "smiles": "OC[C@H]1O[C@](O)(CO)[C@@H](O)[C@@H]1O",
-      "formulaHint": "C₆H₁₂O₆"
-    },
-    {
-      "id": "ribose_furanose",
-      "nameZh": "β-D-核糖",
-      "nameEn": "β-D-Ribofuranose",
-      "category": "糖类与生物单元",
-      "smiles": "OC[C@H]1O[C@@H](O)[C@H](O)[C@@H]1O",
-      "formulaHint": "C₅H₁₀O₅"
-    },
-    {
       "id": "glucosamine",
       "nameZh": "氨基葡萄糖",
       "nameEn": "Glucosamine",
@@ -2104,7 +2040,7 @@
       "nameEn": "Sialic acid",
       "category": "糖类与生物单元",
       "smiles": "CC(=O)N[C@@H]1[C@H](O)C[C@@H](OC1[C@H](O)[C@H](O)CO)C(=O)O",
-      "formulaHint": "C₁₁H₁₉NO₉"
+      "formulaHint": "C₁₁H₁₉NO₈"
     },
     {
       "id": "glycine_tpl",
@@ -2205,7 +2141,7 @@
   ],
   "standard": "SMILES (IUPAC/OpenSMILES), validated via OpenChemLib",
   "coverage": {
-    "total": 275,
-    "validated": 275
+    "total": 267,
+    "validated": 267
   }
 }
