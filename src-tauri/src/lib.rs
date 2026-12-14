@@ -74,6 +74,7 @@ pub fn run() {
             commands::get_reaction_model_status,
             commands::install_reaction_deps_cmd,
             commands::download_reaction_model,
+            commands::export_reaction_model_onnx,
             commands::predict_reaction_offline,
             commands::get_orca_status,
             commands::run_xtb_freq_cube,

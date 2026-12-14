@@ -26,7 +26,9 @@
           "arrowSummary": "Ar–Pd + C=C → 反式烯烃",
           "detail": "烯烃顺式插入后经键旋转发生顺式 β-H 消除，碱还原再生 Pd(0)。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000024",
+      "rxnoLabel": "Heck reaction"
     },
     {
       "id": "sonogashira_coupling",
@@ -52,7 +54,9 @@
           "arrowSummary": "Ar–Pd–X + RC≡CCu → Ar–C≡CR",
           "detail": "炔基转移至 Pd(II) 后还原消除释放产物。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000137",
+      "rxnoLabel": "Sonogashira coupling"
     },
     {
       "id": "buchwald_hartwig",
@@ -78,7 +82,9 @@
           "arrowSummary": "NaOtBu 脱质子 → Ar–NR₂",
           "detail": "碱夺质子形成钯酰胺中间体，随后还原消除成 C–N 键。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000192",
+      "rxnoLabel": "Buchwald-Hartwig amination"
     },
     {
       "id": "negishi_coupling",
@@ -104,7 +110,9 @@
           "arrowSummary": "Ar–Pd–R → Ar–R + Pd(0)",
           "detail": "顺式构型还原消除并再生 Pd(0)。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000088",
+      "rxnoLabel": "Negishi coupling"
     },
     {
       "id": "stille_coupling",
@@ -130,7 +138,9 @@
           "arrowSummary": "Ar–Pd–R → Ar–R",
           "detail": "释放偶联产物并再生催化活性中心。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000035",
+      "rxnoLabel": "Stille coupling"
     },
     {
       "id": "kumada_coupling",
@@ -156,7 +166,9 @@
           "arrowSummary": "Ar–Ni–X + RMgBr → Ar–R",
           "detail": "格氏试剂直接转金属后还原消除成 C–C 键。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000144",
+      "rxnoLabel": "Kumada coupling"
     },
     {
       "id": "ullmann_coupling",
@@ -182,7 +194,9 @@
           "arrowSummary": "Ar–Cu(III)–Nu → Ar–Nu",
           "detail": "形成联芳基或芳基杂原子键。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000040",
+      "rxnoLabel": "Ullmann reaction"
     },
     {
       "id": "chan_lam_coupling",
@@ -208,7 +222,9 @@
           "arrowSummary": "Cu(III) → Ar–NHR + Cu(I)",
           "detail": "O₂ 氧化促发快速 C–N 还原消除。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000374",
+      "rxnoLabel": "Chan-Lam coupling"
     },
     {
       "id": "grubbs_rcm",
@@ -234,7 +250,9 @@
           "arrowSummary": "放出 CH₂=CH₂ 闭合新环烯烃",
           "detail": "分子内再次 [2+2] / 逆 [2+2] 释放乙烯完成关环。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000245",
+      "rxnoLabel": "ring-closing metathesis"
     },
     {
       "id": "glaser_hay",
@@ -260,7 +278,9 @@
           "arrowSummary": "2 RC≡CCu + O₂ → RC≡C–C≡CR",
           "detail": "铜氧化耦合形成共轭二炔。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000098",
+      "rxnoLabel": "Glaser coupling"
     },
     {
       "id": "nozakihiyama_kishi",
@@ -312,7 +332,9 @@
           "arrowSummary": "Nu⁻ 从钯背面进攻烯丙基端碳",
           "detail": "第二次翻转 → 总体构型保持。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000311",
+      "rxnoLabel": "Tsuji-Trost reaction"
     },
     {
       "id": "hwe_olefination",
@@ -338,7 +360,9 @@
           "arrowSummary": "脱去 (RO)₂PO₂⁻ 得 (E)-烯烃",
           "detail": "热力学控制优先形成反式共轭烯烃。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000056",
+      "rxnoLabel": "Horner-Wadsworth-Emmons reaction"
     },
     {
       "id": "aldol_condensation",
@@ -364,7 +388,9 @@
           "arrowSummary": "烯醇 C_α → C=O → 脱水成烯酮",
           "detail": "构筑新 C–C 键并可进一步消除生成共轭烯酮。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000016",
+      "rxnoLabel": "aldol addition"
     },
     {
       "id": "claisen_condensation",
@@ -390,7 +416,9 @@
           "arrowSummary": "RO⁻ 夺取双 α-H",
           "detail": "后处理酸化得到中性 β-酮酯。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000043",
+      "rxnoLabel": "Claisen condensation"
     },
     {
       "id": "dieckmann_condensation",
@@ -416,7 +444,9 @@
           "arrowSummary": "经酸化得环状 β-酮酯",
           "detail": "稳定烯醇盐驱动反应完全。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000065",
+      "rxnoLabel": "Dieckmann cyclisation"
     },
     {
       "id": "michael_addition",
@@ -442,7 +472,9 @@
           "arrowSummary": "烯醇盐质子化得 1,5-二羰基或 β-取代羰基",
           "detail": "热力学稳定的 C=O 键恢复。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000009",
+      "rxnoLabel": "Michael addition"
     },
     {
       "id": "robinson_annulation",
@@ -520,7 +552,9 @@
           "arrowSummary": "–CN + 2 H₂O → –COOH",
           "detail": "彻底水解得外消旋 α-氨基酸。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000207",
+      "rxnoLabel": "Strecker reaction"
     },
     {
       "id": "reductive_amination",
@@ -572,7 +606,9 @@
           "arrowSummary": "C=C–OTMS → C=O⁺–Ti",
           "detail": "淬灭后得纯净交叉羟醛产物。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000061",
+      "rxnoLabel": "Mukaiyama aldol condensation"
     },
     {
       "id": "corey_chaykovsky",
@@ -598,7 +634,9 @@
           "arrowSummary": "O⁻/C⁻ 背面逐出 Me₂S",
           "detail": "离去中性二甲硫醚生成环氧化物或环丙烷。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000015",
+      "rxnoLabel": "Wittig reaction"
     },
     {
       "id": "corey_fuchs",
@@ -624,7 +662,9 @@
           "arrowSummary": "2 n-BuLi → RC≡CLi",
           "detail": "1,2-氢迁移脱溴化锂得炔锂，淬灭得端炔。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000146",
+      "rxnoLabel": "Corey-Fuchs reaction"
     },
     {
       "id": "peterson_olefination",
@@ -832,7 +872,9 @@
           "arrowSummary": "Br⁻/Cl⁻ 进攻逐出 Ph₃P=O",
           "detail": "干净得到卤代烃。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000406",
+      "rxnoLabel": "Appel halogenation"
     },
     {
       "id": "finkelstein",
@@ -910,7 +952,9 @@
           "arrowSummary": "N₂H₄ 释放纯净 R–NH₂",
           "detail": "副产物邻苯二甲酰肼沉淀易除去。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000103",
+      "rxnoLabel": "Gabriel synthesis"
     },
     {
       "id": "snar_addition_elim",
@@ -936,7 +980,9 @@
           "arrowSummary": "负电荷回推逐出 F⁻",
           "detail": "恢复芳香环稳定体系。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000332",
+      "rxnoLabel": "aromatic substitution step"
     },
     {
       "id": "swern_oxidation",
@@ -988,7 +1034,9 @@
           "arrowSummary": "同步成 C=O 并还原为碘代苯甲酸衍生物",
           "detail": "室温数十分钟完成。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000256",
+      "rxnoLabel": "Dess-Martin oxidation"
     },
     {
       "id": "baeyer_villiger",
@@ -4197,7 +4245,9 @@
           "arrowSummary": "–CN → –COOH",
           "detail": "得到 α-氨基酸。"
         }
-      ]
+      ],
+      "rxnoId": "RXNO_0000207",
+      "rxnoLabel": "Strecker reaction"
     },
     {
       "id": "wurtz_fittig_reformatsky",
@@ -4272,5 +4322,6 @@
         }
       ]
     }
-  ]
+  ],
+  "standard": "RXNO (RSC Name Reaction Ontology), CC-BY-4.0"
 }

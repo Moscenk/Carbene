@@ -40,20 +40,28 @@ def canonicalize_smiles(smi: str) -> str:
         return smi
 
 
+# ONNX 权重文件名候选（优先 INT8 量化版，其次 FP32）
+_ENCODER_CANDIDATES = ("encoder_model_int8.onnx", "encoder_model_quantized.onnx", "encoder_model.onnx")
+_DECODER_CANDIDATES = ("decoder_model_int8.onnx", "decoder_model_quantized.onnx", "decoder_model.onnx")
+
+
+def find_onnx_pair(model_dir: Path):
+    """返回 (encoder_path, decoder_path) 或 None。优先 INT8。"""
+    enc = next((model_dir / n for n in _ENCODER_CANDIDATES if (model_dir / n).exists()), None)
+    dec = next((model_dir / n for n in _DECODER_CANDIDATES if (model_dir / n).exists()), None)
+    if enc is None or dec is None:
+        return None
+    return enc, dec
+
+
 def has_onnx_weights(model_dir: Path) -> bool:
-    candidates = (
-        "encoder_model_quantized.onnx",
-        "encoder_model.onnx",
-        "decoder_model_quantized.onnx",
-        "decoder_model.onnx",
-    )
-    return any((model_dir / name).exists() for name in candidates)
+    return find_onnx_pair(model_dir) is not None
 
 
 def is_onnx_runtime_available() -> bool:
+    """只要求 onnxruntime（不依赖 optimum，后者在 Python 3.13+ 上有兼容问题）。"""
     try:
         __import__("onnxruntime")
-        from optimum.onnxruntime import ORTModelForSeq2SeqLM  # noqa: F401
         return True
     except Exception:
         return False
@@ -110,45 +118,199 @@ def do_download(model_id: str, model_dir: Path) -> None:
 
 
 def do_export_onnx(model_dir: Path, quantize_int8: bool = True) -> None:
+    """
+    导出 ReactionT5 为 ONNX 并做 INT8 动态量化。
+
+    不依赖 optimum（其与 Python 3.13+/新版 transformers 存在元编程不兼容），
+    直接用 torch.onnx.export + onnxruntime.quantization，兼容性更好。
+
+    支持 CARBENE_SOURCE_MODEL_DIR：从该目录读取 PyTorch 权重，
+    导出结果写入 model_dir。
+    """
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
-    try:
-        from optimum.onnxruntime import ORTModelForSeq2SeqLM, ORTQuantizer
-        from optimum.onnxruntime.configuration import AutoQuantizationConfig
-    except ImportError as exc:
-        sys.stderr.write(
-            f"缺少 ONNX 导出依赖（需安装 optimum[onnxruntime] 与 onnxruntime）: {exc}\n"
-        )
-        sys.exit(2)
 
-    if not (model_dir / "config.json").exists():
-        sys.stderr.write(f"本地模型目录无效或未下载权重: {model_dir}\n")
+    source_dir = Path(os.environ.get("CARBENE_SOURCE_MODEL_DIR", "")).expanduser()
+    if not str(source_dir) or not (source_dir / "config.json").exists():
+        source_dir = model_dir
+
+    if not (source_dir / "config.json").exists():
+        sys.stderr.write(f"源模型目录无效或未下载权重: {source_dir}\n")
         sys.exit(3)
 
-    ort_model = ORTModelForSeq2SeqLM.from_pretrained(str(model_dir), export=True, local_files_only=True)
-    ort_model.save_pretrained(str(model_dir))
+    model_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        import torch
+        from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
+    except ImportError as exc:
+        sys.stderr.write(f"缺少 PyTorch/transformers: {exc}\n")
+        sys.exit(2)
+
+    tokenizer = AutoTokenizer.from_pretrained(str(source_dir), local_files_only=True)
+    model = AutoModelForSeq2SeqLM.from_pretrained(str(source_dir), local_files_only=True)
+    model.eval()
+
+    # ---- encoder ----
+    enc_path = model_dir / "encoder_model.onnx"
+    enc = model.get_encoder()
+    ids = torch.randint(3, 1000, (1, 32), dtype=torch.long)
+    mask = torch.ones(1, 32, dtype=torch.long)
+    torch.onnx.export(
+        enc,
+        (ids, mask),
+        str(enc_path),
+        input_names=["input_ids", "attention_mask"],
+        output_names=["last_hidden_state"],
+        dynamic_axes={
+            "input_ids": {0: "b", 1: "s"},
+            "attention_mask": {0: "b", 1: "s"},
+            "last_hidden_state": {0: "b", 1: "s"},
+        },
+        opset_version=14,
+        do_constant_folding=True,
+    )
+
+    # ---- decoder（单步，含 lm_head）----
+    dec_path = model_dir / "decoder_model.onnx"
+
+    class _DecoderWithHead(torch.nn.Module):
+        def __init__(self, m):
+            super().__init__()
+            self.dec = m.get_decoder()
+            self.lm_head = m.lm_head
+
+        def forward(self, decoder_input_ids, encoder_hidden_states, encoder_attention_mask):
+            out = self.dec(
+                input_ids=decoder_input_ids,
+                encoder_hidden_states=encoder_hidden_states,
+                encoder_attention_mask=encoder_attention_mask,
+                use_cache=False,
+                return_dict=True,
+            )
+            return self.lm_head(out.last_hidden_state)
+
+    step = _DecoderWithHead(model)
+    d_ids = torch.randint(3, 1000, (1, 4), dtype=torch.long)
+    e_hidden = torch.randn(1, 32, model.config.d_model)
+    e_mask = torch.ones(1, 32, dtype=torch.long)
+    with torch.no_grad():
+        torch.onnx.export(
+            step,
+            (d_ids, e_hidden, e_mask),
+            str(dec_path),
+            input_names=["decoder_input_ids", "encoder_hidden_states", "encoder_attention_mask"],
+            output_names=["logits"],
+            dynamic_axes={
+                "decoder_input_ids": {0: "b", 1: "ds"},
+                "encoder_hidden_states": {0: "b", 1: "es"},
+                "encoder_attention_mask": {0: "b", 1: "es"},
+                "logits": {0: "b", 1: "ds"},
+            },
+            opset_version=14,
+            do_constant_folding=True,
+        )
+
+    tokenizer.save_pretrained(str(model_dir))
+    # 复制配置文件，否则后续加载会报「目录无效」
+    for name in ("config.json", "generation_config.json", "special_tokens_map.json"):
+        src_file = source_dir / name
+        if src_file.exists():
+            (model_dir / name).write_bytes(src_file.read_bytes())
 
     quantized = False
     if quantize_int8:
-        qconfig = AutoQuantizationConfig.avx2(is_static=False, per_channel=False)
-        for onnx_file in sorted(model_dir.glob("*.onnx")):
-            if onnx_file.stem.endswith("_quantized"):
-                continue
-            quantizer = ORTQuantizer.from_pretrained(str(model_dir), file_name=onnx_file.name)
-            quantizer.quantize(save_dir=str(model_dir), quantization_config=qconfig)
+        try:
+            from onnxruntime.quantization import quantize_dynamic, QuantType
+
+            for name in ("encoder_model.onnx", "decoder_model.onnx"):
+                s = model_dir / name
+                d = model_dir / name.replace(".onnx", "_int8.onnx")
+                quantize_dynamic(str(s), str(d), weight_type=QuantType.QInt8)
             quantized = True
+        except Exception as exc:
+            sys.stderr.write(f"INT8 量化失败（已保留 FP32 ONNX）: {exc}\n")
 
     print(
         json.dumps(
             {
                 "ok": True,
                 "modelDir": str(model_dir),
+                "sourceDir": str(source_dir),
                 "onnxExported": True,
                 "int8Quantized": quantized,
             },
             ensure_ascii=False,
         )
     )
+
+
+def predict_onnx_native(model_dir: Path, prompt: str, tokenizer, top_k: int):
+    """
+    用原生 onnxruntime 做 encoder-decoder 贪心解码（不依赖 optimum）。
+    返回 (decoded_text, score)。
+    """
+    import numpy as np
+    import onnxruntime as ort
+
+    pair = find_onnx_pair(model_dir)
+    if pair is None:
+        raise RuntimeError("未找到 ONNX encoder/decoder 权重")
+    enc_path, dec_path = pair
+
+    so = ort.SessionOptions()
+    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    enc_sess = ort.InferenceSession(str(enc_path), so, providers=["CPUExecutionProvider"])
+    dec_sess = ort.InferenceSession(str(dec_path), so, providers=["CPUExecutionProvider"])
+
+    enc_inputs = {i.name for i in enc_sess.get_inputs()}
+    dec_inputs = {i.name for i in dec_sess.get_inputs()}
+
+    inp = tokenizer(prompt, return_tensors="np", truncation=True, max_length=256)
+    ids = inp["input_ids"].astype(np.int64)
+    mask = inp["attention_mask"].astype(np.int64)
+
+    enc_feed = {}
+    if "input_ids" in enc_inputs:
+        enc_feed["input_ids"] = ids
+    if "attention_mask" in enc_inputs:
+        enc_feed["attention_mask"] = mask
+    hidden = enc_sess.run(None, enc_feed)[0]
+
+    start_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 0
+    eos_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 1
+    dec_ids = np.array([[start_id]], dtype=np.int64)
+
+    import math as _math
+    total_logprob = 0.0
+    steps = 0
+    for _ in range(160):
+        feed = {}
+        if "decoder_input_ids" in dec_inputs:
+            feed["decoder_input_ids"] = dec_ids
+        elif "input_ids" in dec_inputs:
+            feed["input_ids"] = dec_ids
+        if "encoder_hidden_states" in dec_inputs:
+            feed["encoder_hidden_states"] = hidden
+        if "encoder_attention_mask" in dec_inputs:
+            feed["encoder_attention_mask"] = mask
+        logits = dec_sess.run(None, feed)[0]
+
+        last = logits[0, -1, :].astype(np.float64)
+        last -= last.max()
+        probs = np.exp(last)
+        probs /= probs.sum()
+        nxt = int(np.argmax(probs))
+        total_logprob += _math.log(max(float(probs[nxt]), 1e-12))
+        steps += 1
+
+        dec_ids = np.concatenate([dec_ids, np.array([[nxt]], dtype=np.int64)], axis=1)
+        if nxt == eos_id:
+            break
+
+    text = tokenizer.decode(dec_ids[0], skip_special_tokens=True)
+    score = _math.exp(max(total_logprob / max(steps, 1), -20.0))
+    return text, round(float(score), 4)
 
 
 def do_predict(model_dir: Path, reactant: str, reagent: str, top_k: int, backend: str = "auto") -> None:
@@ -184,18 +346,21 @@ def do_predict(model_dir: Path, reactant: str, reagent: str, top_k: int, backend
 
     active_backend = "torch"
     if use_onnx:
-        from optimum.onnxruntime import ORTModelForSeq2SeqLM
-
-        ort_model = ORTModelForSeq2SeqLM.from_pretrained(str(model_dir), local_files_only=True)
-        outputs = ort_model.generate(
-            **inputs,
-            max_new_tokens=160,
-            num_beams=num_beams,
-            num_return_sequences=min(top_k, num_beams),
-            return_dict_in_generate=True,
-            output_scores=True,
+        # 原生 onnxruntime 贪心解码：不依赖 optimum，避免其与新版 Python/transformers 的兼容问题
+        text, score = predict_onnx_native(model_dir, prompt, tokenizer, top_k)
+        cleaned = text.replace(" ", "").strip()
+        canon = canonicalize_smiles(cleaned) or cleaned
+        print(
+            json.dumps(
+                {
+                    "predictions": [{"smiles": canon, "score": score}] if canon else [],
+                    "backend": "onnx-int8",
+                },
+                ensure_ascii=False,
+            )
         )
-        active_backend = "onnx"
+        return
+
     else:
         device = (
             "cuda"

@@ -2,12 +2,36 @@
 <html lang="zh-CN" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="/carbene-logo.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Carbene — 语义化弯箭头与化学工作台</title>
+    <meta name="description" content="本地优先的离线化学工作台：2D 绘图、弯箭头机理推演、3D 构象、波谱与离线知识库" />
+
+    <!-- PWA -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Carbene" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="/icons/favicon.png" />
+    <link rel="icon" type="image/svg+xml" href="/carbene-logo.svg" />
+
+    <!-- 触控优化：禁用双击缩放，保留双指缩放 -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="format-detection" content="telephone=no" />
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased select-none overflow-hidden">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // 注册 Service Worker（仅生产环境，且非 Tauri 桌面端）
+      if ('serviceWorker' in navigator && !('__TAURI_INTERNALS__' in window)) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {
+            // 静默失败：离线缓存不可用不应影响主功能
+          });
+        });
+      }
+    </script>
   </body>
 </html>

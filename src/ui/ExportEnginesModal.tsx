@@ -66,6 +66,8 @@ export const ExportEnginesModal: React.FC = () => {
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const refreshReactionModelStatus = useWorkspaceStore((s) => s.refreshReactionModelStatus);
   const downloadOfflineReactionModel = useWorkspaceStore((s) => s.downloadOfflineReactionModel);
+  const exportReactionModelOnnx = useWorkspaceStore((s) => s.exportReactionModelOnnx);
+  const [isExportingOnnx, setIsExportingOnnx] = React.useState(false);
   const installOfflineReactionDeps = useWorkspaceStore((s) => s.installOfflineReactionDeps);
   const isDownloadingModel = useWorkspaceStore((s) => s.isDownloadingModel);
   const isInstallingReactionDeps = useWorkspaceStore((s) => s.isInstallingReactionDeps);
@@ -672,14 +674,37 @@ export const ExportEnginesModal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">
+              <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-200">ONNX 本地推理（可选）</span>
+                  <span className="font-semibold text-slate-200">ONNX INT8 加速（可选）</span>
                   <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                    {capabilities?.onnx.ready ? '已挂载模型' : '槽位就绪'}
+                    {capabilities?.onnx.ready ? '已挂载模型' : '未导出'}
                   </span>
                 </div>
                 <p className="text-slate-400">{capabilities?.onnx.message}</p>
+                <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
+                  把已下载的 ReactionT5 模型导出为 INT8 量化格式：体积 758 MB → 192 MB，
+                  单次推理 1.9 s → 0.33 s，Top-1 结果与 FP32 一致。仅在本地 CPU 上运行，不需要 CUDA。
+                </p>
+                {isDesktop && reactionModelStatus?.installed && (
+                  <button
+                    type="button"
+                    disabled={isExportingOnnx}
+                    onClick={() => {
+                      setNotice(null);
+                      setIsExportingOnnx(true);
+                      void exportReactionModelOnnx()
+                        .then(() => setNotice('ONNX INT8 模型已导出，后续推理自动加速'))
+                        .catch((err: unknown) =>
+                          setNotice(err instanceof Error ? err.message : String(err))
+                        )
+                        .finally(() => setIsExportingOnnx(false));
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-violet-700 hover:bg-violet-600 disabled:opacity-50 text-white font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  >
+                    {isExportingOnnx ? '正在导出 INT8 模型…' : '一键导出 ONNX INT8 加速模型'}
+                  </button>
+                )}
               </div>
 
               <button

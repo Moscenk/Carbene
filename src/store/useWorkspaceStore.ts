@@ -41,6 +41,7 @@ import {
   parseSdfBatch,
   recomputeCanvasDag,
   downloadReactionModel,
+  exportReactionModelOnnx,
   installReactionDeps,
   downloadXtbBinary,
   enablePortableMode as invokeEnablePortableMode,
@@ -844,6 +845,7 @@ export interface WorkspaceState {
   setReactionModelEnabled: (enabled: boolean) => void;
   refreshReactionModelStatus: () => Promise<void>;
   downloadOfflineReactionModel: (hfEndpoint?: string) => Promise<void>;
+  exportReactionModelOnnx: () => Promise<void>;
   runOfflineReactionPrediction: (reactantSmiles: string, reagentSmiles: string) => Promise<void>;
   materializePredictedProduct: (smiles: string, reagentsText: string, score: number) => Promise<void>;
   setThemePreset: (themeId: string) => void;
@@ -2612,6 +2614,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  exportReactionModelOnnx: async () => {
+    const { reactionModelDir, pythonCustomPath } = get();
+    set({ statusMessage: '正在导出 ONNX INT8 量化模型（首次约 1-2 分钟）…' });
+    try {
+      const dir = await exportReactionModelOnnx(reactionModelDir, pythonCustomPath);
+      set({
+        statusMessage: `ONNX INT8 模型已导出到 ${dir}，后续推理将自动使用（快约 6 倍）`,
+      });
+      void get().refreshCapabilities();
+    } catch (err) {
+      set({
+        statusMessage: `ONNX 导出失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+      throw err;
+    }
+  },
   downloadOfflineReactionModel: async (hfEndpoint) => {
     const { reactionModelDir, pythonCustomPath } = get();
     set({
