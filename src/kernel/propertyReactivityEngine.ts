@@ -1498,7 +1498,8 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       }
     }
 
-    // 四面体含氧酸中心硫（如 H2SO4/HSO4-，连接 4 个氧）受位阻与强酸质子优先效应屏蔽，不作为高活性重原子亲电位点
+    // 四面体含氧酸中心硫（如 H2SO4/HSO4-，连接 4 个氧）受位阻与强酸质子优先效应屏蔽，不作为高活性亲核攻击直接取代位点；
+    // 但在 H2SO4 中保留较低基础分值的亲电磺酰硫位点，供芳环 π 体系在 SEAr 磺化路径中作为亲电进攻受体（经 H3SO4+/SO3 活化）。
     const isShieldedOxoacidCenter =
       (a.atomic_num === 16 || a.atomic_num === 15) &&
       heavyNbsLocal.filter((e) => amap.get(e.to)?.atomic_num === 8).length >= 4;
@@ -1507,6 +1508,18 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       acceptorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'cationic_acceptor', score: 0.95, rationale: '正电荷亲电中心' });
     } else if (!isShieldedOxoacidCenter && deltaPol > 0.65 && [6, 15, 16].includes(a.atomic_num)) {
       acceptorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'polarized_electrophile', score: Math.min(0.92, 0.60 + deltaPol * 0.15), rationale: '高极化缺电子中心' });
+    } else if (
+      (formula === 'H2O4S' || formula === 'H2SO4') &&
+      a.atomic_num === 16 &&
+      heavyNbsLocal.filter((e) => amap.get(e.to)?.atomic_num === 8).length >= 4
+    ) {
+      acceptorSites.push({
+        atomId: a.id,
+        atomicNum: 16,
+        role: 'polarized_electrophile',
+        score: 0.56,
+        rationale: '浓硫酸亲电磺酰硫中心（经脱水/质子化生成 HSO₃⁺ / SO₃）',
+      });
     }
   }
   donorSites.sort((a, b) => b.score - a.score);
@@ -1869,11 +1882,22 @@ export function proposeCurvedArrowsLocal(nodes: CanvasNode[], topK = 3): CurvedA
             profiles[i].hasAromaticRing &&
             (profiles[j].isAnhydride || profiles[j].isAcylHalide || profiles[j].hasAldehydeOrKetone);
           const piPenalty = isAromPiToAcyl ? 0.22 : 0;
+          const isAromPiToSulfuric =
+            d.role === 'pi_donor' &&
+            profiles[i].hasAromaticRing &&
+            (profiles[j].formula === 'H2O4S' || profiles[j].formula === 'H2SO4');
+          const searAdj = isAromPiToSulfuric
+            ? a.atomicNum === 16 && a.role === 'polarized_electrophile'
+              ? 0.26
+              : a.role === 'acidic_proton'
+                ? -0.30
+                : 0
+            : 0;
           const isProtonTransfer = a.role === 'acidic_proton' && (d.role === 'lone_pair_donor' || d.role === 'anionic_donor');
           const protonBonus = isProtonTransfer && (profiles[j].pkaAcid ?? 99) <= 5.0 ? 0.08 : 0;
           const score = Math.max(
             0.1,
-            Math.min(0.99, Math.round((d.score * 0.50 + a.score * 0.45 + fmoBonus + protonBonus - piPenalty) * 1000) / 1000)
+            Math.min(0.99, Math.round((d.score * 0.50 + a.score * 0.45 + fmoBonus + protonBonus + searAdj - piPenalty) * 1000) / 1000)
           );
           const arrowKind: CurvedArrowSuggestionLocal['arrowKind'] = isProtonTransfer
             ? 'proton_transfer'

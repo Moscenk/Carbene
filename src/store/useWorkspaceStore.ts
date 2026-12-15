@@ -1857,10 +1857,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const stage2Reactants = participatingReactants.length > 0 ? participatingReactants : selectedNodes;
       const stage2ReactantCoeffs = primaryEdge?.reactantCoeffs;
       const stage2ProductCoeffs = primaryEdge?.productCoeffs;
+      const shouldAttemptT5 = !res.stage1Blocked && res.funnelStage !== 'Stage 2A';
       void (async () => {
         if (
           isTauriRuntime() &&
-          (!get().capabilities?.xtb?.available || (!res.layer0ProductsComplete && !isReactionModelReady(get().reactionModelStatus)))
+          (!get().capabilities?.xtb?.available || (shouldAttemptT5 && !isReactionModelReady(get().reactionModelStatus)))
         ) {
           await Promise.all([
             get().refreshCapabilities().catch(() => undefined),
@@ -1874,9 +1875,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           stage1Blocked: res.stage1Blocked,
           stage2Resolved: res.stage2Resolved,
           funnelStage: res.funnelStage,
-          // 一阶段已给出守恒产物+配平系数时，T5 只作交叉验证没必要再跑；
-          // 只有一阶段没给出产物（回退路径）才让 T5 接管预测。
-          enableReactionT5: !res.layer0ProductsComplete,
+          enableReactionT5: shouldAttemptT5,
           enableXtbThermo: true,
           reactionModelEnabled: latest.reactionModelEnabled,
           reactionModelInstalled: Boolean(latest.reactionModelStatus?.installed),

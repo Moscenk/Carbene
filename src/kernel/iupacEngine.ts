@@ -10,6 +10,157 @@
  */
 
 import type { AtomNode, ChemGraph } from './types';
+import { computeSummary } from './localKernel';
+
+const INORGANIC_FORMULA_EN: Record<string, string> = {
+  H2O: 'water (oxidane)',
+  OH2: 'water (oxidane)',
+  H3N: 'ammonia (azane)',
+  NH3: 'ammonia (azane)',
+  ClH: 'hydrogen chloride',
+  HCl: 'hydrogen chloride',
+  BrH: 'hydrogen bromide',
+  HBr: 'hydrogen bromide',
+  FH: 'hydrogen fluoride',
+  HF: 'hydrogen fluoride',
+  HI: 'hydrogen iodide',
+  IH: 'hydrogen iodide',
+  H2S: 'hydrogen sulfide',
+  H2O2: 'hydrogen peroxide',
+  H2O4S: 'sulfuric acid',
+  H2SO4: 'sulfuric acid',
+  H2O3S: 'sulfurous acid',
+  H2SO3: 'sulfurous acid',
+  H2O7S2: 'pyrosulfuric acid (oleum)',
+  HNO3: 'nitric acid',
+  HNO2: 'nitrous acid',
+  H3O4P: 'phosphoric acid',
+  H3PO4: 'phosphoric acid',
+  BH3O3: 'boric acid',
+  ClHO4: 'perchloric acid',
+  ClHO3: 'chloric acid',
+  ClHO: 'hypochlorous acid',
+  Cl2OS: 'thionyl chloride',
+  Cl2O2S: 'sulfuryl chloride',
+  O3S: 'sulfur trioxide',
+  O2S: 'sulfur dioxide',
+  Cl3P: 'phosphorus trichloride',
+  Cl5P: 'phosphorus pentachloride',
+  Cl3OP: 'phosphoryl chloride',
+  Br3P: 'phosphorus tribromide',
+  O5P2: 'phosphorus pentoxide',
+  O10P4: 'phosphorus pentoxide',
+  AlCl3: 'aluminum chloride',
+  Cl3Fe: 'iron(III) chloride',
+  Br3Fe: 'iron(III) bromide',
+  BF3: 'boron trifluoride',
+  BBr3: 'boron tribromide',
+  Cl2Zn: 'zinc chloride',
+  Cl2Cu: 'copper(II) chloride',
+  ClCu: 'copper(I) chloride',
+  Cl2Mg: 'magnesium chloride',
+  CaCl2: 'calcium chloride',
+  Cl4Ti: 'titanium(IV) chloride',
+  Cl4Sn: 'tin(IV) chloride',
+  HNaO: 'sodium hydroxide',
+  HKO: 'potassium hydroxide',
+  HLiO: 'lithium hydroxide',
+  CaH2O2: 'calcium hydroxide',
+  H2MgO2: 'magnesium hydroxide',
+  BaH2O2: 'barium hydroxide',
+  ClNa: 'sodium chloride',
+  ClK: 'potassium chloride',
+  BrNa: 'sodium bromide',
+  BrK: 'potassium bromide',
+  INa: 'sodium iodide',
+  IK: 'potassium iodide',
+  FNa: 'sodium fluoride',
+  FK: 'potassium fluoride',
+  AgCl: 'silver chloride',
+  AgBr: 'silver bromide',
+  AgI: 'silver iodide',
+  ClH4N: 'ammonium chloride',
+  KMnO4: 'potassium permanganate',
+  MnNaO4: 'sodium permanganate',
+  Cr2K2O7: 'potassium dichromate',
+  CrO3: 'chromium trioxide',
+  MnO2: 'manganese dioxide',
+  O4Os: 'osmium tetroxide',
+  BH4Na: 'sodium borohydride',
+  AlH4Li: 'lithium aluminum hydride',
+  HNa: 'sodium hydride',
+  HK: 'potassium hydride',
+  HLi: 'lithium hydride',
+  CaH2: 'calcium hydride',
+  BH3: 'borane',
+  B2H6: 'diborane',
+  AgNO3: 'silver nitrate',
+  NNaO3: 'sodium nitrate',
+  KNO3: 'potassium nitrate',
+  NNaO2: 'sodium nitrite',
+  ClNaO: 'sodium hypochlorite',
+  Na2O4S: 'sodium sulfate',
+  HNaO4S: 'sodium bisulfate',
+  K2O4S: 'potassium sulfate',
+  HKO4S: 'potassium bisulfate',
+  CuO4S: 'copper(II) sulfate',
+  MgO4S: 'magnesium sulfate',
+  BaO4S: 'barium sulfate',
+  Na2O3S: 'sodium sulfite',
+  Na2O3S2: 'sodium thiosulfate',
+  H2NaO4P: 'monosodium phosphate',
+  HNa2O4P: 'disodium phosphate',
+  Na3O4P: 'trisodium phosphate',
+  H2: 'hydrogen',
+  N2: 'nitrogen',
+  O2: 'oxygen',
+  O3: 'ozone',
+  F2: 'fluorine',
+  Cl2: 'chlorine',
+  Br2: 'bromine',
+  I2: 'iodine',
+  NO: 'nitric oxide',
+  NO2: 'nitrogen dioxide',
+  N2O: 'nitrous oxide',
+  H4N2: 'hydrazine',
+  H3NO: 'hydroxylamine',
+  // Single-carbon inorganic compounds
+  CO: 'carbon monoxide',
+  CO2: 'carbon dioxide',
+  CHN: 'hydrogen cyanide',
+  CNNa: 'sodium cyanide',
+  CKN: 'potassium cyanide',
+  CHNaO3: 'sodium bicarbonate',
+  CNa2O3: 'sodium carbonate',
+  CK2O3: 'potassium carbonate',
+  CCaO3: 'calcium carbonate',
+};
+
+function identifyOfflineInorganicName(graph: ChemGraph): string | null {
+  const { formula } = computeSummary(graph);
+  const charge = graph.atoms.reduce((acc, a) => acc + (a.formal_charge || 0), 0);
+  if (charge > 0) {
+    if (formula === 'H3O') return 'hydronium ion';
+    if (formula === 'H4N') return 'ammonium ion';
+    if (formula === 'NO2') return 'nitronium ion';
+    if (formula === 'HO3S') return 'protonated sulfur trioxide';
+  } else if (charge < 0) {
+    if (formula === 'HO') return 'hydroxide ion';
+    if (formula === 'HO4S') return 'bisulfate ion';
+    if (formula === 'O4S') return 'sulfate ion';
+    if (formula === 'NO3') return 'nitrate ion';
+    if (formula === 'Cl') return 'chloride ion';
+    if (formula === 'Br') return 'bromide ion';
+    if (formula === 'F') return 'fluoride ion';
+    if (formula === 'I') return 'iodide ion';
+    if (formula === 'CN') return 'cyanide ion';
+  }
+  if (INORGANIC_FORMULA_EN[formula]) {
+    return INORGANIC_FORMULA_EN[formula];
+  }
+  const hasCarbon = graph.atoms.some((a) => a.atomic_num === 6);
+  return hasCarbon ? null : formula;
+}
 
 const EN_CHAIN: Record<string, number> = {
   meth: 1, eth: 2, prop: 3, but: 4, pent: 5, hex: 6, hept: 7, oct: 8, non: 9, dec: 10, undec: 11, dodec: 12,
@@ -606,29 +757,12 @@ export function generateOfflineIupacName(
       : '';
 
   if (carbons.length === 0) {
-    if (atoms.length === 1) {
-      const z = atoms[0].atomic_num;
-      if (z === 8) return 'water (oxidane)';
-      if (z === 7) return 'ammonia (azane)';
-      if (z === 17) return 'hydrogen chloride';
-      if (z === 35) return 'hydrogen bromide';
-      if (z === 9) return 'hydrogen fluoride';
-      if (z === 53) return 'hydrogen iodide';
-    }
-    if (atoms.length === 2 && atoms.every((a) => a.atomic_num === 17)) return 'chlorine';
-    if (atoms.length === 2 && atoms.every((a) => a.atomic_num === 35)) return 'bromine';
-    if (atoms.length === 2 && atoms.every((a) => a.atomic_num === 8)) return 'oxygen';
-    if (atoms.some((a) => a.atomic_num === 11) && atoms.some((a) => a.atomic_num === 17)) return 'sodium chloride';
-    if (atoms.some((a) => a.atomic_num === 11) && atoms.some((a) => a.atomic_num === 8)) return 'sodium hydroxide';
-    if (atoms.some((a) => a.atomic_num === 47) && atoms.some((a) => a.atomic_num === 17)) return 'silver chloride';
-    return 'inorganic species';
+    return identifyOfflineInorganicName(graph) ?? computeSummary(graph).formula;
   }
 
-  if (carbons.length === 1 && atoms.length === 3 && atoms.filter((a) => a.atomic_num === 8).length === 2) {
-    const cNbrs = adj.get(carbons[0].id) ?? [];
-    if (cNbrs.length === 2 && cNbrs.every((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8)) {
-      return 'carbon dioxide';
-    }
+  if (carbons.length === 1) {
+    const singleCInorg = identifyOfflineInorganicName(graph);
+    if (singleCInorg) return singleCInorg;
   }
 
   const hasOHOnCarbon = (cid: number) =>
@@ -1116,6 +1250,103 @@ const EXACT_EN_TO_ZH: Record<string, string> = {
   '1,2-benzoquinone': '1,2-苯醌',
   'diethyl ether': '乙醚',
   'ethyl methyl ketone': '甲乙酮',
+  'sulfurous acid': '亚硫酸',
+  'pyrosulfuric acid (oleum)': '焦硫酸（发烟硫酸）',
+  'nitric acid': '硝酸',
+  'nitrous acid': '亚硝酸',
+  'phosphoric acid': '磷酸',
+  'boric acid': '硼酸',
+  'perchloric acid': '高氯酸',
+  'chloric acid': '氯酸',
+  'hypochlorous acid': '次氯酸',
+  'hydrogen peroxide': '过氧化氢',
+  'hydrogen sulfide': '硫化氢',
+  'sulfuryl chloride': '硫酰氯',
+  'sulfur trioxide': '三氧化硫',
+  'sulfur dioxide': '二氧化硫',
+  'phosphorus trichloride': '三氯化磷',
+  'phosphorus pentachloride': '五氯化磷',
+  'phosphoryl chloride': '三氯氧磷',
+  'phosphorus tribromide': '三溴化磷',
+  'phosphorus pentoxide': '五氧化二磷',
+  'aluminum chloride': '三氯化铝',
+  'iron(iii) chloride': '三氯化铁',
+  'iron(iii) bromide': '三溴化铁',
+  'zinc chloride': '氯化锌',
+  'copper(ii) chloride': '氯化铜',
+  'copper(i) chloride': '氯化亚铜',
+  'magnesium chloride': '氯化镁',
+  'calcium chloride': '氯化钙',
+  'titanium(iv) chloride': '四氯化钛',
+  'tin(iv) chloride': '四氯化锡',
+  'potassium hydroxide': '氢氧化钾',
+  'lithium hydroxide': '氢氧化锂',
+  'calcium hydroxide': '氢氧化钙',
+  'magnesium hydroxide': '氢氧化镁',
+  'barium hydroxide': '氢氧化钡',
+  'potassium chloride': '氯化钾',
+  'sodium bromide': '溴化钠',
+  'potassium bromide': '溴化钾',
+  'sodium iodide': '碘化钠',
+  'potassium iodide': '碘化钾',
+  'sodium fluoride': '氟化钠',
+  'potassium fluoride': '氟化钾',
+  'silver bromide': '溴化银',
+  'silver iodide': '碘化银',
+  'ammonium chloride': '氯化铵',
+  'potassium permanganate': '高锰酸钾',
+  'sodium permanganate': '高锰酸钠',
+  'potassium dichromate': '重铬酸钾',
+  'chromium trioxide': '三氧化铬',
+  'manganese dioxide': '二氧化锰',
+  'osmium tetroxide': '四氧化锇',
+  'sodium hydride': '氢化钠',
+  'potassium hydride': '氢化钾',
+  'lithium hydride': '氢化锂',
+  'calcium hydride': '氢化钙',
+  borane: '硼烷',
+  diborane: '乙硼烷',
+  'silver nitrate': '硝酸银',
+  'sodium nitrate': '硝酸钠',
+  'potassium nitrate': '硝酸钾',
+  'sodium nitrite': '亚硝酸钠',
+  'sodium hypochlorite': '次氯酸钠',
+  'sodium bisulfate': '硫酸氢钠',
+  'potassium sulfate': '硫酸钾',
+  'potassium bisulfate': '硫酸氢钾',
+  'copper(ii) sulfate': '硫酸铜',
+  'magnesium sulfate': '硫酸镁',
+  'barium sulfate': '硫酸钡',
+  'sodium sulfite': '亚硫酸钠',
+  'sodium thiosulfate': '硫代硫酸钠',
+  'monosodium phosphate': '磷酸二氢钠',
+  'disodium phosphate': '磷酸氢二钠',
+  'trisodium phosphate': '磷酸钠',
+  ozone: '臭氧',
+  fluorine: '氟气',
+  iodine: '碘',
+  'nitric oxide': '一氧化氮',
+  'nitrogen dioxide': '二氧化氮',
+  'nitrous oxide': '一氧化二氮',
+  hydrazine: '肼',
+  hydroxylamine: '羟胺',
+  'sodium bicarbonate': '碳酸氢钠',
+  'sodium carbonate': '碳酸钠',
+  'potassium carbonate': '碳酸钾',
+  'calcium carbonate': '碳酸钙',
+  'hydronium ion': '水合氢离子',
+  'ammonium ion': '铵根离子',
+  'nitronium ion': '硝鎓离子',
+  'protonated sulfur trioxide': '质子化三氧化硫',
+  'hydroxide ion': '氢氧根离子',
+  'bisulfate ion': '硫酸氢根离子',
+  'sulfate ion': '硫酸根离子',
+  'nitrate ion': '硝酸根离子',
+  'chloride ion': '氯离子',
+  'bromide ion': '溴离子',
+  'fluoride ion': '氟离子',
+  'iodide ion': '碘离子',
+  'cyanide ion': '氰根离子',
 };
 
 const SALT_CATION_PREFIX_ZH: Array<[RegExp, string]> = [

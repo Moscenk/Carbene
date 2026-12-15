@@ -150,10 +150,15 @@ export const MolecularInspectorDrawer: React.FC = () => {
     [activeNode, activeOclAnalysis?.cipAtoms, activeOclAnalysis?.cipBonds]
   );
 
+  const cleanNodeIupacEn =
+    activeNode?.iupac_en && !/^inorganic\s*species$/i.test(activeNode.iupac_en.trim())
+      ? activeNode.iupac_en
+      : '';
+
   const iupacZh = useMemo(() => {
-    const en = activeNode?.iupac_en || offlineIupac;
+    const en = cleanNodeIupacEn || offlineIupac;
     return en ? translateIupacEnToZh(en) : '';
-  }, [activeNode?.iupac_en, offlineIupac]);
+  }, [cleanNodeIupacEn, offlineIupac]);
 
   const allTemplates = useMemo(() => getAllStructureTemplates(), [tplRev]);
 
@@ -717,7 +722,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 </div>
               )}
               <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 break-all">
-                {activeNode?.iupac_en || offlineIupac || '—'}
+                {cleanNodeIupacEn || offlineIupac || '—'}
               </div>
               {activeNode?.inchikey && (
                 <div className="font-mono text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">

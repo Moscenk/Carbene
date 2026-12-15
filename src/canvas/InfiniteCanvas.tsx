@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
-import { openChemFile } from '../kernel/kernelBridge';
+import { openChemFile, isReactionModelReady } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import { generateSystematicNameOffline } from '../kernel/iupacEngine';
 import type { SandboxSolvent } from '../kernel/universalReactionSandbox';
@@ -136,6 +136,9 @@ export const InfiniteCanvas: React.FC = () => {
   const setSandboxReportOpen = useWorkspaceStore((s) => s.setSandboxReportOpen);
   const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
+  const capabilities = useWorkspaceStore((s) => s.capabilities);
+  const reactionModelEnabled = useWorkspaceStore((s) => s.reactionModelEnabled);
+  const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
   const writeStage1ProductToCanvas = useWorkspaceStore((s) => s.writeStage1ProductToCanvas);
   const writeAllStage1ProductsToCanvas = useWorkspaceStore((s) => s.writeAllStage1ProductsToCanvas);
@@ -1496,16 +1499,29 @@ export const InfiniteCanvas: React.FC = () => {
 
                 {/* 系统英文 IUPAC / 俗名副标题（所有非空物质卡片统一显示双行：名称 + 分子式） */}
                 {(() => {
-                  let subtitleEn = node.iupac_en;
+                  let subtitleEn =
+                    node.iupac_en && !/^inorganic\s*species$/i.test(node.iupac_en.trim())
+                      ? node.iupac_en
+                      : undefined;
+                  const nodeFormula = summary.formula;
                   if (!subtitleEn && node.graph.atoms.length > 0) {
                     const sys = generateSystematicNameOffline(node.graph);
-                    if (sys.nameEn && sys.nameEn !== 'Empty' && sys.nameEn !== 'inorganic species') {
+                    if (
+                      sys.nameEn &&
+                      sys.nameEn !== 'Empty' &&
+                      !/^inorganic\s*species$/i.test(sys.nameEn.trim()) &&
+                      sys.nameEn !== nodeFormula
+                    ) {
                       subtitleEn = sys.nameEn;
-                    } else if (sys.nameZh && sys.nameZh !== node.title) {
+                    } else if (sys.nameZh && sys.nameZh !== node.title && sys.nameZh !== nodeFormula) {
                       subtitleEn = sys.nameZh;
                     }
                   }
-                  if (subtitleEn && subtitleEn.trim().toLowerCase() === node.title.trim().toLowerCase()) {
+                  if (
+                    subtitleEn &&
+                    (subtitleEn.trim().toLowerCase() === node.title.trim().toLowerCase() ||
+                      subtitleEn.trim() === nodeFormula)
+                  ) {
                     subtitleEn = undefined;
                   }
                   const hasSubtitle = Boolean(subtitleEn || node.common_name);
@@ -2173,20 +2189,40 @@ export const InfiniteCanvas: React.FC = () => {
                           写入 AI 候选产物
                         </button>
                       )}
-                    <button
-                      type="button"
-                      onClick={() => openEnginesModal()}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                    >
-                      配置 ReactionT5
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openEnginesModal()}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                    >
-                      配置 / 安装 xTB
-                    </button>
+                    {reactionModelEnabled && isReactionModelReady(reactionModelStatus) ? (
+                      <button
+                        type="button"
+                        onClick={() => openEnginesModal()}
+                        className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                      >
+                        ReactionT5v2 已就绪
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openEnginesModal()}
+                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                      >
+                        配置 ReactionT5
+                      </button>
+                    )}
+                    {capabilities?.xtb?.available ? (
+                      <button
+                        type="button"
+                        onClick={() => openEnginesModal()}
+                        className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                      >
+                        GFN2-xTB 已就绪
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openEnginesModal()}
+                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                      >
+                        配置 / 安装 xTB
+                      </button>
+                    )}
                   </div>
                 </>
               ) : null}

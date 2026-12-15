@@ -1,7 +1,7 @@
 import { validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Molecule } from 'openchemlib';
+import { Molecule, ConformerGenerator, Resources } from 'openchemlib';
 import {
   analyzeGraphLocal,
   cloneGraph,
@@ -29,9 +29,16 @@ import {
 } from '../src/kernel/universalReactionSandbox';
 import { classifyHuckelRings } from '../src/kernel/bimolecularCoupling';
 import { solveHuckelMO } from '../src/kernel/quantumEngine';
-import { evaluateMixtureReactivityLocal, profileSpeciesLocal } from '../src/kernel/propertyReactivityEngine';
+import { evaluateMixtureReactivityLocal, profileSpeciesLocal, proposeCurvedArrowsLocal } from '../src/kernel/propertyReactivityEngine';
 import { checkReagentCompatibility } from '../src/kernel/reagentSafety';
-import { patchSdfWithCoords3D, sdfToAllAtomXyz } from '../src/viewer3d/trajectoryBuilder';
+import {
+  buildMultiComponentReactionTrajectory,
+  computeKabschTransform,
+  parseSdfAtoms3D,
+  parseSdfBonds3D,
+  patchSdfWithCoords3D,
+  sdfToAllAtomXyz,
+} from '../src/viewer3d/trajectoryBuilder';
 import { splitThinkTags } from '../src/kernel/thinkTags';
 import {
   analyzeGraph,
@@ -46,7 +53,7 @@ import { buildHuckelMoCubeWorker } from '../src/services/quantumWorkerClient';
 import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
 import { setUserOverrideName, _resetUserOverridesForTest } from '../src/kernel/userOverrides';
 import { resolveStructureNameSync } from '../src/services/structureNamingService';
-import { translateIupacEnToZh, generateSystematicNameOffline, hasUntranslatedEnglishResidue } from '../src/kernel/iupacEngine';
+import { translateIupacEnToZh, generateSystematicNameOffline, generateOfflineIupacName, hasUntranslatedEnglishResidue } from '../src/kernel/iupacEngine';
 import { useWorkspaceStore } from '../src/store/useWorkspaceStore';
 import { buildMechanismPlan } from '../src/kernel/mechanismStageBuilder';
 import { planRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
@@ -4364,6 +4371,273 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #60：IUPAC 机翻零中英混杂门控 + SMILES 导入自动解析中文药化名（马来酸酐/丙三醇）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #61：无机物系统命名清零 inorganicspecies + 浓硫酸介质 xTB 耦合 ΔG + T5 交叉验证 + SEAr 弯箭头与 Kabsch/MCS 3D 轨迹保环对齐
+  try {
+    const mkG61 = (smi: string, id = 'n61'): ChemGraph => {
+      const m = Molecule.fromSmiles(smi);
+      m.ensureHelperArrays(Molecule.cHelperNeighbours);
+      const atoms: ChemGraph['atoms'] = [];
+      for (let i = 0; i < m.getAllAtoms(); i++) {
+        atoms.push({
+          id: i + 1,
+          atomic_num: m.getAtomicNo(i),
+          element: m.getAtomLabel(i),
+          formal_charge: m.getAtomCharge(i),
+          radical_electrons: 0,
+          implicit_h: m.getImplicitHydrogens(i),
+          pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46],
+        });
+      }
+      const bonds: ChemGraph['bonds'] = [];
+      for (let b = 0; b < m.getAllBonds(); b++) {
+        bonds.push({
+          id: b + 1,
+          from: m.getBondAtom(0, b) + 1,
+          to: m.getBondAtom(1, b) + 1,
+          order: m.getBondOrder(b) === 2 ? 2 : m.getBondOrder(b) === 3 ? 3 : 1,
+        });
+      }
+      return { id, name: smi, atoms, bonds };
+    };
+    const mkN61 = (id: string, title: string, smi: string): CanvasNode => ({
+      id,
+      title,
+      x: 0,
+      y: 0,
+      graph: mkG61(smi, id),
+    });
+
+    // (a) 常见无机试剂不再回退 'inorganic species'
+    const inorgChecks: Array<[string, string, string]> = [
+      ['O=S(=O)(O)O', 'sulfuric acid', '硫酸'],
+      ['O=[N+]([O-])O', 'nitric acid', '硝酸'],
+      ['O=P(O)(O)O', 'phosphoric acid', '磷酸'],
+      ['O=S(Cl)Cl', 'thionyl chloride', '氯化亚砜'],
+      ['Cl[Al](Cl)Cl', 'aluminum chloride', '三氯化铝'],
+      ['F[S](F)(F)(F)(F)F', 'F6S', 'F6S'],
+    ];
+    for (const [smi, expEn, expZh] of inorgChecks) {
+      const en = generateOfflineIupacName(mkG61(smi));
+      const zh = translateIupacEnToZh(en);
+      if (/inorganic\s*species/i.test(en) || /inorganic\s*species/i.test(zh)) {
+        throw new Error(`Residual inorganic species string for ${smi}: en=${en}, zh=${zh}`);
+      }
+      if (en !== expEn || zh !== expZh) {
+        throw new Error(`Inorganic naming mismatch for ${smi}: expected ${expEn}/${expZh}, got ${en}/${zh}`);
+      }
+    }
+
+    // (b) Stage 2 验证：甲苯 + 浓硫酸 -> 对甲苯磺酸 + 水，气相 xTB +55.9 kJ/mol 耦合浓硫酸脱水修正应转为热力学有利且激活 T5 交叉验证
+    const tol61 = mkN61('tol61', '甲苯', 'Cc1ccccc1');
+    const h2so4_61 = mkN61('h2so4_61', '浓硫酸', 'O=S(=O)(O)O');
+    const ptsohG = mkG61('Cc1ccc(S(=O)(=O)O)cc1', 'ptsoh61');
+    const h2oG = mkG61('O', 'h2o61');
+    // Mock xTB 使气体能量差 (sumP - sumR) = +55.9 kJ/mol（0.0212913 Hartree）
+    const dE_Hartree = 55.9 / 2625.4996;
+    const s2Res61 = await runStage2ReactionVerification(
+      [h2so4_61, tol61],
+      [
+        { tempKey: 'p1', title: '对甲苯磺酸（p-TsOH）', graph: ptsohG, summary: 'SEAr product', stoichCoeff: 1 },
+        { tempKey: 'p2', title: '水（H₂O）', graph: h2oG, summary: 'byproduct', stoichCoeff: 1 },
+      ],
+      { tempK: 298, solvent: 'neat', equiv: 1 },
+      {
+        mode: 'verify',
+        enableReactionT5: true,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        reactionModelReady: true,
+        enableXtbThermo: true,
+        xtbAvailable: true,
+        funnelStage: 'Stage 2C',
+        graphToSmilesFn: async (g) => {
+          if (g.id === 'tol61') return 'Cc1ccccc1';
+          if (g.id === 'h2so4_61') return 'O=S(=O)(O)O';
+          if (g.id === 'ptsoh61') return 'Cc1ccc(S(=O)(=O)O)cc1';
+          return 'O';
+        },
+        smilesToGraphFn: async (s, id) => mkG61(s, id),
+        runXtbFn: async (g) => {
+          const f = computeSummary(g).formula;
+          if (f === 'C7H8') return { total_energy_hartree: -20.0 } as any;
+          if (f === 'H2O4S') return { total_energy_hartree: -30.0 } as any;
+          if (f === 'C7H8O3S') return { total_energy_hartree: -40.0 + dE_Hartree } as any;
+          return { total_energy_hartree: -10.0 } as any;
+        },
+        predictFn: async () => ({
+          elapsedMs: 42,
+          candidates: [{ smiles: 'O=S(=O)(O)c1ccc(C)cc1.O', score: 0.94 }],
+        }),
+      }
+    );
+    if (s2Res61.status !== 'verified' || (s2Res61.deltaGKjMol ?? 0) >= -10) {
+      throw new Error(`Expected verified exergonic SEAr under H2SO4 medium coupling, got status=${s2Res61.status}, dG=${s2Res61.deltaGKjMol}`);
+    }
+    if (!s2Res61.aiTopSmiles || !s2Res61.summary.includes('ReactionT5 一致')) {
+      throw new Error(`Expected ReactionT5 cross-check agreement on SEAr, got summary="${s2Res61.summary}"`);
+    }
+
+    // (c) SEAr Top-1 弯箭头应从甲苯对位 C 指向浓硫酸亲电磺酰硫中心 S#
+    const arrows61 = proposeCurvedArrowsLocal([tol61, h2so4_61], 3);
+    const topArr = arrows61[0];
+    if (
+      !topArr ||
+      !topArr.rationale.includes('甲苯 C#') ||
+      !topArr.rationale.includes('对位') ||
+      !topArr.rationale.includes('浓硫酸 S#')
+    ) {
+      throw new Error(`Expected SEAr para-C -> S# top arrow, got "${topArr?.rationale}"`);
+    }
+
+    // (d) 3D 反应路径轨迹：将产物对甲苯磺酸人工旋转 140° + 平移后校验 MCS + Kabsch 对齐与苯环 7 根 C-C 键长度全帧零撕裂
+    const oclResPath = path.join(process.cwd(), 'public', 'ocl_resources.json');
+    Resources.register(JSON.parse(fs.readFileSync(oclResPath, 'utf8')));
+    const to3DSdf = (smi: string, rotAngleRad = 0, shift: [number, number, number] = [0, 0, 0]): string => {
+      const m = Molecule.fromSmiles(smi);
+      const gen = new ConformerGenerator(1);
+      const conf = gen.getOneConformerAsMolecule(m)!;
+      if (rotAngleRad !== 0) {
+        const c = Math.cos(rotAngleRad);
+        const s = Math.sin(rotAngleRad);
+        for (let i = 0; i < conf.getAllAtoms(); i++) {
+          const x = conf.getAtomX(i);
+          const y = conf.getAtomY(i);
+          const z = conf.getAtomZ(i);
+          // 绕斜轴旋转并翻转 Z 检验纯旋转 Kabsch 恢复能力
+          conf.setAtomX(i, x * c - y * s + shift[0]);
+          conf.setAtomY(i, x * s + y * c + shift[1]);
+          conf.setAtomZ(i, -z + shift[2]);
+        }
+      }
+      return conf.toMolfile();
+    };
+    const rTolSdf = to3DSdf('Cc1ccccc1');
+    const rH2so4Sdf = to3DSdf('O=S(=O)(O)O', 1.2, [4, -3, 2]);
+    // 先沿 Y 旋转，再用真正 3D SO(3) 矩阵（det=+1）大幅打乱产物对甲苯磺酸的初始空间朝向
+    const mPt = new ConformerGenerator(1).getOneConformerAsMolecule(Molecule.fromSmiles('Cc1ccc(S(=O)(=O)O)cc1'))!;
+    const a1 = 2.35; // 135°
+    const a2 = 0.85;
+    for (let i = 0; i < mPt.getAllAtoms(); i++) {
+      const x = mPt.getAtomX(i);
+      const y = mPt.getAtomY(i);
+      const z = mPt.getAtomZ(i);
+      const x1 = x * Math.cos(a1) - y * Math.sin(a1);
+      const y1 = x * Math.sin(a1) + y * Math.cos(a1);
+      const x2 = x1 * Math.cos(a2) + z * Math.sin(a2);
+      const z2 = -x1 * Math.sin(a2) + z * Math.cos(a2);
+      mPt.setAtomX(i, x2 + 6.5);
+      mPt.setAtomY(i, y1 - 4.2);
+      mPt.setAtomZ(i, z2 + 3.1);
+    }
+    const pPtsohSdf = mPt.toMolfile();
+    const pH2oSdf = to3DSdf('O');
+
+    const mechPlan61 = buildMechanismPlan({
+      title: '芳环亲电磺化 SEAr（甲苯 + 浓硫酸）',
+      reactionClass: 'aromatic_sulfonation',
+      reactantNames: ['甲苯', '浓硫酸'],
+      productNames: ['对甲苯磺酸', '水'],
+    });
+    if (mechPlan61.archetype !== 'electrophilic_aromatic') {
+      throw new Error(`Expected electrophilic_aromatic archetype, got ${mechPlan61.archetype}`);
+    }
+    const traj61 = buildMultiComponentReactionTrajectory({
+      reactants: [
+        { sdf: rTolSdf, title: '甲苯' },
+        { sdf: rH2so4Sdf, title: '浓硫酸' },
+      ],
+      products: [
+        { sdf: pPtsohSdf, title: '对甲苯磺酸' },
+        { sdf: pH2oSdf, title: '水' },
+      ],
+      mechanismPlan: mechPlan61,
+      frameCount: 41,
+    });
+    if (!traj61 || traj61.framesXyz.length !== 41) {
+      throw new Error('Failed to build 41-frame SEAr 3D trajectory');
+    }
+
+    const parseXyzCoords = (xyz: string): Array<{ sym: string; p: [number, number, number] }> => {
+      return xyz
+        .split('\n')
+        .slice(2)
+        .filter((l) => l.trim().length > 0)
+        .map((line) => {
+          const parts = line.trim().split(/\s+/);
+          return { sym: parts[0], p: [parseFloat(parts[1]), parseFloat(parts[2]), parseFloat(parts[3])] };
+        });
+    };
+    const f0Atoms = parseXyzCoords(traj61.framesXyz[0]);
+    const fLastAtoms = parseXyzCoords(traj61.framesXyz[40]);
+    // 识别第一帧中所有 C-C 相邻共价键（< 1.75 Å）并校验全 41 帧最大键长漂移 < 0.12 Å
+    const ccPairs: Array<[number, number, number]> = [];
+    for (let i = 0; i < f0Atoms.length; i++) {
+      if (f0Atoms[i].sym !== 'C') continue;
+      for (let j = i + 1; j < f0Atoms.length; j++) {
+        if (f0Atoms[j].sym !== 'C') continue;
+        const d0 = Math.hypot(
+          f0Atoms[i].p[0] - f0Atoms[j].p[0],
+          f0Atoms[i].p[1] - f0Atoms[j].p[1],
+          f0Atoms[i].p[2] - f0Atoms[j].p[2]
+        );
+        if (d0 < 1.75) ccPairs.push([i, j, d0]);
+      }
+    }
+    if (ccPairs.length !== 7) {
+      throw new Error(`Expected 7 C-C bonds in toluene scaffold, found ${ccPairs.length}`);
+    }
+    let maxCCDev = 0;
+    for (const xyz of traj61.framesXyz) {
+      const fa = parseXyzCoords(xyz);
+      for (const [u, v, d0] of ccPairs) {
+        const d = Math.hypot(
+          fa[u].p[0] - fa[v].p[0],
+          fa[u].p[1] - fa[v].p[1],
+          fa[u].p[2] - fa[v].p[2]
+        );
+        maxCCDev = Math.max(maxCCDev, Math.abs(d - d0));
+      }
+    }
+    if (maxCCDev >= 0.12) {
+      throw new Error(`Benzene C-C bond distorted during SEAr trajectory: maxDev=${maxCCDev.toFixed(3)} A`);
+    }
+    // 校验所有 7 个碳原子在帧 0 与帧 40 间的对齐误差与直接位移都很小（无旋转撕裂）
+    const cIndices = f0Atoms.map((a, idx) => (a.sym === 'C' ? idx : -1)).filter((x) => x >= 0);
+    const c0Pts = cIndices.map((idx) => f0Atoms[idx].p);
+    const cLastPts = cIndices.map((idx) => fLastAtoms[idx].p);
+    const kabschCheck = computeKabschTransform(cLastPts, c0Pts);
+    const kabschRmsd = Math.sqrt(
+      cLastPts.reduce((acc, pt, i) => {
+        const q = kabschCheck(pt);
+        return acc + (q[0] - c0Pts[i][0]) ** 2 + (q[1] - c0Pts[i][1]) ** 2 + (q[2] - c0Pts[i][2]) ** 2;
+      }, 0) / cIndices.length
+    );
+    const directDisp = Math.max(
+      ...cIndices.map((idx) =>
+        Math.hypot(
+          fLastAtoms[idx].p[0] - f0Atoms[idx].p[0],
+          fLastAtoms[idx].p[1] - f0Atoms[idx].p[1],
+          fLastAtoms[idx].p[2] - f0Atoms[idx].p[2]
+        )
+      )
+    );
+    if (kabschRmsd >= 0.15 || directDisp >= 0.35) {
+      throw new Error(`Expected aligned rigid C7 scaffold, got kabschRmsd=${kabschRmsd.toFixed(3)}, directDisp=${directDisp.toFixed(3)}`);
+    }
+
+    results.push({
+      name: '回归测试 #61：无机命名去 inorganicspecies + 浓硫酸介质 xTB ΔG 耦合 + T5交叉校验 + SEAr 弯箭头与 Kabsch 3D 保环对齐',
+      ok: true,
+      detail: `H2SO4=硫酸 | xTB_dG=${s2Res61.deltaGKjMol}kJ/mol | arrow=${topArr.rationale.slice(0, 28)} | 7CC_maxDev=${maxCCDev.toFixed(3)}A | rmsd=${kabschRmsd.toFixed(3)}A`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #61：无机命名去 inorganicspecies + 浓硫酸介质 xTB ΔG 耦合 + T5交叉校验 + SEAr 弯箭头与 Kabsch 3D 保环对齐',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

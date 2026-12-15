@@ -6,6 +6,7 @@
 
 export type MechanismArchetype =
   | 'acyl_substitution'
+  | 'electrophilic_aromatic'
   | 'sn2'
   | 'sn1_e1'
   | 'e2'
@@ -41,6 +42,11 @@ export function detectMechanismArchetype(
 ): MechanismArchetype {
   const sig = `${reactionClass ?? ''} ${reactionHint}`.toLowerCase();
 
+  if (
+    /sear|aromatic_sulfon|亲电芳香|亲电磺化|硝化|卤代|friedel|傅-克|芳环亲电/.test(sig)
+  ) {
+    return 'electrophilic_aromatic';
+  }
   if (
     /acyl|ester|amide|酰氯|酸酐|酯化|酰胺化|皂化|水解|alcoholysis|aminolysis|transester/.test(sig)
   ) {
@@ -94,6 +100,50 @@ export function buildMechanismPlan(opts: {
       : '目标产物与副产物';
 
   switch (archetype) {
+    case 'electrophilic_aromatic':
+      return {
+        archetype,
+        mechanismName: '亲电芳香取代 SEAr（Wheland σ-络合物中间体机理）',
+        hasIntermediate: true,
+        stages: [
+          {
+            kind: 'reactants',
+            shortLabel: '反应物 π-络合',
+            label: `π-络合物预组织态：${rText}`,
+            xi: 0.0,
+            description: '亲电物种沿芳环 π 云法向接近富电子对位/邻位碳中心，苯环保持刚性平面共轭。',
+          },
+          {
+            kind: 'ts',
+            shortLabel: 'TS1‡',
+            label: '亲电进攻过渡态 [TS1‡]',
+            xi: 0.28,
+            description: '亲电中心向芳环特定碳原子（邻/对位）垂面进攻，新 C–E σ 键开始形成，芳环其余 π 骨架稳定保持。',
+          },
+          {
+            kind: 'intermediate',
+            shortLabel: 'Wheland INT',
+            label: 'Wheland 芳鎓离子 σ-络合物 [INT]',
+            xi: 0.55,
+            description: '受进攻 ipso-碳短暂呈四面体 sp³ 构型并轻微锥化，其余 5 个碳承载离域正电荷；离去基团与副产物协同极化准备脱质子。',
+          },
+          {
+            kind: 'ts',
+            shortLabel: 'TS2‡',
+            label: '去质子恢复芳香性 [TS2‡]',
+            xi: 0.78,
+            description: '碱/离去羟基夺取 ipso-H⁺，C–H 电子对回流重建 6π 芳香环，释放 H₂O（被过量浓硫酸质子化为 H₃O⁺）。',
+          },
+          {
+            kind: 'product',
+            shortLabel: '产物',
+            label: `芳香取代产物：${pText}`,
+            xi: 1.0,
+            description: '芳环完全恢复平面 6π 芳香共轭，副产物沿反应轴自然脱离。',
+          },
+        ],
+      };
+
     case 'acyl_substitution':
       return {
         archetype,

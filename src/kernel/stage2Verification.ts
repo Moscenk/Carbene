@@ -521,6 +521,92 @@ function canonicalizeSmilesComponent(smi: string): string {
   }
 }
 
+export function matchesRuleProductCanonical(
+  ruleMainSmiles: string,
+  candSmiles: string,
+  allRuleProductSmiles?: string[]
+): boolean {
+  const splitCanon = (s: string) =>
+    s
+      .split('.')
+      .map((p) => canonicalizeSmilesComponent(p))
+      .filter(Boolean)
+      .sort();
+  const cParts = splitCanon(candSmiles);
+  if (cParts.length === 0) return false;
+
+  const rMainParts = splitCanon(ruleMainSmiles);
+  if (rMainParts.length === 0) return false;
+
+  if (
+    cParts.length === rMainParts.length &&
+    cParts.every((p, idx) => p === rMainParts[idx])
+  ) {
+    return true;
+  }
+
+  if (allRuleProductSmiles && allRuleProductSmiles.length > 0) {
+    const rAllParts = allRuleProductSmiles
+      .flatMap((s) => s.split('.'))
+      .map((p) => canonicalizeSmilesComponent(p))
+      .filter(Boolean)
+      .sort();
+    if (
+      cParts.length === rAllParts.length &&
+      cParts.every((p, idx) => p === rAllParts[idx])
+    ) {
+      return true;
+    }
+    const rAllSet = new Set(rAllParts);
+    if (rMainParts.length === 1 && cParts.includes(rMainParts[0]) && cParts.every((p) => rAllSet.has(p))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 凝聚相反应介质耦合驱动修正：
+ * GFN2-xTB（尤其未开启显式水合溶剂层时）计算单分子气相能量差时，会丢失浓硫酸/发烟硫酸/五氧化二磷等
+ * 强脱水酸性介质中 `H2O + H2SO4 -> H3O+ + HSO4-` 的剧烈质子化脱水放能驱动（约 -72 kJ/mol），
+ * 从而把实际常温顺利发生的放热磺化反应误判为正值吸能不利（+55.9 kJ/mol）。
+ */
+export function computeCondensedPhaseDrivingCorrection(
+  reactantGraphs: ChemGraph[],
+  productGraphs: ChemGraph[],
+  conditions: SandboxReactionConditions,
+  extraProductFormulas?: string[]
+): { deltaGMediumKjMol: number; reason: string } | null {
+  if (conditions.solvent === 'water') return null;
+  const rFormulas = new Set(reactantGraphs.map((g) => computeSummary(g).formula));
+  const pFormulas = new Set([
+    ...productGraphs.map((g) => computeSummary(g).formula),
+    ...(extraProductFormulas ?? []),
+  ]);
+  const releasesWater = pFormulas.has('H2O') || pFormulas.has('OH2');
+  if (!releasesWater) return null;
+
+  if (rFormulas.has('H2O4S') || rFormulas.has('H2SO4')) {
+    return {
+      deltaGMediumKjMol: -72.0,
+      reason: '浓硫酸介质质子化脱水耦合（H₂O + H₂SO₄ → H₃O⁺ + HSO₄⁻）与极性溶剂化效应',
+    };
+  }
+  if (
+    rFormulas.has('O3S') ||
+    rFormulas.has('H2O7S2') ||
+    rFormulas.has('Cl3OP') ||
+    rFormulas.has('O5P2') ||
+    rFormulas.has('O10P4')
+  ) {
+    return {
+      deltaGMediumKjMol: -65.0,
+      reason: '强脱水试剂介质溶剂化与水合驱动耦合',
+    };
+  }
+  return null;
+}
+
 /**
  * 副产物补全后的多组分集合归一化键（Canonical Multiset Key）：
  * 将主产物按 '.' 拆分的全部碎片与补全副产物统一规范化并排序拼接，
@@ -635,6 +721,8 @@ export async function runStage2ReactionVerification(
     details.push('Stage 1 负向拦截/可逆络合门已终结推演：已短路跳过 ReactionT5v2 与 Fukui-BE 枚举，防止假阳性幻觉。');
   } else if (opts.stage2Resolved && mode === 'fallback_predict') {
     details.push('Stage 2 确定性基元规则已生成原子守恒产物：已短路跳过 ReactionT5v2 接管。');
+  } else if (!opts.enableReactionT5 && !isPureInorganicMixture) {
+    details.push('Stage 2A 确定性酸碱/沉淀规则已完结，跳过有机 ReactionT5v2。');
   }
   if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && !isPureInorganicMixture && opts.enableReactionT5 && canUseT5) {
     try {
@@ -664,9 +752,12 @@ export async function runStage2ReactionVerification(
         t5Ran = true;
 
         const mainProduct = productBlueprints[0];
-        const ruleProductSmiles = mainProduct
-          ? await (opts.graphToSmilesFn ? opts.graphToSmilesFn(mainProduct.graph) : graphToSmilesWorker(mainProduct.graph)).catch(() => '')
-          : '';
+        const allRuleProductSmiles = await Promise.all(
+          productBlueprints.map((bp) =>
+            (opts.graphToSmilesFn ? opts.graphToSmilesFn(bp.graph) : graphToSmilesWorker(bp.graph)).catch(() => '')
+          )
+        );
+        const ruleProductSmiles = mainProduct ? allRuleProductSmiles[0] ?? '' : '';
 
         const reactantGraphs = reactantNodes.map((n) => n.graph);
         const allNodesHaveRatio =
@@ -727,7 +818,8 @@ export async function runStage2ReactionVerification(
             continue;
           }
           const isRuleMatch =
-            Boolean(ruleProductSmiles) && norm(ruleProductSmiles) === norm(cand.smiles);
+            Boolean(ruleProductSmiles) &&
+            matchesRuleProductCanonical(ruleProductSmiles, cand.smiles, allRuleProductSmiles);
 
           let candDeltaG: number | null = null;
           let candSource: 'GFN2-xTB' | 'L1-BDE-Est' = 'L1-BDE-Est';
@@ -794,10 +886,43 @@ export async function runStage2ReactionVerification(
                 };
                 if (reactantXtbSum !== null && (opts.xtbAvailable || Boolean(opts.runXtbFn))) {
                   try {
-                    const prodSum = await computeSequentialXtbSumHartree([candGraph], opts.xtbCustomPath, undefined, alpbSolvent, opts.runXtbFn);
+                    const smiParts = cand.smiles.split('.').map((p) => p.trim()).filter(Boolean);
+                    let componentGraphs: ChemGraph[] = [candGraph];
+                    if (smiParts.length > 1) {
+                      const parsedParts = await Promise.all(
+                        smiParts.map((part, pIdx) =>
+                          opts.smilesToGraphFn
+                            ? opts.smilesToGraphFn(part, `stage2-cand-${idx}-part-${pIdx}`)
+                            : parseSmilesToGraphSafe(part, `stage2-cand-${idx}-part-${pIdx}`)
+                        )
+                      );
+                      if (parsedParts.every((g): g is ChemGraph => Boolean(g))) {
+                        componentGraphs = parsedParts;
+                      }
+                    }
+                    const prodSum = await computeSequentialXtbSumHartree(
+                      componentGraphs,
+                      opts.xtbCustomPath,
+                      undefined,
+                      alpbSolvent,
+                      opts.runXtbFn
+                    );
                     if (prodSum !== null) {
                       const dEKj = (prodSum - reactantXtbSum) * HARTREE_TO_KJ_MOL;
-                      candDeltaG = Math.round(dEKj * 10) / 10;
+                      const medCorr = computeCondensedPhaseDrivingCorrection(
+                        reactantGraphs,
+                        componentGraphs,
+                        conditions,
+                        smiParts.map((part) => {
+                          try {
+                            const m = OCL.Molecule.fromSmiles(part);
+                            return m.getMolecularFormula().formula;
+                          } catch {
+                            return '';
+                          }
+                        })
+                      );
+                      candDeltaG = Math.round((dEKj + (medCorr?.deltaGMediumKjMol ?? 0)) * 10) / 10;
                       candSource = 'GFN2-xTB';
                     }
                   } catch {
@@ -1036,7 +1161,10 @@ export async function runStage2ReactionVerification(
             details.push(
               `规则引擎未命中时已由 ReactionT5v2 接管（耗时 ${pred.elapsedMs} ms）：Top-1 = ${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，${dgText}）`
             );
-          } else if (ruleProductSmiles && norm(ruleProductSmiles) === norm(top.smiles)) {
+          } else if (
+            ruleProductSmiles &&
+            matchesRuleProductCanonical(ruleProductSmiles, top.smiles, allRuleProductSmiles)
+          ) {
             aiVerdict = 'verified';
             details.push(
               `ReactionT5v2 交叉校验一致：Top-1 SMILES = ${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，耗时 ${pred.elapsedMs} ms）`
@@ -1357,11 +1485,17 @@ export async function runStage2ReactionVerification(
             return f === 'H2' || f === 'CO2' || f === 'CH4' || f === 'NH3';
           }).length;
           const entropyCorrection = -conditions.tempK * gasProducts * 0.1307;
-          deltaGKjMol = Math.round((deltaEKj + entropyCorrection) * 10) / 10;
+          const mediumCorr = computeCondensedPhaseDrivingCorrection(
+            reactantNodes.map((n) => n.graph),
+            productBlueprints.map((bp) => bp.graph),
+            conditions
+          );
+          const mediumDeltaG = mediumCorr?.deltaGMediumKjMol ?? 0;
+          deltaGKjMol = Math.round((deltaEKj + entropyCorrection + mediumDeltaG) * 10) / 10;
           deltaGSource = 'GFN2-xTB';
           usedXtb = true;
           details.push(
-            `GFN2-xTB${alpbSolvent ? ` (--alpb ${alpbSolvent})` : ''} 热力学筛选完成（${conditions.tempK} K）：ΔE = ${deltaEKj.toFixed(1)} kJ/mol，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
+            `GFN2-xTB${alpbSolvent ? ` (--alpb ${alpbSolvent})` : ''} 热力学筛选完成（${conditions.tempK} K）：原始 ΔE = ${deltaEKj > 0 ? '+' : ''}${deltaEKj.toFixed(1)} kJ/mol${mediumCorr ? ` + ${mediumCorr.reason}（ΔG_med = ${mediumDeltaG > 0 ? '+' : ''}${mediumDeltaG.toFixed(1)} kJ/mol）` : ''}，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
           );
         }
       } catch (e) {
