@@ -130,10 +130,13 @@ export const InfiniteCanvas: React.FC = () => {
   const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
   const setSandboxConditions = useWorkspaceStore((s) => s.setSandboxConditions);
   const lastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
+  const sandboxReportOpen = useWorkspaceStore((s) => s.sandboxReportOpen);
+  const setSandboxReportOpen = useWorkspaceStore((s) => s.setSandboxReportOpen);
   const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
   const writeStage1ProductToCanvas = useWorkspaceStore((s) => s.writeStage1ProductToCanvas);
+  const writeAllStage1ProductsToCanvas = useWorkspaceStore((s) => s.writeAllStage1ProductsToCanvas);
   const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
   const computeEdgeThermodynamics = useWorkspaceStore((s) => s.computeEdgeThermodynamics);
   const edgeThermoById = useWorkspaceStore((s) => s.edgeThermoById);
@@ -1085,7 +1088,7 @@ export const InfiniteCanvas: React.FC = () => {
                   }}
                   style={{ left: node.x + CARD_W + 4, top: node.y + CARD_H / 2 - 28 }}
                   title="点击修改反应物化学计量比"
-                  className={`absolute z-20 px-1.5 py-0.5 rounded-full text-[10px] font-mono border shadow-sm transition-transform hover:scale-105 ${
+                  className={`absolute z-20 px-1.5 py-0.5 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono border shadow-sm transition-transform hover:scale-105 ${
                     entry.is_limiting
                       ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
                       : 'bg-slate-900/95 text-sky-300 border-sky-500/40'
@@ -1112,7 +1115,7 @@ export const InfiniteCanvas: React.FC = () => {
                   }}
                   style={{ left: node.x - 42, top: node.y + CARD_H / 2 - 28 }}
                   title="点击修改产物化学计量系数"
-                  className="absolute z-20 px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shadow-sm transition-transform hover:scale-105"
+                  className="absolute z-20 px-1.5 py-0.5 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shadow-sm transition-transform hover:scale-105"
                 >
                   {entry.coeff}×
                 </button>
@@ -1165,7 +1168,7 @@ export const InfiniteCanvas: React.FC = () => {
               {edgeThermo && edgeThermo.deltaGKjMol !== null && (
                 <div
                   title={edgeThermo.summary}
-                  className={`pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0 rounded-full text-[9px] font-mono border shadow-sm ${
+                  className={`pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono border shadow-sm ${
                     edgeThermo.deltaGKjMol < -10
                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                       : edgeThermo.deltaGKjMol <= 15
@@ -1178,7 +1181,7 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               )}
               {isEdgeDropHover && (
-                <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-semibold text-[10px] shadow-lg">
+                <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg">
                   松手加入共反应物 (+)
                 </div>
               )}
@@ -1207,10 +1210,10 @@ export const InfiniteCanvas: React.FC = () => {
                     }}
                   className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isEdgeOpen
-                      ? 'bg-amber-500 text-slate-950'
+                      ? 'cb-btn-primary'
                       : hasVisualAtlas
-                        ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300'
-                        : 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-300'
+                        ? 'cb-pill-success'
+                        : 'cb-pill-accent'
                   }`}
                   title="查看分步机理图谱、条件与 3D 反应动画"
                 >
@@ -1320,7 +1323,7 @@ export const InfiniteCanvas: React.FC = () => {
               {/* 碰撞混合 / 端口连线悬停浮标 */}
               {cardDrop && (
                 <div
-                  className={`pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 rounded-full font-semibold text-[11px] shadow-lg z-40 ${
+                  className={`pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 rounded-full font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] shadow-lg z-40 ${
                     cardDrop.mode === 'mix'
                       ? 'bg-emerald-400 text-slate-950'
                       : 'bg-sky-400 text-slate-950'
@@ -1374,7 +1377,18 @@ export const InfiniteCanvas: React.FC = () => {
                     >
                       {isMultiPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
                     </button>
-                    <span onPointerDown={(e) => e.stopPropagation()} className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate select-text cursor-text">
+                    <span
+                      onPointerDown={(e) => e.stopPropagation()}
+                      title={[
+                        node.title,
+                        node.common_name ? `俗称：${node.common_name}` : '',
+                        node.iupac_en ?? '',
+                        node.inchikey ? `InChIKey: ${node.inchikey}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join('\n')}
+                      className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate select-text cursor-text"
+                    >
                       {isIntermediate || isTs ? `[ ${node.title} ]${isTs ? '‡' : ''}` : node.title}
                     </span>
                   </div>
@@ -1405,7 +1419,7 @@ export const InfiniteCanvas: React.FC = () => {
                             setEditingRatioNodeId(null);
                           }
                         }}
-                        className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-sky-500/70 text-[10px] text-sky-200 focus:outline-none"
+                        className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-sky-500/70 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-200 focus:outline-none"
                       />
                     ) : (
                       <button
@@ -1439,7 +1453,7 @@ export const InfiniteCanvas: React.FC = () => {
                           );
                           setEditingRatioNodeId(node.id);
                         }}
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors ${
+                        className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium border transition-colors ${
                           typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0
                             ? 'bg-sky-500/20 border-sky-500/50 text-sky-200 hover:bg-sky-500/30'
                             : node.stoich_mode === 'excess'
@@ -1524,6 +1538,20 @@ export const InfiniteCanvas: React.FC = () => {
                   )}
                 </div>
 
+                {/* 系统英文 IUPAC / 俗名副标题 */}
+                {(node.iupac_en || node.common_name) && (
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    title={[node.common_name ? `俗称：${node.common_name}` : '', node.iupac_en ?? '']
+                      .filter(Boolean)
+                      .join(' · ')}
+                    className="px-2.5 py-0.5 border-t border-slate-800/70 bg-slate-950/60 text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 truncate select-text cursor-text shrink-0"
+                  >
+                    {node.common_name ? `俗称：${node.common_name} · ` : ''}
+                    {node.iupac_en ?? ''}
+                  </div>
+                )}
+
                 {/* 底部理化摘要 */}
                 <div onPointerDown={(e) => e.stopPropagation()} className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text cursor-text">
                   <span className="text-sky-300">{summary.formula || '空'}</span>
@@ -1585,7 +1613,7 @@ export const InfiniteCanvas: React.FC = () => {
             />
             <button
               type="submit"
-              className="px-2 py-0.5 rounded bg-sky-500 text-slate-950 font-semibold"
+              className="cb-btn-primary px-2 py-0.5 rounded font-semibold"
             >
               确定
             </button>
@@ -1618,7 +1646,7 @@ export const InfiniteCanvas: React.FC = () => {
                 }
               });
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold"
+            className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold"
           >
             <Sparkles className="w-3 h-3" />
             混合推演
@@ -1664,7 +1692,7 @@ export const InfiniteCanvas: React.FC = () => {
             删除
           </button>
           <span className="h-3.5 w-px bg-slate-700 mx-0.5" />
-          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300" title="关键试剂相对底物的摩尔当量">
+          <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300" title="关键试剂相对底物的摩尔当量">
             <span>当量</span>
             <input
               type="number"
@@ -1673,14 +1701,14 @@ export const InfiniteCanvas: React.FC = () => {
               step="any"
               value={sandboxConditions.equiv}
               onChange={(e) => setSandboxConditions({ equiv: Math.max(0.1, Number(e.target.value) || 1) })}
-              className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[11px]"
+              className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
             />
           </label>
           <div className="inline-flex items-center gap-1">
             <select
               value={sandboxConditions.solvent}
               onChange={(e) => setSandboxConditions({ solvent: e.target.value as SandboxSolvent })}
-              className={`px-1.5 py-0.5 rounded bg-slate-950 border text-slate-200 text-[11px] ${
+              className={`px-1.5 py-0.5 rounded bg-slate-950 border text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))] ${
                 solventRec.avoidSolvents.includes(sandboxConditions.solvent)
                   ? 'border-rose-500/70 text-rose-200'
                   : 'border-slate-700'
@@ -1712,13 +1740,13 @@ export const InfiniteCanvas: React.FC = () => {
                 type="button"
                 onClick={() => setSandboxConditions({ solvent: solventRec.solvent })}
                 title={solventRec.reason}
-                className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 text-[10px] whitespace-nowrap"
+                className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
               >
                 推荐:{solventRec.label}
               </button>
             )}
           </div>
-          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300" title="反应温度 (K)">
+          <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300" title="反应温度 (K)">
             <input
               type="number"
               min={77}
@@ -1726,12 +1754,12 @@ export const InfiniteCanvas: React.FC = () => {
               step={10}
               value={sandboxConditions.tempK}
               onChange={(e) => setSandboxConditions({ tempK: Math.max(77, Math.min(1500, Number(e.target.value) || 298)) })}
-              className="w-14 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-[11px]"
+              className="w-14 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
             />
             <span>K</span>
           </label>
           <label
-            className="inline-flex items-center gap-1 text-[11px] text-emerald-300 cursor-pointer select-none"
+            className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-emerald-300 cursor-pointer select-none"
             title="默认开启：使用桌面端 ReactionT5v2 与 GFN2-xTB ΔG 进行二阶段交叉校验（浏览器自动回退 L1 估算）"
           >
             <input
@@ -1754,7 +1782,34 @@ export const InfiniteCanvas: React.FC = () => {
       )}
 
       {/* 沙盒推演诊断、竞争路径预警与二阶段校验浮卡 */}
-      {lastSandboxReport && (
+      {lastSandboxReport && !sandboxReportOpen && (
+        <div
+          data-layer="overlay"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className="absolute bottom-14 left-3 z-30 inline-flex items-center gap-1 rounded-full bg-slate-900/95 border border-slate-700/90 shadow-lg px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => setSandboxReportOpen(true)}
+            className="inline-flex items-center gap-1.5 text-slate-200 hover:text-sky-300 font-medium max-w-[280px] truncate"
+            title="重新打开沙盒推演与二阶段校验面板"
+          >
+            <FlaskConical className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span className="truncate">展开推演报告 · {lastSandboxReport.title}</span>
+          </button>
+          <button
+            type="button"
+            onClick={clearLastSandboxReport}
+            className="p-0.5 rounded-full hover:bg-slate-800 text-slate-400 hover:text-slate-100 shrink-0"
+            title="清空本次推演报告"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
+      {lastSandboxReport && sandboxReportOpen && (
         <div
           data-layer="overlay"
           onPointerDown={(e) => e.stopPropagation()}
@@ -1765,7 +1820,7 @@ export const InfiniteCanvas: React.FC = () => {
             <div>
               <div className="font-semibold text-slate-100 leading-snug">{lastSandboxReport.title}</div>
               {lastSandboxReport.conditionsUsed && (
-                <div className="text-[11px] text-slate-400 mt-0.5 font-mono">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-0.5 font-mono">
                   条件：{lastSandboxReport.stoichSummary ?? (lastSandboxReport.stoichNotice ? '按配平系数（足量）' : `${lastSandboxReport.conditionsUsed.equiv} equiv`)} · {({
                     neat: '无溶剂',
                     water: '水 H₂O',
@@ -1783,18 +1838,18 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={clearLastSandboxReport}
+              onClick={() => setSandboxReportOpen(false)}
               className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-100"
-              title="关闭诊断卡"
+              title="收起推演报告（可随时在左下角重新打开）"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="text-[11px] text-slate-300 leading-relaxed">{lastSandboxReport.summary}</div>
+          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">{lastSandboxReport.summary}</div>
 
           {(lastSandboxReport.confidenceTier || lastSandboxReport.kineticsSummary) && (
-            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+            <div className="flex flex-wrap items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
               {lastSandboxReport.confidenceTier && (
                 <span
                   className={`px-2 py-0.5 rounded-full font-semibold border ${
@@ -1821,16 +1876,16 @@ export const InfiniteCanvas: React.FC = () => {
           )}
 
           {lastSandboxReport.stoichNotice && (
-            <div className="rounded-lg bg-sky-500/10 border border-sky-500/30 px-2.5 py-1.5 text-[11px] text-sky-200 leading-relaxed">
+            <div className="rounded-lg bg-sky-500/10 border border-sky-500/30 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-200 leading-relaxed">
               {lastSandboxReport.stoichNotice}
             </div>
           )}
 
           {lastSandboxReport.curvedArrowSuggestions && lastSandboxReport.curvedArrowSuggestions.length > 0 && (
             <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 space-y-1">
-              <div className="text-[10px] font-semibold text-cyan-300">守恒型电子流向建议（Top-{lastSandboxReport.curvedArrowSuggestions.length} 弯箭头参考）</div>
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-cyan-300">守恒型电子流向建议（Top-{lastSandboxReport.curvedArrowSuggestions.length} 弯箭头参考）</div>
               {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
-                <div key={idx} className="text-[10px] text-slate-300 flex items-center justify-between gap-2">
+                <div key={idx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 flex items-center justify-between gap-2">
                   <span className="truncate">{arr.rationale}</span>
                   <span className="text-cyan-400 font-mono shrink-0">{Math.round(arr.score * 100)}%</span>
                 </div>
@@ -1839,18 +1894,18 @@ export const InfiniteCanvas: React.FC = () => {
           )}
 
           {lastSandboxReport.safetyWarning && (
-            <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[11px] text-rose-200 leading-relaxed">
+            <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-rose-200 leading-relaxed">
               {lastSandboxReport.safetyWarning}
             </div>
           )}
 
           {lastSandboxReport.competingPathways && lastSandboxReport.competingPathways.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-amber-300">竞争路径与副反应预警</div>
+              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-amber-300">竞争路径与副反应预警</div>
               {lastSandboxReport.competingPathways.map((cp, idx) => (
                 <div
                   key={idx}
-                  className={`rounded-lg border px-2.5 py-1.5 text-[11px] space-y-0.5 ${
+                  className={`rounded-lg border px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-0.5 ${
                     cp.severity === 'danger'
                       ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
                       : cp.severity === 'warning'
@@ -1860,18 +1915,30 @@ export const InfiniteCanvas: React.FC = () => {
                 >
                   <div className="flex items-center justify-between gap-2 font-semibold">
                     <span>{cp.label}</span>
-                    <span className="font-mono text-[10px] opacity-90">{cp.estimatedShare}</span>
+                    <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] opacity-90">{cp.estimatedShare}</span>
                   </div>
                   <div className="opacity-90 leading-relaxed">{cp.mechanism}</div>
-                  <div className="text-[10px] opacity-80">副产物：{cp.sideProducts}</div>
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] opacity-80">副产物：{cp.sideProducts}</div>
                 </div>
               ))}
             </div>
           )}
 
           {lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0 && (
-            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[11px]">
-              <div className="text-[11px] font-semibold text-sky-300">一阶段推演产物</div>
+            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-sky-300">一阶段推演产物</span>
+                {lastSandboxReport.stage1Products.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => void writeAllStage1ProductsToCanvas()}
+                    className="cb-pill-accent px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                    title="将全部产物与副产物接入同一反应边写入画布"
+                  >
+                    写入全套产物
+                  </button>
+                )}
+              </div>
               <div className="space-y-1">
                 {lastSandboxReport.stage1Products.map((prod, idx) => {
                   const writtenExists =
@@ -1879,7 +1946,7 @@ export const InfiniteCanvas: React.FC = () => {
                   return (
                     <div
                       key={`${prod.title}-${idx}`}
-                      className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[10px]"
+                      className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
                     >
                       <div className="min-w-0 flex-1">
                         <button
@@ -1923,13 +1990,13 @@ export const InfiniteCanvas: React.FC = () => {
 
           {/* 二阶段校验结果条（ReactionT5 + GFN2-xTB ΔG / L1 估算） */}
           {(lastSandboxReport.isStage2Running || lastSandboxReport.stage2Report) && (
-            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[11px]">
+            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-emerald-300">
                   二阶段校验（ReactionT5 / xTB ΔG）
                 </span>
                 {lastSandboxReport.stage2Report?.deltaGSource && (
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                  <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
                     {lastSandboxReport.stage2Report.deltaGSource}
                   </span>
                 )}
@@ -1947,7 +2014,7 @@ export const InfiniteCanvas: React.FC = () => {
                   >
                     {lastSandboxReport.stage2Report.summary}
                   </div>
-                  <ul className="space-y-0.5 text-[10px] text-slate-400 list-disc pl-3.5">
+                  <ul className="space-y-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 list-disc pl-3.5">
                     {lastSandboxReport.stage2Report.details.map((d, i) => (
                       <li key={i}>{d}</li>
                     ))}
@@ -1958,11 +2025,16 @@ export const InfiniteCanvas: React.FC = () => {
                         {lastSandboxReport.stage2Report.aiCandidates.map((cand, idx) => (
                           <div
                             key={`${cand.smiles}-${idx}`}
-                            className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[10px]"
+                            className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="font-mono text-slate-200 truncate">
                                 #{idx + 1} {cand.smiles}
+                                {cand.byproducts && cand.byproducts.length > 0 && (
+                                  <span className="ml-1.5 text-sky-300">
+                                    + {cand.byproducts.map((b) => `${b.coeff > 1 ? `${b.coeff} ` : ''}${b.formula}`).join(' + ')}
+                                  </span>
+                                )}
                                 {cand.isRuleMatch && (
                                   <span className="ml-1.5 text-emerald-400">[与规则一致]</span>
                                 )}
@@ -1989,7 +2061,12 @@ export const InfiniteCanvas: React.FC = () => {
                                   cand.smiles,
                                   cand.atomMismatchWarning ? '原子不守恒参考碎片' : `ReactionT5 + ${cand.deltaGSource}`,
                                   cand.score,
-                                  cand.atomMismatchWarning
+                                  cand.atomMismatchWarning,
+                                  {
+                                    reactantIds: lastSandboxReport.stage1ReactantIds,
+                                    byproducts: cand.byproducts,
+                                    stepLabel: lastSandboxReport.title,
+                                  }
                                 )
                               }
                               className={
@@ -2013,10 +2090,15 @@ export const InfiniteCanvas: React.FC = () => {
                             void materializePredictedProduct(
                               lastSandboxReport.stage2Report!.aiTopSmiles!,
                               'ReactionT5 二阶段候选',
-                              lastSandboxReport.stage2Report!.aiConfidence ?? 0.5
+                              lastSandboxReport.stage2Report!.aiConfidence ?? 0.5,
+                              undefined,
+                              {
+                                reactantIds: lastSandboxReport.stage1ReactantIds,
+                                stepLabel: lastSandboxReport.title,
+                              }
                             )
                           }
-                          className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[10px]"
+                          className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))]"
                         >
                           写入 AI 候选产物
                         </button>
@@ -2024,14 +2106,14 @@ export const InfiniteCanvas: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openEnginesModal()}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]"
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
                     >
                       配置 ReactionT5
                     </button>
                     <button
                       type="button"
                       onClick={() => openEnginesModal()}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px]"
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
                     >
                       配置 / 安装 xTB
                     </button>
@@ -2342,8 +2424,8 @@ export const InfiniteCanvas: React.FC = () => {
                 onClick={() => setShowAllKb((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
                   showAllKb
-                    ? 'bg-sky-500 text-slate-950 border-sky-400'
-                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                    ? 'cb-btn-primary font-semibold'
+                    : 'cb-btn-secondary'
                 }`}
               >
                 <BookOpen className="w-3 h-3" />
@@ -2430,7 +2512,7 @@ export const InfiniteCanvas: React.FC = () => {
                 )}
               </div>
               {openEdgeThermo && !openEdgeThermo.loading && (
-                <div className="text-[10px] px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
                   {openEdgeThermo.summary}
                 </div>
               )}
@@ -2577,8 +2659,8 @@ export const InfiniteCanvas: React.FC = () => {
                       onClick={() => setKbCategory(cat)}
                       className={`px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] border ${
                         kbCategory === cat
-                          ? 'bg-sky-500 text-slate-950 border-sky-400 font-semibold'
-                          : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                          ? 'cb-btn-primary font-semibold'
+                          : 'cb-btn-secondary'
                       }`}
                     >
                       {cat === 'all' ? `全部 (${allKbEntries.length})` : cat.split(' ')[0]}
@@ -2691,7 +2773,7 @@ export const InfiniteCanvas: React.FC = () => {
                                     m.entry.nameZh
                                   )
                                 }
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))]"
+                                className="cb-btn-primary inline-flex items-center gap-1 px-2 py-1 rounded font-semibold text-[calc(0.625rem*var(--cb-text-scale))]"
                               >
                                 <Sparkles className="w-3 h-3" />
                                 生成产物 ({m.productFormula})
@@ -2742,7 +2824,7 @@ export const InfiniteCanvas: React.FC = () => {
               setUnmatchedMixPrompt(null);
               void openPredictWithNodes([fromId, toId]);
             }}
-            className="px-2.5 py-0.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold shrink-0"
+            className="cb-btn-primary px-2.5 py-0.5 rounded-full font-semibold shrink-0"
             title="规则库未覆盖时，直接调用离线 ReactionT5 AI 预测产物"
           >
             ReactionT5 预测
@@ -2754,7 +2836,7 @@ export const InfiniteCanvas: React.FC = () => {
               setUnmatchedMixPrompt(null);
               void connectNodesWithReaction(fromId, toId);
             }}
-            className="px-2.5 py-0.5 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold shrink-0"
+            className="cb-btn-secondary px-2.5 py-0.5 rounded-full font-semibold shrink-0"
           >
             连成 A → B
           </button>

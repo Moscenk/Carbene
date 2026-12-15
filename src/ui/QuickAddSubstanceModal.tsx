@@ -155,10 +155,10 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             <span className="font-semibold text-sm text-slate-100 truncate">
               添加物质到画布
             </span>
-            <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[11px] shrink-0">
+            <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
               {hasTier1Db
-                ? `Tier 0 极速 ${totalLocalCount.toLocaleString()} · Tier 1 离线 ${sqliteStats!.tier1Count.toLocaleString()} · PubChem`
-                : `Tier 0 极速 ${totalLocalCount.toLocaleString()} · PubChem`}
+                ? `核心精选 ${totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats!.tier1Count.toLocaleString()} · PubChem`
+                : `核心精选 ${totalLocalCount.toLocaleString()} · PubChem`}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -168,7 +168,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                 addBlankNode();
                 onClose();
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded"
             >
               <Atom className="w-3.5 h-3.5 text-sky-400" />
               新建空白手绘节点
@@ -190,7 +190,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 {...searchInputProps}
-                placeholder="实时搜索 1 万 Tier 0 极速库 / 55.7 万 Tier 1 离线库，或输入 CAS / SMILES / pep:AGFV / dna:ATGC"
+                placeholder="搜索中文/英文名、CAS、SMILES，或 pep:/dna: 序列"
                 className="w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                 autoFocus
               />
@@ -198,7 +198,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             <button
               type="submit"
               disabled={busy || !qTrim}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold disabled:opacity-50 shrink-0"
+              className="cb-btn-primary inline-flex items-center gap-1 px-3 py-1.5 rounded-md font-semibold disabled:opacity-50 shrink-0"
               title="按 SMILES、IUPAC 名称、多肽/核酸序列或 PubChem 直接解析导入到画布"
             >
               {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
@@ -211,10 +211,10 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             <button
               type="button"
               onClick={() => setCategory('all')}
-              className={`px-2.5 py-1 rounded-md text-[11px] transition-colors ${
+              className={`px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                 category === 'all'
-                  ? 'bg-sky-500 text-slate-950 font-semibold'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  ? 'cb-btn-primary font-semibold'
+                  : 'cb-btn-secondary'
               }`}
             >
               全部分类
@@ -224,10 +224,10 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
-                className={`px-2.5 py-1 rounded-md text-[11px] transition-colors ${
+                className={`px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                   category === cat
-                    ? 'bg-sky-500 text-slate-950 font-semibold'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    ? 'cb-btn-primary font-semibold'
+                    : 'cb-btn-secondary'
                 }`}
               >
                 {cat}
@@ -241,7 +241,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             {sqliteLoading && visibleKbItems.length === 0 && (
                 <div className="py-6 flex items-center justify-center gap-2 text-slate-300">
                   <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
-                  <span>正在检索本地 Tier 1 SQLite 离线库…</span>
+                  <span>正在检索本地扩展物质库…</span>
                 </div>
               )}
 
@@ -253,7 +253,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                       type="button"
                       disabled={busy}
                       onClick={() => void handleDirectResolve()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold disabled:opacity-50"
+                      className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold disabled:opacity-50"
                     >
                       <Globe className="w-3.5 h-3.5" />
                       联网查 PubChem / 直接按 SMILES 解析导入「{qTrim}」
@@ -274,26 +274,25 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                         <div className="flex items-center justify-between gap-1.5">
                           <span className="font-semibold text-slate-100 truncate flex items-center gap-1">
                             <span
-                              className={`px-1 py-0 rounded font-mono text-[9px] shrink-0 ${
-                                isTier1
-                                  ? 'bg-sky-500/15 text-sky-300'
-                                  : 'bg-emerald-500/15 text-emerald-300'
+                              title={isTier1 ? '离线全库扩展词条' : '核心精选词条'}
+                              className={`px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0 ${
+                                isTier1 ? 'cb-pill-accent' : 'cb-pill-success'
                               }`}
                             >
-                              {isTier1 ? 'T1' : 'T0'}
+                              {isTier1 ? '扩展' : '精选'}
                             </span>
                             <span className="truncate" title={entry.nameZh}>
                               {entry.nameZh}
                             </span>
                           </span>
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 shrink-0">
+                          <span className="cb-pill-accent font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded shrink-0">
                             {entry.formula || '—'}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate mt-0.5" title={entry.nameEn}>
+                        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 truncate mt-0.5" title={entry.nameEn}>
                           {entry.nameEn}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1 font-mono text-[10px] text-slate-400">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
                           <span>{entry.cas ? `CAS ${entry.cas}` : 'CAS —'}</span>
                           <span>· MW {entry.mw > 0 ? entry.mw.toFixed(2) : '—'}</span>
                         </div>
@@ -302,26 +301,26 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                             {entry.ghsHazards.slice(0, 2).map((h) => (
                               <span
                                 key={h}
-                                className="px-1.5 py-0 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px]"
+                                className="cb-pill-danger px-1.5 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))]"
                               >
                                 {h}
                               </span>
                             ))}
                           </div>
                         )}
-                        <p className="text-[11px] text-slate-400 mt-1 line-clamp-1" title={entry.typicalUses}>
+                        <p className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-1 line-clamp-1" title={entry.typicalUses}>
                           {entry.typicalUses}
                         </p>
                       </div>
                       <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
-                        <span className="text-[10px] text-slate-500 truncate">{entry.category}</span>
+                        <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 truncate">{entry.category}</span>
                         <button
                           type="button"
                           onClick={() => void handleInsertSubstance(entry)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium shrink-0"
+                          className="cb-pill-accent inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium shrink-0"
                         >
                           <Plus className="w-3 h-3" />
-                          放到画布
+                          加入画布
                         </button>
                       </div>
                     </div>
@@ -334,7 +333,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                   <button
                     type="button"
                     onClick={() => setPageSize((n) => n + 60)}
-                    className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px]"
+                    className="cb-btn-secondary px-3 py-1.5 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))]"
                   >
                     加载更多（已显示 {visibleKbItems.length} / {mergedOfflineList.length.toLocaleString()} 条）
                   </button>
@@ -346,11 +345,11 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                 <button
                   type="button"
                   onClick={() => setExpandedTier1Query(qTrim)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[11px]"
+                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))]"
                 >
                   <Database className="w-3.5 h-3.5" />
                   <span>
-                    已优先命中 Tier 0 极速库（{localList.length} 条）· 点击展开检索 Tier 1 扩充库（+
+                    已优先命中核心精选库（{localList.length} 条）· 点击展开检索离线全库（+
                     {(sqliteStats?.tier1Count ?? 0).toLocaleString()} 条）
                   </span>
                 </button>
@@ -364,7 +363,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             {addedCount > 0 ? (
               <span className="text-emerald-300 font-medium truncate">
-                已放到画布 {addedCount} 个物质（最近：{lastAddedLabel}）
+                已加入画布 {addedCount} 个物质（最近：{lastAddedLabel}）
               </span>
             ) : (
               <span className="truncate">
@@ -375,7 +374,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0"
+            className="cb-btn-secondary px-3 py-1 rounded shrink-0"
           >
             {addedCount > 0 ? `完成 (${addedCount})` : '完成'}
           </button>

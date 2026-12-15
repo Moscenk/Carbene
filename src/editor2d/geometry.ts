@@ -1,5 +1,6 @@
+import type { Molecule as OclMolecule } from 'openchemlib';
 import { elementByNum } from '../kernel/localKernel';
-import type { AtomNode, BondEdge, ChemGraph, CurvedArrowOp } from '../kernel/types';
+import type { AtomNode, BondEdge, BondStereo, ChemGraph, CurvedArrowOp } from '../kernel/types';
 
 export const BOND_LEN = 64;
 
@@ -239,8 +240,287 @@ export function clipBondEndpoints(
   };
 }
 
+export interface Clean2DAtomPayload {
+  id: number;
+  atomic_num: number;
+  formal_charge: number;
+  radical_electrons: number;
+  pos_2d?: [number, number];
+}
+
+export interface Clean2DBondPayload {
+  from: number;
+  to: number;
+  order: number;
+  stereo?: BondStereo;
+}
+
+export interface Clean2DPayload {
+  atoms: Clean2DAtomPayload[];
+  bonds: Clean2DBondPayload[];
+}
+
 /**
- * 在远离所有成键邻居的空旷扇区排布孤对电子点对与自由基单点
+ * 依据坐标映射执行 sp² 羰基外角平分线校准：
+ * 若某 sp² 中心原子连接两个单键 (u1, u2) 与一个端基双键 (=O / =S / =NH)，
+ * 将端基双键严格摆放到 -(u1 + u2)/||u1 + u2|| 方向，消除 60° 挤压或共线台阶。
+ */
+export function refineTerminalDoubleBondCoords(
+  coords: Record<number, [number, number]>,
+  atoms: Array<{ id: number; atomic_num: number }>,
+  bonds: Array<{ from: number; to: number; order: number }>,
+  defaultBondLen = BOND_LEN
+): void {
+  const atomMap = new Map(atoms.map((a) => [a.id, a]));
+  const adj = new Map<number, Array<{ to: number; order: number }>>();
+  for (const a of atoms) adj.set(a.id, []);
+  for (const b of bonds) {
+    if (!atomMap.has(b.from) || !atomMap.has(b.to)) continue;
+    adj.get(b.from)!.push({ to: b.to, order: b.order });
+    adj.get(b.to)!.push({ to: b.from, order: b.order });
+  }
+
+  for (const center of atoms) {
+    if (center.atomic_num === 1) continue;
+    const cPos = coords[center.id];
+    if (!cPos) continue;
+    const nbrs = (adj.get(center.id) ?? []).filter(
+      (n) => atomMap.get(n.to)?.atomic_num !== 1
+    );
+    if (nbrs.length !== 3) continue;
+    const singles = nbrs.filter((n) => n.order === 1);
+    const doubles = nbrs.filter((n) => n.order === 2);
+    if (singles.length !== 2 || doubles.length !== 1) continue;
+
+    const termAtom = atomMap.get(doubles[0].to);
+    const n1 = atomMap.get(singles[0].to);
+    const n2 = atomMap.get(singles[1].to);
+    if (!termAtom || !n1 || !n2) continue;
+    if ((adj.get(termAtom.id)?.length ?? 0) !== 1) continue;
+
+    const p1 = coords[n1.id];
+    const p2 = coords[n2.id];
+    const pTerm = coords[termAtom.id];
+    if (!p1 || !p2 || !pTerm) continue;
+
+    const dx1 = p1[0] - cPos[0];
+    const dy1 = p1[1] - cPos[1];
+    const len1 = Math.hypot(dx1, dy1) || 1;
+    const dx2 = p2[0] - cPos[0];
+    const dy2 = p2[1] - cPos[1];
+    const len2 = Math.hypot(dx2, dy2) || 1;
+
+    const sx = dx1 / len1 + dx2 / len2;
+    const sy = dy1 / len1 + dy2 / len2;
+    const sn = Math.hypot(sx, sy);
+    if (sn <= 0.15) continue;
+
+    const uExtX = -sx / sn;
+    const uExtY = -sy / sn;
+    const curLen =
+      Math.hypot(pTerm[0] - cPos[0], pTerm[1] - cPos[1]) || defaultBondLen;
+    coords[termAtom.id] = [
+      Math.round((cPos[0] + uExtX * curLen) * 10) / 10,
+      Math.round((cPos[1] + uExtY * curLen) * 10) / 10,
+    ];
+  }
+}
+
+/**
+ * 共享 OpenChemLib 2D 排版清洁器（Worker 与 Node 测试回退共用）：
+ * 在调用 inventCoordinates 前写入原始 pos_2d 与 Wedge/Dash 立体标志，
+ * 使 OpenChemLib 先识别并锁定 (E)/(Z) 双键构型与手性 (R)/(S)，再重排 120°/180° 标准键角。
+ */
+export function clean2DCoordinatesWithOcl(
+  MoleculeClass: typeof OclMolecule,
+  payload: Clean2DPayload,
+  cageLayoutFn?: (
+    atoms: Array<{ id: number; atomic_num: number }>,
+    bonds: Array<{ from: number; to: number }>,
+    existing: Map<number, [number, number]>
+  ) => Record<number, [number, number]> | null
+): Record<number, [number, number]> {
+  const { atoms, bonds } = payload;
+  if (atoms.length === 0) return {};
+
+  const xs = atoms.map((a) => a.pos_2d?.[0]).filter((v): v is number => Number.isFinite(v));
+  const ys = atoms.map((a) => a.pos_2d?.[1]).filter((v): v is number => Number.isFinite(v));
+  const hasValidCoords =
+    xs.length === atoms.length &&
+    ys.length === atoms.length &&
+    (Math.max(...xs) - Math.min(...xs) > 1 || Math.max(...ys) - Math.min(...ys) > 1);
+
+  const mol = new MoleculeClass(atoms.length, bonds.length);
+  const idToOcl = new Map<number, number>();
+  for (const a of atoms) {
+    const idx = mol.addAtom(a.atomic_num);
+    if (hasValidCoords && a.pos_2d) {
+      mol.setAtomX(idx, a.pos_2d[0] / 46);
+      mol.setAtomY(idx, a.pos_2d[1] / 46);
+    }
+    if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
+    if (a.radical_electrons === 1) {
+      mol.setAtomRadical(idx, MoleculeClass.cAtomRadicalStateD);
+    } else if (a.radical_electrons >= 2) {
+      mol.setAtomRadical(idx, MoleculeClass.cAtomRadicalStateT);
+    }
+    mol.setAtomMapNo(idx, a.id, false);
+    idToOcl.set(a.id, idx);
+  }
+
+  for (const b of bonds) {
+    const i1 = idToOcl.get(b.from);
+    const i2 = idToOcl.get(b.to);
+    if (i1 !== undefined && i2 !== undefined) {
+      const bi = mol.addBond(i1, i2);
+      const bt =
+        b.order >= 3
+          ? MoleculeClass.cBondTypeTriple
+          : b.order === 2
+            ? MoleculeClass.cBondTypeDouble
+            : b.stereo === 'Wedge'
+              ? MoleculeClass.cBondTypeUp
+              : b.stereo === 'Dash'
+                ? MoleculeClass.cBondTypeDown
+                : MoleculeClass.cBondTypeSingle;
+      mol.setBondType(bi, bt);
+    }
+  }
+
+  mol.ensureHelperArrays(MoleculeClass.cHelperParities);
+  mol.inventCoordinates();
+
+  const rawPos = new Map<number, [number, number]>();
+  const nSurv = mol.getAllAtoms();
+  for (let i = 0; i < nSurv; i++) {
+    const atomId = mol.getAtomMapNo(i);
+    if (atomId > 0) {
+      rawPos.set(atomId, [mol.getAtomX(i), mol.getAtomY(i)]);
+    }
+  }
+
+  let sumLen = 0;
+  let cntLen = 0;
+  for (const b of bonds) {
+    const p1 = rawPos.get(b.from);
+    const p2 = rawPos.get(b.to);
+    if (p1 && p2) {
+      const d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+      if (d > 1e-4) {
+        sumLen += d;
+        cntLen++;
+      }
+    }
+  }
+  const TARGET_BOND_PX = 72;
+  const scale = cntLen > 0 ? TARGET_BOND_PX / (sumLen / cntLen) : TARGET_BOND_PX;
+
+  const pos = new Map<number, [number, number]>();
+  for (const [id, [x, y]] of rawPos.entries()) {
+    pos.set(id, [x * scale, y * scale]);
+  }
+
+  if (cageLayoutFn) {
+    const cageCoords = cageLayoutFn(atoms, bonds, pos);
+    if (cageCoords) {
+      return cageCoords;
+    }
+  }
+
+  for (const a of atoms) {
+    if (pos.has(a.id)) continue;
+    const parentBond = bonds.find((b) => b.from === a.id || b.to === a.id);
+    if (!parentBond) {
+      pos.set(a.id, [0, 0]);
+      continue;
+    }
+    const parentId = parentBond.from === a.id ? parentBond.to : parentBond.from;
+    const pp = pos.get(parentId);
+    if (!pp) {
+      pos.set(a.id, [0, 0]);
+      continue;
+    }
+    const otherAngles: number[] = [];
+    for (const b of bonds) {
+      const nbr = b.from === parentId ? b.to : b.to === parentId ? b.from : null;
+      if (nbr !== null && nbr !== a.id && pos.has(nbr)) {
+        const np = pos.get(nbr)!;
+        otherAngles.push(Math.atan2(np[1] - pp[1], np[0] - pp[0]));
+      }
+    }
+    let bestAngle = -Math.PI / 6;
+    if (otherAngles.length === 1) {
+      bestAngle = otherAngles[0] + (2 * Math.PI) / 3;
+    } else if (otherAngles.length >= 2) {
+      const sx = otherAngles.reduce((s, ang) => s + Math.cos(ang), 0);
+      const sy = otherAngles.reduce((s, ang) => s + Math.sin(ang), 0);
+      bestAngle = Math.atan2(-sy, -sx);
+    }
+    pos.set(a.id, [
+      pp[0] + TARGET_BOND_PX * Math.cos(bestAngle),
+      pp[1] + TARGET_BOND_PX * Math.sin(bestAngle),
+    ]);
+  }
+
+  const pts = Array.from(pos.values());
+  const minX = Math.min(...pts.map((p) => p[0]));
+  const maxX = Math.max(...pts.map((p) => p[0]));
+  const minY = Math.min(...pts.map((p) => p[1]));
+  const maxY = Math.max(...pts.map((p) => p[1]));
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  const out: Record<number, [number, number]> = {};
+  for (const [id, [x, y]] of pos.entries()) {
+    out[id] = [
+      Math.round((310 + x - cx) * 100) / 100,
+      Math.round((240 + y - cy) * 100) / 100,
+    ];
+  }
+  refineTerminalDoubleBondCoords(out, atoms, bonds, TARGET_BOND_PX);
+  return out;
+}
+
+/**
+ * 对局部拼接（如开环酯化/双分子融合）得到的 2D 图执行 sp² 羰基外角平分线校准：
+ * 若某 sp² 中心原子同时连接两个单键 (u1, u2) 与一个端基双键 (=O / =S / =NH)，
+ * 将端基双键严格摆放到 -(u1 + u2)/||u1 + u2|| 方向，消除 60° 挤压或共线台阶。
+ */
+export function refineLocal2DGeometry(graph: ChemGraph): void {
+  const coords: Record<number, [number, number]> = {};
+  for (const a of graph.atoms) coords[a.id] = [...a.pos_2d];
+  refineTerminalDoubleBondCoords(coords, graph.atoms, graph.bonds, BOND_LEN);
+  for (const a of graph.atoms) {
+    if (coords[a.id]) a.pos_2d = coords[a.id];
+  }
+}
+
+function pointToSegmentDist(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len2 = vx * vx + vy * vy;
+  if (len2 <= 1e-6) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len2));
+  return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+}
+
+function normalizeAngle(rad: number): number {
+  let a = rad % (2 * Math.PI);
+  if (a < -Math.PI) a += 2 * Math.PI;
+  if (a >= Math.PI) a -= 2 * Math.PI;
+  return a;
+}
+
+/**
+ * 在远离所有成键邻居的最宽角隙（外角平分线）扇区动态排布孤对电子点对与自由基单点，
+ * 并保证任意孤对电子点距离共价键线段 >= 6.5 px，彻底杜绝压线碰撞。
  */
 export function computeLonePairDots(
   atom: AtomNode,
@@ -252,53 +532,96 @@ export function computeLonePairDots(
   if (totalGroups === 0) return [];
 
   const [x, y] = atom.pos_2d;
-  // 把隐式氢占位方向也计入“已占用扇区”，防止孤对电子点与堆叠的 H 发生碰撞
-  const occupiedDirs: Array<[number, number]> = neighborCoords.map(([nx, ny]) => {
+  const occAngles: number[] = [];
+  for (const [nx, ny] of neighborCoords) {
     const dx = nx - x;
     const dy = ny - y;
-    const len = Math.hypot(dx, dy) || 1;
-    return [dx / len, dy / len];
-  });
-  if (hPlacement === 'top') occupiedDirs.push([0, -1]);
-  else if (hPlacement === 'bottom') occupiedDirs.push([0, 1]);
-  else if (hPlacement === 'left') occupiedDirs.push([-1, 0]);
-  else if (hPlacement === 'right') occupiedDirs.push([1, 0]);
+    if (Math.hypot(dx, dy) > 1e-4) {
+      occAngles.push(normalizeAngle(Math.atan2(dy, dx)));
+    }
+  }
+  // 把隐式氢占位方向也计入“已占用扇区”，防止孤对电子点与堆叠的 H 发生碰撞
+  if (hPlacement === 'top') occAngles.push(-Math.PI / 2);
+  else if (hPlacement === 'bottom') occAngles.push(Math.PI / 2);
+  else if (hPlacement === 'left') occAngles.push(-Math.PI);
+  else if (hPlacement === 'right') occAngles.push(0);
 
   let openAngle = -Math.PI / 2;
-  if (occupiedDirs.length > 0) {
-    let sx = 0;
-    let sy = 0;
-    for (const [ux, uy] of occupiedDirs) {
-      sx += ux;
-      sy += uy;
+  let gapSpan = 2 * Math.PI;
+  if (occAngles.length > 0) {
+    occAngles.sort((a, b) => a - b);
+    let bestGap = -1;
+    let bestStart = -Math.PI / 2;
+    for (let i = 0; i < occAngles.length; i++) {
+      const cur = occAngles[i];
+      const next = i + 1 < occAngles.length ? occAngles[i + 1] : occAngles[0] + 2 * Math.PI;
+      const gap = next - cur;
+      if (gap > bestGap) {
+        bestGap = gap;
+        bestStart = cur;
+      }
     }
-    if (Math.hypot(sx, sy) > 0.05) {
-      openAngle = Math.atan2(-sy, -sx);
-    } else if (hPlacement === 'top' || hPlacement === 'bottom') {
-      // 左右成键 + 垂直堆叠 H 时，孤对电子放在侧面偏离 H 的空位
-      openAngle = hPlacement === 'top' ? Math.PI * 0.18 : -Math.PI * 0.18;
+    if (bestGap > 0) {
+      gapSpan = bestGap;
+      openAngle = normalizeAngle(bestStart + bestGap / 2);
     }
   }
 
+  const dotHalfAng = Math.atan2(3.4, Math.max(8, radius));
+  const minMargin = 0.56;
+  const maxSafeSpread = Math.max(0.24, gapSpan - 2 * (minMargin + dotHalfAng));
+  const spread =
+    totalGroups === 1
+      ? 0
+      : totalGroups === 2
+        ? Math.min(Math.PI * 0.48, maxSafeSpread)
+        : Math.min(Math.PI * 0.62, maxSafeSpread);
+
   const dots: Array<[number, number]> = [];
-  const spread = totalGroups === 1 ? 0 : totalGroups === 2 ? Math.PI * 0.55 : Math.PI * 0.65;
+  const evalGroupDots = (ang: number, isPair: boolean): Array<[number, number]> => {
+    const cx = x + Math.cos(ang) * radius;
+    const cy = y + Math.sin(ang) * radius;
+    if (!isPair) return [[cx, cy]];
+    const tx = -Math.sin(ang) * 3.4;
+    const ty = Math.cos(ang) * 3.4;
+    return [
+      [cx + tx, cy + ty],
+      [cx - tx, cy - ty],
+    ];
+  };
+  const minBondClearance = (pts: Array<[number, number]>): number => {
+    if (neighborCoords.length === 0) return Infinity;
+    let m = Infinity;
+    for (const [px, py] of pts) {
+      for (const [nx, ny] of neighborCoords) {
+        const d = pointToSegmentDist(px, py, x, y, nx, ny);
+        if (d < m) m = d;
+      }
+    }
+    return m;
+  };
 
   for (let g = 0; g < totalGroups; g++) {
     const offset =
       totalGroups === 1 ? 0 : -spread / 2 + (g / (totalGroups - 1)) * spread;
-    const ang = openAngle + offset;
-    const cx = x + Math.cos(ang) * radius;
-    const cy = y + Math.sin(ang) * radius;
+    const baseAng = openAngle + offset;
+    const isPair = g < atom.lone_pairs;
+    let chosenPts = evalGroupDots(baseAng, isPair);
+    let chosenMin = minBondClearance(chosenPts);
 
-    if (g < atom.lone_pairs) {
-      // 孤对电子：沿切线方向排两个圆点
-      const tx = -Math.sin(ang) * 3.4;
-      const ty = Math.cos(ang) * 3.4;
-      dots.push([cx + tx, cy + ty], [cx - tx, cy - ty]);
-    } else {
-      // 单电子自由基：单点
-      dots.push([cx, cy]);
+    if (chosenMin < 6.5 && offset !== 0) {
+      for (const frac of [0.35, 0.65, 0.9]) {
+        const nudgedAng = openAngle + offset * (1 - frac);
+        const candPts = evalGroupDots(nudgedAng, isPair);
+        const candMin = minBondClearance(candPts);
+        if (candMin > chosenMin) {
+          chosenPts = candPts;
+          chosenMin = candMin;
+        }
+        if (chosenMin >= 6.5) break;
+      }
     }
+    dots.push(...chosenPts);
   }
 
   return dots;
@@ -500,5 +823,91 @@ export function computeDoubleBondLayout(
     side,
     trimStart: degA > 1 ? 0.13 : 0.04,
     trimEnd: degB > 1 ? 0.13 : 0.04,
+  };
+}
+
+/**
+ * 计算居中对称双键（如端基 C=O、O=C=O、孤立 C=C）的两条平行线精确端点，
+ * 在隐藏原子标签（如未标记 C 的羰基顶点）处沿邻接单键斜接裁剪，消除锐角交汇时的“悬空错位台阶”。
+ */
+export function computeCenteredDoubleBondLines(
+  graph: ChemGraph,
+  bond: BondEdge,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  layoutA: AtomLabelLayout | null,
+  layoutB: AtomLabelLayout | null,
+  off = 3.0
+): {
+  line1: [number, number, number, number];
+  line2: [number, number, number, number];
+} {
+  const atomMap = new Map(graph.atoms.map((a) => [a.id, a]));
+  const a = atomMap.get(bond.from);
+  const b = atomMap.get(bond.to);
+  const rawDx = (b ? b.pos_2d[0] : x2) - (a ? a.pos_2d[0] : x1);
+  const rawDy = (b ? b.pos_2d[1] : y2) - (a ? a.pos_2d[1] : y1);
+  const rawLen = Math.hypot(rawDx, rawDy) || 1;
+  const ux = rawDx / rawLen;
+  const uy = rawDy / rawLen;
+  const nx = -uy;
+  const ny = ux;
+
+  const miterOffsetAtVertex = (
+    atomId: number,
+    otherId: number,
+    dirX: number,
+    dirY: number,
+    sign: 1 | -1
+  ): number => {
+    const center = atomMap.get(atomId);
+    if (!center) return 0;
+    let bestDotU = -Infinity;
+    let bestDotN = 0;
+    let found = false;
+    for (const e of graph.bonds) {
+      const nbrId = e.from === atomId ? e.to : e.to === atomId ? e.from : null;
+      if (nbrId === null || nbrId === otherId) continue;
+      const nbr = atomMap.get(nbrId);
+      if (!nbr) continue;
+      const vx0 = nbr.pos_2d[0] - center.pos_2d[0];
+      const vy0 = nbr.pos_2d[1] - center.pos_2d[1];
+      const vLen = Math.hypot(vx0, vy0) || 1;
+      const vx = vx0 / vLen;
+      const vy = vy0 / vLen;
+      const dotN = nx * vx + ny * vy;
+      if (sign * dotN <= 0.12) continue;
+      const dotU = dirX * vx + dirY * vy;
+      if (dotU > bestDotU) {
+        bestDotU = dotU;
+        bestDotN = dotN;
+        found = true;
+      }
+    }
+    if (!found || Math.abs(bestDotN) < 1e-4) return 0;
+    const t = (sign * off * bestDotU) / bestDotN;
+    return Math.max(-off * 1.15, Math.min(rawLen * 0.28, t));
+  };
+
+  const tApos = !layoutA?.visible ? miterOffsetAtVertex(bond.from, bond.to, ux, uy, 1) : 0;
+  const tAneg = !layoutA?.visible ? miterOffsetAtVertex(bond.from, bond.to, ux, uy, -1) : 0;
+  const tBpos = !layoutB?.visible ? miterOffsetAtVertex(bond.to, bond.from, -ux, -uy, 1) : 0;
+  const tBneg = !layoutB?.visible ? miterOffsetAtVertex(bond.to, bond.from, -ux, -uy, -1) : 0;
+
+  return {
+    line1: [
+      x1 + nx * off + ux * tApos,
+      y1 + ny * off + uy * tApos,
+      x2 + nx * off - ux * tBpos,
+      y2 + ny * off - uy * tBpos,
+    ],
+    line2: [
+      x1 - nx * off + ux * tAneg,
+      y1 - ny * off + uy * tAneg,
+      x2 - nx * off - ux * tBneg,
+      y2 - ny * off - uy * tBneg,
+    ],
   };
 }

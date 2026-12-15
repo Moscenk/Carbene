@@ -2097,7 +2097,7 @@ export const CopilotDrawer: React.FC = () => {
         <button
           type="submit"
           disabled={streaming || !prompt.trim()}
-          className="px-2.5 py-1.5 rounded bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950"
+          className="cb-btn-primary px-2.5 py-1.5 rounded disabled:opacity-40"
         >
           <Send className="w-3.5 h-3.5" />
         </button>

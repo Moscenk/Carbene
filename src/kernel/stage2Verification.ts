@@ -602,6 +602,7 @@ export async function runStage2ReactionVerification(
           let candDeltaG: number | null = null;
           let candSource: 'GFN2-xTB' | 'L1-BDE-Est' = 'L1-BDE-Est';
           let candAtomMismatch: string | undefined;
+          let candByproducts: Array<{ formula: string; smiles: string; coeff: number }> | undefined;
 
           const candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
           if (!candGraph) {
@@ -678,7 +679,7 @@ export async function runStage2ReactionVerification(
                   continue;
                 }
                 const rawEst = estimateReactionDeltaGLocal(
-                  reactantNodes.map((n, i) => ({ graph: n.graph, coeff: effectiveCoeffs?.[i] ?? 1 })),
+                  reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
                   [{ graph: candGraph, coeff: 1 }],
                   conditions.tempK
                 );
@@ -687,6 +688,13 @@ export async function runStage2ReactionVerification(
                   Math.round((rawEst.minusTDeltaSKjMol - conditions.tempK * autoBal.extraGasMoles * 0.1307) * 10) / 10;
                 candDeltaG = Math.round((balancedDeltaH + balancedMinusTDS) * 10) / 10;
                 candSource = 'L1-BDE-Est';
+                if (autoBal.byproducts.length > 0) {
+                  candByproducts = autoBal.byproducts.map((b) => ({
+                    formula: b.spec.formula,
+                    smiles: b.spec.smiles,
+                    coeff: b.coeff,
+                  }));
+                }
                 details.push(
                   `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 已自动补全副产物（+ ${autoBal.byproductsText}）完成原子配平，配平后 ΔG ≈ ${candDeltaG} kJ/mol [L1-BDE-Est]`
                 );
@@ -703,6 +711,13 @@ export async function runStage2ReactionVerification(
                   const deltaG = deltaH - 0.045 * conditions.tempK * (mildFix.extraGasMoles - 0);
                   candDeltaG = Math.round(deltaG * 10) / 10;
                   candSource = 'L1-BDE-Est';
+                  if (mildFix.byproducts && mildFix.byproducts.length > 0) {
+                    candByproducts = mildFix.byproducts.map((b) => ({
+                      formula: b.spec.formula,
+                      smiles: b.spec.smiles,
+                      coeff: b.coeff,
+                    }));
+                  }
                   details.push(
                     `ReactionT5 候选 #${idx + 1} (${cand.smiles}) ${mildFix.repairSummary}，修正后配平 ΔG ≈ ${candDeltaG} kJ/mol`
                   );
@@ -723,6 +738,7 @@ export async function runStage2ReactionVerification(
             deltaGSource: candSource,
             isRuleMatch,
             atomMismatchWarning: candAtomMismatch,
+            byproducts: candByproducts,
           });
         }
 

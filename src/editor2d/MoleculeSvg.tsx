@@ -8,6 +8,7 @@ import {
   clipBondEndpoints,
   computeArrowEndpoints,
   computeAtomLabelLayout,
+  computeCenteredDoubleBondLines,
   computeCurvedArrowPath,
   computeDoubleBondLayout,
   computeLonePairDots,
@@ -349,23 +350,33 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 </g>
               );
             }
-            const off = 3.0;
+            const { line1, line2 } = computeCenteredDoubleBondLines(
+              graph,
+              bond,
+              x1,
+              y1,
+              x2,
+              y2,
+              layoutA,
+              layoutB,
+              3.0
+            );
             return (
               <g>
                 <line
-                  x1={x1 + nx * off}
-                  y1={y1 + ny * off}
-                  x2={x2 + nx * off}
-                  y2={y2 + ny * off}
+                  x1={line1[0]}
+                  y1={line1[1]}
+                  x2={line1[2]}
+                  y2={line1[3]}
                   stroke={strokeColor}
                   strokeWidth={2.1}
                   strokeLinecap="round"
                 />
                 <line
-                  x1={x1 - nx * off}
-                  y1={y1 - ny * off}
-                  x2={x2 - nx * off}
-                  y2={y2 - ny * off}
+                  x1={line2[0]}
+                  y1={line2[1]}
+                  x2={line2[2]}
+                  y2={line2[3]}
                   stroke={strokeColor}
                   strokeWidth={2.1}
                   strokeLinecap="round"

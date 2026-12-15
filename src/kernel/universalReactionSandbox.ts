@@ -587,6 +587,7 @@ export interface Stage2CandidateEval {
   reactionLabel?: string;
   isRuleMatch?: boolean;
   atomMismatchWarning?: string;
+  byproducts?: Array<{ formula: string; smiles: string; coeff: number }>;
 }
 
 export interface Stage2VerificationReport {

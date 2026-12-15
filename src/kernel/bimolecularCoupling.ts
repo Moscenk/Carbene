@@ -1,4 +1,18 @@
+import { refineLocal2DGeometry } from '../editor2d/geometry';
+import { generateSystematicNameOffline } from './iupacEngine';
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
+
+function systematicNodeTitle(graph: ChemGraph, fallback: string): string {
+  try {
+    const sys = generateSystematicNameOffline(graph);
+    if (sys.nameEn && sys.nameEn !== 'inorganic species' && sys.nameEn !== 'Empty' && sys.nameZh) {
+      return sys.nameZh;
+    }
+  } catch {
+    // 异常回退占位标题
+  }
+  return fallback;
+}
 import { predictPkaAndMicrospecies } from './pkaMicrospeciesEngine';
 import type { AtomNode, BondEdge, CanvasNode, ChemGraph } from './types';
 import type { SandboxDeductionResult, SandboxReactionConditions } from './universalReactionSandbox';
@@ -230,6 +244,7 @@ function fuseTwoGraphs(
       diagnostics: [],
     },
   };
+  refineLocal2DGeometry(merged);
   return analyzeGraphLocal(merged, true).graph;
 }
 
@@ -427,6 +442,7 @@ function ringOpenAnhydrideWithAlcohol(
       diagnostics: [],
     },
   };
+  refineLocal2DGeometry(merged);
   return analyzeGraphLocal(merged, true).graph;
 }
 
@@ -778,7 +794,7 @@ export function tryBimolecularGraphCoupling(
         title: `酰氯胺解成酰胺（${computeSummary(amide).formula} + HCl）`,
         summary: `「${amineNode.title}」的亲核氮进攻「${acylNode.title}」的酰氯羰基碳，经四面体中间体消除 Cl⁻，完整保留双方碳骨架生成酰胺并释放 HCl。`,
         newNodes: [
-          { tempKey: 'prod_amide', title: `酰胺产物 (${computeSummary(amide).formula})`, notes: '双分子真实骨架融合产物', graph: amide },
+          { tempKey: 'prod_amide', title: systematicNodeTitle(amide, `酰胺产物 (${computeSummary(amide).formula})`), notes: '双分子真实骨架融合产物', graph: amide },
           { tempKey: 'prod_hcl', title: '氯化氢 (HCl)', notes: '消除副产物（实际常加 Et₃N 缚酸）', graph: hcl },
         ],
         newEdges: [
@@ -807,7 +823,7 @@ export function tryBimolecularGraphCoupling(
         title: `酰氯醇解/酚解成酯（${computeSummary(ester).formula} + HCl）`,
         summary: `「${alcNode.title}」的羟基氧亲核进攻「${acylNode.title}」的酰氯羰基，完整融合双侧骨架生成酯并脱除 HCl。`,
         newNodes: [
-          { tempKey: 'prod_ester', title: `酯产物 (${computeSummary(ester).formula})`, notes: '双分子真实骨架融合产物', graph: ester },
+          { tempKey: 'prod_ester', title: systematicNodeTitle(ester, `酯产物 (${computeSummary(ester).formula})`), notes: '双分子真实骨架融合产物', graph: ester },
           { tempKey: 'prod_hcl', title: '氯化氢 (HCl)', notes: '脱酸副产物', graph: hcl },
         ],
         newEdges: [
@@ -837,7 +853,7 @@ export function tryBimolecularGraphCoupling(
           title: `酰氯水解成羧酸（${computeSummary(acid).formula} + HCl）`,
           summary: `水分子亲核进攻「${acylNode.title}」的酰氯羰基碳，经四面体中间体迅速消除 HCl，定量生成羧酸（${computeSummary(acid).formula}），100% 原子与电荷守恒。`,
           newNodes: [
-            { tempKey: 'prod_acid', title: `羧酸产物 (${computeSummary(acid).formula})`, notes: '酰氯水解产物', graph: acid },
+            { tempKey: 'prod_acid', title: systematicNodeTitle(acid, `羧酸产物 (${computeSummary(acid).formula})`), notes: '酰氯水解产物', graph: acid },
             { tempKey: 'prod_hcl', title: '氯化氢 (HCl)', notes: '水解副产物', graph: hcl },
           ],
           newEdges: [
@@ -869,7 +885,7 @@ export function tryBimolecularGraphCoupling(
           title: `Fischer 酸催化酯化（${computeSummary(ester).formula} + H₂O）`,
           summary: `在酸催化与加热（${Math.round(cond?.tempK ?? 353)} K）条件下，「${acidNode.title}」与「${alcNode.title}」发生可逆脱水酯化，生成酯（${computeSummary(ester).formula}）与水，100% 原子与电荷守恒。`,
           newNodes: [
-            { tempKey: 'prod_fischer_ester', title: `酯产物 (${computeSummary(ester).formula})`, notes: 'Fischer 酯化主产物', graph: ester },
+            { tempKey: 'prod_fischer_ester', title: systematicNodeTitle(ester, `酯产物 (${computeSummary(ester).formula})`), notes: 'Fischer 酯化主产物', graph: ester },
             { tempKey: 'prod_h2o', title: '水 (H₂O)', notes: '酯化脱水副产物', graph: h2o },
           ],
           newEdges: [
@@ -922,7 +938,7 @@ export function tryBimolecularGraphCoupling(
         newNodes: [
           {
             tempKey: 'prod_ring_open_ester',
-            title: `开环单酯酸产物 (${prodFormula})`,
+            title: systematicNodeTitle(esterAcid, `开环单酯酸产物 (${prodFormula})`),
             notes: '环状酸酐开环酯化真实拓扑产物（含酯基与 -COOH）',
             graph: esterAcid,
           },
@@ -955,7 +971,7 @@ export function tryBimolecularGraphCoupling(
         title: `亚胺 / 席夫碱缩合（${computeSummary(imine).formula} + H₂O）`,
         summary: `「${amineNode.title}」与「${carbNode.title}」经半胺缩醛脱水生成 C=N 亚胺，完整保留双方碳骨架，唯一副产物为水。`,
         newNodes: [
-          { tempKey: 'prod_imine', title: `亚胺产物 (${computeSummary(imine).formula})`, notes: '双分子真实骨架融合产物', graph: imine },
+          { tempKey: 'prod_imine', title: systematicNodeTitle(imine, `亚胺产物 (${computeSummary(imine).formula})`), notes: '双分子真实骨架融合产物', graph: imine },
           { tempKey: 'prod_h2o', title: '水 (H₂O)', notes: '缩合脱水副产物', graph: h2o },
         ],
         newEdges: [
@@ -985,7 +1001,7 @@ export function tryBimolecularGraphCoupling(
         title: `双分子亲核取代 N-烷基化（${computeSummary(prod).formula} + ${hxSym}）`,
         summary: `「${amineNode.title}」的氮孤对电子从背面 Sₙ2 进攻单卤代烷「${halNode.title}」的 C–X 键，完整保留双方骨架并脱除 ${hxSym}。`,
         newNodes: [
-          { tempKey: 'prod_nalk', title: `N-烷基胺 (${computeSummary(prod).formula})`, notes: '双分子 Sₙ2 真实融合产物', graph: prod },
+          { tempKey: 'prod_nalk', title: systematicNodeTitle(prod, `N-烷基胺 (${computeSummary(prod).formula})`), notes: '双分子 Sₙ2 真实融合产物', graph: prod },
           { tempKey: 'prod_hx', title: `${hxSym}`, notes: '离去基副产物', graph: hx },
         ],
         newEdges: [
@@ -1026,7 +1042,7 @@ export function tryBimolecularGraphCoupling(
         title: `卤代烷双分子亲核取代水解（Sₙ2 · ${computeSummary(alcohol).formula} + ${alkBase.metalSym}${xSym}）`,
         summary: `OH⁻ 背面 Sₙ2 进攻「${halNode.title}」的 C–${xSym} 键，生成醇（${computeSummary(alcohol).formula}）与 ${alkBase.metalSym}${xSym}，100% 原子与电荷守恒（高温/强碱醇溶液存在 E2 消除竞争）。`,
         newNodes: [
-          { tempKey: 'prod_alc', title: `醇产物 (${computeSummary(alcohol).formula})`, notes: 'Sₙ2 取代主产物', graph: alcohol },
+          { tempKey: 'prod_alc', title: systematicNodeTitle(alcohol, `醇产物 (${computeSummary(alcohol).formula})`), notes: 'Sₙ2 取代主产物', graph: alcohol },
           { tempKey: 'prod_mx', title: `${alkBase.metalSym}${xSym}`, notes: '卤化盐副产物', graph: mx },
         ],
         newEdges: [
@@ -1079,7 +1095,7 @@ export function tryBimolecularGraphCoupling(
           title: `烯烃马氏亲电加成（${hx.sym} · ${computeSummary(analyzed).formula}）`,
           summary: `「${alkNode.title}」的双键 π 电子进攻 ${hx.sym} 质子生成更稳定的高取代碳正离子，随后卤负离子捕获生成马氏加成卤代烷（${computeSummary(analyzed).formula}），100% 原子与电荷守恒。`,
           newNodes: [
-            { tempKey: 'prod_hx_add', title: `马氏加成产物 (${computeSummary(analyzed).formula})`, notes: `${hx.sym} 亲电加成产物`, graph: analyzed },
+            { tempKey: 'prod_hx_add', title: systematicNodeTitle(analyzed, `马氏加成产物 (${computeSummary(analyzed).formula})`), notes: `${hx.sym} 亲电加成产物`, graph: analyzed },
           ],
           newEdges: [
             {

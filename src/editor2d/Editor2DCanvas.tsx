@@ -1,15 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Atom,
   ClipboardCopy,
   Copy,
+  CornerUpRight,
+  Eraser,
   FlipHorizontal2,
   FlipVertical2,
+  Hexagon,
+  MousePointer2,
+  Pentagon,
   RotateCcw,
   RotateCw,
   Sparkles,
+  Spline,
   Trash2,
+  Zap,
 } from 'lucide-react';
-import { elementBySymbol } from '../kernel/localKernel';
+import { elementByNum, elementBySymbol } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, ChemGraph, ElectronSource, ElectronTarget } from '../kernel/types';
 import {
   copyPngToClipboard,
@@ -19,7 +27,7 @@ import {
 } from '../kernel/kernelBridge';
 import { graphToSmilesWorker, smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 import { attachTemplateToAtom, fuseTemplateToBond, stampTemplateAtPoint } from './templateFusion';
-import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { useWorkspaceStore, type EditorTool } from '../store/useWorkspaceStore';
 import {
   BOND_LEN,
   buildRingCoords,
@@ -55,6 +63,33 @@ const HOTKEY_ELEMENTS: Record<string, string> = {
   i: 'I',
   a: 'Au',
 };
+
+const QUICK_ELEMENTS: Array<{ z: number; symbol: string; title: string }> = [
+  { z: 6, symbol: 'C', title: '碳 (C)' },
+  { z: 7, symbol: 'N', title: '氮 (N)' },
+  { z: 8, symbol: 'O', title: '氧 (O)' },
+  { z: 16, symbol: 'S', title: '硫 (S)' },
+  { z: 15, symbol: 'P', title: '磷 (P)' },
+  { z: 9, symbol: 'F', title: '氟 (F)' },
+  { z: 17, symbol: 'Cl', title: '氯 (L)' },
+  { z: 35, symbol: 'Br', title: '溴 (R)' },
+  { z: 53, symbol: 'I', title: '碘 (I)' },
+  { z: 1, symbol: 'H', title: '氢 (H)' },
+];
+
+const EDITOR_TOOLS: Array<{ id: EditorTool; label: string; shortLabel: string; icon: React.ReactNode }> = [
+  { id: 'select', label: '框选 (V)', shortLabel: 'V', icon: <MousePointer2 className="w-3.5 h-3.5" /> },
+  { id: 'bond', label: '键 / 原子 (B)', shortLabel: 'B', icon: <Atom className="w-3.5 h-3.5" /> },
+  { id: 'chain', label: '碳链 (K)', shortLabel: 'K', icon: <Spline className="w-3.5 h-3.5" /> },
+  { id: 'arrow2', label: '2e 弯箭头', shortLabel: '2e', icon: <CornerUpRight className="w-3.5 h-3.5" /> },
+  { id: 'arrow1', label: '1e 鱼钩', shortLabel: '1e', icon: <Zap className="w-3.5 h-3.5" /> },
+  { id: 'benzene', label: '苯环 (Z)', shortLabel: 'Ph', icon: <Hexagon className="w-3.5 h-3.5" /> },
+  { id: 'cyclohexane', label: '六元环', shortLabel: 'C6', icon: <Hexagon className="w-3.5 h-3.5 opacity-70" /> },
+  { id: 'cyclopentane', label: '五元环', shortLabel: 'C5', icon: <Pentagon className="w-3.5 h-3.5" /> },
+  { id: 'wedge', label: '楔形键 (W)', shortLabel: 'W', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">▲</span> },
+  { id: 'dash', label: '虚线键 (D)', shortLabel: 'D', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">≡</span> },
+  { id: 'erase', label: '擦除 (E)', shortLabel: 'E', icon: <Eraser className="w-3.5 h-3.5" /> },
+];
 
 interface DragBondPreview {
   fromAtomId: number | null;
@@ -213,6 +248,8 @@ export const Editor2DCanvas: React.FC = () => {
   const removeLastDraftArrow = useWorkspaceStore((s) => s.removeLastDraftArrow);
   const clearDraftArrows = useWorkspaceStore((s) => s.clearDraftArrows);
   const submitDraftArrows = useWorkspaceStore((s) => s.submitDraftArrows);
+  const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
+  const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
   const undo = useWorkspaceStore((s) => s.undo);
   const redo = useWorkspaceStore((s) => s.redo);
 
@@ -1053,7 +1090,7 @@ export const Editor2DCanvas: React.FC = () => {
           <button
             type="button"
             onClick={() => void cleanActive2DLayout()}
-            className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
+            className="cb-btn-secondary ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
             title="整理 2D 键长与键角（不影响热图与 3D 构象）"
           >
             <Sparkles className="w-3 h-3 text-sky-400" />
@@ -1063,21 +1100,21 @@ export const Editor2DCanvas: React.FC = () => {
             type="button"
             onClick={() => void handleCopyImageToClipboard()}
             disabled={graph.atoms.length === 0}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-40 border border-sky-500/40 text-sky-300 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
+            className="cb-pill-accent inline-flex items-center gap-1 px-2 py-0.5 rounded disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
             title="复制 3x 高清白底结构图到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT"
           >
             <ClipboardCopy className="w-3 h-3" />
             复制高清图
           </button>
           {clipNotice && (
-            <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] shrink-0">
+            <span className="cb-pill-success px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
               {clipNotice}
             </span>
           )}
 
           {selectedAtomIds.length > 0 && (
             <div className="flex items-center gap-1 pl-2 ml-1 border-l border-slate-700">
-              <span className="text-sky-300 font-mono text-[11px] mr-0.5">
+              <span className="text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] mr-0.5">
                 已选 {selectedAtomIds.length} 原子
               </span>
               <button
@@ -1133,7 +1170,7 @@ export const Editor2DCanvas: React.FC = () => {
                     }
                   }, '选中原子形式电荷 +1');
                 }}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[11px]"
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 title="选中原子电荷 +1"
               >
                 +
@@ -1148,7 +1185,7 @@ export const Editor2DCanvas: React.FC = () => {
                     }
                   }, '选中原子形式电荷 -1');
                 }}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 font-mono text-[11px]"
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 title="选中原子电荷 -1"
               >
                 −
@@ -1165,7 +1202,7 @@ export const Editor2DCanvas: React.FC = () => {
                     }
                   }, '切换单电子自由基标记 •');
                 }}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[11px]"
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 title="切换自由基单电子 •"
               >
                 •
@@ -1187,6 +1224,80 @@ export const Editor2DCanvas: React.FC = () => {
       </div>
 
       <div className="relative flex-1 min-h-0 overflow-hidden">
+        {/* 左侧竖向浮动 2D 绘图与元素工具栏（ChemDraw 布局，解放顶栏并防窄屏裁切） */}
+        <div
+          data-layer="toolbar"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className="absolute left-3 top-3 bottom-3 z-20 flex items-start gap-1.5 pointer-events-none"
+        >
+          <div className="pointer-events-auto max-h-full overflow-y-auto no-scrollbar flex flex-col gap-1 p-1 rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-xl backdrop-blur-md">
+            {EDITOR_TOOLS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTool(t.id)}
+                title={t.label}
+                className={`w-8 h-8 flex flex-col items-center justify-center rounded-lg transition-colors ${
+                  activeTool === t.id
+                    ? 'cb-btn-primary font-semibold'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {t.icon}
+              </button>
+            ))}
+          </div>
+
+          <div className="pointer-events-auto max-h-full overflow-y-auto no-scrollbar flex flex-col gap-0.5 p-1 rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-xl backdrop-blur-md">
+            {QUICK_ELEMENTS.map((el) => (
+              <button
+                key={el.z}
+                type="button"
+                onClick={() => {
+                  setActiveElement(el.z);
+                  if (activeTool === 'erase') setActiveTool('bond');
+                }}
+                title={el.title}
+                className={`w-8 h-7 flex items-center justify-center rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
+                  activeElement === el.z
+                    ? 'cb-btn-primary font-bold'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                {el.symbol}
+              </button>
+            ))}
+            {!QUICK_ELEMENTS.some((e) => e.z === activeElement) && (
+              <button
+                type="button"
+                onClick={() => setShowPeriodicModal(true)}
+                className="w-8 h-7 flex items-center justify-center rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-pill-warn font-bold"
+                title="当前已从周期表选用的元素（点击重新选择）"
+              >
+                {elementByNum(activeElement).symbol}
+              </button>
+            )}
+            <div className="my-0.5 border-t border-slate-800" />
+            <button
+              type="button"
+              onClick={() => setShowPeriodicModal(true)}
+              className="w-8 h-7 flex items-center justify-center rounded-md text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:bg-slate-800 font-mono"
+              title="打开 118 元素周期表选定绘图元素"
+            >
+              118▾
+            </button>
+            <button
+              type="button"
+              onClick={() => setInspectorTab('build')}
+              className="w-8 h-7 flex items-center justify-center rounded-md text-[calc(0.625rem*var(--cb-text-scale))] cb-pill-accent"
+              title="打开 304+ 结构模板与多肽/核酸构建器"
+            >
+              模板
+            </button>
+          </div>
+        </div>
+
         <div
           className="pointer-events-none absolute inset-0 opacity-25"
           style={{
@@ -1504,14 +1615,14 @@ export const Editor2DCanvas: React.FC = () => {
                     key={chip}
                     type="button"
                     onClick={() => setHotspotPrompt({ ...hotspotPrompt, value: chip })}
-                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-200 font-mono text-[10px]"
+                    className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-emerald-200 font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
                   >
                     {chip}
                   </button>
                 ))}
               </div>
               <div className="flex items-center justify-between pt-1">
-                <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={hotspotPrompt.expandMode}
@@ -1522,12 +1633,12 @@ export const Editor2DCanvas: React.FC = () => {
                 </label>
                 <button
                   type="submit"
-                  className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold"
+                  className="cb-btn-primary px-2.5 py-1 rounded font-semibold"
                 >
                   应用
                 </button>
               </div>
-              <div className="text-[10px] text-slate-400">
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
                 内置 {SUPERATOM_LIBRARY.length} 种超原子缩写；悬停原子按 E 可展开已折叠缩写，悬停键按 1/2/3/W/D 快速改键。
               </div>
             </form>
@@ -1549,7 +1660,7 @@ export const Editor2DCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={removeLastDraftArrow}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded"
                 >
                   <RotateCcw className="w-3 h-3" />
                   撤回
@@ -1557,7 +1668,7 @@ export const Editor2DCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={clearDraftArrows}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded"
                 >
                   <Trash2 className="w-3 h-3" />
                   清空
@@ -1565,7 +1676,7 @@ export const Editor2DCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void submitDraftArrows()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold"
+                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded-md font-semibold"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   推演并生长产物节点 (Enter)
@@ -1578,7 +1689,7 @@ export const Editor2DCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowShortcutHelp((v) => !v)}
-          className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-[11px] text-slate-300 shadow-lg font-mono"
+          className="cb-btn-secondary absolute bottom-3 right-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[calc(0.6875rem*var(--cb-text-scale))] shadow-lg font-mono"
           title="快捷键速查表 (?)"
         >
           ? 快捷键
@@ -1598,12 +1709,12 @@ export const Editor2DCanvas: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowShortcutHelp(false)}
-                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px]"
+                  className="cb-btn-secondary px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
                 >
                   Esc
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="grid grid-cols-2 gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
                 <div className="space-y-1">
                   <div className="text-slate-400 font-semibold">元素热键（悬停/切换）</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">C N O P S</kbd> 碳/氮/氧/磷/硫</div>

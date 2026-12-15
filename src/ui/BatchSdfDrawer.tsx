@@ -126,10 +126,10 @@ export const BatchSdfDrawer: React.FC = () => {
             />
           </label>
           {substructBusy && (
-            <span className="text-[10px] text-sky-300 font-mono">筛选中…</span>
+            <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 font-mono">筛选中…</span>
           )}
           {substructErr && (
-            <span className="text-[10px] text-rose-300 font-mono" title={substructErr}>
+            <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-rose-300 font-mono" title={substructErr}>
               SMILES 无效
             </span>
           )}

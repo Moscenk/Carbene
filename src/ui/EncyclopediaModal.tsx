@@ -183,12 +183,12 @@ export const EncyclopediaModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-sky-400" />
             <span className="font-semibold text-sm text-slate-100">化学物质百科</span>
-            <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[11px]">
+            <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
               {sqliteStats?.exists && sqliteStats.tier1Count > 0
-                ? `Tier 0 极速 ${totalLocalCount.toLocaleString()} · Tier 1 离线 ${sqliteStats.tier1Count.toLocaleString()} · 联网 PubChem`
+                ? `核心精选 ${totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats.tier1Count.toLocaleString()} · 联网 PubChem`
                 : sqliteStats?.exists && sqliteStats.totalCount > 0
-                  ? `Tier 0 极速 ${totalLocalCount.toLocaleString()} · 离线库 ${sqliteStats.totalCount.toLocaleString()} · 联网 PubChem`
-                  : `Tier 0 极速 ${totalLocalCount.toLocaleString()} · 联网 PubChem`}
+                  ? `核心精选 ${totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats.totalCount.toLocaleString()} · 联网 PubChem`
+                  : `核心精选 ${totalLocalCount.toLocaleString()} · 联网 PubChem`}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -209,11 +209,11 @@ export const EncyclopediaModal: React.FC = () => {
                     setTier1Importing(false);
                   }
                 }}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] disabled:opacity-50"
+                className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-50"
                 title="选择本地 carbene-tier1-core-v2.0.0.zip 或 carbene_core.sqlite 导入"
               >
                 {tier1Importing ? <Loader2 className="w-3 h-3 animate-spin" /> : <FolderOpen className="w-3 h-3" />}
-                {tier1Importing ? '正在导入 Tier 1…' : '导入 Tier 1 离线库'}
+                {tier1Importing ? '正在导入完整离线库…' : '导入完整离线物质库'}
               </button>
             )}
             <button
@@ -226,8 +226,8 @@ export const EncyclopediaModal: React.FC = () => {
           </div>
         </div>
         {tier1ImportError && (
-          <div className="px-4 py-1.5 bg-rose-950/35 border-b border-rose-500/40 text-rose-200 text-[11px]">
-            导入 Tier 1 失败：{tier1ImportError}
+          <div className="px-4 py-1.5 bg-rose-950/35 border-b border-rose-500/40 text-rose-200 text-[calc(0.6875rem*var(--cb-text-scale))]">
+            导入完整离线库失败：{tier1ImportError}
           </div>
         )}
 
@@ -236,7 +236,7 @@ export const EncyclopediaModal: React.FC = () => {
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               {...searchInputProps}
-              placeholder="按中英文名、缩写、CAS 号、分子式或用途搜索（如 DMSO、67-68-5、mCPBA、BINAP、布洛芬）"
+              placeholder="按中英文名、缩写、CAS 号、分子式或用途搜索（如 DMSO、67-68-5、mCPBA）"
               className="w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />
           </div>
@@ -244,10 +244,10 @@ export const EncyclopediaModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setCategory('all')}
-              className={`px-2 py-0.5 rounded text-[11px] ${
+              className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                 category === 'all'
-                  ? 'bg-sky-500 text-slate-950 font-semibold'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                  ? 'cb-btn-primary font-semibold'
+                  : 'cb-btn-secondary'
               }`}
             >
               全部
@@ -257,10 +257,10 @@ export const EncyclopediaModal: React.FC = () => {
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
-                className={`px-2 py-0.5 rounded text-[11px] ${
+                className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                   category === cat
-                    ? 'bg-sky-500 text-slate-950 font-semibold'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    ? 'cb-btn-primary font-semibold'
+                    : 'cb-btn-secondary'
                 }`}
               >
                 {cat}
@@ -270,12 +270,12 @@ export const EncyclopediaModal: React.FC = () => {
         </div>
 
         <div className="flex-1 min-h-0 grid grid-cols-12 overflow-hidden">
-          {/* 左侧词条列表 */}
-          <div className="col-span-5 border-r border-slate-800 overflow-y-auto divide-y divide-slate-800/70">
+          {/* 左侧词条列表 (1:2 = 4:8 分栏) */}
+          <div className="col-span-4 border-r border-slate-800 overflow-y-auto divide-y divide-slate-800/70">
             {sqliteLoading && list.length === 0 && (
               <div className="px-3 py-3 flex items-center gap-2 text-slate-400">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                正在检索本地 SQLite 离线化学库…
+                正在检索本地扩展物质库…
               </div>
             )}
             {onlineLoading && (
@@ -313,16 +313,16 @@ export const EncyclopediaModal: React.FC = () => {
                       ) : item.source === 'sqlite' && (item.tier ?? 1) > 0 ? (
                         <>
                           <Database className="w-3 h-3 shrink-0 text-sky-400" />
-                          <span className="px-1 py-0 rounded bg-sky-500/15 text-sky-300 font-mono text-[9px] shrink-0">T1</span>
+                          <span className="cb-pill-accent px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">扩展</span>
                         </>
                       ) : (
-                        <span className="px-1 py-0 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[9px] shrink-0">T0</span>
+                        <span className="cb-pill-success px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">精选</span>
                       )}
                       <span className="truncate">{item.nameZh}</span>
                     </span>
-                    <span className="font-mono text-[11px] text-sky-300 shrink-0">{item.formula}</span>
+                    <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 shrink-0">{item.formula}</span>
                   </div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 mt-0.5">
+                  <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-0.5">
                     <span className="truncate">{item.nameEn}</span>
                     <span className="font-mono shrink-0">{item.cas ? `CAS ${item.cas}` : '—'}</span>
                   </div>
@@ -334,11 +334,11 @@ export const EncyclopediaModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setExpandedTier1Query(qTrim)}
-                  className="w-full px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[11px] flex items-center justify-center gap-1.5"
+                  className="cb-btn-secondary w-full px-2.5 py-1.5 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] flex items-center justify-center gap-1.5"
                 >
                   <Database className="w-3.5 h-3.5" />
                   <span>
-                    已优先命中 Tier 0 极速库（{localList.length} 条）· 展开检索 Tier 1（+
+                    已优先命中核心精选库（{localList.length} 条）· 展开检索离线全库（+
                     {(sqliteStats?.tier1Count ?? 0).toLocaleString()} 条）
                   </span>
                 </button>
@@ -347,14 +347,14 @@ export const EncyclopediaModal: React.FC = () => {
           </div>
 
           {/* 右侧物性与安全详情 */}
-          <div className="col-span-7 overflow-y-auto p-4 space-y-3 bg-slate-950/35">
+          <div className="col-span-8 overflow-y-auto p-4 space-y-3 bg-slate-950/35">
             {active ? (
               <>
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h3 className="text-base font-bold text-slate-100">{active.nameZh}</h3>
                     <div className="text-slate-400 text-xs">{active.nameEn}</div>
-                    <div className="flex flex-wrap items-center gap-2 mt-1.5 font-mono text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
                       <span className="px-2 py-0.5 rounded bg-slate-800 text-sky-300">
                         CAS: {active.cas}
                       </span>
@@ -365,7 +365,7 @@ export const EncyclopediaModal: React.FC = () => {
                           setCopiedCas(true);
                           window.setTimeout(() => setCopiedCas(false), 1200);
                         }}
-                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+                        className="cb-btn-secondary inline-flex items-center gap-1 px-1.5 py-0.5 rounded"
                       >
                         <Copy className="w-3 h-3" />
                         {copiedCas ? '已复制' : '复制 CAS'}
@@ -374,12 +374,12 @@ export const EncyclopediaModal: React.FC = () => {
                         {active.category}
                       </span>
                       {active.dataSource && (
-                        <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-300">
+                        <span className="cb-pill-success px-2 py-0.5 rounded">
                           {active.dataSource}
                         </span>
                       )}
                       {typeof active.xlogp === 'number' && (
-                        <span className="px-2 py-0.5 rounded bg-slate-800 text-amber-300">
+                        <span className="cb-pill-warn px-2 py-0.5 rounded">
                           XLogP {active.xlogp}
                         </span>
                       )}
@@ -395,10 +395,10 @@ export const EncyclopediaModal: React.FC = () => {
                       );
                       setShowEncyclopediaModal(false);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold shrink-0"
+                    className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    插入画布
+                    加入画布
                   </button>
                 </div>
 
@@ -406,8 +406,8 @@ export const EncyclopediaModal: React.FC = () => {
                 {cardProfiles && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-slate-300">物质双维度视图</span>
-                      <div className="inline-flex rounded-md border border-slate-800 bg-slate-900 p-0.5 text-[11px]">
+                      <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-300">物质双维度视图</span>
+                      <div className="inline-flex rounded-md border border-slate-800 bg-slate-900 p-0.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
                         {(
                           [
                             { id: 'dual', label: '双卡对比', icon: Layers },
@@ -423,7 +423,7 @@ export const EncyclopediaModal: React.FC = () => {
                               onClick={() => setCardView(tab.id)}
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition-colors ${
                                 cardView === tab.id
-                                  ? 'bg-sky-500 text-slate-950 font-semibold'
+                                  ? 'cb-btn-primary font-semibold'
                                   : 'text-slate-300 hover:text-slate-100'
                               }`}
                             >
@@ -439,19 +439,19 @@ export const EncyclopediaModal: React.FC = () => {
                       {(cardView === 'dual' || cardView === 'macro') && (
                         <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
                           <div className="flex items-center justify-between gap-1">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-300">
+                            <span className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-amber-300">
                               <FlaskConical className="w-3.5 h-3.5" />
                               宏观卡片 · 实验室形态
                             </span>
-                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-200">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200">
                               {cardProfiles.macro.stateLabel}
                             </span>
                           </div>
                           <SubstanceMacroVisual macro={cardProfiles.macro} formula={active.formula} />
-                          <div className="text-[11px] text-slate-200 leading-relaxed">
+                          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200 leading-relaxed">
                             {cardProfiles.macro.sceneCaption}
                           </div>
-                          <div className="space-y-1 text-[11px] text-slate-300 border-t border-slate-800 pt-1.5">
+                          <div className="space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 border-t border-slate-800 pt-1.5">
                             <div><span className="text-slate-400">气味：</span>{cardProfiles.macro.odor}</div>
                             <div><span className="text-slate-400">空气/水行为：</span>{cardProfiles.macro.airWaterBehavior}</div>
                             <div><span className="text-slate-400">储存规范：</span>{cardProfiles.macro.storage}</div>
@@ -465,24 +465,24 @@ export const EncyclopediaModal: React.FC = () => {
                       {(cardView === 'dual' || cardView === 'micro') && (
                         <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
                           <div className="flex items-center justify-between gap-1">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300">
+                            <span className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-sky-300">
                               <Atom className="w-3.5 h-3.5" />
                               微观卡片 · 分子与电子结构
                             </span>
-                            <span className="font-mono text-[10px] text-slate-300">
+                            <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300">
                               MW {active.mw}
                             </span>
                           </div>
-                          <div className="w-full h-36 rounded-lg border border-slate-800 bg-slate-950/80 flex items-center justify-center overflow-hidden p-1.5">
+                          <div className="w-full h-40 rounded-lg border border-slate-800 bg-slate-950/80 flex items-center justify-center overflow-hidden p-2.5">
                             {previewGraph ? (
-                              <MoleculeSvg graph={previewGraph} showLonePairs={false} interactive={false} />
+                              <MoleculeSvg graph={previewGraph} showLonePairs={false} showHbdHbaBadges={false} interactive={false} />
                             ) : (
-                              <div className="font-mono text-[11px] text-slate-400 px-3 text-center break-all">
+                              <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 px-3 text-center break-all">
                                 {active.smiles}
                               </div>
                             )}
                           </div>
-                          <div className="space-y-1 text-[11px] text-slate-300 border-t border-slate-800 pt-1.5">
+                          <div className="space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 border-t border-slate-800 pt-1.5">
                             <div><span className="text-slate-400">空间构型：</span>{cardProfiles.micro.geometry}</div>
                             <div><span className="text-slate-400">轨道杂化：</span>{cardProfiles.micro.hybridization}</div>
                             <div><span className="text-slate-400">极性特征：</span>{cardProfiles.micro.polarity}</div>
@@ -497,19 +497,19 @@ export const EncyclopediaModal: React.FC = () => {
 
                 <div className="grid grid-cols-3 gap-2 font-mono">
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-[10px] text-slate-400">分子式 / MW</div>
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">分子式 / MW</div>
                     <div className="text-slate-100 mt-0.5">
                       {active.formula} · {active.mw}
                     </div>
                   </div>
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-[10px] text-slate-400">熔点 / 沸点</div>
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">熔点 / 沸点</div>
                     <div className="text-slate-100 mt-0.5">
                       {active.mpC} / {active.bpC}
                     </div>
                   </div>
                   <div className="p-2 rounded bg-slate-900 border border-slate-800">
-                    <div className="text-[10px] text-slate-400">密度 / pKa</div>
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">密度 / pKa</div>
                     <div className="text-slate-100 mt-0.5">
                       {active.density}
                       {active.pka ? ` · pKa ${active.pka}` : ''}
@@ -518,15 +518,15 @@ export const EncyclopediaModal: React.FC = () => {
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[11px] font-semibold text-slate-200">溶解性与 SMILES</div>
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200">溶解性与 SMILES</div>
                   <div className="text-slate-300">{active.solubility}</div>
-                  <div className="font-mono text-[11px] text-sky-300 break-all">
+                  <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 break-all">
                     SMILES: {active.smiles}
                   </div>
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 space-y-1">
-                  <div className="text-[11px] font-semibold text-slate-200">典型化学用途</div>
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200">典型化学用途</div>
                   <div className="text-slate-300 leading-relaxed">{active.typicalUses}</div>
                 </div>
 
@@ -539,7 +539,7 @@ export const EncyclopediaModal: React.FC = () => {
                     {active.ghsHazards.map((h) => (
                       <span
                         key={h}
-                        className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 text-[11px]"
+                        className="cb-pill-danger px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
                       >
                         {h}
                       </span>
@@ -547,7 +547,7 @@ export const EncyclopediaModal: React.FC = () => {
                     {(active.ghsCodes ?? []).map((code) => (
                       <span
                         key={code}
-                        className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 font-mono text-[11px]"
+                        className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                       >
                         {code}
                       </span>

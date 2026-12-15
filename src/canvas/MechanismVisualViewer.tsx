@@ -900,8 +900,8 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                   }}
                   className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border transition-colors ${
                     idx === safeStepIdx
-                      ? 'bg-sky-500 text-slate-950 border-sky-400 font-semibold'
-                      : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                      ? 'cb-btn-primary font-semibold'
+                      : 'cb-btn-secondary'
                   }`}
                 >
                   第 {idx + 1} 步 · {st.title}
@@ -946,7 +946,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                 <span className="font-semibold text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))]">
                   步骤 {safeStepIdx + 1}：{activeKbStep.title}
                 </span>
-                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[10px]">
+                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
                   {activeKbStep.arrowSummary}
                 </span>
               </div>
@@ -995,8 +995,8 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                 }}
                 className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border transition-colors ${
                   idx === safeStepIdx
-                    ? 'bg-sky-500 text-slate-950 border-sky-400 font-semibold'
-                    : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                    ? 'cb-btn-primary font-semibold'
+                    : 'cb-btn-secondary'
                 }`}
               >
                 第 {st.stepNumber} 步
@@ -1097,7 +1097,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
             <span className="font-semibold text-sm text-slate-100 truncate">
               教材级分步机理图谱（卡宾 / 自由基 / 有机 / 无机）
             </span>
-            <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[11px] shrink-0">
+            <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
               {MECHANISM_VISUAL_ATLAS.length} 套精绘弯箭头 · {kbEntries.length} 条反应机理库
             </span>
           </div>
@@ -1121,7 +1121,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                 <input
                   {...searchInputProps}
                   placeholder={`搜索 ${MECHANISM_VISUAL_ATLAS.length} 套精绘 + ${kbEntries.length} 条反应机理…`}
-                  className="w-full pl-8 pr-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[11px] focus:outline-none focus:border-sky-500"
+                  className="w-full pl-8 pr-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-sky-500"
                 />
               </div>
               <div className="flex flex-wrap gap-1">
@@ -1140,8 +1140,8 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                     onClick={() => setDomain(tab.id)}
                     className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                       domain === tab.id
-                        ? 'bg-sky-500 text-slate-950 font-semibold'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        ? 'cb-btn-primary font-semibold'
+                        : 'cb-btn-secondary'
                     }`}
                   >
                     {tab.label}
@@ -1153,7 +1153,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                   <button
                     type="button"
                     onClick={() => setKbCategory('全部')}
-                    className={`px-1.5 py-0.5 rounded text-[10px] ${
+                    className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                       kbCategory === '全部'
                         ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold'
                         : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -1166,7 +1166,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                       key={cat}
                       type="button"
                       onClick={() => setKbCategory(cat)}
-                      className={`px-1.5 py-0.5 rounded text-[10px] ${
+                      className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                         kbCategory === cat
                           ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold'
                           : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -1200,7 +1200,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="font-semibold text-slate-100 truncate">{kb.nameZh}</span>
                         <span
-                          className={`px-1.5 py-0 rounded text-[9px] font-mono shrink-0 ${
+                          className={`px-1.5 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono shrink-0 ${
                             hasAtlas
                               ? 'bg-emerald-500/15 text-emerald-300'
                               : 'bg-sky-500/15 text-sky-300'
@@ -1242,7 +1242,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                   })}
                   {qLower && filteredKbEntries.length > 0 && (
                     <>
-                      <div className="px-3 py-1.5 bg-slate-950/70 text-[10px] text-sky-300 font-semibold flex items-center gap-1">
+                      <div className="px-3 py-1.5 bg-slate-950/70 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 font-semibold flex items-center gap-1">
                         <BookOpen className="w-3 h-3" />
                         机理库匹配 ({filteredKbEntries.length})
                       </div>

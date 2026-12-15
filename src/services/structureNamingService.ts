@@ -1,0 +1,290 @@
+import type { Molecule as OclMolecule } from 'openchemlib';
+import {
+  generateSystematicNameOffline,
+  translateIupacEnToZh,
+} from '../kernel/iupacEngine';
+import { searchKbSqlite } from '../kernel/kernelBridge';
+import { computeSummary } from '../kernel/localKernel';
+import {
+  ensureExtendedSubstancesLoaded,
+  getAllSubstances,
+} from '../kernel/substanceEncyclopedia';
+import type { ChemGraph } from '../kernel/types';
+import { LOCAL_MOLECULE_DICT } from './lookupService';
+
+export type NamingSource = 'kb-tier0' | 'kb-sqlite' | 'pubchem' | 'iupac-rules';
+
+export interface ResolvedStructureName {
+  nameZh: string;
+  nameEn: string;
+  commonNameZh?: string;
+  commonNameEn?: string;
+  inchikey?: string;
+  cas?: string;
+  source: NamingSource;
+}
+
+const SUB_DIGITS: Record<string, string> = {
+  '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+  '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+};
+
+function normalizeFormula(f: string): string {
+  return f.replace(/[₀-₉]/g, (c) => SUB_DIGITS[c] ?? c).replace(/\s+/g, '').trim();
+}
+
+function hasChineseChars(s: string): boolean {
+  return /[\u4e00-\u9fa5]/.test(s);
+}
+
+const smilesIdCodeCache = new Map<string, string>();
+const resolvedCache = new Map<string, ResolvedStructureName>();
+
+function getSmilesIdCode(MoleculeClass: typeof OclMolecule, smiles: string): string | null {
+  const key = smiles.trim();
+  if (!key) return null;
+  const cached = smilesIdCodeCache.get(key);
+  if (cached !== undefined) return cached || null;
+  try {
+    const m = MoleculeClass.fromSmiles(key);
+    if (!m || m.getAllAtoms() === 0) {
+      smilesIdCodeCache.set(key, '');
+      return null;
+    }
+    const idCode = m.getIDCode();
+    smilesIdCodeCache.set(key, idCode);
+    return idCode;
+  } catch {
+    smilesIdCodeCache.set(key, '');
+    return null;
+  }
+}
+
+function computeGraphIdentity(
+  MoleculeClass: typeof OclMolecule,
+  graph: ChemGraph
+): { idCode: string; noStereoIdCode: string; isomericSmiles: string } | null {
+  if (graph.atoms.length === 0) return null;
+  try {
+    const mol = new MoleculeClass(graph.atoms.length, graph.bonds.length);
+    const idToOcl = new Map<number, number>();
+    for (const a of graph.atoms) {
+      const idx = mol.addAtom(a.atomic_num);
+      mol.setAtomX(idx, a.pos_2d[0] / 46);
+      mol.setAtomY(idx, a.pos_2d[1] / 46);
+      if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
+      if (a.radical_electrons === 1) mol.setAtomRadical(idx, MoleculeClass.cAtomRadicalStateD);
+      else if (a.radical_electrons >= 2) mol.setAtomRadical(idx, MoleculeClass.cAtomRadicalStateT);
+      idToOcl.set(a.id, idx);
+    }
+    for (const b of graph.bonds) {
+      const i1 = idToOcl.get(b.from);
+      const i2 = idToOcl.get(b.to);
+      if (i1 === undefined || i2 === undefined) continue;
+      const bi = mol.addBond(i1, i2);
+      const bt =
+        b.order >= 3
+          ? MoleculeClass.cBondTypeTriple
+          : b.order === 2
+            ? MoleculeClass.cBondTypeDouble
+            : b.stereo === 'Wedge'
+              ? MoleculeClass.cBondTypeUp
+              : b.stereo === 'Dash'
+                ? MoleculeClass.cBondTypeDown
+                : MoleculeClass.cBondTypeSingle;
+      mol.setBondType(bi, bt);
+    }
+    mol.ensureHelperArrays(MoleculeClass.cHelperParities);
+    const idCode = mol.getIDCode();
+    const isomericSmiles = mol.toIsomericSmiles() || mol.toSmiles();
+    const mNoStereo = mol.getCompactCopy();
+    mNoStereo.stripStereoInformation();
+    const noStereoIdCode = mNoStereo.getIDCode();
+    return { idCode, noStereoIdCode, isomericSmiles };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 同步快速系统命名（L4 确定性规则引擎 + CCS 2017 中文转译），毫秒级无 I/O，用于节点初创时立即可读标题。
+ */
+export function resolveStructureNameSync(
+  graph: ChemGraph,
+  opts?: {
+    cipLabels?: Array<{ atomId?: number; label: string }>;
+    cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
+  }
+): ResolvedStructureName {
+  const sys = generateSystematicNameOffline(graph, opts);
+  return {
+    nameZh: sys.nameZh,
+    nameEn: sys.nameEn,
+    source: 'iupac-rules',
+  };
+}
+
+/**
+ * 四级「结构 → 规范中英文名称 & InChIKey」解析链路：
+ * L1 核心 10,000 条本地百科 & 高频别名库（基于 OpenChemLib 规范拓扑 idCode 精确比对）
+ * → L2 本地 557,000+ SQLite 扩展库
+ * → L3 联网 PubChem REST (IUPACName / Title / InChIKey)
+ * → L4 离线 IUPAC 规则命名引擎 + 中国化学会 2017 规范中文转译（确保断网/全新产物也具备完整中英文命名）
+ */
+export async function resolveStructureName(
+  graph: ChemGraph,
+  opts?: {
+    allowOnline?: boolean;
+    cipLabels?: Array<{ atomId?: number; label: string }>;
+    cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
+  }
+): Promise<ResolvedStructureName> {
+  const fallbackSys = generateSystematicNameOffline(graph, opts);
+  if (graph.atoms.length === 0) {
+    return { nameZh: '空结构', nameEn: 'Empty', source: 'iupac-rules' };
+  }
+
+  const { Molecule } = await import('openchemlib');
+  const ident = computeGraphIdentity(Molecule, graph);
+  if (!ident) {
+    return {
+      nameZh: fallbackSys.nameZh,
+      nameEn: fallbackSys.nameEn,
+      source: 'iupac-rules',
+    };
+  }
+
+  const allowOnline = opts?.allowOnline ?? true;
+  const cached = resolvedCache.get(ident.idCode);
+  if (cached && (cached.source !== 'iupac-rules' || !allowOnline)) {
+    return cached;
+  }
+
+  const normFormula = normalizeFormula(computeSummary(graph).formula);
+
+  // L1：高频内置字典 + Tier 0 10,000 条核心物质库（先按分子式剪枝，再严格用 OCL idCode 比对同分异构体）
+  for (const d of LOCAL_MOLECULE_DICT) {
+    const code = getSmilesIdCode(Molecule, d.smiles);
+    if (code && code === ident.idCode) {
+      const enAlias = d.aliases.find((a) => /^[A-Za-z0-9\s,\-()]+$/.test(a)) ?? fallbackSys.nameEn;
+      const res: ResolvedStructureName = {
+        nameZh: d.name.replace(/\s*\([^)]+\)\s*$/, '').trim() || d.name,
+        nameEn: enAlias,
+        commonNameZh: d.name,
+        source: 'kb-tier0',
+      };
+      resolvedCache.set(ident.idCode, res);
+      return res;
+    }
+  }
+
+  await ensureExtendedSubstancesLoaded();
+  const l1All = getAllSubstances();
+  const l1Candidates = l1All.filter(
+    (s) => s.smiles && normalizeFormula(s.formula) === normFormula
+  );
+  let l1StereoRelaxedMatch: (typeof l1Candidates)[number] | null = null;
+  for (const s of l1Candidates) {
+    const code = getSmilesIdCode(Molecule, s.smiles);
+    if (!code) continue;
+    if (code === ident.idCode) {
+      const res: ResolvedStructureName = {
+        nameZh: hasChineseChars(s.nameZh) ? s.nameZh : translateIupacEnToZh(s.nameEn || s.nameZh),
+        nameEn: s.nameEn || fallbackSys.nameEn,
+        cas: s.cas || undefined,
+        source: 'kb-tier0',
+      };
+      resolvedCache.set(ident.idCode, res);
+      return res;
+    }
+    if (!l1StereoRelaxedMatch && code === ident.noStereoIdCode) {
+      l1StereoRelaxedMatch = s;
+    }
+  }
+  if (l1StereoRelaxedMatch) {
+    const s = l1StereoRelaxedMatch;
+    const res: ResolvedStructureName = {
+      nameZh: hasChineseChars(s.nameZh) ? s.nameZh : translateIupacEnToZh(s.nameEn || s.nameZh),
+      nameEn: s.nameEn || fallbackSys.nameEn,
+      cas: s.cas || undefined,
+      source: 'kb-tier0',
+    };
+    resolvedCache.set(ident.idCode, res);
+    return res;
+  }
+
+  // L2：桌面端 SQLite 557,000+ 扩展库按分子式候选检索 + OCL idCode 精确比对
+  try {
+    const rows = await searchKbSqlite(normFormula, undefined, 60, 'tier0_first');
+    for (const r of rows) {
+      if (!r.smiles || normalizeFormula(r.formula) !== normFormula) continue;
+      const code = getSmilesIdCode(Molecule, r.smiles);
+      if (code && (code === ident.idCode || code === ident.noStereoIdCode)) {
+        const nameEn = r.nameEn || fallbackSys.nameEn;
+        const nameZh = hasChineseChars(r.nameZh) ? r.nameZh : translateIupacEnToZh(nameEn);
+        const res: ResolvedStructureName = {
+          nameZh,
+          nameEn,
+          cas: r.cas || undefined,
+          source: 'kb-sqlite',
+        };
+        resolvedCache.set(ident.idCode, res);
+        return res;
+      }
+    }
+  } catch {
+    // 非桌面端或未挂载 SQLite 时平滑继续
+  }
+
+  // L3：联网 PubChem REST (IUPACName + Title + InChIKey)
+  if (allowOnline && ident.isomericSmiles && typeof fetch === 'function') {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;
+    try {
+      const resp = await fetch(
+        `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(
+          ident.isomericSmiles
+        )}/property/IUPACName,Title,InChIKey/JSON`,
+        ctrl ? { signal: ctrl.signal } : undefined
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          PropertyTable?: {
+            Properties?: Array<{ IUPACName?: string; Title?: string; InChIKey?: string }>;
+          };
+        };
+        const prop = data.PropertyTable?.Properties?.[0];
+        if (prop && (prop.IUPACName || prop.Title)) {
+          const nameEn = prop.IUPACName || prop.Title || fallbackSys.nameEn;
+          const nameZh = translateIupacEnToZh(nameEn);
+          const commonNameEn =
+            prop.Title && prop.Title.toLowerCase() !== nameEn.toLowerCase()
+              ? prop.Title
+              : undefined;
+          const res: ResolvedStructureName = {
+            nameZh,
+            nameEn,
+            commonNameEn,
+            inchikey: prop.InChIKey,
+            source: 'pubchem',
+          };
+          resolvedCache.set(ident.idCode, res);
+          return res;
+        }
+      }
+    } catch {
+      // 断网或超时平滑降级到 L4
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // L4：纯离线确定性 IUPAC + CCS 2017 中文规则兜底
+  const l4Res: ResolvedStructureName = {
+    nameZh: fallbackSys.nameZh,
+    nameEn: fallbackSys.nameEn,
+    source: 'iupac-rules',
+  };
+  resolvedCache.set(ident.idCode, l4Res);
+  return l4Res;
+}

@@ -216,7 +216,7 @@ export const ExportEnginesModal: React.FC = () => {
                           key={preset}
                           type="button"
                           onClick={() => setJournalPreset(preset)}
-                          className={`px-2 py-0.5 rounded uppercase text-[11px] font-mono border ${
+                          className={`px-2 py-0.5 rounded uppercase text-[calc(0.6875rem*var(--cb-text-scale))] font-mono border ${
                             journalPreset === preset
                               ? 'cb-pill-accent'
                               : 'cb-btn-secondary'
@@ -282,7 +282,7 @@ export const ExportEnginesModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setSopLang('en-si')}
-                        className={`px-2 py-0.5 rounded text-[11px] border ${
+                        className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
                           sopLang === 'en-si' ? 'cb-pill-accent' : 'cb-btn-secondary'
                         }`}
                       >
@@ -291,7 +291,7 @@ export const ExportEnginesModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setSopLang('zh-sop')}
-                        className={`px-2 py-0.5 rounded text-[11px] border ${
+                        className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
                           sopLang === 'zh-sop' ? 'cb-pill-accent' : 'cb-btn-secondary'
                         }`}
                       >
@@ -324,7 +324,7 @@ export const ExportEnginesModal: React.FC = () => {
                       </button>
                     </div>
                   </div>
-                  <pre className="p-2.5 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-200 whitespace-pre-wrap max-h-56 overflow-y-auto">
+                  <pre className="p-2.5 rounded bg-slate-900 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-slate-200 whitespace-pre-wrap max-h-56 overflow-y-auto">
                     {sopText}
                   </pre>
                 </div>
@@ -335,7 +335,7 @@ export const ExportEnginesModal: React.FC = () => {
                       <div className="font-semibold text-slate-200">
                         ELN 电子实验记录单（含液体体积 mL/μL、密度与 GHS 安全表）
                       </div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                         自动按化学计量质量与内置物质密度换算液体取用量，并汇总同锅禁忌与 GHS 安全提示。
                       </div>
                     </div>

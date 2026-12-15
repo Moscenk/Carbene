@@ -2418,6 +2418,7 @@ export function tryAutoRepairMildHallucination(
   repaired: boolean;
   repairedGraph: ChemGraph | null;
   repairSummary: string;
+  byproducts?: Array<{ spec: SmallByproductSpec; coeff: number }>;
   byproductsText: string;
   extraBondSumKj: number;
   extraGasMoles: number;
@@ -2480,6 +2481,7 @@ export function tryAutoRepairMildHallucination(
       repaired: true,
       repairedGraph: clone,
       repairSummary: `轻度质子化幻觉已自动修正（${edits.join('，')}）${recheck.byproductsText ? `并补全副产物 ${recheck.byproductsText}` : ''}`,
+      byproducts: recheck.byproducts,
       byproductsText: recheck.byproductsText,
       extraBondSumKj: recheck.extraBondSumKj,
       extraGasMoles: recheck.extraGasMoles,

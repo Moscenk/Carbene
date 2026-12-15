@@ -1,5 +1,15 @@
-import React, { useState } from 'react';
-import { ArrowRight, Calculator, ChevronDown, ChevronUp, FileSpreadsheet, GripVertical, Scale } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Calculator,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  FileSpreadsheet,
+  GripVertical,
+  Scale,
+} from 'lucide-react';
 import {
   generateElnMarkdown,
   generateElnPrintableHtml,
@@ -28,12 +38,32 @@ export const StoichBar: React.FC = () => {
   const [collapsed, setCollapsed] = useState(false);
   const [showElnMenu, setShowElnMenu] = useState(false);
   const [elnFeedback, setElnFeedback] = useState<string | null>(null);
+  const stepsScrollRef = useRef<HTMLDivElement>(null);
+  const elnMenuRef = useRef<HTMLDivElement>(null);
   const [dragEdgeIdx, setDragEdgeIdx] = useState<number | null>(null);
   const [dragEntry, setDragEntry] = useState<{
     edgeId: string;
     side: 'reactants' | 'products';
     index: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (!showElnMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (elnMenuRef.current && !elnMenuRef.current.contains(e.target as Node)) {
+        setShowElnMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowElnMenu(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showElnMenu]);
 
   if (doc.edges.length === 0) return null;
 
@@ -66,23 +96,43 @@ export const StoichBar: React.FC = () => {
             className="ml-auto flex items-center gap-1.5 flex-wrap font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
             title={greenMetrics.summaryNote}
           >
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+            <span className="cb-pill-success px-1.5 py-0.5 rounded font-semibold">
               绿色评级 {greenMetrics.grade}
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+            <span className="cb-pill-accent px-1.5 py-0.5 rounded">
               总收率 {greenMetrics.overallYieldPct}%
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
+            <span className="cb-pill-ai px-1.5 py-0.5 rounded">
               AE {greenMetrics.atomEconomyPct}%
             </span>
             <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
               RME {greenMetrics.rmePct}% · PMI {greenMetrics.pmi} · E={greenMetrics.eFactor}
             </span>
-            <div className="relative font-sans">
+            {!collapsed && doc.edges.length > 1 && (
+              <div className="inline-flex items-center gap-0.5 font-sans">
+                <button
+                  type="button"
+                  onClick={() => stepsScrollRef.current?.scrollBy({ left: -260, behavior: 'smooth' })}
+                  className="cb-btn-secondary p-0.5 rounded"
+                  title="向左滚动反应步骤"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepsScrollRef.current?.scrollBy({ left: 260, behavior: 'smooth' })}
+                  className="cb-btn-secondary p-0.5 rounded"
+                  title="向右滚动反应步骤"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+            <div className="relative font-sans" ref={elnMenuRef}>
               <button
                 type="button"
                 onClick={() => setShowElnMenu((v) => !v)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-semibold"
+                className="cb-pill-accent inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold"
                 title="一键导出带液体加样体积 (mL/μL)、GHS 危险卡与绿色指标的 ELN 实验记录单"
               >
                 <FileSpreadsheet className="w-3 h-3" />
@@ -91,7 +141,6 @@ export const StoichBar: React.FC = () => {
               </button>
               {showElnMenu && (
                 <div
-                  onMouseLeave={() => setShowElnMenu(false)}
                   className="absolute right-0 bottom-full mb-1 z-50 w-52 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
                 >
                   <button
@@ -145,7 +194,7 @@ export const StoichBar: React.FC = () => {
       </div>
 
       {!collapsed && (
-      <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
+      <div ref={stepsScrollRef} className="flex items-stretch gap-2 overflow-x-auto pb-1">
         {doc.edges.map((edge, idx) => {
           if (edge.reactants.length === 0 && edge.products.length === 0) return null;
 
@@ -263,9 +312,9 @@ export const StoichBar: React.FC = () => {
                         onClick={() =>
                           void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { is_limiting: true })
                         }
-                        className={`px-1 py-0.5 rounded text-[10px] border ${
+                        className={`px-1 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
                           r.is_limiting
-                            ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                            ? 'cb-pill-warn'
                             : 'bg-slate-900 text-slate-500 border-slate-700 hover:text-slate-300'
                         }`}
                         title="点击设为限量试剂"

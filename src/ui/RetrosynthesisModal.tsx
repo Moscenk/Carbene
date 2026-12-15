@@ -35,14 +35,14 @@ export const RetrosynthesisModal: React.FC = () => {
     <div key={node.id} className="pl-3 border-l border-slate-800 space-y-1">
       <div className="flex items-center gap-2 flex-wrap text-xs">
         <span className="font-semibold text-slate-200">{node.title}</span>
-        <span className="font-mono text-[10px] text-slate-400">{node.formula}</span>
+        <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">{node.formula}</span>
         {node.depth > 0 && node.availability.purchasable && (
-          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[10px]">
+          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
             可购 · ~${node.availability.priceUsdPerG}/g
           </span>
         )}
         {node.chosenStep && (
-          <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[10px]">
+          <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
             ⇐ {node.chosenStep.nameZh} ({node.chosenStep.estimatedYield}%)
           </span>
         )}
@@ -103,14 +103,14 @@ export const RetrosynthesisModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setMode('single')}
-              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'single' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'single' ? 'cb-btn-primary' : 'cb-btn-secondary'}`}
             >
               单步战略断键
             </button>
             <button
               type="button"
               onClick={() => setMode('multistep')}
-              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'multistep' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}
+              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'multistep' ? 'cb-btn-primary' : 'cb-btn-secondary'}`}
             >
               多步树搜索 (Beam · 可购砌块截止)
             </button>
@@ -143,16 +143,16 @@ export const RetrosynthesisModal: React.FC = () => {
                   <div key={mr.id} className="rounded-xl bg-slate-950/90 border border-slate-800 p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2">
-                        <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 font-mono text-[11px] font-semibold">
+                        <span className="cb-pill-ai px-1.5 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold">
                           路线 #{idx + 1} · {mr.totalSteps} 步
                         </span>
-                        <span className={`px-1.5 py-0.5 rounded font-mono text-[11px] ${mr.allLeavesPurchasable ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                        <span className={`px-1.5 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))] ${mr.allLeavesPurchasable ? 'cb-pill-success' : 'cb-pill-warn'}`}>
                           叶节点可购率 {mr.purchasableLeafRatio}%
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                        <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300">总收率 {mr.overallYieldPct}%</span>
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">均 AE {mr.avgAtomEconomyPct}%</span>
+                      <div className="flex items-center gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
+                        <span className="cb-pill-accent px-2 py-0.5 rounded">总收率 {mr.overallYieldPct}%</span>
+                        <span className="cb-pill-success px-2 py-0.5 rounded">均 AE {mr.avgAtomEconomyPct}%</span>
                         <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200">评分 {mr.routeScore}</span>
                       </div>
                     </div>
@@ -162,14 +162,14 @@ export const RetrosynthesisModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void handleApply(mr.root.chosenStep!, 'retro')}
-                          className="px-2.5 py-1 rounded bg-violet-500/20 hover:bg-violet-500/30 text-violet-300 border border-violet-500/40 text-xs"
+                          className="cb-pill-ai px-2.5 py-1 rounded text-xs font-medium"
                         >
                           铺开首步逆合成 (⇒)
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleApply(mr.root.chosenStep!, 'forward')}
-                          className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
+                          className="cb-btn-primary px-2.5 py-1 rounded font-semibold text-xs"
                         >
                           铺开正向合成路线 (→)
                         </button>
@@ -202,7 +202,7 @@ export const RetrosynthesisModal: React.FC = () => {
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[11px] font-semibold">
+                      <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold">
                         #{idx + 1} · {route.category}
                       </span>
                       <span className="text-sm font-semibold text-slate-100">{route.nameZh}</span>
@@ -210,7 +210,7 @@ export const RetrosynthesisModal: React.FC = () => {
                     </div>
                     <p className="text-xs text-slate-300 leading-relaxed">{route.rationale}</p>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[11px] font-mono shrink-0">
+                  <div className="flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono shrink-0">
                     <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                       AE {route.atomEconomyPct}%
                     </span>
@@ -241,7 +241,7 @@ export const RetrosynthesisModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void handleApply(route, 'retro')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-violet-500/20 hover:bg-violet-500/30 text-violet-300 border border-violet-500/40 text-xs font-medium"
+                      className="cb-pill-ai inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium"
                     >
                       <GitBranch className="w-3.5 h-3.5" />
                       铺开逆合成树 (⇒)
@@ -249,7 +249,7 @@ export const RetrosynthesisModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void handleApply(route, 'forward')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-medium"
+                      className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       生成正向路线

@@ -9,6 +9,7 @@ import {
 } from 'openchemlib';
 import { getDiastereotopicAtomIDs, getHoseCodesForAtom } from 'openchemlib-utils';
 import { computeCageLayoutCoords } from '../editor2d/cageLayoutTemplates';
+import { clean2DCoordinatesWithOcl, type Clean2DPayload } from '../editor2d/geometry';
 import { sanitizeGraphWithOclMolecule } from '../kernel/chemSanitizer';
 import type { ChemGraph } from '../kernel/types';
 
@@ -36,19 +37,21 @@ async function ensureResources(): Promise<void> {
   resourcesLoaded = true;
 }
 
-interface Clean2DPayload {
-  atoms: Array<{
-    id: number;
-    atomic_num: number;
-    formal_charge: number;
-    radical_electrons: number;
-  }>;
-  bonds: Array<{
-    from: number;
-    to: number;
-    order: number;
-  }>;
-}
+type WorkerRequest =
+  | { id: number; type: 'smiles-to-2d'; payload: string }
+  | { id: number; type: 'mol-to-3d'; payload: string }
+  | { id: number; type: 'clean-2d'; payload: Clean2DPayload }
+  | { id: number; type: 'graph-to-smiles'; payload: Clean2DPayload }
+  | { id: number; type: 'analyze-chem'; payload: AnalyzeChemPayload }
+  | { id: number; type: 'sanitize-stereo'; payload: { graph: ChemGraph; racemic?: boolean } }
+  | {
+      id: number;
+      type: 'batch-substructure-filter';
+      payload: {
+        querySmiles: string;
+        items: Array<{ index: number; molfile: string }>;
+      };
+    };
 
 interface AnalyzeChemPayload {
   atoms: Array<{
@@ -67,146 +70,8 @@ interface AnalyzeChemPayload {
   }>;
 }
 
-type WorkerRequest =
-  | { id: number; type: 'smiles-to-2d'; payload: string }
-  | { id: number; type: 'mol-to-3d'; payload: string }
-  | { id: number; type: 'clean-2d'; payload: Clean2DPayload }
-  | { id: number; type: 'graph-to-smiles'; payload: Clean2DPayload }
-  | { id: number; type: 'analyze-chem'; payload: AnalyzeChemPayload }
-  | { id: number; type: 'sanitize-stereo'; payload: { graph: ChemGraph; racemic?: boolean } }
-  | {
-      id: number;
-      type: 'batch-substructure-filter';
-      payload: {
-        querySmiles: string;
-        items: Array<{ index: number; molfile: string }>;
-      };
-    };
-
 function clean2DGraph(payload: Clean2DPayload): Record<number, [number, number]> {
-  const { atoms, bonds } = payload;
-  if (atoms.length === 0) return {};
-
-  const mol = new Molecule(atoms.length, bonds.length);
-  const idToOcl = new Map<number, number>();
-  for (const a of atoms) {
-    const idx = mol.addAtom(a.atomic_num);
-    if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
-    if (a.radical_electrons === 1) {
-      mol.setAtomRadical(idx, Molecule.cAtomRadicalStateD);
-    } else if (a.radical_electrons >= 2) {
-      mol.setAtomRadical(idx, Molecule.cAtomRadicalStateT);
-    }
-    mol.setAtomMapNo(idx, a.id, false);
-    idToOcl.set(a.id, idx);
-  }
-
-  for (const b of bonds) {
-    const i1 = idToOcl.get(b.from);
-    const i2 = idToOcl.get(b.to);
-    if (i1 !== undefined && i2 !== undefined) {
-      const bi = mol.addBond(i1, i2);
-      const bt =
-        b.order >= 3
-          ? Molecule.cBondTypeTriple
-          : b.order === 2
-            ? Molecule.cBondTypeDouble
-            : Molecule.cBondTypeSingle;
-      mol.setBondType(bi, bt);
-    }
-  }
-
-  mol.ensureHelperArrays(Molecule.cHelperParities);
-  mol.inventCoordinates();
-
-  const rawPos = new Map<number, [number, number]>();
-  const nSurv = mol.getAllAtoms();
-  for (let i = 0; i < nSurv; i++) {
-    const atomId = mol.getAtomMapNo(i);
-    if (atomId > 0) {
-      rawPos.set(atomId, [mol.getAtomX(i), mol.getAtomY(i)]);
-    }
-  }
-
-  let sumLen = 0;
-  let cntLen = 0;
-  for (const b of bonds) {
-    const p1 = rawPos.get(b.from);
-    const p2 = rawPos.get(b.to);
-    if (p1 && p2) {
-      const d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
-      if (d > 1e-4) {
-        sumLen += d;
-        cntLen++;
-      }
-    }
-  }
-  const TARGET_BOND_PX = 72;
-  const scale = cntLen > 0 ? TARGET_BOND_PX / (sumLen / cntLen) : TARGET_BOND_PX;
-
-  const pos = new Map<number, [number, number]>();
-  for (const [id, [x, y]] of rawPos.entries()) {
-    pos.set(id, [x * scale, y * scale]);
-  }
-
-  // 若命中经典三维笼状/桥环骨架（金刚烷/金刚烷胺/立方烷/降冰片烷/双环[2.2.2]辛烷/棱柱烷），直接套用教材级等轴测投影
-  const cageCoords = computeCageLayoutCoords(atoms, bonds, pos);
-  if (cageCoords) {
-    return cageCoords;
-  }
-
-  // 对 inventCoordinates 自动折叠掉的显式氢，按标准 72 px / 120° 补回父原子外侧
-  for (const a of atoms) {
-    if (pos.has(a.id)) continue;
-    const parentBond = bonds.find((b) => b.from === a.id || b.to === a.id);
-    if (!parentBond) {
-      pos.set(a.id, [0, 0]);
-      continue;
-    }
-    const parentId = parentBond.from === a.id ? parentBond.to : parentBond.from;
-    const pp = pos.get(parentId);
-    if (!pp) {
-      pos.set(a.id, [0, 0]);
-      continue;
-    }
-    const otherAngles: number[] = [];
-    for (const b of bonds) {
-      const nbr = b.from === parentId ? b.to : b.to === parentId ? b.from : null;
-      if (nbr !== null && nbr !== a.id && pos.has(nbr)) {
-        const np = pos.get(nbr)!;
-        otherAngles.push(Math.atan2(np[1] - pp[1], np[0] - pp[0]));
-      }
-    }
-    let bestAngle = -Math.PI / 6;
-    if (otherAngles.length === 1) {
-      bestAngle = otherAngles[0] + (2 * Math.PI) / 3;
-    } else if (otherAngles.length >= 2) {
-      const sx = otherAngles.reduce((s, ang) => s + Math.cos(ang), 0);
-      const sy = otherAngles.reduce((s, ang) => s + Math.sin(ang), 0);
-      bestAngle = Math.atan2(-sy, -sx);
-    }
-    pos.set(a.id, [
-      pp[0] + TARGET_BOND_PX * Math.cos(bestAngle),
-      pp[1] + TARGET_BOND_PX * Math.sin(bestAngle),
-    ]);
-  }
-
-  const pts = Array.from(pos.values());
-  const minX = Math.min(...pts.map((p) => p[0]));
-  const maxX = Math.max(...pts.map((p) => p[0]));
-  const minY = Math.min(...pts.map((p) => p[1]));
-  const maxY = Math.max(...pts.map((p) => p[1]));
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-
-  const out: Record<number, [number, number]> = {};
-  for (const [id, [x, y]] of pos.entries()) {
-    out[id] = [
-      Math.round((310 + x - cx) * 100) / 100,
-      Math.round((240 + y - cy) * 100) / 100,
-    ];
-  }
-  return out;
+  return clean2DCoordinatesWithOcl(Molecule, payload, computeCageLayoutCoords);
 }
 
 self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {

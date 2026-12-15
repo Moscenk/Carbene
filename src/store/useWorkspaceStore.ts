@@ -19,7 +19,11 @@ import {
   type SandboxReactionConditions,
   type Stage2VerificationReport,
 } from '../kernel/universalReactionSandbox';
-import type { CurvedArrowSuggestionLocal, SolventRecommendation } from '../kernel/propertyReactivityEngine';
+import {
+  autoCompleteSmallByproducts,
+  type CurvedArrowSuggestionLocal,
+  type SolventRecommendation,
+} from '../kernel/propertyReactivityEngine';
 import { runStage2ReactionVerification } from '../kernel/stage2Verification';
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
 import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
@@ -78,6 +82,10 @@ import type {
   SdfBatchRow,
 } from '../kernel/types';
 import { lookupStructureByName } from '../services/lookupService';
+import {
+  resolveStructureName,
+  resolveStructureNameSync,
+} from '../services/structureNamingService';
 import {
   applyScaleToDocument,
   applyThemeToDocument,
@@ -877,7 +885,10 @@ export interface WorkspaceState {
     stage2Report?: Stage2VerificationReport;
     isStage2Running?: boolean;
   } | null;
+  sandboxReportOpen: boolean;
+  setSandboxReportOpen: (open: boolean) => void;
   writeStage1ProductToCanvas: (productIndex: number) => Promise<void>;
+  writeAllStage1ProductsToCanvas: () => Promise<void>;
   clearLastSandboxReport: () => void;
   deduceSandboxReactionOnCanvas: (
     nodeIds: string[],
@@ -981,7 +992,18 @@ export interface WorkspaceState {
   exportReactionModelOnnx: () => Promise<void>;
   downloadInt8Model: (mirrorPrefix?: string) => Promise<void>;
   runOfflineReactionPrediction: (reactantSmiles: string, reagentSmiles: string) => Promise<void>;
-  materializePredictedProduct: (smiles: string, reagentsText: string, score: number, atomMismatchWarning?: string) => Promise<void>;
+  materializePredictedProduct: (
+    smiles: string,
+    reagentsText: string,
+    score: number,
+    atomMismatchWarning?: string,
+    opts?: {
+      reactantIds?: string[];
+      reactantCoeffs?: number[];
+      byproducts?: Array<{ formula: string; smiles: string; coeff: number }>;
+      stepLabel?: string;
+    }
+  ) => Promise<void>;
   setThemePreset: (themeId: string) => void;
   updateCustomColor: (key: keyof CustomThemeColors, hex: string) => void;
   /** 设置界面整体缩放倍率（含间距与图标） */
@@ -1053,6 +1075,40 @@ applyScaleToDocument(initialThemePersisted.uiScale ?? 1, initialThemePersisted.t
 let latest3DJobId = 0;
 let latestAnalysisJobId = 0;
 
+function scheduleNodeNameEnrichment(
+  nodeId: string,
+  expectedTitle: string,
+  graph: ChemGraph,
+  set: (fn: (s: WorkspaceState) => Partial<WorkspaceState>) => void
+): void {
+  if (graph.atoms.length === 0) return;
+  void resolveStructureName(graph, { allowOnline: true })
+    .then((resolved) => {
+      set((s) => ({
+        doc: {
+          ...s.doc,
+          nodes: s.doc.nodes.map((n) =>
+            n.id === nodeId
+              ? {
+                  ...n,
+                  title:
+                    n.title === expectedTitle &&
+                    resolved.nameZh &&
+                    resolved.nameEn !== 'inorganic species'
+                      ? resolved.nameZh
+                      : n.title,
+                  iupac_en: resolved.nameEn || n.iupac_en,
+                  common_name: resolved.commonNameZh || resolved.commonNameEn || n.common_name,
+                  inchikey: resolved.inchikey || n.inchikey,
+                }
+              : n
+          ),
+        },
+      }));
+    })
+    .catch(() => undefined);
+}
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   locale: 'zh',
   tabs: initialTabs,
@@ -1098,6 +1154,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showRetroModal: false,
   sandboxConditions: { ...DEFAULT_SANDBOX_CONDITIONS },
   lastSandboxReport: null,
+  sandboxReportOpen: true,
   orbitalOverlay3D: 'none',
   activeTrajectory: null,
   commandPaletteOpen: false,
@@ -1498,7 +1555,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       },
     })),
 
-  clearLastSandboxReport: () => set({ lastSandboxReport: null }),
+  setSandboxReportOpen: (open) => set({ sandboxReportOpen: open }),
+  clearLastSandboxReport: () => set({ lastSandboxReport: null, sandboxReportOpen: false }),
 
   deduceSandboxReactionOnCanvas: async (nodeIds, overrideConditions) => {
     const state = get();
@@ -1515,6 +1573,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const canFallbackStage2 = mergedCond.enableStage2Verify !== false && selectedNodes.length > 0;
       set({
         statusMessage: res.safetyWarning ? `⚠️ ${res.safetyWarning}` : res.summary,
+        sandboxReportOpen: true,
         lastSandboxReport: {
           title: res.title,
           summary: res.summary,
@@ -1590,20 +1649,46 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     const stamp = Date.now();
     const keyToId = new Map<string, string>();
-    const createdNodes: CanvasNode[] = res.newNodes.map((bp, idx) => {
-      const id = `sb-node-${stamp}-${idx}`;
-      keyToId.set(bp.tempKey, id);
-      return {
-        id,
-        title: bp.title,
-        x: 0,
-        y: 0,
-        kind: bp.kind,
-        spin_label: bp.spinLabel,
-        notes: bp.notes,
-        graph: { ...bp.graph, id },
-      };
-    });
+    const createdNodes: CanvasNode[] = await Promise.all(
+      res.newNodes.map(async (bp, idx) => {
+        const id = `sb-node-${stamp}-${idx}`;
+        keyToId.set(bp.tempKey, id);
+        const g = cloneGraph(bp.graph);
+        g.id = id;
+        if (g.atoms.length >= 2) {
+          try {
+            const cleaned = await clean2DGraphWorker(g);
+            g.atoms.forEach((a) => {
+              if (cleaned[a.id]) {
+                a.pos_2d = cleaned[a.id];
+                a.pos_3d = null;
+              }
+            });
+          } catch {
+            // 保留原始 2D 坐标
+          }
+        }
+        const sys = resolveStructureNameSync(g);
+        const isGeneric = /^(?:开环单酯酸产物|酰胺产物|酯产物|羧酸产物|亚胺产物|醇产物|马氏加成产物|N-烷基胺|推演产物|预测产物|预测碎片|副产物)\s*\(/.test(
+          bp.title
+        );
+        const initialTitle =
+          isGeneric && sys.nameEn !== 'inorganic species' && sys.nameEn !== 'Empty' && sys.nameZh
+            ? sys.nameZh
+            : bp.title;
+        return {
+          id,
+          title: initialTitle,
+          x: 0,
+          y: 0,
+          kind: bp.kind,
+          spin_label: bp.spinLabel,
+          notes: bp.notes,
+          iupac_en: sys.nameEn !== 'Empty' ? sys.nameEn : undefined,
+          graph: g,
+        };
+      })
+    );
 
     const resolveRef = (ref: string): string => {
       if (ref.startsWith('existing:')) return ref.slice('existing:'.length);
@@ -1664,6 +1749,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       redoStack: [],
       doc: recomputed,
       activeNodeId: lastCreatedId,
+      sandboxReportOpen: true,
       lastSandboxReport: {
         title: res.title,
         summary: res.summary,
@@ -1693,6 +1779,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         : `沙盒推演完成：${res.title}`,
     }));
     void get().refreshActive3D();
+
+    // 异步四级结构→命名丰富（L1 1万核心库 → L2 55万 SQLite → L3 PubChem InChIKey → L4 离线 IUPAC+CCS 中文）
+    for (const cn of createdNodes) {
+      if (cn.graph.atoms.length > 0 && !cn.kind?.includes('transition_state') && !cn.spin_label) {
+        scheduleNodeNameEnrichment(cn.id, cn.title, cn.graph, set);
+      }
+    }
 
     // 自动构建 3D 反应路径动画（从首个反应物到最终产物）
     if (createdEdges.length > 0) {
@@ -2503,11 +2596,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
       // 自动在无限画布右侧生长新产物节点 + 机理反应边！
       const prodNodeId = `node-${Date.now()}`;
+      const sysArrow = resolveStructureNameSync(productGraph);
+      const arrowTitle =
+        sysArrow.nameEn !== 'inorganic species' && sysArrow.nameEn !== 'Empty' && sysArrow.nameZh
+          ? sysArrow.nameZh
+          : `推演产物 (${res.summary.formula})`;
       const prodNode: CanvasNode = {
         id: prodNodeId,
-        title: `推演产物 (${res.summary.formula})`,
+        title: arrowTitle,
         x: srcNode.x + 360,
         y: srcNode.y + 30,
+        iupac_en: sysArrow.nameEn !== 'Empty' ? sysArrow.nameEn : undefined,
         graph: { ...productGraph, id: prodNodeId },
         notes: `由「${srcNode.title}」经 ${draftArrows.length} 根弯箭头推演生成（转移 ${res.total_electrons_moved}e，已自动 2D 规范重排）`,
       };
@@ -2558,6 +2657,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         statusMessage: `BE 矩阵推演完成（${elapsed} ms）：已在画布右侧自动生长产物节点「${prodNode.title}」（断键 ${res.bonds_broken}，成键 ${res.bonds_formed}）`,
       }));
       void get().refreshActive3D();
+      scheduleNodeNameEnrichment(prodNodeId, prodNode.title, productGraph, set);
     } catch (err: unknown) {
       set({
         mechanismError: err instanceof Error ? err.message : String(err),
@@ -3082,12 +3182,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  materializePredictedProduct: async (smiles, reagentsText, score, atomMismatchWarning) => {
-    const { doc, activeNodeId } = get();
-    const srcNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+  materializePredictedProduct: async (smiles, reagentsText, score, atomMismatchWarning, opts) => {
+    const { doc, activeNodeId, lastSandboxReport } = get();
+    const candidateIds =
+      opts?.reactantIds && opts.reactantIds.length > 0
+        ? opts.reactantIds
+        : (lastSandboxReport?.stage1ReactantIds ?? []);
+    const resolvedReactants = candidateIds
+      .map((id) => doc.nodes.find((n) => n.id === id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    const fallbackSrc = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+    const reactantNodes = resolvedReactants.length > 0 ? resolvedReactants : fallbackSrc ? [fallbackSrc] : [];
+    const anchorSrc = reactantNodes[0];
+
     try {
+      const stamp = Date.now();
       const mol2d = await smilesTo2DMolfileWorker(smiles);
-      const prodNodeId = `node-pred-${Date.now()}`;
+      const prodNodeId = `node-pred-${stamp}`;
       const [, parsedGraph] = await parseMolfileV2000(mol2d, prodNodeId);
       const analyzed = await analyzeGraph(parsedGraph, true);
       const productGraph = cloneGraph(analyzed.graph);
@@ -3103,66 +3214,261 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         // 保留 OCL 初始 2D
       }
 
+      // 若调用方未显式传入副产物且存在参与反应物，尝试自动补全原子配平的小分子副产物
+      let resolvedByproducts = opts?.byproducts ?? [];
+      if (!atomMismatchWarning && resolvedByproducts.length === 0 && reactantNodes.length > 0) {
+        const autoBal = autoCompleteSmallByproducts(
+          reactantNodes.map((n) => n.graph),
+          productGraph,
+          opts?.reactantCoeffs
+        );
+        if (autoBal.balanced && !autoBal.unreactedReactantDetected && autoBal.byproducts.length > 0) {
+          resolvedByproducts = autoBal.byproducts.map((b) => ({
+            formula: b.spec.formula,
+            smiles: b.spec.smiles,
+            coeff: b.coeff,
+          }));
+        }
+      }
+
+      const sysPred = resolveStructureNameSync(productGraph);
+      const predTitle =
+        !atomMismatchWarning &&
+        sysPred.nameEn !== 'inorganic species' &&
+        sysPred.nameEn !== 'Empty' &&
+        sysPred.nameZh
+          ? sysPred.nameZh
+          : atomMismatchWarning
+            ? `预测碎片 (${analyzed.summary.formula})`
+            : `预测产物 (${analyzed.summary.formula})`;
       const prodNode: CanvasNode = {
         id: prodNodeId,
-        title: atomMismatchWarning ? `预测碎片 (${analyzed.summary.formula})` : `预测产物 (${analyzed.summary.formula})`,
-        x: (srcNode?.x ?? 60) + 430,
-        y: (srcNode?.y ?? 100) + 20,
+        title: predTitle,
+        x: (anchorSrc?.x ?? 60) + 430,
+        y: (anchorSrc?.y ?? 100) + 20,
+        iupac_en: sysPred.nameEn !== 'Empty' ? sysPred.nameEn : undefined,
         graph: { ...productGraph, id: prodNodeId },
         notes: atomMismatchWarning
           ? `ReactionT5v2-forward 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${smiles}）· ⚠ 原子不守恒参考碎片（${atomMismatchWarning}），仅供结构提示、非真实产物`
-          : `ReactionT5v2-forward 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${smiles}）`,
+          : `ReactionT5v2-forward 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${smiles}）${resolvedByproducts.length > 0 ? `\n自动配平副产物：${resolvedByproducts.map((b) => `${b.coeff > 1 ? `${b.coeff} ` : ''}${b.formula}`).join(' + ')}` : ''}`,
       };
+
+      const byproductEntries: Array<{ node: CanvasNode; coeff: number; formula: string }> = [];
+      for (let bIdx = 0; bIdx < resolvedByproducts.length; bIdx++) {
+        const bp = resolvedByproducts[bIdx];
+        try {
+          const bpMol = await smilesTo2DMolfileWorker(bp.smiles);
+          const bpNodeId = `node-pred-bp-${stamp}-${bIdx}`;
+          const [, bpParsed] = await parseMolfileV2000(bpMol, bpNodeId);
+          const bpAnalyzed = await analyzeGraph(bpParsed, true);
+          const bpGraph = cloneGraph(bpAnalyzed.graph);
+          try {
+            const bpClean = await clean2DGraphWorker(bpGraph);
+            bpGraph.atoms.forEach((a) => {
+              if (bpClean[a.id]) {
+                a.pos_2d = bpClean[a.id];
+                a.pos_3d = null;
+              }
+            });
+          } catch {
+            // 保留 OCL 初始 2D
+          }
+          byproductEntries.push({
+            coeff: bp.coeff,
+            formula: bp.formula,
+            node: {
+              id: bpNodeId,
+              title: `副产物 (${bp.formula})`,
+              x: (anchorSrc?.x ?? 60) + 430,
+              y: (anchorSrc?.y ?? 100) + 200 + bIdx * 180,
+              graph: { ...bpGraph, id: bpNodeId },
+              notes: `二阶段自动配平副产物（SMILES: ${bp.smiles}，化学计量系数 ${bp.coeff}）`,
+            },
+          });
+        } catch {
+          // 跳过个别无法解析的副产物节点，不阻断主产物写入
+        }
+      }
+
+      const allNewNodes: CanvasNode[] = [prodNode, ...byproductEntries.map((b) => b.node)];
+      const productStoichEntries = [
+        {
+          node_id: prodNodeId,
+          coeff: 1,
+          equiv: 1,
+          mass_g: null,
+          moles_mmol: 0,
+          is_limiting: false,
+        },
+        ...byproductEntries.map((b) => ({
+          node_id: b.node.id,
+          coeff: b.coeff,
+          equiv: 1,
+          mass_g: null,
+          moles_mmol: 0,
+          is_limiting: false,
+        })),
+      ];
 
       const nextDoc: CanvasDocument = {
         ...doc,
-        nodes: [...doc.nodes, prodNode],
-        edges: srcNode
-          ? [
-              ...doc.edges,
-              {
-                id: `edge-pred-${Date.now()}`,
-                reactants: [
-                  {
-                    node_id: srcNode.id,
-                    coeff: 1,
-                    equiv: 1,
-                    mass_g: 5.0,
-                    moles_mmol: 0,
-                    is_limiting: true,
-                  },
-                ],
-                products: [
-                  {
-                    node_id: prodNodeId,
-                    coeff: 1,
-                    equiv: 1,
-                    mass_g: null,
-                    moles_mmol: 0,
-                    is_limiting: false,
-                  },
-                ],
-                yield_percent: Math.round(Math.max(10, Math.min(99, score * 100))),
-                reagents_text: reagentsText,
-                mechanism_arrows: [],
-              },
-            ]
-          : doc.edges,
+        nodes: [...doc.nodes, ...allNewNodes],
+        edges:
+          reactantNodes.length > 0
+            ? [
+                ...doc.edges,
+                {
+                  id: `edge-pred-${stamp}`,
+                  reactants: reactantNodes.map((rn, rIdx) => {
+                    const isExcess = rn.stoich_mode === 'excess';
+                    return {
+                      node_id: rn.id,
+                      coeff: opts?.reactantCoeffs?.[rIdx] ?? 1,
+                      equiv: isExcess ? 2 : 1,
+                      mass_g: rIdx === 0 && !isExcess ? 5.0 : null,
+                      moles_mmol: 0,
+                      is_limiting: rIdx === 0 && !isExcess,
+                    };
+                  }),
+                  products: productStoichEntries,
+                  yield_percent: Math.round(Math.max(10, Math.min(99, score * 100))),
+                  reagents_text: reagentsText,
+                  step_label: opts?.stepLabel || reagentsText,
+                  arrow_kind: 'forward',
+                  mechanism_arrows: [],
+                },
+              ]
+            : doc.edges,
       };
+      nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
       const recomputed = await recomputeCanvasDag(nextDoc);
+      const bpSummary =
+        byproductEntries.length > 0
+          ? `（并补齐副产物 ${byproductEntries.map((b) => (b.coeff > 1 ? `${b.coeff} ` : '') + b.formula).join(' + ')}）`
+          : '';
       set((s) => ({
         undoStack: [...s.undoStack.slice(-29), s.doc],
         redoStack: [],
         doc: recomputed,
         activeNodeId: prodNodeId,
         editingNodeId: null,
-        statusMessage: `已生成预测产物节点「${prodNode.title}」（已自动规范 2D 并启动真实 3D 构象计算）`,
+        statusMessage: `已生成预测产物节点「${prodNode.title}」${bpSummary}（已自动连接全部反应物与规范排版）`,
       }));
       void get().refreshActive3D();
+      if (!atomMismatchWarning && productGraph.atoms.length > 0) {
+        scheduleNodeNameEnrichment(prodNodeId, prodNode.title, productGraph, set);
+      }
+      for (const bpEntry of byproductEntries) {
+        scheduleNodeNameEnrichment(bpEntry.node.id, bpEntry.node.title, bpEntry.node.graph, set);
+      }
     } catch (e) {
       set({
         statusMessage: `预测 SMILES 解析失败：${e instanceof Error ? e.message : String(e)}`,
       });
+    }
+  },
+
+  writeAllStage1ProductsToCanvas: async () => {
+    const { doc, activeNodeId, lastSandboxReport } = get();
+    const items = lastSandboxReport?.stage1Products ?? [];
+    if (items.length === 0) return;
+
+    const stamp = Date.now();
+    const validReactantIds = (lastSandboxReport?.stage1ReactantIds ?? []).filter((id) =>
+      doc.nodes.some((n) => n.id === id)
+    );
+    const fallbackSrc = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+    const reactantIds = validReactantIds.length > 0 ? validReactantIds : fallbackSrc ? [fallbackSrc.id] : [];
+
+    const createdNodes: CanvasNode[] = [];
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = items[idx];
+      const prodNodeId = `sb-s1-${stamp}-${idx}`;
+      const productGraph = cloneGraph(item.graph);
+      productGraph.id = prodNodeId;
+      try {
+        const cleaned = await clean2DGraphWorker(productGraph);
+        productGraph.atoms.forEach((a) => {
+          if (cleaned[a.id]) {
+            a.pos_2d = cleaned[a.id];
+            a.pos_3d = null;
+          }
+        });
+      } catch {
+        // 保留原有 2D 坐标
+      }
+      const sysItem = resolveStructureNameSync(productGraph);
+      createdNodes.push({
+        id: prodNodeId,
+        title:
+          item.title && !/^(?:推荐产物|预测产物)/.test(item.title)
+            ? item.title
+            : sysItem.nameZh || item.title,
+        x: (fallbackSrc?.x ?? 60) + 430,
+        y: (fallbackSrc?.y ?? 100) + 20 + idx * 180,
+        iupac_en: sysItem.nameEn !== 'Empty' ? sysItem.nameEn : undefined,
+        graph: productGraph,
+        notes: item.notes,
+      });
+    }
+
+    const nextEdges: ReactionEdge[] =
+      reactantIds.length > 0
+        ? [
+            ...doc.edges,
+            {
+              id: `edge-s1-all-${stamp}`,
+              reactants: reactantIds.map((nid, idx) => ({
+                node_id: nid,
+                coeff: 1,
+                equiv: 1,
+                mass_g: idx === 0 ? 5.0 : null,
+                moles_mmol: 0,
+                is_limiting: idx === 0,
+              })),
+              products: createdNodes.map((n) => ({
+                node_id: n.id,
+                coeff: 1,
+                equiv: 1,
+                mass_g: null,
+                moles_mmol: 0,
+                is_limiting: false,
+              })),
+              yield_percent: 85,
+              reagents_text: lastSandboxReport?.stage1ReagentsText || lastSandboxReport?.title || '一阶段推演',
+              step_label: lastSandboxReport?.stage1StepLabel || lastSandboxReport?.title || '一阶段推演',
+              arrow_kind: 'forward',
+              mechanism_arrows: [],
+            },
+          ]
+        : doc.edges;
+
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      nodes: [...doc.nodes, ...createdNodes],
+      edges: nextEdges,
+    };
+    nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      activeNodeId: createdNodes[0].id,
+      editingNodeId: null,
+      lastSandboxReport: s.lastSandboxReport?.stage1Products
+        ? {
+            ...s.lastSandboxReport,
+            stage1Products: s.lastSandboxReport.stage1Products.map((p, idx) => ({
+              ...p,
+              writtenNodeId: createdNodes[idx]?.id ?? p.writtenNodeId,
+            })),
+          }
+        : s.lastSandboxReport,
+      statusMessage: `已写入一阶段全套产物（${createdNodes.map((n) => n.title).join(' + ')}）`,
+    }));
+    for (const cn of createdNodes) {
+      scheduleNodeNameEnrichment(cn.id, cn.title, cn.graph, set);
     }
   },
 
@@ -3193,11 +3499,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const fallbackSrc = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
     const reactantIds = validReactantIds.length > 0 ? validReactantIds : fallbackSrc ? [fallbackSrc.id] : [];
 
+    const sysS1 = resolveStructureNameSync(productGraph);
     const prodNode: CanvasNode = {
       id: prodNodeId,
-      title: item.title,
+      title:
+        item.title && !/^(?:推荐产物|预测产物)/.test(item.title)
+          ? item.title
+          : sysS1.nameZh || item.title,
       x: (fallbackSrc?.x ?? 60) + 430,
       y: (fallbackSrc?.y ?? 100) + 20,
+      iupac_en: sysS1.nameEn !== 'Empty' ? sysS1.nameEn : undefined,
       graph: productGraph,
       notes: item.notes,
     };
@@ -3256,9 +3567,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ),
           }
         : s.lastSandboxReport,
-      statusMessage: `已写入一阶段产物「${item.title}」`,
+      statusMessage: `已写入一阶段产物「${prodNode.title}」`,
     }));
     void get().refreshActive3D();
+    scheduleNodeNameEnrichment(prodNodeId, prodNode.title, productGraph, set);
   },
   setThemePreset: (themeId) => {
     const preset = THEME_PRESETS.find((t) => t.id === themeId);

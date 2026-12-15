@@ -3590,6 +3590,332 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #56：Stage2 副产物保留 + 多反应物全连线/副产物节点写入 + 左侧推演框折叠重开
+  try {
+    const oclSmilesToGraph56 = async (smi: string, id: string) => {
+      try {
+        const mol = Molecule.fromSmiles(smi);
+        const molfile = mol.toMolfile();
+        const [, graph] = await parseMolfileV2000(molfile, id);
+        if (!graph || graph.atoms.length === 0) return null;
+        return analyzeGraphLocal(graph, true).graph;
+      } catch {
+        return null;
+      }
+    };
+    const oclGraphToSmiles56 = async (g: ReturnType<typeof cloneGraph>) => {
+      const f = computeSummary(g).formula;
+      if (f === 'C6H6') return 'c1ccccc1';
+      if (f === 'Cl2') return 'ClCl';
+      if (f === 'C6H5Cl') return 'Clc1ccccc1';
+      return f;
+    };
+
+    const bzGraph = await oclSmilesToGraph56('c1ccccc1', 'reg56-bz');
+    const cl2Graph = await oclSmilesToGraph56('ClCl', 'reg56-cl2');
+    const phClGraph = await oclSmilesToGraph56('Clc1ccccc1', 'reg56-phcl');
+    if (!bzGraph || !cl2Graph || !phClGraph) {
+      throw new Error('Failed to parse test #56 SMILES fixtures via OpenChemLib');
+    }
+
+    const bzNode = { id: 'reg56-bz', title: '苯', x: 0, y: 0, notes: '', graph: bzGraph };
+    const cl2Node = { id: 'reg56-cl2', title: '氯气', x: 260, y: 0, notes: '', graph: cl2Graph };
+
+    const stage2ByprodReport = await runStage2ReactionVerification(
+      [bzNode, cl2Node],
+      [],
+      { equiv: 1, solvent: 'neat', tempK: 298, enableStage2Verify: true },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        enableXtbThermo: false,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        reactionModelReady: true,
+        xtbAvailable: false,
+        graphToSmilesFn: oclGraphToSmiles56,
+        smilesToGraphFn: oclSmilesToGraph56,
+        predictFn: async () => ({
+          elapsedMs: 10,
+          candidates: [{ smiles: 'Clc1ccccc1', score: 0.91 }],
+        }),
+      }
+    );
+
+    const cand = stage2ByprodReport.aiCandidates?.[0];
+    if (!cand || !cand.byproducts?.some((bp) => bp.formula === 'HCl' && bp.coeff === 1)) {
+      throw new Error(`Expected Stage2 aiCandidates[0].byproducts to include 1x HCl, got: ${JSON.stringify(cand)}`);
+    }
+
+    const { useWorkspaceStore } = await import('../src/store/useWorkspaceStore');
+    const store = useWorkspaceStore.getState();
+
+    useWorkspaceStore.setState({
+      doc: {
+        ...store.doc,
+        nodes: [bzNode, cl2Node],
+        edges: [],
+      },
+      activeNodeId: bzNode.id,
+      lastSandboxReport: {
+        title: '测试推演报告',
+        subtitle: 'Stage 2',
+        stage1ReactantIds: [bzNode.id, cl2Node.id],
+        warnings: [],
+        createdEdgeIds: [],
+        createdNodeIds: [],
+        notes: [],
+        stage2: stage2ByprodReport,
+      },
+      sandboxReportOpen: true,
+    });
+
+    useWorkspaceStore.getState().setSandboxReportOpen(false);
+    const collapsedState = useWorkspaceStore.getState();
+    if (collapsedState.sandboxReportOpen !== false || collapsedState.lastSandboxReport === null) {
+      throw new Error('Closing sandbox report should collapse UI while preserving lastSandboxReport');
+    }
+
+    useWorkspaceStore.getState().setSandboxReportOpen(true);
+    const reopenedState = useWorkspaceStore.getState();
+    if (reopenedState.sandboxReportOpen !== true || reopenedState.lastSandboxReport === null) {
+      throw new Error('Reopening sandbox report failed');
+    }
+
+    await useWorkspaceStore.getState().materializePredictedProduct(
+      'Clc1ccccc1',
+      'ReactionT5 预测',
+      cand.score,
+      undefined,
+      {
+        reactantIds: [bzNode.id, cl2Node.id],
+        byproducts: cand.byproducts,
+      }
+    );
+
+    const afterMat = useWorkspaceStore.getState();
+    if (afterMat.doc.edges.length !== 1) {
+      throw new Error(`Expected 1 created edge, got ${afterMat.doc.edges.length}`);
+    }
+    const createdEdge = afterMat.doc.edges[0];
+    const reactantSet = new Set(createdEdge.reactants.map((r) => r.node_id));
+    if (!reactantSet.has(bzNode.id) || !reactantSet.has(cl2Node.id)) {
+      throw new Error(`Expected edge reactants to include both reactants, got: ${JSON.stringify(createdEdge.reactants)}`);
+    }
+    if (createdEdge.products.length !== 2) {
+      throw new Error(`Expected 2 products on edge (PhCl + HCl byproduct), got ${createdEdge.products.length}`);
+    }
+    const prodNodes = createdEdge.products
+      .map((p) => afterMat.doc.nodes.find((n) => n.id === p.node_id))
+      .filter((n): n is NonNullable<typeof n> => Boolean(n));
+    const hasHcl = prodNodes.some((n) => {
+      const f = computeSummary(n.graph).formula;
+      return f === 'ClH' || f === 'HCl';
+    });
+    if (!hasHcl) {
+      throw new Error(
+        `Expected HCl byproduct node on canvas, got ${prodNodes.map((n) => computeSummary(n.graph).formula).join(', ')}`
+      );
+    }
+
+    useWorkspaceStore.getState().clearLastSandboxReport();
+    const clearedState = useWorkspaceStore.getState();
+    if (clearedState.lastSandboxReport !== null || clearedState.sandboxReportOpen !== false) {
+      throw new Error('clearLastSandboxReport should clear both report and open flag');
+    }
+
+    results.push({
+      name: '回归测试 #56：Stage2 副产物保留 + 多反应物全连线/副产物节点写入 + 左侧推演框折叠重开',
+      ok: true,
+      detail: `byproducts=HCl | edgeReactants=${createdEdge.reactants.length} | edgeProducts=${createdEdge.products.length} | reopen=ok`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #56：Stage2 副产物保留 + 多反应物全连线/副产物节点写入 + 左侧推演框折叠重开',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #57：酯基 2D sp² 外角平分线 + 错位台阶斜接裁剪 + 孤对电子动态避让 + (2Z) 保留 + L1–L4 四级命名与 CCS 2017 中文转译
+  try {
+    const {
+      computeAtomLabelLayout,
+      computeCenteredDoubleBondLines,
+      computeLonePairDots,
+    } = await import('../src/editor2d/geometry');
+    const { translateIupacEnToZh } = await import('../src/kernel/iupacEngine');
+    const { resolveStructureName } = await import('../src/services/structureNamingService');
+    const { clean2DGraphWorker } = await import('../src/services/oclWorkerClient');
+
+    const parseSmiles57 = async (smi: string, id: string) => {
+      const mol = Molecule.fromSmiles(smi);
+      mol.inventCoordinates();
+      const molfile = mol.toMolfile();
+      const [, g] = await parseMolfileV2000(molfile, id);
+      if (!g || g.atoms.length === 0) throw new Error(`Parse failed for ${smi}`);
+      return analyzeGraphLocal(g, true).graph;
+    };
+
+    const maGraph57 = await parseSmiles57('O=C1OC(=O)C=C1', 'reg57-ma');
+    const glyGraph57 = await parseSmiles57('OCC(O)CO', 'reg57-gly');
+    const aspirinGraph57 = await parseSmiles57('CC(=O)Oc1ccccc1C(=O)O', 'reg57-asp');
+
+    const maNode57 = { id: 'reg57-ma', title: '马来酸酐', x: 0, y: 0, notes: '', graph: maGraph57 };
+    const glyNode57 = { id: 'reg57-gly', title: '丙三醇', x: 220, y: 0, notes: '', graph: glyGraph57 };
+    const roRes = deduceUniverseSandboxReaction([maNode57, glyNode57]);
+    if (!roRes.matched || roRes.newNodes.length !== 1) {
+      throw new Error(`Expected maleic anhydride ring-opening match, got ${roRes.title}`);
+    }
+    const prodGraph57 = cloneGraph(roRes.newNodes[0].graph);
+    const cleanedCoords57 = await clean2DGraphWorker(prodGraph57);
+    prodGraph57.atoms.forEach((a) => {
+      if (cleanedCoords57[a.id]) {
+        a.pos_2d = cleanedCoords57[a.id];
+      }
+    });
+
+    // 验证两个 sp² 羰基碳全部接近 120° (115°–125°)，且酯醚氧 -O- 键角同样为 115°–125°
+    const atomMap57 = new Map(prodGraph57.atoms.map((a) => [a.id, a]));
+    const adj57 = new Map<number, Array<{ to: number; order: number }>>();
+    for (const a of prodGraph57.atoms) adj57.set(a.id, []);
+    for (const b of prodGraph57.bonds) {
+      adj57.get(b.from)?.push({ to: b.to, order: b.order });
+      adj57.get(b.to)?.push({ to: b.from, order: b.order });
+    }
+    const measureAngles = (cid: number): number[] => {
+      const c = atomMap57.get(cid)!;
+      const nbs = adj57.get(cid) ?? [];
+      const vecs = nbs.map((n) => {
+        const p = atomMap57.get(n.to)!.pos_2d;
+        return Math.atan2(p[1] - c.pos_2d[1], p[0] - c.pos_2d[0]);
+      });
+      const out: number[] = [];
+      for (let i = 0; i < vecs.length; i++) {
+        for (let j = i + 1; j < vecs.length; j++) {
+          let d = (Math.abs(vecs[i] - vecs[j]) * 180) / Math.PI;
+          if (d > 180) d = 360 - d;
+          out.push(d);
+        }
+      }
+      return out;
+    };
+
+    let carbonylChecked = 0;
+    let esterOChecked = 0;
+    for (const a of prodGraph57.atoms) {
+      const nbs = adj57.get(a.id) ?? [];
+      if (a.atomic_num === 6 && nbs.length === 3 && nbs.some((n) => n.order === 2 && atomMap57.get(n.to)?.atomic_num === 8)) {
+        const angles = measureAngles(a.id);
+        carbonylChecked++;
+        for (const ang of angles) {
+          if (ang < 115 || ang > 125) {
+            throw new Error(`Carbonyl atom #${a.id} has distorted bond angle ${ang.toFixed(1)}° (expected 115°-125°)`);
+          }
+        }
+      }
+      if (a.atomic_num === 8 && nbs.length === 2) {
+        const angles = measureAngles(a.id);
+        esterOChecked++;
+        if (angles[0] < 115 || angles[0] > 125) {
+          throw new Error(`Divalent -O- #${a.id} has distorted angle ${angles[0].toFixed(1)}° (expected 115°-125°)`);
+        }
+      }
+    }
+    if (carbonylChecked < 2 || esterOChecked < 1) {
+      throw new Error(`Expected >=2 carbonyls and >=1 divalent oxygen, got ${carbonylChecked}, ${esterOChecked}`);
+    }
+
+    // 验证 clean2DGraphWorker 后仍保持 C=C 为 (2Z) 顺式构型
+    const iupacEn57 = generateOfflineIupacName(prodGraph57);
+    if (iupacEn57 !== '(2Z)-4-(2,3-dihydroxypropoxy)-4-oxobut-2-enoic acid') {
+      throw new Error(`Unexpected IUPAC English name: ${iupacEn57}`);
+    }
+    const iupacZh57 = translateIupacEnToZh(iupacEn57);
+    if (iupacZh57 !== '(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸') {
+      throw new Error(`Unexpected Chinese IUPAC translation: ${iupacZh57}`);
+    }
+    if (
+      translateIupacEnToZh('ethyl ethanoate') !== '乙酸乙酯' ||
+      translateIupacEnToZh('methyl benzoate') !== '苯甲酸甲酯' ||
+      translateIupacEnToZh('1-bromobutane') !== '1-溴丁烷'
+    ) {
+      throw new Error('Failed ester/halide CCS 2017 Chinese translation checks');
+    }
+
+    // 验证故意 60° 歪斜羰基经 computeCenteredDoubleBondLines 斜接裁剪（消除台阶悬空）
+    const skewGraph = analyzeGraphLocal({
+      id: 'skew-co',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [100, 100], pos_3d: null },
+        { id: 2, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [150, 100 - 50 * Math.sqrt(3)], pos_3d: null }, // -60° (from x+)
+        { id: 3, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, pos_2d: [150, 100], pos_3d: null }, // 0° -> 夹角 60°
+        { id: 4, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 1, pos_2d: [50, 100], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 2, stereo: 'None' },
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
+        { id: 3, from: 1, to: 4, order: 1, stereo: 'None' },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }, true).graph;
+    const dblBond57 = skewGraph.bonds[0];
+    const lA = computeAtomLabelLayout(skewGraph.atoms[0], [skewGraph.atoms[1].pos_2d, skewGraph.atoms[2].pos_2d, skewGraph.atoms[3].pos_2d], [2, 1, 1]);
+    const lB = computeAtomLabelLayout(skewGraph.atoms[1], [skewGraph.atoms[0].pos_2d], [2]);
+    const mitered = computeCenteredDoubleBondLines(skewGraph, dblBond57, 100, 100, 140, 100 - 40 * Math.sqrt(3), lA, lB, 3.0);
+    if (!(mitered.line2[0] > 100.5 || mitered.line1[0] > 100.5)) {
+      throw new Error(`Expected mitered acute-side C=O start point > 100.5, got ${JSON.stringify(mitered)}`);
+    }
+
+    // 验证 120° 和极扁平 155° 二价氧原子 -O- 的孤对电子点距离两侧共价键 >= 6.5 px（零压线）
+    const checkLpClearance = (angleDeg: number) => {
+      const half = (angleDeg * Math.PI) / 360;
+      const ox = 200;
+      const oy = 200;
+      const nb1: [number, number] = [ox - 64 * Math.sin(half), oy + 64 * Math.cos(half)];
+      const nb2: [number, number] = [ox + 64 * Math.sin(half), oy + 64 * Math.cos(half)];
+      const oAtom = { id: 10, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [ox, oy] as [number, number], pos_3d: null };
+      const dots = computeLonePairDots(oAtom, [nb1, nb2], 18, 'none');
+      if (dots.length !== 4) throw new Error(`Expected 4 LP dots on divalent O, got ${dots.length}`);
+      for (const [px, py] of dots) {
+        for (const [bx, by] of [nb1, nb2]) {
+          const vx = bx - ox;
+          const vy = by - oy;
+          const t = Math.max(0, Math.min(1, ((px - ox) * vx + (py - oy) * vy) / (vx * vx + vy * vy)));
+          const dist = Math.hypot(px - (ox + t * vx), py - (oy + t * vy));
+          if (dist < 6.5) {
+            throw new Error(`Lone pair dot collided with ${angleDeg}° -O- bond (dist=${dist.toFixed(2)} px < 6.5)`);
+          }
+        }
+      }
+    };
+    checkLpClearance(120);
+    checkLpClearance(155);
+
+    // 验证四级命名链：阿司匹林命中 L1 核心库，马来酸甘油单酯离线精确命中 L4 系统命名
+    const aspNamed = await resolveStructureName(aspirinGraph57, { allowOnline: false });
+    if (aspNamed.source !== 'kb-tier0' || !aspNamed.nameZh.includes('阿司匹林')) {
+      throw new Error(`Expected aspirin L1 kb-tier0 hit, got ${JSON.stringify(aspNamed)}`);
+    }
+    const monoNamed = await resolveStructureName(prodGraph57, { allowOnline: false });
+    if (monoNamed.nameZh !== '(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸' || monoNamed.nameEn !== '(2Z)-4-(2,3-dihydroxypropoxy)-4-oxobut-2-enoic acid') {
+      throw new Error(`Expected systematic monomaleate names, got ${JSON.stringify(monoNamed)}`);
+    }
+
+    results.push({
+      name: '回归测试 #57：酯基 2D sp² 外角平分 + 斜接裁剪 + 孤对电子零压线 + (2Z) 保留 + L1–L4 与中文转译',
+      ok: true,
+      detail: `sp²×${carbonylChecked} O×${esterOChecked} (115-125°) | LP>=6.5px | ${monoNamed.nameZh} | L1=${aspNamed.nameZh}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #57：酯基 2D sp² 外角平分 + 斜接裁剪 + 孤对电子零压线 + (2Z) 保留 + L1–L4 与中文转译',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

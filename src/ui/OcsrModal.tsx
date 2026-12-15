@@ -119,7 +119,7 @@ export const OcsrModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <Camera className="w-4 h-4 text-sky-400" />
             <span className="font-semibold text-sm text-slate-100">图片识别转结构式 (OCSR)</span>
-            <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[11px]">
+            <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
               视觉 AI + OpenChemLib 确定性校验
             </span>
           </div>
@@ -166,12 +166,12 @@ export const OcsrModal: React.FC = () => {
                 <div className="space-y-2 text-slate-400">
                   <Upload className="w-7 h-7 mx-auto text-sky-400" />
                   <div className="text-slate-200 font-medium">点击上传、拖入图片或直接 Ctrl+V 粘贴截图</div>
-                  <div className="text-[11px]">支持论文截图、教材结构式、手绘清晰拍照（PNG / JPG / WebP）</div>
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))]">支持论文截图、教材结构式、手绘清晰拍照（PNG / JPG / WebP）</div>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <div className="flex items-center justify-between text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
               <span className="truncate">{fileName || '未选择图片'}</span>
               <span className="font-mono text-sky-300 shrink-0">
                 模型：{aiConfig?.model || '未配置'}
@@ -182,7 +182,7 @@ export const OcsrModal: React.FC = () => {
               type="button"
               disabled={!imageUrl || busy}
               onClick={() => void handleRecognize()}
-              className="w-full py-2 rounded-md bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-semibold inline-flex items-center justify-center gap-1.5"
+              className="cb-btn-primary w-full py-2 rounded-md disabled:opacity-40 font-semibold inline-flex items-center justify-center gap-1.5"
             >
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               {busy ? '正在识别并经 OpenChemLib 校验…' : '开始识别转换为 2D 结构'}
@@ -221,26 +221,26 @@ export const OcsrModal: React.FC = () => {
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     {result.nameZh}
                   </span>
-                  <span className="font-mono text-[11px] text-slate-300">
+                  <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
                     {result.annotation.formula} · MW {result.annotation.molWeight.toFixed(2)}
                   </span>
                 </div>
-                <div className="text-[11px] font-mono text-sky-300">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-sky-300">
                   精确质量：{result.annotation.exactMass.toFixed(4)} · 简式：{result.annotation.condensedFormula}
                 </div>
                 <input
                   value={editableSmiles}
                   onChange={(e) => setEditableSmiles(e.target.value)}
-                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[11px] text-slate-100"
+                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
                   title="可在插入画布前手动微调 SMILES"
                 />
                 {result.notes && (
-                  <div className="text-[11px] text-slate-400">{result.notes}</div>
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">{result.notes}</div>
                 )}
                 <button
                   type="button"
                   onClick={() => void handleInsert()}
-                  className="w-full py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold inline-flex items-center justify-center gap-1.5"
+                  className="cb-btn-primary w-full py-1.5 rounded-md font-semibold inline-flex items-center justify-center gap-1.5"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   确认并插入画布

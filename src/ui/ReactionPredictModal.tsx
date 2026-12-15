@@ -137,8 +137,8 @@ export const ReactionPredictModal: React.FC = () => {
                 onClick={() => setReactionModelEnabled(!reactionModelEnabled)}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${
                   reactionModelEnabled
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    ? 'cb-pill-success'
+                    : 'cb-btn-secondary'
                 }`}
               >
                 <Power className="w-3.5 h-3.5" />

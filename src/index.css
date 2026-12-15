@@ -165,10 +165,13 @@ body {
 }
 
 :root[data-theme-mode='light'] .text-slate-300,
-:root[data-theme-mode='light'] .text-slate-400,
+:root[data-theme-mode='light'] .text-slate-400 {
+  color: var(--cb-ink-muted) !important;
+}
+
 :root[data-theme-mode='light'] .text-slate-500,
 :root[data-theme-mode='light'] .text-slate-600 {
-  color: var(--cb-ink-muted) !important;
+  color: color-mix(in srgb, var(--cb-ink-muted) 86%, var(--cb-surface)) !important;
 }
 
 :root[data-theme-mode='light'] .text-sky-100,
@@ -223,11 +226,15 @@ body {
   color: var(--cb-accent-fg) !important;
 }
 
+:root[data-theme-mode='light'] .bg-emerald-600 {
+  background-color: #047857 !important;
+  color: #ffffff !important;
+}
+
 :root[data-theme-mode='light'] .bg-sky-600 .text-sky-100,
 :root[data-theme-mode='light'] .bg-sky-600 .text-sky-200,
 :root[data-theme-mode='light'] .bg-sky-600 .text-white,
 :root[data-theme-mode='light'] .bg-sky-500 .text-white,
-:root[data-theme-mode='light'] .bg-emerald-600,
 :root[data-theme-mode='light'] .bg-emerald-600 .text-white,
 :root[data-theme-mode='light'] .bg-violet-600,
 :root[data-theme-mode='light'] .bg-violet-600 .text-white {

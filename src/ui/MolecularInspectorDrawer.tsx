@@ -24,7 +24,7 @@ import {
   SPECTROCHEMICAL_LIGANDS,
   type ComplexGeometry,
 } from '../kernel/inorganicCftEngine';
-import { generateOfflineIupacName } from '../kernel/iupacEngine';
+import { generateOfflineIupacName, translateIupacEnToZh } from '../kernel/iupacEngine';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from '../kernel/pkaMicrospeciesEngine';
 import { computeSummary } from '../kernel/localKernel';
 import {
@@ -137,10 +137,19 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const offlineIupac = useMemo(
     () =>
       activeNode
-        ? generateOfflineIupacName(activeNode.graph, activeOclAnalysis?.cipAtoms)
+        ? generateOfflineIupacName(
+            activeNode.graph,
+            activeOclAnalysis?.cipAtoms,
+            activeOclAnalysis?.cipBonds
+          )
         : '',
-    [activeNode, activeOclAnalysis?.cipAtoms]
+    [activeNode, activeOclAnalysis?.cipAtoms, activeOclAnalysis?.cipBonds]
   );
+
+  const iupacZh = useMemo(() => {
+    const en = activeNode?.iupac_en || offlineIupac;
+    return en ? translateIupacEnToZh(en) : '';
+  }, [activeNode?.iupac_en, offlineIupac]);
 
   const allTemplates = useMemo(() => getAllStructureTemplates(), [tplRev]);
 
@@ -405,7 +414,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   onClick={() => setSpecSubTab(st.id)}
                   className={`px-2 py-0.5 rounded ${
                     specSubTab === st.id
-                      ? 'bg-sky-500 text-slate-950'
+                      ? 'cb-btn-primary font-semibold'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -692,10 +701,25 @@ export const MolecularInspectorDrawer: React.FC = () => {
               </div>
             )}
             <div className="pt-1 border-t border-slate-800/80 space-y-1">
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">离线 IUPAC 命名参考：</div>
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">规范中文 / IUPAC 系统命名：</div>
+              {iupacZh && (
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-slate-100 break-words">
+                  {iupacZh}
+                  {activeNode?.common_name ? (
+                    <span className="ml-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                      （俗称：{activeNode.common_name}）
+                    </span>
+                  ) : null}
+                </div>
+              )}
               <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 break-all">
-                {offlineIupac || '—'}
+                {activeNode?.iupac_en || offlineIupac || '—'}
               </div>
+              {activeNode?.inchikey && (
+                <div className="font-mono text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">
+                  InChIKey: {activeNode.inchikey}
+                </div>
+              )}
               {activeOclAnalysis?.canonicalSmiles && (
                 <div className="flex items-center justify-between gap-1 pt-0.5">
                   <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
@@ -885,7 +909,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 onClick={() => setBuildSubTab(sub.id)}
                 className={`flex-1 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors ${
                   buildSubTab === sub.id
-                    ? 'bg-sky-500 text-slate-950'
+                    ? 'cb-btn-primary font-semibold'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
               >
@@ -911,8 +935,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   onClick={() => setTplCategory('all')}
                   className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                     tplCategory === 'all'
-                      ? 'bg-sky-500 text-slate-950'
-                      : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      ? 'cb-btn-primary font-semibold'
+                      : 'cb-btn-secondary'
                   }`}
                 >
                   全部 ({allTemplates.length})
@@ -924,8 +948,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     onClick={() => setTplCategory(cat)}
                     className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                       tplCategory === cat
-                        ? 'bg-sky-500 text-slate-950'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        ? 'cb-btn-primary font-semibold'
+                        : 'cb-btn-secondary'
                     }`}
                   >
                     {cat}
@@ -1158,7 +1182,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 onClick={() => setToolSubTab(s.id)}
                 className={`flex-1 inline-flex items-center justify-center gap-1 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium ${
                   toolSubTab === s.id
-                    ? 'bg-sky-500 text-slate-950'
+                    ? 'cb-btn-primary font-semibold'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
               >
@@ -1263,24 +1287,24 @@ export const MolecularInspectorDrawer: React.FC = () => {
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-sky-300">实时 pKa 与微物种分布（Hammett/Taft）</span>
                         {pkaRep.isoelectricPoint !== null && (
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300">
+                          <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300">
                             pI ≈ {pkaRep.isoelectricPoint}
                           </span>
                         )}
                       </div>
                       {pkaRep.sites.length === 0 ? (
-                        <div className="text-[11px] text-slate-400">当前分子未检出水相可电离酸碱位点（pH 0–14 呈中性）。</div>
+                        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">当前分子未检出水相可电离酸碱位点（pH 0–14 呈中性）。</div>
                       ) : (
                         <>
                           <div className="space-y-1">
                             {pkaRep.sites.map((site, i) => (
-                              <div key={i} className="flex items-center justify-between gap-2 text-[11px] bg-slate-900/80 rounded px-2 py-1">
+                              <div key={i} className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-900/80 rounded px-2 py-1">
                                 <span className="text-slate-200">{site.groupLabel} (#{site.atomId})</span>
                                 <span className="font-mono font-semibold text-amber-300">pKa ≈ {site.pka}</span>
                               </div>
                             ))}
                           </div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
                             生理 pH 7.4 优势形态：<span className="text-emerald-300 font-medium">{pkaRep.dominantAtPh74.label}</span>（{pkaRep.dominantAtPh74.fractionPct}%，净电荷 {pkaRep.dominantAtPh74.netCharge > 0 ? '+' : ''}{pkaRep.dominantAtPh74.netCharge}）
                           </div>
                           <svg viewBox="0 0 260 90" className="w-full h-24 rounded bg-slate-900 border border-slate-800">
@@ -1310,9 +1334,9 @@ export const MolecularInspectorDrawer: React.FC = () => {
                           </svg>
                           {condRecs.length > 0 && (
                             <div className="space-y-1 pt-1 border-t border-slate-800">
-                              <div className="text-[10px] font-semibold text-emerald-300">数据驱动碱 / 溶剂条件推荐</div>
+                              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-emerald-300">数据驱动碱 / 溶剂条件推荐</div>
                               {condRecs.map((rec, rIdx) => (
-                                <div key={rIdx} className="rounded bg-slate-900/70 border border-slate-800 px-2 py-1 text-[10px] space-y-0.5">
+                                <div key={rIdx} className="rounded bg-slate-900/70 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] space-y-0.5">
                                   <div className="font-semibold text-slate-200">{rec.goal}：{rec.recommendedBaseOrReagent}</div>
                                   <div className="text-slate-400">{rec.solvent} · {rec.tempRange}</div>
                                   <div className="text-slate-300">{rec.rationale}</div>

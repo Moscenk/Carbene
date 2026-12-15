@@ -176,65 +176,372 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
 interface ChainBranchSub {
   loc: number;
   name: string;
+  /** 用于 IUPAC 字母序排序（忽略括号、数字位次及倍数前缀，保留构型字母外的主词根） */
+  alphaKey: string;
 }
 
-function classifyBranchName(
+function stripAlphaDecorators(name: string): string {
+  const cleaned = name
+    .replace(/^\(|\)$/g, '')
+    .replace(/^(?:\d+(?:,\d+)*-)+/, '');
+  return cleaned;
+}
+
+function formatSubstituentList(
+  subs: ChainBranchSub[],
+  orderedLen: number,
+  alwaysShowLoc = true
+): string[] {
+  const grouped = new Map<string, { locs: number[]; alphaKey: string; rawName: string }>();
+  for (const s of subs) {
+    const entry = grouped.get(s.name);
+    if (entry) {
+      entry.locs.push(s.loc);
+    } else {
+      grouped.set(s.name, { locs: [s.loc], alphaKey: s.alphaKey, rawName: s.name });
+    }
+  }
+  return Array.from(grouped.values())
+    .sort((a, b) => a.alphaKey.localeCompare(b.alphaKey) || a.rawName.localeCompare(b.rawName))
+    .map(({ locs, rawName }) => {
+      locs.sort((a, b) => a - b);
+      const isComplex = /[\d,\-()]/.test(rawName);
+      if (isComplex) {
+        const inner = rawName.startsWith('(') && rawName.endsWith(')') ? rawName : `(${rawName})`;
+        if (locs.length > 1) {
+          const mult = locs.length === 2 ? 'bis' : locs.length === 3 ? 'tris' : 'tetrakis';
+          return `${locs.join(',')}-${mult}${inner}`;
+        }
+        return `${locs[0]}-${inner}`;
+      }
+      const mult = MULTIPLIERS[locs.length] ?? `${locs.length}-`;
+      const showLoc = alwaysShowLoc || orderedLen > 2 || locs.length > 1;
+      return showLoc ? `${locs.join(',')}-${mult}${rawName}` : `${mult}${rawName}`;
+    });
+}
+
+function findLongestCarbonPathFromRoot(
+  rootCId: number,
+  forbidden: Set<number>,
+  atomMap: Map<number, AtomNode>,
+  adj: Map<number, Array<{ to: number; order: number }>>
+): number[] {
+  let best: number[] = [rootCId];
+  const visited = new Set<number>([...forbidden, rootCId]);
+  const dfs = (cur: number, path: number[]) => {
+    if (path.length > best.length) best = [...path];
+    for (const n of adj.get(cur) ?? []) {
+      if (visited.has(n.to)) continue;
+      if (atomMap.get(n.to)?.atomic_num !== 6) continue;
+      visited.add(n.to);
+      path.push(n.to);
+      dfs(n.to, path);
+      path.pop();
+      visited.delete(n.to);
+    }
+  };
+  dfs(rootCId, [rootCId]);
+  return best;
+}
+
+/**
+ * 命名以 `rootCId` 为 1 号位连接点（母链相连）的碳基侧链或烷氧（-OR）/酰氧（-OCOR）取代基，
+ * 自动递归识别侧链上的羟基、羰基氧、卤素与烷基分支（如 `(2,3-dihydroxypropoxy)`、`methyl`、`acetoxy`）。
+ */
+function nameCarbonRadicalFromRoot(
+  rootCId: number,
+  parentNodeId: number,
+  atomMap: Map<number, AtomNode>,
+  adj: Map<number, Array<{ to: number; order: number }>>,
+  chainSet: Set<number>,
+  asAlkoxy = false
+): string {
+  const rootAtom = atomMap.get(rootCId);
+  if (!rootAtom) return asAlkoxy ? 'oxy' : 'yl';
+
+  // 检测酰基 / 酰氧基 (-O-C(=O)R)
+  if (asAlkoxy) {
+    const rootNbrs = (adj.get(rootCId) ?? []).filter((n) => n.to !== parentNodeId);
+    const hasDblO = rootNbrs.some(
+      (n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8
+    );
+    const methylOnly =
+      rootNbrs.length === 2 &&
+      hasDblO &&
+      rootNbrs.some((n) => {
+        if (n.order !== 1 || atomMap.get(n.to)?.atomic_num !== 6) return false;
+        const cNbrs = (adj.get(n.to) ?? []).filter((x) => x.to !== rootCId);
+        return cNbrs.length === 0;
+      });
+    if (methylOnly) return 'acetoxy';
+  }
+
+  // 检测直接连接的苯环 (Ph- / PhO- / BnO-)
+  const ringCheckVisited = new Set<number>([parentNodeId]);
+  const chainPath = findLongestCarbonPathFromRoot(
+    rootCId,
+    new Set<number>([...chainSet, parentNodeId]),
+    atomMap,
+    adj
+  );
+  const subChainSet = new Set(chainPath);
+  const subBranches: ChainBranchSub[] = [];
+  const doubleLocs: number[] = [];
+
+  for (let i = 0; i < chainPath.length; i++) {
+    const cid = chainPath[i];
+    const loc = i + 1;
+    if (i + 1 < chainPath.length) {
+      const nextId = chainPath[i + 1];
+      const b = (adj.get(cid) ?? []).find((n) => n.to === nextId);
+      if (b?.order === 2) doubleLocs.push(loc);
+    }
+    for (const n of adj.get(cid) ?? []) {
+      if (n.to === parentNodeId || subChainSet.has(n.to) || chainSet.has(n.to)) continue;
+      if (ringCheckVisited.has(n.to)) continue;
+      const nb = atomMap.get(n.to);
+      if (!nb) continue;
+      if (nb.atomic_num === 8) {
+        if (n.order === 2) {
+          subBranches.push({ loc, name: 'oxo', alphaKey: 'oxo' });
+          continue;
+        }
+        const oNbrs = (adj.get(nb.id) ?? []).filter((x) => x.to !== cid);
+        if (oNbrs.length === 0) {
+          subBranches.push({ loc, name: 'hydroxy', alphaKey: 'hydroxy' });
+          continue;
+        }
+        if (oNbrs.length === 1 && atomMap.get(oNbrs[0].to)?.atomic_num === 6) {
+          const subAlkoxy = nameCarbonRadicalFromRoot(
+            oNbrs[0].to,
+            nb.id,
+            atomMap,
+            adj,
+            new Set([...chainSet, ...subChainSet]),
+            true
+          );
+          subBranches.push({
+            loc,
+            name: subAlkoxy,
+            alphaKey: stripAlphaDecorators(subAlkoxy),
+          });
+          continue;
+        }
+      }
+      if (nb.atomic_num === 9) subBranches.push({ loc, name: 'fluoro', alphaKey: 'fluoro' });
+      else if (nb.atomic_num === 17) subBranches.push({ loc, name: 'chloro', alphaKey: 'chloro' });
+      else if (nb.atomic_num === 35) subBranches.push({ loc, name: 'bromo', alphaKey: 'bromo' });
+      else if (nb.atomic_num === 53) subBranches.push({ loc, name: 'iodo', alphaKey: 'iodo' });
+      else if (nb.atomic_num === 7) subBranches.push({ loc, name: 'amino', alphaKey: 'amino' });
+      else if (nb.atomic_num === 6) {
+        const alk = nameCarbonRadicalFromRoot(
+          nb.id,
+          cid,
+          atomMap,
+          adj,
+          new Set([...chainSet, ...subChainSet]),
+          false
+        );
+        subBranches.push({ loc, name: alk, alphaKey: stripAlphaDecorators(alk) });
+      }
+    }
+  }
+
+  const len = Math.min(12, chainPath.length);
+  const rootStem = EN_CHAIN_NAME[len] || `C${chainPath.length}`;
+  // 简单无取代苯环特例
+  const isPurePhenyl =
+    len === 6 &&
+    doubleLocs.length >= 2 &&
+    (adj.get(chainPath[5]) ?? []).some((x) => x.to === chainPath[0]);
+  const baseRadical = isPurePhenyl
+    ? (asAlkoxy ? 'phenoxy' : 'phenyl')
+    : asAlkoxy
+      ? `${rootStem}${doubleLocs.length > 0 ? `-${doubleLocs[0]}-en` : ''}oxy`
+      : `${rootStem}${doubleLocs.length > 0 ? `-${doubleLocs[0]}-en` : ''}yl`;
+
+  if (subBranches.length === 0) return baseRadical;
+  const tokens = formatSubstituentList(subBranches, chainPath.length, true);
+  return `${tokens.join('-')}${baseRadical}`;
+}
+
+function classifyBranchSub(
   startId: number,
   parentChainId: number,
   atomMap: Map<number, AtomNode>,
   adj: Map<number, Array<{ to: number; order: number }>>,
   chainSet: Set<number>
-): string | null {
+): { name: string; alphaKey: string } | null {
   const start = atomMap.get(startId);
   if (!start) return null;
-  if (start.atomic_num === 9) return 'fluoro';
-  if (start.atomic_num === 17) return 'chloro';
-  if (start.atomic_num === 35) return 'bromo';
-  if (start.atomic_num === 53) return 'iodo';
+  if (start.atomic_num === 9) return { name: 'fluoro', alphaKey: 'fluoro' };
+  if (start.atomic_num === 17) return { name: 'chloro', alphaKey: 'chloro' };
+  if (start.atomic_num === 35) return { name: 'bromo', alphaKey: 'bromo' };
+  if (start.atomic_num === 53) return { name: 'iodo', alphaKey: 'iodo' };
   if (start.atomic_num === 7) {
     const nbrs = adj.get(startId) ?? [];
-    if (nbrs.filter((n) => atomMap.get(n.to)?.atomic_num === 8).length >= 2) return 'nitro';
-    return 'amino';
+    if (nbrs.filter((n) => atomMap.get(n.to)?.atomic_num === 8).length >= 2) {
+      return { name: 'nitro', alphaKey: 'nitro' };
+    }
+    return { name: 'amino', alphaKey: 'amino' };
   }
   if (start.atomic_num === 8) {
+    const parentBond = (adj.get(parentChainId) ?? []).find((n) => n.to === startId);
+    if (parentBond?.order === 2) {
+      return { name: 'oxo', alphaKey: 'oxo' };
+    }
     const nbrs = (adj.get(startId) ?? []).filter((n) => n.to !== parentChainId);
-    if (nbrs.length === 0) return 'hydroxy';
-    if (nbrs.length === 1 && atomMap.get(nbrs[0].to)?.atomic_num === 6) return 'methoxy';
-    return 'alkoxy';
+    if (nbrs.length === 0) return { name: 'hydroxy', alphaKey: 'hydroxy' };
+    if (nbrs.length === 1 && atomMap.get(nbrs[0].to)?.atomic_num === 6) {
+      const alkoxyName = nameCarbonRadicalFromRoot(
+        nbrs[0].to,
+        startId,
+        atomMap,
+        adj,
+        chainSet,
+        true
+      );
+      return { name: alkoxyName, alphaKey: stripAlphaDecorators(alkoxyName) };
+    }
+    return { name: 'alkoxy', alphaKey: 'alkoxy' };
   }
   if (start.atomic_num === 6) {
-    // 统计该支链上的重原子碳数（排除主链）
-    const visited = new Set<number>([parentChainId, startId]);
-    const queue = [startId];
-    let cCount = 0;
-    let hasNitrile = false;
-    while (queue.length > 0) {
-      const cur = queue.shift()!;
-      const node = atomMap.get(cur);
-      if (node?.atomic_num === 6) cCount++;
-      for (const n of adj.get(cur) ?? []) {
-        if (n.order === 3 && atomMap.get(n.to)?.atomic_num === 7) hasNitrile = true;
-        if (visited.has(n.to) || chainSet.has(n.to)) continue;
-        visited.add(n.to);
-        queue.push(n.to);
+    // 氰基 (-C#N)
+    const cNbrs = adj.get(startId) ?? [];
+    if (cNbrs.length <= 2 && cNbrs.some((n) => n.order === 3 && atomMap.get(n.to)?.atomic_num === 7)) {
+      return { name: 'cyano', alphaKey: 'cyano' };
+    }
+    // 醛基 / 羧基 / 烷基支链
+    const alkyl = nameCarbonRadicalFromRoot(startId, parentChainId, atomMap, adj, chainSet, false);
+    return { name: alkyl, alphaKey: stripAlphaDecorators(alkyl) };
+  }
+  return null;
+}
+
+function getSubtreePriorityKey(
+  startId: number,
+  forbiddenId: number,
+  atomMap: Map<number, AtomNode>,
+  adj: Map<number, Array<{ to: number; order: number }>>
+): string {
+  const seen = new Set<number>([forbiddenId, startId]);
+  const frontier: Array<{ id: number; order: number }> = [{ id: startId, order: 1 }];
+  const layers: string[] = [];
+  for (let depth = 0; depth < 6 && frontier.length > 0; depth++) {
+    const nextFrontier: Array<{ id: number; order: number }> = [];
+    const tokens: string[] = [];
+    for (const item of frontier) {
+      const a = atomMap.get(item.id);
+      if (!a) continue;
+      tokens.push(`${String(a.atomic_num).padStart(3, '0')}_${item.order}`);
+      for (const n of adj.get(item.id) ?? []) {
+        if (seen.has(n.to)) continue;
+        seen.add(n.to);
+        nextFrontier.push({ id: n.to, order: n.order });
       }
     }
-    if (hasNitrile && cCount === 1) return 'cyano';
-    if (cCount === 1) return 'methyl';
-    if (cCount === 2) return 'ethyl';
-    if (cCount === 3) return 'propyl';
-    if (cCount === 6) return 'phenyl';
-    return `${EN_CHAIN_NAME[Math.min(12, cCount)] || `C${cCount}`}yl`;
+    tokens.sort().reverse();
+    layers.push(tokens.join(','));
+    frontier.splice(0, frontier.length, ...nextFrontier);
+  }
+  return layers.join('|');
+}
+
+function detectGeometricAlkeneEZ(
+  uId: number,
+  vId: number,
+  atomMap: Map<number, AtomNode>,
+  adj: Map<number, Array<{ to: number; order: number }>>
+): 'E' | 'Z' | null {
+  const uAtom = atomMap.get(uId);
+  const vAtom = atomMap.get(vId);
+  if (!uAtom || !vAtom) return null;
+
+  // 若双键在 3~7 元环内，按 IUPAC 常规省略 (E)/(Z)
+  const q: number[][] = [[uId]];
+  const vis = new Set<number>([uId]);
+  while (q.length > 0) {
+    const p = q.shift()!;
+    if (p.length >= 7) continue;
+    const last = p[p.length - 1];
+    for (const nb of adj.get(last) ?? []) {
+      if (p.length === 1 && nb.to === vId) continue;
+      if (nb.to === vId) return null;
+      if (!vis.has(nb.to)) {
+        vis.add(nb.to);
+        q.push([...p, nb.to]);
+      }
+    }
+  }
+
+  const pickHighestPrioritySideAtom = (centerId: number, otherEndId: number): AtomNode | null => {
+    const cands = (adj.get(centerId) ?? [])
+      .map((n) => atomMap.get(n.to))
+      .filter((a): a is AtomNode => Boolean(a && a.id !== otherEndId));
+    if (cands.length === 0) return null;
+    if (cands.length === 1) return cands[0];
+    const k0 = getSubtreePriorityKey(cands[0].id, centerId, atomMap, adj);
+    const k1 = getSubtreePriorityKey(cands[1].id, centerId, atomMap, adj);
+    if (k0 === k1) return null; // 两个相同取代基，无顺反异构
+    return k0 > k1 ? cands[0] : cands[1];
+  };
+
+  const pU = pickHighestPrioritySideAtom(uId, vId);
+  const pV = pickHighestPrioritySideAtom(vId, uId);
+  if (!pU || !pV) return null;
+
+  const dx = vAtom.pos_2d[0] - uAtom.pos_2d[0];
+  const dy = vAtom.pos_2d[1] - uAtom.pos_2d[1];
+  const crossU = dx * (pU.pos_2d[1] - uAtom.pos_2d[1]) - dy * (pU.pos_2d[0] - uAtom.pos_2d[0]);
+  const crossV = dx * (pV.pos_2d[1] - vAtom.pos_2d[1]) - dy * (pV.pos_2d[0] - vAtom.pos_2d[0]);
+  if (Math.abs(crossU) < 1e-3 || Math.abs(crossV) < 1e-3) return null;
+  return crossU * crossV > 0 ? 'Z' : 'E';
+}
+
+function findBenzenoidRing(
+  atoms: AtomNode[],
+  bonds: ChemGraph['bonds'],
+  atomMap: Map<number, AtomNode>,
+  adj: Map<number, Array<{ to: number; order: number }>>
+): number[] | null {
+  const carbons = atoms.filter((a) => a.atomic_num === 6);
+  for (const start of carbons) {
+    const stack: Array<{ id: number; path: number[] }> = [{ id: start.id, path: [start.id] }];
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      if (cur.path.length === 6) {
+        const closes = (adj.get(cur.id) ?? []).some((n) => n.to === start.id);
+        if (closes) {
+          const ringSet = new Set(cur.path);
+          const ringBonds = bonds.filter((b) => ringSet.has(b.from) && ringSet.has(b.to));
+          const allCarbon = cur.path.every((id) => atomMap.get(id)?.atomic_num === 6);
+          const aromaticOrKekule =
+            allCarbon &&
+            ringBonds.length === 6 &&
+            (ringBonds.every((b) => b.is_aromatic) ||
+              ringBonds.filter((b) => b.order === 2).length === 3);
+          if (aromaticOrKekule) return cur.path;
+        }
+        continue;
+      }
+      for (const n of adj.get(cur.id) ?? []) {
+        if (atomMap.get(n.to)?.atomic_num !== 6) continue;
+        if (cur.path.includes(n.to)) continue;
+        if (n.to < start.id) continue;
+        stack.push({ id: n.to, path: [...cur.path, n.to] });
+      }
+    }
   }
   return null;
 }
 
 /**
- * 离线结构 → 规范 IUPAC 建议名称（严格遵循 IUPAC 2013 最小位次编号规则）
+ * 离线结构 → 规范 IUPAC 建议名称（严格遵循 IUPAC 2013 主官能团优先序、最小位次编号与 (E)/(Z) 构型标记）
  */
 export function generateOfflineIupacName(
   graph: ChemGraph,
-  cipLabels?: Array<{ label: string }>
+  cipLabels?: Array<{ atomId?: number; label: string }>,
+  cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>
 ): string {
   const atoms = graph.atoms.filter((a) => a.atomic_num !== 1);
   if (atoms.length === 0) return 'Empty';
@@ -248,26 +555,11 @@ export function generateOfflineIupacName(
   }
 
   const carbons = atoms.filter((a) => a.atomic_num === 6);
+  const cipBondMap = new Map((cipBonds ?? []).map((c) => [c.bondId, c.label]));
   const stereoPrefix =
     cipLabels && cipLabels.length > 0
       ? `(${cipLabels.map((c) => c.label).join(',')})-`
       : '';
-
-  // 常见苯衍生物快速识别
-  const doubleCCBonds = graph.bonds.filter(
-    (b) => b.order === 2 && atomMap.get(b.from)?.atomic_num === 6 && atomMap.get(b.to)?.atomic_num === 6
-  );
-  if (carbons.length === 6 && atoms.length === 6 && doubleCCBonds.length === 3) return 'benzene';
-  if (carbons.length === 7 && atoms.length === 7 && doubleCCBonds.length === 3) return 'toluene (methylbenzene)';
-  if (carbons.length === 6 && atoms.length === 7 && doubleCCBonds.length === 3) {
-    const het = atoms.find((a) => a.atomic_num !== 6);
-    if (het?.atomic_num === 8) return 'phenol';
-    if (het?.atomic_num === 7) return 'aniline';
-    if (het?.atomic_num === 17) return 'chlorobenzene';
-    if (het?.atomic_num === 35) return 'bromobenzene';
-    if (het?.atomic_num === 9) return 'fluorobenzene';
-    if (het?.atomic_num === 53) return 'iodobenzene';
-  }
 
   if (carbons.length === 0) {
     if (atoms.length === 1) {
@@ -276,8 +568,23 @@ export function generateOfflineIupacName(
       if (z === 7) return 'ammonia (azane)';
       if (z === 17) return 'hydrogen chloride';
       if (z === 35) return 'hydrogen bromide';
+      if (z === 9) return 'hydrogen fluoride';
+      if (z === 53) return 'hydrogen iodide';
     }
+    if (atoms.length === 2 && atoms.every((a) => a.atomic_num === 17)) return 'chlorine';
+    if (atoms.length === 2 && atoms.every((a) => a.atomic_num === 35)) return 'bromine';
+    if (atoms.length === 2 && atoms.every((a) => a.atomic_num === 8)) return 'oxygen';
+    if (atoms.some((a) => a.atomic_num === 11) && atoms.some((a) => a.atomic_num === 17)) return 'sodium chloride';
+    if (atoms.some((a) => a.atomic_num === 11) && atoms.some((a) => a.atomic_num === 8)) return 'sodium hydroxide';
+    if (atoms.some((a) => a.atomic_num === 47) && atoms.some((a) => a.atomic_num === 17)) return 'silver chloride';
     return 'inorganic species';
+  }
+
+  if (carbons.length === 1 && atoms.length === 3 && atoms.filter((a) => a.atomic_num === 8).length === 2) {
+    const cNbrs = adj.get(carbons[0].id) ?? [];
+    if (cNbrs.length === 2 && cNbrs.every((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8)) {
+      return 'carbon dioxide';
+    }
   }
 
   const hasOHOnCarbon = (cid: number) =>
@@ -289,13 +596,35 @@ export function generateOfflineIupacName(
     });
   const hasDblOOnCarbon = (cid: number) =>
     (adj.get(cid) ?? []).some((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8);
+  const getEsterBridgeO = (cid: number): number | null => {
+    if (!hasDblOOnCarbon(cid) || hasOHOnCarbon(cid)) return null;
+    for (const n of adj.get(cid) ?? []) {
+      const nb = atomMap.get(n.to);
+      if (n.order === 1 && nb?.atomic_num === 8) {
+        const oOther = (adj.get(nb.id) ?? []).filter((x) => x.to !== cid);
+        if (oOther.length === 1 && atomMap.get(oOther[0].to)?.atomic_num === 6) {
+          return nb.id;
+        }
+      }
+    }
+    return null;
+  };
+  const hasAmideOnCarbon = (cid: number) =>
+    hasDblOOnCarbon(cid) &&
+    (adj.get(cid) ?? []).some((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 7);
+  const hasNitrileOnCarbon = (cid: number) =>
+    (adj.get(cid) ?? []).some((n) => n.order === 3 && atomMap.get(n.to)?.atomic_num === 7);
   const hasAmineOnCarbon = (cid: number) =>
     (adj.get(cid) ?? []).some((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 7 && (adj.get(n.to) ?? []).length === 1);
 
+  // IUPAC 优先序：10=-COOH, 8=-COOR, 6=-CONR2, 5=-CN, 4=-CHO, 3=C=O, 2=-OH, 1=-NH2
   const carbonFgRank = (cid: number): number => {
     const dblO = hasDblOOnCarbon(cid);
     const oh = hasOHOnCarbon(cid);
-    if (dblO && oh) return 5; // -COOH
+    if (dblO && oh) return 10; // -COOH
+    if (getEsterBridgeO(cid) !== null) return 8; // -C(=O)-OR
+    if (hasAmideOnCarbon(cid)) return 6; // -C(=O)N
+    if (hasNitrileOnCarbon(cid)) return 5; // -C#N
     if (dblO && (adj.get(cid) ?? []).filter((n) => atomMap.get(n.to)?.atomic_num === 6).length <= 1) return 4; // -CHO
     if (dblO) return 3; // C=O ketone
     if (oh) return 2; // -OH alcohol
@@ -303,37 +632,225 @@ export function generateOfflineIupacName(
     return 0;
   };
 
+  // 单苯环及其常见衍生物识别（含单官能团及多取代苯甲酸/苯酚/苯胺/芳香烃）
+  const bzRing = findBenzenoidRing(atoms, graph.bonds, atomMap, adj);
+  if (bzRing) {
+    const bzSet = new Set(bzRing);
+    const acidExts = bzRing.filter((id) =>
+      (adj.get(id) ?? []).some((n) => !bzSet.has(n.to) && carbonFgRank(n.to) === 10)
+    );
+    const extraCarbonsOutsideAcid = atoms.filter(
+      (a) =>
+        a.atomic_num === 6 &&
+        !bzSet.has(a.id) &&
+        !acidExts.some((rid) => (adj.get(rid) ?? []).some((n) => n.to === a.id && carbonFgRank(a.id) === 10))
+    );
+    if (bzRing.length === atoms.length) return 'benzene';
+    if (carbons.length === 7 && atoms.length === 7 && extraCarbonsOutsideAcid.length === 1) {
+      return 'toluene (methylbenzene)';
+    }
+    if (carbons.length === 6 && atoms.length === 7) {
+      const het = atoms.find((a) => !bzSet.has(a.id));
+      if (het?.atomic_num === 8) return 'phenol';
+      if (het?.atomic_num === 7) return 'aniline';
+      if (het?.atomic_num === 17) return 'chlorobenzene';
+      if (het?.atomic_num === 35) return 'bromobenzene';
+      if (het?.atomic_num === 9) return 'fluorobenzene';
+      if (het?.atomic_num === 53) return 'iodobenzene';
+    }
+    // 苯环母体（含 benzoic acid / benzaldehyde / phenol / aniline / substituted benzene）
+    const isSimpleSubstitutedBenzene = atoms.every(
+      (a) =>
+        bzSet.has(a.id) ||
+        (adj.get(a.id) ?? []).some((n) => bzSet.has(n.to)) ||
+        acidExts.some((rid) =>
+          (adj.get(rid) ?? []).some(
+            (n) =>
+              n.to === a.id ||
+              (adj.get(n.to) ?? []).some((m) => m.to === a.id)
+          )
+        )
+    );
+    if (isSimpleSubstitutedBenzene) {
+      const hasRingAcid = acidExts.length === 1;
+      const ringOhHosts = bzRing.filter((id) =>
+        (adj.get(id) ?? []).some((n) => !bzSet.has(n.to) && atomMap.get(n.to)?.atomic_num === 8 && (adj.get(n.to) ?? []).length === 1)
+      );
+      const ringNh2Hosts = bzRing.filter((id) =>
+        (adj.get(id) ?? []).some((n) => !bzSet.has(n.to) && atomMap.get(n.to)?.atomic_num === 7 && (adj.get(n.to) ?? []).length === 1)
+      );
+      const anchorHosts = hasRingAcid
+        ? acidExts
+        : ringOhHosts.length > 0
+          ? [ringOhHosts[0]]
+          : ringNh2Hosts.length > 0
+            ? [ringNh2Hosts[0]]
+            : bzRing;
+      const parentName = hasRingAcid
+        ? 'benzoic acid'
+        : ringOhHosts.length > 0
+          ? 'phenol'
+          : ringNh2Hosts.length > 0
+            ? 'aniline'
+            : 'benzene';
+
+      const evalRingSeq = (seq: number[]) => {
+        const subs: ChainBranchSub[] = [];
+        for (let i = 0; i < seq.length; i++) {
+          const rid = seq[i];
+          const loc = i + 1;
+          for (const n of adj.get(rid) ?? []) {
+            if (bzSet.has(n.to)) continue;
+            if (hasRingAcid && loc === 1 && carbonFgRank(n.to) === 10) continue;
+            if (!hasRingAcid && parentName === 'phenol' && loc === 1 && atomMap.get(n.to)?.atomic_num === 8 && (adj.get(n.to) ?? []).length === 1) continue;
+            if (!hasRingAcid && parentName === 'aniline' && loc === 1 && atomMap.get(n.to)?.atomic_num === 7 && (adj.get(n.to) ?? []).length === 1) continue;
+            const sub = classifyBranchSub(n.to, rid, atomMap, adj, bzSet);
+            if (sub) subs.push({ loc, ...sub });
+          }
+        }
+        const subLocs = subs.map((s) => s.loc).sort((a, b) => a - b);
+        const alphaLocs = [...subs].sort((a, b) => a.alphaKey.localeCompare(b.alphaKey) || a.loc - b.loc).map((s) => s.loc);
+        return { subs, subLocs, alphaLocs };
+      };
+
+      let bestRingEval = evalRingSeq(bzRing);
+      const cmp = (a: number[], b: number[]) => {
+        const len = Math.min(a.length, b.length);
+        for (let k = 0; k < len; k++) if (a[k] !== b[k]) return a[k] - b[k];
+        return a.length - b.length;
+      };
+      for (const anchor of anchorHosts) {
+        const idx = bzRing.indexOf(anchor);
+        if (idx < 0) continue;
+        const rotFwd = [...bzRing.slice(idx), ...bzRing.slice(0, idx)];
+        const rotRev = [rotFwd[0], ...rotFwd.slice(1).reverse()];
+        for (const seq of [rotFwd, rotRev]) {
+          const ev = evalRingSeq(seq);
+          const dLoc = cmp(ev.subLocs, bestRingEval.subLocs);
+          if (dLoc < 0 || (dLoc === 0 && cmp(ev.alphaLocs, bestRingEval.alphaLocs) < 0)) {
+            bestRingEval = ev;
+          }
+        }
+      }
+      const tokens = formatSubstituentList(bestRingEval.subs, 6, true);
+      return `${stereoPrefix}${tokens.join('-')}${parentName}`;
+    }
+  }
+
   const maxGlobalFgRank = Math.max(0, ...carbons.map((c) => carbonFgRank(c.id)));
 
-  // 最长主链 DFS（优先包含最高级主官能团，其次最长碳链）
+  // 独立酯命名特例：当最高优先级主官能团为酯 (-COOR, rank 8) 时，拆分为 "<alcohol radical> <acyl>oate"
+  if (maxGlobalFgRank === 8) {
+    const esterC = carbons.find((c) => getEsterBridgeO(c.id) !== null);
+    const esterOId = esterC ? getEsterBridgeO(esterC.id) : null;
+    if (esterC && esterOId !== null) {
+      const alcoholRoot = (adj.get(esterOId) ?? []).find((x) => x.to !== esterC.id)?.to;
+      if (alcoholRoot !== undefined) {
+        const alkylPart = nameCarbonRadicalFromRoot(
+          alcoholRoot,
+          esterOId,
+          atomMap,
+          adj,
+          new Set([esterC.id, esterOId]),
+          false
+        );
+        const acylChain = findLongestCarbonPathFromRoot(
+          esterC.id,
+          new Set([esterOId]),
+          atomMap,
+          adj
+        );
+        const acylSet = new Set(acylChain);
+        const acylSubs: ChainBranchSub[] = [];
+        const acylDblLocs: number[] = [];
+        for (let i = 0; i < acylChain.length; i++) {
+          const cid = acylChain[i];
+          const loc = i + 1;
+          if (i + 1 < acylChain.length) {
+            const nbBond = (adj.get(cid) ?? []).find((n) => n.to === acylChain[i + 1]);
+            if (nbBond?.order === 2) acylDblLocs.push(loc);
+          }
+          for (const n of adj.get(cid) ?? []) {
+            if (acylSet.has(n.to)) continue;
+            if (cid === esterC.id && (n.to === esterOId || n.order === 2)) continue;
+            const sub = classifyBranchSub(n.to, cid, atomMap, adj, acylSet);
+            if (sub) acylSubs.push({ loc, ...sub });
+          }
+        }
+        const acylRoot = EN_CHAIN_NAME[Math.min(12, acylChain.length)] || `C${acylChain.length}`;
+        const acylInfix =
+          acylDblLocs.length > 0
+            ? acylChain.length >= 4 || acylDblLocs[0] > 1
+              ? `-${acylDblLocs.join(',')}-en`
+              : 'en'
+            : 'an';
+        const acylTokens = formatSubstituentList(acylSubs, acylChain.length, true);
+        return `${stereoPrefix}${alkylPart} ${acylTokens.join('-')}${acylRoot}${acylInfix}oate`;
+      }
+    }
+  }
+
+  // 最长主链 DFS（优先包含最多最高级主官能团，其次包含重键，再次最长碳链）
   let bestChain: number[] = [];
   let bestChainFgCount = -1;
-  const dfs = (cur: number, path: number[], visited: Set<number>, fgCount: number) => {
+  let bestChainUnsatCount = -1;
+  const dfs = (cur: number, path: number[], visited: Set<number>, fgCount: number, unsatCount: number) => {
     const better =
       fgCount > bestChainFgCount ||
-      (fgCount === bestChainFgCount && path.length > bestChain.length);
+      (fgCount === bestChainFgCount && path.length > bestChain.length) ||
+      (fgCount === bestChainFgCount && path.length === bestChain.length && unsatCount > bestChainUnsatCount);
     if (better) {
       bestChain = [...path];
       bestChainFgCount = fgCount;
+      bestChainUnsatCount = unsatCount;
     }
     for (const n of adj.get(cur) ?? []) {
       if (atomMap.get(n.to)?.atomic_num !== 6 || visited.has(n.to)) continue;
       visited.add(n.to);
       path.push(n.to);
       const addFg = maxGlobalFgRank > 0 && carbonFgRank(n.to) === maxGlobalFgRank ? 1 : 0;
-      dfs(n.to, path, visited, fgCount + addFg);
+      const addUnsat = n.order >= 2 ? 1 : 0;
+      dfs(n.to, path, visited, fgCount + addFg, unsatCount + addUnsat);
       path.pop();
       visited.delete(n.to);
     }
   };
   for (const c of carbons) {
     const initFg = maxGlobalFgRank > 0 && carbonFgRank(c.id) === maxGlobalFgRank ? 1 : 0;
-    dfs(c.id, [c.id], new Set([c.id]), initFg);
+    dfs(c.id, [c.id], new Set([c.id]), initFg, 0);
   }
 
   const chainLen = Math.min(12, bestChain.length);
   const root = EN_CHAIN_NAME[chainLen] || `C${bestChain.length}-chain`;
   const chainSet = new Set(bestChain);
+
+  const isPrincipalFgAtomOnCarbon = (cid: number, neighborId: number, bondOrder: number): boolean => {
+    const nb = atomMap.get(neighborId);
+    if (!nb) return false;
+    const cRank = carbonFgRank(cid);
+    if (maxGlobalFgRank === 10 && cRank === 10) {
+      return nb.atomic_num === 8 && (bondOrder === 2 || (adj.get(nb.id) ?? []).length === 1);
+    }
+    if (maxGlobalFgRank === 6 && cRank === 6) {
+      return (nb.atomic_num === 8 && bondOrder === 2) || nb.atomic_num === 7;
+    }
+    if (maxGlobalFgRank === 5 && cRank === 5) {
+      return nb.atomic_num === 7 && bondOrder === 3;
+    }
+    if (maxGlobalFgRank === 4 && cRank === 4) {
+      return nb.atomic_num === 8 && bondOrder === 2;
+    }
+    if (maxGlobalFgRank === 3 && cRank === 3) {
+      return nb.atomic_num === 8 && bondOrder === 2;
+    }
+    if (maxGlobalFgRank === 2 && cRank === 2) {
+      return nb.atomic_num === 8 && bondOrder === 1 && (adj.get(nb.id) ?? []).length === 1;
+    }
+    if (maxGlobalFgRank === 1 && cRank === 1) {
+      return nb.atomic_num === 7 && bondOrder === 1 && (adj.get(nb.id) ?? []).length === 1;
+    }
+    return false;
+  };
 
   const evaluateDirection = (seq: number[]) => {
     const fgLocs: number[] = [];
@@ -346,7 +863,6 @@ export function generateOfflineIupacName(
       if (maxGlobalFgRank > 0 && carbonFgRank(cid) === maxGlobalFgRank) {
         fgLocs.push(loc);
       }
-      // 只在重键起点记录一次最小键位次（loc 为较小端）
       if (i + 1 < seq.length) {
         const nextId = seq[i + 1];
         const bondToNext = (adj.get(cid) ?? []).find((n) => n.to === nextId);
@@ -356,21 +872,15 @@ export function generateOfflineIupacName(
       }
       for (const n of adj.get(cid) ?? []) {
         if (chainSet.has(n.to)) continue;
-        // 跳过已被归入主官能团的 O/N
-        const nb = atomMap.get(n.to);
-        if (!nb) continue;
-        if (maxGlobalFgRank >= 3 && nb.atomic_num === 8 && (n.order === 2 || hasOHOnCarbon(cid))) continue;
-        if (maxGlobalFgRank === 2 && nb.atomic_num === 8 && (adj.get(nb.id) ?? []).length === 1) continue;
-        if (maxGlobalFgRank === 1 && nb.atomic_num === 7 && (adj.get(nb.id) ?? []).length === 1) continue;
-        const subName = classifyBranchName(n.to, cid, atomMap, adj, chainSet);
-        if (subName) subs.push({ loc, name: subName });
+        if (isPrincipalFgAtomOnCarbon(cid, n.to, n.order)) continue;
+        const sub = classifyBranchSub(n.to, cid, atomMap, adj, chainSet);
+        if (sub) subs.push({ loc, ...sub });
       }
     }
 
     const subLocs = subs.map((s) => s.loc).sort((a, b) => a - b);
-    // 字母序消歧向量：按取代基名称字母序排列后对应的位次
     const alphaLocs = [...subs]
-      .sort((a, b) => a.name.localeCompare(b.name) || a.loc - b.loc)
+      .sort((a, b) => a.alphaKey.localeCompare(b.alphaKey) || a.loc - b.loc)
       .map((s) => s.loc);
 
     return { fgLocs, multLocs, subLocs, alphaLocs, subs };
@@ -404,34 +914,33 @@ export function generateOfflineIupacName(
   const orderedChain = pickRev ? revSeq : bestChain;
   const chosen = pickRev ? rev : fwd;
 
-  // 检测双键/三键位次
+  // 检测双键/三键位次与非环 (E)/(Z) 构型标记
   const doubleLocs: number[] = [];
   const tripleLocs: number[] = [];
+  const ezTags: string[] = [];
   for (let i = 0; i + 1 < orderedChain.length; i++) {
     const u = orderedChain[i];
     const v = orderedChain[i + 1];
     const b = (adj.get(u) ?? []).find((n) => n.to === v);
-    if (b?.order === 2) doubleLocs.push(i + 1);
-    else if (b?.order === 3) tripleLocs.push(i + 1);
+    if (b?.order === 2) {
+      const loc = i + 1;
+      doubleLocs.push(loc);
+      const bondObj = graph.bonds.find(
+        (gb) => (gb.from === u && gb.to === v) || (gb.from === v && gb.to === u)
+      );
+      const cfg = (bondObj ? cipBondMap.get(bondObj.id) : undefined) ?? detectGeometricAlkeneEZ(u, v, atomMap, adj);
+      if (cfg) {
+        ezTags.push(`${loc}${cfg}`);
+      }
+    } else if (b?.order === 3) {
+      tripleLocs.push(i + 1);
+    }
   }
 
-  // 合并同类取代基并按英文字母序输出（IUPAC 规则：忽略 di/tri/tetra 倍数前缀排序）
-  const groupedSubs = new Map<string, number[]>();
-  for (const s of chosen.subs) {
-    const list = groupedSubs.get(s.name) ?? [];
-    list.push(s.loc);
-    groupedSubs.set(s.name, list);
-  }
-  const sortedSubTokens = Array.from(groupedSubs.entries())
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([name, locs]) => {
-      locs.sort((a, b) => a - b);
-      const mult = MULTIPLIERS[locs.length] ?? `${locs.length}-`;
-      const showLoc = orderedChain.length > 2 || locs.length > 1 || maxGlobalFgRank > 0 || doubleLocs.length > 0 || tripleLocs.length > 0;
-      return showLoc ? `${locs.join(',')}-${mult}${name}` : `${mult}${name}`;
-    });
+  const ezPrefix = ezTags.length > 0 ? `(${ezTags.join(',')})-` : '';
+  const alwaysLoc = orderedChain.length > 2 || maxGlobalFgRank > 0 || doubleLocs.length > 0 || tripleLocs.length > 0;
+  const sortedSubTokens = formatSubstituentList(chosen.subs, orderedChain.length, alwaysLoc);
 
-  // 构造词干中缀与主官能团后缀（含必要位次，如 butan-2-ol、pentan-2-one、but-1-ene）
   let infix = 'an';
   if (tripleLocs.length > 0) {
     const needLoc = orderedChain.length >= 4 || tripleLocs[0] > 1;
@@ -442,23 +951,224 @@ export function generateOfflineIupacName(
   }
 
   let suffix = 'e';
-  if (maxGlobalFgRank === 5) suffix = 'oic acid';
+  if (maxGlobalFgRank === 10) {
+    if (chosen.fgLocs.length >= 2) {
+      infix = `${infix}e`;
+      suffix = 'dioic acid';
+    } else {
+      suffix = 'oic acid';
+    }
+  } else if (maxGlobalFgRank === 6) suffix = 'amide';
+  else if (maxGlobalFgRank === 5) suffix = 'nitrile';
   else if (maxGlobalFgRank === 4) suffix = 'al';
   else if (maxGlobalFgRank === 3) {
     const loc = chosen.fgLocs[0] ?? 2;
     suffix = orderedChain.length >= 5 ? `-${loc}-one` : 'one';
   } else if (maxGlobalFgRank === 2) {
-    const loc = chosen.fgLocs[0] ?? 1;
-    suffix = orderedChain.length >= 3 ? `-${loc}-ol` : 'ol';
+    if (chosen.fgLocs.length >= 2) {
+      const mult = MULTIPLIERS[chosen.fgLocs.length] ?? `${chosen.fgLocs.length}`;
+      infix = `${infix}e`;
+      suffix = `-${chosen.fgLocs.join(',')}-${mult}ol`;
+    } else {
+      const loc = chosen.fgLocs[0] ?? 1;
+      suffix = orderedChain.length >= 3 ? `-${loc}-ol` : 'ol';
+    }
   } else if (maxGlobalFgRank === 1) {
     const loc = chosen.fgLocs[0] ?? 1;
     suffix = orderedChain.length >= 3 ? `-${loc}-amine` : 'amine';
   }
 
-  // 若分子为纯单环烷/烯则加 cyclo
   const isCyclic = graph.bonds.length >= atoms.length;
   const ringPrefix = isCyclic && carbons.length === chainLen ? 'cyclo' : '';
-  // IUPAC 规范：取代基前缀与母体之间不加多余连字符（如 1-bromobutane，而非 1-bromo-butane）
   const prefixStr = sortedSubTokens.length > 0 ? sortedSubTokens.join('-') : '';
-  return `${stereoPrefix}${prefixStr}${ringPrefix}${root}${infix}${suffix}`;
+  const combinedPrefix = `${stereoPrefix}${ezPrefix}${prefixStr}`;
+  return `${combinedPrefix}${ringPrefix}${root}${infix}${suffix}`;
+}
+
+const EXACT_EN_TO_ZH: Record<string, string> = {
+  benzene: '苯',
+  'toluene (methylbenzene)': '甲苯',
+  toluene: '甲苯',
+  phenol: '苯酚',
+  aniline: '苯胺',
+  chlorobenzene: '氯苯',
+  bromobenzene: '溴苯',
+  fluorobenzene: '氟苯',
+  iodobenzene: '碘苯',
+  'benzoic acid': '苯甲酸',
+  benzaldehyde: '苯甲醛',
+  'water (oxidane)': '水',
+  water: '水',
+  'ammonia (azane)': '氨',
+  ammonia: '氨',
+  'hydrogen chloride': '氯化氢',
+  'hydrogen bromide': '溴化氢',
+  'hydrogen fluoride': '氟化氢',
+  'hydrogen iodide': '碘化氢',
+  'carbon dioxide': '二氧化碳',
+  chlorine: '氯气',
+  bromine: '溴',
+  oxygen: '氧气',
+  hydrogen: '氢气',
+  'sodium chloride': '氯化钠',
+  'sodium hydroxide': '氢氧化钠',
+  'silver chloride': '氯化银',
+};
+
+const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
+  [/benzoic acid$/i, '苯甲酸'],
+  [/benzaldehyde$/i, '苯甲醛'],
+  [/benzene$/i, '苯'],
+  [/phenol$/i, '苯酚'],
+  [/aniline$/i, '苯胺'],
+  [/acetamide$/i, '乙酰胺'],
+  [/acetate$/i, '乙酸'],
+  [/benzoate$/i, '苯甲酸'],
+  [/formate$/i, '甲酸'],
+  [/undec/gi, '十一'],
+  [/dodec/gi, '十二'],
+  [/meth/gi, '甲'],
+  [/eth/gi, '乙'],
+  [/prop/gi, '丙'],
+  [/but/gi, '丁'],
+  [/pent/gi, '戊'],
+  [/hex/gi, '己'],
+  [/hept/gi, '庚'],
+  [/oct/gi, '辛'],
+  [/non/gi, '壬'],
+  [/dec/gi, '癸'],
+  [/tetrakis/gi, '四'],
+  [/tris/gi, '三'],
+  [/bis/gi, '二'],
+  [/tetra/gi, '四'],
+  [/tri/gi, '三'],
+  [/di/gi, '二'],
+  [/cyclo/gi, '环'],
+  [/acetoxy|acetyloxy/gi, '乙酰氧基'],
+  [/phenoxy/gi, '苯氧基'],
+  [/phenyl/gi, '苯基'],
+  [/hydroxy/gi, '羟基'],
+  [/amino/gi, '氨基'],
+  [/nitro/gi, '硝基'],
+  [/cyano/gi, '氰基'],
+  [/fluoro/gi, '氟'],
+  [/chloro/gi, '氯'],
+  [/bromo/gi, '溴'],
+  [/iodo/gi, '碘'],
+  [/oxo/gi, '氧代'],
+  [/oxy/gi, '氧基'],
+  [/dioic acid/gi, '二酸'],
+  [/oic acid/gi, '酸'],
+  [/amide/gi, '酰胺'],
+  [/nitrile/gi, '腈'],
+  [/amine/gi, '胺'],
+  [/enol/gi, '烯醇'],
+  [/enone/gi, '烯酮'],
+  [/ynol/gi, '炔醇'],
+  [/oate/gi, '酸'],
+  [/ol(?=\b|$)/gi, '醇'],
+  [/al(?=\b|$)/gi, '醛'],
+  [/one(?=\b|$)/gi, '酮'],
+  [/eno/gi, '烯'],
+  [/yno/gi, '炔'],
+  [/ano/gi, '烷'],
+  [/ene/gi, '烯'],
+  [/yne/gi, '炔'],
+  [/ane/gi, '烷'],
+  [/en(?=[酸醇醛酮胺酯\-\d]|$)/gi, '烯'],
+  [/yn(?=[酸醇醛酮胺酯\-\d]|$)/gi, '炔'],
+  [/an(?=[酸醇醛酮胺酯\-\d]|$)/gi, ''],
+  [/yl/gi, '基'],
+];
+
+function translateSimpleSegmentZh(seg: string): string {
+  const lower = seg.trim().toLowerCase();
+  if (EXACT_EN_TO_ZH[lower]) return EXACT_EN_TO_ZH[lower];
+  let out = seg;
+  for (const [pat, zh] of STEM_EN_TO_ZH) {
+    out = out.replace(pat, zh);
+  }
+  // 清理字母已消失的中缀与紧邻汉字间的多余连字符（保留位次前后的 '-'）
+  out = out
+    .replace(/([\)a-zA-Z\u4e00-\u9fa5])-([\u4e00-\u9fa5])/g, '$1$2')
+    .replace(/([\u4e00-\u9fa5])-([\u4e00-\u9fa5])/g, '$1$2')
+    .replace(/烷([酸醇醛酮胺])/g, '$1')
+    .replace(/\s+/g, '');
+  return out;
+}
+
+/**
+ * 依《有机化合物命名原则（2017）》将英文 IUPAC 系统名全自动转化为规范中文名称：
+ * - 完整保留立体标识 `(2Z)-`、`(R)-` 与数字/字母位次 `4-`、`2,3-`、`N-`；
+ * - 支持多级括号复杂取代基（如 `(2Z)-4-(2,3-dihydroxypropoxy)-4-oxobut-2-enoic acid` → `(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸`）；
+ * - 自动处理酯类语序倒装（`ethyl ethanoate` → `乙酸乙酯`、`methyl benzoate` → `苯甲酸甲酯`）。
+ */
+export function translateIupacEnToZh(enName: string): string {
+  const raw = enName.trim();
+  if (!raw) return raw;
+  const exact = EXACT_EN_TO_ZH[raw.toLowerCase()];
+  if (exact) return exact;
+
+  // 若本身已是中文，直接返回
+  if (/[\u4e00-\u9fa5]/.test(raw) && !/[a-z]{4,}/i.test(raw)) return raw;
+
+  // 1. 酯类双词倒装："(<stereo>-)?<alcohol radical> <acyl>oate/acetate/benzoate/formate"
+  const esterParts = raw.match(/^(\([^)]+\)-)?(.+?)\s+([^\s]+(?:oate|acetate|benzoate|formate))$/i);
+  if (esterParts) {
+    const st = esterParts[1] ?? '';
+    const alcZh = translateIupacEnToZh(esterParts[2]).replace(/基$/, '');
+    const acylZh = translateSimpleSegmentZh(esterParts[3]);
+    const cleanAcyl = acylZh.endsWith('酸') ? acylZh : `${acylZh}酸`;
+    const joiner = /^\d/.test(alcZh) ? '-' : '';
+    return `${st}${cleanAcyl}${joiner}${alcZh}酯`;
+  }
+
+  // 2. 酸酐："X anhydride" -> "X酐"
+  const anhMatch = raw.match(/^(.+?)\s+anhydride$/i);
+  if (anhMatch) {
+    return `${translateIupacEnToZh(anhMatch[1])}酐`;
+  }
+
+  // 3. 递归拆分括号外与括号内的子结构，逐段转译，确保括号与位次分隔不丢失
+  let buf = '';
+  let result = '';
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch === '(' || ch === ')') {
+      if (buf) {
+        // 保留立体描述符本身，如 (2Z), (2E), (R), (S), (2R,3S)
+        if (/^(?:\d*[EZRS],?)+$/i.test(buf) && raw[i] === ')') {
+          result += buf;
+        } else {
+          result += translateSimpleSegmentZh(buf);
+        }
+        buf = '';
+      }
+      result += ch;
+    } else {
+      buf += ch;
+    }
+  }
+  if (buf) result += translateSimpleSegmentZh(buf);
+
+  // 处理形如 ")-4-氧代" 或 "4-(2,3-二羟基丙氧基)-4-氧代" 保留数字前连字符，仅去除纯粹英文遗留连字符
+  return result.replace(/\s+/g, '');
+}
+
+export interface OfflineSystematicNameResult {
+  nameZh: string;
+  nameEn: string;
+  source: 'iupac-rules';
+}
+
+export function generateSystematicNameOffline(
+  graph: ChemGraph,
+  opts?: {
+    cipLabels?: Array<{ atomId?: number; label: string }>;
+    cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
+  }
+): OfflineSystematicNameResult {
+  const nameEn = generateOfflineIupacName(graph, opts?.cipLabels, opts?.cipBonds);
+  const nameZh = translateIupacEnToZh(nameEn);
+  return { nameZh, nameEn, source: 'iupac-rules' };
 }

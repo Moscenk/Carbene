@@ -29,7 +29,13 @@ function getWorker(): Worker {
   return workerInstance;
 }
 
-export function smilesTo2DMolfileWorker(smiles: string): Promise<string> {
+export async function smilesTo2DMolfileWorker(smiles: string): Promise<string> {
+  if (typeof Worker === 'undefined') {
+    const { Molecule } = await import('openchemlib');
+    const mol = Molecule.fromSmiles(smiles);
+    mol.inventCoordinates();
+    return mol.toMolfile();
+  }
   return new Promise((resolve, reject) => {
     const id = reqSeq++;
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
@@ -45,28 +51,39 @@ export function molfileTo3DSdfWorker(molfile2d: string): Promise<string> {
   });
 }
 
-export function clean2DGraphWorker(
+export async function clean2DGraphWorker(
   graph: ChemGraph
 ): Promise<Record<number, [number, number]>> {
+  const payload = {
+    atoms: graph.atoms.map((a) => ({
+      id: a.id,
+      atomic_num: a.atomic_num,
+      formal_charge: a.formal_charge,
+      radical_electrons: a.radical_electrons,
+      pos_2d: a.pos_2d,
+    })),
+    bonds: graph.bonds.map((b) => ({
+      from: b.from,
+      to: b.to,
+      order: b.order,
+      stereo: b.stereo,
+    })),
+  };
+  if (typeof Worker === 'undefined') {
+    const [{ Molecule }, { clean2DCoordinatesWithOcl }, { computeCageLayoutCoords }] = await Promise.all([
+      import('openchemlib'),
+      import('../editor2d/geometry'),
+      import('../editor2d/cageLayoutTemplates'),
+    ]);
+    return clean2DCoordinatesWithOcl(Molecule, payload, computeCageLayoutCoords);
+  }
   return new Promise((resolve, reject) => {
     const id = reqSeq++;
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
     getWorker().postMessage({
       id,
       type: 'clean-2d',
-      payload: {
-        atoms: graph.atoms.map((a) => ({
-          id: a.id,
-          atomic_num: a.atomic_num,
-          formal_charge: a.formal_charge,
-          radical_electrons: a.radical_electrons,
-        })),
-        bonds: graph.bonds.map((b) => ({
-          from: b.from,
-          to: b.to,
-          order: b.order,
-        })),
-      },
+      payload,
     });
   });
 }

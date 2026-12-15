@@ -615,7 +615,7 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
               <Cpu className="w-3 h-3" />
               {isReactionModelReady(reactionModelStatus) ? 'ReactionT5✓' : 'ReactionT5○'} ·{' '}
               {capabilities?.xtb.available ? 'xTB✓' : 'xTB○'} ·{' '}
-              {capabilities?.obabel.available ? 'obabel✓' : 'obabel○'}
+              {capabilities?.obabel.available ? 'OpenBabel✓' : 'OpenBabel○'}
             </button>
           ) : (
             <a

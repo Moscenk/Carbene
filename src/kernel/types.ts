@@ -222,6 +222,12 @@ export interface CanvasNode {
   stoich_mode?: 'stoichiometric' | 'excess';
   /** 显式分子数量比例（摩尔当量）；设置后优先于 stoich_mode 的默认系数 */
   stoich_ratio?: number | null;
+  /** 系统英文 IUPAC 命名 */
+  iupac_en?: string;
+  /** 常见俗名 / 商品名（如 1-单马来酰甘油酯、阿司匹林） */
+  common_name?: string;
+  /** 27 位标准 InChIKey */
+  inchikey?: string;
 }
 
 export interface StoichEntry {
