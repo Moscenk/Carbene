@@ -43,6 +43,12 @@ import {
 import type { CanvasNode } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { QuickAddSubstanceModal } from '../ui/QuickAddSubstanceModal';
+import { useImeSearchQuery } from '../ui/useImeSearchQuery';
+import {
+  blurActiveElementOutsideCanvas,
+  shouldCanvasHandleKeyboard,
+  shouldCanvasHandleWheel,
+} from '../ui/layerFocus';
 import { MechanismVisualViewer } from './MechanismVisualViewer';
 
 const CARD_W = 280;
@@ -157,7 +163,7 @@ export const InfiniteCanvas: React.FC = () => {
   const [edgeConditions, setEdgeConditions] = useState<Record<string, ReactionConditionsInput>>({});
   const [expandedMechId, setExpandedMechId] = useState<string | null>(null);
   const [showAllKb, setShowAllKb] = useState(false);
-  const [kbQuery, setKbQuery] = useState('');
+  const { query: kbQuery, inputProps: kbSearchInputProps } = useImeSearchQuery('');
   const [kbCategory, setKbCategory] = useState<ReactionCategory | 'all'>('all');
   const [kbRev, setKbRev] = useState(0);
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
@@ -215,10 +221,19 @@ export const InfiniteCanvas: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && showAtlasModal) {
+        e.preventDefault();
+        setShowAtlasModal(false);
+        return;
+      }
       if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        (e.target as HTMLElement | null)?.isContentEditable
+        !shouldCanvasHandleKeyboard({
+          eventTarget: e.target,
+          activeElement: document.activeElement,
+          canvasHost: canvasHostRef.current,
+          globalState: useWorkspaceStore.getState(),
+          hasLocalModal: showQuickAddModal || showAtlasModal,
+        })
       ) {
         return;
       }
@@ -294,7 +309,7 @@ export const InfiniteCanvas: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [doc.nodes, selectedNodeIds, activeNodeId, setSelectedNodeIds, duplicateNodes, deleteNodesBatch, moveNodesBatch]);
+  }, [doc.nodes, selectedNodeIds, activeNodeId, setSelectedNodeIds, duplicateNodes, deleteNodesBatch, moveNodesBatch, showQuickAddModal, showAtlasModal]);
 
   const [spacePressed, setSpacePressed] = useState(false);
   const [marqueeBox, setMarqueeBox] = useState<{
@@ -530,49 +545,55 @@ export const InfiniteCanvas: React.FC = () => {
     });
   }, [allKbEntries, kbQuery, kbCategory]);
 
-  const handleWheel = (e: React.WheelEvent) => {
-    // 弹窗 / 物质选择页 / 抽屉打开或事件来自弹层内部时，禁止穿透缩放画布
-    const targetEl = e.target as HTMLElement | null;
-    if (
-      showQuickAddModal ||
-      targetEl?.closest('[data-modal-overlay="true"], [role="dialog"], .fixed.inset-0')
-    ) {
-      return;
-    }
-    const st = useWorkspaceStore.getState();
-    if (
-      st.showExportModal ||
-      st.showEnginesModal ||
-      st.showPredictModal ||
-      st.showSandboxModal ||
-      st.showQuantumModal ||
-      st.showPeriodicModal ||
-      st.showEncyclopediaModal ||
-      st.showOcsrModal ||
-      st.showRetroModal ||
-      st.showThemeModal ||
-      st.commandPaletteOpen
-    ) {
-      return;
-    }
-    e.preventDefault();
-    const rect = canvasHostRef.current?.getBoundingClientRect();
-    const factor = e.deltaY < 0 ? 1.09 : 0.915;
-    const nextZoom = Math.max(0.32, Math.min(2.4, Number((zoom * factor).toFixed(3))));
-    if (rect) {
+  const wheelStateRef = useRef({ zoom, pan, showQuickAddModal, showAtlasModal });
+  wheelStateRef.current = { zoom, pan, showQuickAddModal, showAtlasModal };
+
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      const { zoom: curZoom, pan: curPan, showQuickAddModal: quickOpen, showAtlasModal: atlasOpen } =
+        wheelStateRef.current;
+      if (
+        !shouldCanvasHandleWheel({
+          target: e.target,
+          canvasHost: host,
+          globalState: useWorkspaceStore.getState(),
+          hasLocalModal: quickOpen || atlasOpen,
+        })
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const rect = host.getBoundingClientRect();
+      const factor = e.deltaY < 0 ? 1.09 : 0.915;
+      const nextZoom = Math.max(0.32, Math.min(2.4, Number((curZoom * factor).toFixed(3))));
       const cx = e.clientX - rect.left;
       const cy = e.clientY - rect.top;
-      const wx = (cx - pan.x) / zoom;
-      const wy = (cy - pan.y) / zoom;
+      const wx = (cx - curPan.x) / curZoom;
+      const wy = (cy - curPan.y) / curZoom;
       setPan({
         x: Math.round(cx - wx * nextZoom),
         y: Math.round(cy - wy * nextZoom),
       });
-    }
-    setZoom(nextZoom);
-  };
+      setZoom(nextZoom);
+    };
+    host.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => host.removeEventListener('wheel', onNativeWheel);
+  }, []);
 
   const handleBgPointerDown = (e: React.PointerEvent) => {
+    if (
+      !shouldCanvasHandleWheel({
+        target: e.target,
+        canvasHost: canvasHostRef.current,
+        globalState: useWorkspaceStore.getState(),
+        hasLocalModal: showQuickAddModal || showAtlasModal,
+      })
+    ) {
+      return;
+    }
+    blurActiveElementOutsideCanvas(canvasHostRef.current);
     setCanvasCtxMenu(null);
     setEditingStoichBadge(null);
     setUnmatchedMixPrompt(null);
@@ -833,7 +854,6 @@ export const InfiniteCanvas: React.FC = () => {
       className={`relative flex-1 min-h-0 w-full h-full bg-[#080d1a] overflow-hidden ${
         spacePressed ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
       }`}
-      onWheel={handleWheel}
       onPointerDown={handleBgPointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -1528,8 +1548,10 @@ export const InfiniteCanvas: React.FC = () => {
         {/* 化学计量比原地行内编辑器 */}
         {editingStoichBadge && (
           <form
+            data-layer="overlay"
             style={{ left: editingStoichBadge.x, top: editingStoichBadge.y }}
             onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
             onSubmit={(e) => {
               e.preventDefault();
               const v = parseFloat(editingStoichBadge.coeff);
@@ -1573,7 +1595,9 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 多选悬浮快捷操作条 */}
       {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length >= 2 && (
         <div
+          data-layer="overlay"
           onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
           className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center max-w-[92vw] gap-1.5 px-3 py-1.5 rounded-2xl bg-slate-900/95 border border-sky-500/50 shadow-2xl text-xs backdrop-blur-md"
         >
           <span className="text-sky-300 font-semibold px-1">
@@ -1731,7 +1755,9 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 沙盒推演诊断、竞争路径预警与二阶段校验浮卡 */}
       {lastSandboxReport && (
         <div
+          data-layer="overlay"
           onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
           className="absolute bottom-14 left-3 z-30 w-[380px] max-w-[92vw] max-h-[45vh] overflow-y-auto rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-2xl p-3 text-xs text-slate-200 space-y-2 backdrop-blur-md select-text"
         >
           <div className="flex items-start justify-between gap-2">
@@ -1967,7 +1993,10 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 画布自定义右键上下文菜单 */}
       {canvasCtxMenu && (
         <div
+          data-layer="overlay"
+          role="menu"
           onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
           onClick={() => setCanvasCtxMenu(null)}
           style={{ left: canvasCtxMenu.clientX, top: canvasCtxMenu.clientY }}
           className="fixed z-50 min-w-[180px] rounded-lg bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
@@ -2069,7 +2098,9 @@ export const InfiniteCanvas: React.FC = () => {
           className="absolute inset-0 z-10 flex items-center justify-center p-6 pointer-events-none"
         >
           <div
+            data-layer="overlay"
             onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
             className="pointer-events-auto w-full max-w-lg rounded-2xl bg-slate-900/95 border border-slate-800 shadow-2xl p-6 space-y-5 backdrop-blur-md"
           >
             <div className="space-y-1.5 text-center">
@@ -2160,8 +2191,10 @@ export const InfiniteCanvas: React.FC = () => {
 
       {/* 右下角画布悬浮控件 */}
       <div
+        data-layer="overlay"
         className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-800 rounded-lg p-1 shadow-xl text-xs"
         onPointerDown={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
       >
         <button
           type="button"
@@ -2237,6 +2270,7 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 主画布内联反应条件与机理知识库下拉面板 */}
       {openEdge && openEdgeReactant && (
         <div
+          data-layer="overlay"
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
           className="absolute top-3 left-3 z-30 w-[400px] max-w-[calc(100%-24px)] max-h-[calc(100%-24px)] rounded-xl bg-slate-900/98 border border-amber-500/50 shadow-2xl flex flex-col overflow-hidden text-xs backdrop-blur-md"
@@ -2478,8 +2512,7 @@ export const InfiniteCanvas: React.FC = () => {
             {showAllKb ? (
               <div className="space-y-2">
                 <input
-                  value={kbQuery}
-                  onChange={(e) => setKbQuery(e.target.value)}
+                  {...kbSearchInputProps}
                   placeholder={`检索全部 ${allKbEntries.length} 条本地机理（如 SN2, Suzuki, Click, 加氢裂解, 光催化, 吲哚）`}
                   className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
                 />
@@ -2641,7 +2674,9 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 未命中内置沙盒规则时的轻量快捷操作提示 */}
       {unmatchedMixPrompt && selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length < 2 && (
         <div
+          data-layer="overlay"
           onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
           className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/95 border border-sky-500/60 shadow-2xl text-xs backdrop-blur-md"
         >
           <span className="text-slate-200 max-w-[360px] truncate" title={unmatchedMixPrompt.summary}>

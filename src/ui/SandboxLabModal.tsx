@@ -233,6 +233,11 @@ export const SandboxLabModal: React.FC = () => {
 
   return (
     <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
       className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) setShowSandboxModal(false);

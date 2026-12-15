@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Grid3X3, Search, X } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { useImeSearchQuery } from './useImeSearchQuery';
 import { resolveTheme } from '../theme/themes';
 
 interface ElementCell {
@@ -181,7 +182,7 @@ export const PeriodicTableModal: React.FC = () => {
   const isDark = resolveTheme(themeId, customColors).isDark;
   const paletteMap = isDark ? CAT_PALETTE_DARK : CAT_PALETTE_LIGHT;
 
-  const [query, setQuery] = useState('');
+  const { query, inputProps: searchInputProps } = useImeSearchQuery('');
   const [selected, setSelected] = useState<ElementCell>(ELEMENTS_DATA[5]); // Default Carbon
 
   useEffect(() => {
@@ -213,6 +214,11 @@ export const PeriodicTableModal: React.FC = () => {
 
   return (
     <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
       className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) setShowPeriodicModal(false);
@@ -231,8 +237,7 @@ export const PeriodicTableModal: React.FC = () => {
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                {...searchInputProps}
                 placeholder="搜索符号/中文/序数"
                 className="pl-7 pr-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100 w-40 focus:outline-none focus:border-sky-500"
               />

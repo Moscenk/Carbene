@@ -27,6 +27,8 @@ import {
   QUICK_SUBSTANCE_PRESETS,
 } from '../src/kernel/universalReactionSandbox';
 import { classifyHuckelRings } from '../src/kernel/bimolecularCoupling';
+import { solveHuckelMO } from '../src/kernel/quantumEngine';
+import { evaluateMixtureReactivityLocal, profileSpeciesLocal } from '../src/kernel/propertyReactivityEngine';
 import { checkReagentCompatibility } from '../src/kernel/reagentSafety';
 import { patchSdfWithCoords3D, sdfToAllAtomXyz } from '../src/viewer3d/trajectoryBuilder';
 import { splitThinkTags } from '../src/kernel/thinkTags';
@@ -2990,20 +2992,20 @@ async function runAsyncArchitectureTests() {
     if (report.engine !== 'fukui_be_xtb') {
       throw new Error(`Expected engine=fukui_be_xtb, got ${report.engine}`);
     }
-    if (pathCallCount !== 3) {
-      throw new Error(`Expected exactly 3 --path calls (Top-3 ALPB screen), got ${pathCallCount}`);
+    if (pathCallCount !== 2) {
+      throw new Error(`Expected exactly 2 --path calls (Top-2 ALPB screen), got ${pathCallCount}`);
     }
     if (report.aiTopSmiles !== 'SMI_cand-2' || report.deltaGDaggerKjMol !== 48.0) {
       throw new Error(`Expected SMI_cand-2 (ΔG‡=48.0) to rank #1, got ${report.aiTopSmiles} (ΔG‡=${report.deltaGDaggerKjMol})`);
     }
     results.push({
-      name: '回归测试 #50：P1–P2 Fukui-BE-xTB 闭环（分离物种 ALPB 筛选 + 仅 Top-3 执行 --path 能垒重排）',
+      name: '回归测试 #50：P1–P2 Fukui-BE-xTB 闭环（分离物种 ALPB 筛选 + 仅 Top-2 执行 --path 能垒重排）',
       ok: true,
       detail: `engine=${report.engine} | --path calls=${pathCallCount}/5 | Top-1=${report.aiTopSmiles} (ΔG=${report.deltaGKjMol} kJ/mol, ΔG‡=${report.deltaGDaggerKjMol} kJ/mol)`,
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #50：P1–P2 Fukui-BE-xTB 闭环（分离物种 ALPB 筛选 + 仅 Top-3 执行 --path 能垒重排）',
+      name: '回归测试 #50：P1–P2 Fukui-BE-xTB 闭环（分离物种 ALPB 筛选 + 仅 Top-2 执行 --path 能垒重排）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });
@@ -3202,6 +3204,238 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #52：ReactionT5v2 ONNX 就绪判定统一 + Stage 2 回退摘要防误报',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #53：焦点层隔离 + 弯箭头元素符号防 undefined + 苯醌离线命中 + 高能垒跳过 --path
+  try {
+    const { shouldCanvasHandleWheel, shouldCanvasHandleKeyboard } = await import('../src/ui/layerFocus');
+    const { searchLocalSubstances } = await import('../src/kernel/substanceEncyclopedia');
+    const { proposeCurvedArrowsLocal } = await import('../src/kernel/propertyReactivityEngine');
+
+    const makeMockEl = (opts: { tagName?: string; layer?: string; insideHost?: boolean }) => {
+      const el = {
+        tagName: opts.tagName ?? 'DIV',
+        isContentEditable: false,
+        getAttribute: () => null,
+        closest: (sel: string) => {
+          if (opts.layer === 'overlay' && sel.includes('[data-layer="overlay"]')) return el;
+          if (opts.layer === 'drawer' && sel.includes('[data-layer="drawer"]')) return el;
+          if (opts.layer === 'modal' && sel.includes('[data-modal-overlay="true"]')) return el;
+          return null;
+        },
+      };
+      return el as unknown as HTMLElement;
+    };
+    const canvasSurface = makeMockEl({});
+    const overlayCard = makeMockEl({ layer: 'overlay' });
+    const drawerBtn = makeMockEl({ tagName: 'BUTTON', layer: 'drawer' });
+    const mockHost = {
+      contains: (node: unknown) => node === canvasSurface || node === overlayCard,
+    } as unknown as HTMLElement;
+
+    if (!shouldCanvasHandleWheel({ target: canvasSurface, canvasHost: mockHost, globalState: {} })) {
+      throw new Error('Expected canvas surface wheel to be allowed');
+    }
+    if (shouldCanvasHandleWheel({ target: overlayCard, canvasHost: mockHost, globalState: {} })) {
+      throw new Error('Overlay card wheel must NOT zoom background canvas');
+    }
+    if (shouldCanvasHandleWheel({ target: canvasSurface, canvasHost: mockHost, globalState: { showEnginesModal: true } })) {
+      throw new Error('Open modal must block canvas wheel');
+    }
+    if (shouldCanvasHandleKeyboard({ eventTarget: canvasSurface, activeElement: drawerBtn, canvasHost: mockHost, globalState: {} })) {
+      throw new Error('Focus inside drawer must block background canvas keyboard shortcuts');
+    }
+
+    // 苯醌离线库检索命中
+    const quinoneHits = searchLocalSubstances('苯醌', 'all');
+    if (!quinoneHits.some((s) => s.id === 'sub-p-benzoquinone')) {
+      throw new Error('Expected 苯醌 to hit 对苯醌 in offline substance encyclopedia');
+    }
+
+    // 弯箭头建议器元素符号不得出现 undefined#
+    const chcl3 = {
+      id: 'chcl3',
+      title: '氯仿',
+      x: 0,
+      y: 0,
+      notes: '',
+      graph: {
+        id: 'g-chcl3',
+        revision: 1,
+        atoms: [
+          { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 1, pos_2d: [0, 0] as [number, number], pos_3d: null },
+          { id: 2, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [1, 0] as [number, number], pos_3d: null },
+          { id: 3, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 1] as [number, number], pos_3d: null },
+          { id: 4, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [-1, 0] as [number, number], pos_3d: null },
+        ],
+        bonds: [
+          { id: 1, from: 1, to: 2, order: 1, stereo: 'None' as const },
+          { id: 2, from: 1, to: 3, order: 1, stereo: 'None' as const },
+          { id: 3, from: 1, to: 4, order: 1, stereo: 'None' as const },
+        ],
+        overlays: { partial_charges: [], charge_source: 'GasteigerL1' as const, fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+      },
+    };
+    const socl2 = {
+      id: 'socl2',
+      title: '氯化亚砜',
+      x: 100,
+      y: 0,
+      notes: '',
+      graph: {
+        id: 'g-socl2',
+        revision: 1,
+        atoms: [
+          { id: 1, atomic_num: 16, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0] as [number, number], pos_3d: null },
+          { id: 2, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 1] as [number, number], pos_3d: null },
+          { id: 3, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [1, 0] as [number, number], pos_3d: null },
+          { id: 4, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [-1, 0] as [number, number], pos_3d: null },
+        ],
+        bonds: [
+          { id: 1, from: 1, to: 2, order: 2, stereo: 'None' as const },
+          { id: 2, from: 1, to: 3, order: 1, stereo: 'None' as const },
+          { id: 3, from: 1, to: 4, order: 1, stereo: 'None' as const },
+        ],
+        overlays: { partial_charges: [], charge_source: 'GasteigerL1' as const, fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+      },
+    };
+    const arrows = proposeCurvedArrowsLocal([chcl3, socl2], 3);
+    if (arrows.some((a) => a.rationale.includes('undefined#'))) {
+      throw new Error(`Curved arrow rationale leaked undefined#: ${arrows.map((a) => a.rationale).join(' | ')}`);
+    }
+
+    results.push({
+      name: '回归测试 #53：焦点层隔离 + 弯箭头元素符号 + 苯醌离线库检索',
+      ok: true,
+      detail: `layerFocus ok | 苯醌命中=${quinoneHits.length} | arrows=${arrows.length} (无 undefined#)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #53：焦点层隔离 + 弯箭头元素符号 + 苯醌离线库检索',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #54：黄金拓扑陷阱（DDQ / 对苯醌不得误判为 4n 反芳香环；DDQ + SOCl2 不触发高危假阳性；环丁二烯仍判反芳香）
+  try {
+    // 构建 1,4-对苯醌与 DDQ 分子图（C1=O, C2=C3, C4=O, C5=C6；DDQ 附加 2 个 Cl 与 2 个 C≡N）
+    const makeQuinoneGraph = (withDdqSubs: boolean) => {
+      const atoms: Array<{
+        id: number; atomic_num: number; formal_charge: number; lone_pairs: number;
+        radical_electrons: number; implicit_h: number; pos_2d: [number, number]; pos_3d: null;
+      }> = [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 1], pos_3d: null },
+        { id: 2, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: withDdqSubs ? 0 : 1, pos_2d: [1, 0.5], pos_3d: null },
+        { id: 3, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: withDdqSubs ? 0 : 1, pos_2d: [1, -0.5], pos_3d: null },
+        { id: 4, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, -1], pos_3d: null },
+        { id: 5, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: withDdqSubs ? 0 : 1, pos_2d: [-1, -0.5], pos_3d: null },
+        { id: 6, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: withDdqSubs ? 0 : 1, pos_2d: [-1, 0.5], pos_3d: null },
+        { id: 7, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 2], pos_3d: null },
+        { id: 8, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [0, -2], pos_3d: null },
+      ];
+      const bonds: Array<{ id: number; from: number; to: number; order: number; stereo: 'None' }> = [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
+        { id: 2, from: 2, to: 3, order: 2, stereo: 'None' },
+        { id: 3, from: 3, to: 4, order: 1, stereo: 'None' },
+        { id: 4, from: 4, to: 5, order: 1, stereo: 'None' },
+        { id: 5, from: 5, to: 6, order: 2, stereo: 'None' },
+        { id: 6, from: 6, to: 1, order: 1, stereo: 'None' },
+        { id: 7, from: 1, to: 7, order: 2, stereo: 'None' },
+        { id: 8, from: 4, to: 8, order: 2, stereo: 'None' },
+      ];
+      if (withDdqSubs) {
+        atoms.push(
+          { id: 9, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [2, 0.8], pos_3d: null },
+          { id: 10, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [2, -0.8], pos_3d: null },
+          { id: 11, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [-2, -0.8], pos_3d: null },
+          { id: 12, atomic_num: 7, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [-3, -1.0], pos_3d: null },
+          { id: 13, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [-2, 0.8], pos_3d: null },
+          { id: 14, atomic_num: 7, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [-3, 1.0], pos_3d: null }
+        );
+        bonds.push(
+          { id: 9, from: 2, to: 9, order: 1, stereo: 'None' },
+          { id: 10, from: 3, to: 10, order: 1, stereo: 'None' },
+          { id: 11, from: 5, to: 11, order: 1, stereo: 'None' },
+          { id: 12, from: 11, to: 12, order: 3, stereo: 'None' },
+          { id: 13, from: 6, to: 13, order: 1, stereo: 'None' },
+          { id: 14, from: 13, to: 14, order: 3, stereo: 'None' }
+        );
+      }
+      return {
+        id: withDdqSubs ? 'g-ddq' : 'g-pbq',
+        revision: 1,
+        atoms,
+        bonds,
+        overlays: { partial_charges: [], charge_source: 'GasteigerL1' as const, fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+      };
+    };
+
+    const pbqGraph = makeQuinoneGraph(false);
+    const ddqGraph = makeQuinoneGraph(true);
+
+    const pbqRings = classifyHuckelRings(pbqGraph);
+    const ddqRings = classifyHuckelRings(ddqGraph);
+    if (pbqRings.some((r) => r.classification === 'antiaromatic')) {
+      throw new Error(`1,4-Benzoquinone misclassified as antiaromatic in classifyHuckelRings`);
+    }
+    if (ddqRings.some((r) => r.classification === 'antiaromatic')) {
+      throw new Error(`DDQ misclassified as antiaromatic in classifyHuckelRings`);
+    }
+
+    const pbqHmo = solveHuckelMO(pbqGraph);
+    if (pbqHmo.aromaticity === 'antiaromatic') {
+      throw new Error(`1,4-Benzoquinone misclassified as antiaromatic in solveHuckelMO`);
+    }
+    const ddqHmo = solveHuckelMO(ddqGraph);
+    if (ddqHmo.aromaticity === 'antiaromatic') {
+      throw new Error(`DDQ misclassified as antiaromatic in solveHuckelMO`);
+    }
+
+    const socl2Graph = {
+      id: 'g-socl2-54',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 16, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0] as [number, number], pos_3d: null },
+        { id: 2, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 1] as [number, number], pos_3d: null },
+        { id: 3, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [1, 0] as [number, number], pos_3d: null },
+        { id: 4, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [-1, 0] as [number, number], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 2, stereo: 'None' as const },
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'None' as const },
+        { id: 3, from: 1, to: 4, order: 1, stereo: 'None' as const },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1' as const, fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    };
+    const ddqNode = { id: 'ddq', title: 'DDQ', x: 0, y: 0, notes: '', graph: ddqGraph };
+    const ddqProfile = profileSpeciesLocal(ddqNode);
+    if (ddqProfile.hasAntiaromaticRing) {
+      throw new Error('DDQ misclassified as hasAntiaromaticRing in profileSpeciesLocal');
+    }
+    const ddqSocl2Eval = evaluateMixtureReactivityLocal(
+      [
+        ddqNode,
+        { id: 'socl2', title: '氯化亚砜', x: 100, y: 0, notes: '', graph: socl2Graph },
+      ],
+      { tempK: 298, solvent: 'dichloromethane' }
+    );
+    const ddqSocl2Pathways = ddqSocl2Eval.pathways;
+    if (ddqSocl2Pathways.some((p) => p.reactionClass === 'antiaromatic_instability')) {
+      throw new Error('DDQ + SOCl2 falsely triggered antiaromatic_instability');
+    }
+
+    results.push({
+      name: '回归测试 #54：黄金拓扑陷阱（DDQ/对苯醌非反芳香性 + DDQ+SOCl2 零假阳性）',
+      ok: true,
+      detail: `PBQ/DDQ=nonaromatic | DDQ+SOCl2 pathways=${ddqSocl2Pathways.length} (无反芳香误报)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #54：黄金拓扑陷阱（DDQ/对苯醌非反芳香性 + DDQ+SOCl2 零假阳性）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

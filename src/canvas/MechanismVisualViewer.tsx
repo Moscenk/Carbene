@@ -18,6 +18,7 @@ import {
 } from '../kernel/reactionKnowledgeBase';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { resolveTheme } from '../theme/themes';
+import { useImeSearchQuery } from '../ui/useImeSearchQuery';
 
 const KB_TO_ATLAS_ID: Record<string, string> = {
   sn2_substitution: 'sn2_walden',
@@ -758,7 +759,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
 
   const [domain, setDomain] = useState<MechAtlasDomain | 'all' | 'kb'>('all');
   const [kbCategory, setKbCategory] = useState<ReactionCategory | '全部'>('全部');
-  const [searchQuery, setSearchQuery] = useState('');
+  const { query: searchQuery, inputProps: searchInputProps } = useImeSearchQuery('');
   const [kbRev, setKbRev] = useState(0);
   const [selectedId, setSelectedId] = useState<string>(
     initialAtlasId || dynamicEntry?.id || MECHANISM_VISUAL_ATLAS[0].id
@@ -1077,7 +1078,18 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
   const showKbList = domain === 'kb';
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-5xl h-[85vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -1107,8 +1119,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  {...searchInputProps}
                   placeholder={`搜索 ${MECHANISM_VISUAL_ATLAS.length} 套精绘 + ${kbEntries.length} 条反应机理…`}
                   className="w-full pl-8 pr-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[11px] focus:outline-none focus:border-sky-500"
                 />

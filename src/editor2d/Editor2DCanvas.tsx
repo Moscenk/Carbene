@@ -39,6 +39,7 @@ import {
   assignEnhancedStereoGroup,
   setAtomRGroupLabel,
 } from '../kernel/advancedChemFeatures';
+import { blurActiveElementOutsideCanvas, shouldCanvasHandleKeyboard } from '../ui/layerFocus';
 
 const HOTKEY_ELEMENTS: Record<string, string> = {
   c: 'C',
@@ -154,6 +155,7 @@ interface DragMoveSelection {
  * 单一共享 2D 分子编辑器与语义化弯箭头交互层（支持框选子图、平移/旋转/翻转/复制粘贴、右键菜单）
  */
 export const Editor2DCanvas: React.FC = () => {
+  const editorHostRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   const doc = useWorkspaceStore((s) => s.doc);
@@ -397,9 +399,19 @@ export const Editor2DCanvas: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && showShortcutHelp) {
+        e.preventDefault();
+        setShowShortcutHelp(false);
+        return;
+      }
       if (
-        document.activeElement instanceof HTMLInputElement ||
-        document.activeElement instanceof HTMLTextAreaElement
+        !shouldCanvasHandleKeyboard({
+          eventTarget: e.target,
+          activeElement: document.activeElement,
+          canvasHost: editorHostRef.current,
+          globalState: useWorkspaceStore.getState(),
+          hasLocalModal: showShortcutHelp,
+        })
       ) {
         return;
       }
@@ -625,6 +637,7 @@ export const Editor2DCanvas: React.FC = () => {
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    blurActiveElementOutsideCanvas(editorHostRef.current);
     setCtxMenu(null);
     if (e.button !== 0) return;
     const [x, y] = clientToSvg(e);
@@ -1028,7 +1041,10 @@ export const Editor2DCanvas: React.FC = () => {
   if (!activeNode) return null;
 
   return (
-    <div className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col">
+    <div
+      ref={editorHostRef}
+      className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col"
+    >
       {/* 顶部返回无限画布面包屑 + 框选操作栏 */}
       <div className="h-9 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2">
         <div className="flex items-center gap-2 min-w-0">

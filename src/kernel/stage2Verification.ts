@@ -744,11 +744,88 @@ export async function runStage2ReactionVerification(
     }
   }
 
-  // --- Stage 2C: 零 Python 纯 Rust chem-core Fukui-BE 枚举 + ALPB 分离物种热力学初筛 + Top-3 3.2Å 复合物 xTB --path 能垒排序 ---
+  // --- Stage 2C: 零 Python 纯 Rust chem-core Fukui-BE 枚举 + ALPB 分离物种热力学初筛 + Top-2 3.2Å 复合物 xTB --path 能垒排序 ---
+  // 双轨路由 + 角色/惰性溶剂白名单拦截：
+  // 1) 若 ReactionT5v2 已明确原样回显未反应底物（无新产物），尊重 ML 无反应先验，不再强行 Fukui-BE 枚举
+  // 2) 若体系为室温双亲电/双氧化剂（E+E，如 DDQ + SOCl2）或「惰性溶剂 + 亲电试剂」（如 CHCl3 + SOCl2），跳过 Fukui-BE 伪结构枚举
+  const classifySimpleRole = (g: ChemGraph): 'inert_solvent' | 'electrophile_oxidant' | 'active_nucleophile_or_reductant' | 'general' => {
+    const formula = computeSummary(g).formula;
+    if (
+      formula === 'CHCl3' ||
+      formula === 'CH2Cl2' ||
+      formula === 'CCl4' ||
+      formula === 'C4H8O' ||
+      formula === 'C4H10O' ||
+      formula === 'C7H8' ||
+      formula === 'C6H14'
+    ) {
+      // 仅对无 O-H / N-H / C=O / 负电荷的中性常见溶剂标为惰性溶剂
+      const hasActivePolar = g.atoms.some(
+        (a) =>
+          a.formal_charge !== 0 ||
+          ((a.atomic_num === 8 || a.atomic_num === 7) && (a.implicit_h ?? 0) > 0)
+      );
+      const hasDoubleBond = g.bonds.some((b) => b.order >= 2 && formula !== 'C7H8');
+      if (!hasActivePolar && !hasDoubleBond) return 'inert_solvent';
+    }
+    // 含金属氢化物（Al/B/Li/Na/K）或带负电荷强碱/亲核试剂
+    const hasHydrideOrAnion = g.atoms.some(
+      (a) =>
+        a.formal_charge < 0 ||
+        a.atomic_num === 13 ||
+        a.atomic_num === 5 ||
+        a.atomic_num === 3 ||
+        a.atomic_num === 11 ||
+        a.atomic_num === 19
+    );
+    if (hasHydrideOrAnion) return 'active_nucleophile_or_reductant';
+    // 含活泼氢（O-H / N-H / S-H）的亲核/质子给体（如羧酸、醇、胺）
+    const hasProticNu = g.atoms.some(
+      (a) => (a.atomic_num === 8 || a.atomic_num === 7 || a.atomic_num === 16) && (a.implicit_h ?? 0) > 0
+    );
+    if (hasProticNu) return 'active_nucleophile_or_reductant';
+    // 典型中性亲电试剂/氧化剂（如 SOCl2, POCl3, 苯醌/DDQ 等：无活泼氢、含强吸电子 S=O / C=O + 卤素/氰基）
+    const hasSoCl =
+      g.atoms.some((a) => a.atomic_num === 16 || a.atomic_num === 15) &&
+      g.atoms.some((a) => a.atomic_num === 17 || a.atomic_num === 35);
+    const exoCarbonylCount = g.bonds.filter((b) => {
+      if (b.order < 2) return false;
+      const u = g.atoms.find((a) => a.id === b.from);
+      const v = g.atoms.find((a) => a.id === b.to);
+      return (u?.atomic_num === 6 && v?.atomic_num === 8) || (v?.atomic_num === 6 && u?.atomic_num === 8);
+    }).length;
+    const hasEwg = g.atoms.some((a) => a.atomic_num === 17 || a.atomic_num === 9 || a.atomic_num === 7);
+    if (hasSoCl || (exoCarbonylCount >= 2 && hasEwg)) {
+      return 'electrophile_oxidant';
+    }
+    return 'general';
+  };
+
+  const reactantRoles = reactantNodes.map((n) => classifySimpleRole(n.graph));
+  const isAllElectrophile =
+    reactantRoles.length >= 2 && reactantRoles.every((r) => r === 'electrophile_oxidant');
+  const isInertSolventPlusElectrophile =
+    conditions.tempK < 350 &&
+    reactantRoles.length >= 2 &&
+    reactantRoles.some((r) => r === 'inert_solvent') &&
+    reactantRoles.every((r) => r === 'inert_solvent' || r === 'electrophile_oxidant');
+  const t5ConfirmedNoReaction = t5Ran && t5EchoFilteredCount > 0 && aiCandidates.length === 0;
+
+  if (t5ConfirmedNoReaction) {
+    details.push('ReactionT5v2 明确回显原反应物（预测无反应），尊重深度学习先验跳过 Fukui-BE 枚举');
+  } else if (isAllElectrophile) {
+    details.push('反应角色拦截：检测到双亲电/双氧化剂体系（E + E，无亲核/还原组分），室温下无自发反应，跳过 Fukui-BE 枚举');
+  } else if (isInertSolventPlusElectrophile) {
+    details.push('惰性溶剂白名单保护：体系仅含常规惰性溶剂与中性亲电试剂（无强碱/强还原剂解锁），室温下不反应，跳过 Fukui-BE 枚举');
+  }
+
   let usedFukuiBeXtb = false;
   let realPathBarrierKj: number | null = null;
   const canEnumerateFukui =
     !isPureInorganicMixture &&
+    !t5ConfirmedNoReaction &&
+    !isAllElectrophile &&
+    !isInertSolventPlusElectrophile &&
     canUseXtb &&
     reactantXtbSum !== null &&
     reactantNodes.length >= 2 &&
@@ -806,15 +883,33 @@ export async function runStage2ReactionVerification(
           });
         }
 
-        // 2) ALPB 热力学初筛排序，仅对 Top-3 候选执行 3.0–3.5 Å 对齐 + UFF 预松弛 + 18s 硬超时 xtb --path
+        // 2) ALPB 热力学初筛排序：
+        //    - ΔG > +80 kJ/mol 直接判热力学禁阻并跳过 --path（消除强行推向高能离子对引发的 SCF 不收敛）
+        //    - 仅对分离物种 ΔG <= +40 kJ/mol 的 Top-2 候选启动 3.2 Å 对齐复合物 --path 能垒搜索
         evaluated.sort(
           (a, b) =>
             (a.evalItem.deltaGKjMol ?? 1e6) - (b.evalItem.deltaGKjMol ?? 1e6)
         );
-        const MAX_PATH_CANDIDATES = 3;
+        const MAX_PATH_CANDIDATES = 2;
+        const THERMO_FORBIDDEN_PATH_SKIP_KJ = 80;
+        const PATH_ELIGIBLE_MAX_DG_KJ = 40;
         const topForPath = evaluated.slice(0, MAX_PATH_CANDIDATES);
 
         for (const item of topForPath) {
+          if (typeof item.evalItem.deltaGKjMol === 'number') {
+            if (item.evalItem.deltaGKjMol > THERMO_FORBIDDEN_PATH_SKIP_KJ) {
+              details.push(
+                `候选 ${item.evalItem.smiles} 热力学禁阻（ΔG = +${item.evalItem.deltaGKjMol} kJ/mol > +${THERMO_FORBIDDEN_PATH_SKIP_KJ} kJ/mol），自动跳过 --path 过渡态搜索`
+              );
+              continue;
+            }
+            if (item.evalItem.deltaGKjMol > PATH_ELIGIBLE_MAX_DG_KJ) {
+              details.push(
+                `候选 ${item.evalItem.smiles} 吸热偏高（ΔG = +${item.evalItem.deltaGKjMol} kJ/mol > +${PATH_ELIGIBLE_MAX_DG_KJ} kJ/mol），跳过 --path 搜索并保留分离物种 ΔG 评估`
+              );
+              continue;
+            }
+          }
           try {
             const aligned = await complexFn(
               item.raw.reactant_supergraph,

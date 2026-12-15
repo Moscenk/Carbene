@@ -16,11 +16,9 @@ function DownloadProgressBar({
   const phaseLabel =
     phase === 'extracting'
       ? '正在解压…'
-      : phase === 'installing-python'
-        ? '正在部署独立内嵌 Python 与 onnxruntime…'
-        : pct === null
-          ? `已下载 ${mb(downloaded)} MB`
-          : `已下载 ${mb(downloaded)} / ${mb(total)} MB`;
+      : pct === null
+        ? `已下载 ${mb(downloaded)} MB`
+        : `已下载 ${mb(downloaded)} / ${mb(total)} MB`;
 
   return (
     <div className="w-full space-y-1">
@@ -48,13 +46,7 @@ export const LocalEnginesModal: React.FC = () => {
   const setReactionModelEnabled = useWorkspaceStore((s) => s.setReactionModelEnabled);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const refreshReactionModelStatus = useWorkspaceStore((s) => s.refreshReactionModelStatus);
-  const downloadOfflineReactionModel = useWorkspaceStore((s) => s.downloadOfflineReactionModel);
   const downloadInt8Model = useWorkspaceStore((s) => s.downloadInt8Model);
-  const installOfflineReactionDeps = useWorkspaceStore((s) => s.installOfflineReactionDeps);
-  const isDownloadingModel = useWorkspaceStore((s) => s.isDownloadingModel);
-  const isInstallingReactionDeps = useWorkspaceStore((s) => s.isInstallingReactionDeps);
-  const pythonCustomPath = useWorkspaceStore((s) => s.pythonCustomPath);
-  const setPythonCustomPath = useWorkspaceStore((s) => s.setPythonCustomPath);
   const reactionModelDir = useWorkspaceStore((s) => s.reactionModelDir);
   const setReactionModelDir = useWorkspaceStore((s) => s.setReactionModelDir);
 
@@ -75,11 +67,9 @@ export const LocalEnginesModal: React.FC = () => {
 
   const isDesktop = isTauriRuntime();
   const [isDownloadingInt8, setIsDownloadingInt8] = useState(false);
-  const [showExperimental, setShowExperimental] = useState(false);
   const [notice, setNotice] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
   const [xtbMirror, setXtbMirror] = useState('');
   const [hfMirror, setHfMirror] = useState('');
-  const [pipMirror, setPipMirror] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -99,6 +89,11 @@ export const LocalEnginesModal: React.FC = () => {
 
   return (
     <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-[2px] p-4"
       onMouseDown={() => setOpen(false)}
     >
@@ -220,7 +215,7 @@ export const LocalEnginesModal: React.FC = () => {
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-slate-100">
-                ReactionT5v2-forward 离线反应预测（MIT）
+                ReactionT5v2-forward 离线反应预测（Rust 原生 ONNX）
               </span>
               <div className="flex items-center gap-1.5">
                 <button
@@ -239,65 +234,22 @@ export const LocalEnginesModal: React.FC = () => {
                     reactionReady ? 'cb-pill-success' : 'cb-pill-warn'
                   }`}
                 >
-                  {reactionReady
-                    ? '已就绪'
-                    : reactionModelStatus?.installed
-                      ? '环境待补齐'
-                      : '待安装'}
+                  {reactionReady ? '已就绪' : '待下载模型'}
                 </span>
               </div>
             </div>
             <p className="text-slate-400">
-              {reactionModelStatus?.message ?? '正在检测 Python 与模型状态…'}
+              {reactionModelStatus?.message ?? '正在检测 Rust 原生 ONNX 模型状态…'}
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={pythonCustomPath}
-                onChange={(e) => setPythonCustomPath(e.target.value)}
-                placeholder="可选：自定义 Python 路径（留空优先使用内嵌 sidecar/python）"
-                className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-              />
-              <input
-                type="text"
-                value={reactionModelDir}
-                onChange={(e) => setReactionModelDir(e.target.value)}
-                placeholder="可选：自定义模型目录（留空自动探测 sidecar 与 data/models）"
-                className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-              />
-            </div>
+            <input
+              type="text"
+              value={reactionModelDir}
+              onChange={(e) => setReactionModelDir(e.target.value)}
+              placeholder="可选：自定义 ReactionT5v2 ONNX 模型目录（留空自动探测 sidecar 与 data/models）"
+              className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+            />
 
-            {/* 模型已安装但缺运行环境时，提供一键补齐独立内嵌 Python + onnxruntime + tokenizers */}
-            {isDesktop && reactionModelStatus?.installed && !reactionReady && (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <input
-                  type="text"
-                  value={pipMirror}
-                  onChange={(e) => setPipMirror(e.target.value)}
-                  placeholder="可选 PyPI 镜像（如 https://pypi.tuna.tsinghua.edu.cn/simple）"
-                  className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-                />
-                <button
-                  type="button"
-                  disabled={isInstallingReactionDeps}
-                  onClick={() => {
-                    setNotice(null);
-                    void installOfflineReactionDeps(pipMirror.trim() || undefined)
-                      .then(() => flash('独立内嵌 Python 与 ONNX 推理依赖已安装完成'))
-                      .catch((err: unknown) =>
-                        flashError(err instanceof Error ? err.message : String(err))
-                      );
-                  }}
-                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
-                >
-                  {isInstallingReactionDeps
-                    ? '正在部署 Python 与依赖…'
-                    : '一键补齐独立 Python + ONNX 依赖'}
-                </button>
-              </div>
-            )}
-
-            {isDesktop && !reactionModelStatus?.installed && (
+            {isDesktop && !reactionReady && (
               <div className="space-y-2 pt-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -307,7 +259,7 @@ export const LocalEnginesModal: React.FC = () => {
                       setNotice(null);
                       setIsDownloadingInt8(true);
                       void downloadInt8Model(hfMirror.trim() || undefined)
-                        .then(() => flash('ReactionT5 INT8 模型与独立推理环境已就绪，可全程离线预测'))
+                        .then(() => flash('ReactionT5 INT8 模型已就绪，Rust 原生 ONNX 零 Python 离线推理已激活'))
                         .catch((err: unknown) =>
                           flashError(err instanceof Error ? err.message : String(err))
                         )
@@ -317,15 +269,15 @@ export const LocalEnginesModal: React.FC = () => {
                   >
                     {isDownloadingInt8
                       ? '正在下载安装 ReactionT5 INT8…'
-                      : '一键下载安装 ReactionT5 INT8（192 MB）'}
+                      : '一键下载 ReactionT5 INT8 模型（192 MB）'}
                   </button>
                   <span className="cb-pill-success px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))]">
-                    推荐 · 自动配置独立 Python + onnxruntime
+                    纯 Rust 原生 ONNX · 零 Python 依赖
                   </span>
                 </div>
                 <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
-                  体积为 PyTorch 版（758 MB）的四分之一，CPU 推理快约 6 倍且 Top-1 结果一致；
-                  无需本机预装 Python 或 PyTorch/CUDA，缺失时自动部署独立 Embeddable Python + onnxruntime + tokenizers。
+                  内置 Rust ONNX Runtime 与分词器，彻底摆脱 Python 与 PyTorch 环境；
+                  下载 192 MB INT8 模型包后即可全程断网毫秒级推理。
                 </p>
                 {isDownloadingInt8 && (
                   <DownloadProgressBar progress={downloadProgress['t5-int8']} />
@@ -337,43 +289,6 @@ export const LocalEnginesModal: React.FC = () => {
                   placeholder="可选 GitHub 加速前缀（如 https://ghfast.top，留空直连）"
                   className="w-full px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 />
-
-                {/* 实验性路径：完整 PyTorch FP32 权重 */}
-                <button
-                  type="button"
-                  onClick={() => setShowExperimental((v) => !v)}
-                  className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 underline decoration-dotted"
-                >
-                  {showExperimental ? '收起实验性选项' : '实验性：使用完整 PyTorch 权重（⟶）'}
-                </button>
-                {showExperimental && (
-                  <div className="rounded border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-2">
-                    <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300">
-                      需要 758 MB 权重 + 约 1.7 GB 的 torch/transformers 依赖，推理慢约 6 倍，仅在需要微调或排查 INT8 差异时使用。
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={
-                          isDownloadingModel ||
-                          !reactionModelStatus?.pythonAvailable ||
-                          !reactionModelStatus?.depsOk
-                        }
-                        onClick={() => {
-                          setNotice(null);
-                          void downloadOfflineReactionModel(hfMirror.trim() || undefined)
-                            .then(() => flash('PyTorch 权重已下载并启用'))
-                            .catch((err: unknown) =>
-                              flashError(err instanceof Error ? err.message : String(err))
-                            );
-                        }}
-                        className="cb-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
-                      >
-                        {isDownloadingModel ? '正在下载…' : '下载 PyTorch 权重（758 MB）'}
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
           </div>

@@ -59,6 +59,15 @@ def has_onnx_weights(model_dir: Path) -> bool:
     return find_onnx_pair(model_dir) is not None
 
 
+def has_torch_weights(model_dir: Path) -> bool:
+    return (
+        (model_dir / "model.safetensors").exists()
+        or (model_dir / "pytorch_model.bin").exists()
+        or any(model_dir.glob("model-*.safetensors"))
+        or any(model_dir.glob("pytorch_model-*.bin"))
+    )
+
+
 def is_onnx_runtime_available() -> bool:
     """要求 onnxruntime + numpy + (tokenizers 或 transformers)，不依赖 optimum/torch。"""
     try:
@@ -421,14 +430,29 @@ def do_predict(model_dir: Path, reactant: str, reagent: str, top_k: int, backend
     except Exception:
         cuda_ready = False
 
+    has_onnx = has_onnx_weights(model_dir)
+    has_torch = has_torch_weights(model_dir)
+    onnx_ready = is_onnx_runtime_available()
+
     use_onnx = False
     if backend == "onnx":
-        use_onnx = is_onnx_runtime_available() and has_onnx_weights(model_dir)
+        use_onnx = onnx_ready and has_onnx
         if not use_onnx:
-            sys.stderr.write("已指定 --backend onnx，但缺少 onnxruntime / tokenizers 或 ONNX 权重文件\n")
+            sys.stderr.write("已指定 --backend onnx，但缺少 onnxruntime / tokenizers / numpy 或 ONNX 权重文件\n")
             sys.exit(4)
-    elif backend == "auto" and not cuda_ready:
-        use_onnx = is_onnx_runtime_available() and has_onnx_weights(model_dir)
+    elif backend == "auto":
+        # 目录中仅有 ONNX 权重（无 PyTorch 权重）时，即使本机有 CUDA GPU 也必须走 ONNX，
+        # 严禁静默落入 PyTorch 报误导性的 "no file named model.safetensors"。
+        if has_onnx and not has_torch:
+            if not onnx_ready:
+                sys.stderr.write(
+                    "检测到本地 ReactionT5v2 INT8 ONNX 模型，但当前 Python 缺少 onnxruntime / tokenizers / numpy；"
+                    "请在「计算引擎」中点击一键补齐独立 Python 依赖。\n"
+                )
+                sys.exit(2)
+            use_onnx = True
+        elif not cuda_ready and has_onnx and onnx_ready:
+            use_onnx = True
 
     active_backend = "torch"
     if use_onnx:

@@ -19,12 +19,13 @@ import type { ChemGraph } from '../kernel/types';
 import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { SubstanceMacroVisual } from './SubstanceMacroVisual';
+import { useImeSearchQuery } from './useImeSearchQuery';
 
 export const EncyclopediaModal: React.FC = () => {
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
 
-  const [query, setQuery] = useState('');
+  const { query, inputProps: searchInputProps } = useImeSearchQuery('');
   const [category, setCategory] = useState<SubstanceCategory | 'all'>('all');
   const [selected, setSelected] = useState<SubstanceEntryWithSource | null>(null);
   const [copiedCas, setCopiedCas] = useState(false);
@@ -169,7 +170,14 @@ export const EncyclopediaModal: React.FC = () => {
   }, [active?.id, active?.smiles]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
       <div className="w-full max-w-4xl h-[82vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -227,8 +235,7 @@ export const EncyclopediaModal: React.FC = () => {
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              {...searchInputProps}
               placeholder="按中英文名、缩写、CAS 号、分子式或用途搜索（如 DMSO、67-68-5、mCPBA、BINAP、布洛芬）"
               className="w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />

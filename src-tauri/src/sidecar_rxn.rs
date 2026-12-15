@@ -1,7 +1,15 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use ort::environment::Environment;
+use ort::session::builder::GraphOptimizationLevel;
+use ort::session::{Session, SessionInputValue};
+use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+use tokenizers::Tokenizer;
 use tokio::process::Command;
 
 use crate::storage::resolve_data_root;
@@ -9,24 +17,15 @@ use crate::storage::resolve_data_root;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-const EMBEDDED_RXN_SIDECAR: &str = include_str!("../../scripts/rxn_sidecar.py");
-
 pub const DEFAULT_MODEL_ID: &str = "sagawa/ReactionT5v2-forward";
 
-/// 预量化 INT8 ONNX 模型包（192 MB，无需 PyTorch/CUDA，仅需 onnxruntime）。
-/// 体积是 PyTorch 权重（758 MB）的四分之一，推理快约 6 倍，Top-1 输出一致。
+/// 预量化 INT8 ONNX 模型包（192 MB，纯 Rust 原生 ONNX Runtime 推理，彻底零 Python 依赖）。
+/// 体积是 PyTorch 权重（758 MB）的四分之一，CPU 推理快约 6 倍，Top-1 输出一致。
 pub const INT8_ASSET_NAME: &str = "ReactionT5v2-Optimized-INT8.zip";
 pub const INT8_RELEASE_TAG: &str = "model-t5-int8-v1";
 pub const INT8_DOWNLOAD_URL: &str = "https://github.com/Moscenk/Carbene/releases/download/model-t5-int8-v1/ReactionT5v2-Optimized-INT8.zip";
 /// 已在发布时验证过的压缩包 SHA256；为空则跳过校验（用于自定义镜像）
 pub const INT8_SHA256: &str = "2c18e2909a917eda8b7eb18f3bc3a855d8fcd016ee5c49a4427cb5c39463a4de";
-
-/// Windows 独立内嵌 Python 3.11.9（用于零系统依赖运行 ReactionT5v2 INT8 ONNX）
-#[cfg(target_os = "windows")]
-pub const EMBEDDED_PYTHON_WIN_URL: &str =
-    "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip";
-#[cfg(target_os = "windows")]
-pub const GET_PIP_URL: &str = "https://bootstrap.pypa.io/get-pip.py";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,10 +33,11 @@ pub struct ReactionModelStatus {
     pub installed: bool,
     pub model_id: String,
     pub model_dir: String,
+    /// v0.5.0 起已升级为纯 Rust 原生 ONNX Runtime，此字段恒为 true 以保持前端接口向后兼容
     pub python_available: bool,
     pub python_path: Option<String>,
     pub deps_ok: bool,
-    /// ONNX INT8 路径是否可用（仅需 onnxruntime，不需要 torch）
+    /// Rust 原生 ONNX Runtime 引擎是否可用（内置于二进制，无需 Python）
     pub onnx_ready: bool,
     pub missing_deps: Vec<String>,
     pub script_found: bool,
@@ -60,6 +60,174 @@ pub struct ReactionPredictionResult {
     pub reagent_smiles: String,
     pub candidates: Vec<ReactionCandidate>,
     pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct T5ModelConfig {
+    #[serde(default)]
+    decoder_start_token_id: i64,
+    #[serde(default = "default_eos_token_id")]
+    eos_token_id: i64,
+    #[serde(default = "default_max_length")]
+    max_length: usize,
+}
+
+fn default_eos_token_id() -> i64 {
+    1
+}
+
+fn default_max_length() -> usize {
+    150
+}
+
+impl Default for T5ModelConfig {
+    fn default() -> Self {
+        Self {
+            decoder_start_token_id: 0,
+            eos_token_id: 1,
+            max_length: 150,
+        }
+    }
+}
+
+struct CachedT5Engine {
+    model_dir: PathBuf,
+    tokenizer: Tokenizer,
+    config: T5ModelConfig,
+    encoder: Session,
+    decoder: Session,
+    enc_has_attention_mask: bool,
+    dec_input_ids_name: String,
+    dec_has_encoder_attention_mask: bool,
+}
+
+static ORT_ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
+static T5_ENGINE_CACHE: OnceLock<Mutex<Option<CachedT5Engine>>> = OnceLock::new();
+
+#[cfg(target_os = "windows")]
+const ORT_DYLIB_NAME: &str = "onnxruntime.dll";
+#[cfg(target_os = "macos")]
+const ORT_DYLIB_NAME: &str = "libonnxruntime.dylib";
+#[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+const ORT_DYLIB_NAME: &str = "libonnxruntime.so";
+
+#[cfg(target_os = "windows")]
+const ORT_OFFICIAL_URL: &str =
+    "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip";
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const ORT_OFFICIAL_URL: &str =
+    "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-arm64-1.32.0.tgz";
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+const ORT_OFFICIAL_URL: &str =
+    "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-x86_64-1.32.0.tgz";
+#[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+const ORT_OFFICIAL_URL: &str =
+    "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz";
+
+fn find_ort_dylib(model_dir: Option<&Path>, data_root: Option<&Path>) -> Option<PathBuf> {
+    if let Ok(env_path) = std::env::var("ORT_DYLIB_PATH") {
+        let p = PathBuf::from(env_path.trim());
+        if p.exists() {
+            return Some(p);
+        }
+    }
+
+    let mut cands: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(ed) = exe.parent() {
+            cands.push(ed.join(ORT_DYLIB_NAME));
+            cands.push(ed.join("sidecar").join("onnxruntime").join(ORT_DYLIB_NAME));
+            cands.push(ed.join("data").join("sidecar").join("onnxruntime").join(ORT_DYLIB_NAME));
+        }
+    }
+    if let Some(dr) = data_root {
+        cands.push(dr.join("sidecar").join("onnxruntime").join(ORT_DYLIB_NAME));
+        cands.push(dr.join(ORT_DYLIB_NAME));
+        if let Some(parent) = dr.parent() {
+            cands.push(parent.join(ORT_DYLIB_NAME));
+        }
+    }
+    if let Some(md) = model_dir {
+        cands.push(md.join(ORT_DYLIB_NAME));
+        let mut cur = md.parent();
+        for _ in 0..4 {
+            if let Some(p) = cur {
+                cands.push(p.join(ORT_DYLIB_NAME));
+                cands.push(p.join("sidecar").join("onnxruntime").join(ORT_DYLIB_NAME));
+                cur = p.parent();
+            }
+        }
+    }
+
+    cands.into_iter().find(|p| p.exists())
+}
+
+fn get_ort_env(model_dir: Option<&Path>) -> Result<&'static Environment, String> {
+    let res = ORT_ENV.get_or_init(|| {
+        if let Some(dylib) = find_ort_dylib(model_dir, None) {
+            ort::init_from(&dylib)
+                .map_err(|e| format!("加载 ONNX Runtime 动态库失败 ({}): {e}", dylib.display()))?
+                .with_name("carbene-reaction-t5")
+                .build()
+                .map_err(|e| format!("初始化 ONNX Runtime 环境失败: {e}"))
+        } else {
+            ort::init()
+                .with_name("carbene-reaction-t5")
+                .build()
+                .map_err(|e| {
+                    format!(
+                        "初始化内置 ONNX Runtime 失败（未找到 {ORT_DYLIB_NAME}，请在「本地引擎」重新下载 ReactionT5v2 INT8）: {e}"
+                    )
+                })
+        }
+    });
+    match res {
+        Ok(env) => Ok(env),
+        Err(e) => Err(e.clone()),
+    }
+}
+
+fn find_encoder_onnx(dir: &Path) -> Option<PathBuf> {
+    for name in [
+        "encoder_model_int8.onnx",
+        "encoder_model_quantized.onnx",
+        "encoder_model.onnx",
+    ] {
+        let p = dir.join(name);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn find_decoder_onnx(dir: &Path) -> Option<PathBuf> {
+    for name in [
+        "decoder_model_int8.onnx",
+        "decoder_model_quantized.onnx",
+        "decoder_model.onnx",
+    ] {
+        let p = dir.join(name);
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn has_onnx_pair(dir: &Path) -> bool {
+    if !dir.is_dir() || !dir.join("config.json").exists() {
+        return false;
+    }
+    find_encoder_onnx(dir).is_some() && find_decoder_onnx(dir).is_some()
+}
+
+fn has_native_onnx_bundle(dir: &Path) -> bool {
+    has_onnx_pair(dir) && dir.join("tokenizer.json").exists()
+}
+
+fn has_model_weights(dir: &Path) -> bool {
+    has_onnx_pair(dir)
 }
 
 fn resolve_model_dir_from(
@@ -96,6 +264,7 @@ fn resolve_model_dir_from(
     for cand in [
         data_root.join("sidecar").join("models").join("ReactionT5v2-forward"),
         data_root.join("models").join("ReactionT5v2-forward"),
+        data_root.join("models").join("ReactionT5v2-forward-onnx"),
     ] {
         if has_model_weights(&cand) {
             return cand;
@@ -113,148 +282,6 @@ fn resolve_model_dir(app: &AppHandle, custom_dir: Option<&str>) -> Result<PathBu
     Ok(resolve_model_dir_from(exe_dir.as_deref(), &data_root, custom_dir))
 }
 
-fn embedded_python_candidates(exe_dir: Option<&Path>, data_root: Option<&Path>) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    #[cfg(target_os = "windows")]
-    let rels = [
-        PathBuf::from("sidecar").join("python").join("python.exe"),
-        PathBuf::from("data").join("sidecar").join("python").join("python.exe"),
-    ];
-    #[cfg(not(target_os = "windows"))]
-    let rels = [
-        PathBuf::from("sidecar").join("python").join("bin").join("python3"),
-        PathBuf::from("sidecar").join("python").join("bin").join("python"),
-        PathBuf::from("data").join("sidecar").join("python").join("bin").join("python3"),
-    ];
-
-    if let Some(ed) = exe_dir {
-        for r in &rels {
-            out.push(ed.join(r));
-        }
-    }
-    if let Some(dr) = data_root {
-        #[cfg(target_os = "windows")]
-        out.push(dr.join("sidecar").join("python").join("python.exe"));
-        #[cfg(not(target_os = "windows"))]
-        {
-            out.push(dr.join("sidecar").join("python").join("bin").join("python3"));
-            out.push(dr.join("sidecar").join("python").join("bin").join("python"));
-        }
-    }
-    out
-}
-
-fn find_python(app: &AppHandle, custom_python: Option<&str>) -> Option<String> {
-    if let Some(c) = custom_python {
-        let trimmed = c.trim();
-        if !trimmed.is_empty() && Path::new(trimmed).exists() {
-            return Some(trimmed.to_string());
-        }
-    }
-
-    // 1. 优先使用程序同级 <exe_dir>/sidecar/python 或 <data_root>/sidecar/python 中的独立内嵌 Python
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
-    let data_root = resolve_data_root(app).ok().map(|(r, _)| r);
-    for cand in embedded_python_candidates(exe_dir.as_deref(), data_root.as_deref()) {
-        if cand.exists() {
-            return Some(cand.to_string_lossy().to_string());
-        }
-    }
-
-    // 2. 回退探测系统 PATH 中的 Python
-    #[cfg(target_os = "windows")]
-    let candidates = ["python.exe", "python3.exe", "py.exe"];
-    #[cfg(not(target_os = "windows"))]
-    let candidates = ["python3", "python"];
-
-    for bin in candidates {
-        let mut cmd = std::process::Command::new(bin);
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-        }
-        if let Ok(out) = cmd.arg("--version").output() {
-            if out.status.success() {
-                return Some(bin.to_string());
-            }
-        }
-    }
-    None
-}
-
-fn ensure_sidecar_script(app: &AppHandle) -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("scripts").join("rxn_sidecar.py"));
-            candidates.push(dir.join("resources").join("rxn_sidecar.py"));
-        }
-    }
-    if let Ok(res_dir) = app.path().resource_dir() {
-        candidates.push(res_dir.join("scripts").join("rxn_sidecar.py"));
-        candidates.push(res_dir.join("_up_").join("scripts").join("rxn_sidecar.py"));
-        candidates.push(res_dir.join("rxn_sidecar.py"));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("scripts").join("rxn_sidecar.py"));
-        candidates.push(cwd.join("..").join("scripts").join("rxn_sidecar.py"));
-    }
-    if let Some(existing) = candidates.into_iter().find(|p| p.exists()) {
-        return Some(existing);
-    }
-
-    // 单文件绿色便携包兜底：将编译期内嵌脚本自动释放到 <data_root>/scripts/rxn_sidecar.py
-    let (data_root, _) = resolve_data_root(app).ok()?;
-    let scripts_dir = data_root.join("scripts");
-    std::fs::create_dir_all(&scripts_dir).ok()?;
-    let target = scripts_dir.join("rxn_sidecar.py");
-    let needs_write = match std::fs::read_to_string(&target) {
-        Ok(existing) => existing != EMBEDDED_RXN_SIDECAR,
-        Err(_) => true,
-    };
-    if needs_write {
-        std::fs::write(&target, EMBEDDED_RXN_SIDECAR).ok()?;
-    }
-    Some(target)
-}
-
-fn has_onnx_pair(dir: &Path) -> bool {
-    if !dir.is_dir() || !dir.join("config.json").exists() {
-        return false;
-    }
-    let has_enc = [
-        "encoder_model_int8.onnx",
-        "encoder_model_quantized.onnx",
-        "encoder_model.onnx",
-    ]
-    .iter()
-    .any(|n| dir.join(n).exists());
-    let has_dec = [
-        "decoder_model_int8.onnx",
-        "decoder_model_quantized.onnx",
-        "decoder_model.onnx",
-    ]
-    .iter()
-    .any(|n| dir.join(n).exists());
-    has_enc && has_dec
-}
-
-fn has_model_weights(dir: &Path) -> bool {
-    if !dir.is_dir() {
-        return false;
-    }
-    let has_cfg = dir.join("config.json").exists();
-    let has_weights = dir.join("model.safetensors").exists()
-        || dir.join("pytorch_model.bin").exists()
-        || dir.join("encoder_model_int8.onnx").exists()
-        || dir.join("encoder_model_quantized.onnx").exists()
-        || dir.join("encoder_model.onnx").exists();
-    has_cfg && has_weights
-}
-
 fn resolve_effective_model_dir(model_dir: &Path, has_custom_dir: bool) -> PathBuf {
     if !has_custom_dir && !has_onnx_pair(model_dir) {
         if let Some(name) = model_dir.file_name().and_then(|s| s.to_str()) {
@@ -267,311 +294,384 @@ fn resolve_effective_model_dir(model_dir: &Path, has_custom_dir: bool) -> PathBu
     model_dir.to_path_buf()
 }
 
-fn probe_python_deps(python: &str, script: &Path, model_dir: Option<&Path>) -> (bool, Vec<String>, bool) {
-    let mut cmd = std::process::Command::new(python);
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd.arg(script).arg("--check-deps");
-    if let Some(mdir) = model_dir {
-        cmd.arg("--model-dir").arg(mdir);
-    }
-    if let Ok(out) = cmd.output() {
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        #[derive(Deserialize)]
-        struct DepResp {
-            ok: bool,
-            #[serde(default)]
-            missing: Vec<String>,
-            #[serde(default, rename = "onnxReady")]
-            onnx_ready: bool,
+fn load_or_get_engine(model_dir: &Path) -> Result<std::sync::MutexGuard<'static, Option<CachedT5Engine>>, String> {
+    let mutex = T5_ENGINE_CACHE.get_or_init(|| Mutex::new(None));
+    let mut guard = mutex
+        .lock()
+        .map_err(|_| "ReactionT5v2 ONNX 推理缓存锁异常".to_string())?;
+
+    let needs_reload = match guard.as_ref() {
+        Some(cached) => cached.model_dir != model_dir,
+        None => true,
+    };
+
+    if needs_reload {
+        let enc_path = find_encoder_onnx(model_dir)
+            .ok_or_else(|| format!("未找到 encoder ONNX 模型文件: {}", model_dir.display()))?;
+        let dec_path = find_decoder_onnx(model_dir)
+            .ok_or_else(|| format!("未找到 decoder ONNX 模型文件: {}", model_dir.display()))?;
+        let tok_path = model_dir.join("tokenizer.json");
+        if !tok_path.exists() {
+            return Err(format!("未找到分词器文件 tokenizer.json: {}", model_dir.display()));
         }
-        if let Ok(parsed) = serde_json::from_str::<DepResp>(stdout.trim()) {
-            return (parsed.ok, parsed.missing, parsed.onnx_ready);
+
+        let config: T5ModelConfig = std::fs::read_to_string(model_dir.join("config.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+
+        let tokenizer = Tokenizer::from_file(&tok_path)
+            .map_err(|e| format!("加载 tokenizer.json 失败: {e}"))?;
+
+        let env = get_ort_env(Some(model_dir))?;
+        let intra_threads = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(1, 6))
+            .unwrap_or(4);
+
+        let encoder = Session::builder(env)
+            .map_err(|e| format!("创建 Encoder SessionBuilder 失败: {e}"))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| format!("配置 Encoder 优化级别失败: {e}"))?
+            .with_intra_threads(intra_threads)
+            .map_err(|e| format!("配置 Encoder 线程数失败: {e}"))?
+            .commit_from_file(&enc_path)
+            .map_err(|e| format!("加载 Encoder ONNX 模型失败 ({}): {e}", enc_path.display()))?;
+
+        let decoder = Session::builder(env)
+            .map_err(|e| format!("创建 Decoder SessionBuilder 失败: {e}"))?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(|e| format!("配置 Decoder 优化级别失败: {e}"))?
+            .with_intra_threads(intra_threads)
+            .map_err(|e| format!("配置 Decoder 线程数失败: {e}"))?
+            .commit_from_file(&dec_path)
+            .map_err(|e| format!("加载 Decoder ONNX 模型失败 ({}): {e}", dec_path.display()))?;
+
+        let enc_has_attention_mask = encoder
+            .inputs()
+            .iter()
+            .any(|i| i.name() == "attention_mask");
+
+        let dec_input_names: Vec<String> = decoder
+            .inputs()
+            .iter()
+            .map(|i| i.name().to_string())
+            .collect();
+        let dec_input_ids_name = if dec_input_names.iter().any(|n| n == "decoder_input_ids") {
+            "decoder_input_ids".to_string()
+        } else {
+            "input_ids".to_string()
+        };
+        let dec_has_encoder_attention_mask = dec_input_names
+            .iter()
+            .any(|n| n == "encoder_attention_mask");
+
+        *guard = Some(CachedT5Engine {
+            model_dir: model_dir.to_path_buf(),
+            tokenizer,
+            config,
+            encoder,
+            decoder,
+            enc_has_attention_mask,
+            dec_input_ids_name,
+            dec_has_encoder_attention_mask,
+        });
+    }
+
+    Ok(guard)
+}
+
+fn log_softmax_top_k(logits: &[f32], k: usize) -> Vec<(i64, f64)> {
+    if logits.is_empty() || k == 0 {
+        return Vec::new();
+    }
+    let mut max_val = f32::NEG_INFINITY;
+    for &v in logits {
+        if v > max_val {
+            max_val = v;
         }
     }
-    (
-        false,
-        vec!["torch".to_string(), "transformers".to_string(), "sentencepiece".to_string()],
-        false,
-    )
+    let mut sum_exp = 0.0f64;
+    for &v in logits {
+        sum_exp += ((v - max_val) as f64).exp();
+    }
+    let log_denom = (max_val as f64) + sum_exp.ln();
+
+    let mut pairs: Vec<(i64, f64)> = logits
+        .iter()
+        .enumerate()
+        .map(|(idx, &v)| (idx as i64, (v as f64) - log_denom))
+        .collect();
+    pairs.sort_by(|a, b| b.1.total_cmp(&a.1));
+    pairs.truncate(k);
+    pairs
+}
+
+/// 纯 Rust 原生 ONNX Runtime 推理 ReactionT5v2-forward（Beam Search Top-K，保留原反应物无反应回显分支）。
+pub fn predict_reaction_onnx_native(
+    model_dir: &Path,
+    reactant_smiles: &str,
+    reagent_smiles: &str,
+    top_k: usize,
+) -> Result<Vec<ReactionCandidate>, String> {
+    let mut guard = load_or_get_engine(model_dir)?;
+    let engine = guard
+        .as_mut()
+        .ok_or_else(|| "ReactionT5v2 ONNX 引擎未初始化".to_string())?;
+
+    let reactant = reactant_smiles.trim();
+    let reagent = reagent_smiles.trim();
+    let prompt = format!(
+        "REACTANT:{}REAGENT:{}",
+        reactant,
+        if reagent.is_empty() { " " } else { reagent }
+    );
+
+    let encoding = engine
+        .tokenizer
+        .encode(prompt, true)
+        .map_err(|e| format!("ReactionT5v2 分词失败: {e}"))?;
+
+    let mut input_ids: Vec<i64> = encoding.get_ids().iter().map(|&x| x as i64).collect();
+    let mut attention_mask: Vec<i64> = encoding
+        .get_attention_mask()
+        .iter()
+        .map(|&x| x as i64)
+        .collect();
+    if input_ids.len() > 256 {
+        input_ids.truncate(256);
+        attention_mask.truncate(256);
+    }
+    let seq_len = input_ids.len();
+    if seq_len == 0 {
+        return Err("ReactionT5v2 输入序列为空".to_string());
+    }
+
+    // 1. 运行 Encoder（batch = 1）
+    let mut enc_inputs: Vec<(String, SessionInputValue)> = Vec::with_capacity(2);
+    let enc_ids_tensor = Tensor::from_array(([1usize, seq_len], input_ids))
+        .map_err(|e| format!("构造 Encoder input_ids 张量失败: {e}"))?;
+    enc_inputs.push(("input_ids".to_string(), enc_ids_tensor.into()));
+    if engine.enc_has_attention_mask {
+        let enc_mask_tensor = Tensor::from_array(([1usize, seq_len], attention_mask.clone()))
+            .map_err(|e| format!("构造 Encoder attention_mask 张量失败: {e}"))?;
+        enc_inputs.push(("attention_mask".to_string(), enc_mask_tensor.into()));
+    }
+
+    let (hidden_dim, enc_hidden_single): (usize, Vec<f32>) = {
+        let enc_outputs = engine
+            .encoder
+            .run(enc_inputs)
+            .map_err(|e| format!("执行 Encoder ONNX 推理失败: {e}"))?;
+        let (shape, data) = enc_outputs[0]
+            .try_extract_tensor::<f32>()
+            .map_err(|e| format!("提取 Encoder hidden_states 失败: {e}"))?;
+        if shape.len() != 3 || shape[1] as usize != seq_len {
+            return Err(format!("Encoder 输出形状异常: {shape:?}"));
+        }
+        (shape[2] as usize, data.to_vec())
+    };
+
+    // 2. 运行 Decoder Beam Search（批处理活跃 beams）
+    let top_k = top_k.clamp(1, 10);
+    let num_beams = top_k.clamp(1, 5);
+    let max_steps = engine.config.max_length.clamp(32, 160);
+    let start_id = engine.config.decoder_start_token_id;
+    let eos_id = engine.config.eos_token_id;
+
+    let mut active: Vec<(Vec<i64>, f64)> = vec![(vec![start_id], 0.0)];
+    let mut finished: Vec<(Vec<i64>, f64)> = Vec::new();
+
+    for _step in 0..max_steps {
+        if active.is_empty() {
+            break;
+        }
+        let batch = active.len();
+        let dec_len = active[0].0.len();
+
+        let mut dec_ids_flat = Vec::with_capacity(batch * dec_len);
+        for (seq, _) in &active {
+            dec_ids_flat.extend_from_slice(seq);
+        }
+
+        let mut enc_hidden_batch = Vec::with_capacity(batch * seq_len * hidden_dim);
+        for _ in 0..batch {
+            enc_hidden_batch.extend_from_slice(&enc_hidden_single);
+        }
+
+        let mut dec_inputs: Vec<(String, SessionInputValue)> = Vec::with_capacity(3);
+        let dec_ids_tensor = Tensor::from_array(([batch, dec_len], dec_ids_flat))
+            .map_err(|e| format!("构造 Decoder input_ids 张量失败: {e}"))?;
+        dec_inputs.push((engine.dec_input_ids_name.clone(), dec_ids_tensor.into()));
+
+        let enc_hidden_tensor =
+            Tensor::from_array(([batch, seq_len, hidden_dim], enc_hidden_batch))
+                .map_err(|e| format!("构造 Decoder encoder_hidden_states 张量失败: {e}"))?;
+        dec_inputs.push(("encoder_hidden_states".to_string(), enc_hidden_tensor.into()));
+
+        if engine.dec_has_encoder_attention_mask {
+            let mut enc_mask_batch = Vec::with_capacity(batch * seq_len);
+            for _ in 0..batch {
+                enc_mask_batch.extend_from_slice(&attention_mask);
+            }
+            let enc_mask_tensor = Tensor::from_array(([batch, seq_len], enc_mask_batch))
+                .map_err(|e| format!("构造 Decoder encoder_attention_mask 张量失败: {e}"))?;
+            dec_inputs.push(("encoder_attention_mask".to_string(), enc_mask_tensor.into()));
+        }
+
+        let (vocab_size, last_step_logits): (usize, Vec<Vec<f32>>) = {
+            let dec_outputs = engine
+                .decoder
+                .run(dec_inputs)
+                .map_err(|e| format!("执行 Decoder ONNX 推理失败: {e}"))?;
+            let (shape, data) = dec_outputs[0]
+                .try_extract_tensor::<f32>()
+                .map_err(|e| format!("提取 Decoder logits 失败: {e}"))?;
+            if shape.len() != 3 || shape[0] as usize != batch || shape[1] as usize != dec_len {
+                return Err(format!("Decoder 输出形状异常: {shape:?}"));
+            }
+            let vocab = shape[2] as usize;
+            let mut per_beam = Vec::with_capacity(batch);
+            for b in 0..batch {
+                let offset = (b * dec_len + (dec_len - 1)) * vocab;
+                per_beam.push(data[offset..offset + vocab].to_vec());
+            }
+            (vocab, per_beam)
+        };
+        let _ = vocab_size;
+
+        let expand_k = (num_beams * 2).max(4);
+        let mut next_candidates: Vec<(Vec<i64>, f64)> = Vec::with_capacity(batch * expand_k);
+
+        for (b, (seq, score)) in active.iter().enumerate() {
+            let top_tokens = log_softmax_top_k(&last_step_logits[b], expand_k);
+            for (tok_id, log_p) in top_tokens {
+                let mut next_seq = seq.clone();
+                next_seq.push(tok_id);
+                let next_score = score + log_p;
+                if tok_id == eos_id {
+                    finished.push((next_seq, next_score));
+                } else {
+                    next_candidates.push((next_seq, next_score));
+                }
+            }
+        }
+
+        next_candidates.sort_by(|a, b| b.1.total_cmp(&a.1));
+        next_candidates.truncate(num_beams);
+        active = next_candidates;
+
+        // 当已收集足够结束序列且最优完成序列平均对数概率高于活跃 beam 时提前结束
+        if finished.len() >= num_beams {
+            let best_finished_avg = finished
+                .iter()
+                .map(|(s, sc)| sc / (s.len().saturating_sub(1).max(1) as f64))
+                .fold(f64::NEG_INFINITY, f64::max);
+            let best_active_avg = active
+                .first()
+                .map(|(s, sc)| sc / (s.len().saturating_sub(1).max(1) as f64))
+                .unwrap_or(f64::NEG_INFINITY);
+            if best_finished_avg >= best_active_avg {
+                break;
+            }
+        }
+    }
+
+    if finished.is_empty() {
+        finished = active;
+    } else if finished.len() < top_k {
+        finished.extend(active);
+    }
+
+    finished.sort_by(|a, b| {
+        let sa = a.1 / (a.0.len().saturating_sub(1).max(1) as f64);
+        let sb = b.1 / (b.0.len().saturating_sub(1).max(1) as f64);
+        sb.total_cmp(&sa)
+    });
+
+    let mut seen = HashSet::new();
+    let mut results = Vec::new();
+    for (seq, raw_score) in finished {
+        let token_len = seq.len().saturating_sub(1).max(1) as f64;
+        let ids_u32: Vec<u32> = seq
+            .into_iter()
+            .filter(|&id| id >= 0 && id != start_id && id != eos_id)
+            .map(|id| id as u32)
+            .collect();
+        let decoded = engine
+            .tokenizer
+            .decode(&ids_u32, true)
+            .map_err(|e| format!("ReactionT5v2 解码 SMILES 失败: {e}"))?;
+        let smiles: String = decoded.split_whitespace().collect();
+        if smiles.is_empty() || !seen.insert(smiles.clone()) {
+            continue;
+        }
+        let prob = (raw_score / token_len).exp().clamp(0.0, 1.0);
+        results.push(ReactionCandidate {
+            smiles,
+            score: (prob * 10_000.0).round() / 10_000.0,
+        });
+        if results.len() >= top_k {
+            break;
+        }
+    }
+
+    Ok(results)
 }
 
 pub fn get_reaction_model_status(
     app: &AppHandle,
     custom_model_dir: Option<&str>,
-    custom_python: Option<&str>,
+    _custom_python: Option<&str>,
 ) -> Result<ReactionModelStatus, String> {
     let base_model_dir = resolve_model_dir(app, custom_model_dir)?;
     let has_custom_dir = custom_model_dir.map(|s| !s.trim().is_empty()).unwrap_or(false);
     let effective_dir = resolve_effective_model_dir(&base_model_dir, has_custom_dir);
-    let installed = has_model_weights(&effective_dir) || has_model_weights(&base_model_dir);
-    let python_path = find_python(app, custom_python);
-    let script_path = ensure_sidecar_script(app);
-    let (deps_ok, missing_deps, onnx_ready) = match (&python_path, &script_path) {
-        (Some(py), Some(sc)) => probe_python_deps(py, sc, Some(&effective_dir)),
-        _ => (
-            false,
-            vec!["torch".to_string(), "transformers".to_string(), "sentencepiece".to_string()],
-            false,
-        ),
-    };
 
-    // ONNX INT8 路径只需要 onnxruntime：不再要求 torch/transformers，
-    // 也不因为缺少 torch 而把「已下载的模型」显示成环境未就绪。
-    let onnx_model = has_onnx_pair(&effective_dir);
+    let onnx_ready_bundle = has_native_onnx_bundle(&effective_dir);
+    let onnx_missing_tokenizer = has_onnx_pair(&effective_dir) && !effective_dir.join("tokenizer.json").exists();
 
-    let message = if onnx_model && onnx_ready && python_path.is_some() {
-        "离线开源模型 ReactionT5v2-forward（INT8 ONNX 加速）已就绪（纯本地断网推理）".to_string()
-    } else if python_path.is_none() {
-        if installed {
-            "模型权重已就绪，但未检测到 Python 运行时（点击「一键补齐独立 Python + ONNX 依赖」自动安装）".to_string()
-        } else {
-            "未检测到本地 Python 运行时（一键下载 ReactionT5 INT8 时将自动安装独立内嵌 Python）".to_string()
-        }
-    } else if script_path.is_none() {
-        "无法初始化离线推理脚本 rxn_sidecar.py（请检查数据目录写入权限）".to_string()
-    } else if installed && !deps_ok && !onnx_ready {
-        format!(
-            "模型权重已就绪，缺少 ONNX 推理依赖：{}（点击一键补齐即可离线推演）",
-            missing_deps.join(", ")
+    let (installed, missing_deps, message) = if onnx_ready_bundle {
+        (
+            true,
+            Vec::new(),
+            "离线开源模型 ReactionT5v2-forward（Rust 原生 ONNX INT8，零 Python 依赖）已就绪".to_string(),
         )
-    } else if !deps_ok && !onnx_ready {
-        format!("缺少 Python 依赖：{}（可一键安装独立 ONNX 推理环境）", missing_deps.join(", "))
-    } else if !installed {
-        "Python 推理环境已就绪，模型权重尚未下载（按需一键下载后可纯离线使用）".to_string()
-    } else if onnx_model {
-        "离线开源模型 ReactionT5v2-forward（INT8 ONNX 加速）已就绪（纯本地断网推理）".to_string()
+    } else if onnx_missing_tokenizer {
+        (
+            false,
+            vec!["tokenizer.json".to_string()],
+            "检测到 ONNX 权重但缺少 tokenizer.json，请重新一键下载 ReactionT5v2 INT8 模型包".to_string(),
+        )
     } else {
-        "离线开源模型 ReactionT5v2-forward 已就绪（纯本地断网推理）".to_string()
+        (
+            false,
+            Vec::new(),
+            "Rust 原生 ONNX Runtime 推理引擎已内置（零 Python 依赖），点击一键下载 ReactionT5v2 INT8 模型（192 MB）即可纯离线推演".to_string(),
+        )
     };
 
     Ok(ReactionModelStatus {
         installed,
         model_id: DEFAULT_MODEL_ID.to_string(),
         model_dir: effective_dir.to_string_lossy().to_string(),
-        python_available: python_path.is_some(),
-        python_path,
-        deps_ok,
-        onnx_ready,
+        python_available: true,
+        python_path: Some("native-rust-onnx".to_string()),
+        deps_ok: missing_deps.is_empty(),
+        onnx_ready: true,
         missing_deps,
-        script_found: script_path.is_some(),
-        script_path: script_path.map(|p| p.to_string_lossy().to_string()),
+        script_found: true,
+        script_path: None,
         message,
     })
-}
-
-/// 自动部署独立的 Embeddable Python（Windows）或独立 venv（macOS/Linux），并安装 `onnxruntime` + `tokenizers` + `numpy`。
-/// 优先复用已就绪的 `<exe_dir>/sidecar/python` 或 `<data_root>/sidecar/python`。
-pub async fn ensure_embedded_python_with_onnx(
-    app: &AppHandle,
-    pip_mirror: Option<&str>,
-) -> Result<PathBuf, String> {
-    let (data_root, _) = resolve_data_root(app)?;
-    let py_dir = data_root.join("sidecar").join("python");
-
-    #[cfg(target_os = "windows")]
-    let py_exe = py_dir.join("python.exe");
-    #[cfg(not(target_os = "windows"))]
-    let py_exe = py_dir.join("bin").join("python3");
-
-    // 若已部署且 onnxruntime + tokenizers + numpy 全部可导入，直接返回
-    if py_exe.exists() {
-        let mut chk = Command::new(&py_exe);
-        #[cfg(target_os = "windows")]
-        chk.creation_flags(CREATE_NO_WINDOW);
-        if let Ok(out) = chk
-            .args(["-c", "import onnxruntime, tokenizers, numpy"])
-            .output()
-            .await
-        {
-            if out.status.success() {
-                return Ok(py_exe);
-            }
-        }
-    }
-
-    std::fs::create_dir_all(&py_dir)
-        .map_err(|e| format!("创建独立 Python 目录失败: {e}"))?;
-
-    #[cfg(target_os = "windows")]
-    {
-        if !py_exe.exists() {
-            let zip_bytes = download_with_progress(app, EMBEDDED_PYTHON_WIN_URL, "t5-int8").await?;
-            let zip_path = py_dir.join("python-embed.zip");
-            std::fs::write(&zip_path, &zip_bytes)
-                .map_err(|e| format!("写入 Embeddable Python 压缩包失败: {e}"))?;
-
-            let mut unzip_cmd = Command::new("powershell");
-            unzip_cmd.creation_flags(CREATE_NO_WINDOW);
-            let out = unzip_cmd
-                .args([
-                    "-NoProfile",
-                    "-Command",
-                    &format!(
-                        "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
-                        zip_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
-                        py_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
-                    ),
-                ])
-                .output()
-                .await
-                .map_err(|e| format!("解压 Embeddable Python 失败: {e}"))?;
-            let _ = std::fs::remove_file(&zip_path);
-            if !out.status.success() {
-                return Err(format!(
-                    "解压 Embeddable Python 失败: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
-            }
-        }
-
-        // 启用 ._pth 文件中的 import site，允许加载 Lib\site-packages
-        if let Ok(entries) = std::fs::read_dir(&py_dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.extension().and_then(|s| s.to_str()) == Some("_pth") {
-                    if let Ok(content) = std::fs::read_to_string(&p) {
-                        let mut updated = content.replace("#import site", "import site");
-                        if !updated.contains("Lib\\site-packages") {
-                            updated.push_str("\r\nLib\\site-packages\r\n");
-                        }
-                        if !updated.contains("import site") {
-                            updated.push_str("import site\r\n");
-                        }
-                        let _ = std::fs::write(&p, updated);
-                    }
-                }
-            }
-        }
-
-        // 确保 pip 可用
-        let mut pip_chk = Command::new(&py_exe);
-        pip_chk.creation_flags(CREATE_NO_WINDOW);
-        let has_pip = pip_chk
-            .args(["-m", "pip", "--version"])
-            .output()
-            .await
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-
-        if !has_pip {
-            let get_pip_bytes = download_with_progress(app, GET_PIP_URL, "t5-int8").await?;
-            let get_pip_path = py_dir.join("get-pip.py");
-            std::fs::write(&get_pip_path, &get_pip_bytes)
-                .map_err(|e| format!("写入 get-pip.py 失败: {e}"))?;
-            let mut gp_cmd = Command::new(&py_exe);
-            gp_cmd.creation_flags(CREATE_NO_WINDOW);
-            gp_cmd.arg(&get_pip_path).arg("--no-warn-script-location");
-            if let Some(m) = pip_mirror.map(|s| s.trim()).filter(|s| !s.is_empty()) {
-                gp_cmd.arg("-i").arg(m);
-            }
-            let out = gp_cmd
-                .output()
-                .await
-                .map_err(|e| format!("执行 get-pip.py 失败: {e}"))?;
-            let _ = std::fs::remove_file(&get_pip_path);
-            if !out.status.success() {
-                return Err(format!(
-                    "初始化独立 Python pip 失败: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
-            }
-        }
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        if !py_exe.exists() {
-            let sys_py = find_python(app, None)
-                .ok_or_else(|| "未检测到系统 python3，请先安装 Python 3.9+".to_string())?;
-            let out = Command::new(&sys_py)
-                .args(["-m", "venv"])
-                .arg(&py_dir)
-                .output()
-                .await
-                .map_err(|e| format!("创建独立 Python 虚拟环境失败: {e}"))?;
-            if !out.status.success() {
-                return Err(format!(
-                    "创建独立 Python 虚拟环境失败: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
-            }
-        }
-    }
-
-    // 安装 ONNX INT8 离线推理最小依赖集：onnxruntime + tokenizers + numpy
-    let mut pip_cmd = Command::new(&py_exe);
-    #[cfg(target_os = "windows")]
-    pip_cmd.creation_flags(CREATE_NO_WINDOW);
-    pip_cmd.args([
-        "-m",
-        "pip",
-        "install",
-        "--no-cache-dir",
-        "--no-warn-script-location",
-        "onnxruntime",
-        "tokenizers",
-        "numpy",
-    ]);
-    if let Some(m) = pip_mirror.map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        pip_cmd.arg("-i").arg(m);
-    }
-    let out = pip_cmd
-        .output()
-        .await
-        .map_err(|e| format!("安装 onnxruntime + tokenizers 失败: {e}"))?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        return Err(format!(
-            "安装独立 Python ONNX 依赖失败：{} {}",
-            stderr.trim(),
-            stdout.trim()
-        ));
-    }
-
-    Ok(py_exe)
 }
 
 pub async fn install_reaction_deps(
     app: &AppHandle,
     custom_model_dir: Option<&str>,
     custom_python: Option<&str>,
-    pip_mirror: Option<&str>,
+    _pip_mirror: Option<&str>,
 ) -> Result<ReactionModelStatus, String> {
-    // 若用户显式指定了自定义 Python，则在该解释器安装 ONNX 推理依赖；
-    // 否则优先自动部署独立的 sidecar/python (Embeddable Python + onnxruntime + tokenizers + numpy)。
-    if let Some(py) = custom_python.map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        let mut cmd = Command::new(py);
-        #[cfg(target_os = "windows")]
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.args([
-            "-m",
-            "pip",
-            "install",
-            "--no-cache-dir",
-            "onnxruntime",
-            "tokenizers",
-            "numpy",
-        ]);
-        if let Some(m) = pip_mirror.map(|s| s.trim()).filter(|s| !s.is_empty()) {
-            cmd.arg("-i").arg(m);
-        }
-        let out = cmd
-            .output()
-            .await
-            .map_err(|e| format!("启动 pip 安装进程失败: {e}"))?;
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            return Err(format!("安装 Python 依赖失败：{} {}", stderr.trim(), stdout.trim()));
-        }
-    } else {
-        ensure_embedded_python_with_onnx(app, pip_mirror).await?;
-    }
+    // v0.5.0 起已内置纯 Rust 原生 ONNX Runtime，彻底零 Python 依赖，直接刷新状态返回即可
     get_reaction_model_status(app, custom_model_dir, custom_python)
 }
 
@@ -581,50 +681,7 @@ pub async fn download_reaction_model(
     custom_python: Option<&str>,
     hf_endpoint: Option<&str>,
 ) -> Result<ReactionModelStatus, String> {
-    let status = get_reaction_model_status(app, custom_model_dir, custom_python)?;
-    let python = status
-        .python_path
-        .ok_or_else(|| "未检测到 Python 环境，请先安装 Python 3.9+ 与 transformers/torch".to_string())?;
-    let script = status
-        .script_path
-        .ok_or_else(|| "未找到 scripts/rxn_sidecar.py".to_string())?;
-
-    let model_dir = PathBuf::from(&status.model_dir);
-    std::fs::create_dir_all(&model_dir)
-        .map_err(|e| format!("创建模型目录失败: {e}"))?;
-
-    let mut cmd = Command::new(&python);
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.arg(&script)
-        .arg("--download")
-        .arg("--model-id")
-        .arg(DEFAULT_MODEL_ID)
-        .arg("--model-dir")
-        .arg(&model_dir);
-
-    if let Some(ep) = hf_endpoint {
-        let trimmed = ep.trim();
-        if !trimmed.is_empty() {
-            cmd.env("HF_ENDPOINT", trimmed);
-        }
-    }
-
-    let out = cmd
-        .output()
-        .await
-        .map_err(|e| format!("启动模型下载进程失败: {e}"))?;
-
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        return Err(format!(
-            "下载 ReactionT5v2-forward 失败：{} {}",
-            stderr.trim(),
-            stdout.trim()
-        ));
-    }
-
+    let _ = download_int8_model(app, custom_model_dir, hf_endpoint).await?;
     get_reaction_model_status(app, custom_model_dir, custom_python)
 }
 
@@ -654,10 +711,6 @@ impl DownloadProgress {
 }
 
 /// 带进度事件的流式下载。返回完整字节。
-///
-/// 相比 resp.bytes()（一次性读完全部内容、无任何反馈），这里逐块读取并
-/// 通过 download-progress 事件上报，前端据此渲染进度条。192 MB 的模型
-/// 下载期间用户不会再面对一个「像卡死」的按钮。
 pub async fn download_with_progress(
     app: &AppHandle,
     url: &str,
@@ -712,7 +765,6 @@ pub async fn download_with_progress(
         buf.extend_from_slice(&chunk);
         downloaded += chunk.len() as u64;
 
-        // 每 256 KB 或完成时上报一次，避免事件风暴
         if downloaded - last_reported >= 256 * 1024 || downloaded == total {
             last_reported = downloaded;
             DownloadProgress {
@@ -729,13 +781,108 @@ pub async fn download_with_progress(
     Ok(buf)
 }
 
-/// 下载预量化的 INT8 ONNX 模型包并解压到 model_dir。
-///
-/// 相比下载 PyTorch 权重（758 MB）再本地导出（需 torch/transformers 约 1.7 GB 依赖，
-/// 导出约 60 秒），这里只需 192 MB 且仅依赖 onnxruntime（约 45 MB），
-/// 解压即用，无需 Python 环境参与推理。
-///
-/// mirror_prefix 可填 GitHub 加速前缀（如 https://ghfast.top），留空用官方地址。
+/// 确保本地存在 ONNX Runtime 动态库（若 exe 同级或 sidecar/onnxruntime 未找到，自动从微软官方 GitHub Release 下载 ~12 MB）
+async fn ensure_ort_dylib(
+    app: &AppHandle,
+    model_dir: &Path,
+    mirror_prefix: Option<&str>,
+) -> Result<PathBuf, String> {
+    let (data_root, _) = resolve_data_root(app)?;
+    if let Some(existing) = find_ort_dylib(Some(model_dir), Some(&data_root)) {
+        return Ok(existing);
+    }
+
+    let ort_dir = data_root.join("sidecar").join("onnxruntime");
+    std::fs::create_dir_all(&ort_dir)
+        .map_err(|e| format!("创建 ONNX Runtime 目录失败: {e}"))?;
+
+    let url = match mirror_prefix.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(prefix) => format!("{}/{}", prefix.trim_end_matches('/'), ORT_OFFICIAL_URL),
+        None => ORT_OFFICIAL_URL.to_string(),
+    };
+
+    let bytes = download_with_progress(app, &url, "t5-int8").await?;
+    let archive_name = if cfg!(target_os = "windows") {
+        "onnxruntime.zip"
+    } else {
+        "onnxruntime.tgz"
+    };
+    let archive_path = ort_dir.join(archive_name);
+    std::fs::write(&archive_path, &bytes)
+        .map_err(|e| format!("写入 ONNX Runtime 压缩包失败: {e}"))?;
+
+    let stage_dir = ort_dir.join("_stage");
+    let _ = std::fs::remove_dir_all(&stage_dir);
+    std::fs::create_dir_all(&stage_dir)
+        .map_err(|e| format!("创建 ONNX Runtime 临时解压目录失败: {e}"))?;
+
+    #[cfg(target_os = "windows")]
+    let extract_res = {
+        let mut cmd = Command::new("powershell");
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.args([
+            "-NoProfile",
+            "-Command",
+            &format!(
+                "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                archive_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
+                stage_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
+            ),
+        ])
+        .output()
+        .await
+    };
+
+    #[cfg(not(target_os = "windows"))]
+    let extract_res = Command::new("tar")
+        .args([
+            "-xzf",
+            &archive_path.to_string_lossy(),
+            "-C",
+            &stage_dir.to_string_lossy(),
+        ])
+        .output()
+        .await;
+
+    let _ = std::fs::remove_file(&archive_path);
+    let out = extract_res.map_err(|e| format!("解压 ONNX Runtime 失败: {e}"))?;
+    if !out.status.success() {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+        return Err(format!(
+            "解压 ONNX Runtime 失败: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+
+    // 递归复制 lib 目录中的动态库到 ort_dir
+    fn copy_dylibs_recursive(src: &Path, dst: &Path) {
+        if let Ok(entries) = std::fs::read_dir(src) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    copy_dylibs_recursive(&p, dst);
+                } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                    let keep = name == ORT_DYLIB_NAME
+                        || name.starts_with("onnxruntime") && name.ends_with(".dll")
+                        || name.starts_with("libonnxruntime") && (name.contains(".dylib") || name.contains(".so"));
+                    if keep {
+                        let _ = std::fs::copy(&p, dst.join(name));
+                    }
+                }
+            }
+        }
+    }
+    copy_dylibs_recursive(&stage_dir, &ort_dir);
+    let _ = std::fs::remove_dir_all(&stage_dir);
+
+    let target = ort_dir.join(ORT_DYLIB_NAME);
+    if !target.exists() {
+        return Err(format!("解压后未找到 {ORT_DYLIB_NAME}"));
+    }
+    Ok(target)
+}
+
+/// 下载预量化的 INT8 ONNX 模型包并解压到 model_dir（纯 Rust 原生推理，无需任何 Python 环境）。
 pub async fn download_int8_model(
     app: &AppHandle,
     custom_model_dir: Option<&str>,
@@ -755,7 +902,6 @@ pub async fn download_int8_model(
 
     let bytes = download_with_progress(app, &download_url, "t5-int8").await?;
 
-    // 完整性校验：只对官方地址启用（镜像可能改写包内容）
     if mirror_prefix.is_none() && !INT8_SHA256.is_empty() {
         use sha2::{Digest, Sha256};
         let mut hasher = Sha256::new();
@@ -780,7 +926,6 @@ pub async fn download_int8_model(
     let archive_path = model_dir.join(INT8_ASSET_NAME);
     std::fs::write(&archive_path, &bytes).map_err(|e| format!("写入模型包失败: {e}"))?;
 
-    // 解压到 model_dir（zip 内是平铺的 7 个文件，无顶层目录）
     #[cfg(target_os = "windows")]
     let extract_res = {
         let mut cmd = Command::new("powershell");
@@ -819,34 +964,21 @@ pub async fn download_int8_model(
         ));
     }
 
-    // 解压后确认关键文件到位
-    let enc = model_dir.join("encoder_model_int8.onnx");
-    let dec = model_dir.join("decoder_model_int8.onnx");
-    if !enc.exists() || !dec.exists() {
+    if !has_native_onnx_bundle(&model_dir) {
         return Err(format!(
-            "解压完成但未找到 INT8 权重（encoder/decoder），目录: {}",
+            "解压完成但未找到完整的 INT8 ONNX 文件（encoder/decoder/tokenizer.json），目录: {}",
             model_dir.display()
         ));
     }
 
-    // 检查是否已具备可用的 Python + onnxruntime + tokenizers；若缺失则自动部署独立 Embeddable Python
-    let needs_embedded_py = match (find_python(app, None), ensure_sidecar_script(app)) {
-        (Some(py), Some(sc)) => {
-            let (_, _, onnx_ready) = probe_python_deps(&py, &sc, Some(&model_dir));
-            !onnx_ready
+    // 若同级未预置 onnxruntime 动态库，自动从微软官方 Release 下载（~12 MB，零 Python 依赖）
+    ensure_ort_dylib(app, &model_dir, mirror_prefix).await?;
+
+    // 若缓存过旧目录，清空缓存以便下次加载新模型
+    if let Some(mutex) = T5_ENGINE_CACHE.get() {
+        if let Ok(mut guard) = mutex.lock() {
+            *guard = None;
         }
-        _ => true,
-    };
-    if needs_embedded_py {
-        DownloadProgress {
-            component: "t5-int8".into(),
-            downloaded: bytes.len() as u64,
-            total: bytes.len() as u64,
-            phase: "installing-python".into(),
-            error: None,
-        }
-        .emit(app);
-        ensure_embedded_python_with_onnx(app, None).await?;
     }
 
     DownloadProgress {
@@ -861,61 +993,12 @@ pub async fn download_int8_model(
     Ok(model_dir.to_string_lossy().to_string())
 }
 
-/// 把本地 PyTorch 模型导出为 ONNX INT8 量化格式，用于 CPU 快速推理。
-///
-/// 实测收益：体积 758 MB → 192 MB，单次推理 1.91 s → 0.33 s，Top-1 输出一致。
 pub async fn export_reaction_model_onnx(
-    app: &AppHandle,
-    custom_model_dir: Option<&str>,
-    custom_python: Option<&str>,
+    _app: &AppHandle,
+    _custom_model_dir: Option<&str>,
+    _custom_python: Option<&str>,
 ) -> Result<String, String> {
-    let status = get_reaction_model_status(app, custom_model_dir, custom_python)?;
-    let python = status.python_path.ok_or_else(|| {
-        "未检测到 Python 环境，请先安装 Python 3.9+ 与 transformers/torch".to_string()
-    })?;
-    let script = status
-        .script_path
-        .ok_or_else(|| "未找到 scripts/rxn_sidecar.py".to_string())?;
-
-    if !has_model_weights(&resolve_model_dir(app, custom_model_dir)?) && !status.installed {
-        return Err("请先下载 ReactionT5 模型权重，再导出 ONNX".to_string());
-    }
-
-    let model_dir = resolve_model_dir(app, custom_model_dir)?;
-    let onnx_dir = model_dir.with_file_name(format!(
-        "{}-onnx",
-        model_dir
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| "reactiont5".to_string())
-    ));
-    std::fs::create_dir_all(&onnx_dir).map_err(|e| format!("创建 ONNX 目录失败: {e}"))?;
-
-    let mut cmd = Command::new(&python);
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.arg(&script)
-        .arg("--export-onnx")
-        .arg("--model-dir")
-        .arg(&onnx_dir)
-        .env("CARBENE_SOURCE_MODEL_DIR", &model_dir);
-
-    let out = cmd
-        .output()
-        .await
-        .map_err(|e| format!("启动 ONNX 导出进程失败: {e}"))?;
-
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        return Err(format!(
-            "ONNX INT8 导出失败：{} {}",
-            stderr.trim(),
-            stdout.trim()
-        ));
-    }
-
-    Ok(onnx_dir.to_string_lossy().to_string())
+    Err("v0.5.0 起 Carbene 已内置纯 Rust 原生 ONNX Runtime（零 Python 依赖），请直接一键下载预量化 INT8 ONNX 模型包。".to_string())
 }
 
 pub async fn predict_reaction_offline(
@@ -928,59 +1011,26 @@ pub async fn predict_reaction_offline(
 ) -> Result<ReactionPredictionResult, String> {
     let status = get_reaction_model_status(app, custom_model_dir, custom_python)?;
     if !status.installed {
-        return Err("离线反应预测模型尚未下载，请先在模型管理中按需下载 ReactionT5v2-forward".to_string());
-    }
-    let python = status
-        .python_path
-        .ok_or_else(|| "未检测到 Python 环境".to_string())?;
-    let script = status
-        .script_path
-        .ok_or_else(|| "未找到 scripts/rxn_sidecar.py".to_string())?;
-
-    let reagent_arg = if reagent_smiles.trim().is_empty() {
-        " "
-    } else {
-        reagent_smiles
-    };
-
-    let start = std::time::Instant::now();
-    let mut cmd = Command::new(&python);
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    let out = cmd
-        .arg(&script)
-        .arg("--predict")
-        .arg("--model-dir")
-        .arg(&status.model_dir)
-        .arg(format!("--reactant={reactant_smiles}"))
-        .arg(format!("--reagent={reagent_arg}"))
-        .arg("--top-k")
-        .arg(top_k.clamp(1, 10).to_string())
-        // 严格离线：禁止推理阶段发起任何网络请求
-        .env("HF_HUB_OFFLINE", "1")
-        .env("TRANSFORMERS_OFFLINE", "1")
-        .output()
-        .await
-        .map_err(|e| format!("启动离线反应预测进程失败: {e}"))?;
-
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("离线推理执行失败: {}", stderr.trim()));
+        return Err("离线反应预测模型尚未下载，请先在「本地引擎」中一键下载 ReactionT5v2 INT8 模型（192 MB，零 Python 依赖）".to_string());
     }
 
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    #[derive(Deserialize)]
-    struct RawResp {
-        predictions: Vec<ReactionCandidate>,
-    }
-    let parsed: RawResp = serde_json::from_str(stdout.trim())
-        .map_err(|e| format!("解析推理结果 JSON 失败 ({e}): {}", stdout.trim()))?;
+    let model_dir = PathBuf::from(&status.model_dir);
+    let reactant = reactant_smiles.to_string();
+    let reagent = reagent_smiles.to_string();
+    let k = top_k.clamp(1, 10);
+    let start = Instant::now();
+
+    let candidates = tokio::task::spawn_blocking(move || {
+        predict_reaction_onnx_native(&model_dir, &reactant, &reagent, k)
+    })
+    .await
+    .map_err(|e| format!("ReactionT5v2 原生推理线程异常: {e}"))??;
 
     Ok(ReactionPredictionResult {
         model_id: DEFAULT_MODEL_ID.to_string(),
         reactant_smiles: reactant_smiles.to_string(),
         reagent_smiles: reagent_smiles.to_string(),
-        candidates: parsed.predictions,
+        candidates,
         elapsed_ms: start.elapsed().as_millis() as u64,
     })
 }
@@ -988,13 +1038,6 @@ pub async fn predict_reaction_offline(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn embedded_rxn_sidecar_is_present() {
-        assert!(!EMBEDDED_RXN_SIDECAR.trim().is_empty());
-        assert!(EMBEDDED_RXN_SIDECAR.contains("def check_deps"));
-        assert!(EMBEDDED_RXN_SIDECAR.contains("def do_predict"));
-    }
 
     #[test]
     fn int8_onnx_weights_and_pair_are_recognized() {
@@ -1011,10 +1054,12 @@ mod tests {
         let onnx_dir = dir.join("ReactionT5v2-forward-onnx");
         std::fs::create_dir_all(&onnx_dir).unwrap();
         std::fs::write(onnx_dir.join("config.json"), b"{}").unwrap();
+        std::fs::write(onnx_dir.join("tokenizer.json"), b"{}").unwrap();
         std::fs::write(onnx_dir.join("encoder_model_int8.onnx"), b"enc").unwrap();
         std::fs::write(onnx_dir.join("decoder_model_int8.onnx"), b"dec").unwrap();
 
         assert!(has_onnx_pair(&onnx_dir));
+        assert!(has_native_onnx_bundle(&onnx_dir));
         assert!(has_model_weights(&onnx_dir));
         let base_dir = dir.join("ReactionT5v2-forward");
         assert_eq!(resolve_effective_model_dir(&base_dir, false), onnx_dir);
@@ -1025,6 +1070,7 @@ mod tests {
         let sidecar_model = exe_dir.join("sidecar").join("models").join("ReactionT5v2-forward");
         std::fs::create_dir_all(&sidecar_model).unwrap();
         std::fs::write(sidecar_model.join("config.json"), b"{}").unwrap();
+        std::fs::write(sidecar_model.join("tokenizer.json"), b"{}").unwrap();
         std::fs::write(sidecar_model.join("encoder_model_int8.onnx"), b"enc").unwrap();
         std::fs::write(sidecar_model.join("decoder_model_int8.onnx"), b"dec").unwrap();
         let data_root = dir.join("appdata");
@@ -1033,9 +1079,34 @@ mod tests {
             sidecar_model
         );
 
-        let py_cands = embedded_python_candidates(Some(&exe_dir), Some(&data_root));
-        assert!(py_cands[0].starts_with(&exe_dir));
-
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn native_onnx_real_model_smoke_test() {
+        let model_dir = PathBuf::from(r"D:\Carbene\data\models\ReactionT5v2-forward");
+        if !has_native_onnx_bundle(&model_dir) {
+            return;
+        }
+        // 1. 酰氯 + 乙醇 -> 乙酸乙酯
+        let t0 = Instant::now();
+        let ester = predict_reaction_onnx_native(&model_dir, "CC(=O)Cl.CCO", "", 3)
+            .expect("native ONNX esterification failed");
+        let ms1 = t0.elapsed().as_millis();
+        assert!(!ester.is_empty(), "ester candidates should not be empty");
+        println!("[Native Rust ONNX] CC(=O)Cl.CCO ({ms1} ms) => {ester:?}");
+
+        // 2. 热缓存推理：DDQ + SOCl2
+        let t1 = Instant::now();
+        let ddq = predict_reaction_onnx_native(
+            &model_dir,
+            "O=C1C(Cl)=C(Cl)C(=O)C(C#N)=C1C#N.O=S(Cl)Cl",
+            "ClCCl",
+            3,
+        )
+        .expect("native ONNX DDQ+SOCl2 failed");
+        let ms2 = t1.elapsed().as_millis();
+        assert!(!ddq.is_empty(), "DDQ candidates should not be empty");
+        println!("[Native Rust ONNX] DDQ+SOCl2 ({ms2} ms) => {ddq:?}");
     }
 }

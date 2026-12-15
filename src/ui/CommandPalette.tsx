@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Command, Search, X } from 'lucide-react';
 import { isTauriRuntime } from '../kernel/kernelBridge';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { useImeSearchQuery } from './useImeSearchQuery';
 
 interface PaletteAction {
   id: string;
@@ -44,7 +45,7 @@ export const CommandPalette: React.FC = () => {
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
 
-  const [query, setQuery] = useState('');
+  const { query, setQuery, inputProps: searchInputProps } = useImeSearchQuery('');
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -363,6 +364,11 @@ export const CommandPalette: React.FC = () => {
 
   return (
     <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
       className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-start justify-center pt-20 p-4"
       onClick={() => setOpen(false)}
     >
@@ -375,8 +381,7 @@ export const CommandPalette: React.FC = () => {
           <input
             autoFocus
             type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            {...searchInputProps}
             placeholder="输入命令直达任何功能（如：导出 chemfig、xTB、咖啡因、Diels-Alder、氢键）..."
             className="flex-1 bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
           />

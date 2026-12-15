@@ -35,6 +35,11 @@ export const ThemeModal: React.FC = () => {
 
   return (
     <div
+      data-modal-overlay="true"
+      data-layer="modal"
+      role="dialog"
+      aria-modal="true"
+      onWheel={(e) => e.stopPropagation()}
       className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4"
       onClick={() => setOpen(false)}
     >

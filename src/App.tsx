@@ -11,6 +11,7 @@ import { ensureExtendedTemplatesLoaded } from './kernel/templateLibrary';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { CommandPalette } from './ui/CommandPalette';
 import { TopToolbar } from './ui/TopToolbar';
+import { hasDomModalOverlay, hasOpenGlobalModal, isEditableTarget } from './ui/layerFocus';
 
 // 按需懒加载重型抽屉与弹窗（显著缩小首屏 JS 体积）
 const MolecularInspectorDrawer = lazy(() =>
@@ -144,11 +145,11 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
         if (st.showBatchDrawer) { st.toggleBatchDrawer(); return; }
         return;
       }
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        (e.target as HTMLElement | null)?.isContentEditable
-      ) {
+      if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) {
+        return;
+      }
+      // 任意模态弹窗开启时，禁止全局快捷键穿透到底层画布 / 标签页
+      if (hasOpenGlobalModal(useWorkspaceStore.getState()) || hasDomModalOverlay()) {
         return;
       }
       // 浏览器式多标签页快捷键：Alt+N / Ctrl+Shift+T / 桌面 Ctrl+T 新建；Alt+W / 桌面 Ctrl+W 关闭；Alt+1..9 直达；Alt+←/→ 或 Ctrl+Tab 切换
@@ -258,10 +259,13 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
       onDragLeave={handleDragLeave}
       onDrop={(e) => void handleDrop(e)}
     >
-      <TopToolbar />
+      <div data-layer="toolbar">
+        <TopToolbar />
+      </div>
 
       {/* 浏览器式多文档标签栏（支持双击改名、拖拽排序、中键关闭、右键菜单、一键模板新建） */}
       <div
+        data-layer="toolbar"
         className="h-9 shrink-0 bg-slate-950/90 border-b border-slate-800 px-3 flex items-end gap-1 select-none relative"
         onClick={() => {
           if (tabCtxMenu) setTabCtxMenu(null);
@@ -528,33 +532,43 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
           </div>
 
           {/* 上下文自适应生长：检测到反应边时浮现投料计算栏 */}
-          {!editingNodeId && <StoichBar />}
+          {!editingNodeId && (
+            <div data-layer="drawer">
+              <StoichBar />
+            </div>
+          )}
 
           {/* 底部可折叠抽屉：多分子 SDF 高通量筛选表 */}
           {showBatchDrawer && (
-            <Suspense fallback={null}>
-              <BatchSdfDrawer />
-            </Suspense>
+            <div data-layer="drawer">
+              <Suspense fallback={null}>
+                <BatchSdfDrawer />
+              </Suspense>
+            </div>
           )}
         </main>
 
         {/* 右侧统一分子检查器（3D 体积轨道 / HOSE 波谱 / CIP 手性与量化 / 48 模板与生物大分子 / 晶体场与滴定） */}
         {show3DDrawer && (
-          <Suspense fallback={null}>
-            <MolecularInspectorDrawer />
-          </Suspense>
+          <div data-layer="drawer" className="flex min-h-0 shrink-0">
+            <Suspense fallback={null}>
+              <MolecularInspectorDrawer />
+            </Suspense>
+          </div>
         )}
 
         {/* 右侧可折叠抽屉：确定性查库与 AI 化学副驾驶 */}
         {showCopilotDrawer && (
-          <Suspense fallback={null}>
-            <CopilotDrawer />
-          </Suspense>
+          <div data-layer="drawer" className="flex min-h-0 shrink-0">
+            <Suspense fallback={null}>
+              <CopilotDrawer />
+            </Suspense>
+          </div>
         )}
       </div>
 
       {/* 底部精简状态栏 */}
-      <footer className="min-h-7 shrink-0 bg-slate-900 border-t border-slate-800 px-3 py-1 flex items-center justify-between gap-3 whitespace-nowrap text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 overflow-x-auto no-scrollbar">
+      <footer data-layer="toolbar" className="min-h-7 shrink-0 bg-slate-900 border-t border-slate-800 px-3 py-1 flex items-center justify-between gap-3 whitespace-nowrap text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden whitespace-nowrap">
           <span className="text-slate-200 font-medium truncate min-w-0 max-w-[220px] shrink">
             {activeNode?.title ?? '空白画布'}

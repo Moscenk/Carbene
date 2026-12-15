@@ -99,7 +99,7 @@ jobs:
             echo ""
             echo "### 构建产物 / Build artifacts"
             echo ""
-            printf -- "- Windows 便携版三档：\n  - \`Carbene-%s-windows-x64-portable-lite.zip\`（轻量核心版，不含完整离线物质库，缺失时优雅降级）\n  - \`Carbene-%s-windows-x64-portable-standard.zip\`（标准版，默认推荐，含完整离线物质库 \`data/kb/carbene_core.sqlite\`）\n  - \`Carbene-%s-windows-x64-portable-extended.zip\`（完整扩展版，预置 GFN2-xTB + ReactionT5v2 INT8 ONNX + 独立内嵌 Python \`onnxruntime\`/\`tokenizers\`，零系统依赖开箱即用）\n" "$VER_NUM" "$VER_NUM" "$VER_NUM"
+            printf -- "- Windows 便携版三档：\n  - \`Carbene-%s-windows-x64-portable-lite.zip\`（轻量核心版，不含完整离线物质库，缺失时优雅降级）\n  - \`Carbene-%s-windows-x64-portable-standard.zip\`（标准版，默认推荐，含完整离线物质库 \`data/kb/carbene_core.sqlite\`）\n  - \`Carbene-%s-windows-x64-portable-extended.zip\`（完整扩展版，预置 GFN2-xTB + ReactionT5v2 INT8 ONNX，纯 Rust 原生推理，彻底零 Python 依赖，开箱即用）\n" "$VER_NUM" "$VER_NUM" "$VER_NUM"
             echo '- Windows 安装包：`-setup.exe`（NSIS 组件安装器，支持勾选 Lite / Standard / Extended 与添加到用户 PATH） / `.msi`'
             echo '- macOS: `.dmg`（Apple Silicon / Intel）'
             echo '- Linux: `.AppImage` / `.deb` / `.rpm`'
@@ -185,11 +185,22 @@ jobs:
             }
           }
 
+          # 0. 下载微软官方 ONNX Runtime Windows x64 动态库（Rust 原生 ReactionT5v2 推理运行时，彻底零 Python）
+          $ortZip = "$env:RUNNER_TEMP\onnxruntime-win-x64-1.32.0.zip"
+          $ortStage = "$env:RUNNER_TEMP\ort-stage"
+          curl.exe -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip" -o $ortZip
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $ortStage
+          Expand-Archive -LiteralPath $ortZip -DestinationPath $ortStage -Force
+          $ortDlls = Get-ChildItem -Path $ortStage -Recurse -Filter "onnxruntime*.dll"
+          if (-not $ortDlls) { throw "onnxruntime.dll not found inside official archive" }
+
           # 1. Lite 便携版（仅核心零外部依赖）
+          $exeDir = Split-Path -Parent $exe
           $liteDir = "$env:RUNNER_TEMP\portable-lite"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $liteDir
           New-Item -ItemType Directory -Force -Path $liteDir | Out-Null
           Copy-Item -Force $exe "$liteDir\Carbene.exe"
+          $ortDlls | ForEach-Object { Copy-Item -Force $_.FullName "$liteDir\$($_.Name)" }
           "Carbene v$ver Lite Portable`r`nCore binary without external KB/xTB/T5 assets (graceful degradation enabled)." |
             Set-Content -Path "$liteDir\README-LITE.txt" -Encoding UTF8
           $liteZip = Join-Path (Get-Location) "Carbene-$ver-windows-x64-portable-lite.zip"
@@ -201,6 +212,7 @@ jobs:
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stdDir
           New-Item -ItemType Directory -Force -Path "$stdDir\data\kb" | Out-Null
           Copy-Item -Force $exe "$stdDir\Carbene.exe"
+          $ortDlls | ForEach-Object { Copy-Item -Force $_.FullName "$stdDir\$($_.Name)" }
           if (Test-Path "src-tauri/resources/kb/carbene_core.sqlite") {
             Copy-Item -Force "src-tauri/resources/kb/carbene_core.sqlite" "$stdDir\data\kb\carbene_core.sqlite"
             if (Test-Path "src-tauri/resources/kb/NOTICE.txt") {
@@ -211,11 +223,11 @@ jobs:
           Pack-Zip -SourceDir $stdDir -OutZip $stdZip
           gh release upload "${{ github.ref_name }}" $stdZip --clobber
 
-          # 3. Extended 便携版（Standard + GFN2-xTB + ReactionT5v2 INT8 ONNX + 独立 Embeddable Python）
+          # 3. Extended 便携版（Standard + GFN2-xTB + ReactionT5v2 INT8 ONNX，纯 Rust 原生推理零 Python）
           $extDir = "$env:RUNNER_TEMP\portable-extended"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $extDir
           Copy-Item -Recurse -Force $stdDir $extDir
-          New-Item -ItemType Directory -Force -Path "$extDir\sidecar\xtb", "$extDir\sidecar\models\ReactionT5v2-forward", "$extDir\sidecar\python" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$extDir\sidecar\xtb", "$extDir\sidecar\models\ReactionT5v2-forward" | Out-Null
 
           # 3a. 下载并解压 GFN2-xTB v6.8.0
           $xtbZip = "$env:RUNNER_TEMP\xtb-6.8.0.zip"
@@ -227,7 +239,7 @@ jobs:
           if (-not $xtbExe) { throw "xtb.exe not found inside xtb archive" }
           Copy-Item -Path (Join-Path $xtbExe.Directory.Parent.FullName "*") -Destination "$extDir\sidecar\xtb" -Recurse -Force
 
-          # 3b. 下载并 SHA-256 校验 ReactionT5v2 INT8 ONNX 模型
+          # 3b. 下载并 SHA-256 校验 ReactionT5v2 INT8 ONNX 模型（纯 Rust 原生 ONNX 推理，无需 Python）
           $t5Zip = "$env:RUNNER_TEMP\t5-int8.zip"
           $t5ExpectedSha = "2c18e2909a917eda8b7eb18f3bc3a855d8fcd016ee5c49a4427cb5c39463a4de"
           curl.exe -fsSL "https://github.com/${{ github.repository }}/releases/download/model-t5-int8-v1/ReactionT5v2-Optimized-INT8.zip" -o $t5Zip
@@ -236,26 +248,6 @@ jobs:
             throw "ReactionT5v2 INT8 SHA-256 mismatch: expected $t5ExpectedSha, got $t5ActualSha"
           }
           Expand-Archive -LiteralPath $t5Zip -DestinationPath "$extDir\sidecar\models\ReactionT5v2-forward" -Force
-
-          # 3c. 部署独立 Windows Embeddable Python 3.11.9 + onnxruntime + tokenizers + numpy
-          $pyZip = "$env:RUNNER_TEMP\python-3.11.9-embed-amd64.zip"
-          curl.exe -fsSL "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip" -o $pyZip
-          Expand-Archive -LiteralPath $pyZip -DestinationPath "$extDir\sidecar\python" -Force
-          Get-ChildItem -Path "$extDir\sidecar\python" -Filter "*._pth" | ForEach-Object {
-            $c = (Get-Content $_.FullName -Raw) -replace '#import site', 'import site'
-            if ($c -notmatch 'Lib\\site-packages') { $c = $c.TrimEnd() + "`r`nLib\site-packages`r`n" }
-            if ($c -notmatch 'import site') { $c = $c.TrimEnd() + "`r`nimport site`r`n" }
-            Set-Content -Path $_.FullName -Value $c -Encoding ASCII
-          }
-          $getPip = "$env:RUNNER_TEMP\get-pip.py"
-          curl.exe -fsSL "https://bootstrap.pypa.io/get-pip.py" -o $getPip
-          $pyExe = "$extDir\sidecar\python\python.exe"
-          & $pyExe $getPip --no-warn-script-location
-          if ($LASTEXITCODE -ne 0) { throw "get-pip.py failed" }
-          & $pyExe -m pip install --no-cache-dir --no-warn-script-location onnxruntime tokenizers numpy
-          if ($LASTEXITCODE -ne 0) { throw "pip install onnxruntime tokenizers numpy failed" }
-          & $pyExe -c "import onnxruntime, tokenizers, numpy; print('Embedded Python ONNX runtime OK')"
-          if ($LASTEXITCODE -ne 0) { throw "Embedded Python verification failed" }
 
           $extZip = Join-Path (Get-Location) "Carbene-$ver-windows-x64-portable-extended.zip"
           Pack-Zip -SourceDir $extDir -OutZip $extZip

@@ -420,14 +420,27 @@ export function solveHuckelMO(graph: ChemGraph): HuckelResult {
   let aromaticityNote = '非环状或非闭壳共轭体系（非芳香性）';
   const isCyclic = hasSingleConjugatedCycle(piAtomIds, graph);
   const closedShell = homoIndex !== null && occupancies[homoIndex] === 2 && (homoLumoGapBeta ?? 0) > 0.05;
+  const hmoPiSet = new Set(piAtomIds);
+  const piDegree = new Map<number, number>();
+  for (const id of piAtomIds) piDegree.set(id, 0);
+  for (const b of graph.bonds) {
+    if (hmoPiSet.has(b.from) && hmoPiSet.has(b.to)) {
+      piDegree.set(b.from, (piDegree.get(b.from) ?? 0) + 1);
+      piDegree.set(b.to, (piDegree.get(b.to) ?? 0) + 1);
+    }
+  }
+  const hasExocyclicCrossConj = piAtomIds.some((id) => (piDegree.get(id) ?? 0) === 1);
 
   if (isCyclic && totalPiElectrons >= 2) {
-    if ((totalPiElectrons - 2) % 4 === 0 && closedShell) {
+    if ((totalPiElectrons - 2) % 4 === 0 && closedShell && !hasExocyclicCrossConj) {
       aromaticity = 'aromatic';
       aromaticityNote = `满足 Hückel 4n+2 规则（${totalPiElectrons} 个 π 电子，闭壳层，离域稳定化能 ${delocalizationEnergyBeta.toFixed(2)} |β|）→ 芳香性`;
-    } else if (totalPiElectrons % 4 === 0) {
+    } else if (totalPiElectrons % 4 === 0 && !hasExocyclicCrossConj) {
       aromaticity = 'antiaromatic';
-      aromaticityNote = `含 4n 个 π 电子（${totalPiElectrons} 个 π 电子）且形成环状共轭，若保持平面则呈反芳香性（常通过 Jahn–Teller 畸变或非平面化避开）`;
+      aromaticityNote = `含 4n 个 π 电子（${totalPiElectrons} 个 π 电子）且形成纯环内共轭，若保持平面则呈反芳香性（常通过 Jahn–Teller 畸变或非平面化避开）`;
+    } else if (hasExocyclicCrossConj) {
+      aromaticity = 'nonaromatic';
+      aromaticityNote = `含环外双键/交叉共轭取代基（如醌式 C=O、氰基等），破坏环内闭合回路 → 非芳香性`;
     }
   }
 

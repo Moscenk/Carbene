@@ -6,7 +6,7 @@
  * - Layer 3: 三级确定度输出（high / competing / out_of_domain）
  */
 
-import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
+import { analyzeGraphLocal, cloneGraph, computeSummary, elementByNum } from './localKernel';
 import type { CanvasNode, ChemGraph } from './types';
 import type { SandboxSolvent } from './universalReactionSandbox';
 import {
@@ -374,8 +374,11 @@ export function analyzeHuckelRings(
   const antiaromaticAtomIds = new Set<number>();
   const seenKeys = new Set<string>();
 
-  // 辅助：判断原子是否可能参与共轭平面环（排除 4 单键 sp3 碳）
-  const isRingAtomConjugable = (a: ChemGraph['atoms'][number], ringSet: Set<number>): { ok: boolean; piE: number } => {
+  // 辅助：判断原子是否可能参与共轭平面环（排除 4 单键 sp3 碳；记录环外双键以过滤醌式/内酯交叉共轭）
+  const isRingAtomConjugable = (
+    a: ChemGraph['atoms'][number],
+    ringSet: Set<number>
+  ): { ok: boolean; piE: number; hasExoDouble: boolean } => {
     const nbs = adj.get(a.id) ?? [];
     const ringEdges = nbs.filter((e) => ringSet.has(e.to));
     const hasRingUnsat = ringEdges.some((e) => e.order >= 1.5);
@@ -383,27 +386,29 @@ export function analyzeHuckelRings(
     const heavyDeg = nbs.filter((e) => amap.get(e.to)?.atomic_num !== 1).length;
 
     if (a.atomic_num === 6) {
-      if (a.is_aromatic || hasRingUnsat) return { ok: true, piE: 1 };
-      if (a.formal_charge < 0) return { ok: true, piE: 2 }; // 环戊二烯负离子 C- 献 2π
-      if (a.formal_charge > 0) return { ok: true, piE: 0 }; // 环庚三烯/环丙烯/环戊二烯正离子 C+ 献 0π
-      if (hasExoDouble) return { ok: true, piE: 0 }; // 环外羰基 C=O（如醌/环丙烯酮）
-      return { ok: false, piE: 0 }; // sp3 CH2 阻断共轭
+      if (a.is_aromatic || hasRingUnsat) return { ok: true, piE: 1, hasExoDouble };
+      if (a.formal_charge < 0) return { ok: true, piE: 2, hasExoDouble }; // 环戊二烯负离子 C- 献 2π
+      if (a.formal_charge > 0) return { ok: true, piE: 0, hasExoDouble }; // 环庚三烯/环丙烯/环戊二烯正离子 C+ 献 0π
+      if (hasExoDouble) return { ok: true, piE: 0, hasExoDouble: true }; // 环外羰基 C=O（如醌/环丙烯酮/内酯）
+      return { ok: false, piE: 0, hasExoDouble: false }; // sp3 CH2 阻断共轭
     }
     if (a.atomic_num === 5) {
-      return { ok: true, piE: 0 }; // 硼空 p 轨道献 0π
+      return { ok: true, piE: 0, hasExoDouble }; // 硼空 p 轨道献 0π
     }
     if (a.atomic_num === 7) {
-      if (hasRingUnsat) return { ok: true, piE: 1 }; // 吡啶型 =N- 献 1π
+      if (hasRingUnsat) return { ok: true, piE: 1, hasExoDouble }; // 吡啶型 =N- 献 1π
       // 吡咯/咪唑型 -NH- / -NR-（环内全单键，孤对进环献 2π）
-      if (a.formal_charge === 0 && heavyDeg <= 3) return { ok: true, piE: 2 };
-      return { ok: false, piE: 0 };
+      if (a.formal_charge === 0 && heavyDeg <= 3) return { ok: true, piE: 2, hasExoDouble };
+      return { ok: false, piE: 0, hasExoDouble };
     }
     if (a.atomic_num === 8 || a.atomic_num === 16) {
-      if (hasRingUnsat && a.formal_charge > 0) return { ok: true, piE: 1 }; // 吡喃鎓 O+
-      if (a.formal_charge === 0 && ringEdges.length === 2 && !hasExoDouble) return { ok: true, piE: 2 }; // 呋喃/噻吩献 2π
-      return { ok: false, piE: 0 };
+      if (hasRingUnsat && a.formal_charge > 0) return { ok: true, piE: 1, hasExoDouble }; // 吡喃鎓 O+
+      if (a.formal_charge === 0 && ringEdges.length === 2 && !hasExoDouble) {
+        return { ok: true, piE: 2, hasExoDouble: false }; // 呋喃/噻吩献 2π
+      }
+      return { ok: false, piE: 0, hasExoDouble };
     }
-    return { ok: false, piE: 0 };
+    return { ok: false, piE: 0, hasExoDouble: false };
   };
 
   // 查找所有 3..7 元最小无弦简单环
@@ -433,6 +438,7 @@ export function analyzeHuckelRings(
           const ringSet = new Set(path);
           let allConj = true;
           let piSum = 0;
+          let exoDoubleCount = 0;
           for (const id of path) {
             const atom = amap.get(id)!;
             const res = isRingAtomConjugable(atom, ringSet);
@@ -441,17 +447,19 @@ export function analyzeHuckelRings(
               break;
             }
             piSum += res.piE;
+            if (res.hasExoDouble) exoDoubleCount += 1;
           }
           if (!allConj) continue;
 
-          // 休克尔 4n+2 vs 反休克尔 4n 判定
+          // 休克尔 4n+2 vs 反休克尔 4n 判定：
+          // 含环外双键（如苯醌 C=O、内酯、环酸酐）属于交叉共轭非芳香环，绝不因 0π 计数误触发 4n 反芳香性。
           let classification: HuckelRingReport['classification'] = 'nonaromatic';
-          let ruleLabel = `${piSum}π 非芳香环`;
-          if (piSum >= 2 && (piSum - 2) % 4 === 0) {
+          let ruleLabel = exoDoubleCount > 0 ? `${piSum}π 交叉共轭非芳香环` : `${piSum}π 非芳香环`;
+          if (piSum >= 2 && (piSum - 2) % 4 === 0 && exoDoubleCount <= 1) {
             classification = 'aromatic';
             ruleLabel = `Hückel 4n+2 芳香环 (${piSum}π, n=${(piSum - 2) / 4})`;
             for (const id of path) aromaticAtomIds.add(id);
-          } else if (piSum >= 4 && piSum % 4 === 0) {
+          } else if (piSum >= 4 && piSum % 4 === 0 && exoDoubleCount === 0) {
             classification = 'antiaromatic';
             ruleLabel = `反休克尔 4n 反芳香环 (${piSum}π, n=${piSum / 4})`;
             for (const id of path) antiaromaticAtomIds.add(id);
@@ -1269,7 +1277,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
           role: 'acidic_proton',
           score: protonScore,
           rationale: '酸性活性质子（质子转移受体）',
-          displayLabel: `H(酸性${a.element}#${a.id}-H)`,
+          displayLabel: `H(酸性${a.element || elementByNum(a.atomic_num).symbol}#${a.id}-H)`,
         });
       }
     }
@@ -1507,7 +1515,9 @@ function computeAtomSymmetryClasses(g: ChemGraph): Map<number, string> {
 
 function atomSymLabel(g: ChemGraph, atomId: number): string {
   const a = g.atoms.find((x) => x.id === atomId);
-  return a ? `${a.element}#${atomId}` : `#${atomId}`;
+  if (!a) return `#${atomId}`;
+  const sym = a.element || elementByNum(a.atomic_num).symbol;
+  return `${sym}#${atomId}`;
 }
 
 /** Layer 1: 守恒型 Top-K 弯箭头建议器（对称等价原子合并 + 元素符号前缀） */
@@ -2051,8 +2061,8 @@ export function evaluateMixtureReactivityLocal(
         title: `反休克尔 4n 反芳香高危不稳定（${sp.title}，${antiRing?.ruleLabel ?? '4nπ'}）`,
         reactionClass: 'antiaromatic_instability',
         severity: 'danger',
-        confidenceTier: 'high',
-        summary: `${sp.title} 含 ${antiRing?.ruleLabel ?? '4nπ 反芳香环'}${gapInfo}，电子高度去稳定化，常温下极易发生自二聚/开环淬灭（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol）。`,
+        confidenceTier: 'competing',
+        summary: `${sp.title} 含 ${antiRing?.ruleLabel ?? '4nπ 反芳香环'}${gapInfo}，电子高度去稳定化，常温下易发生自二聚/开环淬灭（经验粗估 ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，待二阶段量子校验确认）。`,
         deltaGKjMol: dg,
         kinetics: kin,
       });

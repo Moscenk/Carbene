@@ -621,6 +621,7 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
             const ringSet = new Set(path);
             let piTotal = 0;
             let conjugated = true;
+            let exoDoubleCount = 0;
             for (const aid of path) {
               const contrib = atomPiContribution(aid, ringSet);
               if (contrib === null) {
@@ -628,6 +629,10 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
                 break;
               }
               piTotal += contrib;
+              const nbs = adj.get(aid) ?? [];
+              if (nbs.some((ne) => !ringSet.has(ne.to) && ne.bond.order >= 2)) {
+                exoDoubleCount += 1;
+              }
             }
             const bondIds: number[] = [];
             for (let i = 0; i < path.length; i++) {
@@ -638,11 +643,12 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
             }
             let classification: HuckelRingClass = 'nonaromatic';
             if (conjugated && piTotal >= 2) {
-              if ((piTotal - 2) % 4 === 0) {
-                // 4n + 2：芳香性（仅排除明显离面大环，10 元稠环外周如萘/薁满足平面共轭）
+              if ((piTotal - 2) % 4 === 0 && exoDoubleCount <= 1) {
+                // 4n + 2：芳香性（仅排除明显离面大环与多环外双键交叉共轭体系）
                 classification = 'aromatic';
-              } else if (piTotal % 4 === 0) {
-                // 4n：小平面环（<=7 元，如环丁二烯 4π、Cp+ 4π）为反芳香性；8 元及以上（如环辛四烯 8π）采取盆式非平面为非芳香性
+              } else if (piTotal % 4 === 0 && exoDoubleCount === 0) {
+                // 4n：仅无环外双键破坏闭合回路的小平面环（<=7 元，如环丁二烯 4π、Cp+ 4π）为反芳香性；
+                // 苯醌/DDQ/内酯等含环外双键的交叉共轭环归为 nonaromatic。
                 classification = path.length <= 7 ? 'antiaromatic' : 'nonaromatic';
               }
             }

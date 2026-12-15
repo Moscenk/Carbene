@@ -18,9 +18,6 @@ $XTB_URL      = 'https://github.com/grimme-lab/xtb/releases/download/v6.8.0/xtb-
 $T5_URL       = 'https://github.com/Moscenk/Carbene/releases/download/model-t5-int8-v1/ReactionT5v2-Optimized-INT8.zip'
 $T5_SHA256    = '2c18e2909a917eda8b7eb18f3bc3a855d8fcd016ee5c49a4427cb5c39463a4de'
 
-$PY_URL       = 'https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip'
-$GET_PIP_URL  = 'https://bootstrap.pypa.io/get-pip.py'
-
 function Broadcast-EnvChange {
     try {
         Add-Type -Namespace Win32 -Name NativeMethods -MemberDefinition @'
@@ -99,7 +96,7 @@ function Show-ComponentDialog {
     $form.Controls.Add($rbStd)
 
     $rbExt = New-Object System.Windows.Forms.RadioButton
-    $rbExt.Text = '扩展版 (Extended) — 标准版 + 安装期下载 GFN2-xTB、ReactionT5v2 INT8 与独立 Python（SHA-256 校验）'
+    $rbExt.Text = '扩展版 (Extended) — 标准版 + 安装期下载 GFN2-xTB 与 ReactionT5v2 INT8（Rust 原生推理，零 Python）'
     $rbExt.Location = New-Object System.Drawing.Point(24, 124)
     $rbExt.Size = New-Object System.Drawing.Size(445, 42)
     $form.Controls.Add($rbExt)
@@ -112,7 +109,7 @@ function Show-ComponentDialog {
     $form.Controls.Add($cbPath)
 
     $note = New-Object System.Windows.Forms.Label
-    $note.Text = '提示：扩展版需联网下载约 260 MB 组件，请保持网络畅通。'
+    $note.Text = '提示：扩展版需联网下载约 230 MB 组件（零 Python 依赖），请保持网络畅通。'
     $note.ForeColor = [System.Drawing.Color]::DimGray
     $note.Location = New-Object System.Drawing.Point(24, 224)
     $note.Size = New-Object System.Drawing.Size(445, 24)
@@ -173,8 +170,7 @@ try {
         $sidecarDir = Join-Path $InstallDir 'sidecar'
         $xtbDir = Join-Path $sidecarDir 'xtb'
         $modelDir = Join-Path $sidecarDir 'models\ReactionT5v2-forward'
-        $pyDir = Join-Path $sidecarDir 'python'
-        New-Item -ItemType Directory -Force -Path $xtbDir, $modelDir, $pyDir | Out-Null
+        New-Item -ItemType Directory -Force -Path $xtbDir, $modelDir | Out-Null
 
         # 1. 下载并解压 GFN2-xTB v6.8.0
         $xtbZip = Join-Path $tmpDir 'xtb.zip'
@@ -187,31 +183,10 @@ try {
             Copy-Item -Path (Join-Path $xtbRoot '*') -Destination $xtbDir -Recurse -Force
         }
 
-        # 2. 下载并校验 ReactionT5v2 INT8 ONNX 模型
+        # 2. 下载并校验 ReactionT5v2 INT8 ONNX 模型（Rust 原生 ONNX 推理，彻底零 Python 依赖）
         $t5Zip = Join-Path $tmpDir 't5-int8.zip'
         Download-AndVerify -Url $T5_URL -OutFile $t5Zip -ExpectedSha256 $T5_SHA256
         Expand-Archive -LiteralPath $t5Zip -DestinationPath $modelDir -Force
-
-        # 3. 部署独立 Windows Embeddable Python 3.11.9 + onnxruntime + tokenizers + numpy
-        $pyZip = Join-Path $tmpDir 'python-embed.zip'
-        Download-AndVerify -Url $PY_URL -OutFile $pyZip
-        Expand-Archive -LiteralPath $pyZip -DestinationPath $pyDir -Force
-        Get-ChildItem -Path $pyDir -Filter '*._pth' | ForEach-Object {
-            $content = Get-Content $_.FullName -Raw
-            $content = $content -replace '#import site', 'import site'
-            if ($content -notmatch 'Lib\\site-packages') {
-                $content = $content.TrimEnd() + "`r`nLib\site-packages`r`n"
-            }
-            if ($content -notmatch 'import site') {
-                $content = $content.TrimEnd() + "`r`nimport site`r`n"
-            }
-            Set-Content -Path $_.FullName -Value $content -Encoding ASCII
-        }
-        $pyExe = Join-Path $pyDir 'python.exe'
-        $getPip = Join-Path $tmpDir 'get-pip.py'
-        Download-AndVerify -Url $GET_PIP_URL -OutFile $getPip
-        & $pyExe $getPip --no-warn-script-location
-        & $pyExe -m pip install --no-cache-dir --no-warn-script-location onnxruntime tokenizers numpy
     }
 
     if ($AddPath) {

@@ -517,6 +517,15 @@ pub async fn run_xtb_calculation(
         }
     }
 
+    let needs_high_etemp = net_charge != 0
+        || graph.atoms.iter().any(|a| {
+            a.formal_charge != 0
+                || matches!(
+                    a.atomic_num,
+                    3 | 4 | 11 | 12 | 13 | 19 | 20..=31 | 37..=50 | 55..=84
+                )
+        });
+
     let mut cmd = Command::new(&bin);
     configure_xtb_env(&mut cmd, &bin);
     cmd.current_dir(&work_dir)
@@ -528,6 +537,9 @@ pub async fn run_xtb_calculation(
         .arg(net_charge.to_string())
         .arg("--uhf")
         .arg(unpaired.to_string());
+    if needs_high_etemp {
+        cmd.arg("--etemp").arg("500");
+    }
     if let Some(sol) = safe_solvent {
         cmd.arg("--alpb").arg(sol);
     }
@@ -1299,6 +1311,16 @@ pub async fn run_xtb_path(
         }
     }
 
+    let path_needs_high_etemp = net_charge != 0
+        || reactant_xyz.lines().skip(2).any(|line| {
+            matches!(
+                line.split_whitespace().next().unwrap_or(""),
+                "Li" | "Be" | "Na" | "Mg" | "Al" | "K" | "Ca" | "Ti" | "Cr" | "Mn" | "Fe" | "Co"
+                    | "Ni" | "Cu" | "Zn" | "Ga" | "Zr" | "Mo" | "Ru" | "Rh" | "Pd" | "Ag" | "Sn"
+                    | "Pt" | "Au" | "Hg"
+            )
+        });
+
     let mut cmd = Command::new(&bin);
     configure_xtb_env(&mut cmd, &bin);
     cmd.current_dir(&work_dir)
@@ -1310,6 +1332,9 @@ pub async fn run_xtb_path(
         .arg(net_charge.to_string())
         .arg("--uhf")
         .arg(unpaired.to_string());
+    if path_needs_high_etemp {
+        cmd.arg("--etemp").arg("500");
+    }
     if let Some(sol) = safe_solvent {
         cmd.arg("--alpb").arg(sol);
     }

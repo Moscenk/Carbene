@@ -12,6 +12,7 @@ import {
   type SubstanceEntryWithSource,
 } from '../kernel/substanceEncyclopedia';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { useImeSearchQuery } from './useImeSearchQuery';
 
 interface QuickAddSubstanceModalProps {
   onClose: () => void;
@@ -23,7 +24,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
 
   const [category, setCategory] = useState<SubstanceCategory | 'all'>('all');
-  const [query, setQuery] = useState('');
+  const { query, inputProps: searchInputProps } = useImeSearchQuery('');
   const [pageSize, setPageSize] = useState(60);
   const [busy, setBusy] = useState(false);
   const [addedCount, setAddedCount] = useState(0);
@@ -141,6 +142,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   return (
     <div
       data-modal-overlay="true"
+      data-layer="modal"
       role="dialog"
       aria-modal="true"
       onWheel={(e) => e.stopPropagation()}
@@ -187,8 +189,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                {...searchInputProps}
                 placeholder="实时搜索 1 万 Tier 0 极速库 / 55.7 万 Tier 1 离线库，或输入 CAS / SMILES / pep:AGFV / dna:ATGC"
                 className="w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                 autoFocus
