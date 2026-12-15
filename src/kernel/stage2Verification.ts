@@ -310,6 +310,9 @@ export interface Stage2VerifyOptions {
   /** Stage 2 确定性规则已生成守恒产物，跳过 ML 接管 */
   stage2Resolved?: boolean;
   funnelStage?: string;
+  /** 一阶段已算出的参考反应自由能与反应类别（用于多盐/强配位体系跳过失真的单分子气相 xTB） */
+  stage1DeltaGKjMol?: number;
+  stage1ReactionClass?: string;
   /** Phase 2 预留：守恒型图编辑模型槽位（默认 reactiont5，后续可切换 graph2edits / megan） */
   graphEditBackend?: 'reactiont5' | 'graph2edits' | 'megan';
   reactantCoeffs?: number[];
@@ -410,7 +413,49 @@ function solventToReagentSmiles(solvent: SandboxReactionConditions['solvent']): 
   }
 }
 
-/** Stage 3 硬过滤：校验 SMILES 括号闭合、环闭合数字成对以及拦截非法金属双键（Al=O / Mg=O / B=O / Na= 等） */
+export function clampConfidenceScore(score: number): number {
+  if (!Number.isFinite(score)) return 0;
+  return Math.round(Math.max(0, Math.min(0.999, score)) * 1000) / 1000;
+}
+
+export function hasInvalidBareMetalFragment(graphs: ChemGraph[]): boolean {
+  for (const g of graphs) {
+    for (const a of g.atoms) {
+      if ((a.formal_charge ?? 0) !== 0) continue;
+      const minVal =
+        a.atomic_num === 5 || a.atomic_num === 13
+          ? 3
+          : a.atomic_num === 12 || a.atomic_num === 30
+            ? 2
+            : 0;
+      if (minVal === 0) continue;
+      let bondOrderSum = 0;
+      for (const b of g.bonds) {
+        if (b.from === a.id || b.to === a.id) bondOrderSum += b.order || 1;
+      }
+      if (bondOrderSum + (a.implicit_h || 0) < minVal) return true;
+    }
+  }
+  return false;
+}
+
+function isMultiSaltMetalCoordinationSystem(
+  reactantGraphs: ChemGraph[],
+  productBlueprints: SandboxNodeBlueprint[],
+  opts: Stage2VerifyOptions
+): boolean {
+  if (opts.stage1ReactionClass === 'hydride_quench') return true;
+  if (opts.funnelStage !== 'Stage 2A') return false;
+  const allGraphs = [...reactantGraphs, ...productBlueprints.map((bp) => bp.graph)];
+  const hasMetalSalt = allGraphs.some((g) =>
+    g.atoms.some((a) => [3, 11, 13, 19].includes(a.atomic_num))
+  );
+  const hasH2 = productBlueprints.some((bp) => computeSummary(bp.graph).formula === 'H2');
+  const hasMultiProductsWithSalt = productBlueprints.length >= 2 && hasMetalSalt;
+  return (hasMetalSalt && hasH2) || hasMultiProductsWithSalt;
+}
+
+/** Stage 3 硬过滤：校验 SMILES 括号闭合、环闭合数字成对以及拦截非法金属双键/裸金属碎片（Al=O / C([Al])=O 等） */
 export function validateMlCandidateSmilesHard(smiles: string): { ok: boolean; reason?: string } {
   const s = smiles.trim();
   if (!s) return { ok: false, reason: '空 SMILES 字符串' };
@@ -432,6 +477,9 @@ export function validateMlCandidateSmilesHard(smiles: string): { ok: boolean; re
   }
   if (/(?:Al|Mg|Li|Na|K|Ca|Ba|Zn)\s*[=#]|(?:\[?(?:Al|Mg|Li|Na|K|Ca|Ba|Zn)[^\]]*\])[=#]|[=#](?:\[?(?:Al|Mg|Li|Na|K|Ca|Ba|Zn)[^\]]*\])|B=O|O=B/i.test(s)) {
     return { ok: false, reason: '含非法金属/硼双键或三键（如 Al=O / Mg=O / B=O）' };
+  }
+  if (/\(\[(?:Al|B)\]\)|\[(?:Al|B)\][=(]/.test(s)) {
+    return { ok: false, reason: '含未配位裸原子单价金属/硼碎片（如 C([Al])=O）' };
   }
   return { ok: true };
 }
@@ -922,8 +970,15 @@ export async function runStage2ReactionVerification(
                           }
                         })
                       );
-                      candDeltaG = Math.round((dEKj + (medCorr?.deltaGMediumKjMol ?? 0)) * 10) / 10;
-                      candSource = 'GFN2-xTB';
+                      const candRawDg = Math.round((dEKj + (medCorr?.deltaGMediumKjMol ?? 0)) * 10) / 10;
+                      if (Math.abs(candRawDg) > 2000) {
+                        details.push(
+                          `ReactionT5 候选 #${idx + 1} (${cand.smiles}) GFN2-xTB 能量差异常（|ΔG| = ${Math.abs(candRawDg)} > 2000 kJ/mol），已熔断回退至 L1 估算`
+                        );
+                      } else {
+                        candDeltaG = candRawDg;
+                        candSource = 'GFN2-xTB';
+                      }
                     }
                   } catch {
                     // 回退至 L1
@@ -1132,14 +1187,16 @@ export async function runStage2ReactionVerification(
 
         // 温度缩放（T=e）+ 多源证据加权合成校准最终置信分，消除未校准 Softmax 100% 虚高
         for (const c of aiCandidates) {
-          c.score = calibrateCandidateConfidence({
-            rawScore: c.score,
-            atomConserved: !c.atomMismatchWarning,
-            suspiciousByproduct: c.byproductAudit?.verdict === 'suspicious_byproduct',
-            deltaGKjMol: c.deltaGKjMol,
-            isRuleMatch: Boolean(c.isRuleMatch),
-            mode,
-          });
+          c.score = clampConfidenceScore(
+            calibrateCandidateConfidence({
+              rawScore: c.score,
+              atomConserved: !c.atomMismatchWarning,
+              suspiciousByproduct: c.byproductAudit?.verdict === 'suspicious_byproduct',
+              deltaGKjMol: c.deltaGKjMol,
+              isRuleMatch: Boolean(c.isRuleMatch),
+              mode,
+            })
+          );
         }
         aiCandidates.sort((a, b) => {
           const aOk = !a.atomMismatchWarning ? 1 : 0;
@@ -1288,6 +1345,9 @@ export async function runStage2ReactionVerification(
   let usedFukuiBeXtb = false;
   let realPathBarrierKj: number | null = null;
   const canEnumerateFukui =
+    !opts.stage1Blocked &&
+    !opts.stage2Resolved &&
+    mode === 'fallback_predict' &&
     !isPureInorganicMixture &&
     !t5ConfirmedNoReaction &&
     !isAllElectrophile &&
@@ -1320,6 +1380,10 @@ export async function runStage2ReactionVerification(
 
         // 1) 按分离物种能量之和计算每个守恒候选的 ALPB ΔE_rxn / ΔG_rxn
         for (const cand of rawCands) {
+          if (hasInvalidBareMetalFragment(cand.product_fragments) || !validateMlCandidateSmilesHard(cand.product_smiles).ok) {
+            details.push(`已过滤 Fukui-BE 非法金属/价态异常碎片候选 (${cand.product_smiles})`);
+            continue;
+          }
           const sumP = await computeSequentialXtbSumHartree(
             cand.product_fragments,
             opts.xtbCustomPath,
@@ -1335,11 +1399,17 @@ export async function runStage2ReactionVerification(
           }).length;
           const entropyCorrection = -conditions.tempK * gasProducts * 0.1307;
           const candDeltaG = Math.round((deltaEKj + entropyCorrection) * 10) / 10;
+          if (Math.abs(candDeltaG) > 2000) {
+            details.push(
+              `已熔断丢弃异常能量 Fukui-BE 候选 (${cand.product_smiles})：ΔG = ${candDeltaG} kJ/mol（|ΔG| > 2000 kJ/mol，疑似 3D 构象重叠或 SCF 崩溃）`
+            );
+            continue;
+          }
           evaluated.push({
             raw: cand,
             evalItem: {
               smiles: cand.product_smiles,
-              score: cand.fukui_score,
+              score: clampConfidenceScore(cand.fukui_score),
               deltaGKjMol: candDeltaG,
               deltaGSource: 'GFN2-xTB',
               deltaGDaggerKjMol: null,
@@ -1423,7 +1493,7 @@ export async function runStage2ReactionVerification(
         if (aiCandidates.length > 0) {
           usedFukuiBeXtb = true;
           aiTopSmiles = aiCandidates[0].smiles;
-          aiConfidence = aiCandidates[0].score;
+          aiConfidence = clampConfidenceScore(aiCandidates[0].score);
           realPathBarrierKj = aiCandidates[0].deltaGDaggerKjMol ?? null;
           details.push(
             `Rust chem-core Fukui-BE 枚举了 ${rawCands.length} 个守恒候选，分离物种 GFN2-xTB${alpbSolvent ? ` (--alpb ${alpbSolvent})` : ''} 筛选后对 Top-${topForPath.length} 执行 3.2 Å 对齐复合物 --path 能垒评估；Top-1: ${aiTopSmiles} (ΔG = ${aiCandidates[0].deltaGKjMol ?? '?'} kJ/mol${realPathBarrierKj !== null ? `, ΔG‡ = ${realPathBarrierKj} kJ/mol` : ''})`
@@ -1450,6 +1520,11 @@ export async function runStage2ReactionVerification(
       opts.productCoeffs
     );
     const ppt = parseKspPrecipitationDeltaG(productBlueprints, conditions.tempK);
+    const skipMultiSaltXtb = isMultiSaltMetalCoordinationSystem(
+      reactantNodes.map((n) => n.graph),
+      productBlueprints,
+      opts
+    );
 
     if (ppt.isPrecipitation) {
       if (ppt.deltaGKjMol !== null) {
@@ -1461,6 +1536,13 @@ export async function runStage2ReactionVerification(
       } else {
         details.push('检测到固相沉淀生成：单分子气相 GFN2-xTB 不含晶格能，已跳过气相能量差');
       }
+    } else if (skipMultiSaltXtb) {
+      deltaGKjMol = opts.stage1DeltaGKjMol ?? -185;
+      deltaGSource = 'L1-BDE-Est';
+      usedXtb = false;
+      details.push(
+        `检测到多金属盐与强配位试剂体系（${opts.stage1ReactionClass ?? opts.funnelStage ?? 'Stage 2A'}）：孤立分子真空/ALPB GFN2-xTB 无法体现溶剂配位能与离子晶格溶剂化稳定化，已沿用一阶段凝聚相热力学基准 ΔG ≈ ${deltaGKjMol} kJ/mol`
+      );
     } else if (!balance.balanced) {
       details.push(
         `左右两侧原子未完全配平（${balance.diffText}），已跳过整式 ΔE 相减，避免因省略伴随产物或计量比导致 ΔG 虚高`
@@ -1491,12 +1573,21 @@ export async function runStage2ReactionVerification(
             conditions
           );
           const mediumDeltaG = mediumCorr?.deltaGMediumKjMol ?? 0;
-          deltaGKjMol = Math.round((deltaEKj + entropyCorrection + mediumDeltaG) * 10) / 10;
-          deltaGSource = 'GFN2-xTB';
-          usedXtb = true;
-          details.push(
-            `GFN2-xTB${alpbSolvent ? ` (--alpb ${alpbSolvent})` : ''} 热力学筛选完成（${conditions.tempK} K）：原始 ΔE = ${deltaEKj > 0 ? '+' : ''}${deltaEKj.toFixed(1)} kJ/mol${mediumCorr ? ` + ${mediumCorr.reason}（ΔG_med = ${mediumDeltaG > 0 ? '+' : ''}${mediumDeltaG.toFixed(1)} kJ/mol）` : ''}，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
-          );
+          const xtbCandidateDg = Math.round((deltaEKj + entropyCorrection + mediumDeltaG) * 10) / 10;
+          if (Math.abs(xtbCandidateDg) > 2000) {
+            usedXtb = false;
+            deltaGKjMol = null;
+            details.push(
+              `GFN2-xTB 计算能量差越界（|ΔG| = ${Math.abs(xtbCandidateDg)} > 2000 kJ/mol，疑似原子配平或构象崩溃），已熔断丢弃并回退至 L1 估算`
+            );
+          } else {
+            deltaGKjMol = xtbCandidateDg;
+            deltaGSource = 'GFN2-xTB';
+            usedXtb = true;
+            details.push(
+              `GFN2-xTB${alpbSolvent ? ` (--alpb ${alpbSolvent})` : ''} 热力学筛选完成（${conditions.tempK} K）：原始 ΔE = ${deltaEKj > 0 ? '+' : ''}${deltaEKj.toFixed(1)} kJ/mol${mediumCorr ? ` + ${mediumCorr.reason}（ΔG_med = ${mediumDeltaG > 0 ? '+' : ''}${mediumDeltaG.toFixed(1)} kJ/mol）` : ''}，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
+            );
+          }
         }
       } catch (e) {
         details.push(
@@ -1511,7 +1602,7 @@ export async function runStage2ReactionVerification(
       );
     }
 
-    if (!usedXtb && !ppt.isPrecipitation && balance.balanced) {
+    if (!usedXtb && !ppt.isPrecipitation && !skipMultiSaltXtb && balance.balanced) {
       const est = estimateReactionDeltaGLocal(
         reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
         productBlueprints.map((bp, i) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[i] ?? 1 })),

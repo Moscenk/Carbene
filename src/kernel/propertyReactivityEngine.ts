@@ -2194,7 +2194,35 @@ export function evaluateMixtureReactivityLocal(
     });
   }
 
-  // 2) Strong hydride protic quench (LiAlH4 / NaH + H2O / ROH)
+  // 2) Strong hydride protic quench (LiAlH4 / NaH + H2O / ROH / RCO3H)
+  const isPeroxyacidGraph = (g: ChemGraph): boolean => {
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    const adj = new Map<number, Array<{ to: number; order: number }>>();
+    for (const a of g.atoms) adj.set(a.id, []);
+    for (const b of g.bonds) {
+      adj.get(b.from)?.push({ to: b.to, order: b.order });
+      adj.get(b.to)?.push({ to: b.from, order: b.order });
+    }
+    for (const o1 of g.atoms) {
+      if (o1.atomic_num !== 8 || o1.formal_charge !== 0) continue;
+      const n1 = (adj.get(o1.id) ?? []).filter((e) => amap.get(e.to)?.atomic_num !== 1);
+      const hasH = (o1.implicit_h || 0) > 0 || (adj.get(o1.id) ?? []).some((e) => amap.get(e.to)?.atomic_num === 1);
+      if (!hasH || n1.length !== 1 || n1[0].order !== 1) continue;
+      const o2 = amap.get(n1[0].to);
+      if (!o2 || o2.atomic_num !== 8) continue;
+      const n2 = (adj.get(o2.id) ?? []).filter((e) => e.to !== o1.id && amap.get(e.to)?.atomic_num !== 1);
+      for (const e2 of n2) {
+        const cAtom = amap.get(e2.to);
+        if (cAtom && cAtom.atomic_num === 6) {
+          const hasCblO = (adj.get(cAtom.id) ?? []).some(
+            (e3) => e3.order === 2 && amap.get(e3.to)?.atomic_num === 8
+          );
+          if (hasCblO) return true;
+        }
+      }
+    }
+    return false;
+  };
   const strongHydrides = profiles.filter((p) => p.isStrongHydride);
   if (strongHydrides.length > 0 && (protics.length > 0 || solventIsProtic)) {
     const dg = -185;
@@ -2205,12 +2233,15 @@ export function evaluateMixtureReactivityLocal(
     const quenchProds = hydNode && protGraph
       ? buildHydrideQuenchProducts(hydNode.graph, protGraph, protNode?.title ?? '水')
       : null;
+    const isPeroxy = protGraph ? isPeroxyacidGraph(protGraph) : false;
     pathways.push({
       title: `强氢负离子剧烈淬灭析氢（${strongHydrides.map((p) => p.title).join(' / ')}）`,
       reactionClass: 'hydride_quench',
       severity: 'danger',
       confidenceTier: 'high',
-      summary: `强氢负离子遇水/质子溶剂立即发生剧烈质子淬灭并大量析出 H₂ 气体（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+      summary: isPeroxy
+        ? `串联剧烈反应警告（存在放热失控/爆炸风险）：① 瞬时质子淬灭：过氧酸（pKa ≈ 7.6）的 O–O–H 质子立即被强氢负离子夺取并剧烈析出 H₂↑，按 4:1 计量比生成过氧羧酸锂/铝盐（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）；② O–O 过氧键后续还原断裂：过氧酸根保留极弱 O–O 键（约 140–170 kJ/mol），若还原剂足量/过量，剩余 Al–H 将继续切断 O–O 键生成羧酸盐并深度还原羰基为对应苯甲醇。`
+        : `强氢负离子遇水/质子溶剂立即发生剧烈质子淬灭并大量析出 H₂ 气体（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
       deltaGKjMol: dg,
       kinetics: kin,
       ...(quenchProds ? { products: quenchProds } : {}),
@@ -2723,7 +2754,45 @@ export function evaluateMixtureReactivityLocal(
     }
   }
 
-  const curvedArrowSuggestions = proposeCurvedArrowsLocal(nodes, 3);
+  let curvedArrowSuggestions = proposeCurvedArrowsLocal(nodes, 3);
+  if (pathways[0]?.reactionClass === 'hydride_quench' && strongHydrides.length > 0) {
+    const hydNode = nodes.find((n) => n.id === strongHydrides[0].id);
+    const protNode = protics.length > 0 ? nodes.find((n) => n.id === protics[0].id) : undefined;
+    if (hydNode && protNode) {
+      const hydCenter = hydNode.graph.atoms.find((a) => a.atomic_num === 13 || a.atomic_num === 5) ?? hydNode.graph.atoms[0];
+      const protMap = new Map(protNode.graph.atoms.map((a) => [a.id, a]));
+      const hasProtoH = (aid: number, impH: number) =>
+        impH > 0 ||
+        protNode.graph.bonds.some(
+          (b) =>
+            (b.from === aid && protMap.get(b.to)?.atomic_num === 1) ||
+            (b.to === aid && protMap.get(b.from)?.atomic_num === 1)
+        );
+      const protO =
+        protNode.graph.atoms.find(
+          (a) =>
+            (a.atomic_num === 8 || a.atomic_num === 16) &&
+            a.formal_charge === 0 &&
+            hasProtoH(a.id, a.implicit_h || 0)
+        ) ?? protNode.graph.atoms[0];
+      if (hydCenter && protO) {
+        const quenchArrow: CurvedArrowSuggestionLocal = {
+          fromTitle: hydNode.title,
+          fromAtomId: hydCenter.id,
+          toTitle: protNode.title,
+          toAtomId: protO.id,
+          arrowKind: 'proton_transfer',
+          score: 0.98,
+          atomConserved: true,
+          rationale: `${hydNode.title} H⁻(${atomSymLabel(hydNode.graph, hydCenter.id)}–H) (强氢负离子亲核质子受体) → ${protNode.title} H(${atomSymLabel(protNode.graph, protO.id)}–H) (活泼酸性质子，瞬时夺质子析出 H₂↑)`,
+        };
+        curvedArrowSuggestions = [
+          quenchArrow,
+          ...curvedArrowSuggestions.filter((a) => a.arrowKind !== 'proton_transfer').slice(0, 2),
+        ];
+      }
+    }
+  }
   const confidenceTier: MixtureReactivityLocalReport['confidenceTier'] =
     pathways.length === 1 && warnings.length === 0
       ? 'high'

@@ -1786,6 +1786,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     const mechPlan = buildMechanismPlan({
       title: res.title,
+      reactionClass: res.reactionClass,
       reactantNames: selectedNodes.map((n) => n.title),
       productNames: res.newNodes.map((bp) => bp.title),
     });
@@ -1874,6 +1875,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           productCoeffs: stage2ProductCoeffs,
           stage1Blocked: res.stage1Blocked,
           stage2Resolved: res.stage2Resolved,
+          stage1DeltaGKjMol: res.deltaGKjMol,
+          stage1ReactionClass: res.reactionClass,
           funnelStage: res.funnelStage,
           enableReactionT5: shouldAttemptT5,
           enableXtbThermo: true,

@@ -4643,6 +4643,223 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #62：m-CPBA + LiAlH4 质子淬灭与 O–O 过氧键串联预警 + 过氧羧酸锂/铝盐命名 + Stage 2A 弯箭头/机理锁定 + 置信度封顶 & 能量/裸金属熔断
+  try {
+    const mkG62 = (smi: string, id = 'n62'): ChemGraph => {
+      const m = Molecule.fromSmiles(smi);
+      m.ensureHelperArrays(Molecule.cHelperNeighbours);
+      const atoms: ChemGraph['atoms'] = [];
+      for (let i = 0; i < m.getAllAtoms(); i++) {
+        atoms.push({
+          id: i + 1,
+          atomic_num: m.getAtomicNo(i),
+          element: m.getAtomLabel(i),
+          formal_charge: m.getAtomCharge(i),
+          radical_electrons: 0,
+          implicit_h: m.getImplicitHydrogens(i),
+          pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46],
+        });
+      }
+      const bonds: ChemGraph['bonds'] = [];
+      for (let b = 0; b < m.getAllBonds(); b++) {
+        bonds.push({
+          id: b + 1,
+          from: m.getBondAtom(0, b) + 1,
+          to: m.getBondAtom(1, b) + 1,
+          order: m.getBondOrder(b) === 2 ? 2 : m.getBondOrder(b) === 3 ? 3 : 1,
+        });
+      }
+      return { id, name: smi, atoms, bonds };
+    };
+    const mkN62 = (id: string, title: string, smi: string): CanvasNode => ({
+      id,
+      title,
+      x: 0,
+      y: 0,
+      graph: mkG62(smi, id),
+    });
+
+    const mcpba = mkN62('mcpba', '间氯过氧苯甲酸', 'O=C(OO)c1cccc(Cl)c1');
+    const lah = mkN62('lah', '氢化铝锂', '[Li+].[AlH4-]');
+    const sb62 = deduceUniverseSandboxReaction([mcpba, lah], {
+      tempK: 298,
+      solvent: 'anhydrous_thf',
+    });
+    if (!sb62.matched || sb62.funnelStage !== 'Stage 2A' || sb62.reactionClass !== 'hydride_quench') {
+      throw new Error(`Expected Stage 2A hydride_quench for m-CPBA + LiAlH4, got ${sb62.funnelStage} / ${sb62.reactionClass}`);
+    }
+    const prodTitles = sb62.newNodes.map((n) => n.title);
+    if (
+      !prodTitles.some((t) => t.includes('间氯过氧苯甲酸锂')) ||
+      !prodTitles.some((t) => t.includes('间氯过氧苯甲酸铝')) ||
+      prodTitles.some((t) => t.includes('锂醇盐/酚盐') || t.includes('铝醇盐/酚盐'))
+    ) {
+      throw new Error(`Expected peroxycarboxylate salt names, got ${prodTitles.join(' | ')}`);
+    }
+    if (!sb62.summary.includes('O–O')) {
+      throw new Error(`Expected O–O peroxide tandem cleavage warning in summary, got ${sb62.summary}`);
+    }
+    const topArr62 = sb62.curvedArrowSuggestions?.[0];
+    if (!topArr62 || topArr62.arrowKind !== 'proton_transfer' || !topArr62.rationale.includes('H⁻')) {
+      throw new Error(`Expected proton_transfer H⁻ curved arrow, got ${topArr62?.arrowKind}: ${topArr62?.rationale}`);
+    }
+    const mech62 = buildMechanismPlan({
+      title: sb62.title,
+      reactionClass: sb62.reactionClass,
+      reactantNames: ['间氯过氧苯甲酸', '氢化铝锂'],
+      productNames: prodTitles,
+    });
+    if (mech62.archetype !== 'hydride_quench' || mech62.hasIntermediate) {
+      throw new Error(`Expected hydride_quench 3-stage mechanism without tetrahedral intermediate, got ${mech62.archetype}`);
+    }
+
+    // (b) Stage 2 验证：Stage 2A 已解决的 m-CPBA + LiAlH4 严禁调用 Fukui-BE，且跳过单分子气相 xTB 失真，保持 verified (-185 kJ/mol)
+    let fukuiCalledFor2A = false;
+    const s2_2A = await runStage2ReactionVerification(
+      [mcpba, lah],
+      sb62.newNodes,
+      { tempK: 298, solvent: 'anhydrous_thf', equiv: 1 },
+      {
+        mode: 'verify',
+        funnelStage: sb62.funnelStage,
+        stage2Resolved: sb62.stage2Resolved,
+        stage1DeltaGKjMol: sb62.deltaGKjMol,
+        stage1ReactionClass: sb62.reactionClass,
+        reactantCoeffs: sb62.newEdges[0]?.reactantCoeffs,
+        productCoeffs: sb62.newEdges[0]?.productCoeffs,
+        enableReactionT5: false,
+        enableXtbThermo: true,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        reactionModelReady: true,
+        xtbAvailable: true,
+        runXtbFn: async (g) => {
+          const f = computeSummary(g).formula;
+          if (f === 'C21H12AlCl3O9') return { total_energy_hartree: -50.0 } as any;
+          if (f === 'C7H4ClLiO3') return { total_energy_hartree: -20.0 } as any;
+          return { total_energy_hartree: -10.0 } as any;
+        },
+        enumerateFukuiFn: async () => {
+          fukuiCalledFor2A = true;
+          return [];
+        },
+      }
+    );
+    if (fukuiCalledFor2A) {
+      throw new Error('Expected Fukui-BE to be bypassed for Stage 2A resolved hydride_quench');
+    }
+    if (s2_2A.status !== 'verified' || s2_2A.deltaGKjMol !== -185 || (s2_2A.aiCandidates?.length ?? 0) > 0) {
+      throw new Error(`Expected verified Stage 2A deltaG=-185 with 0 spurious fragments, got ${s2_2A.status} / ${s2_2A.deltaGKjMol}`);
+    }
+
+    // (c) Fallback 模式 Fukui-BE：拦截裸 [Al] 碎片与 |ΔG| > 2000 kJ/mol 异常能量崩溃，同时将 >1.0 置信度严格封顶 <= 0.999
+    if (validateMlCandidateSmilesHard('[Li+].[O-]O.c1c(cccc1Cl)C([Al])=O').ok) {
+      throw new Error('Expected bare C([Al])=O fragment to fail hard SMILES filter');
+    }
+    const bareAlGraph: ChemGraph = {
+      id: 'bare-al',
+      name: 'bareAl',
+      atoms: [
+        { id: 1, atomic_num: 6, element: 'C', formal_charge: 0, radical_electrons: 0, implicit_h: 1, pos_2d: [0, 0] },
+        { id: 2, atomic_num: 13, element: 'Al', formal_charge: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [40, 0] },
+      ],
+      bonds: [{ id: 1, from: 1, to: 2, order: 1 }],
+    };
+    const okFrag = mkG62('CC(=O)O', 'ok62');
+    const explodeFrag = mkG62('CO', 'exp62');
+    const fukuiFallback = await runStage2ReactionVerification(
+      [mkN62('r1', '底物1', 'C=O'), mkN62('r2', '底物2', 'O')],
+      [],
+      { tempK: 298, solvent: 'neat', equiv: 1 },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: false,
+        enableXtbThermo: true,
+        reactionModelEnabled: false,
+        reactionModelInstalled: false,
+        xtbAvailable: true,
+        runXtbFn: async (g) => {
+          if (g.id === 'exp62') return { total_energy_hartree: 90.0 } as any; // 能量差 +103+ Hartree > 2000 kJ/mol
+          if (g.id === 'ok62') return { total_energy_hartree: -20.01333 } as any; // ≈ -35 kJ/mol vs -20.0 sum
+          return { total_energy_hartree: -10.0 } as any;
+        },
+        enumerateFukuiFn: async () => [
+          {
+            label: '裸Al幻觉',
+            reaction_type: 'hydride',
+            fukui_score: 1.046,
+            nu_atom_id: 1,
+            el_atom_id: 2,
+            reactant_supergraph: okFrag,
+            product_supergraph: okFrag,
+            product_fragments: [bareAlGraph],
+            product_smiles: 'C([Al])=O',
+            arrows: [],
+          },
+          {
+            label: '能量爆炸SCF崩溃',
+            reaction_type: 'test',
+            fukui_score: 1.25,
+            nu_atom_id: 1,
+            el_atom_id: 2,
+            reactant_supergraph: okFrag,
+            product_supergraph: okFrag,
+            product_fragments: [explodeFrag],
+            product_smiles: 'CO',
+            arrows: [],
+          },
+          {
+            label: '合法高分候选',
+            reaction_type: 'addition',
+            fukui_score: 1.046,
+            nu_atom_id: 1,
+            el_atom_id: 2,
+            reactant_supergraph: okFrag,
+            product_supergraph: okFrag,
+            product_fragments: [okFrag],
+            product_smiles: 'CC(=O)O',
+            arrows: [],
+          },
+        ],
+        buildAlignedComplexFn: async () => ({
+          reactant_xyz: 'r',
+          product_xyz: 'p',
+          net_charge: 0,
+          unpaired: 0,
+          nu_el_distance_angstrom: 3.2,
+        }),
+        runXtbPathFn: async () => ({
+          barrier_kj_mol: 28,
+          reaction_energy_kj_mol: -35,
+          path_points: 15,
+          engine: 'GFN2-xTB --path',
+          summary: 'ok',
+        }),
+      }
+    );
+    if (
+      (fukuiFallback.aiCandidates?.length ?? 0) !== 1 ||
+      fukuiFallback.aiTopSmiles !== 'CC(=O)O' ||
+      (fukuiFallback.aiConfidence ?? 2) > 0.999
+    ) {
+      throw new Error(
+        `Expected 1 valid fused Fukui candidate CC(=O)O with score<=0.999, got count=${fukuiFallback.aiCandidates?.length}, top=${fukuiFallback.aiTopSmiles}, conf=${fukuiFallback.aiConfidence}`
+      );
+    }
+
+    results.push({
+      name: '回归测试 #62：m-CPBA + LiAlH4 质子淬灭/O–O串联预警/过氧羧酸盐命名 + Stage 2A 机理与弯箭头锁定 + 置信度封顶与异常能量熔断',
+      ok: true,
+      detail: `salts=${prodTitles.slice(0, 2).join('+')} | dG=${s2_2A.deltaGKjMol} | arrow=H⁻(${topArr62.arrowKind}) | fukuiFuse=3->1(conf=${((fukuiFallback.aiConfidence ?? 0) * 100).toFixed(1)}%)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #62：m-CPBA + LiAlH4 质子淬灭/O–O串联预警/过氧羧酸盐命名 + Stage 2A 机理与弯箭头锁定 + 置信度封顶与异常能量熔断',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

@@ -1841,7 +1841,7 @@ export const InfiniteCanvas: React.FC = () => {
               )}
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              {lastSandboxReport.funnelStage && (
+              {reportViewMode === 'audit' && lastSandboxReport.funnelStage && (
                 <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 text-sky-300 font-mono text-[calc(0.6rem*var(--cb-text-scale))]">
                   {lastSandboxReport.funnelStage}
                 </span>
@@ -1850,9 +1850,9 @@ export const InfiniteCanvas: React.FC = () => {
                 type="button"
                 onClick={() => setReportViewMode((m) => (m === 'simple' ? 'audit' : 'simple'))}
                 className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300"
-                title="切换极简结论视图 / 完整 Stage 0–4 审计日志视图"
+                title="切换简洁结论视图 / 完整技术审计视图"
               >
-                {reportViewMode === 'simple' ? '极简' : '审计'}
+                {reportViewMode === 'simple' ? '简洁' : '完整'}
               </button>
               <button
                 type="button"
@@ -1894,58 +1894,62 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           )}
 
-          {lastSandboxReport.stoichNotice && (
+          {reportViewMode === 'audit' && lastSandboxReport.stoichNotice && (
             <div className="rounded-lg bg-sky-500/10 border border-sky-500/30 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-200 leading-relaxed">
               {lastSandboxReport.stoichNotice}
             </div>
           )}
 
-          {lastSandboxReport.curvedArrowSuggestions && lastSandboxReport.curvedArrowSuggestions.length > 0 && (
-            <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 space-y-1">
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-cyan-300">守恒型电子流向建议（Top-{lastSandboxReport.curvedArrowSuggestions.length} 弯箭头参考）</div>
-              {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
-                <div key={idx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 flex items-center justify-between gap-2">
-                  <span className="truncate">{arr.rationale}</span>
-                  <span className="text-cyan-400 font-mono shrink-0">{Math.round(arr.score * 100)}%</span>
-                </div>
-              ))}
-            </div>
-          )}
+          {reportViewMode === 'audit' &&
+            lastSandboxReport.curvedArrowSuggestions &&
+            lastSandboxReport.curvedArrowSuggestions.length > 0 && (
+              <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 space-y-1">
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-cyan-300">守恒型电子流向建议（Top-{lastSandboxReport.curvedArrowSuggestions.length} 弯箭头参考）</div>
+                {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
+                  <div key={idx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 flex items-center justify-between gap-2">
+                    <span className="truncate">{arr.rationale}</span>
+                    <span className="text-cyan-400 font-mono shrink-0">{Math.min(99.9, Math.max(0, Math.round(arr.score * 100)))}%</span>
+                  </div>
+                ))}
+              </div>
+            )}
 
-          {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 && (
-            <div className="rounded-lg bg-slate-900/90 border border-violet-500/30 px-2.5 py-2 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-violet-300">
-                  反应机理与关键中间体
-                </span>
-                {lastSandboxReport.mechanismName && (
-                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
-                    {lastSandboxReport.mechanismName}
+          {reportViewMode === 'audit' &&
+            lastSandboxReport.mechanismStages &&
+            lastSandboxReport.mechanismStages.length > 0 && (
+              <div className="rounded-lg bg-slate-900/90 border border-violet-500/30 px-2.5 py-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-violet-300">
+                    反应机理与关键中间体
                   </span>
-                )}
-              </div>
-              <div className="space-y-1">
-                {lastSandboxReport.mechanismStages
-                  .filter((st) => st.kind === 'ts' || st.kind === 'intermediate')
-                  .map((st, idx) => (
-                    <div
-                      key={`${st.shortLabel}-${idx}`}
-                      className={`rounded px-2 py-1 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
-                        st.kind === 'intermediate'
-                          ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
-                          : 'bg-amber-500/10 border-amber-500/35 text-amber-200'
-                      }`}
-                    >
-                      <div className="font-semibold flex items-center justify-between gap-2">
-                        <span>{st.label}</span>
-                        <span className="font-mono opacity-80">ξ ≈ {st.xi.toFixed(2)}</span>
+                  {lastSandboxReport.mechanismName && (
+                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
+                      {lastSandboxReport.mechanismName}
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  {lastSandboxReport.mechanismStages
+                    .filter((st) => st.kind === 'ts' || st.kind === 'intermediate')
+                    .map((st, idx) => (
+                      <div
+                        key={`${st.shortLabel}-${idx}`}
+                        className={`rounded px-2 py-1 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
+                          st.kind === 'intermediate'
+                            ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                            : 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                        }`}
+                      >
+                        <div className="font-semibold flex items-center justify-between gap-2">
+                          <span>{st.label}</span>
+                          <span className="font-mono opacity-80">ξ ≈ {st.xi.toFixed(2)}</span>
+                        </div>
+                        <div className="opacity-85">{st.description}</div>
                       </div>
-                      <div className="opacity-85">{st.description}</div>
-                    </div>
-                  ))}
+                    ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
           {lastSandboxReport.safetyWarning && (
             <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-rose-200 leading-relaxed">
@@ -1953,30 +1957,32 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           )}
 
-          {lastSandboxReport.competingPathways && lastSandboxReport.competingPathways.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-amber-300">竞争路径与副反应预警</div>
-              {lastSandboxReport.competingPathways.map((cp, idx) => (
-                <div
-                  key={idx}
-                  className={`rounded-lg border px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-0.5 ${
-                    cp.severity === 'danger'
-                      ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
-                      : cp.severity === 'warning'
-                        ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
-                        : 'bg-sky-500/10 border-sky-500/35 text-sky-200'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 font-semibold">
-                    <span>{cp.label}</span>
-                    <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] opacity-90">{cp.estimatedShare}</span>
+          {reportViewMode === 'audit' &&
+            lastSandboxReport.competingPathways &&
+            lastSandboxReport.competingPathways.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-amber-300">竞争路径与副反应预警</div>
+                {lastSandboxReport.competingPathways.map((cp, idx) => (
+                  <div
+                    key={idx}
+                    className={`rounded-lg border px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-0.5 ${
+                      cp.severity === 'danger'
+                        ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
+                        : cp.severity === 'warning'
+                          ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                          : 'bg-sky-500/10 border-sky-500/35 text-sky-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 font-semibold">
+                      <span>{cp.label}</span>
+                      <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] opacity-90">{cp.estimatedShare}</span>
+                    </div>
+                    <div className="opacity-90 leading-relaxed">{cp.mechanism}</div>
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] opacity-80">副产物：{cp.sideProducts}</div>
                   </div>
-                  <div className="opacity-90 leading-relaxed">{cp.mechanism}</div>
-                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] opacity-80">副产物：{cp.sideProducts}</div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
 
           {lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0 && (
             <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
@@ -2049,7 +2055,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <span className="font-semibold text-emerald-300">
                   二阶段校验（ReactionT5 / xTB ΔG）
                 </span>
-                {lastSandboxReport.stage2Report?.deltaGSource && (
+                {reportViewMode === 'audit' && lastSandboxReport.stage2Report?.deltaGSource && (
                   <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
                     {lastSandboxReport.stage2Report.deltaGSource}
                   </span>
@@ -2075,7 +2081,8 @@ export const InfiniteCanvas: React.FC = () => {
                       ))}
                     </ul>
                   )}
-                  {lastSandboxReport.stage2Report.aiCandidates &&
+                  {(reportViewMode === 'audit' || !(lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0)) &&
+                    lastSandboxReport.stage2Report.aiCandidates &&
                     lastSandboxReport.stage2Report.aiCandidates.length > 0 && (
                       <div className="space-y-1 pt-1">
                         {lastSandboxReport.stage2Report.aiCandidates.map((cand, idx) => (
@@ -2112,7 +2119,7 @@ export const InfiniteCanvas: React.FC = () => {
                                 )}
                               </div>
                               <div className="text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <span>置信 {(cand.score * 100).toFixed(1)}%</span>
+                                <span>置信 {Math.min(99.9, Math.max(0, cand.score * 100)).toFixed(1)}%</span>
                                 {cand.byproductAudit && (
                                   <span
                                     title={cand.byproductAudit.rationale}
@@ -2189,39 +2196,46 @@ export const InfiniteCanvas: React.FC = () => {
                           写入 AI 候选产物
                         </button>
                       )}
-                    {reactionModelEnabled && isReactionModelReady(reactionModelStatus) ? (
-                      <button
-                        type="button"
-                        onClick={() => openEnginesModal()}
-                        className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                      >
-                        ReactionT5v2 已就绪
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => openEnginesModal()}
-                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                      >
-                        配置 ReactionT5
-                      </button>
+                    {(reportViewMode === 'audit' ||
+                      (lastSandboxReport.stage2Report.status !== 'verified' &&
+                        (!reactionModelEnabled || !isReactionModelReady(reactionModelStatus)))) && (
+                      reactionModelEnabled && isReactionModelReady(reactionModelStatus) ? (
+                        <button
+                          type="button"
+                          onClick={() => openEnginesModal()}
+                          className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          ReactionT5v2 已就绪
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openEnginesModal()}
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          配置 ReactionT5
+                        </button>
+                      )
                     )}
-                    {capabilities?.xtb?.available ? (
-                      <button
-                        type="button"
-                        onClick={() => openEnginesModal()}
-                        className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                      >
-                        GFN2-xTB 已就绪
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => openEnginesModal()}
-                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                      >
-                        配置 / 安装 xTB
-                      </button>
+                    {(reportViewMode === 'audit' ||
+                      (lastSandboxReport.stage2Report.status !== 'verified' && !capabilities?.xtb?.available)) && (
+                      capabilities?.xtb?.available ? (
+                        <button
+                          type="button"
+                          onClick={() => openEnginesModal()}
+                          className="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          GFN2-xTB 已就绪
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openEnginesModal()}
+                          className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          配置 / 安装 xTB
+                        </button>
+                      )
                     )}
                   </div>
                 </>

@@ -818,6 +818,9 @@ pub fn enumerate_fukui_candidates(
 
             if let Ok(mech) = apply_curved_arrows(sg, &arrows) {
                 let frags = split_connected_components(&mech.product);
+                if has_invalid_bare_metal_fragment(&frags) {
+                    continue;
+                }
                 let prod_key = canonical_product_key(&frags);
                 if prod_key.is_empty() || prod_key == reactant_key {
                     continue;
@@ -828,7 +831,7 @@ pub fn enumerate_fukui_candidates(
                 raw_candidates.push(FukuiReactionCandidate {
                     label,
                     reaction_type: rxn_type,
-                    fukui_score: ((nu_score + el_score) * 1000.0).round() / 1000.0,
+                    fukui_score: (((nu_score + el_score) * 0.5).clamp(0.0, 0.999) * 1000.0).round() / 1000.0,
                     nu_atom_id: nu_id,
                     el_atom_id: *el_id,
                     reactant_supergraph: sg.clone(),
@@ -848,6 +851,31 @@ pub fn enumerate_fukui_candidates(
     });
     raw_candidates.truncate(max_candidates);
     raw_candidates
+}
+
+fn has_invalid_bare_metal_fragment(frags: &[ChemGraph]) -> bool {
+    for g in frags {
+        for a in &g.atoms {
+            if a.formal_charge != 0 {
+                continue;
+            }
+            let min_val = match a.atomic_num {
+                5 | 13 => 3u32,  // B / Al neutral must have >= 3 total valence
+                12 | 30 => 2u32, // Mg / Zn neutral must have >= 2 total valence
+                _ => continue,
+            };
+            let bond_sum: u32 = g
+                .bonds
+                .iter()
+                .filter(|b| b.from == a.id || b.to == a.id)
+                .map(|b| b.order as u32)
+                .sum();
+            if bond_sum + (a.implicit_h as u32) < min_val {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn find_component_indices(graph: &ChemGraph, start_atom_id: u32) -> HashSet<usize> {

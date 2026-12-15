@@ -1383,7 +1383,54 @@ export function buildInorganicHalideHydrolysisProducts(
   return null;
 }
 
-/** 11. 强氢负离子淬灭产物构造器（NaH/LiAlH4 + H2O/ROH/RCOOH -> 醇盐/氢氧化物/羧酸盐 + H2↑） */
+function classifyOxyanionSaltName(
+  deprotGraph: ChemGraph,
+  deprotAtomId: number,
+  proticTitle: string,
+  metalZh: string
+): string {
+  const amap = new Map(deprotGraph.atoms.map((a) => [a.id, a]));
+  const adj = buildAdj(deprotGraph);
+  const cleanTitle = proticTitle.replace(/（[^）]*）|\([^)]*\)/g, '').trim();
+  const isAcidTitle = /酸$/.test(cleanTitle) && !/[A-Za-z0-9]/.test(cleanTitle);
+  const heavyNbrs = (id: number) =>
+    (adj.get(id) ?? []).filter((e) => amap.get(e.to)?.atomic_num !== 1);
+  const isCarbonylCarbon = (cid: number): boolean => {
+    const ca = amap.get(cid);
+    if (!ca || ca.atomic_num !== 6) return false;
+    return heavyNbrs(cid).some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 8);
+  };
+
+  const oNbrs = heavyNbrs(deprotAtomId);
+  // 1) 过氧羧酸盐（[O-]–O–C(=O)–）
+  for (const e of oNbrs) {
+    const nb = amap.get(e.to);
+    if (nb && nb.atomic_num === 8 && e.order === 1) {
+      const nextNbrs = heavyNbrs(nb.id).filter((x) => x.to !== deprotAtomId);
+      if (nextNbrs.some((x) => isCarbonylCarbon(x.to))) {
+        return isAcidTitle ? `${cleanTitle}${metalZh}` : `过氧羧酸${metalZh}盐`;
+      }
+    }
+  }
+  // 2) 羧酸盐（[O-]–C(=O)–）
+  if (oNbrs.some((e) => isCarbonylCarbon(e.to))) {
+    return isAcidTitle ? `${cleanTitle}${metalZh}` : `羧酸${metalZh}盐`;
+  }
+  // 3) 酚盐（[O-] 直接连在芳环/双键交替环碳上）
+  for (const e of oNbrs) {
+    const cAtom = amap.get(e.to);
+    if (cAtom && cAtom.atomic_num === 6) {
+      const cNbrs = heavyNbrs(cAtom.id);
+      if (cNbrs.some((x) => x.order >= 1.5 && amap.get(x.to)?.atomic_num === 6)) {
+        return `${metalZh}酚盐`;
+      }
+    }
+  }
+  // 4) 醇盐
+  return `${metalZh}醇盐`;
+}
+
+/** 11. 强氢负离子淬灭产物构造器（NaH/LiAlH4 + H2O/ROH/RCOOH -> 醇盐/过氧羧酸盐/羧酸盐 + H2↑） */
 export function buildHydrideQuenchProducts(
   hydrideGraph: ChemGraph,
   proticGraph: ChemGraph,
@@ -1439,13 +1486,19 @@ export function buildHydrideQuenchProducts(
     }
   }
 
+  const alkaliZh = alkali?.atomic_num === 3 ? '锂' : alkali?.atomic_num === 11 ? '钠' : '钾';
+
   if (alkali && !hasAl) {
     const catFrag = makeRawGraph('q-cat', [makeAtom(1, alkali.atomic_num, 1, 0, 0, 0)], []);
     const salt = combineFragmentsAsSalt([catFrag, pCopy], 'quench-salt');
     if (!salt) return null;
     const sSum = computeSummary(salt);
+    const saltLabel =
+      ohAtom.atomic_num === 8
+        ? classifyOxyanionSaltName(pCopy, ohAtom.id, proticTitle, alkaliZh)
+        : `去质子化${alkaliZh}盐`;
     return [
-      { graph: salt, title: `去质子化盐（${sSum.formula}）`, coeff: 1, notes: `${proticTitle} 被强氢负离子脱质子生成的盐` },
+      { graph: salt, title: `${saltLabel}（${sSum.formula}）`, coeff: 1, notes: `${proticTitle} 被强氢负离子脱质子生成的盐` },
       { graph: h2, title: '氢气（H₂↑）', coeff: 1, isByproduct: true, notes: '剧烈放热析出易燃氢气' },
     ];
   }
@@ -1471,9 +1524,17 @@ export function buildHydrideQuenchProducts(
     if (liSalt && alSalt) {
       const liSum = computeSummary(liSalt);
       const alSum = computeSummary(alSalt);
+      const liSaltName =
+        ohAtom.atomic_num === 8
+          ? classifyOxyanionSaltName(pCopy, ohAtom.id, proticTitle, alkaliZh)
+          : `${alkaliZh}盐`;
+      const alSaltName =
+        ohAtom.atomic_num === 8
+          ? classifyOxyanionSaltName(pCopy, ohAtom.id, proticTitle, '铝')
+          : '铝盐';
       return [
-        { graph: liSalt, title: `锂醇盐/酚盐（${liSum.formula}）`, coeff: 1, notes: 'LiAlH₄ 与质子试剂淬灭生成的锂盐' },
-        { graph: alSalt, title: `铝醇盐/酚盐（${alSum.formula}）`, coeff: 1, notes: 'LiAlH₄ 与质子试剂淬灭生成的铝盐' },
+        { graph: liSalt, title: `${liSaltName}（${liSum.formula}）`, coeff: 1, notes: 'LiAlH₄ 与质子试剂淬灭生成的锂盐' },
+        { graph: alSalt, title: `${alSaltName}（${alSum.formula}）`, coeff: 1, notes: 'LiAlH₄ 与质子试剂淬灭生成的铝盐' },
         { graph: h2, title: '氢气（H₂↑）', coeff: 4, isByproduct: true, notes: '剧烈放热析出 4 equiv 氢气' },
       ];
     }

@@ -668,6 +668,9 @@ export interface SandboxDeductionResult {
   stage1Blocked?: boolean;
   /** Stage 2 确定性基元规则已生成守恒产物（短路跳过 ReactionT5v2 接管） */
   stage2Resolved?: boolean;
+  /** 一阶段推演主路径的反应自由能 ΔG（kJ/mol）与反应类型标识 */
+  deltaGKjMol?: number;
+  reactionClass?: string;
   /** 三级确定度分级：high(高确定度) / competing(多路径竞争) / out_of_domain(超域提示) */
   confidenceTier?: 'high' | 'competing' | 'out_of_domain';
   /** 动力学能垒 ΔG‡ 摘要 */
@@ -2725,6 +2728,8 @@ function deduceUniverseSandboxReactionInner(
           matched: true,
           layer0ProductsComplete: true,
           stage2Resolved: true,
+          deltaGKjMol: primaryPw.deltaGKjMol ?? undefined,
+          reactionClass: primaryPw.reactionClass,
           funnelStage: stage2Tag,
           title: primaryPw.title,
           summary: primaryPw.summary,

@@ -7,6 +7,7 @@
 export type MechanismArchetype =
   | 'acyl_substitution'
   | 'electrophilic_aromatic'
+  | 'hydride_quench'
   | 'sn2'
   | 'sn1_e1'
   | 'e2'
@@ -42,6 +43,9 @@ export function detectMechanismArchetype(
 ): MechanismArchetype {
   const sig = `${reactionClass ?? ''} ${reactionHint}`.toLowerCase();
 
+  if (/hydride_quench|淬灭|析氢/.test(sig)) {
+    return 'hydride_quench';
+  }
   if (
     /sear|aromatic_sulfon|亲电芳香|亲电磺化|硝化|卤代|friedel|傅-克|芳环亲电/.test(sig)
   ) {
@@ -318,6 +322,36 @@ export function buildMechanismPlan(opts: {
             label: `环加成产物：${pText}`,
             xi: 1.0,
             description: '六元/四元新环闭合，末端碳由 sp² 转为 sp³ 立体中心。',
+          },
+        ],
+      };
+
+    case 'hydride_quench':
+      return {
+        archetype,
+        mechanismName: '强氢负离子质子淬灭析氢（极性酸碱反应）',
+        hasIntermediate: false,
+        stages: [
+          {
+            kind: 'reactants',
+            shortLabel: '反应物',
+            label: `质子酸–氢负离子接触态：${rText}`,
+            xi: 0.0,
+            description: '强氢负离子（Al–H / M–H）与活泼酸性 O–H 质子快速接近，受强静电/轨道协同驱动极化。',
+          },
+          {
+            kind: 'ts',
+            shortLabel: 'TS‡',
+            label: 'M–H···H–O 氢负离子攫质子过渡态 [TS‡]',
+            xi: 0.5,
+            description: '无羰基四面体中间体：氢负离子直接夺取活泼酸性 O–H 质子形成 H–H 键并瞬间剧烈析出 H₂ 气体；若底物含弱 O–O 过氧键且还原剂过量，随后将触发放热过氧键断裂与深度还原。',
+          },
+          {
+            kind: 'product',
+            shortLabel: '产物',
+            label: `去质子化金属盐与氢气：${pText}`,
+            xi: 1.0,
+            description: '生成去质子化金属盐与 H₂↑ 气体逸出，体系伴随剧烈放热。',
           },
         ],
       };
