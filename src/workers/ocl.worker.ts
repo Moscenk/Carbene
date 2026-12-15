@@ -219,6 +219,10 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       if (!mol || mol.getAllAtoms() === 0) {
         throw new Error('SMILES 解析失败');
       }
+      // 修复 OpenChemLib 将单原子方括号金属（如 [Al]）误补隐式氢为 AlH3 的已知缺陷
+      if (mol.getAllAtoms() === 1 && /^\[[A-Z][a-z]?\]$/.test(payload.trim())) {
+        mol.setAtomAbnormalValence(0, 0);
+      }
       mol.inventCoordinates();
 
       // 若为经典三维笼状/桥环分子（金刚烷/金刚烷胺/立方烷/降冰片烷/双环[2.2.2]辛烷/棱柱烷），自动套用教材级等轴测 2D 投影

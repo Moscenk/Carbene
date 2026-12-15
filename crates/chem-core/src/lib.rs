@@ -15,6 +15,7 @@ pub mod elements;
 pub mod export;
 pub mod fingerprint;
 pub mod formats;
+pub mod fukui_enum;
 pub mod graph;
 pub mod layout_2d;
 pub mod projections;
@@ -55,6 +56,10 @@ pub use fingerprint::{
     FingerprintIndex, MorganFingerprint,
 };
 pub use formats::{export_xyz, parse_multi_sdf, parse_v2000_molfile, SdfBatchRow};
+pub use fukui_enum::{
+    build_aligned_reaction_complex_xyz, enumerate_fukui_candidates, expand_explicit_hydrogens,
+    split_connected_components, AlignedComplexXyz, FukuiReactionCandidate,
+};
 pub use graph::{
     AtomNode, AtomOverlayCache, BondEdge, BondStereo, ChemGraph, ComputeSource, DiagSeverity,
     ValenceDiag,

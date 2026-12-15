@@ -531,6 +531,29 @@ export const InfiniteCanvas: React.FC = () => {
   }, [allKbEntries, kbQuery, kbCategory]);
 
   const handleWheel = (e: React.WheelEvent) => {
+    // 弹窗 / 物质选择页 / 抽屉打开或事件来自弹层内部时，禁止穿透缩放画布
+    const targetEl = e.target as HTMLElement | null;
+    if (
+      showQuickAddModal ||
+      targetEl?.closest('[data-modal-overlay="true"], [role="dialog"], .fixed.inset-0')
+    ) {
+      return;
+    }
+    const st = useWorkspaceStore.getState();
+    if (
+      st.showExportModal ||
+      st.showPredictModal ||
+      st.showSandboxModal ||
+      st.showQuantumModal ||
+      st.showPeriodicModal ||
+      st.showEncyclopediaModal ||
+      st.showOcsrModal ||
+      st.showRetroModal ||
+      st.showThemeModal ||
+      st.commandPaletteOpen
+    ) {
+      return;
+    }
     e.preventDefault();
     const rect = canvasHostRef.current?.getBoundingClientRect();
     const factor = e.deltaY < 0 ? 1.09 : 0.915;
@@ -1046,7 +1069,7 @@ export const InfiniteCanvas: React.FC = () => {
                       : 'bg-slate-900/95 text-sky-300 border-sky-500/40'
                   }`}
                 >
-                  {entry.coeff}× {entry.is_limiting ? '限量' : `${entry.equiv.toFixed(1)}eq`}
+                  {entry.coeff}× {entry.is_limiting ? '限量' : entry.equiv === 1 ? '足量' : `${entry.equiv.toFixed(2)}eq`}
                 </button>
               ))}
               {pNodes.map(({ entry, node }) => (

@@ -270,7 +270,7 @@ export const StoichBar: React.FC = () => {
                         }`}
                         title="点击设为限量试剂"
                       >
-                        {r.is_limiting ? '限量' : `${r.equiv.toFixed(2)}eq`}
+                        {r.is_limiting ? '限量' : r.equiv === 1 ? '足量' : `${r.equiv.toFixed(2)}eq`}
                       </button>
                       {isUpstreamDerived ? (
                         <span className="text-emerald-300">承接 {r.mass_g?.toFixed(2) ?? '—'}g</span>

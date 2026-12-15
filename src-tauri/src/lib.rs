@@ -121,6 +121,10 @@ pub fn run() {
             commands::chem_parse_clipboard_svg,
             commands::chem_analyze_workstation,
             commands::kb_sqlite_similarity_search,
+            commands::run_xtb_reaction_path,
+            commands::evaluate_mixture_reactivity_cmd,
+            commands::chem_enumerate_fukui_candidates,
+            commands::chem_build_aligned_complex_xyz,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Carbene");

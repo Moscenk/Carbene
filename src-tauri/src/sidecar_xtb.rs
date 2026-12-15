@@ -1,11 +1,46 @@
 use crate::storage::resolve_data_root;
-use chem_core::{element_by_num, export_xyz, ChemGraph, ComputeSource};
+use chem_core::{element_by_num, export_xyz, to_canonical_smiles, ChemGraph, ComputeSource};
 use serde::{Deserialize, Serialize};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager};
 use tokio::process::Command;
 use tokio::sync::oneshot;
+
+const XTB_CACHE_MAX_ENTRIES: usize = 256;
+const XTB_PATH_CACHE_MAX_ENTRIES: usize = 128;
+const XTB_PATH_TIMEOUT_SECS: u64 = 18;
+
+fn xtb_calc_cache() -> &'static Mutex<HashMap<String, XtbResult>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, XtbResult>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn xtb_path_cache() -> &'static Mutex<HashMap<String, XtbPathResult>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, XtbPathResult>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn build_xtb_cache_key(
+    graph: &ChemGraph,
+    solvent: Option<&str>,
+    net_charge: i32,
+    unpaired: u32,
+) -> String {
+    let can_smi = to_canonical_smiles(graph);
+    let sol = solvent.unwrap_or("gas");
+    format!("{can_smi}|{sol}|chrg={net_charge}|uhf={unpaired}")
+}
+
+fn hash_str_u64(s: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -51,8 +86,48 @@ fn resolve_quantum_work_dir(app: &AppHandle, prefix: &str) -> Result<PathBuf, St
     Ok(work_dir)
 }
 
-/// 当未提供全原子 3D XYZ 时，将 ChemGraph 补齐隐式氢与轻微非平面 3D 坐标，避免 xTB/ORCA 收到缺氢骨架导致 SCF 失败
+/// 当未提供全原子 3D XYZ 时，先检查现有 3D 键长是否物理合理；
+/// 若缺 3D、存在隐式氢或存在畸形键长/穿模，则强制经 chem-core 补齐显式氢并做 3D UFF 构象松弛，
+/// 彻底杜绝畸形几何引发 xTB SCF 250 步不收敛或虚假高张力能。
 fn build_all_atom_xyz_fallback(graph: &ChemGraph) -> String {
+    let has_implicit_h = graph.atoms.iter().any(|a| a.implicit_h > 0);
+    let all_have_3d = !graph.atoms.is_empty() && graph.atoms.iter().all(|a| a.pos_3d.is_some());
+    let has_valid_3d_bonds = if all_have_3d {
+        let pos_map: HashMap<u32, [f64; 3]> = graph
+            .atoms
+            .iter()
+            .filter_map(|a| a.pos_3d.map(|p| (a.id, p)))
+            .collect();
+        graph.bonds.iter().all(|b| {
+            if let (Some(p1), Some(p2)) = (pos_map.get(&b.from), pos_map.get(&b.to)) {
+                let d = ((p1[0] - p2[0]).powi(2) + (p1[1] - p2[1]).powi(2) + (p1[2] - p2[2]).powi(2)).sqrt();
+                d.is_finite() && (0.65..=2.65).contains(&d)
+            } else {
+                false
+            }
+        })
+    } else {
+        false
+    };
+
+    if !has_implicit_h && has_valid_3d_bonds {
+        return export_xyz(graph, &graph.id);
+    }
+
+    let mut clean = graph.clone();
+    if !has_valid_3d_bonds {
+        for a in &mut clean.atoms {
+            a.pos_3d = None;
+        }
+        chem_core::generate_2d_coords(&mut clean);
+    }
+    let mut expanded = chem_core::expand_explicit_hydrogens(&clean);
+    chem_core::generate_3d_conformer(&mut expanded, 120);
+    export_xyz(&expanded, &graph.id)
+}
+
+#[allow(dead_code)]
+fn _legacy_build_all_atom_xyz_fallback(graph: &ChemGraph) -> String {
     let has_implicit_h = graph.atoms.iter().any(|a| a.implicit_h > 0);
     let all_flat = graph.atoms.iter().all(|a| a.pos_3d.is_none());
     if !has_implicit_h && !all_flat {
@@ -411,6 +486,20 @@ pub async fn run_xtb_calculation(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
 
+    // 缓存键严格包含 canonical_smiles + solvent + charge + uhf（仅在未使用自定义 xyz_override 时命中）
+    let cache_key = if xyz_override.map(|s| !s.trim().is_empty()).unwrap_or(false) {
+        None
+    } else {
+        Some(build_xtb_cache_key(graph, safe_solvent, net_charge, unpaired))
+    };
+    if let Some(ref key) = cache_key {
+        if let Ok(guard) = xtb_calc_cache().lock() {
+            if let Some(hit) = guard.get(key) {
+                return Ok(hit.clone());
+            }
+        }
+    }
+
     let mut cmd = Command::new(&bin);
     configure_xtb_env(&mut cmd, &bin);
     cmd.current_dir(&work_dir)
@@ -571,7 +660,7 @@ pub async fn run_xtb_calculation(
         }
     }
 
-    Ok(XtbResult {
+    let result = XtbResult {
         optimized_coords_3d,
         partial_charges,
         fukui_nucleophilic,
@@ -579,7 +668,18 @@ pub async fn run_xtb_calculation(
         total_energy_hartree,
         charge_source: ComputeSource::XtbL3,
         optimized_xyz,
-    })
+    };
+
+    if let Some(key) = cache_key {
+        if let Ok(mut guard) = xtb_calc_cache().lock() {
+            if guard.len() >= XTB_CACHE_MAX_ENTRIES {
+                guard.clear();
+            }
+            guard.insert(key, result.clone());
+        }
+    }
+
+    Ok(result)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1168,6 +1268,20 @@ pub async fn run_xtb_path(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
 
+    let path_cache_key = format!(
+        "r={:016x}|p={:016x}|{}|chrg={}|uhf={}",
+        hash_str_u64(reactant_xyz.trim()),
+        hash_str_u64(product_xyz.trim()),
+        safe_solvent.unwrap_or("gas"),
+        net_charge,
+        unpaired
+    );
+    if let Ok(guard) = xtb_path_cache().lock() {
+        if let Some(hit) = guard.get(&path_cache_key) {
+            return Ok(hit.clone());
+        }
+    }
+
     let mut cmd = Command::new(&bin);
     configure_xtb_env(&mut cmd, &bin);
     cmd.current_dir(&work_dir)
@@ -1182,15 +1296,45 @@ pub async fn run_xtb_path(
     if let Some(sol) = safe_solvent {
         cmd.arg("--alpb").arg(sol);
     }
+    cmd.stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
 
-    let output = tokio::time::timeout(Duration::from_secs(45), cmd.output())
-        .await
-        .map_err(|_| "xTB --path 能垒搜索超过 45 秒已中止".to_string())?
+    let mut child = cmd
+        .spawn()
         .map_err(|e| format!("启动 xTB --path 失败: {e}"))?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let stdout_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        if let Some(mut out) = stdout_pipe {
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut out, &mut buf).await;
+        }
+        buf
+    });
+    let stderr_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        if let Some(mut err) = stderr_pipe {
+            let _ = tokio::io::AsyncReadExt::read_to_end(&mut err, &mut buf).await;
+        }
+        buf
+    });
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if !output.status.success() {
+    let status = tokio::select! {
+        _ = tokio::time::sleep(Duration::from_secs(XTB_PATH_TIMEOUT_SECS)) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err(format!("xTB --path 能垒搜索超过 {} 秒硬超时已中止", XTB_PATH_TIMEOUT_SECS));
+        }
+        res = child.wait() => {
+            res.map_err(|e| format!("等待 xTB --path 子进程异常: {e}"))?
+        }
+    };
+
+    let stdout_bytes = stdout_task.await.unwrap_or_default();
+    let stderr_bytes = stderr_task.await.unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&stdout_bytes);
+    let stderr = String::from_utf8_lossy(&stderr_bytes);
+    if !status.success() {
         let diag = stdout
             .lines()
             .rev()
@@ -1198,7 +1342,7 @@ pub async fn run_xtb_path(
             .take(4)
             .collect::<Vec<_>>()
             .join(" | ");
-        return Err(format!("xTB --path 退出码 ({:?}): {} {}", output.status.code(), diag, stderr.lines().next().unwrap_or("")));
+        return Err(format!("xTB --path 退出码 ({:?}): {} {}", status.code(), diag, stderr.lines().next().unwrap_or("")));
     }
 
     // Parse "forward  barrier (kcal/mol):" and "reaction energy  (kcal/mol):" from xtb --path output
@@ -1223,11 +1367,20 @@ pub async fn run_xtb_path(
         _ => "GFN2-xTB --path 已执行，但未解析到明确能垒数值".to_string(),
     };
 
-    Ok(XtbPathResult {
+    let result = XtbPathResult {
         barrier_kj_mol: barrier_kj,
         reaction_energy_kj_mol: rxn_kj,
         path_points: 25,
         engine: "GFN2-xTB --path".to_string(),
         summary,
-    })
+    };
+
+    if let Ok(mut guard) = xtb_path_cache().lock() {
+        if guard.len() >= XTB_PATH_CACHE_MAX_ENTRIES {
+            guard.clear();
+        }
+        guard.insert(path_cache_key, result.clone());
+    }
+
+    Ok(result)
 }

@@ -1,3 +1,4 @@
+import { buildInorganicRedoxProducts } from './productGraphRewriter';
 import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
@@ -581,12 +582,15 @@ export interface Stage2CandidateEval {
   score: number;
   deltaGKjMol: number | null;
   deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est';
+  deltaGDaggerKjMol?: number | null;
+  barrierSource?: 'GFN2-xTB --path' | null;
+  reactionLabel?: string;
   isRuleMatch?: boolean;
   atomMismatchWarning?: string;
 }
 
 export interface Stage2VerificationReport {
-  engine: 'reactiont5' | 'xtb_delta_g' | 'hybrid' | 'local_thermo_est';
+  engine: 'reactiont5' | 'xtb_delta_g' | 'fukui_be_xtb' | 'hybrid' | 'local_thermo_est';
   status: 'verified' | 'diverged' | 'unavailable' | 'skipped';
   confidenceTier?: 'high' | 'competing' | 'out_of_domain';
   deltaGKjMol?: number | null;
@@ -706,20 +710,359 @@ function buildStoichNotice(selectedNodes: CanvasNode[]): {
   };
 }
 
+const GATE_ATOM_SYMBOLS: Record<number, string> = {
+  1: 'H', 2: 'He', 3: 'Li', 4: 'Be', 5: 'B', 6: 'C', 7: 'N', 8: 'O', 9: 'F', 10: 'Ne',
+  11: 'Na', 12: 'Mg', 13: 'Al', 14: 'Si', 15: 'P', 16: 'S', 17: 'Cl', 18: 'Ar', 19: 'K', 20: 'Ca',
+  24: 'Cr', 25: 'Mn', 26: 'Fe', 27: 'Co', 28: 'Ni', 29: 'Cu', 30: 'Zn', 35: 'Br', 47: 'Ag', 53: 'I', 82: 'Pb',
+};
+
+function sumSideElementsAndCharge(
+  graphs: ChemGraph[],
+  coeffs: number[]
+): { counts: Map<number, number>; netCharge: number } {
+  const counts = new Map<number, number>();
+  let netCharge = 0;
+  graphs.forEach((g, idx) => {
+    const c = coeffs[idx] ?? 1;
+    for (const a of g.atoms) {
+      counts.set(a.atomic_num, (counts.get(a.atomic_num) ?? 0) + c);
+      if (a.implicit_h > 0) {
+        counts.set(1, (counts.get(1) ?? 0) + a.implicit_h * c);
+      }
+      netCharge += a.formal_charge * c;
+    }
+  });
+  return { counts, netCharge };
+}
+
+function checkEdgeConservation(
+  rGraphs: ChemGraph[],
+  pGraphs: ChemGraph[],
+  rCoeffs: number[],
+  pCoeffs: number[]
+): { ok: boolean; reason: string } {
+  const left = sumSideElementsAndCharge(rGraphs, rCoeffs);
+  const right = sumSideElementsAndCharge(pGraphs, pCoeffs);
+  const diffs: string[] = [];
+  const allZ = new Set([...left.counts.keys(), ...right.counts.keys()]);
+  for (const z of Array.from(allZ).sort((a, b) => a - b)) {
+    const l = left.counts.get(z) ?? 0;
+    const r = right.counts.get(z) ?? 0;
+    if (l !== r) {
+      const sym = GATE_ATOM_SYMBOLS[z] ?? `Z${z}`;
+      diffs.push(`${sym}: 左${l}/右${r}`);
+    }
+  }
+  if (left.netCharge !== right.netCharge) {
+    diffs.push(`电荷: 左${left.netCharge}/右${right.netCharge}`);
+  }
+  return { ok: diffs.length === 0, reason: diffs.join(', ') };
+}
+
+function enforceGlobalConservationGate(
+  selectedNodes: CanvasNode[],
+  res: SandboxDeductionResult
+): SandboxDeductionResult {
+  if (!res.matched || res.newEdges.length === 0) return res;
+
+  const graphByRef = new Map<string, ChemGraph>();
+  for (const n of selectedNodes) {
+    graphByRef.set(`existing:${n.id}`, n.graph);
+  }
+  for (const bp of res.newNodes) {
+    graphByRef.set(`new:${bp.tempKey}`, bp.graph);
+  }
+
+  for (const edge of res.newEdges) {
+    const rGraphs = edge.reactantRefs.map((ref) => graphByRef.get(ref)).filter((g): g is ChemGraph => Boolean(g));
+    const pGraphs = edge.productRefs.map((ref) => graphByRef.get(ref)).filter((g): g is ChemGraph => Boolean(g));
+    if (rGraphs.length !== edge.reactantRefs.length || pGraphs.length !== edge.productRefs.length) {
+      return {
+        matched: false,
+        title: '全局守恒门控拦截：产物引用缺失',
+        summary: `推演结果「${res.title}」存在无法解析的反应物/产物图引用，已拦截上画布。`,
+        safetyWarning: res.safetyWarning,
+        conditionsUsed: res.conditionsUsed,
+        newNodes: [],
+        newEdges: [],
+      };
+    }
+
+    const rCoeffs =
+      edge.reactantCoeffs && edge.reactantCoeffs.length === rGraphs.length
+        ? edge.reactantCoeffs
+        : rGraphs.map(() => 1);
+    const pCoeffs =
+      edge.productCoeffs && edge.productCoeffs.length === pGraphs.length
+        ? edge.productCoeffs
+        : pGraphs.map(() => 1);
+
+    let check = checkEdgeConservation(rGraphs, pGraphs, rCoeffs, pCoeffs);
+    if (!check.ok && (!edge.reactantCoeffs || !edge.productCoeffs)) {
+      try {
+        const bal = balanceReactionEquation(rGraphs, pGraphs);
+        if (
+          bal.balanced &&
+          bal.reactantCoeffs.length === rGraphs.length &&
+          bal.productCoeffs.length === pGraphs.length
+        ) {
+          const retry = checkEdgeConservation(rGraphs, pGraphs, bal.reactantCoeffs, bal.productCoeffs);
+          if (retry.ok) {
+            edge.reactantCoeffs = bal.reactantCoeffs;
+            edge.productCoeffs = bal.productCoeffs;
+            check = retry;
+          }
+        }
+      } catch {
+        // ignore solver error and fall through to small-integer search
+      }
+      // 当产物已给定化学计量比但反应存在独立歧化子空间（如 MnO4- + H2O2）时，搜索最小正整数反应物系数
+      if (!check.ok && !edge.reactantCoeffs && rGraphs.length === 2) {
+        outer: for (let c0 = 1; c0 <= 8; c0++) {
+          for (let c1 = 1; c1 <= 8; c1++) {
+            const retry = checkEdgeConservation(rGraphs, pGraphs, [c0, c1], pCoeffs);
+            if (retry.ok) {
+              edge.reactantCoeffs = [c0, c1];
+              edge.productCoeffs = pCoeffs;
+              check = retry;
+              break outer;
+            }
+          }
+        }
+      }
+    }
+
+    if (!check.ok) {
+      return {
+        matched: false,
+        title: '全局元素与电荷守恒门控拦截',
+        summary: `原候选推演「${res.title}」未通过全局元素/电荷守恒校验（${check.reason}），已自动拦截以防止幻觉产物落盘。`,
+        safetyWarning: res.safetyWarning ?? `守恒校验失败：${check.reason}`,
+        conditionsUsed: res.conditionsUsed,
+        newNodes: [],
+        newEdges: [],
+      };
+    }
+  }
+
+  return res;
+}
+
+function inferCatalystFromNodes(nodes: CanvasNode[]): { catalyst: string; catalystIds: Set<string> } {
+  const catalystIds = new Set<string>();
+  let hasAcidCat = false;
+  let hasBaseCat = false;
+  for (const n of nodes) {
+    const f = computeSummary(n.graph).formula;
+    const t = (n.title || '').toLowerCase();
+    if (
+      f === 'H2O4S' ||
+      f === 'H2SO4' ||
+      f === 'H3O4P' ||
+      f === 'H3PO4' ||
+      f === 'C7H8O3S' ||
+      /硫酸|磷酸|对甲苯磺酸|tsoh|h2so4|h3po4|酸催化/.test(t)
+    ) {
+      hasAcidCat = true;
+      catalystIds.add(n.id);
+    } else if (f === 'C7H10N2' || /dmap/.test(t)) {
+      hasBaseCat = true;
+      catalystIds.add(n.id);
+    }
+  }
+  const catalyst = hasAcidCat ? 'acid' : hasBaseCat ? 'dmap' : '';
+  return { catalyst, catalystIds };
+}
+
+function scoreMultiPairResult(res: SandboxDeductionResult): number {
+  const text = `${res.title} ${res.summary}`;
+  if (/活泼金属|金属.*遇.*水|醇钠|醇钾|醇锂|剧烈/.test(text)) return 100;
+  if (/强酸强碱中和|酸碱中和产气|碳酸.*分解|CO₂|CO2/.test(text)) return 95;
+  if (/酰氯|环状酸酐|离子复分解沉淀|氧化还原自发置换|自发氧化还原/.test(text)) return 90;
+  if (/硼氢化钠|氢化铝锂/.test(text)) return 82;
+  if (/Brønsted|质子转移|酸碱/.test(text)) return 78;
+  if (/双卤代|马氏亲电加成|亚胺|席夫碱|Sₙ2|烷基化/.test(text)) return 72;
+  if (/Fischer|酯化/.test(text)) return 62;
+  return 50;
+}
+
+function deduceMultiReactantMixture(
+  selectedNodes: CanvasNode[],
+  cond: SandboxReactionConditions
+): SandboxDeductionResult {
+  const { catalyst: inferredCat, catalystIds } = inferCatalystFromNodes(selectedNodes);
+  const candidates: Array<{
+    i: number;
+    j: number;
+    score: number;
+    res: SandboxDeductionResult;
+  }> = [];
+
+  for (let i = 0; i < selectedNodes.length; i++) {
+    for (let j = i + 1; j < selectedNodes.length; j++) {
+      const a = selectedNodes[i];
+      const b = selectedNodes[j];
+      // 若同锅其余节点含催化剂且当前未显式指定催化剂，自动将该催化环境传递给正在评估的反应对
+      const otherHasCatalyst = selectedNodes.some(
+        (n, idx) => idx !== i && idx !== j && catalystIds.has(n.id)
+      );
+      const pairCond: SandboxReactionConditions = {
+        ...cond,
+        catalyst: cond.catalyst || (otherHasCatalyst ? inferredCat : undefined),
+      };
+      const pairRes = deduceUniverseSandboxReaction([a, b], pairCond);
+      if (pairRes.matched && pairRes.newEdges.length > 0) {
+        candidates.push({
+          i,
+          j,
+          score: scoreMultiPairResult(pairRes),
+          res: pairRes,
+        });
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
+    const names = selectedNodes.map((n) => n.title).join(' + ');
+    return {
+      matched: false,
+      title: '混合体系内无自发反应',
+      summary: `在当前条件（${cond.tempK} K）下，同锅 ${selectedNodes.length} 种物质（${names}）两两之间均未检测到可发生的自发基元反应，全部保持惰性共存。`,
+      confidenceTier: 'out_of_domain',
+      conditionsUsed: cond,
+      newNodes: [],
+      newEdges: [],
+    };
+  }
+
+  candidates.sort((x, y) => y.score - x.score);
+  const winner = candidates[0];
+  let best = winner.res;
+  const usedIds = new Set<string>([selectedNodes[winner.i].id, selectedNodes[winner.j].id]);
+
+  // 二次串联捕获（通用 3 反应物缚酸/中和耦合）：
+  // 若主反应生成了强酸副产物（HCl/HBr/HI），且同锅其余物质中存在可中和该副产物的碱（如 Et3N/吡啶/NaOH/NH3），
+  // 自动串联为守恒的三反应物总式（如 R-COCl + R'-NH2 + Et3N -> 酰胺 + Et3NH+Cl-）
+  if (best.newEdges.length === 1) {
+    const acidByproductIdx = best.newNodes.findIndex((bp) => {
+      const f = computeSummary(bp.graph).formula;
+      return f === 'ClH' || f === 'HCl' || f === 'BrH' || f === 'HBr' || f === 'IH' || f === 'HI';
+    });
+    if (acidByproductIdx >= 0) {
+      const byBp = best.newNodes[acidByproductIdx];
+      const byNode: CanvasNode = {
+        id: `__tmp_by_${byBp.tempKey}`,
+        title: byBp.title,
+        x: 0,
+        y: 0,
+        notes: '',
+        graph: cloneGraph(byBp.graph),
+      };
+      for (const extra of selectedNodes) {
+        if (usedIds.has(extra.id)) continue;
+        const sec = deduceUniverseSandboxReaction([byNode, extra], cond);
+        if (sec.matched && sec.newEdges.length === 1 && sec.newNodes.length > 0) {
+          // 仅接受 1:1 酸碱中和/成盐缚酸捕获，避免意外串联非中和反应
+          const secText = `${sec.title} ${sec.summary}`;
+          if (!/中和|质子|酸碱|盐/.test(secText)) continue;
+
+          const baseEdge = best.newEdges[0];
+          const secNodesRenamed: SandboxNodeBlueprint[] = sec.newNodes.map((sn, idx) => ({
+            ...sn,
+            tempKey: `cascade_${idx}_${sn.tempKey}`,
+          }));
+          const mergedNodes = [
+            ...best.newNodes.filter((_, idx) => idx !== acidByproductIdx),
+            ...secNodesRenamed,
+          ];
+          const mergedProductRefs = [
+            ...baseEdge.productRefs.filter((ref) => ref !== `new:${byBp.tempKey}`),
+            ...secNodesRenamed.map((sn) => `new:${sn.tempKey}`),
+          ];
+          const mergedCandidate: SandboxDeductionResult = {
+            ...best,
+            title: `${best.title}（含 ${extra.title} 缚酸中和）`,
+            summary: `${best.summary} 释放的 ${byBp.title} 立即被同锅「${extra.title}」中和成盐（三组分协同，100% 原子与电荷守恒）。`,
+            newNodes: mergedNodes,
+            newEdges: [
+              {
+                ...baseEdge,
+                reactantRefs: [...baseEdge.reactantRefs, `existing:${extra.id}`],
+                productRefs: mergedProductRefs,
+                reactantCoeffs: undefined,
+                productCoeffs: undefined,
+                stepLabel: `${baseEdge.stepLabel} + 缚酸中和`,
+              },
+            ],
+          };
+          const verified = enforceGlobalConservationGate(selectedNodes, mergedCandidate);
+          if (verified.matched) {
+            best = verified;
+            usedIds.add(extra.id);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // 显式区分未参与反应的旁观物/杂质与催化剂
+  const unreacted = selectedNodes.filter((n) => !usedIds.has(n.id));
+  if (unreacted.length > 0) {
+    const catRemaining = unreacted.filter((n) => catalystIds.has(n.id));
+    const inertRemaining = unreacted.filter((n) => !catalystIds.has(n.id));
+    const notes: string[] = [];
+    if (catRemaining.length > 0) {
+      notes.push(`催化组分（反应前后不消耗）：${catRemaining.map((n) => n.title).join('、')}`);
+    }
+    if (inertRemaining.length > 0) {
+      notes.push(`未参与反应的惰性杂质/旁观物（${inertRemaining.length} 种）：${inertRemaining.map((n) => n.title).join('、')}`);
+    }
+    best = {
+      ...best,
+      summary: `${best.summary}（${notes.join('；')}）`,
+    };
+  }
+
+  // 若同锅还存在其他次级可反应对，作为竞争路径附带提示
+  const otherPairs = candidates
+    .slice(1)
+    .filter((c) => !(usedIds.has(selectedNodes[c.i].id) && usedIds.has(selectedNodes[c.j].id)))
+    .slice(0, 2);
+  if (otherPairs.length > 0) {
+    const extraCompeting: CompetingPathwayNote[] = otherPairs.map((c) => ({
+      label: `同锅次级竞争：${selectedNodes[c.i].title} + ${selectedNodes[c.j].title}`,
+      severity: 'info',
+      estimatedShare: '次级竞争路径',
+      mechanism: c.res.title,
+      sideProducts: c.res.newNodes.map((n) => n.title).join(' + ') || '副产物',
+    }));
+    best = {
+      ...best,
+      competingPathways: [...(best.competingPathways ?? []), ...extraCompeting],
+    };
+  }
+
+  return best;
+}
+
 export function deduceUniverseSandboxReaction(
   selectedNodes: CanvasNode[],
   rawConditions?: Partial<SandboxReactionConditions>
 ): SandboxDeductionResult {
-  const rawResult = deduceUniverseSandboxReactionInner(selectedNodes, rawConditions);
-  if (selectedNodes.length >= 2 && !rawResult.stoichNotice) {
+  const gated = enforceGlobalConservationGate(
+    selectedNodes,
+    deduceUniverseSandboxReactionInner(selectedNodes, rawConditions)
+  );
+  if (selectedNodes.length >= 2 && !gated.stoichNotice) {
     const stoich = buildStoichNotice(selectedNodes);
-    rawResult.stoichNotice = stoich.notice;
-    rawResult.stoichSummary = stoich.ratioSummary;
-    if (stoich.allUnspecified && !rawResult.summary.includes('默认按「足量')) {
-      rawResult.summary = `${rawResult.summary}（提示：未指定分子比例，已默认按足量（自动配平）推演）`;
+    gated.stoichNotice = stoich.notice;
+    gated.stoichSummary = stoich.ratioSummary;
+    if (stoich.allUnspecified && !gated.summary.includes('默认按「足量')) {
+      gated.summary = `${gated.summary}（提示：未指定分子比例，已默认按足量（自动配平）推演）`;
     }
   }
-  return rawResult;
+  return gated;
 }
 
 function deduceUniverseSandboxReactionInner(
@@ -730,6 +1073,7 @@ function deduceUniverseSandboxReactionInner(
     equiv: Math.max(0.1, Number(rawConditions?.equiv ?? DEFAULT_SANDBOX_CONDITIONS.equiv) || 1.0),
     solvent: rawConditions?.solvent ?? DEFAULT_SANDBOX_CONDITIONS.solvent,
     tempK: Math.max(77, Math.min(2000, Math.round(rawConditions?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK))),
+    catalyst: rawConditions?.catalyst ?? DEFAULT_SANDBOX_CONDITIONS.catalyst,
     enableStage2Verify: rawConditions?.enableStage2Verify ?? DEFAULT_SANDBOX_CONDITIONS.enableStage2Verify,
   };
 
@@ -908,16 +1252,19 @@ function deduceUniverseSandboxReactionInner(
       sigs.find((x) => /naoh|koh|氢氧化钠|氢氧化钾/i.test(x.sig))?.node;
 
     if (!strongBaseNode) {
-      return {
-        matched: false,
-        title: '无自发反应：苯酚与氯仿仅互溶（缺少强碱）',
-        summary:
-          '苯酚与氯仿（CHCl₃）直接混合不发生 Sₙ2 取代（CHCl₃ 多氯位阻大且不走 Sₙ2），氯仿仅作有机溶剂溶解苯酚。若需触发经典的 Reimer–Tiemann 反应生成水杨醛，请加入强碱（如 HO⁻ / NaOH / KOH）并在水相加热至 65–70 °C，先使 CHCl₃ 经 α-消除生成二氯卡宾 (:CCl₂)。',
-        conditionsUsed: cond,
-        newNodes: [],
-        newEdges: [],
-      };
-    }
+      if (selectedNodes.length === 2) {
+        return {
+          matched: false,
+          title: '无自发反应：苯酚与氯仿仅互溶（缺少强碱）',
+          summary:
+            '苯酚与氯仿（CHCl₃）直接混合不发生 Sₙ2 取代（CHCl₃ 多氯位阻大且不走 Sₙ2），氯仿仅作有机溶剂溶解苯酚。若需触发经典的 Reimer–Tiemann 反应生成水杨醛，请加入强碱（如 HO⁻ / NaOH / KOH）并在水相加热至 65–70 °C，先使 CHCl₃ 经 α-消除生成二氯卡宾 (:CCl₂)。',
+          conditionsUsed: cond,
+          newNodes: [],
+          newEdges: [],
+        };
+      }
+      // 若同锅还有其他第 3+ 种活性试剂（如酰氯/酸酐），让氯仿作为惰性溶剂交由下方多组分调度器处理
+    } else {
 
     // 有强碱存在 -> 真实 Reimer–Tiemann 反应生成水杨醛 (2-羟基苯甲醛, C7H6O2) + Cl⁻ + H₂O
     const salicylaldehyde = buildPresetGraph(
@@ -994,6 +1341,14 @@ function deduceUniverseSandboxReactionInner(
         },
       ],
     };
+    }
+  }
+
+  // 通用多组分（N >= 3）反应调度器（置于原生三组分名反应如 Reimer–Tiemann 之后）：
+  // 自动识别催化物种、遍历 C(N,2) 反应对按化学活性排序、
+  // 支持副产物（如 HCl/HBr）被同锅缚酸碱二次中和（3 反应物串联），并显式标注未反应的杂质/旁观物或催化剂。
+  if (selectedNodes.length >= 3) {
+    return deduceMultiReactantMixture(selectedNodes, cond);
   }
 
   if (chcl3 && oh) {
@@ -1014,10 +1369,16 @@ function deduceUniverseSandboxReactionInner(
     );
     const ccl2Preset = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'carbene_ccl2')!;
     const h2oPreset = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_h2o')!;
+    const clIonGraph = buildPresetGraph(
+      'sb-ccl2-cl',
+      [{ id: 1, z: 17, x: 260, y: 190, formal_charge: -1, implicit_h: 0, lone_pairs: 4 }],
+      [],
+      true
+    );
     return {
       matched: true,
       title: '氯仿 α-消除生成单线态二氯卡宾 (:CCl₂)',
-      summary: 'CHCl₃ + HO⁻ 先经质子转移生成 [Cl₃C⁻] 碳负离子中间体，随后发生 α-消除离去 Cl⁻ 得到单线态二氯卡宾 :CCl₂。',
+      summary: 'CHCl₃ + HO⁻ 先经质子转移生成 [Cl₃C⁻] 碳负离子中间体并释放 H₂O，随后发生 α-消除离去 Cl⁻ 得到单线态二氯卡宾 :CCl₂。',
       atlasId: 'carbene_ccl2_generation',
       newNodes: [
         {
@@ -1029,6 +1390,12 @@ function deduceUniverseSandboxReactionInner(
           graph: interGraph,
         },
         {
+          tempKey: 'prod_h2o',
+          title: '水 (H₂O)',
+          notes: '质子转移伴生副产物',
+          graph: buildPresetGraph('sb-h2o', h2oPreset.atoms, h2oPreset.bonds, true),
+        },
+        {
           tempKey: 'prod_ccl2',
           title: '单线态二氯卡宾 (:CCl₂)',
           spinLabel: '单线态 ↑↓',
@@ -1036,16 +1403,18 @@ function deduceUniverseSandboxReactionInner(
           graph: buildPresetGraph('sb-ccl2', ccl2Preset.atoms, ccl2Preset.bonds, true),
         },
         {
-          tempKey: 'prod_h2o',
-          title: '水 (H₂O) + Cl⁻',
-          notes: 'α-消除伴生副产物',
-          graph: buildPresetGraph('sb-h2o', h2oPreset.atoms, h2oPreset.bonds, true),
+          tempKey: 'prod_cl',
+          title: '氯离子 (Cl⁻)',
+          notes: 'α-消除离去基副产物',
+          graph: clIonGraph,
         },
       ],
       newEdges: [
         {
           reactantRefs: [`existing:${chcl3.id}`, `existing:${oh.id}`],
-          productRefs: ['new:inter_cl3c'],
+          productRefs: ['new:inter_cl3c', 'new:prod_h2o'],
+          reactantCoeffs: [1, 1],
+          productCoeffs: [1, 1],
           reagentsText: '质子转移 (H₂O 离去)',
           stepLabel: '质子转移',
           yieldPercent: 95,
@@ -1054,7 +1423,9 @@ function deduceUniverseSandboxReactionInner(
         },
         {
           reactantRefs: ['new:inter_cl3c'],
-          productRefs: ['new:prod_ccl2', 'new:prod_h2o'],
+          productRefs: ['new:prod_ccl2', 'new:prod_cl'],
+          reactantCoeffs: [1],
+          productCoeffs: [1, 1],
           reagentsText: 'α-消除 (−Cl⁻)',
           stepLabel: 'α-消除生成卡宾',
           yieldPercent: 90,
@@ -1213,10 +1584,23 @@ function deduceUniverseSandboxReactionInner(
         },
         {
           reactantRefs: ['new:inter_dirad'],
-          productRefs: ['new:prod_cis', 'new:prod_trans'],
-          reagentsText: '键旋转 + 自旋翻转 (ISC)',
-          stepLabel: '非立体专一关环',
-          yieldPercent: 85,
+          productRefs: ['new:prod_cis'],
+          reactantCoeffs: [1],
+          productCoeffs: [1],
+          reagentsText: '自旋翻转 (ISC) 关环（顺式）',
+          stepLabel: '关环生成顺式环丙烷',
+          yieldPercent: 45,
+          arrowKind: 'forward',
+          atlasId: 'carbene_triplet_skell',
+        },
+        {
+          reactantRefs: ['new:inter_dirad'],
+          productRefs: ['new:prod_trans'],
+          reactantCoeffs: [1],
+          productCoeffs: [1],
+          reagentsText: 'C–C 键旋转 + ISC 关环（反式）',
+          stepLabel: '旋转关环生成反式环丙烷',
+          yieldPercent: 45,
           arrowKind: 'forward',
           atlasId: 'carbene_triplet_skell',
         },
@@ -1641,17 +2025,32 @@ function deduceUniverseSandboxReactionInner(
     };
   }
 
-  // 8. 无机中和：HCl + HO- -> H2O + Cl-
+  // 8. 无机中和：HCl + MOH/HO- -> H2O + MCl/Cl-（完整保留碱金属旁观阳离子以保证 100% 守恒）
   if (hcl && oh) {
     const h2oP = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_h2o')!;
-    const clIon = buildPresetGraph('sb-cl-n', [{ id: 1, z: 17, x: 260, y: 190, formal_charge: -1, lone_pairs: 4 }], [], true);
+    const alkaliAtom = oh.graph.atoms.find((a) => a.atomic_num === 11 || a.atomic_num === 19 || a.atomic_num === 3);
+    const saltGraph = alkaliAtom
+      ? buildPresetGraph(
+          'sb-mcl-n',
+          [
+            { id: 1, z: alkaliAtom.atomic_num, x: 220, y: 190, formal_charge: 1, implicit_h: 0, lone_pairs: 0 },
+            { id: 2, z: 17, x: 295, y: 190, formal_charge: -1, implicit_h: 0, lone_pairs: 4 },
+          ],
+          [],
+          true
+        )
+      : buildPresetGraph('sb-cl-n', [{ id: 1, z: 17, x: 260, y: 190, formal_charge: -1, lone_pairs: 4 }], [], true);
+    const mSym = alkaliAtom ? (alkaliAtom.atomic_num === 19 ? 'K' : alkaliAtom.atomic_num === 3 ? 'Li' : 'Na') : '';
+    const saltName = alkaliAtom ? `氯化${mSym === 'K' ? '钾' : mSym === 'Li' ? '锂' : '钠'} (${mSym}Cl)` : '氯离子 (Cl⁻)';
     return {
       matched: true,
-      title: '强酸强碱中和反应（HCl + HO⁻ → H₂O + Cl⁻）',
-      summary: 'HO⁻ 孤对电子夺取 HCl 的质子，强放热生成水与氯离子。',
+      title: alkaliAtom
+        ? `强酸强碱中和反应（HCl + ${mSym}OH → ${mSym}Cl + H₂O）`
+        : '强酸强碱中和反应（HCl + HO⁻ → H₂O + Cl⁻）',
+      summary: `HO⁻ 孤对电子夺取 HCl 的质子，强放热生成水与${saltName}（100% 原子与电荷守恒）。`,
       newNodes: [
         { tempKey: 'prod_h2o', title: '水 (H₂O)', notes: '中和产物', graph: buildPresetGraph('sb-h2o-n', h2oP.atoms, h2oP.bonds, true) },
-        { tempKey: 'prod_cl', title: '氯离子 (Cl⁻)', notes: '共轭碱', graph: clIon },
+        { tempKey: 'prod_cl', title: saltName, notes: alkaliAtom ? '中和生成的盐' : '共轭碱', graph: saltGraph },
       ],
       newEdges: [
         {
@@ -1902,17 +2301,31 @@ function deduceUniverseSandboxReactionInner(
               graph: mxGraph,
             }
           );
-          newEdges.push({
-            reactantRefs: [`existing:${alkaliMetal.id}`, `existing:${organicCand.node.id}`],
-            productRefs: ['new:prod_dehalo', 'new:prod_mx'],
-            reactantCoeffs: [2, 1],
-            reactantEquivs: [cond.equiv, 1.0],
-            productCoeffs: [1, 1],
-            reagentsText: `竞争副路径：SET 还原脱${firstHalo.sym} (${solventLabel}, ${cond.tempK} K)`,
-            stepLabel: `竞争：芳环还原脱${firstHalo.sym}`,
-            yieldPercent: cond.solvent === 'liquid_nh3' ? 52 : 34,
-            arrowKind: 'forward',
-          });
+          newEdges.push(
+            doDiDeprotonation
+              ? {
+                  reactantRefs: [`existing:${alkaliMetal.id}`, `existing:${organicCand.node.id}`],
+                  productRefs: ['new:prod_dehalo', 'new:prod_mx', 'new:prod_h2_org'],
+                  reactantCoeffs: [6, 2],
+                  reactantEquivs: [cond.equiv, 1.0],
+                  productCoeffs: [2, 2, 1],
+                  reagentsText: `竞争副路径：SET 还原脱${firstHalo.sym} (${solventLabel}, ${cond.tempK} K)`,
+                  stepLabel: `竞争：芳环还原脱${firstHalo.sym}`,
+                  yieldPercent: cond.solvent === 'liquid_nh3' ? 52 : 34,
+                  arrowKind: 'forward',
+                }
+              : {
+                  reactantRefs: [`existing:${alkaliMetal.id}`, `existing:${organicCand.node.id}`],
+                  productRefs: ['new:prod_dehalo', 'new:prod_mx'],
+                  reactantCoeffs: [2, 1],
+                  reactantEquivs: [cond.equiv, 1.0],
+                  productCoeffs: [1, 1],
+                  reagentsText: `竞争副路径：SET 还原脱${firstHalo.sym} (${solventLabel}, ${cond.tempK} K)`,
+                  stepLabel: `竞争：芳环还原脱${firstHalo.sym}`,
+                  yieldPercent: cond.solvent === 'liquid_nh3' ? 52 : 34,
+                  arrowKind: 'forward',
+                }
+          );
           competingPathways.push({
             label: `芳环单电子还原脱${firstHalo.sym}（强竞争副路径）`,
             severity: 'danger',
@@ -2049,16 +2462,26 @@ function deduceUniverseSandboxReactionInner(
   }
 
   // 10b. 通用无机氧化还原半反应 + 标准电极电势 (ΔE° / ΔG°) 自动配平引擎
+  // 若电极电势判据表明氧化还原不自发（如 Ag+ + Br-），不可提前拦截，必须放行给后续沉淀/酸碱引擎！
+  let nonSpontRedoxFallback: SandboxDeductionResult | null = null;
+  let spontaneousRedoxDeduction: SandboxDeductionResult | null = null;
   if (selectedNodes.length === 2) {
     const redox = evaluateRedoxPair(selectedNodes[0], selectedNodes[1]);
     if (redox) {
-      return redox.deduction;
+      if (redox.deduction.matched) {
+        // 旧的半反应引擎只给「氧化产物 + 还原产物」两个节点，不含配对盐（如 I2 + Cl- 而非 I2 + KCl）。
+        // 若 Layer 0 的精确产物图重写器（buildInorganicRedoxProducts）能给出更完整的产物，
+        // 让位给 Layer 0；否则才直接用旧引擎的结果。
+        spontaneousRedoxDeduction = redox.deduction;
+      } else {
+        nonSpontRedoxFallback = redox.deduction;
+      }
     }
   }
 
-  // 10c. 真实双分子拓扑图融合引擎（酰氯胺解/酯化、醛酮亚胺缩合、单卤代烷 N-烷基化、pKa 驱动酸碱质子转移）
+  // 10c. 真实双分子拓扑图融合引擎（酰氯胺解/酯化/水解、费歇尔酯化、醛酮亚胺缩合/硼氢化钠还原、烯烃马氏加成、单卤代烷 N-烷基化/水解、pKa 驱动酸碱质子转移）
   if (selectedNodes.length === 2) {
-    const fused = tryBimolecularGraphCoupling(selectedNodes[0], selectedNodes[1]);
+    const fused = tryBimolecularGraphCoupling(selectedNodes[0], selectedNodes[1], cond);
     if (fused) return fused;
   }
 
@@ -2113,19 +2536,62 @@ function deduceUniverseSandboxReactionInner(
     };
   }
 
-  if (conflicts.length > 0) {
+  // Layer 0 物种物性漏斗兜底（零查表：覆盖 CH4+O2 动力学阻滞、未知酸碱/氧化还原/水解/沉淀及精确产物图落盘）
+  const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '');
+  const conflictBanner = conflicts.length > 0 ? conflicts.map((c) => `${c.title}：${c.detail}`).join('；') : undefined;
+  if (layer0.pathways.length === 0 && conflicts.length > 0) {
     return {
       matched: false,
       title: '检测到高危同锅试剂冲突',
-      summary: conflicts.map((c) => `${c.title}：${c.detail}`).join('；'),
+      summary: conflictBanner!,
       safetyWarning: conflicts[0].detail,
       newNodes: [],
       newEdges: [],
     };
   }
-
-  // Layer 0 物种物性漏斗兜底（零查表：覆盖 CH4+O2 动力学阻滞、未知酸碱/氧化还原/水解及 Top-K 弯箭头建议）
-  const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '');
+  if (layer0.pathways.length === 0 && nonSpontRedoxFallback) {
+    return nonSpontRedoxFallback;
+  }
+  // 旧半反应引擎的产物只有「氧化产物 + 还原产物」，缺配对盐（如 Cl2+KI 给出 I2 + Cl- 而不是 I2 + KCl）。
+  // 若 Layer 0 能给出更完整的氧化还原产物（buildInorganicRedoxProducts 含配对盐），以 Layer 0 为准；
+  // 否则才用旧引擎的自发氧化还原结果。
+  const layer0HasRedoxProducts = layer0.pathways.some(
+    (pw) => pw.reactionClass === 'inorganic_redox_fast' && pw.products && pw.products.length > 0
+  );
+  if (!layer0HasRedoxProducts && spontaneousRedoxDeduction) {
+    // 优先尝试含旁观离子的完整无机氧化还原产物构造器（如 Zn + 2 HCl -> ZnCl2 + H2, Fe + CuSO4 -> FeSO4 + Cu）
+    if (selectedNodes.length === 2) {
+      const fullRedoxProds =
+        buildInorganicRedoxProducts(selectedNodes[0].graph, selectedNodes[1].graph) ??
+        buildInorganicRedoxProducts(selectedNodes[1].graph, selectedNodes[0].graph);
+      if (fullRedoxProds && fullRedoxProds.length > 0) {
+        const newNodesRedox: SandboxNodeBlueprint[] = fullRedoxProds
+          .filter((prod): prod is typeof prod & { graph: ChemGraph } => Boolean(prod.graph))
+          .map((prod, idx) => ({
+            tempKey: idx === 0 ? 'redox_full_0' : `redox_full_${idx}`,
+            title: prod.title,
+            notes: prod.notes || spontaneousRedoxDeduction!.summary,
+            graph: cloneGraph(prod.graph),
+            spinLabel: prod.isByproduct ? '副产物' : '主产物',
+          }));
+        return {
+          ...spontaneousRedoxDeduction,
+          newNodes: newNodesRedox,
+          newEdges: [
+            {
+              reactantRefs: selectedNodes.map((n) => `existing:${n.id}`),
+              productRefs: newNodesRedox.map((n) => `new:${n.tempKey}`),
+              reagentsText: spontaneousRedoxDeduction.newEdges[0]?.reagentsText ?? '自发氧化还原',
+              stepLabel: spontaneousRedoxDeduction.newEdges[0]?.stepLabel ?? '半反应配平',
+              yieldPercent: spontaneousRedoxDeduction.newEdges[0]?.yieldPercent ?? 95,
+              arrowKind: 'forward',
+            },
+          ],
+        };
+      }
+    }
+    return spontaneousRedoxDeduction;
+  }
   if (layer0.pathways.length > 0) {
     const primaryPw = layer0.pathways[0];
     const kinStr = primaryPw.kinetics
@@ -2179,7 +2645,7 @@ function deduceUniverseSandboxReactionInner(
           layer0ProductsComplete: true,
           title: primaryPw.title,
           summary: primaryPw.summary,
-          safetyWarning: layer0.warnings.length > 0 ? layer0.warnings.join('；') : undefined,
+          safetyWarning: [conflictBanner, ...layer0.warnings].filter(Boolean).join('；') || undefined,
           confidenceTier: primaryPw.confidenceTier,
           kineticsSummary: kinStr,
           curvedArrowSuggestions: layer0.curvedArrowSuggestions,
@@ -2202,7 +2668,7 @@ function deduceUniverseSandboxReactionInner(
       matched: false,
       title: primaryPw.title,
       summary: primaryPw.summary,
-      safetyWarning: layer0.warnings.length > 0 ? layer0.warnings.join('；') : undefined,
+      safetyWarning: [conflictBanner, ...layer0.warnings].filter(Boolean).join('；') || undefined,
       confidenceTier: layer0.confidenceTier,
       kineticsSummary: kinStr,
       curvedArrowSuggestions: layer0.curvedArrowSuggestions,

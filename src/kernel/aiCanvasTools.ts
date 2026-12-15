@@ -859,7 +859,7 @@ export async function executeCanvasToolProposal(
             return {
               node_id: r.id,
               coeff: 1,
-              equiv: rIdx === 0 ? 1 : 1.1,
+              equiv: 1,
               mass_g: rIdx === 0 && isRootReactant ? (st.start_mass_g ?? 5.0) : null,
               moles_mmol: 0,
               is_limiting: rIdx === 0,
@@ -926,7 +926,7 @@ export async function executeCanvasToolProposal(
           reactants: fromNodes.map((fn, idx) => ({
             node_id: fn.id,
             coeff: 1,
-            equiv: idx === 0 ? 1 : 1.1,
+            equiv: 1,
             mass_g: idx === 0 ? (args.start_mass_g ?? 5.0) : null,
             moles_mmol: 0,
             is_limiting: idx === 0,

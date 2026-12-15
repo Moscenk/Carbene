@@ -842,3 +842,33 @@ pub fn evaluate_mixture_reactivity_cmd(
     let refs: Vec<&chem_core::ChemGraph> = graphs.iter().collect();
     chem_core::evaluate_mixture_reactivity(&refs, &solvent, temp_k)
 }
+
+#[tauri::command]
+pub fn chem_enumerate_fukui_candidates(
+    reactants: Vec<chem_core::ChemGraph>,
+    fukui_minus: Vec<Vec<f64>>,
+    fukui_plus: Vec<Vec<f64>>,
+    max_candidates: Option<usize>,
+) -> Vec<chem_core::FukuiReactionCandidate> {
+    chem_core::enumerate_fukui_candidates(
+        &reactants,
+        &fukui_minus,
+        &fukui_plus,
+        max_candidates.unwrap_or(6),
+    )
+}
+
+#[tauri::command]
+pub fn chem_build_aligned_complex_xyz(
+    reactant_supergraph: chem_core::ChemGraph,
+    product_supergraph: chem_core::ChemGraph,
+    nu_atom_id: u32,
+    el_atom_id: u32,
+) -> Result<chem_core::AlignedComplexXyz, String> {
+    chem_core::build_aligned_reaction_complex_xyz(
+        &reactant_supergraph,
+        &product_supergraph,
+        nu_atom_id,
+        el_atom_id,
+    )
+}

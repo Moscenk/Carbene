@@ -60,7 +60,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.1',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.2',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -216,6 +216,94 @@ export async function runXtbRefine(
     customPath: customPath || null,
     xyzOverride: xyzOverride || null,
     solvent: solvent?.trim() ? solvent.trim() : null,
+  });
+}
+
+export interface FukuiReactionCandidate {
+  label: string;
+  reaction_type: string;
+  fukui_score: number;
+  nu_atom_id: number;
+  el_atom_id: number;
+  reactant_supergraph: ChemGraph;
+  product_supergraph: ChemGraph;
+  product_fragments: ChemGraph[];
+  product_smiles: string;
+  arrows: Array<{
+    electrons: number;
+    source: Record<string, unknown>;
+    target: Record<string, unknown>;
+  }>;
+}
+
+export interface AlignedComplexXyz {
+  reactant_xyz: string;
+  product_xyz: string;
+  net_charge: number;
+  unpaired: number;
+  nu_el_distance_angstrom: number;
+}
+
+export interface XtbPathResult {
+  barrier_kj_mol: number | null;
+  reaction_energy_kj_mol: number | null;
+  path_points: number;
+  engine: string;
+  summary: string;
+}
+
+export async function enumerateFukuiCandidates(
+  reactants: ChemGraph[],
+  fukuiMinus: number[][],
+  fukuiPlus: number[][],
+  maxCandidates = 6
+): Promise<FukuiReactionCandidate[]> {
+  if (!isTauriRuntime()) {
+    return [];
+  }
+  return invoke<FukuiReactionCandidate[]>('chem_enumerate_fukui_candidates', {
+    reactants,
+    fukuiMinus,
+    fukuiPlus,
+    maxCandidates,
+  });
+}
+
+export async function buildAlignedComplexXyz(
+  reactantSupergraph: ChemGraph,
+  productSupergraph: ChemGraph,
+  nuAtomId: number,
+  elAtomId: number
+): Promise<AlignedComplexXyz> {
+  if (!isTauriRuntime()) {
+    throw new Error('双分子复合物 3D 对齐与 UFF 预松弛仅在 Tauri 桌面端可用');
+  }
+  return invoke<AlignedComplexXyz>('chem_build_aligned_complex_xyz', {
+    reactantSupergraph,
+    productSupergraph,
+    nuAtomId,
+    elAtomId,
+  });
+}
+
+export async function runXtbReactionPath(
+  reactantXyz: string,
+  productXyz: string,
+  netCharge: number,
+  unpaired: number,
+  solvent?: string | null,
+  customPath?: string
+): Promise<XtbPathResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('GFN2-xTB --path 反应能垒搜索仅在 Tauri 桌面端可用');
+  }
+  return invoke<XtbPathResult>('run_xtb_reaction_path', {
+    reactantXyz,
+    productXyz,
+    netCharge,
+    unpaired,
+    solvent: solvent?.trim() ? solvent.trim() : null,
+    customPath: customPath || null,
   });
 }
 

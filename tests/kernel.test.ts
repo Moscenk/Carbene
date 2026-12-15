@@ -900,7 +900,7 @@ check('多反应物自动排版 + 25 套教材机理图谱 + 宇宙沙盒跨领�
 
   const ccl2Res = deduceUniverseSandboxReaction([mkNodeFromPreset('org_chcl3'), mkNodeFromPreset('inorg_oh')]);
   if (!ccl2Res.matched || ccl2Res.atlasId !== 'carbene_ccl2_generation' || ccl2Res.newNodes.length < 3) {
-    throw new Error(`Carbene CCl2 sandbox deduction failed`);
+    throw new Error(`Carbene CCl2 sandbox deduction failed: ${ccl2Res.title} | ${ccl2Res.summary}`);
   }
   const skellRes = deduceUniverseSandboxReaction([mkNodeFromPreset('carbene_ch2_triplet'), mkNodeFromPreset('org_cis_2_butene')]);
   if (!skellRes.matched || skellRes.atlasId !== 'carbene_triplet_skell' || skellRes.newNodes.length < 3) {
@@ -2807,6 +2807,200 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #48：Tier 0（1 万条）优先检索短路与层级标识校验',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #49: P0 误判根除（马来酸酐 + 丙三醇开环酯化、禁用子串匹配与全局守恒门控）
+  try {
+    const maleicAnhydrideGraph = buildPresetGraph(
+      'p0-maleic-anhydride',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 0 },   // C1(=O)
+        { id: 2, z: 8, x: -35, y: -25, implicit_h: 0 }, // =O1
+        { id: 3, z: 8, x: 35, y: 0, implicit_h: 0 },   // O_bridge
+        { id: 4, z: 6, x: 70, y: 0, implicit_h: 0 },   // C2(=O)
+        { id: 5, z: 8, x: 105, y: -25, implicit_h: 0 }, // =O2
+        { id: 6, z: 6, x: 60, y: 40, implicit_h: 1 },  // CH=
+        { id: 7, z: 6, x: 10, y: 40, implicit_h: 1 },  // =CH
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 1, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 1 },
+        { id: 4, from: 4, to: 5, order: 2 },
+        { id: 5, from: 4, to: 6, order: 1 },
+        { id: 6, from: 6, to: 7, order: 2 },
+        { id: 7, from: 7, to: 1, order: 1 },
+      ],
+      false
+    );
+    const glycerolGraph = buildPresetGraph(
+      'p0-glycerol',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 2 },
+        { id: 2, z: 8, x: -35, y: 0, implicit_h: 1 },
+        { id: 3, z: 6, x: 40, y: 0, implicit_h: 1 },
+        { id: 4, z: 8, x: 40, y: -40, implicit_h: 1 },
+        { id: 5, z: 6, x: 80, y: 0, implicit_h: 2 },
+        { id: 6, z: 8, x: 115, y: 0, implicit_h: 1 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 1 },
+        { id: 4, from: 3, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 1 },
+      ],
+      false
+    );
+    const maNode: CanvasNode = {
+      id: 'node-ma',
+      title: '马来酸酐 (C4H2O3)',
+      notes: '含 H2O 敏感提示；不可与 KMnO4 / 高锰酸 混放',
+      x: 0,
+      y: 0,
+      graph: maleicAnhydrideGraph,
+    };
+    const glyNode: CanvasNode = {
+      id: 'node-gly',
+      title: '丙三醇 (甘油)',
+      notes: '可用 KMnO4 氧化鉴别',
+      x: 220,
+      y: 0,
+      graph: glycerolGraph,
+    };
+
+    if (evaluateRedoxPair(maNode, glyNode) !== null) {
+      throw new Error('Organic maleic anhydride + glycerol erroneously matched inorganicRedoxEngine!');
+    }
+
+    const res = deduceUniverseSandboxReaction([maNode, glyNode]);
+    if (!res.matched || res.newNodes.length !== 1 || res.newEdges.length !== 1) {
+      throw new Error(`Expected ring-opening esterification match, got: ${res.title} | ${res.summary}`);
+    }
+    const prodFormula = computeSummary(res.newNodes[0].graph).formula;
+    if (prodFormula !== 'C7H10O6') {
+      throw new Error(`Expected C7H10O6 ring-opening monoester, got: ${prodFormula}`);
+    }
+    results.push({
+      name: '回归测试 #49：P0 马来酸酐 + 丙三醇开环酯化（消除 H2/MnO4- 误判 + 全局守恒门控）',
+      ok: true,
+      detail: `${res.title} -> ${prodFormula}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #49：P0 马来酸酐 + 丙三醇开环酯化（消除 H2/MnO4- 误判 + 全局守恒门控）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #50：P1–P2 Fukui-BE 候选枚举 + ALPB 分离物种 ΔG 筛选 + 仅对 Top-3 执行 3.2Å 复合物 --path 能垒重排
+  try {
+    const rA: CanvasNode = {
+      id: 'p2-ra',
+      title: 'Reactant A',
+      x: 0,
+      y: 0,
+      graph: buildPresetGraph('p2-ra', [{ id: 1, z: 6, x: 0, y: 0, implicit_h: 3 }, { id: 2, z: 8, x: 40, y: 0, implicit_h: 1 }], [{ id: 1, from: 1, to: 2, order: 1 }], false),
+    };
+    const rB: CanvasNode = {
+      id: 'p2-rb',
+      title: 'Reactant B',
+      x: 160,
+      y: 0,
+      graph: buildPresetGraph('p2-rb', [{ id: 1, z: 6, x: 0, y: 0, implicit_h: 2 }, { id: 2, z: 8, x: 40, y: 0, implicit_h: 0 }], [{ id: 1, from: 1, to: 2, order: 2 }], false),
+    };
+    const makeProd = (id: string) =>
+      buildPresetGraph(id, [{ id: 1, z: 6, x: 0, y: 0, implicit_h: 4 }], [], false);
+
+    // 模拟 5 个候选，ALPB ΔE 不同，验证仅对 Top-3 调用 --path，且低能垒候选胜出
+    const energyTable: Record<string, number> = {
+      'p2-ra': -10.0,
+      'p2-rb': -20.0,
+      'cand-1': -30.020, // ΔE = -52.5 kJ/mol, barrier = 95 kJ/mol
+      'cand-2': -30.015, // ΔE = -39.4 kJ/mol, barrier = 48 kJ/mol (lowest barrier -> Top-1!)
+      'cand-3': -30.010, // ΔE = -26.3 kJ/mol, barrier = 110 kJ/mol
+      'cand-4': -29.995, // ΔE = +13.1 kJ/mol (excluded from Top-3 --path)
+      'cand-5': -29.990, // ΔE = +26.3 kJ/mol (excluded from Top-3 --path)
+    };
+    const barrierByXyz: Record<string, number> = {
+      'r:cand-1': 95.0,
+      'r:cand-2': 48.0,
+      'r:cand-3': 110.0,
+      'r:cand-4': 10.0,
+      'r:cand-5': 5.0,
+    };
+    let pathCallCount = 0;
+
+    const report = await runStage2ReactionVerification(
+      [rA, rB],
+      [],
+      { tempK: 298.15, solvent: 'anhydrous_thf', atmosphere: 'n2', catalyst: 'none', hv: false },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: false,
+        enableXtbThermo: true,
+        reactionModelEnabled: false,
+        reactionModelInstalled: false,
+        xtbAvailable: true,
+        runXtbFn: async (g) => ({
+          total_energy_hartree: energyTable[g.id] ?? -30.0,
+          fukui_nucleophilic: [0.1, 0.85],
+          fukui_electrophilic: [0.78, 0.12],
+        }),
+        enumerateFukuiFn: async () =>
+          ['cand-1', 'cand-2', 'cand-3', 'cand-4', 'cand-5'].map((cid, i) => ({
+            label: `路径 #${i + 1}`,
+            reaction_type: 'acyl_substitution',
+            fukui_score: 0.9 - i * 0.1,
+            nu_atom_id: 2,
+            el_atom_id: 3,
+            reactant_supergraph: makeProd(cid),
+            product_supergraph: makeProd(cid),
+            product_fragments: [makeProd(cid)],
+            product_smiles: `SMI_${cid}`,
+            arrows: [],
+          })),
+        buildAlignedComplexFn: async (rSg) => ({
+          reactant_xyz: `r:${rSg.id}`,
+          product_xyz: `p:${rSg.id}`,
+          net_charge: 0,
+          unpaired: 0,
+          nu_el_distance_angstrom: 3.2,
+        }),
+        runXtbPathFn: async (rXyz) => {
+          pathCallCount += 1;
+          return {
+            barrier_kj_mol: barrierByXyz[rXyz] ?? 80.0,
+            reaction_energy_kj_mol: -40.0,
+            path_points: 25,
+            engine: 'GFN2-xTB --path',
+            summary: 'mock path',
+          };
+        },
+      }
+    );
+
+    if (report.engine !== 'fukui_be_xtb') {
+      throw new Error(`Expected engine=fukui_be_xtb, got ${report.engine}`);
+    }
+    if (pathCallCount !== 3) {
+      throw new Error(`Expected exactly 3 --path calls (Top-3 ALPB screen), got ${pathCallCount}`);
+    }
+    if (report.aiTopSmiles !== 'SMI_cand-2' || report.deltaGDaggerKjMol !== 48.0) {
+      throw new Error(`Expected SMI_cand-2 (ΔG‡=48.0) to rank #1, got ${report.aiTopSmiles} (ΔG‡=${report.deltaGDaggerKjMol})`);
+    }
+    results.push({
+      name: '回归测试 #50：P1–P2 Fukui-BE-xTB 闭环（分离物种 ALPB 筛选 + 仅 Top-3 执行 --path 能垒重排）',
+      ok: true,
+      detail: `engine=${report.engine} | --path calls=${pathCallCount}/5 | Top-1=${report.aiTopSmiles} (ΔG=${report.deltaGKjMol} kJ/mol, ΔG‡=${report.deltaGDaggerKjMol} kJ/mol)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #50：P1–P2 Fukui-BE-xTB 闭环（分离物种 ALPB 筛选 + 仅 Top-3 执行 --path 能垒重排）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

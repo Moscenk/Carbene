@@ -6,7 +6,18 @@ import {
   proposeCurvedArrowsLocal,
   tryAutoRepairMildHallucination,
 } from './propertyReactivityEngine';
-import { isTauriRuntime, parseMolfileV2000, predictReactionOffline, runXtbRefine } from './kernelBridge';
+import {
+  buildAlignedComplexXyz,
+  enumerateFukuiCandidates,
+  isTauriRuntime,
+  parseMolfileV2000,
+  predictReactionOffline,
+  runXtbReactionPath,
+  runXtbRefine,
+  type AlignedComplexXyz,
+  type FukuiReactionCandidate,
+  type XtbPathResult,
+} from './kernelBridge';
 import type { CanvasNode, ChemGraph } from './types';
 import type {
   SandboxNodeBlueprint,
@@ -302,7 +313,31 @@ export interface Stage2VerifyOptions {
     customPath?: string,
     xyzOverride?: string | null,
     solvent?: string | null
-  ) => Promise<{ total_energy_hartree: number | null }>;
+  ) => Promise<{
+    total_energy_hartree: number | null;
+    fukui_nucleophilic?: number[];
+    fukui_electrophilic?: number[];
+  }>;
+  enumerateFukuiFn?: (
+    reactants: ChemGraph[],
+    fukuiMinus: number[][],
+    fukuiPlus: number[][],
+    maxCandidates?: number
+  ) => Promise<FukuiReactionCandidate[]>;
+  buildAlignedComplexFn?: (
+    reactantSupergraph: ChemGraph,
+    productSupergraph: ChemGraph,
+    nuAtomId: number,
+    elAtomId: number
+  ) => Promise<AlignedComplexXyz>;
+  runXtbPathFn?: (
+    reactantXyz: string,
+    productXyz: string,
+    netCharge: number,
+    unpaired: number,
+    solvent?: string | null,
+    customPath?: string
+  ) => Promise<XtbPathResult>;
 }
 
 /**
@@ -408,22 +443,38 @@ export async function runStage2ReactionVerification(
   let aiTopSmiles: string | null = null;
   let aiConfidence: number | null = null;
   let aiVerdict: 'verified' | 'diverged' | 'unavailable' = 'unavailable';
+  let t5Ran = false;
+  let t5EchoFilteredCount = 0;
+  let t5RejectedHallucinations = 0;
   const aiCandidates: Stage2CandidateEval[] = [];
 
   const alpbSolvent = mapSandboxSolventToAlpb(conditions.solvent);
   const canUseXtb = opts.enableXtbThermo && ((tauri && opts.xtbAvailable) || Boolean(opts.runXtbFn));
 
-  // 预先计算反应物 GFN2-xTB 能量总和（若可用，后续多候选对比可直接复用，无需重复算反应物）
+  // 预先计算反应物 GFN2-xTB 能量总和与福井指数 f-/f+（分离物种逐个计算，供热力学 ΔE 与 Fukui-BE 枚举复用）
   let reactantXtbSum: number | null = null;
+  const reactantFukuiMinus: number[][] = [];
+  const reactantFukuiPlus: number[][] = [];
   if (canUseXtb && reactantNodes.length <= 4) {
     try {
-      reactantXtbSum = await computeSequentialXtbSumHartree(
-        reactantNodes.map((n) => n.graph),
-        opts.xtbCustomPath,
-        opts.reactantCoeffs,
-        alpbSolvent,
-        opts.runXtbFn
-      );
+      const runner = opts.runXtbFn ?? runXtbRefine;
+      let sum = 0;
+      let allValid = true;
+      for (let i = 0; i < reactantNodes.length; i++) {
+        const g = reactantNodes[i].graph;
+        const c = opts.reactantCoeffs?.[i] ?? 1;
+        const res = await runner(g, opts.xtbCustomPath, null, alpbSolvent ?? null);
+        reactantFukuiMinus.push(Array.isArray(res.fukui_nucleophilic) ? res.fukui_nucleophilic : []);
+        reactantFukuiPlus.push(Array.isArray(res.fukui_electrophilic) ? res.fukui_electrophilic : []);
+        if (typeof res.total_energy_hartree !== 'number') {
+          allValid = false;
+        } else {
+          sum += res.total_energy_hartree * c;
+        }
+      }
+      if (allValid && reactantNodes.length > 0) {
+        reactantXtbSum = sum;
+      }
     } catch (e) {
       details.push(`GFN2-xTB 反应物基准能量计算异常：${e instanceof Error ? e.message : String(e)}`);
     }
@@ -463,6 +514,7 @@ export async function runStage2ReactionVerification(
               opts.reactionModelDir,
               opts.pythonCustomPath
             );
+        t5Ran = true;
 
         const mainProduct = productBlueprints[0];
         const ruleProductSmiles = mainProduct
@@ -508,6 +560,7 @@ export async function runStage2ReactionVerification(
         for (let idx = 0; idx < pred.candidates.length; idx++) {
           const cand = pred.candidates[idx];
           if (reactantNormSet.has(norm(cand.smiles))) {
+            t5EchoFilteredCount += 1;
             details.push(`已过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：与原反应物完全一致（原样回显未反应底物），不作为新产物展示`);
             continue;
           }
@@ -520,6 +573,7 @@ export async function runStage2ReactionVerification(
 
           const candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
           if (candGraph && reactantSigSet.has(graphSig(candGraph))) {
+            t5EchoFilteredCount += 1;
             details.push(`已过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：分子图与原反应物一致（原样回显未反应底物），不作为新产物展示`);
             continue;
           }
@@ -633,6 +687,7 @@ export async function runStage2ReactionVerification(
           });
         }
 
+        t5RejectedHallucinations = rejectedHallucinations;
         const top = aiCandidates[0];
         if (top) {
           aiTopSmiles = top.smiles;
@@ -670,6 +725,137 @@ export async function runStage2ReactionVerification(
         ? 'ReactionT5v2 未开启或尚未下载本地权重（可在「AI 反应预测」中一键下载并开启）'
         : '当前为浏览器预览环境，ReactionT5v2 离线大模型仅在 Tauri 桌面端运行'
     );
+  }
+
+  // --- Stage 2C: 零 Python 纯 Rust chem-core Fukui-BE 枚举 + ALPB 分离物种热力学初筛 + Top-3 3.2Å 复合物 xTB --path 能垒排序 ---
+  let usedFukuiBeXtb = false;
+  let realPathBarrierKj: number | null = null;
+  const canEnumerateFukui =
+    !isPureInorganicMixture &&
+    canUseXtb &&
+    reactantXtbSum !== null &&
+    reactantNodes.length >= 2 &&
+    reactantNodes.length <= 3 &&
+    (Boolean(opts.enumerateFukuiFn) || tauri);
+
+  if (canEnumerateFukui && reactantXtbSum !== null && aiCandidates.length === 0) {
+    const baseReactantSum = reactantXtbSum;
+    try {
+      const enumFn = opts.enumerateFukuiFn ?? enumerateFukuiCandidates;
+      const complexFn = opts.buildAlignedComplexFn ?? buildAlignedComplexXyz;
+      const pathFn = opts.runXtbPathFn ?? runXtbReactionPath;
+      const rawCands = await enumFn(
+        reactantNodes.map((n) => n.graph),
+        reactantFukuiMinus,
+        reactantFukuiPlus,
+        6
+      );
+
+      if (rawCands.length > 0) {
+        const evaluated: Array<{
+          raw: FukuiReactionCandidate;
+          evalItem: Stage2CandidateEval;
+        }> = [];
+
+        // 1) 按分离物种能量之和计算每个守恒候选的 ALPB ΔE_rxn / ΔG_rxn
+        for (const cand of rawCands) {
+          const sumP = await computeSequentialXtbSumHartree(
+            cand.product_fragments,
+            opts.xtbCustomPath,
+            undefined,
+            alpbSolvent,
+            opts.runXtbFn
+          );
+          if (sumP === null) continue;
+          const deltaEKj = (sumP - baseReactantSum) * HARTREE_TO_KJ_MOL;
+          const gasProducts = cand.product_fragments.filter((fg) => {
+            const f = computeSummary(fg).formula;
+            return f === 'H2' || f === 'CO2' || f === 'CH4' || f === 'NH3';
+          }).length;
+          const entropyCorrection = -conditions.tempK * gasProducts * 0.1307;
+          const candDeltaG = Math.round((deltaEKj + entropyCorrection) * 10) / 10;
+          evaluated.push({
+            raw: cand,
+            evalItem: {
+              smiles: cand.product_smiles,
+              score: cand.fukui_score,
+              deltaGKjMol: candDeltaG,
+              deltaGSource: 'GFN2-xTB',
+              deltaGDaggerKjMol: null,
+              barrierSource: null,
+              reactionLabel: cand.label,
+            },
+          });
+        }
+
+        // 2) ALPB 热力学初筛排序，仅对 Top-3 候选执行 3.0–3.5 Å 对齐 + UFF 预松弛 + 18s 硬超时 xtb --path
+        evaluated.sort(
+          (a, b) =>
+            (a.evalItem.deltaGKjMol ?? 1e6) - (b.evalItem.deltaGKjMol ?? 1e6)
+        );
+        const MAX_PATH_CANDIDATES = 3;
+        const topForPath = evaluated.slice(0, MAX_PATH_CANDIDATES);
+
+        for (const item of topForPath) {
+          try {
+            const aligned = await complexFn(
+              item.raw.reactant_supergraph,
+              item.raw.product_supergraph,
+              item.raw.nu_atom_id,
+              item.raw.el_atom_id
+            );
+            const pathRes = await pathFn(
+              aligned.reactant_xyz,
+              aligned.product_xyz,
+              aligned.net_charge,
+              aligned.unpaired,
+              alpbSolvent,
+              opts.xtbCustomPath
+            );
+            if (typeof pathRes.barrier_kj_mol === 'number' && Number.isFinite(pathRes.barrier_kj_mol)) {
+              item.evalItem.deltaGDaggerKjMol = pathRes.barrier_kj_mol;
+              item.evalItem.barrierSource = 'GFN2-xTB --path';
+            }
+          } catch (pathErr) {
+            details.push(
+              `候选 ${item.evalItem.smiles} (--path 跳过): ${pathErr instanceof Error ? pathErr.message : String(pathErr)}`
+            );
+          }
+        }
+
+        // 3) 综合能垒 ΔG‡（优先）与热力学 ΔG 重排
+        evaluated.sort((a, b) => {
+          const ba = a.evalItem.deltaGDaggerKjMol;
+          const bb = b.evalItem.deltaGDaggerKjMol;
+          if (ba !== null && ba !== undefined && bb !== null && bb !== undefined) {
+            const diff = ba - bb;
+            if (Math.abs(diff) > 2.0) return diff;
+          } else if (ba !== null && ba !== undefined) {
+            return -1;
+          } else if (bb !== null && bb !== undefined) {
+            return 1;
+          }
+          return (a.evalItem.deltaGKjMol ?? 1e6) - (b.evalItem.deltaGKjMol ?? 1e6);
+        });
+
+        for (const item of evaluated) {
+          aiCandidates.push(item.evalItem);
+        }
+        if (aiCandidates.length > 0) {
+          usedFukuiBeXtb = true;
+          aiTopSmiles = aiCandidates[0].smiles;
+          aiConfidence = aiCandidates[0].score;
+          realPathBarrierKj = aiCandidates[0].deltaGDaggerKjMol ?? null;
+          details.push(
+            `Rust chem-core Fukui-BE 枚举了 ${rawCands.length} 个守恒候选，分离物种 GFN2-xTB${alpbSolvent ? ` (--alpb ${alpbSolvent})` : ''} 筛选后对 Top-${topForPath.length} 执行 3.2 Å 对齐复合物 --path 能垒评估；Top-1: ${aiTopSmiles} (ΔG = ${aiCandidates[0].deltaGKjMol ?? '?'} kJ/mol${realPathBarrierKj !== null ? `, ΔG‡ = ${realPathBarrierKj} kJ/mol` : ''})`
+          );
+        }
+      }
+    } catch (e) {
+      details.push(
+        `Fukui-BE-xTB 闭环枚举未完成：${e instanceof Error ? e.message : String(e)}`
+      );
+    }
   }
 
   // --- Stage 2B: GFN2-xTB 实算一阶段规则产物热力学 ΔG 筛选 ---
@@ -768,43 +954,64 @@ export async function runStage2ReactionVerification(
           : `热力学不利（ΔG ≈ +${deltaGKjMol} kJ/mol，${deltaGSource}），需外加驱动力或存在更有利副路径`;
 
   const engine: Stage2VerificationReport['engine'] =
-    aiVerdict !== 'unavailable' && usedXtb
-      ? 'hybrid'
-      : aiVerdict !== 'unavailable'
-        ? 'reactiont5'
-        : usedXtb
-          ? 'xtb_delta_g'
-          : 'local_thermo_est';
+    usedFukuiBeXtb
+      ? 'fukui_be_xtb'
+      : aiVerdict !== 'unavailable' && usedXtb
+        ? 'hybrid'
+        : aiVerdict !== 'unavailable'
+          ? 'reactiont5'
+          : usedXtb
+            ? 'xtb_delta_g'
+            : 'local_thermo_est';
 
   const status: Stage2VerificationReport['status'] =
     mode === 'fallback_predict'
       ? aiTopSmiles
         ? 'verified'
         : 'unavailable'
-      : aiVerdict === 'diverged' || (deltaGKjMol !== null && deltaGKjMol > 15)
+      : (aiVerdict === 'diverged' && Boolean(aiTopSmiles)) || (deltaGKjMol !== null && deltaGKjMol > 15)
         ? 'diverged'
         : 'verified';
 
   const summary =
     mode === 'fallback_predict'
-      ? aiTopSmiles
-        ? `ReactionT5 + ${deltaGSource} 接管预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
-        : aiVerdict === 'diverged'
-          ? 'ReactionT5v2 候选产物均违背原子守恒（已拦截 AI 幻觉），请检查同锅试剂相容性或改用分步反应条件'
-          : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 权重'
-      : aiVerdict === 'diverged'
+      ? usedFukuiBeXtb && aiTopSmiles
+        ? `Fukui-BE + GFN2-xTB 闭环预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}${realPathBarrierKj !== null ? `；ΔG‡ ≈ ${realPathBarrierKj} kJ/mol` : ''}）`
+        : aiTopSmiles
+          ? `ReactionT5 + ${deltaGSource} 接管预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
+          : t5RejectedHallucinations > 0
+            ? 'ReactionT5v2 已运行，但候选产物均违背原子守恒（已拦截 AI 幻觉），请检查同锅试剂相容性或改用分步反应条件'
+            : t5Ran && t5EchoFilteredCount > 0
+              ? 'ReactionT5v2 已运行，判定底物未发生反应（原样回显未反应底物，无有效新产物）'
+              : t5Ran
+                ? 'ReactionT5v2 已运行，未输出有效的新产物候选'
+                : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 或 GFN2-xTB'
+      : aiVerdict === 'diverged' && aiTopSmiles
         ? `二阶段交叉校验发现分歧：ReactionT5 建议 ${aiTopSmiles}；${thermoVerdictText}`
-        : aiVerdict === 'verified'
-          ? `二阶段校验通过（ReactionT5 一致 + ${thermoVerdictText}）`
-          : `二阶段热力学校验：${thermoVerdictText}`;
+        : aiVerdict === 'diverged' && t5RejectedHallucinations > 0
+          ? `二阶段校验：ReactionT5v2 候选违背原子守恒已安全拦截；${thermoVerdictText}`
+          : aiVerdict === 'verified'
+            ? `二阶段校验通过（ReactionT5 一致 + ${thermoVerdictText}）`
+            : usedFukuiBeXtb && realPathBarrierKj !== null
+              ? `二阶段 Fukui-BE-xTB 校验：${thermoVerdictText}；实算能垒 ΔG‡ ≈ ${realPathBarrierKj} kJ/mol`
+              : `二阶段热力学校验：${thermoVerdictText}`;
 
   const kinEval =
     deltaGKjMol !== null
       ? estimateKineticBarrierBep('sn2_nucleophilic', deltaGKjMol, conditions.tempK)
       : null;
+  const effectiveBarrierKj = realPathBarrierKj ?? kinEval?.deltaGDaggerKjMol ?? null;
+  const effectiveKineticVerdict =
+    realPathBarrierKj !== null
+      ? realPathBarrierKj <= 85
+        ? `室温可发生 (GFN2-xTB --path ΔG‡ = ${realPathBarrierKj} kJ/mol)`
+        : realPathBarrierKj <= 125
+          ? `需加热驱动 (GFN2-xTB --path ΔG‡ = ${realPathBarrierKj} kJ/mol)`
+          : `动力学受阻 (GFN2-xTB --path ΔG‡ = ${realPathBarrierKj} kJ/mol)`
+      : kinEval?.halfLifeLabel ?? null;
   const curvedArrowSuggestions = proposeCurvedArrowsLocal(reactantNodes, 3);
   const confidenceTier: Stage2VerificationReport['confidenceTier'] =
-    status === 'verified' && deltaGKjMol !== null && deltaGKjMol < -10 && kinEval?.kineticVerdict !== 'kinetically_blocked'
+    status === 'verified' && deltaGKjMol !== null && deltaGKjMol < -10 && (realPathBarrierKj !== null ? realPathBarrierKj <= 125 : kinEval?.kineticVerdict !== 'kinetically_blocked')
       ? 'high'
       : aiCandidates.length > 1 || status === 'diverged'
         ? 'competing'
@@ -815,8 +1022,8 @@ export async function runStage2ReactionVerification(
     status,
     confidenceTier,
     deltaGKjMol,
-    deltaGDaggerKjMol: kinEval?.deltaGDaggerKjMol ?? null,
-    kineticVerdict: kinEval?.halfLifeLabel ?? null,
+    deltaGDaggerKjMol: effectiveBarrierKj,
+    kineticVerdict: effectiveKineticVerdict,
     deltaGSource,
     aiTopSmiles,
     aiConfidence,

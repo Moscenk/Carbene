@@ -541,7 +541,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
         id: 'carb-e3',
         reactants: [
           { node_id: 'carb-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true },
-          { node_id: 'carb-butene-a', coeff: 1, equiv: 1.1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          { node_id: 'carb-butene-a', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         products: [
           { node_id: 'carb-prod-cis-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
@@ -557,7 +557,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
         id: 'carb-e4',
         reactants: [
           { node_id: 'carb-ch2-triplet', coeff: 1, equiv: 1, mass_g: 1.4, moles_mmol: 0, is_limiting: true },
-          { node_id: 'carb-butene-b', coeff: 1, equiv: 1.1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          { node_id: 'carb-butene-b', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         products: [
           { node_id: 'carb-diradical', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
@@ -1424,7 +1424,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                 {
                   node_id: nodeId,
                   coeff: 1,
-                  equiv: 1.1,
+                  equiv: 1,
                   mass_g: null,
                   moles_mmol: 0,
                   is_limiting: false,
@@ -1586,7 +1586,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           return {
             node_id: nid,
             coeff: eb.reactantCoeffs?.[rIdx] ?? 1,
-            equiv: isExcess ? 2 : (eb.reactantEquivs?.[rIdx] ?? (rIdx === 0 ? 1 : 1.1)),
+            equiv: isExcess ? 2 : (eb.reactantEquivs?.[rIdx] ?? 1),
             mass_g: rIdx === 0 && !isExcess ? 5.0 : null,
             moles_mmol: 0,
             is_limiting: rIdx === 0 && !isExcess,
@@ -2684,7 +2684,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             reactants: createdNodes.map((n, idx) => ({
               node_id: n.id,
               coeff: 1,
-              equiv: idx === 0 ? 1.0 : 1.1,
+              equiv: 1,
               mass_g: idx === 0 ? 1.0 : null,
               moles_mmol: 5,
               is_limiting: idx === 0,
@@ -3407,7 +3407,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           reactants: rxn.reactantIndices.map((ni, rIdx) => ({
             node_id: parsed.nodes[ni].id,
             coeff: 1,
-            equiv: rIdx === 0 ? 1 : 1.1,
+            equiv: 1,
             mass_g: rIdx === 0 ? 1.0 : null,
             moles_mmol: 0,
             is_limiting: rIdx === 0,

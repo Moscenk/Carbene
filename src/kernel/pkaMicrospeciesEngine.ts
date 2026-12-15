@@ -164,9 +164,16 @@ export function predictPkaAndMicrospecies(rawGraph: ChemGraph): PkaMicrospeciesR
           notes.push('邻位-OH 分子内氢键稳定(-1.15)');
         }
       }
+      // 对位/邻位甲氧基等烷氧基给电子共轭效应 (+M)：显著增强芳胺碱性（如对甲氧基苯胺 pKaH ≈ 5.3）
+      if (opts?.stericMode === 'aniline' && a.atomic_num === 8 && (a.implicit_h || 0) === 0 && (d === 3 || d === 5)) {
+        const oNbs = adj.get(a.id) ?? [];
+        if (oNbs.filter((e) => amap.get(e.to)?.atomic_num === 6).length === 2) {
+          const weight = 0.65;
+          delta += weight;
+          notes.push(`-OR 给电子共轭(+${weight.toFixed(2)})`);
+        }
+      }
     }
-
-    // 邻位双取代立体位阻效应 (2,6-二取代扭转共轭平面，如 2,6-二氯苯甲酸 / 2,6-二甲基苯胺)
     if (opts?.aromaticAnchorId !== undefined && opts.stericMode) {
       const ringNbs = (adj.get(opts.aromaticAnchorId) ?? [])
         .map((e) => e.to)
@@ -253,7 +260,22 @@ export function predictPkaAndMicrospecies(rawGraph: ChemGraph): PkaMicrospeciesR
           );
         });
         const isBenzoic = Boolean(arAnchor);
-        const basePka = isBenzoic ? 4.2 : 4.76;
+        const nonOxNbs = cNbs.filter(
+          (e) => e.to !== a.id && e.to !== carbonylO.to && amap.get(e.to)?.atomic_num !== 1
+        );
+        const isFormic = nonOxNbs.length === 0;
+        const isPhenylacetic =
+          !isBenzoic &&
+          nonOxNbs.length === 1 &&
+          (adj.get(nonOxNbs[0].to) ?? []).some((e) => {
+            if (e.to === cEdge.to) return false;
+            const nb = amap.get(e.to);
+            return (
+              nb?.atomic_num === 6 &&
+              (adj.get(nb.id) ?? []).some((x) => x.order >= 1.5 && amap.get(x.to)?.atomic_num === 6)
+            );
+          });
+        const basePka = isFormic ? 3.75 : isBenzoic ? 4.2 : isPhenylacetic ? 4.31 : 4.76;
         const { delta, notes } = computeElectronicShift(
           a.id,
           new Set([a.id, cEdge.to, carbonylO.to]),

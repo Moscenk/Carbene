@@ -4,6 +4,7 @@ import {
   Atom,
   BookOpen,
   Camera,
+  CircleDot,
   Cpu,
   ChevronDown,
   Command,
@@ -11,6 +12,7 @@ import {
   Download,
   Eraser,
   Eye,
+  Flame,
   FlaskConical,
   FolderOpen,
   GitBranch,
@@ -403,33 +405,51 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={toggle3DDrawer}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+          style={
             show3DDrawer
-              ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+              ? {
+                  backgroundColor: 'var(--cb-toggle-on-bg)',
+                  borderColor: 'var(--cb-toggle-on-border)',
+                  color: 'var(--cb-toggle-on-fg)',
+                }
+              : undefined
+          }
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium border transition-colors ${
+            show3DDrawer
+              ? ''
               : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
           }`}
           title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化）"
         >
-          <Layers className="w-3.5 h-3.5" />
-          检查器
+          <Layers className="w-3.5 h-3.5 shrink-0" />
+          <span>检查器</span>
         </button>
 
         <button
           type="button"
           onClick={() => setShowRetroModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors"
           title="确定性逆合成战略断键规划器 (⇒)"
         >
-          <GitBranch className="w-3.5 h-3.5 text-violet-400" />
-          逆合成
+          <GitBranch className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span>逆合成</span>
         </button>
 
         <button
           type="button"
           onClick={toggleCopilotDrawer}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+          style={
             showCopilotDrawer
-              ? 'bg-violet-500/20 text-violet-300 border-violet-500/40'
+              ? {
+                  backgroundColor: 'var(--cb-toggle-on-bg)',
+                  borderColor: 'var(--cb-toggle-on-border)',
+                  color: 'var(--cb-toggle-on-fg)',
+                }
+              : undefined
+          }
+          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium border transition-colors ${
+            showCopilotDrawer
+              ? ''
               : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
           }`}
           title={
@@ -438,8 +458,8 @@ export const TopToolbar: React.FC = () => {
               : '切换 AI 副驾驶与查库面板'
           }
         >
-          <Sparkles className="w-3.5 h-3.5" />
-          AI/查库
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+          <span>AI/查库</span>
           {isAiModelActive && (
             <span
               className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
@@ -451,11 +471,11 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowExportModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors"
           title="导出图片、LaTeX/CDXML 与计算引擎中心"
         >
-          <Download className="w-3.5 h-3.5 text-sky-400" />
-          导出
+          <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span>导出</span>
         </button>
 
         <div className="w-px h-5 bg-slate-800 mx-0.5" />
@@ -465,29 +485,53 @@ export const TopToolbar: React.FC = () => {
           <button
             type="button"
             onClick={() => setOpenMenu((m) => (m === 'view' ? null : 'view'))}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+            style={
               openMenu === 'view' || showLonePairs || heatmapMode !== 'none' || showFormulaAnnotations
-                ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                ? {
+                    backgroundColor: 'var(--cb-toggle-on-bg)',
+                    borderColor: 'var(--cb-toggle-on-border)',
+                    color: 'var(--cb-toggle-on-fg)',
+                  }
+                : undefined
+            }
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium border transition-colors ${
+              openMenu === 'view' || showLonePairs || heatmapMode !== 'none' || showFormulaAnnotations
+                ? ''
                 : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
             }`}
             title="画布叠层与标注选项（孤对电子 / 热图 / 一键标注）"
           >
-            <Eye className="w-3.5 h-3.5" />
-            {isEn ? 'View' : '视图'}
-            <ChevronDown className="w-3 h-3 opacity-75" />
+            <Eye className="w-3.5 h-3.5 shrink-0" />
+            <span>{isEn ? 'View' : '视图'}</span>
+            <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
           </button>
 
           {openMenu === 'view' && (
-            <div className="absolute right-0 top-full mt-1.5 w-56 z-50 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 space-y-1 text-xs">
+            <div className="absolute right-0 top-full mt-1.5 w-60 z-50 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 space-y-0.5 text-xs font-sans">
+              <div className="px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
+                {isEn ? 'Canvas Overlays' : '画布叠层与标注'}
+              </div>
               <button
                 type="button"
                 onClick={toggleLonePairs}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left transition-colors"
               >
-                <span>孤对电子显示</span>
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <CircleDot className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate font-normal">孤对电子显示</span>
+                </span>
                 <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
-                    showLonePairs ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-400'
+                  style={
+                    showLonePairs
+                      ? {
+                          backgroundColor: 'var(--cb-toggle-on-bg)',
+                          borderColor: 'var(--cb-toggle-on-border)',
+                          color: 'var(--cb-toggle-on-fg)',
+                        }
+                      : undefined
+                  }
+                  className={`px-2 py-0.5 rounded text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-medium border shrink-0 ${
+                    showLonePairs ? '' : 'bg-slate-800/70 text-slate-400 border-slate-700/70'
                   }`}
                 >
                   {showLonePairs ? '开' : '关'}
@@ -497,12 +541,24 @@ export const TopToolbar: React.FC = () => {
               <button
                 type="button"
                 onClick={cycleHeatmap}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left transition-colors"
               >
-                <span>电子热图模式</span>
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Flame className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate font-normal">电子热图模式</span>
+                </span>
                 <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] ${
-                    heatmapMode !== 'none' ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-800 text-slate-400'
+                  style={
+                    heatmapMode !== 'none'
+                      ? {
+                          backgroundColor: 'var(--cb-toggle-on-bg)',
+                          borderColor: 'var(--cb-toggle-on-border)',
+                          color: 'var(--cb-toggle-on-fg)',
+                        }
+                      : undefined
+                  }
+                  className={`px-2 py-0.5 rounded text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-medium border shrink-0 ${
+                    heatmapMode !== 'none' ? '' : 'bg-slate-800/70 text-slate-400 border-slate-700/70'
                   }`}
                 >
                   {HEATMAP_LABEL[heatmapMode].replace('热图: ', '')}
@@ -512,15 +568,24 @@ export const TopToolbar: React.FC = () => {
               <button
                 type="button"
                 onClick={toggleFormulaAnnotations}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left transition-colors"
               >
-                <span className="inline-flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-sky-400" />
-                  一键标注分子式/MW
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Tag className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate font-normal">一键标注分子式/MW</span>
                 </span>
                 <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
-                    showFormulaAnnotations ? 'bg-sky-500/20 text-sky-300' : 'bg-slate-800 text-slate-400'
+                  style={
+                    showFormulaAnnotations
+                      ? {
+                          backgroundColor: 'var(--cb-toggle-on-bg)',
+                          borderColor: 'var(--cb-toggle-on-border)',
+                          color: 'var(--cb-toggle-on-fg)',
+                        }
+                      : undefined
+                  }
+                  className={`px-2 py-0.5 rounded text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-medium border shrink-0 ${
+                    showFormulaAnnotations ? '' : 'bg-slate-800/70 text-slate-400 border-slate-700/70'
                   }`}
                 >
                   {showFormulaAnnotations ? '开' : '关'}
@@ -535,21 +600,30 @@ export const TopToolbar: React.FC = () => {
           <button
             type="button"
             onClick={() => setOpenMenu((m) => (m === 'tools' ? null : 'tools'))}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border ${
+            style={
               openMenu === 'tools' || showBatchDrawer
-                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                ? {
+                    backgroundColor: 'var(--cb-toggle-on-bg)',
+                    borderColor: 'var(--cb-toggle-on-border)',
+                    color: 'var(--cb-toggle-on-fg)',
+                  }
+                : undefined
+            }
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium border transition-colors ${
+              openMenu === 'tools' || showBatchDrawer
+                ? ''
                 : 'bg-slate-800/60 text-slate-300 border-slate-700 hover:bg-slate-800'
             }`}
             title="化学工具箱（元素周期表 / 物质百科 / OCSR 识图 / 批量筛选 / 主题）"
           >
-            <Wrench className="w-3.5 h-3.5" />
-            {isEn ? 'Tools' : '工具箱'}
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span>{isEn ? 'Tools' : '工具箱'}</span>
             {batchCount > 0 && (
-              <span className="px-1 rounded bg-emerald-500/30 text-emerald-200 text-[10px] font-mono">
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-sans font-medium">
                 {batchCount}
               </span>
             )}
-            <ChevronDown className="w-3 h-3 opacity-75" />
+            <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
           </button>
 
           {openMenu === 'tools' && (

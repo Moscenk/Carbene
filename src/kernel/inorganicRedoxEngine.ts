@@ -1,5 +1,5 @@
-import { analyzeGraphLocal, computeSummary } from './localKernel';
-import type { CanvasNode, ChemGraph } from './types';
+import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
+import type { AtomNode, BondEdge, CanvasNode, ChemGraph } from './types';
 import type { SandboxDeductionResult } from './universalReactionSandbox';
 
 export interface HalfReactionSpec {
@@ -16,9 +16,6 @@ export interface HalfReactionSpec {
   redLabel: string;
   redFormula: string;
   redCoeffInHalf: number;
-  /** 用于匹配氧化态与还原态的关键字及分子式 */
-  oxPatterns: string[];
-  redPatterns: string[];
   /** 实验现象 / 颜色提示 */
   phenomenon: string;
   /** 生成氧化态 / 还原态节点图 */
@@ -140,8 +137,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '锰离子 Mn²⁺',
     redFormula: 'Mn2+',
     redCoeffInHalf: 1,
-    oxPatterns: ['mno4-', 'kmno4', '高锰酸', 'permanganate'],
-    redPatterns: ['mn2+', 'mnso4', 'mncl2', '二价锰'],
     phenomenon: '紫红色 MnO₄⁻ 溶液褪为近无色/极浅粉 Mn²⁺',
     buildOxGraph: () => permanganateGraph('redox-mno4'),
     buildRedGraph: () => singleAtomIon('redox-mn2', 25, 2, 0),
@@ -156,8 +151,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '铬离子 Cr³⁺',
     redFormula: 'Cr3+',
     redCoeffInHalf: 2,
-    oxPatterns: ['cr2o7', 'k2cr2o7', '重铬酸', 'dichromate'],
-    redPatterns: ['cr3+', 'crcl3', '三价铬'],
     phenomenon: '橙红色 Cr₂O₇²⁻ 转为亮绿色 Cr³⁺ 溶液',
     buildOxGraph: () =>
       makeSpeciesGraph(
@@ -192,8 +185,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '氯离子 Cl⁻',
     redFormula: 'Cl-',
     redCoeffInHalf: 2,
-    oxPatterns: ['cl2', '氯气', 'chlorine'],
-    redPatterns: ['cl-', 'nacl', 'kcl', '氯离子', '氯化钠'],
     phenomenon: '黄绿色 Cl₂ 被还原为无色 Cl⁻',
     buildOxGraph: () => diatomicHalogen('redox-cl2', 17),
     buildRedGraph: () => singleAtomIon('redox-cl-', 17, -1, 4),
@@ -208,8 +199,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '溴离子 Br⁻',
     redFormula: 'Br-',
     redCoeffInHalf: 2,
-    oxPatterns: ['br2', '液溴', '溴水', 'bromine'],
-    redPatterns: ['br-', 'nabr', 'kbr', '溴离子', '溴化钠'],
     phenomenon: '红棕色 Br₂ 褪色或由 Br⁻ 氧化析出橙红溴水',
     buildOxGraph: () => diatomicHalogen('redox-br2', 35),
     buildRedGraph: () => singleAtomIon('redox-br-', 35, -1, 4),
@@ -224,8 +213,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '单质银 Ag',
     redFormula: 'Ag',
     redCoeffInHalf: 1,
-    oxPatterns: ['ag+', 'agno3', '硝酸银', '银离子'],
-    redPatterns: ['银单质', '单质银', 'silver(0)'],
     phenomenon: '溶液析出银白色金属银或银镜附着',
     buildOxGraph: () => singleAtomIon('redox-ag+', 47, 1, 0),
     buildRedGraph: () => singleAtomIon('redox-ag', 47, 0, 0),
@@ -240,8 +227,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '二价铁离子 Fe²⁺',
     redFormula: 'Fe2+',
     redCoeffInHalf: 1,
-    oxPatterns: ['fe3+', 'fecl3', 'fe2(so4)3', '三氯化铁', '铁离子'],
-    redPatterns: ['fe2+', 'feso4', 'fecl2', '亚铁'],
     phenomenon: '棕黄色 Fe³⁺ 与浅绿色 Fe²⁺ 之间电子转移',
     buildOxGraph: () => singleAtomIon('redox-fe3', 26, 3, 0),
     buildRedGraph: () => singleAtomIon('redox-fe2', 26, 2, 0),
@@ -256,8 +241,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '碘离子 I⁻',
     redFormula: 'I-',
     redCoeffInHalf: 2,
-    oxPatterns: ['i2', '碘单质', 'iodine'],
-    redPatterns: ['i-', 'ki', 'nai', '碘化钾', '碘化钠', '碘离子'],
     phenomenon: '无色 I⁻ 被氧化生成棕黄色 I₂（遇淀粉变蓝）',
     buildOxGraph: () => diatomicHalogen('redox-i2', 53),
     buildRedGraph: () => singleAtomIon('redox-i-', 53, -1, 4),
@@ -272,8 +255,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '单质铜 Cu',
     redFormula: 'Cu',
     redCoeffInHalf: 1,
-    oxPatterns: ['cu2+', 'cuso4', 'cucl2', '硫酸铜', '氯化铜', '铜离子'],
-    redPatterns: ['铜单质', '金属铜', '单质铜', '铜片'],
     phenomenon: '天蓝色 Cu²⁺ 溶液与紫红色单质铜之间的置换',
     buildOxGraph: () => singleAtomIon('redox-cu2', 29, 2, 0),
     buildRedGraph: () => singleAtomIon('redox-cu', 29, 0, 0),
@@ -288,8 +269,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '硫代硫酸根 S₂O₃²⁻',
     redFormula: 'S2O3^2-',
     redCoeffInHalf: 2,
-    oxPatterns: ['s4o6', '连四硫酸'],
-    redPatterns: ['s2o3', 'na2s2o3', '硫代硫酸钠', '海波'],
     phenomenon: '碘量法滴定标志反应：S₂O₃²⁻ 将 I₂ 还原并使棕色迅速褪去',
     buildOxGraph: () => singleAtomIon('redox-s4o6', 16, -2, 2),
     buildRedGraph: () =>
@@ -318,8 +297,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '氢气 H₂↑',
     redFormula: 'H2',
     redCoeffInHalf: 1,
-    oxPatterns: ['h+', 'hcl', 'h2so4', '盐酸', '硫酸', '稀酸', '质子'],
-    redPatterns: ['h2', '氢气'],
     phenomenon: '产生无色气泡并释放可燃氢气 H₂↑',
     buildOxGraph: () => singleAtomIon('redox-h+', 1, 1, 0),
     buildRedGraph: () =>
@@ -342,8 +319,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '单质铅 Pb',
     redFormula: 'Pb',
     redCoeffInHalf: 1,
-    oxPatterns: ['pb2+', 'pb(no3)2', '铅离子'],
-    redPatterns: ['金属铅', '单质铅'],
     phenomenon: '金属铅表面氧化还原置换',
     buildOxGraph: () => singleAtomIon('redox-pb2', 82, 2, 0),
     buildRedGraph: () => singleAtomIon('redox-pb', 82, 0, 0),
@@ -358,8 +333,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '单质镍 Ni',
     redFormula: 'Ni',
     redCoeffInHalf: 1,
-    oxPatterns: ['ni2+', 'niso4', 'nicl2', '镍离子'],
-    redPatterns: ['金属镍', '单质镍'],
     phenomenon: '翠绿色 Ni²⁺ 溶液参与置换反应',
     buildOxGraph: () => singleAtomIon('redox-ni2', 28, 2, 0),
     buildRedGraph: () => singleAtomIon('redox-ni', 28, 0, 0),
@@ -374,8 +347,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '单质铁 Fe',
     redFormula: 'Fe',
     redCoeffInHalf: 1,
-    oxPatterns: ['fe2+', 'feso4', '亚铁离子'],
-    redPatterns: ['铁粉', '铁片', '单质铁', '金属铁'],
     phenomenon: '单质铁溶解生成浅绿色 Fe²⁺ 溶液',
     buildOxGraph: () => singleAtomIon('redox-fe2-ox', 26, 2, 0),
     buildRedGraph: () => singleAtomIon('redox-fe0', 26, 0, 0),
@@ -390,8 +361,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '单质锌 Zn',
     redFormula: 'Zn',
     redCoeffInHalf: 1,
-    oxPatterns: ['zn2+', 'znso4', 'zncl2', '硫酸锌', '氯化锌', '锌离子'],
-    redPatterns: ['锌粒', '锌片', '锌粉', '单质锌', '金属锌'],
     phenomenon: '活泼金属锌溶解生成无色 Zn²⁺，强还原驱动置换',
     buildOxGraph: () => singleAtomIon('redox-zn2', 30, 2, 0),
     buildRedGraph: () => singleAtomIon('redox-zn0', 30, 0, 0),
@@ -406,8 +375,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '单质铝 Al',
     redFormula: 'Al',
     redCoeffInHalf: 1,
-    oxPatterns: ['al3+', 'alcl3', '铝离子'],
-    redPatterns: ['铝箔', '铝粉', '单质铝', '金属铝'],
     phenomenon: '金属铝发生三电子强还原转移',
     buildOxGraph: () => singleAtomIon('redox-al3', 13, 3, 0),
     buildRedGraph: () => singleAtomIon('redox-al0', 13, 0, 0),
@@ -422,8 +389,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '单质镁 Mg',
     redFormula: 'Mg',
     redCoeffInHalf: 1,
-    oxPatterns: ['mg2+', 'mgcl2', 'mgso4', '镁离子'],
-    redPatterns: ['镁条', '镁带', '镁粉', '单质镁', '金属镁'],
     phenomenon: '强还原性镁条剧烈反应放出热量',
     buildOxGraph: () => singleAtomIon('redox-mg2', 12, 2, 0),
     buildRedGraph: () => singleAtomIon('redox-mg0', 12, 0, 0),
@@ -438,8 +403,6 @@ export const STANDARD_HALF_REACTIONS: HalfReactionSpec[] = [
     redLabel: '氯离子 Cl⁻',
     redFormula: 'Cl-',
     redCoeffInHalf: 1,
-    oxPatterns: ['clo-', 'naclo', '次氯酸'],
-    redPatterns: [],
     phenomenon: '次氯酸根强氧化剂漂白与氧化反应',
     buildOxGraph: () => perchlorateOrHypoGraph('redox-clo', 1),
     buildRedGraph: () => singleAtomIon('redox-cl-hypo', 17, -1, 4),
@@ -461,20 +424,46 @@ function lcm(a: number, b: number): number {
   return Math.round((a * b) / gcd(a, b));
 }
 
+function countGraphSignature(graph: ChemGraph): {
+  counts: Map<number, number>;
+  netCharge: number;
+  signature: string;
+} {
+  const counts = new Map<number, number>();
+  let netCharge = 0;
+  for (const a of graph.atoms) {
+    counts.set(a.atomic_num, (counts.get(a.atomic_num) ?? 0) + 1);
+    if (a.implicit_h > 0) {
+      counts.set(1, (counts.get(1) ?? 0) + a.implicit_h);
+    }
+    netCharge += a.formal_charge;
+  }
+  const parts = Array.from(counts.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([z, n]) => `${z}:${n}`);
+  return { counts, netCharge, signature: `${parts.join('|')}@q=${netCharge}` };
+}
+
 function matchHalfSpecies(node: CanvasNode): {
   spec: HalfReactionSpec;
   role: 'ox' | 'red';
 } | null {
-  const sum = computeSummary(node.graph);
-  const formulaLower = sum.formula.toLowerCase();
-  const titleLower = node.title.toLowerCase();
-  const combined = `${titleLower} ${formulaLower} ${node.notes.toLowerCase()}`;
+  const g = node.graph;
+  if (!g.atoms || g.atoms.length === 0) return null;
 
-  // 1. 精确单原子 / 双原子图特征优先（避免 Zn 与 Zn²⁺、Cu 与 Cu²⁺、Cl₂ 与 Cl⁻ 混淆）
-  if (node.graph.atoms.length === 1) {
-    const a = node.graph.atoms[0];
+  const { counts, netCharge, signature } = countGraphSignature(g);
+
+  // 严格拒绝含碳有机物（防止马来酸酐 C4H2O3 等含氢有机分子被误判为 H2 或无机离子）
+  if ((counts.get(6) ?? 0) > 0) {
+    return null;
+  }
+
+  const byId = (id: string) => STANDARD_HALF_REACTIONS.find((s) => s.id === id)!;
+
+  // 1. 精确单原子离子 / 单质金属
+  if (g.atoms.length === 1 && (counts.get(1) ?? 0) === 0) {
+    const a = g.atoms[0];
     const zToHalfId: Record<number, string> = {
-      1: 'h_plus_h2',
       12: 'mg2_mg',
       13: 'al3_al',
       17: 'cl2_cl',
@@ -489,81 +478,82 @@ function matchHalfSpecies(node: CanvasNode): {
       53: 'i2_i',
       82: 'pb2_pb',
     };
-    // Fe³⁺ / Fe²⁺ 特判
     if (a.atomic_num === 26 && a.formal_charge === 3) {
-      const spec = STANDARD_HALF_REACTIONS.find((s) => s.id === 'fe3_fe2')!;
-      return { spec, role: 'ox' };
+      return { spec: byId('fe3_fe2'), role: 'ox' };
     }
     if (a.atomic_num === 26 && a.formal_charge === 2) {
-      // Fe²⁺ 默认同时匹配；具体配对时按电势高低选择角色
-      const spec = STANDARD_HALF_REACTIONS.find((s) => s.id === 'fe2_fe')!;
-      return { spec, role: 'ox' };
+      return { spec: byId('fe2_fe'), role: 'ox' };
     }
     if (a.atomic_num === 17 && a.formal_charge === -1) {
-      return { spec: STANDARD_HALF_REACTIONS.find((s) => s.id === 'cl2_cl')!, role: 'red' };
+      return { spec: byId('cl2_cl'), role: 'red' };
     }
     if (a.atomic_num === 35 && a.formal_charge === -1) {
-      return { spec: STANDARD_HALF_REACTIONS.find((s) => s.id === 'br2_br')!, role: 'red' };
+      return { spec: byId('br2_br'), role: 'red' };
     }
     if (a.atomic_num === 53 && a.formal_charge === -1) {
-      return { spec: STANDARD_HALF_REACTIONS.find((s) => s.id === 'i2_i')!, role: 'red' };
+      return { spec: byId('i2_i'), role: 'red' };
     }
     const hid = zToHalfId[a.atomic_num];
     if (hid) {
-      const spec = STANDARD_HALF_REACTIONS.find((s) => s.id === hid)!;
+      const spec = byId(hid);
       if (a.formal_charge > 0) return { spec, role: 'ox' };
-      if (a.formal_charge === 0 && a.atomic_num !== 1) return { spec, role: 'red' };
+      if (a.formal_charge === 0) return { spec, role: 'red' };
     }
   }
 
-  // 2. 双原子卤素 / H2 / HCl
-  if (node.graph.atoms.length === 2) {
-    const zs = node.graph.atoms.map((a) => a.atomic_num);
-    if (zs[0] === 17 && zs[1] === 17) {
-      return { spec: STANDARD_HALF_REACTIONS.find((s) => s.id === 'cl2_cl')!, role: 'ox' };
+  // 2. 质子 H+ 与单原子 H
+  if (g.atoms.length === 1 && g.atoms[0].atomic_num === 1) {
+    const h = g.atoms[0];
+    if (h.formal_charge === 1 && h.implicit_h === 0) {
+      return { spec: byId('h_plus_h2'), role: 'ox' };
     }
-    if (zs[0] === 35 && zs[1] === 35) {
-      return { spec: STANDARD_HALF_REACTIONS.find((s) => s.id === 'br2_br')!, role: 'ox' };
-    }
-    if (zs[0] === 53 && zs[1] === 53) {
-      return { spec: STANDARD_HALF_REACTIONS.find((s) => s.id === 'i2_i')!, role: 'ox' };
-    }
-    if (zs.includes(1) && (zs.includes(17) || zs.includes(35))) {
-      return { spec: STANDARD_HALF_REACTIONS.find((s) => s.id === 'h_plus_h2')!, role: 'ox' };
+    if (h.formal_charge === 0 && h.implicit_h === 1) {
+      return { spec: byId('h_plus_h2'), role: 'red' };
     }
   }
 
-  // 3. 关键字 / 分子式模式匹配
-  for (const spec of STANDARD_HALF_REACTIONS) {
-    if (spec.oxPatterns.some((pat) => combined.includes(pat))) {
-      return { spec, role: 'ox' };
-    }
-    if (spec.redPatterns.some((pat) => combined.includes(pat))) {
-      return { spec, role: 'red' };
-    }
-  }
-
-  // 单元素英文名边界匹配（如 "Cu", "Zn", "Fe", "Ag"）
-  const bareMetalMap: Array<[RegExp, string]> = [
-    [/\bzn\b|^锌$/i, 'zn2_zn'],
-    [/\bcu\b|^铜$/i, 'cu2_cu'],
-    [/\bfe\b|^铁$/i, 'fe2_fe'],
-    [/\bag\b|^银$/i, 'ag_plus_ag'],
-    [/\bmg\b|^镁$/i, 'mg2_mg'],
-    [/\bal\b|^铝$/i, 'al3_al'],
-    [/\bni\b|^镍$/i, 'ni2_ni'],
-    [/\bpb\b|^铅$/i, 'pb2_pb'],
+  // 3. 精确元素计数 + 净电荷图签名匹配（零文本/分子式子串匹配）
+  const exactGraphSignatures: Array<[string, string, 'ox' | 'red']> = [
+    ['1:2@q=0', 'h_plus_h2', 'red'],       // H2
+    ['1:1|17:1@q=0', 'h_plus_h2', 'ox'],   // HCl
+    ['1:1|35:1@q=0', 'h_plus_h2', 'ox'],   // HBr
+    ['1:2|8:4|16:1@q=0', 'h_plus_h2', 'ox'], // H2SO4
+    ['17:2@q=0', 'cl2_cl', 'ox'],          // Cl2
+    ['35:2@q=0', 'br2_br', 'ox'],          // Br2
+    ['53:2@q=0', 'i2_i', 'ox'],            // I2
+    ['8:4|25:1@q=-1', 'mno4_mn2', 'ox'],   // MnO4-
+    ['8:4|19:1|25:1@q=0', 'mno4_mn2', 'ox'], // KMnO4
+    ['8:7|24:2@q=-2', 'cr2o7_cr3', 'ox'],  // Cr2O7^2-
+    ['8:7|19:2|24:2@q=0', 'cr2o7_cr3', 'ox'], // K2Cr2O7
+    ['8:7|11:2|24:2@q=0', 'cr2o7_cr3', 'ox'], // Na2Cr2O7
+    ['8:1|17:1@q=-1', 'clo_cl', 'ox'],     // ClO-
+    ['8:1|11:1|17:1@q=0', 'clo_cl', 'ox'], // NaClO
+    ['8:6|16:4@q=-2', 's4o6_s2o3', 'ox'],  // S4O6^2-
+    ['8:3|16:2@q=-2', 's4o6_s2o3', 'red'], // S2O3^2-
+    ['8:3|11:2|16:2@q=0', 's4o6_s2o3', 'red'], // Na2S2O3
+    ['17:3|26:1@q=0', 'fe3_fe2', 'ox'],    // FeCl3
+    ['8:4|16:1|26:1@q=0', 'fe2_fe', 'ox'], // FeSO4
+    ['17:2|26:1@q=0', 'fe2_fe', 'ox'],     // FeCl2
+    ['8:4|16:1|29:1@q=0', 'cu2_cu', 'ox'], // CuSO4
+    ['17:2|29:1@q=0', 'cu2_cu', 'ox'],     // CuCl2
+    ['7:1|8:3|47:1@q=0', 'ag_plus_ag', 'ox'], // AgNO3
+    ['8:4|16:1|30:1@q=0', 'zn2_zn', 'ox'], // ZnSO4
+    ['17:2|30:1@q=0', 'zn2_zn', 'ox'],     // ZnCl2
+    ['11:1|17:1@q=0', 'cl2_cl', 'red'],    // NaCl
+    ['17:1|19:1@q=0', 'cl2_cl', 'red'],    // KCl
+    ['11:1|35:1@q=0', 'br2_br', 'red'],    // NaBr
+    ['19:1|35:1@q=0', 'br2_br', 'red'],    // KBr
+    ['19:1|53:1@q=0', 'i2_i', 'red'],      // KI
+    ['11:1|53:1@q=0', 'i2_i', 'red'],      // NaI
   ];
-  for (const [re, hid] of bareMetalMap) {
-    if (re.test(titleLower) || re.test(formulaLower)) {
-      const spec = STANDARD_HALF_REACTIONS.find((s) => s.id === hid)!;
-      if (/[23]\+|²⁺|³⁺|\+/.test(node.title)) {
-        return { spec, role: 'ox' };
-      }
-      return { spec, role: 'red' };
+
+  for (const [sig, hid, role] of exactGraphSignatures) {
+    if (signature === sig) {
+      return { spec: byId(hid), role };
     }
   }
 
+  void netCharge;
   return null;
 }
 
@@ -679,13 +669,205 @@ export function evaluateRedoxPair(
     };
   }
 
+function splitGraphComponents(g: ChemGraph): ChemGraph[] {
+  const adj = new Map<number, number[]>();
+  for (const a of g.atoms) adj.set(a.id, []);
+  for (const b of g.bonds) {
+    adj.get(b.from)?.push(b.to);
+    adj.get(b.to)?.push(b.from);
+  }
+  const visited = new Set<number>();
+  const comps: ChemGraph[] = [];
+  for (const a of g.atoms) {
+    if (visited.has(a.id)) continue;
+    const ids = new Set<number>();
+    const q = [a.id];
+    visited.add(a.id);
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      ids.add(cur);
+      for (const nb of adj.get(cur) ?? []) {
+        if (!visited.has(nb)) {
+          visited.add(nb);
+          q.push(nb);
+        }
+      }
+    }
+    comps.push({
+      ...cloneGraph(g),
+      atoms: g.atoms.filter((x) => ids.has(x.id)).map((x) => ({ ...x })),
+      bonds: g.bonds.filter((b) => ids.has(b.from) && ids.has(b.to)).map((b) => ({ ...b })),
+    });
+  }
+  return comps;
+}
+
+function netGraphCharge(g: ChemGraph): number {
+  return g.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
+}
+
+/** 从氧化剂侧反应物提取旁观阴离子（支持离子盐如 CuSO4/AgNO3/FeCl3 与共价强酸如 HCl/HBr/H2SO4/HNO3） */
+function extractSpectatorAnion(g: ChemGraph): { graph: ChemGraph; charge: number } | null {
+  for (const c of splitGraphComponents(g)) {
+    const q = netGraphCharge(c);
+    if (q < 0) return { graph: c, charge: q };
+  }
+  const f = computeSummary(g).formula;
+  if (f === 'ClH' || f === 'HCl') {
+    return { graph: makeSpeciesGraph('spec-cl', [{ id: 1, z: 17, x: 260, y: 190, formal_charge: -1, lone_pairs: 4 }], []), charge: -1 };
+  }
+  if (f === 'BrH' || f === 'HBr') {
+    return { graph: makeSpeciesGraph('spec-br', [{ id: 1, z: 35, x: 260, y: 190, formal_charge: -1, lone_pairs: 4 }], []), charge: -1 };
+  }
+  if (f === 'IH' || f === 'HI') {
+    return { graph: makeSpeciesGraph('spec-i', [{ id: 1, z: 53, x: 260, y: 190, formal_charge: -1, lone_pairs: 4 }], []), charge: -1 };
+  }
+  if (f === 'H2O4S' || f === 'H2SO4') {
+    return {
+      graph: makeSpeciesGraph(
+        'spec-so4',
+        [
+          { id: 1, z: 16, x: 260, y: 190, formal_charge: 0 },
+          { id: 2, z: 8, x: 260, y: 140, formal_charge: 0, lone_pairs: 2 },
+          { id: 3, z: 8, x: 260, y: 240, formal_charge: 0, lone_pairs: 2 },
+          { id: 4, z: 8, x: 210, y: 190, formal_charge: -1, lone_pairs: 3 },
+          { id: 5, z: 8, x: 310, y: 190, formal_charge: -1, lone_pairs: 3 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 1, to: 3, order: 2 },
+          { id: 3, from: 1, to: 4, order: 1 },
+          { id: 4, from: 1, to: 5, order: 1 },
+        ]
+      ),
+      charge: -2,
+    };
+  }
+  if (f === 'HNO3' || f === 'HO3N') {
+    return {
+      graph: makeSpeciesGraph(
+        'spec-no3',
+        [
+          { id: 1, z: 7, x: 260, y: 190, formal_charge: 1 },
+          { id: 2, z: 8, x: 260, y: 140, formal_charge: 0, lone_pairs: 2 },
+          { id: 3, z: 8, x: 215, y: 215, formal_charge: -1, lone_pairs: 3 },
+          { id: 4, z: 8, x: 305, y: 215, formal_charge: -1, lone_pairs: 3 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 1, to: 3, order: 1 },
+          { id: 3, from: 1, to: 4, order: 1 },
+        ]
+      ),
+      charge: -1,
+    };
+  }
+  return null;
+}
+
+/** 从还原剂侧反应物提取碱金属/碱土金属旁观阳离子（如 Na+/K+/Li+） */
+function extractSpectatorCation(g: ChemGraph): { graph: ChemGraph; charge: number } | null {
+  const SPEC_CAT_Z = new Set([3, 11, 12, 19, 20]);
+  for (const c of splitGraphComponents(g)) {
+    const q = netGraphCharge(c);
+    if (q > 0 && c.atoms.length === 1 && SPEC_CAT_Z.has(c.atoms[0].atomic_num)) {
+      return { graph: c, charge: q };
+    }
+  }
+  return null;
+}
+
+function pairIonsToNeutralSalt(ionA: ChemGraph, ionB: ChemGraph, idSuffix: string): ChemGraph | null {
+  const qA = netGraphCharge(ionA);
+  const qB = netGraphCharge(ionB);
+  if (qA === 0 || qB === 0 || qA * qB > 0) return null;
+  const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
+  const d = gcd(Math.abs(qA), Math.abs(qB));
+  const nA = Math.abs(qB) / d;
+  const nB = Math.abs(qA) / d;
+  const frags: ChemGraph[] = [];
+  for (let i = 0; i < nA; i++) frags.push(cloneGraph(ionA));
+  for (let i = 0; i < nB; i++) frags.push(cloneGraph(ionB));
+
+  const atoms: AtomNode[] = [];
+  const bonds: BondEdge[] = [];
+  let nextAtomId = 1;
+  let nextBondId = 1;
+  frags.forEach((f, fIdx) => {
+    const idMap = new Map<number, number>();
+    const minX = f.atoms.reduce((m, a) => Math.min(m, a.pos_2d[0]), Infinity);
+    const minY = f.atoms.reduce((m, a) => Math.min(m, a.pos_2d[1]), Infinity);
+    const offsetX = fIdx * 80 - (Number.isFinite(minX) ? minX : 0) + 180;
+    const offsetY = 190 - (Number.isFinite(minY) ? minY : 0);
+    for (const a of f.atoms) {
+      const nid = nextAtomId++;
+      idMap.set(a.id, nid);
+      atoms.push({ ...a, id: nid, pos_2d: [a.pos_2d[0] + offsetX, a.pos_2d[1] + offsetY], pos_3d: null });
+    }
+    for (const b of f.bonds) {
+      bonds.push({
+        ...b,
+        id: nextBondId++,
+        from: idMap.get(b.from) ?? b.from,
+        to: idMap.get(b.to) ?? b.to,
+      });
+    }
+  });
+  const raw: ChemGraph = {
+    id: `redox-salt-${idSuffix}-${Date.now()}`,
+    revision: 1,
+    atoms,
+    bonds,
+    overlays: {
+      partial_charges: [],
+      charge_source: 'GasteigerL1',
+      fukui_nucleophilic: null,
+      fukui_electrophilic: null,
+      hbd_atoms: [],
+      hba_atoms: [],
+      diagnostics: [],
+    },
+  };
+  return analyzeGraphLocal(raw, false).graph;
+}
+
   // 按输入节点顺序整理 reactantRefs 与系数，保证计量条精准匹配
   const reactantRefs =
     redSide.idx === 0
       ? [`existing:${nodeA.id}`, `existing:${nodeB.id}`]
       : [`existing:${nodeB.id}`, `existing:${nodeA.id}`];
-  const reactantCoeffs =
-    redSide.idx === 0 ? [aReactCoeff, cReactCoeff] : [aReactCoeff, cReactCoeff];
+
+  // 通用旁观离子配对：若氧化产物带正电且氧化剂侧含旁观阴离子（如 HCl/CuSO4/AgNO3），自动拼装电中性盐产物
+  let oxProdGraph = anode.buildOxGraph();
+  let oxProdTitle = anode.oxLabel;
+  let redProdGraph = cathode.buildRedGraph();
+  let redProdTitle = cathode.redLabel;
+  let pairedWithSpectator = false;
+
+  if (netGraphCharge(oxProdGraph) > 0) {
+    const specAnion = extractSpectatorAnion(oxSide.node.graph);
+    if (specAnion) {
+      const salt = pairIonsToNeutralSalt(oxProdGraph, specAnion.graph, `${anode.id}-salt`);
+      if (salt) {
+        oxProdGraph = salt;
+        oxProdTitle = `${computeSummary(salt).formula}（氧化产物盐）`;
+        pairedWithSpectator = true;
+      }
+    }
+  }
+  if (netGraphCharge(redProdGraph) < 0) {
+    const specCation = extractSpectatorCation(redSide.node.graph);
+    if (specCation) {
+      const salt = pairIonsToNeutralSalt(specCation.graph, redProdGraph, `${cathode.id}-salt`);
+      if (salt) {
+        redProdGraph = salt;
+        redProdTitle = `${computeSummary(salt).formula}（还原产物盐）`;
+        pairedWithSpectator = true;
+      }
+    }
+  }
+
+  const reactantCoeffs = [aReactCoeff, cReactCoeff];
 
   const deduction: SandboxDeductionResult = {
     matched: true,
@@ -694,26 +876,31 @@ export function evaluateRedoxPair(
     newNodes: [
       {
         tempKey: 'redox_ox_prod',
-        title: anode.oxLabel,
+        title: oxProdTitle,
         spinLabel: `氧化产物 · E°=${anode.e0Volt.toFixed(2)}V`,
         notes: `${anode.redFormula} 失去 ${nTransferred}e⁻ 被氧化；${balancedEquation}`,
-        graph: anode.buildOxGraph(),
+        graph: oxProdGraph,
       },
       {
         tempKey: 'redox_red_prod',
-        title: cathode.redLabel,
+        title: redProdTitle,
         spinLabel: `还原产物 · E°=${cathode.e0Volt.toFixed(2)}V`,
         notes: `${cathode.oxFormula} 得到 ${nTransferred}e⁻ 被还原；${cathode.phenomenon}`,
-        graph: cathode.buildRedGraph(),
+        graph: redProdGraph,
       },
     ],
     newEdges: [
       {
         reactantRefs,
         productRefs: ['new:redox_ox_prod', 'new:redox_red_prod'],
-        reactantCoeffs,
-        reactantEquivs: reactantCoeffs.map((c) => Number((c / reactantCoeffs[0]).toFixed(2))),
-        productCoeffs: [aProdCoeff, cProdCoeff],
+        // 若已拼装旁观盐，交由全局有理数配平器自动计算最简整式化学计量比
+        ...(pairedWithSpectator
+          ? {}
+          : {
+              reactantCoeffs,
+              reactantEquivs: reactantCoeffs.map((c) => Number((c / reactantCoeffs[0]).toFixed(2))),
+              productCoeffs: [aProdCoeff, cProdCoeff],
+            }),
         reagentsText: `ΔE° = +${deltaE0Volt.toFixed(2)} V · ΔG° = ${deltaG0KjMol.toFixed(1)} kJ/mol`,
         stepLabel: `半反应法配平 (${nTransferred}e⁻)`,
         yieldPercent: deltaE0Volt > 0.4 ? 95 : 85,
