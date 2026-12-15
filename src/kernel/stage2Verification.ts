@@ -165,8 +165,11 @@ export function estimateReactionDeltaGLocal(
 }
 
 const ATOM_SYMBOL_MAP: Record<number, string> = {
-  1: 'H', 3: 'Li', 6: 'C', 7: 'N', 8: 'O', 9: 'F', 11: 'Na',
-  15: 'P', 16: 'S', 17: 'Cl', 19: 'K', 35: 'Br', 47: 'Ag', 53: 'I',
+  1: 'H', 3: 'Li', 4: 'Be', 5: 'B', 6: 'C', 7: 'N', 8: 'O', 9: 'F',
+  11: 'Na', 12: 'Mg', 13: 'Al', 14: 'Si', 15: 'P', 16: 'S', 17: 'Cl',
+  19: 'K', 20: 'Ca', 22: 'Ti', 24: 'Cr', 25: 'Mn', 26: 'Fe', 27: 'Co',
+  28: 'Ni', 29: 'Cu', 30: 'Zn', 33: 'As', 34: 'Se', 35: 'Br', 46: 'Pd',
+  47: 'Ag', 50: 'Sn', 53: 'I', 56: 'Ba', 78: 'Pt', 79: 'Au', 80: 'Hg', 82: 'Pb',
 };
 
 function countElements(graphs: ChemGraph[], coeffs?: number[]): Map<number, number> {
@@ -228,10 +231,16 @@ export function checkCandidateExcessAtoms(
     } else if (assumeAllExcess && z !== 1 && pVal > rVal) {
       const rC = rCounts.get(6) ?? 0;
       const pC = pCounts.get(6) ?? 0;
-      // 若碳骨架未发生多聚增长(pC <= rC)却凭空多出杂原子(如 DBU 9C 2N -> 9C 3N)，或重原子超 2 倍，判为 AI 幻觉
-      if (pVal > rVal * 2 || (z !== 6 && pC <= rC)) {
+      const carbonBearingReactants = reactantGraphs.filter((g) => g.atoms.some((a) => a.atomic_num === 6)).length;
+      // 若碳骨架未发生多聚增长(pC <= rC)却凭空多出杂原子(如 DBU 9C 2N -> 9C 3N)、重原子超 2 倍、
+      // 或仅单一含碳底物却非整倍增碳（如 C6 邻苯醌凭空长出 C7/C8），均判为 AI 幻觉
+      if (
+        pVal > rVal * 2 ||
+        (z !== 6 && pC <= rC) ||
+        (carbonBearingReactants === 1 && rC > 0 && pC > rC && pC < rC * 2)
+      ) {
         const sym = ATOM_SYMBOL_MAP[z] ?? `Z${z}`;
-        excesses.push(`${sym}: 反应物${rVal}/产物${pVal}（骨架未增长却多出杂原子）`);
+        excesses.push(`${sym}: 反应物${rVal}/产物${pVal}（骨架未增长或非整倍增碳，疑为 AI 幻觉）`);
       }
     }
   }
@@ -505,18 +514,18 @@ export async function runStage2ReactionVerification(
       const validMask = smilesList.map((s) => Boolean(s));
       const primaryIdx = pickPrimarySubstrateIndex(reactantNodes, validMask);
       if (primaryIdx >= 0) {
-        const substrateSmi = smilesList[primaryIdx];
+        const orderedReactants = [
+          smilesList[primaryIdx],
+          ...smilesList.filter((s, idx) => Boolean(s) && idx !== primaryIdx),
+        ];
+        const reactantsSmi = orderedReactants.join('.');
         const condSolventSmi = solventToReagentSmiles(conditions.solvent);
-        const reagentParts = smilesList.filter((s, idx) => Boolean(s) && idx !== primaryIdx);
-        if (condSolventSmi && !reagentParts.includes(condSolventSmi)) {
-          reagentParts.push(condSolventSmi);
-        }
-        const reagentSmi = reagentParts.join('.');
+        const reagentSmi = condSolventSmi || '';
 
         const pred = opts.predictFn
-          ? await opts.predictFn(substrateSmi, reagentSmi, 3)
+          ? await opts.predictFn(reactantsSmi, reagentSmi, 3)
           : await predictReactionOffline(
-              substrateSmi,
+              reactantsSmi,
               reagentSmi,
               3,
               opts.reactionModelDir,
@@ -536,9 +545,24 @@ export async function runStage2ReactionVerification(
         // 「过量」（stoich_mode='excess'）只是让该反应物「有剩余」的标注：
         // 它不改变配平系数（否则会破坏原子守恒），也不改变 ΔG 的量。
         const excessFlags = reactantNodes.map((n) => n.stoich_mode === 'excess');
+        const unitReactantCoeffs = reactantNodes.map(() => 1);
+        const unitProductCoeffs = opts.productCoeffs ?? productBlueprints.map(() => 1);
+        const isStage1UnitBalanced =
+          mode === 'verify' &&
+          productBlueprints.length > 0 &&
+          checkReactionAtomBalance(
+            reactantGraphs,
+            productBlueprints.map((b) => b.graph),
+            unitReactantCoeffs,
+            unitProductCoeffs
+          ).balanced;
         const effectiveCoeffs =
           opts.reactantCoeffs ??
-          (allNodesHaveRatio ? reactantNodes.map((n) => n.stoich_ratio as number) : undefined);
+          (allNodesHaveRatio
+            ? reactantNodes.map((n) => n.stoich_ratio as number)
+            : isStage1UnitBalanced
+              ? unitReactantCoeffs
+              : undefined);
         const assumeAllExcess = !effectiveCoeffs;
         if (assumeAllExcess) {
           details.push('全部按「足量（按一阶段给出的配平系数恰好反应完）」模式校验，且禁止对未配平候选产物直接相减估算 ΔG。');
@@ -580,7 +604,14 @@ export async function runStage2ReactionVerification(
           let candAtomMismatch: string | undefined;
 
           const candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
-          if (candGraph && reactantSigSet.has(graphSig(candGraph))) {
+          if (!candGraph) {
+            rejectedHallucinations += 1;
+            details.push(
+              `已过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：SMILES 语法非法（如环未闭合或价态异常），无法解析为有效分子图`
+            );
+            continue;
+          }
+          if (reactantSigSet.has(graphSig(candGraph))) {
             t5EchoFilteredCount += 1;
             details.push(`已过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：分子图与原反应物一致（原样回显未反应底物），不作为新产物展示`);
             continue;
@@ -696,7 +727,8 @@ export async function runStage2ReactionVerification(
         }
 
         t5RejectedHallucinations = rejectedHallucinations;
-        const top = aiCandidates[0];
+        const topValid = aiCandidates.find((c) => !c.atomMismatchWarning);
+        const top = mode === 'verify' ? topValid : (topValid ?? aiCandidates[0]);
         if (top) {
           aiTopSmiles = top.smiles;
           aiConfidence = top.score;
@@ -717,10 +749,16 @@ export async function runStage2ReactionVerification(
               `ReactionT5v2 给出不同候选主产物：${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，${dgText}），建议结合条件比对竞争路径`
             );
           }
-        } else if (rejectedHallucinations > 0) {
-          aiVerdict = 'diverged';
+        } else if (mode === 'verify' && aiCandidates.length > 0) {
+          aiVerdict = 'unavailable';
+          aiTopSmiles = null;
           details.push(
-            `ReactionT5v2 返回的 ${rejectedHallucinations} 个候选产物均违背原子守恒（含超额原子），已全部安全拦截。`
+            'ReactionT5v2 候选均未通过原子守恒配平（仅作参考碎片），已以一阶段规则与热力学校验结果为准'
+          );
+        } else if (rejectedHallucinations > 0) {
+          aiVerdict = mode === 'fallback_predict' ? 'diverged' : 'unavailable';
+          details.push(
+            `ReactionT5v2 返回的 ${rejectedHallucinations} 个候选产物均违背原子守恒或 SMILES 语法非法，已全部安全拦截。`
           );
         }
       }

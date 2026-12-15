@@ -133,6 +133,7 @@ export const InfiniteCanvas: React.FC = () => {
   const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
+  const writeStage1ProductToCanvas = useWorkspaceStore((s) => s.writeStage1ProductToCanvas);
   const playEdge3DTrajectory = useWorkspaceStore((s) => s.playEdge3DTrajectory);
   const computeEdgeThermodynamics = useWorkspaceStore((s) => s.computeEdgeThermodynamics);
   const edgeThermoById = useWorkspaceStore((s) => s.edgeThermoById);
@@ -1868,6 +1869,58 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           )}
 
+          {lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0 && (
+            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[11px]">
+              <div className="text-[11px] font-semibold text-sky-300">一阶段推演产物</div>
+              <div className="space-y-1">
+                {lastSandboxReport.stage1Products.map((prod, idx) => {
+                  const writtenExists =
+                    Boolean(prod.writtenNodeId) && doc.nodes.some((n) => n.id === prod.writtenNodeId);
+                  return (
+                    <div
+                      key={`${prod.title}-${idx}`}
+                      className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[10px]"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (writtenExists && prod.writtenNodeId) {
+                              selectNode(prod.writtenNodeId);
+                            }
+                          }}
+                          className={`text-left font-medium truncate block w-full ${
+                            writtenExists
+                              ? 'text-slate-100 hover:text-sky-300 cursor-pointer'
+                              : 'text-slate-200 cursor-default'
+                          }`}
+                          title={prod.notes}
+                        >
+                          {prod.title}
+                        </button>
+                        <div className="text-slate-400 font-mono flex items-center gap-1.5">
+                          <span>{prod.formula}</span>
+                          {writtenExists && (
+                            <span className="px-1 py-0.2 rounded bg-emerald-500/15 text-emerald-300">
+                              已写入
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void writeStage1ProductToCanvas(idx)}
+                        className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300"
+                      >
+                        {writtenExists ? '再次写入' : '写入'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* 二阶段校验结果条（ReactionT5 + GFN2-xTB ΔG / L1 估算） */}
           {(lastSandboxReport.isStage2Running || lastSandboxReport.stage2Report) && (
             <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[11px]">
@@ -1945,7 +1998,7 @@ export const InfiniteCanvas: React.FC = () => {
                                   : 'shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300'
                               }
                             >
-                              {cand.atomMismatchWarning ? '仅作碎片落盘' : '落盘'}
+                              {cand.atomMismatchWarning ? '仅作碎片写入' : '写入'}
                             </button>
                           </div>
                         ))}
@@ -1965,7 +2018,7 @@ export const InfiniteCanvas: React.FC = () => {
                           }
                           className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[10px]"
                         >
-                          落盘 AI 候选产物
+                          写入 AI 候选产物
                         </button>
                       )}
                     <button

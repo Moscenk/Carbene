@@ -941,18 +941,26 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       }
     }
 
-    // 4b. Complex hydride ions ([AlH4-], [BH4-])
+    // 4b. Complex hydride ions ([AlH4-], [BH4-]) & neutral Al-H / B-H hydride donors (e.g. DIBAL-H, BH3)
     if (a.atomic_num === 13 && a.formal_charge === -1) {
       isStrongHydride = true;
       isHydrideDonor = true;
       isIonicSalt = true;
       reductantE0V = Math.min(reductantE0V ?? 99, -2.25);
       pkaConjAcid = Math.max(pkaConjAcid ?? -99, 35.0);
+    } else if (a.atomic_num === 13 && a.formal_charge === 0 && hasHydrogenOn(a.id)) {
+      isStrongHydride = true;
+      isHydrideDonor = true;
+      reductantE0V = Math.min(reductantE0V ?? 99, -1.85);
+      pkaConjAcid = Math.max(pkaConjAcid ?? -99, 32.0);
     }
     if (a.atomic_num === 5 && a.formal_charge === -1) {
       isHydrideDonor = true;
       isIonicSalt = true;
       reductantE0V = Math.min(reductantE0V ?? 99, -1.24);
+    } else if (a.atomic_num === 5 && a.formal_charge === 0 && hasHydrogenOn(a.id)) {
+      isHydrideDonor = true;
+      reductantE0V = Math.min(reductantE0V ?? 99, -1.2);
     }
 
     // 4c. Oxo-anions & high-valent transition metal oxidants

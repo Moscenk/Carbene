@@ -37,6 +37,7 @@ import {
   evaluate18eRule,
   getRuntimeInfo,
   isReactionModelReady,
+  parseMolfileV2000,
   runCurvedArrows,
 } from '../src/kernel/kernelBridge';
 import { ensureChemCoreWasm, getChemCoreWasmVersion } from '../src/kernel/chemCoreWasm';
@@ -3436,6 +3437,154 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #54：黄金拓扑陷阱（DDQ/对苯醌非反芳香性 + DDQ+SOCl2 零假阳性）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #55：非法 SMILES 拦截 + 邻苯醌+Br2 幻觉拦截 + REACTANT/REAGENT 槽位 + 1,4-萘醌+DIBAL-H 一阶段还原 + Al 元素符号
+  try {
+    const oclSmilesToGraph = async (smi: string, id: string) => {
+      try {
+        const mol = Molecule.fromSmiles(smi);
+        const molfile = mol.toMolfile();
+        const [, graph] = await parseMolfileV2000(molfile, id);
+        if (!graph || graph.atoms.length === 0) return null;
+        return analyzeGraphLocal(graph, true).graph;
+      } catch {
+        return null;
+      }
+    };
+    const oclGraphToSmiles = async (g: ReturnType<typeof cloneGraph>) => {
+      // Build OCL Molecule via V2000 or simple formula lookup for test fixtures
+      const f = computeSummary(g).formula;
+      if (f === 'C6H4O2') return 'O=C1C=CC=CC1=O';
+      if (f === 'Br2') return 'BrBr';
+      if (f === 'C6H4Br2O2') return 'O=C1C(=O)C=CC(Br)C1Br';
+      if (f === 'C10H6O2') return 'O=C1C=CC(=O)c2ccccc12';
+      if (f === 'C8H19Al') return 'CC(C)C[AlH]CC(C)C';
+      return f;
+    };
+
+    const oBenzoquinoneGraph = await oclSmilesToGraph('O=C1C=CC=CC1=O', 'reg55-obq');
+    const br2Graph = await oclSmilesToGraph('BrBr', 'reg55-br2');
+    const dibromoProdGraph = await oclSmilesToGraph('O=C1C(=O)C=CC(Br)C1Br', 'reg55-dibromo');
+    const naphthoquinoneGraph = await oclSmilesToGraph('O=C1C=CC(=O)c2ccccc12', 'reg55-nq');
+    const dibalGraph = await oclSmilesToGraph('CC(C)C[AlH]CC(C)C', 'reg55-dibal');
+    if (!oBenzoquinoneGraph || !br2Graph || !dibromoProdGraph || !naphthoquinoneGraph || !dibalGraph) {
+      throw new Error('Failed to parse test fixture SMILES via OpenChemLib');
+    }
+
+    const obqNode = { id: 'reg55-obq', title: '邻苯醌', x: 0, y: 0, notes: '', graph: oBenzoquinoneGraph };
+    const br2Node = { id: 'reg55-br2', title: '液溴', x: 100, y: 0, notes: '', graph: br2Graph };
+
+    // 55a: 非法 SMILES (#3 OC1C2=CC=CC=C2C(O)C1=CC=CC=C1) 在 fallback_predict 下必须被直接过滤，绝不进入 aiCandidates
+    let capturedPromptReactant = '';
+    let capturedPromptReagent = '';
+    const invalidSmiReport = await runStage2ReactionVerification(
+      [obqNode, br2Node],
+      [],
+      { equiv: 1, solvent: 'dcm', tempK: 298, enableStage2Verify: true },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        enableXtbThermo: false,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        reactionModelReady: true,
+        xtbAvailable: false,
+        graphToSmilesFn: oclGraphToSmiles,
+        smilesToGraphFn: oclSmilesToGraph,
+        predictFn: async (reactantSmi, reagentSmi) => {
+          capturedPromptReactant = reactantSmi;
+          capturedPromptReagent = reagentSmi;
+          return {
+            elapsedMs: 12,
+            candidates: [
+              { smiles: 'OC1C2=CC=CC=C2C(O)C1=CC=CC=C1', score: 0.866 },
+            ],
+          };
+        },
+      }
+    );
+    if ((invalidSmiReport.aiCandidates?.length ?? 0) !== 0) {
+      throw new Error(`Invalid SMILES candidate was not filtered: ${JSON.stringify(invalidSmiReport.aiCandidates)}`);
+    }
+    if (capturedPromptReactant !== 'O=C1C=CC=CC1=O.BrBr' || capturedPromptReagent !== 'ClCCl') {
+      throw new Error(
+        `Unexpected ReactionT5 prompt slots: reactant=${capturedPromptReactant}, reagent=${capturedPromptReagent}`
+      );
+    }
+
+    // 55b: verify 模式下 邻苯醌 + Br2 的 C8H6O3/C7H4O3/C7H3BrO3 幻觉必须被拦截，不得触发 diverged
+    const obqBr2Verify = await runStage2ReactionVerification(
+      [obqNode, br2Node],
+      [{ tempKey: 'p1', title: '二溴环己二烯二酮', notes: '', graph: dibromoProdGraph }],
+      { equiv: 1, solvent: 'dcm', tempK: 298, enableStage2Verify: true },
+      {
+        mode: 'verify',
+        enableReactionT5: true,
+        enableXtbThermo: true,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        reactionModelReady: true,
+        xtbAvailable: true,
+        runXtbFn: async (graph) => {
+          const f = computeSummary(graph).formula;
+          if (f === 'C6H4O2') return { total_energy_hartree: -20.0, fukui_nucleophilic: [], fukui_electrophilic: [] };
+          if (f === 'Br2') return { total_energy_hartree: -5.0, fukui_nucleophilic: [], fukui_electrophilic: [] };
+          return { total_energy_hartree: -25.015, fukui_nucleophilic: [], fukui_electrophilic: [] };
+        },
+        graphToSmilesFn: oclGraphToSmiles,
+        smilesToGraphFn: oclSmilesToGraph,
+        predictFn: async () => ({
+          elapsedMs: 15,
+          candidates: [
+            { smiles: 'O=C1C(=O)OC2=C1CC=CC2', score: 0.973 },
+            { smiles: 'O=C1C(=O)OC2=C1C=CC2', score: 0.915 },
+            { smiles: 'O=C1C(=O)OC2=C1C=CC2Br', score: 0.879 },
+          ],
+        }),
+      }
+    );
+    if ((obqBr2Verify.aiCandidates?.length ?? 0) !== 0) {
+      throw new Error(`Excess-atom hallucinations leaked in verify_rule: ${JSON.stringify(obqBr2Verify.aiCandidates)}`);
+    }
+    if (obqBr2Verify.status === 'diverged') {
+      throw new Error(`Hallucinated verify_rule candidates must not mark status=diverged: ${obqBr2Verify.summary}`);
+    }
+    if (obqBr2Verify.summary.includes('O=C1C(=O)OC2=C1CC=CC2')) {
+      throw new Error(`Summary must not recommend hallucinated SMILES: ${obqBr2Verify.summary}`);
+    }
+
+    // 55c: 1,4-萘醌 + DIBAL-H 命中一阶段 1,2-氢负离子加成还原，生成守恒烷氧铝中间体 C18H25O2Al；且 Al 不再显示 Z13
+    const nqNode = { id: 'reg55-nq', title: '1,4-萘醌', x: 0, y: 0, notes: '', graph: naphthoquinoneGraph };
+    const dibalNode = { id: 'reg55-dibal', title: '二异丁基氢化铝', x: 100, y: 0, notes: '', graph: dibalGraph };
+    const dibalRes = deduceUniverseSandboxReaction([nqNode, dibalNode], {
+      equiv: 1,
+      solvent: 'neat',
+      tempK: 298,
+    });
+    if (!dibalRes.matched || dibalRes.newNodes.length === 0) {
+      throw new Error(`Expected Stage 1 to match 1,4-naphthoquinone + DIBAL-H, got: ${dibalRes.title}`);
+    }
+    const dibalFormula = computeSummary(dibalRes.newNodes[0].graph).formula;
+    if (dibalFormula !== 'C18H25AlO2' && dibalFormula !== 'C18H25O2Al') {
+      throw new Error(`Expected exact 1:1 conserved formula C18H25AlO2, got ${dibalFormula}`);
+    }
+    const alBalance = checkReactionAtomBalance([naphthoquinoneGraph, dibalGraph], [naphthoquinoneGraph]);
+    if (alBalance.diffText.includes('Z13') || !alBalance.diffText.includes('Al:')) {
+      throw new Error(`Expected Al symbol instead of Z13 in atom balance diff: ${alBalance.diffText}`);
+    }
+
+    results.push({
+      name: '回归测试 #55：ReactionT5 提示词槽位 + 非法 SMILES/超额幻觉拦截 + 萘醌 DIBAL-H 一阶段还原 + Al 符号',
+      ok: true,
+      detail: `prompt=${capturedPromptReactant}|${capturedPromptReagent} | invalidFiltered=0 | obqStatus=${obqBr2Verify.status} | dibal=${dibalFormula}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #55：ReactionT5 提示词槽位 + 非法 SMILES/超额幻觉拦截 + 萘醌 DIBAL-H 一阶段还原 + Al 符号',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

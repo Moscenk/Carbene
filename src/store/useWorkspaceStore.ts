@@ -864,9 +864,20 @@ export interface WorkspaceState {
     recommendedSolvent?: SolventRecommendation;
     conditionsUsed?: SandboxReactionConditions;
     competingPathways?: CompetingPathwayNote[];
+    stage1Products?: Array<{
+      title: string;
+      formula: string;
+      notes: string;
+      graph: ChemGraph;
+      writtenNodeId?: string;
+    }>;
+    stage1ReactantIds?: string[];
+    stage1ReagentsText?: string;
+    stage1StepLabel?: string;
     stage2Report?: Stage2VerificationReport;
     isStage2Running?: boolean;
   } | null;
+  writeStage1ProductToCanvas: (productIndex: number) => Promise<void>;
   clearLastSandboxReport: () => void;
   deduceSandboxReactionOnCanvas: (
     nodeIds: string[],
@@ -1516,6 +1527,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           recommendedSolvent: res.recommendedSolvent,
           conditionsUsed: res.conditionsUsed ?? mergedCond,
           competingPathways: res.competingPathways,
+          stage1Products: res.suggestedNodes?.map((bp) => ({
+            title: bp.title,
+            formula: computeSummary(bp.graph).formula,
+            notes: bp.notes,
+            graph: cloneGraph(bp.graph),
+          })),
+          stage1ReactantIds: selectedNodes.map((n) => n.id),
+          stage1ReagentsText: res.title,
+          stage1StepLabel: res.title,
           isStage2Running: canFallbackStage2,
         },
       });
@@ -1656,6 +1676,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         recommendedSolvent: res.recommendedSolvent,
         conditionsUsed: res.conditionsUsed ?? mergedCond,
         competingPathways: res.competingPathways,
+        stage1Products: res.newNodes.map((bp, idx) => ({
+          title: bp.title,
+          formula: computeSummary(bp.graph).formula,
+          notes: bp.notes,
+          graph: cloneGraph(bp.graph),
+          writtenNodeId: createdNodes[idx]?.id,
+        })),
+        stage1ReactantIds: selectedNodes.map((n) => n.id),
+        stage1ReagentsText: res.newEdges[0]?.reagentsText ?? res.title,
+        stage1StepLabel: res.newEdges[0]?.stepLabel ?? res.title,
         isStage2Running: shouldRunStage2,
       },
       statusMessage: res.safetyWarning
@@ -3134,6 +3164,101 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         statusMessage: `预测 SMILES 解析失败：${e instanceof Error ? e.message : String(e)}`,
       });
     }
+  },
+
+  writeStage1ProductToCanvas: async (productIndex) => {
+    const { doc, activeNodeId, lastSandboxReport } = get();
+    const item = lastSandboxReport?.stage1Products?.[productIndex];
+    if (!item) return;
+
+    const stamp = Date.now();
+    const prodNodeId = `sb-s1-${stamp}-${productIndex}`;
+    const productGraph = cloneGraph(item.graph);
+    productGraph.id = prodNodeId;
+    try {
+      const cleaned = await clean2DGraphWorker(productGraph);
+      productGraph.atoms.forEach((a) => {
+        if (cleaned[a.id]) {
+          a.pos_2d = cleaned[a.id];
+          a.pos_3d = null;
+        }
+      });
+    } catch {
+      // 保留原有 2D 坐标
+    }
+
+    const validReactantIds = (lastSandboxReport?.stage1ReactantIds ?? []).filter((id) =>
+      doc.nodes.some((n) => n.id === id)
+    );
+    const fallbackSrc = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+    const reactantIds = validReactantIds.length > 0 ? validReactantIds : fallbackSrc ? [fallbackSrc.id] : [];
+
+    const prodNode: CanvasNode = {
+      id: prodNodeId,
+      title: item.title,
+      x: (fallbackSrc?.x ?? 60) + 430,
+      y: (fallbackSrc?.y ?? 100) + 20,
+      graph: productGraph,
+      notes: item.notes,
+    };
+
+    const nextEdges: ReactionEdge[] =
+      reactantIds.length > 0
+        ? [
+            ...doc.edges,
+            {
+              id: `edge-s1-${stamp}-${productIndex}`,
+              reactants: reactantIds.map((nid, idx) => ({
+                node_id: nid,
+                coeff: 1,
+                equiv: 1,
+                mass_g: idx === 0 ? 5.0 : null,
+                moles_mmol: 0,
+                is_limiting: idx === 0,
+              })),
+              products: [
+                {
+                  node_id: prodNodeId,
+                  coeff: 1,
+                  equiv: 1,
+                  mass_g: null,
+                  moles_mmol: 0,
+                  is_limiting: false,
+                },
+              ],
+              yield_percent: 85,
+              reagents_text: lastSandboxReport?.stage1ReagentsText || lastSandboxReport?.title || '一阶段推演',
+              step_label: lastSandboxReport?.stage1StepLabel || lastSandboxReport?.title || '一阶段推演',
+              arrow_kind: 'forward',
+              mechanism_arrows: [],
+            },
+          ]
+        : doc.edges;
+
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      nodes: [...doc.nodes, prodNode],
+      edges: nextEdges,
+    };
+    nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      activeNodeId: prodNodeId,
+      editingNodeId: null,
+      lastSandboxReport: s.lastSandboxReport?.stage1Products
+        ? {
+            ...s.lastSandboxReport,
+            stage1Products: s.lastSandboxReport.stage1Products.map((p, idx) =>
+              idx === productIndex ? { ...p, writtenNodeId: prodNodeId } : p
+            ),
+          }
+        : s.lastSandboxReport,
+      statusMessage: `已写入一阶段产物「${item.title}」`,
+    }));
+    void get().refreshActive3D();
   },
   setThemePreset: (themeId) => {
     const preset = THEME_PRESETS.find((t) => t.id === themeId);

@@ -646,6 +646,8 @@ export interface SandboxDeductionResult {
   conditionsUsed?: SandboxReactionConditions;
   competingPathways?: CompetingPathwayNote[];
   stage2Report?: Stage2VerificationReport;
+  /** 一阶段识别出反应类型但未自动写入画布时，供诊断浮卡提供手动「写入」按钮的参考产物 */
+  suggestedNodes?: SandboxNodeBlueprint[];
   newNodes: SandboxNodeBlueprint[];
   newEdges: SandboxEdgeBlueprint[];
 }
@@ -836,7 +838,7 @@ function enforceGlobalConservationGate(
       return {
         matched: false,
         title: '全局元素与电荷守恒门控拦截',
-        summary: `原候选推演「${res.title}」未通过全局元素/电荷守恒校验（${check.reason}），已自动拦截以防止幻觉产物落盘。`,
+        summary: `原候选推演「${res.title}」未通过全局元素/电荷守恒校验（${check.reason}），已自动拦截以防止幻觉产物写入。`,
         safetyWarning: res.safetyWarning ?? `守恒校验失败：${check.reason}`,
         conditionsUsed: res.conditionsUsed,
         newNodes: [],
@@ -2527,6 +2529,8 @@ function deduceUniverseSandboxReactionInner(
         {
           reactantRefs: selectedNodes.map((n) => `existing:${n.id}`),
           productRefs: ['new:prod_auto'],
+          reactantCoeffs: selectedNodes.map(() => 1),
+          productCoeffs: [1],
           reagentsText: top.entry.typicalReagents || reagentStr,
           stepLabel: top.entry.nameZh,
           yieldPercent: Math.max(50, Math.min(96, Math.round(top.branchingPercent))),
@@ -2536,7 +2540,7 @@ function deduceUniverseSandboxReactionInner(
     };
   }
 
-  // Layer 0 物种物性漏斗兜底（零查表：覆盖 CH4+O2 动力学阻滞、未知酸碱/氧化还原/水解/沉淀及精确产物图落盘）
+  // Layer 0 物种物性漏斗兜底（零查表：覆盖 CH4+O2 动力学阻滞、未知酸碱/氧化还原/水解/沉淀及精确产物图写入）
   const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '');
   const conflictBanner =
     conflicts.length > 0

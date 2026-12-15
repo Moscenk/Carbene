@@ -726,6 +726,36 @@ function isNaBH4Graph(graph: ChemGraph): boolean {
   return f === 'BH4Na' || f === 'NaBH4' || f === 'H4BNa';
 }
 
+function findNeutralAlHydrideSite(graph: ChemGraph): { alId: number; explicitHId?: number } | null {
+  const { atomMap, adj } = buildAdj(graph);
+  for (const a of graph.atoms) {
+    if (a.atomic_num !== 13 || a.formal_charge !== 0) continue;
+    const hEdge = (adj.get(a.id) ?? []).find(
+      (e) => e.bond.order === 1 && atomMap.get(e.to)?.atomic_num === 1
+    );
+    if (hEdge) {
+      return { alId: a.id, explicitHId: hEdge.to };
+    }
+    if ((a.implicit_h ?? 0) >= 1) {
+      return { alId: a.id };
+    }
+  }
+  return null;
+}
+
+function countCarbonylSites(graph: ChemGraph): number {
+  const { atomMap, adj } = buildAdj(graph);
+  let count = 0;
+  for (const a of graph.atoms) {
+    if (a.atomic_num !== 6) continue;
+    const hasCO = (adj.get(a.id) ?? []).some(
+      (e) => e.bond.order === 2 && atomMap.get(e.to)?.atomic_num === 8
+    );
+    if (hasCO) count += 1;
+  }
+  return count;
+}
+
 export function tryBimolecularGraphCoupling(
   nodeA: CanvasNode,
   nodeB: CanvasNode,
@@ -1122,6 +1152,87 @@ export function tryBimolecularGraphCoupling(
               reagentsText: 'NaBH₄, MeOH / EtOH, 0 °C → r.t. (后处理 H₂O)',
               stepLabel: 'NaBH₄ 羰基还原',
               yieldPercent: 95,
+              arrowKind: 'forward',
+            },
+          ],
+        };
+      }
+    }
+  }
+
+  // 4e. 醛/酮/醌 + 中性有机铝氢化物（如 DIBAL-H）-> 1,2-氢负离子加成生成烷氧铝中间体（100% 原子与电荷守恒）
+  for (const [carbNode, alNode] of pairs) {
+    const carb = findAldehydeOrKetoneSite(carbNode.graph);
+    const alSite = findNeutralAlHydrideSite(alNode.graph);
+    if (carb && alSite) {
+      const carbPrep = cloneGraph(carbNode.graph);
+      const cAtom = carbPrep.atoms.find((a) => a.id === carb.cId);
+      const oAtom = carbPrep.atoms.find((a) => a.id === carb.oId);
+      const coBond = carbPrep.bonds.find(
+        (b) => (b.from === carb.cId && b.to === carb.oId) || (b.from === carb.oId && b.to === carb.cId)
+      );
+      if (cAtom && oAtom && coBond) {
+        coBond.order = 1;
+        cAtom.implicit_h = (cAtom.implicit_h ?? 0) + 1;
+
+        const alPrep = cloneGraph(alNode.graph);
+        if (alSite.explicitHId !== undefined) {
+          alPrep.atoms = alPrep.atoms.filter((a) => a.id !== alSite.explicitHId);
+          alPrep.bonds = alPrep.bonds.filter(
+            (b) => b.from !== alSite.explicitHId && b.to !== alSite.explicitHId
+          );
+        } else {
+          const alAtom = alPrep.atoms.find((a) => a.id === alSite.alId);
+          if (alAtom) {
+            alAtom.implicit_h = Math.max(0, (alAtom.implicit_h ?? 0) - 1);
+          }
+        }
+
+        const fused = fuseTwoGraphs(carbPrep, oAtom.id, null, alPrep, alSite.alId, 1);
+        const fusedFormula = computeSummary(fused).formula;
+        const isQuinone =
+          countCarbonylSites(carbNode.graph) >= 2 ||
+          /醌|quinone/i.test(carbNode.title);
+        const neatWarning =
+          cond?.solvent === 'neat'
+            ? `⚠️ ${alNode.title} 为自燃性有机铝强还原剂，298 K 无溶剂直接混合放热极剧烈；实际实验需在无水甲苯/DCM/THF 中于 -78 °C → 0 °C 稀释滴加。`
+            : undefined;
+        const competingPathways = isQuinone
+          ? [
+              {
+                label: '单电子/共轭 1,4-还原路径（生成对/邻苯二酚或萘氢醌）',
+                severity: 'warning' as const,
+                estimatedShare: '25–45%',
+                mechanism: '醌环共轭体系在单电子转移或过量还原剂条件下可发生芳构化还原，淬灭后得二酚产物（如 1,4-萘二酚）。',
+                sideProducts: '淬灭后产生成对二酚 / 1-萘酚（酸性后处理脱水）及 Al(OH)₃ 胶体沉淀',
+              },
+            ]
+          : undefined;
+        return {
+          matched: true,
+          layer0ProductsComplete: true,
+          title: `有机铝氢化物羰基 1,2-还原（${alNode.title} · 生成烷氧铝中间体）`,
+          summary: `${alNode.title} 的 Al–H 氢负离子对「${carbNode.title}」的亲电羰基发生 1,2-加成，生成 1:1 原子守恒的烷氧铝中间体（${fusedFormula}）；经酒石酸钾钠/稀酸水淬灭后即得对应醇${isQuinone ? '（醌类底物伴随 1,4-还原为氢醌及脱水芳构化竞争）' : ''}。`,
+          safetyWarning: neatWarning,
+          confidenceTier: isQuinone ? 'competing' : 'high',
+          competingPathways,
+          newNodes: [
+            {
+              tempKey: 'prod_al_alkoxide',
+              title: `烷氧铝还原中间体（淬灭得醇 · ${fusedFormula}）`,
+              notes: `${alNode.title} 亲核 1,2-氢负离子加成中间体，水/酒石酸钾钠淬灭得对应羟基产物`,
+              graph: fused,
+            },
+          ],
+          newEdges: [
+            {
+              reactantRefs: [`existing:${carbNode.id}`, `existing:${alNode.id}`],
+              productRefs: ['new:prod_al_alkoxide'],
+              reactantCoeffs: [1, 1],
+              productCoeffs: [1],
+              reagentsText: `${alNode.title}, ${cond?.solvent === 'neat' ? '建议无水甲苯/DCM' : cond?.solvent ?? '无水溶剂'}, -78 °C → 0 °C (后处理 罗谢尔盐/H₂O)`,
+              stepLabel: `${alNode.title} 1,2-羰基还原`,
+              yieldPercent: isQuinone ? 78 : 92,
               arrowKind: 'forward',
             },
           ],

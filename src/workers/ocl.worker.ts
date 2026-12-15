@@ -301,7 +301,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         }
       }
       mol.ensureHelperArrays(Molecule.cHelperParities);
-      const smi = mol.toSmiles();
+      const smi = mol.toIsomericSmiles() || mol.toSmiles();
       self.postMessage({ id, ok: true, result: smi });
       return;
     }
