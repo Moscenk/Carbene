@@ -1013,7 +1013,28 @@ const EXACT_EN_TO_ZH: Record<string, string> = {
   'sodium chloride': '氯化钠',
   'sodium hydroxide': '氢氧化钠',
   'silver chloride': '氯化银',
+  'hydrogen cyanide': '氰化氢',
+  'sodium cyanide': '氰化钠',
+  'potassium cyanide': '氰化钾',
+  'carbon monoxide': '一氧化碳',
+  'sulfuric acid': '硫酸',
+  'sodium hydrogen sulfate': '硫酸氢钠',
+  'potassium hydrogen sulfate': '硫酸氢钾',
+  'ammonium hydrogen sulfate': '硫酸氢铵',
+  'sodium sulfate': '硫酸钠',
 };
+
+const SALT_CATION_PREFIX_ZH: Array<[RegExp, string]> = [
+  [/^sodium\s+/i, '钠'],
+  [/^potassium\s+/i, '钾'],
+  [/^lithium\s+/i, '锂'],
+  [/^ammonium\s+/i, '铵'],
+  [/^calcium\s+/i, '钙'],
+  [/^magnesium\s+/i, '镁'],
+  [/^silver\s+/i, '银'],
+  [/^zinc\s+/i, '锌'],
+  [/^copper\s+/i, '铜'],
+];
 
 const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/benzoic acid$/i, '苯甲酸'],
@@ -1025,6 +1046,13 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/acetate$/i, '乙酸'],
   [/benzoate$/i, '苯甲酸'],
   [/formate$/i, '甲酸'],
+  [/azanidylidyne/gi, '氮杂三键'],
+  [/sulfonic acid$/i, '磺酸'],
+  [/sulfonate$/i, '磺酸'],
+  [/hydrogen sulfate$/i, '硫酸氢'],
+  [/bisulfate$/i, '硫酸氢'],
+  [/sulfate$/i, '硫酸'],
+  [/cyanide$/i, '氰化'],
   [/undec/gi, '十一'],
   [/dodec/gi, '十二'],
   [/meth/gi, '甲'],
@@ -1037,12 +1065,12 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/oct/gi, '辛'],
   [/non/gi, '壬'],
   [/dec/gi, '癸'],
-  [/tetrakis/gi, '四'],
-  [/tris/gi, '三'],
-  [/bis/gi, '二'],
-  [/tetra/gi, '四'],
-  [/tri/gi, '三'],
-  [/di/gi, '二'],
+  [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))tetrakis(?=[a-z\(\[\u4e00-\u9fa5])/gi, '四'],
+  [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))tris(?=[a-z\(\[\u4e00-\u9fa5])/gi, '三'],
+  [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))bis(?=[a-z\(\[\u4e00-\u9fa5])/gi, '二'],
+  [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))tetra(?=[a-z\(\[\u4e00-\u9fa5])/gi, '四'],
+  [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))tri(?=[a-z\(\[\u4e00-\u9fa5])/gi, '三'],
+  [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))di(?=[a-z\(\[\u4e00-\u9fa5])/gi, '二'],
   [/cyclo/gi, '环'],
   [/acetoxy|acetyloxy/gi, '乙酰氧基'],
   [/phenoxy/gi, '苯氧基'],
@@ -1069,16 +1097,16 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/ol(?=\b|$)/gi, '醇'],
   [/al(?=\b|$)/gi, '醛'],
   [/one(?=\b|$)/gi, '酮'],
-  [/eno/gi, '烯'],
-  [/yno/gi, '炔'],
-  [/ano/gi, '烷'],
-  [/ene/gi, '烯'],
-  [/yne/gi, '炔'],
-  [/ane/gi, '烷'],
-  [/en(?=[酸醇醛酮胺酯\-\d]|$)/gi, '烯'],
-  [/yn(?=[酸醇醛酮胺酯\-\d]|$)/gi, '炔'],
-  [/an(?=[酸醇醛酮胺酯\-\d]|$)/gi, ''],
-  [/yl/gi, '基'],
+  [/eno(?=[酸醇醛酮胺酯酰腈\-\d]|$)/gi, '烯'],
+  [/yno(?=[酸醇醛酮胺酯酰腈\-\d]|$)/gi, '炔'],
+  [/ano(?=[酸醇醛酮胺酯酰腈\-\d]|$)/gi, '烷'],
+  [/ene(?=[酸醇醛酮胺酯酰腈\-\d]|$|\b)/gi, '烯'],
+  [/yne(?=[酸醇醛酮胺酯酰腈\-\d]|$|\b)/gi, '炔'],
+  [/ane(?=[酸醇醛酮胺酯酰腈\-\d]|$|\b|磺)/gi, '烷'],
+  [/en(?=[酸醇醛酮胺酯酰腈\-\d]|$)/gi, '烯'],
+  [/yn(?=[酸醇醛酮胺酯酰腈\-\d]|$)/gi, '炔'],
+  [/an(?=[酸醇醛酮胺酯酰腈\-\d]|$)/gi, ''],
+  [/yl(?=[-\)\s\u4e00-\u9fa5]|$|\b)/gi, '基'],
 ];
 
 function translateSimpleSegmentZh(seg: string): string {
@@ -1111,6 +1139,15 @@ export function translateIupacEnToZh(enName: string): string {
 
   // 若本身已是中文，直接返回
   if (/[\u4e00-\u9fa5]/.test(raw) && !/[a-z]{4,}/i.test(raw)) return raw;
+
+  // 0. 离子盐类阳离子前缀倒装："sodium <anion>" -> "<阴离子中文>钠"（防止 "sodium" 被误切为 "so二um"）
+  for (const [catRe, catZh] of SALT_CATION_PREFIX_ZH) {
+    if (catRe.test(raw)) {
+      const rest = raw.replace(catRe, '').trim();
+      const restZh = translateIupacEnToZh(rest);
+      return `${restZh}${catZh}`;
+    }
+  }
 
   // 1. 酯类双词倒装："(<stereo>-)?<alcohol radical> <acyl>oate/acetate/benzoate/formate"
   const esterParts = raw.match(/^(\([^)]+\)-)?(.+?)\s+([^\s]+(?:oate|acetate|benzoate|formate))$/i);

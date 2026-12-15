@@ -2,6 +2,7 @@ import { computeSummary } from './localKernel';
 import {
   autoCompleteSmallByproducts,
   checkRearrangementPlausibility,
+  decomposeResidualByproducts,
   estimateKineticBarrierBep,
   proposeCurvedArrowsLocal,
   tryAutoRepairMildHallucination,
@@ -22,6 +23,8 @@ import type { CanvasNode, ChemGraph } from './types';
 import type {
   SandboxNodeBlueprint,
   SandboxReactionConditions,
+  Stage2ByproductAudit,
+  Stage2ByproductItem,
   Stage2CandidateEval,
   Stage2VerificationReport,
 } from './universalReactionSandbox';
@@ -498,13 +501,32 @@ export async function runStage2ReactionVerification(
   }
 
   // --- Stage 2A: ReactionT5v2-forward 独立交叉验证 / NR 兜底预测 ---
-  const totalReactantCarbons = reactantNodes.reduce(
-    (sum, n) => sum + n.graph.atoms.filter((a) => a.atomic_num === 6).length,
-    0
-  );
-  const isPureInorganicMixture = reactantNodes.length > 0 && totalReactantCarbons === 0;
+  // 判定是否为有机反应物：单碳无机物种（CN-/HCN/CO/CO2/CO3^2-/HCO3-/CS2/OCN-/SCN-）不视为有机碳骨架，
+  // 防止 NaCN + H2SO4 等纯无机酸碱/复分解体系被送入训练于有机专利库的 ReactionT5 产生碳硫成键幻觉。
+  const isOrganicCarbonGraph = (g: ChemGraph): boolean => {
+    const carbons = g.atoms.filter((a) => a.atomic_num === 6);
+    if (carbons.length === 0) return false;
+    if (carbons.length >= 2) return true;
+    const cAtom = carbons[0];
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    const nbs = g.bonds
+      .filter((b) => b.from === cAtom.id || b.to === cAtom.id)
+      .map((b) => ({
+        order: b.order,
+        nb: amap.get(b.from === cAtom.id ? b.to : b.from),
+      }))
+      .filter((x): x is { order: number; nb: NonNullable<typeof x.nb> } => Boolean(x.nb));
+    const hasTripleN = nbs.some((x) => x.order >= 3 && x.nb.atomic_num === 7);
+    if (hasTripleN) return false; // CN- / HCN / OCN- / SCN-
+    const onlyOorS = nbs.length > 0 && nbs.every((x) => x.nb.atomic_num === 8 || x.nb.atomic_num === 16);
+    const hasExplicitOrImplicitH = (cAtom.implicit_h || 0) > 0 || nbs.some((x) => x.nb.atomic_num === 1);
+    if (onlyOorS && !hasExplicitOrImplicitH) return false; // CO / CO2 / CO3^2- / HCO3- / CS2
+    return true;
+  };
+  const hasAnyOrganicReactant = reactantNodes.some((n) => isOrganicCarbonGraph(n.graph));
+  const isPureInorganicMixture = reactantNodes.length > 0 && !hasAnyOrganicReactant;
   if (isPureInorganicMixture) {
-    details.push('当前为纯无机无碳体系，已跳过仅适用于有机反应的 ReactionT5v2，由 Layer 0 无机物性引擎主导推演。');
+    details.push('当前为纯无机 / 无机单碳盐体系（如氰化物/碳酸盐/无机酸碱），已跳过仅适用于有机合成的 ReactionT5v2，由 Layer 0 酸碱/无机物性引擎主导推演。');
   }
   if (!isPureInorganicMixture && opts.enableReactionT5 && canUseT5) {
     try {
@@ -602,7 +624,8 @@ export async function runStage2ReactionVerification(
           let candDeltaG: number | null = null;
           let candSource: 'GFN2-xTB' | 'L1-BDE-Est' = 'L1-BDE-Est';
           let candAtomMismatch: string | undefined;
-          let candByproducts: Array<{ formula: string; smiles: string; coeff: number }> | undefined;
+          let candByproducts: Stage2ByproductItem[] | undefined;
+          let candByproductAudit: Stage2ByproductAudit | undefined;
 
           const candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
           if (!candGraph) {
@@ -623,81 +646,143 @@ export async function runStage2ReactionVerification(
 
             if (excess.hasExcess) {
               rejectedHallucinations += 1;
+              candAtomMismatch = excess.excessText;
+              const remDecomp = decomposeResidualByproducts(reactantGraphs, candGraph, effectiveCoeffs);
+              if (remDecomp.extracted.length > 0) {
+                candByproducts = remDecomp.extracted;
+              }
+              candByproductAudit = {
+                verdict: 'excess_atoms',
+                label: '疑似幻觉 · 凭空多出原子',
+                rationale: `产物出现输入体系中不存在的超额原子（${excess.excessText}），违背质量守恒；已同步列出其余残余副产物以供核验`,
+              };
               details.push(
-                `已拦截 ReactionT5 候选 #${idx + 1} (${cand.smiles})：违背原子守恒（${excess.excessText}），疑似分布外 AI 幻觉，禁止计算失真 ΔG`
+                `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 违背原子守恒（${excess.excessText}），疑似分布外 AI 幻觉（已保留并标出残余副产物供辅助判别）`
               );
-              continue;
-            }
-
-            if (balance.balanced) {
+            } else if (balance.balanced) {
               const plausExact = checkRearrangementPlausibility(reactantGraphs, candGraph, []);
               if (!plausExact.plausible) {
                 rejectedHallucinations += 1;
+                candAtomMismatch = plausExact.reason;
+                candByproductAudit = {
+                  verdict: 'suspicious_byproduct',
+                  label: '疑似幻觉 · 骨架重排存疑',
+                  rationale: plausExact.reason,
+                };
                 details.push(
-                  `已拦截 ReactionT5 候选 #${idx + 1} (${cand.smiles})：${plausExact.reason}，跳过 ΔG 评估`
+                  `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 骨架重排存在性存疑（${plausExact.reason}），已跳过 ΔG 评估并保留供核验`
                 );
-                continue;
-              }
-              if (reactantXtbSum !== null && (opts.xtbAvailable || Boolean(opts.runXtbFn))) {
-                try {
-                  const prodSum = await computeSequentialXtbSumHartree([candGraph], opts.xtbCustomPath, undefined, alpbSolvent, opts.runXtbFn);
-                  if (prodSum !== null) {
-                    const dEKj = (prodSum - reactantXtbSum) * HARTREE_TO_KJ_MOL;
-                    candDeltaG = Math.round(dEKj * 10) / 10;
-                    candSource = 'GFN2-xTB';
+              } else {
+                candByproductAudit = {
+                  verdict: 'confirmed_stable',
+                  label: '守恒闭环 · 零副产物加成/重排',
+                  rationale: '主产物与输入反应物精确原子守恒（无需额外离去副产物），支持 T5 预测成立',
+                };
+                if (reactantXtbSum !== null && (opts.xtbAvailable || Boolean(opts.runXtbFn))) {
+                  try {
+                    const prodSum = await computeSequentialXtbSumHartree([candGraph], opts.xtbCustomPath, undefined, alpbSolvent, opts.runXtbFn);
+                    if (prodSum !== null) {
+                      const dEKj = (prodSum - reactantXtbSum) * HARTREE_TO_KJ_MOL;
+                      candDeltaG = Math.round(dEKj * 10) / 10;
+                      candSource = 'GFN2-xTB';
+                    }
+                  } catch {
+                    // 回退至 L1
                   }
-                } catch {
-                  // 回退至 L1
+                }
+                if (candDeltaG === null) {
+                  const est = estimateReactionDeltaGLocal(
+                    reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
+                    [{ graph: candGraph, coeff: 1 }],
+                    conditions.tempK
+                  );
+                  candDeltaG = est.deltaGKjMol;
+                  candSource = 'L1-BDE-Est';
                 }
               }
-              if (candDeltaG === null) {
-                const est = estimateReactionDeltaGLocal(
-                  reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
-                  [{ graph: candGraph, coeff: 1 }],
-                  conditions.tempK
-                );
-                candDeltaG = est.deltaGKjMol;
-                candSource = 'L1-BDE-Est';
-              }
             } else {
-              // 尝试 Layer 1 常见小分子副产物自动配平（H2O/HCl/CO2/NH3 等）；仅配平成功才计算 ΔG
+              // 尝试 Layer 1 常见小分子与动态离去基副产物自动配平（H2O/HCl/CO2/NH3/R'OH/R'COOH 等）
               const autoBal = autoCompleteSmallByproducts(reactantGraphs, candGraph, effectiveCoeffs);
               if (autoBal.unreactedReactantDetected) {
                 rejectedHallucinations += 1;
-                details.push(
-                  `已拦截 ReactionT5 候选 #${idx + 1} (${cand.smiles})：剩余原子 (${autoBal.unreactedFormula}) 恰好等于未参与反应的原始反应物，属于单组分异构化/未反应幻觉，禁止拆解底物硬凑配平`
+                const matchedNode = reactantNodes.find(
+                  (rn) => computeSummary(rn.graph).formula === autoBal.unreactedFormula
                 );
-                continue;
-              }
-              if (autoBal.balanced) {
+                let unreactedSmiles = '';
+                if (matchedNode) {
+                  try {
+                    unreactedSmiles = await graphToSmilesWorker(matchedNode.graph);
+                  } catch {
+                    unreactedSmiles = '';
+                  }
+                }
+                candByproducts = [
+                  {
+                    formula: `${autoBal.unreactedFormula ?? '未反应底物'}(未反应)`,
+                    smiles: unreactedSmiles,
+                    coeff: 1,
+                    plausibility: 'unreacted',
+                    note: '剩余原子恰好等于输入反应物本身，说明该组分并未真正参与成键反应',
+                  },
+                ];
+                candAtomMismatch = `剩余原子恰好为未反应底物 ${autoBal.unreactedFormula}`;
+                candByproductAudit = {
+                  verdict: 'unreacted_partner',
+                  label: '含未反应底物 · 疑似单组分转化',
+                  rationale: `补齐副产物即为原输入物质 ${autoBal.unreactedFormula}（未参与反应），提示该候选实为单组分异构化/假阳性`,
+                };
+                details.push(
+                  `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 补齐剩余原子恰好为未反应原底物（${autoBal.unreactedFormula}），已标为未反应伴随物以辅助判断`
+                );
+              } else if (autoBal.balanced) {
                 const plaus = checkRearrangementPlausibility(reactantGraphs, candGraph, autoBal.byproducts);
                 if (!plaus.plausible) {
                   rejectedHallucinations += 1;
-                  details.push(
-                    `已拦截 ReactionT5 候选 #${idx + 1} (${cand.smiles})：${plaus.reason}，跳过 ΔG 评估`
-                  );
-                  continue;
-                }
-                const rawEst = estimateReactionDeltaGLocal(
-                  reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
-                  [{ graph: candGraph, coeff: 1 }],
-                  conditions.tempK
-                );
-                const balancedDeltaH = Math.round((rawEst.deltaHKjMol - autoBal.extraBondSumKj) * 10) / 10;
-                const balancedMinusTDS =
-                  Math.round((rawEst.minusTDeltaSKjMol - conditions.tempK * autoBal.extraGasMoles * 0.1307) * 10) / 10;
-                candDeltaG = Math.round((balancedDeltaH + balancedMinusTDS) * 10) / 10;
-                candSource = 'L1-BDE-Est';
-                if (autoBal.byproducts.length > 0) {
+                  candAtomMismatch = plaus.reason;
                   candByproducts = autoBal.byproducts.map((b) => ({
                     formula: b.spec.formula,
                     smiles: b.spec.smiles,
                     coeff: b.coeff,
+                    plausibility: 'implausible' as const,
+                    note: plaus.reason,
                   }));
+                  candByproductAudit = {
+                    verdict: 'suspicious_byproduct',
+                    label: '疑似幻觉 · 副产物存在性存疑',
+                    rationale: `需补齐副产物 + ${autoBal.byproductsText}，但存在性存疑（${plaus.reason}），反推 T5 结论可能不成立`,
+                  };
+                  details.push(
+                    `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 虽可凑出副产物（+ ${autoBal.byproductsText}），但化学存在性存疑（${plaus.reason}），已保留并标红提示`
+                  );
+                } else {
+                  const rawEst = estimateReactionDeltaGLocal(
+                    reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
+                    [{ graph: candGraph, coeff: 1 }],
+                    conditions.tempK
+                  );
+                  const balancedDeltaH = Math.round((rawEst.deltaHKjMol - autoBal.extraBondSumKj) * 10) / 10;
+                  const balancedMinusTDS =
+                    Math.round((rawEst.minusTDeltaSKjMol - conditions.tempK * autoBal.extraGasMoles * 0.1307) * 10) / 10;
+                  candDeltaG = Math.round((balancedDeltaH + balancedMinusTDS) * 10) / 10;
+                  candSource = 'L1-BDE-Est';
+                  if (autoBal.byproducts.length > 0) {
+                    candByproducts = autoBal.byproducts.map((b) => ({
+                      formula: b.spec.formula,
+                      smiles: b.spec.smiles,
+                      coeff: b.coeff,
+                      plausibility: 'common' as const,
+                      note: '常见热力学稳定副产物/拓扑离去基，完美闭合质量守恒',
+                    }));
+                  }
+                  candByproductAudit = {
+                    verdict: 'confirmed_stable',
+                    label: '守恒闭环 · 副产物合理',
+                    rationale: `自动补齐稳定副产物 + ${autoBal.byproductsText} 后原子精确守恒，副产物类型与该反应相符`,
+                  };
+                  details.push(
+                    `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 已自动补全副产物（+ ${autoBal.byproductsText}）完成原子配平，配平后 ΔG ≈ ${candDeltaG} kJ/mol [L1-BDE-Est]`
+                  );
                 }
-                details.push(
-                  `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 已自动补全副产物（+ ${autoBal.byproductsText}）完成原子配平，配平后 ΔG ≈ ${candDeltaG} kJ/mol [L1-BDE-Est]`
-                );
               } else {
                 // 尝试对带电杂原子做轻度质子化态自动修正（绝不盲改重原子骨架）
                 const mildFix = tryAutoRepairMildHallucination(reactantGraphs, candGraph, effectiveCoeffs);
@@ -716,15 +801,32 @@ export async function runStage2ReactionVerification(
                       formula: b.spec.formula,
                       smiles: b.spec.smiles,
                       coeff: b.coeff,
+                      plausibility: 'common' as const,
+                      note: mildFix.repairSummary,
                     }));
                   }
+                  candByproductAudit = {
+                    verdict: 'confirmed_stable',
+                    label: '质子化修正后守恒闭环',
+                    rationale: `${mildFix.repairSummary}，配平稳定副产物成立`,
+                  };
                   details.push(
                     `ReactionT5 候选 #${idx + 1} (${cand.smiles}) ${mildFix.repairSummary}，修正后配平 ΔG ≈ ${candDeltaG} kJ/mol`
                   );
                 } else {
+                  // 即使疑似幻觉也强制拆出“常见小分子 + 残余原子碎片”，帮助用户通过副产物存在性判断 T5 对错
+                  const decomp = decomposeResidualByproducts(reactantGraphs, candGraph, effectiveCoeffs);
+                  if (decomp.extracted.length > 0) {
+                    candByproducts = decomp.extracted;
+                  }
                   candAtomMismatch = balance.diffText;
+                  candByproductAudit = {
+                    verdict: 'unbalanced_residual',
+                    label: '疑似幻觉 · 残余无法成稳态副产物',
+                    rationale: `要使该产物守恒需额外补齐 ${decomp.extracted.map((x) => `${x.coeff > 1 ? `${x.coeff} ` : ''}${x.formula}`).join(' + ') || balance.diffText}，含无法独立存在的残余碎片，提示 T5 结论存疑`,
+                  };
                   details.push(
-                    `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 无法用常见小分子副产物自动配平（${balance.diffText}），已跳过未配平整式 ΔG 相减以避免数值失真`
+                    `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 已强拆残余副产物（${decomp.extracted.map((x) => `${x.coeff > 1 ? `${x.coeff} ` : ''}${x.formula}`).join(' + ') || balance.diffText}），含非常规残余碎片，跳过整式 ΔG 以防失真`
                   );
                 }
               }
@@ -739,6 +841,7 @@ export async function runStage2ReactionVerification(
             isRuleMatch,
             atomMismatchWarning: candAtomMismatch,
             byproducts: candByproducts,
+            byproductAudit: candByproductAudit,
           });
         }
 

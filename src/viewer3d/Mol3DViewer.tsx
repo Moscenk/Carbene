@@ -446,6 +446,20 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       const xyz = activeTrajectory.trajectory.framesXyz[trajFrame] ?? activeTrajectory.trajectory.framesXyz[0];
       viewer.addModel(xyz, 'xyz');
       applyStyle(viewer, renderStyle, showHydrogens, 'none', '', false, 'none', customCubeIsoval, null);
+      // 渲染当前帧正在形成（青色虚线）与正在断裂（琥珀/玫瑰虚线）的动态化学键
+      const hints = activeTrajectory.trajectory.frameBondHints?.[trajFrame] ?? [];
+      for (const h of hints) {
+        viewer.addCylinder({
+          start: { x: h.from[0], y: h.from[1], z: h.from[2] },
+          end: { x: h.to[0], y: h.to[1], z: h.to[2] },
+          radius: 0.065,
+          dashed: true,
+          dashLength: 0.16,
+          gapLength: 0.14,
+          color: h.kind === 'forming' ? '#38bdf8' : '#f59e0b',
+          opacity: Math.max(0.35, Math.min(0.95, h.strength)),
+        });
+      }
       if (trajFrame === 0) {
         viewer.zoomTo();
         viewer.zoom(0.84);
@@ -529,7 +543,20 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     activeTrajectory && activeTrajectory.trajectory.frameCount > 1
       ? trajFrame / (activeTrajectory.trajectory.frameCount - 1)
       : 0;
-  const stageText = xi < 0.25 ? '反应物 (Reactant)' : xi > 0.75 ? '产物 (Product)' : '过渡态区域 (TS ‡)';
+  const trajStages = activeTrajectory?.trajectory.stages ?? [];
+  const activeStage =
+    trajStages.length > 0
+      ? trajStages.reduce((best, st) =>
+          Math.abs(st.xi - xi) < Math.abs(best.xi - xi) ? st : best
+        )
+      : null;
+  const stageText = activeStage
+    ? activeStage.label
+    : xi < 0.25
+      ? '反应物 (Reactant)'
+      : xi > 0.75
+        ? '产物 (Product)'
+        : '过渡态区域 (TS ‡)';
 
   const cycleOrbital = () => {
     const order: OrbitalOverlay3D[] = ['none', 'homo', 'lumo'];
@@ -1053,20 +1080,65 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         </div>
       )}
 
-      {/* 3D 反应路径动画控制器 */}
+      {/* 3D 反应路径动画控制器（含全组分机理阶段与中间体跳转） */}
       {activeTrajectory && (
         <div className="p-2.5 border-t border-slate-800 bg-slate-950/95 space-y-2 shrink-0">
           <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
-            <span className="font-semibold text-sky-300 truncate">{activeTrajectory.title}</span>
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-sky-300 truncate" title={activeTrajectory.title}>
+                {activeTrajectory.title}
+              </div>
+              {activeTrajectory.trajectory.mechanismName && (
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-violet-300 truncate">
+                  机理：{activeTrajectory.trajectory.mechanismName}
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setActiveTrajectory(null)}
-              className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+              className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 shrink-0"
               title="退出 3D 反应动画，返回单分子构象"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+          {trajStages.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              {trajStages.map((st, idx) => {
+                const isCur = activeStage?.label === st.label && activeStage?.xi === st.xi;
+                const tone =
+                  st.kind === 'intermediate'
+                    ? isCur
+                      ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
+                      : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
+                    : st.kind === 'ts'
+                      ? isCur
+                        ? 'bg-amber-500/30 border-amber-400 text-amber-200'
+                        : 'bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20'
+                      : isCur
+                        ? 'bg-sky-500/30 border-sky-400 text-sky-100'
+                        : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700';
+                return (
+                  <button
+                    key={`${st.shortLabel}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setIsPlaying(false);
+                      const targetFrame = Math.round(
+                        st.xi * Math.max(1, activeTrajectory.trajectory.frameCount - 1)
+                      );
+                      setTrajFrame(targetFrame);
+                    }}
+                    className={`px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors ${tone}`}
+                    title={st.description}
+                  >
+                    {st.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -1103,10 +1175,17 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               <Download className="w-3.5 h-3.5" />
             </button>
           </div>
-          <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400">
-            <span>ξ = {xi.toFixed(2)} · {stageText}</span>
-            <span>帧 {trajFrame + 1} / {activeTrajectory.trajectory.frameCount}</span>
+          <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-300">
+            <span className="truncate">ξ = {xi.toFixed(2)} · {stageText}</span>
+            <span className="shrink-0 text-slate-400">帧 {trajFrame + 1} / {activeTrajectory.trajectory.frameCount}</span>
           </div>
+          {activeStage?.description && (
+            <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 leading-relaxed bg-slate-900/80 border border-slate-800 rounded px-2 py-1">
+              {activeStage.description}
+              <span className="ml-2 text-sky-400">青虚线=成键</span>
+              <span className="ml-1.5 text-amber-400">琥珀虚线=断键</span>
+            </div>
+          )}
         </div>
       )}
     </div>

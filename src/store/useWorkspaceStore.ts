@@ -1,6 +1,11 @@
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import {
-  buildReactionTrajectory,
+  buildMechanismPlan,
+  type MechanismStageSummary,
+} from '../kernel/mechanismStageBuilder';
+import { generateSystematicNameOffline } from '../kernel/iupacEngine';
+import {
+  buildMultiComponentReactionTrajectory,
   patchSdfWithCoords3D,
   sdfToAllAtomXyz,
   type ReactionTrajectory,
@@ -869,6 +874,8 @@ export interface WorkspaceState {
     confidenceTier?: 'high' | 'competing' | 'out_of_domain';
     kineticsSummary?: string;
     curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
+    mechanismName?: string;
+    mechanismStages?: MechanismStageSummary[];
     recommendedSolvent?: SolventRecommendation;
     conditionsUsed?: SandboxReactionConditions;
     competingPathways?: CompetingPathwayNote[];
@@ -923,6 +930,7 @@ export interface WorkspaceState {
   reorderEdgeEntries: (edgeId: string, side: 'reactants' | 'products', fromIdx: number, toIdx: number) => void;
   reorderEdges: (fromIdx: number, toIdx: number) => void;
   autoBalanceEdge: (edgeId: string) => Promise<{ balanced: boolean; message: string }>;
+  recalculateEdgeFromStoich: (edgeId: string) => Promise<void>;
   autoMapEdgeAtoms: (edgeId: string) => { mappedCount: number };
   updateEdgeReagents: (edgeId: string, text: string) => void;
 
@@ -1423,6 +1431,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   addPresetSubstanceNode: async (opts) => {
     const { doc } = get();
     const id = `node-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const sysPreset = generateSystematicNameOffline(opts.graph);
     const newNode: CanvasNode = {
       id,
       title: opts.title,
@@ -1432,6 +1441,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       notes: opts.notes || '',
       kind: opts.kind,
       spin_label: opts.spinLabel,
+      iupac_en: sysPreset.nameEn && sysPreset.nameEn !== 'Empty' ? sysPreset.nameEn : undefined,
     };
     set((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
@@ -1734,13 +1744,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       mechanism_arrows: [],
     }));
 
+    // 反应计算后的化学计量比直接覆盖物质卡片上方的用量/比例设置（不再在箭头处重复显示计量徽章）
+    const calculatedNodeCoeff = new Map<string, number>();
+    for (const ce of createdEdges) {
+      for (const r of ce.reactants) calculatedNodeCoeff.set(r.node_id, r.coeff);
+      for (const p of ce.products) calculatedNodeCoeff.set(p.node_id, p.coeff);
+    }
+    const syncedNodes = [...doc.nodes, ...createdNodes].map((n) => {
+      const c = calculatedNodeCoeff.get(n.id);
+      if (c === undefined) return n;
+      return { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const };
+    });
+
     const nextDoc: CanvasDocument = {
       ...doc,
-      nodes: [...doc.nodes, ...createdNodes],
+      nodes: syncedNodes,
       edges: [...doc.edges, ...createdEdges],
     };
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
+
+    const mechPlan = buildMechanismPlan({
+      title: res.title,
+      reactantNames: selectedNodes.map((n) => n.title),
+      productNames: res.newNodes.map((bp) => bp.title),
+    });
 
     const lastCreatedId = createdNodes[createdNodes.length - 1]?.id ?? doc.nodes[0]?.id ?? '';
     const shouldRunStage2 = mergedCond.enableStage2Verify !== false;
@@ -1759,6 +1787,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         confidenceTier: res.confidenceTier,
         kineticsSummary: res.kineticsSummary,
         curvedArrowSuggestions: res.curvedArrowSuggestions,
+        mechanismName: res.mechanismName ?? mechPlan.mechanismName,
+        mechanismStages: res.mechanismStages ?? mechPlan.stages,
         recommendedSolvent: res.recommendedSolvent,
         conditionsUsed: res.conditionsUsed ?? mergedCond,
         competingPathways: res.competingPathways,
@@ -1859,9 +1889,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { doc } = get();
     const edge = doc.edges.find((e) => e.id === edgeId);
     if (!edge) return;
-    const rNode = doc.nodes.find((n) => n.id === edge.reactants[0]?.node_id);
-    const pNode = doc.nodes.find((n) => n.id === edge.products[0]?.node_id);
-    if (!rNode || !pNode || rNode.graph.atoms.length === 0 || pNode.graph.atoms.length === 0) return;
+    const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+    const rNodes = edge.reactants
+      .map((r) => nodeMap.get(r.node_id))
+      .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
+    const pNodes = edge.products
+      .map((p) => nodeMap.get(p.node_id))
+      .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
+    if (rNodes.length === 0 || pNodes.length === 0) return;
 
     const toSdf = async (node: CanvasNode): Promise<string> => {
       const mol2d = exportV2000Molfile(node.graph, node.title);
@@ -1874,18 +1909,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
 
     try {
-      const [rSdf, pSdf] = await Promise.all([toSdf(rNode), toSdf(pNode)]);
-      const traj = buildReactionTrajectory(rSdf, pSdf, 25);
+      const [rSdfs, pSdfs] = await Promise.all([
+        Promise.all(rNodes.map(toSdf)),
+        Promise.all(pNodes.map(toSdf)),
+      ]);
+      const mechPlan = buildMechanismPlan({
+        title: `${edge.step_label ?? ''} ${edge.reagents_text ?? ''}`,
+        reactantNames: rNodes.map((n) => n.title),
+        productNames: pNodes.map((n) => n.title),
+      });
+      const traj = buildMultiComponentReactionTrajectory({
+        reactants: rNodes.map((n, i) => ({ sdf: rSdfs[i], title: n.title })),
+        products: pNodes.map((n, i) => ({ sdf: pSdfs[i], title: n.title })),
+        mechanismPlan: mechPlan,
+        frameCount: 41,
+      });
       if (!traj) return;
+      const fullTitle = `${rNodes.map((n) => n.title).join(' + ')} → ${pNodes.map((n) => n.title).join(' + ')}`;
       set({
         activeTrajectory: {
-          title: `${rNode.title} → ${pNode.title}`,
+          title: fullTitle,
           trajectory: traj,
           energyProfile: [],
         },
         show3DDrawer: true,
         inspectorTab: '3d',
-        statusMessage: `已生成 3D 反应路径动画：${rNode.title} → ${pNode.title}`,
+        statusMessage: `已生成全组分 3D 机理动画：${fullTitle}（${mechPlan.mechanismName}）`,
       });
     } catch {
       // 忽略异常
@@ -2019,13 +2068,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const nodes = state.doc.nodes.map((n) => {
         if (n.id !== nodeId) return n;
         targetTitle = n.title;
-        return { ...n, stoich_ratio: clean };
+        return { ...n, stoich_ratio: clean, stoich_mode: 'stoichiometric' as const };
+      });
+      let markedDirty = 0;
+      const edges = state.doc.edges.map((e) => {
+        const linked =
+          e.reactants.some((r) => r.node_id === nodeId) ||
+          e.products.some((p) => p.node_id === nodeId);
+        if (!linked) return e;
+        markedDirty += 1;
+        return { ...e, stoich_dirty: true };
       });
       return {
-        doc: { ...state.doc, nodes },
+        doc: { ...state.doc, nodes, edges },
         statusMessage: clean !== null
-          ? `已设置「${targetTitle}」分子数量比例为 ×${clean}`
-          : `已将「${targetTitle}」恢复为默认足量（自动配平）`,
+          ? `已设置「${targetTitle}」分子数量比例为 ×${clean}${markedDirty > 0 ? '（关联反应箭头已变为虚线，可点击重算/配平）' : ''}`
+          : `已将「${targetTitle}」恢复为默认足量（自动配平）${markedDirty > 0 ? '（关联反应箭头已变为虚线，可点击重算/配平）' : ''}`,
       };
     });
   },
@@ -2036,15 +2094,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const nodes = state.doc.nodes.map((n) => {
         if (n.id !== nodeId) return n;
         targetTitle = n.title;
-        // 切到 'excess' 时清掉显式比例（过量走默认系数 + 过量标注）
         return { ...n, stoich_mode: mode, stoich_ratio: mode === 'excess' ? null : n.stoich_ratio };
       });
+      let markedDirty = 0;
+      const edges = state.doc.edges.map((e) => {
+        const linked =
+          e.reactants.some((r) => r.node_id === nodeId) ||
+          e.products.some((p) => p.node_id === nodeId);
+        if (!linked) return e;
+        markedDirty += 1;
+        return { ...e, stoich_dirty: true };
+      });
       return {
-        doc: { ...state.doc, nodes },
+        doc: { ...state.doc, nodes, edges },
         statusMessage:
           mode === 'excess'
-            ? `已设置「${targetTitle}」为过量（excess）`
-            : `已将「${targetTitle}」设为足量（按配平系数）`,
+            ? `已设置「${targetTitle}」为过量（excess）${markedDirty > 0 ? '（关联反应箭头已变为虚线，可点击重算/配平）' : ''}`
+            : `已将「${targetTitle}」设为足量（按配平系数）${markedDirty > 0 ? '（关联反应箭头已变为虚线，可点击重算/配平）' : ''}`,
       };
     });
   },
@@ -2390,6 +2456,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         e.id === edgeId
           ? {
               ...e,
+              stoich_dirty: false,
               reactants: e.reactants.map((r, i) => ({
                 ...r,
                 coeff: res.reactantCoeffs[i],
@@ -2403,12 +2470,58 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           : e
       ),
     };
+    const balancedEdge = nextDoc.edges.find((e) => e.id === edgeId);
+    if (balancedEdge) {
+      const coeffMap = new Map<string, number>();
+      balancedEdge.reactants.forEach((r) => coeffMap.set(r.node_id, r.coeff));
+      balancedEdge.products.forEach((p) => coeffMap.set(p.node_id, p.coeff));
+      nextDoc.nodes = nextDoc.nodes.map((n) => {
+        const c = coeffMap.get(n.id);
+        return c !== undefined ? { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const } : n;
+      });
+    }
     const recomputed = await recomputeCanvasDag(nextDoc);
     set({
       doc: recomputed,
       statusMessage: res.message,
     });
     return { balanced: true, message: res.message };
+  },
+
+  recalculateEdgeFromStoich: async (edgeId) => {
+    const { doc } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return;
+    const bal = await get().autoBalanceEdge(edgeId);
+    if (!bal.balanced) {
+      set((state) => {
+        const nodeMap = new Map(state.doc.nodes.map((n) => [n.id, n]));
+        return {
+          doc: {
+            ...state.doc,
+            edges: state.doc.edges.map((e) =>
+              e.id === edgeId
+                ? {
+                    ...e,
+                    stoich_dirty: false,
+                    reactants: e.reactants.map((r) => {
+                      const nd = nodeMap.get(r.node_id);
+                      const ratio =
+                        typeof nd?.stoich_ratio === 'number' && nd.stoich_ratio > 0
+                          ? nd.stoich_ratio
+                          : r.coeff;
+                      return { ...r, coeff: ratio, equiv: nd?.stoich_mode === 'excess' ? 2 : 1 };
+                    }),
+                  }
+                : e
+            ),
+          },
+          statusMessage: '已按修改后的物质用量同步反应边并清除虚线待重算状态',
+        };
+      });
+    }
+    await get().computeEdgeThermodynamics(edgeId);
+    void get().playEdge3DTrajectory(edgeId);
   },
 
   autoMapEdgeAtoms: (edgeId) => {
@@ -3214,9 +3327,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         // 保留 OCL 初始 2D
       }
 
-      // 若调用方未显式传入副产物且存在参与反应物，尝试自动补全原子配平的小分子副产物
+      // 若调用方未显式传入副产物且存在参与反应物，即使存在守恒预警也尽力补全可解析的副产物
       let resolvedByproducts = opts?.byproducts ?? [];
-      if (!atomMismatchWarning && resolvedByproducts.length === 0 && reactantNodes.length > 0) {
+      if (resolvedByproducts.length === 0 && reactantNodes.length > 0) {
         const autoBal = autoCompleteSmallByproducts(
           reactantNodes.map((n) => n.graph),
           productGraph,
@@ -3812,6 +3925,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { doc } = get();
     const id = `node-${Date.now()}`;
     const analyzed = await analyzeGraph(graph, true);
+    const sysImported = generateSystematicNameOffline(analyzed.graph);
     const newNode: CanvasNode = {
       id,
       title,
@@ -3819,6 +3933,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       y: 380 + Math.floor(doc.nodes.length / 4) * 230,
       graph: { ...analyzed.graph, id },
       notes: sourceLabel ? `来源：${sourceLabel}` : '',
+      iupac_en: sysImported.nameEn && sysImported.nameEn !== 'Empty' ? sysImported.nameEn : undefined,
     };
     set((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],

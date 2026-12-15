@@ -43,6 +43,8 @@ import {
 import { ensureChemCoreWasm, getChemCoreWasmVersion } from '../src/kernel/chemCoreWasm';
 import { buildHuckelMoCubeWorker } from '../src/services/quantumWorkerClient';
 import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
+import { translateIupacEnToZh, generateSystematicNameOffline } from '../src/kernel/iupacEngine';
+import { buildMechanismPlan } from '../src/kernel/mechanismStageBuilder';
 import { planRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
 import { evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
 import { exportPublicationSchemeSvg, generateExperimentalProcedure } from '../src/kernel/publicationExport';
@@ -3547,8 +3549,14 @@ async function runAsyncArchitectureTests() {
         }),
       }
     );
-    if ((obqBr2Verify.aiCandidates?.length ?? 0) !== 0) {
-      throw new Error(`Excess-atom hallucinations leaked in verify_rule: ${JSON.stringify(obqBr2Verify.aiCandidates)}`);
+    // 55b: verify 模式下 邻苯醌 + Br2 的 C8H6O3/C7H4O3/C7H3BrO3 幻觉：
+    // 需保留候选并强制补齐副产物/残余碎片以便用户通过副产物反推幻觉，但必须打标 excess_atoms、禁止计算 ΔG、不得触发 diverged
+    const obqCands = obqBr2Verify.aiCandidates ?? [];
+    if (obqCands.length === 0) {
+      throw new Error('Expected hallucinated verify_rule candidates to be retained with byproductAudit for diagnostics');
+    }
+    if (!obqCands.every((c) => c.byproductAudit?.verdict === 'excess_atoms' && c.deltaGKjMol === null && (c.byproducts?.length ?? 0) > 0)) {
+      throw new Error(`Hallucinated candidates must carry excess_atoms audit, null deltaG, and completed byproducts: ${JSON.stringify(obqCands)}`);
     }
     if (obqBr2Verify.status === 'diverged') {
       throw new Error(`Hallucinated verify_rule candidates must not mark status=diverged: ${obqBr2Verify.summary}`);
@@ -3911,6 +3919,103 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #57：酯基 2D sp² 外角平分 + 斜接裁剪 + 孤对电子零压线 + (2Z) 保留 + L1–L4 与中文转译',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #58：v0.5.0 核心通用修复（浓硫酸+NaCN、IUPAC 防词边界误切、超价 HClO4、[AlH4-] 隐式氢、机理中间体与卡片双行命名）
+  try {
+    const smi2g = (smi: string, id: string) => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const atoms = Array.from({ length: m.getAllAtoms() }, (_, i) => ({
+        id: i + 1,
+        atomic_num: m.getAtomicNo(i),
+        formal_charge: m.getAtomCharge(i),
+        lone_pairs: 0,
+        radical_electrons: 0,
+        implicit_h: m.getImplicitHydrogens(i),
+        pos_2d: [m.getAtomX(i) * 40, m.getAtomY(i) * 40] as [number, number],
+        pos_3d: null,
+      }));
+      const bonds = Array.from({ length: m.getAllBonds() }, (_, i) => ({
+        id: i + 1,
+        from: m.getBondAtom(0, i) + 1,
+        to: m.getBondAtom(1, i) + 1,
+        order: Math.max(1, m.getBondOrder(i)),
+        stereo: 'None' as const,
+      }));
+      return analyzeGraphLocal({
+        id,
+        revision: 1,
+        atoms,
+        bonds,
+        overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+      }, true).graph;
+    };
+
+    // (a) 浓硫酸 + 氰化钠 -> HCN↑ + NaHSO4（严格守恒 + 剧毒气体警示不阻断）
+    const h2so4Node = { id: 'r58-h2so4', title: '浓硫酸', x: 0, y: 0, notes: '', graph: smi2g('OS(=O)(=O)O', 'g58-h2so4') };
+    const nacnNode = { id: 'r58-nacn', title: '氰化钠', x: 220, y: 0, notes: '', graph: smi2g('[Na+].[C-]#N', 'g58-nacn') };
+    const resCn = deduceUniverseSandboxReaction([h2so4Node, nacnNode]);
+    if (!resCn.matched || resCn.newNodes.length < 2) {
+      throw new Error(`H2SO4 + NaCN should match with HCN + NaHSO4, got matched=${resCn.matched} title=${resCn.title}`);
+    }
+    const cnFormulas = resCn.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!cnFormulas.some((f) => f === 'CHN' || f === 'HCN')) {
+      throw new Error(`H2SO4 + NaCN missing HCN product, got ${cnFormulas.join(', ')}`);
+    }
+
+    // (b) IUPAC 中文翻译：防止 sodium -> so二um 及数字连字符后 di/en 漏翻
+    const zhSulf = translateIupacEnToZh('sodium methanesulfonate');
+    if (zhSulf.includes('so二um') || /[a-z]{3,}/i.test(zhSulf)) {
+      throw new Error(`Corrupted IUPAC salt translation: ${zhSulf}`);
+    }
+    const zhAmide = translateIupacEnToZh('2,5-dimethoxypenta-2,4-dienamide');
+    if (/[a-z]{2,}/i.test(zhAmide)) {
+      throw new Error(`Unconverted prefix/infix in IUPAC amide translation: ${zhAmide}`);
+    }
+
+    // (c) 超价高氯酸 O=Cl(=O)(=O)O + 氟化钾 -> KClO4 + HF（守恒且不被价态门控误杀）
+    const hclo4Node = { id: 'r58-hclo4', title: '高氯酸', x: 0, y: 0, notes: '', graph: smi2g('O=Cl(=O)(=O)O', 'g58-hclo4') };
+    const kfNode = { id: 'r58-kf', title: '氟化钾', x: 220, y: 0, notes: '', graph: smi2g('[K+].[F-]', 'g58-kf') };
+    const resClo4 = deduceUniverseSandboxReaction([hclo4Node, kfNode]);
+    if (!resClo4.matched || resClo4.newNodes.length < 2) {
+      throw new Error(`HClO4 + KF should match, got matched=${resClo4.matched} title=${resClo4.title}`);
+    }
+
+    // (d) 复合氢化物 [Li+].[AlH4-] 隐式氢保留与酮 1,2-守恒还原
+    const lialh4G = smi2g('[Li+].[AlH4-]', 'g58-lah');
+    const alAtom = lialh4G.atoms.find((a) => a.atomic_num === 13);
+    if (!alAtom || alAtom.implicit_h !== 4) {
+      throw new Error(`Expected [AlH4-] implicit_h=4 after analyzeGraphLocal, got ${alAtom?.implicit_h}`);
+    }
+    const cycKetNode = { id: 'r58-ket', title: '环己酮', x: 0, y: 0, notes: '', graph: smi2g('O=C1CCCCC1', 'g58-ket') };
+    const lahNode = { id: 'r58-lah', title: '氢化铝锂', x: 220, y: 0, notes: '', graph: lialh4G };
+    const resLah = deduceUniverseSandboxReaction([cycKetNode, lahNode]);
+    if (!resLah.matched || resLah.newNodes.length < 1) {
+      throw new Error(`Cyclohexanone + LiAlH4 should match conservatively, got ${resLah.title}`);
+    }
+
+    // (e) 机理阶段与中间体标注 + 反应物双行命名 offline 生成
+    const mechPlan = buildMechanismPlan(resLah.title, resLah.summary, [cycKetNode.title, lahNode.title], resLah.newNodes.map((n) => n.title));
+    if (mechPlan.stages.length < 3 || !mechPlan.stages.some((s) => s.kind === 'ts' || s.kind === 'intermediate')) {
+      throw new Error(`Expected >=3 mechanism stages with TS/INT, got ${mechPlan.stages.length}`);
+    }
+    const h2oOff = generateSystematicNameOffline(smi2g('O', 'g58-h2o'));
+    if (!h2oOff.nameEn) {
+      throw new Error(`Expected non-empty offline English name for H2O card dual-line display`);
+    }
+
+    results.push({
+      name: '回归测试 #58：浓硫酸+NaCN + IUPAC 防误切 + 超价 HClO4 + [AlH4-] 守恒还原 + 机理阶段与双行命名',
+      ok: true,
+      detail: `H2SO4+NaCN=[${cnFormulas.join('+')}] | ${zhSulf} | ${zhAmide} | stages=${mechPlan.stages.length} | H2O=${h2oOff.nameEn}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #58：浓硫酸+NaCN + IUPAC 防误切 + 超价 HClO4 + [AlH4-] 守恒还原 + 机理阶段与双行命名',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

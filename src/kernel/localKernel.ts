@@ -201,7 +201,11 @@ export function perceiveImplicitHAndLonePairs(graph: ChemGraph): void {
     const elem = elementByNum(atom.atomic_num);
 
     const isMainGroupMetal = [3, 4, 11, 12, 13, 19, 20, 31, 37, 38, 49, 50, 55, 56, 81, 82, 83].includes(atom.atomic_num);
-    if (elem.is_transition_metal || (isMainGroupMetal && (atom.formal_charge > 0 || explicitSum === 0))) {
+    // 复合铝氢负离子（如 [AlH4-]）保留 4 价隐式氢，不可被主族金属零氢规则清零
+    if (
+      elem.is_transition_metal ||
+      (isMainGroupMetal && (atom.formal_charge > 0 || (explicitSum === 0 && !(atom.atomic_num === 13 && atom.formal_charge < 0))))
+    ) {
       atom.implicit_h = 0;
       const nb = elem.valence_electrons - atom.formal_charge - explicitSum;
       atom.lone_pairs = nb > 0 ? Math.floor(nb / 2) : 0;
@@ -214,6 +218,7 @@ export function perceiveImplicitHAndLonePairs(graph: ChemGraph): void {
         targetValence = 1 - Math.abs(atom.formal_charge);
         break;
       case 5:
+      case 13:
         targetValence = 3 - atom.formal_charge;
         break;
       case 6:

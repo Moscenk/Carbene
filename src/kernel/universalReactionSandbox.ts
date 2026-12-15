@@ -577,6 +577,28 @@ export interface CompetingPathwayNote {
   sideProducts: string;
 }
 
+import type { MechanismArchetype, MechanismStageSummary } from './mechanismStageBuilder';
+
+export interface Stage2ByproductItem {
+  formula: string;
+  smiles: string;
+  coeff: number;
+  /** 副产物物理存在性评级，用于反推 ReactionT5 结论可信度 */
+  plausibility?: 'common' | 'unreacted' | 'implausible' | 'residual';
+  note?: string;
+}
+
+export interface Stage2ByproductAudit {
+  verdict:
+    | 'confirmed_stable'
+    | 'unreacted_partner'
+    | 'suspicious_byproduct'
+    | 'unbalanced_residual'
+    | 'excess_atoms';
+  label: string;
+  rationale: string;
+}
+
 export interface Stage2CandidateEval {
   smiles: string;
   score: number;
@@ -587,7 +609,8 @@ export interface Stage2CandidateEval {
   reactionLabel?: string;
   isRuleMatch?: boolean;
   atomMismatchWarning?: string;
-  byproducts?: Array<{ formula: string; smiles: string; coeff: number }>;
+  byproducts?: Stage2ByproductItem[];
+  byproductAudit?: Stage2ByproductAudit;
 }
 
 export interface Stage2VerificationReport {
@@ -642,6 +665,10 @@ export interface SandboxDeductionResult {
   kineticsSummary?: string;
   /** 守恒型 Top-K 弯箭头建议 */
   curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
+  /** 分步反应机理名称、骨架类型与关键中间体/过渡态清单 */
+  mechanismName?: string;
+  mechanismArchetype?: MechanismArchetype;
+  mechanismStages?: MechanismStageSummary[];
   /** 当前反应物体系的最佳推荐溶剂 */
   recommendedSolvent?: SolventRecommendation;
   conditionsUsed?: SandboxReactionConditions;
@@ -2511,7 +2538,7 @@ function deduceUniverseSandboxReactionInner(
       mechanism: m.reason,
       sideProducts: m.productFormula ? `候选副产物 (${m.productFormula})` : '竞争机理路径',
     }));
-    return {
+    const kbCandidate: SandboxDeductionResult = {
       matched: true,
       title: `${top.entry.nameZh}（自动推演）`,
       summary: `${top.reason}（预估分支比 ${top.branchingPercent}% · ${cond.tempK} K）`,
@@ -2539,6 +2566,11 @@ function deduceUniverseSandboxReactionInner(
         },
       ],
     };
+    // 若老版 KB 模板缺副产物未通过全局元素/电荷守恒门控，不提前拦截，直接落入 Layer 0 守恒图重写器
+    const kbVerified = enforceGlobalConservationGate(selectedNodes, kbCandidate);
+    if (kbVerified.matched) {
+      return kbVerified;
+    }
   }
 
   // Layer 0 物种物性漏斗兜底（零查表：覆盖 CH4+O2 动力学阻滞、未知酸碱/氧化还原/水解/沉淀及精确产物图写入）
@@ -2556,10 +2588,13 @@ function deduceUniverseSandboxReactionInner(
   // 旧半反应引擎的产物只有「氧化产物 + 还原产物」，缺配对盐（如 Cl2+KI 给出 I2 + Cl- 而不是 I2 + KCl）。
   // 若 Layer 0 能给出更完整的氧化还原产物（buildInorganicRedoxProducts 含配对盐），以 Layer 0 为准；
   // 否则才用旧引擎的自发氧化还原结果。
-  const layer0HasRedoxProducts = layer0.pathways.some(
-    (pw) => pw.reactionClass === 'inorganic_redox_fast' && pw.products && pw.products.length > 0
+  const layer0HasCompleteInorganic = layer0.pathways.some(
+    (pw) =>
+      (pw.reactionClass === 'inorganic_redox_fast' || pw.reactionClass === 'ionic_precipitation') &&
+      pw.products &&
+      pw.products.length > 0
   );
-  if (!layer0HasRedoxProducts && spontaneousRedoxDeduction) {
+  if (!layer0HasCompleteInorganic && spontaneousRedoxDeduction) {
     // 优先尝试含旁观离子的完整无机氧化还原产物构造器（如 Zn + 2 HCl -> ZnCl2 + H2, Fe + CuSO4 -> FeSO4 + Cu）
     if (selectedNodes.length === 2) {
       const fullRedoxProds =
@@ -2594,7 +2629,7 @@ function deduceUniverseSandboxReactionInner(
     return spontaneousRedoxDeduction;
   }
   if (layer0.pathways.length > 0) {
-    const primaryPw = layer0.pathways[0];
+    const primaryPw = layer0.pathways.find((pw) => pw.products && pw.products.length > 0) ?? layer0.pathways[0];
     const kinStr = primaryPw.kinetics
       ? `ΔG ≈ ${primaryPw.kinetics.deltaGKjMol} kJ/mol · 活化能垒 ΔG‡ ≈ ${primaryPw.kinetics.deltaGDaggerKjMol} kJ/mol（${primaryPw.kinetics.halfLifeLabel}）`
       : undefined;

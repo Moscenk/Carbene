@@ -249,6 +249,8 @@ export interface ReactionEdge {
   arrow_kind?: ReactionArrowKind;
   mechanism_atlas_id?: string;
   step_label?: string;
+  /** 反应生成后若用户修改了关联物质卡片的用量/比例，箭头变虚线提示需重新推演或配平 */
+  stoich_dirty?: boolean;
 }
 
 export interface CanvasDocument {

@@ -29,6 +29,7 @@ import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
 import { openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
+import { generateSystematicNameOffline } from '../kernel/iupacEngine';
 import type { SandboxSolvent } from '../kernel/universalReactionSandbox';
 import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
 import { matchVisualMechanismForEdge } from '../kernel/mechanismVisualAtlas';
@@ -110,6 +111,7 @@ export const InfiniteCanvas: React.FC = () => {
   const deleteNodesBatch = useWorkspaceStore((s) => s.deleteNodesBatch);
   const updateEdgeStoichEntry = useWorkspaceStore((s) => s.updateEdgeStoichEntry);
   const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
+  const recalculateEdgeFromStoich = useWorkspaceStore((s) => s.recalculateEdgeFromStoich);
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
@@ -942,9 +944,11 @@ export const InfiniteCanvas: React.FC = () => {
             const leftJuncX = sortedR.length > 1 ? rxMax + Math.min(34, span * 0.22) : rxMax;
             const rightJuncX = sortedP.length > 1 ? pxMin - Math.min(34, span * 0.22) : pxMin - 6;
             const isEdgeOpen = openEdgeId === edge.id;
-            const strokeCol = isEdgeOpen ? '#f59e0b' : 'var(--cb-accent)';
+            const isDirty = Boolean(edge.stoich_dirty);
+            const strokeCol = isDirty ? '#f59e0b' : isEdgeOpen ? '#f59e0b' : 'var(--cb-accent)';
+            const strokeDash = isDirty ? '6 4' : undefined;
             const sw = isEdgeOpen ? 3.2 : 2.4;
-            const markerEnd = isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
+            const markerEnd = isDirty || isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
             const arrowKind = edge.arrow_kind ?? 'forward';
 
             return (
@@ -960,6 +964,7 @@ export const InfiniteCanvas: React.FC = () => {
                         d={`M ${x0} ${y0} C ${x0 + 20} ${y0}, ${leftJuncX - 10} ${ryMid}, ${leftJuncX} ${ryMid}`}
                         fill="none"
                         stroke={strokeCol}
+                        strokeDasharray={strokeDash}
                         strokeWidth={2}
                       />
                     );
@@ -979,16 +984,16 @@ export const InfiniteCanvas: React.FC = () => {
                     );
                   })}
 
-                {/* 主反应箭头干线（支持单向 / 可逆 ⇌ / 共振 ↔ / 逆合成 ⇒） */}
+                {/* 主反应箭头干线（支持单向 / 可逆 ⇌ / 共振 ↔ / 逆合成 ⇒；用量变更后自动变为虚线提示重算） */}
                 {arrowKind === 'equilibrium' ? (
                   <g>
-                    <line x1={leftJuncX} y1={ryMid - 4} x2={rightJuncX} y2={pyMid - 4} stroke={strokeCol} strokeWidth={2.1} markerEnd={markerEnd} />
-                    <line x1={leftJuncX + 6} y1={ryMid + 4} x2={rightJuncX - 2} y2={pyMid + 4} stroke={strokeCol} strokeWidth={2.1} markerStart="url(#dag-arrow-rev)" />
+                    <line x1={leftJuncX} y1={ryMid - 4} x2={rightJuncX} y2={pyMid - 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerEnd={markerEnd} />
+                    <line x1={leftJuncX + 6} y1={ryMid + 4} x2={rightJuncX - 2} y2={pyMid + 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerStart="url(#dag-arrow-rev)" />
                   </g>
                 ) : arrowKind === 'retrosynthesis' ? (
                   <g>
-                    <line x1={leftJuncX} y1={ryMid - 3.5} x2={rightJuncX - 6} y2={pyMid - 3.5} stroke={strokeCol} strokeWidth={2} />
-                    <line x1={leftJuncX} y1={ryMid + 3.5} x2={rightJuncX - 6} y2={pyMid + 3.5} stroke={strokeCol} strokeWidth={2} />
+                    <line x1={leftJuncX} y1={ryMid - 3.5} x2={rightJuncX - 6} y2={pyMid - 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
+                    <line x1={leftJuncX} y1={ryMid + 3.5} x2={rightJuncX - 6} y2={pyMid + 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
                     <path d={`M ${rightJuncX - 10} ${pyMid - 9} L ${rightJuncX + 2} ${pyMid} L ${rightJuncX - 10} ${pyMid + 9}`} fill="none" stroke={strokeCol} strokeWidth={2.2} />
                   </g>
                 ) : (
@@ -996,6 +1001,7 @@ export const InfiniteCanvas: React.FC = () => {
                     d={`M ${leftJuncX} ${ryMid} C ${leftJuncX + 36} ${ryMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
                     fill="none"
                     stroke={strokeCol}
+                    strokeDasharray={strokeDash}
                     strokeWidth={sw}
                     markerEnd={sortedP.length === 1 ? markerEnd : undefined}
                     markerStart={arrowKind === 'resonance' ? 'url(#dag-arrow-rev)' : undefined}
@@ -1013,6 +1019,7 @@ export const InfiniteCanvas: React.FC = () => {
                         d={`M ${rightJuncX} ${pyMid} C ${rightJuncX + 16} ${pyMid}, ${x1 - 18} ${y1}, ${x1} ${y1}`}
                         fill="none"
                         stroke={strokeCol}
+                        strokeDasharray={strokeDash}
                         strokeWidth={2.2}
                         markerEnd={markerEnd}
                       />
@@ -1058,72 +1065,7 @@ export const InfiniteCanvas: React.FC = () => {
           })()}
         </svg>
 
-        {/* 反应化学计量比与当量徽章层（点击可原地修改系数） */}
-        {doc.edges.map((edge) => {
-          const rNodes = edge.reactants
-            .map((r) => ({ entry: r, node: nodeMap.get(r.node_id) }))
-            .filter((x): x is { entry: (typeof edge.reactants)[number]; node: CanvasNode } => Boolean(x.node));
-          const pNodes = edge.products
-            .map((p) => ({ entry: p, node: nodeMap.get(p.node_id) }))
-            .filter((x): x is { entry: (typeof edge.products)[number]; node: CanvasNode } => Boolean(x.node));
-          if (rNodes.length === 0 || pNodes.length === 0) return null;
-
-          return (
-            <React.Fragment key={`stoich-badges-${edge.id}`}>
-              {rNodes.map(({ entry, node }) => (
-                <button
-                  key={`rb-${edge.id}-${node.id}`}
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditingStoichBadge({
-                      edgeId: edge.id,
-                      side: 'reactants',
-                      nodeId: node.id,
-                      coeff: String(entry.coeff),
-                      x: node.x + CARD_W + 6,
-                      y: node.y + CARD_H / 2 - 28,
-                    });
-                  }}
-                  style={{ left: node.x + CARD_W + 4, top: node.y + CARD_H / 2 - 28 }}
-                  title="点击修改反应物化学计量比"
-                  className={`absolute z-20 px-1.5 py-0.5 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono border shadow-sm transition-transform hover:scale-105 ${
-                    entry.is_limiting
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/50'
-                      : 'bg-slate-900/95 text-sky-300 border-sky-500/40'
-                  }`}
-                >
-                  {entry.coeff}× {entry.is_limiting ? '限量' : entry.equiv === 1 ? '足量' : `${entry.equiv.toFixed(2)}eq`}
-                </button>
-              ))}
-              {pNodes.map(({ entry, node }) => (
-                <button
-                  key={`pb-${edge.id}-${node.id}`}
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setEditingStoichBadge({
-                      edgeId: edge.id,
-                      side: 'products',
-                      nodeId: node.id,
-                      coeff: String(entry.coeff),
-                      x: node.x - 42,
-                      y: node.y + CARD_H / 2 - 28,
-                    });
-                  }}
-                  style={{ left: node.x - 42, top: node.y + CARD_H / 2 - 28 }}
-                  title="点击修改产物化学计量系数"
-                  className="absolute z-20 px-1.5 py-0.5 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shadow-sm transition-transform hover:scale-105"
-                >
-                  {entry.coeff}×
-                </button>
-              ))}
-            </React.Fragment>
-          );
-        })}
-
+        {/* 化学计量比已直接同步覆盖至各物质卡片右上角（不再在箭头处重复叠加冗余计量徽章） */}
 
         {/* 交互式反应边条件与机理下拉触发条（直接内嵌在主画布反应箭头上） */}
         {doc.edges.map((edge) => {
@@ -1184,6 +1126,19 @@ export const InfiniteCanvas: React.FC = () => {
                 <div className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg">
                   松手加入共反应物 (+)
                 </div>
+              )}
+              {edge.stoich_dirty && !isEdgeDropHover && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void recalculateEdgeFromStoich(edge.id);
+                  }}
+                  className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg transition-colors"
+                  title="关联物质卡片用量已修改，点击按最新用量重新配平并重算热力学"
+                >
+                  用量已改 · 点击重算/配平
+                </button>
               )}
               <div
                 className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate"
@@ -1538,19 +1493,32 @@ export const InfiniteCanvas: React.FC = () => {
                   )}
                 </div>
 
-                {/* 系统英文 IUPAC / 俗名副标题 */}
-                {(node.iupac_en || node.common_name) && (
-                  <div
-                    onPointerDown={(e) => e.stopPropagation()}
-                    title={[node.common_name ? `俗称：${node.common_name}` : '', node.iupac_en ?? '']
-                      .filter(Boolean)
-                      .join(' · ')}
-                    className="px-2.5 py-0.5 border-t border-slate-800/70 bg-slate-950/60 text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 truncate select-text cursor-text shrink-0"
-                  >
-                    {node.common_name ? `俗称：${node.common_name} · ` : ''}
-                    {node.iupac_en ?? ''}
-                  </div>
-                )}
+                {/* 系统英文 IUPAC / 俗名副标题（所有非空物质卡片统一显示双行：名称 + 分子式） */}
+                {(() => {
+                  let subtitleEn = node.iupac_en;
+                  if (!subtitleEn && node.graph.atoms.length > 0) {
+                    const sys = generateSystematicNameOffline(node.graph);
+                    if (sys.nameEn && sys.nameEn !== 'Empty' && sys.nameEn !== 'inorganic species') {
+                      subtitleEn = sys.nameEn;
+                    } else if (sys.nameZh && sys.nameZh !== node.title) {
+                      subtitleEn = sys.nameZh;
+                    }
+                  }
+                  const hasSubtitle = Boolean(subtitleEn || node.common_name);
+                  if (!hasSubtitle) return null;
+                  return (
+                    <div
+                      onPointerDown={(e) => e.stopPropagation()}
+                      title={[node.common_name ? `俗称：${node.common_name}` : '', subtitleEn ?? '']
+                        .filter(Boolean)
+                        .join(' · ')}
+                      className="px-2.5 py-0.5 border-t border-slate-800/70 bg-slate-950/60 text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 truncate select-text cursor-text shrink-0"
+                    >
+                      {node.common_name ? `俗称：${node.common_name}${subtitleEn ? ' · ' : ''}` : ''}
+                      {subtitleEn ?? ''}
+                    </div>
+                  );
+                })()}
 
                 {/* 底部理化摘要 */}
                 <div onPointerDown={(e) => e.stopPropagation()} className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text cursor-text">
@@ -1893,6 +1861,41 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           )}
 
+          {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 && (
+            <div className="rounded-lg bg-slate-900/90 border border-violet-500/30 px-2.5 py-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-violet-300">
+                  反应机理与关键中间体
+                </span>
+                {lastSandboxReport.mechanismName && (
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
+                    {lastSandboxReport.mechanismName}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1">
+                {lastSandboxReport.mechanismStages
+                  .filter((st) => st.kind === 'ts' || st.kind === 'intermediate')
+                  .map((st, idx) => (
+                    <div
+                      key={`${st.shortLabel}-${idx}`}
+                      className={`rounded px-2 py-1 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
+                        st.kind === 'intermediate'
+                          ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                          : 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                      }`}
+                    >
+                      <div className="font-semibold flex items-center justify-between gap-2">
+                        <span>{st.label}</span>
+                        <span className="font-mono opacity-80">ξ ≈ {st.xi.toFixed(2)}</span>
+                      </div>
+                      <div className="opacity-85">{st.description}</div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           {lastSandboxReport.safetyWarning && (
             <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-rose-200 leading-relaxed">
               {lastSandboxReport.safetyWarning}
@@ -2031,25 +2034,55 @@ export const InfiniteCanvas: React.FC = () => {
                               <div className="font-mono text-slate-200 truncate">
                                 #{idx + 1} {cand.smiles}
                                 {cand.byproducts && cand.byproducts.length > 0 && (
-                                  <span className="ml-1.5 text-sky-300">
-                                    + {cand.byproducts.map((b) => `${b.coeff > 1 ? `${b.coeff} ` : ''}${b.formula}`).join(' + ')}
+                                  <span className="ml-1.5">
+                                    {cand.byproducts.map((b, bi) => (
+                                      <span
+                                        key={`${b.formula}-${bi}`}
+                                        title={b.note}
+                                        className={
+                                          b.plausibility === 'residual' || b.plausibility === 'implausible'
+                                            ? 'text-rose-300'
+                                            : b.plausibility === 'unreacted'
+                                              ? 'text-amber-300'
+                                              : 'text-sky-300'
+                                        }
+                                      >
+                                        {bi === 0 ? '+ ' : ' + '}
+                                        {b.coeff > 1 ? `${b.coeff} ` : ''}
+                                        {b.formula}
+                                      </span>
+                                    ))}
                                   </span>
                                 )}
                                 {cand.isRuleMatch && (
                                   <span className="ml-1.5 text-emerald-400">[与规则一致]</span>
                                 )}
                               </div>
-                              <div className="text-slate-400">
-                                置信 {(cand.score * 100).toFixed(1)}%
+                              <div className="text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <span>置信 {(cand.score * 100).toFixed(1)}%</span>
+                                {cand.byproductAudit && (
+                                  <span
+                                    title={cand.byproductAudit.rationale}
+                                    className={`px-1 py-0 rounded border font-medium ${
+                                      cand.byproductAudit.verdict === 'confirmed_stable'
+                                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                        : cand.byproductAudit.verdict === 'unreacted_partner'
+                                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                                          : 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                                    }`}
+                                  >
+                                    {cand.byproductAudit.label}
+                                  </span>
+                                )}
                                 {cand.deltaGKjMol !== null && (
-                                  <span className="ml-2 font-mono text-sky-300">
+                                  <span className="font-mono text-sky-300">
                                     ΔG ≈ {cand.deltaGKjMol > 0 ? '+' : ''}
                                     {cand.deltaGKjMol} kJ/mol ({cand.deltaGSource})
                                   </span>
                                 )}
                                 {cand.atomMismatchWarning && (
-                                  <span className="ml-2 font-mono text-rose-300">
-                                    原子不守恒预警（{cand.atomMismatchWarning}）
+                                  <span className="font-mono text-rose-300">
+                                    守恒诊断：{cand.atomMismatchWarning}
                                   </span>
                                 )}
                               </div>

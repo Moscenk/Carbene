@@ -23,6 +23,9 @@ import {
   buildInorganicHalideHydrolysisProducts,
   buildHydrideQuenchProducts,
   buildInorganicRedoxProducts,
+  buildAlkeneEpoxidationProducts,
+  buildGrignardAdditionProducts,
+  buildComplexHydrideReductionProducts,
 } from './productGraphRewriter';
 
 export interface ReactiveSiteLocal {
@@ -87,8 +90,10 @@ export interface SpeciesReactivityProfileLocal {
   sn2NuHalogenZ: number | null;
   hasNonAromaticAlkene: boolean;
   isAlkeneElectrophile: boolean;
+  isPeroxyacid: boolean;
   hasAldehydeOrKetone: boolean;
   isCarbonylNucleophile: boolean;
+  isGrignardReagent: boolean;
   cations: string[];
   anions: string[];
   huckelRings: HuckelRingReport[];
@@ -230,6 +235,19 @@ const SMALL_BYPRODUCT_BASIS: SmallByproductSpec[] = [
   { formula: 'EtNH2', smiles: 'CCN', atoms: { 6: 2, 1: 7, 7: 1 }, bondSumKj: 3490, isGas: false },
   { formula: 'Me2NH', smiles: 'CNC', atoms: { 6: 2, 1: 7, 7: 1 }, bondSumKj: 3480, isGas: false },
   { formula: 'Et3N', smiles: 'CCN(CC)CC', atoms: { 6: 6, 1: 15, 7: 1 }, bondSumKj: 8220, isGas: false },
+  { formula: 'CO', smiles: '[C-]#[O+]', atoms: { 6: 1, 8: 1 }, bondSumKj: 1072, isGas: true },
+  { formula: 'CH4', smiles: 'C', atoms: { 6: 1, 1: 4 }, bondSumKj: 1652, isGas: true },
+  { formula: 'C2H4', smiles: 'C=C', atoms: { 6: 2, 1: 4 }, bondSumKj: 2266, isGas: true },
+  { formula: 'SO3', smiles: 'O=S(=O)=O', atoms: { 16: 1, 8: 3 }, bondSumKj: 1422, isGas: true },
+  { formula: 'POCl3', smiles: 'O=P(Cl)(Cl)Cl', atoms: { 15: 1, 8: 1, 17: 3 }, bondSumKj: 1522, isGas: false },
+  { formula: 'NH4Cl', smiles: '[NH4+].[Cl-]', atoms: { 7: 1, 1: 4, 17: 1 }, bondSumKj: 1720, isGas: false },
+  { formula: 'NaOAc', smiles: '[Na+].CC(=O)[O-]', atoms: { 11: 1, 6: 2, 1: 3, 8: 2 }, bondSumKj: 3180, isGas: false },
+  { formula: 'KOAc', smiles: '[K+].CC(=O)[O-]', atoms: { 19: 1, 6: 2, 1: 3, 8: 2 }, bondSumKj: 3180, isGas: false },
+  { formula: 'Me2S', smiles: 'CSC', atoms: { 6: 2, 1: 6, 16: 1 }, bondSumKj: 3020, isGas: false },
+  { formula: 'DMSO', smiles: 'CS(=O)C', atoms: { 6: 2, 1: 6, 16: 1, 8: 1 }, bondSumKj: 3420, isGas: false },
+  { formula: 'B(OH)3', smiles: 'OB(O)O', atoms: { 5: 1, 8: 3, 1: 3 }, bondSumKj: 2890, isGas: false },
+  { formula: 'Al(OH)3', smiles: 'O[Al](O)O', atoms: { 13: 1, 8: 3, 1: 3 }, bondSumKj: 2940, isGas: false },
+  { formula: 'O2', smiles: 'O=O', atoms: { 8: 2 }, bondSumKj: 498, isGas: true },
 ];
 
 /** 常见水相难溶盐沉淀规则（通用阳离子 × 阴离子 Ksp 表） */
@@ -754,8 +772,10 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
   let sn2NuHalogenZ: number | null = null;
   let hasNonAromaticAlkene = false;
   let isAlkeneElectrophile = false;
+  let isPeroxyacid = false;
   let hasAldehydeOrKetone = false;
   let isCarbonylNucleophile = false;
+  let isGrignardReagent = false;
   const cations: string[] = [];
   const anions: string[] = [];
 
@@ -786,20 +806,35 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
     oxidantE0V = 0.17;
     pkaAcid = -3.0;
     containsProticOrWater = true;
+    anions.push('SO4^2-');
+  } else if (formula === 'HClO4' || formula === 'ClHO4') {
+    oxidantE0V = 1.19;
+    pkaAcid = -10.0;
+    containsProticOrWater = true;
+  } else if (formula === 'H3PO4' || formula === 'H3O4P') {
+    pkaAcid = 2.15;
+    containsProticOrWater = true;
+    anions.push('PO4^3-');
+  } else if (formula === 'HF' || formula === 'FH') {
+    pkaAcid = 3.17;
+    containsProticOrWater = true;
   } else if (formula === 'HCl' || formula === 'ClH') {
     pkaAcid = -6.3;
     containsProticOrWater = true;
     isAlkeneElectrophile = true;
+    anions.push('Cl-');
   } else if (formula === 'HBr' || formula === 'BrH') {
     pkaAcid = -9.0;
     reductantE0V = 1.07;
     containsProticOrWater = true;
     isAlkeneElectrophile = true;
+    anions.push('Br-');
   } else if (formula === 'HI' || formula === 'IH') {
     pkaAcid = -10.0;
     reductantE0V = 0.54;
     containsProticOrWater = true;
     isAlkeneElectrophile = true;
+    anions.push('I-');
   } else if (formula === 'H2O' || formula === 'OH2') {
     pkaAcid = 15.7;
     pkaConjAcid = -1.7;
@@ -914,6 +949,9 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
           isHydrideDonor = true;
           reductantE0V = Math.min(reductantE0V ?? 99, -2.25);
           pkaConjAcid = Math.max(pkaConjAcid ?? -99, 35.0);
+        } else if (a.atomic_num === 9 && a.formal_charge === -1) {
+          anions.push('F-');
+          pkaConjAcid = Math.max(pkaConjAcid ?? -99, 3.17);
         } else if (a.atomic_num === 17 && a.formal_charge === -1) {
           anions.push('Cl-');
         } else if (a.atomic_num === 35 && a.formal_charge === -1) {
@@ -963,7 +1001,76 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       reductantE0V = Math.min(reductantE0V ?? 99, -1.2);
     }
 
+    // 4b2. 弱酸共轭碱阴离子（氰根 [C-]#N、硫离子 S2-/HS-）：遇强酸瞬间质子化逸出挥发气体
+    if (a.atomic_num === 6 && a.formal_charge < 0) {
+      const tripleN = heavyNbs.some((e) => e.order >= 3 && amap.get(e.to)?.atomic_num === 7);
+      if (tripleN) {
+        isIonicSalt = true;
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 9.21); // HCN pKa ≈ 9.21
+      }
+    }
+    if (a.atomic_num === 16 && a.formal_charge < 0 && heavyNbs.length === 0) {
+      isIonicSalt = true;
+      pkaConjAcid = Math.max(pkaConjAcid ?? -99, a.formal_charge <= -2 ? 12.9 : 7.0); // H2S/HS-
+    }
+
+    // 4b3. 格氏试剂 R-Mg-X 及二价碱土氢氧化物 M(OH)2（共价写法如 O[Ca]O / O[Ba]O）
+    if (a.atomic_num === 12) {
+      const cNb = heavyNbs.find((e) => amap.get(e.to)?.atomic_num === 6);
+      const halNb = heavyNbs.find((e) => [17, 35, 53].includes(amap.get(e.to)?.atomic_num ?? 0));
+      if (cNb && (halNb || heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 6).length >= 2)) {
+        isGrignardReagent = true;
+        isCarbonylNucleophile = true;
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 40.0);
+      }
+    }
+    if ([12, 20, 56].includes(a.atomic_num) && heavyNbs.length >= 2) {
+      const ohNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 8 && hasHydrogenOn(e.to));
+      if (ohNbs.length >= 2) {
+        isIonicSalt = true;
+        containsProticOrWater = true;
+        anions.push('OH-');
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 15.7);
+      }
+    }
+
     // 4c. Oxo-anions & high-valent transition metal oxidants
+    if (a.atomic_num === 7) {
+      const oNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 8);
+      const negONbs = oNbs.filter((e) => (amap.get(e.to)?.formal_charge ?? 0) < 0);
+      const ohONbs = oNbs.filter((e) => (amap.get(e.to)?.formal_charge ?? 0) === 0 && hasHydrogenOn(e.to));
+      if (oNbs.length === 2 && negONbs.length >= 1) {
+        // 亚硝酸根 NO2- (HNO2 pKa ≈ 3.35)
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 3.35);
+        isIonicSalt = true;
+      } else if (oNbs.length === 3 && ohONbs.length >= 1) {
+        pkaAcid = Math.min(pkaAcid ?? 99, -1.4);
+        containsProticOrWater = true;
+      }
+    }
+    if (a.atomic_num === 17) {
+      const oNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 8);
+      const ohONbs = oNbs.filter((e) => (amap.get(e.to)?.formal_charge ?? 0) === 0 && hasHydrogenOn(e.to));
+      if (oNbs.length === 4 && ohONbs.length >= 1) {
+        // 高氯酸 HClO4
+        pkaAcid = Math.min(pkaAcid ?? 99, -10.0);
+        containsProticOrWater = true;
+      }
+    }
+    if (a.atomic_num === 15) {
+      const oNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 8);
+      const negONbs = oNbs.filter((e) => (amap.get(e.to)?.formal_charge ?? 0) < 0);
+      const ohONbs = oNbs.filter((e) => (amap.get(e.to)?.formal_charge ?? 0) === 0 && hasHydrogenOn(e.to));
+      if (oNbs.length === 4 && ohONbs.length >= 1 && negONbs.length === 0) {
+        pkaAcid = Math.min(pkaAcid ?? 99, 2.15);
+        containsProticOrWater = true;
+        anions.push('PO4^3-');
+      } else if (oNbs.length === 4 && negONbs.length >= 1) {
+        isIonicSalt = true;
+        if (negONbs.length >= 3) anions.push('PO4^3-');
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, negONbs.length >= 3 ? 12.3 : negONbs.length === 2 ? 7.2 : 2.15);
+      }
+    }
     if (a.atomic_num === 25) {
       const oNbs = heavyNbs.filter((e) => amap.get(e.to)?.atomic_num === 8);
       if (oNbs.length >= 4) {
@@ -1004,8 +1111,9 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
         reductantE0V = Math.min(reductantE0V ?? 99, 0.08);
         isIonicSalt = true;
       } else if (oNbs.length === 3 && sNbs.length === 0 && negONbs.length >= 1) {
-        // Sulfite SO3^2- / HSO3-
+        // Sulfite SO3^2- / HSO3- (pKa1 H2SO3 ≈ 1.85, pKa2 ≈ 7.2)
         reductantE0V = Math.min(reductantE0V ?? 99, -0.09);
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, negONbs.length >= 2 ? 7.2 : 1.85);
         isIonicSalt = true;
       }
     }
@@ -1056,6 +1164,17 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
           pkaConjAcid = Math.max(pkaConjAcid ?? -99, 6.35);
           pkaAcid = Math.min(pkaAcid ?? 99, 10.3);
           isIonicSalt = true;
+        } else if (negO.length === 1 && oSingleNbs.length === 1 && otherHeavy.length <= 2) {
+          // Carboxylate R-C(=O)[O-] / H-C(=O)[O-] (pKaH ≈ 4.76)
+          pkaConjAcid = Math.max(pkaConjAcid ?? -99, 4.76);
+          isIonicSalt = true;
+        } else if (oSingleNbs.some((e) => {
+          const oAdj = adj.get(e.to) ?? [];
+          return oAdj.some((oe) => oe.to !== a.id && amap.get(oe.to)?.atomic_num === 8 && hasHydrogenOn(oe.to));
+        })) {
+          // Peroxyacid R-C(=O)-O-OH (如 mCPBA, 过氧乙酸)
+          isPeroxyacid = true;
+          oxidantE0V = Math.max(oxidantE0V ?? -99, 1.5);
         } else if (otherHeavy.some((e) => {
           const z = amap.get(e.to)?.atomic_num;
           return z === 17 || z === 35;
@@ -1263,7 +1382,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
 
     // 显式/隐式酸性氢（O-H / S-H / H-X / 酸性 N-H）纳入亲电质子转移受体位点
     const isAcidicHeavyCarrier =
-      (a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53 || (a.atomic_num === 7 && (pkaAcid ?? 99) <= 5)) &&
+      (a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 9 || a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53 || (a.atomic_num === 7 && (pkaAcid ?? 99) <= 5)) &&
       hasHydrogenOn(a.id);
     if (isAcidicHeavyCarrier && pkaAcid !== null && pkaAcid <= 11) {
       const protonScore = pkaAcid <= 0 ? 0.96 : pkaAcid <= 5 ? 0.88 : 0.76;
@@ -1336,8 +1455,10 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
     sn2NuHalogenZ,
     hasNonAromaticAlkene,
     isAlkeneElectrophile,
+    isPeroxyacid,
     hasAldehydeOrKetone,
     isCarbonylNucleophile,
+    isGrignardReagent,
     cations,
     anions,
     huckelRings: huckel.rings,
@@ -1898,11 +2019,32 @@ export function evaluateMixtureReactivityLocal(
     }
   }
 
-  // 7) Alkene electrophilic addition (C=C + Br2/Cl2/HCl/HBr/HI)
+  // 7) Alkene electrophilic addition (C=C + Br2/Cl2/HCl/HBr/HI) & Prilezhaev epoxidation (C=C + peroxyacid)
   for (const alk of profiles) {
     if (!alk.hasNonAromaticAlkene) continue;
     for (const elec of profiles) {
-      if (alk.id === elec.id || !elec.isAlkeneElectrophile) continue;
+      if (alk.id === elec.id) continue;
+      if (elec.isPeroxyacid) {
+        const dg = -165;
+        const kin = estimateKineticBarrierBep('alkene_electrophilic_addition', dg, tempK);
+        const alkNode = nodes.find((n) => n.id === alk.id);
+        const elecNode = nodes.find((n) => n.id === elec.id);
+        const epoxProds = alkNode && elecNode
+          ? buildAlkeneEpoxidationProducts(alkNode.graph, elecNode.graph, alk.title, elec.title)
+          : null;
+        pathways.push({
+          title: `Prilezhaev 烯烃环氧化（${alk.title} + ${elec.title}）`,
+          reactionClass: 'alkene_electrophilic_addition',
+          severity: 'info',
+          confidenceTier: 'high',
+          summary: `过氧酸 ${elec.title} 通过协同蝴蝶过渡态向 ${alk.title} 的 C=C 双键传递亲电氧，生成环氧化物与对应羧酸副产物（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+          ...(epoxProds ? { products: epoxProds } : {}),
+        });
+        continue;
+      }
+      if (!elec.isAlkeneElectrophile) continue;
       const dg = -95;
       const kin = estimateKineticBarrierBep('alkene_electrophilic_addition', dg, tempK);
       const alkNode = nodes.find((n) => n.id === alk.id);
@@ -1932,16 +2074,40 @@ export function evaluateMixtureReactivityLocal(
         const dg = -110;
         const kin = estimateKineticBarrierBep('carbonyl_reduction', dg, tempK);
         const carbNode = nodes.find((n) => n.id === carb.id);
-        const redProds = carbNode ? buildCarbonylReductionProducts(carbNode.graph, carb.title) : null;
+        const nuNode = nodes.find((n) => n.id === nu.id);
+        const redProds = carbNode && nuNode
+          ? (buildComplexHydrideReductionProducts(carbNode.graph, nuNode.graph, carb.title, nu.title)
+            ?? buildCarbonylReductionProducts(carbNode.graph, carb.title))
+          : carbNode
+            ? buildCarbonylReductionProducts(carbNode.graph, carb.title)
+            : null;
         pathways.push({
           title: `羰基氢负离子还原（${carb.title} + ${nu.title}）`,
           reactionClass: 'carbonyl_reduction',
           severity: 'info',
           confidenceTier: 'high',
-          summary: `${nu.title} 向 ${carb.title} 的羰基碳转移氢负离子，还原为相应醇类（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+          summary: `${nu.title} 向 ${carb.title} 的羰基碳转移氢负离子，还原为相应醇/烷氧金属氢化物中间体（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
           deltaGKjMol: dg,
           kinetics: kin,
           ...(redProds ? { products: redProds } : {}),
+        });
+      } else if (nu.isGrignardReagent) {
+        const dg = -135;
+        const kin = estimateKineticBarrierBep('carbonyl_addition', dg, tempK);
+        const carbNode = nodes.find((n) => n.id === carb.id);
+        const nuNode = nodes.find((n) => n.id === nu.id);
+        const grigProds = carbNode && nuNode
+          ? buildGrignardAdditionProducts(carbNode.graph, nuNode.graph, carb.title, nu.title)
+          : null;
+        pathways.push({
+          title: `格氏试剂 1,2-亲核加成（${carb.title} + ${nu.title}）`,
+          reactionClass: 'carbonyl_addition',
+          severity: 'info',
+          confidenceTier: 'high',
+          summary: `格氏试剂 ${nu.title} 的碳负离子端亲核进攻 ${carb.title} 羰基碳，经六元环过渡态生成烷氧卤化镁中间体（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+          ...(grigProds ? { products: grigProds } : {}),
         });
       } else if (nu.isCarbonylNucleophile) {
         const dg = -35;
@@ -2005,18 +2171,32 @@ export function evaluateMixtureReactivityLocal(
         if (base.pkaConjAcid < -1.0 && !(base.formula === 'C2H6OS' && acid.formula === 'H2O4S')) continue;
         // Do not emit acid-base for pure acyl substitution / carbonyl addition pairs unless ΔpKa is genuinely > 2
         const dpka = base.pkaConjAcid - acid.pkaAcid;
-        // 碳酸氢盐（HCO3-, pKaH=6.35）因生成的 H2CO3 立即分解逸出 CO2 推动平衡，阈值放宽至 1.2
-        const minDpka = acid.pkaAcid <= -2.0 ? 0.5 : (base.pkaConjAcid >= 6.0 && base.pkaConjAcid <= 6.5) ? 1.2 : 2.0;
+        // 碳酸氢盐（HCO3-, pKaH=6.35，逸出 CO2）或氟化物（F-, pKaH=3.17，生成挥发性 HF）推动平衡，阈值放宽
+        const minDpka = acid.pkaAcid <= -2.0
+          ? 0.5
+          : (base.pkaConjAcid >= 6.0 && base.pkaConjAcid <= 6.5) || base.anions.includes('F-')
+            ? 0.9
+            : 2.0;
         if (dpka > minDpka) {
           const dg = Math.round(-5.708 * dpka * (tempK / 298.15) * 10) / 10;
           const kin = estimateKineticBarrierBep('acid_base', dg, tempK);
           const isDmsoH2so4 = (base.formula === 'C2H6OS' && acid.formula === 'H2O4S');
+          const isCyanideAcid =
+            base.pkaConjAcid !== null &&
+            Math.abs(base.pkaConjAcid - 9.21) < 0.05 &&
+            acid.pkaAcid <= 2.0;
+          const isConcH2so4 = acid.formula === 'H2O4S';
           const extraNote = isDmsoH2so4
             ? '；DMSO 亚砜氧被浓硫酸快速质子化生成 [Me₂S=OH]⁺ HSO₄⁻ 盐（强烈放热）；若受热（>330 K）易进一步触发 Pummerer 重排与氧化分解（析出 SO₂ / Me₂S）'
-            : '';
-          // 用增强版质子转移图重写器（支持显式H、1:1 碱金属迁移、H2CO3→H2O+CO2 分解）
-          const acidProtonSite = acid.acceptorSites.find((s) => s.role === 'acidic_proton');
-          const baseDonorSite = base.donorSites[0]
+            : isCyanideAcid
+              ? `；⚠ 剧毒气体高危警示（NFPA 健康 4 / GHS 急性毒性 1 类）：瞬间放出剧毒易挥发氰化氢（HCN↑，沸点 25.6 °C）${isConcH2so4 ? '，在浓硫酸强脱水作用下还会进一步水解/分解放出剧毒一氧化碳（CO↑）与硫酸氢铵（NH₄HSO₄）' : ''}`
+              : '';
+          // 用增强版质子转移图重写器（按评分降序选最高分负电荷/碱位点，防止误选羧酸根的 =O）
+          const acidProtonSite = [...acid.acceptorSites]
+            .filter((s) => s.role === 'acidic_proton')
+            .sort((x, y) => y.score - x.score)[0];
+          const baseDonorSite = [...base.donorSites]
+            .sort((x, y) => y.score - x.score)[0]
             ?? base.acceptorSites.find((s) => s.role === 'lone_pair_donor');
           const acidNodeRef = nodes.find((n) => n.id === acid.id);
           const baseNodeRef = nodes.find((n) => n.id === base.id);
@@ -2032,9 +2212,11 @@ export function evaluateMixtureReactivityLocal(
             ) ?? undefined;
           }
           pathways.push({
-            title: `酸碱质子转移成盐（${acid.title} + ${base.title}，ΔpKa ≈ +${dpka.toFixed(1)}）`,
+            title: isCyanideAcid
+              ? `剧烈酸碱质子转移（${acid.title} + ${base.title} → 逸出剧毒 HCN↑，ΔpKa ≈ +${dpka.toFixed(1)}）`
+              : `酸碱质子转移成盐（${acid.title} + ${base.title}，ΔpKa ≈ +${dpka.toFixed(1)}）`,
             reactionClass: 'acid_base',
-            severity: isDmsoH2so4 && tempK >= 330 ? 'warning' : 'info',
+            severity: isCyanideAcid ? 'danger' : isDmsoH2so4 && tempK >= 330 ? 'warning' : 'info',
             confidenceTier: 'high',
             summary: `ΔpKa = +${dpka.toFixed(1)}，质子转移热力学自发（ΔG ≈ ${dg} kJ/mol）且近无能垒（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）${extraNote}。`,
             deltaGKjMol: dg,
@@ -2244,9 +2426,65 @@ export function autoCompleteSmallByproducts(
     }
   }
 
-  // 动态离去基团基库：从反应物图拓扑自动提取酯/酸酐/磺酸酯切分产生的有机离去基团（如 R'OH、R'COOH）
+  // 动态离去基团基库：从反应物图拓扑自动提取酯/酸酐/磺酸酯切分产生的有机离去基团（如 R'OH、R'COOH），并生成可落盘 SMILES
   const dynamicBasis: SmallByproductSpec[] = [];
-  const collectSubtreeAtoms = (g: ChemGraph, startId: number, blockedId: number): Record<number, number> | null => {
+  const zToSmilesSym: Record<number, string> = {
+    1: 'H', 5: 'B', 6: 'C', 7: 'N', 8: 'O', 9: 'F', 15: 'P', 16: 'S', 17: 'Cl', 35: 'Br', 53: 'I',
+  };
+  const serializeSubtreeToSmiles = (
+    g: ChemGraph,
+    rootId: number,
+    allowedIds: Set<number>
+  ): string => {
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    const adj = new Map<number, Array<{ to: number; order: number }>>();
+    for (const id of allowedIds) adj.set(id, []);
+    for (const b of g.bonds) {
+      if (allowedIds.has(b.from) && allowedIds.has(b.to)) {
+        adj.get(b.from)!.push({ to: b.to, order: b.order });
+        adj.get(b.to)!.push({ to: b.from, order: b.order });
+      }
+    }
+    const visited = new Set<number>();
+    const ringNums = new Map<string, number>();
+    let nextRing = 1;
+    const edgeKey = (u: number, v: number) => (u < v ? `${u}-${v}` : `${v}-${u}`);
+    const dfs = (u: number, parent: number): string => {
+      visited.add(u);
+      const atom = amap.get(u);
+      if (!atom || atom.atomic_num === 1) return '';
+      const sym = zToSmilesSym[atom.atomic_num] ?? `[#${atom.atomic_num}]`;
+      const branches: string[] = [];
+      let ringSuffix = '';
+      for (const e of adj.get(u) ?? []) {
+        if (e.to === parent) continue;
+        const nb = amap.get(e.to);
+        if (!nb || nb.atomic_num === 1) continue;
+        const bSym = e.order === 2 ? '=' : e.order === 3 ? '#' : '';
+        if (visited.has(e.to)) {
+          const k = edgeKey(u, e.to);
+          if (!ringNums.has(k)) {
+            ringNums.set(k, nextRing++);
+          }
+          ringSuffix += `${bSym}${ringNums.get(k)}`;
+        } else {
+          const childStr = dfs(e.to, u);
+          if (childStr) branches.push(`${bSym}${childStr}`);
+        }
+      }
+      if (branches.length === 0) return `${sym}${ringSuffix}`;
+      if (branches.length === 1) return `${sym}${ringSuffix}${branches[0]}`;
+      const last = branches.pop()!;
+      return `${sym}${ringSuffix}${branches.map((b) => `(${b})`).join('')}${last}`;
+    };
+    return dfs(rootId, -1);
+  };
+
+  const collectSubtreeAtoms = (
+    g: ChemGraph,
+    startId: number,
+    blockedId: number
+  ): { counts: Record<number, number>; smiles: string } | null => {
     const amap = new Map(g.atoms.map((a) => [a.id, a]));
     const adj = new Map<number, number[]>();
     for (const a of g.atoms) adj.set(a.id, []);
@@ -2255,6 +2493,7 @@ export function autoCompleteSmallByproducts(
       adj.get(b.to)?.push(b.from);
     }
     const visited = new Set<number>([blockedId]);
+    const subIds = new Set<number>();
     const queue = [startId];
     const counts: Record<number, number> = {};
     let heavy = 0;
@@ -2262,6 +2501,7 @@ export function autoCompleteSmallByproducts(
       const cur = queue.shift()!;
       if (visited.has(cur)) continue;
       visited.add(cur);
+      subIds.add(cur);
       const atom = amap.get(cur);
       if (!atom) continue;
       if (atom.atomic_num !== 1) heavy++;
@@ -2275,7 +2515,8 @@ export function autoCompleteSmallByproducts(
     if (heavy === 0 || heavy >= g.atoms.filter((a) => a.atomic_num !== 1).length) return null;
     // 补 1 个质子成闭壳层中性离去分子（如 -OR -> HOR, -OC(=O)R -> HOOC-R）
     counts[1] = (counts[1] ?? 0) + 1;
-    return counts;
+    const smiles = serializeSubtreeToSmiles(g, startId, subIds);
+    return { counts, smiles };
   };
 
   for (const g of reactantGraphs) {
@@ -2295,8 +2536,9 @@ export function autoCompleteSmallByproducts(
           if (e.order !== 1) continue;
           const nb = amap.get(e.to);
           if (!nb || ![7, 8, 16].includes(nb.atomic_num)) continue;
-          const sub = collectSubtreeAtoms(g, nb.id, a.id);
-          if (sub) {
+          const subRes = collectSubtreeAtoms(g, nb.id, a.id);
+          if (subRes) {
+            const sub = subRes.counts;
             const cCnt = sub[6] ?? 0;
             const hCnt = sub[1] ?? 0;
             const oCnt = sub[8] ?? 0;
@@ -2306,7 +2548,7 @@ export function autoCompleteSmallByproducts(
             if (formula) {
               dynamicBasis.push({
                 formula: `${formula}(离去基)`,
-                smiles: '',
+                smiles: subRes.smiles,
                 atoms: sub,
                 bondSumKj: Math.max(800, Object.values(sub).reduce((acc, v) => acc + v * 360, 0)),
                 isGas: false,
@@ -2342,9 +2584,40 @@ export function autoCompleteSmallByproducts(
     });
   });
 
-  const combinedBasis = [...SMALL_BYPRODUCT_BASIS, ...dynamicBasis].filter(
-    (spec) => spec.formula !== 'CO2' || hasDecarboxylationPrecursor
-  );
+  // 酸碱共存禁令：若反应物或主产物中含强酸（H2SO4、磺酸 -SO3H、游离 HCl/HBr/HI/HNO3），
+  // 严禁把强碱 NaOH / KOH / LiOH / NH3 当作合法稳定副产物；同理强碱体系禁止产出游离强酸。
+  const isStrongAcidGraph = (g: ChemGraph): boolean => {
+    const heavy = g.atoms.filter((a) => a.atomic_num !== 1);
+    if (heavy.length === 1 && [9, 17, 35, 53].includes(heavy[0].atomic_num) && (heavy[0].formal_charge ?? 0) === 0) {
+      return true; // HCl / HBr / HI / HF
+    }
+    const amap = new Map(g.atoms.map((a) => [a.id, a]));
+    const adj = new Map<number, Array<{ to: number; order: number }>>();
+    for (const a of g.atoms) adj.set(a.id, []);
+    for (const b of g.bonds) {
+      adj.get(b.from)?.push({ to: b.to, order: b.order });
+      adj.get(b.to)?.push({ to: b.from, order: b.order });
+    }
+    // 含 S(=O)2-OH（硫酸 / 磺酸）
+    return g.atoms.some((a) => {
+      if (a.atomic_num !== 16) return false;
+      const nbs = adj.get(a.id) ?? [];
+      const dblO = nbs.filter((e) => e.order >= 2 && amap.get(e.to)?.atomic_num === 8).length;
+      const hasOh = nbs.some((e) => {
+        const o = amap.get(e.to);
+        return e.order === 1 && o?.atomic_num === 8 && ((o.implicit_h || 0) > 0 || (adj.get(o.id) ?? []).some((oe) => amap.get(oe.to)?.atomic_num === 1));
+      });
+      return dblO >= 2 && hasOh;
+    });
+  };
+  const systemHasStrongAcid = [...reactantGraphs, candidateGraph].some(isStrongAcidGraph);
+  const STRONG_BASE_BYPRODUCTS = new Set(['NaOH', 'KOH', 'LiOH', 'NH3']);
+
+  const combinedBasis = [...SMALL_BYPRODUCT_BASIS, ...dynamicBasis].filter((spec) => {
+    if (spec.formula === 'CO2' && !hasDecarboxylationPrecursor) return false;
+    if (systemHasStrongAcid && STRONG_BASE_BYPRODUCTS.has(spec.formula)) return false;
+    return true;
+  });
   const eligible = combinedBasis.filter((spec) =>
     Object.keys(spec.atoms).every((zStr) => (diff.get(Number(zStr)) ?? 0) >= spec.atoms[Number(zStr)])
   );
@@ -2400,6 +2673,110 @@ export function autoCompleteSmallByproducts(
   }
 
   return { balanced: false, byproducts: [], byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
+}
+
+/**
+ * 残余原子强补齐器（即使 ReactionT5 输出疑似幻觉，也尽力将差额原子分解为“常见小分子 + 残余碎片”），
+ * 用于展示完整副产物，并通过副产物的存在性与类型反推 T5 结论是否可靠。
+ */
+export function decomposeResidualByproducts(
+  reactantGraphs: ChemGraph[],
+  candidateGraph: ChemGraph,
+  reactantCoeffs?: number[]
+): {
+  extracted: Array<{
+    formula: string;
+    smiles: string;
+    coeff: number;
+    plausibility: 'common' | 'implausible' | 'residual';
+    note: string;
+  }>;
+  residualFormula: string | null;
+} {
+  const countMap = (graphs: ChemGraph[], coeffs?: number[]) => {
+    const m = new Map<number, number>();
+    graphs.forEach((g, idx) => {
+      const c = coeffs?.[idx] ?? 1;
+      for (const a of g.atoms) {
+        m.set(a.atomic_num, (m.get(a.atomic_num) ?? 0) + c);
+        if (a.implicit_h > 0) m.set(1, (m.get(1) ?? 0) + a.implicit_h * c);
+      }
+    });
+    return m;
+  };
+  const rMap = countMap(reactantGraphs, reactantCoeffs);
+  const pMap = countMap([candidateGraph], [1]);
+  const rem = new Map<number, number>();
+  for (const z of new Set([...rMap.keys(), ...pMap.keys()])) {
+    const d = (rMap.get(z) ?? 0) - (pMap.get(z) ?? 0);
+    if (d > 0) rem.set(z, d);
+  }
+  if (rem.size === 0) return { extracted: [], residualFormula: null };
+
+  const sym: Record<number, string> = {
+    1: 'H', 3: 'Li', 5: 'B', 6: 'C', 7: 'N', 8: 'O', 9: 'F', 11: 'Na', 12: 'Mg', 13: 'Al',
+    14: 'Si', 15: 'P', 16: 'S', 17: 'Cl', 19: 'K', 35: 'Br', 47: 'Ag', 53: 'I',
+  };
+  const order = [6, 1, 7, 8, 9, 15, 16, 17, 35, 53, 3, 11, 12, 13, 19, 47];
+  const fmt = (m: Map<number, number>): string =>
+    [...m.entries()]
+      .filter(([, v]) => v > 0)
+      .sort(([a], [b]) => (order.indexOf(a) === -1 ? 999 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 999 : order.indexOf(b)))
+      .map(([z, v]) => `${sym[z] ?? `Z${z}`}${v > 1 ? v : ''}`)
+      .join('');
+
+  // 按重原子数降序贪心剥离常见小分子副产物
+  const sortedBasis = [...SMALL_BYPRODUCT_BASIS].sort((a, b) => {
+    const ha = Object.entries(a.atoms).reduce((s, [z, v]) => s + (Number(z) === 1 ? 0 : v), 0);
+    const hb = Object.entries(b.atoms).reduce((s, [z, v]) => s + (Number(z) === 1 ? 0 : v), 0);
+    return hb - ha;
+  });
+
+  const extracted: Array<{
+    formula: string;
+    smiles: string;
+    coeff: number;
+    plausibility: 'common' | 'implausible' | 'residual';
+    note: string;
+  }> = [];
+
+  for (const spec of sortedBasis) {
+    let coeff = 0;
+    while (coeff < 3) {
+      const fits = Object.entries(spec.atoms).every(([zStr, cnt]) => (rem.get(Number(zStr)) ?? 0) >= cnt);
+      if (!fits) break;
+      for (const [zStr, cnt] of Object.entries(spec.atoms)) {
+        const z = Number(zStr);
+        const left = (rem.get(z) ?? 0) - cnt;
+        if (left <= 0) rem.delete(z);
+        else rem.set(z, left);
+      }
+      coeff += 1;
+    }
+    if (coeff > 0) {
+      const suspicious = spec.formula === 'O2' || spec.formula === 'CO';
+      extracted.push({
+        formula: spec.formula,
+        smiles: spec.smiles,
+        coeff,
+        plausibility: suspicious ? 'implausible' : 'common',
+        note: suspicious ? '该小分子副产物在常规条件下极难自发生成' : '贪心剥离的常见小分子副产物',
+      });
+    }
+    if (rem.size === 0) break;
+  }
+
+  const residualFormula = rem.size > 0 ? fmt(rem) : null;
+  if (residualFormula) {
+    extracted.push({
+      formula: `[残余 ${residualFormula}]`,
+      smiles: '',
+      coeff: 1,
+      plausibility: 'residual',
+      note: '剩余原子无法组成常见稳定中性副产物，提示主产物可能存在 AI 幻觉',
+    });
+  }
+  return { extracted, residualFormula };
 }
 
 /**

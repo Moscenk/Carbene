@@ -125,13 +125,26 @@ export function finalizeAndValidateGraph(g: ChemGraph, idSuffix: string): ChemGr
     boSum.set(b.from, (boSum.get(b.from) ?? 0) + ord);
     boSum.set(b.to, (boSum.get(b.to) ?? 0) + ord);
   }
+  const adjVal = buildAdj(analyzed);
+  const aMapVal = new Map(analyzed.atoms.map((a) => [a.id, a]));
   for (const a of analyzed.atoms) {
     if ((a.implicit_h ?? 0) < 0) return null;
     const totalVal = (boSum.get(a.id) ?? 0) + (a.implicit_h ?? 0);
     if (a.atomic_num === 6 && totalVal > 4.6) return null; // 禁止五价碳
     if (a.atomic_num === 7 && totalVal > 4.6) return null;
     if (a.atomic_num === 8 && totalVal > 3.6) return null;
-    if ([9, 17, 35, 53].includes(a.atomic_num) && totalVal > 1.5 && a.formal_charge === 0) return null;
+    if (a.atomic_num === 9 && totalVal > 1.5 && a.formal_charge === 0) return null;
+    if ([17, 35, 53].includes(a.atomic_num)) {
+      const bondedToOxOrF = (adjVal.get(a.id) ?? []).some((e) => {
+        const z = aMapVal.get(e.to)?.atomic_num ?? 0;
+        return z === 8 || z === 9;
+      });
+      if (bondedToOxOrF) {
+        if (totalVal > 7.5) return null; // 含氧卤酸/高价卤素最高 7 价（如 ClO4-、IO4-）
+      } else if (totalVal > 1.5 && a.formal_charge === 0) {
+        return null;
+      }
+    }
   }
   return analyzed;
 }
@@ -465,23 +478,27 @@ export function buildFullIonPairGraph(cation: string, anion: string, suffix: str
   return combineFragmentsAsSalt(frags, suffix);
 }
 
-/** 识别离子盐图中的旁观阳离子与阴离子片段 */
+/** 识别离子盐图中的旁观阳离子、阴离子与中性分子片段 */
 function splitSaltSpectatorCations(g: ChemGraph): {
   cations: ChemGraph[];
   anions: ChemGraph[];
+  neutrals: ChemGraph[];
 } {
   const comps = splitConnectedComponents(g);
   const cations: ChemGraph[] = [];
   const anions: ChemGraph[] = [];
+  const neutrals: ChemGraph[] = [];
   for (const c of comps) {
     const q = c.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
     if (q > 0 && c.atoms.length === 1 && METAL_CATION_Z.has(c.atoms[0].atomic_num)) {
       cations.push(c);
     } else if (q < 0) {
       anions.push(c);
+    } else {
+      neutrals.push(c);
     }
   }
-  return { cations, anions };
+  return { cations, anions, neutrals };
 }
 
 /** 1b. 完整离子复分解沉淀产物构造器（沉淀物 + 旁观可溶盐副产物，保证整式精确配平） */
@@ -533,6 +550,29 @@ export function buildIonicPrecipitationProducts(
         });
       }
     }
+  } else if (!spectatorCation && spectatorAnion) {
+    // 酸作为阴离子源（如 BaCl2 + H2SO4 -> BaSO4↓ + 2 HCl）：给旁观阴离子补质子成酸
+    const aCharge = spectatorAnion.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
+    if (aCharge < 0) {
+      const protonated = cloneGraph(spectatorAnion);
+      const negAtom = protonated.atoms.find((a) => (a.formal_charge ?? 0) < 0);
+      if (negAtom) {
+        const addH = Math.abs(negAtom.formal_charge ?? 0);
+        negAtom.formal_charge = 0;
+        negAtom.implicit_h = (negAtom.implicit_h ?? 0) + addH;
+        const acidBp = finalizeAndValidateGraph(protonated, `spec-acid-${catLabel}-${anLabel}`);
+        if (acidBp) {
+          const sum = computeSummary(acidBp);
+          products.push({
+            graph: acidBp,
+            title: `游离酸副产物（${sum.formula}）`,
+            coeff: 1,
+            isByproduct: true,
+            notes: '复分解沉淀释放的游离酸副产物',
+          });
+        }
+      }
+    }
   }
   return products;
 }
@@ -572,6 +612,37 @@ export function buildEnhancedProtonTransferProducts(
   if (!baseAtom) return null;
   baseAtom.implicit_h = (baseAtom.implicit_h ?? 0) + 1;
   baseAtom.formal_charge = (baseAtom.formal_charge ?? 0) + 1;
+
+  // 特判：二价碱土金属氢氧化物 M(OH)2（Ca(OH)2 / Ba(OH)2 / Mg(OH)2）与一元酸 HA 反应 -> M(A)2 + 2 H2O
+  const divalentCat = base.atoms.find(
+    (a) => [12, 20, 38, 56].includes(a.atomic_num) && (a.formal_charge ?? 0) === 2
+  );
+  const baseOhAtoms = base.atoms.filter(
+    (a) => a.atomic_num === 8 && (a.formal_charge ?? 0) === -1 && ((a.implicit_h ?? 0) === 1)
+  );
+  if (divalentCat && baseOhAtoms.length === 2 && (acidHeavyAtom.formal_charge ?? 0) === -1) {
+    const catFrag = makeRawGraph('div-cat', [{ ...divalentCat, id: 1, pos_2d: [0, 0] }], []);
+    const saltGraph = combineFragmentsAsSalt([catFrag, cloneGraph(acid), cloneGraph(acid)], 'pt-div-salt');
+    const h2o = buildStandardSmallGraph('H2O', 'pt-div-h2o');
+    if (saltGraph && h2o) {
+      const sSum = computeSummary(saltGraph);
+      return [
+        {
+          graph: saltGraph,
+          title: `${acidTitle} 盐（${sSum.formula}）`,
+          coeff: 1,
+          notes: '二价碱土氢氧化物完全中和生成的盐',
+        },
+        {
+          graph: h2o,
+          title: '水（H₂O）',
+          coeff: 2,
+          isByproduct: true,
+          notes: '酸碱中和生成的水',
+        },
+      ];
+    }
+  }
 
   // 精准搬运 1 个电荷当量的碱金属旁观阳离子给共轭碱成盐（修复 Na2CO3 把两个 Na+ 全搬走的 Bug）
   let movedSalt = false;
@@ -615,7 +686,7 @@ export function buildEnhancedProtonTransferProducts(
   const acidSum = computeSummary(acidFinal);
   const baseSum = computeSummary(baseFinal);
 
-  // 碳酸（CH2O3）在常温下自发分解为 H2O + CO2↑
+  // 碳酸（CH2O3）在常温下自发分解为 H2O + CO2↑；亚硫酸（H2O3S）自发分解为 H2O + SO2↑
   if (baseSum.formula === 'CH2O3' && baseFinal.atoms.every((a) => (a.formal_charge ?? 0) === 0)) {
     const h2o = buildStandardSmallGraph('H2O', 'pt-h2o');
     const co2 = buildStandardSmallGraph('CO2', 'pt-co2');
@@ -629,6 +700,22 @@ export function buildEnhancedProtonTransferProducts(
         },
         { graph: h2o, title: '水（H₂O）', coeff: 1, isByproduct: true, notes: '碳酸分解副产物' },
         { graph: co2, title: '二氧化碳（CO₂↑）', coeff: 1, isByproduct: true, notes: '碳酸自发分解逸出 CO₂ 气体' },
+      ];
+    }
+  }
+  if (baseSum.formula === 'H2O3S' && baseFinal.atoms.every((a) => (a.formal_charge ?? 0) === 0)) {
+    const h2o = buildStandardSmallGraph('H2O', 'pt-h2o-so2');
+    const so2 = buildStandardSmallGraph('SO2', 'pt-so2');
+    if (h2o && so2) {
+      return [
+        {
+          graph: acidFinal,
+          title: movedSalt ? `${acidTitle} 盐（${acidSum.formula}）` : `${acidTitle} 共轭碱（${acidSum.formula}）`,
+          coeff: 1,
+          notes: '质子转移后生成的共轭碱盐',
+        },
+        { graph: h2o, title: '水（H₂O）', coeff: 1, isByproduct: true, notes: '亚硫酸分解副产物' },
+        { graph: so2, title: '二氧化硫（SO₂↑）', coeff: 1, isByproduct: true, notes: '亚硫酸自发分解逸出刺激性 SO₂ 气体' },
       ];
     }
   }
@@ -696,7 +783,7 @@ export function buildAcylSubstitutionProducts(
   }
   if (acylCId === null || lgAtomId === null) return null;
 
-  // 断开 C(=O)-X 键，拆成酰基片段 + 离去基团片段
+  // 断开 C(=O)-X 键；环状酸酐断开后仍为 1 个连通分量（开环加成，无独立副产物）
   elec.bonds = elec.bonds.filter(
     (b) => !((b.from === acylCId && b.to === lgAtomId) || (b.from === lgAtomId && b.to === acylCId))
   );
@@ -704,10 +791,11 @@ export function buildAcylSubstitutionProducts(
   const acylFrag = comps.find((c) => c.atoms.some((a) => a.id === acylCId));
   const lgFrag = comps.find((c) => c.atoms.some((a) => a.id === lgAtomId));
   if (!acylFrag || !lgFrag) return null;
+  const isCyclicAnhydrideRingOpening = acylFrag === lgFrag;
 
   // 在亲核体上定位亲核进攻原子（优先带负电 O-/S-，其次中性 N-H > S-H > O-H）
-  const { cations: nuCations, anions: nuMainComps } = splitSaltSpectatorCations(cloneGraph(nuGraph));
-  const nuWork = nuMainComps[0];
+  const { cations: nuCations, anions: nuMainComps, neutrals: nuNeutrals } = splitSaltSpectatorCations(cloneGraph(nuGraph));
+  const nuWork = nuMainComps[0] ?? nuNeutrals[0];
   if (!nuWork) return null;
   const nAdj = buildAdj(nuWork);
   const nMap = new Map(nuWork.atoms.map((a) => [a.id, a]));
@@ -724,6 +812,34 @@ export function buildAcylSubstitutionProducts(
   if (!nuAtom) return null;
 
   const lgAtom = lgFrag.atoms.find((a) => a.id === lgAtomId)!;
+  const kindLabel = nuAtom.atomic_num === 7 ? '酰胺' : nuAtom.atomic_num === 16 ? '硫酯' : '酯';
+
+  if (isCyclicAnhydrideRingOpening) {
+    // 环状酸酐开环：亲核体直接接在酰基碳上，剥离的质子移至同分子羧酸氧（100% 原子经济单产物）
+    if (isAnionicNu) {
+      nuAtom.formal_charge = 0;
+      lgAtom.formal_charge = (lgAtom.formal_charge ?? 0) - 1;
+    } else {
+      if (!stripOneH(nuWork, nuAtom.id)) return null;
+      lgAtom.implicit_h = (lgAtom.implicit_h ?? 0) + 1;
+    }
+    let opened = mergeAndBond(acylFrag, acylCId, nuWork, nuAtom.id, 1, 'cyclic-anh-open');
+    if (!opened) return null;
+    if (isAnionicNu && nuCations.length > 0) {
+      opened = combineFragmentsAsSalt([nuCations[0], opened], 'cyclic-anh-salt');
+      if (!opened) return null;
+    }
+    const openSum = computeSummary(opened);
+    return [
+      {
+        graph: opened,
+        title: `环状酸酐开环${kindLabel}酸（${openSum.formula}）`,
+        coeff: 1,
+        notes: `${nuTitle} 亲核开环 ${elecTitle} 生成的单${kindLabel}单羧酸（100% 原子经济）`,
+      },
+    ];
+  }
+
   let byproductGraph: ChemGraph | null = null;
   if (isAnionicNu) {
     nuAtom.formal_charge = 0;
@@ -744,7 +860,6 @@ export function buildAcylSubstitutionProducts(
 
   const mainSum = computeSummary(mainProduct);
   const bpSum = computeSummary(byproductGraph);
-  const kindLabel = nuAtom.atomic_num === 7 ? '酰胺' : nuAtom.atomic_num === 16 ? '硫酯' : '酯';
   return [
     {
       graph: mainProduct,
@@ -796,8 +911,8 @@ export function buildSn2Products(
   const halFrag = sComps.find((c) => c.atoms.some((a) => a.id === halId));
   if (!subFrag || !halFrag) return null;
 
-  const { cations: nuCations, anions: nuMainComps } = splitSaltSpectatorCations(cloneGraph(nuGraph));
-  const nuWork = nuMainComps[0];
+  const { cations: nuCations, anions: nuMainComps, neutrals: nuNeutrals } = splitSaltSpectatorCations(cloneGraph(nuGraph));
+  const nuWork = nuMainComps[0] ?? nuNeutrals[0];
   if (!nuWork) return null;
   const nAdj = buildAdj(nuWork);
   const nMap = new Map(nuWork.atoms.map((a) => [a.id, a]));
@@ -982,8 +1097,8 @@ export function buildCarbonylAdditionProducts(
   const a2 = amap.get(coBond.to)!;
   const [c, o] = a1.atomic_num === 6 ? [a1, a2] : [a2, a1];
 
-  const { anions: nuMainComps } = splitSaltSpectatorCations(cloneGraph(nuGraph));
-  const nuWork = nuMainComps[0];
+  const { anions: nuMainComps, neutrals: nuNeutrals } = splitSaltSpectatorCations(cloneGraph(nuGraph));
+  const nuWork = nuMainComps[0] ?? nuNeutrals[0];
   if (!nuWork) return null;
   const nAdj = buildAdj(nuWork);
 
@@ -1158,8 +1273,8 @@ export function buildMichaelAdditionProducts(
   }
   if (cAlphaId === null || cBetaId === null) return null;
 
-  const { anions: nuMainComps } = splitSaltSpectatorCations(cloneGraph(nuGraph));
-  const nuWork = nuMainComps[0];
+  const { anions: nuMainComps, neutrals: nuNeutrals } = splitSaltSpectatorCations(cloneGraph(nuGraph));
+  const nuWork = nuMainComps[0] ?? nuNeutrals[0];
   if (!nuWork) return null;
   const nAdj = buildAdj(nuWork);
   const nMap = new Map(nuWork.atoms.map((a) => [a.id, a]));
@@ -1433,4 +1548,230 @@ export function buildInorganicRedoxProducts(
   }
 
   return null;
+}
+
+/** 11. 通用过氧酸（mCPBA 等 R-C(=O)O-OH）烯烃 Prilezhaev 环氧化产物图重写器（严格原子守恒） */
+export function buildAlkeneEpoxidationProducts(
+  alkeneGraph: ChemGraph,
+  peroxyacidGraph: ChemGraph,
+  alkeneTitle: string,
+  peroxyacidTitle: string
+): PathwayProductSpec[] | null {
+  const alk = cloneGraph(alkeneGraph);
+  const per = cloneGraph(peroxyacidGraph);
+  const aMap = new Map(alk.atoms.map((a) => [a.id, a]));
+  const ccBond = alk.bonds.find((b) => {
+    if (b.order !== 2 || b.is_aromatic) return false;
+    const u = aMap.get(b.from);
+    const v = aMap.get(b.to);
+    return u?.atomic_num === 6 && v?.atomic_num === 6 && !u.is_aromatic && !v.is_aromatic;
+  });
+  if (!ccBond) return null;
+
+  // 在过氧酸中找 O-O 过氧键（一端连 C=O，另一端带 H）
+  const pAdj = buildAdj(per);
+  const pMap = new Map(per.atoms.map((a) => [a.id, a]));
+  let innerOId: number | null = null;
+  let outerOId: number | null = null;
+  for (const b of per.bonds) {
+    if (b.order !== 1) continue;
+    const o1 = pMap.get(b.from);
+    const o2 = pMap.get(b.to);
+    if (!o1 || !o2 || o1.atomic_num !== 8 || o2.atomic_num !== 8) continue;
+    const isAcylO = (oid: number) =>
+      (pAdj.get(oid) ?? []).some(
+        (e) =>
+          pMap.get(e.to)?.atomic_num === 6 &&
+          (pAdj.get(e.to) ?? []).some((ce) => ce.order === 2 && pMap.get(ce.to)?.atomic_num === 8)
+      );
+    if (isAcylO(o1.id) && !isAcylO(o2.id)) {
+      innerOId = o1.id;
+      outerOId = o2.id;
+      break;
+    } else if (isAcylO(o2.id) && !isAcylO(o1.id)) {
+      innerOId = o2.id;
+      outerOId = o1.id;
+      break;
+    }
+  }
+  if (innerOId === null || outerOId === null) return null;
+
+  // 剥离 outerO（及其相连显式 H 如果有）并将 H 归还 innerO -> 精确还原为对应羧酸
+  const outerO = pMap.get(outerOId)!;
+  const innerO = pMap.get(innerOId)!;
+  const hMoved = stripOneH(per, outerOId);
+  if (!hMoved && (outerO.implicit_h ?? 0) === 0) return null;
+  per.bonds = per.bonds.filter((b) => b.from !== outerOId && b.to !== outerOId);
+  per.atoms = per.atoms.filter((a) => a.id !== outerOId);
+  innerO.implicit_h = (innerO.implicit_h ?? 0) + 1;
+  const acidByproduct = finalizeAndValidateGraph(per, 'epox-acid');
+  if (!acidByproduct) return null;
+
+  // 烯烃 C=C 降为单键并桥接氧原子成三元环氧化物
+  ccBond.order = 1;
+  const uAtom = aMap.get(ccBond.from)!;
+  const vAtom = aMap.get(ccBond.to)!;
+  const maxId = alk.atoms.reduce((m, a) => Math.max(m, a.id), 0);
+  const mx = ((uAtom.pos_2d?.[0] ?? 0) + (vAtom.pos_2d?.[0] ?? 0)) / 2;
+  const my = ((uAtom.pos_2d?.[1] ?? 0) + (vAtom.pos_2d?.[1] ?? 0)) / 2 - 36;
+  const oxId = maxId + 1;
+  alk.atoms.push(makeAtom(oxId, 8, 0, 0, mx, my));
+  alk.bonds.push(
+    { id: alk.bonds.length + 1, from: uAtom.id, to: oxId, order: 1, stereo: 'None' },
+    { id: alk.bonds.length + 2, from: vAtom.id, to: oxId, order: 1, stereo: 'None' }
+  );
+  const epoxide = finalizeAndValidateGraph(alk, 'epoxide');
+  if (!epoxide) return null;
+
+  const epSum = computeSummary(epoxide);
+  const acSum = computeSummary(acidByproduct);
+  return [
+    {
+      graph: epoxide,
+      title: `环氧化合物（${epSum.formula}）`,
+      coeff: 1,
+      notes: `${alkeneTitle} 经 ${peroxyacidTitle} 协同蝶形过渡态环氧化生成`,
+    },
+    {
+      graph: acidByproduct,
+      title: `羧酸副产物（${acSum.formula}）`,
+      coeff: 1,
+      isByproduct: true,
+      notes: `${peroxyacidTitle} 转移活性氧后还原生成的羧酸`,
+    },
+  ];
+}
+
+/** 12. 通用格氏试剂（R-Mg-X）对醛/酮/醌 1,2-亲核加成产物图重写器（严格 1:1 原子守恒） */
+export function buildGrignardAdditionProducts(
+  carbGraph: ChemGraph,
+  grignardGraph: ChemGraph,
+  carbTitle: string,
+  grignardTitle: string
+): PathwayProductSpec[] | null {
+  const carb = cloneGraph(carbGraph);
+  const grig = cloneGraph(grignardGraph);
+  const cAdj = buildAdj(carb);
+  const cMap = new Map(carb.atoms.map((a) => [a.id, a]));
+
+  // 找醛/酮/醌的 C=O（排除羧酸/酯/酰胺/酰卤中的酰基碳，优先醛酮）
+  let cId: number | null = null;
+  let oId: number | null = null;
+  let coBond: BondEdge | null = null;
+  for (const b of carb.bonds) {
+    if (b.order !== 2 || b.is_aromatic) continue;
+    const a1 = cMap.get(b.from);
+    const a2 = cMap.get(b.to);
+    if (!a1 || !a2) continue;
+    const cAtom = a1.atomic_num === 6 && a2.atomic_num === 8 ? a1 : a2.atomic_num === 6 && a1.atomic_num === 8 ? a2 : null;
+    const oAtom = cAtom === a1 ? a2 : cAtom === a2 ? a1 : null;
+    if (!cAtom || !oAtom) continue;
+    const otherHeavy = (cAdj.get(cAtom.id) ?? []).filter((e) => e.to !== oAtom.id && cMap.get(e.to)?.atomic_num !== 1);
+    if (otherHeavy.some((e) => [7, 8, 17, 35, 53].includes(cMap.get(e.to)?.atomic_num ?? 0))) continue;
+    cId = cAtom.id;
+    oId = oAtom.id;
+    coBond = b;
+    break;
+  }
+  if (cId === null || oId === null || !coBond) return null;
+
+  // 在格氏试剂中找 C-Mg 键并断开，拆成 R 亲核碳片段 + MgX 片段
+  const gMap = new Map(grig.atoms.map((a) => [a.id, a]));
+  const cMgBond = grig.bonds.find((b) => {
+    const u = gMap.get(b.from);
+    const v = gMap.get(b.to);
+    return (u?.atomic_num === 6 && v?.atomic_num === 12) || (u?.atomic_num === 12 && v?.atomic_num === 6);
+  });
+  if (!cMgBond) return null;
+  const rCId = gMap.get(cMgBond.from)?.atomic_num === 6 ? cMgBond.from : cMgBond.to;
+  const mgId = rCId === cMgBond.from ? cMgBond.to : cMgBond.from;
+  grig.bonds = grig.bonds.filter((b) => b !== cMgBond);
+  const gComps = splitConnectedComponents(grig);
+  const rFrag = gComps.find((c) => c.atoms.some((a) => a.id === rCId));
+  const mgFrag = gComps.find((c) => c.atoms.some((a) => a.id === mgId));
+  if (!rFrag || !mgFrag || rFrag === mgFrag) return null;
+
+  // C=O -> C-O，R 连到 C，MgX 连到 O（严格 1:1 原子+电荷守恒）
+  coBond.order = 1;
+  const step1 = mergeAndBond(carb, cId, rFrag, rCId, 1, 'grig-step1');
+  if (!step1) return null;
+  const oIndex = carb.atoms.findIndex((a) => a.id === oId);
+  if (oIndex < 0) return null;
+  const newOId = oIndex + 1;
+  const adduct = mergeAndBond(step1, newOId, mgFrag, mgId, 1, 'grig-adduct');
+  if (!adduct) return null;
+
+  const sum = computeSummary(adduct);
+  return [
+    {
+      graph: adduct,
+      title: `格氏 1,2-加成醇镁盐中间体（${sum.formula}）`,
+      coeff: 1,
+      notes: `${grignardTitle} 对 ${carbTitle} 羰基碳 1,2-亲核加成生成的醇镁盐（酸水淬灭得相应醇）`,
+    },
+  ];
+}
+
+/** 13. 通用复合氢化物（NaBH4 / LiAlH4）对醛/酮/醌 1,2-氢负离子加成还原产物图重写器（严格 1:1 守恒） */
+export function buildComplexHydrideReductionProducts(
+  carbGraph: ChemGraph,
+  hydrideGraph: ChemGraph,
+  carbTitle: string,
+  hydrideTitle: string
+): PathwayProductSpec[] | null {
+  const carb = cloneGraph(carbGraph);
+  const hyd = cloneGraph(hydrideGraph);
+  const cAdj = buildAdj(carb);
+  const cMap = new Map(carb.atoms.map((a) => [a.id, a]));
+
+  // 定位醛/酮/醌 C=O
+  let cAtom: AtomNode | null = null;
+  let oAtom: AtomNode | null = null;
+  let coBond: BondEdge | null = null;
+  for (const b of carb.bonds) {
+    if (b.order !== 2 || b.is_aromatic) continue;
+    const a1 = cMap.get(b.from);
+    const a2 = cMap.get(b.to);
+    if (!a1 || !a2) continue;
+    const ca = a1.atomic_num === 6 && a2.atomic_num === 8 ? a1 : a2.atomic_num === 6 && a1.atomic_num === 8 ? a2 : null;
+    const oa = ca === a1 ? a2 : ca === a2 ? a1 : null;
+    if (!ca || !oa) continue;
+    const otherHeavy = (cAdj.get(ca.id) ?? []).filter((e) => e.to !== oa.id && cMap.get(e.to)?.atomic_num !== 1);
+    if (otherHeavy.some((e) => [7, 8, 17, 35, 53].includes(cMap.get(e.to)?.atomic_num ?? 0))) continue;
+    cAtom = ca;
+    oAtom = oa;
+    coBond = b;
+    break;
+  }
+  if (!cAtom || !oAtom || !coBond) return null;
+
+  // 在 NaBH4 / LiAlH4 或中性 Al-H / B-H（如 DIBAL-H / BH3）中拆出氢负离子载体
+  const { cations, anions, neutrals } = splitSaltSpectatorCations(hyd);
+  const hydFragment =
+    anions.find((an) => an.atoms.some((a) => (a.atomic_num === 5 || a.atomic_num === 13) && a.formal_charge === -1)) ??
+    neutrals.find((nu) => nu.atoms.some((a) => (a.atomic_num === 5 || a.atomic_num === 13) && a.formal_charge === 0));
+  if (!hydFragment) return null;
+  const centerAtom = hydFragment.atoms.find((a) => a.atomic_num === 5 || a.atomic_num === 13)!;
+  if (!stripOneH(hydFragment, centerAtom.id)) return null;
+
+  // H- 转移至羰基碳（C=O -> CH-O），O 与 B/Al 成键形成 [R2CH-O-EH3]- 或中性 R2CH-O-AlR2，配抗衡阳离子 M+
+  coBond.order = 1;
+  cAtom.implicit_h = (cAtom.implicit_h ?? 0) + 1;
+  const mergedAnion = mergeAndBond(carb, oAtom.id, hydFragment, centerAtom.id, 1, 'hyd-red-an');
+  if (!mergedAnion) return null;
+  const finalGraph = cations.length > 0
+    ? combineFragmentsAsSalt([cations[0], mergedAnion], 'hyd-red-salt')
+    : mergedAnion;
+  if (!finalGraph) return null;
+
+  const sum = computeSummary(finalGraph);
+  const metalLabel = centerAtom.atomic_num === 13 ? '烷氧铝氢盐' : '烷氧硼氢盐';
+  return [
+    {
+      graph: finalGraph,
+      title: `氢负离子 1,2-还原${metalLabel}中间体（${sum.formula}）`,
+      coeff: 1,
+      notes: `${hydrideTitle} 向 ${carbTitle} 羰基碳转移 H⁻ 生成的守恒${metalLabel}（水相淬灭即得对应醇）`,
+    },
+  ];
 }
