@@ -73,7 +73,7 @@ Carbene bundles license-clean curated Tier 0 entries (`CC0` / `Public Domain` / 
 | Dataset / Model | Purpose | License | Reference |
 |---|---|---|---|
 | **PubChemLite for Exposomics** (2026-05-29) | 557,468 Tier 1 compounds (`carbene_core.sqlite`) | **CC-BY-4.0** | <https://zenodo.org/records/20439729> |
-| **NASA Glenn CEA** | 2,030 inorganic thermodynamic species ($\Delta_f H^\circ$, $S^\circ$, NASA-9) | **Apache-2.0** | <https://github.com/nasa/cea> |
+| **NASA Glenn CEA** | 2,030 inorganic thermodynamic species (Δ<sub>f</sub>H°, S°, NASA-9) | **Apache-2.0** | <https://github.com/nasa/cea> |
 | **Wikidata Chemistry & NCBI PubChem** | Multilingual chemical labels, CAS mappings, GHS summaries | **CC0-1.0 / Public Domain** | <https://www.wikidata.org/> |
 | **ReactionT5v2-forward (INT8 ONNX)** | Optional offline forward reaction prediction (`192 MB`) | **Apache-2.0** | <https://huggingface.co/sagawa/ReactionT5v2-forward> |
 
