@@ -418,8 +418,8 @@ export function simulateReactionSandbox(
     }))
     .sort((a, b) => b.branchingPercent - a.branchingPercent);
 
-  const recommendOfflineAi =
-    reagentConflicts.length === 0 && (pathways.length === 0 || profile.isComplexMultiFunctional);
+  // 危险性分级仅作安全提示，不阻止正常推演或离线 AI 预测
+  const recommendOfflineAi = pathways.length === 0 || profile.isComplexMultiFunctional;
   const aiRecommendationReason =
     pathways.length === 0
       ? '当前底物与试剂组合超出经典教科书模板范围，建议一键调用本地离线开源模型 ReactionT5v2-forward 进行通用产物预测。'

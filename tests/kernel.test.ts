@@ -26,6 +26,8 @@ import {
   deduceUniverseSandboxReaction,
   QUICK_SUBSTANCE_PRESETS,
 } from '../src/kernel/universalReactionSandbox';
+import { classifyHuckelRings } from '../src/kernel/bimolecularCoupling';
+import { checkReagentCompatibility } from '../src/kernel/reagentSafety';
 import { patchSdfWithCoords3D, sdfToAllAtomXyz } from '../src/viewer3d/trajectoryBuilder';
 import { splitThinkTags } from '../src/kernel/thinkTags';
 import {
@@ -3001,6 +3003,101 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #50：P1–P2 Fukui-BE-xTB 闭环（分离物种 ALPB 筛选 + 仅 Top-3 执行 --path 能垒重排）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #51：Hückel 芳香性/反芳香性/非芳香性正反判定 + 非阻断 NFPA 704 / GHS 危险性分级提示
+  try {
+    const parseSmi = (smi: string) => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const atoms: Array<{ id: number; atomic_num: number; pos_2d: [number, number]; formal_charge: number; implicit_h: number; is_aromatic: boolean; lone_pairs: number }> = [];
+      const bonds: Array<{ id: number; from: number; to: number; order: 1 | 2 | 3; is_aromatic: boolean }> = [];
+      for (let i = 0; i < m.getAllAtoms(); i++) {
+        atoms.push({
+          id: i + 1,
+          atomic_num: m.getAtomicNo(i),
+          pos_2d: [m.getAtomX(i) * 40, m.getAtomY(i) * 40],
+          formal_charge: m.getAtomCharge(i),
+          implicit_h: m.getImplicitHydrogens(i),
+          is_aromatic: false, // 故意不给 aromatic 标记，强制验证纯 Hückel 拓扑判定
+          lone_pairs: 0,
+        });
+      }
+      for (let i = 0; i < m.getAllBonds(); i++) {
+        const bo = m.getBondOrder(i);
+        bonds.push({
+          id: i + 1,
+          from: m.getBondAtom(0, i) + 1,
+          to: m.getBondAtom(1, i) + 1,
+          order: bo === 2 ? 2 : bo === 3 ? 3 : 1,
+          is_aromatic: false,
+        });
+      }
+      return {
+        id: `huckel-${smi}`,
+        revision: 1,
+        atoms,
+        bonds,
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1' as const,
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      };
+    };
+
+    const rBenzene = classifyHuckelRings(parseSmi('C1=CC=CC=C1'))[0];
+    const rPyrrole = classifyHuckelRings(parseSmi('C1=CNC=C1'))[0];
+    const rFuran = classifyHuckelRings(parseSmi('C1=COC=C1'))[0];
+    const rThiophene = classifyHuckelRings(parseSmi('C1=CSC=C1'))[0];
+    const rCyclobutadiene = classifyHuckelRings(parseSmi('C1=CC=C1'))[0];
+    const rCot = classifyHuckelRings(parseSmi('C1=CC=CC=CC=C1'))[0];
+    const rCyclohexene = classifyHuckelRings(parseSmi('C1=CCCCC1'))[0];
+
+    if (rBenzene?.classification !== 'aromatic' || rBenzene.piElectrons !== 6) {
+      throw new Error(`Benzene expected aromatic(6π), got ${rBenzene?.classification}(${rBenzene?.piElectrons}π)`);
+    }
+    if (rPyrrole?.classification !== 'aromatic' || rPyrrole.piElectrons !== 6) {
+      throw new Error(`Pyrrole expected aromatic(6π), got ${rPyrrole?.classification}(${rPyrrole?.piElectrons}π)`);
+    }
+    if (rFuran?.classification !== 'aromatic' || rThiophene?.classification !== 'aromatic') {
+      throw new Error(`Furan/Thiophene expected aromatic, got ${rFuran?.classification}/${rThiophene?.classification}`);
+    }
+    if (rCyclobutadiene?.classification !== 'antiaromatic' || rCyclobutadiene.piElectrons !== 4) {
+      throw new Error(`Cyclobutadiene expected antiaromatic(4π), got ${rCyclobutadiene?.classification}(${rCyclobutadiene?.piElectrons}π)`);
+    }
+    if (rCot?.classification !== 'nonaromatic') {
+      throw new Error(`Cyclooctatetraene expected nonaromatic, got ${rCot?.classification}`);
+    }
+    if (rCyclohexene?.classification !== 'nonaromatic') {
+      throw new Error(`Cyclohexene expected nonaromatic, got ${rCyclohexene?.classification}`);
+    }
+
+    // 验证公认 NFPA 704 / GHS 危险性分级字段存在，且不阻断计算
+    const haz = checkReagentCompatibility('LiAlH4 + H2O');
+    if (haz.length === 0 || haz[0].nfpaInstability !== 3 || !haz[0].ghsCodes.includes('H260') || !haz[0].hazardClassLabel.includes('NFPA')) {
+      throw new Error(`Expected NFPA 3 / GHS H260 hazard label, got ${JSON.stringify(haz[0])}`);
+    }
+    const hazCn = checkReagentCompatibility('NaCN + HCl');
+    if (hazCn.length === 0 || !hazCn[0].ghsCodes.includes('EUH032')) {
+      throw new Error(`Expected GHS EUH032 for NaCN+HCl, got ${JSON.stringify(hazCn[0])}`);
+    }
+
+    results.push({
+      name: '回归测试 #51：Hückel 4n+2/4n 芳香性正反判定 + 非阻断 NFPA 704 / GHS 危险性分级',
+      ok: true,
+      detail: `Benzene/Pyrrole/Furan/Thiophene=aromatic(6π) | Cyclobutadiene=antiaromatic(4π) | COT/Cyclohexene=nonaromatic | ${haz[0].hazardClassLabel}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #51：Hückel 4n+2/4n 芳香性正反判定 + 非阻断 NFPA 704 / GHS 危险性分级',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

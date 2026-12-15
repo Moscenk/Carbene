@@ -501,42 +501,191 @@ function findHydrohalicAcidSpec(graph: ChemGraph): { xZ: number; sym: string } |
   return null;
 }
 
-/** 检测边 (uId, vId) 是否属于 6 元共轭芳香环（兼容 OpenChemLib 凯库勒化后未标记 is_aromatic 的苯环/吡啶环） */
-function isInSixMemberedAromaticRing(
-  uId: number,
-  vId: number,
-  atomMap: Map<number, AtomNode>,
-  adj: Map<number, Array<{ to: number; bond: BondEdge }>>
-): boolean {
-  const isRingAtom = (id: number) => {
+export type HuckelRingClass = 'aromatic' | 'antiaromatic' | 'nonaromatic';
+
+export interface HuckelRingInfo {
+  atomIds: number[];
+  bondIds: number[];
+  size: number;
+  piElectrons: number;
+  classification: HuckelRingClass;
+}
+
+/**
+ * 通用休克尔（Hückel）芳香性 / 反芳香性 / 非芳香性分类器：
+ * - 搜索分子中 3–14 元基本共轭环（支持单环、五元杂芳环、带电环与稠环外周，如苯/吡啶/吡咯/呋喃/噻吩/Cp⁻/䓬正离子/萘/蒽/环丁二烯/环辛四烯）
+ * - 逐原子核算连续 p 轨道共轭与 π 电子贡献：
+ *   * 环内双键/芳香键原子（C, N, N+, P, O+, S+）：贡献 1 个 π 电子
+ *   * 环外双键羰基/亚胺碳（C=O / C=S / C=N，如环庚三烯酮、吡啶酮）：极化提供空 p 轨道，贡献 0 个 π 电子
+ *   * 带正电碳（C+）或中性硼（B）：空 p 轨道，贡献 0 个 π 电子
+ *   * 带负电碳（C-，如 Cp⁻）：孤对电子入环，贡献 2 个 π 电子
+ *   * 环内单键杂原子（N/O/S/P/Se，中性且非季铵/非砜）：一对孤对电子入环，贡献 2 个 π 电子
+ *   * 饱和 sp³ 碳或断共轭杂原子：打断连续 p 轨道，直接判为 nonaromatic
+ * - 休克尔规则正反判定：
+ *   * 4n + 2（2, 6, 10, 14...）且满足平面共轭 -> 'aromatic'（芳香性，热力学稳定，保护不走普通烯烃亲电加成）
+ *   * 4n（4, 8, 12...）且为小平面环（size <= 7，如环丁二烯 4π、环戊二烯正离子 4π）-> 'antiaromatic'（反芳香性，极不稳定，允许按高活性烯烃反应）
+ *   * 4n 且大环易扭曲离面（size >= 8，如环辛四烯 8π 盆式构象）或未闭环共轭 -> 'nonaromatic'（非芳香性，按普通多烯反应）
+ */
+export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
+  const { atomMap, adj } = buildAdj(graph);
+  const bondByPair = new Map<string, BondEdge>();
+  for (const b of graph.bonds) {
+    bondByPair.set(`${b.from}-${b.to}`, b);
+    bondByPair.set(`${b.to}-${b.from}`, b);
+  }
+
+  // 判断原子在指定环中是否可参与连续 p 轨道共轭，并返回其 π 电子贡献（null 表示打断共轭）
+  const atomPiContribution = (atomId: number, ringSet: Set<number>): number | null => {
+    const a = atomMap.get(atomId);
+    if (!a) return null;
+    const nbs = adj.get(atomId) ?? [];
+    const inRingEdges = nbs.filter((e) => ringSet.has(e.to));
+    const exoEdges = nbs.filter((e) => !ringSet.has(e.to));
+
+    // 三键（sp 杂化）不属于常规平面 sp² 芳环
+    if (nbs.some((e) => e.bond.order === 3)) return null;
+
+    const hasInRingPi = inRingEdges.some((e) => e.bond.order === 2 || e.bond.is_aromatic);
+    if (hasInRingPi) {
+      // 环内已有双键/芳香键参与 π 键
+      if (a.atomic_num === 6 && a.formal_charge === 0) return 1;
+      if (a.atomic_num === 7 && (a.formal_charge === 0 || a.formal_charge === 1)) return 1;
+      if (a.atomic_num === 15 && a.formal_charge === 0) return 1;
+      if ((a.atomic_num === 8 || a.atomic_num === 16) && a.formal_charge === 1) return 1;
+      if (a.atomic_num === 5 && a.formal_charge === -1) return 1;
+      return null;
+    }
+
+    // 环内全单键：检查环外双键、电荷或杂原子孤对电子
+    const exoDouble = exoEdges.find((e) => e.bond.order === 2);
+    if (exoDouble) {
+      // 环外 C=O / C=S / C=N 极化（如吡啶酮、环庚三烯酮）贡献 0 π 电子
+      const exoAtom = atomMap.get(exoDouble.to);
+      if (a.atomic_num === 6 && exoAtom && (exoAtom.atomic_num === 8 || exoAtom.atomic_num === 16 || exoAtom.atomic_num === 7)) {
+        return 0;
+      }
+      // 环外 S=O / P=O 砜/亚砜打断共轭
+      return null;
+    }
+
+    if (a.atomic_num === 6) {
+      if (a.formal_charge === 1) return 0; // 碳正离子空 p 轨道（环丙烯正离子/䓬正离子/Cp+）
+      if (a.formal_charge === -1) return 2; // 碳负离子孤对电子（Cp-）
+      return null; // 中性 sp³ 碳（如 CH2）打断共轭
+    }
+    if (a.atomic_num === 5 && a.formal_charge === 0) return 0; // 中性硼空 p 轨道
+    if (a.atomic_num === 7 && a.formal_charge === 0) {
+      const totalValence = nbs.reduce((s, e) => s + e.bond.order, 0) + (a.implicit_h ?? 0);
+      return totalValence <= 3 ? 2 : null; // 吡咯/吲哚类 -NH- / -NR-
+    }
+    if ((a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 34) && a.formal_charge === 0) {
+      const totalValence = nbs.reduce((s, e) => s + e.bond.order, 0) + (a.implicit_h ?? 0);
+      return totalValence <= 2 ? 2 : null; // 呋喃/噻吩/硒吩
+    }
+    if (a.atomic_num === 15 && a.formal_charge === 0) {
+      const totalValence = nbs.reduce((s, e) => s + e.bond.order, 0) + (a.implicit_h ?? 0);
+      return totalValence <= 3 ? 2 : null;
+    }
+    return null;
+  };
+
+  // 搜索所有 3–14 元简单环（去重：按规范化节点集合键去重，限制每起点搜索深度避免稠环组合爆炸）
+  const seenRingKeys = new Set<string>();
+  const rings: HuckelRingInfo[] = [];
+  const sortedIds = graph.atoms.map((a) => a.id).sort((a, b) => a - b);
+
+  // 快速筛选：只从度 >= 2 的重原子出发搜索环
+  const ringCandidateIds = sortedIds.filter((id) => {
     const a = atomMap.get(id);
-    if (!a || (a.atomic_num !== 6 && a.atomic_num !== 7)) return false;
-    return (adj.get(id) ?? []).some((e) => e.bond.order === 2 || e.bond.is_aromatic);
-  };
-  if (!isRingAtom(uId) || !isRingAtom(vId)) return false;
-  // DFS 搜索从 uId 到 vId（不直接走边 uId-vId）的长度为 5 的交替共轭路径（共 6 个原子成环）
-  const visited = new Set<number>([uId]);
-  const dfs = (cur: number, depth: number, doubleBonds: number): boolean => {
-    if (depth === 5) {
-      return cur === vId && doubleBonds >= 2;
+    if (!a || a.atomic_num === 1) return false;
+    return (adj.get(id)?.length ?? 0) >= 2;
+  });
+
+  const MAX_RING = 10; // 覆盖 3–10 元单环及双环外周（含萘/薁 10π）
+  let dfsSteps = 0;
+  const MAX_DFS_STEPS = 4000;
+  for (const startId of ringCandidateIds) {
+    if (dfsSteps >= MAX_DFS_STEPS) break;
+    const path: number[] = [startId];
+    const inPath = new Set<number>([startId]);
+
+    const dfs = (cur: number) => {
+      if (++dfsSteps > MAX_DFS_STEPS) return;
+      for (const e of adj.get(cur) ?? []) {
+        const nxt = e.to;
+        if (nxt === startId && path.length >= 3) {
+          // 规范化环键（避免正反两遍重复记录）
+          const key = [...path].sort((a, b) => a - b).join(',');
+          if (!seenRingKeys.has(key)) {
+            seenRingKeys.add(key);
+            const ringSet = new Set(path);
+            let piTotal = 0;
+            let conjugated = true;
+            for (const aid of path) {
+              const contrib = atomPiContribution(aid, ringSet);
+              if (contrib === null) {
+                conjugated = false;
+                break;
+              }
+              piTotal += contrib;
+            }
+            const bondIds: number[] = [];
+            for (let i = 0; i < path.length; i++) {
+              const u = path[i];
+              const v = path[(i + 1) % path.length];
+              const bd = bondByPair.get(`${u}-${v}`);
+              if (bd) bondIds.push(bd.id);
+            }
+            let classification: HuckelRingClass = 'nonaromatic';
+            if (conjugated && piTotal >= 2) {
+              if ((piTotal - 2) % 4 === 0) {
+                // 4n + 2：芳香性（仅排除明显离面大环，10 元稠环外周如萘/薁满足平面共轭）
+                classification = 'aromatic';
+              } else if (piTotal % 4 === 0) {
+                // 4n：小平面环（<=7 元，如环丁二烯 4π、Cp+ 4π）为反芳香性；8 元及以上（如环辛四烯 8π）采取盆式非平面为非芳香性
+                classification = path.length <= 7 ? 'antiaromatic' : 'nonaromatic';
+              }
+            }
+            rings.push({
+              atomIds: [...path],
+              bondIds,
+              size: path.length,
+              piElectrons: conjugated ? piTotal : 0,
+              classification,
+            });
+          }
+          continue;
+        }
+        if (nxt <= startId || inPath.has(nxt)) continue;
+        if (path.length >= MAX_RING) continue;
+        if ((adj.get(nxt)?.length ?? 0) < 2) continue;
+        path.push(nxt);
+        inPath.add(nxt);
+        dfs(nxt);
+        path.pop();
+        inPath.delete(nxt);
+      }
+    };
+    dfs(startId);
+  }
+
+  return rings;
+}
+
+/** 返回所有被 Hückel 4n+2 芳香环保护的键 ID 集合（反芳香 4n 环与非芳香环不在此列，允许按烯烃反应） */
+function getHuckelAromaticBondIds(graph: ChemGraph): Set<number> {
+  const aromaticBonds = new Set<number>();
+  for (const r of classifyHuckelRings(graph)) {
+    if (r.classification === 'aromatic') {
+      for (const bid of r.bondIds) aromaticBonds.add(bid);
     }
-    for (const e of adj.get(cur) ?? []) {
-      if (depth === 0 && e.to === vId) continue;
-      if (e.to === vId && depth < 4) continue;
-      if (visited.has(e.to)) continue;
-      if (!isRingAtom(e.to)) continue;
-      visited.add(e.to);
-      const nextDb = doubleBonds + (e.bond.order === 2 || e.bond.is_aromatic ? 1 : 0);
-      if (dfs(e.to, depth + 1, nextDb)) return true;
-      visited.delete(e.to);
-    }
-    return false;
-  };
-  return dfs(uId, 0, 0);
+  }
+  return aromaticBonds;
 }
 
 function findAlkeneDoubleBond(graph: ChemGraph): { moreSubC: number; lessSubC: number; bondId: number } | null {
   const { atomMap, adj } = buildAdj(graph);
+  const huckelAromaticBonds = getHuckelAromaticBondIds(graph);
   const totalH = (a: AtomNode): number => {
     const expH = (adj.get(a.id) ?? []).filter((e) => atomMap.get(e.to)?.atomic_num === 1).length;
     return (a.implicit_h ?? 0) + expH;
@@ -547,7 +696,8 @@ function findAlkeneDoubleBond(graph: ChemGraph): { moreSubC: number; lessSubC: n
     const a2 = atomMap.get(b.to);
     if (!a1 || !a2 || a1.atomic_num !== 6 || a2.atomic_num !== 6) continue;
     if (a1.is_aromatic || a2.is_aromatic) continue;
-    if (isInSixMemberedAromaticRing(a1.id, a2.id, atomMap, adj)) continue;
+    // 基于 Hückel 4n+2 规则保护芳香环双键；反芳香环（4n，如环丁二烯）与非芳香环（如环辛四烯、环己烯）照常放行
+    if (huckelAromaticBonds.has(b.id)) continue;
     const h1 = totalH(a1);
     const h2 = totalH(a2);
     return h1 <= h2

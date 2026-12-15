@@ -2538,19 +2538,15 @@ function deduceUniverseSandboxReactionInner(
 
   // Layer 0 物种物性漏斗兜底（零查表：覆盖 CH4+O2 动力学阻滞、未知酸碱/氧化还原/水解/沉淀及精确产物图落盘）
   const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '');
-  const conflictBanner = conflicts.length > 0 ? conflicts.map((c) => `${c.title}：${c.detail}`).join('；') : undefined;
-  if (layer0.pathways.length === 0 && conflicts.length > 0) {
-    return {
-      matched: false,
-      title: '检测到高危同锅试剂冲突',
-      summary: conflictBanner!,
-      safetyWarning: conflicts[0].detail,
-      newNodes: [],
-      newEdges: [],
-    };
-  }
-  if (layer0.pathways.length === 0 && nonSpontRedoxFallback) {
-    return nonSpontRedoxFallback;
+  const conflictBanner =
+    conflicts.length > 0
+      ? conflicts.map((c) => `[${c.hazardClassLabel}] ${c.title}：${c.detail}`).join('；')
+      : undefined;
+  // 危险性提示不阻止任何反应计算：若下方氧化还原引擎或 Layer 0 有正常反应路径，照常计算并透传 safetyWarning
+  if (layer0.pathways.length === 0 && !spontaneousRedoxDeduction && nonSpontRedoxFallback) {
+    return conflictBanner
+      ? { ...nonSpontRedoxFallback, safetyWarning: nonSpontRedoxFallback.safetyWarning ?? conflictBanner }
+      : nonSpontRedoxFallback;
   }
   // 旧半反应引擎的产物只有「氧化产物 + 还原产物」，缺配对盐（如 Cl2+KI 给出 I2 + Cl- 而不是 I2 + KCl）。
   // 若 Layer 0 能给出更完整的氧化还原产物（buildInorganicRedoxProducts 含配对盐），以 Layer 0 为准；

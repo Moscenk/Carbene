@@ -57,7 +57,7 @@ export const ReactionPredictModal: React.FC = () => {
 
   const parsedReagents = useMemo(() => parseReagentsInput(reagentInput), [reagentInput]);
   const conflicts = useMemo(() => checkReagentCompatibility(reagentInput), [reagentInput]);
-  const hasBlockingConflict = conflicts.some((c) => c.severity === 'error');
+  const hasHighHazard = conflicts.some((c) => c.severity === 'error');
 
   if (!open) return null;
 
@@ -225,7 +225,7 @@ export const ReactionPredictModal: React.FC = () => {
               )}
             </div>
 
-            {/* 确定性同锅试剂互斥体检预警 */}
+            {/* 确定性危险性分级预警（仅提示 NFPA 704 / GHS 分级，不阻止计算） */}
             {conflicts.map((c, i) => (
               <div
                 key={i}
@@ -235,9 +235,14 @@ export const ReactionPredictModal: React.FC = () => {
                     : 'bg-amber-500/10 border-amber-500/40 text-amber-200'
                 }`}
               >
-                <div className="font-semibold flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  {c.title}
+                <div className="font-semibold flex items-center justify-between gap-2 flex-wrap">
+                  <span className="flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    {c.title}
+                  </span>
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-black/30 border border-current/25">
+                    {c.hazardClassLabel}
+                  </span>
                 </div>
                 <div className="text-[calc(0.6875rem*var(--cb-text-scale))] opacity-90 leading-relaxed">{c.detail}</div>
                 <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">建议：{c.suggestion}</div>
@@ -260,8 +265,7 @@ export const ReactionPredictModal: React.FC = () => {
                   reactionModelStatus?.scriptFound &&
                   reactionModelStatus?.depsOk
                 ) ||
-                isPredictingReaction ||
-                hasBlockingConflict
+                isPredictingReaction
               }
               onClick={() => void handlePredict()}
               className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-sky-700 hover:bg-sky-600 disabled:opacity-40 text-white text-xs font-semibold transition-colors"
@@ -273,8 +277,8 @@ export const ReactionPredictModal: React.FC = () => {
               )}
               {isPredictingReaction
                 ? '本地 ReactionT5v2-forward 断网推理中…'
-                : hasBlockingConflict
-                  ? '请先拆分同锅互斥试剂后再预测'
+                : hasHighHazard
+                  ? '已标注高危预警 · 照常运行离线反应预测'
                   : '运行纯离线反应预测（Top-5 候选产物）'}
             </button>
           </div>
