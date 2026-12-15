@@ -46,7 +46,8 @@ import { buildHuckelMoCubeWorker } from '../src/services/quantumWorkerClient';
 import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
 import { setUserOverrideName, _resetUserOverridesForTest } from '../src/kernel/userOverrides';
 import { resolveStructureNameSync } from '../src/services/structureNamingService';
-import { translateIupacEnToZh, generateSystematicNameOffline } from '../src/kernel/iupacEngine';
+import { translateIupacEnToZh, generateSystematicNameOffline, hasUntranslatedEnglishResidue } from '../src/kernel/iupacEngine';
+import { useWorkspaceStore } from '../src/store/useWorkspaceStore';
 import { buildMechanismPlan } from '../src/kernel/mechanismStageBuilder';
 import { planRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
 import { evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
@@ -4231,6 +4232,138 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #59（v0.5.1）：9 组黄金漏斗 + 甲苯磺化 SEAr + 多组分去重/H2门控/T=e校准 + IUPAC/多步ELN/L0俗名',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #60：IUPAC 中英混杂机翻全面消除 + SMILES 导入反应物名称真实解析（马来酸酐/丙三醇）
+  try {
+    const sampleNames = [
+      'furan-2,5-dione',
+      '2-ethyloxirane',
+      '1,4-benzoquinone',
+      '1,2-benzoquinone',
+      '1,4-naphthoquinone',
+      'buta-1,3-diene',
+      'penta-1,3-diene',
+      'cyclohexa-1,3-diene',
+      'acetyl chloride',
+      'benzoyl chloride',
+      'phenyl acetate',
+      'ethyl acetate',
+      'methyl benzoate',
+      'N-phenylacetamide',
+      'N,N-dimethylformamide',
+      'N,N-dimethylacetamide',
+      'potassium tert-butoxide',
+      'sodium methoxide',
+      'sodium ethoxide',
+      'sodium borohydride',
+      'lithium aluminum hydride',
+      'aluminum chloride',
+      'dimethyl sulfoxide',
+      'tetrahydrofuran',
+      'dichloromethane',
+      'chloroform',
+      'diethyl ether',
+      'ethyl methyl ketone',
+      'isopropyl alcohol',
+      'tert-butyl alcohol',
+      'benzyl alcohol',
+      'allyl alcohol',
+      'glycerol',
+      'maleic anhydride',
+      'acetic anhydride',
+      'phthalic anhydride',
+      'succinic anhydride',
+      'thiophene',
+      'pyridine',
+      'piperidine',
+      'morpholine',
+      'pyrrolidine',
+      'indole',
+      'quinoline',
+      'isoquinoline',
+      'imidazole',
+      'pyrazole',
+      'oxazole',
+      'isoxazole',
+      'thiazole',
+      'pyrimidine',
+      'pyrazine',
+      'pyridazine',
+      'carbazole',
+      'acridine',
+      'xanthene',
+      'phenothiazine',
+      'chromone',
+      'coumarin',
+      'oxirane',
+      'aziridine',
+      'thietane',
+      'nonane',
+      'nonan-2-one',
+      '2-nonanone',
+      '(2Z)-4-(2,3-dihydroxypropoxy)-4-oxobut-2-enoic acid',
+      '4-methylbenzenesulfonic acid',
+      '2-methylbenzenesulfonic acid;hydrate',
+    ];
+    for (const en of sampleNames) {
+      const zh = translateIupacEnToZh(en);
+      if (hasUntranslatedEnglishResidue(zh)) {
+        throw new Error(`Untranslated English residue in "${en}" -> "${zh}"`);
+      }
+    }
+    const exactExpectations: Array<[string, string]> = [
+      ['furan-2,5-dione', '呋喃-2,5-二酮'],
+      ['2-ethyloxirane', '2-乙基环氧乙烷'],
+      ['1,4-benzoquinone', '1,4-苯醌'],
+      ['buta-1,3-diene', '丁-1,3-二烯'],
+      ['acetyl chloride', '乙酰氯'],
+      ['phenyl acetate', '乙酸苯酯'],
+      ['N-phenylacetamide', 'N-苯基乙酰胺'],
+      ['N,N-dimethylformamide', 'N,N-二甲基甲酰胺'],
+      ['tetrahydrofuran', '四氢呋喃'],
+      ['dimethyl sulfoxide', '二甲基亚砜'],
+      ['glycerol', '丙三醇'],
+      ['maleic anhydride', '顺丁烯二酸酐'],
+      ['(2Z)-4-(2,3-dihydroxypropoxy)-4-oxobut-2-enoic acid', '(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸'],
+    ];
+    for (const [en, expectedZh] of exactExpectations) {
+      const actual = translateIupacEnToZh(en);
+      if (actual !== expectedZh) {
+        throw new Error(`Expected "${en}" -> "${expectedZh}", got "${actual}"`);
+      }
+    }
+    // 复杂未知稠环应触发防半吊子门控，完整退回标准英文而非输出中英混杂
+    const exotic = 'strychnidin-10-one';
+    const exoticOut = translateIupacEnToZh(exotic);
+    if (exoticOut !== exotic) {
+      throw new Error(`Expected exotic IUPAC "${exotic}" to fall back cleanly to English, got "${exoticOut}"`);
+    }
+
+    // SMILES 导入应自动解析为 Tier 0 真实名称（马来酸酐 / 丙三醇），而非显示原始 SMILES 字符串
+    const store = useWorkspaceStore.getState();
+    await store.importByNameOrSmiles('O=C1OC(=O)C=C1');
+    const maleicNode = useWorkspaceStore.getState().doc.nodes.at(-1);
+    if (!maleicNode || maleicNode.title !== '马来酸酐' || maleicNode.iupac_en !== 'Maleic anhydride') {
+      throw new Error(`Expected 马来酸酐 / Maleic anhydride for O=C1OC(=O)C=C1, got ${maleicNode?.title} / ${maleicNode?.iupac_en}`);
+    }
+    await store.importByNameOrSmiles('OCC(O)CO');
+    const glycerolNode = useWorkspaceStore.getState().doc.nodes.at(-1);
+    if (!glycerolNode || glycerolNode.title !== '丙三醇' || glycerolNode.iupac_en !== 'Glycerol') {
+      throw new Error(`Expected 丙三醇 / Glycerol for OCC(O)CO, got ${glycerolNode?.title} / ${glycerolNode?.iupac_en}`);
+    }
+
+    results.push({
+      name: '回归测试 #60：IUPAC 机翻零中英混杂门控 + SMILES 导入自动解析中文药化名（马来酸酐/丙三醇）',
+      ok: true,
+      detail: `iupac_clean=${sampleNames.length}/${sampleNames.length} | gate=${exoticOut} | smi1=${maleicNode.title} | smi2=${glycerolNode.title}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #60：IUPAC 机翻零中英混杂门控 + SMILES 导入自动解析中文药化名（马来酸酐/丙三醇）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

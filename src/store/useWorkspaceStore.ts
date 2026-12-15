@@ -88,6 +88,7 @@ import type {
 } from '../kernel/types';
 import { lookupStructureByName } from '../services/lookupService';
 import {
+  looksLikeRawSmilesOrFormula,
   resolveStructureName,
   resolveStructureNameSync,
 } from '../services/structureNamingService';
@@ -3994,23 +3995,57 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const id = `node-${Date.now()}`;
     const analyzed = await analyzeGraph(graph, true);
     const sysImported = generateSystematicNameOffline(analyzed.graph);
+    const needsNameResolution = looksLikeRawSmilesOrFormula(title);
+    let resolvedTitle = title;
+    let resolvedIupacEn =
+      sysImported.nameEn && sysImported.nameEn !== 'Empty' && sysImported.nameEn !== 'inorganic species'
+        ? sysImported.nameEn
+        : undefined;
+    let resolvedCommon: string | undefined;
+    let resolvedInchiKey: string | undefined;
+    let offlineSource: string | undefined;
+
+    try {
+      const offlineHit = await resolveStructureName(analyzed.graph, { allowOnline: false });
+      offlineSource = offlineHit.source;
+      if (needsNameResolution && offlineHit.nameZh && offlineHit.nameEn !== 'inorganic species') {
+        resolvedTitle = offlineHit.nameZh;
+      }
+      if (
+        offlineHit.nameEn &&
+        offlineHit.nameEn !== 'Empty' &&
+        offlineHit.nameEn !== 'inorganic species'
+      ) {
+        resolvedIupacEn = offlineHit.nameEn;
+      }
+      resolvedCommon = offlineHit.commonNameZh || offlineHit.commonNameEn;
+      resolvedInchiKey = offlineHit.inchikey;
+    } catch {
+      // 回退离线规则名
+    }
+
     const newNode: CanvasNode = {
       id,
-      title,
+      title: resolvedTitle,
       x: 100 + (doc.nodes.length % 4) * 340,
       y: 380 + Math.floor(doc.nodes.length / 4) * 230,
       graph: { ...analyzed.graph, id },
       notes: sourceLabel ? `来源：${sourceLabel}` : '',
-      iupac_en: sysImported.nameEn && sysImported.nameEn !== 'Empty' ? sysImported.nameEn : undefined,
+      iupac_en: resolvedIupacEn,
+      common_name: resolvedCommon,
+      inchikey: resolvedInchiKey,
     };
     set((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
       redoStack: [],
       doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
       activeNodeId: id,
-      statusMessage: `已导入「${title}」（${computeSummary(analyzed.graph).formula}${sourceLabel ? ` · ${sourceLabel}` : ''}）`,
+      statusMessage: `已导入「${resolvedTitle}」（${computeSummary(analyzed.graph).formula}${sourceLabel ? ` · ${sourceLabel}` : ''}）`,
     }));
     void get().refreshActive3D();
+    if (needsNameResolution && (!offlineSource || offlineSource === 'iupac-rules')) {
+      scheduleNodeNameEnrichment(id, resolvedTitle, newNode.graph, set);
+    }
   },
 
   importRawFile: async (fileName, ext, text, binary) => {

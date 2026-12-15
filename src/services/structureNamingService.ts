@@ -38,6 +38,29 @@ function hasChineseChars(s: string): boolean {
   return /[\u4e00-\u9fa5]/.test(s);
 }
 
+/**
+ * 判断节点标题是否为裸 SMILES（如 O=C1OC(=O)C=C1、OCC(O)CO）或裸分子式（如 C4H2O3、C7H10O6），
+ * 以便导入时自动解析替换为 L1–L4 真实物质中英文名称。
+ */
+export function looksLikeRawSmilesOrFormula(rawTitle: string): boolean {
+  const t = rawTitle.trim();
+  if (!t || /\s/.test(t) || hasChineseChars(t)) return false;
+  // Hill 分子式：至少两个元素或含数字下标（排除全大写缩写如 DMSO、THF、DMF、DCM）
+  if (/^(?:[A-Z][a-z]?\d+)+[A-Za-z0-9]*$/.test(t) || /^(?:C\d+H\d+[A-Za-z0-9]*)$/.test(t)) {
+    return true;
+  }
+  // SMILES 字符串：仅包含合法 SMILES 原子与键符号
+  if (
+    /^(?:Br|Cl|Si|Al|Fe|Cu|Zn|Na|Mg|Ca|Ag|Li|Hg|Pb|Sn|Pd|Pt|Rh|Ir|Ru|Ni|[BCNOPSFIHKbcnops]|[0-9@+\-[\]()\\/#=%.])+$/.test(
+      t
+    ) &&
+    (/[=#()[\]@\\/]/.test(t) || /[a-zA-Z]\d/.test(t) || /^(?:[BCNOPSFI]|Cl|Br){2,}$/.test(t))
+  ) {
+    return true;
+  }
+  return false;
+}
+
 const smilesIdCodeCache = new Map<string, string>();
 const resolvedCache = new Map<string, ResolvedStructureName>();
 

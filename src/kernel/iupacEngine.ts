@@ -1073,6 +1073,49 @@ const EXACT_EN_TO_ZH: Record<string, string> = {
   'p-toluenesulfonic acid': '对甲苯磺酸',
   'o-toluenesulfonic acid': '邻甲苯磺酸',
   'm-toluenesulfonic acid': '间甲苯磺酸',
+  'dimethyl sulfoxide': '二甲基亚砜',
+  dmso: '二甲基亚砜',
+  tetrahydrofuran: '四氢呋喃',
+  thf: '四氢呋喃',
+  dichloromethane: '二氯甲烷',
+  chloroform: '氯仿',
+  acetonitrile: '乙腈',
+  'n,n-dimethylformamide': 'N,N-二甲基甲酰胺',
+  dmf: 'N,N-二甲基甲酰胺',
+  glycerol: '丙三醇',
+  'maleic anhydride': '顺丁烯二酸酐',
+  'acetic anhydride': '乙酸酐',
+  'succinic anhydride': '丁二酸酐',
+  'phthalic anhydride': '邻苯二甲酸酐',
+  'benzoic anhydride': '苯甲酸酐',
+  'trifluoroacetic anhydride': '三氟乙酸酐',
+  'acetyl chloride': '乙酰氯',
+  'benzoyl chloride': '苯甲酰氯',
+  'thionyl chloride': '氯化亚砜',
+  'oxalyl chloride': '草酰氯',
+  'potassium tert-butoxide': '叔丁醇钾',
+  'sodium tert-butoxide': '叔丁醇钠',
+  'sodium methoxide': '甲醇钠',
+  'sodium ethoxide': '乙醇钠',
+  'sodium borohydride': '硼氢化钠',
+  'lithium aluminum hydride': '氢化铝锂',
+  'diisobutylaluminum hydride': '二异丁基氢化铝',
+  'aluminum trichloride': '三氯化铝',
+  'boron trifluoride': '三氟化硼',
+  'benzyl alcohol': '苯甲醇',
+  'allyl bromide': '烯丙基溴',
+  'vinyl chloride': '氯乙烯',
+  oxirane: '环氧乙烷',
+  piperidine: '哌啶',
+  morpholine: '吗啉',
+  imidazole: '咪唑',
+  indole: '吲哚',
+  quinoline: '喹啉',
+  pyrimidine: '嘧啶',
+  '1,4-benzoquinone': '1,4-苯醌',
+  '1,2-benzoquinone': '1,2-苯醌',
+  'diethyl ether': '乙醚',
+  'ethyl methyl ketone': '甲乙酮',
 };
 
 const SALT_CATION_PREFIX_ZH: Array<[RegExp, string]> = [
@@ -1085,6 +1128,7 @@ const SALT_CATION_PREFIX_ZH: Array<[RegExp, string]> = [
   [/^silver\s+/i, '银'],
   [/^zinc\s+/i, '锌'],
   [/^copper\s+/i, '铜'],
+  [/^aluminum\s+/i, '铝'],
 ];
 
 const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
@@ -1094,16 +1138,55 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/toluenesulfonate/gi, '甲苯磺酸'],
   [/benzoic\s*acid/gi, '苯甲酸'],
   [/benzaldehyde/gi, '苯甲醛'],
-  [/benzene/gi, '苯'],
-  [/toluene/gi, '甲苯'],
+  [/anthraquinone/gi, '蒽醌'],
+  [/naphthoquinone/gi, '萘醌'],
+  [/benzoquinone/gi, '苯醌'],
+  [/isoquinoline/gi, '异喹啉'],
+  [/quinoline/gi, '喹啉'],
+  [/isoxazole/gi, '异噁唑'],
+  [/isothiazole/gi, '异噻唑'],
+  [/phenothiazine/gi, '吩噻嗪'],
+  [/carbazole/gi, '咔唑'],
+  [/acridine/gi, '吖啶'],
+  [/xanthene/gi, '氧杂蒽'],
+  [/chromone/gi, '色酮'],
+  [/coumarin/gi, '香豆素'],
+  [/pyrimidine/gi, '嘧啶'],
+  [/pyrazine/gi, '吡嗪'],
+  [/pyridazine/gi, '哒嗪'],
+  [/piperidine/gi, '哌啶'],
+  [/piperazine/gi, '哌嗪'],
+  [/pyrrolidine/gi, '吡咯烷'],
+  [/morpholine/gi, '吗啉'],
+  [/imidazole/gi, '咪唑'],
+  [/pyrazole/gi, '吡唑'],
+  [/oxazole/gi, '噁唑'],
+  [/thiazole/gi, '噻唑'],
+  [/indole/gi, '吲哚'],
+  [/purine/gi, '嘌呤'],
+  [/anthracene/gi, '蒽'],
+  [/phenanthrene/gi, '菲'],
   [/naphthalene/gi, '萘'],
   [/pyridine/gi, '吡啶'],
   [/thiophene/gi, '噻吩'],
   [/pyrrole/gi, '吡咯'],
   [/furan/gi, '呋喃'],
+  [/oxirane/gi, '环氧乙烷'],
+  [/aziridine/gi, '氮丙啶'],
+  [/thiirane/gi, '环硫乙烷'],
+  [/oxetane/gi, '氧杂环丁烷'],
+  [/thietane/gi, '硫杂环丁烷'],
+  [/azetidine/gi, '氮杂环丁烷'],
+  [/dioxane/gi, '二氧六环'],
+  [/benzene/gi, '苯'],
+  [/toluene/gi, '甲苯'],
   [/phenol/gi, '苯酚'],
   [/aniline/gi, '苯胺'],
   [/acetamide/gi, '乙酰胺'],
+  [/formamide/gi, '甲酰胺'],
+  [/acetonitrile/gi, '乙腈'],
+  [/benzonitrile/gi, '苯甲腈'],
+  [/butadiene/gi, '丁二烯'],
   [/acetate/gi, '乙酸'],
   [/benzoate/gi, '苯甲酸'],
   [/formate/gi, '甲酸'],
@@ -1113,18 +1196,50 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/hydrogen\s*sulfate/gi, '硫酸氢'],
   [/bisulfate/gi, '硫酸氢'],
   [/sulfate/gi, '硫酸'],
+  [/sulfoxide/gi, '亚砜'],
+  [/sulfone/gi, '砜'],
+  [/ether(?=\b|$)/gi, '醚'],
+  [/ketone(?=\b|$)/gi, '酮'],
+  [/borohydride/gi, '硼氢化'],
+  [/hydride/gi, '氢化'],
   [/cyanide/gi, '氰化'],
+  [/chloride/gi, '氯化'],
+  [/bromide/gi, '溴化'],
+  [/fluoride/gi, '氟化'],
+  [/iodide/gi, '碘化'],
   [/tert-?butyl/gi, '叔丁基'],
+  [/sec-?butyl/gi, '仲丁基'],
   [/isobutyl/gi, '异丁基'],
   [/isopropyl/gi, '异丙基'],
+  [/trifluoromethyl/gi, '三氟甲基'],
+  [/benzyloxy/gi, '苄氧基'],
+  [/benzyl/gi, '苄基'],
+  [/benzoyl/gi, '苯甲酰基'],
+  [/acetyl/gi, '乙酰基'],
+  [/formyl/gi, '甲酰基'],
+  [/allyl/gi, '烯丙基'],
+  [/vinyl/gi, '乙烯基'],
   [/methyl/gi, '甲基'],
   [/ethyl/gi, '乙基'],
   [/propyl/gi, '丙基'],
   [/butyl/gi, '丁基'],
   [/pentyl/gi, '戊基'],
   [/hexyl/gi, '己基'],
+  [/decahydro(?!xy)/gi, '十氢'],
+  [/octahydro(?!xy)/gi, '八氢'],
+  [/hexahydro(?!xy)/gi, '六氢'],
+  [/tetrahydro(?!xy)/gi, '四氢'],
+  [/dihydro(?!xy)/gi, '二氢'],
   [/undec/gi, '十一'],
   [/dodec/gi, '十二'],
+  [/cyclohexa(?=-\d)/gi, '环己'],
+  [/cyclopenta(?=-\d)/gi, '环戊'],
+  [/cyclo/gi, '环'],
+  [/(?:buta)(?=[-\d])/gi, '丁'],
+  [/(?:penta)(?=[-\d])/gi, '戊'],
+  [/(?:hexa)(?=[-\d])/gi, '己'],
+  [/(?:hepta)(?=[-\d])/gi, '庚'],
+  [/(?:octa)(?=[-\d])/gi, '辛'],
   [/meth/gi, '甲'],
   [/eth/gi, '乙'],
   [/prop/gi, '丙'],
@@ -1133,7 +1248,7 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/hex/gi, '己'],
   [/hept/gi, '庚'],
   [/oct/gi, '辛'],
-  [/non/gi, '壬'],
+  [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))non(?=(?:ane|an|en|yn|oic|oate|yl|\b))/gi, '壬'],
   [/dec/gi, '癸'],
   [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))tetrakis(?=[a-z\(\[\u4e00-\u9fa5])/gi, '四'],
   [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))tris(?=[a-z\(\[\u4e00-\u9fa5])/gi, '三'],
@@ -1141,7 +1256,6 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))tetra(?=[a-z\(\[\u4e00-\u9fa5])/gi, '四'],
   [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))tri(?=[a-z\(\[\u4e00-\u9fa5])/gi, '三'],
   [/(?:^|(?<=[-\)\s\u4e00-\u9fa5]))di(?=[a-z\(\[\u4e00-\u9fa5])/gi, '二'],
-  [/cyclo/gi, '环'],
   [/acetoxy|acetyloxy/gi, '乙酰氧基'],
   [/phenoxy/gi, '苯氧基'],
   [/phenyl/gi, '苯基'],
@@ -1160,6 +1274,7 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/amide/gi, '酰胺'],
   [/nitrile/gi, '腈'],
   [/amine/gi, '胺'],
+  [/thiol/gi, '硫醇'],
   [/enol/gi, '烯醇'],
   [/enone/gi, '烯酮'],
   [/ynol/gi, '炔醇'],
@@ -1179,6 +1294,21 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/yl(?=[-\)\s\u4e00-\u9fa5]|$|\b)/gi, '基'],
 ];
 
+const HALIDE_SUFFIX_ZH: Record<string, string> = {
+  chloride: '氯',
+  bromide: '溴',
+  fluoride: '氟',
+  iodide: '碘',
+};
+
+/** 检测译文是否残留未翻译的英文词素或中英夹杂，用于杜绝“半吊子机翻” */
+export function hasUntranslatedEnglishResidue(zh: string): boolean {
+  const cleaned = zh
+    .replace(/\([0-9,EZRS]+\)/g, '')
+    .replace(/(?:^|[-,(\s])(?:[NOSpmo](?:,[NOSpmo])*|cis|trans|tert|sec|DL|D|L)(?=[-\)\u4e00-\u9fa5])/g, '');
+  return /[a-zA-Z]{2,}|[\u4e00-\u9fa5][a-zA-Z]|[a-zA-Z][\u4e00-\u9fa5]/.test(cleaned);
+}
+
 function translateSimpleSegmentZh(seg: string): string {
   const lower = seg.trim().toLowerCase();
   if (EXACT_EN_TO_ZH[lower]) return EXACT_EN_TO_ZH[lower];
@@ -1186,20 +1316,21 @@ function translateSimpleSegmentZh(seg: string): string {
   for (const [pat, zh] of STEM_EN_TO_ZH) {
     out = out.replace(pat, zh);
   }
-  // 清理字母已消失的中缀与紧邻汉字间的多余连字符（保留位次前后的 '-'）
   out = out
-    .replace(/([\)a-zA-Z\u4e00-\u9fa5])-([\u4e00-\u9fa5])/g, '$1$2')
     .replace(/([\u4e00-\u9fa5])-([\u4e00-\u9fa5])/g, '$1$2')
     .replace(/烷([酸醇醛酮胺])/g, '$1')
+    .replace(/^乙烷腈$/, '乙腈')
+    .replace(/^丙烷二酸$/, '丙二酸')
+    .replace(/^丁烷二酸$/, '丁二酸')
     .replace(/\s+/g, '');
   return out;
 }
 
 /**
  * 依《有机化合物命名原则（2017）》将英文 IUPAC 系统名全自动转化为规范中文名称：
- * - 完整保留立体标识 `(2Z)-`、`(R)-` 与数字/字母位次 `4-`、`2,3-`、`N-`；
- * - 支持多级括号复杂取代基（如 `(2Z)-4-(2,3-dihydroxypropoxy)-4-oxobut-2-enoic acid` → `(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸`）；
- * - 自动处理酯类语序倒装（`ethyl ethanoate` → `乙酸乙酯`、`methyl benzoate` → `苯甲酸甲酯`）。
+ * - 完整保留立体标识 `(2Z)-`、`(R)-` 与位次 `4-`、`2,3-`、`N-`、`N,N-`；
+ * - 支持多级括号复杂取代基、酯类/酰卤/卤代烃/醇/盐语序倒装及水合物；
+ * - 内置质检门禁：若检测到无法词素化翻译的罕见稠环/天然产物残留英文碎片，干净回退原始英文规范名，绝不输出中英夹杂字符串。
  */
 export function translateIupacEnToZh(enName: string): string {
   const raw = enName.trim();
@@ -1230,33 +1361,67 @@ export function translateIupacEnToZh(enName: string): string {
     }
   }
 
-  // 若本身已是中文，直接返回
-  if (/[\u4e00-\u9fa5]/.test(raw) && !/[a-z]{4,}/i.test(raw)) return raw;
+  // 若本身已是中文且无英文残留，直接返回
+  if (/[\u4e00-\u9fa5]/.test(raw) && !hasUntranslatedEnglishResidue(raw)) return raw;
 
-  // 0. 离子盐类阳离子前缀倒装："sodium <anion>" -> "<阴离子中文>钠"（防止 "sodium" 被误切为 "so二um"）
+  // 0. 离子盐类阳离子前缀倒装："sodium <anion>" -> "<阴离子中文>钠"
   for (const [catRe, catZh] of SALT_CATION_PREFIX_ZH) {
     if (catRe.test(raw)) {
       const rest = raw.replace(catRe, '').trim();
       const restZh = translateIupacEnToZh(rest);
-      return `${restZh}${catZh}`;
+      const out = `${restZh}${catZh}`;
+      return hasUntranslatedEnglishResidue(out) ? raw : out;
     }
   }
 
+  // 0.5 酰卤与卤代烃："propanoyl chloride" -> "丙酰氯"，"benzyl bromide" -> "苄基溴"
+  const acylHalMatch = raw.match(/^(.+?)oyl\s+(chloride|bromide|fluoride|iodide)$/i);
+  if (acylHalMatch) {
+    const stemZh = translateSimpleSegmentZh(`${acylHalMatch[1]}ane`).replace(/[烷基]$/, '');
+    const halZh = HALIDE_SUFFIX_ZH[acylHalMatch[2].toLowerCase()] ?? '';
+    const out = `${stemZh}酰${halZh}`;
+    return hasUntranslatedEnglishResidue(out) ? raw : out;
+  }
+  const triHalMatch = raw.match(/^(.+?)\s+(tri|tetra|di)?(chloride|bromide|fluoride|iodide)$/i);
+  if (triHalMatch) {
+    const cationZh = translateIupacEnToZh(triHalMatch[1]);
+    const mult =
+      triHalMatch[2]?.toLowerCase() === 'tri'
+        ? '三'
+        : triHalMatch[2]?.toLowerCase() === 'tetra'
+          ? '四'
+          : triHalMatch[2]?.toLowerCase() === 'di'
+            ? '二'
+            : '';
+    const halZh = HALIDE_SUFFIX_ZH[triHalMatch[3].toLowerCase()] ?? '';
+    const out = mult ? `${mult}${halZh}化${cationZh}` : `${cationZh}${halZh}`;
+    return hasUntranslatedEnglishResidue(out) ? raw : out;
+  }
+
+  // 0.6 醇类双词："<group> alcohol" -> "<取代基>醇"
+  const alcMatch = raw.match(/^(.+?)\s+alcohol$/i);
+  if (alcMatch) {
+    const out = `${translateIupacEnToZh(alcMatch[1]).replace(/基$/, '')}醇`;
+    return hasUntranslatedEnglishResidue(out) ? raw : out;
+  }
+
   // 1. 酯类双词倒装："(<stereo>-)?<alcohol radical> <acyl>oate/acetate/benzoate/formate"
-  const esterParts = raw.match(/^(\([^)]+\)-)?(.+?)\s+([^\s]+(?:oate|acetate|benzoate|formate))$/i);
+  const esterParts = raw.match(/^(\([^)]+\)-)?(.+?)\s+([^\s]*(?:oate|acetate|benzoate|formate))$/i);
   if (esterParts) {
     const st = esterParts[1] ?? '';
     const alcZh = translateIupacEnToZh(esterParts[2]).replace(/基$/, '');
     const acylZh = translateSimpleSegmentZh(esterParts[3]);
     const cleanAcyl = acylZh.endsWith('酸') ? acylZh : `${acylZh}酸`;
     const joiner = /^\d/.test(alcZh) ? '-' : '';
-    return `${st}${cleanAcyl}${joiner}${alcZh}酯`;
+    const out = `${st}${cleanAcyl}${joiner}${alcZh}酯`;
+    return hasUntranslatedEnglishResidue(out) ? raw : out;
   }
 
   // 2. 酸酐："X anhydride" -> "X酐"
   const anhMatch = raw.match(/^(.+?)\s+anhydride$/i);
   if (anhMatch) {
-    return `${translateIupacEnToZh(anhMatch[1])}酐`;
+    const out = `${translateIupacEnToZh(anhMatch[1])}酐`;
+    return hasUntranslatedEnglishResidue(out) ? raw : out;
   }
 
   // 3. 递归拆分括号外与括号内的子结构，逐段转译，确保括号与位次分隔不丢失
@@ -1266,7 +1431,6 @@ export function translateIupacEnToZh(enName: string): string {
     const ch = raw[i];
     if (ch === '(' || ch === ')') {
       if (buf) {
-        // 保留立体描述符本身，如 (2Z), (2E), (R), (S), (2R,3S)
         if (/^(?:\d*[EZRS],?)+$/i.test(buf) && raw[i] === ')') {
           result += buf;
         } else {
@@ -1280,9 +1444,13 @@ export function translateIupacEnToZh(enName: string): string {
     }
   }
   if (buf) result += translateSimpleSegmentZh(buf);
+  result = result.replace(/\s+/g, '');
 
-  // 处理形如 ")-4-氧代" 或 "4-(2,3-二羟基丙氧基)-4-氧代" 保留数字前连字符，仅去除纯粹英文遗留连字符
-  return result.replace(/\s+/g, '');
+  // 质量门禁：绝不返回夹杂未译英文的半吊子拼接词
+  if (hasUntranslatedEnglishResidue(result)) {
+    return raw;
+  }
+  return result;
 }
 
 export interface OfflineSystematicNameResult {

@@ -1505,6 +1505,9 @@ export const InfiniteCanvas: React.FC = () => {
                       subtitleEn = sys.nameZh;
                     }
                   }
+                  if (subtitleEn && subtitleEn.trim().toLowerCase() === node.title.trim().toLowerCase()) {
+                    subtitleEn = undefined;
+                  }
                   const hasSubtitle = Boolean(subtitleEn || node.common_name);
                   if (!hasSubtitle) return null;
                   return (

@@ -138,8 +138,10 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     setBusy(true);
     try {
       await importByNameOrSmiles(qTrim);
+      const st = useWorkspaceStore.getState();
+      const latestNode = st.doc.nodes.find((n) => n.id === st.activeNodeId);
       setAddedCount((c) => c + 1);
-      setLastAddedLabel(qTrim);
+      setLastAddedLabel(latestNode?.title || qTrim);
     } finally {
       setBusy(false);
     }
@@ -250,7 +252,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                   <div className="text-xs font-semibold text-emerald-200 truncate">
                     离线 IUPAC 逆向解析：{offlineIupacHit.name}
                   </div>
-                  <div className="text-[11px] font-mono text-emerald-300 truncate">
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-emerald-300 truncate">
                     SMILES: {offlineIupacHit.smiles}
                   </div>
                 </div>
