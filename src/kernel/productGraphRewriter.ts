@@ -1395,7 +1395,9 @@ export function buildHydrideQuenchProducts(
   const pMap = new Map(pCopy.atoms.map((a) => [a.id, a]));
   const hasH = (a: AtomNode) => (a.implicit_h ?? 0) > 0 || (pAdj.get(a.id) ?? []).some((e) => pMap.get(e.to)?.atomic_num === 1);
 
-  const ohAtom = pCopy.atoms.find((a) => (a.atomic_num === 8 || a.atomic_num === 16) && a.formal_charge === 0 && hasH(a));
+  const ohAtom = pCopy.atoms.find(
+    (a) => (a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 9 || a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53) && a.formal_charge === 0 && hasH(a)
+  );
   if (!ohAtom || !stripOneH(pCopy, ohAtom.id)) return null;
   ohAtom.formal_charge = -1;
 
@@ -1405,6 +1407,37 @@ export function buildHydrideQuenchProducts(
   // NaH / KH / LiH: 1:1 脱质子生成 M+ R-O- + H2↑
   const alkali = hydrideGraph.atoms.find((a) => ALKALI_Z.has(a.atomic_num));
   const hasAl = hydrideGraph.atoms.some((a) => a.atomic_num === 13);
+  const hasB = hydrideGraph.atoms.some((a) => a.atomic_num === 5);
+
+  // 中性有机金属氢化物（如 DIBAL-H: R2Al-H、BH3）+ 质子酸 H-A（如 HClO4、H2SO4、HCl、ROH、H2O）
+  // 真实切断 Al-H / B-H 与 H-A，生成 H2↑ + 1:1 守恒金属盐/醇盐 R2Al-A（如 i-Bu2AlClO4）
+  if (!alkali && (hasAl || hasB)) {
+    const hydCopy = cloneGraph(hydrideGraph);
+    const center = hydCopy.atoms.find((a) => (a.atomic_num === 13 || a.atomic_num === 5) && a.formal_charge === 0);
+    if (center && stripOneH(hydCopy, center.id)) {
+      ohAtom.formal_charge = 0;
+      const alSalt = mergeAndBond(hydCopy, center.id, pCopy, ohAtom.id, 1, 'quench-orgal-salt');
+      if (alSalt) {
+        const sSum = computeSummary(alSalt);
+        const metalLabel = center.atomic_num === 13 ? '有机铝盐/醇盐' : '有机硼盐/酯';
+        return [
+          {
+            graph: alSalt,
+            title: `${proticTitle} 淬灭${metalLabel}（${sSum.formula}）`,
+            coeff: 1,
+            notes: `切断金属–氢键与 ${proticTitle} 质子键生成的 1:1 守恒${metalLabel}（高危剧烈放热淬灭）`,
+          },
+          {
+            graph: h2,
+            title: '氢气（H₂↑）',
+            coeff: 1,
+            isByproduct: true,
+            notes: '剧烈放热析出易燃氢气（NFPA 易燃 4 / 反应性 3）',
+          },
+        ];
+      }
+    }
+  }
 
   if (alkali && !hasAl) {
     const catFrag = makeRawGraph('q-cat', [makeAtom(1, alkali.atomic_num, 1, 0, 0, 0)], []);
@@ -1772,6 +1805,164 @@ export function buildComplexHydrideReductionProducts(
       title: `氢负离子 1,2-还原${metalLabel}中间体（${sum.formula}）`,
       coeff: 1,
       notes: `${hydrideTitle} 向 ${carbTitle} 羰基碳转移 H⁻ 生成的守恒${metalLabel}（水相淬灭即得对应醇）`,
+    },
+  ];
+}
+
+/**
+ * 芳环亲电磺化（SEAr）：活化芳环（甲苯、二甲苯、苯甲醚、苯酚等，或加热下的苯）+ 浓硫酸 H2SO4
+ * 在真实分子图上按给电子基（EDG）邻/对位定位规则选取优先带 H 芳碳（对位优先、次选邻位），
+ * 真实断 C-H 键并接入 -S(=O)(=O)OH，同时脱去 H2O（严格原子守恒）。
+ */
+export function buildAromaticSulfonationProducts(
+  areneGraph: ChemGraph,
+  areneTitle: string,
+  acidGraph: ChemGraph
+): PathwayProductSpec[] | null {
+  const arene = cloneGraph(areneGraph);
+  const acid = cloneGraph(acidGraph);
+  const amap = new Map(arene.atoms.map((a) => [a.id, a]));
+  const adj = buildAdj(arene);
+
+  // 1) 定位 6 元全碳芳香环（带交替重键）
+  const cIds = arene.atoms.filter((a) => a.atomic_num === 6).map((a) => a.id);
+  let ring6: number[] | null = null;
+  outer: for (const start of cIds) {
+    const dfs = (curr: number, path: number[]) => {
+      if (ring6) return;
+      for (const e of adj.get(curr) ?? []) {
+        if (e.to === start && path.length === 6) {
+          // 确认环内有 3 条双键（经典苯环 Kekule 结构）
+          let dbl = 0;
+          for (let i = 0; i < 6; i++) {
+            const u = path[i];
+            const v = path[(i + 1) % 6];
+            const be = (adj.get(u) ?? []).find((x) => x.to === v);
+            if (be && be.order === 2) dbl++;
+          }
+          if (dbl === 3) {
+            ring6 = [...path];
+            return;
+          }
+        }
+        if (path.length < 6 && !path.includes(e.to) && amap.get(e.to)?.atomic_num === 6) {
+          dfs(e.to, [...path, e.to]);
+        }
+      }
+    };
+    dfs(start, [start]);
+    if (ring6) break outer;
+  }
+  if (!ring6) return null;
+
+  const ringSet = new Set(ring6);
+  // 2) 判断环上取代基的给电子/吸电子性质
+  const edgIndices: number[] = [];
+  const ewgIndices: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const cid = ring6[i];
+    const exts = (adj.get(cid) ?? []).filter((e) => !ringSet.has(e.to) && amap.get(e.to)?.atomic_num !== 1);
+    for (const ext of exts) {
+      const nb = amap.get(ext.to);
+      if (!nb) continue;
+      const nbEdges = adj.get(nb.id) ?? [];
+      const hasDblHetero = nbEdges.some((e) => e.to !== cid && e.order >= 2 && (amap.get(e.to)?.atomic_num === 8 || amap.get(e.to)?.atomic_num === 7));
+      if (nb.atomic_num === 6 && !hasDblHetero && !nbEdges.some((e) => e.order === 3)) {
+        // 烷基给电子基（如 -CH3, -C2H5）
+        edgIndices.push(i);
+      } else if ((nb.atomic_num === 8 || nb.atomic_num === 7) && !hasDblHetero && nb.formal_charge <= 0) {
+        // -OH / -OR / -NH2 / -NR2 强给电子基
+        edgIndices.push(i);
+      } else if (hasDblHetero || nb.atomic_num === 16 || (nb.atomic_num === 7 && nb.formal_charge > 0)) {
+        ewgIndices.push(i);
+      }
+    }
+  }
+
+  // 若含强吸电子基且无给电子基（如硝基苯），不走温和 SEAr 磺化
+  if (ewgIndices.length > 0 && edgIndices.length === 0) return null;
+
+  // 3) 给每个带可用 H 的芳碳打分：对位（距离 3）> 邻位（距离 1）> 间位（距离 2）
+  const candidates: Array<{ idx: number; atomId: number; score: number; posLabel: string }> = [];
+  for (let i = 0; i < 6; i++) {
+    const cid = ring6[i];
+    const atom = amap.get(cid)!;
+    const hasH = (atom.implicit_h ?? 0) > 0 || (adj.get(cid) ?? []).some((e) => amap.get(e.to)?.atomic_num === 1);
+    if (!hasH) continue;
+    let score = 0;
+    let posLabel = '芳环';
+    for (const edg of edgIndices) {
+      const dist = Math.min((i - edg + 6) % 6, (edg - i + 6) % 6);
+      if (dist === 3) {
+        score += 30;
+        posLabel = '对位';
+      } else if (dist === 1) {
+        score += 20;
+        if (posLabel === '芳环') posLabel = '邻位';
+      } else if (dist === 2) {
+        score -= 10;
+      }
+    }
+    candidates.push({ idx: i, atomId: cid, score, posLabel });
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  const target = candidates[0];
+
+  // 4) 从 H2SO4 中找到 S(=O)(=O)(OH)OH，剥离一个 -OH（留下 -SO3H）并与被剥离的芳环 H 组成 H2O
+  const acidMap = new Map(acid.atoms.map((a) => [a.id, a]));
+  const acidAdj = buildAdj(acid);
+  const sAtom = acid.atoms.find((a) => a.atomic_num === 16);
+  if (!sAtom) return null;
+  const sOhEdge = (acidAdj.get(sAtom.id) ?? []).find((e) => {
+    const o = acidMap.get(e.to);
+    if (!o || o.atomic_num !== 8 || e.order !== 1) return false;
+    return (o.implicit_h ?? 0) > 0 || (acidAdj.get(o.id) ?? []).some((oe) => acidMap.get(oe.to)?.atomic_num === 1);
+  });
+  if (!sOhEdge) return null;
+
+  // 剥离芳碳上的 1 个 H
+  if (!stripOneH(arene, target.atomId)) return null;
+
+  // 从硫酸图中切除该 -OH（及连在其上的显式 H），保留 -SO3H 片段
+  const ohOId = sOhEdge.to;
+  const removeIds = new Set<number>([ohOId]);
+  for (const oe of acidAdj.get(ohOId) ?? []) {
+    if (acidMap.get(oe.to)?.atomic_num === 1) removeIds.add(oe.to);
+  }
+  const so3hGraph: ChemGraph = {
+    ...acid,
+    atoms: acid.atoms.filter((a) => !removeIds.has(a.id)),
+    bonds: acid.bonds.filter((b) => !removeIds.has(b.from) && !removeIds.has(b.to)),
+  };
+
+  // 将芳碳与 -SO3H 的 S 原子成单键
+  const sulfonicGraph = mergeAndBond(arene, target.atomId, so3hGraph, sAtom.id, 1, 'sear-sulfonation');
+  if (!sulfonicGraph) return null;
+
+  // 构造副产物 H2O
+  const waterGraph = buildStandardSmallGraph('H2O', 'sear-h2o');
+  if (!waterGraph) return null;
+
+  const prodSum = computeSummary(sulfonicGraph);
+  const isToluene = computeSummary(areneGraph).formula === 'C7H8';
+  const mainTitle = isToluene
+    ? (target.posLabel === '对位' ? '对甲苯磺酸（p-TsOH）' : '邻甲苯磺酸（o-TsOH）')
+    : `${areneTitle} ${target.posLabel}磺化产物（${prodSum.formula}）`;
+
+  return [
+    {
+      graph: sulfonicGraph,
+      title: mainTitle,
+      coeff: 1,
+      notes: `SEAr 亲电芳香磺化主产物（${target.posLabel}优先；浓硫酸中过量 H₂SO₄ 质子化副产物 H₂O 生成 H₃O⁺ + HSO₄⁻ 推动可逆平衡右移）`,
+    },
+    {
+      graph: waterGraph,
+      title: '水（H₂O）',
+      coeff: 1,
+      isByproduct: true,
+      notes: '磺化缩合脱出的副产物水（在浓硫酸介质中被质子化为 H₃O⁺）',
     },
   ];
 }

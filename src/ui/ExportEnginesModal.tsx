@@ -27,6 +27,7 @@ import {
   generateElnPrintableHtml,
   generateElnStoichCsv,
 } from '../kernel/elnExport';
+import { generateMultistepElnMarkdown } from '../kernel/dagAndExport';
 import { exportCanvasToCdxml } from '../kernel/cdxmlCodec';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -367,6 +368,22 @@ export const ExportEnginesModal: React.FC = () => {
                     >
                       <Download className="w-3 h-3" />
                       导出 .md
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void saveTextFile(
+                          'carbene_multistep_eln.md',
+                          '多步连续 ELN 实验单 (.md)',
+                          ['md'],
+                          generateMultistepElnMarkdown(doc)
+                        ).then(() => flash('已导出多步连续级联 ELN 实验单 (.md)'))
+                      }
+                      className="cb-pill-accent inline-flex items-center gap-1 px-2.5 py-1 rounded"
+                      title="按上游收率自动折算下游每步摩尔数、限量试剂投料量与总溶剂预算"
+                    >
+                      <Download className="w-3 h-3" />
+                      多步级联 ELN (.md)
                     </button>
                     <button
                       type="button"

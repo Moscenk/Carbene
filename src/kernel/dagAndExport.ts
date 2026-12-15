@@ -820,3 +820,133 @@ export function parseMultiSdfLocal(content: string): SdfBatchRow[] {
   }
   return rows;
 }
+
+export interface MultistepCascadeStep {
+  stepIndex: number;
+  edgeId: string;
+  stepLabel: string;
+  reagentsText: string;
+  yieldPercent: number;
+  limitingTitle: string;
+  limitingMmol: number;
+  limitingMassG: number;
+  productTitle: string;
+  productMmol: number;
+  productMassG: number;
+  estimatedSolventMl: number;
+  cumulativeYieldPercent: number;
+}
+
+export interface MultistepCascadePlan {
+  steps: MultistepCascadeStep[];
+  overallYieldPercent: number;
+  totalSolventMl: number;
+  finalProductTitle: string;
+  finalProductMassG: number;
+  finalProductMmol: number;
+}
+
+/**
+ * 多步合成链与 ELN 实验单物料联动级联换算：
+ * 按拓扑顺序根据每步收率自动折算下游步骤的可用摩尔数、限制性试剂投料质量、理论产出与推荐溶剂体积（默认 0.25 M）。
+ */
+export function computeMultistepCascadePlan(
+  doc: CanvasDocument,
+  defaultMolarityM = 0.25
+): MultistepCascadePlan {
+  const recomputed = recomputeStoichDagLocal(doc);
+  const nodeMap = new Map(recomputed.nodes.map((n) => [n.id, n]));
+  const producedMmol = new Map<string, number>();
+  const steps: MultistepCascadeStep[] = [];
+  let cumulativeYield = 1.0;
+  let totalSolventMl = 0;
+
+  for (let i = 0; i < recomputed.edges.length; i++) {
+    const edge = recomputed.edges[i];
+    const limEntry = edge.reactants.find((r) => r.is_limiting) ?? edge.reactants[0];
+    if (!limEntry) continue;
+    const limNode = nodeMap.get(limEntry.node_id);
+    const limMw = limNode ? computeSummary(limNode.graph).mol_weight : 100;
+
+    // 若该限制性试剂来自上一步产物，则自动沿用上游折算后的真实摩尔数
+    const inheritedMmol = producedMmol.get(limEntry.node_id);
+    const limMmol =
+      inheritedMmol !== undefined
+        ? inheritedMmol
+        : limEntry.moles_mmol > 0
+          ? limEntry.moles_mmol
+          : limEntry.mass_g && limMw > 0
+            ? (limEntry.mass_g / limMw) * 1000
+            : 10.0;
+    const limMassG = Math.round(((limMmol * limMw) / 1000) * 1000) / 1000;
+
+    const yieldFrac = Math.max(0.01, Math.min(1.0, (edge.yield_percent || 85) / 100));
+    cumulativeYield *= yieldFrac;
+
+    const mainProd = edge.products[0];
+    const prodNode = mainProd ? nodeMap.get(mainProd.node_id) : undefined;
+    const prodMw = prodNode ? computeSummary(prodNode.graph).mol_weight : limMw;
+    const stoichRatio = (mainProd?.coeff ?? 1) / Math.max(1e-6, limEntry.coeff || 1);
+    const prodMmol = Math.round(limMmol * stoichRatio * yieldFrac * 1000) / 1000;
+    const prodMassG = Math.round(((prodMmol * prodMw) / 1000) * 1000) / 1000;
+
+    if (mainProd) {
+      producedMmol.set(mainProd.node_id, prodMmol);
+    }
+
+    // 推荐反应溶剂体积：n (mmol) / C (mol/L) = V (mL)
+    const solventMl = Math.round((limMmol / Math.max(0.05, defaultMolarityM)) * 10) / 10;
+    totalSolventMl += solventMl;
+
+    steps.push({
+      stepIndex: i + 1,
+      edgeId: edge.id,
+      stepLabel: edge.step_label || `Step ${i + 1}`,
+      reagentsText: edge.reagents_text || '-',
+      yieldPercent: Math.round(yieldFrac * 1000) / 10,
+      limitingTitle: limNode?.title || limEntry.node_id,
+      limitingMmol: Math.round(limMmol * 1000) / 1000,
+      limitingMassG: limMassG,
+      productTitle: prodNode?.title || mainProd?.node_id || '主产物',
+      productMmol: prodMmol,
+      productMassG: prodMassG,
+      estimatedSolventMl: solventMl,
+      cumulativeYieldPercent: Math.round(cumulativeYield * 1000) / 10,
+    });
+  }
+
+  const last = steps[steps.length - 1];
+  return {
+    steps,
+    overallYieldPercent: steps.length > 0 ? Math.round(cumulativeYield * 1000) / 10 : 0,
+    totalSolventMl: Math.round(totalSolventMl * 10) / 10,
+    finalProductTitle: last?.productTitle || '无产物',
+    finalProductMassG: last?.productMassG || 0,
+    finalProductMmol: last?.productMmol || 0,
+  };
+}
+
+/** 一键导出多步连续合成 ELN 实验记录单（Markdown，含全链级联物料与溶剂总预算） */
+export function generateMultistepElnMarkdown(doc: CanvasDocument, defaultMolarityM = 0.25): string {
+  const plan = computeMultistepCascadePlan(doc, defaultMolarityM);
+  const lines: string[] = [
+    `# Carbene 多步连续合成 ELN 实验记录单 — ${doc.title || '未命名路线'}`,
+    '',
+    `- **路线总步数**：${plan.steps.length} 步`,
+    `- **总收率（级联累乘）**：${plan.overallYieldPercent.toFixed(1)}%`,
+    `- **最终产物预计产出**：${plan.finalProductTitle} — ${plan.finalProductMassG.toFixed(3)} g (${plan.finalProductMmol.toFixed(2)} mmol)`,
+    `- **全链预估溶剂总用量（按 ${defaultMolarityM} M 计）**：${plan.totalSolventMl.toFixed(1)} mL`,
+    '',
+    '## 分步级联投料与收率折算表',
+    '',
+    '| 步骤 | 反应/试剂 | 限量底物 | 投料量 (g / mmol) | 目标主产物 | 预计产出 (g / mmol) | 单步收率 | 累计收率 | 推荐溶剂 (mL) |',
+    '| :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: |',
+  ];
+  for (const s of plan.steps) {
+    lines.push(
+      `| Step ${s.stepIndex} (${s.stepLabel}) | ${s.reagentsText} | ${s.limitingTitle} | ${s.limitingMassG.toFixed(3)} g / ${s.limitingMmol.toFixed(2)} mmol | ${s.productTitle} | ${s.productMassG.toFixed(3)} g / ${s.productMmol.toFixed(2)} mmol | ${s.yieldPercent.toFixed(1)}% | ${s.cumulativeYieldPercent.toFixed(1)}% | ${s.estimatedSolventMl.toFixed(1)} mL |`
+    );
+  }
+  lines.push('', '> 由 Carbene v0.5.1 多步合成 DAG 级联引擎自动生成。');
+  return lines.join('\n');
+}

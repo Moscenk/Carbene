@@ -153,6 +153,7 @@ export const InfiniteCanvas: React.FC = () => {
   const setNodeStoichRatio = useWorkspaceStore((s) => s.setNodeStoichRatio);
   const setNodeStoichMode = useWorkspaceStore((s) => s.setNodeStoichMode);
   const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
+  const [reportViewMode, setReportViewMode] = useState<'simple' | 'audit'>('simple');
   const [ratioDraft, setRatioDraft] = useState<string>('');
   const solventRec = useMemo(() => {
     const picked = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
@@ -1672,6 +1673,22 @@ export const InfiniteCanvas: React.FC = () => {
               className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
             />
           </label>
+          <button
+            type="button"
+            onClick={() =>
+              setSandboxConditions({
+                lightMode: sandboxConditions.lightMode === 'uv' ? 'dark' : 'uv',
+              })
+            }
+            className={`px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors ${
+              sandboxConditions.lightMode === 'uv'
+                ? 'bg-violet-500/25 border-violet-400/60 text-violet-200'
+                : 'bg-slate-950 border-slate-700 text-slate-400 hover:text-slate-200'
+            }`}
+            title="切换暗态热反应 / UV 光照模式（提升光化学与自由基路径权重）"
+          >
+            {sandboxConditions.lightMode === 'uv' ? 'UV 光照' : '暗态'}
+          </button>
           <div className="inline-flex items-center gap-1">
             <select
               value={sandboxConditions.solvent}
@@ -1804,14 +1821,29 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setSandboxReportOpen(false)}
-              className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-100"
-              title="收起推演报告（可随时在左下角重新打开）"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              {lastSandboxReport.funnelStage && (
+                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 text-sky-300 font-mono text-[calc(0.6rem*var(--cb-text-scale))]">
+                  {lastSandboxReport.funnelStage}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setReportViewMode((m) => (m === 'simple' ? 'audit' : 'simple'))}
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300"
+                title="切换极简结论视图 / 完整 Stage 0–4 审计日志视图"
+              >
+                {reportViewMode === 'simple' ? '极简' : '审计'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSandboxReportOpen(false)}
+                className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-100"
+                title="收起推演报告（可随时在左下角重新打开）"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">{lastSandboxReport.summary}</div>
@@ -2017,11 +2049,13 @@ export const InfiniteCanvas: React.FC = () => {
                   >
                     {lastSandboxReport.stage2Report.summary}
                   </div>
-                  <ul className="space-y-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 list-disc pl-3.5">
-                    {lastSandboxReport.stage2Report.details.map((d, i) => (
-                      <li key={i}>{d}</li>
-                    ))}
-                  </ul>
+                  {reportViewMode === 'audit' && (
+                    <ul className="space-y-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 list-disc pl-3.5">
+                      {lastSandboxReport.stage2Report.details.map((d, i) => (
+                        <li key={i}>{d}</li>
+                      ))}
+                    </ul>
+                  )}
                   {lastSandboxReport.stage2Report.aiCandidates &&
                     lastSandboxReport.stage2Report.aiCandidates.length > 0 && (
                       <div className="space-y-1 pt-1">

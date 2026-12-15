@@ -35,14 +35,58 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
   const q = raw.trim();
   const lower = q.toLowerCase();
 
-  // 1. 中文对/间/邻取代苯系快速规则：如 对氯苯甲酸、邻硝基苯酚、间溴苯胺
-  const zhAr = q.match(/^([邻间对]|2-|3-|4-)(氟|氯|溴|碘|甲基|乙基|羟基|氨基|硝基|氰基)(苯甲酸|苯酚|苯胺|苯甲醛|苯乙酮|苯)$/);
+  // 0. 中文常见甲苯磺酸 / 酯类 / 苯系直接解析
+  const zhTsa = q.match(/^([邻间对])甲苯磺酸$/);
+  if (zhTsa) {
+    const smi =
+      zhTsa[1] === '邻'
+        ? 'Cc1ccccc1S(=O)(=O)O'
+        : zhTsa[1] === '间'
+          ? 'Cc1cccc(S(=O)(=O)O)c1'
+          : 'Cc1ccc(S(=O)(=O)O)cc1';
+    return { name: q, smiles: smi };
+  }
+  const zhEster = q.match(/^(甲|乙|丙|丁|戊|己|苯甲)酸(甲|乙|丙|丁|戊|己|异丙|叔丁|苯)酯$/);
+  if (zhEster) {
+    const acylMap: Record<string, string> = {
+      甲: 'C(=O)', 乙: 'CC(=O)', 丙: 'CCC(=O)', 丁: 'CCCC(=O)', 戊: 'CCCCC(=O)', 己: 'CCCCCC(=O)', 苯甲: 'c1ccccc1C(=O)',
+    };
+    const alcMap: Record<string, string> = {
+      甲: 'OC', 乙: 'OCC', 丙: 'OCCC', 丁: 'OCCCC', 戊: 'OCCCCC', 己: 'OCCCCCC', 异丙: 'OC(C)C', 叔丁: 'OC(C)(C)C', 苯: 'Oc1ccccc1',
+    };
+    return { name: q, smiles: `${acylMap[zhEster[1]]}${alcMap[zhEster[2]]}` };
+  }
+  const enEster = lower.match(/^(methyl|ethyl|propyl|butyl|isopropyl|phenyl)\s+(formate|acetate|propanoate|propionate|butanoate|butyrate|benzoate)$/);
+  if (enEster) {
+    const alcMap: Record<string, string> = {
+      methyl: 'OC', ethyl: 'OCC', propyl: 'OCCC', butyl: 'OCCCC', isopropyl: 'OC(C)C', phenyl: 'Oc1ccccc1',
+    };
+    const acylMap: Record<string, string> = {
+      formate: 'C(=O)', acetate: 'CC(=O)', propanoate: 'CCC(=O)', propionate: 'CCC(=O)',
+      butanoate: 'CCCC(=O)', butyrate: 'CCCC(=O)', benzoate: 'c1ccccc1C(=O)',
+    };
+    return { name: q, smiles: `${acylMap[enEster[2]]}${alcMap[enEster[1]]}` };
+  }
+  const enTsa = lower.match(/^(?:([234])-methylbenzene|[omp]-toluene)sulfonic acid$/);
+  if (enTsa) {
+    const pos = enTsa[1] ?? (lower.startsWith('o-') ? '2' : lower.startsWith('m-') ? '3' : '4');
+    const smi =
+      pos === '2'
+        ? 'Cc1ccccc1S(=O)(=O)O'
+        : pos === '3'
+          ? 'Cc1cccc(S(=O)(=O)O)c1'
+          : 'Cc1ccc(S(=O)(=O)O)cc1';
+    return { name: q, smiles: smi };
+  }
+
+  // 1. 中文对/间/邻取代苯系快速规则：如 对氯苯甲酸、邻硝基苯酚、间溴苯胺、4-甲基苯磺酸
+  const zhAr = q.match(/^([邻间对]|2-|3-|4-)(氟|氯|溴|碘|甲基|乙基|羟基|氨基|硝基|氰基)(苯甲酸|苯磺酸|苯酚|苯胺|苯甲醛|苯乙酮|苯甲酰氯|苯甲腈|苯)$/);
   if (zhAr) {
     const pos = zhAr[1];
     const sub = SUBSTITUENT_MAP[zhAr[2]];
     const core = zhAr[3];
     const coreGroup: Record<string, string> = {
-      苯甲酸: 'C(=O)O', 苯酚: 'O', 苯胺: 'N', 苯甲醛: 'C=O', 苯乙酮: 'C(=O)C', 苯: '',
+      苯甲酸: 'C(=O)O', 苯磺酸: 'S(=O)(=O)O', 苯酚: 'O', 苯胺: 'N', 苯甲醛: 'C=O', 苯乙酮: 'C(=O)C', 苯甲酰氯: 'C(=O)Cl', 苯甲腈: 'C#N', 苯: '',
     };
     const g = coreGroup[core];
     if (sub !== undefined) {
@@ -1022,6 +1066,13 @@ const EXACT_EN_TO_ZH: Record<string, string> = {
   'potassium hydrogen sulfate': '硫酸氢钾',
   'ammonium hydrogen sulfate': '硫酸氢铵',
   'sodium sulfate': '硫酸钠',
+  'benzenesulfonic acid': '苯磺酸',
+  '4-methylbenzenesulfonic acid': '对甲苯磺酸',
+  '2-methylbenzenesulfonic acid': '邻甲苯磺酸',
+  '3-methylbenzenesulfonic acid': '间甲苯磺酸',
+  'p-toluenesulfonic acid': '对甲苯磺酸',
+  'o-toluenesulfonic acid': '邻甲苯磺酸',
+  'm-toluenesulfonic acid': '间甲苯磺酸',
 };
 
 const SALT_CATION_PREFIX_ZH: Array<[RegExp, string]> = [
@@ -1037,22 +1088,41 @@ const SALT_CATION_PREFIX_ZH: Array<[RegExp, string]> = [
 ];
 
 const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
-  [/benzoic acid$/i, '苯甲酸'],
-  [/benzaldehyde$/i, '苯甲醛'],
-  [/benzene$/i, '苯'],
-  [/phenol$/i, '苯酚'],
-  [/aniline$/i, '苯胺'],
-  [/acetamide$/i, '乙酰胺'],
-  [/acetate$/i, '乙酸'],
-  [/benzoate$/i, '苯甲酸'],
-  [/formate$/i, '甲酸'],
+  [/benzenesulfonic\s*acid/gi, '苯磺酸'],
+  [/toluenesulfonic\s*acid/gi, '甲苯磺酸'],
+  [/benzenesulfonate/gi, '苯磺酸'],
+  [/toluenesulfonate/gi, '甲苯磺酸'],
+  [/benzoic\s*acid/gi, '苯甲酸'],
+  [/benzaldehyde/gi, '苯甲醛'],
+  [/benzene/gi, '苯'],
+  [/toluene/gi, '甲苯'],
+  [/naphthalene/gi, '萘'],
+  [/pyridine/gi, '吡啶'],
+  [/thiophene/gi, '噻吩'],
+  [/pyrrole/gi, '吡咯'],
+  [/furan/gi, '呋喃'],
+  [/phenol/gi, '苯酚'],
+  [/aniline/gi, '苯胺'],
+  [/acetamide/gi, '乙酰胺'],
+  [/acetate/gi, '乙酸'],
+  [/benzoate/gi, '苯甲酸'],
+  [/formate/gi, '甲酸'],
   [/azanidylidyne/gi, '氮杂三键'],
-  [/sulfonic acid$/i, '磺酸'],
-  [/sulfonate$/i, '磺酸'],
-  [/hydrogen sulfate$/i, '硫酸氢'],
-  [/bisulfate$/i, '硫酸氢'],
-  [/sulfate$/i, '硫酸'],
-  [/cyanide$/i, '氰化'],
+  [/sulfonic\s*acid/gi, '磺酸'],
+  [/sulfonate/gi, '磺酸'],
+  [/hydrogen\s*sulfate/gi, '硫酸氢'],
+  [/bisulfate/gi, '硫酸氢'],
+  [/sulfate/gi, '硫酸'],
+  [/cyanide/gi, '氰化'],
+  [/tert-?butyl/gi, '叔丁基'],
+  [/isobutyl/gi, '异丁基'],
+  [/isopropyl/gi, '异丙基'],
+  [/methyl/gi, '甲基'],
+  [/ethyl/gi, '乙基'],
+  [/propyl/gi, '丙基'],
+  [/butyl/gi, '丁基'],
+  [/pentyl/gi, '戊基'],
+  [/hexyl/gi, '己基'],
   [/undec/gi, '十一'],
   [/dodec/gi, '十二'],
   [/meth/gi, '甲'],
@@ -1136,6 +1206,29 @@ export function translateIupacEnToZh(enName: string): string {
   if (!raw) return raw;
   const exact = EXACT_EN_TO_ZH[raw.toLowerCase()];
   if (exact) return exact;
+
+  // 处理分号分隔的水合物或多组分名（如 "2-methylbenzenesulfonic acid;hydrate"）
+  if (raw.includes(';')) {
+    const parts = raw.split(';').map((s) => s.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      const hydMap: Record<string, string> = {
+        hydrate: '水合物',
+        monohydrate: '一水合物',
+        dihydrate: '二水合物',
+        trihydrate: '三水合物',
+        tetrahydrate: '四水合物',
+        pentahydrate: '五水合物',
+        hexahydrate: '六水合物',
+        hemihydrate: '半水合物',
+      };
+      const tailLower = parts[parts.length - 1].toLowerCase();
+      if (hydMap[tailLower]) {
+        const mainZh = translateIupacEnToZh(parts.slice(0, -1).join('; '));
+        return `${mainZh}（${hydMap[tailLower]}）`;
+      }
+      return parts.map((p) => translateIupacEnToZh(p)).join(' · ');
+    }
+  }
 
   // 若本身已是中文，直接返回
   if (/[\u4e00-\u9fa5]/.test(raw) && !/[a-z]{4,}/i.test(raw)) return raw;

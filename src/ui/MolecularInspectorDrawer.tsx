@@ -1,3 +1,4 @@
+import { setUserOverrideName } from '../kernel/userOverrides';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -109,6 +110,9 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const [nuclearZ, setNuclearZ] = useState(1);
   const psiCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [copiedSmiles, setCopiedSmiles] = useState(false);
+  const [customAliasInput, setCustomAliasInput] = useState('');
+  const [aliasSavedHint, setAliasSavedHint] = useState(false);
+  const renameNode = useWorkspaceStore((s) => s.renameNode);
 
   const summary = useMemo(
     () => (activeNode ? computeSummary(activeNode.graph) : null),
@@ -736,6 +740,35 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   >
                     <Copy className="w-2.5 h-2.5" />
                     {copiedSmiles ? '已复制' : '复制'}
+                  </button>
+                </div>
+              )}
+              {activeNode && (
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={customAliasInput}
+                    onChange={(e) => setCustomAliasInput(e.target.value)}
+                    placeholder={`记住自定义俗名（当前：${activeNode.title}）`}
+                    className="flex-1 min-w-0 px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700/80 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = customAliasInput.trim();
+                      if (!trimmed || !activeNode) return;
+                      const key = activeOclAnalysis?.canonicalSmiles || summary?.formula || activeNode.title;
+                      void setUserOverrideName(key, trimmed, activeNode.iupac_en).then(() => {
+                        renameNode(activeNode.id, trimmed);
+                        setCustomAliasInput('');
+                        setAliasSavedHint(true);
+                        window.setTimeout(() => setAliasSavedHint(false), 1500);
+                      });
+                    }}
+                    className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0"
+                    title="写入本地 user_overrides 记忆（L0 最高优先级覆盖俗名）"
+                  >
+                    {aliasSavedHint ? '已记住' : '记住俗名'}
                   </button>
                 </div>
               )}

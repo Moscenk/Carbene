@@ -852,6 +852,7 @@ export interface WorkspaceState {
   duplicateNodes: (nodeIds: string[]) => void;
   deleteNodesBatch: (nodeIds: string[]) => Promise<void>;
   addBlankNode: (x?: number, y?: number, title?: string) => void;
+  renameNode: (nodeId: string, title: string) => void;
   addPresetSubstanceNode: (opts: {
     title: string;
     graph: ChemGraph;
@@ -889,6 +890,9 @@ export interface WorkspaceState {
     stage1ReactantIds?: string[];
     stage1ReagentsText?: string;
     stage1StepLabel?: string;
+    funnelStage?: 'Stage 1' | 'Stage 2A' | 'Stage 2B' | 'Stage 2C' | 'Stage 3' | 'Stage 4';
+    stage1Blocked?: boolean;
+    stage2Resolved?: boolean;
     stage2Report?: Stage2VerificationReport;
     isStage2Running?: boolean;
   } | null;
@@ -1391,6 +1395,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  renameNode: (nodeId, title) => {
+    const clean = title.trim();
+    if (!clean) return;
+    set((s) => ({
+      doc: { ...s.doc, nodes: s.doc.nodes.map((n) => (n.id === nodeId ? { ...n, title: clean } : n)) },
+      statusMessage: `已更新名称并记住俗名「${clean}」`,
+    }));
+  },
+
   addBlankNode: (x, y, title) => {
     const { doc } = get();
     const id = `node-${Date.now()}`;
@@ -1605,6 +1618,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           stage1ReactantIds: selectedNodes.map((n) => n.id),
           stage1ReagentsText: res.title,
           stage1StepLabel: res.title,
+          funnelStage: res.funnelStage,
+          stage1Blocked: res.stage1Blocked,
+          stage2Resolved: res.stage2Resolved,
           isStage2Running: canFallbackStage2,
         },
       });
@@ -1623,6 +1639,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           const latest = get();
           const stage2Report = await runStage2ReactionVerification(selectedNodes, [], mergedCond, {
             mode: 'fallback_predict',
+            stage1Blocked: res.stage1Blocked,
+            stage2Resolved: res.stage2Resolved,
+            funnelStage: res.funnelStage,
             enableReactionT5: true,
             enableXtbThermo: true,
             reactionModelEnabled: latest.reactionModelEnabled,
@@ -1802,6 +1821,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         stage1ReactantIds: selectedNodes.map((n) => n.id),
         stage1ReagentsText: res.newEdges[0]?.reagentsText ?? res.title,
         stage1StepLabel: res.newEdges[0]?.stepLabel ?? res.title,
+        funnelStage: res.funnelStage,
+        stage1Blocked: res.stage1Blocked,
+        stage2Resolved: res.stage2Resolved,
         isStage2Running: shouldRunStage2,
       },
       statusMessage: res.safetyWarning
@@ -1848,6 +1870,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         const stage2Report = await runStage2ReactionVerification(stage2Reactants, res.newNodes, mergedCond, {
           reactantCoeffs: stage2ReactantCoeffs,
           productCoeffs: stage2ProductCoeffs,
+          stage1Blocked: res.stage1Blocked,
+          stage2Resolved: res.stage2Resolved,
+          funnelStage: res.funnelStage,
           // 一阶段已给出守恒产物+配平系数时，T5 只作交叉验证没必要再跑；
           // 只有一阶段没给出产物（回退路径）才让 T5 接管预测。
           enableReactionT5: !res.layer0ProductsComplete,
@@ -3423,9 +3448,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         })),
       ];
 
+      // 自动精确配平并把化学计量比写入参与反应物与产物卡片的 stoich_ratio（覆盖默认「足量」）
+      let finalRCoeffs = reactantNodes.map((_, rIdx) => opts?.reactantCoeffs?.[rIdx] ?? 1);
+      let finalPCoeffs = productStoichEntries.map((p) => p.coeff);
+      if (reactantNodes.length > 0 && allNewNodes.length > 0) {
+        const balRes = balanceReactionEquation(
+          reactantNodes.map((n) => n.graph),
+          allNewNodes.map((n) => n.graph)
+        );
+        if (balRes.balanced && balRes.reactantCoeffs.length === reactantNodes.length && balRes.productCoeffs.length === allNewNodes.length) {
+          finalRCoeffs = balRes.reactantCoeffs;
+          finalPCoeffs = balRes.productCoeffs;
+        }
+      }
+      const coeffByNodeId = new Map<string, number>();
+      reactantNodes.forEach((rn, idx) => coeffByNodeId.set(rn.id, finalRCoeffs[idx] ?? 1));
+      allNewNodes.forEach((pn, idx) => coeffByNodeId.set(pn.id, finalPCoeffs[idx] ?? 1));
+
+      const syncedMatNodes = [...doc.nodes, ...allNewNodes].map((n) => {
+        const c = coeffByNodeId.get(n.id);
+        if (c === undefined) return n;
+        return { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const };
+      });
+
       const nextDoc: CanvasDocument = {
         ...doc,
-        nodes: [...doc.nodes, ...allNewNodes],
+        nodes: syncedMatNodes,
         edges:
           reactantNodes.length > 0
             ? [
@@ -3436,14 +3484,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                     const isExcess = rn.stoich_mode === 'excess';
                     return {
                       node_id: rn.id,
-                      coeff: opts?.reactantCoeffs?.[rIdx] ?? 1,
+                      coeff: finalRCoeffs[rIdx] ?? 1,
                       equiv: isExcess ? 2 : 1,
                       mass_g: rIdx === 0 && !isExcess ? 5.0 : null,
                       moles_mmol: 0,
                       is_limiting: rIdx === 0 && !isExcess,
                     };
                   }),
-                  products: productStoichEntries,
+                  products: productStoichEntries.map((pe, pIdx) => ({
+                    ...pe,
+                    coeff: finalPCoeffs[pIdx] ?? pe.coeff,
+                  })),
                   yield_percent: Math.round(Math.max(10, Math.min(99, score * 100))),
                   reagents_text: reagentsText,
                   step_label: opts?.stepLabel || reagentsText,
@@ -3556,9 +3607,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ]
         : doc.edges;
 
+    const s1AllCoeffMap = new Map<string, number>();
+    if (reactantIds.length > 0 && createdNodes.length > 0) {
+      const rGraphs = reactantIds.map((id) => doc.nodes.find((n) => n.id === id)?.graph).filter((g): g is ChemGraph => Boolean(g));
+      const balS1 = rGraphs.length === reactantIds.length ? balanceReactionEquation(rGraphs, createdNodes.map((n) => n.graph)) : null;
+      const rCoeffs = balS1?.balanced ? balS1.reactantCoeffs : reactantIds.map(() => 1);
+      const pCoeffs = balS1?.balanced ? balS1.productCoeffs : createdNodes.map(() => 1);
+      reactantIds.forEach((id, i) => s1AllCoeffMap.set(id, rCoeffs[i] ?? 1));
+      createdNodes.forEach((cn, i) => s1AllCoeffMap.set(cn.id, pCoeffs[i] ?? 1));
+      const newEdge = nextEdges[nextEdges.length - 1];
+      if (newEdge && balS1?.balanced) {
+        newEdge.reactants = newEdge.reactants.map((r, i) => ({ ...r, coeff: rCoeffs[i] ?? r.coeff }));
+        newEdge.products = newEdge.products.map((p, i) => ({ ...p, coeff: pCoeffs[i] ?? p.coeff }));
+      }
+    }
     const nextDoc: CanvasDocument = {
       ...doc,
-      nodes: [...doc.nodes, ...createdNodes],
+      nodes: [...doc.nodes, ...createdNodes].map((n) => {
+        const c = s1AllCoeffMap.get(n.id);
+        return c !== undefined ? { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const } : n;
+      }),
       edges: nextEdges,
     };
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);

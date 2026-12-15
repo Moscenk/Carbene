@@ -12,6 +12,7 @@ import {
   type SubstanceEntryWithSource,
 } from '../kernel/substanceEncyclopedia';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
 import { useImeSearchQuery } from './useImeSearchQuery';
 
 interface QuickAddSubstanceModalProps {
@@ -114,6 +115,11 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     () => mergedOfflineList.slice(0, pageSize),
     [mergedOfflineList, pageSize]
   );
+
+  const offlineIupacHit = useMemo(() => {
+    if (!qTrim || qTrim.length < 2) return null;
+    return parseSimpleIupacOffline(qTrim);
+  }, [qTrim]);
 
   const handleInsertSubstance = async (entry: SubstanceEntryWithSource) => {
     if (!entry.smiles) return;
@@ -238,6 +244,34 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
 
         <div className="flex-1 overflow-y-auto p-4">
           <div className="space-y-3">
+            {offlineIupacHit && (
+              <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-emerald-200 truncate">
+                    离线 IUPAC 逆向解析：{offlineIupacHit.name}
+                  </div>
+                  <div className="text-[11px] font-mono text-emerald-300 truncate">
+                    SMILES: {offlineIupacHit.smiles}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void insertTemplateSmiles(
+                      offlineIupacHit.name,
+                      offlineIupacHit.smiles,
+                      '离线中英文 IUPAC 系统名逆向解析生成'
+                    ).then(() => {
+                      setAddedCount((c) => c + 1);
+                      setLastAddedLabel(offlineIupacHit.name);
+                    });
+                  }}
+                  className="shrink-0 px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-200 text-xs font-medium"
+                >
+                  直接上画布
+                </button>
+              </div>
+            )}
             {sqliteLoading && visibleKbItems.length === 0 && (
                 <div className="py-6 flex items-center justify-center gap-2 text-slate-300">
                   <Loader2 className="w-4 h-4 animate-spin text-sky-400" />

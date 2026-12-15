@@ -9,6 +9,7 @@ import { ensureExtendedReactionKbLoaded } from './kernel/reactionKnowledgeBase';
 import { ensureExtendedSubstancesLoaded } from './kernel/substanceEncyclopedia';
 import { ensureExtendedTemplatesLoaded } from './kernel/templateLibrary';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
+import { hydrateUserOverridesFromBackend } from './kernel/userOverrides';
 import { CommandPalette } from './ui/CommandPalette';
 import { TopToolbar } from './ui/TopToolbar';
 import { hasDomModalOverlay, hasOpenGlobalModal, isEditableTarget } from './ui/layerFocus';
@@ -113,6 +114,7 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
     ]);
     void hydratePersistedConfig().then(() => {
       void refreshCapabilities();
+    void hydrateUserOverridesFromBackend();
       void refreshActive3D();
       // T5 模型状态只在打开引擎面板时才会刷新；启动时主动探测一次，
       // 否则 reactionModelStatus 一直是 null，UI 判定「未就绪」，用户每次

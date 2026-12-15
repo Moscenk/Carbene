@@ -560,12 +560,15 @@ export interface SandboxReactionConditions {
   enableStage2Verify?: boolean;
   /** 催化剂（可选，如 DMAP / 吡啶 / 强酸），影响能垒估算 */
   catalyst?: string;
+  /** 光照条件：dark（常规暗态热反应）或 uv（紫外光引发） */
+  lightMode?: 'dark' | 'uv';
 }
 
 export const DEFAULT_SANDBOX_CONDITIONS: SandboxReactionConditions = {
   equiv: 1.0,
   solvent: 'neat',
   tempK: 298,
+  lightMode: 'dark',
   enableStage2Verify: true,
 };
 
@@ -659,6 +662,12 @@ export interface SandboxDeductionResult {
    * 为 true 时画布已能落盘产物，不再需要调用 ReactionT5 兜底。
    */
   layer0ProductsComplete?: boolean;
+  /** 四阶段单向漏斗命中层级 */
+  funnelStage?: 'Stage 1' | 'Stage 2A' | 'Stage 2B' | 'Stage 2C' | 'Stage 3' | 'Stage 4';
+  /** Stage 1 负向拦截或可逆络合门已终结（短路跳过 ReactionT5v2） */
+  stage1Blocked?: boolean;
+  /** Stage 2 确定性基元规则已生成守恒产物（短路跳过 ReactionT5v2 接管） */
+  stage2Resolved?: boolean;
   /** 三级确定度分级：high(高确定度) / competing(多路径竞争) / out_of_domain(超域提示) */
   confidenceTier?: 'high' | 'competing' | 'out_of_domain';
   /** 动力学能垒 ΔG‡ 摘要 */
@@ -1104,6 +1113,7 @@ function deduceUniverseSandboxReactionInner(
     solvent: rawConditions?.solvent ?? DEFAULT_SANDBOX_CONDITIONS.solvent,
     tempK: Math.max(77, Math.min(2000, Math.round(rawConditions?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK))),
     catalyst: rawConditions?.catalyst ?? DEFAULT_SANDBOX_CONDITIONS.catalyst,
+    lightMode: rawConditions?.lightMode ?? DEFAULT_SANDBOX_CONDITIONS.lightMode ?? 'dark',
     enableStage2Verify: rawConditions?.enableStage2Verify ?? DEFAULT_SANDBOX_CONDITIONS.enableStage2Verify,
   };
 
@@ -2512,7 +2522,15 @@ function deduceUniverseSandboxReactionInner(
   // 10c. 真实双分子拓扑图融合引擎（酰氯胺解/酯化/水解、费歇尔酯化、醛酮亚胺缩合/硼氢化钠还原、烯烃马氏加成、单卤代烷 N-烷基化/水解、pKa 驱动酸碱质子转移）
   if (selectedNodes.length === 2) {
     const fused = tryBimolecularGraphCoupling(selectedNodes[0], selectedNodes[1], cond);
-    if (fused) return fused;
+    if (fused) {
+      const isRedoxOrHydride = /还原|氢负离子|氧化/.test(fused.title);
+      const isAcidBase = /质子转移|中和/.test(fused.title);
+      return {
+        ...fused,
+        stage2Resolved: fused.matched && fused.newNodes.length > 0,
+        funnelStage: isAcidBase ? 'Stage 2A' : isRedoxOrHydride ? 'Stage 2B' : 'Stage 2C',
+      };
+    }
   }
 
   // 11. 通用有机底物 + 试剂自动桥接（调用现有 189+ 反应机理知识库，并强制通过碳骨架守恒门禁！）
@@ -2573,12 +2591,33 @@ function deduceUniverseSandboxReactionInner(
     }
   }
 
-  // Layer 0 物种物性漏斗兜底（零查表：覆盖 CH4+O2 动力学阻滞、未知酸碱/氧化还原/水解/沉淀及精确产物图写入）
-  const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '');
+  // Layer 0 物种物性漏斗兜底（零查表：Stage 0 画像 -> Stage 1 负向拦截/可逆络合门 -> Stage 2A/2B/2C 守恒产物图写入）
+  const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '', {
+    equiv: cond.equiv,
+    lightMode: cond.lightMode,
+  });
   const conflictBanner =
     conflicts.length > 0
       ? conflicts.map((c) => `[${c.hazardClassLabel}] ${c.title}：${c.detail}`).join('；')
       : undefined;
+
+  // Stage 1 负向拦截或可逆络合门命中：直接终结并短路跳过 ReactionT5v2
+  if (layer0.stage1Verdict) {
+    return {
+      matched: false,
+      funnelStage: 'Stage 1',
+      stage1Blocked: true,
+      title: layer0.stage1Verdict.title,
+      summary: layer0.stage1Verdict.summary,
+      safetyWarning: conflictBanner,
+      confidenceTier: 'high',
+      curvedArrowSuggestions: [],
+      recommendedSolvent: layer0.recommendedSolvent,
+      conditionsUsed: cond,
+      newNodes: [],
+      newEdges: [],
+    };
+  }
   // 危险性提示不阻止任何反应计算：若下方氧化还原引擎或 Layer 0 有正常反应路径，照常计算并透传 safetyWarning
   if (layer0.pathways.length === 0 && !spontaneousRedoxDeduction && nonSpontRedoxFallback) {
     return conflictBanner
@@ -2676,9 +2715,17 @@ function deduceUniverseSandboxReactionInner(
             arrowKind: 'forward',
           },
         ];
+        const stage2Tag: 'Stage 2A' | 'Stage 2B' | 'Stage 2C' =
+          ['acid_base', 'hydride_quench', 'ionic_precipitation', 'hydrolysis_halide'].includes(primaryPw.reactionClass)
+            ? 'Stage 2A'
+            : ['inorganic_redox_fast', 'carbonyl_reduction'].includes(primaryPw.reactionClass)
+              ? 'Stage 2B'
+              : 'Stage 2C';
         return {
           matched: true,
           layer0ProductsComplete: true,
+          stage2Resolved: true,
+          funnelStage: stage2Tag,
           title: primaryPw.title,
           summary: primaryPw.summary,
           safetyWarning: [conflictBanner, ...layer0.warnings].filter(Boolean).join('；') || undefined,

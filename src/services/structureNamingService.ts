@@ -1,3 +1,4 @@
+import { getUserOverrideNameSync } from '../kernel/userOverrides';
 import type { Molecule as OclMolecule } from 'openchemlib';
 import {
   generateSystematicNameOffline,
@@ -12,7 +13,7 @@ import {
 import type { ChemGraph } from '../kernel/types';
 import { LOCAL_MOLECULE_DICT } from './lookupService';
 
-export type NamingSource = 'kb-tier0' | 'kb-sqlite' | 'pubchem' | 'iupac-rules';
+export type NamingSource = 'user-override' | 'kb-tier0' | 'kb-sqlite' | 'pubchem' | 'iupac-rules';
 
 export interface ResolvedStructureName {
   nameZh: string;
@@ -117,6 +118,15 @@ export function resolveStructureNameSync(
   }
 ): ResolvedStructureName {
   const sys = generateSystematicNameOffline(graph, opts);
+  const formula = computeSummary(graph).formula;
+  const l0 = getUserOverrideNameSync([sys.nameEn, formula]);
+  if (l0) {
+    return {
+      nameZh: l0.customNameZh,
+      nameEn: l0.customNameEn || sys.nameEn,
+      source: 'user-override',
+    };
+  }
   return {
     nameZh: sys.nameZh,
     nameEn: sys.nameEn,
@@ -154,6 +164,15 @@ export async function resolveStructureName(
     };
   }
 
+  const normFormulaEarly = normalizeFormula(computeSummary(graph).formula);
+  const l0Override = getUserOverrideNameSync([ident.isomericSmiles, ident.idCode, fallbackSys.nameEn, normFormulaEarly]);
+  if (l0Override) {
+    return {
+      nameZh: l0Override.customNameZh,
+      nameEn: l0Override.customNameEn || fallbackSys.nameEn,
+      source: 'user-override',
+    };
+  }
   const allowOnline = opts?.allowOnline ?? true;
   const cached = resolvedCache.get(ident.idCode);
   if (cached && (cached.source !== 'iupac-rules' || !allowOnline)) {

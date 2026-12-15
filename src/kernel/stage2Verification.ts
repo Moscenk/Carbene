@@ -1,3 +1,4 @@
+import * as OCL from 'openchemlib';
 import { computeSummary } from './localKernel';
 import {
   autoCompleteSmallByproducts,
@@ -304,6 +305,11 @@ function parseKspPrecipitationDeltaG(
 
 export interface Stage2VerifyOptions {
   mode?: 'verify' | 'fallback_predict';
+  /** Stage 1 负向拦截或可逆络合门已终结，严禁调用 ReactionT5v2 / Fukui-BE */
+  stage1Blocked?: boolean;
+  /** Stage 2 确定性规则已生成守恒产物，跳过 ML 接管 */
+  stage2Resolved?: boolean;
+  funnelStage?: string;
   /** Phase 2 预留：守恒型图编辑模型槽位（默认 reactiont5，后续可切换 graph2edits / megan） */
   graphEditBackend?: 'reactiont5' | 'graph2edits' | 'megan';
   reactantCoeffs?: number[];
@@ -404,6 +410,32 @@ function solventToReagentSmiles(solvent: SandboxReactionConditions['solvent']): 
   }
 }
 
+/** Stage 3 硬过滤：校验 SMILES 括号闭合、环闭合数字成对以及拦截非法金属双键（Al=O / Mg=O / B=O / Na= 等） */
+export function validateMlCandidateSmilesHard(smiles: string): { ok: boolean; reason?: string } {
+  const s = smiles.trim();
+  if (!s) return { ok: false, reason: '空 SMILES 字符串' };
+  let paren = 0;
+  let bracket = 0;
+  for (const ch of s) {
+    if (ch === '(') paren++;
+    else if (ch === ')') {
+      paren--;
+      if (paren < 0) return { ok: false, reason: '括号未正确配对（截断串）' };
+    } else if (ch === '[') bracket++;
+    else if (ch === ']') {
+      bracket--;
+      if (bracket < 0) return { ok: false, reason: '方括号未正确配对' };
+    }
+  }
+  if (paren !== 0 || bracket !== 0) {
+    return { ok: false, reason: '括号未闭合（典型 T5 截断幻觉）' };
+  }
+  if (/(?:Al|Mg|Li|Na|K|Ca|Ba|Zn)\s*[=#]|(?:\[?(?:Al|Mg|Li|Na|K|Ca|Ba|Zn)[^\]]*\])[=#]|[=#](?:\[?(?:Al|Mg|Li|Na|K|Ca|Ba|Zn)[^\]]*\])|B=O|O=B/i.test(s)) {
+    return { ok: false, reason: '含非法金属/硼双键或三键（如 Al=O / Mg=O / B=O）' };
+  }
+  return { ok: true };
+}
+
 async function parseSmilesToGraphSafe(smiles: string, id: string): Promise<ChemGraph | null> {
   try {
     const mol2d = await smilesTo2DMolfileWorker(smiles);
@@ -445,6 +477,77 @@ async function computeSequentialXtbSumHartree(
  * 2) 桌面端 GFN2-xTB 可用时，顺序实算反应物与各候选产物的电子能，计算 ΔG_rxn (kJ/mol) 并进行热力学重排筛选；
  * 3) 若均不可用（如浏览器 Web Demo），自动透明回退到 L1 BDE + 熵变热力学估算并标明来源。
  */
+
+/**
+ * 温度缩放（Temperature Scaling, T = e ≈ 2.7183）+ 多源证据加权合成置信度校准：
+ * 消除序列模型原始 Softmax 两极分化（虚高 98%–100%），综合模型先验、原子守恒、热力学 ΔG 与规则印证给出直观可信度（上限 0.96）。
+ */
+export function calibrateCandidateConfidence(params: {
+  rawScore: number;
+  atomConserved: boolean;
+  suspiciousByproduct: boolean;
+  deltaGKjMol: number | null;
+  isRuleMatch: boolean;
+  mode: 'verify' | 'fallback_predict';
+}): number {
+  const T = Math.E;
+  const clamped = Math.max(0.01, Math.min(0.999, Number.isFinite(params.rawScore) ? params.rawScore : 0.5));
+  const logit = Math.log(clamped / (1 - clamped));
+  const mlPrior = 1 / (1 + Math.exp(-logit / T));
+
+  const conservationScore = !params.atomConserved ? 0.12 : params.suspiciousByproduct ? 0.45 : 1.0;
+  let thermoScore = 0.60;
+  if (params.deltaGKjMol !== null) {
+    if (params.deltaGKjMol <= -20) thermoScore = 1.0;
+    else if (params.deltaGKjMol <= 15) thermoScore = 0.78;
+    else if (params.deltaGKjMol <= 60) thermoScore = 0.45;
+    else thermoScore = 0.15;
+  }
+  const ruleScore = params.isRuleMatch ? 1.0 : params.mode === 'fallback_predict' ? 0.55 : 0.30;
+
+  const combined = 0.40 * mlPrior + 0.25 * conservationScore + 0.20 * thermoScore + 0.15 * ruleScore;
+  return Math.round(Math.max(0.05, Math.min(0.96, combined)) * 1000) / 1000;
+}
+
+function canonicalizeSmilesComponent(smi: string): string {
+  const s = smi.trim();
+  if (!s) return '';
+  try {
+    const mol = OCL.Molecule.fromSmiles(s);
+    const idCode = mol.getIDCode();
+    return idCode || s;
+  } catch {
+    return s;
+  }
+}
+
+/**
+ * 副产物补全后的多组分集合归一化键（Canonical Multiset Key）：
+ * 将主产物按 '.' 拆分的全部碎片与补全副产物统一规范化并排序拼接，
+ * 彻底合并如 "Cc1ccccc1S(=O)(=O)O.O" 与 "Cc1ccccc1S(=O)(=O)O + H2O" 这类同反应分裂候选。
+ */
+export function buildCanonicalMultisetKey(
+  mainSmiles: string,
+  byproducts?: Stage2ByproductItem[]
+): string {
+  const parts: string[] = [];
+  for (const seg of mainSmiles.split('.')) {
+    const c = canonicalizeSmilesComponent(seg);
+    if (c) parts.push(c);
+  }
+  if (byproducts && byproducts.length > 0) {
+    for (const bp of byproducts) {
+      const cnt = Math.max(1, Math.round(bp.coeff || 1));
+      const c = canonicalizeSmilesComponent(bp.smiles);
+      if (c) {
+        for (let k = 0; k < cnt; k++) parts.push(c);
+      }
+    }
+  }
+  parts.sort();
+  return parts.join('||');
+}
+
 export async function runStage2ReactionVerification(
   reactantNodes: CanvasNode[],
   productBlueprints: SandboxNodeBlueprint[],
@@ -528,7 +631,12 @@ export async function runStage2ReactionVerification(
   if (isPureInorganicMixture) {
     details.push('当前为纯无机 / 无机单碳盐体系（如氰化物/碳酸盐/无机酸碱），已跳过仅适用于有机合成的 ReactionT5v2，由 Layer 0 酸碱/无机物性引擎主导推演。');
   }
-  if (!isPureInorganicMixture && opts.enableReactionT5 && canUseT5) {
+  if (opts.stage1Blocked) {
+    details.push('Stage 1 负向拦截/可逆络合门已终结推演：已短路跳过 ReactionT5v2 与 Fukui-BE 枚举，防止假阳性幻觉。');
+  } else if (opts.stage2Resolved && mode === 'fallback_predict') {
+    details.push('Stage 2 确定性基元规则已生成原子守恒产物：已短路跳过 ReactionT5v2 接管。');
+  }
+  if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && !isPureInorganicMixture && opts.enableReactionT5 && canUseT5) {
     try {
       const smilesList = await Promise.all(
         reactantNodes.map((n) => (opts.graphToSmilesFn ? opts.graphToSmilesFn(n.graph) : graphToSmilesWorker(n.graph)).catch(() => ''))
@@ -627,6 +735,12 @@ export async function runStage2ReactionVerification(
           let candByproducts: Stage2ByproductItem[] | undefined;
           let candByproductAudit: Stage2ByproductAudit | undefined;
 
+          const hardCheck = validateMlCandidateSmilesHard(cand.smiles);
+          if (!hardCheck.ok) {
+            rejectedHallucinations += 1;
+            details.push(`已硬过滤 ReactionT5 候选 #${idx + 1} (${cand.smiles})：${hardCheck.reason}`);
+            continue;
+          }
           const candGraph = opts.smilesToGraphFn ? await opts.smilesToGraphFn(cand.smiles, `stage2-cand-${idx}`) : await parseSmilesToGraphSafe(cand.smiles, `stage2-cand-${idx}`);
           if (!candGraph) {
             rejectedHallucinations += 1;
@@ -702,7 +816,7 @@ export async function runStage2ReactionVerification(
               }
             } else {
               // 尝试 Layer 1 常见小分子与动态离去基副产物自动配平（H2O/HCl/CO2/NH3/R'OH/R'COOH 等）
-              const autoBal = autoCompleteSmallByproducts(reactantGraphs, candGraph, effectiveCoeffs);
+              const autoBal = autoCompleteSmallByproducts(reactantGraphs, candGraph, effectiveCoeffs, { tempK: conditions.tempK });
               if (autoBal.unreactedReactantDetected) {
                 rejectedHallucinations += 1;
                 const matchedNode = reactantNodes.find(
@@ -845,9 +959,74 @@ export async function runStage2ReactionVerification(
           });
         }
 
+        // Stage 4 热力学吸能否决：显著吸能（ΔG > +80 kJ/mol）降级否决，禁止晋升为 Top-1
+        for (const c of aiCandidates) {
+          if (!c.atomMismatchWarning && c.deltaGKjMol !== null && c.deltaGKjMol > 80) {
+            c.atomMismatchWarning = `热力学显著吸能（ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol），常温下热力学禁阻`;
+            c.byproductAudit = {
+              verdict: 'suspicious_byproduct',
+              label: '热力学否决 · 显著吸能',
+              rationale: `即便原子守恒，反应自由能 ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，常温下难以自发进行`,
+            };
+            details.push(`Stage 4 热力学否决候选 (${c.smiles})：ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，已降级并跳过过渡态搜索`);
+          }
+        }
+        // 副产物补全后执行“多组分集合归一化去重”（Canonical Multiset Deduplication）
+        // 彻底合并如 "Cc1ccccc1S(=O)(=O)O.O" 与 "Cc1ccccc1S(=O)(=O)O + H2O" 这类同反应重复分裂候选
+        if (aiCandidates.length > 1) {
+          const mergedMap = new Map<string, Stage2CandidateEval>();
+          for (const c of aiCandidates) {
+            const mKey = buildCanonicalMultisetKey(c.smiles, c.byproducts);
+            const prev = mergedMap.get(mKey);
+            if (!prev) {
+              mergedMap.set(mKey, c);
+            } else {
+              // 保留最高原始置信分，且优先保留无守恒预警、带 GFN2-xTB 或已清晰拆分副产物的版本
+              const bestScore = Math.max(prev.score, c.score);
+              const prevClean = !prev.atomMismatchWarning;
+              const currClean = !c.atomMismatchWarning;
+              const preferCurr =
+                (!prevClean && currClean) ||
+                (prevClean === currClean &&
+                  ((c.deltaGSource === 'GFN2-xTB' && prev.deltaGSource !== 'GFN2-xTB') ||
+                    (c.deltaGSource === prev.deltaGSource && !c.smiles.includes('.') && prev.smiles.includes('.'))));
+              if (preferCurr) {
+                mergedMap.set(mKey, { ...c, score: bestScore });
+              } else {
+                mergedMap.set(mKey, { ...prev, score: bestScore });
+              }
+            }
+          }
+          if (mergedMap.size < aiCandidates.length) {
+            const removed = aiCandidates.length - mergedMap.size;
+            aiCandidates.length = 0;
+            aiCandidates.push(...mergedMap.values());
+            details.push(`多组分规范集合归一化去重：已合并 ${removed} 条化学组分完全等价的重复候选（统一热力学评估）`);
+          }
+        }
+
+        // 温度缩放（T=e）+ 多源证据加权合成校准最终置信分，消除未校准 Softmax 100% 虚高
+        for (const c of aiCandidates) {
+          c.score = calibrateCandidateConfidence({
+            rawScore: c.score,
+            atomConserved: !c.atomMismatchWarning,
+            suspiciousByproduct: c.byproductAudit?.verdict === 'suspicious_byproduct',
+            deltaGKjMol: c.deltaGKjMol,
+            isRuleMatch: Boolean(c.isRuleMatch),
+            mode,
+          });
+        }
+        aiCandidates.sort((a, b) => {
+          const aOk = !a.atomMismatchWarning ? 1 : 0;
+          const bOk = !b.atomMismatchWarning ? 1 : 0;
+          if (aOk !== bOk) return bOk - aOk;
+          return b.score - a.score;
+        });
+
         t5RejectedHallucinations = rejectedHallucinations;
+        // Top-1 晋升禁令：无论 verify 还是 fallback_predict，凡未通过守恒校验或热力学否决的候选均严禁晋升为 Top-1
         const topValid = aiCandidates.find((c) => !c.atomMismatchWarning);
-        const top = mode === 'verify' ? topValid : (topValid ?? aiCandidates[0]);
+        const top = topValid;
         if (top) {
           aiTopSmiles = top.smiles;
           aiConfidence = top.score;
@@ -868,11 +1047,13 @@ export async function runStage2ReactionVerification(
               `ReactionT5v2 给出不同候选主产物：${top.smiles}（置信分 ${(top.score * 100).toFixed(1)}%，${dgText}），建议结合条件比对竞争路径`
             );
           }
-        } else if (mode === 'verify' && aiCandidates.length > 0) {
+        } else if (aiCandidates.length > 0) {
           aiVerdict = 'unavailable';
           aiTopSmiles = null;
           details.push(
-            'ReactionT5v2 候选均未通过原子守恒配平（仅作参考碎片），已以一阶段规则与热力学校验结果为准'
+            mode === 'verify'
+              ? 'ReactionT5v2 候选均未通过原子守恒配平或热力学裁决（仅作参考碎片），已以一阶段规则与热力学校验结果为准'
+              : '未发现原子守恒且热力学可行的新产物（倾向无自发反应）；全部 ML 候选均未通过守恒/热力学门控，已禁止晋升为 Top-1'
           );
         } else if (rejectedHallucinations > 0) {
           aiVerdict = mode === 'fallback_predict' ? 'diverged' : 'unavailable';

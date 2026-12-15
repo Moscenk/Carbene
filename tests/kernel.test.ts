@@ -1,3 +1,4 @@
+import { validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Molecule } from 'openchemlib';
@@ -43,6 +44,8 @@ import {
 import { ensureChemCoreWasm, getChemCoreWasmVersion } from '../src/kernel/chemCoreWasm';
 import { buildHuckelMoCubeWorker } from '../src/services/quantumWorkerClient';
 import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
+import { setUserOverrideName, _resetUserOverridesForTest } from '../src/kernel/userOverrides';
+import { resolveStructureNameSync } from '../src/services/structureNamingService';
 import { translateIupacEnToZh, generateSystematicNameOffline } from '../src/kernel/iupacEngine';
 import { buildMechanismPlan } from '../src/kernel/mechanismStageBuilder';
 import { planRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
@@ -66,6 +69,8 @@ import {
   extractSmartPngLocal,
   balanceReactionEquation,
   recomputeStoichDagLocal,
+  computeMultistepCascadePlan,
+  generateMultistepElnMarkdown,
 } from '../src/kernel/dagAndExport';
 import {
   clipBondEndpoints,
@@ -4016,6 +4021,216 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #58：浓硫酸+NaCN + IUPAC 防误切 + 超价 HClO4 + [AlH4-] 守恒还原 + 机理阶段与双行命名',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+
+  // 回归测试 #59（v0.5.1）：四阶段单向漏斗 9 组黄金体系 + 甲苯磺化 SEAr + 多组分去重/H2门控/T=e校准 + IUPAC/多步ELN/L0俗名记忆
+  try {
+    const { default: OCL } = await import('openchemlib');
+    const mkG59 = (smiles: string, id: string): ChemGraph => {
+      const m = OCL.Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const atoms: AtomNode[] = [];
+      const bonds: BondEdge[] = [];
+      for (let i = 0; i < m.getAllAtoms(); i++) {
+        atoms.push({
+          id: i + 1,
+          atomic_num: m.getAtomicNo(i),
+          formal_charge: m.getAtomCharge(i),
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: m.getImplicitHydrogens(i),
+          pos_2d: [m.getAtomX(i) * 44 + 260, m.getAtomY(i) * 44 + 200],
+          pos_3d: null,
+        });
+      }
+      for (let b = 0; b < m.getAllBonds(); b++) {
+        bonds.push({
+          id: b + 1,
+          from: m.getBondAtom(0, b) + 1,
+          to: m.getBondAtom(1, b) + 1,
+          order: Math.max(1, Math.min(3, m.getBondOrder(b))) as 1 | 2 | 3,
+          stereo: 'None',
+        });
+      }
+      return {
+        id,
+        revision: 1,
+        atoms,
+        bonds,
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          aromatic_atoms: [],
+          conjugated_atoms: [],
+          stereocenters: [],
+          mep_grid: null,
+          mo_energies: null,
+        },
+      };
+    };
+    const mkN59 = (id: string, title: string, smiles: string): CanvasNode => {
+      const g = mkG59(smiles, id);
+      return { id, title, x: 0, y: 0, graph: g };
+    };
+
+    // (a) 9 组黄金测试体系（1-5 Stage 1 拦截；6-9 Stage 2A/2B/2C 确定性守恒生成）
+    const goldenBlocked: Array<[string, [string, string], [string, string]]> = [
+      ['CHCl3+SOCl2', ['氯仿', 'ClC(Cl)Cl'], ['氯化亚砜', 'O=S(Cl)Cl']],
+      ['DDQ+SOCl2', ['DDQ', 'O=C1C(Cl)=C(Cl)C(=O)C(C#N)=C1C#N'], ['氯化亚砜', 'O=S(Cl)Cl']],
+      ['MeOH+Dioxane', ['甲醇', 'CO'], ['1,4-二氧六环', 'C1COCCO1']],
+      ['DIPEA+DCC', ['DIPEA', 'CCN(C(C)C)C(C)C'], ['DCC', 'C1CCCCC1N=C=NC2CCCCC2']],
+      ['DIPEA+DIBAL-H', ['DIPEA', 'CCN(C(C)C)C(C)C'], ['DIBAL-H', 'CC(C)C[AlH]CC(C)C']],
+    ];
+    for (const [label, a, b] of goldenBlocked) {
+      const r = deduceUniverseSandboxReaction([mkN59('g1', a[0], a[1]), mkN59('g2', b[0], b[1])], { tempK: 298, solvent: 'neat' });
+      if (!r.stage1Blocked || r.newNodes.length > 0) {
+        throw new Error(`Golden blocked case ${label} failed: stage1Blocked=${r.stage1Blocked}, prods=${r.newNodes.length}`);
+      }
+    }
+    const goldenResolved: Array<[string, [string, string], [string, string], string]> = [
+      ['H2SO4+NaCN', ['浓硫酸', 'O=S(=O)(O)O'], ['氰化钠', '[Na+].[C-]#N'], 'Stage 2A'],
+      ['DIBAL-H+HClO4', ['DIBAL-H', 'CC(C)C[AlH]CC(C)C'], ['高氯酸', 'O=Cl(=O)(=O)O'], 'Stage 2A'],
+      ['DDQ+DIBAL-H', ['DDQ', 'O=C1C(Cl)=C(Cl)C(=O)C(C#N)=C1C#N'], ['DIBAL-H', 'CC(C)C[AlH]CC(C)C'], 'Stage 2B'],
+      ['MaleicAnh+Glycerol', ['马来酸酐', 'O=C1C=CC(=O)O1'], ['丙三醇', 'OCC(O)CO'], 'Stage 2C'],
+    ];
+    for (const [label, a, b, expStage] of goldenResolved) {
+      const r = deduceUniverseSandboxReaction([mkN59('g1', a[0], a[1]), mkN59('g2', b[0], b[1])], { tempK: 298, solvent: 'neat' });
+      if (!r.stage2Resolved || r.newNodes.length === 0 || r.funnelStage !== expStage) {
+        throw new Error(`Golden resolved case ${label} failed: stage=${r.funnelStage}, s2=${r.stage2Resolved}, prods=${r.newNodes.length}`);
+      }
+    }
+
+    // (b) 甲苯 + 浓硫酸 SEAr 亲电磺化（一阶段命中 Stage 2C + 邻对位弯箭头区分）
+    const tolN = mkN59('tol', '甲苯', 'Cc1ccccc1');
+    const h2so4N = mkN59('h2so4', '浓硫酸', 'O=S(=O)(O)O');
+    const searRes = deduceUniverseSandboxReaction([h2so4N, tolN], { tempK: 298, solvent: 'neat' });
+    if (!searRes.matched || searRes.funnelStage !== 'Stage 2C' || searRes.newNodes.length < 2) {
+      throw new Error(`Expected toluene+H2SO4 SEAr Stage 2C with >=2 products, got ${searRes.title}`);
+    }
+    const topArrow = searRes.curvedArrowSuggestions?.[0];
+    if (!topArrow || !topArrow.rationale.includes('对位')) {
+      throw new Error(`Expected para-activated top curved arrow for toluene, got ${topArrow?.rationale}`);
+    }
+
+    // (c) Stage 2 后处理：Canonical Multiset 去重 + H2 门控 + T=e 置信度校准 + 非法金属双键硬过滤
+    const badAl = validateMlCandidateSmilesHard('CC(C)C[Al]=O');
+    if (badAl.ok) throw new Error('Expected Al=O to be rejected by hard SMILES filter');
+    const s2Dedup = await runStage2ReactionVerification(
+      [h2so4N, tolN],
+      [],
+      { tempK: 298, solvent: 'neat', equiv: 1 },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        enableXtbThermo: false,
+        xtbAvailable: false,
+        graphToSmilesFn: async (g) => (g.id === 'tol' ? 'Cc1ccccc1' : 'O=S(=O)(O)O'),
+        smilesToGraphFn: async (s, id) => mkG59(s, id),
+        predictFn: async () => ({
+          elapsedMs: 100,
+          candidates: [
+            { smiles: 'Cc1ccccc1S(=O)(=O)O.O', score: 1.0 },
+            { smiles: 'Cc1ccccc1OS(=O)(=O)O', score: 0.614 },
+            { smiles: 'Cc1ccccc1S(=O)(=O)O', score: 0.519 },
+          ],
+        }),
+      }
+    );
+    if ((s2Dedup.aiCandidates?.length ?? 0) !== 2) {
+      throw new Error(`Expected 2 deduplicated candidates, got ${s2Dedup.aiCandidates?.length}`);
+    }
+    const topCand = s2Dedup.aiCandidates![0];
+    const badH2Cand = s2Dedup.aiCandidates![1];
+    if (topCand.score >= 0.97) {
+      throw new Error(`Expected T=e calibrated confidence < 0.97, got ${topCand.score}`);
+    }
+    if (!badH2Cand.atomMismatchWarning) {
+      throw new Error('Expected H2 byproduct gate to block toluene+H2SO4 -> aryl sulfate + H2');
+    }
+    const cal100 = calibrateCandidateConfidence({
+      rawScore: 0.999,
+      atomConserved: true,
+      suspiciousByproduct: false,
+      deltaGKjMol: -30,
+      isRuleMatch: false,
+      mode: 'fallback_predict',
+    });
+    if (cal100 >= 0.97 || cal100 <= 0.70) {
+      throw new Error(`Unexpected T=e calibrated confidence: ${cal100}`);
+    }
+
+    // (d) IUPAC 中文修复 + 离线逆向解析 + 多步 ELN 级联 + L0 用户俗名记忆
+    const hydZh = translateIupacEnToZh('2-methylbenzenesulfonic acid;hydrate');
+    if (hydZh !== '邻甲苯磺酸（水合物）') {
+      throw new Error(`Expected 邻甲苯磺酸（水合物）, got ${hydZh}`);
+    }
+    const revTsa = parseSimpleIupacOffline('对甲苯磺酸');
+    if (!revTsa || revTsa.smiles !== 'Cc1ccc(S(=O)(=O)O)cc1') {
+      throw new Error(`Offline IUPAC reverse parse failed for 对甲苯磺酸`);
+    }
+    const cascadeDoc: CanvasDocument = {
+      id: 'cas-doc',
+      title: '两步合成测试',
+      nodes: [
+        mkN59('c1', '底物A', 'Cc1ccccc1'),
+        mkN59('c2', '中间体B', 'Cc1ccc(S(=O)(=O)O)cc1'),
+        mkN59('c3', '产物C', 'Cc1ccc(S(=O)(=O)Cl)cc1'),
+      ],
+      edges: [
+        {
+          id: 'e1',
+          reactants: [{ node_id: 'c1', coeff: 1, equiv: 1, mass_g: 9.214, moles_mmol: 100, is_limiting: true }],
+          products: [{ node_id: 'c2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }],
+          yield_percent: 80,
+          reagents_text: 'H2SO4',
+          step_label: '磺化',
+          arrow_kind: 'forward',
+          mechanism_arrows: [],
+        },
+        {
+          id: 'e2',
+          reactants: [{ node_id: 'c2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true }],
+          products: [{ node_id: 'c3', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }],
+          yield_percent: 50,
+          reagents_text: 'SOCl2',
+          step_label: '酰氯化',
+          arrow_kind: 'forward',
+          mechanism_arrows: [],
+        },
+      ],
+    };
+    const plan = computeMultistepCascadePlan(cascadeDoc);
+    if (plan.steps.length !== 2 || Math.abs(plan.overallYieldPercent - 40) > 0.2) {
+      throw new Error(`Unexpected multistep cascade overall yield: ${plan.overallYieldPercent}%`);
+    }
+    const elnMd = generateMultistepElnMarkdown(cascadeDoc);
+    if (!elnMd.includes('多步连续合成 ELN')) {
+      throw new Error('Expected multistep ELN markdown header');
+    }
+    _resetUserOverridesForTest();
+    await setUserOverrideName('C7H8', '我的专属甲苯俗名');
+    const l0Res = resolveStructureNameSync(tolN.graph);
+    if (l0Res.source !== 'user-override' || l0Res.nameZh !== '我的专属甲苯俗名') {
+      throw new Error(`Expected L0 user-override, got ${l0Res.source}:${l0Res.nameZh}`);
+    }
+    _resetUserOverridesForTest();
+
+    results.push({
+      name: '回归测试 #59（v0.5.1）：9 组黄金漏斗 + 甲苯磺化 SEAr + 多组分去重/H2门控/T=e校准 + IUPAC/多步ELN/L0俗名',
+      ok: true,
+      detail: `golden=9/9 | SEAr=${searRes.newNodes[0].title} | dedup=3->2 | cal=${(topCand.score * 100).toFixed(1)}% | ${hydZh} | yield=${plan.overallYieldPercent}%`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #59（v0.5.1）：9 组黄金漏斗 + 甲苯磺化 SEAr + 多组分去重/H2门控/T=e校准 + IUPAC/多步ELN/L0俗名',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

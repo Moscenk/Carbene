@@ -582,16 +582,21 @@ pub fn predict_reaction_onnx_native(
         finished.extend(active);
     }
 
+    // 序列长度归一化（alpha = 0.85）：S_norm = S_raw / L^alpha，防止长 SMILES 主产物被过度惩罚
+    const LENGTH_ALPHA: f64 = 0.85;
+    const TEMP_E: f64 = std::f64::consts::E;
+
     finished.sort_by(|a, b| {
-        let sa = a.1 / (a.0.len().saturating_sub(1).max(1) as f64);
-        let sb = b.1 / (b.0.len().saturating_sub(1).max(1) as f64);
-        sb.total_cmp(&sa)
+        let la = (a.0.len().saturating_sub(1).max(1) as f64).powf(LENGTH_ALPHA);
+        let lb = (b.0.len().saturating_sub(1).max(1) as f64).powf(LENGTH_ALPHA);
+        (b.1 / lb).total_cmp(&(a.1 / la))
     });
 
     let mut seen = HashSet::new();
-    let mut results = Vec::new();
+    let mut decoded_items: Vec<(String, f64)> = Vec::new();
     for (seq, raw_score) in finished {
         let token_len = seq.len().saturating_sub(1).max(1) as f64;
+        let s_norm = raw_score / token_len.powf(LENGTH_ALPHA);
         let ids_u32: Vec<u32> = seq
             .into_iter()
             .filter(|&id| id >= 0 && id != start_id && id != eos_id)
@@ -605,14 +610,33 @@ pub fn predict_reaction_onnx_native(
         if smiles.is_empty() || !seen.insert(smiles.clone()) {
             continue;
         }
-        let prob = (raw_score / token_len).exp().clamp(0.0, 1.0);
-        results.push(ReactionCandidate {
-            smiles,
-            score: (prob * 10_000.0).round() / 10_000.0,
-        });
-        if results.len() >= top_k {
+        decoded_items.push((smiles, s_norm));
+        if decoded_items.len() >= top_k {
             break;
         }
+    }
+
+    // 温度缩放 Softmax（T = e）：在长度归一化得分上做 softmax(S_norm / e)，并与绝对温度缩放似然温和融合，避免单候选或极端 logit 虚高至 100%
+    let max_scaled = decoded_items
+        .iter()
+        .map(|(_, s)| *s / TEMP_E)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let denom: f64 = decoded_items
+        .iter()
+        .map(|(_, s)| ((*s / TEMP_E) - max_scaled).exp())
+        .sum::<f64>()
+        .max(1e-12);
+
+    let mut results = Vec::with_capacity(decoded_items.len());
+    for (smiles, s_norm) in decoded_items {
+        let rel_prob = (((s_norm / TEMP_E) - max_scaled).exp() / denom).clamp(0.0, 1.0);
+        let abs_prob = (s_norm / TEMP_E).exp().clamp(0.0, 1.0);
+        // 混合相对温度缩放分布与绝对长度归一化似然，确保既具可比性又不因绝对 log-prob 漂移失真
+        let calibrated = (0.55 * rel_prob + 0.45 * abs_prob).clamp(0.01, 0.95);
+        results.push(ReactionCandidate {
+            smiles,
+            score: (calibrated * 10_000.0).round() / 10_000.0,
+        });
     }
 
     Ok(results)

@@ -872,3 +872,23 @@ pub fn chem_build_aligned_complex_xyz(
         el_atom_id,
     )
 }
+
+#[tauri::command]
+pub fn save_user_override(
+    app: AppHandle,
+    key: String,
+    custom_name_zh: String,
+    custom_name_en: Option<String>,
+) -> Result<(), String> {
+    crate::kb_sqlite::save_user_override_db(&app, &key, &custom_name_zh, custom_name_en.as_deref())
+}
+
+#[tauri::command]
+pub fn load_user_overrides(app: AppHandle) -> Result<Vec<crate::kb_sqlite::UserOverrideRow>, String> {
+    crate::kb_sqlite::load_user_overrides_db(&app)
+}
+
+#[tauri::command]
+pub fn delete_user_override(app: AppHandle, key: String) -> Result<(), String> {
+    crate::kb_sqlite::delete_user_override_db(&app, &key)
+}

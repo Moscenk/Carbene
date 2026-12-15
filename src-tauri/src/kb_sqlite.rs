@@ -1672,3 +1672,83 @@ mod tests {
         let _ = std::fs::remove_file(&tmp);
     }
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserOverrideRow {
+    pub key: String,
+    pub custom_name_zh: String,
+    pub custom_name_en: Option<String>,
+    pub updated_at: i64,
+}
+
+fn open_user_overrides_conn(app: &AppHandle) -> Result<Connection, String> {
+    let (root, _) = resolve_data_root(app)?;
+    std::fs::create_dir_all(&root).map_err(|e| format!("创建数据目录失败: {e}"))?;
+    let db_path = root.join("user_overrides.sqlite");
+    let conn = Connection::open(&db_path).map_err(|e| format!("打开 user_overrides.sqlite 失败: {e}"))?;
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS user_name_overrides (
+            key TEXT PRIMARY KEY,
+            custom_name_zh TEXT NOT NULL,
+            custom_name_en TEXT,
+            updated_at INTEGER NOT NULL
+        );",
+    )
+    .map_err(|e| format!("初始化 user_overrides 表失败: {e}"))?;
+    Ok(conn)
+}
+
+pub fn save_user_override_db(
+    app: &AppHandle,
+    key: &str,
+    custom_name_zh: &str,
+    custom_name_en: Option<&str>,
+) -> Result<(), String> {
+    let conn = open_user_overrides_conn(app)?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    conn.execute(
+        "INSERT INTO user_name_overrides (key, custom_name_zh, custom_name_en, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(key) DO UPDATE SET
+           custom_name_zh = excluded.custom_name_zh,
+           custom_name_en = excluded.custom_name_en,
+           updated_at = excluded.updated_at",
+        params![key.trim(), custom_name_zh.trim(), custom_name_en, now_ms],
+    )
+    .map_err(|e| format!("写入用户俗名记忆失败: {e}"))?;
+    Ok(())
+}
+
+pub fn load_user_overrides_db(app: &AppHandle) -> Result<Vec<UserOverrideRow>, String> {
+    let conn = open_user_overrides_conn(app)?;
+    let mut stmt = conn
+        .prepare("SELECT key, custom_name_zh, custom_name_en, updated_at FROM user_name_overrides ORDER BY updated_at DESC")
+        .map_err(|e| format!("查询用户俗名记忆失败: {e}"))?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok(UserOverrideRow {
+                key: row.get(0)?,
+                custom_name_zh: row.get(1)?,
+                custom_name_en: row.get(2)?,
+                updated_at: row.get(3)?,
+            })
+        })
+        .map_err(|e| format!("读取用户俗名记忆失败: {e}"))?;
+    let mut out = Vec::new();
+    for r in rows {
+        if let Ok(item) = r {
+            out.push(item);
+        }
+    }
+    Ok(out)
+}
+
+pub fn delete_user_override_db(app: &AppHandle, key: &str) -> Result<(), String> {
+    let conn = open_user_overrides_conn(app)?;
+    conn.execute("DELETE FROM user_name_overrides WHERE key = ?1", params![key.trim()])
+        .map_err(|e| format!("删除用户俗名记忆失败: {e}"))?;
+    Ok(())
+}
