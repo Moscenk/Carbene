@@ -542,6 +542,7 @@ export const InfiniteCanvas: React.FC = () => {
     const st = useWorkspaceStore.getState();
     if (
       st.showExportModal ||
+      st.showEnginesModal ||
       st.showPredictModal ||
       st.showSandboxModal ||
       st.showQuantumModal ||

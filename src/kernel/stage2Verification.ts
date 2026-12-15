@@ -300,6 +300,10 @@ export interface Stage2VerifyOptions {
   enableXtbThermo: boolean;
   reactionModelEnabled: boolean;
   reactionModelInstalled: boolean;
+  /** 可选：完整就绪状态（installed + python + script + depsOk/onnxReady）；未传时回退 reactionModelInstalled */
+  reactionModelReady?: boolean;
+  /** 可选：Rust 侧返回的环境诊断说明，用于精确定位缺失项 */
+  reactionModelStatusMessage?: string;
   reactionModelDir?: string;
   pythonCustomPath?: string;
   xtbAvailable: boolean;
@@ -444,12 +448,16 @@ export async function runStage2ReactionVerification(
   let aiConfidence: number | null = null;
   let aiVerdict: 'verified' | 'diverged' | 'unavailable' = 'unavailable';
   let t5Ran = false;
+  let t5Error: string | null = null;
   let t5EchoFilteredCount = 0;
   let t5RejectedHallucinations = 0;
+  let fukuiAttempted = false;
   const aiCandidates: Stage2CandidateEval[] = [];
 
   const alpbSolvent = mapSandboxSolventToAlpb(conditions.solvent);
   const canUseXtb = opts.enableXtbThermo && ((tauri && opts.xtbAvailable) || Boolean(opts.runXtbFn));
+  const t5EnvReady = opts.reactionModelReady ?? opts.reactionModelInstalled;
+  const canUseT5 = Boolean(opts.predictFn) || Boolean(tauri && opts.reactionModelEnabled && t5EnvReady);
 
   // 预先计算反应物 GFN2-xTB 能量总和与福井指数 f-/f+（分离物种逐个计算，供热力学 ΔE 与 Fukui-BE 枚举复用）
   let reactantXtbSum: number | null = null;
@@ -489,7 +497,7 @@ export async function runStage2ReactionVerification(
   if (isPureInorganicMixture) {
     details.push('当前为纯无机无碳体系，已跳过仅适用于有机反应的 ReactionT5v2，由 Layer 0 无机物性引擎主导推演。');
   }
-  if (!isPureInorganicMixture && opts.enableReactionT5 && ((tauri && opts.reactionModelEnabled && opts.reactionModelInstalled) || opts.predictFn)) {
+  if (!isPureInorganicMixture && opts.enableReactionT5 && canUseT5) {
     try {
       const smilesList = await Promise.all(
         reactantNodes.map((n) => (opts.graphToSmilesFn ? opts.graphToSmilesFn(n.graph) : graphToSmilesWorker(n.graph)).catch(() => ''))
@@ -717,14 +725,23 @@ export async function runStage2ReactionVerification(
         }
       }
     } catch (e) {
-      details.push(`ReactionT5v2 校验跳过：${e instanceof Error ? e.message : String(e)}`);
+      t5Error = e instanceof Error ? e.message : String(e);
+      details.push(`ReactionT5v2 校验跳过：${t5Error}`);
     }
-  } else if (opts.enableReactionT5) {
-    details.push(
-      tauri
-        ? 'ReactionT5v2 未开启或尚未下载本地权重（可在「AI 反应预测」中一键下载并开启）'
-        : '当前为浏览器预览环境，ReactionT5v2 离线大模型仅在 Tauri 桌面端运行'
-    );
+  } else if (!isPureInorganicMixture && opts.enableReactionT5) {
+    if (!tauri) {
+      details.push('当前为浏览器预览环境，ReactionT5v2 离线大模型仅在 Tauri 桌面端运行');
+    } else if (opts.reactionModelInstalled && !opts.reactionModelEnabled) {
+      details.push('已检测到本地 ReactionT5v2 权重，但离线反应预测开关未开启（可在「AI 反应预测」中开启）');
+    } else if (opts.reactionModelInstalled && !t5EnvReady) {
+      details.push(
+        opts.reactionModelStatusMessage
+          ? `已检测到本地 ReactionT5v2 权重，但运行环境未就绪：${opts.reactionModelStatusMessage}`
+          : '已检测到本地 ReactionT5v2 权重，但缺少 Python 或 onnxruntime/tokenizers 依赖（可在「本地计算引擎」中一键补齐）'
+      );
+    } else {
+      details.push('ReactionT5v2 未开启或尚未下载本地权重（可在「本地计算引擎」中一键下载并开启）');
+    }
   }
 
   // --- Stage 2C: 零 Python 纯 Rust chem-core Fukui-BE 枚举 + ALPB 分离物种热力学初筛 + Top-3 3.2Å 复合物 xTB --path 能垒排序 ---
@@ -739,6 +756,7 @@ export async function runStage2ReactionVerification(
     (Boolean(opts.enumerateFukuiFn) || tauri);
 
   if (canEnumerateFukui && reactantXtbSum !== null && aiCandidates.length === 0) {
+    fukuiAttempted = true;
     const baseReactantSum = reactantXtbSum;
     try {
       const enumFn = opts.enumerateFukuiFn ?? enumerateFukuiCandidates;
@@ -985,7 +1003,15 @@ export async function runStage2ReactionVerification(
               ? 'ReactionT5v2 已运行，判定底物未发生反应（原样回显未反应底物，无有效新产物）'
               : t5Ran
                 ? 'ReactionT5v2 已运行，未输出有效的新产物候选'
-                : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 或 GFN2-xTB'
+                : t5Error
+                  ? `ReactionT5v2 调用异常（${t5Error}），请检查本地 Python 与 onnxruntime/tokenizers 环境`
+                  : isPureInorganicMixture
+                    ? `纯无机体系一阶段规则未命中（ReactionT5v2 仅适用于有机体系${canUseXtb ? '；GFN2-xTB 已就绪' : ''}）`
+                    : canUseXtb && fukuiAttempted
+                      ? `GFN2-xTB 已就绪并完成 Fukui-BE 扫描，但未生成满足原子守恒的新成键候选${!canUseT5 ? '（ReactionT5v2 环境未就绪，详情见下方）' : ''}`
+                      : canUseXtb
+                        ? `GFN2-xTB 已就绪，但当前体系未生成有效二阶段候选${!canUseT5 ? '（ReactionT5v2 未就绪，详情见下方）' : ''}`
+                        : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 或 GFN2-xTB'
       : aiVerdict === 'diverged' && aiTopSmiles
         ? `二阶段交叉校验发现分歧：ReactionT5 建议 ${aiTopSmiles}；${thermoVerdictText}`
         : aiVerdict === 'diverged' && t5RejectedHallucinations > 0

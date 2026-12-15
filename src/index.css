@@ -242,13 +242,128 @@ body {
   background-color: var(--cb-mol-bg) !important;
 }
 
-/* 浅色主题：开关文字直接用 accent，并保证与纸面对比度（accent 均为深色，实测 >= 4.5:1） */
+/* 浅色主题：开关文字直接用 accent，并保证与纸面对比度 */
 :root[data-theme-mode='light'] {
   --cb-toggle-off-fg: var(--cb-ink-muted);
   --cb-toggle-on-fg: var(--cb-accent);
+
+  /* 3 级语义按钮与徽章体系（浅色：电纸书 / 黑白灰 / 冷白实验室 / 护眼松绿 / 自定义浅色） */
+  --cb-cta-bg: var(--cb-accent);
+  --cb-cta-fg: var(--cb-accent-fg);
+  --cb-cta-bg-hover: color-mix(in srgb, var(--cb-accent) 85%, #000000);
+  --cb-cta-border: color-mix(in srgb, var(--cb-accent) 80%, transparent);
+
+  --cb-sec-bg: var(--cb-surface-alt);
+  --cb-sec-bg-hover: color-mix(in srgb, var(--cb-accent) 10%, var(--cb-surface-alt));
+  --cb-sec-fg: var(--cb-ink);
+  --cb-sec-border: var(--cb-border);
+
+  --cb-pill-accent-bg: color-mix(in srgb, var(--cb-accent) 12%, var(--cb-surface));
+  --cb-pill-accent-fg: var(--cb-accent);
+  --cb-pill-accent-border: color-mix(in srgb, var(--cb-accent) 45%, var(--cb-border));
+
+  --cb-pill-success-bg: #e8f6ee;
+  --cb-pill-success-fg: #115e3b;
+  --cb-pill-success-border: #86c7a3;
+
+  --cb-pill-ai-bg: #f1ecfe;
+  --cb-pill-ai-fg: #512d9c;
+  --cb-pill-ai-border: #b9a4ef;
+
+  --cb-pill-warn-bg: #fdf3dc;
+  --cb-pill-warn-fg: #8a4b00;
+  --cb-pill-warn-border: #dfb36b;
+
+  --cb-pill-danger-bg: #fdecec;
+  --cb-pill-danger-fg: #9f1c1c;
+  --cb-pill-danger-border: #e59898;
 }
 
 /* 暗夜模式下同步自定义变量 */
+:root[data-theme-mode='dark'] {
+  /* 3 级语义按钮与徽章体系（暗夜模式） */
+  --cb-cta-bg: var(--cb-accent);
+  --cb-cta-fg: var(--cb-accent-fg);
+  --cb-cta-bg-hover: color-mix(in srgb, var(--cb-accent) 85%, #ffffff);
+  --cb-cta-border: color-mix(in srgb, var(--cb-accent) 85%, transparent);
+
+  --cb-sec-bg: rgba(30, 41, 59, 0.85);
+  --cb-sec-bg-hover: rgba(51, 65, 85, 0.9);
+  --cb-sec-fg: var(--cb-ink);
+  --cb-sec-border: var(--cb-border);
+
+  --cb-pill-accent-bg: color-mix(in srgb, var(--cb-accent) 18%, transparent);
+  --cb-pill-accent-fg: var(--cb-accent);
+  --cb-pill-accent-border: color-mix(in srgb, var(--cb-accent) 45%, transparent);
+
+  --cb-pill-success-bg: rgba(16, 185, 129, 0.16);
+  --cb-pill-success-fg: #6ee7b7;
+  --cb-pill-success-border: rgba(16, 185, 129, 0.42);
+
+  --cb-pill-ai-bg: rgba(139, 92, 246, 0.18);
+  --cb-pill-ai-fg: #c4b5fd;
+  --cb-pill-ai-border: rgba(139, 92, 246, 0.45);
+
+  --cb-pill-warn-bg: rgba(245, 158, 11, 0.16);
+  --cb-pill-warn-fg: #fcd34d;
+  --cb-pill-warn-border: rgba(245, 158, 11, 0.42);
+
+  --cb-pill-danger-bg: rgba(244, 63, 94, 0.16);
+  --cb-pill-danger-fg: #fda4af;
+  --cb-pill-danger-border: rgba(244, 63, 94, 0.45);
+}
+
+/* 3 级语义组件工具类：Primary CTA / Secondary / Tinted Pill */
+.cb-btn-primary {
+  background-color: var(--cb-cta-bg) !important;
+  color: var(--cb-cta-fg) !important;
+  border-color: var(--cb-cta-border) !important;
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+.cb-btn-primary:hover:not(:disabled) {
+  background-color: var(--cb-cta-bg-hover) !important;
+}
+.cb-btn-primary .text-sky-100,
+.cb-btn-primary .text-sky-200,
+.cb-btn-primary .text-white {
+  color: var(--cb-cta-fg) !important;
+}
+
+.cb-btn-secondary {
+  background-color: var(--cb-sec-bg) !important;
+  color: var(--cb-sec-fg) !important;
+  border: 1px solid var(--cb-sec-border) !important;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.cb-btn-secondary:hover:not(:disabled) {
+  background-color: var(--cb-sec-bg-hover) !important;
+}
+
+.cb-pill-accent {
+  background-color: var(--cb-pill-accent-bg) !important;
+  color: var(--cb-pill-accent-fg) !important;
+  border: 1px solid var(--cb-pill-accent-border) !important;
+}
+.cb-pill-success {
+  background-color: var(--cb-pill-success-bg) !important;
+  color: var(--cb-pill-success-fg) !important;
+  border: 1px solid var(--cb-pill-success-border) !important;
+}
+.cb-pill-ai {
+  background-color: var(--cb-pill-ai-bg) !important;
+  color: var(--cb-pill-ai-fg) !important;
+  border: 1px solid var(--cb-pill-ai-border) !important;
+}
+.cb-pill-warn {
+  background-color: var(--cb-pill-warn-bg) !important;
+  color: var(--cb-pill-warn-fg) !important;
+  border: 1px solid var(--cb-pill-warn-border) !important;
+}
+.cb-pill-danger {
+  background-color: var(--cb-pill-danger-bg) !important;
+  color: var(--cb-pill-danger-fg) !important;
+  border: 1px solid var(--cb-pill-danger-border) !important;
+}
 :root[data-theme-mode='dark'] .bg-\[\#080d1a\] {
   background-color: var(--cb-canvas) !important;
 }

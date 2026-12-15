@@ -60,23 +60,40 @@ def has_onnx_weights(model_dir: Path) -> bool:
 
 
 def is_onnx_runtime_available() -> bool:
-    """只要求 onnxruntime（不依赖 optimum，后者在 Python 3.13+ 上有兼容问题）。"""
+    """要求 onnxruntime + numpy + (tokenizers 或 transformers)，不依赖 optimum/torch。"""
     try:
         __import__("onnxruntime")
-        return True
+        __import__("numpy")
     except Exception:
         return False
+    for tok_pkg in ("tokenizers", "transformers"):
+        try:
+            __import__(tok_pkg)
+            return True
+        except Exception:
+            continue
+    return False
 
 
 def check_deps(model_dir: Optional[Path] = None) -> None:
     missing = []
     if model_dir is not None and has_onnx_weights(model_dir):
         onnx_missing = []
-        for pkg in ("onnxruntime", "transformers", "numpy"):
+        for pkg in ("onnxruntime", "numpy"):
             try:
                 __import__(pkg)
             except ImportError:
                 onnx_missing.append(pkg)
+        has_tok = False
+        for tok_pkg in ("tokenizers", "transformers"):
+            try:
+                __import__(tok_pkg)
+                has_tok = True
+                break
+            except ImportError:
+                continue
+        if not has_tok:
+            onnx_missing.append("tokenizers")
         if not onnx_missing:
             missing = []
         else:
@@ -86,7 +103,7 @@ def check_deps(model_dir: Optional[Path] = None) -> None:
                     __import__(pkg)
                 except ImportError:
                     torch_missing.append(pkg)
-            missing = torch_missing if torch_missing else []
+            missing = onnx_missing if torch_missing else []
     else:
         for pkg in ("torch", "transformers", "sentencepiece"):
             try:
@@ -264,9 +281,60 @@ def do_export_onnx(model_dir: Path, quantize_int8: bool = True) -> None:
     )
 
 
+class _FastTokenizerAdapter:
+    """基于 HuggingFace `tokenizers` 库的零 transformers 轻量化适配器。"""
+
+    def __init__(self, model_dir: Path):
+        from tokenizers import Tokenizer
+
+        tok_file = model_dir / "tokenizer.json"
+        if not tok_file.exists():
+            raise RuntimeError(f"缺少 tokenizer.json: {tok_file}")
+        self._tok = Tokenizer.from_file(str(tok_file))
+        self.pad_token_id = 0
+        self.eos_token_id = 1
+        cfg_file = model_dir / "config.json"
+        if cfg_file.exists():
+            try:
+                cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+                if isinstance(cfg.get("pad_token_id"), int):
+                    self.pad_token_id = cfg["pad_token_id"]
+                if isinstance(cfg.get("eos_token_id"), int):
+                    self.eos_token_id = cfg["eos_token_id"]
+            except Exception:
+                pass
+
+    def encode_np(self, text: str, max_length: int = 256):
+        import numpy as np
+
+        enc = self._tok.encode(text)
+        ids = enc.ids[:max_length]
+        mask = enc.attention_mask[:max_length]
+        return {
+            "input_ids": np.array([ids], dtype=np.int64),
+            "attention_mask": np.array([mask], dtype=np.int64),
+        }
+
+    def decode(self, token_ids, skip_special_tokens: bool = True) -> str:
+        return self._tok.decode([int(i) for i in token_ids], skip_special_tokens=skip_special_tokens)
+
+
+def _load_onnx_tokenizer(model_dir: Path):
+    """优先使用轻量级 `tokenizers`（零 transformers/torch 依赖），不存在时回退 AutoTokenizer。"""
+    tok_json = model_dir / "tokenizer.json"
+    if tok_json.exists():
+        try:
+            return _FastTokenizerAdapter(model_dir)
+        except Exception:
+            pass
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(str(model_dir), local_files_only=True)
+
+
 def predict_onnx_native(model_dir: Path, prompt: str, tokenizer, top_k: int):
     """
-    用原生 onnxruntime 做 encoder-decoder 贪心解码（不依赖 optimum）。
+    用原生 onnxruntime 做 encoder-decoder 贪心解码（不依赖 optimum 或 transformers）。
     返回 (decoded_text, score)。
     """
     import numpy as np
@@ -285,7 +353,10 @@ def predict_onnx_native(model_dir: Path, prompt: str, tokenizer, top_k: int):
     enc_inputs = {i.name for i in enc_sess.get_inputs()}
     dec_inputs = {i.name for i in dec_sess.get_inputs()}
 
-    inp = tokenizer(prompt, return_tensors="np", truncation=True, max_length=256)
+    if hasattr(tokenizer, "encode_np"):
+        inp = tokenizer.encode_np(prompt, max_length=256)
+    else:
+        inp = tokenizer(prompt, return_tensors="np", truncation=True, max_length=256)
     ids = inp["input_ids"].astype(np.int64)
     mask = inp["attention_mask"].astype(np.int64)
 
@@ -335,19 +406,11 @@ def predict_onnx_native(model_dir: Path, prompt: str, tokenizer, top_k: int):
 def do_predict(model_dir: Path, reactant: str, reagent: str, top_k: int, backend: str = "auto") -> None:
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
-    try:
-        from transformers import AutoTokenizer
-    except ImportError as exc:
-        sys.stderr.write(
-            f"缺少 Python 依赖（需安装 transformers）: {exc}\n"
-        )
-        sys.exit(2)
 
     if not (model_dir / "config.json").exists():
         sys.stderr.write(f"本地模型目录无效或未下载权重: {model_dir}\n")
         sys.exit(3)
 
-    tokenizer = AutoTokenizer.from_pretrained(str(model_dir), local_files_only=True)
     prompt = f"REACTANT:{reactant.strip()}REAGENT:{reagent.strip() if reagent.strip() else ' '}"
     num_beams = max(top_k, 5)
 
@@ -362,14 +425,19 @@ def do_predict(model_dir: Path, reactant: str, reagent: str, top_k: int, backend
     if backend == "onnx":
         use_onnx = is_onnx_runtime_available() and has_onnx_weights(model_dir)
         if not use_onnx:
-            sys.stderr.write("已指定 --backend onnx，但缺少 onnxruntime 或 ONNX 权重文件\n")
+            sys.stderr.write("已指定 --backend onnx，但缺少 onnxruntime / tokenizers 或 ONNX 权重文件\n")
             sys.exit(4)
     elif backend == "auto" and not cuda_ready:
         use_onnx = is_onnx_runtime_available() and has_onnx_weights(model_dir)
 
     active_backend = "torch"
     if use_onnx:
-        # 原生 onnxruntime 贪心解码：不依赖 optimum 或 PyTorch
+        # 原生 onnxruntime + tokenizers 贪心解码：不依赖 optimum、transformers 或 PyTorch
+        try:
+            tokenizer = _load_onnx_tokenizer(model_dir)
+        except ImportError as exc:
+            sys.stderr.write(f"缺少 Python 依赖（ONNX 推理需安装 tokenizers 或 transformers）: {exc}\n")
+            sys.exit(2)
         text, score = predict_onnx_native(model_dir, prompt, tokenizer, top_k)
         cleaned = text.replace(" ", "").strip()
         canon = canonicalize_smiles(cleaned) or cleaned
@@ -387,12 +455,14 @@ def do_predict(model_dir: Path, reactant: str, reagent: str, top_k: int, backend
     else:
         try:
             import torch
-            from transformers import AutoModelForSeq2SeqLM
+            from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
         except ImportError as exc:
             sys.stderr.write(
                 f"缺少 Python 依赖（PyTorch 回退推理需安装 torch、transformers、sentencepiece）: {exc}\n"
             )
             sys.exit(2)
+
+        tokenizer = AutoTokenizer.from_pretrained(str(model_dir), local_files_only=True)
 
         inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=256)
         device = (

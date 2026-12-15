@@ -211,40 +211,77 @@ pub fn resolve_writable_substances_db_path(app: &AppHandle) -> Result<PathBuf, S
     Ok(root.join("kb").join("substances.sqlite"))
 }
 
-pub fn resolve_substances_db_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let (root, _) = resolve_data_root(app)?;
-    let kb_dir = root.join("kb");
-
-    let user_core = kb_dir.join("carbene_core.sqlite");
-    if user_core.exists() {
-        return Ok(user_core);
-    }
-
-    if let Ok(res_dir) = app.path().resource_dir() {
+fn resolve_substances_db_path_from(
+    exe_dir: Option<&Path>,
+    data_root: &Path,
+    res_dir: Option<&Path>,
+) -> PathBuf {
+    // 1. 优先查找程序同级 <exe_dir>/data（绿色便携 / Standard / Extended 发行版零配置即用）
+    if let Some(ed) = exe_dir {
         for cand in [
-            res_dir.join("kb").join("carbene_core.sqlite"),
-            res_dir.join("carbene_core.sqlite"),
+            ed.join("data").join("kb").join("carbene_core.sqlite"),
+            ed.join("data").join("kb.sqlite"),
+            ed.join("data").join("carbene_core.sqlite"),
+            ed.join("data").join("kb").join("substances.sqlite"),
         ] {
             if cand.exists() {
-                return Ok(cand);
+                return cand;
             }
         }
     }
 
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            for cand in [
-                exe_dir.join("resources").join("kb").join("carbene_core.sqlite"),
-                exe_dir.join("resources").join("carbene_core.sqlite"),
-            ] {
-                if cand.exists() {
-                    return Ok(cand);
-                }
+    // 2. 回退到 resolve_data_root（便携 data/ 或系统 %APPDATA%）
+    let kb_dir = data_root.join("kb");
+    for cand in [
+        kb_dir.join("carbene_core.sqlite"),
+        data_root.join("kb.sqlite"),
+        data_root.join("carbene_core.sqlite"),
+    ] {
+        if cand.exists() {
+            return cand;
+        }
+    }
+
+    // 3. 检查安装包内置 resources 目录
+    if let Some(rd) = res_dir {
+        for cand in [
+            rd.join("kb").join("carbene_core.sqlite"),
+            rd.join("carbene_core.sqlite"),
+            rd.join("kb.sqlite"),
+        ] {
+            if cand.exists() {
+                return cand;
             }
         }
     }
 
-    Ok(kb_dir.join("substances.sqlite"))
+    if let Some(ed) = exe_dir {
+        for cand in [
+            ed.join("resources").join("kb").join("carbene_core.sqlite"),
+            ed.join("resources").join("carbene_core.sqlite"),
+            ed.join("resources").join("kb.sqlite"),
+        ] {
+            if cand.exists() {
+                return cand;
+            }
+        }
+    }
+
+    // 4. Lite 版无完整库时返回默认路径，由上层 !db_path.exists() 优雅降级
+    kb_dir.join("substances.sqlite")
+}
+
+pub fn resolve_substances_db_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let (root, _) = resolve_data_root(app)?;
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let res_dir = app.path().resource_dir().ok();
+    Ok(resolve_substances_db_path_from(
+        exe_dir.as_deref(),
+        &root,
+        res_dir.as_deref(),
+    ))
 }
 
 pub fn init_schema(conn: &Connection) -> Result<(), String> {

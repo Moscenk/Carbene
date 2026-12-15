@@ -30,8 +30,14 @@
     "resources": [
       "../scripts/rxn_sidecar.py",
       "../scripts/stout_sidecar.py",
-      "../scripts/ocsr_sidecar.py"
+      "../scripts/ocsr_sidecar.py",
+      "../scripts/nsis-postinstall.ps1"
     ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/installer-hooks.nsh"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

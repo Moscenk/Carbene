@@ -292,7 +292,29 @@ fn configure_xtb_env(cmd: &mut Command, bin: &Path) {
     }
 }
 
-/// 优先定位用户指定路径、便携 `data/binaries/`、随包内置 `binaries/`，其次回退到本机 PATH 中的 xtb
+fn find_xtb_in_root(base: &Path, bin_name: &str) -> Option<PathBuf> {
+    let candidates = [
+        base.join("sidecar").join("xtb").join("bin").join(bin_name),
+        base.join("sidecar").join("xtb").join(bin_name),
+        base.join("sidecar")
+            .join("xtb")
+            .join("stage")
+            .join("bin")
+            .join(bin_name),
+        base.join("sidecar").join(bin_name),
+        base.join("binaries").join(bin_name),
+        base.join("binaries").join("xtb").join(bin_name),
+        base.join("binaries").join("xtb").join("bin").join(bin_name),
+        base.join("binaries")
+            .join("xtb")
+            .join("stage")
+            .join("bin")
+            .join(bin_name),
+    ];
+    candidates.into_iter().find(|c| c.exists())
+}
+
+/// 优先定位用户指定路径、程序同级 `<exe_dir>/sidecar` 与 `<exe_dir>/data`、其次 `%APPDATA%` 数据目录与随包 `binaries/`，最后回退系统 PATH
 pub fn resolve_xtb_binary(app: &AppHandle, custom_path: Option<&str>) -> Option<PathBuf> {
     if let Some(p) = custom_path.filter(|s| !s.trim().is_empty()) {
         let pb = PathBuf::from(p.trim());
@@ -307,37 +329,18 @@ pub fn resolve_xtb_binary(app: &AppHandle, custom_path: Option<&str>) -> Option<
         "xtb"
     };
 
-    if let Ok((data_root, _)) = resolve_data_root(app) {
-        let candidates = [
-            data_root.join("binaries").join(bin_name),
-            data_root.join("binaries").join("xtb").join(bin_name),
-            data_root.join("binaries").join("xtb").join("bin").join(bin_name),
-            data_root
-                .join("binaries")
-                .join("xtb")
-                .join("stage")
-                .join("bin")
-                .join(bin_name),
-        ];
-        for c in candidates {
-            if c.exists() {
-                return Some(c);
-            }
-        }
-    }
-
-    if let Ok(res_dir) = app.path().resource_dir() {
-        let candidate = res_dir.join("binaries").join(bin_name);
-        if candidate.exists() {
-            return Some(candidate);
-        }
-    }
-
+    // 1. 优先程序同级 <exe_dir>/sidecar 与 <exe_dir>/data（Extended 便携版与 NSIS 安装版开箱即用）
     if let Ok(exe_dir) = std::env::current_exe().and_then(|p| {
         p.parent()
             .map(|d| d.to_path_buf())
             .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no parent"))
     }) {
+        if let Some(found) = find_xtb_in_root(&exe_dir, bin_name) {
+            return Some(found);
+        }
+        if let Some(found) = find_xtb_in_root(&exe_dir.join("data"), bin_name) {
+            return Some(found);
+        }
         for candidate in [
             exe_dir.join("binaries").join(bin_name),
             exe_dir.join(bin_name),
@@ -348,7 +351,21 @@ pub fn resolve_xtb_binary(app: &AppHandle, custom_path: Option<&str>) -> Option<
         }
     }
 
-    // 回退检查 PATH
+    // 2. 回退到 resolve_data_root（便携 data/ 或 %APPDATA%）
+    if let Ok((data_root, _)) = resolve_data_root(app) {
+        if let Some(found) = find_xtb_in_root(&data_root, bin_name) {
+            return Some(found);
+        }
+    }
+
+    // 3. 检查安装包内置 resource_dir
+    if let Ok(res_dir) = app.path().resource_dir() {
+        if let Some(found) = find_xtb_in_root(&res_dir, bin_name) {
+            return Some(found);
+        }
+    }
+
+    // 4. 回退检查系统 PATH
     if let Ok(path_var) = std::env::var("PATH") {
         for dir in std::env::split_paths(&path_var) {
             let candidate = dir.join(bin_name);

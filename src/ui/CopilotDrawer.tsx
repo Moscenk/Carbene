@@ -1260,7 +1260,7 @@ export const CopilotDrawer: React.FC = () => {
             onClick={() => setShowSettings((v) => !v)}
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
               showSettings
-                ? 'bg-sky-600 text-slate-950 border-sky-500'
+                ? 'cb-btn-primary'
                 : 'text-slate-300 border-slate-700 hover:bg-slate-800'
             }`}
             title="配置模型源（Gemini / DeepSeek / Qwen 本地 / 自定义）"
@@ -1403,7 +1403,7 @@ export const CopilotDrawer: React.FC = () => {
                   key={p.id}
                   className={`relative rounded border text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
                     active
-                      ? 'bg-sky-600 border-sky-500 text-slate-950'
+                      ? 'cb-btn-primary'
                       : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
                   }`}
                 >
@@ -1448,7 +1448,7 @@ export const CopilotDrawer: React.FC = () => {
                   onClick={() => handleSwitchDualMode('api')}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
                     deployMode === 'api'
-                      ? 'bg-sky-600 text-slate-950'
+                      ? 'cb-btn-primary'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -1460,7 +1460,7 @@ export const CopilotDrawer: React.FC = () => {
                   onClick={() => handleSwitchDualMode('local')}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
                     deployMode === 'local'
-                      ? 'bg-emerald-600 text-white'
+                      ? 'cb-btn-primary'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -1483,7 +1483,7 @@ export const CopilotDrawer: React.FC = () => {
                       if (newPresetUrl === 'http://localhost:11434/v1') setNewPresetUrl('');
                     }}
                     className={`px-1.5 py-0.5 rounded ${
-                      newPresetMode === 'api' ? 'bg-sky-600 text-slate-950' : 'text-slate-400'
+                      newPresetMode === 'api' ? 'cb-btn-primary' : 'text-slate-400'
                     }`}
                   >
                     API 部署
@@ -1495,7 +1495,7 @@ export const CopilotDrawer: React.FC = () => {
                       if (!newPresetUrl.trim()) setNewPresetUrl('http://localhost:11434/v1');
                     }}
                     className={`px-1.5 py-0.5 rounded ${
-                      newPresetMode === 'local' ? 'bg-emerald-600 text-white' : 'text-slate-400'
+                      newPresetMode === 'local' ? 'cb-btn-primary' : 'text-slate-400'
                     }`}
                   >
                     本地部署
@@ -1534,7 +1534,7 @@ export const CopilotDrawer: React.FC = () => {
                   (newPresetMode === 'api' && !newPresetUrl.trim())
                 }
                 onClick={handleAddCustomPreset}
-                className="w-full py-1 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-slate-950 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
+                className="w-full py-1 rounded cb-btn-primary disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
               >
                 保存为预设
               </button>
@@ -1647,7 +1647,7 @@ export const CopilotDrawer: React.FC = () => {
                         isInvalid
                           ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
                           : isCurrent
-                            ? 'bg-sky-600 border-sky-500 text-slate-950'
+                            ? 'cb-btn-primary'
                             : 'bg-slate-950 border-slate-700 text-slate-200'
                       }`}
                     >
@@ -1778,7 +1778,7 @@ export const CopilotDrawer: React.FC = () => {
             <button
               type="button"
               onClick={handleSaveConfig}
-              className="flex-1 py-1 rounded bg-sky-600 hover:bg-sky-500 text-slate-950 font-medium"
+              className="flex-1 py-1 rounded cb-btn-primary font-medium"
             >
               保存并启用
             </button>
@@ -1891,7 +1891,7 @@ export const CopilotDrawer: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => void handleApproveAllProposals(m.id, proposals)}
-                          className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
+                          className="px-2 py-0.5 rounded cb-btn-primary font-medium"
                         >
                           全部批准
                         </button>
@@ -2017,7 +2017,7 @@ export const CopilotDrawer: React.FC = () => {
                               setEditingProposalId(null);
                               void handleApproveProposal(m.id, p);
                             }}
-                            className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded cb-btn-primary text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
                           >
                             <Check className="w-3 h-3" />
                             {p.status === 'error' ? '重试写入画布' : '批准并写入画布'}

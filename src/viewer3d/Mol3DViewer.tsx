@@ -764,7 +764,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             onClick={cycleOrbital}
             className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors ${
               orbitalOverlay3D !== 'none'
-                ? 'bg-violet-500 text-white border-violet-400'
+                ? 'cb-pill-ai'
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-transparent'
             }`}
             title="在 3D 分子上叠加 Hückel HOMO / LUMO 前线轨道相位瓣（蓝=+，红=−）"
@@ -1071,7 +1071,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             <button
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
-              className="p-1.5 rounded bg-sky-600 hover:bg-sky-500 text-slate-950"
+              className="p-1.5 rounded cb-btn-primary"
               title={isPlaying ? '暂停' : '播放'}
             >
               {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}

@@ -472,11 +472,23 @@ export const TopToolbar: React.FC = () => {
           type="button"
           onClick={() => setShowExportModal(true)}
           className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors"
-          title="导出图片、LaTeX/CDXML 与计算引擎中心"
+          title="导出图片、期刊反应式、SI/SOP 与 LaTeX/CDXML"
         >
           <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <span>导出</span>
         </button>
+
+        {isDesktop && (
+          <button
+            type="button"
+            onClick={openEnginesModal}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium bg-slate-800/60 hover:bg-slate-800 text-slate-300 border border-slate-700 transition-colors"
+            title="本地计算引擎与组件管理（GFN2-xTB / ReactionT5v2 / OpenBabel / 便携模式）"
+          >
+            <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span>{isEn ? 'Engines' : '引擎'}</span>
+          </button>
+        )}
 
         <div className="w-px h-5 bg-slate-800 mx-0.5" />
 

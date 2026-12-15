@@ -778,7 +778,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         }}
                         className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
                           orbitalOverlay3D === m
-                            ? 'bg-violet-500 text-white'
+                            ? 'cb-btn-primary'
                             : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                         }`}
                         title="在 3D 视窗渲染真实体积波函数等值面"
@@ -1048,7 +1048,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         `多肽构建器 (MW=${peptidePreview.data.approxMw.toFixed(1)}, pI=${peptidePreview.data.isoelectricPoint})`
                       )
                     }
-                    className="w-full py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 text-slate-950 font-semibold"
+                    className="w-full py-1.5 rounded-md cb-btn-primary font-semibold"
                   >
                     生成多肽 2D/3D 结构到画布
                   </button>
@@ -1082,7 +1082,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     }}
                     className={`flex-1 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold ${
                       nucKind === k
-                        ? 'bg-emerald-600 text-white'
+                        ? 'cb-btn-primary'
                         : 'bg-slate-800 text-slate-300'
                     }`}
                   >
@@ -1122,7 +1122,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         `核酸构建器 (${nucleicPreview.data.kind}, GC=${nucleicPreview.data.gcPercent}%)`
                       )
                     }
-                    className="w-full py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                    className="w-full py-1.5 rounded-md cb-btn-primary font-semibold"
                   >
                     生成寡核苷酸 2D/3D 结构到画布
                   </button>

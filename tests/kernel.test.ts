@@ -34,6 +34,7 @@ import {
   analyzeGraph,
   evaluate18eRule,
   getRuntimeInfo,
+  isReactionModelReady,
   runCurvedArrows,
 } from '../src/kernel/kernelBridge';
 import { ensureChemCoreWasm, getChemCoreWasmVersion } from '../src/kernel/chemCoreWasm';
@@ -3098,6 +3099,109 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #51：Hückel 4n+2/4n 芳香性正反判定 + 非阻断 NFPA 704 / GHS 危险性分级',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #52：ReactionT5v2 ONNX INT8 就绪判定一致性 + Stage 2 回退摘要不误报「尚未启用」
+  try {
+    const onnxOnlyStatus = {
+      installed: true,
+      modelId: 'sagawa/ReactionT5v2-forward',
+      modelDir: 'D:/Carbene/data/models/ReactionT5v2-forward',
+      pythonAvailable: true,
+      pythonPath: 'D:/Carbene/sidecar/python/python.exe',
+      depsOk: false,
+      onnxReady: true,
+      missingDeps: ['torch'],
+      scriptFound: true,
+      scriptPath: 'D:/Carbene/scripts/rxn_sidecar.py',
+      message: 'ONNX INT8 已就绪',
+    };
+    if (!isReactionModelReady(onnxOnlyStatus)) {
+      throw new Error('ONNX INT8 ready status should be treated as ready even when torch depsOk=false');
+    }
+    if (isReactionModelReady({ ...onnxOnlyStatus, onnxReady: false, depsOk: false })) {
+      throw new Error('Status with neither depsOk nor onnxReady must not be ready');
+    }
+
+    const dummyOrg = buildPresetGraph(
+      'reg52-org',
+      [{ id: 1, z: 6, x: 0, y: 0, implicit_h: 4 }],
+      [],
+      true
+    );
+    const dummyNode = {
+      id: 'reg52-n1',
+      title: 'Methane',
+      x: 0,
+      y: 0,
+      kind: 'molecule' as const,
+      graph: dummyOrg,
+    };
+
+    // 场景 A：T5 运行期报错时，不得误报「尚未启用本地 ReactionT5v2 或 GFN2-xTB」
+    const repErr = await runStage2ReactionVerification(
+      [dummyNode],
+      [],
+      { equiv: 1, solvent: 'neat', tempK: 298 },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        enableXtbThermo: false,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        reactionModelReady: true,
+        xtbAvailable: false,
+        graphToSmilesFn: async () => 'C',
+        predictFn: async () => {
+          throw new Error('mock onnxruntime import failure');
+        },
+      }
+    );
+    if (repErr.summary.includes('尚未启用')) {
+      throw new Error(`Stage2 fallback misreported unenabled on T5 runtime error: ${repErr.summary}`);
+    }
+    if (!repErr.summary.includes('调用异常')) {
+      throw new Error(`Expected explicit T5 error summary, got: ${repErr.summary}`);
+    }
+
+    // 场景 B：GFN2-xTB 已就绪但未生成候选时，不得误报「尚未启用」
+    const repXtb = await runStage2ReactionVerification(
+      [dummyNode, { ...dummyNode, id: 'reg52-n2' }],
+      [],
+      { equiv: 1, solvent: 'neat', tempK: 298 },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        enableXtbThermo: true,
+        reactionModelEnabled: false,
+        reactionModelInstalled: false,
+        xtbAvailable: true,
+        runXtbFn: async () => ({
+          total_energy_hartree: -4.18,
+          fukui_nucleophilic: [0.1],
+          fukui_electrophilic: [0.1],
+        }),
+        enumerateFukuiFn: async () => [],
+      }
+    );
+    if (repXtb.summary.includes('尚未启用')) {
+      throw new Error(`Stage2 fallback misreported unenabled when xTB is ready: ${repXtb.summary}`);
+    }
+    if (!repXtb.summary.includes('GFN2-xTB 已就绪')) {
+      throw new Error(`Expected xTB-ready summary, got: ${repXtb.summary}`);
+    }
+
+    results.push({
+      name: '回归测试 #52：ReactionT5v2 ONNX 就绪判定统一 + Stage 2 回退摘要防误报',
+      ok: true,
+      detail: `isReactionModelReady(onnxReady)=true | T5异常="${repErr.summary.slice(0, 28)}..." | xTB就绪="${repXtb.summary.slice(0, 28)}..."`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #52：ReactionT5v2 ONNX 就绪判定统一 + Stage 2 回退摘要防误报',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

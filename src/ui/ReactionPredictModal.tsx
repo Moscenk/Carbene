@@ -14,6 +14,7 @@ import {
   checkReagentCompatibility,
   parseReagentsInput,
 } from '../kernel/reagentSafety';
+import { isReactionModelReady } from '../kernel/kernelBridge';
 import { graphToSmilesWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -141,12 +142,7 @@ export const ReactionPredictModal: React.FC = () => {
             </div>
 
             {reactionModelStatus && (() => {
-              const reactionReady = Boolean(
-                reactionModelStatus.installed &&
-                  reactionModelStatus.pythonAvailable &&
-                  reactionModelStatus.scriptFound &&
-                  reactionModelStatus.depsOk
-              );
+              const reactionReady = isReactionModelReady(reactionModelStatus);
               return (
                 <div className="pt-2 border-t border-slate-800/80 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1.5">
                   <div className="flex items-center justify-between">
@@ -182,7 +178,7 @@ export const ReactionPredictModal: React.FC = () => {
                           setOpen(false);
                           openEnginesModal();
                         }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-700 hover:bg-sky-600 text-white text-xs font-medium"
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded cb-btn-primary text-xs font-medium"
                       >
                         <Download className="w-3.5 h-3.5" />
                         前往引擎中心安装配置
@@ -259,16 +255,11 @@ export const ReactionPredictModal: React.FC = () => {
               type="button"
               disabled={
                 !reactionModelEnabled ||
-                !(
-                  reactionModelStatus?.installed &&
-                  reactionModelStatus?.pythonAvailable &&
-                  reactionModelStatus?.scriptFound &&
-                  reactionModelStatus?.depsOk
-                ) ||
+                !isReactionModelReady(reactionModelStatus) ||
                 isPredictingReaction
               }
               onClick={() => void handlePredict()}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-sky-700 hover:bg-sky-600 disabled:opacity-40 text-white text-xs font-semibold transition-colors"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md cb-btn-primary disabled:opacity-40 text-xs font-semibold transition-colors"
             >
               {isPredictingReaction ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

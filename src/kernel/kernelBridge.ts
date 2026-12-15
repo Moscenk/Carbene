@@ -750,12 +750,23 @@ export interface ReactionModelStatus {
   pythonAvailable: boolean;
   pythonPath: string | null;
   depsOk?: boolean;
-  /** ONNX INT8 路径可用（仅需 onnxruntime，无需 torch） */
+  /** ONNX INT8 路径可用（仅需 onnxruntime + tokenizers/transformers，无需 torch） */
   onnxReady?: boolean;
   missingDeps?: string[];
   scriptFound: boolean;
   scriptPath: string | null;
   message: string;
+}
+
+/** 统一判定 ReactionT5v2 是否具备本地离线推理就绪条件（兼容 ONNX INT8 与 PyTorch 双路径） */
+export function isReactionModelReady(status: ReactionModelStatus | null | undefined): boolean {
+  if (!status) return false;
+  return Boolean(
+    status.installed &&
+      status.pythonAvailable &&
+      status.scriptFound &&
+      (status.depsOk || status.onnxReady)
+  );
 }
 
 export interface ReactionCandidate {

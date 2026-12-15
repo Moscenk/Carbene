@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Copy, Cpu, Download, Graduati
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
-import { isTauriRuntime } from './kernel/kernelBridge';
+import { isReactionModelReady, isTauriRuntime } from './kernel/kernelBridge';
 import { computeSummary } from './kernel/localKernel';
 import { ensureExtendedReactionKbLoaded } from './kernel/reactionKnowledgeBase';
 import { ensureExtendedSubstancesLoaded } from './kernel/substanceEncyclopedia';
@@ -24,6 +24,9 @@ const CopilotDrawer = lazy(() =>
 );
 const ExportEnginesModal = lazy(() =>
   import('./ui/ExportEnginesModal').then((m) => ({ default: m.ExportEnginesModal }))
+);
+const LocalEnginesModal = lazy(() =>
+  import('./ui/LocalEnginesModal').then((m) => ({ default: m.LocalEnginesModal }))
 );
 const PeriodicTableModal = lazy(() =>
   import('./ui/PeriodicTableModal').then((m) => ({ default: m.PeriodicTableModal }))
@@ -58,6 +61,7 @@ export const App: React.FC = () => {
   const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
   const showExportModal = useWorkspaceStore((s) => s.showExportModal);
+  const showEnginesModal = useWorkspaceStore((s) => s.showEnginesModal);
   const showPredictModal = useWorkspaceStore((s) => s.showPredictModal);
   const showSandboxModal = useWorkspaceStore((s) => s.showSandboxModal);
   const showQuantumModal = useWorkspaceStore((s) => s.showQuantumModal);
@@ -128,6 +132,7 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
           return;
         }
         if (st.showExportModal) { st.setShowExportModal(false); return; }
+        if (st.showEnginesModal) { st.setShowEnginesModal(false); return; }
         if (st.showRetroModal) { st.setShowRetroModal(false); return; }
         if (st.showPredictModal) { st.setShowPredictModal(false); return; }
         if (st.showSandboxModal) { st.setShowSandboxModal(false); return; }
@@ -594,7 +599,7 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
               className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 hover:text-slate-200 transition-colors"
             >
               <Cpu className="w-3 h-3" />
-              {reactionModelStatus?.installed ? 'ReactionT5✓' : 'ReactionT5○'} ·{' '}
+              {isReactionModelReady(reactionModelStatus) ? 'ReactionT5✓' : 'ReactionT5○'} ·{' '}
               {capabilities?.xtb.available ? 'xTB✓' : 'xTB○'} ·{' '}
               {capabilities?.obabel.available ? 'obabel✓' : 'obabel○'}
             </button>
@@ -629,6 +634,7 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
 
       <Suspense fallback={null}>
         {showExportModal && <ExportEnginesModal />}
+        {showEnginesModal && <LocalEnginesModal />}
         {showPredictModal && <ReactionPredictModal />}
         {showSandboxModal && <SandboxLabModal />}
         {showQuantumModal && <QuantumLabModal />}

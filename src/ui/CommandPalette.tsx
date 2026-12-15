@@ -34,6 +34,7 @@ export const CommandPalette: React.FC = () => {
   const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
+  const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
   const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
   const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
@@ -206,11 +207,22 @@ export const CommandPalette: React.FC = () => {
       },
       {
         id: 'open-export',
-        category: '科研导出与引擎',
-        label: '打开 ACS SVG / Smart-PNG / LaTeX chemfig 导出与本地引擎体检',
-        keywords: 'export svg png chemfig latex acs xtb obabel 导出 引擎',
+        category: '科研导出',
+        label: '打开期刊反应式 / SI & SOP / Smart-PNG / LaTeX chemfig 导出',
+        keywords: 'export svg png chemfig latex acs cdxml si sop 导出 期刊',
         run: () => setShowExportModal(true),
       },
+      ...(isDesktop
+        ? [
+            {
+              id: 'open-engines',
+              category: '本地计算引擎',
+              label: '打开本地计算引擎与组件管理（GFN2-xTB / ReactionT5v2 / OpenBabel）',
+              keywords: 'engine xtb reactiont5 t5 obabel python onnx portable 引擎 便携',
+              run: () => openEnginesModal(),
+            },
+          ]
+        : []),
       ...(isDesktop
         ? [
             {
@@ -318,6 +330,7 @@ export const CommandPalette: React.FC = () => {
     saveCurrentProject,
     setHeatmapMode,
     setShowExportModal,
+    openEnginesModal,
     setShowThemeModal,
     setShowSandboxModal,
     setShowQuantumModal,

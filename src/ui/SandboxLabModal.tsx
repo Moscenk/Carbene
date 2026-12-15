@@ -583,7 +583,7 @@ export const SandboxLabModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void handleSpawnProduct(selectedPath)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-xs font-medium text-white"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md cb-btn-primary text-xs font-medium"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         生成产物到画布 (2D重排 + 3D实算)
@@ -592,7 +592,7 @@ export const SandboxLabModal: React.FC = () => {
                         type="button"
                         disabled={animating}
                         onClick={() => void handlePlay3DAnimation(selectedPath)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-medium text-slate-950"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md cb-btn-secondary disabled:opacity-50 text-xs font-medium"
                       >
                         <Play className="w-3.5 h-3.5" />
                         {animating ? '正在生成 3D 轨迹...' : '播放 3D 反应路径动画'}
@@ -619,7 +619,7 @@ export const SandboxLabModal: React.FC = () => {
                     setShowSandboxModal(false);
                     setShowPredictModal(true);
                   }}
-                  className="shrink-0 px-3 py-1.5 rounded-md bg-violet-600 hover:bg-violet-500 text-xs font-medium text-white"
+                  className="shrink-0 px-3 py-1.5 rounded-md cb-pill-ai text-xs font-medium"
                 >
                   打开 ReactionT5v2
                 </button>

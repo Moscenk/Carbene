@@ -51,6 +51,8 @@ import {
   getPortableInfo,
   getReactionModelStatus,
   importConfigFile,
+  isReactionModelReady,
+  isTauriRuntime,
   loadAppConfigJson,
   predictReactionOffline,
   runCurvedArrows,
@@ -763,7 +765,8 @@ export interface WorkspaceState {
   showCopilotDrawer: boolean;
   showBatchDrawer: boolean;
   showExportModal: boolean;
-  exportModalTab: 'export' | 'publication' | 'engines';
+  showEnginesModal: boolean;
+  exportModalTab: 'export' | 'publication';
   showThemeModal: boolean;
   showEncyclopediaModal: boolean;
   showOcsrModal: boolean;
@@ -934,7 +937,8 @@ export interface WorkspaceState {
   toggleCopilotDrawer: () => void;
   toggleBatchDrawer: () => void;
   setShowExportModal: (open: boolean) => void;
-  setExportModalTab: (t: 'export' | 'publication' | 'engines') => void;
+  setShowEnginesModal: (open: boolean) => void;
+  setExportModalTab: (t: 'export' | 'publication') => void;
   openEnginesModal: () => void;
   setPythonCustomPath: (p: string) => void;
   setReactionModelDir: (p: string) => void;
@@ -1068,6 +1072,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showCopilotDrawer: false,
   showBatchDrawer: false,
   showExportModal: false,
+  showEnginesModal: false,
   showThemeModal: false,
   showEncyclopediaModal: false,
   showOcsrModal: false,
@@ -1497,7 +1502,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const res = deduceUniverseSandboxReaction(selectedNodes, mergedCond);
     if (!res.matched || res.newNodes.length === 0) {
       const canFallbackStage2 = mergedCond.enableStage2Verify !== false && selectedNodes.length > 0;
-      const curState = get();
       set({
         statusMessage: res.safetyWarning ? `⚠️ ${res.safetyWarning}` : res.summary,
         lastSandboxReport: {
@@ -1516,23 +1520,37 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         },
       });
       if (canFallbackStage2) {
-        void runStage2ReactionVerification(selectedNodes, [], mergedCond, {
-          mode: 'fallback_predict',
-          enableReactionT5: true,
-          enableXtbThermo: true,
-          reactionModelEnabled: curState.reactionModelEnabled,
-          reactionModelInstalled: Boolean(curState.reactionModelStatus?.installed),
-          reactionModelDir: curState.reactionModelDir || undefined,
-          pythonCustomPath: curState.pythonCustomPath || undefined,
-          xtbAvailable: Boolean(curState.capabilities?.xtb?.available),
-          xtbCustomPath: curState.xtbCustomPath || undefined,
-        }).then((stage2Report) => {
+        void (async () => {
+          // 防止刚启动或刚安装完引擎时状态快照过期：若任一引擎状态未就绪则在桌面端实时探测一次
+          if (
+            isTauriRuntime() &&
+            (!get().capabilities?.xtb?.available || !isReactionModelReady(get().reactionModelStatus))
+          ) {
+            await Promise.all([
+              get().refreshCapabilities().catch(() => undefined),
+              get().refreshReactionModelStatus().catch(() => undefined),
+            ]);
+          }
+          const latest = get();
+          const stage2Report = await runStage2ReactionVerification(selectedNodes, [], mergedCond, {
+            mode: 'fallback_predict',
+            enableReactionT5: true,
+            enableXtbThermo: true,
+            reactionModelEnabled: latest.reactionModelEnabled,
+            reactionModelInstalled: Boolean(latest.reactionModelStatus?.installed),
+            reactionModelReady: isReactionModelReady(latest.reactionModelStatus),
+            reactionModelStatusMessage: latest.reactionModelStatus?.message,
+            reactionModelDir: latest.reactionModelDir || undefined,
+            pythonCustomPath: latest.pythonCustomPath || undefined,
+            xtbAvailable: Boolean(latest.capabilities?.xtb?.available),
+            xtbCustomPath: latest.xtbCustomPath || undefined,
+          });
           set((s) => ({
             lastSandboxReport: s.lastSandboxReport
               ? { ...s.lastSandboxReport, stage2Report, isStage2Running: false }
               : null,
           }));
-        }).catch(() => {
+        })().catch(() => {
           set((s) => ({
             lastSandboxReport: s.lastSandboxReport
               ? { ...s.lastSandboxReport, isStage2Running: false }
@@ -1663,26 +1681,39 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const stage2Reactants = participatingReactants.length > 0 ? participatingReactants : selectedNodes;
       const stage2ReactantCoeffs = primaryEdge?.reactantCoeffs;
       const stage2ProductCoeffs = primaryEdge?.productCoeffs;
-      void runStage2ReactionVerification(stage2Reactants, res.newNodes, mergedCond, {
-        reactantCoeffs: stage2ReactantCoeffs,
-        productCoeffs: stage2ProductCoeffs,
-        // 一阶段已给出守恒产物+配平系数时，T5 只作交叉验证没必要再跑；
-        // 只有一阶段没给出产物（回退路径）才让 T5 接管预测。
-        enableReactionT5: !res.layer0ProductsComplete,
-        enableXtbThermo: true,
-        reactionModelEnabled: state.reactionModelEnabled,
-        reactionModelInstalled: Boolean(state.reactionModelStatus?.installed),
-        reactionModelDir: state.reactionModelDir || undefined,
-        pythonCustomPath: state.pythonCustomPath || undefined,
-        xtbAvailable: Boolean(state.capabilities?.xtb?.available),
-        xtbCustomPath: state.xtbCustomPath || undefined,
-      }).then((stage2Report) => {
+      void (async () => {
+        if (
+          isTauriRuntime() &&
+          (!get().capabilities?.xtb?.available || (!res.layer0ProductsComplete && !isReactionModelReady(get().reactionModelStatus)))
+        ) {
+          await Promise.all([
+            get().refreshCapabilities().catch(() => undefined),
+            get().refreshReactionModelStatus().catch(() => undefined),
+          ]);
+        }
+        const latest = get();
+        const stage2Report = await runStage2ReactionVerification(stage2Reactants, res.newNodes, mergedCond, {
+          reactantCoeffs: stage2ReactantCoeffs,
+          productCoeffs: stage2ProductCoeffs,
+          // 一阶段已给出守恒产物+配平系数时，T5 只作交叉验证没必要再跑；
+          // 只有一阶段没给出产物（回退路径）才让 T5 接管预测。
+          enableReactionT5: !res.layer0ProductsComplete,
+          enableXtbThermo: true,
+          reactionModelEnabled: latest.reactionModelEnabled,
+          reactionModelInstalled: Boolean(latest.reactionModelStatus?.installed),
+          reactionModelReady: isReactionModelReady(latest.reactionModelStatus),
+          reactionModelStatusMessage: latest.reactionModelStatus?.message,
+          reactionModelDir: latest.reactionModelDir || undefined,
+          pythonCustomPath: latest.pythonCustomPath || undefined,
+          xtbAvailable: Boolean(latest.capabilities?.xtb?.available),
+          xtbCustomPath: latest.xtbCustomPath || undefined,
+        });
         set((s) => ({
           lastSandboxReport: s.lastSandboxReport
             ? { ...s.lastSandboxReport, stage2Report, isStage2Running: false }
             : null,
         }));
-      }).catch(() => {
+      })().catch(() => {
         set((s) => ({
           lastSandboxReport: s.lastSandboxReport
             ? { ...s.lastSandboxReport, isStage2Running: false }
@@ -2568,8 +2599,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     })),
   toggleBatchDrawer: () => set((s) => ({ showBatchDrawer: !s.showBatchDrawer })),
   setShowExportModal: (open) => set({ showExportModal: open }),
+  setShowEnginesModal: (open) => set({ showEnginesModal: open }),
   setExportModalTab: (t) => set({ exportModalTab: t }),
-  openEnginesModal: () => set({ exportModalTab: 'engines', showExportModal: true }),
+  openEnginesModal: () => set({ showEnginesModal: true }),
   setPythonCustomPath: (p) => { set({ pythonCustomPath: p }); void get().persistCurrentConfig(); },
   setReactionModelDir: (p) => { set({ reactionModelDir: p }); void get().persistCurrentConfig(); },
   installOfflineReactionDeps: async (pipMirror) => {
@@ -2942,6 +2974,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         reactionModelEnabled: true,
         statusMessage: `ReactionT5 INT8 模型已就绪（${dir}），全程离线推理`,
       });
+      void get().persistCurrentConfig();
       void get().refreshCapabilities();
     } catch (err) {
       stopT5p();

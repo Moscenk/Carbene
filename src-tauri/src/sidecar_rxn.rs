@@ -21,6 +21,13 @@ pub const INT8_DOWNLOAD_URL: &str = "https://github.com/Moscenk/Carbene/releases
 /// 已在发布时验证过的压缩包 SHA256；为空则跳过校验（用于自定义镜像）
 pub const INT8_SHA256: &str = "2c18e2909a917eda8b7eb18f3bc3a855d8fcd016ee5c49a4427cb5c39463a4de";
 
+/// Windows 独立内嵌 Python 3.11.9（用于零系统依赖运行 ReactionT5v2 INT8 ONNX）
+#[cfg(target_os = "windows")]
+pub const EMBEDDED_PYTHON_WIN_URL: &str =
+    "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip";
+#[cfg(target_os = "windows")]
+pub const GET_PIP_URL: &str = "https://bootstrap.pypa.io/get-pip.py";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReactionModelStatus {
@@ -55,28 +62,108 @@ pub struct ReactionPredictionResult {
     pub elapsed_ms: u64,
 }
 
-fn resolve_model_dir(app: &AppHandle, custom_dir: Option<&str>) -> Result<PathBuf, String> {
-    let (data_root, _) = resolve_data_root(app)?;
+fn resolve_model_dir_from(
+    exe_dir: Option<&Path>,
+    data_root: &Path,
+    custom_dir: Option<&str>,
+) -> PathBuf {
     if let Some(c) = custom_dir {
         let trimmed = c.trim();
         if !trimmed.is_empty() {
             let p = PathBuf::from(trimmed);
             if p.is_absolute() {
-                return Ok(p);
+                return p;
             }
-            return Ok(data_root.join(p));
+            return data_root.join(p);
         }
     }
-    Ok(data_root.join("models").join("ReactionT5v2-forward"))
+
+    // 1. 优先探测程序同级 <exe_dir>/sidecar/models 与 <exe_dir>/data/models（Extended 发行版开箱即用）
+    if let Some(ed) = exe_dir {
+        for cand in [
+            ed.join("sidecar").join("models").join("ReactionT5v2-forward"),
+            ed.join("sidecar").join("models").join("ReactionT5v2-forward-onnx"),
+            ed.join("data").join("models").join("ReactionT5v2-forward"),
+            ed.join("data").join("models").join("ReactionT5v2-forward-onnx"),
+        ] {
+            if has_model_weights(&cand) {
+                return cand;
+            }
+        }
+    }
+
+    // 2. 回退到 data_root（便携 data/ 或 %APPDATA%）
+    for cand in [
+        data_root.join("sidecar").join("models").join("ReactionT5v2-forward"),
+        data_root.join("models").join("ReactionT5v2-forward"),
+    ] {
+        if has_model_weights(&cand) {
+            return cand;
+        }
+    }
+
+    data_root.join("models").join("ReactionT5v2-forward")
 }
 
-fn find_python(custom_python: Option<&str>) -> Option<String> {
+fn resolve_model_dir(app: &AppHandle, custom_dir: Option<&str>) -> Result<PathBuf, String> {
+    let (data_root, _) = resolve_data_root(app)?;
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    Ok(resolve_model_dir_from(exe_dir.as_deref(), &data_root, custom_dir))
+}
+
+fn embedded_python_candidates(exe_dir: Option<&Path>, data_root: Option<&Path>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    #[cfg(target_os = "windows")]
+    let rels = [
+        PathBuf::from("sidecar").join("python").join("python.exe"),
+        PathBuf::from("data").join("sidecar").join("python").join("python.exe"),
+    ];
+    #[cfg(not(target_os = "windows"))]
+    let rels = [
+        PathBuf::from("sidecar").join("python").join("bin").join("python3"),
+        PathBuf::from("sidecar").join("python").join("bin").join("python"),
+        PathBuf::from("data").join("sidecar").join("python").join("bin").join("python3"),
+    ];
+
+    if let Some(ed) = exe_dir {
+        for r in &rels {
+            out.push(ed.join(r));
+        }
+    }
+    if let Some(dr) = data_root {
+        #[cfg(target_os = "windows")]
+        out.push(dr.join("sidecar").join("python").join("python.exe"));
+        #[cfg(not(target_os = "windows"))]
+        {
+            out.push(dr.join("sidecar").join("python").join("bin").join("python3"));
+            out.push(dr.join("sidecar").join("python").join("bin").join("python"));
+        }
+    }
+    out
+}
+
+fn find_python(app: &AppHandle, custom_python: Option<&str>) -> Option<String> {
     if let Some(c) = custom_python {
         let trimmed = c.trim();
         if !trimmed.is_empty() && Path::new(trimmed).exists() {
             return Some(trimmed.to_string());
         }
     }
+
+    // 1. 优先使用程序同级 <exe_dir>/sidecar/python 或 <data_root>/sidecar/python 中的独立内嵌 Python
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let data_root = resolve_data_root(app).ok().map(|(r, _)| r);
+    for cand in embedded_python_candidates(exe_dir.as_deref(), data_root.as_deref()) {
+        if cand.exists() {
+            return Some(cand.to_string_lossy().to_string());
+        }
+    }
+
+    // 2. 回退探测系统 PATH 中的 Python
     #[cfg(target_os = "windows")]
     let candidates = ["python.exe", "python3.exe", "py.exe"];
     #[cfg(not(target_os = "windows"))]
@@ -221,7 +308,7 @@ pub fn get_reaction_model_status(
     let has_custom_dir = custom_model_dir.map(|s| !s.trim().is_empty()).unwrap_or(false);
     let effective_dir = resolve_effective_model_dir(&base_model_dir, has_custom_dir);
     let installed = has_model_weights(&effective_dir) || has_model_weights(&base_model_dir);
-    let python_path = find_python(custom_python);
+    let python_path = find_python(app, custom_python);
     let script_path = ensure_sidecar_script(app);
     let (deps_ok, missing_deps, onnx_ready) = match (&python_path, &script_path) {
         (Some(py), Some(sc)) => probe_python_deps(py, sc, Some(&effective_dir)),
@@ -239,13 +326,22 @@ pub fn get_reaction_model_status(
     let message = if onnx_model && onnx_ready && python_path.is_some() {
         "离线开源模型 ReactionT5v2-forward（INT8 ONNX 加速）已就绪（纯本地断网推理）".to_string()
     } else if python_path.is_none() {
-        "未检测到本地 Python 运行时（需 Python 3.9+）".to_string()
+        if installed {
+            "模型权重已就绪，但未检测到 Python 运行时（点击「一键补齐独立 Python + ONNX 依赖」自动安装）".to_string()
+        } else {
+            "未检测到本地 Python 运行时（一键下载 ReactionT5 INT8 时将自动安装独立内嵌 Python）".to_string()
+        }
     } else if script_path.is_none() {
         "无法初始化离线推理脚本 rxn_sidecar.py（请检查数据目录写入权限）".to_string()
-    } else if !deps_ok {
-        format!("缺少 Python 依赖：{}（可一键 pip 安装）", missing_deps.join(", "))
+    } else if installed && !deps_ok && !onnx_ready {
+        format!(
+            "模型权重已就绪，缺少 ONNX 推理依赖：{}（点击一键补齐即可离线推演）",
+            missing_deps.join(", ")
+        )
+    } else if !deps_ok && !onnx_ready {
+        format!("缺少 Python 依赖：{}（可一键安装独立 ONNX 推理环境）", missing_deps.join(", "))
     } else if !installed {
-        "Python 依赖已就绪，模型权重尚未下载（按需一键下载后可纯离线使用）".to_string()
+        "Python 推理环境已就绪，模型权重尚未下载（按需一键下载后可纯离线使用）".to_string()
     } else if onnx_model {
         "离线开源模型 ReactionT5v2-forward（INT8 ONNX 加速）已就绪（纯本地断网推理）".to_string()
     } else {
@@ -267,29 +363,214 @@ pub fn get_reaction_model_status(
     })
 }
 
+/// 自动部署独立的 Embeddable Python（Windows）或独立 venv（macOS/Linux），并安装 `onnxruntime` + `tokenizers` + `numpy`。
+/// 优先复用已就绪的 `<exe_dir>/sidecar/python` 或 `<data_root>/sidecar/python`。
+pub async fn ensure_embedded_python_with_onnx(
+    app: &AppHandle,
+    pip_mirror: Option<&str>,
+) -> Result<PathBuf, String> {
+    let (data_root, _) = resolve_data_root(app)?;
+    let py_dir = data_root.join("sidecar").join("python");
+
+    #[cfg(target_os = "windows")]
+    let py_exe = py_dir.join("python.exe");
+    #[cfg(not(target_os = "windows"))]
+    let py_exe = py_dir.join("bin").join("python3");
+
+    // 若已部署且 onnxruntime + tokenizers + numpy 全部可导入，直接返回
+    if py_exe.exists() {
+        let mut chk = Command::new(&py_exe);
+        #[cfg(target_os = "windows")]
+        chk.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(out) = chk
+            .args(["-c", "import onnxruntime, tokenizers, numpy"])
+            .output()
+            .await
+        {
+            if out.status.success() {
+                return Ok(py_exe);
+            }
+        }
+    }
+
+    std::fs::create_dir_all(&py_dir)
+        .map_err(|e| format!("创建独立 Python 目录失败: {e}"))?;
+
+    #[cfg(target_os = "windows")]
+    {
+        if !py_exe.exists() {
+            let zip_bytes = download_with_progress(app, EMBEDDED_PYTHON_WIN_URL, "t5-int8").await?;
+            let zip_path = py_dir.join("python-embed.zip");
+            std::fs::write(&zip_path, &zip_bytes)
+                .map_err(|e| format!("写入 Embeddable Python 压缩包失败: {e}"))?;
+
+            let mut unzip_cmd = Command::new("powershell");
+            unzip_cmd.creation_flags(CREATE_NO_WINDOW);
+            let out = unzip_cmd
+                .args([
+                    "-NoProfile",
+                    "-Command",
+                    &format!(
+                        "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                        zip_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
+                        py_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
+                    ),
+                ])
+                .output()
+                .await
+                .map_err(|e| format!("解压 Embeddable Python 失败: {e}"))?;
+            let _ = std::fs::remove_file(&zip_path);
+            if !out.status.success() {
+                return Err(format!(
+                    "解压 Embeddable Python 失败: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+
+        // 启用 ._pth 文件中的 import site，允许加载 Lib\site-packages
+        if let Ok(entries) = std::fs::read_dir(&py_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("_pth") {
+                    if let Ok(content) = std::fs::read_to_string(&p) {
+                        let mut updated = content.replace("#import site", "import site");
+                        if !updated.contains("Lib\\site-packages") {
+                            updated.push_str("\r\nLib\\site-packages\r\n");
+                        }
+                        if !updated.contains("import site") {
+                            updated.push_str("import site\r\n");
+                        }
+                        let _ = std::fs::write(&p, updated);
+                    }
+                }
+            }
+        }
+
+        // 确保 pip 可用
+        let mut pip_chk = Command::new(&py_exe);
+        pip_chk.creation_flags(CREATE_NO_WINDOW);
+        let has_pip = pip_chk
+            .args(["-m", "pip", "--version"])
+            .output()
+            .await
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+
+        if !has_pip {
+            let get_pip_bytes = download_with_progress(app, GET_PIP_URL, "t5-int8").await?;
+            let get_pip_path = py_dir.join("get-pip.py");
+            std::fs::write(&get_pip_path, &get_pip_bytes)
+                .map_err(|e| format!("写入 get-pip.py 失败: {e}"))?;
+            let mut gp_cmd = Command::new(&py_exe);
+            gp_cmd.creation_flags(CREATE_NO_WINDOW);
+            gp_cmd.arg(&get_pip_path).arg("--no-warn-script-location");
+            if let Some(m) = pip_mirror.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                gp_cmd.arg("-i").arg(m);
+            }
+            let out = gp_cmd
+                .output()
+                .await
+                .map_err(|e| format!("执行 get-pip.py 失败: {e}"))?;
+            let _ = std::fs::remove_file(&get_pip_path);
+            if !out.status.success() {
+                return Err(format!(
+                    "初始化独立 Python pip 失败: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        if !py_exe.exists() {
+            let sys_py = find_python(app, None)
+                .ok_or_else(|| "未检测到系统 python3，请先安装 Python 3.9+".to_string())?;
+            let out = Command::new(&sys_py)
+                .args(["-m", "venv"])
+                .arg(&py_dir)
+                .output()
+                .await
+                .map_err(|e| format!("创建独立 Python 虚拟环境失败: {e}"))?;
+            if !out.status.success() {
+                return Err(format!(
+                    "创建独立 Python 虚拟环境失败: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+    }
+
+    // 安装 ONNX INT8 离线推理最小依赖集：onnxruntime + tokenizers + numpy
+    let mut pip_cmd = Command::new(&py_exe);
+    #[cfg(target_os = "windows")]
+    pip_cmd.creation_flags(CREATE_NO_WINDOW);
+    pip_cmd.args([
+        "-m",
+        "pip",
+        "install",
+        "--no-cache-dir",
+        "--no-warn-script-location",
+        "onnxruntime",
+        "tokenizers",
+        "numpy",
+    ]);
+    if let Some(m) = pip_mirror.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        pip_cmd.arg("-i").arg(m);
+    }
+    let out = pip_cmd
+        .output()
+        .await
+        .map_err(|e| format!("安装 onnxruntime + tokenizers 失败: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        return Err(format!(
+            "安装独立 Python ONNX 依赖失败：{} {}",
+            stderr.trim(),
+            stdout.trim()
+        ));
+    }
+
+    Ok(py_exe)
+}
+
 pub async fn install_reaction_deps(
     app: &AppHandle,
     custom_model_dir: Option<&str>,
     custom_python: Option<&str>,
     pip_mirror: Option<&str>,
 ) -> Result<ReactionModelStatus, String> {
-    let python = find_python(custom_python)
-        .ok_or_else(|| "未检测到本地 Python 运行时，请先安装 Python 3.9+".to_string())?;
-    let mut cmd = Command::new(&python);
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd.args(["-m", "pip", "install", "torch", "transformers", "sentencepiece"]);
-    if let Some(m) = pip_mirror.map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        cmd.arg("-i").arg(m);
-    }
-    let out = cmd
-        .output()
-        .await
-        .map_err(|e| format!("启动 pip 安装进程失败: {e}"))?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        return Err(format!("安装 Python 依赖失败：{} {}", stderr.trim(), stdout.trim()));
+    // 若用户显式指定了自定义 Python，则在该解释器安装 ONNX 推理依赖；
+    // 否则优先自动部署独立的 sidecar/python (Embeddable Python + onnxruntime + tokenizers + numpy)。
+    if let Some(py) = custom_python.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        let mut cmd = Command::new(py);
+        #[cfg(target_os = "windows")]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.args([
+            "-m",
+            "pip",
+            "install",
+            "--no-cache-dir",
+            "onnxruntime",
+            "tokenizers",
+            "numpy",
+        ]);
+        if let Some(m) = pip_mirror.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            cmd.arg("-i").arg(m);
+        }
+        let out = cmd
+            .output()
+            .await
+            .map_err(|e| format!("启动 pip 安装进程失败: {e}"))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            return Err(format!("安装 Python 依赖失败：{} {}", stderr.trim(), stdout.trim()));
+        }
+    } else {
+        ensure_embedded_python_with_onnx(app, pip_mirror).await?;
     }
     get_reaction_model_status(app, custom_model_dir, custom_python)
 }
@@ -548,6 +829,26 @@ pub async fn download_int8_model(
         ));
     }
 
+    // 检查是否已具备可用的 Python + onnxruntime + tokenizers；若缺失则自动部署独立 Embeddable Python
+    let needs_embedded_py = match (find_python(app, None), ensure_sidecar_script(app)) {
+        (Some(py), Some(sc)) => {
+            let (_, _, onnx_ready) = probe_python_deps(&py, &sc, Some(&model_dir));
+            !onnx_ready
+        }
+        _ => true,
+    };
+    if needs_embedded_py {
+        DownloadProgress {
+            component: "t5-int8".into(),
+            downloaded: bytes.len() as u64,
+            total: bytes.len() as u64,
+            phase: "installing-python".into(),
+            error: None,
+        }
+        .emit(app);
+        ensure_embedded_python_with_onnx(app, None).await?;
+    }
+
     DownloadProgress {
         component: "t5-int8".into(),
         downloaded: bytes.len() as u64,
@@ -718,6 +1019,22 @@ mod tests {
         let base_dir = dir.join("ReactionT5v2-forward");
         assert_eq!(resolve_effective_model_dir(&base_dir, false), onnx_dir);
         assert_eq!(resolve_effective_model_dir(&base_dir, true), base_dir);
+
+        // 验证 <exe_dir>/sidecar 优先级高于 <data_root>
+        let exe_dir = dir.join("app_exe");
+        let sidecar_model = exe_dir.join("sidecar").join("models").join("ReactionT5v2-forward");
+        std::fs::create_dir_all(&sidecar_model).unwrap();
+        std::fs::write(sidecar_model.join("config.json"), b"{}").unwrap();
+        std::fs::write(sidecar_model.join("encoder_model_int8.onnx"), b"enc").unwrap();
+        std::fs::write(sidecar_model.join("decoder_model_int8.onnx"), b"dec").unwrap();
+        let data_root = dir.join("appdata");
+        assert_eq!(
+            resolve_model_dir_from(Some(&exe_dir), &data_root, None),
+            sidecar_model
+        );
+
+        let py_cands = embedded_python_candidates(Some(&exe_dir), Some(&data_root));
+        assert!(py_cands[0].starts_with(&exe_dir));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
