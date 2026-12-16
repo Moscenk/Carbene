@@ -23,6 +23,23 @@ const SYMBOL_TO_Z: Record<string, number> = Object.fromEntries(
   Object.entries(Z_TO_SYMBOL).map(([z, s]) => [s, Number(z)])
 );
 
+function alkaliSymbolToZh(sym: string): string {
+  switch (sym) {
+    case 'Li':
+      return '锂';
+    case 'Na':
+      return '钠';
+    case 'K':
+      return '钾';
+    case 'Rb':
+      return '铷';
+    case 'Cs':
+      return '铯';
+    default:
+      return sym;
+  }
+}
+
 function makeAtom(
   id: number,
   z: number,
@@ -599,10 +616,9 @@ export function buildIonicPrecipitationProducts(
       for (let i = 0; i < nAn; i++) frags.push(cloneGraph(spectatorAnion));
       const specSalt = combineFragmentsAsSalt(frags, `spec-${catLabel}-${anLabel}`);
       if (specSalt) {
-        const sum = computeSummary(specSalt);
         products.push({
           graph: specSalt,
-          title: `可溶盐副产物（${sum.formula}）`,
+          title: '可溶盐副产物',
           coeff: 1,
           isByproduct: true,
           notes: '复分解反应生成的旁观可溶盐',
@@ -621,10 +637,9 @@ export function buildIonicPrecipitationProducts(
         negAtom.implicit_h = (negAtom.implicit_h ?? 0) + addH;
         const acidBp = finalizeAndValidateGraph(protonated, `spec-acid-${catLabel}-${anLabel}`);
         if (acidBp) {
-          const sum = computeSummary(acidBp);
           products.push({
             graph: acidBp,
-            title: `游离酸副产物（${sum.formula}）`,
+            title: '游离酸副产物',
             coeff: 1,
             isByproduct: true,
             notes: '复分解沉淀释放的游离酸副产物',
@@ -684,17 +699,16 @@ export function buildEnhancedProtonTransferProducts(
     const saltGraph = combineFragmentsAsSalt([catFrag, cloneGraph(acid), cloneGraph(acid)], 'pt-div-salt');
     const h2o = buildStandardSmallGraph('H2O', 'pt-div-h2o');
     if (saltGraph && h2o) {
-      const sSum = computeSummary(saltGraph);
       return [
         {
           graph: saltGraph,
-          title: `${acidTitle} 盐（${sSum.formula}）`,
+          title: `${acidTitle}盐`,
           coeff: 1,
           notes: '二价碱土氢氧化物完全中和生成的盐',
         },
         {
           graph: h2o,
-          title: '水（H₂O）',
+          title: '水',
           coeff: 2,
           isByproduct: true,
           notes: '酸碱中和生成的水',
@@ -742,7 +756,6 @@ export function buildEnhancedProtonTransferProducts(
     baseFinal.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
   if (qBefore !== qAfter) return null;
 
-  const acidSum = computeSummary(acidFinal);
   const baseSum = computeSummary(baseFinal);
 
   // 碳酸（CH2O3）在常温下自发分解为 H2O + CO2↑；亚硫酸（H2O3S）自发分解为 H2O + SO2↑
@@ -753,12 +766,12 @@ export function buildEnhancedProtonTransferProducts(
       return [
         {
           graph: acidFinal,
-          title: movedSalt ? `${acidTitle} 盐（${acidSum.formula}）` : `${acidTitle} 共轭碱（${acidSum.formula}）`,
+          title: movedSalt ? `${acidTitle}盐` : `${acidTitle}共轭碱`,
           coeff: 1,
           notes: '质子转移后生成的共轭碱盐',
         },
-        { graph: h2o, title: '水（H₂O）', coeff: 1, isByproduct: true, notes: '碳酸分解副产物' },
-        { graph: co2, title: '二氧化碳（CO₂↑）', coeff: 1, isByproduct: true, notes: '碳酸自发分解逸出 CO₂ 气体' },
+        { graph: h2o, title: '水', coeff: 1, isByproduct: true, notes: '碳酸分解副产物' },
+        { graph: co2, title: '二氧化碳', coeff: 1, isByproduct: true, notes: '碳酸自发分解逸出 CO₂ 气体' },
       ];
     }
   }
@@ -769,12 +782,12 @@ export function buildEnhancedProtonTransferProducts(
       return [
         {
           graph: acidFinal,
-          title: movedSalt ? `${acidTitle} 盐（${acidSum.formula}）` : `${acidTitle} 共轭碱（${acidSum.formula}）`,
+          title: movedSalt ? `${acidTitle}盐` : `${acidTitle}共轭碱`,
           coeff: 1,
           notes: '质子转移后生成的共轭碱盐',
         },
-        { graph: h2o, title: '水（H₂O）', coeff: 1, isByproduct: true, notes: '亚硫酸分解副产物' },
-        { graph: so2, title: '二氧化硫（SO₂↑）', coeff: 1, isByproduct: true, notes: '亚硫酸自发分解逸出刺激性 SO₂ 气体' },
+        { graph: h2o, title: '水', coeff: 1, isByproduct: true, notes: '亚硫酸分解副产物' },
+        { graph: so2, title: '二氧化硫', coeff: 1, isByproduct: true, notes: '亚硫酸自发分解逸出刺激性 SO₂ 气体' },
       ];
     }
   }
@@ -783,14 +796,14 @@ export function buildEnhancedProtonTransferProducts(
   return [
     {
       graph: acidFinal,
-      title: movedSalt ? `${acidTitle} 盐（${acidSum.formula}）` : `${acidTitle} 共轭碱（${acidSum.formula}）`,
+      title: movedSalt ? `${acidTitle}盐` : `${acidTitle}共轭碱`,
       coeff: 1,
       isByproduct: false,
       notes: movedSalt ? '质子转移后酸阴离子与金属阳离子成盐' : '质子转移后酸的共轭碱',
     },
     {
       graph: baseFinal,
-      title: baseIsWater ? '水（H₂O）' : `${baseTitle} 质子化产物（${baseSum.formula}）`,
+      title: baseIsWater ? '水' : `${baseTitle}质子化产物`,
       coeff: 1,
       isByproduct: baseIsWater,
       notes: baseIsWater ? '酸碱中和生成的水' : '质子转移后碱的共轭酸',
@@ -888,11 +901,10 @@ export function buildAcylSubstitutionProducts(
       opened = combineFragmentsAsSalt([nuCations[0], opened], 'cyclic-anh-salt');
       if (!opened) return null;
     }
-    const openSum = computeSummary(opened);
     return [
       {
         graph: opened,
-        title: `环状酸酐开环${kindLabel}酸（${openSum.formula}）`,
+        title: `环状酸酐开环${kindLabel}酸`,
         coeff: 1,
         notes: `${nuTitle} 亲核开环 ${elecTitle} 生成的单${kindLabel}单羧酸（100% 原子经济）`,
       },
@@ -917,18 +929,16 @@ export function buildAcylSubstitutionProducts(
   const mainProduct = mergeAndBond(acylFrag, acylCId, nuWork, nuAtom.id, 1, 'acyl-main');
   if (!mainProduct || !byproductGraph) return null;
 
-  const mainSum = computeSummary(mainProduct);
-  const bpSum = computeSummary(byproductGraph);
   return [
     {
       graph: mainProduct,
-      title: `酰基取代${kindLabel}产物（${mainSum.formula}）`,
+      title: `酰基取代${kindLabel}产物`,
       coeff: 1,
       notes: `${nuTitle} 进攻 ${elecTitle} 酰基碳生成的${kindLabel}`,
     },
     {
       graph: byproductGraph,
-      title: `离去基团副产物（${bpSum.formula}）`,
+      title: '离去基团副产物',
       coeff: 1,
       isByproduct: true,
       notes: '亲核酰基取代消除的离去基团',
@@ -1001,18 +1011,16 @@ export function buildSn2Products(
   const mainProduct = mergeAndBond(subFrag, rxnCId, nuWork, nuAtom.id, 1, 'sn2-main');
   if (!mainProduct || !bpGraph) return null;
 
-  const mainSum = computeSummary(mainProduct);
-  const bpSum = computeSummary(bpGraph);
   return [
     {
       graph: mainProduct,
-      title: `SN2 取代产物（${mainSum.formula}）`,
+      title: 'SN2 取代产物',
       coeff: 1,
       notes: `${nuTitle} 背面进攻 ${subTitle} 生成的构型翻转取代产物`,
     },
     {
       graph: bpGraph,
-      title: `离去卤化物副产物（${bpSum.formula}）`,
+      title: '离去卤化物副产物',
       coeff: 1,
       isByproduct: true,
       notes: 'SN2 反应离去的卤素盐/卤化氢',
@@ -1076,11 +1084,10 @@ export function buildAlkeneAdditionProducts(
 
   const finalProd = finalizeAndValidateGraph(alk, 'alkene-add');
   if (!finalProd) return null;
-  const pSum = computeSummary(finalProd);
   return [
     {
       graph: finalProd,
-      title: `烯烃加成产物（${pSum.formula}）`,
+      title: '烯烃加成产物',
       coeff: 1,
       notes: `${alkTitle} 与 ${elecTitle} 发生亲电加成生成的卤代烷`,
     },
@@ -1118,11 +1125,10 @@ export function buildCarbonylReductionProducts(
 
   const prod = finalizeAndValidateGraph(g, 'carb-red');
   if (!prod) return null;
-  const pSum = computeSummary(prod);
   return [
     {
       graph: prod,
-      title: `还原醇产物（${pSum.formula}）`,
+      title: '还原醇产物',
       coeff: 1,
       notes: `${carbTitle} 经氢负离子还原及质子化后处理得到的醇`,
     },
@@ -1171,11 +1177,10 @@ export function buildCarbonylAdditionProducts(
     cnC.formal_charge = 0;
     const prod = mergeAndBond(g, c.id, nuWork, cnC.id, 1, 'cyanohydrin');
     if (!prod) return null;
-    const pSum = computeSummary(prod);
     return [
       {
         graph: prod,
-        title: `氰醇加成产物（${pSum.formula}）`,
+        title: '氰醇加成产物',
         coeff: 1,
         notes: `${carbTitle} 与 ${nuTitle} 生成的 α-羟基腈（氰醇）`,
       },
@@ -1192,15 +1197,14 @@ export function buildCarbonylAdditionProducts(
     const imine = mergeAndBond(g, c.id, nuWork, primN.id, 2, 'imine');
     const h2o = buildStandardSmallGraph('H2O', 'imine-h2o');
     if (!imine || !h2o) return null;
-    const iSum = computeSummary(imine);
     return [
       {
         graph: imine,
-        title: `亚胺缩合产物（${iSum.formula}）`,
+        title: '亚胺缩合产物',
         coeff: 1,
         notes: `${carbTitle} 与伯胺 ${nuTitle} 缩合生成的希夫碱/亚胺`,
       },
-      { graph: h2o, title: '水（H₂O）', coeff: 1, isByproduct: true, notes: '亚胺缩合脱去的水分子' },
+      { graph: h2o, title: '水', coeff: 1, isByproduct: true, notes: '亚胺缩合脱去的水分子' },
     ];
   }
   return null;
@@ -1280,11 +1284,10 @@ export function buildDielsAlderProducts(
     'diels-alder'
   );
   if (!merged) return null;
-  const sum = computeSummary(merged);
   return [
     {
       graph: merged,
-      title: `Diels–Alder [4+2] 环加成产物（${sum.formula}）`,
+      title: 'Diels–Alder [4+2] 环加成产物',
       coeff: 1,
       notes: `${dieneTitle} 与 ${dienophileTitle} 协同 [4+2] 环加成生成的六元环己烯骨架`,
     },
@@ -1351,11 +1354,10 @@ export function buildMichaelAdditionProducts(
   cAlpha.implicit_h = (cAlpha.implicit_h ?? 0) + 1;
   const prod = mergeAndBond(en, cBetaId, nuWork, nuAtom.id, 1, 'michael-14');
   if (!prod) return null;
-  const pSum = computeSummary(prod);
   return [
     {
       graph: prod,
-      title: `Michael 1,4-共轭加成产物（${pSum.formula}）`,
+      title: 'Michael 1,4-共轭加成产物',
       coeff: 1,
       notes: `${nuTitle} 进攻 ${enoneTitle} β-碳生成的 1,4-加合物`,
     },
@@ -1373,11 +1375,12 @@ export function buildInorganicHalideHydrolysisProducts(
       const mcl = buildFullIonPairGraph(`${baseAlkaliSymbol}+`, 'Cl-', `hyd-${baseAlkaliSymbol}cl`);
       const h2o = buildStandardSmallGraph('H2O', 'hyd-h2o-p3');
       if (!m2hpo3 || !mcl || !h2o) return null;
+      const mZh = alkaliSymbolToZh(baseAlkaliSymbol);
       return {
         products: [
-          { graph: m2hpo3, title: `亚磷酸盐（${baseAlkaliSymbol}₂HPO₃）`, coeff: 1, notes: 'PCl₃ 在足量强碱下中和生成的亚磷酸盐' },
-          { graph: mcl, title: `氯化物盐（${baseAlkaliSymbol}Cl）`, coeff: 3, isByproduct: true, notes: '氯离子被强碱中和为盐' },
-          { graph: h2o, title: '水（H₂O）', coeff: 2, isByproduct: true, notes: '中和副产物水' },
+          { graph: m2hpo3, title: `亚磷酸${mZh}`, coeff: 1, notes: 'PCl₃ 在足量强碱下中和生成的亚磷酸盐' },
+          { graph: mcl, title: `氯化${mZh}`, coeff: 3, isByproduct: true, notes: '氯离子被强碱中和为盐' },
+          { graph: h2o, title: '水', coeff: 2, isByproduct: true, notes: '中和副产物水' },
         ],
       };
     }
@@ -1386,8 +1389,8 @@ export function buildInorganicHalideHydrolysisProducts(
     if (!h3po3 || !hcl) return null;
     return {
       products: [
-        { graph: h3po3, title: '亚磷酸（H₃PO₃）', coeff: 1, notes: 'PCl₃ 水解主产物' },
-        { graph: hcl, title: '氯化氢（HCl↑）', coeff: 3, isByproduct: true, notes: '水解释放的 HCl 酸雾' },
+        { graph: h3po3, title: '亚磷酸', coeff: 1, notes: 'PCl₃ 水解主产物' },
+        { graph: hcl, title: '氯化氢', coeff: 3, isByproduct: true, notes: '水解释放的 HCl 酸雾' },
       ],
     };
   }
@@ -1397,11 +1400,12 @@ export function buildInorganicHalideHydrolysisProducts(
       const mcl = buildFullIonPairGraph(`${baseAlkaliSymbol}+`, 'Cl-', `hyd-${baseAlkaliSymbol}cl`);
       const h2o = buildStandardSmallGraph('H2O', 'hyd-h2o');
       if (!m3po4 || !mcl || !h2o) return null;
+      const mZh = alkaliSymbolToZh(baseAlkaliSymbol);
       return {
         products: [
-          { graph: m3po4, title: `磷酸盐（${baseAlkaliSymbol}₃PO₄）`, coeff: 1, notes: 'POCl₃ 在足量强碱下中和生成的磷酸盐' },
-          { graph: mcl, title: `氯化物盐（${baseAlkaliSymbol}Cl）`, coeff: 3, isByproduct: true, notes: '氯离子被强碱中和为盐（不逸出 HCl 酸雾）' },
-          { graph: h2o, title: '水（H₂O）', coeff: 3, isByproduct: true, notes: '中和副产物水' },
+          { graph: m3po4, title: `磷酸${mZh}`, coeff: 1, notes: 'POCl₃ 在足量强碱下中和生成的磷酸盐' },
+          { graph: mcl, title: `氯化${mZh}`, coeff: 3, isByproduct: true, notes: '氯离子被强碱中和为盐（不逸出 HCl 酸雾）' },
+          { graph: h2o, title: '水', coeff: 3, isByproduct: true, notes: '中和副产物水' },
         ],
       };
     }
@@ -1410,8 +1414,8 @@ export function buildInorganicHalideHydrolysisProducts(
     if (!h3po4 || !hcl) return null;
     return {
       products: [
-        { graph: h3po4, title: '磷酸（H₃PO₄）', coeff: 1, notes: 'POCl₃ 水解主产物' },
-        { graph: hcl, title: '氯化氢（HCl↑）', coeff: 3, isByproduct: true, notes: '水解副产物 HCl' },
+        { graph: h3po4, title: '磷酸', coeff: 1, notes: 'POCl₃ 水解主产物' },
+        { graph: hcl, title: '氯化氢', coeff: 3, isByproduct: true, notes: '水解副产物 HCl' },
       ],
     };
   }
@@ -1421,11 +1425,12 @@ export function buildInorganicHalideHydrolysisProducts(
       const mcl = buildFullIonPairGraph(`${baseAlkaliSymbol}+`, 'Cl-', `hyd-${baseAlkaliSymbol}cl-s`);
       const h2o = buildStandardSmallGraph('H2O', 'hyd-h2o-s');
       if (!m2so3 || !mcl || !h2o) return null;
+      const mZh = alkaliSymbolToZh(baseAlkaliSymbol);
       return {
         products: [
-          { graph: m2so3, title: `亚硫酸盐（${baseAlkaliSymbol}₂SO₃）`, coeff: 1, notes: 'SOCl₂ 在足量强碱下中和生成的亚硫酸盐' },
-          { graph: mcl, title: `氯化物盐（${baseAlkaliSymbol}Cl）`, coeff: 2, isByproduct: true, notes: '氯离子被强碱中和为盐' },
-          { graph: h2o, title: '水（H₂O）', coeff: 2, isByproduct: true, notes: '中和副产物水' },
+          { graph: m2so3, title: `亚硫酸${mZh}`, coeff: 1, notes: 'SOCl₂ 在足量强碱下中和生成的亚硫酸盐' },
+          { graph: mcl, title: `氯化${mZh}`, coeff: 2, isByproduct: true, notes: '氯离子被强碱中和为盐' },
+          { graph: h2o, title: '水', coeff: 2, isByproduct: true, notes: '中和副产物水' },
         ],
       };
     }
@@ -1434,8 +1439,8 @@ export function buildInorganicHalideHydrolysisProducts(
     if (!so2 || !hcl) return null;
     return {
       products: [
-        { graph: so2, title: '二氧化硫（SO₂↑）', coeff: 1, notes: 'SOCl₂ 水解释放 SO₂ 气体' },
-        { graph: hcl, title: '氯化氢（HCl↑）', coeff: 2, isByproduct: true, notes: '水解释放 HCl 酸雾' },
+        { graph: so2, title: '二氧化硫', coeff: 1, notes: 'SOCl₂ 水解释放 SO₂ 气体' },
+        { graph: hcl, title: '氯化氢', coeff: 2, isByproduct: true, notes: '水解释放 HCl 酸雾' },
       ],
     };
   }
@@ -1524,18 +1529,17 @@ export function buildHydrideQuenchProducts(
       ohAtom.formal_charge = 0;
       const alSalt = mergeAndBond(hydCopy, center.id, pCopy, ohAtom.id, 1, 'quench-orgal-salt');
       if (alSalt) {
-        const sSum = computeSummary(alSalt);
         const metalLabel = center.atomic_num === 13 ? '有机铝盐/醇盐' : '有机硼盐/酯';
         return [
           {
             graph: alSalt,
-            title: `${proticTitle} 淬灭${metalLabel}（${sSum.formula}）`,
+            title: `${proticTitle}淬灭${metalLabel}`,
             coeff: 1,
             notes: `切断金属–氢键与 ${proticTitle} 质子键生成的 1:1 守恒${metalLabel}（高危剧烈放热淬灭）`,
           },
           {
             graph: h2,
-            title: '氢气（H₂↑）',
+            title: '氢气',
             coeff: 1,
             isByproduct: true,
             notes: '剧烈放热析出易燃氢气（NFPA 易燃 4 / 反应性 3）',
@@ -1551,14 +1555,13 @@ export function buildHydrideQuenchProducts(
     const catFrag = makeRawGraph('q-cat', [makeAtom(1, alkali.atomic_num, 1, 0, 0, 0)], []);
     const salt = combineFragmentsAsSalt([catFrag, pCopy], 'quench-salt');
     if (!salt) return null;
-    const sSum = computeSummary(salt);
     const saltLabel =
       ohAtom.atomic_num === 8
         ? classifyOxyanionSaltName(pCopy, ohAtom.id, proticTitle, alkaliZh)
         : `去质子化${alkaliZh}盐`;
     return [
-      { graph: salt, title: `${saltLabel}（${sSum.formula}）`, coeff: 1, notes: `${proticTitle} 被强氢负离子脱质子生成的盐` },
-      { graph: h2, title: '氢气（H₂↑）', coeff: 1, isByproduct: true, notes: '剧烈放热析出易燃氢气' },
+      { graph: salt, title: saltLabel, coeff: 1, notes: `${proticTitle} 被强氢负离子脱质子生成的盐` },
+      { graph: h2, title: '氢气', coeff: 1, isByproduct: true, notes: '剧烈放热析出易燃氢气' },
     ];
   }
 
@@ -1568,9 +1571,9 @@ export function buildHydrideQuenchProducts(
     const aloh3 = buildStandardSmallGraph('Al(OH)3', 'quench-aloh3');
     if (!lioh || !aloh3) return null;
     return [
-      { graph: lioh, title: '氢氧化锂（LiOH）', coeff: 1, notes: 'LiAlH₄ 水解产物' },
-      { graph: aloh3, title: '氢氧化铝（Al(OH)₃↓）', coeff: 1, notes: 'LiAlH₄ 水解沉淀产物' },
-      { graph: h2, title: '氢气（H₂↑）', coeff: 4, isByproduct: true, notes: '剧烈放热析出 4 equiv 氢气' },
+      { graph: lioh, title: '氢氧化锂', coeff: 1, notes: 'LiAlH₄ 水解产物' },
+      { graph: aloh3, title: '氢氧化铝', coeff: 1, notes: 'LiAlH₄ 水解沉淀产物' },
+      { graph: h2, title: '氢气', coeff: 4, isByproduct: true, notes: '剧烈放热析出 4 equiv 氢气' },
     ];
   }
 
@@ -1581,8 +1584,6 @@ export function buildHydrideQuenchProducts(
     const alCat = makeRawGraph('q-al', [makeAtom(1, 13, 3, 0, 0, 0)], []);
     const alSalt = combineFragmentsAsSalt([alCat, cloneGraph(pCopy), cloneGraph(pCopy), cloneGraph(pCopy)], 'quench-alor3');
     if (liSalt && alSalt) {
-      const liSum = computeSummary(liSalt);
-      const alSum = computeSummary(alSalt);
       const liSaltName =
         ohAtom.atomic_num === 8
           ? classifyOxyanionSaltName(pCopy, ohAtom.id, proticTitle, alkaliZh)
@@ -1592,19 +1593,18 @@ export function buildHydrideQuenchProducts(
           ? classifyOxyanionSaltName(pCopy, ohAtom.id, proticTitle, '铝')
           : '铝盐';
       return [
-        { graph: liSalt, title: `${liSaltName}（${liSum.formula}）`, coeff: 1, notes: 'LiAlH₄ 与质子试剂淬灭生成的锂盐' },
-        { graph: alSalt, title: `${alSaltName}（${alSum.formula}）`, coeff: 1, notes: 'LiAlH₄ 与质子试剂淬灭生成的铝盐' },
-        { graph: h2, title: '氢气（H₂↑）', coeff: 4, isByproduct: true, notes: '剧烈放热析出 4 equiv 氢气' },
+        { graph: liSalt, title: liSaltName, coeff: 1, notes: 'LiAlH₄ 与质子试剂淬灭生成的锂盐' },
+        { graph: alSalt, title: alSaltName, coeff: 1, notes: 'LiAlH₄ 与质子试剂淬灭生成的铝盐' },
+        { graph: h2, title: '氢气', coeff: 4, isByproduct: true, notes: '剧烈放热析出 4 equiv 氢气' },
       ];
     }
   }
   if (hSum.formula) {
     const deprot = finalizeAndValidateGraph(pCopy, 'quench-deprot');
     if (!deprot) return null;
-    const dSum = computeSummary(deprot);
     return [
-      { graph: deprot, title: `${proticTitle} 去质子化产物（${dSum.formula}）`, coeff: 1, notes: '强氢负离子淬灭产物' },
-      { graph: h2, title: '氢气（H₂↑）', coeff: 1, isByproduct: true, notes: '剧烈放热析出氢气' },
+      { graph: deprot, title: `${proticTitle}去质子化产物`, coeff: 1, notes: '强氢负离子淬灭产物' },
+      { graph: h2, title: '氢气', coeff: 1, isByproduct: true, notes: '剧烈放热析出氢气' },
     ];
   }
   return null;
@@ -1649,11 +1649,12 @@ export function buildInorganicRedoxProducts(
     const isobutane = buildStandardSmallGraph('i-C4H10', 'redox-dibal-c4h10');
     const isobutene = buildStandardSmallGraph('i-C4H8', 'redox-dibal-c4h8');
     if (mno2 && malo2 && isobutane && isobutene) {
+      const oxZh = alkaliSymbolToZh(oxMSym);
       return [
-        { graph: mno2, title: '二氧化锰（MnO₂↓）', coeff: 2, notes: '无水非质子介质下 Mn(VII) 于固-液界面还原为 MnO₂ 棕黑色沉淀' },
-        { graph: malo2, title: `偏铝酸盐（${oxMSym}AlO₂）`, coeff: 2, isByproduct: true, notes: 'DIBAL-H 氧化水解/烷氧铝与钾离子缩合氧化物' },
-        { graph: isobutane, title: '异丁烷（i-C₄H₁₀↑）', coeff: 3, isByproduct: true, notes: 'Al–H 与部分异丁基质子化断裂生成异丁烷' },
-        { graph: isobutene, title: '异丁烯（i-C₄H₈↑）', coeff: 1, isByproduct: true, notes: 'β-氢消除伴生异丁烯' },
+        { graph: mno2, title: '二氧化锰', coeff: 2, notes: '无水非质子介质下 Mn(VII) 于固-液界面还原为 MnO₂ 棕黑色沉淀' },
+        { graph: malo2, title: `偏铝酸${oxZh}`, coeff: 2, isByproduct: true, notes: 'DIBAL-H 氧化水解/烷氧铝与钾离子缩合氧化物' },
+        { graph: isobutane, title: '异丁烷', coeff: 3, isByproduct: true, notes: 'Al–H 与部分异丁基质子化断裂生成异丁烷' },
+        { graph: isobutene, title: '异丁烯', coeff: 1, isByproduct: true, notes: 'β-氢消除伴生异丁烯' },
       ];
     }
   }
@@ -1665,11 +1666,12 @@ export function buildInorganicRedoxProducts(
     const m2o = buildFullIonPairGraph(`${oxMSym}+`, 'O^2-', `redox-lah-${oxMSym}2o`);
     const h2 = buildStandardSmallGraph('H2', 'redox-lah-h2');
     if (mno2 && lialo2 && m2o && h2) {
+      const oxZh = alkaliSymbolToZh(oxMSym);
       return [
-        { graph: mno2, title: '二氧化锰（MnO₂↓）', coeff: 4, notes: '无水介质 Mn(VII) 3e⁻ 还原产物' },
-        { graph: lialo2, title: '偏铝酸锂（LiAlO₂）', coeff: 3, isByproduct: true, notes: 'Al(III) 氧化生成的混合氧化物盐' },
-        { graph: m2o, title: `氧化钾/钠（${oxMSym}₂O）`, coeff: 2, isByproduct: true, notes: '无水碱金属氧化物副产物' },
-        { graph: h2, title: '氢气（H₂↑）', coeff: 6, isByproduct: true, notes: '氢负离子氧化剧烈析氢' },
+        { graph: mno2, title: '二氧化锰', coeff: 4, notes: '无水介质 Mn(VII) 3e⁻ 还原产物' },
+        { graph: lialo2, title: '偏铝酸锂', coeff: 3, isByproduct: true, notes: 'Al(III) 氧化生成的混合氧化物盐' },
+        { graph: m2o, title: `氧化${oxZh}`, coeff: 2, isByproduct: true, notes: '无水碱金属氧化物副产物' },
+        { graph: h2, title: '氢气', coeff: 6, isByproduct: true, notes: '氢负离子氧化剧烈析氢' },
       ];
     }
   }
@@ -1681,9 +1683,9 @@ export function buildInorganicRedoxProducts(
     const h2 = buildStandardSmallGraph('H2', 'redox-cro3-h2');
     if (cr2o3 && lialo2 && h2) {
       return [
-        { graph: cr2o3, title: '三氧化二铬（Cr₂O₃↓）', coeff: 2, notes: 'Cr(VI) 被 LiAlH₄ 还原为绿色 Cr₂O₃' },
-        { graph: lialo2, title: '偏铝酸锂（LiAlO₂）', coeff: 3, isByproduct: true, notes: '铝锂氧化产物' },
-        { graph: h2, title: '氢气（H₂↑）', coeff: 6, isByproduct: true, notes: '氢负离子氧化剧烈析氢' },
+        { graph: cr2o3, title: '三氧化二铬', coeff: 2, notes: 'Cr(VI) 被 LiAlH₄ 还原为绿色 Cr₂O₃' },
+        { graph: lialo2, title: '偏铝酸锂', coeff: 3, isByproduct: true, notes: '铝锂氧化产物' },
+        { graph: h2, title: '氢气', coeff: 6, isByproduct: true, notes: '氢负离子氧化剧烈析氢' },
       ];
     }
   }
@@ -1694,10 +1696,12 @@ export function buildInorganicRedoxProducts(
     const m2so4 = buildFullIonPairGraph(`${mSym}+`, 'SO4^2-', `redox-so3-${mSym}2so4`);
     const ox2o = buildFullIonPairGraph(`${oxMSym}+`, 'O^2-', `redox-so3-${oxMSym}2o`);
     if (mno2 && m2so4 && ox2o) {
+      const mZh = alkaliSymbolToZh(mSym);
+      const oxZh = alkaliSymbolToZh(oxMSym);
       return [
-        { graph: mno2, title: '二氧化锰（MnO₂↓）', coeff: 2, notes: 'Mn(VII) 还原生成棕黑色 MnO₂ 沉淀' },
-        { graph: m2so4, title: `硫酸盐（${mSym}₂SO₄）`, coeff: 3, isByproduct: true, notes: '亚硫酸盐被氧化至 +6 价硫酸盐' },
-        { graph: ox2o, title: `碱金属氧化物（${oxMSym}₂O）`, coeff: 1, isByproduct: true, notes: '氧与电荷守恒伴生产物' },
+        { graph: mno2, title: '二氧化锰', coeff: 2, notes: 'Mn(VII) 还原生成棕黑色 MnO₂ 沉淀' },
+        { graph: m2so4, title: `硫酸${mZh}`, coeff: 3, isByproduct: true, notes: '亚硫酸盐被氧化至 +6 价硫酸盐' },
+        { graph: ox2o, title: `氧化${oxZh}`, coeff: 1, isByproduct: true, notes: '氧与电荷守恒伴生产物' },
       ];
     }
   }
@@ -1707,9 +1711,10 @@ export function buildInorganicRedoxProducts(
     const br2 = buildStandardSmallGraph('Br2', 'redox-br2');
     const mCl = buildFullIonPairGraph(`${mSym}+`, 'Cl-', `redox-${mSym}cl`);
     if (!br2 || !mCl) return null;
+    const mZh = alkaliSymbolToZh(mSym);
     return [
-      { graph: br2, title: '单质溴（Br₂）', coeff: 1, notes: '氯气氧化溴离子析出液溴' },
-      { graph: mCl, title: `氯化物盐（${mSym}Cl）`, coeff: 2, isByproduct: true, notes: '还原生成的氯化物盐' },
+      { graph: br2, title: '单质溴', coeff: 1, notes: '氯气氧化溴离子析出液溴' },
+      { graph: mCl, title: `氯化${mZh}`, coeff: 2, isByproduct: true, notes: '还原生成的氯化物盐' },
     ];
   }
 
@@ -1719,9 +1724,10 @@ export function buildInorganicRedoxProducts(
     const halAn = oxF === 'Cl2' ? 'Cl-' : 'Br-';
     const mHal = buildFullIonPairGraph(`${mSym}+`, halAn, `redox-${mSym}${halAn}`);
     if (!i2 || !mHal) return null;
+    const mZh = alkaliSymbolToZh(mSym);
     return [
-      { graph: i2, title: '单质碘（I₂）', coeff: 1, notes: '卤素氧化碘离子析出单质碘' },
-      { graph: mHal, title: `卤化盐（${mSym}${oxF === 'Cl2' ? 'Cl' : 'Br'}）`, coeff: 2, isByproduct: true, notes: '还原生成的卤化盐' },
+      { graph: i2, title: '单质碘', coeff: 1, notes: '卤素氧化碘离子析出单质碘' },
+      { graph: mHal, title: `${oxF === 'Cl2' ? '氯化' : '溴化'}${mZh}`, coeff: 2, isByproduct: true, notes: '还原生成的卤化盐' },
     ];
   }
 
@@ -1731,9 +1737,10 @@ export function buildInorganicRedoxProducts(
     const halAn = oxF === 'I2' ? 'I-' : 'Br-';
     const mHal = buildFullIonPairGraph(`${mSym}+`, halAn, `redox-${mSym}${halAn}`);
     if (!m2s4o6 || !mHal) return null;
+    const mZh = alkaliSymbolToZh(mSym);
     return [
-      { graph: m2s4o6, title: `连四硫酸盐（${mSym}₂S₄O₆）`, coeff: 1, notes: '硫代硫酸盐氧化耦联产物' },
-      { graph: mHal, title: `卤化盐（${mSym}${oxF === 'I2' ? 'I' : 'Br'}）`, coeff: 2, isByproduct: true, notes: '卤素还原副产物' },
+      { graph: m2s4o6, title: `连四硫酸${mZh}`, coeff: 1, notes: '硫代硫酸盐氧化耦联产物' },
+      { graph: mHal, title: `${oxF === 'I2' ? '碘化' : '溴化'}${mZh}`, coeff: 2, isByproduct: true, notes: '卤素还原副产物' },
     ];
   }
 
@@ -1743,19 +1750,21 @@ export function buildInorganicRedoxProducts(
     const mno2 = buildStandardSmallGraph('MnO2', 'redox-kmno4-mno2');
     const koh = buildFullIonPairGraph(`${mSym}+`, 'OH-', `redox-kmno4-${mSym}oh`);
     if (!i2 || !mno2 || !koh) return null;
+    const mZh = alkaliSymbolToZh(mSym);
     return [
-      { graph: i2, title: '单质碘（I₂）', coeff: 3, notes: '高锰酸钾氧化碘离子生成单质碘' },
-      { graph: mno2, title: '二氧化锰（MnO₂↓）', coeff: 2, isByproduct: true, notes: '中性/弱碱介质高锰酸钾还原产物' },
-      { graph: koh, title: `氢氧化物（${mSym}OH）`, coeff: 8, isByproduct: true, notes: '水相中和/碱化副产物' },
+      { graph: i2, title: '单质碘', coeff: 3, notes: '高锰酸钾氧化碘离子生成单质碘' },
+      { graph: mno2, title: '二氧化锰', coeff: 2, isByproduct: true, notes: '中性/弱碱介质高锰酸钾还原产物' },
+      { graph: koh, title: `氢氧化${mZh}`, coeff: 8, isByproduct: true, notes: '水相中和/碱化副产物' },
     ];
   }
   if (oxF === 'KMnO4' && (redF === 'Na2O3S2' || redF === 'K2O3S2')) {
     const m2so4 = buildFullIonPairGraph(`${mSym}+`, 'SO4^2-', `redox-kmno4-${mSym}2so4`);
     const mno2 = buildStandardSmallGraph('MnO2', 'redox-kmno4-mno2-2');
     if (!m2so4 || !mno2) return null;
+    const mZh = alkaliSymbolToZh(mSym);
     return [
-      { graph: m2so4, title: `硫酸盐（${mSym}₂SO₄）`, coeff: 1, notes: '高锰酸钾强氧化硫代硫酸盐至硫酸盐' },
-      { graph: mno2, title: '二氧化锰（MnO₂↓）', coeff: 2, isByproduct: true, notes: '高锰酸钾还原产物' },
+      { graph: m2so4, title: `硫酸${mZh}`, coeff: 1, notes: '高锰酸钾强氧化硫代硫酸盐至硫酸盐' },
+      { graph: mno2, title: '二氧化锰', coeff: 2, isByproduct: true, notes: '高锰酸钾还原产物' },
     ];
   }
 
@@ -1772,11 +1781,12 @@ export function buildInorganicRedoxProducts(
       const mnso4 = buildFullIonPairGraph('Mn2+', 'SO4^2-', 'redox-h2o2-mnso4');
       const m2so4 = buildFullIonPairGraph(`${oxMSym}+`, 'SO4^2-', `redox-h2o2-${oxMSym}2so4`);
       if (mnso4 && m2so4) {
+        const oxZh = alkaliSymbolToZh(oxMSym);
         return [
-          { graph: mnso4, title: '硫酸锰（MnSO₄）', coeff: 2, notes: '强酸性条件下 MnO₄⁻ 完全还原褪色为 Mn²⁺' },
-          { graph: o2, title: '氧气（O₂↑）', coeff: 5, isByproduct: true, notes: 'H₂O₂ 被定量氧化析出氧气' },
-          { graph: m2so4, title: `硫酸盐（${oxMSym}₂SO₄）`, coeff: 1, isByproduct: true, notes: '旁观阳离子与硫酸根盐' },
-          { graph: h2o, title: '水（H₂O）', coeff: 8, isByproduct: true, notes: '酸性氧化还原生成水' },
+          { graph: mnso4, title: '硫酸锰', coeff: 2, notes: '强酸性条件下 MnO₄⁻ 完全还原褪色为 Mn²⁺' },
+          { graph: o2, title: '氧气', coeff: 5, isByproduct: true, notes: 'H₂O₂ 被定量氧化析出氧气' },
+          { graph: m2so4, title: `硫酸${oxZh}`, coeff: 1, isByproduct: true, notes: '旁观阳离子与硫酸根盐' },
+          { graph: h2o, title: '水', coeff: 8, isByproduct: true, notes: '酸性氧化还原生成水' },
         ];
       }
     }
@@ -1787,10 +1797,10 @@ export function buildInorganicRedoxProducts(
         : buildStandardSmallGraph('OH-', 'redox-h2o2-oh');
     if (mno2 && o2 && h2o && baseProd) {
       return [
-        { graph: o2, title: '氧气（O₂↑）', coeff: 3, notes: 'H₂O₂ 被高锰酸根氧化剧烈放出氧气' },
-        { graph: mno2, title: '二氧化锰（MnO₂↓）', coeff: 2, isByproduct: true, notes: 'Mn(VII) 还原产物（强酸足量时可进一步还原为 Mn²⁺）' },
-        { graph: baseProd, title: oxF === 'KMnO4' ? '氢氧化钾（KOH）' : '氢氧根（OH⁻）', coeff: 2, isByproduct: true, notes: '水相电荷守恒平衡产物' },
-        { graph: h2o, title: '水（H₂O）', coeff: 2, isByproduct: true, notes: '氧化还原伴生水分子' },
+        { graph: o2, title: '氧气', coeff: 3, notes: 'H₂O₂ 被高锰酸根氧化剧烈放出氧气' },
+        { graph: mno2, title: '二氧化锰', coeff: 2, isByproduct: true, notes: 'Mn(VII) 还原产物（强酸足量时可进一步还原为 Mn²⁺）' },
+        { graph: baseProd, title: oxF === 'KMnO4' ? '氢氧化钾' : '氢氧根', coeff: 2, isByproduct: true, notes: '水相电荷守恒平衡产物' },
+        { graph: h2o, title: '水', coeff: 2, isByproduct: true, notes: '氧化还原伴生水分子' },
       ];
     }
   }
@@ -1871,18 +1881,16 @@ export function buildAlkeneEpoxidationProducts(
   const epoxide = finalizeAndValidateGraph(alk, 'epoxide');
   if (!epoxide) return null;
 
-  const epSum = computeSummary(epoxide);
-  const acSum = computeSummary(acidByproduct);
   return [
     {
       graph: epoxide,
-      title: `环氧化合物（${epSum.formula}）`,
+      title: '环氧化合物',
       coeff: 1,
       notes: `${alkeneTitle} 经 ${peroxyacidTitle} 协同蝶形过渡态环氧化生成`,
     },
     {
       graph: acidByproduct,
-      title: `羧酸副产物（${acSum.formula}）`,
+      title: '羧酸副产物',
       coeff: 1,
       isByproduct: true,
       notes: `${peroxyacidTitle} 转移活性氧后还原生成的羧酸`,
@@ -1949,11 +1957,10 @@ export function buildGrignardAdditionProducts(
   const adduct = mergeAndBond(step1, newOId, mgFrag, mgId, 1, 'grig-adduct');
   if (!adduct) return null;
 
-  const sum = computeSummary(adduct);
   return [
     {
       graph: adduct,
-      title: `格氏 1,2-加成醇镁盐中间体（${sum.formula}）`,
+      title: '格氏 1,2-加成醇镁盐中间体',
       coeff: 1,
       notes: `${grignardTitle} 对 ${carbTitle} 羰基碳 1,2-亲核加成生成的醇镁盐（酸水淬灭得相应醇）`,
     },
@@ -2012,12 +2019,11 @@ export function buildComplexHydrideReductionProducts(
     : mergedAnion;
   if (!finalGraph) return null;
 
-  const sum = computeSummary(finalGraph);
   const metalLabel = centerAtom.atomic_num === 13 ? '烷氧铝氢盐' : '烷氧硼氢盐';
   return [
     {
       graph: finalGraph,
-      title: `氢负离子 1,2-还原${metalLabel}中间体（${sum.formula}）`,
+      title: `氢负离子 1,2-还原${metalLabel}中间体`,
       coeff: 1,
       notes: `${hydrideTitle} 向 ${carbTitle} 羰基碳转移 H⁻ 生成的守恒${metalLabel}（水相淬灭即得对应醇）`,
     },
@@ -2159,11 +2165,10 @@ export function buildAromaticSulfonationProducts(
   const waterGraph = buildStandardSmallGraph('H2O', 'sear-h2o');
   if (!waterGraph) return null;
 
-  const prodSum = computeSummary(sulfonicGraph);
   const isToluene = computeSummary(areneGraph).formula === 'C7H8';
   const mainTitle = isToluene
-    ? (target.posLabel === '对位' ? '对甲苯磺酸（p-TsOH）' : '邻甲苯磺酸（o-TsOH）')
-    : `${areneTitle} ${target.posLabel}磺化产物（${prodSum.formula}）`;
+    ? (target.posLabel === '对位' ? '对甲苯磺酸' : '邻甲苯磺酸')
+    : `${areneTitle}${target.posLabel}磺化产物`;
 
   return [
     {
@@ -2174,7 +2179,7 @@ export function buildAromaticSulfonationProducts(
     },
     {
       graph: waterGraph,
-      title: '水（H₂O）',
+      title: '水',
       coeff: 1,
       isByproduct: true,
       notes: '磺化缩合脱出的副产物水（在浓硫酸介质中被质子化为 H₃O⁺）',

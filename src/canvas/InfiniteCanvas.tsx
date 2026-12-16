@@ -29,6 +29,11 @@ import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
 import { openChemFile, isReactionModelReady } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
+import {
+  formatFormulaSubscript,
+  resolvePhysicalState,
+  stripFormulaSuffixFromTitle,
+} from '../kernel/physicalStateEngine';
 import { generateSystematicNameOffline } from '../kernel/iupacEngine';
 import type { SandboxSolvent } from '../kernel/universalReactionSandbox';
 import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
@@ -1340,7 +1345,7 @@ export const InfiniteCanvas: React.FC = () => {
                     <span
                       onPointerDown={(e) => e.stopPropagation()}
                       title={[
-                        node.title,
+                        stripFormulaSuffixFromTitle(node.title),
                         node.common_name ? `俗称：${node.common_name}` : '',
                         node.iupac_en ?? '',
                         node.inchikey ? `InChIKey: ${node.inchikey}` : '',
@@ -1349,7 +1354,10 @@ export const InfiniteCanvas: React.FC = () => {
                         .join('\n')}
                       className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate select-text cursor-text"
                     >
-                      {isIntermediate || isTs ? `[ ${node.title} ]${isTs ? '‡' : ''}` : node.title}
+                      {(() => {
+                        const cleanNodeTitle = stripFormulaSuffixFromTitle(node.title);
+                        return isIntermediate || isTs ? `[ ${cleanNodeTitle} ]${isTs ? '‡' : ''}` : cleanNodeTitle;
+                      })()}
                     </span>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
@@ -1541,11 +1549,40 @@ export const InfiniteCanvas: React.FC = () => {
                   );
                 })()}
 
-                {/* 底部理化摘要 */}
-                <div onPointerDown={(e) => e.stopPropagation()} className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text cursor-text">
-                  <span className="text-sky-300">{summary.formula || '空'}</span>
-                  <span>MW {summary.mol_weight.toFixed(2)}</span>
-                </div>
+                {/* 底部理化摘要 + 实时温度/溶剂相态 */}
+                {(() => {
+                  const physState =
+                    node.graph.atoms.length > 0
+                      ? resolvePhysicalState(node.graph, sandboxConditions.tempK, sandboxConditions.solvent, node.title)
+                      : null;
+                  const phaseCls =
+                    physState?.state === 'g'
+                      ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
+                      : physState?.state === 'aq'
+                        ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                        : physState?.state === 'l'
+                          ? 'bg-violet-500/15 border-violet-500/35 text-violet-300'
+                          : 'bg-amber-500/15 border-amber-500/35 text-amber-300';
+                  return (
+                    <div
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text cursor-text"
+                    >
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span className="text-sky-300 truncate">{formatFormulaSubscript(summary.formula) || '空'}</span>
+                        {physState && (
+                          <span
+                            title={`${physState.labelZh} · ${physState.sourceLabel}（${physState.reason}）`}
+                            className={`px-1 py-0 rounded border font-sans text-[calc(0.5625rem*var(--cb-text-scale))] font-medium shrink-0 ${phaseCls}`}
+                          >
+                            {physState.badge} {physState.sourceLabel}
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0">MW {summary.mol_weight.toFixed(2)}</span>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           );
@@ -2008,9 +2045,16 @@ export const InfiniteCanvas: React.FC = () => {
                 {lastSandboxReport.stage1Products.map((prod, idx) => {
                   const writtenExists =
                     Boolean(prod.writtenNodeId) && doc.nodes.some((n) => n.id === prod.writtenNodeId);
+                  const condTempK = lastSandboxReport.conditionsUsed?.tempK ?? sandboxConditions.tempK;
+                  const condSolvent = lastSandboxReport.conditionsUsed?.solvent ?? sandboxConditions.solvent;
+                  const prodPhase =
+                    prod.graph?.atoms?.length > 0
+                      ? resolvePhysicalState(prod.graph, condTempK, condSolvent, prod.title)
+                      : null;
+                  const cleanProdTitle = stripFormulaSuffixFromTitle(prod.title);
                   return (
                     <div
-                      key={`${prod.title}-${idx}`}
+                      key={`${cleanProdTitle}-${idx}`}
                       className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
                     >
                       <div className="min-w-0 flex-1">
@@ -2028,10 +2072,18 @@ export const InfiniteCanvas: React.FC = () => {
                           }`}
                           title={prod.notes}
                         >
-                          {prod.title}
+                          {cleanProdTitle}
                         </button>
-                        <div className="text-slate-400 font-mono flex items-center gap-1.5">
-                          <span>{prod.formula}</span>
+                        <div className="text-slate-400 font-mono flex flex-wrap items-center gap-1.5">
+                          <span>{formatFormulaSubscript(prod.formula)}</span>
+                          {prodPhase && (
+                            <span
+                              title={`${prodPhase.labelZh} · ${prodPhase.sourceLabel}（${prodPhase.reason}）`}
+                              className="px-1 py-0 rounded border border-slate-700 bg-slate-800/80 font-sans text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-300"
+                            >
+                              {prodPhase.badge} {prodPhase.sourceLabel}
+                            </span>
+                          )}
                           {writtenExists && (
                             <span className="px-1 py-0.2 rounded bg-emerald-500/15 text-emerald-300">
                               已写入

@@ -1,0 +1,461 @@
+/**
+ * 物质实时相态（s / l / g / aq）与规范标题/下标分子式引擎：
+ * 1. 统一清洗标题中冗余括号分子式与硬编码 ↑/↓ 相态箭头（保留中文修饰如“（水合物）”）；
+ * 2. 结合当前沙盒温度 T（K）与反应介质溶剂，按「L1 实测物性 → L2 结构估算」两级流水线
+ *    实时计算每个分子的物理形态 (s) / (l) / (g) / (aq)，并显式区分「实测值」与「估算值」。
+ */
+
+import { computeSummary } from './localKernel';
+import { getAllSubstances, type SubstanceEntry } from './substanceEncyclopedia';
+import type { ChemGraph } from './types';
+import type { SandboxSolvent } from './universalReactionSandbox';
+
+export type PhysicalStateCode = 's' | 'l' | 'g' | 'aq';
+export type PhysicalStateSource = 'measured' | 'estimated';
+
+export interface PhysicalStateResult {
+  state: PhysicalStateCode;
+  badge: '(s)' | '(l)' | '(g)' | '(aq)';
+  labelZh: '固态' | '液态' | '气态' | '水溶液';
+  source: PhysicalStateSource;
+  sourceLabel: '实测值' | '估算值';
+  mpC: number | null;
+  bpC: number | null;
+  tempC: number;
+  reason: string;
+}
+
+const SUBSCRIPT_MAP: Record<string, string> = {
+  '0': '₀',
+  '1': '₁',
+  '2': '₂',
+  '3': '₃',
+  '4': '₄',
+  '5': '₅',
+  '6': '₆',
+  '7': '₇',
+  '8': '₈',
+  '9': '₉',
+};
+
+const SUBSCRIPT_TO_ASCII: Record<string, string> = Object.fromEntries(
+  Object.entries(SUBSCRIPT_MAP).map(([k, v]) => [v, k])
+);
+
+/** 将分子式里的化学计量数字转成规范 Unicode 下标（保留 ^ 后的电荷上标与普通前缀） */
+export function formatFormulaSubscript(formula: string): string {
+  const s = formula.trim();
+  if (!s) return '';
+  let out = '';
+  let afterCaret = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '^') {
+      afterCaret = true;
+      continue;
+    }
+    if (afterCaret) {
+      out += ch;
+      if (ch === '+' || ch === '-' || ch === ' ') afterCaret = false;
+      continue;
+    }
+    if (ch >= '0' && ch <= '9') {
+      out += SUBSCRIPT_MAP[ch] ?? ch;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+/** 规范化任意分子式字符串到与 computeSummary 完全一致的 Hill 检索键（如 H2SO4 -> H2O4S，KOH -> HKO） */
+export function canonicalFormulaKey(raw: string): string {
+  if (!raw) return '';
+  let normalized = '';
+  for (const ch of raw) {
+    normalized += SUBSCRIPT_TO_ASCII[ch] ?? ch;
+  }
+  normalized = normalized.replace(/[↑↓\s·]/g, '').replace(/\^[0-9]*[+-]/g, '').replace(/[+-]$/g, '');
+  if (!normalized || normalized.includes('(') || normalized.includes('[')) {
+    // 含括号（如 Al(OH)3）交由正则简化展开处理
+    normalized = normalized.replace(/\(([A-Za-z0-9]+)\)(\d+)/g, (_, inner: string, multStr: string) => {
+      const mult = parseInt(multStr, 10) || 1;
+      return inner.repeat(mult);
+    });
+  }
+  const counts = new Map<string, number>();
+  const re = /([A-Z][a-z]?)(\d*)/g;
+  let m: RegExpExecArray | null;
+  let consumed = 0;
+  while ((m = re.exec(normalized)) !== null) {
+    if (m.index !== consumed) return raw.trim();
+    consumed = re.lastIndex;
+    const sym = m[1];
+    const cnt = m[2] ? parseInt(m[2], 10) : 1;
+    if (!Number.isFinite(cnt) || cnt <= 0) return raw.trim();
+    counts.set(sym, (counts.get(sym) ?? 0) + cnt);
+  }
+  if (counts.size === 0 || consumed !== normalized.length) return raw.trim();
+  const pushSym = (sym: string, cnt: number) => (cnt > 1 ? `${sym}${cnt}` : sym);
+  const parts: string[] = [];
+  if (counts.has('C')) {
+    parts.push(pushSym('C', counts.get('C')!));
+    if (counts.has('H')) parts.push(pushSym('H', counts.get('H')!));
+    [...counts.keys()]
+      .filter((k) => k !== 'C' && k !== 'H')
+      .sort()
+      .forEach((k) => parts.push(pushSym(k, counts.get(k)!)));
+  } else {
+    [...counts.keys()].sort().forEach((k) => parts.push(pushSym(k, counts.get(k)!)));
+  }
+  return parts.join('');
+}
+
+/**
+ * 清洗节点标题末尾的冗余括号分子式与硬编码相态箭头（如 “水（H₂O）” -> “水”、“二氧化锰（MnO₂↓）” -> “二氧化锰”），
+ * 同时保留有区分意义的中文状态标注（如 “（水合物）”、“（无水）”、“（亚稳态）”）。
+ */
+export function stripFormulaSuffixFromTitle(title: string): string {
+  const s = (title ?? '').trim();
+  if (!s) return '';
+  // 匹配结尾的中/英文括号，且括号内不含汉字（即纯分子式/缩写/离子式/↑↓箭头）
+  const m = /^(.*?)\s*[（(]([A-Za-z0-9₀₁₂₃₄₅₆₇₈₉()·+\-^↑↓\s,′']+)[）)]$/.exec(s);
+  if (!m) return s;
+  const base = m[1].trim();
+  const inner = m[2].trim();
+  if (!base) return s;
+  // 若括号内含数字/下标/↑↓/常见公式特征（如 H2O, p-TsOH, DIBAL-H, C7H4ClLiO3, NaCl, OH-），剥离避免与底部分子式和动态相态冲突
+  const looksLikeFormulaOrAbbrev =
+    /[0-9₀₁₂₃₄₅₆₇₈₉↑↓^+\-]/.test(inner) ||
+    /^[A-Z][a-z]?(?:[A-Z][a-z]?|[0-9])*$/.test(inner) ||
+    /^i-[A-Z]/.test(inner);
+  return looksLikeFormulaOrAbbrev ? base : s;
+}
+
+interface CuratedMeasuredSpec {
+  mpC: number;
+  bpC: number;
+  waterSoluble: boolean;
+  /** 易挥发气体溶质在水相高于此温度时不再视作稳定水溶液而以气泡逸出 */
+  gasEscapeC?: number;
+  /** 可匹配多异构体时优先检查的标题关键词 */
+  titleMatch?: RegExp;
+  label?: string;
+}
+
+const CURATED_MEASURED_PHYS: Record<string, CuratedMeasuredSpec[]> = {
+  // 常见无机小分子、气体与单质
+  H2: [{ mpC: -259.2, bpC: -252.9, waterSoluble: false, label: 'H₂' }],
+  O2: [{ mpC: -218.8, bpC: -183.0, waterSoluble: false, label: 'O₂' }],
+  N2: [{ mpC: -210.0, bpC: -195.8, waterSoluble: false, label: 'N₂' }],
+  CO2: [{ mpC: -78.5, bpC: -78.5, waterSoluble: false, label: 'CO₂' }],
+  CO: [{ mpC: -205.0, bpC: -191.5, waterSoluble: false, label: 'CO' }],
+  O2S: [{ mpC: -72.0, bpC: -10.0, waterSoluble: true, gasEscapeC: 60, label: 'SO₂' }],
+  H3N: [{ mpC: -77.7, bpC: -33.3, waterSoluble: true, gasEscapeC: 60, label: 'NH₃' }],
+  ClH: [{ mpC: -114.2, bpC: -85.1, waterSoluble: true, gasEscapeC: 60, label: 'HCl' }],
+  BrH: [{ mpC: -86.9, bpC: -66.4, waterSoluble: true, gasEscapeC: 60, label: 'HBr' }],
+  HI: [{ mpC: -50.8, bpC: -35.4, waterSoluble: true, gasEscapeC: 60, label: 'HI' }],
+  Cl2: [{ mpC: -101.5, bpC: -34.0, waterSoluble: false, label: 'Cl₂' }],
+  Br2: [{ mpC: -7.2, bpC: 58.8, waterSoluble: false, label: 'Br₂' }],
+  I2: [{ mpC: 113.7, bpC: 184.3, waterSoluble: false, label: 'I₂' }],
+  // 常见烃类（含 C4 异构体区分）
+  CH4: [{ mpC: -182.5, bpC: -161.5, waterSoluble: false, label: 'CH₄' }],
+  C2H4: [{ mpC: -169.2, bpC: -103.7, waterSoluble: false, label: 'C₂H₄' }],
+  C2H6: [{ mpC: -182.8, bpC: -88.6, waterSoluble: false, label: 'C₂H₆' }],
+  C3H6: [
+    { mpC: -127.6, bpC: -32.8, waterSoluble: false, titleMatch: /环丙烷/, label: '环丙烷' },
+    { mpC: -185.2, bpC: -47.6, waterSoluble: false, label: '丙烯' },
+  ],
+  C3H8: [{ mpC: -187.7, bpC: -42.1, waterSoluble: false, label: 'C₃H₈' }],
+  C4H10: [
+    { mpC: -159.6, bpC: -11.7, waterSoluble: false, titleMatch: /异丁烷|2-甲基丙烷/, label: '异丁烷' },
+    { mpC: -138.3, bpC: -0.5, waterSoluble: false, label: '正丁烷' },
+  ],
+  C4H8: [
+    { mpC: -140.3, bpC: -6.9, waterSoluble: false, titleMatch: /异丁烯|2-甲基丙烯/, label: '异丁烯' },
+    { mpC: -185.3, bpC: -6.3, waterSoluble: false, label: '丁烯' },
+  ],
+  // 水、无机酸、卤化物与常见溶剂/反应底物
+  H2O: [{ mpC: 0.0, bpC: 100.0, waterSoluble: false, label: 'H₂O' }],
+  H2O2: [{ mpC: -0.4, bpC: 150.2, waterSoluble: true, label: 'H₂O₂' }],
+  H2O4S: [{ mpC: 10.3, bpC: 337.0, waterSoluble: true, label: 'H₂SO₄' }],
+  HNO3: [{ mpC: -42.0, bpC: 83.0, waterSoluble: true, label: 'HNO₃' }],
+  H3O4P: [{ mpC: 42.4, bpC: 158.0, waterSoluble: true, label: 'H₃PO₄' }],
+  H3O3P: [{ mpC: 73.6, bpC: 200.0, waterSoluble: true, label: 'H₃PO₃' }],
+  Cl3P: [{ mpC: -93.6, bpC: 76.1, waterSoluble: false, label: 'PCl₃' }],
+  Cl3OP: [{ mpC: 1.2, bpC: 105.8, waterSoluble: false, label: 'POCl₃' }],
+  Cl2OS: [{ mpC: -104.5, bpC: 74.6, waterSoluble: false, label: 'SOCl₂' }],
+  C8H19Al: [{ mpC: -80.0, bpC: 140.0, waterSoluble: false, label: 'DIBAL-H' }],
+  C7H8: [{ mpC: -95.0, bpC: 110.6, waterSoluble: false, label: '甲苯' }],
+  C6H6: [{ mpC: 5.5, bpC: 80.1, waterSoluble: false, label: '苯' }],
+  C6H10: [{ mpC: -103.5, bpC: 83.0, waterSoluble: false, label: '环己烯' }],
+  C3H6O: [{ mpC: -94.7, bpC: 56.1, waterSoluble: true, label: '丙酮' }],
+  C3H8O: [{ mpC: -89.5, bpC: 82.6, waterSoluble: true, label: '异丙醇' }],
+  C2H6O: [{ mpC: -114.1, bpC: 78.4, waterSoluble: true, label: '乙醇' }],
+  CH4O: [{ mpC: -97.6, bpC: 64.7, waterSoluble: true, label: '甲醇' }],
+  C2H4O2: [{ mpC: 16.6, bpC: 117.9, waterSoluble: true, label: '乙酸' }],
+  C3H8O3: [{ mpC: 17.8, bpC: 290.0, waterSoluble: true, label: '丙三醇' }],
+  C6H6O: [{ mpC: 40.5, bpC: 181.7, waterSoluble: false, label: '苯酚' }],
+  C4H2O3: [{ mpC: 52.8, bpC: 202.0, waterSoluble: false, label: '马来酸酐' }],
+  C7H8O3S: [{ mpC: 106.0, bpC: 140.0, waterSoluble: true, label: '对甲苯磺酸' }],
+  C7H5ClO3: [{ mpC: 92.0, bpC: 220.0, waterSoluble: false, label: 'm-CPBA' }],
+  // 金属碱、氧化物与无机盐
+  HNaO: [{ mpC: 323.0, bpC: 1388.0, waterSoluble: true, label: 'NaOH' }],
+  HKO: [{ mpC: 360.0, bpC: 1327.0, waterSoluble: true, label: 'KOH' }],
+  HLiO: [{ mpC: 462.0, bpC: 924.0, waterSoluble: true, label: 'LiOH' }],
+  AlH3O3: [{ mpC: 300.0, bpC: 1000.0, waterSoluble: false, label: 'Al(OH)₃' }],
+  MnO2: [{ mpC: 535.0, bpC: 1200.0, waterSoluble: false, label: 'MnO₂' }],
+  Cr2O3: [{ mpC: 2435.0, bpC: 4000.0, waterSoluble: false, label: 'Cr₂O₃' }],
+  CrO3: [{ mpC: 197.0, bpC: 250.0, waterSoluble: true, label: 'CrO₃' }],
+  KMnO4: [{ mpC: 240.0, bpC: 500.0, waterSoluble: true, label: 'KMnO₄' }],
+  MnNaO4: [{ mpC: 170.0, bpC: 450.0, waterSoluble: true, label: 'NaMnO₄' }],
+  Cr2K2O7: [{ mpC: 398.0, bpC: 500.0, waterSoluble: true, label: 'K₂Cr₂O₇' }],
+  AlKO2: [{ mpC: 1650.0, bpC: 2500.0, waterSoluble: true, label: 'KAlO₂' }],
+  AlNaO2: [{ mpC: 1650.0, bpC: 2500.0, waterSoluble: true, label: 'NaAlO₂' }],
+  AlLiO2: [{ mpC: 1610.0, bpC: 2500.0, waterSoluble: false, label: 'LiAlO₂' }],
+  Al2O3: [{ mpC: 2072.0, bpC: 2977.0, waterSoluble: false, label: 'Al₂O₃' }],
+  K2O: [{ mpC: 740.0, bpC: 1500.0, waterSoluble: true, label: 'K₂O' }],
+  Na2O: [{ mpC: 1132.0, bpC: 1950.0, waterSoluble: true, label: 'Na₂O' }],
+  AlH4Li: [{ mpC: 150.0, bpC: 300.0, waterSoluble: false, label: 'LiAlH₄' }],
+  BH4Na: [{ mpC: 400.0, bpC: 500.0, waterSoluble: true, label: 'NaBH₄' }],
+  HNa: [{ mpC: 425.0, bpC: 800.0, waterSoluble: false, label: 'NaH' }],
+  ClNa: [{ mpC: 801.0, bpC: 1465.0, waterSoluble: true, label: 'NaCl' }],
+  ClK: [{ mpC: 770.0, bpC: 1420.0, waterSoluble: true, label: 'KCl' }],
+  ClLi: [{ mpC: 605.0, bpC: 1382.0, waterSoluble: true, label: 'LiCl' }],
+  BrNa: [{ mpC: 747.0, bpC: 1390.0, waterSoluble: true, label: 'NaBr' }],
+  BrK: [{ mpC: 734.0, bpC: 1435.0, waterSoluble: true, label: 'KBr' }],
+  INa: [{ mpC: 661.0, bpC: 1304.0, waterSoluble: true, label: 'NaI' }],
+  IK: [{ mpC: 681.0, bpC: 1330.0, waterSoluble: true, label: 'KI' }],
+  AgCl: [{ mpC: 455.0, bpC: 1547.0, waterSoluble: false, label: 'AgCl' }],
+  AgBr: [{ mpC: 432.0, bpC: 1502.0, waterSoluble: false, label: 'AgBr' }],
+  AgI: [{ mpC: 558.0, bpC: 1506.0, waterSoluble: false, label: 'AgI' }],
+  BaO4S: [{ mpC: 1580.0, bpC: 2000.0, waterSoluble: false, label: 'BaSO₄' }],
+  CCaO3: [{ mpC: 825.0, bpC: 1500.0, waterSoluble: false, label: 'CaCO₃' }],
+  MnO4S: [{ mpC: 710.0, bpC: 850.0, waterSoluble: true, label: 'MnSO₄' }],
+  K2O4S: [{ mpC: 1069.0, bpC: 1689.0, waterSoluble: true, label: 'K₂SO₄' }],
+  Na2O4S: [{ mpC: 884.0, bpC: 1429.0, waterSoluble: true, label: 'Na₂SO₄' }],
+  Na2O3S: [{ mpC: 33.4, bpC: 500.0, waterSoluble: true, label: 'Na₂SO₃' }],
+  K2O3S: [{ mpC: 300.0, bpC: 600.0, waterSoluble: true, label: 'K₂SO₃' }],
+  Na2O3S2: [{ mpC: 48.3, bpC: 100.0, waterSoluble: true, label: 'Na₂S₂O₃' }],
+  Na2O6S4: [{ mpC: 200.0, bpC: 500.0, waterSoluble: true, label: 'Na₂S₄O₆' }],
+  CuO4S: [{ mpC: 560.0, bpC: 650.0, waterSoluble: true, label: 'CuSO₄' }],
+};
+
+function parseTempNumberC(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const s = raw.trim();
+  if (!s || s === '—' || s === '-') return null;
+  const m = /(-?\d+(?:\.\d+)?)/.exec(s);
+  if (!m) return null;
+  const val = parseFloat(m[1]);
+  return Number.isFinite(val) ? val : null;
+}
+
+function isSolubilityWaterSoluble(sol: string | undefined): boolean | null {
+  if (!sol) return null;
+  const s = sol.trim();
+  if (!s || s === '—' || s === '-') return null;
+  if (/不溶|难溶|几乎不溶|不溶于水|微溶/.test(s)) return false;
+  if (/混溶|易溶|可溶|极易溶|溶于水/.test(s)) return true;
+  return null;
+}
+
+let cachedKbLen = -1;
+let cachedKbByTitle = new Map<string, SubstanceEntry>();
+let cachedKbByFormula = new Map<string, SubstanceEntry>();
+
+function getKbIndexes(): { byTitle: Map<string, SubstanceEntry>; byFormula: Map<string, SubstanceEntry> } {
+  const all = getAllSubstances();
+  if (all.length !== cachedKbLen) {
+    const bt = new Map<string, SubstanceEntry>();
+    const bf = new Map<string, SubstanceEntry>();
+    const formulaCounts = new Map<string, number>();
+    for (const entry of all) {
+      const hasMeas = parseTempNumberC(entry.mpC) !== null || parseTempNumberC(entry.bpC) !== null;
+      if (!hasMeas) continue;
+      const tKey = stripFormulaSuffixFromTitle(entry.nameZh).toLowerCase();
+      if (tKey && !bt.has(tKey)) bt.set(tKey, entry);
+      for (const al of entry.aliases ?? []) {
+        const ak = al.trim().toLowerCase();
+        if (ak && !bt.has(ak)) bt.set(ak, entry);
+      }
+      const fk = canonicalFormulaKey(entry.formula);
+      if (fk) {
+        formulaCounts.set(fk, (formulaCounts.get(fk) ?? 0) + 1);
+        if (!bf.has(fk)) bf.set(fk, entry);
+      }
+    }
+    // 同分子式存在多个异构体条目时，清除歧义的纯分子式兜底索引，防止误命中异构体熔沸点
+    for (const [fk, cnt] of formulaCounts.entries()) {
+      if (cnt > 1) bf.delete(fk);
+    }
+    cachedKbLen = all.length;
+    cachedKbByTitle = bt;
+    cachedKbByFormula = bf;
+  }
+  return { byTitle: cachedKbByTitle, byFormula: cachedKbByFormula };
+}
+
+function buildResult(
+  state: PhysicalStateCode,
+  source: PhysicalStateSource,
+  mpC: number | null,
+  bpC: number | null,
+  tempC: number,
+  reason: string
+): PhysicalStateResult {
+  const labelMap: Record<PhysicalStateCode, PhysicalStateResult['labelZh']> = {
+    s: '固态',
+    l: '液态',
+    g: '气态',
+    aq: '水溶液',
+  };
+  return {
+    state,
+    badge: `(${state})`,
+    labelZh: labelMap[state],
+    source,
+    sourceLabel: source === 'measured' ? '实测值' : '估算值',
+    mpC: mpC !== null ? Math.round(mpC * 10) / 10 : null,
+    bpC: bpC !== null ? Math.round(bpC * 10) / 10 : null,
+    tempC: Math.round(tempC * 10) / 10,
+    reason,
+  };
+}
+
+function decideStateFromPoints(
+  formulaKey: string,
+  tempC: number,
+  solvent: SandboxSolvent,
+  mpC: number,
+  bpC: number,
+  waterSoluble: boolean,
+  gasEscapeC?: number
+): PhysicalStateCode {
+  // 纯水溶剂本身永不标为 (aq)
+  if (formulaKey === 'H2O') {
+    if (tempC < mpC) return 's';
+    if (tempC >= bpC) return 'g';
+    return 'l';
+  }
+  // 仅当水相且处于液态水温度区间 (0..100 °C) 时检查水溶液形态
+  if (solvent === 'water' && tempC >= 0 && tempC < 100 && waterSoluble) {
+    if (gasEscapeC === undefined || tempC <= gasEscapeC) {
+      return 'aq';
+    }
+  }
+  if (tempC < mpC) return 's';
+  if (tempC >= bpC) return 'g';
+  return 'l';
+}
+
+const ALKALI_METALS = new Set([3, 11, 19, 37, 55]);
+const METAL_ELEMENTS = new Set([3, 4, 11, 12, 13, 19, 20, 22, 24, 25, 26, 27, 28, 29, 30, 37, 38, 46, 47, 50, 55, 56, 78, 79, 80, 82]);
+
+/**
+ * 依据当前温度（K）与反应介质溶剂实时判断化学物质的物理形态 (s/l/g/aq) 及数据来源（实测值 / 估算值）。
+ */
+export function resolvePhysicalState(
+  graph: ChemGraph,
+  tempK: number,
+  solvent: SandboxSolvent,
+  titleHint?: string
+): PhysicalStateResult {
+  const tempC = (Number.isFinite(tempK) ? tempK : 298) - 273.15;
+  const summary = computeSummary(graph);
+  const fKey = canonicalFormulaKey(summary.formula);
+  const cleanTitle = stripFormulaSuffixFromTitle(titleHint ?? '').toLowerCase();
+
+  // 1) L1A：内置高置信实测物理常数库
+  const curatedList = CURATED_MEASURED_PHYS[fKey];
+  if (curatedList && curatedList.length > 0) {
+    const matched =
+      (cleanTitle ? curatedList.find((c) => c.titleMatch && c.titleMatch.test(cleanTitle)) : undefined) ??
+      curatedList.find((c) => !c.titleMatch) ??
+      curatedList[0];
+    const st = decideStateFromPoints(
+      fKey,
+      tempC,
+      solvent,
+      matched.mpC,
+      matched.bpC,
+      matched.waterSoluble,
+      matched.gasEscapeC
+    );
+    return buildResult(
+      st,
+      'measured',
+      matched.mpC,
+      matched.bpC,
+      tempC,
+      `实测物性（mp ${matched.mpC} °C / bp ${matched.bpC} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+    );
+  }
+
+  // 2) L1B：百科/Tier-0 实测物性检索（优先按物质标题，再按无歧义分子式）
+  const { byTitle, byFormula } = getKbIndexes();
+  const kbHit = (cleanTitle ? byTitle.get(cleanTitle) : undefined) ?? (fKey ? byFormula.get(fKey) : undefined);
+  if (kbHit) {
+    const parsedMp = parseTempNumberC(kbHit.mpC);
+    const parsedBp = parseTempNumberC(kbHit.bpC);
+    if (parsedMp !== null || parsedBp !== null) {
+      const mp = parsedMp ?? (parsedBp !== null ? parsedBp - 95 : 25);
+      const bp = parsedBp ?? Math.max(mp + 110, 220);
+      const solFlag = isSolubilityWaterSoluble(kbHit.solubility) ?? false;
+      const st = decideStateFromPoints(fKey, tempC, solvent, mp, bp, solFlag);
+      return buildResult(
+        st,
+        'measured',
+        parsedMp,
+        parsedBp,
+        tempC,
+        `百科实测值（mp ${kbHit.mpC} / bp ${kbHit.bpC}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+      );
+    }
+  }
+
+  // 3) L2：纯基于分子图拓扑与元素组成的结构估算兜底
+  const mw = Math.max(2, summary.mol_weight || 28);
+  const hasMetal = graph.atoms.some((a) => METAL_ELEMENTS.has(a.atomic_num));
+  const hasAlkali = graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num));
+  const hasFormalIon = graph.atoms.some((a) => a.formal_charge !== 0);
+  const isPureIonicOrMetalSalt =
+    hasMetal ||
+    (hasFormalIon && graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num) || [4, 12, 20, 38, 56].includes(a.atomic_num)));
+
+  if (isPureIonicOrMetalSalt) {
+    const mpEst = 320;
+    const bpEst = 1100;
+    // 无过渡金属氧化物/不溶氢氧化物倾向且含碱金属盐离子 -> 常见碱金属盐多水溶
+    const isOxideLike =
+      !hasAlkali &&
+      graph.atoms.every((a) => METAL_ELEMENTS.has(a.atomic_num) || a.atomic_num === 8);
+    const waterSolEst = hasAlkali && !isOxideLike;
+    const st = decideStateFromPoints(fKey, tempC, solvent, mpEst, bpEst, waterSolEst);
+    return buildResult(
+      st,
+      'estimated',
+      mpEst,
+      bpEst,
+      tempC,
+      `结构估算（金属/离子盐熔沸点高，${waterSolEst ? '含碱金属离子推测可水溶' : '推测水溶度有限'}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+    );
+  }
+
+  // 共价分子按分子量 + 氢键给体 + 极性重原子基团估算近似沸点/熔点
+  const polarAtoms = graph.atoms.filter((a) => a.atomic_num === 7 || a.atomic_num === 8 || a.atomic_num === 15 || a.atomic_num === 16).length;
+  const hbdEst = summary.hbd_count ?? 0;
+  const heavyCount = graph.atoms.filter((a) => a.atomic_num !== 1).length;
+  const bpEst = Math.round(-165 + 2.35 * Math.pow(mw, 0.72) + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + 3.5 * heavyCount);
+  const mpEst = Math.round(bpEst - Math.max(65, 130 - 12 * hbdEst - 4 * Math.min(8, heavyCount)));
+  const waterSolEst = (hbdEst >= 1 || polarAtoms >= 2) && mw <= 180;
+  const st = decideStateFromPoints(fKey, tempC, solvent, mpEst, bpEst, waterSolEst);
+  return buildResult(
+    st,
+    'estimated',
+    mpEst,
+    bpEst,
+    tempC,
+    `结构估算（MW ${mw.toFixed(1)} · HBD ${hbdEst} · 估算 mp ≈ ${mpEst} °C / bp ≈ ${bpEst} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+  );
+}

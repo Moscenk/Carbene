@@ -52,6 +52,11 @@ import {
   runCurvedArrows,
 } from '../src/kernel/kernelBridge';
 import { propagateDirtyEdgesDownstream, topologicalSortEdgeIds } from '../src/kernel/dagAndExport';
+import {
+  formatFormulaSubscript,
+  resolvePhysicalState,
+  stripFormulaSuffixFromTitle,
+} from '../src/kernel/physicalStateEngine';
 import { ensureChemCoreWasm, getChemCoreWasmVersion } from '../src/kernel/chemCoreWasm';
 import { buildHuckelMoCubeWorker } from '../src/services/quantumWorkerClient';
 import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
@@ -5443,6 +5448,149 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #64：过渡金属氧化还原产物图配平（KMnO4/CrO3） + xTB缓存标识/事件监听 + 多步DAG上游扰动级联标脏与一键全路线重算',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Regression Test #65: Product title normalization + Unicode subscript formula + real-time temperature/solvent physical state (实测值 / 估算值)
+  try {
+    // 65a. Title & subscript formatting
+    const tStrip1 = stripFormulaSuffixFromTitle('二氧化锰（MnO₂↓）');
+    const tStrip2 = stripFormulaSuffixFromTitle('异丁烷（i-C₄H₁₀↑）');
+    const tStrip3 = stripFormulaSuffixFromTitle('水（H₂O）');
+    const tStrip4 = stripFormulaSuffixFromTitle('间氯过氧苯甲酸锂（C7H4ClLiO3）');
+    const tKeep = stripFormulaSuffixFromTitle('对甲苯磺酸（水合物）');
+    if (
+      tStrip1 !== '二氧化锰' ||
+      tStrip2 !== '异丁烷' ||
+      tStrip3 !== '水' ||
+      tStrip4 !== '间氯过氧苯甲酸锂' ||
+      tKeep !== '对甲苯磺酸（水合物）'
+    ) {
+      throw new Error(`stripFormulaSuffixFromTitle mismatch: ${tStrip1}|${tStrip2}|${tStrip3}|${tStrip4}|${tKeep}`);
+    }
+    if (formatFormulaSubscript('C7H8O3S') !== 'C₇H₈O₃S' || formatFormulaSubscript('H2O') !== 'H₂O') {
+      throw new Error(`formatFormulaSubscript mismatch: ${formatFormulaSubscript('C7H8O3S')}`);
+    }
+
+    const mkG65 = (smi: string, id: string): ChemGraph => {
+      const m = Molecule.fromSmiles(smi);
+      m.ensureHelperArrays(Molecule.cHelperNeighbours);
+      const atoms: ChemGraph['atoms'] = [];
+      for (let i = 0; i < m.getAllAtoms(); i++) {
+        atoms.push({
+          id: i + 1,
+          atomic_num: m.getAtomicNo(i),
+          element: m.getAtomLabel(i),
+          formal_charge: m.getAtomCharge(i),
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: m.getImplicitHydrogens(i),
+          pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46],
+          pos_3d: null,
+        });
+      }
+      const bonds: ChemGraph['bonds'] = [];
+      for (let b = 0; b < m.getAllBonds(); b++) {
+        bonds.push({
+          id: b + 1,
+          from: m.getBondAtom(0, b) + 1,
+          to: m.getBondAtom(1, b) + 1,
+          order: m.getBondOrder(b) === 2 ? 2 : m.getBondOrder(b) === 3 ? 3 : 1,
+          stereo: 'None',
+        });
+      }
+      return {
+        id,
+        revision: 1,
+        name: smi,
+        atoms,
+        bonds,
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      };
+    };
+    const mkN65 = (id: string, title: string, smi: string): CanvasNode => ({
+      id,
+      title,
+      x: 0,
+      y: 0,
+      graph: mkG65(smi, `${id}-g`),
+      notes: '',
+    });
+
+    // Ensure generated products contain ZERO redundant parenthesized formulas or ↑/↓ arrows
+    const km65 = mkN65('k65', '高锰酸钾', '[K+].[O-][Mn](=O)(=O)=O');
+    const db65 = mkN65('d65', 'DIBAL-H', 'CC(C)C[AlH]CC(C)C');
+    const sbK = deduceUniverseSandboxReaction([km65, db65], { solvent: 'anhydrous_thf', tempK: 298 });
+    const mcpba65 = mkN65('m65', '间氯过氧苯甲酸', 'O=C(OO)c1cccc(Cl)c1');
+    const lah65 = mkN65('l65', '氢化铝锂', '[Li+].[AlH4-]');
+    const sbM = deduceUniverseSandboxReaction([mcpba65, lah65], { solvent: 'anhydrous_thf', tempK: 298 });
+    for (const bp of [...sbK.newNodes, ...sbM.newNodes]) {
+      if (/[（(].*[0-9₀₁₂₃₄₅₆₇₈₉↑↓].*[）)]/.test(bp.title) || /[↑↓]/.test(bp.title)) {
+        throw new Error(`Product title still has hardcoded formula or phase arrow: ${bp.title}`);
+      }
+    }
+
+    // 65b. Real-time physical states & measured/estimated provenance
+    const gIsobutane = mkG65('CC(C)C', 'iso65');
+    const stIso298 = resolvePhysicalState(gIsobutane, 298, 'anhydrous_thf', '异丁烷');
+    const stIso200 = resolvePhysicalState(gIsobutane, 200, 'anhydrous_thf', '异丁烷');
+    if (stIso298.state !== 'g' || stIso298.sourceLabel !== '实测值' || stIso200.state !== 'l' || stIso200.sourceLabel !== '实测值') {
+      throw new Error(`i-C4H10 phase mismatch: 298K=${stIso298.badge}(${stIso298.sourceLabel}), 200K=${stIso200.badge}(${stIso200.sourceLabel})`);
+    }
+
+    const gWater = mkG65('O', 'h2o65');
+    const stW250 = resolvePhysicalState(gWater, 250, 'water', '水');
+    const stW298 = resolvePhysicalState(gWater, 298, 'water', '水');
+    const stW400 = resolvePhysicalState(gWater, 400, 'water', '水');
+    if (stW250.state !== 's' || stW298.state !== 'l' || stW400.state !== 'g' || stW298.sourceLabel !== '实测值') {
+      throw new Error(`H2O phase mismatch: 250=${stW250.badge}, 298=${stW298.badge}, 400=${stW400.badge}`);
+    }
+
+    const gHcl = mkG65('Cl', 'hcl65');
+    const stHclThf = resolvePhysicalState(gHcl, 298, 'anhydrous_thf', '氯化氢');
+    const stHclAq = resolvePhysicalState(gHcl, 298, 'water', '氯化氢');
+    if (stHclThf.state !== 'g' || stHclAq.state !== 'aq' || stHclAq.sourceLabel !== '实测值') {
+      throw new Error(`HCl phase mismatch: thf=${stHclThf.badge}, water=${stHclAq.badge}`);
+    }
+
+    const gMno2 = mkG65('O=[Mn]=O', 'mno265');
+    const stMno2W = resolvePhysicalState(gMno2, 298, 'water', '二氧化锰');
+    const stMno2T = resolvePhysicalState(gMno2, 298, 'anhydrous_thf', '二氧化锰');
+    if (stMno2W.state !== 's' || stMno2T.state !== 's' || stMno2W.sourceLabel !== '实测值') {
+      throw new Error(`MnO2 should stay solid (s) in water & THF: water=${stMno2W.badge}, thf=${stMno2T.badge}`);
+    }
+
+    const stKmnW = resolvePhysicalState(km65.graph, 298, 'water', '高锰酸钾');
+    const stKmnT = resolvePhysicalState(km65.graph, 298, 'anhydrous_thf', '高锰酸钾');
+    if (stKmnW.state !== 'aq' || stKmnT.state !== 's' || stKmnW.sourceLabel !== '实测值') {
+      throw new Error(`KMnO4 phase mismatch: water=${stKmnW.badge}, thf=${stKmnT.badge}`);
+    }
+
+    // Uncatalogued organic ester -> estimated provenance
+    const gNovel = mkG65('CCCCCCC(O)CC(=O)OC1CCCCC1', 'novel65');
+    const stNovel = resolvePhysicalState(gNovel, 298, 'neat', '自定义未知长链羟基酯');
+    if (stNovel.source !== 'estimated' || stNovel.sourceLabel !== '估算值') {
+      throw new Error(`Expected estimated provenance for uncatalogued ester, got ${stNovel.source}/${stNovel.sourceLabel}`);
+    }
+
+    results.push({
+      name: '回归测试 #65：生成物标题去冗余括号与硬编码箭头 + 温度/溶剂联动实时相态 (s/l/g/aq) 及实测值/估算值溯源',
+      ok: true,
+      detail: `iC4H10(298/200)=${stIso298.badge}/${stIso200.badge} | H2O=${stW250.badge}->${stW298.badge}->${stW400.badge} | HCl(THF/W)=${stHclThf.badge}/${stHclAq.badge} | novel=${stNovel.badge}(${stNovel.sourceLabel})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #65：生成物标题去冗余括号与硬编码箭头 + 温度/溶剂联动实时相态 (s/l/g/aq) 及实测值/估算值溯源',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });
