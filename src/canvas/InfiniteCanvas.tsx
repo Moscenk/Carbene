@@ -162,6 +162,7 @@ export const InfiniteCanvas: React.FC = () => {
   const setNodeStoichRatio = useWorkspaceStore((s) => s.setNodeStoichRatio);
   const setNodeStoichMode = useWorkspaceStore((s) => s.setNodeStoichMode);
   const recalculateAllDirtyEdges = useWorkspaceStore((s) => s.recalculateAllDirtyEdges);
+  const restoreMissingEdgeSpecies = useWorkspaceStore((s) => s.restoreMissingEdgeSpecies);
   const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
   const [reportViewMode, setReportViewMode] = useState<'simple' | 'audit'>('simple');
   const [ratioDraft, setRatioDraft] = useState<string>('');
@@ -1143,12 +1144,30 @@ export const InfiniteCanvas: React.FC = () => {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    void recalculateEdgeFromStoich(edge.id);
+                    if (edge.missing_reactants && edge.missing_reactants.length > 0) {
+                      void restoreMissingEdgeSpecies(edge.id);
+                    } else {
+                      void recalculateEdgeFromStoich(edge.id);
+                    }
                   }}
-                  className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg transition-colors"
-                  title="关联物质已移除或化学计量数已变更，点击按最新体系重新配平并恢复实线"
+                  className={`absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg transition-colors text-white ${
+                    (edge.missing_reactants && edge.missing_reactants.length > 0) ||
+                    (edge.stoich_warning && edge.stoich_warning.includes('反应物不全'))
+                      ? 'bg-rose-600 hover:bg-rose-500'
+                      : 'bg-amber-700 hover:bg-amber-600'
+                  }`}
+                  title={
+                    edge.stoich_warning ||
+                    '关联物质已移除或化学计量数已变更，点击按最新体系重新配平并恢复实线'
+                  }
                 >
-                  待重算 · 点击恢复实线
+                  {edge.missing_reactants && edge.missing_reactants.length > 0
+                    ? `反应物不全 · 点击补齐 (${edge.missing_reactants.map((m) => m.title).join('、')})`
+                    : edge.missing_products && edge.missing_products.length > 0
+                      ? `产物不全 · 点击补齐重算`
+                      : edge.stoich_warning
+                        ? `${edge.stoich_warning} · 点击重算`
+                        : '待重算 · 点击恢复实线'}
                 </button>
               )}
               <div

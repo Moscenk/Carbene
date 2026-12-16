@@ -141,7 +141,16 @@ export async function recomputeCanvasDag(doc: CanvasDocument): Promise<CanvasDoc
     }),
     edges: out.edges.map((e) => {
       const orig = origEdgeMap.get(e.id);
-      return orig ? { ...orig, ...e, stoich_dirty: orig.stoich_dirty ?? e.stoich_dirty } : e;
+      return orig
+        ? {
+            ...orig,
+            ...e,
+            stoich_dirty: orig.stoich_dirty ?? e.stoich_dirty,
+            missing_reactants: orig.missing_reactants ?? e.missing_reactants,
+            missing_products: orig.missing_products ?? e.missing_products,
+            stoich_warning: orig.stoich_warning ?? e.stoich_warning,
+          }
+        : e;
     }),
   };
 }

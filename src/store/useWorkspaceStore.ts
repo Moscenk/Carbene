@@ -92,9 +92,74 @@ import type {
   ChemGraph,
   CurvedArrowOp,
   EngineCapabilities,
+  MissingSpeciesSnapshot,
   ReactionEdge,
   SdfBatchRow,
 } from '../kernel/types';
+
+function buildFormulaMultisetKey(graphs: ChemGraph[]): string {
+  return graphs
+    .map((g) => computeSummary(g).formula || '')
+    .filter(Boolean)
+    .sort()
+    .join(' + ');
+}
+
+function buildNodeIdSetKey(ids: string[]): string {
+  return Array.from(new Set(ids)).sort().join(',');
+}
+
+function snapshotMissingSpecies(node: CanvasNode, coeff?: number): MissingSpeciesSnapshot {
+  return {
+    title: node.title,
+    formula: computeSummary(node.graph).formula || '',
+    iupac_en: node.iupac_en,
+    common_name: node.common_name,
+    graph: cloneGraph(node.graph),
+    coeff,
+  };
+}
+
+function collectElementSet(graphs: ChemGraph[]): Set<string> {
+  const elems = new Set<string>();
+  for (const g of graphs) {
+    const formula = computeSummary(g).formula || '';
+    const matches = formula.match(/[A-Z][a-z]?/g);
+    if (matches && matches.length > 0) {
+      for (const sym of matches) elems.add(sym);
+    } else {
+      for (const a of g.atoms) {
+        if (a.element) elems.add(a.element);
+        if ((a.implicit_h ?? 0) > 0) elems.add('H');
+      }
+    }
+  }
+  return elems;
+}
+
+function diagnoseElementGap(rGraphs: ChemGraph[], pGraphs: ChemGraph[]): {
+  missingOnReactantSide: string[];
+  missingOnProductSide: string[];
+} {
+  const rElems = collectElementSet(rGraphs);
+  const pElems = collectElementSet(pGraphs);
+  const missingOnReactantSide = Array.from(pElems).filter((el) => !rElems.has(el)).sort();
+  const missingOnProductSide = Array.from(rElems).filter((el) => !pElems.has(el)).sort();
+  return { missingOnReactantSide, missingOnProductSide };
+}
+
+function mergeMissingSnapshots(
+  existing: MissingSpeciesSnapshot[] | undefined,
+  added: MissingSpeciesSnapshot[]
+): MissingSpeciesSnapshot[] | undefined {
+  if (added.length === 0) return existing;
+  const base = existing ? [...existing] : [];
+  for (const item of added) {
+    const dup = base.some((x) => x.formula === item.formula && x.title === item.title);
+    if (!dup) base.push(item);
+  }
+  return base.length > 0 ? base : undefined;
+}
 import { lookupStructureByName } from '../services/lookupService';
 import {
   looksLikeRawSmilesOrFormula,
@@ -956,6 +1021,7 @@ export interface WorkspaceState {
   reorderEdges: (fromIdx: number, toIdx: number) => void;
   autoBalanceEdge: (edgeId: string) => Promise<{ balanced: boolean; message: string }>;
   recalculateEdgeFromStoich: (edgeId: string) => Promise<void>;
+  restoreMissingEdgeSpecies: (edgeId: string) => Promise<void>;
   recalculateAllDirtyEdges: () => Promise<{ recalculated: number; balanced: number }>;
   autoMapEdgeAtoms: (edgeId: string) => { mappedCount: number };
   updateEdgeReagents: (edgeId: string, text: string) => void;
@@ -1410,17 +1476,51 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const idSet = new Set(nodeIds);
     if (idSet.size === 0) return;
     const nextUndo = [...undoStack.slice(-29), doc];
+    const removedMap = new Map(doc.nodes.filter((n) => idSet.has(n.id)).map((n) => [n.id, n]));
     const remainingNodes = doc.nodes.filter((n) => !idSet.has(n.id));
+    let removedReactantEdges = 0;
+    let removedProductEdges = 0;
     const rawRemainingEdges = doc.edges
       .map((e) => {
+        const removedR = e.reactants
+          .filter((r) => idSet.has(r.node_id))
+          .map((r) => {
+            const nd = removedMap.get(r.node_id);
+            return nd ? snapshotMissingSpecies(nd, r.coeff) : null;
+          })
+          .filter((x): x is MissingSpeciesSnapshot => Boolean(x));
+        const removedP = e.products
+          .filter((p) => idSet.has(p.node_id))
+          .map((p) => {
+            const nd = removedMap.get(p.node_id);
+            return nd ? snapshotMissingSpecies(nd, p.coeff) : null;
+          })
+          .filter((x): x is MissingSpeciesSnapshot => Boolean(x));
         const nextR = e.reactants.filter((r) => !idSet.has(r.node_id));
         const nextP = e.products.filter((p) => !idSet.has(p.node_id));
         const touched = nextR.length !== e.reactants.length || nextP.length !== e.products.length;
+        if (removedR.length > 0 && nextR.length > 0 && nextP.length > 0) removedReactantEdges += 1;
+        if (removedP.length > 0 && nextR.length > 0 && nextP.length > 0) removedProductEdges += 1;
+        const mergedMissingR = mergeMissingSnapshots(e.missing_reactants, removedR);
+        const mergedMissingP = mergeMissingSnapshots(e.missing_products, removedP);
+        const warningText =
+          mergedMissingR && mergedMissingR.length > 0
+            ? `反应物不全：缺少「${mergedMissingR.map((m) => m.title).join('、')}」，点击补齐`
+            : mergedMissingP && mergedMissingP.length > 0
+              ? `产物不全：缺少「${mergedMissingP.map((m) => m.title).join('、')}」，点击重算可补齐`
+              : e.stoich_warning;
         return {
           ...e,
           reactants: nextR.map((r, i) => ({ ...r, is_limiting: nextR.some((x) => x.is_limiting) ? r.is_limiting : i === 0 })),
           products: nextP,
-          ...(touched ? { stoich_dirty: true } : {}),
+          ...(touched
+            ? {
+                stoich_dirty: true,
+                missing_reactants: mergedMissingR,
+                missing_products: mergedMissingP,
+                stoich_warning: warningText,
+              }
+            : {}),
         };
       })
       .filter((e) => e.reactants.length > 0 && e.products.length > 0);
@@ -1432,6 +1532,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       edges: remainingEdges,
     });
     const nextActive = idSet.has(activeNodeId) ? recomputed.nodes[0]?.id ?? '' : activeNodeId;
+    const deleteHint =
+      removedReactantEdges > 0
+        ? `已删除 ${idSet.size} 个分子节点（关联反应已标虚线：反应物不全，可点击箭头一键补齐）`
+        : removedProductEdges > 0
+          ? `已删除 ${idSet.size} 个分子节点（关联反应已标虚线：产物不全，可点击重算补齐）`
+          : `已删除 ${idSet.size} 个分子节点`;
     set({
       doc: recomputed,
       undoStack: nextUndo,
@@ -1439,7 +1545,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       activeNodeId: nextActive,
       selectedNodeIds: nextActive ? [nextActive] : [],
       editingNodeId: editingNodeId && idSet.has(editingNodeId) ? null : editingNodeId,
-      statusMessage: `已删除 ${idSet.size} 个分子节点`,
+      statusMessage: deleteHint,
     });
     if (nextActive && nextActive !== activeNodeId) {
       void get().refreshActive3D();
@@ -1721,6 +1827,128 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       return {
         matched: false,
+        title: res.title,
+        summary: res.summary,
+        atlasId: res.atlasId,
+        safetyWarning: res.safetyWarning,
+        competingPathways: res.competingPathways,
+      };
+    }
+
+    // 幂等去重保护：若画布上已存在同一组反应物且产物分子式集合完全一致的反应边，
+    // 直接就地同步计量比与条件，不再重复生成双份产物节点与重复反应边
+    const selectedReactantSetKey = buildNodeIdSetKey(selectedNodes.map((n) => n.id));
+    const expectedProductFormulaKey = buildFormulaMultisetKey(res.newNodes.map((bp) => bp.graph));
+    const existingSameReactionEdge = doc.edges.find((e) => {
+      if (buildNodeIdSetKey(e.reactants.map((r) => r.node_id)) !== selectedReactantSetKey) return false;
+      const existingProdGraphs = e.products
+        .map((p) => doc.nodes.find((n) => n.id === p.node_id)?.graph)
+        .filter((g): g is ChemGraph => Boolean(g));
+      if (existingProdGraphs.length !== e.products.length) return false;
+      return buildFormulaMultisetKey(existingProdGraphs) === expectedProductFormulaKey;
+    });
+
+    if (existingSameReactionEdge && res.newEdges.length > 0) {
+      const primaryEb = res.newEdges[res.newEdges.length - 1];
+      const existingProdIds = existingSameReactionEdge.products.map((p) => p.node_id);
+      const rNodesForEdge = existingSameReactionEdge.reactants
+        .map((r) => doc.nodes.find((n) => n.id === r.node_id))
+        .filter((n): n is CanvasNode => Boolean(n));
+      const pNodesForEdge = existingProdIds
+        .map((pid) => doc.nodes.find((n) => n.id === pid))
+        .filter((n): n is CanvasNode => Boolean(n));
+      const balExisting =
+        rNodesForEdge.length === existingSameReactionEdge.reactants.length &&
+        pNodesForEdge.length === existingSameReactionEdge.products.length
+          ? balanceReactionEquation(
+              rNodesForEdge.map((n) => n.graph),
+              pNodesForEdge.map((n) => n.graph)
+            )
+          : null;
+      const rCoeffs = balExisting?.balanced
+        ? balExisting.reactantCoeffs
+        : existingSameReactionEdge.reactants.map((r, i) => primaryEb.reactantCoeffs?.[i] ?? r.coeff);
+      const pCoeffs = balExisting?.balanced
+        ? balExisting.productCoeffs
+        : existingSameReactionEdge.products.map((p, i) => primaryEb.productCoeffs?.[i] ?? p.coeff);
+      const coeffById = new Map<string, number>();
+      existingSameReactionEdge.reactants.forEach((r, i) => coeffById.set(r.node_id, rCoeffs[i] ?? 1));
+      existingSameReactionEdge.products.forEach((p, i) => coeffById.set(p.node_id, pCoeffs[i] ?? 1));
+
+      const updatedDoc: CanvasDocument = {
+        ...doc,
+        nodes: doc.nodes.map((n) => {
+          const c = coeffById.get(n.id);
+          return c !== undefined ? { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const } : n;
+        }),
+        edges: doc.edges.map((e) =>
+          e.id === existingSameReactionEdge.id
+            ? {
+                ...e,
+                stoich_dirty: false,
+                missing_reactants: undefined,
+                missing_products: undefined,
+                stoich_warning: undefined,
+                yield_percent: primaryEb.yieldPercent,
+                reagents_text: primaryEb.reagentsText,
+                step_label: primaryEb.stepLabel,
+                reactants: e.reactants.map((r, i) => ({ ...r, coeff: rCoeffs[i] ?? r.coeff })),
+                products: e.products.map((p, i) => ({ ...p, coeff: pCoeffs[i] ?? p.coeff })),
+              }
+            : e
+        ),
+      };
+      const recomputed = await recomputeCanvasDag(updatedDoc);
+      const mechPlan = buildMechanismPlan({
+        title: res.title,
+        reactionClass: res.reactionClass,
+        reactantNames: selectedNodes.map((n) => n.title),
+        productNames: res.newNodes.map((bp) => bp.title),
+      });
+      set({
+        doc: recomputed,
+        activeNodeId: existingProdIds[existingProdIds.length - 1] ?? doc.nodes[0]?.id ?? '',
+        sandboxReportOpen: true,
+        lastSandboxReport: {
+          title: res.title,
+          summary: res.summary,
+          safetyWarning: res.safetyWarning,
+          stoichNotice: res.stoichNotice,
+          stoichSummary: selectedNodes
+            .map((sn) => {
+              const c = coeffById.get(sn.id);
+              const tag = c !== undefined ? `×${c}` : sn.stoich_mode === 'excess' ? '过量' : '足量';
+              return `${sn.title}(${tag})`;
+            })
+            .join(' : '),
+          confidenceTier: res.confidenceTier,
+          kineticsSummary: res.kineticsSummary,
+          curvedArrowSuggestions: res.curvedArrowSuggestions,
+          mechanismName: res.mechanismName ?? mechPlan.mechanismName,
+          mechanismStages: res.mechanismStages ?? mechPlan.stages,
+          recommendedSolvent: res.recommendedSolvent,
+          conditionsUsed: res.conditionsUsed ?? mergedCond,
+          competingPathways: res.competingPathways,
+          stage1Products: res.newNodes.map((bp, idx) => ({
+            title: bp.title,
+            formula: computeSummary(bp.graph).formula,
+            notes: bp.notes,
+            graph: cloneGraph(bp.graph),
+            writtenNodeId: existingProdIds[idx],
+          })),
+          stage1ReactantIds: selectedNodes.map((n) => n.id),
+          stage1ReagentsText: primaryEb.reagentsText ?? res.title,
+          stage1StepLabel: primaryEb.stepLabel ?? res.title,
+          funnelStage: res.funnelStage,
+          stage1Blocked: res.stage1Blocked,
+          stage2Resolved: res.stage2Resolved,
+          isStage2Running: false,
+        },
+        statusMessage: `该反应产物已在画布中，已就地同步计量比与条件（未重复生成）`,
+      });
+      void get().playEdge3DTrajectory(existingSameReactionEdge.id);
+      return {
+        matched: true,
         title: res.title,
         summary: res.summary,
         atlasId: res.atlasId,
@@ -2309,12 +2537,35 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   deleteNode: async (nodeId) => {
     const { doc, activeNodeId, editingNodeId } = get();
+    const removedNode = doc.nodes.find((n) => n.id === nodeId);
     const nextNodes = doc.nodes.filter((n) => n.id !== nodeId);
+    let removedReactantEdge = false;
+    let removedProductEdge = false;
     const rawNextEdges = doc.edges
       .map((e) => {
+        const removedR = removedNode
+          ? e.reactants
+              .filter((r) => r.node_id === nodeId)
+              .map((r) => snapshotMissingSpecies(removedNode, r.coeff))
+          : [];
+        const removedP = removedNode
+          ? e.products
+              .filter((p) => p.node_id === nodeId)
+              .map((p) => snapshotMissingSpecies(removedNode, p.coeff))
+          : [];
         const nextR = e.reactants.filter((r) => r.node_id !== nodeId);
         const nextP = e.products.filter((p) => p.node_id !== nodeId);
         const touched = nextR.length !== e.reactants.length || nextP.length !== e.products.length;
+        if (removedR.length > 0 && nextR.length > 0 && nextP.length > 0) removedReactantEdge = true;
+        if (removedP.length > 0 && nextR.length > 0 && nextP.length > 0) removedProductEdge = true;
+        const mergedMissingR = mergeMissingSnapshots(e.missing_reactants, removedR);
+        const mergedMissingP = mergeMissingSnapshots(e.missing_products, removedP);
+        const warningText =
+          mergedMissingR && mergedMissingR.length > 0
+            ? `反应物不全：缺少「${mergedMissingR.map((m) => m.title).join('、')}」，点击补齐`
+            : mergedMissingP && mergedMissingP.length > 0
+              ? `产物不全：缺少「${mergedMissingP.map((m) => m.title).join('、')}」，点击重算可补齐`
+              : e.stoich_warning;
         return {
           ...e,
           reactants: nextR.map((r, i) => ({
@@ -2322,7 +2573,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             is_limiting: nextR.some((x) => x.is_limiting) ? r.is_limiting : i === 0,
           })),
           products: nextP,
-          ...(touched ? { stoich_dirty: true } : {}),
+          ...(touched
+            ? {
+                stoich_dirty: true,
+                missing_reactants: mergedMissingR,
+                missing_products: mergedMissingP,
+                stoich_warning: warningText,
+              }
+            : {}),
         };
       })
       .filter((e) => e.reactants.length > 0 && e.products.length > 0);
@@ -2333,6 +2591,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ? await recomputeCanvasDag({ ...doc, nodes: nextNodes, edges: nextEdges })
         : { ...doc, nodes: [], edges: [] };
     const nextActive = activeNodeId === nodeId ? (nextNodes[0]?.id ?? '') : activeNodeId;
+    const statusMsg =
+      nextNodes.length === 0
+        ? '已删除节点，当前为空白画布'
+        : removedReactantEdge
+          ? `已删除反应物「${removedNode?.title ?? ''}」，关联反应箭头已变虚线（反应物不全，可点击箭头一键补齐）`
+          : removedProductEdge
+            ? `已删除产物「${removedNode?.title ?? ''}」，关联反应箭头已变虚线（产物不全，点击重算可自动补齐）`
+            : '已删除节点并刷新合成路线当量';
     set((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
       redoStack: [],
@@ -2340,10 +2606,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       activeNodeId: nextActive,
       selectedNodeIds: s.selectedNodeIds.filter((id) => id !== nodeId && nextNodes.some((n) => n.id === id)),
       editingNodeId: editingNodeId === nodeId ? null : editingNodeId,
-      statusMessage:
-        nextNodes.length > 0
-          ? '已删除节点并刷新合成路线当量'
-          : '已删除节点，当前为空白画布',
+      statusMessage: statusMsg,
     }));
     void get().refreshActive3D();
   },
@@ -2682,6 +2945,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ? {
               ...e,
               stoich_dirty: false,
+              missing_reactants: undefined,
+              missing_products: undefined,
+              stoich_warning: undefined,
               reactants: e.reactants.map((r, i) => ({
                 ...r,
                 coeff: res.reactantCoeffs[i],
@@ -2713,40 +2979,281 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     return { balanced: true, message: res.message };
   },
 
+  restoreMissingEdgeSpecies: async (edgeId) => {
+    const { doc } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return;
+    const missingR = edge.missing_reactants ?? [];
+    const missingP = edge.missing_products ?? [];
+    if (missingR.length === 0 && missingP.length === 0) {
+      await get().recalculateEdgeFromStoich(edgeId);
+      return;
+    }
+    const stamp = Date.now();
+    const restoredReactantNodes: CanvasNode[] = missingR.map((m, idx) => {
+      const id = `node-restored-r-${stamp}-${idx}`;
+      const g = cloneGraph(m.graph);
+      g.id = id;
+      return {
+        id,
+        title: m.title,
+        x: 60,
+        y: 120 + idx * 190,
+        notes: '',
+        iupac_en: m.iupac_en,
+        common_name: m.common_name,
+        stoich_ratio: m.coeff,
+        stoich_mode: 'stoichiometric' as const,
+        graph: g,
+      };
+    });
+    const restoredProductNodes: CanvasNode[] = missingP.map((m, idx) => {
+      const id = `node-restored-p-${stamp}-${idx}`;
+      const g = cloneGraph(m.graph);
+      g.id = id;
+      return {
+        id,
+        title: m.title,
+        x: 520,
+        y: 120 + idx * 190,
+        notes: '',
+        iupac_en: m.iupac_en,
+        common_name: m.common_name,
+        stoich_ratio: m.coeff,
+        stoich_mode: 'stoichiometric' as const,
+        graph: g,
+      };
+    });
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      nodes: [...doc.nodes, ...restoredReactantNodes, ...restoredProductNodes],
+      edges: doc.edges.map((e) =>
+        e.id === edgeId
+          ? {
+              ...e,
+              reactants: [
+                ...e.reactants,
+                ...restoredReactantNodes.map((n, idx) => ({
+                  node_id: n.id,
+                  coeff: missingR[idx]?.coeff ?? 1,
+                  equiv: 1,
+                  mass_g: null,
+                  moles_mmol: 0,
+                  is_limiting: false,
+                })),
+              ],
+              products: [
+                ...e.products,
+                ...restoredProductNodes.map((n, idx) => ({
+                  node_id: n.id,
+                  coeff: missingP[idx]?.coeff ?? 1,
+                  equiv: 1,
+                  mass_g: null,
+                  moles_mmol: 0,
+                  is_limiting: false,
+                })),
+              ],
+              missing_reactants: undefined,
+              missing_products: undefined,
+              stoich_warning: undefined,
+            }
+          : e
+      ),
+    };
+    nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    const restoredLabels = [...missingR, ...missingP].map((m) => m.title).join('、');
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      statusMessage: `已补齐缺失物质（${restoredLabels}），正在重新配平…`,
+    }));
+    const bal = await get().autoBalanceEdge(edgeId);
+    if (bal.balanced) {
+      set({
+        statusMessage: `已补齐缺失物质（${restoredLabels}）并完成配平，实线已恢复`,
+      });
+      await get().computeEdgeThermodynamics(edgeId);
+      void get().playEdge3DTrajectory(edgeId);
+    } else {
+      set((s) => ({
+        doc: {
+          ...s.doc,
+          edges: s.doc.edges.map((e) =>
+            e.id === edgeId ? { ...e, stoich_dirty: true, stoich_warning: bal.message } : e
+          ),
+        },
+        statusMessage: `已补齐（${restoredLabels}），但仍无法配平：${bal.message}`,
+      }));
+    }
+  },
+
   recalculateEdgeFromStoich: async (edgeId) => {
     const { doc } = get();
     const edge = doc.edges.find((e) => e.id === edgeId);
     if (!edge) return;
     const bal = await get().autoBalanceEdge(edgeId);
-    if (!bal.balanced) {
-      set((state) => {
-        const nodeMap = new Map(state.doc.nodes.map((n) => [n.id, n]));
-        return {
-          doc: {
-            ...state.doc,
-            edges: state.doc.edges.map((e) =>
+    if (bal.balanced) {
+      await get().computeEdgeThermodynamics(edgeId);
+      void get().playEdge3DTrajectory(edgeId);
+      return;
+    }
+
+    // 1. 若有记录被删掉的反应物：明确提示「反应物不全」，保持虚线不强行洗白，引导一键补齐
+    if (edge.missing_reactants && edge.missing_reactants.length > 0) {
+      const names = edge.missing_reactants
+        .map((m) => (m.formula ? `${m.title}(${m.formula})` : m.title))
+        .join('、');
+      const warn = `反应物不全：缺少「${names}」，点击补齐`;
+      set((state) => ({
+        doc: {
+          ...state.doc,
+          edges: state.doc.edges.map((e) =>
+            e.id === edgeId ? { ...e, stoich_dirty: true, stoich_warning: warn } : e
+          ),
+        },
+        statusMessage: `⚠️ 反应物不全：缺少「${names}」，无法配平（点击虚线箭头上的「补齐反应物」可一键恢复并重算）`,
+      }));
+      return;
+    }
+
+    // 2. 若反应物完整但有被删掉的产物：自动补齐被删产物并重算恢复实线
+    if (edge.missing_products && edge.missing_products.length > 0) {
+      await get().restoreMissingEdgeSpecies(edgeId);
+      return;
+    }
+
+    // 3. 无删除快照时，按元素守恒差值精准诊断反应物/产物缺失，并尝试自动补齐小分子副产物
+    const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+    const rGraphs = edge.reactants
+      .map((r) => nodeMap.get(r.node_id)?.graph)
+      .filter((g): g is ChemGraph => Boolean(g));
+    const pGraphs = edge.products
+      .map((p) => nodeMap.get(p.node_id)?.graph)
+      .filter((g): g is ChemGraph => Boolean(g));
+    const { missingOnReactantSide, missingOnProductSide } = diagnoseElementGap(rGraphs, pGraphs);
+
+    if (missingOnReactantSide.length > 0) {
+      const warn = `反应物不全：缺少含 ${missingOnReactantSide.join('、')} 元素的反应物`;
+      set((state) => ({
+        doc: {
+          ...state.doc,
+          edges: state.doc.edges.map((e) =>
+            e.id === edgeId ? { ...e, stoich_dirty: true, stoich_warning: warn } : e
+          ),
+        },
+        statusMessage: `⚠️ ${warn}，请补齐反应物后再重算（已保留虚线）`,
+      }));
+      return;
+    }
+
+    if (missingOnProductSide.length > 0 && rGraphs.length > 0 && pGraphs.length > 0) {
+      const combinedProd: ChemGraph = {
+        ...pGraphs[0],
+        atoms: pGraphs.flatMap((g, idx) => g.atoms.map((a) => ({ ...a, id: a.id + idx * 1000 }))),
+        bonds: pGraphs.flatMap((g, idx) =>
+          g.bonds.map((b) => ({
+            ...b,
+            id: b.id + idx * 1000,
+            from: b.from + idx * 1000,
+            to: b.to + idx * 1000,
+          }))
+        ),
+      };
+      const autoComp = autoCompleteSmallByproducts(rGraphs, combinedProd);
+      if (autoComp.balanced && !autoComp.unreactedReactantDetected && autoComp.byproducts.length > 0) {
+        const stamp = Date.now();
+        const addedNodes: CanvasNode[] = [];
+        for (let i = 0; i < autoComp.byproducts.length; i++) {
+          const bp = autoComp.byproducts[i];
+          try {
+            const mol2d = await smilesTo2DMolfileWorker(bp.spec.smiles);
+            const bpId = `node-autocomp-${stamp}-${i}`;
+            const [, parsed] = await parseMolfileV2000(mol2d, bpId);
+            const analyzed = await analyzeGraph(parsed, true);
+            const bpGraph = cloneGraph(analyzed.graph);
+            bpGraph.id = bpId;
+            const sys = resolveStructureNameSync(bpGraph);
+            addedNodes.push({
+              id: bpId,
+              title: sys.nameZh || bp.spec.formula,
+              x: 520,
+              y: 120 + (edge.products.length + i) * 190,
+              iupac_en: sys.nameEn !== 'Empty' ? sys.nameEn : undefined,
+              stoich_ratio: bp.coeff,
+              stoich_mode: 'stoichiometric' as const,
+              graph: bpGraph,
+              notes: `重算自动补齐副产物（${bp.spec.formula}）`,
+            });
+          } catch {
+            // 跳过无法解析的副产物
+          }
+        }
+        if (addedNodes.length > 0) {
+          const nextDoc: CanvasDocument = {
+            ...doc,
+            nodes: [...doc.nodes, ...addedNodes],
+            edges: doc.edges.map((e) =>
               e.id === edgeId
                 ? {
                     ...e,
-                    stoich_dirty: false,
-                    reactants: e.reactants.map((r) => {
-                      const nd = nodeMap.get(r.node_id);
-                      const ratio =
-                        typeof nd?.stoich_ratio === 'number' && nd.stoich_ratio > 0
-                          ? nd.stoich_ratio
-                          : r.coeff;
-                      return { ...r, coeff: ratio, equiv: nd?.stoich_mode === 'excess' ? 2 : 1 };
-                    }),
+                    products: [
+                      ...e.products,
+                      ...addedNodes.map((n, idx) => ({
+                        node_id: n.id,
+                        coeff: autoComp.byproducts[idx]?.coeff ?? 1,
+                        equiv: 1,
+                        mass_g: null,
+                        moles_mmol: 0,
+                        is_limiting: false,
+                      })),
+                    ],
                   }
                 : e
             ),
-          },
-          statusMessage: '已按修改后的物质用量同步反应边并清除虚线待重算状态',
-        };
-      });
+          };
+          nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
+          const recomputed = await recomputeCanvasDag(nextDoc);
+          set((s) => ({
+            undoStack: [...s.undoStack.slice(-29), s.doc],
+            redoStack: [],
+            doc: recomputed,
+          }));
+          const rebal = await get().autoBalanceEdge(edgeId);
+          if (rebal.balanced) {
+            set({
+              statusMessage: `重算已自动补齐缺失副产物（${addedNodes.map((n) => n.title).join(' + ')}）并恢复实线`,
+            });
+            await get().computeEdgeThermodynamics(edgeId);
+            void get().playEdge3DTrajectory(edgeId);
+            return;
+          }
+        }
+      }
+      const warn = `产物不全：缺少含 ${missingOnProductSide.join('、')} 元素的产物`;
+      set((state) => ({
+        doc: {
+          ...state.doc,
+          edges: state.doc.edges.map((e) =>
+            e.id === edgeId ? { ...e, stoich_dirty: true, stoich_warning: warn } : e
+          ),
+        },
+        statusMessage: `⚠️ ${warn}，请补齐产物或重新推演（已保留虚线）`,
+      }));
+      return;
     }
-    await get().computeEdgeThermodynamics(edgeId);
-    void get().playEdge3DTrajectory(edgeId);
+
+    const fallbackWarn = `无法配平：${bal.message}`;
+    set((state) => ({
+      doc: {
+        ...state.doc,
+        edges: state.doc.edges.map((e) =>
+          e.id === edgeId ? { ...e, stoich_dirty: true, stoich_warning: fallbackWarn } : e
+        ),
+      },
+      statusMessage: `⚠️ ${fallbackWarn}，请检查反应物或产物是否完整（已保留虚线）`,
+    }));
   },
 
   recalculateAllDirtyEdges: async () => {
@@ -2755,38 +3262,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (dirtyIds.size === 0) return { recalculated: 0, balanced: 0 };
     const orderedIds = topologicalSortEdgeIds(doc.edges).filter((id) => dirtyIds.has(id));
     let balanced = 0;
+    let incomplete = 0;
     for (const eid of orderedIds) {
-      const res = await get().autoBalanceEdge(eid);
-      if (res.balanced) {
+      await get().recalculateEdgeFromStoich(eid);
+      const afterEdge = get().doc.edges.find((e) => e.id === eid);
+      if (afterEdge && !afterEdge.stoich_dirty) {
         balanced += 1;
       } else {
-        set((state) => {
-          const nodeMap = new Map(state.doc.nodes.map((n) => [n.id, n]));
-          return {
-            doc: {
-              ...state.doc,
-              edges: state.doc.edges.map((e) =>
-                e.id === eid
-                  ? {
-                      ...e,
-                      stoich_dirty: false,
-                      reactants: e.reactants.map((r) => {
-                        const nd = nodeMap.get(r.node_id);
-                        const ratio = typeof nd?.stoich_ratio === 'number' && nd.stoich_ratio > 0 ? nd.stoich_ratio : r.coeff;
-                        return { ...r, coeff: ratio, equiv: nd?.stoich_mode === 'excess' ? 2 : 1 };
-                      }),
-                    }
-                  : e
-              ),
-            },
-          };
-        });
+        incomplete += 1;
       }
     }
     const refreshed = await recomputeCanvasDag(get().doc);
     set({
       doc: refreshed,
-      statusMessage: `已完成全路线 ${orderedIds.length} 步计量级联重算（自动配平 ${balanced} 步），实线已恢复`,
+      statusMessage:
+        incomplete > 0
+          ? `已完成 ${balanced}/${orderedIds.length} 步重算；另有 ${incomplete} 步因反应物或产物不全未能配平，已保留虚线提示补齐`
+          : `已完成全路线 ${orderedIds.length} 步计量级联重算（自动配平 ${balanced} 步），实线已恢复`,
     });
     return { recalculated: orderedIds.length, balanced };
   },
@@ -3783,6 +4275,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
 
       const allNewNodes: CanvasNode[] = [...primaryNodes, ...byproductEntries.map((b) => b.node)];
+      // 幂等去重保护：若画布上已存在相同反应物 + 相同产物分子式集合的反应边，则就地更新不再重复写入
+      if (reactantNodes.length > 0 && allNewNodes.length > 0) {
+        const targetRKey = buildNodeIdSetKey(reactantNodes.map((n) => n.id));
+        const targetPKey = buildFormulaMultisetKey(allNewNodes.map((n) => n.graph));
+        const dupEdge = doc.edges.find((e) => {
+          if (buildNodeIdSetKey(e.reactants.map((r) => r.node_id)) !== targetRKey) return false;
+          const pGraphs = e.products
+            .map((p) => doc.nodes.find((n) => n.id === p.node_id)?.graph)
+            .filter((g): g is ChemGraph => Boolean(g));
+          return pGraphs.length === e.products.length && buildFormulaMultisetKey(pGraphs) === targetPKey;
+        });
+        if (dupEdge) {
+          await get().autoBalanceEdge(dupEdge.id);
+          set({
+            activeNodeId: dupEdge.products[0]?.node_id ?? activeNodeId,
+            statusMessage: `产物「${prodNode.title}」已在画布中，已就地同步配平（未重复写入）`,
+          });
+          return;
+        }
+      }
       const productStoichEntries = [
         ...primaryNodes.map((pn) => ({
           node_id: pn.id,
@@ -3901,6 +4413,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     );
     const fallbackSrc = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
     const reactantIds = validReactantIds.length > 0 ? validReactantIds : fallbackSrc ? [fallbackSrc.id] : [];
+
+    // 幂等去重保护：避免重复点击「写入全部产物」生成重复节点
+    if (reactantIds.length > 0) {
+      const targetRKey = buildNodeIdSetKey(reactantIds);
+      const targetPKey = buildFormulaMultisetKey(items.map((it) => it.graph));
+      const dupEdge = doc.edges.find((e) => {
+        if (buildNodeIdSetKey(e.reactants.map((r) => r.node_id)) !== targetRKey) return false;
+        const pGraphs = e.products
+          .map((p) => doc.nodes.find((n) => n.id === p.node_id)?.graph)
+          .filter((g): g is ChemGraph => Boolean(g));
+        return pGraphs.length === e.products.length && buildFormulaMultisetKey(pGraphs) === targetPKey;
+      });
+      if (dupEdge) {
+        await get().autoBalanceEdge(dupEdge.id);
+        set({
+          activeNodeId: dupEdge.products[0]?.node_id ?? activeNodeId,
+          statusMessage: '一阶段全套产物已在画布中，已就地同步配平（未重复写入）',
+        });
+        return;
+      }
+    }
 
     const createdNodes: CanvasNode[] = [];
     for (let idx = 0; idx < items.length; idx++) {

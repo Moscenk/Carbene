@@ -239,6 +239,15 @@ export interface StoichEntry {
   is_limiting: boolean;
 }
 
+export interface MissingSpeciesSnapshot {
+  title: string;
+  formula: string;
+  iupac_en?: string;
+  common_name?: string;
+  graph: ChemGraph;
+  coeff?: number;
+}
+
 export interface ReactionEdge {
   id: string;
   reactants: StoichEntry[];
@@ -251,6 +260,12 @@ export interface ReactionEdge {
   step_label?: string;
   /** 反应生成后若用户修改了关联物质卡片的用量/比例，箭头变虚线提示需重新推演或配平 */
   stoich_dirty?: boolean;
+  /** 删除反应物节点后暂存的缺失反应物快照，供虚线箭头提示「反应物不全」与一键补齐 */
+  missing_reactants?: MissingSpeciesSnapshot[];
+  /** 删除产物节点后暂存的缺失产物快照，供虚线箭头重算时自动补齐或提示 */
+  missing_products?: MissingSpeciesSnapshot[];
+  /** 重算失败时的明确化学诊断提示 */
+  stoich_warning?: string;
 }
 
 export interface CanvasDocument {
