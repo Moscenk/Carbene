@@ -41,6 +41,10 @@ export const CommandPalette: React.FC = () => {
   const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
   const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
+  const setShowPhaseModal = useWorkspaceStore((s) => s.setShowPhaseModal);
+  const setShowCrystalModal = useWorkspaceStore((s) => s.setShowCrystalModal);
+  const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
+  const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
   const setThemePreset = useWorkspaceStore((s) => s.setThemePreset);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
@@ -166,6 +170,41 @@ export const CommandPalette: React.FC = () => {
         label: '打开完整 118 元素交互式周期表',
         keywords: 'periodic table elements 118 周期表 元素',
         run: () => setShowPeriodicModal(true),
+      },
+      {
+        id: 'open-phase-diagram',
+        category: '化学实验室',
+        label: '打开动态热力学相图实验室（T–x / P–x 连续平衡 · Pourbaix E–pH）',
+        keywords: 'phase pourbaix nasa9 gem thermo sweep 相图 腐蚀 钝化 热力学',
+        run: () => setShowPhaseModal(true),
+      },
+      {
+        id: 'open-crystal-lab',
+        category: '化学实验室',
+        label: '打开晶体与固相材料实验室（.cif · 3D 晶胞/配位多面体 · 粉末 XRD）',
+        keywords: 'crystal cif xrd polyhedra supercell 晶体 晶胞 衍射',
+        run: () => setShowCrystalModal(true),
+      },
+      {
+        id: 'open-isomer-explorer',
+        category: '化学实验室',
+        label: '打开立体异构体 / 互变异构 / 共振极限式全景展开器',
+        keywords: 'isomer stereoisomer tautomer resonance 异构 互变 共振',
+        run: () => setShowIsomerModal(true),
+      },
+      {
+        id: 'open-weighing-workbench',
+        category: '实验工作台',
+        label: '打开全路线称量配料与实验投料单工作台 (g / mg / mL)',
+        keywords: 'weighing stoichiometry prep sheet 称量 配料 投料单',
+        run: () => openWorkbenchModal('stoich'),
+      },
+      {
+        id: 'open-titration-beaker',
+        category: '实验工作台',
+        label: '打开可视化滴定管与指示剂变色烧杯实验室',
+        keywords: 'titration beaker indicator buffer pka 滴定 烧杯 指示剂 缓冲',
+        run: () => openWorkbenchModal('titration'),
       },
       ...(isDesktop
         ? [

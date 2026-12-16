@@ -131,6 +131,7 @@ pub fn run() {
             commands::chem_enumerate_fukui_candidates,
             commands::chem_build_aligned_complex_xyz,
             commands::solve_inorganic_equilibrium,
+            commands::sweep_inorganic_equilibrium,
             commands::get_graphedit_model_status,
             commands::download_graphedit_model,
             commands::predict_graphedit_offline,

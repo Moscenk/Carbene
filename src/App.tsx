@@ -54,6 +54,18 @@ const RetrosynthesisModal = lazy(() =>
 const ThemeModal = lazy(() =>
   import('./ui/ThemeModal').then((m) => ({ default: m.ThemeModal }))
 );
+const PhaseDiagramModal = lazy(() =>
+  import('./ui/PhaseDiagramModal').then((m) => ({ default: m.PhaseDiagramModal }))
+);
+const CrystalLabModal = lazy(() =>
+  import('./ui/CrystalLabModal').then((m) => ({ default: m.CrystalLabModal }))
+);
+const IsomerExplorerModal = lazy(() =>
+  import('./ui/IsomerExplorerModal').then((m) => ({ default: m.IsomerExplorerModal }))
+);
+const LabWorkbenchModal = lazy(() =>
+  import('./ui/LabWorkbenchModal').then((m) => ({ default: m.LabWorkbenchModal }))
+);
 
 export const App: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
@@ -69,9 +81,13 @@ export const App: React.FC = () => {
   const showQuantumModal = useWorkspaceStore((s) => s.showQuantumModal);
   const showPeriodicModal = useWorkspaceStore((s) => s.showPeriodicModal);
   const showThemeModal = useWorkspaceStore((s) => s.showThemeModal);
-const showEncyclopediaModal = useWorkspaceStore((s) => s.showEncyclopediaModal);
-const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
+  const showEncyclopediaModal = useWorkspaceStore((s) => s.showEncyclopediaModal);
+  const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   const showRetroModal = useWorkspaceStore((s) => s.showRetroModal);
+  const showPhaseModal = useWorkspaceStore((s) => s.showPhaseModal);
+  const showCrystalModal = useWorkspaceStore((s) => s.showCrystalModal);
+  const showIsomerModal = useWorkspaceStore((s) => s.showIsomerModal);
+  const showWorkbenchModal = useWorkspaceStore((s) => s.showWorkbenchModal);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
@@ -144,6 +160,10 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
         if (st.showEncyclopediaModal) { st.setShowEncyclopediaModal(false); return; }
         if (st.showOcsrModal) { st.setShowOcsrModal(false); return; }
         if (st.showThemeModal) { st.setShowThemeModal(false); return; }
+        if (st.showPhaseModal) { st.setShowPhaseModal(false); return; }
+        if (st.showCrystalModal) { st.setShowCrystalModal(false); return; }
+        if (st.showIsomerModal) { st.setShowIsomerModal(false); return; }
+        if (st.showWorkbenchModal) { st.setShowWorkbenchModal(false); return; }
         if (st.showBatchDrawer) { st.toggleBatchDrawer(); return; }
         return;
       }
@@ -231,6 +251,17 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
         const text = await file.text();
         useWorkspaceStore.getState().setCustomCubeData({ name: file.name, content: text });
         useWorkspaceStore.getState().setInspectorTab('3d');
+      } else if (ext === 'cif') {
+        const text = await file.text();
+        const st = useWorkspaceStore.getState();
+        st.setPendingCifImport({ name: file.name, content: text });
+        st.setShowCrystalModal(true);
+      } else if (ext === 'jdx' || ext === 'dx') {
+        const text = await file.text();
+        const st = useWorkspaceStore.getState();
+        st.setPendingExpSpecImport({ name: file.name, content: text });
+        if (!st.show3DDrawer) st.toggle3DDrawer();
+        st.setInspectorTab('spec');
       } else if (ext === 'png') {
         const buf = new Uint8Array(await file.arrayBuffer());
         await importRawFile(file.name, ext, null, buf);
@@ -642,7 +673,7 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
               松手即可导入化学文件
             </div>
             <div className="text-xs text-slate-400 mt-1">
-              支持 Smart-PNG（自动还原可编辑分子图）、Smart-SVG、.mol、多分子 .sdf 与 .chemdoc
+              支持 Smart-PNG、Smart-SVG、.mol/.sdf、.chemdoc、.cube、晶体 .cif 与实测波谱 .jdx/.dx
             </div>
           </div>
         </div>
@@ -659,6 +690,10 @@ const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
         {showEncyclopediaModal && <EncyclopediaModal />}
         {showOcsrModal && <OcsrModal />}
         {showRetroModal && <RetrosynthesisModal />}
+        {showPhaseModal && <PhaseDiagramModal />}
+        {showCrystalModal && <CrystalLabModal />}
+        {showIsomerModal && <IsomerExplorerModal />}
+        {showWorkbenchModal && <LabWorkbenchModal />}
       </Suspense>
       <CommandPalette />
     </div>

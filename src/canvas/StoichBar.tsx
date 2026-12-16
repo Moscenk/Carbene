@@ -34,6 +34,7 @@ export const StoichBar: React.FC = () => {
   const reorderEdges = useWorkspaceStore((s) => s.reorderEdges);
   const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
+  const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
 
   const [collapsed, setCollapsed] = useState(false);
   const [showElnMenu, setShowElnMenu] = useState(false);
@@ -128,6 +129,15 @@ export const StoichBar: React.FC = () => {
                 </button>
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => openWorkbenchModal('stoich')}
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans font-medium"
+              title="打开全路线实战称量配料与投料克重/体积计算表"
+            >
+              <Scale className="w-3 h-3 text-emerald-400" />
+              称量配料单
+            </button>
             <div className="relative font-sans" ref={elnMenuRef}>
               <button
                 type="button"

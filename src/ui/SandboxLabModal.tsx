@@ -6,13 +6,21 @@ import {
   FlaskConical,
   Play,
   Plus,
+  RotateCcw,
   Sparkles,
   Sun,
   CheckCircle2,
   Thermometer,
   Trophy,
+  Undo2,
   X,
 } from 'lucide-react';
+import {
+  CURVED_ARROW_CHALLENGES,
+  evaluateUserCurvedArrows,
+  type CurvedArrowEvaluation,
+  type UserCurvedArrow,
+} from '../kernel/isomerAndMechanismLab';
 import {
   SANDBOX_SUBSTANCE_PRESETS,
   simulateReactionSandbox,
@@ -45,6 +53,13 @@ export const SandboxLabModal: React.FC = () => {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   // 寓教于乐：互动化学闯关任务（实时判定当前沙盒条件是否达成目标）
   const [challengeIdx, setChallengeIdx] = useState<number | null>(null);
+  const [sandboxMode, setSandboxMode] = useState<'conditions' | 'arrows'>('conditions');
+  const [arrowLevelIdx, setArrowLevelIdx] = useState<number>(0);
+  const [pendingFromSite, setPendingFromSite] = useState<string | null>(null);
+  const [userArrows, setUserArrows] = useState<UserCurvedArrow[]>([]);
+  const [arrowEval, setArrowEval] = useState<CurvedArrowEvaluation | null>(null);
+  const [showArrowHint, setShowArrowHint] = useState(false);
+  const [passedArrowIds, setPassedArrowIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!showSandboxModal) return;
@@ -98,6 +113,41 @@ export const SandboxLabModal: React.FC = () => {
     sim && sim.pathways.length > 0
       ? sim.pathways[Math.min(selectedPathIdx, sim.pathways.length - 1)]
       : null;
+
+  const arrowChallenge = CURVED_ARROW_CHALLENGES[arrowLevelIdx] ?? CURVED_ARROW_CHALLENGES[0];
+
+  const handleSelectArrowLevel = (idx: number) => {
+    setArrowLevelIdx(idx);
+    setPendingFromSite(null);
+    setUserArrows([]);
+    setArrowEval(null);
+    setShowArrowHint(false);
+  };
+
+  const handleClickChallengeSite = (siteId: string) => {
+    if (!pendingFromSite) {
+      setPendingFromSite(siteId);
+      return;
+    }
+    if (pendingFromSite === siteId) {
+      setPendingFromSite(null);
+      return;
+    }
+    const exists = userArrows.some((a) => a.fromSiteId === pendingFromSite && a.toSiteId === siteId);
+    if (!exists) {
+      setUserArrows((prev) => [...prev, { fromSiteId: pendingFromSite, toSiteId: siteId }]);
+      setArrowEval(null);
+    }
+    setPendingFromSite(null);
+  };
+
+  const handleSubmitArrows = () => {
+    const res = evaluateUserCurvedArrows(arrowChallenge, userArrows);
+    setArrowEval(res);
+    if (res.passed && !passedArrowIds.includes(arrowChallenge.id)) {
+      setPassedArrowIds((prev) => [...prev, arrowChallenge.id]);
+    }
+  };
 
   const handleLoadSubstratePreset = async (name: string, smiles: string) => {
     setActionMsg(`正在加载底物 ${name}...`);
@@ -245,22 +295,317 @@ export const SandboxLabModal: React.FC = () => {
     >
       <div className="w-full max-w-5xl max-h-[90vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-slate-900/95">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3 bg-slate-900/95 flex-wrap">
           <div className="flex items-center gap-2">
             <FlaskConical className="w-4 h-4 text-emerald-400" />
             <h2 className="text-sm font-semibold text-slate-100">
-              反应沙盒 (Universe Sandbox) — 条件动力学竞争与自动机理引用
+              反应沙盒与机理闯关 — 条件动力学竞争 · 亲手画弯箭头判分
             </h2>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowSandboxModal(false)}
-            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setSandboxMode('conditions')}
+                className={`px-3 py-1 rounded-md font-medium ${
+                  sandboxMode === 'conditions' ? 'cb-pill-accent' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                反应条件沙盒
+              </button>
+              <button
+                type="button"
+                onClick={() => setSandboxMode('arrows')}
+                className={`px-3 py-1 rounded-md font-medium ${
+                  sandboxMode === 'arrows' ? 'cb-pill-accent' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                亲手画弯箭头闯关 ({passedArrowIds.length}/{CURVED_ARROW_CHALLENGES.length})
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSandboxModal(false)}
+              className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
+        {sandboxMode === 'arrows' ? (
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+            <div className="lg:col-span-4 space-y-2 bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-200">机理关卡列表 (8 关)</span>
+                <span className="cb-pill-success px-2 py-0.5 rounded font-mono">
+                  已通关 {passedArrowIds.length}/{CURVED_ARROW_CHALLENGES.length}
+                </span>
+              </div>
+              <div className="space-y-1.5 max-h-[55vh] overflow-y-auto pr-1">
+                {CURVED_ARROW_CHALLENGES.map((ch, idx) => {
+                  const done = passedArrowIds.includes(ch.id);
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => handleSelectArrowLevel(idx)}
+                      className={`w-full text-left p-2.5 rounded-lg border transition-colors ${
+                        arrowLevelIdx === idx
+                          ? 'cb-pill-accent font-semibold'
+                          : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="truncate">
+                          #{ch.level} {ch.titleZh}
+                        </span>
+                        {done && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                      </div>
+                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] opacity-80 mt-0.5">
+                        {ch.categoryZh} · {ch.difficulty} · 需 {ch.requiredArrows.length} 条弯箭头
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="lg:col-span-8 space-y-3">
+              <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-100">
+                      关卡 {arrowChallenge.level}：{arrowChallenge.titleZh}
+                    </div>
+                    <div className="text-slate-300 mt-0.5">{arrowChallenge.promptZh}</div>
+                  </div>
+                  <span className="cb-pill-ai px-2.5 py-1 rounded font-mono shrink-0">
+                    {arrowChallenge.equationZh}
+                  </span>
+                </div>
+
+                {/* Interactive Curved Arrow SVG Stage */}
+                <div className="relative rounded-xl bg-slate-900 border border-slate-800 p-2">
+                  <svg viewBox="0 0 430 225" className="w-full h-60 select-none">
+                    <defs>
+                      <marker
+                        id="cb-arrow-head"
+                        markerWidth="8"
+                        markerHeight="8"
+                        refX="6"
+                        refY="4"
+                        orient="auto"
+                      >
+                        <path d="M 0 0 L 8 4 L 0 8 z" fill="#f59e0b" />
+                      </marker>
+                    </defs>
+
+                    {/* Static chemical bonds */}
+                    {arrowChallenge.bonds.map((b) => {
+                      const s1 = arrowChallenge.sites.find((s) => s.id === b.from);
+                      const s2 = arrowChallenge.sites.find((s) => s.id === b.to);
+                      if (!s1 || !s2) return null;
+                      const dx = s2.x - s1.x;
+                      const dy = s2.y - s1.y;
+                      const len = Math.hypot(dx, dy) || 1;
+                      const nx = (-dy / len) * 3.5;
+                      const ny = (dx / len) * 3.5;
+                      return (
+                        <g key={b.id}>
+                          <line
+                            x1={s1.x + (b.order > 1 ? nx : 0)}
+                            y1={s1.y + (b.order > 1 ? ny : 0)}
+                            x2={s2.x + (b.order > 1 ? nx : 0)}
+                            y2={s2.y + (b.order > 1 ? ny : 0)}
+                            stroke="#cbd5e1"
+                            strokeWidth="2.5"
+                          />
+                          {b.order >= 2 && (
+                            <line
+                              x1={s1.x - nx}
+                              y1={s1.y - ny}
+                              x2={s2.x - nx}
+                              y2={s2.y - ny}
+                              stroke="#cbd5e1"
+                              strokeWidth="2.5"
+                            />
+                          )}
+                        </g>
+                      );
+                    })}
+
+                    {/* User drawn curved arrows */}
+                    {userArrows.map((ua, idx) => {
+                      const s1 = arrowChallenge.sites.find((s) => s.id === ua.fromSiteId);
+                      const s2 = arrowChallenge.sites.find((s) => s.id === ua.toSiteId);
+                      if (!s1 || !s2) return null;
+                      const mx = (s1.x + s2.x) / 2;
+                      const my = (s1.y + s2.y) / 2;
+                      const dx = s2.x - s1.x;
+                      const dy = s2.y - s1.y;
+                      const len = Math.hypot(dx, dy) || 1;
+                      const lift = Math.min(58, Math.max(28, len * 0.42));
+                      const cx = mx - (-dy / len) * lift * 0.55;
+                      const cy = my - Math.abs(dx / len) * lift - 24;
+                      const endX = s2.x - (dx / len) * 20;
+                      const endY = s2.y - (dy / len) * 20;
+                      return (
+                        <path
+                          key={`${ua.fromSiteId}-${ua.toSiteId}-${idx}`}
+                          d={`M ${s1.x} ${s1.y - 10} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`}
+                          fill="none"
+                          stroke="#f59e0b"
+                          strokeWidth="2.5"
+                          markerEnd="url(#cb-arrow-head)"
+                        />
+                      );
+                    })}
+
+                    {/* Clickable Donor / Acceptor Sites */}
+                    {arrowChallenge.sites.map((site) => {
+                      const isPicked = pendingFromSite === site.id;
+                      const isBondSite = !site.atomSymbol;
+                      const strokeCol = isPicked
+                        ? '#38bdf8'
+                        : site.role === 'donor'
+                          ? '#f59e0b'
+                          : site.role === 'acceptor'
+                            ? '#10b981'
+                            : '#a855f7';
+                      return (
+                        <g
+                          key={site.id}
+                          onClick={() => handleClickChallengeSite(site.id)}
+                          className="cursor-pointer"
+                        >
+                          <title>{`${site.label}：${site.hintZh}`}</title>
+                          <circle
+                            cx={site.x}
+                            cy={site.y}
+                            r={isBondSite ? 15 : 21}
+                            fill={isPicked ? '#0284c7' : '#0f172a'}
+                            fillOpacity={isBondSite && !isPicked ? 0.85 : 1}
+                            stroke={strokeCol}
+                            strokeWidth={isPicked ? 3 : 1.8}
+                            strokeDasharray={isBondSite ? '3 2' : undefined}
+                          />
+                          <text
+                            x={site.x}
+                            y={site.subLabel ? site.y - 1 : site.y + 4}
+                            textAnchor="middle"
+                            fill="#f8fafc"
+                            fontSize={isBondSite ? '9.5' : '11.5'}
+                            fontWeight="700"
+                            fontFamily="monospace"
+                          >
+                            {site.atomSymbol ?? site.subLabel}
+                          </text>
+                          {site.subLabel && site.atomSymbol && (
+                            <text
+                              x={site.x}
+                              y={site.y + 12}
+                              textAnchor="middle"
+                              fill="#fbbf24"
+                              fontSize="8.5"
+                              fontFamily="monospace"
+                            >
+                              {site.subLabel}
+                            </text>
+                          )}
+                          <text
+                            x={site.x}
+                            y={site.y + (isBondSite ? 26 : 33)}
+                            textAnchor="middle"
+                            fill="#94a3b8"
+                            fontSize="9"
+                          >
+                            {site.label}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+
+                  <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                    <div className="text-slate-300">
+                      {pendingFromSite
+                        ? `已选定起点「${arrowChallenge.sites.find((s) => s.id === pendingFromSite)?.label}」，请点击电子流向的目标位点...`
+                        : '操作：先点击电子富集起点（孤对/π键/σ键），再点击缺电子目标位点，即可画出一条弯箭头'}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={userArrows.length === 0}
+                        onClick={() => {
+                          setUserArrows((prev) => prev.slice(0, -1));
+                          setArrowEval(null);
+                        }}
+                        className="cb-btn-secondary px-2 py-1 rounded inline-flex items-center gap-1 disabled:opacity-40"
+                      >
+                        <Undo2 className="w-3 h-3" />
+                        撤销
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserArrows([]);
+                          setPendingFromSite(null);
+                          setArrowEval(null);
+                        }}
+                        className="cb-btn-secondary px-2 py-1 rounded inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        重置
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowArrowHint((v) => !v)}
+                        className="cb-btn-secondary px-2 py-1 rounded"
+                      >
+                        {showArrowHint ? '隐藏提示' : '提示'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSubmitArrows}
+                        className="cb-pill-accent px-3 py-1 rounded font-semibold"
+                      >
+                        提交 BE 守恒判分 ({userArrows.length}/{arrowChallenge.requiredArrows.length})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {showArrowHint && (
+                  <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-amber-200">
+                    提示：{arrowChallenge.hintZh}
+                  </div>
+                )}
+
+                {arrowEval && (
+                  <div
+                    className={`p-3 rounded-lg border space-y-1.5 ${
+                      arrowEval.passed ? 'cb-pill-success' : 'cb-pill-danger'
+                    }`}
+                  >
+                    <div className="font-semibold flex items-center justify-between">
+                      <span>
+                        {arrowEval.passed ? '🎉 判分通过！' : '⚠ 需要调整：'} {arrowEval.feedbackZh}
+                      </span>
+                      <span className="font-mono">{arrowEval.scorePct} 分</span>
+                    </div>
+                    <ul className="space-y-0.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                      {arrowEval.diagnostics.map((d, i) => (
+                        <li key={i}>{d}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
         {/* 寓教于乐：互动闯关任务条 */}
         <div className="px-4 py-2 border-b border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -638,6 +983,8 @@ export const SandboxLabModal: React.FC = () => {
             )}
           </div>
         </div>
+          </>
+        )}
       </div>
     </div>
   );

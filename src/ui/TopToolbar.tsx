@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Atom,
   BookOpen,
+  Box,
   Camera,
   CircleDot,
   Cpu,
@@ -14,16 +15,19 @@ import {
   FlaskConical,
   FolderOpen,
   GitBranch,
+  GitFork,
   Grid3X3,
   Layers,
   Palette,
   Plus,
   Redo2,
   Save,
+  Scale,
   Search,
   Sparkles,
   Table2,
   Tag,
+  TrendingUp,
   Undo2,
   Wrench,
 } from 'lucide-react';
@@ -87,6 +91,10 @@ export const TopToolbar: React.FC = () => {
   const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
   const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
   const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
+  const setShowPhaseModal = useWorkspaceStore((s) => s.setShowPhaseModal);
+  const setShowCrystalModal = useWorkspaceStore((s) => s.setShowCrystalModal);
+  const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
+  const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const toggleFormulaAnnotations = useWorkspaceStore((s) => s.toggleFormulaAnnotations);
   const showFormulaAnnotations = useWorkspaceStore((s) => s.showFormulaAnnotations);
@@ -633,6 +641,54 @@ export const TopToolbar: React.FC = () => {
               >
                 <Atom className="w-3.5 h-3.5 text-violet-400 shrink-0" />
                 <span>量子 / 波谱 / CFT 实验室</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowPhaseModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>热力学相图 (T-x / Pourbaix)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowCrystalModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <Box className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>晶体 3D / CIF / 粉末 XRD</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  openWorkbenchModal('stoich');
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <Scale className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>称量配料与滴定烧杯工作台</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowIsomerModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <GitFork className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                <span>异构体 / 互变 / 共振展开</span>
               </button>
 
               {isDesktop && (

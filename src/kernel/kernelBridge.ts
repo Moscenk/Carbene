@@ -1463,6 +1463,52 @@ export async function solveInorganicEquilibrium(
   return solveInorganicEquilibriumBrowserFallback(req);
 }
 
+export interface InorganicSweepRequest {
+  reactants: InorganicReactantInput[];
+  tMinK: number;
+  tMaxK: number;
+  steps?: number;
+  pressureAtm?: number;
+  solvent?: string;
+}
+
+export interface InorganicSweepSpeciesPoint {
+  formula: string;
+  displayFormula: string;
+  nameZh: string;
+  phase: string;
+  moles: number;
+}
+
+export interface InorganicSweepPoint {
+  tempK: number;
+  deltaGKj: number;
+  deltaHKj: number;
+  gasMoles: number;
+  reacted: boolean;
+  species: InorganicSweepSpeciesPoint[];
+}
+
+export interface InorganicSweepResult {
+  mode: string;
+  pressureAtm: number;
+  transitionTempK: number | null;
+  speciesKeys: string[];
+  points: InorganicSweepPoint[];
+  summaryZh: string;
+}
+
+export async function sweepInorganicEquilibrium(
+  request: InorganicSweepRequest
+): Promise<InorganicSweepResult | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<InorganicSweepResult>('sweep_inorganic_equilibrium', { request });
+  } catch {
+    return null;
+  }
+}
+
 export interface GraphEditModelStatus {
   installed: boolean;
   onnxReady: boolean;

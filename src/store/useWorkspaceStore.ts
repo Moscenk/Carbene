@@ -828,6 +828,13 @@ export interface WorkspaceState {
   showQuantumModal: boolean;
   showPeriodicModal: boolean;
   showRetroModal: boolean;
+  showPhaseModal: boolean;
+  showCrystalModal: boolean;
+  showIsomerModal: boolean;
+  showWorkbenchModal: boolean;
+  workbenchInitialTab: 'stoich' | 'titration';
+  pendingCifImport: { name: string; content: string } | null;
+  pendingExpSpecImport: { name: string; content: string } | null;
   orbitalOverlay3D: OrbitalOverlay3D;
   activeTrajectory: ActiveTrajectoryState | null;
   is3DLoading: boolean;
@@ -1003,6 +1010,14 @@ export interface WorkspaceState {
   setShowQuantumModal: (open: boolean) => void;
   setShowPeriodicModal: (open: boolean) => void;
   setShowRetroModal: (open: boolean) => void;
+  setShowPhaseModal: (open: boolean) => void;
+  setShowCrystalModal: (open: boolean) => void;
+  setShowIsomerModal: (open: boolean) => void;
+  setShowWorkbenchModal: (open: boolean) => void;
+  openWorkbenchModal: (tab?: 'stoich' | 'titration') => void;
+  setPendingCifImport: (payload: { name: string; content: string } | null) => void;
+  setPendingExpSpecImport: (payload: { name: string; content: string } | null) => void;
+  replaceNodeGraph: (nodeId: string, graph: ChemGraph, newTitle?: string) => void;
   applyRetrosynthesisToCanvas: (targetNodeId: string, route: RetrosynthesisDisconnection, direction: 'retro' | 'forward') => Promise<void>;
   setOrbitalOverlay3D: (mode: OrbitalOverlay3D) => void;
   setActiveTrajectory: (traj: ActiveTrajectoryState | null) => void;
@@ -1183,6 +1198,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showQuantumModal: false,
   showPeriodicModal: false,
   showRetroModal: false,
+  showPhaseModal: false,
+  showCrystalModal: false,
+  showIsomerModal: false,
+  showWorkbenchModal: false,
+  workbenchInitialTab: 'stoich',
+  pendingCifImport: null,
+  pendingExpSpecImport: null,
   sandboxConditions: { ...DEFAULT_SANDBOX_CONDITIONS },
   lastSandboxReport: null,
   sandboxReportOpen: true,
@@ -3158,6 +3180,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setShowQuantumModal: (open) => set({ showQuantumModal: open }),
   setShowPeriodicModal: (open) => set({ showPeriodicModal: open }),
   setShowRetroModal: (open) => set({ showRetroModal: open }),
+  setShowPhaseModal: (open) => set({ showPhaseModal: open }),
+  setShowCrystalModal: (open) => set({ showCrystalModal: open }),
+  setShowIsomerModal: (open) => set({ showIsomerModal: open }),
+  setShowWorkbenchModal: (open) => set({ showWorkbenchModal: open }),
+  openWorkbenchModal: (tab) =>
+    set({
+      showWorkbenchModal: true,
+      workbenchInitialTab: tab ?? 'stoich',
+    }),
+  setPendingCifImport: (payload) => set({ pendingCifImport: payload }),
+  setPendingExpSpecImport: (payload) => set({ pendingExpSpecImport: payload }),
+  replaceNodeGraph: (nodeId, graph, newTitle) => {
+    const { doc, undoStack, activeNodeId } = get();
+    const target = doc.nodes.find((n) => n.id === nodeId);
+    if (!target) return;
+    const cloned = cloneGraph(graph);
+    cloned.id = nodeId;
+    const analyzed = analyzeGraphLocal(cloned, false).graph;
+    const nextNodes = doc.nodes.map((n) =>
+      n.id === nodeId
+        ? {
+            ...n,
+            title: newTitle?.trim() ? newTitle.trim() : n.title,
+            graph: analyzed,
+          }
+        : n
+    );
+    set({
+      undoStack: [...undoStack.slice(-29), JSON.parse(JSON.stringify(doc))],
+      redoStack: [],
+      doc: { ...doc, nodes: nextNodes },
+      statusMessage: `已更新「${newTitle?.trim() || target.title}」的分子结构`,
+    });
+    if (activeNodeId === nodeId) {
+      void get().refreshActive3D();
+    }
+  },
   applyRetrosynthesisToCanvas: async (targetNodeId, route, direction) => {
     const { doc, undoStack } = get();
     const targetNode = doc.nodes.find((n) => n.id === targetNodeId);

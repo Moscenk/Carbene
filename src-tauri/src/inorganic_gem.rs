@@ -79,6 +79,66 @@ pub struct InorganicEquilibriumResult {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InorganicSweepRequest {
+    pub reactants: Vec<InorganicReactantInput>,
+    #[serde(default = "default_sweep_min")]
+    pub t_min_k: f64,
+    #[serde(default = "default_sweep_max")]
+    pub t_max_k: f64,
+    #[serde(default = "default_sweep_steps")]
+    pub steps: usize,
+    #[serde(default)]
+    pub pressure_atm: Option<f64>,
+    #[serde(default = "default_solvent")]
+    pub solvent: String,
+}
+
+fn default_sweep_min() -> f64 {
+    298.15
+}
+
+fn default_sweep_max() -> f64 {
+    1500.0
+}
+
+fn default_sweep_steps() -> usize {
+    21
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InorganicSweepSpeciesPoint {
+    pub formula: String,
+    pub display_formula: String,
+    pub name_zh: String,
+    pub phase: String,
+    pub moles: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InorganicSweepPoint {
+    pub temp_k: f64,
+    pub delta_g_kj: f64,
+    pub delta_h_kj: f64,
+    pub gas_moles: f64,
+    pub reacted: bool,
+    pub species: Vec<InorganicSweepSpeciesPoint>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InorganicSweepResult {
+    pub mode: String,
+    pub pressure_atm: f64,
+    pub transition_temp_k: Option<f64>,
+    pub species_keys: Vec<String>,
+    pub points: Vec<InorganicSweepPoint>,
+    pub summary_zh: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 struct Nasa9Interval {
     t_low: f64,
     t_high: f64,
@@ -1359,6 +1419,12 @@ pub fn solve_equilibrium_with_conn(
         .map_err(|e| format!("扫描 thermo_inorganic 失败: {e}"))?;
 
     // 按 (formula_ascii, phase) 去重，优先保留覆盖当前 temp_k 且吉布斯自由能更稳定的晶型
+    let pressure_atm = req.pressure_atm.unwrap_or(1.0).clamp(1e-4, 1e4);
+    let gas_p_corr_kj = if (pressure_atm - 1.0).abs() > 1e-6 {
+        R_KJ_MOL_K * temp_k * pressure_atm.ln()
+    } else {
+        0.0
+    };
     let mut best_by_key: HashMap<(String, String), (bool, CeaSpecies)> = HashMap::new();
     for row in rows.flatten() {
         let (_cea_name, formula_ascii, phase, hf, s298, t_min_opt, t_max_opt, nasa9_json) = row;
@@ -1374,8 +1440,14 @@ pub fn solve_equilibrium_with_conn(
         if !elems.keys().all(|k| elem_set.contains(k)) {
             continue;
         }
-        let Some((h_kj, _, g_kj)) = eval_nasa9_thermo(&nasa9_json, hf, s298, temp_k) else {
+        let Some((h_kj, _, raw_g_kj)) = eval_nasa9_thermo(&nasa9_json, hf, s298, temp_k) else {
             continue;
+        };
+        let is_gas = phase.eq_ignore_ascii_case("gas") || phase.eq_ignore_ascii_case("g");
+        let g_kj = if is_gas {
+            raw_g_kj + gas_p_corr_kj
+        } else {
+            raw_g_kj
         };
         let in_range = temp_k >= t_min - 1e-3 && temp_k <= t_max + 1e-3;
         let key = (formula_ascii.clone(), phase.clone());
@@ -1614,6 +1686,142 @@ pub fn solve_inorganic_equilibrium_cmd_impl(
     }
 }
 
+pub fn sweep_inorganic_equilibrium_with_conn(
+    conn: Option<&Connection>,
+    req: &InorganicSweepRequest,
+) -> Result<InorganicSweepResult, String> {
+    let t_min = req.t_min_k.clamp(200.0, 3000.0);
+    let t_max = req.t_max_k.clamp(t_min + 50.0, 3500.0);
+    let steps = req.steps.clamp(5, 35);
+    let pressure_atm = req.pressure_atm.unwrap_or(1.0).clamp(1e-4, 1e4);
+
+    let mut points = Vec::with_capacity(steps);
+    let mut keys_set: BTreeMap<String, ()> = BTreeMap::new();
+    let mut mode_seen = String::from("nasa9_gem");
+
+    for idx in 0..steps {
+        let frac = if steps > 1 {
+            idx as f64 / (steps - 1) as f64
+        } else {
+            0.0
+        };
+        let temp_k = ((t_min + (t_max - t_min) * frac) * 10.0).round() / 10.0;
+        let single_req = InorganicEquilibriumRequest {
+            reactants: req.reactants.clone(),
+            temp_k,
+            solvent: req.solvent.clone(),
+            pressure_atm: Some(pressure_atm),
+        };
+        let res = solve_equilibrium_with_conn(conn, &single_req)?;
+        if idx == 0 && res.mode != "none" {
+            mode_seen = res.mode.clone();
+        } else if res.reacted {
+            mode_seen = res.mode.clone();
+        }
+
+        let mut species = Vec::new();
+        let mut gas_moles = 0.0;
+        if res.reacted && !res.products.is_empty() {
+            for p in &res.products {
+                let key = if p.display_formula.is_empty() {
+                    p.formula.clone()
+                } else {
+                    p.display_formula.clone()
+                };
+                keys_set.insert(key, ());
+                if p.phase.eq_ignore_ascii_case("gas") || p.phase.eq_ignore_ascii_case("g") {
+                    gas_moles += p.moles;
+                }
+                species.push(InorganicSweepSpeciesPoint {
+                    formula: p.formula.clone(),
+                    display_formula: p.display_formula.clone(),
+                    name_zh: p.name_zh.clone(),
+                    phase: p.phase.clone(),
+                    moles: p.moles,
+                });
+            }
+        } else {
+            for r in &req.reactants {
+                let df = r.formula.trim().to_string();
+                let key = if df.is_empty() { r.title.clone() } else { df.clone() };
+                if !key.is_empty() {
+                    keys_set.insert(key.clone(), ());
+                }
+                let m = if r.moles.is_finite() && r.moles > 0.0 {
+                    r.moles
+                } else {
+                    1.0
+                };
+                species.push(InorganicSweepSpeciesPoint {
+                    formula: key.clone(),
+                    display_formula: key,
+                    name_zh: if r.title.trim().is_empty() {
+                        r.formula.clone()
+                    } else {
+                        r.title.clone()
+                    },
+                    phase: "condensed".to_string(),
+                    moles: m,
+                });
+            }
+        }
+
+        points.push(InorganicSweepPoint {
+            temp_k,
+            delta_g_kj: res.delta_g_kj,
+            delta_h_kj: res.delta_h_kj,
+            gas_moles: (gas_moles * 1000.0).round() / 1000.0,
+            reacted: res.reacted,
+            species,
+        });
+    }
+
+    let mut transition_temp_k = None;
+    for w in points.windows(2) {
+        let (a, b) = (&w[0], &w[1]);
+        if !a.reacted && b.reacted {
+            let dg_span = a.delta_g_kj - b.delta_g_kj;
+            let t_cross = if a.delta_g_kj >= 0.0 && b.delta_g_kj <= 0.0 && dg_span.abs() > 1e-6 {
+                a.temp_k + (b.temp_k - a.temp_k) * (a.delta_g_kj / dg_span)
+            } else {
+                0.5 * (a.temp_k + b.temp_k)
+            };
+            transition_temp_k = Some((t_cross * 10.0).round() / 10.0);
+            break;
+        }
+    }
+
+    let summary_zh = match transition_temp_k {
+        Some(tc) => format!(
+            "在 P = {pressure_atm:.2} atm 下扫描 {t_min:.0}–{t_max:.0} K（{steps} 点），检测到热力学相变/反应拐点 T* ≈ {tc:.1} K"
+        ),
+        None => format!(
+            "在 P = {pressure_atm:.2} atm 下完成 {t_min:.0}–{t_max:.0} K 连续热力学平衡扫描（{steps} 点）"
+        ),
+    };
+
+    Ok(InorganicSweepResult {
+        mode: mode_seen,
+        pressure_atm,
+        transition_temp_k,
+        species_keys: keys_set.into_keys().collect(),
+        points,
+        summary_zh,
+    })
+}
+
+pub fn sweep_inorganic_equilibrium_app(
+    app: &AppHandle,
+    req: &InorganicSweepRequest,
+) -> Result<InorganicSweepResult, String> {
+    match crate::kb_sqlite::with_core_db_readonly(app, |conn| {
+        sweep_inorganic_equilibrium_with_conn(Some(conn), req)
+    }) {
+        Ok(res) => Ok(res),
+        Err(_) => sweep_inorganic_equilibrium_with_conn(None, req),
+    }
+}
+
 pub fn solve_equilibrium_at_path(
     db_path: &Path,
     req: &InorganicEquilibriumRequest,
@@ -1808,5 +2016,74 @@ mod tests {
         assert!(res_cuo.products.iter().any(|p| p.formula == "Cu"));
         assert!(res_cuo.products.iter().any(|p| p.formula == "H2O"));
         assert!(res_cuo.delta_g_kj < 0.0);
+    }
+
+    #[test]
+    fn sweep_inorganic_equilibrium_works_offline_and_with_db() {
+        // 离线水相体系无数据库时也应正常返回多点扫描结果
+        let req_aq = InorganicSweepRequest {
+            reactants: vec![
+                InorganicReactantInput {
+                    formula: "Fe".into(),
+                    smiles: "[Fe]".into(),
+                    moles: 1.0,
+                    title: "铁".into(),
+                },
+                InorganicReactantInput {
+                    formula: "CuSO4".into(),
+                    smiles: "[Cu+2].[O-]S(=O)(=O)[O-]".into(),
+                    moles: 1.0,
+                    title: "硫酸铜".into(),
+                },
+            ],
+            t_min_k: 280.0,
+            t_max_k: 360.0,
+            steps: 5,
+            pressure_atm: Some(1.0),
+            solvent: "water".into(),
+        };
+        let aq_sweep = sweep_inorganic_equilibrium_with_conn(None, &req_aq).unwrap();
+        assert_eq!(aq_sweep.points.len(), 5);
+        assert!(aq_sweep.points.iter().all(|p| p.reacted));
+
+        // 有本地数据库时验证 CaCO3 热分解温度拐点与压力效应
+        let db = PathBuf::from(r"D:\Carbene\data\kb\carbene_core.sqlite");
+        if !db.exists() {
+            return;
+        }
+        let req_caco3 = InorganicSweepRequest {
+            reactants: vec![InorganicReactantInput {
+                formula: "CaCO3".into(),
+                smiles: String::new(),
+                moles: 1.0,
+                title: "碳酸钙".into(),
+            }],
+            t_min_k: 600.0,
+            t_max_k: 1400.0,
+            steps: 9,
+            pressure_atm: Some(1.0),
+            solvent: "neat".into(),
+        };
+        let res_1atm = crate::kb_sqlite::with_db_at_path_readonly(&db, |conn| {
+            sweep_inorganic_equilibrium_with_conn(Some(conn), &req_caco3)
+        })
+        .unwrap();
+        assert_eq!(res_1atm.points.len(), 9);
+        assert!(res_1atm.transition_temp_k.is_some());
+        let tc = res_1atm.transition_temp_k.unwrap();
+        assert!(tc > 900.0 && tc < 1300.0, "CaCO3 decomposition crossover should be ~1150 K, got {tc}");
+
+        // 低压 (0.05 atm) 应使分解拐点明显下降（勒夏特列原理）
+        let req_low_p = InorganicSweepRequest {
+            pressure_atm: Some(0.05),
+            ..req_caco3
+        };
+        let res_low_p = crate::kb_sqlite::with_db_at_path_readonly(&db, |conn| {
+            sweep_inorganic_equilibrium_with_conn(Some(conn), &req_low_p)
+        })
+        .unwrap();
+        if let Some(tc_low) = res_low_p.transition_temp_k {
+            assert!(tc_low < tc, "Lower pressure must reduce CaCO3 decomposition temperature: {tc_low} vs {tc}");
+        }
     }
 }

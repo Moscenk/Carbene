@@ -902,6 +902,14 @@ pub fn solve_inorganic_equilibrium(
 }
 
 #[tauri::command]
+pub fn sweep_inorganic_equilibrium(
+    app: AppHandle,
+    request: crate::inorganic_gem::InorganicSweepRequest,
+) -> Result<crate::inorganic_gem::InorganicSweepResult, String> {
+    crate::inorganic_gem::sweep_inorganic_equilibrium_app(&app, &request)
+}
+
+#[tauri::command]
 pub fn get_graphedit_model_status(
     app: AppHandle,
     custom_dir: Option<String>,

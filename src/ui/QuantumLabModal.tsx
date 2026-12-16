@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Atom, Gem, Layers, Orbit, Waves, X } from 'lucide-react';
 import { METAL_IONS, SPECTROCHEMICAL_LIGANDS, computeCftAnalysis, type ComplexGeometry } from '../kernel/inorganicCftEngine';
+import { computeHrmsIsotopePattern } from '../kernel/experimentalSpecEngine';
 import { predictSpectroscopy } from '../kernel/spectroscopyEngine';
 import {
   ACID_PRESETS,
@@ -78,6 +79,10 @@ export const QuantumLabModal: React.FC = () => {
   const acidPreset = ACID_PRESETS.find((a) => a.id === acidId) ?? ACID_PRESETS[3];
   const titration = useMemo(() => simulateTitrationCurve(acidPreset, 0.1, 25, 0.1), [acidPreset]);
   const spec = useMemo(() => (activeNode ? predictSpectroscopy(activeNode.graph) : null), [activeNode]);
+  const hrmsSummary = useMemo(
+    () => (activeNode ? computeHrmsIsotopePattern(activeNode.graph, 'M+H') : null),
+    [activeNode]
+  );
   const metalSpec = METAL_IONS.find((m) => m.id === metalId) ?? METAL_IONS[4];
   const ligandSpec = SPECTROCHEMICAL_LIGANDS.find((l) => l.id === ligandId) ?? SPECTROCHEMICAL_LIGANDS[4];
   const cft = useMemo(() => computeCftAnalysis(metalSpec, ligandSpec, cftGeom), [metalSpec, ligandSpec, cftGeom]);
@@ -672,6 +677,29 @@ export const QuantumLabModal: React.FC = () => {
                   </table>
                 </div>
               </div>
+
+              {hrmsSummary && (
+                <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-slate-200">
+                      HRMS 高分辨质谱与精细同位素峰簇 ({hrmsSummary.adductLabel})
+                    </span>
+                    <span className="font-mono text-sky-300">
+                      {hrmsSummary.formula} · 精确质量 {hrmsSummary.monoisotopicNeutralMass.toFixed(5)} Da · [M+H]⁺ {hrmsSummary.monoisotopicMz.toFixed(5)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono">
+                    {hrmsSummary.peaks.slice(0, 6).map((pk) => (
+                      <span
+                        key={pk.label}
+                        className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-200"
+                      >
+                        {pk.label}: {pk.mz.toFixed(4)} ({pk.relIntensityPct.toFixed(1)}%)
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

@@ -1,5 +1,37 @@
 import { validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
 import { fuseMultiTrackCandidates } from '../src/kernel/reactionConsensus';
+import {
+  computePourbaixDiagram,
+  queryPourbaixPoint,
+  simulateOfflineThermoSweep,
+} from '../src/kernel/phaseDiagramEngine';
+import {
+  CRYSTAL_PRESETS,
+  buildCrystalSupercell,
+  parseCifText,
+  simulatePowderXrd,
+} from '../src/kernel/crystalEngine';
+import {
+  compareSpectra,
+  computeHrmsIsotopePattern,
+  findFormulaByExactMass,
+  generateDemoExperimentalJdx,
+  parseExperimentalSpectrum,
+} from '../src/kernel/experimentalSpecEngine';
+import {
+  CURVED_ARROW_CHALLENGES,
+  enumerateResonanceStructures,
+  enumerateStereoisomers,
+  enumerateTautomers,
+  evaluateUserCurvedArrows,
+} from '../src/kernel/isomerAndMechanismLab';
+import { buildRouteWeighingPlan, exportWeighingPlanCsv } from '../src/kernel/stoichWorkbench';
+import {
+  ACID_PRESETS,
+  computeTitrationSnapshot,
+  evalIndicatorColor,
+} from '../src/kernel/physChemEngine';
+import { predictSpectroscopy } from '../src/kernel/spectroscopyEngine';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Molecule, ConformerGenerator, ForceFieldMMFF94, Resources } from 'openchemlib';
@@ -6216,6 +6248,257 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #81：浓硫酸 + 硫氰酸钾 (H₂SO₄ + KSCN) 无机平衡求解（HSCN + KHSO₄）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #82：支柱 1 — T-x/P-x 连续热力学扫描 (CaCO3 分解温度与 Haber-Bosch 压力响应)
+  try {
+    const caco3Sweep = simulateOfflineThermoSweep('caco3_decomp', 500, 1500, 1.0, 25);
+    if (!caco3Sweep.transitionTempK || caco3Sweep.transitionTempK < 1000 || caco3Sweep.transitionTempK > 1250) {
+      throw new Error(`Unexpected CaCO3 decomposition T*: ${caco3Sweep.transitionTempK}`);
+    }
+    const hbLow = simulateOfflineThermoSweep('haber_bosch', 650, 750, 1.0, 5);
+    const hbHigh = simulateOfflineThermoSweep('haber_bosch', 650, 750, 200.0, 5);
+    const nh3Low = hbLow.points[0].speciesMoles.NH3 ?? 0;
+    const nh3High = hbHigh.points[0].speciesMoles.NH3 ?? 0;
+    if (!(nh3High > nh3Low + 0.3)) {
+      throw new Error(`Expected higher NH3 yield at 200 atm: low=${nh3Low}, high=${nh3High}`);
+    }
+    results.push({
+      name: '回归测试 #82：动态 T-x/P-x 连续热力学平衡扫描（CaCO₃ 拐点 & Haber-Bosch 高压响应）',
+      ok: true,
+      detail: `CaCO₃ T*=${caco3Sweep.transitionTempK} K | Haber NH₃ 1atm=${nh3Low.toFixed(2)} → 200atm=${nh3High.toFixed(2)} mol`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #82：动态 T-x/P-x 连续热力学平衡扫描（CaCO₃ 拐点 & Haber-Bosch 压力响应）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #83：支柱 1 — Pourbaix (E-pH) 钢铁腐蚀/钝化/免疫热力学边界求解
+  try {
+    const feDiag = computePourbaixDiagram('Fe', { ionConcM: 1e-6, tempK: 298.15 });
+    const qImm = queryPourbaixPoint(feDiag, 7.0, -1.0);
+    const qCorr = queryPourbaixPoint(feDiag, 2.0, 0.0);
+    const qPass = queryPourbaixPoint(feDiag, 9.0, 0.3);
+    if (
+      qImm.species.domain !== 'immunity' ||
+      qCorr.species.domain !== 'corrosion' ||
+      qPass.species.domain !== 'passivation'
+    ) {
+      throw new Error(
+        `Unexpected Fe Pourbaix domains: imm=${qImm.species.domain}(${qImm.species.formula}), corr=${qCorr.species.domain}(${qCorr.species.formula}), pass=${qPass.species.domain}(${qPass.species.formula})`
+      );
+    }
+    results.push({
+      name: '回归测试 #83：Pourbaix E-pH 相图热力学全域求解（Fe 免疫 / 腐蚀 / 钝化三区准确识别）',
+      ok: true,
+      detail: `pH7,-1V→${qImm.species.formula} | pH2,0V→${qCorr.species.formula} | pH9,+0.3V→${qPass.species.formula}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #83：Pourbaix E-pH 相图热力学全域求解（Fe 免疫 / 腐蚀 / 钝化三区准确识别）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #84：支柱 2 — CIF 晶体解析、NaCl 超胞/CN=6 与 Cu Kα 粉末 XRD (200) 衍射峰
+  try {
+    const naclPreset = CRYSTAL_PRESETS.find((c) => c.id === 'nacl')!;
+    const naclCryst = parseCifText(naclPreset.cifText, 'NaCl');
+    if (naclCryst.unitCellAtoms.length !== 8) {
+      throw new Error(`Expected 8 atoms in NaCl conventional cell, got ${naclCryst.unitCellAtoms.length}`);
+    }
+    const sup = buildCrystalSupercell(naclCryst, 2, 2, 2);
+    if (sup.atoms.length !== 64 || sup.polyhedra.length === 0) {
+      throw new Error(`Expected 64 supercell atoms and polyhedra, got atoms=${sup.atoms.length}, poly=${sup.polyhedra.length}`);
+    }
+    const xrd = simulatePowderXrd(naclCryst, { wavelengthA: 1.5406 });
+    const peak200 = xrd.reflections.find((r) => Math.abs(r.twoTheta - 31.7) < 0.5 && r.relIntensity > 80);
+    if (!peak200) {
+      throw new Error(`Missing NaCl strong (200) Bragg peak near 31.7°, top=${xrd.reflections.slice(0, 5).map((r) => `${r.hklLabel}@${r.twoTheta}`).join(',')}`);
+    }
+    results.push({
+      name: '回归测试 #84：CIF 对称群展开 + 2×2×2 超胞与 Cu Kα 粉末 XRD (NaCl (200) ≈ 31.7°)',
+      ok: true,
+      detail: `unit=${naclCryst.unitCellAtoms.length} | supercell=${sup.atoms.length} | ρ=${naclCryst.densityGcm3} g/cm³ | (200)=${peak200.twoTheta}° (${peak200.relIntensity}%)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #84：CIF 晶体解析、NaCl 超胞/CN=6 与 Cu Kα 粉末 XRD (200) 衍射峰',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #85：支柱 3 — JCAMP-DX 实测谱图解析、镜像比对与 CDCl3/H2O 溶剂峰剔除
+  try {
+    const etohNode = mkN66('etoh_85', '乙醇', 'CCO');
+    const predSpec = predictSpectroscopy(etohNode.graph, { solvent: 'CDCl3' });
+    const demoJdx = generateDemoExperimentalJdx(predSpec, 'hnmr', 'Ethanol');
+    const expSpec = parseExperimentalSpectrum(demoJdx, 'ethanol.jdx');
+    const cmp = compareSpectra(predSpec, expSpec, 'hnmr');
+    if (
+      expSpec.modality !== 'hnmr' ||
+      cmp.matchScorePct < 70 ||
+      !cmp.solventResidues.some((s) => s.solventName.includes('CDCl₃'))
+    ) {
+      throw new Error(`Experimental NMR comparison mismatch: score=${cmp.matchScorePct}, residues=${cmp.solventResidues.length}`);
+    }
+    results.push({
+      name: '回归测试 #85：JCAMP-DX 实测 ¹H NMR 解析、镜像匹配度与 CDCl₃/H₂O 溶剂残余识别',
+      ok: true,
+      detail: `score=${cmp.matchScorePct}% | matched=${cmp.matched.length} | solventHits=${cmp.solventResidues.map((s) => s.expX).join(',')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #85：JCAMP-DX 实测 ¹H NMR 解析、镜像匹配度与 CDCl₃/H₂O 溶剂残余识别',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #86：支柱 3 — HRMS 精确同位素峰簇 (C6H5Br 1:1 / C6H5Cl 3:1) 与精确质量反推分子式
+  try {
+    const brPat = computeHrmsIsotopePattern({ C: 6, H: 5, Br: 1 }, 'M+');
+    const clPat = computeHrmsIsotopePattern({ C: 6, H: 5, Cl: 1 }, 'M+');
+    const brM2 = brPat.peaks.find((p) => p.nominalOffset === 2)?.relIntensityPct ?? 0;
+    const clM2 = clPat.peaks.find((p) => p.nominalOffset === 2)?.relIntensityPct ?? 0;
+    if (Math.abs(brM2 - 97) > 6 || Math.abs(clM2 - 32) > 5) {
+      throw new Error(`Halogen M+2 isotope ratio mismatch: Br=${brM2}%, Cl=${clM2}%`);
+    }
+    // 阿司匹林 C9H8O4 的 [M+H]+ 精确 m/z ≈ 181.04953
+    const candidates = findFormulaByExactMass(181.0495, 'M+H', 10, { N: 2, O: 6, S: 0, F: 0, Cl: 0, Br: 0 });
+    const aspirinHit = candidates.find((c) => c.formula === 'C9H8O4');
+    if (!aspirinHit || Math.abs(aspirinHit.ppmError) > 5) {
+      throw new Error(`Reverse mass failed for aspirin [M+H]+: hits=${candidates.map((c) => c.formula).join(',')}`);
+    }
+    results.push({
+      name: '回归测试 #86：HRMS 精细同位素卷积 (Br 1:1 / Cl 3:1) 与实测 m/z 反推分子式',
+      ok: true,
+      detail: `Br M+2=${brM2}% | Cl M+2=${clM2}% | 181.0495→${aspirinHit.formula} (${aspirinHit.ppmError} ppm)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #86：HRMS 精细同位素卷积 (Br 1:1 / Cl 3:1) 与实测 m/z 反推分子式',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #87：支柱 4 — 亲手画弯箭头机理闯关判分 (SN2 & 卡宾环丙烷化正反例)
+  try {
+    const sn2 = CURVED_ARROW_CHALLENGES.find((c) => c.id === 'sn2_bromomethane')!;
+    const sn2Ok = evaluateUserCurvedArrows(sn2, [
+      { fromSiteId: 'O_nu', toSiteId: 'C_el' },
+      { fromSiteId: 'B_cbr', toSiteId: 'Br_lg' },
+    ]);
+    const sn2Rev = evaluateUserCurvedArrows(sn2, [
+      { fromSiteId: 'C_el', toSiteId: 'O_nu' },
+      { fromSiteId: 'B_cbr', toSiteId: 'Br_lg' },
+    ]);
+    const carb = CURVED_ARROW_CHALLENGES.find((c) => c.id === 'carbene_cyclopropanation')!;
+    const carbOk = evaluateUserCurvedArrows(carb, [
+      { fromSiteId: 'PI', toSiteId: 'CARB' },
+      { fromSiteId: 'CARB', toSiteId: 'C2' },
+    ]);
+    if (!sn2Ok.passed || sn2Rev.passed || !carbOk.passed) {
+      throw new Error(`Arrow evaluation error: sn2Ok=${sn2Ok.passed}, sn2Rev=${sn2Rev.passed}, carbOk=${carbOk.passed}`);
+    }
+    results.push({
+      name: '回归测试 #87：交互式画弯箭头机理闯关 BE 守恒判分（SN2 & 卡宾环丙烷化）',
+      ok: true,
+      detail: `SN2 正向=${sn2Ok.scorePct}分 · 反向拦截=${sn2Rev.scorePct}分 · 卡宾环丙烷化=${carbOk.scorePct}分`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #87：交互式画弯箭头机理闯关 BE 守恒判分（SN2 & 卡宾环丙烷化）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #88：支柱 4 — 立体异构体 (2-溴丁烷)、互变异构 (丙酮 keto→enol) 与共振式 (乙酸根) 枚举
+  try {
+    const chBuBr = mkN66('brbu_88', '2-溴丁烷', 'CCC(C)Br');
+    const stereos = enumerateStereoisomers(chBuBr.graph);
+    if (stereos.length !== 2 || !stereos[1].relationshipZh.includes('对映异构体')) {
+      throw new Error(`Expected 2 enantiomers for 2-bromobutane, got ${stereos.length}`);
+    }
+    const acetone = mkN66('acet_88', '丙酮', 'CC(=O)C');
+    const tauts = enumerateTautomers(acetone.graph);
+    if (tauts.length < 2 || !tauts.some((t) => t.titleZh.includes('烯醇'))) {
+      throw new Error(`Expected keto+enol tautomers for acetone, got ${tauts.length}`);
+    }
+    const acetate = mkN66('aco_88', '乙酸根', 'CC(=O)[O-]');
+    const resForms = enumerateResonanceStructures(acetate.graph);
+    if (resForms.length < 2) {
+      throw new Error(`Expected >=2 resonance forms for acetate ion, got ${resForms.length}`);
+    }
+    results.push({
+      name: '回归测试 #88：立体异构体、酮–烯醇互变异构与负电荷共振极限式全景展开',
+      ok: true,
+      detail: `2-溴丁烷=${stereos.length}对映体 | 丙酮互变=${tauts.length}态 | 乙酸根共振=${resForms.length}式`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #88：立体异构体、酮–烯醇互变异构与负电荷共振极限式全景展开',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #89：支柱 5 — 全路线称量配料工作台 (目标克数反算 mmol/mL) 与可视化滴定指示剂变色/突跃
+  try {
+    const rNode = mkN66('bu_br_89', '1-溴丁烷', 'CCCCBr');
+    const pNode = mkN66('butene_89', '1-丁烯', 'CCC=C');
+    const doc89: CanvasDocument = {
+      id: 'doc-89',
+      title: 'Elimination Prep',
+      nodes: [rNode, pNode],
+      edges: [
+        {
+          id: 'e1',
+          reactants: [{ node_id: rNode.id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 10, is_limiting: true }],
+          products: [{ node_id: pNode.id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 8, is_limiting: false }],
+          yield_percent: 80,
+          reagents_text: 't-BuOK, THF',
+          mechanism_arrows: [],
+        },
+      ],
+    };
+    const plan = buildRouteWeighingPlan(doc89, { scaleMode: 'product_mass_g', targetValue: 5.61 });
+    const rowR = plan.steps[0]?.reactants[0];
+    if (!rowR || !rowR.isLimiting || rowR.mmol < 100 || !rowR.volumeMl || !exportWeighingPlanCsv(plan).includes('1-溴丁烷')) {
+      throw new Error(`Weighing plan mismatch: ${JSON.stringify(rowR)}`);
+    }
+
+    const acoh = ACID_PRESETS.find((a) => a.id === 'acoh')!;
+    const snapStart = computeTitrationSnapshot(acoh, 0, 0.1, 25, 0.1, 'phenolphthalein');
+    const snapEq = computeTitrationSnapshot(acoh, 25.0, 0.1, 25, 0.1, 'phenolphthalein');
+    const colAcid = evalIndicatorColor('phenolphthalein', 4.0);
+    const colBase = evalIndicatorColor('phenolphthalein', 10.2);
+    if (
+      snapStart.pH >= 4 ||
+      snapEq.pH <= 7.5 ||
+      snapEq.dpHdV <= snapStart.dpHdV ||
+      colAcid.hex === colBase.hex
+    ) {
+      throw new Error(`Titration snapshot mismatch: pH0=${snapStart.pH}, pHeq=${snapEq.pH}, dpEq=${snapEq.dpHdV}`);
+    }
+    results.push({
+      name: '回归测试 #89：称量配料单反向换算 (g/mL) 与可视化滴定突跃/指示剂变色引擎',
+      ok: true,
+      detail: `1-BrBu=${rowR.grossMassG.toFixed(2)}g (${rowR.volumeMl.toFixed(1)}mL) | AcOH pH0=${snapStart.pH}→pHeq=${snapEq.pH} (dpH/dV=${snapEq.dpHdV})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #89：称量配料单反向换算 (g/mL) 与可视化滴定突跃/指示剂变色引擎',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

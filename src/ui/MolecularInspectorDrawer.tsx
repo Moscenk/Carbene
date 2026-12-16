@@ -7,12 +7,15 @@ import {
   Copy,
   Dna,
   Eye,
+  FileUp,
   Gem,
+  GitFork,
   Layers,
   Orbit,
   PanelRightClose,
   Search,
   Sparkles,
+  Trash2,
   Waves,
 } from 'lucide-react';
 import {
@@ -45,6 +48,15 @@ import {
   type NmrSolvent,
 } from '../kernel/spectroscopyEngine';
 import {
+  HRMS_ADDUCTS,
+  compareSpectra,
+  computeHrmsIsotopePattern,
+  findFormulaByExactMass,
+  generateDemoExperimentalJdx,
+  parseExperimentalSpectrum,
+  type ExperimentalSpectrum,
+} from '../kernel/experimentalSpecEngine';
+import {
   ensureExtendedTemplatesLoaded,
   getAllStructureTemplates,
   subscribeTemplatesLoaded,
@@ -73,12 +85,33 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const setOrbitalOverlay3D = useWorkspaceStore((s) => s.setOrbitalOverlay3D);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
   const setActiveTemplate = useWorkspaceStore((s) => s.setActiveTemplate);
+  const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
+  const pendingExpSpecImport = useWorkspaceStore((s) => s.pendingExpSpecImport);
+  const setPendingExpSpecImport = useWorkspaceStore((s) => s.setPendingExpSpecImport);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
   // Spectroscopy tab state
   const [solvent, setSolvent] = useState<NmrSolvent>('CDCl3');
-  const [specSubTab, setSpecSubTab] = useState<'hnmr' | 'cnmr' | 'ir'>('hnmr');
+  const [specSubTab, setSpecSubTab] = useState<'hnmr' | 'cnmr' | 'ir' | 'hrms'>('hnmr');
+  const [expSpec, setExpSpec] = useState<ExperimentalSpectrum | null>(null);
+  const expFileRef = useRef<HTMLInputElement>(null);
+  const [hrmsAdductId, setHrmsAdductId] = useState<string>('M+H');
+  const [reverseMzInput, setReverseMzInput] = useState<string>('');
+  const [reversePpm, setReversePpm] = useState<number>(10);
+
+  useEffect(() => {
+    if (pendingExpSpecImport) {
+      const parsed = parseExperimentalSpectrum(
+        pendingExpSpecImport.content,
+        pendingExpSpecImport.name
+      );
+      setExpSpec(parsed);
+      setSpecSubTab(parsed.modality);
+      setInspectorTab('spec');
+      setPendingExpSpecImport(null);
+    }
+  }, [pendingExpSpecImport, setPendingExpSpecImport, setInspectorTab]);
 
   // Build tab state (48 Templates + Peptide + DNA/RNA)
   const [buildSubTab, setBuildSubTab] = useState<'templates' | 'peptide' | 'nucleic'>('templates');
@@ -127,6 +160,23 @@ export const MolecularInspectorDrawer: React.FC = () => {
       hoseCodes: activeOclAnalysis?.hoseCodes,
     });
   }, [activeNode, solvent, activeOclAnalysis]);
+
+  const expComparison = useMemo(() => {
+    if (!spec || !expSpec || specSubTab === 'hrms') return null;
+    if (expSpec.modality !== specSubTab) return null;
+    return compareSpectra(spec, expSpec, specSubTab);
+  }, [spec, expSpec, specSubTab]);
+
+  const hrmsPattern = useMemo(
+    () => (activeNode ? computeHrmsIsotopePattern(activeNode.graph, hrmsAdductId) : null),
+    [activeNode, hrmsAdductId]
+  );
+
+  const reverseFormulaHits = useMemo(() => {
+    const mz = Number(reverseMzInput);
+    if (!Number.isFinite(mz) || mz <= 1) return [];
+    return findFormulaByExactMass(mz, hrmsAdductId, reversePpm);
+  }, [reverseMzInput, hrmsAdductId, reversePpm]);
 
   const huckel = useMemo(
     () => (activeNode ? solveHuckelMO(activeNode.graph) : null),
@@ -342,14 +392,27 @@ export const MolecularInspectorDrawer: React.FC = () => {
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={toggle3DDrawer}
-          className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 shrink-0"
-          title="收起右侧分子检查器"
-        >
-          <PanelRightClose className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          {activeNode && (
+            <button
+              type="button"
+              onClick={() => setShowIsomerModal(true)}
+              className="cb-btn-secondary px-2 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] inline-flex items-center gap-1"
+              title="一键展开当前分子的立体异构体、互变异构体与共振极限式"
+            >
+              <GitFork className="w-3 h-3 text-violet-400" />
+              异构/共振
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={toggle3DDrawer}
+            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 shrink-0"
+            title="收起右侧分子检查器"
+          >
+            <PanelRightClose className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Unified Tab Strip */}
@@ -415,6 +478,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   { id: 'hnmr', label: '¹H NMR' },
                   { id: 'cnmr', label: '¹³C NMR' },
                   { id: 'ir', label: 'IR 红外' },
+                  { id: 'hrms', label: 'HRMS 质谱' },
                 ] as const
               ).map((st) => (
                 <button
@@ -431,20 +495,112 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1">
-              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">溶剂:</span>
-              <select
-                value={solvent}
-                onChange={(e) => setSolvent(e.target.value as NmrSolvent)}
-                className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200"
-              >
-                <option value="CDCl3">CDCl₃</option>
-                <option value="DMSO-d6">DMSO-d₆</option>
-                <option value="D2O">D₂O (淬灭活泼氢)</option>
-                <option value="none">纯样 (无溶剂峰)</option>
-              </select>
-            </div>
+            {specSubTab !== 'hrms' && (
+              <div className="flex items-center gap-1">
+                <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">溶剂:</span>
+                <select
+                  value={solvent}
+                  onChange={(e) => setSolvent(e.target.value as NmrSolvent)}
+                  className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200"
+                >
+                  <option value="CDCl3">CDCl₃</option>
+                  <option value="DMSO-d6">DMSO-d₆</option>
+                  <option value="D2O">D₂O (淬灭活泼氢)</option>
+                  <option value="none">纯样 (无溶剂峰)</option>
+                </select>
+              </div>
+            )}
           </div>
+
+          {specSubTab !== 'hrms' && (
+            <div className="flex items-center justify-between gap-1.5 flex-wrap px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-800">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => expFileRef.current?.click()}
+                  className="cb-btn-secondary px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] inline-flex items-center gap-1"
+                >
+                  <FileUp className="w-3 h-3 text-sky-400" />
+                  导入实测 (.jdx/.csv)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const demoJdx = generateDemoExperimentalJdx(
+                      spec,
+                      specSubTab,
+                      activeNode?.title || 'Sample'
+                    );
+                    setExpSpec(parseExperimentalSpectrum(demoJdx, `${activeNode?.title || 'demo'}.jdx`));
+                  }}
+                  className="cb-btn-secondary px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
+                >
+                  加载示例实测谱
+                </button>
+                <input
+                  ref={expFileRef}
+                  type="file"
+                  accept=".jdx,.dx,.csv,.tsv,.txt"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    const text = await f.text();
+                    const parsed = parseExperimentalSpectrum(text, f.name);
+                    setExpSpec(parsed);
+                    setSpecSubTab(parsed.modality);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+              {expSpec && (
+                <button
+                  type="button"
+                  onClick={() => setExpSpec(null)}
+                  className="text-[calc(0.6875rem*var(--cb-text-scale))] text-rose-400 hover:underline inline-flex items-center gap-0.5"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  清除实测
+                </button>
+              )}
+            </div>
+          )}
+
+          {expComparison && expSpec && (
+            <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate">
+                  实测镜像对照 · {expSpec.title}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 ${
+                    expComparison.matchScorePct >= 75
+                      ? 'cb-pill-success'
+                      : expComparison.matchScorePct >= 45
+                        ? 'cb-pill-accent'
+                        : 'cb-pill-danger'
+                  }`}
+                >
+                  匹配度 {expComparison.matchScorePct}%
+                </span>
+              </div>
+              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                {expComparison.summaryZh}
+              </div>
+              {expComparison.solventResidues.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {expComparison.solventResidues.map((sr, i) => (
+                    <span
+                      key={i}
+                      className="cb-pill-ai px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono"
+                    >
+                      溶剂峰 {sr.expX.toFixed(2)} ({sr.solventName})
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] px-2 py-1 rounded bg-slate-950/70 border border-slate-800 text-slate-400">
             <span>
@@ -472,34 +628,64 @@ export const MolecularInspectorDrawer: React.FC = () => {
 
           {specSubTab === 'hnmr' && (
             <>
-              {/* ¹H NMR SVG Curve (12.5 -> 0 ppm) */}
+              {/* ¹H NMR SVG Curve (12.5 -> 0 ppm) + Optional Mirror Experimental Curve */}
               <div className="p-2 rounded-lg bg-slate-950/80 border border-slate-800">
-                <svg viewBox="0 0 340 120" className="w-full h-28">
-                  <line x1="20" y1="98" x2="328" y2="98" stroke="#475569" strokeWidth="1" />
-                  {[12, 10, 8, 6, 4, 2, 0].map((ppm) => {
-                    const x = 20 + ((12.5 - ppm) / 12.5) * 308;
+                <svg viewBox={expSpec && expSpec.modality === 'hnmr' ? '0 0 340 160' : '0 0 340 120'} className="w-full h-auto">
+                  {(() => {
+                    const hasExp = expSpec && expSpec.modality === 'hnmr' && expSpec.points.length > 0;
+                    const midY = hasExp ? 76 : 98;
+                    const hSpan = hasExp ? 62 : 84;
                     return (
-                      <g key={ppm}>
-                        <line x1={x} y1="98" x2={x} y2="103" stroke="#64748b" strokeWidth="1" />
-                        <text x={x} y="114" textAnchor="middle" fill="#94a3b8" fontSize="9">
-                          {ppm}
-                        </text>
-                      </g>
+                      <>
+                        <line x1="20" y1={midY} x2="328" y2={midY} stroke="#475569" strokeWidth="1" />
+                        {[12, 10, 8, 6, 4, 2, 0].map((ppm) => {
+                          const x = 20 + ((12.5 - ppm) / 12.5) * 308;
+                          return (
+                            <g key={ppm}>
+                              <line x1={x} y1={midY} x2={x} y2={midY + 4} stroke="#64748b" strokeWidth="1" />
+                              <text x={x} y={hasExp ? 152 : 114} textAnchor="middle" fill="#94a3b8" fontSize="9">
+                                {ppm}
+                              </text>
+                            </g>
+                          );
+                        })}
+                        <polyline
+                          fill="none"
+                          stroke="#38bdf8"
+                          strokeWidth="1.4"
+                          points={spec.hnmrCurve
+                            .map((pt) => {
+                              const x = 20 + ((12.5 - pt.ppm) / 12.5) * 308;
+                              const y = midY - (pt.intensity / 100) * hSpan;
+                              return `${x.toFixed(1)},${y.toFixed(1)}`;
+                            })
+                            .join(' ')}
+                        />
+                        {hasExp && (
+                          <polyline
+                            fill="none"
+                            stroke="#f59e0b"
+                            strokeWidth="1.3"
+                            points={expSpec.points
+                              .filter((pt) => pt.x >= 0 && pt.x <= 12.5)
+                              .map((pt) => {
+                                const x = 20 + ((12.5 - pt.x) / 12.5) * 308;
+                                const y = midY + (pt.y / 100) * hSpan;
+                                return `${x.toFixed(1)},${y.toFixed(1)}`;
+                              })
+                              .join(' ')}
+                          />
+                        )}
+                      </>
                     );
-                  })}
-                  <polyline
-                    fill="none"
-                    stroke="#38bdf8"
-                    strokeWidth="1.4"
-                    points={spec.hnmrCurve
-                      .map((pt) => {
-                        const x = 20 + ((12.5 - pt.ppm) / 12.5) * 308;
-                        const y = 98 - (pt.intensity / 100) * 84;
-                        return `${x.toFixed(1)},${y.toFixed(1)}`;
-                      })
-                      .join(' ')}
-                  />
+                  })()}
                 </svg>
+                {expSpec && expSpec.modality === 'hnmr' && (
+                  <div className="flex justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 px-1 mt-0.5">
+                    <span className="text-sky-400">▲ 上方：理论预测谱</span>
+                    <span className="text-amber-400">▼ 下方：实测镜像谱 ({expSpec.rawFormat.toUpperCase()})</span>
+                  </div>
+                )}
               </div>
 
               {/* ¹H Signal Table with HOSE & 2D Atom Highlight */}
@@ -649,6 +835,110 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 })}
               </div>
             </>
+          )}
+
+          {specSubTab === 'hrms' && hrmsPattern && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">电离加合方式：</span>
+                <select
+                  value={hrmsAdductId}
+                  onChange={(e) => setHrmsAdductId(e.target.value)}
+                  className="bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 font-mono"
+                >
+                  {HRMS_ADDUCTS.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
+                <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                  <div className="text-slate-400">精确单同位素质量</div>
+                  <div className="text-slate-100 font-semibold">{hrmsPattern.monoisotopicNeutralMass.toFixed(5)} Da</div>
+                </div>
+                <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                  <div className="text-slate-400">{hrmsPattern.adductLabel} m/z</div>
+                  <div className="text-sky-300 font-semibold">{hrmsPattern.monoisotopicMz.toFixed(5)}</div>
+                </div>
+                <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                  <div className="text-slate-400">基峰 (Base Peak)</div>
+                  <div className="text-emerald-300 font-semibold">{hrmsPattern.basePeakMz.toFixed(5)}</div>
+                </div>
+                <div className="p-2 rounded bg-slate-950 border border-slate-800">
+                  <div className="text-slate-400">分子式 · 不饱和度 RDB</div>
+                  <div className="text-slate-100">{hrmsPattern.formula} · {hrmsPattern.rdb}</div>
+                </div>
+              </div>
+
+              {/* Isotope Cluster SVG */}
+              <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mb-1">
+                  精细同位素峰簇分布（含 C/H/N/O/S/Cl/Br/B/Pd/Pt 天然丰度）
+                </div>
+                <svg viewBox="0 0 320 110" className="w-full h-24">
+                  <line x1="22" y1="88" x2="302" y2="88" stroke="#475569" strokeWidth="1" />
+                  {hrmsPattern.peaks.slice(0, 8).map((pk, idx) => {
+                    const count = Math.min(8, hrmsPattern.peaks.length);
+                    const x = count === 1 ? 160 : 40 + (idx / (count - 1)) * 240;
+                    const h = (pk.relIntensityPct / 100) * 66;
+                    return (
+                      <g key={pk.label}>
+                        <line x1={x} y1="88" x2={x} y2={88 - h} stroke="#38bdf8" strokeWidth="4" />
+                        <text x={x} y={82 - h} textAnchor="middle" fill="#e2e8f0" fontSize="8.5" fontFamily="monospace">
+                          {pk.relIntensityPct.toFixed(0)}%
+                        </text>
+                        <text x={x} y="101" textAnchor="middle" fill="#94a3b8" fontSize="8.5" fontFamily="monospace">
+                          {pk.label}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+
+              {/* Reverse m/z formula solver */}
+              <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 space-y-2">
+                <div className="font-semibold text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                  实测 m/z 反推分子式（氮规则 + RDB 校验）
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    step="0.0001"
+                    placeholder={`输入 m/z (如 ${hrmsPattern.monoisotopicMz.toFixed(4)})`}
+                    value={reverseMzInput}
+                    onChange={(e) => setReverseMzInput(e.target.value)}
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs font-mono text-slate-100"
+                  />
+                  <select
+                    value={reversePpm}
+                    onChange={(e) => setReversePpm(Number(e.target.value))}
+                    className="bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs font-mono text-slate-200"
+                  >
+                    <option value={5}>±5 ppm</option>
+                    <option value={10}>±10 ppm</option>
+                    <option value={25}>±25 ppm</option>
+                  </select>
+                </div>
+                {reverseFormulaHits.length > 0 && (
+                  <div className="max-h-32 overflow-y-auto space-y-1">
+                    {reverseFormulaHits.slice(0, 8).map((hit, idx) => (
+                      <div
+                        key={`${hit.formula}-${idx}`}
+                        className="flex items-center justify-between px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                      >
+                        <span className="text-emerald-300 font-semibold">{hit.formula}</span>
+                        <span className="text-slate-300">{hit.exactMz.toFixed(4)}</span>
+                        <span className="text-sky-300">{hit.ppmError >= 0 ? '+' : ''}{hit.ppmError} ppm</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           )}
         </div>
       )}
