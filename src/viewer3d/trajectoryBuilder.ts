@@ -42,6 +42,7 @@ export interface ReactionTrajectory {
   frameBondHints?: FrameDynamicBondHint[][];
   /** 轨迹生成引擎来源与实算能量注释 */
   engineSource?: 'SE3-Geometric' | 'GFN2-xTB --path';
+  fromCache?: boolean;
   barrierKjMol?: number | null;
   reactionEnergyKjMol?: number | null;
 }
@@ -1779,7 +1780,7 @@ export function buildMultiComponentReactionTrajectory(
 export function parseMultiFrameXyzToTrajectory(
   multiFrameXyz: string,
   baseTraj: ReactionTrajectory,
-  meta?: { barrierKjMol?: number | null; reactionEnergyKjMol?: number | null }
+  meta?: { barrierKjMol?: number | null; reactionEnergyKjMol?: number | null; fromCache?: boolean }
 ): ReactionTrajectory | null {
   const rawLines = multiFrameXyz.split(/\r?\n/);
   const parsedFrames: Array<Array<{ sym: string; pos: Vec3 }>> = [];
@@ -1886,6 +1887,7 @@ export function parseMultiFrameXyzToTrajectory(
     atomCount: nAt,
     frameBondHints,
     engineSource: 'GFN2-xTB --path',
+    fromCache: meta?.fromCache,
     barrierKjMol: meta?.barrierKjMol ?? baseTraj.barrierKjMol,
     reactionEnergyKjMol: meta?.reactionEnergyKjMol ?? baseTraj.reactionEnergyKjMol,
   };

@@ -46,10 +46,12 @@ import {
   evaluate18eRule,
   getRuntimeInfo,
   isReactionModelReady,
+  listenXtbPathProgress,
   parseMolfileV2000,
   recomputeCanvasDag,
   runCurvedArrows,
 } from '../src/kernel/kernelBridge';
+import { propagateDirtyEdgesDownstream, topologicalSortEdgeIds } from '../src/kernel/dagAndExport';
 import { ensureChemCoreWasm, getChemCoreWasmVersion } from '../src/kernel/chemCoreWasm';
 import { buildHuckelMoCubeWorker } from '../src/services/quantumWorkerClient';
 import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
@@ -5231,6 +5233,216 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #63：SE(3)四元数SLERP轨迹/xTB多帧解析 + KMnO4溶剂与DIBAL-H无水防呆/元素符号修正 + 足量/虚线反应边生命周期',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Regression Test #64: Transition-metal redox stoichiometric product builder + xTB --path progress/cache + multi-step dirty cascade & topological recalculateAllDirtyEdges
+  try {
+    const mkG64 = (smi: string, id: string): ChemGraph => {
+      const m = Molecule.fromSmiles(smi);
+      m.ensureHelperArrays(Molecule.cHelperNeighbours);
+      const atoms: ChemGraph['atoms'] = [];
+      for (let i = 0; i < m.getAllAtoms(); i++) {
+        atoms.push({
+          id: i + 1,
+          atomic_num: m.getAtomicNo(i),
+          element: m.getAtomLabel(i),
+          formal_charge: m.getAtomCharge(i),
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: m.getImplicitHydrogens(i),
+          pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46],
+          pos_3d: null,
+        });
+      }
+      const bonds: ChemGraph['bonds'] = [];
+      for (let b = 0; b < m.getAllBonds(); b++) {
+        bonds.push({
+          id: b + 1,
+          from: m.getBondAtom(0, b) + 1,
+          to: m.getBondAtom(1, b) + 1,
+          order: m.getBondOrder(b) === 2 ? 2 : m.getBondOrder(b) === 3 ? 3 : 1,
+          stereo: 'None',
+        });
+      }
+      return {
+        id,
+        revision: 1,
+        name: smi,
+        atoms,
+        bonds,
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      };
+    };
+    const mkN64 = (id: string, title: string, smi: string): CanvasNode => ({
+      id,
+      title,
+      x: 0,
+      y: 0,
+      graph: mkG64(smi, `${id}-g`),
+      notes: '',
+    });
+
+    // 64a. Transition-metal / inorganic redox product graphs + exact rational balancing
+    const nKmno4 = mkN64('r-kmno4', '高锰酸钾', '[K+].[O-][Mn](=O)(=O)=O');
+    const nDibal = mkN64('r-dibal', 'DIBAL-H', 'CC(C)C[AlH]CC(C)C');
+    const nLah = mkN64('r-lah', 'LiAlH4', '[Li+].[AlH4-]');
+    const nCro3 = mkN64('r-cro3', '三氧化铬', 'O=[Cr](=O)=O');
+    const nH2o2 = mkN64('r-h2o2', '过氧化氢', 'OO');
+    const nH2so4 = mkN64('r-h2so4', '硫酸', 'OS(=O)(=O)O');
+
+    const resDibal = deduceUniverseSandboxReaction([nKmno4, nDibal], { solvent: 'anhydrous_thf', tempK: 298 });
+    const eDibal = resDibal.newEdges[0];
+    if (
+      !resDibal.matched ||
+      resDibal.funnelStage !== 'Stage 2B' ||
+      eDibal?.reactantCoeffs?.join(',') !== '2,2' ||
+      eDibal?.productCoeffs?.join(',') !== '2,2,3,1'
+    ) {
+      throw new Error(`KMnO4+DIBAL-H mismatch: matched=${resDibal.matched}, stage=${resDibal.funnelStage}, r=${eDibal?.reactantCoeffs}, p=${eDibal?.productCoeffs}`);
+    }
+
+    const resLah = deduceUniverseSandboxReaction([nKmno4, nLah], { solvent: 'anhydrous_thf', tempK: 298 });
+    const eLah = resLah.newEdges[0];
+    if (
+      !resLah.matched ||
+      eLah?.reactantCoeffs?.join(',') !== '4,3' ||
+      eLah?.productCoeffs?.join(',') !== '4,3,2,6'
+    ) {
+      throw new Error(`KMnO4+LiAlH4 mismatch: matched=${resLah.matched}, r=${eLah?.reactantCoeffs}, p=${eLah?.productCoeffs}`);
+    }
+
+    const resCro3 = deduceUniverseSandboxReaction([nCro3, nLah], { solvent: 'anhydrous_thf', tempK: 298 });
+    const eCro3 = resCro3.newEdges[0];
+    if (
+      !resCro3.matched ||
+      eCro3?.reactantCoeffs?.join(',') !== '4,3' ||
+      eCro3?.productCoeffs?.join(',') !== '2,3,6'
+    ) {
+      throw new Error(`CrO3+LiAlH4 mismatch: matched=${resCro3.matched}, r=${eCro3?.reactantCoeffs}, p=${eCro3?.productCoeffs}`);
+    }
+
+    const resAcidH2o2 = deduceUniverseSandboxReaction([nKmno4, nH2o2, nH2so4], { solvent: 'water', tempK: 298 });
+    const eAcidH2o2 = resAcidH2o2.newEdges[0];
+    if (
+      !resAcidH2o2.matched ||
+      eAcidH2o2?.reactantCoeffs?.join(',') !== '2,5,3' ||
+      eAcidH2o2?.productCoeffs?.join(',') !== '2,5,1,8'
+    ) {
+      throw new Error(`KMnO4+H2O2+H2SO4 mismatch: matched=${resAcidH2o2.matched}, r=${eAcidH2o2?.reactantCoeffs}, p=${eAcidH2o2?.productCoeffs}`);
+    }
+
+    // 64b. xTB trajectory cache flag & progress listener safety outside Tauri
+    const baseTraj64 = buildMultiComponentReactionTrajectory({
+      reactants: [{ sdf: new ConformerGenerator(1).getOneConformerAsMolecule(Molecule.fromSmiles('C'))!.toMolfile(), title: 'A' }],
+      products: [{ sdf: new ConformerGenerator(1).getOneConformerAsMolecule(Molecule.fromSmiles('C'))!.toMolfile(), title: 'B' }],
+      frameCount: 5,
+    });
+    if (!baseTraj64) throw new Error('Expected base trajectory for 64b');
+    const cachedXyz = [
+      '2', 'f1', 'C 0 0 0', 'O 1.2 0 0',
+      '2', 'f2', 'C 0.1 0 0', 'O 1.3 0 0',
+    ].join('\n');
+    const parsedCached64 = parseMultiFrameXyzToTrajectory(cachedXyz, baseTraj64, {
+      barrierKjMol: 19.4,
+      reactionEnergyKjMol: -41.2,
+      fromCache: true,
+    });
+    if (!parsedCached64 || parsedCached64.fromCache !== true || parsedCached64.engineSource !== 'GFN2-xTB --path') {
+      throw new Error(`Expected fromCache=true on GFN2-xTB --path trajectory, got ${parsedCached64?.fromCache}`);
+    }
+    const unsub64 = await listenXtbPathProgress(() => undefined);
+    unsub64();
+
+    // 64c. Multi-step DAG dirty cascade & topological recalculateAllDirtyEdges
+    const nodeA = mkN64('nA', '环丙烷', 'C1CC1');
+    const nodeB = mkN64('nB', '丙烯', 'CC=C');
+    const nodeW = mkN64('nW', '水', 'O');
+    const nodeC = mkN64('nC', '异丙醇', 'CC(O)C');
+    const nodeD = mkN64('nD', '丙酮', 'CC(=O)C');
+    const nodeH2 = mkN64('nH2', '氢气', '[H][H]');
+
+    const mkEdge64 = (id: string, rIds: string[], pIds: string[], rC: number[], pC: number[]) => ({
+      id,
+      arrow_kind: 'forward' as const,
+      stoich_dirty: false,
+      reactants: rIds.map((nid, i) => ({ node_id: nid, coeff: rC[i], equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: i === 0 })),
+      products: pIds.map((nid, i) => ({ node_id: nid, coeff: pC[i], equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false })),
+      yield_percent: 100,
+      reagents_text: '',
+      mechanism_arrows: [],
+    });
+    const e1 = mkEdge64('e1', ['nA'], ['nB'], [1], [1]);
+    const e2 = mkEdge64('e2', ['nB', 'nW'], ['nC'], [1, 1], [1]);
+    const e3 = mkEdge64('e3', ['nC'], ['nD', 'nH2'], [1], [1, 1]);
+
+    const sortedOrder64 = topologicalSortEdgeIds([e3, e1, e2]).join(',');
+    if (sortedOrder64 !== 'e1,e2,e3') {
+      throw new Error(`Expected topological sort e1,e2,e3, got ${sortedOrder64}`);
+    }
+    const fromA = propagateDirtyEdgesDownstream([e1, e2, e3], ['nA']);
+    if (!fromA.every((e) => e.stoich_dirty === true)) {
+      throw new Error(`Expected node A change to dirty all 3 downstream edges`);
+    }
+    const fromC = propagateDirtyEdgesDownstream([e1, e2, e3], ['nC']);
+    if (fromC[0].stoich_dirty !== false || fromC[1].stoich_dirty !== true || fromC[2].stoich_dirty !== true) {
+      throw new Error(`Expected node C change to leave e1 clean and dirty e2,e3`);
+    }
+
+    const snap64 = useWorkspaceStore.getState();
+    const savedDoc64 = snap64.doc;
+    const savedActive64 = snap64.activeNodeId;
+    const savedStatus64 = snap64.statusMessage;
+    try {
+      useWorkspaceStore.setState({
+        doc: {
+          id: 'dag-cascade-64',
+          title: '3-step DAG cascade',
+          nodes: [nodeA, nodeB, nodeW, nodeC, nodeD, nodeH2],
+          edges: [e3, e1, e2], // deliberately scrambled to test topological recalculation
+        },
+        activeNodeId: 'nA',
+      });
+      await useWorkspaceStore.getState().updateEdgeStoichEntry('e1', 'reactants', 'nA', { coeff: 2 });
+      const dirtyFlags = useWorkspaceStore.getState().doc.edges.map((e) => `${e.id}:${Boolean(e.stoich_dirty)}`).sort().join(',');
+      if (dirtyFlags !== 'e1:true,e2:true,e3:true') {
+        throw new Error(`Expected updateEdgeStoichEntry on e1 to cascade stoich_dirty across e1,e2,e3, got ${dirtyFlags}`);
+      }
+      const recalcRes64 = await useWorkspaceStore.getState().recalculateAllDirtyEdges();
+      const cleanFlags = useWorkspaceStore.getState().doc.edges.map((e) => `${e.id}:${Boolean(e.stoich_dirty)}`).sort().join(',');
+      if (recalcRes64.recalculated !== 3 || recalcRes64.balanced !== 3 || cleanFlags !== 'e1:false,e2:false,e3:false') {
+        throw new Error(`Expected recalculateAllDirtyEdges to restore all 3 edges (recalc=${recalcRes64.recalculated}, bal=${recalcRes64.balanced}, flags=${cleanFlags})`);
+      }
+
+      await useWorkspaceStore.getState().commitActiveGraphEdit((g) => {
+        if (g.atoms[0]) g.atoms[0].pos_2d = [(g.atoms[0].pos_2d?.[0] ?? 0) + 1, g.atoms[0].pos_2d?.[1] ?? 0];
+      }, '微调 A 坐标');
+      const editDirtyFlags = useWorkspaceStore.getState().doc.edges.map((e) => `${e.id}:${Boolean(e.stoich_dirty)}`).sort().join(',');
+      if (editDirtyFlags !== 'e1:true,e2:true,e3:true') {
+        throw new Error(`Expected commitActiveGraphEdit on A to cascade dirty to e1,e2,e3, got ${editDirtyFlags}`);
+      }
+    } finally {
+      useWorkspaceStore.setState({ doc: savedDoc64, activeNodeId: savedActive64, statusMessage: savedStatus64 });
+    }
+
+    results.push({
+      name: '回归测试 #64：过渡金属氧化还原产物图配平（KMnO4/CrO3） + xTB缓存标识/事件监听 + 多步DAG上游扰动级联标脏与一键全路线重算',
+      ok: true,
+      detail: `dibal=[2,2]->[2,2,3,1] | lah=[4,3]->[4,3,2,6] | cro3=[4,3]->[2,3,6] | h2o2_acid=[2,5,3]->[2,5,1,8] | topo=${sortedOrder64}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #64：过渡金属氧化还原产物图配平（KMnO4/CrO3） + xTB缓存标识/事件监听 + 多步DAG上游扰动级联标脏与一键全路线重算',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

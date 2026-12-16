@@ -926,6 +926,80 @@ function deduceMultiReactantMixture(
   selectedNodes: CanvasNode[],
   cond: SandboxReactionConditions
 ): SandboxDeductionResult {
+  // 三组分酸性高锰酸盐 + 过氧化氢 + 硫酸化学计量氧化还原优先拦截（避免硫酸被误剥离成旁观酸催化剂）
+  if (selectedNodes.length >= 3) {
+    const countNodeZ = (g: ChemGraph) => {
+      const m = new Map<number, number>();
+      for (const a of g.atoms) {
+        m.set(a.atomic_num, (m.get(a.atomic_num) ?? 0) + 1);
+        if ((a.implicit_h ?? 0) > 0) m.set(1, (m.get(1) ?? 0) + a.implicit_h);
+      }
+      return m;
+    };
+    const oxNode = selectedNodes.find((n) => {
+      const c = countNodeZ(n.graph);
+      return c.get(25) === 1 && c.get(8) === 4 && ((c.get(19) ?? 0) === 1 || (c.get(11) ?? 0) === 1) && n.graph.atoms.length <= 6;
+    });
+    const redNode = selectedNodes.find((n) => {
+      const c = countNodeZ(n.graph);
+      return c.get(1) === 2 && c.get(8) === 2 && n.graph.atoms.length <= 4;
+    });
+    const acidNode = selectedNodes.find((n) => computeSummary(n.graph).formula === 'H2O4S');
+    if (oxNode && redNode && acidNode) {
+      const prods = buildInorganicRedoxProducts(oxNode.graph, redNode.graph, {
+        solvent: cond.solvent,
+        hasStrongAcid: true,
+        acidFormula: 'H2O4S',
+      });
+      if (prods && prods.length > 0) {
+        const coeffByNodeId = new Map<string, number>([
+          [oxNode.id, 2],
+          [redNode.id, 5],
+          [acidNode.id, 3],
+        ]);
+        const participating = selectedNodes.filter((n) => coeffByNodeId.has(n.id));
+        const validProds = prods.filter(
+          (prod): prod is typeof prod & { graph: ChemGraph } => Boolean(prod.graph)
+        );
+        const newNodesTriad: SandboxNodeBlueprint[] = validProds.map((prod, idx) => ({
+          tempKey: `acid_redox_${idx}`,
+          title: prod.title,
+          notes: prod.notes || '酸性条件高锰酸根完全氧化还原产物',
+          graph: cloneGraph(prod.graph),
+          spinLabel: prod.isByproduct ? '副产物' : '主产物',
+        }));
+        const triadCandidate: SandboxDeductionResult = {
+          matched: true,
+          layer0ProductsComplete: true,
+          stage2Resolved: true,
+          funnelStage: 'Stage 2B',
+          reactionClass: 'inorganic_redox_fast',
+          deltaGKjMol: -160,
+          confidenceTier: 'high',
+          title: `酸性自发氧化还原褪色（${oxNode.title} + ${redNode.title} + ${acidNode.title}）`,
+          summary: `强酸（H₂SO₄）介质下高锰酸根（Mn(VII)）定性还原褪色为 Mn²⁺ 硫酸盐，同时定量氧化 H₂O₂ 析出 O₂↑（2 KMnO₄ + 5 H₂O₂ + 3 H₂SO₄ ⟶ 2 MnSO₄ + 5 O₂↑ + K₂SO₄ + 8 H₂O），严格遵守电子、元素与电荷守恒。`,
+          conditionsUsed: cond,
+          newNodes: newNodesTriad,
+          newEdges: [
+            {
+              reactantRefs: participating.map((n) => `existing:${n.id}`),
+              productRefs: newNodesTriad.map((n) => `new:${n.tempKey}`),
+              reactantCoeffs: participating.map((n) => coeffByNodeId.get(n.id)!),
+              productCoeffs: validProds.map((p) => p.coeff),
+              reagentsText: '酸性氧化还原 · 298 K',
+              stepLabel: 'Mn(VII)→Mn(II) 酸性氧化还原',
+              yieldPercent: 95,
+              arrowKind: 'forward',
+            },
+          ],
+        };
+        const verifiedTriad = enforceGlobalConservationGate(selectedNodes, triadCandidate);
+        if (verifiedTriad.matched) {
+          return verifiedTriad;
+        }
+      }
+    }
+  }
   const { catalyst: inferredCat, catalystIds } = inferCatalystFromNodes(selectedNodes);
   const candidates: Array<{
     i: number;

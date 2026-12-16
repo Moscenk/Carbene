@@ -265,6 +265,28 @@ export interface XtbPathResult {
   engine: string;
   summary: string;
   path_xyz?: string;
+  from_cache?: boolean;
+}
+
+export interface XtbPathProgressEvent {
+  stage: string;
+  step: number;
+  total_steps: number;
+  percent: number;
+  message: string;
+}
+
+/** 订阅桌面端 GFN2-xTB --path 实时进度事件（非 Tauri 环境返回空取消函数） */
+export async function listenXtbPathProgress(
+  handler: (ev: XtbPathProgressEvent) => void
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const unlisten = await listen<XtbPathProgressEvent>('xtb-path-progress', (event) => {
+    handler(event.payload);
+  });
+  return () => {
+    unlisten();
+  };
 }
 
 export async function enumerateFukuiCandidates(

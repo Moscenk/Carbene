@@ -41,7 +41,9 @@ import {
   exportV2000Molfile,
   extractSmartSvgMetadata,
   extractSmartPngLocal,
+  propagateDirtyEdgesDownstream,
   recomputeStoichDagLocal,
+  topologicalSortEdgeIds,
 } from '../kernel/dagAndExport';
 import {
   analyzeGraph,
@@ -55,6 +57,7 @@ import {
   downloadReactionModel,
   exportReactionModelOnnx,
   downloadInt8Model,
+  listenXtbPathProgress,
   onDownloadProgress,
   installReactionDeps,
   downloadXtbBinary,
@@ -917,6 +920,7 @@ export interface WorkspaceState {
   }>;
   playEdge3DTrajectory: (edgeId: string) => Promise<void>;
   isRefiningTrajectoryXtb: boolean;
+  xtbPathProgress: { percent: number; message: string; stage?: string } | null;
   refineActiveTrajectoryWithXtbPath: () => Promise<void>;
   computeEdgeThermodynamics: (edgeId: string, tempK?: number) => Promise<void>;
   clearCanvas: () => void;
@@ -940,6 +944,7 @@ export interface WorkspaceState {
   reorderEdges: (fromIdx: number, toIdx: number) => void;
   autoBalanceEdge: (edgeId: string) => Promise<{ balanced: boolean; message: string }>;
   recalculateEdgeFromStoich: (edgeId: string) => Promise<void>;
+  recalculateAllDirtyEdges: () => Promise<{ recalculated: number; balanced: number }>;
   autoMapEdgeAtoms: (edgeId: string) => { mappedCount: number };
   updateEdgeReagents: (edgeId: string, text: string) => void;
 
@@ -1091,6 +1096,7 @@ applyThemeToDocument(resolveTheme(initialThemePersisted.themeId, initialThemePer
 applyScaleToDocument(initialThemePersisted.uiScale ?? 1, initialThemePersisted.textScale ?? 1);
 let latest3DJobId = 0;
 let latestAnalysisJobId = 0;
+const xtbTrajectoryMemCache = new Map<string, ReactionTrajectory>();
 
 function scheduleNodeNameEnrichment(
   nodeId: string,
@@ -1154,6 +1160,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   customCubeIsoval: 0.025,
   show3DDrawer: true,
   isRefiningTrajectoryXtb: false,
+  xtbPathProgress: null,
   showCopilotDrawer: false,
   showBatchDrawer: false,
   showExportModal: false,
@@ -1374,7 +1381,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (idSet.size === 0) return;
     const nextUndo = [...undoStack.slice(-29), doc];
     const remainingNodes = doc.nodes.filter((n) => !idSet.has(n.id));
-    const remainingEdges = doc.edges
+    const rawRemainingEdges = doc.edges
       .map((e) => {
         const nextR = e.reactants.filter((r) => !idSet.has(r.node_id));
         const nextP = e.products.filter((p) => !idSet.has(p.node_id));
@@ -1387,6 +1394,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         };
       })
       .filter((e) => e.reactants.length > 0 && e.products.length > 0);
+    const touchedIds = rawRemainingEdges.filter((e) => e.stoich_dirty).map((e) => e.id);
+    const remainingEdges = propagateDirtyEdgesDownstream(rawRemainingEdges, [], touchedIds);
     const recomputed = await recomputeCanvasDag({
       ...doc,
       nodes: remainingNodes,
@@ -1558,20 +1567,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!edge || edge.reactants.length <= 1) return;
     const remaining = edge.reactants.filter((r) => r.node_id !== nodeId);
     if (remaining.length === edge.reactants.length) return;
+    const mappedEdges = doc.edges.map((e) =>
+      e.id === edgeId
+        ? {
+            ...e,
+            stoich_dirty: true,
+            reactants: remaining.map((r, idx) => ({
+              ...r,
+              is_limiting: idx === 0,
+            })),
+          }
+        : e
+    );
     const nextDoc: CanvasDocument = {
       ...doc,
-      edges: doc.edges.map((e) =>
-        e.id === edgeId
-          ? {
-              ...e,
-              stoich_dirty: true,
-              reactants: remaining.map((r, idx) => ({
-                ...r,
-                is_limiting: idx === 0,
-              })),
-            }
-          : e
-      ),
+      edges: propagateDirtyEdgesDownstream(mappedEdges, [], [edgeId]),
     };
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
@@ -1997,21 +2007,49 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (!activeTrajectory || isRefiningTrajectoryXtb) return;
     const frames = activeTrajectory.trajectory.framesXyz;
     if (frames.length < 2) return;
-    set({ isRefiningTrajectoryXtb: true, statusMessage: '正在调用 GFN2-xTB --path 搜索真实 3D 反应路径…' });
+
+    const solventMap: Record<string, string | null> = {
+      water: 'water',
+      anhydrous_thf: 'thf',
+      dcm: 'ch2cl2',
+      ccl4: 'chcl3',
+      toluene: 'toluene',
+      acetonitrile: 'acetonitrile',
+      dmso: 'dmso',
+      protic_alcohol: 'methanol',
+      liquid_nh3: 'water',
+      neat: null,
+    };
+    const alpbSolvent = solventMap[sandboxConditions.solvent] ?? null;
+    const memKey = `${frames[0].trim()}__${frames[frames.length - 1].trim()}__${alpbSolvent ?? 'gas'}`;
+    const cachedTraj = xtbTrajectoryMemCache.get(memKey);
+    if (cachedTraj) {
+      set({
+        activeTrajectory: {
+          ...activeTrajectory,
+          trajectory: { ...cachedTraj, fromCache: true },
+        },
+        statusMessage: '命中本地 GFN2-xTB 路径缓存，零耗时切换真实轨迹',
+      });
+      return;
+    }
+
+    set({
+      isRefiningTrajectoryXtb: true,
+      xtbPathProgress: { percent: 5, message: '正在启动 GFN2-xTB --path 搜索真实 3D 反应路径…', stage: 'started' },
+      statusMessage: '正在调用 GFN2-xTB --path 搜索真实 3D 反应路径…',
+    });
+    let unlisten: (() => void) | null = null;
     try {
-      const solventMap: Record<string, string | null> = {
-        water: 'water',
-        anhydrous_thf: 'thf',
-        dcm: 'ch2cl2',
-        ccl4: 'chcl3',
-        toluene: 'toluene',
-        acetonitrile: 'acetonitrile',
-        dmso: 'dmso',
-        protic_alcohol: 'methanol',
-        liquid_nh3: 'water',
-        neat: null,
-      };
-      const alpbSolvent = solventMap[sandboxConditions.solvent] ?? null;
+      unlisten = await listenXtbPathProgress((ev) => {
+        set({
+          xtbPathProgress: {
+            percent: ev.percent,
+            message: ev.message,
+            stage: ev.stage,
+          },
+        });
+      });
       const res = await runXtbReactionPath(
         frames[0],
         frames[frames.length - 1],
@@ -2023,6 +2061,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (!res.path_xyz) {
         set({
           isRefiningTrajectoryXtb: false,
+          xtbPathProgress: null,
           statusMessage: `${res.summary}（未返回 xtbpath 多帧轨迹文件）`,
         });
         return;
@@ -2030,21 +2069,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const upgraded = parseMultiFrameXyzToTrajectory(res.path_xyz, activeTrajectory.trajectory, {
         barrierKjMol: res.barrier_kj_mol,
         reactionEnergyKjMol: res.reaction_energy_kj_mol,
+        fromCache: Boolean(res.from_cache),
       });
       if (!upgraded) {
-        set({ isRefiningTrajectoryXtb: false, statusMessage: '未能解析 xtbpath.xyz 多帧坐标' });
+        set({
+          isRefiningTrajectoryXtb: false,
+          xtbPathProgress: null,
+          statusMessage: '未能解析 xtbpath.xyz 多帧坐标',
+        });
         return;
       }
+      if (xtbTrajectoryMemCache.size >= 32) xtbTrajectoryMemCache.clear();
+      xtbTrajectoryMemCache.set(memKey, upgraded);
       set({
         isRefiningTrajectoryXtb: false,
+        xtbPathProgress: null,
         activeTrajectory: { ...activeTrajectory, trajectory: upgraded },
-        statusMessage: `已切换至真实 ${res.summary}`,
+        statusMessage: upgraded.fromCache
+          ? `已加载缓存 ${res.summary}`
+          : `已切换至真实 ${res.summary}`,
       });
     } catch (e) {
       set({
         isRefiningTrajectoryXtb: false,
+        xtbPathProgress: null,
         statusMessage: `xTB --path 路径搜索未完成：${e instanceof Error ? e.message : String(e)}`,
       });
+    } finally {
+      if (unlisten) unlisten();
     }
   },
 
@@ -2225,7 +2277,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   deleteNode: async (nodeId) => {
     const { doc, activeNodeId, editingNodeId } = get();
     const nextNodes = doc.nodes.filter((n) => n.id !== nodeId);
-    const nextEdges = doc.edges
+    const rawNextEdges = doc.edges
       .map((e) => {
         const nextR = e.reactants.filter((r) => r.node_id !== nodeId);
         const nextP = e.products.filter((p) => p.node_id !== nodeId);
@@ -2241,6 +2293,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         };
       })
       .filter((e) => e.reactants.length > 0 && e.products.length > 0);
+    const touchedIds = rawNextEdges.filter((e) => e.stoich_dirty).map((e) => e.id);
+    const nextEdges = propagateDirtyEdgesDownstream(rawNextEdges, [], touchedIds);
     const updated =
       nextNodes.length > 0
         ? await recomputeCanvasDag({ ...doc, nodes: nextNodes, edges: nextEdges })
@@ -2475,6 +2529,49 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       patch.coeff !== undefined
         ? Math.round(Math.max(0.01, patch.coeff) * 100) / 100
         : undefined;
+    const mappedEdges = doc.edges.map((e) => {
+      if (e.id !== edgeId) return e;
+      const limEntry = e.reactants.find((r) => r.is_limiting) ?? e.reactants[0];
+      const limCoeff = Math.max(1e-6, limEntry?.coeff || 1);
+      if (side === 'reactants') {
+        const nextReactants = e.reactants.map((r) => {
+          if (patch.is_limiting) {
+            if (r.node_id === nodeId) {
+              return { ...r, is_limiting: true, equiv: 1.0 };
+            }
+            return { ...r, is_limiting: false };
+          }
+          if (r.node_id !== nodeId) return r;
+          const nextCoeff = patch.coeff !== undefined ? Math.max(0.01, patch.coeff) : r.coeff;
+          const nextEquiv =
+            patch.equiv !== undefined
+              ? Math.max(0.001, patch.equiv)
+              : patch.coeff !== undefined && !r.is_limiting
+                ? Math.round((nextCoeff / limCoeff) * 1000) / 1000
+                : r.equiv;
+          const nextMass = patch.mass_g !== undefined ? Math.max(0.0001, patch.mass_g) : r.mass_g;
+          return { ...r, coeff: nextCoeff, equiv: nextEquiv, mass_g: nextMass };
+        });
+        return {
+          ...e,
+          reactants: nextReactants,
+          ...(coeffChanged ? { stoich_dirty: true } : {}),
+        };
+      }
+      const nextProducts = e.products.map((p) =>
+        p.node_id === nodeId
+          ? {
+              ...p,
+              coeff: patch.coeff !== undefined ? Math.max(0.01, patch.coeff) : p.coeff,
+            }
+          : p
+      );
+      return {
+        ...e,
+        products: nextProducts,
+        ...(coeffChanged ? { stoich_dirty: true } : {}),
+      };
+    });
     const nextDoc: CanvasDocument = {
       ...doc,
       nodes:
@@ -2483,49 +2580,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
               n.id === nodeId ? { ...n, stoich_ratio: syncedRatio, stoich_mode: 'stoichiometric' as const } : n
             )
           : doc.nodes,
-      edges: doc.edges.map((e) => {
-        if (e.id !== edgeId) return e;
-        const limEntry = e.reactants.find((r) => r.is_limiting) ?? e.reactants[0];
-        const limCoeff = Math.max(1e-6, limEntry?.coeff || 1);
-        if (side === 'reactants') {
-          const nextReactants = e.reactants.map((r) => {
-            if (patch.is_limiting) {
-              if (r.node_id === nodeId) {
-                return { ...r, is_limiting: true, equiv: 1.0 };
-              }
-              return { ...r, is_limiting: false };
-            }
-            if (r.node_id !== nodeId) return r;
-            const nextCoeff = patch.coeff !== undefined ? Math.max(0.01, patch.coeff) : r.coeff;
-            const nextEquiv =
-              patch.equiv !== undefined
-                ? Math.max(0.001, patch.equiv)
-                : patch.coeff !== undefined && !r.is_limiting
-                  ? Math.round((nextCoeff / limCoeff) * 1000) / 1000
-                  : r.equiv;
-            const nextMass = patch.mass_g !== undefined ? Math.max(0.0001, patch.mass_g) : r.mass_g;
-            return { ...r, coeff: nextCoeff, equiv: nextEquiv, mass_g: nextMass };
-          });
-          return {
-            ...e,
-            reactants: nextReactants,
-            ...(coeffChanged ? { stoich_dirty: true } : {}),
-          };
-        }
-        const nextProducts = e.products.map((p) =>
-          p.node_id === nodeId
-            ? {
-                ...p,
-                coeff: patch.coeff !== undefined ? Math.max(0.01, patch.coeff) : p.coeff,
-              }
-            : p
-        );
-        return {
-          ...e,
-          products: nextProducts,
-          ...(coeffChanged ? { stoich_dirty: true } : {}),
-        };
-      }),
+      edges: coeffChanged ? propagateDirtyEdgesDownstream(mappedEdges, [], [edgeId]) : mappedEdges,
     };
     const recomputed = await recomputeCanvasDag(nextDoc);
     set({
@@ -2661,6 +2716,48 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     void get().playEdge3DTrajectory(edgeId);
   },
 
+  recalculateAllDirtyEdges: async () => {
+    const { doc } = get();
+    const dirtyIds = new Set(doc.edges.filter((e) => e.stoich_dirty).map((e) => e.id));
+    if (dirtyIds.size === 0) return { recalculated: 0, balanced: 0 };
+    const orderedIds = topologicalSortEdgeIds(doc.edges).filter((id) => dirtyIds.has(id));
+    let balanced = 0;
+    for (const eid of orderedIds) {
+      const res = await get().autoBalanceEdge(eid);
+      if (res.balanced) {
+        balanced += 1;
+      } else {
+        set((state) => {
+          const nodeMap = new Map(state.doc.nodes.map((n) => [n.id, n]));
+          return {
+            doc: {
+              ...state.doc,
+              edges: state.doc.edges.map((e) =>
+                e.id === eid
+                  ? {
+                      ...e,
+                      stoich_dirty: false,
+                      reactants: e.reactants.map((r) => {
+                        const nd = nodeMap.get(r.node_id);
+                        const ratio = typeof nd?.stoich_ratio === 'number' && nd.stoich_ratio > 0 ? nd.stoich_ratio : r.coeff;
+                        return { ...r, coeff: ratio, equiv: nd?.stoich_mode === 'excess' ? 2 : 1 };
+                      }),
+                    }
+                  : e
+              ),
+            },
+          };
+        });
+      }
+    }
+    const refreshed = await recomputeCanvasDag(get().doc);
+    set({
+      doc: refreshed,
+      statusMessage: `已完成全路线 ${orderedIds.length} 步计量级联重算（自动配平 ${balanced} 步），实线已恢复`,
+    });
+    return { recalculated: orderedIds.length, balanced };
+  },
+
   autoMapEdgeAtoms: (edgeId) => {
     const { doc } = get();
     const edge = doc.edges.find((e) => e.id === edgeId);
@@ -2719,6 +2816,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       nodes: doc.nodes.map((n) =>
         n.id === activeNodeId ? { ...n, graph: analyzed.graph } : n
       ),
+      edges: propagateDirtyEdgesDownstream(doc.edges, [activeNodeId]),
     };
     const recomputed = await recomputeCanvasDag(nextDoc);
 

@@ -2348,7 +2348,15 @@ export function evaluateMixtureReactivityLocal(
         const kin = estimateKineticBarrierBep('inorganic_redox_fast', dg, tempK);
         const oxNode = nodes.find((n) => n.id === ox.id);
         const redNode = nodes.find((n) => n.id === red.id);
-        const redoxProds = oxNode && redNode ? buildInorganicRedoxProducts(oxNode.graph, redNode.graph) : null;
+        const hasH2SO4 = nodes.some((n) => computeSummary(n.graph).formula === 'H2O4S');
+        const redoxProds =
+          oxNode && redNode
+            ? buildInorganicRedoxProducts(oxNode.graph, redNode.graph, {
+                solvent,
+                hasStrongAcid: hasH2SO4,
+                acidFormula: hasH2SO4 ? 'H2O4S' : undefined,
+              })
+            : null;
         const hasTmOx = Boolean(oxNode?.graph.atoms.some((a) => [24, 25, 26, 29, 76].includes(a.atomic_num)));
         const isAproticSolvent = solvent !== 'water' && solvent !== 'protic_alcohol';
         const anhydrousSummaryExtra =

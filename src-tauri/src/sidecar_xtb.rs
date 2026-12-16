@@ -7,7 +7,8 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::AsyncBufReadExt;
 use tokio::process::Command;
 use tokio::sync::oneshot;
 
@@ -1250,6 +1251,80 @@ pub struct XtbPathResult {
     pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path_xyz: Option<String>,
+    #[serde(default)]
+    pub from_cache: bool,
+}
+
+pub const XTB_PATH_PROGRESS_EVENT: &str = "xtb-path-progress";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct XtbPathProgressEvent {
+    pub stage: String,
+    pub step: usize,
+    pub total_steps: usize,
+    pub percent: u8,
+    pub message: String,
+}
+
+fn emit_xtb_path_progress(
+    app: &AppHandle,
+    stage: &str,
+    step: usize,
+    total_steps: usize,
+    percent: u8,
+    message: &str,
+) {
+    let _ = app.emit(
+        XTB_PATH_PROGRESS_EVENT,
+        XtbPathProgressEvent {
+            stage: stage.to_string(),
+            step,
+            total_steps,
+            percent,
+            message: message.to_string(),
+        },
+    );
+}
+
+fn xtb_path_disk_cache_file(app: &AppHandle, path_cache_key: &str) -> Option<PathBuf> {
+    let (root, _) = resolve_data_root(app).ok()?;
+    let dir = root.join("cache").join("xtb_path");
+    Some(dir.join(format!("{:016x}.json", hash_str_u64(path_cache_key))))
+}
+
+fn read_xtb_path_disk_cache(app: &AppHandle, path_cache_key: &str) -> Option<XtbPathResult> {
+    let p = xtb_path_disk_cache_file(app, path_cache_key)?;
+    let raw = std::fs::read_to_string(p).ok()?;
+    let mut parsed: XtbPathResult = serde_json::from_str(&raw).ok()?;
+    parsed.from_cache = true;
+    Some(parsed)
+}
+
+fn write_xtb_path_disk_cache(app: &AppHandle, path_cache_key: &str, result: &XtbPathResult) {
+    let Some(path) = xtb_path_disk_cache_file(app, path_cache_key) else {
+        return;
+    };
+    let Some(dir) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    if let Ok(mut entries) = std::fs::read_dir(dir).map(|rd| rd.flatten().collect::<Vec<_>>()) {
+        if entries.len() >= 64 {
+            entries.sort_by_key(|e| {
+                e.metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(SystemTime::UNIX_EPOCH)
+            });
+            for old in entries.iter().take(entries.len() - 63) {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+    }
+    if let Ok(json) = serde_json::to_string(result) {
+        let _ = std::fs::write(path, json);
+    }
 }
 
 /// Optional MLIP (AIMNet2 / MACE) engine slot reserved for Phase 2 drop-in replacement of xTB.
@@ -1309,9 +1384,25 @@ pub async fn run_xtb_path(
     );
     if let Ok(guard) = xtb_path_cache().lock() {
         if let Some(hit) = guard.get(&path_cache_key) {
-            return Ok(hit.clone());
+            emit_xtb_path_progress(app, "cache_hit", 1, 1, 100, "命中内存 GFN2-xTB 路径缓存，零耗时加载");
+            return Ok(XtbPathResult {
+                from_cache: true,
+                ..hit.clone()
+            });
         }
     }
+    if let Some(disk_hit) = read_xtb_path_disk_cache(app, &path_cache_key) {
+        if let Ok(mut guard) = xtb_path_cache().lock() {
+            if guard.len() >= XTB_PATH_CACHE_MAX_ENTRIES {
+                guard.clear();
+            }
+            guard.insert(path_cache_key.clone(), disk_hit.clone());
+        }
+        emit_xtb_path_progress(app, "cache_hit", 1, 1, 100, "命中本地磁盘 GFN2-xTB 路径缓存，零耗时加载");
+        return Ok(disk_hit);
+    }
+
+    emit_xtb_path_progress(app, "started", 0, 25, 5, "已启动 GFN2-xTB --path，正在初始化体系波函数…");
 
     let path_needs_high_etemp = net_charge != 0
         || reactant_xyz.lines().skip(2).any(|line| {
@@ -1348,12 +1439,32 @@ pub async fn run_xtb_path(
         .map_err(|e| format!("启动 xTB --path 失败: {e}"))?;
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
+    let app_h = app.clone();
     let stdout_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        if let Some(mut out) = stdout_pipe {
-            let _ = tokio::io::AsyncReadExt::read_to_end(&mut out, &mut buf).await;
+        let mut lines_out = Vec::new();
+        if let Some(out) = stdout_pipe {
+            let mut reader = tokio::io::BufReader::new(out).lines();
+            let mut opt_step = 0usize;
+            while let Ok(Some(line)) = reader.next_line().await {
+                let low = line.to_lowercase();
+                if low.contains("run") || low.contains("path") || low.contains("push") || low.contains("cycle") {
+                    opt_step = opt_step.saturating_add(1);
+                    let pct = (12usize + (opt_step * 4).min(76)) as u8;
+                    emit_xtb_path_progress(
+                        &app_h,
+                        "optimizing",
+                        opt_step.min(25),
+                        25,
+                        pct,
+                        &format!("GFN2-xTB --path 正在搜索最小能量反应路径（步 #{opt_step}）…"),
+                    );
+                } else if low.contains("forward") && low.contains("barrier") {
+                    emit_xtb_path_progress(&app_h, "converged", 24, 25, 94, "路径收敛，正在提取多帧坐标与能垒…");
+                }
+                lines_out.push(line);
+            }
         }
-        buf
+        lines_out.join("\n")
     });
     let stderr_task = tokio::spawn(async move {
         let mut buf = Vec::new();
@@ -1374,9 +1485,8 @@ pub async fn run_xtb_path(
         }
     };
 
-    let stdout_bytes = stdout_task.await.unwrap_or_default();
+    let stdout = stdout_task.await.unwrap_or_default();
     let stderr_bytes = stderr_task.await.unwrap_or_default();
-    let stdout = String::from_utf8_lossy(&stdout_bytes);
     let stderr = String::from_utf8_lossy(&stderr_bytes);
     if !status.success() {
         let diag = stdout
@@ -1448,14 +1558,17 @@ pub async fn run_xtb_path(
         engine: "GFN2-xTB --path".to_string(),
         summary,
         path_xyz: path_xyz_text,
+        from_cache: false,
     };
 
     if let Ok(mut guard) = xtb_path_cache().lock() {
         if guard.len() >= XTB_PATH_CACHE_MAX_ENTRIES {
             guard.clear();
         }
-        guard.insert(path_cache_key, result.clone());
+        guard.insert(path_cache_key.clone(), result.clone());
     }
+    write_xtb_path_disk_cache(app, &path_cache_key, &result);
+    emit_xtb_path_progress(app, "done", 25, 25, 100, "GFN2-xTB --path 计算完成，已写入本地缓存");
 
     Ok(result)
 }

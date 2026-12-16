@@ -248,6 +248,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const setCustomCubeIsoval = useWorkspaceStore((s) => s.setCustomCubeIsoval);
   const setActiveTrajectory = useWorkspaceStore((s) => s.setActiveTrajectory);
   const isRefiningTrajectoryXtb = useWorkspaceStore((s) => s.isRefiningTrajectoryXtb);
+  const xtbPathProgress = useWorkspaceStore((s) => s.xtbPathProgress);
   const refineActiveTrajectoryWithXtbPath = useWorkspaceStore((s) => s.refineActiveTrajectoryWithXtbPath);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
@@ -1107,7 +1108,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                         : 'GFN2-xTB --path 实算多帧路径'
                     }
                   >
-                    GFN2-xTB 实算
+                    GFN2-xTB {activeTrajectory.trajectory.fromCache ? '缓存' : '实算'}
                   </span>
                 ) : (
                   <button
@@ -1117,7 +1118,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                     className="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 disabled:opacity-50 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium"
                     title="调用桌面端 GFN2-xTB --path 计算真实量子化学 3D 反应路径"
                   >
-                    {isRefiningTrajectoryXtb ? 'xTB 计算中…' : 'xTB 精算路径'}
+                    {isRefiningTrajectoryXtb ? `xTB ${xtbPathProgress?.percent ?? 0}%` : 'xTB 精算路径'}
                   </button>
                 )
               )}
@@ -1131,6 +1132,19 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               </button>
             </div>
           </div>
+          {isRefiningTrajectoryXtb && (
+            <div className="space-y-1">
+              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-sky-400 transition-all duration-200"
+                  style={{ width: `${Math.max(8, xtbPathProgress?.percent ?? 10)}%` }}
+                />
+              </div>
+              <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-sky-300/90 truncate">
+                {xtbPathProgress?.message || '正在运行 GFN2-xTB --path…'}
+              </div>
+            </div>
+          )}
           {trajStages.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               {trajStages.map((st, idx) => {

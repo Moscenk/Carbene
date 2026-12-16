@@ -155,6 +155,7 @@ export const InfiniteCanvas: React.FC = () => {
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
   const setNodeStoichRatio = useWorkspaceStore((s) => s.setNodeStoichRatio);
   const setNodeStoichMode = useWorkspaceStore((s) => s.setNodeStoichMode);
+  const recalculateAllDirtyEdges = useWorkspaceStore((s) => s.recalculateAllDirtyEdges);
   const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
   const [reportViewMode, setReportViewMode] = useState<'simple' | 'audit'>('simple');
   const [ratioDraft, setRatioDraft] = useState<string>('');
@@ -2454,6 +2455,29 @@ export const InfiniteCanvas: React.FC = () => {
         </div>
       )}
 
+
+      {/* 多步合成全路线待重算汇总入口（任意上游变动自动级联标脏） */}
+      {(() => {
+        const dirtyEdgeCount = doc.edges.filter((e) => e.stoich_dirty).length;
+        if (dirtyEdgeCount === 0) return null;
+        return (
+          <div
+            data-layer="overlay"
+            onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            className="absolute top-3 right-3 z-30"
+          >
+            <button
+              type="button"
+              onClick={() => void recalculateAllDirtyEdges()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] shadow-xl backdrop-blur-md transition-colors"
+              title="上游物质结构或化学计量比已变更，点击按拓扑序一键级联重算全部受影响反应步并恢复实线"
+            >
+              <span>全路线待重算 ({dirtyEdgeCount} 步) · 点击同步</span>
+            </button>
+          </div>
+        );
+      })()}
 
       {/* 右下角画布悬浮控件 */}
       <div

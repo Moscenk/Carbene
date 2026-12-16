@@ -14,6 +14,7 @@ import type {
   BondStereo,
   CanvasDocument,
   ChemGraph,
+  ReactionEdge,
   SdfBatchRow,
 } from './types';
 
@@ -24,27 +25,17 @@ function round4(v: number): number {
   return Math.round(v * 10000) / 10000;
 }
 
-/**
- * 与 crates/chem-core/src/stoich_dag.rs 100% 同构的拓扑级联当量计算引擎
- */
-export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
-  const doc: CanvasDocument = JSON.parse(JSON.stringify(input)) as CanvasDocument;
-  const mwMap = new Map<string, number>();
-  for (const node of doc.nodes) {
-    const s = computeSummary(node.graph);
-    mwMap.set(node.id, Math.max(1.0, s.mol_weight));
-  }
-
+function computeEdgeTopoOrder(edges: ReactionEdge[]): number[] {
   const producerEdge = new Map<string, number>();
-  doc.edges.forEach((edge, eIdx) => {
+  edges.forEach((edge, eIdx) => {
     for (const p of edge.products) {
       producerEdge.set(p.node_id, eIdx);
     }
   });
 
-  const edgeInDeg = new Array<number>(doc.edges.length).fill(0);
-  const adj: number[][] = Array.from({ length: doc.edges.length }, () => []);
-  doc.edges.forEach((edge, eIdx) => {
+  const edgeInDeg = new Array<number>(edges.length).fill(0);
+  const adj: number[][] = Array.from({ length: edges.length }, () => []);
+  edges.forEach((edge, eIdx) => {
     for (const r of edge.reactants) {
       const prev = producerEdge.get(r.node_id);
       if (prev !== undefined && prev !== eIdx) {
@@ -68,9 +59,78 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
       if (edgeInDeg[v] === 0) queue.push(v);
     }
   }
-  for (let i = 0; i < doc.edges.length; i++) {
+  for (let i = 0; i < edges.length; i++) {
     if (!order.includes(i)) order.push(i);
   }
+  return order;
+}
+
+/** 按化学路线有向无环图（上游产物 → 下游反应物）返回反应边 ID 的拓扑顺序 */
+export function topologicalSortEdgeIds(edges: ReactionEdge[]): string[] {
+  return computeEdgeTopoOrder(edges).map((idx) => edges[idx].id);
+}
+
+/**
+ * 沿合成路线 DAG 向下游级联标记 `stoich_dirty: true`：
+ * 凡与 seedNodeIds 相连（作为反应物或产物）或属于 seedEdgeIds 的反应边均标脏，并沿产物 → 下游反应物传播。
+ */
+export function propagateDirtyEdgesDownstream(
+  edges: ReactionEdge[],
+  seedNodeIds: string[],
+  seedEdgeIds: string[] = []
+): ReactionEdge[] {
+  if (edges.length === 0) return edges;
+  const seedNodeSet = new Set(seedNodeIds);
+  const seedEdgeSet = new Set(seedEdgeIds);
+  const consumerEdges = new Map<string, number[]>();
+  edges.forEach((edge, idx) => {
+    for (const r of edge.reactants) {
+      const arr = consumerEdges.get(r.node_id) ?? [];
+      arr.push(idx);
+      consumerEdges.set(r.node_id, arr);
+    }
+  });
+
+  const dirtySet = new Set<number>();
+  const queue: number[] = [];
+  edges.forEach((edge, idx) => {
+    const touchesNode =
+      edge.reactants.some((r) => seedNodeSet.has(r.node_id)) ||
+      edge.products.some((p) => seedNodeSet.has(p.node_id));
+    if (touchesNode || seedEdgeSet.has(edge.id)) {
+      dirtySet.add(idx);
+      queue.push(idx);
+    }
+  });
+
+  while (queue.length > 0) {
+    const eIdx = queue.shift()!;
+    for (const p of edges[eIdx].products) {
+      for (const nextIdx of consumerEdges.get(p.node_id) ?? []) {
+        if (!dirtySet.has(nextIdx)) {
+          dirtySet.add(nextIdx);
+          queue.push(nextIdx);
+        }
+      }
+    }
+  }
+
+  if (dirtySet.size === 0) return edges;
+  return edges.map((edge, idx) => (dirtySet.has(idx) ? { ...edge, stoich_dirty: true } : edge));
+}
+
+/**
+ * 与 crates/chem-core/src/stoich_dag.rs 100% 同构的拓扑级联当量计算引擎
+ */
+export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
+  const doc: CanvasDocument = JSON.parse(JSON.stringify(input)) as CanvasDocument;
+  const mwMap = new Map<string, number>();
+  for (const node of doc.nodes) {
+    const s = computeSummary(node.graph);
+    mwMap.set(node.id, Math.max(1.0, s.mol_weight));
+  }
+
+  const order = computeEdgeTopoOrder(doc.edges);
 
   const upstreamMmol = new Map<string, number>();
 

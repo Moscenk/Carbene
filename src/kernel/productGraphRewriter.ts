@@ -8,6 +8,7 @@
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
 import type { AtomNode, BondEdge, ChemGraph } from './types';
 import type { PathwayProductSpec } from './propertyReactivityEngine';
+import type { SandboxSolvent } from './universalReactionSandbox';
 
 const ALKALI_Z = new Set([3, 11, 19, 37, 55]);
 const METAL_CATION_Z = new Set([3, 4, 11, 12, 13, 19, 20, 24, 25, 26, 27, 28, 29, 30, 37, 38, 47, 55, 56, 82]);
@@ -422,6 +423,63 @@ export function buildStandardSmallGraph(key: string, suffix = key): ChemGraph | 
         [makeAtom(1, 8, 0, 0, -50, 0), makeAtom(2, 25, 0, 0, 0, 0), makeAtom(3, 8, 0, 0, 50, 0)],
         [{ from: 1, to: 2, order: 2 }, { from: 2, to: 3, order: 2 }]
       );
+    case 'Cr2O3':
+      return mk(
+        [
+          makeAtom(1, 8, 0, 0, -90, 0),
+          makeAtom(2, 24, 0, 0, -45, 0),
+          makeAtom(3, 8, 0, 0, 0, 0),
+          makeAtom(4, 24, 0, 0, 45, 0),
+          makeAtom(5, 8, 0, 0, 90, 0),
+        ],
+        [
+          { from: 1, to: 2, order: 2 },
+          { from: 2, to: 3, order: 1 },
+          { from: 3, to: 4, order: 1 },
+          { from: 4, to: 5, order: 2 },
+        ]
+      );
+    case 'AlO2-':
+      return mk(
+        [makeAtom(1, 8, -1, 0, -45, 0), makeAtom(2, 13, 0, 0, 0, 0), makeAtom(3, 8, 0, 0, 45, 0)],
+        [{ from: 1, to: 2, order: 1 }, { from: 2, to: 3, order: 2 }]
+      );
+    case 'Al2O3':
+      return mk(
+        [
+          makeAtom(1, 8, 0, 0, -90, 0),
+          makeAtom(2, 13, 0, 0, -45, 0),
+          makeAtom(3, 8, 0, 0, 0, 0),
+          makeAtom(4, 13, 0, 0, 45, 0),
+          makeAtom(5, 8, 0, 0, 90, 0),
+        ],
+        [
+          { from: 1, to: 2, order: 2 },
+          { from: 2, to: 3, order: 1 },
+          { from: 3, to: 4, order: 1 },
+          { from: 4, to: 5, order: 2 },
+        ]
+      );
+    case 'i-C4H10':
+      return mk(
+        [
+          makeAtom(1, 6, 0, 1, 0, 0),
+          makeAtom(2, 6, 0, 3, 0, -52),
+          makeAtom(3, 6, 0, 3, -45, 26),
+          makeAtom(4, 6, 0, 3, 45, 26),
+        ],
+        [{ from: 1, to: 2, order: 1 }, { from: 1, to: 3, order: 1 }, { from: 1, to: 4, order: 1 }]
+      );
+    case 'i-C4H8':
+      return mk(
+        [
+          makeAtom(1, 6, 0, 0, 0, 0),
+          makeAtom(2, 6, 0, 2, 0, -52),
+          makeAtom(3, 6, 0, 3, -45, 26),
+          makeAtom(4, 6, 0, 3, 45, 26),
+        ],
+        [{ from: 1, to: 2, order: 2 }, { from: 1, to: 3, order: 1 }, { from: 1, to: 4, order: 1 }]
+      );
     case 'Al(OH)3':
       return mk(
         [
@@ -448,6 +506,7 @@ function parseIonSpec(label: string): { graph: ChemGraph; charge: number } | nul
     'S4O6^2-': { key: 'S4O6^2-', charge: -2 },
     'HPO3^2-': { key: 'HPO3^2-', charge: -2 },
     'SO3^2-': { key: 'SO3^2-', charge: -2 },
+    'AlO2-': { key: 'AlO2-', charge: -1 },
   };
   if (polyMap[label]) {
     const g = buildStandardSmallGraph(polyMap[label].key, label.replace(/[^a-zA-Z0-9]/g, ''));
@@ -1551,15 +1610,97 @@ export function buildHydrideQuenchProducts(
   return null;
 }
 
-/** 12. 常见自发无机氧化还原产物构造器（Cl2/Br2 + KI -> I2 + KCl/KBr；I2/Br2 + Na2S2O3 -> Na2S4O6 + NaI/NaBr） */
+/** 12. 常见自发无机与过渡金属氧化还原产物构造器（电子半反应 + 溶剂/酸碱分叉配平） */
 export function buildInorganicRedoxProducts(
   oxGraph: ChemGraph,
-  redGraph: ChemGraph
+  redGraph: ChemGraph,
+  opts?: { solvent?: SandboxSolvent; hasStrongAcid?: boolean; acidFormula?: string }
 ): PathwayProductSpec[] | null {
   const oxF = computeSummary(oxGraph).formula;
   const redF = computeSummary(redGraph).formula;
   const redAlkali = redGraph.atoms.find((a) => ALKALI_Z.has(a.atomic_num));
   const mSym = redAlkali ? (Z_TO_SYMBOL[redAlkali.atomic_num] ?? 'Na') : 'Na';
+
+  const countZ = (g: ChemGraph): Map<number, number> => {
+    const c = new Map<number, number>();
+    for (const a of g.atoms) {
+      c.set(a.atomic_num, (c.get(a.atomic_num) ?? 0) + 1);
+      if ((a.implicit_h ?? 0) > 0) c.set(1, (c.get(1) ?? 0) + a.implicit_h);
+    }
+    return c;
+  };
+  const oxZ = countZ(oxGraph);
+  const redZ = countZ(redGraph);
+  const oxAlkali = oxGraph.atoms.find((a) => ALKALI_Z.has(a.atomic_num));
+  const oxMSym = oxAlkali ? (Z_TO_SYMBOL[oxAlkali.atomic_num] ?? 'K') : null;
+  const isPermanganateSalt = oxZ.get(25) === 1 && oxZ.get(8) === 4 && oxGraph.atoms.length <= 6;
+  const isChromateOxide = oxZ.get(24) === 1 && oxZ.get(8) === 3 && oxGraph.atoms.length === 4;
+  const isDibal = redZ.get(13) === 1 && redZ.get(6) === 8 && (redZ.get(1) ?? 0) === 19 && !redAlkali;
+  const isLiAlH4 = redZ.get(13) === 1 && redZ.get(3) === 1 && (redZ.get(1) ?? 0) === 4;
+  const isPeroxide = redZ.get(1) === 2 && redZ.get(8) === 2 && redGraph.atoms.length <= 4;
+  const isSulfiteSalt = redZ.get(16) === 1 && redZ.get(8) === 3 && Boolean(redAlkali);
+  const isAproticSolvent = opts?.solvent !== 'water' && opts?.solvent !== 'protic_alcohol';
+
+  // 过渡金属强氧化剂：无水非质子体系下 KMnO4/NaMnO4 + DIBAL-H
+  // 2 M MnO4 + 2 (i-Bu)2AlH -> 2 MnO2↓ + 2 MAlO2 + 3 i-C4H10 + i-C4H8
+  if (isPermanganateSalt && oxMSym && isDibal && isAproticSolvent) {
+    const mno2 = buildStandardSmallGraph('MnO2', 'redox-dibal-mno2');
+    const malo2 = buildFullIonPairGraph(`${oxMSym}+`, 'AlO2-', `redox-dibal-${oxMSym}alo2`);
+    const isobutane = buildStandardSmallGraph('i-C4H10', 'redox-dibal-c4h10');
+    const isobutene = buildStandardSmallGraph('i-C4H8', 'redox-dibal-c4h8');
+    if (mno2 && malo2 && isobutane && isobutene) {
+      return [
+        { graph: mno2, title: '二氧化锰（MnO₂↓）', coeff: 2, notes: '无水非质子介质下 Mn(VII) 于固-液界面还原为 MnO₂ 棕黑色沉淀' },
+        { graph: malo2, title: `偏铝酸盐（${oxMSym}AlO₂）`, coeff: 2, isByproduct: true, notes: 'DIBAL-H 氧化水解/烷氧铝与钾离子缩合氧化物' },
+        { graph: isobutane, title: '异丁烷（i-C₄H₁₀↑）', coeff: 3, isByproduct: true, notes: 'Al–H 与部分异丁基质子化断裂生成异丁烷' },
+        { graph: isobutene, title: '异丁烯（i-C₄H₈↑）', coeff: 1, isByproduct: true, notes: 'β-氢消除伴生异丁烯' },
+      ];
+    }
+  }
+
+  // 无水 KMnO4/NaMnO4 + LiAlH4：4 M MnO4 + 3 LiAlH4 -> 4 MnO2↓ + 3 LiAlO2 + 2 M2O + 6 H2↑
+  if (isPermanganateSalt && oxMSym && isLiAlH4 && isAproticSolvent) {
+    const mno2 = buildStandardSmallGraph('MnO2', 'redox-lah-mno2');
+    const lialo2 = buildFullIonPairGraph('Li+', 'AlO2-', 'redox-lah-lialo2');
+    const m2o = buildFullIonPairGraph(`${oxMSym}+`, 'O^2-', `redox-lah-${oxMSym}2o`);
+    const h2 = buildStandardSmallGraph('H2', 'redox-lah-h2');
+    if (mno2 && lialo2 && m2o && h2) {
+      return [
+        { graph: mno2, title: '二氧化锰（MnO₂↓）', coeff: 4, notes: '无水介质 Mn(VII) 3e⁻ 还原产物' },
+        { graph: lialo2, title: '偏铝酸锂（LiAlO₂）', coeff: 3, isByproduct: true, notes: 'Al(III) 氧化生成的混合氧化物盐' },
+        { graph: m2o, title: `氧化钾/钠（${oxMSym}₂O）`, coeff: 2, isByproduct: true, notes: '无水碱金属氧化物副产物' },
+        { graph: h2, title: '氢气（H₂↑）', coeff: 6, isByproduct: true, notes: '氢负离子氧化剧烈析氢' },
+      ];
+    }
+  }
+
+  // 无水 CrO3 + LiAlH4：4 CrO3 + 3 LiAlH4 -> 2 Cr2O3↓ + 3 LiAlO2 + 6 H2↑
+  if (isChromateOxide && isLiAlH4 && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-cro3-cr2o3');
+    const lialo2 = buildFullIonPairGraph('Li+', 'AlO2-', 'redox-cro3-lialo2');
+    const h2 = buildStandardSmallGraph('H2', 'redox-cro3-h2');
+    if (cr2o3 && lialo2 && h2) {
+      return [
+        { graph: cr2o3, title: '三氧化二铬（Cr₂O₃↓）', coeff: 2, notes: 'Cr(VI) 被 LiAlH₄ 还原为绿色 Cr₂O₃' },
+        { graph: lialo2, title: '偏铝酸锂（LiAlO₂）', coeff: 3, isByproduct: true, notes: '铝锂氧化产物' },
+        { graph: h2, title: '氢气（H₂↑）', coeff: 6, isByproduct: true, notes: '氢负离子氧化剧烈析氢' },
+      ];
+    }
+  }
+
+  // KMnO4/NaMnO4 + Na2SO3/K2SO3：2 M MnO4 + 3 M'2SO3 -> 2 MnO2↓ + 3 M'2SO4 + M2O
+  if (isPermanganateSalt && oxMSym && isSulfiteSalt) {
+    const mno2 = buildStandardSmallGraph('MnO2', 'redox-so3-mno2');
+    const m2so4 = buildFullIonPairGraph(`${mSym}+`, 'SO4^2-', `redox-so3-${mSym}2so4`);
+    const ox2o = buildFullIonPairGraph(`${oxMSym}+`, 'O^2-', `redox-so3-${oxMSym}2o`);
+    if (mno2 && m2so4 && ox2o) {
+      return [
+        { graph: mno2, title: '二氧化锰（MnO₂↓）', coeff: 2, notes: 'Mn(VII) 还原生成棕黑色 MnO₂ 沉淀' },
+        { graph: m2so4, title: `硫酸盐（${mSym}₂SO₄）`, coeff: 3, isByproduct: true, notes: '亚硫酸盐被氧化至 +6 价硫酸盐' },
+        { graph: ox2o, title: `碱金属氧化物（${oxMSym}₂O）`, coeff: 1, isByproduct: true, notes: '氧与电荷守恒伴生产物' },
+      ];
+    }
+  }
 
   // 卤素置换：Cl2 + 2 MBr -> Br2 + 2 MCl
   if (oxF === 'Cl2' && (redF === 'BrNa' || redF === 'NaBr' || redF === 'BrK' || redF === 'KBr')) {
@@ -1622,11 +1763,24 @@ export function buildInorganicRedoxProducts(
   // 已由 inorganicRedoxEngine.ts 的通用旁观离子自动配对机制统一处理，无需在此按分子式硬编码。
 
   // 高锰酸根 / 高锰酸钾氧化过氧化氢：
-  // 2 MnO4- + 3 H2O2 -> 2 MnO2↓ + 3 O2↑ + 2 OH- + 2 H2O（或 KMnO4 -> 2 KOH）
-  if ((oxF === 'MnO4' || oxF === 'KMnO4') && (redF === 'H2O2' || redF === 'O2H2')) {
-    const mno2 = buildStandardSmallGraph('MnO2', 'redox-h2o2-mno2');
+  // 1) 强酸硫酸介质（H2SO4）：2 KMnO4 + 5 H2O2 + 3 H2SO4 -> 2 MnSO4 + 5 O2↑ + K2SO4 + 8 H2O
+  // 2) 中性/弱碱介质：2 MnO4- + 3 H2O2 -> 2 MnO2↓ + 3 O2↑ + 2 OH- + 2 H2O（或 KMnO4 -> 2 KOH）
+  if ((isPermanganateSalt || oxF === 'MnO4') && isPeroxide) {
     const o2 = buildStandardSmallGraph('O2', 'redox-h2o2-o2');
     const h2o = buildStandardSmallGraph('H2O', 'redox-h2o2-h2o');
+    if (opts?.hasStrongAcid && opts.acidFormula === 'H2O4S' && oxMSym && o2 && h2o) {
+      const mnso4 = buildFullIonPairGraph('Mn2+', 'SO4^2-', 'redox-h2o2-mnso4');
+      const m2so4 = buildFullIonPairGraph(`${oxMSym}+`, 'SO4^2-', `redox-h2o2-${oxMSym}2so4`);
+      if (mnso4 && m2so4) {
+        return [
+          { graph: mnso4, title: '硫酸锰（MnSO₄）', coeff: 2, notes: '强酸性条件下 MnO₄⁻ 完全还原褪色为 Mn²⁺' },
+          { graph: o2, title: '氧气（O₂↑）', coeff: 5, isByproduct: true, notes: 'H₂O₂ 被定量氧化析出氧气' },
+          { graph: m2so4, title: `硫酸盐（${oxMSym}₂SO₄）`, coeff: 1, isByproduct: true, notes: '旁观阳离子与硫酸根盐' },
+          { graph: h2o, title: '水（H₂O）', coeff: 8, isByproduct: true, notes: '酸性氧化还原生成水' },
+        ];
+      }
+    }
+    const mno2 = buildStandardSmallGraph('MnO2', 'redox-h2o2-mno2');
     const baseProd =
       oxF === 'KMnO4'
         ? buildFullIonPairGraph('K+', 'OH-', 'redox-h2o2-koh')
