@@ -738,8 +738,16 @@ export function generateOfflineIupacName(
   cipLabels?: Array<{ atomId?: number; label: string }>,
   cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>
 ): string {
+  if (graph.atoms.length === 0) return 'Empty';
   const atoms = graph.atoms.filter((a) => a.atomic_num !== 1);
-  if (atoms.length === 0) return 'Empty';
+  if (atoms.length === 0) {
+    const totalH = graph.atoms.reduce((acc, a) => acc + 1 + (a.implicit_h ?? 0), 0);
+    const totalCharge = graph.atoms.reduce((acc, a) => acc + (a.formal_charge ?? 0), 0);
+    if (totalH === 2 && totalCharge === 0) return 'Hydrogen';
+    if (totalH === 1 && totalCharge === 1) return 'Hydrogen cation';
+    if (totalH === 1 && totalCharge === -1) return 'Hydride';
+    return identifyOfflineInorganicName(graph) ?? computeSummary(graph).formula;
+  }
   const atomMap = new Map<number, AtomNode>(atoms.map((a) => [a.id, a]));
   const adj = new Map<number, Array<{ to: number; order: number }>>();
   for (const a of atoms) adj.set(a.id, []);
@@ -763,6 +771,17 @@ export function generateOfflineIupacName(
   if (carbons.length === 1) {
     const singleCInorg = identifyOfflineInorganicName(graph);
     if (singleCInorg) return singleCInorg;
+  }
+
+  // 有机金属/共价金属配合物（如二异丁基氢化铝、有机铝硝酸盐/羧酸盐、格氏试剂等）不能按纯碳链命名，
+  // 否则会丢弃金属中心并误命为 "2-methylpropane" 等烷烃碎片。
+  const hasCovalentMetal = atoms.some(
+    (a) =>
+      [3, 4, 12, 13, 22, 24, 25, 26, 27, 28, 29, 30, 46, 47, 50, 78, 80, 82].includes(a.atomic_num) &&
+      (adj.get(a.id)?.length ?? 0) > 0
+  );
+  if (hasCovalentMetal) {
+    return identifyOfflineInorganicName(graph) ?? computeSummary(graph).formula;
   }
 
   const hasOHOnCarbon = (cid: number) =>

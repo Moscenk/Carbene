@@ -2800,7 +2800,7 @@ function deduceUniverseSandboxReactionInner(
   if (layer0.pathways.length > 0) {
     const primaryPw = layer0.pathways.find((pw) => pw.products && pw.products.length > 0) ?? layer0.pathways[0];
     const kinStr = primaryPw.kinetics
-      ? `ΔG ≈ ${primaryPw.kinetics.deltaGKjMol} kJ/mol · 活化能垒 ΔG‡ ≈ ${primaryPw.kinetics.deltaGDaggerKjMol} kJ/mol（${primaryPw.kinetics.halfLifeLabel}）`
+      ? `一阶段经验估算 · ΔG ≈ ${primaryPw.kinetics.deltaGKjMol} kJ/mol · 活化能垒 ΔG‡ ≈ ${primaryPw.kinetics.deltaGDaggerKjMol} kJ/mol（${primaryPw.kinetics.halfLifeLabel}）`
       : undefined;
 
     // 一阶段能给出守恒的产物结构时，直接落成画布节点并建边（不再需要 ReactionT5）

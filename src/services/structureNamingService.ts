@@ -164,6 +164,29 @@ export function resolveStructureNameSync(
  * → L3 联网 PubChem REST (IUPACName / Title / InChIKey)
  * → L4 离线 IUPAC 规则命名引擎 + 中国化学会 2017 规范中文转译（确保断网/全新产物也具备完整中英文命名）
  */
+export function isDatabaseRegistryId(name: string | undefined | null): boolean {
+  if (!name) return false;
+  const s = name.trim();
+  if (!s) return false;
+  if (
+    /^(?:s?chembl|dtxsid|dtxcid|cid|sid|nsc|akos|zinc|mfcd|einecs|unii|mls|hms|ccg|bdbm|ncgc|molport|en300|pubchem|chebi|kegg|hmdb|drugbank|cas)\s*[-_:]?\s*\d+/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+  if (/^(?:brd|agn|stl|stk|ls|cs|hy|sr|pb|ac)[-_\s]?\d{3,}/i.test(s)) {
+    return true;
+  }
+  if (/^[A-Z]{2,10}\d{4,}$/i.test(s)) {
+    return true;
+  }
+  if (/^[A-Z]{14}-[A-Z]{10}-[A-Z]$/.test(s)) {
+    return true;
+  }
+  return false;
+}
+
 export async function resolveStructureName(
   graph: ChemGraph,
   opts?: {
@@ -297,11 +320,17 @@ export async function resolveStructureName(
         };
         const prop = data.PropertyTable?.Properties?.[0];
         if (prop && (prop.IUPACName || prop.Title)) {
-          const nameEn = prop.IUPACName || prop.Title || fallbackSys.nameEn;
+          const cleanTitle =
+            prop.Title && !isDatabaseRegistryId(prop.Title) ? prop.Title.trim() : undefined;
+          const cleanIupac =
+            prop.IUPACName && !isDatabaseRegistryId(prop.IUPACName)
+              ? prop.IUPACName.trim()
+              : undefined;
+          const nameEn = cleanIupac || cleanTitle || fallbackSys.nameEn;
           const nameZh = translateIupacEnToZh(nameEn);
           const commonNameEn =
-            prop.Title && prop.Title.toLowerCase() !== nameEn.toLowerCase()
-              ? prop.Title
+            cleanTitle && cleanTitle.toLowerCase() !== nameEn.toLowerCase()
+              ? cleanTitle
               : undefined;
           const res: ResolvedStructureName = {
             nameZh,

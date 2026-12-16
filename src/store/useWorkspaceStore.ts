@@ -162,6 +162,7 @@ function mergeMissingSnapshots(
 }
 import { lookupStructureByName } from '../services/lookupService';
 import {
+  isDatabaseRegistryId,
   looksLikeRawSmilesOrFormula,
   resolveStructureName,
   resolveStructureNameSync,
@@ -1195,27 +1196,60 @@ function scheduleNodeNameEnrichment(
   if (graph.atoms.length === 0) return;
   void resolveStructureName(graph, { allowOnline: true })
     .then((resolved) => {
-      set((s) => ({
-        doc: {
-          ...s.doc,
-          nodes: s.doc.nodes.map((n) =>
-            n.id === nodeId
-              ? {
-                  ...n,
-                  title:
-                    n.title === expectedTitle &&
-                    resolved.nameZh &&
-                    resolved.nameEn !== 'inorganic species'
-                      ? resolved.nameZh
-                      : n.title,
-                  iupac_en: resolved.nameEn || n.iupac_en,
-                  common_name: resolved.commonNameZh || resolved.commonNameEn || n.common_name,
-                  inchikey: resolved.inchikey || n.inchikey,
-                }
-              : n
-          ),
-        },
-      }));
+      set((s) => {
+        let updatedTitle: string | null = null;
+        const nextNodes = s.doc.nodes.map((n) => {
+          if (n.id !== nodeId) return n;
+          const hasMeaningfulZh =
+            /[\u4e00-\u9fff]/.test(n.title) &&
+            !/^(?:未命名|新分子|未知|产物|副产物|推荐产物|预测产物)/.test(n.title.trim());
+          const resolvedHasZh = Boolean(resolved.nameZh && /[\u4e00-\u9fff]/.test(resolved.nameZh));
+          const resolvedCleanEn =
+            resolved.nameEn &&
+            resolved.nameEn !== 'Empty' &&
+            resolved.nameEn !== 'inorganic species' &&
+            !isDatabaseRegistryId(resolved.nameEn)
+              ? resolved.nameEn
+              : undefined;
+          const rawCommon = resolved.commonNameZh || resolved.commonNameEn;
+          const cleanCommon =
+            rawCommon && !isDatabaseRegistryId(rawCommon) ? rawCommon : undefined;
+          const allowTitleOverwrite =
+            n.title === expectedTitle &&
+            Boolean(resolved.nameZh) &&
+            resolved.nameEn !== 'inorganic species' &&
+            resolved.nameEn !== 'Empty' &&
+            (!hasMeaningfulZh ||
+              (resolved.source !== 'iupac-rules' && resolvedHasZh));
+          const nextTitle = allowTitleOverwrite ? resolved.nameZh : n.title;
+          if (nextTitle !== n.title) {
+            updatedTitle = nextTitle;
+          }
+          return {
+            ...n,
+            title: nextTitle,
+            iupac_en: resolvedCleanEn || n.iupac_en,
+            common_name: cleanCommon || n.common_name,
+            inchikey: resolved.inchikey || n.inchikey,
+          };
+        });
+        const nextSandboxReport =
+          updatedTitle && s.lastSandboxReport?.stage1Products
+            ? {
+                ...s.lastSandboxReport,
+                stage1Products: s.lastSandboxReport.stage1Products.map((p) =>
+                  p.writtenNodeId === nodeId ? { ...p, title: updatedTitle! } : p
+                ),
+              }
+            : s.lastSandboxReport;
+        return {
+          doc: {
+            ...s.doc,
+            nodes: nextNodes,
+          },
+          lastSandboxReport: nextSandboxReport,
+        };
+      });
     })
     .catch(() => undefined);
 }

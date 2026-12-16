@@ -28,6 +28,7 @@ import {
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
 import { openChemFile, isReactionModelReady } from '../kernel/kernelBridge';
+import { isDatabaseRegistryId } from '../services/structureNamingService';
 import { computeSummary } from '../kernel/localKernel';
 import {
   formatDisplayFormulaSubscript,
@@ -1529,7 +1530,9 @@ export const InfiniteCanvas: React.FC = () => {
                 {/* 系统英文 IUPAC / 俗名副标题（所有非空物质卡片统一显示双行：名称 + 分子式） */}
                 {(() => {
                   let subtitleEn =
-                    node.iupac_en && !/^inorganic\s*species$/i.test(node.iupac_en.trim())
+                    node.iupac_en &&
+                    !/^(?:inorganic\s*species|empty)$/i.test(node.iupac_en.trim()) &&
+                    !isDatabaseRegistryId(node.iupac_en)
                       ? node.iupac_en
                       : undefined;
                   const nodeFormula = summary.formula;
@@ -1539,6 +1542,7 @@ export const InfiniteCanvas: React.FC = () => {
                       sys.nameEn &&
                       sys.nameEn !== 'Empty' &&
                       !/^inorganic\s*species$/i.test(sys.nameEn.trim()) &&
+                      !isDatabaseRegistryId(sys.nameEn) &&
                       sys.nameEn !== nodeFormula
                     ) {
                       subtitleEn = sys.nameEn;
@@ -1553,17 +1557,21 @@ export const InfiniteCanvas: React.FC = () => {
                   ) {
                     subtitleEn = undefined;
                   }
-                  const hasSubtitle = Boolean(subtitleEn || node.common_name);
+                  const cleanCommonName =
+                    node.common_name && !isDatabaseRegistryId(node.common_name)
+                      ? node.common_name
+                      : undefined;
+                  const hasSubtitle = Boolean(subtitleEn || cleanCommonName);
                   if (!hasSubtitle) return null;
                   return (
                     <div
                       onPointerDown={(e) => e.stopPropagation()}
-                      title={[node.common_name ? `俗称：${node.common_name}` : '', subtitleEn ?? '']
+                      title={[cleanCommonName ? `俗称：${cleanCommonName}` : '', subtitleEn ?? '']
                         .filter(Boolean)
                         .join(' · ')}
                       className="px-2.5 py-0.5 border-t border-slate-800/70 bg-slate-950/60 text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 truncate select-text cursor-text shrink-0"
                     >
-                      {node.common_name ? `俗称：${node.common_name}${subtitleEn ? ' · ' : ''}` : ''}
+                      {cleanCommonName ? `俗称：${cleanCommonName}${subtitleEn ? ' · ' : ''}` : ''}
                       {subtitleEn ?? ''}
                     </div>
                   );
@@ -1900,20 +1908,42 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               )}
             </div>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {reportViewMode === 'audit' && lastSandboxReport.funnelStage && (
                 <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/40 text-sky-300 font-mono text-[calc(0.6rem*var(--cb-text-scale))]">
                   {lastSandboxReport.funnelStage}
                 </span>
               )}
-              <button
-                type="button"
-                onClick={() => setReportViewMode((m) => (m === 'simple' ? 'audit' : 'simple'))}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300"
-                title="切换简洁结论视图 / 完整技术审计视图"
+              <div
+                className="inline-flex items-center rounded-md bg-slate-900 border border-slate-700 p-0.5 text-[calc(0.625rem*var(--cb-text-scale))]"
+                role="group"
+                aria-label="报告视图切换"
               >
-                {reportViewMode === 'simple' ? '简洁' : '完整'}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setReportViewMode('simple')}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    reportViewMode === 'simple'
+                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="仅展示核心结论、产物与精简校验状态"
+                >
+                  简洁
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportViewMode('audit')}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    reportViewMode === 'audit'
+                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="展开完整机理解释、一/二阶段热力学对照、相态依据与多轨审计日志"
+                >
+                  详细
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setSandboxReportOpen(false)}
@@ -1925,13 +1955,8 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           </div>
 
-          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
-            {reportViewMode === 'simple'
-              ? lastSandboxReport.summary.replace(/（提示：未指定分子比例，已默认按足量（自动配平）推演）$/g, '')
-              : lastSandboxReport.summary}
-          </div>
-
-          {(lastSandboxReport.confidenceTier || lastSandboxReport.kineticsSummary) && (
+          {/* 顶部核心状态条：确定度 + 唯一热力学摘要（简洁模式去重，详细模式另附一/二阶段对照表） */}
+          {(lastSandboxReport.confidenceTier || lastSandboxReport.kineticsSummary || lastSandboxReport.stage2Report?.deltaGKjMol != null) && (
             <div className="flex flex-wrap items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
               {lastSandboxReport.confidenceTier && (
                 <span
@@ -1947,22 +1972,121 @@ export const InfiniteCanvas: React.FC = () => {
                     ? '高确定度'
                     : lastSandboxReport.confidenceTier === 'competing'
                       ? '多路径竞争'
-                      : '超域 · 建议转交 AI 副驾驶 / 2D 弯箭头'}
+                      : '超域 · 建议转交 AI / 2D 弯箭头'}
                 </span>
               )}
-              {lastSandboxReport.kineticsSummary && (
-                <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/35 text-indigo-200 font-mono">
-                  {lastSandboxReport.kineticsSummary}
-                </span>
-              )}
+              {(() => {
+                const s2 = lastSandboxReport.stage2Report;
+                const s2HasRealCalc =
+                  s2 &&
+                  s2.deltaGKjMol !== null &&
+                  s2.deltaGSource &&
+                  !/L1-BDE|规则/i.test(s2.deltaGSource);
+                if (reportViewMode === 'simple' && s2HasRealCalc && s2) {
+                  return (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-mono">
+                      ΔG ≈ {s2.deltaGKjMol! > 0 ? '+' : ''}
+                      {s2.deltaGKjMol} kJ/mol · {s2.deltaGSource}
+                    </span>
+                  );
+                }
+                if (reportViewMode === 'simple' && lastSandboxReport.kineticsSummary) {
+                  const compactKin = lastSandboxReport.kineticsSummary.replace(
+                    /^一阶段经验估算\s*·\s*/,
+                    ''
+                  );
+                  return (
+                    <span
+                      title="一阶段规则/键能经验估算"
+                      className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/35 text-indigo-200 font-mono"
+                    >
+                      {compactKin}
+                      <span className="ml-1 text-indigo-200 font-sans">· 经验估算</span>
+                    </span>
+                  );
+                }
+                return null;
+              })()}
             </div>
           )}
 
-          {reportViewMode === 'audit' && lastSandboxReport.stoichNotice && (
-            <div className="rounded-lg bg-sky-500/10 border border-sky-500/30 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-200 leading-relaxed">
-              {lastSandboxReport.stoichNotice}
+          {/* 反应说明：简洁模式剥离括号内重复的 ΔG/ΔG‡，详细模式展示完整说明与计量比提示 */}
+          {reportViewMode === 'audit' ? (
+            <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-300">
+                反应机理与结论说明
+              </div>
+              <div className="text-slate-200 leading-relaxed">{lastSandboxReport.summary}</div>
+              {lastSandboxReport.stoichNotice && (
+                <div className="rounded bg-sky-500/10 border border-sky-500/30 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-200 leading-relaxed">
+                  {lastSandboxReport.stoichNotice}
+                </div>
+              )}
             </div>
+          ) : (
+            (() => {
+              const cleanSimpleSummary = lastSandboxReport.summary
+                .replace(/（提示：未指定分子比例，已默认按足量（自动配平）推演）$/g, '')
+                .replace(/[（(][^）)]*ΔG[^）)]*[）)]/g, '')
+                .replace(/。\s*$/g, '。')
+                .trim();
+              if (!cleanSimpleSummary) return null;
+              return (
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
+                  {cleanSimpleSummary}
+                </div>
+              );
+            })()
           )}
+
+          {/* 详细模式：一阶段经验估算 vs 二阶段校验对照卡片 */}
+          {reportViewMode === 'audit' &&
+            (lastSandboxReport.kineticsSummary ||
+              lastSandboxReport.isStage2Running ||
+              lastSandboxReport.stage2Report) && (
+              <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                <div className="font-semibold text-indigo-200">
+                  热力学与动力学对照（一阶段估算 vs 二阶段校验）
+                </div>
+                {lastSandboxReport.kineticsSummary && (
+                  <div className="rounded bg-indigo-500/10 border border-indigo-500/30 px-2 py-1 text-indigo-200">
+                    <span className="font-semibold text-indigo-200 mr-1.5">一阶段（规则/经验快筛）</span>
+                    <span className="font-mono">
+                      {lastSandboxReport.kineticsSummary.replace(/^一阶段经验估算\s*·\s*/, '')}
+                    </span>
+                  </div>
+                )}
+                {lastSandboxReport.isStage2Running ? (
+                  <div className="rounded bg-slate-950/80 border border-slate-800 px-2 py-1 text-slate-400">
+                    二阶段（模型/量子校验）：正在异步运行多轨交叉校验与量子化学精算…
+                  </div>
+                ) : lastSandboxReport.stage2Report ? (
+                  <div className="rounded bg-emerald-500/10 border border-emerald-500/30 px-2 py-1.5 space-y-1 text-emerald-200">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-semibold text-emerald-300">二阶段（模型/量子校验）</span>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {lastSandboxReport.stage2Report.participatingTracks?.map((trackName) => (
+                          <span
+                            key={trackName}
+                            className="px-1.5 py-0.2 rounded bg-slate-800 border border-slate-700 text-slate-200"
+                          >
+                            {trackName}
+                          </span>
+                        ))}
+                        {lastSandboxReport.stage2Report.deltaGSource && (
+                          <span className="font-mono px-1.5 py-0.2 rounded bg-slate-800 border border-slate-700 text-sky-300">
+                            {lastSandboxReport.stage2Report.deltaGSource}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="leading-relaxed text-slate-200">
+                      {lastSandboxReport.stage2Report.summary}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
 
           {reportViewMode === 'audit' &&
             lastSandboxReport.curvedArrowSuggestions &&
@@ -2051,7 +2175,9 @@ export const InfiniteCanvas: React.FC = () => {
           {lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0 && (
             <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-sky-300">一阶段推演产物</span>
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-sky-300">
+                  推演产物
+                </span>
                 {lastSandboxReport.stage1Products.length > 1 && (
                   <button
                     type="button"
@@ -2065,21 +2191,25 @@ export const InfiniteCanvas: React.FC = () => {
               </div>
               <div className="space-y-1">
                 {lastSandboxReport.stage1Products.map((prod, idx) => {
-                  const writtenExists =
-                    Boolean(prod.writtenNodeId) && doc.nodes.some((n) => n.id === prod.writtenNodeId);
+                  const writtenNode = prod.writtenNodeId
+                    ? doc.nodes.find((n) => n.id === prod.writtenNodeId)
+                    : undefined;
+                  const writtenExists = Boolean(writtenNode);
                   const condTempK = lastSandboxReport.conditionsUsed?.tempK ?? sandboxConditions.tempK;
                   const condSolvent = lastSandboxReport.conditionsUsed?.solvent ?? sandboxConditions.solvent;
                   const prodPhase =
                     prod.graph?.atoms?.length > 0
                       ? resolvePhysicalState(prod.graph, condTempK, condSolvent, prod.title)
                       : null;
-                  const cleanProdTitle = stripFormulaSuffixFromTitle(prod.title);
+                  const cleanProdTitle = stripFormulaSuffixFromTitle(
+                    writtenNode?.title || prod.title
+                  );
                   return (
                     <div
                       key={`${cleanProdTitle}-${idx}`}
                       className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
                     >
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 space-y-0.5">
                         <button
                           type="button"
                           onClick={() => {
@@ -2112,13 +2242,20 @@ export const InfiniteCanvas: React.FC = () => {
                             </span>
                           )}
                         </div>
+                        {reportViewMode === 'audit' && (prodPhase?.reason || prod.notes) && (
+                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 leading-snug">
+                            {prodPhase?.reason ? `相态依据：${prodPhase.reason}` : ''}
+                            {prodPhase?.reason && prod.notes ? ' · ' : ''}
+                            {prod.notes || ''}
+                          </div>
+                        )}
                       </div>
                       <button
                         type="button"
                         onClick={() => void writeStage1ProductToCanvas(idx)}
                         className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300"
                       >
-                        {writtenExists ? '再次写入' : '写入'}
+                        {writtenExists ? '定位/更新' : '写入'}
                       </button>
                     </div>
                   );
@@ -2127,15 +2264,47 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           )}
 
-          {/* 二阶段校验结果条（ReactionT5 + GFN2-xTB ΔG / L1 估算） */}
-          {(lastSandboxReport.isStage2Running || lastSandboxReport.stage2Report) && (
-            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
+          {/* 二阶段校验：简洁模式折叠为单行状态条（分歧或无一阶段产物时展开），详细模式展开完整审计日志与多轨候选 */}
+          {(lastSandboxReport.isStage2Running || lastSandboxReport.stage2Report) && (() => {
+            const s2 = lastSandboxReport.stage2Report;
+            const isSimpleCompact =
+              reportViewMode === 'simple' &&
+              !lastSandboxReport.isStage2Running &&
+              Boolean(s2) &&
+              s2!.status !== 'diverged' &&
+              Boolean(lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0);
+            if (isSimpleCompact && s2) {
+              return (
+                <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-950/75 border border-slate-800 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                    <span className="font-semibold text-emerald-300 shrink-0">✓ 二阶段已核验</span>
+                    {s2.participatingTracks?.slice(0, 2).map((trackName) => (
+                      <span
+                        key={trackName}
+                        className="px-1.5 py-0 rounded bg-slate-800 border border-slate-700 text-slate-300"
+                      >
+                        {trackName}
+                      </span>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReportViewMode('audit')}
+                    className="shrink-0 text-sky-300 hover:text-sky-200 underline underline-offset-2"
+                  >
+                    查看详情
+                  </button>
+                </div>
+              );
+            }
+            return (
+            <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-semibold text-emerald-300">
-                  二阶段校验（多轨交叉 / 无机 GEM / xTB ΔG）
+                  {reportViewMode === 'audit' ? '二阶段多轨审计与候选明细' : '二阶段校验'}
                 </span>
                 <div className="flex items-center gap-1 flex-wrap">
-                  {lastSandboxReport.stage2Report?.participatingTracks?.map((trackName) => (
+                  {s2?.participatingTracks?.map((trackName) => (
                     <span
                       key={trackName}
                       className="text-[calc(0.5625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200"
@@ -2143,40 +2312,42 @@ export const InfiniteCanvas: React.FC = () => {
                       {trackName}
                     </span>
                   ))}
-                  {reportViewMode === 'audit' && lastSandboxReport.stage2Report?.deltaGSource && (
+                  {reportViewMode === 'audit' && s2?.deltaGSource && (
                     <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                      {lastSandboxReport.stage2Report.deltaGSource}
+                      {s2.deltaGSource}
                     </span>
                   )}
                 </div>
               </div>
               {lastSandboxReport.isStage2Running ? (
                 <div className="text-slate-400">正在运行二阶段热力学与 AI 交叉校验…</div>
-              ) : lastSandboxReport.stage2Report ? (
+              ) : s2 ? (
                 <>
-                  <div
-                    className={
-                      lastSandboxReport.stage2Report.status === 'diverged'
-                        ? 'text-amber-300 font-medium'
-                        : 'text-emerald-200'
-                    }
-                  >
-                    {lastSandboxReport.stage2Report.summary}
-                  </div>
-                  {reportViewMode === 'audit' && (
-                    <ul className="space-y-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 list-disc pl-3.5">
-                      {lastSandboxReport.stage2Report.details.map((d, i) => (
+                  {reportViewMode === 'simple' && (
+                    <div
+                      className={
+                        s2.status === 'diverged'
+                          ? 'text-amber-300 font-medium'
+                          : 'text-emerald-200'
+                      }
+                    >
+                      {s2.summary}
+                    </div>
+                  )}
+                  {reportViewMode === 'audit' && s2.details.length > 0 && (
+                    <ul className="space-y-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 list-disc pl-3.5">
+                      {s2.details.map((d, i) => (
                         <li key={i}>{d}</li>
                       ))}
                     </ul>
                   )}
-                  {(reportViewMode === 'audit' || !(lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0)) &&
-                    lastSandboxReport.stage2Report.aiCandidates &&
-                    lastSandboxReport.stage2Report.aiCandidates.length > 0 && (() => {
+                  {(reportViewMode === 'audit' || !(lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0) || s2.status === 'diverged') &&
+                    s2.aiCandidates &&
+                    s2.aiCandidates.length > 0 && (() => {
                       const visibleCands =
                         reportViewMode === 'audit'
-                          ? lastSandboxReport.stage2Report.aiCandidates
-                          : lastSandboxReport.stage2Report.aiCandidates.filter((cand) => !cand.atomMismatchWarning);
+                          ? s2.aiCandidates
+                          : s2.aiCandidates.filter((cand) => !cand.atomMismatchWarning);
                       if (visibleCands.length === 0) return null;
                       return (
                       <div className="space-y-1 pt-1">
@@ -2294,15 +2465,15 @@ export const InfiniteCanvas: React.FC = () => {
                       );
                     })()}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {!lastSandboxReport.stage2Report.aiCandidates?.length &&
-                      lastSandboxReport.stage2Report.aiTopSmiles && (
+                    {!s2.aiCandidates?.length &&
+                      s2.aiTopSmiles && (
                         <button
                           type="button"
                           onClick={() =>
                             void materializePredictedProduct(
-                              lastSandboxReport.stage2Report!.aiTopSmiles!,
+                              s2.aiTopSmiles!,
                               'ReactionT5 二阶段候选',
-                              lastSandboxReport.stage2Report!.aiConfidence ?? 0.5,
+                              s2.aiConfidence ?? 0.5,
                               undefined,
                               {
                                 reactantIds: lastSandboxReport.stage1ReactantIds,
@@ -2316,7 +2487,7 @@ export const InfiniteCanvas: React.FC = () => {
                         </button>
                       )}
                     {(reportViewMode === 'audit' ||
-                      (lastSandboxReport.stage2Report.status !== 'verified' &&
+                      (s2.status !== 'verified' &&
                         (!reactionModelEnabled || !isReactionModelReady(reactionModelStatus)))) && (
                       reactionModelEnabled && isReactionModelReady(reactionModelStatus) ? (
                         <button
@@ -2350,7 +2521,7 @@ export const InfiniteCanvas: React.FC = () => {
                       </button>
                     )}
                     {(reportViewMode === 'audit' ||
-                      (lastSandboxReport.stage2Report.status !== 'verified' && !capabilities?.xtb?.available)) && (
+                      (s2.status !== 'verified' && !capabilities?.xtb?.available)) && (
                       capabilities?.xtb?.available ? (
                         <button
                           type="button"
@@ -2373,7 +2544,8 @@ export const InfiniteCanvas: React.FC = () => {
                 </>
               ) : null}
             </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
