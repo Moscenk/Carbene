@@ -2,7 +2,8 @@ import { buildInorganicRedoxProducts } from './productGraphRewriter';
 import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
-import { identifyCatalyst } from './catalystRegistry';
+import { identifyCatalyst, partitionCatalystsContextual } from './catalystRegistry';
+import { evaluateSolventInterference } from './solventDescriptors';
 import { analyzeGraphLocal, computeSummary, cloneGraph, elementByNum } from './localKernel';
 import { analyzeReactionEdge } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
@@ -932,7 +933,13 @@ function inferCatalystFromNodes(nodes: CanvasNode[]): { catalyst: string; cataly
   let hasAcidCat = false;
   let hasBaseCat = false;
   let otherCatId = '';
-  for (const n of nodes) {
+  const assignments = partitionCatalystsContextual(
+    nodes.map((n) => ({ graph: n.graph, title: n.title }))
+  );
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const role = assignments[i];
+    if (role.role !== 'catalyst' && role.role !== 'ligand') continue;
     const f = computeSummary(n.graph).formula;
     const t = (n.title || '').toLowerCase();
     if (
@@ -1220,6 +1227,19 @@ export function deduceUniverseSandboxReaction(
     gated.stoichSummary = stoich.ratioSummary;
     if (stoich.allUnspecified && !gated.summary.includes('默认按「足量')) {
       gated.summary = `${gated.summary}（提示：未指定分子比例，已默认按足量（自动配平）推演）`;
+    }
+  }
+  if (selectedNodes.length >= 2) {
+    const solventEval = evaluateSolventInterference(
+      selectedNodes,
+      gated.conditionsUsed?.solvent ?? rawConditions?.solvent ?? DEFAULT_SANDBOX_CONDITIONS.solvent,
+      gated.conditionsUsed?.tempK ?? rawConditions?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK
+    );
+    if (solventEval.hazardWarnings.length > 0) {
+      const joined = solventEval.hazardWarnings.join('；');
+      gated.safetyWarning = gated.safetyWarning
+        ? (gated.safetyWarning.includes(solventEval.hazardWarnings[0]) ? gated.safetyWarning : `${gated.safetyWarning}；${joined}`)
+        : joined;
     }
   }
   return gated;

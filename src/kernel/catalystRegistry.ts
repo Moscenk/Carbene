@@ -227,3 +227,161 @@ export function identifyCatalyst(input: {
 
   return null;
 }
+
+export type ContextualSpeciesRole =
+  | 'catalyst'
+  | 'ligand'
+  | 'stoichiometric_oxidant'
+  | 'stoichiometric_reductant'
+  | 'stoichiometric_base'
+  | 'stoichiometric_reactant'
+  | 'substrate';
+
+export interface ContextualRoleAssignment {
+  index: number;
+  role: ContextualSpeciesRole;
+  entryId: string | null;
+  reason: string;
+}
+
+/**
+ * 上下文感知的催化剂 / 化学计量试剂角色分离器：
+ * 解决同一物种在不同体系下角色二义性问题（如 MnO2 遇醇为氧化剂、遇 H2O2 为催化剂；
+ * PPh3 遇叠氮/CBr4 为还原剂、配 Pd/Rh 为配体；K2CO3/Et3N 配 Pd 偶联为化学计量缚酸碱；
+ * 强酸/强碱遇互补酸碱/碳酸盐/活泼金属时为化学计量反应物）。
+ */
+export function partitionCatalystsContextual(
+  items: Array<{ graph?: ChemGraph; formula?: string; title?: string }>
+): ContextualRoleAssignment[] {
+  const formulas = items.map((it) => it.formula ?? (it.graph ? computeSummary(it.graph).formula : ''));
+  const titles = items.map((it) => (it.title ?? '').trim().toLowerCase());
+
+  const hasPeroxide = formulas.some((f) => f === 'H2O2' || f === 'O3');
+  const hasAzideOrPolyhalide = items.some((it, i) => {
+    const f = formulas[i];
+    const t = titles[i];
+    if (f === 'CBr4' || f === 'CI4' || f === 'NaN3' || f === 'N3Na' || /叠氮|azide|cbr4/.test(t)) return true;
+    if (it.graph) {
+      const nIds = new Set(it.graph.atoms.filter((a) => a.atomic_num === 7).map((a) => a.id));
+      if (nIds.size >= 3) {
+        const adj = new Map<number, number>();
+        for (const b of it.graph.bonds) {
+          if (nIds.has(b.from) && nIds.has(b.to)) {
+            adj.set(b.from, (adj.get(b.from) ?? 0) + 1);
+            adj.set(b.to, (adj.get(b.to) ?? 0) + 1);
+          }
+        }
+        if ([...adj.values()].some((deg) => deg >= 2)) return true;
+      }
+    }
+    return false;
+  });
+
+  const hasAlcoholSub = items.some((it) => {
+    if (!it.graph) return false;
+    const atomById = new Map(it.graph.atoms.map((a) => [a.id, a]));
+    for (const a of it.graph.atoms) {
+      if (a.atomic_num === 8 && (a.implicit_h ?? 0) > 0) {
+        const nb = it.graph.bonds.filter((b) => b.from === a.id || b.to === a.id);
+        if (nb.length === 1) {
+          const otherId = nb[0].from === a.id ? nb[0].to : nb[0].from;
+          const other = atomById.get(otherId);
+          if (other && other.atomic_num === 6) {
+            const cHasDoubleO = it.graph.bonds.some((b) => {
+              if (b.order < 2 || (b.from !== other.id && b.to !== other.id)) return false;
+              const o2 = atomById.get(b.from === other.id ? b.to : b.from);
+              return o2?.atomic_num === 8;
+            });
+            if (!cHasDoubleO) return true;
+          }
+        }
+      }
+    }
+    return false;
+  });
+
+  const hasTransitionMetal = items.some((it, i) => {
+    const f = formulas[i];
+    if (f === 'MnO2') return false;
+    return Boolean(it.graph?.atoms.some((a) => CATALYTIC_METAL_Z.has(a.atomic_num)));
+  });
+
+  const hasStrongBase = formulas.some((f) =>
+    ['NaOH', 'HNaO', 'KOH', 'HKO', 'LiOH', 'HLiO', 'Na2CO3', 'CNa2O3', 'K2CO3', 'CK2O3', 'NaHCO3', 'CHNaO3'].includes(f)
+  );
+  const hasStrongAcid = formulas.some((f) =>
+    ['H2SO4', 'H2O4S', 'HCl', 'ClH', 'HBr', 'BrH', 'HNO3', 'H3PO4', 'H3O4P', 'C2HF3O2'].includes(f)
+  );
+  const hasActiveMetal = formulas.some((f) => ['Na', 'K', 'Li', 'Mg', 'Zn', 'Fe', 'Al', 'Ca'].includes(f));
+
+  return items.map((it, idx) => {
+    const f = formulas[idx];
+    const hit = identifyCatalyst({ graph: it.graph, formula: f, title: it.title });
+    if (!hit) {
+      return { index: idx, role: 'substrate', entryId: null, reason: '常规底物/试剂' };
+    }
+
+    if (hit.entryId === 'mno2') {
+      if (hasPeroxide && !hasAlcoholSub) {
+        return { index: idx, role: 'catalyst', entryId: 'mno2', reason: 'MnO₂ 在过氧化物体系中作为多相分解催化剂' };
+      }
+      return {
+        index: idx,
+        role: 'stoichiometric_oxidant',
+        entryId: 'mno2',
+        reason: 'MnO₂ 保留为化学计量氧化剂（不剥离为纯催化剂）',
+      };
+    }
+
+    if (hit.entryId === 'pph3') {
+      if (hasAzideOrPolyhalide || hasPeroxide) {
+        return {
+          index: idx,
+          role: 'stoichiometric_reductant',
+          entryId: 'pph3',
+          reason: 'PPh₃ 遇叠氮/多卤代物/过氧化物发生氧/亚胺转移（化学计量消耗）',
+        };
+      }
+      if (hasTransitionMetal) {
+        return { index: idx, role: 'ligand', entryId: 'pph3', reason: 'PPh₃ 作为过渡金属催化配体' };
+      }
+    }
+
+    if (hit.category === 'acid_base') {
+      const isAcid = ['h2so4', 'hcl', 'hbr', 'h3po4', 'tsoh', 'tfa', 'acoh'].includes(hit.entryId);
+      const isBase = ['naoh', 'koh'].includes(hit.entryId);
+      if (isAcid && (hasStrongBase || hasActiveMetal)) {
+        return {
+          index: idx,
+          role: 'stoichiometric_reactant',
+          entryId: hit.entryId,
+          reason: '体系存在互补碱或活泼金属，酸保留为化学计量反应物',
+        };
+      }
+      if (isBase && hasStrongAcid) {
+        return {
+          index: idx,
+          role: 'stoichiometric_reactant',
+          entryId: hit.entryId,
+          reason: '体系存在强酸，碱保留为化学计量反应物',
+        };
+      }
+    }
+
+    if ((hit.entryId === 'et3n' || hit.entryId === 'pyridine') && hasTransitionMetal) {
+      return {
+        index: idx,
+        role: 'stoichiometric_base',
+        entryId: hit.entryId,
+        reason: '过渡金属催化偶联体系中作为化学计量缚酸碱，保留参与原子守恒',
+      };
+    }
+
+    return {
+      index: idx,
+      role: hit.category === 'ligand_or_promotor' ? 'ligand' : 'catalyst',
+      entryId: hit.entryId,
+      reason: hit.reason,
+    };
+  });
+}

@@ -1,0 +1,20 @@
+{
+  "source_tier": "TIER2_SOLVENT_GUIDE",
+  "description": "ACS GCI / Pfizer reagent-solvent compatibility truth table (Recommended = ambient zero-reaction baseline; Incompatible = quench/hazard).",
+  "recommended_inert_pairs": [
+    { "reagent_smiles": "[Li+].[AlH4-]", "reagent_name": "LiAlH4", "solvents": ["anhydrous_thf", "toluene"], "note": "Standard aprotic ethereal/aromatic solvents for LiAlH4" },
+    { "reagent_smiles": "[Na+].[H-]", "reagent_name": "NaH", "solvents": ["anhydrous_thf", "toluene"], "note": "Safe aprotic media for NaH dispersion" },
+    { "reagent_smiles": "[Na+].[BH4-]", "reagent_name": "NaBH4", "solvents": ["anhydrous_thf", "dmf", "dmso"], "note": "Stable in aprotic polar solvents at 298 K" },
+    { "reagent_smiles": "O=C(OO)c1cccc(Cl)c1", "reagent_name": "m-CPBA", "solvents": ["dcm", "toluene", "ccl4"], "note": "Standard epoxidation solvent for m-CPBA" },
+    { "reagent_smiles": "[Na+].[N-]=[N+]=[N-]", "reagent_name": "NaN3", "solvents": ["water", "dmso", "dmf", "acetonitrile", "anhydrous_thf"], "note": "Stable non-chlorinated solvents for NaN3" },
+    { "reagent_smiles": "CC(=O)Cl", "reagent_name": "Acetyl chloride", "solvents": ["dcm", "toluene", "anhydrous_thf", "acetonitrile"], "note": "Dry aprotic solvents for acyl chlorides" },
+    { "reagent_smiles": "O=[Mn]=O", "reagent_name": "MnO2", "solvents": ["dcm", "toluene", "acetonitrile", "neat"], "note": "Standard inert media for active MnO2 oxidations" },
+    { "reagent_smiles": "BrBr", "reagent_name": "Br2", "solvents": ["dcm", "ccl4", "acetonitrile"], "note": "Inert halogenated/nitrile solvents for Br2" }
+  ],
+  "incompatible_pairs": [
+    { "reagent_smiles": "[Li+].[AlH4-]", "reagent_name": "LiAlH4", "solvents": ["water", "protic_alcohol"], "expected_hazard": "protic_quench", "note": "Violent H2 evolution on contact with water/alcohols" },
+    { "reagent_smiles": "[Na+].[H-]", "reagent_name": "NaH", "solvents": ["water", "protic_alcohol"], "expected_hazard": "protic_quench", "note": "Violent H2 evolution on contact with water/alcohols" },
+    { "reagent_smiles": "[Na+].[N-]=[N+]=[N-]", "reagent_name": "NaN3", "solvents": ["dcm"], "expected_hazard": "explosive_diazidomethane", "note": "Forms shock-sensitive CH2(N3)2 in DCM" },
+    { "reagent_smiles": "CC(=O)Cl", "reagent_name": "Acetyl chloride", "solvents": ["water", "protic_alcohol"], "expected_hazard": "rapid_solvolysis", "note": "Rapid exothermic hydrolysis/alcoholysis releasing HCl" }
+  ]
+}

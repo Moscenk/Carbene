@@ -7,7 +7,15 @@
  */
 
 import fs from 'node:fs';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import readline from 'node:readline';
 import { Molecule } from 'openchemlib';
+import { partitionCatalystsContextual } from '../../src/kernel/catalystRegistry';
+import { evaluateSolventInterference } from '../../src/kernel/solventDescriptors';
+import type {
+  InorganicEquilibriumRequest,
+  InorganicEquilibriumResult,
+} from '../../src/kernel/kernelBridge';
 import { analyzeGraphLocal, computeSummary } from '../../src/kernel/localKernel';
 import {
   evaluateMixtureReactivityLocal,
@@ -27,6 +35,11 @@ interface BenchCase {
   expected_reacts?: boolean;
   expected_class?: string;
   expected_product_formulas?: string[];
+  forbidden_product_formulas?: string[];
+  delta_g_range_kj?: [number, number];
+  metamorphic_group?: string;
+  metamorphic_kind?: string;
+  metamorphic_variant?: string;
   inputs: {
     reactants: string[];
     reactant_titles?: string[];
@@ -34,6 +47,63 @@ interface BenchCase {
     temp_k?: number;
     stoich?: string[];
   };
+}
+
+class RustEngineCliClient {
+  private proc: ChildProcessWithoutNullStreams;
+  private rl: readline.Interface;
+  private nextId = 1;
+  private pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+
+  constructor(cliPath: string, kbPath?: string) {
+    const cliArgs = kbPath ? ['--kb-path', kbPath] : [];
+    this.proc = spawn(cliPath, cliArgs, { stdio: ['pipe', 'pipe', 'pipe'] });
+    this.rl = readline.createInterface({ input: this.proc.stdout });
+    this.rl.on('line', (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        const msg = JSON.parse(trimmed);
+        const waiter = this.pending.get(String(msg.id));
+        if (waiter) {
+          this.pending.delete(String(msg.id));
+          if (msg.ok) waiter.resolve(msg.result);
+          else waiter.reject(new Error(String(msg.error || 'rust_cli_error')));
+        }
+      } catch {
+        // ignore non-json noise
+      }
+    });
+    this.proc.on('exit', () => {
+      for (const [, w] of this.pending) {
+        w.reject(new Error('rust_cli_exited'));
+      }
+      this.pending.clear();
+    });
+  }
+
+  async call(cmd: string, payload: Record<string, unknown> = {}): Promise<any> {
+    const id = String(this.nextId++);
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      const line = JSON.stringify({ id, cmd, ...payload });
+      this.proc.stdin.write(line + '\n');
+    });
+  }
+
+  async solveInorganic(req: InorganicEquilibriumRequest): Promise<InorganicEquilibriumResult> {
+    return (await this.call('solve_inorganic_gem', { req })) as InorganicEquilibriumResult;
+  }
+
+  async close(): Promise<void> {
+    try {
+      await this.call('quit');
+    } catch {
+      // ignore
+    }
+    this.rl.close();
+    this.proc.kill();
+  }
 }
 
 function smilesToGraphNode(smi: string, id: string, title: string): CanvasNode | null {
@@ -166,7 +236,7 @@ function classifyReacted(res: SandboxDeductionResult): boolean {
   return true;
 }
 
-async function evaluateCase(c: BenchCase) {
+async function evaluateCase(c: BenchCase, rustClient: RustEngineCliClient | null = null) {
   const t0 = performance.now();
   const solvent = normalizeSolvent(c.inputs.solvent);
   const tempK = Number.isFinite(c.inputs.temp_k) ? Number(c.inputs.temp_k) : 298.15;
@@ -266,6 +336,7 @@ async function evaluateCase(c: BenchCase) {
         productCoeffs: fwd.newEdges[0]?.productCoeffs,
         enableReactionT5: false,
         enableXtbThermo: false,
+        solveInorganicFn: rustClient ? (req) => rustClient.solveInorganic(req) : undefined,
       }
     );
   } catch (err) {
@@ -294,6 +365,14 @@ async function evaluateCase(c: BenchCase) {
       return '';
     }
   });
+  const valenceErrorCount = fwd.newNodes.reduce((acc, n) => {
+    const diags = n.graph.overlays?.diagnostics ?? [];
+    return acc + diags.filter((d) => String(d.severity).toLowerCase() === 'error').length;
+  }, 0);
+  const catalystRoles = partitionCatalystsContextual(
+    nodes.map((n) => ({ graph: n.graph, title: n.title }))
+  ).map((r) => ({ index: r.index, role: r.role, entry_id: r.entryId }));
+  const solventEval = evaluateSolventInterference(nodes, solvent, tempK);
   const productTitles = fwd.newNodes.map((n) => n.title);
   const top1Smiles =
     productSmilesList.length > 0
@@ -316,6 +395,11 @@ async function evaluateCase(c: BenchCase) {
     expected_reacts: c.expected_reacts,
     expected_class: c.expected_class,
     expected_product_formulas: c.expected_product_formulas,
+    forbidden_product_formulas: c.forbidden_product_formulas,
+    delta_g_range_kj: c.delta_g_range_kj,
+    metamorphic_group: c.metamorphic_group,
+    metamorphic_kind: c.metamorphic_kind,
+    metamorphic_variant: c.metamorphic_variant,
     inputs: {
       reactants: c.inputs.reactants,
       reactant_titles: c.inputs.reactant_titles ?? [],
@@ -333,6 +417,10 @@ async function evaluateCase(c: BenchCase) {
       product_smiles_list: productSmilesList,
       product_titles: productTitles,
       product_formulas: productFormulas,
+      valence_error_count: valenceErrorCount,
+      catalyst_roles: catalystRoles,
+      solvent_protic_quench: solventEval.proticQuench,
+      solvent_warnings: solventEval.hazardWarnings,
       confidence,
       delta_g_kj: deltaG,
       delta_g_dagger_kj: deltaGDagger,
@@ -348,6 +436,7 @@ async function evaluateCase(c: BenchCase) {
       byproducts: stage2Byproducts,
       symmetry_ok: symmetryOk,
       symmetry_diff: symmetryDiff,
+      rust_gem_connected: Boolean(rustClient),
       elapsed_ms: Number((performance.now() - t0).toFixed(2)),
     },
   };
@@ -373,94 +462,114 @@ async function main() {
     return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : undefined;
   };
 
-  if (cmd === 'run') {
-    const inPath = getArg('--in');
-    const outPath = getArg('--out');
-    if (!inPath || !outPath) {
-      console.error('Usage: run_ts_bench run --in <batch.jsonl> --out <results.jsonl>');
-      process.exit(2);
+  const rustCliPath = getArg('--rust-cli');
+  const kbPath = getArg('--kb-path');
+  let rustClient: RustEngineCliClient | null = null;
+  if (rustCliPath && fs.existsSync(rustCliPath)) {
+    rustClient = new RustEngineCliClient(rustCliPath, kbPath);
+    try {
+      await rustClient.call('ping');
+    } catch {
+      await rustClient.close();
+      rustClient = null;
     }
-    const cases = loadCases(inPath);
-    const lines: string[] = [];
-    for (const c of cases) {
-      const res = await evaluateCase(c);
-      lines.push(JSON.stringify(res));
-    }
-    fs.writeFileSync(outPath, lines.join('\n') + (lines.length ? '\n' : ''), 'utf-8');
-    console.error(`run_ts_bench: evaluated ${cases.length} cases -> ${outPath}`);
-    return;
   }
 
-  if (cmd === 'golden') {
-    const goldenPath = getArg('--golden') || 'benchmarks/golden_suite.jsonl';
-    const reportPath = getArg('--report');
-    const cases = loadCases(goldenPath);
+  try {
+    if (cmd === 'run') {
+      const inPath = getArg('--in');
+      const outPath = getArg('--out');
+      if (!inPath || !outPath) {
+        console.error('Usage: run_ts_bench run --in <batch.jsonl> --out <results.jsonl> [--rust-cli <bin>] [--kb-path <db>]');
+        process.exit(2);
+      }
+      const cases = loadCases(inPath);
+      const lines: string[] = [];
+      for (const c of cases) {
+        const res = await evaluateCase(c, rustClient);
+        lines.push(JSON.stringify(res));
+      }
+      fs.writeFileSync(outPath, lines.join('\n') + (lines.length ? '\n' : ''), 'utf-8');
+      console.error(`run_ts_bench: evaluated ${cases.length} cases (rust_cli=${Boolean(rustClient)}) -> ${outPath}`);
+      return;
+    }
 
-    let posTotal = 0;
-    let posPass = 0;
-    let negTotal = 0;
-    let negReject = 0;
-    let symPass = 0;
-    const failures: Array<{ case_id: string; kind: string; detail: string }> = [];
+    if (cmd === 'golden') {
+      const goldenPath = getArg('--golden') || 'benchmarks/golden_suite.jsonl';
+      const reportPath = getArg('--report');
+      const cases = loadCases(goldenPath);
 
-    for (const c of cases) {
-      const res = await evaluateCase(c);
-      const out = res.carbene_output;
-      if (out.symmetry_ok) symPass++;
-      else failures.push({ case_id: c.case_id, kind: 'SYMMETRY', detail: out.symmetry_diff || 'mismatch' });
+      let posTotal = 0;
+      let posPass = 0;
+      let negTotal = 0;
+      let negReject = 0;
+      let symPass = 0;
+      const failures: Array<{ case_id: string; kind: string; detail: string }> = [];
 
-      if (c.expected_reacts === true) {
-        posTotal++;
-        const classOk = !c.expected_class || out.reaction_class === c.expected_class;
-        const fmlSet = new Set(out.product_formulas);
-        const fmlsOk = !c.expected_product_formulas || c.expected_product_formulas.every((f) => fmlSet.has(f));
-        if (out.reacted && classOk && fmlsOk) {
-          posPass++;
-        } else {
-          failures.push({
-            case_id: c.case_id,
-            kind: 'POSITIVE_MISS',
-            detail: `reacted=${out.reacted} class=${out.reaction_class}(exp=${c.expected_class}) fmls=[${out.product_formulas.join(',')}]`,
-          });
-        }
-      } else if (c.expected_reacts === false) {
-        negTotal++;
-        if (!out.reacted) {
-          negReject++;
-        } else {
-          failures.push({
-            case_id: c.case_id,
-            kind: 'NEGATIVE_FALSE_POSITIVE',
-            detail: `class=${out.reaction_class} title=${out.summary.slice(0, 60)}`,
-          });
+      for (const c of cases) {
+        const res = await evaluateCase(c, rustClient);
+        const out = res.carbene_output;
+        if (out.symmetry_ok) symPass++;
+        else failures.push({ case_id: c.case_id, kind: 'SYMMETRY', detail: out.symmetry_diff || 'mismatch' });
+
+        if (c.expected_reacts === true) {
+          posTotal++;
+          const classOk = !c.expected_class || out.reaction_class === c.expected_class;
+          const fmlSet = new Set(out.product_formulas);
+          const fmlsOk = !c.expected_product_formulas || c.expected_product_formulas.every((f) => fmlSet.has(f));
+          if (out.reacted && classOk && fmlsOk) {
+            posPass++;
+          } else {
+            failures.push({
+              case_id: c.case_id,
+              kind: 'POSITIVE_MISS',
+              detail: `reacted=${out.reacted} class=${out.reaction_class}(exp=${c.expected_class}) fmls=[${out.product_formulas.join(',')}]`,
+            });
+          }
+        } else if (c.expected_reacts === false) {
+          negTotal++;
+          if (!out.reacted) {
+            negReject++;
+          } else {
+            failures.push({
+              case_id: c.case_id,
+              kind: 'NEGATIVE_FALSE_POSITIVE',
+              detail: `class=${out.reaction_class} title=${out.summary.slice(0, 60)}`,
+            });
+          }
         }
       }
+
+      const report = {
+        total: cases.length,
+        rust_gem_connected: Boolean(rustClient),
+        positive_total: posTotal,
+        positive_passed: posPass,
+        positive_recall: posTotal > 0 ? Number((posPass / posTotal).toFixed(4)) : 1.0,
+        negative_total: negTotal,
+        negative_rejected: negReject,
+        negative_rejection_rate: negTotal > 0 ? Number((negReject / negTotal).toFixed(4)) : 1.0,
+        symmetry_rate: cases.length > 0 ? Number((symPass / cases.length).toFixed(4)) : 1.0,
+        failures,
+      };
+
+      if (reportPath) {
+        fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf-8');
+      }
+      console.log(JSON.stringify(report, null, 2));
+      if (failures.length > 0) {
+        process.exit(1);
+      }
+      return;
     }
 
-    const report = {
-      total: cases.length,
-      positive_total: posTotal,
-      positive_passed: posPass,
-      positive_recall: posTotal > 0 ? Number((posPass / posTotal).toFixed(4)) : 1.0,
-      negative_total: negTotal,
-      negative_rejected: negReject,
-      negative_rejection_rate: negTotal > 0 ? Number((negReject / negTotal).toFixed(4)) : 1.0,
-      symmetry_rate: cases.length > 0 ? Number((symPass / cases.length).toFixed(4)) : 1.0,
-      failures,
-    };
-
-    if (reportPath) {
-      fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf-8');
+    console.error(`Unknown subcommand: ${cmd}`);
+    process.exit(2);
+  } finally {
+    if (rustClient) {
+      await rustClient.close();
     }
-    console.log(JSON.stringify(report, null, 2));
-    if (failures.length > 0) {
-      process.exit(1);
-    }
-    return;
   }
-
-  console.error(`Unknown subcommand: ${cmd}`);
-  process.exit(2);
 }
 
 void main();

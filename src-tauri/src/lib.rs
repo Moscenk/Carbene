@@ -1,10 +1,10 @@
 mod ai_proxy;
 mod commands;
 mod dispatcher;
-mod inorganic_gem;
+pub mod inorganic_gem;
 mod job_runner;
 mod kb_fp_index;
-mod kb_sqlite;
+pub mod kb_sqlite;
 mod onnx_runner;
 mod sidecar_graphedit;
 mod sidecar_iupac;

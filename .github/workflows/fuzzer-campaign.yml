@@ -1,0 +1,94 @@
+name: Fuzzer Campaign (Offline 4-Table Oracle)
+
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: 'Number of fuzzer test cases to run'
+        required: false
+        default: '200'
+      seed:
+        description: 'Random seed (integer or "auto")'
+        required: false
+        default: 'auto'
+      mode:
+        description: 'Execution mode (full-stack or fast-ts)'
+        required: false
+        default: 'full-stack'
+  schedule:
+    # Every Sunday 02:00 UTC (10:00 Beijing Time), zero-token offline campaign
+    - cron: '0 2 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  run-fuzzer:
+    name: Full-Stack Offline Chemistry Campaign
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'pnpm'
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux webkit/gtk system libs for Tauri crate compilation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libgtk-3-dev
+
+      - name: Install JS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build headless Rust engine CLI (carbene_engine_cli)
+        if: ${{ (github.event.inputs.mode || 'full-stack') == 'full-stack' }}
+        run: cargo build --release --manifest-path src-tauri/Cargo.toml --bin carbene_engine_cli
+
+      - name: Run automated fuzzer campaign (0 Token offline)
+        id: campaign
+        run: |
+          COUNT="${{ github.event.inputs.count || '200' }}"
+          SEED="${{ github.event.inputs.seed || 'auto' }}"
+          MODE="${{ github.event.inputs.mode || 'full-stack' }}"
+          python3 benchmarks/fuzzer/run_campaign.py \
+            --count "$COUNT" \
+            --seed "$SEED" \
+            --mode "$MODE" \
+            --with-golden
+          LATEST_RUN=$(ls -1d benchmarks/runs/run_* | sort | tail -n 1)
+          echo "run_dir=$LATEST_RUN" >> "$GITHUB_OUTPUT"
+          cat "$LATEST_RUN/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Campaign Report & Uncovered Digest Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: carbene-fuzzer-report-${{ github.run_number }}
+          path: |
+            ${{ steps.campaign.outputs.run_dir }}/report.md
+            ${{ steps.campaign.outputs.run_dir }}/report.html
+            ${{ steps.campaign.outputs.run_dir }}/summary.json
+            ${{ steps.campaign.outputs.run_dir }}/failures.jsonl
+            benchmarks/fuzzer/uncovered_digest.md
+            benchmarks/fuzzer/uncovered_queue.jsonl
+          retention-days: 30

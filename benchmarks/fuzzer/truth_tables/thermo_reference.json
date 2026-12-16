@@ -1,0 +1,60 @@
+{
+  "source_tier": "TIER1_NIST",
+  "description": "NIST / NASA CEA / Bordwell pKa thermodynamic direction & equilibrium reference table for Inorganic-GEM and aqueous checks.",
+  "cases": [
+    {
+      "id": "thermo_h2o2_mno2_298k",
+      "reactants": ["O=[Mn]=O", "OO"],
+      "reactant_titles": ["二氧化锰", "过氧化氢"],
+      "solvent": "water",
+      "temp_k": 298.15,
+      "expected_reacts": true,
+      "expected_product_formulas": ["H2O", "O2"],
+      "forbidden_product_formulas": ["Mn"],
+      "delta_g_range_kj": [-300.0, -100.0],
+      "note": "2 H2O2 -> 2 H2O + O2 (MnO2 catalyst, must NOT reduce MnO2 to metallic Mn)"
+    },
+    {
+      "id": "thermo_fe_cuso4_aq",
+      "reactants": ["[Fe]", "[Cu+2].[O-]S(=O)(=O)[O-]"],
+      "reactant_titles": ["铁", "硫酸铜"],
+      "solvent": "water",
+      "temp_k": 298.15,
+      "expected_reacts": true,
+      "expected_product_formulas": ["Cu"],
+      "delta_g_range_kj": [-200.0, -50.0],
+      "note": "Fe + CuSO4 -> FeSO4 + Cu (E0 = +0.78 V)"
+    },
+    {
+      "id": "thermo_agno3_nacl_aq",
+      "reactants": ["[Ag+].[O-][N+](=O)[O-]", "[Na+].[Cl-]"],
+      "reactant_titles": ["硝酸银", "氯化钠"],
+      "solvent": "water",
+      "temp_k": 298.15,
+      "expected_reacts": true,
+      "expected_product_formulas": ["AgCl"],
+      "delta_g_range_kj": [-100.0, -20.0],
+      "note": "AgNO3 + NaCl -> AgCl↓ + NaNO3 (Ksp = 1.77e-10)"
+    },
+    {
+      "id": "thermo_naoh_hcl_aq",
+      "reactants": ["[Na+].[OH-]", "Cl"],
+      "reactant_titles": ["氢氧化钠", "氯化氢"],
+      "solvent": "water",
+      "temp_k": 298.15,
+      "expected_reacts": true,
+      "expected_product_formulas": ["H2O"],
+      "delta_g_range_kj": [-120.0, -40.0],
+      "note": "NaOH + HCl -> NaCl + H2O (ΔrG° ≈ -79.9 kJ/mol)"
+    },
+    {
+      "id": "thermo_cu_hcl_no_rxn",
+      "reactants": ["[Cu]", "Cl"],
+      "reactant_titles": ["铜", "稀盐酸"],
+      "solvent": "water",
+      "temp_k": 298.15,
+      "expected_reacts": false,
+      "note": "Cu is below H2 in reactivity series; no spontaneous reaction with non-oxidizing HCl"
+    }
+  ]
+}
