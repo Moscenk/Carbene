@@ -35,6 +35,16 @@ pub struct CanvasNode {
     pub kind: Option<CanvasNodeKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spin_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stoich_ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stoich_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iupac_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub common_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inchikey: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,6 +71,8 @@ pub struct ReactionEdge {
     pub mechanism_atlas_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stoich_dirty: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,6 +247,11 @@ mod tests {
             notes: String::new(),
             kind: None,
             spin_label: None,
+            stoich_ratio: None,
+            stoich_mode: None,
+            iupac_en: None,
+            common_name: None,
+            inchikey: None,
         }
     }
 
@@ -275,6 +292,7 @@ mod tests {
                     arrow_kind: None,
                     mechanism_atlas_id: None,
                     step_label: None,
+                    stoich_dirty: None,
                 },
                 ReactionEdge {
                     id: "e2".into(),
@@ -300,6 +318,7 @@ mod tests {
                     arrow_kind: None,
                     mechanism_atlas_id: None,
                     step_label: None,
+                    stoich_dirty: None,
                 },
                 ReactionEdge {
                     id: "e3".into(),
@@ -325,6 +344,7 @@ mod tests {
                     arrow_kind: None,
                     mechanism_atlas_id: None,
                     step_label: None,
+                    stoich_dirty: None,
                 },
             ],
         };

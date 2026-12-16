@@ -1,7 +1,7 @@
 import { validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Molecule, ConformerGenerator, Resources } from 'openchemlib';
+import { Molecule, ConformerGenerator, ForceFieldMMFF94, Resources } from 'openchemlib';
 import {
   analyzeGraphLocal,
   cloneGraph,
@@ -29,11 +29,12 @@ import {
 } from '../src/kernel/universalReactionSandbox';
 import { classifyHuckelRings } from '../src/kernel/bimolecularCoupling';
 import { solveHuckelMO } from '../src/kernel/quantumEngine';
-import { evaluateMixtureReactivityLocal, profileSpeciesLocal, proposeCurvedArrowsLocal } from '../src/kernel/propertyReactivityEngine';
+import { evaluateMixtureReactivityLocal, profileSpeciesLocal, proposeCurvedArrowsLocal, recommendOptimalSolvent, autoCompleteSmallByproducts, decomposeResidualByproducts } from '../src/kernel/propertyReactivityEngine';
 import { checkReagentCompatibility } from '../src/kernel/reagentSafety';
 import {
   buildMultiComponentReactionTrajectory,
   computeKabschTransform,
+  parseMultiFrameXyzToTrajectory,
   parseSdfAtoms3D,
   parseSdfBonds3D,
   patchSdfWithCoords3D,
@@ -46,6 +47,7 @@ import {
   getRuntimeInfo,
   isReactionModelReady,
   parseMolfileV2000,
+  recomputeCanvasDag,
   runCurvedArrows,
 } from '../src/kernel/kernelBridge';
 import { ensureChemCoreWasm, getChemCoreWasmVersion } from '../src/kernel/chemCoreWasm';
@@ -59,7 +61,7 @@ import { buildMechanismPlan } from '../src/kernel/mechanismStageBuilder';
 import { planRetrosynthesis } from '../src/kernel/retrosynthesisEngine';
 import { evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
 import { exportPublicationSchemeSvg, generateExperimentalProcedure } from '../src/kernel/publicationExport';
-import { checkReactionAtomBalance, estimateReactionDeltaGLocal, mapSandboxSolventToAlpb, runStage2ReactionVerification } from '../src/kernel/stage2Verification';
+import { checkCandidateExcessAtoms, checkReactionAtomBalance, estimateReactionDeltaGLocal, mapSandboxSolventToAlpb, runStage2ReactionVerification } from '../src/kernel/stage2Verification';
 import { parseHelmNotation } from '../src/kernel/biopolymerEngine';
 import { expandSuperatomOnGraph, setAtomFoldedSuperatom } from '../src/editor2d/superatoms';
 import { exportCanvasToCdxml, importCdxmlToCanvasNodes } from '../src/kernel/cdxmlCodec';
@@ -4388,6 +4390,7 @@ async function runAsyncArchitectureTests() {
           atomic_num: m.getAtomicNo(i),
           element: m.getAtomLabel(i),
           formal_charge: m.getAtomCharge(i),
+          lone_pairs: 0,
           radical_electrons: 0,
           implicit_h: m.getImplicitHydrogens(i),
           pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46],
@@ -4655,6 +4658,7 @@ async function runAsyncArchitectureTests() {
           atomic_num: m.getAtomicNo(i),
           element: m.getAtomLabel(i),
           formal_charge: m.getAtomCharge(i),
+          lone_pairs: 0,
           radical_electrons: 0,
           implicit_h: m.getImplicitHydrogens(i),
           pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46],
@@ -4855,6 +4859,378 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #62：m-CPBA + LiAlH4 质子淬灭/O–O串联预警/过氧羧酸盐命名 + Stage 2A 机理与弯箭头锁定 + 置信度封顶与异常能量熔断',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Regression Test #63: SE(3) quaternion SLERP + xTB multi-frame parser + solvent overhaul + KMnO4+DIBAL-H fixes + stoich_dirty dashed arrow lifecycle
+  try {
+    // 63a. SE(3) quaternion SLERP 3D trajectory on Toluene + H2SO4 -> rotated p-TsOH + H2O & xTB XYZ parser
+    const mkRotatedSdf = (smi: string, rx: number, ry: number, shift: [number, number, number]): string => {
+      const conf = new ConformerGenerator(1).getOneConformerAsMolecule(Molecule.fromSmiles(smi))!;
+      const ff = new ForceFieldMMFF94(conf, 'MMFF94s');
+      ff.minimise({ maxIts: 500, gradTol: 1e-4, funcTol: 1e-6 });
+      for (let i = 0; i < conf.getAllAtoms(); i++) {
+        const x = conf.getAtomX(i);
+        const y = conf.getAtomY(i);
+        const z = conf.getAtomZ(i);
+        const x1 = x * Math.cos(rx) - y * Math.sin(rx);
+        const y1 = x * Math.sin(rx) + y * Math.cos(rx);
+        const x2 = x1 * Math.cos(ry) + z * Math.sin(ry);
+        const z2 = -x1 * Math.sin(ry) + z * Math.cos(ry);
+        conf.setAtomX(i, x2 + shift[0]);
+        conf.setAtomY(i, y1 + shift[1]);
+        conf.setAtomZ(i, z2 + shift[2]);
+      }
+      return conf.toMolfile();
+    };
+    const rTol63 = mkRotatedSdf('Cc1ccccc1', 0, 0, [0, 0, 0]);
+    const rAcid63 = mkRotatedSdf('OS(=O)(=O)O', 1.57, 0.9, [5.0, -2.5, 1.5]);
+    const pTsoh63 = mkRotatedSdf('Cc1ccc(S(=O)(=O)O)cc1', 2.09, 1.1, [-4.0, 3.5, -2.0]);
+    const pWater63 = mkRotatedSdf('O', 1.75, 0.6, [3.5, 4.0, 2.5]);
+    const mech63 = buildMechanismPlan({
+      title: '芳环亲电磺化 SEAr（甲苯 + 浓硫酸）',
+      reactionClass: 'aromatic_sulfonation',
+      reactantNames: ['甲苯', '浓硫酸'],
+      productNames: ['对甲苯磺酸', '水'],
+    });
+    const traj63 = buildMultiComponentReactionTrajectory({
+      reactants: [
+        { sdf: rTol63, title: '甲苯' },
+        { sdf: rAcid63, title: '浓硫酸' },
+      ],
+      products: [
+        { sdf: pTsoh63, title: '对甲苯磺酸' },
+        { sdf: pWater63, title: '水' },
+      ],
+      mechanismPlan: mech63,
+      frameCount: 41,
+    });
+    if (!traj63 || traj63.framesXyz.length !== 41) {
+      throw new Error('Expected 41 frames in SE(3) quaternion SLERP trajectory');
+    }
+    const parseFrameAtoms = (xyz: string) =>
+      xyz
+        .split('\n')
+        .slice(2)
+        .filter((l) => l.trim().length > 0)
+        .map((line) => {
+          const p = line.trim().split(/\s+/);
+          return { sym: p[0], xyz: [parseFloat(p[1]), parseFloat(p[2]), parseFloat(p[3])] as [number, number, number] };
+        });
+    const f0 = parseFrameAtoms(traj63.framesXyz[0]);
+    const f40 = parseFrameAtoms(traj63.framesXyz[40]);
+    const distFn = (a: [number, number, number], b: [number, number, number]) =>
+      Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    // All 7 toluene C-C bonds and conserved S-O bonds on migrating -SO3H
+    const ccBonds: Array<[number, number, number, number]> = [];
+    const soBonds: Array<[number, number, number, number]> = [];
+    for (let i = 0; i < f0.length; i++) {
+      for (let j = i + 1; j < f0.length; j++) {
+        const d0 = distFn(f0[i].xyz, f0[j].xyz);
+        const dEnd = distFn(f40[i].xyz, f40[j].xyz);
+        if (f0[i].sym === 'C' && f0[j].sym === 'C' && d0 < 1.75) {
+          ccBonds.push([i, j, d0, dEnd]);
+        }
+        if (((f0[i].sym === 'S' && f0[j].sym === 'O') || (f0[i].sym === 'O' && f0[j].sym === 'S')) && d0 < 1.85) {
+          if (Math.abs(dEnd - d0) < 0.22) soBonds.push([i, j, d0, dEnd]);
+        }
+      }
+    }
+    if (ccBonds.length !== 7) {
+      throw new Error(`Expected 7 toluene C-C bonds, found ${ccBonds.length}`);
+    }
+    if (soBonds.length < 3) {
+      throw new Error(`Expected >=3 conserved S-O bonds on migrating -SO3H, found ${soBonds.length}`);
+    }
+    let maxCcDev63 = 0;
+    let maxSoDev63 = 0;
+    for (let f = 0; f < 41; f++) {
+      const xi63 = f / 40;
+      const fa = parseFrameAtoms(traj63.framesXyz[f]);
+      for (const [u, v, d0, dEnd] of ccBonds) {
+        const target = d0 + (dEnd - d0) * xi63;
+        maxCcDev63 = Math.max(maxCcDev63, Math.abs(distFn(fa[u].xyz, fa[v].xyz) - target));
+      }
+      for (const [u, v, d0, dEnd] of soBonds) {
+        const target = d0 + (dEnd - d0) * xi63;
+        maxSoDev63 = Math.max(maxSoDev63, Math.abs(distFn(fa[u].xyz, fa[v].xyz) - target));
+      }
+    }
+    if (maxCcDev63 >= 0.10 || maxSoDev63 >= 0.10) {
+      throw new Error(`Expected conserved C-C/S-O max deviation < 0.10 A, got CC=${maxCcDev63.toFixed(3)}, SO=${maxSoDev63.toFixed(3)}`);
+    }
+    // Check leaving H2O cohesion in late frames 32..40 (one H of H2O originates from toluene ipso-H)
+    const ohFinalPairs: Array<[number, number]> = [];
+    for (let i = 0; i < f40.length; i++) {
+      if (f40[i].sym !== 'O') continue;
+      const hs: Array<{ j: number; d: number }> = [];
+      for (let j = 0; j < f40.length; j++) {
+        if (f40[j].sym === 'H') hs.push({ j, d: distFn(f40[i].xyz, f40[j].xyz) });
+      }
+      hs.sort((a, b) => a.d - b.d);
+      if (hs.length >= 2 && hs[1].d < 1.25) {
+        ohFinalPairs.push([i, hs[0].j], [i, hs[1].j]);
+      }
+    }
+    if (ohFinalPairs.length < 2) {
+      throw new Error(`Expected final H2O O-H pairs (<1.25 A), found ${ohFinalPairs.length}`);
+    }
+    for (let f = 32; f <= 40; f++) {
+      const fa = parseFrameAtoms(traj63.framesXyz[f]);
+      for (const [oi, hi] of ohFinalPairs) {
+        const doh = distFn(fa[oi].xyz, fa[hi].xyz);
+        if (doh < 0.72 || doh > 1.38) {
+          throw new Error(`Expected cohesive leaving H2O O-H in 0.72..1.38 A at frame ${f}, got ${doh.toFixed(3)}`);
+        }
+      }
+    }
+    const syntheticXyz = [
+      '3', 'frame 1', 'O 0.0 0.0 0.0', 'H 0.96 0.0 0.0', 'H -0.24 0.93 0.0',
+      '3', 'frame 2', 'O 0.1 0.0 0.0', 'H 1.06 0.0 0.0', 'H -0.14 0.93 0.0',
+      '3', 'frame 3', 'O 0.2 0.0 0.0', 'H 1.16 0.0 0.0', 'H -0.04 0.93 0.0',
+    ].join('\n');
+    const parsedXtbTraj = parseMultiFrameXyzToTrajectory(syntheticXyz, traj63, { barrierKjMol: 42.5, reactionEnergyKjMol: -18.0 });
+    if (
+      !parsedXtbTraj ||
+      parsedXtbTraj.framesXyz.length !== 3 ||
+      parsedXtbTraj.engineSource !== 'GFN2-xTB --path' ||
+      parsedXtbTraj.barrierKjMol !== 42.5 ||
+      parsedXtbTraj.reactionEnergyKjMol !== -18.0
+    ) {
+      throw new Error(`parseMultiFrameXyzToTrajectory mismatch: frames=${parsedXtbTraj?.framesXyz.length}, engine=${parsedXtbTraj?.engineSource}`);
+    }
+
+    // 63b & 63c. KMnO4 + DIBAL-H solvent recommendation, element symbols (Rh/Mn), anhydrous hydroxide exclusion, and OOD T5 guard
+    const mkG63 = (smi: string, id: string): ChemGraph => {
+      const m = Molecule.fromSmiles(smi);
+      m.ensureHelperArrays(Molecule.cHelperNeighbours);
+      const atoms: ChemGraph['atoms'] = [];
+      for (let i = 0; i < m.getAllAtoms(); i++) {
+        atoms.push({
+          id: i + 1,
+          atomic_num: m.getAtomicNo(i),
+          element: m.getAtomLabel(i),
+          formal_charge: m.getAtomCharge(i),
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: m.getImplicitHydrogens(i),
+          pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46],
+          pos_3d: null,
+        });
+      }
+      const bonds: ChemGraph['bonds'] = [];
+      for (let b = 0; b < m.getAllBonds(); b++) {
+        bonds.push({
+          id: b + 1,
+          from: m.getBondAtom(0, b) + 1,
+          to: m.getBondAtom(1, b) + 1,
+          order: m.getBondOrder(b) === 2 ? 2 : m.getBondOrder(b) === 3 ? 3 : 1,
+          stereo: 'None',
+        });
+      }
+      return {
+        id,
+        revision: 1,
+        name: smi,
+        atoms,
+        bonds,
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      };
+    };
+    const mkN63 = (id: string, title: string, smi: string): CanvasNode => ({
+      id,
+      title,
+      x: 0,
+      y: 0,
+      graph: mkG63(smi, `${id}-g`),
+      notes: '',
+    });
+    const kmno4Node = mkN63('kmno4', '高锰酸钾', '[K+].[O-][Mn](=O)(=O)=O');
+    const dibalNode = mkN63('dibal', '二异丁基氢化铝', 'CC(C)C[AlH]CC(C)C');
+
+    const solMix = recommendOptimalSolvent([kmno4Node, dibalNode]);
+    const solKmno4 = recommendOptimalSolvent([kmno4Node]);
+    const solDibal = recommendOptimalSolvent([dibalNode]);
+    if (solMix.solvent === 'anhydrous_thf' || !solMix.avoidSolvents.includes('anhydrous_thf')) {
+      throw new Error(`KMnO4 + DIBAL-H must never recommend anhydrous_thf, got ${solMix.solvent}`);
+    }
+    if (solKmno4.solvent !== 'water' || !solKmno4.avoidSolvents.includes('anhydrous_thf')) {
+      throw new Error(`KMnO4 alone must recommend water & avoid anhydrous_thf, got ${solKmno4.solvent}`);
+    }
+    if (solDibal.solvent !== 'toluene') {
+      throw new Error(`DIBAL-H alone must recommend toluene, got ${solDibal.solvent}`);
+    }
+
+    const candHallucination = mkG63('[Rh].c1ccc2c(c1)CCCS2', 'halluc63');
+    const excess63 = checkCandidateExcessAtoms([kmno4Node.graph, dibalNode.graph], candHallucination);
+    if (!excess63.hasExcess || !excess63.excessText.includes('Rh') || /Z(?:25|45)\b/.test(excess63.excessText)) {
+      throw new Error(`Expected Rh without Z25/Z45 fallback, got ${excess63.excessText}`);
+    }
+    const decomp63 = decomposeResidualByproducts([kmno4Node.graph, dibalNode.graph], candHallucination, [1, 1], { solvent: 'anhydrous_thf' });
+    const decompStr63 = decomp63.extracted.map((e) => e.formula).join(' | ');
+    if (
+      !decompStr63.includes('Mn') ||
+      /Z(?:25|45)\b/.test(decompStr63) ||
+      decompStr63.includes('Al(OH)3') ||
+      decompStr63.includes('KOH')
+    ) {
+      throw new Error(`Expected Mn residual without Z25/Al(OH)3/KOH under anhydrous_thf, got ${decompStr63}`);
+    }
+    const autoBal63 = autoCompleteSmallByproducts([kmno4Node.graph, dibalNode.graph], candHallucination, [1, 1], { solvent: 'anhydrous_thf' });
+    if (autoBal63.byproducts.some((b) => b.spec.formula === 'Al(OH)3' || b.spec.formula === 'KOH')) {
+      throw new Error(`autoCompleteSmallByproducts leaked aqueous hydroxide: ${autoBal63.byproductsText}`);
+    }
+
+    let t5CalledOnRedoxOod = false;
+    const s2Redox63 = await runStage2ReactionVerification(
+      [kmno4Node, dibalNode],
+      [],
+      { tempK: 298, solvent: 'anhydrous_thf', equiv: 1 },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        reactionModelReady: true,
+        predictReactionFn: async () => {
+          t5CalledOnRedoxOod = true;
+          throw new Error('ReactionT5 should NOT be called on violent TM oxidant + hydride conflict');
+        },
+      }
+    );
+    if (t5CalledOnRedoxOod || !s2Redox63.details.some((d) => d.includes('ReactionT5v2'))) {
+      throw new Error(`Expected T5 to be skipped on TM oxidant + hydride conflict (called=${t5CalledOnRedoxOod})`);
+    }
+
+    // 63d. Stoich metadata preservation & dashed-arrow (stoich_dirty) lifecycle
+    const dagR1 = mkN63('dag-r1', 'CH4', 'C');
+    const dagR2 = mkN63('dag-r2', 'O2', 'O=O');
+    const dagP1 = mkN63('dag-p1', 'CO2', 'O=C=O');
+    const dagP2 = mkN63('dag-p2', 'H2O', 'O');
+    const dagRes = await recomputeCanvasDag(
+      {
+        id: 'dag-test-63',
+        title: 'DAG preserve test',
+        nodes: [
+          { ...dagR1, stoich_ratio: 4, stoich_mode: 'exact' },
+          dagR2,
+          dagP1,
+          dagP2,
+        ],
+        edges: [
+          {
+            id: 'dag-e1',
+            arrow_kind: 'forward',
+            stoich_dirty: true,
+            reactants: [
+              { node_id: 'dag-r1', coeff: 4, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true },
+              { node_id: 'dag-r2', coeff: 8, equiv: 2, mass_g: null, moles_mmol: 0, is_limiting: false },
+            ],
+            products: [
+              { node_id: 'dag-p1', coeff: 4, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+              { node_id: 'dag-p2', coeff: 8, equiv: 2, mass_g: null, moles_mmol: 0, is_limiting: false },
+            ],
+            yield_percent: 100,
+            reagents_text: '点燃',
+            mechanism_arrows: [],
+          },
+        ],
+      }
+    );
+    const preservedNode = dagRes.nodes.find((n) => n.id === 'dag-r1');
+    const preservedEdge = dagRes.edges.find((e) => e.id === 'dag-e1');
+    if (preservedNode?.stoich_ratio !== 4 || preservedNode?.stoich_mode !== 'exact' || preservedEdge?.stoich_dirty !== true) {
+      throw new Error(`recomputeCanvasDag dropped metadata: ratio=${preservedNode?.stoich_ratio}, mode=${preservedNode?.stoich_mode}, dirty=${preservedEdge?.stoich_dirty}`);
+    }
+
+    // Test deleteNode, updateEdgeStoichEntry, autoBalanceEdge on useWorkspaceStore and restore snapshot
+    const storeSnap63 = useWorkspaceStore.getState();
+    const savedDoc63 = storeSnap63.doc;
+    const savedActive63 = storeSnap63.activeNodeId;
+    const savedStatus63 = storeSnap63.statusMessage;
+    try {
+      useWorkspaceStore.setState({
+        doc: {
+          id: 'stoich-dirty-63',
+          title: 'Stoich dirty lifecycle',
+          nodes: [
+            { ...dagR1, stoich_ratio: 1, stoich_mode: 'stoichiometric' },
+            { ...dagR2, stoich_ratio: 2, stoich_mode: 'stoichiometric' },
+            { ...dagP1, stoich_ratio: 1, stoich_mode: 'stoichiometric' },
+            { ...dagP2, stoich_ratio: 2, stoich_mode: 'stoichiometric' },
+          ],
+          edges: [
+            {
+              id: 'e-life-63',
+              arrow_kind: 'forward',
+              stoich_dirty: false,
+              reactants: [
+                { node_id: 'dag-r1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true },
+                { node_id: 'dag-r2', coeff: 2, equiv: 2, mass_g: null, moles_mmol: 0, is_limiting: false },
+              ],
+              products: [
+                { node_id: 'dag-p1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+                { node_id: 'dag-p2', coeff: 2, equiv: 2, mass_g: null, moles_mmol: 0, is_limiting: false },
+              ],
+              yield_percent: 100,
+              reagents_text: 'Δ',
+              mechanism_arrows: [],
+            },
+          ],
+        },
+        activeNodeId: 'dag-r1',
+      });
+      await useWorkspaceStore.getState().deleteNode('dag-p2');
+      let curEdge = useWorkspaceStore.getState().doc.edges.find((e) => e.id === 'e-life-63');
+      if (!curEdge || curEdge.products.length !== 1 || curEdge.stoich_dirty !== true) {
+        throw new Error(`Expected edge to remain with 1 product & stoich_dirty=true after deleteNode, got prods=${curEdge?.products.length}, dirty=${curEdge?.stoich_dirty}`);
+      }
+      // Restore balanced nodes/products to test updateEdgeStoichEntry -> autoBalanceEdge
+      useWorkspaceStore.setState((s) => ({
+        doc: {
+          ...s.doc,
+          nodes: [...s.doc.nodes, { ...dagP2, stoich_ratio: 2, stoich_mode: 'stoichiometric' }],
+          edges: s.doc.edges.map((e) =>
+            e.id === 'e-life-63'
+              ? { ...e, stoich_dirty: false, products: [...e.products, { node_id: 'dag-p2', coeff: 2, equiv: 2, mass_g: null, moles_mmol: 0, is_limiting: false }] }
+              : e
+          ),
+        },
+      }));
+      await useWorkspaceStore.getState().updateEdgeStoichEntry('e-life-63', 'reactants', 'dag-r1', { coeff: 3 });
+      curEdge = useWorkspaceStore.getState().doc.edges.find((e) => e.id === 'e-life-63');
+      const r1AfterUpdate = useWorkspaceStore.getState().doc.nodes.find((n) => n.id === 'dag-r1');
+      if (!curEdge?.stoich_dirty || r1AfterUpdate?.stoich_ratio !== 3) {
+        throw new Error(`Expected stoich_dirty=true and node stoich_ratio=3 after updateEdgeStoichEntry, got dirty=${curEdge?.stoich_dirty}, ratio=${r1AfterUpdate?.stoich_ratio}`);
+      }
+      const balRes = await useWorkspaceStore.getState().autoBalanceEdge('e-life-63');
+      curEdge = useWorkspaceStore.getState().doc.edges.find((e) => e.id === 'e-life-63');
+      const r2AfterBal = useWorkspaceStore.getState().doc.nodes.find((n) => n.id === 'dag-r2');
+      if (!balRes.balanced || curEdge?.stoich_dirty !== false || r2AfterBal?.stoich_ratio !== 2) {
+        throw new Error(`Expected autoBalanceEdge to clear stoich_dirty & sync O2 coeff=2, got bal=${balRes.balanced}, dirty=${curEdge?.stoich_dirty}, r2Ratio=${r2AfterBal?.stoich_ratio}`);
+      }
+    } finally {
+      useWorkspaceStore.setState({ doc: savedDoc63, activeNodeId: savedActive63, statusMessage: savedStatus63 });
+    }
+
+    results.push({
+      name: '回归测试 #63：SE(3)四元数SLERP轨迹/xTB多帧解析 + KMnO4溶剂与DIBAL-H无水防呆/元素符号修正 + 足量/虚线反应边生命周期',
+      ok: true,
+      detail: `CCmax=${maxCcDev63.toFixed(3)}Å | SOmax=${maxSoDev63.toFixed(3)}Å | xtbFrames=${parsedXtbTraj.framesXyz.length} | mixSol=${solMix.solvent} | kmno4Sol=${solKmno4.solvent} | T5skipped=${!t5CalledOnRedoxOod}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #63：SE(3)四元数SLERP轨迹/xTB多帧解析 + KMnO4溶剂与DIBAL-H无水防呆/元素符号修正 + 足量/虚线反应边生命周期',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

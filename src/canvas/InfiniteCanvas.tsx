@@ -1139,9 +1139,9 @@ export const InfiniteCanvas: React.FC = () => {
                     void recalculateEdgeFromStoich(edge.id);
                   }}
                   className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[calc(0.625rem*var(--cb-text-scale))] shadow-lg transition-colors"
-                  title="关联物质卡片用量已修改，点击按最新用量重新配平并重算热力学"
+                  title="关联物质已移除或化学计量数已变更，点击按最新体系重新配平并恢复实线"
                 >
-                  用量已改 · 点击重算/配平
+                  待重算 · 点击恢复实线
                 </button>
               )}
               <div
@@ -1865,7 +1865,11 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           </div>
 
-          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">{lastSandboxReport.summary}</div>
+          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
+            {reportViewMode === 'simple'
+              ? lastSandboxReport.summary.replace(/（提示：未指定分子比例，已默认按足量（自动配平）推演）$/g, '')
+              : lastSandboxReport.summary}
+          </div>
 
           {(lastSandboxReport.confidenceTier || lastSandboxReport.kineticsSummary) && (
             <div className="flex flex-wrap items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
@@ -2083,9 +2087,15 @@ export const InfiniteCanvas: React.FC = () => {
                   )}
                   {(reportViewMode === 'audit' || !(lastSandboxReport.stage1Products && lastSandboxReport.stage1Products.length > 0)) &&
                     lastSandboxReport.stage2Report.aiCandidates &&
-                    lastSandboxReport.stage2Report.aiCandidates.length > 0 && (
+                    lastSandboxReport.stage2Report.aiCandidates.length > 0 && (() => {
+                      const visibleCands =
+                        reportViewMode === 'audit'
+                          ? lastSandboxReport.stage2Report.aiCandidates
+                          : lastSandboxReport.stage2Report.aiCandidates.filter((cand) => !cand.atomMismatchWarning);
+                      if (visibleCands.length === 0) return null;
+                      return (
                       <div className="space-y-1 pt-1">
-                        {lastSandboxReport.stage2Report.aiCandidates.map((cand, idx) => (
+                        {visibleCands.map((cand, idx) => (
                           <div
                             key={`${cand.smiles}-${idx}`}
                             className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
@@ -2173,7 +2183,8 @@ export const InfiniteCanvas: React.FC = () => {
                           </div>
                         ))}
                       </div>
-                    )}
+                      );
+                    })()}
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     {!lastSandboxReport.stage2Report.aiCandidates?.length &&
                       lastSandboxReport.stage2Report.aiTopSmiles && (

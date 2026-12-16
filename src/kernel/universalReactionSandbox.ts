@@ -2,7 +2,7 @@ import { buildInorganicRedoxProducts } from './productGraphRewriter';
 import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
-import { analyzeGraphLocal, computeSummary , cloneGraph } from './localKernel';
+import { analyzeGraphLocal, computeSummary, cloneGraph, elementByNum } from './localKernel';
 import { analyzeReactionEdge } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
 import {
@@ -752,12 +752,6 @@ function buildStoichNotice(selectedNodes: CanvasNode[]): {
   };
 }
 
-const GATE_ATOM_SYMBOLS: Record<number, string> = {
-  1: 'H', 2: 'He', 3: 'Li', 4: 'Be', 5: 'B', 6: 'C', 7: 'N', 8: 'O', 9: 'F', 10: 'Ne',
-  11: 'Na', 12: 'Mg', 13: 'Al', 14: 'Si', 15: 'P', 16: 'S', 17: 'Cl', 18: 'Ar', 19: 'K', 20: 'Ca',
-  24: 'Cr', 25: 'Mn', 26: 'Fe', 27: 'Co', 28: 'Ni', 29: 'Cu', 30: 'Zn', 35: 'Br', 47: 'Ag', 53: 'I', 82: 'Pb',
-};
-
 function sumSideElementsAndCharge(
   graphs: ChemGraph[],
   coeffs: number[]
@@ -791,7 +785,7 @@ function checkEdgeConservation(
     const l = left.counts.get(z) ?? 0;
     const r = right.counts.get(z) ?? 0;
     if (l !== r) {
-      const sym = GATE_ATOM_SYMBOLS[z] ?? `Z${z}`;
+      const sym = elementByNum(z).symbol;
       diffs.push(`${sym}: 左${l}/右${r}`);
     }
   }
@@ -2755,6 +2749,8 @@ function deduceUniverseSandboxReactionInner(
     return {
       matched: false,
       title: primaryPw.title,
+      reactionClass: primaryPw.reactionClass,
+      deltaGKjMol: primaryPw.deltaGKjMol ?? undefined,
       summary: primaryPw.summary,
       safetyWarning: [conflictBanner, ...layer0.warnings].filter(Boolean).join('；') || undefined,
       confidenceTier: layer0.confidenceTier,

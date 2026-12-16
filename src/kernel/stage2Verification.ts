@@ -1,10 +1,11 @@
 import * as OCL from 'openchemlib';
-import { computeSummary } from './localKernel';
+import { computeSummary, elementByNum } from './localKernel';
 import {
   autoCompleteSmallByproducts,
   checkRearrangementPlausibility,
   decomposeResidualByproducts,
   estimateKineticBarrierBep,
+  profileSpeciesLocal,
   proposeCurvedArrowsLocal,
   tryAutoRepairMildHallucination,
 } from './propertyReactivityEngine';
@@ -168,14 +169,6 @@ export function estimateReactionDeltaGLocal(
   };
 }
 
-const ATOM_SYMBOL_MAP: Record<number, string> = {
-  1: 'H', 3: 'Li', 4: 'Be', 5: 'B', 6: 'C', 7: 'N', 8: 'O', 9: 'F',
-  11: 'Na', 12: 'Mg', 13: 'Al', 14: 'Si', 15: 'P', 16: 'S', 17: 'Cl',
-  19: 'K', 20: 'Ca', 22: 'Ti', 24: 'Cr', 25: 'Mn', 26: 'Fe', 27: 'Co',
-  28: 'Ni', 29: 'Cu', 30: 'Zn', 33: 'As', 34: 'Se', 35: 'Br', 46: 'Pd',
-  47: 'Ag', 50: 'Sn', 53: 'I', 56: 'Ba', 78: 'Pt', 79: 'Au', 80: 'Hg', 82: 'Pb',
-};
-
 function countElements(graphs: ChemGraph[], coeffs?: number[]): Map<number, number> {
   const counts = new Map<number, number>();
   graphs.forEach((g, idx) => {
@@ -204,7 +197,7 @@ export function checkReactionAtomBalance(
     const r = rCounts.get(z) ?? 0;
     const p = pCounts.get(z) ?? 0;
     if (r !== p) {
-      const sym = ATOM_SYMBOL_MAP[z] ?? `Z${z}`;
+      const sym = elementByNum(z).symbol;
       diffs.push(`${sym}: 左${r}/右${p}`);
     }
   }
@@ -226,11 +219,10 @@ export function checkCandidateExcessAtoms(
   const excesses: string[] = [];
   for (const [z, pVal] of Array.from(pCounts.entries()).sort((a, b) => a[0] - b[0])) {
     const rVal = rCounts.get(z) ?? 0;
+    const sym = elementByNum(z).symbol;
     if (rVal === 0 && pVal > 0) {
-      const sym = ATOM_SYMBOL_MAP[z] ?? `Z${z}`;
       excesses.push(`${sym}: 反应物无/产物${pVal}`);
     } else if (!assumeAllExcess && pVal > rVal) {
-      const sym = ATOM_SYMBOL_MAP[z] ?? `Z${z}`;
       excesses.push(`${sym}: 反应物${rVal}/产物${pVal}`);
     } else if (assumeAllExcess && z !== 1 && pVal > rVal) {
       const rC = rCounts.get(6) ?? 0;
@@ -243,7 +235,6 @@ export function checkCandidateExcessAtoms(
         (z !== 6 && pC <= rC) ||
         (carbonBearingReactants === 1 && rC > 0 && pC > rC && pC < rC * 2)
       ) {
-        const sym = ATOM_SYMBOL_MAP[z] ?? `Z${z}`;
         excesses.push(`${sym}: 反应物${rVal}/产物${pVal}（骨架未增长或非整倍增碳，疑为 AI 幻觉）`);
       }
     }
@@ -762,17 +753,29 @@ export async function runStage2ReactionVerification(
   };
   const hasAnyOrganicReactant = reactantNodes.some((n) => isOrganicCarbonGraph(n.graph));
   const isPureInorganicMixture = reactantNodes.length > 0 && !hasAnyOrganicReactant;
+  const rProfiles = reactantNodes.map((n) => profileSpeciesLocal(n));
+  const hasTMOxidant = reactantNodes.some(
+    (n, idx) =>
+      (rProfiles[idx].oxidantE0V ?? 0) >= 0.9 &&
+      !rProfiles[idx].isDioxygen &&
+      n.graph.atoms.some((a) => [24, 25, 26, 29, 76].includes(a.atomic_num))
+  );
+  const hasStrongHydrideInMix = rProfiles.some((p) => p.isStrongHydride);
+  const isViolentInorgRedoxOod = hasTMOxidant && hasStrongHydrideInMix;
   if (isPureInorganicMixture) {
     details.push('当前为纯无机 / 无机单碳盐体系（如氰化物/碳酸盐/无机酸碱），已跳过仅适用于有机合成的 ReactionT5v2，由 Layer 0 酸碱/无机物性引擎主导推演。');
+  }
+  if (isViolentInorgRedoxOod) {
+    details.push('检测到过渡金属强氧化剂（如 KMnO₄/Cr(VI)）与强氢负离子剧烈氧化还原冲突，超出有机 ReactionT5v2 适用域，已跳过 AI 预测以防金属幻觉。');
   }
   if (opts.stage1Blocked) {
     details.push('Stage 1 负向拦截/可逆络合门已终结推演：已短路跳过 ReactionT5v2 与 Fukui-BE 枚举，防止假阳性幻觉。');
   } else if (opts.stage2Resolved && mode === 'fallback_predict') {
     details.push('Stage 2 确定性基元规则已生成原子守恒产物：已短路跳过 ReactionT5v2 接管。');
-  } else if (!opts.enableReactionT5 && !isPureInorganicMixture) {
+  } else if (!opts.enableReactionT5 && !isPureInorganicMixture && !isViolentInorgRedoxOod) {
     details.push('Stage 2A 确定性酸碱/沉淀规则已完结，跳过有机 ReactionT5v2。');
   }
-  if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && !isPureInorganicMixture && opts.enableReactionT5 && canUseT5) {
+  if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && !isPureInorganicMixture && !isViolentInorgRedoxOod && opts.enableReactionT5 && canUseT5) {
     try {
       const smilesList = await Promise.all(
         reactantNodes.map((n) => (opts.graphToSmilesFn ? opts.graphToSmilesFn(n.graph) : graphToSmilesWorker(n.graph)).catch(() => ''))
@@ -901,7 +904,7 @@ export async function runStage2ReactionVerification(
             if (excess.hasExcess) {
               rejectedHallucinations += 1;
               candAtomMismatch = excess.excessText;
-              const remDecomp = decomposeResidualByproducts(reactantGraphs, candGraph, effectiveCoeffs);
+              const remDecomp = decomposeResidualByproducts(reactantGraphs, candGraph, effectiveCoeffs, { solvent: conditions.solvent });
               if (remDecomp.extracted.length > 0) {
                 candByproducts = remDecomp.extracted;
               }
@@ -996,7 +999,7 @@ export async function runStage2ReactionVerification(
               }
             } else {
               // 尝试 Layer 1 常见小分子与动态离去基副产物自动配平（H2O/HCl/CO2/NH3/R'OH/R'COOH 等）
-              const autoBal = autoCompleteSmallByproducts(reactantGraphs, candGraph, effectiveCoeffs, { tempK: conditions.tempK });
+              const autoBal = autoCompleteSmallByproducts(reactantGraphs, candGraph, effectiveCoeffs, { tempK: conditions.tempK, solvent: conditions.solvent });
               if (autoBal.unreactedReactantDetected) {
                 rejectedHallucinations += 1;
                 const matchedNode = reactantNodes.find(
@@ -1109,7 +1112,7 @@ export async function runStage2ReactionVerification(
                   );
                 } else {
                   // 即使疑似幻觉也强制拆出“常见小分子 + 残余原子碎片”，帮助用户通过副产物存在性判断 T5 对错
-                  const decomp = decomposeResidualByproducts(reactantGraphs, candGraph, effectiveCoeffs);
+                  const decomp = decomposeResidualByproducts(reactantGraphs, candGraph, effectiveCoeffs, { solvent: conditions.solvent });
                   if (decomp.extracted.length > 0) {
                     candByproducts = decomp.extracted;
                   }
@@ -1349,6 +1352,7 @@ export async function runStage2ReactionVerification(
     !opts.stage2Resolved &&
     mode === 'fallback_predict' &&
     !isPureInorganicMixture &&
+    !isViolentInorgRedoxOod &&
     !t5ConfirmedNoReaction &&
     !isAllElectrophile &&
     !isInertSolventPlusElectrophile &&

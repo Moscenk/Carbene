@@ -1248,6 +1248,8 @@ pub struct XtbPathResult {
     pub path_points: usize,
     pub engine: String,
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_xyz: Option<String>,
 }
 
 /// Optional MLIP (AIMNet2 / MACE) engine slot reserved for Phase 2 drop-in replacement of xTB.
@@ -1409,12 +1411,43 @@ pub async fn run_xtb_path(
         _ => "GFN2-xTB --path 已执行，但未解析到明确能垒数值".to_string(),
     };
 
+    // 读取 xTB 生成的多帧路径轨迹 xtbpath_1.xyz / xtbpath.xyz / xtbpath_0.xyz
+    let path_xyz_text = ["xtbpath_1.xyz", "xtbpath.xyz", "xtbpath_0.xyz"]
+        .iter()
+        .map(|name| work_dir.join(name))
+        .find(|p| p.is_file())
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|txt| txt.trim().to_string())
+        .filter(|txt| !txt.is_empty());
+
+    let parsed_path_points = path_xyz_text
+        .as_deref()
+        .map(|txt| {
+            let mut count = 0usize;
+            let lines: Vec<&str> = txt.lines().collect();
+            let mut idx = 0usize;
+            while idx < lines.len() {
+                if let Ok(n) = lines[idx].trim().parse::<usize>() {
+                    if n > 0 && idx + 1 + n < lines.len() {
+                        count += 1;
+                        idx += 2 + n;
+                        continue;
+                    }
+                }
+                idx += 1;
+            }
+            count
+        })
+        .filter(|&c| c > 0)
+        .unwrap_or(25);
+
     let result = XtbPathResult {
         barrier_kj_mol: barrier_kj,
         reaction_energy_kj_mol: rxn_kj,
-        path_points: 25,
+        path_points: parsed_path_points,
         engine: "GFN2-xTB --path".to_string(),
         summary,
+        path_xyz: path_xyz_text,
     };
 
     if let Ok(mut guard) = xtb_path_cache().lock() {

@@ -123,13 +123,27 @@ export async function runCurvedArrows(
 }
 
 export async function recomputeCanvasDag(doc: CanvasDocument): Promise<CanvasDocument> {
+  let out: CanvasDocument;
   if (isTauriRuntime()) {
-    return invoke<CanvasDocument>('recompute_canvas_dag', { doc });
+    out = await invoke<CanvasDocument>('recompute_canvas_dag', { doc });
+  } else if (await ensureChemCoreWasm()) {
+    out = await recomputeStoichDagWasm(doc);
+  } else {
+    out = recomputeStoichDagLocal(doc);
   }
-  if (await ensureChemCoreWasm()) {
-    return recomputeStoichDagWasm(doc);
-  }
-  return recomputeStoichDagLocal(doc);
+  const origNodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+  const origEdgeMap = new Map(doc.edges.map((e) => [e.id, e]));
+  return {
+    ...out,
+    nodes: out.nodes.map((n) => {
+      const orig = origNodeMap.get(n.id);
+      return orig ? { ...orig, ...n, stoich_ratio: orig.stoich_ratio ?? n.stoich_ratio, stoich_mode: orig.stoich_mode ?? n.stoich_mode, iupac_en: orig.iupac_en ?? n.iupac_en, common_name: orig.common_name ?? n.common_name, inchikey: orig.inchikey ?? n.inchikey } : n;
+    }),
+    edges: out.edges.map((e) => {
+      const orig = origEdgeMap.get(e.id);
+      return orig ? { ...orig, ...e, stoich_dirty: orig.stoich_dirty ?? e.stoich_dirty } : e;
+    }),
+  };
 }
 
 export async function exportGraphAcsSvg(graph: ChemGraph): Promise<string> {
@@ -250,6 +264,7 @@ export interface XtbPathResult {
   path_points: number;
   engine: string;
   summary: string;
+  path_xyz?: string;
 }
 
 export async function enumerateFukuiCandidates(

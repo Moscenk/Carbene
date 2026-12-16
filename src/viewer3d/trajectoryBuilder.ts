@@ -40,6 +40,10 @@ export interface ReactionTrajectory {
   productLabels?: string[];
   /** 每帧正在形成/断裂的化学键 3D 虚线端点 */
   frameBondHints?: FrameDynamicBondHint[][];
+  /** 轨迹生成引擎来源与实算能量注释 */
+  engineSource?: 'SE3-Geometric' | 'GFN2-xTB --path';
+  barrierKjMol?: number | null;
+  reactionEnergyKjMol?: number | null;
 }
 
 export function parseSdfAtoms3D(sdf: string): Atom3D[] {
@@ -120,6 +124,48 @@ export function patchSdfWithCoords3D(
       line.slice(30);
   }
   return out.join('\n');
+}
+
+export const STANDARD_XH_BOND_LENGTHS: Record<string, { target: number; max: number }> = {
+  O: { target: 0.96, max: 1.22 },
+  N: { target: 1.01, max: 1.25 },
+  F: { target: 0.92, max: 1.15 },
+  C: { target: 1.09, max: 1.30 },
+  S: { target: 1.34, max: 1.55 },
+  P: { target: 1.42, max: 1.62 },
+  Cl: { target: 1.27, max: 1.48 },
+  Br: { target: 1.41, max: 1.62 },
+  I: { target: 1.61, max: 1.82 },
+};
+
+/** 修正 OCL 等构象器在单重原子小分子（如 H₂O=1.50 Å）上产生的过长 X–H 键，保留原键角 */
+export function normalizeStretchedXHBonds(
+  atoms: Array<{ symbol: string; x: number; y: number; z: number }>,
+  bonds: Array<{ i: number; j: number }>
+): boolean {
+  let changed = false;
+  for (const b of bonds) {
+    const a1 = atoms[b.i];
+    const a2 = atoms[b.j];
+    if (!a1 || !a2) continue;
+    const hAtom = a1.symbol === 'H' && a2.symbol !== 'H' ? a1 : a2.symbol === 'H' && a1.symbol !== 'H' ? a2 : null;
+    const xAtom = hAtom === a1 ? a2 : hAtom === a2 ? a1 : null;
+    if (!hAtom || !xAtom) continue;
+    const spec = STANDARD_XH_BOND_LENGTHS[xAtom.symbol];
+    if (!spec) continue;
+    const dx = hAtom.x - xAtom.x;
+    const dy = hAtom.y - xAtom.y;
+    const dz = hAtom.z - xAtom.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > 1e-4 && (d > spec.max || d < 0.65)) {
+      const s = spec.target / d;
+      hAtom.x = xAtom.x + dx * s;
+      hAtom.y = xAtom.y + dy * s;
+      hAtom.z = xAtom.z + dz * s;
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 function centerAtoms(atoms: Atom3D[]): Atom3D[] {
@@ -224,8 +270,11 @@ function detectSmallRingMembership(nAtoms: number, adjHeavy: number[][]): number
 function parseMolecule3D(sdf: string, title: string): ParsedMolecule3D | null {
   const rawAtoms = parseSdfAtoms3D(sdf);
   if (rawAtoms.length === 0) return null;
-  const atoms = centerAtoms(rawAtoms);
+  let atoms = centerAtoms(rawAtoms);
   const bonds = parseSdfBonds3D(sdf);
+  if (normalizeStretchedXHBonds(atoms, bonds)) {
+    atoms = centerAtoms(atoms);
+  }
   let maxR = 1.0;
   for (const a of atoms) {
     const r = Math.hypot(a.x, a.y, a.z);
@@ -293,14 +342,6 @@ function bondSetKey(u: number, v: number): string {
  * 计算 Horn 四元数刚体旋转 + 平移（Kabsch 算法，严格保手性 det(R) = +1 绝不发生镜像翻转），
  * 将点集 src 对齐到 dst。
  */
-function applyMat3Vec(m: number[][], v: Vec3): Vec3 {
-  return [
-    m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
-    m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
-    m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
-  ];
-}
-
 function maxEigenvector4x4Symmetric(mat: number[][]): [number, number, number, number] {
   const a = mat.map((row) => [...row]);
   const v = [
@@ -393,22 +434,86 @@ function rotationFromTwoVectors(srcVec: Vec3, dstVec: Vec3): number[][] {
   ];
 }
 
-export function computeKabschTransform(
-  srcPoints: Vec3[],
-  dstPoints: Vec3[]
-): (p: Vec3) => Vec3 {
-  const n = Math.min(srcPoints.length, dstPoints.length);
-  if (n === 0) return (p) => [...p] as Vec3;
-  const cSrc = computeCentroid3(srcPoints.slice(0, n));
-  const cDst = computeCentroid3(dstPoints.slice(0, n));
-  if (n === 1) {
-    return (p) => [p[0] - cSrc[0] + cDst[0], p[1] - cSrc[1] + cDst[1], p[2] - cSrc[2] + cDst[2]];
+export type UnitQuat = [number, number, number, number];
+
+export function rotateVecByQuat(q: UnitQuat, v: Vec3): Vec3 {
+  const [qw, qx, qy, qz] = q;
+  return [
+    (1 - 2 * (qy * qy + qz * qz)) * v[0] + 2 * (qx * qy - qw * qz) * v[1] + 2 * (qx * qz + qw * qy) * v[2],
+    2 * (qx * qy + qw * qz) * v[0] + (1 - 2 * (qx * qx + qz * qz)) * v[1] + 2 * (qy * qz - qw * qx) * v[2],
+    2 * (qx * qz - qw * qy) * v[0] + 2 * (qy * qz + qw * qx) * v[1] + (1 - 2 * (qx * qx + qy * qy)) * v[2],
+  ];
+}
+
+export function slerpQuat(q0: UnitQuat, q1: UnitQuat, t: number): UnitQuat {
+  let [w0, x0, y0, z0] = q0;
+  let [w1, x1, y1, z1] = q1;
+  let cosHalf = w0 * w1 + x0 * x1 + y0 * y1 + z0 * z1;
+  if (cosHalf < 0) {
+    w1 = -w1; x1 = -x1; y1 = -y1; z1 = -z1;
+    cosHalf = -cosHalf;
   }
+  if (cosHalf > 0.9995) {
+    const rw = w0 + t * (w1 - w0);
+    const rx = x0 + t * (x1 - x0);
+    const ry = y0 + t * (y1 - y0);
+    const rz = z0 + t * (z1 - z0);
+    const len = Math.hypot(rw, rx, ry, rz) || 1;
+    return [rw / len, rx / len, ry / len, rz / len];
+  }
+  const halfTheta = Math.acos(Math.min(1, Math.max(-1, cosHalf)));
+  const sinHalf = Math.sqrt(1 - cosHalf * cosHalf) || 1;
+  const ratioA = Math.sin((1 - t) * halfTheta) / sinHalf;
+  const ratioB = Math.sin(t * halfTheta) / sinHalf;
+  return [
+    w0 * ratioA + w1 * ratioB,
+    x0 * ratioA + x1 * ratioB,
+    y0 * ratioA + y1 * ratioB,
+    z0 * ratioA + z1 * ratioB,
+  ];
+}
+
+function quatFromRotationMatrix(R: number[][]): UnitQuat {
+  const tr = R[0][0] + R[1][1] + R[2][2];
+  let qw = 1, qx = 0, qy = 0, qz = 0;
+  if (tr > 0) {
+    const s = Math.sqrt(tr + 1.0) * 2;
+    qw = 0.25 * s;
+    qx = (R[2][1] - R[1][2]) / s;
+    qy = (R[0][2] - R[2][0]) / s;
+    qz = (R[1][0] - R[0][1]) / s;
+  } else if (R[0][0] > R[1][1] && R[0][0] > R[2][2]) {
+    const s = Math.sqrt(1.0 + R[0][0] - R[1][1] - R[2][2]) * 2;
+    qw = (R[2][1] - R[1][2]) / s;
+    qx = 0.25 * s;
+    qy = (R[0][1] + R[1][0]) / s;
+    qz = (R[0][2] + R[2][0]) / s;
+  } else if (R[1][1] > R[2][2]) {
+    const s = Math.sqrt(1.0 + R[1][1] - R[0][0] - R[2][2]) * 2;
+    qw = (R[0][2] - R[2][0]) / s;
+    qx = (R[0][1] + R[1][0]) / s;
+    qy = 0.25 * s;
+    qz = (R[1][2] + R[2][1]) / s;
+  } else {
+    const s = Math.sqrt(1.0 + R[2][2] - R[0][0] - R[1][1]) * 2;
+    qw = (R[1][0] - R[0][1]) / s;
+    qx = (R[0][2] + R[2][0]) / s;
+    qy = (R[1][2] + R[2][1]) / s;
+    qz = 0.25 * s;
+  }
+  const len = Math.hypot(qw, qx, qy, qz) || 1;
+  return [qw / len, qx / len, qy / len, qz / len];
+}
+
+export function computeKabschQuaternion(srcPoints: Vec3[], dstPoints: Vec3[]): UnitQuat {
+  const n = Math.min(srcPoints.length, dstPoints.length);
+  if (n <= 1) return [1, 0, 0, 0];
   if (n === 2) {
     const R = rotationFromTwoVectors(sub3(srcPoints[1], srcPoints[0]), sub3(dstPoints[1], dstPoints[0]));
-    return (p) => add3(applyMat3Vec(R, sub3(p, cSrc)), cDst);
+    return quatFromRotationMatrix(R);
   }
-
+  const cSrc = computeCentroid3(srcPoints.slice(0, n));
+  const cDst = computeCentroid3(dstPoints.slice(0, n));
   let sxx = 0, sxy = 0, sxz = 0;
   let syx = 0, syy = 0, syz = 0;
   let szx = 0, szy = 0, szz = 0;
@@ -423,20 +528,28 @@ export function computeKabschTransform(
     syx += py * qx; syy += py * qy; syz += py * qz;
     szx += pz * qx; szy += pz * qy; szz += pz * qz;
   }
-
   const N = [
     [sxx + syy + szz, syz - szy, szx - sxz, sxy - syx],
     [syz - szy, sxx - syy - szz, sxy + syx, szx + sxz],
     [szx - sxz, sxy + syx, -sxx + syy - szz, syz + szy],
     [sxy - syx, szx + sxz, syz + szy, -sxx - syy + szz],
   ];
-  const [qw, qx, qy, qz] = maxEigenvector4x4Symmetric(N);
-  const R = [
-    [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz), 2 * (qx * qz + qw * qy)],
-    [2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qw * qx)],
-    [2 * (qx * qz - qw * qy), 2 * (qy * qz + qw * qx), 1 - 2 * (qx * qx + qy * qy)],
-  ];
-  return (p) => add3(applyMat3Vec(R, sub3(p, cSrc)), cDst);
+  return maxEigenvector4x4Symmetric(N);
+}
+
+export function computeKabschTransform(
+  srcPoints: Vec3[],
+  dstPoints: Vec3[]
+): (p: Vec3) => Vec3 {
+  const n = Math.min(srcPoints.length, dstPoints.length);
+  if (n === 0) return (p) => [...p] as Vec3;
+  const cSrc = computeCentroid3(srcPoints.slice(0, n));
+  const cDst = computeCentroid3(dstPoints.slice(0, n));
+  if (n === 1) {
+    return (p) => [p[0] - cSrc[0] + cDst[0], p[1] - cSrc[1] + cDst[1], p[2] - cSrc[2] + cDst[2]];
+  }
+  const q = computeKabschQuaternion(srcPoints, dstPoints);
+  return (p) => add3(rotateVecByQuat(q, sub3(p, cSrc)), cDst);
 }
 
 interface FlatHeavyRef {
@@ -766,7 +879,7 @@ function projectPreservedBonds(
   xi: number
 ): void {
   if (preservedBonds.length === 0) return;
-  for (let iter = 0; iter < 4; iter++) {
+  for (let iter = 0; iter < 6; iter++) {
     for (const pb of preservedBonds) {
       const targetLen = pb.rLen + (pb.pLen - pb.rLen) * xi;
       const a = coords[pb.u];
@@ -791,6 +904,40 @@ function projectPreservedBonds(
       b[0] -= ux * diff * wB;
       b[1] -= uy * diff * wB;
       b[2] -= uz * diff * wB;
+    }
+  }
+}
+
+/** 离去小分子（如 H2O）在后半程 ξ >= 0.60 强制收敛内部新生 O-H 键至成品距离，彻底杜绝 H2O 分子原子脱离飞散 */
+function projectLeavingMoleculeCohesion(
+  coords: Vec3[],
+  leavingBonds: Array<{ u: number; v: number; pLen: number }>,
+  xi: number
+): void {
+  if (leavingBonds.length === 0 || xi < 0.6) return;
+  const s = (xi - 0.6) / 0.4;
+  const gain = s * s * (3 - 2 * s);
+  for (let iter = 0; iter < 4; iter++) {
+    for (const lb of leavingBonds) {
+      const a = coords[lb.u];
+      const b = coords[lb.v];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const dz = b[2] - a[2];
+      const d = Math.hypot(dx, dy, dz);
+      if (d < 1e-6) continue;
+      const maxAllowed = lb.pLen * (1 + 2.2 * (1 - gain)) + 0.12;
+      if (d <= maxAllowed) continue;
+      const diff = (d - maxAllowed) * gain;
+      const ux = dx / d;
+      const uy = dy / d;
+      const uz = dz / d;
+      a[0] += ux * diff * 0.35;
+      a[1] += uy * diff * 0.35;
+      a[2] += uz * diff * 0.35;
+      b[0] -= ux * diff * 0.65;
+      b[1] -= uy * diff * 0.65;
+      b[2] -= uz * diff * 0.65;
     }
   }
 }
@@ -1032,6 +1179,21 @@ export function buildMultiComponentReactionTrajectory(
     let alignedLeaving = pm.atoms.map((a) => [a.x, a.y, a.z] as Vec3);
     let outDir: Vec3;
     if (originSrc.length > 0) {
+      if (originSrc.length === 1) {
+        for (const [rF, pF] of heavyRToPFlat.entries()) {
+          if (pHeavyList[pF].mIdx === pIdx) {
+            const pLocal = pHeavyList[pF].lIdx;
+            const rLocal = rHeavyList[rF].lIdx;
+            const rMol = rHeavyList[rF].mIdx;
+            const rHs = parsedR[rMol].hOfHeavy.get(rLocal) ?? [];
+            const pHs = pm.hOfHeavy.get(pLocal) ?? [];
+            if (rHs.length > 0 && pHs.length > 0) {
+              originSrc.push(pCoordsByMol[pIdx][pHs[0]]);
+              originDstInR.push(rCoordsByMol[rMol][rHs[0]]);
+            }
+          }
+        }
+      }
       const kabschLeave = computeKabschTransform(originSrc, originDstInR);
       alignedLeaving = alignedLeaving.map(kabschLeave);
       const leaveCenter = computeCentroid3(alignedLeaving);
@@ -1327,6 +1489,64 @@ export function buildMultiComponentReactionTrajectory(
     }
   });
 
+  // 片段级 SE(3) 刚体四元数 SLERP 控制器：
+  // 将转移中的共价保键连通片段（如 H2SO4 中转入 p-TsOH 的 -SO3H 基团、或转移中的含 O-H 离去碎片）
+  // 整体提取质心弧线与 Horn 单位四元数旋转，彻底避免片段内各原子按独立直线/弧线穿越碰撞！
+  const preservedAdj = new Map<number, number[]>();
+  for (const pb of preservedBonds) {
+    if (!preservedAdj.has(pb.u)) preservedAdj.set(pb.u, []);
+    if (!preservedAdj.has(pb.v)) preservedAdj.set(pb.v, []);
+    preservedAdj.get(pb.u)!.push(pb.v);
+    preservedAdj.get(pb.v)!.push(pb.u);
+  }
+  interface MobileFragmentPose {
+    atomIndices: number[];
+    rCenter: Vec3;
+    pCenter: Vec3;
+    rLocal: Vec3[];
+    pLocal: Vec3[];
+    quat: UnitQuat;
+  }
+  const atomToMobileFrag = new Map<number, { frag: MobileFragmentPose; slotIdx: number }>();
+  const fragVisited = new Set<number>();
+  for (let i = 0; i < pairs.length; i++) {
+    if (fragVisited.has(i) || rigidScaffoldSet.has(i)) continue;
+    const pr = pairs[i];
+    if (pr.rMol < 0 || pr.pMol < 0) continue;
+    const comp: number[] = [];
+    const q: number[] = [i];
+    fragVisited.add(i);
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      comp.push(cur);
+      for (const nb of preservedAdj.get(cur) ?? []) {
+        if (!fragVisited.has(nb) && !rigidScaffoldSet.has(nb) && pairs[nb].rMol >= 0 && pairs[nb].pMol >= 0) {
+          fragVisited.add(nb);
+          q.push(nb);
+        }
+      }
+    }
+    if (comp.length >= 2) {
+      const rPts = comp.map((idx) => pairs[idx].r);
+      const pPts = comp.map((idx) => pairs[idx].p);
+      const rCenter = computeCentroid3(rPts);
+      const pCenter = computeCentroid3(pPts);
+      const rLocal = rPts.map((pt) => sub3(pt, rCenter));
+      const pLocal = pPts.map((pt) => sub3(pt, pCenter));
+      const quat = computeKabschQuaternion(rLocal, pLocal);
+      const frag: MobileFragmentPose = { atomIndices: comp, rCenter, pCenter, rLocal, pLocal, quat };
+      comp.forEach((idx, slotIdx) => atomToMobileFrag.set(idx, { frag, slotIdx }));
+    }
+  }
+
+  // 离去次级产物（如 H2O）内部所有终态键，用于在 ξ >= 0.60 阶段收紧分子团聚性
+  const leavingCohesionBonds: Array<{ u: number; v: number; pLen: number }> = [];
+  for (const [u, v] of pBondList) {
+    if (pairs[u].pMol !== pPrimaryIdx && pairs[u].pMol >= 0 && pairs[u].pMol === pairs[v].pMol) {
+      leavingCohesionBonds.push({ u, v, pLen: dist3(pairs[u].p, pairs[v].p) });
+    }
+  }
+
   // 探测 SEAr ipso-C 轻微 Wheland 锥化偏置（ξ = 0.55 时向背离进攻方向轻微凸起 ~0.24 Å）
   const whelandBumpByIdx = new Map<number, Vec3>();
   if (archetype === 'electrophilic_aromatic') {
@@ -1354,6 +1574,38 @@ export function buildMultiComponentReactionTrajectory(
     (archetype !== 'sn2' && archetype !== 'e2' && archetype !== 'pericyclic' && archetype !== 'acid_base');
 
   const lerpArc = (idx: number, frac: number, arcLift: number): Vec3 => {
+    const mobile = atomToMobileFrag.get(idx);
+    if (mobile && !rigidScaffoldSet.has(idx)) {
+      const { frag, slotIdx } = mobile;
+      const dx = frag.pCenter[0] - frag.rCenter[0];
+      const dy = frag.pCenter[1] - frag.rCenter[1];
+      const dz = frag.pCenter[2] - frag.rCenter[2];
+      const dist = Math.hypot(dx, dy, dz);
+      let cX = frag.rCenter[0] + dx * frac;
+      let cY = frag.rCenter[1] + dy * frac;
+      let cZ = frag.rCenter[2] + dz * frac;
+      if (arcLift !== 0 && dist >= 0.35) {
+        const nx = -dy;
+        const ny = dx;
+        const nz = 0.4 * dist;
+        const nLen = Math.hypot(nx, ny, nz) || 1;
+        const bend = Math.sin(Math.PI * frac) * arcLift * Math.min(0.8, dist * 0.2);
+        cX += (nx / nLen) * bend;
+        cY += (ny / nLen) * bend;
+        cZ += (nz / nLen) * bend;
+      }
+      const qStep = slerpQuat([1, 0, 0, 0], frag.quat, frac);
+      const rotLocal = rotateVecByQuat(qStep, frag.rLocal[slotIdx]);
+      const pTargetLocal = frag.pLocal[slotIdx];
+      const endLocal = rotateVecByQuat(frag.quat, frag.rLocal[slotIdx]);
+      // 对纯刚体旋转与微小内部键角弛豫做平滑混合（内部形状变化通常 < 0.1 Å）
+      const localPos: Vec3 = [
+        rotLocal[0] + (pTargetLocal[0] - endLocal[0]) * frac,
+        rotLocal[1] + (pTargetLocal[1] - endLocal[1]) * frac,
+        rotLocal[2] + (pTargetLocal[2] - endLocal[2]) * frac,
+      ];
+      return [cX + localPos[0], cY + localPos[1], cZ + localPos[2]];
+    }
     const { r, p } = pairs[idx];
     const dx = p[0] - r[0];
     const dy = p[1] - r[1];
@@ -1379,18 +1631,29 @@ export function buildMultiComponentReactionTrajectory(
   const symbols = pairs.map((pr) => pr.symbol);
 
   if (twoStep) {
+    // 若原子属于同一刚性迁移碎片，统一整个碎片的时间相位与弧度避免内部撕裂
+    const getPhaseFlags = (idx: number) => {
+      const mobile = atomToMobileFrag.get(idx);
+      const idxs = mobile ? mobile.frag.atomIndices : [idx];
+      const hasForm = idxs.some((k) => formingAtomSet.has(k));
+      const hasBreak = idxs.some((k) => breakingAtomSet.has(k));
+      const isTransfer = idxs.some((k) => pairs[k].rMol !== pairs[k].pMol && pairs[k].rMol >= 0 && pairs[k].pMol >= 0);
+      return {
+        isFormingOnly: hasForm && !hasBreak,
+        isBreakingOnly: hasBreak && !hasForm,
+        isTransfer,
+      };
+    };
     keyframes.push({ xi: 0.0, pos: pairs.map((pr) => [...pr.r] as Vec3) });
     keyframes.push({
       xi: 0.28,
-      pos: pairs.map((pr, idx) => {
+      pos: pairs.map((_, idx) => {
         if (rigidScaffoldSet.has(idx)) {
           const base = lerpArc(idx, 0.28, 0);
           const bump = whelandBumpByIdx.get(idx);
           return bump ? add3(base, scale3(bump, 0.5)) : base;
         }
-        const isFormingOnly = formingAtomSet.has(idx) && !breakingAtomSet.has(idx);
-        const isBreakingOnly = breakingAtomSet.has(idx) && !formingAtomSet.has(idx);
-        const isTransfer = pr.rMol !== pr.pMol && pr.rMol >= 0 && pr.pMol >= 0;
+        const { isFormingOnly, isBreakingOnly, isTransfer } = getPhaseFlags(idx);
         const base =
           isFormingOnly || (isTransfer && !isBreakingOnly)
             ? lerpArc(idx, 0.52, 0.65)
@@ -1403,15 +1666,13 @@ export function buildMultiComponentReactionTrajectory(
     });
     keyframes.push({
       xi: 0.55,
-      pos: pairs.map((pr, idx) => {
+      pos: pairs.map((_, idx) => {
         if (rigidScaffoldSet.has(idx)) {
           const base = lerpArc(idx, 0.55, 0);
           const bump = whelandBumpByIdx.get(idx);
           return bump ? add3(base, bump) : base;
         }
-        const isFormingOnly = formingAtomSet.has(idx) && !breakingAtomSet.has(idx);
-        const isBreakingOnly = breakingAtomSet.has(idx) && !formingAtomSet.has(idx);
-        const isTransfer = pr.rMol !== pr.pMol && pr.rMol >= 0 && pr.pMol >= 0;
+        const { isFormingOnly, isBreakingOnly, isTransfer } = getPhaseFlags(idx);
         const base = isFormingOnly
           ? lerpArc(idx, 0.86, 0.3)
           : isBreakingOnly
@@ -1431,7 +1692,7 @@ export function buildMultiComponentReactionTrajectory(
           const bump = whelandBumpByIdx.get(idx);
           return bump ? add3(base, scale3(bump, 0.35)) : base;
         }
-        const isBreakingOnly = breakingAtomSet.has(idx) && !formingAtomSet.has(idx);
+        const { isBreakingOnly } = getPhaseFlags(idx);
         return isBreakingOnly ? lerpArc(idx, 0.72, 0.55) : lerpArc(idx, 0.86, 0.15);
       }),
     });
@@ -1456,6 +1717,8 @@ export function buildMultiComponentReactionTrajectory(
     const coords = sampleKeyframeCurve(keyframes, xi);
     if (f > 0 && f < frameCount - 1) {
       relaxCollisions(coords, symbols, allActiveBonds, rigidScaffoldSet);
+      projectPreservedBonds(coords, preservedBonds, rigidScaffoldSet, xi);
+      projectLeavingMoleculeCohesion(coords, leavingCohesionBonds, xi);
       projectPreservedBonds(coords, preservedBonds, rigidScaffoldSet, xi);
     }
 
@@ -1505,6 +1768,126 @@ export function buildMultiComponentReactionTrajectory(
     reactantLabels: parsedR.map((m) => m.title),
     productLabels: parsedP.map((m) => m.title),
     frameBondHints,
+    engineSource: 'SE3-Geometric',
+  };
+}
+
+/**
+ * 将 `GFN2-xTB --path` 输出的多帧 `xtbpath.xyz` 解析并升级为标准 ReactionTrajectory：
+ * 对每一帧基于重原子执行相对第 0 帧的 Kabsch 去旋转平移对齐，保留原机理分步阶段并更新动态成断键虚线提示。
+ */
+export function parseMultiFrameXyzToTrajectory(
+  multiFrameXyz: string,
+  baseTraj: ReactionTrajectory,
+  meta?: { barrierKjMol?: number | null; reactionEnergyKjMol?: number | null }
+): ReactionTrajectory | null {
+  const rawLines = multiFrameXyz.split(/\r?\n/);
+  const parsedFrames: Array<Array<{ sym: string; pos: Vec3 }>> = [];
+  let idx = 0;
+  while (idx < rawLines.length) {
+    const nStr = rawLines[idx].trim();
+    const nAtoms = parseInt(nStr, 10);
+    if (!Number.isFinite(nAtoms) || nAtoms <= 0 || idx + 1 + nAtoms >= rawLines.length) {
+      idx += 1;
+      continue;
+    }
+    const frame: Array<{ sym: string; pos: Vec3 }> = [];
+    for (let k = 0; k < nAtoms; k++) {
+      const parts = rawLines[idx + 2 + k]?.trim().split(/\s+/) ?? [];
+      if (parts.length >= 4) {
+        const x = parseFloat(parts[1]);
+        const y = parseFloat(parts[2]);
+        const z = parseFloat(parts[3]);
+        if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+          frame.push({ sym: parts[0], pos: [x, y, z] });
+        }
+      }
+    }
+    if (frame.length === nAtoms) {
+      parsedFrames.push(frame);
+      idx += 2 + nAtoms;
+    } else {
+      idx += 1;
+    }
+  }
+  if (parsedFrames.length < 2) return null;
+
+  const refFrame = parsedFrames[0];
+  const heavyIdx = refFrame
+    .map((a, i) => (a.sym !== 'H' ? i : -1))
+    .filter((x) => x >= 0);
+  const alignRef = (heavyIdx.length >= 3 ? heavyIdx : refFrame.map((_, i) => i)).map(
+    (i) => refFrame[i].pos
+  );
+  const alignCols = heavyIdx.length >= 3 ? heavyIdx : refFrame.map((_, i) => i);
+
+  const alignedFramesXyz: string[] = [];
+  const alignedCoordsList: Vec3[][] = [];
+  for (let f = 0; f < parsedFrames.length; f++) {
+    const cur = parsedFrames[f];
+    const srcPts = alignCols.map((i) => cur[i]?.pos ?? refFrame[i].pos);
+    const xf = computeKabschTransform(srcPts, alignRef);
+    const aligned = cur.map((a) => xf(a.pos));
+    alignedCoordsList.push(aligned);
+    const xi = parsedFrames.length > 1 ? f / (parsedFrames.length - 1) : 0;
+    const lines = [
+      String(cur.length),
+      `Carbene GFN2-xTB --path Trajectory Frame ${f + 1}/${parsedFrames.length} (xi=${xi.toFixed(2)})`,
+    ];
+    cur.forEach((a, i) => {
+      const [x, y, z] = aligned[i];
+      lines.push(
+        `${a.sym.padEnd(2, ' ')} ${x.toFixed(5).padStart(10, ' ')} ${y.toFixed(5).padStart(10, ' ')} ${z.toFixed(5).padStart(10, ' ')}`
+      );
+    });
+    alignedFramesXyz.push(lines.join('\n'));
+  }
+
+  // 检测首末帧中发生变化的新成键/断裂重原子或质子对以生成每帧虚线提示
+  const fStart = alignedCoordsList[0];
+  const fEnd = alignedCoordsList[alignedCoordsList.length - 1];
+  const formingIdxPairs: Array<[number, number]> = [];
+  const breakingIdxPairs: Array<[number, number]> = [];
+  const nAt = refFrame.length;
+  for (let i = 0; i < nAt; i++) {
+    for (let j = i + 1; j < nAt; j++) {
+      const d0 = dist3(fStart[i], fStart[j]);
+      const d1 = dist3(fEnd[i], fEnd[j]);
+      const cut = refFrame[i].sym === 'H' || refFrame[j].sym === 'H' ? 1.3 : 1.95;
+      if (d0 > cut + 0.35 && d1 <= cut) formingIdxPairs.push([i, j]);
+      else if (d0 <= cut && d1 > cut + 0.35) breakingIdxPairs.push([i, j]);
+    }
+  }
+  const frameBondHints: FrameDynamicBondHint[][] = alignedCoordsList.map((coords, f) => {
+    const xi = alignedCoordsList.length > 1 ? f / (alignedCoordsList.length - 1) : 0;
+    const hints: FrameDynamicBondHint[] = [];
+    if (xi >= 0.1 && xi <= 0.85) {
+      const str = Math.sin(((xi - 0.1) / 0.75) * Math.PI);
+      for (const [u, v] of formingIdxPairs.slice(0, 6)) {
+        const d = dist3(coords[u], coords[v]);
+        if (d > 1.25 && d < 4.5) hints.push({ kind: 'forming', from: coords[u], to: coords[v], strength: str });
+      }
+    }
+    if (xi >= 0.18 && xi <= 0.92) {
+      const str = Math.sin(((xi - 0.18) / 0.74) * Math.PI);
+      for (const [u, v] of breakingIdxPairs.slice(0, 6)) {
+        const d = dist3(coords[u], coords[v]);
+        if (d > 1.25 && d < 4.8) hints.push({ kind: 'breaking', from: coords[u], to: coords[v], strength: str });
+      }
+    }
+    return hints;
+  });
+
+  return {
+    ...baseTraj,
+    framesXyz: alignedFramesXyz,
+    multiFrameXyz: alignedFramesXyz.join('\n'),
+    frameCount: alignedFramesXyz.length,
+    atomCount: nAt,
+    frameBondHints,
+    engineSource: 'GFN2-xTB --path',
+    barrierKjMol: meta?.barrierKjMol ?? baseTraj.barrierKjMol,
+    reactionEnergyKjMol: meta?.reactionEnergyKjMol ?? baseTraj.reactionEnergyKjMol,
   };
 }
 

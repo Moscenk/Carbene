@@ -12,6 +12,7 @@ import { computeCageLayoutCoords } from '../editor2d/cageLayoutTemplates';
 import { clean2DCoordinatesWithOcl, type Clean2DPayload } from '../editor2d/geometry';
 import { sanitizeGraphWithOclMolecule } from '../kernel/chemSanitizer';
 import type { ChemGraph } from '../kernel/types';
+import { normalizeStretchedXHBonds } from '../viewer3d/trajectoryBuilder';
 
 /**
  * L0 严格隔离 Web Worker（绝不阻塞主线程 UI）：
@@ -289,6 +290,24 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       // 强制通过 MMFF94s 力场收敛，绝不静默返回未优化几何或伪装 3D
       const ff = new ForceFieldMMFF94(conf, 'MMFF94s');
       ff.minimise({ maxIts: 500, gradTol: 1e-4, funcTol: 1e-6 });
+      const nAtoms3d = conf.getAllAtoms();
+      const atoms3d = Array.from({ length: nAtoms3d }, (_, idx) => ({
+        symbol: conf.getAtomLabel(idx),
+        x: conf.getAtomX(idx),
+        y: conf.getAtomY(idx),
+        z: conf.getAtomZ(idx),
+      }));
+      const bonds3d = Array.from({ length: conf.getAllBonds() }, (_, bi) => ({
+        i: conf.getBondAtom(0, bi),
+        j: conf.getBondAtom(1, bi),
+      }));
+      if (normalizeStretchedXHBonds(atoms3d, bonds3d)) {
+        atoms3d.forEach((a, idx) => {
+          conf.setAtomX(idx, a.x);
+          conf.setAtomY(idx, a.y);
+          conf.setAtomZ(idx, a.z);
+        });
+      }
       const sdf3d = conf.toMolfile();
       self.postMessage({ id, ok: true, result: sdf3d });
       return;

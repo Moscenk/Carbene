@@ -247,6 +247,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const setCustomCubeData = useWorkspaceStore((s) => s.setCustomCubeData);
   const setCustomCubeIsoval = useWorkspaceStore((s) => s.setCustomCubeIsoval);
   const setActiveTrajectory = useWorkspaceStore((s) => s.setActiveTrajectory);
+  const isRefiningTrajectoryXtb = useWorkspaceStore((s) => s.isRefiningTrajectoryXtb);
+  const refineActiveTrajectoryWithXtbPath = useWorkspaceStore((s) => s.refineActiveTrajectoryWithXtbPath);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
   const xtbCustomPath = useWorkspaceStore((s) => s.xtbCustomPath);
@@ -1094,14 +1096,40 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveTrajectory(null)}
-              className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 shrink-0"
-              title="退出 3D 反应动画，返回单分子构象"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              {xtbReady && (
+                activeTrajectory.trajectory.engineSource === 'GFN2-xTB --path' ? (
+                  <span
+                    className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium"
+                    title={
+                      activeTrajectory.trajectory.barrierKjMol !== null && activeTrajectory.trajectory.barrierKjMol !== undefined
+                        ? `GFN2-xTB --path 实算：ΔG‡ ≈ ${activeTrajectory.trajectory.barrierKjMol} kJ/mol`
+                        : 'GFN2-xTB --path 实算多帧路径'
+                    }
+                  >
+                    GFN2-xTB 实算
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isRefiningTrajectoryXtb}
+                    onClick={() => void refineActiveTrajectoryWithXtbPath()}
+                    className="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 disabled:opacity-50 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium"
+                    title="调用桌面端 GFN2-xTB --path 计算真实量子化学 3D 反应路径"
+                  >
+                    {isRefiningTrajectoryXtb ? 'xTB 计算中…' : 'xTB 精算路径'}
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => setActiveTrajectory(null)}
+                className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 shrink-0"
+                title="退出 3D 反应动画，返回单分子构象"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
           {trajStages.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">

@@ -1754,24 +1754,66 @@ export function recommendOptimalSolvent(nodes: CanvasNode[]): SolventRecommendat
   const hasHydride = profiles.some((p) => p.isStrongHydride);
   const hasHalide = profiles.some((p) => p.waterSensitiveHalide);
   const hasStrongOxidant = profiles.some((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
+  const hasInorganicIonicOxidant = profiles.some(
+    (p, idx) =>
+      (p.oxidantE0V ?? 0) >= 0.9 &&
+      !p.isDioxygen &&
+      (p.isIonicSalt || nodes[idx].graph.atoms.some((a) => [3, 11, 19, 24, 25].includes(a.atomic_num)))
+  );
+  const hasOrganoAlHydrideOnly =
+    hasHydride &&
+    nodes.some(
+      (n, idx) =>
+        profiles[idx].isStrongHydride &&
+        n.graph.atoms.some((a) => a.atomic_num === 13) &&
+        n.graph.atoms.some((a) => a.atomic_num === 6) &&
+        !n.graph.atoms.some((a) => a.atomic_num === 3 || a.atomic_num === 11 || a.atomic_num === 19)
+    );
   const hasHalogen = profiles.some((p) => p.formula === 'Br2' || p.formula === 'Cl2');
   const hasAlkane = profiles.some((p) => p.isFlammableHydrocarbon);
   const hasIonicSalt = profiles.some((p) => p.isIonicSalt);
 
+  // Rule 1: 强氧化剂 + 强氢负离子严禁同锅，更不可推荐 THF/乙醚等易过氧化开环醚类
+  if (hasStrongOxidant && hasHydride) {
+    return {
+      solvent: 'neat',
+      label: '无兼容溶剂（严禁同锅）',
+      reason: '强氧化剂与强氢负离子同锅存在剧烈氧化还原与燃爆风险，且严禁使用 THF/乙醚或醇类，须分步或改用无质子惰性介质分步操作',
+      avoidSolvents: ['anhydrous_thf', 'water', 'protic_alcohol', 'dmso'],
+    };
+  }
+  // Rule 2: 强氧化剂优先耐氧化介质（无机离子型如 KMnO4/CrO4^2- 用水相，有机/卤敏氧化剂用 DCM），绝不推荐 THF
+  if (hasStrongOxidant) {
+    if (hasInorganicIonicOxidant && !hasHalide && !hasAlkane) {
+      return {
+        solvent: 'water',
+        label: '水 H₂O（或二氯甲烷相转移）',
+        reason: '高锰酸盐/铬酸盐等无机离子强氧化剂在水中电离溶解稳定，严禁使用 THF/乙醚或醇类还原性溶剂',
+        avoidSolvents: ['anhydrous_thf', 'protic_alcohol', 'dmso'],
+      };
+    }
+    return {
+      solvent: 'dcm',
+      label: '二氯甲烷 DCM',
+      reason: '强氧化性体系需耐氧化惰性溶剂，严禁使用 THF/乙醚等易氧化醚类',
+      avoidSolvents: ['anhydrous_thf', 'protic_alcohol', 'dmso'],
+    };
+  }
+  // Rule 3: 纯氢负离子（无强氧化剂冲突时）：DIBAL-H 优先甲苯，LiAlH4/NaBH4 等优先无水 THF
   if (hasHydride) {
+    if (hasOrganoAlHydrideOnly) {
+      return {
+        solvent: 'toluene',
+        label: '无水甲苯 Toluene',
+        reason: '有机铝氢化物（如 DIBAL-H）在无水甲苯/己烷等非配位惰性烃类中低温选择性更佳，亦可用无水 THF',
+        avoidSolvents: ['water', 'protic_alcohol'],
+      };
+    }
     return {
       solvent: 'anhydrous_thf',
       label: '无水 THF',
       reason: '强氢负离子/金属有机试剂需在无水非质子醚类溶剂中稳定存在',
       avoidSolvents: ['water', 'protic_alcohol'],
-    };
-  }
-  if (hasStrongOxidant && !hasHalide) {
-    return {
-      solvent: 'dcm',
-      label: '二氯甲烷 DCM',
-      reason: '强氧化性体系需耐氧化惰性溶剂，严禁使用 THF/乙醚等易氧化醚类',
-      avoidSolvents: ['anhydrous_thf', 'protic_alcohol'],
     };
   }
   if (hasHalide) {
@@ -2307,12 +2349,18 @@ export function evaluateMixtureReactivityLocal(
         const oxNode = nodes.find((n) => n.id === ox.id);
         const redNode = nodes.find((n) => n.id === red.id);
         const redoxProds = oxNode && redNode ? buildInorganicRedoxProducts(oxNode.graph, redNode.graph) : null;
+        const hasTmOx = Boolean(oxNode?.graph.atoms.some((a) => [24, 25, 26, 29, 76].includes(a.atomic_num)));
+        const isAproticSolvent = solvent !== 'water' && solvent !== 'protic_alcohol';
+        const anhydrousSummaryExtra =
+          hasTmOx && red.isStrongHydride && isAproticSolvent
+            ? '无水非质子介质下 Mn(VII) 于固–液界面主要还原为棕黑色 MnO₂↓ 沉淀，铝氢/烷基断裂生成烷氧铝/钾铝氧化物（KAlO₂/Al₂O₃）及异丁烷/H₂↑，若在 THF 中还将剧烈氧化 α-C–H 生成 γ-丁内酯与过氧化物引发失控。'
+            : '';
         pathways.push({
           title: `自发氧化还原（${ox.title} 氧化 ${red.title}，ΔE° ≈ +${dE.toFixed(2)} V）`,
           reactionClass: 'inorganic_redox_fast',
           severity: 'danger',
           confidenceTier: 'high',
-          summary: `标准电势差 ΔE° = +${dE.toFixed(2)} V（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}），氧化还原将优先发生。`,
+          summary: `标准电势差 ΔE° = +${dE.toFixed(2)} V（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}），氧化还原将优先发生。${anhydrousSummaryExtra}`,
           deltaGKjMol: dg,
           kinetics: kin,
           ...(redoxProds ? { products: redoxProds } : {}),
@@ -2810,6 +2858,22 @@ export function evaluateMixtureReactivityLocal(
   };
 }
 
+const ANHYDROUS_APROTIC_SOLVENTS = new Set<SandboxSolvent>([
+  'anhydrous_thf',
+  'dcm',
+  'ccl4',
+  'toluene',
+  'acetonitrile',
+  'dmso',
+  'neat',
+]);
+const AQUEOUS_HYDROXIDE_BYPRODUCTS = new Set(['Al(OH)3', 'KOH', 'NaOH', 'LiOH']);
+
+function isAnhydrousAproticContext(reactantGraphs: ChemGraph[], solvent?: SandboxSolvent): boolean {
+  if (!solvent || !ANHYDROUS_APROTIC_SOLVENTS.has(solvent)) return false;
+  return !reactantGraphs.some((g) => computeSummary(g).formula === 'H2O');
+}
+
 /**
  * Layer 1 副产物自动配平器：
  * 当 ReactionT5 输出合法主产物（不含超额原子）但省略小分子副产物时，
@@ -2819,7 +2883,7 @@ export function autoCompleteSmallByproducts(
   reactantGraphs: ChemGraph[],
   candidateGraph: ChemGraph,
   reactantCoeffs?: number[],
-  opts?: { allowH2?: boolean; tempK?: number }
+  opts?: { allowH2?: boolean; tempK?: number; solvent?: SandboxSolvent }
 ): {
   balanced: boolean;
   byproducts: Array<{ spec: SmallByproductSpec; coeff: number }>;
@@ -2860,10 +2924,9 @@ export function autoCompleteSmallByproducts(
   // 说明候选产物仅消耗了另一组分（如苯酚异构化而乙酸酐未反应），禁止把完整未反应物拆解成碎片硬凑配平
   if (reactantGraphs.length >= 2) {
     const formatMapFormula = (m: Map<number, number>): string => {
-      const sym: Record<number, string> = { 6: 'C', 1: 'H', 7: 'N', 8: 'O', 15: 'P', 16: 'S', 9: 'F', 17: 'Cl', 35: 'Br', 53: 'I', 3: 'Li', 11: 'Na', 19: 'K' };
-      const order = [6, 1, 7, 8, 9, 15, 16, 17, 35, 53, 3, 11, 19];
+      const order = [6, 1, 7, 8, 9, 15, 16, 17, 35, 53, 3, 11, 13, 19, 25, 45];
       const keys = [...m.keys()].sort((a, b) => (order.indexOf(a) === -1 ? 999 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 999 : order.indexOf(b)));
-      return keys.map((z) => `${sym[z] ?? `Z${z}`}${m.get(z)! > 1 ? m.get(z) : ''}`).join('');
+      return keys.map((z) => `${elementByNum(z).symbol}${m.get(z)! > 1 ? m.get(z) : ''}`).join('');
     };
     for (let idx = 0; idx < reactantGraphs.length; idx++) {
       const g = reactantGraphs[idx];
@@ -3110,10 +3173,12 @@ export function autoCompleteSmallByproducts(
   });
   const allowH2Byproduct = opts?.allowH2 ?? (hasHydrideOrActiveMetal || (opts?.tempK ?? 298) >= 573);
 
+  const isAnhydrous = isAnhydrousAproticContext(reactantGraphs, opts?.solvent);
   const combinedBasis = [...SMALL_BYPRODUCT_BASIS, ...dynamicBasis].filter((spec) => {
     if (spec.formula === 'H2' && !allowH2Byproduct) return false;
     if (spec.formula === 'CO2' && !hasDecarboxylationPrecursor) return false;
     if (systemHasStrongAcid && STRONG_BASE_BYPRODUCTS.has(spec.formula)) return false;
+    if (isAnhydrous && AQUEOUS_HYDROXIDE_BYPRODUCTS.has(spec.formula)) return false;
     return true;
   });
   const eligible = combinedBasis.filter((spec) =>
@@ -3180,7 +3245,8 @@ export function autoCompleteSmallByproducts(
 export function decomposeResidualByproducts(
   reactantGraphs: ChemGraph[],
   candidateGraph: ChemGraph,
-  reactantCoeffs?: number[]
+  reactantCoeffs?: number[],
+  opts?: { solvent?: SandboxSolvent }
 ): {
   extracted: Array<{
     formula: string;
@@ -3211,20 +3277,19 @@ export function decomposeResidualByproducts(
   }
   if (rem.size === 0) return { extracted: [], residualFormula: null };
 
-  const sym: Record<number, string> = {
-    1: 'H', 3: 'Li', 5: 'B', 6: 'C', 7: 'N', 8: 'O', 9: 'F', 11: 'Na', 12: 'Mg', 13: 'Al',
-    14: 'Si', 15: 'P', 16: 'S', 17: 'Cl', 19: 'K', 35: 'Br', 47: 'Ag', 53: 'I',
-  };
-  const order = [6, 1, 7, 8, 9, 15, 16, 17, 35, 53, 3, 11, 12, 13, 19, 47];
+  const order = [6, 1, 7, 8, 9, 15, 16, 17, 35, 53, 3, 11, 12, 13, 19, 24, 25, 26, 29, 45, 46, 47, 78, 79];
   const fmt = (m: Map<number, number>): string =>
     [...m.entries()]
       .filter(([, v]) => v > 0)
       .sort(([a], [b]) => (order.indexOf(a) === -1 ? 999 : order.indexOf(a)) - (order.indexOf(b) === -1 ? 999 : order.indexOf(b)))
-      .map(([z, v]) => `${sym[z] ?? `Z${z}`}${v > 1 ? v : ''}`)
+      .map(([z, v]) => `${elementByNum(z).symbol}${v > 1 ? v : ''}`)
       .join('');
 
-  // 按重原子数降序贪心剥离常见小分子副产物
-  const sortedBasis = [...SMALL_BYPRODUCT_BASIS].sort((a, b) => {
+  const isAnhydrous = isAnhydrousAproticContext(reactantGraphs, opts?.solvent);
+  // 按重原子数降序贪心剥离常见小分子副产物（无水非质子条件下排除水相氢氧化物）
+  const sortedBasis = [...SMALL_BYPRODUCT_BASIS]
+    .filter((spec) => !isAnhydrous || !AQUEOUS_HYDROXIDE_BYPRODUCTS.has(spec.formula))
+    .sort((a, b) => {
     const ha = Object.entries(a.atoms).reduce((s, [z, v]) => s + (Number(z) === 1 ? 0 : v), 0);
     const hb = Object.entries(b.atoms).reduce((s, [z, v]) => s + (Number(z) === 1 ? 0 : v), 0);
     return hb - ha;
