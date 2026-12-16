@@ -5,6 +5,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
@@ -75,6 +76,8 @@ impl Drop for TempDirGuard {
 
 /// 优先使用绿色数据目录下的 `data/tmp` 作为量化计算工作目录，规避 Windows `%TEMP%` 路径引发的 gfortran `OPEN(NEWUNIT=...)` 异常
 fn resolve_quantum_work_dir(app: &AppHandle, prefix: &str) -> Result<PathBuf, String> {
+    static WORK_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = WORK_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -82,7 +85,7 @@ fn resolve_quantum_work_dir(app: &AppHandle, prefix: &str) -> Result<PathBuf, St
     let base = resolve_data_root(app)
         .map(|(root, _)| root.join("tmp"))
         .unwrap_or_else(|_| std::env::temp_dir());
-    let work_dir = base.join(format!("{prefix}_{stamp}"));
+    let work_dir = base.join(format!("{prefix}_{stamp}_{seq}"));
     std::fs::create_dir_all(&work_dir).map_err(|e| format!("创建临时计算目录失败: {e}"))?;
     Ok(work_dir)
 }
@@ -703,7 +706,11 @@ pub async fn run_xtb_calculation(
     if let Some(key) = cache_key {
         if let Ok(mut guard) = xtb_calc_cache().lock() {
             if guard.len() >= XTB_CACHE_MAX_ENTRIES {
-                guard.clear();
+                // 轻量淘汰最旧的一批键而非整表清空，避免高频分子（H2O/THF 等）抖动重算
+                let evict_keys: Vec<String> = guard.keys().take(XTB_CACHE_MAX_ENTRIES / 4).cloned().collect();
+                for k in evict_keys {
+                    guard.remove(&k);
+                }
             }
             guard.insert(key, result.clone());
         }
@@ -1138,7 +1145,7 @@ pub async fn download_xtb_binary(
                 "-NoProfile",
                 "-Command",
                 &format!(
-                    "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                    "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
                     archive_path.to_string_lossy().replace('\'', "''"),
                     target_dir.to_string_lossy().replace('\'', "''")
                 ),

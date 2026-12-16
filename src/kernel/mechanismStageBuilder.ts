@@ -7,6 +7,7 @@
 export type MechanismArchetype =
   | 'acyl_substitution'
   | 'electrophilic_aromatic'
+  | 'nucleophilic_halogenation'
   | 'hydride_quench'
   | 'sn2'
   | 'sn1_e1'
@@ -46,8 +47,11 @@ export function detectMechanismArchetype(
   if (/hydride_quench|淬灭|析氢/.test(sig)) {
     return 'hydride_quench';
   }
+  if (/halogen_pseudohalide_substitution|亲核卤代|hassner/.test(sig)) {
+    return 'nucleophilic_halogenation';
+  }
   if (
-    /sear|aromatic_sulfon|亲电芳香|亲电磺化|硝化|卤代|friedel|傅-克|芳环亲电/.test(sig)
+    /sear|aromatic_sulfon|亲电芳香|亲电磺化|硝化|芳环卤代|亲电卤代|friedel|傅-克|芳环亲电/.test(sig)
   ) {
     return 'electrophilic_aromatic';
   }
@@ -104,6 +108,36 @@ export function buildMechanismPlan(opts: {
       : '目标产物与副产物';
 
   switch (archetype) {
+    case 'nucleophilic_halogenation':
+      return {
+        archetype,
+        mechanismName: '杂原子 Sₙ2 亲核卤代（σ* 反键轨道背面进攻）',
+        hasIntermediate: false,
+        stages: [
+          {
+            kind: 'reactants',
+            shortLabel: '极化预组织',
+            label: `偶极-诱导偶极复合物：${rText}`,
+            xi: 0.0,
+            description: '拟卤素亲核试剂（如 N₃⁻）接近高度可极化的卤素单质 X–X 分子轴，诱导近端卤原子显 δ⁺ 亲电性。',
+          },
+          {
+            kind: 'ts',
+            shortLabel: 'TS‡',
+            label: '线性 σ* 背面进攻过渡态 [TS‡]',
+            xi: 0.48,
+            description: '亲核端基氮沿 X–X 键轴 180° 方向向低能 σ* 反键轨道注入电子，N–X 键形成与 X–X 键断裂协同进行。',
+          },
+          {
+            kind: 'product',
+            shortLabel: '产物与盐析',
+            label: `卤化叠氮与卤化物沉淀：${pText}`,
+            xi: 1.0,
+            description: '生成高张力卤化叠氮（X–N₃），离去卤离子与碱金属阳离子结合析出难溶盐沉淀，持续拉动平衡右移。',
+          },
+        ],
+      };
+
     case 'electrophilic_aromatic':
       return {
         archetype,

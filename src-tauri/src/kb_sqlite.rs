@@ -1308,7 +1308,7 @@ async fn extract_zip_archive(archive_path: &Path, dest_dir: &Path) -> Result<(),
             "-NoProfile",
             "-Command",
             &format!(
-                "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
                 archive_path.to_string_lossy().replace('\'', "''"),
                 dest_dir.to_string_lossy().replace('\'', "''")
             ),

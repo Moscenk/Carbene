@@ -252,6 +252,8 @@ export interface ReactionEdge {
   id: string;
   reactants: StoichEntry[];
   products: StoichEntry[];
+  /** 催化反应中不参与计量消耗、单独居中显示在反应箭头正上方的催化剂节点 */
+  catalysts?: StoichEntry[];
   yield_percent: number;
   reagents_text: string;
   mechanism_arrows: CurvedArrowOp[];

@@ -31,6 +31,8 @@ import {
   type SolventRecommendation,
 } from '../kernel/propertyReactivityEngine';
 import { runStage2ReactionVerification } from '../kernel/stage2Verification';
+import { identifyCatalyst } from '../kernel/catalystRegistry';
+import { detectL0CascadeDecomposition, lcm } from '../kernel/cascadeDecomposition';
 import { splitMultiComponentSmilesIntoSpecies } from '../kernel/reactionConsensus';
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
 import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
@@ -1111,6 +1113,7 @@ export interface WorkspaceState {
     opts?: {
       reactantIds?: string[];
       reactantCoeffs?: number[];
+      catalystNodeIds?: string[];
       byproducts?: Array<{ formula: string; smiles: string; coeff: number }>;
       stepLabel?: string;
     }
@@ -2078,13 +2081,136 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       mechanism_arrows: [],
     }));
 
+    // 催化反应自动剥离：
+    // 1) 若某选中的催化剂节点在产物中原样重现，或被选中参与推演但未进入消耗反应物列表，
+    //    则移除右侧重复催化剂卡片，将其单独挂入 edge.catalysts（自动居中显示在反应箭头正上方）。
+    const droppedDuplicateProductIds = new Set<string>();
+    const createdNodeById = new Map(createdNodes.map((n) => [n.id, n]));
+    for (const ce of createdEdges) {
+      const edgeReactantIds = new Set(ce.reactants.map((r) => r.node_id));
+      const catalystEntries: ReactionEdge['reactants'] = [...(ce.catalysts ?? [])];
+      const existingCatIds = new Set(catalystEntries.map((c) => c.node_id));
+
+      for (const sn of selectedNodes) {
+        if (!identifyCatalyst({ graph: sn.graph, title: sn.title })) continue;
+        const rFormula = computeSummary(sn.graph).formula;
+        const dupProdEntry = ce.products.find((p) => {
+          const pn = createdNodeById.get(p.node_id);
+          return pn && computeSummary(pn.graph).formula === rFormula;
+        });
+        if (dupProdEntry && ce.reactants.length > 1 && ce.products.length > 1) {
+          // 两侧都出现了同一个催化剂：从反应物和产物中剥离，单独放到箭头中间
+          droppedDuplicateProductIds.add(dupProdEntry.node_id);
+          ce.products = ce.products.filter((p) => p.node_id !== dupProdEntry.node_id);
+          ce.reactants = ce.reactants.filter((r) => r.node_id !== sn.id);
+          if (!existingCatIds.has(sn.id)) {
+            existingCatIds.add(sn.id);
+            catalystEntries.push({
+              node_id: sn.id,
+              coeff: 1,
+              equiv: 0.1,
+              mass_g: null,
+              moles_mmol: 0,
+              is_limiting: false,
+            });
+          }
+        } else if (!edgeReactantIds.has(sn.id) && !existingCatIds.has(sn.id)) {
+          // 用户同框选中了催化剂，但一阶段规则只取了参与计量的底物 → 自动挂到箭头中间作为催化剂
+          existingCatIds.add(sn.id);
+          catalystEntries.push({
+            node_id: sn.id,
+            coeff: 1,
+            equiv: 0.1,
+            mass_g: null,
+            moles_mmol: 0,
+            is_limiting: false,
+          });
+        }
+      }
+      if (catalystEntries.length > 0) {
+        ce.catalysts = catalystEntries;
+      }
+    }
+    const finalCreatedNodes =
+      droppedDuplicateProductIds.size > 0
+        ? createdNodes.filter((n) => !droppedDuplicateProductIds.has(n.id))
+        : createdNodes;
+
+    // L0 确定性亚稳态自发级联分解 + 局部 LCM 配平（保留枢纽产物卡片如 ClN₃ / H₂CO₃，自动连出分解箭头）
+    const cascadeCreatedNodes: CanvasNode[] = [];
+    const cascadeCreatedEdges: ReactionEdge[] = [];
+    for (let hubIdx = 0; hubIdx < finalCreatedNodes.length; hubIdx++) {
+      const hubNode = finalCreatedNodes[hubIdx];
+      const casc = detectL0CascadeDecomposition(hubNode, selectedNodes, mergedCond.tempK, stamp + hubIdx);
+      if (!casc) continue;
+      const parentEdge = createdEdges.find((ce) => ce.products.some((p) => p.node_id === hubNode.id));
+      if (!parentEdge) continue;
+      const hubProdEntry = parentEdge.products.find((p) => p.node_id === hubNode.id);
+      const cOut = hubProdEntry?.coeff ?? 1;
+      const cIn = casc.hubCoeffIn;
+      const target = lcm(cOut, cIn);
+      const scale1 = target / cOut;
+      const scale2 = target / cIn;
+
+      // 仅对本次新建的这对级联边做局部 LCM 缩放，不干扰画布上原有上游边
+      if (scale1 !== 1) {
+        parentEdge.reactants = parentEdge.reactants.map((r) => ({ ...r, coeff: r.coeff * scale1 }));
+        parentEdge.products = parentEdge.products.map((p) => ({ ...p, coeff: p.coeff * scale1 }));
+      }
+      const newCascNodes: CanvasNode[] = casc.products.map((cp, pIdx) => {
+        const cid = `sb-casc-${stamp}-${hubIdx}-${pIdx}`;
+        const g = cloneGraph(cp.graph);
+        g.id = cid;
+        const sys = resolveStructureNameSync(g);
+        return {
+          id: cid,
+          title: cp.title,
+          x: 0,
+          y: 0,
+          notes: cp.notes,
+          iupac_en: sys.nameEn !== 'Empty' ? sys.nameEn : undefined,
+          graph: g,
+        };
+      });
+      cascadeCreatedNodes.push(...newCascNodes);
+      cascadeCreatedEdges.push({
+        id: `sb-casc-edge-${stamp}-${hubIdx}`,
+        reactants: [
+          {
+            node_id: hubNode.id,
+            coeff: target,
+            equiv: 1,
+            mass_g: null,
+            moles_mmol: 0,
+            is_limiting: true,
+          },
+        ],
+        products: newCascNodes.map((cn, pIdx) => ({
+          node_id: cn.id,
+          coeff: casc.products[pIdx].coeff * scale2,
+          equiv: 1,
+          mass_g: null,
+          moles_mmol: 0,
+          is_limiting: false,
+        })),
+        yield_percent: casc.yieldPercent,
+        reagents_text: casc.reagentsText,
+        step_label: casc.stepLabel,
+        arrow_kind: 'forward',
+        mechanism_arrows: [],
+      });
+    }
+
+    const allCreatedNodes = [...finalCreatedNodes, ...cascadeCreatedNodes];
+    const allCreatedEdges = [...createdEdges, ...cascadeCreatedEdges];
+
     // 反应计算后的化学计量比直接覆盖物质卡片上方的用量/比例设置（不再在箭头处重复显示计量徽章）
     const calculatedNodeCoeff = new Map<string, number>();
-    for (const ce of createdEdges) {
+    for (const ce of allCreatedEdges) {
       for (const r of ce.reactants) calculatedNodeCoeff.set(r.node_id, r.coeff);
       for (const p of ce.products) calculatedNodeCoeff.set(p.node_id, p.coeff);
     }
-    const syncedNodes = [...doc.nodes, ...createdNodes].map((n) => {
+    const syncedNodes = [...doc.nodes, ...allCreatedNodes].map((n) => {
       const c = calculatedNodeCoeff.get(n.id);
       if (c === undefined) return n;
       return { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const };
@@ -2093,7 +2219,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const nextDoc: CanvasDocument = {
       ...doc,
       nodes: syncedNodes,
-      edges: [...doc.edges, ...createdEdges],
+      edges: [...doc.edges, ...allCreatedEdges],
     };
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
@@ -2116,7 +2242,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             .join(' : ')
         : res.stoichSummary;
 
-    const lastCreatedId = createdNodes[createdNodes.length - 1]?.id ?? doc.nodes[0]?.id ?? '';
+    const cleanedSummary =
+      computedStoichSummary && /×\d+/.test(computedStoichSummary)
+        ? res.summary.replace(/（提示：未指定分子比例，已默认按足量（自动配平）推演）$/g, '')
+        : res.summary;
+
+    const lastCreatedId = allCreatedNodes[allCreatedNodes.length - 1]?.id ?? doc.nodes[0]?.id ?? '';
     const shouldRunStage2 = mergedCond.enableStage2Verify !== false;
     set((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
@@ -2126,7 +2257,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       sandboxReportOpen: true,
       lastSandboxReport: {
         title: res.title,
-        summary: res.summary,
+        summary: cleanedSummary,
         safetyWarning: res.safetyWarning,
         stoichNotice: res.stoichNotice,
         stoichSummary: computedStoichSummary,
@@ -4308,10 +4439,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
       }
 
-      const allNewNodes: CanvasNode[] = [...primaryNodes, ...byproductEntries.map((b) => b.node)];
+      // 催化反应剥离：若产物中出现与输入催化剂完全一致的分子，或 opts.catalystNodeIds 显式指定了催化剂，
+      // 则不写入右侧重复催化剂卡片，而是将原催化剂节点单独挂入 edge.catalysts（居中显示在箭头正上方）。
+      const catalystIdSet = new Set<string>(opts?.catalystNodeIds ?? []);
+      const filteredPrimaryNodes: CanvasNode[] = [];
+      for (const pn of primaryNodes) {
+        const pFormula = computeSummary(pn.graph).formula;
+        const matchedCat = reactantNodes.find(
+          (rn) =>
+            computeSummary(rn.graph).formula === pFormula &&
+            (catalystIdSet.has(rn.id) || Boolean(identifyCatalyst({ graph: rn.graph, title: rn.title })))
+        );
+        if (matchedCat && primaryNodes.length > 1) {
+          catalystIdSet.add(matchedCat.id);
+          continue;
+        }
+        filteredPrimaryNodes.push(pn);
+      }
+      const effectivePrimaryNodes = filteredPrimaryNodes.length > 0 ? filteredPrimaryNodes : primaryNodes;
+      const catalystNodes = reactantNodes.filter((rn) => catalystIdSet.has(rn.id));
+      const activeReactantNodes =
+        catalystNodes.length > 0 && catalystNodes.length < reactantNodes.length
+          ? reactantNodes.filter((rn) => !catalystIdSet.has(rn.id))
+          : reactantNodes;
+
+      const allNewNodes: CanvasNode[] = [...effectivePrimaryNodes, ...byproductEntries.map((b) => b.node)];
       // 幂等去重保护：若画布上已存在相同反应物 + 相同产物分子式集合的反应边，则就地更新不再重复写入
-      if (reactantNodes.length > 0 && allNewNodes.length > 0) {
-        const targetRKey = buildNodeIdSetKey(reactantNodes.map((n) => n.id));
+      if (activeReactantNodes.length > 0 && allNewNodes.length > 0) {
+        const targetRKey = buildNodeIdSetKey(activeReactantNodes.map((n) => n.id));
         const targetPKey = buildFormulaMultisetKey(allNewNodes.map((n) => n.graph));
         const dupEdge = doc.edges.find((e) => {
           if (buildNodeIdSetKey(e.reactants.map((r) => r.node_id)) !== targetRKey) return false;
@@ -4330,7 +4485,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
       }
       const productStoichEntries = [
-        ...primaryNodes.map((pn) => ({
+        ...effectivePrimaryNodes.map((pn) => ({
           node_id: pn.id,
           coeff: 1,
           equiv: 1,
@@ -4349,20 +4504,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       ];
 
       // 自动精确配平并把化学计量比写入参与反应物与产物卡片的 stoich_ratio（覆盖默认「足量」）
-      let finalRCoeffs = reactantNodes.map((_, rIdx) => opts?.reactantCoeffs?.[rIdx] ?? 1);
+      let finalRCoeffs = activeReactantNodes.map((_, rIdx) => opts?.reactantCoeffs?.[rIdx] ?? 1);
       let finalPCoeffs = productStoichEntries.map((p) => p.coeff);
-      if (reactantNodes.length > 0 && allNewNodes.length > 0) {
+      if (activeReactantNodes.length > 0 && allNewNodes.length > 0) {
         const balRes = balanceReactionEquation(
-          reactantNodes.map((n) => n.graph),
+          activeReactantNodes.map((n) => n.graph),
           allNewNodes.map((n) => n.graph)
         );
-        if (balRes.balanced && balRes.reactantCoeffs.length === reactantNodes.length && balRes.productCoeffs.length === allNewNodes.length) {
+        if (balRes.balanced && balRes.reactantCoeffs.length === activeReactantNodes.length && balRes.productCoeffs.length === allNewNodes.length) {
           finalRCoeffs = balRes.reactantCoeffs;
           finalPCoeffs = balRes.productCoeffs;
         }
       }
       const coeffByNodeId = new Map<string, number>();
-      reactantNodes.forEach((rn, idx) => coeffByNodeId.set(rn.id, finalRCoeffs[idx] ?? 1));
+      activeReactantNodes.forEach((rn, idx) => coeffByNodeId.set(rn.id, finalRCoeffs[idx] ?? 1));
       allNewNodes.forEach((pn, idx) => coeffByNodeId.set(pn.id, finalPCoeffs[idx] ?? 1));
 
       const syncedMatNodes = [...doc.nodes, ...allNewNodes].map((n) => {
@@ -4375,12 +4530,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ...doc,
         nodes: syncedMatNodes,
         edges:
-          reactantNodes.length > 0
+          activeReactantNodes.length > 0
             ? [
                 ...doc.edges,
                 {
                   id: `edge-pred-${stamp}`,
-                  reactants: reactantNodes.map((rn, rIdx) => {
+                  reactants: activeReactantNodes.map((rn, rIdx) => {
                     const isExcess = rn.stoich_mode === 'excess';
                     return {
                       node_id: rn.id,
@@ -4395,6 +4550,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                     ...pe,
                     coeff: finalPCoeffs[pIdx] ?? pe.coeff,
                   })),
+                  catalysts:
+                    catalystNodes.length > 0
+                      ? catalystNodes.map((cn) => ({
+                          node_id: cn.id,
+                          coeff: 1,
+                          equiv: 0.1,
+                          mass_g: null,
+                          moles_mmol: 0,
+                          is_limiting: false,
+                        }))
+                      : undefined,
                   yield_percent: Math.round(Math.max(10, Math.min(99, score * 100))),
                   reagents_text: reagentsText,
                   step_label: opts?.stepLabel || reagentsText,

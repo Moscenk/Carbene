@@ -659,6 +659,12 @@ fn fallback_standard_thermo_kj(hill: &str) -> Option<(f64, f64)> {
         "ILi" | "LiI" => Some((-270.3, -270.4)),
         "CKNS" | "KSCN" => Some((-154.0, -172.0)),
         "CNNaS" | "NaSCN" => Some((-148.0, -166.0)),
+        // 常见锰氧化物与过氧化氢标准 ΔGf°(298) / ΔHf°(298) (NIST-JANAF / CRC, kJ/mol)
+        "MnO2" | "O2Mn" => Some((-465.14, -520.03)),
+        "MnO" | "OMn" => Some((-362.90, -385.22)),
+        "Mn2O3" | "O3Mn2" => Some((-881.1, -959.0)),
+        "Mn3O4" | "O4Mn3" => Some((-1283.2, -1387.8)),
+        "H2O2" => Some((-120.35, -187.78)),
         _ => None,
     }
 }
@@ -1617,7 +1623,74 @@ pub fn solve_equilibrium_with_conn(
         }
     }
 
+    // 补录常温固态/液态标准物种（防止 NASA CEA 仅收录高温相时被温区裁剪导致漏选，如 MnO2 在 298 K 被错误还原为金属 Mn）
+    let ambient_fallback_species: &[(&str, &str, f64, f64)] = &[
+        ("MnO2", "solid", -520.03, -465.14),
+        ("MnO", "solid", -385.22, -362.90),
+        ("Mn2O3", "solid", -959.0, -881.1),
+        ("Mn3O4", "solid", -1387.8, -1283.2),
+        ("H2O", "liquid", -285.83, -237.13),
+        ("H2O2", "liquid", -187.78, -120.35),
+    ];
+    for &(formula_ascii, phase, hf_298, gf_298) in ambient_fallback_species {
+        let key = (formula_ascii.to_string(), phase.to_string());
+        if best_by_key.contains_key(&key) {
+            continue;
+        }
+        let Some(elems) = parse_formula_elements(formula_ascii) else {
+            continue;
+        };
+        if !elems.keys().all(|k| elem_set.contains(k)) {
+            continue;
+        }
+        let ds_298 = (hf_298 - gf_298) / 298.15;
+        let g_t = hf_298 - temp_k * ds_298;
+        best_by_key.insert(
+            key,
+            (
+                true,
+                CeaSpecies {
+                    formula_ascii: formula_ascii.to_string(),
+                    phase: phase.to_string(),
+                    elements: elems,
+                    h_kj: hf_298,
+                    g_kj: g_t,
+                },
+            ),
+        );
+    }
+
     let mut candidates: Vec<CeaSpecies> = best_by_key.into_values().map(|(_, s)| s).collect();
+
+    // 低温物理熔断（B9）：T < 600 K 且反应物中不含强还原剂（H2 / CO / C / Al / Li / Na / K / Mg / Zn / 氢化物）时，
+    // 禁止将高价金属氧化物/盐还原为原本不存在的活泼金属单质（Mn / Fe / Cr / Al / Ti / V / Zn / Mg）
+    if temp_k < 600.0 {
+        let has_strong_reductant = reactant_elems.iter().any(|(h, elems, _)| {
+            matches!(
+                h.as_str(),
+                "H2" | "CO" | "C" | "Al" | "Li" | "Na" | "K" | "Mg" | "Zn" | "AlH4Li" | "BH4Na" | "HNa" | "HLi"
+            ) || (elems.len() == 1 && matches!(elems.keys().next().map(|s| s.as_str()), Some("Al" | "Li" | "Na" | "K" | "Mg" | "Zn" | "C")))
+        });
+        if !has_strong_reductant {
+            let reactant_hills: std::collections::HashSet<&str> =
+                reactant_elems.iter().map(|(h, _, _)| h.as_str()).collect();
+            let active_metals = ["Mn", "Fe", "Cr", "Al", "Ti", "V", "Zn", "Mg"];
+            candidates.retain(|sp| {
+                if sp.elements.len() == 1 {
+                    if let Some((el, &cnt)) = sp.elements.iter().next() {
+                        if (cnt - 1.0).abs() < 1e-6
+                            && active_metals.contains(&el.as_str())
+                            && !reactant_hills.contains(el.as_str())
+                        {
+                            return false;
+                        }
+                    }
+                }
+                true
+            });
+        }
+    }
+
     candidates.sort_by(|a, b| {
         a.formula_ascii
             .cmp(&b.formula_ascii)

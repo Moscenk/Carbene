@@ -1144,6 +1144,171 @@ export function buildCarbonylReductionProducts(
   ];
 }
 
+/** 6b. 温和选择性醇氧化产物图重写器（活性 MnO2 专一氧化苄位/烯丙位伯/仲醇 → 醛/酮 + MnO + H2O） */
+export function buildSelectiveAlcoholOxidationProducts(
+  alcGraph: ChemGraph,
+  alcTitle: string,
+  oxTitle: string,
+  opts?: { requireActivated?: boolean; oxidantKind?: 'mno2' | 'generic' }
+): { products: PathwayProductSpec[]; isAldehyde: boolean; siteKind: 'benzylic' | 'allylic' | 'aliphatic' } | null {
+  const g = cloneGraph(alcGraph);
+  const adj = buildAdj(g);
+  const amap = new Map(g.atoms.map((a) => [a.id, a]));
+  const requireActivated = opts?.requireActivated ?? true;
+  const oxKind = opts?.oxidantKind ?? 'mno2';
+
+  // 识别芳环原子（借助 is_aromatic 标记或 6 元共轭环启发式）
+  const isAromaticCarbon = (cid: number): boolean => {
+    const atom = amap.get(cid);
+    if (!atom || atom.atomic_num !== 6) return false;
+    if (atom.is_aromatic) return true;
+    const cNbs = adj.get(cid) ?? [];
+    const hasDblC = cNbs.some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 6);
+    const cHeavyCount = cNbs.filter((e) => amap.get(e.to)?.atomic_num === 6).length;
+    return hasDblC && cHeavyCount >= 2;
+  };
+
+  type CandidateSite = {
+    bond: BondEdge;
+    cAtom: AtomNode;
+    oAtom: AtomNode;
+    explicitHOnC?: number;
+    explicitHOnO?: number;
+    isAldehyde: boolean;
+    siteKind: 'benzylic' | 'allylic' | 'aliphatic';
+    priority: number;
+  };
+
+  const candidates: CandidateSite[] = [];
+  for (const b of g.bonds) {
+    if (b.order !== 1) continue;
+    const a1 = amap.get(b.from);
+    const a2 = amap.get(b.to);
+    if (!a1 || !a2) continue;
+    const [c, o] =
+      a1.atomic_num === 6 && a2.atomic_num === 8
+        ? [a1, a2]
+        : a2.atomic_num === 6 && a1.atomic_num === 8
+          ? [a2, a1]
+          : [null, null];
+    if (!c || !o) continue;
+    if (o.formal_charge !== 0 || c.formal_charge !== 0) continue;
+
+    // 确认 O 是羟基 -OH（单键连 C 且带至少 1 个 H）
+    const oNbs = adj.get(o.id) ?? [];
+    const oHeavy = oNbs.filter((e) => amap.get(e.to)?.atomic_num !== 1);
+    if (oHeavy.length !== 1) continue;
+    const explicitHOnO = oNbs.find((e) => amap.get(e.to)?.atomic_num === 1)?.to;
+    if ((o.implicit_h ?? 0) < 1 && explicitHOnO === undefined) continue;
+
+    // 确认 C 是 sp3 碳且无双键（排除酚羟基、烯醇、羧酸）且至少有 1 个 α-H（伯醇/仲醇）
+    const cNbs = adj.get(c.id) ?? [];
+    if (c.is_aromatic || cNbs.some((e) => e.order >= 2)) continue;
+    const explicitHOnC = cNbs.find((e) => amap.get(e.to)?.atomic_num === 1)?.to;
+    const totalCH = (c.implicit_h ?? 0) + cNbs.filter((e) => amap.get(e.to)?.atomic_num === 1).length;
+    if (totalCH < 1) continue; // 叔醇不可氧化为醛/酮
+    const cOtherHeavy = cNbs.filter((e) => e.to !== o.id && amap.get(e.to)?.atomic_num !== 1);
+    // 排除半缩醛/水合醛（同碳连多个 O/N）
+    if (cOtherHeavy.some((e) => amap.get(e.to)?.atomic_num !== 6)) continue;
+
+    const isBenzylic = cOtherHeavy.some((e) => isAromaticCarbon(e.to));
+    const isAllylic = !isBenzylic && cOtherHeavy.some((e) => {
+      const nbNbs = adj.get(e.to) ?? [];
+      return nbNbs.some((ne) => ne.order >= 2 && amap.get(ne.to)?.atomic_num === 6);
+    });
+    const siteKind: 'benzylic' | 'allylic' | 'aliphatic' = isBenzylic ? 'benzylic' : isAllylic ? 'allylic' : 'aliphatic';
+    if (requireActivated && siteKind === 'aliphatic') continue;
+
+    candidates.push({
+      bond: b,
+      cAtom: c,
+      oAtom: o,
+      explicitHOnC,
+      explicitHOnO,
+      isAldehyde: totalCH >= 2,
+      siteKind,
+      priority: siteKind === 'benzylic' ? 3 : siteKind === 'allylic' ? 2 : 1,
+    });
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.priority - a.priority);
+  const picked = candidates[0];
+
+  picked.bond.order = 2;
+  if ((picked.cAtom.implicit_h ?? 0) > 0) {
+    picked.cAtom.implicit_h -= 1;
+  } else if (picked.explicitHOnC !== undefined) {
+    g.atoms = g.atoms.filter((a) => a.id !== picked.explicitHOnC);
+    g.bonds = g.bonds.filter((b) => b.from !== picked.explicitHOnC && b.to !== picked.explicitHOnC);
+  }
+  if ((picked.oAtom.implicit_h ?? 0) > 0) {
+    picked.oAtom.implicit_h -= 1;
+  } else if (picked.explicitHOnO !== undefined) {
+    g.atoms = g.atoms.filter((a) => a.id !== picked.explicitHOnO);
+    g.bonds = g.bonds.filter((b) => b.from !== picked.explicitHOnO && b.to !== picked.explicitHOnO);
+  }
+  picked.cAtom.lone_pairs = 0;
+  picked.oAtom.lone_pairs = 2;
+
+  const prod = finalizeAndValidateGraph(g, 'alc-ox');
+  if (!prod) return null;
+
+  const carbonylKindZh = picked.isAldehyde ? '醛' : '酮';
+  const siteZh = picked.siteKind === 'benzylic' ? '苄位' : picked.siteKind === 'allylic' ? '烯丙位' : '脂肪';
+  const products: PathwayProductSpec[] = [
+    {
+      graph: prod,
+      title: `氧化${carbonylKindZh}产物`,
+      coeff: 1,
+      notes: `${alcTitle} 的${siteZh}羟基经 ${oxTitle} 温和选择性氧化生成的${carbonylKindZh}（不发生过氧化）`,
+    },
+  ];
+
+  if (oxKind === 'mno2') {
+    const mnoGraph = finalizeAndValidateGraph(
+      {
+        id: 'byprod-mno',
+        revision: 1,
+        atoms: [
+          { ...makeAtom(1, 25, 0, 0, 0, 0), lone_pairs: 0 },
+          { ...makeAtom(2, 8, 0, 0, 56, 0), lone_pairs: 2 },
+        ],
+        bonds: [{ id: 1, from: 1, to: 2, order: 2, stereo: 'None' }],
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      },
+      'byprod-mno'
+    );
+    const h2oGraph = buildStandardSmallGraph('H2O');
+    if (mnoGraph) {
+      products.push({
+        graph: mnoGraph,
+        title: '氧化锰(II)',
+        coeff: 1,
+        notes: '活性 MnO₂ 作为化学计量氧化剂被还原生成的固相 MnO 副产物',
+      });
+    }
+    if (h2oGraph) {
+      products.push({
+        graph: h2oGraph,
+        title: '水',
+        coeff: 1,
+        notes: '醇脱氢氧化生成的副产物水',
+      });
+    }
+  }
+
+  return { products, isAldehyde: picked.isAldehyde, siteKind: picked.siteKind };
+}
+
 /** 7. 羰基亲核加成/缩合产物图重写器（+ CN- -> 氰醇；+ RNH2 -> 亚胺 + H2O） */
 export function buildCarbonylAdditionProducts(
   carbGraph: ChemGraph,
@@ -2294,10 +2459,16 @@ export function buildHalogenAzideProducts(
   const distalN = azNAtoms.find((n) => n.id !== attackN?.id && n.id !== centralN?.id);
   if (!attackN || !centralN || !distalN) return null;
 
-  // Normalize azide resonance into canonical X-N=[N+]=[N-]
+  // Normalize azide resonance into canonical X-N=[N+]=[N-] and synchronize lone_pairs
   attackN.formal_charge = 0;
+  attackN.lone_pairs = 1;
+  attackN.implicit_h = 0;
   centralN.formal_charge = 1;
+  centralN.lone_pairs = 0;
+  centralN.implicit_h = 0;
   distalN.formal_charge = -1;
+  distalN.lone_pairs = 2;
+  distalN.implicit_h = 0;
   azFrag.bonds = azFrag.bonds.map((b) =>
     (b.from === attackN.id || b.to === attackN.id || b.from === distalN.id || b.to === distalN.id)
       ? { ...b, order: 2 }
@@ -2306,7 +2477,7 @@ export function buildHalogenAzideProducts(
 
   const transferFrag: ChemGraph = {
     ...halWork,
-    atoms: [{ ...transferHal, formal_charge: 0, implicit_h: 0 }],
+    atoms: [{ ...transferHal, formal_charge: 0, lone_pairs: 3, implicit_h: 0 }],
     bonds: [],
   };
   const xn3Graph = mergeAndBond(azFrag, attackN.id, transferFrag, transferHal.id, 1, 'hassner-xn3');
@@ -2314,7 +2485,7 @@ export function buildHalogenAzideProducts(
 
   const leavingFrag: ChemGraph = {
     ...halWork,
-    atoms: [{ ...leavingHal, formal_charge: -1, implicit_h: 0 }],
+    atoms: [{ ...leavingHal, formal_charge: -1, lone_pairs: 4, implicit_h: 0 }],
     bonds: [],
   };
   const saltGraph = cations.length > 0

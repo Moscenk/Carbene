@@ -1,4 +1,5 @@
 import * as OCL from 'openchemlib';
+import { identifyCatalyst } from './catalystRegistry';
 import { analyzeGraphLocal, computeSummary, elementByNum } from './localKernel';
 import {
   autoCompleteSmallByproducts,
@@ -123,6 +124,45 @@ function estimateGraphStabilizationKj(graph: ChemGraph): { bondSumKj: number; is
 
   const ionPairs = Math.min(positiveMetalIons, negativeAnions);
   bondSum += ionPairs * 265;
+
+  // 扣减高张力三元环（≈115 kJ/mol）与四元环（≈110 kJ/mol）角张力（避免 N1=N[N-]1 等伪环化被误算为放能）
+  const adjIds = new Map<number, number[]>();
+  for (const a of graph.atoms) adjIds.set(a.id, []);
+  for (const b of graph.bonds) {
+    adjIds.get(b.from)?.push(b.to);
+    adjIds.get(b.to)?.push(b.from);
+  }
+  const triKeys = new Set<string>();
+  const quadKeys = new Set<string>();
+  for (const b of graph.bonds) {
+    const uNbs = adjIds.get(b.from) ?? [];
+    const vNbs = adjIds.get(b.to) ?? [];
+    const vSet = new Set(vNbs);
+    for (const w of uNbs) {
+      if (w !== b.to && vSet.has(w)) {
+        triKeys.add([b.from, b.to, w].sort((x, y) => x - y).join('-'));
+      }
+    }
+  }
+  if (graph.atoms.length <= 48) {
+    for (const a of graph.atoms) {
+      const nbs1 = adjIds.get(a.id) ?? [];
+      for (let i = 0; i < nbs1.length; i++) {
+        for (let j = i + 1; j < nbs1.length; j++) {
+          const u = nbs1[i];
+          const v = nbs1[j];
+          const uSet = new Set(adjIds.get(u) ?? []);
+          if (uSet.has(v)) continue; // already a triangle
+          for (const w of adjIds.get(v) ?? []) {
+            if (w !== a.id && w !== u && uSet.has(w)) {
+              quadKeys.add([a.id, u, v, w].sort((x, y) => x - y).join('-'));
+            }
+          }
+        }
+      }
+    }
+  }
+  bondSum -= triKeys.size * 115 + quadKeys.size * 110;
 
   const summary = computeSummary(graph);
   const isGas =
@@ -494,6 +534,10 @@ export function validateMlCandidateSmilesHard(smiles: string): { ok: boolean; re
   if (/=\[OH\+\]|\[O-\]\)\(=\[OH\+\]|\[OH\+\]=/.test(s)) {
     return { ok: false, reason: '含羧基伪两性离子质子共振结构（C([O-])=[OH+]）' };
   }
+  // 拦截全杂原子三元环（如三氮杂环丙烷/三氮杂环丙烯 N1=N[N-]1、O1OO1 等高张力幻觉环）
+  if (/(?:^|\.)(?:\[?[NOS][+-]?\]?[=#-]?1)(?:\[?[NOS][+-]?\]?[=#-]?){2}1(?:\.|$)/i.test(s)) {
+    return { ok: false, reason: '含全杂原子高张力三元环（如 N1=N[N-]1 / O1OO1 幻觉结构）' };
+  }
   return { ok: true };
 }
 
@@ -864,9 +908,12 @@ export async function runStage2ReactionVerification(
         if (inorganicGemResult.reacted && inorganicGemResult.products.length > 0) {
           const mainP = inorganicGemResult.products[0];
           const restPs = inorganicGemResult.products.slice(1);
+          const missingThermoData =
+            inorganicGemResult.summaryZh.includes('缺失标准') ||
+            inorganicGemResult.diagnostics.some((d) => d.includes('缺失'));
           const gemCand: Stage2CandidateEval = {
-            smiles: mainP.smiles || mainP.displayFormula,
-            score: 94.0,
+            smiles: mainP.moles > 1 ? `${mainP.moles} ${mainP.smiles || mainP.displayFormula}` : (mainP.smiles || mainP.displayFormula),
+            score: missingThermoData ? 45.0 : 94.0,
             deltaGKjMol: inorganicGemResult.deltaGKj,
             deltaGSource: 'Inorganic-GEM',
             reactionLabel: inorganicGemResult.equationText || '无机热力学平衡',
@@ -879,8 +926,8 @@ export async function runStage2ReactionVerification(
               note: `${p.nameZh} (${p.phase === 'gas' ? 'g' : p.phase === 'aqueous' ? 'aq' : p.phase === 'liquid' ? 'l' : 's'})`,
             })),
             byproductAudit: {
-              verdict: 'confirmed_stable',
-              label: '严格原子守恒 · 热力学平衡解',
+              verdict: missingThermoData ? 'suspicious_byproduct' : 'confirmed_stable',
+              label: missingThermoData ? '热力学数据缺失 · 仅供参考' : '严格原子守恒 · 热力学平衡解',
               rationale: inorganicGemResult.diagnostics.join('；') || inorganicGemResult.summaryZh,
             },
             consensusLevel: 'single_track_verified',
@@ -1244,20 +1291,66 @@ export async function runStage2ReactionVerification(
                     `ReactionT5 候选 #${idx + 1} (${cand.smiles}) ${mildFix.repairSummary}，修正后配平 ΔG ≈ ${candDeltaG} kJ/mol`
                   );
                 } else {
-                  // 即使疑似幻觉也强制拆出“常见小分子 + 残余原子碎片”，帮助用户通过副产物存在性判断 T5 对错
+                  // 检查是否为「有机碳骨架 100% 守恒、仅省略无机试剂还原/盐类副产物」的经典专利反应（如 MnO2/CrO3/SeO2/OsO4/SnCl2 等）：
+                  // 若体系含无机试剂且残余原子差中不含碳原子（C=0），不应误杀为 AI 幻觉，而是标注“已省略无机副产物”放行。
                   const decomp = decomposeResidualByproducts(reactantGraphs, candGraph, effectiveCoeffs, { solvent: conditions.solvent });
                   if (decomp.extracted.length > 0) {
                     candByproducts = decomp.extracted;
                   }
-                  candAtomMismatch = balance.diffText;
-                  candByproductAudit = {
-                    verdict: 'unbalanced_residual',
-                    label: '疑似幻觉 · 残余无法成稳态副产物',
-                    rationale: `要使该产物守恒需额外补齐 ${decomp.extracted.map((x) => `${x.coeff > 1 ? `${x.coeff} ` : ''}${x.formula}`).join(' + ') || balance.diffText}，含无法独立存在的残余碎片，提示 T5 结论存疑`,
-                  };
-                  details.push(
-                    `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 已强拆残余副产物（${decomp.extracted.map((x) => `${x.coeff > 1 ? `${x.coeff} ` : ''}${x.formula}`).join(' + ') || balance.diffText}），含非常规残余碎片，跳过整式 ΔG 以防失真`
+                  const hasInorganicReagent = reactantGraphs.some((rg) => !isOrganicCarbonGraph(rg));
+                  const rCarbonCount = reactantGraphs.reduce(
+                    (acc, rg, gi) => acc + rg.atoms.filter((a) => a.atomic_num === 6).length * (effectiveCoeffs?.[gi] ?? 1),
+                    0
                   );
+                  const pCarbonCount = candGraph.atoms.filter((a) => a.atomic_num === 6).length;
+                  // 仅当残余差值中真实包含被专利省略的金属/无机氧化还原中心原子（如 Mn/Cr/Cu/Ag/Fe/Zn/Mg/Sn/Se/Os/I/B/P 等），
+                  // 而非纯 H2/O 等小分子违禁脱氢（如甲苯+H2SO4 伪脱氢）时，才按“专利省略无机副产物”放行
+                  const INORG_BYPROD_HEAVY_Z = new Set([3, 5, 11, 12, 13, 14, 15, 19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 44, 46, 47, 50, 53, 56, 58, 76, 78, 82]);
+                  const rHeavyInorg = new Map<number, number>();
+                  const pHeavyInorg = new Map<number, number>();
+                  reactantGraphs.forEach((rg, gi) => {
+                    const c = effectiveCoeffs?.[gi] ?? 1;
+                    for (const a of rg.atoms) {
+                      if (INORG_BYPROD_HEAVY_Z.has(a.atomic_num)) {
+                        rHeavyInorg.set(a.atomic_num, (rHeavyInorg.get(a.atomic_num) ?? 0) + c);
+                      }
+                    }
+                  });
+                  for (const a of candGraph.atoms) {
+                    if (INORG_BYPROD_HEAVY_Z.has(a.atomic_num)) {
+                      pHeavyInorg.set(a.atomic_num, (pHeavyInorg.get(a.atomic_num) ?? 0) + 1);
+                    }
+                  }
+                  const hasOmittedInorganicMetalOrRedoxAtom = [...rHeavyInorg.entries()].some(
+                    ([z, cnt]) => cnt > (pHeavyInorg.get(z) ?? 0)
+                  );
+                  const organicSkeletonConserved =
+                    hasInorganicReagent &&
+                    hasOmittedInorganicMetalOrRedoxAtom &&
+                    rCarbonCount > 0 &&
+                    rCarbonCount === pCarbonCount;
+
+                  if (organicSkeletonConserved) {
+                    candAtomMismatch = undefined;
+                    candByproductAudit = {
+                      verdict: 'confirmed_stable',
+                      label: '有机骨架守恒 · 已省略无机副产物',
+                      rationale: `产物有机碳骨架与输入底物完全一致，残余差值（${decomp.extracted.map((x) => `${x.coeff > 1 ? `${x.coeff} ` : ''}${x.formula}`).join(' + ') || balance.diffText}）对应专利方程常规省略的无机氧化还原/盐类副产物`,
+                    };
+                    details.push(
+                      `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 有机碳骨架严格守恒，残余无机组分（${decomp.extracted.map((x) => `${x.coeff > 1 ? `${x.coeff} ` : ''}${x.formula}`).join(' + ') || balance.diffText}）属专利省略的无机副产物，已放行`
+                    );
+                  } else {
+                    candAtomMismatch = balance.diffText;
+                    candByproductAudit = {
+                      verdict: 'unbalanced_residual',
+                      label: '疑似幻觉 · 残余无法成稳态副产物',
+                      rationale: `要使该产物守恒需额外补齐 ${decomp.extracted.map((x) => `${x.coeff > 1 ? `${x.coeff} ` : ''}${x.formula}`).join(' + ') || balance.diffText}，含无法独立存在的残余碎片，提示 T5 结论存疑`,
+                    };
+                    details.push(
+                      `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 已强拆残余副产物（${decomp.extracted.map((x) => `${x.coeff > 1 ? `${x.coeff} ` : ''}${x.formula}`).join(' + ') || balance.diffText}），含非常规残余碎片，跳过整式 ΔG 以防失真`
+                    );
+                  }
                 }
               }
             }
@@ -1742,6 +1835,52 @@ export async function runStage2ReactionVerification(
     }
   }
 
+  // --- 统一未变化反应物 + 催化自由能门控（拦截「一方维持原状 + 另一方幻觉异构」，并自动识别单/多底物催化反应） ---
+  let unchangedNoReactionCount = 0;
+  if (!inorganicGemResult?.reacted && reactantNodes.length >= 2 && aiCandidates.length > 0) {
+    const reactantSmilesAll = await Promise.all(
+      reactantNodes.map((n) =>
+        (opts.graphToSmilesFn ? opts.graphToSmilesFn(n.graph) : graphToSmilesWorker(n.graph)).catch(() => '')
+      )
+    );
+    const filteredCandidates: Stage2CandidateEval[] = [];
+    for (const cand of aiCandidates) {
+      const audit = auditUnchangedReactantsForCandidate({
+        reactantNodes,
+        reactantSmiles: reactantSmilesAll,
+        candidateSmiles: cand.smiles,
+        deltaGKjMol: cand.deltaGKjMol,
+      });
+      if (!audit.accepted) {
+        unchangedNoReactionCount += 1;
+        details.push(`未变化反应物门控拦截 (${cand.smiles})：${audit.reason}`);
+        continue;
+      }
+      if (audit.catalystNodeIds.length > 0) {
+        cand.catalystNodeIds = audit.catalystNodeIds;
+        if (audit.netProductSmiles) {
+          cand.netProductSmiles = audit.netProductSmiles;
+        }
+        details.push(`催化识别通过 (${cand.smiles})：${audit.reason}`);
+      }
+      filteredCandidates.push(cand);
+    }
+    if (filteredCandidates.length !== aiCandidates.length) {
+      aiCandidates.length = 0;
+      aiCandidates.push(...filteredCandidates);
+      const nextTop = aiCandidates.find((c) => !c.atomMismatchWarning);
+      if (nextTop) {
+        aiTopSmiles = nextTop.smiles;
+        aiConfidence = nextTop.score;
+      } else {
+        aiTopSmiles = null;
+        aiConfidence = null;
+        aiVerdict = 'unavailable';
+        consensusSummary = undefined;
+      }
+    }
+  }
+
   // --- Stage 2B: GFN2-xTB 实算一阶段规则产物热力学 ΔG 筛选 ---
   let deltaGKjMol: number | null = null;
   let deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' = 'L1-BDE-Est';
@@ -1852,6 +1991,14 @@ export async function runStage2ReactionVerification(
         `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
       );
     }
+    // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG，避免因跳过气相 xTB 整式相减而只显示定性文案
+    if (deltaGKjMol === null && inorganicGemResult?.reacted && typeof inorganicGemResult.deltaGKj === 'number') {
+      deltaGKjMol = inorganicGemResult.deltaGKj;
+      deltaGSource = 'Inorganic-GEM';
+    } else if (deltaGKjMol === null && typeof opts.stage1DeltaGKjMol === 'number') {
+      deltaGKjMol = opts.stage1DeltaGKjMol;
+      deltaGSource = 'L1-BDE-Est';
+    }
   } else if (inorganicGemResult?.reacted && inorganicGemResult.products.length > 0) {
     deltaGKjMol = inorganicGemResult.deltaGKj;
     deltaGSource = 'Inorganic-GEM';
@@ -1868,8 +2015,8 @@ export async function runStage2ReactionVerification(
       ? '已跳过未配平/固相整式相减（见下方原子守恒说明）'
       : deltaGKjMol < -10
         ? inheritedBarrier !== null && inheritedBarrier !== undefined
-          ? `热力学强放能（ΔG ≈ ${deltaGKjMol} kJ/mol，ΔG‡ ≈ ${inheritedBarrier} kJ/mol${inheritedHalfLife ? `，${inheritedHalfLife}` : ''}，${deltaGSource}）`
-          : `热力学放能（未评估活化能垒，实际速率取决于温度与催化剂）（ΔG ≈ ${deltaGKjMol} kJ/mol，${deltaGSource}）`
+          ? `热力学强放能 · ΔG ≈ ${deltaGKjMol} kJ/mol，ΔG‡ ≈ ${inheritedBarrier} kJ/mol${inheritedHalfLife ? `（${inheritedHalfLife}）` : ''} [${deltaGSource}]`
+          : `热力学放能 · ΔG ≈ ${deltaGKjMol} kJ/mol（${deltaGSource}，未评估活化能垒）`
         : deltaGKjMol <= 15
           ? `近热力学平衡区间（ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol，${deltaGSource}），受当量与平衡移动控制`
           : `热力学不利（ΔG ≈ +${deltaGKjMol} kJ/mol，${deltaGSource}），需外加驱动力或存在更有利副路径`;
@@ -1910,7 +2057,9 @@ export async function runStage2ReactionVerification(
           ? `Fukui-BE + GFN2-xTB 闭环预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}${realPathBarrierKj !== null ? `；ΔG‡ ≈ ${realPathBarrierKj} kJ/mol` : ''}）`
           : aiTopSmiles
             ? `${consensusSummary ? `${consensusSummary} · ` : ''}${t5Ran ? 'ReactionT5' : 'GraphEdit-BE'} + ${deltaGSource} 预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
-            : t5RejectedHallucinations > 0
+            : unchangedNoReactionCount > 0
+              ? '二阶段模型判定不反应（存在维持原状的非催化反应物，或催化变化后总自由能未下降）'
+              : t5RejectedHallucinations > 0
               ? 'ReactionT5v2 已运行，但候选产物均违背原子守恒（已拦截 AI 幻觉），请检查同锅试剂相容性或改用分步反应条件'
               : t5Ran && t5EchoFilteredCount > 0
                 ? 'ReactionT5v2 已运行，判定底物未发生反应（原样回显未反应底物，无有效新产物）'
@@ -1932,7 +2081,7 @@ export async function runStage2ReactionVerification(
         : aiVerdict === 'diverged' && t5RejectedHallucinations > 0
           ? `二阶段校验：ReactionT5v2 候选违背原子守恒已安全拦截；${thermoVerdictText}`
           : aiVerdict === 'verified'
-            ? `二阶段校验通过（ReactionT5 一致 + ${thermoVerdictText}）`
+            ? `二阶段校验通过（${t5Ran ? 'ReactionT5 一致' : inorganicGemResult?.reacted ? '无机 GEM 一致' : '多轨校验一致'} · ${thermoVerdictText}）`
             : usedFukuiBeXtb && realPathBarrierKj !== null
               ? `二阶段 Fukui-BE-xTB 校验：${thermoVerdictText}；实算能垒 ΔG‡ ≈ ${realPathBarrierKj} kJ/mol`
               : `二阶段热力学校验：${thermoVerdictText}`;
@@ -1983,5 +2132,165 @@ export async function runStage2ReactionVerification(
     curvedArrowSuggestions,
     summary,
     details,
+  };
+}
+
+const SPECTATOR_COUNTERION_SMILES = new Set<string>([
+  '[Na+]',
+  '[K+]',
+  '[Li+]',
+  '[Cs+]',
+  '[Rb+]',
+  '[Mg+2]',
+  '[Mg++]',
+  '[Ca+2]',
+  '[Ca++]',
+  '[Ba+2]',
+  '[Ba++]',
+  '[NH4+]',
+]);
+
+function canonicalizeFragmentSmiles(frag: string): string {
+  const trimmed = frag.trim();
+  if (!trimmed) return '';
+  try {
+    return OCL.Molecule.fromSmiles(trimmed).toSmiles();
+  } catch {
+    return trimmed;
+  }
+}
+
+function splitNonSpectatorFragments(smiles: string): string[] {
+  return smiles
+    .split('.')
+    .map((p) => canonicalizeFragmentSmiles(p))
+    .filter((p) => Boolean(p) && !SPECTATOR_COUNTERION_SMILES.has(p));
+}
+
+export interface UnchangedReactantAuditResult {
+  accepted: boolean;
+  unchangedNodeIds: string[];
+  catalystNodeIds: string[];
+  changedNodeIds: string[];
+  netProductSmiles?: string;
+  reason: string;
+}
+
+/**
+ * 检验二阶段候选产物中是否存在“维持原状”的输入反应物：
+ * 1. 若所有反应物均未变化 → 判定不反应；
+ * 2. 若有反应物维持原状且仅 <=1 个反应物变化：
+ *    仅当维持原状者全部属于内置催化剂库且总自由能下降（ΔG < -5 kJ/mol）时按单底物催化放行，否则判定不反应；
+ * 3. 若 >=2 个反应物变化且另有维持原状组分：
+ *    命中催化剂库且热力学放能（ΔG < 0）则自动识别为催化反应并剥离催化剂碎片；若存在非催化旁观者则按不反应拦截。
+ */
+export function auditUnchangedReactantsForCandidate(params: {
+  reactantNodes: CanvasNode[];
+  reactantSmiles: string[];
+  candidateSmiles: string;
+  deltaGKjMol: number | null;
+}): UnchangedReactantAuditResult {
+  const { reactantNodes, reactantSmiles, candidateSmiles, deltaGKjMol } = params;
+  if (reactantNodes.length < 2) {
+    return {
+      accepted: true,
+      unchangedNodeIds: [],
+      catalystNodeIds: [],
+      changedNodeIds: reactantNodes.map((n) => n.id),
+      reason: '单组分输入，跳过多组分未变化拦截',
+    };
+  }
+
+  const candFrags = splitNonSpectatorFragments(candidateSmiles);
+  const candFragCounts = new Map<string, number>();
+  for (const f of candFrags) {
+    candFragCounts.set(f, (candFragCounts.get(f) ?? 0) + 1);
+  }
+
+  const unchangedNodes: Array<{ node: CanvasNode; activeFrags: string[]; catMatch: ReturnType<typeof identifyCatalyst> }> = [];
+  const changedNodeIds: string[] = [];
+
+  for (let i = 0; i < reactantNodes.length; i++) {
+    const node = reactantNodes[i];
+    const rSmiles = reactantSmiles[i] ?? '';
+    const activeFrags = splitNonSpectatorFragments(rSmiles);
+    if (activeFrags.length === 0) {
+      changedNodeIds.push(node.id);
+      continue;
+    }
+    const isUnchanged = activeFrags.every((f) => (candFragCounts.get(f) ?? 0) > 0);
+    if (isUnchanged) {
+      unchangedNodes.push({
+        node,
+        activeFrags,
+        catMatch: identifyCatalyst({ graph: node.graph, title: node.title }),
+      });
+    } else {
+      changedNodeIds.push(node.id);
+    }
+  }
+
+  if (unchangedNodes.length === 0) {
+    return {
+      accepted: true,
+      unchangedNodeIds: [],
+      catalystNodeIds: [],
+      changedNodeIds,
+      reason: '全部反应物均参与化学变化',
+    };
+  }
+
+  if (changedNodeIds.length === 0) {
+    return {
+      accepted: false,
+      unchangedNodeIds: unchangedNodes.map((u) => u.node.id),
+      catalystNodeIds: [],
+      changedNodeIds: [],
+      reason: '全部反应物均维持原状，判定为不反应',
+    };
+  }
+
+  const nonCatalystUnchanged = unchangedNodes.filter((u) => !u.catMatch);
+  if (nonCatalystUnchanged.length > 0) {
+    const names = nonCatalystUnchanged.map((u) => u.node.title).join('、');
+    return {
+      accepted: false,
+      unchangedNodeIds: unchangedNodes.map((u) => u.node.id),
+      catalystNodeIds: [],
+      changedNodeIds,
+      reason: `反应物「${names}」维持原状且不属于催化剂，直接判定模型结论为不反应`,
+    };
+  }
+
+  // 全部维持原状者均命中催化剂库 → 执行热力学自由能检验（催化反应变化后总自由能应下降）
+  const freeEnergyDecreased = deltaGKjMol !== null && deltaGKjMol < -5;
+  if (!freeEnergyDecreased) {
+    const catNames = unchangedNodes.map((u) => u.node.title).join('、');
+    const dgDesc = deltaGKjMol === null ? '缺少有效 ΔG' : `ΔG = ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol 未下降`;
+    return {
+      accepted: false,
+      unchangedNodeIds: unchangedNodes.map((u) => u.node.id),
+      catalystNodeIds: [],
+      changedNodeIds,
+      reason: `虽识别到催化剂「${catNames}」，但反应后产物总自由能未下降（${dgDesc}），判定不反应`,
+    };
+  }
+
+  // 从候选 SMILES 中剥离维持原状的催化剂碎片，得到净产物 SMILES
+  const remainingFrags = [...candFrags];
+  for (const u of unchangedNodes) {
+    for (const f of u.activeFrags) {
+      const idx = remainingFrags.indexOf(f);
+      if (idx >= 0) remainingFrags.splice(idx, 1);
+    }
+  }
+  const catNames = unchangedNodes.map((u) => u.catMatch?.nameZh || u.node.title).join('、');
+  return {
+    accepted: true,
+    unchangedNodeIds: unchangedNodes.map((u) => u.node.id),
+    catalystNodeIds: unchangedNodes.map((u) => u.node.id),
+    changedNodeIds,
+    netProductSmiles: remainingFrags.length > 0 ? remainingFrags.join('.') : undefined,
+    reason: `识别为催化反应（催化剂：${catNames}；总自由能下降 ΔG ≈ ${deltaGKjMol} kJ/mol < 0）`,
   };
 }

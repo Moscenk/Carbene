@@ -237,14 +237,22 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
     const sub = SUBSTITUENT_MAP[zhAr[2]];
     const core = zhAr[3];
     const coreGroup: Record<string, string> = {
-      苯甲酸: 'C(=O)O', 苯磺酸: 'S(=O)(=O)O', 苯酚: 'O', 苯胺: 'N', 苯甲醛: 'C=O', 苯乙酮: 'C(=O)C', 苯甲酰氯: 'C(=O)Cl', 苯甲腈: 'C#N', 苯: '',
+      苯甲酸: 'OC(=O)',
+      苯磺酸: 'OS(=O)(=O)',
+      苯酚: 'O',
+      苯胺: 'N',
+      苯甲醛: 'O=C',
+      苯乙酮: 'CC(=O)',
+      苯甲酰氯: 'ClC(=O)',
+      苯甲腈: 'N#C',
+      苯: '',
     };
     const g = coreGroup[core];
     if (sub !== undefined) {
       if (!g) return { name: q, smiles: `${sub}c1ccccc1` };
       const smi =
         pos === '邻' || pos === '2-'
-          ? `${g}c1ccccc1(${sub})`
+          ? `${g}c1(${sub})ccccc1`
           : pos === '间' || pos === '3-'
             ? `${g}c1cccc(${sub})c1`
             : `${g}c1ccc(${sub})cc1`;

@@ -442,7 +442,7 @@ fn materialize_be_edit_candidate(
         return None;
     }
 
-    if is_spurious_zwitterionic_carboxyl(&out_graph) {
+    if is_spurious_zwitterionic_carboxyl(&out_graph) || has_all_heteroatom_three_ring(&out_graph) {
         return None;
     }
 
@@ -451,6 +451,38 @@ fn materialize_be_edit_candidate(
         return None;
     }
     Some((out_graph, smi))
+}
+
+/// 拦截全杂原子高张力三元环（如 N1=N[N-]1、O1OO1 等典型图编辑幻觉闭环）
+fn has_all_heteroatom_three_ring(g: &ChemGraph) -> bool {
+    let idx_by_id: HashMap<u32, usize> = g.atoms.iter().enumerate().map(|(i, a)| (a.id, i)).collect();
+    let n = g.atoms.len();
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for b in &g.bonds {
+        if let (Some(&u), Some(&v)) = (idx_by_id.get(&b.from), idx_by_id.get(&b.to)) {
+            adj[u].push(v);
+            adj[v].push(u);
+        }
+    }
+    for u in 0..n {
+        if !matches!(g.atoms[u].atomic_num, 7 | 8 | 16) {
+            continue;
+        }
+        for &v in &adj[u] {
+            if v <= u || !matches!(g.atoms[v].atomic_num, 7 | 8 | 16) {
+                continue;
+            }
+            for &w in &adj[v] {
+                if w <= v || !matches!(g.atoms[w].atomic_num, 7 | 8 | 16) {
+                    continue;
+                }
+                if adj[u].contains(&w) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 fn is_spurious_zwitterionic_carboxyl(g: &ChemGraph) -> bool {
@@ -963,7 +995,7 @@ pub async fn download_graphedit_model_impl(
             "-NoProfile",
             "-Command",
             &format!(
-                "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
                 archive_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
                 model_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
             ),

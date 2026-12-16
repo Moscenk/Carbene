@@ -138,7 +138,23 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
     const edge = doc.edges[eIdx];
     if (edge.reactants.length === 0) continue;
 
-    let limIdx = edge.reactants.findIndex((r) => upstreamMmol.has(r.node_id));
+    // 汇聚型多步 DAG：在所有已存在上游产出的反应物中比较 (upstreamMmol / coeff) 取最小值作为实际限量试剂，
+    // 避免盲选首个上游反应物而覆写另一条支路的真实摩尔数
+    const upstreamIndices = edge.reactants
+      .map((r, idx) => ({ idx, r }))
+      .filter(({ r }) => upstreamMmol.has(r.node_id));
+    let limIdx = -1;
+    if (upstreamIndices.length > 0) {
+      let bestExtent = Infinity;
+      for (const { idx, r } of upstreamIndices) {
+        const uMmol = upstreamMmol.get(r.node_id)!;
+        const ext = uMmol / Math.max(1e-6, r.coeff || 1);
+        if (ext < bestExtent) {
+          bestExtent = ext;
+          limIdx = idx;
+        }
+      }
+    }
     if (limIdx < 0) limIdx = edge.reactants.findIndex((r) => r.is_limiting);
     if (limIdx < 0) limIdx = 0;
 
@@ -172,6 +188,13 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
         return;
       }
       const mw = mwMap.get(r.node_id) ?? 100;
+      if (upstreamMmol.has(r.node_id)) {
+        const uMmol = upstreamMmol.get(r.node_id)!;
+        r.moles_mmol = round4(uMmol);
+        r.mass_g = round4((uMmol / 1000) * mw);
+        r.equiv = limMmol > 1e-9 ? round4(uMmol / limMmol) : 1.0;
+        return;
+      }
       const stoichRatio = Math.max(1e-6, r.coeff || 1) / limCoeff;
       const eq = Math.max(0.001, r.equiv > 0 ? r.equiv : stoichRatio);
       const mmol = limMmol * eq;
@@ -819,16 +842,36 @@ export function parseV2000MolfileLocal(content: string, id: string): [string, Ch
     });
   }
 
+  const aromaticBondIndices: number[] = [];
   for (let j = 0; j < nBonds; j++) {
     const line = lines[countsIdx + 1 + nAtoms + j] || '';
     const from = parseInt(line.slice(0, 3).trim(), 10) || 0;
     const to = parseInt(line.slice(3, 6).trim(), 10) || 0;
     const rawOrder = parseInt(line.slice(6, 9).trim(), 10) || 1;
-    const order = rawOrder === 4 ? 2 : Math.max(1, Math.min(3, rawOrder));
+    const order = rawOrder === 4 ? 1 : Math.max(1, Math.min(3, rawOrder));
     const stereoCode = parseInt(line.slice(9, 12).trim(), 10) || 0;
     const stereo: BondStereo = stereoCode === 1 ? 'Wedge' : stereoCode === 6 ? 'Dash' : 'None';
     if (from > 0 && to > 0) {
+      if (rawOrder === 4) {
+        aromaticBondIndices.push(raw.bonds.length);
+        const aFrom = raw.atoms.find((a) => a.id === from);
+        const aTo = raw.atoms.find((a) => a.id === to);
+        if (aFrom) aFrom.is_aromatic = true;
+        if (aTo) aTo.is_aromatic = true;
+      }
       raw.bonds.push({ id: j + 1, from, to, order, stereo });
+    }
+  }
+  // Kekulé 化处理：对 V2000 芳香键（rawOrder === 4）按贪心交替匹配分配双键，避免苯环 6 条键全为双键导致五价碳崩溃
+  if (aromaticBondIndices.length > 0) {
+    const usedInDouble = new Set<number>();
+    for (const bi of aromaticBondIndices) {
+      const b = raw.bonds[bi];
+      if (!usedInDouble.has(b.from) && !usedInDouble.has(b.to)) {
+        b.order = 2;
+        usedInDouble.add(b.from);
+        usedInDouble.add(b.to);
+      }
     }
   }
 

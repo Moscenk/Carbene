@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
+import { buildMechanismPlan } from '../kernel/mechanismStageBuilder';
 import { openChemFile, isReactionModelReady } from '../kernel/kernelBridge';
 import { isDatabaseRegistryId } from '../services/structureNamingService';
 import { computeSummary } from '../kernel/localKernel';
@@ -1038,6 +1039,29 @@ export const InfiniteCanvas: React.FC = () => {
                       />
                     );
                   })}
+                {/* 催化剂连线：从反应箭头中点向上虚线锚定至居中悬浮的催化剂卡片底部 */}
+                {(edge.catalysts ?? []).map((cat) => {
+                  const cn = nodeMap.get(cat.node_id);
+                  if (!cn) return null;
+                  const mx = (rxMax + pxMin) / 2;
+                  const my = (ryMid + pyMid) / 2;
+                  const cx = cn.x + CARD_W / 2;
+                  const cy = cn.y + CARD_H;
+                  return (
+                    <g key={`cat-link-${edge.id}-${cn.id}`}>
+                      <line
+                        x1={mx}
+                        y1={my - 28}
+                        x2={cx}
+                        y2={cy + 2}
+                        stroke="#f59e0b"
+                        strokeDasharray="4 4"
+                        strokeWidth={1.8}
+                      />
+                      <circle cx={mx} cy={my - 28} r={3} fill="#f59e0b" />
+                    </g>
+                  );
+                })}
                 {sortedP.length > 1 &&
                   sortedP.slice(0, -1).map((pn, idx) => {
                     const next = sortedP[idx + 1];
@@ -1382,7 +1406,14 @@ export const InfiniteCanvas: React.FC = () => {
                     </span>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
-                    {editingRatioNodeId === node.id ? (
+                    {doc.edges.some((e) => (e.catalysts ?? []).some((c) => c.node_id === node.id)) ? (
+                      <span
+                        title="催化反应催化剂（不参与化学计量消耗，单独显示在反应箭头正上方）"
+                        className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border bg-amber-500/20 border-amber-500/50 text-amber-200"
+                      >
+                        催化剂
+                      </span>
+                    ) : editingRatioNodeId === node.id ? (
                       <input
                         type="number"
                         min="0.01"
@@ -1880,7 +1911,7 @@ export const InfiniteCanvas: React.FC = () => {
         </div>
       )}
 
-      {lastSandboxReport && sandboxReportOpen && (
+      {lastSandboxReport && sandboxReportOpen && !openEdge && (
         <div
           data-layer="overlay"
           onPointerDown={(e) => e.stopPropagation()}
@@ -2373,7 +2404,7 @@ export const InfiniteCanvas: React.FC = () => {
                                               : 'text-sky-300'
                                         }
                                       >
-                                          {bi === 0 ? '+ ' : ' + '}
+                                          {bi === 0 ? ' + ' : ' + '}
                                           {b.coeff > 1 ? `${b.coeff} ` : ''}
                                           {formatDisplayFormulaSubscript(b.formula)}
                                         </span>
@@ -2397,7 +2428,7 @@ export const InfiniteCanvas: React.FC = () => {
                                   </span>
                                 )}
                                 {cand.isRuleMatch && (
-                                  <span className="ml-1.5 text-emerald-400">[与规则一致]</span>
+                                  <span className="ml-1.5 text-emerald-400"> [与规则一致]</span>
                                 )}
                               </div>
                               <div className="text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -2436,7 +2467,7 @@ export const InfiniteCanvas: React.FC = () => {
                               type="button"
                               onClick={() =>
                                 void materializePredictedProduct(
-                                  cand.smiles,
+                                  cand.netProductSmiles ?? cand.smiles,
                                   cand.atomMismatchWarning
                                     ? '原子不守恒参考碎片'
                                     : cand.tracks && cand.tracks.length > 0
@@ -2446,6 +2477,7 @@ export const InfiniteCanvas: React.FC = () => {
                                   cand.atomMismatchWarning,
                                   {
                                     reactantIds: lastSandboxReport.stage1ReactantIds,
+                                    catalystNodeIds: cand.catalystNodeIds,
                                     byproducts: cand.byproducts,
                                     stepLabel: lastSandboxReport.title,
                                   }
@@ -2857,15 +2889,28 @@ export const InfiniteCanvas: React.FC = () => {
           onWheel={(e) => e.stopPropagation()}
           className="absolute top-3 left-3 z-30 w-[400px] max-w-[calc(100%-24px)] max-h-[calc(100%-24px)] rounded-xl bg-slate-900/98 border border-amber-500/50 shadow-2xl flex flex-col overflow-hidden text-xs backdrop-blur-md"
         >
-          {/* Header */}
+          {/* Header：合二为一的「反应详情与机理」统一面板 */}
           <div className="px-3 py-2 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0 flex items-center gap-1.5">
               <FlaskConical className="w-4 h-4 text-amber-400 shrink-0" />
               <span className="font-semibold text-slate-100 truncate">
-                反应机理查表 · {openEdgeReactant.title}
+                {openEdge.step_label || `反应详情与机理 · ${openEdgeReactant.title}`}
               </span>
             </div>
             <div className="flex items-center gap-1 shrink-0">
+              {lastSandboxReport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenEdgeId(null);
+                    setSandboxReportOpen(true);
+                  }}
+                  className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border cb-btn-secondary"
+                  title="切换回完整多轨推演报告"
+                >
+                  推演报告
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowAllKb((v) => !v)}
@@ -2876,7 +2921,7 @@ export const InfiniteCanvas: React.FC = () => {
                 }`}
               >
                 <BookOpen className="w-3 h-3" />
-                {showAllKb ? '返回当前匹配' : `全部知识库 (${allKbEntries.length})`}
+                {showAllKb ? '返回当前匹配' : `知识库 (${allKbEntries.length})`}
               </button>
               <button
                 type="button"
@@ -2889,8 +2934,56 @@ export const InfiniteCanvas: React.FC = () => {
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
-            {/* 教材级可视化分步机理图谱（优先展示当前底物实时动态机理）+ 3D 动画 + ΔG 实算 */}
-            {(openEdgeDynamicMech || openEdgeVisualMech) && (
+            {/* 统一量化热力学卡片：优先展示已计算的 ΔG / ΔG‡（绝不退化为纯定性描述） */}
+            {(() => {
+              const s2 = lastSandboxReport?.stage2Report;
+              const edgeDg =
+                openEdgeThermo && openEdgeThermo.deltaGKjMol !== null
+                  ? { val: openEdgeThermo.deltaGKjMol, src: openEdgeThermo.source, note: openEdgeThermo.summary }
+                  : s2 && typeof s2.deltaGKjMol === 'number'
+                    ? { val: s2.deltaGKjMol, src: s2.deltaGSource ?? 'Stage2', note: s2.summary }
+                    : null;
+              const edgeBarrier = s2?.deltaGDaggerKjMol ?? null;
+              if (!edgeDg && !lastSandboxReport?.kineticsSummary) return null;
+              return (
+                <div className="p-2.5 rounded-lg bg-slate-950/90 border border-sky-500/35 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-sky-200">
+                      热力学与动力学定量结果
+                    </span>
+                    <div className="flex items-center gap-1.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                      {edgeDg && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded border ${
+                            edgeDg.val < -10
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                              : edgeDg.val <= 15
+                                ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                                : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                          }`}
+                        >
+                          ΔG ≈ {edgeDg.val > 0 ? '+' : ''}
+                          {edgeDg.val.toFixed(1)} kJ/mol ({edgeDg.src})
+                        </span>
+                      )}
+                      {edgeBarrier !== null && (
+                        <span className="px-1.5 py-0.5 rounded border bg-indigo-500/15 border-indigo-500/40 text-indigo-200">
+                          ΔG‡ ≈ {edgeBarrier} kJ/mol
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {edgeDg?.note && (
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
+                      {edgeDg.note}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* 教材级可视化分步机理图谱（优先展示当前底物实时动态机理；若无图谱则自动渲染分步机理阶段） */}
+            {openEdgeDynamicMech || openEdgeVisualMech ? (
               <div className="p-2.5 rounded-lg bg-slate-950/90 border border-emerald-500/40 space-y-2">
                 <MechanismVisualViewer
                   compact
@@ -2916,7 +3009,7 @@ export const InfiniteCanvas: React.FC = () => {
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
                       title="调用桌面 GFN2-xTB（或浏览器 BDE+熵变估算）实算反应 ΔG"
                     >
-                      {openEdgeThermo?.loading ? '计算 ΔG…' : '计算 ΔG'}
+                      {openEdgeThermo?.loading ? '计算 ΔG…' : '重算 ΔG'}
                     </button>
                     <button
                       type="button"
@@ -2929,6 +3022,50 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                 </div>
               </div>
+            ) : (
+              (() => {
+                const autoPlan = buildMechanismPlan({
+                  title: openEdge.step_label || openEdge.reagents_text || openEdgeReactant.title,
+                  reactantNames: openEdge.reactants.map((r) => nodeMap.get(r.node_id)?.title ?? r.node_id),
+                  productNames: openEdge.products.map((p) => nodeMap.get(p.node_id)?.title ?? p.node_id),
+                });
+                return (
+                  <div className="p-2.5 rounded-lg bg-slate-950/90 border border-indigo-500/35 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-indigo-200">
+                        {autoPlan.mechanismName}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={openEdgeThermo?.loading}
+                          onClick={() => void computeEdgeThermodynamics(openEdge.id, openEdgeCond.tempK)}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          {openEdgeThermo?.loading ? '计算中…' : '计算 ΔG'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void playEdge3DTrajectory(openEdge.id)}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                        >
+                          <Play className="w-2.5 h-2.5" />
+                          3D 动画
+                        </button>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      {autoPlan.stages.map((st, sIdx) => (
+                        <div key={sIdx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 leading-snug">
+                          <span className="font-semibold text-slate-100">{st.label}</span>
+                          <span className="ml-1.5 font-mono text-slate-400">ξ≈{st.xi.toFixed(2)}</span>
+                          <div className="text-slate-400">{st.description}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()
             )}
 
             {/* 本步参与反应物标签（移除下拉菜单：直接拖卡片或端口到此箭头即可添加共反应物） */}

@@ -54,12 +54,25 @@ const COMMON_REAGENTS: Record<string, { smiles: string; tags: string[] }> = {
   etoh: { smiles: 'CCO', tags: ['protic'] },
   et3n: { smiles: 'CCN(CC)CC', tags: ['weak_base'] },
   tea: { smiles: 'CCN(CC)CC', tags: ['weak_base'] },
-  dmf: { smiles: 'CN(C)C=O', tags: ['solvent'] },
+  dmf: { smiles: 'CN(C)C=O', tags: ['solvent', 'dmf'] },
+  'n,n-二甲基甲酰胺': { smiles: 'CN(C)C=O', tags: ['solvent', 'dmf'] },
   thf: { smiles: 'C1CCOC1', tags: ['solvent', 'ether_solvent'] },
   四氢呋喃: { smiles: 'C1CCOC1', tags: ['solvent', 'ether_solvent'] },
   乙醚: { smiles: 'CCOCC', tags: ['solvent', 'ether_solvent'] },
   et2o: { smiles: 'CCOCC', tags: ['solvent', 'ether_solvent'] },
-  dcm: { smiles: 'ClCCl', tags: ['solvent'] },
+  dcm: { smiles: 'ClCCl', tags: ['solvent', 'dcm'] },
+  二氯甲烷: { smiles: 'ClCCl', tags: ['solvent', 'dcm'] },
+  chcl3: { smiles: 'ClC(Cl)Cl', tags: ['solvent', 'chloroform'] },
+  氯仿: { smiles: 'ClC(Cl)Cl', tags: ['solvent', 'chloroform'] },
+  三氯甲烷: { smiles: 'ClC(Cl)Cl', tags: ['solvent', 'chloroform'] },
+  acetone: { smiles: 'CC(=O)C', tags: ['solvent', 'acetone'] },
+  丙酮: { smiles: 'CC(=O)C', tags: ['solvent', 'acetone'] },
+  h2o2: { smiles: 'OO', tags: ['oxidant', 'peroxide'] },
+  过氧化氢: { smiles: 'OO', tags: ['oxidant', 'peroxide'] },
+  双氧水: { smiles: 'OO', tags: ['oxidant', 'peroxide'] },
+  nan3: { smiles: '[Na+].[N-]=[N+]=[N-]', tags: ['azide'] },
+  叠氮化钠: { smiles: '[Na+].[N-]=[N+]=[N-]', tags: ['azide'] },
+  kn3: { smiles: '[K+].[N-]=[N+]=[N-]', tags: ['azide'] },
   br2: { smiles: 'BrBr', tags: ['halogen'] },
   cl2: { smiles: 'ClCl', tags: ['halogen'] },
 };
@@ -203,6 +216,72 @@ export function checkReagentCompatibility(rawReagents: string): ReagentConflict[
       detail:
         '浓硝酸与 THF 等醚类溶剂混合存在剧烈氧化开环、过氧化及失控放热爆炸风险。',
       suggestion: '实际操作请切换为二氯甲烷、冰醋酸或无溶剂等耐氧化体系。',
+    });
+  }
+
+  if (tags.has('strong_hydride') && tags.has('dmf')) {
+    issues.push({
+      severity: 'error',
+      nfpaInstability: 3,
+      ghsSignal: 'Danger',
+      ghsCodes: ['H242', 'H260'],
+      hazardClassLabel: 'NFPA 反应性 3 · GHS 危险 (H242/H260 热失控)',
+      title: '高危溶剂热失控提示：NaH / 强氢负离子与 DMF 共存',
+      detail: 'NaH 与 DMF 在升温（> 50 °C）或局部过热时易发生不可控的放热分解反应，释放大量气体并存在冲料/爆炸风险。',
+      suggestion: '实际操作请保持低温（0–20 °C）缓加，或改用无水 THF / 2-MeTHF 替代 DMF。',
+    });
+  }
+
+  if (tags.has('acetone') && tags.has('peroxide') && tags.has('strong_acid')) {
+    issues.push({
+      severity: 'error',
+      nfpaInstability: 4,
+      nfpaSpecial: 'OX',
+      ghsSignal: 'Danger',
+      ghsCodes: ['H200', 'H240'],
+      hazardClassLabel: 'NFPA 反应性 4 · OX · GHS 危险 (H200 极高危起爆物)',
+      title: '极高危爆炸提示：丙酮 + 过氧化氢 + 强酸',
+      detail: '丙酮在酸催化下与过氧化氢反应生成极不稳定的三过氧化三丙酮（TATP）等有机过氧化物，对摩擦、撞击和静电高度敏感。',
+      suggestion: '严禁在实验室将丙酮、双氧水与强酸混合。',
+    });
+  }
+
+  if (tags.has('chloroform') && tags.has('acetone') && tags.has('strong_base')) {
+    issues.push({
+      severity: 'error',
+      nfpaInstability: 3,
+      ghsSignal: 'Danger',
+      ghsCodes: ['H242', 'H302'],
+      hazardClassLabel: 'NFPA 反应性 3 · GHS 危险 (H242 剧烈放热)',
+      title: '高危放热提示：氯仿 + 丙酮 + 强碱',
+      detail: '强碱催化氯仿与丙酮发生剧烈放热缩合生成三氯叔丁醇，易导致溶剂爆沸冲料。',
+      suggestion: '避免将含氯仿废液与丙酮及强碱同瓶混合。',
+    });
+  }
+
+  if (tags.has('azide') && tags.has('strong_acid')) {
+    issues.push({
+      severity: 'error',
+      nfpaInstability: 4,
+      ghsSignal: 'Danger',
+      ghsCodes: ['H200', 'H330'],
+      hazardClassLabel: 'NFPA 反应性 4 · GHS 危险 (H200/H330 剧毒易爆气体)',
+      title: '极高危毒爆提示：叠氮化物盐（NaN₃）与强酸混合',
+      detail: '叠氮盐遇强酸迅速释放易挥发、剧毒且对震动极度敏感的叠氮酸（HN₃，沸点 37 °C），极易引发爆炸与致命吸入中毒。',
+      suggestion: '严禁直接酸化叠氮盐体系；需保持中性或弱碱性并在通风橱防爆盾后操作。',
+    });
+  }
+
+  if (tags.has('azide') && tags.has('dcm')) {
+    issues.push({
+      severity: 'error',
+      nfpaInstability: 4,
+      ghsSignal: 'Danger',
+      ghsCodes: ['H200', 'H240'],
+      hazardClassLabel: 'NFPA 反应性 4 · GHS 危险 (H200 爆炸性副产物)',
+      title: '极高危溶剂红线：叠氮化钠（NaN₃）与二氯甲烷（DCM）',
+      detail: '叠氮负离子与二氯甲烷发生亲核取代会原位生成极易爆的二叠氮甲烷（CH₂(N₃)₂），浓缩或摩擦时极易剧烈爆炸。',
+      suggestion: '叠氮化反应请严格改用 DMF、DMSO 或乙腈，严禁使用 DCM / CHCl₃。',
     });
   }
 

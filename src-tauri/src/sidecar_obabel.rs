@@ -65,6 +65,13 @@ pub async fn convert_with_obabel(
     to_ext: &str,
     custom_path: Option<&str>,
 ) -> Result<String, String> {
+    let is_safe_fmt = |s: &str| -> bool {
+        !s.is_empty() && s.len() <= 12 && s.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    if !is_safe_fmt(from_ext) || !is_safe_fmt(to_ext) {
+        return Err(format!("非法化学格式标识符：from={from_ext}, to={to_ext}"));
+    }
+
     let bin = resolve_obabel_binary(app, custom_path)
         .ok_or_else(|| "未检测到 obabel CLI，无法转换该专有科研格式".to_string())?;
 

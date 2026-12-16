@@ -4,6 +4,7 @@ export const CANVAS_CARD_W = 280;
 export const CANVAS_CARD_H = 244;
 
 const COL_GAP = 190; // 给反应箭头、条件胶囊留足水平空间
+const CATALYST_COL_GAP = CANVAS_CARD_W + 96; // 含催化剂卡片的反应边放宽列距，让催化剂居中悬浮于箭头正上方
 const ROW_GAP = 64;  // 给同一列多反应物/多产物之间的 "+" 号留足垂直空间
 const LANE_GAP = 92; // 独立连通分量（例如对比路线 A/B）之间的垂直间距
 const ORIGIN_X = 64;
@@ -41,6 +42,7 @@ export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResu
   for (const edge of doc.edges) {
     const rIds = edge.reactants.map((r) => r.node_id).filter((id) => nodeIndex.has(id));
     const pIds = edge.products.map((p) => p.node_id).filter((id) => nodeIndex.has(id));
+    const cIds = (edge.catalysts ?? []).map((c) => c.node_id).filter((id) => nodeIndex.has(id));
 
     // 同一步共反应物/共产物归属同一连通分量
     for (let i = 1; i < rIds.length; i++) {
@@ -58,6 +60,14 @@ export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResu
         inAdj.get(p)!.add(r);
         undirAdj.get(r)!.add(p);
         undirAdj.get(p)!.add(r);
+      }
+    }
+    const anchor = rIds[0] ?? pIds[0];
+    if (anchor) {
+      for (const c of cIds) {
+        if (c === anchor) continue;
+        undirAdj.get(anchor)!.add(c);
+        undirAdj.get(c)!.add(anchor);
       }
     }
   }
@@ -95,18 +105,35 @@ export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResu
     const compEdges = doc.edges.filter(
       (e) =>
         e.reactants.some((r) => compSet.has(r.node_id)) ||
-        e.products.some((p) => compSet.has(p.node_id))
+        e.products.some((p) => compSet.has(p.node_id)) ||
+        (e.catalysts ?? []).some((c) => compSet.has(c.node_id))
     );
+
+    // 仅作为催化剂挂在反应箭头上的节点不占用左/右反应物产物列，而是单独居中排布在箭头正上方
+    const rpNodeSet = new Set<string>();
+    const pureCatalystSet = new Set<string>();
+    for (const edge of compEdges) {
+      for (const r of edge.reactants) rpNodeSet.add(r.node_id);
+      for (const p of edge.products) rpNodeSet.add(p.node_id);
+    }
+    for (const edge of compEdges) {
+      for (const c of edge.catalysts ?? []) {
+        if (compSet.has(c.node_id) && !rpNodeSet.has(c.node_id)) {
+          pureCatalystSet.add(c.node_id);
+        }
+      }
+    }
+    const layoutComp = comp.filter((id) => !pureCatalystSet.has(id));
 
     // 2. 最长路径分层（同时把同一步的共反应物推齐到同一列：若 A 是上游产物在第 k 列，共反应物 B 原本在第 0 列，则把 B 拉到第 k 列）
     const layer = new Map<string, number>();
-    for (const id of comp) layer.set(id, 0);
+    for (const id of layoutComp) layer.set(id, 0);
 
-    for (let iter = 0; iter < comp.length + 2; iter++) {
+    for (let iter = 0; iter < layoutComp.length + 2; iter++) {
       let changed = false;
       for (const edge of compEdges) {
-        const rIds = edge.reactants.map((r) => r.node_id).filter((id) => compSet.has(id));
-        const pIds = edge.products.map((p) => p.node_id).filter((id) => compSet.has(id));
+        const rIds = edge.reactants.map((r) => r.node_id).filter((id) => layer.has(id));
+        const pIds = edge.products.map((p) => p.node_id).filter((id) => layer.has(id));
         if (rIds.length === 0 || pIds.length === 0) continue;
 
         const maxRLayer = Math.max(...rIds.map((id) => layer.get(id) ?? 0));
@@ -128,9 +155,9 @@ export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResu
       if (!changed) break;
     }
 
-    const maxCol = Math.max(...Array.from(layer.values()));
+    const maxCol = layoutComp.length > 0 ? Math.max(...Array.from(layer.values())) : 0;
     const columns: string[][] = Array.from({ length: maxCol + 1 }, () => []);
-    for (const id of comp) {
+    for (const id of layoutComp) {
       columns[layer.get(id) ?? 0].push(id);
     }
 
@@ -177,22 +204,66 @@ export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResu
       columns[c].forEach((id, idx) => rowOrder.set(id, idx));
     }
 
-    // 4. 计算垂直居中高度与最终坐标
+    // 4. 计算垂直居中高度与最终坐标（含催化剂的跨列自动放宽间距）
     const maxRows = Math.max(...columns.map((col) => col.length), 1);
     const compHeight = maxRows * CANVAS_CARD_H + (maxRows - 1) * ROW_GAP;
+
+    const colX: number[] = [ORIGIN_X];
+    for (let c = 1; c <= maxCol; c++) {
+      const hasCatalystGap = compEdges.some((edge) => {
+        if (!edge.catalysts || edge.catalysts.length === 0) return false;
+        const rIds = edge.reactants.map((r) => r.node_id).filter((id) => layer.has(id));
+        if (rIds.length === 0) return false;
+        const maxRLayer = Math.max(...rIds.map((id) => layer.get(id) ?? 0));
+        return maxRLayer === c - 1;
+      });
+      colX.push(colX[c - 1] + CANVAS_CARD_W + (hasCatalystGap ? CATALYST_COL_GAP : COL_GAP));
+    }
 
     for (let c = 0; c <= maxCol; c++) {
       const col = columns[c];
       const colHeight = col.length * CANVAS_CARD_H + Math.max(0, col.length - 1) * ROW_GAP;
       const startY = cursorY + (compHeight - colHeight) / 2;
-      const x = ORIGIN_X + c * (CANVAS_CARD_W + COL_GAP);
+      const x = colX[c] ?? ORIGIN_X + c * (CANVAS_CARD_W + COL_GAP);
       col.forEach((id, rIdx) => {
         const y = Math.round(startY + rIdx * (CANVAS_CARD_H + ROW_GAP));
         positions[id] = { x: Math.round(x), y };
       });
     }
 
-    cursorY += compHeight + LANE_GAP;
+    // 4.5 将每条催化边的催化剂卡片单独居中放置于反应箭头正上方
+    for (const edge of compEdges) {
+      const catIds = (edge.catalysts ?? [])
+        .map((c) => c.node_id)
+        .filter((id) => pureCatalystSet.has(id));
+      if (catIds.length === 0) continue;
+      const rPos = edge.reactants.map((r) => positions[r.node_id]).filter(Boolean);
+      const pPos = edge.products.map((p) => positions[p.node_id]).filter(Boolean);
+      if (rPos.length === 0 || pPos.length === 0) continue;
+      const rxMax = Math.max(...rPos.map((p) => p.x + CANVAS_CARD_W));
+      const pxMin = Math.min(...pPos.map((p) => p.x));
+      const ryMid = rPos.reduce((s, p) => s + p.y + CANVAS_CARD_H / 2, 0) / rPos.length;
+      const pyMid = pPos.reduce((s, p) => s + p.y + CANVAS_CARD_H / 2, 0) / pPos.length;
+      const arrowMidY = (ryMid + pyMid) / 2;
+      const catX = Math.round((rxMax + pxMin) / 2 - CANVAS_CARD_W / 2);
+      catIds.forEach((catId, idx) => {
+        const catY = Math.round(arrowMidY - CANVAS_CARD_H - 48 - idx * (CANVAS_CARD_H + 24));
+        positions[catId] = { x: catX, y: catY };
+      });
+    }
+
+    // 若上方悬挂的催化剂卡片顶出了 cursorY，整体向下平移当前连通分量，保持顶部边距整洁
+    const compMinY = Math.min(...comp.map((id) => positions[id]?.y ?? cursorY));
+    if (compMinY < cursorY) {
+      const shiftY = Math.round(cursorY - compMinY);
+      for (const id of comp) {
+        if (positions[id]) {
+          positions[id] = { x: positions[id].x, y: positions[id].y + shiftY };
+        }
+      }
+    }
+    const compMaxY = Math.max(...comp.map((id) => (positions[id]?.y ?? cursorY) + CANVAS_CARD_H));
+    cursorY = Math.max(cursorY + compHeight, compMaxY) + LANE_GAP;
   }
 
   // 5. 孤立节点排在下方整齐网格（每行 3 列）

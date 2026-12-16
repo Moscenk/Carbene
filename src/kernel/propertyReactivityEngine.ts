@@ -17,6 +17,7 @@ import {
   buildSn2Products,
   buildAlkeneAdditionProducts,
   buildCarbonylReductionProducts,
+  buildSelectiveAlcoholOxidationProducts,
   buildCarbonylAdditionProducts,
   buildDielsAlderProducts,
   buildMichaelAdditionProducts,
@@ -98,6 +99,7 @@ export interface SpeciesReactivityProfileLocal {
   isAcylHalide: boolean;
   isAnhydride: boolean;
   isAcylNucleophile: boolean;
+  hasAlcoholOh: boolean;
   acylNucleophileStrength: 'strong' | 'alcohol' | 'phenol_aniline' | null;
   isAcylationCatalyst: boolean;
   hasSn2AlkylHalide: boolean;
@@ -284,6 +286,27 @@ const SMALL_BYPRODUCT_BASIS: SmallByproductSpec[] = [
   { formula: 'B(OH)3', smiles: 'OB(O)O', atoms: { 5: 1, 8: 3, 1: 3 }, bondSumKj: 2890, isGas: false },
   { formula: 'Al(OH)3', smiles: 'O[Al](O)O', atoms: { 13: 1, 8: 3, 1: 3 }, bondSumKj: 2940, isGas: false },
   { formula: 'O2', smiles: 'O=O', atoms: { 8: 2 }, bondSumKj: 498, isGas: true },
+  // 常见无机氧化还原金属氧化物/盐类副产物（专利/ReactionT5v2 常省略的固态无机副产物）
+  { formula: 'MnO', smiles: 'O=[Mn]', atoms: { 25: 1, 8: 1 }, bondSumKj: 402, isGas: false },
+  { formula: 'Mn(OH)2', smiles: 'O[Mn]O', atoms: { 25: 1, 8: 2, 1: 2 }, bondSumKj: 1420, isGas: false },
+  { formula: 'MnCl2', smiles: 'Cl[Mn]Cl', atoms: { 25: 1, 17: 2 }, bondSumKj: 690, isGas: false },
+  { formula: 'Cr2O3', smiles: 'O=[Cr]O[Cr]=O', atoms: { 24: 2, 8: 3 }, bondSumKj: 1960, isGas: false },
+  { formula: 'Cu2O', smiles: '[Cu]O[Cu]', atoms: { 29: 2, 8: 1 }, bondSumKj: 540, isGas: false },
+  { formula: 'CuO', smiles: 'O=[Cu]', atoms: { 29: 1, 8: 1 }, bondSumKj: 343, isGas: false },
+  { formula: 'ZnO', smiles: 'O=[Zn]', atoms: { 30: 1, 8: 1 }, bondSumKj: 284, isGas: false },
+  { formula: 'ZnCl2', smiles: 'Cl[Zn]Cl', atoms: { 30: 1, 17: 2 }, bondSumKj: 640, isGas: false },
+  { formula: 'ZnBr2', smiles: 'Br[Zn]Br', atoms: { 30: 1, 35: 2 }, bondSumKj: 550, isGas: false },
+  { formula: 'MgO', smiles: 'O=[Mg]', atoms: { 12: 1, 8: 1 }, bondSumKj: 363, isGas: false },
+  { formula: 'MgCl2', smiles: 'Cl[Mg]Cl', atoms: { 12: 1, 17: 2 }, bondSumKj: 760, isGas: false },
+  { formula: 'MgBr2', smiles: 'Br[Mg]Br', atoms: { 12: 1, 35: 2 }, bondSumKj: 650, isGas: false },
+  { formula: 'Na2SO4', smiles: '[Na+].[Na+].[O-]S(=O)(=O)[O-]', atoms: { 11: 2, 16: 1, 8: 4 }, bondSumKj: 2450, isGas: false },
+  { formula: 'NaHSO4', smiles: '[Na+].OS(=O)(=O)[O-]', atoms: { 11: 1, 1: 1, 16: 1, 8: 4 }, bondSumKj: 2480, isGas: false },
+  { formula: 'Na2CO3', smiles: '[Na+].[Na+].[O-]C(=O)[O-]', atoms: { 11: 2, 6: 1, 8: 3 }, bondSumKj: 2080, isGas: false },
+  { formula: 'NaHCO3', smiles: '[Na+].OC(=O)[O-]', atoms: { 11: 1, 1: 1, 6: 1, 8: 3 }, bondSumKj: 2100, isGas: false },
+  { formula: 'K2CO3', smiles: '[K+].[K+].[O-]C(=O)[O-]', atoms: { 19: 2, 6: 1, 8: 3 }, bondSumKj: 2080, isGas: false },
+  { formula: 'NaNO2', smiles: '[Na+].[O-]N=O', atoms: { 11: 1, 7: 1, 8: 2 }, bondSumKj: 1050, isGas: false },
+  { formula: 'I2', smiles: 'II', atoms: { 53: 2 }, bondSumKj: 151, isGas: false },
+  { formula: 'Br2', smiles: 'BrBr', atoms: { 35: 2 }, bondSumKj: 193, isGas: false },
 ];
 
 /** 常见水相难溶盐沉淀规则（通用阳离子 × 阴离子 Ksp 表） */
@@ -822,6 +845,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
   let hasNonAromaticAlkene = false;
   let isAlkeneElectrophile = false;
   let isPeroxyacid = false;
+  let hasAlcoholOh = false;
   let hasAldehydeOrKetone = false;
   let isCarbonylNucleophile = false;
   let isGrignardReagent = false;
@@ -1135,6 +1159,8 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       if (oNbs.length >= 4) {
         oxidantE0V = Math.max(oxidantE0V ?? -99, 1.51); // MnO4-
         isIonicSalt = true;
+      } else if (oNbs.length === 2) {
+        oxidantE0V = Math.max(oxidantE0V ?? -99, 1.23); // 活性 MnO2（苄位/烯丙位醇选择性氧化剂）
       }
     }
     if (a.atomic_num === 24) {
@@ -1257,9 +1283,11 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
           const oAdj = adj.get(e.to) ?? [];
           return oAdj.some((oe) => oe.to !== a.id && amap.get(oe.to)?.atomic_num === 8 && hasHydrogenOn(oe.to));
         })) {
-          // Peroxyacid R-C(=O)-O-OH (如 mCPBA, 过氧乙酸)
+          // Peroxyacid R-C(=O)-O-OH (如 mCPBA, 过氧乙酸，pKa ≈ 7.6)
           isPeroxyacid = true;
           oxidantE0V = Math.max(oxidantE0V ?? -99, 1.5);
+          pkaAcid = Math.min(pkaAcid ?? 99, 7.6);
+          containsProticOrWater = true;
         } else if (otherHeavy.some((e) => {
           const z = amap.get(e.to)?.atomic_num;
           return z === 17 || z === 35;
@@ -1324,6 +1352,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
           // Alcohol R-OH
           pkaAcid = Math.min(pkaAcid ?? 99, 15.5);
           isAcylNucleophile = true;
+          hasAlcoholOh = true;
           upgradeAcylNu('alcohol');
         }
       }
@@ -1562,6 +1591,22 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
 
     if (a.formal_charge > 0 && [6, 7, 15, 16].includes(a.atomic_num)) {
       acceptorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'cationic_acceptor', score: 0.95, rationale: '正电荷亲电中心' });
+    } else if (
+      isPeroxyacid &&
+      a.atomic_num === 8 &&
+      a.formal_charge === 0 &&
+      hasHydrogenOn(a.id) &&
+      heavyNbsLocal.length === 1 &&
+      amap.get(heavyNbsLocal[0].to)?.atomic_num === 8
+    ) {
+      // 过氧酸末端 -O-OH 的亲电氧（烯烃环氧化/亲核氧转移核心受攻位点）
+      acceptorSites.push({
+        atomId: a.id,
+        atomicNum: 8,
+        role: 'peroxy_electrophile',
+        score: 0.94,
+        rationale: '过氧酸末端亲电氧（弱 O–O σ* 反键轨道氧转移中心）',
+      });
     } else if (!isShieldedOxoacidCenter && deltaPol > 0.65 && [6, 15, 16].includes(a.atomic_num)) {
       acceptorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'polarized_electrophile', score: Math.min(0.92, 0.60 + deltaPol * 0.15), rationale: '高极化缺电子中心' });
     } else if (
@@ -1726,6 +1771,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
     isAcylHalide,
     isAnhydride,
     isAcylNucleophile,
+    hasAlcoholOh,
     acylNucleophileStrength,
     isAcylationCatalyst: isAcylationCatalyst || (pkaAcid !== null && pkaAcid <= 0),
     hasSn2AlkylHalide,
@@ -2692,13 +2738,14 @@ export function evaluateMixtureReactivityLocal(
           : null;
         const dgKinetic = -95;
         const kinFast = buildKineticFromBarrier('halogen_pseudohalide_substitution', dgKinetic, 42, tempK);
-        const halZ = halNode?.graph.atoms.reduce((m, a) => Math.max(m, a.atomic_num), 35) ?? 35;
+        const halZ = (halNode?.graph.atoms.reduce((m, a) => Math.max(m, a.atomic_num), 0) || 35);
         const xn3Formula = halZ === 17 ? 'ClN₃' : halZ === 53 ? 'IN₃' : 'BrN₃';
         const xn3Name = halZ === 17 ? '氯化叠氮' : halZ === 53 ? '碘化叠氮' : '溴化叠氮';
         const x2Formula = halZ === 17 ? 'Cl₂' : halZ === 53 ? 'I₂' : 'Br₂';
         const mxFormula = nu.cations.includes('K+')
           ? (halZ === 17 ? 'KCl' : halZ === 53 ? 'KI' : 'KBr')
           : (halZ === 17 ? 'NaCl' : halZ === 53 ? 'NaI' : 'NaBr');
+        const dgDecomp = halZ === 17 ? -955.5 : halZ === 53 ? -760 : -885;
         warnings.push(
           `⚠ 极高危爆炸警告：${hal.title} 与 ${nu.title} 反应原位生成${xn3Name}（${xn3Formula}），纯品或高浓度下对震动、摩擦和升温极度敏感，易发生剧烈爆炸分解（2 ${xn3Formula} → ${x2Formula} + 3 N₂↑）；严禁浓缩或分离纯品，仅限低温稀释溶液原位使用！`
         );
@@ -2712,7 +2759,6 @@ export function evaluateMixtureReactivityLocal(
           kinetics: kinFast,
           ...(hassnerProds ? { products: hassnerProds } : {}),
         });
-        const dgDecomp = -885;
         const kinDecomp = buildKineticFromBarrier('inorganic_redox_fast', dgDecomp, 62, tempK);
         pathways.push({
           title: `热力学爆炸分解终点（${x2Formula} + 2 ${nu.title} → 2 ${mxFormula} + 3 N₂↑）`,
@@ -2911,6 +2957,92 @@ export function evaluateMixtureReactivityLocal(
           ...(addProds ? { products: addProds } : {}),
         });
       }
+    }
+  }
+
+  // 8b) Selective mild alcohol oxidation (active MnO2 + benzylic/allylic primary or secondary alcohol -> aldehyde/ketone + MnO + H2O)
+  for (const ox of profiles) {
+    const isMnO2 = ox.formula === 'MnO2' || ox.formula === 'O2Mn';
+    if (!isMnO2) continue;
+    for (const alc of profiles) {
+      if (alc.id === ox.id || !alc.hasAlcoholOh) continue;
+      const alcNode = nodes.find((n) => n.id === alc.id);
+      if (!alcNode) continue;
+      const oxRes = buildSelectiveAlcoholOxidationProducts(alcNode.graph, alc.title, ox.title, {
+        requireActivated: true,
+        oxidantKind: 'mno2',
+      });
+      if (!oxRes) continue;
+      const dg = -115;
+      const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
+      const siteZh = oxRes.siteKind === 'benzylic' ? '苄位' : '烯丙位';
+      const targetZh = oxRes.isAldehyde ? '醛' : '酮';
+      pathways.push({
+        title: `活性 MnO₂ 选择性氧化${siteZh}醇为${targetZh}（${alc.title} + ${ox.title}）`,
+        reactionClass: 'redox_inorganic',
+        severity: 'info',
+        confidenceTier: 'high',
+        summary: `活性 ${ox.title} 在室温（无溶剂研磨或 DCM/正己烷等非质子介质）下作为化学计量温和氧化剂，通过表面自由基脱氢机理专一性氧化 ${alc.title} 的${siteZh}羟基，高选择性生成相应${targetZh}并伴生 MnO 与 H₂O，且不会进一步过氧化为羧酸（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+        products: oxRes.products,
+      });
+    }
+  }
+
+  // 8c) Catalytic disproportionation of hydrogen peroxide (2 H2O2 --(MnO2 / KI / Fe / Cu / Pt / Pd / Ag)--> 2 H2O + O2↑)
+  for (const h2o2 of profiles) {
+    if (h2o2.formula !== 'H2O2') continue;
+    const cat = profiles.find((p) => {
+      if (p.id === h2o2.id) return false;
+      const f = p.formula;
+      return (
+        f === 'MnO2' ||
+        f === 'O2Mn' ||
+        f === 'KI' ||
+        f === 'IK' ||
+        f === 'NaI' ||
+        f === 'INa' ||
+        f === 'Pt' ||
+        f === 'Pd' ||
+        f === 'Ag' ||
+        f === 'FeCl3' ||
+        f === 'Cl3Fe' ||
+        f === 'Fe2O3' ||
+        f === 'CuO' ||
+        f === 'CuSO4' ||
+        f === 'CuO4S'
+      );
+    });
+    if (!cat) continue;
+    const h2oGraph = buildStandardSmallGraph('H2O');
+    const o2Graph = buildStandardSmallGraph('O2');
+    if (h2oGraph && o2Graph) {
+      const dg = -233.6;
+      const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
+      pathways.push({
+        title: `过氧化氢催化歧化分解（2 ${h2o2.title} —[${cat.title}]→ 2 H₂O + O₂↑）`,
+        reactionClass: 'redox_inorganic',
+        severity: 'warning',
+        confidenceTier: 'high',
+        summary: `${cat.title} 作为高效多相/均相催化剂大幅降低 O–O 过氧键均裂与歧化能垒，在 ${tempK} K 下催化过氧化氢剧烈放热分解为水与氧气（2 H₂O₂ → 2 H₂O + O₂↑，ΔrG° ≈ -233.6 kJ/mol，ΔrH° ≈ -196.4 kJ/mol，${kin.halfLifeLabel}）；催化剂 ${cat.title} 本身不被消耗。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+        products: [
+          {
+            graph: h2oGraph,
+            title: '水',
+            coeff: 2,
+            notes: `过氧化氢经 ${cat.title} 催化歧化生成的水`,
+          },
+          {
+            graph: o2Graph,
+            title: '氧气',
+            coeff: 1,
+            notes: `过氧化氢经 ${cat.title} 催化歧化剧烈放气逸出的 O₂`,
+          },
+        ],
+      });
     }
   }
 
@@ -3230,7 +3362,7 @@ const ANHYDROUS_APROTIC_SOLVENTS = new Set<SandboxSolvent>([
   'dmso',
   'neat',
 ]);
-const AQUEOUS_HYDROXIDE_BYPRODUCTS = new Set(['Al(OH)3', 'KOH', 'NaOH', 'LiOH']);
+const AQUEOUS_HYDROXIDE_BYPRODUCTS = new Set(['Al(OH)3', 'KOH', 'NaOH', 'LiOH', 'Mn(OH)2']);
 
 function isAnhydrousAproticContext(reactantGraphs: ChemGraph[], solvent?: SandboxSolvent): boolean {
   if (!solvent || !ANHYDROUS_APROTIC_SOLVENTS.has(solvent)) return false;

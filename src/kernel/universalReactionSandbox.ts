@@ -2,6 +2,7 @@ import { buildInorganicRedoxProducts } from './productGraphRewriter';
 import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
+import { identifyCatalyst } from './catalystRegistry';
 import { analyzeGraphLocal, computeSummary, cloneGraph, elementByNum } from './localKernel';
 import { analyzeReactionEdge } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
@@ -624,6 +625,10 @@ export interface Stage2CandidateEval {
   consensusLevel?: ConsensusLevel;
   consensusNote?: string;
   tracks?: string[];
+  /** 反应中维持原状且被识别为催化剂的输入节点 ID 列表 */
+  catalystNodeIds?: string[];
+  /** 去除原样未变催化剂碎片后的净产物 SMILES（便于画布只写入产物并把催化剂居中挂在箭头上） */
+  netProductSmiles?: string;
 }
 
 export interface Stage2VerificationReport {
@@ -926,6 +931,7 @@ function inferCatalystFromNodes(nodes: CanvasNode[]): { catalyst: string; cataly
   const catalystIds = new Set<string>();
   let hasAcidCat = false;
   let hasBaseCat = false;
+  let otherCatId = '';
   for (const n of nodes) {
     const f = computeSummary(n.graph).formula;
     const t = (n.title || '').toLowerCase();
@@ -942,9 +948,15 @@ function inferCatalystFromNodes(nodes: CanvasNode[]): { catalyst: string; cataly
     } else if (f === 'C7H10N2' || /dmap/.test(t)) {
       hasBaseCat = true;
       catalystIds.add(n.id);
+    } else {
+      const hit = identifyCatalyst({ graph: n.graph, formula: f, title: n.title });
+      if (hit && hit.entryId !== 'mno2') {
+        catalystIds.add(n.id);
+        if (!otherCatId) otherCatId = hit.entryId;
+      }
     }
   }
-  const catalyst = hasAcidCat ? 'acid' : hasBaseCat ? 'dmap' : '';
+  const catalyst = hasAcidCat ? 'acid' : hasBaseCat ? 'dmap' : otherCatId;
   return { catalyst, catalystIds };
 }
 

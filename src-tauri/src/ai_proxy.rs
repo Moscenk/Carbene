@@ -49,7 +49,11 @@ fn extract_reasoning_delta(delta_obj: &serde_json::Value) -> Option<String> {
 
 pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<(), String> {
     let url = format!("{}/chat/completions", req.base_url.trim_end_matches('/'));
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(90))
+        .build()
+        .map_err(|e| format!("初始化 AI HTTP 客户端失败: {e}"))?;
 
     let mut body = serde_json::json!({
         "model": req.model,
@@ -126,15 +130,15 @@ pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<
     }
 
     let mut stream = resp.bytes_stream();
-    let mut buffer = String::new();
+    let mut raw_buf: Vec<u8> = Vec::new();
 
     while let Some(chunk) = stream.next().await {
         let bytes = chunk.map_err(|e| format!("读取流式响应失败: {e}"))?;
-        buffer.push_str(&String::from_utf8_lossy(&bytes));
+        raw_buf.extend_from_slice(&bytes);
 
-        while let Some(pos) = buffer.find('\n') {
-            let line = buffer[..pos].trim().to_string();
-            buffer.drain(..=pos);
+        while let Some(pos) = raw_buf.iter().position(|&b| b == b'\n') {
+            let line_bytes: Vec<u8> = raw_buf.drain(..=pos).collect();
+            let line = String::from_utf8_lossy(&line_bytes).trim().to_string();
             if !line.starts_with("data:") {
                 continue;
             }

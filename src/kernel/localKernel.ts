@@ -451,6 +451,21 @@ export function computeSummary(graph: ChemGraph): GraphSummary {
   };
 }
 
+/**
+ * 在严格保留既有 implicit_h、formal_charge 与 radical_electrons 的前提下，
+ * 按价电子守恒重新同步全图非过渡金属原子的孤对电子数（消除质子转移/图重写后红圈八隅体误报）。
+ */
+export function recomputeLonePairsPreservingH(graph: ChemGraph): void {
+  for (const atom of graph.atoms) {
+    const elem = elementByNum(atom.atomic_num);
+    if (elem.is_transition_metal) continue;
+    const explicitSum = explicitBondOrderSum(graph, atom.id);
+    const totalBonds = explicitSum + Math.max(0, atom.implicit_h || 0);
+    const nonBonding = elem.valence_electrons - atom.formal_charge - totalBonds - (atom.radical_electrons || 0);
+    atom.lone_pairs = nonBonding > 0 ? Math.floor(nonBonding / 2) : 0;
+  }
+}
+
 export function analyzeGraphLocal(
   input: ChemGraph,
   perceiveH: boolean
@@ -458,6 +473,8 @@ export function analyzeGraphLocal(
   const graph = cloneGraph(input);
   if (perceiveH) {
     perceiveImplicitHAndLonePairs(graph);
+  } else {
+    recomputeLonePairsPreservingH(graph);
   }
   const partial_charges = computeGasteigerCharges(graph);
   const { hbd, hba } = detectHbdHba(graph);

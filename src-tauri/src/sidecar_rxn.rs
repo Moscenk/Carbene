@@ -848,7 +848,7 @@ pub(crate) async fn ensure_ort_dylib(
             "-NoProfile",
             "-Command",
             &format!(
-                "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
                 archive_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
                 stage_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
             ),
@@ -926,14 +926,14 @@ pub async fn download_int8_model(
 
     let bytes = download_with_progress(app, &download_url, "t5-int8").await?;
 
-    if mirror_prefix.is_none() && !INT8_SHA256.is_empty() {
+    if !INT8_SHA256.is_empty() {
         use sha2::{Digest, Sha256};
         let mut hasher = Sha256::new();
         hasher.update(&bytes);
         let got = format!("{:x}", hasher.finalize());
         if got != INT8_SHA256 {
             return Err(format!(
-                "模型包校验失败（期望 {INT8_SHA256}，实际 {got}）。可能下载不完整，请重试。"
+                "模型包校验失败（期望 {INT8_SHA256}，实际 {got}）。可能下载不完整或镜像返回异常内容，请重试。"
             ));
         }
     }
@@ -958,7 +958,7 @@ pub async fn download_int8_model(
             "-NoProfile",
             "-Command",
             &format!(
-                "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
+                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
                 archive_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
                 model_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
             ),

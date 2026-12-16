@@ -145,6 +145,7 @@ export async function recomputeCanvasDag(doc: CanvasDocument): Promise<CanvasDoc
         ? {
             ...orig,
             ...e,
+            catalysts: orig.catalysts ?? e.catalysts,
             stoich_dirty: orig.stoich_dirty ?? e.stoich_dirty,
             missing_reactants: orig.missing_reactants ?? e.missing_reactants,
             missing_products: orig.missing_products ?? e.missing_products,
