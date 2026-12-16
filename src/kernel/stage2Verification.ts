@@ -911,8 +911,12 @@ export async function runStage2ReactionVerification(
           const missingThermoData =
             inorganicGemResult.summaryZh.includes('缺失标准') ||
             inorganicGemResult.diagnostics.some((d) => d.includes('缺失'));
+          const mainLabel =
+            mainP.smiles && !/^(O|N|S|C|P|F|Cl|Br|I)$/.test(mainP.smiles.trim())
+              ? mainP.smiles
+              : (mainP.displayFormula || mainP.formula || mainP.smiles);
           const gemCand: Stage2CandidateEval = {
-            smiles: mainP.moles > 1 ? `${mainP.moles} ${mainP.smiles || mainP.displayFormula}` : (mainP.smiles || mainP.displayFormula),
+            smiles: mainP.moles > 1 ? `${mainP.moles} ${mainLabel}` : mainLabel,
             score: missingThermoData ? 45.0 : 94.0,
             deltaGKjMol: inorganicGemResult.deltaGKj,
             deltaGSource: 'Inorganic-GEM',

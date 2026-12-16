@@ -708,6 +708,8 @@ export interface SandboxDeductionResult {
   stage2Report?: Stage2VerificationReport;
   /** 一阶段识别出反应类型但未自动写入画布时，供诊断浮卡提供手动「写入」按钮的参考产物 */
   suggestedNodes?: SandboxNodeBlueprint[];
+  /** 仅起催化作用（反应前后不被消耗）的节点 ID */
+  catalystNodeIds?: string[];
   /** 实际参与该基元步骤但以溶剂形式存在未占画布节点的分子图（用于全局原子守恒校验） */
   implicitSolventGraphs?: ChemGraph[];
   newNodes: SandboxNodeBlueprint[];
@@ -819,9 +821,12 @@ function checkEdgeConservation(
 
 function enforceGlobalConservationGate(
   selectedNodes: CanvasNode[],
-  res: SandboxDeductionResult
+  res: SandboxDeductionResult,
+  options?: { strictBlock?: boolean }
 ): SandboxDeductionResult {
   if (!res.matched || res.newEdges.length === 0) return res;
+  const strictBlock = options?.strictBlock === true;
+  const catRefSet = new Set((res.catalystNodeIds ?? []).map((id) => `existing:${id}`));
 
   const graphByRef = new Map<string, ChemGraph>();
   for (const n of selectedNodes) {
@@ -832,9 +837,10 @@ function enforceGlobalConservationGate(
   }
 
   for (const edge of res.newEdges) {
-    const rGraphs = edge.reactantRefs.map((ref) => graphByRef.get(ref)).filter((g): g is ChemGraph => Boolean(g));
+    const activeReactantRefs = edge.reactantRefs.filter((ref) => !catRefSet.has(ref));
+    const rGraphs = activeReactantRefs.map((ref) => graphByRef.get(ref)).filter((g): g is ChemGraph => Boolean(g));
     const pGraphs = edge.productRefs.map((ref) => graphByRef.get(ref)).filter((g): g is ChemGraph => Boolean(g));
-    if (rGraphs.length !== edge.reactantRefs.length || pGraphs.length !== edge.productRefs.length) {
+    if (rGraphs.length !== activeReactantRefs.length || pGraphs.length !== edge.productRefs.length) {
       return {
         matched: false,
         title: '全局守恒门控拦截：产物引用缺失',
@@ -896,8 +902,18 @@ function enforceGlobalConservationGate(
       } catch {
         // ignore solver error and fall through to small-integer search
       }
-      // 当产物已给定化学计量比但反应存在独立歧化子空间（如 MnO4- + H2O2）时，搜索最小正整数反应物系数
-      if (!check.ok && !edge.reactantCoeffs && rGraphs.length === 2 && extraSolvGraphs.length === 0) {
+      // 单反应物歧化/分解（如 2 H2O2 -> 2 H2O + O2）或双反应物歧化子空间，搜索最小正整数反应物系数
+      if (!check.ok && rGraphs.length === 1 && extraSolvGraphs.length === 0) {
+        for (let c0 = 1; c0 <= 8; c0++) {
+          const retry = checkEdgeConservation(rGraphs, pGraphs, [c0], pCoeffs);
+          if (retry.ok) {
+            edge.reactantCoeffs = [c0];
+            edge.productCoeffs = pCoeffs;
+            check = retry;
+            break;
+          }
+        }
+      } else if (!check.ok && !edge.reactantCoeffs && rGraphs.length === 2 && extraSolvGraphs.length === 0) {
         outer: for (let c0 = 1; c0 <= 8; c0++) {
           for (let c1 = 1; c1 <= 8; c1++) {
             const retry = checkEdgeConservation(rGraphs, pGraphs, [c0, c1], pCoeffs);
@@ -912,7 +928,8 @@ function enforceGlobalConservationGate(
       }
     }
 
-    if (!check.ok) {
+    // 仅在内部候选优选（如老版 KB vs Layer 0）时严格拦截；最终主推演绝不因缺副产物/未配平而丢弃有效反应
+    if (!check.ok && strictBlock) {
       return {
         matched: false,
         title: '全局元素与电荷守恒门控拦截',
@@ -957,7 +974,7 @@ function inferCatalystFromNodes(nodes: CanvasNode[]): { catalyst: string; cataly
       catalystIds.add(n.id);
     } else {
       const hit = identifyCatalyst({ graph: n.graph, formula: f, title: n.title });
-      if (hit && hit.entryId !== 'mno2') {
+      if (hit) {
         catalystIds.add(n.id);
         if (!otherCatId) otherCatId = hit.entryId;
       }
@@ -1050,7 +1067,7 @@ function deduceMultiReactantMixture(
             },
           ],
         };
-        const verifiedTriad = enforceGlobalConservationGate(selectedNodes, triadCandidate);
+        const verifiedTriad = enforceGlobalConservationGate(selectedNodes, triadCandidate, { strictBlock: true });
         if (verifiedTriad.matched) {
           return verifiedTriad;
         }
@@ -1162,7 +1179,7 @@ function deduceMultiReactantMixture(
               },
             ],
           };
-          const verified = enforceGlobalConservationGate(selectedNodes, mergedCandidate);
+          const verified = enforceGlobalConservationGate(selectedNodes, mergedCandidate, { strictBlock: true });
           if (verified.matched) {
             best = verified;
             usedIds.add(extra.id);
@@ -2764,7 +2781,7 @@ function deduceUniverseSandboxReactionInner(
       ],
     };
     // 若老版 KB 模板缺副产物未通过全局元素/电荷守恒门控，不提前拦截，直接落入 Layer 0 守恒图重写器
-    const kbVerified = enforceGlobalConservationGate(selectedNodes, kbCandidate);
+    const kbVerified = enforceGlobalConservationGate(selectedNodes, kbCandidate, { strictBlock: true });
     if (kbVerified.matched) {
       return kbVerified;
     }
@@ -2915,6 +2932,7 @@ function deduceUniverseSandboxReactionInner(
           })),
           newNodes: newNodesL0,
           newEdges: newEdgesL0,
+          ...(primaryPw.catalystIds && primaryPw.catalystIds.length > 0 ? { catalystNodeIds: primaryPw.catalystIds } : {}),
           ...(extraSolv.length > 0 ? { implicitSolventGraphs: extraSolv } : {}),
         };
       }

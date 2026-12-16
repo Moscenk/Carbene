@@ -182,6 +182,8 @@ export interface PropertyPathwayLocal {
   balancedEquation?: string;
   /** 当同锅存在惰性旁观者时，显式指定真正参与该基元步骤的反应物节点 ID */
   participatingNodeIds?: string[];
+  /** 仅起催化作用（反应前后不被消耗）的节点 ID */
+  catalystIds?: string[];
   /** 当反应介质（如 water / protic_alcohol）提供质子/氧且未作为画布独立节点存在时，供原子守恒校验补入溶剂分子图 */
   implicitSolventGraphs?: ChemGraph[];
 }
@@ -3028,6 +3030,9 @@ export function evaluateMixtureReactivityLocal(
         summary: `${cat.title} 作为高效多相/均相催化剂大幅降低 O–O 过氧键均裂与歧化能垒，在 ${tempK} K 下催化过氧化氢剧烈放热分解为水与氧气（2 H₂O₂ → 2 H₂O + O₂↑，ΔrG° ≈ -233.6 kJ/mol，ΔrH° ≈ -196.4 kJ/mol，${kin.halfLifeLabel}）；催化剂 ${cat.title} 本身不被消耗。`,
         deltaGKjMol: dg,
         kinetics: kin,
+        participatingNodeIds: [h2o2.id],
+        catalystIds: [cat.id],
+        reactantCoeffs: [2],
         products: [
           {
             graph: h2oGraph,
