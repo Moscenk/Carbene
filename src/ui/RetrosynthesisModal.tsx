@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, GitBranch, Sparkles, X } from 'lucide-react';
 import { computeSummary } from '../kernel/localKernel';
+import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import {
   planRetrosynthesis,
   searchMultiStepRetrosynthesis,
@@ -85,7 +86,7 @@ export const RetrosynthesisModal: React.FC = () => {
             </h2>
             {activeNode && summary && (
               <span className="px-2 py-0.5 rounded-full text-xs font-mono bg-sky-500/15 text-sky-300 border border-sky-500/30">
-                目标：{activeNode.title} ({summary.formula})
+                目标：{activeNode.title} ({formatDisplayFormulaSubscript(activeNode.graph)})
               </span>
             )}
           </div>

@@ -892,3 +892,50 @@ pub fn load_user_overrides(app: AppHandle) -> Result<Vec<crate::kb_sqlite::UserO
 pub fn delete_user_override(app: AppHandle, key: String) -> Result<(), String> {
     crate::kb_sqlite::delete_user_override_db(&app, &key)
 }
+
+#[tauri::command]
+pub fn solve_inorganic_equilibrium(
+    app: AppHandle,
+    req: crate::inorganic_gem::InorganicEquilibriumRequest,
+) -> Result<crate::inorganic_gem::InorganicEquilibriumResult, String> {
+    crate::inorganic_gem::solve_inorganic_equilibrium_cmd_impl(&app, &req)
+}
+
+#[tauri::command]
+pub fn get_graphedit_model_status(
+    app: AppHandle,
+    custom_dir: Option<String>,
+) -> crate::sidecar_graphedit::GraphEditModelStatus {
+    crate::sidecar_graphedit::get_graphedit_model_status(&app, custom_dir.as_deref())
+}
+
+#[tauri::command]
+pub async fn download_graphedit_model(
+    app: AppHandle,
+    custom_dir: Option<String>,
+    mirror_prefix: Option<String>,
+    local_path: Option<String>,
+) -> Result<crate::sidecar_graphedit::GraphEditModelStatus, String> {
+    crate::sidecar_graphedit::download_graphedit_model_impl(
+        &app,
+        custom_dir.as_deref(),
+        mirror_prefix.as_deref(),
+        local_path.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub fn predict_graphedit_offline(
+    app: AppHandle,
+    reactants: Vec<chem_core::ChemGraph>,
+    top_k: Option<usize>,
+    custom_dir: Option<String>,
+) -> Result<crate::sidecar_graphedit::GraphEditPredictionResult, String> {
+    crate::sidecar_graphedit::predict_graphedit_offline_impl(
+        &app,
+        &reactants,
+        top_k.unwrap_or(5),
+        custom_dir.as_deref(),
+    )
+}

@@ -111,6 +111,284 @@ export function canonicalFormulaKey(raw: string): string {
   return parts.join('');
 }
 
+const INORGANIC_CARBON_DISPLAY: Record<string, string> = {
+  CO: 'CO',
+  CO2: 'CO2',
+  CS2: 'CS2',
+  CCl4: 'CCl4',
+  CF4: 'CF4',
+  CBr4: 'CBr4',
+  CH2O3: 'H2CO3',
+  CHNaO3: 'NaHCO3',
+  CHKO3: 'KHCO3',
+  CNa2O3: 'Na2CO3',
+  CK2O3: 'K2CO3',
+  CCaO3: 'CaCO3',
+  CMgO3: 'MgCO3',
+  CBaO3: 'BaCO3',
+  CFeO3: 'FeCO3',
+  CCuO3: 'CuCO3',
+  CZnO3: 'ZnCO3',
+  CAg2O3: 'Ag2CO3',
+  C2H2O4: 'H2C2O4',
+  C2CaO4: 'CaC2O4',
+  CHN: 'HCN',
+  CNaN: 'NaCN',
+  CNNa: 'NaCN',
+  CKN: 'KCN',
+  CKNS: 'KSCN',
+  CNNaS: 'NaSCN',
+  CHNS: 'HSCN',
+  COS: 'COS',
+  C2N2: '(CN)2',
+  C2Ca: 'CaC2',
+  CSi: 'SiC',
+  CCl2O: 'COCl2',
+};
+
+const CATION_METALS_ASC = new Set([
+  'Cs', 'Rb', 'K', 'Na', 'Li',
+  'Ba', 'Sr', 'Ca', 'Mg', 'Be',
+  'Al', 'Ga', 'In', 'Tl',
+  'Ti', 'V', 'Cr', 'Mn', 'Fe', 'Co', 'Ni', 'Cu', 'Zn',
+  'Y', 'Zr', 'Nb', 'Mo', 'Ru', 'Rh', 'Pd', 'Ag', 'Cd',
+  'La', 'Ce', 'W', 'Re', 'Os', 'Ir', 'Pt', 'Au', 'Hg', 'Sn', 'Pb', 'Bi',
+]);
+
+const ELECTROPOSITIVE_METALS = ['Cs', 'Rb', 'K', 'Na', 'Li', 'Ba', 'Sr', 'Ca', 'Mg', 'Be'];
+
+const IUPAC_ELECTRONEG_ORDER = [
+  'Cs', 'Rb', 'K', 'Na', 'Li', 'Ba', 'Sr', 'Ca', 'Mg', 'Be',
+  'La', 'Ce', 'Y', 'Zr', 'Ti', 'V', 'Al', 'Zn', 'Cr', 'Mn', 'Fe', 'Cd', 'Co', 'Ni',
+  'Sn', 'Pb', 'Cu', 'Ag', 'Hg', 'Bi', 'Pd', 'Pt', 'Au',
+  'Si', 'B', 'Ge', 'As', 'P', 'H', 'Sb', 'Te', 'Se', 'S', 'I', 'Br', 'N', 'Cl', 'O', 'F',
+];
+
+function iupacRank(sym: string): number {
+  const idx = IUPAC_ELECTRONEG_ORDER.indexOf(sym);
+  return idx >= 0 ? idx : 100 + sym.charCodeAt(0);
+}
+
+function fmtSymCnt(sym: string, cnt: number): string {
+  return cnt > 1 ? `${sym}${cnt}` : sym;
+}
+
+function parseFormulaStringToCounts(raw: string): Map<string, number> | null {
+  let normalized = '';
+  for (const ch of raw.trim()) {
+    normalized += SUBSCRIPT_TO_ASCII[ch] ?? ch;
+  }
+  normalized = normalized.replace(/[↑↓\s·]/g, '').replace(/\^[0-9]*[+-]/g, '').replace(/[+-]$/g, '');
+  if (!normalized) return null;
+  if (normalized.includes('(')) {
+    normalized = normalized.replace(/\(([A-Za-z0-9]+)\)(\d+)/g, (_, inner: string, multStr: string) => {
+      const mult = parseInt(multStr, 10) || 1;
+      return inner.repeat(mult);
+    });
+  }
+  const counts = new Map<string, number>();
+  const re = /([A-Z][a-z]?)(\d*)/g;
+  let m: RegExpExecArray | null;
+  let consumed = 0;
+  while ((m = re.exec(normalized)) !== null) {
+    if (m.index !== consumed) return null;
+    consumed = re.lastIndex;
+    const sym = m[1];
+    const cnt = m[2] ? parseInt(m[2], 10) : 1;
+    if (!Number.isFinite(cnt) || cnt <= 0) return null;
+    counts.set(sym, (counts.get(sym) ?? 0) + cnt);
+  }
+  if (counts.size === 0 || consumed !== normalized.length) return null;
+  return counts;
+}
+
+function formatInorganicCountsIupac(counts: Map<string, number>): string {
+  const keys = [...counts.keys()];
+  if (keys.length === 1) {
+    const sym = keys[0];
+    return fmtSymCnt(sym, counts.get(sym)!);
+  }
+
+  // 1. 识别阳离子（碱金属/碱土金属优先于过渡金属，含铝酸根时 Al 视为中心非氧金属）
+  const metals = keys.filter((k) => CATION_METALS_ASC.has(k));
+  const electropos = metals.filter((k) => ELECTROPOSITIVE_METALS.includes(k));
+  const otherMetals = metals.filter((k) => !ELECTROPOSITIVE_METALS.includes(k));
+
+  if (metals.length > 0) {
+    // 特例：铝酸盐 KAlO2 / NaAlO2 / LiAlO2
+    if (
+      electropos.length === 1 &&
+      metals.length === 2 &&
+      otherMetals[0] === 'Al' &&
+      counts.has('O') &&
+      keys.length === 3
+    ) {
+      const m = electropos[0];
+      return `${fmtSymCnt(m, counts.get(m)!)}${fmtSymCnt('Al', counts.get('Al')!)}${fmtSymCnt('O', counts.get('O')!)}`;
+    }
+
+    // 多元酸根氧化物盐（如 KMnO4, K2Cr2O7）中碱金属为阳离子、Cr/Mn 属酸根中心
+    const hasNonMetalOxoCenter = keys.some((k) => !CATION_METALS_ASC.has(k) && k !== 'O' && k !== 'H');
+    const oxoAnionMetals =
+      !hasNonMetalOxoCenter && electropos.length > 0 && otherMetals.length > 0 && counts.has('O')
+        ? otherMetals
+        : [];
+    const cationMetals = metals
+      .filter((k) => !oxoAnionMetals.includes(k))
+      .sort((a, b) => iupacRank(a) - iupacRank(b));
+
+    const cationStr = cationMetals.map((m) => fmtSymCnt(m, counts.get(m)!)).join('');
+    const restKeys = keys.filter((k) => !cationMetals.includes(k));
+
+    // 金属 + N 叠氮化物（NaN3, KN3, LiN3, Ca(N3)2）
+    if (restKeys.length === 1 && restKeys[0] === 'N') {
+      const nCnt = counts.get('N')!;
+      if (cationMetals.length === 1 && counts.get(cationMetals[0]) === 1 && nCnt === 6) {
+        return `${cationMetals[0]}(N3)2`;
+      }
+      return `${cationStr}${fmtSymCnt('N', nCnt)}`;
+    }
+
+    // 复杂氢化物（LiAlH4, NaBH4, KBH4）
+    if (
+      cationMetals.length === 1 &&
+      ((counts.has('Al') && counts.has('H') && keys.length === 3) ||
+        (counts.has('B') && counts.has('H') && keys.length === 3))
+    ) {
+      const center = counts.has('Al') ? 'Al' : 'B';
+      return `${cationStr}${fmtSymCnt(center, counts.get(center)!)}${fmtSymCnt('H', counts.get('H')!)}`;
+    }
+
+    // 纯氢氧化物 M(OH)k（如 KOH, NaOH, Ca(OH)2, Al(OH)3, Fe(OH)3）
+    if (restKeys.length === 2 && counts.has('O') && counts.has('H')) {
+      const oCnt = counts.get('O')!;
+      const hCnt = counts.get('H')!;
+      if (oCnt === hCnt) {
+        if (oCnt === 1) return `${cationStr}OH`;
+        if (cationMetals.length === 1 && counts.get(cationMetals[0]) === 1) {
+          return `${cationStr}(OH)${oCnt}`;
+        }
+      }
+    }
+
+    // 碱金属氨基化物 NaNH2 / KNH2 / LiNH2
+    if (restKeys.length === 2 && counts.has('N') && counts.has('H') && counts.get('N') === 1 && counts.get('H') === 2) {
+      return `${cationStr}NH2`;
+    }
+
+    // 简单金属氢化物 NaH / KH / CaH2
+    if (restKeys.length === 1 && restKeys[0] === 'H') {
+      return `${cationStr}${fmtSymCnt('H', counts.get('H')!)}`;
+    }
+
+    // 含氧酸式盐 / 正盐 / 氧化物 / 卤化物：阳离子 + [H] + 中心元素 + [O] + 卤素
+    const hasO = counts.has('O');
+    const restSorted = [...restKeys].sort((a, b) => {
+      if (hasO) {
+        if (a === 'H' && b !== 'H') return -1;
+        if (b === 'H' && a !== 'H') return 1;
+        if (a === 'O' && b !== 'O') return 1;
+        if (b === 'O' && a !== 'O') return -1;
+      }
+      return iupacRank(a) - iupacRank(b);
+    });
+    return `${cationStr}${restSorted.map((k) => fmtSymCnt(k, counts.get(k)!)).join('')}`;
+  }
+
+  // 2. 无金属：铵盐（NH4Cl, NH4NO3, NH4OH 等）
+  if (counts.has('N') && counts.has('H') && keys.length >= 3) {
+    const nCnt = counts.get('N')!;
+    const hCnt = counts.get('H')!;
+    if (nCnt === 1 && hCnt === 5 && counts.get('O') === 1 && keys.length === 3) {
+      return 'NH4OH';
+    }
+    if (nCnt === 1 && hCnt === 4 && (counts.has('Cl') || counts.has('Br') || counts.has('I') || counts.has('F'))) {
+      const hal = ['F', 'Cl', 'Br', 'I'].find((x) => counts.has(x))!;
+      return `NH4${fmtSymCnt(hal, counts.get(hal)!)}`;
+    }
+    if (nCnt === 2 && hCnt === 4 && counts.get('O') === 3 && keys.length === 3) {
+      return 'NH4NO3';
+    }
+    if (nCnt === 2 && hCnt === 8 && counts.get('S') === 1 && counts.get('O') === 4 && keys.length === 4) {
+      return '(NH4)2SO4';
+    }
+  }
+
+  // 3. 纯氢化物（无 O，仅 X + H）
+  if (keys.length === 2 && counts.has('H')) {
+    const other = keys.find((k) => k !== 'H')!;
+    // 传统非金属氢化物：中心非金属在前，H 在后
+    if (['B', 'Si', 'N', 'P', 'As', 'Sb'].includes(other)) {
+      // 例外：叠氮酸 HN3 (N=3, H=1)
+      if (other === 'N' && counts.get('N') === 3 && counts.get('H') === 1) {
+        return 'HN3';
+      }
+      return `${fmtSymCnt(other, counts.get(other)!)}${fmtSymCnt('H', counts.get('H')!)}`;
+    }
+    // 卤化氢/硫属氢化物：H 在前（H2O, H2S, HCl, HBr, HI, HF）
+    return `${fmtSymCnt('H', counts.get('H')!)}${fmtSymCnt(other, counts.get(other)!)}`;
+  }
+
+  // 4. 含氧酸（H + 非金属 + O，如 H2SO4, HNO3, H3PO4, HClO4, H3BO3）
+  if (counts.has('H') && counts.has('O') && !counts.has('F') && keys.length >= 3) {
+    const hasOnlyOxoAcidCenters = keys.every(
+      (k) => k === 'H' || k === 'O' || ['S', 'N', 'P', 'Cl', 'Br', 'I', 'B', 'Si', 'Se', 'Te', 'As', 'Cr', 'Mn'].includes(k)
+    );
+    if (hasOnlyOxoAcidCenters) {
+      const centers = keys.filter((k) => k !== 'H' && k !== 'O').sort((a, b) => iupacRank(a) - iupacRank(b));
+      return (
+        fmtSymCnt('H', counts.get('H')!) +
+        centers.map((c) => fmtSymCnt(c, counts.get(c)!)).join('') +
+        fmtSymCnt('O', counts.get('O')!)
+      );
+    }
+  }
+
+  // 5. 常见无机氧卤化物（POCl3, SOCl2, SO2Cl2）
+  if (counts.has('O') && (counts.has('Cl') || counts.has('Br') || counts.has('F')) && (counts.has('P') || counts.has('S')) && keys.length === 3) {
+    const center = counts.has('P') ? 'P' : 'S';
+    const hal = ['Cl', 'Br', 'F'].find((x) => counts.has(x))!;
+    return `${fmtSymCnt(center, counts.get(center)!)}${fmtSymCnt('O', counts.get('O')!)}${fmtSymCnt(hal, counts.get(hal)!)}`;
+  }
+
+  // 6. 通用共价/二元分子：按 IUPAC Table VI 电负性升序排列（如 SO2, PCl3, SF6, NO2, SiO2）
+  return [...keys].sort((a, b) => iupacRank(a) - iupacRank(b)).map((k) => fmtSymCnt(k, counts.get(k)!)).join('');
+}
+
+/**
+ * 格式化化学式为规范展示序（ASCII）：
+ * - 含碳有机物：沿用标准 Hill 序（C → H → 其余字母序）；
+ * - 含碳无机小分子/碳酸盐/氰化物（如 Na₂CO₃, CaCO₃, CO₂, NaCN）：按无机展示惯例；
+ * - 无碳无机物：按 IUPAC Red Book 规则（阳离子在前、含氧酸酸性 H 在前、二元共价按电负性升序），
+ *   消除 N₃Na / H₂O₄S / ClNa / HKO / H₃N 等反直觉索引排序。
+ * 注意：内部数据库检索仍保留 computeSummary().formula（纯 Hill 规范键）不变。
+ */
+export function formatDisplayFormula(graphOrFormula: ChemGraph | string): string {
+  if (typeof graphOrFormula === 'string') {
+    const raw = graphOrFormula.trim();
+    if (!raw) return '';
+    const hillKey = canonicalFormulaKey(raw);
+    if (INORGANIC_CARBON_DISPLAY[hillKey]) return INORGANIC_CARBON_DISPLAY[hillKey];
+    const counts = parseFormulaStringToCounts(raw);
+    if (!counts) return raw;
+    if (counts.has('C')) return hillKey;
+    return formatInorganicCountsIupac(counts);
+  }
+
+  const summary = computeSummary(graphOrFormula);
+  const hill = summary.formula;
+  if (!hill) return '';
+  if (INORGANIC_CARBON_DISPLAY[hill]) return INORGANIC_CARBON_DISPLAY[hill];
+  const counts = parseFormulaStringToCounts(hill);
+  if (!counts || counts.has('C')) return hill;
+  return formatInorganicCountsIupac(counts);
+}
+
+/** 结合 IUPAC/Hill 规范序与 Unicode 下标的最终前端展示分子式 */
+export function formatDisplayFormulaSubscript(graphOrFormula: ChemGraph | string): string {
+  return formatFormulaSubscript(formatDisplayFormula(graphOrFormula));
+}
+
 /**
  * 清洗节点标题末尾的冗余括号分子式与硬编码相态箭头（如 “水（H₂O）” -> “水”、“二氧化锰（MnO₂↓）” -> “二氧化锰”），
  * 同时保留有区分意义的中文状态标注（如 “（水合物）”、“（无水）”、“（亚稳态）”）。

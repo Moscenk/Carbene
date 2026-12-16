@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { isTauriRuntime, openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
+import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { CarbeneLogo } from './CarbeneLogo';
 import {
   useWorkspaceStore,
@@ -253,9 +254,9 @@ export const TopToolbar: React.FC = () => {
             <span className="font-semibold text-slate-100 truncate max-w-[200px]">
               {activeEditingNode?.title ?? '未命名分子'}
             </span>
-            {activeEditingSummary && (
+            {activeEditingNode && activeEditingSummary && (
               <span className="cb-pill-accent px-1.5 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
-                {activeEditingSummary.formula}
+                {formatDisplayFormulaSubscript(activeEditingNode.graph)}
               </span>
             )}
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 hidden lg:inline truncate">

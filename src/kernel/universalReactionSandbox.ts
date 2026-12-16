@@ -546,6 +546,7 @@ export type SandboxSolvent =
   | 'toluene'
   | 'acetonitrile'
   | 'dmso'
+  | 'dmf'
   | 'protic_alcohol'
   | 'liquid_nh3';
 
@@ -602,11 +603,17 @@ export interface Stage2ByproductAudit {
   rationale: string;
 }
 
+export type ConsensusLevel =
+  | 'multi_track_consensus'
+  | 'single_track_verified'
+  | 'disputed_xtb_arbitrated'
+  | 'hallucination_rejected';
+
 export interface Stage2CandidateEval {
   smiles: string;
   score: number;
   deltaGKjMol: number | null;
-  deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est';
+  deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM';
   deltaGDaggerKjMol?: number | null;
   barrierSource?: 'GFN2-xTB --path' | null;
   reactionLabel?: string;
@@ -614,20 +621,25 @@ export interface Stage2CandidateEval {
   atomMismatchWarning?: string;
   byproducts?: Stage2ByproductItem[];
   byproductAudit?: Stage2ByproductAudit;
+  consensusLevel?: ConsensusLevel;
+  consensusNote?: string;
+  tracks?: string[];
 }
 
 export interface Stage2VerificationReport {
-  engine: 'reactiont5' | 'xtb_delta_g' | 'fukui_be_xtb' | 'hybrid' | 'local_thermo_est';
+  engine: 'reactiont5' | 'xtb_delta_g' | 'fukui_be_xtb' | 'inorganic_gem' | 'graphedit' | 'hybrid' | 'local_thermo_est';
   status: 'verified' | 'diverged' | 'unavailable' | 'skipped';
   confidenceTier?: 'high' | 'competing' | 'out_of_domain';
   deltaGKjMol?: number | null;
   deltaGDaggerKjMol?: number | null;
   kineticVerdict?: string | null;
-  deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est';
+  deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM';
   curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
   aiTopSmiles?: string | null;
   aiConfidence?: number | null;
   aiCandidates?: Stage2CandidateEval[];
+  participatingTracks?: string[];
+  consensusSummary?: string;
   summary: string;
   details: string[];
 }
@@ -2252,6 +2264,7 @@ function deduceUniverseSandboxReactionInner(
         toluene: '甲苯 (Toluene)',
         acetonitrile: '乙腈 (MeCN)',
         dmso: 'DMSO',
+        dmf: 'DMF',
         protic_alcohol: '醇相 (MeOH/EtOH)',
         liquid_nh3: '液氨 (NH₃(l))',
       };

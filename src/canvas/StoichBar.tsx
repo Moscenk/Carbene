@@ -17,7 +17,7 @@ import {
 } from '../kernel/elnExport';
 import { evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
 import { copyTextToClipboard, saveTextFile } from '../kernel/kernelBridge';
-import { computeSummary } from '../kernel/localKernel';
+import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 /**
@@ -249,7 +249,6 @@ export const StoichBar: React.FC = () => {
               <div className="space-y-1">
                 {edge.reactants.map((r, rIdx) => {
                   const rNode = nodeMap.get(r.node_id);
-                  const rSummary = rNode ? computeSummary(rNode.graph) : null;
                   const isUpstreamDerived = producedIds.has(r.node_id);
                   return (
                     <div
@@ -342,7 +341,7 @@ export const StoichBar: React.FC = () => {
                         </label>
                       )}
                       <span className="text-slate-400">{r.moles_mmol.toFixed(1)}mmol</span>
-                      {rSummary && <span className="text-slate-500 hidden xl:inline">({rSummary.formula})</span>}
+                      {rNode && <span className="text-slate-500 hidden xl:inline">({formatDisplayFormulaSubscript(rNode.graph)})</span>}
                     </div>
                   );
                 })}
@@ -375,7 +374,6 @@ export const StoichBar: React.FC = () => {
               <div className="space-y-1">
                 {edge.products.map((p, pIdx) => {
                   const pNode = nodeMap.get(p.node_id);
-                  const pSummary = pNode ? computeSummary(pNode.graph) : null;
                   return (
                     <div
                       key={p.node_id}
@@ -434,7 +432,7 @@ export const StoichBar: React.FC = () => {
                       </button>
                       <span className="text-slate-200 font-semibold">{p.mass_g?.toFixed(2) ?? '—'}g</span>
                       <span className="text-slate-400">{p.moles_mmol.toFixed(1)}mmol</span>
-                      {pSummary && <span className="text-slate-500 hidden xl:inline">({pSummary.formula})</span>}
+                      {pNode && <span className="text-slate-500 hidden xl:inline">({formatDisplayFormulaSubscript(pNode.graph)})</span>}
                     </div>
                   );
                 })}

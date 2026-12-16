@@ -57,11 +57,13 @@ import {
   downloadReactionModel,
   exportReactionModelOnnx,
   downloadInt8Model,
+  downloadGraphEditModel,
   listenXtbPathProgress,
   onDownloadProgress,
   installReactionDeps,
   downloadXtbBinary,
   enablePortableMode as invokeEnablePortableMode,
+  getGraphEditModelStatus,
   getPortableInfo,
   getReactionModelStatus,
   importConfigFile,
@@ -73,6 +75,7 @@ import {
   runXtbRefine,
   saveAppConfigJson,
   saveTextFile,
+  type GraphEditModelStatus,
   type PortableInfo,
   type ReactionModelStatus,
   type ReactionPredictionResult,
@@ -180,7 +183,7 @@ export interface WorkspaceTabItem {
 
 export interface EdgeThermoEntry {
   deltaGKjMol: number | null;
-  source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox';
+  source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox' | 'Inorganic-GEM';
   tempK: number;
   verdict: string;
   summary: string;
@@ -801,6 +804,7 @@ export interface WorkspaceState {
   reactionModelDir: string;
   pythonCustomPath: string;
   reactionModelStatus: ReactionModelStatus | null;
+  graphEditModelStatus: GraphEditModelStatus | null;
   isDownloadingModel: boolean;
   isInstallingReactionDeps: boolean;
   isDownloadingXtb: boolean;
@@ -1010,6 +1014,8 @@ export interface WorkspaceState {
   activatePortableMode: () => Promise<void>;
   setReactionModelEnabled: (enabled: boolean) => void;
   refreshReactionModelStatus: () => Promise<void>;
+  refreshGraphEditModelStatus: () => Promise<void>;
+  downloadGraphEditModel: (opts?: { mirrorPrefix?: string; localPath?: string }) => Promise<void>;
   downloadOfflineReactionModel: (hfEndpoint?: string) => Promise<void>;
   exportReactionModelOnnx: () => Promise<void>;
   downloadInt8Model: (mirrorPrefix?: string) => Promise<void>;
@@ -1188,6 +1194,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   reactionModelDir: '',
   pythonCustomPath: '',
   reactionModelStatus: null,
+  graphEditModelStatus: null,
   isDownloadingModel: false,
   isInstallingReactionDeps: false,
   exportModalTab: 'export',
@@ -2016,6 +2023,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       toluene: 'toluene',
       acetonitrile: 'acetonitrile',
       dmso: 'dmso',
+      dmf: 'dmf',
       protic_alcohol: 'methanol',
       liquid_nh3: 'water',
       neat: null,
@@ -3429,13 +3437,48 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   refreshReactionModelStatus: async () => {
     const { reactionModelDir, pythonCustomPath } = get();
     try {
-      const st = await getReactionModelStatus(reactionModelDir, pythonCustomPath);
+      const [st, ge] = await Promise.all([
+        getReactionModelStatus(reactionModelDir, pythonCustomPath),
+        getGraphEditModelStatus().catch(() => null),
+      ]);
       set((s) => ({
         reactionModelStatus: st,
+        graphEditModelStatus: ge ?? s.graphEditModelStatus,
         reactionModelEnabled: st.installed ? true : s.reactionModelEnabled,
       }));
     } catch {
       // ignore
+    }
+  },
+  refreshGraphEditModelStatus: async () => {
+    try {
+      const ge = await getGraphEditModelStatus();
+      set({ graphEditModelStatus: ge });
+    } catch {
+      // ignore
+    }
+  },
+  downloadGraphEditModel: async (opts) => {
+    set({ statusMessage: '正在安装轻量化 GraphEdit-BE ONNX 图编辑扩展…' });
+    const stopGe = trackDownloadProgress();
+    try {
+      const ge = await downloadGraphEditModel({
+        mirrorPrefix: opts?.mirrorPrefix,
+        localPath: opts?.localPath,
+      });
+      stopGe();
+      set({
+        graphEditModelStatus: ge,
+        statusMessage: ge.onnxReady
+          ? `GraphEdit-BE ONNX 扩展已就绪（${ge.modelPath}）`
+          : ge.message,
+      });
+    } catch (err) {
+      stopGe();
+      set({
+        statusMessage: `GraphEdit-BE ONNX 安装失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+      throw err;
     }
   },
 

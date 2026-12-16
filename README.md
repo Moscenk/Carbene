@@ -50,8 +50,12 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 #### 2. 浏览器式多标签页画布、直接拖拽推演与 25+189 机理图谱
 - **浏览器式多标签页画布**：顶部标签栏支持 `localStorage` 自动保存、双击内联重命名、拖拽排序、中键/直接关闭、右键菜单（复制/关闭其他）、**`+ 新画布 ▾`** 快速开启空白画布或教学示范关、独立 `pan`/`zoom` 视口记忆，以及 `Alt+N`/`Alt+W`/`Alt+1..9` 快捷键。
 - **显式多反应物与教材级方程式**：原生支持 `A + B ⟶ [中间体] ⟶ C + D` 超边方程、单向 / 可逆（`⇌`）/ 共振（`↔`）/ 逆合成（`⇒`）箭头与自动分层排版；活性中间体自动以**虚线边框 + `[ ⋯ ]` 方括号 + 自旋徽标**区分，过渡态标注 `[ ⋯ ]‡`。
-- **像沙盒一样直接操作卡片**：
-  - **直接拖卡碰撞混合与纯 Rust 原生 ONNX 三阶段校验**：把物质卡片拖到另一张卡片上松手，立即自动推演跨领域反应（卡宾 / 自由基 / 经典有机 / 路易斯酸碱 / 配合物取代 / **多反应物 N ≥ 3 调度** / **Hückel 4n+2 / 4n 芳香性与反芳香性判别** / **旁观离子感知的标准电极电势 E° 无机氧化还原配平**），并附带**非阻断式 NFPA 704 + UN GHS 危险分级提示**；未命中规则或开启二阶段校验时，在 **Rust 原生 `ort` + `tokenizers`** 引擎中零 Python 调用本地 ReactionT5v2 INT8 与 GFN2-xTB 执行双轨热力学筛选，自动补全小分子副产物并连接全部反应物；左侧推演报告支持一键收起并在需要时随时重新展开；
+- **卡片碰撞沙盒、全化学域无机平衡与多轨交叉共识（v0.6.0）**：
+  - **IUPAC *Red Book* 分子式与实时物态 `(s)/(l)/(g)/(aq)`**：内部索引沿用 Hill 规范键，卡片展示自动将无机物按阳离子在前 / 含氧酸 H 在前 / 电负性序格式化（如 `NaN₃`、`H₂SO₄`、`KMnO₄`、`NH₄Cl`），并按当前温度与溶剂实时标注物态及「实测值 / 估算值」来源；
+  - **反应类型 × 溶解度 × 安全一票否决（Safety Veto）溶剂引擎**：新增 `DMF` 选项，精确区分纯无机水相与「有机底物 + 离子亲核盐（如 `NaN₃`/`NaCN` + `R–Br`）」极性非质子 S<sub>N</sub>2 体系，并对叠氮 × `DCM`/`CCl₄`（防二叠氮甲烷震爆）、强氧化剂 × 醚/醇/DMSO/DMF、强氢负离子 × 水/醇实行硬性一票否决；
+  - **Rust 离线无机热力学平衡求解器（NASA9 GEM + 水相 $E^\circ$/$K_{\text{sp}}$/$\text{p}K_a$）**：当一阶段未命中纯无机反应时自动跳过仅适于有机的 `ReactionT5v2`，直接基于内置 2,030 条 NASA Glenn CEA 9 系数热力学多项式运行两阶段单纯形吉布斯自由能最小化（GEM），并联立水相沉淀、金属置换、氧化还原与强酸置换硫氰酸盐/碳酸盐平衡；
+  - **内置 BE 矩阵图编辑核 + 可选轻量化 `GraphEdit-BE` ONNX 扩展与 RRF 共识 UI**：内置零依赖 BE 矩阵键变推演，并支持在「引擎中心」按需挂载 ~1 MB 纯稠密 `GraphEdit-BE` ONNX 扩展，与 `ReactionT5v2` 及 `GFN2-xTB` 组成「图编辑 + 序列 + 量子热力学」多轨 RRF 共识裁决（天然严格原子守恒，杜绝 `[Rh]` 类幻觉晋升）；
+  - **多步 DAG 级联与片段级 SE(3) 3D 反应路径**：支持直接拖卡碰撞（N ≥ 3 调度、Hückel 芳香性、旁观离子感知 E° 配平）、下游步骤脏链一键全路线重算、片段级 SE(3) 四元数 SLERP 动画与 `GFN2-xTB --path` 多帧实算 XYZ 轨迹回放。
   - **直接拉线与边热力学**：从端口拖出连线或合并为共反应物（`+`）；任意反应边可一键 **`计算 ΔG`**（优先 GFN2-xTB，无后端时回退 L1 BDE + 熵变估算）。
 - **25 套精绘弯箭头图谱 + 189+ 反应机理库 + 底物实时动态机理**：内置包含 Diels–Alder、`Sₙ1`、`SᴇAr` 硝化、格氏加成、Fischer 酯化、Wittig、Suzuki 偶联、Claisen、Beckmann、硼氢化、Daniell 氧化还原等 **25 套语义几何锚定弯箭头动画**，并与全量 **189+ 条可检索反应机理库（含 Eyring ΔG‡ 能垒曲线）** 打通；针对用户自己绘制的卤代烃 / 烯烃 / 羰基底物，还能实时把弯箭头投影到底物骨架上演示。
 
@@ -102,6 +106,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 | 2D 绘图（碳链/弯箭头/304+模板）、3D、波谱、25+189 机理图谱、ELN/矢量导出 | ✅ **开箱即用** | 零配置，全程离线 |
 | Tier 0 极速化学百科与快速加料（10,000 条） | ✅ **开箱即用** | 内置精选库，优先 `< 2 ms` 内存检索；未命中可联网查 PubChem |
 | Tier 1 全量离线核心库 v2.0.0（567,468 条物质 + 12 张参考表） | 🔘 **Standard/Extended 直带** | Standard 与 Extended 便携包及 NSIS 标准版直接附带于 `data/kb/`；Lite 版可在化学百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip`（自动 SHA-256 校验） |
+| 离线轻量化图编辑（`GraphEdit-BE`） | ✅ **BE 核内置 / 🔘 ONNX 可选（~1 MB）** | 内置纯 Rust BE 矩阵严格守恒图编辑；可在「引擎」中心按需挂载 `GraphEdit-BE` ONNX 与 `ReactionT5v2` 组成图+序列多轨共识 |
 | 离线正向反应预测（ReactionT5v2 INT8 ONNX） | 🔘 **Extended 预置 / 一键安装（192 MB）** | Extended 版开箱即用；其它版本在顶栏「引擎」中心点击一键下载模型权重，**由 Rust 原生 `ort` + `tokenizers` 直接加载 `onnxruntime.dll` 推理**（彻底零 Python / PyTorch 依赖，CPU 约 `0.33 秒`/次） |
 | GFN2-xTB 构象优化 / 福井热图 / 频率动画 | 🔘 **Extended 预置 / 一键安装** | Extended 版预置在 `sidecar/xtb/`；其它版本在顶栏「引擎」中心一键下载安装 |
 | OpenBabel / ORCA DFT 直跑 | ⚠️ **需自备** | 引擎中心填写可执行文件路径或放入 `data/binaries/`（ORCA 因授权协议限制不可再分发） |
@@ -114,7 +119,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 **环境要求**：Node.js 18+、`pnpm`、Rust 工具链（Windows 需 MSVC Build Tools）。
 
 ```powershell
-# 1. 运行 Rust 单元测试 + 前端 57 项回归测试、457 组对比度审计与知识库质量门禁
+# 1. 运行 Rust 单元测试 + 前端 81 项回归测试、457 组对比度审计与知识库质量门禁
 cargo test --workspace
 pnpm test
 
@@ -148,7 +153,12 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 ### Key Features
 
 - **Pro-Grade 2D Editor & Curved-Arrow Reasoning**: Textbook skeletal layout (proper heteroatom anchoring, vertical H stacking for in-chain `–NH–`, exact bond clipping, `sp²` exterior anti-bisector carbonyl calibration, mitered centered double bonds eliminating vertex steps, widest-gap dynamic lone pairs, `(E)/(Z)` & `(R)/(S)`-preserving 2D cleanup, collision-free atom badges), ChemDraw-style **left vertical floating tool & element rail**, drag-to-extend zigzag **Carbon Chain (`K`)**, ChemDraw-aligned hotkeys (`r`=`Br`, `Shift+R`=`R1`, `k`=chain, `b`=bond), quick `+`/`−`/`•` controls, **3× high-DPI PNG copy**, `Ctrl+C`/`Ctrl+V` clipboard SMILES/V2000 MOL/CDXML exchange, isometric 2D projections for 3D cages (adamantane, amantadine, cubane, norbornane, bicyclo[2.2.2]octane, prismane), `2e` curved arrows & `1e` radical fish-hooks powered by the Rust BE-matrix engine, and **304+ templates** with attach/ring-fusion.
-- **Browser-Style Multi-Tab Canvas, Direct Card Interaction & `25 + 189+` Mechanism Atlas**: Persistent connected browser tabs (inline double-click rename, drag-and-drop reorder, middle-click close, right-click menu, `+ New Canvas ▾` presets, per-tab viewport persistence), native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedges, dashed `[ ⋯ ]` intermediate / `[ ⋯ ]‡` transition-state cards with spin badges, direct card-collision reaction deduction (organic / carbene / radical / Lewis acid-base / coordination / **multi-reactant N ≥ 3 scheduling** / **Hückel 4n+2 / 4n aromaticity classifier** / **spectator-ion-aware E° redox balancer** + **non-blocking NFPA 704 & UN GHS hazard badges** + **pure Rust ReactionT5v2 INT8 / GFN2-xTB verification with automatic byproduct materialization & collapsible deduction report**), one-click reaction-edge **`ΔG` calculation** (GFN2-xTB / L1 BDE+entropy), **25 flagship semantically anchored curved-arrow atlases** linked with **189+ searchable mechanisms & Eyring ΔG‡ curves**, plus **dynamic real-time `2e` mechanism projection** directly onto the user's drawn substrates (`SN2`, `E2`, alkene epoxidation/addition, carbonyl nucleophilic addition).
+- **Full-Domain Sandbox, Inorganic Thermodynamic GEM Solver & Multi-Track Consensus (v0.6.0)**:
+  - **IUPAC Red Book Inorganic Display Formulas & Live Physical States `(s)/(l)/(g)/(aq)`**: Preserves pure Hill keys for DB indexing while displaying inorganic species in textbook IUPAC order (`NaN₃`, `H₂SO₄`, `KMnO₄`, `NH₄Cl`), paired with real-time temperature/solvent phase resolution labeled explicitly with **实测值 / 估算值** provenance.
+  - **Reaction-Class × Solubility × Safety-Veto Solvent Engine**: Adds `DMF` support, differentiates pure aqueous inorganic systems from organic `SN2` reactions with ionic nucleophiles (`NaN₃` / `NaCN` + `R–Br` → `DMF`/`DMSO`/`MeCN`), and enforces hard safety vetoes (e.g., azide × `DCM`/`CCl₄` to prevent explosive diazidomethane `CH₂(N₃)₂`, strong oxidants × ethers/alcohols/DMSO/DMF, strong hydrides × protic solvents).
+  - **Rust Offline Inorganic Equilibrium Solver (`NASA9 GEM` + Aqueous `E°`/`Ksp`/`pKa`)**: Automatically bypasses `ReactionT5v2` on unmatched pure inorganic mixtures and solves Gibbs energy minimization via Two-Phase Simplex over 2,030 NASA Glenn CEA 9-coefficient species alongside aqueous precipitation, metal displacement, and strong acid + thiocyanate/carbonate reactions.
+  - **Built-in BE-Matrix Graph-Edit Core + Pluggable `GraphEdit-BE` ONNX Extension & Multi-Track Consensus UI**: Combines a zero-dependency deterministic BE-matrix editor, an optional ~1 MB dense `GraphEdit-BE` ONNX model in the Engine Center, `ReactionT5v2`, and `GFN2-xTB` through Reciprocal Rank Fusion (RRF) with strict atom-conservation hallucination rejection (`多轨共识` / `xTB 仲裁` badges).
+  - **Multi-Step DAG Dirty Cascade & SE(3) 3D Trajectories**: Native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedges, Hückel `4n+2`/`4n` classification, rigid-body SE(3) quaternion SLERP animations with optional `GFN2-xTB --path` multi-frame XYZ trajectories, `25` anchored curved-arrow visual atlases linked with `189+` mechanisms, and dynamic `2e` mechanism projection onto user substrates.
 - **Decoupled Export vs. Local Engine Center & 5 Semantic Themes**: Dedicated toolbar entries for publication/ELN export and local compute engines (**pure Rust native ONNX `ReactionT5v2 INT8`** with zero Python runtime, `GFN2-xTB`, `OpenBabel`, portable mode), plus 5 built-in themes (`epaper-warm`, `dark-slate`, `sage-paper`, `lab-blueprint`, `mono-high-contrast`) powered by a 3-tier semantic CSS variable system.
 - **3D Conformers & Local Quantum Chemistry**: MMFF94s-minimized 3D conformers, HOMO/LUMO volumetric `.cube` orbitals, and direct integration with **GFN2-xTB** (`--alpb` implicit solvation, Fukui `f⁻`/`f⁺` heatmaps, real Hessian vibrational modes), plus ORCA `.inp` / Gaussian `.gjf` export and `.cube`/`.out` drag-and-drop visualization.
 - **Spectroscopy, Descriptors, 4-Tier Systematic Naming & Biopolymers**: ¹H/¹³C NMR (HOSE codes, solvent switching, interactive peak-to-atom highlighting), IR, CIP `(R)/(S)` & `(E)/(Z)`, LogP/TPSA, Hückel MO, CFT complexes, Hammett pKa microspecies, multi-step retrosynthesis trees, **4-tier Structure → Name resolution (`L1 Core 10k idCode` → `L2 557k SQLite` → `L3 PubChem InChIKey/IUPAC` → `L4 Deterministic IUPAC + CCS 2017 Chinese Translator`)**, peptide/DNA/RNA/HELM v2 builders (`pep:AGFV`, `dna:ATGC`, `rna:AUGC`), and OCSR image-to-structure recognition.
@@ -163,6 +173,7 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 | 2D drawing (`K` carbon chain, `304+` templates), 3D conformers, spectroscopy, `25+189` mechanisms, ELN export | ✅ **Ready** | Zero configuration, fully offline |
 | Tier 0 fast compound picker & encyclopedia (`10,000` curated entries) | ✅ **Ready** | Built in (`< 2 ms` priority fast path); falls back to PubChem online |
 | Tier 1 Core offline DB v2.0.0 (`567,468` compounds + 12 reference tables) | 🔘 **Standard / Extended** | Bundled in `portable-standard.zip`, `portable-extended.zip` and NSIS Standard; Lite can import `carbene-tier1-core-v2.0.0.zip` (SHA-256 verified) |
+| Lightweight graph editing (`GraphEdit-BE`) | ✅ **BE Core Built-in / 🔘 ONNX Optional (~1 MB)** | Built-in zero-dependency conserved BE-matrix editor; optionally mount `GraphEdit-BE` ONNX in Engine Center for `Graph + Sequence` RRF consensus with `ReactionT5v2` |
 | Offline forward reaction prediction (ReactionT5v2 INT8 ONNX) | 🔘 **Extended / One click (`192 MB`)** | Pre-bundled in Extended; other editions download model weights in Engine Center and run **natively in Rust via `ort` + `tokenizers` + `onnxruntime.dll`** (`0.33 s`/prediction on CPU, zero Python/PyTorch) |
 | GFN2-xTB optimization / `--alpb` / Fukui heatmaps / vibrations | 🔘 **Extended / One click** | Pre-bundled in Extended (`sidecar/xtb/`); other editions one-click install in Engine Center |
 | OpenBabel / ORCA DFT | ⚠️ **Bring your own** | Set binary path in Engine Center or place inside `data/binaries/` (ORCA license prohibits redistribution) |

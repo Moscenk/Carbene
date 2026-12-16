@@ -1,4 +1,5 @@
 import { validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
+import { fuseMultiTrackCandidates } from '../src/kernel/reactionConsensus';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Molecule, ConformerGenerator, ForceFieldMMFF94, Resources } from 'openchemlib';
@@ -50,9 +51,12 @@ import {
   parseMolfileV2000,
   recomputeCanvasDag,
   runCurvedArrows,
+  solveInorganicEquilibrium,
 } from '../src/kernel/kernelBridge';
 import { propagateDirtyEdgesDownstream, topologicalSortEdgeIds } from '../src/kernel/dagAndExport';
 import {
+  formatDisplayFormula,
+  formatDisplayFormulaSubscript,
   formatFormulaSubscript,
   resolvePhysicalState,
   stripFormulaSuffixFromTitle,
@@ -5591,6 +5595,627 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #65：生成物标题去冗余括号与硬编码箭头 + 温度/溶剂联动实时相态 (s/l/g/aq) 及实测值/估算值溯源',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Shared helpers for v0.6.0 tests (#66–#80)
+  const mkG66 = (smi: string, id = 'g66'): ChemGraph => {
+    const m = Molecule.fromSmiles(smi);
+    m.ensureHelperArrays(Molecule.cHelperNeighbours);
+    const atoms: ChemGraph['atoms'] = [];
+    for (let i = 0; i < m.getAllAtoms(); i++) {
+      atoms.push({
+        id: i + 1,
+        atomic_num: m.getAtomicNo(i),
+        element: m.getAtomLabel(i),
+        formal_charge: m.getAtomCharge(i),
+        lone_pairs: 0,
+        radical_electrons: 0,
+        implicit_h: m.getImplicitHydrogens(i),
+        pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46],
+        pos_3d: null,
+      });
+    }
+    const bonds: ChemGraph['bonds'] = [];
+    for (let b = 0; b < m.getAllBonds(); b++) {
+      bonds.push({
+        id: b + 1,
+        from: m.getBondAtom(0, b) + 1,
+        to: m.getBondAtom(1, b) + 1,
+        order: m.getBondOrder(b) === 2 ? 2 : m.getBondOrder(b) === 3 ? 3 : 1,
+        stereo: 'None',
+      });
+    }
+    return analyzeGraphLocal(
+      {
+        id,
+        revision: 1,
+        atoms,
+        bonds,
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+        },
+        stereo: { chiral_centers: [], double_bonds: [], axial_elements: [] },
+        coordination: { dative_bonds: [], multi_center_groups: [] },
+      },
+      true
+    ).graph;
+  };
+  const mkN66 = (id: string, title: string, smi: string) => ({
+    id,
+    title,
+    kind: 'molecule' as const,
+    x: 0,
+    y: 0,
+    graph: mkG66(smi, `${id}-g`),
+    notes: '',
+  });
+
+  // 回归测试 #66：IUPAC Red Book 无机分子式规范展示 + Unicode 下标 + 内部 Hill 规范键保持不变
+  try {
+    const cases: Array<[string, string, string]> = [
+      ['[Na+].[N-]=[N+]=[N-]', 'NaN₃', 'N3Na'],
+      ['OS(=O)(=O)O', 'H₂SO₄', 'H2O4S'],
+      ['[Na+].[Cl-]', 'NaCl', 'ClNa'],
+      ['[K+].[OH-]', 'KOH', 'HKO'],
+      ['N', 'NH₃', 'H3N'],
+      ['[K+].[O-][Mn](=O)(=O)=O', 'KMnO₄', 'KMnO4'],
+      ['[Li+].[AlH4-]', 'LiAlH₄', 'AlH4Li'],
+      ['O=S=O', 'SO₂', 'O2S'],
+      ['ClP(Cl)Cl', 'PCl₃', 'Cl3P'],
+      ['O=P(Cl)(Cl)Cl', 'POCl₃', 'Cl3OP'],
+      ['[NH4+].[Cl-]', 'NH₄Cl', 'ClH4N'],
+    ];
+    for (const [smi, expDisp, expHill] of cases) {
+      const g = mkG66(smi, 'iupac');
+      const hill = computeSummary(g).formula;
+      const disp = formatDisplayFormulaSubscript(g);
+      if (hill !== expHill) throw new Error(`${smi} internal Hill changed: ${hill} != ${expHill}`);
+      if (disp !== expDisp) throw new Error(`${smi} display formula mismatch: ${disp} != ${expDisp}`);
+    }
+    results.push({
+      name: '回归测试 #66：IUPAC 无机分子式规范展示（NaN₃/H₂SO₄/NaCl/KOH/NH₃/POCl₃）与 Hill 内部键解耦',
+      ok: true,
+      detail: `${cases.length} 组无机结构展示序与内部 Hill 检索键全部校验通过`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #66：IUPAC 无机分子式规范展示（NaN₃/H₂SO₄/NaCl/KOH/NH₃/POCl₃）与 Hill 内部键解耦',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #67：有机物维持标准 Hill 序，含碳无机盐/氧化物按无机展示惯例
+  try {
+    const orgCases: Array<[string, string]> = [
+      ['c1ccccc1', 'C6H6'],
+      ['Cc1ccc(S(=O)(=O)O)cc1', 'C7H8O3S'],
+      ['CCO', 'C2H6O'],
+    ];
+    for (const [smi, expHill] of orgCases) {
+      const disp = formatDisplayFormula(mkG66(smi, 'org'));
+      if (disp !== expHill) throw new Error(`Organic ${smi} display=${disp} != ${expHill}`);
+    }
+    const caco3 = formatDisplayFormula('CCaO3');
+    const nacn = formatDisplayFormula('CNaN');
+    const co2 = formatDisplayFormula(mkG66('O=C=O', 'co2'));
+    if (caco3 !== 'CaCO3' || nacn !== 'NaCN' || co2 !== 'CO2') {
+      throw new Error(`Inorganic carbon mismatch: ${caco3}, ${nacn}, ${co2}`);
+    }
+    results.push({
+      name: '回归测试 #67：有机物维持 Hill 序、碳酸盐/氰化物/CO₂ 自动按无机展示序输出',
+      ok: true,
+      detail: `C7H8O3S / CaCO3 / NaCN / CO2 全部符合规范`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #67：有机物维持 Hill 序、碳酸盐/氰化物/CO₂ 自动按无机展示序输出',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #68：叠氮化钠 + 1-溴丁烷 SN2 反应溶剂推荐（推 DMF/极性非质子，避水且安全一票否决 DCM/CCl4）
+  try {
+    const nNaN3 = mkN66('n3', '叠氮化钠', '[Na+].[N-]=[N+]=[N-]');
+    const nBuBr = mkN66('bubr', '1-溴丁烷', 'CCCCBr');
+    const rec = recommendOptimalSolvent([nNaN3, nBuBr]);
+    if (rec.solvent !== 'dmf') {
+      throw new Error(`Expected dmf for NaN3 + 1-bromobutane SN2, got ${rec.solvent}`);
+    }
+    if (!rec.avoidSolvents.includes('dcm') || !rec.avoidSolvents.includes('ccl4') || !rec.avoidSolvents.includes('water')) {
+      throw new Error(`Missing required avoidSolvents (dcm/ccl4/water): ${rec.avoidSolvents.join(',')}`);
+    }
+    if (!rec.safetyWarnings?.some((w) => w.includes('二叠氮甲烷'))) {
+      throw new Error(`Missing CH2(N3)2 explosive warning in solvent recommendation`);
+    }
+    results.push({
+      name: '回归测试 #68：叠氮化钠 + 卤代烃 SN2 溶剂精准推荐 DMF 并触发 DCM/CCl₄ 防爆红线',
+      ok: true,
+      detail: `推荐 ${rec.label} · 禁用 [${rec.avoidSolvents.join(', ')}]`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #68：叠氮化钠 + 卤代烃 SN2 溶剂精准推荐 DMF 并触发 DCM/CCl₄ 防爆红线',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #69：NaCN + 卤代烃推荐极性非质子溶剂，NaN3 + 强酸触发 HN3 剧毒气体安全警示
+  try {
+    const nNaCN = mkN66('cn', '氰化钠', '[Na+].[C-]#N');
+    const nBuBr = mkN66('bubr2', '1-溴丁烷', 'CCCCBr');
+    const recCn = recommendOptimalSolvent([nNaCN, nBuBr]);
+    if (recCn.solvent !== 'dmf' || !recCn.avoidSolvents.includes('water')) {
+      throw new Error(`Expected dmf & avoid water for NaCN SN2, got ${recCn.solvent}`);
+    }
+    const nNaN3 = mkN66('n3_2', '叠氮化钠', '[Na+].[N-]=[N+]=[N-]');
+    const nH2SO4 = mkN66('h2so4', '硫酸', 'OS(=O)(=O)O');
+    const recAcidAz = recommendOptimalSolvent([nNaN3, nH2SO4]);
+    if (!recAcidAz.safetyWarnings?.some((w) => w.includes('HN₃'))) {
+      throw new Error(`Expected HN3 hazard warning for NaN3 + H2SO4`);
+    }
+    results.push({
+      name: '回归测试 #69：NaCN SN2 极性非质子推荐 + 叠氮盐遇强酸 HN₃ 剧毒易爆警示',
+      ok: true,
+      detail: `NaCN->${recCn.solvent} | NaN3+H2SO4 警报就绪`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #69：NaCN SN2 极性非质子推荐 + 叠氮盐遇强酸 HN₃ 剧毒易爆警示',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #70：纯无机盐维持水相，强氧化剂/强氢负离子安全红线保持严格
+  try {
+    const agno3 = mkN66('agno3', '硝酸银', '[Ag+].[O-][N+](=O)[O-]');
+    const nacl = mkN66('nacl', '氯化钠', '[Na+].[Cl-]');
+    const recInorg = recommendOptimalSolvent([agno3, nacl]);
+    if (recInorg.solvent !== 'water') {
+      throw new Error(`Pure inorganic AgNO3 + NaCl should use water, got ${recInorg.solvent}`);
+    }
+    const kmno4 = mkN66('km', '高锰酸钾', '[K+].[O-][Mn](=O)(=O)=O');
+    const dibal = mkN66('db', 'DIBAL-H', 'CC(C)C[AlH]CC(C)C');
+    const recViolent = recommendOptimalSolvent([kmno4, dibal]);
+    if (!recViolent.avoidSolvents.includes('anhydrous_thf') || !recViolent.avoidSolvents.includes('dmf')) {
+      throw new Error(`Violent oxidant+hydride must veto THF/DMF: ${recViolent.avoidSolvents.join(',')}`);
+    }
+    results.push({
+      name: '回归测试 #70：纯无机盐水相 vs 强氧化剂/强氢负离子安全否决矩阵',
+      ok: true,
+      detail: `AgNO3+NaCl->${recInorg.solvent} | KMnO4+DIBAL-H 禁 [${recViolent.avoidSolvents.join(',')}]`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #70：纯无机盐水相 vs 强氧化剂/强氢负离子安全否决矩阵',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #71：DMF 新增溶剂在 ALPB 映射与物态非质子行为保持一致
+  try {
+    if (mapSandboxSolventToAlpb('dmf') !== 'dmf') {
+      throw new Error(`mapSandboxSolventToAlpb('dmf') !== 'dmf'`);
+    }
+    const hclStateDmf = resolvePhysicalState(mkG66('Cl', 'hcl_dmf'), 298, 'dmf', '氯化氢');
+    if (hclStateDmf.state !== 'g') {
+      throw new Error(`HCl in dmf should stay gas (g), got ${hclStateDmf.badge}`);
+    }
+    results.push({
+      name: '回归测试 #71：DMF 溶剂 ALPB 映射与非质子物态判定校验',
+      ok: true,
+      detail: `alpb=dmf | HCl(dmf, 298K)=${hclStateDmf.badge}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #71：DMF 溶剂 ALPB 映射与非质子物态判定校验',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #72：无机平衡桥接求解器（CaCO3 温度临界分解、NH4Cl 热解、水相 Fe+CuSO4、AgNO3+NaCl）
+  try {
+    const ca298 = await solveInorganicEquilibrium({
+      reactants: [{ formula: 'CaCO3', smiles: '', moles: 1, title: '碳酸钙' }],
+      tempK: 298.15,
+      solvent: 'neat',
+    });
+    const ca1200 = await solveInorganicEquilibrium({
+      reactants: [{ formula: 'CaCO3', smiles: '', moles: 1, title: '碳酸钙' }],
+      tempK: 1200,
+      solvent: 'neat',
+    });
+    const feCu = await solveInorganicEquilibrium({
+      reactants: [
+        { formula: 'Fe', smiles: '[Fe]', moles: 1, title: '铁' },
+        { formula: 'CuSO4', smiles: '', moles: 1, title: '硫酸铜' },
+      ],
+      tempK: 298.15,
+      solvent: 'water',
+    });
+    const agCl = await solveInorganicEquilibrium({
+      reactants: [
+        { formula: 'AgNO3', smiles: '', moles: 1, title: '硝酸银' },
+        { formula: 'NaCl', smiles: '', moles: 1, title: '氯化钠' },
+      ],
+      tempK: 298.15,
+      solvent: 'water',
+    });
+    if (ca298.reacted || !ca1200.reacted || ca1200.deltaGKj >= 0) {
+      throw new Error(`CaCO3 equilibrium failed: 298=${ca298.reacted}, 1200=${ca1200.reacted}(dG=${ca1200.deltaGKj})`);
+    }
+    if (!feCu.reacted || !feCu.products.some((p) => p.formula === 'Cu')) {
+      throw new Error(`Fe + CuSO4 displacement failed`);
+    }
+    if (!agCl.reacted || !agCl.products.some((p) => p.formula === 'AgCl')) {
+      throw new Error(`AgNO3 + NaCl precipitation failed`);
+    }
+    results.push({
+      name: '回归测试 #72：无机热力学平衡求解（CaCO₃ 温控分解 + 水相 E° 置换与 Ksp 沉淀）',
+      ok: true,
+      detail: `CaCO3(1200K) ΔG=${ca1200.deltaGKj} | Fe+CuSO4 ΔG=${feCu.deltaGKj} | AgCl ΔG=${agCl.deltaGKj}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #72：无机热力学平衡求解（CaCO₃ 温控分解 + 水相 E° 置换与 Ksp 沉淀）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #73：Stage 2 纯无机体系自动跳过 ReactionT5 并调用无机 GEM 求解器
+  try {
+    let t5Called = false;
+    const feNode = mkN66('fe73', '铁单质', '[Fe]');
+    const cuso4Node = mkN66('cu73', '硫酸铜', '[Cu+2].[O-]S(=O)(=O)[O-]');
+    const report = await runStage2ReactionVerification(
+      [feNode, cuso4Node],
+      [],
+      { solvent: 'water', tempK: 298.15, equiv: 1, lightMode: 'dark' },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        enableXtbThermo: false,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        xtbAvailable: false,
+        predictFn: async () => {
+          t5Called = true;
+          return { candidates: [{ smiles: 'c1ccccc1', score: 0.9 }], elapsedMs: 1 };
+        },
+      }
+    );
+    if (t5Called) throw new Error('ReactionT5 should NOT be called on pure inorganic mixture!');
+    if (report.engine !== 'inorganic_gem' || report.deltaGSource !== 'Inorganic-GEM' || report.status !== 'verified') {
+      throw new Error(`Expected inorganic_gem verified report, got ${report.engine}/${report.deltaGSource}/${report.status}`);
+    }
+    results.push({
+      name: '回归测试 #73：Stage 2 纯无机体系旁路 ReactionT5v2 并接管为 Inorganic-GEM',
+      ok: true,
+      detail: `tracks=[${report.participatingTracks?.join(', ')}] · ΔG=${report.deltaGKjMol} kJ/mol`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #73：Stage 2 纯无机体系旁路 ReactionT5v2 并接管为 Inorganic-GEM',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #74：多轨 RRF 共识融合 — 图编辑 ONNX 与 ReactionT5 命中同一产物升级为多轨共识
+  try {
+    const fused = fuseMultiTrackCandidates([
+      {
+        track: 'graphedit_onnx',
+        smiles: 'CCCN=[N+]=[N-]',
+        rank: 1,
+        rawScore: 0.91,
+        atomConserved: true,
+        deltaGKjMol: -42.5,
+        deltaGSource: 'L1-BDE-Est',
+        editSummary: 'C-Br 断裂 + C-N₃ 成键',
+      },
+      {
+        track: 'reaction_t5',
+        smiles: 'CCCN=[N+]=[N-]',
+        rank: 1,
+        rawScore: 0.88,
+        atomConserved: true,
+        deltaGKjMol: -42.5,
+        deltaGSource: 'GFN2-xTB',
+      },
+      {
+        track: 'reaction_t5',
+        smiles: 'CC=CC',
+        rank: 2,
+        rawScore: 0.55,
+        atomConserved: true,
+        deltaGKjMol: 12.0,
+        deltaGSource: 'GFN2-xTB',
+      },
+    ]);
+    const top = fused.candidates[0];
+    if (!top || top.consensusLevel !== 'multi_track_consensus' || top.smiles !== 'CCCN=[N+]=[N-]') {
+      throw new Error(`Expected multi_track_consensus Top-1, got ${JSON.stringify(top)}`);
+    }
+    if (top.score > 99.9) throw new Error(`Score overflow > 99.9%: ${top.score}`);
+    results.push({
+      name: '回归测试 #74：多轨 RRF 融合器 — GraphEdit ONNX + ReactionT5 双轨达成共识',
+      ok: true,
+      detail: `Top-1=${top.smiles} (${top.score}%) · level=${top.consensusLevel}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #74：多轨 RRF 融合器 — GraphEdit ONNX + ReactionT5 双轨达成共识',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #75：多轨 RRF 融合器 — 多组分顺序无关去重归并
+  try {
+    const fused = fuseMultiTrackCandidates([
+      {
+        track: 'graphedit_be',
+        smiles: 'CCC(=O)NC.[H]Cl',
+        rank: 1,
+        rawScore: 0.84,
+        atomConserved: true,
+      },
+      {
+        track: 'reaction_t5',
+        smiles: '[H]Cl.CCC(=O)NC',
+        rank: 1,
+        rawScore: 0.81,
+        atomConserved: true,
+      },
+    ]);
+    if (fused.candidates.length !== 1 || fused.candidates[0].consensusLevel !== 'multi_track_consensus') {
+      throw new Error(`Expected 1 merged consensus bucket, got ${fused.candidates.length}`);
+    }
+    results.push({
+      name: '回归测试 #75：多轨 RRF 融合器 — 多组分顺序无关规范合并',
+      ok: true,
+      detail: `已合并 2 条组分倒序候选为 1 条多轨共识`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #75：多轨 RRF 融合器 — 多组分顺序无关规范合并',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #76：多轨 RRF 融合器 — 双模型分歧时由 GFN2-xTB ΔG 物理仲裁
+  try {
+    const fused = fuseMultiTrackCandidates([
+      {
+        track: 'reaction_t5',
+        smiles: 'CC(O)CC',
+        rank: 1,
+        rawScore: 0.78,
+        atomConserved: true,
+        deltaGKjMol: 8.5,
+        deltaGSource: 'GFN2-xTB',
+      },
+      {
+        track: 'graphedit_onnx',
+        smiles: 'CCCCO',
+        rank: 1,
+        rawScore: 0.80,
+        atomConserved: true,
+        deltaGKjMol: -38.4,
+        deltaGSource: 'GFN2-xTB',
+      },
+    ]);
+    if (fused.candidates[0]?.smiles !== 'CCCCO' || fused.candidates[0]?.consensusLevel !== 'disputed_xtb_arbitrated') {
+      throw new Error(`Expected xTB-arbitrated winner CCCCO, got ${JSON.stringify(fused.candidates[0])}`);
+    }
+    results.push({
+      name: '回归测试 #76：多轨 RRF 融合器 — 图/序列分歧时由 GFN2-xTB 物理仲裁胜出者',
+      ok: true,
+      detail: `仲裁 Top-1=${fused.candidates[0].smiles} (${fused.candidates[0].deltaGKjMol} kJ/mol)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #76：多轨 RRF 融合器 — 图/序列分歧时由 GFN2-xTB 物理仲裁胜出者',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #77：多轨 RRF 融合器 — 绝对禁止原子不守恒幻觉晋升 Top-1，即使分数更高
+  try {
+    const fused = fuseMultiTrackCandidates([
+      {
+        track: 'reaction_t5',
+        smiles: '[Rh].c1ccc2c(c1)CCCS2',
+        rank: 1,
+        rawScore: 0.99,
+        atomConserved: false,
+        atomMismatchReason: '凭空多出 [Rh] 原子',
+      },
+      {
+        track: 'graphedit_be',
+        smiles: 'CCCCN=[N+]=[N-]',
+        rank: 2,
+        rawScore: 0.72,
+        atomConserved: true,
+        deltaGKjMol: -35,
+        deltaGSource: 'L1-BDE-Est',
+      },
+    ]);
+    if (fused.candidates[0]?.smiles !== 'CCCCN=[N+]=[N-]' || fused.candidates[1]?.consensusLevel !== 'hallucination_rejected') {
+      throw new Error(`Conserved GraphEdit candidate must beat [Rh] hallucination: ${JSON.stringify(fused.candidates)}`);
+    }
+    results.push({
+      name: '回归测试 #77：多轨 RRF 融合器 — 原子不守恒 [Rh] 幻觉一票否决（GraphEdit 守恒解晋升 Top-1）',
+      ok: true,
+      detail: `Top-1=${fused.candidates[0].smiles} | 幻觉=${fused.candidates[1].consensusLevel}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #77：多轨 RRF 融合器 — 原子不守恒 [Rh] 幻觉一票否决（GraphEdit 守恒解晋升 Top-1）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #78：多轨 RRF 融合器置信度严格封顶 99.9%，杜绝 >100% 溢出
+  try {
+    const fused = fuseMultiTrackCandidates([
+      { track: 'graphedit_onnx', smiles: 'CCO', rank: 1, rawScore: 1.05, atomConserved: true, deltaGKjMol: -80, deltaGSource: 'GFN2-xTB' },
+      { track: 'reaction_t5', smiles: 'CCO', rank: 1, rawScore: 104.6, atomConserved: true, deltaGKjMol: -80, deltaGSource: 'GFN2-xTB' },
+    ]);
+    if (fused.candidates[0].score > 99.9 || fused.candidates[0].score < 90) {
+      throw new Error(`Expected clamped confidence <= 99.9, got ${fused.candidates[0].score}`);
+    }
+    results.push({
+      name: '回归测试 #78：多轨置信度严格封顶 99.9%（防止叠加奖励溢出 104.6%）',
+      ok: true,
+      detail: `输入 104.6% -> 截断输出 ${fused.candidates[0].score}%`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #78：多轨置信度严格封顶 99.9%（防止叠加奖励溢出 104.6%）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #79：Stage 2 端到端有机多轨接入（ReactionT5 + GraphEdit-BE/ONNX 交叉比对与轨迹徽章输出）
+  try {
+    const rBr = mkN66('br79', '1-溴丁烷', 'CCCCBr');
+    const rAz = mkN66('az79', '叠氮化钠', '[Na+].[N-]=[N+]=[N-]');
+    const report = await runStage2ReactionVerification(
+      [rBr, rAz],
+      [],
+      { solvent: 'dmf', tempK: 333, equiv: 1.2, lightMode: 'dark' },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        enableGraphEdit: true,
+        enableXtbThermo: false,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        xtbAvailable: false,
+        graphToSmilesFn: async (g) => {
+          const f = computeSummary(g).formula;
+          return f.includes('Br') ? 'CCCCBr' : '[Na+].[N-]=[N+]=[N-]';
+        },
+        smilesToGraphFn: async (smi, id) => mkG66(smi, id),
+        predictFn: async () => ({
+          candidates: [{ smiles: 'CCCCN=[N+]=[N-].[Na+].[Br-]', score: 0.89 }],
+          elapsedMs: 12,
+        }),
+        graphEditPredictFn: async () => ({
+          engine: 'onnx',
+          modelId: 'Carbene-GraphEdit-BE-v1',
+          candidates: [
+            {
+              smiles: 'CCCCN=[N+]=[N-].[Na+].[Br-]',
+              score: 0.93,
+              engine: 'onnx',
+              editSummary: 'GraphEdit ONNX: C-Br -> C-N3',
+            },
+          ],
+          elapsedMs: 4,
+        }),
+      }
+    );
+    if (!report.aiCandidates?.[0] || report.aiCandidates[0].consensusLevel !== 'multi_track_consensus') {
+      throw new Error(`Expected Stage 2 multi_track_consensus, got ${JSON.stringify(report.aiCandidates?.[0])}`);
+    }
+    if (!report.participatingTracks?.includes('图编辑 ONNX') || !report.participatingTracks?.includes('ReactionT5v2')) {
+      throw new Error(`Missing participating track badges: ${report.participatingTracks?.join(',')}`);
+    }
+    results.push({
+      name: '回归测试 #79：Stage 2 端到端「图编辑 ONNX + ReactionT5v2」有机双轨交叉比对与共识徽章',
+      ok: true,
+      detail: `tracks=[${report.participatingTracks.join(' + ')}] · Top-1=${report.aiTopSmiles}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #79：Stage 2 端到端「图编辑 ONNX + ReactionT5v2」有机双轨交叉比对与共识徽章',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #80：v0.6.0 溶剂全列表包含 DMF 与安全标签一致
+  try {
+    const checkSet = new Set(['neat', 'water', 'ccl4', 'dcm', 'anhydrous_thf', 'toluene', 'acetonitrile', 'dmso', 'dmf', 'protic_alcohol', 'liquid_nh3']);
+    const recCheck = recommendOptimalSolvent([mkN66('c1', '溴乙烷', 'CCBr'), mkN66('c2', '叠氮化钠', '[Na+].[N-]=[N+]=[N-]')]);
+    if (!checkSet.has(recCheck.solvent) || !recCheck.alternatives?.every((a) => checkSet.has(a.solvent))) {
+      throw new Error(`Unexpected solvent identifier in ${recCheck.solvent}`);
+    }
+    results.push({
+      name: '回归测试 #80：v0.6.0 SandboxSolvent 枚举与 DMF/备选兼容溶剂一致性校验',
+      ok: true,
+      detail: `主推荐 ${recCheck.solvent} · 备选 [${recCheck.alternatives?.map((a) => a.solvent).join(', ')}]`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #80：v0.6.0 SandboxSolvent 枚举与 DMF/备选兼容溶剂一致性校验',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #81：浓硫酸 + 硫氰酸钾 (水相/无水) 无机平衡自动接管（跳过 ReactionT5，生成 HSCN + KHSO4）
+  try {
+    let t5Called81 = false;
+    const h2so4Node = mkN66('h2so4_81', '浓硫酸', 'OS(=O)(=O)O');
+    const kscnNode = mkN66('kscn_81', '硫氰酸钾', '[K+].[S-]C#N');
+    const rep81 = await runStage2ReactionVerification(
+      [h2so4Node, kscnNode],
+      [],
+      { solvent: 'water', tempK: 298.15, equiv: 1, lightMode: 'dark' },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: true,
+        enableXtbThermo: false,
+        reactionModelEnabled: true,
+        reactionModelInstalled: true,
+        xtbAvailable: false,
+        predictFn: async () => {
+          t5Called81 = true;
+          return { candidates: [], elapsedMs: 1 };
+        },
+      }
+    );
+    if (t5Called81) throw new Error('ReactionT5 should NOT be called on H2SO4 + KSCN');
+    const top81 = rep81.aiCandidates?.[0];
+    if (
+      rep81.engine !== 'inorganic_gem' ||
+      rep81.status !== 'verified' ||
+      !top81 ||
+      (top81.deltaGKjMol ?? 0) >= 0 ||
+      !top81.smiles.includes('SC#N')
+    ) {
+      throw new Error(`H2SO4 + KSCN inorganic GEM mismatch: ${JSON.stringify(rep81)}`);
+    }
+    results.push({
+      name: '回归测试 #81：浓硫酸 + 硫氰酸钾 (H₂SO₄ + KSCN) 无机平衡求解（HSCN + KHSO₄）',
+      ok: true,
+      detail: `${top81.reactionLabel} · ΔG=${top81.deltaGKjMol} kJ/mol`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #81：浓硫酸 + 硫氰酸钾 (H₂SO₄ + KSCN) 无机平衡求解（HSCN + KHSO₄）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

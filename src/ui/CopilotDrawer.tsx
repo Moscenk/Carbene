@@ -41,6 +41,7 @@ import { generateOfflineIupacName } from '../kernel/iupacEngine';
 import { splitThinkTags } from '../kernel/thinkTags';
 import { fetchAiModels, streamAiChat, type AiToolCall } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
+import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { solveHuckelMO } from '../kernel/quantumEngine';
 import { analyzeReactionEdge } from '../kernel/reactionKnowledgeBase';
 import { predictSpectroscopy } from '../kernel/spectroscopyEngine';
@@ -284,7 +285,7 @@ function buildDeterministicChemContext(
 
   const parts: string[] = [];
   parts.push(
-    `• 基础信息：分子式 ${summary.formula} · MW ${summary.mol_weight.toFixed(2)} · 净电荷 ${summary.net_charge} · HBD/HBA = ${summary.hbd_count}/${summary.hba_count}`
+    `• 基础信息：分子式 ${formatDisplayFormulaSubscript(graph)} · MW ${summary.mol_weight.toFixed(2)} · 净电荷 ${summary.net_charge} · HBD/HBA = ${summary.hbd_count}/${summary.hba_count}`
   );
   if (iupac) parts.push(`• 离线命名参考：${iupac}`);
   if (ocl) {

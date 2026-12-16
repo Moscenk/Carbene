@@ -1,5 +1,5 @@
 import * as OCL from 'openchemlib';
-import { computeSummary, elementByNum } from './localKernel';
+import { analyzeGraphLocal, computeSummary, elementByNum } from './localKernel';
 import {
   autoCompleteSmallByproducts,
   checkRearrangementPlausibility,
@@ -14,13 +14,24 @@ import {
   enumerateFukuiCandidates,
   isTauriRuntime,
   parseMolfileV2000,
+  predictGraphEditOffline,
   predictReactionOffline,
   runXtbReactionPath,
   runXtbRefine,
+  solveInorganicEquilibrium,
   type AlignedComplexXyz,
   type FukuiReactionCandidate,
+  type GraphEditPredictionResult,
+  type InorganicEquilibriumRequest,
+  type InorganicEquilibriumResult,
   type XtbPathResult,
 } from './kernelBridge';
+import {
+  fuseMultiTrackCandidates,
+  TRACK_LABEL_ZH,
+  type ConsensusTrack,
+  type TrackCandidateInput,
+} from './reactionConsensus';
 import type { CanvasNode, ChemGraph } from './types';
 import type {
   SandboxNodeBlueprint,
@@ -318,10 +329,14 @@ export interface Stage2VerifyOptions {
   reactionModelStatusMessage?: string;
   reactionModelDir?: string;
   pythonCustomPath?: string;
+  enableGraphEdit?: boolean;
+  graphEditModelDir?: string;
   xtbAvailable: boolean;
   xtbCustomPath?: string;
   /** 可选注入预测与 SMILES 转换函数（用于单元测试与桌面端自定义后端） */
   predictFn?: (reactant: string, reagent: string, topK: number) => Promise<{ candidates: Array<{ smiles: string; score: number }>; elapsedMs: number }>;
+  graphEditPredictFn?: (reactants: ChemGraph[], topK?: number) => Promise<GraphEditPredictionResult>;
+  solveInorganicFn?: (req: InorganicEquilibriumRequest) => Promise<InorganicEquilibriumResult>;
   graphToSmilesFn?: (graph: ChemGraph) => Promise<string>;
   smilesToGraphFn?: (smiles: string, id: string) => Promise<ChemGraph | null>;
   runXtbFn?: (
@@ -396,6 +411,8 @@ function solventToReagentSmiles(solvent: SandboxReactionConditions['solvent']): 
       return 'CC#N';
     case 'dmso':
       return 'CS(=O)C';
+    case 'dmf':
+      return 'CN(C)C=O';
     case 'anhydrous_thf':
       return 'C1CCOC1';
     case 'neat':
@@ -477,6 +494,53 @@ export function validateMlCandidateSmilesHard(smiles: string): { ok: boolean; re
 
 async function parseSmilesToGraphSafe(smiles: string, id: string): Promise<ChemGraph | null> {
   try {
+    if (typeof Worker === 'undefined') {
+      const m = OCL.Molecule.fromSmiles(smiles);
+      m.ensureHelperArrays(OCL.Molecule.cHelperNeighbours);
+      const atoms: ChemGraph['atoms'] = [];
+      for (let i = 0; i < m.getAllAtoms(); i++) {
+        atoms.push({
+          id: i + 1,
+          atomic_num: m.getAtomicNo(i),
+          element: m.getAtomLabel(i),
+          formal_charge: m.getAtomCharge(i),
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: m.getImplicitHydrogens(i),
+          pos_2d: [m.getAtomX(i) * 46, m.getAtomY(i) * 46],
+          pos_3d: null,
+        });
+      }
+      const bonds: ChemGraph['bonds'] = [];
+      for (let b = 0; b < m.getAllBonds(); b++) {
+        bonds.push({
+          id: b + 1,
+          from: m.getBondAtom(0, b) + 1,
+          to: m.getBondAtom(1, b) + 1,
+          order: m.getBondOrder(b) === 2 ? 2 : m.getBondOrder(b) === 3 ? 3 : 1,
+          stereo: 'None',
+        });
+      }
+      if (atoms.length === 0) return null;
+      return analyzeGraphLocal(
+        {
+          id,
+          revision: 1,
+          atoms,
+          bonds,
+          overlays: {
+            partial_charges: [],
+            charge_source: 'GasteigerL1',
+            fukui_nucleophilic: null,
+            fukui_electrophilic: null,
+            hbd_atoms: [],
+            hba_atoms: [],
+            diagnostics: [],
+          },
+        },
+        true
+      ).graph;
+    }
     const mol2d = await smilesTo2DMolfileWorker(smiles);
     const [, graph] = await parseMolfileV2000(mol2d, id);
     if (!graph || graph.atoms.length === 0) return null;
@@ -692,6 +756,13 @@ export async function runStage2ReactionVerification(
   let t5EchoFilteredCount = 0;
   let t5RejectedHallucinations = 0;
   let fukuiAttempted = false;
+  let inorganicGemResult: InorganicEquilibriumResult | null = null;
+  let usedGraphEditOnnx = false;
+  const participatingTrackSet = new Set<ConsensusTrack>();
+  if (productBlueprints.length > 0 && mode === 'verify') {
+    participatingTrackSet.add('rule_engine');
+  }
+  const graphEditTrackInputs: TrackCandidateInput[] = [];
   const aiCandidates: Stage2CandidateEval[] = [];
 
   const alpbSolvent = mapSandboxSolventToAlpb(conditions.solvent);
@@ -763,7 +834,67 @@ export async function runStage2ReactionVerification(
   const hasStrongHydrideInMix = rProfiles.some((p) => p.isStrongHydride);
   const isViolentInorgRedoxOod = hasTMOxidant && hasStrongHydrideInMix;
   if (isPureInorganicMixture) {
-    details.push('当前为纯无机 / 无机单碳盐体系（如氰化物/碳酸盐/无机酸碱），已跳过仅适用于有机合成的 ReactionT5v2，由 Layer 0 酸碱/无机物性引擎主导推演。');
+    details.push('当前为纯无机 / 无机单碳盐体系（如氰化物/碳酸盐/无机酸碱），已跳过仅适用于有机合成的 ReactionT5v2，转由无机热力学平衡（NASA9 GEM / 水相 E°·Ksp）求解。');
+  }
+  if (
+    isPureInorganicMixture &&
+    !opts.stage1Blocked &&
+    !(opts.stage2Resolved && mode === 'fallback_predict')
+  ) {
+    try {
+      const inorgReq: InorganicEquilibriumRequest = {
+        reactants: reactantNodes.map((n, idx) => ({
+          formula: computeSummary(n.graph).formula,
+          smiles: '',
+          moles: opts.reactantCoeffs?.[idx] ?? 1,
+          title: n.title,
+        })),
+        tempK: conditions.tempK,
+        solvent: conditions.solvent,
+      };
+      inorganicGemResult = await (opts.solveInorganicFn ?? solveInorganicEquilibrium)(inorgReq);
+      if (inorganicGemResult.mode !== 'none') {
+        participatingTrackSet.add('inorganic_gem');
+        details.push(inorganicGemResult.summaryZh);
+        if (inorganicGemResult.reacted && inorganicGemResult.products.length > 0) {
+          const mainP = inorganicGemResult.products[0];
+          const restPs = inorganicGemResult.products.slice(1);
+          const unifiedSmiles = inorganicGemResult.products
+            .map((p) => p.smiles || p.displayFormula)
+            .filter(Boolean)
+            .join('.');
+          const gemCand: Stage2CandidateEval = {
+            smiles: unifiedSmiles || `${mainP.displayFormula}`,
+            score: 94.0,
+            deltaGKjMol: inorganicGemResult.deltaGKj,
+            deltaGSource: 'Inorganic-GEM',
+            reactionLabel: inorganicGemResult.equationText || '无机热力学平衡',
+            isRuleMatch: mode === 'verify',
+            byproducts: restPs.map((p) => ({
+              formula: p.displayFormula || p.formula,
+              smiles: p.smiles || p.displayFormula,
+              coeff: p.moles,
+              plausibility: 'common',
+              note: `${p.nameZh} (${p.phase === 'gas' ? 'g' : p.phase === 'aqueous' ? 'aq' : p.phase === 'liquid' ? 'l' : 's'})`,
+            })),
+            byproductAudit: {
+              verdict: 'confirmed_stable',
+              label: '严格原子守恒 · 热力学平衡解',
+              rationale: inorganicGemResult.diagnostics.join('；') || inorganicGemResult.summaryZh,
+            },
+            consensusLevel: 'single_track_verified',
+            consensusNote: inorganicGemResult.summaryZh,
+            tracks: ['无机 GEM'],
+          };
+          aiCandidates.push(gemCand);
+          aiTopSmiles = gemCand.smiles;
+          aiConfidence = gemCand.score;
+          aiVerdict = 'verified';
+        }
+      }
+    } catch (e) {
+      details.push(`无机平衡求解异常：${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   if (isViolentInorgRedoxOod) {
     details.push('检测到过渡金属强氧化剂（如 KMnO₄/Cr(VI)）与强氢负离子剧烈氧化还原冲突，超出有机 ReactionT5v2 适用域，已跳过 AI 预测以防金属幻觉。');
@@ -776,6 +907,7 @@ export async function runStage2ReactionVerification(
     details.push('Stage 2A 确定性酸碱/沉淀规则已完结，跳过有机 ReactionT5v2。');
   }
   if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && !isPureInorganicMixture && !isViolentInorgRedoxOod && opts.enableReactionT5 && canUseT5) {
+    participatingTrackSet.add('reaction_t5');
     try {
       const smilesList = await Promise.all(
         reactantNodes.map((n) => (opts.graphToSmilesFn ? opts.graphToSmilesFn(n.graph) : graphToSmilesWorker(n.graph)).catch(() => ''))
@@ -1511,10 +1643,111 @@ export async function runStage2ReactionVerification(
     }
   }
 
+  // --- Stage 2A-Graph: 轻量化图编辑轨道（Built-in BE 核心 / 可选 GraphEdit-BE ONNX）与 RRF 多轨共识 ---
+  if (
+    !opts.stage1Blocked &&
+    !(opts.stage2Resolved && mode === 'fallback_predict') &&
+    !isPureInorganicMixture &&
+    !isViolentInorgRedoxOod &&
+    opts.enableGraphEdit !== false &&
+    (tauri || Boolean(opts.graphEditPredictFn))
+  ) {
+    try {
+      const geRes = await (opts.graphEditPredictFn ?? predictGraphEditOffline)(
+        reactantNodes.map((n) => n.graph),
+        4,
+        opts.graphEditModelDir
+      );
+      if (geRes.candidates.length > 0) {
+        const geTrack: ConsensusTrack = geRes.engine === 'onnx' ? 'graphedit_onnx' : 'graphedit_be';
+        if (geRes.engine === 'onnx') usedGraphEditOnnx = true;
+        participatingTrackSet.add(geTrack);
+        const reactantGraphs = reactantNodes.map((n) => n.graph);
+        for (let gi = 0; gi < geRes.candidates.length; gi++) {
+          const gc = geRes.candidates[gi];
+          const hard = validateMlCandidateSmilesHard(gc.smiles);
+          if (!hard.ok) continue;
+          const candGraph = opts.smilesToGraphFn
+            ? await opts.smilesToGraphFn(gc.smiles, `ge-${gi}`)
+            : await parseSmilesToGraphSafe(gc.smiles, `ge-${gi}`);
+          let candDeltaG: number | null = null;
+          let candConserved = true;
+          if (candGraph) {
+            const bal = checkReactionAtomBalance(reactantGraphs, [candGraph], opts.reactantCoeffs, [1]);
+            candConserved = bal.balanced;
+            if (candConserved) {
+              candDeltaG = estimateReactionDeltaGLocal(
+                reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
+                [{ graph: candGraph, coeff: 1 }],
+                conditions.tempK
+              ).deltaGKjMol;
+            }
+          }
+          graphEditTrackInputs.push({
+            track: geTrack,
+            smiles: gc.smiles,
+            rank: gi + 1,
+            rawScore: gc.score,
+            atomConserved: candConserved,
+            atomMismatchReason: candConserved ? undefined : '图编辑碎片未闭合守恒',
+            deltaGKjMol: candDeltaG,
+            deltaGSource: 'L1-BDE-Est',
+            editSummary: gc.editSummary,
+          });
+        }
+        details.push(
+          `${TRACK_LABEL_ZH[geTrack]} 生成 ${geRes.candidates.length} 个 строго守恒图编辑候选（耗时 ${geRes.elapsedMs} ms）`.replace('строго', '严格')
+        );
+      }
+    } catch (geErr) {
+      details.push(`图编辑轨道跳过：${geErr instanceof Error ? geErr.message : String(geErr)}`);
+    }
+  }
+
+  // 多轨 RRF 交叉共识融合（当图编辑轨道产生了守恒候选时，与 ReactionT5 / Fukui-BE 候选执行共识裁决）
+  let consensusSummary: string | undefined;
+  if (graphEditTrackInputs.length > 0 || (aiCandidates.length > 0 && participatingTrackSet.size >= 2)) {
+    const t5Inputs: TrackCandidateInput[] = aiCandidates.map((c, idx) => ({
+      track: usedFukuiBeXtb && !t5Ran ? 'xtb_thermo' : t5Ran ? 'reaction_t5' : 'xtb_thermo',
+      smiles: c.smiles,
+      rank: idx + 1,
+      rawScore: c.score,
+      atomConserved: !c.atomMismatchWarning,
+      atomMismatchReason: c.atomMismatchWarning,
+      deltaGKjMol: c.deltaGKjMol,
+      deltaGSource: c.deltaGSource,
+      deltaGDaggerKjMol: c.deltaGDaggerKjMol,
+      barrierSource: c.barrierSource,
+      byproducts: c.byproducts,
+      byproductAudit: c.byproductAudit,
+      reactionLabel: c.reactionLabel,
+      isRuleMatch: c.isRuleMatch,
+    }));
+    const fused = fuseMultiTrackCandidates([...t5Inputs, ...graphEditTrackInputs], { topK: 5 });
+    if (fused.candidates.length > 0) {
+      aiCandidates.length = 0;
+      aiCandidates.push(...fused.candidates);
+      for (const t of fused.participatingTracks) participatingTrackSet.add(t);
+      consensusSummary = fused.consensusSummary;
+      const topFused = fused.candidates.find((c) => !c.atomMismatchWarning);
+      if (topFused) {
+        aiTopSmiles = topFused.smiles;
+        aiConfidence = topFused.score;
+        if (topFused.consensusLevel === 'multi_track_consensus') {
+          aiVerdict = 'verified';
+        }
+      }
+      details.push(fused.consensusSummary);
+    }
+  }
+
   // --- Stage 2B: GFN2-xTB 实算一阶段规则产物热力学 ΔG 筛选 ---
   let deltaGKjMol: number | null = null;
-  let deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' = 'L1-BDE-Est';
+  let deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' = 'L1-BDE-Est';
   let usedXtb = false;
+  if (canUseXtb && reactantXtbSum !== null) {
+    participatingTrackSet.add('xtb_thermo');
+  }
 
   if (productBlueprints.length > 0) {
     const balance = checkReactionAtomBalance(
@@ -1618,6 +1851,9 @@ export async function runStage2ReactionVerification(
         `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
       );
     }
+  } else if (inorganicGemResult?.reacted && inorganicGemResult.products.length > 0) {
+    deltaGKjMol = inorganicGemResult.deltaGKj;
+    deltaGSource = 'Inorganic-GEM';
   } else if (aiCandidates.length > 0 && aiCandidates[0].deltaGKjMol !== null) {
     deltaGKjMol = aiCandidates[0].deltaGKjMol;
     deltaGSource = aiCandidates[0].deltaGSource;
@@ -1634,46 +1870,58 @@ export async function runStage2ReactionVerification(
           : `热力学不利（ΔG ≈ +${deltaGKjMol} kJ/mol，${deltaGSource}），需外加驱动力或存在更有利副路径`;
 
   const engine: Stage2VerificationReport['engine'] =
-    usedFukuiBeXtb
-      ? 'fukui_be_xtb'
-      : aiVerdict !== 'unavailable' && usedXtb
-        ? 'hybrid'
-        : aiVerdict !== 'unavailable'
-          ? 'reactiont5'
-          : usedXtb
-            ? 'xtb_delta_g'
-            : 'local_thermo_est';
+    inorganicGemResult && inorganicGemResult.mode !== 'none'
+      ? 'inorganic_gem'
+      : usedFukuiBeXtb
+        ? 'fukui_be_xtb'
+        : usedGraphEditOnnx && t5Ran
+          ? 'hybrid'
+          : usedGraphEditOnnx
+            ? 'graphedit'
+            : aiVerdict !== 'unavailable' && usedXtb
+              ? 'hybrid'
+              : aiVerdict !== 'unavailable'
+                ? 'reactiont5'
+                : usedXtb
+                  ? 'xtb_delta_g'
+                  : 'local_thermo_est';
 
   const status: Stage2VerificationReport['status'] =
-    mode === 'fallback_predict'
-      ? aiTopSmiles
-        ? 'verified'
-        : 'unavailable'
-      : (aiVerdict === 'diverged' && Boolean(aiTopSmiles)) || (deltaGKjMol !== null && deltaGKjMol > 15)
-        ? 'diverged'
-        : 'verified';
+    inorganicGemResult?.reacted
+      ? 'verified'
+      : mode === 'fallback_predict'
+        ? aiTopSmiles
+          ? 'verified'
+          : 'unavailable'
+        : (aiVerdict === 'diverged' && Boolean(aiTopSmiles)) || (deltaGKjMol !== null && deltaGKjMol > 15)
+          ? 'diverged'
+          : 'verified';
 
   const summary =
     mode === 'fallback_predict'
-      ? usedFukuiBeXtb && aiTopSmiles
-        ? `Fukui-BE + GFN2-xTB 闭环预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}${realPathBarrierKj !== null ? `；ΔG‡ ≈ ${realPathBarrierKj} kJ/mol` : ''}）`
-        : aiTopSmiles
-          ? `ReactionT5 + ${deltaGSource} 接管预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
-          : t5RejectedHallucinations > 0
-            ? 'ReactionT5v2 已运行，但候选产物均违背原子守恒（已拦截 AI 幻觉），请检查同锅试剂相容性或改用分步反应条件'
-            : t5Ran && t5EchoFilteredCount > 0
-              ? 'ReactionT5v2 已运行，判定底物未发生反应（原样回显未反应底物，无有效新产物）'
-              : t5Ran
-                ? 'ReactionT5v2 已运行，未输出有效的新产物候选'
-                : t5Error
-                  ? `ReactionT5v2 调用异常（${t5Error}），请检查本地 Python 与 onnxruntime/tokenizers 环境`
-                  : isPureInorganicMixture
-                    ? `纯无机体系一阶段规则未命中（ReactionT5v2 仅适用于有机体系${canUseXtb ? '；GFN2-xTB 已就绪' : ''}）`
-                    : canUseXtb && fukuiAttempted
-                      ? `GFN2-xTB 已就绪并完成 Fukui-BE 扫描，但未生成满足原子守恒的新成键候选${!canUseT5 ? '（ReactionT5v2 环境未就绪，详情见下方）' : ''}`
-                      : canUseXtb
-                        ? `GFN2-xTB 已就绪，但当前体系未生成有效二阶段候选${!canUseT5 ? '（ReactionT5v2 未就绪，详情见下方）' : ''}`
-                        : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 或 GFN2-xTB'
+      ? inorganicGemResult?.reacted
+        ? inorganicGemResult.summaryZh
+        : usedFukuiBeXtb && aiTopSmiles
+          ? `Fukui-BE + GFN2-xTB 闭环预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}${realPathBarrierKj !== null ? `；ΔG‡ ≈ ${realPathBarrierKj} kJ/mol` : ''}）`
+          : aiTopSmiles
+            ? `${consensusSummary ? `${consensusSummary} · ` : ''}${t5Ran ? 'ReactionT5' : 'GraphEdit-BE'} + ${deltaGSource} 预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
+            : t5RejectedHallucinations > 0
+              ? 'ReactionT5v2 已运行，但候选产物均违背原子守恒（已拦截 AI 幻觉），请检查同锅试剂相容性或改用分步反应条件'
+              : t5Ran && t5EchoFilteredCount > 0
+                ? 'ReactionT5v2 已运行，判定底物未发生反应（原样回显未反应底物，无有效新产物）'
+                : t5Ran
+                  ? 'ReactionT5v2 已运行，未输出有效的新产物候选'
+                  : t5Error
+                    ? `ReactionT5v2 调用异常（${t5Error}），请检查本地 Python 与 onnxruntime/tokenizers 环境`
+                    : isPureInorganicMixture
+                      ? inorganicGemResult?.mode && inorganicGemResult.mode !== 'none'
+                        ? inorganicGemResult.summaryZh
+                        : `纯无机体系一阶段规则未命中（ReactionT5v2 仅适用于有机体系${canUseXtb ? '；GFN2-xTB 已就绪' : ''}）`
+                      : canUseXtb && fukuiAttempted
+                        ? `GFN2-xTB 已就绪并完成 Fukui-BE 扫描，但未生成满足原子守恒的新成键候选${!canUseT5 ? '（ReactionT5v2 环境未就绪，详情见下方）' : ''}`
+                        : canUseXtb
+                          ? `GFN2-xTB 已就绪，但当前体系未生成有效二阶段候选${!canUseT5 ? '（ReactionT5v2 未就绪，详情见下方）' : ''}`
+                          : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 或 GFN2-xTB'
       : aiVerdict === 'diverged' && aiTopSmiles
         ? `二阶段交叉校验发现分歧：ReactionT5 建议 ${aiTopSmiles}；${thermoVerdictText}`
         : aiVerdict === 'diverged' && t5RejectedHallucinations > 0
@@ -1716,6 +1964,8 @@ export async function runStage2ReactionVerification(
     aiTopSmiles,
     aiConfidence,
     aiCandidates: aiCandidates.length > 0 ? aiCandidates : undefined,
+    participatingTracks: [...participatingTrackSet].map((t) => TRACK_LABEL_ZH[t] ?? t),
+    consensusSummary,
     curvedArrowSuggestions,
     summary,
     details,

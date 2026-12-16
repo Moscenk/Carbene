@@ -124,7 +124,7 @@ const ORT_OFFICIAL_URL: &str =
 const ORT_OFFICIAL_URL: &str =
     "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-1.32.0.tgz";
 
-fn find_ort_dylib(model_dir: Option<&Path>, data_root: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn find_ort_dylib(model_dir: Option<&Path>, data_root: Option<&Path>) -> Option<PathBuf> {
     if let Ok(env_path) = std::env::var("ORT_DYLIB_PATH") {
         let p = PathBuf::from(env_path.trim());
         if p.exists() {
@@ -162,7 +162,7 @@ fn find_ort_dylib(model_dir: Option<&Path>, data_root: Option<&Path>) -> Option<
     cands.into_iter().find(|p| p.exists())
 }
 
-fn get_ort_env(model_dir: Option<&Path>) -> Result<&'static Environment, String> {
+pub(crate) fn get_ort_env(model_dir: Option<&Path>) -> Result<&'static Environment, String> {
     let res = ORT_ENV.get_or_init(|| {
         if let Some(dylib) = find_ort_dylib(model_dir, None) {
             ort::init_from(&dylib)
@@ -806,7 +806,7 @@ pub async fn download_with_progress(
 }
 
 /// 确保本地存在 ONNX Runtime 动态库（若 exe 同级或 sidecar/onnxruntime 未找到，自动从微软官方 GitHub Release 下载 ~12 MB）
-async fn ensure_ort_dylib(
+pub(crate) async fn ensure_ort_dylib(
     app: &AppHandle,
     model_dir: &Path,
     mirror_prefix: Option<&str>,

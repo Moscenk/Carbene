@@ -201,6 +201,24 @@ fn with_read_db<T>(
     f(db)
 }
 
+pub fn with_db_at_path_readonly<T>(
+    db_path: &Path,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    if !db_path.exists() {
+        return Err(format!("离线核心数据库不存在: {}", db_path.display()));
+    }
+    with_read_db(db_path, |db| f(&db.conn))
+}
+
+pub fn with_core_db_readonly<T>(
+    app: &AppHandle,
+    f: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let path = resolve_substances_db_path(app)?;
+    with_db_at_path_readonly(&path, f)
+}
+
 pub fn resolve_tier1_install_path(app: &AppHandle) -> Result<PathBuf, String> {
     let (root, _) = resolve_data_root(app)?;
     Ok(root.join("kb").join("carbene_core.sqlite"))

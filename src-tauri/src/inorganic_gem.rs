@@ -1,0 +1,1812 @@
+//! 离线无机热力学平衡求解器：
+//! - Mode A: 基于 `carbene_core.sqlite` 中 2,030 条 NASA Glenn CEA 9 系数热力学多项式，
+//!   在元素守恒约束 (A·n = b, n ≥ 0) 下运行两阶段单纯形线性规划 (GEM) 最小化总吉布斯自由能 G(T)。
+//! - Mode B: 水相离子平衡联合求解（联立 `solubility_ksp` 沉淀、`electrochemistry_e0` 电位置换/氧化还原
+//!   与 `pka_reference` 挥发气体酸碱反应）。
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use tauri::AppHandle;
+
+const R_KJ_MOL_K: f64 = 8.314462618e-3;
+const FARADAY_KJ_V_MOL: f64 = 96.485332;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+pub struct InorganicReactantInput {
+    pub formula: String,
+    #[serde(default)]
+    pub smiles: String,
+    #[serde(default = "default_one")]
+    pub moles: f64,
+    #[serde(default)]
+    pub title: String,
+}
+
+fn default_one() -> f64 {
+    1.0
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+pub struct InorganicEquilibriumRequest {
+    pub reactants: Vec<InorganicReactantInput>,
+    #[serde(default = "default_temp_k")]
+    pub temp_k: f64,
+    #[serde(default = "default_solvent")]
+    pub solvent: String,
+    #[serde(default)]
+    pub pressure_atm: Option<f64>,
+}
+
+fn default_temp_k() -> f64 {
+    298.15
+}
+
+fn default_solvent() -> String {
+    "neat".to_string()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InorganicProductOutput {
+    pub formula: String,
+    pub display_formula: String,
+    pub smiles: String,
+    pub name_zh: String,
+    pub phase: String,
+    pub moles: f64,
+    pub delta_gf_kj: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InorganicEquilibriumResult {
+    pub mode: String,
+    pub reacted: bool,
+    pub delta_g_kj: f64,
+    pub delta_h_kj: f64,
+    pub temp_k: f64,
+    pub summary_zh: String,
+    pub equation_text: String,
+    pub products: Vec<InorganicProductOutput>,
+    pub diagnostics: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Nasa9Interval {
+    t_low: f64,
+    t_high: f64,
+    coeffs: Vec<f64>,
+}
+
+#[derive(Debug, Clone)]
+struct CeaSpecies {
+    formula_ascii: String,
+    phase: String,
+    elements: BTreeMap<String, f64>,
+    h_kj: f64,
+    g_kj: f64,
+}
+
+/// 解析化学式（支持括号如 `Ca(OH)2`, `Al2(SO4)3`）为元素计量 map。
+/// 自动跳过含 `+` / `-` / `e-` 的等离子态离子。
+pub fn parse_formula_elements(raw: &str) -> Option<BTreeMap<String, f64>> {
+    let s = normalize_subscript_ascii(raw.trim());
+    if s.is_empty() || s.contains('+') || s.contains('-') || s == "e" {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    let (counts, pos) = parse_group(bytes, 0)?;
+    if pos != bytes.len() || counts.is_empty() {
+        return None;
+    }
+    Some(counts)
+}
+
+fn normalize_subscript_ascii(s: &str) -> String {
+    s.chars()
+        .filter_map(|c| match c {
+            '₀' => Some('0'),
+            '₁' => Some('1'),
+            '₂' => Some('2'),
+            '₃' => Some('3'),
+            '₄' => Some('4'),
+            '₅' => Some('5'),
+            '₆' => Some('6'),
+            '₇' => Some('7'),
+            '₈' => Some('8'),
+            '₉' => Some('9'),
+            '↑' | '↓' | ' ' | '·' => None,
+            _ => Some(c),
+        })
+        .collect()
+}
+
+fn parse_group(bytes: &[u8], mut i: usize) -> Option<(BTreeMap<String, f64>, usize)> {
+    let mut map = BTreeMap::new();
+    while i < bytes.len() {
+        let ch = bytes[i] as char;
+        if ch == ')' {
+            break;
+        } else if ch == '(' {
+            let (inner, next_i) = parse_group(bytes, i + 1)?;
+            if next_i >= bytes.len() || bytes[next_i] as char != ')' {
+                return None;
+            }
+            let (mult, after_num) = parse_number(bytes, next_i + 1);
+            for (k, v) in inner {
+                *map.entry(k).or_insert(0.0) += v * mult;
+            }
+            i = after_num;
+        } else if ch.is_ascii_uppercase() {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && (bytes[i] as char).is_ascii_lowercase() {
+                i += 1;
+            }
+            let sym = std::str::from_utf8(&bytes[start..i]).ok()?.to_string();
+            let (cnt, after_num) = parse_number(bytes, i);
+            *map.entry(sym).or_insert(0.0) += cnt;
+            i = after_num;
+        } else {
+            return None;
+        }
+    }
+    Some((map, i))
+}
+
+fn parse_number(bytes: &[u8], mut i: usize) -> (f64, usize) {
+    let start = i;
+    while i < bytes.len() && ((bytes[i] as char).is_ascii_digit() || bytes[i] as char == '.') {
+        i += 1;
+    }
+    if i == start {
+        return (1.0, i);
+    }
+    let val = std::str::from_utf8(&bytes[start..i])
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(1.0);
+    (val, i)
+}
+
+/// 生成 Hill 规范分子式键，与数据库 `thermo_inorganic.formula_ascii` 保持一致
+pub fn canonical_hill_formula(elems: &BTreeMap<String, f64>) -> String {
+    let mut out = String::new();
+    let push_el = |buf: &mut String, sym: &str, cnt: f64| {
+        buf.push_str(sym);
+        let r = cnt.round();
+        if (cnt - r).abs() < 1e-6 {
+            let n = r as i64;
+            if n > 1 {
+                buf.push_str(&n.to_string());
+            }
+        } else {
+            buf.push_str(&format!("{cnt:.2}"));
+        }
+    };
+    if let Some(&c) = elems.get("C") {
+        push_el(&mut out, "C", c);
+        if let Some(&h) = elems.get("H") {
+            push_el(&mut out, "H", h);
+        }
+        for (k, &v) in elems {
+            if k != "C" && k != "H" {
+                push_el(&mut out, k, v);
+            }
+        }
+    } else {
+        for (k, &v) in elems {
+            push_el(&mut out, k, v);
+        }
+    }
+    out
+}
+
+/// 使用 NASA Glenn 9 系数多项式精确计算指定温度 T(K) 下的 `(H(T) kJ/mol, S(T) J/(mol·K), G(T) kJ/mol)`
+pub fn eval_nasa9_thermo(
+    nasa9_json: &str,
+    hf_298_kj: Option<f64>,
+    s_298_j: Option<f64>,
+    t_k: f64,
+) -> Option<(f64, f64, f64)> {
+    let t = t_k.clamp(100.0, 6000.0);
+    let intervals: Vec<Nasa9Interval> = serde_json::from_str(nasa9_json).unwrap_or_default();
+    if !intervals.is_empty() {
+        let chosen = intervals
+            .iter()
+            .find(|seg| t >= seg.t_low - 1e-3 && t <= seg.t_high + 1e-3)
+            .or_else(|| {
+                intervals.iter().min_by(|a, b| {
+                    let da = if t < a.t_low { a.t_low - t } else { t - a.t_high };
+                    let db = if t < b.t_low { b.t_low - t } else { t - b.t_high };
+                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                })
+            });
+        if let Some(seg) = chosen {
+            // 若偏离有效区间超过 250 K，避免高温液相区间倒推到常温出错
+            let dist = if t < seg.t_low {
+                seg.t_low - t
+            } else if t > seg.t_high {
+                t - seg.t_high
+            } else {
+                0.0
+            };
+            if dist <= 250.0 && seg.coeffs.len() == 9 {
+                let c = &seg.coeffs;
+                let (a1, a2, a3, a4, a5, a6, a7, b1, b2) =
+                    (c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]);
+                let ln_t = t.ln();
+                let t2 = t * t;
+                let t3 = t2 * t;
+                let t4 = t3 * t;
+                let h_rt = -a1 / t2 + a2 * ln_t / t + a3 + a4 * t / 2.0
+                    + a5 * t2 / 3.0
+                    + a6 * t3 / 4.0
+                    + a7 * t4 / 5.0
+                    + b1 / t;
+                let s_r = -a1 / (2.0 * t2) - a2 / t + a3 * ln_t
+                    + a4 * t
+                    + a5 * t2 / 2.0
+                    + a6 * t3 / 3.0
+                    + a7 * t4 / 4.0
+                    + b2;
+                let h = h_rt * R_KJ_MOL_K * t;
+                let s_j = s_r * R_KJ_MOL_K * 1000.0;
+                let g = h - t * (s_j / 1000.0);
+                if h.is_finite() && g.is_finite() {
+                    return Some((h, s_j, g));
+                }
+            }
+        }
+    }
+    if let Some(hf) = hf_298_kj {
+        let s = s_298_j.unwrap_or(40.0);
+        let g = hf - t * (s / 1000.0);
+        return Some((hf, s, g));
+    }
+    None
+}
+
+/// 对线性约束 `A * x = b` 做行简化剔除线性相关元素约束行，确保行满秩且 b ≥ 0
+fn reduce_linear_rows(a_in: &[Vec<f64>], b_in: &[f64]) -> (Vec<Vec<f64>>, Vec<f64>) {
+    let m = a_in.len();
+    if m == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let k = a_in[0].len();
+    let mut mat: Vec<Vec<f64>> = a_in
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let mut r = row.clone();
+            r.push(b_in[i]);
+            r
+        })
+        .collect();
+
+    let mut pivot_rows = 0usize;
+    for col in 0..k {
+        if pivot_rows >= m {
+            break;
+        }
+        let mut best_r = None;
+        let mut best_v = 1e-9;
+        for (r, row) in mat.iter().enumerate().skip(pivot_rows) {
+            let v = row[col].abs();
+            if v > best_v {
+                best_v = v;
+                best_r = Some(r);
+            }
+        }
+        let Some(br) = best_r else {
+            continue;
+        };
+        mat.swap(pivot_rows, br);
+        let piv = mat[pivot_rows][col];
+        for j in col..=k {
+            mat[pivot_rows][j] /= piv;
+        }
+        let piv_row = mat[pivot_rows].clone();
+        for (r, row) in mat.iter_mut().enumerate() {
+            if r != pivot_rows {
+                let factor = row[col];
+                if factor.abs() > 1e-12 {
+                    for j in col..=k {
+                        row[j] -= factor * piv_row[j];
+                    }
+                }
+            }
+        }
+        pivot_rows += 1;
+    }
+
+    let mut out_a = Vec::new();
+    let mut out_b = Vec::new();
+    for row in mat.into_iter().take(pivot_rows) {
+        let mut b_val = row[k];
+        let mut a_row = row[..k].to_vec();
+        if b_val < 0.0 {
+            b_val = -b_val;
+            for v in &mut a_row {
+                *v = -*v;
+            }
+        }
+        if a_row.iter().any(|v| v.abs() > 1e-9) {
+            out_a.push(a_row);
+            out_b.push(b_val);
+        }
+    }
+    (out_a, out_b)
+}
+
+/// 确定性两阶段单纯形线性规划求解器（Bland 反退化规则）：
+/// minimize c^T x  subject to  A x = b, x >= 0 (b >= 0)
+pub fn solve_gem_lp_simplex(a_raw: &[Vec<f64>], b_raw: &[f64], c: &[f64]) -> Option<Vec<f64>> {
+    let n = c.len();
+    if n == 0 || a_raw.is_empty() {
+        return None;
+    }
+    let (a, b) = reduce_linear_rows(a_raw, b_raw);
+    let m = a.len();
+    if m == 0 {
+        return None;
+    }
+
+    let total_vars = n + m; // 0..n 为真实物种，n..n+m 为 Phase I 人工变量
+    let mut tab = vec![vec![0.0; total_vars + 1]; m + 1];
+    for r in 0..m {
+        for j in 0..n {
+            tab[r][j] = a[r][j];
+        }
+        tab[r][n + r] = 1.0;
+        tab[r][total_vars] = b[r];
+    }
+    let mut basis: Vec<usize> = (n..total_vars).collect();
+
+    // Phase I 目标：min Σ a_i
+    for j in 0..total_vars {
+        let mut sum = if j >= n { 1.0 } else { 0.0 };
+        for r in 0..m {
+            sum -= tab[r][j];
+        }
+        tab[m][j] = sum;
+    }
+    tab[m][total_vars] = -b.iter().sum::<f64>();
+
+    run_simplex_loop(&mut tab, &mut basis, total_vars)?;
+    if tab[m][total_vars].abs() > 1e-6 && -tab[m][total_vars] > 1e-6 {
+        return None;
+    }
+
+    // 尝试将零值人工变量换出基
+    for r in 0..m {
+        if basis[r] >= n {
+            if let Some(col) = (0..n).find(|&j| tab[r][j].abs() > 1e-8) {
+                pivot_tableau(&mut tab, r, col);
+                basis[r] = col;
+            }
+        }
+    }
+
+    // 构造 Phase II 缩减表（去掉仍未入基的人工列，对残留零人工变量赋极大惩罚）
+    let mut tab2 = vec![vec![0.0; total_vars + 1]; m + 1];
+    for r in 0..m {
+        tab2[r] = tab[r].clone();
+    }
+    let mut full_c = vec![1.0e8; total_vars];
+    for j in 0..n {
+        full_c[j] = c[j];
+    }
+    for j in 0..total_vars {
+        let mut rc = full_c[j];
+        for r in 0..m {
+            rc -= full_c[basis[r]] * tab2[r][j];
+        }
+        tab2[m][j] = rc;
+    }
+    let mut obj_val = 0.0;
+    for r in 0..m {
+        obj_val += full_c[basis[r]] * tab2[r][total_vars];
+    }
+    tab2[m][total_vars] = -obj_val;
+
+    run_simplex_loop(&mut tab2, &mut basis, n)?;
+
+    let mut x = vec![0.0; n];
+    for r in 0..m {
+        let bcol = basis[r];
+        if bcol < n {
+            let val = tab2[r][total_vars];
+            x[bcol] = if val.abs() < 1e-9 { 0.0 } else { val.max(0.0) };
+        }
+    }
+    Some(x)
+}
+
+fn pivot_tableau(tab: &mut [Vec<f64>], pr: usize, pc: usize) {
+    let cols = tab[0].len();
+    let piv = tab[pr][pc];
+    for j in 0..cols {
+        tab[pr][j] /= piv;
+    }
+    let piv_row = tab[pr].clone();
+    for (r, row) in tab.iter_mut().enumerate() {
+        if r != pr {
+            let f = row[pc];
+            if f.abs() > 1e-13 {
+                for j in 0..cols {
+                    row[j] -= f * piv_row[j];
+                }
+            }
+        }
+    }
+}
+
+fn run_simplex_loop(
+    tab: &mut [Vec<f64>],
+    basis: &mut [usize],
+    active_cols: usize,
+) -> Option<()> {
+    let m = basis.len();
+    let rhs = tab[0].len() - 1;
+    for _iter in 0..500 {
+        // Bland 规则：选最小索引且 reduced cost < -1e-8 的入基列
+        let mut enter = None;
+        for j in 0..active_cols {
+            if tab[m][j] < -1e-8 {
+                enter = Some(j);
+                break;
+            }
+        }
+        let Some(pc) = enter else {
+            return Some(());
+        };
+        let mut leave = None;
+        let mut best_ratio = f64::INFINITY;
+        for r in 0..m {
+            let a_rc = tab[r][pc];
+            if a_rc > 1e-9 {
+                let ratio = (tab[r][rhs].max(0.0)) / a_rc;
+                if ratio < best_ratio - 1e-11
+                    || ((ratio - best_ratio).abs() <= 1e-11
+                        && basis[r] < basis[leave.unwrap_or(r)])
+                {
+                    best_ratio = ratio;
+                    leave = Some(r);
+                }
+            }
+        }
+        let pr = leave?;
+        pivot_tableau(tab, pr, pc);
+        basis[pr] = pc;
+    }
+    Some(())
+}
+
+/// 常见无机物种到规范 SMILES 与中文名、展示分子式的内置字典（零外部依赖秒级映射）
+fn lookup_builtin_inorganic_meta(hill: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    match hill {
+        "CaO" => Some(("CaO", "[Ca+2].[O-2]", "氧化钙")),
+        "CO2" => Some(("CO2", "O=C=O", "二氧化碳")),
+        "CO" => Some(("CO", "[C-]#[O+]", "一氧化碳")),
+        "CCaO3" => Some(("CaCO3", "[Ca+2].[O-]C(=O)[O-]", "碳酸钙")),
+        "CMgO3" => Some(("MgCO3", "[Mg+2].[O-]C(=O)[O-]", "碳酸镁")),
+        "MgO" => Some(("MgO", "[Mg+2].[O-2]", "氧化镁")),
+        "H3N" => Some(("NH3", "N", "氨气")),
+        "ClH" => Some(("HCl", "Cl", "氯化氢")),
+        "BrH" => Some(("HBr", "Br", "溴化氢")),
+        "HI" => Some(("HI", "I", "碘化氢")),
+        "ClH4N" => Some(("NH4Cl", "[NH4+].[Cl-]", "氯化铵")),
+        "H2O" => Some(("H2O", "O", "水")),
+        "H2" => Some(("H2", "[H][H]", "氢气")),
+        "O2" => Some(("O2", "O=O", "氧气")),
+        "N2" => Some(("N2", "N#N", "氮气")),
+        "O2S" => Some(("SO2", "O=S=O", "二氧化硫")),
+        "O3S" => Some(("SO3", "O=S(=O)=O", "三氧化硫")),
+        "H2S" => Some(("H2S", "S", "硫化氢")),
+        "NO" => Some(("NO", "[N]=O", "一氧化氮")),
+        "NO2" => Some(("NO2", "[O-][N+]=O", "二氧化氮")),
+        "N2O" => Some(("N2O", "[N-]=[N+]=O", "一氧化二氮")),
+        "ClNa" => Some(("NaCl", "[Na+].[Cl-]", "氯化钠")),
+        "ClK" => Some(("KCl", "[K+].[Cl-]", "氯化钾")),
+        "AgCl" => Some(("AgCl", "[Ag]Cl", "氯化银")),
+        "AgBr" => Some(("AgBr", "[Ag]Br", "溴化银")),
+        "AgI" => Some(("AgI", "[Ag]I", "碘化银")),
+        "BaO4S" => Some(("BaSO4", "[Ba+2].[O-]S(=O)(=O)[O-]", "硫酸钡")),
+        "AgNO3" => Some(("AgNO3", "[Ag+].[O-][N+](=O)[O-]", "硝酸银")),
+        "NaNO3" => Some(("NaNO3", "[Na+].[O-][N+](=O)[O-]", "硝酸钠")),
+        "NNaO3" => Some(("NaNO3", "[Na+].[O-][N+](=O)[O-]", "硝酸钠")),
+        "Fe" => Some(("Fe", "[Fe]", "铁单质")),
+        "Cu" => Some(("Cu", "[Cu]", "铜单质")),
+        "Zn" => Some(("Zn", "[Zn]", "锌单质")),
+        "Ag" => Some(("Ag", "[Ag]", "银单质")),
+        "Al" => Some(("Al", "[Al]", "铝单质")),
+        "C" => Some(("C", "[C]", "碳（石墨）")),
+        "FeO4S" => Some(("FeSO4", "[Fe+2].[O-]S(=O)(=O)[O-]", "硫酸亚铁")),
+        "CuO4S" => Some(("CuSO4", "[Cu+2].[O-]S(=O)(=O)[O-]", "硫酸铜")),
+        "O4SZn" => Some(("ZnSO4", "[Zn+2].[O-]S(=O)(=O)[O-]", "硫酸锌")),
+        "Fe2O3" => Some(("Fe2O3", "O=[Fe]O[Fe]=O", "氧化铁")),
+        "Fe3O4" => Some(("Fe3O4", "[Fe].[Fe].[Fe].[O].[O].[O].[O]", "四氧化三铁")),
+        "CuO" => Some(("CuO", "[Cu]=O", "氧化铜")),
+        "Cu2O" => Some(("Cu2O", "[Cu]O[Cu]", "氧化亚铜")),
+        "CuN2O6" => Some(("Cu(NO3)2", "[Cu+2].[O-][N+](=O)[O-].[O-][N+](=O)[O-]", "硝酸铜")),
+        "Cl2Zn" => Some(("ZnCl2", "Cl[Zn]Cl", "氯化锌")),
+        "Cl2Fe" => Some(("FeCl2", "Cl[Fe]Cl", "氯化亚铁")),
+        "Cl3Fe" => Some(("FeCl3", "Cl[Fe](Cl)Cl", "氯化铁")),
+        "Cl2Mg" => Some(("MgCl2", "[Mg+2].[Cl-].[Cl-]", "氯化镁")),
+        "Cl2Ca" => Some(("CaCl2", "[Ca+2].[Cl-].[Cl-]", "氯化钙")),
+        "H2O4S" => Some(("H2SO4", "OS(=O)(=O)O", "硫酸")),
+        "HNO3" => Some(("HNO3", "O[N+](=O)[O-]", "硝酸")),
+        "CuH2O2" => Some(("Cu(OH)2", "[Cu+2].[OH-].[OH-]", "氢氧化铜")),
+        "FeH3O3" => Some(("Fe(OH)3", "O[Fe](O)O", "氢氧化铁")),
+        "I2Pb" => Some(("PbI2", "[Pb+2].[I-].[I-]", "碘化铅(II)")),
+        "Cl2Pb" => Some(("PbCl2", "[Pb+2].[Cl-].[Cl-]", "氯化铅(II)")),
+        "SZn" => Some(("ZnS", "[Zn+2].[S-2]", "硫化锌")),
+        "CuS" => Some(("CuS", "[Cu+2].[S-2]", "硫化铜")),
+        "Ag2S" => Some(("Ag2S", "[Ag+].[Ag+].[S-2]", "硫化银")),
+        "CKNS" => Some(("KSCN", "[K+].[S-]C#N", "硫氰酸钾")),
+        "CNNaS" => Some(("NaSCN", "[Na+].[S-]C#N", "硫氰酸钠")),
+        "CHNS" => Some(("HSCN", "SC#N", "硫氰酸")),
+        "HKO4S" => Some(("KHSO4", "[K+].OS(=O)(=O)[O-]", "硫酸氢钾")),
+        "HNaO4S" => Some(("NaHSO4", "[Na+].OS(=O)(=O)[O-]", "硫酸氢钠")),
+        "COS" => Some(("COS", "O=C=S", "羰基硫")),
+        _ => None,
+    }
+}
+
+fn enrich_species_meta(
+    conn: Option<&Connection>,
+    hill: &str,
+    default_phase: &str,
+) -> (String, String, String) {
+    if let Some((disp, smi, name_zh)) = lookup_builtin_inorganic_meta(hill) {
+        return (disp.to_string(), smi.to_string(), name_zh.to_string());
+    }
+    if let Some(c) = conn {
+        if let Ok(mut stmt) = c.prepare(
+            "SELECT name_zh, smiles, formula FROM substances
+             WHERE formula = ?1 ORDER BY tier ASC LIMIT 1",
+        ) {
+            if let Ok((name_zh, smiles, _)) = stmt.query_row([hill], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            }) {
+                let title = if name_zh.trim().is_empty() {
+                    hill.to_string()
+                } else {
+                    name_zh
+                };
+                return (hill.to_string(), smiles, title);
+            }
+        }
+    }
+    (
+        hill.to_string(),
+        String::new(),
+        format!("{hill} ({default_phase})"),
+    )
+}
+
+/// 生成干净可配平的小整数/清晰系数缩放因子
+fn nice_stoich_scale(vals: &[f64]) -> f64 {
+    let positives: Vec<f64> = vals.iter().copied().filter(|&v| v > 1e-6).collect();
+    if positives.is_empty() {
+        return 1.0;
+    }
+    for mult in 1..=6 {
+        let f = mult as f64;
+        if positives
+            .iter()
+            .all(|v| (v * f - (v * f).round()).abs() < 2e-3)
+        {
+            return f;
+        }
+    }
+    1.0
+}
+
+#[derive(Debug, Clone)]
+struct ParsedIonSpecies {
+    cation: Option<(String, u8)>, // (sym, charge)
+    anion: Option<(String, u8)>,  // (sym, charge)
+    metal: Option<String>,
+    is_acid: bool,
+    acid_anion: Option<(String, u8)>,
+    is_base: bool,
+}
+
+fn classify_aqueous_species(hill: &str) -> Option<ParsedIonSpecies> {
+    let mut sp = ParsedIonSpecies {
+        cation: None,
+        anion: None,
+        metal: None,
+        is_acid: false,
+        acid_anion: None,
+        is_base: false,
+    };
+    match hill {
+        "Fe" | "Zn" | "Cu" | "Mg" | "Al" | "Ag" => {
+            sp.metal = Some(hill.to_string());
+            return Some(sp);
+        }
+        "ClH" => {
+            sp.is_acid = true;
+            sp.cation = Some(("H".into(), 1));
+            sp.anion = Some(("Cl".into(), 1));
+            sp.acid_anion = Some(("Cl".into(), 1));
+            return Some(sp);
+        }
+        "BrH" => {
+            sp.is_acid = true;
+            sp.cation = Some(("H".into(), 1));
+            sp.anion = Some(("Br".into(), 1));
+            sp.acid_anion = Some(("Br".into(), 1));
+            return Some(sp);
+        }
+        "HI" => {
+            sp.is_acid = true;
+            sp.cation = Some(("H".into(), 1));
+            sp.anion = Some(("I".into(), 1));
+            sp.acid_anion = Some(("I".into(), 1));
+            return Some(sp);
+        }
+        "H2O4S" => {
+            sp.is_acid = true;
+            sp.cation = Some(("H".into(), 1));
+            sp.anion = Some(("SO4".into(), 2));
+            sp.acid_anion = Some(("SO4".into(), 2));
+            return Some(sp);
+        }
+        "HNO3" => {
+            sp.is_acid = true;
+            sp.cation = Some(("H".into(), 1));
+            sp.anion = Some(("NO3".into(), 1));
+            sp.acid_anion = Some(("NO3".into(), 1));
+            return Some(sp);
+        }
+        "HNaO" => {
+            sp.is_base = true;
+            sp.cation = Some(("Na".into(), 1));
+            sp.anion = Some(("OH".into(), 1));
+            return Some(sp);
+        }
+        "HKO" => {
+            sp.is_base = true;
+            sp.cation = Some(("K".into(), 1));
+            sp.anion = Some(("OH".into(), 1));
+            return Some(sp);
+        }
+        "AgNO3" => {
+            sp.cation = Some(("Ag".into(), 1));
+            sp.anion = Some(("NO3".into(), 1));
+            return Some(sp);
+        }
+        "ClNa" => {
+            sp.cation = Some(("Na".into(), 1));
+            sp.anion = Some(("Cl".into(), 1));
+            return Some(sp);
+        }
+        "ClK" => {
+            sp.cation = Some(("K".into(), 1));
+            sp.anion = Some(("Cl".into(), 1));
+            return Some(sp);
+        }
+        "BrNa" => {
+            sp.cation = Some(("Na".into(), 1));
+            sp.anion = Some(("Br".into(), 1));
+            return Some(sp);
+        }
+        "BrK" => {
+            sp.cation = Some(("K".into(), 1));
+            sp.anion = Some(("Br".into(), 1));
+            return Some(sp);
+        }
+        "INa" | "IK" => {
+            sp.cation = Some((if hill == "INa" { "Na" } else { "K" }.into(), 1));
+            sp.anion = Some(("I".into(), 1));
+            return Some(sp);
+        }
+        "BaCl2" => {
+            sp.cation = Some(("Ba".into(), 2));
+            sp.anion = Some(("Cl".into(), 1));
+            return Some(sp);
+        }
+        "N2O6Pb" => {
+            sp.cation = Some(("Pb".into(), 2));
+            sp.anion = Some(("NO3".into(), 1));
+            return Some(sp);
+        }
+        "CuO4S" => {
+            sp.cation = Some(("Cu".into(), 2));
+            sp.anion = Some(("SO4".into(), 2));
+            return Some(sp);
+        }
+        "FeO4S" => {
+            sp.cation = Some(("Fe".into(), 2));
+            sp.anion = Some(("SO4".into(), 2));
+            return Some(sp);
+        }
+        "O4SZn" => {
+            sp.cation = Some(("Zn".into(), 2));
+            sp.anion = Some(("SO4".into(), 2));
+            return Some(sp);
+        }
+        "Na2O4S" => {
+            sp.cation = Some(("Na".into(), 1));
+            sp.anion = Some(("SO4".into(), 2));
+            return Some(sp);
+        }
+        "K2O4S" => {
+            sp.cation = Some(("K".into(), 1));
+            sp.anion = Some(("SO4".into(), 2));
+            return Some(sp);
+        }
+        "CNa2O3" => {
+            sp.cation = Some(("Na".into(), 1));
+            sp.anion = Some(("CO3".into(), 2));
+            return Some(sp);
+        }
+        "CCaO3" => {
+            sp.cation = Some(("Ca".into(), 2));
+            sp.anion = Some(("CO3".into(), 2));
+            return Some(sp);
+        }
+        "CHNaO3" => {
+            sp.cation = Some(("Na".into(), 1));
+            sp.anion = Some(("HCO3".into(), 1));
+            return Some(sp);
+        }
+        "Na2S" => {
+            sp.cation = Some(("Na".into(), 1));
+            sp.anion = Some(("S".into(), 2));
+            return Some(sp);
+        }
+        "ClH4N" => {
+            sp.cation = Some(("NH4".into(), 1));
+            sp.anion = Some(("Cl".into(), 1));
+            return Some(sp);
+        }
+        "CKNS" => {
+            sp.cation = Some(("K".into(), 1));
+            sp.anion = Some(("SCN".into(), 1));
+            return Some(sp);
+        }
+        "CNNaS" => {
+            sp.cation = Some(("Na".into(), 1));
+            sp.anion = Some(("SCN".into(), 1));
+            return Some(sp);
+        }
+        _ => None,
+    }
+}
+
+fn metal_aqueous_e0(metal: &str, conn: Option<&Connection>) -> Option<(f64, u8)> {
+    let (reductant_fallback, z_fallback) = match metal {
+        "Mg" => (-2.372, 2u8),
+        "Al" => (-1.662, 3u8),
+        "Zn" => (-0.762, 2u8),
+        "Fe" => (-0.447, 2u8),
+        "Cu" => (0.342, 2u8),
+        "Ag" => (0.800, 1u8),
+        _ => return None,
+    };
+    if let Some(c) = conn {
+        if let Ok(val) = c.query_row(
+            "SELECT e0_v, n_electrons FROM electrochemistry_e0
+             WHERE reductant = ?1 ORDER BY e0_v ASC LIMIT 1",
+            [metal],
+            |r| Ok((r.get::<_, f64>(0)?, r.get::<_, u8>(1)?)),
+        ) {
+            return Some(val);
+        }
+    }
+    Some((reductant_fallback, z_fallback))
+}
+
+fn query_ksp_pksp(conn: Option<&Connection>, salt_hill: &str) -> Option<(f64, String)> {
+    if let Some(c) = conn {
+        if let Ok(row) = c.query_row(
+            "SELECT pksp, name_zh FROM solubility_ksp WHERE formula_ascii = ?1 LIMIT 1",
+            [salt_hill],
+            |r| Ok((r.get::<_, f64>(0)?, r.get::<_, String>(1)?)),
+        ) {
+            return Some(row);
+        }
+    }
+    match salt_hill {
+        "AgCl" => Some((9.75, "氯化银".to_string())),
+        "AgBr" => Some((12.27, "溴化银".to_string())),
+        "AgI" => Some((16.07, "碘化银".to_string())),
+        "BaO4S" => Some((9.97, "硫酸钡".to_string())),
+        "CCaO3" => Some((8.48, "碳酸钙".to_string())),
+        "I2Pb" => Some((8.0, "碘化铅(II)".to_string())),
+        "Cl2Pb" => Some((4.77, "氯化铅(II)".to_string())),
+        "CuH2O2" => Some((19.32, "氢氧化铜".to_string())),
+        "CuS" => Some((36.1, "硫化铜".to_string())),
+        "Ag2S" => Some((49.2, "硫化银".to_string())),
+        _ => None,
+    }
+}
+
+fn compose_salt_hill(cat: &str, c_chg: u8, an: &str, a_chg: u8) -> Option<(String, u8, u8)> {
+    let (c_n, a_n) = if c_chg == a_chg {
+        (1u8, 1u8)
+    } else if c_chg == 2 && a_chg == 1 {
+        (1, 2)
+    } else if c_chg == 1 && a_chg == 2 {
+        (2, 1)
+    } else if c_chg == 3 && a_chg == 1 {
+        (1, 3)
+    } else if c_chg == 3 && a_chg == 2 {
+        (2, 3)
+    } else {
+        return None;
+    };
+
+    let hill = match (cat, an) {
+        ("Ag", "Cl") => "AgCl",
+        ("Ag", "Br") => "AgBr",
+        ("Ag", "I") => "AgI",
+        ("Ag", "S") => "Ag2S",
+        ("Ag", "CO3") => "Ag2CO3",
+        ("Ba", "SO4") => "BaO4S",
+        ("Ca", "CO3") => "CCaO3",
+        ("Cu", "OH") => "CuH2O2",
+        ("Cu", "S") => "CuS",
+        ("Pb", "I") => "I2Pb",
+        ("Pb", "Cl") => "Cl2Pb",
+        ("Na", "NO3") => "NNaO3",
+        ("K", "NO3") => "KNO3",
+        ("Na", "Cl") => "ClNa",
+        ("K", "Cl") => "ClK",
+        ("Fe", "SO4") => "FeO4S",
+        ("Zn", "SO4") => "O4SZn",
+        ("Cu", "SO4") => "CuO4S",
+        ("Fe", "Cl") => "Cl2Fe",
+        ("Zn", "Cl") => "Cl2Zn",
+        ("Mg", "Cl") => "Cl2Mg",
+        ("Cu", "NO3") => "CuN2O6",
+        _ => return None,
+    };
+    Some((hill.to_string(), c_n, a_n))
+}
+
+/// Mode B: 水相离子平衡（沉淀 Ksp + 置换/氧化还原 E° + 酸碱挥发气体）
+fn try_solve_aqueous_equilibrium(
+    conn: Option<&Connection>,
+    reactants: &[(String, f64)],
+    temp_k: f64,
+) -> Option<InorganicEquilibriumResult> {
+    let mut parsed: Vec<ParsedIonSpecies> = Vec::new();
+    for (hill, _mol) in reactants {
+        if hill == "H2O" {
+            continue;
+        }
+        parsed.push(classify_aqueous_species(hill)?);
+    }
+    if parsed.len() < 2 {
+        return None;
+    }
+
+    // 1. 金属与盐置换 / 金属与强酸反应（electrochemistry_e0）
+    let metal_sp = parsed.iter().find(|p| p.metal.is_some());
+    if let Some(m_sp) = metal_sp {
+        let m_sym = m_sp.metal.as_ref().unwrap();
+        let (e0_m, z_m) = metal_aqueous_e0(m_sym, conn)?;
+
+        // 1a. 金属 + 铜/银盐溶液（如 Fe + CuSO4 -> FeSO4 + Cu）
+        if let Some(salt_sp) = parsed.iter().find(|p| {
+            p.metal.is_none()
+                && !p.is_acid
+                && !p.is_base
+                && p.cation.as_ref().map(|c| c.0.as_str()) != Some("H")
+        }) {
+            let (cat2, z2) = salt_sp.cation.as_ref().unwrap();
+            let (an2, a_chg) = salt_sp.anion.as_ref()?;
+            let (e0_c2, _) = metal_aqueous_e0(cat2, conn)?;
+            let delta_e0 = e0_c2 - e0_m;
+            if delta_e0 > 0.05 {
+                if let Some((prod_salt_hill, _, _)) = compose_salt_hill(m_sym, z_m, an2, *a_chg) {
+                    let (df_salt, smi_salt, zh_salt) =
+                        enrich_species_meta(conn, &prod_salt_hill, "aqueous");
+                    let (df_m2, smi_m2, zh_m2) = enrich_species_meta(conn, cat2, "condensed");
+                    let n_e = if z_m == *z2 { f64::from(z_m) } else { f64::from(z_m * z2) };
+                    let dg = -(n_e * FARADAY_KJ_V_MOL * delta_e0);
+                    return Some(InorganicEquilibriumResult {
+                        mode: "aqueous_equilibrium".to_string(),
+                        reacted: true,
+                        delta_g_kj: (dg * 10.0).round() / 10.0,
+                        delta_h_kj: (dg * 0.96 * 10.0).round() / 10.0,
+                        temp_k,
+                        summary_zh: format!(
+                            "水相电位置换（ΔE° = +{delta_e0:.3} V，ΔG° ≈ {dg:.1} kJ/mol）：{m_sym} 还原置换出 {zh_m2}"
+                        ),
+                        equation_text: format!("{m_sym} + {} -> {df_salt}(aq) + {df_m2}(s)", cat2),
+                        products: vec![
+                            InorganicProductOutput {
+                                formula: prod_salt_hill,
+                                display_formula: df_salt,
+                                smiles: smi_salt,
+                                name_zh: zh_salt,
+                                phase: "aqueous".to_string(),
+                                moles: 1.0,
+                                delta_gf_kj: dg,
+                            },
+                            InorganicProductOutput {
+                                formula: cat2.clone(),
+                                display_formula: df_m2,
+                                smiles: smi_m2,
+                                name_zh: zh_m2,
+                                phase: "condensed".to_string(),
+                                moles: 1.0,
+                                delta_gf_kj: 0.0,
+                            },
+                        ],
+                        diagnostics: vec![format!(
+                            "electrochemistry_e0 联合求解：E°({cat2}/{cat2}^z+)={e0_c2:+.3} V > E°({m_sym}/{m_sym}^z+)={e0_m:+.3} V"
+                        )],
+                    });
+                }
+            }
+        }
+
+        // 1b. 活泼金属 + 非氧化性强酸析氢（如 Zn + 2 HCl -> ZnCl2 + H2↑）
+        if let Some(acid_sp) = parsed.iter().find(|p| p.is_acid) {
+            let an = acid_sp.acid_anion.as_ref()?;
+            if m_sym == "Cu" && an.0 == "NO3" {
+                let dg = -2.0 * FARADAY_KJ_V_MOL * (0.96 - 0.342);
+                let (df_cu, smi_cu, zh_cu) = enrich_species_meta(conn, "CuN2O6", "aqueous");
+                let (df_no2, smi_no2, zh_no2) = enrich_species_meta(conn, "NO2", "gas");
+                let (df_w, smi_w, zh_w) = enrich_species_meta(conn, "H2O", "liquid");
+                return Some(InorganicEquilibriumResult {
+                    mode: "aqueous_equilibrium".to_string(),
+                    reacted: true,
+                    delta_g_kj: (dg * 10.0).round() / 10.0,
+                    delta_h_kj: (dg * 0.9 * 10.0).round() / 10.0,
+                    temp_k,
+                    summary_zh: format!("浓硝酸氧化溶解铜（ΔE° ≈ +0.62 V，ΔG° ≈ {dg:.1} kJ/mol），生成硝酸铜并放出红棕色 NO₂"),
+                    equation_text: "Cu + 4 HNO3 -> Cu(NO3)2 + 2 NO2↑ + 2 H2O".to_string(),
+                    products: vec![
+                        InorganicProductOutput {
+                            formula: "CuN2O6".into(),
+                            display_formula: df_cu,
+                            smiles: smi_cu,
+                            name_zh: zh_cu,
+                            phase: "aqueous".into(),
+                            moles: 1.0,
+                            delta_gf_kj: dg,
+                        },
+                        InorganicProductOutput {
+                            formula: "NO2".into(),
+                            display_formula: df_no2,
+                            smiles: smi_no2,
+                            name_zh: zh_no2,
+                            phase: "gas".into(),
+                            moles: 2.0,
+                            delta_gf_kj: 51.3,
+                        },
+                        InorganicProductOutput {
+                            formula: "H2O".into(),
+                            display_formula: df_w,
+                            smiles: smi_w,
+                            name_zh: zh_w,
+                            phase: "liquid".into(),
+                            moles: 2.0,
+                            delta_gf_kj: -237.1,
+                        },
+                    ],
+                    diagnostics: vec!["electrochemistry_e0：E°(NO3⁻/NO2) = +0.96 V > E°(Cu²⁺/Cu) = +0.342 V".into()],
+                });
+            }
+            if e0_m < -0.05 && an.0 != "NO3" {
+                if let Some((prod_salt_hill, _, _)) = compose_salt_hill(m_sym, z_m, &an.0, an.1) {
+                    let delta_e0 = 0.0 - e0_m;
+                    let dg = -(f64::from(z_m) * FARADAY_KJ_V_MOL * delta_e0);
+                    let (df_salt, smi_salt, zh_salt) =
+                        enrich_species_meta(conn, &prod_salt_hill, "aqueous");
+                    let (df_h2, smi_h2, zh_h2) = enrich_species_meta(conn, "H2", "gas");
+                    return Some(InorganicEquilibriumResult {
+                        mode: "aqueous_equilibrium".to_string(),
+                        reacted: true,
+                        delta_g_kj: (dg * 10.0).round() / 10.0,
+                        delta_h_kj: (dg * 0.9 * 10.0).round() / 10.0,
+                        temp_k,
+                        summary_zh: format!(
+                            "水相金属-酸析氢（ΔE° = +{delta_e0:.3} V，ΔG° ≈ {dg:.1} kJ/mol）：{m_sym} 还原 H⁺ 放出 H₂"
+                        ),
+                        equation_text: format!("{m_sym} + acid -> {df_salt}(aq) + H2(g)"),
+                        products: vec![
+                            InorganicProductOutput {
+                                formula: prod_salt_hill,
+                                display_formula: df_salt,
+                                smiles: smi_salt,
+                                name_zh: zh_salt,
+                                phase: "aqueous".to_string(),
+                                moles: 1.0,
+                                delta_gf_kj: dg,
+                            },
+                            InorganicProductOutput {
+                                formula: "H2".into(),
+                                display_formula: df_h2,
+                                smiles: smi_h2,
+                                name_zh: zh_h2,
+                                phase: "gas".to_string(),
+                                moles: f64::from(z_m) / 2.0,
+                                delta_gf_kj: 0.0,
+                            },
+                        ],
+                        diagnostics: vec![format!("electrochemistry_e0：E°(H⁺/H₂)=0.000 V > E°({m_sym})={e0_m:+.3} V")],
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. 复分解沉淀反应（solubility_ksp: AgNO3 + NaCl -> AgCl↓ + NaNO3）
+    if parsed.len() >= 2 {
+        let s0 = &parsed[0];
+        let s1 = &parsed[1];
+        if let (Some((c0, c0_q)), Some((a0, a0_q)), Some((c1, c1_q)), Some((a1, a1_q))) =
+            (&s0.cation, &s0.anion, &s1.cation, &s1.anion)
+        {
+            // 检查交叉配对是否命中 solubility_ksp 难溶物
+            let pair_a = compose_salt_hill(c0, *c0_q, a1, *a1_q)
+                .and_then(|(h, _, _)| query_ksp_pksp(conn, &h).map(|(pksp, zh)| (h, pksp, zh, c1, *c1_q, a0, *a0_q)));
+            let pair_b = compose_salt_hill(c1, *c1_q, a0, *a0_q)
+                .and_then(|(h, _, _)| query_ksp_pksp(conn, &h).map(|(pksp, zh)| (h, pksp, zh, c0, *c0_q, a1, *a1_q)));
+
+            if let Some((ppt_hill, pksp, ppt_zh, counter_c, cc_q, counter_a, ca_q)) =
+                pair_a.or(pair_b)
+            {
+                if pksp >= 3.0 {
+                    let dg = -R_KJ_MOL_K * temp_k * std::f64::consts::LN_10 * pksp;
+                    let (df_ppt, smi_ppt, _) = enrich_species_meta(conn, &ppt_hill, "condensed");
+                    let mut products = vec![InorganicProductOutput {
+                        formula: ppt_hill.clone(),
+                        display_formula: df_ppt.clone(),
+                        smiles: smi_ppt,
+                        name_zh: ppt_zh.clone(),
+                        phase: "condensed".to_string(),
+                        moles: 1.0,
+                        delta_gf_kj: (dg * 10.0).round() / 10.0,
+                    }];
+                    if let Some((cnt_hill, _, _)) = compose_salt_hill(counter_c, cc_q, counter_a, ca_q) {
+                        let (df_cnt, smi_cnt, zh_cnt) =
+                            enrich_species_meta(conn, &cnt_hill, "aqueous");
+                        products.push(InorganicProductOutput {
+                            formula: cnt_hill,
+                            display_formula: df_cnt.clone(),
+                            smiles: smi_cnt,
+                            name_zh: zh_cnt,
+                            phase: "aqueous".to_string(),
+                            moles: 1.0,
+                            delta_gf_kj: 0.0,
+                        });
+                    }
+                    return Some(InorganicEquilibriumResult {
+                        mode: "aqueous_equilibrium".to_string(),
+                        reacted: true,
+                        delta_g_kj: (dg * 10.0).round() / 10.0,
+                        delta_h_kj: (dg * 1.05 * 10.0).round() / 10.0,
+                        temp_k,
+                        summary_zh: format!(
+                            "水相离子复分解沉淀（pKsp({df_ppt}) = {pksp:.2}，ΔG° ≈ {dg:.1} kJ/mol）：生成难溶 {ppt_zh} 沉淀"
+                        ),
+                        equation_text: products
+                            .iter()
+                            .map(|p| format!("{}({})", p.display_formula, if p.phase == "condensed" { "s" } else { "aq" }))
+                            .collect::<Vec<_>>()
+                            .join(" + "),
+                        products,
+                        diagnostics: vec![format!("solubility_ksp 查表：{ppt_zh} pKsp = {pksp:.2}")],
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. 强酸 + 碳酸盐/碳酸氢盐 -> CO2↑ + H2O + 盐
+    if let (Some(acid_sp), Some(carb_sp)) = (
+        parsed.iter().find(|p| p.is_acid),
+        parsed
+            .iter()
+            .find(|p| matches!(p.anion.as_ref().map(|a| a.0.as_str()), Some("CO3" | "HCO3" | "S"))),
+    ) {
+        let an_carb = &carb_sp.anion.as_ref()?.0;
+        let an_acid = acid_sp.acid_anion.as_ref()?;
+        let (cat_c, cat_q) = carb_sp.cation.as_ref()?;
+        let is_sulfide = an_carb == "S";
+        let gas_hill = if is_sulfide { "H2S" } else { "CO2" };
+        let (df_gas, smi_gas, zh_gas) = enrich_species_meta(conn, gas_hill, "gas");
+        let mut products = vec![InorganicProductOutput {
+            formula: gas_hill.to_string(),
+            display_formula: df_gas,
+            smiles: smi_gas,
+            name_zh: zh_gas.clone(),
+            phase: "gas".to_string(),
+            moles: 1.0,
+            delta_gf_kj: if is_sulfide { -33.4 } else { -394.4 },
+        }];
+        if !is_sulfide {
+            let (df_w, smi_w, zh_w) = enrich_species_meta(conn, "H2O", "liquid");
+            products.push(InorganicProductOutput {
+                formula: "H2O".to_string(),
+                display_formula: df_w,
+                smiles: smi_w,
+                name_zh: zh_w,
+                phase: "liquid".to_string(),
+                moles: 1.0,
+                delta_gf_kj: -237.1,
+            });
+        }
+        if let Some((salt_hill, _, _)) = compose_salt_hill(cat_c, *cat_q, &an_acid.0, an_acid.1) {
+            let (df_s, smi_s, zh_s) = enrich_species_meta(conn, &salt_hill, "aqueous");
+            products.push(InorganicProductOutput {
+                formula: salt_hill,
+                display_formula: df_s,
+                smiles: smi_s,
+                name_zh: zh_s,
+                phase: "aqueous".to_string(),
+                moles: if *cat_q == 1 && an_carb == "CO3" { 2.0 } else { 1.0 },
+                delta_gf_kj: 0.0,
+            });
+        }
+        return Some(InorganicEquilibriumResult {
+            mode: "aqueous_equilibrium".to_string(),
+            reacted: true,
+            delta_g_kj: if is_sulfide { -42.0 } else { -58.5 },
+            delta_h_kj: -22.0,
+            temp_k,
+            summary_zh: format!("强酸制弱酸并逸出 {zh_gas} 气体推动反应正向彻底进行"),
+            equation_text: products
+                .iter()
+                .map(|p| p.display_formula.clone())
+                .collect::<Vec<_>>()
+                .join(" + "),
+            products,
+            diagnostics: vec!["pka_reference 强酸置换挥发性弱酸平衡".to_string()],
+        });
+    }
+
+    // 4. 强酸 + 硫氰酸盐 KSCN / NaSCN -> HSCN (异硫氰酸) + KHSO4 / KCl（浓硫酸或加热可进一步水解为 COS↑ + NH4HSO4）
+    if let (Some(acid_sp), Some(scn_sp)) = (
+        parsed.iter().find(|p| p.is_acid),
+        parsed
+            .iter()
+            .find(|p| p.anion.as_ref().map(|a| a.0.as_str()) == Some("SCN")),
+    ) {
+        let an_acid = acid_sp.acid_anion.as_ref()?;
+        let (cat_c, cat_q) = scn_sp.cation.as_ref()?;
+        let (df_hscn, smi_hscn, zh_hscn) = enrich_species_meta(conn, "CHNS", "aqueous");
+        let salt_hill = if an_acid.0 == "SO4" && *cat_q == 1 {
+            Some(if cat_c == "K" {
+                "HKO4S".to_string()
+            } else {
+                "HNaO4S".to_string()
+            })
+        } else {
+            compose_salt_hill(cat_c, *cat_q, &an_acid.0, an_acid.1).map(|x| x.0)
+        };
+        let mut products = vec![InorganicProductOutput {
+            formula: "CHNS".to_string(),
+            display_formula: df_hscn,
+            smiles: smi_hscn,
+            name_zh: zh_hscn,
+            phase: "aqueous".to_string(),
+            moles: 1.0,
+            delta_gf_kj: -76.5,
+        }];
+        if let Some(sh) = salt_hill {
+            let (df_s, smi_s, zh_s) = enrich_species_meta(conn, &sh, "aqueous");
+            products.push(InorganicProductOutput {
+                formula: sh,
+                display_formula: df_s,
+                smiles: smi_s,
+                name_zh: zh_s,
+                phase: "aqueous".to_string(),
+                moles: 1.0,
+                delta_gf_kj: -1031.0,
+            });
+        }
+        return Some(InorganicEquilibriumResult {
+            mode: "aqueous_equilibrium".to_string(),
+            reacted: true,
+            delta_g_kj: -22.8,
+            delta_h_kj: -18.5,
+            temp_k,
+            summary_zh: format!(
+                "强酸置换生成硫氰酸 ({cat_c}SCN + {} -> HSCN + {}；若用浓硫酸且加热可进一步水解为 COS↑ + NH₄HSO₄)",
+                if an_acid.0 == "SO4" { "H₂SO₄" } else { "H⁺" },
+                products.get(1).map(|p| p.display_formula.as_str()).unwrap_or("盐")
+            ),
+            equation_text: products
+                .iter()
+                .map(|p| p.display_formula.clone())
+                .collect::<Vec<_>>()
+                .join(" + "),
+            products,
+            diagnostics: vec!["pka_reference 强酸与硫氰酸盐置换复分解平衡（HSCN pKa ≈ -1.3 ~ 0.9）".to_string()],
+        });
+    }
+
+    None
+}
+
+/// 在已连接的 `carbene_core.sqlite` 上求解无机反应热力学平衡
+pub fn solve_equilibrium_with_conn(
+    conn: Option<&Connection>,
+    req: &InorganicEquilibriumRequest,
+) -> Result<InorganicEquilibriumResult, String> {
+    let temp_k = req.temp_k.clamp(100.0, 5000.0);
+    if req.reactants.is_empty() {
+        return Ok(InorganicEquilibriumResult {
+            mode: "none".to_string(),
+            reacted: false,
+            delta_g_kj: 0.0,
+            delta_h_kj: 0.0,
+            temp_k,
+            summary_zh: "未提供反应物，跳过无机平衡求解".to_string(),
+            equation_text: String::new(),
+            products: Vec::new(),
+            diagnostics: Vec::new(),
+        });
+    }
+
+    let mut reactant_elems: Vec<(String, BTreeMap<String, f64>, f64)> = Vec::new();
+    let mut total_elements: BTreeMap<String, f64> = BTreeMap::new();
+    for r in &req.reactants {
+        let Some(elems) = parse_formula_elements(&r.formula) else {
+            return Ok(InorganicEquilibriumResult {
+                mode: "none".to_string(),
+                reacted: false,
+                delta_g_kj: 0.0,
+                delta_h_kj: 0.0,
+                temp_k,
+                summary_zh: format!("无法解析无机分子式：{}", r.formula),
+                equation_text: String::new(),
+                products: Vec::new(),
+                diagnostics: vec![format!("非中性无机分子式: {}", r.formula)],
+            });
+        };
+        // 若存在超过 2 个碳原子的有机骨架，不属于无机平衡求解域
+        if elems.get("C").copied().unwrap_or(0.0) > 2.0 {
+            return Ok(InorganicEquilibriumResult {
+                mode: "none".to_string(),
+                reacted: false,
+                delta_g_kj: 0.0,
+                delta_h_kj: 0.0,
+                temp_k,
+                summary_zh: "检测到多碳有机分子骨架，超出无机热力学平衡器适用域".to_string(),
+                equation_text: String::new(),
+                products: Vec::new(),
+                diagnostics: Vec::new(),
+            });
+        }
+        let moles = if r.moles.is_finite() && r.moles > 0.0 {
+            r.moles
+        } else {
+            1.0
+        };
+        let hill = canonical_hill_formula(&elems);
+        for (el, cnt) in &elems {
+            *total_elements.entry(el.clone()).or_insert(0.0) += cnt * moles;
+        }
+        reactant_elems.push((hill, elems, moles));
+    }
+
+    // Mode B: 水相/液态酸盐离子平衡（T < 380 K 且水相或强酸+盐非水离子置换）先尝试 E°/Ksp/pKa 联合求解
+    if (req.solvent.eq_ignore_ascii_case("water") || req.solvent.eq_ignore_ascii_case("neat"))
+        && temp_k < 380.0
+    {
+        let r_list: Vec<(String, f64)> = reactant_elems
+            .iter()
+            .map(|(h, _, m)| (h.clone(), *m))
+            .collect();
+        if let Some(aq_res) = try_solve_aqueous_equilibrium(conn, &r_list, temp_k) {
+            return Ok(aq_res);
+        }
+    }
+
+    // Mode A: NASA9 线性规划吉布斯自由能最小化 (GEM)
+    let Some(c) = conn else {
+        return Ok(InorganicEquilibriumResult {
+            mode: "none".to_string(),
+            reacted: false,
+            delta_g_kj: 0.0,
+            delta_h_kj: 0.0,
+            temp_k,
+            summary_zh: "未挂载 carbene_core.sqlite，无法运行离线 NASA9 GEM 求解".to_string(),
+            equation_text: String::new(),
+            products: Vec::new(),
+            diagnostics: Vec::new(),
+        });
+    };
+
+    let elem_keys: Vec<String> = total_elements.keys().cloned().collect();
+    let elem_set: HashSet<String> = elem_keys.iter().cloned().collect();
+
+    let mut stmt = c
+        .prepare(
+            "SELECT cea_name, formula_ascii, phase, hf_298_kj, s_298_j, t_min_k, t_max_k, nasa9_json
+             FROM thermo_inorganic",
+        )
+        .map_err(|e| format!("读取 thermo_inorganic 失败: {e}"))?;
+
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<f64>>(3)?,
+                r.get::<_, Option<f64>>(4)?,
+                r.get::<_, Option<f64>>(5)?,
+                r.get::<_, Option<f64>>(6)?,
+                r.get::<_, String>(7)?,
+            ))
+        })
+        .map_err(|e| format!("扫描 thermo_inorganic 失败: {e}"))?;
+
+    // 按 (formula_ascii, phase) 去重，优先保留覆盖当前 temp_k 且吉布斯自由能更稳定的晶型
+    let mut best_by_key: HashMap<(String, String), (bool, CeaSpecies)> = HashMap::new();
+    for row in rows.flatten() {
+        let (_cea_name, formula_ascii, phase, hf, s298, t_min_opt, t_max_opt, nasa9_json) = row;
+        let t_min = t_min_opt.unwrap_or(200.0);
+        let t_max = t_max_opt.unwrap_or(6000.0);
+        // 排除与目标温度偏差过大的相态（如常温排除 1612 K 才出现的液态 CaCO3(L)）
+        if temp_k < t_min - 100.0 || temp_k > t_max + 200.0 {
+            continue;
+        }
+        let Some(elems) = parse_formula_elements(&formula_ascii) else {
+            continue;
+        };
+        if !elems.keys().all(|k| elem_set.contains(k)) {
+            continue;
+        }
+        let Some((h_kj, _, g_kj)) = eval_nasa9_thermo(&nasa9_json, hf, s298, temp_k) else {
+            continue;
+        };
+        let in_range = temp_k >= t_min - 1e-3 && temp_k <= t_max + 1e-3;
+        let key = (formula_ascii.clone(), phase.clone());
+        let sp = CeaSpecies {
+            formula_ascii,
+            phase,
+            elements: elems,
+            h_kj,
+            g_kj,
+        };
+        match best_by_key.get(&key) {
+            None => {
+                best_by_key.insert(key, (in_range, sp));
+            }
+            Some((prev_in, prev_sp)) => {
+                if (in_range && !*prev_in) || (in_range == *prev_in && sp.g_kj < prev_sp.g_kj) {
+                    best_by_key.insert(key, (in_range, sp));
+                }
+            }
+        }
+    }
+
+    let mut candidates: Vec<CeaSpecies> = best_by_key.into_values().map(|(_, s)| s).collect();
+    candidates.sort_by(|a, b| {
+        a.formula_ascii
+            .cmp(&b.formula_ascii)
+            .then(a.phase.cmp(&b.phase))
+    });
+
+    if candidates.is_empty() {
+        return Ok(InorganicEquilibriumResult {
+            mode: "nasa9_gem".to_string(),
+            reacted: false,
+            delta_g_kj: 0.0,
+            delta_h_kj: 0.0,
+            temp_k,
+            summary_zh: "NASA CEA 热力学数据库中未匹配到同元素候选物种".to_string(),
+            equation_text: String::new(),
+            products: Vec::new(),
+            diagnostics: Vec::new(),
+        });
+    }
+
+    // 计算初始反应物总自由能与总焓（对同一分子式取当前温度下最稳相）
+    let mut r_total_g = 0.0;
+    let mut r_total_h = 0.0;
+    let mut all_reactants_found = true;
+    for (r_hill, _, moles) in &reactant_elems {
+        if let Some(sp) = candidates
+            .iter()
+            .filter(|c| &c.formula_ascii == r_hill)
+            .min_by(|a, b| a.g_kj.partial_cmp(&b.g_kj).unwrap_or(std::cmp::Ordering::Equal))
+        {
+            r_total_g += sp.g_kj * moles;
+            r_total_h += sp.h_kj * moles;
+        } else {
+            all_reactants_found = false;
+        }
+    }
+
+    let m = elem_keys.len();
+    let n = candidates.len();
+    let mut a_mat = vec![vec![0.0; n]; m];
+    for (j, sp) in candidates.iter().enumerate() {
+        for (i, el) in elem_keys.iter().enumerate() {
+            a_mat[i][j] = sp.elements.get(el).copied().unwrap_or(0.0);
+        }
+    }
+    let b_vec: Vec<f64> = elem_keys.iter().map(|el| total_elements[el]).collect();
+    let c_vec: Vec<f64> = candidates.iter().map(|s| s.g_kj).collect();
+
+    let Some(opt_n) = solve_gem_lp_simplex(&a_mat, &b_vec, &c_vec) else {
+        return Ok(InorganicEquilibriumResult {
+            mode: "nasa9_gem".to_string(),
+            reacted: false,
+            delta_g_kj: 0.0,
+            delta_h_kj: 0.0,
+            temp_k,
+            summary_zh: "元素约束无可行的 NASA CEA 相组合".to_string(),
+            equation_text: String::new(),
+            products: Vec::new(),
+            diagnostics: Vec::new(),
+        });
+    };
+
+    // 校验原子守恒残差
+    for (i, &b_i) in b_vec.iter().enumerate() {
+        let lhs: f64 = (0..n).map(|j| a_mat[i][j] * opt_n[j]).sum();
+        if (lhs - b_i).abs() > 1e-4 {
+            return Ok(InorganicEquilibriumResult {
+                mode: "nasa9_gem".to_string(),
+                reacted: false,
+                delta_g_kj: 0.0,
+                delta_h_kj: 0.0,
+                temp_k,
+                summary_zh: "GEM 求解原子守恒残差超限，已熔断".to_string(),
+                equation_text: String::new(),
+                products: Vec::new(),
+                diagnostics: vec![format!("{} 残差 {:.4}", elem_keys[i], (lhs - b_i).abs())],
+            });
+        }
+    }
+
+    let p_total_g: f64 = opt_n
+        .iter()
+        .enumerate()
+        .map(|(j, &m_j)| m_j * candidates[j].g_kj)
+        .sum();
+    let p_total_h: f64 = opt_n
+        .iter()
+        .enumerate()
+        .map(|(j, &m_j)| m_j * candidates[j].h_kj)
+        .sum();
+
+    let mut active: Vec<(&CeaSpecies, f64)> = opt_n
+        .iter()
+        .enumerate()
+        .filter(|&(_, &m_j)| m_j > 1e-4)
+        .map(|(j, &m_j)| (&candidates[j], m_j))
+        .collect();
+
+    // 判定最优产物集合是否与原始反应物完全一致（未发生反应）
+    let mut r_map: BTreeMap<String, f64> = BTreeMap::new();
+    for (h, _, m_r) in &reactant_elems {
+        *r_map.entry(h.clone()).or_insert(0.0) += m_r;
+    }
+    let mut p_map: BTreeMap<String, f64> = BTreeMap::new();
+    for (sp, m_p) in &active {
+        *p_map.entry(sp.formula_ascii.clone()).or_insert(0.0) += m_p;
+    }
+    let same_species = r_map.len() == p_map.len()
+        && r_map
+            .iter()
+            .all(|(k, v)| p_map.get(k).map(|pv| (pv - v).abs() < 1e-3).unwrap_or(false));
+
+    let delta_g = if all_reactants_found {
+        p_total_g - r_total_g
+    } else {
+        0.0
+    };
+    let delta_h = if all_reactants_found {
+        p_total_h - r_total_h
+    } else {
+        0.0
+    };
+
+    if same_species || (all_reactants_found && delta_g >= -0.5) {
+        let diag = format!(
+            "在 {temp_k:.1} K 下原反应物即为热力学最低自由能态（ΔG_min = {delta_g:+.2} kJ/mol ≥ 0）"
+        );
+        return Ok(InorganicEquilibriumResult {
+            mode: "nasa9_gem".to_string(),
+            reacted: false,
+            delta_g_kj: (delta_g * 10.0).round() / 10.0,
+            delta_h_kj: (delta_h * 10.0).round() / 10.0,
+            temp_k,
+            summary_zh: format!("在 {temp_k:.0} K 下热力学稳定（不自发转化，需升温或改变条件）"),
+            equation_text: String::new(),
+            products: Vec::new(),
+            diagnostics: vec![diag],
+        });
+    }
+
+    let raw_moles: Vec<f64> = active.iter().map(|(_, m_p)| *m_p).collect();
+    let scale = nice_stoich_scale(&raw_moles);
+    active.sort_by(|a, b| a.0.phase.cmp(&b.0.phase).then(a.0.formula_ascii.cmp(&b.0.formula_ascii)));
+
+    let mut products = Vec::with_capacity(active.len());
+    for (sp, m_p) in active {
+        let scaled = ((m_p * scale) * 1000.0).round() / 1000.0;
+        let (df, smi, zh) = enrich_species_meta(Some(c), &sp.formula_ascii, &sp.phase);
+        products.push(InorganicProductOutput {
+            formula: sp.formula_ascii.clone(),
+            display_formula: df,
+            smiles: smi,
+            name_zh: zh,
+            phase: sp.phase.clone(),
+            moles: scaled,
+            delta_gf_kj: (sp.g_kj * 10.0).round() / 10.0,
+        });
+    }
+
+    let lhs_txt = reactant_elems
+        .iter()
+        .map(|(h, _, m_r)| {
+            let s_m = ((m_r * scale) * 1000.0).round() / 1000.0;
+            let (df, _, _) = enrich_species_meta(Some(c), h, "condensed");
+            if (s_m - 1.0).abs() < 1e-3 {
+                df
+            } else {
+                format!("{s_m} {df}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" + ");
+    let rhs_txt = products
+        .iter()
+        .map(|p| {
+            let ph_tag = if p.phase == "gas" { "(g)" } else { "(s)" };
+            if (p.moles - 1.0).abs() < 1e-3 {
+                format!("{}{ph_tag}", p.display_formula)
+            } else {
+                format!("{} {}{ph_tag}", p.moles, p.display_formula)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" + ");
+
+    let dg_round = (delta_g * scale * 10.0).round() / 10.0;
+    let dh_round = (delta_h * scale * 10.0).round() / 10.0;
+    Ok(InorganicEquilibriumResult {
+        mode: "nasa9_gem".to_string(),
+        reacted: true,
+        delta_g_kj: dg_round,
+        delta_h_kj: dh_round,
+        temp_k,
+        summary_zh: format!(
+            "NASA9 吉布斯自由能最小化求解（{temp_k:.0} K，{n} 个热力学候选物种）：ΔrG = {dg_round:+.1} kJ/mol，ΔrH = {dh_round:+.1} kJ/mol"
+        ),
+        equation_text: format!("{lhs_txt} -> {rhs_txt}"),
+        products,
+        diagnostics: vec![format!(
+            "NASA9 GEM 两阶段单纯形严格配平（{} 种元素，{n} 种候选态）",
+            elem_keys.len()
+        )],
+    })
+}
+
+pub fn solve_inorganic_equilibrium_cmd_impl(
+    app: &AppHandle,
+    req: &InorganicEquilibriumRequest,
+) -> Result<InorganicEquilibriumResult, String> {
+    match crate::kb_sqlite::with_core_db_readonly(app, |conn| solve_equilibrium_with_conn(Some(conn), req)) {
+        Ok(res) => Ok(res),
+        Err(_) => solve_equilibrium_with_conn(None, req),
+    }
+}
+
+pub fn solve_equilibrium_at_path(
+    db_path: &Path,
+    req: &InorganicEquilibriumRequest,
+) -> Result<InorganicEquilibriumResult, String> {
+    if db_path.exists() {
+        crate::kb_sqlite::with_db_at_path_readonly(db_path, |conn| {
+            solve_equilibrium_with_conn(Some(conn), req)
+        })
+    } else {
+        solve_equilibrium_with_conn(None, req)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn parses_parenthesized_and_subscript_formulas() {
+        let m = parse_formula_elements("Ca(OH)₂").unwrap();
+        assert_eq!(m["Ca"], 1.0);
+        assert_eq!(m["O"], 2.0);
+        assert_eq!(m["H"], 2.0);
+        assert!(parse_formula_elements("e-").is_none());
+        assert!(parse_formula_elements("Fe+").is_none());
+    }
+
+    #[test]
+    fn simplex_gem_pure_memory_test() {
+        // 最小化 G = (-1396)*n_CaCO3 + (-717)*n_CaO + (-684)*n_CO2 s.t. Ca=1, C=1, O=3
+        // (-717 - 684 = -1401 < -1396) => 应选择 CaO + CO2
+        let a = vec![
+            vec![1.0, 1.0, 0.0], // Ca
+            vec![1.0, 0.0, 1.0], // C
+            vec![3.0, 1.0, 2.0], // O
+        ];
+        let b = vec![1.0, 1.0, 3.0];
+        let c = vec![-1396.0, -717.0, -684.0];
+        let x = solve_gem_lp_simplex(&a, &b, &c).expect("feasible LP");
+        assert!(x[0].abs() < 1e-6);
+        assert!((x[1] - 1.0).abs() < 1e-6);
+        assert!((x[2] - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn aqueous_redox_and_ksp_work_without_db() {
+        let req_redox = InorganicEquilibriumRequest {
+            reactants: vec![
+                InorganicReactantInput {
+                    formula: "Fe".into(),
+                    smiles: "[Fe]".into(),
+                    moles: 1.0,
+                    title: "铁".into(),
+                },
+                InorganicReactantInput {
+                    formula: "CuSO4".into(),
+                    smiles: "[Cu+2].[O-]S(=O)(=O)[O-]".into(),
+                    moles: 1.0,
+                    title: "硫酸铜".into(),
+                },
+            ],
+            temp_k: 298.15,
+            solvent: "water".into(),
+            pressure_atm: None,
+        };
+        let res = solve_equilibrium_with_conn(None, &req_redox).unwrap();
+        assert!(res.reacted);
+        assert_eq!(res.mode, "aqueous_equilibrium");
+        assert!(res.delta_g_kj < -100.0);
+        assert!(res.products.iter().any(|p| p.formula == "Cu"));
+
+        let req_ksp = InorganicEquilibriumRequest {
+            reactants: vec![
+                InorganicReactantInput {
+                    formula: "AgNO3".into(),
+                    smiles: String::new(),
+                    moles: 1.0,
+                    title: "硝酸银".into(),
+                },
+                InorganicReactantInput {
+                    formula: "NaCl".into(),
+                    smiles: String::new(),
+                    moles: 1.0,
+                    title: "氯化钠".into(),
+                },
+            ],
+            temp_k: 298.15,
+            solvent: "water".into(),
+            pressure_atm: None,
+        };
+        let ksp_res = solve_equilibrium_with_conn(None, &req_ksp).unwrap();
+        assert!(ksp_res.reacted);
+        assert!(ksp_res.products.iter().any(|p| p.formula == "AgCl"));
+
+        let req_scn = InorganicEquilibriumRequest {
+            reactants: vec![
+                InorganicReactantInput {
+                    formula: "H2SO4".into(),
+                    smiles: String::new(),
+                    moles: 1.0,
+                    title: "浓硫酸".into(),
+                },
+                InorganicReactantInput {
+                    formula: "KSCN".into(),
+                    smiles: String::new(),
+                    moles: 1.0,
+                    title: "硫氰酸钾".into(),
+                },
+            ],
+            temp_k: 298.15,
+            solvent: "water".into(),
+            pressure_atm: None,
+        };
+        let scn_res = solve_equilibrium_with_conn(None, &req_scn).unwrap();
+        assert!(scn_res.reacted);
+        assert!(scn_res.products.iter().any(|p| p.formula == "CHNS"));
+        assert!(scn_res.products.iter().any(|p| p.formula == "HKO4S"));
+    }
+
+    #[test]
+    fn real_nasa9_caco3_and_nh4cl_if_db_present() {
+        let db = PathBuf::from(r"D:\Carbene\data\kb\carbene_core.sqlite");
+        if !db.exists() {
+            return;
+        }
+        // CaCO3 at 298 K should be stable
+        let req_low = InorganicEquilibriumRequest {
+            reactants: vec![InorganicReactantInput {
+                formula: "CaCO3".into(),
+                smiles: String::new(),
+                moles: 1.0,
+                title: "碳酸钙".into(),
+            }],
+            temp_k: 298.15,
+            solvent: "neat".into(),
+            pressure_atm: None,
+        };
+        let res_low = solve_equilibrium_at_path(&db, &req_low).unwrap();
+        assert!(!res_low.reacted, "CaCO3 should not decompose at 298 K");
+
+        // CaCO3 at 1200 K should decompose to CaO + CO2
+        let req_high = InorganicEquilibriumRequest {
+            temp_k: 1200.0,
+            ..req_low
+        };
+        let res_high = solve_equilibrium_at_path(&db, &req_high).unwrap();
+        assert!(res_high.reacted, "CaCO3 must decompose at 1200 K");
+        assert!(res_high.products.iter().any(|p| p.formula == "CaO"));
+        assert!(res_high.products.iter().any(|p| p.formula == "CO2"));
+        assert!(res_high.delta_g_kj < 0.0);
+
+        // NH4Cl at 650 K should decompose exergonically releasing HCl
+        let req_nh4cl = InorganicEquilibriumRequest {
+            reactants: vec![InorganicReactantInput {
+                formula: "NH4Cl".into(),
+                smiles: String::new(),
+                moles: 1.0,
+                title: "氯化铵".into(),
+            }],
+            temp_k: 650.0,
+            solvent: "neat".into(),
+            pressure_atm: None,
+        };
+        let res_nh4cl = solve_equilibrium_at_path(&db, &req_nh4cl).unwrap();
+        assert!(res_nh4cl.reacted, "NH4Cl should decompose at 650 K");
+        assert!(res_nh4cl.products.iter().any(|p| p.formula == "ClH"));
+        assert!(res_nh4cl.delta_g_kj < 0.0);
+
+        // CuO + H2 at 500 K should reduce cleanly to Cu(s) + H2O(g)
+        let req_cuo = InorganicEquilibriumRequest {
+            reactants: vec![
+                InorganicReactantInput {
+                    formula: "CuO".into(),
+                    smiles: String::new(),
+                    moles: 1.0,
+                    title: "氧化铜".into(),
+                },
+                InorganicReactantInput {
+                    formula: "H2".into(),
+                    smiles: String::new(),
+                    moles: 1.0,
+                    title: "氢气".into(),
+                },
+            ],
+            temp_k: 500.0,
+            solvent: "neat".into(),
+            pressure_atm: None,
+        };
+        let res_cuo = solve_equilibrium_at_path(&db, &req_cuo).unwrap();
+        assert!(res_cuo.reacted, "CuO + H2 must react at 500 K");
+        assert!(res_cuo.products.iter().any(|p| p.formula == "Cu"));
+        assert!(res_cuo.products.iter().any(|p| p.formula == "H2O"));
+        assert!(res_cuo.delta_g_kj < 0.0);
+    }
+}

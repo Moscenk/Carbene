@@ -88,6 +88,10 @@ export interface SpeciesReactivityProfileLocal {
   isDihydrogen: boolean;
   isDinitrogen: boolean;
   isIonicSalt: boolean;
+  isAzide: boolean;
+  isCyanideOrSulfide: boolean;
+  isStrongAcid: boolean;
+  isOrganicSubstrate: boolean;
   isAcylHalide: boolean;
   isAnhydride: boolean;
   isAcylNucleophile: boolean;
@@ -176,6 +180,8 @@ export interface SolventRecommendation {
   label: string;
   reason: string;
   avoidSolvents: SandboxSolvent[];
+  alternatives?: Array<{ solvent: SandboxSolvent; label: string }>;
+  safetyWarnings?: string[];
 }
 
 export interface Stage1GateVerdict {
@@ -784,6 +790,8 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
   let isDihydrogen = false;
   let isDinitrogen = false;
   let isIonicSalt = false;
+  let isAzide = false;
+  let isCyanideOrSulfide = false;
   let isAcylHalide = false;
   let isAnhydride = false;
   let isAcylNucleophile = false;
@@ -1035,11 +1043,13 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       const tripleN = heavyNbs.some((e) => e.order >= 3 && amap.get(e.to)?.atomic_num === 7);
       if (tripleN) {
         isIonicSalt = true;
+        isCyanideOrSulfide = true;
         pkaConjAcid = Math.max(pkaConjAcid ?? -99, 9.21); // HCN pKa ≈ 9.21
       }
     }
     if (a.atomic_num === 16 && a.formal_charge < 0 && heavyNbs.length === 0) {
       isIonicSalt = true;
+      isCyanideOrSulfide = true;
       pkaConjAcid = Math.max(pkaConjAcid ?? -99, a.formal_charge <= -2 ? 12.9 : 7.0); // H2S/HS-
     }
 
@@ -1170,6 +1180,13 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
     }
     if (a.atomic_num === 7 && a.formal_charge === -1 && nbs.some((e) => amap.get(e.to)?.atomic_num === 7)) {
       // Azide N3-
+      isSn2Nucleophile = true;
+      isIonicSalt = true;
+      isAzide = true;
+    }
+    if (a.atomic_num === 7 && nbs.filter((e) => amap.get(e.to)?.atomic_num === 7 && e.order >= 2).length === 2) {
+      // 中央叠氮 N (=[N+]=)
+      isAzide = true;
       isSn2Nucleophile = true;
       isIonicSalt = true;
     }
@@ -1635,6 +1652,15 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
     isDihydrogen,
     isDinitrogen,
     isIonicSalt,
+    isAzide: isAzide || ['N3Na', 'KN3', 'LiN3', 'HN3'].includes(formula),
+    isCyanideOrSulfide: isCyanideOrSulfide || ['CNaN', 'CKN', 'CHN', 'H2S', 'Na2S'].includes(formula),
+    isStrongAcid: pkaAcid !== null && pkaAcid <= 2.5,
+    isOrganicSubstrate:
+      carbonCount > 0 &&
+      !['CO', 'CO2', 'CS2', 'CCl4', 'CH2O3', 'CHNaO3', 'CHKO3', 'CNa2O3', 'CK2O3', 'CCaO3', 'CMgO3', 'CBaO3', 'CNaN', 'CKN', 'CHN'].includes(
+        formula
+      ) &&
+      !isStandardSolvent,
     isAcylHalide,
     isAnhydride,
     isAcylNucleophile,
@@ -1740,7 +1766,26 @@ export function buildProtonTransferProductsLocal(
   return [acidFinal, baseFinal];
 }
 
-/** 根据当前画布选中物种自动推荐最佳溶剂（用于下拉框 ★ 推荐 高亮与一键切换） */
+const SOLVENT_LABELS: Record<SandboxSolvent, string> = {
+  neat: '无溶剂',
+  water: '水 H₂O',
+  ccl4: '四氯化碳 CCl₄',
+  dcm: '二氯甲烷 DCM',
+  anhydrous_thf: '无水 THF',
+  toluene: '甲苯 Toluene',
+  acetonitrile: '乙腈 MeCN',
+  dmso: 'DMSO',
+  dmf: 'DMF',
+  protic_alcohol: '醇相 ROH',
+  liquid_nh3: '液氨 NH₃(l)',
+};
+
+/**
+ * 反应类型 × 溶解度 × 安全一票否决（Safety Veto）三层溶剂推荐引擎：
+ * Layer A: 硬安全一票否决（如叠氮×DCM/CCl4防爆炸性CH₂(N₃)₂、强氧化剂×醚/醇/DMSO/DMF、氢负离子×水/醇）
+ * Layer B: 成对反应机制与底物共溶判定（区分“纯无机水相”与“有机底物 + 离子亲核试剂 SN2 需 DMF/DMSO/MeCN”）
+ * Layer C: 候选溶剂打分并输出主推荐 + 兼容备选列表
+ */
 export function recommendOptimalSolvent(nodes: CanvasNode[]): SolventRecommendation {
   if (nodes.length === 0) {
     return {
@@ -1748,10 +1793,13 @@ export function recommendOptimalSolvent(nodes: CanvasNode[]): SolventRecommendat
       label: '无溶剂',
       reason: '未选中反应物，默认无溶剂体系',
       avoidSolvents: [],
+      alternatives: [],
+      safetyWarnings: [],
     };
   }
   const profiles = nodes.map(profileSpeciesLocal);
   const hasHydride = profiles.some((p) => p.isStrongHydride);
+  const hasGrignard = profiles.some((p) => p.isGrignardReagent);
   const hasHalide = profiles.some((p) => p.waterSensitiveHalide);
   const hasStrongOxidant = profiles.some((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
   const hasInorganicIonicOxidant = profiles.some(
@@ -1772,80 +1820,230 @@ export function recommendOptimalSolvent(nodes: CanvasNode[]): SolventRecommendat
   const hasHalogen = profiles.some((p) => p.formula === 'Br2' || p.formula === 'Cl2');
   const hasAlkane = profiles.some((p) => p.isFlammableHydrocarbon);
   const hasIonicSalt = profiles.some((p) => p.isIonicSalt);
+  const hasAzide = profiles.some((p) => p.isAzide);
+  const hasCyanideOrSulfide = profiles.some((p) => p.isCyanideOrSulfide);
+  const hasStrongAcid = profiles.some((p) => p.isStrongAcid);
+  const hasOrganicSubstrate = profiles.some((p) => p.isOrganicSubstrate);
+  const hasSn2Substrate = profiles.some((p) => p.hasSn2AlkylHalide);
+  const hasSn2Nu = profiles.some((p) => p.isSn2Nucleophile);
+  const hasHinderedBase = profiles.some((p) => p.isStericallyHinderedBase);
+  const hasAromatic = profiles.some((p) => p.hasAromaticRing);
+  const hasDiene = profiles.some((p) => p.hasConjugatedDiene);
+  const hasDienophile = profiles.some((p) => p.hasEnoneDienophile);
 
+  // --- Layer A: 硬安全一票否决矩阵 ---
+  const avoidSet = new Set<SandboxSolvent>();
+  const safetyWarnings: string[] = [];
+
+  if (hasAzide) {
+    avoidSet.add('dcm');
+    avoidSet.add('ccl4');
+    safetyWarnings.push('叠氮化物严禁使用二氯甲烷/氯代烷烃（可能生成极易震爆的二叠氮甲烷 CH₂(N₃)₂）');
+    if (hasStrongAcid) {
+      safetyWarnings.push('叠氮盐遇强酸会逸出剧毒且易爆的叠氮酸气体 HN₃');
+    }
+  }
+  if (hasCyanideOrSulfide && hasStrongAcid) {
+    safetyWarnings.push('氰化物/硫化物遇酸会快速逸出剧毒气体 HCN / H₂S');
+  }
+  if (hasStrongOxidant) {
+    avoidSet.add('anhydrous_thf');
+    avoidSet.add('protic_alcohol');
+    avoidSet.add('dmso');
+    avoidSet.add('dmf');
+  }
+  if (hasHydride || hasGrignard || hasHalide) {
+    avoidSet.add('water');
+    avoidSet.add('protic_alcohol');
+  }
+
+  const makeRec = (
+    solvent: SandboxSolvent,
+    label: string,
+    reason: string,
+    extraAvoid: SandboxSolvent[] = [],
+    preferredAlts: SandboxSolvent[] = []
+  ): SolventRecommendation => {
+    for (const s of extraAvoid) avoidSet.add(s);
+    const alternatives = preferredAlts
+      .filter((s) => s !== solvent && !avoidSet.has(s))
+      .slice(0, 2)
+      .map((s) => ({ solvent: s, label: SOLVENT_LABELS[s] }));
+    return {
+      solvent,
+      label,
+      reason: safetyWarnings.length > 0 ? `${reason}（安全注意：${safetyWarnings.join('；')}）` : reason,
+      avoidSolvents: [...avoidSet],
+      alternatives,
+      safetyWarnings,
+    };
+  };
+
+  // --- Layer B & C: 反应类型识别 × 双底物共溶与动力学匹配 ---
   // Rule 1: 强氧化剂 + 强氢负离子严禁同锅，更不可推荐 THF/乙醚等易过氧化开环醚类
   if (hasStrongOxidant && hasHydride) {
-    return {
-      solvent: 'neat',
-      label: '无兼容溶剂（严禁同锅）',
-      reason: '强氧化剂与强氢负离子同锅存在剧烈氧化还原与燃爆风险，且严禁使用 THF/乙醚或醇类，须分步或改用无质子惰性介质分步操作',
-      avoidSolvents: ['anhydrous_thf', 'water', 'protic_alcohol', 'dmso'],
-    };
+    return makeRec(
+      'neat',
+      '无兼容溶剂（严禁同锅）',
+      '强氧化剂与强氢负离子同锅存在剧烈氧化还原与燃爆风险，且严禁使用 THF/乙醚、DMSO/DMF 或醇类，须分步或改用无质子惰性介质分步操作',
+      ['anhydrous_thf', 'water', 'protic_alcohol', 'dmso', 'dmf']
+    );
   }
-  // Rule 2: 强氧化剂优先耐氧化介质（无机离子型如 KMnO4/CrO4^2- 用水相，有机/卤敏氧化剂用 DCM），绝不推荐 THF
+  // Rule 2: 强氧化剂优先耐氧化介质（纯无机离子氧化剂无有机底物时用水相，否则用 DCM/乙腈）
   if (hasStrongOxidant) {
-    if (hasInorganicIonicOxidant && !hasHalide && !hasAlkane) {
-      return {
-        solvent: 'water',
-        label: '水 H₂O（或二氯甲烷相转移）',
-        reason: '高锰酸盐/铬酸盐等无机离子强氧化剂在水中电离溶解稳定，严禁使用 THF/乙醚或醇类还原性溶剂',
-        avoidSolvents: ['anhydrous_thf', 'protic_alcohol', 'dmso'],
-      };
+    if (hasInorganicIonicOxidant && !hasHalide && !hasAlkane && !hasOrganicSubstrate) {
+      return makeRec(
+        'water',
+        '水 H₂O',
+        '高锰酸盐/铬酸盐等纯无机离子强氧化剂在水相中电离溶解稳定，严禁使用 THF/乙醚、DMSO/DMF 或醇类还原性溶剂',
+        ['anhydrous_thf', 'protic_alcohol', 'dmso', 'dmf'],
+        ['dcm']
+      );
     }
-    return {
-      solvent: 'dcm',
-      label: '二氯甲烷 DCM',
-      reason: '强氧化性体系需耐氧化惰性溶剂，严禁使用 THF/乙醚等易氧化醚类',
-      avoidSolvents: ['anhydrous_thf', 'protic_alcohol', 'dmso'],
-    };
+    if (hasAzide) {
+      return makeRec(
+        'acetonitrile',
+        '乙腈 MeCN',
+        '强氧化剂兼含叠氮物种时须使用耐氧化无氯介质，严禁二氯甲烷与醚/醇类',
+        ['anhydrous_thf', 'protic_alcohol', 'dmso', 'dmf', 'dcm', 'ccl4'],
+        ['water']
+      );
+    }
+    return makeRec(
+      'dcm',
+      '二氯甲烷 DCM',
+      '强氧化性有机体系需耐氧化惰性溶剂，严禁使用 THF/乙醚等易氧化醚类及 DMSO/DMF/醇类',
+      ['anhydrous_thf', 'protic_alcohol', 'dmso', 'dmf'],
+      ['acetonitrile', 'ccl4']
+    );
   }
-  // Rule 3: 纯氢负离子（无强氧化剂冲突时）：DIBAL-H 优先甲苯，LiAlH4/NaBH4 等优先无水 THF
-  if (hasHydride) {
+  // Rule 3: 强氢负离子 / 格氏试剂（DIBAL-H 优先甲苯，LiAlH4/NaBH4/RMgX 等优先无水 THF）
+  if (hasHydride || hasGrignard) {
     if (hasOrganoAlHydrideOnly) {
-      return {
-        solvent: 'toluene',
-        label: '无水甲苯 Toluene',
-        reason: '有机铝氢化物（如 DIBAL-H）在无水甲苯/己烷等非配位惰性烃类中低温选择性更佳，亦可用无水 THF',
-        avoidSolvents: ['water', 'protic_alcohol'],
-      };
+      return makeRec(
+        'toluene',
+        '无水甲苯 Toluene',
+        '有机铝氢化物（如 DIBAL-H）在无水甲苯/己烷等非配位惰性烃类中低温选择性更佳，严禁水/醇',
+        ['water', 'protic_alcohol'],
+        ['anhydrous_thf', 'dcm']
+      );
     }
-    return {
-      solvent: 'anhydrous_thf',
-      label: '无水 THF',
-      reason: '强氢负离子/金属有机试剂需在无水非质子醚类溶剂中稳定存在',
-      avoidSolvents: ['water', 'protic_alcohol'],
-    };
+    return makeRec(
+      'anhydrous_thf',
+      '无水 THF',
+      '强氢负离子/格氏试剂需在无水非质子醚类溶剂中稳定存在，严禁接触水与醇类',
+      ['water', 'protic_alcohol'],
+      ['toluene']
+    );
   }
+  // Rule 4: 水敏酰卤 / 无机卤化物
   if (hasHalide) {
-    return {
-      solvent: 'dcm',
-      label: '二氯甲烷 DCM',
-      reason: 'PCl₃/SOCl₂/酰氯等水敏卤化物需无水惰性氯代溶剂（或 CCl₄/甲苯），避免水相水解',
-      avoidSolvents: ['water', 'protic_alcohol'],
-    };
+    if (hasAzide) {
+      return makeRec(
+        'acetonitrile',
+        '乙腈 MeCN',
+        '水敏酰卤/卤化物与叠氮盐反应宜用无水乙腈，严禁水和氯代溶剂（防 CH₂(N₃)₂）',
+        ['water', 'protic_alcohol', 'dcm', 'ccl4'],
+        ['toluene', 'anhydrous_thf']
+      );
+    }
+    return makeRec(
+      'dcm',
+      '二氯甲烷 DCM',
+      'PCl₃/SOCl₂/酰氯等水敏卤化物需无水惰性溶剂（或甲苯/THF），避免水相水解',
+      ['water', 'protic_alcohol'],
+      ['toluene', 'anhydrous_thf']
+    );
   }
+  // Rule 5: 卤素与烷烃自由基取代
   if (hasHalogen && hasAlkane) {
-    return {
-      solvent: 'ccl4',
-      label: '四氯化碳 CCl₄',
-      reason: '卤素与烃类自由基/加成反应经典非极性惰性溶剂',
-      avoidSolvents: ['water', 'anhydrous_thf'],
-    };
+    return makeRec(
+      'ccl4',
+      '四氯化碳 CCl₄',
+      '卤素与烃类自由基/加成反应经典非极性惰性溶剂',
+      ['water', 'anhydrous_thf'],
+      ['dcm']
+    );
   }
-  if (hasIonicSalt) {
-    return {
-      solvent: 'water',
-      label: '水 H₂O',
-      reason: '无机离子盐/沉淀或酸碱中和在水相中电离充分',
-      avoidSolvents: ['ccl4', 'toluene'],
-    };
+  // Rule 6: 有机卤代烃 + 离子型亲核盐（如 NaN₃ / NaCN / KI / RS⁻）的 SN2 取代
+  if (hasOrganicSubstrate && hasSn2Substrate && (hasAzide || hasSn2Nu || hasIonicSalt)) {
+    return makeRec(
+      'dmf',
+      'DMF',
+      hasAzide
+        ? '有机卤代烃与叠氮盐 Sₙ2 取代需极性非质子溶剂（DMF/DMSO/乙腈）共溶并释放裸露 N₃⁻ 亲核性；水相不溶且氢键钝化反应，严禁 DCM/CCl₄ 防爆'
+        : '有机卤代烃与离子亲核试剂的 Sₙ2 取代需极性非质子溶剂（DMF/DMSO/MeCN）打破离子对并避免质子溶剂氢键包裹',
+      ['water', 'ccl4', 'toluene', ...(hasAzide ? (['dcm'] as SandboxSolvent[]) : [])],
+      ['dmso', 'acetonitrile']
+    );
   }
-  return {
-    solvent: 'neat',
-    label: '无溶剂',
-    reason: '当前体系无强制溶剂依赖，默认按无溶剂（neat）推演，可按需切换',
-    avoidSolvents: [],
-  };
+  // Rule 7: 含叠氮盐但底物非典型 sp3 卤代烷（如环氧化物/磺酸酯/点击前体）
+  if (hasOrganicSubstrate && hasAzide) {
+    return makeRec(
+      'dmf',
+      'DMF',
+      '有机底物与叠氮盐反应优先使用极性非质子溶剂（DMF/DMSO/MeCN）兼顾溶解性与 N₃⁻ 活性，严禁 DCM/CCl₄',
+      ['dcm', 'ccl4', 'water'],
+      ['dmso', 'acetonitrile']
+    );
+  }
+  // Rule 8: E2 强位阻碱消除
+  if (hasOrganicSubstrate && hasSn2Substrate && hasHinderedBase) {
+    return makeRec(
+      'anhydrous_thf',
+      '无水 THF',
+      '高空间位阻碱驱动的 E2 消除宜用无水非质子醚/极性非质子溶剂，避免水相失活',
+      ['water'],
+      ['dmso', 'toluene']
+    );
+  }
+  // Rule 9: 芳环 + 强质子酸（如 SEAr 磺化 / 硝化）
+  if (hasAromatic && hasStrongAcid && !hasIonicSalt) {
+    return makeRec(
+      'neat',
+      '无溶剂',
+      '浓强酸直接参与芳环亲电取代时宜在无额外稀释水相下进行（过量水会降低亲电体活度）',
+      ['water', 'anhydrous_thf'],
+      ['dcm']
+    );
+  }
+  // Rule 10: Diels–Alder 协同环加成
+  if (hasDiene && hasDienophile) {
+    return makeRec(
+      'toluene',
+      '甲苯 Toluene',
+      'Diels–Alder 协同环加成（双烯 + 亲双烯体）通常在甲苯或无溶剂条件下加热推进',
+      [],
+      ['neat', 'dcm']
+    );
+  }
+  // Rule 11: 纯无机离子盐 / 沉淀 / 水相酸碱（仅在无疏水有机底物时才推荐水相）
+  if (hasIonicSalt && !hasOrganicSubstrate) {
+    return makeRec(
+      'water',
+      '水 H₂O',
+      '纯无机离子盐/沉淀或水相酸碱反应在水中电离充分（叠氮盐注意避免氯代溶剂）',
+      ['ccl4', 'toluene'],
+      ['dmso']
+    );
+  }
+  // Rule 12: 有机底物 + 离子盐/醇盐（未匹配 SN2 时优先极性非质子或醇相）
+  if (hasOrganicSubstrate && hasIonicSalt) {
+    return makeRec(
+      'dmf',
+      'DMF',
+      '混合有机底物与离子试剂时优先极性非质子溶剂（DMF/DMSO）以保证双方共溶与反应活性',
+      ['ccl4', 'toluene'],
+      ['dmso', 'protic_alcohol']
+    );
+  }
+  return makeRec(
+    'neat',
+    '无溶剂',
+    '当前体系无强制溶剂依赖，默认按无溶剂（neat）推演，可按需切换',
+    [],
+    ['dcm', 'toluene', 'acetonitrile']
+  );
 }
 
 /** 3 轮 Weisfeiler-Lehman 拓扑对称等价类（自动合并对称等价原子，如乙酸酐 C#2/C#5） */

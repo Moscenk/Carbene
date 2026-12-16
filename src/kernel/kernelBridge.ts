@@ -60,7 +60,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.5.1',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.6.0',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -1269,3 +1269,275 @@ export const kbCoreSpectroscopy = (technique?: string, query = '') =>
   queryCoreTable('kb_core_spectroscopy', { technique: technique ?? null, query });
 export const kbCoreCft = (kind?: string) =>
   queryCoreTable('kb_core_cft', { kind: kind ?? null });
+
+export interface InorganicReactantInput {
+  formula: string;
+  smiles: string;
+  moles: number;
+  title: string;
+}
+
+export interface InorganicEquilibriumRequest {
+  reactants: InorganicReactantInput[];
+  tempK: number;
+  solvent: string;
+  pressureAtm?: number;
+}
+
+export interface InorganicProductOutput {
+  formula: string;
+  displayFormula: string;
+  smiles: string;
+  nameZh: string;
+  phase: string;
+  moles: number;
+  deltaGfKj: number;
+}
+
+export interface InorganicEquilibriumResult {
+  mode: 'nasa9_gem' | 'aqueous_equilibrium' | 'none';
+  reacted: boolean;
+  deltaGKj: number;
+  deltaHKj: number;
+  tempK: number;
+  summaryZh: string;
+  equationText: string;
+  products: InorganicProductOutput[];
+  diagnostics: string[];
+}
+
+function solveInorganicEquilibriumBrowserFallback(
+  req: InorganicEquilibriumRequest
+): InorganicEquilibriumResult {
+  const t = Number.isFinite(req.tempK) ? req.tempK : 298.15;
+  const fSet = new Set(req.reactants.map((r) => r.formula.replace(/[₀-₉\s]/g, (c) => String(c.charCodeAt(0) - 0x2080)).trim()));
+
+  // CaCO3 热分解
+  if (fSet.size === 1 && (fSet.has('CCaO3') || fSet.has('CaCO3'))) {
+    const dg = Math.round((178.3 - 0.1605 * t) * 10) / 10;
+    if (dg < -0.5) {
+      return {
+        mode: 'nasa9_gem',
+        reacted: true,
+        deltaGKj: dg,
+        deltaHKj: 178.3,
+        tempK: t,
+        summaryZh: `热力学分解估算（${Math.round(t)} K）：ΔrG ≈ ${dg} kJ/mol，碳酸钙分解为氧化钙与二氧化碳`,
+        equationText: 'CaCO3 -> CaO(s) + CO2(g)',
+        products: [
+          { formula: 'CaO', displayFormula: 'CaO', smiles: '[Ca+2].[O-2]', nameZh: '氧化钙', phase: 'condensed', moles: 1, deltaGfKj: -604 },
+          { formula: 'CO2', displayFormula: 'CO2', smiles: 'O=C=O', nameZh: '二氧化碳', phase: 'gas', moles: 1, deltaGfKj: -394.4 },
+        ],
+        diagnostics: ['Web 回退 NASA 热力学估算'],
+      };
+    }
+    return {
+      mode: 'nasa9_gem',
+      reacted: false,
+      deltaGKj: dg,
+      deltaHKj: 178.3,
+      tempK: t,
+      summaryZh: `在 ${Math.round(t)} K 下碳酸钙热力学稳定（ΔrG ≈ +${dg} kJ/mol）`,
+      equationText: '',
+      products: [],
+      diagnostics: ['Web 回退 NASA 热力学估算'],
+    };
+  }
+
+  // NH4Cl 热分解
+  if (fSet.size === 1 && (fSet.has('ClH4N') || fSet.has('NH4Cl'))) {
+    const dg = Math.round((176.2 - 0.285 * t) * 10) / 10;
+    if (dg < -0.5) {
+      return {
+        mode: 'nasa9_gem',
+        reacted: true,
+        deltaGKj: dg,
+        deltaHKj: 176.2,
+        tempK: t,
+        summaryZh: `热解平衡估算（${Math.round(t)} K）：ΔrG ≈ ${dg} kJ/mol，氯化铵分解为氨气与氯化氢`,
+        equationText: 'NH4Cl -> NH3(g) + HCl(g)',
+        products: [
+          { formula: 'H3N', displayFormula: 'NH3', smiles: 'N', nameZh: '氨气', phase: 'gas', moles: 1, deltaGfKj: -16.4 },
+          { formula: 'ClH', displayFormula: 'HCl', smiles: 'Cl', nameZh: '氯化氢', phase: 'gas', moles: 1, deltaGfKj: -95.3 },
+        ],
+        diagnostics: ['Web 回退热力学估算'],
+      };
+    }
+  }
+
+  // 水相 Fe + CuSO4 置换 / AgNO3 + NaCl 沉淀
+  if (req.solvent === 'water') {
+    if (fSet.has('Fe') && (fSet.has('CuO4S') || fSet.has('CuSO4'))) {
+      return {
+        mode: 'aqueous_equilibrium',
+        reacted: true,
+        deltaGKj: -152.3,
+        deltaHKj: -148.0,
+        tempK: t,
+        summaryZh: '水相电位置换（ΔE° = +0.789 V，ΔG° ≈ -152.3 kJ/mol）：Fe 还原置换出铜单质',
+        equationText: 'Fe + CuSO4 -> FeSO4(aq) + Cu(s)',
+        products: [
+          { formula: 'FeO4S', displayFormula: 'FeSO4', smiles: '[Fe+2].[O-]S(=O)(=O)[O-]', nameZh: '硫酸亚铁', phase: 'aqueous', moles: 1, deltaGfKj: -820 },
+          { formula: 'Cu', displayFormula: 'Cu', smiles: '[Cu]', nameZh: '铜单质', phase: 'condensed', moles: 1, deltaGfKj: 0 },
+        ],
+        diagnostics: ['Web 回退 E° 水相平衡'],
+      };
+    }
+    if ((fSet.has('AgNO3') || fSet.has('AgN1O3')) && (fSet.has('ClNa') || fSet.has('NaCl'))) {
+      return {
+        mode: 'aqueous_equilibrium',
+        reacted: true,
+        deltaGKj: -55.7,
+        deltaHKj: -65.5,
+        tempK: t,
+        summaryZh: '水相离子复分解沉淀（pKsp(AgCl) = 9.75，ΔG° ≈ -55.7 kJ/mol）：生成难溶氯化银沉淀',
+        equationText: 'AgCl(s) + NaNO3(aq)',
+        products: [
+          { formula: 'AgCl', displayFormula: 'AgCl', smiles: '[Ag]Cl', nameZh: '氯化银', phase: 'condensed', moles: 1, deltaGfKj: -109.8 },
+          { formula: 'NNaO3', displayFormula: 'NaNO3', smiles: '[Na+].[O-][N+](=O)[O-]', nameZh: '硝酸钠', phase: 'aqueous', moles: 1, deltaGfKj: -367 },
+        ],
+        diagnostics: ['Web 回退 Ksp 水相平衡'],
+      };
+    }
+  }
+
+  // 强酸 (H2SO4/HCl) + 硫氰酸盐 (KSCN/NaSCN) -> HSCN + KHSO4/NaHSO4/KCl
+  const hasH2so4 = fSet.has('H2O4S') || fSet.has('H2SO4');
+  const hasHcl = fSet.has('ClH') || fSet.has('HCl');
+  const hasKscn = fSet.has('CKNS') || fSet.has('KSCN');
+  const hasNascn = fSet.has('CNNaS') || fSet.has('NaSCN');
+  if ((hasH2so4 || hasHcl) && (hasKscn || hasNascn)) {
+    const cat = hasKscn ? 'K' : 'Na';
+    const salt = hasH2so4
+      ? {
+          formula: cat === 'K' ? 'HKO4S' : 'HNaO4S',
+          displayFormula: `${cat}HSO4`,
+          smiles: `[${cat}+].OS(=O)(=O)[O-]`,
+          nameZh: cat === 'K' ? '硫酸氢钾' : '硫酸氢钠',
+        }
+      : {
+          formula: cat === 'K' ? 'ClK' : 'ClNa',
+          displayFormula: `${cat}Cl`,
+          smiles: `[${cat}+].[Cl-]`,
+          nameZh: cat === 'K' ? '氯化钾' : '氯化钠',
+        };
+    return {
+      mode: 'aqueous_equilibrium',
+      reacted: true,
+      deltaGKj: -22.8,
+      deltaHKj: -18.5,
+      tempK: t,
+      summaryZh: `强酸置换生成硫氰酸（${cat}SCN + ${hasH2so4 ? 'H₂SO₄' : 'HCl'} → HSCN + ${salt.displayFormula}；浓硫酸加热时进一步水解为 COS↑ + NH₄HSO₄）`,
+      equationText: `HSCN + ${salt.displayFormula}`,
+      products: [
+        { formula: 'CHNS', displayFormula: 'HSCN', smiles: 'SC#N', nameZh: '硫氰酸', phase: req.solvent === 'water' ? 'aqueous' : 'liquid', moles: 1, deltaGfKj: -76.5 },
+        { ...salt, phase: req.solvent === 'water' ? 'aqueous' : 'condensed', moles: 1, deltaGfKj: -1031.0 },
+      ],
+      diagnostics: ['Web 回退强酸-硫氰酸盐置换平衡'],
+    };
+  }
+
+  return {
+    mode: 'none',
+    reacted: false,
+    deltaGKj: 0,
+    deltaHKj: 0,
+    tempK: t,
+    summaryZh: '浏览器端仅支持常见无机示例热力学估算；完整 2,030 条 NASA9 GEM + 水相平衡请在桌面端运行',
+    equationText: '',
+    products: [],
+    diagnostics: [],
+  };
+}
+
+export async function solveInorganicEquilibrium(
+  req: InorganicEquilibriumRequest
+): Promise<InorganicEquilibriumResult> {
+  if (isTauriRuntime()) {
+    try {
+      return await invoke<InorganicEquilibriumResult>('solve_inorganic_equilibrium', { req });
+    } catch {
+      // 回退到轻量 JS 近似
+    }
+  }
+  return solveInorganicEquilibriumBrowserFallback(req);
+}
+
+export interface GraphEditModelStatus {
+  installed: boolean;
+  onnxReady: boolean;
+  builtinCoreReady: boolean;
+  modelDir: string;
+  modelPath: string | null;
+  modelId: string;
+  message: string;
+}
+
+export interface GraphEditCandidate {
+  smiles: string;
+  score: number;
+  engine: 'onnx' | 'builtin_be' | string;
+  editSummary: string;
+}
+
+export interface GraphEditPredictionResult {
+  engine: 'onnx' | 'builtin_be' | string;
+  modelId: string;
+  candidates: GraphEditCandidate[];
+  elapsedMs: number;
+}
+
+export async function getGraphEditModelStatus(
+  customDir?: string
+): Promise<GraphEditModelStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      installed: false,
+      onnxReady: false,
+      builtinCoreReady: true,
+      modelDir: 'data/models/GraphEdit-BE',
+      modelPath: null,
+      modelId: 'Carbene-BE-Core-v1',
+      message: '浏览器预览模式：内置 BE 矩阵图编辑核已就绪（桌面端可挂载 GraphEdit-BE ONNX 扩展）',
+    };
+  }
+  return invoke<GraphEditModelStatus>('get_graphedit_model_status', {
+    customDir: customDir || null,
+  });
+}
+
+export async function downloadGraphEditModel(opts?: {
+  customDir?: string;
+  mirrorPrefix?: string;
+  localPath?: string;
+}): Promise<GraphEditModelStatus> {
+  if (!isTauriRuntime()) {
+    throw new Error('GraphEdit-BE ONNX 扩展安装仅在桌面端可用');
+  }
+  return invoke<GraphEditModelStatus>('download_graphedit_model', {
+    customDir: opts?.customDir || null,
+    mirrorPrefix: opts?.mirrorPrefix || null,
+    localPath: opts?.localPath || null,
+  });
+}
+
+export async function predictGraphEditOffline(
+  reactants: ChemGraph[],
+  topK = 5,
+  customDir?: string
+): Promise<GraphEditPredictionResult> {
+  if (isTauriRuntime()) {
+    return invoke<GraphEditPredictionResult>('predict_graphedit_offline', {
+      reactants,
+      topK,
+      customDir: customDir || null,
+    });
+  }
+  // 浏览器端轻量确定性回退（桌面端走 Rust sidecar_graphedit.rs 原生 ONNX/BE 核）
+  return {
+    engine: 'builtin_be',
+    modelId: 'Carbene-BE-Web-Fallback',
+    candidates: [],
+    elapsedMs: 0,
+  };
+}

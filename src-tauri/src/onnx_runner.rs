@@ -21,6 +21,7 @@ pub fn inspect_onnx_slot(app: &AppHandle) -> OnnxSlotStatus {
         scan_dirs.push(models_root.clone());
         scan_dirs.push(models_root.join("ReactionT5v2-forward"));
         scan_dirs.push(models_root.join("ReactionT5v2-forward-onnx"));
+        scan_dirs.push(models_root.join("GraphEdit-BE"));
     }
 
     let mut discovered = BTreeSet::new();

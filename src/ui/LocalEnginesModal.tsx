@@ -49,6 +49,9 @@ export const LocalEnginesModal: React.FC = () => {
   const downloadInt8Model = useWorkspaceStore((s) => s.downloadInt8Model);
   const reactionModelDir = useWorkspaceStore((s) => s.reactionModelDir);
   const setReactionModelDir = useWorkspaceStore((s) => s.setReactionModelDir);
+  const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
+  const refreshGraphEditModelStatus = useWorkspaceStore((s) => s.refreshGraphEditModelStatus);
+  const downloadGraphEditModel = useWorkspaceStore((s) => s.downloadGraphEditModel);
 
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const xtbCustomPath = useWorkspaceStore((s) => s.xtbCustomPath);
@@ -67,6 +70,8 @@ export const LocalEnginesModal: React.FC = () => {
 
   const isDesktop = isTauriRuntime();
   const [isDownloadingInt8, setIsDownloadingInt8] = useState(false);
+  const [isDownloadingGe, setIsDownloadingGe] = useState(false);
+  const [geLocalPath, setGeLocalPath] = useState('');
   const [notice, setNotice] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
   const [xtbMirror, setXtbMirror] = useState('');
   const [hfMirror, setHfMirror] = useState('');
@@ -75,7 +80,8 @@ export const LocalEnginesModal: React.FC = () => {
     if (!open) return;
     void refreshCapabilities();
     void refreshReactionModelStatus();
-  }, [open, refreshCapabilities, refreshReactionModelStatus]);
+    void refreshGraphEditModelStatus();
+  }, [open, refreshCapabilities, refreshReactionModelStatus, refreshGraphEditModelStatus]);
 
   if (!open) return null;
 
@@ -289,6 +295,71 @@ export const LocalEnginesModal: React.FC = () => {
                   placeholder="可选 GitHub 加速前缀（如 https://ghfast.top，留空直连）"
                   className="w-full px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                 />
+              </div>
+            )}
+          </div>
+
+          {/* 轻量化图编辑扩展（GraphEdit-BE：内置 BE 核 + 可选 ONNX 扩展） */}
+          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-100">
+                轻量化图编辑扩展（GraphEdit-BE ONNX，可选）
+              </span>
+              <div className="flex items-center gap-1.5">
+                <span className="cb-pill-success px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))]">
+                  BE 核已内置
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
+                    graphEditModelStatus?.onnxReady ? 'cb-pill-success' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {graphEditModelStatus?.onnxReady ? 'ONNX 扩展已就绪' : '按需扩展'}
+                </span>
+              </div>
+            </div>
+            <p className="text-slate-400">
+              {graphEditModelStatus?.message ??
+                '内置 BE 矩阵图编辑核已就绪；挂载 ~1 MB GraphEdit-BE ONNX 后可与 ReactionT5v2 组成「图 + 序列」严格守恒交叉比对。'}
+            </p>
+            {isDesktop && (
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={geLocalPath}
+                    onChange={(e) => setGeLocalPath(e.target.value)}
+                    placeholder="可选：本地 graphedit_be.onnx 文件路径（留空从 Release 下载）"
+                    className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  />
+                  <button
+                    type="button"
+                    disabled={isDownloadingGe}
+                    onClick={() => {
+                      setNotice(null);
+                      setIsDownloadingGe(true);
+                      void downloadGraphEditModel({
+                        mirrorPrefix: hfMirror.trim() || undefined,
+                        localPath: geLocalPath.trim() || undefined,
+                      })
+                        .then(() => flash('GraphEdit-BE ONNX 扩展已就绪，图编辑交叉比对已激活'))
+                        .catch((err: unknown) =>
+                          flashError(err instanceof Error ? err.message : String(err))
+                        )
+                        .finally(() => setIsDownloadingGe(false));
+                    }}
+                    className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  >
+                    {isDownloadingGe
+                      ? '正在配置 GraphEdit-BE…'
+                      : geLocalPath.trim()
+                        ? '导入本地 ONNX 扩展'
+                        : '下载 GraphEdit-BE ONNX (~1 MB)'}
+                  </button>
+                </div>
+                {isDownloadingGe && (
+                  <DownloadProgressBar progress={downloadProgress['graphedit-onnx']} />
+                )}
               </div>
             )}
           </div>

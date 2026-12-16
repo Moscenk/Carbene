@@ -1,10 +1,12 @@
 mod ai_proxy;
 mod commands;
 mod dispatcher;
+mod inorganic_gem;
 mod job_runner;
 mod kb_fp_index;
 mod kb_sqlite;
 mod onnx_runner;
+mod sidecar_graphedit;
 mod sidecar_iupac;
 mod sidecar_obabel;
 mod sidecar_rxn;
@@ -128,6 +130,10 @@ pub fn run() {
             commands::evaluate_mixture_reactivity_cmd,
             commands::chem_enumerate_fukui_candidates,
             commands::chem_build_aligned_complex_xyz,
+            commands::solve_inorganic_equilibrium,
+            commands::get_graphedit_model_status,
+            commands::download_graphedit_model,
+            commands::predict_graphedit_offline,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Carbene");

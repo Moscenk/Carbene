@@ -30,7 +30,7 @@ import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenera
 import { openChemFile, isReactionModelReady } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import {
-  formatFormulaSubscript,
+  formatDisplayFormulaSubscript,
   resolvePhysicalState,
   stripFormulaSuffixFromTitle,
 } from '../kernel/physicalStateEngine';
@@ -144,6 +144,7 @@ export const InfiniteCanvas: React.FC = () => {
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const reactionModelEnabled = useWorkspaceStore((s) => s.reactionModelEnabled);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
+  const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
   const materializePredictedProduct = useWorkspaceStore((s) => s.materializePredictedProduct);
   const writeStage1ProductToCanvas = useWorkspaceStore((s) => s.writeStage1ProductToCanvas);
   const writeAllStage1ProductsToCanvas = useWorkspaceStore((s) => s.writeAllStage1ProductsToCanvas);
@@ -1569,7 +1570,7 @@ export const InfiniteCanvas: React.FC = () => {
                       className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text cursor-text"
                     >
                       <div className="flex items-center gap-1 min-w-0">
-                        <span className="text-sky-300 truncate">{formatFormulaSubscript(summary.formula) || '空'}</span>
+                        <span className="text-sky-300 truncate">{formatDisplayFormulaSubscript(node.graph) || '空'}</span>
                         {physState && (
                           <span
                             title={`${physState.labelZh} · ${physState.sourceLabel}（${physState.reason}）`}
@@ -1767,6 +1768,7 @@ export const InfiniteCanvas: React.FC = () => {
                   ['toluene', '甲苯 Toluene'],
                   ['acetonitrile', '乙腈 MeCN'],
                   ['dmso', 'DMSO'],
+                  ['dmf', 'DMF'],
                   ['protic_alcohol', '醇相 ROH'],
                   ['liquid_nh3', '液氨 NH₃(l)'],
                 ] as Array<[SandboxSolvent, string]>
@@ -1872,6 +1874,7 @@ export const InfiniteCanvas: React.FC = () => {
                     toluene: '甲苯 Toluene',
                     acetonitrile: '乙腈 MeCN',
                     dmso: 'DMSO',
+                    dmf: 'DMF',
                     protic_alcohol: '醇相 ROH',
                     liquid_nh3: '液氨 NH₃(l)',
                   } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · {lastSandboxReport.conditionsUsed.tempK} K
@@ -2075,7 +2078,7 @@ export const InfiniteCanvas: React.FC = () => {
                           {cleanProdTitle}
                         </button>
                         <div className="text-slate-400 font-mono flex flex-wrap items-center gap-1.5">
-                          <span>{formatFormulaSubscript(prod.formula)}</span>
+                          <span>{formatDisplayFormulaSubscript(prod.graph?.atoms?.length ? prod.graph : prod.formula)}</span>
                           {prodPhase && (
                             <span
                               title={`${prodPhase.labelZh} · ${prodPhase.sourceLabel}（${prodPhase.reason}）`}
@@ -2108,15 +2111,25 @@ export const InfiniteCanvas: React.FC = () => {
           {/* 二阶段校验结果条（ReactionT5 + GFN2-xTB ΔG / L1 估算） */}
           {(lastSandboxReport.isStage2Running || lastSandboxReport.stage2Report) && (
             <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-semibold text-emerald-300">
-                  二阶段校验（ReactionT5 / xTB ΔG）
+                  二阶段校验（多轨交叉 / 无机 GEM / xTB ΔG）
                 </span>
-                {reportViewMode === 'audit' && lastSandboxReport.stage2Report?.deltaGSource && (
-                  <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                    {lastSandboxReport.stage2Report.deltaGSource}
-                  </span>
-                )}
+                <div className="flex items-center gap-1 flex-wrap">
+                  {lastSandboxReport.stage2Report?.participatingTracks?.map((trackName) => (
+                    <span
+                      key={trackName}
+                      className="text-[calc(0.5625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-200"
+                    >
+                      {trackName}
+                    </span>
+                  ))}
+                  {reportViewMode === 'audit' && lastSandboxReport.stage2Report?.deltaGSource && (
+                    <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                      {lastSandboxReport.stage2Report.deltaGSource}
+                    </span>
+                  )}
+                </div>
               </div>
               {lastSandboxReport.isStage2Running ? (
                 <div className="text-slate-400">正在运行二阶段热力学与 AI 交叉校验…</div>
@@ -2170,11 +2183,27 @@ export const InfiniteCanvas: React.FC = () => {
                                               : 'text-sky-300'
                                         }
                                       >
-                                        {bi === 0 ? '+ ' : ' + '}
-                                        {b.coeff > 1 ? `${b.coeff} ` : ''}
-                                        {b.formula}
-                                      </span>
-                                    ))}
+                                          {bi === 0 ? '+ ' : ' + '}
+                                          {b.coeff > 1 ? `${b.coeff} ` : ''}
+                                          {formatDisplayFormulaSubscript(b.formula)}
+                                        </span>
+                                      ))}
+                                    </span>
+                                  )}
+                                {cand.consensusLevel === 'multi_track_consensus' && (
+                                  <span
+                                    title={cand.consensusNote}
+                                    className="ml-1.5 px-1 py-0 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-sans"
+                                  >
+                                    多轨共识
+                                  </span>
+                                )}
+                                {cand.consensusLevel === 'disputed_xtb_arbitrated' && (
+                                  <span
+                                    title={cand.consensusNote}
+                                    className="ml-1.5 px-1 py-0 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-sans"
+                                  >
+                                    xTB 仲裁
                                   </span>
                                 )}
                                 {cand.isRuleMatch && (
@@ -2182,7 +2211,10 @@ export const InfiniteCanvas: React.FC = () => {
                                 )}
                               </div>
                               <div className="text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                <span>置信 {Math.min(99.9, Math.max(0, cand.score * 100)).toFixed(1)}%</span>
+                                <span>置信 {Math.min(99.9, Math.max(0, cand.score > 1 ? cand.score : cand.score * 100)).toFixed(1)}%</span>
+                                {reportViewMode === 'audit' && cand.consensusNote && (
+                                  <span className="text-slate-400">{cand.consensusNote}</span>
+                                )}
                                 {cand.byproductAudit && (
                                   <span
                                     title={cand.byproductAudit.rationale}
@@ -2280,6 +2312,19 @@ export const InfiniteCanvas: React.FC = () => {
                           配置 ReactionT5
                         </button>
                       )
+                    )}
+                    {reportViewMode === 'audit' && (
+                      <button
+                        type="button"
+                        onClick={() => openEnginesModal()}
+                        className={`px-2 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] ${
+                          graphEditModelStatus?.onnxReady
+                            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300'
+                            : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300'
+                        }`}
+                      >
+                        {graphEditModelStatus?.onnxReady ? 'GraphEdit ONNX 已就绪' : 'GraphEdit BE 核已内置'}
+                      </button>
                     )}
                     {(reportViewMode === 'audit' ||
                       (lastSandboxReport.stage2Report.status !== 'verified' && !capabilities?.xtb?.available)) && (
