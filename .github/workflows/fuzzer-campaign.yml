@@ -16,19 +16,29 @@ on:
         required: false
         default: 'full-stack'
   schedule:
-    # Every Sunday 02:00 UTC (10:00 Beijing Time), zero-token offline campaign
-    - cron: '0 2 * * 0'
+    # Twice daily at 06:00 and 18:00 Beijing Time (UTC 22:00 & 10:00), zero-token offline campaign
+    - cron: '0 10,22 * * *'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   run-fuzzer:
     name: Full-Stack Offline Chemistry Campaign
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout main
         uses: actions/checkout@v4
+
+      - name: Restore accumulated state from fuzzer-data branch (if present)
+        run: |
+          if git ls-remote --exit-code --heads origin fuzzer-data >/dev/null 2>&1; then
+            git fetch origin fuzzer-data:fuzzer-data
+            mkdir -p benchmarks/runs benchmarks/fuzzer
+            git show fuzzer-data:uncovered_queue.jsonl > benchmarks/fuzzer/uncovered_queue.jsonl 2>/dev/null || true
+            git show fuzzer-data:uncovered_digest.md > benchmarks/fuzzer/uncovered_digest.md 2>/dev/null || true
+            git show fuzzer-data:latest_summary.json > benchmarks/runs/latest_summary.json 2>/dev/null || true
+          fi
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -78,6 +88,29 @@ jobs:
           LATEST_RUN=$(ls -1d benchmarks/runs/run_* | sort | tail -n 1)
           echo "run_dir=$LATEST_RUN" >> "$GITHUB_OUTPUT"
           cat "$LATEST_RUN/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Persist uncovered queue & trend summary to fuzzer-data branch
+        if: always() && steps.campaign.outputs.run_dir != ''
+        run: |
+          RUN_DIR="${{ steps.campaign.outputs.run_dir }}"
+          TMP_WT=$(mktemp -d)
+          if git ls-remote --exit-code --heads origin fuzzer-data >/dev/null 2>&1; then
+            git worktree add "$TMP_WT" fuzzer-data
+          else
+            git worktree add --orphan -b fuzzer-data "$TMP_WT"
+          fi
+          cp -f benchmarks/fuzzer/uncovered_queue.jsonl "$TMP_WT/uncovered_queue.jsonl" 2>/dev/null || true
+          cp -f benchmarks/fuzzer/uncovered_digest.md "$TMP_WT/uncovered_digest.md" 2>/dev/null || true
+          cp -f benchmarks/runs/latest_summary.json "$TMP_WT/latest_summary.json" 2>/dev/null || true
+          cp -f "$RUN_DIR/report.md" "$TMP_WT/latest_report.md" 2>/dev/null || true
+          cd "$TMP_WT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(fuzzer): update campaign digest (${{ github.run_number }})"
+            git push origin fuzzer-data
+          fi
 
       - name: Upload Campaign Report & Uncovered Digest Artifacts
         if: always()
