@@ -314,6 +314,8 @@ export interface Stage2VerifyOptions {
   funnelStage?: string;
   /** 一阶段已算出的参考反应自由能与反应类别（用于多盐/强配位体系跳过失真的单分子气相 xTB） */
   stage1DeltaGKjMol?: number;
+  stage1DeltaGDaggerKjMol?: number;
+  stage1HalfLifeLabel?: string;
   stage1ReactionClass?: string;
   /** Phase 2 预留：守恒型图编辑模型槽位（默认 reactiont5，后续可切换 graph2edits / megan） */
   graphEditBackend?: 'reactiont5' | 'graph2edits' | 'megan';
@@ -488,6 +490,9 @@ export function validateMlCandidateSmilesHard(smiles: string): { ok: boolean; re
   }
   if (/\(\[(?:Al|B)\]\)|\[(?:Al|B)\][=(]/.test(s)) {
     return { ok: false, reason: '含未配位裸原子单价金属/硼碎片（如 C([Al])=O）' };
+  }
+  if (/=\[OH\+\]|\[O-\]\)\(=\[OH\+\]|\[OH\+\]=/.test(s)) {
+    return { ok: false, reason: '含羧基伪两性离子质子共振结构（C([O-])=[OH+]）' };
   }
   return { ok: true };
 }
@@ -859,12 +864,8 @@ export async function runStage2ReactionVerification(
         if (inorganicGemResult.reacted && inorganicGemResult.products.length > 0) {
           const mainP = inorganicGemResult.products[0];
           const restPs = inorganicGemResult.products.slice(1);
-          const unifiedSmiles = inorganicGemResult.products
-            .map((p) => p.smiles || p.displayFormula)
-            .filter(Boolean)
-            .join('.');
           const gemCand: Stage2CandidateEval = {
-            smiles: unifiedSmiles || `${mainP.displayFormula}`,
+            smiles: mainP.smiles || mainP.displayFormula,
             score: 94.0,
             deltaGKjMol: inorganicGemResult.deltaGKj,
             deltaGSource: 'Inorganic-GEM',
@@ -1860,11 +1861,15 @@ export async function runStage2ReactionVerification(
     usedXtb = deltaGSource === 'GFN2-xTB';
   }
 
+  const inheritedBarrier = realPathBarrierKj ?? opts.stage1DeltaGDaggerKjMol;
+  const inheritedHalfLife = opts.stage1HalfLifeLabel;
   const thermoVerdictText =
     deltaGKjMol === null
       ? '已跳过未配平/固相整式相减（见下方原子守恒说明）'
       : deltaGKjMol < -10
-        ? `热力学放能（未评估活化能垒，实际速率取决于温度与催化剂）（ΔG ≈ ${deltaGKjMol} kJ/mol，${deltaGSource}）`
+        ? inheritedBarrier !== null && inheritedBarrier !== undefined
+          ? `热力学强放能（ΔG ≈ ${deltaGKjMol} kJ/mol，ΔG‡ ≈ ${inheritedBarrier} kJ/mol${inheritedHalfLife ? `，${inheritedHalfLife}` : ''}，${deltaGSource}）`
+          : `热力学放能（未评估活化能垒，实际速率取决于温度与催化剂）（ΔG ≈ ${deltaGKjMol} kJ/mol，${deltaGSource}）`
         : deltaGKjMol <= 15
           ? `近热力学平衡区间（ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol，${deltaGSource}），受当量与平衡移动控制`
           : `热力学不利（ΔG ≈ +${deltaGKjMol} kJ/mol，${deltaGSource}），需外加驱动力或存在更有利副路径`;
@@ -1953,6 +1958,15 @@ export async function runStage2ReactionVerification(
         ? 'competing'
         : 'out_of_domain';
 
+  const hasActualXtbCandidate = aiCandidates.some((c) => c.deltaGSource === 'GFN2-xTB');
+  if (!usedXtb && !usedFukuiBeXtb && !hasActualXtbCandidate) {
+    participatingTrackSet.delete('xtb_thermo');
+  }
+  const participatingTrackLabels = [...participatingTrackSet].map((t) => TRACK_LABEL_ZH[t] ?? t);
+  if (deltaGKjMol !== null && deltaGSource === 'L1-BDE-Est' && !participatingTrackLabels.includes('L1-BDE-Est')) {
+    participatingTrackLabels.push('L1-BDE-Est');
+  }
+
   return {
     engine,
     status,
@@ -1964,7 +1978,7 @@ export async function runStage2ReactionVerification(
     aiTopSmiles,
     aiConfidence,
     aiCandidates: aiCandidates.length > 0 ? aiCandidates : undefined,
-    participatingTracks: [...participatingTrackSet].map((t) => TRACK_LABEL_ZH[t] ?? t),
+    participatingTracks: participatingTrackLabels,
     consensusSummary,
     curvedArrowSuggestions,
     summary,

@@ -2247,7 +2247,11 @@ export const InfiniteCanvas: React.FC = () => {
                               onClick={() =>
                                 void materializePredictedProduct(
                                   cand.smiles,
-                                  cand.atomMismatchWarning ? '原子不守恒参考碎片' : `ReactionT5 + ${cand.deltaGSource}`,
+                                  cand.atomMismatchWarning
+                                    ? '原子不守恒参考碎片'
+                                    : cand.tracks && cand.tracks.length > 0
+                                      ? `${cand.tracks.join(' + ')} · ${cand.deltaGSource}`
+                                      : `ReactionT5 + ${cand.deltaGSource}`,
                                   cand.score,
                                   cand.atomMismatchWarning,
                                   {

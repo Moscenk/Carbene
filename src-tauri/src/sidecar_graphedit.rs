@@ -442,11 +442,66 @@ fn materialize_be_edit_candidate(
         return None;
     }
 
+    if is_spurious_zwitterionic_carboxyl(&out_graph) {
+        return None;
+    }
+
     let smi = to_canonical_smiles(&out_graph);
     if smi.trim().is_empty() {
         return None;
     }
     Some((out_graph, smi))
+}
+
+fn is_spurious_zwitterionic_carboxyl(g: &ChemGraph) -> bool {
+    let idx_by_id: HashMap<u32, usize> = g.atoms.iter().enumerate().map(|(i, a)| (a.id, i)).collect();
+    let mut nbrs: Vec<Vec<(usize, u8)>> = vec![Vec::new(); g.atoms.len()];
+    for b in &g.bonds {
+        if let (Some(&u), Some(&v)) = (idx_by_id.get(&b.from), idx_by_id.get(&b.to)) {
+            nbrs[u].push((v, b.order));
+            nbrs[v].push((u, b.order));
+        }
+    }
+    for (i, a) in g.atoms.iter().enumerate() {
+        if a.atomic_num != 6 {
+            continue;
+        }
+        let has_neg_o = nbrs[i].iter().any(|&(nb, ord)| {
+            ord == 1 && g.atoms[nb].atomic_num == 8 && g.atoms[nb].formal_charge < 0
+        });
+        let has_pos_oh = nbrs[i].iter().any(|&(nb, ord)| {
+            ord >= 2
+                && g.atoms[nb].atomic_num == 8
+                && g.atoms[nb].formal_charge > 0
+                && g.atoms[nb].implicit_h >= 1
+        });
+        if has_neg_o && has_pos_oh {
+            return true;
+        }
+    }
+    false
+}
+
+fn compute_connected_components(n: usize, adj: &[Vec<(usize, f64)>]) -> Vec<usize> {
+    let mut comp = vec![usize::MAX; n];
+    let mut cid = 0usize;
+    for start in 0..n {
+        if comp[start] != usize::MAX {
+            continue;
+        }
+        let mut stack = vec![start];
+        comp[start] = cid;
+        while let Some(cur) = stack.pop() {
+            for &(nb, _) in &adj[cur] {
+                if comp[nb] == usize::MAX {
+                    comp[nb] = cid;
+                    stack.push(nb);
+                }
+            }
+        }
+        cid += 1;
+    }
+    comp
 }
 
 /// 核心内置确定性 BE 矩阵图编辑推演（零外部权重，100% 原子守恒）
@@ -487,12 +542,13 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
         }
     }
 
+    let comp_id = compute_connected_components(n, &adj);
     let input_smi = to_canonical_smiles(&super_g);
     let mut seen: HashSet<String> = HashSet::new();
     seen.insert(input_smi);
     let mut out: Vec<GraphEditCandidate> = Vec::new();
 
-    // 规则枚举 1：SN2 / 酰氯取代（断 C-Hal，成 C-Nu）
+    // 规则枚举 1：SN2 / 酰氯取代（断 C-Hal，成 C-Nu；严格限制为分子间不同连通组分）
     let mut lg_bonds: Vec<(usize, usize, f64)> = Vec::new();
     let mut nu_sites: Vec<(usize, f64)> = Vec::new();
     for (i, a) in super_g.atoms.iter().enumerate() {
@@ -514,7 +570,7 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
 
     for &(c_idx, hal_idx, s_lg) in &lg_bonds {
         for &(nu_idx, s_nu) in &nu_sites {
-            if c_idx == nu_idx || hal_idx == nu_idx {
+            if c_idx == nu_idx || hal_idx == nu_idx || comp_id[c_idx] == comp_id[nu_idx] {
                 continue;
             }
             let c_charge_delta = if super_g.atoms[nu_idx].formal_charge < 0 {
@@ -545,7 +601,7 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
         }
     }
 
-    // 规则枚举 2：羰基 C=O 亲核加成（C=O -> C-O⁻ 并与 Nu 成键）
+    // 规则枚举 2：羰基 C=O 亲核加成（要求不同组分、且不对自由羧酸碳用弱卤素/SCN⁻阴离子强行加合）
     for (c_idx, a) in super_g.atoms.iter().enumerate() {
         if a.atomic_num != 6 || !has_dbl_o[c_idx] {
             continue;
@@ -556,15 +612,22 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
         else {
             continue;
         };
+        let is_free_carboxylic_carbon = adj[c_idx].iter().any(|&(nb, ord)| {
+            ord < 1.5
+                && super_g.atoms[nb].atomic_num == 8
+                && super_g.atoms[nb].formal_charge == 0
+                && super_g.atoms[nb].implicit_h >= 1
+        });
         for &(nu_idx, s_nu) in &nu_sites {
-            if nu_idx == c_idx || nu_idx == o_idx {
+            if nu_idx == c_idx || nu_idx == o_idx || comp_id[nu_idx] == comp_id[c_idx] {
                 continue;
             }
-            let dq = if super_g.atoms[nu_idx].formal_charge < 0 {
-                vec![(o_idx, -1), (nu_idx, 1)]
-            } else {
-                vec![(o_idx, -1), (nu_idx, 1)]
-            };
+            if is_free_carboxylic_carbon
+                && matches!(super_g.atoms[nu_idx].atomic_num, 16 | 17 | 35 | 53)
+            {
+                continue;
+            }
+            let dq = vec![(o_idx, -1), (nu_idx, 1)];
             if let Some((_, smi)) = materialize_be_edit_candidate(
                 &super_g,
                 &[(c_idx, o_idx, -1), (c_idx, nu_idx, 1)],
@@ -576,6 +639,57 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
                         score: (s_nu * 0.88).clamp(0.1, 0.93),
                         engine: "builtin_be".to_string(),
                         edit_summary: format!("BE 矩阵羰基加成：C#{}=O#{} 降级并成键 Nu#{}", c_idx + 1, o_idx + 1, nu_idx + 1),
+                    });
+                }
+            }
+        }
+    }
+
+    // 规则枚举 3：酸碱质子转移（酸性 O-H / S-H 转移 H⁺ 至另一组分的阴离子或强碱共轭中心）
+    let acidic_oh_sites: Vec<usize> = super_g
+        .atoms
+        .iter()
+        .enumerate()
+        .filter(|&(i, a)| {
+            matches!(a.atomic_num, 8 | 16)
+                && a.formal_charge == 0
+                && a.implicit_h >= 1
+                && adj[i].iter().any(|&(nb, _)| {
+                    matches!(super_g.atoms[nb].atomic_num, 6 | 15 | 16 | 17)
+                })
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let proton_acceptors: Vec<usize> = super_g
+        .atoms
+        .iter()
+        .enumerate()
+        .filter(|&(_, a)| a.formal_charge < 0 && matches!(a.atomic_num, 6 | 7 | 8 | 16))
+        .map(|(i, _)| i)
+        .collect();
+
+    for &acid_idx in &acidic_oh_sites {
+        for &base_idx in &proton_acceptors {
+            if comp_id[acid_idx] == comp_id[base_idx] {
+                continue;
+            }
+            let mut pt_graph = super_g.clone();
+            pt_graph.atoms[acid_idx].implicit_h = pt_graph.atoms[acid_idx].implicit_h.saturating_sub(1);
+            pt_graph.atoms[acid_idx].formal_charge = pt_graph.atoms[acid_idx].formal_charge.saturating_sub(1);
+            pt_graph.atoms[base_idx].implicit_h = pt_graph.atoms[base_idx].implicit_h.saturating_add(1);
+            pt_graph.atoms[base_idx].formal_charge = pt_graph.atoms[base_idx].formal_charge.saturating_add(1);
+            if element_signature(&pt_graph) == element_signature(&super_g) {
+                let smi = to_canonical_smiles(&pt_graph);
+                if !smi.trim().is_empty() && seen.insert(smi.clone()) {
+                    out.push(GraphEditCandidate {
+                        smiles: smi,
+                        score: 0.90,
+                        engine: "builtin_be".to_string(),
+                        edit_summary: format!(
+                            "BE 矩阵质子转移：酸中心 O#{} → 共轭碱 #{}",
+                            acid_idx + 1,
+                            base_idx + 1
+                        ),
                     });
                 }
             }
@@ -928,5 +1042,22 @@ mod tests {
         let r2 = parse_smiles("[O-]", "r2").unwrap();
         let cands = predict_onnx_be_edits(&onnx_path, &[r1, r2], 4).expect("ONNX session should run");
         assert!(!cands.is_empty(), "ONNX GraphEdit-BE should emit conserved SN2 edit");
+    }
+
+    #[test]
+    fn tfa_plus_kscn_blocks_zwitterion_and_produces_proton_transfer() {
+        let tfa = parse_smiles("OC(=O)C(F)(F)F", "tfa").unwrap();
+        let kscn = parse_smiles("[K+].[S-]C#N", "kscn").unwrap();
+        let cands = predict_builtin_be_edits(&[tfa, kscn], 5);
+        assert!(
+            !cands.iter().any(|c| c.smiles.contains("[OH+]")),
+            "Must never generate fake zwitterionic [OH+] carboxyl resonance: {:?}",
+            cands
+        );
+        assert!(
+            cands.iter().any(|c| c.smiles.contains("C#N") && !c.smiles.contains("[S-]")),
+            "Expected proton transfer yielding neutral HSCN + trifluoroacetate salt: {:?}",
+            cands
+        );
     }
 }

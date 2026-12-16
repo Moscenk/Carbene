@@ -507,6 +507,15 @@ export function buildStandardSmallGraph(key: string, suffix = key): ChemGraph | 
         ],
         [{ from: 1, to: 2, order: 1 }, { from: 1, to: 3, order: 1 }, { from: 1, to: 4, order: 1 }]
       );
+    case 'EtOH':
+      return mk(
+        [
+          makeAtom(1, 6, 0, 3, -55, 0),
+          makeAtom(2, 6, 0, 2, 0, 0),
+          makeAtom(3, 8, 0, 1, 55, 0),
+        ],
+        [{ from: 1, to: 2, order: 1 }, { from: 2, to: 3, order: 1 }]
+      );
     default:
       return null;
   }
@@ -1529,13 +1538,81 @@ export function buildHydrideQuenchProducts(
       ohAtom.formal_charge = 0;
       const alSalt = mergeAndBond(hydCopy, center.id, pCopy, ohAtom.id, 1, 'quench-orgal-salt');
       if (alSalt) {
-        const metalLabel = center.atomic_num === 13 ? '有机铝盐/醇盐' : '有机硼盐/酯';
+        const cleanProtic = proticTitle.replace(/\s*\([^)]*\)\s*/g, '').trim() || proticTitle;
+        const cCount = hydrideGraph.atoms.filter((a) => a.atomic_num === 6).length;
+        const metalLabel =
+          center.atomic_num === 13
+            ? cCount === 8
+              ? '二异丁基铝'
+              : cCount === 4
+                ? '二乙基铝'
+                : cCount === 2
+                  ? '二甲基铝'
+                  : '有机铝'
+            : '有机硼盐/酯';
+        const isCarboxylOh = (pAdj.get(ohAtom.id) ?? []).some((e) => {
+          const cAtom = pMap.get(e.to);
+          if (!cAtom || cAtom.atomic_num !== 6) return false;
+          return (pAdj.get(cAtom.id) ?? []).some(
+            (ce) => ce.to !== ohAtom.id && ce.order >= 2 && pMap.get(ce.to)?.atomic_num === 8
+          );
+        });
+        const isPhenolicOh = !isCarboxylOh && (pAdj.get(ohAtom.id) ?? []).some((e) => {
+          const cAtom = pMap.get(e.to);
+          if (!cAtom || cAtom.atomic_num !== 6) return false;
+          if (cAtom.is_aromatic) return true;
+          // Fallback: check alternating 6-membered conjugated ring around cAtom
+          let foundRing6 = false;
+          const dfsRing = (curr: number, path: number[]) => {
+            if (foundRing6) return;
+            for (const edge of pAdj.get(curr) ?? []) {
+              if (edge.to === cAtom.id && path.length === 6) {
+                let dbl = 0;
+                for (let idx = 0; idx < 6; idx++) {
+                  const be = (pAdj.get(path[idx]) ?? []).find((x) => x.to === path[(idx + 1) % 6]);
+                  if (be && (be.order === 2 || be.is_aromatic)) dbl++;
+                }
+                if (dbl >= 3) { foundRing6 = true; return; }
+              }
+              if (path.length < 6 && !path.includes(edge.to) && pMap.get(edge.to)?.atomic_num === 6) {
+                dfsRing(edge.to, [...path, edge.to]);
+              }
+            }
+          };
+          dfsRing(cAtom.id, [cAtom.id]);
+          return foundRing6;
+        });
+        const alkylPrefix =
+          center.atomic_num === 13 && cCount === 8
+            ? '二异丁基'
+            : center.atomic_num === 13 && cCount === 4
+              ? '二乙基'
+              : center.atomic_num === 13 && cCount === 2
+                ? '二甲基'
+                : '';
+        const phenoxyStem =
+          cleanProtic === '苯酚' || cleanProtic === '酚'
+            ? '苯氧基'
+            : cleanProtic.endsWith('酚')
+              ? cleanProtic.replace(/酚$/, '苯氧基')
+              : `${cleanProtic}氧基`;
+        const productTitle =
+          center.atomic_num === 13 && isCarboxylOh
+            ? `${cleanProtic}${metalLabel}`
+            : center.atomic_num === 13 && isPhenolicOh
+              ? (alkylPrefix ? `${alkylPrefix}${phenoxyStem}铝` : `${phenoxyStem}有机铝`)
+              : center.atomic_num === 13 && metalLabel !== '有机铝'
+                ? `${cleanProtic}淬灭${metalLabel}盐`
+                : `${cleanProtic}淬灭${metalLabel === '有机铝' ? '有机铝盐/醇盐' : metalLabel}`;
         return [
           {
             graph: alSalt,
-            title: `${proticTitle}淬灭${metalLabel}`,
+            title: productTitle,
             coeff: 1,
-            notes: `切断金属–氢键与 ${proticTitle} 质子键生成的 1:1 守恒${metalLabel}（高危剧烈放热淬灭）`,
+            notes: isPhenolicOh
+              ? `切断 Al–H 与芳酚 O–H 生成的 1:1 芳氧基铝 Lewis 酸物种 ${productTitle}（可作大位阻温和路易斯酸催化剂）`
+              : `切断金属–氢键与 ${cleanProtic} 质子键生成的 1:1 守恒产物 ${productTitle}（高危剧烈放热淬灭）`,
+            ...(isPhenolicOh && center.atomic_num === 13 ? { spinLabel: 'LewisAcid' } : {}),
           },
           {
             graph: h2,
@@ -2183,6 +2260,88 @@ export function buildAromaticSulfonationProducts(
       coeff: 1,
       isByproduct: true,
       notes: '磺化缩合脱出的副产物水（在浓硫酸介质中被质子化为 H₃O⁺）',
+    },
+  ];
+}
+
+/** 13. 可极化卤素 + 叠氮盐（如 Br2 + NaN3 -> BrN3 + NaBr↓，Hassner 原位试剂制备） */
+export function buildHalogenAzideProducts(
+  halogenGraph: ChemGraph,
+  azideGraph: ChemGraph,
+  halogenTitle: string,
+  azideTitle: string
+): PathwayProductSpec[] | null {
+  const halWork = cloneGraph(halogenGraph);
+  const halAtoms = halWork.atoms.filter((a) => [17, 35, 53].includes(a.atomic_num));
+  if (halAtoms.length !== 2 || halWork.atoms.length !== 2) return null;
+
+  // Attach heavier/less-electronegative halogen onto terminal azide N; lighter halogen becomes halide salt leaving group
+  const sorted = [...halAtoms].sort((a, b) => b.atomic_num - a.atomic_num);
+  const transferHal = sorted[0];
+  const leavingHal = sorted[1];
+
+  const { cations, anions, neutrals } = splitSaltSpectatorCations(cloneGraph(azideGraph));
+  const azFrag = cloneGraph(anions[0] ?? neutrals[0]);
+  if (!azFrag) return null;
+  const azAdj = buildAdj(azFrag);
+  const azNAtoms = azFrag.atoms.filter((a) => a.atomic_num === 7);
+  if (azNAtoms.length !== 3) return null;
+
+  // Prefer negatively charged terminal N (degree 1 among heavy atoms)
+  const termNs = azNAtoms.filter((n) => (azAdj.get(n.id) ?? []).filter((e) => e.order >= 1).length === 1);
+  const attackN = termNs.find((n) => n.formal_charge < 0) ?? termNs[0];
+  const centralN = azNAtoms.find((n) => n.id !== attackN?.id && (azAdj.get(n.id) ?? []).length === 2);
+  const distalN = azNAtoms.find((n) => n.id !== attackN?.id && n.id !== centralN?.id);
+  if (!attackN || !centralN || !distalN) return null;
+
+  // Normalize azide resonance into canonical X-N=[N+]=[N-]
+  attackN.formal_charge = 0;
+  centralN.formal_charge = 1;
+  distalN.formal_charge = -1;
+  azFrag.bonds = azFrag.bonds.map((b) =>
+    (b.from === attackN.id || b.to === attackN.id || b.from === distalN.id || b.to === distalN.id)
+      ? { ...b, order: 2 }
+      : b
+  );
+
+  const transferFrag: ChemGraph = {
+    ...halWork,
+    atoms: [{ ...transferHal, formal_charge: 0, implicit_h: 0 }],
+    bonds: [],
+  };
+  const xn3Graph = mergeAndBond(azFrag, attackN.id, transferFrag, transferHal.id, 1, 'hassner-xn3');
+  if (!xn3Graph) return null;
+
+  const leavingFrag: ChemGraph = {
+    ...halWork,
+    atoms: [{ ...leavingHal, formal_charge: -1, implicit_h: 0 }],
+    bonds: [],
+  };
+  const saltGraph = cations.length > 0
+    ? combineFragmentsAsSalt([cations[0], leavingFrag], 'hassner-mx')
+    : finalizeAndValidateGraph(leavingFrag, 'hassner-x');
+  if (!saltGraph) return null;
+
+  const halName = transferHal.atomic_num === 17 ? '氯化叠氮' : transferHal.atomic_num === 53 ? '碘化叠氮' : '溴化叠氮';
+  const catZ = cations[0]?.atoms[0]?.atomic_num ?? 0;
+  const catZh = catZ === 19 ? '钾' : catZ === 3 ? '锂' : '钠';
+  const leaveHalZh = leavingHal.atomic_num === 17 ? '氯化' : leavingHal.atomic_num === 53 ? '碘化' : '溴化';
+  const saltTitle = cations.length > 0 ? `${leaveHalZh}${catZh}` : '卤化氢/卤离子';
+
+  return [
+    {
+      graph: xn3Graph,
+      title: halName,
+      coeff: 1,
+      spinLabel: '极易爆 · 仅限原位',
+      notes: `${halogenTitle} 与 ${azideTitle} 原位亲核卤代生成的高张力${halName}（严禁分离浓缩）`,
+    },
+    {
+      graph: saltGraph,
+      title: saltTitle,
+      coeff: 1,
+      isByproduct: true,
+      notes: `伴生难溶于乙腈等有机介质的 ${saltTitle} 沉淀推动平衡右移`,
     },
   ];
 }

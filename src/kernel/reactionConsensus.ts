@@ -83,6 +83,116 @@ export function normalizeConsensusSmilesKey(smiles: string, byproducts?: Stage2B
   return parts.sort().join('.');
 }
 
+function estimateBracketNetCharge(smilesFrag: string): number {
+  let net = 0;
+  let i = 0;
+  while (i < smilesFrag.length) {
+    if (smilesFrag[i] === '[') {
+      const close = smilesFrag.indexOf(']', i + 1);
+      if (close < 0) break;
+      const body = smilesFrag.slice(i + 1, close);
+      // Match trailing +n, ++, +, -n, --, - (after atom symbol and optional H count)
+      const m = body.match(/([+-])(\d+|[+-]*)$/);
+      if (m) {
+        const sign = m[1] === '+' ? 1 : -1;
+        const tail = m[2] ?? '';
+        if (/^\d+$/.test(tail)) {
+          net += sign * parseInt(tail, 10);
+        } else {
+          // e.g. ++ -> +2, -- -> -2, + -> +1
+          const sameSignCount = 1 + [...tail].filter((c) => c === m[1]).length;
+          net += sign * sameSignCount;
+        }
+      }
+      i = close + 1;
+    } else {
+      i += 1;
+    }
+  }
+  return net;
+}
+
+/**
+ * 将多组分 SMILES（如 `SC#N.[K+].FC(F)(F)C(=O)[O-]` 或 `CCCCN=[N+]=[N-].[Na+].[Br-]`）
+ * 拆分为若干个独立化学物种 SMILES：
+ * - 电中性共价分子（即使含内盐两性离子）各自独立成一张卡片；
+ * - 净带电的阳离子与阴离子片段按电中性配对为独立盐卡片（如 `[K+].FC(F)(F)C(=O)[O-]` 或 `[Na+].[Br-]`）。
+ */
+const RAW_DIATOMIC_SMILES_MAP: Record<string, string> = {
+  Br2: 'BrBr',
+  Cl2: 'ClCl',
+  I2: 'II',
+  F2: 'FF',
+  N2: 'N#N',
+  O2: 'O=O',
+  H2: '[H][H]',
+};
+
+function normalizeConsensusFragmentSmiles(frag: string): string {
+  return RAW_DIATOMIC_SMILES_MAP[frag] ?? frag;
+}
+
+export function splitMultiComponentSmilesIntoSpecies(smiles: string): string[] {
+  const frags = smiles
+    .split('.')
+    .map((s) => normalizeConsensusFragmentSmiles(s.trim()))
+    .filter(Boolean);
+  if (frags.length <= 1) return frags;
+
+  const neutrals: string[] = [];
+  const cations: Array<{ smi: string; q: number }> = [];
+  const anions: Array<{ smi: string; q: number }> = [];
+
+  for (const frag of frags) {
+    const q = estimateBracketNetCharge(frag);
+    if (q === 0) {
+      neutrals.push(frag);
+    } else if (q > 0) {
+      cations.push({ smi: frag, q });
+    } else {
+      anions.push({ smi: frag, q: -q });
+    }
+  }
+
+  const salts: string[] = [];
+  while (cations.length > 0 && anions.length > 0) {
+    const cat = cations.shift()!;
+    const an = anions.shift()!;
+    if (cat.q === an.q) {
+      salts.push(`${cat.smi}.${an.smi}`);
+    } else if (cat.q > an.q) {
+      // e.g. Ca2+ + Cl- (+ second Cl- if present)
+      const pack = [cat.smi, an.smi];
+      let rem = cat.q - an.q;
+      while (rem > 0 && anions.length > 0) {
+        const nextAn = anions.shift()!;
+        pack.push(nextAn.smi);
+        rem -= nextAn.q;
+      }
+      salts.push(pack.join('.'));
+    } else {
+      const pack = [cat.smi];
+      let rem = an.q - cat.q;
+      while (rem > 0 && cations.length > 0) {
+        const nextCat = cations.shift()!;
+        pack.push(nextCat.smi);
+        rem -= nextCat.q;
+      }
+      pack.push(an.smi);
+      salts.push(pack.join('.'));
+    }
+  }
+
+  const leftover = [...cations.map((c) => c.smi), ...anions.map((a) => a.smi)];
+  if (leftover.length > 0) {
+    salts.push(leftover.join('.'));
+  }
+
+  // Prefer organic/neutral molecules first, or salts if all neutral molecules are light byproducts (HSCN etc.)
+  const sortedNeutrals = [...neutrals].sort((a, b) => b.length - a.length);
+  return [...sortedNeutrals, ...salts];
+}
+
 function toUnitConfidence(score: number): number {
   if (!Number.isFinite(score)) return 0.5;
   if (score > 1.0) return Math.min(0.999, Math.max(0, score / 100));

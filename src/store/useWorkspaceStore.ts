@@ -31,6 +31,7 @@ import {
   type SolventRecommendation,
 } from '../kernel/propertyReactivityEngine';
 import { runStage2ReactionVerification } from '../kernel/stage2Verification';
+import { splitMultiComponentSmilesIntoSpecies } from '../kernel/reactionConsensus';
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
 import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
@@ -1938,6 +1939,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           stage1Blocked: res.stage1Blocked,
           stage2Resolved: res.stage2Resolved,
           stage1DeltaGKjMol: res.deltaGKjMol,
+          stage1DeltaGDaggerKjMol: res.deltaGDaggerKjMol,
+          stage1HalfLifeLabel: res.halfLifeLabel,
           stage1ReactionClass: res.reactionClass,
           funnelStage: res.funnelStage,
           enableReactionT5: shouldAttemptT5,
@@ -3647,61 +3650,94 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     try {
       const stamp = Date.now();
-      const mol2d = await smilesTo2DMolfileWorker(smiles);
-      const prodNodeId = `node-pred-${stamp}`;
-      const [, parsedGraph] = await parseMolfileV2000(mol2d, prodNodeId);
-      const analyzed = await analyzeGraph(parsedGraph, true);
-      const productGraph = cloneGraph(analyzed.graph);
-      try {
-        const cleaned = await clean2DGraphWorker(productGraph);
-        productGraph.atoms.forEach((a) => {
-          if (cleaned[a.id]) {
-            a.pos_2d = cleaned[a.id];
-            a.pos_3d = null;
-          }
+      const speciesSmilesList = splitMultiComponentSmilesIntoSpecies(smiles);
+      const effectiveSpeciesSmiles = speciesSmilesList.length > 0 ? speciesSmilesList : [smiles];
+
+      const primaryNodes: CanvasNode[] = [];
+      for (let sIdx = 0; sIdx < effectiveSpeciesSmiles.length; sIdx++) {
+        const spSmiles = effectiveSpeciesSmiles[sIdx];
+        const mol2d = await smilesTo2DMolfileWorker(spSmiles);
+        const nodeId = sIdx === 0 ? `node-pred-${stamp}` : `node-pred-${stamp}-sp${sIdx}`;
+        const [, parsedGraph] = await parseMolfileV2000(mol2d, nodeId);
+        const analyzed = await analyzeGraph(parsedGraph, true);
+        const spGraph = cloneGraph(analyzed.graph);
+        try {
+          const cleaned = await clean2DGraphWorker(spGraph);
+          spGraph.atoms.forEach((a) => {
+            if (cleaned[a.id]) {
+              a.pos_2d = cleaned[a.id];
+              a.pos_3d = null;
+            }
+          });
+        } catch {
+          // 保留 OCL 初始 2D
+        }
+        const sysPred = resolveStructureNameSync(spGraph);
+        const predTitle =
+          !atomMismatchWarning &&
+          sysPred.nameEn !== 'inorganic species' &&
+          sysPred.nameEn !== 'Empty' &&
+          sysPred.nameZh
+            ? sysPred.nameZh
+            : atomMismatchWarning
+              ? `预测碎片 (${analyzed.summary.formula})`
+              : `预测产物 (${analyzed.summary.formula})`;
+        primaryNodes.push({
+          id: nodeId,
+          title: predTitle,
+          x: (anchorSrc?.x ?? 60) + 430,
+          y: (anchorSrc?.y ?? 100) + 20 + sIdx * 195,
+          iupac_en: sysPred.nameEn !== 'Empty' ? sysPred.nameEn : undefined,
+          graph: { ...spGraph, id: nodeId },
+          notes: atomMismatchWarning
+            ? `${reagentsText} 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${spSmiles}）· ⚠ 原子不守恒参考碎片（${atomMismatchWarning}），仅供结构提示、非真实产物`
+            : `${reagentsText} 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${spSmiles}）`,
         });
-      } catch {
-        // 保留 OCL 初始 2D
       }
 
-      // 若调用方未显式传入副产物且存在参与反应物，即使存在守恒预警也尽力补全可解析的副产物
-      let resolvedByproducts = opts?.byproducts ?? [];
-      if (resolvedByproducts.length === 0 && reactantNodes.length > 0) {
+      const prodNode = primaryNodes[0];
+      const prodNodeId = prodNode.id;
+
+      // 用完整多组分组合图校验是否仍需自动补齐缺失的轻量副产物（避免把已拆出的物种重复当作副产物）
+      const combinedProductGraph: ChemGraph = {
+        ...prodNode.graph,
+        atoms: primaryNodes.flatMap((pn, pIdx) =>
+          pn.graph.atoms.map((a) => ({ ...a, id: a.id + pIdx * 1000 }))
+        ),
+        bonds: primaryNodes.flatMap((pn, pIdx) =>
+          pn.graph.bonds.map((b) => ({
+            ...b,
+            id: b.id + pIdx * 1000,
+            from: b.from + pIdx * 1000,
+            to: b.to + pIdx * 1000,
+          }))
+        ),
+      };
+
+      const existingFormulas = new Set(primaryNodes.map((pn) => computeSummary(pn.graph).formula));
+      let resolvedByproducts = (opts?.byproducts ?? []).filter(
+        (b) => !existingFormulas.has(b.formula)
+      );
+      if (resolvedByproducts.length === 0 && reactantNodes.length > 0 && !opts?.byproducts) {
         const autoBal = autoCompleteSmallByproducts(
           reactantNodes.map((n) => n.graph),
-          productGraph,
+          combinedProductGraph,
           opts?.reactantCoeffs
         );
         if (autoBal.balanced && !autoBal.unreactedReactantDetected && autoBal.byproducts.length > 0) {
-          resolvedByproducts = autoBal.byproducts.map((b) => ({
-            formula: b.spec.formula,
-            smiles: b.spec.smiles,
-            coeff: b.coeff,
-          }));
+          resolvedByproducts = autoBal.byproducts
+            .filter((b) => !existingFormulas.has(b.spec.formula))
+            .map((b) => ({
+              formula: b.spec.formula,
+              smiles: b.spec.smiles,
+              coeff: b.coeff,
+            }));
         }
       }
 
-      const sysPred = resolveStructureNameSync(productGraph);
-      const predTitle =
-        !atomMismatchWarning &&
-        sysPred.nameEn !== 'inorganic species' &&
-        sysPred.nameEn !== 'Empty' &&
-        sysPred.nameZh
-          ? sysPred.nameZh
-          : atomMismatchWarning
-            ? `预测碎片 (${analyzed.summary.formula})`
-            : `预测产物 (${analyzed.summary.formula})`;
-      const prodNode: CanvasNode = {
-        id: prodNodeId,
-        title: predTitle,
-        x: (anchorSrc?.x ?? 60) + 430,
-        y: (anchorSrc?.y ?? 100) + 20,
-        iupac_en: sysPred.nameEn !== 'Empty' ? sysPred.nameEn : undefined,
-        graph: { ...productGraph, id: prodNodeId },
-        notes: atomMismatchWarning
-          ? `ReactionT5v2-forward 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${smiles}）· ⚠ 原子不守恒参考碎片（${atomMismatchWarning}），仅供结构提示、非真实产物`
-          : `ReactionT5v2-forward 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${smiles}）${resolvedByproducts.length > 0 ? `\n自动配平副产物：${resolvedByproducts.map((b) => `${b.coeff > 1 ? `${b.coeff} ` : ''}${b.formula}`).join(' + ')}` : ''}`,
-      };
+      if (!atomMismatchWarning && resolvedByproducts.length > 0) {
+        prodNode.notes += `\n自动配平副产物：${resolvedByproducts.map((b) => `${b.coeff > 1 ? `${b.coeff} ` : ''}${b.formula}`).join(' + ')}`;
+      }
 
       const byproductEntries: Array<{ node: CanvasNode; coeff: number; formula: string }> = [];
       for (let bIdx = 0; bIdx < resolvedByproducts.length; bIdx++) {
@@ -3723,14 +3759,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           } catch {
             // 保留 OCL 初始 2D
           }
+          const bpSys = resolveStructureNameSync(bpGraph);
+          const bpTitle =
+            bpSys.nameEn !== 'inorganic species' && bpSys.nameEn !== 'Empty' && bpSys.nameZh
+              ? bpSys.nameZh
+              : `副产物 (${bp.formula})`;
           byproductEntries.push({
             coeff: bp.coeff,
             formula: bp.formula,
             node: {
               id: bpNodeId,
-              title: `副产物 (${bp.formula})`,
+              title: bpTitle,
               x: (anchorSrc?.x ?? 60) + 430,
-              y: (anchorSrc?.y ?? 100) + 200 + bIdx * 180,
+              y: (anchorSrc?.y ?? 100) + 20 + (primaryNodes.length + bIdx) * 195,
+              iupac_en: bpSys.nameEn !== 'Empty' ? bpSys.nameEn : undefined,
               graph: { ...bpGraph, id: bpNodeId },
               notes: `二阶段自动配平副产物（SMILES: ${bp.smiles}，化学计量系数 ${bp.coeff}）`,
             },
@@ -3740,16 +3782,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
       }
 
-      const allNewNodes: CanvasNode[] = [prodNode, ...byproductEntries.map((b) => b.node)];
+      const allNewNodes: CanvasNode[] = [...primaryNodes, ...byproductEntries.map((b) => b.node)];
       const productStoichEntries = [
-        {
-          node_id: prodNodeId,
+        ...primaryNodes.map((pn) => ({
+          node_id: pn.id,
           coeff: 1,
           equiv: 1,
           mass_g: null,
           moles_mmol: 0,
           is_limiting: false,
-        },
+        })),
         ...byproductEntries.map((b) => ({
           node_id: b.node.id,
           coeff: b.coeff,
@@ -3831,8 +3873,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         statusMessage: `已生成预测产物节点「${prodNode.title}」${bpSummary}（已自动连接全部反应物与规范排版）`,
       }));
       void get().refreshActive3D();
-      if (!atomMismatchWarning && productGraph.atoms.length > 0) {
-        scheduleNodeNameEnrichment(prodNodeId, prodNode.title, productGraph, set);
+      if (!atomMismatchWarning) {
+        for (const pn of primaryNodes) {
+          if (pn.graph.atoms.length > 0) {
+            scheduleNodeNameEnrichment(pn.id, pn.title, pn.graph, set);
+          }
+        }
       }
       for (const bpEntry of byproductEntries) {
         scheduleNodeNameEnrichment(bpEntry.node.id, bpEntry.node.title, bpEntry.node.graph, set);

@@ -1295,7 +1295,7 @@ export interface InorganicProductOutput {
 }
 
 export interface InorganicEquilibriumResult {
-  mode: 'nasa9_gem' | 'aqueous_equilibrium' | 'none';
+  mode: 'nasa9_gem' | 'aqueous_equilibrium' | 'redox_thermodynamic' | 'none';
   reacted: boolean;
   deltaGKj: number;
   deltaHKj: number;
@@ -1434,6 +1434,63 @@ function solveInorganicEquilibriumBrowserFallback(
         { ...salt, phase: req.solvent === 'water' ? 'aqueous' : 'condensed', moles: 1, deltaGfKj: -1031.0 },
       ],
       diagnostics: ['Web 回退强酸-硫氰酸盐置换平衡'],
+    };
+  }
+
+  // 卤素 (Br2/Cl2/I2) + 叠氮盐 (NaN3/KN3/LiN3) -> BrN3(原位) / 2 MX(s) + 3 N2↑
+  const halKey = fSet.has('Br2') ? 'Br' : fSet.has('Cl2') ? 'Cl' : fSet.has('I2') ? 'I' : null;
+  const azM = fSet.has('N3Na') || fSet.has('NaN3')
+    ? 'Na'
+    : fSet.has('KN3')
+      ? 'K'
+      : fSet.has('LiN3')
+        ? 'Li'
+        : null;
+  if (halKey && azM) {
+    const dgMap: Record<string, [number, number, number]> = {
+      Br_Na: [-885.4, -765.6, -349.0],
+      Cl_Na: [-955.6, -865.6, -384.1],
+      I_Na: [-759.6, -619.2, -286.1],
+      Br_K: [-963.4, -845.6, -380.7],
+      Cl_K: [-1019.0, -931.4, -408.5],
+      I_K: [-851.8, -713.8, -324.9],
+      Br_Li: [-894.0, -766.8, -342.0],
+      Cl_Li: [-978.8, -881.2, -384.4],
+      I_Li: [-750.6, -604.6, -270.3],
+    };
+    const [dgKj, dhKj, dgSalt] = dgMap[`${halKey}_${azM}`] ?? [-885.4, -765.6, -349.0];
+    const mZh = azM === 'K' ? '钾' : azM === 'Li' ? '锂' : '钠';
+    const xZh = halKey === 'Cl' ? '氯' : halKey === 'I' ? '碘' : '溴';
+    const saltHill = azM === 'Na' ? `${halKey}Na` : azM === 'K' ? `${halKey}K` : `${halKey}Li`;
+    return {
+      mode: 'redox_thermodynamic',
+      reacted: true,
+      deltaGKj: dgKj,
+      deltaHKj: dhKj,
+      tempK: t,
+      summaryZh: `温和稀释非水介质先生成极易爆${xZh}化叠氮（${halKey}N₃ + ${azM}${halKey}↓，Hassner 反应）；无烯烃捕获或受热/浓缩时自发爆炸分解为 2 ${azM}${halKey} + 3 N₂↑（ΔrG° ≈ ${dgKj} kJ/mol，严禁分离纯 ${halKey}N₃）`,
+      equationText: `${halKey}₂ + 2 ${azM}N₃ -> 2 ${azM}${halKey}(s) + 3 N₂(g)`,
+      products: [
+        {
+          formula: saltHill,
+          displayFormula: `${azM}${halKey}`,
+          smiles: `[${azM}+].[${halKey}-]`,
+          nameZh: `${xZh}化${mZh}`,
+          phase: 'solid',
+          moles: 2,
+          deltaGfKj: dgSalt,
+        },
+        {
+          formula: 'N2',
+          displayFormula: 'N2',
+          smiles: 'N#N',
+          nameZh: '氮气',
+          phase: 'gas',
+          moles: 3,
+          deltaGfKj: 0.0,
+        },
+      ],
+      diagnostics: ['Web/内核卤素-叠氮氧化还原热力学解（含爆炸性 XN₃ 警示）'],
     };
   }
 

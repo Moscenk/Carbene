@@ -687,6 +687,8 @@ export interface SandboxDeductionResult {
   confidenceTier?: 'high' | 'competing' | 'out_of_domain';
   /** 动力学能垒 ΔG‡ 摘要 */
   kineticsSummary?: string;
+  deltaGDaggerKjMol?: number;
+  halfLifeLabel?: string;
   /** 守恒型 Top-K 弯箭头建议 */
   curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
   /** 分步反应机理名称、骨架类型与关键中间体/过渡态清单 */
@@ -700,6 +702,8 @@ export interface SandboxDeductionResult {
   stage2Report?: Stage2VerificationReport;
   /** 一阶段识别出反应类型但未自动写入画布时，供诊断浮卡提供手动「写入」按钮的参考产物 */
   suggestedNodes?: SandboxNodeBlueprint[];
+  /** 实际参与该基元步骤但以溶剂形式存在未占画布节点的分子图（用于全局原子守恒校验） */
+  implicitSolventGraphs?: ChemGraph[];
   newNodes: SandboxNodeBlueprint[];
   newEdges: SandboxEdgeBlueprint[];
 }
@@ -836,27 +840,49 @@ function enforceGlobalConservationGate(
       };
     }
 
+    const extraSolvGraphs = res.implicitSolventGraphs ?? [];
+    const rGraphsWithSolv = extraSolvGraphs.length > 0 ? [...rGraphs, ...extraSolvGraphs] : rGraphs;
     const rCoeffs =
       edge.reactantCoeffs && edge.reactantCoeffs.length === rGraphs.length
         ? edge.reactantCoeffs
         : rGraphs.map(() => 1);
+    const rCoeffsWithSolv =
+      extraSolvGraphs.length > 0 ? [...rCoeffs, ...extraSolvGraphs.map(() => 1)] : rCoeffs;
     const pCoeffs =
       edge.productCoeffs && edge.productCoeffs.length === pGraphs.length
         ? edge.productCoeffs
         : pGraphs.map(() => 1);
 
-    let check = checkEdgeConservation(rGraphs, pGraphs, rCoeffs, pCoeffs);
+    let check = checkEdgeConservation(rGraphsWithSolv, pGraphs, rCoeffsWithSolv, pCoeffs);
+    if (!check.ok && extraSolvGraphs.length > 0) {
+      // Search small integer solvent stoichiometry (e.g. 1..4 eq H2O/EtOH in hydrolysis/quench)
+      for (let sc = 1; sc <= 6 && !check.ok; sc++) {
+        for (let rc0 = 1; rc0 <= 4 && !check.ok; rc0++) {
+          const tryRC = rGraphs.length === 1 ? [rc0] : rCoeffs;
+          const retry = checkEdgeConservation(
+            rGraphsWithSolv,
+            pGraphs,
+            [...tryRC, ...extraSolvGraphs.map(() => sc)],
+            pCoeffs
+          );
+          if (retry.ok) {
+            edge.reactantCoeffs = tryRC;
+            check = retry;
+          }
+        }
+      }
+    }
     if (!check.ok && (!edge.reactantCoeffs || !edge.productCoeffs)) {
       try {
-        const bal = balanceReactionEquation(rGraphs, pGraphs);
+        const bal = balanceReactionEquation(rGraphsWithSolv, pGraphs);
         if (
           bal.balanced &&
-          bal.reactantCoeffs.length === rGraphs.length &&
+          bal.reactantCoeffs.length === rGraphsWithSolv.length &&
           bal.productCoeffs.length === pGraphs.length
         ) {
-          const retry = checkEdgeConservation(rGraphs, pGraphs, bal.reactantCoeffs, bal.productCoeffs);
+          const retry = checkEdgeConservation(rGraphsWithSolv, pGraphs, bal.reactantCoeffs, bal.productCoeffs);
           if (retry.ok) {
-            edge.reactantCoeffs = bal.reactantCoeffs;
+            edge.reactantCoeffs = bal.reactantCoeffs.slice(0, rGraphs.length);
             edge.productCoeffs = bal.productCoeffs;
             check = retry;
           }
@@ -865,7 +891,7 @@ function enforceGlobalConservationGate(
         // ignore solver error and fall through to small-integer search
       }
       // 当产物已给定化学计量比但反应存在独立歧化子空间（如 MnO4- + H2O2）时，搜索最小正整数反应物系数
-      if (!check.ok && !edge.reactantCoeffs && rGraphs.length === 2) {
+      if (!check.ok && !edge.reactantCoeffs && rGraphs.length === 2 && extraSolvGraphs.length === 0) {
         outer: for (let c0 = 1; c0 <= 8; c0++) {
           for (let c1 = 1; c1 <= 8; c1++) {
             const retry = checkEdgeConservation(rGraphs, pGraphs, [c0, c1], pCoeffs);
@@ -2617,7 +2643,41 @@ function deduceUniverseSandboxReactionInner(
     }
   }
 
+  // Layer 0 物种物性漏斗预评估（零查表：Stage 0 画像 -> Stage 1 负向拦截/可逆络合门 -> 动力学阻滞与守恒产物图重写）
+  // 在 KB 正则兜底之前先判 Stage 1 与常温动力学阻滞，杜绝「C=C + H₂」因反应物顺序触发未催化氢化幻觉！
+  const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '', {
+    equiv: cond.equiv,
+    lightMode: cond.lightMode,
+  });
+  const conflictBanner =
+    conflicts.length > 0
+      ? conflicts.map((c) => `[${c.hazardClassLabel}] ${c.title}：${c.detail}`).join('；')
+      : undefined;
+
+  if (layer0.stage1Verdict) {
+    return {
+      matched: false,
+      funnelStage: 'Stage 1',
+      stage1Blocked: true,
+      title: layer0.stage1Verdict.title,
+      summary: layer0.stage1Verdict.summary,
+      safetyWarning: conflictBanner,
+      confidenceTier: 'high',
+      curvedArrowSuggestions: [],
+      recommendedSolvent: layer0.recommendedSolvent,
+      conditionsUsed: cond,
+      newNodes: [],
+      newEdges: [],
+    };
+  }
+
+  const layer0HasKineticBlock = layer0.pathways.some(
+    (pw) => pw.reactionClass === 'kinetically_blocked_gas' || pw.reactionClass === 'combustion_alkane'
+  );
+  const layer0HasConservedProducts = layer0.pathways.some((pw) => pw.products && pw.products.length > 0);
+
   // 11. 通用有机底物 + 试剂自动桥接（调用现有 189+ 反应机理知识库，并强制通过碳骨架守恒门禁！）
+  // 若 Layer 0 已判定常温动力学阻滞或已由序无关基元图重写器给出守恒产物，跳过对顺序敏感的 KB 正则兜底
   const primary = selectedNodes[0];
   const reagentStr = selectedNodes.slice(1).map((n) => n.title).join(' + ');
   const kbSolvent =
@@ -2626,11 +2686,14 @@ function deduceUniverseSandboxReactionInner(
       : cond.solvent === 'neat' || cond.solvent === 'ccl4' || cond.solvent === 'toluene'
         ? 'nonpolar'
         : 'polar_aprotic';
-  const analysis = analyzeReactionEdge(primary.graph, reagentStr, {
-    tempK: cond.tempK,
-    solvent: kbSolvent,
-    energyMode: 'thermal',
-  });
+  const analysis =
+    !layer0HasKineticBlock && !layer0HasConservedProducts
+      ? analyzeReactionEdge(primary.graph, reagentStr, {
+          tempK: cond.tempK,
+          solvent: kbSolvent,
+          energyMode: 'thermal',
+        })
+      : { matches: [] as ReturnType<typeof analyzeReactionEdge>['matches'] };
   const top = analysis.matches[0];
   if (top?.productGraph && passesCarbonConservationGate(selectedNodes, top.productGraph)) {
     const competingPathways: CompetingPathwayNote[] = analysis.matches.slice(1, 3).map((m) => ({
@@ -2675,33 +2738,7 @@ function deduceUniverseSandboxReactionInner(
     }
   }
 
-  // Layer 0 物种物性漏斗兜底（零查表：Stage 0 画像 -> Stage 1 负向拦截/可逆络合门 -> Stage 2A/2B/2C 守恒产物图写入）
-  const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '', {
-    equiv: cond.equiv,
-    lightMode: cond.lightMode,
-  });
-  const conflictBanner =
-    conflicts.length > 0
-      ? conflicts.map((c) => `[${c.hazardClassLabel}] ${c.title}：${c.detail}`).join('；')
-      : undefined;
-
-  // Stage 1 负向拦截或可逆络合门命中：直接终结并短路跳过 ReactionT5v2
-  if (layer0.stage1Verdict) {
-    return {
-      matched: false,
-      funnelStage: 'Stage 1',
-      stage1Blocked: true,
-      title: layer0.stage1Verdict.title,
-      summary: layer0.stage1Verdict.summary,
-      safetyWarning: conflictBanner,
-      confidenceTier: 'high',
-      curvedArrowSuggestions: [],
-      recommendedSolvent: layer0.recommendedSolvent,
-      conditionsUsed: cond,
-      newNodes: [],
-      newEdges: [],
-    };
-  }
+  // Layer 0 物种物性漏斗兜底（复用上方无序评估结果，输出 Stage 2A/2B/2C 守恒产物图）
   // 危险性提示不阻止任何反应计算：若下方氧化还原引擎或 Layer 0 有正常反应路径，照常计算并透传 safetyWarning
   if (layer0.pathways.length === 0 && !spontaneousRedoxDeduction && nonSpontRedoxFallback) {
     return conflictBanner
@@ -2735,6 +2772,10 @@ function deduceUniverseSandboxReactionInner(
           }));
         return {
           ...spontaneousRedoxDeduction,
+          stage2Resolved: spontaneousRedoxDeduction.matched && newNodesRedox.length > 0,
+          layer0ProductsComplete: spontaneousRedoxDeduction.matched && newNodesRedox.length > 0,
+          funnelStage: spontaneousRedoxDeduction.funnelStage ?? 'Stage 2B',
+          reactionClass: spontaneousRedoxDeduction.reactionClass ?? 'inorganic_redox_fast',
           newNodes: newNodesRedox,
           newEdges: [
             {
@@ -2749,7 +2790,12 @@ function deduceUniverseSandboxReactionInner(
         };
       }
     }
-    return spontaneousRedoxDeduction;
+    return {
+      ...spontaneousRedoxDeduction,
+      stage2Resolved: spontaneousRedoxDeduction.matched && spontaneousRedoxDeduction.newNodes.length > 0,
+      funnelStage: spontaneousRedoxDeduction.funnelStage ?? 'Stage 2B',
+      reactionClass: spontaneousRedoxDeduction.reactionClass ?? 'inorganic_redox_fast',
+    };
   }
   if (layer0.pathways.length > 0) {
     const primaryPw = layer0.pathways.find((pw) => pw.products && pw.products.length > 0) ?? layer0.pathways[0];
@@ -2770,26 +2816,32 @@ function deduceUniverseSandboxReactionInner(
             : prod.title,
           notes: prod.notes || `一阶段（Layer 0）${primaryPw.reactionClass} 推演产物`,
           graph: g as ChemGraph,
-          spinLabel: prod.isByproduct ? '副产物' : undefined,
+          spinLabel: prod.spinLabel ?? (prod.isByproduct ? '副产物' : undefined),
         };
       }).filter((n) => n.graph !== null && n.graph !== undefined) as SandboxNodeBlueprint[];
 
       if (newNodesL0.length > 0) {
+        const reactingNodes = primaryPw.participatingNodeIds
+          ? selectedNodes.filter((n) => primaryPw.participatingNodeIds!.includes(n.id))
+          : selectedNodes;
+        const activeReactingNodes = reactingNodes.length > 0 ? reactingNodes : selectedNodes;
+        const extraSolv = primaryPw.implicitSolventGraphs ?? [];
+        const leftGraphs = [...activeReactingNodes.map((n) => n.graph), ...extraSolv];
         // 用精确有理数配平器算最简整数系数（一阶段自带「足量」比例）
         let balanced = { reactantCoeffs: primaryPw.reactantCoeffs, productCoeffs: productNodes.map((p) => p.coeff) };
         try {
           const bal = balanceReactionEquation(
-            selectedNodes.map((n) => n.graph),
+            leftGraphs,
             newNodesL0.map((n) => n.graph)
           );
-          if (bal.balanced && bal.reactantCoeffs.length === selectedNodes.length && bal.productCoeffs.length === newNodesL0.length) {
-            balanced = { reactantCoeffs: bal.reactantCoeffs, productCoeffs: bal.productCoeffs };
+          if (bal.balanced && bal.reactantCoeffs.length === leftGraphs.length && bal.productCoeffs.length === newNodesL0.length) {
+            balanced = { reactantCoeffs: bal.reactantCoeffs.slice(0, activeReactingNodes.length), productCoeffs: bal.productCoeffs };
           }
         } catch { /* 保持默认系数 */ }
 
         const newEdgesL0: SandboxEdgeBlueprint[] = [
           {
-            reactantRefs: selectedNodes.map((n) => `existing:${n.id}`),
+            reactantRefs: activeReactingNodes.map((n) => `existing:${n.id}`),
             productRefs: newNodesL0.map((n) => `new:${n.tempKey}`),
             reactantCoeffs: balanced.reactantCoeffs,
             productCoeffs: balanced.productCoeffs,
@@ -2817,6 +2869,8 @@ function deduceUniverseSandboxReactionInner(
           safetyWarning: [conflictBanner, ...layer0.warnings].filter(Boolean).join('；') || undefined,
           confidenceTier: primaryPw.confidenceTier,
           kineticsSummary: kinStr,
+          deltaGDaggerKjMol: primaryPw.kinetics?.deltaGDaggerKjMol,
+          halfLifeLabel: primaryPw.kinetics?.halfLifeLabel,
           curvedArrowSuggestions: layer0.curvedArrowSuggestions,
           recommendedSolvent: layer0.recommendedSolvent,
           conditionsUsed: cond,
@@ -2829,6 +2883,7 @@ function deduceUniverseSandboxReactionInner(
           })),
           newNodes: newNodesL0,
           newEdges: newEdgesL0,
+          ...(extraSolv.length > 0 ? { implicitSolventGraphs: extraSolv } : {}),
         };
       }
     }
@@ -2842,6 +2897,8 @@ function deduceUniverseSandboxReactionInner(
       safetyWarning: [conflictBanner, ...layer0.warnings].filter(Boolean).join('；') || undefined,
       confidenceTier: layer0.confidenceTier,
       kineticsSummary: kinStr,
+      deltaGDaggerKjMol: primaryPw.kinetics?.deltaGDaggerKjMol,
+      halfLifeLabel: primaryPw.kinetics?.halfLifeLabel,
       curvedArrowSuggestions: layer0.curvedArrowSuggestions,
       recommendedSolvent: layer0.recommendedSolvent,
       conditionsUsed: cond,

@@ -1,5 +1,5 @@
 import { validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
-import { fuseMultiTrackCandidates } from '../src/kernel/reactionConsensus';
+import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
 import {
   computePourbaixDiagram,
   queryPourbaixPoint,
@@ -6499,6 +6499,167 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #89：称量配料单反向换算 (g/mL) 与可视化滴定突跃/指示剂变色引擎',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #90：多组分 SMILES 电中性按盐/共价分子独立拆分 + 双原子分子式归一 + 羧酸两性碳正畸变拦截
+  try {
+    const splitTfaKscn = splitMultiComponentSmilesIntoSpecies('SC#N.[K+].FC(F)(F)C(=O)[O-]');
+    if (
+      splitTfaKscn.length !== 2 ||
+      !splitTfaKscn.includes('SC#N') ||
+      !splitTfaKscn.some((s) => s.includes('[K+]') && s.includes('[O-]'))
+    ) {
+      throw new Error(`Expected 2 split species [SC#N, salt], got ${JSON.stringify(splitTfaKscn)}`);
+    }
+    const splitHal = splitMultiComponentSmilesIntoSpecies('Br2.[Na+].[Br-].N2');
+    if (!splitHal.includes('BrBr') || !splitHal.includes('[Na+].[Br-]') || !splitHal.includes('N#N')) {
+      throw new Error(`Expected Br2/N2 diatomic normalization, got ${JSON.stringify(splitHal)}`);
+    }
+    for (const s of [...splitTfaKscn, ...splitHal]) {
+      Molecule.fromSmiles(s);
+    }
+    const fakeZwitter = validateMlCandidateSmilesHard('C([O-])(=[OH+])C(F)(F)F');
+    if (fakeZwitter.ok) {
+      throw new Error('Expected spurious carboxyl zwitterion C([O-])(=[OH+]) to fail hard filter');
+    }
+    results.push({
+      name: '回归测试 #90：多组分 SMILES 按物种独立拆分、双原子分子式归一与假两性羧酸硬拦截',
+      ok: true,
+      detail: `tfaKscn=${splitTfaKscn.join(' | ')} | hal=${splitHal.join(' | ')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #90：多组分 SMILES 按物种独立拆分、双原子分子式归一与假两性羧酸硬拦截',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #91：TFA + KSCN 一阶段质子转移成盐 + TFA + DIBAL-H 二阶段传承能垒且 L1-BDE-Est 隐藏 GFN2-xTB 徽章
+  try {
+    const tfa91 = mkN66('tfa91', '三氟乙酸', 'O=C(O)C(F)(F)F');
+    const kscn91 = mkN66('kscn91', '硫氰酸钾', '[K+].[S-]C#N');
+    const sbTfaKscn = deduceUniverseSandboxReaction([tfa91, kscn91], { tempK: 298, solvent: 'neat' });
+    if (!sbTfaKscn.matched || sbTfaKscn.reactionClass !== 'acid_base') {
+      throw new Error(`Expected Stage 1 acid_base for TFA + KSCN, got ${sbTfaKscn.matched} / ${sbTfaKscn.reactionClass}`);
+    }
+    const fmls91 = sbTfaKscn.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!fmls91.includes('CHNS') || !fmls91.some((f) => f.includes('F3') && f.includes('K'))) {
+      throw new Error(`Expected HSCN + CF3COOK products, got ${fmls91.join(', ')}`);
+    }
+
+    const dibal91 = mkN66('dibal91', '二异丁基氢化铝', 'CC(C)C[AlH]CC(C)C');
+    const sbTfaDibal = deduceUniverseSandboxReaction([tfa91, dibal91], { tempK: 298, solvent: 'neat' });
+    if (!sbTfaDibal.matched || sbTfaDibal.reactionClass !== 'hydride_quench') {
+      throw new Error(`Expected Stage 1 hydride_quench for TFA + DIBAL-H`);
+    }
+    const s2TfaDibal = await runStage2ReactionVerification(
+      [tfa91, dibal91],
+      sbTfaDibal.newNodes,
+      { tempK: 298, solvent: 'neat', equiv: 1 },
+      {
+        mode: 'verify',
+        funnelStage: sbTfaDibal.funnelStage,
+        stage2Resolved: sbTfaDibal.stage2Resolved,
+        stage1DeltaGKjMol: sbTfaDibal.deltaGKjMol,
+        stage1DeltaGDaggerKjMol: sbTfaDibal.deltaGDaggerKjMol,
+        stage1HalfLifeLabel: sbTfaDibal.halfLifeLabel,
+        stage1ReactionClass: sbTfaDibal.reactionClass,
+        reactantCoeffs: sbTfaDibal.newEdges[0]?.reactantCoeffs,
+        productCoeffs: sbTfaDibal.newEdges[0]?.productCoeffs,
+        enableReactionT5: false,
+        enableXtbThermo: false,
+      }
+    );
+    if (
+      s2TfaDibal.summary.includes('未评估活化能垒') ||
+      s2TfaDibal.participatingTracks?.includes('GFN2-xTB')
+    ) {
+      throw new Error(`Stage 2 banner conflict or leaked xTB badge: ${s2TfaDibal.summary} | tracks=${s2TfaDibal.participatingTracks}`);
+    }
+    results.push({
+      name: '回归测试 #91：TFA + KSCN 质子转移与 Stage 2 能垒继承 / L1-BDE-Est 徽章对齐',
+      ok: true,
+      detail: `TFA+KSCN=${fmls91.join('+')} | verdict=${s2TfaDibal.summary.slice(0, 44)}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #91：TFA + KSCN 质子转移与 Stage 2 能垒继承 / L1-BDE-Est 徽章对齐',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #92：pKa 分档氢负离子淬灭动力学 + R2Al-OAr (二异丁基苯氧基铝) 命名与 LewisAcid 角色继承
+  try {
+    const phenol92 = mkN66('phoh92', '苯酚', 'Oc1ccccc1');
+    const tfa92 = mkN66('tfa92', '三氟乙酸', 'O=C(O)C(F)(F)F');
+    const dibal92 = mkN66('dibal92', '二异丁基氢化铝', 'CC(C)C[AlH]CC(C)C');
+    const sbTfa = deduceUniverseSandboxReaction([tfa92, dibal92], { tempK: 298, solvent: 'neat' });
+    const sbPh = deduceUniverseSandboxReaction([phenol92, dibal92], { tempK: 298, solvent: 'toluene' });
+    if (!sbPh.matched || sbPh.reactionClass !== 'hydride_quench') {
+      throw new Error(`Expected hydride_quench for phenol + DIBAL-H, got ${sbPh.reactionClass}`);
+    }
+    if ((sbPh.deltaGDaggerKjMol ?? 0) <= (sbTfa.deltaGDaggerKjMol ?? 99) || (sbPh.deltaGDaggerKjMol ?? 0) < 55) {
+      throw new Error(`Expected pKa-tiered slower barrier for phenol (${sbPh.deltaGDaggerKjMol}) vs TFA (${sbTfa.deltaGDaggerKjMol})`);
+    }
+    const alArNode = sbPh.newNodes[0];
+    if (!alArNode || !alArNode.title.includes('二异丁基苯氧基铝') || alArNode.spinLabel !== 'LewisAcid') {
+      throw new Error(`Expected 二异丁基苯氧基铝 with spinLabel=LewisAcid, got title=${alArNode?.title}, spin=${alArNode?.spinLabel}`);
+    }
+    results.push({
+      name: '回归测试 #92：pKa 分档淬灭能垒（苯酚慢于 TFA）+ 二异丁基苯氧基铝与 LewisAcid 继承',
+      ok: true,
+      detail: `TFA ΔG‡=${sbTfa.deltaGDaggerKjMol} vs PhOH ΔG‡=${sbPh.deltaGDaggerKjMol} (${sbPh.halfLifeLabel}) | ${alArNode.title}[${alArNode.spinLabel}]`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #92：pKa 分档淬灭能垒（苯酚慢于 TFA）+ 二异丁基苯氧基铝与 LewisAcid 继承',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #93：Br2 + NaN3 一阶段可极化 σ* 亲电卤代（Hassner BrN3 + NaBr↓）与无机 GEM 无重复可写入产物
+  try {
+    const br93 = mkN66('br93', '液溴', 'BrBr');
+    const az93 = mkN66('az93', '叠氮化钠', '[Na+].[N-]=[N+]=[N-]');
+    const sbBrAz = deduceUniverseSandboxReaction([br93, az93], { tempK: 298, solvent: 'acetonitrile' });
+    if (!sbBrAz.matched || sbBrAz.reactionClass !== 'halogen_pseudohalide_substitution') {
+      throw new Error(`Expected Hassner halogen_pseudohalide_substitution, got ${sbBrAz.matched} / ${sbBrAz.reactionClass}`);
+    }
+    const brTitles = sbBrAz.newNodes.map((n) => n.title);
+    const brFmls = sbBrAz.newNodes.map((n) => computeSummary(n.graph).formula);
+    const hasBrn3Warn = Boolean(sbBrAz.safetyWarning?.includes('BrN') || sbBrAz.summary.includes('BrN'));
+    if (!brFmls.includes('BrN3') || !brFmls.includes('BrNa') || !hasBrn3Warn) {
+      throw new Error(`Expected BrN3 + NaBr + explosion warning, got formulas=${brFmls.join(',')}, warn=${sbBrAz.safetyWarning}`);
+    }
+    const s2BrAz = await runStage2ReactionVerification(
+      [br93, az93],
+      sbBrAz.newNodes,
+      { tempK: 298, solvent: 'acetonitrile', equiv: 1 },
+      {
+        mode: 'fallback_predict',
+        enableReactionT5: false,
+        enableXtbThermo: false,
+      }
+    );
+    const topGem = s2BrAz.aiCandidates?.[0];
+    if (!topGem || (topGem.deltaGKjMol ?? 0) > -800 || topGem.smiles.includes('.N#N') || topGem.smiles.includes('Br2')) {
+      throw new Error(`Expected clean Inorganic-GEM candidate (~-885 kJ/mol, non-duplicated valid SMILES), got ${JSON.stringify(topGem)}`);
+    }
+    Molecule.fromSmiles(topGem.smiles);
+    results.push({
+      name: '回归测试 #93：Br₂ + NaN₃ 极化 σ* Hassner 原位生成 BrN₃ 预警与无机 GEM 守恒直出',
+      ok: true,
+      detail: `Stage1=[${brTitles.join('+')}] (${brFmls.join('+')}) | GEM top=${topGem.smiles} ΔG=${topGem.deltaGKjMol}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #93：Br₂ + NaN₃ 极化 σ* Hassner 原位生成 BrN₃ 预警与无机 GEM 守恒直出',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

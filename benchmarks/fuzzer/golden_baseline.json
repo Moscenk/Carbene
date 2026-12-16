@@ -1,0 +1,6 @@
+{
+  "positive_recall": 1.0,
+  "negative_rejection_rate": 1.0,
+  "symmetry_rate": 1,
+  "total": 42
+}

@@ -41,3 +41,7 @@ desktop.ini
 # ---- 临时目录 ----
 tmp/
 _scratch/
+.tmp-fuzz-gate/
+benchmarks/fuzzer/.oracle_cache.json
+benchmarks/fuzzer/.smoke_*
+tests/fuzz_failures/failures_*.jsonl

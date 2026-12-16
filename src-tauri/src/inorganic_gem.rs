@@ -618,8 +618,150 @@ fn lookup_builtin_inorganic_meta(hill: &str) -> Option<(&'static str, &'static s
         "HKO4S" => Some(("KHSO4", "[K+].OS(=O)(=O)[O-]", "硫酸氢钾")),
         "HNaO4S" => Some(("NaHSO4", "[Na+].OS(=O)(=O)[O-]", "硫酸氢钠")),
         "COS" => Some(("COS", "O=C=S", "羰基硫")),
+        "Br2" => Some(("Br2", "BrBr", "溴单质")),
+        "Cl2" => Some(("Cl2", "ClCl", "氯单质")),
+        "I2" => Some(("I2", "II", "碘单质")),
+        "F2" => Some(("F2", "FF", "氟单质")),
+        "BrNa" | "NaBr" => Some(("NaBr", "[Na+].[Br-]", "溴化钠")),
+        "BrK" | "KBr" => Some(("KBr", "[K+].[Br-]", "溴化钾")),
+        "BrLi" | "LiBr" => Some(("LiBr", "[Li+].[Br-]", "溴化锂")),
+        "ClLi" | "LiCl" => Some(("LiCl", "[Li+].[Cl-]", "氯化锂")),
+        "INa" | "NaI" => Some(("NaI", "[Na+].[I-]", "碘化钠")),
+        "IK" | "KI" => Some(("KI", "[K+].[I-]", "碘化钾")),
+        "ILi" | "LiI" => Some(("LiI", "[Li+].[I-]", "碘化锂")),
+        "N3Na" | "NaN3" => Some(("NaN3", "[Na+].[N-]=[N+]=[N-]", "叠氮化钠")),
+        "KN3" => Some(("KN3", "[K+].[N-]=[N+]=[N-]", "叠氮化钾")),
+        "LiN3" => Some(("LiN3", "[Li+].[N-]=[N+]=[N-]", "叠氮化锂")),
+        "BrN3" => Some(("BrN3", "BrN=[N+]=[N-]", "溴化叠氮")),
+        "ClN3" => Some(("ClN3", "ClN=[N+]=[N-]", "氯化叠氮")),
+        "IN3" => Some(("IN3", "IN=[N+]=[N-]", "碘化叠氮")),
         _ => None,
     }
+}
+
+/// 常见未入 NASA CEA 高温燃烧表的固态碱金属/卤素/拟卤素物种标准 ΔGf°(298) / ΔHf°(298) 基线 (kJ/mol)
+fn fallback_standard_thermo_kj(hill: &str) -> Option<(f64, f64)> {
+    match hill {
+        "N3Na" | "NaN3" => Some((93.7, 21.7)),
+        "KN3" => Some((101.0, 29.0)),
+        "LiN3" => Some((105.0, 32.0)),
+        "BrN3" => Some((285.0, 290.0)),
+        "ClN3" => Some((275.0, 280.0)),
+        "IN3" => Some((300.0, 305.0)),
+        "BrNa" | "NaBr" => Some((-349.0, -361.1)),
+        "BrK" | "KBr" => Some((-380.7, -393.8)),
+        "BrLi" | "LiBr" => Some((-342.0, -351.2)),
+        "ClNa" | "NaCl" => Some((-384.1, -411.2)),
+        "ClK" | "KCl" => Some((-408.5, -436.7)),
+        "ClLi" | "LiCl" => Some((-384.4, -408.6)),
+        "INa" | "NaI" => Some((-286.1, -287.8)),
+        "IK" | "KI" => Some((-324.9, -327.9)),
+        "ILi" | "LiI" => Some((-270.3, -270.4)),
+        "CKNS" | "KSCN" => Some((-154.0, -172.0)),
+        "CNNaS" | "NaSCN" => Some((-148.0, -166.0)),
+        _ => None,
+    }
+}
+
+/// 卤素单质 (Cl2/Br2/I2) + 碱金属叠氮盐 (NaN3/KN3/LiN3)：
+/// 室温稀释介质中生成极易爆卤化叠氮 XN3 + MX↓（Hassner 反应），
+/// 热力学终点为自发爆炸分解 X2 + 2 MN3 -> 2 MX(s) + 3 N2(g)（规避 NASA CEA 缺固态 NaN3 导致 ΔrG=+0.0 的失真）。
+fn try_solve_halogen_azide_redox(
+    conn: Option<&Connection>,
+    reactant_elems: &[(String, BTreeMap<String, f64>, f64)],
+    temp_k: f64,
+) -> Option<InorganicEquilibriumResult> {
+    let hal_sym = reactant_elems.iter().find_map(|(h, _, _)| match h.as_str() {
+        "Br2" => Some("Br"),
+        "Cl2" => Some("Cl"),
+        "I2" => Some("I"),
+        _ => None,
+    })?;
+    let metal_sym = reactant_elems.iter().find_map(|(h, _, _)| match h.as_str() {
+        "N3Na" | "NaN3" => Some("Na"),
+        "KN3" => Some("K"),
+        "LiN3" => Some("Li"),
+        _ => None,
+    })?;
+
+    let salt_hill = match (hal_sym, metal_sym) {
+        ("Br", "Na") => "BrNa",
+        ("Br", "K") => "BrK",
+        ("Br", "Li") => "BrLi",
+        ("Cl", "Na") => "ClNa",
+        ("Cl", "K") => "ClK",
+        ("Cl", "Li") => "ClLi",
+        ("I", "Na") => "INa",
+        ("I", "K") => "IK",
+        ("I", "Li") => "ILi",
+        _ => return None,
+    };
+    let azide_hill = if metal_sym == "Na" {
+        "N3Na"
+    } else if metal_sym == "K" {
+        "KN3"
+    } else {
+        "LiN3"
+    };
+    let x2_hill = format!("{hal_sym}2");
+
+    let (gf_x2, hf_x2) = match hal_sym {
+        "Br" => (0.0, 0.0),
+        "Cl" => (0.0, 0.0),
+        "I" => (0.0, 0.0),
+        _ => (0.0, 0.0),
+    };
+    let (gf_mn3, hf_mn3) = fallback_standard_thermo_kj(azide_hill)?;
+    let (gf_mx, hf_mx) = fallback_standard_thermo_kj(salt_hill)?;
+    let t_factor = temp_k / 298.15;
+    // ΔrH° = 2 ΔHf(MX) - 2 ΔHf(MN3) - ΔHf(X2); scale T*ΔS contribution mildly for 2 MN3(s) -> 2 MX(s) + 3 N2(g)
+    let dh_298 = 2.0 * hf_mx - 2.0 * hf_mn3 - hf_x2;
+    let dg_298 = 2.0 * gf_mx - 2.0 * gf_mn3 - gf_x2;
+    let ds_298 = (dh_298 - dg_298) / 298.15;
+    let dg_kj = ((dh_298 - temp_k * ds_298 * t_factor.min(1.5).max(0.5)) * 10.0).round() / 10.0;
+    let dh_kj = (dh_298 * 10.0).round() / 10.0;
+
+    let (df_salt, smi_salt, zh_salt) = enrich_species_meta(conn, salt_hill, "solid");
+    let (df_n2, smi_n2, zh_n2) = enrich_species_meta(conn, "N2", "gas");
+    let (df_az, _, _) = enrich_species_meta(conn, azide_hill, "solid");
+    let (df_x2, _, _) = enrich_species_meta(conn, &x2_hill, "liquid");
+    let xn3_disp = format!("{hal_sym}N₃");
+
+    Some(InorganicEquilibriumResult {
+        mode: "redox_thermodynamic".to_string(),
+        reacted: true,
+        delta_g_kj: dg_kj,
+        delta_h_kj: dh_kj,
+        temp_k,
+        summary_zh: format!(
+            "非水稀释介质中先生成极易爆 {xn3_disp}（{xn3_disp} + {df_salt}↓，Hassner 反应）；无捕获剂或受热/浓缩时自发爆炸分解为 2 {df_salt} + 3 N₂↑（ΔrG° ≈ {dg_kj:+.1} kJ/mol，严禁分离纯 {xn3_disp}）"
+        ),
+        equation_text: format!("{df_x2} + 2 {df_az} -> 2 {df_salt}(s) + 3 N₂(g)"),
+        products: vec![
+            InorganicProductOutput {
+                formula: salt_hill.to_string(),
+                display_formula: df_salt,
+                smiles: smi_salt,
+                name_zh: zh_salt,
+                phase: "solid".to_string(),
+                moles: 2.0,
+                delta_gf_kj: gf_mx,
+            },
+            InorganicProductOutput {
+                formula: "N2".to_string(),
+                display_formula: df_n2,
+                smiles: smi_n2,
+                name_zh: zh_n2,
+                phase: "gas".to_string(),
+                moles: 3.0,
+                delta_gf_kj: 0.0,
+            },
+        ],
+        diagnostics: vec![
+            format!("卤素–叠氮氧化还原与 Hassner 爆炸分解热力学解（ΔrG° ≈ {dg_kj:+.1} kJ/mol，基于 298 K 标准 ΔGf° 基线）"),
+            format!("高危爆炸警告：反应中间体 {xn3_disp} 极度敏感易爆"),
+        ],
+    })
 }
 
 fn enrich_species_meta(
@@ -1378,6 +1520,11 @@ pub fn solve_equilibrium_with_conn(
         }
     }
 
+    // Mode B2: 与溶剂无关的卤素 + 碱金属叠氮盐 Hassner / 爆炸热力学解（防止缺少 NaN3 固态表时误判）
+    if let Some(az_res) = try_solve_halogen_azide_redox(conn, &reactant_elems, temp_k) {
+        return Ok(az_res);
+    }
+
     // Mode A: NASA9 线性规划吉布斯自由能最小化 (GEM)
     let Some(c) = conn else {
         return Ok(InorganicEquilibriumResult {
@@ -1491,10 +1638,12 @@ pub fn solve_equilibrium_with_conn(
         });
     }
 
-    // 计算初始反应物总自由能与总焓（对同一分子式取当前温度下最稳相）
+    // 计算初始反应物总自由能与总焓（对同一分子式取当前温度下最稳相；缺失 CEA 表时回退至内置标准生成吉布斯自由能基线）
     let mut r_total_g = 0.0;
     let mut r_total_h = 0.0;
     let mut all_reactants_found = true;
+    let mut used_fallback_baseline = false;
+    let mut missing_reactants: Vec<String> = Vec::new();
     for (r_hill, _, moles) in &reactant_elems {
         if let Some(sp) = candidates
             .iter()
@@ -1503,8 +1652,13 @@ pub fn solve_equilibrium_with_conn(
         {
             r_total_g += sp.g_kj * moles;
             r_total_h += sp.h_kj * moles;
+        } else if let Some((gf_298, hf_298)) = fallback_standard_thermo_kj(r_hill) {
+            r_total_g += gf_298 * moles;
+            r_total_h += hf_298 * moles;
+            used_fallback_baseline = true;
         } else {
             all_reactants_found = false;
+            missing_reactants.push(r_hill.clone());
         }
     }
 
@@ -1583,13 +1737,40 @@ pub fn solve_equilibrium_with_conn(
             .iter()
             .all(|(k, v)| p_map.get(k).map(|pv| (pv - v).abs() < 1e-3).unwrap_or(false));
 
+    let mut net_r_map = r_map.clone();
+    let mut net_active: Vec<(&CeaSpecies, f64)> = Vec::with_capacity(active.len());
+    let mut stripped_g = 0.0;
+    let mut stripped_h = 0.0;
+    for (sp, m_p) in &active {
+        let mut net_m = *m_p;
+        if let Some(r_m) = net_r_map.get_mut(&sp.formula_ascii) {
+            if *r_m > 1e-4 && net_m > 1e-4 {
+                let excess = net_m.min(*r_m);
+                net_m -= excess;
+                *r_m -= excess;
+                stripped_g += excess * sp.g_kj;
+                stripped_h += excess * sp.h_kj;
+            }
+        }
+        if net_m > 1e-4 {
+            net_active.push((*sp, net_m));
+        }
+    }
+    if net_active.is_empty() && !same_species {
+        net_r_map = r_map.clone();
+        stripped_g = 0.0;
+        stripped_h = 0.0;
+    } else {
+        active = net_active;
+    }
+
     let delta_g = if all_reactants_found {
-        p_total_g - r_total_g
+        (p_total_g - stripped_g) - (r_total_g - stripped_g)
     } else {
         0.0
     };
     let delta_h = if all_reactants_found {
-        p_total_h - r_total_h
+        (p_total_h - stripped_h) - (r_total_h - stripped_h)
     } else {
         0.0
     };
@@ -1630,9 +1811,10 @@ pub fn solve_equilibrium_with_conn(
         });
     }
 
-    let lhs_txt = reactant_elems
+    let lhs_txt = net_r_map
         .iter()
-        .map(|(h, _, m_r)| {
+        .filter(|(_, &m_r)| m_r > 1e-4)
+        .map(|(h, m_r)| {
             let s_m = ((m_r * scale) * 1000.0).round() / 1000.0;
             let (df, _, _) = enrich_species_meta(Some(c), h, "condensed");
             if (s_m - 1.0).abs() < 1e-3 {
@@ -1658,21 +1840,43 @@ pub fn solve_equilibrium_with_conn(
 
     let dg_round = (delta_g * scale * 10.0).round() / 10.0;
     let dh_round = (delta_h * scale * 10.0).round() / 10.0;
+    let summary_zh = if !all_reactants_found {
+        format!(
+            "NASA9 吉布斯自由能最小化求解（{temp_k:.0} K，{n} 个热力学候选物种）：部分反应物（{}）缺失标准 ΔGf° 数据，仅输出产物方向与化学计量",
+            missing_reactants.join("、")
+        )
+    } else if used_fallback_baseline {
+        format!(
+            "NASA9 吉布斯自由能最小化求解（{temp_k:.0} K，{n} 个热力学候选物种，已补充标准 ΔGf°(298) 基线）：ΔrG = {dg_round:+.1} kJ/mol，ΔrH = {dh_round:+.1} kJ/mol"
+        )
+    } else {
+        format!(
+            "NASA9 吉布斯自由能最小化求解（{temp_k:.0} K，{n} 个热力学候选物种）：ΔrG = {dg_round:+.1} kJ/mol，ΔrH = {dh_round:+.1} kJ/mol"
+        )
+    };
+    let mut diagnostics = vec![format!(
+        "NASA9 GEM 两阶段单纯形严格配平（{} 种元素，{n} 种候选态）",
+        elem_keys.len()
+    )];
+    if used_fallback_baseline {
+        diagnostics.push("已补充离线标准 ΔGf°(298) 基线数据计算 ΔrG".to_string());
+    }
+    if !all_reactants_found {
+        diagnostics.push(format!(
+            "注意：反应物 {} 在热力学表中缺失标准 ΔGf° 数据",
+            missing_reactants.join(", ")
+        ));
+    }
     Ok(InorganicEquilibriumResult {
         mode: "nasa9_gem".to_string(),
         reacted: true,
         delta_g_kj: dg_round,
         delta_h_kj: dh_round,
         temp_k,
-        summary_zh: format!(
-            "NASA9 吉布斯自由能最小化求解（{temp_k:.0} K，{n} 个热力学候选物种）：ΔrG = {dg_round:+.1} kJ/mol，ΔrH = {dh_round:+.1} kJ/mol"
-        ),
+        summary_zh,
         equation_text: format!("{lhs_txt} -> {rhs_txt}"),
         products,
-        diagnostics: vec![format!(
-            "NASA9 GEM 两阶段单纯形严格配平（{} 种元素，{n} 种候选态）",
-            elem_keys.len()
-        )],
+        diagnostics,
     })
 }
 
@@ -2085,5 +2289,47 @@ mod tests {
         if let Some(tc_low) = res_low_p.transition_temp_k {
             assert!(tc_low < tc, "Lower pressure must reduce CaCO3 decomposition temperature: {tc_low} vs {tc}");
         }
+    }
+
+    #[test]
+    fn halogen_plus_azide_redox_returns_accurate_dg_and_valid_smiles() {
+        let req = InorganicEquilibriumRequest {
+            reactants: vec![
+                InorganicReactantInput {
+                    formula: "Br2".into(),
+                    smiles: "BrBr".into(),
+                    moles: 1.0,
+                    title: "液溴".into(),
+                },
+                InorganicReactantInput {
+                    formula: "NaN3".into(),
+                    smiles: "[Na+].[N-]=[N+]=[N-]".into(),
+                    moles: 1.0,
+                    title: "叠氮化钠".into(),
+                },
+            ],
+            temp_k: 298.15,
+            solvent: "acetonitrile".into(),
+            pressure_atm: Some(1.0),
+        };
+        let res = solve_equilibrium_with_conn(None, &req).unwrap();
+        assert!(res.reacted, "Br2 + NaN3 must react");
+        assert!(
+            res.delta_g_kj < -800.0,
+            "Br2 + 2 NaN3 -> 2 NaBr + 3 N2 must be strongly exergonic (≈ -885 kJ/mol), not +0.0, got {}",
+            res.delta_g_kj
+        );
+        assert_eq!(res.products.len(), 2, "Expected NaBr and N2 without unreacted Br2 leak");
+        assert!(
+            res.products.iter().any(|p| p.display_formula == "NaBr" && p.smiles == "[Na+].[Br-]" && (p.moles - 2.0).abs() < 1e-3),
+            "Expected 2 NaBr with [Na+].[Br-] SMILES, got {:?}",
+            res.products
+        );
+        assert!(
+            res.products.iter().any(|p| p.display_formula == "N2" && p.smiles == "N#N" && (p.moles - 3.0).abs() < 1e-3),
+            "Expected 3 N2 with N#N SMILES, got {:?}",
+            res.products
+        );
+        assert!(res.summary_zh.contains("BrN"), "Expected explosive BrN3 notice in summary");
     }
 }

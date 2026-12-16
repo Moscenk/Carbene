@@ -27,6 +27,7 @@ import {
   buildAlkeneEpoxidationProducts,
   buildGrignardAdditionProducts,
   buildComplexHydrideReductionProducts,
+  buildHalogenAzideProducts,
 } from './productGraphRewriter';
 
 export interface ReactiveSiteLocal {
@@ -90,6 +91,8 @@ export interface SpeciesReactivityProfileLocal {
   isIonicSalt: boolean;
   isAzide: boolean;
   isCyanideOrSulfide: boolean;
+  isPolarizableHalogenElectrophile: boolean;
+  isPseudohalideNucleophile: boolean;
   isStrongAcid: boolean;
   isOrganicSubstrate: boolean;
   isAcylHalide: boolean;
@@ -153,6 +156,8 @@ export interface PathwayProductSpec {
   isByproduct?: boolean;
   /** 说明文字（如离去基团、气体符号） */
   notes?: string;
+  /** 可选角色徽标（如 LewisAcid / 极易爆 · 仅限原位），写入画布卡片时优先继承 */
+  spinLabel?: string;
 }
 
 export interface PropertyPathwayLocal {
@@ -173,6 +178,10 @@ export interface PropertyPathwayLocal {
   reactantCoeffs?: number[];
   /** 配平方程式的文字形式（如 "PCl3 + 2 HNO3 -> POCl3 + 2 NO2 + H2O"） */
   balancedEquation?: string;
+  /** 当同锅存在惰性旁观者时，显式指定真正参与该基元步骤的反应物节点 ID */
+  participatingNodeIds?: string[];
+  /** 当反应介质（如 water / protic_alcohol）提供质子/氧且未作为画布独立节点存在时，供原子守恒校验补入溶剂分子图 */
+  implicitSolventGraphs?: ChemGraph[];
 }
 
 export interface SolventRecommendation {
@@ -360,6 +369,7 @@ export function estimateKineticBarrierBep(
     combustion_alkane: [195.0, 0.10, 165.0],
     kinetically_blocked_gas: [185.0, 0.10, 155.0],
     radical_abstraction: [55.0, 0.35, 20.0],
+    halogen_pseudohalide_substitution: [58.0, 0.17, 36.0],
   };
   const [e0, alpha, floor] = params[reactionClass] ?? [85.0, 0.40, 20.0];
   const deltaGDagger = Math.max(floor, e0 + alpha * deltaGKjMol);
@@ -792,6 +802,8 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
   let isIonicSalt = false;
   let isAzide = false;
   let isCyanideOrSulfide = false;
+  let isPolarizableHalogenElectrophile = false;
+  let isPseudohalideNucleophile = false;
   let isAcylHalide = false;
   let isAnhydride = false;
   let isAcylNucleophile = false;
@@ -897,11 +909,18 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
   } else if (formula === 'Br2') {
     oxidantE0V = 1.07;
     isAlkeneElectrophile = true;
+    isPolarizableHalogenElectrophile = true;
   } else if (formula === 'Cl2') {
     oxidantE0V = 1.36;
     isAlkeneElectrophile = true;
+    isPolarizableHalogenElectrophile = true;
   } else if (formula === 'I2') {
     oxidantE0V = 0.54;
+    isPolarizableHalogenElectrophile = true;
+  } else if (['ClI', 'ICl', 'BrI', 'IBr', 'BrCl', 'ClBr'].includes(formula)) {
+    oxidantE0V = 1.1;
+    isAlkeneElectrophile = true;
+    isPolarizableHalogenElectrophile = true;
   } else if (formula === 'CHN' || formula === 'HCN') {
     pkaAcid = 9.2;
     isCarbonylNucleophile = true;
@@ -1042,6 +1061,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
     if (a.atomic_num === 6 && a.formal_charge < 0) {
       const tripleN = heavyNbs.some((e) => e.order >= 3 && amap.get(e.to)?.atomic_num === 7);
       if (tripleN) {
+        anions.push('CN-');
         isIonicSalt = true;
         isCyanideOrSulfide = true;
         pkaConjAcid = Math.max(pkaConjAcid ?? -99, 9.21); // HCN pKa ≈ 9.21
@@ -1174,9 +1194,28 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       }
     }
     if (a.atomic_num === 16 && a.formal_charge === -1 && heavyNbs.length === 1 && amap.get(heavyNbs[0].to)?.atomic_num === 6) {
-      // Thiolate RS-
-      isSn2Nucleophile = true;
-      isIonicSalt = true;
+      const cId = heavyNbs[0].to;
+      const cEdges = adj.get(cId) ?? [];
+      const isThiocyanate = cEdges.some((ce) => ce.order === 3 && amap.get(ce.to)?.atomic_num === 7);
+      if (isThiocyanate) {
+        // 硫氰酸根 SCN- (HSCN pKa ≈ 0.9)
+        anions.push('SCN-');
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 0.9);
+        isIonicSalt = true;
+      } else {
+        // Thiolate RS-
+        isSn2Nucleophile = true;
+        isIonicSalt = true;
+      }
+    }
+    if (a.atomic_num === 7 && a.formal_charge === -1 && heavyNbs.length === 1 && amap.get(heavyNbs[0].to)?.atomic_num === 6) {
+      const cId = heavyNbs[0].to;
+      const cEdges = adj.get(cId) ?? [];
+      if (cEdges.some((ce) => ce.order === 2 && amap.get(ce.to)?.atomic_num === 16)) {
+        anions.push('SCN-');
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 0.9);
+        isIonicSalt = true;
+      }
     }
     if (a.atomic_num === 7 && a.formal_charge === -1 && nbs.some((e) => amap.get(e.to)?.atomic_num === 7)) {
       // Azide N3-
@@ -1274,7 +1313,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
                 return z === 9 || z === 17;
               }).length
             : 0;
-          const pka = !alphaC ? 3.75 : alphaHalCount >= 2 ? 0.5 : 4.7;
+          const pka = !alphaC ? 3.75 : alphaHalCount >= 3 ? 0.23 : alphaHalCount === 2 ? 1.25 : alphaHalCount === 1 ? 2.86 : 4.76;
           pkaAcid = Math.min(pkaAcid ?? 99, pka);
         } else if (isAtomAromatic(cAtom.id)) {
           // Phenol Ar-OH (孤对电子与苯环共轭，无催化亲核性较弱)
@@ -1539,6 +1578,27 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       });
     }
   }
+  if (
+    isPolarizableHalogenElectrophile ||
+    (g.atoms.length === 2 && g.atoms.every((at) => [17, 35, 53].includes(at.atomic_num)))
+  ) {
+    isPolarizableHalogenElectrophile = true;
+    const sortedHal = [...g.atoms].sort((x, y) => y.atomic_num - x.atomic_num);
+    const targetHal = sortedHal[0];
+    if (targetHal && !acceptorSites.some((s) => s.atomId === targetHal.id && s.role === 'sigma_star_electrophile')) {
+      acceptorSites.push({
+        atomId: targetHal.id,
+        atomicNum: targetHal.atomic_num,
+        role: 'sigma_star_electrophile',
+        score: 0.78,
+        rationale: '可极化卤素低能 σ* 反键轨道亲电中心（受 N₃⁻ / CN⁻ / SCN⁻ 等拟卤素亲核进攻）',
+      });
+    }
+  }
+  const finalIsAzide = isAzide || ['N3Na', 'KN3', 'LiN3', 'HN3'].includes(formula);
+  const finalIsCyanideOrSulfide = isCyanideOrSulfide || ['CNaN', 'CKN', 'CHN', 'H2S', 'Na2S'].includes(formula);
+  isPseudohalideNucleophile = finalIsAzide || anions.includes('SCN-') || anions.includes('CN-') || ['CNaN', 'CKN'].includes(formula);
+
   donorSites.sort((a, b) => b.score - a.score);
   acceptorSites.sort((a, b) => b.score - a.score);
 
@@ -1652,8 +1712,10 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
     isDihydrogen,
     isDinitrogen,
     isIonicSalt,
-    isAzide: isAzide || ['N3Na', 'KN3', 'LiN3', 'HN3'].includes(formula),
-    isCyanideOrSulfide: isCyanideOrSulfide || ['CNaN', 'CKN', 'CHN', 'H2S', 'Na2S'].includes(formula),
+    isAzide: finalIsAzide,
+    isCyanideOrSulfide: finalIsCyanideOrSulfide,
+    isPolarizableHalogenElectrophile,
+    isPseudohalideNucleophile,
     isStrongAcid: pkaAcid !== null && pkaAcid <= 2.5,
     isOrganicSubstrate:
       carbonCount > 0 &&
@@ -2401,6 +2463,10 @@ export function evaluateMixtureReactivityLocal(
     const alkaliAtom = baseNode?.graph.atoms.find((a) => [3, 11, 19].includes(a.atomic_num));
     const baseAlkaliSym = alkaliAtom ? (alkaliAtom.atomic_num === 3 ? 'Li' : alkaliAtom.atomic_num === 11 ? 'Na' : 'K') : null;
     const hydBuilt = buildInorganicHalideHydrolysisProducts(inorganicHalides[0].formula, baseAlkaliSym);
+    const waterSolvGraph = protics.length === 0 && solventIsProtic ? buildStandardSmallGraph('H2O', 'hal-hyd-h2o') : null;
+    const halPartIds = hydBuilt
+      ? [inorganicHalides[0].id, ...(baseNode ? [baseNode.id] : protics[0] ? [protics[0].id] : [])]
+      : undefined;
     pathways.push({
       title: isHeterogeneous
         ? `水敏卤化物非均相碱性水解（${inorganicHalides.map((p) => p.formula).join(' / ')}）`
@@ -2412,6 +2478,8 @@ export function evaluateMixtureReactivityLocal(
       deltaGKjMol: dg,
       kinetics: kin,
       ...(hydBuilt ? { products: hydBuilt.products, ...(hydBuilt.reactantCoeffs ? { reactantCoeffs: hydBuilt.reactantCoeffs } : {}) } : {}),
+      ...(halPartIds ? { participatingNodeIds: halPartIds } : {}),
+      ...(waterSolvGraph ? { implicitSolventGraphs: [waterSolvGraph] } : {}),
     });
   } else if (acylHalides.length > 0 && (hasWaterReactant || solvent === 'water')) {
     const dg = -115;
@@ -2431,6 +2499,8 @@ export function evaluateMixtureReactivityLocal(
       deltaGKjMol: dg,
       kinetics: kin,
       ...(acylHydProds ? { products: acylHydProds } : {}),
+      ...(acylNode ? { participatingNodeIds: waterNode ? [acylNode.id, waterNode.id] : [acylNode.id] } : {}),
+      ...(!waterNode && waterGraph ? { implicitSolventGraphs: [waterGraph] } : {}),
     });
   }
 
@@ -2465,26 +2535,60 @@ export function evaluateMixtureReactivityLocal(
   };
   const strongHydrides = profiles.filter((p) => p.isStrongHydride);
   if (strongHydrides.length > 0 && (protics.length > 0 || solventIsProtic)) {
-    const dg = -185;
-    const kin = estimateKineticBarrierBep('hydride_quench', dg, tempK);
     const hydNode = nodes.find((n) => n.id === strongHydrides[0].id);
     const protNode = protics.length > 0 ? nodes.find((n) => n.id === protics[0].id) : undefined;
-    const protGraph = protNode?.graph ?? buildStandardSmallGraph('H2O', 'quench-h2o');
+    const protGraph =
+      protNode?.graph ??
+      (solvent === 'protic_alcohol'
+        ? buildStandardSmallGraph('EtOH', 'quench-etoh')
+        : buildStandardSmallGraph('H2O', 'quench-h2o'));
+    const protLabel = protNode?.title ?? (solvent === 'protic_alcohol' ? '乙醇' : '水');
     const quenchProds = hydNode && protGraph
-      ? buildHydrideQuenchProducts(hydNode.graph, protGraph, protNode?.title ?? '水')
+      ? buildHydrideQuenchProducts(hydNode.graph, protGraph, protLabel)
       : null;
     const isPeroxy = protGraph ? isPeroxyacidGraph(protGraph) : false;
+    const hydProfile = strongHydrides[0];
+    const protProfile = protics[0];
+    const protPka = protProfile?.pkaAcid ?? (solvent === 'water' ? 15.7 : 15.5);
+    const isMildNeutralHydride = !hydProfile.isIonicSalt;
+    const dg = isPeroxy
+      ? -185
+      : protPka <= 0
+        ? -205
+        : protPka <= 2.5
+          ? -185
+          : protPka <= 7.0
+            ? -165
+            : protPka <= 12.0
+              ? -145
+              : -150;
+    const quenchBarrier = protPka <= 0
+      ? 8
+      : protPka <= 2.5
+        ? 12
+        : protPka <= 7.0
+          ? (isMildNeutralHydride ? 62 : 18)
+          : protPka <= 12.0
+            ? (isMildNeutralHydride ? 78 : 28)
+            : (isMildNeutralHydride ? 68 : 10);
+    const kin = isPeroxy
+      ? estimateKineticBarrierBep('hydride_quench', dg, tempK)
+      : buildKineticFromBarrier('hydride_quench', dg, quenchBarrier, tempK);
     pathways.push({
       title: `强氢负离子剧烈淬灭析氢（${strongHydrides.map((p) => p.title).join(' / ')}）`,
       reactionClass: 'hydride_quench',
-      severity: 'danger',
+      severity: !isPeroxy && kin.deltaGDaggerKjMol >= 55 ? 'warning' : 'danger',
       confidenceTier: 'high',
       summary: isPeroxy
         ? `串联剧烈反应警告（存在放热失控/爆炸风险）：① 瞬时质子淬灭：过氧酸（pKa ≈ 7.6）的 O–O–H 质子立即被强氢负离子夺取并剧烈析出 H₂↑，按 4:1 计量比生成过氧羧酸锂/铝盐（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）；② O–O 过氧键后续还原断裂：过氧酸根保留极弱 O–O 键（约 140–170 kJ/mol），若还原剂足量/过量，剩余 Al–H 将继续切断 O–O 键生成羧酸盐并深度还原羰基为对应苯甲醇。`
-        : `强氢负离子遇水/质子溶剂立即发生剧烈质子淬灭并大量析出 H₂ 气体（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+        : kin.deltaGDaggerKjMol >= 45
+          ? `弱/中等质子源（pKa ≈ ${protPka.toFixed(1)}）与有机金属氢化物发生放热质子淬灭并持续析出 H₂ 气体，反应处于秒至分钟量级（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`
+          : `强氢负离子遇${protPka <= 2.5 ? '强酸' : '水/质子溶剂'}立即发生剧烈质子淬灭并大量析出 H₂ 气体（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
       deltaGKjMol: dg,
       kinetics: kin,
       ...(quenchProds ? { products: quenchProds } : {}),
+      ...(hydNode ? { participatingNodeIds: protNode ? [hydNode.id, protNode.id] : [hydNode.id] } : {}),
+      ...(!protNode && protGraph ? { implicitSolventGraphs: [protGraph] } : {}),
     });
   }
 
@@ -2570,6 +2674,54 @@ export function evaluateMixtureReactivityLocal(
           deltaGKjMol: dg,
           kinetics: kin,
           ...(redoxProds ? { products: redoxProds } : {}),
+        });
+      }
+    }
+  }
+
+  // 4b) Hassner polarizable halogen + pseudohalide / azide (e.g. Br2 + NaN3 -> BrN3 + NaBr↓)
+  for (const hal of profiles) {
+    if (!hal.isPolarizableHalogenElectrophile) continue;
+    for (const nu of profiles) {
+      if (hal.id === nu.id || !nu.isPseudohalideNucleophile) continue;
+      if (nu.isAzide) {
+        const halNode = nodes.find((n) => n.id === hal.id);
+        const nuNode = nodes.find((n) => n.id === nu.id);
+        const hassnerProds = halNode && nuNode
+          ? buildHalogenAzideProducts(halNode.graph, nuNode.graph, hal.title, nu.title)
+          : null;
+        const dgKinetic = -95;
+        const kinFast = buildKineticFromBarrier('halogen_pseudohalide_substitution', dgKinetic, 42, tempK);
+        const halZ = halNode?.graph.atoms.reduce((m, a) => Math.max(m, a.atomic_num), 35) ?? 35;
+        const xn3Formula = halZ === 17 ? 'ClN₃' : halZ === 53 ? 'IN₃' : 'BrN₃';
+        const xn3Name = halZ === 17 ? '氯化叠氮' : halZ === 53 ? '碘化叠氮' : '溴化叠氮';
+        const x2Formula = halZ === 17 ? 'Cl₂' : halZ === 53 ? 'I₂' : 'Br₂';
+        const mxFormula = nu.cations.includes('K+')
+          ? (halZ === 17 ? 'KCl' : halZ === 53 ? 'KI' : 'KBr')
+          : (halZ === 17 ? 'NaCl' : halZ === 53 ? 'NaI' : 'NaBr');
+        warnings.push(
+          `⚠ 极高危爆炸警告：${hal.title} 与 ${nu.title} 反应原位生成${xn3Name}（${xn3Formula}），纯品或高浓度下对震动、摩擦和升温极度敏感，易发生剧烈爆炸分解（2 ${xn3Formula} → ${x2Formula} + 3 N₂↑）；严禁浓缩或分离纯品，仅限低温稀释溶液原位使用！`
+        );
+        pathways.push({
+          title: `亲核卤代原位制备${xn3Name}（${hal.title} + ${nu.title} → ${xn3Formula} + ${mxFormula}↓，Hassner 反应）`,
+          reactionClass: 'halogen_pseudohalide_substitution',
+          severity: 'danger',
+          confidenceTier: 'high',
+          summary: `叠氮负离子（N₃⁻）作为强拟卤素亲核试剂迅速进攻高度可极化的 ${x2Formula} 低能 σ* 反键轨道，生成高张力、极易爆的${xn3Name}（${xn3Formula}）并析出难溶于乙腈等有机溶剂的 ${mxFormula} 沉淀持续推动平衡右移（ΔG ≈ ${dgKinetic} kJ/mol，ΔG‡ ≈ ${kinFast.deltaGDaggerKjMol} kJ/mol，${kinFast.halfLifeLabel}）。⚠ 安全注意：${xn3Formula} 极不稳定，仅限低温稀释原位捕获（如烯烃卤叠氮化），严禁分离浓缩！`,
+          deltaGKjMol: dgKinetic,
+          kinetics: kinFast,
+          ...(hassnerProds ? { products: hassnerProds } : {}),
+        });
+        const dgDecomp = -885;
+        const kinDecomp = buildKineticFromBarrier('inorganic_redox_fast', dgDecomp, 62, tempK);
+        pathways.push({
+          title: `热力学爆炸分解终点（${x2Formula} + 2 ${nu.title} → 2 ${mxFormula} + 3 N₂↑）`,
+          reactionClass: 'inorganic_redox_fast',
+          severity: 'danger',
+          confidenceTier: 'competing',
+          summary: `若体系中无烯烃等捕获底物，或温度升高 / 浓度增大，原位生成的 ${xn3Formula} 将自发发生剧烈歧化爆炸分解（2 ${xn3Formula} → ${x2Formula} + 3 N₂↑），总化学计量对应 ${x2Formula} + 2 NaN₃ → 2 ${mxFormula} + 3 N₂↑（标准自由能变 ΔrG° ≈ ${dgDecomp} kJ/mol，${kinDecomp.halfLifeLabel} 剧烈放热逸出大量氮气）。`,
+          deltaGKjMol: dgDecomp,
+          kinetics: kinDecomp,
         });
       }
     }
@@ -2802,12 +2954,15 @@ export function evaluateMixtureReactivityLocal(
         if (base.pkaConjAcid < -1.0 && !(base.formula === 'C2H6OS' && acid.formula === 'H2O4S')) continue;
         // Do not emit acid-base for pure acyl substitution / carbonyl addition pairs unless ΔpKa is genuinely > 2
         const dpka = base.pkaConjAcid - acid.pkaAcid;
-        // 碳酸氢盐（HCO3-, pKaH=6.35，逸出 CO2）或氟化物（F-, pKaH=3.17，生成挥发性 HF）推动平衡，阈值放宽
+        // 碳酸氢盐（HCO3-, pKaH=6.35，逸出 CO2）、氟化物（F-, pKaH=3.17）或强酸+硫氰酸盐（SCN-, HSCN pKaH≈0.9）推动平衡
+        const isThiocyanateAcid = base.anions.includes('SCN-') && acid.pkaAcid <= 0.6;
         const minDpka = acid.pkaAcid <= -2.0
           ? 0.5
-          : (base.pkaConjAcid >= 6.0 && base.pkaConjAcid <= 6.5) || base.anions.includes('F-')
-            ? 0.9
-            : 2.0;
+          : isThiocyanateAcid
+            ? 0.4
+            : (base.pkaConjAcid >= 6.0 && base.pkaConjAcid <= 6.5) || base.anions.includes('F-')
+              ? 0.9
+              : 2.0;
         if (dpka > minDpka) {
           const dg = Math.round(-5.708 * dpka * (tempK / 298.15) * 10) / 10;
           const kin = estimateKineticBarrierBep('acid_base', dg, tempK);
@@ -2821,7 +2976,9 @@ export function evaluateMixtureReactivityLocal(
             ? '；DMSO 亚砜氧被浓硫酸快速质子化生成 [Me₂S=OH]⁺ HSO₄⁻ 盐（强烈放热）；若受热（>330 K）易进一步触发 Pummerer 重排与氧化分解（析出 SO₂ / Me₂S）'
             : isCyanideAcid
               ? `；⚠ 剧毒气体高危警示（NFPA 健康 4 / GHS 急性毒性 1 类）：瞬间放出剧毒易挥发氰化氢（HCN↑，沸点 25.6 °C）${isConcH2so4 ? '，在浓硫酸强脱水作用下还会进一步水解/分解放出剧毒一氧化碳（CO↑）与硫酸氢铵（NH₄HSO₄）' : ''}`
-              : '';
+              : isThiocyanateAcid
+                ? '；生成易挥发且低温下易聚合的硫氰酸（HSCN，pKₐ ≈ 0.9）与对应羧酸钾/钠盐，无溶剂/减压或微热下平衡显著右移'
+                : '';
           // 用增强版质子转移图重写器（按评分降序选最高分负电荷/碱位点，防止误选羧酸根的 =O）
           const acidProtonSite = [...acid.acceptorSites]
             .filter((s) => s.role === 'acidic_proton')
