@@ -42,6 +42,8 @@ desktop.ini
 tmp/
 _scratch/
 .tmp-fuzz-gate/
+__pycache__/
+*.pyc
 benchmarks/fuzzer/.oracle_cache.json
 benchmarks/fuzzer/.smoke_*
 tests/fuzz_failures/failures_*.jsonl
