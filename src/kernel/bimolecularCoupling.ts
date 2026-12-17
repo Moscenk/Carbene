@@ -14,6 +14,7 @@ function systematicNodeTitle(graph: ChemGraph, fallback: string): string {
   return fallback;
 }
 import { predictPkaAndMicrospecies } from './pkaMicrospeciesEngine';
+import { getSolventDescriptor } from './solventDescriptors';
 import type { AtomNode, BondEdge, CanvasNode, ChemGraph } from './types';
 import type { SandboxDeductionResult, SandboxReactionConditions } from './universalReactionSandbox';
 
@@ -1281,7 +1282,12 @@ export function tryBimolecularGraphCoupling(
     }
   }
 
-  // 5. 基于真实 pKa 引擎的普适 Brønsted 酸碱质子转移（只要 ΔpKa = pKa(BH⁺) - pKa(HA) ≥ 2.0 即可热力学自发成盐）
+  // 5. 基于真实 pKa 引擎的普适 Brønsted 酸碱质子转移：
+  //    按溶剂介电常数分级：极性溶剂（ε ≥ 15，如水/醇/DMSO/DMF/MeCN）用 ΔpKa ≥ 2.0 触发；
+  //    低极性/非极性/无溶剂（ε < 15，如 DCM/甲苯/THF/无溶剂）按成盐经验法则 Rule of 3 用 ΔpKa ≥ 3.0 触发。
+  const solventDesc = getSolventDescriptor(cond?.solvent);
+  const isPolarSolvent = solventDesc.dielectricEps >= 15;
+  const minDeltaPka = isPolarSolvent ? 2.0 : 3.0;
   const pkaA = predictPkaAndMicrospecies(nodeA.graph);
   const pkaB = predictPkaAndMicrospecies(nodeB.graph);
   const acidBasePairs: Array<{
@@ -1293,12 +1299,12 @@ export function tryBimolecularGraphCoupling(
 
   const aAcid = pkaA.sites.find((s) => s.kind === 'acidic');
   const bBase = [...pkaB.sites].reverse().find((s) => s.kind === 'basic');
-  if (aAcid && bBase && bBase.pka >= 0 && bBase.pka - aAcid.pka >= 2.0) {
+  if (aAcid && bBase && bBase.pka >= 0 && bBase.pka - aAcid.pka >= minDeltaPka) {
     acidBasePairs.push({ acidNode: nodeA, baseNode: nodeB, acidSite: aAcid, baseSite: bBase });
   }
   const bAcid = pkaB.sites.find((s) => s.kind === 'acidic');
   const aBase = [...pkaA.sites].reverse().find((s) => s.kind === 'basic');
-  if (bAcid && aBase && aBase.pka >= 0 && aBase.pka - bAcid.pka >= 2.0) {
+  if (bAcid && aBase && aBase.pka >= 0 && aBase.pka - bAcid.pka >= minDeltaPka) {
     acidBasePairs.push({ acidNode: nodeB, baseNode: nodeA, acidSite: bAcid, baseSite: aBase });
   }
 
@@ -1307,6 +1313,9 @@ export function tryBimolecularGraphCoupling(
     const best = acidBasePairs[0];
     const deltaPka = Math.round((best.baseSite.pka - best.acidSite.pka) * 100) / 100;
     const deltaGKj = Math.round(-5.708 * deltaPka * 10) / 10;
+    const sqrtK = Math.pow(10, deltaPka / 2);
+    const eqConversionPct = Math.min(99, Math.max(50, Math.round((sqrtK / (1 + sqrtK)) * 100)));
+    const isNearQuantitative = deltaPka >= 3.0;
 
     const anionGraph = cloneGraph(best.acidNode.graph);
     const aAtom = anionGraph.atoms.find((a) => a.id === best.acidSite.atomId);
@@ -1326,8 +1335,10 @@ export function tryBimolecularGraphCoupling(
 
     return {
       matched: true,
-      title: `Brønsted 酸碱质子转移成盐（ΔpKa = +${deltaPka}，ΔG° ≈ ${deltaGKj} kJ/mol）`,
-      summary: `「${best.acidNode.title}」(${best.acidSite.groupLabel}, pKa ≈ ${best.acidSite.pka}) 向「${best.baseNode.title}」(${best.baseSite.groupLabel}, 共轭酸 pKa ≈ ${best.baseSite.pka}) 定量转移质子，100% 原子与电荷守恒。`,
+      title: `Brønsted 酸碱质子转移${isNearQuantitative ? '成盐' : '平衡'}（ΔpKa = +${deltaPka}，ΔG° ≈ ${deltaGKj} kJ/mol）`,
+      summary: isNearQuantitative
+        ? `「${best.acidNode.title}」(${best.acidSite.groupLabel}, pKa ≈ ${best.acidSite.pka}) 向「${best.baseNode.title}」(${best.baseSite.groupLabel}, 共轭酸 pKa ≈ ${best.baseSite.pka}) 近定量转移质子（1:1 理论转化率 ≈ ${eqConversionPct}%），100% 原子与电荷守恒。`
+        : `在极性介质（${solventDesc.nameZh}）中，「${best.acidNode.title}」(${best.acidSite.groupLabel}, pKa ≈ ${best.acidSite.pka}) 与「${best.baseNode.title}」(${best.baseSite.groupLabel}, 共轭酸 pKa ≈ ${best.baseSite.pka}) 发生正向主导的酸碱质子转移平衡（1:1 理论转化率 ≈ ${eqConversionPct}%），100% 原子与电荷守恒。`,
       newNodes: [
         { tempKey: 'prod_anion', title: `${best.acidNode.title} 共轭碱阴离子 (${computeSummary(anionAnalyzed).formula})`, notes: '去质子化阴离子', graph: anionAnalyzed },
         { tempKey: 'prod_cation', title: `${best.baseNode.title} 共轭酸阳离子 (${computeSummary(cationAnalyzed).formula})`, notes: '质子化阳离子', graph: cationAnalyzed },
@@ -1338,7 +1349,7 @@ export function tryBimolecularGraphCoupling(
           productRefs: ['new:prod_anion', 'new:prod_cation'],
           reagentsText: `室温快平衡 (K_eq ≈ 10^${deltaPka.toFixed(1)})`,
           stepLabel: 'pKa 驱动质子转移',
-          yieldPercent: 99,
+          yieldPercent: eqConversionPct,
           arrowKind: 'equilibrium',
         },
       ],

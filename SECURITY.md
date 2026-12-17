@@ -18,7 +18,8 @@
 ### 2. 安全边界与设计原则
 
 - **纯本地优先与只读隔离**：Carbene 的化学内核（`chem-core` + OpenChemLib Worker）、内置 Tier 0 词条（`10,000` 条）、Tier 1 统一离线核心数据库（`carbene_core.sqlite`，`567,468` 条物质 + 12 张参考表，以 `PRAGMA query_only = ON` 只读打开）以及可选 ReactionT5 INT8 ONNX / GFN2-xTB / ORCA / OpenBabel Sidecar 均在本机运行，**不会主动上传用户画布结构或本地文件**（仅在用户主动触发 PubChem/Wikidata/OPSIN 联网检索或配置远程 LLM API 时发起请求）。
-- **离线资源完整性校验**：桌面端自动下载的预量化推理模型包（`ReactionT5v2-Optimized-INT8.zip`）与 Tier 1 核心离线库包（`carbene-tier1-core-v2.0.0.zip`）均在解压安装前执行 **SHA-256 摘要校验**，并做表结构校验后原子替换；便携模式下全部运行数据隔离于程序同级 `data/` 目录。
+- **离线资源完整性校验与纯 Rust 解压隔离**：桌面端与 Android 端自动下载的预量化推理模型包（`ReactionT5v2-Optimized-INT8.zip`、`GraphEdit-BE-ONNX`）与 Tier 1 核心离线库包（`carbene-tier1-core-v2.0.0.zip`）均在解压安装前执行 **SHA-256 摘要校验**，由纯 Rust ZIP 解压器执行路径穿越防护（拒绝 `..` 与绝对路径条目，零外部 `powershell`/`unzip` 命令拼接），并做表结构校验后原子替换；Android 端原生动态库遵守 Android 10+ W^X 策略仅从只读 `jniLibs` 加载；便携模式下全部运行数据隔离于程序同级 `data/` 目录。
+- **在线解析显式确认**：PubChem / OPSIN / SMILES 在线解析结果统一展示在搜索弹窗候选栏中，须经用户确认后再写入画布，避免静默注入非预期结构。
 - **外部引擎命令参数隔离**：Rust 桌面端调用 `xtb`（含 `--alpb <solvent>`）、`obabel`、`orca` 与 `python` sidecar 时，严格通过显式参数数组传参（禁止拼接 shell 字符串），并对路径和溶剂参数做白名单字符校验。
 - **导出与 AI 隐私门控**：ELN 打印版 HTML/SVG 导出对用户输入名称与条件做 HTML 实体转义；AI 副驾驶不内置任何私有 API Key，密钥仅保存于本地 `data/config.json`，所有画布写入操作默认经人工确认后执行。
 
@@ -47,7 +48,8 @@
 ### Security Model
 
 - **Offline-first & read-only isolation**: The Rust chemistry kernel (`chem-core`), OpenChemLib Worker, Tier 0 built-in dictionary (`10,000` curated entries), Tier 1 Core offline SQLite engine (`carbene_core.sqlite` with `567,468` substances and 12 chemistry reference tables, opened with `PRAGMA query_only = ON`), and optional ReactionT5 INT8 ONNX / GFN2-xTB / ORCA / OpenBabel sidecars run locally and never transmit canvas data unless you explicitly trigger an online lookup or configure a remote LLM endpoint.
-- **Asset integrity & portable boundary**: Official downloadable offline packages (`ReactionT5v2-Optimized-INT8.zip` and `carbene-tier1-core-v2.0.0.zip`) undergo strict **SHA-256 verification** and SQLite schema validation before atomic placement inside the portable `data/` directory.
+- **Asset integrity, pure-Rust extraction & portable boundary**: Official downloadable offline packages (`ReactionT5v2-Optimized-INT8.zip`, `GraphEdit-BE` ONNX, and `carbene-tier1-core-v2.0.0.zip`) undergo strict **SHA-256 verification**, path-traversal-safe pure-Rust ZIP extraction (zero `powershell`/`unzip` shell calls), and SQLite schema validation before atomic placement inside the portable `data/` directory. Android builds load native `libonnxruntime.so` strictly from read-only `jniLibs` in compliance with Android 10+ W^X rules.
+- **Explicit confirmation for online lookups**: Online PubChem / OPSIN / SMILES resolutions are always staged in an explicit candidate bar for user confirmation rather than silently inserted onto the canvas.
 - **Process isolation & output escaping**: Tauri sidecar invocations (`xtb`, `obabel`, `orca`, `python`) pass explicit argument vectors without shell interpolation and validate solvent/path inputs; printable ELN HTML/SVG exports escape user-supplied strings.
 - **AI Copilot privacy**: Zero hardcoded keys; user credentials remain locally in `data/config.json`, and AI canvas mutations require human approval by default.
 

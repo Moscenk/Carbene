@@ -23,7 +23,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。
 
-![Carbene v0.6.1 全平台实时分级架构（Web Lite / Desktop Lite·Standard·Extended / Mobile Lite·Standard·Extended）与复合反应核心加固](docs/assets/editions-architecture-v061.svg)
+![Carbene v0.6.2 全平台实时分级架构（Web Lite / Desktop Lite·Standard·Extended / Mobile Lite·Standard·Extended）与双阶段核验内核](docs/assets/editions-architecture-v062.svg)
 
 ![Carbene workbench in the default epaper-warm theme: multi-tab synthesis canvas, maleic anhydride + glycerol ring-opening with textbook 120° ester geometry, L1–L4 systematic Chinese & English IUPAC naming, green-metrics ELN bar, and live 3D trajectory](docs/assets/screenshot-carbene-route.png)
 
@@ -39,14 +39,17 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
-### v0.6.1 新特性亮点
-- **全平台实时版本分级徽标**：首页顶栏与本地引擎中心按实际运行形态和补充包安装状态实时显示 **`Web Lite`**、**`Desktop Lite / Standard / Extended`** 或 **`Mobile Lite / Standard / Extended`**，一键下载/卸载 52w 核心库、GFN2-xTB、ReactionT5v2 INT8 或 GraphEdit-BE ONNX 后即时刷新档位。
-- **复合反应（同一底物多支路）DAG 池分配与核心加固（B1–B4）**：
-  - **复合反应分流与画布扇出**：支持同一反应物同时参与多条并行/竞争反应，内置按比例分流（`split_ratio`）、过量独立（`excess_independent`）与级联优先（`priority_cascade`）三种分配模式，画布自动渲染平滑分叉扇出线与占比徽章；
-  - **四项化学内核加固**：MDL V2000 `M  RAD` 自由基双向无损读写（B1）；同分异构体/同键型反应的 L1 ΔG 严格标注为未知（`null`）不再伪造 `0.0`（B2）；DAG 化学计量数不再被默认 `equiv=1` 覆盖（B3）；多轨共识键 `normalizeConsensusSmilesKey` 保留多重副产物 `coeff` 计数与双原子归一化（B4）。
-- **Tauri v2 Android ARM64 原生支持与移动端触控**：
-  - 纯 Rust ZIP 解压引擎（零 `powershell`/`unzip` 外部命令依赖），Android 端一键下载解压 52w 核心库（Standard）与 192 MB ReactionT5v2 INT8 / GraphEdit-BE ONNX（Extended）；
-  - Android APK 预置 `jniLibs/arm64-v8a/libonnxruntime.so`（符合 Android 10+ W^X 策略），新增双指捏合缩放、单指拖拽平移画布与竖屏顶栏安全区适配，并由 GitHub Actions 自动构建 `Carbene-0.6.1-android-arm64.apk`。
+### v0.6.2 新特性亮点
+- **物质搜索升级：固定 20 行响应式网格 + 显式候选确认栏**：
+  - 桌面端默认 **5 列 × 20 行（100 条/页）**，高缩放比例或小屏视口自动收缩列数、保持 20 行不变（平板/横屏 `3×20` / `4×20`，手机竖屏 `2×20`）；
+  - 修复 54 万 SQLite 离线库「进一步搜索」结果展示与置顶提示；取消 PubChem / OPSIN / 直接 SMILES 解析后的静默入画布，统一进入顶部候选栏人工确认后再加入。
+- **双阶段热力学与动力学统一体验 + 无硬上限物理核验**：
+  - 推演卡片统一呈现自由能变 **`ΔG`** 与 Eyring/BEP 活化能垒 **`ΔG‡`**，取消 `|ΔG| ≤ 2000 kJ/mol` 硬性上限，改由有限值检查、原子/电荷守恒、恒等反应 `ΔG ≈ 0` 校验及 xTB 单重原子构象塌陷门控兜底。
+- **Brønsted 质子转移溶剂分级与杂芳胺/吲哚内核加固**：
+  - 按溶剂介电常数分级判定质子转移：极性溶剂（$\varepsilon \ge 15$）以 $\Delta\text{p}K_a \ge 2.0$ 触发，低极性/非极性/无溶剂（$\varepsilon < 15$）按成盐 **Rule of 3（$\Delta\text{p}K_a \ge 3.0$）** 触发，并区分「正向主导平衡」与「近定量成盐」；
+  - 系统性修复 2-氨基噻唑/2-氨基嘧啶等杂芳胺碱性误判，并在双分子亲核胺位点排除 6π 吡咯/吲哚 NH、磺酰胺、硫代酰胺与磷酰胺。
+- **全平台实时分级徽标、复合反应 DAG 分流与 Android ARM64（v0.6.1–v0.6.2）**：
+  - 首页顶栏与本地引擎中心按运行形态和补充包状态实时显示 **`Web Lite`**、**`Desktop / Mobile Lite · Standard · Extended`**；支持复合反应 `split_ratio` / `excess_independent` / `priority_cascade` 分流扇出、V2000 `M  RAD` 自由基读写与 Android ARM64 原生 ONNX 推理（`Carbene-0.6.2-android-arm64.apk`）。
 
 ### 核心功能
 
@@ -57,7 +60,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **标签自动避碰、手性检查与四级结构命名**：电荷、`(R)/(S)`、`(E)/(Z)`、HBD/HBA 标注自动避开化学键；产物卡片、副标题与分子检查器自动接入 **L1 核心 1 万库 → L2 55.7 万 SQLite → L3 PubChem InChIKey → L4 离线确定性 IUPAC + 《有机化合物命名原则（2017）》中文规则** 四级命名链（例如自动生成 `(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸`）。
 - **弯箭头推演与 304+ 模板库**：在同一张图上画双电子弯箭头（`2e`）或单电子自由基鱼钩（`1e`），按 `Enter` 自动结算断键、成键、形式电荷并生成含系统命名的产物节点（支持完整 118 种元素）；内置 **304+ 结构模板**（芳环、杂环、桥环、保护基、配体、常见药物），支持点击原子挂载或点击化学键并环融合。
 
-![2D Editor in v0.5.0: ChemDraw-style left vertical floating tool and element rail, clean breadcrumb topbar, mitered ester geometry, and live 3D viewer](docs/assets/screenshot-toolbar.png)
+![2D Editor in v0.6.2: ChemDraw-style left vertical floating tool and element rail, clean breadcrumb topbar, mitered ester geometry, and live 3D viewer](docs/assets/screenshot-toolbar.png)
 
 #### 2. 浏览器式多标签页画布、直接拖拽推演与 25+189 机理图谱
 - **浏览器式多标签页画布**：顶部标签栏支持 `localStorage` 自动保存、双击内联重命名、拖拽排序、中键/直接关闭、右键菜单（复制/关闭其他）、**`+ 新画布 ▾`** 快速开启空白画布或教学示范关、独立 `pan`/`zoom` 视口记忆，以及 `Alt+N`/`Alt+W`/`Alt+1..9` 快捷键。
@@ -74,11 +77,11 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - **直接拉线与边热力学**：从端口拖出连线或合并为共反应物（`+`）；任意反应边可一键 **`计算 ΔG`**（优先 GFN2-xTB，无后端时回退 L1 BDE + 熵变估算）。
 - **25 套精绘弯箭头图谱 + 189+ 反应机理库 + 底物实时动态机理**：内置包含 Diels–Alder、`Sₙ1`、`SᴇAr` 硝化、格氏加成、Fischer 酯化、Wittig、Suzuki 偶联、Claisen、Beckmann、硼氢化、Daniell 氧化还原等 **25 套语义几何锚定弯箭头动画**，并与全量 **189+ 条可检索反应机理库（含 Eyring ΔG‡ 能垒曲线）** 打通；针对用户自己绘制的卤代烃 / 烯烃 / 羰基底物，还能实时把弯箭头投影到底物骨架上演示。
 
-![Quick Add Substance modal in v0.5.0: instant search across 10,007 curated entries and 557,468 Tier 1 records with unified semantic theme controls](docs/assets/screenshot-quick-add.png)
+![Quick Add Substance modal in v0.6.2: responsive 5x20 desktop / 2x20 mobile grid across 10,000 curated entries and 557,468 Tier 1 SQLite records with explicit candidate confirmation bar](docs/assets/screenshot-quick-add.png)
 
-![Mechanism Visual Atlas in v0.5.0: 25 geometrically anchored curved-arrow animations integrated with the 189+ searchable reaction knowledge base](docs/assets/screenshot-mechanism-atlas.png)
+![Mechanism Visual Atlas in v0.6.2: 25 geometrically anchored curved-arrow animations integrated with the 189+ searchable reaction knowledge base](docs/assets/screenshot-mechanism-atlas.png)
 
-![Offline Substance Encyclopedia in v0.5.0: 1:2 list-to-detail layout, 10,007 curated entries + 557,468 SQLite FTS5 expansion, and macro beaker vs. micro structure cards](docs/assets/screenshot-encyclopedia.png)
+![Offline Substance Encyclopedia in v0.6.2: 1:2 list-to-detail layout, 10,000 curated entries + 557,468 SQLite FTS5 expansion, and macro beaker vs. micro structure cards](docs/assets/screenshot-encyclopedia.png)
 
 ![Textbook 1e radical fish-hook atlas: Triplet :CH₂ Skell hypothesis](docs/assets/screenshot-triplet-atlas.png)
 
@@ -167,14 +170,18 @@ Carbene is an open-source, **local-first desktop chemistry workbench** built wit
 
 Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
 
-### What's New in v0.6.1
+### What's New in v0.6.2
 
-- **Real-Time Multi-Platform Edition Badges**: The top toolbar and Engine Center dynamically display **`Web Lite`**, **`Desktop Lite / Standard / Extended`**, or **`Mobile Lite / Standard / Extended`** in real time as optional packs (52w core SQLite + NASA9, `GFN2-xTB`, `ReactionT5v2 INT8 ONNX`, `GraphEdit-BE ONNX`, `Open Babel`) are installed or refreshed.
-- **Compound Reaction (Multi-Branch Reactant) DAG Pool Allocation & B1–B4 Kernel Hardening**:
-  - Supports a single shared reactant feeding multiple concurrent/competing reactions with `split_ratio`, `excess_independent`, and `priority_cascade` stoichiometry allocation modes, rendered with curved fan-out branches and share badges on canvas.
-  - Hardens MDL V2000 `M  RAD` bidirectional radical I/O (`B1`), marks isomeric/same-bond-type L1 ΔG as unknown `null` rather than fabricating `0.0` (`B2`), prevents default `equiv=1` from overriding stoichiometric `coeff` (`B3`), and preserves byproduct multiset `coeff` counts + diatomic normalization in consensus scoring (`B4`).
-- **Tauri v2 Android ARM64 Native Support & Touch Canvas**:
-  - Cross-platform pure-Rust ZIP extraction (zero `powershell`/`unzip` CLI dependency) enabling one-tap 52w SQLite (Standard) and ReactionT5v2/GraphEdit ONNX (Extended) installation on Android, bundled `jniLibs/arm64-v8a/libonnxruntime.so` (Android 10+ W^X compliant), native pinch-to-zoom & 1-finger canvas pan, mobile portrait toolbar + safe-area insets, and automated GitHub Actions Android APK builds.
+- **Responsive 20-Row Substance Search & Explicit Candidate Bar**:
+  - Defaults to a **5×20 desktop grid (100 items/page)** and automatically narrows columns while preserving 20 rows on zoomed or smaller viewports (`4×20`, `3×20` tablet/landscape, `2×20` mobile portrait).
+  - Surfaces clear loading/hit status when expanding the 567k SQLite library, and routes all PubChem / OPSIN / direct SMILES resolutions into an explicit top candidate confirmation bar (zero silent canvas insertion).
+- **Unified ΔG + ΔG‡ Readout & Conservation-Based Thermo Validation**:
+  - Displays both reaction free energy **`ΔG`** and activation barrier **`ΔG‡`** side by side, removing the artificial `|ΔG| ≤ 2000 kJ/mol` cap in favor of finite-value checks, atom/charge conservation, identity-reaction `ΔG ≈ 0` invariance, and xTB per-heavy-atom collapse guards.
+- **Solvent-Tiered Brønsted Proton Transfer & Heteroaromatic/Indole Kernel Hardening**:
+  - Applies dielectric-aware proton-transfer thresholds ($\Delta\text{p}K_a \ge 2.0$ in polar solvents with $\varepsilon \ge 15$; **Rule of 3** $\Delta\text{p}K_a \ge 3.0$ in low-polarity/non-polar/neat media) with accurate 1:1 thermodynamic equilibrium conversion percentages.
+  - Fixes heteroaromatic amine basicity (`2-aminothiazole`, `2-aminopyrimidine`) and excludes aromatic 6π pyrrole/indole NH, sulfonamide, thioamide, and phosphoramide nitrogens from nucleophilic amine coupling.
+- **Real-Time Multi-Platform Edition Badges, Compound Reaction DAG & Android ARM64 (v0.6.1–v0.6.2)**:
+  - Live **`Web Lite`** / **`Desktop & Mobile Lite · Standard · Extended`** badges, multi-branch reactant stoichiometry allocation (`split_ratio`, `excess_independent`, `priority_cascade`), MDL V2000 `M  RAD` radical round-trip, and pure-Rust ZIP + native `libonnxruntime.so` Android ARM64 APK builds (`Carbene-0.6.2-android-arm64.apk`).
 
 ### Key Features
 
