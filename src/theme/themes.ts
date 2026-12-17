@@ -27,6 +27,7 @@ export interface CustomThemeColors {
   surface: string;
   ink: string;
   border: string;
+  posterAccent: string;
   accent: string;
   viewer3dBg: string;
 }
@@ -188,12 +189,13 @@ function isColorDark(hex: string): boolean {
 export function buildCustomTheme(colors: CustomThemeColors): ThemePalette {
   const dark = isColorDark(colors.surface);
   const accentDark = isColorDark(colors.accent);
+  const poster = colors.posterAccent || THEME_PRESETS[0].posterAccent;
   return {
     id: 'custom',
     name: '自定义',
     description: '',
     styleTone: 'vivid',
-    posterAccent: colors.accent,
+    posterAccent: poster,
     isDark: dark,
     canvasBg: colors.canvasBg,
     surface: colors.surface,
@@ -271,6 +273,7 @@ export function loadPersistedTheme(): PersistedThemeState {
       surface: THEME_PRESETS[0].surface,
       ink: THEME_PRESETS[0].ink,
       border: THEME_PRESETS[0].border,
+      posterAccent: THEME_PRESETS[0].posterAccent,
       accent: THEME_PRESETS[0].accent,
       viewer3dBg: THEME_PRESETS[0].viewer3dBg,
     },
@@ -357,7 +360,11 @@ export function applyThemeToDocument(theme: ThemePalette, styleToneOverride?: St
   root.style.setProperty('--cb-mol-bg', theme.surface);
   root.style.setProperty(
     '--cb-bauhaus-red',
-    tone === 'plain' ? theme.accent : (theme.posterAccent || '#C8231B'),
+    theme.id === 'custom'
+      ? (theme.posterAccent || '#C8231B')
+      : tone === 'plain'
+        ? theme.accent
+        : (theme.posterAccent || '#C8231B'),
   );
 }
 

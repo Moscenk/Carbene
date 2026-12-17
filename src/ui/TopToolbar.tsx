@@ -673,7 +673,7 @@ export const TopToolbar: React.FC = () => {
           type="button"
           onClick={toggle3DDrawer}
           className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-            show3DDrawer ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
+            show3DDrawer ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
           }`}
           title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化）"
         >
@@ -685,7 +685,7 @@ export const TopToolbar: React.FC = () => {
           type="button"
           onClick={toggleCopilotDrawer}
           className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-            showCopilotDrawer ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
+            showCopilotDrawer ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
           }`}
           title={
             isAiModelActive
@@ -716,7 +716,7 @@ export const TopToolbar: React.FC = () => {
             type="button"
             onClick={() => toggleHeaderMenu('view')}
             className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-              openMenu === 'view' ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
+              openMenu === 'view' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
             title="视图与外观"
           >
@@ -803,7 +803,7 @@ export const TopToolbar: React.FC = () => {
                 }}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
               >
-                <Palette className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <Palette className="w-3.5 h-3.5 text-[var(--cb-bauhaus-red)] shrink-0" />
                 <span>外观与配色</span>
               </button>
               </div>,
@@ -819,7 +819,7 @@ export const TopToolbar: React.FC = () => {
             onClick={() => toggleHeaderMenu('tools')}
             className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'tools' || showBatchDrawer
-                ? 'cb-block-active font-semibold'
+                ? 'cb-major-active font-semibold'
                 : 'cb-btn-ghost'
             }`}
             title="化学工具箱（元素周期表 / 物质百科 / OCSR 识图 / 批量筛选 / 实验室模块）"
@@ -1003,17 +1003,19 @@ export const TopToolbar: React.FC = () => {
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  openEnginesModal();
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>计算引擎中心</span>
-              </button>
+              {!isDesktop && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openEnginesModal();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>计算引擎中心</span>
+                </button>
+              )}
               </div>,
               document.body
             )}

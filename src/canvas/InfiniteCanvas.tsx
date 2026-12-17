@@ -3692,7 +3692,7 @@ export const InfiniteCanvas: React.FC = () => {
             onClick={() => setCanvasToolMode('select')}
             className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
               canvasToolMode === 'select'
-                ? 'cb-block-active font-semibold'
+                ? 'cb-major-active font-semibold'
                 : 'cb-btn-ghost'
             }`}
             title="选择模式（V）：左键框选 · 右键拖动画布"
@@ -3705,7 +3705,7 @@ export const InfiniteCanvas: React.FC = () => {
             onClick={() => setCanvasToolMode('pan')}
             className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
               canvasToolMode === 'pan'
-                ? 'cb-block-active font-semibold'
+                ? 'cb-major-active font-semibold'
                 : 'cb-btn-ghost'
             }`}
             title="拖动模式（H）：左键拖动画布 · 右键框选（按住 Space 亦可临时平移）"

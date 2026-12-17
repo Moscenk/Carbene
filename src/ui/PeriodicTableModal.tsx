@@ -206,7 +206,7 @@ export const PeriodicTableModal: React.FC = () => {
         {/* 顶栏 */}
         <div className="px-4 py-2.5 border-b border-[var(--cb-border)] bg-[var(--cb-surface-alt)] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Grid3X3 className="w-4 h-4 text-[var(--cb-accent)]" />
+            <Grid3X3 className="w-4 h-4 text-[var(--cb-bauhaus-red)]" />
             <h2 className="text-sm font-semibold text-[var(--cb-ink)]">
               完整 118 元素周期表 · 大学化学原子结构与周期律档案
             </h2>
@@ -232,7 +232,7 @@ export const PeriodicTableModal: React.FC = () => {
                   type="button"
                   onClick={() => setColorMode(m.id)}
                   className={`px-2 py-0.5 font-medium transition-colors ${
-                    colorMode === m.id ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
+                    colorMode === m.id ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
                   }`}
                 >
                   {m.label}

@@ -47,6 +47,9 @@
   --cb-mol-bg: #ffffff;
   /* 构成主义（Constructivism）大色块视觉骨架变量（全主题统一派生） */
   --cb-bauhaus-red: #c8231b;
+  --cb-primary-btn-bg: #181715;
+  --cb-primary-btn-fg: #ffffff;
+  --cb-primary-btn-border: transparent;
   --cb-block-muted: color-mix(in srgb, var(--cb-ink) 11%, var(--cb-surface));
   --cb-block-muted-hover: color-mix(in srgb, var(--cb-ink) 19%, var(--cb-surface));
   /* 主题化 6 维语义色角色（热力学 / 动力学能垒 / 弯箭头机理 / 宏观实验 / 量子轨道 / 风险拦截） */
@@ -61,6 +64,9 @@
 
 :root[data-theme-mode='dark'] {
   --cb-bauhaus-red: #cf444a;
+  --cb-primary-btn-bg: #000000;
+  --cb-primary-btn-fg: #ffffff;
+  --cb-primary-btn-border: rgba(255, 255, 255, 0.28);
   --cb-active-bg: #1d4ed8;
   --cb-active-fg: #ffffff;
   color-scheme: dark;
@@ -171,8 +177,25 @@ pre {
 
 :root[data-theme-mode='light'] .bg-slate-900,
 :root[data-theme-mode='light'] .bg-slate-900\/98,
-:root[data-theme-mode='light'] .bg-slate-900\/95 {
+:root[data-theme-mode='light'] .bg-slate-900\/95,
+:root[data-theme-mode='dark'] .bg-slate-900,
+:root[data-theme-mode='dark'] .bg-slate-900\/98,
+:root[data-theme-mode='dark'] .bg-slate-900\/95 {
   background-color: var(--cb-surface) !important;
+}
+
+/* 暗色自定义配色同步：确保深色自定义面板底色、次级底色与边框真实生效 */
+:root[data-theme-mode='dark'] .bg-slate-950,
+:root[data-theme-mode='dark'] .bg-slate-950\/95,
+:root[data-theme-mode='dark'] .bg-slate-950\/90,
+:root[data-theme-mode='dark'] .bg-slate-950\/70,
+:root[data-theme-mode='dark'] .bg-slate-950\/60,
+:root[data-theme-mode='dark'] .bg-slate-950\/50 {
+  background-color: var(--cb-surface-alt) !important;
+}
+:root[data-theme-mode='dark'] .border-slate-700,
+:root[data-theme-mode='dark'] .border-slate-800 {
+  border-color: var(--cb-border) !important;
 }
 
 /* 弹窗、抽屉与浮动面板内层的次级卡片统一使用浅灰石色调色块，避免白底白字无层级 */
@@ -425,26 +448,26 @@ pre {
   --cb-pill-danger-border: rgba(244, 63, 94, 0.45);
 }
 
-/* 4 级语义组件标准（严格区分红 / 蓝 / 白 / 黑，杜绝红蓝黑随意混用）：
- * 1) 红色（--cb-bauhaus-red，包豪斯主题主色）：全站统一用于【主操作 CTA】（.cb-btn-primary / .cb-block-accent：+添加物质、导出实验单、执行计算、确认提交）与【危险操作】（.cb-btn-danger）
- * 2) 蓝色（--cb-active-bg / --cb-active-fg）：全站统一用于【当前选中 / 激活态】（.cb-block-active / .cb-btn-ghost-active：工具栏开关、选中工具、激活标签页与筛选项）
- * 3) 白色/纸面（--cb-surface + 1px 边框）：【顶栏「加入画布」(.cb-btn-topbar-add) & 常规/次级按钮 (.cb-btn-secondary / .cb-btn-ghost)】
- * 4) 黑底白字：【仅限平台/版本静态徽标（DESKTOP/WEB/MOBILE .cb-edition-platform）】，不再出现杂乱黑色按钮 */
+/* 4 级语义组件标准（严格区分黑 / 红 / 蓝 / 白）：
+ * 1) 黑色（--cb-primary-btn-bg / --cb-primary-btn-fg）：全站统一用于【主操作 CTA】（.cb-btn-primary / .cb-block-accent / .cb-btn-ink：+添加物质、导出实验单、执行计算、确认提交）与【平台徽标】(.cb-edition-platform)
+ * 2) 红色（--cb-bauhaus-red，包豪斯主题主色）：全站统一用于【大类选择按钮 / 线 / 图标 / 字体】（.cb-major-active / .cb-tab-active / .cb-inspector-tab-active / 聚焦线 / 模块主图标）与【危险操作】（.cb-btn-danger）
+ * 3) 蓝色（--cb-active-bg / --cb-active-fg）：全站统一用于【细分选择 / 二级激活态】（.cb-block-active / .cb-btn-ghost-active：细分分类筛选、缩放档位、视图开关、单个元素选中）
+ * 4) 白色/纸面（--cb-surface + 1px 边框）：【顶栏「加入画布」(.cb-btn-topbar-add) & 常规/次级按钮 (.cb-btn-secondary / .cb-btn-ghost)】 */
 .cb-btn-primary {
-  background-color: var(--cb-bauhaus-red) !important;
-  color: #ffffff !important;
-  border: none !important;
+  background-color: var(--cb-primary-btn-bg) !important;
+  color: var(--cb-primary-btn-fg) !important;
+  border: 1px solid var(--cb-primary-btn-border) !important;
   box-shadow: none !important;
   font-weight: 600;
   transition: background-color 110ms ease, color 110ms ease;
 }
 .cb-btn-primary:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 86%, var(--cb-ink)) !important;
-  color: #ffffff !important;
+  background-color: color-mix(in srgb, var(--cb-primary-btn-bg) 82%, var(--cb-bauhaus-red)) !important;
+  color: var(--cb-primary-btn-fg) !important;
 }
 .cb-btn-primary:disabled {
-  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 38%, var(--cb-surface)) !important;
-  color: color-mix(in srgb, #ffffff 78%, transparent) !important;
+  background-color: color-mix(in srgb, var(--cb-primary-btn-bg) 38%, var(--cb-surface)) !important;
+  color: color-mix(in srgb, var(--cb-primary-btn-fg) 78%, transparent) !important;
 }
 .cb-btn-primary .text-sky-100,
 .cb-btn-primary .text-sky-200,
@@ -484,21 +507,21 @@ pre {
   opacity: 0.48;
 }
 
-/* 兼容旧类名：历史 .cb-btn-ink 统一并入主题红主操作，不再输出黑色按钮 */
+/* 兼容旧类名：.cb-btn-ink 与 .cb-btn-primary 统一为黑色主行动按钮 */
 .cb-btn-ink {
-  background-color: var(--cb-bauhaus-red) !important;
-  color: #ffffff !important;
-  border: none !important;
+  background-color: var(--cb-primary-btn-bg) !important;
+  color: var(--cb-primary-btn-fg) !important;
+  border: 1px solid var(--cb-primary-btn-border) !important;
   box-shadow: none !important;
   font-weight: 600;
   transition: background-color 110ms ease, color 110ms ease;
 }
 .cb-btn-ink:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 86%, var(--cb-ink)) !important;
-  color: #ffffff !important;
+  background-color: color-mix(in srgb, var(--cb-primary-btn-bg) 82%, var(--cb-bauhaus-red)) !important;
+  color: var(--cb-primary-btn-fg) !important;
 }
 .cb-btn-ink * {
-  color: #ffffff !important;
+  color: var(--cb-primary-btn-fg) !important;
 }
 
 .cb-btn-secondary {
@@ -546,7 +569,7 @@ pre {
   margin: 0 4px;
 }
 
-/* 右侧检查器标签页：白底 + 2px accent 底线，清晰区分激活态与非激活态 */
+/* 右侧检查器大类标签页：白底 + 2px 构成主义红底线与红字，清晰区分大类激活态 */
 .cb-inspector-tab {
   background-color: transparent !important;
   color: var(--cb-ink-muted) !important;
@@ -558,9 +581,12 @@ pre {
 }
 .cb-inspector-tab-active {
   background-color: var(--cb-surface) !important;
-  color: var(--cb-accent) !important;
-  border-bottom: 2px solid var(--cb-accent) !important;
+  color: var(--cb-bauhaus-red) !important;
+  border-bottom: 2px solid var(--cb-bauhaus-red) !important;
   font-weight: 600;
+}
+.cb-inspector-tab-active svg {
+  color: var(--cb-bauhaus-red) !important;
 }
 
 /* ============================================================================
@@ -634,7 +660,7 @@ pre {
 :root[data-theme-mode='dark'] #root aside {
   border-color: rgba(148, 163, 184, 0.24) !important;
 }
-#root input:not([type='range']):not([type='checkbox']):not([type='radio']),
+#root input:not([type='range']):not([type='checkbox']):not([type='radio']):not([type='color']),
 #root select,
 #root textarea {
   border-radius: 0px !important;
@@ -642,19 +668,19 @@ pre {
   border-bottom: 1px solid color-mix(in srgb, var(--cb-ink) 26%, transparent) !important;
   background-color: var(--cb-surface-alt);
 }
-#root input:focus,
+#root input:not([type='color']):focus,
 #root select:focus,
 #root textarea:focus {
   outline: none !important;
-  border-bottom: 2px solid var(--cb-accent) !important;
+  border-bottom: 2px solid var(--cb-bauhaus-red) !important;
 }
-/* 顶栏搜索框：整块底色已承载边界，去掉全局 input 下划线；聚焦以 2px accent 内框标示 */
+/* 顶栏搜索框：整块底色已承载边界，去掉全局 input 下划线；聚焦以 2px 红色内框标示 */
 #root .cb-header-bar input[type='text'] {
   border-bottom: 0 !important;
   background-color: transparent !important;
 }
 #root .cb-header-bar form:focus-within {
-  box-shadow: inset 0 0 0 2px var(--cb-accent) !important;
+  box-shadow: inset 0 0 0 2px var(--cb-bauhaus-red) !important;
 }
 #root .cb-header-bar input[type='text']:focus {
   box-shadow: none !important;
@@ -697,11 +723,14 @@ pre {
   color: var(--cb-ink-muted) !important;
 }
 
-/* 活动画布标签：干净底面 + 3px accent 顶线（克制点缀，不大片涂色） */
+/* 活动画布主标签：干净底面 + 3px 构成主义红顶线 + 红色标题字 */
 .cb-tab-active {
   background-color: var(--cb-surface) !important;
-  color: var(--cb-ink) !important;
-  border-top: 3px solid var(--cb-accent) !important;
+  color: var(--cb-bauhaus-red) !important;
+  border-top: 3px solid var(--cb-bauhaus-red) !important;
+}
+.cb-tab-active svg {
+  color: var(--cb-bauhaus-red) !important;
 }
 
 /* 构成主义画布悬浮操作坞（大色块、统一 1px 外廓、零投影） */
@@ -721,7 +750,21 @@ pre {
   color: var(--cb-ink) !important;
 }
 
-/* 鲜明与朴素共用同一套语义规则：选中态统一使用主题实心深色底 + 高对比白/浅字 */
+/* 大类选择激活态：实心构成主义红底 + 纯白字（顶栏模块/画布主模式/大类切换） */
+.cb-major-active,
+:root[data-theme-mode='light'] .cb-major-active,
+:root[data-theme-mode='dark'] .cb-major-active {
+  background-color: var(--cb-bauhaus-red) !important;
+  color: #ffffff !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+}
+:root[data-theme-mode='light'] .cb-major-active *,
+:root[data-theme-mode='dark'] .cb-major-active * {
+  color: #ffffff !important;
+}
+/* 细分选择激活态：实心深蓝底 + 纯白字 */
 .cb-block-active,
 :root[data-theme-mode='light'] .cb-block-active,
 :root[data-theme-mode='dark'] .cb-block-active {
@@ -738,13 +781,13 @@ pre {
 .cb-block-accent,
 :root[data-theme-mode='light'] .cb-block-accent,
 :root[data-theme-mode='dark'] .cb-block-accent {
-  background-color: var(--cb-bauhaus-red) !important;
-  color: #ffffff !important;
-  border: none !important;
+  background-color: var(--cb-primary-btn-bg) !important;
+  color: var(--cb-primary-btn-fg) !important;
+  border: 1px solid var(--cb-primary-btn-border) !important;
 }
 :root[data-theme-mode='light'] .cb-block-accent *,
 :root[data-theme-mode='dark'] .cb-block-accent * {
-  color: #ffffff !important;
+  color: var(--cb-primary-btn-fg) !important;
 }
 
 /* ============================================================================
@@ -973,7 +1016,7 @@ body input.cb-search-input:focus {
 #root input[placeholder*='search']:focus,
 #root input[placeholder*='Filter']:focus,
 body input.cb-search-input:focus {
-  box-shadow: inset 0 0 0 2px var(--cb-accent) !important;
+  box-shadow: inset 0 0 0 2px var(--cb-bauhaus-red) !important;
 }
 #root .cb-header-bar input.cb-search-input:focus {
   box-shadow: none !important;
@@ -1057,7 +1100,7 @@ input[type='range']::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   margin-top: -5px;
-  background: var(--cb-accent);
+  background: var(--cb-bauhaus-red);
   border: 0;
   border-radius: 0 !important;
 }
@@ -1068,18 +1111,18 @@ input[type='range']::-moz-range-track {
 input[type='range']::-moz-range-thumb {
   width: 14px;
   height: 14px;
-  background: var(--cb-accent);
+  background: var(--cb-bauhaus-red);
   border: 0;
   border-radius: 0;
 }
 input[type='checkbox'],
 input[type='radio'] {
-  accent-color: var(--cb-accent);
+  accent-color: var(--cb-bauhaus-red);
   border-radius: 0 !important;
 }
 
 :focus-visible {
-  outline: 2px solid var(--cb-accent) !important;
+  outline: 2px solid var(--cb-bauhaus-red) !important;
   outline-offset: 2px !important;
 }
 

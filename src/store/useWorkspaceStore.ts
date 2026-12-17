@@ -5450,6 +5450,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           surface: preset.surface,
           ink: preset.ink,
           border: preset.border,
+          posterAccent: preset.posterAccent,
           accent: preset.accent,
           viewer3dBg: preset.viewer3dBg,
         }
@@ -5486,6 +5487,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           surface: targetPreset.surface,
           ink: targetPreset.ink,
           border: targetPreset.border,
+          posterAccent: targetPreset.posterAccent,
           accent: targetPreset.accent,
           viewer3dBg: targetPreset.viewer3dBg,
         }
@@ -5508,7 +5510,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
   },
   updateCustomColor: (key, hex) => {
-    const nextCustom: CustomThemeColors = { ...get().customColors, [key]: hex };
+    const activeTheme = resolveTheme(get().themeId, get().customColors);
+    const baseColors: CustomThemeColors =
+      get().themeId === 'custom'
+        ? get().customColors
+        : {
+            canvasBg: activeTheme.canvasBg,
+            surface: activeTheme.surface,
+            ink: activeTheme.ink,
+            border: activeTheme.border,
+            posterAccent: activeTheme.posterAccent,
+            accent: activeTheme.accent,
+            viewer3dBg: activeTheme.viewer3dBg,
+          };
+    const nextCustom: CustomThemeColors = { ...baseColors, [key]: hex };
     const theme = resolveTheme('custom', nextCustom);
     applyThemeToDocument(theme, get().styleTone);
     savePersistedTheme({

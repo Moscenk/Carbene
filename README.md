@@ -37,7 +37,7 @@
 
 ![Carbene v0.7.0 统一反应执行管线、宏观实验引擎、论文出版排版与全平台分级架构](docs/assets/editions-architecture-v070.svg)
 
-![Carbene v0.7.1 瑞士包豪斯暖白工作台：包豪斯红主行动按钮、实心深蓝白字高对比度激活态、黑底白字平台徽标、纯白顶部「加入画布」与无下划线实时候选搜索框、纯白/纯黑/纯红 Logo、0px 方角、更纱黑体排版与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.7.1 瑞士包豪斯暖白工作台：纯黑主行动按钮与平台徽标、包豪斯红大类选择与结构线/图标、实心深蓝白字细分选择、纯白顶部「加入画布」与无下划线实时候选搜索框、纯白/纯黑/纯红 Logo、0px 方角、更纱黑体排版与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -59,8 +59,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 ![Carbene v0.7.1 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（以 Cr(24) 为例展示洪特规则轨道盒、半满异常构型、四量子数、电负性、第一电离能、第一电子亲和能与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
 
 - **瑞士包豪斯四阶语义配色与全站 UI 精修（6 套主题全量 WCAG 通过）**：
-  - 确立清晰一致的**四阶按钮与状态视觉规范**：**包豪斯红**用于全部主行动按钮（如 `+ 添加物质`、`导出实验单`、确认/运行主 CTA 与危险语义），**实心深蓝白字**用于全部选中/激活态（标签页、分类筛选、切换态、工具激活态，默认暖白 `#1446A0 / #FFFFFF`、暗夜 `#1D4ED8 / #FFFFFF` 等，同步适配全部 6 套主题，WCAG 对比度 `6.39:1 – 15.41:1`），**纯白底色**用于顶部「加入画布」与次级按钮，**黑底白字**专用于 `DESKTOP / WEB / MOBILE` 平台徽标（移除残留杂色黑色按钮）；
-  - 全站搜索框去除下划线，顶部「加入画布」搜索框新增实时候选下拉建议与快捷键支持；将**「鲜明 / 朴素」**风格切换统一收口至「外观与配色」弹窗内（不再在「视图」下拉框重复出现）。
+  - 确立清晰一致的**黑 / 红 / 蓝 / 白四阶视觉规范**：**纯黑底白字**用于全部主行动按钮（如 `+ 添加物质`、`导出实验单`、确认/运行主 CTA）与 `DESKTOP / WEB / MOBILE` 平台徽标；**包豪斯红**用于全部**大类选择**按钮/线/图标/字体（顶栏面板与菜单激活态、画布主标签顶线、检查器大类标签底线、画布选择/拖动模式、周期表 8 种热图大类切换、外观风格切换与焦点线，以及危险操作）；**实心深蓝白字**保留给**细分选择**（细分类筛选、缩放档位、视图开关、单个元素选中等，同步适配全部 6 套主题，WCAG 对比度 `6.39:1 – 15.41:1`）；**纯白底色**用于顶部「加入画布」与次级按钮；
+  - 修复「外观与配色」中**自定义配色**色块显示与实际应用不一致的问题（实时同步当前主题全部 7 项色值，新增「大类强调色」与「细分强调色」独立可调，并补全暗色自定义面板/边框映射）；
+  - 全站搜索框去除下划线，顶部「加入画布」搜索框新增实时候选下拉建议；将**「鲜明 / 朴素」**风格切换统一收口至「外观与配色」弹窗内，并去除桌面端「工具箱」与顶栏「引擎」的重复入口。
 - **GraphEdit-BE 预装检测与本地引擎弹窗修复**：
   - 修复桌面端预装 `data/models/GraphEdit-BE/graphedit_be.onnx` 时仍误显示失效下载按钮的问题：检测到本地预装 ONNX 后直接显示就绪路径并隐藏导入区；未预装时仅提供本地 `.onnx` 导入，移除失效的 GitHub Release 下载逻辑。
 - **两大核心反应热力学与多组分竞争内核修复**：
@@ -224,8 +225,9 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
   - Click any element to expand a 3-column university-chemistry detail panel covering full/condensed electron configuration, K–Q shells, **Hund's-rule orbital boxes with unpaired electron count & paramagnetism/diamagnetism**, last-electron quantum numbers $(n, l, m_l, m_s)$, 20 Aufbau exception notes (`Cr`, `Cu`, `Au`, etc.), Pauling electronegativity, 1st ionization energy, 1st electron affinity, covalent/vdW radii, melting/boiling points, density, crystal structure, oxidation states, and chemistry notes;
   - Includes **8 periodic-trend color modes** (`Category`, `s/p/d/f Block`, `Electronegativity`, `1st IE`, `1st Electron Affinity`, `Atomic Radius`, `Melting Point`, `Boiling Point`).
 - **4-Tier Bauhaus Color Semantics & Workbench UI Polish (WCAG-Audited Across All 6 Themes)**:
-  - Establishes a clear **4-tier button & state convention**: **Bauhaus Red** for all primary action CTAs (`+ Add Substance`, `Export ELN`, confirm/run actions, danger semantics), **solid dark-blue with white text** for all active/selected states (`#1446A0 / #FFFFFF` in Warm White, `#1D4ED8 / #FFFFFF` in Dark, passing `6.39:1` – `15.41:1` WCAG contrast across all 6 palettes), **pure white** for topbar "Add to Canvas" and secondary controls, and **black-on-white** reserved strictly for `DESKTOP / WEB / MOBILE` platform badges;
-  - Removes underlines from all search inputs, adds a live autocomplete dropdown to the topbar "Add to Canvas" bar, and keeps the **Vivid / Plain** (`鲜明 / 朴素`) style switcher exclusively inside the **Appearance & Palette** modal.
+  - Establishes a clear **Black / Red / Blue / White 4-tier convention**: **pure black with white text** for all primary action CTAs (`+ Add Substance`, `Export ELN`, confirm/run actions) and `DESKTOP / WEB / MOBILE` platform badges; **Bauhaus Red** for all **major category selections**, indicator lines, icons, and labels (top-level panel/menu states, active canvas tab top rule, inspector major tab bottom rule, canvas select/pan mode, 8 periodic-table trend modes, style tone switcher, focus rings, and danger semantics); **solid dark-blue with white text** reserved for **fine-grained sub-selections** (sub-category filters, scale presets, view toggles, individual element cells, passing `6.39:1` – `15.41:1` WCAG contrast across all 6 palettes); and **pure white** for topbar "Add to Canvas" and secondary controls;
+  - Fixes **Custom Palette** color-sync discrepancies in **Appearance & Palette** (always reflecting the live resolved theme across all 7 fields including separate Major Accent & Sub Accent controls, with full dark-mode surface/border mapping);
+  - Removes underlines from all search inputs, adds a live autocomplete dropdown to the topbar "Add to Canvas" bar, keeps the **Vivid / Plain** (`鲜明 / 朴素`) style switcher exclusively inside **Appearance & Palette**, and removes the duplicate engine entry between the desktop **Toolbox** dropdown and the topbar **Engines** button.
 - **GraphEdit-BE Preinstalled ONNX Detection & Local Import**:
   - Automatically detects preinstalled `data/models/GraphEdit-BE/graphedit_be.onnx` on desktop and hides the import form when ready; removes the broken GitHub Release download button in favor of direct local `.onnx` file import.
 - **Two Major Reaction Thermodynamics & Multi-Component Kernel Fixes**:

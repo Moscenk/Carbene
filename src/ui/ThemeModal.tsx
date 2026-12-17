@@ -6,6 +6,7 @@ import {
   TEXT_SCALE_PRESETS,
   THEME_PRESETS,
   UI_SCALE_PRESETS,
+  resolveTheme,
   type CustomThemeColors,
 } from '../theme/themes';
 
@@ -14,7 +15,8 @@ const CUSTOM_FIELDS: Array<{ key: keyof CustomThemeColors; label: string }> = [
   { key: 'surface', label: '面板底色' },
   { key: 'ink', label: '主文字' },
   { key: 'border', label: '分割线' },
-  { key: 'accent', label: '强调色' },
+  { key: 'posterAccent', label: '大类强调色' },
+  { key: 'accent', label: '细分强调色' },
   { key: 'viewer3dBg', label: '3D 背景' },
 ];
 
@@ -34,6 +36,7 @@ export const ThemeModal: React.FC = () => {
   const resetScale = useWorkspaceStore((s) => s.resetScale);
 
   if (!open) return null;
+  const activeTheme = resolveTheme(themeId, customColors);
 
   return (
     <div
@@ -51,7 +54,7 @@ export const ThemeModal: React.FC = () => {
       >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Palette className="w-4 h-4 text-sky-400" />
+            <Palette className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">
               外观与配色
             </span>
@@ -74,7 +77,7 @@ export const ThemeModal: React.FC = () => {
                 type="button"
                 onClick={() => setStyleTone('vivid')}
                 className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  styleTone === 'vivid' ? 'cb-block-active' : 'cb-btn-secondary'
+                  styleTone === 'vivid' ? 'cb-major-active' : 'cb-btn-secondary'
                 }`}
               >
                 鲜明
@@ -83,7 +86,7 @@ export const ThemeModal: React.FC = () => {
                 type="button"
                 onClick={() => setStyleTone('plain')}
                 className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  styleTone === 'plain' ? 'cb-block-active' : 'cb-btn-secondary'
+                  styleTone === 'plain' ? 'cb-major-active' : 'cb-btn-secondary'
                 }`}
               >
                 朴素
@@ -158,7 +161,7 @@ export const ThemeModal: React.FC = () => {
                         {active && (
                           <Check
                             className="w-3.5 h-3.5 shrink-0"
-                            style={{ color: 'var(--cb-accent)' }}
+                            style={{ color: 'var(--cb-bauhaus-red)' }}
                           />
                         )}
                       </div>
@@ -173,7 +176,7 @@ export const ThemeModal: React.FC = () => {
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2.5">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Maximize className="w-3.5 h-3.5" style={{ color: 'var(--cb-accent)' }} />
+                <Maximize className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
                 界面缩放
               </div>
               <button
@@ -191,12 +194,12 @@ export const ThemeModal: React.FC = () => {
             <div className="bg-slate-950/60 px-3 py-2.5 mb-2">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-100">
-                  <Maximize className="w-3 h-3" style={{ color: 'var(--cb-accent)' }} />
+                  <Maximize className="w-3 h-3" style={{ color: 'var(--cb-bauhaus-red)' }} />
                   整体缩放
                 </div>
                 <span
                   className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  style={{ color: 'var(--cb-accent)' }}
+                  style={{ color: 'var(--cb-bauhaus-red)' }}
                 >
                   {Math.round(uiScale * 100)}%
                 </span>
@@ -226,7 +229,7 @@ export const ThemeModal: React.FC = () => {
                 value={Math.round(uiScale * 100)}
                 onChange={(e) => setUiScale(Number(e.target.value) / 100)}
                 className="w-full cursor-pointer"
-                style={{ accentColor: 'var(--cb-accent)' }}
+                style={{ accentColor: 'var(--cb-bauhaus-red)' }}
                 aria-label="整体缩放"
               />
             </div>
@@ -235,12 +238,12 @@ export const ThemeModal: React.FC = () => {
             <div className="bg-slate-950/60 px-3 py-2.5">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-100">
-                  <Type className="w-3 h-3" style={{ color: 'var(--cb-accent)' }} />
+                  <Type className="w-3 h-3" style={{ color: 'var(--cb-bauhaus-red)' }} />
                   文字大小
                 </div>
                 <span
                   className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  style={{ color: 'var(--cb-accent)' }}
+                  style={{ color: 'var(--cb-bauhaus-red)' }}
                 >
                   {Math.round(textScale * 100)}%
                 </span>
@@ -270,7 +273,7 @@ export const ThemeModal: React.FC = () => {
                 value={Math.round(textScale * 100)}
                 onChange={(e) => setTextScale(Number(e.target.value) / 100)}
                 className="w-full cursor-pointer"
-                style={{ accentColor: 'var(--cb-accent)' }}
+                style={{ accentColor: 'var(--cb-bauhaus-red)' }}
                 aria-label="文字大小"
               />
             </div>
@@ -299,7 +302,7 @@ export const ThemeModal: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {CUSTOM_FIELDS.map((field) => {
-                const value = customColors[field.key];
+                const value = activeTheme[field.key];
                 return (
                   <label
                     key={field.key}
@@ -314,7 +317,7 @@ export const ThemeModal: React.FC = () => {
                         type="color"
                         value={value}
                         onChange={(e) => updateCustomColor(field.key, e.target.value)}
-                        className="w-7 h-7 cursor-pointer border-0 bg-transparent p-0"
+                        className="w-7 h-7 cursor-pointer cb-keep-border border border-[var(--cb-border)] bg-transparent p-0"
                       />
                     </div>
                   </label>

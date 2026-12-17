@@ -1252,7 +1252,7 @@ export const CopilotDrawer: React.FC = () => {
     >
       <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0">
         <span className="font-semibold text-slate-100 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+          <Sparkles className="w-3.5 h-3.5 text-[var(--cb-bauhaus-red)]" />
           查库 & AI 副驾驶
         </span>
         <div className="flex items-center gap-1">
