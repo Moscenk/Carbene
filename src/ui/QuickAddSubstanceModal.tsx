@@ -4,6 +4,7 @@ import type { KbSqliteStats } from '../kernel/kernelBridge';
 import {
   ensureExtendedSubstancesLoaded,
   getSqliteKbStats,
+  lookupPubChem,
   searchLocalSubstances,
   searchSqliteSubstances,
   subscribeSubstancesLoaded,
@@ -13,21 +14,37 @@ import {
 } from '../kernel/substanceEncyclopedia';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
+import { lookupStructureByName } from '../services/lookupService';
+import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 import { useImeSearchQuery } from './useImeSearchQuery';
 
 interface QuickAddSubstanceModalProps {
   onClose: () => void;
 }
 
+const ROWS_PER_PAGE = 20;
+
+function computeResponsiveCols(width: number): number {
+  if (width >= 1180) return 5; // 桌面默认 5×20
+  if (width >= 900) return 4;  // 缩放/中屏缩为 4×20
+  if (width >= 640) return 3;  // 平板/横屏 3×20
+  return 2;                    // 手机竖屏默认 2×20
+}
+
 export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ onClose }) => {
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
-  const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
 
   const [category, setCategory] = useState<SubstanceCategory | 'all'>('all');
   const { query, inputProps: searchInputProps } = useImeSearchQuery('');
-  const [pageSize, setPageSize] = useState(60);
-  const [busy, setBusy] = useState(false);
+  const [gridCols, setGridCols] = useState<number>(() =>
+    typeof window !== 'undefined' ? computeResponsiveCols(window.innerWidth) : 5
+  );
+  const [pagesLoaded, setPagesLoaded] = useState(1);
+  const [onlineLoading, setOnlineLoading] = useState(false);
+  const [onlineCandidates, setOnlineCandidates] = useState<SubstanceEntryWithSource[]>([]);
+  const [onlineTriedQuery, setOnlineTriedQuery] = useState('');
+  const [onlineNotice, setOnlineNotice] = useState('');
   const [addedCount, setAddedCount] = useState(0);
   const [lastAddedLabel, setLastAddedLabel] = useState('');
   const [subRev, setSubRev] = useState(0);
@@ -35,6 +52,14 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const [sqliteList, setSqliteList] = useState<SubstanceEntryWithSource[]>([]);
   const [sqliteLoading, setSqliteLoading] = useState(false);
   const [expandedTier1Query, setExpandedTier1Query] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setGridCols(computeResponsiveCols(window.innerWidth));
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     void ensureExtendedSubstancesLoaded().then(() => setSubRev((v) => v + 1));
@@ -64,9 +89,10 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   );
   const hasStrongTier0Hit = !qTrim || hasExactTier0 || localList.length >= 10;
   const hasTier1Db = Boolean(sqliteStats?.exists && sqliteStats.tier1Count > 0);
+  const isManualExpanded = Boolean(qTrim && expandedTier1Query === qTrim);
   const shouldQueryTier1 =
     Boolean(sqliteStats?.exists && sqliteStats.totalCount > 0 && qTrim) &&
-    (!hasStrongTier0Hit || expandedTier1Query === qTrim);
+    (!hasStrongTier0Hit || isManualExpanded);
 
   useEffect(() => {
     if (!shouldQueryTier1) {
@@ -77,8 +103,9 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     let cancelled = false;
     setSqliteLoading(true);
     const tierMode = hasTier1Db ? 'tier1_only' : 'tier0_first';
+    const fetchLimit = Math.max(100, gridCols * ROWS_PER_PAGE);
     const timer = setTimeout(() => {
-      void searchSqliteSubstances(qTrim, category, 60, tierMode).then((rows) => {
+      void searchSqliteSubstances(qTrim, category, fetchLimit, tierMode).then((rows) => {
         if (cancelled) return;
         setSqliteList(rows);
         setSqliteLoading(false);
@@ -88,28 +115,42 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [shouldQueryTier1, qTrim, category, hasTier1Db]);
+  }, [shouldQueryTier1, qTrim, category, hasTier1Db, gridCols]);
 
   useEffect(() => {
-    setPageSize(60);
+    setPagesLoaded(1);
+    setOnlineCandidates([]);
+    setOnlineTriedQuery('');
+    setOnlineNotice('');
   }, [query, category]);
 
-  const mergedOfflineList: SubstanceEntryWithSource[] = useMemo(() => {
-    if (sqliteList.length === 0) return localList;
+  const extraTier1Items: SubstanceEntryWithSource[] = useMemo(() => {
+    if (sqliteList.length === 0) return [];
     const seenIds = new Set(localList.map((x) => x.id));
     const seenCas = new Set(
       localList.map((x) => x.cas.trim().toLowerCase()).filter((c) => c.length > 0)
     );
-    const merged = [...localList];
+    const out: SubstanceEntryWithSource[] = [];
     for (const row of sqliteList) {
       const casKey = row.cas.trim().toLowerCase();
       if (seenIds.has(row.id) || (casKey && seenCas.has(casKey))) continue;
       seenIds.add(row.id);
       if (casKey) seenCas.add(casKey);
-      merged.push(row);
+      out.push(row);
     }
-    return merged;
+    return out;
   }, [localList, sqliteList]);
+
+  const mergedOfflineList: SubstanceEntryWithSource[] = useMemo(() => {
+    if (extraTier1Items.length === 0) return localList;
+    // 用户手动点击「展开检索离线全库」时，将扩展全库候选前置，避免被前 100 条核心精选遮挡
+    if (isManualExpanded && localList.length > 0) {
+      return [...extraTier1Items, ...localList];
+    }
+    return [...localList, ...extraTier1Items];
+  }, [localList, extraTier1Items, isManualExpanded]);
+
+  const pageSize = gridCols * ROWS_PER_PAGE * pagesLoaded;
 
   const visibleKbItems = useMemo(
     () => mergedOfflineList.slice(0, pageSize),
@@ -126,25 +167,183 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     await insertTemplateSmiles(
       entry.nameZh,
       entry.smiles,
-      `CAS ${entry.cas || '—'} | ${entry.formula} | MW ${entry.mw}\n用途：${entry.typicalUses}\n安全：${entry.safetyTips}`
+      `CAS ${entry.cas || '—'} | ${entry.formula || '—'} | MW ${entry.mw > 0 ? entry.mw.toFixed(2) : '—'}\n用途：${entry.typicalUses}\n安全：${entry.safetyTips}`
     );
     setAddedCount((c) => c + 1);
     setLastAddedLabel(entry.nameZh);
   };
 
-  const handleDirectResolve = async (e?: React.FormEvent) => {
+  /**
+   * 进一步联网/结构解析检索：绝不静默加入画布，而是先展示候选卡片供用户核对后点击加入。
+   */
+  const handleOnlineSearchCandidates = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!qTrim) return;
-    setBusy(true);
-    try {
-      await importByNameOrSmiles(qTrim);
-      const st = useWorkspaceStore.getState();
-      const latestNode = st.doc.nodes.find((n) => n.id === st.activeNodeId);
-      setAddedCount((c) => c + 1);
-      setLastAddedLabel(latestNode?.title || qTrim);
-    } finally {
-      setBusy(false);
+    if (hasTier1Db && expandedTier1Query !== qTrim) {
+      setExpandedTier1Query(qTrim);
     }
+    setOnlineLoading(true);
+    setOnlineNotice('');
+    try {
+      const found: SubstanceEntryWithSource[] = [];
+      const seenSmiles = new Set<string>();
+      const pushCand = (cand: SubstanceEntryWithSource) => {
+        const key = (cand.smiles || '').trim();
+        if (!key || seenSmiles.has(key)) return;
+        seenSmiles.add(key);
+        found.push(cand);
+      };
+
+      const pcHit = await lookupPubChem(qTrim);
+      if (pcHit && pcHit.smiles) {
+        pushCand(pcHit);
+      }
+
+      try {
+        const res = await lookupStructureByName(qTrim);
+        if (res?.smiles) {
+          const srcLabel =
+            res.source === 'opsin'
+              ? 'OPSIN'
+              : res.source === 'pubchem'
+                ? 'PubChem'
+                : res.source === 'sqlite-kb'
+                  ? '离线全库'
+                  : '本地词库';
+          pushCand({
+            id: `resolve-${res.source}-${encodeURIComponent(res.smiles)}`,
+            nameZh: res.name || qTrim,
+            nameEn: res.name || qTrim,
+            aliases: [],
+            cas: '',
+            category: '有机基础原料与中间体',
+            formula: '',
+            mw: 0,
+            smiles: res.smiles,
+            mpC: '—',
+            bpC: '—',
+            density: '—',
+            solubility: '—',
+            ghsHazards: [],
+            safetyTips: `${srcLabel} 解析候选，请核对结构后再加入画布。`,
+            typicalUses: `${srcLabel} 名称/结构解析结果`,
+            source: 'pubchem',
+            dataSource: srcLabel,
+          });
+        }
+      } catch {
+        // 允许下方尝试直接按 SMILES 验证
+      }
+
+      if (found.length === 0 && !/[\u4e00-\u9fff]/.test(qTrim)) {
+        try {
+          const mol2d = await smilesTo2DMolfileWorker(qTrim);
+          if (mol2d && mol2d.trim().length > 20) {
+            pushCand({
+              id: `smiles-direct-${encodeURIComponent(qTrim)}`,
+              nameZh: qTrim,
+              nameEn: 'SMILES Direct Parse',
+              aliases: [],
+              cas: '',
+              category: '有机基础原料与中间体',
+              formula: '',
+              mw: 0,
+              smiles: qTrim,
+              mpC: '—',
+              bpC: '—',
+              density: '—',
+              solubility: '—',
+              ghsHazards: [],
+              safetyTips: '直接按 SMILES 字符串解析，请核对价态与电荷。',
+              typicalUses: '用户输入 SMILES 结构解析候选',
+              source: 'pubchem',
+              dataSource: 'SMILES',
+            });
+          }
+        } catch {
+          // 非合法 SMILES
+        }
+      }
+
+      setOnlineCandidates(found);
+      setOnlineTriedQuery(qTrim);
+      if (found.length === 0) {
+        setOnlineNotice(`PubChem / OPSIN / SMILES 均未解析到「${qTrim}」，请尝试英文名、CAS 号或标准 SMILES。`);
+      }
+    } finally {
+      setOnlineLoading(false);
+    }
+  };
+
+  const renderSubstanceCard = (entry: SubstanceEntryWithSource, badgeOverride?: string) => {
+    const isOnline = entry.source === 'pubchem';
+    const isTier1 = entry.source === 'sqlite' && (entry.tier ?? 1) > 0;
+    const badgeText = badgeOverride || (isOnline ? (entry.dataSource || 'PubChem') : isTier1 ? '扩展' : '精选');
+    return (
+      <div
+        key={entry.id}
+        className="p-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-sky-500/50 transition-colors flex flex-col justify-between gap-1.5 min-w-0"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center justify-between gap-1">
+            <span className="font-semibold text-slate-100 truncate flex items-center gap-1 min-w-0">
+              <span
+                title={isOnline ? '在线/解析候选' : isTier1 ? '离线全库扩展词条' : '核心精选词条'}
+                className={`px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0 ${
+                  isOnline || isTier1 ? 'cb-pill-accent' : 'cb-pill-success'
+                }`}
+              >
+                {badgeText}
+              </span>
+              <span className="truncate" title={entry.nameZh}>
+                {entry.nameZh}
+              </span>
+            </span>
+            <span className="cb-pill-accent font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1 py-0.5 rounded shrink-0 max-w-[42%] truncate">
+              {entry.formula || '—'}
+            </span>
+          </div>
+          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 truncate mt-0.5" title={entry.nameEn}>
+            {entry.nameEn}
+          </div>
+          <div className="flex flex-wrap items-center gap-1 mt-0.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+            <span className="truncate">{entry.cas ? `CAS ${entry.cas}` : 'CAS —'}</span>
+            <span>· MW {entry.mw > 0 ? entry.mw.toFixed(1) : '—'}</span>
+          </div>
+          {isOnline && entry.smiles && (
+            <div className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-emerald-300 truncate mt-0.5" title={entry.smiles}>
+              {entry.smiles}
+            </div>
+          )}
+          {entry.ghsHazards.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-1">
+              {entry.ghsHazards.slice(0, 2).map((h) => (
+                <span
+                  key={h}
+                  className="cb-pill-danger px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] truncate max-w-full"
+                >
+                  {h}
+                </span>
+              ))}
+            </div>
+          )}
+          <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-1 line-clamp-1" title={entry.typicalUses}>
+            {entry.typicalUses}
+          </p>
+        </div>
+        <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-800/70">
+          <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 truncate">{entry.category}</span>
+          <button
+            type="button"
+            onClick={() => void handleInsertSubstance(entry)}
+            className="cb-pill-accent inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium shrink-0"
+          >
+            <Plus className="w-3 h-3" />
+            加入
+          </button>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -154,16 +353,16 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
       role="dialog"
       aria-modal="true"
       onWheel={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
     >
-      <div className="w-full max-w-4xl h-[84vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
+      <div className="w-full max-w-6xl h-[86vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden text-xs">
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <FlaskConical className="w-4 h-4 text-sky-400 shrink-0" />
             <span className="font-semibold text-sm text-slate-100 truncate">
               添加物质到画布
             </span>
-            <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
+            <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0 hidden sm:inline">
               {hasTier1Db
                 ? `核心精选 ${totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats!.tier1Count.toLocaleString()} · PubChem`
                 : `核心精选 ${totalLocalCount.toLocaleString()} · PubChem`}
@@ -191,26 +390,26 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
           </div>
         </div>
 
-        {/* 统一搜索与解析导入栏 */}
+        {/* 统一搜索与联网候选检索栏 */}
         <div className="px-4 py-2.5 border-b border-slate-800 bg-slate-950/50 space-y-2">
-          <form onSubmit={(e) => void handleDirectResolve(e)} className="flex gap-2">
+          <form onSubmit={(e) => void handleOnlineSearchCandidates(e)} className="flex gap-2">
             <div className="relative flex-1">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 {...searchInputProps}
-                placeholder="搜索中文/英文名、CAS、SMILES，或 pep:/dna: 序列"
+                placeholder="搜索中文/英文名、CAS、SMILES，回车可联网检索候选"
                 className="w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                 autoFocus
               />
             </div>
             <button
               type="submit"
-              disabled={busy || !qTrim}
+              disabled={onlineLoading || !qTrim}
               className="cb-btn-primary inline-flex items-center gap-1 px-3 py-1.5 rounded-md font-semibold disabled:opacity-50 shrink-0"
-              title="按 SMILES、IUPAC 名称、多肽/核酸序列或 PubChem 直接解析导入到画布"
+              title="联网检索 PubChem / OPSIN 或按 SMILES 解析，先在候选栏展示再手动加入画布"
             >
-              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
-              {busy ? '解析中…' : '解析导入'}
+              {onlineLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+              {onlineLoading ? '检索中…' : '联网检索候选'}
             </button>
           </form>
 
@@ -244,13 +443,14 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4">
           <div className="space-y-3">
+            {/* 1. 离线 IUPAC 逆向解析候选 */}
             {offlineIupacHit && (
               <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-emerald-200 truncate">
-                    离线 IUPAC 逆向解析：{offlineIupacHit.name}
+                    离线 IUPAC 逆向解析候选：{offlineIupacHit.name}
                   </div>
                   <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-emerald-300 truncate">
                     SMILES: {offlineIupacHit.smiles}
@@ -270,124 +470,137 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                   }}
                   className="shrink-0 px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-emerald-200 text-xs font-medium"
                 >
-                  直接上画布
+                  加入画布
                 </button>
               </div>
             )}
-            {sqliteLoading && visibleKbItems.length === 0 && (
-                <div className="py-6 flex items-center justify-center gap-2 text-slate-300">
-                  <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
-                  <span>正在检索本地扩展物质库…</span>
-                </div>
-              )}
 
-              {!sqliteLoading && visibleKbItems.length === 0 && (
-                <div className="py-8 text-center space-y-2.5 text-slate-400">
-                  <div>离线物质库未检索到「{qTrim}」。</div>
-                  {qTrim && (
+            {/* 2. 联网 / 结构解析候选栏（绝不静默直接加入画布） */}
+            {(onlineLoading || onlineCandidates.length > 0 || onlineNotice) && (
+              <div className="rounded-lg border border-sky-500/35 bg-sky-500/10 p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                  <span className="font-semibold text-sky-200 inline-flex items-center gap-1.5">
+                    {onlineLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-300" />
+                    ) : (
+                      <Globe className="w-3.5 h-3.5 text-sky-300" />
+                    )}
+                    {onlineLoading
+                      ? `正在联网检索 PubChem / OPSIN 解析「${qTrim}」…`
+                      : `在线 / 结构解析候选（${onlineCandidates.length} 条 · 请核对后手动加入画布）`}
+                  </span>
+                </div>
+                {!onlineLoading && onlineCandidates.length > 0 && (
+                  <div
+                    className="grid gap-2"
+                    style={{ gridTemplateColumns: `repeat(${Math.min(gridCols, Math.max(2, onlineCandidates.length))}, minmax(0, 1fr))` }}
+                  >
+                    {onlineCandidates.map((cand) => renderSubstanceCard(cand))}
+                  </div>
+                )}
+                {!onlineLoading && onlineNotice && (
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                    {onlineNotice}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 3. 54 万离线全库展开检索状态栏（始终可见，不再被 1 万条精选列表遮挡） */}
+            {qTrim && hasTier1Db && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                <span className="inline-flex items-center gap-1.5">
+                  {sqliteLoading ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+                      <span>正在检索离线全库（+{(sqliteStats?.tier1Count ?? 0).toLocaleString()} 条）…</span>
+                    </>
+                  ) : isManualExpanded || !hasStrongTier0Hit ? (
+                    <>
+                      <Database className="w-3.5 h-3.5 text-sky-400" />
+                      <span>
+                        已检索离线全库：核心精选 {localList.length} 条
+                        {extraTier1Items.length > 0
+                          ? ` + 扩展全库新增 ${extraTier1Items.length} 条（已置顶显示）`
+                          : ' · 扩展全库无更多匹配'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Database className="w-3.5 h-3.5 text-slate-400" />
+                      <span>
+                        当前优先展示核心精选库（{localList.length} 条），布局 {gridCols}×{ROWS_PER_PAGE}
+                      </span>
+                    </>
+                  )}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {hasStrongTier0Hit && !isManualExpanded && (
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={() => void handleDirectResolve()}
-                      className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold disabled:opacity-50"
+                      onClick={() => setExpandedTier1Query(qTrim)}
+                      className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
                     >
-                      <Globe className="w-3.5 h-3.5" />
-                      联网查 PubChem / 直接按 SMILES 解析导入「{qTrim}」
+                      <Database className="w-3 h-3" />
+                      展开查 54 万离线全库
+                    </button>
+                  )}
+                  {onlineTriedQuery !== qTrim && (
+                    <button
+                      type="button"
+                      disabled={onlineLoading}
+                      onClick={() => void handleOnlineSearchCandidates()}
+                      className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-50"
+                    >
+                      <Globe className="w-3 h-3" />
+                      联网查 PubChem 候选
                     </button>
                   )}
                 </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                {visibleKbItems.map((entry) => {
-                  const isTier1 = entry.source === 'sqlite' && (entry.tier ?? 1) > 0;
-                  return (
-                    <div
-                      key={entry.id}
-                      className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-sky-500/50 transition-colors flex flex-col justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="font-semibold text-slate-100 truncate flex items-center gap-1">
-                            <span
-                              title={isTier1 ? '离线全库扩展词条' : '核心精选词条'}
-                              className={`px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0 ${
-                                isTier1 ? 'cb-pill-accent' : 'cb-pill-success'
-                              }`}
-                            >
-                              {isTier1 ? '扩展' : '精选'}
-                            </span>
-                            <span className="truncate" title={entry.nameZh}>
-                              {entry.nameZh}
-                            </span>
-                          </span>
-                          <span className="cb-pill-accent font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded shrink-0">
-                            {entry.formula || '—'}
-                          </span>
-                        </div>
-                        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 truncate mt-0.5" title={entry.nameEn}>
-                          {entry.nameEn}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                          <span>{entry.cas ? `CAS ${entry.cas}` : 'CAS —'}</span>
-                          <span>· MW {entry.mw > 0 ? entry.mw.toFixed(2) : '—'}</span>
-                        </div>
-                        {entry.ghsHazards.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {entry.ghsHazards.slice(0, 2).map((h) => (
-                              <span
-                                key={h}
-                                className="cb-pill-danger px-1.5 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))]"
-                              >
-                                {h}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        <p className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-1 line-clamp-1" title={entry.typicalUses}>
-                          {entry.typicalUses}
-                        </p>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
-                        <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 truncate">{entry.category}</span>
-                        <button
-                          type="button"
-                          onClick={() => void handleInsertSubstance(entry)}
-                          className="cb-pill-accent inline-flex items-center gap-1 px-2 py-0.5 rounded font-medium shrink-0"
-                        >
-                          <Plus className="w-3 h-3" />
-                          加入画布
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
+            )}
 
-              {mergedOfflineList.length > visibleKbItems.length && (
-                <div className="flex justify-center pt-1">
+            {/* 4. 离线库空态引导（点击同样展示候选栏，绝不静默加入） */}
+            {sqliteLoading && visibleKbItems.length === 0 && (
+              <div className="py-6 flex items-center justify-center gap-2 text-slate-300">
+                <Loader2 className="w-4 h-4 animate-spin text-sky-400" />
+                <span>正在检索本地扩展物质库…</span>
+              </div>
+            )}
+
+            {!sqliteLoading && visibleKbItems.length === 0 && (
+              <div className="py-8 text-center space-y-2.5 text-slate-400">
+                <div>离线物质库未检索到「{qTrim}」。</div>
+                {qTrim && (
                   <button
                     type="button"
-                    onClick={() => setPageSize((n) => n + 60)}
-                    className="cb-btn-secondary px-3 py-1.5 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    disabled={onlineLoading}
+                    onClick={() => void handleOnlineSearchCandidates()}
+                    className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold disabled:opacity-50"
                   >
-                    加载更多（已显示 {visibleKbItems.length} / {mergedOfflineList.length.toLocaleString()} 条）
+                    {onlineLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Globe className="w-3.5 h-3.5" />}
+                    联网查 PubChem / 解析候选「{qTrim}」
                   </button>
-                </div>
-              )}
+                )}
+              </div>
+            )}
 
-            {hasStrongTier0Hit && qTrim && hasTier1Db && expandedTier1Query !== qTrim && (
+            {/* 5. 主物质网格（响应式列数 × 固定 20 行） */}
+            <div
+              className="grid gap-2"
+              style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}
+            >
+              {visibleKbItems.map((entry) => renderSubstanceCard(entry))}
+            </div>
+
+            {mergedOfflineList.length > visibleKbItems.length && (
               <div className="flex justify-center pt-1">
                 <button
                   type="button"
-                  onClick={() => setExpandedTier1Query(qTrim)}
-                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  onClick={() => setPagesLoaded((p) => p + 1)}
+                  className="cb-btn-secondary px-3 py-1.5 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))]"
                 >
-                  <Database className="w-3.5 h-3.5" />
-                  <span>
-                    已优先命中核心精选库（{localList.length} 条）· 点击展开检索离线全库（+
-                    {(sqliteStats?.tier1Count ?? 0).toLocaleString()} 条）
-                  </span>
+                  加载更多（已显示 {visibleKbItems.length} / {mergedOfflineList.length.toLocaleString()} 条 · 每次 +{gridCols * ROWS_PER_PAGE} 条）
                 </button>
               </div>
             )}
@@ -403,7 +616,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               </span>
             ) : (
               <span className="truncate">
-                沙盒推荐组合：氯仿 + HO⁻、:CCl₂ + 顺-2-丁烯、:CH₂ + 顺-2-丁烯、BF₃ + :NH₃、[Co(NH₃)₅Cl]²⁺ + H₂O、Na + H₂O
+                布局 {gridCols}列×{ROWS_PER_PAGE}行（每页 {gridCols * ROWS_PER_PAGE} 条）· 沙盒推荐：氯仿 + HO⁻、BF₃ + :NH₃、Na + H₂O
               </span>
             )}
           </span>

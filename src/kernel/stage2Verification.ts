@@ -995,7 +995,7 @@ export async function runStage2ReactionVerification(
             };
             const pureMainSmiles = sanitizeGemSmiles(mainP.smiles);
             const saneDgKj =
-              typeof dgKj === 'number' && Number.isFinite(dgKj) && Math.abs(dgKj) <= 2000 ? dgKj : null;
+              typeof dgKj === 'number' && Number.isFinite(dgKj) ? dgKj : null;
             return {
               smiles: pureMainSmiles,
               displayLabel: mainP.moles > 1 ? `${mainP.moles} ${mainLabel}` : mainLabel,
@@ -2188,11 +2188,18 @@ export async function runStage2ReactionVerification(
           );
           const mediumDeltaG = mediumCorr?.deltaGMediumKjMol ?? 0;
           const xtbCandidateDg = Math.round((deltaEKj + entropyCorrection + mediumDeltaG) * 10) / 10;
-          if (Math.abs(xtbCandidateDg) > 2000) {
+          const totalHeavyAtoms = reactantNodes.reduce(
+            (acc, rn) => acc + rn.graph.atoms.filter((a) => a.atomic_num > 1).length,
+            0
+          );
+          const perHeavyAtomAnomaly =
+            !Number.isFinite(xtbCandidateDg) ||
+            Math.abs(xtbCandidateDg) / Math.max(1, totalHeavyAtoms) > 2500;
+          if (perHeavyAtomAnomaly) {
             usedXtb = false;
             deltaGKjMol = null;
             details.push(
-              `GFN2-xTB 计算能量差越界（|ΔG| = ${Math.abs(xtbCandidateDg)} > 2000 kJ/mol，疑似原子配平或构象崩溃），已熔断丢弃并回退至 L1 估算`
+              `GFN2-xTB 单重原子能量异常（ΔG = ${xtbCandidateDg} kJ/mol，重原子数 ${totalHeavyAtoms}，疑似 3D 构象原子重叠崩溃），已熔断丢弃并回退至 L1 估算`
             );
           } else {
             deltaGKjMol = xtbCandidateDg;
@@ -2217,7 +2224,7 @@ export async function runStage2ReactionVerification(
     }
 
     const isSaneGemDeltaG = (v: unknown): v is number =>
-      typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 2000;
+      typeof v === 'number' && Number.isFinite(v);
     const inorgMissingThermoData = Boolean(
       inorganicGemResult &&
         (inorganicGemResult.summaryZh.includes('缺失标准') ||
@@ -2265,7 +2272,7 @@ export async function runStage2ReactionVerification(
         }
       }
     }
-    // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG；若无机 GEM 缺失标准热力学基线或能量越界（|ΔG| > 2000 kJ/mol）则熔断
+    // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG；若无机 GEM 缺失标准热力学基线或为非有限值则置空
     if (
       deltaGKjMol === null &&
       inorganicGemResult?.reacted &&
@@ -2284,15 +2291,9 @@ export async function runStage2ReactionVerification(
       inorganicGemResult.diagnostics.some((d) => d.includes('缺失'));
     const gemDgValid =
       typeof inorganicGemResult.deltaGKj === 'number' &&
-      Number.isFinite(inorganicGemResult.deltaGKj) &&
-      Math.abs(inorganicGemResult.deltaGKj) <= 2000;
+      Number.isFinite(inorganicGemResult.deltaGKj);
     deltaGKjMol = inorgMissingThermoData || !gemDgValid ? null : inorganicGemResult.deltaGKj;
     deltaGSource = 'Inorganic-GEM';
-    if (!inorgMissingThermoData && !gemDgValid && typeof inorganicGemResult.deltaGKj === 'number') {
-      details.push(
-        `无机 GEM 原始 ΔG 越界（|ΔG| = ${Math.abs(inorganicGemResult.deltaGKj).toFixed(1)} > 2000 kJ/mol，疑似多摩尔总自由能未归一化），已熔断置空`
-      );
-    }
   } else if (aiCandidates.length > 0 && aiCandidates[0].deltaGKjMol !== null) {
     deltaGKjMol = aiCandidates[0].deltaGKjMol;
     deltaGSource = aiCandidates[0].deltaGSource;

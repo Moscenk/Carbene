@@ -256,26 +256,75 @@ def _is_clean_rare_smiles(smi: str) -> bool:
     return True
 
 
+def _random_temp_k(rng: random.Random) -> float:
+    """Stratified random reaction temperature across cryogenic, ambient, warm/reflux, and high-T regimes (195-1200 K)."""
+    band = rng.choices(
+        ["cryo", "ambient", "warm", "high_T"],
+        weights=[0.10, 0.35, 0.35, 0.20],
+        k=1,
+    )[0]
+    if band == "cryo":
+        return round(rng.uniform(195.0, 273.15), 2)
+    if band == "ambient":
+        return round(rng.uniform(273.15, 323.15), 2)
+    if band == "warm":
+        return round(rng.uniform(323.15, 473.15), 2)
+    return round(rng.uniform(473.15, 1200.0), 2)
+
+
+def _random_pressure_atm(rng: random.Random) -> float:
+    """Stratified random reaction pressure across vacuum, ambient 1 atm, moderate, and autoclave regimes (0.01-100 atm)."""
+    band = rng.choices(
+        ["vacuum", "ambient", "moderate", "high"],
+        weights=[0.15, 0.45, 0.25, 0.15],
+        k=1,
+    )[0]
+    if band == "vacuum":
+        return round(10 ** rng.uniform(-2.0, -0.3), 3)
+    if band == "ambient":
+        return 1.0
+    if band == "moderate":
+        return round(rng.uniform(1.5, 15.0), 2)
+    return round(rng.uniform(15.0, 100.0), 1)
+
+
 def load_rare_pool(sqlite_path: Path | None, rng: random.Random, limit: int = 400) -> list[dict[str, str]]:
     pool: list[dict[str, str]] = []
     if sqlite_path and sqlite_path.exists():
         try:
             conn = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)
             cur = conn.cursor()
-            cur.execute(
-                "SELECT name_zh, name_en, smiles FROM substances "
-                "WHERE smiles IS NOT NULL AND length(smiles) BETWEEN 5 AND 45 "
-                "AND (mw IS NULL OR mw <= 280) LIMIT 2500"
-            )
-            rows = cur.fetchall()
-            conn.close()
-            rng.shuffle(rows)
-            for zh, en, smi in rows:
-                s = str(smi or "").strip()
-                if _is_clean_rare_smiles(s):
-                    pool.append({"title": str(zh or en or s), "smiles": s})
+            cur.execute("SELECT MIN(rowid), MAX(rowid) FROM substances")
+            bounds = cur.fetchone()
+            min_id = int(bounds[0] or 1) if bounds else 1
+            max_id = int(bounds[1] or 0) if bounds else 0
+            seen_smiles: set[str] = set()
+            if max_id >= min_id:
+                span = max_id - min_id + 1
+                # Uniform random rowid sampling across the entire 500k+ SQLite library (O(1) indexed lookups)
+                for _attempt in range(12):
                     if len(pool) >= limit:
                         break
+                    sample_n = min(600, span)
+                    rids = rng.sample(range(min_id, max_id + 1), sample_n)
+                    placeholders = ",".join("?" for _ in rids)
+                    cur.execute(
+                        f"SELECT name_zh, name_en, smiles FROM substances "
+                        f"WHERE rowid IN ({placeholders}) "
+                        f"AND smiles IS NOT NULL AND length(smiles) BETWEEN 5 AND 45 "
+                        f"AND (mw IS NULL OR mw <= 280)",
+                        rids,
+                    )
+                    rows = cur.fetchall()
+                    rng.shuffle(rows)
+                    for zh, en, smi in rows:
+                        s = str(smi or "").strip()
+                        if s not in seen_smiles and _is_clean_rare_smiles(s):
+                            seen_smiles.add(s)
+                            pool.append({"title": str(zh or en or s), "smiles": s})
+                            if len(pool) >= limit:
+                                break
+            conn.close()
         except Exception:
             pool = []
 
@@ -417,9 +466,9 @@ def generate_batch(count: int, seed: int, sqlite_path: Path | None) -> list[dict
             })
         idx += 1
 
-    # 4. Rare / polyfunctional bucket (15%)
+    # 4. Rare / polyfunctional bucket (15%) — full 500k SQLite uniform sampling, 2-6 substances, random T & P
     for _ in range(n_rare):
-        k = rng.choice([2, 2, 3])
+        k = rng.randint(2, 6)
         picked = rng.sample(rare_pool, min(k, len(rare_pool)))
         reactants = [p["smiles"] for p in picked]
         titles = [p["title"] for p in picked]
@@ -431,12 +480,13 @@ def generate_batch(count: int, seed: int, sqlite_path: Path | None) -> list[dict
                 "reactants": reactants,
                 "reactant_titles": titles,
                 "solvent": solvent,
-                "temp_k": rng.choice([298.15, 333.15, 353.15]),
+                "temp_k": _random_temp_k(rng),
+                "pressure_atm": _random_pressure_atm(rng),
             },
         })
         idx += 1
 
-    # 5. Inorganic & redox bucket (10%)
+    # 5. Inorganic & redox bucket (10%) — NIST refs + random 2-6 component inorganic mixes with random T & P
     for i in range(n_inorg):
         if i < len(thermo_refs):
             ref = thermo_refs[i]
@@ -452,10 +502,11 @@ def generate_batch(count: int, seed: int, sqlite_path: Path | None) -> list[dict
                     "reactant_titles": list(ref.get("reactant_titles", ref["reactants"])),
                     "solvent": ref.get("solvent", "water"),
                     "temp_k": ref.get("temp_k", 298.15),
+                    "pressure_atm": ref.get("pressure_atm", 1.0),
                 },
             })
         else:
-            picked = rng.sample(INORGANIC_SPECIES, rng.choice([2, 2, 3]))
+            picked = rng.sample(INORGANIC_SPECIES, rng.randint(2, 6))
             reactants = [p["smiles"] for p in picked]
             titles = [p["title"] for p in picked]
             cases.append({
@@ -465,7 +516,8 @@ def generate_batch(count: int, seed: int, sqlite_path: Path | None) -> list[dict
                     "reactants": reactants,
                     "reactant_titles": titles,
                     "solvent": rng.choice(["water", "neat"]),
-                    "temp_k": rng.choice([298.15, 350.0, 500.0, 800.0, 1100.0]),
+                    "temp_k": _random_temp_k(rng),
+                    "pressure_atm": _random_pressure_atm(rng),
                 },
             })
         idx += 1

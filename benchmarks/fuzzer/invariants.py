@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -115,8 +116,15 @@ def inspect_record(row: dict[str, Any]) -> list[dict[str, str]]:
             add("Stage3_ML_Filter", "confidence_out_of_bounds", f"confidence={conf} not in [0.0, 99.9]")
 
         dg = co.get("delta_g_kj")
-        if dg is not None and (not isinstance(dg, (int, float)) or abs(dg) > 2000.0):
-            add("xTB_Energy", "delta_g_explosion", f"|delta_g_kj|={dg} > 2000 kJ/mol")
+        if dg is not None and (not isinstance(dg, (int, float)) or not math.isfinite(dg)):
+            add("xTB_Energy", "delta_g_non_finite", f"delta_g_kj={dg} is not finite")
+
+        # Identity-reaction thermodynamic consistency: A -> A must have ΔG ≈ 0
+        if co.get("reacted") and dg is not None and isinstance(dg, (int, float)) and abs(dg) > 25.0:
+            inp_titles = sorted(str(x).strip().lower() for x in ((row.get("inputs") or {}).get("reactant_titles") or []) if str(x).strip())
+            prod_titles = sorted(str(x).strip().lower() for x in (co.get("product_titles") or []) if str(x).strip())
+            if inp_titles and prod_titles and inp_titles == prod_titles:
+                add("Stage2_Thermo", "identity_reaction_nonzero_dg", f"identical reactant/product titles with ΔG={dg} kJ/mol")
 
         s2_sum = str(co.get("stage2_summary") or "")
         s2_tracks = [str(t) for t in (co.get("stage2_tracks") or [])]

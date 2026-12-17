@@ -506,7 +506,12 @@ export function predictPkaAndMicrospecies(rawGraph: ChemGraph): PkaMicrospeciesR
       ? nbs.find(
           (e) =>
             amap.get(e.to)?.atomic_num === 6 &&
-            (adj.get(e.to) ?? []).some((x) => x.order >= 1.5 && amap.get(x.to)?.atomic_num === 6)
+            (adj.get(e.to) ?? []).some(
+              (x) =>
+                x.to !== a.id &&
+                ((x.order >= 1.5 && (amap.get(x.to)?.atomic_num === 6 || amap.get(x.to)?.atomic_num === 7)) ||
+                  (x.order === 1.5 && (amap.get(x.to)?.atomic_num === 8 || amap.get(x.to)?.atomic_num === 16)))
+            )
         )
       : undefined;
     const isAniline = Boolean(anilineAnchor);

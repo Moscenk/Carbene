@@ -265,14 +265,38 @@ function findNucleophilicAmineSite(graph: ChemGraph, requirePrimary = false): nu
   for (const a of graph.atoms) {
     if (a.atomic_num !== 7 || a.formal_charge !== 0) continue;
     const nbs = adj.get(a.id) ?? [];
-    // 排除酰胺、腈、吡啶 sp2 氮
-    if (nbs.some((e) => e.bond.order >= 2)) continue;
-    const isAmide = nbs.some(
-      (e) =>
-        atomMap.get(e.to)?.atomic_num === 6 &&
-        (adj.get(e.to) ?? []).some((x) => x.bond.order === 2 && atomMap.get(x.to)?.atomic_num === 8)
-    );
-    if (isAmide) continue;
+    // 排除酰胺、硫代酰胺、磺酰胺、磷酰胺、腈、吡啶 sp2 氮，以及吡咯/吲哚/咔唑等 6π 芳环 NH（孤对电子参与共轭，室温无亲核性）
+    if (nbs.some((e) => e.bond.order >= 1.5)) continue;
+    const isDeactivatedAmideLike = nbs.some((e) => {
+      const nb = atomMap.get(e.to);
+      if (!nb) return false;
+      const nbEdges = adj.get(e.to) ?? [];
+      // 酰胺 -C(=O)-NH- / 硫代酰胺 -C(=S)-NH-
+      if (
+        nb.atomic_num === 6 &&
+        nbEdges.some(
+          (x) => x.bond.order === 2 && (atomMap.get(x.to)?.atomic_num === 8 || atomMap.get(x.to)?.atomic_num === 16)
+        )
+      ) {
+        return true;
+      }
+      // 磺酰胺 -SO2-NH- / 亚磺酰胺 -SO-NH-
+      if (nb.atomic_num === 16 && nbEdges.some((x) => x.bond.order === 2 && atomMap.get(x.to)?.atomic_num === 8)) {
+        return true;
+      }
+      // 磷酰胺 -P(=O)-NH-
+      if (nb.atomic_num === 15 && nbEdges.some((x) => x.bond.order === 2 && atomMap.get(x.to)?.atomic_num === 8)) {
+        return true;
+      }
+      return false;
+    });
+    if (isDeactivatedAmideLike) continue;
+    // 排除吡咯/吲哚/咔唑等孤对电子参与芳香共轭的环内 NH（至少连接 2 个 sp2/芳香碳）
+    const sp2OrAromaticCarbonNeighbors = nbs.filter((e) => {
+      if (atomMap.get(e.to)?.atomic_num !== 6) return false;
+      return (adj.get(e.to) ?? []).some((x) => x.to !== a.id && x.bond.order >= 1.5);
+    }).length;
+    if (sp2OrAromaticCarbonNeighbors >= 2) continue;
     const hCount = (a.implicit_h || 0) + nbs.filter((e) => atomMap.get(e.to)?.atomic_num === 1).length;
     if (requirePrimary ? hCount >= 2 : hCount >= 1) return a.id;
   }
@@ -1269,12 +1293,12 @@ export function tryBimolecularGraphCoupling(
 
   const aAcid = pkaA.sites.find((s) => s.kind === 'acidic');
   const bBase = [...pkaB.sites].reverse().find((s) => s.kind === 'basic');
-  if (aAcid && bBase && bBase.pka >= 0 && bBase.pka - aAcid.pka >= 0.5) {
+  if (aAcid && bBase && bBase.pka >= 0 && bBase.pka - aAcid.pka >= 2.0) {
     acidBasePairs.push({ acidNode: nodeA, baseNode: nodeB, acidSite: aAcid, baseSite: bBase });
   }
   const bAcid = pkaB.sites.find((s) => s.kind === 'acidic');
   const aBase = [...pkaA.sites].reverse().find((s) => s.kind === 'basic');
-  if (bAcid && aBase && aBase.pka >= 0 && aBase.pka - bAcid.pka >= 0.5) {
+  if (bAcid && aBase && aBase.pka >= 0 && aBase.pka - bAcid.pka >= 2.0) {
     acidBasePairs.push({ acidNode: nodeB, baseNode: nodeA, acidSite: bAcid, baseSite: aBase });
   }
 

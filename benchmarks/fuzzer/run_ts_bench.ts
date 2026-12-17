@@ -240,6 +240,11 @@ async function evaluateCase(c: BenchCase, rustClient: RustEngineCliClient | null
   const t0 = performance.now();
   const solvent = normalizeSolvent(c.inputs.solvent);
   const tempK = Number.isFinite(c.inputs.temp_k) ? Number(c.inputs.temp_k) : 298.15;
+  const pressureAtm =
+    typeof (c.inputs as { pressure_atm?: number }).pressure_atm === 'number' &&
+    Number.isFinite((c.inputs as { pressure_atm?: number }).pressure_atm)
+      ? Number((c.inputs as { pressure_atm?: number }).pressure_atm)
+      : 1.0;
   const parseErrors: string[] = [];
   const nodes: CanvasNode[] = [];
 
@@ -298,15 +303,15 @@ async function evaluateCase(c: BenchCase, rustClient: RustEngineCliClient | null
     };
   }
 
-  const fwd = deduceUniverseSandboxReaction(nodes, { tempK, solvent });
-  const mixReport = evaluateMixtureReactivityLocal(nodes, { tempK, solvent });
+  const fwd = deduceUniverseSandboxReaction(nodes, { tempK, pressureAtm, solvent });
+  const mixReport = evaluateMixtureReactivityLocal(nodes, { tempK, pressureAtm, solvent });
   const solRec = recommendOptimalSolvent(nodes);
 
   // Order-invariance / symmetry check: reverse reactants [B, A] vs [A, B]
   let symmetryOk = true;
   let symmetryDiff: string | null = null;
   if (nodes.length >= 2) {
-    const rev = deduceUniverseSandboxReaction([...nodes].reverse(), { tempK, solvent });
+    const rev = deduceUniverseSandboxReaction([...nodes].reverse(), { tempK, pressureAtm, solvent });
     const fReacted = classifyReacted(fwd);
     const rReacted = classifyReacted(rev);
     if (fReacted !== rReacted || fwd.reactionClass !== rev.reactionClass) {
@@ -322,7 +327,7 @@ async function evaluateCase(c: BenchCase, rustClient: RustEngineCliClient | null
     stage2 = await runStage2ReactionVerification(
       nodes,
       fwd.newNodes,
-      { tempK, solvent, equiv: 1 },
+      { tempK, pressureAtm, solvent, equiv: 1 },
       {
         mode: shouldVerifyStage2 ? 'verify' : 'fallback_predict',
         funnelStage: fwd.funnelStage,
@@ -385,7 +390,9 @@ async function evaluateCase(c: BenchCase, rustClient: RustEngineCliClient | null
     : stage2Top?.score ?? (stage2?.aiConfidence !== null && stage2?.aiConfidence !== undefined ? stage2.aiConfidence * 100 : 0);
   const confidence = Math.min(99.9, Math.max(0, Number(confRaw.toFixed(1))));
 
-  const deltaG = fwd.deltaGKjMol ?? stage2?.deltaGKjMol ?? stage2Top?.deltaGKjMol ?? null;
+  const deltaG = reacted
+    ? (fwd.deltaGKjMol ?? stage2?.deltaGKjMol ?? stage2Top?.deltaGKjMol ?? null)
+    : (fwd.deltaGKjMol ?? null);
   const deltaGDagger = fwd.deltaGDaggerKjMol ?? stage2?.deltaGDaggerKjMol ?? null;
   const stage2Byproducts = stage2Top?.byproducts?.map((b) => `${b.coeff} ${b.formula}`) ?? [];
 
@@ -405,6 +412,7 @@ async function evaluateCase(c: BenchCase, rustClient: RustEngineCliClient | null
       reactant_titles: c.inputs.reactant_titles ?? [],
       solvent,
       temp_k: tempK,
+      pressure_atm: pressureAtm,
       stoich: c.inputs.stoich ?? [],
     },
     carbene_output: {
