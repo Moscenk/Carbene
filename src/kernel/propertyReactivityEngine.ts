@@ -2799,11 +2799,19 @@ export function evaluateMixtureReactivityLocal(
                 acidFormula: hasH2SO4 ? 'H2O4S' : undefined,
               })
             : null;
-        const hasTmOx = Boolean(oxNode?.graph.atoms.some((a) => [24, 25, 26, 29, 76].includes(a.atomic_num)));
+        const hasCrOx = Boolean(oxNode?.graph.atoms.some((a) => a.atomic_num === 24));
+        const hasMnOx = Boolean(oxNode?.graph.atoms.some((a) => a.atomic_num === 25));
+        const hasOtherTmOx = Boolean(oxNode?.graph.atoms.some((a) => [26, 29, 76].includes(a.atomic_num)));
         const isAproticSolvent = solvent !== 'water' && solvent !== 'protic_alcohol';
         const anhydrousSummaryExtra =
-          hasTmOx && red.isStrongHydride && isAproticSolvent
-            ? '无水非质子介质下 Mn(VII) 于固–液界面主要还原为棕黑色 MnO₂↓ 沉淀，铝氢/烷基断裂生成烷氧铝/钾铝氧化物（KAlO₂/Al₂O₃）及异丁烷/H₂↑，若在 THF 中还将剧烈氧化 α-C–H 生成 γ-丁内酯与过氧化物引发失控。'
+          red.isStrongHydride && isAproticSolvent
+            ? hasCrOx
+              ? '无水非质子介质下 Cr(VI) 于固–液界面剧烈还原为绿色 Cr₂O₃↓ 沉淀，铝氢/异丁基断裂生成 Al₂O₃/偏铝酸盐、吡啶盐酸盐（若为 PCC）及异丁烷/异丁烯/H₂↑，若在 THF 中还存在强放热开环失控风险。'
+              : hasMnOx
+                ? '无水非质子介质下 Mn(VII) 于固–液界面主要还原为棕黑色 MnO₂↓ 沉淀，铝氢/烷基断裂生成烷氧铝/钾铝氧化物（KAlO₂/Al₂O₃）及异丁烷/H₂↑，若在 THF 中还将剧烈氧化 α-C–H 生成 γ-丁内酯与过氧化物引发失控。'
+                : hasOtherTmOx
+                  ? '无水非质子介质下过渡金属高价氧化剂与强氢负离子发生剧烈固–液界面氧化还原放热并伴随氢/烃气体逸出。'
+                  : ''
             : '';
         pathways.push({
           title: `自发氧化还原（${ox.title} 氧化 ${red.title}，ΔE° ≈ +${dE.toFixed(2)} V）`,

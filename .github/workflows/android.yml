@@ -2,6 +2,12 @@ name: Android APK Build (Tauri v2 Mobile)
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing GitHub Release tag (e.g. v0.7.1) to attach the APK to'
+        required: false
+        default: ''
+        type: string
   push:
     tags:
       - 'v*'
@@ -66,15 +72,44 @@ jobs:
         shell: bash
         run: pnpm tauri android init --ci
 
+      - name: Cache Android ONNX Runtime (.so)
+        id: cache-ort-android
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ort-android
+          key: ort-android-1.22.0-arm64-v8a
+
       - name: Bundle Android arm64 ONNX Runtime (libonnxruntime.so) for Mobile Extended
         shell: bash
         run: |
           ORT_VER="1.22.0"
-          AAR_URL="https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ORT_VER}/onnxruntime-android-${ORT_VER}.aar"
-          mkdir -p /tmp/ort-aar src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a
-          curl -fsSL "$AAR_URL" -o /tmp/ort-aar/ort.aar
-          unzip -o -q /tmp/ort-aar/ort.aar 'jni/arm64-v8a/libonnxruntime.so' -d /tmp/ort-aar
-          cp /tmp/ort-aar/jni/arm64-v8a/libonnxruntime.so src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
+          CACHE_DIR="${HOME}/.cache/ort-android/${ORT_VER}/arm64-v8a"
+          CACHE_SO="${CACHE_DIR}/libonnxruntime.so"
+          mkdir -p "$CACHE_DIR" /tmp/ort-aar src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a
+          if [ ! -s "$CACHE_SO" ]; then
+            AAR_PATH="/tmp/ort-aar/ort.aar"
+            MIRRORS=(
+              "https://maven-central.storage-download.googleapis.com/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ORT_VER}/onnxruntime-android-${ORT_VER}.aar"
+              "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ORT_VER}/onnxruntime-android-${ORT_VER}.aar"
+              "https://maven.aliyun.com/repository/central/com/microsoft/onnxruntime/onnxruntime-android/${ORT_VER}/onnxruntime-android-${ORT_VER}.aar"
+            )
+            DOWNLOADED=0
+            for url in "${MIRRORS[@]}"; do
+              echo "Trying ONNX Runtime Android AAR: $url"
+              if curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -A "Carbene-CI/0.7 (+https://github.com/Moscenk/Carbene)" "$url" -o "$AAR_PATH"; then
+                DOWNLOADED=1
+                break
+              fi
+              echo "Mirror failed, trying next..." >&2
+            done
+            if [ "$DOWNLOADED" -ne 1 ]; then
+              echo "Failed to download onnxruntime-android-${ORT_VER}.aar from all mirrors" >&2
+              exit 1
+            fi
+            unzip -o -q "$AAR_PATH" 'jni/arm64-v8a/libonnxruntime.so' -d /tmp/ort-aar
+            cp /tmp/ort-aar/jni/arm64-v8a/libonnxruntime.so "$CACHE_SO"
+          fi
+          cp "$CACHE_SO" src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
           ls -lh src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
 
       - name: Build Android arm64 APK
@@ -102,12 +137,16 @@ jobs:
           retention-days: 30
 
       - name: Attach APK to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ inputs.release_tag }}"
+          fi
           for i in $(seq 1 48); do
             if gh release view "$TAG" >/dev/null 2>&1; then
               gh release upload "$TAG" dist-android/*.apk --clobber

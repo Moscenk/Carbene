@@ -7251,6 +7251,78 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #102：PCC / CrO3 / K2Cr2O7 强氧化剂 + DIBAL-H / LiAlH4 守恒产物图生成（无空白候选、Cr(VI) 描述不误标为 Mn(VII)）
+  try {
+    const pcc = mkN66('pcc-102', '氯铬酸吡啶鎓', '[O-][Cr](=O)(=O)Cl.c1cc[nH+]cc1');
+    const cro3 = mkN66('cro3-102', '三氧化铬', 'O=[Cr](=O)=O');
+    const k2cr2o7 = mkN66('k2cr2o7-102', '重铬酸钾', '[K+].[K+].[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]');
+    const dibal = mkN66('dibal-102', '二异丁基氢化铝', 'CC(C)C[AlH]CC(C)C');
+    const lah = mkN66('lah-102', '氢化铝锂', '[Li+].[AlH4-]');
+
+    const resPccDibal = deduceUniverseSandboxReaction([pcc, dibal], { solvent: 'dcm', tempK: 298.15 });
+    const ePccDibal = resPccDibal.newEdges[0];
+    const pccFormulas = resPccDibal.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (
+      !resPccDibal.matched ||
+      !resPccDibal.stage2Resolved ||
+      resPccDibal.reactionClass !== 'inorganic_redox_fast' ||
+      resPccDibal.newNodes.length !== 5 ||
+      !pccFormulas.includes('Cr2O3') ||
+      !pccFormulas.includes('Al2O3') ||
+      !pccFormulas.includes('C5H6ClN') ||
+      JSON.stringify(ePccDibal?.reactantCoeffs) !== '[2,2]' ||
+      JSON.stringify(ePccDibal?.productCoeffs) !== '[1,1,2,3,1]' ||
+      !resPccDibal.summary.includes('Cr(VI)') ||
+      resPccDibal.summary.includes('Mn(VII)')
+    ) {
+      throw new Error(
+        `PCC+DIBAL-H mismatch: matched=${resPccDibal.matched}, formulas=${pccFormulas.join(',')}, r=${ePccDibal?.reactantCoeffs}, p=${ePccDibal?.productCoeffs}, summary=${resPccDibal.summary}`
+      );
+    }
+
+    const resPccLah = deduceUniverseSandboxReaction([pcc, lah], { solvent: 'anhydrous_thf', tempK: 298.15 });
+    const ePccLah = resPccLah.newEdges[0];
+    if (
+      !resPccLah.matched ||
+      JSON.stringify(ePccLah?.reactantCoeffs) !== '[4,3]' ||
+      JSON.stringify(ePccLah?.productCoeffs) !== '[2,3,4,6]'
+    ) {
+      throw new Error(`PCC+LiAlH4 mismatch: r=${ePccLah?.reactantCoeffs}, p=${ePccLah?.productCoeffs}`);
+    }
+
+    const resCro3Dibal = deduceUniverseSandboxReaction([cro3, dibal], { solvent: 'dcm', tempK: 298.15 });
+    const eCro3Dibal = resCro3Dibal.newEdges[0];
+    if (
+      !resCro3Dibal.matched ||
+      JSON.stringify(eCro3Dibal?.reactantCoeffs) !== '[2,2]' ||
+      JSON.stringify(eCro3Dibal?.productCoeffs) !== '[1,1,3,1]'
+    ) {
+      throw new Error(`CrO3+DIBAL-H mismatch: r=${eCro3Dibal?.reactantCoeffs}, p=${eCro3Dibal?.productCoeffs}`);
+    }
+
+    const resK2Cr2O7Dibal = deduceUniverseSandboxReaction([k2cr2o7, dibal], { solvent: 'neat', tempK: 298.15 });
+    const eK2Cr2O7Dibal = resK2Cr2O7Dibal.newEdges[0];
+    if (
+      !resK2Cr2O7Dibal.matched ||
+      JSON.stringify(eK2Cr2O7Dibal?.reactantCoeffs) !== '[1,2]' ||
+      JSON.stringify(eK2Cr2O7Dibal?.productCoeffs) !== '[1,2,3,1]'
+    ) {
+      throw new Error(`K2Cr2O7+DIBAL-H mismatch: r=${eK2Cr2O7Dibal?.reactantCoeffs}, p=${eK2Cr2O7Dibal?.productCoeffs}`);
+    }
+
+    results.push({
+      name: '回归测试 #102：PCC / CrO₃ / K₂Cr₂O₇ 氧化 DIBAL-H / LiAlH₄ 全守恒产物与 Cr(VI) 摘要对齐',
+      ok: true,
+      detail: `PCC+DIBAL=[2,2]->[1,1,2,3,1] (${pccFormulas.join('+')}) | PCC+LAH=[4,3]->[2,3,4,6] | CrO3=[2,2]->[1,1,3,1] | K2Cr2O7=[1,2]->[1,2,3,1]`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #102：PCC / CrO₃ / K₂Cr₂O₇ 氧化 DIBAL-H / LiAlH₄ 全守恒产物与 Cr(VI) 摘要对齐',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

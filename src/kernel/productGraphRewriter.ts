@@ -465,6 +465,11 @@ export function buildStandardSmallGraph(key: string, suffix = key): ChemGraph | 
         [makeAtom(1, 8, -1, 0, -45, 0), makeAtom(2, 13, 0, 0, 0, 0), makeAtom(3, 8, 0, 0, 45, 0)],
         [{ from: 1, to: 2, order: 1 }, { from: 2, to: 3, order: 2 }]
       );
+    case 'BO2-':
+      return mk(
+        [makeAtom(1, 8, -1, 0, -45, 0), makeAtom(2, 5, 0, 0, 0, 0), makeAtom(3, 8, 0, 0, 45, 0)],
+        [{ from: 1, to: 2, order: 1 }, { from: 2, to: 3, order: 2 }]
+      );
     case 'Al2O3':
       return mk(
         [
@@ -537,6 +542,7 @@ function parseIonSpec(label: string): { graph: ChemGraph; charge: number } | nul
     'HPO3^2-': { key: 'HPO3^2-', charge: -2 },
     'SO3^2-': { key: 'SO3^2-', charge: -2 },
     'AlO2-': { key: 'AlO2-', charge: -1 },
+    'BO2-': { key: 'BO2-', charge: -1 },
   };
   if (polyMap[label]) {
     const g = buildStandardSmallGraph(polyMap[label].key, label.replace(/[^a-zA-Z0-9]/g, ''));
@@ -2002,11 +2008,195 @@ export function buildInorganicRedoxProducts(
   const oxMSym = oxAlkali ? (Z_TO_SYMBOL[oxAlkali.atomic_num] ?? 'K') : null;
   const isPermanganateSalt = oxZ.get(25) === 1 && oxZ.get(8) === 4 && oxGraph.atoms.length <= 6;
   const isChromateOxide = oxZ.get(24) === 1 && oxZ.get(8) === 3 && oxGraph.atoms.length === 4;
+  const isDichromateSalt = oxZ.get(24) === 2 && oxZ.get(8) === 7 && Boolean(oxMSym);
+  const oxComps = splitConnectedComponents(cloneGraph(oxGraph));
+  const pyridiniumComp =
+    oxZ.get(24) === 1 && oxZ.get(8) === 3 && oxZ.get(17) === 1
+      ? oxComps.find((c) => !c.atoms.some((a) => a.atomic_num === 24) && c.atoms.some((a) => a.atomic_num === 7))
+      : undefined;
+  const isPccLike = Boolean(pyridiniumComp);
+  const buildPyHClGraph = (suffix: string): ChemGraph | null => {
+    if (!pyridiniumComp) return null;
+    const clFrag = makeRawGraph(`pcc-cl-${suffix}`, [makeAtom(1, 17, -1, 0, 0, 0)], []);
+    return combineFragmentsAsSalt([pyridiniumComp, clFrag], `py-hcl-${suffix}`);
+  };
   const isDibal = redZ.get(13) === 1 && redZ.get(6) === 8 && (redZ.get(1) ?? 0) === 19 && !redAlkali;
   const isLiAlH4 = redZ.get(13) === 1 && redZ.get(3) === 1 && (redZ.get(1) ?? 0) === 4;
+  const isBorohydride = redZ.get(5) === 1 && (redZ.get(1) ?? 0) === 4 && Boolean(redAlkali);
+  const isAlkaliHydride = redGraph.atoms.length === 2 && Boolean(redAlkali) && (redZ.get(1) ?? 0) === 1;
   const isPeroxide = redZ.get(1) === 2 && redZ.get(8) === 2 && redGraph.atoms.length <= 4;
   const isSulfiteSalt = redZ.get(16) === 1 && redZ.get(8) === 3 && Boolean(redAlkali);
   const isAproticSolvent = opts?.solvent !== 'water' && opts?.solvent !== 'protic_alcohol';
+
+  // 过渡金属强氧化剂：无水非质子体系下 PCC + DIBAL-H / LiAlH4 / MBH4 / MH
+  if (isPccLike && isDibal && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-pcc-dibal-cr2o3');
+    const al2o3 = buildStandardSmallGraph('Al2O3', 'redox-pcc-dibal-al2o3');
+    const pyHcl = buildPyHClGraph('dibal');
+    const isobutane = buildStandardSmallGraph('i-C4H10', 'redox-pcc-dibal-c4h10');
+    const isobutene = buildStandardSmallGraph('i-C4H8', 'redox-pcc-dibal-c4h8');
+    if (cr2o3 && al2o3 && pyHcl && isobutane && isobutene) {
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 1, notes: 'Cr(VI) 氯铬酸根被 DIBAL-H 强还原生成暗绿色 Cr₂O₃ 沉淀' },
+        { graph: al2o3, title: '氧化铝', coeff: 1, isByproduct: true, notes: 'DIBAL-H 氧化形成的无水 Al₂O₃ 胶体/固相氧化物' },
+        { graph: pyHcl, title: '吡啶盐酸盐', coeff: 2, isByproduct: true, notes: 'PCC 中的吡啶鎓阳离子与氯离子结合为 Py·HCl 副产物' },
+        { graph: isobutane, title: '异丁烷', coeff: 3, isByproduct: true, notes: 'Al–H 与部分异丁基质子化断裂释放异丁烷气体' },
+        { graph: isobutene, title: '异丁烯', coeff: 1, isByproduct: true, notes: 'β-氢消除伴生异丁烯气体' },
+      ];
+    }
+  }
+  if (isPccLike && isLiAlH4 && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-pcc-lah-cr2o3');
+    const lialo2 = buildFullIonPairGraph('Li+', 'AlO2-', 'redox-pcc-lah-lialo2');
+    const pyHcl = buildPyHClGraph('lah');
+    const h2 = buildStandardSmallGraph('H2', 'redox-pcc-lah-h2');
+    if (cr2o3 && lialo2 && pyHcl && h2) {
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 2, notes: 'Cr(VI) 被 LiAlH₄ 还原生成暗绿色 Cr₂O₃ 沉淀' },
+        { graph: lialo2, title: '偏铝酸锂', coeff: 3, isByproduct: true, notes: '铝锂氧化生成的混合氧化物盐' },
+        { graph: pyHcl, title: '吡啶盐酸盐', coeff: 4, isByproduct: true, notes: 'PCC 伴生吡啶盐酸盐' },
+        { graph: h2, title: '氢气', coeff: 6, isByproduct: true, notes: '强氢负离子氧化剧烈放热析氢' },
+      ];
+    }
+  }
+  if (isPccLike && isBorohydride && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-pcc-bh4-cr2o3');
+    const mbo2 = buildFullIonPairGraph(`${mSym}+`, 'BO2-', `redox-pcc-${mSym}bo2`);
+    const pyHcl = buildPyHClGraph('bh4');
+    const h2 = buildStandardSmallGraph('H2', 'redox-pcc-bh4-h2');
+    if (cr2o3 && mbo2 && pyHcl && h2) {
+      const mZh = alkaliSymbolToZh(mSym);
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 2, notes: 'Cr(VI) 被硼氢化物还原为 Cr₂O₃' },
+        { graph: mbo2, title: `偏硼酸${mZh}`, coeff: 3, isByproduct: true, notes: '硼氢根氧化产物' },
+        { graph: pyHcl, title: '吡啶盐酸盐', coeff: 4, isByproduct: true, notes: 'PCC 伴生吡啶盐酸盐' },
+        { graph: h2, title: '氢气', coeff: 6, isByproduct: true, notes: '剧烈氧化析氢' },
+      ];
+    }
+  }
+  if (isPccLike && isAlkaliHydride && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-pcc-mh-cr2o3');
+    const m2o = buildFullIonPairGraph(`${mSym}+`, 'O^2-', `redox-pcc-${mSym}2o`);
+    const pyHcl = buildPyHClGraph('mh');
+    const h2 = buildStandardSmallGraph('H2', 'redox-pcc-mh-h2');
+    if (cr2o3 && m2o && pyHcl && h2) {
+      const mZh = alkaliSymbolToZh(mSym);
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 1, notes: 'Cr(VI) 被碱金属氢化物还原为 Cr₂O₃' },
+        { graph: m2o, title: `氧化${mZh}`, coeff: 3, isByproduct: true, notes: '无水氧化副产物' },
+        { graph: pyHcl, title: '吡啶盐酸盐', coeff: 2, isByproduct: true, notes: 'PCC 伴生吡啶盐酸盐' },
+        { graph: h2, title: '氢气', coeff: 3, isByproduct: true, notes: '氢负离子氧化析氢' },
+      ];
+    }
+  }
+
+  // 无水 CrO3 + DIBAL-H / MBH4 / MH
+  if (isChromateOxide && isDibal && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-cro3-dibal-cr2o3');
+    const al2o3 = buildStandardSmallGraph('Al2O3', 'redox-cro3-dibal-al2o3');
+    const isobutane = buildStandardSmallGraph('i-C4H10', 'redox-cro3-dibal-c4h10');
+    const isobutene = buildStandardSmallGraph('i-C4H8', 'redox-cro3-dibal-c4h8');
+    if (cr2o3 && al2o3 && isobutane && isobutene) {
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 1, notes: 'Cr(VI) 还原为绿色 Cr₂O₃' },
+        { graph: al2o3, title: '氧化铝', coeff: 1, isByproduct: true, notes: 'DIBAL-H 无水氧化产物 Al₂O₃' },
+        { graph: isobutane, title: '异丁烷', coeff: 3, isByproduct: true, notes: '异丁基质子化裂解产物' },
+        { graph: isobutene, title: '异丁烯', coeff: 1, isByproduct: true, notes: 'β-氢消除伴生异丁烯' },
+      ];
+    }
+  }
+  if (isChromateOxide && isBorohydride && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-cro3-bh4-cr2o3');
+    const mbo2 = buildFullIonPairGraph(`${mSym}+`, 'BO2-', `redox-cro3-${mSym}bo2`);
+    const h2 = buildStandardSmallGraph('H2', 'redox-cro3-bh4-h2');
+    if (cr2o3 && mbo2 && h2) {
+      const mZh = alkaliSymbolToZh(mSym);
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 2, notes: 'Cr(VI) 被硼氢化物还原为 Cr₂O₃' },
+        { graph: mbo2, title: `偏硼酸${mZh}`, coeff: 3, isByproduct: true, notes: '硼氢根氧化产物' },
+        { graph: h2, title: '氢气', coeff: 6, isByproduct: true, notes: '剧烈氧化析氢' },
+      ];
+    }
+  }
+  if (isChromateOxide && isAlkaliHydride && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-cro3-mh-cr2o3');
+    const m2o = buildFullIonPairGraph(`${mSym}+`, 'O^2-', `redox-cro3-${mSym}2o`);
+    const h2 = buildStandardSmallGraph('H2', 'redox-cro3-mh-h2');
+    if (cr2o3 && m2o && h2) {
+      const mZh = alkaliSymbolToZh(mSym);
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 1, notes: 'Cr(VI) 还原为 Cr₂O₃' },
+        { graph: m2o, title: `氧化${mZh}`, coeff: 3, isByproduct: true, notes: '无水氧化副产物' },
+        { graph: h2, title: '氢气', coeff: 3, isByproduct: true, notes: '剧烈氧化析氢' },
+      ];
+    }
+  }
+
+  // 无水重铬酸盐 K2Cr2O7/Na2Cr2O7 + DIBAL-H / LiAlH4 / MBH4
+  if (isDichromateSalt && oxMSym && isDibal && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-cr2o7-dibal-cr2o3');
+    const malo2 = buildFullIonPairGraph(`${oxMSym}+`, 'AlO2-', `redox-cr2o7-${oxMSym}alo2`);
+    const isobutane = buildStandardSmallGraph('i-C4H10', 'redox-cr2o7-c4h10');
+    const isobutene = buildStandardSmallGraph('i-C4H8', 'redox-cr2o7-c4h8');
+    if (cr2o3 && malo2 && isobutane && isobutene) {
+      const oxZh = alkaliSymbolToZh(oxMSym);
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 1, notes: '重铬酸根 Cr(VI) 还原为绿色 Cr₂O₃' },
+        { graph: malo2, title: `偏铝酸${oxZh}`, coeff: 2, isByproduct: true, notes: 'Al(III) 与碱金属形成混合偏铝酸盐' },
+        { graph: isobutane, title: '异丁烷', coeff: 3, isByproduct: true, notes: '异丁基断裂释放异丁烷' },
+        { graph: isobutene, title: '异丁烯', coeff: 1, isByproduct: true, notes: 'β-氢消除伴生异丁烯' },
+      ];
+    }
+  }
+  if (isDichromateSalt && oxMSym && isLiAlH4 && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-cr2o7-lah-cr2o3');
+    const lialo2 = buildFullIonPairGraph('Li+', 'AlO2-', 'redox-cr2o7-lialo2');
+    const m2o = buildFullIonPairGraph(`${oxMSym}+`, 'O^2-', `redox-cr2o7-${oxMSym}2o`);
+    const h2 = buildStandardSmallGraph('H2', 'redox-cr2o7-lah-h2');
+    if (cr2o3 && lialo2 && m2o && h2) {
+      const oxZh = alkaliSymbolToZh(oxMSym);
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 2, notes: 'Cr(VI) 被 LiAlH₄ 还原为绿色 Cr₂O₃' },
+        { graph: lialo2, title: '偏铝酸锂', coeff: 3, isByproduct: true, notes: '铝锂氧化产物' },
+        { graph: m2o, title: `氧化${oxZh}`, coeff: 2, isByproduct: true, notes: '无水碱金属氧化物副产物' },
+        { graph: h2, title: '氢气', coeff: 6, isByproduct: true, notes: '剧烈氧化析氢' },
+      ];
+    }
+  }
+  if (isDichromateSalt && oxMSym && isBorohydride && isAproticSolvent) {
+    const cr2o3 = buildStandardSmallGraph('Cr2O3', 'redox-cr2o7-bh4-cr2o3');
+    const mbo2 = buildFullIonPairGraph(`${mSym}+`, 'BO2-', `redox-cr2o7-${mSym}bo2`);
+    const m2o = buildFullIonPairGraph(`${oxMSym}+`, 'O^2-', `redox-cr2o7-bh4-${oxMSym}2o`);
+    const h2 = buildStandardSmallGraph('H2', 'redox-cr2o7-bh4-h2');
+    if (cr2o3 && mbo2 && m2o && h2) {
+      const mZh = alkaliSymbolToZh(mSym);
+      const oxZh = alkaliSymbolToZh(oxMSym);
+      return [
+        { graph: cr2o3, title: '三氧化二铬', coeff: 2, notes: 'Cr(VI) 还原为 Cr₂O₃' },
+        { graph: mbo2, title: `偏硼酸${mZh}`, coeff: 3, isByproduct: true, notes: '硼氢根氧化产物' },
+        { graph: m2o, title: `氧化${oxZh}`, coeff: 2, isByproduct: true, notes: '碱金属氧化物副产物' },
+        { graph: h2, title: '氢气', coeff: 6, isByproduct: true, notes: '剧烈氧化析氢' },
+      ];
+    }
+  }
+
+  // 无水 KMnO4/NaMnO4 + NaBH4/LiBH4：4 MMnO4 + 3 M'BH4 -> 4 MnO2↓ + 3 M'BO2 + 2 M2O + 6 H2↑
+  if (isPermanganateSalt && oxMSym && isBorohydride && isAproticSolvent) {
+    const mno2 = buildStandardSmallGraph('MnO2', 'redox-bh4-mno2');
+    const mbo2 = buildFullIonPairGraph(`${mSym}+`, 'BO2-', `redox-bh4-${mSym}bo2`);
+    const m2o = buildFullIonPairGraph(`${oxMSym}+`, 'O^2-', `redox-bh4-${oxMSym}2o`);
+    const h2 = buildStandardSmallGraph('H2', 'redox-bh4-h2');
+    if (mno2 && mbo2 && m2o && h2) {
+      const mZh = alkaliSymbolToZh(mSym);
+      const oxZh = alkaliSymbolToZh(oxMSym);
+      return [
+        { graph: mno2, title: '二氧化锰', coeff: 4, notes: '无水介质 Mn(VII) 3e⁻ 还原生成 MnO₂ 沉淀' },
+        { graph: mbo2, title: `偏硼酸${mZh}`, coeff: 3, isByproduct: true, notes: '硼氢根氧化产物' },
+        { graph: m2o, title: `氧化${oxZh}`, coeff: 2, isByproduct: true, notes: '无水碱金属氧化物副产物' },
+        { graph: h2, title: '氢气', coeff: 6, isByproduct: true, notes: '剧烈氧化析氢' },
+      ];
+    }
+  }
 
   // 过渡金属强氧化剂：无水非质子体系下 KMnO4/NaMnO4 + DIBAL-H
   // 2 M MnO4 + 2 (i-Bu)2AlH -> 2 MnO2↓ + 2 MAlO2 + 3 i-C4H10 + i-C4H8

@@ -3062,13 +3062,14 @@ export const InfiniteCanvas: React.FC = () => {
                 <div className="text-slate-400">正在运行热力学与多引擎交叉求解…</div>
               ) : s2 ? (
                 <>
-                  {s2.aiCandidates && s2.aiCandidates.length > 0 && (() => {
+                  {(() => {
+                    const allCands = s2.aiCandidates ?? [];
                     const visibleCands =
                       reportViewMode === 'audit'
-                        ? s2.aiCandidates
-                        : s2.aiCandidates.filter((cand) => !cand.atomMismatchWarning);
-                    if (visibleCands.length === 0) return null;
-                    return (
+                        ? allCands
+                        : allCands.filter((cand) => !cand.atomMismatchWarning);
+                    if (visibleCands.length > 0) {
+                      return (
                     <div className="space-y-1 pt-0.5">
                       {visibleCands.map((cand, idx) => (
                         <div
@@ -3199,7 +3200,29 @@ export const InfiniteCanvas: React.FC = () => {
                         </div>
                       ))}
                     </div>
-                    );
+                      );
+                    }
+                    if (!s2.aiTopSmiles) {
+                      return (
+                        <div className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300">
+                          <span className="min-w-0 flex-1 leading-relaxed">
+                            {allCands.length > 0
+                              ? `已安全拦截 ${allCands.length} 条原子不守恒或热力学禁阻候选（切换至「完整」视图查看拦截诊断）。`
+                              : s2.summary || '当前未生成可自动写入画布的守恒产物结构；请参考上方反应结论与安全预警，或转交右侧 AI 副驾驶定性分析。'}
+                          </span>
+                          {allCands.length > 0 && reportViewMode !== 'audit' && (
+                            <button
+                              type="button"
+                              onClick={() => setReportViewMode('audit')}
+                              className="shrink-0 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+                            >
+                              查看拦截详情
+                            </button>
+                          )}
+                        </div>
+                      );
+                    }
+                    return null;
                   })()}
                   {!s2.aiCandidates?.length && s2.aiTopSmiles && (
                     <div className="pt-1">
