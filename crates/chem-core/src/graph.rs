@@ -161,7 +161,14 @@ impl ChemGraph {
                 atom.atomic_num,
                 3 | 4 | 11 | 12 | 13 | 19 | 20 | 31 | 37 | 38 | 49 | 50 | 55 | 56 | 81 | 82 | 83
             );
-            if elem.is_transition_metal || (is_main_group_metal && (atom.formal_charge > 0 || explicit_sum == 0)) {
+            // 复合铝/镓氢负离子（如 [AlH4-]、[GaH4-]）保留 4 价隐式氢，不可被主族金属零氢规则清零
+            let is_complex_hydride_anion =
+                matches!(atom.atomic_num, 13 | 31) && atom.formal_charge < 0;
+            if elem.is_transition_metal
+                || (is_main_group_metal
+                    && (atom.formal_charge > 0
+                        || (explicit_sum == 0 && !is_complex_hydride_anion)))
+            {
                 atom.implicit_h = 0;
                 let non_bonding = (elem.valence_electrons as i16)
                     - (atom.formal_charge as i16)
@@ -176,7 +183,7 @@ impl ChemGraph {
 
             let target_valence: i16 = match atom.atomic_num {
                 1 => 1 - atom.formal_charge.abs() as i16,
-                5 => 3 - atom.formal_charge as i16,
+                5 | 13 | 31 => 3 - atom.formal_charge as i16,
                 6 => 4 - atom.formal_charge.abs() as i16 - atom.radical_electrons as i16,
                 7 => (3 + atom.formal_charge as i16) - atom.radical_electrons as i16,
                 8 => (2 + atom.formal_charge as i16) - atom.radical_electrons as i16,

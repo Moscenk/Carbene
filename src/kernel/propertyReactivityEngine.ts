@@ -2033,6 +2033,39 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
       ['anhydrous_thf', 'water', 'protic_alcohol', 'dmso', 'dmf']
     );
   }
+  // Rule 1.5: 气相 / 气-固多相催化 / 高温体系优先走无溶剂（必须在水/THF/DCM 等液相规则之前拦截！）
+  const PERMANENT_GAS_FORMULAS = new Set([
+    'H2', 'N2', 'O2', 'CO', 'CO2', 'CH4', 'NH3', 'NO', 'N2O', 'NO2', 'SO2', 'H2S', 'C2H4', 'C2H2', 'C2H6', 'Ar', 'He',
+  ]);
+  const hasPermanentGas = profiles.some((p) => PERMANENT_GAS_FORMULAS.has(p.formula));
+  const hasSolidMetalOrOxide = nodes.some((n) =>
+    n.graph.atoms.some(
+      (a) =>
+        (a.atomic_num >= 21 && a.atomic_num <= 30) ||
+        (a.atomic_num >= 39 && a.atomic_num <= 48) ||
+        (a.atomic_num >= 72 && a.atomic_num <= 79) ||
+        a.atomic_num === 13 ||
+        a.atomic_num === 14
+    )
+  );
+  const isHighTempAboveBoiling = tempK !== undefined && Number.isFinite(tempK) && tempK >= 373.15;
+  const isVeryHighTempSolidOrGas = tempK !== undefined && Number.isFinite(tempK) && tempK >= 423.15;
+  if (
+    (!hasOrganicSubstrate && (hasPermanentGas || isHighTempAboveBoiling)) ||
+    (hasPermanentGas && hasSolidMetalOrOxide && (isHighTempAboveBoiling || !hasOrganicSubstrate)) ||
+    (!hasOrganicSubstrate && isVeryHighTempSolidOrGas) ||
+    (hasPermanentGas && isVeryHighTempSolidOrGas)
+  ) {
+    return makeRec(
+      'neat',
+      '无溶剂',
+      hasPermanentGas
+        ? '含气相反应物（如 N₂/H₂/O₂/CO/CH₄ 等）的气相或气-固多相催化体系无需液相溶剂，直接按无溶剂（气相/固相）推演'
+        : '高温无机/固相热力学反应体系（≥ 373 K）超出常压液相溶剂沸点温区，宜采用无溶剂推演',
+      ['water', 'anhydrous_thf', 'dcm', 'ccl4', 'protic_alcohol'],
+      []
+    );
+  }
   // Rule 2: 强氧化剂优先耐氧化介质（纯无机离子氧化剂无有机底物时用水相，否则用 DCM/乙腈）
   if (hasStrongOxidant) {
     if (hasInorganicIonicOxidant && !hasHalide && !hasAlkane && !hasOrganicSubstrate) {
@@ -2159,23 +2192,6 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
       'Diels–Alder 协同环加成（双烯 + 亲双烯体）通常在甲苯或无溶剂条件下加热推进',
       [],
       ['neat', 'dcm']
-    );
-  }
-  // Rule 10.5: 气相 / 高温固气催化体系（如合成氨 N2 + H2 + Fe/Al2O3/K2O、高温热分解/固相反应）不可推荐水相
-  const PERMANENT_GAS_FORMULAS = new Set([
-    'H2', 'N2', 'O2', 'CO', 'CO2', 'CH4', 'NH3', 'NO', 'N2O', 'NO2', 'SO2', 'H2S', 'C2H4', 'C2H2', 'C2H6', 'Ar', 'He',
-  ]);
-  const hasPermanentGas = profiles.some((p) => PERMANENT_GAS_FORMULAS.has(p.formula));
-  const isHighTempNoWater = tempK !== undefined && Number.isFinite(tempK) && tempK >= 373.15;
-  if (!hasOrganicSubstrate && (hasPermanentGas || isHighTempNoWater)) {
-    return makeRec(
-      'neat',
-      '无溶剂',
-      hasPermanentGas
-        ? '含气相反应物（如 N₂/H₂/CO/CH₄ 等）的气相或固-气多相催化体系无需液相溶剂，直接按无溶剂（气相/固相）推演'
-        : '高温无机/固相热力学反应体系（≥ 373 K）超出常压水相液态温区，宜采用无溶剂推演',
-      ['water', 'anhydrous_thf', 'dcm', 'ccl4'],
-      []
     );
   }
   // Rule 11: 纯无机离子盐 / 沉淀 / 水相酸碱（仅在无疏水有机底物且非气相/高温体系时才推荐水相）

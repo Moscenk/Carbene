@@ -960,6 +960,9 @@ export interface WorkspaceState {
     title: string;
     summary: string;
     safetyWarning?: string;
+    writeError?: string;
+    conditionFingerprint?: string;
+    isStale?: boolean;
     stoichNotice?: string;
     stoichSummary?: string;
     confidenceTier?: 'high' | 'competing' | 'out_of_domain';
@@ -1017,6 +1020,7 @@ export interface WorkspaceState {
   setNodeStoichRatio: (nodeId: string, ratio: number | null) => void;
   /** 设置计量模式：'stoichiometric'（足量/自动配平）或 'excess'（过量） */
   setNodeStoichMode: (nodeId: string, mode: 'stoichiometric' | 'excess') => void;
+  resetAllStoichiometryToDefault: (targetNodeIds?: string[]) => void;
   connectNodesWithReaction: (fromNodeId: string, toNodeId: string) => Promise<void>;
   spawnReactionStepFromNode: (nodeId: string) => Promise<void>;
   applyEdgeMechanismProduct: (edgeId: string, productGraph: ChemGraph, mechanismTitle: string) => Promise<void>;
@@ -1776,12 +1780,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   setSandboxConditions: (patch) =>
-    set((s) => ({
-      sandboxConditions: {
+    set((s) => {
+      const nextCond = {
         ...s.sandboxConditions,
         ...patch,
-      },
-    })),
+      };
+      const prevUsed = s.lastSandboxReport?.conditionsUsed;
+      const changed =
+        prevUsed !== undefined &&
+        (prevUsed.solvent !== nextCond.solvent ||
+          prevUsed.tempK !== nextCond.tempK ||
+          (prevUsed.pressureAtm ?? 1.0) !== (nextCond.pressureAtm ?? 1.0) ||
+          prevUsed.equiv !== nextCond.equiv);
+      return {
+        sandboxConditions: nextCond,
+        lastSandboxReport:
+          s.lastSandboxReport && changed
+            ? { ...s.lastSandboxReport, isStale: true }
+            : s.lastSandboxReport,
+      };
+    }),
 
   setSandboxReportOpen: (open) => set({ sandboxReportOpen: open }),
   clearLastSandboxReport: () => set({ lastSandboxReport: null, sandboxReportOpen: false }),
@@ -1796,6 +1814,46 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const selectedNodes = nodeIds
       .map((id) => doc.nodes.find((n) => n.id === id))
       .filter((n): n is CanvasNode => Boolean(n));
+
+    // P0.1: 条件指纹（绑定排序后的反应物 ID + 计量比 + 溶剂/温度/压强/当量），防止旧异步回包污染新推演
+    const runFingerprint = JSON.stringify({
+      reactants: selectedNodes
+        .map((n) => ({
+          id: n.id,
+          formula: computeSummary(n.graph).formula,
+          mode: n.stoich_mode ?? 'stoichiometric',
+          ratio: n.stoich_ratio ?? null,
+        }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+      solvent: mergedCond.solvent,
+      tempK: Number(mergedCond.tempK.toFixed(2)),
+      pressureAtm: Number((mergedCond.pressureAtm ?? 1.0).toFixed(4)),
+      equiv: mergedCond.equiv,
+    });
+
+    // P0.2: 确定性产物排序（主产物重原子数降序 -> 有机副产物 -> 无机盐/沉淀 -> 气体/水；同级按规范式字典序）
+    const GAS_OR_WATER_SET = new Set([
+      'H2O', 'CO2', 'H2', 'N2', 'O2', 'NH3', 'HCl', 'HBr', 'HI', 'H2S', 'SO2', 'NO', 'NO2', 'N2O', 'CO', 'CH4', 'HN3', 'HCN',
+    ]);
+    const productSortRank = (item: { formula: string; graph: ChemGraph }): [number, number, string] => {
+      const f = item.formula || computeSummary(item.graph).formula;
+      const summary = computeSummary(item.graph);
+      if (GAS_OR_WATER_SET.has(f)) return [3, -summary.heavy_atoms, f];
+      const hasCarbon = item.graph.atoms.some((a) => a.atomic_num === 6);
+      if (hasCarbon) {
+        return [summary.heavy_atoms >= 4 ? 0 : 1, -summary.heavy_atoms, f];
+      }
+      return [2, -summary.heavy_atoms, f];
+    };
+    const sortStage1Products = <T extends { formula: string; graph: ChemGraph }>(list: T[]): T[] =>
+      [...list].sort((a, b) => {
+        const [ra, ha, fa] = productSortRank(a);
+        const [rb, hb, fb] = productSortRank(b);
+        if (ra !== rb) return ra - rb;
+        if (ha !== hb) return ha - hb;
+        return fa.localeCompare(fb);
+      });
+
     const res = deduceUniverseSandboxReaction(selectedNodes, mergedCond);
     if (!res.matched || res.newNodes.length === 0) {
       const canFallbackStage2 = mergedCond.enableStage2Verify !== false && selectedNodes.length > 0;
@@ -1806,6 +1864,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           title: res.title,
           summary: res.summary,
           safetyWarning: res.safetyWarning,
+          writeError: undefined,
+          conditionFingerprint: runFingerprint,
+          isStale: false,
           stoichNotice: res.stoichNotice,
           stoichSummary: res.stoichSummary,
           confidenceTier: res.confidenceTier,
@@ -1814,12 +1875,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           recommendedSolvent: res.recommendedSolvent,
           conditionsUsed: res.conditionsUsed ?? mergedCond,
           competingPathways: res.competingPathways,
-          stage1Products: res.suggestedNodes?.map((bp) => ({
-            title: bp.title,
-            formula: computeSummary(bp.graph).formula,
-            notes: bp.notes,
-            graph: cloneGraph(bp.graph),
-          })),
+          stage1Products: res.suggestedNodes
+            ? sortStage1Products(
+                res.suggestedNodes.map((bp) => ({
+                  title: bp.title,
+                  formula: computeSummary(bp.graph).formula,
+                  notes: bp.notes,
+                  graph: cloneGraph(bp.graph),
+                }))
+              )
+            : undefined,
           stage1ReactantIds: selectedNodes.map((n) => n.id),
           stage1ReagentsText: res.title,
           stage1StepLabel: res.title,
@@ -1859,7 +1924,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             xtbCustomPath: latest.xtbCustomPath || undefined,
           });
           set((s) => {
-            if (!s.lastSandboxReport) return { lastSandboxReport: null };
+            if (!s.lastSandboxReport || s.lastSandboxReport.conditionFingerprint !== runFingerprint) {
+              return {};
+            }
             const aiCands = stage2Report.aiCandidates ?? [];
             const topValid = aiCands.find(
               (c) =>
@@ -1897,9 +1964,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           });
         })().catch(() => {
           set((s) => ({
-            lastSandboxReport: s.lastSandboxReport
-              ? { ...s.lastSandboxReport, isStage2Running: false }
-              : null,
+            lastSandboxReport:
+              s.lastSandboxReport && s.lastSandboxReport.conditionFingerprint === runFingerprint
+                ? { ...s.lastSandboxReport, isStage2Running: false }
+                : s.lastSandboxReport,
           }));
         });
       }
@@ -1991,6 +2059,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           title: res.title,
           summary: res.summary,
           safetyWarning: res.safetyWarning,
+          writeError: undefined,
+          conditionFingerprint: runFingerprint,
+          isStale: false,
           stoichNotice: res.stoichNotice,
           stoichSummary: selectedNodes
             .map((sn) => {
@@ -2007,13 +2078,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           recommendedSolvent: res.recommendedSolvent,
           conditionsUsed: res.conditionsUsed ?? mergedCond,
           competingPathways: res.competingPathways,
-          stage1Products: res.newNodes.map((bp, idx) => ({
-            title: bp.title,
-            formula: computeSummary(bp.graph).formula,
-            notes: bp.notes,
-            graph: cloneGraph(bp.graph),
-            writtenNodeId: existingProdIds[idx],
-          })),
+          stage1Products: sortStage1Products(
+            res.newNodes.map((bp, idx) => ({
+              title: bp.title,
+              formula: computeSummary(bp.graph).formula,
+              notes: bp.notes,
+              graph: cloneGraph(bp.graph),
+              writtenNodeId: existingProdIds[idx],
+            }))
+          ),
           stage1ReactantIds: selectedNodes.map((n) => n.id),
           stage1ReagentsText: primaryEb.reagentsText ?? res.title,
           stage1StepLabel: primaryEb.stepLabel ?? res.title,
@@ -2300,6 +2373,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         title: res.title,
         summary: cleanedSummary,
         safetyWarning: res.safetyWarning,
+        writeError: undefined,
+        conditionFingerprint: runFingerprint,
+        isStale: false,
         stoichNotice: res.stoichNotice,
         stoichSummary: computedStoichSummary,
         confidenceTier: res.confidenceTier,
@@ -2310,13 +2386,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         recommendedSolvent: res.recommendedSolvent,
         conditionsUsed: res.conditionsUsed ?? mergedCond,
         competingPathways: res.competingPathways,
-        stage1Products: res.newNodes.map((bp, idx) => ({
-          title: bp.title,
-          formula: computeSummary(bp.graph).formula,
-          notes: bp.notes,
-          graph: cloneGraph(bp.graph),
-          writtenNodeId: createdNodes[idx]?.id,
-        })),
+        stage1Products: sortStage1Products(
+          res.newNodes.map((bp, idx) => ({
+            title: bp.title,
+            formula: computeSummary(bp.graph).formula,
+            notes: bp.notes,
+            graph: cloneGraph(bp.graph),
+            writtenNodeId: createdNodes[idx]?.id,
+          }))
+        ),
         stage1ReactantIds: selectedNodes.map((n) => n.id),
         stage1ReagentsText: res.newEdges[0]?.reagentsText ?? res.title,
         stage1StepLabel: res.newEdges[0]?.stepLabel ?? res.title,
@@ -2389,7 +2467,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           xtbCustomPath: latest.xtbCustomPath || undefined,
         });
         set((s) => {
-          if (!s.lastSandboxReport) return { lastSandboxReport: null };
+          if (!s.lastSandboxReport || s.lastSandboxReport.conditionFingerprint !== runFingerprint) {
+            return {};
+          }
           const nextConfidenceTier =
             stage2Report.status === 'diverged'
               ? 'competing'
@@ -2761,6 +2841,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           mode === 'excess'
             ? `已设置「${targetTitle}」为过量（excess）${markedDirty > 0 ? '（关联反应箭头已变为虚线，可点击重算/配平）' : ''}`
             : `已将「${targetTitle}」设为足量（按配平系数）${markedDirty > 0 ? '（关联反应箭头已变为虚线，可点击重算/配平）' : ''}`,
+      };
+    });
+  },
+
+  resetAllStoichiometryToDefault: (targetNodeIds) => {
+    set((state) => {
+      const targetSet =
+        targetNodeIds && targetNodeIds.length > 0 ? new Set(targetNodeIds) : null;
+      let changedCount = 0;
+      const nodes = state.doc.nodes.map((n) => {
+        if (targetSet && !targetSet.has(n.id)) return n;
+        if (n.stoich_mode !== 'excess' && n.stoich_ratio == null) return n;
+        changedCount += 1;
+        return { ...n, stoich_mode: 'stoichiometric' as const, stoich_ratio: null };
+      });
+      if (changedCount === 0) {
+        return { statusMessage: '当前所有物质已处于默认足量（自动配平）状态' };
+      }
+      const edges = state.doc.edges.map((e) => ({ ...e, stoich_dirty: true }));
+      return {
+        doc: { ...state.doc, nodes, edges },
+        lastSandboxReport: state.lastSandboxReport
+          ? { ...state.lastSandboxReport, isStale: true }
+          : null,
+        statusMessage: `已将 ${changedCount} 个物质恢复为默认足量（自动配平）`,
       };
     });
   },
@@ -4528,11 +4633,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           lastSandboxReport: s.lastSandboxReport
             ? {
                 ...s.lastSandboxReport,
-                safetyWarning: s.lastSandboxReport.safetyWarning
-                  ? (s.lastSandboxReport.safetyWarning.includes(errMsg)
-                      ? s.lastSandboxReport.safetyWarning
-                      : `${s.lastSandboxReport.safetyWarning}；${errMsg}`)
-                  : errMsg,
+                writeError: errMsg,
               }
             : s.lastSandboxReport,
         }));
@@ -4819,9 +4920,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         lastSandboxReport: s.lastSandboxReport
           ? {
               ...s.lastSandboxReport,
-              safetyWarning: s.lastSandboxReport.safetyWarning
-                ? `${s.lastSandboxReport.safetyWarning}；${errMsg}`
-                : errMsg,
+              writeError: errMsg,
             }
           : s.lastSandboxReport,
       }));
@@ -5258,9 +5357,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         active3DSdf: patchedSdf,
         active3DSource: 'GFN2-xTB',
         active3DError: null,
-        heatmapMode: 'fukui-nuc',
         isXtbRunning: false,
-        statusMessage: `xTB 优化完成（能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh），已更新福井热图`,
+        statusMessage: `xTB 优化完成（能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh），已更新部分电荷与福井数据`,
       }));
     } catch (err: unknown) {
       set({

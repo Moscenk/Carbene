@@ -2189,8 +2189,18 @@ export async function runStage2ReactionVerification(
         `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
       );
     }
-    // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG，避免因跳过气相 xTB 整式相减而只显示定性文案
-    if (deltaGKjMol === null && inorganicGemResult?.reacted && typeof inorganicGemResult.deltaGKj === 'number') {
+    const inorgMissingThermoData = Boolean(
+      inorganicGemResult &&
+        (inorganicGemResult.summaryZh.includes('缺失标准') ||
+          inorganicGemResult.diagnostics.some((d) => d.includes('缺失')))
+    );
+    // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG；若无机 GEM 缺失标准热力学基线则严禁伪造 ΔG ≈ 0
+    if (
+      deltaGKjMol === null &&
+      inorganicGemResult?.reacted &&
+      !inorgMissingThermoData &&
+      typeof inorganicGemResult.deltaGKj === 'number'
+    ) {
       deltaGKjMol = inorganicGemResult.deltaGKj;
       deltaGSource = 'Inorganic-GEM';
     } else if (deltaGKjMol === null && typeof opts.stage1DeltaGKjMol === 'number') {
@@ -2198,7 +2208,10 @@ export async function runStage2ReactionVerification(
       deltaGSource = 'L1-BDE-Est';
     }
   } else if (inorganicGemResult?.reacted && inorganicGemResult.products.length > 0) {
-    deltaGKjMol = inorganicGemResult.deltaGKj;
+    const inorgMissingThermoData =
+      inorganicGemResult.summaryZh.includes('缺失标准') ||
+      inorganicGemResult.diagnostics.some((d) => d.includes('缺失'));
+    deltaGKjMol = inorgMissingThermoData ? null : inorganicGemResult.deltaGKj;
     deltaGSource = 'Inorganic-GEM';
   } else if (aiCandidates.length > 0 && aiCandidates[0].deltaGKjMol !== null) {
     deltaGKjMol = aiCandidates[0].deltaGKjMol;
@@ -2206,11 +2219,18 @@ export async function runStage2ReactionVerification(
     usedXtb = deltaGSource === 'GFN2-xTB';
   }
 
+  const missingThermoData = Boolean(
+    inorganicGemResult &&
+      (inorganicGemResult.summaryZh.includes('缺失标准') ||
+        inorganicGemResult.diagnostics.some((d) => d.includes('缺失')))
+  );
   const inheritedBarrier = realPathBarrierKj ?? opts.stage1DeltaGDaggerKjMol;
   const inheritedHalfLife = opts.stage1HalfLifeLabel;
   const thermoVerdictText =
     deltaGKjMol === null
-      ? '已跳过未配平/固相整式相减（见下方原子守恒说明）'
+      ? missingThermoData
+        ? '热力学基线数据缺失（ΔG 未知，仅供参考）'
+        : '已跳过未配平/固相整式相减（见下方原子守恒说明）'
       : deltaGKjMol < -10
         ? inheritedBarrier !== null && inheritedBarrier !== undefined
           ? `热力学强放能 · ΔG ≈ ${deltaGKjMol} kJ/mol，ΔG‡ ≈ ${inheritedBarrier} kJ/mol${inheritedHalfLife ? `（${inheritedHalfLife}）` : ''} [${deltaGSource}]`
@@ -2319,6 +2339,11 @@ export async function runStage2ReactionVerification(
     deltaGDaggerKjMol: effectiveBarrierKj,
     kineticVerdict: effectiveKineticVerdict,
     deltaGSource,
+    missingThermoData: missingThermoData || undefined,
+    spectatorFormulas:
+      inorganicGemResult?.spectatorFormulas && inorganicGemResult.spectatorFormulas.length > 0
+        ? inorganicGemResult.spectatorFormulas
+        : undefined,
     aiTopSmiles,
     aiConfidence,
     aiCandidates: aiCandidates.length > 0 ? aiCandidates : undefined,

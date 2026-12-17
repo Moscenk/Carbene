@@ -674,6 +674,8 @@ export interface Stage2VerificationReport {
   deltaGDaggerKjMol?: number | null;
   kineticVerdict?: string | null;
   deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM';
+  missingThermoData?: boolean;
+  spectatorFormulas?: string[];
   curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
   aiTopSmiles?: string | null;
   aiConfidence?: number | null;
