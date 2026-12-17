@@ -292,6 +292,10 @@ export function buildStandardSmallGraph(key: string, suffix = key): ChemGraph | 
       return mk([makeAtom(1, 1, 0, 0, -25, 0), makeAtom(2, 1, 0, 0, 25, 0)], [{ from: 1, to: 2, order: 1 }]);
     case 'O2':
       return mk([makeAtom(1, 8, 0, 0, -30, 0), makeAtom(2, 8, 0, 0, 30, 0)], [{ from: 1, to: 2, order: 2 }]);
+    case 'KCl':
+      return mk([makeAtom(1, 19, 1, 0, -35, 0), makeAtom(2, 17, -1, 0, 35, 0)]);
+    case 'NaCl':
+      return mk([makeAtom(1, 11, 1, 0, -35, 0), makeAtom(2, 17, -1, 0, 35, 0)]);
     case 'SO2':
       return mk(
         [makeAtom(1, 8, 0, 0, -50, 25), makeAtom(2, 16, 0, 0, 0, 0), makeAtom(3, 8, 0, 0, 50, 25)],

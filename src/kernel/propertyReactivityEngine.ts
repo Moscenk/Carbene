@@ -3051,6 +3051,61 @@ export function evaluateMixtureReactivityLocal(
     }
   }
 
+  // 8d) 卤酸盐固相双温区热分解（2 KClO3 -> 2 KCl + 3 O2↑ / 2 NaClO3 -> 2 NaCl + 3 O2↑）
+  // 仅在无溶剂（neat）固相/熔融加热条件下生效：无催化剂 >= 650 K，同锅存在 MnO2/Fe2O3/CuO 催化剂时降至 >= 490 K
+  if (solvent === 'neat') {
+    for (const halate of profiles) {
+      const isKClO3 = halate.formula === 'ClKO3' || halate.formula === 'KClO3';
+      const isNaClO3 = halate.formula === 'ClNaO3' || halate.formula === 'NaClO3';
+      if (!isKClO3 && !isNaClO3) continue;
+      const cat = profiles.find((p) => {
+        if (p.id === halate.id) return false;
+        const f = p.formula;
+        return f === 'MnO2' || f === 'O2Mn' || f === 'Fe2O3' || f === 'O3Fe2' || f === 'CuO' || f === 'OCu';
+      });
+      const thresholdK = cat ? 490 : 650;
+      if (tempK < thresholdK) continue;
+      const saltKey = isKClO3 ? 'KCl' : 'NaCl';
+      const saltTitle = isKClO3 ? '氯化钾' : '氯化钠';
+      const saltGraph = buildStandardSmallGraph(saltKey);
+      const o2Graph = buildStandardSmallGraph('O2');
+      if (saltGraph && o2Graph) {
+        const dg = -224.0;
+        const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
+        pathways.push({
+          title: cat
+            ? `氯酸盐催化固相热分解（2 ${halate.title} —[${cat.title}, Δ]→ 2 ${saltKey} + 3 O₂↑）`
+            : `氯酸盐高温热分解（2 ${halate.title} —[Δ]→ 2 ${saltKey} + 3 O₂↑）`,
+          reactionClass: 'redox_inorganic',
+          severity: 'warning',
+          confidenceTier: 'high',
+          summary: cat
+            ? `${cat.title} 作为多相催化剂将氯酸盐 Cl–O 键热裂解温度降至约 490–520 K，在无溶剂 ${Math.round(tempK)} K 下催化 ${halate.title} 彻底分解为 ${saltTitle} 与氧气（2 ${isKClO3 ? 'KClO₃' : 'NaClO₃'} → 2 ${saltKey} + 3 O₂↑，ΔrG° ≈ -224 kJ/mol，${kin.halfLifeLabel}）；催化剂 ${cat.title} 不消耗。`
+            : `无溶剂高温（${Math.round(tempK)} K ≥ 650 K）下 ${halate.title} 经熔融歧化与热分解转化为 ${saltTitle} 与氧气（2 ${isKClO3 ? 'KClO₃' : 'NaClO₃'} → 2 ${saltKey} + 3 O₂↑，ΔrG° ≈ -224 kJ/mol，${kin.halfLifeLabel}；中温段可伴生高氯酸盐中间体）。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+          participatingNodeIds: [halate.id],
+          ...(cat ? { catalystIds: [cat.id] } : {}),
+          reactantCoeffs: [2],
+          products: [
+            {
+              graph: saltGraph,
+              title: saltTitle,
+              coeff: 2,
+              notes: `${halate.title} 固相热分解生成的卤化盐`,
+            },
+            {
+              graph: o2Graph,
+              title: '氧气',
+              coeff: 3,
+              notes: `${halate.title} 热分解剧烈释放的 O₂(g)`,
+            },
+          ],
+        });
+      }
+    }
+  }
+
   // 9) SN2 nucleophilic substitution (primary/secondary sp3 C-X + strong nucleophile)
   for (const sub of profiles) {
     if (!sub.hasSn2AlkylHalide) continue;

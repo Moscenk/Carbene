@@ -626,6 +626,8 @@ export interface Stage2CandidateEval {
   consensusLevel?: ConsensusLevel;
   consensusNote?: string;
   tracks?: string[];
+  /** 仅用于前端展示的带计量系数/标准分子式标签（与机器可解析的纯 smiles 解耦） */
+  displayLabel?: string;
   /** 反应中维持原状且被识别为催化剂的输入节点 ID 列表 */
   catalystNodeIds?: string[];
   /** 去除原样未变催化剂碎片后的净产物 SMILES（便于画布只写入产物并把催化剂居中挂在箭头上） */

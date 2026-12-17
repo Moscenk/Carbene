@@ -665,8 +665,48 @@ fn fallback_standard_thermo_kj(hill: &str) -> Option<(f64, f64)> {
         "Mn2O3" | "O3Mn2" => Some((-881.1, -959.0)),
         "Mn3O4" | "O4Mn3" => Some((-1283.2, -1387.8)),
         "H2O2" => Some((-120.35, -187.78)),
+        // 常见氯酸盐、高氯酸盐与硝酸盐标准 ΔGf°(298) / ΔHf°(298) (NIST-JANAF / CRC, kJ/mol)
+        "ClKO3" | "KClO3" => Some((-296.25, -397.73)),
+        "ClNaO3" | "NaClO3" => Some((-262.3, -365.77)),
+        "ClKO4" | "KClO4" => Some((-303.1, -432.75)),
+        "KNO3" => Some((-394.86, -494.63)),
+        "NNaO3" | "NaNO3" => Some((-367.0, -467.85)),
         _ => None,
     }
+}
+
+/// 统一第三定律绝对基准离线热力学参数：(ΔHf°(298) [kJ/mol], S°(298) [J/(mol·K)], Cp(298) [J/(mol·K)])
+/// 用于与 NASA9 多项式 G_abs(T) = H°(T) - T·S°(T) 在严格同一零点尺度下参与 LP 最小化与 ΔrG 计算。
+fn fallback_third_law_thermo(hill: &str) -> Option<(f64, f64, f64)> {
+    match hill {
+        "MnO2" | "O2Mn" => Some((-520.03, 53.05, 54.14)),
+        "MnO" | "OMn" => Some((-385.22, 59.71, 45.44)),
+        "Mn2O3" | "O3Mn2" => Some((-959.0, 110.5, 107.7)),
+        "Mn3O4" | "O4Mn3" => Some((-1387.8, 155.6, 139.7)),
+        "H2O" => Some((-285.83, 69.95, 75.33)),
+        "H2O2" => Some((-187.78, 109.6, 89.1)),
+        "ClKO3" | "KClO3" => Some((-397.73, 143.1, 100.25)),
+        "ClNaO3" | "NaClO3" => Some((-365.77, 123.4, 100.0)),
+        "ClKO4" | "KClO4" => Some((-432.75, 151.0, 112.4)),
+        "KNO3" => Some((-494.63, 133.05, 96.4)),
+        "NNaO3" | "NaNO3" => Some((-467.85, 116.52, 92.88)),
+        "ClK" | "KCl" => Some((-436.75, 82.55, 51.30)),
+        "ClNa" | "NaCl" => Some((-411.15, 72.13, 50.50)),
+        "N3Na" | "NaN3" => Some((21.71, 96.86, 76.61)),
+        "KN3" => Some((-1.4, 104.2, 76.9)),
+        _ => None,
+    }
+}
+
+/// 按第三定律绝对基准近似计算 H(T) 与 G_abs(T) = H(T) - T·S(T) (kJ/mol)，与 eval_nasa9_thermo 完全同尺度
+fn eval_third_law_approx(hf_298: f64, s298_j: f64, cp_j: f64, temp_k: f64) -> (f64, f64) {
+    let t = temp_k.clamp(100.0, 6000.0);
+    let cp_kj = cp_j / 1000.0;
+    let s298_kj = s298_j / 1000.0;
+    let h_t = hf_298 + cp_kj * (t - 298.15);
+    let s_t = s298_kj + cp_kj * (t / 298.15).ln();
+    let g_t = h_t - t * s_t;
+    (h_t, g_t)
 }
 
 /// 卤素单质 (Cl2/Br2/I2) + 碱金属叠氮盐 (NaN3/KN3/LiN3)：
@@ -1623,28 +1663,37 @@ pub fn solve_equilibrium_with_conn(
         }
     }
 
-    // 补录常温固态/液态标准物种（防止 NASA CEA 仅收录高温相时被温区裁剪导致漏选，如 MnO2 在 298 K 被错误还原为金属 Mn）
-    let ambient_fallback_species: &[(&str, &str, f64, f64)] = &[
-        ("MnO2", "solid", -520.03, -465.14),
-        ("MnO", "solid", -385.22, -362.90),
-        ("Mn2O3", "solid", -959.0, -881.1),
-        ("Mn3O4", "solid", -1387.8, -1283.2),
-        ("H2O", "liquid", -285.83, -237.13),
-        ("H2O2", "liquid", -187.78, -120.35),
+    // 补录常温固态/液态标准物种（严格采用第三定律绝对基准 G_abs(T) = H(T) - T·S(T)，与 NASA9 同零点尺度）
+    let ambient_fallback_species: &[(&str, &str)] = &[
+        ("MnO2", "solid"),
+        ("MnO", "solid"),
+        ("Mn2O3", "solid"),
+        ("Mn3O4", "solid"),
+        ("H2O", "liquid"),
+        ("H2O2", "liquid"),
+        ("ClKO3", "solid"),
+        ("ClNaO3", "solid"),
+        ("ClKO4", "solid"),
+        ("KNO3", "solid"),
+        ("NNaO3", "solid"),
+        ("ClK", "solid"),
+        ("ClNa", "solid"),
     ];
-    for &(formula_ascii, phase, hf_298, gf_298) in ambient_fallback_species {
+    for &(formula_ascii, phase) in ambient_fallback_species {
         let key = (formula_ascii.to_string(), phase.to_string());
         if best_by_key.contains_key(&key) {
             continue;
         }
+        let Some((hf_298, s298_j, cp_j)) = fallback_third_law_thermo(formula_ascii) else {
+            continue;
+        };
         let Some(elems) = parse_formula_elements(formula_ascii) else {
             continue;
         };
         if !elems.keys().all(|k| elem_set.contains(k)) {
             continue;
         }
-        let ds_298 = (hf_298 - gf_298) / 298.15;
-        let g_t = hf_298 - temp_k * ds_298;
+        let (h_t, g_t) = eval_third_law_approx(hf_298, s298_j, cp_j, temp_k);
         best_by_key.insert(
             key,
             (
@@ -1653,7 +1702,7 @@ pub fn solve_equilibrium_with_conn(
                     formula_ascii: formula_ascii.to_string(),
                     phase: phase.to_string(),
                     elements: elems,
-                    h_kj: hf_298,
+                    h_kj: h_t,
                     g_kj: g_t,
                 },
             ),
@@ -1725,13 +1774,19 @@ pub fn solve_equilibrium_with_conn(
         {
             r_total_g += sp.g_kj * moles;
             r_total_h += sp.h_kj * moles;
+        } else if let Some((hf_298, s298_j, cp_j)) = fallback_third_law_thermo(r_hill) {
+            let (h_t, g_t) = eval_third_law_approx(hf_298, s298_j, cp_j, temp_k);
+            r_total_g += g_t * moles;
+            r_total_h += h_t * moles;
+            used_fallback_baseline = true;
         } else if let Some((gf_298, hf_298)) = fallback_standard_thermo_kj(r_hill) {
             r_total_g += gf_298 * moles;
             r_total_h += hf_298 * moles;
             used_fallback_baseline = true;
         } else {
             all_reactants_found = false;
-            missing_reactants.push(r_hill.clone());
+            let (df, _, _) = enrich_species_meta(Some(c), r_hill, "condensed");
+            missing_reactants.push(df);
         }
     }
 
@@ -1863,6 +1918,83 @@ pub fn solve_equilibrium_with_conn(
             products: Vec::new(),
             diagnostics: vec![diag],
         });
+    }
+
+    // Eyring 连续动力学评估（取代硬编码“冻结门”）：
+    // 对亚稳含氧酸根/叠氮盐的孤立热分解（无强酸/强还原剂参与时），按液相沸点上限 T_eff 与键裂解能垒 ΔG‡ 计算半衰期；
+    // 催化剂（如 MnO2 在无溶剂固相接触下）降低能垒 ΔΔG‡_cat ≈ 50 kJ/mol，由 Eyring 方程自然决定能否在当前温度起反应。
+    let has_strong_reductant_or_acid = reactant_elems.iter().any(|(h, _, _)| {
+        matches!(
+            h.as_str(),
+            "HCl" | "ClH" | "H2SO4" | "H2O4S" | "HNO3" | "HNO2" | "HBr" | "BrH" | "HI"
+                | "H2" | "CO" | "C" | "S" | "P" | "Al" | "Mg" | "Zn" | "Fe" | "Na" | "K"
+                | "AlH4Li" | "BH4Na" | "HNa" | "H2O2" | "Br2" | "Cl2" | "I2"
+        )
+    });
+    if !has_strong_reductant_or_acid {
+        let metastable_barrier_kj: Option<(&str, f64)> = reactant_elems.iter().find_map(|(h, _, _)| {
+            match h.as_str() {
+                "ClKO3" | "KClO3" | "ClNaO3" | "NaClO3" => Some(("氯酸盐 Cl–O 键热裂解", 185.0)),
+                "ClKO4" | "KClO4" => Some(("高氯酸盐 Cl–O 键热裂解", 210.0)),
+                "KNO3" | "NNaO3" | "NaNO3" => Some(("硝酸盐 N–O 键热裂解", 200.0)),
+                "N3Na" | "NaN3" | "KN3" | "LiN3" => Some(("叠氮盐 N–N 键热裂解", 165.0)),
+                _ => None,
+            }
+        });
+        if let Some((bond_label, base_barrier_kj)) = metastable_barrier_kj {
+            let solv_lower = req.solvent.trim().to_lowercase();
+            let is_neat = solv_lower.is_empty() || solv_lower == "neat";
+            let solvent_bp_k: f64 = match solv_lower.as_str() {
+                "water" => 373.15,
+                "protic_alcohol" => 351.45,
+                "anhydrous_thf" | "thf" => 339.15,
+                "dcm" => 312.75,
+                "acetonitrile" => 354.75,
+                "dmf" => 426.15,
+                "dmso" => 462.15,
+                "toluene" => 383.75,
+                _ => temp_k,
+            };
+            let t_eff = temp_k.min(solvent_bp_k).max(150.0);
+            let has_tm_oxide_cat = is_neat
+                && reactant_elems
+                    .iter()
+                    .any(|(h, _, _)| matches!(h.as_str(), "MnO2" | "O2Mn" | "Fe2O3" | "CuO"));
+            let eff_barrier_kj = if has_tm_oxide_cat {
+                base_barrier_kj - 50.0
+            } else {
+                base_barrier_kj
+            };
+            // Eyring 速率常数 k = (kB*T/h) * exp(-ΔG‡ / RT)
+            let ln_k = (2.08366e10_f64 * t_eff).ln() - (eff_barrier_kj * 1000.0) / (8.3144626 * t_eff);
+            let ln_t_half = 0.693147_f64.ln() - ln_k;
+            // 半衰期 > 10^6 s (~11.6 天) 视为当前温度下动力学惰性
+            if ln_t_half > (1.0e6_f64).ln() {
+                let onset_t = ((eff_barrier_kj * 1000.0) / (8.3144626 * 36.5)).round();
+                let dg_show = if all_reactants_found {
+                    (delta_g * 10.0).round() / 10.0
+                } else {
+                    0.0
+                };
+                let diag = format!(
+                    "Eyring 动力学评估：{bond_label}表观能垒 ΔG‡ ≈ {eff_barrier_kj:.0} kJ/mol，在有效温度 {t_eff:.0} K 下半衰期远超实验室尺度（估算起反应温度 T* ≈ {onset_t:.0} K）"
+                );
+                return Ok(InorganicEquilibriumResult {
+                    mode: "nasa9_gem".to_string(),
+                    reacted: false,
+                    delta_g_kj: dg_show,
+                    delta_h_kj: if all_reactants_found { (delta_h * 10.0).round() / 10.0 } else { 0.0 },
+                    temp_k,
+                    summary_zh: format!(
+                        "热力学有利但当前条件（{temp_k:.0} K · {solv_lower}）下动力学惰性（ΔG‡ ≈ {eff_barrier_kj:.0} kJ/mol，估算起反应温度 ≥ {onset_t:.0} K{}）",
+                        if !is_neat { "，需无溶剂固相加热" } else { "" }
+                    ),
+                    equation_text: String::new(),
+                    products: Vec::new(),
+                    diagnostics: vec![diag],
+                });
+            }
+        }
     }
 
     let raw_moles: Vec<f64> = active.iter().map(|(_, m_p)| *m_p).collect();

@@ -915,10 +915,12 @@ export async function runStage2ReactionVerification(
             mainP.smiles && !/^(O|N|S|C|P|F|Cl|Br|I)$/.test(mainP.smiles.trim())
               ? mainP.smiles
               : (mainP.displayFormula || mainP.formula || mainP.smiles);
+          const pureMainSmiles = mainP.smiles || mainP.formula || mainP.displayFormula;
           const gemCand: Stage2CandidateEval = {
-            smiles: mainP.moles > 1 ? `${mainP.moles} ${mainLabel}` : mainLabel,
+            smiles: pureMainSmiles,
+            displayLabel: mainP.moles > 1 ? `${mainP.moles} ${mainLabel}` : mainLabel,
             score: missingThermoData ? 45.0 : 94.0,
-            deltaGKjMol: inorganicGemResult.deltaGKj,
+            deltaGKjMol: missingThermoData ? null : inorganicGemResult.deltaGKj,
             deltaGSource: 'Inorganic-GEM',
             reactionLabel: inorganicGemResult.equationText || '无机热力学平衡',
             isRuleMatch: mode === 'verify',

@@ -2389,7 +2389,7 @@ export const InfiniteCanvas: React.FC = () => {
                           >
                             <div className="min-w-0 flex-1">
                               <div className="font-mono text-slate-200 truncate">
-                                #{idx + 1} {cand.smiles}
+                                #{idx + 1} {cand.displayLabel ?? cand.smiles}
                                 {cand.byproducts && cand.byproducts.length > 0 && (
                                   <span className="ml-1.5">
                                     {cand.byproducts.map((b, bi) => (

@@ -4305,15 +4305,68 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const reactantNodes = resolvedReactants.length > 0 ? resolvedReactants : fallbackSrc ? [fallbackSrc] : [];
     const anchorSrc = reactantNodes[0];
 
+    const normalizeCandidateSmiles = (raw: string): string => {
+      const stripped = raw
+        .trim()
+        .replace(/^\d+(?:\.\d+)?\s+/, '')
+        .replace(/[↑↓]/g, '')
+        .replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (ch) => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(ch)))
+        .trim();
+      const formulaToSmiles: Record<string, string> = {
+        H2O: 'O',
+        O2: 'O=O',
+        N2: 'N#N',
+        H2: '[H][H]',
+        CO2: 'O=C=O',
+        CO: '[C-]#[O+]',
+        NH3: 'N',
+        H2O2: 'OO',
+        KCl: '[K+].[Cl-]',
+        ClK: '[K+].[Cl-]',
+        NaCl: '[Na+].[Cl-]',
+        ClNa: '[Na+].[Cl-]',
+        KBr: '[K+].[Br-]',
+        BrK: '[K+].[Br-]',
+        NaBr: '[Na+].[Br-]',
+        BrNa: '[Na+].[Br-]',
+        KI: '[K+].[I-]',
+        NaI: '[Na+].[I-]',
+        MnO2: 'O=[Mn]=O',
+        O2Mn: 'O=[Mn]=O',
+        MnO: '[Mn]=O',
+        Mn2O3: 'O=[Mn]O[Mn]=O',
+        Mn3O4: 'O=[Mn]O[Mn]O[Mn]=O',
+        KClO3: '[K+].[O-]Cl(=O)=O',
+        ClKO3: '[K+].[O-]Cl(=O)=O',
+        NaClO3: '[Na+].[O-]Cl(=O)=O',
+        ClNaO3: '[Na+].[O-]Cl(=O)=O',
+        KClO4: '[K+].[O-]Cl(=O)(=O)=O',
+        ClKO4: '[K+].[O-]Cl(=O)(=O)=O',
+        KNO3: '[K+].[O-][N+](=O)[O-]',
+        NaNO3: '[Na+].[O-][N+](=O)[O-]',
+        CaCO3: '[Ca+2].[O-]C(=O)[O-]',
+        CaO: '[Ca+2].[O-2]',
+      };
+      return formulaToSmiles[stripped] ?? stripped;
+    };
+
     try {
       const stamp = Date.now();
-      const speciesSmilesList = splitMultiComponentSmilesIntoSpecies(smiles);
-      const effectiveSpeciesSmiles = speciesSmilesList.length > 0 ? speciesSmilesList : [smiles];
+      const cleanedInput = normalizeCandidateSmiles(smiles);
+      const speciesSmilesList = splitMultiComponentSmilesIntoSpecies(cleanedInput);
+      const effectiveSpeciesSmiles = speciesSmilesList.length > 0 ? speciesSmilesList : [cleanedInput];
 
       const primaryNodes: CanvasNode[] = [];
+      const failedSpecies: string[] = [];
       for (let sIdx = 0; sIdx < effectiveSpeciesSmiles.length; sIdx++) {
-        const spSmiles = effectiveSpeciesSmiles[sIdx];
-        const mol2d = await smilesTo2DMolfileWorker(spSmiles);
+        const spSmiles = normalizeCandidateSmiles(effectiveSpeciesSmiles[sIdx]);
+        let mol2d: string;
+        try {
+          mol2d = await smilesTo2DMolfileWorker(spSmiles);
+        } catch (parseErr) {
+          failedSpecies.push(`${effectiveSpeciesSmiles[sIdx]} (${parseErr instanceof Error ? parseErr.message : String(parseErr)})`);
+          continue;
+        }
         const nodeId = sIdx === 0 ? `node-pred-${stamp}` : `node-pred-${stamp}-sp${sIdx}`;
         const [, parsedGraph] = await parseMolfileV2000(mol2d, nodeId);
         const analyzed = await analyzeGraph(parsedGraph, true);
@@ -4350,6 +4403,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ? `${reagentsText} 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${spSmiles}）· ⚠ 原子不守恒参考碎片（${atomMismatchWarning}），仅供结构提示、非真实产物`
             : `${reagentsText} 离线预测（置信分 ${(score * 100).toFixed(1)}%，SMILES: ${spSmiles}）`,
         });
+      }
+
+      if (primaryNodes.length === 0) {
+        const detail = failedSpecies.length > 0 ? failedSpecies.join('；') : `无法解析 ${smiles}`;
+        const errMsg = `写入失败：候选结构「${smiles}」无法转换为合法分子图（${detail}）`;
+        set((s) => ({
+          statusMessage: errMsg,
+          lastSandboxReport: s.lastSandboxReport
+            ? {
+                ...s.lastSandboxReport,
+                safetyWarning: s.lastSandboxReport.safetyWarning
+                  ? `${s.lastSandboxReport.safetyWarning}；${errMsg}`
+                  : errMsg,
+              }
+            : s.lastSandboxReport,
+        }));
+        return;
       }
 
       const prodNode = primaryNodes[0];
@@ -4400,7 +4470,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       for (let bIdx = 0; bIdx < resolvedByproducts.length; bIdx++) {
         const bp = resolvedByproducts[bIdx];
         try {
-          const bpMol = await smilesTo2DMolfileWorker(bp.smiles);
+          const bpNormSmiles = normalizeCandidateSmiles(bp.smiles || bp.formula);
+          const bpMol = await smilesTo2DMolfileWorker(bpNormSmiles);
           const bpNodeId = `node-pred-bp-${stamp}-${bIdx}`;
           const [, bpParsed] = await parseMolfileV2000(bpMol, bpNodeId);
           const bpAnalyzed = await analyzeGraph(bpParsed, true);
@@ -4596,9 +4667,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         scheduleNodeNameEnrichment(bpEntry.node.id, bpEntry.node.title, bpEntry.node.graph, set);
       }
     } catch (e) {
-      set({
-        statusMessage: `预测 SMILES 解析失败：${e instanceof Error ? e.message : String(e)}`,
-      });
+      const errMsg = `写入失败：预测 SMILES「${smiles}」解析异常（${e instanceof Error ? e.message : String(e)}）`;
+      set((s) => ({
+        statusMessage: errMsg,
+        lastSandboxReport: s.lastSandboxReport
+          ? {
+              ...s.lastSandboxReport,
+              safetyWarning: s.lastSandboxReport.safetyWarning
+                ? `${s.lastSandboxReport.safetyWarning}；${errMsg}`
+                : errMsg,
+            }
+          : s.lastSandboxReport,
+      }));
     }
   },
 

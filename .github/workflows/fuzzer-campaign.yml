@@ -16,8 +16,8 @@ on:
         required: false
         default: 'full-stack'
   schedule:
-    # Twice daily at 06:00 and 18:00 Beijing Time (UTC 22:00 & 10:00), zero-token offline campaign
-    - cron: '0 10,22 * * *'
+    # Every 3 hours (at :17 past the hour to avoid top-of-hour GitHub scheduler congestion), zero-token offline campaign
+    - cron: '17 */3 * * *'
 
 permissions:
   contents: write
