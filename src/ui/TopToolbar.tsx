@@ -215,7 +215,7 @@ export const TopToolbar: React.FC = () => {
           : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700';
 
   return (
-    <header className="h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-2 sm:px-3 flex items-center justify-between gap-1.5 sm:gap-2 select-none min-w-0">
+    <header className="min-h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-1.5 sm:gap-2 select-none min-w-0 overflow-x-auto">
       {/* 左侧品牌、运行模式标识（Web Lite / Desktop Lite|Standard|Extended）与上下文返回/新建 */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
         <div className="flex items-center gap-1.5 pr-1.5 sm:pr-2 border-r border-slate-800 shrink-0">

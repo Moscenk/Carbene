@@ -6842,13 +6842,15 @@ async function runAsyncArchitectureTests() {
       reactionModelStatus: null,
       graphEditModelStatus: null,
     });
+    const emptyKb = { exists: false, path: '', totalCount: 0, tier0Count: 0, tier1Count: 0, sizeBytes: 0, dbKind: 'none', sources: [], extraTables: [] };
+    const fullKb = { exists: true, path: 'carbene_core.sqlite', totalCount: 521000, tier0Count: 10000, tier1Count: 511000, sizeBytes: 588861440, dbKind: 'core', sources: ['pubchem'], extraTables: ['nasa9'] };
     const edLite = computeRuntimeEdition({
       isDesktop: true,
       capabilities: {
         xtb: { available: false, path: null, version: null, message: '' },
         obabel: { available: false, path: null, version: null, message: '' },
       },
-      kbSqliteStats: { exists: false, dbPath: '', totalCount: 0, organicCount: 0, inorganicCount: 0, thermoCount: 0, spectrumCount: 0, nasa9Count: 0 },
+      kbSqliteStats: emptyKb,
       reactionModelStatus: null,
       graphEditModelStatus: { installed: false, onnxReady: false, builtinCoreReady: true, modelDir: '', modelPath: null, modelId: '', message: '' },
     });
@@ -6858,7 +6860,7 @@ async function runAsyncArchitectureTests() {
         xtb: { available: true, path: 'xtb.exe', version: '6.8.0', message: '' },
         obabel: { available: false, path: null, version: null, message: '' },
       },
-      kbSqliteStats: { exists: false, dbPath: '', totalCount: 0, organicCount: 0, inorganicCount: 0, thermoCount: 0, spectrumCount: 0, nasa9Count: 0 },
+      kbSqliteStats: emptyKb,
       reactionModelStatus: null,
       graphEditModelStatus: null,
     });
@@ -6868,7 +6870,7 @@ async function runAsyncArchitectureTests() {
         xtb: { available: true, path: 'xtb.exe', version: '6.8.0', message: '' },
         obabel: { available: false, path: null, version: null, message: '' },
       },
-      kbSqliteStats: { exists: true, dbPath: 'carbene_core.sqlite', totalCount: 521000, organicCount: 400000, inorganicCount: 121000, thermoCount: 50000, spectrumCount: 10000, nasa9Count: 2000 },
+      kbSqliteStats: fullKb,
       reactionModelStatus: null,
       graphEditModelStatus: { installed: true, onnxReady: true, builtinCoreReady: true, modelDir: '', modelPath: 'graphedit_be.onnx', modelId: 'ge', message: '' },
     });
@@ -6879,7 +6881,7 @@ async function runAsyncArchitectureTests() {
         xtb: { available: false, path: null, version: null, message: '' },
         obabel: { available: false, path: null, version: null, message: '' },
       },
-      kbSqliteStats: { exists: false, dbPath: '', totalCount: 0, organicCount: 0, inorganicCount: 0, thermoCount: 0, spectrumCount: 0, nasa9Count: 0 },
+      kbSqliteStats: emptyKb,
       reactionModelStatus: null,
       graphEditModelStatus: null,
     });
@@ -6887,7 +6889,7 @@ async function runAsyncArchitectureTests() {
       isDesktop: true,
       isMobile: true,
       capabilities: null,
-      kbSqliteStats: { exists: true, dbPath: 'carbene_core.sqlite', totalCount: 521000, organicCount: 400000, inorganicCount: 121000, thermoCount: 50000, spectrumCount: 10000, nasa9Count: 2000 },
+      kbSqliteStats: fullKb,
       reactionModelStatus: null,
       graphEditModelStatus: null,
     });
@@ -6895,7 +6897,7 @@ async function runAsyncArchitectureTests() {
       isDesktop: true,
       isMobile: true,
       capabilities: null,
-      kbSqliteStats: { exists: true, dbPath: 'carbene_core.sqlite', totalCount: 521000, organicCount: 400000, inorganicCount: 121000, thermoCount: 50000, spectrumCount: 10000, nasa9Count: 2000 },
+      kbSqliteStats: fullKb,
       reactionModelStatus: null,
       graphEditModelStatus: { installed: true, onnxReady: true, builtinCoreReady: true, modelDir: '', modelPath: 'graphedit_be.onnx', modelId: 'ge', message: '' },
     });

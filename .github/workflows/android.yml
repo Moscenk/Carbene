@@ -62,11 +62,24 @@ jobs:
           pnpm exec tsc --noEmit
           pnpm test
 
-      - name: Initialize Tauri Android project & build arm64 APK
+      - name: Initialize Tauri Android project
+        shell: bash
+        run: pnpm tauri android init --ci
+
+      - name: Bundle Android arm64 ONNX Runtime (libonnxruntime.so) for Mobile Extended
         shell: bash
         run: |
-          pnpm tauri android init --ci
-          pnpm tauri android build --apk --target aarch64
+          ORT_VER="1.22.0"
+          AAR_URL="https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/${ORT_VER}/onnxruntime-android-${ORT_VER}.aar"
+          mkdir -p /tmp/ort-aar src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a
+          curl -fsSL "$AAR_URL" -o /tmp/ort-aar/ort.aar
+          unzip -o -q /tmp/ort-aar/ort.aar 'jni/arm64-v8a/libonnxruntime.so' -d /tmp/ort-aar
+          cp /tmp/ort-aar/jni/arm64-v8a/libonnxruntime.so src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
+          ls -lh src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
+
+      - name: Build Android arm64 APK
+        shell: bash
+        run: pnpm tauri android build --apk --target aarch64
 
       - name: Collect APK artifact
         shell: bash

@@ -164,6 +164,22 @@ pub(crate) fn find_ort_dylib(model_dir: Option<&Path>, data_root: Option<&Path>)
 
 pub(crate) fn get_ort_env(model_dir: Option<&Path>) -> Result<&'static Environment, String> {
     let res = ORT_ENV.get_or_init(|| {
+        #[cfg(target_os = "android")]
+        {
+            if let Some(dylib) = find_ort_dylib(model_dir, None) {
+                return ort::init_from(&dylib)
+                    .map_err(|e| format!("加载 Android ONNX Runtime 失败 ({}): {e}", dylib.display()))?
+                    .with_name("carbene-reaction-t5")
+                    .build()
+                    .map_err(|e| format!("初始化 Android ONNX Runtime 环境失败: {e}"));
+            }
+            return ort::init_from("libonnxruntime.so")
+                .map_err(|e| format!("从 APK nativeLibraryDir 加载 libonnxruntime.so 失败: {e}"))?
+                .with_name("carbene-reaction-t5")
+                .build()
+                .map_err(|e| format!("初始化 Android ONNX Runtime 环境失败: {e}"));
+        }
+        #[cfg(not(target_os = "android"))]
         if let Some(dylib) = find_ort_dylib(model_dir, None) {
             ort::init_from(&dylib)
                 .map_err(|e| format!("加载 ONNX Runtime 动态库失败 ({}): {e}", dylib.display()))?
@@ -811,6 +827,14 @@ pub(crate) async fn ensure_ort_dylib(
     model_dir: &Path,
     mirror_prefix: Option<&str>,
 ) -> Result<PathBuf, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, model_dir, mirror_prefix);
+        // Android APK 已内置 jniLibs/arm64-v8a/libonnxruntime.so，由系统 dlopen 直接加载（符合 Android 10+ W^X 策略）
+        return Ok(PathBuf::from(ORT_DYLIB_NAME));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
     let (data_root, _) = resolve_data_root(app)?;
     if let Some(existing) = find_ort_dylib(Some(model_dir), Some(&data_root)) {
         return Ok(existing);
@@ -841,41 +865,36 @@ pub(crate) async fn ensure_ort_dylib(
         .map_err(|e| format!("创建 ONNX Runtime 临时解压目录失败: {e}"))?;
 
     #[cfg(target_os = "windows")]
-    let extract_res = {
-        let mut cmd = Command::new("powershell");
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                archive_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
-                stage_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
-            ),
-        ])
-        .output()
-        .await
-    };
+    {
+        let res = crate::storage::extract_zip_pure(&archive_path, &stage_dir).await;
+        let _ = std::fs::remove_file(&archive_path);
+        if let Err(e) = res {
+            let _ = std::fs::remove_dir_all(&stage_dir);
+            return Err(format!("解压 ONNX Runtime 失败: {e}"));
+        }
+    }
 
     #[cfg(not(target_os = "windows"))]
-    let extract_res = Command::new("tar")
-        .args([
-            "-xzf",
-            &archive_path.to_string_lossy(),
-            "-C",
-            &stage_dir.to_string_lossy(),
-        ])
-        .output()
-        .await;
+    {
+        let extract_res = Command::new("tar")
+            .args([
+                "-xzf",
+                &archive_path.to_string_lossy(),
+                "-C",
+                &stage_dir.to_string_lossy(),
+            ])
+            .output()
+            .await;
 
-    let _ = std::fs::remove_file(&archive_path);
-    let out = extract_res.map_err(|e| format!("解压 ONNX Runtime 失败: {e}"))?;
-    if !out.status.success() {
-        let _ = std::fs::remove_dir_all(&stage_dir);
-        return Err(format!(
-            "解压 ONNX Runtime 失败: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+        let _ = std::fs::remove_file(&archive_path);
+        let out = extract_res.map_err(|e| format!("解压 ONNX Runtime 失败: {e}"))?;
+        if !out.status.success() {
+            let _ = std::fs::remove_dir_all(&stage_dir);
+            return Err(format!(
+                "解压 ONNX Runtime 失败: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
     }
 
     // 递归复制 lib 目录中的动态库到 ort_dir
@@ -904,6 +923,7 @@ pub(crate) async fn ensure_ort_dylib(
         return Err(format!("解压后未找到 {ORT_DYLIB_NAME}"));
     }
     Ok(target)
+    }
 }
 
 /// 下载预量化的 INT8 ONNX 模型包并解压到 model_dir（纯 Rust 原生推理，无需任何 Python 环境）。
@@ -950,43 +970,9 @@ pub async fn download_int8_model(
     let archive_path = model_dir.join(INT8_ASSET_NAME);
     std::fs::write(&archive_path, &bytes).map_err(|e| format!("写入模型包失败: {e}"))?;
 
-    #[cfg(target_os = "windows")]
-    let extract_res = {
-        let mut cmd = Command::new("powershell");
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                archive_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
-                model_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
-            ),
-        ])
-        .output()
-        .await
-    };
-
-    #[cfg(not(target_os = "windows"))]
-    let extract_res = Command::new("unzip")
-        .args([
-            "-o",
-            &archive_path.to_string_lossy(),
-            "-d",
-            &model_dir.to_string_lossy(),
-        ])
-        .output()
-        .await;
-
+    let extract_res = crate::storage::extract_zip_pure(&archive_path, &model_dir).await;
     let _ = std::fs::remove_file(&archive_path);
-
-    let out = extract_res.map_err(|e| format!("解压模型包失败: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "解压 INT8 模型包失败: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
+    extract_res.map_err(|e| format!("解压 INT8 模型包失败: {e}"))?;
 
     if !has_native_onnx_bundle(&model_dir) {
         return Err(format!(

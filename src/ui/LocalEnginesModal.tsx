@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Cpu, RefreshCw, TriangleAlert, X } from 'lucide-react';
-import { isReactionModelReady, isTauriRuntime } from '../kernel/kernelBridge';
+import { installTier1Kb, isReactionModelReady, isTauriRuntime } from '../kernel/kernelBridge';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -72,6 +72,8 @@ export const LocalEnginesModal: React.FC = () => {
   const importAppConfig = useWorkspaceStore((s) => s.importAppConfig);
 
   const isDesktop = isTauriRuntime();
+  const isMobile = isMobileRuntime(runtimePlatform);
+  const [isDownloadingKb, setIsDownloadingKb] = useState(false);
   const [isDownloadingInt8, setIsDownloadingInt8] = useState(false);
   const [isDownloadingGe, setIsDownloadingGe] = useState(false);
   const [geLocalPath, setGeLocalPath] = useState('');
@@ -218,6 +220,51 @@ export const LocalEnginesModal: React.FC = () => {
             <p className="text-slate-400">
               弯箭头推演、投料收率计算、电荷分析、Hückel 芳香性判定、Mol/SDF 解析与 Smart-PNG 导出。
             </p>
+          </div>
+
+          {/* 52w 核心离线库 + NASA9（Standard 档核心扩展包） */}
+          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-100">52w 核心离线物质库 + NASA9 热力学（Standard 档）</span>
+              <span
+                className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
+                  kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000
+                    ? 'cb-pill-success'
+                    : 'cb-pill-warn'
+                }`}
+              >
+                {kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000
+                  ? `已就绪 (${kbSqliteStats.totalCount.toLocaleString()} 条)`
+                  : '待安装'}
+              </span>
+            </div>
+            <p className="text-slate-400">
+              {kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000
+                ? `已挂载本地 SQLite 核心库（共 ${kbSqliteStats.totalCount.toLocaleString()} 条物质，${(kbSqliteStats.sizeBytes / 1024 / 1024).toFixed(0)} MB，含 NASA9 高温热力学与理化表）。`
+                : '安装后解锁 52 万条中英结构检索与 NASA9 无机吉布斯自由能最小化（GEM），桌面端与移动端均支持一键下载解压。'}
+            </p>
+            {isDesktop && !(kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000) && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isDownloadingKb}
+                  onClick={() => {
+                    setNotice(null);
+                    setIsDownloadingKb(true);
+                    void installTier1Kb(undefined, hfMirror.trim() || undefined)
+                      .then(() => Promise.all([refreshCapabilities(), refreshReactionModelStatus(), refreshGraphEditModelStatus()]))
+                      .then(() => flash('52w 核心离线库已下载并安装就绪，已升级至 Standard 档'))
+                      .catch((err: unknown) =>
+                        flashError(err instanceof Error ? err.message : String(err))
+                      )
+                      .finally(() => setIsDownloadingKb(false));
+                  }}
+                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                >
+                  {isDownloadingKb ? '正在下载并解压 52w 核心库…' : '一键下载安装 52w 核心离线库 (~220 MB)'}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* GFN2-xTB 量化引擎 */}
@@ -443,7 +490,8 @@ export const LocalEnginesModal: React.FC = () => {
             />
           </div>
 
-          {/* 移动硬盘便携模式与配置迁移 */}
+          {/* 移动硬盘便携模式与配置迁移（仅桌面端显示） */}
+          {!isMobile && (
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-100">移动硬盘便携模式与配置迁移</span>
@@ -498,6 +546,7 @@ export const LocalEnginesModal: React.FC = () => {
               </button>
             </div>
           </div>
+          )}
 
           <button
             type="button"
