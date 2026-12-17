@@ -1111,6 +1111,142 @@ function deduceMultiReactantMixture(
     }
   }
   const { catalyst: inferredCat, catalystIds } = inferCatalystFromNodes(selectedNodes);
+
+  // 多相催化合成氨（Haber-Bosch）：N2 + 3 H2 ⇌ 2 NH3（Fe/Ru/Os 催化剂 + 可选 Al2O3/K2O/CaO 助催化剂，T >= 473 K）
+  {
+    const n2Node = selectedNodes.find((n) => computeSummary(n.graph).formula === 'N2');
+    const h2Node = selectedNodes.find((n) => computeSummary(n.graph).formula === 'H2');
+    const catMetalNodes = selectedNodes.filter((n) => {
+      const f = computeSummary(n.graph).formula;
+      return f === 'Fe' || f === 'Ru' || f === 'Os';
+    });
+    const hasHaberCat =
+      catMetalNodes.length > 0 ||
+      /fe|铁|ru|钌|os|haber|哈伯/i.test(cond.catalyst || inferredCat || '');
+    if (n2Node && h2Node && hasHaberCat && cond.tempK >= 473) {
+      const promoterNodes = selectedNodes.filter((n) => {
+        const f = computeSummary(n.graph).formula;
+        return f === 'Al2O3' || f === 'K2O' || f === 'CaO' || f === 'MgO';
+      });
+      const hasK2O = promoterNodes.some((n) => computeSummary(n.graph).formula === 'K2O');
+      const hasAl2O3 = promoterNodes.some((n) => computeSummary(n.graph).formula === 'Al2O3');
+      const allCatNodes = [...catMetalNodes, ...promoterNodes];
+      const allCatIds = Array.from(new Set(allCatNodes.map((n) => n.id)));
+      const pAtm = Math.max(0.01, cond.pressureAtm ?? 1.0);
+      // 标准热力学（N2 + 3 H2 ⇌ 2 NH3）：ΔH° = -92.4 kJ/mol, ΔS° = -198.8 J/(mol·K), Δn = -2
+      const dgStd = -92.4 + 0.1988 * cond.tempK;
+      const dgPress = -2 * 0.008314 * cond.tempK * Math.log(pAtm);
+      const dgTotal = Math.round((dgStd + dgPress) * 10) / 10;
+      const dgBarrier = hasK2O ? 72 : 84;
+      const nh3Graph = analyzeGraphLocal(
+        {
+          id: 'haber-nh3',
+          revision: 1,
+          atoms: [
+            {
+              id: 1,
+              atomic_num: 7,
+              formal_charge: 0,
+              lone_pairs: 1,
+              radical_electrons: 0,
+              implicit_h: 3,
+              pos_2d: [260, 190],
+              pos_3d: null,
+            },
+          ],
+          bonds: [],
+          overlays: {
+            partial_charges: [0],
+            charge_source: 'GasteigerL1',
+            fukui_nucleophilic: null,
+            fukui_electrophilic: null,
+            hbd_atoms: [],
+            hba_atoms: [],
+            diagnostics: [],
+          },
+        },
+        true
+      ).graph;
+      const hasLiAlH4 = selectedNodes.some((n) => {
+        const f = computeSummary(n.graph).formula;
+        return f === 'AlH4Li' || (f === 'AlLi' && /氢化铝锂|LiAlH4|LAH/i.test(n.title));
+      });
+      const promoterDesc =
+        promoterNodes.length > 0
+          ? `（含助催化剂 ${promoterNodes.map((n) => n.title).join(' + ')}：${hasAl2O3 ? 'Al₂O₃ 防烧结结构助剂' : ''}${hasAl2O3 && hasK2O ? '，' : ''}${hasK2O ? 'K₂O 供电子降低 N≡N 解离能垒' : ''}）`
+          : '';
+      const haberCandidate: SandboxDeductionResult = {
+        matched: true,
+        layer0ProductsComplete: true,
+        stage2Resolved: true,
+        funnelStage: 'Stage 2B',
+        reactionClass: 'catalytic_hydrogenation',
+        deltaGKjMol: dgTotal,
+        deltaGDaggerKjMol: dgBarrier,
+        halfLifeLabel: cond.tempK >= 573 ? '秒级（表面催化）' : '分钟级（表面催化）',
+        kineticsSummary: `ΔG(${cond.tempK} K, ${pAtm} atm) ≈ ${dgTotal > 0 ? '+' : ''}${dgTotal} kJ/mol · ΔG‡ ≈ ${dgBarrier} kJ/mol（多相铁基催化）`,
+        confidenceTier: 'high',
+        catalystNodeIds: allCatIds,
+        title: `哈伯-博施催化合成氨（N₂ + 3 H₂ ⇌ 2 NH₃）`,
+        summary: `在 ${cond.tempK} K、${pAtm} atm 与铁基催化剂${promoterDesc}表面上，N₂ 发生解离化学吸附（决速步 ΔG‡ ≈ ${dgBarrier} kJ/mol），随后与吸附态 *H 逐步加氢生成 NH₃（N₂ + 3 H₂ ⇌ 2 NH₃，ΔG ≈ ${dgTotal > 0 ? '+' : ''}${dgTotal} kJ/mol）。加压（Δn = -2）显著推动平衡向合成氨方向移动。`,
+        safetyWarning: hasLiAlH4
+          ? '⚠ 检测到同锅含氢化铝锂（LiAlH₄）：LiAlH₄ 在 > 423 K（150 °C）即发生剧烈热分解（放 H₂），不可与高温高压哈伯法合成氨体系同锅共存，已将其标记为非催化旁观/失活组分。'
+          : undefined,
+        conditionsUsed: cond,
+        mechanismName: 'Haber–Bosch 多相表面解离加氢机理',
+        mechanismStages: [
+          {
+            kind: 'ts',
+            shortLabel: 'TS₁ (N≡N 解离)',
+            label: 'TS₁：N₂ 在 Fe/K₂O 表面解离化学吸附（决速步）',
+            xi: 0.35,
+            description: `K₂O 电子助剂向 Fe d 带供电子，反键 π* 反馈削弱 N≡N 三键，活化能垒降至 ΔG‡ ≈ ${dgBarrier} kJ/mol。`,
+          },
+          {
+            kind: 'intermediate',
+            shortLabel: 'Int (*NH / *NH₂)',
+            label: '表面吸附中间体：*N + *H → *NH → *NH₂',
+            xi: 0.65,
+            description: 'H₂ 在 Fe 表面无垒解离为 *H，逐步迁移加氢形成表面 *NH 与 *NH₂ 中间体。',
+          },
+          {
+            kind: 'ts',
+            shortLabel: 'TS₂ (NH₃ 脱附)',
+            label: 'TS₂：*NH₃ 表面脱附释放气相氨',
+            xi: 0.88,
+            description: '最终加氢生成 *NH₃ 并从铁表面脱附，催化剂活性位点再生进入下一循环。',
+          },
+        ],
+        newNodes: [
+          {
+            tempKey: 'haber_nh3',
+            title: '氨 (NH₃)',
+            notes: `哈伯-博施法主产物（${cond.tempK} K, ${pAtm} atm, ΔG ≈ ${dgTotal > 0 ? '+' : ''}${dgTotal} kJ/mol）`,
+            graph: nh3Graph,
+            spinLabel: '主产物',
+          },
+        ],
+        newEdges: [
+          {
+            reactantRefs: [`existing:${n2Node.id}`, `existing:${h2Node.id}`],
+            productRefs: ['new:haber_nh3'],
+            reactantCoeffs: [1, 3],
+            productCoeffs: [2],
+            reagentsText: `Fe${hasAl2O3 ? '/Al₂O₃' : ''}${hasK2O ? '/K₂O' : ''} · ${cond.tempK} K · ${pAtm} atm`,
+            stepLabel: 'Haber-Bosch 合成氨',
+            yieldPercent: pAtm >= 30 ? 32 : 12,
+            arrowKind: 'equilibrium',
+          },
+        ],
+      };
+      const verifiedHaber = enforceGlobalConservationGate(selectedNodes, haberCandidate, {
+        strictBlock: true,
+      });
+      if (verifiedHaber.matched) {
+        return verifiedHaber;
+      }
+    }
+  }
   const candidates: Array<{
     i: number;
     j: number;

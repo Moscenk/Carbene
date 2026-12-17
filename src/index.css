@@ -2,7 +2,35 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ============================================================================
+ * 全站内置字体：Sarasa Gothic（更纱黑体 v1.0.44 · SIL OFL 1.1）
+ * 统一 UI 正文、化学公式、SVG 标签与等宽数据排版，彻底消除缩放锯齿与字体割裂
+ * ============================================================================ */
+@font-face {
+  font-family: 'Sarasa UI SC';
+  src: url('/fonts/SarasaUiSC-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Sarasa UI SC';
+  src: url('/fonts/SarasaUiSC-SemiBold.woff2') format('woff2');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Sarasa Mono SC';
+  src: url('/fonts/SarasaMonoSC-Regular.woff2') format('woff2');
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
+  --cb-font-sans: 'Sarasa UI SC', 'Segoe UI', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  --cb-font-mono: 'Sarasa Mono SC', 'Cascadia Code', Consolas, monospace;
   --cb-canvas: #edeae1;
   --cb-surface: #faf8f3;
   --cb-surface-alt: #f3efe6;
@@ -15,6 +43,31 @@
   --cb-dot: #bfb9aa;
   --cb-3d-bg: #f2efe8;
   --cb-mol-bg: #faf8f3;
+  /* 主题化 6 维语义色角色（热力学 / 动力学能垒 / 弯箭头机理 / 宏观实验 / 量子轨道 / 风险拦截） */
+  --cb-sem-thermo: #15803d;
+  --cb-sem-kinetics: #6d28d9;
+  --cb-sem-mech: #0369a1;
+  --cb-sem-macro: #b45309;
+  --cb-sem-quantum: #0f766e;
+  --cb-sem-danger: #be123c;
+}
+
+:root[data-theme-mode='dark'] {
+  --cb-sem-thermo: #34d399;
+  --cb-sem-kinetics: #a78bfa;
+  --cb-sem-mech: #38bdf8;
+  --cb-sem-macro: #fbbf24;
+  --cb-sem-quantum: #2dd4bf;
+  --cb-sem-danger: #fb7185;
+}
+
+:root[data-theme-id='mono-high-contrast'] {
+  --cb-sem-thermo: #111111;
+  --cb-sem-kinetics: #111111;
+  --cb-sem-mech: #111111;
+  --cb-sem-macro: #111111;
+  --cb-sem-quantum: #111111;
+  --cb-sem-danger: #111111;
 }
 
 html,
@@ -26,7 +79,10 @@ body {
   overflow: hidden;
   background-color: var(--cb-canvas);
   color: var(--cb-ink);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif;
+  font-family: var(--cb-font-sans);
+  text-rendering: geometricPrecision;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 #root {
@@ -37,7 +93,29 @@ body {
   padding: 0;
   background-color: var(--cb-canvas);
   color: var(--cb-ink);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans SC', sans-serif;
+  font-family: var(--cb-font-sans);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+svg text {
+  font-family: var(--cb-font-sans);
+  text-rendering: geometricPrecision;
+}
+
+.font-sans {
+  font-family: var(--cb-font-sans) !important;
+}
+
+.font-mono,
+code,
+pre {
+  font-family: var(--cb-font-mono) !important;
 }
 
 /* ============================================================================
@@ -346,27 +424,147 @@ body {
   background-color: var(--cb-sec-bg-hover) !important;
 }
 
+/* ============================================================================
+ * 扁平化高级感微渐变与运行版本双框徽标（平台框 + 铜/银/金三档框）
+ * 克制的 2%–5% 明度渐变，保持高对比度与纸墨/实验室/暗夜主题统一性
+ * ============================================================================ */
+.cb-header-bar {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cb-surface) 100%, white 3%),
+    color-mix(in srgb, var(--cb-surface) 97%, var(--cb-border) 3%)
+  );
+}
+
+:root[data-theme-mode='dark'] .cb-header-bar {
+  background-image: linear-gradient(180deg, rgba(15, 23, 42, 0.98), rgba(11, 17, 32, 0.96));
+}
+
+.cb-edition-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.cb-edition-platform {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cb-surface-alt) 94%, white 6%),
+    color-mix(in srgb, var(--cb-surface-alt) 96%, var(--cb-border) 4%)
+  );
+  color: var(--cb-ink);
+  border: 1px solid var(--cb-border);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 35%, transparent);
+}
+
+:root[data-theme-mode='dark'] .cb-edition-platform {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.95));
+  color: #e2e8f0;
+  border: 1px solid rgba(100, 116, 139, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* 三档金属微渐变：Lite 铜 / Standard 银 / Extended 金 */
+.cb-tier-bronze {
+  background: linear-gradient(135deg, #f5e6d8 0%, #e8cbb1 100%);
+  color: #6b3510;
+  border: 1px solid #c68a59;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+:root[data-theme-mode='dark'] .cb-tier-bronze {
+  background: linear-gradient(135deg, rgba(146, 78, 36, 0.36) 0%, rgba(107, 53, 16, 0.44) 100%);
+  color: #f3c196;
+  border: 1px solid rgba(205, 133, 76, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 215, 180, 0.12);
+}
+
+.cb-tier-silver {
+  background: linear-gradient(135deg, #f1f4f8 0%, #dbe2ec 100%);
+  color: #334155;
+  border: 1px solid #94a3b8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+:root[data-theme-mode='dark'] .cb-tier-silver {
+  background: linear-gradient(135deg, rgba(148, 163, 184, 0.24) 0%, rgba(100, 116, 139, 0.32) 100%);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.52);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.cb-tier-gold {
+  background: linear-gradient(135deg, #fdf3cf 0%, #f3d681 100%);
+  color: #694404;
+  border: 1px solid #c89422;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+:root[data-theme-mode='dark'] .cb-tier-gold {
+  background: linear-gradient(135deg, rgba(217, 155, 38, 0.30) 0%, rgba(161, 102, 12, 0.40) 100%);
+  color: #fde08a;
+  border: 1px solid rgba(234, 179, 56, 0.58);
+  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.16);
+}
+
+/* 纯黑白灰高对比主题严格保持纯黑白无彩色 */
+:root[data-theme-id='mono-high-contrast'] .cb-edition-platform,
+:root[data-theme-id='mono-high-contrast'] .cb-tier-bronze,
+:root[data-theme-id='mono-high-contrast'] .cb-tier-silver,
+:root[data-theme-id='mono-high-contrast'] .cb-tier-gold {
+  background: #ffffff !important;
+  color: #111111 !important;
+  border: 1px solid #111111 !important;
+  box-shadow: none !important;
+}
+:root[data-theme-id='mono-high-contrast'] .cb-tier-gold {
+  background: #111111 !important;
+  color: #ffffff !important;
+}
+
 .cb-pill-accent {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cb-pill-accent-bg) 100%, white 4%),
+    var(--cb-pill-accent-bg)
+  );
   background-color: var(--cb-pill-accent-bg) !important;
   color: var(--cb-pill-accent-fg) !important;
   border: 1px solid var(--cb-pill-accent-border) !important;
 }
 .cb-pill-success {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cb-pill-success-bg) 100%, white 4%),
+    var(--cb-pill-success-bg)
+  );
   background-color: var(--cb-pill-success-bg) !important;
   color: var(--cb-pill-success-fg) !important;
   border: 1px solid var(--cb-pill-success-border) !important;
 }
 .cb-pill-ai {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cb-pill-ai-bg) 100%, white 4%),
+    var(--cb-pill-ai-bg)
+  );
   background-color: var(--cb-pill-ai-bg) !important;
   color: var(--cb-pill-ai-fg) !important;
   border: 1px solid var(--cb-pill-ai-border) !important;
 }
 .cb-pill-warn {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cb-pill-warn-bg) 100%, white 4%),
+    var(--cb-pill-warn-bg)
+  );
   background-color: var(--cb-pill-warn-bg) !important;
   color: var(--cb-pill-warn-fg) !important;
   border: 1px solid var(--cb-pill-warn-border) !important;
 }
 .cb-pill-danger {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--cb-pill-danger-bg) 100%, white 4%),
+    var(--cb-pill-danger-bg)
+  );
   background-color: var(--cb-pill-danger-bg) !important;
   color: var(--cb-pill-danger-fg) !important;
   border: 1px solid var(--cb-pill-danger-border) !important;

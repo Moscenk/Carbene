@@ -43,6 +43,12 @@ and coarse 3D seed coordinates. 3Dmol.js renders conformers over WebGL.
 | Zustand | 5.1.0 | MIT | <https://github.com/pmndrs/zustand> |
 | lucide-react | 0.469.0 | ISC | <https://github.com/lucide-icons/lucide> |
 
+### Bundled Fonts
+
+| Font Family | Version | License | Project |
+|---|---|---|---|
+| **Sarasa Gothic** (`Sarasa UI SC`, `Sarasa Mono SC`, subsetted WOFF2) | 1.0.44 | **SIL OFL 1.1** | <https://github.com/be5invis/Sarasa-Gothic> |
+
 ### Build toolchain (development only — not shipped)
 
 | Component | Version | License | Project |

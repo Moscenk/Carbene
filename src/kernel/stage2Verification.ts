@@ -934,12 +934,23 @@ export async function runStage2ReactionVerification(
   ) {
     try {
       const inorgReq: InorganicEquilibriumRequest = {
-        reactants: reactantNodes.map((n, idx) => ({
-          formula: computeSummary(n.graph).formula,
-          smiles: '',
-          moles: opts.reactantCoeffs?.[idx] ?? 1,
-          title: n.title,
-        })),
+        reactants: reactantNodes.map((n, idx) => {
+          let f = computeSummary(n.graph).formula;
+          // 兼容旧画布遗留的未补氢 [AlH4-].[Li+]（formula 误为 AlLi）：还原为完整 AlH4Li
+          if (
+            f === 'AlLi' &&
+            (/氢化铝锂|LiAlH4|\bLAH\b/i.test(n.title) ||
+              n.graph.atoms.some((a) => a.atomic_num === 13 && a.formal_charge < 0))
+          ) {
+            f = 'AlH4Li';
+          }
+          return {
+            formula: f,
+            smiles: '',
+            moles: opts.reactantCoeffs?.[idx] ?? 1,
+            title: n.title,
+          };
+        }),
         tempK: conditions.tempK,
         pressureAtm: conditions.pressureAtm ?? 1.0,
         solvent: conditions.solvent,
@@ -985,15 +996,83 @@ export async function runStage2ReactionVerification(
               mainP.smiles && !/^(O|N|S|C|P|F|Cl|Br|I)$/.test(mainP.smiles.trim())
                 ? mainP.smiles
                 : (mainP.displayFormula || mainP.formula || mainP.smiles);
-            const sanitizeGemSmiles = (raw?: string): string => {
-              const s = (raw || '').trim();
-              if (!s) return '';
-              // 拒绝非化学计量小数（如 Fe0.95O）、计量前缀（如 "2 H2O"）以及含裸分子式下标数字的非 SMILES 串
-              if (/^\d+\s+/.test(s) || /\d\.\d/.test(s)) return '';
-              if (/^(?:[A-Z][a-z]?\d+)+$/.test(s)) return '';
-              return s;
+            const inorganicFormulaToSmiles = (rawFormula?: string): string => {
+              const cleaned = (rawFormula || '')
+                .replace(/\([sglaq]+\)\s*$/i, '')
+                .replace(/[₀-₉]/g, (ch) => String(ch.charCodeAt(0) - 0x2080))
+                .replace(/^\d+(?:\.\d+)?\s+/, '')
+                .trim();
+              if (!cleaned) return '';
+              const KNOWN_INORG_SMILES: Record<string, string> = {
+                NH3: 'N',
+                H3N: 'N',
+                H2O: 'O',
+                H2: '[H][H]',
+                N2: 'N#N',
+                O2: 'O=O',
+                CO2: 'O=C=O',
+                CO: '[C-]#[O+]',
+                CH4: 'C',
+                HCl: 'Cl',
+                ClH: 'Cl',
+                NaCl: '[Na+].[Cl-]',
+                ClNa: '[Na+].[Cl-]',
+                KCl: '[K+].[Cl-]',
+                ClK: '[K+].[Cl-]',
+                Li2O: '[Li+].[Li+].[O-2]',
+                K2O: '[K+].[K+].[O-2]',
+                Na2O: '[Na+].[Na+].[O-2]',
+                KH: '[K+].[H-]',
+                HK: '[K+].[H-]',
+                NaH: '[Na+].[H-]',
+                HNa: '[Na+].[H-]',
+                LiH: '[Li+].[H-]',
+                HLi: '[Li+].[H-]',
+                Al2O3: '[Al+3].[Al+3].[O-2].[O-2].[O-2]',
+                AlN: '[Al+3].[N-3]',
+                AlKO2: '[K+].[O-][Al]=O',
+                KAlO2: '[K+].[O-][Al]=O',
+                AlLiO2: '[Li+].[O-][Al]=O',
+                LiAlO2: '[Li+].[O-][Al]=O',
+                AlNaO2: '[Na+].[O-][Al]=O',
+                NaAlO2: '[Na+].[O-][Al]=O',
+                AlH3O3: 'O[Al](O)O',
+                LiOH: '[Li+].[OH-]',
+                HLiO: '[Li+].[OH-]',
+                KOH: '[K+].[OH-]',
+                HKO: '[K+].[OH-]',
+                NaOH: '[Na+].[OH-]',
+                HNaO: '[Na+].[OH-]',
+                Fe2O3: '[Fe+3].[Fe+3].[O-2].[O-2].[O-2]',
+                Fe3O4: '[Fe+2].[Fe+3].[Fe+3].[O-2].[O-2].[O-2].[O-2]',
+                FeO: '[Fe+2].[O-2]',
+                CaO: '[Ca+2].[O-2]',
+                CaCO3: '[Ca+2].[O-]C(=O)[O-]',
+              };
+              if (KNOWN_INORG_SMILES[cleaned]) return KNOWN_INORG_SMILES[cleaned];
+              if (/^([A-Z][a-z]?\d*)+$/.test(cleaned)) {
+                const tokens: string[] = [];
+                const re = /([A-Z][a-z]?)(\d*)/g;
+                let m: RegExpExecArray | null;
+                while ((m = re.exec(cleaned)) !== null) {
+                  const cnt = Math.min(16, Math.max(1, m[2] ? parseInt(m[2], 10) : 1));
+                  for (let k = 0; k < cnt; k++) tokens.push(`[${m[1]}]`);
+                }
+                if (tokens.length > 0) return tokens.join('.');
+              }
+              return '';
             };
-            const pureMainSmiles = sanitizeGemSmiles(mainP.smiles);
+            const sanitizeGemSmiles = (raw?: string, fallbackFormula?: string): string => {
+              const s = (raw || '').trim();
+              if (s && !/^\d+\s+/.test(s) && !/\d\.\d/.test(s) && !/^(?:[A-Z][a-z]?\d+)+$/.test(s)) {
+                return s;
+              }
+              return inorganicFormulaToSmiles(s || fallbackFormula);
+            };
+            const pureMainSmiles = sanitizeGemSmiles(
+              mainP.smiles,
+              mainP.formula || mainP.displayFormula
+            );
             const saneDgKj =
               typeof dgKj === 'number' && Number.isFinite(dgKj) ? dgKj : null;
             return {
@@ -1009,7 +1088,7 @@ export async function runStage2ReactionVerification(
               catalystNodeIds: catIds && catIds.length > 0 ? catIds : undefined,
               byproducts: restPs.map((p) => ({
                 formula: p.displayFormula || p.formula,
-                smiles: p.smiles || p.displayFormula,
+                smiles: sanitizeGemSmiles(p.smiles, p.formula || p.displayFormula) || p.displayFormula,
                 coeff: p.moles,
                 plausibility: 'common',
                 note: `${p.nameZh} (${p.phase === 'gas' ? 'g' : p.phase === 'aqueous' ? 'aq' : p.phase === 'liquid' ? 'l' : 's'})`,

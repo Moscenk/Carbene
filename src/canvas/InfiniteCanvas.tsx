@@ -184,8 +184,11 @@ export const InfiniteCanvas: React.FC = () => {
   const canRedo = useWorkspaceStore((s) => s.redoStack.length > 0);
   const recalculateAllDirtyEdges = useWorkspaceStore((s) => s.recalculateAllDirtyEdges);
   const restoreMissingEdgeSpecies = useWorkspaceStore((s) => s.restoreMissingEdgeSpecies);
+  const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
+  const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
   const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
   const [reportViewMode, setReportViewMode] = useState<'simple' | 'audit'>('simple');
+  const [reportTab, setReportTab] = useState<'overview' | 'mechanism'>('overview');
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'pan'>('select');
   const [showCanvasGrid, setShowCanvasGrid] = useState(true);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -1483,7 +1486,7 @@ export const InfiniteCanvas: React.FC = () => {
             >
               {edgeThermo && edgeThermo.deltaGKjMol !== null && (
                 <div
-                  title={edgeThermo.summary}
+                  title={`${edgeThermo.summary}${edgeThermo.deltaGDaggerKjMol != null ? ` · ΔG‡ ≈ ${edgeThermo.deltaGDaggerKjMol} kJ/mol${edgeThermo.halfLifeLabel ? ` (t½ ${edgeThermo.halfLifeLabel})` : ''}` : ''}`}
                   className={`pointer-events-none absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap px-1.5 py-0 rounded-full text-[calc(0.625rem*var(--cb-text-scale))] font-mono border shadow-sm ${
                     edgeThermo.deltaGKjMol < -10
                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
@@ -1493,7 +1496,11 @@ export const InfiniteCanvas: React.FC = () => {
                   }`}
                 >
                   ΔG {edgeThermo.deltaGKjMol > 0 ? '+' : ''}
-                  {edgeThermo.deltaGKjMol.toFixed(1)} kJ/mol ({edgeThermo.source})
+                  {edgeThermo.deltaGKjMol.toFixed(1)}
+                  {edgeThermo.deltaGDaggerKjMol != null
+                    ? ` · ΔG‡ ${edgeThermo.deltaGDaggerKjMol.toFixed(0)}`
+                    : ''}{' '}
+                  kJ/mol ({edgeThermo.source})
                 </div>
               )}
               {isEdgeDropHover && (
@@ -2089,7 +2096,16 @@ export const InfiniteCanvas: React.FC = () => {
               const selected = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
               if (selected.length < 2) return;
               const avgY = Math.round(selected.reduce((s, n) => s + n.y, 0) / selected.length);
-              moveNodesBatch(selected.map((n) => ({ nodeId: n.id, x: n.x, y: avgY })));
+              // 按 (x, y) 排序并强制最小水平间距（276px），彻底防止垂直叠放的卡片水平对齐后重合消失
+              const sorted = [...selected].sort((a, b) => (a.x - b.x) || (a.y - b.y));
+              const MIN_GAP_X = 276;
+              let cursorX = sorted[0].x;
+              const moves = sorted.map((n, idx) => {
+                const targetX = idx === 0 ? n.x : Math.max(n.x, cursorX + MIN_GAP_X);
+                cursorX = targetX;
+                return { nodeId: n.id, x: Math.round(targetX), y: avgY };
+              });
+              moveNodesBatch(moves);
             }}
             className="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
           >
@@ -2404,6 +2420,189 @@ export const InfiniteCanvas: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* 统一反应检视器主标签：推演总览与能垒 | 分步机理与弯箭头（合并原报告与机理入口） */}
+          <div className="flex items-center justify-between gap-1.5 border-b border-slate-800 pb-1.5">
+            <div className="inline-flex items-center rounded-md bg-slate-950/80 border border-slate-800 p-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+              <button
+                type="button"
+                onClick={() => setReportTab('overview')}
+                className={`px-2 py-0.5 rounded transition-colors ${
+                  reportTab === 'overview'
+                    ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                总览与能垒
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportTab('mechanism')}
+                className={`px-2 py-0.5 rounded transition-colors ${
+                  reportTab === 'mechanism'
+                    ? 'bg-violet-500/25 text-violet-200 font-semibold'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                分步机理与弯箭头
+                {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0
+                  ? ` (${lastSandboxReport.mechanismStages.length})`
+                  : ''}
+              </button>
+            </div>
+            <div className="flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
+              <button
+                type="button"
+                onClick={() => setShowSandboxModal(true)}
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
+                title="打开完整 189+ 经典机理库与 2D 弯箭头演练台"
+              >
+                机理库
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMacroLabModal(true)}
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
+                title="在宏观实验室查看烧瓶/试管真实实验现象"
+              >
+                宏观实验
+              </button>
+            </div>
+          </div>
+
+          {/* 反应自由能剖面微图（R → TS‡ → P）：直观可视化 ΔG‡ 活化能垒与 ΔG 反应自由能变 */}
+          {(() => {
+            const s2 = lastSandboxReport.stage2Report;
+            const dgVal =
+              typeof s2?.deltaGKjMol === 'number' && Number.isFinite(s2.deltaGKjMol)
+                ? s2.deltaGKjMol
+                : null;
+            const rawBarrier =
+              s2?.deltaGDaggerKjMol ??
+              lastSandboxReport.deltaGDaggerKjMol ??
+              (dgVal !== null ? Math.round(Math.max(18, Math.min(185, 62 + 0.38 * dgVal)) * 10) / 10 : null);
+            if (rawBarrier === null && dgVal === null) return null;
+            const barrier = rawBarrier ?? 65;
+            const dg = dgVal ?? 0;
+            const yR = 38;
+            const yTS = Math.max(8, Math.min(28, yR - Math.min(28, barrier * 0.22)));
+            const yP = Math.max(14, Math.min(54, yR + Math.max(-18, Math.min(16, dg * 0.16))));
+            return (
+              <div className="rounded-lg bg-slate-950/75 border border-slate-800/90 px-2.5 py-1.5">
+                <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] mb-0.5">
+                  <span className="font-semibold text-slate-300">反应坐标能垒剖面 (R → TS‡ → P)</span>
+                  <span className="font-mono text-violet-300">
+                    ΔG‡ ≈ {barrier} kJ/mol
+                    {lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}
+                  </span>
+                </div>
+                <svg
+                  viewBox="0 0 280 64"
+                  className="w-full h-14 overflow-visible"
+                  role="img"
+                  aria-label="反应自由能剖面图"
+                >
+                  <line x1="16" y1={yR} x2="264" y2={yR} stroke="currentColor" strokeOpacity="0.16" strokeDasharray="3 3" />
+                  <path
+                    d={`M 20 ${yR} C 68 ${yR}, 96 ${yTS}, 140 ${yTS} C 184 ${yTS}, 212 ${yP}, 260 ${yP}`}
+                    fill="none"
+                    stroke="var(--cb-sem-kinetics, #a78bfa)"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                  <line x1="140" y1={yTS} x2="140" y2={yR} stroke="var(--cb-sem-kinetics, #a78bfa)" strokeWidth="1" strokeDasharray="2 2" />
+                  <circle cx="24" cy={yR} r="3" fill="var(--cb-sem-mech, #38bdf8)" />
+                  <circle cx="140" cy={yTS} r="3.2" fill="var(--cb-sem-kinetics, #a78bfa)" />
+                  <circle cx="256" cy={yP} r="3" fill={dg <= 0 ? 'var(--cb-sem-thermo, #34d399)' : 'var(--cb-sem-danger, #fb7185)'} />
+                  <text x="20" y={Math.min(60, yR + 13)} fontSize="9" fill="currentColor" fillOpacity="0.72">R</text>
+                  <text x="140" y={Math.max(8, yTS - 4)} textAnchor="middle" fontSize="9" fontWeight="600" fill="var(--cb-sem-kinetics, #a78bfa)">
+                    TS‡ ({barrier})
+                  </text>
+                  <text x="256" y={Math.min(60, yP + 13)} textAnchor="end" fontSize="9" fill="currentColor" fillOpacity="0.82">
+                    P{dgVal !== null ? ` (ΔG ${dgVal > 0 ? '+' : ''}${dgVal})` : ''}
+                  </text>
+                </svg>
+              </div>
+            );
+          })()}
+
+          {reportTab === 'mechanism' ? (
+            <div className="space-y-2">
+              {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 ? (
+                <div className="rounded-lg bg-slate-900/90 border border-violet-500/30 px-2.5 py-2 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-violet-300">
+                      {lastSandboxReport.mechanismName || '分步反应机理与关键过渡态'}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {lastSandboxReport.mechanismStages.map((st, idx) => (
+                      <div
+                        key={`${st.shortLabel}-${idx}`}
+                        className={`rounded px-2 py-1.5 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
+                          st.kind === 'intermediate'
+                            ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                            : 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                        }`}
+                      >
+                        <div className="font-semibold flex items-center justify-between gap-2">
+                          <span>{st.label}</span>
+                          <span className="font-mono opacity-80">ξ ≈ {st.xi.toFixed(2)}</span>
+                        </div>
+                        <div className="opacity-90 mt-0.5">{st.description}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-lg bg-slate-900/80 border border-slate-800 px-2.5 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
+                  当前反应暂无内联分步过渡态记录；可点击右上角「机理库」进入完整 189+ 经典机理与 2D 弯箭头交互演练台。
+                </div>
+              )}
+
+              {lastSandboxReport.curvedArrowSuggestions &&
+                lastSandboxReport.curvedArrowSuggestions.length > 0 && (
+                  <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 space-y-1">
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-cyan-300">
+                      守恒型电子流向建议（Top-{lastSandboxReport.curvedArrowSuggestions.length} 弯箭头参考）
+                    </div>
+                    {lastSandboxReport.curvedArrowSuggestions.map((arr, idx) => (
+                      <div key={idx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 flex items-center justify-between gap-2">
+                        <span className="truncate">{arr.rationale}</span>
+                        <span className="text-cyan-400 font-mono shrink-0">{Math.min(99.9, Math.max(0, Math.round(arr.score * 100)))}%</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+              {lastSandboxReport.competingPathways &&
+                lastSandboxReport.competingPathways.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-amber-300">竞争路径与副反应预警</div>
+                    {lastSandboxReport.competingPathways.map((cp, idx) => (
+                      <div
+                        key={idx}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-0.5 ${
+                          cp.severity === 'danger'
+                            ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
+                            : cp.severity === 'warning'
+                              ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                              : 'bg-sky-500/10 border-sky-500/35 text-sky-200'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span>{cp.label}</span>
+                          <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] opacity-90">{cp.estimatedShare}</span>
+                        </div>
+                        <div className="opacity-90 leading-relaxed">{cp.mechanism}</div>
+                        <div className="text-[calc(0.625rem*var(--cb-text-scale))] opacity-80">副产物：{cp.sideProducts}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+            </div>
+          ) : (
+            <>
 
           {/* 顶部核心状态条：确定度 + 统一热力学摘要 (ΔG / ΔG‡) + 参与引擎（简洁/详细模式统一展示） */}
           {(lastSandboxReport.confidenceTier ||
@@ -3234,6 +3433,8 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
             );
           })()}
+            </>
+          )}
         </div>
       )}
 

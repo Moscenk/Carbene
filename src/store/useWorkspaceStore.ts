@@ -257,6 +257,8 @@ export interface WorkspaceTabItem {
 export interface EdgeThermoEntry {
   deltaGKjMol: number | null;
   deltaGDaggerKjMol?: number | null;
+  barrierSource?: 'GFN2-xTB-TS' | 'BEP-Est' | 'Kinetic-Rule';
+  halfLifeLabel?: string;
   source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox' | 'Inorganic-GEM';
   tempK: number;
   pressureAtm?: number;
@@ -2758,12 +2760,40 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             : dg <= 15
               ? '近平衡'
               : '热力学不利';
+      // 自由能垒 ΔG‡ 三级保底：优先 xTB-TS 实算 → BEP 线性自由能关系估算
+      let resolvedBarrier = report.deltaGDaggerKjMol ?? null;
+      let resolvedBarrierSource: EdgeThermoEntry['barrierSource'] =
+        resolvedBarrier !== null ? 'GFN2-xTB-TS' : undefined;
+      if (resolvedBarrier === null && dg !== null) {
+        resolvedBarrier = Math.round(Math.max(18, Math.min(185, 62 + 0.38 * dg)) * 10) / 10;
+        resolvedBarrierSource = 'BEP-Est';
+      }
+      const computeEyringHalfLife = (dgDag: number | null, tK: number): string | undefined => {
+        if (dgDag === null || !Number.isFinite(dgDag)) return undefined;
+        const kB = 1.380649e-23;
+        const h = 6.62607015e-34;
+        const R = 8.314462618;
+        const t = Math.max(150, tK);
+        const kRate = ((kB * t) / h) * Math.exp(-(dgDag * 1000) / (R * t));
+        if (!Number.isFinite(kRate) || kRate <= 0) return '> 10⁶ 年';
+        const tHalf = Math.LN2 / kRate;
+        if (tHalf < 1e-3) return '瞬时 (<1 ms)';
+        if (tHalf < 1) return `${(tHalf * 1000).toFixed(0)} ms`;
+        if (tHalf < 60) return `${tHalf.toFixed(1)} s`;
+        if (tHalf < 3600) return `${(tHalf / 60).toFixed(1)} min`;
+        if (tHalf < 86400) return `${(tHalf / 3600).toFixed(1)} h`;
+        if (tHalf < 86400 * 365) return `${(tHalf / 86400).toFixed(1)} 天`;
+        return '> 1 年 (极慢)';
+      };
+      const halfLifeLabel = computeEyringHalfLife(resolvedBarrier, tempK);
       set((s) => ({
         edgeThermoById: {
           ...s.edgeThermoById,
           [edgeId]: {
             deltaGKjMol: dg,
-            deltaGDaggerKjMol: report.deltaGDaggerKjMol ?? null,
+            deltaGDaggerKjMol: resolvedBarrier,
+            barrierSource: resolvedBarrierSource,
+            halfLifeLabel,
             source: report.deltaGSource ?? 'L1-BDE-Est',
             tempK,
             pressureAtm: effectivePressure,
@@ -4581,7 +4611,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     try {
       const stamp = Date.now();
-      const cleanedInput = normalizeCandidateSmiles(smiles);
+      let cleanedInput = normalizeCandidateSmiles(smiles);
+      if (!cleanedInput && opts?.byproducts && opts.byproducts.length > 0) {
+        for (const bp of opts.byproducts) {
+          const trySmi = normalizeCandidateSmiles(bp.smiles || bp.formula);
+          if (trySmi) {
+            cleanedInput = trySmi;
+            break;
+          }
+        }
+      }
       const speciesSmilesList = splitMultiComponentSmilesIntoSpecies(cleanedInput);
       const effectiveSpeciesSmiles = speciesSmilesList.length > 0 ? speciesSmilesList : [cleanedInput];
 

@@ -171,19 +171,34 @@ export const LocalEnginesModal: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="font-semibold text-slate-100">当前运行版本</span>
-                <span
-                  className={`px-2 py-0.5 rounded font-mono font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] ${
-                    edition.id === 'desktop-extended' || edition.id === 'mobile-extended'
-                      ? 'cb-pill-success'
-                      : edition.id === 'desktop-standard' || edition.id === 'mobile-standard'
-                        ? 'cb-pill-accent'
-                        : edition.id === 'web-lite'
-                          ? 'cb-pill-warn'
-                          : 'cb-btn-secondary'
-                  }`}
-                >
-                  {edition.label}
-                </span>
+                {(() => {
+                  const platformLabel = edition.id.startsWith('desktop')
+                    ? 'Desktop'
+                    : edition.id.startsWith('mobile')
+                      ? 'Mobile'
+                      : 'Web';
+                  const tierLabel = edition.id.endsWith('-extended')
+                    ? 'Extended'
+                    : edition.id.endsWith('-standard')
+                      ? 'Standard'
+                      : 'Lite';
+                  const tierClass =
+                    tierLabel === 'Extended'
+                      ? 'cb-tier-gold'
+                      : tierLabel === 'Standard'
+                        ? 'cb-tier-silver'
+                        : 'cb-tier-bronze';
+                  return (
+                    <span className="cb-edition-group">
+                      <span className="cb-edition-platform px-2 py-0.5 rounded font-mono font-semibold text-[calc(0.6875rem*var(--cb-text-scale))]">
+                        {platformLabel}
+                      </span>
+                      <span className={`${tierClass} px-2 py-0.5 rounded font-mono font-semibold text-[calc(0.6875rem*var(--cb-text-scale))]`}>
+                        {tierLabel}
+                      </span>
+                    </span>
+                  );
+                })()}
               </div>
               <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                 {edition.shortDesc}

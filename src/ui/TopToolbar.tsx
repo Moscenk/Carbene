@@ -206,18 +206,26 @@ export const TopToolbar: React.FC = () => {
     graphEditModelStatus,
   });
 
-  const editionBadgeClass =
-    edition.id === 'web-lite'
-      ? 'bg-sky-500/15 text-sky-300 border-sky-500/40 hover:bg-sky-500/25'
-      : edition.id === 'desktop-extended' || edition.id === 'mobile-extended'
-        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25'
-        : edition.id === 'desktop-standard' || edition.id === 'mobile-standard'
-          ? 'bg-amber-500/15 text-amber-200 border-amber-500/40 hover:bg-amber-500/25'
-          : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700';
+  const editionPlatform = edition.id.startsWith('desktop')
+    ? 'Desktop'
+    : edition.id.startsWith('mobile')
+      ? 'Mobile'
+      : 'Web';
+  const editionTier = edition.id.endsWith('-extended')
+    ? 'Extended'
+    : edition.id.endsWith('-standard')
+      ? 'Standard'
+      : 'Lite';
+  const editionTierClass =
+    editionTier === 'Extended'
+      ? 'cb-tier-gold'
+      : editionTier === 'Standard'
+        ? 'cb-tier-silver'
+        : 'cb-tier-bronze';
 
   return (
-    <header className="min-h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-1.5 sm:gap-2 select-none min-w-0 overflow-x-auto">
-      {/* 左侧品牌、运行模式标识（Web Lite / Desktop Lite|Standard|Extended）与上下文返回/新建 */}
+    <header className="cb-header-bar min-h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-1.5 sm:gap-2 select-none min-w-0 overflow-x-auto">
+      {/* 左侧品牌、运行模式双框标识（平台框 + 铜/银/金三档框）与上下文返回/新建 */}
       <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
         <div className="flex items-center gap-1.5 pr-1.5 sm:pr-2 border-r border-slate-800 shrink-0">
           <CarbeneLogo size={26} className="shrink-0" />
@@ -230,9 +238,14 @@ export const TopToolbar: React.FC = () => {
             onClick={() => openEnginesModal()}
             title={edition.tooltip}
             data-runtime-edition={edition.id}
-            className={`px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-semibold tracking-tight transition-colors shrink-0 ${editionBadgeClass}`}
+            className="cb-edition-group shrink-0 hover:opacity-90 transition-opacity"
           >
-            {edition.label}
+            <span className="cb-edition-platform px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold tracking-tight">
+              {editionPlatform}
+            </span>
+            <span className={`${editionTierClass} px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold tracking-tight`}>
+              {editionTier}
+            </span>
           </button>
         </div>
 
