@@ -2455,7 +2455,7 @@ export const InfiniteCanvas: React.FC = () => {
                     return (
                       <span
                         title={s2?.kineticVerdict || 'GFN2-xTB --path 过渡态实算活化自由能垒'}
-                        className="px-2 py-0.5 rounded-full bg-teal-500/15 border border-teal-500/35 text-teal-200 font-mono"
+                        className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-200 font-mono"
                       >
                         ΔG‡ ≈ {realBarrier} kJ/mol · GFN2-xTB
                       </span>

@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -64,8 +65,10 @@ def classify_molecule_groups(smiles: str, title: str = "") -> list[str]:
 
     if any(k in s for k in ("[AlH4-]", "[H-]", "[BH4-]", "[AlH]")):
         groups.add("metal_hydride")
-    if s in ("[Na]", "[K]", "[Li]", "[Mg]", "[Zn]", "[Fe]", "[Al]", "[Ca]"):
+    if s in ("[Na]", "[K]", "[Li]", "[Ca]"):
         groups.add("active_metal")
+    if s in ("[Mg]", "[Zn]", "[Fe]", "[Al]"):
+        groups.add("moderate_metal")
     if s in ("OS(=O)(=O)O", "Cl", "Br", "OCl(=O)(=O)=O", "O=C(O)C(F)(F)F"):
         groups.add("strong_acid")
     if "[OH-]" in s or s in ("CCN(CC)CC",):
@@ -92,7 +95,8 @@ def classify_molecule_groups(smiles: str, title: str = "") -> list[str]:
         groups.add("water_or_alcohol")
     if "c1" in s and ("CO" in s or "OC" in s) and "O=C" not in s and "OC(=O)" not in s:
         groups.add("alcohol_activated")
-    if "N" in s and "[N+]" not in s and "C#N" not in s and "N=N" not in s:
+    s_no_metal_n = re.sub(r"\[N[a-z][^\]]*\]", "", s)
+    if "N" in s_no_metal_n and "[N+]" not in s_no_metal_n and "C#N" not in s_no_metal_n and "N=N" not in s_no_metal_n:
         groups.add("amine")
     if "C(=O)O" in s and "C(=O)O)" not in s and not s.endswith("(=O)O"):
         groups.add("ester")
@@ -116,11 +120,18 @@ def classify_molecule_groups(smiles: str, title: str = "") -> list[str]:
         groups.add("organosilicon")
     if "[Mg" in s or "[Li]" in s:
         groups.add("organometallic")
+    if s in ("Br[Fe](Br)Br", "Cl[Fe](Cl)Cl", "Cl[Al](Cl)Cl", "Br[Al](Br)Br", "FB(F)F"):
+        groups.add("lewis_acid")
     if not groups:
-        if "c1" in s:
+        has_carbon = bool(re.search(r"(?<![A-Za-z])C(?![a-z])", s)) or ("c" in s)
+        if not has_carbon and ("[" in s and "." in s):
+            groups.add("inorganic_salt")
+        elif "c1" in s:
             groups.add("substituted_arene")
-        elif any(h in s for h in ("Cl", "Br", "I", "F")):
+        elif has_carbon and any(h in s for h in ("Cl", "Br", "I", "F")):
             groups.add("organohalide")
+        elif not has_carbon:
+            groups.add("inorganic_species")
         else:
             groups.add("other_organic")
 

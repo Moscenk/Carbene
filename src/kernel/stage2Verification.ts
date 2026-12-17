@@ -994,11 +994,13 @@ export async function runStage2ReactionVerification(
               return s;
             };
             const pureMainSmiles = sanitizeGemSmiles(mainP.smiles);
+            const saneDgKj =
+              typeof dgKj === 'number' && Number.isFinite(dgKj) && Math.abs(dgKj) <= 2000 ? dgKj : null;
             return {
               smiles: pureMainSmiles,
               displayLabel: mainP.moles > 1 ? `${mainP.moles} ${mainLabel}` : mainLabel,
               score: missingThermoData ? 45.0 : 94.0,
-              deltaGKjMol: missingThermoData ? null : dgKj,
+              deltaGKjMol: missingThermoData ? null : saneDgKj,
               deltaGSource: 'Inorganic-GEM',
               reactionLabel: eqText || '无机热力学平衡',
               isRuleMatch: mode === 'verify',
@@ -2214,6 +2216,8 @@ export async function runStage2ReactionVerification(
       );
     }
 
+    const isSaneGemDeltaG = (v: unknown): v is number =>
+      typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 2000;
     const inorgMissingThermoData = Boolean(
       inorganicGemResult &&
         (inorganicGemResult.summaryZh.includes('缺失标准') ||
@@ -2237,7 +2241,7 @@ export async function runStage2ReactionVerification(
         isPureInorganicMixture &&
         inorganicGemResult?.reacted &&
         !inorgMissingThermoData &&
-        typeof inorganicGemResult.deltaGKj === 'number'
+        isSaneGemDeltaG(inorganicGemResult.deltaGKj)
       ) {
         deltaGKjMol = inorganicGemResult.deltaGKj;
         deltaGSource = 'Inorganic-GEM';
@@ -2261,12 +2265,12 @@ export async function runStage2ReactionVerification(
         }
       }
     }
-    // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG；若无机 GEM 缺失标准热力学基线则严禁伪造 ΔG ≈ 0
+    // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG；若无机 GEM 缺失标准热力学基线或能量越界（|ΔG| > 2000 kJ/mol）则熔断
     if (
       deltaGKjMol === null &&
       inorganicGemResult?.reacted &&
       !inorgMissingThermoData &&
-      typeof inorganicGemResult.deltaGKj === 'number'
+      isSaneGemDeltaG(inorganicGemResult.deltaGKj)
     ) {
       deltaGKjMol = inorganicGemResult.deltaGKj;
       deltaGSource = 'Inorganic-GEM';
@@ -2278,8 +2282,17 @@ export async function runStage2ReactionVerification(
     const inorgMissingThermoData =
       inorganicGemResult.summaryZh.includes('缺失标准') ||
       inorganicGemResult.diagnostics.some((d) => d.includes('缺失'));
-    deltaGKjMol = inorgMissingThermoData ? null : inorganicGemResult.deltaGKj;
+    const gemDgValid =
+      typeof inorganicGemResult.deltaGKj === 'number' &&
+      Number.isFinite(inorganicGemResult.deltaGKj) &&
+      Math.abs(inorganicGemResult.deltaGKj) <= 2000;
+    deltaGKjMol = inorgMissingThermoData || !gemDgValid ? null : inorganicGemResult.deltaGKj;
     deltaGSource = 'Inorganic-GEM';
+    if (!inorgMissingThermoData && !gemDgValid && typeof inorganicGemResult.deltaGKj === 'number') {
+      details.push(
+        `无机 GEM 原始 ΔG 越界（|ΔG| = ${Math.abs(inorganicGemResult.deltaGKj).toFixed(1)} > 2000 kJ/mol，疑似多摩尔总自由能未归一化），已熔断置空`
+      );
+    }
   } else if (aiCandidates.length > 0 && aiCandidates[0].deltaGKjMol !== null) {
     deltaGKjMol = aiCandidates[0].deltaGKjMol;
     deltaGSource = aiCandidates[0].deltaGSource;

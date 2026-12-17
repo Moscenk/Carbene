@@ -10,6 +10,8 @@
     { "group_a": "active_metal", "group_b": "water_or_alcohol", "compat_code": "REACT_GAS_EXOTHERM", "note": "Alkali/alkaline-earth metal + water/alcohol evolves H2 gas" },
     { "group_a": "active_metal", "group_b": "strong_acid", "compat_code": "REACT_GAS_EXOTHERM", "note": "Active metal + mineral acid evolves H2 gas" },
     { "group_a": "active_metal", "group_b": "halogen", "compat_code": "REACT_VIOLENT_EXOTHERM", "note": "Active metal + halogen forms metal halide exothermically" },
+    { "group_a": "moderate_metal", "group_b": "strong_acid", "compat_code": "REACT_GAS_EXOTHERM", "note": "Moderate metal (Zn/Fe/Al/Mg) + mineral acid evolves H2 gas" },
+    { "group_a": "moderate_metal", "group_b": "halogen", "compat_code": "REACT_VIOLENT_EXOTHERM", "note": "Moderate metal (Zn/Fe/Al/Mg) + halogen forms metal halide exothermically" },
     { "group_a": "strong_acid", "group_b": "strong_base", "compat_code": "REACT_EXOTHERM", "note": "Strong acid + strong base undergoes rapid exothermic neutralization" },
     { "group_a": "strong_acid", "group_b": "carbonate", "compat_code": "REACT_GAS_EXOTHERM", "note": "Strong acid + carbonate/bicarbonate evolves CO2 gas" },
     { "group_a": "strong_acid", "group_b": "azide", "compat_code": "REACT_EXPLOSIVE_GAS", "note": "Azide + strong acid generates volatile toxic explosive HN3" },

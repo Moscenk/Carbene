@@ -1378,26 +1378,46 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       upgradeAcylNu('alcohol');
     }
 
-    // 4h. Nitrogen functional groups (amines, pyridines, amidines/DBU)
+    // 4h. Nitrogen functional groups (amines, pyridines, amidines/DBU, oximes, sulfonamides)
     if (a.atomic_num === 7 && a.formal_charge === 0) {
       const isAmide = heavyNbs.some((e) => {
         const c = amap.get(e.to);
-        return c?.atomic_num === 6 && (adj.get(c.id) ?? []).some((ce) => ce.order === 2 && amap.get(ce.to)?.atomic_num === 8);
+        return c?.atomic_num === 6 && (adj.get(c.id) ?? []).some((ce) => ce.order === 2 && (amap.get(ce.to)?.atomic_num === 8 || amap.get(ce.to)?.atomic_num === 16));
       });
-      if (isAmide) {
-        pkaConjAcid = Math.max(pkaConjAcid ?? -99, -0.5);
+      const isSulfonamideOrPhosphoramide = heavyNbs.some((e) => {
+        const nb = amap.get(e.to);
+        if (!nb) return false;
+        if (nb.atomic_num === 16) {
+          return (adj.get(nb.id) ?? []).filter((se) => se.order === 2 && amap.get(se.to)?.atomic_num === 8).length >= 2;
+        }
+        if (nb.atomic_num === 15) {
+          return (adj.get(nb.id) ?? []).some((pe) => pe.order === 2 && amap.get(pe.to)?.atomic_num === 8);
+        }
+        return false;
+      });
+      if (isAmide || isSulfonamideOrPhosphoramide) {
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, isSulfonamideOrPhosphoramide ? -6.0 : -0.5);
       }
       if (isAtomAromatic(a.id) && !hasH && heavyNbs.length === 2) {
         // Pyridine / DMAP-type aromatic N (亲核酰化催化剂)
         pkaConjAcid = Math.max(pkaConjAcid ?? -99, 5.2);
         isAcylationCatalyst = true;
-      } else if (!isAtomAromatic(a.id) && !isAmide) {
+      } else if (!isAtomAromatic(a.id) && !isAmide && !isSulfonamideOrPhosphoramide) {
         const doubleC = nbs.find((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 6);
         if (doubleC) {
-          // Check amidine motif N=C-N (e.g. DBU)
-          const cAdj = adj.get(doubleC.to) ?? [];
-          const hasSecondN = cAdj.some((e) => e.to !== a.id && amap.get(e.to)?.atomic_num === 7);
-          pkaConjAcid = Math.max(pkaConjAcid ?? -99, hasSecondN ? 13.5 : 7.0);
+          // Oxime (C=N-OH / C=N-OR, pKaH ≈ 1.0–1.8) & hydrazone (C=N-N, pKaH ≈ 2.5) are far weaker bases than aliphatic imines (pKaH ≈ 7.0)
+          const isOxime = heavyNbs.some((e) => amap.get(e.to)?.atomic_num === 8);
+          const isHydrazone = heavyNbs.some((e) => amap.get(e.to)?.atomic_num === 7);
+          if (isOxime) {
+            pkaConjAcid = Math.max(pkaConjAcid ?? -99, 1.5);
+          } else if (isHydrazone) {
+            pkaConjAcid = Math.max(pkaConjAcid ?? -99, 2.5);
+          } else {
+            // Check amidine motif N=C-N (e.g. DBU)
+            const cAdj = adj.get(doubleC.to) ?? [];
+            const hasSecondN = cAdj.some((e) => e.to !== a.id && amap.get(e.to)?.atomic_num === 7);
+            pkaConjAcid = Math.max(pkaConjAcid ?? -99, hasSecondN ? 13.5 : 7.0);
+          }
         } else if (!nbs.some((e) => e.order >= 2)) {
           // Aliphatic or aromatic primary/secondary/tertiary amine
           const attachedToAromatic = heavyNbs.some((e) => isAtomAromatic(e.to));
