@@ -1,0 +1,84 @@
+{
+  "run_id": "run_20261217_002615",
+  "mode": "full-stack",
+  "seed": 412206,
+  "rust_gem_connected": true,
+  "metrics": {
+    "total": 200,
+    "adjudicated": 137,
+    "passed": 127,
+    "failures": 10,
+    "l0_bugs": 5,
+    "uncovered": 63,
+    "pass_rate": 0.927,
+    "l0_clean_rate": 0.975,
+    "symmetry_rate": 1.0
+  },
+  "buckets": {
+    "positive_perturb": {
+      "total": 40,
+      "pass": 38,
+      "fail": 2,
+      "uncovered": 0
+    },
+    "inorganic_redox": {
+      "total": 20,
+      "pass": 8,
+      "fail": 3,
+      "uncovered": 9
+    },
+    "catalytic": {
+      "total": 40,
+      "pass": 35,
+      "fail": 5,
+      "uncovered": 0
+    },
+    "explicit_negative": {
+      "total": 40,
+      "pass": 40,
+      "fail": 0,
+      "uncovered": 0
+    },
+    "rare_polyfunc": {
+      "total": 30,
+      "pass": 0,
+      "fail": 0,
+      "uncovered": 30
+    },
+    "metamorphic": {
+      "total": 30,
+      "pass": 6,
+      "fail": 0,
+      "uncovered": 24
+    }
+  },
+  "top_root_causes": [
+    {
+      "module": "Stage2_Rule",
+      "tag": "missed_catalytic",
+      "count": 5
+    },
+    {
+      "module": "Stage2_Rule",
+      "tag": "stage1_stage2_status_contradiction",
+      "count": 4
+    },
+    {
+      "module": "Inorganic_GEM",
+      "tag": "gem_zero_dg_on_missing_baseline",
+      "count": 1
+    }
+  ],
+  "golden": {
+    "total": 42,
+    "rust_gem_connected": true,
+    "positive_total": 26,
+    "positive_passed": 26,
+    "positive_recall": 1,
+    "negative_total": 16,
+    "negative_rejected": 16,
+    "negative_rejection_rate": 1,
+    "symmetry_rate": 1,
+    "failures": []
+  }
+}
