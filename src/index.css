@@ -425,10 +425,35 @@ pre {
   --cb-pill-danger-border: rgba(244, 63, 94, 0.45);
 }
 
-/* 3 级语义组件工具类：瑞士/构成主义克制体系（零阴影、纯平反色）
- * 主行动 = 主题 accent；次行动 = 纸面 + 1px 墨线；幽灵 = 透明 + 悬停浅底色块
- * 红色仅保留给品牌（Logo 电子点）与危险语义，不再与主按钮争夺注意力。 */
+/* 4 级语义组件标准（严格区分蓝 / 红 / 白 / 黑，杜绝红蓝随意混用）：
+ * 1) 蓝色（--cb-active-bg / --cb-active-fg）：全站统一用于【主行动 & 激活态】（.cb-btn-primary / .cb-block-active / .cb-block-accent）
+ * 2) 红色（--cb-bauhaus-red）：严格仅限【危险/破坏性操作】（.cb-btn-danger：删除/清空/中止/危险预警）与【品牌 Logo 电子点】
+ * 3) 白色/纸面（--cb-surface + 1px 边框）：【顶栏附属提交（如加入画布）& 次级行动】
+ * 4) 黑底白字：【版本徽标（DESKTOP/WEB）& 高强调中性工具操作（.cb-btn-ink）】 */
 .cb-btn-primary {
+  background-color: var(--cb-active-bg) !important;
+  color: var(--cb-active-fg) !important;
+  border: none !important;
+  box-shadow: none !important;
+  font-weight: 600;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.cb-btn-primary:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--cb-active-bg) 86%, var(--cb-ink)) !important;
+  color: var(--cb-active-fg) !important;
+}
+.cb-btn-primary:disabled {
+  background-color: color-mix(in srgb, var(--cb-active-bg) 38%, var(--cb-surface)) !important;
+  color: color-mix(in srgb, var(--cb-active-fg) 72%, transparent) !important;
+}
+.cb-btn-primary .text-sky-100,
+.cb-btn-primary .text-sky-200,
+.cb-btn-primary .text-white {
+  color: inherit !important;
+}
+
+/* 危险/破坏性操作按钮：严格保留红色唯一语义 */
+.cb-btn-danger {
   background-color: var(--cb-bauhaus-red) !important;
   color: #ffffff !important;
   border: none !important;
@@ -436,18 +461,27 @@ pre {
   font-weight: 600;
   transition: background-color 110ms ease, color 110ms ease;
 }
-.cb-btn-primary:hover:not(:disabled) {
+.cb-btn-danger:hover:not(:disabled) {
   background-color: color-mix(in srgb, var(--cb-bauhaus-red) 86%, var(--cb-ink)) !important;
   color: #ffffff !important;
 }
-.cb-btn-primary:disabled {
-  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 38%, var(--cb-surface)) !important;
-  color: color-mix(in srgb, #ffffff 72%, transparent) !important;
+
+/* 顶栏「加入画布」：纯白纸面 + 1px 细边框 + 深墨字（暗色模式自动适配表面色），克制清爽 */
+.cb-btn-topbar-add {
+  background-color: var(--cb-surface) !important;
+  color: var(--cb-ink) !important;
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 26%, transparent) !important;
+  box-shadow: none !important;
+  font-weight: 600;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
-.cb-btn-primary .text-sky-100,
-.cb-btn-primary .text-sky-200,
-.cb-btn-primary .text-white {
-  color: inherit !important;
+.cb-btn-topbar-add:hover:not(:disabled) {
+  background-color: var(--cb-surface-alt) !important;
+  border-color: var(--cb-active-bg) !important;
+  color: var(--cb-active-bg) !important;
+}
+.cb-btn-topbar-add:disabled {
+  opacity: 0.48;
 }
 
 /* 次级实心墨黑主操作按钮（如导出实验单）：收敛红色数量，避免红打红 */
@@ -704,13 +738,13 @@ pre {
 .cb-block-accent,
 :root[data-theme-mode='light'] .cb-block-accent,
 :root[data-theme-mode='dark'] .cb-block-accent {
-  background-color: var(--cb-bauhaus-red) !important;
-  color: #ffffff !important;
+  background-color: var(--cb-active-bg) !important;
+  color: var(--cb-active-fg) !important;
   border: none !important;
 }
 :root[data-theme-mode='light'] .cb-block-accent *,
 :root[data-theme-mode='dark'] .cb-block-accent * {
-  color: #ffffff !important;
+  color: var(--cb-active-fg) !important;
 }
 
 /* ============================================================================
@@ -745,9 +779,13 @@ pre {
 }
 
 .cb-edition-platform {
-  background: var(--cb-surface-alt);
-  color: var(--cb-ink);
+  background: #181715 !important;
+  color: #ffffff !important;
   letter-spacing: 0.03em;
+}
+:root[data-theme-mode='dark'] .cb-edition-platform {
+  background: #000000 !important;
+  color: #ffffff !important;
 }
 
 /* 三档纯平金属色块：Lite 铜 / Standard 银 / Extended 金（去渐变、纯构成派大色块） */
@@ -780,8 +818,8 @@ pre {
 
 /* 纯黑白灰高对比主题严格保持纯黑白无彩色 */
 :root[data-theme-id='mono-high-contrast'] .cb-edition-platform {
-  background: #e8e8e8 !important;
-  color: #111111 !important;
+  background: #000000 !important;
+  color: #ffffff !important;
 }
 :root[data-theme-id='mono-high-contrast'] .cb-tier-bronze,
 :root[data-theme-id='mono-high-contrast'] .cb-tier-silver {
@@ -898,16 +936,48 @@ pre {
   stroke: #ffffff;
 }
 
-/* 搜索栏：不画下划线；聚焦以 2px accent 内框标示 */
+/* 所有搜索/检索/筛选输入框：彻底去除下划线；聚焦以 2px accent 内框标示（顶栏由外层 form:focus-within 承载） */
 #root input.cb-search-input,
 #root input.cb-search-input:focus,
+#root input[type='search'],
+#root input[type='search']:focus,
+#root input[placeholder*='搜索'],
+#root input[placeholder*='搜索']:focus,
+#root input[placeholder*='检索'],
+#root input[placeholder*='检索']:focus,
+#root input[placeholder*='筛选'],
+#root input[placeholder*='筛选']:focus,
+#root input[placeholder*='查找'],
+#root input[placeholder*='查找']:focus,
+#root input[placeholder*='过滤'],
+#root input[placeholder*='过滤']:focus,
+#root input[placeholder*='Search'],
+#root input[placeholder*='Search']:focus,
+#root input[placeholder*='search'],
+#root input[placeholder*='search']:focus,
+#root input[placeholder*='Filter'],
+#root input[placeholder*='Filter']:focus,
 body input.cb-search-input,
 body input.cb-search-input:focus {
   border-bottom: 0 !important;
+  text-decoration: none !important;
 }
 #root input.cb-search-input:focus,
+#root input[type='search']:focus,
+#root input[placeholder*='搜索']:focus,
+#root input[placeholder*='检索']:focus,
+#root input[placeholder*='筛选']:focus,
+#root input[placeholder*='查找']:focus,
+#root input[placeholder*='过滤']:focus,
+#root input[placeholder*='Search']:focus,
+#root input[placeholder*='search']:focus,
+#root input[placeholder*='Filter']:focus,
 body input.cb-search-input:focus {
   box-shadow: inset 0 0 0 2px var(--cb-accent) !important;
+}
+#root .cb-header-bar input.cb-search-input:focus {
+  box-shadow: none !important;
+  border-bottom: 0 !important;
 }
 
 /* 化学计量与收率计算条：淡灰条底 + 纯白步骤卡反色层级 + 1px 建筑细线 */

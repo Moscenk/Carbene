@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -35,6 +35,12 @@ import { isTauriRuntime, openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
+import {
+  ensureExtendedSubstancesLoaded,
+  searchLocalSubstances,
+  searchSqliteSubstances,
+  type SubstanceEntryWithSource,
+} from '../kernel/substanceEncyclopedia';
 import { CarbeneLogo } from './CarbeneLogo';
 import {
   useWorkspaceStore,
@@ -129,6 +135,7 @@ export const TopToolbar: React.FC = () => {
   const canRedo = useWorkspaceStore((s) => s.redoStack.length > 0);
 
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
+  const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
 
@@ -197,13 +204,121 @@ export const TopToolbar: React.FC = () => {
 
   const [quickQuery, setQuickQuery] = useState('');
   const [searching, setSearching] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [activeCandIdx, setActiveCandIdx] = useState(-1);
+  const [sqliteCands, setSqliteCands] = useState<SubstanceEntryWithSource[]>([]);
+  const [kbLoadedRev, setKbLoadedRev] = useState(0);
+  const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null);
+  const searchFormRef = useRef<HTMLFormElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isDesktop = isTauriRuntime();
 
+  useEffect(() => {
+    void ensureExtendedSubstancesLoaded().then(() => setKbLoadedRev((v) => v + 1));
+  }, []);
+
+  const localCands = useMemo<SubstanceEntryWithSource[]>(() => {
+    const q = quickQuery.trim();
+    if (!q) return [];
+    void kbLoadedRev;
+    return searchLocalSubstances(q, 'all')
+      .slice(0, 8)
+      .map((item) => ({ ...item, source: 'builtin' as const }));
+  }, [quickQuery, kbLoadedRev]);
+
+  useEffect(() => {
+    const q = quickQuery.trim();
+    if (!q || !dropdownOpen) {
+      setSqliteCands([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void searchSqliteSubstances(q, 'all', 6)
+        .then((rows) => {
+          if (!cancelled) setSqliteCands(rows);
+        })
+        .catch(() => {
+          if (!cancelled) setSqliteCands([]);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [quickQuery, dropdownOpen]);
+
+  const mergedCandidates = useMemo<SubstanceEntryWithSource[]>(() => {
+    const seen = new Set<string>();
+    const out: SubstanceEntryWithSource[] = [];
+    for (const item of [...localCands, ...sqliteCands]) {
+      const key = `${(item.smiles || '').trim().toLowerCase()}|${item.nameZh}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+      if (out.length >= 10) break;
+    }
+    return out;
+  }, [localCands, sqliteCands]);
+
+  const syncDropdownRect = () => {
+    const el = searchFormRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setDropdownRect({
+      top: Math.round(rect.bottom + 4),
+      left: Math.round(rect.left),
+      width: Math.round(rect.width),
+    });
+  };
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    syncDropdownRect();
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (searchFormRef.current?.contains(target) || dropdownRef.current?.contains(target)) return;
+      setDropdownOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('resize', syncDropdownRect);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('resize', syncDropdownRect);
+    };
+  }, [dropdownOpen]);
+
+  const handleSelectCandidate = async (entry: SubstanceEntryWithSource) => {
+    setDropdownOpen(false);
+    setActiveCandIdx(-1);
+    setSearching(true);
+    try {
+      if (entry.smiles) {
+        await insertTemplateSmiles(
+          entry.nameZh || entry.nameEn,
+          entry.smiles,
+          `CAS ${entry.cas || '—'} | ${entry.formula || '—'} | MW ${entry.mw > 0 ? entry.mw.toFixed(2) : '—'}`
+        );
+      } else {
+        await importByNameOrSmiles(entry.nameZh || entry.nameEn || entry.cas);
+      }
+      setQuickQuery('');
+    } finally {
+      setSearching(false);
+    }
+  };
+
   const handleQuickLookup = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (dropdownOpen && activeCandIdx >= 0 && activeCandIdx < mergedCandidates.length) {
+      await handleSelectCandidate(mergedCandidates[activeCandIdx]);
+      return;
+    }
     const q = quickQuery.trim();
     if (!q) return;
+    setDropdownOpen(false);
+    setActiveCandIdx(-1);
     setSearching(true);
     try {
       await importByNameOrSmiles(q);
@@ -389,15 +504,43 @@ export const TopToolbar: React.FC = () => {
           </div>
         ) : (
           <form
+            ref={searchFormRef}
             onSubmit={(e) => void handleQuickLookup(e)}
-            className="flex items-stretch gap-0 flex-1 min-w-[7rem] max-w-xl h-8 bg-slate-950"
+            className="relative flex items-stretch gap-0 flex-1 min-w-[7rem] max-w-xl h-8 bg-slate-950"
           >
             <div className="flex items-center gap-1.5 flex-1 min-w-0 px-2.5">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <input
                 type="text"
                 value={quickQuery}
-                onChange={(e) => setQuickQuery(e.target.value)}
+                onFocus={() => {
+                  syncDropdownRect();
+                  if (quickQuery.trim()) setDropdownOpen(true);
+                }}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setQuickQuery(v);
+                  setActiveCandIdx(-1);
+                  if (v.trim()) {
+                    syncDropdownRect();
+                    setDropdownOpen(true);
+                  } else {
+                    setDropdownOpen(false);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (!dropdownOpen || mergedCandidates.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setActiveCandIdx((prev) => (prev + 1) % mergedCandidates.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setActiveCandIdx((prev) => (prev <= 0 ? mergedCandidates.length - 1 : prev - 1));
+                  } else if (e.key === 'Escape') {
+                    setDropdownOpen(false);
+                    setActiveCandIdx(-1);
+                  }
+                }}
                 placeholder="搜索分子名、CAS、SMILES 或序列…"
                 className="cb-search-input flex-1 min-w-0 !bg-transparent !border-0 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
@@ -405,10 +548,100 @@ export const TopToolbar: React.FC = () => {
             <button
               type="submit"
               disabled={searching}
-              className="cb-btn-primary shrink-0 h-8 px-3 text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-50"
+              className="cb-btn-topbar-add shrink-0 h-8 px-3 text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-50"
             >
               {searching ? '解析中' : '加入画布'}
             </button>
+            {dropdownOpen &&
+              quickQuery.trim().length > 0 &&
+              dropdownRect &&
+              createPortal(
+                <div
+                  ref={dropdownRef}
+                  style={{
+                    position: 'fixed',
+                    top: dropdownRect.top,
+                    left: dropdownRect.left,
+                    width: dropdownRect.width,
+                    zIndex: 9999,
+                  }}
+                  className="cb-bauhaus-card bg-[var(--cb-surface)] text-[var(--cb-ink)] max-h-[340px] overflow-y-auto"
+                >
+                  {mergedCandidates.length > 0 ? (
+                    <div className="divide-y divide-[var(--cb-border)]">
+                      {mergedCandidates.map((item, idx) => {
+                        const isActive = idx === activeCandIdx;
+                        return (
+                          <button
+                            key={`${item.id}-${idx}`}
+                            type="button"
+                            onMouseEnter={() => setActiveCandIdx(idx)}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              void handleSelectCandidate(item);
+                            }}
+                            className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 text-xs transition-colors ${
+                              isActive
+                                ? 'cb-block-active'
+                                : 'hover:bg-[var(--cb-surface-alt)]'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1 flex items-center gap-2">
+                              <span className="font-semibold truncate">{item.nameZh}</span>
+                              {item.nameEn && item.nameEn !== item.nameZh && (
+                                <span
+                                  className={`text-[11px] truncate ${
+                                    isActive ? 'opacity-85' : 'text-[var(--cb-ink-muted)]'
+                                  }`}
+                                >
+                                  {item.nameEn}
+                                </span>
+                              )}
+                            </div>
+                            <div className="shrink-0 flex items-center gap-1.5 font-mono text-[11px]">
+                              {item.formula && (
+                                <span
+                                  className={`px-1.5 py-0.5 ${
+                                    isActive
+                                      ? 'bg-white/20 text-white'
+                                      : 'bg-[var(--cb-surface-alt)] text-[var(--cb-ink)]'
+                                  }`}
+                                >
+                                  {item.formula}
+                                </span>
+                              )}
+                              {item.cas && (
+                                <span className={isActive ? 'opacity-85' : 'text-[var(--cb-ink-muted)]'}>
+                                  {item.cas}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="px-3 py-2 text-xs text-[var(--cb-ink-muted)]">
+                      离线库未命中「{quickQuery.trim()}」
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setActiveCandIdx(-1);
+                      void handleQuickLookup(e as unknown as React.FormEvent);
+                    }}
+                    className="w-full text-left px-3 py-1.5 border-t border-[var(--cb-border)] bg-[var(--cb-surface-alt)] hover:bg-[var(--cb-border)]/40 text-[11px] text-[var(--cb-ink-muted)] flex items-center justify-between"
+                  >
+                    <span className="truncate">
+                      按 Enter 或点击直接解析「{quickQuery.trim()}」（SMILES / CAS / PubChem / 序列）
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] opacity-75">↵</span>
+                  </button>
+                </div>,
+                document.body
+              )}
           </form>
         )}
       </div>
