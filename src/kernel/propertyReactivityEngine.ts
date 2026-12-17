@@ -3438,8 +3438,8 @@ export function evaluateMixtureReactivityLocal(
         const halNode = nodes.find((n) => n.id === halProf.id);
         if (!arNode || !halNode) continue;
 
-        // 无路易斯酸催化时，仅强活化芳环（酚羟基/苯胺/芳醚）可自发亲电卤代；普通苯/甲苯保持惰性
-        const isStronglyActivated = arProf.hasPhenol || arProf.hasAmine;
+        // 无路易斯酸催化时，仅强活化芳环（酚羟基/苯胺）可自发亲电卤代；普通苯/甲苯保持惰性
+        const isStronglyActivated = arProf.acylNucleophileStrength === 'phenol_aniline';
         if (!hasLewisAcid && !isStronglyActivated) continue;
 
         const catTitle = lewisCatProf?.title || (hasExternalLewisCat ? catalyst : undefined);

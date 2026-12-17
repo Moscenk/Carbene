@@ -2544,6 +2544,7 @@ export function buildAromaticHalogenationProducts(
   if (!stripOneH(arene, target.atomId)) return null;
 
   const halFrag: ChemGraph = {
+    ...arene,
     id: `sear-hal-${halSym.toLowerCase()}`,
     atoms: [
       {
