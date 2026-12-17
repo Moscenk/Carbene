@@ -100,10 +100,10 @@ export const StoichBar: React.FC = () => {
             <span className="cb-pill-success px-1.5 py-0.5 rounded font-semibold">
               绿色评级 {greenMetrics.grade}
             </span>
-            <span className="cb-pill-accent px-1.5 py-0.5 rounded">
+            <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-medium">
               总收率 {greenMetrics.overallYieldPct}%
             </span>
-            <span className="cb-pill-ai px-1.5 py-0.5 rounded">
+            <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-medium">
               AE {greenMetrics.atomEconomyPct}%
             </span>
             <span className="cb-stoich-chip px-1.5 py-0.5">
@@ -142,7 +142,7 @@ export const StoichBar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowElnMenu((v) => !v)}
-                className="cb-btn-primary inline-flex items-center gap-1 px-2 py-0.5 font-semibold"
+                className="cb-btn-ink inline-flex items-center gap-1 px-2 py-0.5 font-semibold"
                 title="一键导出带液体加样体积 (mL/μL)、GHS 危险卡与绿色指标的 ELN 实验记录单"
               >
                 <FileSpreadsheet className="w-3 h-3" />

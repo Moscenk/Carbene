@@ -37,26 +37,26 @@ export const THEME_PRESETS: ThemePalette[] = [
     name: '暖白',
     description: '',
     styleTone: 'vivid',
-    posterAccent: '#C22820',
+    posterAccent: '#C8231B',
     isDark: false,
-    canvasBg: '#FAF8F2',
+    canvasBg: '#FAF9F6',
     surface: '#FFFFFF',
-    surfaceAlt: '#F1EDE3',
-    border: '#D2CBBA',
-    ink: '#14120E',
-    inkMuted: '#5A5448',
-    accent: '#18459B',
+    surfaceAlt: '#F3F1EB',
+    border: '#DEDAD0',
+    ink: '#181715',
+    inkMuted: '#5A564E',
+    accent: '#1446A0',
     accentFg: '#FFFFFF',
-    bondStroke: '#14120E',
-    dotColor: '#C9C3B4',
-    viewer3dBg: '#F8F7F2',
+    bondStroke: '#181715',
+    dotColor: '#CCC7BB',
+    viewer3dBg: '#F9F8F5',
   },
   {
     id: 'lab-blueprint',
     name: '冷白',
     description: '',
     styleTone: 'vivid',
-    posterAccent: '#C6281F',
+    posterAccent: '#C8231B',
     isDark: false,
     canvasBg: '#F4F7FB',
     surface: '#FFFFFF',
@@ -347,6 +347,10 @@ export function applyThemeToDocument(theme: ThemePalette, styleToneOverride?: St
   root.style.setProperty('--cb-ink-muted', theme.inkMuted);
   root.style.setProperty('--cb-accent', theme.accent);
   root.style.setProperty('--cb-accent-fg', theme.accentFg);
+  const activeBg = theme.id === 'dark-slate' ? '#1D4ED8' : theme.accent;
+  const activeFg = theme.id === 'dark-slate' ? '#FFFFFF' : theme.accentFg;
+  root.style.setProperty('--cb-active-bg', activeBg);
+  root.style.setProperty('--cb-active-fg', activeFg);
   root.style.setProperty('--cb-bond', theme.bondStroke);
   root.style.setProperty('--cb-dot', theme.dotColor);
   root.style.setProperty('--cb-3d-bg', theme.viewer3dBg);

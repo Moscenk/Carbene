@@ -1001,7 +1001,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
       {/* 精简量化与振动控制栏：主行仅保留高频操作，外部文件导入/导出与 ORCA 收纳在「更多」中 */}
       {!activeTrajectory && (
-        <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-950/40 space-y-1.5 shrink-0">
+        <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-900 space-y-1.5 shrink-0">
           <div className="flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
             {isTauriRuntime() && (
               <button
@@ -1032,7 +1032,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                   handlePreviewApproxVib();
                 }
               }}
-              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 font-medium"
+              className="cb-btn-secondary flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded disabled:opacity-40 font-medium"
               title={
                 isTauriRuntime() && xtbReady
                   ? '运行 xTB 频率计算并播放分子振动动画'
@@ -1049,10 +1049,10 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             <button
               type="button"
               onClick={() => setShowMoreQuantum((v) => !v)}
-              className={`inline-flex items-center gap-0.5 px-2 py-1 rounded border transition-colors ${
+              className={`inline-flex items-center gap-0.5 px-2 py-1 rounded transition-colors ${
                 showMoreQuantum
-                  ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
-                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+                  ? 'cb-block-active font-semibold'
+                  : 'cb-btn-secondary'
               }`}
               title="导入 .cube / .out 文件、导出 ORCA / Gaussian 输入或运行 ORCA"
             >

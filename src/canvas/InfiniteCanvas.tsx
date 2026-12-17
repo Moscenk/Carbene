@@ -2013,7 +2013,7 @@ export const InfiniteCanvas: React.FC = () => {
                       className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text cursor-text"
                     >
                       <div className="flex items-center gap-1 min-w-0">
-                        <span className="text-sky-300 truncate">{formatDisplayFormulaSubscript(node.graph) || '空'}</span>
+                        <span className="text-[var(--cb-ink)] font-medium truncate">{formatDisplayFormulaSubscript(node.graph) || '空'}</span>
                         {physState && (
                           <span
                             title={`${physState.labelZh} · ${physState.sourceLabel}（${physState.reason}）`}

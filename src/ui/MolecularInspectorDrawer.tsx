@@ -384,8 +384,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
             <span
               className={`text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded shrink-0 ${
                 active3DSource === 'GFN2-xTB'
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-sky-500/15 text-sky-300'
+                  ? 'cb-pill-success font-medium'
+                  : 'bg-[var(--cb-surface-alt)] text-[var(--cb-ink-muted)]'
               }`}
             >
               {active3DSource}
