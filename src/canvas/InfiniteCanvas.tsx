@@ -2845,16 +2845,25 @@ export const InfiniteCanvas: React.FC = () => {
                 <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-sky-300">
                   推演产物
                 </span>
-                {lastSandboxReport.stage1Products.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => void writeAllStage1ProductsToCanvas()}
-                    className="cb-pill-accent px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
-                    title="将全部产物与副产物接入同一反应边写入画布"
-                  >
-                    写入全套产物
-                  </button>
-                )}
+                {lastSandboxReport.stage1Products.length > 1 && (() => {
+                  const allWritten = lastSandboxReport.stage1Products.every((p) =>
+                    Boolean(p.writtenNodeId && doc.nodes.some((n) => n.id === p.writtenNodeId))
+                  );
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => void writeAllStage1ProductsToCanvas()}
+                      className={`${allWritten ? 'cb-pill-success' : 'cb-pill-accent'} px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium`}
+                      title={
+                        allWritten
+                          ? '全套产物均已在画布中，点击直接定位（不会重复写入）'
+                          : '将全部产物与副产物接入同一反应边写入画布'
+                      }
+                    >
+                      {allWritten ? '已写入 · 定位' : '写入全套产物'}
+                    </button>
+                  );
+                })()}
               </div>
               <div className="space-y-1">
                 {lastSandboxReport.stage1Products.map((prod, idx) => {

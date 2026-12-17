@@ -9,28 +9,28 @@
 @font-face {
   font-family: 'Sarasa UI SC';
   src: url('/fonts/SarasaUiSC-Regular.woff2') format('woff2');
-  font-weight: 400;
+  font-weight: 100 500;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Sarasa UI SC';
   src: url('/fonts/SarasaUiSC-SemiBold.woff2') format('woff2');
-  font-weight: 600 700;
+  font-weight: 600 900;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Sarasa Mono SC';
   src: url('/fonts/SarasaMonoSC-Regular.woff2') format('woff2');
-  font-weight: 400 600;
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 
 :root {
-  --cb-font-sans: 'Sarasa UI SC', 'Segoe UI', 'PingFang SC', 'Noto Sans SC', sans-serif;
-  --cb-font-mono: 'Sarasa Mono SC', 'Cascadia Code', Consolas, monospace;
+  --cb-font-sans: 'Sarasa UI SC', sans-serif;
+  --cb-font-mono: 'Sarasa Mono SC', monospace;
   --cb-canvas: #ffffff;
   --cb-surface: #ffffff;
   --cb-surface-alt: #f4f4f1;
@@ -113,8 +113,9 @@ textarea {
   font-family: inherit;
 }
 
-svg text {
-  font-family: var(--cb-font-sans);
+svg text,
+svg tspan {
+  font-family: var(--cb-font-sans) !important;
   text-rendering: geometricPrecision;
 }
 
@@ -122,7 +123,11 @@ svg text {
   font-family: var(--cb-font-sans) !important;
 }
 
-.font-mono,
+/* 界面徽章/分子式/数据统一走 Sarasa UI SC + 等宽数字，避免英文字体混用；仅代码块用 Sarasa Mono SC */
+.font-mono {
+  font-family: var(--cb-font-sans) !important;
+  font-variant-numeric: tabular-nums;
+}
 code,
 pre {
   font-family: var(--cb-font-mono) !important;
@@ -408,15 +413,24 @@ pre {
   --cb-pill-danger-border: rgba(244, 63, 94, 0.45);
 }
 
-/* 3 级语义组件工具类：Primary CTA / Secondary / Tinted Pill */
+/* 3 级语义组件工具类：包豪斯 / 构成主义风格 Primary CTA / Secondary */
 .cb-btn-primary {
   background-color: var(--cb-cta-bg) !important;
   color: var(--cb-cta-fg) !important;
-  border-color: var(--cb-cta-border) !important;
-  transition: background-color 150ms ease, opacity 150ms ease;
+  border: 1.5px solid var(--cb-ink) !important;
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--cb-ink) 28%, transparent);
+  transition: background-color 120ms ease, transform 80ms ease, box-shadow 80ms ease;
 }
 .cb-btn-primary:hover:not(:disabled) {
   background-color: var(--cb-cta-bg-hover) !important;
+}
+.cb-btn-primary:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 color-mix(in srgb, var(--cb-ink) 28%, transparent);
+}
+:root[data-theme-mode='dark'] .cb-btn-primary {
+  border: 1.5px solid color-mix(in srgb, var(--cb-accent) 75%, #ffffff) !important;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
 }
 .cb-btn-primary .text-sky-100,
 .cb-btn-primary .text-sky-200,
@@ -427,23 +441,24 @@ pre {
 .cb-btn-secondary {
   background-color: var(--cb-sec-bg) !important;
   color: var(--cb-sec-fg) !important;
-  border: 1px solid var(--cb-sec-border) !important;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  border: 1.5px solid var(--cb-sec-border) !important;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 .cb-btn-secondary:hover:not(:disabled) {
   background-color: var(--cb-sec-bg-hover) !important;
+  border-color: var(--cb-ink) !important;
 }
 
 /* ============================================================================
  * 全主题包豪斯 / 构成主义（Bauhaus / Constructivism）统一视觉骨架
- * 硬朗几何倒角（2px–4px）、高辨识度结构边线、零软糊阴影、平台/档位一体工业铭牌
+ * 硬朗几何倒角（2px–4px）、高反差结构墨线、构成派三原色几何色条、硬边投影
  * 适用于全部主题（包豪斯纯白 / 电纸书暖纸 / 纯黑白灰 / 暗夜 / 冷白 / 松绿 / 自定义）
  * ============================================================================ */
 #root .rounded-2xl {
-  border-radius: 4px !important;
+  border-radius: 3px !important;
 }
 #root .rounded-xl {
-  border-radius: 3px !important;
+  border-radius: 2px !important;
 }
 #root .rounded-lg {
   border-radius: 2px !important;
@@ -451,31 +466,73 @@ pre {
 #root .rounded-md {
   border-radius: 2px !important;
 }
+#root .rounded-full {
+  border-radius: 2px !important;
+}
 #root .shadow-2xl,
 #root .shadow-xl {
-  box-shadow: 3px 3px 0 color-mix(in srgb, var(--cb-ink) 16%, transparent) !important;
+  box-shadow: 4px 4px 0 color-mix(in srgb, var(--cb-ink) 22%, transparent) !important;
+}
+#root .shadow-lg,
+#root .shadow-md {
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--cb-ink) 16%, transparent) !important;
 }
 :root[data-theme-mode='dark'] #root .shadow-2xl,
 :root[data-theme-mode='dark'] #root .shadow-xl {
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55) !important;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.65) !important;
+}
+:root[data-theme-mode='dark'] #root .shadow-lg,
+:root[data-theme-mode='dark'] #root .shadow-md {
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5) !important;
+}
+
+/* 构成派全局结构边线：抽屉、输入框、下拉窗与分子卡片统一硬朗框线 */
+#root aside {
+  border-color: var(--cb-border) !important;
+  border-left-width: 1.5px !important;
+}
+#root input:not([type='range']):not([type='checkbox']):not([type='radio']),
+#root select,
+#root textarea {
+  border-radius: 2px !important;
+  border-width: 1.5px !important;
+}
+#root input:focus,
+#root select:focus,
+#root textarea:focus {
+  outline: none !important;
+  border-color: var(--cb-bauhaus-blue) !important;
 }
 
 .cb-bauhaus-card {
   border-top: 3px solid var(--cb-bauhaus-red) !important;
+  border-left: 1.5px solid var(--cb-border) !important;
+  border-right: 1.5px solid var(--cb-border) !important;
+  border-bottom: 1.5px solid var(--cb-border) !important;
+  box-shadow: 4px 4px 0 color-mix(in srgb, var(--cb-ink) 20%, transparent) !important;
+}
+:root[data-theme-mode='dark'] .cb-bauhaus-card {
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.65) !important;
 }
 
 .cb-header-bar {
-  background-image: linear-gradient(
-    180deg,
-    var(--cb-surface),
-    color-mix(in srgb, var(--cb-surface) 96%, var(--cb-surface-alt) 4%)
-  );
+  position: relative;
+  background-color: var(--cb-surface) !important;
+  border-top: 3px solid transparent !important;
+  border-image: linear-gradient(
+      90deg,
+      var(--cb-bauhaus-red) 0 110px,
+      var(--cb-bauhaus-yellow) 110px 168px,
+      var(--cb-bauhaus-blue) 168px 280px,
+      var(--cb-ink) 280px 100%
+    )
+    1 0 0 0;
   border-bottom: 1.5px solid var(--cb-border) !important;
 }
 
 :root[data-theme-mode='dark'] .cb-header-bar {
-  background-image: linear-gradient(180deg, rgba(15, 23, 42, 0.99), rgba(11, 17, 32, 0.98));
-  border-bottom: 1.5px solid rgba(148, 163, 184, 0.25) !important;
+  background-color: var(--cb-surface) !important;
+  border-bottom: 1.5px solid rgba(148, 163, 184, 0.32) !important;
 }
 
 /* 一体化工业铭牌（左：高反差墨黑+构成派红条平台牌；右：铜/银/金三档金属牌） */

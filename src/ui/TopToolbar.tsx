@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   Atom,
@@ -119,23 +120,65 @@ export const TopToolbar: React.FC = () => {
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
 
   const [openMenu, setOpenMenu] = useState<'view' | 'tools' | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const portalMenuRef = useRef<HTMLDivElement>(null);
+  const viewBtnRef = useRef<HTMLButtonElement>(null);
+  const toolsBtnRef = useRef<HTMLButtonElement>(null);
+
+  const toggleHeaderMenu = (which: 'view' | 'tools') => {
+    if (openMenu === which) {
+      setOpenMenu(null);
+      setMenuPos(null);
+      return;
+    }
+    const btn = which === 'view' ? viewBtnRef.current : toolsBtnRef.current;
+    if (btn) {
+      const rect = btn.getBoundingClientRect();
+      setMenuPos({
+        top: Math.round(rect.bottom + 6),
+        right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+      });
+    }
+    setOpenMenu(which);
+  };
 
   useEffect(() => {
     if (!openMenu) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
-        setOpenMenu(null);
+      const target = e.target as Node;
+      if (
+        menuContainerRef.current?.contains(target) ||
+        portalMenuRef.current?.contains(target)
+      ) {
+        return;
       }
+      setOpenMenu(null);
+      setMenuPos(null);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setMenuPos(null);
+      }
+    };
+    const onResize = () => {
+      const btn = openMenu === 'view' ? viewBtnRef.current : toolsBtnRef.current;
+      if (btn) {
+        const rect = btn.getBoundingClientRect();
+        setMenuPos({
+          top: Math.round(rect.bottom + 6),
+          right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+        });
+      }
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResize);
     };
   }, [openMenu]);
 
@@ -457,11 +500,12 @@ export const TopToolbar: React.FC = () => {
 
         <div className="w-px h-5 bg-slate-800 mx-0.5" />
 
-        {/* 视图叠层分组菜单（孤对电子 / 电荷福井热图 / 一键标注） */}
+        {/* 视图叠层分组菜单（孤对电子 / 2D 氢显示 / 电荷福井热图 / 一键标注） */}
         <div className="relative">
           <button
+            ref={viewBtnRef}
             type="button"
-            onClick={() => setOpenMenu((m) => (m === 'view' ? null : 'view'))}
+            onClick={() => toggleHeaderMenu('view')}
             style={
               openMenu === 'view' || showLonePairs || heatmapMode !== 'none' || showFormulaAnnotations
                 ? {
@@ -483,8 +527,14 @@ export const TopToolbar: React.FC = () => {
             <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
           </button>
 
-          {openMenu === 'view' && (
-            <div className="absolute right-0 top-full mt-1.5 w-60 z-50 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 space-y-0.5 text-xs font-sans">
+          {openMenu === 'view' &&
+            menuPos &&
+            createPortal(
+              <div
+                ref={portalMenuRef}
+                style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
+                className="cb-bauhaus-card w-64 bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans"
+              >
               <div className="px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
                 画布叠层与标注
               </div>
@@ -615,15 +665,17 @@ export const TopToolbar: React.FC = () => {
                   {showFormulaAnnotations ? '开' : '关'}
                 </span>
               </button>
-            </div>
-          )}
+              </div>,
+              document.body
+            )}
         </div>
 
         {/* 工具箱分组菜单（元素表 / 百科 / 识图 / 批量 / 主题） */}
         <div className="relative">
           <button
+            ref={toolsBtnRef}
             type="button"
-            onClick={() => setOpenMenu((m) => (m === 'tools' ? null : 'tools'))}
+            onClick={() => toggleHeaderMenu('tools')}
             style={
               openMenu === 'tools' || showBatchDrawer
                 ? {
@@ -650,8 +702,14 @@ export const TopToolbar: React.FC = () => {
             <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
           </button>
 
-          {openMenu === 'tools' && (
-            <div className="absolute right-0 top-full mt-1.5 w-60 z-50 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 space-y-0.5 text-xs">
+          {openMenu === 'tools' &&
+            menuPos &&
+            createPortal(
+              <div
+                ref={portalMenuRef}
+                style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
+                className="cb-bauhaus-card w-64 max-h-[80vh] overflow-y-auto bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans"
+              >
               <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
                 参考与识别
               </div>
@@ -838,8 +896,9 @@ export const TopToolbar: React.FC = () => {
                 <Palette className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span>主题与配色</span>
               </button>
-            </div>
-          )}
+              </div>,
+              document.body
+            )}
         </div>
 
         <button

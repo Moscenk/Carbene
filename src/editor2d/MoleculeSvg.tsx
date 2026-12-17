@@ -575,7 +575,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   fill={atomColor}
                   fontSize={14}
                   fontWeight={700}
-                  fontFamily="Helvetica, Arial, 'Inter', sans-serif"
                 >
                   H
                   {hCount > 1 && (
@@ -607,7 +606,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   fill={atomColor}
                   fontSize={14}
                   fontWeight={700}
-                  fontFamily="Helvetica, Arial, 'Inter', sans-serif"
                 >
                   H
                   {hCount > 1 && (
@@ -639,7 +637,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fill={atomColor}
                 fontSize={13.5}
                 fontWeight={700}
-                fontFamily="Helvetica, Arial, 'Inter', sans-serif"
               >
                 H
                 {hCount > 1 && (
@@ -734,7 +731,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 fill={atomColor}
                 fontSize={14}
                 fontWeight={700}
-                fontFamily="Helvetica, Arial, 'Inter', sans-serif"
                 className="pointer-events-none"
               >
                 {label.symbol}
@@ -881,7 +877,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     fill={isRg ? '#a855f7' : '#0d9488'}
                     fontSize={12.5}
                     fontWeight={700}
-                    fontFamily="Helvetica, Arial, 'Inter', sans-serif"
                   >
                     {tag}
                   </text>
@@ -966,7 +961,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               fontSize={12}
               fontWeight={700}
               fontStyle="italic"
-              fontFamily="Helvetica, Arial, sans-serif"
             >
               {sg.label}
             </text>

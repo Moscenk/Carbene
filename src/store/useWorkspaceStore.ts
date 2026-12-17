@@ -104,6 +104,8 @@ import type {
   SdfBatchRow,
 } from '../kernel/types';
 
+let _isWritingCanvasProducts = false;
+
 function buildFormulaMultisetKey(graphs: ChemGraph[]): string {
   return graphs
     .map((g) => computeSummary(g).formula || '')
@@ -4544,6 +4546,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   materializePredictedProduct: async (smiles, reagentsText, score, atomMismatchWarning, opts) => {
+    if (_isWritingCanvasProducts) return;
+    _isWritingCanvasProducts = true;
+    try {
     const { doc, activeNodeId, lastSandboxReport } = get();
     const candidateIds =
       opts?.reactantIds && opts.reactantIds.length > 0
@@ -5015,12 +5020,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           : s.lastSandboxReport,
       }));
     }
+    } finally {
+      _isWritingCanvasProducts = false;
+    }
   },
 
   writeAllStage1ProductsToCanvas: async () => {
+    if (_isWritingCanvasProducts) return;
+    _isWritingCanvasProducts = true;
+    try {
     const { doc, activeNodeId, lastSandboxReport } = get();
     const items = lastSandboxReport?.stage1Products ?? [];
     if (items.length === 0) return;
+
+    // 生命周期幂等保护 1：若全部产物均已在画布中存在，直接定位首个产物并同步配平，绝不重复写入
+    const allExistingNodes = items
+      .map((it) => (it.writtenNodeId ? doc.nodes.find((n) => n.id === it.writtenNodeId) : undefined))
+      .filter((n): n is CanvasNode => Boolean(n));
+    if (allExistingNodes.length === items.length && allExistingNodes.length > 0) {
+      set({
+        activeNodeId: allExistingNodes[0].id,
+        selectedNodeIds: allExistingNodes.map((n) => n.id),
+        statusMessage: `全套产物已在画布中，已定位「${allExistingNodes[0].title}」（未重复写入）`,
+      });
+      void get().refreshActive3D();
+      return;
+    }
 
     const stamp = Date.now();
     const validReactantIds = (lastSandboxReport?.stage1ReactantIds ?? []).filter((id) =>
@@ -5029,7 +5054,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const fallbackSrc = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
     const reactantIds = validReactantIds.length > 0 ? validReactantIds : fallbackSrc ? [fallbackSrc.id] : [];
 
-    // 幂等去重保护：避免重复点击「写入全部产物」生成重复节点
+    // 生命周期幂等保护 2：若同源反应物已存在同分子式产物边，直接回绑 writtenNodeId 并定位，绝不重复写入
     if (reactantIds.length > 0) {
       const targetRKey = buildNodeIdSetKey(reactantIds);
       const targetPKey = buildFormulaMultisetKey(items.map((it) => it.graph));
@@ -5042,17 +5067,36 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       });
       if (dupEdge) {
         await get().autoBalanceEdge(dupEdge.id);
-        set({
-          activeNodeId: dupEdge.products[0]?.node_id ?? activeNodeId,
-          statusMessage: '一阶段全套产物已在画布中，已就地同步配平（未重复写入）',
-        });
+        const matchedIds = dupEdge.products.map((p) => p.node_id);
+        set((s) => ({
+          activeNodeId: matchedIds[0] ?? activeNodeId,
+          selectedNodeIds: matchedIds,
+          lastSandboxReport: s.lastSandboxReport?.stage1Products
+            ? {
+                ...s.lastSandboxReport,
+                stage1Products: s.lastSandboxReport.stage1Products.map((p, idx) => ({
+                  ...p,
+                  writtenNodeId: matchedIds[idx] ?? p.writtenNodeId,
+                })),
+              }
+            : s.lastSandboxReport,
+          statusMessage: '全套产物已在画布中，已就地同步配平并定位（未重复写入）',
+        }));
         return;
       }
     }
 
-    const createdNodes: CanvasNode[] = [];
+    const finalProductNodes: CanvasNode[] = [];
+    const newlyCreatedNodes: CanvasNode[] = [];
     for (let idx = 0; idx < items.length; idx++) {
       const item = items[idx];
+      const alreadyOnCanvas = item.writtenNodeId
+        ? doc.nodes.find((n) => n.id === item.writtenNodeId)
+        : undefined;
+      if (alreadyOnCanvas) {
+        finalProductNodes.push(alreadyOnCanvas);
+        continue;
+      }
       const prodNodeId = `sb-s1-${stamp}-${idx}`;
       const productGraph = cloneGraph(item.graph);
       productGraph.id = prodNodeId;
@@ -5068,7 +5112,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         // 保留原有 2D 坐标
       }
       const sysItem = resolveStructureNameSync(productGraph);
-      createdNodes.push({
+      const newNode: CanvasNode = {
         id: prodNodeId,
         title:
           item.title && !/^(?:推荐产物|预测产物)/.test(item.title)
@@ -5079,9 +5123,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         iupac_en: sysItem.nameEn !== 'Empty' ? sysItem.nameEn : undefined,
         graph: productGraph,
         notes: item.notes,
-      });
+      };
+      finalProductNodes.push(newNode);
+      newlyCreatedNodes.push(newNode);
     }
 
+    const createdNodes = finalProductNodes;
     const nextEdges: ReactionEdge[] =
       reactantIds.length > 0
         ? [
@@ -5129,7 +5176,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     const nextDoc: CanvasDocument = {
       ...doc,
-      nodes: [...doc.nodes, ...createdNodes].map((n) => {
+      nodes: [...doc.nodes, ...newlyCreatedNodes].map((n) => {
         const c = s1AllCoeffMap.get(n.id);
         return c !== undefined ? { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const } : n;
       }),
@@ -5152,17 +5199,74 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             })),
           }
         : s.lastSandboxReport,
-      statusMessage: `已写入一阶段全套产物（${createdNodes.map((n) => n.title).join(' + ')}）`,
+      statusMessage: `已写入全套产物（${createdNodes.map((n) => n.title).join(' + ')}）`,
     }));
-    for (const cn of createdNodes) {
+    for (const cn of newlyCreatedNodes) {
       scheduleNodeNameEnrichment(cn.id, cn.title, cn.graph, set);
+    }
+    } finally {
+      _isWritingCanvasProducts = false;
     }
   },
 
   writeStage1ProductToCanvas: async (productIndex) => {
+    if (_isWritingCanvasProducts) return;
+    _isWritingCanvasProducts = true;
+    try {
     const { doc, activeNodeId, lastSandboxReport } = get();
     const item = lastSandboxReport?.stage1Products?.[productIndex];
     if (!item) return;
+
+    // 生命周期幂等保护 1：若该产物已写入画布，直接定位聚焦原节点，绝不重复创建节点与反应边
+    if (item.writtenNodeId) {
+      const existingNode = doc.nodes.find((n) => n.id === item.writtenNodeId);
+      if (existingNode) {
+        set({
+          activeNodeId: existingNode.id,
+          selectedNodeIds: [existingNode.id],
+          editingNodeId: null,
+          statusMessage: `产物「${existingNode.title}」已在画布中，已定位聚焦（未重复写入）`,
+        });
+        void get().refreshActive3D();
+        return;
+      }
+    }
+
+    const validReactantIds = (lastSandboxReport?.stage1ReactantIds ?? []).filter((id) =>
+      doc.nodes.some((n) => n.id === id)
+    );
+    const fallbackSrc = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+    const reactantIds = validReactantIds.length > 0 ? validReactantIds : fallbackSrc ? [fallbackSrc.id] : [];
+
+    // 生命周期幂等保护 2：若同源反应物已连有相同分子式产物节点，直接回绑并定位
+    const itemFormula = computeSummary(item.graph).formula || '';
+    if (reactantIds.length > 0 && itemFormula) {
+      const targetRKey = buildNodeIdSetKey(reactantIds);
+      for (const e of doc.edges) {
+        if (buildNodeIdSetKey(e.reactants.map((r) => r.node_id)) !== targetRKey) continue;
+        const matchProd = e.products
+          .map((p) => doc.nodes.find((n) => n.id === p.node_id))
+          .find((n) => n && (computeSummary(n.graph).formula || '') === itemFormula);
+        if (matchProd) {
+          set((s) => ({
+            activeNodeId: matchProd.id,
+            selectedNodeIds: [matchProd.id],
+            editingNodeId: null,
+            lastSandboxReport: s.lastSandboxReport?.stage1Products
+              ? {
+                  ...s.lastSandboxReport,
+                  stage1Products: s.lastSandboxReport.stage1Products.map((p, idx) =>
+                    idx === productIndex ? { ...p, writtenNodeId: matchProd.id } : p
+                  ),
+                }
+              : s.lastSandboxReport,
+            statusMessage: `产物「${matchProd.title}」已在画布中，已定位聚焦（未重复写入）`,
+          }));
+          void get().refreshActive3D();
+          return;
+        }
+      }
+    }
 
     const stamp = Date.now();
     const prodNodeId = `sb-s1-${stamp}-${productIndex}`;
@@ -5179,12 +5283,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     } catch {
       // 保留原有 2D 坐标
     }
-
-    const validReactantIds = (lastSandboxReport?.stage1ReactantIds ?? []).filter((id) =>
-      doc.nodes.some((n) => n.id === id)
-    );
-    const fallbackSrc = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
-    const reactantIds = validReactantIds.length > 0 ? validReactantIds : fallbackSrc ? [fallbackSrc.id] : [];
 
     const sysS1 = resolveStructureNameSync(productGraph);
     const prodNode: CanvasNode = {
@@ -5254,10 +5352,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ),
           }
         : s.lastSandboxReport,
-      statusMessage: `已写入一阶段产物「${prodNode.title}」`,
+      statusMessage: `已写入产物「${prodNode.title}」`,
     }));
     void get().refreshActive3D();
     scheduleNodeNameEnrichment(prodNodeId, prodNode.title, productGraph, set);
+    } finally {
+      _isWritingCanvasProducts = false;
+    }
   },
   setThemePreset: (themeId) => {
     const preset = THEME_PRESETS.find((t) => t.id === themeId);

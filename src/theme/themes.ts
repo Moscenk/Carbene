@@ -131,7 +131,8 @@ export const THEME_PRESETS: ThemePalette[] = [
 ];
 
 export const DEFAULT_THEME_ID = 'bauhaus-studio';
-const STORAGE_KEY = 'carbene_theme_v1';
+const STORAGE_KEY = 'carbene_theme_v2';
+const LEGACY_STORAGE_KEY = 'carbene_theme_v1';
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
@@ -256,7 +257,19 @@ export function loadPersistedTheme(): PersistedThemeState {
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) {
+      // 从 v1 迁移：保留用户的缩放设置，但主题升级为全新默认「包豪斯纯白」（随时可切回电纸书暖纸）
+      const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw) as Partial<PersistedThemeState>;
+        return {
+          ...fallback,
+          uiScale: clamp(Number(legacy.uiScale ?? 1), UI_SCALE_MIN, UI_SCALE_MAX),
+          textScale: clamp(Number(legacy.textScale ?? 1), TEXT_SCALE_MIN, TEXT_SCALE_MAX),
+        };
+      }
+      return fallback;
+    }
     const parsed = JSON.parse(raw) as Partial<PersistedThemeState>;
     return {
       themeId: parsed.themeId || DEFAULT_THEME_ID,
