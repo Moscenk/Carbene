@@ -2080,24 +2080,159 @@ pub fn solve_equilibrium_with_conn(
 
     let dg_round = (delta_g * scale * 10.0).round() / 10.0;
     let dh_round = (delta_h * scale * 10.0).round() / 10.0;
+
+    // 元素连通分量自动拆解：若多组分体系中存在元素完全互不交叉的独立反应（如合成氨 N2+3H2->2NH3 与助剂固相成相 K2O+Al2O3->2KAlO2），
+    // 自动拆分展示各自独立配平式，避免助剂固相反应掩盖主气相/目标反应
+    let mut sub_reaction_notes: Vec<String> = Vec::new();
+    {
+        let consumed_r: Vec<(String, f64, BTreeMap<String, f64>)> = net_r_map
+            .iter()
+            .filter(|(_, &m_r)| m_r > 1e-4)
+            .filter_map(|(h, &m_r)| parse_formula_elements(h).map(|el| (h.clone(), m_r, el)))
+            .collect();
+        let prod_elems: Vec<(usize, BTreeMap<String, f64>)> = products
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| parse_formula_elements(&p.formula).map(|el| (i, el)))
+            .collect();
+        let mut elem_to_comp: HashMap<String, usize> = HashMap::new();
+        let mut parent: Vec<usize> = Vec::new();
+        let find_root = |parent: &mut Vec<usize>, mut x: usize| -> usize {
+            while parent[x] != x {
+                parent[x] = parent[parent[x]];
+                x = parent[x];
+            }
+            x
+        };
+        let ensure_elem = |map: &mut HashMap<String, usize>, parent: &mut Vec<usize>, e: &str| -> usize {
+            if let Some(&id) = map.get(e) {
+                id
+            } else {
+                let id = parent.len();
+                parent.push(id);
+                map.insert(e.to_string(), id);
+                id
+            }
+        };
+        for (_, _, el) in &consumed_r {
+            let mut first: Option<usize> = None;
+            for k in el.keys() {
+                let id = ensure_elem(&mut elem_to_comp, &mut parent, k);
+                if let Some(f) = first {
+                    let rf = find_root(&mut parent, f);
+                    let ri = find_root(&mut parent, id);
+                    if rf != ri {
+                        parent[ri] = rf;
+                    }
+                } else {
+                    first = Some(id);
+                }
+            }
+        }
+        for (_, el) in &prod_elems {
+            let mut first: Option<usize> = None;
+            for k in el.keys() {
+                let id = ensure_elem(&mut elem_to_comp, &mut parent, k);
+                if let Some(f) = first {
+                    let rf = find_root(&mut parent, f);
+                    let ri = find_root(&mut parent, id);
+                    if rf != ri {
+                        parent[ri] = rf;
+                    }
+                } else {
+                    first = Some(id);
+                }
+            }
+        }
+        let mut comp_groups: BTreeMap<usize, (Vec<(String, f64)>, Vec<usize>)> = BTreeMap::new();
+        for (h, m_r, el) in &consumed_r {
+            if let Some(first_el) = el.keys().next() {
+                let root = find_root(&mut parent, elem_to_comp[first_el]);
+                comp_groups.entry(root).or_default().0.push((h.clone(), *m_r));
+            }
+        }
+        for (p_idx, el) in &prod_elems {
+            if let Some(first_el) = el.keys().next() {
+                let root = find_root(&mut parent, elem_to_comp[first_el]);
+                comp_groups.entry(root).or_default().1.push(*p_idx);
+            }
+        }
+        if comp_groups.len() >= 2 {
+            // 优先展示含气相产物的子反应（如合成氨），再展示纯固相助剂/副反应
+            let mut ordered: Vec<(bool, Vec<(String, f64)>, Vec<usize>)> = comp_groups
+                .into_values()
+                .filter(|(rs, ps)| !rs.is_empty() && !ps.is_empty())
+                .map(|(rs, ps)| {
+                    let has_gas = ps.iter().any(|&i| products[i].phase == "gas");
+                    (has_gas, rs, ps)
+                })
+                .collect();
+            ordered.sort_by(|a, b| b.0.cmp(&a.0));
+            for (idx_g, (_, rs, ps)) in ordered.into_iter().enumerate() {
+                let mut sub_moles: Vec<f64> = rs.iter().map(|(_, m)| *m).collect();
+                for &pi in &ps {
+                    sub_moles.push(products[pi].moles / scale.max(1e-9));
+                }
+                let sub_scale = nice_stoich_scale(&sub_moles);
+                let sub_lhs = rs
+                    .iter()
+                    .map(|(h, m)| {
+                        let sm = ((*m * sub_scale) * 1000.0).round() / 1000.0;
+                        let (df, _, _) = enrich_species_meta(Some(c), h, "condensed");
+                        if (sm - 1.0).abs() < 1e-3 { df } else { format!("{sm} {df}") }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" + ");
+                let sub_rhs = ps
+                    .iter()
+                    .map(|&pi| {
+                        let p = &products[pi];
+                        let sm = ((p.moles / scale.max(1e-9) * sub_scale) * 1000.0).round() / 1000.0;
+                        let ph_tag = if p.phase == "gas" { "(g)" } else { "(s)" };
+                        if (sm - 1.0).abs() < 1e-3 {
+                            format!("{}{ph_tag}", p.display_formula)
+                        } else {
+                            format!("{sm} {}{ph_tag}", p.display_formula)
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" + ");
+                sub_reaction_notes.push(format!("({}) {sub_lhs} -> {sub_rhs}", idx_g + 1));
+            }
+        }
+    }
+
+    let cond_tag = if (pressure_atm - 1.0).abs() > 1e-3 {
+        format!("{temp_k:.0} K · {pressure_atm} atm")
+    } else {
+        format!("{temp_k:.0} K")
+    };
+    let sub_suffix = if !sub_reaction_notes.is_empty() {
+        format!("；拆解独立子反应：{}", sub_reaction_notes.join(" ； "))
+    } else {
+        String::new()
+    };
     let summary_zh = if !all_reactants_found {
         format!(
-            "NASA9 吉布斯自由能最小化求解（{temp_k:.0} K，{n} 个热力学候选物种）：部分反应物（{}）缺失标准 ΔGf° 数据，仅输出产物方向与化学计量",
+            "NASA9 吉布斯自由能最小化求解（{cond_tag}，{n} 个热力学候选物种）：部分反应物（{}）缺失标准 ΔGf° 数据，仅输出产物方向与化学计量{sub_suffix}",
             missing_reactants.join("、")
         )
     } else if used_fallback_baseline {
         format!(
-            "NASA9 吉布斯自由能最小化求解（{temp_k:.0} K，{n} 个热力学候选物种，已补充标准 ΔGf°(298) 基线）：ΔrG = {dg_round:+.1} kJ/mol，ΔrH = {dh_round:+.1} kJ/mol"
+            "NASA9 吉布斯自由能最小化求解（{cond_tag}，{n} 个热力学候选物种，已补充标准 ΔGf°(298) 基线）：总 ΔrG = {dg_round:+.1} kJ/mol，总 ΔrH = {dh_round:+.1} kJ/mol{sub_suffix}"
         )
     } else {
         format!(
-            "NASA9 吉布斯自由能最小化求解（{temp_k:.0} K，{n} 个热力学候选物种）：ΔrG = {dg_round:+.1} kJ/mol，ΔrH = {dh_round:+.1} kJ/mol"
+            "NASA9 吉布斯自由能最小化求解（{cond_tag}，{n} 个热力学候选物种）：总 ΔrG = {dg_round:+.1} kJ/mol，总 ΔrH = {dh_round:+.1} kJ/mol{sub_suffix}"
         )
     };
     let mut diagnostics = vec![format!(
         "NASA9 GEM 两阶段单纯形严格配平（{} 种元素，{n} 种候选态）",
         elem_keys.len()
     )];
+    if !sub_reaction_notes.is_empty() {
+        diagnostics.push(format!("检测到 {} 个元素互不交叉的独立子反应：{}", sub_reaction_notes.len(), sub_reaction_notes.join(" ； ")));
+    }
     if used_fallback_baseline {
         diagnostics.push("已补充离线标准 ΔGf°(298) 基线数据计算 ΔrG".to_string());
     }

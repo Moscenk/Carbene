@@ -1858,11 +1858,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             xtbAvailable: Boolean(latest.capabilities?.xtb?.available),
             xtbCustomPath: latest.xtbCustomPath || undefined,
           });
-          set((s) => ({
-            lastSandboxReport: s.lastSandboxReport
-              ? { ...s.lastSandboxReport, stage2Report, isStage2Running: false }
-              : null,
-          }));
+          set((s) => {
+            if (!s.lastSandboxReport) return { lastSandboxReport: null };
+            const aiCands = stage2Report.aiCandidates ?? [];
+            const topValid = aiCands.find(
+              (c) =>
+                !c.atomMismatchWarning &&
+                c.score >= 50 &&
+                (c.deltaGKjMol === null || c.deltaGKjMol <= 20)
+            );
+            if (topValid) {
+              const labelCore =
+                topValid.reactionLabel || topValid.displayLabel || topValid.smiles;
+              const nextTitle =
+                topValid.deltaGSource === 'Inorganic-GEM'
+                  ? `热力学平衡推演：${labelCore}`
+                  : `反应推演：${labelCore}`;
+              const nextTier: 'high' | 'competing' =
+                topValid.score >= 80 &&
+                (topValid.deltaGKjMol === null || topValid.deltaGKjMol < 0)
+                  ? 'high'
+                  : 'competing';
+              return {
+                statusMessage: stage2Report.summary,
+                lastSandboxReport: {
+                  ...s.lastSandboxReport,
+                  title: nextTitle,
+                  summary: stage2Report.summary,
+                  confidenceTier: nextTier,
+                  stage2Report,
+                  isStage2Running: false,
+                },
+              };
+            }
+            return {
+              lastSandboxReport: { ...s.lastSandboxReport, stage2Report, isStage2Running: false },
+            };
+          });
         })().catch(() => {
           set((s) => ({
             lastSandboxReport: s.lastSandboxReport
@@ -2356,11 +2388,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           xtbAvailable: Boolean(latest.capabilities?.xtb?.available),
           xtbCustomPath: latest.xtbCustomPath || undefined,
         });
-        set((s) => ({
-          lastSandboxReport: s.lastSandboxReport
-            ? { ...s.lastSandboxReport, stage2Report, isStage2Running: false }
-            : null,
-        }));
+        set((s) => {
+          if (!s.lastSandboxReport) return { lastSandboxReport: null };
+          const nextConfidenceTier =
+            stage2Report.status === 'diverged'
+              ? 'competing'
+              : s.lastSandboxReport.confidenceTier;
+          return {
+            lastSandboxReport: {
+              ...s.lastSandboxReport,
+              confidenceTier: nextConfidenceTier,
+              stage2Report,
+              isStage2Running: false,
+            },
+          };
+        });
       })().catch(() => {
         set((s) => ({
           lastSandboxReport: s.lastSandboxReport
@@ -4370,7 +4412,37 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         CaCO3: '[Ca+2].[O-]C(=O)[O-]',
         CaO: '[Ca+2].[O-2]',
       };
-      return formulaToSmiles[stripped] ?? stripped;
+      if (formulaToSmiles[stripped]) return formulaToSmiles[stripped];
+      // 通用无机固体/复合氧化物分子式兜底：若形如纯化学式（如 AlKO2、Fe3O4、BaTiO3）且含非有机元素，
+      // 自动转为合法带方括号 SMILES，避免 OpenChemLib SmilesParser 报 unknown element label
+      if (/^([A-Z][a-z]?\d*)+$/.test(stripped) && !/[()=#[\].+-]/.test(stripped)) {
+        const elems: Array<[string, number]> = [];
+        const re = /([A-Z][a-z]?)(\d*)/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(stripped)) !== null) {
+          elems.push([m[1], m[2] ? parseInt(m[2], 10) : 1]);
+        }
+        const ORGANIC_SUBSET = new Set(['B', 'C', 'N', 'O', 'P', 'S', 'F', 'Cl', 'Br', 'I', 'H']);
+        const hasNonOrganic = elems.some(([sym]) => !ORGANIC_SUBSET.has(sym));
+        if (hasNonOrganic && elems.length > 0) {
+          const cntMap = new Map<string, number>();
+          for (const [sym, cnt] of elems) cntMap.set(sym, (cntMap.get(sym) ?? 0) + cnt);
+          const alkali = ['Li', 'Na', 'K', 'Rb', 'Cs'].find((k) => cntMap.get(k) === 1);
+          if (alkali && cntMap.get('Al') === 1 && cntMap.get('O') === 2 && cntMap.size === 3) {
+            return `[${alkali}+].[O-][Al]=O`;
+          }
+          if (alkali && cntMap.get('B') === 1 && cntMap.get('O') === 2 && cntMap.size === 3) {
+            return `[${alkali}+].[O-]B=O`;
+          }
+          const tokens: string[] = [];
+          for (const [sym, cnt] of elems) {
+            const safeCnt = Math.min(24, Math.max(1, cnt));
+            for (let k = 0; k < safeCnt; k++) tokens.push(`[${sym}]`);
+          }
+          if (tokens.length > 0) return tokens.join('.');
+        }
+      }
+      return stripped;
     };
 
     try {
@@ -4457,7 +4529,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ? {
                 ...s.lastSandboxReport,
                 safetyWarning: s.lastSandboxReport.safetyWarning
-                  ? `${s.lastSandboxReport.safetyWarning}；${errMsg}`
+                  ? (s.lastSandboxReport.safetyWarning.includes(errMsg)
+                      ? s.lastSandboxReport.safetyWarning
+                      : `${s.lastSandboxReport.safetyWarning}；${errMsg}`)
                   : errMsg,
               }
             : s.lastSandboxReport,
