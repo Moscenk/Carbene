@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 420" width="1080" height="420" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#111c33"/>
+    </linearGradient>
+    <linearGradient id="webGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0284c7" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="liteGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#64748b" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#334155" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="stdGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#d97706" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="extGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#059669" stop-opacity="0.07"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1080" height="420" rx="18" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1078" height="418" rx="17" fill="none" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="36" y="44" fill="#f8fafc" font-size="22" font-weight="700">Carbene v0.6.1 · 全平台实时分级架构与复合反应引擎</text>
+  <text x="36" y="68" fill="#94a3b8" font-size="13">Web Lite · Desktop (Windows / macOS / Linux) · Mobile (Tauri v2 Android arm64 APK) — 随本地补充包安装状态实时切换</text>
+
+  <!-- Card 1: Web Lite -->
+  <rect x="36" y="92" width="234" height="236" rx="14" fill="url(#webGrad)" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5"/>
+  <rect x="52" y="108" width="84" height="24" rx="6" fill="#0ea5e9" fill-opacity="0.22" stroke="#38bdf8" stroke-opacity="0.6"/>
+  <text x="94" y="124" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="700">Web Lite</text>
+  <text x="52" y="156" fill="#f1f5f9" font-size="15" font-weight="700">浏览器零安装试玩</text>
+  <text x="52" y="182" fill="#cbd5e1" font-size="12">• chem-core Rust WASM 内核</text>
+  <text x="52" y="204" fill="#cbd5e1" font-size="12">• 10,000 条精选扩展库</text>
+  <text x="52" y="226" fill="#cbd5e1" font-size="12">• 在线 OPSIN / PubChem 兜底</text>
+  <text x="52" y="248" fill="#cbd5e1" font-size="12">• L1 键能 ΔG（异构体标未知）</text>
+  <text x="52" y="270" fill="#cbd5e1" font-size="12">• 双指缩放 + 单指拖动画布</text>
+  <text x="52" y="308" fill="#38bdf8" font-size="11.5" font-weight="600">PWA 离线缓存 · 手机/桌面通用</text>
+
+  <!-- Card 2: Desktop / Mobile Lite -->
+  <rect x="292" y="92" width="234" height="236" rx="14" fill="url(#liteGrad)" stroke="#64748b" stroke-opacity="0.55" stroke-width="1.5"/>
+  <rect x="308" y="108" width="154" height="24" rx="6" fill="#475569" fill-opacity="0.45" stroke="#94a3b8" stroke-opacity="0.5"/>
+  <text x="385" y="124" text-anchor="middle" fill="#e2e8f0" font-size="12" font-weight="700">Desktop / Mobile Lite</text>
+  <text x="308" y="156" fill="#f1f5f9" font-size="15" font-weight="700">原生内置核心版</text>
+  <text x="308" y="182" fill="#cbd5e1" font-size="12">• 原生 Rust 后端 + SQLite</text>
+  <text x="308" y="204" fill="#cbd5e1" font-size="12">• 弯箭头 / 自由基 M RAD 读写</text>
+  <text x="308" y="226" fill="#cbd5e1" font-size="12">• 复合反应多支路分流 DAG</text>
+  <text x="308" y="248" fill="#cbd5e1" font-size="12">• 内置 BE 矩阵图编辑核</text>
+  <text x="308" y="270" fill="#cbd5e1" font-size="12">• 3D MMFF94s / 波谱 / ELN</text>
+  <text x="308" y="308" fill="#94a3b8" font-size="11.5" font-weight="600">0 补充包 · 极速启动</text>
+
+  <!-- Arrow Lite -> Standard -->
+  <text x="537" y="216" text-anchor="middle" fill="#f59e0b" font-size="22" font-weight="700">→</text>
+
+  <!-- Card 3: Desktop / Mobile Standard -->
+  <rect x="548" y="92" width="234" height="236" rx="14" fill="url(#stdGrad)" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.5"/>
+  <rect x="564" y="108" width="186" height="24" rx="6" fill="#f59e0b" fill-opacity="0.22" stroke="#fbbf24" stroke-opacity="0.6"/>
+  <text x="657" y="124" text-anchor="middle" fill="#fde68a" font-size="12" font-weight="700">Desktop / Mobile Standard</text>
+  <text x="564" y="156" fill="#f1f5f9" font-size="15" font-weight="700">+ 52w 核心离线库</text>
+  <text x="564" y="182" fill="#cbd5e1" font-size="12">• 567,468 条离线物质检索</text>
+  <text x="564" y="204" fill="#cbd5e1" font-size="12">• 2,030 条 NASA9 高温热力学</text>
+  <text x="564" y="226" fill="#cbd5e1" font-size="12">• 无机 GEM 平衡 &amp; Pourbaix</text>
+  <text x="564" y="248" fill="#cbd5e1" font-size="12">• 12 张理化/波谱/pKa 参考表</text>
+  <text x="564" y="270" fill="#cbd5e1" font-size="12">• 纯 Rust ZIP 一键下载解压</text>
+  <text x="564" y="308" fill="#fbbf24" font-size="11.5" font-weight="600">桌面 &amp; Android 均原生离线</text>
+
+  <!-- Arrow Standard -> Extended -->
+  <text x="793" y="216" text-anchor="middle" fill="#10b981" font-size="22" font-weight="700">→</text>
+
+  <!-- Card 4: Desktop / Mobile Extended -->
+  <rect x="804" y="92" width="240" height="236" rx="14" fill="url(#extGrad)" stroke="#10b981" stroke-opacity="0.6" stroke-width="1.5"/>
+  <rect x="820" y="108" width="188" height="24" rx="6" fill="#10b981" fill-opacity="0.22" stroke="#34d399" stroke-opacity="0.65"/>
+  <text x="914" y="124" text-anchor="middle" fill="#6ee7b7" font-size="12" font-weight="700">Desktop / Mobile Extended</text>
+  <text x="820" y="156" fill="#f1f5f9" font-size="15" font-weight="700">+ 本地 AI 与量子引擎</text>
+  <text x="820" y="182" fill="#cbd5e1" font-size="12">• ReactionT5v2 INT8 (192 MB)</text>
+  <text x="820" y="204" fill="#cbd5e1" font-size="12">• GraphEdit-BE ONNX (~1 MB)</text>
+  <text x="820" y="226" fill="#cbd5e1" font-size="12">• Android 内置 libonnxruntime.so</text>
+  <text x="820" y="248" fill="#cbd5e1" font-size="12">• GFN2-xTB 构象/福井/ΔG 仲裁</text>
+  <text x="820" y="270" fill="#cbd5e1" font-size="12">• 多轨 RRF 严格守恒共识</text>
+  <text x="820" y="308" fill="#34d399" font-size="11.5" font-weight="600">纯 Rust 原生推理 · 彻底零 Python</text>
+
+  <!-- Bottom Feature Strip -->
+  <rect x="36" y="346" width="1008" height="50" rx="10" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
+  <text x="56" y="376" fill="#e2e8f0" font-size="12.5" font-weight="600">v0.6.1 核心加固：</text>
+  <text x="176" y="376" fill="#94a3b8" font-size="12">B1 V2000 M RAD 自由基双向读写  ·  B2 异构体 ΔG 标未知不伪造 0  ·  B3 复合反应分流守恒 &amp; 扇出支线  ·  B4 共识多重集副产物归一</text>
+</svg>

@@ -8,11 +8,12 @@
 2D 结构式绘制与反应推演 · 多标签页合成画布 · 3D 构象与量子计算 · 56 万级离线库 / ELN 实验单 / AI 辅助
 
 [![CI](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml/badge.svg)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
-[![Web Demo](https://img.shields.io/badge/Web%20Demo-在线试玩-0ea5e9?logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
+[![Android APK](https://github.com/Moscenk/Carbene/actions/workflows/android.yml/badge.svg)](https://github.com/Moscenk/Carbene/actions/workflows/android.yml)
+[![Web Demo](https://img.shields.io/badge/Web%20Demo-Web%20Lite-0ea5e9?logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 [![Rust + TypeScript](https://img.shields.io/badge/Stack-Rust%20%2B%20TypeScript-B7410E?logo=rust&logoColor=white)](crates/chem-core)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)]()
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey)]()
 
 **[🚀 免下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · *[中文](#中文) · [English](#english)*
 
@@ -22,7 +23,9 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。
 
-![Carbene v0.5.0 workbench in the default epaper-warm theme: multi-tab synthesis canvas, maleic anhydride + glycerol ring-opening with textbook 120° ester geometry, L1–L4 systematic Chinese & English IUPAC naming, green-metrics ELN bar, and live 3D trajectory](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.6.1 全平台实时分级架构（Web Lite / Desktop Lite·Standard·Extended / Mobile Lite·Standard·Extended）与复合反应核心加固](docs/assets/editions-architecture-v061.svg)
+
+![Carbene workbench in the default epaper-warm theme: multi-tab synthesis canvas, maleic anhydride + glycerol ring-opening with textbook 120° ester geometry, L1–L4 systematic Chinese & English IUPAC naming, green-metrics ELN bar, and live 3D trajectory](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -35,6 +38,15 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v0.6.1 新特性亮点
+- **全平台实时版本分级徽标**：首页顶栏与本地引擎中心按实际运行形态和补充包安装状态实时显示 **`Web Lite`**、**`Desktop Lite / Standard / Extended`** 或 **`Mobile Lite / Standard / Extended`**，一键下载/卸载 52w 核心库、GFN2-xTB、ReactionT5v2 INT8 或 GraphEdit-BE ONNX 后即时刷新档位。
+- **复合反应（同一底物多支路）DAG 池分配与核心加固（B1–B4）**：
+  - **复合反应分流与画布扇出**：支持同一反应物同时参与多条并行/竞争反应，内置按比例分流（`split_ratio`）、过量独立（`excess_independent`）与级联优先（`priority_cascade`）三种分配模式，画布自动渲染平滑分叉扇出线与占比徽章；
+  - **四项化学内核加固**：MDL V2000 `M  RAD` 自由基双向无损读写（B1）；同分异构体/同键型反应的 L1 ΔG 严格标注为未知（`null`）不再伪造 `0.0`（B2）；DAG 化学计量数不再被默认 `equiv=1` 覆盖（B3）；多轨共识键 `normalizeConsensusSmilesKey` 保留多重副产物 `coeff` 计数与双原子归一化（B4）。
+- **Tauri v2 Android ARM64 原生支持与移动端触控**：
+  - 纯 Rust ZIP 解压引擎（零 `powershell`/`unzip` 外部命令依赖），Android 端一键下载解压 52w 核心库（Standard）与 192 MB ReactionT5v2 INT8 / GraphEdit-BE ONNX（Extended）；
+  - Android APK 预置 `jniLibs/arm64-v8a/libonnxruntime.so`（符合 Android 10+ W^X 策略），新增双指捏合缩放、单指拖拽平移画布与竖屏顶栏安全区适配，并由 GitHub Actions 自动构建 `Carbene-0.6.1-android-arm64.apk`。
 
 ### 核心功能
 
@@ -154,6 +166,15 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v0.6.1
+
+- **Real-Time Multi-Platform Edition Badges**: The top toolbar and Engine Center dynamically display **`Web Lite`**, **`Desktop Lite / Standard / Extended`**, or **`Mobile Lite / Standard / Extended`** in real time as optional packs (52w core SQLite + NASA9, `GFN2-xTB`, `ReactionT5v2 INT8 ONNX`, `GraphEdit-BE ONNX`, `Open Babel`) are installed or refreshed.
+- **Compound Reaction (Multi-Branch Reactant) DAG Pool Allocation & B1–B4 Kernel Hardening**:
+  - Supports a single shared reactant feeding multiple concurrent/competing reactions with `split_ratio`, `excess_independent`, and `priority_cascade` stoichiometry allocation modes, rendered with curved fan-out branches and share badges on canvas.
+  - Hardens MDL V2000 `M  RAD` bidirectional radical I/O (`B1`), marks isomeric/same-bond-type L1 ΔG as unknown `null` rather than fabricating `0.0` (`B2`), prevents default `equiv=1` from overriding stoichiometric `coeff` (`B3`), and preserves byproduct multiset `coeff` counts + diatomic normalization in consensus scoring (`B4`).
+- **Tauri v2 Android ARM64 Native Support & Touch Canvas**:
+  - Cross-platform pure-Rust ZIP extraction (zero `powershell`/`unzip` CLI dependency) enabling one-tap 52w SQLite (Standard) and ReactionT5v2/GraphEdit ONNX (Extended) installation on Android, bundled `jniLibs/arm64-v8a/libonnxruntime.so` (Android 10+ W^X compliant), native pinch-to-zoom & 1-finger canvas pan, mobile portrait toolbar + safe-area insets, and automated GitHub Actions Android APK builds.
 
 ### Key Features
 
