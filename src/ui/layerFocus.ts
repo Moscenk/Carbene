@@ -18,6 +18,7 @@ export interface GlobalModalFlags {
   showRetroModal?: boolean;
   showThemeModal?: boolean;
   showPhaseModal?: boolean;
+  showMacroLabModal?: boolean;
   showCrystalModal?: boolean;
   showIsomerModal?: boolean;
   showWorkbenchModal?: boolean;
@@ -55,6 +56,7 @@ export function hasOpenGlobalModal(state: GlobalModalFlags): boolean {
       state.showRetroModal ||
       state.showThemeModal ||
       state.showPhaseModal ||
+      state.showMacroLabModal ||
       state.showCrystalModal ||
       state.showIsomerModal ||
       state.showWorkbenchModal ||

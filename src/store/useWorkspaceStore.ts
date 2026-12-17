@@ -905,6 +905,7 @@ export interface WorkspaceState {
   showPeriodicModal: boolean;
   showRetroModal: boolean;
   showPhaseModal: boolean;
+  showMacroLabModal: boolean;
   showCrystalModal: boolean;
   showIsomerModal: boolean;
   showWorkbenchModal: boolean;
@@ -1101,6 +1102,7 @@ export interface WorkspaceState {
   setShowPeriodicModal: (open: boolean) => void;
   setShowRetroModal: (open: boolean) => void;
   setShowPhaseModal: (open: boolean) => void;
+  setShowMacroLabModal: (open: boolean) => void;
   setShowCrystalModal: (open: boolean) => void;
   setShowIsomerModal: (open: boolean) => void;
   setShowWorkbenchModal: (open: boolean) => void;
@@ -1323,6 +1325,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showPeriodicModal: false,
   showRetroModal: false,
   showPhaseModal: false,
+  showMacroLabModal: false,
   showCrystalModal: false,
   showIsomerModal: false,
   showWorkbenchModal: false,
@@ -4036,6 +4039,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setShowPeriodicModal: (open) => set({ showPeriodicModal: open }),
   setShowRetroModal: (open) => set({ showRetroModal: open }),
   setShowPhaseModal: (open) => set({ showPhaseModal: open }),
+  setShowMacroLabModal: (open) => set({ showMacroLabModal: open }),
   setShowCrystalModal: (open) => set({ showCrystalModal: open }),
   setShowIsomerModal: (open) => set({ showIsomerModal: open }),
   setShowWorkbenchModal: (open) => set({ showWorkbenchModal: open }),

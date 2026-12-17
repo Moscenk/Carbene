@@ -98,6 +98,7 @@ export const TopToolbar: React.FC = () => {
   const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
   const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
   const setShowPhaseModal = useWorkspaceStore((s) => s.setShowPhaseModal);
+  const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
   const setShowCrystalModal = useWorkspaceStore((s) => s.setShowCrystalModal);
   const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
@@ -674,6 +675,18 @@ export const TopToolbar: React.FC = () => {
               >
                 <Atom className="w-3.5 h-3.5 text-violet-400 shrink-0" />
                 <span>量子 / 波谱 / CFT 实验室</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowMacroLabModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>宏观实验过程 (装置 / 分层 / 后处理)</span>
               </button>
 
               <button

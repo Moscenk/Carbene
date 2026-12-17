@@ -100,3 +100,22 @@ jobs:
           name: carbene-android-arm64-apk
           path: dist-android/*.apk
           retention-days: 30
+
+      - name: Attach APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          for i in $(seq 1 48); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" dist-android/*.apk --clobber
+              echo "Uploaded APK to GitHub Release $TAG"
+              exit 0
+            fi
+            echo "Waiting for GitHub Release $TAG to be created ($i/48)..."
+            sleep 15
+          done
+          echo "Release $TAG not found after waiting; uploading directly..."
+          gh release create "$TAG" dist-android/*.apk --title "Carbene $TAG" --generate-notes

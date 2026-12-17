@@ -57,6 +57,9 @@ const ThemeModal = lazy(() =>
 const PhaseDiagramModal = lazy(() =>
   import('./ui/PhaseDiagramModal').then((m) => ({ default: m.PhaseDiagramModal }))
 );
+const MacroLabModal = lazy(() =>
+  import('./ui/MacroLabModal').then((m) => ({ default: m.MacroLabModal }))
+);
 const CrystalLabModal = lazy(() =>
   import('./ui/CrystalLabModal').then((m) => ({ default: m.CrystalLabModal }))
 );
@@ -85,6 +88,7 @@ export const App: React.FC = () => {
   const showOcsrModal = useWorkspaceStore((s) => s.showOcsrModal);
   const showRetroModal = useWorkspaceStore((s) => s.showRetroModal);
   const showPhaseModal = useWorkspaceStore((s) => s.showPhaseModal);
+  const showMacroLabModal = useWorkspaceStore((s) => s.showMacroLabModal);
   const showCrystalModal = useWorkspaceStore((s) => s.showCrystalModal);
   const showIsomerModal = useWorkspaceStore((s) => s.showIsomerModal);
   const showWorkbenchModal = useWorkspaceStore((s) => s.showWorkbenchModal);
@@ -161,6 +165,7 @@ export const App: React.FC = () => {
         if (st.showOcsrModal) { st.setShowOcsrModal(false); return; }
         if (st.showThemeModal) { st.setShowThemeModal(false); return; }
         if (st.showPhaseModal) { st.setShowPhaseModal(false); return; }
+        if (st.showMacroLabModal) { st.setShowMacroLabModal(false); return; }
         if (st.showCrystalModal) { st.setShowCrystalModal(false); return; }
         if (st.showIsomerModal) { st.setShowIsomerModal(false); return; }
         if (st.showWorkbenchModal) { st.setShowWorkbenchModal(false); return; }
@@ -691,6 +696,7 @@ export const App: React.FC = () => {
         {showOcsrModal && <OcsrModal />}
         {showRetroModal && <RetrosynthesisModal />}
         {showPhaseModal && <PhaseDiagramModal />}
+        {showMacroLabModal && <MacroLabModal />}
         {showCrystalModal && <CrystalLabModal />}
         {showIsomerModal && <IsomerExplorerModal />}
         {showWorkbenchModal && <LabWorkbenchModal />}

@@ -76,6 +76,12 @@ export const ExportEnginesModal: React.FC = () => {
   const exportWorkspaceDocument = useWorkspaceStore((s) => s.exportWorkspaceDocument);
 
   const [journalPreset, setJournalPreset] = useState<JournalStylePreset>('acs');
+  const [pubMonochrome, setPubMonochrome] = useState(false);
+  const [pubShowConditions, setPubShowConditions] = useState(true);
+  const [pubShowYields, setPubShowYields] = useState(true);
+  const [pubShowFormulas, setPubShowFormulas] = useState(true);
+  const [pubShowTitle, setPubShowTitle] = useState(true);
+  const [pubStrokeWidth, setPubStrokeWidth] = useState<number>(1.8);
   const [sopLang, setSopLang] = useState<'en-si' | 'zh-sop'>('en-si');
   const [svgPreview, setSvgPreview] = useState('');
   const [chemfig, setChemfig] = useState('');
@@ -204,15 +210,22 @@ export const ExportEnginesModal: React.FC = () => {
           )}
 
           {tab === 'publication' ? (() => {
-            const schemeSvg = exportPublicationSchemeSvg(doc, journalPreset);
+            const schemeSvg = exportPublicationSchemeSvg(doc, journalPreset, {
+              monochrome: pubMonochrome,
+              showConditions: pubShowConditions,
+              showYields: pubShowYields,
+              showFormulas: pubShowFormulas,
+              showTitle: pubShowTitle,
+              bondStrokeWidth: pubStrokeWidth,
+            });
             const sopText = generateExperimentalProcedure(doc, sopLang);
             return (
               <div className="space-y-4 select-text">
                 <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="font-semibold text-slate-200">全画布多步反应式出版级矢量图</span>
-                    <div className="flex items-center gap-1">
-                      {(['acs', 'rsc', 'nature'] as const).map((preset) => (
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {(['acs', 'rsc', 'nature', 'angewandte'] as const).map((preset) => (
                         <button
                           key={preset}
                           type="button"
@@ -223,7 +236,7 @@ export const ExportEnginesModal: React.FC = () => {
                               : 'cb-btn-secondary'
                           }`}
                         >
-                          {preset}
+                          {preset === 'angewandte' ? 'Angew.' : preset}
                         </button>
                       ))}
                       <button
@@ -269,6 +282,57 @@ export const ExportEnginesModal: React.FC = () => {
                         复制 CDXML
                       </button>
                     </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-800/80 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                    <span className="text-slate-400">排版精细控制：</span>
+                    <button
+                      type="button"
+                      onClick={() => setPubMonochrome((v) => !v)}
+                      className={`px-2 py-0.5 rounded border ${pubMonochrome ? 'cb-pill-accent' : 'cb-btn-secondary'}`}
+                    >
+                      {pubMonochrome ? '✓ 纯黑白印刷' : '纯黑白印刷'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPubShowConditions((v) => !v)}
+                      className={`px-2 py-0.5 rounded border ${pubShowConditions ? 'cb-pill-accent' : 'cb-btn-secondary'}`}
+                    >
+                      {pubShowConditions ? '✓ 条件标注' : '条件标注'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPubShowYields((v) => !v)}
+                      className={`px-2 py-0.5 rounded border ${pubShowYields ? 'cb-pill-accent' : 'cb-btn-secondary'}`}
+                    >
+                      {pubShowYields ? '✓ 收率' : '收率'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPubShowFormulas((v) => !v)}
+                      className={`px-2 py-0.5 rounded border ${pubShowFormulas ? 'cb-pill-accent' : 'cb-btn-secondary'}`}
+                    >
+                      {pubShowFormulas ? '✓ 分子式/MW' : '分子式/MW'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPubShowTitle((v) => !v)}
+                      className={`px-2 py-0.5 rounded border ${pubShowTitle ? 'cb-pill-accent' : 'cb-btn-secondary'}`}
+                    >
+                      {pubShowTitle ? '✓ 标题' : '标题'}
+                    </button>
+                    <span className="text-slate-400 ml-1">线宽：</span>
+                    {[1.4, 1.8, 2.2].map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => setPubStrokeWidth(w)}
+                        className={`px-1.5 py-0.5 rounded font-mono border ${
+                          pubStrokeWidth === w ? 'cb-pill-accent' : 'cb-btn-secondary'
+                        }`}
+                      >
+                        {w.toFixed(1)}
+                      </button>
+                    ))}
                   </div>
                   <div
                     className="rounded bg-white p-2 max-h-48 overflow-auto flex items-center justify-center"

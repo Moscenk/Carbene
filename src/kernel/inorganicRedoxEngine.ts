@@ -871,6 +871,10 @@ function pairIonsToNeutralSalt(ionA: ChemGraph, ionB: ChemGraph, idSuffix: strin
 
   const deduction: SandboxDeductionResult = {
     matched: true,
+    reactionClass: 'inorganic_redox',
+    deltaGKjMol: deltaG0KjMol,
+    deltaGDaggerKjMol: 18.0,
+    halfLifeLabel: '秒–分钟级',
     title: `氧化还原自发置换（ΔE° = +${deltaE0Volt.toFixed(2)} V · n = ${nTransferred}e⁻）`,
     summary: `${balancedEquation}。${verdictSummary}。现象：${cathode.phenomenon}。`,
     newNodes: [

@@ -292,12 +292,13 @@ function findNucleophilicAmineSite(graph: ChemGraph, requirePrimary = false): nu
       return false;
     });
     if (isDeactivatedAmideLike) continue;
-    // 排除吡咯/吲哚/咔唑等孤对电子参与芳香共轭的环内 NH（至少连接 2 个 sp2/芳香碳）
-    const sp2OrAromaticCarbonNeighbors = nbs.filter((e) => {
-      if (atomMap.get(e.to)?.atomic_num !== 6) return false;
+    // 排除吡咯/吲哚/咔唑/吡唑/吲唑/咪唑/三唑/四唑/嘌呤等孤对电子参与 6π 芳香共轭的环内 NH（至少连接 2 个 sp2/芳香 C 或 N）
+    const sp2OrAromaticRingNeighbors = nbs.filter((e) => {
+      const z = atomMap.get(e.to)?.atomic_num;
+      if (z !== 6 && z !== 7) return false;
       return (adj.get(e.to) ?? []).some((x) => x.to !== a.id && x.bond.order >= 1.5);
     }).length;
-    if (sp2OrAromaticCarbonNeighbors >= 2) continue;
+    if (sp2OrAromaticRingNeighbors >= 2) continue;
     const hCount = (a.implicit_h || 0) + nbs.filter((e) => atomMap.get(e.to)?.atomic_num === 1).length;
     if (requirePrimary ? hCount >= 2 : hCount >= 1) return a.id;
   }
@@ -1335,6 +1336,10 @@ export function tryBimolecularGraphCoupling(
 
     return {
       matched: true,
+      reactionClass: 'bronsted_acid_base',
+      deltaGKjMol: deltaGKj,
+      deltaGDaggerKjMol: 2.0,
+      halfLifeLabel: '< 1 ms（瞬时）',
       title: `Brønsted 酸碱质子转移${isNearQuantitative ? '成盐' : '平衡'}（ΔpKa = +${deltaPka}，ΔG° ≈ ${deltaGKj} kJ/mol）`,
       summary: isNearQuantitative
         ? `「${best.acidNode.title}」(${best.acidSite.groupLabel}, pKa ≈ ${best.acidSite.pka}) 向「${best.baseNode.title}」(${best.baseSite.groupLabel}, 共轭酸 pKa ≈ ${best.baseSite.pka}) 近定量转移质子（1:1 理论转化率 ≈ ${eqConversionPct}%），100% 原子与电荷守恒。`

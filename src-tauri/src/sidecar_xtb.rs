@@ -1334,7 +1334,8 @@ fn write_xtb_path_disk_cache(app: &AppHandle, path_cache_key: &str, result: &Xtb
     }
 }
 
-/// Optional MLIP (AIMNet2 / MACE) engine slot reserved for Phase 2 drop-in replacement of xTB.
+/// Optional MLIP (AIMNet2 / MACE) engine slot reserved for drop-in replacement of xTB.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MlipEngineSlot {
     pub engine_name: String,
@@ -1343,6 +1344,7 @@ pub struct MlipEngineSlot {
     pub message: String,
 }
 
+#[allow(dead_code)]
 pub fn inspect_mlip_slot() -> MlipEngineSlot {
     MlipEngineSlot {
         engine_name: "AIMNet2 / MACE (Reserved Slot)".to_string(),

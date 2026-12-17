@@ -102,6 +102,7 @@ jobs:
             echo '- Windows 安装包：`-setup.exe`（NSIS 组件安装器，支持勾选 Lite / Standard / Extended 与添加到用户 PATH） / `.msi`'
             echo '- macOS: `.dmg`（Apple Silicon / Intel）'
             echo '- Linux: `.AppImage` / `.deb` / `.rpm`'
+            printf -- '- Android: `Carbene-%s-android-arm64.apk`（Tauri v2 arm64 原生应用，预置 `libonnxruntime.so`，由 Android 构建流水线自动附加）\n' "$VER_NUM"
             echo ""
             printf "完整变更见 [\`%s\`](https://github.com/%s/commits/%s) 的提交历史。\n" "$VER" "${{ github.repository }}" "$VER"
           } > "$RUNNER_TEMP/release_body.md"

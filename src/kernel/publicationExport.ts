@@ -4,11 +4,26 @@ import { computeSummary } from './localKernel';
 import { predictSpectroscopy } from './spectroscopyEngine';
 import type { CanvasDocument, CanvasNode } from './types';
 
-export type JournalStylePreset = 'acs' | 'rsc' | 'nature';
+export type JournalStylePreset = 'acs' | 'rsc' | 'nature' | 'angewandte';
+
+export interface PublicationLayoutOptions {
+  /** 纯黑白出版模式（符合 ACS/Angewandte 单色印刷要求） */
+  monochrome?: boolean;
+  /** 是否显示反应箭头下方收率标注 */
+  showYields?: boolean;
+  /** 是否显示反应箭头上方条件/试剂标注 */
+  showConditions?: boolean;
+  /** 是否在分子下方显示分子式与 MW */
+  showFormulas?: boolean;
+  /** 是否显示顶部标题栏 */
+  showTitle?: boolean;
+  /** 键线与箭头线宽（默认 1.8） */
+  bondStrokeWidth?: number;
+}
 
 const JOURNAL_THEMES: Record<
   JournalStylePreset,
-  { name: string; font: string; accent: string; ink: string; bg: string }
+  { name: string; font: string; accent: string; ink: string; bg: string; arrowWidth: number }
 > = {
   acs: {
     name: 'ACS 1996 (JACS / Org. Lett.)',
@@ -16,6 +31,7 @@ const JOURNAL_THEMES: Record<
     accent: '#111827',
     ink: '#111827',
     bg: '#ffffff',
+    arrowWidth: 1.8,
   },
   rsc: {
     name: 'RSC (Chem. Sci. / Org. Biomol. Chem.)',
@@ -23,6 +39,7 @@ const JOURNAL_THEMES: Record<
     accent: '#0f4c81',
     ink: '#111827',
     bg: '#ffffff',
+    arrowWidth: 1.7,
   },
   nature: {
     name: 'Nature Chemistry',
@@ -30,6 +47,15 @@ const JOURNAL_THEMES: Record<
     accent: '#1e293b',
     ink: '#0f172a',
     bg: '#ffffff',
+    arrowWidth: 1.6,
+  },
+  angewandte: {
+    name: 'Angewandte Chemie (Wiley-VCH)',
+    font: 'Arial, Helvetica, sans-serif',
+    accent: '#1d4ed8',
+    ink: '#000000',
+    bg: '#ffffff',
+    arrowWidth: 1.85,
   },
 };
 
@@ -46,9 +72,22 @@ function escXml(s: string): string {
  */
 export function exportPublicationSchemeSvg(
   doc: CanvasDocument,
-  preset: JournalStylePreset = 'acs'
+  preset: JournalStylePreset = 'acs',
+  options?: PublicationLayoutOptions
 ): string {
-  const theme = JOURNAL_THEMES[preset];
+  const baseTheme = JOURNAL_THEMES[preset];
+  const monochrome = Boolean(options?.monochrome);
+  const showYields = options?.showYields ?? true;
+  const showConditions = options?.showConditions ?? true;
+  const showFormulas = options?.showFormulas ?? true;
+  const showTitle = options?.showTitle ?? true;
+  const strokeW = options?.bondStrokeWidth ?? baseTheme.arrowWidth;
+  const theme = {
+    ...baseTheme,
+    accent: monochrome ? '#000000' : baseTheme.accent,
+    ink: monochrome ? '#000000' : baseTheme.ink,
+    subInk: monochrome ? '#111111' : '#475569',
+  };
   if (doc.nodes.length === 0) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="160"><rect width="100%" height="100%" fill="#ffffff"/></svg>`;
   }
@@ -92,18 +131,20 @@ export function exportPublicationSchemeSvg(
     const my = (y1 + y2) / 2;
 
     if (edge.arrow_kind === 'retrosynthesis') {
-      edgesSvg += `<line x1="${(x1 + 10).toFixed(1)}" y1="${(y1 - 3.5).toFixed(1)}" x2="${(x2 - 16).toFixed(1)}" y2="${(y2 - 3.5).toFixed(1)}" stroke="${theme.accent}" stroke-width="1.8"/>`;
-      edgesSvg += `<line x1="${(x1 + 10).toFixed(1)}" y1="${(y1 + 3.5).toFixed(1)}" x2="${(x2 - 16).toFixed(1)}" y2="${(y2 + 3.5).toFixed(1)}" stroke="${theme.accent}" stroke-width="1.8"/>`;
-      edgesSvg += `<path d="M ${(x2 - 20).toFixed(1)} ${(y2 - 8).toFixed(1)} L ${(x2 - 8).toFixed(1)} ${y2.toFixed(1)} L ${(x2 - 20).toFixed(1)} ${(y2 + 8).toFixed(1)}" fill="none" stroke="${theme.accent}" stroke-width="1.9"/>`;
+      edgesSvg += `<line x1="${(x1 + 10).toFixed(1)}" y1="${(y1 - 3.5).toFixed(1)}" x2="${(x2 - 16).toFixed(1)}" y2="${(y2 - 3.5).toFixed(1)}" stroke="${theme.accent}" stroke-width="${strokeW.toFixed(2)}"/>`;
+      edgesSvg += `<line x1="${(x1 + 10).toFixed(1)}" y1="${(y1 + 3.5).toFixed(1)}" x2="${(x2 - 16).toFixed(1)}" y2="${(y2 + 3.5).toFixed(1)}" stroke="${theme.accent}" stroke-width="${strokeW.toFixed(2)}"/>`;
+      edgesSvg += `<path d="M ${(x2 - 20).toFixed(1)} ${(y2 - 8).toFixed(1)} L ${(x2 - 8).toFixed(1)} ${y2.toFixed(1)} L ${(x2 - 20).toFixed(1)} ${(y2 + 8).toFixed(1)}" fill="none" stroke="${theme.accent}" stroke-width="${(strokeW + 0.1).toFixed(2)}"/>`;
     } else {
-      edgesSvg += `<line x1="${(x1 + 10).toFixed(1)}" y1="${y1.toFixed(1)}" x2="${(x2 - 12).toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${theme.accent}" stroke-width="1.8" marker-end="url(#pub-arrow)"/>`;
+      edgesSvg += `<line x1="${(x1 + 10).toFixed(1)}" y1="${y1.toFixed(1)}" x2="${(x2 - 12).toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${theme.accent}" stroke-width="${strokeW.toFixed(2)}" marker-end="url(#pub-arrow)"/>`;
     }
 
     const cond = edge.reagents_text || edge.step_label || '';
-    if (cond) {
+    if (showConditions && cond) {
       edgesSvg += `<text x="${mx.toFixed(1)}" y="${(my - 10).toFixed(1)}" text-anchor="middle" font-family="${theme.font}" font-size="11" font-weight="600" fill="${theme.ink}">${escXml(cond)}</text>`;
     }
-    edgesSvg += `<text x="${mx.toFixed(1)}" y="${(my + 16).toFixed(1)}" text-anchor="middle" font-family="${theme.font}" font-size="10.5" fill="#475569">${edge.yield_percent}% yield</text>`;
+    if (showYields) {
+      edgesSvg += `<text x="${mx.toFixed(1)}" y="${(my + 16).toFixed(1)}" text-anchor="middle" font-family="${theme.font}" font-size="10.5" fill="${theme.subInk}">${edge.yield_percent}% yield</text>`;
+    }
 
     // Stoich coefficients next to cards
     for (const { entry, node } of rNodes) {
@@ -124,22 +165,35 @@ export function exportPublicationSchemeSvg(
     const ny = node.y - oy;
     const sum = computeSummary(node.graph);
     const num = nodeIndex.get(node.id) ?? 1;
-    const innerSvg = exportAcsSvgLocal(node.graph)
+    let innerSvg = exportAcsSvgLocal(node.graph)
       .replace(/^<svg[^>]*>/, '')
       .replace(/<\/svg>$/, '')
       .replace(/<metadata[\s\S]*?<\/metadata>/, '')
       .replace(/<rect width="100%" height="100%" fill="#ffffff"\/>/, '');
+    if (monochrome) {
+      innerSvg = innerSvg
+        .replace(/fill="(?!none|#ffffff|#fff)[^"]+"/gi, 'fill="#000000"')
+        .replace(/stroke="(?!none|#ffffff|#fff)[^"]+"/gi, 'stroke="#000000"');
+    }
+    if (options?.bondStrokeWidth !== undefined) {
+      innerSvg = innerSvg.replace(/stroke-width="[\d.]+"/g, `stroke-width="${strokeW.toFixed(2)}"`);
+    }
     const vbMatch = exportAcsSvgLocal(node.graph).match(/viewBox="([^"]+)"/);
     const vb = vbMatch ? vbMatch[1] : '0 0 220 150';
 
     nodesSvg += `<g transform="translate(${nx.toFixed(1)}, ${ny.toFixed(1)})">`;
     nodesSvg += `<svg x="8" y="4" width="${CARD_W - 16}" height="${CARD_H - 42}" viewBox="${vb}" preserveAspectRatio="xMidYMid meet">${innerSvg}</svg>`;
     nodesSvg += `<text x="${(CARD_W / 2).toFixed(1)}" y="${(CARD_H - 22).toFixed(1)}" text-anchor="middle" font-family="${theme.font}" font-size="11.5" font-weight="700" fill="${theme.ink}">${num} · ${escXml(node.title)}</text>`;
-    nodesSvg += `<text x="${(CARD_W / 2).toFixed(1)}" y="${(CARD_H - 7).toFixed(1)}" text-anchor="middle" font-family="${theme.font}" font-size="10" fill="#475569">${escXml(sum.formula)} (MW ${sum.mol_weight.toFixed(2)})</text>`;
+    if (showFormulas) {
+      nodesSvg += `<text x="${(CARD_W / 2).toFixed(1)}" y="${(CARD_H - 7).toFixed(1)}" text-anchor="middle" font-family="${theme.font}" font-size="10" fill="${theme.subInk}">${escXml(sum.formula)} (MW ${sum.mol_weight.toFixed(2)})</text>`;
+    }
     nodesSvg += `</g>`;
   }
 
   const meta = escXml(JSON.stringify(doc));
+  const titleSvg = showTitle
+    ? `<text x="20" y="24" font-family="${theme.font}" font-size="12" font-weight="700" fill="${theme.accent}">${escXml(doc.title || 'Reaction Scheme')} (${escXml(theme.name)})</text>`
+    : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <metadata id="carbene-scheme">${meta}</metadata>
   <defs>
@@ -148,7 +202,7 @@ export function exportPublicationSchemeSvg(
     </marker>
   </defs>
   <rect width="100%" height="100%" fill="${theme.bg}"/>
-  <text x="20" y="24" font-family="${theme.font}" font-size="12" font-weight="700" fill="${theme.accent}">${escXml(doc.title || 'Reaction Scheme')} (${escXml(theme.name)})</text>
+  ${titleSvg}
   ${edgesSvg}
   ${nodesSvg}
 </svg>`;

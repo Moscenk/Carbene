@@ -42,6 +42,7 @@ export const CommandPalette: React.FC = () => {
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
   const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
   const setShowPhaseModal = useWorkspaceStore((s) => s.setShowPhaseModal);
+  const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
   const setShowCrystalModal = useWorkspaceStore((s) => s.setShowCrystalModal);
   const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
@@ -170,6 +171,13 @@ export const CommandPalette: React.FC = () => {
         label: '打开完整 118 元素交互式周期表',
         keywords: 'periodic table elements 118 周期表 元素',
         run: () => setShowPeriodicModal(true),
+      },
+      {
+        id: 'open-macro-lab',
+        category: '化学实验室',
+        label: '打开宏观实验过程模拟器（装置 · 液液分层/析晶/产气 · 动力学演进 · 萃取后处理）',
+        keywords: 'macro lab experiment flask reflux phase separation workup kinetics sop 宏观 实验 装置 分层 后处理 萃取 动力学',
+        run: () => setShowMacroLabModal(true),
       },
       {
         id: 'open-phase-diagram',

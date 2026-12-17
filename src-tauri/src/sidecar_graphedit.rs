@@ -21,11 +21,9 @@ use tauri::AppHandle;
 use crate::sidecar_rxn::{download_with_progress, ensure_ort_dylib, get_ort_env, DownloadProgress};
 use crate::storage::resolve_data_root;
 
-#[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
 pub const GRAPHEDIT_MODEL_ID: &str = "Carbene-GraphEdit-BE-v1";
 pub const GRAPHEDIT_ASSET_NAME: &str = "GraphEdit-BE-INT8.zip";
+#[allow(dead_code)]
 pub const GRAPHEDIT_RELEASE_TAG: &str = "model-graphedit-int8-v1";
 pub const GRAPHEDIT_DOWNLOAD_URL: &str = "https://github.com/Moscenk/Carbene/releases/download/model-graphedit-int8-v1/GraphEdit-BE-INT8.zip";
 

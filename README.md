@@ -23,7 +23,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。
 
-![Carbene v0.6.2 全平台实时分级架构（Web Lite / Desktop Lite·Standard·Extended / Mobile Lite·Standard·Extended）与双阶段核验内核](docs/assets/editions-architecture-v062.svg)
+![Carbene v0.7.0 统一反应执行管线、宏观实验引擎、论文出版排版与全平台分级架构](docs/assets/editions-architecture-v070.svg)
 
 ![Carbene workbench in the default epaper-warm theme: multi-tab synthesis canvas, maleic anhydride + glycerol ring-opening with textbook 120° ester geometry, L1–L4 systematic Chinese & English IUPAC naming, green-metrics ELN bar, and live 3D trajectory](docs/assets/screenshot-carbene-route.png)
 
@@ -38,6 +38,20 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v0.7.0 新特性亮点
+- **架构升级：统一反应执行管线与零告警工程底座**：
+  - 新增 `src/kernel/reactionPipeline.ts` 统一反应执行管线（`executeUnifiedReactionPipeline` 与 `buildEngineRuntimeRegistry`），将一阶段规则/热力学漏斗、二阶段异步 AI/量子校验（支持 `AbortSignal` 与耗时遥测）及宏观实验快照收口至单一强类型契约；
+  - 彻底消除 Vite 打包时的 `chem-engines <-> chem-knowledge-data` 循环分包警告，并清零 Rust 侧全部 7 条编译告警；修复 Android CI 流水线自动将 `Carbene-0.7.0-android-arm64.apk` 挂载至 GitHub Release。
+- **宏观实验过程模拟器（Macro Lab）**：
+  - 全新交互式「宏观实验过程」实验室（顶栏「实验室」菜单 & 命令面板直达）：内置 5 种真实玻璃仪器装置（圆底烧瓶、回流冷凝、滴液漏斗、Schlenk 无水无氧、高压釜）与 3 种投料顺序；
+  - 实时渲染密度驱动的液液分层/析晶/产气动画，提供基于 Eyring 能垒 $\Delta G^\ddagger$ 的时间演进转化曲线（可播放/拖动进度条）、绝热温升 $\Delta T$ 放热风险预警、基于 $\text{p}K_a$/$\text{Log}D$ 的交互式萃取后处理（Workup）两相分配预测，以及一键导出标准 ELN SOP。
+- **2D 绘图与论文出版排版增强**：
+  - 全画布多步反应式矢量导出新增 **`Angewandte Chemie (Wiley-VCH)`** 期刊预设（现共支持 ACS / RSC / Nature / Angewandte 四大期刊规范），并新增**纯黑白印刷模式、条件标注/收率/分子式/标题独立开关与键线粗细调节**；
+  - 2D 超原子缩写库新增 10 组高频合成保护基与偶联基团（`Cbz`、`Bz`、`Piv`、`PMB`、`MOM`、`TBS`、`Ms`、`Tf`、`Bpin`、`OAc`），支持折叠/展开与计算层无损物化。
+- **大规模随机审计与反应内核准确率加固**：
+  - 针对 300 组随机多组分混合体系审计中暴露的系统性边界，修复杂芳环 6π 吡唑/吲唑/咪唑/三唑/四唑 NH 在双分子胺亲核耦合中的误命中；
+  - 补全 Brønsted 质子转移与无机自发氧化还原的 `reactionClass`、`ΔG`、`ΔG‡` 与半衰期字段，并在非电离有机溶剂（`DCM` / 甲苯 / `CCl₄` / 无水 THF）下门控水相 `E°` 氧化还原误触发。
 
 ### v0.6.2 新特性亮点
 - **物质搜索升级：固定 20 行响应式网格 + 显式候选确认栏**：
@@ -169,6 +183,19 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v0.7.0
+
+- **Architecture Upgrade & Zero-Warning Build Pipeline**:
+  - Introduces a unified reaction execution pipeline and runtime registry (`src/kernel/reactionPipeline.ts`) consolidating Stage 1 deterministic chemistry, Stage 2 async AI/quantum verification (`AbortSignal` + telemetry), and macroscopic process snapshots under one strongly typed contract.
+  - Eliminates the `chem-engines <-> chem-knowledge-data` circular Vite chunk warning, clears all 7 Rust compiler warnings, and wires `android.yml` to automatically attach `Carbene-0.7.0-android-arm64.apk` to GitHub Releases.
+- **Macroscopic Experimental Process Simulator (Macro Lab)**:
+  - Interactive **Macro Lab** modal with animated SVG apparatus (round-bottom flask, reflux condenser, addition funnel, Schlenk line, autoclave), 3 addition orders, density-accurate liquid–liquid phase layering, precipitate/gas phenomena, Eyring $\Delta G^\ddagger$ time-evolution scrubber, adiabatic $\Delta T$ exothermic alerts, `pKa`/`LogD`-driven aqueous/organic workup partitioning, and one-click ELN SOP export.
+- **2D Drawing & Publication Layout Enhancements**:
+  - Adds **`Angewandte Chemie (Wiley-VCH)`** alongside ACS, RSC, and Nature journal presets, plus fine-grained layout toggles (monochrome print mode, condition/yield/formula/title visibility, and bond stroke width `1.4 / 1.8 / 2.2`).
+  - Expands the 2D superatom library with 10 high-frequency protecting and coupling groups (`Cbz`, `Bz`, `Piv`, `PMB`, `MOM`, `TBS`, `Ms`, `Tf`, `Bpin`, `OAc`).
+- **Large-Scale Random Audit & Kernel Accuracy Hardening**:
+  - Excludes aromatic 6π pyrazole/indazole/imidazole/triazole/tetrazole NH sites from nucleophilic amine coupling, populates `reactionClass` / `ΔG` / `ΔG‡` / half-life on Brønsted proton transfer and inorganic redox pathways, and gates aqueous `E°` redox evaluation in non-ionizing organic solvents (`DCM`, `toluene`, `CCl₄`, `anhydrous_thf`).
 
 ### What's New in v0.6.2
 

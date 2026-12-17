@@ -2730,9 +2730,15 @@ function deduceUniverseSandboxReactionInner(
 
   // 10b. 通用无机氧化还原半反应 + 标准电极电势 (ΔE° / ΔG°) 自动配平引擎
   // 若电极电势判据表明氧化还原不自发（如 Ag+ + Br-），不可提前拦截，必须放行给后续沉淀/酸碱引擎！
+  // 水相电化学置换（E°）需要离子化介质（水/醇/极性溶剂或含水反应物）；非极性非质子有机溶剂（DCM/甲苯/CCl4/无水THF）下干燥金属与无水盐不发生常温水相置换。
+  const isNonIonizingRedoxSolvent =
+    cond.solvent === 'dcm' ||
+    cond.solvent === 'toluene' ||
+    cond.solvent === 'ccl4' ||
+    cond.solvent === 'anhydrous_thf';
   let nonSpontRedoxFallback: SandboxDeductionResult | null = null;
   let spontaneousRedoxDeduction: SandboxDeductionResult | null = null;
-  if (selectedNodes.length === 2) {
+  if (selectedNodes.length === 2 && !isNonIonizingRedoxSolvent) {
     const redox = evaluateRedoxPair(selectedNodes[0], selectedNodes[1]);
     if (redox) {
       if (redox.deduction.matched) {

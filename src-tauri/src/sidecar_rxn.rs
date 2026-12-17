@@ -10,18 +10,15 @@ use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tokenizers::Tokenizer;
-use tokio::process::Command;
 
 use crate::storage::resolve_data_root;
-
-#[cfg(target_os = "windows")]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub const DEFAULT_MODEL_ID: &str = "sagawa/ReactionT5v2-forward";
 
 /// 预量化 INT8 ONNX 模型包（192 MB，纯 Rust 原生 ONNX Runtime 推理，彻底零 Python 依赖）。
 /// 体积是 PyTorch 权重（758 MB）的四分之一，CPU 推理快约 6 倍，Top-1 输出一致。
 pub const INT8_ASSET_NAME: &str = "ReactionT5v2-Optimized-INT8.zip";
+#[allow(dead_code)]
 pub const INT8_RELEASE_TAG: &str = "model-t5-int8-v1";
 pub const INT8_DOWNLOAD_URL: &str = "https://github.com/Moscenk/Carbene/releases/download/model-t5-int8-v1/ReactionT5v2-Optimized-INT8.zip";
 /// 已在发布时验证过的压缩包 SHA256；为空则跳过校验（用于自定义镜像）
