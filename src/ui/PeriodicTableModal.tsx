@@ -239,7 +239,7 @@ export const PeriodicTableModal: React.FC = () => {
                 type="text"
                 {...searchInputProps}
                 placeholder="搜索符号/中文/序数"
-                className="pl-7 pr-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100 w-40 focus:outline-none focus:border-sky-500"
+                className="cb-search-input pl-7 pr-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100 w-40 focus:outline-none focus:border-sky-500"
               />
             </div>
             <button

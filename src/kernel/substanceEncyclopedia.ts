@@ -15,6 +15,7 @@ import {
 
 export type SubstanceCategory =
   | '常用溶剂'
+  | '气体与单质'
   | '无机酸碱与基础原料'
   | '氧化剂与还原剂'
   | '催化配体与金属试剂'
@@ -44,6 +45,7 @@ export interface SubstanceEntry {
 
 export const SUBSTANCE_CATEGORIES: SubstanceCategory[] = [
   '常用溶剂',
+  '气体与单质',
   '无机酸碱与基础原料',
   '氧化剂与还原剂',
   '催化配体与金属试剂',

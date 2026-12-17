@@ -8,11 +8,11 @@
 2D 结构式绘制与反应推演 · 多标签页合成画布 · 3D 构象与量子计算 · 56 万级离线库 / ELN 实验单 / AI 辅助
 
 <!-- Row 1: Release, Community, CI & License -->
-[![Release](https://img.shields.io/github/v/release/Moscenk/Carbene?style=flat-square&color=1446A0&label=Release)](https://github.com/Moscenk/Carbene/releases/latest)
+[![Release](https://img.shields.io/github/v/release/Moscenk/Carbene?style=flat-square&color=C8231B&label=Release)](https://github.com/Moscenk/Carbene/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Moscenk/Carbene/total?style=flat-square&color=0F766E&label=Downloads)](https://github.com/Moscenk/Carbene/releases)
 [![Stars](https://img.shields.io/github/stars/Moscenk/Carbene?style=flat-square&color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-475569?style=flat-square&logo=gnu&logoColor=white)](COPYING)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-1446A0?style=flat-square&logo=gnu&logoColor=white)](COPYING)
 
 <!-- Row 2: Tech Stack, Runtime & Demo -->
 [![Rust](https://img.shields.io/badge/Rust-Core-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
@@ -33,11 +33,11 @@
 
 ---
 
-> **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。
+> **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
 ![Carbene v0.7.0 统一反应执行管线、宏观实验引擎、论文出版排版与全平台分级架构](docs/assets/editions-architecture-v070.svg)
 
-![Carbene v0.7.0 瑞士包豪斯暖白工作台：红白蓝克制色块层级、多标签合成画布、统一更纱黑体排版、双区画布操作坞与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.7.0 瑞士包豪斯暖白工作台：纯白/纯黑/纯红 Logo、蓝色主行动与强调淡染激活态、0px 方角、多标签合成画布、统一更纱黑体排版、双区画布操作坞与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -53,7 +53,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 ### v0.7.0 新特性亮点
 - **瑞士/包豪斯视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
-  - 全站升级为克制通透的瑞士/包豪斯视觉体系：默认**暖白**基底（`#FAF9F5` 画布 + `#FFFFFF` 纯白面板 + `1px` 建筑细线）、无框排版按钮配竖向分隔线，严格收敛红白蓝职责（**红**仅用于品牌标与主创建动作，**蓝**仅用于当前激活状态），全站内置 **Sarasa UI SC（更纱黑体）**，「主题与配色」归入「视图」菜单；
+  - 全站升级为克制通透的瑞士/构成主义视觉体系：默认**暖白**基底（`#FAF8F2` 画布 + `#FFFFFF` 面板 + `1px` 墨线）、**全站 0px 方角**、无框排版按钮配竖向分隔线；颜色职责严格收敛（**蓝色 accent** 用于主行动与激活态淡染，**红色**仅保留给品牌 Logo 电子点与危险语义）；品牌 Logo 固定为**纯白方底 + 纯黑折线 + 纯红双电子点**（深色模式仅黑白互换、红色不动）；全站内置 **Sarasa UI SC（更纱黑体）**，「主题与配色」归入「视图」菜单；
   - 新增**「鲜明 / 朴素」**一键风格切换，6 套内置配色分为**鲜明**（`暖白` / `冷白` / `暗夜`）与**朴素**（`温馨` / `护眼` / `灰阶`），全量通过 WCAG 对比度审计。
 - **2D 四档氢显示（统一有机/无机智能规则 + 全图避碰）、对称画布交互与 3D 表面渲染修复**：
   - 顶栏「视图」新增 **2D 氢原子四档显示（智能 / 全展开 / 杂原子 / 全合并）**：**「智能」**模式统一有机与无机含氧酸规则（`HSO₄⁻`、`H₂SO₄`、`HNO₃`、`H₃PO₄`、`HCO₃⁻` 与醇/酚/羧酸/胺均默认合并 `OH / NH₂ / SH`，同时保留单核小分子几何与 `B–H / Al–H / Si–H / P–H / 金属 M–H` 显式键），并内置端基 120°/90° 排布与全图净空避碰算法；
@@ -92,7 +92,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **标签自动避碰、手性检查与四级结构命名**：电荷、`(R)/(S)`、`(E)/(Z)`、HBD/HBA 标注自动避开化学键；产物卡片、副标题与分子检查器自动接入 **L1 核心 1 万库 → L2 55.7 万 SQLite → L3 PubChem InChIKey → L4 离线确定性 IUPAC + 《有机化合物命名原则（2017）》中文规则** 四级命名链（例如自动生成 `(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸`）。
 - **弯箭头推演与 304+ 模板库**：在同一张图上画双电子弯箭头（`2e`）或单电子自由基鱼钩（`1e`），按 `Enter` 自动结算断键、成键、形式电荷并生成含系统命名的产物节点（支持完整 118 种元素）；内置 **304+ 结构模板**（芳环、杂环、桥环、保护基、配体、常见药物），支持点击原子挂载或点击化学键并环融合。
 
-![2D Editor in v0.7.0: ChemDraw-style left vertical floating tool and element rail, warm-white Swiss Bauhaus topbar, mitered ester geometry, and live 3D viewer](docs/assets/screenshot-toolbar.png)
+![2D Editor in v0.7.0: ChemDraw-style left vertical floating tool and element rail, warm-white square-corner Swiss Bauhaus topbar with blue primary action, mitered ester geometry, and live 3D viewer](docs/assets/screenshot-toolbar.png)
 
 #### 2. 浏览器式多标签页画布、直接拖拽推演与 25+189 机理图谱
 - **浏览器式多标签页画布**：顶部标签栏支持 `localStorage` 自动保存、双击内联重命名、拖拽排序、中键/直接关闭、右键菜单（复制/关闭其他）、**`+ 新画布 ▾`** 快速开启空白画布或教学示范关、独立 `pan`/`zoom` 视口记忆，以及 `Alt+N`/`Alt+W`/`Alt+1..9` 快捷键。
@@ -109,11 +109,11 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - **直接拉线与边热力学**：从端口拖出连线或合并为共反应物（`+`）；任意反应边可一键 **`计算 ΔG`**（优先 GFN2-xTB，无后端时回退 L1 BDE + 熵变估算）。
 - **25 套精绘弯箭头图谱 + 189+ 反应机理库 + 底物实时动态机理**：内置包含 Diels–Alder、`Sₙ1`、`SᴇAr` 硝化、格氏加成、Fischer 酯化、Wittig、Suzuki 偶联、Claisen、Beckmann、硼氢化、Daniell 氧化还原等 **25 套语义几何锚定弯箭头动画**，并与全量 **189+ 条可检索反应机理库（含 Eyring ΔG‡ 能垒曲线）** 打通；针对用户自己绘制的卤代烃 / 烯烃 / 羰基底物，还能实时把弯箭头投影到底物骨架上演示。
 
-![Quick Add Substance modal in v0.7.0: responsive 5x20 desktop / 2x20 mobile grid across 10,000 curated entries and 557,468 Tier 1 SQLite records with explicit candidate confirmation bar](docs/assets/screenshot-quick-add.png)
+![Quick Add Substance modal in v0.7.0: responsive 5x20 desktop / 2x20 mobile grid across 10,000+ curated entries and 557,468 Tier 1 SQLite records with explicit candidate confirmation bar](docs/assets/screenshot-quick-add.png)
 
 ![Mechanism Visual Atlas in v0.7.0: 25 geometrically anchored curved-arrow animations integrated with the 189+ searchable reaction knowledge base](docs/assets/screenshot-mechanism-atlas.png)
 
-![Offline Substance Encyclopedia in v0.7.0: 1:2 list-to-detail layout, 10,000 curated entries + 557,468 SQLite FTS5 expansion, and macro beaker vs. micro structure cards](docs/assets/screenshot-encyclopedia.png)
+![Offline Substance Encyclopedia in v0.7.0: 1:2 list-to-detail layout, 10,000+ curated entries + 557,468 SQLite FTS5 expansion, and macro beaker vs. micro structure cards](docs/assets/screenshot-encyclopedia.png)
 
 ![Textbook 1e radical fish-hook atlas: Triplet :CH₂ Skell hypothesis](docs/assets/screenshot-triplet-atlas.png)
 
@@ -131,8 +131,8 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **结构式识图（OCSR）**：拖入或粘贴论文截图、教材图片，经视觉模型识别并校验价键后转为可编辑的 2D 分子。
 
 #### 5. Tier 0（1 万条极速）+ Tier 1（56.7 万条 SQLite + 12 张参考表）+ PubChem 联网
-- **Tier 0 内置精选极速库（10,000 条）**：随程序内置 **10,000 条**核心化学物质（100% 携带 GHS 危害标签、安全提示与典型用途，以及 CAS、中文名与实测物性），无论在「添加物质到画布」弹窗、顶栏查库还是化学百科中均**优先内存极速检索（`< 2 ms`）**。
-- **Tier 1 离线核心数据库（v2.0.0，`carbene_core.sqlite`）**：桌面端支持读取 `<data_dir>/kb/carbene_core.sqlite`（内置在 Release 全量便携包/安装包中，或可在百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip` 安装），收录 **567,468 条去重物质**（10,000 Tier 0 + 557,468 PubChemLite `2026-05-29` Tier 1，含结构化 `GHS 码` 与 `XLogP`）及 **12 张开源化学参考表**（NASA Glenn CEA 无机热力学 2,030 条、标准电极电势 E° 98 条、K<sub>sp</sub>、pK<sub>a</sub>、溶剂 NMR 残留峰、IR/NMR 参考等）。经 256 MB mmap 与严格索引改造，预热检索仅 **`0.46–0.99 ms`**。
+- **Tier 0 内置精选极速库（10,000+ 条）**：随程序内置 **10,000+ 条**核心化学物质（覆盖 GHS 危害标签、安全提示与典型用途，以及 CAS 与名称/物性字段；按 8 大类组织，含「气体与单质」），无论在「添加物质到画布」弹窗、顶栏查库还是化学百科中均**优先内存极速检索（`< 2 ms`）**。
+- **Tier 1 离线核心数据库（v2.0.0，`carbene_core.sqlite`）**：桌面端支持读取 `<data_dir>/kb/carbene_core.sqlite`（内置在 Release 全量便携包/安装包中，或可在百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip` 安装），收录 **567,468 条去重物质**（10,000+ Tier 0 + 557,468 PubChemLite `2026-05-29` Tier 1，含结构化 `GHS 码` 与 `XLogP`）及 **12 张开源化学参考表**（NASA Glenn CEA 无机热力学 2,030 条、标准电极电势 E° 98 条、K<sub>sp</sub>、pK<sub>a</sub>、溶剂 NMR 残留峰、IR/NMR 参考等）。经 256 MB mmap 与严格索引改造，预热检索仅 **`0.46–0.99 ms`**。
 - **PubChem 在线兜底**：离线未收录的极冷门物质自动联网检索 PubChem（覆盖 1.19 亿化合物 + GHS 安全摘要，中文名经 Wikidata 自动映射）。
 
 #### 6. AI 化学副驾驶（支持本地模型与自定义 API）
@@ -156,7 +156,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 | 功能 | 开箱可用？ | 说明 |
 |---|---|---|
 | 2D 绘图（碳链/弯箭头/304+模板）、3D、波谱、25+189 机理图谱、ELN/矢量导出 | ✅ **开箱即用** | 零配置，全程离线 |
-| Tier 0 极速化学百科与快速加料（10,000 条） | ✅ **开箱即用** | 内置精选库，优先 `< 2 ms` 内存检索；未命中可联网查 PubChem |
+| Tier 0 极速化学百科与快速加料（10,000+ 条） | ✅ **开箱即用** | 内置精选库，优先 `< 2 ms` 内存检索；未命中可联网查 PubChem |
 | Tier 1 全量离线核心库 v2.0.0（567,468 条物质 + 12 张参考表） | 🔘 **Standard/Extended 直带** | Standard 与 Extended 便携包及 NSIS 标准版直接附带于 `data/kb/`；Lite 版可在化学百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip`（自动 SHA-256 校验） |
 | 离线轻量化图编辑（`GraphEdit-BE`） | ✅ **BE 核内置 / 🔘 ONNX 可选（~1 MB）** | 内置纯 Rust BE 矩阵严格守恒图编辑；可在「引擎」中心按需挂载 `GraphEdit-BE` ONNX 与 `ReactionT5v2` 组成图+序列多轨共识 |
 | 离线正向反应预测（ReactionT5v2 INT8 ONNX） | 🔘 **Extended 预置 / 一键安装（192 MB）** | Extended 版开箱即用；其它版本在顶栏「引擎」中心点击一键下载模型权重，**由 Rust 原生 `ort` + `tokenizers` 直接加载 `onnxruntime.dll` 推理**（彻底零 Python / PyTorch 依赖，CPU 约 `0.33 秒`/次） |
@@ -205,8 +205,8 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 ### What's New in v0.7.0
 
 - **Swiss Bauhaus Warm-White UI & Vivid / Plain Dual-Tone 6-Theme System**:
-  - Redesigns the workbench in a crisp, restrained **Swiss Bauhaus** language (`Warm White` `#FAF9F5` canvas + `#FFFFFF` panels, borderless typographic ghost controls with `1px` vertical dividers, disciplined Red-White-Blue hierarchy where Red marks brand + primary creation CTAs and Blue marks active states, bundled **Sarasa UI SC** font everywhere, and **Theme & Palette** moved into the **View** menu).
-  - Adds a 1-click **Vivid / Plain** (`鲜明 / 朴素`) switcher grouping the 6 built-in themes into **Vivid** (`Warm White`, `Cool White`, `Dark`) and **Plain** (`Warm Paper`, `Eye Care`, `Monochrome`), verified with zero WCAG contrast failures across all 6 themes.
+  - Redesigns the workbench in a crisp, restrained **Swiss Bauhaus / Constructivist** language (`Warm White` `#FAF8F2` canvas + `#FFFFFF` panels + `1px` ink rules, **0px square corners everywhere**, borderless typographic ghost controls with `1px` vertical dividers, a disciplined color hierarchy where the theme accent marks primary actions and tinted active states while red is reserved for the brand logo electrons and danger semantics, bundled **Sarasa UI SC** font everywhere, and **Theme & Palette** moved into the **View** menu). The logo is fixed to a **pure white tile + pure black 133.7° skeleton + pure red electron dots** (`#FFFFFF / #000000 / #FF0000`), with black and white swapped in dark mode and red unchanged.
+  - Adds a 1-click **Vivid / Plain** (`鲜明 / 朴素`) switcher grouping the 6 built-in themes into **Vivid** (`Warm White`, `Cool White`, `Dark`) and **Plain** (`Warm Paper`, `Eye Care`, `Monochrome`); all six palettes are contrast-audited, the Monochrome theme now desaturates every semantic badge/status color, and the Dark theme ships themed native controls and square scrollbars.
 - **Unified 4-Mode 2D Hydrogen Display, Symmetric Canvas Controls & 3D Surface Fixes**:
   - Adds 4-mode 2D hydrogen display (`Smart / All / Heteroatom / Merged`) with a unified organic/inorganic `Smart` rule (merging `-OH / -NH₂ / -SH / -CHₓ` on both organic molecules and inorganic oxyacids such as `HSO₄⁻`, `H₂SO₄`, `HNO₃`, and `H₃PO₄`, while preserving single-heavy-atom geometries and explicit `B–H / Al–H / Si–H / P–H / Metal–H` hydrides) plus full-graph collision avoidance.
   - Rebuilds the bottom canvas dock into a two-zone Constructivist bar with symmetric right-click drag-pan (`Select` mode) and right-click marquee box-select (`Pan` mode), fixes synchronous 3D `VdW` and `ESP` polarity surface rendering (all-atom Gasteiger–Marsili charges), and enforces idempotent product card writes.
@@ -248,8 +248,8 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 - **Decoupled Export vs. Local Engine Center & 6 Dual-Tone Themes**: Dedicated toolbar entries for publication/ELN export and local compute engines (**pure Rust native ONNX `ReactionT5v2 INT8`** with zero Python runtime, `GFN2-xTB`, `OpenBabel`, portable mode), plus 6 built-in themes organized into **Vivid Constructivist** (`bauhaus-studio` default, `lab-blueprint`, `dark-slate`) and **Plain Paper & Ink** (`epaper-warm`, `sage-paper`, `mono-high-contrast`) with a 1-click **Vivid / Plain** toggle.
 - **3D Conformers & Local Quantum Chemistry**: MMFF94s-minimized 3D conformers, HOMO/LUMO volumetric `.cube` orbitals, and direct integration with **GFN2-xTB** (`--alpb` implicit solvation, Fukui `f⁻`/`f⁺` heatmaps, real Hessian vibrational modes), plus ORCA `.inp` / Gaussian `.gjf` export and `.cube`/`.out` drag-and-drop visualization.
 - **Experimental Spectra Overlay, HRMS Fine Isotopes, Weighing Prep Sheet & Titration Beaker**: Drag-and-drop `.jdx`/`.dx`/`.csv` spectra for mirror overlay comparison with automated `CDCl₃/H₂O/EtOAc` solvent-residue flagging; exact polynomial-convolved HRMS isotope clusters (`Cl 3:1`, `Br 1:1`, transition metals) + ppm reverse-formula solver; multi-step reaction stoichiometry weighing sheets (`g`/`mg`/`mL` with printable HTML/CSV export); and an interactive indicator-colored titration beaker synchronized with `dpH/dV` derivative peaks and $\alpha_0\text{–}\alpha_n$ microspecies bars.
-- **Spectroscopy, Descriptors, 4-Tier Systematic Naming & Biopolymers**: ¹H/¹³C NMR (HOSE codes, solvent switching, interactive peak-to-atom highlighting), IR, CIP `(R)/(S)` & `(E)/(Z)`, LogP/TPSA, Hückel MO, CFT complexes, Hammett pKa microspecies, multi-step retrosynthesis trees, **4-tier Structure → Name resolution (`L1 Core 10k idCode` → `L2 557k SQLite` → `L3 PubChem InChIKey/IUPAC` → `L4 Deterministic IUPAC + CCS 2017 Chinese Translator`)**, peptide/DNA/RNA/HELM v2 builders (`pep:AGFV`, `dna:ATGC`, `rna:AUGC`), and OCSR image-to-structure recognition.
-- **Tier 0 Instant 10k + Tier 1 Core 567k SQLite + PubChem**: Built-in **10,000 Tier 0** curated compounds (`< 2 ms` in-memory fast path in both the upgraded searchable **Add Substance** modal and the **Encyclopedia**, 100% equipped with GHS hazard labels, safety notes & typical uses), seamlessly backed by **Tier 1 Core v2.0.0 (`carbene_core.sqlite`)** containing **567,468 deduplicated compounds** (with `ghs_codes` and `XLogP`) plus **12 chemistry reference tables** (2,030 NASA Glenn CEA inorganic thermo entries, 98 E° couples, K<sub>sp</sub>, pK<sub>a</sub>, solvent NMR residual peaks, IR/NMR reference bands; `< 1 ms` warm FTS5/indexed lookups), and online PubChem + Wikidata fallback.
+- **Spectroscopy, Descriptors, 4-Tier Systematic Naming & Biopolymers**: ¹H/¹³C NMR (HOSE codes, solvent switching, interactive peak-to-atom highlighting), IR, CIP `(R)/(S)` & `(E)/(Z)`, LogP/TPSA, Hückel MO, CFT complexes, Hammett pKa microspecies, multi-step retrosynthesis trees, **4-tier Structure → Name resolution (`L1 Core 10k+ idCode` → `L2 557k SQLite` → `L3 PubChem InChIKey/IUPAC` → `L4 Deterministic IUPAC + CCS 2017 Chinese Translator`)**, peptide/DNA/RNA/HELM v2 builders (`pep:AGFV`, `dna:ATGC`, `rna:AUGC`), and OCSR image-to-structure recognition.
+- **Tier 0 Instant 10k+ + Tier 1 Core 567k SQLite + PubChem**: Built-in **10,000+ Tier 0** curated compounds (`< 2 ms` in-memory fast path in both the upgraded searchable **Add Substance** modal and the **Encyclopedia**, with GHS hazard labels, safety notes & typical uses where available; organized into 8 categories including the new **Gases & Elements**), seamlessly backed by **Tier 1 Core v2.0.0 (`carbene_core.sqlite`)** containing **567,468 deduplicated compounds** (with `ghs_codes` and `XLogP`) plus **12 chemistry reference tables** (2,030 NASA Glenn CEA inorganic thermo entries, 98 E° couples, K<sub>sp</sub>, pK<sub>a</sub>, solvent NMR residual peaks, IR/NMR reference bands; `< 1 ms` warm FTS5/indexed lookups), and online PubChem + Wikidata fallback.
 - **ELN Export & Publication Formats**: One-click **ELN Lab Sheet Export** converts reactant mass to exact **liquid volume (`mL`/`μL`)** using density metadata and exports Markdown (`.md`), print-ready HTML/PDF with embedded ACS SVG schemes, and Excel CSV (`.csv`), alongside reversible **Smart-PNG**, ACS SVG, LaTeX `\chemfig`, V2000 `.mol`/`.sdf`/`.cdxml`, and `.chemdoc`.
 - **AI Chemistry Copilot**: Zero hardcoded keys (stored locally in `data/config.json`); connects to Gemini, DeepSeek, local Qwen/Ollama/vLLM, or any OpenAI-compatible API with reasoning trace display, read-only KB tool calls, and human-approved multi-reactant canvas writes.
 
@@ -258,7 +258,7 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 | Capability | Out of the box? | How to enable |
 |---|---|---|
 | 2D drawing (`K` carbon chain, `304+` templates), 3D conformers, spectroscopy, `25+189` mechanisms, ELN export | ✅ **Ready** | Zero configuration, fully offline |
-| Tier 0 fast compound picker & encyclopedia (`10,000` curated entries) | ✅ **Ready** | Built in (`< 2 ms` priority fast path); falls back to PubChem online |
+| Tier 0 fast compound picker & encyclopedia (`10,000+` curated entries) | ✅ **Ready** | Built in (`< 2 ms` priority fast path); falls back to PubChem online |
 | Tier 1 Core offline DB v2.0.0 (`567,468` compounds + 12 reference tables) | 🔘 **Standard / Extended** | Bundled in `portable-standard.zip`, `portable-extended.zip` and NSIS Standard; Lite can import `carbene-tier1-core-v2.0.0.zip` (SHA-256 verified) |
 | Lightweight graph editing (`GraphEdit-BE`) | ✅ **BE Core Built-in / 🔘 ONNX Optional (~1 MB)** | Built-in zero-dependency conserved BE-matrix editor; optionally mount `GraphEdit-BE` ONNX in Engine Center for `Graph + Sequence` RRF consensus with `ReactionT5v2` |
 | Offline forward reaction prediction (ReactionT5v2 INT8 ONNX) | 🔘 **Extended / One click (`192 MB`)** | Pre-bundled in Extended; other editions download model weights in Engine Center and run **natively in Rust via `ort` + `tokenizers` + `onnxruntime.dll`** (`0.33 s`/prediction on CPU, zero Python/PyTorch) |

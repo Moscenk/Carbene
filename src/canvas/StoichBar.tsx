@@ -73,22 +73,22 @@ export const StoichBar: React.FC = () => {
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));
 
   return (
-    <section className="shrink-0 bg-slate-900/95 border-t border-slate-800 px-3 py-1.5 text-xs select-text">
+    <section className="cb-stoich-bar shrink-0 px-3 py-1.5 text-xs select-text">
       <div className={`flex items-center gap-2 flex-wrap ${collapsed ? '' : 'mb-1.5'}`}>
         <button
           type="button"
           onClick={() => setCollapsed((v) => !v)}
-          className="inline-flex items-center gap-1.5 text-left hover:text-sky-300 transition-colors"
+          className="inline-flex items-center gap-1.5 text-left hover:text-[var(--cb-accent)] transition-colors"
           title={collapsed ? '展开反应投料与化学计量计算条' : '折叠反应投料计算条以释放画布空间'}
         >
-          {collapsed ? <ChevronUp className="w-3.5 h-3.5 text-slate-400" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-400" />}
-          <Calculator className="w-3.5 h-3.5 text-emerald-400" />
-          <span className="font-semibold text-slate-200">
+          {collapsed ? <ChevronUp className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" /> : <ChevronDown className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" />}
+          <Calculator className="w-3.5 h-3.5 text-[var(--cb-accent)]" />
+          <span className="font-semibold text-[var(--cb-ink)]">
             化学计量与收率计算（{doc.edges.length} 步）
           </span>
         </button>
         {!collapsed && (
-          <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hidden sm:inline">
+          <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] hidden sm:inline">
             可原地编辑系数/当量/收率或拖拽调整顺序
           </span>
         )}
@@ -106,7 +106,7 @@ export const StoichBar: React.FC = () => {
             <span className="cb-pill-ai px-1.5 py-0.5 rounded">
               AE {greenMetrics.atomEconomyPct}%
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+            <span className="cb-stoich-chip px-1.5 py-0.5">
               RME {greenMetrics.rmePct}% · PMI {greenMetrics.pmi} · E={greenMetrics.eFactor}
             </span>
             {!collapsed && doc.edges.length > 1 && (
@@ -135,14 +135,14 @@ export const StoichBar: React.FC = () => {
               className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans font-medium"
               title="打开全路线实战称量配料与投料克重/体积计算表"
             >
-              <Scale className="w-3 h-3 text-emerald-400" />
+              <Scale className="w-3 h-3 text-[var(--cb-accent)]" />
               称量配料单
             </button>
             <div className="relative font-sans" ref={elnMenuRef}>
               <button
                 type="button"
                 onClick={() => setShowElnMenu((v) => !v)}
-                className="cb-pill-accent inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold"
+                className="cb-btn-primary inline-flex items-center gap-1 px-2 py-0.5 font-semibold"
                 title="一键导出带液体加样体积 (mL/μL)、GHS 危险卡与绿色指标的 ELN 实验记录单"
               >
                 <FileSpreadsheet className="w-3 h-3" />
@@ -151,7 +151,7 @@ export const StoichBar: React.FC = () => {
               </button>
               {showElnMenu && (
                 <div
-                  className="absolute right-0 bottom-full mb-1 z-50 w-52 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
+                  className="cb-bauhaus-card absolute right-0 bottom-full mb-1 z-50 w-52 py-1 text-xs text-[var(--cb-ink)] bg-[var(--cb-surface)]"
                 >
                   <button
                     type="button"
@@ -162,7 +162,7 @@ export const StoichBar: React.FC = () => {
                         window.setTimeout(() => setElnFeedback(null), 2000);
                       });
                     }}
-                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                    className="w-full text-left px-3 py-1.5 hover:bg-[var(--cb-surface-alt)]"
                   >
                     复制 ELN Markdown 实验单
                   </button>
@@ -172,7 +172,7 @@ export const StoichBar: React.FC = () => {
                       setShowElnMenu(false);
                       void saveTextFile('carbene_eln_report.md', 'ELN 实验记录单 (.md)', ['md'], generateElnMarkdown(doc));
                     }}
-                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                    className="w-full text-left px-3 py-1.5 hover:bg-[var(--cb-surface-alt)]"
                   >
                     导出 Markdown 记录 (.md)
                   </button>
@@ -182,7 +182,7 @@ export const StoichBar: React.FC = () => {
                       setShowElnMenu(false);
                       void saveTextFile('carbene_eln_printable.html', '可打印实验报告 (.html / PDF)', ['html'], generateElnPrintableHtml(doc));
                     }}
-                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-emerald-300 font-medium"
+                    className="w-full text-left px-3 py-1.5 hover:bg-[var(--cb-surface-alt)] text-[var(--cb-accent)] font-medium"
                   >
                     导出打印版实验单 (.html/PDF)
                   </button>
@@ -192,7 +192,7 @@ export const StoichBar: React.FC = () => {
                       setShowElnMenu(false);
                       void saveTextFile('carbene_stoichiometry.csv', 'Excel 投料表 (.csv)', ['csv'], generateElnStoichCsv(doc));
                     }}
-                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800"
+                    className="w-full text-left px-3 py-1.5 hover:bg-[var(--cb-surface-alt)]"
                   >
                     导出 Excel 投料表 (.csv)
                   </button>
@@ -231,14 +231,14 @@ export const StoichBar: React.FC = () => {
                 setDragEdgeIdx(null);
               }}
               onDragEnd={() => setDragEdgeIdx(null)}
-              className={`shrink-0 rounded-lg bg-slate-950/90 border px-3 py-2 flex items-center gap-2.5 transition-colors ${
-                dragEdgeIdx === idx ? 'border-sky-400 opacity-75' : 'border-slate-800'
+              className={`cb-stoich-step shrink-0 px-3 py-2 flex items-center gap-2.5 transition-colors ${
+                dragEdgeIdx === idx ? 'cb-stoich-step-drag' : ''
               }`}
             >
               {/* 步骤标签与配平按钮 */}
-              <div className="flex flex-col items-center gap-1 self-stretch justify-between pr-1 border-r border-slate-800/80">
+              <div className="flex flex-col items-center gap-1 self-stretch justify-between pr-1 border-r border-[color:var(--cb-border)]">
                 <div
-                  className="inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 cursor-grab active:cursor-grabbing"
+                  className="cb-stoich-chip inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 cursor-grab active:cursor-grabbing"
                   title="拖动调整步骤顺序"
                 >
                   <GripVertical className="w-2.5 h-2.5 opacity-70" />
@@ -247,7 +247,7 @@ export const StoichBar: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void autoBalanceEdge(edge.id)}
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] bg-violet-500/15 text-violet-300 border border-violet-500/30 hover:bg-violet-500/25"
+                  className="cb-btn-secondary inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))]"
                   title="线性代数自动配平化学方程式"
                 >
                   <Scale className="w-2.5 h-2.5" />
@@ -288,9 +288,9 @@ export const StoichBar: React.FC = () => {
                         setDragEntry(null);
                       }}
                       onDragEnd={() => setDragEntry(null)}
-                      className="flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono bg-slate-900/70 rounded px-1.5 py-0.5 border border-slate-800/80"
+                      className="cb-stoich-row flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5"
                     >
-                      <span className="cursor-grab text-slate-500 hover:text-slate-300" title="拖动调整反应物顺序">
+                      <span className="cursor-grab text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]" title="拖动调整反应物顺序">
                         <GripVertical className="w-3 h-3" />
                       </span>
                       <input
@@ -305,13 +305,13 @@ export const StoichBar: React.FC = () => {
                             void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { coeff: v });
                           }
                         }}
-                        className="w-10 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 text-center focus:outline-none focus:border-sky-400"
+                        className="w-10 px-1 py-0.5 text-center"
                       />
-                      <span className="text-slate-500">×</span>
+                      <span className="text-[var(--cb-ink-muted)]">×</span>
                       <button
                         type="button"
                         onClick={() => selectNode(r.node_id)}
-                        className="text-left font-sans font-medium text-slate-200 hover:text-sky-300 truncate max-w-[110px]"
+                        className="text-left font-sans font-medium text-[var(--cb-ink)] hover:text-[var(--cb-accent)] truncate max-w-[110px]"
                         title={rNode?.title || r.node_id}
                       >
                         {rNode?.title || r.node_id}
@@ -321,19 +321,17 @@ export const StoichBar: React.FC = () => {
                         onClick={() =>
                           void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { is_limiting: true })
                         }
-                        className={`px-1 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
-                          r.is_limiting
-                            ? 'cb-pill-warn'
-                            : 'bg-slate-900 text-slate-500 border-slate-700 hover:text-slate-300'
+                        className={`px-1 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] ${
+                          r.is_limiting ? 'cb-pill-warn' : 'cb-btn-secondary'
                         }`}
                         title="点击设为限量试剂"
                       >
                         {r.is_limiting ? '限量' : r.equiv === 1 ? '足量' : `${r.equiv.toFixed(2)}eq`}
                       </button>
                       {isUpstreamDerived ? (
-                        <span className="text-emerald-300">承接 {r.mass_g?.toFixed(2) ?? '—'}g</span>
+                        <span className="text-[var(--cb-ink-muted)]">承接 {r.mass_g?.toFixed(2) ?? '—'}g</span>
                       ) : (
-                        <label className="inline-flex items-center gap-0.5 text-amber-300">
+                        <label className="inline-flex items-center gap-0.5 text-[var(--cb-ink-muted)]">
                           <input
                             type="number"
                             step="any"
@@ -345,13 +343,13 @@ export const StoichBar: React.FC = () => {
                                 void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { mass_g: v });
                               }
                             }}
-                            className="w-14 px-1 py-0.5 rounded bg-slate-950 border border-amber-500/40 text-amber-200 focus:outline-none focus:border-amber-400"
+                            className="w-14 px-1 py-0.5"
                           />
                           g
                         </label>
                       )}
-                      <span className="text-slate-400">{r.moles_mmol.toFixed(1)}mmol</span>
-                      {rNode && <span className="text-slate-500 hidden xl:inline">({formatDisplayFormulaSubscript(rNode.graph)})</span>}
+                      <span className="text-[var(--cb-ink-muted)]">{r.moles_mmol.toFixed(1)}mmol</span>
+                      {rNode && <span className="text-[var(--cb-ink-muted)] hidden xl:inline">({formatDisplayFormulaSubscript(rNode.graph)})</span>}
                     </div>
                   );
                 })}
@@ -359,11 +357,11 @@ export const StoichBar: React.FC = () => {
 
               {/* 收率调节 */}
               <div className="flex flex-col items-center px-1">
-                <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate max-w-[96px]">
+                <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] truncate max-w-[96px]">
                   {edge.reagents_text}
                 </span>
-                <ArrowRight className="w-4 h-4 text-sky-400 my-0.5" />
-                <label className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300">
+                <ArrowRight className="w-4 h-4 text-[var(--cb-ink-muted)] my-0.5" />
+                <label className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">
                   收率
                   <input
                     type="number"
@@ -374,7 +372,7 @@ export const StoichBar: React.FC = () => {
                       const v = parseFloat(e.target.value);
                       if (!Number.isNaN(v)) void updateEdgeYield(edge.id, v);
                     }}
-                    className="w-11 px-1 py-0.5 rounded bg-slate-900 border border-sky-500/40 text-sky-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none"
+                    className="w-11 px-1 py-0.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                   />
                   %
                 </label>
@@ -412,9 +410,9 @@ export const StoichBar: React.FC = () => {
                         setDragEntry(null);
                       }}
                       onDragEnd={() => setDragEntry(null)}
-                      className="flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono bg-slate-900/70 rounded px-1.5 py-0.5 border border-slate-800/80"
+                      className="cb-stoich-row flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5"
                     >
-                      <span className="cursor-grab text-slate-500 hover:text-slate-300" title="拖动调整产物顺序">
+                      <span className="cursor-grab text-[var(--cb-ink-muted)] hover:text-[var(--cb-ink)]" title="拖动调整产物顺序">
                         <GripVertical className="w-3 h-3" />
                       </span>
                       <input
@@ -429,20 +427,20 @@ export const StoichBar: React.FC = () => {
                             void updateEdgeStoichEntry(edge.id, 'products', p.node_id, { coeff: v });
                           }
                         }}
-                        className="w-10 px-1 py-0.5 rounded bg-slate-950 border border-emerald-500/40 text-emerald-300 text-center focus:outline-none"
+                        className="w-10 px-1 py-0.5 text-center"
                       />
-                      <span className="text-slate-500">×</span>
+                      <span className="text-[var(--cb-ink-muted)]">×</span>
                       <button
                         type="button"
                         onClick={() => selectNode(p.node_id)}
-                        className="text-left font-sans font-medium text-emerald-300 hover:text-emerald-200 truncate max-w-[110px]"
+                        className="text-left font-sans font-medium text-[var(--cb-ink)] hover:text-[var(--cb-accent)] truncate max-w-[110px]"
                         title={pNode?.title || p.node_id}
                       >
                         {pNode?.title || p.node_id}
                       </button>
-                      <span className="text-slate-200 font-semibold">{p.mass_g?.toFixed(2) ?? '—'}g</span>
-                      <span className="text-slate-400">{p.moles_mmol.toFixed(1)}mmol</span>
-                      {pNode && <span className="text-slate-500 hidden xl:inline">({formatDisplayFormulaSubscript(pNode.graph)})</span>}
+                      <span className="text-[var(--cb-ink)] font-semibold">{p.mass_g?.toFixed(2) ?? '—'}g</span>
+                      <span className="text-[var(--cb-ink-muted)]">{p.moles_mmol.toFixed(1)}mmol</span>
+                      {pNode && <span className="text-[var(--cb-ink-muted)] hidden xl:inline">({formatDisplayFormulaSubscript(pNode.graph)})</span>}
                     </div>
                   );
                 })}

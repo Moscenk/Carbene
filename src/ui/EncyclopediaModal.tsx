@@ -185,10 +185,10 @@ export const EncyclopediaModal: React.FC = () => {
             <span className="font-semibold text-sm text-slate-100">化学物质百科</span>
             <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
               {sqliteStats?.exists && sqliteStats.tier1Count > 0
-                ? `核心精选 ${totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats.tier1Count.toLocaleString()} · 联网 PubChem`
+                ? `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats.tier1Count.toLocaleString()} · 联网 PubChem`
                 : sqliteStats?.exists && sqliteStats.totalCount > 0
-                  ? `核心精选 ${totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats.totalCount.toLocaleString()} · 联网 PubChem`
-                  : `核心精选 ${totalLocalCount.toLocaleString()} · 联网 PubChem`}
+                  ? `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats.totalCount.toLocaleString()} · 联网 PubChem`
+                  : `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · 联网 PubChem`}
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -237,7 +237,7 @@ export const EncyclopediaModal: React.FC = () => {
             <input
               {...searchInputProps}
               placeholder="按中英文名、缩写、CAS 号、分子式或用途搜索（如 DMSO、67-68-5、mCPBA）"
-              className="w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              className="cb-search-input w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">

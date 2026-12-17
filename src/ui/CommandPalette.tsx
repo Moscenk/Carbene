@@ -437,7 +437,7 @@ export const CommandPalette: React.FC = () => {
             type="text"
             {...searchInputProps}
             placeholder="输入命令直达任何功能（如：导出 chemfig、xTB、咖啡因、Diels-Alder、氢键）..."
-            className="flex-1 bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            className="cb-search-input flex-1 bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
           />
           <button
             type="button"

@@ -4204,7 +4204,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <input
                   {...kbSearchInputProps}
                   placeholder={`检索全部 ${allKbEntries.length} 条本地机理（如 SN2, Suzuki, Click, 加氢裂解, 光催化, 吲哚）`}
-                  className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
+                  className="cb-search-input w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
                 />
                 <div className="flex flex-wrap gap-1">
                   {(['all', '取代 (Substitution)', '消除 (Elimination)', '烯烃加成 (Alkene Addition)', '羰基/酰基 (Carbonyl & Acyl)', '芳环取代 (SEAr)', '氧化还原 (Redox)', '周环反应 (Pericyclic)', '偶联/重排 (Coupling & Rearrangement)'] as const).map((cat) => (

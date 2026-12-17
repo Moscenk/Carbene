@@ -1254,7 +1254,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   value={tplQuery}
                   onChange={(e) => setTplQuery(e.target.value)}
                   placeholder="搜索杂环/保护基/配体/药物（如 Boc, 吲哚, BINAP）"
-                  className="w-full pl-7 pr-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="cb-search-input w-full pl-7 pr-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
                 />
               </div>
               <div className="flex flex-wrap gap-1 shrink-0">

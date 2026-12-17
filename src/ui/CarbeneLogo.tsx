@@ -6,12 +6,13 @@ interface CarbeneLogoProps {
 }
 
 /**
- * Carbene 构成主义几何品牌标识：纸面同色底（透明）+ 墨色卡宾符号 (:CH2, 133.7°) + 主题强调色双电子点
- * 不使用红色/黑色方块底：避免与主按钮争夺注意力；在六套主题（含暗夜）与纯黑白下自动跟随纸面/墨色/强调色。
+ * Carbene 构成主义几何品牌标识：纯白底 + 纯黑卡宾骨架 (:CH2, 133.7°) + 纯红双电子点。
+ * 颜色为固定纯色（不随六套主题取色）；深色模式下仅黑白互换（底 #000000 / 线 #FFFFFF），
+ * 红色 #FF0000 保持不变。纯平、0px 直角、无杂色。
  */
 export const CarbeneLogo: React.FC<CarbeneLogoProps> = ({ size = 28, className = '' }) => {
   // 半角 θ = 133.7° / 2 = 66.85°, sin(66.85°) = 0.919478, cos(66.85°) = 0.393142
-  // 顶点 (50, 52)，臂长 34 -> 左 (18.74, 65.37)，右 (81.26, 65.37)
+  // 顶点 (50, 52.5)，臂长 34 -> 左 (16.5, 67)，右 (83.5, 67)
   return (
     <svg
       width={size}
@@ -22,14 +23,18 @@ export const CarbeneLogo: React.FC<CarbeneLogoProps> = ({ size = 28, className =
       className={className}
       aria-label="Carbene Logo (133.7°)"
     >
-      {/* 双电子点：全站唯一保留的红色/强调色品牌笔触（纯黑白主题自动跟随变为纯黑） */}
-      <circle cx="37.5" cy="32" r="7.2" fill="var(--cb-bauhaus-red, #c8231b)" />
-      <circle cx="62.5" cy="32" r="7.2" fill="var(--cb-bauhaus-red, #c8231b)" />
+      {/* 纯白底板（深色模式 CSS 翻转为纯黑） */}
+      <rect className="cb-logo-tile" x="0" y="0" width="100" height="100" fill="#FFFFFF" />
 
-      {/* 精确 133.7° 卡宾碳骨架：随主题墨色（暗夜翻转为浅色） */}
+      {/* 纯红双电子点（深色模式不换色） */}
+      <circle className="cb-logo-dot" cx="37.5" cy="32" r="7.2" fill="#FF0000" />
+      <circle className="cb-logo-dot" cx="62.5" cy="32" r="7.2" fill="#FF0000" />
+
+      {/* 精确 133.7° 卡宾碳骨架：纯黑（深色模式翻转为纯白） */}
       <path
+        className="cb-logo-line"
         d="M 16.5 67 L 50 52.5 L 83.5 67"
-        stroke="var(--cb-ink, #111111)"
+        stroke="#000000"
         strokeWidth="9"
         strokeLinecap="square"
         strokeLinejoin="miter"

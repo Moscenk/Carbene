@@ -1371,7 +1371,7 @@ export const CopilotDrawer: React.FC = () => {
             value={lookupInput}
             onChange={(e) => setLookupInput(e.target.value)}
             placeholder="输入分子名、SMILES 或序列"
-            className="flex-1 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            className="cb-search-input flex-1 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
           />
           <button
             type="submit"
@@ -1703,7 +1703,7 @@ export const CopilotDrawer: React.FC = () => {
                   value={modelFilter}
                   onChange={(e) => setModelFilter(e.target.value)}
                   placeholder="筛选模型名…"
-                  className="w-full px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-100"
+                  className="cb-search-input w-full px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-100"
                 />
               )}
               <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">

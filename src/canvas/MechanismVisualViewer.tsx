@@ -1121,7 +1121,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                 <input
                   {...searchInputProps}
                   placeholder={`搜索 ${MECHANISM_VISUAL_ATLAS.length} 套精绘 + ${kbEntries.length} 条反应机理…`}
-                  className="w-full pl-8 pr-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-sky-500"
+                  className="cb-search-input w-full pl-8 pr-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-sky-500"
                 />
               </div>
               <div className="flex flex-wrap gap-1">

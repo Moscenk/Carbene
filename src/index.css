@@ -44,7 +44,7 @@
   --cb-3d-bg: #f8f8f6;
   --cb-mol-bg: #ffffff;
   /* 构成主义（Constructivism）大色块视觉骨架变量（全主题统一派生） */
-  --cb-bauhaus-red: #c8231b;
+  --cb-bauhaus-red: #c22820;
   --cb-block-muted: color-mix(in srgb, var(--cb-ink) 11%, var(--cb-surface));
   --cb-block-muted-hover: color-mix(in srgb, var(--cb-ink) 19%, var(--cb-surface));
   /* 主题化 6 维语义色角色（热力学 / 动力学能垒 / 弯箭头机理 / 宏观实验 / 量子轨道 / 风险拦截） */
@@ -58,7 +58,7 @@
 }
 
 :root[data-theme-mode='dark'] {
-  --cb-bauhaus-red: #e5484d;
+  --cb-bauhaus-red: #cf444a;
   color-scheme: dark;
   --cb-block-muted: rgba(30, 41, 59, 0.85);
   --cb-block-muted-hover: rgba(51, 65, 85, 0.95);
@@ -425,20 +425,20 @@ pre {
  * 主行动 = 主题 accent；次行动 = 纸面 + 1px 墨线；幽灵 = 透明 + 悬停浅底色块
  * 红色仅保留给品牌（Logo 电子点）与危险语义，不再与主按钮争夺注意力。 */
 .cb-btn-primary {
-  background-color: var(--cb-accent) !important;
-  color: var(--cb-accent-fg) !important;
+  background-color: var(--cb-bauhaus-red) !important;
+  color: #ffffff !important;
   border: none !important;
   box-shadow: none !important;
   font-weight: 600;
   transition: background-color 110ms ease, color 110ms ease;
 }
 .cb-btn-primary:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--cb-accent) 86%, var(--cb-ink)) !important;
-  color: var(--cb-accent-fg) !important;
+  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 86%, var(--cb-ink)) !important;
+  color: #ffffff !important;
 }
 .cb-btn-primary:disabled {
-  background-color: color-mix(in srgb, var(--cb-accent) 38%, var(--cb-surface)) !important;
-  color: color-mix(in srgb, var(--cb-accent-fg) 72%, transparent) !important;
+  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 38%, var(--cb-surface)) !important;
+  color: color-mix(in srgb, #ffffff 72%, transparent) !important;
 }
 .cb-btn-primary .text-sky-100,
 .cb-btn-primary .text-sky-200,
@@ -679,13 +679,13 @@ pre {
 .cb-block-accent,
 :root[data-theme-mode='light'] .cb-block-accent,
 :root[data-theme-mode='dark'] .cb-block-accent {
-  background-color: var(--cb-accent) !important;
-  color: var(--cb-accent-fg) !important;
+  background-color: var(--cb-bauhaus-red) !important;
+  color: #ffffff !important;
   border: none !important;
 }
 :root[data-theme-mode='light'] .cb-block-accent *,
 :root[data-theme-mode='dark'] .cb-block-accent * {
-  color: var(--cb-accent-fg) !important;
+  color: #ffffff !important;
 }
 :root[data-theme-mode='light'] .cb-btn-secondary:hover:not(:disabled) *,
 :root[data-theme-mode='dark'] .cb-btn-secondary:hover:not(:disabled) * {
@@ -724,8 +724,8 @@ pre {
 }
 
 .cb-edition-platform {
-  background: var(--cb-accent);
-  color: var(--cb-accent-fg);
+  background: var(--cb-bauhaus-red);
+  color: #ffffff;
   letter-spacing: 0.03em;
 }
 
@@ -865,6 +865,58 @@ pre {
   background-color: var(--cb-mol-bg) !important;
 }
 
+/* 品牌 Logo：固定纯白底 + 纯黑折线 + 纯红双电子（深色模式仅黑白互换，红色不动） */
+.cb-logo-tile {
+  fill: #ffffff;
+}
+.cb-logo-line {
+  stroke: #000000;
+}
+.cb-logo-dot {
+  fill: #ff0000;
+}
+:root[data-theme-mode='dark'] .cb-logo-tile {
+  fill: #000000;
+}
+:root[data-theme-mode='dark'] .cb-logo-line {
+  stroke: #ffffff;
+}
+
+/* 搜索栏：不画下划线；聚焦以 2px accent 内框标示 */
+#root input.cb-search-input,
+#root input.cb-search-input:focus,
+body input.cb-search-input,
+body input.cb-search-input:focus {
+  border-bottom: 0 !important;
+}
+#root input.cb-search-input:focus,
+body input.cb-search-input:focus {
+  box-shadow: inset 0 0 0 2px var(--cb-accent) !important;
+}
+
+/* 化学计量与收率计算条：统一 1px 墨线 / 纸面色块 / accent 强调（与全站设计体系一致） */
+.cb-stoich-bar {
+  background-color: var(--cb-surface) !important;
+  border-top: 1px solid color-mix(in srgb, var(--cb-ink) 18%, transparent) !important;
+}
+.cb-stoich-step {
+  background-color: var(--cb-surface-alt) !important;
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 14%, transparent) !important;
+}
+.cb-stoich-step-drag {
+  border-color: var(--cb-accent) !important;
+  opacity: 0.75;
+}
+.cb-stoich-row {
+  background-color: var(--cb-surface) !important;
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 12%, transparent) !important;
+}
+.cb-stoich-chip {
+  background-color: transparent !important;
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 16%, transparent) !important;
+  color: var(--cb-ink-muted) !important;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -954,8 +1006,8 @@ input[type='radio'] {
   background-color: var(--cb-surface-alt) !important;
 }
 .cb-theme-card-active {
-  border: 2px solid var(--cb-accent) !important;
-  background-color: color-mix(in srgb, var(--cb-accent) 6%, var(--cb-surface)) !important;
+  border: 2px solid var(--cb-bauhaus-red) !important;
+  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 6%, var(--cb-surface)) !important;
 }
 
 /* ============================================================================

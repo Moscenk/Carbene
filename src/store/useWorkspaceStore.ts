@@ -875,7 +875,6 @@ export interface WorkspaceState {
   showThemeModal: boolean;
   showEncyclopediaModal: boolean;
   showOcsrModal: boolean;
-  showFormulaAnnotations: boolean;
   /** 当前处于 2D 贴附/并环模式的模板（null 表示未激活） */
   activeTemplate: { id: string; nameZh: string; smiles: string } | null;
   showPredictModal: boolean;
@@ -1102,7 +1101,6 @@ export interface WorkspaceState {
   setShowThemeModal: (open: boolean) => void;
   setShowEncyclopediaModal: (open: boolean) => void;
   setShowOcsrModal: (open: boolean) => void;
-  toggleFormulaAnnotations: () => void;
   setActiveTemplate: (tpl: { id: string; nameZh: string; smiles: string } | null) => void;
   setShowPredictModal: (open: boolean) => void;
   setPredictModalSeed: (seed: { reactantSmiles: string; reagentText: string } | null) => void;
@@ -1341,7 +1339,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showThemeModal: false,
   showEncyclopediaModal: false,
   showOcsrModal: false,
-  showFormulaAnnotations: false,
   activeTemplate: null,
   showPredictModal: false,
   predictModalSeed: null,
@@ -4059,8 +4056,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setShowThemeModal: (open) => set({ showThemeModal: open }),
   setShowEncyclopediaModal: (open) => set({ showEncyclopediaModal: open }),
   setShowOcsrModal: (open) => set({ showOcsrModal: open }),
-  toggleFormulaAnnotations: () =>
-    set((s) => ({ showFormulaAnnotations: !s.showFormulaAnnotations })),
   setActiveTemplate: (tpl) =>
     set((s) => {
       if (!tpl) return { activeTemplate: null };

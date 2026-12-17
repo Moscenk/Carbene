@@ -27,7 +27,6 @@ import {
   Search,
   Sparkles,
   Table2,
-  Tag,
   TrendingUp,
   Undo2,
   Wrench,
@@ -48,6 +47,20 @@ const HEATMAP_LABEL: Record<HeatmapMode, string> = {
   gasteiger: '电荷热图',
   'fukui-nuc': '福井 f⁻',
   'fukui-elec': '福井 f⁺',
+};
+
+const HYDROGEN_DISPLAY_CYCLE = ['smart', 'all', 'hetero', 'none'] as const;
+const HYDROGEN_DISPLAY_LABEL: Record<(typeof HYDROGEN_DISPLAY_CYCLE)[number], string> = {
+  smart: '智能',
+  all: '全展开',
+  hetero: '杂原子',
+  none: '全合并',
+};
+const HYDROGEN_DISPLAY_TIP: Record<(typeof HYDROGEN_DISPLAY_CYCLE)[number], string> = {
+  smart: '智能：统一合并 OH/NH₂/SH/CH（含 HSO₄⁻、H₂SO₄ 等），仅展开单核小分子与 B/Si/P/金属氢键',
+  all: '全展开：显式绘制全部 C–H 与杂原子 X–H 键',
+  hetero: '杂原子：仅展开非碳原子上的 X–H 键，合并 C–H',
+  none: '全合并：紧凑骨骼式，折叠所有常规单键氢',
 };
 
 export const TopToolbar: React.FC = () => {
@@ -108,8 +121,6 @@ export const TopToolbar: React.FC = () => {
   const setShowIsomerModal = useWorkspaceStore((s) => s.setShowIsomerModal);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
-  const toggleFormulaAnnotations = useWorkspaceStore((s) => s.toggleFormulaAnnotations);
-  const showFormulaAnnotations = useWorkspaceStore((s) => s.showFormulaAnnotations);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
 
   const undo = useWorkspaceStore((s) => s.undo);
@@ -388,7 +399,7 @@ export const TopToolbar: React.FC = () => {
                 value={quickQuery}
                 onChange={(e) => setQuickQuery(e.target.value)}
                 placeholder="搜索分子名、CAS、SMILES 或序列…"
-                className="flex-1 min-w-0 !bg-transparent !border-0 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                className="cb-search-input flex-1 min-w-0 !bg-transparent !border-0 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
             </div>
             <button
@@ -453,12 +464,6 @@ export const TopToolbar: React.FC = () => {
         >
           <Sparkles className="w-3.5 h-3.5 shrink-0" />
           <span className="cb-topbar-label">AI/查库</span>
-          {isAiModelActive && (
-            <span
-              className="cb-geo-dot w-1.5 h-1.5 bg-emerald-400 shrink-0"
-              aria-label="模型已启用"
-            />
-          )}
         </button>
 
         <button
@@ -518,35 +523,27 @@ export const TopToolbar: React.FC = () => {
                 </span>
               </button>
 
-              <div className="px-2.5 py-1.5 space-y-1.5 bg-slate-950">
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                  2D 氢显示
-                </div>
-                <div className="grid grid-cols-4 gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-                  {(
-                    [
-                      { id: 'smart', label: '智能', tip: '智能：统一合并 OH/NH₂/SH/CH（含 HSO₄⁻、H₂SO₄ 等），仅展开单核小分子与 B/Si/P/金属氢键' },
-                      { id: 'all', label: '全展开', tip: '全展开：显式绘制全部 C–H 与杂原子 X–H 键' },
-                      { id: 'hetero', label: '杂原子', tip: '杂原子：仅展开非碳原子上的 X–H 键，合并 C–H' },
-                      { id: 'none', label: '全合并', tip: '全合并：紧凑骨骼式，折叠所有常规单键氢' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      title={opt.tip}
-                      onClick={() => setHydrogenDisplayMode(opt.id)}
-                      className={`px-1 py-1 text-center transition-colors ${
-                        hydrogenDisplayMode === opt.id
-                          ? 'cb-block-active font-semibold'
-                          : 'cb-btn-secondary'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = HYDROGEN_DISPLAY_CYCLE.indexOf(hydrogenDisplayMode);
+                  setHydrogenDisplayMode(HYDROGEN_DISPLAY_CYCLE[(idx + 1) % HYDROGEN_DISPLAY_CYCLE.length]);
+                }}
+                title={HYDROGEN_DISPLAY_TIP[hydrogenDisplayMode]}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Atom className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate font-normal">2D 氢显示</span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
+                    hydrogenDisplayMode === 'smart' ? 'cb-btn-secondary' : 'cb-block-active'
+                  }`}
+                >
+                  {HYDROGEN_DISPLAY_LABEL[hydrogenDisplayMode]}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -563,24 +560,6 @@ export const TopToolbar: React.FC = () => {
                   }`}
                 >
                   {HEATMAP_LABEL[heatmapMode].replace('热图: ', '')}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleFormulaAnnotations}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <Tag className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate font-normal">一键标注分子式/MW</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
-                    showFormulaAnnotations ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {showFormulaAnnotations ? '开' : '关'}
                 </span>
               </button>
 

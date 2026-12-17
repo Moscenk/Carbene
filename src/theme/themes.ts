@@ -75,7 +75,7 @@ export const THEME_PRESETS: ThemePalette[] = [
     name: '暗夜',
     description: '',
     styleTone: 'vivid',
-    posterAccent: '#E5484D',
+    posterAccent: '#CF444A',
     isDark: true,
     canvasBg: '#0A0E17',
     surface: '#111827',

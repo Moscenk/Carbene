@@ -217,6 +217,7 @@ function loadPack(name) {
 
 const SUB_CATEGORIES = new Set([
   '常用溶剂',
+  '气体与单质',
   '有机酸碱与缩合剂',
   '氧化剂与还原剂',
   '催化配体与金属试剂',
