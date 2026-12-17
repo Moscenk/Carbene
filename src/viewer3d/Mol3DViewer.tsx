@@ -876,9 +876,9 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         </div>
       )}
 
-      {/* 样式、前线轨道与键长标注条（构成主义大色块、无内描边） */}
-      <div className="px-2.5 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950/60 shrink-0">
-        <div className="inline-flex gap-0.5">
+      {/* 样式、表面与键长控制条 */}
+      <div className="px-2.5 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-900 shrink-0">
+        <div className="inline-flex bg-slate-950 p-0.5 gap-0.5">
           {(
             [
               { id: 'ball-stick', label: '球棍' },
@@ -890,8 +890,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               key={s.id}
               type="button"
               onClick={() => setRenderStyle(s.id)}
-              className={`px-2 py-1 font-semibold transition-colors ${
-                renderStyle === s.id ? 'cb-block-active' : 'cb-btn-secondary'
+              className={`px-2 py-0.5 font-medium transition-colors ${
+                renderStyle === s.id ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
               }`}
             >
               {s.label}
@@ -899,7 +899,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           ))}
         </div>
 
-        <div className="inline-flex gap-0.5">
+        <div className="inline-flex bg-slate-950 p-0.5 gap-0.5">
           {(
             [
               { id: 'none', label: '无面' },
@@ -911,8 +911,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               key={m.id}
               type="button"
               onClick={() => setSurfaceMode(m.id)}
-              className={`px-2 py-1 font-semibold transition-colors ${
-                surfaceMode === m.id ? 'cb-block-accent' : 'cb-btn-secondary'
+              className={`px-2 py-0.5 font-medium transition-colors ${
+                surfaceMode === m.id ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
               }`}
             >
               {m.label}
@@ -920,14 +920,14 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           ))}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={cycleOrbital}
-            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors ${
+            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors ${
               orbitalOverlay3D !== 'none'
-                ? 'cb-pill-ai'
-                : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-transparent'
+                ? 'cb-block-active font-semibold'
+                : 'cb-btn-ghost'
             }`}
             title="在 3D 分子上叠加 Hückel HOMO / LUMO 前线轨道相位瓣（蓝=+，红=−）"
           >
@@ -937,10 +937,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           <button
             type="button"
             onClick={toggleBondLengths}
-            className={`p-1 rounded border transition-colors ${
-              showBondLengths
-                ? 'bg-sky-500 text-slate-950 border-sky-400'
-                : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-transparent'
+            className={`p-1 transition-colors ${
+              showBondLengths ? 'cb-block-active' : 'cb-btn-ghost'
             }`}
             title={showBondLengths ? '隐藏 3D 键长 (Å)' : '显示 3D 真实键长 (Å)'}
           >
@@ -949,7 +947,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           <button
             type="button"
             onClick={toggleHydrogens}
-            className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+            className="cb-btn-ghost p-1"
             title={showHydrogens ? '隐藏氢原子' : '显示氢原子'}
           >
             {showHydrogens ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -961,7 +959,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               viewerRef.current?.zoom(0.86);
               viewerRef.current?.render();
             }}
-            className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
+            className="cb-btn-ghost p-1"
             title="重置视角"
           >
             <RotateCcw className="w-3.5 h-3.5" />

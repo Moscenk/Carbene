@@ -46,6 +46,7 @@
   /* 构成主义（Constructivism）大色块视觉骨架变量（全主题统一派生） */
   --cb-bauhaus-red: #c8231b;
   --cb-bauhaus-blue: #1446a0;
+  --cb-bauhaus-blue-text: #1446a0;
   --cb-bauhaus-yellow: #d99b00;
   --cb-block-muted: color-mix(in srgb, var(--cb-ink) 11%, var(--cb-surface));
   --cb-block-muted-hover: color-mix(in srgb, var(--cb-ink) 19%, var(--cb-surface));
@@ -61,6 +62,7 @@
 :root[data-theme-mode='dark'] {
   --cb-bauhaus-red: #e11d48;
   --cb-bauhaus-blue: #1d4ed8;
+  --cb-bauhaus-blue-text: #60a5fa;
   --cb-bauhaus-yellow: #facc15;
   --cb-block-muted: rgba(30, 41, 59, 0.85);
   --cb-block-muted-hover: rgba(51, 65, 85, 0.95);
@@ -75,6 +77,7 @@
 :root[data-theme-id='mono-high-contrast'] {
   --cb-bauhaus-red: #000000;
   --cb-bauhaus-blue: #000000;
+  --cb-bauhaus-blue-text: #000000;
   --cb-bauhaus-yellow: #404040;
   --cb-block-muted: #e5e5e5;
   --cb-block-muted-hover: #d4d4d4;
@@ -435,7 +438,7 @@ pre {
   transition: background-color 110ms ease, color 110ms ease;
 }
 .cb-btn-primary:hover:not(:disabled) {
-  background-color: var(--cb-bauhaus-blue) !important;
+  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 82%, #000000) !important;
   color: #ffffff !important;
 }
 :root[data-theme-mode='dark'] .cb-btn-primary {
@@ -445,7 +448,7 @@ pre {
   box-shadow: none !important;
 }
 :root[data-theme-mode='dark'] .cb-btn-primary:hover:not(:disabled) {
-  background-color: var(--cb-bauhaus-blue) !important;
+  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 84%, #ffffff) !important;
   color: #ffffff !important;
 }
 .cb-btn-primary .text-sky-100,
@@ -462,11 +465,61 @@ pre {
   transition: background-color 110ms ease, color 110ms ease;
 }
 .cb-btn-secondary:hover:not(:disabled) {
-  background-color: var(--cb-bauhaus-blue) !important;
-  color: #ffffff !important;
+  background-color: var(--cb-block-muted-hover) !important;
+  color: var(--cb-ink) !important;
 }
 .cb-btn-secondary:hover:not(:disabled) svg {
-  color: #ffffff !important;
+  color: var(--cb-ink) !important;
+}
+
+/* 瑞士/包豪斯无框排版按钮：纯净融于白底平面，悬停轻落暖石灰块，杜绝“灰砖墙” */
+.cb-btn-ghost {
+  background-color: transparent !important;
+  color: var(--cb-ink) !important;
+  border: none !important;
+  box-shadow: none !important;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.cb-btn-ghost:hover:not(:disabled) {
+  background-color: var(--cb-surface-alt) !important;
+  color: var(--cb-ink) !important;
+}
+.cb-btn-ghost-active {
+  background-color: var(--cb-surface-alt) !important;
+  color: var(--cb-bauhaus-blue-text) !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.cb-btn-ghost-active svg {
+  color: var(--cb-bauhaus-blue-text) !important;
+}
+.cb-divider-v {
+  width: 1px;
+  height: 16px;
+  background-color: var(--cb-border);
+  flex-shrink: 0;
+  margin: 0 4px;
+}
+
+/* 右侧检查器标签页：白底 + 2px 蓝色底线，清晰区分激活态与非激活态 */
+.cb-inspector-tab {
+  background-color: transparent !important;
+  color: var(--cb-ink-muted) !important;
+  border-bottom: 2px solid transparent !important;
+}
+.cb-inspector-tab:hover {
+  color: var(--cb-ink) !important;
+  background-color: var(--cb-surface-alt) !important;
+}
+.cb-inspector-tab-active {
+  background-color: var(--cb-surface) !important;
+  color: var(--cb-bauhaus-blue-text) !important;
+  border-bottom: 2px solid var(--cb-bauhaus-blue-text) !important;
+  font-weight: 600;
+}
+:root[data-style-tone='plain'] .cb-inspector-tab-active {
+  color: var(--cb-accent) !important;
+  border-bottom-color: var(--cb-accent) !important;
 }
 
 /* ============================================================================
@@ -615,20 +668,30 @@ pre {
   border-bottom: 1px solid rgba(148, 163, 184, 0.24) !important;
 }
 
-/* 构成主义红白蓝品牌大色块：红标 + 包豪斯钴蓝底 + 纯白字 */
+/* 品牌标识区：纯净底面 + 红色方块标 + 浓墨黑字，保持暖白清爽通透 */
 .cb-poster-brand,
 :root[data-theme-mode='light'] .cb-poster-brand,
 :root[data-theme-mode='dark'] .cb-poster-brand {
-  background-color: var(--cb-bauhaus-blue) !important;
-  color: #ffffff !important;
+  background-color: transparent !important;
+  color: var(--cb-ink) !important;
 }
 :root[data-theme-mode='light'] .cb-poster-brand .cb-poster-title,
 :root[data-theme-mode='dark'] .cb-poster-brand .cb-poster-title {
-  color: #ffffff !important;
+  color: var(--cb-ink) !important;
 }
 :root[data-theme-mode='light'] .cb-poster-brand .cb-poster-ver,
 :root[data-theme-mode='dark'] .cb-poster-brand .cb-poster-ver {
-  color: rgba(255, 255, 255, 0.80) !important;
+  color: var(--cb-ink-muted) !important;
+}
+
+/* 活动画布标签：干净底面 + 3px 蓝色顶线（克制点缀，不大片涂蓝） */
+.cb-tab-active {
+  background-color: var(--cb-surface) !important;
+  color: var(--cb-ink) !important;
+  border-top: 3px solid var(--cb-bauhaus-blue-text) !important;
+}
+:root[data-style-tone='plain'] .cb-tab-active {
+  border-top: 2px solid var(--cb-accent) !important;
 }
 
 /* 构成主义画布悬浮操作坞（大色块、统一 1px 外廓、零投影） */
@@ -643,9 +706,9 @@ pre {
   border: 1px solid rgba(148, 163, 184, 0.30) !important;
 }
 
-/* 鲜明构成派（data-style-tone="vivid"）：全站按钮彻底消灭低对比度描边/透明幽灵态，统一升级为高反差实色块 */
+/* 鲜明构成派（data-style-tone="vivid"）：克制清晰的状态色块，不滥涂、不误杀语义色 */
 :root[data-style-tone='vivid'] {
-  --cb-toggle-off-bg: var(--cb-block-muted);
+  --cb-toggle-off-bg: var(--cb-surface-alt);
   --cb-toggle-off-border: transparent;
   --cb-toggle-off-fg: var(--cb-ink);
   --cb-toggle-on-bg: var(--cb-bauhaus-blue);
@@ -658,76 +721,6 @@ pre {
 :root[data-style-tone='vivid'] .cb-bauhaus-card button.border:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent) {
   border-width: 0 !important;
   border-color: transparent !important;
-}
-:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="border-slate-"],
-:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-800"],
-:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-900"] {
-  background-color: var(--cb-block-muted) !important;
-  color: var(--cb-ink) !important;
-  border-width: 0 !important;
-}
-:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="border-slate-"]:hover:not(:disabled),
-:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-800"]:hover:not(:disabled),
-:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-900"]:hover:not(:disabled) {
-  background-color: var(--cb-bauhaus-blue) !important;
-  color: #ffffff !important;
-}
-:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="border-slate-"]:hover:not(:disabled) *,
-:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-800"]:hover:not(:disabled) *,
-:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-900"]:hover:not(:disabled) * {
-  color: #ffffff !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-sky-500/"]:not(.cb-keep-border),
-:root[data-style-tone='vivid'] #root button[class*="bg-sky-600"]:not(.cb-keep-border) {
-  background-color: var(--cb-accent) !important;
-  color: var(--cb-accent-fg) !important;
-  border-width: 0 !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-sky-500/"]:not(.cb-keep-border) *,
-:root[data-style-tone='vivid'] #root button[class*="bg-sky-600"]:not(.cb-keep-border) * {
-  color: var(--cb-accent-fg) !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-rose-500/"]:not(.cb-keep-border),
-:root[data-style-tone='vivid'] #root button[class*="bg-rose-600"]:not(.cb-keep-border) {
-  background-color: var(--cb-bauhaus-red) !important;
-  color: #ffffff !important;
-  border-width: 0 !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-rose-500/"]:not(.cb-keep-border) *,
-:root[data-style-tone='vivid'] #root button[class*="bg-rose-600"]:not(.cb-keep-border) * {
-  color: #ffffff !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-emerald-500/"]:not(.cb-keep-border),
-:root[data-style-tone='vivid'] #root button[class*="bg-emerald-600"]:not(.cb-keep-border) {
-  background-color: #15803d !important;
-  color: #ffffff !important;
-  border-width: 0 !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-emerald-500/"]:not(.cb-keep-border) *,
-:root[data-style-tone='vivid'] #root button[class*="bg-emerald-600"]:not(.cb-keep-border) * {
-  color: #ffffff !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-amber-500/"]:not(.cb-keep-border),
-:root[data-style-tone='vivid'] #root button[class*="bg-amber-600"]:not(.cb-keep-border) {
-  background-color: #b45309 !important;
-  color: #ffffff !important;
-  border-width: 0 !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-amber-500/"]:not(.cb-keep-border) *,
-:root[data-style-tone='vivid'] #root button[class*="bg-amber-600"]:not(.cb-keep-border) * {
-  color: #ffffff !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-violet-500/"]:not(.cb-keep-border),
-:root[data-style-tone='vivid'] #root button[class*="bg-violet-600"]:not(.cb-keep-border),
-:root[data-style-tone='vivid'] #root button[class*="bg-indigo-500/"]:not(.cb-keep-border) {
-  background-color: #6d28d9 !important;
-  color: #ffffff !important;
-  border-width: 0 !important;
-}
-:root[data-style-tone='vivid'] #root button[class*="bg-violet-500/"]:not(.cb-keep-border) *,
-:root[data-style-tone='vivid'] #root button[class*="bg-violet-600"]:not(.cb-keep-border) *,
-:root[data-style-tone='vivid'] #root button[class*="bg-indigo-500/"]:not(.cb-keep-border) * {
-  color: #ffffff !important;
 }
 
 /* 构成主义红白蓝激活色块：统一包豪斯钴蓝底 + 纯白字，消除黑白杂乱 */
@@ -757,7 +750,7 @@ pre {
 }
 :root[data-theme-mode='light'] .cb-btn-secondary:hover:not(:disabled) *,
 :root[data-theme-mode='dark'] .cb-btn-secondary:hover:not(:disabled) * {
-  color: #ffffff !important;
+  color: var(--cb-ink) !important;
 }
 
 /* ============================================================================
@@ -765,9 +758,13 @@ pre {
  * 置于构成主义色块之后，确保朴素模式完整回归纸墨舒缓与克制主色点缀
  * ============================================================================ */
 :root[data-style-tone='plain'] .cb-poster-brand {
-  background-color: var(--cb-surface-alt) !important;
+  background-color: transparent !important;
   color: var(--cb-ink) !important;
-  border: 1px solid var(--cb-border) !important;
+  border: none !important;
+}
+:root[data-style-tone='plain'] .cb-btn-ghost-active,
+:root[data-style-tone='plain'] .cb-btn-ghost-active svg {
+  color: var(--cb-accent) !important;
 }
 :root[data-style-tone='plain'] .cb-poster-brand .cb-poster-title {
   color: var(--cb-ink) !important;

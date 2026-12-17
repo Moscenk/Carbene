@@ -444,10 +444,10 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 setHighlightedAtomIds([]);
               }
             }}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-t-md text-[calc(0.625rem*var(--cb-text-scale))] font-medium border-b-2 transition-colors ${
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
               inspectorTab === t.id
-                ? 'border-sky-400 text-sky-300 bg-slate-900'
-                : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/40'
+                ? 'cb-inspector-tab-active'
+                : 'cb-inspector-tab'
             } ${dragTabId === t.id ? 'opacity-50' : ''}`}
           >
             {t.icon}

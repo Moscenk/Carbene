@@ -296,6 +296,8 @@ export const TopToolbar: React.FC = () => {
           </button>
         </div>
 
+        <span className="cb-divider-v" />
+
         {editingNodeId ? (
           <button
             type="button"
@@ -310,7 +312,7 @@ export const TopToolbar: React.FC = () => {
             <button
               type="button"
               onClick={() => addBlankNode()}
-              className="cb-btn-secondary inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
               title="新建空白分子节点"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -319,7 +321,7 @@ export const TopToolbar: React.FC = () => {
             <button
               type="button"
               onClick={() => void handleOpenFile()}
-              className="cb-btn-secondary inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
               title="打开 .mol / .sdf / .chemdoc / Smart-PNG / Smart-SVG"
             >
               <FolderOpen className="w-3.5 h-3.5" />
@@ -329,7 +331,7 @@ export const TopToolbar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void saveCurrentProject()}
-                className="cb-btn-secondary inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium"
+                className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
                 title="保存到本地 SQLite 项目库 (.chemdoc)"
               >
                 <Save className="w-3.5 h-3.5" />
@@ -339,7 +341,7 @@ export const TopToolbar: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowExportModal(true)}
-              className="cb-btn-secondary inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
               title="导出图片、期刊反应式、SI/SOP 与 LaTeX/CDXML"
             >
               <Download className="w-3.5 h-3.5" />
@@ -400,14 +402,14 @@ export const TopToolbar: React.FC = () => {
         )}
       </div>
 
-      {/* 右侧重排：历史色块组 · 核心工作区（检查器 / AI查库 / 逆合成） · 分组菜单（视图 / 工具箱） · 系统与 ⌘K */}
-      <div className="flex items-center gap-1 shrink-0" ref={menuContainerRef}>
-        <div className="inline-flex items-center gap-0.5">
+      {/* 右侧：历史 · 面板（仅打开态亮蓝） · 菜单 · 命令 */}
+      <div className="flex items-center gap-0.5 shrink-0" ref={menuContainerRef}>
+        <div className="inline-flex items-center">
           <button
             type="button"
             onClick={undo}
             disabled={!canUndo}
-            className="cb-btn-secondary h-8 w-8 inline-flex items-center justify-center disabled:opacity-35"
+            className="cb-btn-ghost h-8 w-8 inline-flex items-center justify-center disabled:opacity-35"
             title="撤销 (Ctrl+Z)"
           >
             <Undo2 className="w-3.5 h-3.5" />
@@ -416,18 +418,20 @@ export const TopToolbar: React.FC = () => {
             type="button"
             onClick={redo}
             disabled={!canRedo}
-            className="cb-btn-secondary h-8 w-8 inline-flex items-center justify-center disabled:opacity-35"
+            className="cb-btn-ghost h-8 w-8 inline-flex items-center justify-center disabled:opacity-35"
             title="重做 (Ctrl+Y)"
           >
             <Redo2 className="w-3.5 h-3.5" />
           </button>
         </div>
 
+        <span className="cb-divider-v" />
+
         <button
           type="button"
           onClick={toggle3DDrawer}
-          className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold transition-colors ${
-            show3DDrawer ? 'cb-block-active' : 'cb-btn-secondary'
+          className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            show3DDrawer ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
           }`}
           title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化）"
         >
@@ -438,8 +442,8 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={toggleCopilotDrawer}
-          className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold transition-colors ${
-            showCopilotDrawer ? 'cb-block-active' : 'cb-btn-secondary'
+          className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            showCopilotDrawer ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
           }`}
           title={
             isAiModelActive
@@ -460,29 +464,29 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowRetroModal(true)}
-          className="cb-btn-secondary inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold"
+          className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium"
           title="确定性逆合成战略断键规划器 (⇒)"
         >
           <GitBranch className="w-3.5 h-3.5 shrink-0" />
           <span>逆合成</span>
         </button>
 
-        {/* 视图分组菜单（画布叠层与标注 + 主题与配色） */}
+        <span className="cb-divider-v" />
+
+        {/* 视图分组菜单（仅展开时高亮，不常驻） */}
         <div className="relative">
           <button
             ref={viewBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('view')}
-            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold transition-colors ${
-              openMenu === 'view' || showLonePairs || heatmapMode !== 'none' || showFormulaAnnotations
-                ? 'cb-block-active'
-                : 'cb-btn-secondary'
+            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+              openMenu === 'view' ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="视图与外观（孤对电子 / 2D 氢显示 / 电子热图 / 一键标注 / 主题与配色）"
+            title="视图与外观"
           >
             <Eye className="w-3.5 h-3.5 shrink-0" />
             <span>视图</span>
-            <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
+            <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
           </button>
 
           {openMenu === 'view' &&
@@ -627,10 +631,10 @@ export const TopToolbar: React.FC = () => {
             ref={toolsBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('tools')}
-            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'tools' || showBatchDrawer
-                ? 'cb-block-active'
-                : 'cb-btn-secondary'
+                ? 'cb-block-active font-semibold'
+                : 'cb-btn-ghost'
             }`}
             title="化学工具箱（元素周期表 / 物质百科 / OCSR 识图 / 批量筛选 / 实验室模块）"
           >
@@ -833,8 +837,8 @@ export const TopToolbar: React.FC = () => {
           <button
             type="button"
             onClick={openEnginesModal}
-            className="cb-btn-secondary inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold"
-            title="本地计算引擎与组件管理（GFN2-xTB / ReactionT5v2 / OpenBabel / 便携模式）"
+            className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium"
+            title="本地计算引擎与组件管理"
           >
             <Cpu className="w-3.5 h-3.5 shrink-0" />
             <span>引擎</span>
@@ -844,7 +848,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="cb-btn-secondary inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono font-semibold"
+          className="cb-btn-secondary inline-flex items-center gap-1 h-7 px-2 ml-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono font-medium"
           title="打开全局命令面板 (Ctrl/Cmd + K)"
         >
           <Command className="w-3 h-3" />K

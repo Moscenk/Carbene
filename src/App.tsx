@@ -352,8 +352,8 @@ export const App: React.FC = () => {
                 }}
                 className={`group relative inline-flex items-center gap-1.5 h-8 px-3 text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors shrink-0 cursor-pointer ${
                   isActive
-                    ? 'cb-block-active border-t-[3px] border-t-[var(--cb-bauhaus-red)] font-bold'
-                    : 'cb-btn-secondary font-medium'
+                    ? 'cb-tab-active font-bold'
+                    : 'cb-btn-ghost font-medium'
                 }`}
               >
                 <span

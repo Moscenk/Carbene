@@ -3513,17 +3513,17 @@ export const InfiniteCanvas: React.FC = () => {
             data-layer="overlay"
             onPointerDown={(e) => e.stopPropagation()}
             onWheel={(e) => e.stopPropagation()}
-            className="pointer-events-auto w-full max-w-lg rounded-2xl bg-slate-900/95 border border-slate-800 shadow-2xl p-6 space-y-5 backdrop-blur-md"
+            className="cb-bauhaus-card pointer-events-auto w-full max-w-lg bg-[var(--cb-surface)] p-6 space-y-5"
           >
             <div className="space-y-1.5 text-center">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-sky-300">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-[var(--cb-surface-alt)] text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-[var(--cb-ink-muted)]">
                 <Sparkles className="w-3 h-3" />
                 空白化学工作画布
               </div>
-              <h2 className="text-base font-semibold text-slate-100">
+              <h2 className="text-base font-semibold text-[var(--cb-ink)]">
                 从空白画布开始你的结构绘制或合成设计
               </h2>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <p className="text-xs text-[var(--cb-ink-muted)] leading-relaxed">
                 可直接新建分子进入 2D 编辑器、在顶部查库栏输入分子名 / SMILES / 多肽序列，或拖入本地 <span className="font-mono">.chemdoc / .mol / .sdf / Smart-PNG</span> 文件。
               </p>
             </div>
@@ -3532,33 +3532,33 @@ export const InfiniteCanvas: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowQuickAddModal(true)}
-                className="flex items-center gap-3 p-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-left transition-colors"
+                className="cb-btn-secondary flex items-center gap-3 p-3 text-left transition-colors"
               >
-                <div className="w-9 h-9 rounded-lg bg-sky-500/20 border border-sky-500/30 flex items-center justify-center shrink-0">
-                  <Plus className="w-4 h-4 text-sky-300" />
+                <div className="cb-block-accent w-9 h-9 flex items-center justify-center shrink-0">
+                  <Plus className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-100">添加物质 / 沙盒拼装</div>
-                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5">无机 / 配合物 / 卡宾 / 有机 / 手绘</div>
+                  <div className="text-xs font-semibold text-[var(--cb-ink)]">添加物质 / 沙盒拼装</div>
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] mt-0.5">无机 / 配合物 / 卡宾 / 有机 / 手绘</div>
                 </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => void handleQuickOpenFile()}
-                className="flex items-center gap-3 p-3 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-800 text-left transition-colors"
+                className="cb-btn-secondary flex items-center gap-3 p-3 text-left transition-colors"
               >
-                <div className="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
-                  <FolderOpen className="w-4 h-4 text-amber-300" />
+                <div className="w-9 h-9 bg-[var(--cb-surface)] flex items-center justify-center shrink-0">
+                  <FolderOpen className="w-4 h-4 text-[var(--cb-ink)]" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-100">打开本地化学文件</div>
-                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5">.chemdoc / .mol / .sdf / Smart-PNG</div>
+                  <div className="text-xs font-semibold text-[var(--cb-ink)]">打开本地化学文件</div>
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] mt-0.5">.chemdoc / .mol / .sdf / Smart-PNG</div>
                 </div>
               </button>
             </div>
 
-            <div className="pt-1 border-t border-slate-800/80 space-y-2">
+            <div className="pt-2 border-t border-[var(--cb-border)] space-y-2">
               <button
                 type="button"
                 onClick={() => {
@@ -3568,22 +3568,22 @@ export const InfiniteCanvas: React.FC = () => {
                     fitBoundsToViewport(laid.bounds);
                   }, 30);
                 }}
-                className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-left transition-colors group"
+                className="cb-btn-secondary w-full flex items-center justify-between gap-3 p-3 text-left transition-colors group"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                    <GraduationCap className="w-4 h-4 text-emerald-300" />
+                  <div className="cb-block-active w-9 h-9 flex items-center justify-center shrink-0">
+                    <GraduationCap className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-emerald-200">
+                    <div className="text-xs font-semibold text-[var(--cb-ink)]">
                       加载 Carbene 旗舰教学关（单线态 vs 三线态卡宾）
                     </div>
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5 truncate">
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] mt-0.5 truncate">
                       :CCl₂ 协同 2e 环丙烷化 vs :CH₂ (133.7°) 1e 自由基 Skell 对照实验
                     </div>
                   </div>
                 </div>
-                <ArrowRight className="w-4 h-4 text-emerald-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                <ArrowRight className="w-4 h-4 text-[var(--cb-ink-muted)] shrink-0 group-hover:translate-x-0.5 transition-transform" />
               </button>
               <button
                 type="button"
@@ -3591,7 +3591,7 @@ export const InfiniteCanvas: React.FC = () => {
                   setAtlasModalId('carbene_triplet_skell');
                   setShowAtlasModal(true);
                 }}
-                className="w-full py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 font-medium"
+                className="cb-btn-ghost w-full py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] font-medium"
               >
                 浏览 25 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾 / 自由基 / 有机 / 无机）
               </button>
@@ -3624,27 +3624,28 @@ export const InfiniteCanvas: React.FC = () => {
         );
       })()}
 
-      {/* 构成主义双区画布操作坞 — 左下角：核心创作与反应操作大色块 */}
+      {/* 构成主义双区画布操作坞 — 左下角：红主行动 + 干净排版辅助动作 */}
       <div
         data-layer="overlay"
-        className="cb-canvas-dock absolute bottom-4 left-4 z-20 flex items-stretch gap-0.5 p-0.5 text-xs"
+        className="cb-canvas-dock absolute bottom-4 left-4 z-20 flex items-center gap-0.5 p-1 text-xs"
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={() => setShowQuickAddModal(true)}
-          className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 font-bold tracking-wide"
+          className="cb-btn-primary inline-flex items-center gap-1.5 h-7 px-3 font-semibold tracking-wide"
           title="添加无机、配合物、卡宾/自由基、有机或空白分子"
         >
           <Plus className="w-3.5 h-3.5" />
           添加物质
         </button>
+        <span className="cb-divider-v" />
         <button
           type="button"
           onClick={handleAutoLayoutAndFit}
           disabled={doc.nodes.length === 0}
-          className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 disabled:opacity-40 font-semibold"
+          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 disabled:opacity-40 font-medium"
           title="按多反应物与反应步骤自动排版画布并适配视角（快捷键 L）"
         >
           <LayoutGrid className="w-3.5 h-3.5" />
@@ -3654,7 +3655,7 @@ export const InfiniteCanvas: React.FC = () => {
           type="button"
           onClick={() => resetAllStoichiometryToDefault()}
           disabled={doc.nodes.length === 0}
-          className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 disabled:opacity-40 font-semibold"
+          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 disabled:opacity-40 font-medium"
           title="一键将画布中所有物质恢复为默认反应计量数（足量 / 自动配平）"
         >
           <RotateCcw className="w-3.5 h-3.5" />
@@ -3666,7 +3667,7 @@ export const InfiniteCanvas: React.FC = () => {
             setAtlasModalId(openEdgeVisualMech?.id ?? 'carbene_ccl2_generation');
             setShowAtlasModal(true);
           }}
-          className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold"
+          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 font-medium"
           title="打开 25 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾/自由基/有机/无机）"
         >
           <BookOpen className="w-3.5 h-3.5" />
@@ -3674,26 +3675,25 @@ export const InfiniteCanvas: React.FC = () => {
         </button>
       </div>
 
-      {/* 构成主义双区画布操作坞 — 右下角：模式切换与视口导航大色块 */}
+      {/* 构成主义双区画布操作坞 — 右下角：蓝激活模式 + 干净视口导航 */}
       <div
         data-layer="overlay"
-        className="cb-canvas-dock absolute bottom-4 right-4 z-20 flex items-stretch gap-0.5 p-0.5 text-xs max-w-[calc(100vw-2rem)] overflow-x-auto"
+        className="cb-canvas-dock absolute bottom-4 right-4 z-20 flex items-center gap-0.5 p-1 text-xs max-w-[calc(100vw-2rem)] overflow-x-auto"
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
       >
-        {/* 对称双模式主色块：选择（左键框选/右键拖动） <-> 拖动（左键拖动/右键框选） */}
         <div
-          className="inline-flex items-stretch gap-0.5"
+          className="inline-flex items-center bg-slate-950 p-0.5 gap-0.5"
           role="group"
           aria-label="画布操控模式"
         >
           <button
             type="button"
             onClick={() => setCanvasToolMode('select')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-bold transition-colors ${
+            className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
               canvasToolMode === 'select'
-                ? 'cb-block-active'
-                : 'cb-btn-secondary'
+                ? 'cb-block-active font-semibold'
+                : 'cb-btn-ghost'
             }`}
             title="选择模式（V）：左键框选 · 右键拖动画布"
           >
@@ -3703,10 +3703,10 @@ export const InfiniteCanvas: React.FC = () => {
           <button
             type="button"
             onClick={() => setCanvasToolMode('pan')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-bold transition-colors ${
+            className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
               canvasToolMode === 'pan'
-                ? 'cb-block-accent'
-                : 'cb-btn-secondary'
+                ? 'cb-block-active font-semibold'
+                : 'cb-btn-ghost'
             }`}
             title="拖动模式（H）：左键拖动画布 · 右键框选（按住 Space 亦可临时平移）"
           >
@@ -3715,11 +3715,13 @@ export const InfiniteCanvas: React.FC = () => {
           </button>
         </div>
 
+        <span className="cb-divider-v" />
+
         <button
           type="button"
           onClick={undo}
           disabled={!canUndo}
-          className="cb-btn-secondary px-2 py-1.5 disabled:opacity-35"
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
           title="撤销（Ctrl+Z）"
         >
           <Undo2 className="w-3.5 h-3.5" />
@@ -3728,7 +3730,7 @@ export const InfiniteCanvas: React.FC = () => {
           type="button"
           onClick={redo}
           disabled={!canRedo}
-          className="cb-btn-secondary px-2 py-1.5 disabled:opacity-35"
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
           title="重做（Ctrl+Y）"
         >
           <Redo2 className="w-3.5 h-3.5" />
@@ -3736,18 +3738,20 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowCanvasGrid((v) => !v)}
-          className={`px-2 py-1.5 transition-colors ${
-            showCanvasGrid ? 'cb-block-active' : 'cb-btn-secondary'
+          className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
+            showCanvasGrid ? 'cb-btn-ghost-active' : 'cb-btn-ghost'
           }`}
           title="显示/隐藏背景网格（快捷键 G）"
         >
           <Grid3X3 className="w-3.5 h-3.5" />
         </button>
 
+        <span className="cb-divider-v" />
+
         <button
           type="button"
           onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.12).toFixed(2))))}
-          className="cb-btn-secondary px-2 py-1.5"
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
           title="缩小（快捷键 -）"
         >
           <ZoomOut className="w-3.5 h-3.5" />
@@ -3755,7 +3759,7 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setZoom(1.0)}
-          className="cb-btn-secondary font-mono font-bold text-[calc(0.6875rem*var(--cb-text-scale))] w-12 text-center py-1.5"
+          className="cb-btn-ghost font-mono font-medium text-[calc(0.6875rem*var(--cb-text-scale))] w-11 h-7 text-center"
           title="点击重置为 100%（快捷键 0）"
         >
           {Math.round(zoom * 100)}%
@@ -3763,7 +3767,7 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.12).toFixed(2))))}
-          className="cb-btn-secondary px-2 py-1.5"
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
           title="放大（快捷键 +）"
         >
           <ZoomIn className="w-3.5 h-3.5" />
@@ -3786,7 +3790,7 @@ export const InfiniteCanvas: React.FC = () => {
             }
           }}
           disabled={selectedNodeIds.length === 0 && !activeNodeId}
-          className="cb-btn-secondary px-2 py-1.5 disabled:opacity-35"
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
           title="聚焦选中卡片到视口居中（快捷键 Shift+F）"
         >
           <Crosshair className="w-3.5 h-3.5" />
@@ -3805,15 +3809,16 @@ export const InfiniteCanvas: React.FC = () => {
               setZoom(0.95);
             }
           }}
-          className="cb-btn-secondary px-2 py-1.5"
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
           title="适应全部卡片到视口居中（快捷键 F）"
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
+        <span className="cb-divider-v" />
         <button
           type="button"
           onClick={() => setShowShortcutsModal(true)}
-          className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1.5 font-semibold"
+          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 font-medium"
           title="快捷键与鼠标操作说明书（快捷键 ?）"
         >
           <HelpCircle className="w-3.5 h-3.5" />
