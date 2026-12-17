@@ -751,14 +751,28 @@ export function buildEnhancedProtonTransferProducts(
       const maxId = acid.atoms.reduce((m, a) => Math.max(m, a.id), 0);
       const maxX = acid.atoms.reduce((m, a) => Math.max(m, a.pos_2d?.[0] ?? 0), 0);
       toMove.forEach((cat, i) => {
-        acid.atoms.push({ ...cat, id: maxId + 1 + i, pos_2d: [maxX + 65 + i * 35, 15] });
+        // 强制清零金属阳离子的隐式氢，杜绝从原盐图带入残余 implicit_h 造成 KH₂SO₄ 等多氢违例
+        acid.atoms.push({
+          ...cat,
+          implicit_h: 0,
+          id: maxId + 1 + i,
+          pos_2d: [maxX + 65 + i * 35, 15],
+        });
       });
       movedSalt = true;
     }
   }
 
+  // 防御性清理：所有带正电主族碱金属离子隐式氢必须为 0
+  for (const a of acid.atoms) {
+    if (ALKALI_Z.has(a.atomic_num) && (a.formal_charge ?? 0) > 0) a.implicit_h = 0;
+  }
+  for (const a of base.atoms) {
+    if (ALKALI_Z.has(a.atomic_num) && (a.formal_charge ?? 0) > 0) a.implicit_h = 0;
+  }
+
   const acidFinal = finalizeAndValidateGraph(acid, 'pt-acid');
-  const baseFinal = finalizeAndValidateGraph(base, 'pt-base');
+  let baseFinal = finalizeAndValidateGraph(base, 'pt-base');
   if (!acidFinal || !baseFinal) return null;
 
   const qBefore =
@@ -769,7 +783,73 @@ export function buildEnhancedProtonTransferProducts(
     baseFinal.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
   if (qBefore !== qAfter) return null;
 
-  const baseSum = computeSummary(baseFinal);
+  // 严格原子守恒核查（含显式 H 与隐式 H），彻底杜绝 KH₂SO₄ 等凭空多出/少掉氢原子
+  const countElems = (graphs: ChemGraph[]): Map<number, number> => {
+    const m = new Map<number, number>();
+    for (const g of graphs) {
+      for (const a of g.atoms) {
+        m.set(a.atomic_num, (m.get(a.atomic_num) ?? 0) + 1);
+        if ((a.implicit_h ?? 0) > 0) {
+          m.set(1, (m.get(1) ?? 0) + (a.implicit_h ?? 0));
+        }
+      }
+    }
+    return m;
+  };
+  const beforeElems = countElems([acidGraph, baseGraph]);
+  const afterElems = countElems([acidFinal, baseFinal]);
+  if (beforeElems.size !== afterElems.size) return null;
+  for (const [z, cnt] of beforeElems.entries()) {
+    if (afterElems.get(z) !== cnt) return null;
+  }
+
+  let baseSum = computeSummary(baseFinal);
+
+  // 硫氰酸根质子化主导互变异构体为异硫氰酸 HNCS（H–N=C=S），气相与低温凝聚相比 HSCN 稳定约 50–60 kJ/mol
+  let isIsothiocyanicAcid = false;
+  if (baseSum.formula === 'CHNS' && baseFinal.atoms.every((a) => (a.formal_charge ?? 0) === 0)) {
+    const hncsRaw = makeRawGraph(
+      'pt-hncs',
+      [
+        makeAtom(1, 7, 0, 1, 0, 0),
+        makeAtom(2, 6, 0, 0, 52, 0),
+        makeAtom(3, 16, 0, 0, 104, 0),
+      ],
+      [
+        { from: 1, to: 2, order: 2 },
+        { from: 2, to: 3, order: 2 },
+      ]
+    );
+    const hncsChecked = finalizeAndValidateGraph(hncsRaw, 'pt-hncs');
+    if (hncsChecked) {
+      baseFinal = hncsChecked;
+      baseSum = computeSummary(baseFinal);
+      isIsothiocyanicAcid = true;
+    }
+  }
+
+  const formatConjugateSaltTitle = (): string => {
+    const cleanAcid = acidTitle.replace(/^(?:浓|稀|无水|发烟|冰)+/, '').trim() || acidTitle;
+    const f = computeSummary(acidFinal).formula;
+    const metalName = acidFinal.atoms.some((a) => a.atomic_num === 19)
+      ? '钾'
+      : acidFinal.atoms.some((a) => a.atomic_num === 11)
+        ? '钠'
+        : acidFinal.atoms.some((a) => a.atomic_num === 3)
+          ? '锂'
+          : '';
+    if (f === 'HKO4S') return '硫酸氢钾';
+    if (f === 'HNaO4S') return '硫酸氢钠';
+    if (f === 'HLiO4S') return '硫酸氢锂';
+    if (f === 'HO4S' && acidFinal.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0) === -1) return '硫酸氢根';
+    if (f === 'K2O4S') return '硫酸钾';
+    if (f === 'Na2O4S') return '硫酸钠';
+    if (movedSalt && metalName) {
+      return cleanAcid.endsWith('酸') ? `${cleanAcid}${metalName}` : `${cleanAcid}${metalName}盐`;
+    }
+    return movedSalt ? `${cleanAcid}盐` : `${cleanAcid}共轭碱`;
+  };
+  const conjugateAcidSaltTitle = formatConjugateSaltTitle();
 
   // 碳酸（CH2O3）在常温下自发分解为 H2O + CO2↑；亚硫酸（H2O3S）自发分解为 H2O + SO2↑
   if (baseSum.formula === 'CH2O3' && baseFinal.atoms.every((a) => (a.formal_charge ?? 0) === 0)) {
@@ -809,17 +889,25 @@ export function buildEnhancedProtonTransferProducts(
   return [
     {
       graph: acidFinal,
-      title: movedSalt ? `${acidTitle}盐` : `${acidTitle}共轭碱`,
+      title: conjugateAcidSaltTitle,
       coeff: 1,
       isByproduct: false,
       notes: movedSalt ? '质子转移后酸阴离子与金属阳离子成盐' : '质子转移后酸的共轭碱',
     },
     {
       graph: baseFinal,
-      title: baseIsWater ? '水' : `${baseTitle}质子化产物`,
+      title: baseIsWater
+        ? '水'
+        : isIsothiocyanicAcid
+          ? '异硫氰酸'
+          : `${baseTitle}质子化产物`,
       coeff: 1,
       isByproduct: baseIsWater,
-      notes: baseIsWater ? '酸碱中和生成的水' : '质子转移后碱的共轭酸',
+      notes: baseIsWater
+        ? '酸碱中和生成的水'
+        : isIsothiocyanicAcid
+          ? '质子转移后碱的共轭酸（主导互变异构体 HNCS，H–N=C=S，比硫醇式 HSCN 更稳定）'
+          : '质子转移后碱的共轭酸',
     },
   ];
 }

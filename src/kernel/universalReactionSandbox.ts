@@ -644,7 +644,7 @@ export interface Stage2CandidateEval {
   smiles: string;
   score: number;
   deltaGKjMol: number | null;
-  deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM';
+  deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq';
   deltaGDaggerKjMol?: number | null;
   barrierSource?: 'GFN2-xTB --path' | null;
   reactionLabel?: string;
@@ -673,7 +673,7 @@ export interface Stage2VerificationReport {
   deltaGKjMol?: number | null;
   deltaGDaggerKjMol?: number | null;
   kineticVerdict?: string | null;
-  deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM';
+  deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq';
   missingThermoData?: boolean;
   spectatorFormulas?: string[];
   curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
@@ -1391,6 +1391,22 @@ function deduceMultiReactantMixture(
     competingNodeIds.add(selectedNodes[c.j].id);
   }
 
+  // 强亲氧/可酸解路易斯酸（AlCl3 / TiCl4 / SnCl4）同锅遇浓硫酸或 DMSO 剧烈酸解/络合失活：
+  // 必须归入竞争活性组分并写入危险级 competingPathways，禁止标为「未参与反应的旁观组分」
+  const lewisFormulaSet = new Set(selectedNodes.map((n) => computeSummary(n.graph).formula));
+  const hasH2SO4InMix = lewisFormulaSet.has('H2O4S') || lewisFormulaSet.has('H2SO4');
+  const hasDmsoInMix = lewisFormulaSet.has('C2H6OS');
+  const reactiveLewisNodes = (hasH2SO4InMix || hasDmsoInMix)
+    ? selectedNodes.filter((n) => {
+        const f = computeSummary(n.graph).formula;
+        return f === 'AlCl3' || f === 'AlBr3' || f === 'Cl4Ti' || f === 'TiCl4' || f === 'Cl4Sn' || f === 'SnCl4';
+      })
+    : [];
+  for (const ln of reactiveLewisNodes) {
+    competingNodeIds.add(ln.id);
+    catalystIds.delete(ln.id);
+  }
+
   // 显式区分未参与主反应的催化剂、次级竞争活性组分与真正惰性旁观物
   const unreacted = selectedNodes.filter((n) => !usedIds.has(n.id));
   if (unreacted.length > 0) {
@@ -1406,7 +1422,7 @@ function deduceMultiReactantMixture(
       notes.push(`催化组分（反应前后不消耗）：${catRemaining.map((n) => n.title).join('、')}`);
     }
     if (competingRemaining.length > 0) {
-      notes.push(`次级竞争活性组分（存在副反应风险）：${competingRemaining.map((n) => n.title).join('、')}`);
+      notes.push(`强竞争/高风险活性组分（不可视为旁观物）：${competingRemaining.map((n) => n.title).join('、')}`);
     }
     if (inertRemaining.length > 0) {
       notes.push(`未参与反应的旁观组分（${inertRemaining.length} 种）：${inertRemaining.map((n) => n.title).join('、')}`);
@@ -1436,24 +1452,39 @@ function deduceMultiReactantMixture(
     };
   }
 
-  // 强亲氧/可酸解路易斯酸（AlCl3 / TiCl4 / SnCl4）同锅遇浓硫酸或 DMSO 剧烈酸解/络合失活预警
-  {
-    const fSet = new Set(selectedNodes.map((n) => computeSummary(n.graph).formula));
-    const hasAlCl3Like = fSet.has('AlCl3') || fSet.has('AlBr3') || fSet.has('Cl4Ti') || fSet.has('TiCl4');
-    const hasH2SO4 = fSet.has('H2O4S') || fSet.has('H2SO4');
-    const hasDmso = fSet.has('C2H6OS');
-    if (hasAlCl3Like && (hasH2SO4 || hasDmso)) {
-      const parts: string[] = [];
-      if (hasH2SO4) parts.push('与浓硫酸发生化学计量酸解并剧烈释放有毒腐蚀性 HCl↑');
-      if (hasDmso) parts.push('与强氧给体 DMSO 剧烈放热生成 AlCl₃·nDMSO 络合物并失活');
-      const warn = `⚠ 路易斯酸剧烈消耗/产气预警：无水金属卤化物（如 AlCl₃）${parts.join('，同时')}，切勿视为惰性催化剂直接干混！`;
-      best = {
-        ...best,
-        safetyWarning: best.safetyWarning
-          ? (best.safetyWarning.includes('AlCl₃') ? best.safetyWarning : `${best.safetyWarning}；${warn}`)
-          : warn,
-      };
+  // 强亲氧/可酸解路易斯酸（AlCl3 / TiCl4 / SnCl4）同锅遇浓硫酸或 DMSO 剧烈酸解/络合失活预警与竞争路径
+  if (reactiveLewisNodes.length > 0) {
+    const lewisNames = reactiveLewisNodes.map((n) => n.title).join('、');
+    const parts: string[] = [];
+    const lewisPathways: CompetingPathwayNote[] = [];
+    if (hasH2SO4InMix) {
+      parts.push('与浓硫酸发生化学计量酸解并剧烈释放有毒腐蚀性 HCl↑');
+      lewisPathways.push({
+        label: `路易斯酸酸解副反应（${lewisNames} + H₂SO₄）`,
+        severity: 'danger',
+        estimatedShare: '化学计量竞争路径（剧烈产气）',
+        mechanism: '无水 AlCl₃ 等强亲氧卤化物与质子酸发生氯-硫酸氢根交换并不可逆消耗，严禁作为催化剂干混',
+        sideProducts: 'AlCl₂(HSO₄) / 混合硫酸氢铝盐 + HCl↑（有毒腐蚀性气体）',
+      });
     }
+    if (hasDmsoInMix) {
+      parts.push('与强氧给体 DMSO 剧烈放热生成 AlCl₃·nDMSO 络合物并失活');
+      lewisPathways.push({
+        label: `路易斯酸强配位络合失活（${lewisNames} + nDMSO）`,
+        severity: 'danger',
+        estimatedShare: '强放热竞争络合（催化剂失活）',
+        mechanism: '硬酸中心与 DMSO 亚砜氧强烈配位并剧烈放热，同时可能诱发 Pummerer 型副分解',
+        sideProducts: 'AlCl₃·nDMSO 固体/粘稠络合物（剧烈放热）',
+      });
+    }
+    const warn = `⚠ 路易斯酸剧烈消耗/产气预警：${lewisNames}${parts.join('，同时')}，切勿视为惰性催化剂或旁观物直接干混！`;
+    best = {
+      ...best,
+      competingPathways: [...(best.competingPathways ?? []), ...lewisPathways],
+      safetyWarning: best.safetyWarning
+        ? (best.safetyWarning.includes('AlCl₃') ? best.safetyWarning : `${best.safetyWarning}；${warn}`)
+        : warn,
+    };
   }
 
   return best;

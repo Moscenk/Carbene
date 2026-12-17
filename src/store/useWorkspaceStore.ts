@@ -32,7 +32,7 @@ import {
   type SolventRecommendation,
 } from '../kernel/propertyReactivityEngine';
 import { runStage2ReactionVerification } from '../kernel/stage2Verification';
-import { identifyCatalyst } from '../kernel/catalystRegistry';
+import { partitionCatalystsContextual } from '../kernel/catalystRegistry';
 import { detectL0CascadeDecomposition, lcm } from '../kernel/cascadeDecomposition';
 import { splitMultiComponentSmilesIntoSpecies } from '../kernel/reactionConsensus';
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
@@ -263,7 +263,7 @@ export interface EdgeThermoEntry {
   deltaGDaggerKjMol?: number | null;
   barrierSource?: 'GFN2-xTB-TS' | 'BEP-Est' | 'Kinetic-Rule';
   halfLifeLabel?: string;
-  source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox' | 'Inorganic-GEM';
+  source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox' | 'Inorganic-GEM' | 'pKa-Eq';
   tempK: number;
   pressureAtm?: number;
   solvent?: SandboxSolvent;
@@ -2248,6 +2248,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     // 催化反应自动剥离：
     // 1) 若某选中的催化剂节点在产物中原样重现，或被选中参与推演但未进入消耗反应物列表，
     //    则移除右侧重复催化剂卡片，将其单独挂入 edge.catalysts（自动居中显示在反应箭头正上方）。
+    const ctxCatIdSet = new Set(
+      partitionCatalystsContextual(selectedNodes)
+        .filter((r) => r.role === 'catalyst')
+        .map((r) => selectedNodes[r.index]?.id)
+        .filter((id): id is string => Boolean(id))
+    );
     const droppedDuplicateProductIds = new Set<string>();
     const createdNodeById = new Map(createdNodes.map((n) => [n.id, n]));
     for (const ce of createdEdges) {
@@ -2256,7 +2262,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const existingCatIds = new Set(catalystEntries.map((c) => c.node_id));
 
       for (const sn of selectedNodes) {
-        if (!identifyCatalyst({ graph: sn.graph, title: sn.title })) continue;
+        if (!ctxCatIdSet.has(sn.id)) continue;
         const rFormula = computeSummary(sn.graph).formula;
         const dupProdEntry = ce.products.find((p) => {
           const pn = createdNodeById.get(p.node_id);
@@ -2782,13 +2788,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             : dg <= 15
               ? '近平衡'
               : '热力学不利';
-      // 自由能垒 ΔG‡ 三级保底：优先 xTB-TS 实算 → BEP 线性自由能关系估算
+      // 自由能垒 ΔG‡ 三级保底：优先 xTB-TS 实算 / 酸碱规则 → BEP 线性自由能关系估算（严格遵守 ΔG‡_fwd >= max(0, ΔrG)）
       let resolvedBarrier = report.deltaGDaggerKjMol ?? null;
       let resolvedBarrierSource: EdgeThermoEntry['barrierSource'] =
-        resolvedBarrier !== null ? 'GFN2-xTB-TS' : undefined;
+        resolvedBarrier !== null
+          ? report.deltaGSource === 'pKa-Eq'
+            ? 'Kinetic-Rule'
+            : 'GFN2-xTB-TS'
+          : undefined;
       if (resolvedBarrier === null && dg !== null) {
-        resolvedBarrier = Math.round(Math.max(18, Math.min(185, 62 + 0.38 * dg)) * 10) / 10;
+        const bpeRaw = Math.max(18, Math.min(185, 62 + 0.38 * dg));
+        const physicalFloor = dg > 0 ? dg + 10 : 0;
+        resolvedBarrier = Math.round(Math.max(bpeRaw, physicalFloor) * 10) / 10;
         resolvedBarrierSource = 'BEP-Est';
+      } else if (resolvedBarrier !== null && dg !== null && dg > 0 && resolvedBarrier < dg) {
+        resolvedBarrier = Math.round((dg + 5) * 10) / 10;
       }
       const computeEyringHalfLife = (dgDag: number | null, tK: number): string | undefined => {
         if (dgDag === null || !Number.isFinite(dgDag)) return undefined;
@@ -4887,6 +4901,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
       // 催化反应剥离：若产物中出现与输入催化剂完全一致的分子，或 opts.catalystNodeIds 显式指定了催化剂，
       // 则不写入右侧重复催化剂卡片，而是将原催化剂节点单独挂入 edge.catalysts（居中显示在箭头正上方）。
+      const ctxCatIdSet2 = new Set(
+        partitionCatalystsContextual(reactantNodes)
+          .filter((r) => r.role === 'catalyst')
+          .map((r) => reactantNodes[r.index]?.id)
+          .filter((id): id is string => Boolean(id))
+      );
       const catalystIdSet = new Set<string>(opts?.catalystNodeIds ?? []);
       const filteredPrimaryNodes: CanvasNode[] = [];
       for (const pn of primaryNodes) {
@@ -4894,7 +4914,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         const matchedCat = reactantNodes.find(
           (rn) =>
             computeSummary(rn.graph).formula === pFormula &&
-            (catalystIdSet.has(rn.id) || Boolean(identifyCatalyst({ graph: rn.graph, title: rn.title })))
+            (catalystIdSet.has(rn.id) || ctxCatIdSet2.has(rn.id))
         );
         if (matchedCat && primaryNodes.length > 1) {
           catalystIdSet.add(matchedCat.id);

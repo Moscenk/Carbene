@@ -398,7 +398,9 @@ export function estimateKineticBarrierBep(
     halogen_pseudohalide_substitution: [58.0, 0.17, 36.0],
   };
   const [e0, alpha, floor] = params[reactionClass] ?? [85.0, 0.40, 20.0];
-  const deltaGDagger = Math.max(floor, e0 + alpha * deltaGKjMol);
+  // 过渡态理论物理下界：任意基元反应必满足 ΔG‡_fwd ≥ max(0, Δ_rG)，吸能反应额外保留合理逆向能垒，杜绝 TS‡ 低于产物 P
+  const physFloor = deltaGKjMol > 0 ? deltaGKjMol + Math.max(2.0, floor * 0.5) : floor;
+  const deltaGDagger = Math.max(physFloor, e0 + alpha * deltaGKjMol);
   return buildKineticFromBarrier(reactionClass, deltaGKjMol, deltaGDagger, t);
 }
 
@@ -410,9 +412,11 @@ export function buildKineticFromBarrier(
   tempK = 298.15
 ): KineticAssessmentLocal {
   const t = Math.max(0, Math.min(9999, tempK));
+  const safeBarrier =
+    deltaGKjMol > 0 ? Math.max(deltaGDagger, deltaGKjMol + 1.0) : Math.max(0, deltaGDagger);
   const tSafe = Math.max(1e-3, t);
   const kbTOverH = 2.0836619e10 * tSafe;
-  const exponent = t <= 1e-3 ? -1e9 : -(deltaGDagger * 1000) / (8.3144626 * tSafe);
+  const exponent = t <= 1e-3 ? -1e9 : -(safeBarrier * 1000) / (8.3144626 * tSafe);
   const k = exponent < -700 ? 0 : kbTOverH * Math.exp(exponent);
   const halfLifeS = k > 1e-30 ? 0.693147 / k : Infinity;
 
@@ -424,18 +428,18 @@ export function buildKineticFromBarrier(
   else if (halfLifeS < 86400.0 * 30) halfLifeLabel = `${(halfLifeS / 3600).toFixed(1)} h（小时/天级）`;
 
   const kineticVerdict: KineticAssessmentLocal['kineticVerdict'] =
-    deltaGDagger <= 45
+    safeBarrier <= 45
       ? 'instantaneous'
-      : deltaGDagger <= 92
+      : safeBarrier <= 92
         ? 'room_temp_feasible'
-        : deltaGDagger <= 135
+        : safeBarrier <= 135
           ? 'needs_heating_or_catalyst'
           : 'kinetically_blocked';
 
   return {
     reactionClass,
     deltaGKjMol: Math.round(deltaGKjMol * 10) / 10,
-    deltaGDaggerKjMol: Math.round(deltaGDagger * 10) / 10,
+    deltaGDaggerKjMol: Math.round(safeBarrier * 10) / 10,
     tempK: t,
     halfLifeLabel,
     kineticVerdict,
@@ -3260,13 +3264,15 @@ export function evaluateMixtureReactivityLocal(
           const isThiocyanateAcid = base.anions.includes('SCN-') && acid.pkaAcid <= 0.6;
           const isConcH2so4 = acid.formula === 'H2O4S';
           const extraNote = isDmsoH2so4
-            ? '；DMSO 亚砜氧被浓硫酸快速质子化生成 [Me₂S=OH]⁺ HSO₄⁻ 盐（强烈放热）；若受热（>330 K）易进一步触发 Pummerer 重排与氧化分解（析出 SO₂ / Me₂S）'
+            ? '；DMSO 亚砜氧被浓硫酸快速质子化生成 [Me₂S⁺–OH] HSO₄⁻ 凝聚相离子对盐（强烈放热）；若受热（>330 K）易进一步触发 Pummerer 重排与氧化分解（析出 SO₂ / Me₂S）'
             : isAzideAcid
               ? `；⚠ 剧毒易爆气体高危警示（NFPA 健康 4 / 反应性 4）：质子转移平衡释放剧毒且对热/震动高度敏感的挥发性叠氮酸（HN₃↑，沸点 37 °C，pKₐ ≈ 4.65）${dpka < 1.0 ? '；二者 pKₐ 接近，呈可逆平衡，但酸过量或 HN₃ 挥发逸出会持续推动平衡右移' : ''}`
               : isCyanideAcid
                 ? `；⚠ 剧毒气体高危警示（NFPA 健康 4 / GHS 急性毒性 1 类）：瞬间放出剧毒易挥发氰化氢（HCN↑，沸点 25.6 °C）${isConcH2so4 ? '，在浓硫酸强脱水作用下还会进一步水解/分解放出剧毒一氧化碳（CO↑）与硫酸氢铵（NH₄HSO₄）' : ''}`
                 : isThiocyanateAcid
-                  ? '；生成易挥发且低温下易聚合的硫氰酸（HSCN，pKₐ ≈ 0.9）与对应羧酸钾/钠盐，无溶剂/减压或微热下平衡显著右移'
+                  ? isConcH2so4
+                    ? '；质子化主导互变异构体为异硫氰酸（HNCS，H–N=C=S，气相及低温下比硫醇式 HSCN 稳定约 50–60 kJ/mol）与硫酸氢钾/钠（KHSO₄/NaHSO₄）；⚠ 无溶剂浓硫酸高危警示：固-液混合伴随剧烈放热且受传质/散热控制，绝非安静中和——含微量水时易酸水解逸出剧毒羰基硫（COS↑），高浓度 HNCS 常温极易自发聚合析出剧毒 HCN↑ 与 CS₂，浓硫酸还可氧化 SCN⁻/HNCS 放出刺激性 SO₂↑ 并析出硫磺'
+                    : '；质子化主导互变异构体为易挥发且低温下易聚合的异硫氰酸（HNCS，H–N=C=S）与对应酸的碱金属盐，气体逸出与减压显著推动平衡右移'
                   : '';
           // 用增强版质子转移图重写器（按评分降序选最高分负电荷/碱位点，防止误选羧酸根的 =O）
           const acidProtonSite = [...acid.acceptorSites]
@@ -3293,9 +3299,14 @@ export function evaluateMixtureReactivityLocal(
               ? `剧烈酸碱质子转移（${acid.title} + ${base.title} → 逸出剧毒 HCN↑，ΔpKa ≈ +${dpka.toFixed(1)}）`
               : `酸碱质子转移成盐（${acid.title} + ${base.title}，ΔpKa ≈ +${dpka.toFixed(1)}）`,
             reactionClass: 'acid_base',
-            severity: isCyanideAcid ? 'danger' : isDmsoH2so4 && tempK >= 330 ? 'warning' : 'info',
-            confidenceTier: 'high',
-            summary: `ΔpKa = +${dpka.toFixed(1)}，质子转移热力学自发（ΔG ≈ ${dg} kJ/mol）且近无能垒（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）${extraNote}。`,
+            severity:
+              isCyanideAcid || (isThiocyanateAcid && isConcH2so4)
+                ? 'danger'
+                : isDmsoH2so4 && tempK >= 330
+                  ? 'warning'
+                  : 'info',
+            confidenceTier: isThiocyanateAcid && isConcH2so4 ? 'competing' : 'high',
+            summary: `ΔpKa ≈ +${dpka.toFixed(1)}（水相参考尺度估算），本征质子转移热力学自发（ΔG ≈ ${dg} kJ/mol，本征 ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol；无溶剂/固-液体系表观速率受溶解与传质控制）${extraNote}。`,
             deltaGKjMol: dg,
             kinetics: kin,
             ...(ptProducts ? { products: ptProducts } : {}),

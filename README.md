@@ -37,7 +37,7 @@
 
 ![Carbene v0.7.0 统一反应执行管线、宏观实验引擎、论文出版排版与全平台分级架构](docs/assets/editions-architecture-v070.svg)
 
-![Carbene v0.7.0 瑞士包豪斯暖白工作台：纯白/纯黑/纯红 Logo、蓝色主行动与强调淡染激活态、0px 方角、多标签合成画布、统一更纱黑体排版、双区画布操作坞与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.7.1 瑞士包豪斯暖白工作台：实心深蓝白字高对比度激活态、纯白/纯黑/纯红 Logo、0px 方角、多标签合成画布、更纱黑体排版与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -50,6 +50,19 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v0.7.1 新特性亮点
+- **大学化学级交互式元素周期表（全 118 种元素 + 6 种周期律热图）**：
+  - 点击任意元素一键展开完整大学化学原子结构与周期律详情：包含完整/简写电子排布、K–Q 壳层分布、**洪特规则轨道盒与未成对电子/顺逆磁性判定**、最外层电子四量子数 $(n, l, m_l, m_s)$、20 种异常构型（如 `Cr / Cu / Au` 等）标注，以及 Pauling 电负性、第一电离能、电子亲和能、共价/范德华半径、熔沸点、密度、晶体结构、常见氧化态与无机化学要点；
+  - 支持 **6 种周期律热图着色视图**（`分类` / `s·p·d·f 分区` / `电负性` / `第一电离能` / `原子半径` / `熔点`），并可直接向画布或编辑器填入元素。
+
+![Carbene v0.7.1 大学化学级交互式元素周期表：6 种周期律热图着色模式与可展开三栏详情（以 Cr(24) 为例展示洪特规则轨道盒、半满异常构型、四量子数、电负性、第一电离能与物理常数）](docs/assets/screenshot-periodic-table.png)
+
+- **全站 6 套主题实心深蓝白字高对比度激活态**：
+  - 全站选中/激活按钮与菜单项统一升级为**实心深蓝白字**（默认暖白 `#1446A0 / #FFFFFF`、暗夜 `#1D4ED8 / #FFFFFF` 等，同步适配全部 6 套主题），全量通过 WCAG 对比度审计（6.39:1 – 15.41:1，零低对比度告警）。
+- **两大核心反应热力学与多组分竞争内核修复**：
+  - **酸碱质子转移（以 `H₂SO₄ + KSCN` 为代表）**：彻底禁止独立「重算 ΔG」将质子转移回退至共价均裂键能差（解决 `+116 kJ/mol` 与倒挂能垒 `106 kJ/mol` 跳变），统一采用 `pKa-Eq` 平衡基准并在全部 BEP 估算中强制守住过渡态物理下界 $\Delta G^\ddagger_{\text{fwd}} \ge \max(0, \Delta_r G)$；修复产物原子守恒（消除多氢 `KH₂SO₄` → `KHSO₄` 硫酸氢钾）、主导互变异构体（`HSCN` → `HNCS` 异硫氰酸，`HBD = 1`、实测熔点 `-110 °C`）与无溶剂浓硫酸高危毒气（`COS↑ / HCN↑ / CS₂ / SO₂↑`）竞争预警；
+  - **强路易斯酸上下文归类与离子对相态（以 `H₂SO₄ + DMSO + 无水 AlCl₃` 为代表）**：统一画布与二阶段写入至上下文催化剂判定（`AlCl₃` 遇强质子酸/DMSO 时自动归类为化学计量竞争活性组分，不再错置箭头上方催化位或标为“旁观组分”，同时保留 Friedel-Crafts 催化阴性对照），新增 `AlCl₃ + H₂SO₄ → HCl↑` 与 `AlCl₃·nDMSO` 危险级竞争路径并降级确定度，统一无溶剂净电荷离子对相态与 `[Me₂S⁺–OH]` 价键记号。
 
 ### v0.7.0 新特性亮点
 - **瑞士/包豪斯视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
@@ -201,6 +214,17 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v0.7.1
+
+- **University-Chemistry Interactive Periodic Table (All 118 Elements + 6 Trend Heatmaps)**:
+  - Click any element to expand a 3-column university-chemistry detail panel covering full/condensed electron configuration, K–Q shells, **Hund's-rule orbital boxes with unpaired electron count & paramagnetism/diamagnetism**, last-electron quantum numbers $(n, l, m_l, m_s)$, 20 Aufbau exception notes (`Cr`, `Cu`, `Au`, etc.), Pauling electronegativity, 1st ionization energy, electron affinity, covalent/vdW radii, melting/boiling points, density, crystal structure, oxidation states, and chemistry notes;
+  - Includes **6 periodic-trend color modes** (`Category`, `s/p/d/f Block`, `Electronegativity`, `1st IE`, `Atomic Radius`, `Melting Point`).
+- **High-Contrast Solid Dark-Blue Active States Across All 6 Themes**:
+  - Upgrades active buttons, tabs, and toolbar controls across all 6 palettes to high-contrast solid dark-blue with crisp white text (`#1446A0 / #FFFFFF`, dark `#1D4ED8 / #FFFFFF`, etc.), passing WCAG contrast audits (`6.39:1` – `15.41:1`, zero low-contrast elements).
+- **Two Major Reaction Thermodynamics & Multi-Component Kernel Fixes**:
+  - **Acid–Base Proton Transfer (`H₂SO₄ + KSCN`)**: Prevents standalone "Recompute ΔG" from falling back to covalent BDE subtraction (`+116 kJ/mol` / inverted `106 kJ/mol` barrier), keeping `pKa-Eq` equilibrium thermodynamics and enforcing the physical transition-state lower bound $\Delta G^\ddagger_{\text{fwd}} \ge \max(0, \Delta_r G)$ everywhere; fixes extra-H atom conservation (`KH₂SO₄` → `KHSO₄`), dominant tautomer (`HSCN` → `HNCS`, `HBD = 1`, curated `mp = -110 °C`), and neat `H₂SO₄` toxic-gas side-reaction warnings (`COS↑ / HCN↑ / CS₂ / SO₂↑`).
+  - **Contextual Lewis-Acid Classification & Ion-Pair Phases (`H₂SO₄ + DMSO + Anhydrous AlCl₃`)**: Switches canvas and Stage 2 writes to contextual catalyst partitioning (preventing `AlCl₃` from being placed in the catalyst slot or labeled as an inert spectator when mixed with protic acids/DMSO, while preserving Friedel-Crafts catalysis), surfaces danger-level `AlCl₃ + H₂SO₄ → HCl↑` and `AlCl₃·nDMSO` competing pathways with downgraded confidence, unifies neat isolated ion-pair phases, and corrects `[Me₂S⁺–OH]` valence notation.
 
 ### What's New in v0.7.0
 

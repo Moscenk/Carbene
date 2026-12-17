@@ -5,6 +5,7 @@ import {
   autoCompleteSmallByproducts,
   checkRearrangementPlausibility,
   decomposeResidualByproducts,
+  evaluateMixtureReactivityLocal,
   profileSpeciesLocal,
   proposeCurvedArrowsLocal,
   tryAutoRepairMildHallucination,
@@ -537,13 +538,18 @@ function isMultiSaltMetalCoordinationSystem(
 ): boolean {
   if (opts.stage1ReactionClass === 'hydride_quench') return true;
   if (opts.funnelStage !== 'Stage 2A') return false;
+  // 单一碱金属盐的酸碱质子转移（如 H2SO4 + KSCN）不应误归类为“多金属盐与强配位试剂体系”
+  if (opts.stage1ReactionClass === 'acid_base') return false;
   const allGraphs = [...reactantGraphs, ...productBlueprints.map((bp) => bp.graph)];
+  const metalSpeciesCount = reactantGraphs.filter((g) =>
+    g.atoms.some((a) => [3, 11, 12, 13, 19, 20, 26, 29, 30].includes(a.atomic_num))
+  ).length;
   const hasMetalSalt = allGraphs.some((g) =>
     g.atoms.some((a) => [3, 11, 13, 19].includes(a.atomic_num))
   );
   const hasH2 = productBlueprints.some((bp) => computeSummary(bp.graph).formula === 'H2');
-  const hasMultiProductsWithSalt = productBlueprints.length >= 2 && hasMetalSalt;
-  return (hasMetalSalt && hasH2) || hasMultiProductsWithSalt;
+  const hasMultiProductsWithMultiMetal = productBlueprints.length >= 2 && metalSpeciesCount >= 2;
+  return (hasMetalSalt && hasH2) || hasMultiProductsWithMultiMetal;
 }
 
 /** Stage 3 硬过滤：校验 SMILES 括号闭合、环闭合数字成对以及拦截非法金属双键/裸金属碎片（Al=O / C([Al])=O 等） */
@@ -925,7 +931,7 @@ export async function runStage2ReactionVerification(
   const hasStrongHydrideInMix = rProfiles.some((p) => p.isStrongHydride);
   const isViolentInorgRedoxOod = hasTMOxidant && hasStrongHydrideInMix;
   if (isPureInorganicMixture) {
-    details.push('当前为纯无机 / 无机单碳盐体系（如氰化物/碳酸盐/无机酸碱），已跳过仅适用于有机合成的 ReactionT5v2，转由无机热力学平衡（NASA9 GEM / 水相 E°·Ksp）求解。');
+    details.push('当前为纯无机 / 无机单碳盐体系（如氰化物/碳酸盐/无机酸碱），已跳过仅适用于有机合成的 ReactionT5v2。');
   }
   if (
     isPureInorganicMixture &&
@@ -2199,10 +2205,33 @@ export async function runStage2ReactionVerification(
 
   // --- Stage 2B: GFN2-xTB 实算一阶段规则产物热力学 ΔG 筛选 ---
   let deltaGKjMol: number | null = null;
-  let deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' = 'L1-BDE-Est';
+  let deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' = 'L1-BDE-Est';
+  let acidBaseBarrierKj: number | null = null;
   let usedXtb = false;
   if (canUseXtb && reactantXtbSum !== null) {
     participatingTrackSet.add('xtb_thermo');
+  }
+
+  // 酸碱质子转移保护：即使在独立点击「重算 ΔG」未传入 stage1ReactionClass 时，也禁止回退到共价均裂 BDE 相减
+  // （例如 H2SO4 + KSCN 若用 O-H 463 - S-H 347 = +116 kJ/mol 会漏掉约 -117 kJ/mol 的电子亲和能抵消项）
+  let acidBaseRefDeltaG: number | null = null;
+  let isAcidBaseProtonTransfer = opts.stage1ReactionClass === 'acid_base';
+  if (reactantNodes.length === 2 && productBlueprints.length >= 1) {
+    const mixReport = evaluateMixtureReactivityLocal(reactantNodes, conditions.solvent, conditions.tempK);
+    const acidBasePw = mixReport.pathways.find(
+      (pw) => pw.reactionClass === 'acid_base' && typeof pw.deltaGKjMol === 'number'
+    );
+    if (acidBasePw && typeof acidBasePw.deltaGKjMol === 'number') {
+      isAcidBaseProtonTransfer = true;
+      acidBaseRefDeltaG = opts.stage1DeltaGKjMol ?? acidBasePw.deltaGKjMol;
+      if (typeof acidBasePw.kinetics?.deltaGDaggerKjMol === 'number') {
+        acidBaseBarrierKj = acidBasePw.kinetics.deltaGDaggerKjMol;
+      }
+    } else if (isAcidBaseProtonTransfer && typeof opts.stage1DeltaGKjMol === 'number') {
+      acidBaseRefDeltaG = opts.stage1DeltaGKjMol;
+    }
+  } else if (isAcidBaseProtonTransfer && typeof opts.stage1DeltaGKjMol === 'number') {
+    acidBaseRefDeltaG = opts.stage1DeltaGKjMol;
   }
 
   if (productBlueprints.length > 0) {
@@ -2329,14 +2358,21 @@ export async function runStage2ReactionVerification(
           inorganicGemResult.diagnostics.some((d) => d.includes('缺失')))
     );
     const preferCondensedStage1Thermo =
-      typeof opts.stage1DeltaGKjMol === 'number' &&
-      (isPureInorganicMixture ||
-        opts.stage1ReactionClass === 'acid_base' ||
-        opts.stage1ReactionClass === 'inorganic_redox_fast' ||
-        opts.stage1ReactionClass === 'ionic_precipitation');
+      (isAcidBaseProtonTransfer && typeof acidBaseRefDeltaG === 'number') ||
+      (typeof opts.stage1DeltaGKjMol === 'number' &&
+        (isPureInorganicMixture ||
+          opts.stage1ReactionClass === 'acid_base' ||
+          opts.stage1ReactionClass === 'inorganic_redox_fast' ||
+          opts.stage1ReactionClass === 'ionic_precipitation'));
 
     if (!usedXtb && !ppt.isPrecipitation && !skipMultiSaltXtb) {
-      if (preferCondensedStage1Thermo) {
+      if (isAcidBaseProtonTransfer && typeof acidBaseRefDeltaG === 'number') {
+        deltaGKjMol = acidBaseRefDeltaG;
+        deltaGSource = 'pKa-Eq';
+        details.push(
+          `酸碱质子转移热力学（pKa 平衡估算，${conditions.tempK} K）：ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol（质子异裂迁移受电子亲和能差与凝聚相稳定化主导，禁止回退至共价均裂 BDE 相减）。`
+        );
+      } else if (preferCondensedStage1Thermo) {
         deltaGKjMol = opts.stage1DeltaGKjMol!;
         deltaGSource = inorganicGemResult?.reacted && !inorgMissingThermoData ? 'Inorganic-GEM' : 'L1-BDE-Est';
         details.push(
@@ -2487,7 +2523,7 @@ export async function runStage2ReactionVerification(
               : `二阶段热力学校验：${thermoVerdictText}`;
 
   // 仅当真正完成 GFN2-xTB --path 过渡态搜索时才报告 ΔG‡，禁止对未知反应类型硬编码 SN2 BEP 伪造能垒
-  const effectiveBarrierKj = realPathBarrierKj ?? null;
+  const effectiveBarrierKj = realPathBarrierKj ?? acidBaseBarrierKj ?? null;
   const effectiveKineticVerdict =
     realPathBarrierKj !== null
       ? realPathBarrierKj <= 85
@@ -2495,21 +2531,34 @@ export async function runStage2ReactionVerification(
         : realPathBarrierKj <= 125
           ? `需加热驱动 (GFN2-xTB --path ΔG‡ = ${realPathBarrierKj} kJ/mol)`
           : `动力学受阻 (GFN2-xTB --path ΔG‡ = ${realPathBarrierKj} kJ/mol)`
-      : null;
+      : acidBaseBarrierKj !== null
+        ? `酸碱质子转移（pKa-Eq，ΔG‡ ≈ ${acidBaseBarrierKj} kJ/mol，实际速率受混合/传质控制）`
+        : null;
   const curvedArrowSuggestions = proposeCurvedArrowsLocal(reactantNodes, 3);
+  const reactantFormulaSet = new Set(reactantNodes.map((n) => computeSummary(n.graph).formula));
+  const hasHighRiskCompetingMix =
+    ((reactantFormulaSet.has('AlCl3') || reactantFormulaSet.has('AlBr3') || reactantFormulaSet.has('Cl4Ti') || reactantFormulaSet.has('TiCl4')) &&
+      (reactantFormulaSet.has('H2O4S') || reactantFormulaSet.has('H2SO4') || reactantFormulaSet.has('C2H6OS'))) ||
+    ((reactantFormulaSet.has('H2O4S') || reactantFormulaSet.has('H2SO4')) &&
+      (reactantFormulaSet.has('CKNS') || reactantFormulaSet.has('CNNaS')) &&
+      conditions.solvent === 'neat');
   const confidenceTier: Stage2VerificationReport['confidenceTier'] =
-    status === 'verified' && deltaGKjMol !== null && deltaGKjMol < -10 && (realPathBarrierKj === null || realPathBarrierKj <= 125)
-      ? 'high'
-      : aiCandidates.length > 1 || status === 'diverged'
-        ? 'competing'
-        : 'out_of_domain';
+    hasHighRiskCompetingMix
+      ? 'competing'
+      : status === 'verified' && deltaGKjMol !== null && deltaGKjMol < -10 && (realPathBarrierKj === null || realPathBarrierKj <= 125)
+        ? 'high'
+        : aiCandidates.length > 1 || status === 'diverged'
+          ? 'competing'
+          : 'out_of_domain';
 
   const hasActualXtbCandidate = aiCandidates.some((c) => c.deltaGSource === 'GFN2-xTB');
   if (!usedXtb && !usedFukuiBeXtb && !hasActualXtbCandidate) {
     participatingTrackSet.delete('xtb_thermo');
   }
   const participatingTrackLabels = [...participatingTrackSet].map((t) => TRACK_LABEL_ZH[t] ?? t);
-  if (deltaGKjMol !== null && deltaGSource === 'L1-BDE-Est' && !participatingTrackLabels.includes('L1-BDE-Est')) {
+  if (deltaGKjMol !== null && deltaGSource === 'pKa-Eq' && !participatingTrackLabels.includes('pKa-Eq')) {
+    participatingTrackLabels.push('pKa-Eq');
+  } else if (deltaGKjMol !== null && deltaGSource === 'L1-BDE-Est' && !participatingTrackLabels.includes('L1-BDE-Est')) {
     participatingTrackLabels.push('L1-BDE-Est');
   }
 

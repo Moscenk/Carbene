@@ -1,4 +1,6 @@
-import { validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
+import { runStage2ReactionVerification, validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
+import { partitionCatalystsContextual } from '../src/kernel/catalystRegistry';
+import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/kernel/periodicTableData';
 import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
 import { computeRuntimeEdition } from '../src/kernel/runtimeEdition';
 import {
@@ -6920,6 +6922,263 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #98：Web Lite 与 Desktop Lite/Standard/Extended 版本分级随补充包实时更新',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #99：H2SO4 + KSCN 原子守恒(HNCS+KHSO4)、禁止重算回退到共价 BDE (+116/106)、pKa-Eq 与高危副反应预警
+  try {
+    const h2so4Graph = buildPresetGraph(
+      't99-a',
+      [
+        { id: 1, z: 16, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 8, x: 0, y: -40, implicit_h: 0 },
+        { id: 3, z: 8, x: 0, y: 40, implicit_h: 0 },
+        { id: 4, z: 8, x: -40, y: 0, implicit_h: 1 },
+        { id: 5, z: 8, x: 40, y: 0, implicit_h: 1 },
+      ],
+      [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 1, to: 3, order: 2 },
+        { id: 3, from: 1, to: 4, order: 1 },
+        { id: 4, from: 1, to: 5, order: 1 },
+      ],
+      false
+    );
+    const kscnGraph = buildPresetGraph(
+      't99-b',
+      [
+        { id: 1, z: 19, x: -60, y: 0, formal_charge: 1, implicit_h: 0 },
+        { id: 2, z: 16, x: 0, y: 0, formal_charge: -1, implicit_h: 0 },
+        { id: 3, z: 6, x: 40, y: 0, formal_charge: 0, implicit_h: 0 },
+        { id: 4, z: 7, x: 80, y: 0, formal_charge: 0, implicit_h: 0 },
+      ],
+      [
+        { id: 1, from: 2, to: 3, order: 1 },
+        { id: 2, from: 3, to: 4, order: 3 },
+      ],
+      false
+    );
+    const h2so4 = { id: 't99-a', title: '浓硫酸', x: 0, y: 0, graph: h2so4Graph };
+    const kscn = { id: 't99-b', title: '硫氰酸钾', x: 100, y: 0, graph: kscnGraph };
+    const res1 = deduceUniverseSandboxReaction([h2so4, kscn], { solvent: 'neat', tempK: 298.15, pressureAtm: 1 });
+    const formulas = res1.newNodes.map((n) => computeSummary(n.graph).formula).sort();
+    const titles = res1.newNodes.map((n) => n.title);
+    if (formulas.join(',') !== 'CHNS,HKO4S') {
+      throw new Error(`Expected CHNS + HKO4S (no extra H KH2SO4), got ${formulas.join(',')}`);
+    }
+    const hncsNode = res1.newNodes.find((n) => computeSummary(n.graph).formula === 'CHNS')!;
+    const hncsSum = computeSummary(hncsNode.graph);
+    if (hncsSum.hbd < 1 || !hncsNode.title.includes('异硫氰酸')) {
+      throw new Error(`Expected HNCS tautomer (HBD>=1, 异硫氰酸), got title=${hncsNode.title}, hbd=${hncsSum.hbd}`);
+    }
+    if (titles.some((t) => t.includes('浓硫酸盐')) || res1.summary.includes('羧酸')) {
+      throw new Error(`Unexpected salt/carboxylate misnaming: titles=${titles.join(',')} summary=${res1.summary}`);
+    }
+    const hncsPhys = resolvePhysicalState(hncsNode.graph, 298.15, 'neat');
+    if (hncsPhys.mpC === null || Math.abs(hncsPhys.mpC - (-110)) > 5) {
+      throw new Error(`Expected curated HNCS mp ≈ -110 °C, got ${hncsPhys.mpC}`);
+    }
+    // 模拟点击「重算 ΔG」（不传 stage1ReactionClass 与 stage1DeltaGKjMol）
+    const rc = await runStage2ReactionVerification(
+      [h2so4, kscn],
+      res1.newNodes.map((n, i) => ({ tempKey: `p${i}`, title: n.title, notes: n.notes, graph: n.graph })),
+      { equiv: 1, solvent: 'neat', tempK: 298.15, pressureAtm: 1, enableStage2Verify: true },
+      { mode: 'verify', reactantCoeffs: [1, 1], productCoeffs: [1, 1], enableReactionT5: false, enableXtbThermo: false }
+    );
+    if (rc.deltaGSource !== 'pKa-Eq' || rc.deltaGKjMol === null || rc.deltaGKjMol > 0) {
+      throw new Error(`Recompute fell back from pKa-Eq: dg=${rc.deltaGKjMol}, src=${rc.deltaGSource}`);
+    }
+    if (rc.deltaGDaggerKjMol === null || rc.deltaGDaggerKjMol < Math.max(0, rc.deltaGKjMol) || rc.deltaGDaggerKjMol > 40) {
+      throw new Error(`Invalid acid-base barrier on recompute: ${rc.deltaGDaggerKjMol}`);
+    }
+    if (rc.confidenceTier === 'high') {
+      throw new Error(`Expected competing confidence tier for neat H2SO4+KSCN, got high`);
+    }
+    results.push({
+      name: '回归测试 #99：H2SO4+KSCN 原子守恒(HNCS+KHSO4)、独立重算防BDE回退与能垒下界',
+      ok: true,
+      detail: `products=${titles.join(' + ')} (${formulas.join(',')}) | recompute ΔG=${rc.deltaGKjMol} [${rc.deltaGSource}], ΔG‡=${rc.deltaGDaggerKjMol}, tier=${rc.confidenceTier}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #99：H2SO4+KSCN 原子守恒(HNCS+KHSO4)、独立重算防BDE回退与能垒下界',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #100：H2SO4+DMSO+AlCl3 禁止催化位/旁观自相矛盾、离子对相态统一、Friedel-Crafts 阴性对照
+  try {
+    const h2so4 = {
+      id: 't100-a',
+      title: '浓硫酸',
+      x: 0,
+      y: 0,
+      graph: buildPresetGraph(
+        't100-a',
+        [
+          { id: 1, z: 16, x: 0, y: 0, implicit_h: 0 },
+          { id: 2, z: 8, x: 0, y: -40, implicit_h: 0 },
+          { id: 3, z: 8, x: 0, y: 40, implicit_h: 0 },
+          { id: 4, z: 8, x: -40, y: 0, implicit_h: 1 },
+          { id: 5, z: 8, x: 40, y: 0, implicit_h: 1 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 1, to: 3, order: 2 },
+          { id: 3, from: 1, to: 4, order: 1 },
+          { id: 4, from: 1, to: 5, order: 1 },
+        ],
+        false
+      ),
+    };
+    const dmso = {
+      id: 't100-b',
+      title: '二甲基亚砜 (DMSO)',
+      x: 100,
+      y: 0,
+      graph: buildPresetGraph(
+        't100-b',
+        [
+          { id: 1, z: 16, x: 0, y: 0, implicit_h: 0 },
+          { id: 2, z: 8, x: 0, y: -40, implicit_h: 0 },
+          { id: 3, z: 6, x: -38, y: 24, implicit_h: 3 },
+          { id: 4, z: 6, x: 38, y: 24, implicit_h: 3 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 1, to: 3, order: 1 },
+          { id: 3, from: 1, to: 4, order: 1 },
+        ],
+        false
+      ),
+    };
+    const alcl3 = {
+      id: 't100-c',
+      title: '无水三氯化铝',
+      x: 200,
+      y: 0,
+      graph: buildPresetGraph(
+        't100-c',
+        [
+          { id: 1, z: 13, x: 0, y: 0, implicit_h: 0 },
+          { id: 2, z: 17, x: 0, y: -40, implicit_h: 0 },
+          { id: 3, z: 17, x: -35, y: 20, implicit_h: 0 },
+          { id: 4, z: 17, x: 35, y: 20, implicit_h: 0 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 1 },
+          { id: 2, from: 1, to: 3, order: 1 },
+          { id: 3, from: 1, to: 4, order: 1 },
+        ],
+        false
+      ),
+    };
+    const rolesMix = partitionCatalystsContextual([h2so4, dmso, alcl3]);
+    if (rolesMix[2]?.role === 'catalyst') {
+      throw new Error(`AlCl3 in H2SO4+DMSO must NOT be catalyst, got ${rolesMix[2]?.role}`);
+    }
+    const res2 = deduceUniverseSandboxReaction([h2so4, dmso, alcl3], { solvent: 'neat', tempK: 298.15, pressureAtm: 1 });
+    if (res2.summary.includes('未参与反应的旁观组分') && res2.summary.includes('三氯化铝')) {
+      throw new Error(`AlCl3 still mislabeled as inert spectator: ${res2.summary}`);
+    }
+    if (res2.summary.includes('[Me₂S=OH]⁺')) {
+      throw new Error(`Invalid valence notation [Me2S=OH]+ still present`);
+    }
+    const compLabels = (res2.competingPathways ?? []).map((c) => c.label).join(' | ');
+    if (!compLabels.includes('H₂SO₄') || !compLabels.includes('DMSO')) {
+      throw new Error(`Missing AlCl3+H2SO4 / AlCl3+nDMSO competing pathways: ${compLabels}`);
+    }
+    const ionPhases = res2.newNodes.map((n) => resolvePhysicalState(n.graph, 298.15, 'neat').state);
+    if (ionPhases.length === 2 && ionPhases[0] !== ionPhases[1]) {
+      throw new Error(`Inconsistent neat ion-pair phases: ${ionPhases.join(' vs ')}`);
+    }
+    // 阴性对照：Friedel-Crafts (AlCl3 + 苯 + 氯甲烷) 中 AlCl3 仍应为 catalyst
+    const bz = {
+      id: 't100-d',
+      title: '苯',
+      x: 0,
+      y: 0,
+      graph: buildPresetGraph(
+        't100-d',
+        [
+          { id: 1, z: 6, x: 40, y: 0, implicit_h: 1 },
+          { id: 2, z: 6, x: 20, y: 35, implicit_h: 1 },
+          { id: 3, z: 6, x: -20, y: 35, implicit_h: 1 },
+          { id: 4, z: 6, x: -40, y: 0, implicit_h: 1 },
+          { id: 5, z: 6, x: -20, y: -35, implicit_h: 1 },
+          { id: 6, z: 6, x: 20, y: -35, implicit_h: 1 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 2, to: 3, order: 1 },
+          { id: 3, from: 3, to: 4, order: 2 },
+          { id: 4, from: 4, to: 5, order: 1 },
+          { id: 5, from: 5, to: 6, order: 2 },
+          { id: 6, from: 6, to: 1, order: 1 },
+        ],
+        false
+      ),
+    };
+    const mecl = {
+      id: 't100-e',
+      title: '氯甲烷',
+      x: 100,
+      y: 0,
+      graph: buildPresetGraph(
+        't100-e',
+        [
+          { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+          { id: 2, z: 17, x: 40, y: 0, implicit_h: 0 },
+        ],
+        [{ id: 1, from: 1, to: 2, order: 1 }],
+        false
+      ),
+    };
+    const rolesFc = partitionCatalystsContextual([alcl3, bz, mecl]);
+    if (rolesFc[0]?.role !== 'catalyst') {
+      throw new Error(`Friedel-Crafts negative control failed: AlCl3 role=${rolesFc[0]?.role}`);
+    }
+    results.push({
+      name: '回归测试 #100：H2SO4+DMSO+AlCl3 非催化竞争归类、离子对相态统一与 Friedel-Crafts 阴性对照',
+      ok: true,
+      detail: `AlCl3(H2SO4/DMSO)=${rolesMix[2]?.role} | AlCl3(FC)=${rolesFc[0]?.role} | ionPhases=${ionPhases.join(',')} | pathways=${(res2.competingPathways ?? []).length}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #100：H2SO4+DMSO+AlCl3 非催化竞争归类、离子对相态统一与 Friedel-Crafts 阴性对照',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #101：大学化学元素周期表 118 种元素完整性与轨道排布/量子数/异常构型校验
+  try {
+    if (PERIODIC_ELEMENTS.length !== 118) {
+      throw new Error(`Expected 118 elements, got ${PERIODIC_ELEMENTS.length}`);
+    }
+    const cr = deriveAtomicStructure(PERIODIC_ELEMENTS[23]); // Z=24 Cr
+    const cu = deriveAtomicStructure(PERIODIC_ELEMENTS[28]); // Z=29 Cu
+    const he = deriveAtomicStructure(PERIODIC_ELEMENTS[1]);  // Z=2 He
+    if (cr.unpairedCount !== 6 || !cr.isException) {
+      throw new Error(`Cr(24) expected 6 unpaired & exception, got ${cr.unpairedCount}, exc=${cr.isException}`);
+    }
+    if (cu.unpairedCount !== 1 || !cu.isException) {
+      throw new Error(`Cu(29) expected 1 unpaired & exception, got ${cu.unpairedCount}, exc=${cu.isException}`);
+    }
+    if (he.unpairedCount !== 0 || !he.lastQuantumNumbers || he.lastQuantumNumbers.n !== 1 || he.lastQuantumNumbers.l !== 0) {
+      throw new Error(`He(2) quantum check failed: ${JSON.stringify(he.lastQuantumNumbers)}`);
+    }
+    results.push({
+      name: '回归测试 #101：大学化学元素周期表 118 元素与洪特规则/异常排布/量子数推导',
+      ok: true,
+      detail: `118 elements | Cr(24) unpaired=${cr.unpairedCount} | Cu(29) unpaired=${cu.unpairedCount} | He(2) q=(1,0,0,-1/2)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #101：大学化学元素周期表 118 元素与洪特规则/异常排布/量子数推导',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

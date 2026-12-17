@@ -30,7 +30,7 @@ export interface TrackCandidateInput {
   atomConserved: boolean;
   atomMismatchReason?: string;
   deltaGKjMol?: number | null;
-  deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM';
+  deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq';
   deltaGDaggerKjMol?: number | null;
   barrierSource?: 'GFN2-xTB --path' | null;
   byproducts?: Stage2ByproductItem[];

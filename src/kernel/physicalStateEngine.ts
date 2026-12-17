@@ -138,7 +138,7 @@ const INORGANIC_CARBON_DISPLAY: Record<string, string> = {
   CKN: 'KCN',
   CKNS: 'KSCN',
   CNNaS: 'NaSCN',
-  CHNS: 'HSCN',
+  CHNS: 'HNCS',
   COS: 'COS',
   C2N2: '(CN)2',
   C2Ca: 'CaC2',
@@ -445,6 +445,7 @@ const CURATED_MEASURED_PHYS: Record<string, CuratedMeasuredSpec[]> = {
   N2: [{ mpC: -210.0, bpC: -195.8, waterSoluble: false, label: 'N₂' }],
   CO2: [{ mpC: -78.5, bpC: -78.5, waterSoluble: false, label: 'CO₂' }],
   CO: [{ mpC: -205.0, bpC: -191.5, waterSoluble: false, label: 'CO' }],
+  CHNS: [{ mpC: -110.0, bpC: 25.0, waterSoluble: true, gasEscapeC: 20, label: 'HNCS' }],
   O2S: [{ mpC: -72.0, bpC: -10.0, waterSoluble: true, gasEscapeC: 60, label: 'SO₂' }],
   H3N: [{ mpC: -77.7, bpC: -33.3, waterSoluble: true, gasEscapeC: 60, label: 'NH₃' }],
   ClH: [{ mpC: -114.2, bpC: -85.1, waterSoluble: true, gasEscapeC: 60, label: 'HCl' }],
@@ -720,26 +721,21 @@ export function resolvePhysicalState(
     (hasFormalIon && graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num) || [4, 12, 20, 38, 56].includes(a.atomic_num)));
 
   if (netChargeNonZero && !isPureIonicOrMetalSalt) {
-    // 任何带净电荷的离子/共轭酸碱对物种（如 [Me2S=OH]+、HSO4-）在常规温压下均以凝聚相离子对/液态盐存在，
-    // 严禁套用中性小分子基团贡献法误判为低温气体 (g)
-    const hasCarbon = graph.atoms.some((a) => a.atomic_num === 6);
-    const mpEst = hasCarbon ? 15 : 80;
-    const bpEst = 360;
+    // 任何带净电荷的孤立离子（如 [Me2S+-OH]、HSO4-）均无独立纯物质熔沸点，
+    // 在无溶剂或有机介质中与反离子共同构成凝聚相质子化离子对/黏稠液态盐，避免同体系下阳离子标 (l) 而阴离子标 (s)
     const st: PhysicalStateCode =
       solvent === 'water' && tempC >= 0 && tempC < 100
         ? 'aq'
-        : tempC >= bpEst
-          ? 'g'
-          : hasCarbon && tempC >= mpEst
-            ? 'l'
-            : 's';
+        : tempC < -40
+          ? 's'
+          : 'l';
     return buildResult(
       st,
       'estimated',
-      mpEst,
-      bpEst,
+      null,
+      null,
       tempC,
-      `离子/离子对物种（净电荷 ${summary.net_charge > 0 ? `+${summary.net_charge}` : summary.net_charge}，凝聚相盐/离子对，常温不气化），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+      `凝聚相离子对物种（净电荷 ${summary.net_charge > 0 ? `+${summary.net_charge}` : summary.net_charge}，单离子无独立纯物质熔沸点，与反离子构成离子对/液态盐），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
     );
   }
 
