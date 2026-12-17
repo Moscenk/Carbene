@@ -2433,6 +2433,162 @@ export function buildAromaticSulfonationProducts(
   ];
 }
 
+/**
+ * 芳环亲电卤代（SEAr）：芳环 + X2（Br2 / Cl2）在路易斯酸催化或强活化芳环条件下
+ * 按给电子基（EDG）邻/对位定位规则选取优先带 H 芳碳，真实断 C–H 键并接入 –Br/–Cl，同时脱去 HBr/HCl（严格原子守恒）。
+ */
+export function buildAromaticHalogenationProducts(
+  areneGraph: ChemGraph,
+  areneTitle: string,
+  halogenGraph: ChemGraph,
+  catalystTitle?: string
+): PathwayProductSpec[] | null {
+  const halAtoms = halogenGraph.atoms.filter((a) => a.atomic_num === 17 || a.atomic_num === 35);
+  if (halAtoms.length !== 2 || halogenGraph.atoms.length !== 2) return null;
+  const halZ = halAtoms[0].atomic_num;
+  if (halAtoms[1].atomic_num !== halZ) return null;
+  const halSym = halZ === 17 ? 'Cl' : 'Br';
+  const halZh = halZ === 17 ? '氯' : '溴';
+
+  const arene = cloneGraph(areneGraph);
+  const amap = new Map(arene.atoms.map((a) => [a.id, a]));
+  const adj = buildAdj(arene);
+
+  const cIds = arene.atoms.filter((a) => a.atomic_num === 6).map((a) => a.id);
+  let ring6: number[] | null = null;
+  outer: for (const start of cIds) {
+    const dfs = (curr: number, path: number[]) => {
+      if (ring6) return;
+      for (const e of adj.get(curr) ?? []) {
+        if (e.to === start && path.length === 6) {
+          let dbl = 0;
+          for (let i = 0; i < 6; i++) {
+            const u = path[i];
+            const v = path[(i + 1) % 6];
+            const be = (adj.get(u) ?? []).find((x) => x.to === v);
+            if (be && be.order === 2) dbl++;
+          }
+          if (dbl === 3) {
+            ring6 = [...path];
+            return;
+          }
+        }
+        if (path.length < 6 && !path.includes(e.to) && amap.get(e.to)?.atomic_num === 6) {
+          dfs(e.to, [...path, e.to]);
+        }
+      }
+    };
+    dfs(start, [start]);
+    if (ring6) break outer;
+  }
+  if (!ring6) return null;
+
+  const ringSet = new Set(ring6);
+  const edgIndices: number[] = [];
+  const ewgIndices: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const cid = ring6[i];
+    const exts = (adj.get(cid) ?? []).filter((e) => !ringSet.has(e.to) && amap.get(e.to)?.atomic_num !== 1);
+    for (const ext of exts) {
+      const nb = amap.get(ext.to);
+      if (!nb) continue;
+      const nbEdges = adj.get(nb.id) ?? [];
+      const hasDblHetero = nbEdges.some(
+        (e) => e.to !== cid && e.order >= 2 && (amap.get(e.to)?.atomic_num === 8 || amap.get(e.to)?.atomic_num === 7)
+      );
+      if (nb.atomic_num === 6 && !hasDblHetero && !nbEdges.some((e) => e.order === 3)) {
+        edgIndices.push(i);
+      } else if ((nb.atomic_num === 8 || nb.atomic_num === 7) && !hasDblHetero && nb.formal_charge <= 0) {
+        edgIndices.push(i);
+      } else if (hasDblHetero || nb.atomic_num === 16 || (nb.atomic_num === 7 && nb.formal_charge > 0)) {
+        ewgIndices.push(i);
+      }
+    }
+  }
+
+  const candidates: Array<{ idx: number; atomId: number; score: number; posLabel: string }> = [];
+  for (let i = 0; i < 6; i++) {
+    const cid = ring6[i];
+    const atom = amap.get(cid)!;
+    const hasH = (atom.implicit_h ?? 0) > 0 || (adj.get(cid) ?? []).some((e) => amap.get(e.to)?.atomic_num === 1);
+    if (!hasH) continue;
+    let score = 0;
+    let posLabel = '芳环';
+    for (const edg of edgIndices) {
+      const dist = Math.min((i - edg + 6) % 6, (edg - i + 6) % 6);
+      if (dist === 3) {
+        score += 30;
+        posLabel = '对位';
+      } else if (dist === 1) {
+        score += 20;
+        if (posLabel === '芳环') posLabel = '邻位';
+      } else if (dist === 2) {
+        score -= 10;
+      }
+    }
+    for (const ewg of ewgIndices) {
+      const dist = Math.min((i - ewg + 6) % 6, (ewg - i + 6) % 6);
+      if (dist === 2) {
+        score += 15;
+        if (posLabel === '芳环') posLabel = '间位';
+      } else {
+        score -= 10;
+      }
+    }
+    candidates.push({ idx: i, atomId: cid, score, posLabel });
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  const target = candidates[0];
+
+  if (!stripOneH(arene, target.atomId)) return null;
+
+  const halFrag: ChemGraph = {
+    id: `sear-hal-${halSym.toLowerCase()}`,
+    atoms: [
+      {
+        id: 1,
+        atomic_num: halZ,
+        formal_charge: 0,
+        lone_pairs: 3,
+        radical_electrons: 0,
+        implicit_h: 0,
+        pos_2d: [0, 0],
+        pos_3d: null,
+      },
+    ],
+    bonds: [],
+  };
+  const haloArene = mergeAndBond(arene, target.atomId, halFrag, 1, 1, `sear-hal-${halSym.toLowerCase()}`);
+  if (!haloArene) return null;
+
+  const hxKey = halZ === 17 ? 'HCl' : 'HBr';
+  const hxGraph = buildStandardSmallGraph(hxKey, `sear-${hxKey.toLowerCase()}`);
+  if (!hxGraph) return null;
+
+  const isPlainBenzene = computeSummary(areneGraph).formula === 'C6H6';
+  const mainTitle = isPlainBenzene
+    ? `${halZh}苯`
+    : `${areneTitle}${target.posLabel}${halZh}代产物`;
+  const catNote = catalystTitle ? `（${catalystTitle} 路易斯酸极化 ${halSym}₂ 生成亲电 ${halSym}⁺）` : '（强给电子基活化芳环）';
+
+  return [
+    {
+      graph: haloArene,
+      title: mainTitle,
+      coeff: 1,
+      notes: `SEAr 亲电芳香${halZh}代主产物${catNote}`,
+    },
+    {
+      graph: hxGraph,
+      title: halZ === 17 ? '氯化氢 (HCl)' : '溴化氢 (HBr)',
+      coeff: 1,
+      isByproduct: true,
+      notes: `SEAr 芳环脱质子与卤负离子结合生成的副产物 ${hxKey}`,
+    },
+  ];
+}
+
 /** 13. 可极化卤素 + 叠氮盐（如 Br2 + NaN3 -> BrN3 + NaBr↓，Hassner 原位试剂制备） */
 export function buildHalogenAzideProducts(
   halogenGraph: ChemGraph,

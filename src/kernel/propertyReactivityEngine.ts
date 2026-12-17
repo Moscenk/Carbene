@@ -24,6 +24,7 @@ import {
   buildInorganicHalideHydrolysisProducts,
   buildHydrideQuenchProducts,
   buildAromaticSulfonationProducts,
+  buildAromaticHalogenationProducts,
   buildInorganicRedoxProducts,
   buildAlkeneEpoxidationProducts,
   buildGrignardAdditionProducts,
@@ -3396,6 +3397,70 @@ export function evaluateMixtureReactivityLocal(
             deltaGKjMol: -18,
             kinetics: kin,
             products: sulfProds,
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  // 10.6) SEAr 芳环亲电卤代（ArH + Br2/Cl2，需路易斯酸催化剂 FeBr3/FeCl3/AlCl3/AlBr3/Fe/ZnCl2/I2 或强活化芳环如苯酚/苯胺/苯甲醚）
+  if (pathways.length === 0) {
+    const halProf = profiles.find((p) => p.formula === 'Br2' || p.formula === 'Cl2');
+    if (halProf) {
+      const catLower = (catalyst || '').toLowerCase();
+      const lewisCatProf = profiles.find((p) => {
+        if (p.id === halProf.id) return false;
+        const f = p.formula;
+        return (
+          f === 'Br3Fe' ||
+          f === 'FeBr3' ||
+          f === 'Cl3Fe' ||
+          f === 'FeCl3' ||
+          f === 'AlCl3' ||
+          f === 'Cl3Al' ||
+          f === 'AlBr3' ||
+          f === 'Br3Al' ||
+          f === 'Fe' ||
+          f === 'Cl2Zn' ||
+          f === 'ZnCl2' ||
+          f === 'I2'
+        );
+      });
+      const hasExternalLewisCat =
+        /(?:fe_cat|febr3|fecl3|alcl3|albr3|zncl2|lewis|铁|三溴化铁|三氯化铁|三氯化铝|氯化锌)/.test(catLower);
+      const hasLewisAcid = Boolean(lewisCatProf) || hasExternalLewisCat;
+
+      for (const arProf of profiles) {
+        if (arProf.id === halProf.id || arProf.id === lewisCatProf?.id) continue;
+        if (!arProf.hasAromaticRing) continue;
+        const arNode = nodes.find((n) => n.id === arProf.id);
+        const halNode = nodes.find((n) => n.id === halProf.id);
+        if (!arNode || !halNode) continue;
+
+        // 无路易斯酸催化时，仅强活化芳环（酚羟基/苯胺/芳醚）可自发亲电卤代；普通苯/甲苯保持惰性
+        const isStronglyActivated = arProf.hasPhenol || arProf.hasAmine;
+        if (!hasLewisAcid && !isStronglyActivated) continue;
+
+        const catTitle = lewisCatProf?.title || (hasExternalLewisCat ? catalyst : undefined);
+        const halProds = buildAromaticHalogenationProducts(arNode.graph, arProf.title, halNode.graph, catTitle);
+        if (halProds && halProds.length >= 2) {
+          const isCl2 = halProf.formula === 'Cl2';
+          const dg = isCl2 ? -115 : -68;
+          const kin = estimateKineticBarrierBep('aromatic_halogenation', dg, tempK);
+          pathways.push({
+            title: catTitle
+              ? `芳环亲电${isCl2 ? '氯' : '溴'}代 SEAr（${arProf.title} + ${halProf.title} —[${catTitle}]→）`
+              : `活化芳环亲电${isCl2 ? '氯' : '溴'}代 SEAr（${arProf.title} + ${halProf.title}）`,
+            reactionClass: 'aromatic_halogenation',
+            severity: 'info',
+            confidenceTier: 'high',
+            summary: `${catTitle ? `路易斯酸催化剂 ${catTitle} 极化 ${halProf.title} 形成高活性亲电卤正离子，与 ${arProf.title} 发生亲电芳香取代（SEAr）` : `${arProf.title} 强给电子基活化芳环，直接与 ${halProf.title} 发生亲电芳香取代（SEAr）`}，生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}；催化剂不被消耗）。`,
+            deltaGKjMol: dg,
+            kinetics: kin,
+            participatingNodeIds: [arProf.id, halProf.id],
+            ...(lewisCatProf ? { catalystIds: [lewisCatProf.id] } : {}),
+            products: halProds,
           });
           break;
         }

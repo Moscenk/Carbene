@@ -985,7 +985,15 @@ export async function runStage2ReactionVerification(
               mainP.smiles && !/^(O|N|S|C|P|F|Cl|Br|I)$/.test(mainP.smiles.trim())
                 ? mainP.smiles
                 : (mainP.displayFormula || mainP.formula || mainP.smiles);
-            const pureMainSmiles = mainP.smiles || mainP.formula || mainP.displayFormula;
+            const sanitizeGemSmiles = (raw?: string): string => {
+              const s = (raw || '').trim();
+              if (!s) return '';
+              // 拒绝非化学计量小数（如 Fe0.95O）、计量前缀（如 "2 H2O"）以及含裸分子式下标数字的非 SMILES 串
+              if (/^\d+\s+/.test(s) || /\d\.\d/.test(s)) return '';
+              if (/^(?:[A-Z][a-z]?\d+)+$/.test(s)) return '';
+              return s;
+            };
+            const pureMainSmiles = sanitizeGemSmiles(mainP.smiles);
             return {
               smiles: pureMainSmiles,
               displayLabel: mainP.moles > 1 ? `${mainP.moles} ${mainLabel}` : mainLabel,
@@ -2206,30 +2214,53 @@ export async function runStage2ReactionVerification(
       );
     }
 
-    if (!usedXtb && !ppt.isPrecipitation && !skipMultiSaltXtb && balance.balanced) {
-      const est = estimateReactionDeltaGLocal(
-        reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
-        productBlueprints.map((bp, i) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[i] ?? 1 })),
-        conditions.tempK,
-        conditions.pressureAtm ?? 1.0
-      );
-      deltaGKjMol = est.reliableDeltaGKjMol;
-      deltaGSource = 'L1-BDE-Est';
-      if (est.isIsomericUnresolved) {
-        details.push(
-          `L1 热力学估算（${conditions.tempK} K）：反应物与产物为同键型异构体（ΔH_BDE = 0, Δν_g = 0），L1 键能模型无法分辨异构能量差，ΔG 标为未知（需 GFN2-xTB 实算）`
-        );
-      } else {
-        details.push(
-          `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
-        );
-      }
-    }
     const inorgMissingThermoData = Boolean(
       inorganicGemResult &&
         (inorganicGemResult.summaryZh.includes('缺失标准') ||
           inorganicGemResult.diagnostics.some((d) => d.includes('缺失')))
     );
+    const preferCondensedStage1Thermo =
+      typeof opts.stage1DeltaGKjMol === 'number' &&
+      (isPureInorganicMixture ||
+        opts.stage1ReactionClass === 'acid_base' ||
+        opts.stage1ReactionClass === 'inorganic_redox_fast' ||
+        opts.stage1ReactionClass === 'ionic_precipitation');
+
+    if (!usedXtb && !ppt.isPrecipitation && !skipMultiSaltXtb) {
+      if (preferCondensedStage1Thermo) {
+        deltaGKjMol = opts.stage1DeltaGKjMol!;
+        deltaGSource = inorganicGemResult?.reacted && !inorgMissingThermoData ? 'Inorganic-GEM' : 'L1-BDE-Est';
+        details.push(
+          `凝聚相/水相确定性热力学基准（${conditions.tempK} K）：ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol（优于有机共价键 BDE 气相估算）`
+        );
+      } else if (
+        isPureInorganicMixture &&
+        inorganicGemResult?.reacted &&
+        !inorgMissingThermoData &&
+        typeof inorganicGemResult.deltaGKj === 'number'
+      ) {
+        deltaGKjMol = inorganicGemResult.deltaGKj;
+        deltaGSource = 'Inorganic-GEM';
+      } else if (balance.balanced) {
+        const est = estimateReactionDeltaGLocal(
+          reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
+          productBlueprints.map((bp, i) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[i] ?? 1 })),
+          conditions.tempK,
+          conditions.pressureAtm ?? 1.0
+        );
+        deltaGKjMol = est.reliableDeltaGKjMol;
+        deltaGSource = 'L1-BDE-Est';
+        if (est.isIsomericUnresolved) {
+          details.push(
+            `L1 热力学估算（${conditions.tempK} K）：反应物与产物为同键型异构体（ΔH_BDE = 0, Δν_g = 0），L1 键能模型无法分辨异构能量差，ΔG 标为未知（需 GFN2-xTB 实算）`
+          );
+        } else {
+          details.push(
+            `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
+          );
+        }
+      }
+    }
     // 始终优先回填已算出的无机 GEM 或一阶段凝聚相 ΔG；若无机 GEM 缺失标准热力学基线则严禁伪造 ΔG ≈ 0
     if (
       deltaGKjMol === null &&
@@ -2292,10 +2323,13 @@ export async function runStage2ReactionVerification(
                   ? 'xtb_delta_g'
                   : 'local_thermo_est';
 
+  const effectiveMode: 'verify' | 'fallback_predict' =
+    productBlueprints.length > 0 ? 'verify' : mode;
+
   const status: Stage2VerificationReport['status'] =
     inorganicGemResult?.reacted
       ? 'verified'
-      : mode === 'fallback_predict'
+      : effectiveMode === 'fallback_predict'
         ? aiTopSmiles
           ? 'verified'
           : 'unavailable'
@@ -2304,7 +2338,7 @@ export async function runStage2ReactionVerification(
           : 'verified';
 
   const summary =
-    mode === 'fallback_predict'
+    effectiveMode === 'fallback_predict'
       ? inorganicGemResult?.reacted
         ? inorganicGemResult.summaryZh
         : usedFukuiBeXtb && aiTopSmiles

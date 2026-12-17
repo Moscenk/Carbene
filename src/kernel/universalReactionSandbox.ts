@@ -1155,7 +1155,25 @@ function deduceMultiReactantMixture(
     };
   }
 
-  candidates.sort((x, y) => y.score - x.score);
+  // 严格排列不变的确定性排序（避免同分候选因反应物输入顺序不同而翻转，保证 A+B+C === C+B+A 对称性）
+  const canonicalPairKey = (c: (typeof candidates)[number]): string => {
+    const rFmls = [selectedNodes[c.i], selectedNodes[c.j]]
+      .map((n) => computeSummary(n.graph).formula)
+      .sort()
+      .join('+');
+    const pFmls = c.res.newNodes
+      .map((n) => computeSummary(n.graph).formula)
+      .sort()
+      .join('+');
+    return `${c.res.reactionClass ?? ''}|${pFmls}|${rFmls}`;
+  };
+  candidates.sort((x, y) => {
+    if (y.score !== x.score) return y.score - x.score;
+    const dgX = typeof x.res.deltaGKjMol === 'number' && Number.isFinite(x.res.deltaGKjMol) ? x.res.deltaGKjMol : 1e9;
+    const dgY = typeof y.res.deltaGKjMol === 'number' && Number.isFinite(y.res.deltaGKjMol) ? y.res.deltaGKjMol : 1e9;
+    if (Math.abs(dgX - dgY) > 1e-6) return dgX - dgY;
+    return canonicalPairKey(x).localeCompare(canonicalPairKey(y));
+  });
   const winner = candidates[0];
   let best = winner.res;
   const usedIds = new Set<string>([selectedNodes[winner.i].id, selectedNodes[winner.j].id]);
@@ -2285,8 +2303,13 @@ function deduceUniverseSandboxReactionInner(
       : buildPresetGraph('sb-cl-n', [{ id: 1, z: 17, x: 260, y: 190, formal_charge: -1, lone_pairs: 4 }], [], true);
     const mSym = alkaliAtom ? (alkaliAtom.atomic_num === 19 ? 'K' : alkaliAtom.atomic_num === 3 ? 'Li' : 'Na') : '';
     const saltName = alkaliAtom ? `氯化${mSym === 'K' ? '钾' : mSym === 'Li' ? '锂' : '钠'} (${mSym}Cl)` : '氯离子 (Cl⁻)';
+    const neutDeltaG = Number((-0.0083144626 * cond.tempK * Math.LN10 * 14.0).toFixed(1));
     return {
       matched: true,
+      stage2Resolved: true,
+      funnelStage: 'Stage 2A',
+      reactionClass: 'acid_base',
+      deltaGKjMol: neutDeltaG,
       title: alkaliAtom
         ? `强酸强碱中和反应（HCl + ${mSym}OH → ${mSym}Cl + H₂O）`
         : '强酸强碱中和反应（HCl + HO⁻ → H₂O + Cl⁻）',
