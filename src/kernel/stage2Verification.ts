@@ -2212,11 +2212,76 @@ export async function runStage2ReactionVerification(
     participatingTrackSet.add('xtb_thermo');
   }
 
-  // 酸碱质子转移保护：即使在独立点击「重算 ΔG」未传入 stage1ReactionClass 时，也禁止回退到共价均裂 BDE 相减
-  // （例如 H2SO4 + KSCN 若用 O-H 463 - S-H 347 = +116 kJ/mol 会漏掉约 -117 kJ/mol 的电子亲和能抵消项）
+  // 酸碱质子转移保护（不限反应物个数，且优先于 GFN2-xTB 执行）：
+  // 1) 通过重原子骨架（排除 H 与 Li/Na/K/Rb/Cs 碱金属抗衡离子）+ 氢原子数变化图判定纯质子迁移（支持 2/3/多反应物）；
+  // 2) 同时结合 evaluateMixtureReactivityLocal 的 ΔpKa 平衡基准（覆盖独立点击「重算 ΔG」未传 stage1ReactionClass 场景）；
+  // 3) 即使桌面端已安装 GFN2-xTB，对酸碱质子转移也强制采用 pKa-Eq 凝聚相平衡基准，避免气相/孤立离子 xTB 或共价均裂 BDE 误算。
+  const heavySkeletonAndH = (g: ChemGraph): { skel: string; hCount: number } => {
+    const counts = new Map<number, number>();
+    let hCount = 0;
+    for (const a of g.atoms) {
+      if (a.atomic_num === 1) {
+        hCount += 1;
+        continue;
+      }
+      hCount += Math.max(0, a.implicit_h ?? 0);
+      // 碱金属抗衡离子（Li/Na/K/Rb/Cs）在质子转移中常作为离子对转移，不计入共价重原子骨架
+      if (a.atomic_num === 3 || a.atomic_num === 11 || a.atomic_num === 19 || a.atomic_num === 37 || a.atomic_num === 55) {
+        continue;
+      }
+      counts.set(a.atomic_num, (counts.get(a.atomic_num) ?? 0) + 1);
+    }
+    const skel = [...counts.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([z, c]) => `${z}:${c}`)
+      .join(',');
+    return { skel, hCount };
+  };
+  const isProtonTransferGraphRewrite = (rGraphs: ChemGraph[], pGraphs: ChemGraph[]): boolean => {
+    if (rGraphs.length < 2 || pGraphs.length < 2) return false;
+    const rMap = new Map<string, number[]>();
+    const pMap = new Map<string, number[]>();
+    for (const g of rGraphs) {
+      const { skel, hCount } = heavySkeletonAndH(g);
+      if (!skel) continue;
+      const arr = rMap.get(skel) ?? [];
+      arr.push(hCount);
+      rMap.set(skel, arr);
+    }
+    for (const g of pGraphs) {
+      const { skel, hCount } = heavySkeletonAndH(g);
+      if (!skel) continue;
+      const arr = pMap.get(skel) ?? [];
+      arr.push(hCount);
+      pMap.set(skel, arr);
+    }
+    if (rMap.size === 0 || rMap.size !== pMap.size) return false;
+    let totalDeltaH = 0;
+    let hasLoss = false;
+    let hasGain = false;
+    for (const [skel, rHs] of rMap.entries()) {
+      const pHs = pMap.get(skel);
+      if (!pHs || pHs.length !== rHs.length) return false;
+      const rSorted = [...rHs].sort((a, b) => a - b);
+      const pSorted = [...pHs].sort((a, b) => a - b);
+      for (let i = 0; i < rSorted.length; i++) {
+        const d = pSorted[i] - rSorted[i];
+        totalDeltaH += d;
+        if (d < 0) hasLoss = true;
+        if (d > 0) hasGain = true;
+      }
+    }
+    return totalDeltaH === 0 && hasLoss && hasGain;
+  };
+
   let acidBaseRefDeltaG: number | null = null;
-  let isAcidBaseProtonTransfer = opts.stage1ReactionClass === 'acid_base';
-  if (reactantNodes.length === 2 && productBlueprints.length >= 1) {
+  let isAcidBaseProtonTransfer =
+    opts.stage1ReactionClass === 'acid_base' ||
+    isProtonTransferGraphRewrite(
+      reactantNodes.map((n) => n.graph),
+      productBlueprints.map((bp) => bp.graph)
+    );
+  if (reactantNodes.length >= 2 && productBlueprints.length >= 1) {
     const mixReport = evaluateMixtureReactivityLocal(reactantNodes, conditions.solvent, conditions.tempK);
     const acidBasePw = mixReport.pathways.find(
       (pw) => pw.reactionClass === 'acid_base' && typeof pw.deltaGKjMol === 'number'
@@ -2268,6 +2333,13 @@ export async function runStage2ReactionVerification(
     } else if (!balance.balanced) {
       details.push(
         `左右两侧原子未完全配平（${balance.diffText}），已跳过整式 ΔE 相减，避免因省略伴随产物或计量比导致 ΔG 虚高`
+      );
+    } else if (isAcidBaseProtonTransfer && typeof acidBaseRefDeltaG === 'number') {
+      deltaGKjMol = acidBaseRefDeltaG;
+      deltaGSource = 'pKa-Eq';
+      usedXtb = false;
+      details.push(
+        `酸碱质子转移热力学（pKa-Eq 平衡基准，${conditions.tempK} K）：ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol（质子异裂迁移受电子亲和能差与凝聚相离子对稳定化主导，已跳过孤立分子 GFN2-xTB 与共价均裂 BDE 相减）。`
       );
     } else if (
       canUseXtb &&

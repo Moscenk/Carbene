@@ -25,7 +25,7 @@ import {
   type PeriodicElementRecord,
 } from '../kernel/periodicTableData';
 
-type ColorMode = 'category' | 'block' | 'en' | 'ie1' | 'radius' | 'mp';
+type ColorMode = 'category' | 'block' | 'en' | 'ie1' | 'ea' | 'radius' | 'mp' | 'bp';
 
 interface CellPalette {
   bg: string;
@@ -110,10 +110,14 @@ function getMetricBadge(el: PeriodicElementRecord, mode: ColorMode): string {
       return el.en !== null ? el.en.toFixed(2) : '—';
     case 'ie1':
       return el.ie1 !== null ? `${el.ie1}` : '—';
+    case 'ea':
+      return el.ea !== null ? `${Math.round(el.ea)}` : '—';
     case 'radius':
       return el.covRadius !== null ? `${el.covRadius}` : '—';
     case 'mp':
       return el.mpK !== null ? `${Math.round(el.mpK)}K` : '—';
+    case 'bp':
+      return el.bpK !== null ? `${Math.round(el.bpK)}K` : '—';
     case 'block':
       return `${el.block}区`;
     default:
@@ -126,8 +130,10 @@ function getCellPalette(el: PeriodicElementRecord, mode: ColorMode, isDark: bool
   if (mode === 'block') return (isDark ? BLOCK_PALETTE_DARK : BLOCK_PALETTE_LIGHT)[el.block];
   if (mode === 'en') return heatPalette(el.en !== null ? (el.en - 0.7) / 3.3 : null, isDark);
   if (mode === 'ie1') return heatPalette(el.ie1 !== null ? (el.ie1 - 370) / 2010 : null, isDark);
+  if (mode === 'ea') return heatPalette(el.ea !== null ? (el.ea + 50) / 400 : null, isDark);
   if (mode === 'radius') return heatPalette(el.covRadius !== null ? (el.covRadius - 28) / 235 : null, isDark);
   if (mode === 'mp') return heatPalette(el.mpK !== null ? Math.log10(Math.max(1, el.mpK)) / Math.log10(3850) : null, isDark);
+  if (mode === 'bp') return heatPalette(el.bpK !== null ? Math.log10(Math.max(1, el.bpK)) / Math.log10(6000) : null, isDark);
   return (isDark ? CAT_PALETTE_DARK : CAT_PALETTE_LIGHT)[el.cat];
 }
 
@@ -215,8 +221,10 @@ export const PeriodicTableModal: React.FC = () => {
                   { id: 'block', label: 's/p/d/f区' },
                   { id: 'en', label: '电负性' },
                   { id: 'ie1', label: '第一电离能' },
+                  { id: 'ea', label: '第一电子亲和能' },
                   { id: 'radius', label: '原子半径' },
                   { id: 'mp', label: '熔点' },
+                  { id: 'bp', label: '沸点' },
                 ] as const
               ).map((m) => (
                 <button

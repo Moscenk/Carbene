@@ -83,8 +83,6 @@ export const TopToolbar: React.FC = () => {
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
-  const styleTone = useWorkspaceStore((s) => s.styleTone);
-  const setStyleTone = useWorkspaceStore((s) => s.setStyleTone);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
 
@@ -797,31 +795,6 @@ export const TopToolbar: React.FC = () => {
               </button>
 
               <div className="my-1 border-t border-slate-800" />
-              <div className="px-2.5 py-1.5 space-y-1.5 bg-slate-950">
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                  风格
-                </div>
-                <div className="grid grid-cols-2 gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-                  <button
-                    type="button"
-                    onClick={() => setStyleTone('vivid')}
-                    className={`px-2 py-1 text-center transition-colors ${
-                      styleTone === 'vivid' ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
-                    }`}
-                  >
-                    鲜明
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStyleTone('plain')}
-                    className={`px-2 py-1 text-center transition-colors ${
-                      styleTone === 'plain' ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
-                    }`}
-                  >
-                    朴素
-                  </button>
-                </div>
-              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -831,7 +804,7 @@ export const TopToolbar: React.FC = () => {
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
               >
                 <Palette className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>主题与配色</span>
+                <span>外观与配色</span>
               </button>
               </div>,
               document.body

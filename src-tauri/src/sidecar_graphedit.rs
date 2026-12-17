@@ -18,14 +18,10 @@ use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
-use crate::sidecar_rxn::{download_with_progress, ensure_ort_dylib, get_ort_env, DownloadProgress};
+use crate::sidecar_rxn::{ensure_ort_dylib, get_ort_env};
 use crate::storage::resolve_data_root;
 
 pub const GRAPHEDIT_MODEL_ID: &str = "Carbene-GraphEdit-BE-v1";
-pub const GRAPHEDIT_ASSET_NAME: &str = "GraphEdit-BE-INT8.zip";
-#[allow(dead_code)]
-pub const GRAPHEDIT_RELEASE_TAG: &str = "model-graphedit-int8-v1";
-pub const GRAPHEDIT_DOWNLOAD_URL: &str = "https://github.com/Moscenk/Carbene/releases/download/model-graphedit-int8-v1/GraphEdit-BE-INT8.zip";
 
 const FEATURE_DIM: usize = 16;
 const DELTA_B_CLASSES: [i32; 5] = [-2, -1, 0, 1, 2];
@@ -87,7 +83,7 @@ fn resolve_graphedit_dir_from(
             ed.join("sidecar").join("models").join("GraphEdit-BE"),
             ed.join("data").join("models").join("GraphEdit-BE"),
         ] {
-            if cand.join("graphedit_be.onnx").exists() {
+            if find_graphedit_onnx_in_dir(&cand).is_some() {
                 return cand;
             }
         }
@@ -96,7 +92,7 @@ fn resolve_graphedit_dir_from(
         data_root.join("sidecar").join("models").join("GraphEdit-BE"),
         data_root.join("models").join("GraphEdit-BE"),
     ] {
-        if cand.join("graphedit_be.onnx").exists() {
+        if find_graphedit_onnx_in_dir(&cand).is_some() {
             return cand;
         }
     }
@@ -1009,39 +1005,11 @@ pub async fn download_graphedit_model_impl(
         return Ok(get_graphedit_model_status(app, custom_dir));
     }
 
-    let url = match mirror_prefix.map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        Some(prefix) => format!("{}/{}", prefix.trim_end_matches('/'), GRAPHEDIT_DOWNLOAD_URL),
-        None => GRAPHEDIT_DOWNLOAD_URL.to_string(),
-    };
-    let bytes = download_with_progress(app, &url, "graphedit-onnx").await?;
-    let archive_path = model_dir.join(GRAPHEDIT_ASSET_NAME);
-    std::fs::write(&archive_path, &bytes)
-        .map_err(|e| format!("写入 GraphEdit 模型包失败: {e}"))?;
-
-    DownloadProgress {
-        component: "graphedit-onnx".to_string(),
-        downloaded: bytes.len() as u64,
-        total: bytes.len() as u64,
-        phase: "extracting".to_string(),
-        error: None,
+    if find_graphedit_onnx_in_dir(&model_dir).is_some() {
+        return Ok(get_graphedit_model_status(app, custom_dir));
     }
-    .emit(app);
 
-    let extract_res = crate::storage::extract_zip_pure(&archive_path, &model_dir).await;
-    let _ = std::fs::remove_file(&archive_path);
-    extract_res.map_err(|e| format!("解压 GraphEdit 模型包失败: {e}"))?;
-
-    let _ = ensure_ort_dylib(app, &model_dir, mirror_prefix).await;
-    DownloadProgress {
-        component: "graphedit-onnx".to_string(),
-        downloaded: 1,
-        total: 1,
-        phase: "done".to_string(),
-        error: None,
-    }
-    .emit(app);
-
-    Ok(get_graphedit_model_status(app, custom_dir))
+    Err("GraphEdit-BE ONNX 扩展未在 GitHub Release 单独托管；内置 BE 矩阵图编辑核已默认启用，如需挂载可选 ONNX 扩展请指定本地 graphedit_be.onnx 文件路径。".to_string())
 }
 
 #[cfg(test)]

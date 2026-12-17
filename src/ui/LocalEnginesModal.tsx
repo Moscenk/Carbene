@@ -442,42 +442,49 @@ export const LocalEnginesModal: React.FC = () => {
             </p>
             {isDesktop && (
               <div className="space-y-2 pt-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    value={geLocalPath}
-                    onChange={(e) => setGeLocalPath(e.target.value)}
-                    placeholder="可选：本地 graphedit_be.onnx 文件路径（留空从 Release 下载）"
-                    className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  />
-                  <button
-                    type="button"
-                    disabled={isDownloadingGe}
-                    onClick={() => {
-                      setNotice(null);
-                      setIsDownloadingGe(true);
-                      void downloadGraphEditModel({
-                        mirrorPrefix: hfMirror.trim() || undefined,
-                        localPath: geLocalPath.trim() || undefined,
-                      })
-                        .then(() => Promise.all([refreshCapabilities(), refreshReactionModelStatus(), refreshGraphEditModelStatus()]))
-                        .then(() => flash('GraphEdit-BE ONNX 扩展已就绪，图编辑交叉比对已激活'))
-                        .catch((err: unknown) =>
-                          flashError(err instanceof Error ? err.message : String(err))
-                        )
-                        .finally(() => setIsDownloadingGe(false));
-                    }}
-                    className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  >
-                    {isDownloadingGe
-                      ? '正在配置 GraphEdit-BE…'
-                      : geLocalPath.trim()
-                        ? '导入本地 ONNX 扩展'
-                        : '下载 GraphEdit-BE ONNX (~1 MB)'}
-                  </button>
-                </div>
-                {isDownloadingGe && (
-                  <DownloadProgressBar progress={downloadProgress['graphedit-onnx']} />
+                {graphEditModelStatus?.onnxReady ? (
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 font-mono break-all">
+                    已检测到本地预装权重：{graphEditModelStatus.modelPath ?? graphEditModelStatus.modelDir}
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={geLocalPath}
+                        onChange={(e) => setGeLocalPath(e.target.value)}
+                        placeholder="输入本地 graphedit_be.onnx 文件路径（内置 BE 核已开箱可用）"
+                        className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+                      />
+                      <button
+                        type="button"
+                        disabled={isDownloadingGe || !geLocalPath.trim()}
+                        onClick={() => {
+                          setNotice(null);
+                          setIsDownloadingGe(true);
+                          void downloadGraphEditModel({
+                            mirrorPrefix: hfMirror.trim() || undefined,
+                            localPath: geLocalPath.trim(),
+                          })
+                            .then(() => Promise.all([refreshCapabilities(), refreshReactionModelStatus(), refreshGraphEditModelStatus()]))
+                            .then(() => {
+                              setGeLocalPath('');
+                              flash('GraphEdit-BE ONNX 扩展已就绪，图编辑交叉比对已激活');
+                            })
+                            .catch((err: unknown) =>
+                              flashError(err instanceof Error ? err.message : String(err))
+                            )
+                            .finally(() => setIsDownloadingGe(false));
+                        }}
+                        className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                      >
+                        {isDownloadingGe ? '正在导入 GraphEdit-BE…' : '导入本地 ONNX 扩展'}
+                      </button>
+                    </div>
+                    {isDownloadingGe && (
+                      <DownloadProgressBar progress={downloadProgress['graphedit-onnx']} />
+                    )}
+                  </>
                 )}
               </div>
             )}

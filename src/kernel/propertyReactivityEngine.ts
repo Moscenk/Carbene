@@ -3254,7 +3254,7 @@ export function evaluateMixtureReactivityLocal(
               : 2.0;
         if (dpka > minDpka) {
           const dg = Math.round(-5.708 * dpka * (tempK / 298.15) * 10) / 10;
-          const kin = estimateKineticBarrierBep('acid_base', dg, tempK);
+          const rawKin = estimateKineticBarrierBep('acid_base', dg, tempK);
           const isDmsoH2so4 = (base.formula === 'C2H6OS' && acid.formula === 'H2O4S');
           const isAzideAcid = base.isAzide && acid.pkaAcid <= 5.5;
           const isCyanideAcid =
@@ -3263,6 +3263,14 @@ export function evaluateMixtureReactivityLocal(
             acid.pkaAcid <= 2.0;
           const isThiocyanateAcid = base.anions.includes('SCN-') && acid.pkaAcid <= 0.6;
           const isConcH2so4 = acid.formula === 'H2O4S';
+          const isNeatHeterogeneousTransfer =
+            solvent === 'neat' &&
+            ((isThiocyanateAcid && isConcH2so4) ||
+              base.anions.length > 0 ||
+              base.cations.length > 0);
+          const kin = isNeatHeterogeneousTransfer
+            ? { ...rawKin, halfLifeLabel: '本征瞬时；表观受溶解/传质控制' }
+            : rawKin;
           const extraNote = isDmsoH2so4
             ? '；DMSO 亚砜氧被浓硫酸快速质子化生成 [Me₂S⁺–OH] HSO₄⁻ 凝聚相离子对盐（强烈放热）；若受热（>330 K）易进一步触发 Pummerer 重排与氧化分解（析出 SO₂ / Me₂S）'
             : isAzideAcid

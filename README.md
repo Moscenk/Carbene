@@ -37,7 +37,7 @@
 
 ![Carbene v0.7.0 统一反应执行管线、宏观实验引擎、论文出版排版与全平台分级架构](docs/assets/editions-architecture-v070.svg)
 
-![Carbene v0.7.1 瑞士包豪斯暖白工作台：实心深蓝白字高对比度激活态、纯白/纯黑/纯红 Logo、0px 方角、多标签合成画布、更纱黑体排版与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.7.1 瑞士包豪斯暖白工作台：包豪斯红主行动按钮、实心深蓝白字高对比度激活态、黑底白字平台徽标、纯白顶部「加入画布」与无下划线实时候选搜索框、纯白/纯黑/纯红 Logo、0px 方角、更纱黑体排版与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -52,22 +52,25 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
 ### v0.7.1 新特性亮点
-- **大学化学级交互式元素周期表（全 118 种元素 + 6 种周期律热图）**：
-  - 点击任意元素一键展开完整大学化学原子结构与周期律详情：包含完整/简写电子排布、K–Q 壳层分布、**洪特规则轨道盒与未成对电子/顺逆磁性判定**、最外层电子四量子数 $(n, l, m_l, m_s)$、20 种异常构型（如 `Cr / Cu / Au` 等）标注，以及 Pauling 电负性、第一电离能、电子亲和能、共价/范德华半径、熔沸点、密度、晶体结构、常见氧化态与无机化学要点；
-  - 支持 **6 种周期律热图着色视图**（`分类` / `s·p·d·f 分区` / `电负性` / `第一电离能` / `原子半径` / `熔点`），并可直接向画布或编辑器填入元素。
+- **大学化学级交互式元素周期表（全 118 种元素 + 8 种周期律热图）**：
+  - 点击任意元素一键展开完整大学化学原子结构与周期律详情：包含完整/简写电子排布、K–Q 壳层分布、**洪特规则轨道盒与未成对电子/顺逆磁性判定**、最外层电子四量子数 $(n, l, m_l, m_s)$、20 种异常构型（如 `Cr / Cu / Au` 等）标注，以及 Pauling 电负性、第一电离能、第一电子亲和能、共价/范德华半径、熔沸点、密度、晶体结构、常见氧化态与无机化学要点；
+  - 支持 **8 种周期律热图着色视图**（`分类` / `s·p·d·f 分区` / `电负性` / `第一电离能` / `第一电子亲和能` / `原子半径` / `熔点` / `沸点`），并可直接向画布或编辑器填入元素。
 
-![Carbene v0.7.1 大学化学级交互式元素周期表：6 种周期律热图着色模式与可展开三栏详情（以 Cr(24) 为例展示洪特规则轨道盒、半满异常构型、四量子数、电负性、第一电离能与物理常数）](docs/assets/screenshot-periodic-table.png)
+![Carbene v0.7.1 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（以 Cr(24) 为例展示洪特规则轨道盒、半满异常构型、四量子数、电负性、第一电离能、第一电子亲和能与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
 
-- **全站 6 套主题实心深蓝白字高对比度激活态**：
-  - 全站选中/激活按钮与菜单项统一升级为**实心深蓝白字**（默认暖白 `#1446A0 / #FFFFFF`、暗夜 `#1D4ED8 / #FFFFFF` 等，同步适配全部 6 套主题），全量通过 WCAG 对比度审计（6.39:1 – 15.41:1，零低对比度告警）。
+- **瑞士包豪斯四阶语义配色与全站 UI 精修（6 套主题全量 WCAG 通过）**：
+  - 确立清晰一致的**四阶按钮与状态视觉规范**：**包豪斯红**用于全部主行动按钮（如 `+ 添加物质`、`导出实验单`、确认/运行主 CTA 与危险语义），**实心深蓝白字**用于全部选中/激活态（标签页、分类筛选、切换态、工具激活态，默认暖白 `#1446A0 / #FFFFFF`、暗夜 `#1D4ED8 / #FFFFFF` 等，同步适配全部 6 套主题，WCAG 对比度 `6.39:1 – 15.41:1`），**纯白底色**用于顶部「加入画布」与次级按钮，**黑底白字**专用于 `DESKTOP / WEB / MOBILE` 平台徽标（移除残留杂色黑色按钮）；
+  - 全站搜索框去除下划线，顶部「加入画布」搜索框新增实时候选下拉建议与快捷键支持；将**「鲜明 / 朴素」**风格切换统一收口至「外观与配色」弹窗内（不再在「视图」下拉框重复出现）。
+- **GraphEdit-BE 预装检测与本地引擎弹窗修复**：
+  - 修复桌面端预装 `data/models/GraphEdit-BE/graphedit_be.onnx` 时仍误显示失效下载按钮的问题：检测到本地预装 ONNX 后直接显示就绪路径并隐藏导入区；未预装时仅提供本地 `.onnx` 导入，移除失效的 GitHub Release 下载逻辑。
 - **两大核心反应热力学与多组分竞争内核修复**：
-  - **酸碱质子转移（以 `H₂SO₄ + KSCN` 为代表）**：彻底禁止独立「重算 ΔG」将质子转移回退至共价均裂键能差（解决 `+116 kJ/mol` 与倒挂能垒 `106 kJ/mol` 跳变），统一采用 `pKa-Eq` 平衡基准并在全部 BEP 估算中强制守住过渡态物理下界 $\Delta G^\ddagger_{\text{fwd}} \ge \max(0, \Delta_r G)$；修复产物原子守恒（消除多氢 `KH₂SO₄` → `KHSO₄` 硫酸氢钾）、主导互变异构体（`HSCN` → `HNCS` 异硫氰酸，`HBD = 1`、实测熔点 `-110 °C`）与无溶剂浓硫酸高危毒气（`COS↑ / HCN↑ / CS₂ / SO₂↑`）竞争预警；
+  - **酸碱质子转移（以 `H₂SO₄ + KSCN` 为代表）**：在二阶段核验中将 `pKa-Eq` 优先级置于 GFN2-xTB 与共价 BDE 之前（确保已装 xTB 的 Extended 桌面端与多反应物/含旁观组分混合体系重算时同样不会绕过 `pKa-Eq` 回退至 `+116 kJ/mol` 或倒挂能垒 `106 kJ/mol`），并在全部 BEP 估算中强制守住过渡态物理下界 $\Delta G^\ddagger_{\text{fwd}} \ge \max(0, \Delta_r G)$；统一无溶剂固-液酸碱体系的半衰期胶囊与报告摘要为「本征瞬时；表观受溶解/传质控制」；修复产物原子守恒（`KH₂SO₄` → `KHSO₄` 硫酸氢钾，并扩充磷酸二氢盐/碳酸氢盐/亚硫酸氢盐/卤化物/硝酸盐命名映射）、主导互变异构体（`HSCN` → `HNCS` 异硫氰酸，`HBD = 1`、实测熔点 `-110 °C`）与无溶剂浓硫酸高危毒气（`COS↑ / HCN↑ / CS₂ / SO₂↑`）竞争预警；
   - **强路易斯酸上下文归类与离子对相态（以 `H₂SO₄ + DMSO + 无水 AlCl₃` 为代表）**：统一画布与二阶段写入至上下文催化剂判定（`AlCl₃` 遇强质子酸/DMSO 时自动归类为化学计量竞争活性组分，不再错置箭头上方催化位或标为“旁观组分”，同时保留 Friedel-Crafts 催化阴性对照），新增 `AlCl₃ + H₂SO₄ → HCl↑` 与 `AlCl₃·nDMSO` 危险级竞争路径并降级确定度，统一无溶剂净电荷离子对相态与 `[Me₂S⁺–OH]` 价键记号。
 
 ### v0.7.0 新特性亮点
 - **瑞士/包豪斯视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
-  - 全站升级为克制通透的瑞士/构成主义视觉体系：默认**暖白**基底（`#FAF8F2` 画布 + `#FFFFFF` 面板 + `1px` 墨线）、**全站 0px 方角**、无框排版按钮配竖向分隔线；颜色职责严格收敛（**蓝色 accent** 用于主行动与激活态淡染，**红色**仅保留给品牌 Logo 电子点与危险语义）；品牌 Logo 固定为**纯白方底 + 纯黑折线 + 纯红双电子点**（深色模式仅黑白互换、红色不动）；全站内置 **Sarasa UI SC（更纱黑体）**，「主题与配色」归入「视图」菜单；
-  - 新增**「鲜明 / 朴素」**一键风格切换，6 套内置配色分为**鲜明**（`暖白` / `冷白` / `暗夜`）与**朴素**（`温馨` / `护眼` / `灰阶`），全量通过 WCAG 对比度审计。
+  - 全站升级为克制通透的瑞士/构成主义视觉体系：默认**暖白**基底（`#FAF9F6` 画布 + `#FFFFFF` 面板 + `1px` 墨线）、**全站 0px 方角**、无框排版按钮配竖向分隔线；品牌 Logo 固定为**纯白方底 + 纯黑折线 + 纯红双电子点**（深色模式仅黑白互换、红色不动）；全站内置 **Sarasa UI SC（更纱黑体）**，「外观与配色」归入「视图」菜单；
+  - 新增**「鲜明 / 朴素」**双基调分类，6 套内置配色分为**鲜明**（`暖白` / `冷白` / `暗夜`）与**朴素**（`温馨` / `护眼` / `灰阶`），全量通过 WCAG 对比度审计（主按钮与激活态视觉规范已于 v0.7.1 进一步收敛为包豪斯红主行动 + 实心深蓝白字激活态）。
 - **2D 四档氢显示（统一有机/无机智能规则 + 全图避碰）、对称画布交互与 3D 表面渲染修复**：
   - 顶栏「视图」新增 **2D 氢原子四档显示（智能 / 全展开 / 杂原子 / 全合并）**：**「智能」**模式统一有机与无机含氧酸规则（`HSO₄⁻`、`H₂SO₄`、`HNO₃`、`H₃PO₄`、`HCO₃⁻` 与醇/酚/羧酸/胺均默认合并 `OH / NH₂ / SH`，同时保留单核小分子几何与 `B–H / Al–H / Si–H / P–H / 金属 M–H` 显式键），并内置端基 120°/90° 排布与全图净空避碰算法；
   - 画布底部重构为构成主义双区操作坞，支持「选择/拖动」对称右键交互（选择模式右键平移、拖动模式右键矩形框选）；修复 3Dmol.js `VdW` 范德华表面与 `极性 (ESP)` 全原子 Gasteiger–Marsili 部分电荷静电势表面同步渲染；产物卡片写入严格幂等防重复。
@@ -217,20 +220,23 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 
 ### What's New in v0.7.1
 
-- **University-Chemistry Interactive Periodic Table (All 118 Elements + 6 Trend Heatmaps)**:
-  - Click any element to expand a 3-column university-chemistry detail panel covering full/condensed electron configuration, K–Q shells, **Hund's-rule orbital boxes with unpaired electron count & paramagnetism/diamagnetism**, last-electron quantum numbers $(n, l, m_l, m_s)$, 20 Aufbau exception notes (`Cr`, `Cu`, `Au`, etc.), Pauling electronegativity, 1st ionization energy, electron affinity, covalent/vdW radii, melting/boiling points, density, crystal structure, oxidation states, and chemistry notes;
-  - Includes **6 periodic-trend color modes** (`Category`, `s/p/d/f Block`, `Electronegativity`, `1st IE`, `Atomic Radius`, `Melting Point`).
-- **High-Contrast Solid Dark-Blue Active States Across All 6 Themes**:
-  - Upgrades active buttons, tabs, and toolbar controls across all 6 palettes to high-contrast solid dark-blue with crisp white text (`#1446A0 / #FFFFFF`, dark `#1D4ED8 / #FFFFFF`, etc.), passing WCAG contrast audits (`6.39:1` – `15.41:1`, zero low-contrast elements).
+- **University-Chemistry Interactive Periodic Table (All 118 Elements + 8 Trend Heatmaps)**:
+  - Click any element to expand a 3-column university-chemistry detail panel covering full/condensed electron configuration, K–Q shells, **Hund's-rule orbital boxes with unpaired electron count & paramagnetism/diamagnetism**, last-electron quantum numbers $(n, l, m_l, m_s)$, 20 Aufbau exception notes (`Cr`, `Cu`, `Au`, etc.), Pauling electronegativity, 1st ionization energy, 1st electron affinity, covalent/vdW radii, melting/boiling points, density, crystal structure, oxidation states, and chemistry notes;
+  - Includes **8 periodic-trend color modes** (`Category`, `s/p/d/f Block`, `Electronegativity`, `1st IE`, `1st Electron Affinity`, `Atomic Radius`, `Melting Point`, `Boiling Point`).
+- **4-Tier Bauhaus Color Semantics & Workbench UI Polish (WCAG-Audited Across All 6 Themes)**:
+  - Establishes a clear **4-tier button & state convention**: **Bauhaus Red** for all primary action CTAs (`+ Add Substance`, `Export ELN`, confirm/run actions, danger semantics), **solid dark-blue with white text** for all active/selected states (`#1446A0 / #FFFFFF` in Warm White, `#1D4ED8 / #FFFFFF` in Dark, passing `6.39:1` – `15.41:1` WCAG contrast across all 6 palettes), **pure white** for topbar "Add to Canvas" and secondary controls, and **black-on-white** reserved strictly for `DESKTOP / WEB / MOBILE` platform badges;
+  - Removes underlines from all search inputs, adds a live autocomplete dropdown to the topbar "Add to Canvas" bar, and keeps the **Vivid / Plain** (`鲜明 / 朴素`) style switcher exclusively inside the **Appearance & Palette** modal.
+- **GraphEdit-BE Preinstalled ONNX Detection & Local Import**:
+  - Automatically detects preinstalled `data/models/GraphEdit-BE/graphedit_be.onnx` on desktop and hides the import form when ready; removes the broken GitHub Release download button in favor of direct local `.onnx` file import.
 - **Two Major Reaction Thermodynamics & Multi-Component Kernel Fixes**:
-  - **Acid–Base Proton Transfer (`H₂SO₄ + KSCN`)**: Prevents standalone "Recompute ΔG" from falling back to covalent BDE subtraction (`+116 kJ/mol` / inverted `106 kJ/mol` barrier), keeping `pKa-Eq` equilibrium thermodynamics and enforcing the physical transition-state lower bound $\Delta G^\ddagger_{\text{fwd}} \ge \max(0, \Delta_r G)$ everywhere; fixes extra-H atom conservation (`KH₂SO₄` → `KHSO₄`), dominant tautomer (`HSCN` → `HNCS`, `HBD = 1`, curated `mp = -110 °C`), and neat `H₂SO₄` toxic-gas side-reaction warnings (`COS↑ / HCN↑ / CS₂ / SO₂↑`).
+  - **Acid–Base Proton Transfer (`H₂SO₄ + KSCN`)**: Prioritizes `pKa-Eq` ahead of both GFN2-xTB and covalent BDE in Stage 2 verification (so Extended xTB desktops and 3+ reactant mixtures with spectators never bypass `pKa-Eq` into `+116 kJ/mol` or inverted `106 kJ/mol` barriers) and enforces the physical transition-state lower bound $\Delta G^\ddagger_{\text{fwd}} \ge \max(0, \Delta_r G)$ everywhere; harmonizes neat solid–liquid kinetics badges to report intrinsic speed alongside dissolution/mass-transfer control; fixes extra-H atom conservation (`KH₂SO₄` → `KHSO₄` plus expanded hydrogen-salt/halide/nitrate salt naming), dominant tautomer (`HSCN` → `HNCS`, `HBD = 1`, curated `mp = -110 °C`), and neat `H₂SO₄` toxic-gas side-reaction warnings (`COS↑ / HCN↑ / CS₂ / SO₂↑`).
   - **Contextual Lewis-Acid Classification & Ion-Pair Phases (`H₂SO₄ + DMSO + Anhydrous AlCl₃`)**: Switches canvas and Stage 2 writes to contextual catalyst partitioning (preventing `AlCl₃` from being placed in the catalyst slot or labeled as an inert spectator when mixed with protic acids/DMSO, while preserving Friedel-Crafts catalysis), surfaces danger-level `AlCl₃ + H₂SO₄ → HCl↑` and `AlCl₃·nDMSO` competing pathways with downgraded confidence, unifies neat isolated ion-pair phases, and corrects `[Me₂S⁺–OH]` valence notation.
 
 ### What's New in v0.7.0
 
 - **Swiss Bauhaus Warm-White UI & Vivid / Plain Dual-Tone 6-Theme System**:
-  - Redesigns the workbench in a crisp, restrained **Swiss Bauhaus / Constructivist** language (`Warm White` `#FAF8F2` canvas + `#FFFFFF` panels + `1px` ink rules, **0px square corners everywhere**, borderless typographic ghost controls with `1px` vertical dividers, a disciplined color hierarchy where the theme accent marks primary actions and tinted active states while red is reserved for the brand logo electrons and danger semantics, bundled **Sarasa UI SC** font everywhere, and **Theme & Palette** moved into the **View** menu). The logo is fixed to a **pure white tile + pure black 133.7° skeleton + pure red electron dots** (`#FFFFFF / #000000 / #FF0000`), with black and white swapped in dark mode and red unchanged.
-  - Adds a 1-click **Vivid / Plain** (`鲜明 / 朴素`) switcher grouping the 6 built-in themes into **Vivid** (`Warm White`, `Cool White`, `Dark`) and **Plain** (`Warm Paper`, `Eye Care`, `Monochrome`); all six palettes are contrast-audited, the Monochrome theme now desaturates every semantic badge/status color, and the Dark theme ships themed native controls and square scrollbars.
+  - Redesigns the workbench in a crisp, restrained **Swiss Bauhaus / Constructivist** language (`Warm White` `#FAF9F6` canvas + `#FFFFFF` panels + `1px` ink rules, **0px square corners everywhere**, borderless typographic ghost controls with `1px` vertical dividers, bundled **Sarasa UI SC** font everywhere, and **Appearance & Palette** moved into the **View** menu). The logo is fixed to a **pure white tile + pure black 133.7° skeleton + pure red electron dots** (`#FFFFFF / #000000 / #FF0000`), with black and white swapped in dark mode and red unchanged.
+  - Groups the 6 built-in themes into **Vivid** (`Warm White`, `Cool White`, `Dark`) and **Plain** (`Warm Paper`, `Eye Care`, `Monochrome`); all six palettes are contrast-audited, the Monochrome theme desaturates semantic badge/status colors, and the Dark theme ships themed native controls and square scrollbars (primary-action and active-state hierarchy was further refined in v0.7.1 to Bauhaus Red primary CTAs + solid dark-blue active states).
 - **Unified 4-Mode 2D Hydrogen Display, Symmetric Canvas Controls & 3D Surface Fixes**:
   - Adds 4-mode 2D hydrogen display (`Smart / All / Heteroatom / Merged`) with a unified organic/inorganic `Smart` rule (merging `-OH / -NH₂ / -SH / -CHₓ` on both organic molecules and inorganic oxyacids such as `HSO₄⁻`, `H₂SO₄`, `HNO₃`, and `H₃PO₄`, while preserving single-heavy-atom geometries and explicit `B–H / Al–H / Si–H / P–H / Metal–H` hydrides) plus full-graph collision avoidance.
   - Rebuilds the bottom canvas dock into a two-zone Constructivist bar with symmetric right-click drag-pan (`Select` mode) and right-click marquee box-select (`Pan` mode), fixes synchronous 3D `VdW` and `ESP` polarity surface rendering (all-atom Gasteiger–Marsili charges), and enforces idempotent product card writes.

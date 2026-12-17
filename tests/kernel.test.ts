@@ -6980,7 +6980,10 @@ async function runAsyncArchitectureTests() {
     if (hncsPhys.mpC === null || Math.abs(hncsPhys.mpC - (-110)) > 5) {
       throw new Error(`Expected curated HNCS mp ≈ -110 °C, got ${hncsPhys.mpC}`);
     }
-    // 模拟点击「重算 ΔG」（不传 stage1ReactionClass 与 stage1DeltaGKjMol）
+    if (!res1.kineticsSummary?.includes('传质控制')) {
+      throw new Error(`Expected neat H2SO4+KSCN kineticsSummary to mention mass-transfer control, got: ${res1.kineticsSummary}`);
+    }
+    // 模拟点击「重算 ΔG」（不传 stage1ReactionClass 与 stage1DeltaGKjMol，分别测试无 xTB 与已装 xTB 两种桌面端）
     const rc = await runStage2ReactionVerification(
       [h2so4, kscn],
       res1.newNodes.map((n, i) => ({ tempKey: `p${i}`, title: n.title, notes: n.notes, graph: n.graph })),
@@ -6996,10 +6999,74 @@ async function runAsyncArchitectureTests() {
     if (rc.confidenceTier === 'high') {
       throw new Error(`Expected competing confidence tier for neat H2SO4+KSCN, got high`);
     }
+    // Extended 桌面端已装 xTB 时同样不得绕过 pKa-Eq
+    const rcWithXtb = await runStage2ReactionVerification(
+      [h2so4, kscn],
+      res1.newNodes.map((n, i) => ({ tempKey: `p${i}`, title: n.title, notes: n.notes, graph: n.graph })),
+      { equiv: 1, solvent: 'neat', tempK: 298.15, pressureAtm: 1, enableStage2Verify: true },
+      {
+        mode: 'verify',
+        reactantCoeffs: [1, 1],
+        productCoeffs: [1, 1],
+        enableReactionT5: false,
+        enableXtbThermo: true,
+        xtbAvailable: true,
+        runXtbFn: async () => ({
+          success: true,
+          energyHartree: -10.0,
+          refinedXyz: '',
+          stdout: '',
+          stderr: '',
+          elapsedMs: 1,
+        }),
+      }
+    );
+    if (rcWithXtb.deltaGSource !== 'pKa-Eq' || rcWithXtb.deltaGKjMol === null || rcWithXtb.deltaGKjMol > 0) {
+      throw new Error(`xTB bypassed pKa-Eq on acid-base recompute: dg=${rcWithXtb.deltaGKjMol}, src=${rcWithXtb.deltaGSource}`);
+    }
+    // 3 反应物（含惰性旁观组分苯）重算同样受重原子骨架+氢变化图与 pKa-Eq 保护
+    const spectatorBz = {
+      id: 't99-c',
+      title: '苯',
+      x: 200,
+      y: 0,
+      graph: buildPresetGraph(
+        't99-c',
+        [
+          { id: 1, z: 6, x: 40, y: 0, implicit_h: 1 },
+          { id: 2, z: 6, x: 20, y: 35, implicit_h: 1 },
+          { id: 3, z: 6, x: -20, y: 35, implicit_h: 1 },
+          { id: 4, z: 6, x: -40, y: 0, implicit_h: 1 },
+          { id: 5, z: 6, x: -20, y: -35, implicit_h: 1 },
+          { id: 6, z: 6, x: 20, y: -35, implicit_h: 1 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 2, to: 3, order: 1 },
+          { id: 3, from: 3, to: 4, order: 2 },
+          { id: 4, from: 4, to: 5, order: 1 },
+          { id: 5, from: 5, to: 6, order: 2 },
+          { id: 6, from: 6, to: 1, order: 1 },
+        ],
+        false
+      ),
+    };
+    const rc3 = await runStage2ReactionVerification(
+      [h2so4, kscn, spectatorBz],
+      [
+        ...res1.newNodes.map((n, i) => ({ tempKey: `p${i}`, title: n.title, notes: n.notes, graph: n.graph })),
+        { tempKey: 'p2', title: '苯', notes: '', graph: spectatorBz.graph },
+      ],
+      { equiv: 1, solvent: 'neat', tempK: 298.15, pressureAtm: 1, enableStage2Verify: true },
+      { mode: 'verify', reactantCoeffs: [1, 1, 1], productCoeffs: [1, 1, 1], enableReactionT5: false, enableXtbThermo: false }
+    );
+    if (rc3.deltaGSource !== 'pKa-Eq' || rc3.deltaGKjMol === null || rc3.deltaGKjMol > 0) {
+      throw new Error(`3-reactant proton transfer bypassed pKa-Eq: dg=${rc3.deltaGKjMol}, src=${rc3.deltaGSource}`);
+    }
     results.push({
-      name: '回归测试 #99：H2SO4+KSCN 原子守恒(HNCS+KHSO4)、独立重算防BDE回退与能垒下界',
+      name: '回归测试 #99：H2SO4+KSCN 原子守恒(HNCS+KHSO4)、独立重算/xTB/三反应物防回退与传质半衰期',
       ok: true,
-      detail: `products=${titles.join(' + ')} (${formulas.join(',')}) | recompute ΔG=${rc.deltaGKjMol} [${rc.deltaGSource}], ΔG‡=${rc.deltaGDaggerKjMol}, tier=${rc.confidenceTier}`,
+      detail: `products=${titles.join(' + ')} (${formulas.join(',')}) | ΔG=${rc.deltaGKjMol} [pKa-Eq] | xtbGuard=${rcWithXtb.deltaGSource} | 3-reactant=${rc3.deltaGSource}`,
     });
   } catch (err) {
     results.push({
