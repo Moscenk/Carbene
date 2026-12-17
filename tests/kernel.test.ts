@@ -1,5 +1,6 @@
 import { validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
 import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
+import { computeRuntimeEdition } from '../src/kernel/runtimeEdition';
 import {
   computePourbaixDiagram,
   queryPourbaixPoint,
@@ -6827,6 +6828,66 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #97 (B4)：共识 byproduct key 多重集计数与双原子归一化对齐',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #98：运行版本分级（Web Lite / Desktop Lite / Standard / Extended）实时计算 =====
+  try {
+    const edWeb = computeRuntimeEdition({
+      isDesktop: false,
+      capabilities: null,
+      kbSqliteStats: null,
+      reactionModelStatus: null,
+      graphEditModelStatus: null,
+    });
+    const edLite = computeRuntimeEdition({
+      isDesktop: true,
+      capabilities: {
+        xtb: { available: false, path: null, version: null, message: '' },
+        obabel: { available: false, path: null, version: null, message: '' },
+      },
+      kbSqliteStats: { exists: false, dbPath: '', totalCount: 0, organicCount: 0, inorganicCount: 0, thermoCount: 0, spectrumCount: 0, nasa9Count: 0 },
+      reactionModelStatus: null,
+      graphEditModelStatus: { installed: false, onnxReady: false, builtinCoreReady: true, modelDir: '', modelPath: null, modelId: '', message: '' },
+    });
+    const edStd = computeRuntimeEdition({
+      isDesktop: true,
+      capabilities: {
+        xtb: { available: true, path: 'xtb.exe', version: '6.8.0', message: '' },
+        obabel: { available: false, path: null, version: null, message: '' },
+      },
+      kbSqliteStats: { exists: false, dbPath: '', totalCount: 0, organicCount: 0, inorganicCount: 0, thermoCount: 0, spectrumCount: 0, nasa9Count: 0 },
+      reactionModelStatus: null,
+      graphEditModelStatus: null,
+    });
+    const edExt = computeRuntimeEdition({
+      isDesktop: true,
+      capabilities: {
+        xtb: { available: true, path: 'xtb.exe', version: '6.8.0', message: '' },
+        obabel: { available: false, path: null, version: null, message: '' },
+      },
+      kbSqliteStats: { exists: true, dbPath: 'carbene_core.sqlite', totalCount: 521000, organicCount: 400000, inorganicCount: 121000, thermoCount: 50000, spectrumCount: 10000, nasa9Count: 2000 },
+      reactionModelStatus: null,
+      graphEditModelStatus: { installed: true, onnxReady: true, builtinCoreReady: true, modelDir: '', modelPath: 'graphedit_be.onnx', modelId: 'ge', message: '' },
+    });
+    if (
+      edWeb.label !== 'Web Lite' ||
+      edLite.label !== 'Desktop Lite' ||
+      edStd.label !== 'Desktop Standard' ||
+      edExt.label !== 'Desktop Extended'
+    ) {
+      throw new Error(`Unexpected edition labels: ${edWeb.label}, ${edLite.label}, ${edStd.label}, ${edExt.label}`);
+    }
+    results.push({
+      name: '回归测试 #98：Web Lite 与 Desktop Lite/Standard/Extended 版本分级随补充包实时更新',
+      ok: true,
+      detail: `web=${edWeb.label} | 0包=${edLite.label} | 1包=${edStd.label} | 52w+xTB+ONNX=${edExt.label}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #98：Web Lite 与 Desktop Lite/Standard/Extended 版本分级随补充包实时更新',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

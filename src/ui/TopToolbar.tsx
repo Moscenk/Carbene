@@ -34,6 +34,7 @@ import {
 import { isTauriRuntime, openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
+import { computeRuntimeEdition } from '../kernel/runtimeEdition';
 import { CarbeneLogo } from './CarbeneLogo';
 import {
   useWorkspaceStore,
@@ -71,6 +72,10 @@ export const TopToolbar: React.FC = () => {
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const batchCount = useWorkspaceStore((s) => s.batchRows.length);
   const aiConfig = useWorkspaceStore((s) => s.aiConfig);
+  const capabilities = useWorkspaceStore((s) => s.capabilities);
+  const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
+  const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
+  const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
 
   const isAiModelActive = Boolean(
     aiConfig &&
@@ -190,16 +195,42 @@ export const TopToolbar: React.FC = () => {
     setHeatmapMode(HEATMAP_CYCLE[(idx + 1) % HEATMAP_CYCLE.length]);
   };
 
+  const edition = computeRuntimeEdition({
+    isDesktop,
+    capabilities,
+    kbSqliteStats,
+    reactionModelStatus,
+    graphEditModelStatus,
+  });
+
+  const editionBadgeClass =
+    edition.id === 'web-lite'
+      ? 'bg-sky-500/15 text-sky-300 border-sky-500/40 hover:bg-sky-500/25'
+      : edition.id === 'desktop-extended'
+        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25'
+        : edition.id === 'desktop-standard'
+          ? 'bg-amber-500/15 text-amber-200 border-amber-500/40 hover:bg-amber-500/25'
+          : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700';
+
   return (
-    <header className="h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 flex items-center justify-between gap-2 select-none min-w-0">
-      {/* 左侧品牌与上下文返回/新建 */}
-      <div className="flex items-center gap-2 shrink-0 min-w-0">
-        <div className="flex items-center gap-1.5 pr-2 border-r border-slate-800 shrink-0">
+    <header className="h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-2 sm:px-3 flex items-center justify-between gap-1.5 sm:gap-2 select-none min-w-0">
+      {/* 左侧品牌、运行模式标识（Web Lite / Desktop Lite|Standard|Extended）与上下文返回/新建 */}
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
+        <div className="flex items-center gap-1.5 pr-1.5 sm:pr-2 border-r border-slate-800 shrink-0">
           <CarbeneLogo size={26} className="shrink-0" />
           <div className="leading-tight hidden sm:block">
             <div className="text-xs font-semibold text-slate-100">Carbene</div>
             <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">v{__APP_VERSION__}</div>
           </div>
+          <button
+            type="button"
+            onClick={() => openEnginesModal()}
+            title={edition.tooltip}
+            data-runtime-edition={edition.id}
+            className={`px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-semibold tracking-tight transition-colors shrink-0 ${editionBadgeClass}`}
+          >
+            {edition.label}
+          </button>
         </div>
 
         {editingNodeId ? (

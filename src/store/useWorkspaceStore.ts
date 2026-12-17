@@ -54,6 +54,7 @@ import {
   cancelL3Compute,
   dbSaveProject,
   getEngineCapabilities,
+  getKbSqliteStats,
   parseMolfileV2000,
   parseSdfBatch,
   recomputeCanvasDag,
@@ -80,6 +81,7 @@ import {
   saveAppConfigJson,
   saveTextFile,
   type GraphEditModelStatus,
+  type KbSqliteStats,
   type PortableInfo,
   type ReactionModelStatus,
   type ReactionPredictionResult,
@@ -919,6 +921,7 @@ export interface WorkspaceState {
   obabelCustomPath: string;
   aiConfig: PersistedAiConfig | null;
   capabilities: EngineCapabilities | null;
+  kbSqliteStats: KbSqliteStats | null;
 
   // 批量多分子 SDF 筛选表
   batchRows: SdfBatchRow[];
@@ -1359,6 +1362,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   obabelCustomPath: '',
   aiConfig: null,
   capabilities: null,
+  kbSqliteStats: null,
 
   batchRows: [],
   batchSourceName: '',
@@ -1367,8 +1371,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   refreshCapabilities: async () => {
     const { xtbCustomPath, obabelCustomPath } = get();
-    const caps = await getEngineCapabilities(xtbCustomPath, obabelCustomPath);
-    set({ capabilities: caps });
+    const [caps, kbStats, geStatus] = await Promise.all([
+      getEngineCapabilities(xtbCustomPath, obabelCustomPath),
+      getKbSqliteStats().catch(() => null),
+      isTauriRuntime() ? getGraphEditModelStatus().catch(() => null) : Promise.resolve(null),
+    ]);
+    set((s) => ({
+      capabilities: caps,
+      kbSqliteStats: kbStats ?? s.kbSqliteStats,
+      graphEditModelStatus: geStatus ?? s.graphEditModelStatus,
+    }));
   },
 
   downloadXtbEngine: async (mirrorPrefix) => {

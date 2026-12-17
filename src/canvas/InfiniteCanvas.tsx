@@ -546,6 +546,16 @@ export const InfiniteCanvas: React.FC = () => {
     button: number;
     moved: boolean;
   } | null>(null);
+  /** 移动端触控双指捏合缩放与单指平移状态 */
+  const activeTouchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStateRef = useRef<{
+    initDist: number;
+    initZoom: number;
+    initPanX: number;
+    initPanY: number;
+    initMidX: number;
+    initMidY: number;
+  } | null>(null);
   const marqueeRef = useRef<{
     startWx: number;
     startWy: number;
@@ -800,6 +810,38 @@ export const InfiniteCanvas: React.FC = () => {
     setEditingStoichBadge(null);
     setUnmatchedMixPrompt(null);
 
+    // 移动端触控：记录活点指针；双指时进入捏合缩放，单指触控空白处直接平移画布
+    if (e.pointerType === 'touch') {
+      activeTouchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouchPointersRef.current.size === 2) {
+        panDragRef.current = null;
+        marqueeRef.current = null;
+        setMarqueeBox(null);
+        const pts = Array.from(activeTouchPointersRef.current.values());
+        const rect = canvasHostRef.current?.getBoundingClientRect();
+        const midX = (pts[0].x + pts[1].x) / 2 - (rect?.left ?? 0);
+        const midY = (pts[0].y + pts[1].y) / 2 - (rect?.top ?? 0);
+        pinchStateRef.current = {
+          initDist: Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
+          initZoom: zoom,
+          initPanX: pan.x,
+          initPanY: pan.y,
+          initMidX: midX,
+          initMidY: midY,
+        };
+        return;
+      }
+      panDragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: pan.x,
+        origY: pan.y,
+        button: 0,
+        moved: false,
+      };
+      return;
+    }
+
     // 鼠标中键、右键拖拽、Space+左键 或 抓手模式左键 => 平移画布
     if (e.button === 1 || e.button === 2 || (e.button === 0 && (spacePressed || canvasToolMode === 'pan'))) {
       panDragRef.current = {
@@ -831,6 +873,28 @@ export const InfiniteCanvas: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    // 0. 移动端双指捏合缩放 + 双指中心平移
+    if (e.pointerType === 'touch' && activeTouchPointersRef.current.has(e.pointerId)) {
+      activeTouchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activeTouchPointersRef.current.size === 2 && pinchStateRef.current) {
+        const pts = Array.from(activeTouchPointersRef.current.values());
+        const rect = canvasHostRef.current?.getBoundingClientRect();
+        const curDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const curMidX = (pts[0].x + pts[1].x) / 2 - (rect?.left ?? 0);
+        const curMidY = (pts[0].y + pts[1].y) / 2 - (rect?.top ?? 0);
+        const ps = pinchStateRef.current;
+        const nextZoom = Math.max(0.2, Math.min(2.6, ps.initZoom * (curDist / ps.initDist)));
+        const worldMidX = (ps.initMidX - ps.initPanX) / ps.initZoom;
+        const worldMidY = (ps.initMidY - ps.initPanY) / ps.initZoom;
+        setZoom(nextZoom);
+        setPan({
+          x: curMidX - worldMidX * nextZoom,
+          y: curMidY - worldMidY * nextZoom,
+        });
+        return;
+      }
+    }
+
     // 1. 从卡片右侧端口拉出的实时连线
     if (portDragRef.current) {
       const p = portDragRef.current;
@@ -915,6 +979,12 @@ export const InfiniteCanvas: React.FC = () => {
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      activeTouchPointersRef.current.delete(e.pointerId);
+      if (activeTouchPointersRef.current.size < 2) {
+        pinchStateRef.current = null;
+      }
+    }
     const activeTarget = dropTargetRef.current;
     dropTargetRef.current = null;
     setDropTarget(null);
@@ -1053,12 +1123,13 @@ export const InfiniteCanvas: React.FC = () => {
   return (
     <div
       ref={canvasHostRef}
-      className={`relative flex-1 min-h-0 w-full h-full bg-[#080d1a] overflow-hidden ${
+      className={`relative flex-1 min-h-0 w-full h-full bg-[#080d1a] overflow-hidden touch-none ${
         spacePressed ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
       }`}
       onPointerDown={handleBgPointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onContextMenu={(e) => {
         const target = e.target as HTMLElement | null;
         if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
@@ -3352,7 +3423,7 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 右下角画布悬浮控件 */}
       <div
         data-layer="overlay"
-        className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-800 rounded-lg p-1 shadow-xl text-xs"
+        className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-800 rounded-lg p-1 shadow-xl text-xs max-w-[calc(100vw-1.5rem)] overflow-x-auto"
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
       >

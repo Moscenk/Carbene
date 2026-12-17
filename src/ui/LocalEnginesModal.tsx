@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Cpu, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { isReactionModelReady, isTauriRuntime } from '../kernel/kernelBridge';
+import { computeRuntimeEdition } from '../kernel/runtimeEdition';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 /** 下载进度条：下载中显示百分比与已下载体积，解压/配置中显示阶段文案 */
@@ -54,6 +55,7 @@ export const LocalEnginesModal: React.FC = () => {
   const downloadGraphEditModel = useWorkspaceStore((s) => s.downloadGraphEditModel);
 
   const capabilities = useWorkspaceStore((s) => s.capabilities);
+  const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
   const xtbCustomPath = useWorkspaceStore((s) => s.xtbCustomPath);
   const obabelCustomPath = useWorkspaceStore((s) => s.obabelCustomPath);
   const setXtbCustomPath = useWorkspaceStore((s) => s.setXtbCustomPath);
@@ -92,6 +94,13 @@ export const LocalEnginesModal: React.FC = () => {
   const flashError = (msg: string) => setNotice({ text: msg, kind: 'error' });
 
   const reactionReady = isReactionModelReady(reactionModelStatus);
+  const edition = computeRuntimeEdition({
+    isDesktop,
+    capabilities,
+    kbSqliteStats,
+    reactionModelStatus,
+    graphEditModelStatus,
+  });
 
   return (
     <div
@@ -153,6 +162,49 @@ export const LocalEnginesModal: React.FC = () => {
             </div>
           )}
 
+          {/* 运行形态与补充包分级总览 */}
+          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-slate-100">当前运行版本</span>
+                <span
+                  className={`px-2 py-0.5 rounded font-mono font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] ${
+                    edition.id === 'desktop-extended'
+                      ? 'cb-pill-success'
+                      : edition.id === 'desktop-standard'
+                        ? 'cb-pill-accent'
+                        : edition.id === 'web-lite'
+                          ? 'cb-pill-warn'
+                          : 'cb-btn-secondary'
+                  }`}
+                >
+                  {edition.label}
+                </span>
+              </div>
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                {edition.shortDesc}
+              </span>
+            </div>
+            {isDesktop && edition.packs.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {edition.packs.map((pack) => (
+                  <span
+                    key={pack.key}
+                    className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
+                      pack.installed ? 'cb-pill-success' : 'cb-btn-secondary opacity-75'
+                    }`}
+                  >
+                    {pack.installed ? '✓' : '○'} {pack.label} · {pack.detail}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-slate-400 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                Web Lite 使用浏览器纯前端 WASM 内核、10k 精选扩展库与 L1 键能估算；完整 52w 离线核心库、NASA9 无机 GEM、GFN2-xTB 与本地 ONNX 模型请在桌面版中按需安装。
+              </p>
+            )}
+          </div>
+
           {/* 内置化学内核 */}
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">
             <div className="flex items-center justify-between">
@@ -202,6 +254,7 @@ export const LocalEnginesModal: React.FC = () => {
                     onClick={() => {
                       setNotice(null);
                       void downloadXtbEngine(xtbMirror.trim() || undefined)
+                        .then(() => Promise.all([refreshCapabilities(), refreshReactionModelStatus(), refreshGraphEditModelStatus()]))
                         .then(() => flash('GFN2-xTB 已下载并安装就绪'))
                         .catch((err: unknown) =>
                           flashError(err instanceof Error ? err.message : String(err))
@@ -265,6 +318,7 @@ export const LocalEnginesModal: React.FC = () => {
                       setNotice(null);
                       setIsDownloadingInt8(true);
                       void downloadInt8Model(hfMirror.trim() || undefined)
+                        .then(() => Promise.all([refreshCapabilities(), refreshReactionModelStatus(), refreshGraphEditModelStatus()]))
                         .then(() => flash('ReactionT5 INT8 模型已就绪，Rust 原生 ONNX 零 Python 离线推理已激活'))
                         .catch((err: unknown) =>
                           flashError(err instanceof Error ? err.message : String(err))
@@ -342,6 +396,7 @@ export const LocalEnginesModal: React.FC = () => {
                         mirrorPrefix: hfMirror.trim() || undefined,
                         localPath: geLocalPath.trim() || undefined,
                       })
+                        .then(() => Promise.all([refreshCapabilities(), refreshReactionModelStatus(), refreshGraphEditModelStatus()]))
                         .then(() => flash('GraphEdit-BE ONNX 扩展已就绪，图编辑交叉比对已激活'))
                         .catch((err: unknown) =>
                           flashError(err instanceof Error ? err.message : String(err))
@@ -445,7 +500,11 @@ export const LocalEnginesModal: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              void Promise.all([refreshCapabilities(), refreshReactionModelStatus()]).then(() =>
+              void Promise.all([
+                refreshCapabilities(),
+                refreshReactionModelStatus(),
+                refreshGraphEditModelStatus(),
+              ]).then(() =>
                 flash('已完成本地计算引擎与离线模型重新探测')
               );
             }}
