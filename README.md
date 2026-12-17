@@ -7,23 +7,21 @@
 **一款本地运行的开源化学画图与分析桌面工作台**  
 2D 结构式绘制与反应推演 · 多标签页合成画布 · 3D 构象与量子计算 · 56 万级离线库 / ELN 实验单 / AI 辅助
 
-<!-- Row 1: Release, Community & CI Pipelines -->
+<!-- Row 1: Release, Community, CI & License -->
 [![Release](https://img.shields.io/github/v/release/Moscenk/Carbene?style=flat-square&color=C8231B&label=Release)](https://github.com/Moscenk/Carbene/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Moscenk/Carbene/total?style=flat-square&color=111111&label=Downloads)](https://github.com/Moscenk/Carbene/releases)
 [![Stars](https://img.shields.io/github/stars/Moscenk/Carbene?style=flat-square&color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
-[![Release CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/release.yml?style=flat-square&logo=githubactions&logoColor=white&label=Release%20CI)](https://github.com/Moscenk/Carbene/actions/workflows/release.yml)
-[![Android APK](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/android.yml?branch=main&style=flat-square&logo=android&logoColor=white&label=Android%20APK)](https://github.com/Moscenk/Carbene/actions/workflows/android.yml)
-[![Web Demo](https://img.shields.io/badge/Web%20Demo-Web%20Lite-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-C8231B?style=flat-square&logo=gnu&logoColor=white)](COPYING)
 
-<!-- Row 2: Tech Stack, Runtime & License -->
+<!-- Row 2: Tech Stack, Runtime & Demo -->
 [![Rust](https://img.shields.io/badge/Rust-chem--core-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
 [![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
 [![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-Rust%20Native-111111?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-C8231B?style=flat-square&logo=gnu&logoColor=white)](COPYING)
+[![Web Demo](https://img.shields.io/badge/Web%20Demo-Web%20Lite-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 
 **[🚀 免下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · **[📦 下载最新版（Win / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
@@ -39,7 +37,7 @@
 
 ![Carbene v0.7.0 统一反应执行管线、宏观实验引擎、论文出版排版与全平台分级架构](docs/assets/editions-architecture-v070.svg)
 
-![Carbene v0.7.0 构成主义大色块工作台：多标签合成画布、包豪斯纯白默认主题、统一更纱黑体排版、双区画布操作坞与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.7.0 瑞士包豪斯暖白工作台：红白蓝克制色块层级、多标签合成画布、统一更纱黑体排版、双区画布操作坞与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -54,11 +52,11 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
 ### v0.7.0 新特性亮点
-- **构成主义视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
-  - 全站切换至**构成主义海报（Constructivist Poster）**视觉语言：默认纯白基底（`包豪斯纯白`）、0px 直角几何大色块、统一 1px 建筑外廓线、全站内置 **Sarasa UI SC（更纱黑体）** 彻底消除中英文字体混用与锯齿，并重排顶栏布局（左侧文件流 + 居中搜索大色块 + 右侧历史/检查器/AI/逆合成/视图/工具箱/引擎/⌘K），「主题与配色」归入「视图」菜单；
-  - 新增**「鲜明 / 朴素」**一键风格切换，6 套内置配色分为**鲜明**（`暖白` / `冷白` / `暗夜`）与**朴素**（`温馨` / `护眼` / `灰阶`）。
-- **2D 四档氢显示（带全图避碰）、对称画布交互与 3D 表面渲染修复**：
-  - 顶栏「视图」新增 **2D 氢原子四档显示（智能 / 全展开 / 杂原子 / 全合并）**，内置端基 120°/90° 几何排布与全图原子/键段净空避碰算法，杜绝显式 `X–H` 键落入其他化学键中间；
+- **瑞士/包豪斯视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
+  - 全站升级为克制通透的瑞士/包豪斯视觉体系：默认**暖白**基底（`#FAF9F5` 画布 + `#FFFFFF` 纯白面板 + `1px` 建筑细线）、无框排版按钮配竖向分隔线，严格收敛红白蓝职责（**红**仅用于品牌标与主创建动作，**蓝**仅用于当前激活状态），全站内置 **Sarasa UI SC（更纱黑体）**，「主题与配色」归入「视图」菜单；
+  - 新增**「鲜明 / 朴素」**一键风格切换，6 套内置配色分为**鲜明**（`暖白` / `冷白` / `暗夜`）与**朴素**（`温馨` / `护眼` / `灰阶`），全量通过 WCAG 对比度审计。
+- **2D 四档氢显示（统一有机/无机智能规则 + 全图避碰）、对称画布交互与 3D 表面渲染修复**：
+  - 顶栏「视图」新增 **2D 氢原子四档显示（智能 / 全展开 / 杂原子 / 全合并）**：**「智能」**模式统一有机与无机含氧酸规则（`HSO₄⁻`、`H₂SO₄`、`HNO₃`、`H₃PO₄`、`HCO₃⁻` 与醇/酚/羧酸/胺均默认合并 `OH / NH₂ / SH`，同时保留单核小分子几何与 `B–H / Al–H / Si–H / P–H / 金属 M–H` 显式键），并内置端基 120°/90° 排布与全图净空避碰算法；
   - 画布底部重构为构成主义双区操作坞，支持「选择/拖动」对称右键交互（选择模式右键平移、拖动模式右键矩形框选）；修复 3Dmol.js `VdW` 范德华表面与 `极性 (ESP)` 全原子 Gasteiger–Marsili 部分电荷静电势表面同步渲染；产物卡片写入严格幂等防重复。
 - **架构升级：统一反应执行管线与零告警工程底座**：
   - 新增 `src/kernel/reactionPipeline.ts` 统一反应执行管线（`executeUnifiedReactionPipeline` 与 `buildEngineRuntimeRegistry`），将一阶段规则/热力学漏斗、二阶段异步 AI/量子校验（支持 `AbortSignal` 与耗时遥测）及宏观实验快照收口至单一强类型契约；
@@ -94,7 +92,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **标签自动避碰、手性检查与四级结构命名**：电荷、`(R)/(S)`、`(E)/(Z)`、HBD/HBA 标注自动避开化学键；产物卡片、副标题与分子检查器自动接入 **L1 核心 1 万库 → L2 55.7 万 SQLite → L3 PubChem InChIKey → L4 离线确定性 IUPAC + 《有机化合物命名原则（2017）》中文规则** 四级命名链（例如自动生成 `(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸`）。
 - **弯箭头推演与 304+ 模板库**：在同一张图上画双电子弯箭头（`2e`）或单电子自由基鱼钩（`1e`），按 `Enter` 自动结算断键、成键、形式电荷并生成含系统命名的产物节点（支持完整 118 种元素）；内置 **304+ 结构模板**（芳环、杂环、桥环、保护基、配体、常见药物），支持点击原子挂载或点击化学键并环融合。
 
-![2D Editor in v0.6.2: ChemDraw-style left vertical floating tool and element rail, clean breadcrumb topbar, mitered ester geometry, and live 3D viewer](docs/assets/screenshot-toolbar.png)
+![2D Editor in v0.7.0: ChemDraw-style left vertical floating tool and element rail, warm-white Swiss Bauhaus topbar, mitered ester geometry, and live 3D viewer](docs/assets/screenshot-toolbar.png)
 
 #### 2. 浏览器式多标签页画布、直接拖拽推演与 25+189 机理图谱
 - **浏览器式多标签页画布**：顶部标签栏支持 `localStorage` 自动保存、双击内联重命名、拖拽排序、中键/直接关闭、右键菜单（复制/关闭其他）、**`+ 新画布 ▾`** 快速开启空白画布或教学示范关、独立 `pan`/`zoom` 视口记忆，以及 `Alt+N`/`Alt+W`/`Alt+1..9` 快捷键。
@@ -111,11 +109,11 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - **直接拉线与边热力学**：从端口拖出连线或合并为共反应物（`+`）；任意反应边可一键 **`计算 ΔG`**（优先 GFN2-xTB，无后端时回退 L1 BDE + 熵变估算）。
 - **25 套精绘弯箭头图谱 + 189+ 反应机理库 + 底物实时动态机理**：内置包含 Diels–Alder、`Sₙ1`、`SᴇAr` 硝化、格氏加成、Fischer 酯化、Wittig、Suzuki 偶联、Claisen、Beckmann、硼氢化、Daniell 氧化还原等 **25 套语义几何锚定弯箭头动画**，并与全量 **189+ 条可检索反应机理库（含 Eyring ΔG‡ 能垒曲线）** 打通；针对用户自己绘制的卤代烃 / 烯烃 / 羰基底物，还能实时把弯箭头投影到底物骨架上演示。
 
-![Quick Add Substance modal in v0.6.2: responsive 5x20 desktop / 2x20 mobile grid across 10,000 curated entries and 557,468 Tier 1 SQLite records with explicit candidate confirmation bar](docs/assets/screenshot-quick-add.png)
+![Quick Add Substance modal in v0.7.0: responsive 5x20 desktop / 2x20 mobile grid across 10,000 curated entries and 557,468 Tier 1 SQLite records with explicit candidate confirmation bar](docs/assets/screenshot-quick-add.png)
 
-![Mechanism Visual Atlas in v0.6.2: 25 geometrically anchored curved-arrow animations integrated with the 189+ searchable reaction knowledge base](docs/assets/screenshot-mechanism-atlas.png)
+![Mechanism Visual Atlas in v0.7.0: 25 geometrically anchored curved-arrow animations integrated with the 189+ searchable reaction knowledge base](docs/assets/screenshot-mechanism-atlas.png)
 
-![Offline Substance Encyclopedia in v0.6.2: 1:2 list-to-detail layout, 10,000 curated entries + 557,468 SQLite FTS5 expansion, and macro beaker vs. micro structure cards](docs/assets/screenshot-encyclopedia.png)
+![Offline Substance Encyclopedia in v0.7.0: 1:2 list-to-detail layout, 10,000 curated entries + 557,468 SQLite FTS5 expansion, and macro beaker vs. micro structure cards](docs/assets/screenshot-encyclopedia.png)
 
 ![Textbook 1e radical fish-hook atlas: Triplet :CH₂ Skell hypothesis](docs/assets/screenshot-triplet-atlas.png)
 
@@ -206,11 +204,11 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 
 ### What's New in v0.7.0
 
-- **Constructivist Poster UI & Vivid / Plain Dual-Tone 6-Theme System**:
-  - Redesigns the entire workbench in a crisp **Constructivist Poster** language (`bauhaus-studio` pure-white default, 0px architectural geometry, unified 1px structural borders, flat tonal color blocks, bundled **Sarasa UI SC** font everywhere, and a rebalanced top toolbar with **Theme & Palette** moved into the **View** menu).
-  - Adds a 1-click **Vivid / Plain** (`鲜明 / 朴素`) style-tone switcher grouping the 6 built-in themes into **Vivid Constructivist** (`Bauhaus Pure White`, `Cool Constructivist`, `Dark Constructivist`) and **Plain Paper & Ink** (`E-Paper Warm`, `Forest Sage`, `Monochrome High-Contrast`).
-- **4-Mode 2D Hydrogen Display, Symmetric Canvas Controls & 3D Surface Fixes**:
-  - Adds 4-mode 2D hydrogen display (`Smart / All / Heteroatom / Merged`) with textbook terminal bond angles and full-graph atom/bond collision avoidance so explicit `X–H` bonds never overlap adjacent bonds.
+- **Swiss Bauhaus Warm-White UI & Vivid / Plain Dual-Tone 6-Theme System**:
+  - Redesigns the workbench in a crisp, restrained **Swiss Bauhaus** language (`Warm White` `#FAF9F5` canvas + `#FFFFFF` panels, borderless typographic ghost controls with `1px` vertical dividers, disciplined Red-White-Blue hierarchy where Red marks brand + primary creation CTAs and Blue marks active states, bundled **Sarasa UI SC** font everywhere, and **Theme & Palette** moved into the **View** menu).
+  - Adds a 1-click **Vivid / Plain** (`鲜明 / 朴素`) switcher grouping the 6 built-in themes into **Vivid** (`Warm White`, `Cool White`, `Dark`) and **Plain** (`Warm Paper`, `Eye Care`, `Monochrome`), verified with zero WCAG contrast failures across all 6 themes.
+- **Unified 4-Mode 2D Hydrogen Display, Symmetric Canvas Controls & 3D Surface Fixes**:
+  - Adds 4-mode 2D hydrogen display (`Smart / All / Heteroatom / Merged`) with a unified organic/inorganic `Smart` rule (merging `-OH / -NH₂ / -SH / -CHₓ` on both organic molecules and inorganic oxyacids such as `HSO₄⁻`, `H₂SO₄`, `HNO₃`, and `H₃PO₄`, while preserving single-heavy-atom geometries and explicit `B–H / Al–H / Si–H / P–H / Metal–H` hydrides) plus full-graph collision avoidance.
   - Rebuilds the bottom canvas dock into a two-zone Constructivist bar with symmetric right-click drag-pan (`Select` mode) and right-click marquee box-select (`Pan` mode), fixes synchronous 3D `VdW` and `ESP` polarity surface rendering (all-atom Gasteiger–Marsili charges), and enforces idempotent product card writes.
 - **Architecture Upgrade & Zero-Warning Build Pipeline**:
   - Introduces a unified reaction execution pipeline and runtime registry (`src/kernel/reactionPipeline.ts`) consolidating Stage 1 deterministic chemistry, Stage 2 async AI/quantum verification (`AbortSignal` + telemetry), and macroscopic process snapshots under one strongly typed contract.

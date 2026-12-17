@@ -189,43 +189,120 @@ export function computeAtomLabelLayout(
 export type HydrogenDisplayMode = 'smart' | 'all' | 'hetero' | 'none';
 
 /**
- * 2D 氢原子四档显示模式非破坏性展开（仅用于前端 SVG 渲染与 viewBox 计算，不修改底层 ChemGraph）：
- * - 'smart'（智能，默认）：孤立无机小分子/氢化物（如 H₂O、OH⁻、H₃O⁺、NH₃、NH₄⁺、AlH₄⁻、BH₄⁻、H₂S、HCl）
- *   及不含碳的小无机酸/分子（如 H₂SO₄、HSO₄⁻、HNO₃、H₃PO₄、H₂O₂）自动展开为显式 X—H 键；
- *   有机分子保持 IUPAC/ACS 骨骼式（OH/NH₂/CH₃ 合并）。
+ * 2D 氢原子四档显示模式非破坏性转换（仅用于前端 SVG 渲染与 viewBox 计算，不修改底层 ChemGraph）：
+ * - 'smart'（智能，默认，有机与无机统一规则）：
+ *   1) 多核分子（heavyCount > 1）：统一合并 C/N/O/S 上的常规氢（-OH / -NH₂ / -NH- / -SH / -CHₓ），
+ *      使硫酸氢根（HSO₄⁻）、H₂SO₄、HNO₃、H₃PO₄、HCO₃⁻ 与有机醇/酚/羧酸/胺均以紧凑 OH/NH₂/SH 显示
+ *      （若底层图含非立体显式 O–H / N–H / S–H / C–H 也会自动折叠）；
+ *      仅展开非 C/N/O/S 的直接氢化物键（如 B–H / Al–H / Si–H / P–H / 金属 M–H，例如亚磷酸 H₃PO₃ 的 P–H）。
+ *   2) 单重原子物种（heavyCount === 1）：展开 X–H 键呈现真实几何（H₂O、NH₃、NH₄⁺、CH₄、:CH₂、BH₄⁻、AlH₄⁻、HCl 等），
+ *      但 OH⁻ / SH⁻ 保持紧凑合并（HO⁻ / HS⁻）。
  * - 'all'（全展开）：展开全部碳氢键与杂原子氢键。
- * - 'hetero'（杂原子展开）：仅展开非碳原子上的氢（O—H / N—H / S—H / P—H / Al—H 等）。
- * - 'none'（全合并）：保持紧凑骨骼式，不额外展开隐式氢。
+ * - 'hetero'（杂原子展开）：仅展开非碳原子上的氢（O–H / N–H / S–H / P–H / Al–H 等），折叠非立体显式 C–H。
+ * - 'none'（全合并）：保持紧凑骨骼式，不额外展开隐式氢，并折叠非立体显式单键氢。
  */
 export function expandGraphHydrogensForDisplay(
   graph: ChemGraph,
   mode: HydrogenDisplayMode = 'smart'
 ): ChemGraph {
-  if (mode === 'none' || !graph || graph.atoms.length === 0) return graph;
+  if (!graph || graph.atoms.length === 0) return graph;
 
-  const heavyAtoms = graph.atoms.filter((a) => a.atomic_num !== 1);
+  const heavyAtomsInit = graph.atoms.filter((a) => a.atomic_num !== 1);
+  const heavyCountInit = heavyAtomsInit.length;
+
+  // 第一阶段：在 smart / none / hetero 模式下，将冗余的非立体显式单键 H 折叠回父重原子的 implicit_h，
+  // 彻底统一「显式氢输入」与「隐式氢输入」的渲染表现（例如 HSO₄⁻ / H₂SO₄ 的 O–H 自动合并为 OH）。
+  let workingGraph = graph;
+  if (mode !== 'all' && heavyCountInit > 1) {
+    const atomMap0 = new Map<number, AtomNode>();
+    for (const a of graph.atoms) atomMap0.set(a.id, a);
+    const bondsByAtom0 = new Map<number, BondEdge[]>();
+    for (const a of graph.atoms) bondsByAtom0.set(a.id, []);
+    for (const b of graph.bonds) {
+      bondsByAtom0.get(b.from)?.push(b);
+      bondsByAtom0.get(b.to)?.push(b);
+    }
+
+    const collapsibleHIds = new Set<number>();
+    const foldedCountByParent = new Map<number, number>();
+    const MERGED_ELEMENTS_SMART = new Set([6, 7, 8, 16]); // C, N, O, S
+
+    for (const a of graph.atoms) {
+      if (a.atomic_num !== 1) continue;
+      if ((a.formal_charge ?? 0) !== 0 || (a.radical_electrons ?? 0) !== 0) continue;
+      const inc = bondsByAtom0.get(a.id) ?? [];
+      if (inc.length !== 1) continue;
+      const b = inc[0];
+      if (b.order !== 1 || b.stereo !== 'None') continue;
+      const parentId = b.from === a.id ? b.to : b.from;
+      const parent = atomMap0.get(parentId);
+      if (!parent || parent.atomic_num === 1) continue;
+
+      const shouldFold =
+        mode === 'none'
+          ? (parent.radical_electrons ?? 0) === 0
+          : mode === 'hetero'
+            ? parent.atomic_num === 6 && (parent.radical_electrons ?? 0) === 0
+            : // smart：统一折叠 C / N / O / S 上非自由基常规氢
+              MERGED_ELEMENTS_SMART.has(parent.atomic_num) &&
+              (parent.radical_electrons ?? 0) === 0;
+
+      if (shouldFold) {
+        collapsibleHIds.add(a.id);
+        foldedCountByParent.set(parentId, (foldedCountByParent.get(parentId) ?? 0) + 1);
+      }
+    }
+
+    if (collapsibleHIds.size > 0) {
+      workingGraph = {
+        ...graph,
+        atoms: graph.atoms
+          .filter((a) => !collapsibleHIds.has(a.id))
+          .map((a) => {
+            const add = foldedCountByParent.get(a.id);
+            return add ? { ...a, implicit_h: (a.implicit_h ?? 0) + add } : a;
+          }),
+        bonds: graph.bonds.filter(
+          (b) => !collapsibleHIds.has(b.from) && !collapsibleHIds.has(b.to)
+        ),
+      };
+    }
+  }
+
+  if (mode === 'none') return workingGraph;
+
+  const heavyAtoms = workingGraph.atoms.filter((a) => a.atomic_num !== 1);
   const heavyCount = heavyAtoms.length;
-  const hasCarbon = heavyAtoms.some((a) => a.atomic_num === 6);
-  const isSmallInorganic = heavyCount === 1 || (!hasCarbon && heavyCount <= 6);
+  const MERGED_ELEMENTS_SMART = new Set([6, 7, 8, 16]); // C, N, O, S
 
   const shouldExpandAtom = (atom: AtomNode): boolean => {
     if (atom.atomic_num === 1 || (atom.implicit_h ?? 0) <= 0) return false;
     if (mode === 'all') return true;
     if (mode === 'hetero') return atom.atomic_num !== 6;
-    // smart 模式
-    if (heavyCount === 1) return true;
-    if (isSmallInorganic) return atom.atomic_num !== 6;
-    return false;
+    // smart 模式：单重原子小分子展开几何（OH⁻ / SH⁻ 除外），多核分子统一合并 C/N/O/S 氢，仅展开 B/Al/Si/P/金属氢键
+    if (heavyCount === 1) {
+      if (
+        (atom.atomic_num === 8 || atom.atomic_num === 16) &&
+        atom.formal_charge === -1 &&
+        atom.implicit_h === 1
+      ) {
+        return false;
+      }
+      return true;
+    }
+    return !MERGED_ELEMENTS_SMART.has(atom.atomic_num);
   };
 
   let anyExpanded = false;
-  for (const a of graph.atoms) {
+  for (const a of workingGraph.atoms) {
     if (shouldExpandAtom(a)) {
       anyExpanded = true;
       break;
     }
   }
-  if (!anyExpanded) return graph;
+  if (!anyExpanded) return workingGraph;
+
+  graph = workingGraph;
 
   const atomById = new Map<number, AtomNode>();
   for (const a of graph.atoms) atomById.set(a.id, a);

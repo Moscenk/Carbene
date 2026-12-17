@@ -525,15 +525,16 @@ export const TopToolbar: React.FC = () => {
                 <div className="grid grid-cols-4 gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
                   {(
                     [
-                      { id: 'smart', label: '智能' },
-                      { id: 'all', label: '全展开' },
-                      { id: 'hetero', label: '杂原子' },
-                      { id: 'none', label: '全合并' },
+                      { id: 'smart', label: '智能', tip: '智能：统一合并 OH/NH₂/SH/CH（含 HSO₄⁻、H₂SO₄ 等），仅展开单核小分子与 B/Si/P/金属氢键' },
+                      { id: 'all', label: '全展开', tip: '全展开：显式绘制全部 C–H 与杂原子 X–H 键' },
+                      { id: 'hetero', label: '杂原子', tip: '杂原子：仅展开非碳原子上的 X–H 键，合并 C–H' },
+                      { id: 'none', label: '全合并', tip: '全合并：紧凑骨骼式，折叠所有常规单键氢' },
                     ] as const
                   ).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
+                      title={opt.tip}
                       onClick={() => setHydrogenDisplayMode(opt.id)}
                       className={`px-1 py-1 text-center transition-colors ${
                         hydrogenDisplayMode === opt.id
