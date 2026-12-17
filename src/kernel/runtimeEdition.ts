@@ -10,7 +10,15 @@ export type RuntimeEditionId =
   | 'web-lite'
   | 'desktop-lite'
   | 'desktop-standard'
-  | 'desktop-extended';
+  | 'desktop-extended'
+  | 'mobile-lite'
+  | 'mobile-standard'
+  | 'mobile-extended';
+
+export function isMobileRuntime(platform?: string | null): boolean {
+  const p = (platform ?? '').toLowerCase();
+  return p === 'android' || p === 'ios';
+}
 
 export interface RuntimeEditionPackItem {
   key: 'kb52w' | 'xtb' | 'reaction_t5' | 'graphedit' | 'obabel';
@@ -21,7 +29,14 @@ export interface RuntimeEditionPackItem {
 
 export interface RuntimeEditionInfo {
   id: RuntimeEditionId;
-  label: 'Web Lite' | 'Desktop Lite' | 'Desktop Standard' | 'Desktop Extended';
+  label:
+    | 'Web Lite'
+    | 'Desktop Lite'
+    | 'Desktop Standard'
+    | 'Desktop Extended'
+    | 'Mobile Lite'
+    | 'Mobile Standard'
+    | 'Mobile Extended';
   shortDesc: string;
   tooltip: string;
   installedCount: number;
@@ -31,6 +46,7 @@ export interface RuntimeEditionInfo {
 
 export interface RuntimeEditionInput {
   isDesktop: boolean;
+  isMobile?: boolean;
   capabilities: EngineCapabilities | null;
   kbSqliteStats: KbSqliteStats | null;
   reactionModelStatus: ReactionModelStatus | null;
@@ -106,6 +122,7 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
     },
   ];
 
+  const isMobile = Boolean(input.isMobile);
   const installedCount = packs.filter((p) => p.installed).length;
   const hasAnyAi = hasReactionT5 || hasGraphEdit;
 
@@ -113,7 +130,21 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
   let label: RuntimeEditionInfo['label'];
   let shortDesc: string;
 
-  if (installedCount === 0) {
+  if (isMobile) {
+    if (installedCount === 0) {
+      id = 'mobile-lite';
+      label = 'Mobile Lite';
+      shortDesc = '移动端内置核心（未装本地补充包）';
+    } else if ((hasKb52w && (hasXtb || hasAnyAi)) || installedCount >= 3) {
+      id = 'mobile-extended';
+      label = 'Mobile Extended';
+      shortDesc = `移动端全功能扩展（已装 ${installedCount}/${packs.length} 补充包）`;
+    } else {
+      id = 'mobile-standard';
+      label = 'Mobile Standard';
+      shortDesc = `移动端标准版（已装 ${installedCount}/${packs.length} 补充包）`;
+    }
+  } else if (installedCount === 0) {
     id = 'desktop-lite';
     label = 'Desktop Lite';
     shortDesc = '纯内置核心（未装本地补充包）';

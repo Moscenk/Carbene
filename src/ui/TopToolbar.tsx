@@ -34,7 +34,7 @@ import {
 import { isTauriRuntime, openChemFile } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
-import { computeRuntimeEdition } from '../kernel/runtimeEdition';
+import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
 import { CarbeneLogo } from './CarbeneLogo';
 import {
   useWorkspaceStore,
@@ -74,6 +74,7 @@ export const TopToolbar: React.FC = () => {
   const aiConfig = useWorkspaceStore((s) => s.aiConfig);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
+  const runtimePlatform = useWorkspaceStore((s) => s.runtimePlatform);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
 
@@ -197,6 +198,7 @@ export const TopToolbar: React.FC = () => {
 
   const edition = computeRuntimeEdition({
     isDesktop,
+    isMobile: isMobileRuntime(runtimePlatform),
     capabilities,
     kbSqliteStats,
     reactionModelStatus,
@@ -206,9 +208,9 @@ export const TopToolbar: React.FC = () => {
   const editionBadgeClass =
     edition.id === 'web-lite'
       ? 'bg-sky-500/15 text-sky-300 border-sky-500/40 hover:bg-sky-500/25'
-      : edition.id === 'desktop-extended'
+      : edition.id === 'desktop-extended' || edition.id === 'mobile-extended'
         ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25'
-        : edition.id === 'desktop-standard'
+        : edition.id === 'desktop-standard' || edition.id === 'mobile-standard'
           ? 'bg-amber-500/15 text-amber-200 border-amber-500/40 hover:bg-amber-500/25'
           : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700';
 

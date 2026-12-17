@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Cpu, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { isReactionModelReady, isTauriRuntime } from '../kernel/kernelBridge';
-import { computeRuntimeEdition } from '../kernel/runtimeEdition';
+import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 /** 下载进度条：下载中显示百分比与已下载体积，解压/配置中显示阶段文案 */
@@ -56,6 +56,7 @@ export const LocalEnginesModal: React.FC = () => {
 
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
+  const runtimePlatform = useWorkspaceStore((s) => s.runtimePlatform);
   const xtbCustomPath = useWorkspaceStore((s) => s.xtbCustomPath);
   const obabelCustomPath = useWorkspaceStore((s) => s.obabelCustomPath);
   const setXtbCustomPath = useWorkspaceStore((s) => s.setXtbCustomPath);
@@ -96,6 +97,7 @@ export const LocalEnginesModal: React.FC = () => {
   const reactionReady = isReactionModelReady(reactionModelStatus);
   const edition = computeRuntimeEdition({
     isDesktop,
+    isMobile: isMobileRuntime(runtimePlatform),
     capabilities,
     kbSqliteStats,
     reactionModelStatus,
@@ -169,9 +171,9 @@ export const LocalEnginesModal: React.FC = () => {
                 <span className="font-semibold text-slate-100">当前运行版本</span>
                 <span
                   className={`px-2 py-0.5 rounded font-mono font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] ${
-                    edition.id === 'desktop-extended'
+                    edition.id === 'desktop-extended' || edition.id === 'mobile-extended'
                       ? 'cb-pill-success'
-                      : edition.id === 'desktop-standard'
+                      : edition.id === 'desktop-standard' || edition.id === 'mobile-standard'
                         ? 'cb-pill-accent'
                         : edition.id === 'web-lite'
                           ? 'cb-pill-warn'

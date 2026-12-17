@@ -6872,18 +6872,48 @@ async function runAsyncArchitectureTests() {
       reactionModelStatus: null,
       graphEditModelStatus: { installed: true, onnxReady: true, builtinCoreReady: true, modelDir: '', modelPath: 'graphedit_be.onnx', modelId: 'ge', message: '' },
     });
+    const edMobLite = computeRuntimeEdition({
+      isDesktop: true,
+      isMobile: true,
+      capabilities: {
+        xtb: { available: false, path: null, version: null, message: '' },
+        obabel: { available: false, path: null, version: null, message: '' },
+      },
+      kbSqliteStats: { exists: false, dbPath: '', totalCount: 0, organicCount: 0, inorganicCount: 0, thermoCount: 0, spectrumCount: 0, nasa9Count: 0 },
+      reactionModelStatus: null,
+      graphEditModelStatus: null,
+    });
+    const edMobStd = computeRuntimeEdition({
+      isDesktop: true,
+      isMobile: true,
+      capabilities: null,
+      kbSqliteStats: { exists: true, dbPath: 'carbene_core.sqlite', totalCount: 521000, organicCount: 400000, inorganicCount: 121000, thermoCount: 50000, spectrumCount: 10000, nasa9Count: 2000 },
+      reactionModelStatus: null,
+      graphEditModelStatus: null,
+    });
+    const edMobExt = computeRuntimeEdition({
+      isDesktop: true,
+      isMobile: true,
+      capabilities: null,
+      kbSqliteStats: { exists: true, dbPath: 'carbene_core.sqlite', totalCount: 521000, organicCount: 400000, inorganicCount: 121000, thermoCount: 50000, spectrumCount: 10000, nasa9Count: 2000 },
+      reactionModelStatus: null,
+      graphEditModelStatus: { installed: true, onnxReady: true, builtinCoreReady: true, modelDir: '', modelPath: 'graphedit_be.onnx', modelId: 'ge', message: '' },
+    });
     if (
       edWeb.label !== 'Web Lite' ||
       edLite.label !== 'Desktop Lite' ||
       edStd.label !== 'Desktop Standard' ||
-      edExt.label !== 'Desktop Extended'
+      edExt.label !== 'Desktop Extended' ||
+      edMobLite.label !== 'Mobile Lite' ||
+      edMobStd.label !== 'Mobile Standard' ||
+      edMobExt.label !== 'Mobile Extended'
     ) {
-      throw new Error(`Unexpected edition labels: ${edWeb.label}, ${edLite.label}, ${edStd.label}, ${edExt.label}`);
+      throw new Error(`Unexpected edition labels: ${edWeb.label}, ${edLite.label}, ${edStd.label}, ${edExt.label}, ${edMobLite.label}, ${edMobStd.label}, ${edMobExt.label}`);
     }
     results.push({
-      name: '回归测试 #98：Web Lite 与 Desktop Lite/Standard/Extended 版本分级随补充包实时更新',
+      name: '回归测试 #98：Web Lite 与 Desktop/Mobile Lite/Standard/Extended 版本分级实时更新',
       ok: true,
-      detail: `web=${edWeb.label} | 0包=${edLite.label} | 1包=${edStd.label} | 52w+xTB+ONNX=${edExt.label}`,
+      detail: `web=${edWeb.label} | desktop=${edLite.label}/${edStd.label}/${edExt.label} | mobile=${edMobLite.label}/${edMobStd.label}/${edMobExt.label}`,
     });
   } catch (err) {
     results.push({

@@ -1029,43 +1029,9 @@ pub async fn download_graphedit_model_impl(
     }
     .emit(app);
 
-    #[cfg(target_os = "windows")]
-    let out = {
-        let mut cmd = tokio::process::Command::new("powershell");
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        cmd.args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                archive_path.to_string_lossy().replace('\u{27}', "\u{27}\u{27}"),
-                model_dir.to_string_lossy().replace('\u{27}', "\u{27}\u{27}")
-            ),
-        ])
-        .output()
-        .await
-        .map_err(|e| format!("解压 GraphEdit 模型包失败: {e}"))?
-    };
-
-    #[cfg(not(target_os = "windows"))]
-    let out = tokio::process::Command::new("unzip")
-        .args([
-            "-o",
-            &archive_path.to_string_lossy(),
-            "-d",
-            &model_dir.to_string_lossy(),
-        ])
-        .output()
-        .await
-        .map_err(|e| format!("解压 GraphEdit 模型包失败: {e}"))?;
-
+    let extract_res = crate::storage::extract_zip_pure(&archive_path, &model_dir).await;
     let _ = std::fs::remove_file(&archive_path);
-    if !out.status.success() {
-        return Err(format!(
-            "解压 GraphEdit 模型包失败: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
+    extract_res.map_err(|e| format!("解压 GraphEdit 模型包失败: {e}"))?;
 
     let _ = ensure_ort_dylib(app, &model_dir, mirror_prefix).await;
     DownloadProgress {

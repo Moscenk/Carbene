@@ -55,6 +55,7 @@ import {
   dbSaveProject,
   getEngineCapabilities,
   getKbSqliteStats,
+  getRuntimeInfo,
   parseMolfileV2000,
   parseSdfBatch,
   recomputeCanvasDag,
@@ -922,6 +923,7 @@ export interface WorkspaceState {
   aiConfig: PersistedAiConfig | null;
   capabilities: EngineCapabilities | null;
   kbSqliteStats: KbSqliteStats | null;
+  runtimePlatform: string;
 
   // 批量多分子 SDF 筛选表
   batchRows: SdfBatchRow[];
@@ -1363,6 +1365,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   aiConfig: null,
   capabilities: null,
   kbSqliteStats: null,
+  runtimePlatform: 'web-preview',
 
   batchRows: [],
   batchSourceName: '',
@@ -1371,15 +1374,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   refreshCapabilities: async () => {
     const { xtbCustomPath, obabelCustomPath } = get();
-    const [caps, kbStats, geStatus] = await Promise.all([
+    const [caps, kbStats, geStatus, rtInfo] = await Promise.all([
       getEngineCapabilities(xtbCustomPath, obabelCustomPath),
       getKbSqliteStats().catch(() => null),
       isTauriRuntime() ? getGraphEditModelStatus().catch(() => null) : Promise.resolve(null),
+      getRuntimeInfo().catch(() => null),
     ]);
     set((s) => ({
       capabilities: caps,
       kbSqliteStats: kbStats ?? s.kbSqliteStats,
       graphEditModelStatus: geStatus ?? s.graphEditModelStatus,
+      runtimePlatform: rtInfo?.platform ?? s.runtimePlatform,
     }));
   },
 

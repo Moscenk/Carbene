@@ -1300,41 +1300,9 @@ fn validate_core_sqlite_file(path: &Path) -> Result<(), String> {
 }
 
 async fn extract_zip_archive(archive_path: &Path, dest_dir: &Path) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    let out = {
-        let mut cmd = tokio::process::Command::new("powershell");
-        cmd.creation_flags(0x0800_0000);
-        cmd.args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                archive_path.to_string_lossy().replace('\'', "''"),
-                dest_dir.to_string_lossy().replace('\'', "''")
-            ),
-        ])
-        .output()
+    crate::storage::extract_zip_pure(archive_path, dest_dir)
         .await
-        .map_err(|e| format!("启动 PowerShell 解压失败: {e}"))?
-    };
-
-    #[cfg(not(target_os = "windows"))]
-    let out = tokio::process::Command::new("unzip")
-        .args(["-o", "-q"])
-        .arg(archive_path)
-        .arg("-d")
-        .arg(dest_dir)
-        .output()
-        .await
-        .map_err(|e| format!("启动 unzip 解压失败: {e}"))?;
-
-    if !out.status.success() {
-        return Err(format!(
-            "解压 Tier 1 离线库压缩包失败：{}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
-    }
-    Ok(())
+        .map_err(|e| format!("解压 Tier 1 离线库压缩包失败：{e}"))
 }
 
 fn find_extracted_sqlite(dir: &Path) -> Option<PathBuf> {

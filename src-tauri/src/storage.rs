@@ -46,6 +46,12 @@ fn is_readonly_system_dir(dir: &std::path::Path) -> bool {
 /// 默认采用传统绿色便携模式：优先把全部运行数据（SQLite、配置、模型、WebView2 缓存）留在程序同级 `data/` 目录。
 /// 仅当同级存在 `system-data.flag`、或程序位于只读系统安装目录（如 `Program Files`）且无写入权限时，才回退到系统 `app_data_dir()`。
 pub fn detect_portable_dir() -> Option<PathBuf> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        return None;
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
     let exe = std::env::current_exe().ok()?;
     let exe_dir = exe.parent()?;
     if exe_dir.join("system-data.flag").exists() {
@@ -67,6 +73,49 @@ pub fn detect_portable_dir() -> Option<PathBuf> {
     } else {
         None
     }
+    }
+}
+
+/// 跨平台纯 Rust ZIP 解压（支持 Windows/macOS/Linux/Android/iOS，零外部 CLI 依赖，防 Zip-Slip）
+pub async fn extract_zip_pure(
+    archive_path: &std::path::Path,
+    dest_dir: &std::path::Path,
+) -> Result<(), String> {
+    let archive = archive_path.to_path_buf();
+    let dest = dest_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<(), String> {
+        std::fs::create_dir_all(&dest)
+            .map_err(|e| format!("创建解压目标目录失败: {e}"))?;
+        let file = std::fs::File::open(&archive)
+            .map_err(|e| format!("打开压缩包失败: {e}"))?;
+        let mut zip = zip::ZipArchive::new(file)
+            .map_err(|e| format!("解析 ZIP 压缩包失败: {e}"))?;
+        for i in 0..zip.len() {
+            let mut entry = zip
+                .by_index(i)
+                .map_err(|e| format!("读取 ZIP 条目 #{i} 失败: {e}"))?;
+            let Some(rel_path) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+                continue;
+            };
+            let out_path = dest.join(rel_path);
+            if entry.is_dir() {
+                std::fs::create_dir_all(&out_path)
+                    .map_err(|e| format!("创建目录失败: {e}"))?;
+            } else {
+                if let Some(parent) = out_path.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| format!("创建父目录失败: {e}"))?;
+                }
+                let mut out_file = std::fs::File::create(&out_path)
+                    .map_err(|e| format!("写入解压文件失败: {e}"))?;
+                std::io::copy(&mut entry, &mut out_file)
+                    .map_err(|e| format!("解压文件内容失败: {e}"))?;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("解压任务异常中止: {e}"))?
 }
 
 /// 必须在 Tauri Builder 初始化 WebView2 之前调用：便携模式下将 WebView2 用户数据目录重定向到同级 data/webview2，
@@ -277,20 +326,36 @@ pub fn copy_png_bytes_to_clipboard(png_base64: &str) -> Result<(), String> {
         .map_err(|e| format!("解析 PNG 图像失败: {e}"))?
         .to_rgba8();
     let (w, h) = img.dimensions();
-    let mut cb = arboard::Clipboard::new().map_err(|e| format!("访问系统剪贴板失败: {e}"))?;
-    cb.set_image(arboard::ImageData {
-        width: w as usize,
-        height: h as usize,
-        bytes: std::borrow::Cow::Owned(img.into_raw()),
-    })
-    .map_err(|e| format!("写入图像剪贴板失败: {e}"))?;
-    Ok(())
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let mut cb = arboard::Clipboard::new().map_err(|e| format!("访问系统剪贴板失败: {e}"))?;
+        cb.set_image(arboard::ImageData {
+            width: w as usize,
+            height: h as usize,
+            bytes: std::borrow::Cow::Owned(img.into_raw()),
+        })
+        .map_err(|e| format!("写入图像剪贴板失败: {e}"))?;
+        Ok(())
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (w, h, img);
+        Err("移动端请使用系统分享或保存图片功能导出 PNG".to_string())
+    }
 }
 
 pub fn copy_text_to_os_clipboard(text: &str) -> Result<(), String> {
-    let mut cb = arboard::Clipboard::new().map_err(|e| format!("访问系统剪贴板失败: {e}"))?;
-    cb.set_text(text.to_string())
-        .map_err(|e| format!("写入文本剪贴板失败: {e}"))
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let mut cb = arboard::Clipboard::new().map_err(|e| format!("访问系统剪贴板失败: {e}"))?;
+        cb.set_text(text.to_string())
+            .map_err(|e| format!("写入文本剪贴板失败: {e}"))
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = text;
+        Err("移动端请使用 WebView Clipboard API 复制文本".to_string())
+    }
 }
 
 pub async fn save_text_dialog(
