@@ -15,13 +15,13 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-475569?style=flat-square&logo=gnu&logoColor=white)](COPYING)
 
 <!-- Row 2: Tech Stack, Runtime & Demo -->
-[![Rust](https://img.shields.io/badge/Rust-Chem_Core-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
+[![Rust](https://img.shields.io/badge/Rust-Core-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
 [![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
-[![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Rust_Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
-[![Web Demo](https://img.shields.io/badge/Web%20Demo-Web%20Lite-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
+[![Web Demo](https://img.shields.io/badge/Web_Demo-Lite-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 
 **[🚀 免下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · **[📦 下载最新版（Win / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
