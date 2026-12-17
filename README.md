@@ -7,17 +7,39 @@
 **一款本地运行的开源化学画图与分析桌面工作台**  
 2D 结构式绘制与反应推演 · 多标签页合成画布 · 3D 构象与量子计算 · 56 万级离线库 / ELN 实验单 / AI 辅助
 
-[![CI](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml/badge.svg)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
-[![Android APK](https://github.com/Moscenk/Carbene/actions/workflows/android.yml/badge.svg)](https://github.com/Moscenk/Carbene/actions/workflows/android.yml)
-[![Web Demo](https://img.shields.io/badge/Web%20Demo-Web%20Lite-0ea5e9?logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![Rust + TypeScript](https://img.shields.io/badge/Stack-Rust%20%2B%20TypeScript-B7410E?logo=rust&logoColor=white)](crates/chem-core)
-[![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white)](https://tauri.app/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey)]()
+<!-- Row 1: Release, Community & CI Pipelines -->
+[![Release](https://img.shields.io/github/v/release/Moscenk/Carbene?style=flat-square&color=C8231B&label=Release)](https://github.com/Moscenk/Carbene/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Moscenk/Carbene/total?style=flat-square&color=111111&label=Downloads)](https://github.com/Moscenk/Carbene/releases)
+[![Stars](https://img.shields.io/github/stars/Moscenk/Carbene?style=flat-square&color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
+[![CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
+[![Release CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/release.yml?style=flat-square&logo=githubactions&logoColor=white&label=Release%20CI)](https://github.com/Moscenk/Carbene/actions/workflows/release.yml)
+[![Android APK](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/android.yml?branch=main&style=flat-square&logo=android&logoColor=white&label=Android%20APK)](https://github.com/Moscenk/Carbene/actions/workflows/android.yml)
+[![Web Demo](https://img.shields.io/badge/Web%20Demo-Web%20Lite-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 
-**[🚀 免下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · *[中文](#中文) · [English](#english)*
+<!-- Row 2: Tech Stack, Runtime & License -->
+[![Rust](https://img.shields.io/badge/Rust-chem--core-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
+[![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
+[![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-Rust%20Native-111111?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-C8231B?style=flat-square&logo=gnu&logoColor=white)](COPYING)
+
+<!-- Row 3: Offline Chemistry Capabilities & Design System -->
+[![Offline DB](https://img.shields.io/badge/Offline%20DB-567%2C468%20Compounds-1D4ED8?style=flat-square&logo=sqlite&logoColor=white)](#5-tier-01-万条极速tier-1567-万条-sqlite--12-张参考表pubchem-联网)
+[![Mechanisms](https://img.shields.io/badge/Mechanisms-25%20Atlases%20%2B%20189%2B%20KB-C8231B?style=flat-square)](#2-浏览器式多标签页画布直接拖拽推演与-25189-机理图谱)
+[![2D Templates](https://img.shields.io/badge/2D%20Templates-304%2B-111111?style=flat-square)](#1-专业级-2d-化学绘图与弯箭头反应推演)
+[![Compute Engines](https://img.shields.io/badge/Engines-GFN2--xTB%20%7C%20ReactionT5v2%20%7C%20NASA9%20GEM-15803D?style=flat-square)](#快速使用与扩展)
+[![Local-First](https://img.shields.io/badge/Local--First-Zero%20Python%20%7C%20Zero%20Cloud-475569?style=flat-square)](#中文)
+[![UI Theme](https://img.shields.io/badge/UI-Constructivist%20Poster%20%C2%B7%206%20Themes-D97706?style=flat-square)](#v070-新特性亮点)
+
+**[🚀 免下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · **[📦 下载最新版（Win / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
 </div>
+
+| ✏️ 2D 绘图与机理 | 🧪 离线库与热力学 | 🧊 3D 构象与量子计算 | 📄 出版导出与多端 |
+| :--- | :--- | :--- | :--- |
+| 304+ 模板 · `2e`/`1e` 弯箭头 · 四档氢避碰显示 · 25 套动态机理图谱 + 189+ 机理库 | 1 万极速库 + 56.7 万 SQLite 离线库 · 12 张参考表 · NASA9 GEM 无机平衡 · Macro Lab | MMFF94s 3D · VdW/ESP 表面 · GFN2-xTB 福井热图与振动 · ORCA/Gaussian `.cube` | ACS / RSC / Nature / Angewandte SVG · ELN 实验单 · Smart-PNG · Win / Android / Web |
 
 ---
 
@@ -233,7 +255,7 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
   - **Interactive Curved-Arrow Mechanism Challenges & Isomer Explorer**: 8 hands-on electron-pushing challenges (SN2, carbene cyclopropanation & C–H insertion, E2, SEAr, Markovnikov addition) with live BE-matrix conservation grading, plus one-click enumeration of `(R)/(S)` & `(E)/(Z)` stereoisomers, keto–enol/amide tautomers, and resonance contributors.
   - **Built-in BE-Matrix Graph-Edit Core + Pluggable `GraphEdit-BE` ONNX Extension & Multi-Track Consensus UI**: Combines a zero-dependency deterministic BE-matrix editor, an optional ~1 MB dense `GraphEdit-BE` ONNX model in the Engine Center, `ReactionT5v2`, and `GFN2-xTB` through Reciprocal Rank Fusion (RRF) with strict atom-conservation hallucination rejection (`多轨共识` / `xTB 仲裁` badges).
   - **Multi-Step DAG Dirty Cascade & SE(3) 3D Trajectories**: Native `A + B ⟶ [Intermediate] ⟶ C + D` hyperedges, Hückel `4n+2`/`4n` classification, rigid-body SE(3) quaternion SLERP animations with optional `GFN2-xTB --path` multi-frame XYZ trajectories, `25` anchored curved-arrow visual atlases linked with `189+` mechanisms, and dynamic `2e` mechanism projection onto user substrates.
-- **Decoupled Export vs. Local Engine Center & 5 Semantic Themes**: Dedicated toolbar entries for publication/ELN export and local compute engines (**pure Rust native ONNX `ReactionT5v2 INT8`** with zero Python runtime, `GFN2-xTB`, `OpenBabel`, portable mode), plus 5 built-in themes (`epaper-warm`, `dark-slate`, `sage-paper`, `lab-blueprint`, `mono-high-contrast`) powered by a 3-tier semantic CSS variable system.
+- **Decoupled Export vs. Local Engine Center & 6 Dual-Tone Themes**: Dedicated toolbar entries for publication/ELN export and local compute engines (**pure Rust native ONNX `ReactionT5v2 INT8`** with zero Python runtime, `GFN2-xTB`, `OpenBabel`, portable mode), plus 6 built-in themes organized into **Vivid Constructivist** (`bauhaus-studio` default, `lab-blueprint`, `dark-slate`) and **Plain Paper & Ink** (`epaper-warm`, `sage-paper`, `mono-high-contrast`) with a 1-click **Vivid / Plain** toggle.
 - **3D Conformers & Local Quantum Chemistry**: MMFF94s-minimized 3D conformers, HOMO/LUMO volumetric `.cube` orbitals, and direct integration with **GFN2-xTB** (`--alpb` implicit solvation, Fukui `f⁻`/`f⁺` heatmaps, real Hessian vibrational modes), plus ORCA `.inp` / Gaussian `.gjf` export and `.cube`/`.out` drag-and-drop visualization.
 - **Experimental Spectra Overlay, HRMS Fine Isotopes, Weighing Prep Sheet & Titration Beaker**: Drag-and-drop `.jdx`/`.dx`/`.csv` spectra for mirror overlay comparison with automated `CDCl₃/H₂O/EtOAc` solvent-residue flagging; exact polynomial-convolved HRMS isotope clusters (`Cl 3:1`, `Br 1:1`, transition metals) + ppm reverse-formula solver; multi-step reaction stoichiometry weighing sheets (`g`/`mg`/`mL` with printable HTML/CSV export); and an interactive indicator-colored titration beaker synchronized with `dpH/dV` derivative peaks and $\alpha_0\text{–}\alpha_n$ microspecies bars.
 - **Spectroscopy, Descriptors, 4-Tier Systematic Naming & Biopolymers**: ¹H/¹³C NMR (HOSE codes, solvent switching, interactive peak-to-atom highlighting), IR, CIP `(R)/(S)` & `(E)/(Z)`, LogP/TPSA, Hückel MO, CFT complexes, Hammett pKa microspecies, multi-step retrosynthesis trees, **4-tier Structure → Name resolution (`L1 Core 10k idCode` → `L2 557k SQLite` → `L3 PubChem InChIKey/IUPAC` → `L4 Deterministic IUPAC + CCS 2017 Chinese Translator`)**, peptide/DNA/RNA/HELM v2 builders (`pep:AGFV`, `dna:ATGC`, `rna:AUGC`), and OCSR image-to-structure recognition.
