@@ -1247,16 +1247,18 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       }
     }
     if (a.atomic_num === 7 && a.formal_charge === -1 && nbs.some((e) => amap.get(e.to)?.atomic_num === 7)) {
-      // Azide N3-
+      // Azide N3- (共轭酸 HN3 的 pKa ≈ 4.65，常压沸点 37 °C 极易挥发)
       isSn2Nucleophile = true;
       isIonicSalt = true;
       isAzide = true;
+      pkaConjAcid = Math.max(pkaConjAcid ?? -99, 4.65);
     }
     if (a.atomic_num === 7 && nbs.filter((e) => amap.get(e.to)?.atomic_num === 7 && e.order >= 2).length === 2) {
       // 中央叠氮 N (=[N+]=)
       isAzide = true;
       isSn2Nucleophile = true;
       isIonicSalt = true;
+      pkaConjAcid = Math.max(pkaConjAcid ?? -99, 4.65);
     }
 
     // 4e. Carbonyl, acyl halide, anhydride, carbonate/bicarbonate, and SN2 alkyl halide perception
@@ -3178,31 +3180,40 @@ export function evaluateMixtureReactivityLocal(
         if (base.pkaConjAcid < -1.0 && !(base.formula === 'C2H6OS' && acid.formula === 'H2O4S')) continue;
         // Do not emit acid-base for pure acyl substitution / carbonyl addition pairs unless ΔpKa is genuinely > 2
         const dpka = base.pkaConjAcid - acid.pkaAcid;
-        // 碳酸氢盐（HCO3-, pKaH=6.35，逸出 CO2）、氟化物（F-, pKaH=3.17）或强酸+硫氰酸盐（SCN-, HSCN pKaH≈0.9）推动平衡
-        const isThiocyanateAcid = base.anions.includes('SCN-') && acid.pkaAcid <= 0.6;
+        // 勒夏特列挥发驱动（统一物理判据）：当共轭酸在常温附近易挥发逸出（CO2/H2CO3、HN3 37°C、HCN 26°C、H2S -60°C、HF 19.5°C、HSCN）
+        // 时，产物气体/蒸气逸出可推动 ΔpKa 接近 0 甚至略负的可逆质子转移平衡。
+        const isVolatileConjAcidBase =
+          base.isAzide ||
+          (base.pkaConjAcid >= 6.0 && base.pkaConjAcid <= 6.5) ||
+          base.anions.includes('F-') ||
+          (base.anions.includes('SCN-') && acid.pkaAcid <= 0.6);
         const minDpka = acid.pkaAcid <= -2.0
           ? 0.5
-          : isThiocyanateAcid
-            ? 0.4
-            : (base.pkaConjAcid >= 6.0 && base.pkaConjAcid <= 6.5) || base.anions.includes('F-')
-              ? 0.9
+          : base.isAzide
+            ? -1.2
+            : isVolatileConjAcidBase
+              ? 0.4
               : 2.0;
         if (dpka > minDpka) {
           const dg = Math.round(-5.708 * dpka * (tempK / 298.15) * 10) / 10;
           const kin = estimateKineticBarrierBep('acid_base', dg, tempK);
           const isDmsoH2so4 = (base.formula === 'C2H6OS' && acid.formula === 'H2O4S');
+          const isAzideAcid = base.isAzide && acid.pkaAcid <= 5.5;
           const isCyanideAcid =
             base.pkaConjAcid !== null &&
             Math.abs(base.pkaConjAcid - 9.21) < 0.05 &&
             acid.pkaAcid <= 2.0;
+          const isThiocyanateAcid = base.anions.includes('SCN-') && acid.pkaAcid <= 0.6;
           const isConcH2so4 = acid.formula === 'H2O4S';
           const extraNote = isDmsoH2so4
             ? '；DMSO 亚砜氧被浓硫酸快速质子化生成 [Me₂S=OH]⁺ HSO₄⁻ 盐（强烈放热）；若受热（>330 K）易进一步触发 Pummerer 重排与氧化分解（析出 SO₂ / Me₂S）'
-            : isCyanideAcid
-              ? `；⚠ 剧毒气体高危警示（NFPA 健康 4 / GHS 急性毒性 1 类）：瞬间放出剧毒易挥发氰化氢（HCN↑，沸点 25.6 °C）${isConcH2so4 ? '，在浓硫酸强脱水作用下还会进一步水解/分解放出剧毒一氧化碳（CO↑）与硫酸氢铵（NH₄HSO₄）' : ''}`
-              : isThiocyanateAcid
-                ? '；生成易挥发且低温下易聚合的硫氰酸（HSCN，pKₐ ≈ 0.9）与对应羧酸钾/钠盐，无溶剂/减压或微热下平衡显著右移'
-                : '';
+            : isAzideAcid
+              ? `；⚠ 剧毒易爆气体高危警示（NFPA 健康 4 / 反应性 4）：质子转移平衡释放剧毒且对热/震动高度敏感的挥发性叠氮酸（HN₃↑，沸点 37 °C，pKₐ ≈ 4.65）${dpka < 1.0 ? '；二者 pKₐ 接近，呈可逆平衡，但酸过量或 HN₃ 挥发逸出会持续推动平衡右移' : ''}`
+              : isCyanideAcid
+                ? `；⚠ 剧毒气体高危警示（NFPA 健康 4 / GHS 急性毒性 1 类）：瞬间放出剧毒易挥发氰化氢（HCN↑，沸点 25.6 °C）${isConcH2so4 ? '，在浓硫酸强脱水作用下还会进一步水解/分解放出剧毒一氧化碳（CO↑）与硫酸氢铵（NH₄HSO₄）' : ''}`
+                : isThiocyanateAcid
+                  ? '；生成易挥发且低温下易聚合的硫氰酸（HSCN，pKₐ ≈ 0.9）与对应羧酸钾/钠盐，无溶剂/减压或微热下平衡显著右移'
+                  : '';
           // 用增强版质子转移图重写器（按评分降序选最高分负电荷/碱位点，防止误选羧酸根的 =O）
           const acidProtonSite = [...acid.acceptorSites]
             .filter((s) => s.role === 'acidic_proton')
@@ -3970,7 +3981,16 @@ export function tryAutoRepairMildHallucination(
     }
   }
 
-  // 2. 尝试对候选图中的带电杂原子（O-/S-/N- 补 H；NH3+/OH2+/NH+ 去 H）做质子化态中和
+  // 2. 尝试对候选图中的独立带电杂原子（O-/S-/N- 补 H；NH3+/OH2+/NH+ 去 H）做质子化态中和
+  // 物理底线：
+  //   a) 禁止破坏共轭两性/配位偶极负原子（与形式正电荷原子直接成键的负原子，如叠氮 =[N+]=[N-]、硝基 [N+](=O)[O-]、亚砜/N-氧化物）
+  //   b) 严格保持全局净电荷守恒（修补前后总形式电荷必须与反应物净电荷一致，严禁 0 -> +2 等电荷凭空漂移）
+  //   c) 复检骨架重排合理性（checkRearrangementPlausibility）
+  const reactantNetCharge = reactantGraphs.reduce(
+    (sum, g, idx) =>
+      sum + g.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0) * (reactantCoeffs?.[idx] ?? 1),
+    0
+  );
   const chargedHeteros = candidateGraph.atoms.filter(
     (a) => a.formal_charge !== 0 && [7, 8, 15, 16].includes(a.atomic_num)
   );
@@ -3983,10 +4003,20 @@ export function tryAutoRepairMildHallucination(
     atoms: candidateGraph.atoms.map((a) => ({ ...a, pos_2d: [...a.pos_2d] as [number, number] })),
     bonds: candidateGraph.bonds.map((b) => ({ ...b })),
   };
+  const cloneAtomMap = new Map(clone.atoms.map((a) => [a.id, a]));
+  const isAdjacentToPositiveAtom = (atomId: number): boolean =>
+    clone.bonds.some((b) => {
+      const otherId = b.from === atomId ? b.to : b.to === atomId ? b.from : -1;
+      if (otherId < 0) return false;
+      const other = cloneAtomMap.get(otherId);
+      return Boolean(other && (other.formal_charge || 0) > 0);
+    });
+
   const edits: string[] = [];
   for (const a of clone.atoms) {
     if (![7, 8, 15, 16].includes(a.atomic_num)) continue;
     if (a.formal_charge < 0) {
+      if (isAdjacentToPositiveAtom(a.id)) continue; // 保护叠氮/硝基/N-氧化物等共振偶极
       const addH = Math.min(2, Math.abs(a.formal_charge));
       a.implicit_h = (a.implicit_h || 0) + addH;
       a.formal_charge += addH;
@@ -4002,8 +4032,14 @@ export function tryAutoRepairMildHallucination(
     return { repaired: false, repairedGraph: null, repairSummary: '', byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
   }
 
+  const repairedNetCharge = clone.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+  if (repairedNetCharge !== reactantNetCharge) {
+    return { repaired: false, repairedGraph: null, repairSummary: '', byproductsText: '', extraBondSumKj: 0, extraGasMoles: 0 };
+  }
+
   const recheck = autoCompleteSmallByproducts(reactantGraphs, clone, reactantCoeffs);
-  if (recheck.balanced) {
+  const rearr = checkRearrangementPlausibility(reactantGraphs, clone, recheck.byproducts);
+  if (recheck.balanced && rearr.plausible) {
     return {
       repaired: true,
       repairedGraph: clone,

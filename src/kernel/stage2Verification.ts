@@ -1309,9 +1309,10 @@ export async function runStage2ReactionVerification(
                     0
                   );
                   const pCarbonCount = candGraph.atoms.filter((a) => a.atomic_num === 6).length;
-                  // 仅当残余差值中真实包含被专利省略的金属/无机氧化还原中心原子（如 Mn/Cr/Cu/Ag/Fe/Zn/Mg/Sn/Se/Os/I/B/P 等），
-                  // 而非纯 H2/O 等小分子违禁脱氢（如甲苯+H2SO4 伪脱氢）时，才按“专利省略无机副产物”放行
-                  const INORG_BYPROD_HEAVY_Z = new Set([3, 5, 11, 12, 13, 14, 15, 19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 44, 46, 47, 50, 53, 56, 58, 76, 78, 82]);
+                  // 仅当残余差值中真实包含被专利省略的金属/无机氧化还原中心原子（如 Mn/Cr/Cu/Ag/Fe/Zn/Mg/Sn/Se/Os/I/B/P 等，
+                  // 不含非氧化还原碱金属旁观离子 Li/Na/K）且不存在无法成稳态副产物的未解析残余碎片（如 [残余 HNa]）时，
+                  // 才按“专利省略无机副产物”放行
+                  const INORG_BYPROD_HEAVY_Z = new Set([5, 12, 13, 14, 15, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 44, 46, 47, 50, 53, 56, 58, 76, 78, 82]);
                   const rHeavyInorg = new Map<number, number>();
                   const pHeavyInorg = new Map<number, number>();
                   reactantGraphs.forEach((rg, gi) => {
@@ -1330,9 +1331,11 @@ export async function runStage2ReactionVerification(
                   const hasOmittedInorganicMetalOrRedoxAtom = [...rHeavyInorg.entries()].some(
                     ([z, cnt]) => cnt > (pHeavyInorg.get(z) ?? 0)
                   );
+                  const hasUnresolvedResidual = Boolean(decomp.residualFormula);
                   const organicSkeletonConserved =
                     hasInorganicReagent &&
                     hasOmittedInorganicMetalOrRedoxAtom &&
+                    !hasUnresolvedResidual &&
                     rCarbonCount > 0 &&
                     rCarbonCount === pCarbonCount;
 

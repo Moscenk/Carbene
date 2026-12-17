@@ -73,6 +73,17 @@ const COMMON_REAGENTS: Record<string, { smiles: string; tags: string[] }> = {
   nan3: { smiles: '[Na+].[N-]=[N+]=[N-]', tags: ['azide'] },
   叠氮化钠: { smiles: '[Na+].[N-]=[N+]=[N-]', tags: ['azide'] },
   kn3: { smiles: '[K+].[N-]=[N+]=[N-]', tags: ['azide'] },
+  叠氮化钾: { smiles: '[K+].[N-]=[N+]=[N-]', tags: ['azide'] },
+  acoh: { smiles: 'CC(=O)O', tags: ['protic_acid', 'protic'] },
+  hoac: { smiles: 'CC(=O)O', tags: ['protic_acid', 'protic'] },
+  ch3cooh: { smiles: 'CC(=O)O', tags: ['protic_acid', 'protic'] },
+  乙酸: { smiles: 'CC(=O)O', tags: ['protic_acid', 'protic'] },
+  冰醋酸: { smiles: 'CC(=O)O', tags: ['protic_acid', 'protic'] },
+  醋酸: { smiles: 'CC(=O)O', tags: ['protic_acid', 'protic'] },
+  tfa: { smiles: 'OC(=O)C(F)(F)F', tags: ['strong_acid', 'protic_acid', 'protic'] },
+  三氟乙酸: { smiles: 'OC(=O)C(F)(F)F', tags: ['strong_acid', 'protic_acid', 'protic'] },
+  甲酸: { smiles: 'O=CO', tags: ['protic_acid', 'protic'] },
+  丙酸: { smiles: 'CCC(=O)O', tags: ['protic_acid', 'protic'] },
   br2: { smiles: 'BrBr', tags: ['halogen'] },
   cl2: { smiles: 'ClCl', tags: ['halogen'] },
 };
@@ -160,6 +171,19 @@ export function checkReagentCompatibility(rawReagents: string): ReagentConflict[
       title: '高危反应提示：强氢负离子还原剂（LiAlH₄ / NaH）与质子性试剂',
       detail: 'LiAlH₄ / NaH 遇水、醇或酸会剧烈放热并释放易燃氢气（H₂），存在起火/爆燃风险，实际操作须在无水非质子溶剂（如 THF、乙醚）中分步淬灭。',
       suggestion: '实验操作请冰浴惰气保护并分步后处理淬灭。',
+    });
+  }
+
+  if ((tags.has('strong_acid') || tags.has('protic_acid')) && tags.has('azide')) {
+    issues.push({
+      severity: 'error',
+      nfpaInstability: 4,
+      ghsSignal: 'Danger',
+      ghsCodes: ['EUH032', 'H330', 'H201'],
+      hazardClassLabel: 'NFPA 反应性 4 · GHS 危险 (EUH032/H330/H201 剧毒易爆气体)',
+      title: '高危毒气/爆炸提示：叠氮化物盐（NaN₃ / KN₃）与质子酸混合',
+      detail: '叠氮盐遇强酸或羧酸（如乙酸/TFA/HCl）会发生质子转移平衡并释放剧毒且对热、震动高度敏感的挥发性叠氮酸（HN₃↑，沸点 37 °C），存在中毒与爆炸风险。',
+      suggestion: '实验操作请严格控制 pH 避免酸化，或在通风橱内采取专门的 HN₃ 低温吸收与防爆防护。',
     });
   }
 

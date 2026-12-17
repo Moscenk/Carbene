@@ -4383,12 +4383,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           // 保留 OCL 初始 2D
         }
         const sysPred = resolveStructureNameSync(spGraph);
+        let resolvedZh = sysPred.nameZh;
+        if (resolvedZh && sysPred.nameEn !== 'inorganic species' && sysPred.nameEn !== 'Empty') {
+          // 区分有机盐与游离酸（避免 [N-]=[N+]=NCC(=O)[O-].[Na+] 与 [N-]=[N+]=NCC(=O)O 重名）
+          const metalMap: Record<number, string> = { 3: '锂', 11: '钠', 19: '钾', 12: '镁', 20: '钙' };
+          const metalCation = spGraph.atoms.find((a) => a.formal_charge > 0 && metalMap[a.atomic_num]);
+          const hasOrganicAnion = spGraph.atoms.some((a) => a.atomic_num === 6) && spGraph.atoms.some((a) => a.formal_charge < 0);
+          if (metalCation && hasOrganicAnion) {
+            const mZh = metalMap[metalCation.atomic_num];
+            if (!resolvedZh.includes(mZh)) {
+              resolvedZh = resolvedZh.endsWith('酸') ? `${resolvedZh}${mZh}` : `${resolvedZh}${mZh}盐`;
+            }
+          } else if (!metalCation) {
+            const netChg = spGraph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+            if (netChg < 0 && !/离子|根|盐/.test(resolvedZh)) {
+              resolvedZh = `${resolvedZh}阴离子`;
+            } else if (netChg > 0 && !/离子|鎓|盐/.test(resolvedZh)) {
+              resolvedZh = `${resolvedZh}阳离子`;
+            }
+          }
+        }
         const predTitle =
           !atomMismatchWarning &&
           sysPred.nameEn !== 'inorganic species' &&
           sysPred.nameEn !== 'Empty' &&
-          sysPred.nameZh
-            ? sysPred.nameZh
+          resolvedZh
+            ? resolvedZh
             : atomMismatchWarning
               ? `预测碎片 (${analyzed.summary.formula})`
               : `预测产物 (${analyzed.summary.formula})`;
@@ -4535,7 +4555,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           : reactantNodes;
 
       const allNewNodes: CanvasNode[] = [...effectivePrimaryNodes, ...byproductEntries.map((b) => b.node)];
-      // 幂等去重保护：若画布上已存在相同反应物 + 相同产物分子式集合的反应边，则就地更新不再重复写入
+      // 幂等去重与同反应替换保护：
+      // 1) 若画布上已存在相同反应物 + 相同产物分子式集合的反应边，则就地同步配平不再重复写入；
+      // 2) 若画布上已存在同一组反应物由二阶段写入的旧候选边（edge-pred-*），则自动替换旧候选产物与边，防止点两个候选叠写出两条冲突反应。
+      let baseNodes = doc.nodes;
+      let baseEdges = doc.edges;
+      let replacedOldPrediction = false;
       if (activeReactantNodes.length > 0 && allNewNodes.length > 0) {
         const targetRKey = buildNodeIdSetKey(activeReactantNodes.map((n) => n.id));
         const targetPKey = buildFormulaMultisetKey(allNewNodes.map((n) => n.graph));
@@ -4553,6 +4578,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             statusMessage: `产物「${prodNode.title}」已在画布中，已就地同步配平（未重复写入）`,
           });
           return;
+        }
+        const existingPredEdges = doc.edges.filter(
+          (e) => e.id.startsWith('edge-pred-') && buildNodeIdSetKey(e.reactants.map((r) => r.node_id)) === targetRKey
+        );
+        if (existingPredEdges.length > 0) {
+          const removeEdgeIds = new Set(existingPredEdges.map((e) => e.id));
+          const remainingEdges = doc.edges.filter((e) => !removeEdgeIds.has(e.id));
+          const referencedElsewhere = new Set<string>();
+          for (const e of remainingEdges) {
+            e.reactants.forEach((r) => referencedElsewhere.add(r.node_id));
+            e.products.forEach((p) => referencedElsewhere.add(p.node_id));
+            (e.catalysts ?? []).forEach((c) => referencedElsewhere.add(c.node_id));
+          }
+          const activeReactantIdSet = new Set(activeReactantNodes.map((n) => n.id));
+          const removableProdIds = new Set<string>();
+          for (const oldEdge of existingPredEdges) {
+            for (const p of oldEdge.products) {
+              if (!activeReactantIdSet.has(p.node_id) && !referencedElsewhere.has(p.node_id)) {
+                removableProdIds.add(p.node_id);
+              }
+            }
+          }
+          baseEdges = remainingEdges;
+          baseNodes = doc.nodes.filter((n) => !removableProdIds.has(n.id));
+          replacedOldPrediction = true;
         }
       }
       const productStoichEntries = [
@@ -4591,7 +4641,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       activeReactantNodes.forEach((rn, idx) => coeffByNodeId.set(rn.id, finalRCoeffs[idx] ?? 1));
       allNewNodes.forEach((pn, idx) => coeffByNodeId.set(pn.id, finalPCoeffs[idx] ?? 1));
 
-      const syncedMatNodes = [...doc.nodes, ...allNewNodes].map((n) => {
+      const syncedMatNodes = [...baseNodes, ...allNewNodes].map((n) => {
         const c = coeffByNodeId.get(n.id);
         if (c === undefined) return n;
         return { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const };
@@ -4603,7 +4653,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         edges:
           activeReactantNodes.length > 0
             ? [
-                ...doc.edges,
+                ...baseEdges,
                 {
                   id: `edge-pred-${stamp}`,
                   reactants: activeReactantNodes.map((rn, rIdx) => {
@@ -4653,7 +4703,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         doc: recomputed,
         activeNodeId: prodNodeId,
         editingNodeId: null,
-        statusMessage: `已生成预测产物节点「${prodNode.title}」${bpSummary}（已自动连接全部反应物与规范排版）`,
+        statusMessage: replacedOldPrediction
+          ? `已将原预测产物替换为「${prodNode.title}」${bpSummary}（未重复叠加反应）`
+          : `已生成预测产物节点「${prodNode.title}」${bpSummary}（已自动连接全部反应物与规范排版）`,
       }));
       void get().refreshActive3D();
       if (!atomMismatchWarning) {
