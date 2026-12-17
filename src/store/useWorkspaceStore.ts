@@ -1221,6 +1221,8 @@ const initialResolvedTheme = resolveTheme(initialThemePersisted.themeId, initial
 const initialStyleTone: StyleTone = initialThemePersisted.styleTone ?? initialResolvedTheme.styleTone ?? 'vivid';
 applyThemeToDocument(initialResolvedTheme, initialStyleTone);
 applyScaleToDocument(initialThemePersisted.uiScale ?? 1, initialThemePersisted.textScale ?? 1);
+// 窄屏（手机/分屏）首屏默认收起右侧检查器，避免挤压画布；桌面端保持打开。
+const initialWideViewport = typeof window === 'undefined' ? true : window.innerWidth >= 1024;
 let latest3DJobId = 0;
 let latestAnalysisJobId = 0;
 const xtbTrajectoryMemCache = new Map<string, ReactionTrajectory>();
@@ -1329,7 +1331,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   inspectorTab: '3d',
   customCubeData: null,
   customCubeIsoval: 0.025,
-  show3DDrawer: true,
+  show3DDrawer: initialWideViewport,
   isRefiningTrajectoryXtb: false,
   xtbPathProgress: null,
   showCopilotDrawer: false,
@@ -4231,6 +4233,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const payload = {
       version: 1,
       themeId: s.themeId,
+      styleTone: s.styleTone,
+      uiScale: s.uiScale,
+      textScale: s.textScale,
       customColors: s.customColors,
       xtbCustomPath: s.xtbCustomPath,
       obabelCustomPath: s.obabelCustomPath,
@@ -4258,6 +4263,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (!raw) return;
       const cfg = JSON.parse(raw) as Partial<{
         themeId: string;
+        styleTone: StyleTone;
+        uiScale: number;
+        textScale: number;
         customColors: CustomThemeColors;
         xtbCustomPath: string;
         obabelCustomPath: string;
@@ -4268,8 +4276,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }>;
       const nextThemeId = cfg.themeId || get().themeId;
       const nextCustom = { ...get().customColors, ...(cfg.customColors || {}) };
-      applyThemeToDocument(resolveTheme(nextThemeId, nextCustom));
-      savePersistedTheme({ themeId: nextThemeId, customColors: nextCustom });
+      const resolved = resolveTheme(nextThemeId, nextCustom);
+      const nextStyleTone: StyleTone =
+        cfg.styleTone === 'vivid' || cfg.styleTone === 'plain'
+          ? cfg.styleTone
+          : get().styleTone || resolved.styleTone || 'vivid';
+      const nextUiScale = Math.min(
+        UI_SCALE_MAX,
+        Math.max(UI_SCALE_MIN, Number(cfg.uiScale ?? get().uiScale) || 1)
+      );
+      const nextTextScale = Math.min(
+        TEXT_SCALE_MAX,
+        Math.max(TEXT_SCALE_MIN, Number(cfg.textScale ?? get().textScale) || 1)
+      );
+      applyThemeToDocument(resolved, nextStyleTone);
+      applyScaleToDocument(nextUiScale, nextTextScale);
+      savePersistedTheme({
+        themeId: nextThemeId,
+        styleTone: nextStyleTone,
+        customColors: nextCustom,
+        uiScale: nextUiScale,
+        textScale: nextTextScale,
+      });
       let hydratedAiConfig: PersistedAiConfig | undefined = cfg.aiConfig;
       if (cfg.aiConfig) {
         const pid = cfg.aiConfig.presetId || 'gemini';
@@ -4310,7 +4338,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       set({
         themeId: nextThemeId,
+        styleTone: nextStyleTone,
         customColors: nextCustom,
+        uiScale: nextUiScale,
+        textScale: nextTextScale,
         xtbCustomPath: cfg.xtbCustomPath ?? get().xtbCustomPath,
         obabelCustomPath: cfg.obabelCustomPath ?? get().obabelCustomPath,
         reactionModelEnabled: Boolean(cfg.reactionModelEnabled),
@@ -4330,6 +4361,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         version: 1,
         exportedAt: new Date().toISOString(),
         themeId: s.themeId,
+        styleTone: s.styleTone,
+        uiScale: s.uiScale,
+        textScale: s.textScale,
         customColors: s.customColors,
         xtbCustomPath: s.xtbCustomPath,
         obabelCustomPath: s.obabelCustomPath,
@@ -4350,6 +4384,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const cfg = JSON.parse(raw) as Partial<{
         themeId: string;
+        styleTone: StyleTone;
+        uiScale: number;
+        textScale: number;
         customColors: CustomThemeColors;
         xtbCustomPath: string;
         obabelCustomPath: string;
@@ -4359,11 +4396,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }>;
       const nextThemeId = cfg.themeId || get().themeId;
       const nextCustom = { ...get().customColors, ...(cfg.customColors || {}) };
-      applyThemeToDocument(resolveTheme(nextThemeId, nextCustom));
-      savePersistedTheme({ themeId: nextThemeId, customColors: nextCustom });
+      const resolved = resolveTheme(nextThemeId, nextCustom);
+      const nextStyleTone: StyleTone =
+        cfg.styleTone === 'vivid' || cfg.styleTone === 'plain'
+          ? cfg.styleTone
+          : get().styleTone || resolved.styleTone || 'vivid';
+      const nextUiScale = Math.min(
+        UI_SCALE_MAX,
+        Math.max(UI_SCALE_MIN, Number(cfg.uiScale ?? get().uiScale) || 1)
+      );
+      const nextTextScale = Math.min(
+        TEXT_SCALE_MAX,
+        Math.max(TEXT_SCALE_MIN, Number(cfg.textScale ?? get().textScale) || 1)
+      );
+      applyThemeToDocument(resolved, nextStyleTone);
+      applyScaleToDocument(nextUiScale, nextTextScale);
+      savePersistedTheme({
+        themeId: nextThemeId,
+        styleTone: nextStyleTone,
+        customColors: nextCustom,
+        uiScale: nextUiScale,
+        textScale: nextTextScale,
+      });
       set({
         themeId: nextThemeId,
+        styleTone: nextStyleTone,
         customColors: nextCustom,
+        uiScale: nextUiScale,
+        textScale: nextTextScale,
         xtbCustomPath: cfg.xtbCustomPath ?? get().xtbCustomPath,
         obabelCustomPath: cfg.obabelCustomPath ?? get().obabelCustomPath,
         reactionModelEnabled: Boolean(cfg.reactionModelEnabled),
@@ -5455,6 +5515,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     applyScaleToDocument(next, get().textScale);
     savePersistedTheme({
       themeId: get().themeId,
+      styleTone: get().styleTone,
       customColors: get().customColors,
       uiScale: next,
       textScale: get().textScale,
@@ -5467,6 +5528,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     applyScaleToDocument(get().uiScale, next);
     savePersistedTheme({
       themeId: get().themeId,
+      styleTone: get().styleTone,
       customColors: get().customColors,
       uiScale: get().uiScale,
       textScale: next,
@@ -5478,6 +5540,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     applyScaleToDocument(1, 1);
     savePersistedTheme({
       themeId: get().themeId,
+      styleTone: get().styleTone,
       customColors: get().customColors,
       uiScale: 1,
       textScale: 1,

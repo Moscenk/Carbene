@@ -271,9 +271,9 @@ export const TopToolbar: React.FC = () => {
         : 'cb-tier-bronze';
 
   return (
-    <header className="cb-header-bar min-h-12 shrink-0 bg-slate-900/95 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 select-none min-w-0 overflow-x-auto">
+    <header className="cb-header-bar cb-topbar min-h-12 shrink-0 bg-slate-900/95 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 select-none min-w-0 overflow-x-auto">
       {/* 左侧：构成主义海报品牌大色块 + 完整文档文件流（新节点 / 打开 / 保存 / 导出） */}
-      <div className="flex items-center gap-1 shrink-0 min-w-0">
+      <div className="cb-topbar-left flex items-center gap-1 shrink-0 min-w-0">
         <div className="cb-poster-brand flex items-center gap-2 px-2.5 h-8 shrink-0 mr-1">
           <CarbeneLogo size={22} className="shrink-0" />
           <div className="leading-none hidden sm:flex flex-col justify-center gap-0.5">
@@ -285,7 +285,7 @@ export const TopToolbar: React.FC = () => {
             onClick={() => openEnginesModal()}
             title={edition.tooltip}
             data-runtime-edition={edition.id}
-            className="cb-edition-group shrink-0 hover:opacity-90 transition-opacity"
+            className="cb-topbar-hide-mobile cb-edition-group shrink-0 hover:opacity-90 transition-opacity"
           >
             <span className="cb-edition-platform px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-bold uppercase tracking-wider">
               {editionPlatform}
@@ -312,7 +312,7 @@ export const TopToolbar: React.FC = () => {
             <button
               type="button"
               onClick={() => addBlankNode()}
-              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
+              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
               title="新建空白分子节点"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -325,7 +325,7 @@ export const TopToolbar: React.FC = () => {
               title="打开 .mol / .sdf / .chemdoc / Smart-PNG / Smart-SVG"
             >
               <FolderOpen className="w-3.5 h-3.5" />
-              打开
+              <span className="cb-topbar-label">打开</span>
             </button>
             {isDesktop && (
               <button
@@ -341,7 +341,7 @@ export const TopToolbar: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowExportModal(true)}
-              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
+              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
               title="导出图片、期刊反应式、SI/SOP 与 LaTeX/CDXML"
             >
               <Download className="w-3.5 h-3.5" />
@@ -360,7 +360,7 @@ export const TopToolbar: React.FC = () => {
       </div>
 
       {/* 中间区域：上下文自适应（2D 编辑状态色块 OR 无限画布快速查库大色块） */}
-      <div className="flex-1 min-w-0 flex items-center gap-1.5 justify-center">
+      <div className="cb-topbar-center flex-1 min-w-0 flex items-center gap-1.5 justify-center">
         {editingNodeId ? (
           <div className="flex items-center gap-2 min-w-0 h-8 px-3 bg-slate-950 text-xs">
             <span className="text-slate-400 shrink-0 hidden sm:inline">2D 编辑</span>
@@ -403,8 +403,8 @@ export const TopToolbar: React.FC = () => {
       </div>
 
       {/* 右侧：历史 · 面板（仅打开态亮蓝） · 菜单 · 命令 */}
-      <div className="flex items-center gap-0.5 shrink-0" ref={menuContainerRef}>
-        <div className="inline-flex items-center">
+      <div className="cb-topbar-right flex items-center gap-0.5 shrink-0" ref={menuContainerRef}>
+        <div className="cb-topbar-hide-mobile inline-flex items-center">
           <button
             type="button"
             onClick={undo}
@@ -436,7 +436,7 @@ export const TopToolbar: React.FC = () => {
           title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化）"
         >
           <Layers className="w-3.5 h-3.5 shrink-0" />
-          <span>检查器</span>
+          <span className="cb-topbar-label">检查器</span>
         </button>
 
         <button
@@ -452,7 +452,7 @@ export const TopToolbar: React.FC = () => {
           }
         >
           <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          <span>AI/查库</span>
+          <span className="cb-topbar-label">AI/查库</span>
           {isAiModelActive && (
             <span
               className="cb-geo-dot w-1.5 h-1.5 bg-emerald-400 shrink-0"
@@ -468,7 +468,7 @@ export const TopToolbar: React.FC = () => {
           title="确定性逆合成战略断键规划器 (⇒)"
         >
           <GitBranch className="w-3.5 h-3.5 shrink-0" />
-          <span>逆合成</span>
+          <span className="cb-topbar-label">逆合成</span>
         </button>
 
         <span className="cb-divider-v" />
@@ -485,7 +485,7 @@ export const TopToolbar: React.FC = () => {
             title="视图与外观"
           >
             <Eye className="w-3.5 h-3.5 shrink-0" />
-            <span>视图</span>
+            <span className="cb-topbar-label">视图</span>
             <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
           </button>
 
@@ -640,7 +640,7 @@ export const TopToolbar: React.FC = () => {
             title="化学工具箱（元素周期表 / 物质百科 / OCSR 识图 / 批量筛选 / 实验室模块）"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
-            <span>工具箱</span>
+            <span className="cb-topbar-label">工具箱</span>
             {batchCount > 0 && (
               <span className="cb-pill-accent px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-sans font-medium">
                 {batchCount}
@@ -849,7 +849,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="cb-btn-secondary inline-flex items-center gap-1 h-7 px-2 ml-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono font-medium"
+          className="cb-topbar-hide-mobile cb-btn-secondary inline-flex items-center gap-1 h-7 px-2 ml-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono font-medium"
           title="打开全局命令面板 (Ctrl/Cmd + K)"
         >
           <Command className="w-3 h-3" />K

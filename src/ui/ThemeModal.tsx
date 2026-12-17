@@ -118,11 +118,7 @@ export const ThemeModal: React.FC = () => {
                       key={preset.id}
                       type="button"
                       onClick={() => setThemePreset(preset.id)}
-                      className={`text-left p-2.5 transition-colors ${
-                        active
-                          ? 'bg-slate-950 border-t-[3px] border-t-[var(--cb-bauhaus-red)]'
-                          : 'bg-slate-950/60 hover:bg-slate-950'
-                      }`}
+                      className={`cb-theme-card text-left p-2.5 transition-colors ${active ? 'cb-theme-card-active' : ''}`}
                     >
                       {/* 色卡预览条 */}
                       <div
@@ -159,7 +155,12 @@ export const ThemeModal: React.FC = () => {
 
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-xs font-semibold text-slate-100">{preset.name}</span>
-                        {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+                        {active && (
+                          <Check
+                            className="w-3.5 h-3.5 shrink-0"
+                            style={{ color: 'var(--cb-accent)' }}
+                          />
+                        )}
                       </div>
                     </button>
                   );

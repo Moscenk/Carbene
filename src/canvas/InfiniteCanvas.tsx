@@ -3627,7 +3627,7 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 构成主义双区画布操作坞 — 左下角：红主行动 + 干净排版辅助动作 */}
       <div
         data-layer="overlay"
-        className="cb-canvas-dock absolute bottom-4 left-4 z-20 flex items-center gap-0.5 p-1 text-xs"
+        className="cb-canvas-dock cb-dock-left absolute bottom-4 left-4 z-20 flex items-center gap-0.5 p-1 text-xs"
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
       >
@@ -3678,7 +3678,7 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 构成主义双区画布操作坞 — 右下角：蓝激活模式 + 干净视口导航 */}
       <div
         data-layer="overlay"
-        className="cb-canvas-dock absolute bottom-4 right-4 z-20 flex items-center gap-0.5 p-1 text-xs max-w-[calc(100vw-2rem)] overflow-x-auto"
+        className="cb-canvas-dock cb-dock-right absolute bottom-4 right-4 z-20 flex items-center gap-0.5 p-1 text-xs max-w-[calc(100vw-2rem)] overflow-x-auto"
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
       >

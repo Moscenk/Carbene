@@ -45,40 +45,33 @@
   --cb-mol-bg: #ffffff;
   /* 构成主义（Constructivism）大色块视觉骨架变量（全主题统一派生） */
   --cb-bauhaus-red: #c8231b;
-  --cb-bauhaus-blue: #1446a0;
-  --cb-bauhaus-blue-text: #1446a0;
-  --cb-bauhaus-yellow: #d99b00;
   --cb-block-muted: color-mix(in srgb, var(--cb-ink) 11%, var(--cb-surface));
   --cb-block-muted-hover: color-mix(in srgb, var(--cb-ink) 19%, var(--cb-surface));
   /* 主题化 6 维语义色角色（热力学 / 动力学能垒 / 弯箭头机理 / 宏观实验 / 量子轨道 / 风险拦截） */
   --cb-sem-thermo: #15803d;
   --cb-sem-kinetics: #6d28d9;
-  --cb-sem-mech: #1446a0;
+  --cb-sem-mech: #18459b;
   --cb-sem-macro: #b45309;
   --cb-sem-quantum: #0f766e;
-  --cb-sem-danger: #d62828;
+  --cb-sem-danger: #c22820;
+  color-scheme: light;
 }
 
 :root[data-theme-mode='dark'] {
-  --cb-bauhaus-red: #e11d48;
-  --cb-bauhaus-blue: #1d4ed8;
-  --cb-bauhaus-blue-text: #60a5fa;
-  --cb-bauhaus-yellow: #facc15;
+  --cb-bauhaus-red: #e5484d;
+  color-scheme: dark;
   --cb-block-muted: rgba(30, 41, 59, 0.85);
   --cb-block-muted-hover: rgba(51, 65, 85, 0.95);
   --cb-sem-thermo: #34d399;
   --cb-sem-kinetics: #a78bfa;
-  --cb-sem-mech: #38bdf8;
+  --cb-sem-mech: #56a8ff;
   --cb-sem-macro: #fbbf24;
   --cb-sem-quantum: #2dd4bf;
-  --cb-sem-danger: #fb7185;
+  --cb-sem-danger: #ff6b70;
 }
 
 :root[data-theme-id='mono-high-contrast'] {
   --cb-bauhaus-red: #000000;
-  --cb-bauhaus-blue: #000000;
-  --cb-bauhaus-blue-text: #000000;
-  --cb-bauhaus-yellow: #404040;
   --cb-block-muted: #e5e5e5;
   --cb-block-muted-hover: #d4d4d4;
   --cb-sem-thermo: #111111;
@@ -428,28 +421,24 @@ pre {
   --cb-pill-danger-border: rgba(244, 63, 94, 0.45);
 }
 
-/* 3 级语义组件工具类：构成主义海报大色块风格（零阴影、少描边、纯平反色） */
+/* 3 级语义组件工具类：瑞士/构成主义克制体系（零阴影、纯平反色）
+ * 主行动 = 主题 accent；次行动 = 纸面 + 1px 墨线；幽灵 = 透明 + 悬停浅底色块
+ * 红色仅保留给品牌（Logo 电子点）与危险语义，不再与主按钮争夺注意力。 */
 .cb-btn-primary {
-  background-color: var(--cb-bauhaus-red) !important;
-  color: #ffffff !important;
+  background-color: var(--cb-accent) !important;
+  color: var(--cb-accent-fg) !important;
   border: none !important;
   box-shadow: none !important;
   font-weight: 600;
   transition: background-color 110ms ease, color 110ms ease;
 }
 .cb-btn-primary:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 82%, #000000) !important;
-  color: #ffffff !important;
+  background-color: color-mix(in srgb, var(--cb-accent) 86%, var(--cb-ink)) !important;
+  color: var(--cb-accent-fg) !important;
 }
-:root[data-theme-mode='dark'] .cb-btn-primary {
-  background-color: var(--cb-bauhaus-red) !important;
-  color: #ffffff !important;
-  border: none !important;
-  box-shadow: none !important;
-}
-:root[data-theme-mode='dark'] .cb-btn-primary:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--cb-bauhaus-red) 84%, #ffffff) !important;
-  color: #ffffff !important;
+.cb-btn-primary:disabled {
+  background-color: color-mix(in srgb, var(--cb-accent) 38%, var(--cb-surface)) !important;
+  color: color-mix(in srgb, var(--cb-accent-fg) 72%, transparent) !important;
 }
 .cb-btn-primary .text-sky-100,
 .cb-btn-primary .text-sky-200,
@@ -458,15 +447,16 @@ pre {
 }
 
 .cb-btn-secondary {
-  background-color: var(--cb-block-muted) !important;
-  color: var(--cb-sec-fg) !important;
-  border: none !important;
+  background-color: transparent !important;
+  color: var(--cb-ink) !important;
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 18%, transparent) !important;
   box-shadow: none !important;
-  transition: background-color 110ms ease, color 110ms ease;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 .cb-btn-secondary:hover:not(:disabled) {
-  background-color: var(--cb-block-muted-hover) !important;
+  background-color: var(--cb-surface-alt) !important;
   color: var(--cb-ink) !important;
+  border-color: color-mix(in srgb, var(--cb-ink) 30%, transparent) !important;
 }
 .cb-btn-secondary:hover:not(:disabled) svg {
   color: var(--cb-ink) !important;
@@ -485,13 +475,13 @@ pre {
   color: var(--cb-ink) !important;
 }
 .cb-btn-ghost-active {
-  background-color: var(--cb-surface-alt) !important;
-  color: var(--cb-bauhaus-blue-text) !important;
+  background-color: color-mix(in srgb, var(--cb-accent) 10%, transparent) !important;
+  color: var(--cb-accent) !important;
   border: none !important;
   box-shadow: none !important;
 }
 .cb-btn-ghost-active svg {
-  color: var(--cb-bauhaus-blue-text) !important;
+  color: var(--cb-accent) !important;
 }
 .cb-divider-v {
   width: 1px;
@@ -501,7 +491,7 @@ pre {
   margin: 0 4px;
 }
 
-/* 右侧检查器标签页：白底 + 2px 蓝色底线，清晰区分激活态与非激活态 */
+/* 右侧检查器标签页：白底 + 2px accent 底线，清晰区分激活态与非激活态 */
 .cb-inspector-tab {
   background-color: transparent !important;
   color: var(--cb-ink-muted) !important;
@@ -513,13 +503,9 @@ pre {
 }
 .cb-inspector-tab-active {
   background-color: var(--cb-surface) !important;
-  color: var(--cb-bauhaus-blue-text) !important;
-  border-bottom: 2px solid var(--cb-bauhaus-blue-text) !important;
-  font-weight: 600;
-}
-:root[data-style-tone='plain'] .cb-inspector-tab-active {
   color: var(--cb-accent) !important;
-  border-bottom-color: var(--cb-accent) !important;
+  border-bottom: 2px solid var(--cb-accent) !important;
+  font-weight: 600;
 }
 
 /* ============================================================================
@@ -528,50 +514,24 @@ pre {
  * 适用于全部主题（包豪斯纯白 / 电纸书暖纸 / 纯黑白灰 / 暗夜 / 冷白 / 松绿 / 自定义）
  * 同时覆盖 #root 与 createPortal 挂载到 body 的浮动菜单（.cb-bauhaus-card）
  * ============================================================================ */
-#root .rounded-2xl,
-#root .rounded-xl,
-#root .rounded-lg,
-#root .rounded-md,
-#root .rounded,
-#root .rounded-full,
-.cb-bauhaus-card,
-.cb-bauhaus-card .rounded-2xl,
-.cb-bauhaus-card .rounded-xl,
-.cb-bauhaus-card .rounded-lg,
-.cb-bauhaus-card .rounded-md,
-.cb-bauhaus-card .rounded,
-.cb-bauhaus-card .rounded-full {
+/* 全站 0px 直角：覆盖所有 Tailwind rounded-* 修饰（含 createPortal 挂载到 body 的弹窗与菜单） */
+[class*='rounded-'],
+.rounded {
   border-radius: 0px !important;
-}
-#root .cb-geo-dot,
-.cb-bauhaus-card .cb-geo-dot {
-  border-radius: 9999px !important;
 }
 
 /* 彻底消除所有伪 3D / 新粗野投影、毛玻璃模糊与发光外环，回归构成主义纯粹平面 */
-#root .shadow-2xl,
-#root .shadow-xl,
-#root .shadow-lg,
-#root .shadow-md,
-#root .shadow,
-#root .shadow-sm,
-.cb-bauhaus-card .shadow-2xl,
-.cb-bauhaus-card .shadow-xl,
-.cb-bauhaus-card .shadow-lg,
-.cb-bauhaus-card .shadow-md {
+[class*='shadow-'],
+.shadow {
   box-shadow: none !important;
 }
-#root .backdrop-blur-md,
-#root .backdrop-blur-sm,
-#root .backdrop-blur-xs,
-#root .backdrop-blur,
-#root .backdrop-blur-\[2px\] {
+[class*='backdrop-blur'] {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-#root .ring-1,
-#root .ring-2,
-#root .ring-4 {
+[class*='ring-1'],
+[class*='ring-2'],
+[class*='ring-4'] {
   --tw-ring-shadow: 0 0 #0000 !important;
   box-shadow: none !important;
 }
@@ -590,23 +550,16 @@ pre {
   border-width: 0 !important;
 }
 
-/* 全站 15+ 弹窗统一构成主义框架：统一 1px 清晰外廓 + 3px 构成主义红顶锚条（去 2px 粗黑框与 6px 笨重红条） */
-#root .fixed.inset-0 > div {
-  border: 1px solid color-mix(in srgb, var(--cb-ink) 26%, transparent) !important;
-  border-top: 3px solid var(--cb-bauhaus-red) !important;
+/* 全站弹窗统一构成主义框架：1px 墨线外廓、无彩色锚条、零投影
+ * 仅命中 z-50 的模态遮罩直系 dialog，避免误伤 z-40 的拖放提示浮层。 */
+.fixed.inset-0.z-50 > div {
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 22%, transparent) !important;
   outline: none !important;
   box-shadow: none !important;
 }
-:root[data-theme-mode='dark'] #root .fixed.inset-0 > div {
-  border: 1px solid rgba(148, 163, 184, 0.30) !important;
-  border-top: 3px solid var(--cb-bauhaus-red) !important;
-}
-#root .fixed.inset-0 > div > div:first-child {
+.fixed.inset-0.z-50 > div > div:first-child {
   background-color: var(--cb-surface-alt) !important;
   border-bottom: 1px solid var(--cb-border) !important;
-}
-:root[data-theme-mode='dark'] #root .fixed.inset-0 > div > div:first-child {
-  border-bottom: 1px solid rgba(148, 163, 184, 0.22) !important;
 }
 
 /* 底部状态栏顶部统一 1px 分隔线 */
@@ -638,19 +591,24 @@ pre {
 #root select:focus,
 #root textarea:focus {
   outline: none !important;
-  border-bottom: 2px solid var(--cb-bauhaus-red) !important;
+  border-bottom: 2px solid var(--cb-accent) !important;
+}
+/* 顶栏搜索框：整块底色已承载边界，去掉全局 input 下划线；聚焦以 2px accent 内框标示 */
+#root .cb-header-bar input[type='text'] {
+  border-bottom: 0 !important;
+  background-color: transparent !important;
+}
+#root .cb-header-bar form:focus-within {
+  box-shadow: inset 0 0 0 2px var(--cb-accent) !important;
+}
+#root .cb-header-bar input[type='text']:focus {
+  box-shadow: none !important;
+  border-bottom: 0 !important;
 }
 
-/* 构成主义浮动面板/下拉菜单/悬浮栏：统一 1px 清晰外廓 + 3px 构成主义红左锚条 + 零阴影 */
+/* 构成主义浮动面板/下拉菜单/悬浮栏：统一 1px 墨线外廓 + 零阴影，去掉红色装饰锚条 */
 .cb-bauhaus-card {
-  border: 1px solid color-mix(in srgb, var(--cb-ink) 26%, transparent) !important;
-  border-left: 3px solid var(--cb-bauhaus-red) !important;
-  outline: none !important;
-  box-shadow: none !important;
-}
-:root[data-theme-mode='dark'] .cb-bauhaus-card {
-  border: 1px solid rgba(148, 163, 184, 0.30) !important;
-  border-left: 3px solid var(--cb-bauhaus-red) !important;
+  border: 1px solid color-mix(in srgb, var(--cb-ink) 22%, transparent) !important;
   outline: none !important;
   box-shadow: none !important;
 }
@@ -684,14 +642,11 @@ pre {
   color: var(--cb-ink-muted) !important;
 }
 
-/* 活动画布标签：干净底面 + 3px 蓝色顶线（克制点缀，不大片涂蓝） */
+/* 活动画布标签：干净底面 + 3px accent 顶线（克制点缀，不大片涂色） */
 .cb-tab-active {
   background-color: var(--cb-surface) !important;
   color: var(--cb-ink) !important;
-  border-top: 3px solid var(--cb-bauhaus-blue-text) !important;
-}
-:root[data-style-tone='plain'] .cb-tab-active {
-  border-top: 2px solid var(--cb-accent) !important;
+  border-top: 3px solid var(--cb-accent) !important;
 }
 
 /* 构成主义画布悬浮操作坞（大色块、统一 1px 外廓、零投影） */
@@ -706,47 +661,31 @@ pre {
   border: 1px solid rgba(148, 163, 184, 0.30) !important;
 }
 
-/* 鲜明构成派（data-style-tone="vivid"）：克制清晰的状态色块，不滥涂、不误杀语义色 */
-:root[data-style-tone='vivid'] {
-  --cb-toggle-off-bg: var(--cb-surface-alt);
-  --cb-toggle-off-border: transparent;
-  --cb-toggle-off-fg: var(--cb-ink);
-  --cb-toggle-on-bg: var(--cb-bauhaus-blue);
-  --cb-toggle-on-border: transparent;
-  --cb-toggle-on-fg: #ffffff;
-  --cb-toggle-attn-bg: var(--cb-bauhaus-red);
-  --cb-toggle-attn-border: transparent;
-}
-:root[data-style-tone='vivid'] #root button.border:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent),
-:root[data-style-tone='vivid'] .cb-bauhaus-card button.border:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent) {
-  border-width: 0 !important;
-  border-color: transparent !important;
-}
-
-/* 构成主义红白蓝激活色块：统一包豪斯钴蓝底 + 纯白字，消除黑白杂乱 */
+/* 鲜明与朴素共用同一套语义规则：激活 = accent 淡染，主 CTA = accent 实底；
+ * 红色只留给品牌电子点与危险语义，不再与主按钮争夺注意力。 */
 .cb-block-active,
 :root[data-theme-mode='light'] .cb-block-active,
 :root[data-theme-mode='dark'] .cb-block-active {
-  background-color: var(--cb-bauhaus-blue) !important;
-  color: #ffffff !important;
+  background-color: color-mix(in srgb, var(--cb-accent) 16%, var(--cb-surface)) !important;
+  color: var(--cb-accent) !important;
   border-left: 0 !important;
   border-right: 0 !important;
   border-bottom: 0 !important;
 }
 :root[data-theme-mode='light'] .cb-block-active *,
 :root[data-theme-mode='dark'] .cb-block-active * {
-  color: #ffffff !important;
+  color: var(--cb-accent) !important;
 }
 .cb-block-accent,
 :root[data-theme-mode='light'] .cb-block-accent,
 :root[data-theme-mode='dark'] .cb-block-accent {
-  background-color: var(--cb-bauhaus-red) !important;
-  color: #ffffff !important;
+  background-color: var(--cb-accent) !important;
+  color: var(--cb-accent-fg) !important;
   border: none !important;
 }
 :root[data-theme-mode='light'] .cb-block-accent *,
 :root[data-theme-mode='dark'] .cb-block-accent * {
-  color: #ffffff !important;
+  color: var(--cb-accent-fg) !important;
 }
 :root[data-theme-mode='light'] .cb-btn-secondary:hover:not(:disabled) *,
 :root[data-theme-mode='dark'] .cb-btn-secondary:hover:not(:disabled) * {
@@ -755,55 +694,18 @@ pre {
 
 /* ============================================================================
  * 朴素克制派（data-style-tone="plain"）：温馨 / 护眼 / 灰阶等
- * 置于构成主义色块之后，确保朴素模式完整回归纸墨舒缓与克制主色点缀
+ * 主按钮 / 激活 / 菜单边框已统一由 accent 派生，此处只保留品牌区纸墨文字。
  * ============================================================================ */
 :root[data-style-tone='plain'] .cb-poster-brand {
   background-color: transparent !important;
   color: var(--cb-ink) !important;
   border: none !important;
 }
-:root[data-style-tone='plain'] .cb-btn-ghost-active,
-:root[data-style-tone='plain'] .cb-btn-ghost-active svg {
-  color: var(--cb-accent) !important;
-}
 :root[data-style-tone='plain'] .cb-poster-brand .cb-poster-title {
   color: var(--cb-ink) !important;
 }
 :root[data-style-tone='plain'] .cb-poster-brand .cb-poster-ver {
   color: var(--cb-ink-muted) !important;
-}
-:root[data-style-tone='plain'] .cb-btn-primary {
-  background-color: var(--cb-accent) !important;
-  color: var(--cb-accent-fg) !important;
-}
-:root[data-style-tone='plain'] .cb-btn-primary:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--cb-accent) 82%, var(--cb-ink)) !important;
-  color: var(--cb-accent-fg) !important;
-}
-:root[data-style-tone='plain'] .cb-btn-secondary:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--cb-accent) 14%, var(--cb-surface-alt)) !important;
-  color: var(--cb-ink) !important;
-}
-:root[data-style-tone='plain'] .cb-btn-secondary:hover:not(:disabled) *,
-:root[data-style-tone='plain'] .cb-btn-secondary:hover:not(:disabled) svg {
-  color: var(--cb-ink) !important;
-}
-:root[data-style-tone='plain'] .cb-block-active {
-  background-color: var(--cb-accent) !important;
-  color: var(--cb-accent-fg) !important;
-}
-:root[data-style-tone='plain'] .cb-block-active * {
-  color: var(--cb-accent-fg) !important;
-}
-:root[data-style-tone='plain'] #root .fixed.inset-0 > div {
-  border-top: 2px solid var(--cb-accent) !important;
-}
-:root[data-style-tone='plain'] .cb-bauhaus-card {
-  border-left: 2px solid var(--cb-accent) !important;
-}
-:root[data-style-tone='plain'] .cb-edition-platform {
-  background: var(--cb-accent) !important;
-  color: var(--cb-accent-fg) !important;
 }
 
 /* 一体化构成派版本色块铭牌（零描边、零投影、左右纯平色块拼接） */
@@ -822,42 +724,37 @@ pre {
 }
 
 .cb-edition-platform {
-  background: var(--cb-bauhaus-red);
-  color: #ffffff;
+  background: var(--cb-accent);
+  color: var(--cb-accent-fg);
   letter-spacing: 0.03em;
-}
-
-:root[data-theme-mode='dark'] .cb-edition-platform {
-  background: var(--cb-bauhaus-red);
-  color: #ffffff;
 }
 
 /* 三档纯平金属色块：Lite 铜 / Standard 银 / Extended 金（去渐变、纯构成派大色块） */
 .cb-tier-bronze {
-  background: #d8a47f;
-  color: #2b1204;
+  background: #c99a6c;
+  color: #2b1405;
 }
 :root[data-theme-mode='dark'] .cb-tier-bronze {
-  background: #8c4a1e;
-  color: #fde4cc;
+  background: #8a5528;
+  color: #fce8d4;
 }
 
 .cb-tier-silver {
-  background: #d4dce6;
-  color: #0f172a;
+  background: #d5dce5;
+  color: #111827;
 }
 :root[data-theme-mode='dark'] .cb-tier-silver {
-  background: #475569;
+  background: #4b5b70;
   color: #f8fafc;
 }
 
 .cb-tier-gold {
-  background: #e5b83b;
-  color: #1c1100;
+  background: #ddb048;
+  color: #1e1400;
 }
 :root[data-theme-mode='dark'] .cb-tier-gold {
-  background: #ca8a04;
-  color: #fefce8;
+  background: #b8870f;
+  color: #fff7e0;
 }
 
 /* 纯黑白灰高对比主题严格保持纯黑白无彩色 */
@@ -873,6 +770,60 @@ pre {
 :root[data-theme-id='mono-high-contrast'] .cb-tier-gold {
   background: #ffffff !important;
   color: #000000 !important;
+}
+/* 纯黑白灰主题：语义徽章、彩色状态文字与色块全部去饱和为灰阶 */
+:root[data-theme-id='mono-high-contrast'] .cb-pill-accent,
+:root[data-theme-id='mono-high-contrast'] .cb-pill-success,
+:root[data-theme-id='mono-high-contrast'] .cb-pill-ai,
+:root[data-theme-id='mono-high-contrast'] .cb-pill-warn,
+:root[data-theme-id='mono-high-contrast'] .cb-pill-danger {
+  background: #e4e4e4 !important;
+  color: #111111 !important;
+}
+:root[data-theme-id='mono-high-contrast'] :is(
+  [class*='text-sky-'],
+  [class*='text-emerald-'],
+  [class*='text-amber-'],
+  [class*='text-rose-'],
+  [class*='text-violet-'],
+  [class*='text-indigo-'],
+  [class*='text-orange-'],
+  [class*='text-cyan-'],
+  [class*='text-teal-'],
+  [class*='text-lime-'],
+  [class*='text-fuchsia-'],
+  [class*='text-pink-'],
+  [class*='text-yellow-'],
+  [class*='text-green-'],
+  [class*='text-red-'],
+  [class*='text-blue-']
+) {
+  color: #111111 !important;
+}
+:root[data-theme-id='mono-high-contrast'] :is(
+  [class*='bg-emerald-'],
+  [class*='bg-amber-'],
+  [class*='bg-rose-'],
+  [class*='bg-violet-'],
+  [class*='bg-indigo-'],
+  [class*='bg-orange-'],
+  [class*='bg-cyan-'],
+  [class*='bg-teal-'],
+  [class*='bg-lime-'],
+  [class*='bg-fuchsia-'],
+  [class*='bg-pink-'],
+  [class*='bg-yellow-'],
+  [class*='bg-green-'],
+  [class*='bg-red-'],
+  [class*='bg-blue-']
+) {
+  background-color: #e4e4e4 !important;
+  color: #111111 !important;
+}
+:root[data-theme-id='mono-high-contrast'] .cb-block-active,
+:root[data-theme-id='mono-high-contrast'] .cb-block-active * {
+  background-color: #e4e4e4 !important;
+  color: #111111 !important;
 }
 
 /* 语义徽章：纯平大色块、无描边、无渐变 */
@@ -921,6 +872,169 @@ pre {
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* ============================================================================
+ * v0.7.1 统一视觉收尾：
+ * 1) 全站方角细滚动条（随主题墨色，暗色下不再出现系统亮色滑块）
+ * 2) 原生控件（range / checkbox / radio）跟随主题 accent
+ * 3) 键盘 :focus-visible 轮廓（此前只做了 input 下划线）
+ * 4) 主题卡片激活态（accent 描边 + 淡晕，替代已移除的红色顶条）
+ * ============================================================================ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--cb-ink) 26%, transparent) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--cb-ink) 24%, transparent);
+  border-radius: 0 !important;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--cb-ink) 38%, transparent);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  background: color-mix(in srgb, var(--cb-ink) 16%, transparent);
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  background: var(--cb-accent);
+  border: 0;
+  border-radius: 0 !important;
+}
+input[type='range']::-moz-range-track {
+  height: 4px;
+  background: color-mix(in srgb, var(--cb-ink) 16%, transparent);
+}
+input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--cb-accent);
+  border: 0;
+  border-radius: 0;
+}
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--cb-accent);
+  border-radius: 0 !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--cb-accent) !important;
+  outline-offset: 2px !important;
+}
+
+/* 主题选择卡片（主题弹窗）：纸面 + 1px 边框，激活态用 2px accent 描边与淡晕 */
+.cb-theme-card {
+  background-color: var(--cb-surface) !important;
+  border: 1px solid var(--cb-border) !important;
+}
+.cb-theme-card:hover {
+  background-color: var(--cb-surface-alt) !important;
+}
+.cb-theme-card-active {
+  border: 2px solid var(--cb-accent) !important;
+  background-color: color-mix(in srgb, var(--cb-accent) 6%, var(--cb-surface)) !important;
+}
+
+/* ============================================================================
+ * 响应式：≤767px（手机竖屏）
+ * - 顶栏折成两行：第一行品牌 + 图标按钮，第二行整宽搜索 + 加入画布
+ * - 右侧抽屉改为覆盖式浮层（不挤压画布），画布底部两排操作坞上下堆叠
+ * ============================================================================ */
+@media (max-width: 767px) {
+  .cb-header-bar.cb-topbar {
+    flex-wrap: wrap !important;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 4px 6px !important;
+    row-gap: 4px !important;
+  }
+  .cb-topbar-hide-mobile,
+  .cb-topbar-label {
+    display: none !important;
+  }
+  .cb-topbar-left {
+    flex: 0 0 auto !important;
+  }
+  .cb-topbar-left .cb-poster-brand {
+    padding-left: 0 !important;
+    margin-right: 0 !important;
+    gap: 6px !important;
+  }
+  .cb-topbar-center {
+    order: 3;
+    flex: 1 0 100% !important;
+    max-width: none !important;
+  }
+  .cb-topbar-center > form,
+  .cb-topbar-center > div {
+    flex: 1 1 100% !important;
+    max-width: none !important;
+    min-width: 0 !important;
+  }
+  .cb-topbar-right {
+    margin-left: auto !important;
+  }
+  .cb-topbar-right button {
+    padding-left: 0.35rem !important;
+    padding-right: 0.35rem !important;
+  }
+  .cb-topbar-right .cb-divider-v {
+    display: none !important;
+  }
+
+  .cb-drawer-shell {
+    position: fixed !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    z-index: 70 !important;
+    max-width: 92vw !important;
+  }
+  .cb-drawer-shell > aside {
+    width: min(24rem, 92vw) !important;
+  }
+
+  .cb-canvas-dock button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .cb-dock-left {
+    left: 0.25rem !important;
+    right: 0.25rem !important;
+    bottom: 3.25rem !important;
+    max-width: none !important;
+    overflow-x: auto;
+  }
+  .cb-dock-right {
+    left: 0.25rem !important;
+    right: 0.25rem !important;
+    bottom: 0.25rem !important;
+    max-width: none !important;
+  }
 }
 /* ============================================================================
  * 界面缩放与文字缩放（自适应分辨率 + 用户可调字号）

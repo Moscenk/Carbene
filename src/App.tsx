@@ -592,7 +592,7 @@ export const App: React.FC = () => {
 
         {/* 右侧统一分子检查器（3D 体积轨道 / HOSE 波谱 / CIP 手性与量化 / 48 模板与生物大分子 / 晶体场与滴定） */}
         {show3DDrawer && (
-          <div data-layer="drawer" className="flex min-h-0 shrink-0">
+          <div data-layer="drawer" className="cb-drawer-shell flex min-h-0 shrink-0">
             <Suspense fallback={null}>
               <MolecularInspectorDrawer />
             </Suspense>
@@ -601,7 +601,7 @@ export const App: React.FC = () => {
 
         {/* 右侧可折叠抽屉：确定性查库与 AI 化学副驾驶 */}
         {showCopilotDrawer && (
-          <div data-layer="drawer" className="flex min-h-0 shrink-0">
+          <div data-layer="drawer" className="cb-drawer-shell flex min-h-0 shrink-0">
             <Suspense fallback={null}>
               <CopilotDrawer />
             </Suspense>
