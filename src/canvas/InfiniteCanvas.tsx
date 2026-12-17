@@ -168,6 +168,40 @@ export const InfiniteCanvas: React.FC = () => {
   const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
   const [reportViewMode, setReportViewMode] = useState<'simple' | 'audit'>('simple');
   const [ratioDraft, setRatioDraft] = useState<string>('');
+  const [tempUnit, setTempUnit] = useState<'K' | 'C' | 'F'>('K');
+  const [tempDraft, setTempDraft] = useState<string>(() => String(sandboxConditions.tempK));
+  const [isTempFocused, setIsTempFocused] = useState(false);
+
+  const tempKToUnitValue = (k: number, unit: 'K' | 'C' | 'F'): number => {
+    if (unit === 'C') return Math.round((k - 273.15) * 100) / 100;
+    if (unit === 'F') return Math.round(((k - 273.15) * 9 / 5 + 32) * 100) / 100;
+    return Math.round(k * 100) / 100;
+  };
+  const unitValueToTempK = (v: number, unit: 'K' | 'C' | 'F'): number => {
+    const rawK = unit === 'C' ? v + 273.15 : unit === 'F' ? ((v - 32) * 5) / 9 + 273.15 : v;
+    return Math.round(Math.max(0, Math.min(9999, rawK)) * 100) / 100;
+  };
+  const formatTempDisplay = (k: number, unit: 'K' | 'C' | 'F'): string => {
+    const val = tempKToUnitValue(k, unit);
+    const label = unit === 'K' ? 'K' : unit === 'C' ? '°C' : '°F';
+    return unit === 'K' ? `${val} K` : `${val} ${label} (${Math.round(k * 10) / 10} K)`;
+  };
+  const commitTempDraft = (raw: string, unit: 'K' | 'C' | 'F') => {
+    const trimmed = raw.trim();
+    const parsed = Number(trimmed);
+    if (trimmed !== '' && Number.isFinite(parsed)) {
+      const nextK = unitValueToTempK(parsed, unit);
+      setSandboxConditions({ tempK: nextK });
+      setTempDraft(String(tempKToUnitValue(nextK, unit)));
+    } else {
+      setTempDraft(String(tempKToUnitValue(sandboxConditions.tempK, unit)));
+    }
+  };
+  useEffect(() => {
+    if (!isTempFocused) {
+      setTempDraft(String(tempKToUnitValue(sandboxConditions.tempK, tempUnit)));
+    }
+  }, [sandboxConditions.tempK, tempUnit, isTempFocused]);
   const solventRec = useMemo(() => {
     const picked = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
     return recommendOptimalSolvent(picked.length > 0 ? picked : doc.nodes.slice(0, 4));
@@ -1848,18 +1882,57 @@ export const InfiniteCanvas: React.FC = () => {
               </button>
             )}
           </div>
-          <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300" title="反应温度 (K)">
+          <div
+            className="inline-flex items-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300"
+            title="反应温度（支持 0–9999 K，可切换 K / °C / °F，回车或失焦生效）"
+          >
             <input
-              type="number"
-              min={77}
-              max={1500}
-              step={10}
-              value={sandboxConditions.tempK}
-              onChange={(e) => setSandboxConditions({ tempK: Math.max(77, Math.min(1500, Number(e.target.value) || 298)) })}
-              className="w-14 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+              type="text"
+              inputMode="decimal"
+              value={tempDraft}
+              onFocus={() => setIsTempFocused(true)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setTempDraft(raw);
+                const trimmed = raw.trim();
+                if (trimmed !== '' && trimmed !== '-' && trimmed !== '.' && trimmed !== '-.') {
+                  const parsed = Number(trimmed);
+                  if (Number.isFinite(parsed)) {
+                    const nextK = unitValueToTempK(parsed, tempUnit);
+                    setSandboxConditions({ tempK: nextK });
+                  }
+                }
+              }}
+              onBlur={(e) => {
+                setIsTempFocused(false);
+                commitTempDraft(e.target.value, tempUnit);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  commitTempDraft(tempDraft, tempUnit);
+                  (e.currentTarget as HTMLInputElement).blur();
+                } else if (e.key === 'Escape') {
+                  setTempDraft(String(tempKToUnitValue(sandboxConditions.tempK, tempUnit)));
+                  (e.currentTarget as HTMLInputElement).blur();
+                }
+              }}
+              className="w-16 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-amber-400"
             />
-            <span>K</span>
-          </label>
+            <select
+              value={tempUnit}
+              onChange={(e) => {
+                const nextUnit = e.target.value as 'K' | 'C' | 'F';
+                setTempUnit(nextUnit);
+                setTempDraft(String(tempKToUnitValue(sandboxConditions.tempK, nextUnit)));
+              }}
+              aria-label="温度单位"
+              className="px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-amber-400"
+            >
+              <option value="K">K</option>
+              <option value="C">°C</option>
+              <option value="F">°F</option>
+            </select>
+          </div>
           <label
             className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-emerald-300 cursor-pointer select-none"
             title="默认开启：使用桌面端 ReactionT5v2 与 GFN2-xTB ΔG 进行二阶段交叉校验（浏览器自动回退 L1 估算）"
@@ -1935,7 +2008,7 @@ export const InfiniteCanvas: React.FC = () => {
                     dmf: 'DMF',
                     protic_alcohol: '醇相 ROH',
                     liquid_nh3: '液氨 NH₃(l)',
-                  } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · {lastSandboxReport.conditionsUsed.tempK} K
+                  } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · {formatTempDisplay(lastSandboxReport.conditionsUsed.tempK, tempUnit)}
                 </div>
               )}
             </div>
@@ -3143,20 +3216,23 @@ export const InfiniteCanvas: React.FC = () => {
               />
               <div className="grid grid-cols-3 gap-1.5 pt-1 text-[calc(0.625rem*var(--cb-text-scale))]">
                 <label className="space-y-0.5">
-                  <span className="text-slate-400">温度 {openEdgeCond.tempK} K</span>
+                  <span className="text-slate-400">温度 ({tempUnit === 'K' ? 'K' : tempUnit === 'C' ? '°C' : '°F'})</span>
                   <input
-                    type="range"
-                    min={250}
-                    max={500}
-                    step={5}
-                    value={openEdgeCond.tempK}
-                    onChange={(e) =>
-                      setEdgeConditions((prev) => ({
-                        ...prev,
-                        [openEdge.id]: { ...openEdgeCond, tempK: Number(e.target.value) },
-                      }))
-                    }
-                    className="w-full accent-amber-400"
+                    type="number"
+                    min={tempUnit === 'K' ? 0 : tempUnit === 'C' ? -273.15 : -459.67}
+                    max={tempUnit === 'K' ? 9999 : tempUnit === 'C' ? 9725.85 : 17538.53}
+                    step="any"
+                    value={tempKToUnitValue(openEdgeCond.tempK, tempUnit)}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      if (Number.isFinite(v)) {
+                        setEdgeConditions((prev) => ({
+                          ...prev,
+                          [openEdge.id]: { ...openEdgeCond, tempK: unitValueToTempK(v, tempUnit) },
+                        }));
+                      }
+                    }}
+                    className="w-full px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300 font-mono"
                   />
                 </label>
                 <select

@@ -375,7 +375,7 @@ export function estimateKineticBarrierBep(
   deltaGKjMol: number,
   tempK = 298.15
 ): KineticAssessmentLocal {
-  const t = Math.max(77, tempK);
+  const t = Math.max(0, Math.min(9999, tempK));
   const params: Record<string, [number, number, number]> = {
     acid_base: [6.0, 0.15, 2.0],
     ionic_precipitation: [10.0, 0.10, 4.0],
@@ -408,9 +408,10 @@ export function buildKineticFromBarrier(
   deltaGDagger: number,
   tempK = 298.15
 ): KineticAssessmentLocal {
-  const t = Math.max(77, tempK);
-  const kbTOverH = 2.0836619e10 * t;
-  const exponent = -(deltaGDagger * 1000) / (8.3144626 * t);
+  const t = Math.max(0, Math.min(9999, tempK));
+  const tSafe = Math.max(1e-3, t);
+  const kbTOverH = 2.0836619e10 * tSafe;
+  const exponent = t <= 1e-3 ? -1e9 : -(deltaGDagger * 1000) / (8.3144626 * tSafe);
   const k = exponent < -700 ? 0 : kbTOverH * Math.exp(exponent);
   const halfLifeS = k > 1e-30 ? 0.693147 / k : Infinity;
 
@@ -1556,12 +1557,15 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       donorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'pi_donor', score: piScore, rationale: piRationale });
     }
 
-    // 显式/隐式酸性氢（O-H / S-H / H-X / 酸性 N-H）纳入亲电质子转移受体位点
+    // 显式/隐式酸性氢（O-H / S-H / H-X / 酸性 N-H / 任意正电荷 X-H+ 如 PyH+、NH4+、H3O+）纳入亲电质子转移受体位点
+    const isCationicProtonDonor =
+      a.formal_charge > 0 && [7, 8, 15, 16].includes(a.atomic_num) && hasHydrogenOn(a.id);
     const isAcidicHeavyCarrier =
-      (a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 9 || a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53 || (a.atomic_num === 7 && (pkaAcid ?? 99) <= 5)) &&
+      (a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 9 || a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53 || (a.atomic_num === 7 && (pkaAcid ?? 99) <= 6)) &&
       hasHydrogenOn(a.id);
-    if (isAcidicHeavyCarrier && pkaAcid !== null && pkaAcid <= 11) {
-      const protonScore = pkaAcid <= 0 ? 0.96 : pkaAcid <= 5 ? 0.88 : 0.76;
+    if ((isAcidicHeavyCarrier && pkaAcid !== null && pkaAcid <= 11) || isCationicProtonDonor) {
+      const effPka = pkaAcid ?? (a.atomic_num === 8 ? -1 : a.atomic_num === 7 ? 5.2 : 4.0);
+      const protonScore = effPka <= 0 ? 0.96 : effPka <= 5.5 ? 0.90 : 0.78;
       const explicitHs = nbs.filter((e) => amap.get(e.to)?.atomic_num === 1);
       if (explicitHs.length > 0) {
         for (const eh of explicitHs) {
@@ -1570,7 +1574,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
             atomicNum: 1,
             role: 'acidic_proton',
             score: protonScore,
-            rationale: '酸性活性质子（质子转移受体）',
+            rationale: isCationicProtonDonor ? '正电荷共轭酸质子（σ* X–H 质子转移受体）' : '酸性活性质子（质子转移受体）',
           });
         }
       } else if (a.implicit_h > 0) {
@@ -1579,11 +1583,24 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
           atomicNum: 1,
           role: 'acidic_proton',
           score: protonScore,
-          rationale: '酸性活性质子（质子转移受体）',
+          rationale: isCationicProtonDonor ? '正电荷共轭酸质子（σ* X–H 质子转移受体）' : '酸性活性质子（质子转移受体）',
           displayLabel: `H(酸性${a.element || elementByNum(a.atomic_num).symbol}#${a.id}-H)`,
         });
       }
     }
+
+    // 基于价键与轨道可及性判定亲电受体：
+    // 第二周期原子（B/C/N/O/F）仅当八隅体未满（如碳正离子、缺电子硼）或具有可向高电负性配位原子偏移的 π* 键（如 NO2+、C=O、N=N）时，
+    // 才具备可接受电子对的空轨道；饱和四配位第二周期正离子中心（如 PyH+、R4N+、NH4+）无空价轨道，不作为直接成键亲电中心。
+    const ownEn = paulingEn(a.atomic_num);
+    const hasPushablePiBond = !a.is_aromatic && nbs.some((e) => {
+      if (e.order < 2) return false;
+      const partner = amap.get(e.to);
+      return partner ? paulingEn(partner.atomic_num) >= ownEn - 0.05 : false;
+    });
+    const is2ndPeriod = a.atomic_num >= 5 && a.atomic_num <= 9;
+    const hasOpenAcceptorOrbital = !is2ndPeriod || bondOrderSum <= 3.05 || hasPushablePiBond;
+    const elemInfo = elementByNum(a.atomic_num);
 
     // 四面体含氧酸中心硫（如 H2SO4/HSO4-，连接 4 个氧）受位阻与强酸质子优先效应屏蔽，不作为高活性亲核攻击直接取代位点；
     // 但在 H2SO4 中保留较低基础分值的亲电磺酰硫位点，供芳环 π 体系在 SEAr 磺化路径中作为亲电进攻受体（经 H3SO4+/SO3 活化）。
@@ -1591,8 +1608,23 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       (a.atomic_num === 16 || a.atomic_num === 15) &&
       heavyNbsLocal.filter((e) => amap.get(e.to)?.atomic_num === 8).length >= 4;
 
-    if (a.formal_charge > 0 && [6, 7, 15, 16].includes(a.atomic_num)) {
-      acceptorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'cationic_acceptor', score: 0.95, rationale: '正电荷亲电中心' });
+    if (elemInfo.is_transition_metal) {
+      // 高价过渡金属空 d 轨道 / M=O π* 亲电与氧化中心（如 Cr(VI)、Mn(VII)、Fe(III)、Ti(IV) 等）
+      const oxHalBondOrder = heavyNbsLocal.reduce((acc, e) => {
+        const nbZ = amap.get(e.to)?.atomic_num ?? 0;
+        return [8, 9, 17, 35, 53].includes(nbZ) ? acc + e.order : acc;
+      }, 0);
+      if (oxHalBondOrder >= 3 || a.formal_charge >= 2) {
+        acceptorSites.push({
+          atomId: a.id,
+          atomicNum: a.atomic_num,
+          role: 'polarized_electrophile',
+          score: Math.min(0.95, 0.70 + oxHalBondOrder * 0.04 + Math.max(0, a.formal_charge) * 0.05),
+          rationale: '高价过渡金属空 d 轨道 / M=O π* 亲电氧化中心',
+        });
+      }
+    } else if (a.formal_charge > 0 && [6, 7, 15, 16].includes(a.atomic_num) && hasOpenAcceptorOrbital) {
+      acceptorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'cationic_acceptor', score: 0.95, rationale: '正电荷亲电中心（含空轨道/可极化 π*）' });
     } else if (
       isPeroxyacid &&
       a.atomic_num === 8 &&

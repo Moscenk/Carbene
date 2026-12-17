@@ -277,7 +277,7 @@ pub fn eval_nasa9_thermo(
     s_298_j: Option<f64>,
     t_k: f64,
 ) -> Option<(f64, f64, f64)> {
-    let t = t_k.clamp(100.0, 6000.0);
+    let t = t_k.clamp(50.0, 9999.0);
     let intervals: Vec<Nasa9Interval> = serde_json::from_str(nasa9_json).unwrap_or_default();
     if !intervals.is_empty() {
         let chosen = intervals
@@ -700,11 +700,14 @@ fn fallback_third_law_thermo(hill: &str) -> Option<(f64, f64, f64)> {
 
 /// 按第三定律绝对基准近似计算 H(T) 与 G_abs(T) = H(T) - T·S(T) (kJ/mol)，与 eval_nasa9_thermo 完全同尺度
 fn eval_third_law_approx(hf_298: f64, s298_j: f64, cp_j: f64, temp_k: f64) -> (f64, f64) {
-    let t = temp_k.clamp(100.0, 6000.0);
+    let t = temp_k.clamp(0.0, 9999.0);
     let cp_kj = cp_j / 1000.0;
     let s298_kj = s298_j / 1000.0;
     let h_t = hf_298 + cp_kj * (t - 298.15);
-    let s_t = s298_kj + cp_kj * (t / 298.15).ln();
+    if t <= 1e-3 {
+        return (h_t, h_t);
+    }
+    let s_t = (s298_kj + cp_kj * (t / 298.15).ln()).max(0.0);
     let g_t = h_t - t * s_t;
     (h_t, g_t)
 }
@@ -1496,7 +1499,7 @@ pub fn solve_equilibrium_with_conn(
     conn: Option<&Connection>,
     req: &InorganicEquilibriumRequest,
 ) -> Result<InorganicEquilibriumResult, String> {
-    let temp_k = req.temp_k.clamp(100.0, 5000.0);
+    let temp_k = req.temp_k.clamp(0.0, 9999.0);
     if req.reactants.is_empty() {
         return Ok(InorganicEquilibriumResult {
             mode: "none".to_string(),
@@ -1920,25 +1923,55 @@ pub fn solve_equilibrium_with_conn(
         });
     }
 
-    // Eyring 连续动力学评估（取代硬编码“冻结门”）：
-    // 对亚稳含氧酸根/叠氮盐的孤立热分解（无强酸/强还原剂参与时），按液相沸点上限 T_eff 与键裂解能垒 ΔG‡ 计算半衰期；
-    // 催化剂（如 MnO2 在无溶剂固相接触下）降低能垒 ΔΔG‡_cat ≈ 50 kJ/mol，由 Eyring 方程自然决定能否在当前温度起反应。
-    let has_strong_reductant_or_acid = reactant_elems.iter().any(|(h, _, _)| {
-        matches!(
-            h.as_str(),
-            "HCl" | "ClH" | "H2SO4" | "H2O4S" | "HNO3" | "HNO2" | "HBr" | "BrH" | "HI"
-                | "H2" | "CO" | "C" | "S" | "P" | "Al" | "Mg" | "Zn" | "Fe" | "Na" | "K"
-                | "AlH4Li" | "BH4Na" | "HNa" | "H2O2" | "Br2" | "Cl2" | "I2"
-        )
+    // Eyring 连续动力学评估（基于元素组成与键类物理，无硬编码分子名黑名单）：
+    // 对高价含氧酸根/叠氮盐的孤立热分解（体系无质子酸/单质还原剂/过氧化物共反应时），
+    // 按液相沸点上限 T_eff 与键裂解能垒 ΔG‡ 计算半衰期；过渡金属氧化物在无溶剂固相接触下降低能垒 ΔΔG‡_cat ≈ 50 kJ/mol。
+    let is_alkali_or_alkaline = |elems: &BTreeMap<String, f64>| -> bool {
+        elems.keys().any(|k| matches!(k.as_str(), "Li" | "Na" | "K" | "Rb" | "Cs" | "Ca" | "Sr" | "Ba"))
+    };
+    let is_tm_oxide = |elems: &BTreeMap<String, f64>| -> bool {
+        elems.contains_key("O")
+            && elems.keys().any(|k| {
+                matches!(k.as_str(), "Ti" | "V" | "Cr" | "Mn" | "Fe" | "Co" | "Ni" | "Cu" | "Mo" | "W")
+            })
+    };
+    let has_reactive_coreactant = reactant_elems.iter().any(|(_, elems, _)| {
+        // 单质（元素种类仅 1 种，如 H2/C/S/P/Al/Mg/Zn/Fe/Na/Cl2/Br2/I2）或含氢酸/过氧化物/氢化物
+        if elems.len() == 1 {
+            return true;
+        }
+        let has_h = elems.contains_key("H");
+        let has_c = elems.contains_key("C");
+        let o_cnt = elems.get("O").copied().unwrap_or(0.0);
+        let h_cnt = elems.get("H").copied().unwrap_or(0.0);
+        // 含氢强酸/还原剂/过氧化氢（排除纯水 H2O）
+        if has_h && !(elems.len() == 2 && (h_cnt - 2.0).abs() < 1e-3 && (o_cnt - 1.0).abs() < 1e-3) {
+            return true;
+        }
+        // 低价碳氧化物如 CO
+        if has_c && elems.len() == 2 && (o_cnt - 1.0).abs() < 1e-3 {
+            return true;
+        }
+        false
     });
-    if !has_strong_reductant_or_acid {
-        let metastable_barrier_kj: Option<(&str, f64)> = reactant_elems.iter().find_map(|(h, _, _)| {
-            match h.as_str() {
-                "ClKO3" | "KClO3" | "ClNaO3" | "NaClO3" => Some(("氯酸盐 Cl–O 键热裂解", 185.0)),
-                "ClKO4" | "KClO4" => Some(("高氯酸盐 Cl–O 键热裂解", 210.0)),
-                "KNO3" | "NNaO3" | "NaNO3" => Some(("硝酸盐 N–O 键热裂解", 200.0)),
-                "N3Na" | "NaN3" | "KN3" | "LiN3" => Some(("叠氮盐 N–N 键热裂解", 165.0)),
-                _ => None,
+    if !has_reactive_coreactant {
+        let metastable_barrier_kj: Option<(&str, f64)> = reactant_elems.iter().find_map(|(_, elems, _)| {
+            if !is_alkali_or_alkaline(elems) {
+                return None;
+            }
+            let o_cnt = elems.get("O").copied().unwrap_or(0.0);
+            let n_cnt = elems.get("N").copied().unwrap_or(0.0);
+            let has_hal = elems.contains_key("Cl") || elems.contains_key("Br") || elems.contains_key("I");
+            if has_hal && o_cnt >= 3.9 {
+                Some(("高卤酸盐 X–O 键热裂解", 210.0))
+            } else if has_hal && o_cnt >= 2.9 {
+                Some(("卤酸盐 X–O 键热裂解", 185.0))
+            } else if n_cnt >= 0.9 && o_cnt >= 2.9 {
+                Some(("硝酸盐 N–O 键热裂解", 200.0))
+            } else if n_cnt >= 2.9 && o_cnt < 0.1 {
+                Some(("叠氮盐 N–N 键热裂解", 165.0))
+            } else {
+                None
             }
         });
         if let Some((bond_label, base_barrier_kj)) = metastable_barrier_kj {
@@ -1955,19 +1988,21 @@ pub fn solve_equilibrium_with_conn(
                 "toluene" => 383.75,
                 _ => temp_k,
             };
-            let t_eff = temp_k.min(solvent_bp_k).max(150.0);
+            let t_eff = temp_k.min(solvent_bp_k).max(0.0);
             let has_tm_oxide_cat = is_neat
-                && reactant_elems
-                    .iter()
-                    .any(|(h, _, _)| matches!(h.as_str(), "MnO2" | "O2Mn" | "Fe2O3" | "CuO"));
+                && reactant_elems.iter().any(|(_, elems, _)| is_tm_oxide(elems));
             let eff_barrier_kj = if has_tm_oxide_cat {
                 base_barrier_kj - 50.0
             } else {
                 base_barrier_kj
             };
-            // Eyring 速率常数 k = (kB*T/h) * exp(-ΔG‡ / RT)
-            let ln_k = (2.08366e10_f64 * t_eff).ln() - (eff_barrier_kj * 1000.0) / (8.3144626 * t_eff);
-            let ln_t_half = 0.693147_f64.ln() - ln_k;
+            // Eyring 速率常数 k = (kB*T/h) * exp(-ΔG‡ / RT)；T_eff -> 0 K 时半衰期自然趋于无穷大
+            let ln_t_half = if t_eff <= 0.5 {
+                f64::INFINITY
+            } else {
+                let ln_k = (2.08366e10_f64 * t_eff).ln() - (eff_barrier_kj * 1000.0) / (8.3144626 * t_eff);
+                0.693147_f64.ln() - ln_k
+            };
             // 半衰期 > 10^6 s (~11.6 天) 视为当前温度下动力学惰性
             if ln_t_half > (1.0e6_f64).ln() {
                 let onset_t = ((eff_barrier_kj * 1000.0) / (8.3144626 * 36.5)).round();
@@ -2099,8 +2134,8 @@ pub fn sweep_inorganic_equilibrium_with_conn(
     conn: Option<&Connection>,
     req: &InorganicSweepRequest,
 ) -> Result<InorganicSweepResult, String> {
-    let t_min = req.t_min_k.clamp(200.0, 3000.0);
-    let t_max = req.t_max_k.clamp(t_min + 50.0, 3500.0);
+    let t_min = req.t_min_k.clamp(0.0, 9999.0);
+    let t_max = req.t_max_k.clamp(t_min + 1.0, 9999.0);
     let steps = req.steps.clamp(5, 35);
     let pressure_atm = req.pressure_atm.unwrap_or(1.0).clamp(1e-4, 1e4);
 
