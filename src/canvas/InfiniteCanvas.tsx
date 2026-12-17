@@ -1605,7 +1605,7 @@ export const InfiniteCanvas: React.FC = () => {
                     }}
                   className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isEdgeOpen
-                      ? 'cb-btn-primary'
+                      ? 'cb-block-active'
                       : hasVisualAtlas
                         ? 'cb-pill-success'
                         : 'cb-pill-accent'
@@ -3861,7 +3861,7 @@ export const InfiniteCanvas: React.FC = () => {
                 onClick={() => setShowAllKb((v) => !v)}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
                   showAllKb
-                    ? 'cb-btn-primary font-semibold'
+                    ? 'cb-block-active font-semibold'
                     : 'cb-btn-secondary'
                 }`}
               >
@@ -4214,7 +4214,7 @@ export const InfiniteCanvas: React.FC = () => {
                       onClick={() => setKbCategory(cat)}
                       className={`px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] border ${
                         kbCategory === cat
-                          ? 'cb-btn-primary font-semibold'
+                          ? 'cb-block-active font-semibold'
                           : 'cb-btn-secondary'
                       }`}
                     >

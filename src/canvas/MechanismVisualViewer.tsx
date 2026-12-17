@@ -900,7 +900,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                   }}
                   className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border transition-colors ${
                     idx === safeStepIdx
-                      ? 'cb-btn-primary font-semibold'
+                      ? 'cb-block-active font-semibold'
                       : 'cb-btn-secondary'
                   }`}
                 >
@@ -995,7 +995,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                 }}
                 className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border transition-colors ${
                   idx === safeStepIdx
-                    ? 'cb-btn-primary font-semibold'
+                    ? 'cb-block-active font-semibold'
                     : 'cb-btn-secondary'
                 }`}
               >
@@ -1140,7 +1140,7 @@ export const MechanismVisualViewer: React.FC<MechanismVisualViewerProps> = ({
                     onClick={() => setDomain(tab.id)}
                     className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                       domain === tab.id
-                        ? 'cb-btn-primary font-semibold'
+                        ? 'cb-block-active font-semibold'
                         : 'cb-btn-secondary'
                     }`}
                   >

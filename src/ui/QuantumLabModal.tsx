@@ -271,7 +271,7 @@ export const QuantumLabModal: React.FC = () => {
                             onClick={() => activate3DOrbital(m)}
                             className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
                               orbitalOverlayMode === m
-                                ? 'cb-btn-primary font-semibold'
+                                ? 'cb-block-active font-semibold'
                                 : 'cb-btn-secondary'
                             }`}
                           >

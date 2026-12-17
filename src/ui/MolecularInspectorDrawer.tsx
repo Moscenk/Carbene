@@ -487,7 +487,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   onClick={() => setSpecSubTab(st.id)}
                   className={`px-2 py-0.5 rounded ${
                     specSubTab === st.id
-                      ? 'cb-btn-primary font-semibold'
+                      ? 'cb-block-active font-semibold'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -1130,7 +1130,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                         }}
                         className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
                           orbitalOverlay3D === m
-                            ? 'cb-btn-primary'
+                            ? 'cb-block-active'
                             : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                         }`}
                         title="在 3D 视窗渲染真实体积波函数等值面"
@@ -1237,7 +1237,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 onClick={() => setBuildSubTab(sub.id)}
                 className={`flex-1 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors ${
                   buildSubTab === sub.id
-                    ? 'cb-btn-primary font-semibold'
+                    ? 'cb-block-active font-semibold'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
               >
@@ -1263,7 +1263,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                   onClick={() => setTplCategory('all')}
                   className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                     tplCategory === 'all'
-                      ? 'cb-btn-primary font-semibold'
+                      ? 'cb-block-active font-semibold'
                       : 'cb-btn-secondary'
                   }`}
                 >
@@ -1276,7 +1276,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     onClick={() => setTplCategory(cat)}
                     className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] ${
                       tplCategory === cat
-                        ? 'cb-btn-primary font-semibold'
+                        ? 'cb-block-active font-semibold'
                         : 'cb-btn-secondary'
                     }`}
                   >
@@ -1434,7 +1434,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                     }}
                     className={`flex-1 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold ${
                       nucKind === k
-                        ? 'cb-btn-primary'
+                        ? 'cb-block-active'
                         : 'bg-slate-800 text-slate-300'
                     }`}
                   >
@@ -1510,7 +1510,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 onClick={() => setToolSubTab(s.id)}
                 className={`flex-1 inline-flex items-center justify-center gap-1 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium ${
                   toolSubTab === s.id
-                    ? 'cb-btn-primary font-semibold'
+                    ? 'cb-block-active font-semibold'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
                 }`}
               >

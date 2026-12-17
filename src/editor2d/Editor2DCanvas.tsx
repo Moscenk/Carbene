@@ -1240,7 +1240,7 @@ export const Editor2DCanvas: React.FC = () => {
                 title={t.label}
                 className={`w-8 h-8 flex flex-col items-center justify-center transition-colors ${
                   activeTool === t.id
-                    ? 'cb-btn-primary font-semibold'
+                    ? 'cb-block-active font-semibold'
                     : 'cb-btn-secondary'
                 }`}
               >
@@ -1261,7 +1261,7 @@ export const Editor2DCanvas: React.FC = () => {
                 title={el.title}
                 className={`w-8 h-7 flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
                   activeElement === el.z
-                    ? 'cb-btn-primary font-bold'
+                    ? 'cb-block-active font-bold'
                     : 'cb-btn-secondary'
                 }`}
               >

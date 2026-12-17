@@ -246,7 +246,7 @@ export const EncyclopediaModal: React.FC = () => {
               onClick={() => setCategory('all')}
               className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                 category === 'all'
-                  ? 'cb-btn-primary font-semibold'
+                  ? 'cb-block-active font-semibold'
                   : 'cb-btn-secondary'
               }`}
             >
@@ -259,7 +259,7 @@ export const EncyclopediaModal: React.FC = () => {
                 onClick={() => setCategory(cat)}
                 className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                   category === cat
-                    ? 'cb-btn-primary font-semibold'
+                    ? 'cb-block-active font-semibold'
                     : 'cb-btn-secondary'
                 }`}
               >
@@ -423,7 +423,7 @@ export const EncyclopediaModal: React.FC = () => {
                               onClick={() => setCardView(tab.id)}
                               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded transition-colors ${
                                 cardView === tab.id
-                                  ? 'cb-btn-primary font-semibold'
+                                  ? 'cb-block-active font-semibold'
                                   : 'text-slate-300 hover:text-slate-100'
                               }`}
                             >

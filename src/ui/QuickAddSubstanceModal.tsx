@@ -420,7 +420,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               onClick={() => setCategory('all')}
               className={`px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                 category === 'all'
-                  ? 'cb-btn-primary font-semibold'
+                  ? 'cb-block-active font-semibold'
                   : 'cb-btn-secondary'
               }`}
             >
@@ -433,7 +433,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                 onClick={() => setCategory(cat)}
                 className={`px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                   category === cat
-                    ? 'cb-btn-primary font-semibold'
+                    ? 'cb-block-active font-semibold'
                     : 'cb-btn-secondary'
                 }`}
               >

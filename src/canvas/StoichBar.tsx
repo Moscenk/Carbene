@@ -142,7 +142,7 @@ export const StoichBar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowElnMenu((v) => !v)}
-                className="cb-btn-ink inline-flex items-center gap-1 px-2 py-0.5 font-semibold"
+                className="cb-btn-primary inline-flex items-center gap-1 px-2 py-0.5 font-semibold"
                 title="一键导出带液体加样体积 (mL/μL)、GHS 危险卡与绿色指标的 ELN 实验记录单"
               >
                 <FileSpreadsheet className="w-3 h-3" />

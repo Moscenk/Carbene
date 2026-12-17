@@ -104,14 +104,14 @@ export const RetrosynthesisModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setMode('single')}
-              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'single' ? 'cb-btn-primary' : 'cb-btn-secondary'}`}
+              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'single' ? 'cb-block-active' : 'cb-btn-secondary'}`}
             >
               单步战略断键
             </button>
             <button
               type="button"
               onClick={() => setMode('multistep')}
-              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'multistep' ? 'cb-btn-primary' : 'cb-btn-secondary'}`}
+              className={`px-2.5 py-1 rounded-md font-medium ${mode === 'multistep' ? 'cb-block-active' : 'cb-btn-secondary'}`}
             >
               多步树搜索 (Beam · 可购砌块截止)
             </button>

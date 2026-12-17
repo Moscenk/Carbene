@@ -1261,7 +1261,7 @@ export const CopilotDrawer: React.FC = () => {
             onClick={() => setShowSettings((v) => !v)}
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
               showSettings
-                ? 'cb-btn-primary'
+                ? 'cb-block-active'
                 : 'text-slate-300 border-slate-700 hover:bg-slate-800'
             }`}
             title="配置模型源（Gemini / DeepSeek / Qwen 本地 / 自定义）"
@@ -1404,7 +1404,7 @@ export const CopilotDrawer: React.FC = () => {
                   key={p.id}
                   className={`relative rounded border text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
                     active
-                      ? 'cb-btn-primary'
+                      ? 'cb-block-active'
                       : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
                   }`}
                 >
@@ -1449,7 +1449,7 @@ export const CopilotDrawer: React.FC = () => {
                   onClick={() => handleSwitchDualMode('api')}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
                     deployMode === 'api'
-                      ? 'cb-btn-primary'
+                      ? 'cb-block-active'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -1461,7 +1461,7 @@ export const CopilotDrawer: React.FC = () => {
                   onClick={() => handleSwitchDualMode('local')}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded ${
                     deployMode === 'local'
-                      ? 'cb-btn-primary'
+                      ? 'cb-block-active'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -1484,7 +1484,7 @@ export const CopilotDrawer: React.FC = () => {
                       if (newPresetUrl === 'http://localhost:11434/v1') setNewPresetUrl('');
                     }}
                     className={`px-1.5 py-0.5 rounded ${
-                      newPresetMode === 'api' ? 'cb-btn-primary' : 'text-slate-400'
+                      newPresetMode === 'api' ? 'cb-block-active' : 'text-slate-400'
                     }`}
                   >
                     API 部署
@@ -1496,7 +1496,7 @@ export const CopilotDrawer: React.FC = () => {
                       if (!newPresetUrl.trim()) setNewPresetUrl('http://localhost:11434/v1');
                     }}
                     className={`px-1.5 py-0.5 rounded ${
-                      newPresetMode === 'local' ? 'cb-btn-primary' : 'text-slate-400'
+                      newPresetMode === 'local' ? 'cb-block-active' : 'text-slate-400'
                     }`}
                   >
                     本地部署
@@ -1648,7 +1648,7 @@ export const CopilotDrawer: React.FC = () => {
                         isInvalid
                           ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
                           : isCurrent
-                            ? 'cb-btn-primary'
+                            ? 'cb-block-active'
                             : 'bg-slate-950 border-slate-700 text-slate-200'
                       }`}
                     >
