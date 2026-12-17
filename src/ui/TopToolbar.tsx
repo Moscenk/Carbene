@@ -269,14 +269,14 @@ export const TopToolbar: React.FC = () => {
         : 'cb-tier-bronze';
 
   return (
-    <header className="cb-header-bar min-h-12 shrink-0 bg-slate-900/95 border-b border-slate-800 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-1.5 sm:gap-2 select-none min-w-0 overflow-x-auto">
-      {/* 左侧品牌、运行模式双框标识（平台框 + 铜/银/金三档框）与上下文返回/新建 */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
-        <div className="flex items-center gap-1.5 pr-1.5 sm:pr-2 border-r border-slate-800 shrink-0">
-          <CarbeneLogo size={26} className="shrink-0" />
+    <header className="cb-header-bar min-h-12 shrink-0 bg-slate-900/95 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 select-none min-w-0 overflow-x-auto">
+      {/* 左侧构成主义海报品牌大色块 + 版本铭牌 + 上下文操作 */}
+      <div className="flex items-center gap-1.5 shrink-0 min-w-0">
+        <div className="cb-poster-brand flex items-center gap-2 px-2.5 py-1 shrink-0">
+          <CarbeneLogo size={22} className="shrink-0" />
           <div className="leading-tight hidden sm:block">
-            <div className="text-xs font-semibold text-slate-100">Carbene</div>
-            <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">v{__APP_VERSION__}</div>
+            <div className="text-xs font-bold tracking-wide text-slate-100 uppercase">Carbene</div>
+            <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono text-slate-400">v{__APP_VERSION__}</div>
           </div>
           <button
             type="button"
@@ -285,10 +285,10 @@ export const TopToolbar: React.FC = () => {
             data-runtime-edition={edition.id}
             className="cb-edition-group shrink-0 hover:opacity-90 transition-opacity"
           >
-            <span className="cb-edition-platform px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold tracking-tight">
+            <span className="cb-edition-platform px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-bold uppercase tracking-wider">
               {editionPlatform}
             </span>
-            <span className={`${editionTierClass} px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold tracking-tight`}>
+            <span className={`${editionTierClass} px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-bold tracking-tight`}>
               {editionTier}
             </span>
           </button>
@@ -298,7 +298,7 @@ export const TopToolbar: React.FC = () => {
           <button
             type="button"
             onClick={closeNodeEditor}
-            className="cb-pill-accent inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium"
+            className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             返回无限画布
@@ -308,29 +308,29 @@ export const TopToolbar: React.FC = () => {
             <button
               type="button"
               onClick={() => addBlankNode()}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs"
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium"
               title="新建空白分子节点"
             >
-              <Plus className="w-3.5 h-3.5 text-slate-400" />
+              <Plus className="w-3.5 h-3.5" />
               新节点
             </button>
             <button
               type="button"
               onClick={() => void handleOpenFile()}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs"
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium"
               title="打开 .mol / .sdf / .chemdoc / Smart-PNG / Smart-SVG"
             >
-              <FolderOpen className="w-3.5 h-3.5 text-slate-400" />
+              <FolderOpen className="w-3.5 h-3.5" />
               打开
             </button>
             {isDesktop && (
               <button
                 type="button"
                 onClick={() => void saveCurrentProject()}
-                className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs"
+                className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium"
                 title="保存到本地 SQLite 项目库 (.chemdoc)"
               >
-                <Save className="w-3.5 h-3.5 text-slate-400" />
+                <Save className="w-3.5 h-3.5" />
                 保存
               </button>
             )}
@@ -366,20 +366,22 @@ export const TopToolbar: React.FC = () => {
         ) : (
           <form
             onSubmit={(e) => void handleQuickLookup(e)}
-            className="flex items-center gap-1.5 flex-1 min-w-[7rem] max-w-xl bg-slate-950 border border-slate-800 focus-within:border-sky-500/60 rounded-md px-2.5 py-1"
+            className="flex items-stretch gap-0 flex-1 min-w-[7rem] max-w-xl bg-slate-950"
           >
-            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <input
-              type="text"
-              value={quickQuery}
-              onChange={(e) => setQuickQuery(e.target.value)}
-              placeholder="搜索分子名、CAS、SMILES 或序列…"
-              className="flex-1 min-w-0 bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
-            />
+            <div className="flex items-center gap-1.5 flex-1 min-w-0 px-2.5 py-1">
+              <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <input
+                type="text"
+                value={quickQuery}
+                onChange={(e) => setQuickQuery(e.target.value)}
+                placeholder="搜索分子名、CAS、SMILES 或序列…"
+                className="flex-1 min-w-0 !bg-transparent !border-0 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              />
+            </div>
             <button
               type="submit"
               disabled={searching}
-              className="cb-pill-accent shrink-0 px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium disabled:opacity-50"
+              className="cb-btn-primary shrink-0 px-3 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-50"
             >
               {searching ? '解析中' : '加入画布'}
             </button>
@@ -413,19 +415,8 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={toggle3DDrawer}
-          style={
-            show3DDrawer
-              ? {
-                  backgroundColor: 'var(--cb-toggle-on-bg)',
-                  borderColor: 'var(--cb-toggle-on-border)',
-                  color: 'var(--cb-toggle-on-fg)',
-                }
-              : undefined
-          }
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium border transition-colors ${
-            show3DDrawer
-              ? ''
-              : 'cb-btn-secondary'
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold transition-colors ${
+            show3DDrawer ? 'cb-block-active' : 'cb-btn-secondary'
           }`}
           title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化）"
         >
@@ -436,29 +427,18 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowRetroModal(true)}
-          className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium"
+          className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold"
           title="确定性逆合成战略断键规划器 (⇒)"
         >
-          <GitBranch className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <GitBranch className="w-3.5 h-3.5 shrink-0" />
           <span>逆合成</span>
         </button>
 
         <button
           type="button"
           onClick={toggleCopilotDrawer}
-          style={
-            showCopilotDrawer
-              ? {
-                  backgroundColor: 'var(--cb-toggle-on-bg)',
-                  borderColor: 'var(--cb-toggle-on-border)',
-                  color: 'var(--cb-toggle-on-fg)',
-                }
-              : undefined
-          }
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium border transition-colors ${
-            showCopilotDrawer
-              ? ''
-              : 'cb-btn-secondary'
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold transition-colors ${
+            showCopilotDrawer ? 'cb-block-active' : 'cb-btn-secondary'
           }`}
           title={
             isAiModelActive
@@ -470,7 +450,7 @@ export const TopToolbar: React.FC = () => {
           <span>AI/查库</span>
           {isAiModelActive && (
             <span
-              className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+              className="cb-geo-dot w-1.5 h-1.5 bg-emerald-400 shrink-0"
               aria-label="模型已启用"
             />
           )}
@@ -479,10 +459,10 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowExportModal(true)}
-          className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium"
+          className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold"
           title="导出图片、期刊反应式、SI/SOP 与 LaTeX/CDXML"
         >
-          <Download className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <Download className="w-3.5 h-3.5 shrink-0" />
           <span>导出</span>
         </button>
 
@@ -490,15 +470,13 @@ export const TopToolbar: React.FC = () => {
           <button
             type="button"
             onClick={openEnginesModal}
-            className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium"
+            className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold"
             title="本地计算引擎与组件管理（GFN2-xTB / ReactionT5v2 / OpenBabel / 便携模式）"
           >
-            <Cpu className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <Cpu className="w-3.5 h-3.5 shrink-0" />
             <span>引擎</span>
           </button>
         )}
-
-        <div className="w-px h-5 bg-slate-800 mx-0.5" />
 
         {/* 视图叠层分组菜单（孤对电子 / 2D 氢显示 / 电荷福井热图 / 一键标注） */}
         <div className="relative">
@@ -506,18 +484,9 @@ export const TopToolbar: React.FC = () => {
             ref={viewBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('view')}
-            style={
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold transition-colors ${
               openMenu === 'view' || showLonePairs || heatmapMode !== 'none' || showFormulaAnnotations
-                ? {
-                    backgroundColor: 'var(--cb-toggle-on-bg)',
-                    borderColor: 'var(--cb-toggle-on-border)',
-                    color: 'var(--cb-toggle-on-fg)',
-                  }
-                : undefined
-            }
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium border transition-colors ${
-              openMenu === 'view' || showLonePairs || heatmapMode !== 'none' || showFormulaAnnotations
-                ? ''
+                ? 'cb-block-active'
                 : 'cb-btn-secondary'
             }`}
             title="画布叠层与标注选项（孤对电子 / 热图 / 一键标注）"
@@ -676,18 +645,9 @@ export const TopToolbar: React.FC = () => {
             ref={toolsBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('tools')}
-            style={
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-semibold transition-colors ${
               openMenu === 'tools' || showBatchDrawer
-                ? {
-                    backgroundColor: 'var(--cb-toggle-on-bg)',
-                    borderColor: 'var(--cb-toggle-on-border)',
-                    color: 'var(--cb-toggle-on-fg)',
-                  }
-                : undefined
-            }
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium border transition-colors ${
-              openMenu === 'tools' || showBatchDrawer
-                ? ''
+                ? 'cb-block-active'
                 : 'cb-btn-secondary'
             }`}
             title="化学工具箱（元素周期表 / 物质百科 / OCSR 识图 / 批量筛选 / 主题）"

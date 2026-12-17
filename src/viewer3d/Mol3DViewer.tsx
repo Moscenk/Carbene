@@ -50,18 +50,112 @@ import {
   type ParsedVibrationDataset,
 } from './vibrationEngine';
 
-const ESP_COLORS: Record<string, string> = {
-  O: '#ef4444',
-  N: '#3b82f6',
-  F: '#f97316',
-  Cl: '#22c55e',
-  Br: '#a855f7',
-  S: '#eab308',
-  P: '#f59e0b',
-  H: '#60a5fa',
-  C: '#e2e8f0',
-  Au: '#fbbf24',
+// 强制 3Dmol.js 使用同步表面网格计算，彻底规避 Vite 生产压缩后 Blob SurfaceWorker 抛错导致 VdW / 极性面空白的问题
+try {
+  ($3Dmol as unknown as { setSyncSurface?: (v: boolean) => void }).setSyncSurface?.(true);
+} catch {
+  // ignore
+}
+
+const PAULING_EN: Record<string, number> = {
+  H: 2.2, Li: 0.98, Be: 1.57, B: 2.04, C: 2.55, N: 3.04, O: 3.44, F: 3.98,
+  Na: 0.93, Mg: 1.31, Al: 1.61, Si: 1.9, P: 2.19, S: 2.58, Cl: 3.16,
+  K: 0.82, Ca: 1.0, Ti: 1.54, Fe: 1.83, Co: 1.88, Ni: 1.91, Cu: 1.9, Zn: 1.65,
+  Br: 2.96, Pd: 2.2, Ag: 1.93, I: 2.66, Pt: 2.28, Au: 2.54,
 };
+
+/** 基于 3D SDF 含氢全原子拓扑计算 Gasteiger-Marsili 近似部分电荷（用于 3D ESP 极性表面着色） */
+function computeSdfPartialCharges(sdf: string): number[] {
+  const lines = sdf.split(/\r?\n/);
+  if (lines.length < 5) return [];
+  const countsLine = lines[3];
+  const nAtoms = parseInt(countsLine.slice(0, 3).trim(), 10);
+  const nBonds = parseInt(countsLine.slice(3, 6).trim(), 10);
+  if (!Number.isFinite(nAtoms) || nAtoms <= 0) return [];
+
+  const elems: string[] = [];
+  const formalCharges: number[] = [];
+  for (let i = 0; i < nAtoms; i++) {
+    const line = lines[4 + i] ?? '';
+    elems.push(line.slice(31, 34).trim() || 'C');
+    const chgCode = parseInt(line.slice(36, 39).trim(), 10);
+    const fc = chgCode >= 1 && chgCode <= 7 ? 4 - chgCode : 0;
+    formalCharges.push(fc);
+  }
+
+  // 解析 M  CHG 覆盖形式电荷
+  for (let i = 4 + nAtoms + Math.max(0, nBonds); i < lines.length; i++) {
+    const line = lines[i];
+    if (!line || line.startsWith('M  END')) break;
+    if (line.startsWith('M  CHG')) {
+      const parts = line.slice(6).trim().split(/\s+/).map(Number);
+      const count = parts[0] || 0;
+      for (let k = 0; k < count; k++) {
+        const idx = (parts[1 + k * 2] || 0) - 1;
+        const val = parts[2 + k * 2] || 0;
+        if (idx >= 0 && idx < nAtoms) formalCharges[idx] = val;
+      }
+    }
+  }
+
+  const adj: Array<Array<{ to: number; order: number }>> = Array.from({ length: nAtoms }, () => []);
+  for (let i = 0; i < nBonds; i++) {
+    const line = lines[4 + nAtoms + i] ?? '';
+    const a1 = parseInt(line.slice(0, 3).trim(), 10) - 1;
+    const a2 = parseInt(line.slice(3, 6).trim(), 10) - 1;
+    const ord = parseInt(line.slice(6, 9).trim(), 10) || 1;
+    if (a1 >= 0 && a1 < nAtoms && a2 >= 0 && a2 < nAtoms) {
+      adj[a1].push({ to: a2, order: ord });
+      adj[a2].push({ to: a1, order: ord });
+    }
+  }
+
+  const q = formalCharges.map((fc) => fc * 0.65);
+  const baseEn = elems.map((el) => PAULING_EN[el] ?? 2.4);
+
+  // 6 轮阻尼电负性均衡迭代
+  for (let iter = 0; iter < 6; iter++) {
+    const damp = Math.pow(0.5, iter + 1);
+    const dq = new Array<number>(nAtoms).fill(0);
+    for (let i = 0; i < nAtoms; i++) {
+      const chiI = baseEn[i] + 1.45 * q[i];
+      for (const { to: j, order } of adj[i]) {
+        if (j <= i) continue;
+        const chiJ = baseEn[j] + 1.45 * q[j];
+        const bondFactor = order >= 2 ? 1.15 : 1.0;
+        const shift = ((chiJ - chiI) / 3.8) * damp * bondFactor;
+        dq[i] += shift;
+        dq[j] -= shift;
+      }
+    }
+    for (let i = 0; i < nAtoms; i++) q[i] += dq[i];
+  }
+  return q;
+}
+
+/** 将部分电荷 q ∈ [-0.4, +0.4] 映射为标准科学 ESP 红(δ⁻) - 浅灰(0) - 蓝(δ⁺) 渐变色 */
+function espChargeToHex(q: number): string {
+  const clamped = Math.max(-0.42, Math.min(0.42, q));
+  const t = clamped / 0.42; // -1 (红 δ⁻) .. 0 (中性) .. +1 (蓝 δ⁺)
+  const lerp = (a: number, b: number, f: number) => Math.round(a + (b - a) * f);
+  let r: number;
+  let g: number;
+  let b: number;
+  if (t < 0) {
+    const f = -t;
+    // 中性 #e5e7eb -> 负电深红 #dc2626
+    r = lerp(229, 220, f);
+    g = lerp(231, 38, f);
+    b = lerp(235, 38, f);
+  } else {
+    const f = t;
+    // 中性 #e5e7eb -> 正电深蓝 #2563eb
+    r = lerp(229, 37, f);
+    g = lerp(231, 99, f);
+    b = lerp(235, 235, f);
+  }
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
 
 interface HeavyBondMeasure {
   length: number;
@@ -255,7 +349,9 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const xtbCustomPath = useWorkspaceStore((s) => s.xtbCustomPath);
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
-  const viewerBg = resolveTheme(themeId, customColors).viewer3dBg;
+  const themeObj = resolveTheme(themeId, customColors);
+  const viewerBg = themeObj.viewer3dBg;
+  const isDarkTheme = themeObj.isDark;
 
   const [trajFrame, setTrajFrame] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -327,13 +423,49 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         viewer.setStyle(sel, { stick: { radius: 0.18, colorscheme: 'Jmol' } });
       }
 
-      if (surface === 'vdw') {
-        viewer.addSurface($3Dmol.SurfaceType.VDW, { opacity: 0.65, color: '#cbd5e1' });
-      } else if (surface === 'esp') {
-        viewer.addSurface($3Dmol.SurfaceType.VDW, {
-          opacity: 0.74,
-          colorfunc: (atom: { elem?: string }) => ESP_COLORS[atom.elem || 'C'] || '#e2e8f0',
-        } as unknown as Record<string, unknown>);
+      if (surface === 'vdw' || surface === 'esp') {
+        try {
+          ($3Dmol as unknown as { setSyncSurface?: (v: boolean) => void }).setSyncSurface?.(true);
+        } catch {
+          // ignore
+        }
+        let surfPromise: unknown = null;
+        if (surface === 'vdw') {
+          surfPromise = viewer.addSurface(
+            $3Dmol.SurfaceType.VDW,
+            {
+              opacity: isDarkTheme ? 0.44 : 0.40,
+              color: isDarkTheme ? '#cbd5e1' : '#475569',
+            },
+            sel
+          );
+        } else {
+          const charges = sdf ? computeSdfPartialCharges(sdf) : [];
+          surfPromise = viewer.addSurface(
+            $3Dmol.SurfaceType.VDW,
+            {
+              opacity: 0.72,
+              colorfunc: (atom: { index?: number; serial?: number; elem?: string }) => {
+                const idx = typeof atom.index === 'number'
+                  ? atom.index
+                  : typeof atom.serial === 'number'
+                    ? atom.serial - 1
+                    : -1;
+                if (idx >= 0 && idx < charges.length) {
+                  return espChargeToHex(charges[idx]);
+                }
+                const en = PAULING_EN[atom.elem || 'C'] ?? 2.55;
+                return espChargeToHex((2.55 - en) * 0.35);
+              },
+            } as unknown as Record<string, unknown>,
+            sel
+          );
+        }
+        if (surfPromise && typeof (surfPromise as Promise<unknown>).then === 'function') {
+          void (surfPromise as Promise<unknown>).then(() => {
+            viewer.render();
+          });
+        }
       }
 
       if (withBondLengths && sdf) {
@@ -365,7 +497,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
       viewer.render();
     },
-    []
+    [isDarkTheme]
   );
 
   useEffect(() => {
@@ -744,9 +876,9 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         </div>
       )}
 
-      {/* 样式、前线轨道与键长标注条 */}
+      {/* 样式、前线轨道与键长标注条（构成主义大色块、无内描边） */}
       <div className="px-2.5 py-1.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950/60 shrink-0">
-        <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+        <div className="inline-flex gap-0.5">
           {(
             [
               { id: 'ball-stick', label: '球棍' },
@@ -758,8 +890,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               key={s.id}
               type="button"
               onClick={() => setRenderStyle(s.id)}
-              className={`px-2 py-0.5 rounded ${
-                renderStyle === s.id ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
+              className={`px-2 py-1 font-semibold transition-colors ${
+                renderStyle === s.id ? 'cb-block-active' : 'cb-btn-secondary'
               }`}
             >
               {s.label}
@@ -767,7 +899,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           ))}
         </div>
 
-        <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+        <div className="inline-flex gap-0.5">
           {(
             [
               { id: 'none', label: '无面' },
@@ -779,8 +911,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               key={m.id}
               type="button"
               onClick={() => setSurfaceMode(m.id)}
-              className={`px-1.5 py-0.5 rounded ${
-                surfaceMode === m.id ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
+              className={`px-2 py-1 font-semibold transition-colors ${
+                surfaceMode === m.id ? 'cb-block-accent' : 'cb-btn-secondary'
               }`}
             >
               {m.label}
@@ -1004,6 +1136,21 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
       <div className="relative flex-1 w-full h-full">
         <div ref={containerRef} className="w-full h-full" />
+        {!activeTrajectory && active3DSdf && surfaceMode === 'esp' && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1.5 px-2 py-1 bg-slate-900/90 text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
+            <span className="font-bold text-rose-400">δ⁻ 富电</span>
+            <span
+              className="w-16 h-2 inline-block"
+              style={{ background: 'linear-gradient(90deg, #dc2626 0%, #e5e7eb 50%, #2563eb 100%)' }}
+            />
+            <span className="font-bold text-sky-400">δ⁺ 缺电</span>
+          </div>
+        )}
+        {!activeTrajectory && active3DSdf && surfaceMode === 'vdw' && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5 px-2 py-1 bg-slate-900/90 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-200">
+            VdW 范德华包络面
+          </div>
+        )}
         {is3DLoading && !activeTrajectory && (
           <div className="pointer-events-none absolute top-2.5 right-2.5 flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/90 border border-sky-500/40 text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300">
             <Loader2 className="w-3 h-3 animate-spin" />

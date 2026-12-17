@@ -569,6 +569,7 @@ export const InfiniteCanvas: React.FC = () => {
     startWx: number;
     startWy: number;
     additive: boolean;
+    button: number;
   } | null>(null);
   const nodeDragRef = useRef<{
     nodeId: string;
@@ -851,8 +852,15 @@ export const InfiniteCanvas: React.FC = () => {
       return;
     }
 
-    // 鼠标中键、右键拖拽、Space+左键 或 抓手模式左键 => 平移画布
-    if (e.button === 1 || e.button === 2 || (e.button === 0 && (spacePressed || canvasToolMode === 'pan'))) {
+    // 对称双模式交互：
+    // - 选择模式（select）：左键框选，右键/中键/Space+左键平移画布
+    // - 拖动模式（pan）：左键/中键平移画布，右键直接框选（短按右键仍弹出右键菜单）
+    const shouldPan =
+      e.button === 1 ||
+      (e.button === 0 && (spacePressed || canvasToolMode === 'pan')) ||
+      (e.button === 2 && canvasToolMode === 'select');
+
+    if (shouldPan) {
       panDragRef.current = {
         startX: e.clientX,
         startY: e.clientY,
@@ -864,13 +872,17 @@ export const InfiniteCanvas: React.FC = () => {
       return;
     }
 
-    if (e.button !== 0) return;
-    // 左键拖拽空白处 => 现代矩形框选 (Marquee)
+    const shouldMarquee =
+      (e.button === 0 && !spacePressed && canvasToolMode === 'select') ||
+      (e.button === 2 && canvasToolMode === 'pan');
+
+    if (!shouldMarquee) return;
     const w = clientToWorld(e.clientX, e.clientY);
     marqueeRef.current = {
       startWx: w.x,
       startWy: w.y,
       additive: e.shiftKey,
+      button: e.button,
     };
     setMarqueeBox({
       x0: w.x,
@@ -1064,6 +1076,7 @@ export const InfiniteCanvas: React.FC = () => {
     }
 
     if (marqueeRef.current && marqueeBox) {
+      const mRef = marqueeRef.current;
       const minX = Math.min(marqueeBox.x0, marqueeBox.x1);
       const maxX = Math.max(marqueeBox.x0, marqueeBox.x1);
       const minY = Math.min(marqueeBox.y0, marqueeBox.y1);
@@ -1080,11 +1093,22 @@ export const InfiniteCanvas: React.FC = () => {
           )
           .map((n) => n.id);
         setSelectedNodeIds(
-          marqueeRef.current.additive
+          mRef.additive
             ? Array.from(new Set([...selectedNodeIds, ...hitIds]))
             : hitIds
         );
-      } else if (!marqueeRef.current.additive) {
+      } else if (mRef.button === 2) {
+        // 拖动模式下短按右键（未拖出框选矩形）仍弹出画布右键菜单
+        const w = clientToWorld(e.clientX, e.clientY);
+        setCanvasCtxMenu({
+          clientX: e.clientX,
+          clientY: e.clientY,
+          worldX: Math.round(w.x),
+          worldY: Math.round(w.y),
+          nodeId: null,
+          edgeId: null,
+        });
+      } else if (!mRef.additive) {
         setSelectedNodeIds([]);
       }
       marqueeRef.current = null;
@@ -1133,7 +1157,7 @@ export const InfiniteCanvas: React.FC = () => {
     <div
       ref={canvasHostRef}
       className={`relative flex-1 min-h-0 w-full h-full bg-[#080d1a] overflow-hidden touch-none ${
-        spacePressed ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
+        spacePressed || canvasToolMode === 'pan' ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
       }`}
       onPointerDown={handleBgPointerDown}
       onPointerMove={handlePointerMove}
@@ -3600,17 +3624,17 @@ export const InfiniteCanvas: React.FC = () => {
         );
       })()}
 
-      {/* 右下角画布悬浮控件 */}
+      {/* 构成主义双区画布操作坞 — 左下角：核心创作与反应操作大色块 */}
       <div
         data-layer="overlay"
-        className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5 bg-slate-900/95 border border-slate-800 rounded-lg p-1 shadow-xl text-xs max-w-[calc(100vw-1.5rem)] overflow-x-auto"
+        className="cb-canvas-dock absolute bottom-4 left-4 z-20 flex items-stretch gap-0.5 p-0.5 text-xs"
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={() => setShowQuickAddModal(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium"
+          className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 font-bold tracking-wide"
           title="添加无机、配合物、卡宾/自由基、有机或空白分子"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -3620,20 +3644,20 @@ export const InfiniteCanvas: React.FC = () => {
           type="button"
           onClick={handleAutoLayoutAndFit}
           disabled={doc.nodes.length === 0}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 font-medium"
+          className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 disabled:opacity-40 font-semibold"
           title="按多反应物与反应步骤自动排版画布并适配视角（快捷键 L）"
         >
-          <LayoutGrid className="w-3.5 h-3.5 text-emerald-400" />
+          <LayoutGrid className="w-3.5 h-3.5" />
           自动排版
         </button>
         <button
           type="button"
           onClick={() => resetAllStoichiometryToDefault()}
           disabled={doc.nodes.length === 0}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-slate-200 font-medium"
+          className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 disabled:opacity-40 font-semibold"
           title="一键将画布中所有物质恢复为默认反应计量数（足量 / 自动配平）"
         >
-          <RotateCcw className="w-3.5 h-3.5 text-sky-400" />
+          <RotateCcw className="w-3.5 h-3.5" />
           恢复足量
         </button>
         <button
@@ -3642,48 +3666,60 @@ export const InfiniteCanvas: React.FC = () => {
             setAtlasModalId(openEdgeVisualMech?.id ?? 'carbene_ccl2_generation');
             setShowAtlasModal(true);
           }}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium"
+          className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 font-semibold"
           title="打开 25 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾/自由基/有机/无机）"
         >
-          <BookOpen className="w-3.5 h-3.5 text-amber-400" />
+          <BookOpen className="w-3.5 h-3.5" />
           机理图谱
         </button>
-        <span className="w-px h-4 bg-slate-700 mx-0.5" />
+      </div>
+
+      {/* 构成主义双区画布操作坞 — 右下角：模式切换与视口导航大色块 */}
+      <div
+        data-layer="overlay"
+        className="cb-canvas-dock absolute bottom-4 right-4 z-20 flex items-stretch gap-0.5 p-0.5 text-xs max-w-[calc(100vw-2rem)] overflow-x-auto"
+        onPointerDown={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
+      >
+        {/* 对称双模式主色块：选择（左键框选/右键拖动） <-> 拖动（左键拖动/右键框选） */}
         <div
-          className="inline-flex items-center rounded bg-slate-950/80 border border-slate-700/80 p-0.5"
+          className="inline-flex items-stretch gap-0.5"
           role="group"
           aria-label="画布操控模式"
         >
           <button
             type="button"
             onClick={() => setCanvasToolMode('select')}
-            className={`p-1 rounded transition-colors ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-bold transition-colors ${
               canvasToolMode === 'select'
-                ? 'bg-sky-500/25 text-sky-300'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'cb-block-active'
+                : 'cb-btn-secondary'
             }`}
-            title="选择与框选工具（快捷键 V）"
+            title="选择模式（V）：左键框选 · 右键拖动画布"
           >
             <MousePointer2 className="w-3.5 h-3.5" />
+            <span>选择</span>
           </button>
           <button
             type="button"
             onClick={() => setCanvasToolMode('pan')}
-            className={`p-1 rounded transition-colors ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-bold transition-colors ${
               canvasToolMode === 'pan'
-                ? 'bg-sky-500/25 text-sky-300'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'cb-block-accent'
+                : 'cb-btn-secondary'
             }`}
-            title="抓手平移画布（快捷键 H，或按住 Space 临时平移）"
+            title="拖动模式（H）：左键拖动画布 · 右键框选（按住 Space 亦可临时平移）"
           >
             <Hand className="w-3.5 h-3.5" />
+            <span>拖动</span>
           </button>
         </div>
+
         <button
           type="button"
           onClick={undo}
           disabled={!canUndo}
-          className="p-1 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300"
+          className="cb-btn-secondary px-2 py-1.5 disabled:opacity-35"
           title="撤销（Ctrl+Z）"
         >
           <Undo2 className="w-3.5 h-3.5" />
@@ -3692,7 +3728,7 @@ export const InfiniteCanvas: React.FC = () => {
           type="button"
           onClick={redo}
           disabled={!canRedo}
-          className="p-1 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300"
+          className="cb-btn-secondary px-2 py-1.5 disabled:opacity-35"
           title="重做（Ctrl+Y）"
         >
           <Redo2 className="w-3.5 h-3.5" />
@@ -3700,18 +3736,18 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowCanvasGrid((v) => !v)}
-          className={`p-1 rounded hover:bg-slate-800 ${
-            showCanvasGrid ? 'text-sky-300' : 'text-slate-500'
+          className={`px-2 py-1.5 transition-colors ${
+            showCanvasGrid ? 'cb-block-active' : 'cb-btn-secondary'
           }`}
           title="显示/隐藏背景网格（快捷键 G）"
         >
           <Grid3X3 className="w-3.5 h-3.5" />
         </button>
-        <span className="w-px h-4 bg-slate-700 mx-0.5" />
+
         <button
           type="button"
           onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.12).toFixed(2))))}
-          className="p-1 rounded hover:bg-slate-800 text-slate-300"
+          className="cb-btn-secondary px-2 py-1.5"
           title="缩小（快捷键 -）"
         >
           <ZoomOut className="w-3.5 h-3.5" />
@@ -3719,7 +3755,7 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setZoom(1.0)}
-          className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 hover:text-sky-300 w-10 text-center rounded hover:bg-slate-800 py-0.5"
+          className="cb-btn-secondary font-mono font-bold text-[calc(0.6875rem*var(--cb-text-scale))] w-12 text-center py-1.5"
           title="点击重置为 100%（快捷键 0）"
         >
           {Math.round(zoom * 100)}%
@@ -3727,7 +3763,7 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.12).toFixed(2))))}
-          className="p-1 rounded hover:bg-slate-800 text-slate-300"
+          className="cb-btn-secondary px-2 py-1.5"
           title="放大（快捷键 +）"
         >
           <ZoomIn className="w-3.5 h-3.5" />
@@ -3750,7 +3786,7 @@ export const InfiniteCanvas: React.FC = () => {
             }
           }}
           disabled={selectedNodeIds.length === 0 && !activeNodeId}
-          className="p-1 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-300"
+          className="cb-btn-secondary px-2 py-1.5 disabled:opacity-35"
           title="聚焦选中卡片到视口居中（快捷键 Shift+F）"
         >
           <Crosshair className="w-3.5 h-3.5" />
@@ -3769,16 +3805,15 @@ export const InfiniteCanvas: React.FC = () => {
               setZoom(0.95);
             }
           }}
-          className="p-1 rounded hover:bg-slate-800 text-slate-300"
+          className="cb-btn-secondary px-2 py-1.5"
           title="适应全部卡片到视口居中（快捷键 F）"
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
-        <span className="w-px h-4 bg-slate-700 mx-0.5" />
         <button
           type="button"
           onClick={() => setShowShortcutsModal(true)}
-          className="inline-flex items-center gap-1 px-1.5 py-1 rounded hover:bg-slate-800 text-slate-300 hover:text-sky-300"
+          className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1.5 font-semibold"
           title="快捷键与鼠标操作说明书（快捷键 ?）"
         >
           <HelpCircle className="w-3.5 h-3.5" />
