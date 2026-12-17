@@ -9,13 +9,13 @@ import {
   type CustomThemeColors,
 } from '../theme/themes';
 
-const CUSTOM_FIELDS: Array<{ key: keyof CustomThemeColors; label: string; hint: string }> = [
-  { key: 'canvasBg', label: '无限画布底色', hint: '背景与网格区' },
-  { key: 'surface', label: '卡片与工具栏底色', hint: '节点卡片、顶栏与抽屉' },
-  { key: 'ink', label: '主文字与键线墨色', hint: '骨架线条与正文' },
-  { key: 'border', label: '边框与分割线', hint: '1px 细线层级' },
-  { key: 'accent', label: '强调色 / 弯箭头', hint: '选中态、箭头与徽章' },
-  { key: 'viewer3dBg', label: '3D 视窗背景色', hint: '右侧 3Dmol 画布底色' },
+const CUSTOM_FIELDS: Array<{ key: keyof CustomThemeColors; label: string }> = [
+  { key: 'canvasBg', label: '画布底色' },
+  { key: 'surface', label: '面板底色' },
+  { key: 'ink', label: '主文字' },
+  { key: 'border', label: '分割线' },
+  { key: 'accent', label: '强调色' },
+  { key: 'viewer3dBg', label: '3D 背景' },
 ];
 
 export const ThemeModal: React.FC = () => {
@@ -53,7 +53,7 @@ export const ThemeModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <Palette className="w-4 h-4 text-sky-400" />
             <span className="text-sm font-semibold text-slate-100">
-              外观主题与自定义配色
+              外观与配色
             </span>
           </div>
           <button
@@ -66,14 +66,9 @@ export const ThemeModal: React.FC = () => {
         </div>
 
         <div className="p-4 overflow-y-auto space-y-5">
-          {/* 风格基调切换：鲜明构成派 vs 朴素克制派 */}
-          <section className="bg-slate-950 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div>
-              <div className="text-xs font-semibold text-slate-100">视觉风格基调</div>
-              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                鲜明模式启用包豪斯/构成主义大色块；朴素模式回归电纸书/档案纸温润克制
-              </div>
-            </div>
+          {/* 风格切换 */}
+          <section className="bg-slate-950 px-3 py-2.5 flex items-center justify-between gap-2.5">
+            <div className="text-xs font-semibold text-slate-100">风格</div>
             <div className="inline-flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
@@ -82,7 +77,7 @@ export const ThemeModal: React.FC = () => {
                   styleTone === 'vivid' ? 'cb-block-active' : 'cb-btn-secondary'
                 }`}
               >
-                鲜明 · 构成派
+                鲜明
               </button>
               <button
                 type="button"
@@ -91,22 +86,22 @@ export const ThemeModal: React.FC = () => {
                   styleTone === 'plain' ? 'cb-block-active' : 'cb-btn-secondary'
                 }`}
               >
-                朴素 · 纸墨派
+                朴素
               </button>
             </div>
           </section>
 
-          {/* 分类展示内置预设方案：鲜明构成派 & 朴素克制派 */}
+          {/* 内置配色 */}
           {(
             [
               {
                 tone: 'vivid' as const,
-                title: '鲜明构成派（海报大色块 · 高反差）',
+                title: '鲜明',
                 items: THEME_PRESETS.filter((p) => p.styleTone === 'vivid'),
               },
               {
                 tone: 'plain' as const,
-                title: '朴素克制派（电纸书 / 护眼档案纸 / 纯水墨）',
+                title: '朴素',
                 items: THEME_PRESETS.filter((p) => p.styleTone === 'plain'),
               },
             ]
@@ -131,14 +126,14 @@ export const ThemeModal: React.FC = () => {
                     >
                       {/* 色卡预览条 */}
                       <div
-                        className="h-10 mb-2 p-1.5 flex items-center justify-between cb-keep-border border"
+                        className="h-9 mb-2 p-1.5 flex items-center justify-between cb-keep-border border"
                         style={{
                           backgroundColor: preset.canvasBg,
                           borderColor: preset.border,
                         }}
                       >
                         <div
-                          className="h-full w-14 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] font-bold font-mono"
+                          className="h-full w-12 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] font-bold font-mono"
                           style={{
                             backgroundColor: preset.styleTone === 'vivid' ? preset.ink : preset.surfaceAlt,
                             color: preset.styleTone === 'vivid' ? preset.surface : preset.ink,
@@ -166,9 +161,6 @@ export const ThemeModal: React.FC = () => {
                         <span className="text-xs font-semibold text-slate-100">{preset.name}</span>
                         {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
                       </div>
-                      <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5 leading-snug">
-                        {preset.description}
-                      </p>
                     </button>
                   );
                 })}
@@ -176,35 +168,30 @@ export const ThemeModal: React.FC = () => {
             </section>
           ))}
 
-          {/* 界面缩放与文字大小 */}
+          {/* 界面缩放 */}
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2.5">
-              <div>
-                <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                  <Maximize className="w-3.5 h-3.5" style={{ color: 'var(--cb-accent)' }} />
-                  界面缩放与文字大小
-                </div>
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                  适配不同分辨率与观看距离；两项独立生效并自动持久化
-                </div>
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Maximize className="w-3.5 h-3.5" style={{ color: 'var(--cb-accent)' }} />
+                界面缩放
               </div>
               <button
                 type="button"
                 onClick={resetScale}
                 disabled={uiScale === 1 && textScale === 1}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40"
+                className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-40"
               >
                 <RotateCcw className="w-3 h-3" />
-                重置为标准
+                重置
               </button>
             </div>
 
             {/* 界面整体缩放 */}
-            <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5 mb-2.5">
+            <div className="bg-slate-950/60 px-3 py-2.5 mb-2">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-100">
                   <Maximize className="w-3 h-3" style={{ color: 'var(--cb-accent)' }} />
-                  界面整体缩放
+                  整体缩放
                 </div>
                 <span
                   className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
@@ -213,7 +200,7 @@ export const ThemeModal: React.FC = () => {
                   {Math.round(uiScale * 100)}%
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5 mb-2">
+              <div className="flex flex-wrap gap-1 mb-2">
                 {UI_SCALE_PRESETS.map((preset) => {
                   const active = Math.abs(uiScale - preset.value) < 0.001;
                   return (
@@ -221,22 +208,9 @@ export const ThemeModal: React.FC = () => {
                       key={preset.id}
                       type="button"
                       onClick={() => setUiScale(preset.value)}
-                      className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border transition-colors ${
-                        active ? 'font-semibold' : ''
+                      className={`px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        active ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
                       }`}
-                      style={
-                        active
-                          ? {
-                              background: 'var(--cb-accent)',
-                              borderColor: 'var(--cb-accent)',
-                              color: 'var(--cb-accent-fg)',
-                            }
-                          : {
-                              background: 'transparent',
-                              borderColor: 'var(--cb-border)',
-                              color: 'var(--cb-ink-muted)',
-                            }
-                      }
                     >
                       {preset.label} {Math.round(preset.value * 100)}%
                     </button>
@@ -252,15 +226,12 @@ export const ThemeModal: React.FC = () => {
                 onChange={(e) => setUiScale(Number(e.target.value) / 100)}
                 className="w-full cursor-pointer"
                 style={{ accentColor: 'var(--cb-accent)' }}
-                aria-label="界面整体缩放"
+                aria-label="整体缩放"
               />
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-1">
-                同时放大文字、间距与图标；适合小屏高 DPI 或远距离阅读
-              </div>
             </div>
 
-            {/* 纯文字缩放 */}
-            <div className="rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2.5">
+            {/* 文字大小 */}
+            <div className="bg-slate-950/60 px-3 py-2.5">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-slate-100">
                   <Type className="w-3 h-3" style={{ color: 'var(--cb-accent)' }} />
@@ -273,7 +244,7 @@ export const ThemeModal: React.FC = () => {
                   {Math.round(textScale * 100)}%
                 </span>
               </div>
-              <div className="flex flex-wrap gap-1.5 mb-2">
+              <div className="flex flex-wrap gap-1 mb-2">
                 {TEXT_SCALE_PRESETS.map((preset) => {
                   const active = Math.abs(textScale - preset.value) < 0.001;
                   return (
@@ -281,22 +252,9 @@ export const ThemeModal: React.FC = () => {
                       key={preset.id}
                       type="button"
                       onClick={() => setTextScale(preset.value)}
-                      className={`px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] border transition-colors ${
-                        active ? 'font-semibold' : ''
+                      className={`px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        active ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
                       }`}
-                      style={
-                        active
-                          ? {
-                              background: 'var(--cb-accent)',
-                              borderColor: 'var(--cb-accent)',
-                              color: 'var(--cb-accent-fg)',
-                            }
-                          : {
-                              background: 'transparent',
-                              borderColor: 'var(--cb-border)',
-                              color: 'var(--cb-ink-muted)',
-                            }
-                      }
                     >
                       {preset.label} {Math.round(preset.value * 100)}%
                     </button>
@@ -314,27 +272,19 @@ export const ThemeModal: React.FC = () => {
                 style={{ accentColor: 'var(--cb-accent)' }}
                 aria-label="文字大小"
               />
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-1">
-                只放大文字，布局尺寸不变；适合只想看清小字号的场景
-              </div>
             </div>
           </section>
 
-          {/* 自定义配色编辑器 */}
+          {/* 自定义配色 */}
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2.5">
-              <div>
-                <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                  自定义配色方案
-                  {themeId === 'custom' && (
-                    <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))]">
-                      当前使用中
-                    </span>
-                  )}
-                </div>
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                  任意调节以下 6 项核心色值，实时应用并自动持久化到本地
-                </div>
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                自定义配色
+                {themeId === 'custom' && (
+                  <span className="cb-pill-accent px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                    使用中
+                  </span>
+                )}
               </div>
               <button
                 type="button"
@@ -342,22 +292,19 @@ export const ThemeModal: React.FC = () => {
                 className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
               >
                 <RotateCcw className="w-3 h-3" />
-                恢复默认主题
+                恢复默认
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {CUSTOM_FIELDS.map((field) => {
                 const value = customColors[field.key];
                 return (
                   <label
                     key={field.key}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 cursor-pointer hover:border-slate-600"
+                    className="flex items-center justify-between gap-2 bg-slate-950/60 px-3 py-2 cursor-pointer"
                   >
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-slate-100">{field.label}</div>
-                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">{field.hint}</div>
-                    </div>
+                    <div className="text-xs font-medium text-slate-100">{field.label}</div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 uppercase">
                         {value}
@@ -366,7 +313,7 @@ export const ThemeModal: React.FC = () => {
                         type="color"
                         value={value}
                         onChange={(e) => updateCustomColor(field.key, e.target.value)}
-                        className="w-7 h-7 rounded cursor-pointer border border-slate-700 bg-transparent p-0"
+                        className="w-7 h-7 cursor-pointer border-0 bg-transparent p-0"
                       />
                     </div>
                   </label>

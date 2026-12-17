@@ -515,17 +515,8 @@ export const TopToolbar: React.FC = () => {
               </button>
 
               <div className="px-2.5 py-1.5 space-y-1.5 bg-slate-950">
-                <div className="flex items-center justify-between text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                  <span>2D 氢原子显示</span>
-                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                    {hydrogenDisplayMode === 'smart'
-                      ? '无机展开'
-                      : hydrogenDisplayMode === 'all'
-                        ? '全显式键'
-                        : hydrogenDisplayMode === 'hetero'
-                          ? '杂原子键'
-                          : '骨骼合并'}
-                  </span>
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                  2D 氢显示
                 </div>
                 <div className="grid grid-cols-4 gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
                   {(
@@ -589,15 +580,9 @@ export const TopToolbar: React.FC = () => {
               </button>
 
               <div className="my-1 border-t border-slate-800" />
-              <div className="px-2.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                外观与主题
-              </div>
               <div className="px-2.5 py-1.5 space-y-1.5 bg-slate-950">
-                <div className="flex items-center justify-between text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                  <span>视觉风格</span>
-                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                    {styleTone === 'vivid' ? '构成大色块' : '纸墨舒缓'}
-                  </span>
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                  风格
                 </div>
                 <div className="grid grid-cols-2 gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
                   <button
@@ -763,7 +748,7 @@ export const TopToolbar: React.FC = () => {
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
                 <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>宏观实验过程 (装置 / 分层 / 后处理)</span>
+                <span>宏观实验</span>
               </button>
 
               <button
@@ -775,7 +760,7 @@ export const TopToolbar: React.FC = () => {
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
                 <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>热力学相图 (T-x / Pourbaix)</span>
+                <span>热力学相图</span>
               </button>
 
               <button
@@ -787,7 +772,7 @@ export const TopToolbar: React.FC = () => {
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
                 <Box className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>晶体 3D / CIF / 粉末 XRD</span>
+                <span>晶体与 XRD</span>
               </button>
 
               <button
@@ -799,7 +784,7 @@ export const TopToolbar: React.FC = () => {
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
                 <Scale className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>称量配料与滴定烧杯工作台</span>
+                <span>称量与滴定</span>
               </button>
 
               <button
@@ -811,7 +796,7 @@ export const TopToolbar: React.FC = () => {
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
                 <GitFork className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                <span>异构体 / 互变 / 共振展开</span>
+                <span>异构与共振</span>
               </button>
 
               {isDesktop && (
@@ -824,7 +809,7 @@ export const TopToolbar: React.FC = () => {
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>AI 反应预测 (ReactionT5)</span>
+                  <span>AI 反应预测</span>
                 </button>
               )}
 
@@ -837,7 +822,7 @@ export const TopToolbar: React.FC = () => {
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left"
               >
                 <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>计算引擎中心 (T5 / xTB)</span>
+                <span>计算引擎中心</span>
               </button>
               </div>,
               document.body

@@ -25,14 +25,6 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-C8231B?style=flat-square&logo=gnu&logoColor=white)](COPYING)
 
-<!-- Row 3: Offline Chemistry Capabilities & Design System -->
-[![Offline DB](https://img.shields.io/badge/Offline%20DB-567%2C468%20Compounds-1D4ED8?style=flat-square&logo=sqlite&logoColor=white)](#5-tier-01-万条极速tier-1567-万条-sqlite--12-张参考表pubchem-联网)
-[![Mechanisms](https://img.shields.io/badge/Mechanisms-25%20Atlases%20%2B%20189%2B%20KB-C8231B?style=flat-square)](#2-浏览器式多标签页画布直接拖拽推演与-25189-机理图谱)
-[![2D Templates](https://img.shields.io/badge/2D%20Templates-304%2B-111111?style=flat-square)](#1-专业级-2d-化学绘图与弯箭头反应推演)
-[![Compute Engines](https://img.shields.io/badge/Engines-GFN2--xTB%20%7C%20ReactionT5v2%20%7C%20NASA9%20GEM-15803D?style=flat-square)](#快速使用与扩展)
-[![Local-First](https://img.shields.io/badge/Local--First-Zero%20Python%20%7C%20Zero%20Cloud-475569?style=flat-square)](#中文)
-[![UI Theme](https://img.shields.io/badge/UI-Constructivist%20Poster%20%C2%B7%206%20Themes-D97706?style=flat-square)](#v070-新特性亮点)
-
 **[🚀 免下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · **[📦 下载最新版（Win / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
 </div>
@@ -64,7 +56,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 ### v0.7.0 新特性亮点
 - **构成主义视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
   - 全站切换至**构成主义海报（Constructivist Poster）**视觉语言：默认纯白基底（`包豪斯纯白`）、0px 直角几何大色块、统一 1px 建筑外廓线、全站内置 **Sarasa UI SC（更纱黑体）** 彻底消除中英文字体混用与锯齿，并重排顶栏布局（左侧文件流 + 居中搜索大色块 + 右侧历史/检查器/AI/逆合成/视图/工具箱/引擎/⌘K），「主题与配色」归入「视图」菜单；
-  - 新增**「鲜明 / 朴素」**一键风格基调切换，将 6 套内置主题按气质自然分组：**鲜明构成派**（`包豪斯纯白` / `冷白构成` / `暗夜构成`）与**朴素克制派**（`电纸书暖纸` / `护眼松绿纸` / `纯黑白灰`），不再强行混用风格。
+  - 新增**「鲜明 / 朴素」**一键风格切换，6 套内置配色分为**鲜明**（`暖白` / `冷白` / `暗夜`）与**朴素**（`温馨` / `护眼` / `灰阶`）。
 - **2D 四档氢显示（带全图避碰）、对称画布交互与 3D 表面渲染修复**：
   - 顶栏「视图」新增 **2D 氢原子四档显示（智能 / 全展开 / 杂原子 / 全合并）**，内置端基 120°/90° 几何排布与全图原子/键段净空避碰算法，杜绝显式 `X–H` 键落入其他化学键中间；
   - 画布底部重构为构成主义双区操作坞，支持「选择/拖动」对称右键交互（选择模式右键平移、拖动模式右键矩形框选）；修复 3Dmol.js `VdW` 范德华表面与 `极性 (ESP)` 全原子 Gasteiger–Marsili 部分电荷静电势表面同步渲染；产物卡片写入严格幂等防重复。
@@ -152,7 +144,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 #### 7. ELN 实验记录单导出、科研出版格式与绿色便携
 - **一键 ELN 实验单导出**：底部投料收率栏（`StoichBar`）与导出中心可按百科密度自动将液体投料质量换算为精确体积（`mL` / `μL`），汇集绿色化学评级、同锅安全警告与反应路线 ACS 矢量图，支持导出 **Markdown (`.md`)**、**打印版实验单 (`.html`/PDF)** 与 **Excel 投料表 (`.csv`)**。
-- **科研导出、独立引擎中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.chemdoc`；顶栏将「**期刊/论文导出**」与「**本地计算引擎中心**」彻底解耦；内置 6 套主题分为**鲜明构成派**（`包豪斯纯白` 默认、`冷白构成`、`暗夜构成`）与**朴素克制派**（`电纸书暖纸`、`护眼松绿纸`、`纯黑白灰`），支持一键「鲜明/朴素」切换并通过全量 WCAG 对比度门禁。
+- **科研导出、独立引擎中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.chemdoc`；顶栏将「**期刊/论文导出**」与「**本地计算引擎中心**」彻底解耦；内置 6 套配色分为**鲜明**（`暖白` 默认、`冷白`、`暗夜`）与**朴素**（`温馨`、`护眼`、`灰阶`），支持一键「鲜明 / 朴素」切换并通过全量 WCAG 对比度门禁。
 - **三档发行版与 Windows NSIS 组件安装器**：
   - **Lite 轻量核心版**（`portable-lite.zip`）：仅核心程序（含 `onnxruntime.dll`），不含完整离线物质库 / xTB / T5 权重，缺失时自动优雅降级；
   - **Standard 标准版（默认推荐）**（`portable-standard.zip`）：核心程序 + 完整 `data/kb/carbene_core.sqlite`（56.7 万物质 + 12 张参考表）；

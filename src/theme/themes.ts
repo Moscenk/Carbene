@@ -34,8 +34,8 @@ export interface CustomThemeColors {
 export const THEME_PRESETS: ThemePalette[] = [
   {
     id: 'bauhaus-studio',
-    name: '包豪斯纯白',
-    description: '默认 · 纯白基底、构成主义红黑大色块与极简建筑细线',
+    name: '暖白',
+    description: '',
     styleTone: 'vivid',
     posterAccent: '#C8231B',
     isDark: false,
@@ -53,8 +53,8 @@ export const THEME_PRESETS: ThemePalette[] = [
   },
   {
     id: 'lab-blueprint',
-    name: '冷白构成',
-    description: '冷白建筑平面与普鲁士蓝、朱红几何色块，锐利干练',
+    name: '冷白',
+    description: '',
     styleTone: 'vivid',
     posterAccent: '#D93025',
     isDark: false,
@@ -72,8 +72,8 @@ export const THEME_PRESETS: ThemePalette[] = [
   },
   {
     id: 'dark-slate',
-    name: '暗夜构成',
-    description: '深炭黑平面与高对比电光青、构成红大色块，适合夜间专注',
+    name: '暗夜',
+    description: '',
     styleTone: 'vivid',
     posterAccent: '#E11D48',
     isDark: true,
@@ -91,8 +91,8 @@ export const THEME_PRESETS: ThemePalette[] = [
   },
   {
     id: 'epaper-warm',
-    name: '电纸书暖纸',
-    description: '朴素 · 温润暖米白纸底、浓墨细线与克制蓝灰点缀，护眼耐看',
+    name: '温馨',
+    description: '',
     styleTone: 'plain',
     posterAccent: '#365872',
     isDark: false,
@@ -110,8 +110,8 @@ export const THEME_PRESETS: ThemePalette[] = [
   },
   {
     id: 'sage-paper',
-    name: '护眼松绿纸',
-    description: '朴素 · 微松绿档案纸底与沉静松墨色，舒缓长时浏览复杂路线',
+    name: '护眼',
+    description: '',
     styleTone: 'plain',
     posterAccent: '#276749',
     isDark: false,
@@ -129,8 +129,8 @@ export const THEME_PRESETS: ThemePalette[] = [
   },
   {
     id: 'mono-high-contrast',
-    name: '纯黑白灰',
-    description: '朴素 · 零彩色偏向，纯粹水墨灰阶与 ACS 印刷级对比度',
+    name: '灰阶',
+    description: '',
     styleTone: 'plain',
     posterAccent: '#000000',
     isDark: false,
@@ -190,8 +190,8 @@ export function buildCustomTheme(colors: CustomThemeColors): ThemePalette {
   const accentDark = isColorDark(colors.accent);
   return {
     id: 'custom',
-    name: '自定义配色',
-    description: '用户自定义的专属配色方案',
+    name: '自定义',
+    description: '',
     styleTone: 'vivid',
     posterAccent: colors.accent,
     isDark: dark,

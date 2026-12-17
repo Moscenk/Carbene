@@ -47,8 +47,8 @@
   --cb-bauhaus-red: #c8231b;
   --cb-bauhaus-blue: #1446a0;
   --cb-bauhaus-yellow: #d99b00;
-  --cb-block-muted: color-mix(in srgb, var(--cb-ink) 8%, var(--cb-surface));
-  --cb-block-muted-hover: color-mix(in srgb, var(--cb-ink) 16%, var(--cb-surface));
+  --cb-block-muted: color-mix(in srgb, var(--cb-ink) 11%, var(--cb-surface));
+  --cb-block-muted-hover: color-mix(in srgb, var(--cb-ink) 19%, var(--cb-surface));
   /* 主题化 6 维语义色角色（热力学 / 动力学能垒 / 弯箭头机理 / 宏观实验 / 量子轨道 / 风险拦截） */
   --cb-sem-thermo: #15803d;
   --cb-sem-kinetics: #6d28d9;
@@ -60,7 +60,7 @@
 
 :root[data-theme-mode='dark'] {
   --cb-bauhaus-red: #e11d48;
-  --cb-bauhaus-blue: #38bdf8;
+  --cb-bauhaus-blue: #1d4ed8;
   --cb-bauhaus-yellow: #facc15;
   --cb-block-muted: rgba(30, 41, 59, 0.85);
   --cb-block-muted-hover: rgba(51, 65, 85, 0.95);
@@ -435,8 +435,8 @@ pre {
   transition: background-color 110ms ease, color 110ms ease;
 }
 .cb-btn-primary:hover:not(:disabled) {
-  background-color: var(--cb-ink) !important;
-  color: var(--cb-surface) !important;
+  background-color: var(--cb-bauhaus-blue) !important;
+  color: #ffffff !important;
 }
 :root[data-theme-mode='dark'] .cb-btn-primary {
   background-color: var(--cb-bauhaus-red) !important;
@@ -445,8 +445,8 @@ pre {
   box-shadow: none !important;
 }
 :root[data-theme-mode='dark'] .cb-btn-primary:hover:not(:disabled) {
-  background-color: var(--cb-accent) !important;
-  color: var(--cb-accent-fg) !important;
+  background-color: var(--cb-bauhaus-blue) !important;
+  color: #ffffff !important;
 }
 .cb-btn-primary .text-sky-100,
 .cb-btn-primary .text-sky-200,
@@ -462,11 +462,11 @@ pre {
   transition: background-color 110ms ease, color 110ms ease;
 }
 .cb-btn-secondary:hover:not(:disabled) {
-  background-color: var(--cb-ink) !important;
-  color: var(--cb-surface) !important;
+  background-color: var(--cb-bauhaus-blue) !important;
+  color: #ffffff !important;
 }
 .cb-btn-secondary:hover:not(:disabled) svg {
-  color: var(--cb-surface) !important;
+  color: #ffffff !important;
 }
 
 /* ============================================================================
@@ -615,20 +615,20 @@ pre {
   border-bottom: 1px solid rgba(148, 163, 184, 0.24) !important;
 }
 
-/* 构成主义海报品牌大色块（高特异性确保浅色/暗色/纯黑白全主题 Carbene 标题绝对清晰可见） */
+/* 构成主义红白蓝品牌大色块：红标 + 包豪斯钴蓝底 + 纯白字 */
 .cb-poster-brand,
 :root[data-theme-mode='light'] .cb-poster-brand,
 :root[data-theme-mode='dark'] .cb-poster-brand {
-  background-color: var(--cb-ink) !important;
-  color: var(--cb-surface) !important;
+  background-color: var(--cb-bauhaus-blue) !important;
+  color: #ffffff !important;
 }
 :root[data-theme-mode='light'] .cb-poster-brand .cb-poster-title,
 :root[data-theme-mode='dark'] .cb-poster-brand .cb-poster-title {
-  color: var(--cb-surface) !important;
+  color: #ffffff !important;
 }
 :root[data-theme-mode='light'] .cb-poster-brand .cb-poster-ver,
 :root[data-theme-mode='dark'] .cb-poster-brand .cb-poster-ver {
-  color: color-mix(in srgb, var(--cb-surface) 74%, transparent) !important;
+  color: rgba(255, 255, 255, 0.80) !important;
 }
 
 /* 构成主义画布悬浮操作坞（大色块、统一 1px 外廓、零投影） */
@@ -643,9 +643,126 @@ pre {
   border: 1px solid rgba(148, 163, 184, 0.30) !important;
 }
 
+/* 鲜明构成派（data-style-tone="vivid"）：全站按钮彻底消灭低对比度描边/透明幽灵态，统一升级为高反差实色块 */
+:root[data-style-tone='vivid'] {
+  --cb-toggle-off-bg: var(--cb-block-muted);
+  --cb-toggle-off-border: transparent;
+  --cb-toggle-off-fg: var(--cb-ink);
+  --cb-toggle-on-bg: var(--cb-bauhaus-blue);
+  --cb-toggle-on-border: transparent;
+  --cb-toggle-on-fg: #ffffff;
+  --cb-toggle-attn-bg: var(--cb-bauhaus-red);
+  --cb-toggle-attn-border: transparent;
+}
+:root[data-style-tone='vivid'] #root button.border:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent),
+:root[data-style-tone='vivid'] .cb-bauhaus-card button.border:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent) {
+  border-width: 0 !important;
+  border-color: transparent !important;
+}
+:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="border-slate-"],
+:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-800"],
+:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-900"] {
+  background-color: var(--cb-block-muted) !important;
+  color: var(--cb-ink) !important;
+  border-width: 0 !important;
+}
+:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="border-slate-"]:hover:not(:disabled),
+:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-800"]:hover:not(:disabled),
+:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-900"]:hover:not(:disabled) {
+  background-color: var(--cb-bauhaus-blue) !important;
+  color: #ffffff !important;
+}
+:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="border-slate-"]:hover:not(:disabled) *,
+:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-800"]:hover:not(:disabled) *,
+:root[data-style-tone='vivid'] #root button:not(.cb-keep-border):not(.cb-btn-primary):not(.cb-block-active):not(.cb-block-accent):not(.cb-edition-group)[class*="bg-slate-900"]:hover:not(:disabled) * {
+  color: #ffffff !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-sky-500/"]:not(.cb-keep-border),
+:root[data-style-tone='vivid'] #root button[class*="bg-sky-600"]:not(.cb-keep-border) {
+  background-color: var(--cb-accent) !important;
+  color: var(--cb-accent-fg) !important;
+  border-width: 0 !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-sky-500/"]:not(.cb-keep-border) *,
+:root[data-style-tone='vivid'] #root button[class*="bg-sky-600"]:not(.cb-keep-border) * {
+  color: var(--cb-accent-fg) !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-rose-500/"]:not(.cb-keep-border),
+:root[data-style-tone='vivid'] #root button[class*="bg-rose-600"]:not(.cb-keep-border) {
+  background-color: var(--cb-bauhaus-red) !important;
+  color: #ffffff !important;
+  border-width: 0 !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-rose-500/"]:not(.cb-keep-border) *,
+:root[data-style-tone='vivid'] #root button[class*="bg-rose-600"]:not(.cb-keep-border) * {
+  color: #ffffff !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-emerald-500/"]:not(.cb-keep-border),
+:root[data-style-tone='vivid'] #root button[class*="bg-emerald-600"]:not(.cb-keep-border) {
+  background-color: #15803d !important;
+  color: #ffffff !important;
+  border-width: 0 !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-emerald-500/"]:not(.cb-keep-border) *,
+:root[data-style-tone='vivid'] #root button[class*="bg-emerald-600"]:not(.cb-keep-border) * {
+  color: #ffffff !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-amber-500/"]:not(.cb-keep-border),
+:root[data-style-tone='vivid'] #root button[class*="bg-amber-600"]:not(.cb-keep-border) {
+  background-color: #b45309 !important;
+  color: #ffffff !important;
+  border-width: 0 !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-amber-500/"]:not(.cb-keep-border) *,
+:root[data-style-tone='vivid'] #root button[class*="bg-amber-600"]:not(.cb-keep-border) * {
+  color: #ffffff !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-violet-500/"]:not(.cb-keep-border),
+:root[data-style-tone='vivid'] #root button[class*="bg-violet-600"]:not(.cb-keep-border),
+:root[data-style-tone='vivid'] #root button[class*="bg-indigo-500/"]:not(.cb-keep-border) {
+  background-color: #6d28d9 !important;
+  color: #ffffff !important;
+  border-width: 0 !important;
+}
+:root[data-style-tone='vivid'] #root button[class*="bg-violet-500/"]:not(.cb-keep-border) *,
+:root[data-style-tone='vivid'] #root button[class*="bg-violet-600"]:not(.cb-keep-border) *,
+:root[data-style-tone='vivid'] #root button[class*="bg-indigo-500/"]:not(.cb-keep-border) * {
+  color: #ffffff !important;
+}
+
+/* 构成主义红白蓝激活色块：统一包豪斯钴蓝底 + 纯白字，消除黑白杂乱 */
+.cb-block-active,
+:root[data-theme-mode='light'] .cb-block-active,
+:root[data-theme-mode='dark'] .cb-block-active {
+  background-color: var(--cb-bauhaus-blue) !important;
+  color: #ffffff !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+}
+:root[data-theme-mode='light'] .cb-block-active *,
+:root[data-theme-mode='dark'] .cb-block-active * {
+  color: #ffffff !important;
+}
+.cb-block-accent,
+:root[data-theme-mode='light'] .cb-block-accent,
+:root[data-theme-mode='dark'] .cb-block-accent {
+  background-color: var(--cb-bauhaus-red) !important;
+  color: #ffffff !important;
+  border: none !important;
+}
+:root[data-theme-mode='light'] .cb-block-accent *,
+:root[data-theme-mode='dark'] .cb-block-accent * {
+  color: #ffffff !important;
+}
+:root[data-theme-mode='light'] .cb-btn-secondary:hover:not(:disabled) *,
+:root[data-theme-mode='dark'] .cb-btn-secondary:hover:not(:disabled) * {
+  color: #ffffff !important;
+}
+
 /* ============================================================================
- * 朴素克制派（data-style-tone="plain"）：电纸书暖纸 / 护眼松绿 / 纯黑白灰等
- * 不强行套用高饱和构成主义红黑反色，回归温润纸墨、柔和色块与克制主色点缀
+ * 朴素克制派（data-style-tone="plain"）：温馨 / 护眼 / 灰阶等
+ * 置于构成主义色块之后，确保朴素模式完整回归纸墨舒缓与克制主色点缀
  * ============================================================================ */
 :root[data-style-tone='plain'] .cb-poster-brand {
   background-color: var(--cb-surface-alt) !important;
@@ -690,36 +807,6 @@ pre {
 :root[data-style-tone='plain'] .cb-edition-platform {
   background: var(--cb-accent) !important;
   color: var(--cb-accent-fg) !important;
-}
-
-/* 构成主义反色激活大色块（高特异性覆盖浅色模式 .text-slate-* 映射，确保反色文字永不隐身） */
-.cb-block-active,
-:root[data-theme-mode='light'] .cb-block-active,
-:root[data-theme-mode='dark'] .cb-block-active {
-  background-color: var(--cb-ink) !important;
-  color: var(--cb-surface) !important;
-  border-left: 0 !important;
-  border-right: 0 !important;
-  border-bottom: 0 !important;
-}
-:root[data-theme-mode='light'] .cb-block-active *,
-:root[data-theme-mode='dark'] .cb-block-active * {
-  color: var(--cb-surface) !important;
-}
-.cb-block-accent,
-:root[data-theme-mode='light'] .cb-block-accent,
-:root[data-theme-mode='dark'] .cb-block-accent {
-  background-color: var(--cb-bauhaus-red) !important;
-  color: #ffffff !important;
-  border: none !important;
-}
-:root[data-theme-mode='light'] .cb-block-accent *,
-:root[data-theme-mode='dark'] .cb-block-accent * {
-  color: #ffffff !important;
-}
-:root[data-theme-mode='light'] .cb-btn-secondary:hover:not(:disabled) *,
-:root[data-theme-mode='dark'] .cb-btn-secondary:hover:not(:disabled) * {
-  color: var(--cb-surface) !important;
 }
 
 /* 一体化构成派版本色块铭牌（零描边、零投影、左右纯平色块拼接） */
