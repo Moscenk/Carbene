@@ -928,44 +928,122 @@ export async function runStage2ReactionVerification(
         participatingTrackSet.add('inorganic_gem');
         details.push(inorganicGemResult.summaryZh);
         if (inorganicGemResult.reacted && inorganicGemResult.products.length > 0) {
-          const mainP = inorganicGemResult.products[0];
-          const restPs = inorganicGemResult.products.slice(1);
           const missingThermoData =
             inorganicGemResult.summaryZh.includes('缺失标准') ||
             inorganicGemResult.diagnostics.some((d) => d.includes('缺失'));
-          const mainLabel =
-            mainP.smiles && !/^(O|N|S|C|P|F|Cl|Br|I)$/.test(mainP.smiles.trim())
-              ? mainP.smiles
-              : (mainP.displayFormula || mainP.formula || mainP.smiles);
-          const pureMainSmiles = mainP.smiles || mainP.formula || mainP.displayFormula;
-          const gemCand: Stage2CandidateEval = {
-            smiles: pureMainSmiles,
-            displayLabel: mainP.moles > 1 ? `${mainP.moles} ${mainLabel}` : mainLabel,
-            score: missingThermoData ? 45.0 : 94.0,
-            deltaGKjMol: missingThermoData ? null : inorganicGemResult.deltaGKj,
-            deltaGSource: 'Inorganic-GEM',
-            reactionLabel: inorganicGemResult.equationText || '无机热力学平衡',
-            isRuleMatch: mode === 'verify',
-            byproducts: restPs.map((p) => ({
-              formula: p.displayFormula || p.formula,
-              smiles: p.smiles || p.displayFormula,
-              coeff: p.moles,
-              plausibility: 'common',
-              note: `${p.nameZh} (${p.phase === 'gas' ? 'g' : p.phase === 'aqueous' ? 'aq' : p.phase === 'liquid' ? 'l' : 's'})`,
-            })),
-            byproductAudit: {
-              verdict: missingThermoData ? 'suspicious_byproduct' : 'confirmed_stable',
-              label: missingThermoData ? '热力学数据缺失 · 仅供参考' : '严格原子守恒 · 热力学平衡解',
-              rationale: inorganicGemResult.diagnostics.join('；') || inorganicGemResult.summaryZh,
-            },
-            consensusLevel: 'single_track_verified',
-            consensusNote: inorganicGemResult.summaryZh,
-            tracks: ['无机 GEM'],
+          const normF = (f: string) =>
+            f.replace(/[₀-₉\s]/g, (ch) => String(ch.charCodeAt(0) - 0x2080)).trim();
+          const spectatorSet = new Set(
+            (inorganicGemResult.spectatorFormulas ?? []).map((f) => normF(f))
+          );
+          const spectatorCatalystIds = reactantNodes
+            .filter((rn) => {
+              const f = normF(computeSummary(rn.graph).formula);
+              return spectatorSet.has(f) || Boolean(identifyCatalyst({ graph: rn.graph, title: rn.title }) && spectatorSet.size > 0 && spectatorSet.has(f));
+            })
+            .filter((rn) => {
+              const isCat = Boolean(identifyCatalyst({ graph: rn.graph, title: rn.title }));
+              const hasTransitionMetal = rn.graph.atoms.some(
+                (a) => (a.atomic_num >= 21 && a.atomic_num <= 30) || (a.atomic_num >= 39 && a.atomic_num <= 48) || (a.atomic_num >= 72 && a.atomic_num <= 79)
+              );
+              return isCat || hasTransitionMetal;
+            })
+            .map((rn) => rn.id);
+
+          const buildGemCand = (
+            prods: NonNullable<typeof inorganicGemResult>['products'],
+            dgKj: number | null,
+            eqText: string,
+            rNodeIds?: string[],
+            rCoeffs?: number[],
+            catIds?: string[]
+          ): Stage2CandidateEval => {
+            const mainP = prods[0];
+            const restPs = prods.slice(1);
+            const mainLabel =
+              mainP.smiles && !/^(O|N|S|C|P|F|Cl|Br|I)$/.test(mainP.smiles.trim())
+                ? mainP.smiles
+                : (mainP.displayFormula || mainP.formula || mainP.smiles);
+            const pureMainSmiles = mainP.smiles || mainP.formula || mainP.displayFormula;
+            return {
+              smiles: pureMainSmiles,
+              displayLabel: mainP.moles > 1 ? `${mainP.moles} ${mainLabel}` : mainLabel,
+              score: missingThermoData ? 45.0 : 94.0,
+              deltaGKjMol: missingThermoData ? null : dgKj,
+              deltaGSource: 'Inorganic-GEM',
+              reactionLabel: eqText || '无机热力学平衡',
+              isRuleMatch: mode === 'verify',
+              reactantNodeIds: rNodeIds && rNodeIds.length > 0 ? rNodeIds : undefined,
+              reactantCoeffs: rCoeffs && rCoeffs.length > 0 ? rCoeffs : undefined,
+              catalystNodeIds: catIds && catIds.length > 0 ? catIds : undefined,
+              byproducts: restPs.map((p) => ({
+                formula: p.displayFormula || p.formula,
+                smiles: p.smiles || p.displayFormula,
+                coeff: p.moles,
+                plausibility: 'common',
+                note: `${p.nameZh} (${p.phase === 'gas' ? 'g' : p.phase === 'aqueous' ? 'aq' : p.phase === 'liquid' ? 'l' : 's'})`,
+              })),
+              byproductAudit: {
+                verdict: missingThermoData ? 'suspicious_byproduct' : 'confirmed_stable',
+                label: missingThermoData ? '热力学数据缺失 · 仅供参考' : '严格原子守恒 · 热力学平衡解',
+                rationale: inorganicGemResult!.diagnostics.join('；') || inorganicGemResult!.summaryZh,
+              },
+              consensusLevel: 'single_track_verified',
+              consensusNote: eqText || inorganicGemResult!.summaryZh,
+              tracks: ['无机 GEM'],
+            };
           };
-          aiCandidates.push(gemCand);
-          aiTopSmiles = gemCand.smiles;
-          aiConfidence = gemCand.score;
-          aiVerdict = 'verified';
+
+          const subs = inorganicGemResult.subReactions ?? [];
+          if (subs.length >= 2) {
+            for (let si = 0; si < subs.length; si++) {
+              const sub = subs[si];
+              if (!sub.products || sub.products.length === 0) continue;
+              const subRNodeIds: string[] = [];
+              const subRCoeffs: number[] = [];
+              const usedIds = new Set<string>();
+              sub.reactantFormulas.forEach((rf, rIdx) => {
+                const targetF = normF(rf);
+                const matched = reactantNodes.find(
+                  (rn) => !usedIds.has(rn.id) && normF(computeSummary(rn.graph).formula) === targetF
+                );
+                if (matched) {
+                  usedIds.add(matched.id);
+                  subRNodeIds.push(matched.id);
+                  subRCoeffs.push(sub.reactantCoeffs[rIdx] ?? 1);
+                }
+              });
+              // 未消耗的多相催化剂（如 Fe）优先挂在气相主子反应（或第一个子反应）的催化剂栏中居中显示
+              const attachCats = sub.hasGasProduct || si === 0 ? spectatorCatalystIds : [];
+              const subCand = buildGemCand(
+                sub.products,
+                sub.deltaGKj,
+                sub.equationText,
+                subRNodeIds,
+                subRCoeffs,
+                attachCats
+              );
+              aiCandidates.push(subCand);
+            }
+          } else {
+            const consumedIds = reactantNodes
+              .filter((rn) => !spectatorSet.has(normF(computeSummary(rn.graph).formula)))
+              .map((rn) => rn.id);
+            const gemCand = buildGemCand(
+              inorganicGemResult.products,
+              inorganicGemResult.deltaGKj,
+              inorganicGemResult.equationText || '无机热力学平衡',
+              consumedIds.length > 0 ? consumedIds : undefined,
+              undefined,
+              spectatorCatalystIds
+            );
+            aiCandidates.push(gemCand);
+          }
+          if (aiCandidates.length > 0) {
+            aiTopSmiles = aiCandidates[0].smiles;
+            aiConfidence = aiCandidates[0].score;
+            aiVerdict = 'verified';
+          }
         }
       }
     } catch (e) {

@@ -1304,6 +1304,16 @@ export interface InorganicProductOutput {
   deltaGfKj: number;
 }
 
+export interface InorganicSubReaction {
+  equationText: string;
+  reactantFormulas: string[];
+  reactantCoeffs: number[];
+  products: InorganicProductOutput[];
+  deltaGKj: number;
+  deltaHKj: number;
+  hasGasProduct: boolean;
+}
+
 export interface InorganicEquilibriumResult {
   mode: 'nasa9_gem' | 'aqueous_equilibrium' | 'redox_thermodynamic' | 'none';
   reacted: boolean;
@@ -1314,6 +1324,8 @@ export interface InorganicEquilibriumResult {
   equationText: string;
   products: InorganicProductOutput[];
   diagnostics: string[];
+  subReactions?: InorganicSubReaction[];
+  spectatorFormulas?: string[];
 }
 
 function solveInorganicEquilibriumBrowserFallback(

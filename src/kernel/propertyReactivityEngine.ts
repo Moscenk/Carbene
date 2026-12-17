@@ -1930,7 +1930,7 @@ const SOLVENT_LABELS: Record<SandboxSolvent, string> = {
  * Layer B: 成对反应机制与底物共溶判定（区分“纯无机水相”与“有机底物 + 离子亲核试剂 SN2 需 DMF/DMSO/MeCN”）
  * Layer C: 候选溶剂打分并输出主推荐 + 兼容备选列表
  */
-export function recommendOptimalSolvent(nodes: CanvasNode[]): SolventRecommendation {
+export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): SolventRecommendation {
   if (nodes.length === 0) {
     return {
       solvent: 'neat',
@@ -2161,7 +2161,24 @@ export function recommendOptimalSolvent(nodes: CanvasNode[]): SolventRecommendat
       ['neat', 'dcm']
     );
   }
-  // Rule 11: 纯无机离子盐 / 沉淀 / 水相酸碱（仅在无疏水有机底物时才推荐水相）
+  // Rule 10.5: 气相 / 高温固气催化体系（如合成氨 N2 + H2 + Fe/Al2O3/K2O、高温热分解/固相反应）不可推荐水相
+  const PERMANENT_GAS_FORMULAS = new Set([
+    'H2', 'N2', 'O2', 'CO', 'CO2', 'CH4', 'NH3', 'NO', 'N2O', 'NO2', 'SO2', 'H2S', 'C2H4', 'C2H2', 'C2H6', 'Ar', 'He',
+  ]);
+  const hasPermanentGas = profiles.some((p) => PERMANENT_GAS_FORMULAS.has(p.formula));
+  const isHighTempNoWater = tempK !== undefined && Number.isFinite(tempK) && tempK >= 373.15;
+  if (!hasOrganicSubstrate && (hasPermanentGas || isHighTempNoWater)) {
+    return makeRec(
+      'neat',
+      '无溶剂',
+      hasPermanentGas
+        ? '含气相反应物（如 N₂/H₂/CO/CH₄ 等）的气相或固-气多相催化体系无需液相溶剂，直接按无溶剂（气相/固相）推演'
+        : '高温无机/固相热力学反应体系（≥ 373 K）超出常压水相液态温区，宜采用无溶剂推演',
+      ['water', 'anhydrous_thf', 'dcm', 'ccl4'],
+      []
+    );
+  }
+  // Rule 11: 纯无机离子盐 / 沉淀 / 水相酸碱（仅在无疏水有机底物且非气相/高温体系时才推荐水相）
   if (hasIonicSalt && !hasOrganicSubstrate) {
     return makeRec(
       'water',
@@ -2358,7 +2375,7 @@ export function evaluateMixtureReactivityLocal(
   const profiles = nodes.map(profileSpeciesLocal);
   const pathways: PropertyPathwayLocal[] = [];
   const warnings: string[] = [];
-  const recommendedSolvent = recommendOptimalSolvent(nodes);
+  const recommendedSolvent = recommendOptimalSolvent(nodes, tempK);
   const equiv = context?.equiv ?? 1.0;
   const lightMode = context?.lightMode ?? 'dark';
 

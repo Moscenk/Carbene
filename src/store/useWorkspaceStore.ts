@@ -4645,11 +4645,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         filteredPrimaryNodes.push(pn);
       }
       const effectivePrimaryNodes = filteredPrimaryNodes.length > 0 ? filteredPrimaryNodes : primaryNodes;
-      const catalystNodes = reactantNodes.filter((rn) => catalystIdSet.has(rn.id));
-      const activeReactantNodes =
-        catalystNodes.length > 0 && catalystNodes.length < reactantNodes.length
-          ? reactantNodes.filter((rn) => !catalystIdSet.has(rn.id))
-          : reactantNodes;
+      const catalystNodes = doc.nodes.filter((rn) => catalystIdSet.has(rn.id));
+      const activeReactantNodes = reactantNodes.filter((rn) => !catalystIdSet.has(rn.id));
 
       const allNewNodes: CanvasNode[] = [...effectivePrimaryNodes, ...byproductEntries.map((b) => b.node)];
       // 幂等去重与同反应替换保护：

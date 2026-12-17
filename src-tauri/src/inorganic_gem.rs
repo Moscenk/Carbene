@@ -66,6 +66,18 @@ pub struct InorganicProductOutput {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct InorganicSubReaction {
+    pub equation_text: String,
+    pub reactant_formulas: Vec<String>,
+    pub reactant_coeffs: Vec<f64>,
+    pub products: Vec<InorganicProductOutput>,
+    pub delta_g_kj: f64,
+    pub delta_h_kj: f64,
+    pub has_gas_product: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct InorganicEquilibriumResult {
     pub mode: String,
     pub reacted: bool,
@@ -76,6 +88,10 @@ pub struct InorganicEquilibriumResult {
     pub equation_text: String,
     pub products: Vec<InorganicProductOutput>,
     pub diagnostics: Vec<String>,
+    #[serde(default)]
+    pub sub_reactions: Vec<InorganicSubReaction>,
+    #[serde(default)]
+    pub spectator_formulas: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -810,6 +826,7 @@ fn try_solve_halogen_azide_redox(
             format!("卤素–叠氮氧化还原与 Hassner 爆炸分解热力学解（ΔrG° ≈ {dg_kj:+.1} kJ/mol，基于 298 K 标准 ΔGf° 基线）"),
             format!("高危爆炸警告：反应中间体 {xn3_disp} 极度敏感易爆"),
         ],
+        ..Default::default()
     })
 }
 
@@ -1207,6 +1224,7 @@ fn try_solve_aqueous_equilibrium(
                         diagnostics: vec![format!(
                             "electrochemistry_e0 联合求解：E°({cat2}/{cat2}^z+)={e0_c2:+.3} V > E°({m_sym}/{m_sym}^z+)={e0_m:+.3} V"
                         )],
+                        ..Default::default()
                     });
                 }
             }
@@ -1258,6 +1276,7 @@ fn try_solve_aqueous_equilibrium(
                         },
                     ],
                     diagnostics: vec!["electrochemistry_e0：E°(NO3⁻/NO2) = +0.96 V > E°(Cu²⁺/Cu) = +0.342 V".into()],
+                    ..Default::default()
                 });
             }
             if e0_m < -0.05 && an.0 != "NO3" {
@@ -1298,6 +1317,7 @@ fn try_solve_aqueous_equilibrium(
                             },
                         ],
                         diagnostics: vec![format!("electrochemistry_e0：E°(H⁺/H₂)=0.000 V > E°({m_sym})={e0_m:+.3} V")],
+                        ..Default::default()
                     });
                 }
             }
@@ -1361,6 +1381,7 @@ fn try_solve_aqueous_equilibrium(
                             .join(" + "),
                         products,
                         diagnostics: vec![format!("solubility_ksp 查表：{ppt_zh} pKsp = {pksp:.2}")],
+                        ..Default::default()
                     });
                 }
             }
@@ -1427,6 +1448,7 @@ fn try_solve_aqueous_equilibrium(
                 .join(" + "),
             products,
             diagnostics: vec!["pka_reference 强酸置换挥发性弱酸平衡".to_string()],
+            ..Default::default()
         });
     }
 
@@ -1488,6 +1510,7 @@ fn try_solve_aqueous_equilibrium(
                 .join(" + "),
             products,
             diagnostics: vec!["pka_reference 强酸与硫氰酸盐置换复分解平衡（HSCN pKa ≈ -1.3 ~ 0.9）".to_string()],
+            ..Default::default()
         });
     }
 
@@ -1511,6 +1534,7 @@ pub fn solve_equilibrium_with_conn(
             equation_text: String::new(),
             products: Vec::new(),
             diagnostics: Vec::new(),
+            ..Default::default()
         });
     }
 
@@ -1528,6 +1552,7 @@ pub fn solve_equilibrium_with_conn(
                 equation_text: String::new(),
                 products: Vec::new(),
                 diagnostics: vec![format!("非中性无机分子式: {}", r.formula)],
+                ..Default::default()
             });
         };
         // 若存在超过 2 个碳原子的有机骨架，不属于无机平衡求解域
@@ -1542,6 +1567,7 @@ pub fn solve_equilibrium_with_conn(
                 equation_text: String::new(),
                 products: Vec::new(),
                 diagnostics: Vec::new(),
+                ..Default::default()
             });
         }
         let moles = if r.moles.is_finite() && r.moles > 0.0 {
@@ -1586,6 +1612,7 @@ pub fn solve_equilibrium_with_conn(
             equation_text: String::new(),
             products: Vec::new(),
             diagnostics: Vec::new(),
+            ..Default::default()
         });
     };
 
@@ -1760,12 +1787,14 @@ pub fn solve_equilibrium_with_conn(
             equation_text: String::new(),
             products: Vec::new(),
             diagnostics: Vec::new(),
+            ..Default::default()
         });
     }
 
     // 计算初始反应物总自由能与总焓（对同一分子式取当前温度下最稳相；缺失 CEA 表时回退至内置标准生成吉布斯自由能基线）
     let mut r_total_g = 0.0;
     let mut r_total_h = 0.0;
+    let mut r_thermo_map: HashMap<String, (f64, f64)> = HashMap::new();
     let mut all_reactants_found = true;
     let mut used_fallback_baseline = false;
     let mut missing_reactants: Vec<String> = Vec::new();
@@ -1777,14 +1806,17 @@ pub fn solve_equilibrium_with_conn(
         {
             r_total_g += sp.g_kj * moles;
             r_total_h += sp.h_kj * moles;
+            r_thermo_map.insert(r_hill.clone(), (sp.g_kj, sp.h_kj));
         } else if let Some((hf_298, s298_j, cp_j)) = fallback_third_law_thermo(r_hill) {
             let (h_t, g_t) = eval_third_law_approx(hf_298, s298_j, cp_j, temp_k);
             r_total_g += g_t * moles;
             r_total_h += h_t * moles;
+            r_thermo_map.insert(r_hill.clone(), (g_t, h_t));
             used_fallback_baseline = true;
         } else if let Some((gf_298, hf_298)) = fallback_standard_thermo_kj(r_hill) {
             r_total_g += gf_298 * moles;
             r_total_h += hf_298 * moles;
+            r_thermo_map.insert(r_hill.clone(), (gf_298, hf_298));
             used_fallback_baseline = true;
         } else {
             all_reactants_found = false;
@@ -1815,6 +1847,7 @@ pub fn solve_equilibrium_with_conn(
             equation_text: String::new(),
             products: Vec::new(),
             diagnostics: Vec::new(),
+            ..Default::default()
         });
     };
 
@@ -1832,6 +1865,7 @@ pub fn solve_equilibrium_with_conn(
                 equation_text: String::new(),
                 products: Vec::new(),
                 diagnostics: vec![format!("{} 残差 {:.4}", elem_keys[i], (lhs - b_i).abs())],
+                ..Default::default()
             });
         }
     }
@@ -1920,6 +1954,7 @@ pub fn solve_equilibrium_with_conn(
             equation_text: String::new(),
             products: Vec::new(),
             diagnostics: vec![diag],
+            ..Default::default()
         });
     }
 
@@ -2027,6 +2062,7 @@ pub fn solve_equilibrium_with_conn(
                     equation_text: String::new(),
                     products: Vec::new(),
                     diagnostics: vec![diag],
+                    ..Default::default()
                 });
             }
         }
@@ -2037,9 +2073,11 @@ pub fn solve_equilibrium_with_conn(
     active.sort_by(|a, b| a.0.phase.cmp(&b.0.phase).then(a.0.formula_ascii.cmp(&b.0.formula_ascii)));
 
     let mut products = Vec::with_capacity(active.len());
+    let mut prod_gh: Vec<(f64, f64)> = Vec::with_capacity(active.len());
     for (sp, m_p) in active {
         let scaled = ((m_p * scale) * 1000.0).round() / 1000.0;
         let (df, smi, zh) = enrich_species_meta(Some(c), &sp.formula_ascii, &sp.phase);
+        prod_gh.push((sp.g_kj, sp.h_kj));
         products.push(InorganicProductOutput {
             formula: sp.formula_ascii.clone(),
             display_formula: df,
@@ -2050,6 +2088,13 @@ pub fn solve_equilibrium_with_conn(
             delta_gf_kj: (sp.g_kj * 10.0).round() / 10.0,
         });
     }
+
+    // 净消耗为 0 的输入物种视为未反应旁观者 / 多相催化剂（如哈伯法中的 Fe）
+    let spectator_formulas: Vec<String> = r_map
+        .keys()
+        .filter(|h| net_r_map.get(*h).copied().unwrap_or(0.0) <= 1e-4)
+        .cloned()
+        .collect();
 
     let lhs_txt = net_r_map
         .iter()
@@ -2084,6 +2129,7 @@ pub fn solve_equilibrium_with_conn(
     // 元素连通分量自动拆解：若多组分体系中存在元素完全互不交叉的独立反应（如合成氨 N2+3H2->2NH3 与助剂固相成相 K2O+Al2O3->2KAlO2），
     // 自动拆分展示各自独立配平式，避免助剂固相反应掩盖主气相/目标反应
     let mut sub_reaction_notes: Vec<String> = Vec::new();
+    let mut sub_reactions: Vec<InorganicSubReaction> = Vec::new();
     {
         let consumed_r: Vec<(String, f64, BTreeMap<String, f64>)> = net_r_map
             .iter()
@@ -2168,26 +2214,48 @@ pub fn solve_equilibrium_with_conn(
                 })
                 .collect();
             ordered.sort_by(|a, b| b.0.cmp(&a.0));
-            for (idx_g, (_, rs, ps)) in ordered.into_iter().enumerate() {
+            for (idx_g, (has_gas, rs, ps)) in ordered.into_iter().enumerate() {
                 let mut sub_moles: Vec<f64> = rs.iter().map(|(_, m)| *m).collect();
                 for &pi in &ps {
                     sub_moles.push(products[pi].moles / scale.max(1e-9));
                 }
                 let sub_scale = nice_stoich_scale(&sub_moles);
+                let mut sub_r_formulas: Vec<String> = Vec::with_capacity(rs.len());
+                let mut sub_r_coeffs: Vec<f64> = Vec::with_capacity(rs.len());
+                let mut sub_r_g = 0.0;
+                let mut sub_r_h = 0.0;
+                let mut sub_r_all_found = true;
                 let sub_lhs = rs
                     .iter()
                     .map(|(h, m)| {
                         let sm = ((*m * sub_scale) * 1000.0).round() / 1000.0;
+                        sub_r_formulas.push(h.clone());
+                        sub_r_coeffs.push(sm);
+                        if let Some(&(rg, rh)) = r_thermo_map.get(h) {
+                            sub_r_g += rg * sm;
+                            sub_r_h += rh * sm;
+                        } else {
+                            sub_r_all_found = false;
+                        }
                         let (df, _, _) = enrich_species_meta(Some(c), h, "condensed");
                         if (sm - 1.0).abs() < 1e-3 { df } else { format!("{sm} {df}") }
                     })
                     .collect::<Vec<_>>()
                     .join(" + ");
+                let mut sub_prods: Vec<InorganicProductOutput> = Vec::with_capacity(ps.len());
+                let mut sub_p_g = 0.0;
+                let mut sub_p_h = 0.0;
                 let sub_rhs = ps
                     .iter()
                     .map(|&pi| {
                         let p = &products[pi];
                         let sm = ((p.moles / scale.max(1e-9) * sub_scale) * 1000.0).round() / 1000.0;
+                        let (pg, ph) = prod_gh[pi];
+                        sub_p_g += pg * sm;
+                        sub_p_h += ph * sm;
+                        let mut sp_out = p.clone();
+                        sp_out.moles = sm;
+                        sub_prods.push(sp_out);
                         let ph_tag = if p.phase == "gas" { "(g)" } else { "(s)" };
                         if (sm - 1.0).abs() < 1e-3 {
                             format!("{}{ph_tag}", p.display_formula)
@@ -2197,7 +2265,27 @@ pub fn solve_equilibrium_with_conn(
                     })
                     .collect::<Vec<_>>()
                     .join(" + ");
-                sub_reaction_notes.push(format!("({}) {sub_lhs} -> {sub_rhs}", idx_g + 1));
+                let sub_dg = if sub_r_all_found {
+                    ((sub_p_g - sub_r_g) * 10.0).round() / 10.0
+                } else {
+                    0.0
+                };
+                let sub_dh = if sub_r_all_found {
+                    ((sub_p_h - sub_r_h) * 10.0).round() / 10.0
+                } else {
+                    0.0
+                };
+                let eq_text = format!("{sub_lhs} -> {sub_rhs}");
+                sub_reaction_notes.push(format!("({}) {eq_text}", idx_g + 1));
+                sub_reactions.push(InorganicSubReaction {
+                    equation_text: eq_text,
+                    reactant_formulas: sub_r_formulas,
+                    reactant_coeffs: sub_r_coeffs,
+                    products: sub_prods,
+                    delta_g_kj: sub_dg,
+                    delta_h_kj: sub_dh,
+                    has_gas_product: has_gas,
+                });
             }
         }
     }
@@ -2252,6 +2340,8 @@ pub fn solve_equilibrium_with_conn(
         equation_text: format!("{lhs_txt} -> {rhs_txt}"),
         products,
         diagnostics,
+        sub_reactions,
+        spectator_formulas,
     })
 }
 

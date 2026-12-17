@@ -256,8 +256,11 @@ export const InfiniteCanvas: React.FC = () => {
   }, [sandboxConditions.tempK, tempUnit, isTempFocused]);
   const solventRec = useMemo(() => {
     const picked = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
-    return recommendOptimalSolvent(picked.length > 0 ? picked : doc.nodes.slice(0, 4));
-  }, [doc.nodes, selectedNodeIds]);
+    return recommendOptimalSolvent(
+      picked.length > 0 ? picked : doc.nodes.slice(0, 4),
+      sandboxConditions.tempK
+    );
+  }, [doc.nodes, selectedNodeIds, sandboxConditions.tempK]);
   const connectNodesWithReaction = useWorkspaceStore((s) => s.connectNodesWithReaction);
   const spawnReactionStepFromNode = useWorkspaceStore((s) => s.spawnReactionStepFromNode);
   const updateEdgeReagents = useWorkspaceStore((s) => s.updateEdgeReagents);
@@ -2036,18 +2039,6 @@ export const InfiniteCanvas: React.FC = () => {
               <option value="MPa">MPa</option>
             </select>
           </div>
-          <label
-            className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-emerald-300 cursor-pointer select-none"
-            title="默认开启：使用桌面端 ReactionT5v2 与 GFN2-xTB ΔG 进行二阶段交叉校验（浏览器自动回退 L1 估算）"
-          >
-            <input
-              type="checkbox"
-              checked={sandboxConditions.enableStage2Verify !== false}
-              onChange={(e) => setSandboxConditions({ enableStage2Verify: e.target.checked })}
-              className="accent-emerald-400"
-            />
-            <span>二阶段校验</span>
-          </label>
           <button
             type="button"
             onClick={() => selectNode('')}
@@ -2059,7 +2050,7 @@ export const InfiniteCanvas: React.FC = () => {
         </div>
       )}
 
-      {/* 沙盒推演诊断、竞争路径预警与二阶段校验浮卡 */}
+      {/* 沙盒推演诊断与多引擎报告浮卡 */}
       {lastSandboxReport && !sandboxReportOpen && (
         <div
           data-layer="overlay"
@@ -2071,7 +2062,7 @@ export const InfiniteCanvas: React.FC = () => {
             type="button"
             onClick={() => setSandboxReportOpen(true)}
             className="inline-flex items-center gap-1.5 text-slate-200 hover:text-sky-300 font-medium max-w-[280px] truncate"
-            title="重新打开沙盒推演与二阶段校验面板"
+            title="重新打开反应推演报告面板"
           >
             <FlaskConical className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span className="truncate">展开推演报告 · {lastSandboxReport.title}</span>
@@ -2399,13 +2390,53 @@ export const InfiniteCanvas: React.FC = () => {
             if (!shouldPinCandidatesAtTop && reportViewMode === 'audit') {
               return null;
             }
+            const independentSubCands = (s2?.aiCandidates ?? []).filter(
+              (c) => !c.atomMismatchWarning && c.reactantNodeIds && c.reactantNodeIds.length > 0
+            );
+            const hasMultipleSubReactions =
+              independentSubCands.length >= 2 &&
+              new Set(independentSubCands.map((c) => [...(c.reactantNodeIds ?? [])].sort().join(','))).size >= 2;
             return (
             <div className="rounded-lg bg-slate-950/85 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-semibold text-emerald-300">
-                  {hasPrimaryProducts ? '多引擎竞争候选与仲裁' : '推演产物与候选方案'}
+                  {hasPrimaryProducts
+                    ? '多引擎竞争候选与仲裁'
+                    : hasMultipleSubReactions
+                      ? `推演产物（已拆分为 ${independentSubCands.length} 组独立子反应）`
+                      : '推演产物与候选方案'}
                 </span>
                 <div className="flex items-center gap-1 flex-wrap">
+                  {hasMultipleSubReactions && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void (async () => {
+                          for (const cand of independentSubCands) {
+                            await materializePredictedProduct(
+                              cand.netProductSmiles ?? cand.smiles,
+                              cand.tracks && cand.tracks.length > 0
+                                ? `${cand.tracks.join(' + ')} · ${cand.deltaGSource}`
+                                : `多引擎 · ${cand.deltaGSource}`,
+                              cand.score,
+                              cand.atomMismatchWarning,
+                              {
+                                reactantIds: cand.reactantNodeIds,
+                                reactantCoeffs: cand.reactantCoeffs,
+                                catalystNodeIds: cand.catalystNodeIds,
+                                byproducts: cand.byproducts,
+                                stepLabel: cand.reactionLabel || lastSandboxReport.title,
+                              }
+                            );
+                          }
+                        })();
+                      }}
+                      className="cb-pill-accent px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                      title="将所有元素独立的子反应拆分为各自独立的反应箭头写入画布，并将未消耗催化剂自动居中放置"
+                    >
+                      拆分写入全部子反应
+                    </button>
+                  )}
                   {s2?.deltaGSource && (
                     <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
                       {s2.deltaGSource}
@@ -2432,8 +2463,13 @@ export const InfiniteCanvas: React.FC = () => {
                         >
                           <div className="min-w-0 flex-1">
                             <div className="font-mono text-slate-200 truncate">
-                              #{idx + 1} {cand.displayLabel ?? cand.smiles}
-                              {cand.byproducts && cand.byproducts.length > 0 && (
+                              #{idx + 1}{' '}
+                              {cand.deltaGSource === 'Inorganic-GEM' && cand.reactionLabel
+                                ? cand.reactionLabel
+                                : (cand.displayLabel ?? cand.smiles)}
+                              {!(cand.deltaGSource === 'Inorganic-GEM' && cand.reactionLabel) &&
+                                cand.byproducts &&
+                                cand.byproducts.length > 0 && (
                                 <span className="ml-1.5">
                                   {cand.byproducts.map((b, bi) => (
                                     <span
@@ -2525,10 +2561,14 @@ export const InfiniteCanvas: React.FC = () => {
                                 cand.score,
                                 cand.atomMismatchWarning,
                                 {
-                                  reactantIds: lastSandboxReport.stage1ReactantIds,
+                                  reactantIds:
+                                    cand.reactantNodeIds && cand.reactantNodeIds.length > 0
+                                      ? cand.reactantNodeIds
+                                      : lastSandboxReport.stage1ReactantIds,
+                                  reactantCoeffs: cand.reactantCoeffs,
                                   catalystNodeIds: cand.catalystNodeIds,
                                   byproducts: cand.byproducts,
-                                  stepLabel: lastSandboxReport.title,
+                                  stepLabel: cand.reactionLabel || lastSandboxReport.title,
                                 }
                               )
                             }
@@ -2748,10 +2788,14 @@ export const InfiniteCanvas: React.FC = () => {
                             cand.score,
                             cand.atomMismatchWarning,
                             {
-                              reactantIds: lastSandboxReport.stage1ReactantIds,
+                              reactantIds:
+                                cand.reactantNodeIds && cand.reactantNodeIds.length > 0
+                                  ? cand.reactantNodeIds
+                                  : lastSandboxReport.stage1ReactantIds,
+                              reactantCoeffs: cand.reactantCoeffs,
                               catalystNodeIds: cand.catalystNodeIds,
                               byproducts: cand.byproducts,
-                              stepLabel: lastSandboxReport.title,
+                              stepLabel: cand.reactionLabel || lastSandboxReport.title,
                             }
                           )
                         }

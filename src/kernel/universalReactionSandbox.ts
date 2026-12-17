@@ -659,6 +659,9 @@ export interface Stage2CandidateEval {
   displayLabel?: string;
   /** 反应中维持原状且被识别为催化剂的输入节点 ID 列表 */
   catalystNodeIds?: string[];
+  /** 若该候选仅消耗输入体系中的部分反应物（如元素互不交叉的独立子反应），精确记录其参与的反应物节点 ID 与系数 */
+  reactantNodeIds?: string[];
+  reactantCoeffs?: number[];
   /** 去除原样未变催化剂碎片后的净产物 SMILES（便于画布只写入产物并把催化剂居中挂在箭头上） */
   netProductSmiles?: string;
 }
