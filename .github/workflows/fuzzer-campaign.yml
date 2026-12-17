@@ -16,8 +16,12 @@ on:
         required: false
         default: 'full-stack'
   schedule:
-    # Every 3 hours (at :17 past the hour to avoid top-of-hour GitHub scheduler congestion), zero-token offline campaign
-    - cron: '17 */3 * * *'
+    # Every hour (at :17 past the hour to avoid top-of-hour GitHub scheduler congestion), zero-token offline campaign
+    - cron: '17 * * * *'
+
+concurrency:
+  group: fuzzer-campaign
+  cancel-in-progress: false
 
 permissions:
   contents: write
