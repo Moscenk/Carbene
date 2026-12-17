@@ -21,7 +21,7 @@
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
 [![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
-[![Web Demo](https://img.shields.io/badge/Web_Demo-Lite-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
+[![Web](https://img.shields.io/badge/Web-Demo-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 
 **[🚀 免下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · **[📦 下载最新版（Win / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
