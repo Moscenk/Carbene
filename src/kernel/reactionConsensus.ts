@@ -64,18 +64,35 @@ export const TRACK_LABEL_ZH: Record<ConsensusTrack, string> = {
   xtb_thermo: 'GFN2-xTB',
 };
 
-/** 归一化规范 SMILES 组分键（合并多组分顺序差异，如 `CC(N)=O.Cl` 与 `Cl.CC(=O)N` 近似对齐） */
+/**
+ * 归一化规范 SMILES 组分键（按多重集 multiset 合并主产物与副产物）：
+ * - 对所有碎片统一应用双原子/小分子规范映射（如 `H2` -> `[H][H]`, `O2` -> `O=O`）；
+ * - 严格保留 `byproducts` 的化学计量重数（`coeff`），禁止用 `!parts.includes(t)` 吞掉多重副产物（如 `2 H2O` vs `1 H2O`）；
+ * - 若某副产物缺少 SMILES 但有 `formula`，回退到规范化分子式键防止与无副产物候选撞桶。
+ */
 export function normalizeConsensusSmilesKey(smiles: string, byproducts?: Stage2ByproductItem[]): string {
   const parts = smiles
     .split('.')
-    .map((s) => s.trim())
+    .map((s) => normalizeConsensusFragmentSmiles(s.trim()))
     .filter(Boolean);
   if (byproducts && byproducts.length > 0) {
     for (const bp of byproducts) {
-      if (bp.smiles && bp.smiles.trim()) {
-        for (const sub of bp.smiles.split('.')) {
-          const t = sub.trim();
-          if (t && !parts.includes(t)) parts.push(t);
+      const mult = Math.max(1, Math.round(Number(bp.coeff) || 1));
+      const rawSmi = bp.smiles?.trim() ?? '';
+      if (rawSmi) {
+        const subs = rawSmi
+          .split('.')
+          .map((sub) => normalizeConsensusFragmentSmiles(sub.trim()))
+          .filter(Boolean);
+        for (let m = 0; m < mult; m++) {
+          for (const t of subs) {
+            parts.push(t);
+          }
+        }
+      } else if (bp.formula && bp.formula.trim()) {
+        const fKey = `__formula__:${bp.formula.trim()}`;
+        for (let m = 0; m < mult; m++) {
+          parts.push(fKey);
         }
       }
     }

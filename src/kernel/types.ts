@@ -254,6 +254,10 @@ export interface ReactionEdge {
   products: StoichEntry[];
   /** 催化反应中不参与计量消耗、单独居中显示在反应箭头正上方的催化剂节点 */
   catalysts?: StoichEntry[];
+  /** 复合反应（同一反应物同时参与多条出边）的物料池分配策略：split_ratio（按权重分流，默认）/ excess_independent（过量公共试剂独立计耗）/ priority_cascade（按顺序扣减余量） */
+  allocation_mode?: 'split_ratio' | 'excess_independent' | 'priority_cascade';
+  /** 竞争/并联分支的分流权重（>0；同一共享限量底物的多条 split_ratio 出边会自动归一化） */
+  branch_share?: number;
   yield_percent: number;
   reagents_text: string;
   mechanism_arrows: CurvedArrowOp[];

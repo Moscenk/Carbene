@@ -93,7 +93,7 @@ pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph
         }
     }
 
-    // 解析 M  CHG 形式电荷行
+    // 解析 M  CHG 形式电荷行与 M  RAD 自由基属性行（MDL V2000 规范：1=单线态卡宾2e, 2=双线态单自由基1e, 3=三线态双自由基2e）
     for line in &lines[counts_idx + 1 + n_atoms + n_bonds..] {
         if line.starts_with("M  CHG") {
             let tokens: Vec<&str> = line[6..].split_whitespace().collect();
@@ -105,6 +105,26 @@ pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph
                         if let (Ok(aid), Ok(chg)) = (idx_s.parse::<u32>(), chg_s.parse::<i8>()) {
                             if let Some(a) = graph.atoms.iter_mut().find(|a| a.id == aid) {
                                 a.formal_charge = chg;
+                            }
+                        }
+                    }
+                }
+            }
+        } else if line.starts_with("M  RAD") {
+            let tokens: Vec<&str> = line[6..].split_whitespace().collect();
+            if let Some(cnt_str) = tokens.first() {
+                let cnt: usize = cnt_str.parse().unwrap_or(0);
+                for k in 0..cnt {
+                    if let (Some(idx_s), Some(rad_s)) = (tokens.get(1 + k * 2), tokens.get(2 + k * 2))
+                    {
+                        if let (Ok(aid), Ok(rad_code)) = (idx_s.parse::<u32>(), rad_s.parse::<u8>()) {
+                            let rad_e = match rad_code {
+                                2 => 1,
+                                1 | 3 => 2,
+                                _ => 0,
+                            };
+                            if let Some(a) = graph.atoms.iter_mut().find(|a| a.id == aid) {
+                                a.radical_electrons = rad_e;
                             }
                         }
                     }

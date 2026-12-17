@@ -1120,7 +1120,31 @@ export const InfiniteCanvas: React.FC = () => {
               <polygon points="10 0, 0 4, 10 8" fill="var(--cb-accent)" />
             </marker>
           </defs>
-          {doc.edges.map((edge) => {
+          {(() => {
+            // 预先计算复合反应中“同一反应物参与多条出边”的扇出槽位与归一化分流权重
+            const sharedOutEdges = new Map<string, Array<{ edgeId: string; targetY: number; weight: number; allocMode: string }>>();
+            for (const e of doc.edges) {
+              const pList = e.products.map((p) => nodeMap.get(p.node_id)).filter((n): n is CanvasNode => Boolean(n));
+              const targetY =
+                pList.length > 0
+                  ? pList.reduce((s, n) => s + n.y + CARD_H / 2, 0) / pList.length
+                  : 0;
+              const weight =
+                typeof e.branch_share === 'number' && Number.isFinite(e.branch_share) && e.branch_share > 0
+                  ? e.branch_share
+                  : 1;
+              const allocMode = e.allocation_mode ?? 'split_ratio';
+              for (const r of e.reactants) {
+                const arr = sharedOutEdges.get(r.node_id) ?? [];
+                arr.push({ edgeId: e.id, targetY, weight, allocMode });
+                sharedOutEdges.set(r.node_id, arr);
+              }
+            }
+            for (const arr of sharedOutEdges.values()) {
+              arr.sort((a, b) => a.targetY - b.targetY);
+            }
+
+            return doc.edges.map((edge) => {
             const rNodes = edge.reactants
               .map((r) => nodeMap.get(r.node_id))
               .filter((n): n is CanvasNode => Boolean(n));
@@ -1138,8 +1162,12 @@ export const InfiniteCanvas: React.FC = () => {
             const pyMid =
               sortedP.reduce((s, n) => s + n.y + CARD_H / 2, 0) / sortedP.length;
 
+            // 单反应物复合分叉时同样留出扇出汇合段，避免多条箭头在出发点重叠
+            const singleRShared =
+              sortedR.length === 1 ? (sharedOutEdges.get(sortedR[0].id)?.length ?? 0) >= 2 : false;
             const span = Math.max(40, pxMin - rxMax);
-            const leftJuncX = sortedR.length > 1 ? rxMax + Math.min(34, span * 0.22) : rxMax;
+            const leftJuncX =
+              sortedR.length > 1 || singleRShared ? rxMax + Math.min(34, span * 0.22) : rxMax;
             const rightJuncX = sortedP.length > 1 ? pxMin - Math.min(34, span * 0.22) : pxMin - 6;
             const isEdgeOpen = openEdgeId === edge.id;
             const isDirty = Boolean(edge.stoich_dirty);
@@ -1149,22 +1177,75 @@ export const InfiniteCanvas: React.FC = () => {
             const markerEnd = isDirty || isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
             const arrowKind = edge.arrow_kind ?? 'forward';
 
+            const fanOffsetFor = (nodeId: string): { offsetY: number; badgeText: string | null } => {
+              const slots = sharedOutEdges.get(nodeId);
+              if (!slots || slots.length < 2) return { offsetY: 0, badgeText: null };
+              const idx = slots.findIndex((s) => s.edgeId === edge.id);
+              if (idx < 0) return { offsetY: 0, badgeText: null };
+              const step = Math.min(26, (CARD_H * 0.55) / Math.max(1, slots.length - 1));
+              const offsetY = (idx - (slots.length - 1) / 2) * step;
+              const slot = slots[idx];
+              const node = nodeMap.get(nodeId);
+              if (slot.allocMode === 'excess_independent' || node?.stoich_mode === 'excess') {
+                const entry = edge.reactants.find((r) => r.node_id === nodeId);
+                const c = entry?.coeff ?? 1;
+                return { offsetY, badgeText: c !== 1 ? `×${c}` : '公共' };
+              }
+              if (slot.allocMode === 'priority_cascade') {
+                return { offsetY, badgeText: `#${idx + 1}` };
+              }
+              const splitSlots = slots.filter((s) => s.allocMode === 'split_ratio');
+              const totalW = splitSlots.reduce((acc, s) => acc + s.weight, 0);
+              const pct = totalW > 1e-9 ? Math.round((slot.weight / totalW) * 100) : Math.round(100 / splitSlots.length);
+              return { offsetY, badgeText: `${pct}%` };
+            };
+            const singleFan = singleRShared ? fanOffsetFor(sortedR[0].id) : { offsetY: 0, badgeText: null };
+            const effectiveRyMid = singleRShared ? ryMid + singleFan.offsetY : ryMid;
+
             return (
               <g key={edge.id}>
-                {/* 多反应物汇合支线 + 同列 "+" 号 */}
-                {sortedR.length > 1 &&
+                {/* 多反应物汇合支线 + 复合反应共享节点扇出支线 */}
+                {(sortedR.length > 1 || singleRShared) &&
                   sortedR.map((rn) => {
+                    const fan = fanOffsetFor(rn.id);
                     const x0 = rn.x + CARD_W;
-                    const y0 = rn.y + CARD_H / 2;
+                    const y0 = rn.y + CARD_H / 2 + fan.offsetY;
+                    const bx = x0 + (leftJuncX - x0) * 0.45;
+                    const by = y0 + (effectiveRyMid - y0) * 0.35;
                     return (
-                      <path
-                        key={`in-${rn.id}`}
-                        d={`M ${x0} ${y0} C ${x0 + 20} ${y0}, ${leftJuncX - 10} ${ryMid}, ${leftJuncX} ${ryMid}`}
-                        fill="none"
-                        stroke={strokeCol}
-                        strokeDasharray={strokeDash}
-                        strokeWidth={2}
-                      />
+                      <g key={`in-${rn.id}`}>
+                        <path
+                          d={`M ${x0} ${y0} C ${x0 + 20} ${y0}, ${leftJuncX - 10} ${effectiveRyMid}, ${leftJuncX} ${effectiveRyMid}`}
+                          fill="none"
+                          stroke={strokeCol}
+                          strokeDasharray={strokeDash}
+                          strokeWidth={2}
+                        />
+                        {fan.badgeText && (
+                          <g>
+                            <rect
+                              x={bx - 16}
+                              y={by - 9}
+                              width={32}
+                              height={16}
+                              rx={6}
+                              fill="var(--cb-surface)"
+                              stroke={strokeCol}
+                              strokeWidth={1.1}
+                            />
+                            <text
+                              x={bx}
+                              y={by + 2.5}
+                              textAnchor="middle"
+                              fontSize="9.5"
+                              fontWeight={600}
+                              fill={strokeCol}
+                            >
+                              {fan.badgeText}
+                            </text>
+                          </g>
+                        )}
+                      </g>
                     );
                   })}
                 {sortedR.length > 1 &&
@@ -1185,18 +1266,18 @@ export const InfiniteCanvas: React.FC = () => {
                 {/* 主反应箭头干线（支持单向 / 可逆 ⇌ / 共振 ↔ / 逆合成 ⇒；用量变更后自动变为虚线提示重算） */}
                 {arrowKind === 'equilibrium' ? (
                   <g>
-                    <line x1={leftJuncX} y1={ryMid - 4} x2={rightJuncX} y2={pyMid - 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerEnd={markerEnd} />
-                    <line x1={leftJuncX + 6} y1={ryMid + 4} x2={rightJuncX - 2} y2={pyMid + 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerStart="url(#dag-arrow-rev)" />
+                    <line x1={leftJuncX} y1={effectiveRyMid - 4} x2={rightJuncX} y2={pyMid - 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerEnd={markerEnd} />
+                    <line x1={leftJuncX + 6} y1={effectiveRyMid + 4} x2={rightJuncX - 2} y2={pyMid + 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerStart="url(#dag-arrow-rev)" />
                   </g>
                 ) : arrowKind === 'retrosynthesis' ? (
                   <g>
-                    <line x1={leftJuncX} y1={ryMid - 3.5} x2={rightJuncX - 6} y2={pyMid - 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
-                    <line x1={leftJuncX} y1={ryMid + 3.5} x2={rightJuncX - 6} y2={pyMid + 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
+                    <line x1={leftJuncX} y1={effectiveRyMid - 3.5} x2={rightJuncX - 6} y2={pyMid - 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
+                    <line x1={leftJuncX} y1={effectiveRyMid + 3.5} x2={rightJuncX - 6} y2={pyMid + 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
                     <path d={`M ${rightJuncX - 10} ${pyMid - 9} L ${rightJuncX + 2} ${pyMid} L ${rightJuncX - 10} ${pyMid + 9}`} fill="none" stroke={strokeCol} strokeWidth={2.2} />
                   </g>
                 ) : (
                   <path
-                    d={`M ${leftJuncX} ${ryMid} C ${leftJuncX + 36} ${ryMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
+                    d={`M ${leftJuncX} ${effectiveRyMid} C ${leftJuncX + 36} ${effectiveRyMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
                     fill="none"
                     stroke={strokeCol}
                     strokeDasharray={strokeDash}
@@ -1262,7 +1343,8 @@ export const InfiniteCanvas: React.FC = () => {
                   })}
               </g>
             );
-          })}
+          });
+          })()}
 
           {/* 实时拖拽连线预览（从卡片右侧端口拉出） */}
           {wirePreview && (() => {

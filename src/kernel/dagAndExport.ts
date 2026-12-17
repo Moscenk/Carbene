@@ -132,23 +132,68 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
 
   const order = computeEdgeTopoOrder(doc.edges);
 
+  // 统计复合反应中每个节点作为反应物被多少条出边共享（用于竞争分流 / 优先级余量分配）
+  const nodeStoichMode = new Map<string, string>();
+  for (const node of doc.nodes) {
+    if (node.stoich_mode) nodeStoichMode.set(node.id, node.stoich_mode);
+  }
+  const splitGroups = new Map<string, Array<{ eIdx: number; weight: number }>>();
+  for (const eIdx of order) {
+    const edge = doc.edges[eIdx];
+    const allocMode = edge.allocation_mode ?? 'split_ratio';
+    if (allocMode !== 'split_ratio') continue;
+    const w = typeof edge.branch_share === 'number' && Number.isFinite(edge.branch_share) && edge.branch_share > 0
+      ? edge.branch_share
+      : 1.0;
+    for (const r of edge.reactants) {
+      if (nodeStoichMode.get(r.node_id) === 'excess') continue;
+      const list = splitGroups.get(r.node_id) ?? [];
+      list.push({ eIdx, weight: w });
+      splitGroups.set(r.node_id, list);
+    }
+  }
+  const splitShareMap = new Map<string, number>();
+  for (const [nid, entries] of splitGroups.entries()) {
+    if (entries.length >= 2) {
+      const totalW = entries.reduce((acc, item) => acc + item.weight, 0);
+      const denom = totalW > 1e-9 ? totalW : entries.length;
+      for (const item of entries) {
+        splitShareMap.set(`${nid}::${item.eIdx}`, item.weight / denom);
+      }
+    }
+  }
+
   const upstreamMmol = new Map<string, number>();
+  const remainingPoolMmol = new Map<string, number>();
 
   for (const eIdx of order) {
     const edge = doc.edges[eIdx];
     if (edge.reactants.length === 0) continue;
+    const allocMode = edge.allocation_mode ?? 'split_ratio';
 
-    // 汇聚型多步 DAG：在所有已存在上游产出的反应物中比较 (upstreamMmol / coeff) 取最小值作为实际限量试剂，
+    const availForEdge = (nid: string): number | undefined => {
+      const base =
+        allocMode === 'priority_cascade'
+          ? remainingPoolMmol.get(nid) ?? upstreamMmol.get(nid)
+          : upstreamMmol.get(nid);
+      if (base === undefined) return undefined;
+      if (allocMode === 'split_ratio') {
+        const frac = splitShareMap.get(`${nid}::${eIdx}`);
+        if (frac !== undefined) return Math.max(0, base * frac);
+      }
+      return Math.max(0, base);
+    };
+
+    // 汇聚型多步 DAG：在所有已存在上游产出的反应物中比较 (availMmol / coeff) 取最小值作为实际限量试剂，
     // 避免盲选首个上游反应物而覆写另一条支路的真实摩尔数
     const upstreamIndices = edge.reactants
-      .map((r, idx) => ({ idx, r }))
-      .filter(({ r }) => upstreamMmol.has(r.node_id));
+      .map((r, idx) => ({ idx, r, avail: availForEdge(r.node_id) }))
+      .filter((x): x is { idx: number; r: typeof edge.reactants[number]; avail: number } => x.avail !== undefined);
     let limIdx = -1;
     if (upstreamIndices.length > 0) {
       let bestExtent = Infinity;
-      for (const { idx, r } of upstreamIndices) {
-        const uMmol = upstreamMmol.get(r.node_id)!;
-        const ext = uMmol / Math.max(1e-6, r.coeff || 1);
+      for (const { idx, r, avail } of upstreamIndices) {
+        const ext = avail / Math.max(1e-6, r.coeff || 1);
         if (ext < bestExtent) {
           bestExtent = ext;
           limIdx = idx;
@@ -167,15 +212,25 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
     const limCoeff = Math.max(1e-6, lim.coeff || 1);
 
     let limMmol: number;
-    if (upstreamMmol.has(lim.node_id)) {
-      limMmol = upstreamMmol.get(lim.node_id)!;
+    const inheritedLim = availForEdge(lim.node_id);
+    if (inheritedLim !== undefined) {
+      limMmol = inheritedLim;
       lim.moles_mmol = round4(limMmol);
       lim.mass_g = round4((limMmol / 1000) * limMw);
-    } else if (lim.mass_g !== null && Number.isFinite(lim.mass_g)) {
-      limMmol = (lim.mass_g / limMw) * 1000;
-      lim.moles_mmol = round4(limMmol);
     } else {
-      limMmol = Math.max(1, lim.moles_mmol || 10);
+      const rawMmol =
+        lim.mass_g !== null && Number.isFinite(lim.mass_g)
+          ? (lim.mass_g / limMw) * 1000
+          : Math.max(1, lim.moles_mmol || 10);
+      if (allocMode === 'split_ratio') {
+        const frac = splitShareMap.get(`${lim.node_id}::${eIdx}`);
+        limMmol = frac !== undefined ? rawMmol * frac : rawMmol;
+      } else if (allocMode === 'priority_cascade') {
+        if (!remainingPoolMmol.has(lim.node_id)) remainingPoolMmol.set(lim.node_id, rawMmol);
+        limMmol = remainingPoolMmol.get(lim.node_id)!;
+      } else {
+        limMmol = rawMmol;
+      }
       lim.moles_mmol = round4(limMmol);
       lim.mass_g = round4((limMmol / 1000) * limMw);
     }
@@ -188,19 +243,31 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
         return;
       }
       const mw = mwMap.get(r.node_id) ?? 100;
-      if (upstreamMmol.has(r.node_id)) {
-        const uMmol = upstreamMmol.get(r.node_id)!;
+      const uMmol = availForEdge(r.node_id);
+      if (uMmol !== undefined) {
         r.moles_mmol = round4(uMmol);
         r.mass_g = round4((uMmol / 1000) * mw);
         r.equiv = limMmol > 1e-9 ? round4(uMmol / limMmol) : 1.0;
         return;
       }
       const stoichRatio = Math.max(1e-6, r.coeff || 1) / limCoeff;
-      const eq = Math.max(0.001, r.equiv > 0 ? r.equiv : stoichRatio);
+      const isDefaultUnitEquiv = Math.abs(r.equiv - 1.0) < 1e-6 && Math.abs(stoichRatio - 1.0) > 1e-6;
+      const eq =
+        !(Number.isFinite(r.equiv) && r.equiv > 0) || isDefaultUnitEquiv
+          ? ((r.equiv = round4(stoichRatio)), stoichRatio)
+          : Math.max(0.001, r.equiv);
       const mmol = limMmol * eq;
       r.moles_mmol = round4(mmol);
       r.mass_g = round4((mmol / 1000) * mw);
     });
+
+    if (allocMode === 'priority_cascade') {
+      for (const r of edge.reactants) {
+        const consumed = extent * Math.max(1e-6, r.coeff || 1);
+        const cur = remainingPoolMmol.get(r.node_id) ?? upstreamMmol.get(r.node_id) ?? r.moles_mmol;
+        remainingPoolMmol.set(r.node_id, Math.max(0, cur - consumed));
+      }
+    }
 
     const yf = Math.max(0, Math.min(100, edge.yield_percent)) / 100;
     for (const p of edge.products) {
@@ -208,7 +275,7 @@ export function recomputeStoichDagLocal(input: CanvasDocument): CanvasDocument {
       const pMmol = extent * Math.max(1e-6, p.coeff) * yf;
       p.moles_mmol = round4(pMmol);
       p.mass_g = round4((pMmol / 1000) * mw);
-      upstreamMmol.set(p.node_id, pMmol);
+      upstreamMmol.set(p.node_id, (upstreamMmol.get(p.node_id) ?? 0) + pMmol);
     }
   }
 
@@ -789,9 +856,21 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
   const charged = graph.atoms
     .map((a, i) => ({ idx: i + 1, fc: a.formal_charge }))
     .filter((c) => c.fc !== 0);
-  if (charged.length > 0) {
-    const pairs = charged.map((c) => `${String(c.idx).padStart(4)}${String(c.fc).padStart(4)}`).join('');
-    lines.push(`M  CHG${String(charged.length).padStart(3)}${pairs}`);
+  for (let i = 0; i < charged.length; i += 8) {
+    const chunk = charged.slice(i, i + 8);
+    const pairs = chunk.map((c) => `${String(c.idx).padStart(4)}${String(c.fc).padStart(4)}`).join('');
+    lines.push(`M  CHG${String(chunk.length).padStart(3)}${pairs}`);
+  }
+  const radicals = graph.atoms
+    .map((a, i) => ({
+      idx: i + 1,
+      radCode: a.radical_electrons === 1 ? 2 : a.radical_electrons >= 2 ? 3 : 0,
+    }))
+    .filter((r) => r.radCode > 0);
+  for (let i = 0; i < radicals.length; i += 8) {
+    const chunk = radicals.slice(i, i + 8);
+    const pairs = chunk.map((r) => `${String(r.idx).padStart(4)}${String(r.radCode).padStart(4)}`).join('');
+    lines.push(`M  RAD${String(chunk.length).padStart(3)}${pairs}`);
   }
   lines.push('M  END');
   return lines.join('\n');
@@ -884,6 +963,17 @@ export function parseV2000MolfileLocal(content: string, id: string): [string, Ch
         const chg = parseInt(toks[2 + k * 2] || '0', 10);
         const atom = raw.atoms.find((a) => a.id === aid);
         if (atom && !Number.isNaN(chg)) atom.formal_charge = chg;
+      }
+    } else if (line.startsWith('M  RAD')) {
+      const toks = line.slice(6).trim().split(/\s+/);
+      const cnt = parseInt(toks[0] || '0', 10) || 0;
+      for (let k = 0; k < cnt; k++) {
+        const aid = parseInt(toks[1 + k * 2] || '0', 10);
+        const radCode = parseInt(toks[2 + k * 2] || '0', 10);
+        const atom = raw.atoms.find((a) => a.id === aid);
+        if (atom && !Number.isNaN(radCode)) {
+          atom.radical_electrons = radCode === 2 ? 1 : radCode === 1 || radCode === 3 ? 2 : 0;
+        }
       }
     }
   }

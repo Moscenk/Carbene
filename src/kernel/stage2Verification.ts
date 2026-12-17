@@ -196,6 +196,10 @@ export function estimateReactionDeltaGLocal(
   minusTDeltaSKjMol: number;
   deltaGKjMol: number;
   gasEvolvedMoles: number;
+  /** 当反应物与产物原子守恒但平均 BDE 差与气相摩尔数变化均为 0（如同分异构体/立体异构/构象重排）时，L1 键能模型无分辨能力，不得伪造 ΔG = 0 */
+  isIsomericUnresolved: boolean;
+  /** 经异构分辨力检查后的可靠 ΔG（无法分辨时为 null，UI 应显示未知而非 0.0） */
+  reliableDeltaGKjMol: number | null;
 } {
   let reactantStability = 0;
   let productStability = 0;
@@ -232,11 +236,28 @@ export function estimateReactionDeltaGLocal(
       : 0;
   const deltaGKjMol = Math.round((deltaHKjMol + minusTDeltaSKjMol + pressureCorrKj) * 10) / 10;
 
+  const isZeroBdeDiff =
+    reactantGraphs.length > 0 &&
+    productGraphs.length > 0 &&
+    Math.abs(deltaHKjMol) < 1e-6 &&
+    gasDeltaMoles === 0 &&
+    Math.abs(deltaGKjMol) < 1e-6;
+  const isIsomericUnresolved =
+    isZeroBdeDiff &&
+    checkReactionAtomBalance(
+      reactantGraphs.map((r) => r.graph),
+      productGraphs.map((p) => p.graph),
+      reactantGraphs.map((r) => r.coeff ?? 1),
+      productGraphs.map((p) => p.coeff ?? 1)
+    ).balanced;
+
   return {
     deltaHKjMol,
     minusTDeltaSKjMol,
     deltaGKjMol,
     gasEvolvedMoles,
+    isIsomericUnresolved,
+    reliableDeltaGKjMol: isIsomericUnresolved ? null : deltaGKjMol,
   };
 }
 
@@ -1277,9 +1298,10 @@ export async function runStage2ReactionVerification(
                   const est = estimateReactionDeltaGLocal(
                     reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
                     [{ graph: candGraph, coeff: 1 }],
-                    conditions.tempK
+                    conditions.tempK,
+                    conditions.pressureAtm ?? 1.0
                   );
-                  candDeltaG = est.deltaGKjMol;
+                  candDeltaG = est.reliableDeltaGKjMol;
                   candSource = 'L1-BDE-Est';
                 }
               }
@@ -1422,7 +1444,13 @@ export async function runStage2ReactionVerification(
                     const balancedDeltaH = Math.round((rawEst.deltaHKjMol - autoBal.extraBondSumKj) * 10) / 10;
                     const balancedMinusTDS =
                       Math.round((rawEst.minusTDeltaSKjMol - conditions.tempK * autoBal.extraGasMoles * 0.1307) * 10) / 10;
-                    candDeltaG = Math.round((balancedDeltaH + balancedMinusTDS + pressureCorrKj) * 10) / 10;
+                    const rawBalancedDg = Math.round((balancedDeltaH + balancedMinusTDS + pressureCorrKj) * 10) / 10;
+                    candDeltaG =
+                      Math.abs(balancedDeltaH) < 1e-6 &&
+                      Math.abs(balancedMinusTDS) < 1e-6 &&
+                      Math.abs(rawBalancedDg) < 1e-6
+                        ? null
+                        : rawBalancedDg;
                     candSource = 'L1-BDE-Est';
                   }
                   if (autoBal.byproducts.length > 0) {
@@ -1959,8 +1987,9 @@ export async function runStage2ReactionVerification(
               candDeltaG = estimateReactionDeltaGLocal(
                 reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
                 [{ graph: candGraph, coeff: 1 }],
-                conditions.tempK
-              ).deltaGKjMol;
+                conditions.tempK,
+                conditions.pressureAtm ?? 1.0
+              ).reliableDeltaGKjMol;
             }
           }
           graphEditTrackInputs.push({
@@ -2181,13 +2210,20 @@ export async function runStage2ReactionVerification(
       const est = estimateReactionDeltaGLocal(
         reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
         productBlueprints.map((bp, i) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[i] ?? 1 })),
-        conditions.tempK
+        conditions.tempK,
+        conditions.pressureAtm ?? 1.0
       );
-      deltaGKjMol = est.deltaGKjMol;
+      deltaGKjMol = est.reliableDeltaGKjMol;
       deltaGSource = 'L1-BDE-Est';
-      details.push(
-        `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
-      );
+      if (est.isIsomericUnresolved) {
+        details.push(
+          `L1 热力学估算（${conditions.tempK} K）：反应物与产物为同键型异构体（ΔH_BDE = 0, Δν_g = 0），L1 键能模型无法分辨异构能量差，ΔG 标为未知（需 GFN2-xTB 实算）`
+        );
+      } else {
+        details.push(
+          `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
+        );
+      }
     }
     const inorgMissingThermoData = Boolean(
       inorganicGemResult &&

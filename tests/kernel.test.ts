@@ -120,11 +120,14 @@ import {
   exportLatexChemfigLocal,
   embedSmartPngLocal,
   extractSmartPngLocal,
+  exportV2000Molfile,
+  parseV2000MolfileLocal,
   balanceReactionEquation,
   recomputeStoichDagLocal,
   computeMultistepCascadePlan,
   generateMultistepElnMarkdown,
 } from '../src/kernel/dagAndExport';
+import { normalizeConsensusSmilesKey } from '../src/kernel/reactionConsensus';
 import {
   clipBondEndpoints,
   computeAtomLabelLayout,
@@ -6660,6 +6663,170 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #93：Br₂ + NaN₃ 极化 σ* Hassner 原位生成 BrN₃ 预警与无机 GEM 守恒直出',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #94 (B1)：MDL V2000 M  RAD 自由基/卡宾双向读写 =====
+  try {
+    const radGraph: ChemGraph = analyzeGraphLocal({
+      id: 'b1-methyl-radical',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 1, implicit_h: 0, pos_2d: [300, 240], pos_3d: null },
+      ],
+      bonds: [],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }, true).graph;
+    const molV2000 = exportV2000Molfile(radGraph, 'MethylRadical');
+    if (!molV2000.includes('M  RAD  1   1   2')) {
+      throw new Error(`Expected M  RAD doublet line in V2000 export, got:\n${molV2000}`);
+    }
+    const [, parsedRad] = parseV2000MolfileLocal(molV2000, 'b1-parsed');
+    if (parsedRad.atoms[0]?.radical_electrons !== 1 || parsedRad.atoms[0]?.implicit_h !== 3) {
+      throw new Error(`Expected radical_electrons=1 & implicit_h=3 after V2000 roundtrip, got rad=${parsedRad.atoms[0]?.radical_electrons}, H=${parsedRad.atoms[0]?.implicit_h}`);
+    }
+    results.push({
+      name: '回归测试 #94 (B1)：MDL V2000 M  RAD 自由基双向导出与解析保真',
+      ok: true,
+      detail: `CH3· 导出含 M  RAD  1   1   2，回读 radical_electrons=1, implicit_h=3`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #94 (B1)：MDL V2000 M  RAD 自由基双向导出与解析保真',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #95 (B2)：同键型同分异构体 L1-BDE ΔG 标未知（不伪造 0.0） =====
+  try {
+    const butane = mkGraph('b2-nbutane', [[1,6],[2,6],[3,6],[4,6]], [[1,2,1],[2,3,1],[3,4,1]]);
+    const isobutane = mkGraph('b2-isobutane', [[1,6],[2,6],[3,6],[4,6]], [[1,2,1],[1,3,1],[1,4,1]]);
+    const isoEst = estimateReactionDeltaGLocal([{ graph: butane, coeff: 1 }], [{ graph: isobutane, coeff: 1 }], 298, 1.0);
+    if (!isoEst.isIsomericUnresolved || isoEst.reliableDeltaGKjMol !== null) {
+      throw new Error(`Expected isIsomericUnresolved=true & reliableDeltaGKjMol=null for n-butane <-> isobutane, got ${JSON.stringify(isoEst)}`);
+    }
+    results.push({
+      name: '回归测试 #95 (B2)：同键型异构体 L1-BDE ΔG 标未知（杜绝伪 ΔG ≈ 0）',
+      ok: true,
+      detail: `正丁烷 ⇌ 异丁烷: isIsomericUnresolved=true, reliableDeltaGKjMol=null`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #95 (B2)：同键型异构体 L1-BDE ΔG 标未知（杜绝伪 ΔG ≈ 0）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #96 (B3 + 复合反应)：DAG coeff 不被默认 equiv=1 覆盖 + 共享底物分流质量守恒 =====
+  try {
+    const gA = mkGraph('b3-A', [[1,6]], []);
+    const gB = mkGraph('b3-B', [[1,6],[2,6]], [[1,2,1]]);
+    const gP1 = mkGraph('b3-P1', [[1,6],[2,6],[3,6]], [[1,2,1],[2,3,1]]);
+    const gP2 = mkGraph('b3-P2', [[1,6],[2,6],[3,6],[4,6]], [[1,2,1],[2,3,1],[3,4,1]]);
+    // 1) A + 3 B -> P1（B 默认 equiv=1，但 coeff=3，不应被 equiv=1 覆盖）
+    const docCoeff: CanvasDocument = {
+      id: 'b3-coeff-doc',
+      title: 'B3 Coeff Test',
+      nodes: [
+        { id: 'A', title: 'A', x: 0, y: 0, graph: gA, notes: '' },
+        { id: 'B', title: 'B', x: 0, y: 120, graph: gB, notes: '' },
+        { id: 'P1', title: 'P1', x: 300, y: 60, graph: gP1, notes: '' },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          reagents_text: '',
+          yield_percent: 100,
+          mechanism_arrows: [],
+          reactants: [
+            { node_id: 'A', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 10, is_limiting: true },
+            { node_id: 'B', coeff: 3, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          ],
+          products: [{ node_id: 'P1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }],
+        },
+      ],
+    };
+    const outCoeff = recomputeStoichDagLocal(docCoeff);
+    const bEntry = outCoeff.edges[0].reactants[1];
+    if (Math.abs(bEntry.equiv - 3) > 1e-4 || Math.abs(bEntry.moles_mmol - 30) > 1e-4) {
+      throw new Error(`Expected B equiv=3 & mmol=30 for A + 3 B -> P1, got equiv=${bEntry.equiv}, mmol=${bEntry.moles_mmol}`);
+    }
+    // 2) 复合反应分流：10 mmol A 同时流向 e1 (branch_share=0.7) 与 e2 (branch_share=0.3)，总消耗严格守恒为 10 mmol
+    const docSplit: CanvasDocument = {
+      id: 'b3-split-doc',
+      title: 'B3 Split Test',
+      nodes: [
+        { id: 'A', title: 'A', x: 0, y: 100, graph: gA, notes: '' },
+        { id: 'P1', title: 'P1', x: 300, y: 0, graph: gP1, notes: '' },
+        { id: 'P2', title: 'P2', x: 300, y: 200, graph: gP2, notes: '' },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          reagents_text: 'path1',
+          yield_percent: 100,
+          mechanism_arrows: [],
+          allocation_mode: 'split_ratio',
+          branch_share: 0.7,
+          reactants: [{ node_id: 'A', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 10, is_limiting: true }],
+          products: [{ node_id: 'P1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }],
+        },
+        {
+          id: 'e2',
+          reagents_text: 'path2',
+          yield_percent: 100,
+          mechanism_arrows: [],
+          allocation_mode: 'split_ratio',
+          branch_share: 0.3,
+          reactants: [{ node_id: 'A', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 10, is_limiting: true }],
+          products: [{ node_id: 'P2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false }],
+        },
+      ],
+    };
+    const outSplit = recomputeStoichDagLocal(docSplit);
+    const p1Mmol = outSplit.edges[0].products[0].moles_mmol;
+    const p2Mmol = outSplit.edges[1].products[0].moles_mmol;
+    if (Math.abs(p1Mmol - 7) > 1e-3 || Math.abs(p2Mmol - 3) > 1e-3) {
+      throw new Error(`Expected split_ratio conservation 7 + 3 = 10 mmol, got ${p1Mmol} + ${p2Mmol}`);
+    }
+    results.push({
+      name: '回归测试 #96 (B3 + 复合反应)：DAG coeff 不被默认 equiv=1 覆盖 & 共享底物 70/30 分流守恒',
+      ok: true,
+      detail: `A + 3B -> B=3.0eq (30mmol) | 10mmol A 分流 -> P1=7mmol + P2=3mmol`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #96 (B3 + 复合反应)：DAG coeff 不被默认 equiv=1 覆盖 & 共享底物 70/30 分流守恒',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // ===== 回归测试 #97 (B4)：共识 normalizeConsensusSmilesKey 保留多重副产物 coeff 与双原子归一化 =====
+  try {
+    const k1 = normalizeConsensusSmilesKey('CC(=O)O', [{ formula: 'H2O', smiles: 'O', coeff: 1, plausibility: 'common' }]);
+    const k2 = normalizeConsensusSmilesKey('CC(=O)O', [{ formula: 'H2O', smiles: 'O', coeff: 2, plausibility: 'common' }]);
+    const k2Flat = normalizeConsensusSmilesKey('O.CC(=O)O.O');
+    if (k1 === k2 || k2 !== k2Flat) {
+      throw new Error(`Expected 2x H2O key to differ from 1x H2O and match flat O.O, got k1=${k1}, k2=${k2}, k2Flat=${k2Flat}`);
+    }
+    const kH2a = normalizeConsensusSmilesKey('CC', [{ formula: 'H2', smiles: 'H2', coeff: 1, plausibility: 'common' }]);
+    const kH2b = normalizeConsensusSmilesKey('[H][H].CC');
+    if (kH2a !== kH2b) {
+      throw new Error(`Expected H2 byproduct key to align with [H][H], got kH2a=${kH2a}, kH2b=${kH2b}`);
+    }
+    results.push({
+      name: '回归测试 #97 (B4)：共识 byproduct key 多重集计数与双原子归一化对齐',
+      ok: true,
+      detail: `1×H2O(${k1}) ≠ 2×H2O(${k2}) == flat(${k2Flat}) | H2 == [H][H](${kH2a})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #97 (B4)：共识 byproduct key 多重集计数与双原子归一化对齐',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

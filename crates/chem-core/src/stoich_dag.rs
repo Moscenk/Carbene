@@ -73,6 +73,10 @@ pub struct ReactionEdge {
     pub step_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stoich_dirty: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allocation_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_share: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,20 +151,82 @@ pub fn recompute_stoich_dag(doc: &mut CanvasDocument) {
         }
     }
 
-    // 记录由上游产出的节点可用摩尔数 (mmol)
+    // 统计复合反应中每个节点作为反应物被多少条出边共享（用于竞争分流 / 优先级余量分配）
+    let mut node_stoich_mode: BTreeMap<String, String> = BTreeMap::new();
+    for node in &doc.nodes {
+        if let Some(mode) = &node.stoich_mode {
+            node_stoich_mode.insert(node.id.clone(), mode.clone());
+        }
+    }
+
+    let mut split_groups: BTreeMap<String, Vec<(usize, f64)>> = BTreeMap::new();
+    for &e_idx in &order {
+        let edge = &doc.edges[e_idx];
+        let alloc_mode = edge.allocation_mode.as_deref().unwrap_or("split_ratio");
+        if alloc_mode != "split_ratio" {
+            continue;
+        }
+        let share = edge.branch_share.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0);
+        for r in &edge.reactants {
+            if node_stoich_mode.get(&r.node_id).map(|s| s.as_str()) == Some("excess") {
+                continue;
+            }
+            split_groups.entry(r.node_id.clone()).or_default().push((e_idx, share));
+        }
+    }
+    let mut split_share_map: BTreeMap<(String, usize), f64> = BTreeMap::new();
+    for (nid, entries) in &split_groups {
+        if entries.len() >= 2 {
+            let total_w: f64 = entries.iter().map(|(_, w)| *w).sum();
+            let denom = if total_w > 1e-9 { total_w } else { entries.len() as f64 };
+            for (e_idx, w) in entries {
+                split_share_map.insert((nid.clone(), *e_idx), *w / denom);
+            }
+        }
+    }
+
+    // 记录由上游产出的节点可用摩尔数 (mmol) 与优先级模式剩余池
     let mut upstream_mmol: BTreeMap<String, f64> = BTreeMap::new();
+    let mut remaining_pool_mmol: BTreeMap<String, f64> = BTreeMap::new();
 
     for e_idx in order {
         let edge = &mut doc.edges[e_idx];
         if edge.reactants.is_empty() {
             continue;
         }
+        let alloc_mode = edge.allocation_mode.as_deref().unwrap_or("split_ratio").to_string();
 
-        // 1. 确定本步限量反应物（优先选由上游承接的反应物，否则选 is_limiting，否则选第 0 个）
-        let lim_idx = edge
-            .reactants
-            .iter()
-            .position(|r| upstream_mmol.contains_key(&r.node_id))
+        // 计算某节点对当前边可用的上游/共享池摩尔数
+        let avail_for_edge = |nid: &str,
+                              up: &BTreeMap<String, f64>,
+                              rem: &BTreeMap<String, f64>|
+         -> Option<f64> {
+            let base = if alloc_mode == "priority_cascade" {
+                rem.get(nid).copied().or_else(|| up.get(nid).copied())
+            } else {
+                up.get(nid).copied()
+            }?;
+            if alloc_mode == "split_ratio" {
+                if let Some(&frac) = split_share_map.get(&(nid.to_string(), e_idx)) {
+                    return Some((base * frac).max(0.0));
+                }
+            }
+            Some(base.max(0.0))
+        };
+
+        // 1. 汇聚型多步 DAG：在所有上游反应物中取 (avail_mmol / coeff) 最小者作为真实限量试剂
+        let mut lim_idx: Option<usize> = None;
+        let mut best_extent = f64::INFINITY;
+        for (idx, r) in edge.reactants.iter().enumerate() {
+            if let Some(avail) = avail_for_edge(&r.node_id, &upstream_mmol, &remaining_pool_mmol) {
+                let ext = avail / r.coeff.max(1e-6);
+                if ext < best_extent {
+                    best_extent = ext;
+                    lim_idx = Some(idx);
+                }
+            }
+        }
+        let lim_idx = lim_idx
             .or_else(|| edge.reactants.iter().position(|r| r.is_limiting))
             .unwrap_or(0);
 
@@ -172,34 +238,77 @@ pub fn recompute_stoich_dag(doc: &mut CanvasDocument) {
         let lim_mw = *mw_map.get(&lim_node_id).unwrap_or(&100.0);
         let lim_coeff = edge.reactants[lim_idx].coeff.max(1e-6);
 
-        let lim_mmol = if let Some(&inherited) = upstream_mmol.get(&lim_node_id) {
+        let lim_mmol = if let Some(inherited) =
+            avail_for_edge(&lim_node_id, &upstream_mmol, &remaining_pool_mmol)
+        {
             edge.reactants[lim_idx].moles_mmol = round4(inherited);
             edge.reactants[lim_idx].mass_g = Some(round4((inherited / 1000.0) * lim_mw));
             inherited
-        } else if let Some(mass_g) = edge.reactants[lim_idx].mass_g {
-            let mmol = (mass_g / lim_mw) * 1000.0;
-            edge.reactants[lim_idx].moles_mmol = round4(mmol);
-            mmol
         } else {
-            let mmol = edge.reactants[lim_idx].moles_mmol.max(1.0);
-            edge.reactants[lim_idx].moles_mmol = round4(mmol);
-            edge.reactants[lim_idx].mass_g = Some(round4((mmol / 1000.0) * lim_mw));
-            mmol
+            let raw_mmol = if let Some(mass_g) = edge.reactants[lim_idx].mass_g {
+                (mass_g / lim_mw) * 1000.0
+            } else {
+                edge.reactants[lim_idx].moles_mmol.max(1.0)
+            };
+            // 若该起始限量底物同时参与多条 split_ratio 出边，按分流权重切分可用物料池（防止重复消费）
+            let eff_mmol = if alloc_mode == "split_ratio" {
+                if let Some(&frac) = split_share_map.get(&(lim_node_id.clone(), e_idx)) {
+                    raw_mmol * frac
+                } else {
+                    raw_mmol
+                }
+            } else if alloc_mode == "priority_cascade" {
+                *remaining_pool_mmol.entry(lim_node_id.clone()).or_insert(raw_mmol)
+            } else {
+                raw_mmol
+            };
+            edge.reactants[lim_idx].moles_mmol = round4(eff_mmol);
+            edge.reactants[lim_idx].mass_g = Some(round4((eff_mmol / 1000.0) * lim_mw));
+            eff_mmol
         };
 
         let reaction_extent_mmol = lim_mmol / lim_coeff;
 
-        // 2. 按当量更新同一步的其余协同试剂/反应物
+        // 2. 更新同一步的其余协同试剂/反应物：严禁默认 equiv=1.0 覆盖配平后的化学计量比 coeff/lim_coeff
         for (idx, r) in edge.reactants.iter_mut().enumerate() {
             if idx == lim_idx {
                 r.equiv = 1.0;
                 continue;
             }
             let mw = *mw_map.get(&r.node_id).unwrap_or(&100.0);
-            let eq = r.equiv.max(0.01);
+            if let Some(u_mmol) = avail_for_edge(&r.node_id, &upstream_mmol, &remaining_pool_mmol) {
+                r.moles_mmol = round4(u_mmol);
+                r.mass_g = Some(round4((u_mmol / 1000.0) * mw));
+                r.equiv = if lim_mmol > 1e-9 {
+                    round4(u_mmol / lim_mmol)
+                } else {
+                    1.0
+                };
+                continue;
+            }
+            let stoich_ratio = r.coeff.max(1e-6) / lim_coeff;
+            let is_default_unit_equiv = (r.equiv - 1.0).abs() < 1e-6 && (stoich_ratio - 1.0).abs() > 1e-6;
+            let eq = if !(r.equiv.is_finite() && r.equiv > 0.0) || is_default_unit_equiv {
+                r.equiv = round4(stoich_ratio);
+                stoich_ratio
+            } else {
+                r.equiv.max(0.001)
+            };
             let mmol = lim_mmol * eq;
             r.moles_mmol = round4(mmol);
             r.mass_g = Some(round4((mmol / 1000.0) * mw));
+        }
+
+        if alloc_mode == "priority_cascade" {
+            for r in &edge.reactants {
+                let consumed = reaction_extent_mmol * r.coeff.max(1e-6);
+                let cur = remaining_pool_mmol
+                    .get(&r.node_id)
+                    .copied()
+                    .or_else(|| upstream_mmol.get(&r.node_id).copied())
+                    .unwrap_or(r.moles_mmol);
+                remaining_pool_mmol.insert(r.node_id.clone(), (cur - consumed).max(0.0));
+            }
         }
 
         // 3. 按单步收率级联更新本步全部产物，并注入 upstream_mmol 供下一步承接
@@ -209,7 +318,7 @@ pub fn recompute_stoich_dag(doc: &mut CanvasDocument) {
             let prod_mmol = reaction_extent_mmol * p.coeff.max(1e-6) * yield_factor;
             p.moles_mmol = round4(prod_mmol);
             p.mass_g = Some(round4((prod_mmol / 1000.0) * mw));
-            upstream_mmol.insert(p.node_id.clone(), prod_mmol);
+            *upstream_mmol.entry(p.node_id.clone()).or_insert(0.0) += prod_mmol;
         }
     }
 }
@@ -293,6 +402,8 @@ mod tests {
                     mechanism_atlas_id: None,
                     step_label: None,
                     stoich_dirty: None,
+                    allocation_mode: None,
+                    branch_share: None,
                 },
                 ReactionEdge {
                     id: "e2".into(),
@@ -319,6 +430,8 @@ mod tests {
                     mechanism_atlas_id: None,
                     step_label: None,
                     stoich_dirty: None,
+                    allocation_mode: None,
+                    branch_share: None,
                 },
                 ReactionEdge {
                     id: "e3".into(),
@@ -345,6 +458,8 @@ mod tests {
                     mechanism_atlas_id: None,
                     step_label: None,
                     stoich_dirty: None,
+                    allocation_mode: None,
+                    branch_share: None,
                 },
             ],
         };
@@ -358,5 +473,57 @@ mod tests {
         recompute_stoich_dag(&mut doc);
         let updated_mmol = doc.edges[2].products[0].moles_mmol;
         assert!((updated_mmol - 72.0).abs() < 0.3, "got {updated_mmol}");
+    }
+
+    #[test]
+    fn test_b3_coeff_and_compound_split_conservation() {
+        let mut doc = CanvasDocument {
+            id: "b3-split".into(),
+            title: "B3 + Split".into(),
+            nodes: vec![
+                make_node("a", 1),
+                make_node("b", 2),
+                make_node("p1", 3),
+                make_node("p2", 4),
+            ],
+            edges: vec![
+                ReactionEdge {
+                    id: "e1".into(),
+                    reactants: vec![
+                        StoichEntry { node_id: "a".into(), coeff: 1.0, equiv: 1.0, mass_g: None, moles_mmol: 10.0, is_limiting: true },
+                        StoichEntry { node_id: "b".into(), coeff: 3.0, equiv: 1.0, mass_g: None, moles_mmol: 0.0, is_limiting: false },
+                    ],
+                    products: vec![StoichEntry { node_id: "p1".into(), coeff: 1.0, equiv: 1.0, mass_g: None, moles_mmol: 0.0, is_limiting: false }],
+                    yield_percent: 100.0,
+                    reagents_text: "branch1".into(),
+                    mechanism_arrows: vec![],
+                    arrow_kind: None,
+                    mechanism_atlas_id: None,
+                    step_label: None,
+                    stoich_dirty: None,
+                    allocation_mode: Some("split_ratio".into()),
+                    branch_share: Some(0.7),
+                },
+                ReactionEdge {
+                    id: "e2".into(),
+                    reactants: vec![StoichEntry { node_id: "a".into(), coeff: 1.0, equiv: 1.0, mass_g: None, moles_mmol: 10.0, is_limiting: true }],
+                    products: vec![StoichEntry { node_id: "p2".into(), coeff: 1.0, equiv: 1.0, mass_g: None, moles_mmol: 0.0, is_limiting: false }],
+                    yield_percent: 100.0,
+                    reagents_text: "branch2".into(),
+                    mechanism_arrows: vec![],
+                    arrow_kind: None,
+                    mechanism_atlas_id: None,
+                    step_label: None,
+                    stoich_dirty: None,
+                    allocation_mode: Some("split_ratio".into()),
+                    branch_share: Some(0.3),
+                },
+            ],
+        };
+        recompute_stoich_dag(&mut doc);
+        assert!((doc.edges[0].products[0].moles_mmol - 7.0).abs() < 1e-3);
+        assert!((doc.edges[1].products[0].moles_mmol - 3.0).abs() < 1e-3);
+        assert!((doc.edges[0].reactants[1].equiv - 3.0).abs() < 1e-3);
+        assert!((doc.edges[0].reactants[1].moles_mmol - 21.0).abs() < 1e-3);
     }
 }
