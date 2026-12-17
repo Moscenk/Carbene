@@ -37,7 +37,13 @@ import {
   stripFormulaSuffixFromTitle,
 } from '../kernel/physicalStateEngine';
 import { generateSystematicNameOffline } from '../kernel/iupacEngine';
-import type { SandboxSolvent } from '../kernel/universalReactionSandbox';
+import {
+  SANDBOX_PRESSURE_ATM_MAX,
+  SANDBOX_PRESSURE_ATM_MIN,
+  SANDBOX_TEMP_K_MAX,
+  SANDBOX_TEMP_K_MIN,
+  type SandboxSolvent,
+} from '../kernel/universalReactionSandbox';
 import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
 import { matchVisualMechanismForEdge } from '../kernel/mechanismVisualAtlas';
 import {
@@ -195,7 +201,7 @@ export const InfiniteCanvas: React.FC = () => {
           : unit === 'MPa'
             ? v / 0.101325
             : v;
-    return Math.round(Math.max(1e-4, Math.min(1e4, rawAtm)) * 10000) / 10000;
+    return Math.round(Math.max(SANDBOX_PRESSURE_ATM_MIN, Math.min(SANDBOX_PRESSURE_ATM_MAX, rawAtm)) * 10000) / 10000;
   };
   const formatPressureDisplay = (atm: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): string => {
     const val = pressureAtmToUnitValue(atm, unit);
@@ -225,7 +231,7 @@ export const InfiniteCanvas: React.FC = () => {
   };
   const unitValueToTempK = (v: number, unit: 'K' | 'C' | 'F'): number => {
     const rawK = unit === 'C' ? v + 273.15 : unit === 'F' ? ((v - 32) * 5) / 9 + 273.15 : v;
-    return Math.round(Math.max(0, Math.min(9999, rawK)) * 100) / 100;
+    return Math.round(Math.max(SANDBOX_TEMP_K_MIN, Math.min(SANDBOX_TEMP_K_MAX, rawK)) * 100) / 100;
   };
   const formatTempDisplay = (k: number, unit: 'K' | 'C' | 'F'): string => {
     const val = tempKToUnitValue(k, unit);

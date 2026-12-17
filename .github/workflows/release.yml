@@ -202,7 +202,8 @@ jobs:
           # 0. 下载微软官方 ONNX Runtime Windows x64 动态库（Rust 原生 ReactionT5v2 推理运行时，彻底零 Python）
           $ortZip = "$env:RUNNER_TEMP\onnxruntime-win-x64-1.32.0.zip"
           $ortStage = "$env:RUNNER_TEMP\ort-stage"
-          curl.exe -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip" -o $ortZip
+          curl.exe -fsSL --retry 5 --retry-delay 10 --retry-all-errors "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip" -o $ortZip
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download onnxruntime archive (exit $LASTEXITCODE)" }
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $ortStage
           Expand-Archive -LiteralPath $ortZip -DestinationPath $ortStage -Force
           $ortDlls = Get-ChildItem -Path $ortStage -Recurse -Filter "onnxruntime*.dll"
@@ -245,7 +246,8 @@ jobs:
 
           # 3a. 下载并解压 GFN2-xTB v6.8.0
           $xtbZip = "$env:RUNNER_TEMP\xtb-6.8.0.zip"
-          curl.exe -fsSL "https://github.com/grimme-lab/xtb/releases/download/v6.8.0/xtb-6.8.0-windows-x86_64-openblas.zip" -o $xtbZip
+          curl.exe -fsSL --retry 5 --retry-delay 10 --retry-all-errors "https://github.com/grimme-lab/xtb/releases/download/v6.8.0/xtb-6.8.0-windows-x86_64-openblas.zip" -o $xtbZip
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download xtb 6.8.0 archive (exit $LASTEXITCODE)" }
           $xtbStage = "$env:RUNNER_TEMP\xtb-stage"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $xtbStage
           Expand-Archive -LiteralPath $xtbZip -DestinationPath $xtbStage -Force
@@ -256,7 +258,8 @@ jobs:
           # 3b. 下载并 SHA-256 校验 ReactionT5v2 INT8 ONNX 模型（纯 Rust 原生 ONNX 推理，无需 Python）
           $t5Zip = "$env:RUNNER_TEMP\t5-int8.zip"
           $t5ExpectedSha = "2c18e2909a917eda8b7eb18f3bc3a855d8fcd016ee5c49a4427cb5c39463a4de"
-          curl.exe -fsSL "https://github.com/${{ github.repository }}/releases/download/model-t5-int8-v1/ReactionT5v2-Optimized-INT8.zip" -o $t5Zip
+          curl.exe -fsSL --retry 5 --retry-delay 10 --retry-all-errors "https://github.com/${{ github.repository }}/releases/download/model-t5-int8-v1/ReactionT5v2-Optimized-INT8.zip" -o $t5Zip
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download ReactionT5v2 INT8 archive (exit $LASTEXITCODE)" }
           $t5ActualSha = (Get-FileHash -Path $t5Zip -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($t5ActualSha -ne $t5ExpectedSha) {
             throw "ReactionT5v2 INT8 SHA-256 mismatch: expected $t5ExpectedSha, got $t5ActualSha"

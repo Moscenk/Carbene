@@ -33,13 +33,16 @@ import {
   type TrackCandidateInput,
 } from './reactionConsensus';
 import type { CanvasNode, ChemGraph } from './types';
-import type {
-  SandboxNodeBlueprint,
-  SandboxReactionConditions,
-  Stage2ByproductAudit,
-  Stage2ByproductItem,
-  Stage2CandidateEval,
-  Stage2VerificationReport,
+import {
+  normalizeSandboxConditions,
+  SANDBOX_PRESSURE_ATM_MAX,
+  SANDBOX_PRESSURE_ATM_MIN,
+  type SandboxNodeBlueprint,
+  type SandboxReactionConditions,
+  type Stage2ByproductAudit,
+  type Stage2ByproductItem,
+  type Stage2CandidateEval,
+  type Stage2VerificationReport,
 } from './universalReactionSandbox';
 import { graphToSmilesWorker, smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 
@@ -219,7 +222,10 @@ export function estimateReactionDeltaGLocal(
   const deltaSKjPerK = gasEvolvedMoles * 0.1307;
   const minusTDeltaSKjMol = Math.round(-tempK * deltaSKjPerK * 10) / 10;
   // 气相压力修正 ΔG(P) = ΔG° + RT·Δν_g·ln(P / 1 atm)
-  const pSafe = Math.max(1e-4, Number.isFinite(pressureAtm) ? pressureAtm : 1.0);
+  const pSafe = Math.max(
+    SANDBOX_PRESSURE_ATM_MIN,
+    Math.min(SANDBOX_PRESSURE_ATM_MAX, Number.isFinite(pressureAtm) ? pressureAtm : 1.0)
+  );
   const pressureCorrKj =
     gasDeltaMoles !== 0 && Math.abs(pSafe - 1.0) > 1e-6
       ? 0.0083144626 * tempK * gasDeltaMoles * Math.log(pSafe)
@@ -803,9 +809,10 @@ export function buildCanonicalMultisetKey(
 export async function runStage2ReactionVerification(
   reactantNodes: CanvasNode[],
   productBlueprints: SandboxNodeBlueprint[],
-  conditions: SandboxReactionConditions,
+  rawConditions: SandboxReactionConditions,
   opts: Stage2VerifyOptions
 ): Promise<Stage2VerificationReport> {
+  const conditions = normalizeSandboxConditions(rawConditions);
   const details: string[] = [];
   const tauri = isTauriRuntime();
   const mode = opts.mode ?? 'verify';

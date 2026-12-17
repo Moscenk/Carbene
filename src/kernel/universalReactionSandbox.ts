@@ -569,6 +569,11 @@ export interface SandboxReactionConditions {
   lightMode?: 'dark' | 'uv';
 }
 
+export const SANDBOX_TEMP_K_MIN = 0;
+export const SANDBOX_TEMP_K_MAX = 9999;
+export const SANDBOX_PRESSURE_ATM_MIN = 1e-4;
+export const SANDBOX_PRESSURE_ATM_MAX = 1e4;
+
 export const DEFAULT_SANDBOX_CONDITIONS: SandboxReactionConditions = {
   equiv: 1.0,
   solvent: 'neat',
@@ -577,6 +582,27 @@ export const DEFAULT_SANDBOX_CONDITIONS: SandboxReactionConditions = {
   lightMode: 'dark',
   enableStage2Verify: true,
 };
+
+/** Stage 1 与 Stage 2 强制共用的唯一条件归一化入口（温度 0–9999 K，压力 1e-4–1e4 atm） */
+export function normalizeSandboxConditions(
+  raw?: Partial<SandboxReactionConditions>
+): SandboxReactionConditions {
+  const rawTemp = Number(raw?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK);
+  const rawP = Number(raw?.pressureAtm ?? DEFAULT_SANDBOX_CONDITIONS.pressureAtm ?? 1.0);
+  return {
+    equiv: Math.max(0.1, Number(raw?.equiv ?? DEFAULT_SANDBOX_CONDITIONS.equiv) || 1.0),
+    solvent: raw?.solvent ?? DEFAULT_SANDBOX_CONDITIONS.solvent,
+    tempK: Number.isFinite(rawTemp)
+      ? Math.round(Math.max(SANDBOX_TEMP_K_MIN, Math.min(SANDBOX_TEMP_K_MAX, rawTemp)) * 100) / 100
+      : DEFAULT_SANDBOX_CONDITIONS.tempK,
+    pressureAtm: Number.isFinite(rawP)
+      ? Math.round(Math.max(SANDBOX_PRESSURE_ATM_MIN, Math.min(SANDBOX_PRESSURE_ATM_MAX, rawP)) * 10000) / 10000
+      : 1.0,
+    catalyst: raw?.catalyst ?? DEFAULT_SANDBOX_CONDITIONS.catalyst,
+    lightMode: raw?.lightMode ?? DEFAULT_SANDBOX_CONDITIONS.lightMode ?? 'dark',
+    enableStage2Verify: raw?.enableStage2Verify ?? DEFAULT_SANDBOX_CONDITIONS.enableStage2Verify,
+  };
+}
 
 export interface CompetingPathwayNote {
   label: string;
@@ -1264,6 +1290,22 @@ export function deduceUniverseSandboxReaction(
         : joined;
     }
   }
+  // 若一阶段给出了定量 ΔG 且压力偏离 1 atm，按理想气体化学势修正 ΔG(P) = ΔG° + RT·Δν_g·ln(P / 1 atm)
+  const pUsed = gated.conditionsUsed?.pressureAtm ?? rawConditions?.pressureAtm ?? 1.0;
+  const tUsed = gated.conditionsUsed?.tempK ?? rawConditions?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK;
+  if (typeof gated.deltaGKjMol === 'number' && Math.abs(pUsed - 1.0) > 1e-6 && gated.newNodes.length > 0) {
+    const GAS_FORMULAS = new Set([
+      'H2', 'N2', 'O2', 'F2', 'Cl2', 'CO', 'CO2', 'CH4', 'NH3', 'HCl', 'ClH',
+      'HBr', 'BrH', 'H2S', 'O2S', 'SO2', 'NO', 'NO2', 'HN3', 'N3H', 'C2H2', 'C2H4',
+    ]);
+    const gasIn = selectedNodes.filter((n) => GAS_FORMULAS.has(computeSummary(n.graph).formula)).length;
+    const gasOut = gated.newNodes.filter((n) => GAS_FORMULAS.has(computeSummary(n.graph).formula)).length;
+    const deltaNuG = gasOut - gasIn;
+    if (deltaNuG !== 0) {
+      const pCorr = 0.0083144626 * Math.max(0, tUsed) * deltaNuG * Math.log(Math.max(SANDBOX_PRESSURE_ATM_MIN, pUsed));
+      gated.deltaGKjMol = Math.round((gated.deltaGKjMol + pCorr) * 10) / 10;
+    }
+  }
   return gated;
 }
 
@@ -1271,14 +1313,7 @@ function deduceUniverseSandboxReactionInner(
   selectedNodes: CanvasNode[],
   rawConditions?: Partial<SandboxReactionConditions>
 ): SandboxDeductionResult {
-  const cond: SandboxReactionConditions = {
-    equiv: Math.max(0.1, Number(rawConditions?.equiv ?? DEFAULT_SANDBOX_CONDITIONS.equiv) || 1.0),
-    solvent: rawConditions?.solvent ?? DEFAULT_SANDBOX_CONDITIONS.solvent,
-    tempK: Math.max(77, Math.min(2000, Math.round(rawConditions?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK))),
-    catalyst: rawConditions?.catalyst ?? DEFAULT_SANDBOX_CONDITIONS.catalyst,
-    lightMode: rawConditions?.lightMode ?? DEFAULT_SANDBOX_CONDITIONS.lightMode ?? 'dark',
-    enableStage2Verify: rawConditions?.enableStage2Verify ?? DEFAULT_SANDBOX_CONDITIONS.enableStage2Verify,
-  };
+  const cond: SandboxReactionConditions = normalizeSandboxConditions(rawConditions);
 
   if (selectedNodes.length < 2) {
     return {
