@@ -384,9 +384,26 @@ export function formatDisplayFormula(graphOrFormula: ChemGraph | string): string
   return formatInorganicCountsIupac(counts);
 }
 
-/** 结合 IUPAC/Hill 规范序与 Unicode 下标的最终前端展示分子式 */
+/** 将整数净电荷格式化为 Unicode 上标（如 +1 -> ⁺, -1 -> ⁻, +2 -> ²⁺, -2 -> ²⁻） */
+function formatFormalChargeSuperscript(netCharge: number): string {
+  if (!Number.isFinite(netCharge) || netCharge === 0) return '';
+  const abs = Math.abs(Math.round(netCharge));
+  const sign = netCharge > 0 ? '⁺' : '⁻';
+  if (abs === 1) return sign;
+  const supDigits = String(abs).replace(/[0-9]/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)] ?? d);
+  return `${supDigits}${sign}`;
+}
+
+/** 结合 IUPAC/Hill 规范序、Unicode 下标与离子净电荷上标的最终前端展示分子式 */
 export function formatDisplayFormulaSubscript(graphOrFormula: ChemGraph | string): string {
-  return formatFormulaSubscript(formatDisplayFormula(graphOrFormula));
+  const base = formatFormulaSubscript(formatDisplayFormula(graphOrFormula));
+  if (typeof graphOrFormula !== 'string' && graphOrFormula?.atoms?.length) {
+    const netCharge = graphOrFormula.atoms.reduce((acc, a) => acc + (a.formal_charge || 0), 0);
+    if (netCharge !== 0) {
+      return `${base}${formatFormalChargeSuperscript(netCharge)}`;
+    }
+  }
+  return base;
 }
 
 /**
@@ -697,9 +714,34 @@ export function resolvePhysicalState(
   const hasMetal = graph.atoms.some((a) => METAL_ELEMENTS.has(a.atomic_num));
   const hasAlkali = graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num));
   const hasFormalIon = graph.atoms.some((a) => a.formal_charge !== 0);
+  const netChargeNonZero = summary.net_charge !== 0;
   const isPureIonicOrMetalSalt =
     hasMetal ||
     (hasFormalIon && graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num) || [4, 12, 20, 38, 56].includes(a.atomic_num)));
+
+  if (netChargeNonZero && !isPureIonicOrMetalSalt) {
+    // 任何带净电荷的离子/共轭酸碱对物种（如 [Me2S=OH]+、HSO4-）在常规温压下均以凝聚相离子对/液态盐存在，
+    // 严禁套用中性小分子基团贡献法误判为低温气体 (g)
+    const hasCarbon = graph.atoms.some((a) => a.atomic_num === 6);
+    const mpEst = hasCarbon ? 15 : 80;
+    const bpEst = 360;
+    const st: PhysicalStateCode =
+      solvent === 'water' && tempC >= 0 && tempC < 100
+        ? 'aq'
+        : tempC >= bpEst
+          ? 'g'
+          : hasCarbon && tempC >= mpEst
+            ? 'l'
+            : 's';
+    return buildResult(
+      st,
+      'estimated',
+      mpEst,
+      bpEst,
+      tempC,
+      `离子/离子对物种（净电荷 ${summary.net_charge > 0 ? `+${summary.net_charge}` : summary.net_charge}，凝聚相盐/离子对，常温不气化），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+    );
+  }
 
   if (isPureIonicOrMetalSalt) {
     const mpEst = 320;

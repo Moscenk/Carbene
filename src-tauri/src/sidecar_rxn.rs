@@ -10,6 +10,8 @@ use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tokenizers::Tokenizer;
+#[cfg(not(target_os = "windows"))]
+use tokio::process::Command;
 
 use crate::storage::resolve_data_root;
 

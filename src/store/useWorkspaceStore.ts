@@ -37,6 +37,7 @@ import { detectL0CascadeDecomposition, lcm } from '../kernel/cascadeDecompositio
 import { splitMultiComponentSmilesIntoSpecies } from '../kernel/reactionConsensus';
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
 import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
+import type { HydrogenDisplayMode } from '../editor2d/geometry';
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
 export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 import { create } from 'zustand';
@@ -852,6 +853,7 @@ export interface WorkspaceState {
 
   // 视觉叠层与可折叠抽屉（统一工作区，永不锁死功能）
   showLonePairs: boolean;
+  hydrogenDisplayMode: HydrogenDisplayMode;
   heatmapMode: HeatmapMode;
   showHbdHbaBadges: boolean;
   showAtomIds: boolean;
@@ -1073,6 +1075,7 @@ export interface WorkspaceState {
 
   // 叠层、3D 与抽屉开关
   toggleLonePairs: () => void;
+  setHydrogenDisplayMode: (mode: HydrogenDisplayMode) => void;
   setHeatmapMode: (mode: HeatmapMode) => void;
   toggleHbdHbaBadges: () => void;
   toggleAtomIds: () => void;
@@ -1298,6 +1301,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   mechanismError: null,
 
   showLonePairs: true,
+  hydrogenDisplayMode: (() => {
+    try {
+      const saved = localStorage.getItem('carbene.hDisplayMode.v1');
+      if (saved === 'smart' || saved === 'all' || saved === 'hetero' || saved === 'none') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'smart';
+  })(),
   heatmapMode: 'none',
   showHbdHbaBadges: true,
   showAtomIds: false,
@@ -3975,6 +3989,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   toggleLonePairs: () => set((s) => ({ showLonePairs: !s.showLonePairs })),
+  setHydrogenDisplayMode: (mode) => {
+    try {
+      localStorage.setItem('carbene.hDisplayMode.v1', mode);
+    } catch {
+      // ignore
+    }
+    set({ hydrogenDisplayMode: mode });
+  },
   setHeatmapMode: (mode) => set({ heatmapMode: mode }),
   toggleHbdHbaBadges: () => set((s) => ({ showHbdHbaBadges: !s.showHbdHbaBadges })),
   toggleAtomIds: () => set((s) => ({ showAtomIds: !s.showAtomIds })),

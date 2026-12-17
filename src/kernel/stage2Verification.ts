@@ -2274,11 +2274,30 @@ export async function runStage2ReactionVerification(
           const perHeavyAtomAnomaly =
             !Number.isFinite(xtbCandidateDg) ||
             Math.abs(xtbCandidateDg) / Math.max(1, totalHeavyAtoms) > 2500;
+          // 物理熔断：真空（无 ALPB 溶剂化）下中性反应物 → 正负孤立离子分离会产生 ~+450 kJ/mol 气相库仑静电假象，
+          // 绝不可覆盖真实凝聚相离子对/ΔpKa 放热基准
+          const reactantsAllNeutral = reactantNodes.every(
+            (rn) => computeSummary(rn.graph).net_charge === 0
+          );
+          const productsHaveSeparatedIons = productBlueprints.some(
+            (bp) => computeSummary(bp.graph).net_charge !== 0
+          );
+          const isVacuumChargeSeparationArtifact =
+            !alpbSolvent &&
+            reactantsAllNeutral &&
+            productsHaveSeparatedIons &&
+            xtbCandidateDg > 150;
           if (perHeavyAtomAnomaly) {
             usedXtb = false;
             deltaGKjMol = null;
             details.push(
               `GFN2-xTB 单重原子能量异常（ΔG = ${xtbCandidateDg} kJ/mol，重原子数 ${totalHeavyAtoms}，疑似 3D 构象原子重叠崩溃），已熔断丢弃并回退至 L1 估算`
+            );
+          } else if (isVacuumChargeSeparationArtifact) {
+            usedXtb = false;
+            deltaGKjMol = null;
+            details.push(
+              `GFN2-xTB 气相孤立离子分离能量（原始 ΔE = +${deltaEKj.toFixed(1)} kJ/mol）反映真空库仑电荷分离代价，未计入凝聚相氢键离子对与极性介质溶剂化稳定化，已自动熔断并改用凝聚相 ΔpKa/热力学基准`
             );
           } else {
             deltaGKjMol = xtbCandidateDg;

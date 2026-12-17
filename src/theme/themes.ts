@@ -27,17 +27,34 @@ export interface CustomThemeColors {
 
 export const THEME_PRESETS: ThemePalette[] = [
   {
+    id: 'bauhaus-studio',
+    name: '包豪斯纯白',
+    description: '默认 · 纯白基底与构成主义硬朗墨线、三原色几何色块，极简高反差',
+    isDark: false,
+    canvasBg: '#FFFFFF',
+    surface: '#FFFFFF',
+    surfaceAlt: '#F4F4F1',
+    border: '#1A1A1A',
+    ink: '#111111',
+    inkMuted: '#525252',
+    accent: '#1446A0',
+    accentFg: '#FFFFFF',
+    bondStroke: '#111111',
+    dotColor: '#C8C8C4',
+    viewer3dBg: '#F8F8F6',
+  },
+  {
     id: 'epaper-warm',
     name: '电纸书暖纸',
-    description: '默认 · 温润暖米白纸底与浓墨线条，类出版期刊久看不累',
+    description: '候选 · 温润暖米白纸底与浓墨线条，融合构成派几何框架',
     isDark: false,
     canvasBg: '#EDEAE1',
     surface: '#FAF8F3',
     surfaceAlt: '#F3EFE6',
-    border: '#D6D1C4',
+    border: '#B8B1A1',
     ink: '#1C1B18',
-    inkMuted: '#686357',
-    accent: '#3B6691',
+    inkMuted: '#635E52',
+    accent: '#275680',
     accentFg: '#FAF8F3',
     bondStroke: '#1C1B18',
     dotColor: '#BFB9AA',
@@ -113,7 +130,7 @@ export const THEME_PRESETS: ThemePalette[] = [
   },
 ];
 
-export const DEFAULT_THEME_ID = 'epaper-warm';
+export const DEFAULT_THEME_ID = 'bauhaus-studio';
 const STORAGE_KEY = 'carbene_theme_v1';
 
 function hexToRgb(hex: string): [number, number, number] {

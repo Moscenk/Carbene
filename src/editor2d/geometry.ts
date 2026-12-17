@@ -186,6 +186,158 @@ export function computeAtomLabelLayout(
   };
 }
 
+export type HydrogenDisplayMode = 'smart' | 'all' | 'hetero' | 'none';
+
+/**
+ * 2D 氢原子四档显示模式非破坏性展开（仅用于前端 SVG 渲染与 viewBox 计算，不修改底层 ChemGraph）：
+ * - 'smart'（智能，默认）：孤立无机小分子/氢化物（如 H₂O、OH⁻、H₃O⁺、NH₃、NH₄⁺、AlH₄⁻、BH₄⁻、H₂S、HCl）
+ *   及不含碳的小无机酸/分子（如 H₂SO₄、HSO₄⁻、HNO₃、H₃PO₄、H₂O₂）自动展开为显式 X—H 键；
+ *   有机分子保持 IUPAC/ACS 骨骼式（OH/NH₂/CH₃ 合并）。
+ * - 'all'（全展开）：展开全部碳氢键与杂原子氢键。
+ * - 'hetero'（杂原子展开）：仅展开非碳原子上的氢（O—H / N—H / S—H / P—H / Al—H 等）。
+ * - 'none'（全合并）：保持紧凑骨骼式，不额外展开隐式氢。
+ */
+export function expandGraphHydrogensForDisplay(
+  graph: ChemGraph,
+  mode: HydrogenDisplayMode = 'smart'
+): ChemGraph {
+  if (mode === 'none' || !graph || graph.atoms.length === 0) return graph;
+
+  const heavyAtoms = graph.atoms.filter((a) => a.atomic_num !== 1);
+  const heavyCount = heavyAtoms.length;
+  const hasCarbon = heavyAtoms.some((a) => a.atomic_num === 6);
+  const isSmallInorganic = heavyCount === 1 || (!hasCarbon && heavyCount <= 6);
+
+  const shouldExpandAtom = (atom: AtomNode): boolean => {
+    if (atom.atomic_num === 1 || (atom.implicit_h ?? 0) <= 0) return false;
+    if (mode === 'all') return true;
+    if (mode === 'hetero') return atom.atomic_num !== 6;
+    // smart 模式
+    if (heavyCount === 1) return true;
+    if (isSmallInorganic) return atom.atomic_num !== 6;
+    return false;
+  };
+
+  let anyExpanded = false;
+  for (const a of graph.atoms) {
+    if (shouldExpandAtom(a)) {
+      anyExpanded = true;
+      break;
+    }
+  }
+  if (!anyExpanded) return graph;
+
+  const atomById = new Map<number, AtomNode>();
+  for (const a of graph.atoms) atomById.set(a.id, a);
+
+  const neighborAnglesByAtom = new Map<number, number[]>();
+  for (const a of graph.atoms) neighborAnglesByAtom.set(a.id, []);
+  for (const b of graph.bonds) {
+    const u = atomById.get(b.from);
+    const v = atomById.get(b.to);
+    if (!u || !v) continue;
+    neighborAnglesByAtom
+      .get(u.id)!
+      .push(Math.atan2(v.pos_2d[1] - u.pos_2d[1], v.pos_2d[0] - u.pos_2d[0]));
+    neighborAnglesByAtom
+      .get(v.id)!
+      .push(Math.atan2(u.pos_2d[1] - v.pos_2d[1], u.pos_2d[0] - v.pos_2d[0]));
+  }
+
+  const pickHydrogenAngles = (atom: AtomNode, count: number, nbAngles: number[]): number[] => {
+    if (nbAngles.length === 0) {
+      if (count === 1) {
+        return [LEFT_HYDRIDE_ELEMENTS.has(atom.atomic_num) ? Math.PI : 0];
+      }
+      if (count === 2) {
+        // Be/Mg 线型 180°，O/S 等 V 形 ~108°
+        if (atom.atomic_num === 4 || atom.atomic_num === 12) return [Math.PI, 0];
+        return [Math.PI * 0.2, Math.PI * 0.8];
+      }
+      if (count === 3) {
+        return [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6];
+      }
+      if (count === 4) {
+        return [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+      }
+      return Array.from({ length: count }, (_, i) => -Math.PI / 2 + (i * 2 * Math.PI) / count);
+    }
+
+    const sorted = [...nbAngles].sort((a, b) => a - b);
+    let bestStart = sorted[0];
+    let bestGap = -1;
+    for (let i = 0; i < sorted.length; i++) {
+      const a1 = sorted[i];
+      const a2 = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + Math.PI * 2;
+      const gap = a2 - a1;
+      if (gap > bestGap) {
+        bestGap = gap;
+        bestStart = a1;
+      }
+    }
+
+    // 在最大空角扇区内均匀排布 count 个 X—H 键
+    const margin = Math.min(bestGap * 0.18, Math.PI / 6);
+    const usable = Math.max(0.25, bestGap - margin * 2);
+    if (count === 1) {
+      return [bestStart + bestGap / 2];
+    }
+    return Array.from(
+      { length: count },
+      (_, i) => bestStart + margin + (usable * i) / Math.max(1, count - 1)
+    );
+  };
+
+  const H_BOND_LEN = 32;
+  const nextAtoms: AtomNode[] = [];
+  const addedAtoms: AtomNode[] = [];
+  const addedBonds: BondEdge[] = [];
+  let syntheticAtomId = -10000;
+  let syntheticBondId = -10000;
+
+  for (const a of graph.atoms) {
+    if (!shouldExpandAtom(a)) {
+      nextAtoms.push(a);
+      continue;
+    }
+    const hCount = Math.max(0, Math.round(a.implicit_h));
+    nextAtoms.push({ ...a, implicit_h: 0 });
+    const nbAngles = neighborAnglesByAtom.get(a.id) ?? [];
+    const hAngles = pickHydrogenAngles(a, hCount, nbAngles);
+    for (const ang of hAngles) {
+      const hid = syntheticAtomId--;
+      const bid = syntheticBondId--;
+      addedAtoms.push({
+        id: hid,
+        atomic_num: 1,
+        element: 'H',
+        pos_2d: [
+          Math.round((a.pos_2d[0] + Math.cos(ang) * H_BOND_LEN) * 10) / 10,
+          Math.round((a.pos_2d[1] + Math.sin(ang) * H_BOND_LEN) * 10) / 10,
+        ],
+        pos_3d: [0, 0, 0],
+        formal_charge: 0,
+        radical_electrons: 0,
+        implicit_h: 0,
+        lone_pairs: 0,
+      });
+      addedBonds.push({
+        id: bid,
+        from: a.id,
+        to: hid,
+        order: 1,
+        stereo: 'None',
+      });
+    }
+  }
+
+  return {
+    ...graph,
+    atoms: [...nextAtoms, ...addedAtoms],
+    bonds: [...graph.bonds, ...addedBonds],
+  };
+}
+
 export function formatAtomLabel(
   atom: AtomNode,
   neighborCoords: Array<[number, number]>

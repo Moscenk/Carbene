@@ -312,6 +312,9 @@ export function partitionCatalystsContextual(
   const hasStrongAcid = formulas.some((f) =>
     ['H2SO4', 'H2O4S', 'HCl', 'ClH', 'HBr', 'BrH', 'HNO3', 'H3PO4', 'H3O4P', 'C2HF3O2'].includes(f)
   );
+  const hasWaterOrProticAcid =
+    hasStrongAcid || formulas.some((f) => f === 'H2O' || f === 'OH2');
+  const hasStrongOxygenDonor = formulas.some((f) => f === 'C2H6OS' || f === 'C3H7NO');
   const hasActiveMetal = formulas.some((f) => ['Na', 'K', 'Li', 'Mg', 'Zn', 'Fe', 'Al', 'Ca'].includes(f));
 
   return items.map((it, idx) => {
@@ -319,6 +322,19 @@ export function partitionCatalystsContextual(
     const hit = identifyCatalyst({ graph: it.graph, formula: f, title: it.title });
     if (!hit) {
       return { index: idx, role: 'substrate', entryId: null, reason: '常规底物/试剂' };
+    }
+
+    if (
+      ['alcl3', 'ticl4', 'sncl4', 'bf3'].includes(hit.entryId) &&
+      (hasWaterOrProticAcid || hasStrongOxygenDonor)
+    ) {
+      return {
+        index: idx,
+        role: 'stoichiometric_reactant',
+        entryId: hit.entryId,
+        reason:
+          '可水解/强亲氧路易斯酸遇强质子酸或水会化学计量酸解放出 HCl↑，遇 DMSO/DMF 会剧烈放热络合失活，不可视为反应前后不消耗的催化剂',
+      };
     }
 
     if (hit.entryId === 'mno2') {

@@ -12,9 +12,11 @@ import {
   computeCurvedArrowPath,
   computeDoubleBondLayout,
   computeLonePairDots,
+  expandGraphHydrogensForDisplay,
   fukuiToHeatmapColor,
   getAtomPos,
   type AtomLabelLayout,
+  type HydrogenDisplayMode,
 } from './geometry';
 import {
   resolveMoleculeBadgePlacements,
@@ -23,6 +25,7 @@ import {
 
 interface MoleculeSvgProps {
   graph: ChemGraph;
+  hydrogenDisplayMode?: HydrogenDisplayMode;
   draftArrows?: CurvedArrowOp[];
   showLonePairs?: boolean;
   showGasteigerHeatmap?: boolean;
@@ -52,7 +55,8 @@ function renderChargeBadge(fc: number): string {
 }
 
 export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
-  graph,
+  graph: rawGraph,
+  hydrogenDisplayMode: hydrogenDisplayModeProp,
   draftArrows = [],
   showLonePairs = true,
   showGasteigerHeatmap = false,
@@ -75,6 +79,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 }) => {
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
+  const storeHydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
+  const effectiveHMode = hydrogenDisplayModeProp ?? storeHydrogenDisplayMode;
+  const graph = React.useMemo(
+    () => expandGraphHydrogensForDisplay(rawGraph, effectiveHMode),
+    [rawGraph, effectiveHMode]
+  );
   const isDark = resolveTheme(themeId, customColors).isDark;
   const atomMap = new Map<number, AtomNode>();
   graph.atoms.forEach((a) => atomMap.set(a.id, a));
@@ -460,10 +470,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         return (
           <g
             key={`bond-${bond.id}`}
-            className={interactive ? 'cursor-pointer' : undefined}
-            onPointerDown={interactive ? (e) => onBondPointerDown?.(bond, e) : undefined}
-            onPointerEnter={interactive ? () => onBondPointerEnter?.(bond) : undefined}
-            onPointerLeave={interactive ? () => onBondPointerLeave?.() : undefined}
+            className={interactive && bond.id >= 0 ? 'cursor-pointer' : undefined}
+            onPointerDown={interactive && bond.id >= 0 ? (e) => onBondPointerDown?.(bond, e) : undefined}
+            onPointerEnter={interactive && bond.id >= 0 ? () => onBondPointerEnter?.(bond) : undefined}
+            onPointerLeave={interactive && bond.id >= 0 ? () => onBondPointerLeave?.() : undefined}
           >
             {renderLines()}
             {bondCip && (
@@ -645,10 +655,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         return (
           <g
             key={`atom-${atom.id}`}
-            className={interactive ? 'cursor-pointer' : undefined}
-            onPointerDown={interactive ? (e) => onAtomPointerDown?.(atom, e) : undefined}
-            onPointerEnter={interactive ? () => onAtomPointerEnter?.(atom) : undefined}
-            onPointerLeave={interactive ? () => onAtomPointerLeave?.() : undefined}
+            className={interactive && atom.id >= 0 ? 'cursor-pointer' : undefined}
+            onPointerDown={interactive && atom.id >= 0 ? (e) => onAtomPointerDown?.(atom, e) : undefined}
+            onPointerEnter={interactive && atom.id >= 0 ? () => onAtomPointerEnter?.(atom) : undefined}
+            onPointerLeave={interactive && atom.id >= 0 ? () => onAtomPointerLeave?.() : undefined}
           >
             {/* 诊断提示环 */}
             {diag && (

@@ -61,6 +61,8 @@ export const TopToolbar: React.FC = () => {
 
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
+  const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
+  const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
 
@@ -512,6 +514,53 @@ export const TopToolbar: React.FC = () => {
                   {showLonePairs ? '开' : '关'}
                 </span>
               </button>
+
+              <div className="px-2.5 py-1.5 space-y-1">
+                <div className="flex items-center justify-between text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                  <span>2D 氢原子显示</span>
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                    {hydrogenDisplayMode === 'smart'
+                      ? '无机展开'
+                      : hydrogenDisplayMode === 'all'
+                        ? '全显式键'
+                        : hydrogenDisplayMode === 'hetero'
+                          ? '杂原子键'
+                          : '骨骼合并'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-0.5 rounded bg-slate-950/70 border border-slate-700 p-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                  {(
+                    [
+                      { id: 'smart', label: '智能' },
+                      { id: 'all', label: '全展开' },
+                      { id: 'hetero', label: '杂原子' },
+                      { id: 'none', label: '全合并' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setHydrogenDisplayMode(opt.id)}
+                      style={
+                        hydrogenDisplayMode === opt.id
+                          ? {
+                              backgroundColor: 'var(--cb-toggle-on-bg)',
+                              borderColor: 'var(--cb-toggle-on-border)',
+                              color: 'var(--cb-toggle-on-fg)',
+                            }
+                          : undefined
+                      }
+                      className={`px-1 py-0.5 rounded border text-center transition-colors ${
+                        hydrogenDisplayMode === opt.id
+                          ? 'font-semibold'
+                          : 'border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <button
                 type="button"

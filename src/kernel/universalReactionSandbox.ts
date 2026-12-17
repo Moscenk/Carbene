@@ -1380,41 +1380,80 @@ function deduceMultiReactantMixture(
     }
   }
 
-  // 显式区分未参与反应的旁观物/杂质与催化剂
-  const unreacted = selectedNodes.filter((n) => !usedIds.has(n.id));
-  if (unreacted.length > 0) {
-    const catRemaining = unreacted.filter((n) => catalystIds.has(n.id));
-    const inertRemaining = unreacted.filter((n) => !catalystIds.has(n.id));
-    const notes: string[] = [];
-    if (catRemaining.length > 0) {
-      notes.push(`催化组分（反应前后不消耗）：${catRemaining.map((n) => n.title).join('、')}`);
-    }
-    if (inertRemaining.length > 0) {
-      notes.push(`未参与反应的惰性杂质/旁观物（${inertRemaining.length} 种）：${inertRemaining.map((n) => n.title).join('、')}`);
-    }
-    best = {
-      ...best,
-      summary: `${best.summary}（${notes.join('；')}）`,
-    };
-  }
-
-  // 若同锅还存在其他次级可反应对，作为竞争路径附带提示
+  // 先提取同锅次级可反应对，避免将具有真实竞争活性的底物（如四氢萘）误贴为「惰性旁观物」
   const otherPairs = candidates
     .slice(1)
     .filter((c) => !(usedIds.has(selectedNodes[c.i].id) && usedIds.has(selectedNodes[c.j].id)))
     .slice(0, 2);
+  const competingNodeIds = new Set<string>();
+  for (const c of otherPairs) {
+    competingNodeIds.add(selectedNodes[c.i].id);
+    competingNodeIds.add(selectedNodes[c.j].id);
+  }
+
+  // 显式区分未参与主反应的催化剂、次级竞争活性组分与真正惰性旁观物
+  const unreacted = selectedNodes.filter((n) => !usedIds.has(n.id));
+  if (unreacted.length > 0) {
+    const catRemaining = unreacted.filter((n) => catalystIds.has(n.id));
+    const competingRemaining = unreacted.filter(
+      (n) => !catalystIds.has(n.id) && competingNodeIds.has(n.id)
+    );
+    const inertRemaining = unreacted.filter(
+      (n) => !catalystIds.has(n.id) && !competingNodeIds.has(n.id)
+    );
+    const notes: string[] = [];
+    if (catRemaining.length > 0) {
+      notes.push(`催化组分（反应前后不消耗）：${catRemaining.map((n) => n.title).join('、')}`);
+    }
+    if (competingRemaining.length > 0) {
+      notes.push(`次级竞争活性组分（存在副反应风险）：${competingRemaining.map((n) => n.title).join('、')}`);
+    }
+    if (inertRemaining.length > 0) {
+      notes.push(`未参与反应的旁观组分（${inertRemaining.length} 种）：${inertRemaining.map((n) => n.title).join('、')}`);
+    }
+    if (notes.length > 0) {
+      best = {
+        ...best,
+        summary: `${best.summary}（${notes.join('；')}）`,
+      };
+    }
+  }
+
   if (otherPairs.length > 0) {
-    const extraCompeting: CompetingPathwayNote[] = otherPairs.map((c) => ({
-      label: `同锅次级竞争：${selectedNodes[c.i].title} + ${selectedNodes[c.j].title}`,
-      severity: 'info',
-      estimatedShare: '次级竞争路径',
-      mechanism: c.res.title,
-      sideProducts: c.res.newNodes.map((n) => n.title).join(' + ') || '副产物',
-    }));
+    const extraCompeting: CompetingPathwayNote[] = otherPairs.map((c) => {
+      const prodNames = c.res.newNodes.map((n) => n.title);
+      return {
+        label: `同锅次级竞争：${selectedNodes[c.i].title} + ${selectedNodes[c.j].title}`,
+        severity: 'warning',
+        estimatedShare: '次级竞争路径',
+        mechanism: c.res.title,
+        sideProducts: prodNames.join(' + ') || '副产物',
+      };
+    });
     best = {
       ...best,
       competingPathways: [...(best.competingPathways ?? []), ...extraCompeting],
     };
+  }
+
+  // 强亲氧/可酸解路易斯酸（AlCl3 / TiCl4 / SnCl4）同锅遇浓硫酸或 DMSO 剧烈酸解/络合失活预警
+  {
+    const fSet = new Set(selectedNodes.map((n) => computeSummary(n.graph).formula));
+    const hasAlCl3Like = fSet.has('AlCl3') || fSet.has('AlBr3') || fSet.has('Cl4Ti') || fSet.has('TiCl4');
+    const hasH2SO4 = fSet.has('H2O4S') || fSet.has('H2SO4');
+    const hasDmso = fSet.has('C2H6OS');
+    if (hasAlCl3Like && (hasH2SO4 || hasDmso)) {
+      const parts: string[] = [];
+      if (hasH2SO4) parts.push('与浓硫酸发生化学计量酸解并剧烈释放有毒腐蚀性 HCl↑');
+      if (hasDmso) parts.push('与强氧给体 DMSO 剧烈放热生成 AlCl₃·nDMSO 络合物并失活');
+      const warn = `⚠ 路易斯酸剧烈消耗/产气预警：无水金属卤化物（如 AlCl₃）${parts.join('，同时')}，切勿视为惰性催化剂直接干混！`;
+      best = {
+        ...best,
+        safetyWarning: best.safetyWarning
+          ? (best.safetyWarning.includes('AlCl₃') ? best.safetyWarning : `${best.safetyWarning}；${warn}`)
+          : warn,
+      };
+    }
   }
 
   return best;
@@ -1428,11 +1467,17 @@ export function deduceUniverseSandboxReaction(
     selectedNodes,
     deduceUniverseSandboxReactionInner(selectedNodes, rawConditions)
   );
-  if (selectedNodes.length >= 2 && !gated.stoichNotice) {
+  if (selectedNodes.length >= 2) {
+    // 始终按顶层全部选中节点刷新计量比说明，避免子反应对残留「未指定分子比例」与顶部条件栏矛盾
     const stoich = buildStoichNotice(selectedNodes);
     gated.stoichNotice = stoich.notice;
     gated.stoichSummary = stoich.ratioSummary;
-    if (stoich.allUnspecified && !gated.summary.includes('默认按「足量')) {
+    if (!stoich.allUnspecified) {
+      gated.summary = gated.summary.replace(
+        /（提示：未指定分子比例，已默认按足量（自动配平）推演）/g,
+        ''
+      );
+    } else if (!gated.summary.includes('默认按「足量') && !gated.summary.includes('未指定分子比例')) {
       gated.summary = `${gated.summary}（提示：未指定分子比例，已默认按足量（自动配平）推演）`;
     }
   }
