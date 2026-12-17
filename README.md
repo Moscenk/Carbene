@@ -19,7 +19,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
 [![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
-[![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-Rust%20Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Rust_Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
 [![Web Demo](https://img.shields.io/badge/Web%20Demo-Web%20Lite-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 
