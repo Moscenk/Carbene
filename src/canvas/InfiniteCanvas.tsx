@@ -171,6 +171,52 @@ export const InfiniteCanvas: React.FC = () => {
   const [tempUnit, setTempUnit] = useState<'K' | 'C' | 'F'>('K');
   const [tempDraft, setTempDraft] = useState<string>(() => String(sandboxConditions.tempK));
   const [isTempFocused, setIsTempFocused] = useState(false);
+  const [pressureUnit, setPressureUnit] = useState<'atm' | 'bar' | 'kPa' | 'MPa'>('atm');
+  const [pressureDraft, setPressureDraft] = useState<string>(() => String(sandboxConditions.pressureAtm ?? 1.0));
+  const [isPressureFocused, setIsPressureFocused] = useState(false);
+
+  const pressureAtmToUnitValue = (atm: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): number => {
+    const raw =
+      unit === 'bar'
+        ? atm * 1.01325
+        : unit === 'kPa'
+          ? atm * 101.325
+          : unit === 'MPa'
+            ? atm * 0.101325
+            : atm;
+    return Math.round(raw * 10000) / 10000;
+  };
+  const unitValueToPressureAtm = (v: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): number => {
+    const rawAtm =
+      unit === 'bar'
+        ? v / 1.01325
+        : unit === 'kPa'
+          ? v / 101.325
+          : unit === 'MPa'
+            ? v / 0.101325
+            : v;
+    return Math.round(Math.max(1e-4, Math.min(1e4, rawAtm)) * 10000) / 10000;
+  };
+  const formatPressureDisplay = (atm: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): string => {
+    const val = pressureAtmToUnitValue(atm, unit);
+    return unit === 'atm' ? `${val} atm` : `${val} ${unit} (${Math.round(atm * 1000) / 1000} atm)`;
+  };
+  const commitPressureDraft = (raw: string, unit: 'atm' | 'bar' | 'kPa' | 'MPa') => {
+    const trimmed = raw.trim();
+    const parsed = Number(trimmed);
+    if (trimmed !== '' && Number.isFinite(parsed) && parsed > 0) {
+      const nextAtm = unitValueToPressureAtm(parsed, unit);
+      setSandboxConditions({ pressureAtm: nextAtm });
+      setPressureDraft(String(pressureAtmToUnitValue(nextAtm, unit)));
+    } else {
+      setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, unit)));
+    }
+  };
+  useEffect(() => {
+    if (!isPressureFocused) {
+      setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, pressureUnit)));
+    }
+  }, [sandboxConditions.pressureAtm, pressureUnit, isPressureFocused]);
 
   const tempKToUnitValue = (k: number, unit: 'K' | 'C' | 'F'): number => {
     if (unit === 'C') return Math.round((k - 273.15) * 100) / 100;
@@ -1933,6 +1979,57 @@ export const InfiniteCanvas: React.FC = () => {
               <option value="F">°F</option>
             </select>
           </div>
+          <div
+            className="inline-flex items-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300"
+            title="反应压力（支持 0.0001–10000 atm，可切换 atm / bar / kPa / MPa，影响气相平衡与 ΔG）"
+          >
+            <input
+              type="text"
+              inputMode="decimal"
+              value={pressureDraft}
+              onFocus={() => setIsPressureFocused(true)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setPressureDraft(raw);
+                const trimmed = raw.trim();
+                if (trimmed !== '' && trimmed !== '.') {
+                  const parsed = Number(trimmed);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    setSandboxConditions({ pressureAtm: unitValueToPressureAtm(parsed, pressureUnit) });
+                  }
+                }
+              }}
+              onBlur={(e) => {
+                setIsPressureFocused(false);
+                commitPressureDraft(e.target.value, pressureUnit);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  commitPressureDraft(pressureDraft, pressureUnit);
+                  (e.currentTarget as HTMLInputElement).blur();
+                } else if (e.key === 'Escape') {
+                  setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, pressureUnit)));
+                  (e.currentTarget as HTMLInputElement).blur();
+                }
+              }}
+              className="w-16 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-cyan-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-cyan-400"
+            />
+            <select
+              value={pressureUnit}
+              onChange={(e) => {
+                const nextUnit = e.target.value as 'atm' | 'bar' | 'kPa' | 'MPa';
+                setPressureUnit(nextUnit);
+                setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, nextUnit)));
+              }}
+              aria-label="压力单位"
+              className="px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-cyan-400"
+            >
+              <option value="atm">atm</option>
+              <option value="bar">bar</option>
+              <option value="kPa">kPa</option>
+              <option value="MPa">MPa</option>
+            </select>
+          </div>
           <label
             className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-emerald-300 cursor-pointer select-none"
             title="默认开启：使用桌面端 ReactionT5v2 与 GFN2-xTB ΔG 进行二阶段交叉校验（浏览器自动回退 L1 估算）"
@@ -2008,7 +2105,7 @@ export const InfiniteCanvas: React.FC = () => {
                     dmf: 'DMF',
                     protic_alcohol: '醇相 ROH',
                     liquid_nh3: '液氨 NH₃(l)',
-                  } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · {formatTempDisplay(lastSandboxReport.conditionsUsed.tempK, tempUnit)}
+                  } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · {formatTempDisplay(lastSandboxReport.conditionsUsed.tempK, tempUnit)} · {formatPressureDisplay(lastSandboxReport.conditionsUsed.pressureAtm ?? 1.0, pressureUnit)}
                 </div>
               )}
             </div>
@@ -2485,20 +2582,26 @@ export const InfiniteCanvas: React.FC = () => {
                                     </span>
                                   )}
                                 {cand.consensusLevel === 'multi_track_consensus' && (
-                                  <span
-                                    title={cand.consensusNote}
-                                    className="ml-1.5 px-1 py-0 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-sans"
-                                  >
-                                    多轨共识
-                                  </span>
+                                  <>
+                                    {' '}
+                                    <span
+                                      title={cand.consensusNote}
+                                      className="ml-1.5 px-1 py-0 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-sans"
+                                    >
+                                      多轨共识
+                                    </span>
+                                  </>
                                 )}
                                 {cand.consensusLevel === 'disputed_xtb_arbitrated' && (
-                                  <span
-                                    title={cand.consensusNote}
-                                    className="ml-1.5 px-1 py-0 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-sans"
-                                  >
-                                    xTB 仲裁
-                                  </span>
+                                  <>
+                                    {' '}
+                                    <span
+                                      title={cand.consensusNote}
+                                      className="ml-1.5 px-1 py-0 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-sans"
+                                    >
+                                      {cand.deltaGSource === 'GFN2-xTB' ? 'xTB 仲裁' : '热力学排序'}
+                                    </span>
+                                  </>
                                 )}
                                 {cand.isRuleMatch && (
                                   <span className="ml-1.5 text-emerald-400"> [与规则一致]</span>
@@ -3016,7 +3119,9 @@ export const InfiniteCanvas: React.FC = () => {
                   : s2 && typeof s2.deltaGKjMol === 'number'
                     ? { val: s2.deltaGKjMol, src: s2.deltaGSource ?? 'Stage2', note: s2.summary }
                     : null;
-              const edgeBarrier = s2?.deltaGDaggerKjMol ?? null;
+              const edgeBarrier = openEdgeThermo
+                ? (openEdgeThermo.deltaGDaggerKjMol ?? null)
+                : (s2?.deltaGDaggerKjMol ?? null);
               if (!edgeDg && !lastSandboxReport?.kineticsSummary) return null;
               return (
                 <div className="p-2.5 rounded-lg bg-slate-950/90 border border-sky-500/35 space-y-1.5">
@@ -3078,7 +3183,14 @@ export const InfiniteCanvas: React.FC = () => {
                     <button
                       type="button"
                       disabled={openEdgeThermo?.loading}
-                      onClick={() => void computeEdgeThermodynamics(openEdge.id, openEdgeCond.tempK)}
+                      onClick={() =>
+                        void computeEdgeThermodynamics(
+                          openEdge.id,
+                          openEdgeCond.tempK,
+                          sandboxConditions.solvent,
+                          sandboxConditions.pressureAtm ?? 1.0
+                        )
+                      }
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
                       title="调用桌面 GFN2-xTB（或浏览器 BDE+熵变估算）实算反应 ΔG"
                     >
@@ -3112,7 +3224,14 @@ export const InfiniteCanvas: React.FC = () => {
                         <button
                           type="button"
                           disabled={openEdgeThermo?.loading}
-                          onClick={() => void computeEdgeThermodynamics(openEdge.id, openEdgeCond.tempK)}
+                          onClick={() =>
+                            void computeEdgeThermodynamics(
+                              openEdge.id,
+                              openEdgeCond.tempK,
+                              sandboxConditions.solvent,
+                              sandboxConditions.pressureAtm ?? 1.0
+                            )
+                          }
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))]"
                         >
                           {openEdgeThermo?.loading ? '计算中…' : '计算 ΔG'}
@@ -3152,7 +3271,14 @@ export const InfiniteCanvas: React.FC = () => {
                     <button
                       type="button"
                       disabled={openEdgeThermo?.loading}
-                      onClick={() => void computeEdgeThermodynamics(openEdge.id, openEdgeCond.tempK)}
+                      onClick={() =>
+                        void computeEdgeThermodynamics(
+                          openEdge.id,
+                          openEdgeCond.tempK,
+                          sandboxConditions.solvent,
+                          sandboxConditions.pressureAtm ?? 1.0
+                        )
+                      }
                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300"
                     >
                       {openEdgeThermo?.loading ? '计算中…' : '计算 ΔG'}

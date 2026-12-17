@@ -559,6 +559,8 @@ export interface SandboxReactionConditions {
   solvent: SandboxSolvent;
   /** 反应温度 K（默认 298 K / 25 °C） */
   tempK: number;
+  /** 反应压力 atm（默认 1.0 atm / 标准大气压） */
+  pressureAtm?: number;
   /** 是否自动执行二阶段校验（ReactionT5 + GFN2-xTB ΔG 筛选） */
   enableStage2Verify?: boolean;
   /** 催化剂（可选，如 DMAP / 吡啶 / 强酸），影响能垒估算 */
@@ -571,6 +573,7 @@ export const DEFAULT_SANDBOX_CONDITIONS: SandboxReactionConditions = {
   equiv: 1.0,
   solvent: 'neat',
   tempK: 298,
+  pressureAtm: 1.0,
   lightMode: 'dark',
   enableStage2Verify: true,
 };

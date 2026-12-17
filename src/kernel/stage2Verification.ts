@@ -5,7 +5,6 @@ import {
   autoCompleteSmallByproducts,
   checkRearrangementPlausibility,
   decomposeResidualByproducts,
-  estimateKineticBarrierBep,
   profileSpeciesLocal,
   proposeCurvedArrowsLocal,
   tryAutoRepairMildHallucination,
@@ -105,6 +104,13 @@ function estimateGraphStabilizationKj(graph: ChemGraph): { bondSumKj: number; is
     const a2 = amap.get(b.to);
     if (!a1 || !a2) continue;
     bondSum += lookupBondEnergyKj(a1.atomic_num, a2.atomic_num, b.order);
+    // Pauling 相邻同号电荷库仑排斥惩罚（如 [O+]=[N+]、[OH+]-[N+] 显著不稳定）
+    if (
+      (a1.formal_charge > 0 && a2.formal_charge > 0) ||
+      (a1.formal_charge < 0 && a2.formal_charge < 0)
+    ) {
+      bondSum -= 120;
+    }
   }
 
   let positiveMetalIons = 0;
@@ -180,7 +186,8 @@ function estimateGraphStabilizationKj(graph: ChemGraph): { bondSumKj: number; is
 export function estimateReactionDeltaGLocal(
   reactantGraphs: Array<{ graph: ChemGraph; coeff?: number }>,
   productGraphs: Array<{ graph: ChemGraph; coeff?: number }>,
-  tempK = 298
+  tempK = 298,
+  pressureAtm = 1.0
 ): {
   deltaHKjMol: number;
   minusTDeltaSKjMol: number;
@@ -207,10 +214,17 @@ export function estimateReactionDeltaGLocal(
   }
 
   const deltaHKjMol = Math.round((reactantStability - productStability) * 10) / 10;
-  const gasEvolvedMoles = Math.max(0, gasProducts - gasReactants);
+  const gasDeltaMoles = gasProducts - gasReactants;
+  const gasEvolvedMoles = Math.max(0, gasDeltaMoles);
   const deltaSKjPerK = gasEvolvedMoles * 0.1307;
   const minusTDeltaSKjMol = Math.round(-tempK * deltaSKjPerK * 10) / 10;
-  const deltaGKjMol = Math.round((deltaHKjMol + minusTDeltaSKjMol) * 10) / 10;
+  // 气相压力修正 ΔG(P) = ΔG° + RT·Δν_g·ln(P / 1 atm)
+  const pSafe = Math.max(1e-4, Number.isFinite(pressureAtm) ? pressureAtm : 1.0);
+  const pressureCorrKj =
+    gasDeltaMoles !== 0 && Math.abs(pSafe - 1.0) > 1e-6
+      ? 0.0083144626 * tempK * gasDeltaMoles * Math.log(pSafe)
+      : 0;
+  const deltaGKjMol = Math.round((deltaHKjMol + minusTDeltaSKjMol + pressureCorrKj) * 10) / 10;
 
   return {
     deltaHKjMol,
@@ -899,6 +913,7 @@ export async function runStage2ReactionVerification(
           title: n.title,
         })),
         tempK: conditions.tempK,
+        pressureAtm: conditions.pressureAtm ?? 1.0,
         solvent: conditions.solvent,
       };
       inorganicGemResult = await (opts.solveInorganicFn ?? solveInorganicEquilibrium)(inorgReq);
@@ -1238,16 +1253,93 @@ export async function runStage2ReactionVerification(
                     `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 虽可凑出副产物（+ ${autoBal.byproductsText}），但化学存在性存疑（${plaus.reason}），已保留并标红提示`
                   );
                 } else {
-                  const rawEst = estimateReactionDeltaGLocal(
-                    reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
-                    [{ graph: candGraph, coeff: 1 }],
-                    conditions.tempK
-                  );
-                  const balancedDeltaH = Math.round((rawEst.deltaHKjMol - autoBal.extraBondSumKj) * 10) / 10;
-                  const balancedMinusTDS =
-                    Math.round((rawEst.minusTDeltaSKjMol - conditions.tempK * autoBal.extraGasMoles * 0.1307) * 10) / 10;
-                  candDeltaG = Math.round((balancedDeltaH + balancedMinusTDS) * 10) / 10;
-                  candSource = 'L1-BDE-Est';
+                  const pSafe = Math.max(1e-4, conditions.pressureAtm ?? 1.0);
+                  const pressureCorrKj =
+                    autoBal.extraGasMoles !== 0 && Math.abs(pSafe - 1.0) > 1e-6
+                      ? 0.0083144626 * conditions.tempK * autoBal.extraGasMoles * Math.log(pSafe)
+                      : 0;
+                  // 优先对 Top-2 守恒补全副产物候选执行 GFN2-xTB 实算，避免首轮 L1 与重算 xTB 出现跨引擎跳变
+                  if (idx < 2 && reactantXtbSum !== null && (opts.xtbAvailable || Boolean(opts.runXtbFn))) {
+                    try {
+                      const smiParts = cand.smiles.split('.').map((p) => p.trim()).filter(Boolean);
+                      const mainGraphs: ChemGraph[] =
+                        smiParts.length > 1
+                          ? (
+                              await Promise.all(
+                                smiParts.map((part, pIdx) =>
+                                  opts.smilesToGraphFn
+                                    ? opts.smilesToGraphFn(part, `stage2-bal-${idx}-part-${pIdx}`)
+                                    : parseSmilesToGraphSafe(part, `stage2-bal-${idx}-part-${pIdx}`)
+                                )
+                              )
+                            ).filter((g): g is ChemGraph => Boolean(g))
+                          : [candGraph];
+                      const byprodGraphs: ChemGraph[] = [];
+                      const byprodFormulas: string[] = [];
+                      let allByprodParsed = mainGraphs.length === (smiParts.length > 1 ? smiParts.length : 1);
+                      for (let bIdx = 0; bIdx < autoBal.byproducts.length && allByprodParsed; bIdx++) {
+                        const bp = autoBal.byproducts[bIdx];
+                        const bg = opts.smilesToGraphFn
+                          ? await opts.smilesToGraphFn(bp.spec.smiles, `stage2-bal-${idx}-bp-${bIdx}`)
+                          : await parseSmilesToGraphSafe(bp.spec.smiles, `stage2-bal-${idx}-bp-${bIdx}`);
+                        if (!bg) {
+                          allByprodParsed = false;
+                          break;
+                        }
+                        for (let c = 0; c < bp.coeff; c++) {
+                          byprodGraphs.push(bg);
+                          byprodFormulas.push(bp.spec.formula);
+                        }
+                      }
+                      if (allByprodParsed) {
+                        const allProdGraphs = [...mainGraphs, ...byprodGraphs];
+                        const prodSum = await computeSequentialXtbSumHartree(
+                          allProdGraphs,
+                          opts.xtbCustomPath,
+                          undefined,
+                          alpbSolvent,
+                          opts.runXtbFn
+                        );
+                        if (prodSum !== null) {
+                          const dEKj = (prodSum - reactantXtbSum) * HARTREE_TO_KJ_MOL;
+                          const mainFormulas = smiParts.map((part) => {
+                            try {
+                              return OCL.Molecule.fromSmiles(part).getMolecularFormula().formula;
+                            } catch {
+                              return '';
+                            }
+                          });
+                          const medCorr = computeCondensedPhaseDrivingCorrection(
+                            reactantGraphs,
+                            allProdGraphs,
+                            conditions,
+                            [...mainFormulas, ...byprodFormulas]
+                          );
+                          const candRawDg =
+                            Math.round((dEKj + (medCorr?.deltaGMediumKjMol ?? 0) + pressureCorrKj) * 10) / 10;
+                          if (Math.abs(candRawDg) <= 2000) {
+                            candDeltaG = candRawDg;
+                            candSource = 'GFN2-xTB';
+                          }
+                        }
+                      }
+                    } catch {
+                      // 回退至 L1
+                    }
+                  }
+                  if (candDeltaG === null) {
+                    const rawEst = estimateReactionDeltaGLocal(
+                      reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
+                      [{ graph: candGraph, coeff: 1 }],
+                      conditions.tempK,
+                      conditions.pressureAtm ?? 1.0
+                    );
+                    const balancedDeltaH = Math.round((rawEst.deltaHKjMol - autoBal.extraBondSumKj) * 10) / 10;
+                    const balancedMinusTDS =
+                      Math.round((rawEst.minusTDeltaSKjMol - conditions.tempK * autoBal.extraGasMoles * 0.1307) * 10) / 10;
+                    candDeltaG = Math.round((balancedDeltaH + balancedMinusTDS + pressureCorrKj) * 10) / 10;
+                    candSource = 'L1-BDE-Est';
+                  }
                   if (autoBal.byproducts.length > 0) {
                     candByproducts = autoBal.byproducts.map((b) => ({
                       formula: b.spec.formula,
@@ -1263,7 +1355,7 @@ export async function runStage2ReactionVerification(
                     rationale: `自动补齐稳定副产物 + ${autoBal.byproductsText} 后原子精确守恒，副产物类型与该反应相符`,
                   };
                   details.push(
-                    `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 已自动补全副产物（+ ${autoBal.byproductsText}）完成原子配平，配平后 ΔG ≈ ${candDeltaG} kJ/mol [L1-BDE-Est]`
+                    `ReactionT5 候选 #${idx + 1} (${cand.smiles}) 已自动补全副产物（+ ${autoBal.byproductsText}）完成原子配平，配平后 ΔG ≈ ${candDeltaG} kJ/mol [${candSource}]`
                   );
                 }
               } else {
@@ -1828,6 +1920,18 @@ export async function runStage2ReactionVerification(
     }));
     const fused = fuseMultiTrackCandidates([...t5Inputs, ...graphEditTrackInputs], { topK: 5 });
     if (fused.candidates.length > 0) {
+      // 多轨融合后统一执行 Stage 4 热力学吸能否决（确保 GraphEdit / Fukui-BE 候选同样受 ΔG > +80 kJ/mol 约束）
+      for (const c of fused.candidates) {
+        if (!c.atomMismatchWarning && c.deltaGKjMol !== null && c.deltaGKjMol > 80) {
+          c.atomMismatchWarning = `热力学显著吸能（ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol），当前条件下热力学禁阻`;
+          c.byproductAudit = {
+            verdict: 'suspicious_byproduct',
+            label: '热力学否决 · 显著吸能',
+            rationale: `即便原子守恒，反应自由能 ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，难以自发进行`,
+          };
+          details.push(`Stage 4 多轨热力学否决候选 (${c.smiles})：ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，已降级`);
+        }
+      }
       aiCandidates.length = 0;
       aiCandidates.push(...fused.candidates);
       for (const t of fused.participatingTracks) participatingTrackSet.add(t);
@@ -2095,11 +2199,8 @@ export async function runStage2ReactionVerification(
               ? `二阶段 Fukui-BE-xTB 校验：${thermoVerdictText}；实算能垒 ΔG‡ ≈ ${realPathBarrierKj} kJ/mol`
               : `二阶段热力学校验：${thermoVerdictText}`;
 
-  const kinEval =
-    deltaGKjMol !== null
-      ? estimateKineticBarrierBep('sn2_nucleophilic', deltaGKjMol, conditions.tempK)
-      : null;
-  const effectiveBarrierKj = realPathBarrierKj ?? kinEval?.deltaGDaggerKjMol ?? null;
+  // 仅当真正完成 GFN2-xTB --path 过渡态搜索时才报告 ΔG‡，禁止对未知反应类型硬编码 SN2 BEP 伪造能垒
+  const effectiveBarrierKj = realPathBarrierKj ?? null;
   const effectiveKineticVerdict =
     realPathBarrierKj !== null
       ? realPathBarrierKj <= 85
@@ -2107,10 +2208,10 @@ export async function runStage2ReactionVerification(
         : realPathBarrierKj <= 125
           ? `需加热驱动 (GFN2-xTB --path ΔG‡ = ${realPathBarrierKj} kJ/mol)`
           : `动力学受阻 (GFN2-xTB --path ΔG‡ = ${realPathBarrierKj} kJ/mol)`
-      : kinEval?.halfLifeLabel ?? null;
+      : null;
   const curvedArrowSuggestions = proposeCurvedArrowsLocal(reactantNodes, 3);
   const confidenceTier: Stage2VerificationReport['confidenceTier'] =
-    status === 'verified' && deltaGKjMol !== null && deltaGKjMol < -10 && (realPathBarrierKj !== null ? realPathBarrierKj <= 125 : kinEval?.kineticVerdict !== 'kinetically_blocked')
+    status === 'verified' && deltaGKjMol !== null && deltaGKjMol < -10 && (realPathBarrierKj === null || realPathBarrierKj <= 125)
       ? 'high'
       : aiCandidates.length > 1 || status === 'diverged'
         ? 'competing'

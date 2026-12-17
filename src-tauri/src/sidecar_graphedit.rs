@@ -442,7 +442,10 @@ fn materialize_be_edit_candidate(
         return None;
     }
 
-    if is_spurious_zwitterionic_carboxyl(&out_graph) || has_all_heteroatom_three_ring(&out_graph) {
+    if is_spurious_zwitterionic_carboxyl(&out_graph)
+        || has_all_heteroatom_three_ring(&out_graph)
+        || has_adjacent_same_sign_charge(&out_graph)
+    {
         return None;
     }
 
@@ -451,6 +454,21 @@ fn materialize_be_edit_candidate(
         return None;
     }
     Some((out_graph, smi))
+}
+
+/// 拦截相邻同号非零形式电荷（Pauling 相邻电荷规则：如 [O+]=[N+]、[OH+]-[N+] 存在强库仑排斥）
+fn has_adjacent_same_sign_charge(g: &ChemGraph) -> bool {
+    let idx_by_id: HashMap<u32, usize> = g.atoms.iter().enumerate().map(|(i, a)| (a.id, i)).collect();
+    for b in &g.bonds {
+        if let (Some(&u), Some(&v)) = (idx_by_id.get(&b.from), idx_by_id.get(&b.to)) {
+            let qu = g.atoms[u].formal_charge;
+            let qv = g.atoms[v].formal_charge;
+            if (qu > 0 && qv > 0) || (qu < 0 && qv < 0) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// 拦截全杂原子高张力三元环（如 N1=N[N-]1、O1OO1 等典型图编辑幻觉闭环）
@@ -557,6 +575,7 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
         .enumerate()
         .map(|(i, a)| (a.id, i))
         .collect();
+    let mut has_mult_bond = vec![false; n];
     for b in &super_g.bonds {
         if let (Some(&u), Some(&v)) = (idx_by_id.get(&b.from), idx_by_id.get(&b.to)) {
             deg[u] += 1;
@@ -564,6 +583,8 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
             adj[u].push((v, f64::from(b.order)));
             adj[v].push((u, f64::from(b.order)));
             if b.order >= 2 {
+                has_mult_bond[u] = true;
+                has_mult_bond[v] = true;
                 if super_g.atoms[v].atomic_num == 8 {
                     has_dbl_o[u] = true;
                 }
@@ -575,6 +596,17 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
     }
 
     let comp_id = compute_connected_components(n, &adj);
+    let num_comps = comp_id.iter().copied().max().map_or(0, |m| m + 1);
+    let mut comp_net_charge = vec![0i32; num_comps];
+    for (i, a) in super_g.atoms.iter().enumerate() {
+        comp_net_charge[comp_id[i]] += i32::from(a.formal_charge);
+    }
+    let is_bonded_to_pos_hetero = |idx: usize| -> bool {
+        adj[idx].iter().any(|&(nb, _)| {
+            let na = &super_g.atoms[nb];
+            na.formal_charge > 0 && matches!(na.atomic_num, 7 | 15 | 16 | 17)
+        })
+    };
     let input_smi = to_canonical_smiles(&super_g);
     let mut seen: HashSet<String> = HashSet::new();
     seen.insert(input_smi);
@@ -593,8 +625,18 @@ pub fn predict_builtin_be_edits(reactants: &[ChemGraph], top_k: usize) -> Vec<Gr
                 }
             }
         }
-        if (a.formal_charge < 0 && matches!(a.atomic_num, 6 | 7 | 8 | 16))
-            || (a.formal_charge == 0 && matches!(a.atomic_num, 7 | 8 | 16) && !has_dbl_o[i] && deg[i] <= 2)
+        // 物理电子排布过滤：
+        // 1) 中性分子中连接正电杂原子（N+/S+/P+/Cl+）的氧/杂原子属于含氧酸/硝基共振偶极（如 HNO3/H2SO4），非有效碳亲核位点；
+        //    而净电荷为负的真实阴离子（如 N3-，comp_net_charge < 0）仍保留亲核性。
+        // 2) 中性重键杂原子（=O / =N / =S，has_mult_bond）非 sp3 孤对亲核中心。
+        let is_neutral_oxo_dipole = comp_net_charge[comp_id[i]] == 0 && is_bonded_to_pos_hetero(i);
+        if (a.formal_charge < 0 && matches!(a.atomic_num, 6 | 7 | 8 | 16) && !is_neutral_oxo_dipole)
+            || (a.formal_charge == 0
+                && matches!(a.atomic_num, 7 | 8 | 16)
+                && !has_dbl_o[i]
+                && !has_mult_bond[i]
+                && !is_neutral_oxo_dipole
+                && deg[i] <= 2)
         {
             nu_sites.push((i, if a.formal_charge < 0 { 0.92 } else { 0.74 }));
         }

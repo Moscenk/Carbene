@@ -23,6 +23,7 @@ import {
   QUICK_SUBSTANCE_PRESETS,
   type CompetingPathwayNote,
   type SandboxReactionConditions,
+  type SandboxSolvent,
   type Stage2VerificationReport,
 } from '../kernel/universalReactionSandbox';
 import {
@@ -252,8 +253,11 @@ export interface WorkspaceTabItem {
 
 export interface EdgeThermoEntry {
   deltaGKjMol: number | null;
+  deltaGDaggerKjMol?: number | null;
   source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox' | 'Inorganic-GEM';
   tempK: number;
+  pressureAtm?: number;
+  solvent?: SandboxSolvent;
   verdict: string;
   summary: string;
   loading?: boolean;
@@ -1002,7 +1006,12 @@ export interface WorkspaceState {
   isRefiningTrajectoryXtb: boolean;
   xtbPathProgress: { percent: number; message: string; stage?: string } | null;
   refineActiveTrajectoryWithXtbPath: () => Promise<void>;
-  computeEdgeThermodynamics: (edgeId: string, tempK?: number) => Promise<void>;
+  computeEdgeThermodynamics: (
+    edgeId: string,
+    tempK?: number,
+    solventOverride?: SandboxSolvent,
+    pressureAtm?: number
+  ) => Promise<void>;
   clearCanvas: () => void;
   deleteNode: (nodeId: string) => Promise<void>;
   setNodeStoichRatio: (nodeId: string, ratio: number | null) => void;
@@ -2526,7 +2535,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  computeEdgeThermodynamics: async (edgeId, tempK = 298) => {
+  computeEdgeThermodynamics: async (edgeId, tempK = 298, solventOverride, pressureAtm) => {
     const state = get();
     const edge = state.doc.edges.find((e) => e.id === edgeId);
     if (!edge) return;
@@ -2539,13 +2548,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       .filter((n): n is CanvasNode => Boolean(n));
     if (rNodes.length === 0 || pNodes.length === 0) return;
 
+    const effectiveSolvent: SandboxSolvent =
+      solventOverride ?? state.sandboxConditions.solvent ?? 'neat';
+    const effectivePressure = pressureAtm ?? state.sandboxConditions.pressureAtm ?? 1.0;
+
     set((s) => ({
       edgeThermoById: {
         ...s.edgeThermoById,
         [edgeId]: {
           deltaGKjMol: s.edgeThermoById[edgeId]?.deltaGKjMol ?? null,
+          deltaGDaggerKjMol: s.edgeThermoById[edgeId]?.deltaGDaggerKjMol ?? null,
           source: s.edgeThermoById[edgeId]?.source ?? 'L1-BDE-Est',
           tempK,
+          pressureAtm: effectivePressure,
+          solvent: effectiveSolvent,
           verdict: '计算中…',
           summary: '正在计算反应热力学 ΔG…',
           loading: true,
@@ -2566,8 +2582,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         productBps,
         {
           equiv: edge.reactants[0]?.equiv ?? 1,
-          solvent: 'neat',
+          solvent: effectiveSolvent,
           tempK,
+          pressureAtm: effectivePressure,
           enableStage2Verify: true,
         },
         {
@@ -2596,8 +2613,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ...s.edgeThermoById,
           [edgeId]: {
             deltaGKjMol: dg,
+            deltaGDaggerKjMol: report.deltaGDaggerKjMol ?? null,
             source: report.deltaGSource ?? 'L1-BDE-Est',
             tempK,
+            pressureAtm: effectivePressure,
+            solvent: effectiveSolvent,
             verdict,
             summary: report.summary,
             loading: false,
@@ -2611,8 +2631,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ...s.edgeThermoById,
           [edgeId]: {
             deltaGKjMol: null,
+            deltaGDaggerKjMol: null,
             source: 'L1-BDE-Est',
             tempK,
+            pressureAtm: effectivePressure,
+            solvent: effectiveSolvent,
             verdict: '计算失败',
             summary: e instanceof Error ? e.message : String(e),
             loading: false,
