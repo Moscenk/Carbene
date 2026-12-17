@@ -972,6 +972,8 @@ export interface WorkspaceState {
     stoichSummary?: string;
     confidenceTier?: 'high' | 'competing' | 'out_of_domain';
     kineticsSummary?: string;
+    deltaGDaggerKjMol?: number;
+    halfLifeLabel?: string;
     curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
     mechanismName?: string;
     mechanismStages?: MechanismStageSummary[];
@@ -1888,6 +1890,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           stoichSummary: res.stoichSummary,
           confidenceTier: res.confidenceTier,
           kineticsSummary: res.kineticsSummary,
+          deltaGDaggerKjMol: res.deltaGDaggerKjMol,
+          halfLifeLabel: res.halfLifeLabel,
           curvedArrowSuggestions: res.curvedArrowSuggestions,
           recommendedSolvent: res.recommendedSolvent,
           conditionsUsed: res.conditionsUsed ?? mergedCond,
@@ -2089,6 +2093,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             .join(' : '),
           confidenceTier: res.confidenceTier,
           kineticsSummary: res.kineticsSummary,
+          deltaGDaggerKjMol: res.deltaGDaggerKjMol,
+          halfLifeLabel: res.halfLifeLabel,
           curvedArrowSuggestions: res.curvedArrowSuggestions,
           mechanismName: res.mechanismName ?? mechPlan.mechanismName,
           mechanismStages: res.mechanismStages ?? mechPlan.stages,
@@ -2397,6 +2403,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         stoichSummary: computedStoichSummary,
         confidenceTier: res.confidenceTier,
         kineticsSummary: res.kineticsSummary,
+        deltaGDaggerKjMol: res.deltaGDaggerKjMol,
+        halfLifeLabel: res.halfLifeLabel,
         curvedArrowSuggestions: res.curvedArrowSuggestions,
         mechanismName: res.mechanismName ?? mechPlan.mechanismName,
         mechanismStages: res.mechanismStages ?? mechPlan.stages,

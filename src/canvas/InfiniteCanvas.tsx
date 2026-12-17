@@ -2405,10 +2405,12 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           </div>
 
-          {/* 顶部核心状态条：确定度 + 统一热力学摘要 + 参与引擎（简洁/详细模式统一展示） */}
+          {/* 顶部核心状态条：确定度 + 统一热力学摘要 (ΔG / ΔG‡) + 参与引擎（简洁/详细模式统一展示） */}
           {(lastSandboxReport.confidenceTier ||
             lastSandboxReport.kineticsSummary ||
+            lastSandboxReport.deltaGDaggerKjMol != null ||
             lastSandboxReport.stage2Report?.deltaGKjMol != null ||
+            lastSandboxReport.stage2Report?.deltaGDaggerKjMol != null ||
             (lastSandboxReport.stage2Report?.participatingTracks?.length ?? 0) > 0) && (
             <div className="flex flex-wrap items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
               {lastSandboxReport.confidenceTier && (
@@ -2446,12 +2448,42 @@ export const InfiniteCanvas: React.FC = () => {
                   s2.deltaGKjMol !== undefined &&
                   s2.deltaGSource &&
                   !/L1-BDE|规则/i.test(s2.deltaGSource);
+                const realBarrier = s2?.deltaGDaggerKjMol ?? null;
+                const estBarrier = lastSandboxReport.deltaGDaggerKjMol ?? null;
+                const renderBarrierBadge = (skipEstIfCompactKinShown: boolean) => {
+                  if (realBarrier !== null) {
+                    return (
+                      <span
+                        title={s2?.kineticVerdict || 'GFN2-xTB --path 过渡态实算活化自由能垒'}
+                        className="px-2 py-0.5 rounded-full bg-teal-500/15 border border-teal-500/35 text-teal-200 font-mono"
+                      >
+                        ΔG‡ ≈ {realBarrier} kJ/mol · GFN2-xTB
+                      </span>
+                    );
+                  }
+                  if (!skipEstIfCompactKinShown && estBarrier !== null) {
+                    return (
+                      <span
+                        title="BEP + Eyring 活化自由能垒估算"
+                        className="px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/35 text-violet-200 font-mono"
+                      >
+                        ΔG‡ ≈ {estBarrier} kJ/mol
+                        {lastSandboxReport.halfLifeLabel ? ` (${lastSandboxReport.halfLifeLabel})` : ''}
+                        <span className="ml-1 font-sans">· BEP估算</span>
+                      </span>
+                    );
+                  }
+                  return null;
+                };
                 if (s2HasRealCalc && s2) {
                   return (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-mono">
-                      ΔG ≈ {s2.deltaGKjMol! > 0 ? '+' : ''}
-                      {s2.deltaGKjMol} kJ/mol · {s2.deltaGSource}
-                    </span>
+                    <>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-mono">
+                        ΔG ≈ {s2.deltaGKjMol! > 0 ? '+' : ''}
+                        {s2.deltaGKjMol} kJ/mol · {s2.deltaGSource}
+                      </span>
+                      {renderBarrierBadge(false)}
+                    </>
                   );
                 }
                 if (lastSandboxReport.kineticsSummary) {
@@ -2459,25 +2491,32 @@ export const InfiniteCanvas: React.FC = () => {
                     /^一阶段经验估算\s*·\s*/,
                     ''
                   );
+                  const alreadyHasBarrier = compactKin.includes('ΔG‡');
                   return (
-                    <span
-                      title="热力学与动力学经验估算"
-                      className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/35 text-indigo-200 font-mono"
-                    >
-                      {compactKin}
-                      <span className="ml-1 text-indigo-200 font-sans">· 经验估算</span>
-                    </span>
+                    <>
+                      <span
+                        title="热力学与动力学经验估算"
+                        className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/35 text-indigo-200 font-mono"
+                      >
+                        {compactKin}
+                        <span className="ml-1 text-indigo-200 font-sans">· 经验估算</span>
+                      </span>
+                      {renderBarrierBadge(alreadyHasBarrier)}
+                    </>
                   );
                 }
                 if (s2 && s2.deltaGKjMol != null && s2.deltaGSource) {
                   return (
-                    <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-200 font-mono">
-                      ΔG ≈ {s2.deltaGKjMol > 0 ? '+' : ''}
-                      {s2.deltaGKjMol} kJ/mol · {s2.deltaGSource}
-                    </span>
+                    <>
+                      <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-200 font-mono">
+                        ΔG ≈ {s2.deltaGKjMol > 0 ? '+' : ''}
+                        {s2.deltaGKjMol} kJ/mol · {s2.deltaGSource}
+                      </span>
+                      {renderBarrierBadge(false)}
+                    </>
                   );
                 }
-                return null;
+                return renderBarrierBadge(false);
               })()}
               {lastSandboxReport.stage2Report?.participatingTracks?.map((trackName) => (
                 <span
