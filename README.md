@@ -8,18 +8,18 @@
 2D 结构式绘制与反应推演 · 多标签页合成画布 · 3D 构象与量子计算 · 56 万级离线库 / ELN 实验单 / AI 辅助
 
 <!-- Row 1: Release, Community, CI & License -->
-[![Release](https://img.shields.io/github/v/release/Moscenk/Carbene?style=flat-square&color=C8231B&label=Release)](https://github.com/Moscenk/Carbene/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Moscenk/Carbene/total?style=flat-square&color=111111&label=Downloads)](https://github.com/Moscenk/Carbene/releases)
+[![Release](https://img.shields.io/github/v/release/Moscenk/Carbene?style=flat-square&color=1446A0&label=Release)](https://github.com/Moscenk/Carbene/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Moscenk/Carbene/total?style=flat-square&color=0F766E&label=Downloads)](https://github.com/Moscenk/Carbene/releases)
 [![Stars](https://img.shields.io/github/stars/Moscenk/Carbene?style=flat-square&color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-C8231B?style=flat-square&logo=gnu&logoColor=white)](COPYING)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-475569?style=flat-square&logo=gnu&logoColor=white)](COPYING)
 
 <!-- Row 2: Tech Stack, Runtime & Demo -->
 [![Rust](https://img.shields.io/badge/Rust-chem--core-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
 [![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
-[![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-Rust%20Native-111111?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-Rust%20Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
 [![Web Demo](https://img.shields.io/badge/Web%20Demo-Web%20Lite-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 
