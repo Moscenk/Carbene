@@ -25,7 +25,7 @@
 
 ![Carbene v0.7.0 统一反应执行管线、宏观实验引擎、论文出版排版与全平台分级架构](docs/assets/editions-architecture-v070.svg)
 
-![Carbene workbench in the default epaper-warm theme: multi-tab synthesis canvas, maleic anhydride + glycerol ring-opening with textbook 120° ester geometry, L1–L4 systematic Chinese & English IUPAC naming, green-metrics ELN bar, and live 3D trajectory](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.7.0 构成主义大色块工作台：多标签合成画布、包豪斯纯白默认主题、统一更纱黑体排版、双区画布操作坞与实时 3D 分子表面](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -40,6 +40,12 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
 ### v0.7.0 新特性亮点
+- **构成主义视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
+  - 全站切换至**构成主义海报（Constructivist Poster）**视觉语言：默认纯白基底（`包豪斯纯白`）、0px 直角几何大色块、统一 1px 建筑外廓线、全站内置 **Sarasa UI SC（更纱黑体）** 彻底消除中英文字体混用与锯齿，并重排顶栏布局（左侧文件流 + 居中搜索大色块 + 右侧历史/检查器/AI/逆合成/视图/工具箱/引擎/⌘K），「主题与配色」归入「视图」菜单；
+  - 新增**「鲜明 / 朴素」**一键风格基调切换，将 6 套内置主题按气质自然分组：**鲜明构成派**（`包豪斯纯白` / `冷白构成` / `暗夜构成`）与**朴素克制派**（`电纸书暖纸` / `护眼松绿纸` / `纯黑白灰`），不再强行混用风格。
+- **2D 四档氢显示（带全图避碰）、对称画布交互与 3D 表面渲染修复**：
+  - 顶栏「视图」新增 **2D 氢原子四档显示（智能 / 全展开 / 杂原子 / 全合并）**，内置端基 120°/90° 几何排布与全图原子/键段净空避碰算法，杜绝显式 `X–H` 键落入其他化学键中间；
+  - 画布底部重构为构成主义双区操作坞，支持「选择/拖动」对称右键交互（选择模式右键平移、拖动模式右键矩形框选）；修复 3Dmol.js `VdW` 范德华表面与 `极性 (ESP)` 全原子 Gasteiger–Marsili 部分电荷静电势表面同步渲染；产物卡片写入严格幂等防重复。
 - **架构升级：统一反应执行管线与零告警工程底座**：
   - 新增 `src/kernel/reactionPipeline.ts` 统一反应执行管线（`executeUnifiedReactionPipeline` 与 `buildEngineRuntimeRegistry`），将一阶段规则/热力学漏斗、二阶段异步 AI/量子校验（支持 `AbortSignal` 与耗时遥测）及宏观实验快照收口至单一强类型契约；
   - 彻底消除 Vite 打包时的 `chem-engines <-> chem-knowledge-data` 循环分包警告，并清零 Rust 侧全部 7 条编译告警；修复 Android CI 流水线自动将 `Carbene-0.7.0-android-arm64.apk` 挂载至 GitHub Release。
@@ -124,7 +130,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 #### 7. ELN 实验记录单导出、科研出版格式与绿色便携
 - **一键 ELN 实验单导出**：底部投料收率栏（`StoichBar`）与导出中心可按百科密度自动将液体投料质量换算为精确体积（`mL` / `μL`），汇集绿色化学评级、同锅安全警告与反应路线 ACS 矢量图，支持导出 **Markdown (`.md`)**、**打印版实验单 (`.html`/PDF)** 与 **Excel 投料表 (`.csv`)**。
-- **科研导出、独立引擎中心与 5 套语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.chemdoc`；顶栏将「**期刊/论文导出**」与「**本地计算引擎中心**」彻底解耦；内置 5 套护眼与专业语义主题（`epaper-warm` 默认暖纸、`dark-slate` 暗夜、`sage-paper` 鼠尾草纸、`lab-blueprint` 蓝图、`mono-high-contrast` 高对比黑白灰），采用 3 级语义 CSS 变量体系并通过 WCAG 457 组对比度门禁。
+- **科研导出、独立引擎中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.chemdoc`；顶栏将「**期刊/论文导出**」与「**本地计算引擎中心**」彻底解耦；内置 6 套主题分为**鲜明构成派**（`包豪斯纯白` 默认、`冷白构成`、`暗夜构成`）与**朴素克制派**（`电纸书暖纸`、`护眼松绿纸`、`纯黑白灰`），支持一键「鲜明/朴素」切换并通过全量 WCAG 对比度门禁。
 - **三档发行版与 Windows NSIS 组件安装器**：
   - **Lite 轻量核心版**（`portable-lite.zip`）：仅核心程序（含 `onnxruntime.dll`），不含完整离线物质库 / xTB / T5 权重，缺失时自动优雅降级；
   - **Standard 标准版（默认推荐）**（`portable-standard.zip`）：核心程序 + 完整 `data/kb/carbene_core.sqlite`（56.7 万物质 + 12 张参考表）；
@@ -186,6 +192,12 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 
 ### What's New in v0.7.0
 
+- **Constructivist Poster UI & Vivid / Plain Dual-Tone 6-Theme System**:
+  - Redesigns the entire workbench in a crisp **Constructivist Poster** language (`bauhaus-studio` pure-white default, 0px architectural geometry, unified 1px structural borders, flat tonal color blocks, bundled **Sarasa UI SC** font everywhere, and a rebalanced top toolbar with **Theme & Palette** moved into the **View** menu).
+  - Adds a 1-click **Vivid / Plain** (`鲜明 / 朴素`) style-tone switcher grouping the 6 built-in themes into **Vivid Constructivist** (`Bauhaus Pure White`, `Cool Constructivist`, `Dark Constructivist`) and **Plain Paper & Ink** (`E-Paper Warm`, `Forest Sage`, `Monochrome High-Contrast`).
+- **4-Mode 2D Hydrogen Display, Symmetric Canvas Controls & 3D Surface Fixes**:
+  - Adds 4-mode 2D hydrogen display (`Smart / All / Heteroatom / Merged`) with textbook terminal bond angles and full-graph atom/bond collision avoidance so explicit `X–H` bonds never overlap adjacent bonds.
+  - Rebuilds the bottom canvas dock into a two-zone Constructivist bar with symmetric right-click drag-pan (`Select` mode) and right-click marquee box-select (`Pan` mode), fixes synchronous 3D `VdW` and `ESP` polarity surface rendering (all-atom Gasteiger–Marsili charges), and enforces idempotent product card writes.
 - **Architecture Upgrade & Zero-Warning Build Pipeline**:
   - Introduces a unified reaction execution pipeline and runtime registry (`src/kernel/reactionPipeline.ts`) consolidating Stage 1 deterministic chemistry, Stage 2 async AI/quantum verification (`AbortSignal` + telemetry), and macroscopic process snapshots under one strongly typed contract.
   - Eliminates the `chem-engines <-> chem-knowledge-data` circular Vite chunk warning, clears all 7 Rust compiler warnings, and wires `android.yml` to automatically attach `Carbene-0.7.0-android-arm64.apk` to GitHub Releases.

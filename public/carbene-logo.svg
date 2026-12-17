@@ -1,22 +1,7 @@
 <svg width="512" height="512" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="cb-mono-bg" x1="50" y1="3" x2="50" y2="97" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#24262B" />
-      <stop offset="48%" stop-color="#121316" />
-      <stop offset="100%" stop-color="#07080A" />
-    </linearGradient>
-    <linearGradient id="cb-mono-fg" x1="50" y1="26" x2="50" y2="69" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" />
-      <stop offset="100%" stop-color="#D6DBE2" />
-    </linearGradient>
-    <linearGradient id="cb-mono-rim" x1="50" y1="3" x2="50" y2="97" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04" />
-    </linearGradient>
-  </defs>
-  <rect x="3" y="3" width="94" height="94" rx="23" fill="url(#cb-mono-bg)" stroke="url(#cb-mono-rim)" stroke-width="1.8" />
-  <circle cx="38.5" cy="33.5" r="6.4" fill="url(#cb-mono-fg)" />
-  <circle cx="61.5" cy="33.5" r="6.4" fill="url(#cb-mono-fg)" />
+  <rect x="0" y="0" width="100" height="100" fill="#C8231B" />
+  <circle cx="38.5" cy="33.5" r="6.8" fill="#FFFFFF" />
+  <circle cx="61.5" cy="33.5" r="6.8" fill="#FFFFFF" />
   <!-- Exact 133.7 deg bond angle: half-angle = 66.85 deg -->
-  <path d="M 18.74 65.37 L 50 52 L 81.26 65.37" stroke="url(#cb-mono-fg)" stroke-width="7.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 18.74 65.37 L 50 52 L 81.26 65.37" stroke="#FFFFFF" stroke-width="8.2" stroke-linecap="square" stroke-linejoin="miter" />
 </svg>

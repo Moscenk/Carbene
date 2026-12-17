@@ -188,6 +188,7 @@ import {
   UI_SCALE_MAX,
   UI_SCALE_MIN,
   type CustomThemeColors,
+  type StyleTone,
 } from '../theme/themes';
 import {
   analyzeChemWorker,
@@ -895,6 +896,8 @@ export interface WorkspaceState {
   isPredictingReaction: boolean;
   lastReactionPrediction: ReactionPredictionResult | null;
   themeId: string;
+  /** 风格基调：鲜明构成派 / 朴素克制派 */
+  styleTone: StyleTone;
   customColors: CustomThemeColors;
   /** 界面整体缩放倍率（含间距与图标） */
   uiScale: number;
@@ -1148,6 +1151,7 @@ export interface WorkspaceState {
     }
   ) => Promise<void>;
   setThemePreset: (themeId: string) => void;
+  setStyleTone: (tone: StyleTone) => void;
   updateCustomColor: (key: keyof CustomThemeColors, hex: string) => void;
   /** 设置界面整体缩放倍率（含间距与图标） */
   setUiScale: (value: number) => void;
@@ -1213,7 +1217,9 @@ const initialActiveNodeId = persistedTabs
   ? (initialTabs.find((t) => t.id === initialActiveTabId)?.activeNodeId ?? initialDoc.nodes[0]?.id ?? '')
   : '';
 const initialThemePersisted = loadPersistedTheme();
-applyThemeToDocument(resolveTheme(initialThemePersisted.themeId, initialThemePersisted.customColors));
+const initialResolvedTheme = resolveTheme(initialThemePersisted.themeId, initialThemePersisted.customColors);
+const initialStyleTone: StyleTone = initialThemePersisted.styleTone ?? initialResolvedTheme.styleTone ?? 'vivid';
+applyThemeToDocument(initialResolvedTheme, initialStyleTone);
 applyScaleToDocument(initialThemePersisted.uiScale ?? 1, initialThemePersisted.textScale ?? 1);
 let latest3DJobId = 0;
 let latestAnalysisJobId = 0;
@@ -1370,6 +1376,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   isPredictingReaction: false,
   lastReactionPrediction: null,
   themeId: initialThemePersisted.themeId,
+  styleTone: initialStyleTone,
   customColors: initialThemePersisted.customColors,
   uiScale: initialThemePersisted.uiScale ?? 1,
   textScale: initialThemePersisted.textScale ?? 1,
@@ -5373,9 +5380,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }
       : get().customColors;
     const theme = resolveTheme(themeId, nextCustom);
-    applyThemeToDocument(theme);
+    const nextTone: StyleTone = preset ? preset.styleTone : get().styleTone;
+    applyThemeToDocument(theme, nextTone);
     savePersistedTheme({
       themeId,
+      styleTone: nextTone,
       customColors: nextCustom,
       uiScale: get().uiScale,
       textScale: get().textScale,
@@ -5383,16 +5392,53 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     window.setTimeout(() => void get().persistCurrentConfig(), 0);
     set({
       themeId,
+      styleTone: nextTone,
       customColors: nextCustom,
-      statusMessage: `已切换外观主题：${theme.name}`,
+      statusMessage: `已切换外观主题：${theme.name}（${nextTone === 'vivid' ? '鲜明构成' : '朴素克制'}）`,
+    });
+  },
+  setStyleTone: (tone) => {
+    const currentId = get().themeId;
+    const currentPreset = THEME_PRESETS.find((t) => t.id === currentId);
+    const targetPreset =
+      currentId !== 'custom' && currentPreset && currentPreset.styleTone !== tone
+        ? (THEME_PRESETS.find((t) => t.styleTone === tone) ?? currentPreset)
+        : currentPreset;
+    const nextThemeId = targetPreset ? targetPreset.id : currentId;
+    const nextCustom: CustomThemeColors = targetPreset
+      ? {
+          canvasBg: targetPreset.canvasBg,
+          surface: targetPreset.surface,
+          ink: targetPreset.ink,
+          border: targetPreset.border,
+          accent: targetPreset.accent,
+          viewer3dBg: targetPreset.viewer3dBg,
+        }
+      : get().customColors;
+    const theme = resolveTheme(nextThemeId, nextCustom);
+    applyThemeToDocument(theme, tone);
+    savePersistedTheme({
+      themeId: nextThemeId,
+      styleTone: tone,
+      customColors: nextCustom,
+      uiScale: get().uiScale,
+      textScale: get().textScale,
+    });
+    window.setTimeout(() => void get().persistCurrentConfig(), 0);
+    set({
+      themeId: nextThemeId,
+      styleTone: tone,
+      customColors: nextCustom,
+      statusMessage: `已切换风格基调：${tone === 'vivid' ? '鲜明构成派' : '朴素克制派'} · ${theme.name}`,
     });
   },
   updateCustomColor: (key, hex) => {
     const nextCustom: CustomThemeColors = { ...get().customColors, [key]: hex };
     const theme = resolveTheme('custom', nextCustom);
-    applyThemeToDocument(theme);
+    applyThemeToDocument(theme, get().styleTone);
     savePersistedTheme({
       themeId: 'custom',
+      styleTone: get().styleTone,
       customColors: nextCustom,
       uiScale: get().uiScale,
       textScale: get().textScale,

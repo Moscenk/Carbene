@@ -350,15 +350,15 @@ export const App: React.FC = () => {
                 onClick={() => {
                   if (!isEditing) switchTab(tab.id);
                 }}
-                className={`group relative inline-flex items-center gap-1.5 h-8 px-2.5 rounded-t-lg text-[calc(0.6875rem*var(--cb-text-scale))] border border-b-0 transition-all shrink-0 cursor-pointer ${
+                className={`group relative inline-flex items-center gap-1.5 h-8 px-3 text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-slate-900 text-slate-100 border-slate-700 border-t-2 border-t-sky-400 font-semibold shadow-sm'
-                    : 'bg-slate-950/60 text-slate-400 border-transparent hover:bg-slate-900/70 hover:text-slate-200'
+                    ? 'cb-block-active border-t-[3px] border-t-[var(--cb-bauhaus-red)] font-bold'
+                    : 'cb-btn-secondary font-medium'
                 }`}
               >
                 <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    nodeCount > 0 ? 'bg-emerald-400' : 'bg-slate-600'
+                  className={`cb-geo-dot w-1.5 h-1.5 shrink-0 ${
+                    nodeCount > 0 ? 'bg-emerald-400' : 'bg-slate-500'
                   }`}
                 />
                 {isEditing ? (
@@ -399,7 +399,11 @@ export const App: React.FC = () => {
                     {displayTitle}
                   </button>
                 )}
-                <span className="px-1 py-0 rounded bg-slate-800/80 text-slate-400 font-mono text-[10px] shrink-0">
+                <span
+                  className={`px-1 py-0 font-mono text-[10px] shrink-0 ${
+                    isActive ? 'opacity-80' : 'opacity-70'
+                  }`}
+                >
                   {nodeCount > 0 ? nodeCount : (locale === 'en' ? 'empty' : '空')}
                 </span>
                 <button
@@ -410,7 +414,7 @@ export const App: React.FC = () => {
                   }}
                   aria-label="Close tab"
                   title={tabs.length <= 1 ? (locale === 'en' ? 'Reset to blank canvas' : '关闭并重置为空白画布') : (locale === 'en' ? 'Close tab (Alt+W)' : '关闭标签页 (Alt+W)')}
-                  className={`p-0.5 rounded text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-opacity ${
+                  className={`p-0.5 hover:text-rose-400 transition-opacity ${
                     isActive ? 'opacity-90' : 'opacity-60 group-hover:opacity-100'
                   }`}
                 >
@@ -429,16 +433,16 @@ export const App: React.FC = () => {
               setShowNewTabMenu(false);
               newTab();
             }}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-l-md bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 hover:text-slate-100"
+            className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold"
             title={locale === 'en' ? 'New blank canvas tab (Alt+N)' : '新建空白画布标签页 (Alt+N)'}
           >
-            <Plus className="w-3.5 h-3.5 text-sky-400" />
+            <Plus className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{locale === 'en' ? 'New Canvas' : '新画布'}</span>
           </button>
           <button
             type="button"
             onClick={() => setShowNewTabMenu((v) => !v)}
-            className="px-1.5 py-1 rounded-r-md bg-slate-900/80 hover:bg-slate-800 border border-l-0 border-slate-800 text-slate-400 hover:text-slate-100"
+            className="cb-btn-secondary px-1.5 py-1"
             title={locale === 'en' ? 'New tab from template' : '从预设教学模板新建画布标签页'}
           >
             <ChevronDown className="w-3.5 h-3.5" />
@@ -446,7 +450,7 @@ export const App: React.FC = () => {
           {showNewTabMenu && (
             <div
               onMouseLeave={() => setShowNewTabMenu(false)}
-              className="absolute right-0 top-full mt-1 z-50 w-60 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
+              className="cb-bauhaus-card absolute right-0 top-full mt-1 z-50 w-60 bg-slate-900 py-1 text-xs text-slate-200"
             >
               <button
                 type="button"
@@ -490,7 +494,7 @@ export const App: React.FC = () => {
           <div
             style={{ left: tabCtxMenu.x, top: tabCtxMenu.y }}
             onMouseLeave={() => setTabCtxMenu(null)}
-            className="fixed z-50 w-44 rounded-xl bg-slate-900 border border-slate-700 shadow-2xl py-1 text-xs text-slate-200"
+            className="cb-bauhaus-card fixed z-50 w-44 bg-slate-900 py-1 text-xs text-slate-200"
           >
             <button
               type="button"
@@ -605,8 +609,8 @@ export const App: React.FC = () => {
         )}
       </div>
 
-      {/* 底部精简状态栏 */}
-      <footer data-layer="toolbar" className="min-h-7 shrink-0 bg-slate-900 border-t border-slate-800 px-3 py-1 flex items-center justify-between gap-3 whitespace-nowrap text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 overflow-x-auto no-scrollbar">
+      {/* 底部精简状态栏（构成主义平面色块 + 统一 1px 顶线） */}
+      <footer data-layer="toolbar" className="min-h-7 shrink-0 bg-slate-950 border-t border-slate-800 px-3 py-1 flex items-center justify-between gap-3 whitespace-nowrap text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden whitespace-nowrap">
           <span className="text-slate-200 font-medium truncate min-w-0 max-w-[220px] shrink">
             {activeNode?.title ?? '空白画布'}
@@ -648,7 +652,7 @@ export const App: React.FC = () => {
               type="button"
               onClick={openEnginesModal}
               title="点击打开计算引擎中心（配置/安装 ReactionT5、GFN2-xTB、OpenBabel）"
-              className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 hover:text-slate-200 transition-colors"
+              className="cb-btn-secondary hidden md:inline-flex items-center gap-1 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors"
             >
               <Cpu className="w-3 h-3" />
               {isReactionModelReady(reactionModelStatus) ? 'ReactionT5✓' : 'ReactionT5○'} ·{' '}

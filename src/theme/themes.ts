@@ -1,7 +1,13 @@
+export type StyleTone = 'vivid' | 'plain';
+
 export interface ThemePalette {
   id: string;
   name: string;
   description: string;
+  /** 主题所属风格家族：vivid = 鲜明构成派（海报大色块），plain = 朴素克制派（纸墨舒缓） */
+  styleTone: StyleTone;
+  /** 鲜明构成派主几何锚色（朴素模式下自动退让为克制主色 accent） */
+  posterAccent: string;
   isDark: boolean;
   canvasBg: string;
   surface: string;
@@ -29,12 +35,14 @@ export const THEME_PRESETS: ThemePalette[] = [
   {
     id: 'bauhaus-studio',
     name: '包豪斯纯白',
-    description: '默认 · 纯白基底与构成主义硬朗墨线、三原色几何色块，极简高反差',
+    description: '默认 · 纯白基底、构成主义红黑大色块与极简建筑细线',
+    styleTone: 'vivid',
+    posterAccent: '#C8231B',
     isDark: false,
     canvasBg: '#FFFFFF',
     surface: '#FFFFFF',
-    surfaceAlt: '#F4F4F1',
-    border: '#1A1A1A',
+    surfaceAlt: '#ECEBE6',
+    border: '#D8D6CE',
     ink: '#111111',
     inkMuted: '#525252',
     accent: '#1446A0',
@@ -44,89 +52,99 @@ export const THEME_PRESETS: ThemePalette[] = [
     viewer3dBg: '#F8F8F6',
   },
   {
+    id: 'lab-blueprint',
+    name: '冷白构成',
+    description: '冷白建筑平面与普鲁士蓝、朱红几何色块，锐利干练',
+    styleTone: 'vivid',
+    posterAccent: '#D93025',
+    isDark: false,
+    canvasBg: '#F4F7FA',
+    surface: '#FFFFFF',
+    surfaceAlt: '#E6EDF5',
+    border: '#CBD5E1',
+    ink: '#0F223A',
+    inkMuted: '#475569',
+    accent: '#0B57D0',
+    accentFg: '#FFFFFF',
+    bondStroke: '#0F223A',
+    dotColor: '#94A3B8',
+    viewer3dBg: '#F1F5F9',
+  },
+  {
+    id: 'dark-slate',
+    name: '暗夜构成',
+    description: '深炭黑平面与高对比电光青、构成红大色块，适合夜间专注',
+    styleTone: 'vivid',
+    posterAccent: '#E11D48',
+    isDark: true,
+    canvasBg: '#0A0E17',
+    surface: '#111827',
+    surfaceAlt: '#1B2436',
+    border: '#273449',
+    ink: '#F1F5F9',
+    inkMuted: '#94A3B8',
+    accent: '#38BDF8',
+    accentFg: '#0A0E17',
+    bondStroke: '#CBD5E1',
+    dotColor: '#334155',
+    viewer3dBg: '#0E1422',
+  },
+  {
     id: 'epaper-warm',
     name: '电纸书暖纸',
-    description: '候选 · 温润暖米白纸底与浓墨线条，融合构成派几何框架',
+    description: '朴素 · 温润暖米白纸底、浓墨细线与克制蓝灰点缀，护眼耐看',
+    styleTone: 'plain',
+    posterAccent: '#365872',
     isDark: false,
-    canvasBg: '#EDEAE1',
-    surface: '#FAF8F3',
-    surfaceAlt: '#F3EFE6',
-    border: '#B8B1A1',
-    ink: '#1C1B18',
-    inkMuted: '#635E52',
-    accent: '#275680',
-    accentFg: '#FAF8F3',
-    bondStroke: '#1C1B18',
+    canvasBg: '#F2EEE4',
+    surface: '#FAF7F0',
+    surfaceAlt: '#EAE3D5',
+    border: '#CFC7B8',
+    ink: '#24201A',
+    inkMuted: '#635C50',
+    accent: '#365872',
+    accentFg: '#FAF7F0',
+    bondStroke: '#24201A',
     dotColor: '#BFB9AA',
-    viewer3dBg: '#F2EFE8',
+    viewer3dBg: '#F3EFE6',
+  },
+  {
+    id: 'sage-paper',
+    name: '护眼松绿纸',
+    description: '朴素 · 微松绿档案纸底与沉静松墨色，舒缓长时浏览复杂路线',
+    styleTone: 'plain',
+    posterAccent: '#276749',
+    isDark: false,
+    canvasBg: '#EAF1EC',
+    surface: '#F7FAF7',
+    surfaceAlt: '#E2ECE4',
+    border: '#C4D4C8',
+    ink: '#18241C',
+    inkMuted: '#4E6354',
+    accent: '#276749',
+    accentFg: '#F7FAF7',
+    bondStroke: '#18241C',
+    dotColor: '#9BB0A0',
+    viewer3dBg: '#EEF4EF',
   },
   {
     id: 'mono-high-contrast',
-    name: '纯黑白灰高对比',
-    description: '无冷暖偏向 · 极致黑白灰水墨屏与 ACS 印刷对比度',
+    name: '纯黑白灰',
+    description: '朴素 · 零彩色偏向，纯粹水墨灰阶与 ACS 印刷级对比度',
+    styleTone: 'plain',
+    posterAccent: '#000000',
     isDark: false,
-    canvasBg: '#EAEAEA',
+    canvasBg: '#F2F2F2',
     surface: '#FFFFFF',
-    surfaceAlt: '#F4F4F4',
-    border: '#B8B8B8',
+    surfaceAlt: '#E8E8E8',
+    border: '#C8C8C8',
     ink: '#000000',
-    inkMuted: '#525252',
+    inkMuted: '#4A4A4A',
     accent: '#171717',
     accentFg: '#FFFFFF',
     bondStroke: '#000000',
     dotColor: '#A3A3A3',
     viewer3dBg: '#F6F6F6',
-  },
-  {
-    id: 'dark-slate',
-    name: '经典暗夜',
-    description: '低照度深蓝灰底色，适合夜间高专注度科研工作',
-    isDark: true,
-    canvasBg: '#080D1A',
-    surface: '#0F172A',
-    surfaceAlt: '#0B1120',
-    border: '#1E293B',
-    ink: '#F1F5F9',
-    inkMuted: '#94A3B8',
-    accent: '#38BDF8',
-    accentFg: '#0B1120',
-    bondStroke: '#CBD5E1',
-    dotColor: '#334155',
-    viewer3dBg: '#0B1120',
-  },
-  {
-    id: 'lab-blueprint',
-    name: '冷白实验室',
-    description: '清爽中性冷白与科研钴蓝，贴近精密仪器界面',
-    isDark: false,
-    canvasBg: '#E8EFF5',
-    surface: '#FFFFFF',
-    surfaceAlt: '#F1F5F9',
-    border: '#CBD5E1',
-    ink: '#0F2942',
-    inkMuted: '#475569',
-    accent: '#1D4ED8',
-    accentFg: '#FFFFFF',
-    bondStroke: '#0F2942',
-    dotColor: '#94A3B8',
-    viewer3dBg: '#F1F5F9',
-  },
-  {
-    id: 'sage-paper',
-    name: '护眼松绿纸',
-    description: '微松绿档案纸色，柔和舒缓长时间浏览复杂路线',
-    isDark: false,
-    canvasBg: '#E5ECE6',
-    surface: '#F7FAF7',
-    surfaceAlt: '#EDF3ED',
-    border: '#C6D4C8',
-    ink: '#18241C',
-    inkMuted: '#526658',
-    accent: '#2E6F52',
-    accentFg: '#F7FAF7',
-    bondStroke: '#18241C',
-    dotColor: '#9BB0A0',
-    viewer3dBg: '#EFF4EF',
   },
 ];
 
@@ -174,6 +192,8 @@ export function buildCustomTheme(colors: CustomThemeColors): ThemePalette {
     id: 'custom',
     name: '自定义配色',
     description: '用户自定义的专属配色方案',
+    styleTone: 'vivid',
+    posterAccent: colors.accent,
     isDark: dark,
     canvasBg: colors.canvasBg,
     surface: colors.surface,
@@ -213,6 +233,8 @@ export const TEXT_SCALE_MAX = 1.8;
 
 export interface PersistedThemeState {
   themeId: string;
+  /** 视觉风格基调：鲜明构成派（vivid） / 朴素克制派（plain） */
+  styleTone?: StyleTone;
   customColors: CustomThemeColors;
   /** 界面整体缩放倍率（含间距、图标） */
   uiScale?: number;
@@ -271,8 +293,14 @@ export function loadPersistedTheme(): PersistedThemeState {
       return fallback;
     }
     const parsed = JSON.parse(raw) as Partial<PersistedThemeState>;
+    const resolvedThemeId = parsed.themeId || DEFAULT_THEME_ID;
+    const matchedPreset = THEME_PRESETS.find((t) => t.id === resolvedThemeId);
     return {
-      themeId: parsed.themeId || DEFAULT_THEME_ID,
+      themeId: resolvedThemeId,
+      styleTone:
+        parsed.styleTone === 'vivid' || parsed.styleTone === 'plain'
+          ? parsed.styleTone
+          : (matchedPreset?.styleTone ?? 'vivid'),
       customColors: {
         ...fallback.customColors,
         ...(parsed.customColors || {}),
@@ -298,11 +326,13 @@ export function resolveTheme(themeId: string, customColors: CustomThemeColors): 
   return THEME_PRESETS.find((t) => t.id === themeId) || THEME_PRESETS[0];
 }
 
-export function applyThemeToDocument(theme: ThemePalette): void {
+export function applyThemeToDocument(theme: ThemePalette, styleToneOverride?: StyleTone): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  const tone: StyleTone = styleToneOverride ?? theme.styleTone ?? 'vivid';
   root.setAttribute('data-theme-mode', theme.isDark ? 'dark' : 'light');
   root.setAttribute('data-theme-id', theme.id);
+  root.setAttribute('data-style-tone', tone);
   root.classList.toggle('dark', theme.isDark);
 
   root.style.setProperty('--cb-canvas', theme.canvasBg);
@@ -317,6 +347,10 @@ export function applyThemeToDocument(theme: ThemePalette): void {
   root.style.setProperty('--cb-dot', theme.dotColor);
   root.style.setProperty('--cb-3d-bg', theme.viewer3dBg);
   root.style.setProperty('--cb-mol-bg', theme.surface);
+  root.style.setProperty(
+    '--cb-bauhaus-red',
+    tone === 'plain' ? theme.accent : (theme.posterAccent || '#C8231B'),
+  );
 }
 
 /** 浅色纸墨模式下使用高对比印刷 CPK 色，暗夜模式保留高明度元素色 */

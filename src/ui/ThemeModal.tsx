@@ -22,8 +22,10 @@ export const ThemeModal: React.FC = () => {
   const open = useWorkspaceStore((s) => s.showThemeModal);
   const setOpen = useWorkspaceStore((s) => s.setShowThemeModal);
   const themeId = useWorkspaceStore((s) => s.themeId);
+  const styleTone = useWorkspaceStore((s) => s.styleTone);
   const customColors = useWorkspaceStore((s) => s.customColors);
   const setThemePreset = useWorkspaceStore((s) => s.setThemePreset);
+  const setStyleTone = useWorkspaceStore((s) => s.setStyleTone);
   const updateCustomColor = useWorkspaceStore((s) => s.updateCustomColor);
   const uiScale = useWorkspaceStore((s) => s.uiScale);
   const textScale = useWorkspaceStore((s) => s.textScale);
@@ -64,71 +66,115 @@ export const ThemeModal: React.FC = () => {
         </div>
 
         <div className="p-4 overflow-y-auto space-y-5">
-          {/* 内置预设方案 */}
-          <section>
-            <div className="text-xs font-semibold text-slate-200 mb-2.5">
-              内置配色预设（点击即时生效）
+          {/* 风格基调切换：鲜明构成派 vs 朴素克制派 */}
+          <section className="bg-slate-950 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div>
+              <div className="text-xs font-semibold text-slate-100">视觉风格基调</div>
+              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                鲜明模式启用包豪斯/构成主义大色块；朴素模式回归电纸书/档案纸温润克制
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-              {THEME_PRESETS.map((preset) => {
-                const active = themeId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setThemePreset(preset.id)}
-                    className={`text-left rounded-lg p-2.5 border transition-all ${
-                      active
-                        ? 'border-sky-400 ring-2 ring-sky-500/25 bg-slate-950/60'
-                        : 'border-slate-800 hover:border-slate-600 bg-slate-950/30'
-                    }`}
-                  >
-                    {/* 色卡预览条 */}
-                    <div
-                      className="h-10 rounded-md border mb-2 p-1.5 flex items-center justify-between"
-                      style={{
-                        backgroundColor: preset.canvasBg,
-                        borderColor: preset.border,
-                      }}
-                    >
-                      <div
-                        className="h-full w-14 rounded border flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] font-bold font-mono"
-                        style={{
-                          backgroundColor: preset.surface,
-                          borderColor: preset.border,
-                          color: preset.ink,
-                        }}
-                      >
-                        Cb
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border"
-                          style={{ backgroundColor: preset.ink, borderColor: preset.border }}
-                        />
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border"
-                          style={{ backgroundColor: preset.accent, borderColor: preset.border }}
-                        />
-                        <span
-                          className="w-3.5 h-3.5 rounded-full border"
-                          style={{ backgroundColor: preset.viewer3dBg, borderColor: preset.border }}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-semibold text-slate-100">{preset.name}</span>
-                      {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
-                    </div>
-                    <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5 leading-snug">
-                      {preset.description}
-                    </p>
-                  </button>
-                );
-              })}
+            <div className="inline-flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setStyleTone('vivid')}
+                className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  styleTone === 'vivid' ? 'cb-block-active' : 'cb-btn-secondary'
+                }`}
+              >
+                鲜明 · 构成派
+              </button>
+              <button
+                type="button"
+                onClick={() => setStyleTone('plain')}
+                className={`px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  styleTone === 'plain' ? 'cb-block-active' : 'cb-btn-secondary'
+                }`}
+              >
+                朴素 · 纸墨派
+              </button>
             </div>
           </section>
+
+          {/* 分类展示内置预设方案：鲜明构成派 & 朴素克制派 */}
+          {(
+            [
+              {
+                tone: 'vivid' as const,
+                title: '鲜明构成派（海报大色块 · 高反差）',
+                items: THEME_PRESETS.filter((p) => p.styleTone === 'vivid'),
+              },
+              {
+                tone: 'plain' as const,
+                title: '朴素克制派（电纸书 / 护眼档案纸 / 纯水墨）',
+                items: THEME_PRESETS.filter((p) => p.styleTone === 'plain'),
+              },
+            ]
+          ).map((group) => (
+            <section key={group.tone}>
+              <div className="text-xs font-semibold text-slate-200 mb-2">
+                {group.title}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {group.items.map((preset) => {
+                  const active = themeId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setThemePreset(preset.id)}
+                      className={`text-left p-2.5 transition-colors ${
+                        active
+                          ? 'bg-slate-950 border-t-[3px] border-t-[var(--cb-bauhaus-red)]'
+                          : 'bg-slate-950/60 hover:bg-slate-950'
+                      }`}
+                    >
+                      {/* 色卡预览条 */}
+                      <div
+                        className="h-10 mb-2 p-1.5 flex items-center justify-between cb-keep-border border"
+                        style={{
+                          backgroundColor: preset.canvasBg,
+                          borderColor: preset.border,
+                        }}
+                      >
+                        <div
+                          className="h-full w-14 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] font-bold font-mono"
+                          style={{
+                            backgroundColor: preset.styleTone === 'vivid' ? preset.ink : preset.surfaceAlt,
+                            color: preset.styleTone === 'vivid' ? preset.surface : preset.ink,
+                          }}
+                        >
+                          Cb
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span
+                            className="w-3.5 h-3.5"
+                            style={{ backgroundColor: preset.posterAccent }}
+                          />
+                          <span
+                            className="w-3.5 h-3.5"
+                            style={{ backgroundColor: preset.accent }}
+                          />
+                          <span
+                            className="w-3.5 h-3.5"
+                            style={{ backgroundColor: preset.ink }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-semibold text-slate-100">{preset.name}</span>
+                        {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
+                      </div>
+                      <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5 leading-snug">
+                        {preset.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
 
           {/* 界面缩放与文字大小 */}
           <section className="pt-3 border-t border-slate-800">
@@ -293,10 +339,10 @@ export const ThemeModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setThemePreset(DEFAULT_THEME_ID)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
               >
                 <RotateCcw className="w-3 h-3" />
-                恢复电纸书默认
+                恢复默认主题
               </button>
             </div>
 

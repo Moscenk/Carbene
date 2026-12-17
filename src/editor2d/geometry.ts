@@ -231,18 +231,127 @@ export function expandGraphHydrogensForDisplay(
   for (const a of graph.atoms) atomById.set(a.id, a);
 
   const neighborAnglesByAtom = new Map<number, number[]>();
-  for (const a of graph.atoms) neighborAnglesByAtom.set(a.id, []);
+  const maxBondOrderByAtom = new Map<number, number>();
+  for (const a of graph.atoms) {
+    neighborAnglesByAtom.set(a.id, []);
+    maxBondOrderByAtom.set(a.id, 1);
+  }
+  const heavyBondLengths: number[] = [];
   for (const b of graph.bonds) {
     const u = atomById.get(b.from);
     const v = atomById.get(b.to);
     if (!u || !v) continue;
-    neighborAnglesByAtom
-      .get(u.id)!
-      .push(Math.atan2(v.pos_2d[1] - u.pos_2d[1], v.pos_2d[0] - u.pos_2d[0]));
-    neighborAnglesByAtom
-      .get(v.id)!
-      .push(Math.atan2(u.pos_2d[1] - v.pos_2d[1], u.pos_2d[0] - v.pos_2d[0]));
+    const dx = v.pos_2d[0] - u.pos_2d[0];
+    const dy = v.pos_2d[1] - u.pos_2d[1];
+    const len = Math.hypot(dx, dy);
+    if (len > 4) heavyBondLengths.push(len);
+    neighborAnglesByAtom.get(u.id)!.push(Math.atan2(dy, dx));
+    neighborAnglesByAtom.get(v.id)!.push(Math.atan2(-dy, -dx));
+    maxBondOrderByAtom.set(u.id, Math.max(maxBondOrderByAtom.get(u.id) ?? 1, b.order));
+    maxBondOrderByAtom.set(v.id, Math.max(maxBondOrderByAtom.get(v.id) ?? 1, b.order));
   }
+
+  heavyBondLengths.sort((a, b) => a - b);
+  const medianBondLen =
+    heavyBondLengths.length > 0
+      ? heavyBondLengths[Math.floor(heavyBondLengths.length / 2)]
+      : 42;
+  const H_BOND_LEN = Math.max(20, Math.min(34, Math.round(medianBondLen * 0.72)));
+
+  // 点到线段的最短距离（用于避开所有非邻接化学键，杜绝 H 原子落到键中间）
+  const pointToSegmentDist = (
+    px: number,
+    py: number,
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number
+  ): number => {
+    const vx = bx - ax;
+    const vy = by - ay;
+    const lenSq = vx * vx + vy * vy;
+    if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq));
+    return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+  };
+
+  // 判断两条线段是否相交（用于严禁 X—H 键穿越其他化学键）
+  const segmentsCross = (
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    cx: number,
+    cy: number,
+    dx: number,
+    dy: number
+  ): boolean => {
+    const ccw = (p1x: number, p1y: number, p2x: number, p2y: number, p3x: number, p3y: number) =>
+      (p3y - p1y) * (p2x - p1x) - (p2y - p1y) * (p3x - p1x);
+    const d1 = ccw(ax, ay, bx, by, cx, cy);
+    const d2 = ccw(ax, ay, bx, by, dx, dy);
+    const d3 = ccw(cx, cy, dx, dy, ax, ay);
+    const d4 = ccw(cx, cy, dx, dy, bx, by);
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  };
+
+  const nextAtoms: AtomNode[] = [];
+  const addedAtoms: AtomNode[] = [];
+  const addedBonds: BondEdge[] = [];
+
+  // 评估某个候选 H 坐标 (hx, hy) 与全图其他原子和键段的净空得分（越大越安全）
+  const scoreHydrogenPlacement = (
+    parent: AtomNode,
+    hx: number,
+    hy: number,
+    occupiedAngles: number[]
+  ): number => {
+    const px = parent.pos_2d[0];
+    const py = parent.pos_2d[1];
+    const ang = Math.atan2(hy - py, hx - px);
+
+    // 1. 相对父原子已有邻键（含已放置的同父 H）的最小夹角
+    let minAngDiff = Math.PI;
+    for (const oa of occupiedAngles) {
+      let diff = Math.abs(ang - oa) % (Math.PI * 2);
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      if (diff < minAngDiff) minAngDiff = diff;
+    }
+
+    // 2. 与所有非父原子的最小距离
+    let minAtomDist = Infinity;
+    for (const other of graph.atoms) {
+      if (other.id === parent.id) continue;
+      const d = Math.hypot(hx - other.pos_2d[0], hy - other.pos_2d[1]);
+      if (d < minAtomDist) minAtomDist = d;
+    }
+    for (const other of addedAtoms) {
+      const d = Math.hypot(hx - other.pos_2d[0], hy - other.pos_2d[1]);
+      if (d < minAtomDist) minAtomDist = d;
+    }
+
+    // 3. 与所有非关联键段的最小距离及是否穿越键段
+    let minBondDist = Infinity;
+    let crosses = 0;
+    for (const b of graph.bonds) {
+      if (b.from === parent.id || b.to === parent.id) continue;
+      const u = atomById.get(b.from);
+      const v = atomById.get(b.to);
+      if (!u || !v) continue;
+      const d = pointToSegmentDist(hx, hy, u.pos_2d[0], u.pos_2d[1], v.pos_2d[0], v.pos_2d[1]);
+      if (d < minBondDist) minBondDist = d;
+      if (segmentsCross(px, py, hx, hy, u.pos_2d[0], u.pos_2d[1], v.pos_2d[0], v.pos_2d[1])) {
+        crosses += 1;
+      }
+    }
+
+    const clearance = Math.min(minAtomDist, minBondDist);
+    return (
+      Math.min(clearance, H_BOND_LEN * 1.4) * 2.2 +
+      minAngDiff * 24 -
+      crosses * 160
+    );
+  };
 
   const pickHydrogenAngles = (atom: AtomNode, count: number, nbAngles: number[]): number[] => {
     if (nbAngles.length === 0) {
@@ -250,7 +359,6 @@ export function expandGraphHydrogensForDisplay(
         return [LEFT_HYDRIDE_ELEMENTS.has(atom.atomic_num) ? Math.PI : 0];
       }
       if (count === 2) {
-        // Be/Mg 线型 180°，O/S 等 V 形 ~108°
         if (atom.atomic_num === 4 || atom.atomic_num === 12) return [Math.PI, 0];
         return [Math.PI * 0.2, Math.PI * 0.8];
       }
@@ -263,6 +371,42 @@ export function expandGraphHydrogensForDisplay(
       return Array.from({ length: count }, (_, i) => -Math.PI / 2 + (i * 2 * Math.PI) / count);
     }
 
+    // 端基原子（仅连 1 条重键，如 -OH / -SH / -NH2 / -CH3 / -C≡CH）：
+    // 必须沿重键反方向（opp = a0 + π）呈教科书 120°/90° 扇形向外展开，绝不回折到重键两侧 30° 内
+    if (nbAngles.length === 1) {
+      const opp = nbAngles[0] + Math.PI;
+      if (count === 1) {
+        if ((maxBondOrderByAtom.get(atom.id) ?? 1) >= 3) {
+          return [opp];
+        }
+        // -OH / -SH / =CH- 采用 120° 折角（opp ± 60°），选与全图其他原子/键净空更大的一侧
+        const c1 = opp - Math.PI / 3;
+        const c2 = opp + Math.PI / 3;
+        const s1 = scoreHydrogenPlacement(
+          atom,
+          atom.pos_2d[0] + Math.cos(c1) * H_BOND_LEN,
+          atom.pos_2d[1] + Math.sin(c1) * H_BOND_LEN,
+          nbAngles
+        );
+        const s2 = scoreHydrogenPlacement(
+          atom,
+          atom.pos_2d[0] + Math.cos(c2) * H_BOND_LEN,
+          atom.pos_2d[1] + Math.sin(c2) * H_BOND_LEN,
+          nbAngles
+        );
+        return [s1 >= s2 ? c1 : c2];
+      }
+      if (count === 2) {
+        // -NH2 / =CH2：标准 120° 夹角向外张开
+        return [opp - Math.PI / 3, opp + Math.PI / 3];
+      }
+      if (count === 3) {
+        // -CH3 / -NH3+：标准正交三叉向外展开
+        return [opp - Math.PI / 2, opp, opp + Math.PI / 2];
+      }
+    }
+
+    // 2+ 邻键原子：找到最大空角扇区，以角平分线为中心对称展开，保证与已有重键留足安全夹角
     const sorted = [...nbAngles].sort((a, b) => a - b);
     let bestStart = sorted[0];
     let bestGap = -1;
@@ -276,22 +420,18 @@ export function expandGraphHydrogensForDisplay(
       }
     }
 
-    // 在最大空角扇区内均匀排布 count 个 X—H 键
-    const margin = Math.min(bestGap * 0.18, Math.PI / 6);
-    const usable = Math.max(0.25, bestGap - margin * 2);
+    const mid = bestStart + bestGap / 2;
     if (count === 1) {
-      return [bestStart + bestGap / 2];
+      return [mid];
     }
+    const maxSpread = Math.min(bestGap * 0.62, (Math.PI / 3) * (count - 1));
+    const startAng = mid - maxSpread / 2;
     return Array.from(
       { length: count },
-      (_, i) => bestStart + margin + (usable * i) / Math.max(1, count - 1)
+      (_, i) => startAng + (maxSpread * i) / Math.max(1, count - 1)
     );
   };
 
-  const H_BOND_LEN = 32;
-  const nextAtoms: AtomNode[] = [];
-  const addedAtoms: AtomNode[] = [];
-  const addedBonds: BondEdge[] = [];
   let syntheticAtomId = -10000;
   let syntheticBondId = -10000;
 
@@ -302,9 +442,44 @@ export function expandGraphHydrogensForDisplay(
     }
     const hCount = Math.max(0, Math.round(a.implicit_h));
     nextAtoms.push({ ...a, implicit_h: 0 });
-    const nbAngles = neighborAnglesByAtom.get(a.id) ?? [];
-    const hAngles = pickHydrogenAngles(a, hCount, nbAngles);
-    for (const ang of hAngles) {
+    const nbAngles = [...(neighborAnglesByAtom.get(a.id) ?? [])];
+    const baseAngles = pickHydrogenAngles(a, hCount, nbAngles);
+    const occupiedAngles = [...nbAngles];
+
+    for (const baseAng of baseAngles) {
+      // 对每个 H 做局部微调避碰：若默认角度接近其他原子或穿越键段，自动寻找最安全角度与长度
+      let bestAng = baseAng;
+      let bestLen = H_BOND_LEN;
+      let bestScore = scoreHydrogenPlacement(
+        a,
+        a.pos_2d[0] + Math.cos(baseAng) * H_BOND_LEN,
+        a.pos_2d[1] + Math.sin(baseAng) * H_BOND_LEN,
+        occupiedAngles
+      );
+
+      // 当默认位置净空不足时，在局部扇区内微调角度或微缩键长
+      if (bestScore < 55) {
+        const offsets = [0.22, -0.22, 0.44, -0.44, 0.68, -0.68];
+        const lengths = [H_BOND_LEN, Math.max(18, Math.round(H_BOND_LEN * 0.82))];
+        for (const len of lengths) {
+          for (const off of offsets) {
+            const candAng = baseAng + off;
+            const sc = scoreHydrogenPlacement(
+              a,
+              a.pos_2d[0] + Math.cos(candAng) * len,
+              a.pos_2d[1] + Math.sin(candAng) * len,
+              occupiedAngles
+            );
+            if (sc > bestScore + 2) {
+              bestScore = sc;
+              bestAng = candAng;
+              bestLen = len;
+            }
+          }
+        }
+      }
+
+      occupiedAngles.push(bestAng);
       const hid = syntheticAtomId--;
       const bid = syntheticBondId--;
       addedAtoms.push({
@@ -312,8 +487,8 @@ export function expandGraphHydrogensForDisplay(
         atomic_num: 1,
         element: 'H',
         pos_2d: [
-          Math.round((a.pos_2d[0] + Math.cos(ang) * H_BOND_LEN) * 10) / 10,
-          Math.round((a.pos_2d[1] + Math.sin(ang) * H_BOND_LEN) * 10) / 10,
+          Math.round((a.pos_2d[0] + Math.cos(bestAng) * bestLen) * 10) / 10,
+          Math.round((a.pos_2d[1] + Math.sin(bestAng) * bestLen) * 10) / 10,
         ],
         pos_3d: [0, 0, 0],
         formal_charge: 0,

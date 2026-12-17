@@ -1231,17 +1231,17 @@ export const Editor2DCanvas: React.FC = () => {
           onWheel={(e) => e.stopPropagation()}
           className="absolute left-3 top-3 bottom-3 z-20 flex items-start gap-1.5 pointer-events-none"
         >
-          <div className="pointer-events-auto max-h-full overflow-y-auto no-scrollbar flex flex-col gap-1 p-1 rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-xl backdrop-blur-md">
+          <div className="cb-bauhaus-card pointer-events-auto max-h-full overflow-y-auto no-scrollbar flex flex-col gap-1 p-1 bg-slate-900">
             {EDITOR_TOOLS.map((t) => (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setActiveTool(t.id)}
                 title={t.label}
-                className={`w-8 h-8 flex flex-col items-center justify-center rounded-lg transition-colors ${
+                className={`w-8 h-8 flex flex-col items-center justify-center transition-colors ${
                   activeTool === t.id
                     ? 'cb-btn-primary font-semibold'
-                    : 'text-slate-300 hover:bg-slate-800'
+                    : 'cb-btn-secondary'
                 }`}
               >
                 {t.icon}
@@ -1249,7 +1249,7 @@ export const Editor2DCanvas: React.FC = () => {
             ))}
           </div>
 
-          <div className="pointer-events-auto max-h-full overflow-y-auto no-scrollbar flex flex-col gap-0.5 p-1 rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-xl backdrop-blur-md">
+          <div className="cb-bauhaus-card pointer-events-auto max-h-full overflow-y-auto no-scrollbar flex flex-col gap-0.5 p-1 bg-slate-900">
             {QUICK_ELEMENTS.map((el) => (
               <button
                 key={el.z}
@@ -1259,10 +1259,10 @@ export const Editor2DCanvas: React.FC = () => {
                   if (activeTool === 'erase') setActiveTool('bond');
                 }}
                 title={el.title}
-                className={`w-8 h-7 flex items-center justify-center rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
+                className={`w-8 h-7 flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
                   activeElement === el.z
                     ? 'cb-btn-primary font-bold'
-                    : 'text-slate-300 hover:bg-slate-800'
+                    : 'cb-btn-secondary'
                 }`}
               >
                 {el.symbol}
