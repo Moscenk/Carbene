@@ -1,16 +1,16 @@
 {
-  "run_id": "run_20261217_155508",
+  "run_id": "run_20261217_203900",
   "mode": "full-stack",
-  "seed": 778965,
+  "seed": 353922,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
-    "adjudicated": 161,
-    "passed": 160,
-    "failures": 1,
+    "adjudicated": 165,
+    "passed": 165,
+    "failures": 0,
     "l0_bugs": 0,
-    "uncovered": 39,
-    "pass_rate": 0.9938,
+    "uncovered": 35,
+    "pass_rate": 1.0,
     "l0_clean_rate": 1.0,
     "symmetry_rate": 1.0
   },
@@ -35,15 +35,15 @@
     },
     "rare_polyfunc": {
       "total": 30,
-      "pass": 0,
+      "pass": 2,
       "fail": 0,
-      "uncovered": 30
+      "uncovered": 28
     },
     "inorganic_redox": {
       "total": 20,
-      "pass": 13,
-      "fail": 1,
-      "uncovered": 6
+      "pass": 16,
+      "fail": 0,
+      "uncovered": 4
     },
     "metamorphic": {
       "total": 30,
@@ -52,18 +52,12 @@
       "uncovered": 3
     }
   },
-  "top_root_causes": [
-    {
-      "module": "Stage1_Gate",
-      "tag": "periodic_fp_inorganic_salt+mild_salt|solv:water|T:hi",
-      "count": 1
-    }
-  ],
+  "top_root_causes": [],
   "golden": {
-    "total": 42,
+    "total": 43,
     "rust_gem_connected": true,
-    "positive_total": 26,
-    "positive_passed": 26,
+    "positive_total": 27,
+    "positive_passed": 27,
     "positive_recall": 1,
     "negative_total": 16,
     "negative_rejected": 16,
