@@ -15,7 +15,7 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-475569?style=flat-square&logo=gnu&logoColor=white)](COPYING)
 
 <!-- Row 2: Tech Stack, Runtime & Demo -->
-[![Rust](https://img.shields.io/badge/Rust-chem--core-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
+[![Rust](https://img.shields.io/badge/Rust-Chem_Core-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
 [![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
