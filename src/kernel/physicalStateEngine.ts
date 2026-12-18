@@ -493,6 +493,33 @@ const CURATED_MEASURED_PHYS: Record<string, CuratedMeasuredSpec[]> = {
   C3H8O3: [{ mpC: 17.8, bpC: 290.0, waterSoluble: true, label: '丙三醇' }],
   C6H6O: [{ mpC: 40.5, bpC: 181.7, waterSoluble: false, label: '苯酚' }],
   C4H2O3: [{ mpC: 52.8, bpC: 202.0, waterSoluble: false, label: '马来酸酐' }],
+  C9H8O3: [
+    {
+      mpC: 165.0,
+      bpC: 295.0,
+      waterSoluble: false,
+      label: '纳迪克酸酐',
+      titleMatch: /纳迪克酸酐|内迪克酸酐|降冰片烯.*酸酐|nadic|norbornene.*anhydride|oxatricyclo|diels.?alder/i,
+    },
+  ],
+  C4H6: [
+    {
+      mpC: -108.9,
+      bpC: -4.4,
+      waterSoluble: false,
+      label: '1,3-丁二烯',
+      titleMatch: /丁二烯|butadiene|buta-1,3-diene/i,
+    },
+  ],
+  C8H12: [
+    {
+      mpC: -101.0,
+      bpC: 128.0,
+      waterSoluble: false,
+      label: '4-乙烯基环己烯',
+      titleMatch: /乙烯基环己烯|vinylcyclohexene/i,
+    },
+  ],
   C7H8O3S: [{ mpC: 106.0, bpC: 140.0, waterSoluble: true, label: '对甲苯磺酸' }],
   C7H5ClO3: [{ mpC: 92.0, bpC: 220.0, waterSoluble: false, label: 'm-CPBA' }],
   // 金属碱、氧化物与无机盐
@@ -771,13 +798,55 @@ export function resolvePhysicalState(
     );
   }
 
-  // 共价分子按分子量 + 氢键给体 + 极性重原子基团估算近似沸点/熔点
+  // 共价分子按分子量 + 氢键给体 + 极性重原子 + 环系刚性/偶极（多环/桥环/酸酐）估算近似沸点/熔点
   const polarAtoms = graph.atoms.filter((a) => a.atomic_num === 7 || a.atomic_num === 8 || a.atomic_num === 15 || a.atomic_num === 16).length;
   const hbdEst = summary.hbd_count ?? 0;
-  const heavyCount = graph.atoms.filter((a) => a.atomic_num !== 1).length;
-  const bpEst = Math.round(-165 + 2.35 * Math.pow(mw, 0.72) + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + 3.5 * heavyCount);
-  const mpEst = Math.round(bpEst - Math.max(65, 130 - 12 * hbdEst - 4 * Math.min(8, heavyCount)));
-  const waterSolEst = (hbdEst >= 1 || polarAtoms >= 2) && mw <= 180;
+  const heavyAtoms = graph.atoms.filter((a) => a.atomic_num !== 1);
+  const heavyCount = heavyAtoms.length;
+  const heavySet = new Set(heavyAtoms.map((a) => a.id));
+  const heavyBonds = graph.bonds.filter((b) => heavySet.has(b.from) && heavySet.has(b.to));
+  // 计算连通分量数以得出准确环数（Cyclomatic number = E - V + C）
+  const visited = new Set<number>();
+  const hAdj = new Map<number, number[]>();
+  for (const a of heavyAtoms) hAdj.set(a.id, []);
+  for (const b of heavyBonds) {
+    hAdj.get(b.from)?.push(b.to);
+    hAdj.get(b.to)?.push(b.from);
+  }
+  let components = 0;
+  for (const a of heavyAtoms) {
+    if (visited.has(a.id)) continue;
+    components += 1;
+    const stack = [a.id];
+    visited.add(a.id);
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      for (const v of hAdj.get(u) ?? []) {
+        if (!visited.has(v)) {
+          visited.add(v);
+          stack.push(v);
+        }
+      }
+    }
+  }
+  const ringCount = Math.max(0, heavyBonds.length - heavyCount + components);
+  const carbonylCount = heavyBonds.filter((b) => {
+    if (b.order !== 2) return false;
+    const a1 = graph.atoms.find((a) => a.id === b.from);
+    const a2 = graph.atoms.find((a) => a.id === b.to);
+    return (a1?.atomic_num === 6 && a2?.atomic_num === 8) || (a1?.atomic_num === 8 && a2?.atomic_num === 6);
+  }).length;
+  const ringBpBonus = ringCount >= 3 ? 95 : ringCount === 2 ? 55 : ringCount === 1 ? 22 : 0;
+  const ringMpBonus = ringCount >= 3 ? 115 : ringCount === 2 ? 55 : ringCount === 1 ? 15 : 0;
+  const dipoleBpBonus = carbonylCount >= 2 ? 60 : carbonylCount === 1 ? 28 : 0;
+  const dipoleMpBonus = carbonylCount >= 2 ? 55 : carbonylCount === 1 ? 15 : 0;
+  const bpEst = Math.round(
+    -155 + 2.45 * Math.pow(mw, 0.75) + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + 3.5 * heavyCount + ringBpBonus + dipoleBpBonus
+  );
+  const mpEst = Math.round(
+    bpEst - Math.max(45, 130 - 12 * hbdEst - 4 * Math.min(8, heavyCount)) + ringMpBonus + dipoleMpBonus
+  );
+  const waterSolEst = (hbdEst >= 1 || polarAtoms >= 2) && mw <= 180 && ringCount <= 1;
   const st = decideStateFromPoints(fKey, tempC, solvent, mpEst, bpEst, waterSolEst);
   return buildResult(
     st,
@@ -785,6 +854,6 @@ export function resolvePhysicalState(
     mpEst,
     bpEst,
     tempC,
-    `结构估算（MW ${mw.toFixed(1)} · HBD ${hbdEst} · 估算 mp ≈ ${mpEst} °C / bp ≈ ${bpEst} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+    `结构估算（MW ${mw.toFixed(1)} · HBD ${hbdEst}${ringCount > 0 ? ` · ${ringCount}环` : ''} · 估算 mp ≈ ${mpEst} °C / bp ≈ ${bpEst} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
   );
 }

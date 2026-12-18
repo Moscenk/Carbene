@@ -23,6 +23,7 @@ type LabTab = 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft' | 'physch
 export const QuantumLabModal: React.FC = () => {
   const showQuantumModal = useWorkspaceStore((s) => s.showQuantumModal);
   const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
+  const quantumLabInitialTab = useWorkspaceStore((s) => s.quantumLabInitialTab);
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const orbitalOverlayMode = useWorkspaceStore((s) => s.orbitalOverlay3D);
@@ -33,6 +34,11 @@ export const QuantumLabModal: React.FC = () => {
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
   const [tab, setTab] = useState<LabTab>('mo');
+  useEffect(() => {
+    if (showQuantumModal && quantumLabInitialTab) {
+      setTab(quantumLabInitialTab);
+    }
+  }, [showQuantumModal, quantumLabInitialTab]);
   const [selectedOrbId, setSelectedOrbId] = useState('2pz');
   const [nuclearZ, setNuclearZ] = useState(1);
 

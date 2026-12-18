@@ -132,8 +132,7 @@ export const TopToolbar: React.FC = () => {
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
   const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
-  const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
-  const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
+  const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
   const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
   const setShowPhaseModal = useWorkspaceStore((s) => s.setShowPhaseModal);
   const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
@@ -890,7 +889,18 @@ export const TopToolbar: React.FC = () => {
             )}
         </div>
 
-        {/* 工具箱分组菜单（元素表 / 百科 / 识图 / 批量 / 反应与计算实验室） */}
+        {/* 宏观实验过程模拟器醒目主入口 */}
+        <button
+          type="button"
+          onClick={() => setShowMacroLabModal(true, null)}
+          className="inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium cb-btn-ghost transition-colors"
+          title="打开宏观实验过程模拟器（装置 · 现象演化 · 后处理 · ELN SOP）"
+        >
+          <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="cb-topbar-label">宏观实验</span>
+        </button>
+
+        {/* 工具箱分组菜单（元素表 / 百科 / 识图 / 批量 / 独立计算工具） */}
         <div className="relative">
           <button
             ref={toolsBtnRef}
@@ -988,36 +998,36 @@ export const TopToolbar: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setOpenMenu(null);
-                  setShowSandboxModal(true);
+                  openQuantumModal('cft');
                 }}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
-                <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>反应沙盒与互动闯关</span>
+                <Atom className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>晶体场 CFT 独立计算器</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
                   setOpenMenu(null);
-                  setShowQuantumModal(true);
+                  openQuantumModal('mo');
                 }}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
                 <Atom className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                <span>量子 / 波谱 / CFT 实验室</span>
+                <span>量子 / 波谱 / 氢轨道实验室</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
                   setOpenMenu(null);
-                  setShowMacroLabModal(true);
+                  setShowMacroLabModal(true, null);
                 }}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
               >
                 <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>宏观实验</span>
+                <span>宏观实验模拟器</span>
               </button>
 
               <button

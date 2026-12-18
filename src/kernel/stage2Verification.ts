@@ -2202,7 +2202,14 @@ export async function runStage2ReactionVerification(
       });
       if (!audit.accepted) {
         unchangedNoReactionCount += 1;
-        details.push(`未变化反应物门控拦截 (${cand.smiles})：${audit.reason}`);
+        details.push(`未变化反应物门控降级 (${cand.smiles})：${audit.reason}`);
+        // 保留 ReactionT5 候选以供用户审阅（如单组分自二聚竞争路径），仅打上降级警示而不吞掉结果
+        filteredCandidates.push({
+          ...cand,
+          atomMismatchWarning: cand.atomMismatchWarning
+            ? `${cand.atomMismatchWarning}；${audit.reason}`
+            : `竞争/单组分路径：${audit.reason}`,
+        });
         continue;
       }
       if (audit.catalystNodeIds.length > 0) {
@@ -2214,7 +2221,7 @@ export async function runStage2ReactionVerification(
       }
       filteredCandidates.push(cand);
     }
-    if (filteredCandidates.length !== aiCandidates.length) {
+    if (filteredCandidates.length !== aiCandidates.length || unchangedNoReactionCount > 0) {
       aiCandidates.length = 0;
       aiCandidates.push(...filteredCandidates);
       const nextTop = aiCandidates.find((c) => !c.atomMismatchWarning);
@@ -2593,7 +2600,7 @@ export async function runStage2ReactionVerification(
           : aiTopSmiles
             ? `${consensusSummary ? `${consensusSummary} · ` : ''}${t5Ran ? 'ReactionT5' : 'GraphEdit-BE'} + ${deltaGSource} 预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
             : unchangedNoReactionCount > 0
-              ? '二阶段模型判定不反应（存在维持原状的非催化反应物，或催化变化后总自由能未下降）'
+              ? '二阶段模型（ReactionT5v2）仅检出部分反应物参与的竞争/单组分路径（另一反应物维持原状），已保留候选供下方审阅'
               : t5RejectedHallucinations > 0
               ? 'ReactionT5v2 已运行，但候选产物均违背原子守恒（已拦截 AI 幻觉），请检查同锅试剂相容性或改用分步反应条件'
               : t5Ran && t5EchoFilteredCount > 0

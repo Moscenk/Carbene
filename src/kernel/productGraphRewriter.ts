@@ -1580,21 +1580,142 @@ export function buildDielsAlderProducts(
   }));
   const c5 = dpBond.from + maxIdD;
   const c6 = dpBond.to + maxIdD;
+
+  // 识别环状共轭二烯的桥原子（例如环戊二烯中同时连接 c1 与 c4 的 -CH2- 桥碳）
+  const c1Nbs = new Set((dAdj.get(c1) ?? []).map((e) => e.to));
+  const c4Nbs = new Set((dAdj.get(c4) ?? []).map((e) => e.to));
+  let bridgeAtomId: number | null = null;
+  for (const nb of c1Nbs) {
+    if (nb !== c2 && nb !== c3 && c4Nbs.has(nb)) {
+      bridgeAtomId = nb;
+      break;
+    }
+  }
+  const dpHeavyCount = dp.atoms.filter((a) => a.atomic_num > 1).length;
+  const dHeavyCount = d.atoms.filter((a) => a.atomic_num > 1).length;
+  const isCyclicDienophile = dp.bonds.length >= dpHeavyCount && dpHeavyCount >= 5;
+  const isNadicAnhydride =
+    bridgeAtomId !== null &&
+    dHeavyCount === 5 &&
+    dpHeavyCount === 7 &&
+    dp.atoms.filter((a) => a.atomic_num === 8).length === 3;
+  const isPlainCyclohexene =
+    bridgeAtomId === null &&
+    dHeavyCount === 4 &&
+    dpHeavyCount === 2 &&
+    d.atoms.every((a) => a.atomic_num === 6 || a.atomic_num === 1) &&
+    dp.atoms.every((a) => a.atomic_num === 6 || a.atomic_num === 1);
+
+  const rawAtoms = [...d.atoms, ...shiftedAtoms];
+  const rawBonds = [
+    ...d.bonds,
+    ...shiftedBonds,
+    {
+      from: c1,
+      to: c5,
+      order: 1,
+      stereo: (bridgeAtomId !== null && isCyclicDienophile ? 'Dash' : 'None') as 'None' | 'Wedge' | 'Dash',
+    },
+    {
+      from: c4,
+      to: c6,
+      order: 1,
+      stereo: (bridgeAtomId !== null && isCyclicDienophile ? 'Dash' : 'None') as 'None' | 'Wedge' | 'Dash',
+    },
+  ];
+  // 若为环状二烯形成桥环（如降冰片烯骨架），将桥头至桥碳的键标记为 Wedge（抬出纸面），与下方 endo 环加成键形成清晰立体构型
+  if (bridgeAtomId !== null && isCyclicDienophile) {
+    for (const b of rawBonds) {
+      if (
+        (b.from === c1 && b.to === bridgeAtomId) ||
+        (b.from === c4 && b.to === bridgeAtomId)
+      ) {
+        b.stereo = 'Wedge';
+      } else if (
+        (b.to === c1 && b.from === bridgeAtomId) ||
+        (b.to === c4 && b.from === bridgeAtomId)
+      ) {
+        const tmp = b.from;
+        b.from = b.to;
+        b.to = tmp;
+        b.stereo = 'Wedge';
+      }
+    }
+  }
+
   const merged = finalizeAndValidateGraph(
-    makeRawGraph(
-      'da-adduct',
-      [...d.atoms, ...shiftedAtoms],
-      [...d.bonds, ...shiftedBonds, { from: c1, to: c5, order: 1 }, { from: c4, to: c6, order: 1 }]
-    ),
+    makeRawGraph('da-adduct', rawAtoms, rawBonds),
     'diels-alder'
   );
   if (!merged) return null;
+
+  // 为 [2.2.1] 降冰片烯-酸酐（纳迪克酸酐）施加无重叠透视 2D 坐标，彻底消除桥碳与酸酐环键线交叉
+  if (isNadicAnhydride && bridgeAtomId !== null) {
+    const atomById = new Map(merged.atoms.map((a) => [a.id, a]));
+    const mAdj = buildAdj(merged);
+    const setPos = (id: number, x: number, y: number) => {
+      const a = atomById.get(id);
+      if (a) a.pos_2d = [x, y];
+    };
+    // 左侧降冰片烯 6 元船式骨架 + 上方抬起的 -CH2- 桥
+    setPos(c2, -72, -32);
+    setPos(c3, -72, 32);
+    setPos(c1, -22, -56);
+    setPos(c4, -22, 56);
+    setPos(bridgeAtomId, 8, 0);
+    // 右侧顺式 endo 酸酐五元环（远离 -CH2- 桥碳，零重叠）
+    setPos(c5, 42, -36);
+    setPos(c6, 42, 36);
+    const findCarbonylFrom = (cid: number, exclude: Set<number>) =>
+      (mAdj.get(cid) ?? []).find((e) => !exclude.has(e.to) && atomById.get(e.to)?.atomic_num === 6)?.to ?? null;
+    const excl = new Set([c1, c2, c3, c4, c5, c6, bridgeAtomId]);
+    const co5 = findCarbonylFrom(c5, excl);
+    const co6 = findCarbonylFrom(c6, excl);
+    if (co5 !== null) {
+      setPos(co5, 96, -42);
+      const oDbl5 = (mAdj.get(co5) ?? []).find((e) => e.order === 2 && atomById.get(e.to)?.atomic_num === 8)?.to;
+      if (oDbl5 !== undefined) setPos(oDbl5, 118, -86);
+    }
+    if (co6 !== null) {
+      setPos(co6, 96, 42);
+      const oDbl6 = (mAdj.get(co6) ?? []).find((e) => e.order === 2 && atomById.get(e.to)?.atomic_num === 8)?.to;
+      if (oDbl6 !== undefined) setPos(oDbl6, 118, 86);
+    }
+    if (co5 !== null && co6 !== null) {
+      const oBridge = (mAdj.get(co5) ?? []).find(
+        (e) => e.order === 1 && atomById.get(e.to)?.atomic_num === 8 && (mAdj.get(co6) ?? []).some((x) => x.to === e.to)
+      )?.to;
+      if (oBridge !== undefined) setPos(oBridge, 128, 0);
+    }
+  } else if (isPlainCyclohexene) {
+    const atomById = new Map(merged.atoms.map((a) => [a.id, a]));
+    const ringOrder = [c2, c3, c4, c6, c5, c1];
+    const R = 48;
+    ringOrder.forEach((id, idx) => {
+      const a = atomById.get(id);
+      if (!a) return;
+      const ang = -Math.PI / 2 + (idx * Math.PI) / 3;
+      a.pos_2d = [Math.round(Math.cos(ang) * R * 10) / 10, Math.round(Math.sin(ang) * R * 10) / 10];
+    });
+  }
+
+  const adductTitle = isNadicAnhydride
+    ? '纳迪克酸酐（顺式-5-降冰片烯-2,3-二甲酸酐）'
+    : isPlainCyclohexene
+      ? '环己烯'
+      : 'Diels–Alder [4+2] 环加成产物';
+  const adductNotes = isNadicAnhydride
+    ? `${dieneTitle} 与 ${dienophileTitle} 一步协同 [4+2] 环加成，受次级轨道相互作用控制高选择性生成动力学主产物 endo-纳迪克酸酐（楔形/虚线键已标示桥碳与内型顺式构型）`
+    : isPlainCyclohexene
+      ? `${dieneTitle} 与 ${dienophileTitle} 经高温加压协同 [4+2] 环加成生成环己烯（高温下伴随 1,3-丁二烯自二聚生成 4-乙烯基环己烯的竞争路径）`
+      : `${dieneTitle} 与 ${dienophileTitle} 协同 [4+2] 环加成生成的六元环己烯骨架`;
+
   return [
     {
       graph: merged,
-      title: 'Diels–Alder [4+2] 环加成产物',
+      title: adductTitle,
       coeff: 1,
-      notes: `${dieneTitle} 与 ${dienophileTitle} 协同 [4+2] 环加成生成的六元环己烯骨架`,
+      notes: adductNotes,
     },
   ];
 }

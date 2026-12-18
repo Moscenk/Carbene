@@ -43,7 +43,11 @@ import {
   type ReactionIntermediateBlueprint,
 } from '../kernel/mechanismStageBuilder';
 import { openChemFile, isReactionModelReady } from '../kernel/kernelBridge';
-import { formatDistinctCommonName, isDatabaseRegistryId } from '../services/structureNamingService';
+import {
+  formatDistinctCommonName,
+  formatIupacDisplaySuperscripts,
+  isDatabaseRegistryId,
+} from '../services/structureNamingService';
 import { computeSummary } from '../kernel/localKernel';
 import {
   formatDisplayFormulaSubscript,
@@ -196,7 +200,6 @@ export const InfiniteCanvas: React.FC = () => {
   const canRedo = useWorkspaceStore((s) => s.redoStack.length > 0);
   const recalculateAllDirtyEdges = useWorkspaceStore((s) => s.recalculateAllDirtyEdges);
   const restoreMissingEdgeSpecies = useWorkspaceStore((s) => s.restoreMissingEdgeSpecies);
-  const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
   const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
   const expandedIntermediateShifts = useWorkspaceStore((s) => s.expandedIntermediateShifts);
   const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
@@ -210,7 +213,6 @@ export const InfiniteCanvas: React.FC = () => {
   const [showIntermediates, setShowIntermediates] = useState(false);
   const [showThermoCurve, setShowThermoCurve] = useState(false);
   const [curvePressureOverride, setCurvePressureOverride] = useState<number | null>(null);
-  const [edgeMechViewMode, setEdgeMechViewMode] = useState<'mechanism' | 'atlas'>('mechanism');
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'pan'>('select');
   const [showCanvasGrid, setShowCanvasGrid] = useState(true);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -1941,7 +1943,6 @@ export const InfiniteCanvas: React.FC = () => {
                         setSandboxReportOpen(false);
                       } else {
                         setOpenEdgeId(edge.id);
-                        setEdgeMechViewMode('mechanism');
                         setSandboxReportOpen(true);
                       }
                     }}
@@ -1960,7 +1961,13 @@ export const InfiniteCanvas: React.FC = () => {
                 </button>
                 </div>
               </div>
-              {hasIntermediates && (
+              {hasIntermediates && (() => {
+                const isConcertedEdge =
+                  /diels.?alder|周环|协同|环加成|\bSN2\b|\bE2\b/i.test(
+                    `${edge.step_label ?? ''} ${edge.reagents_text ?? ''}`
+                  ) || edgeInts.every((it) => /过渡态|TS‡|协同/i.test(it.title));
+                const intNoun = isConcertedEdge ? '协同过渡态' : '反应中间体';
+                return (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1969,19 +1976,20 @@ export const InfiniteCanvas: React.FC = () => {
                   }}
                   title={
                     isExpandedInt
-                      ? '收起反应中间体并恢复原布局'
-                      : '在反应箭头中间展开关键反应中间体（反应物 ──▶ [中间体] ──▶ 产物）'
+                      ? `收起${intNoun}并恢复原布局`
+                      : `在反应箭头中间展开${intNoun}（反应物 ──▶ [${isConcertedEdge ? 'TS‡' : '中间体'}] ──▶ 产物）`
                   }
                   className="mt-1 w-full inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.6rem*var(--cb-text-scale))] font-medium transition-colors"
                 >
-                  <span>{isExpandedInt ? '收起反应中间体' : '查看反应中间体'}</span>
+                  <span>{isExpandedInt ? `收起${intNoun}` : `查看${intNoun}`}</span>
                   {isExpandedInt ? (
                     <ChevronUp className="w-3 h-3 shrink-0" />
                   ) : (
                     <ChevronDown className="w-3 h-3 shrink-0" />
                   )}
                 </button>
-              )}
+                );
+              })()}
             </div>
 
             {/* 内联展开的反应中间体列：纵向堆叠并按行对齐左右反应物/产物（不遮挡上方催化剂） */}
@@ -2450,23 +2458,26 @@ export const InfiniteCanvas: React.FC = () => {
                   ) {
                     subtitleEn = undefined;
                   }
+                  const formattedSubtitleEn = subtitleEn
+                    ? formatIupacDisplaySuperscripts(subtitleEn)
+                    : undefined;
                   const cleanCommonName = formatDistinctCommonName(
                     node.common_name,
                     stripFormulaSuffixFromTitle(node.title),
-                    subtitleEn
+                    formattedSubtitleEn
                   );
-                  const hasSubtitle = Boolean(subtitleEn || cleanCommonName);
+                  const hasSubtitle = Boolean(formattedSubtitleEn || cleanCommonName);
                   if (!hasSubtitle) return null;
                   return (
                     <div
                       onPointerDown={(e) => e.stopPropagation()}
-                      title={[cleanCommonName ? `俗称：${cleanCommonName}` : '', subtitleEn ?? '']
+                      title={[cleanCommonName ? `俗称：${cleanCommonName}` : '', formattedSubtitleEn ?? '']
                         .filter(Boolean)
                         .join(' · ')}
                       className="px-2.5 py-0.5 border-t border-slate-800/70 bg-slate-950/60 text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 truncate select-text cursor-text shrink-0"
                     >
-                      {cleanCommonName ? `俗称：${cleanCommonName}${subtitleEn ? ' · ' : ''}` : ''}
-                      {subtitleEn ?? ''}
+                      {cleanCommonName ? `俗称：${cleanCommonName}${formattedSubtitleEn ? ' · ' : ''}` : ''}
+                      {formattedSubtitleEn ?? ''}
                     </div>
                   );
                 })()}
@@ -2942,33 +2953,52 @@ export const InfiniteCanvas: React.FC = () => {
                   : ''}
               </button>
             </div>
-            <div className="flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
+            <div className="flex items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+              <div
+                className="inline-flex items-center rounded bg-slate-950 border border-slate-800 p-0.5"
+                role="group"
+                aria-label="报告详略模式"
+              >
+                <button
+                  type="button"
+                  onClick={() => setReportViewMode('simple')}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    reportViewMode === 'simple'
+                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="简洁模式：聚焦结论、主产物、ΔG/ΔG‡ 与关键警示"
+                >
+                  简洁
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportViewMode('audit')}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    reportViewMode === 'audit'
+                      ? 'bg-sky-500/25 text-sky-200 font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="完整模式：展开多引擎核算审计、竞争路径与详细操作说明"
+                >
+                  完整
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setReportViewMode((m) => (m === 'audit' ? 'simple' : 'audit'))}
-                className={`px-1.5 py-0.5 rounded border transition-colors ${
-                  reportViewMode === 'audit'
-                    ? 'bg-sky-500/20 border-sky-500/45 text-sky-200 font-semibold'
-                    : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
-                }`}
-                title="展开或收起多引擎核算与审计明细"
+                onClick={() => {
+                  const macroIds = activeReportEdge
+                    ? [
+                        ...activeReportEdge.reactants.map((r) => r.node_id),
+                        ...(activeReportEdge.catalysts ?? []).map((c) => c.node_id),
+                      ]
+                    : lastSandboxReport.stage1ReactantIds ?? [];
+                  setShowMacroLabModal(true, macroIds.length > 0 ? macroIds : null);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 font-medium"
+                title="仅带入当前反应的反应物与催化剂进入宏观实验模拟器"
               >
-                {reportViewMode === 'audit' ? '收起审计' : '审计'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSandboxModal(true)}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
-                title="打开完整 189+ 经典机理库与 2D 弯箭头演练台"
-              >
-                机理库
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowMacroLabModal(true)}
-                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
-                title="在宏观实验室查看烧瓶/试管真实实验现象"
-              >
+                <FlaskConical className="w-3 h-3 shrink-0" />
                 宏观实验
               </button>
             </div>
@@ -3173,35 +3203,22 @@ export const InfiniteCanvas: React.FC = () => {
             <div className="space-y-2">
               {activeReportEdge && (
                 <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-slate-950/80 border border-slate-800 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-                  <div className="inline-flex items-center gap-1">
-                    {(activeReportDynamicMech || activeReportVisualMech) && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setEdgeMechViewMode('mechanism')}
-                          className={`px-2 py-0.5 rounded font-medium transition-colors ${
-                            edgeMechViewMode === 'mechanism'
-                              ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-500/45'
-                              : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          分步机理
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEdgeMechViewMode('atlas')}
-                          className={`px-2 py-0.5 rounded font-medium transition-colors ${
-                            edgeMechViewMode === 'atlas'
-                              ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/45'
-                              : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          可视化图谱
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  <span className="font-semibold text-slate-300 truncate">
+                    机理图谱与分步过程
+                  </span>
                   <div className="flex items-center gap-1">
+                    {(activeReportDynamicMech || activeReportVisualMech) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAtlasModalId(activeReportDynamicMech?.id ?? activeReportVisualMech?.id ?? null);
+                          setShowAtlasModal(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-500/40 text-indigo-200 font-medium"
+                      >
+                        放大图谱
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={activeReportThermo?.loading}
@@ -3229,7 +3246,7 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
               )}
 
-              {edgeMechViewMode === 'atlas' && (activeReportDynamicMech || activeReportVisualMech) ? (
+              {(activeReportDynamicMech || activeReportVisualMech) && (
                 <div className="rounded-lg bg-slate-950/90 border border-emerald-500/40 p-2 space-y-1.5">
                   <MechanismVisualViewer
                     compact
@@ -3238,27 +3255,10 @@ export const InfiniteCanvas: React.FC = () => {
                     }
                     dynamicEntry={activeReportDynamicMech}
                   />
-                  <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] pt-1 border-t border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAtlasModalId(activeReportDynamicMech?.id ?? activeReportVisualMech?.id ?? null);
-                        setShowAtlasModal(true);
-                      }}
-                      className="text-sky-300 hover:underline"
-                    >
-                      放大图谱
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEdgeMechViewMode('mechanism')}
-                      className="text-sky-300 hover:underline"
-                    >
-                      切回分步机理
-                    </button>
-                  </div>
                 </div>
-              ) : lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 ? (
+              )}
+
+              {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 ? (
                 <div className="rounded-lg bg-slate-900/90 border border-violet-500/30 px-2.5 py-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-violet-300">
@@ -3284,15 +3284,25 @@ export const InfiniteCanvas: React.FC = () => {
                     ))}
                   </div>
                 </div>
-              ) : (
+              ) : !(activeReportDynamicMech || activeReportVisualMech) ? (
                 <div className="rounded-lg bg-slate-900/80 border border-slate-800 px-2.5 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
-                  当前反应暂无内联分步过渡态记录；可点击右上角「机理库」进入完整 189+ 经典机理与 2D 弯箭头交互演练台。
+                  当前反应暂无内联分步过渡态记录；可点击上方「3D 动画」查看反应轨迹或切换至「计算与产物」查看定量热力学。
                 </div>
-              )}
+              ) : null}
 
               {lastSandboxReport.intermediates && lastSandboxReport.intermediates.length > 0 && (() => {
                 const reportEdgeId = lastSandboxReport.edgeIds?.[0];
                 const expandedOnCanvas = Boolean(reportEdgeId && expandedIntermediateShifts[reportEdgeId]);
+                const isConcerted =
+                  /Diels|周环|协同|SN2|S_N2|E2|环加成|过渡态/i.test(
+                    `${lastSandboxReport.mechanismName ?? ''} ${lastSandboxReport.title ?? ''} ${lastSandboxReport.intermediates[0]?.title ?? ''}`
+                  ) ||
+                  Boolean(
+                    lastSandboxReport.mechanismStages &&
+                      lastSandboxReport.mechanismStages.length > 0 &&
+                      lastSandboxReport.mechanismStages.every((s) => s.kind !== 'intermediate')
+                  );
+                const entityNoun = isConcerted ? '协同过渡态' : '反应中间体';
                 return (
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-1.5">
@@ -3303,8 +3313,8 @@ export const InfiniteCanvas: React.FC = () => {
                     >
                       <span>
                         {showIntermediates
-                          ? `收起反应中间体（${lastSandboxReport.intermediates.length}）`
-                          : `查看反应中间体（${lastSandboxReport.intermediates.length}）`}
+                          ? `收起${entityNoun}（${lastSandboxReport.intermediates.length}）`
+                          : `查看${entityNoun}（${lastSandboxReport.intermediates.length}）`}
                       </span>
                       {showIntermediates ? (
                         <ChevronUp className="w-3.5 h-3.5 shrink-0" />
@@ -3328,8 +3338,8 @@ export const InfiniteCanvas: React.FC = () => {
                         }`}
                         title={
                           expandedOnCanvas
-                            ? '收起画布箭头中间的反应中间体并恢复原布局'
-                            : '在画布反应箭头中间展开中间体（反应物 ──▶ [中间体] ──▶ 产物）'
+                            ? `收起画布箭头中间的${entityNoun}并恢复原布局`
+                            : `在画布反应箭头中间展开${entityNoun}（反应物 ──▶ [${entityNoun}] ──▶ 产物）`
                         }
                       >
                         {expandedOnCanvas ? '从画布收起' : '在箭头中展开'}

@@ -3472,31 +3472,91 @@ export function evaluateMixtureReactivityLocal(
     }
   }
 
-  // 10c) FMO-guided Diels-Alder [4+2] cycloaddition (conjugated diene + electron-deficient dienophile)
+  // 10c) FMO-guided Diels-Alder [4+2] cycloaddition:
+  //   (1) 活化亲双烯体（如马来酸酐、烯酮）：低 LUMO，298 K 即可快速协同 [4+2] 环加成（主产物 endo）；
+  //   (2) 未活化普通烯烃（如乙烯 + 1,3-丁二烯）：热力学强放能（ΔrG° ≈ -110 kJ/mol @ 298 K）但 HOMO-LUMO 能隙大、
+  //       动力学能垒高（ΔG‡ ≈ 155 kJ/mol），常温停滞；需升温至 ≥ 453 K（常规 ≥ 473 K）并加压方可推进，且伴随二烯自二聚竞争。
   for (const diene of profiles) {
     if (!diene.hasConjugatedDiene) continue;
     for (const dienophile of profiles) {
-      if (diene.id === dienophile.id || !dienophile.hasEnoneDienophile) continue;
-      const dg = -92;
-      const kin = estimateKineticBarrierBep('diels_alder_cycloaddition', dg, tempK);
+      if (diene.id === dienophile.id) continue;
+      const isActivatedDp = dienophile.hasEnoneDienophile;
+      const isUnactivatedAlkeneDp = !isActivatedDp && dienophile.hasNonAromaticAlkene && !dienophile.hasConjugatedDiene;
+      if (!isActivatedDp && !isUnactivatedAlkeneDp) continue;
+
       const fmoDetail = diene.fmo && dienophile.fmo
         ? `（FMO: HOMO_diene=${diene.fmo.homoEnergyBeta.toFixed(2)}|β|, LUMO_dienophile=${dienophile.fmo.lumoEnergyBeta.toFixed(2)}|β|）`
         : '';
       const dieneNode = nodes.find((n) => n.id === diene.id);
       const dpNode = nodes.find((n) => n.id === dienophile.id);
-      const daProds = dieneNode && dpNode
-        ? buildDielsAlderProducts(dieneNode.graph, dpNode.graph, diene.title, dienophile.title)
-        : null;
-      pathways.push({
-        title: `Diels–Alder [4+2] 环加成（${diene.title} + ${dienophile.title}）`,
-        reactionClass: 'diels_alder_cycloaddition',
-        severity: 'info',
-        confidenceTier: 'high',
-        summary: `共轭二烯 ${diene.title} 与缺电子亲双烯体 ${dienophile.title} 前线轨道对称性允许协同 [4+2] 环加成${fmoDetail}（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
-        deltaGKjMol: dg,
-        kinetics: kin,
-        ...(daProds ? { products: daProds } : {}),
-      });
+
+      if (isActivatedDp) {
+        const dg = -92;
+        const kin = estimateKineticBarrierBep('diels_alder_cycloaddition', dg, tempK);
+        const daProds = dieneNode && dpNode
+          ? buildDielsAlderProducts(dieneNode.graph, dpNode.graph, diene.title, dienophile.title)
+          : null;
+        const isCpdMaleic = diene.formula === 'C5H6' && dienophile.formula === 'C4H2O3';
+        const opWarning = isCpdMaleic
+          ? solvent === 'neat'
+            ? '；工艺警示：无溶剂等摩尔直混放热剧烈，易引起环戊二烯（bp 41–42 °C）沸腾挥发，实操建议乙酸乙酯/甲苯稀释并冰浴控温（且纯环戊二烯室温放置会缓慢自二聚为双环戊二烯）'
+            : '；动力学主产物为 endo（内型）纳迪克酸酐，注意环戊二烯需现蒸现用以防自二聚'
+          : '';
+        pathways.push({
+          title: `Diels–Alder [4+2] 环加成（${diene.title} + ${dienophile.title}）`,
+          reactionClass: 'diels_alder_cycloaddition',
+          severity: 'info',
+          confidenceTier: 'high',
+          summary: `共轭二烯 ${diene.title} 与缺电子亲双烯体 ${dienophile.title} 前线轨道对称性允许一步协同 [4+2] 环加成${fmoDetail}（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}${opWarning}）。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+          ...(daProds ? { products: daProds } : {}),
+        });
+      } else {
+        // 未活化 Diels–Alder：气相标准 ΔH° ≈ -166 kJ/mol, ΔS° ≈ -187 J/(mol·K) -> ΔG(298K) ≈ -110 kJ/mol, ΔG(473K) ≈ -78 kJ/mol
+        const dgUnact = Math.round((-166 + (tempK * 0.187)) * 10) / 10;
+        const eaUnact = 115; // kJ/mol 气相活化能
+        const barrierUnact = Math.round((eaUnact + tempK * 0.14) * 10) / 10; // 298 K 下 ΔG‡ ≈ 156.7 kJ/mol
+        if (tempK < 453) {
+          pathways.push({
+            title: `未活化 Diels–Alder [4+2]（动力学受阻：${diene.title} + ${dienophile.title}）`,
+            reactionClass: 'diels_alder_cycloaddition',
+            severity: 'warning',
+            confidenceTier: 'competing',
+            summary: `${diene.title} + ${dienophile.title} 在 ${Math.round(tempK)} K 下热力学强放能（ΔrG° ≈ ${dgUnact} kJ/mol，两根 π 键换两根 σ 键），但未活化亲双烯体 ${dienophile.title} 缺少吸电子基、LUMO 能级过高，导致动力学能垒极大（ΔG‡ ≈ ${barrierUnact} kJ/mol），常温下无明显转化；实验上通常需升温至 ≥ 473 K（200 °C）并加压方可推进（且高温下 ${diene.title} 自二聚为 4-乙烯基环己烯是强竞争副反应）。`,
+            deltaGKjMol: dgUnact,
+            kinetics: {
+              reactionClass: 'diels_alder_cycloaddition',
+              deltaGKjMol: dgUnact,
+              deltaGDaggerKjMol: barrierUnact,
+              tempK,
+              halfLifeLabel: '常温几乎停滞（需 ≥473 K 加压）',
+              kineticVerdict: 'kinetically_blocked',
+            },
+          });
+        } else {
+          const daProds = dieneNode && dpNode
+            ? buildDielsAlderProducts(dieneNode.graph, dpNode.graph, diene.title, dienophile.title)
+            : null;
+          pathways.push({
+            title: `高温未活化 Diels–Alder [4+2]（${diene.title} + ${dienophile.title}）`,
+            reactionClass: 'diels_alder_cycloaddition',
+            severity: 'info',
+            confidenceTier: 'high',
+            summary: `${diene.title} 与未活化亲双烯体 ${dienophile.title} 在高温（${Math.round(tempK)} K）下跨越协同 [4+2] 环加成能垒生成环己烯骨架（ΔrG ≈ ${dgUnact} kJ/mol，ΔG‡ ≈ ${barrierUnact} kJ/mol；注意：高温下 ${diene.title} 自身 [4+2] 二聚生成 4-乙烯基环己烯的能垒更低，通常需过量 ${dienophile.title} 与加压以抑制自二聚）。`,
+            deltaGKjMol: dgUnact,
+            kinetics: {
+              reactionClass: 'diels_alder_cycloaddition',
+              deltaGKjMol: dgUnact,
+              deltaGDaggerKjMol: barrierUnact,
+              tempK,
+              halfLifeLabel: tempK >= 500 ? '小时级（高压加速）' : '数小时至数天（需加压）',
+              kineticVerdict: 'needs_heating_or_catalyst',
+            },
+            ...(daProds ? { products: daProds } : {}),
+          });
+        }
+      }
     }
   }
 

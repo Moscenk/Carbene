@@ -37,7 +37,6 @@ export const CommandPalette: React.FC = () => {
   const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
-  const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
   const setShowQuantumModal = useWorkspaceStore((s) => s.setShowQuantumModal);
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
   const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
@@ -150,13 +149,6 @@ export const CommandPalette: React.FC = () => {
         label: '切换 2D CIP 手性 (R)/(S) 与 (E)/(Z) 标注',
         keywords: 'cip r s e z stereo 手性 立体',
         run: toggleCipLabels,
-      },
-      {
-        id: 'open-sandbox',
-        category: '化学实验室',
-        label: '打开反应沙盒与互动闯关 (Eyring 竞争 / 光热切换 / 3D 轨迹)',
-        keywords: 'sandbox reaction eyring sn2 e2 diels alder 沙盒 闯关 反应',
-        run: () => setShowSandboxModal(true),
       },
       {
         id: 'open-quantum-lab',
@@ -387,7 +379,6 @@ export const CommandPalette: React.FC = () => {
     setShowExportModal,
     openEnginesModal,
     setShowThemeModal,
-    setShowSandboxModal,
     setShowQuantumModal,
     setShowPeriodicModal,
     setShowPredictModal,

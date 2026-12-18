@@ -45,32 +45,51 @@ const SOLVENT_OPTIONS: Array<{ id: SandboxSolvent; label: string }> = [
 export const MacroLabModal: React.FC = () => {
   const showMacroLabModal = useWorkspaceStore((s) => s.showMacroLabModal);
   const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
+  const macroLabNodeIds = useWorkspaceStore((s) => s.macroLabNodeIds);
+  const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
   const doc = useWorkspaceStore((s) => s.doc);
   const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
 
   const [tab, setTab] = useState<'process' | 'workup'>('process');
   const [apparatus, setApparatus] = useState<MacroApparatusId>('round_bottom_flask');
   const [additionOrder, setAdditionOrder] = useState<MacroAdditionOrder>('all_at_once');
-  const [solvent, setSolvent] = useState<SandboxSolvent>('water');
+  const [solvent, setSolvent] = useState<SandboxSolvent>('neat');
   const [tempC, setTempC] = useState<number>(25);
   const [pressureAtm, setPressureAtm] = useState<number>(1.0);
   const [scaleMmol, setScaleMmol] = useState<number>(10);
   const [elapsedMinutes, setElapsedMinutes] = useState<number>(30);
   const [playing, setPlaying] = useState<boolean>(false);
+  const [customNodeIds, setCustomNodeIds] = useState<string[] | null>(null);
 
   const [quench, setQuench] = useState<MacroQuenchReagent>('sat_nahco3');
   const [extractSolvent, setExtractSolvent] = useState<MacroExtractSolvent>('etoac');
   const [copiedSop, setCopiedSop] = useState<boolean>(false);
 
-  // Selected reactants or top 4 canvas nodes
-  const reactants = useMemo(() => {
-    if (selectedNodeIds.length >= 2) {
-      const idSet = new Set(selectedNodeIds);
-      const picked = doc.nodes.filter((n) => idSet.has(n.id));
-      if (picked.length >= 2) return picked.slice(0, 6);
+  // 打开宏观实验时同步当前反应的条件与精确入瓶物种（绝不把画布上无关物质一股脑塞进烧瓶）
+  useEffect(() => {
+    if (!showMacroLabModal) return;
+    setSolvent(sandboxConditions.solvent ?? 'neat');
+    setTempC(Math.round(((sandboxConditions.tempK ?? 298.15) - 273.15) * 10) / 10);
+    setPressureAtm(sandboxConditions.pressureAtm ?? 1.0);
+    if (macroLabNodeIds && macroLabNodeIds.length > 0) {
+      setCustomNodeIds(macroLabNodeIds);
+    } else if (selectedNodeIds.length > 0) {
+      setCustomNodeIds(selectedNodeIds.slice(0, 6));
+    } else {
+      setCustomNodeIds(null);
     }
-    return doc.nodes.slice(0, 6);
-  }, [doc.nodes, selectedNodeIds]);
+  }, [showMacroLabModal, macroLabNodeIds, selectedNodeIds, sandboxConditions.solvent, sandboxConditions.tempK, sandboxConditions.pressureAtm]);
+
+  // 严格只使用当前反应绑定物种 / 用户勾选物种（避免误抓整张画布无关试剂）
+  const reactants = useMemo(() => {
+    const activeIds = customNodeIds ?? (macroLabNodeIds && macroLabNodeIds.length > 0 ? macroLabNodeIds : selectedNodeIds);
+    if (activeIds.length > 0) {
+      const idSet = new Set(activeIds);
+      const picked = doc.nodes.filter((n) => idSet.has(n.id));
+      if (picked.length > 0) return picked.slice(0, 6);
+    }
+    return doc.nodes.slice(0, 2);
+  }, [doc.nodes, customNodeIds, macroLabNodeIds, selectedNodeIds]);
 
   useEffect(() => {
     if (!showMacroLabModal) return;

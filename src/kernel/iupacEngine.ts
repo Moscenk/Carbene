@@ -1148,11 +1148,15 @@ export function generateOfflineIupacName(
 
   let infix = 'an';
   if (tripleLocs.length > 0) {
-    const needLoc = orderedChain.length >= 4 || tripleLocs[0] > 1;
-    infix = needLoc ? `-${tripleLocs.join(',')}-yn` : 'yn';
+    const mult = tripleLocs.length >= 2 ? (MULTIPLIERS[tripleLocs.length] ?? '') : '';
+    const linkA = tripleLocs.length >= 2 ? 'a' : '';
+    const needLoc = orderedChain.length >= 4 || tripleLocs[0] > 1 || tripleLocs.length >= 2;
+    infix = needLoc ? `${linkA}-${tripleLocs.join(',')}-${mult}yn` : 'yn';
   } else if (doubleLocs.length > 0) {
-    const needLoc = orderedChain.length >= 4 || doubleLocs[0] > 1;
-    infix = needLoc ? `-${doubleLocs.join(',')}-en` : 'en';
+    const mult = doubleLocs.length >= 2 ? (MULTIPLIERS[doubleLocs.length] ?? '') : '';
+    const linkA = doubleLocs.length >= 2 ? 'a' : '';
+    const needLoc = orderedChain.length >= 4 || doubleLocs[0] > 1 || doubleLocs.length >= 2;
+    infix = needLoc ? `${linkA}-${doubleLocs.join(',')}-${mult}en` : 'en';
   }
 
   let suffix = 'e';
@@ -1275,6 +1279,14 @@ const EXACT_EN_TO_ZH: Record<string, string> = {
   pyrimidine: '嘧啶',
   '1,4-benzoquinone': '1,4-苯醌',
   '1,2-benzoquinone': '1,2-苯醌',
+  '1,3-butadiene': '1,3-丁二烯',
+  butadiene: '1,3-丁二烯',
+  'cyclopenta-1,3-diene': '1,3-环戊二烯',
+  cyclopentadiene: '环戊二烯',
+  cyclohexene: '环己烯',
+  '4-vinylcyclohexene': '4-乙烯基环己烯',
+  '4-ethenylcyclohexene': '4-乙烯基环己烯',
+  'nadic anhydride': '纳迪克酸酐',
   'diethyl ether': '乙醚',
   'ethyl methyl ketone': '甲乙酮',
   'sulfurous acid': '亚硫酸',

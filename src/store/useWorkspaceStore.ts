@@ -967,6 +967,8 @@ export interface WorkspaceState {
   showIsomerModal: boolean;
   showWorkbenchModal: boolean;
   workbenchInitialTab: 'stoich' | 'titration';
+  quantumLabInitialTab: 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft' | 'physchem';
+  macroLabNodeIds: string[] | null;
   pendingCifImport: { name: string; content: string } | null;
   pendingExpSpecImport: { name: string; content: string } | null;
   orbitalOverlay3D: OrbitalOverlay3D;
@@ -1167,10 +1169,11 @@ export interface WorkspaceState {
   openPredictWithNodes: (nodeIds: string[]) => Promise<void>;
   setShowSandboxModal: (open: boolean) => void;
   setShowQuantumModal: (open: boolean) => void;
+  openQuantumModal: (tab?: 'mo' | 'hybrid' | 'schrodinger' | 'spectroscopy' | 'cft' | 'physchem') => void;
   setShowPeriodicModal: (open: boolean) => void;
   setShowRetroModal: (open: boolean) => void;
   setShowPhaseModal: (open: boolean) => void;
-  setShowMacroLabModal: (open: boolean) => void;
+  setShowMacroLabModal: (open: boolean, nodeIds?: string[] | null) => void;
   setShowCrystalModal: (open: boolean) => void;
   setShowIsomerModal: (open: boolean) => void;
   setShowWorkbenchModal: (open: boolean) => void;
@@ -1453,6 +1456,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showIsomerModal: false,
   showWorkbenchModal: false,
   workbenchInitialTab: 'stoich',
+  quantumLabInitialTab: 'mo',
+  macroLabNodeIds: null,
   pendingCifImport: null,
   pendingExpSpecImport: null,
   sandboxConditions: { ...DEFAULT_SANDBOX_CONDITIONS },
@@ -4601,10 +4606,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
   setShowSandboxModal: (open) => set({ showSandboxModal: open }),
   setShowQuantumModal: (open) => set({ showQuantumModal: open }),
+  openQuantumModal: (tab) =>
+    set({
+      showQuantumModal: true,
+      quantumLabInitialTab: tab ?? 'mo',
+    }),
   setShowPeriodicModal: (open) => set({ showPeriodicModal: open }),
   setShowRetroModal: (open) => set({ showRetroModal: open }),
   setShowPhaseModal: (open) => set({ showPhaseModal: open }),
-  setShowMacroLabModal: (open) => set({ showMacroLabModal: open }),
+  setShowMacroLabModal: (open, nodeIds) =>
+    set((st) => ({
+      showMacroLabModal: open,
+      macroLabNodeIds: open ? (nodeIds !== undefined ? nodeIds : st.macroLabNodeIds) : null,
+    })),
   setShowCrystalModal: (open) => set({ showCrystalModal: open }),
   setShowIsomerModal: (open) => set({ showIsomerModal: open }),
   setShowWorkbenchModal: (open) => set({ showWorkbenchModal: open }),

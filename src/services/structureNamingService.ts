@@ -184,7 +184,33 @@ export function isDatabaseRegistryId(name: string | undefined | null): boolean {
   if (/^[A-Z]{14}-[A-Z]{10}-[A-Z]$/.test(s)) {
     return true;
   }
+  // 裸 CAS 登录号（如 826-62-0）不得混入「俗称」展示
+  if (/^\d{2,7}-\d{2}-\d$/.test(s)) {
+    return true;
+  }
   return false;
+}
+
+const SUPERSCRIPT_CHAR_MAP: Record<string, string> = {
+  '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
+  '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
+  ',': '˒',
+};
+
+/** 将 Von Baeyer 多环/桥环命名中的次级桥位次（如 [5.2.1.02,6]）规范化为上标 [5.2.1.0²˒⁶] */
+export function formatIupacDisplaySuperscripts(name: string): string {
+  if (!name || !name.includes('[')) return name;
+  return name.replace(/\[([^\]]+)\]/g, (full, inner: string) => {
+    if (!/\d+\.\d+/.test(inner)) return full;
+    const fixed = inner.replace(/(\d+)(\d+,\d+(?:,\d+)*)/g, (_, bridgeLen: string, locs: string) => {
+      const sup = locs
+        .split('')
+        .map((c) => SUPERSCRIPT_CHAR_MAP[c] ?? c)
+        .join('');
+      return `${bridgeLen}${sup}`;
+    });
+    return `[${fixed}]`;
+  });
 }
 
 /**

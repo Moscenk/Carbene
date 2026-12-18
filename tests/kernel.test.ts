@@ -7851,6 +7851,100 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #111：Diels-Alder 活化/未活化动力学与热力学分级 + buta-1,3-diene 命名 + 纳迪克酸酐 (s) 与楔形键 + CAS 过滤
+  try {
+    const { generateOfflineIupacName: genIupac111, translateIupacEnToZh: transIupac111 } = await import('../src/kernel/iupacEngine');
+    const { formatDistinctCommonName: fmtCommon111, formatIupacDisplaySuperscripts: fmtSup111 } = await import('../src/services/structureNamingService');
+
+    const butadieneGraph = analyzeGraphLocal(parseSmilesV08('C=CC=C'), true).graph;
+    const ethyleneGraph = analyzeGraphLocal(parseSmilesV08('C=C'), true).graph;
+    const cpdGraph = analyzeGraphLocal(parseSmilesV08('C1=CC=CC1'), true).graph;
+    const maleicGraph = analyzeGraphLocal(parseSmilesV08('O=C1C=CC(=O)O1'), true).graph;
+
+    const butaEn = genIupac111(butadieneGraph);
+    const butaZh = transIupac111(butaEn);
+    if (butaEn !== 'buta-1,3-diene' || !butaZh.includes('丁') || !butaZh.includes('二烯')) {
+      throw new Error(`Expected buta-1,3-diene -> 丁-1,3-二烯, got en="${butaEn}" zh="${butaZh}"`);
+    }
+
+    const filteredCas = fmtCommon111('826-62-0', '纳迪克酸酐');
+    if (filteredCas) {
+      throw new Error(`Expected bare CAS 826-62-0 to be rejected from common name, got "${filteredCas}"`);
+    }
+    const supName = fmtSup111('4-oxatricyclo[5.2.1.02,6]dec-8-ene-3,5-dione');
+    if (!supName.includes('[5.2.1.0²˒⁶]')) {
+      throw new Error(`Expected Von Baeyer superscript [5.2.1.0²˒⁶], got "${supName}"`);
+    }
+
+    // 1. 马来酸酐 + 环戊二烯 (298 K) -> 纳迪克酸酐 (s) + 立体楔形/虚线键
+    const daFast = deduceUniverseSandboxReaction(
+      [
+        { id: 'cpd', title: '环戊二烯', x: 0, y: 0, notes: '', graph: cpdGraph },
+        { id: 'ma', title: '马来酸酐', x: 200, y: 0, notes: '', graph: maleicGraph },
+      ],
+      { equiv: 1, solvent: 'neat', tempK: 298, pressureAtm: 1 }
+    );
+    const fastProd = daFast.newNodes?.[0];
+    if (!fastProd || !fastProd.title.includes('纳迪克酸酐')) {
+      throw new Error(`Expected fast Diels-Alder nadic anhydride, got title=${fastProd?.title}`);
+    }
+    const nadicPhase = resolvePhysicalState(fastProd.graph, 298, 'neat', fastProd.title);
+    if (nadicPhase.state !== 's') {
+      throw new Error(`Expected nadic anhydride phase (s) at 298 K, got (${nadicPhase.state})`);
+    }
+    const hasStereoBonds = fastProd.graph.bonds.some((b) => b.stereo === 'Wedge' || b.stereo === 'Dash');
+    if (!hasStereoBonds) {
+      throw new Error('Expected nadic anhydride product to carry Wedge/Dash endo stereobonds');
+    }
+
+    // 2. 1,3-丁二烯 + 乙烯 (298 K · 1 atm) -> 热力学有利 (ΔG ≈ -110) 但动力学受阻，不写产物
+    const daSlow298 = deduceUniverseSandboxReaction(
+      [
+        { id: 'bd', title: '1,3-丁二烯', x: 0, y: 0, notes: '', graph: butadieneGraph },
+        { id: 'et', title: '乙烯', x: 200, y: 0, notes: '', graph: ethyleneGraph },
+      ],
+      { equiv: 1, solvent: 'neat', tempK: 298, pressureAtm: 1 }
+    );
+    if (daSlow298.newNodes.length > 0) {
+      throw new Error(`Expected unactivated 1,3-butadiene + ethylene at 298 K to be kinetically blocked, got ${daSlow298.newNodes.length} products`);
+    }
+    if ((daSlow298.deltaGKjMol ?? 0) > -80 || (daSlow298.deltaGDaggerKjMol ?? 0) < 140) {
+      throw new Error(`Expected ΔG≈-110 & ΔG‡≈155 for 298 K unactivated DA, got ΔG=${daSlow298.deltaGKjMol} ΔG‡=${daSlow298.deltaGDaggerKjMol}`);
+    }
+
+    // 3. 1,3-丁二烯 + 乙烯 (500 K · 10 atm) -> 生成环己烯 + 4-乙烯基环己烯自二聚竞争预警
+    const daSlow500 = deduceUniverseSandboxReaction(
+      [
+        { id: 'bd', title: '1,3-丁二烯', x: 0, y: 0, notes: '', graph: butadieneGraph },
+        { id: 'et', title: '乙烯', x: 200, y: 0, notes: '', graph: ethyleneGraph },
+      ],
+      { equiv: 1, solvent: 'neat', tempK: 500, pressureAtm: 10 }
+    );
+    const cycProd = daSlow500.newNodes?.[0];
+    if (!cycProd || !cycProd.title.includes('环己烯')) {
+      throw new Error(`Expected 1,3-butadiene + ethylene at 500 K to yield 环己烯, got title=${cycProd?.title}`);
+    }
+    const warnsDimer =
+      (daSlow500.summary ?? '').includes('4-乙烯基环己烯') ||
+      (daSlow500.safetyWarning ?? '').includes('4-乙烯基环己烯') ||
+      (cycProd.notes ?? '').includes('4-乙烯基环己烯');
+    if (!warnsDimer) {
+      throw new Error('Expected 500 K 1,3-butadiene + ethylene to warn about 4-vinylcyclohexene self-dimerization');
+    }
+
+    results.push({
+      name: '回归测试 #111（v0.8.0 Diels-Alder & IUPAC/相态）：buta-1,3-diene / 纳迪克酸酐(s)+楔形键 / 298K受阻 vs 500K环己烯',
+      ok: true,
+      detail: `en=${butaEn}(${butaZh}) | nadic=(${nadicPhase.state},stereo=ok) | 298K=blocked(ΔG=${daSlow298.deltaGKjMol},ΔG‡=${daSlow298.deltaGDaggerKjMol}) | 500K=${cycProd.title}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #111（v0.8.0 Diels-Alder & IUPAC/相态）：buta-1,3-diene / 纳迪克酸酐(s)+楔形键 / 298K受阻 vs 500K环己烯',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {
