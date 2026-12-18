@@ -122,6 +122,36 @@ function buildNodeIdSetKey(ids: string[]): string {
   return Array.from(new Set(ids)).sort().join(',');
 }
 
+/**
+ * 在画布上寻找不与任何已有物质卡片重叠的空闲落点（卡片尺寸 280×244，留出 24px 净空）。
+ * 彻底避免删除节点、自动排版或拖拽移动后新加物质叠压在已有卡片上的问题。
+ */
+function findFreeCanvasPosition(
+  nodes: CanvasNode[],
+  startX = 100,
+  startY = 90
+): { x: number; y: number } {
+  const CLEAR_X = 304;
+  const CLEAR_Y = 268;
+  const STEP_X = 320;
+  const STEP_Y = 280;
+  const COLS = 5;
+  const isOccupied = (cx: number, cy: number): boolean =>
+    nodes.some((n) => Math.abs(n.x - cx) < CLEAR_X && Math.abs(n.y - cy) < CLEAR_Y);
+
+  for (let row = 0; row < 60; row++) {
+    for (let col = 0; col < COLS; col++) {
+      const cx = startX + col * STEP_X;
+      const cy = startY + row * STEP_Y;
+      if (!isOccupied(cx, cy)) {
+        return { x: cx, y: cy };
+      }
+    }
+  }
+  const maxY = nodes.reduce((m, n) => Math.max(m, n.y), startY);
+  return { x: startX, y: maxY + STEP_Y };
+}
+
 function snapshotMissingSpecies(node: CanvasNode, coeff?: number): MissingSpeciesSnapshot {
   return {
     title: node.title,
@@ -1004,6 +1034,8 @@ export interface WorkspaceState {
     stage1ReactantIds?: string[];
     stage1ReagentsText?: string;
     stage1StepLabel?: string;
+    /** 本次推演对应写入或同步的反应边 ID 列表（用于多反应画布精确绑定机理面板，杜绝串反应） */
+    edgeIds?: string[];
     funnelStage?: 'Stage 1' | 'Stage 2A' | 'Stage 2B' | 'Stage 2C' | 'Stage 3' | 'Stage 4';
     stage1Blocked?: boolean;
     stage2Resolved?: boolean;
@@ -1697,8 +1729,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   addBlankNode: (x, y, title) => {
     const { doc } = get();
     const id = `node-${Date.now()}`;
-    const offsetX = x ?? 120 + (doc.nodes.length % 4) * 320;
-    const offsetY = y ?? 120 + Math.floor(doc.nodes.length / 4) * 240;
+    const freePos =
+      x === undefined || y === undefined ? findFreeCanvasPosition(doc.nodes, 120, 120) : null;
+    const offsetX = x ?? freePos!.x;
+    const offsetY = y ?? freePos!.y;
     const newNode: CanvasNode = {
       id,
       title: title || `新分子 #${doc.nodes.length + 1}`,
@@ -1735,11 +1769,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { doc } = get();
     const id = `node-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const sysPreset = generateSystematicNameOffline(opts.graph);
+    const freePos = findFreeCanvasPosition(doc.nodes, 80, 70);
     const newNode: CanvasNode = {
       id,
       title: opts.title,
-      x: 80 + (doc.nodes.length % 4) * 330,
-      y: 70 + Math.floor(doc.nodes.length / 4) * 300,
+      x: freePos.x,
+      y: freePos.y,
       graph: { ...opts.graph, id },
       notes: opts.notes || '',
       kind: opts.kind,
@@ -2066,17 +2101,80 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       };
     }
 
-    // 幂等去重保护：若画布上已存在同一组反应物且产物分子式集合完全一致的反应边，
-    // 直接就地同步计量比与条件，不再重复生成双份产物节点与重复反应边
+    // 预先计算上下文催化剂集合，确保幂等去重与产物公式比对同时覆盖：
+    // 1) 催化反应（催化剂已剥离到 edge.catalysts 且右侧重复催化剂产物已移除）
+    // 2) 含旁观组分或部分消耗反应物
+    // 3) 同一组反应物/催化剂在修改条件后重新推演时的旧产物清理
+    const ctxCatIdSet = new Set(
+      partitionCatalystsContextual(selectedNodes)
+        .filter((r) => r.role === 'catalyst')
+        .map((r) => selectedNodes[r.index]?.id)
+        .filter((id): id is string => Boolean(id))
+    );
+    const ctxCatFormulaSet = new Set(
+      selectedNodes
+        .filter((n) => ctxCatIdSet.has(n.id))
+        .map((n) => computeSummary(n.graph).formula)
+        .filter(Boolean)
+    );
     const selectedReactantSetKey = buildNodeIdSetKey(selectedNodes.map((n) => n.id));
-    const expectedProductFormulaKey = buildFormulaMultisetKey(res.newNodes.map((bp) => bp.graph));
+    const primaryEbPreview = res.newEdges[res.newEdges.length - 1];
+    const primaryInputIds = primaryEbPreview
+      ? [
+          ...primaryEbPreview.reactantRefs
+            .filter((r) => r.startsWith('existing:'))
+            .map((r) => r.slice('existing:'.length)),
+          ...Array.from(ctxCatIdSet),
+        ]
+      : selectedNodes.map((n) => n.id);
+    const primaryInputSetKey = buildNodeIdSetKey(primaryInputIds);
+    const primaryReactantOnlySetKey = primaryEbPreview
+      ? buildNodeIdSetKey(
+          primaryEbPreview.reactantRefs
+            .filter((r) => r.startsWith('existing:'))
+            .map((r) => r.slice('existing:'.length))
+            .filter((id) => !ctxCatIdSet.has(id))
+        )
+      : selectedReactantSetKey;
+
+    const rawProdGraphs = res.newNodes.map((bp) => bp.graph);
+    const strippedProdGraphs =
+      ctxCatFormulaSet.size > 0 && rawProdGraphs.length > 1
+        ? rawProdGraphs.filter((g) => !ctxCatFormulaSet.has(computeSummary(g).formula))
+        : rawProdGraphs;
+    const expectedProductFormulaKey = buildFormulaMultisetKey(rawProdGraphs);
+    const expectedStrippedProductFormulaKey = buildFormulaMultisetKey(
+      strippedProdGraphs.length > 0 ? strippedProdGraphs : rawProdGraphs
+    );
+
+    const edgeMatchesSelectedInputs = (e: ReactionEdge): boolean => {
+      const eReactantsKey = buildNodeIdSetKey(e.reactants.map((r) => r.node_id));
+      const eFullKey = buildNodeIdSetKey([
+        ...e.reactants.map((r) => r.node_id),
+        ...(e.catalysts ?? []).map((c) => c.node_id),
+      ]);
+      if (eFullKey === selectedReactantSetKey || eFullKey === primaryInputSetKey) return true;
+      if (eReactantsKey === selectedReactantSetKey) return true;
+      if (
+        ctxCatIdSet.size > 0 &&
+        (e.catalysts?.length ?? 0) > 0 &&
+        eReactantsKey === primaryReactantOnlySetKey &&
+        buildNodeIdSetKey((e.catalysts ?? []).map((c) => c.node_id)) ===
+          buildNodeIdSetKey(Array.from(ctxCatIdSet))
+      ) {
+        return true;
+      }
+      return false;
+    };
+
     const existingSameReactionEdge = doc.edges.find((e) => {
-      if (buildNodeIdSetKey(e.reactants.map((r) => r.node_id)) !== selectedReactantSetKey) return false;
+      if (!edgeMatchesSelectedInputs(e)) return false;
       const existingProdGraphs = e.products
         .map((p) => doc.nodes.find((n) => n.id === p.node_id)?.graph)
         .filter((g): g is ChemGraph => Boolean(g));
       if (existingProdGraphs.length !== e.products.length) return false;
-      return buildFormulaMultisetKey(existingProdGraphs) === expectedProductFormulaKey;
+      const existKey = buildFormulaMultisetKey(existingProdGraphs);
+      return existKey === expectedProductFormulaKey || existKey === expectedStrippedProductFormulaKey;
     });
 
     if (existingSameReactionEdge && res.newEdges.length > 0) {
@@ -2177,6 +2275,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           stage1ReactantIds: selectedNodes.map((n) => n.id),
           stage1ReagentsText: primaryEb.reagentsText ?? res.title,
           stage1StepLabel: primaryEb.stepLabel ?? res.title,
+          edgeIds: [existingSameReactionEdge.id],
           funnelStage: res.funnelStage,
           stage1Blocked: res.stage1Blocked,
           stage2Resolved: res.stage2Resolved,
@@ -2285,12 +2384,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     // 催化反应自动剥离：
     // 1) 若某选中的催化剂节点在产物中原样重现，或被选中参与推演但未进入消耗反应物列表，
     //    则移除右侧重复催化剂卡片，将其单独挂入 edge.catalysts（自动居中显示在反应箭头正上方）。
-    const ctxCatIdSet = new Set(
-      partitionCatalystsContextual(selectedNodes)
-        .filter((r) => r.role === 'catalyst')
-        .map((r) => selectedNodes[r.index]?.id)
-        .filter((id): id is string => Boolean(id))
-    );
     const droppedDuplicateProductIds = new Set<string>();
     const createdNodeById = new Map(createdNodes.map((n) => [n.id, n]));
     for (const ce of createdEdges) {
@@ -2411,13 +2504,54 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const allCreatedNodes = [...finalCreatedNodes, ...cascadeCreatedNodes];
     const allCreatedEdges = [...createdEdges, ...cascadeCreatedEdges];
 
+    // 若同一组反应物（含催化剂）此前已通过沙盒生成过边、但本次因条件改变生成了不同产物，
+    // 且旧产物未作为下游步骤的反应物被引用，则清理旧的沙盒边与孤立旧产物（含其专属级联边/节点），避免画布同时残留两套产物。
+    const staleSandboxEdgeIds = new Set<string>();
+    const staleSandboxNodeIds = new Set<string>();
+    for (const oldEdge of doc.edges) {
+      if (!oldEdge.id.startsWith('sb-edge-') || !edgeMatchesSelectedInputs(oldEdge)) continue;
+      const oldProdIds = new Set(oldEdge.products.map((p) => p.node_id));
+      const cascadeEdgesOfOld = doc.edges.filter(
+        (ce) =>
+          ce.id.startsWith('sb-casc-edge-') &&
+          ce.reactants.some((r) => oldProdIds.has(r.node_id))
+      );
+      const cascadeEdgeIdSet = new Set(cascadeEdgesOfOld.map((ce) => ce.id));
+      const cascadeProdIds = new Set(
+        cascadeEdgesOfOld.flatMap((ce) => ce.products.map((p) => p.node_id))
+      );
+      const candidateRemovedNodeIds = new Set([...oldProdIds, ...cascadeProdIds]);
+      const referencedElsewhere = doc.edges.some(
+        (other) =>
+          other.id !== oldEdge.id &&
+          !cascadeEdgeIdSet.has(other.id) &&
+          (other.reactants.some((r) => candidateRemovedNodeIds.has(r.node_id)) ||
+            other.products.some((p) => candidateRemovedNodeIds.has(p.node_id)) ||
+            (other.catalysts ?? []).some((c) => candidateRemovedNodeIds.has(c.node_id)))
+      );
+      if (!referencedElsewhere) {
+        staleSandboxEdgeIds.add(oldEdge.id);
+        for (const cid of cascadeEdgeIdSet) staleSandboxEdgeIds.add(cid);
+        for (const nid of candidateRemovedNodeIds) staleSandboxNodeIds.add(nid);
+      }
+    }
+
+    const baseNodesForWrite =
+      staleSandboxNodeIds.size > 0
+        ? doc.nodes.filter((n) => !staleSandboxNodeIds.has(n.id))
+        : doc.nodes;
+    const baseEdgesForWrite =
+      staleSandboxEdgeIds.size > 0
+        ? doc.edges.filter((e) => !staleSandboxEdgeIds.has(e.id))
+        : doc.edges;
+
     // 反应计算后的化学计量比直接覆盖物质卡片上方的用量/比例设置（不再在箭头处重复显示计量徽章）
     const calculatedNodeCoeff = new Map<string, number>();
     for (const ce of allCreatedEdges) {
       for (const r of ce.reactants) calculatedNodeCoeff.set(r.node_id, r.coeff);
       for (const p of ce.products) calculatedNodeCoeff.set(p.node_id, p.coeff);
     }
-    const syncedNodes = [...doc.nodes, ...allCreatedNodes].map((n) => {
+    const syncedNodes = [...baseNodesForWrite, ...allCreatedNodes].map((n) => {
       const c = calculatedNodeCoeff.get(n.id);
       if (c === undefined) return n;
       return { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const };
@@ -2426,7 +2560,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const nextDoc: CanvasDocument = {
       ...doc,
       nodes: syncedNodes,
-      edges: [...doc.edges, ...allCreatedEdges],
+      edges: [...baseEdgesForWrite, ...allCreatedEdges],
     };
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
@@ -2493,6 +2627,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         stage1ReactantIds: selectedNodes.map((n) => n.id),
         stage1ReagentsText: res.newEdges[0]?.reagentsText ?? res.title,
         stage1StepLabel: res.newEdges[0]?.stepLabel ?? res.title,
+        edgeIds: allCreatedEdges.map((e) => e.id),
         funnelStage: res.funnelStage,
         stage1Blocked: res.stage1Blocked,
         stage2Resolved: res.stage2Resolved,
@@ -5815,11 +5950,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // 回退离线规则名
     }
 
+    const freePos = findFreeCanvasPosition(doc.nodes, 100, 90);
     const newNode: CanvasNode = {
       id,
       title: resolvedTitle,
-      x: 100 + (doc.nodes.length % 4) * 340,
-      y: 380 + Math.floor(doc.nodes.length / 4) * 230,
+      x: freePos.x,
+      y: freePos.y,
       graph: { ...analyzed.graph, id },
       notes: sourceLabel ? `来源：${sourceLabel}` : '',
       iupac_en: resolvedIupacEn,

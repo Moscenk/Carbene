@@ -1595,8 +1595,25 @@ export const InfiniteCanvas: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (lastSandboxReport) {
-                        const alreadyShowing = sandboxReportOpen && reportTab === 'mechanism' && isEdgeOpen;
+                      const matchesLastReport = (() => {
+                        if (!lastSandboxReport) return false;
+                        if (lastSandboxReport.edgeIds && lastSandboxReport.edgeIds.length > 0) {
+                          return lastSandboxReport.edgeIds.includes(edge.id);
+                        }
+                        const reportReactants = lastSandboxReport.stage1ReactantIds ?? [];
+                        if (reportReactants.length === 0) return false;
+                        const edgeInputs = new Set([
+                          ...edge.reactants.map((r) => r.node_id),
+                          ...(edge.catalysts ?? []).map((c) => c.node_id),
+                        ]);
+                        return (
+                          reportReactants.length === edgeInputs.size &&
+                          reportReactants.every((id) => edgeInputs.has(id))
+                        );
+                      })();
+                      if (matchesLastReport) {
+                        const alreadyShowing =
+                          sandboxReportOpen && reportTab === 'mechanism' && isEdgeOpen;
                         if (alreadyShowing) {
                           setOpenEdgeId(null);
                         } else {
@@ -1605,6 +1622,8 @@ export const InfiniteCanvas: React.FC = () => {
                           setSandboxReportOpen(true);
                         }
                       } else {
+                        // 点击的是画布上其他反应边的机理按钮：收起不属于该边的全局推演报告，精准打开该边专属机理面板
+                        setSandboxReportOpen(false);
                         setOpenEdgeId(isEdgeOpen ? null : edge.id);
                       }
                       setShowAllKb(false);
@@ -3908,9 +3927,25 @@ export const InfiniteCanvas: React.FC = () => {
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
-            {/* 统一量化热力学卡片：优先展示已计算的 ΔG / ΔG‡（绝不退化为纯定性描述） */}
+            {/* 统一量化热力学卡片：优先展示当前边已计算的 ΔG / ΔG‡，绝不串用其他反应的全局报告 */}
             {(() => {
-              const s2 = lastSandboxReport?.stage2Report;
+              const isOpenEdgeInLastReport = Boolean(
+                lastSandboxReport &&
+                  ((lastSandboxReport.edgeIds && lastSandboxReport.edgeIds.includes(openEdge.id)) ||
+                    (!lastSandboxReport.edgeIds?.length &&
+                      lastSandboxReport.stage1ReactantIds?.length &&
+                      (() => {
+                        const edgeInputs = new Set([
+                          ...openEdge.reactants.map((r) => r.node_id),
+                          ...(openEdge.catalysts ?? []).map((c) => c.node_id),
+                        ]);
+                        return (
+                          lastSandboxReport.stage1ReactantIds!.length === edgeInputs.size &&
+                          lastSandboxReport.stage1ReactantIds!.every((id) => edgeInputs.has(id))
+                        );
+                      })()))
+              );
+              const s2 = isOpenEdgeInLastReport ? lastSandboxReport?.stage2Report : undefined;
               const edgeDg =
                 openEdgeThermo && openEdgeThermo.deltaGKjMol !== null
                   ? { val: openEdgeThermo.deltaGKjMol, src: openEdgeThermo.source, note: openEdgeThermo.summary }
@@ -3920,7 +3955,7 @@ export const InfiniteCanvas: React.FC = () => {
               const edgeBarrier = openEdgeThermo
                 ? (openEdgeThermo.deltaGDaggerKjMol ?? null)
                 : (s2?.deltaGDaggerKjMol ?? null);
-              if (!edgeDg && !lastSandboxReport?.kineticsSummary) return null;
+              if (!edgeDg && !(isOpenEdgeInLastReport && lastSandboxReport?.kineticsSummary)) return null;
               return (
                 <div className="p-2.5 rounded-lg bg-slate-950/90 border border-sky-500/35 space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
