@@ -16,14 +16,20 @@ import { useImeSearchQuery } from './useImeSearchQuery';
 import { resolveTheme } from '../theme/themes';
 import {
   CATEGORY_LABEL_ZH,
+  ELECTRONEGATIVITY_SCALE_META,
   PHASE_LABEL_ZH,
   PERIODIC_ELEMENTS,
   deriveAtomicStructure,
   formatKelvinAndCelsius,
+  getElementElectronegativity,
+  getElementElectronegativitySummary,
+  type ElectronegativityScale,
   type ElementBlock,
   type ElementCategory,
   type PeriodicElementRecord,
 } from '../kernel/periodicTableData';
+
+const EN_SCALES: ElectronegativityScale[] = ['pauling', 'allen', 'allred-rochow', 'mulliken'];
 
 type ColorMode = 'category' | 'block' | 'en' | 'ie1' | 'ea' | 'radius' | 'mp' | 'bp';
 
@@ -104,10 +110,16 @@ function heatPalette(ratio: number | null, isDark: boolean): CellPalette {
   };
 }
 
-function getMetricBadge(el: PeriodicElementRecord, mode: ColorMode): string {
+function getMetricBadge(
+  el: PeriodicElementRecord,
+  mode: ColorMode,
+  enScale: ElectronegativityScale
+): string {
   switch (mode) {
-    case 'en':
-      return el.en !== null ? el.en.toFixed(2) : '—';
+    case 'en': {
+      const val = getElementElectronegativity(el, enScale);
+      return val !== null ? val.toFixed(2) : '—';
+    }
     case 'ie1':
       return el.ie1 !== null ? `${el.ie1}` : '—';
     case 'ea':
@@ -125,10 +137,20 @@ function getMetricBadge(el: PeriodicElementRecord, mode: ColorMode): string {
   }
 }
 
-function getCellPalette(el: PeriodicElementRecord, mode: ColorMode, isDark: boolean): CellPalette {
+function getCellPalette(
+  el: PeriodicElementRecord,
+  mode: ColorMode,
+  isDark: boolean,
+  enScale: ElectronegativityScale
+): CellPalette {
   if (mode === 'category') return (isDark ? CAT_PALETTE_DARK : CAT_PALETTE_LIGHT)[el.cat];
   if (mode === 'block') return (isDark ? BLOCK_PALETTE_DARK : BLOCK_PALETTE_LIGHT)[el.block];
-  if (mode === 'en') return heatPalette(el.en !== null ? (el.en - 0.7) / 3.3 : null, isDark);
+  if (mode === 'en') {
+    const val = getElementElectronegativity(el, enScale);
+    if (val === null) return heatPalette(null, isDark);
+    const ratio = enScale === 'allen' ? (val - 0.6) / 4.2 : (val - 0.7) / 3.4;
+    return heatPalette(ratio, isDark);
+  }
   if (mode === 'ie1') return heatPalette(el.ie1 !== null ? (el.ie1 - 370) / 2010 : null, isDark);
   if (mode === 'ea') return heatPalette(el.ea !== null ? (el.ea + 50) / 400 : null, isDark);
   if (mode === 'radius') return heatPalette(el.covRadius !== null ? (el.covRadius - 28) / 235 : null, isDark);
@@ -153,6 +175,7 @@ export const PeriodicTableModal: React.FC = () => {
   const [selected, setSelected] = useState<PeriodicElementRecord>(PERIODIC_ELEMENTS[5]); // Default C
   const [detailExpanded, setDetailExpanded] = useState<boolean>(true);
   const [colorMode, setColorMode] = useState<ColorMode>('category');
+  const [enScale, setEnScale] = useState<ElectronegativityScale>('pauling');
 
   useEffect(() => {
     if (!showPeriodicModal) return;
@@ -186,6 +209,7 @@ export const PeriodicTableModal: React.FC = () => {
   if (!showPeriodicModal) return null;
 
   const selectedPal = catPaletteMap[selected.cat];
+  const enSummary = getElementElectronegativitySummary(selected);
   const ie1Ev = selected.ie1 !== null ? (selected.ie1 / 96.485).toFixed(2) : null;
   const eaEv = selected.ea !== null ? (selected.ea / 96.485).toFixed(2) : null;
   const groupRoman = selected.period >= 8 ? 'IIIB (f 区)' : `第 ${selected.group} 族`;
@@ -262,6 +286,30 @@ export const PeriodicTableModal: React.FC = () => {
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+          {/* 电负性次级标度切换条（仅在电负性热图模式下显示，热图严格单标度不混排） */}
+          {colorMode === 'en' && (
+            <div className="px-3 py-2 border border-[var(--cb-border)] bg-[var(--cb-surface-alt)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-[var(--cb-ink)] mr-1">电负性标度</span>
+                {EN_SCALES.map((scale) => (
+                  <button
+                    key={scale}
+                    type="button"
+                    onClick={() => setEnScale(scale)}
+                    className={`px-2 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors ${
+                      enScale === scale ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                    }`}
+                  >
+                    {ELECTRONEGATIVITY_SCALE_META[scale].label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">
+                {ELECTRONEGATIVITY_SCALE_META[enScale].hint}
+              </span>
+            </div>
+          )}
+
           {/* 选中元素可展开详情卡片（大学化学完整原子与周期律知识） */}
           <div className="border border-[var(--cb-border)] bg-[var(--cb-surface)]">
             <div className="px-3.5 py-2.5 bg-[var(--cb-surface-alt)] flex flex-wrap items-center justify-between gap-3">
@@ -309,7 +357,14 @@ export const PeriodicTableModal: React.FC = () => {
                   <div className="text-xs font-mono text-[var(--cb-ink-muted)] flex flex-wrap gap-x-4 gap-y-0.5">
                     <span>相对原子质量 {selected.mass}</span>
                     <span>电子排布 {selected.config}</span>
-                    <span>电负性 {selected.en !== null ? selected.en.toFixed(2) : '—'}</span>
+                    <span>
+                      电负性{' '}
+                      {enSummary.primary
+                        ? enSummary.primary.scale === 'pauling'
+                          ? enSummary.primary.value.toFixed(2)
+                          : `${enSummary.primary.value.toFixed(2)} (${enSummary.primary.label})`
+                        : '—'}
+                    </span>
                     <span>
                       第一电离能 {selected.ie1 !== null ? `${selected.ie1} kJ/mol` : '—'}
                     </span>
@@ -451,11 +506,23 @@ export const PeriodicTableModal: React.FC = () => {
                   <div className="grid grid-cols-2 gap-1.5 font-mono">
                     <div className="p-2 bg-[var(--cb-surface)]">
                       <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-sans text-[var(--cb-ink-muted)]">
-                        Pauling 电负性 (χ)
+                        {enSummary.primary
+                          ? `${enSummary.primary.label} 电负性 (χ)`
+                          : 'Pauling 电负性 (χ)'}
                       </div>
                       <div className="text-sm font-bold text-[var(--cb-ink)] mt-0.5">
-                        {selected.en !== null ? selected.en.toFixed(2) : '—'}
+                        {enSummary.primary ? enSummary.primary.value.toFixed(2) : '—'}
+                        {enSummary.primary && enSummary.primary.scale !== 'pauling' && (
+                          <span className="ml-1 text-[calc(0.5625rem*var(--cb-text-scale))] font-sans font-normal text-[var(--cb-ink-muted)]">
+                            ({enSummary.primary.label})
+                          </span>
+                        )}
                       </div>
+                      {enSummary.pauling === null && (
+                        <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-sans text-[var(--cb-ink-muted)]">
+                          Pauling: —（无稳定中性共价键）
+                        </div>
+                      )}
                     </div>
                     <div className="p-2 bg-[var(--cb-surface)]">
                       <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-sans text-[var(--cb-ink-muted)]">
@@ -489,6 +556,48 @@ export const PeriodicTableModal: React.FC = () => {
                       </div>
                       <div className="text-sm font-bold text-[var(--cb-ink)] mt-0.5">
                         {selected.covRadius ?? '—'} / {selected.vdwRadius ?? '—'} pm
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-2 bg-[var(--cb-surface)] space-y-1">
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">
+                      多标度电负性对照
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-[calc(0.65rem*var(--cb-text-scale))]">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-sans text-[var(--cb-ink-muted)]">Pauling</span>
+                        <span className="text-[var(--cb-ink)] font-semibold">
+                          {enSummary.pauling !== null ? enSummary.pauling.toFixed(2) : '—'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-sans text-[var(--cb-ink-muted)]">Allen</span>
+                        <span className="text-[var(--cb-ink)] font-semibold">
+                          {enSummary.allen !== null ? enSummary.allen.toFixed(2) : '—'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-sans text-[var(--cb-ink-muted)]">Allred–Rochow</span>
+                        <span className="text-[var(--cb-ink)] font-semibold">
+                          {enSummary.allredRochow !== null
+                            ? enSummary.allredRochow.toFixed(2)
+                            : '—'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-sans text-[var(--cb-ink-muted)]">Mulliken</span>
+                        <span
+                          className="text-[var(--cb-ink)] font-semibold"
+                          title={
+                            enSummary.mulliken
+                              ? `绝对值 ${enSummary.mulliken.ev.toFixed(2)} eV，Pauling 等效 ${enSummary.mulliken.paulingEq.toFixed(2)}`
+                              : undefined
+                          }
+                        >
+                          {enSummary.mulliken
+                            ? `${enSummary.mulliken.paulingEq.toFixed(2)} (${enSummary.mulliken.ev.toFixed(1)}eV)`
+                            : '—'}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -614,7 +723,7 @@ export const PeriodicTableModal: React.FC = () => {
                 const dimmed = matchedSet !== null && !matchedSet.has(el.z);
                 const isSel = selected.z === el.z;
                 const gridRow = el.period >= 8 ? el.period + 1 : el.period;
-                const pal = getCellPalette(el, colorMode, isDark);
+                const pal = getCellPalette(el, colorMode, isDark, enScale);
                 return (
                   <button
                     key={el.z}
@@ -652,7 +761,7 @@ export const PeriodicTableModal: React.FC = () => {
                     </div>
                     <div className="text-xs font-bold leading-tight mt-0.5">{el.sym}</div>
                     <div className="text-[calc(0.5625rem*var(--cb-text-scale))] leading-tight truncate opacity-90">
-                      {getMetricBadge(el, colorMode)}
+                      {getMetricBadge(el, colorMode, enScale)}
                     </div>
                   </button>
                 );

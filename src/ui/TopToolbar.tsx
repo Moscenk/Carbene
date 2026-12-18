@@ -55,19 +55,33 @@ const HEATMAP_LABEL: Record<HeatmapMode, string> = {
   'fukui-elec': '福井 f⁺',
 };
 
-const HYDROGEN_DISPLAY_CYCLE = ['smart', 'all', 'hetero', 'none'] as const;
-const HYDROGEN_DISPLAY_LABEL: Record<(typeof HYDROGEN_DISPLAY_CYCLE)[number], string> = {
-  smart: '智能',
-  all: '全展开',
-  hetero: '杂原子',
-  none: '全合并',
-};
-const HYDROGEN_DISPLAY_TIP: Record<(typeof HYDROGEN_DISPLAY_CYCLE)[number], string> = {
-  smart: '智能：统一合并 OH/NH₂/SH/CH（含 HSO₄⁻、H₂SO₄ 等），仅展开单核小分子与 B/Si/P/金属氢键',
-  all: '全展开：显式绘制全部 C–H 与杂原子 X–H 键',
-  hetero: '杂原子：仅展开非碳原子上的 X–H 键，合并 C–H',
-  none: '全合并：紧凑骨骼式，折叠所有常规单键氢',
-};
+const ATOM_DISPLAY_PRESETS = [
+  {
+    id: 'smart',
+    label: '智能',
+    tip: '智能：单独基团与无机含氧酸完整展开；杂原子基团连在碳骨架上时简化，常规碳氢折叠',
+  },
+  {
+    id: 'all',
+    label: '全展开',
+    tip: '全展开：显式标出所有骨架碳 C，并展开全部 C–H 与杂原子 X–H 键',
+  },
+  {
+    id: 'hetero',
+    label: '杂原子',
+    tip: '杂原子：仅展开非碳原子上的 X–H 键，碳骨架与 C–H 保持键线式',
+  },
+  {
+    id: 'none',
+    label: '全简化',
+    tip: '全简化：紧凑键线式，隐藏骨架碳并折叠所有常规单键氢',
+  },
+  {
+    id: 'custom',
+    label: '自定义',
+    tip: '自定义：在下方独立勾选骨架碳、碳氢、杂氢三项显示开关',
+  },
+] as const;
 
 export const TopToolbar: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
@@ -83,6 +97,8 @@ export const TopToolbar: React.FC = () => {
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
+  const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
+  const setCustomAtomDisplay = useWorkspaceStore((s) => s.setCustomAtomDisplay);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
 
@@ -731,7 +747,7 @@ export const TopToolbar: React.FC = () => {
               <div
                 ref={portalMenuRef}
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
-                className="cb-bauhaus-card w-64 bg-slate-900 p-1.5 space-y-1 text-xs font-sans"
+                className="cb-bauhaus-card w-72 bg-slate-900 p-1.5 space-y-1 text-xs font-sans"
               >
               <div className="px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
                 画布叠层与标注
@@ -754,27 +770,76 @@ export const TopToolbar: React.FC = () => {
                 </span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const idx = HYDROGEN_DISPLAY_CYCLE.indexOf(hydrogenDisplayMode);
-                  setHydrogenDisplayMode(HYDROGEN_DISPLAY_CYCLE[(idx + 1) % HYDROGEN_DISPLAY_CYCLE.length]);
-                }}
-                title={HYDROGEN_DISPLAY_TIP[hydrogenDisplayMode]}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
+              <div className="px-2.5 py-1.5 space-y-1.5">
+                <div className="flex items-center gap-2 text-slate-200">
                   <Atom className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate font-normal">2D 氢显示</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
-                    hydrogenDisplayMode === 'smart' ? 'cb-btn-secondary' : 'cb-block-active'
-                  }`}
-                >
-                  {HYDROGEN_DISPLAY_LABEL[hydrogenDisplayMode]}
-                </span>
-              </button>
+                  <span className="font-normal">2D 原子显示</span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {ATOM_DISPLAY_PRESETS.map((preset) => {
+                    const active = hydrogenDisplayMode === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setHydrogenDisplayMode(preset.id)}
+                        title={preset.tip}
+                        className={`px-1 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-sans text-center transition-colors ${
+                          active ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {hydrogenDisplayMode === 'custom' && (
+                  <div className="grid grid-cols-3 gap-1 pt-1 border-t border-slate-800">
+                    <label
+                      className="flex items-center gap-1.5 px-1.5 py-1 cursor-pointer hover:bg-slate-800 text-[calc(0.65rem*var(--cb-text-scale))] text-slate-200 select-none"
+                      title="显式标出所有碳原子符号 C（勾选骨架碳且不勾选碳氢即为示性式 CH₃–CH₂–OH）"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={customAtomDisplay.showSkeletonCarbon}
+                        onChange={(e) =>
+                          setCustomAtomDisplay({ showSkeletonCarbon: e.target.checked })
+                        }
+                        className="accent-[var(--cb-accent)]"
+                      />
+                      <span>骨架碳</span>
+                    </label>
+                    <label
+                      className="flex items-center gap-1.5 px-1.5 py-1 cursor-pointer hover:bg-slate-800 text-[calc(0.65rem*var(--cb-text-scale))] text-slate-200 select-none"
+                      title="展开碳原子上的隐式氢为显式 C–H 单键"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={customAtomDisplay.expandCarbonH}
+                        onChange={(e) =>
+                          setCustomAtomDisplay({ expandCarbonH: e.target.checked })
+                        }
+                        className="accent-[var(--cb-accent)]"
+                      />
+                      <span>碳氢</span>
+                    </label>
+                    <label
+                      className="flex items-center gap-1.5 px-1.5 py-1 cursor-pointer hover:bg-slate-800 text-[calc(0.65rem*var(--cb-text-scale))] text-slate-200 select-none"
+                      title="展开杂原子（O/N/S/P/...）上的隐式氢为显式 X–H 单键；取消勾选则合并为 –OH / –NH₂"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={customAtomDisplay.expandHeteroH}
+                        onChange={(e) =>
+                          setCustomAtomDisplay({ expandHeteroH: e.target.checked })
+                        }
+                        className="accent-[var(--cb-accent)]"
+                      />
+                      <span>杂氢</span>
+                    </label>
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"

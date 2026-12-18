@@ -359,3 +359,131 @@ export function formatKelvinAndCelsius(k: number | null): string {
   const c = k - 273.15;
   return `${k.toFixed(k < 100 ? 2 : 1)} K (${c >= 0 ? '' : ''}${c.toFixed(1)} °C)`;
 }
+
+export type ElectronegativityScale = 'pauling' | 'allen' | 'allred-rochow' | 'mulliken';
+
+export const ELECTRONEGATIVITY_SCALE_META: Record<
+  ElectronegativityScale,
+  { label: string; shortLabel: string; hint: string }
+> = {
+  pauling: {
+    label: 'Pauling',
+    shortLabel: 'Pauling',
+    hint: '基于共价键能差（He / Ne / Ar 无稳定中性共价键，可切换 Allen / Mulliken 查看稀有气体）',
+  },
+  allen: {
+    label: 'Allen 光谱',
+    shortLabel: 'Allen',
+    hint: '基于自由原子价层 s/p 电子平均结合能（完整覆盖 He / Ne / Ar / Kr / Xe / Rn 全部稀有气体）',
+  },
+  'allred-rochow': {
+    label: 'Allred–Rochow',
+    shortLabel: 'A–R',
+    hint: '基于 Slater 有效核电荷 Z* 与共价半径静电引力（χ = 0.359 Z*/r² + 0.744）',
+  },
+  mulliken: {
+    label: 'Mulliken',
+    shortLabel: 'Mulliken',
+    hint: '基于第一电离能与第一电子亲和能均值 (I₁ + EA₁)/2，并换算为 Pauling 等效标度',
+  },
+};
+
+// Allen 光谱电负性（Allen 1989 JACS 111, 9003；Mann et al. 2000 JACS 122, 2780 & 5132）
+const ALLEN_EN: Record<number, number> = {
+  1: 2.30, 2: 4.16,
+  3: 0.912, 4: 1.576, 5: 2.051, 6: 2.544, 7: 3.066, 8: 3.610, 9: 4.193, 10: 4.787,
+  11: 0.869, 12: 1.293, 13: 1.613, 14: 1.916, 15: 2.253, 16: 2.589, 17: 2.869, 18: 3.242,
+  19: 0.734, 20: 1.034, 21: 1.19, 22: 1.38, 23: 1.53, 24: 1.65, 25: 1.75, 26: 1.80,
+  27: 1.84, 28: 1.88, 29: 1.85, 30: 1.59, 31: 1.756, 32: 1.994, 33: 2.211, 34: 2.424,
+  35: 2.685, 36: 2.966,
+  37: 0.706, 38: 0.963, 39: 1.12, 40: 1.32, 41: 1.41, 42: 1.47, 43: 1.51, 44: 1.54,
+  45: 1.56, 46: 1.58, 47: 1.87, 48: 1.52, 49: 1.656, 50: 1.824, 51: 1.984, 52: 2.158,
+  53: 2.359, 54: 2.582,
+  55: 0.659, 56: 0.881, 71: 1.09, 72: 1.16, 73: 1.34, 74: 1.47, 75: 1.60, 76: 1.65,
+  77: 1.68, 78: 1.72, 79: 1.92, 80: 1.76, 81: 1.789, 82: 1.854, 83: 2.01, 84: 2.19,
+  85: 2.39, 86: 2.60,
+  87: 0.67, 88: 0.89,
+};
+
+// Allred–Rochow 静电引力电负性（Allred & Rochow 1958; Little & Jones 1960）
+const ALLRED_ROCHOW_EN: Record<number, number> = {
+  1: 2.20,
+  3: 0.97, 4: 1.47, 5: 2.01, 6: 2.50, 7: 3.07, 8: 3.50, 9: 4.10,
+  11: 1.01, 12: 1.23, 13: 1.47, 14: 1.74, 15: 2.06, 16: 2.44, 17: 2.83,
+  19: 0.91, 20: 1.04, 21: 1.20, 22: 1.32, 23: 1.45, 24: 1.56, 25: 1.60, 26: 1.64,
+  27: 1.70, 28: 1.75, 29: 1.75, 30: 1.66, 31: 1.82, 32: 2.02, 33: 2.20, 34: 2.48, 35: 2.74,
+  37: 0.89, 38: 0.99, 39: 1.11, 40: 1.22, 41: 1.23, 42: 1.30, 43: 1.36, 44: 1.42,
+  45: 1.45, 46: 1.35, 47: 1.42, 48: 1.46, 49: 1.49, 50: 1.72, 51: 1.82, 52: 2.01, 53: 2.21,
+  55: 0.86, 56: 0.97, 57: 1.08, 58: 1.08, 59: 1.07, 60: 1.07, 61: 1.07, 62: 1.07,
+  63: 1.01, 64: 1.11, 65: 1.10, 66: 1.10, 67: 1.10, 68: 1.11, 69: 1.11, 70: 1.06,
+  71: 1.14, 72: 1.23, 73: 1.33, 74: 1.40, 75: 1.46, 76: 1.52, 77: 1.55, 78: 1.44,
+  79: 1.42, 80: 1.44, 81: 1.44, 82: 1.55, 83: 1.67, 84: 1.76, 85: 1.90,
+  87: 0.86, 88: 0.97, 89: 1.00, 90: 1.11, 91: 1.14, 92: 1.22, 93: 1.22, 94: 1.22,
+};
+
+const KJ_MOL_PER_EV = 96.48533212;
+
+export interface MullikenElectronegativity {
+  /** 绝对 Mulliken 电负性 (I₁ + EA₁) / 2，单位 eV */
+  ev: number;
+  /** 换算为 Pauling 等效标度 0.336 × (χ_M[eV] - 0.615) */
+  paulingEq: number;
+}
+
+export function computeMullikenElectronegativity(
+  el: PeriodicElementRecord
+): MullikenElectronegativity | null {
+  if (el.ie1 === null || el.ea === null) return null;
+  const ie1Ev = el.ie1 / KJ_MOL_PER_EV;
+  const eaEv = el.ea / KJ_MOL_PER_EV;
+  const ev = (ie1Ev + eaEv) / 2;
+  const paulingEq = Math.max(0.5, 0.336 * (ev - 0.615));
+  return { ev, paulingEq };
+}
+
+export function getElementElectronegativity(
+  el: PeriodicElementRecord,
+  scale: ElectronegativityScale
+): number | null {
+  switch (scale) {
+    case 'pauling':
+      return el.en;
+    case 'allen':
+      return ALLEN_EN[el.z] ?? null;
+    case 'allred-rochow':
+      return ALLRED_ROCHOW_EN[el.z] ?? null;
+    case 'mulliken': {
+      const m = computeMullikenElectronegativity(el);
+      return m ? m.paulingEq : null;
+    }
+  }
+}
+
+export interface ElementElectronegativitySummary {
+  pauling: number | null;
+  allen: number | null;
+  allredRochow: number | null;
+  mulliken: MullikenElectronegativity | null;
+  /** 单元素卡片默认主显值：优先 Pauling；无 Pauling 定义时（如 He/Ne/Ar）默认主显 Allen */
+  primary: { value: number; scale: ElectronegativityScale; label: string } | null;
+}
+
+export function getElementElectronegativitySummary(
+  el: PeriodicElementRecord
+): ElementElectronegativitySummary {
+  const pauling = el.en;
+  const allen = ALLEN_EN[el.z] ?? null;
+  const allredRochow = ALLRED_ROCHOW_EN[el.z] ?? null;
+  const mulliken = computeMullikenElectronegativity(el);
+  let primary: ElementElectronegativitySummary['primary'] = null;
+  if (pauling !== null) {
+    primary = { value: pauling, scale: 'pauling', label: 'Pauling' };
+  } else if (allen !== null) {
+    primary = { value: allen, scale: 'allen', label: 'Allen' };
+  } else if (mulliken !== null) {
+    primary = { value: mulliken.paulingEq, scale: 'mulliken', label: 'Mulliken' };
+  } else if (allredRochow !== null) {
+    primary = { value: allredRochow, scale: 'allred-rochow', label: 'A–R' };
+  }
+  return { pauling, allen, allredRochow, mulliken, primary };
+}

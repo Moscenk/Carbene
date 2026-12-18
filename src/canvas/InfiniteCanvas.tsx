@@ -36,6 +36,7 @@ import {
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import {
   expandGraphHydrogensForDisplay,
+  type CustomAtomDisplayOptions,
   type HydrogenDisplayMode,
 } from '../editor2d/geometry';
 import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
@@ -87,8 +88,12 @@ const CARD_H = 244;
  * 因此 viewBox 的宽高比必须与卡片可视区一致，否则分子会被缩成一小块、四周留大片空白。
  * 这里把 viewBox 撑到卡片宽高比，再让分子在其中居中。
  */
-function computeGraphViewBox(node: CanvasNode, hMode: HydrogenDisplayMode = 'smart'): string {
-  const displayGraph = expandGraphHydrogensForDisplay(node.graph, hMode);
+function computeGraphViewBox(
+  node: CanvasNode,
+  hMode: HydrogenDisplayMode = 'smart',
+  customAtomDisplay?: CustomAtomDisplayOptions
+): string {
+  const displayGraph = expandGraphHydrogensForDisplay(node.graph, hMode, customAtomDisplay);
   if (displayGraph.atoms.length === 0) return '0 0 300 200';
   let minX = Infinity,
     maxX = -Infinity,
@@ -142,6 +147,7 @@ export const InfiniteCanvas: React.FC = () => {
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
+  const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
@@ -1924,7 +1930,7 @@ export const InfiniteCanvas: React.FC = () => {
                     </div>
                   ) : (
                     <svg
-                      viewBox={computeGraphViewBox(node, hydrogenDisplayMode)}
+                      viewBox={computeGraphViewBox(node, hydrogenDisplayMode, customAtomDisplay)}
                       preserveAspectRatio="xMidYMid meet"
                       className="w-full h-full"
                     >

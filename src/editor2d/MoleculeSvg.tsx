@@ -15,7 +15,9 @@ import {
   expandGraphHydrogensForDisplay,
   fukuiToHeatmapColor,
   getAtomPos,
+  resolveAtomDisplayFlags,
   type AtomLabelLayout,
+  type CustomAtomDisplayOptions,
   type HydrogenDisplayMode,
 } from './geometry';
 import {
@@ -26,6 +28,7 @@ import {
 interface MoleculeSvgProps {
   graph: ChemGraph;
   hydrogenDisplayMode?: HydrogenDisplayMode;
+  customAtomDisplay?: CustomAtomDisplayOptions;
   draftArrows?: CurvedArrowOp[];
   showLonePairs?: boolean;
   showGasteigerHeatmap?: boolean;
@@ -57,6 +60,7 @@ function renderChargeBadge(fc: number): string {
 export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   graph: rawGraph,
   hydrogenDisplayMode: hydrogenDisplayModeProp,
+  customAtomDisplay: customAtomDisplayProp,
   draftArrows = [],
   showLonePairs = true,
   showGasteigerHeatmap = false,
@@ -80,10 +84,21 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
   const storeHydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
+  const storeCustomAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const effectiveHMode = hydrogenDisplayModeProp ?? storeHydrogenDisplayMode;
+  const effectiveCustomAtomDisplay = customAtomDisplayProp ?? storeCustomAtomDisplay;
+  const { showSkeletonCarbon } = resolveAtomDisplayFlags(
+    effectiveHMode,
+    effectiveCustomAtomDisplay
+  );
   const graph = React.useMemo(
-    () => expandGraphHydrogensForDisplay(rawGraph, effectiveHMode),
-    [rawGraph, effectiveHMode]
+    () =>
+      expandGraphHydrogensForDisplay(
+        rawGraph,
+        effectiveHMode,
+        effectiveCustomAtomDisplay
+      ),
+    [rawGraph, effectiveHMode, effectiveCustomAtomDisplay]
   );
   const isDark = resolveTheme(themeId, customColors).isDark;
   const atomMap = new Map<number, AtomNode>();
@@ -115,7 +130,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const badgeRequests: AtomBadgeRequest[] = [];
   for (const a of graph.atoms) {
     const nb = neighborMap.get(a.id)!;
-    const layout = computeAtomLabelLayout(a, nb.coords, nb.orders);
+    const layout = computeAtomLabelLayout(a, nb.coords, nb.orders, showSkeletonCarbon);
     labelLayouts.set(a.id, layout);
     if (showLonePairs) {
       lonePairsByAtom.set(a.id, computeLonePairDots(a, nb.coords, 18, layout.hPlacement));

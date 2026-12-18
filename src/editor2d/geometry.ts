@@ -92,7 +92,8 @@ const LEFT_HYDRIDE_ELEMENTS = new Set([8, 9, 16, 17, 34, 35, 52, 53]); // H2O, H
 export function computeAtomLabelLayout(
   atom: AtomNode,
   neighborCoords: Array<[number, number]>,
-  neighborBondOrders?: number[]
+  neighborBondOrders?: number[],
+  showSkeletonCarbon = false
 ): AtomLabelLayout {
   const sym = elementByNum(atom.atomic_num).symbol;
   const deg = neighborCoords.length;
@@ -104,6 +105,7 @@ export function computeAtomLabelLayout(
     Boolean(neighborBondOrders && neighborBondOrders.every((o) => o === 2));
 
   if (
+    !showSkeletonCarbon &&
     atom.atomic_num === 6 &&
     deg > 0 &&
     atom.formal_charge === 0 &&
@@ -186,34 +188,89 @@ export function computeAtomLabelLayout(
   };
 }
 
-export type HydrogenDisplayMode = 'smart' | 'all' | 'hetero' | 'none';
+export type HydrogenDisplayMode = 'smart' | 'all' | 'hetero' | 'none' | 'custom';
+
+export interface CustomAtomDisplayOptions {
+  /** 显式标出所有骨架碳原子符号 C（勾选骨架碳 + 不勾选碳氢 = 示性式 CH₃–CH₂–OH） */
+  showSkeletonCarbon: boolean;
+  /** 展开碳原子上的隐式氢为显式 C–H 单键 */
+  expandCarbonH: boolean;
+  /** 展开杂原子（O/N/S/P/...）上的隐式氢为显式 X–H 单键 */
+  expandHeteroH: boolean;
+}
+
+export const DEFAULT_CUSTOM_ATOM_DISPLAY: CustomAtomDisplayOptions = {
+  showSkeletonCarbon: true,
+  expandCarbonH: false,
+  expandHeteroH: true,
+};
+
+export function resolveAtomDisplayFlags(
+  mode: HydrogenDisplayMode,
+  custom?: CustomAtomDisplayOptions
+): CustomAtomDisplayOptions {
+  switch (mode) {
+    case 'all':
+      return { showSkeletonCarbon: true, expandCarbonH: true, expandHeteroH: true };
+    case 'hetero':
+      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: true };
+    case 'none':
+      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: false };
+    case 'custom':
+      return custom ?? DEFAULT_CUSTOM_ATOM_DISPLAY;
+    case 'smart':
+    default:
+      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: false };
+  }
+}
 
 /**
- * 2D 氢原子四档显示模式非破坏性转换（仅用于前端 SVG 渲染与 viewBox 计算，不修改底层 ChemGraph）：
- * - 'smart'（智能，默认，有机与无机统一规则）：
- *   1) 多核分子（heavyCount > 1）：统一合并 C/N/O/S 上的常规氢（-OH / -NH₂ / -NH- / -SH / -CHₓ），
- *      使硫酸氢根（HSO₄⁻）、H₂SO₄、HNO₃、H₃PO₄、HCO₃⁻ 与有机醇/酚/羧酸/胺均以紧凑 OH/NH₂/SH 显示
- *      （若底层图含非立体显式 O–H / N–H / S–H / C–H 也会自动折叠）；
- *      仅展开非 C/N/O/S 的直接氢化物键（如 B–H / Al–H / Si–H / P–H / 金属 M–H，例如亚磷酸 H₃PO₃ 的 P–H）。
- *   2) 单重原子物种（heavyCount === 1）：展开 X–H 键呈现真实几何（H₂O、NH₃、NH₄⁺、CH₄、:CH₂、BH₄⁻、AlH₄⁻、HCl 等），
- *      但 OH⁻ / SH⁻ 保持紧凑合并（HO⁻ / HS⁻）。
- * - 'all'（全展开）：展开全部碳氢键与杂原子氢键。
- * - 'hetero'（杂原子展开）：仅展开非碳原子上的氢（O–H / N–H / S–H / P–H / Al–H 等），折叠非立体显式 C–H。
- * - 'none'（全合并）：保持紧凑骨骼式，不额外展开隐式氢，并折叠非立体显式单键氢。
+ * 2D 原子与氢显示五档模式非破坏性转换（仅用于前端 SVG 渲染与 viewBox 计算，不修改底层 ChemGraph）：
+ * - 'smart'（智能，默认）：
+ *   1) 若基团或物种不连接碳骨架（如单独的 OH⁻、SH⁻、H₂O、NH₃、NH₄⁺、H₃O⁺、HCl、CH₄，
+ *      以及不含碳骨架的无机含氧酸 H₂SO₄、HSO₄⁻、HNO₃、H₃PO₄ 等），完整展开其氢键；
+ *   2) 当杂原子基团（–OH / –NH₂ / –NH– / –SH）直接连接到碳骨架时才简化合并，
+ *      多碳骨架上的常规 C–H 也自动折叠隐藏；非 C/N/O/S 的直接氢化物键（B–H / Al–H / Si–H / P–H / 金属 M–H）始终展开。
+ * - 'all'（全展开）：显式标出全部骨架碳 C，并展开全部 C–H 与杂原子 X–H 键。
+ * - 'hetero'（杂原子）：仅展开非碳原子上的 X–H 键，碳骨架与 C–H 保持键线式简化。
+ * - 'none'（全简化）：紧凑骨骼式，隐藏骨架碳并折叠所有常规非立体单键氢。
+ * - 'custom'（自定义）：严格按 { showSkeletonCarbon, expandCarbonH, expandHeteroH } 三项独立开关控制。
  */
 export function expandGraphHydrogensForDisplay(
   graph: ChemGraph,
-  mode: HydrogenDisplayMode = 'smart'
+  mode: HydrogenDisplayMode = 'smart',
+  customOptions?: CustomAtomDisplayOptions
 ): ChemGraph {
   if (!graph || graph.atoms.length === 0) return graph;
 
+  const flags = resolveAtomDisplayFlags(mode, customOptions);
   const heavyAtomsInit = graph.atoms.filter((a) => a.atomic_num !== 1);
   const heavyCountInit = heavyAtomsInit.length;
 
-  // 第一阶段：在 smart / none / hetero 模式下，将冗余的非立体显式单键 H 折叠回父重原子的 implicit_h，
-  // 彻底统一「显式氢输入」与「隐式氢输入」的渲染表现（例如 HSO₄⁻ / H₂SO₄ 的 O–H 自动合并为 OH）。
+  // 辅助：判断重原子是否直接与碳原子成键（用于 smart 模式下“连接到碳骨架才简化杂原子基团”）
+  const buildBondedToCarbonSet = (g: ChemGraph): Set<number> => {
+    const am = new Map<number, AtomNode>();
+    for (const a of g.atoms) am.set(a.id, a);
+    const set = new Set<number>();
+    for (const b of g.bonds) {
+      const u = am.get(b.from);
+      const v = am.get(b.to);
+      if (!u || !v) continue;
+      if (u.atomic_num === 6 && v.atomic_num !== 1) set.add(v.id);
+      if (v.atomic_num === 6 && u.atomic_num !== 1) set.add(u.id);
+    }
+    return set;
+  };
+
+  // 第一阶段：在非 all 模式下，将冗余的非立体显式单键 H 折叠回父重原子的 implicit_h，
+  // 统一「显式氢输入」与「隐式氢输入」的渲染表现。
   let workingGraph = graph;
-  if (mode !== 'all' && heavyCountInit > 1) {
+  const allowFolding =
+    mode === 'none' ||
+    mode === 'custom' ||
+    (mode !== 'all' && heavyCountInit > 1);
+
+  if (allowFolding) {
     const atomMap0 = new Map<number, AtomNode>();
     for (const a of graph.atoms) atomMap0.set(a.id, a);
     const bondsByAtom0 = new Map<number, BondEdge[]>();
@@ -223,9 +280,10 @@ export function expandGraphHydrogensForDisplay(
       bondsByAtom0.get(b.to)?.push(b);
     }
 
+    const bondedToCarbon0 = mode === 'smart' ? buildBondedToCarbonSet(graph) : null;
     const collapsibleHIds = new Set<number>();
     const foldedCountByParent = new Map<number, number>();
-    const MERGED_ELEMENTS_SMART = new Set([6, 7, 8, 16]); // C, N, O, S
+    const CARBON_ATTACHED_SIMPLIFIED_HETERO = new Set([7, 8, 16]); // N, O, S
 
     for (const a of graph.atoms) {
       if (a.atomic_num !== 1) continue;
@@ -237,15 +295,23 @@ export function expandGraphHydrogensForDisplay(
       const parentId = b.from === a.id ? b.to : b.from;
       const parent = atomMap0.get(parentId);
       if (!parent || parent.atomic_num === 1) continue;
+      if ((parent.radical_electrons ?? 0) !== 0) continue;
 
-      const shouldFold =
-        mode === 'none'
-          ? (parent.radical_electrons ?? 0) === 0
-          : mode === 'hetero'
-            ? parent.atomic_num === 6 && (parent.radical_electrons ?? 0) === 0
-            : // smart：统一折叠 C / N / O / S 上非自由基常规氢
-              MERGED_ELEMENTS_SMART.has(parent.atomic_num) &&
-              (parent.radical_electrons ?? 0) === 0;
+      let shouldFold = false;
+      if (mode === 'none') {
+        shouldFold = true;
+      } else if (mode === 'hetero') {
+        shouldFold = parent.atomic_num === 6;
+      } else if (mode === 'custom') {
+        shouldFold = parent.atomic_num === 6 ? !flags.expandCarbonH : !flags.expandHeteroH;
+      } else {
+        // smart：多核分子折叠 C–H，以及直接连接到碳骨架的 N/O/S 杂原子基团氢；独立基团与无机酸完整展开
+        if (parent.atomic_num === 6) {
+          shouldFold = heavyCountInit > 1;
+        } else if (CARBON_ATTACHED_SIMPLIFIED_HETERO.has(parent.atomic_num)) {
+          shouldFold = Boolean(bondedToCarbon0?.has(parent.id));
+        }
+      }
 
       if (shouldFold) {
         collapsibleHIds.add(a.id);
@@ -273,24 +339,26 @@ export function expandGraphHydrogensForDisplay(
 
   const heavyAtoms = workingGraph.atoms.filter((a) => a.atomic_num !== 1);
   const heavyCount = heavyAtoms.length;
-  const MERGED_ELEMENTS_SMART = new Set([6, 7, 8, 16]); // C, N, O, S
+  const bondedToCarbon = mode === 'smart' ? buildBondedToCarbonSet(workingGraph) : null;
+  const CARBON_ATTACHED_SIMPLIFIED_HETERO = new Set([7, 8, 16]); // N, O, S
 
   const shouldExpandAtom = (atom: AtomNode): boolean => {
     if (atom.atomic_num === 1 || (atom.implicit_h ?? 0) <= 0) return false;
     if (mode === 'all') return true;
     if (mode === 'hetero') return atom.atomic_num !== 6;
-    // smart 模式：单重原子小分子展开几何（OH⁻ / SH⁻ 除外），多核分子统一合并 C/N/O/S 氢，仅展开 B/Al/Si/P/金属氢键
-    if (heavyCount === 1) {
-      if (
-        (atom.atomic_num === 8 || atom.atomic_num === 16) &&
-        atom.formal_charge === -1 &&
-        atom.implicit_h === 1
-      ) {
-        return false;
-      }
-      return true;
+    if (mode === 'custom') {
+      return atom.atomic_num === 6 ? flags.expandCarbonH : flags.expandHeteroH;
     }
-    return !MERGED_ELEMENTS_SMART.has(atom.atomic_num);
+    // smart 模式：
+    // 1) 单重原子物种（如单独的 OH⁻、SH⁻、H₂O、NH₃、CH₄、HCl）一律完整展开；
+    // 2) 多核分子中：C–H 简化隐藏；连在碳骨架上的 N/O/S 基团（如醇/酚/羧酸/胺）简化合并；
+    //    不连碳骨架的无机含氧酸（H₂SO₄/HSO₄⁻/HNO₃/H₃PO₄）与 B/Al/Si/P/金属氢化物键完整展开。
+    if (heavyCount === 1) return true;
+    if (atom.atomic_num === 6) return false;
+    if (CARBON_ATTACHED_SIMPLIFIED_HETERO.has(atom.atomic_num)) {
+      return !bondedToCarbon?.has(atom.id);
+    }
+    return true;
   };
 
   let anyExpanded = false;

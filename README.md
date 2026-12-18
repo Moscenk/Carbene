@@ -62,9 +62,11 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - `android.yml` 为 `onnxruntime-android` AAR 增加 `actions/cache@v4` 持久化缓存与 `Maven Central / Google GCS / 阿里云` 三镜像自动重连回退，彻底消除 HTTP `429` 瞬时拉取失败，并支持手动 `workflow_dispatch` 将 `Carbene-0.7.2-android-arm64.apk` 直传指定 Release Tag。
 
 ### v0.7.1 新特性亮点
-- **大学化学级交互式元素周期表（全 118 种元素 + 8 种周期律热图）**：
-  - 点击任意元素一键展开完整大学化学原子结构与周期律详情：包含完整/简写电子排布、K–Q 壳层分布、**洪特规则轨道盒与未成对电子/顺逆磁性判定**、最外层电子四量子数 $(n, l, m_l, m_s)$、20 种异常构型（如 `Cr / Cu / Au` 等）标注，以及 Pauling 电负性、第一电离能、第一电子亲和能、共价/范德华半径、熔沸点、密度、晶体结构、常见氧化态与无机化学要点；
-  - 支持 **8 种周期律热图着色视图**（`分类` / `s·p·d·f 分区` / `电负性` / `第一电离能` / `第一电子亲和能` / `原子半径` / `熔点` / `沸点`），并可直接向画布或编辑器填入元素。
+- **大学化学级交互式元素周期表（全 118 种元素 + 8 种周期律热图 + 4 套电负性标度）**：
+  - 点击任意元素一键展开完整大学化学原子结构与周期律详情：包含完整/简写电子排布、K–Q 壳层分布、**洪特规则轨道盒与未成对电子/顺逆磁性判定**、最外层电子四量子数 $(n, l, m_l, m_s)$、20 种异常构型（如 `Cr / Cu / Au` 等）标注，以及 **Pauling / Allen 光谱 / Allred–Rochow / Mulliken 四标度电负性对照**（无 Pauling 定义的稀有气体 `He / Ne / Ar` 详情卡默认主显 `Allen` 标度并保留 `Pauling: —` 说明）、第一电离能、第一电子亲和能、共价/范德华半径、熔沸点、密度、晶体结构、常见氧化态与无机化学要点；
+  - 支持 **8 种周期律热图着色视图**（`分类` / `s·p·d·f 分区` / `电负性` / `第一电离能` / `第一电子亲和能` / `原子半径` / `熔点` / `沸点`），其中「电负性」视图内提供单标度次级切换条（`Pauling` / `Allen 光谱` / `Allred–Rochow` / `Mulliken`，热图严格单标度渲染不混排），并可直接向画布或编辑器填入元素。
+- **2D 原子显示 5 档模式 + 自定义三项独立开关**：
+  - 顶栏「视图」下拉框升级为 **「2D 原子显示」五档预设**（`智能` / `全展开` / `杂原子` / `全简化` / `自定义`）：**「全展开」**同步显式标出全部骨架碳 `C` 与全部 `C–H / X–H` 键；**「智能」**规则升级为“独立基团（如单独的 `OH⁻`、`SH⁻`、`H₂O`、`NH₃`）与不含碳骨架的无机含氧酸（`H₂SO₄ / HSO₄⁻ / HNO₃ / H₃PO₄`）完整展开，仅当杂原子基团连接到碳骨架时才简化合并”；勾选**「自定义」**时展开第二栏三个独立多选框（**`骨架碳` / `碳氢` / `杂氢`**），可自由组合示性式（如 `CH₃–CH₂–OH`）或任意展开粒度。
 
 ![Carbene v0.7.2 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（选中 Cr(24) 展示电负性热图、3d⁵4s¹ 半满异常构型、洪特规则轨道盒、6 个未成对电子顺磁性、四量子数与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
 
@@ -248,9 +250,11 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 
 ### What's New in v0.7.1
 
-- **University-Chemistry Interactive Periodic Table (All 118 Elements + 8 Trend Heatmaps)**:
-  - Click any element to expand a 3-column university-chemistry detail panel covering full/condensed electron configuration, K–Q shells, **Hund's-rule orbital boxes with unpaired electron count & paramagnetism/diamagnetism**, last-electron quantum numbers $(n, l, m_l, m_s)$, 20 Aufbau exception notes (`Cr`, `Cu`, `Au`, etc.), Pauling electronegativity, 1st ionization energy, 1st electron affinity, covalent/vdW radii, melting/boiling points, density, crystal structure, oxidation states, and chemistry notes;
-  - Includes **8 periodic-trend color modes** (`Category`, `s/p/d/f Block`, `Electronegativity`, `1st IE`, `1st Electron Affinity`, `Atomic Radius`, `Melting Point`, `Boiling Point`).
+- **University-Chemistry Interactive Periodic Table (All 118 Elements + 8 Trend Heatmaps + 4 Electronegativity Scales)**:
+  - Click any element to expand a 3-column university-chemistry detail panel covering full/condensed electron configuration, K–Q shells, **Hund's-rule orbital boxes with unpaired electron count & paramagnetism/diamagnetism**, last-electron quantum numbers $(n, l, m_l, m_s)$, 20 Aufbau exception notes (`Cr`, `Cu`, `Au`, etc.), **4 electronegativity scales side-by-side (`Pauling`, `Allen`, `Allred–Rochow`, `Mulliken`)** (highlighting `Allen` as the default primary scale for noble gases `He / Ne / Ar` where Pauling is undefined), 1st ionization energy, 1st electron affinity, covalent/vdW radii, melting/boiling points, density, crystal structure, oxidation states, and chemistry notes;
+  - Includes **8 periodic-trend color modes** (`Category`, `s/p/d/f Block`, `Electronegativity`, `1st IE`, `1st Electron Affinity`, `Atomic Radius`, `Melting Point`, `Boiling Point`), with a dedicated single-scale selector (`Pauling` / `Allen` / `Allred–Rochow` / `Mulliken`) inside the Electronegativity heatmap so scales are never mixed.
+- **5-Mode 2D Atom Display & Custom Orthogonal Toggles**:
+  - Upgrades the View menu to **2D Atom Display** with 5 preset buttons (`Smart` / `Full` / `Heteroatom` / `Compact` / `Custom`): **Full** (`全展开`) now explicitly renders skeleton carbon `C` labels alongside all `C–H` and `X–H` bonds; **Smart** (`智能`) expands standalone species (`OH⁻`, `SH⁻`, `H₂O`, `NH₃`) and carbon-free inorganic oxyacids (`H₂SO₄`, `HSO₄⁻`, `HNO₃`, `H₃PO₄`), simplifying heteroatom groups only when bonded to a carbon skeleton; selecting **Custom** reveals a second row with three orthogonal checkboxes (**Skeleton C** `骨架碳`, **C–H** `碳氢`, **X–H** `杂氢`) enabling condensed formulas (`CH₃–CH₂–OH`) and arbitrary display granularity.
 - **4-Tier Bauhaus Color Semantics & Workbench UI Polish (WCAG-Audited Across All 6 Themes)**:
   - Establishes a clear **Black / Red / Blue / White 4-tier convention**: **pure black with white text** for all primary action CTAs (`+ Add Substance`, `Export ELN`, confirm/run actions) and `DESKTOP / WEB / MOBILE` platform badges; **Bauhaus Red** for all **major category selections**, indicator lines, icons, and labels (top-level panel/menu states, active canvas tab top rule, inspector major tab bottom rule, canvas select/pan mode, 8 periodic-table trend modes, style tone switcher, focus rings, and danger semantics); **solid dark-blue with white text** reserved for **fine-grained sub-selections** (sub-category filters, scale presets, view toggles, individual element cells, passing `6.39:1` – `15.41:1` WCAG contrast across all 6 palettes); and **pure white** for topbar "Add to Canvas" and secondary controls;
   - Fixes **Custom Palette** color-sync discrepancies in **Appearance & Palette** (always reflecting the live resolved theme across all 7 fields including separate Major Accent & Sub Accent controls, with full dark-mode surface/border mapping);

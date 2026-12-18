@@ -37,7 +37,11 @@ import { detectL0CascadeDecomposition, lcm } from '../kernel/cascadeDecompositio
 import { splitMultiComponentSmilesIntoSpecies } from '../kernel/reactionConsensus';
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
 import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
-import type { HydrogenDisplayMode } from '../editor2d/geometry';
+import {
+  DEFAULT_CUSTOM_ATOM_DISPLAY,
+  type CustomAtomDisplayOptions,
+  type HydrogenDisplayMode,
+} from '../editor2d/geometry';
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
 export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 import { create } from 'zustand';
@@ -857,6 +861,7 @@ export interface WorkspaceState {
   // 视觉叠层与可折叠抽屉（统一工作区，永不锁死功能）
   showLonePairs: boolean;
   hydrogenDisplayMode: HydrogenDisplayMode;
+  customAtomDisplay: CustomAtomDisplayOptions;
   heatmapMode: HeatmapMode;
   showHbdHbaBadges: boolean;
   showAtomIds: boolean;
@@ -1080,6 +1085,7 @@ export interface WorkspaceState {
   // 叠层、3D 与抽屉开关
   toggleLonePairs: () => void;
   setHydrogenDisplayMode: (mode: HydrogenDisplayMode) => void;
+  setCustomAtomDisplay: (patch: Partial<CustomAtomDisplayOptions>) => void;
   setHeatmapMode: (mode: HeatmapMode) => void;
   toggleHbdHbaBadges: () => void;
   toggleAtomIds: () => void;
@@ -1312,13 +1318,44 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   hydrogenDisplayMode: (() => {
     try {
       const saved = localStorage.getItem('carbene.hDisplayMode.v1');
-      if (saved === 'smart' || saved === 'all' || saved === 'hetero' || saved === 'none') {
+      if (
+        saved === 'smart' ||
+        saved === 'all' ||
+        saved === 'hetero' ||
+        saved === 'none' ||
+        saved === 'custom'
+      ) {
         return saved;
       }
     } catch {
       // ignore
     }
     return 'smart';
+  })(),
+  customAtomDisplay: (() => {
+    try {
+      const raw = localStorage.getItem('carbene.customAtomDisplay.v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CustomAtomDisplayOptions>;
+        return {
+          showSkeletonCarbon:
+            typeof parsed.showSkeletonCarbon === 'boolean'
+              ? parsed.showSkeletonCarbon
+              : DEFAULT_CUSTOM_ATOM_DISPLAY.showSkeletonCarbon,
+          expandCarbonH:
+            typeof parsed.expandCarbonH === 'boolean'
+              ? parsed.expandCarbonH
+              : DEFAULT_CUSTOM_ATOM_DISPLAY.expandCarbonH,
+          expandHeteroH:
+            typeof parsed.expandHeteroH === 'boolean'
+              ? parsed.expandHeteroH
+              : DEFAULT_CUSTOM_ATOM_DISPLAY.expandHeteroH,
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return { ...DEFAULT_CUSTOM_ATOM_DISPLAY };
   })(),
   heatmapMode: 'none',
   showHbdHbaBadges: true,
@@ -4019,6 +4056,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     set({ hydrogenDisplayMode: mode });
   },
+  setCustomAtomDisplay: (patch) =>
+    set((s) => {
+      const next = { ...s.customAtomDisplay, ...patch };
+      try {
+        localStorage.setItem('carbene.customAtomDisplay.v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return { customAtomDisplay: next };
+    }),
   setHeatmapMode: (mode) => set({ heatmapMode: mode }),
   toggleHbdHbaBadges: () => set((s) => ({ showHbdHbaBadges: !s.showHbdHbaBadges })),
   toggleAtomIds: () => set((s) => ({ showAtomIds: !s.showAtomIds })),
