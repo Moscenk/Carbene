@@ -125,22 +125,22 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'inspector-quantum',
         category: '分子检查器',
-        label: '打开手性 CIP (R)/(S) · 物化 cLogP · HMO 分子轨道',
-        keywords: 'cip r s e z clogp tpsa hmo homo lumo 手性 量化 轨道',
+        label: '打开立体分析（异构/共振 · CIP (R)/(S) · 杂化 VSEPR）',
+        keywords: 'cip r s e z stereo isomer tautomer resonance vsepr 手性 立体 异构 共振',
         run: () => setInspectorTab('quantum'),
       },
       {
         id: 'inspector-build',
         category: '分子检查器',
-        label: '打开 304+ 结构模板库与多肽 / DNA / RNA 序列构建器',
+        label: '打开模板库与多肽 / DNA / RNA 序列构建器',
         keywords: 'template peptide dna rna biopolymer 模板 多肽 核酸 大分子',
         run: () => setInspectorTab('build'),
       },
       {
         id: 'inspector-tools',
         category: '分子检查器',
-        label: '打开无机晶体场 CFT · 多元滴定 · 氢原子轨道 ψ',
-        keywords: 'cft titration schrodinger 晶体场 滴定 薛定谔',
+        label: '打开物化分析（命名/描述符/pKa · HMO 分子轨道 · 配位分析）',
+        keywords: 'pka clogp tpsa hmo homo lumo coord cft 物化 量化 轨道 配位',
         run: () => setInspectorTab('tools'),
       },
       {

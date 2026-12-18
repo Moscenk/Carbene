@@ -58,7 +58,7 @@ import {
   sanitizeGraphWithOclMolecule,
 } from '../src/kernel/chemSanitizer';
 import { auditMoleculeBadgeCollisions } from '../src/editor2d/labelCollisionResolver';
-import { computeCageLayoutCoords } from '../src/editor2d/cageLayoutTemplates';
+import { computeCageLayoutCoords, computeCageStereoBonds } from '../src/editor2d/cageLayoutTemplates';
 import {
   CANVAS_CARD_H,
   CANVAS_CARD_W,
@@ -142,6 +142,7 @@ import { normalizeConsensusSmilesKey } from '../src/kernel/reactionConsensus';
 import {
   clipBondEndpoints,
   computeAtomLabelLayout,
+  expandGraphHydrogensForDisplay,
   fukuiToHeatmapColor,
 } from '../src/editor2d/geometry';
 import { MECHANISM_PRESETS } from '../src/kernel/mechanismPresets';
@@ -7940,6 +7941,87 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #111（v0.8.0 Diels-Alder & IUPAC/相态）：buta-1,3-diene / 纳迪克酸酐(s)+楔形键 / 298K受阻 vs 500K环己烯',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+
+  // 回归测试 #112：硫酸铝钾 + 氢氧化钡 / 硫酸铝 + 氢氧化钠 多离子复分解（Al(OH)3 沉淀 + K2SO4 + 结晶水，严格配平）
+  try {
+    const gFromSmi = (smi: string, id: string) => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), 'g112-' + id);
+      return analyzeGraphLocal(g, true).graph;
+    };
+    const alum = { id:'t112-alum', title:'硫酸铝钾', x:0, y:0, notes:'', graph: gFromSmi('O.O.O.O.O.O.O.O.O.O.O.O.[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-].[Al+3].[K+]','alum') };
+    const baoh2 = { id:'t112-baoh2', title:'氢氧化钡', x:0, y:0, notes:'', graph: gFromSmi('[OH-].[OH-].[Ba+2]','baoh2') };
+    const r1 = deduceUniverseSandboxReaction([alum, baoh2] as any, { solvent:'water', tempK:298.15, pressureAtm:1 } as any);
+    const forms1 = (r1.newNodes || []).map((n:any)=>computeSummary(n.graph).formula).sort();
+    if (forms1.join(',') !== 'AlH3O3,BaO4S,H2O,K2O4S') {
+      throw new Error('Expected Al(OH)3 + BaSO4 + K2SO4 + H2O, got ' + forms1.join(','));
+    }
+    const edge1 = (r1.newEdges || [])[0] as any;
+    const bal1 = checkReactionAtomBalance([alum.graph, baoh2.graph], (r1.newNodes||[]).map((n:any)=>n.graph), edge1?.reactantCoeffs, edge1?.productCoeffs);
+    if (!bal1.balanced) throw new Error('alum+BaOH2 unbalanced: ' + bal1.diffText);
+    if (!r1.newNodes.some((n:any)=>n.title.includes('Al(OH)'))) throw new Error('Missing Al(OH)3 precipitate title: ' + r1.newNodes.map((n:any)=>n.title).join(','));
+    // 硫酸铝 + 氢氧化钠（A12(SO4)3 也必须识别 Al3+ 阳离子）
+    const al2so43 = { id:'t112-al2so43', title:'硫酸铝', x:0, y:0, notes:'', graph: gFromSmi('[Al+3].[Al+3].[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-]','al2so43') };
+    const naoh = { id:'t112-naoh', title:'氢氧化钠', x:0, y:0, notes:'', graph: gFromSmi('[Na+].[OH-]','naoh') };
+    const r2 = deduceUniverseSandboxReaction([al2so43, naoh] as any, { solvent:'water', tempK:298.15, pressureAtm:1 } as any);
+    const forms2 = (r2.newNodes || []).map((n:any)=>computeSummary(n.graph).formula).sort();
+    if (!r2.matched || forms2.join(',') !== 'AlH3O3,Na2O4S') {
+      throw new Error('Al2(SO4)3+NaOH expected Al(OH)3+Na2SO4, got matched=' + r2.matched + ' ' + forms2.join(','));
+    }
+    const edge2 = (r2.newEdges || [])[0] as any;
+    const bal2 = checkReactionAtomBalance([al2so43.graph, naoh.graph], (r2.newNodes||[]).map((n:any)=>n.graph), edge2?.reactantCoeffs, edge2?.productCoeffs);
+    if (!bal2.balanced) throw new Error('Al2(SO4)3+NaOH unbalanced: ' + bal2.diffText);
+    results.push({
+      name: '回归测试 #112（v0.8.0 多离子复分解）：KAl(SO4)2·12H2O + Ba(OH)2 → Al(OH)3↓ + BaSO4↓ + K2SO4 + H2O；Al2(SO4)3 + NaOH 配平',
+      ok: true,
+      detail: 'alum=' + r1.title + ' | ' + forms1.join(',') + ' | coeffs ' + JSON.stringify(edge1?.reactantCoeffs) + '→' + JSON.stringify(edge1?.productCoeffs),
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #112（v0.8.0 多离子复分解）：KAl(SO4)2·12H2O + Ba(OH)2 → Al(OH)3↓ + BaSO4↓ + K2SO4 + H2O；Al2(SO4)3 + NaOH 配平',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #113：显式氢展开后楔形/虚线键指派到 C–H；P4S3 笼状卡片带 Wedge/Dash 透视键
+  try {
+    const m = Molecule.fromSmiles('N[C@@H](C)C(=O)O');
+    m.inventCoordinates();
+    const [, raw] = parseV2000MolfileLocal(m.toMolfile(), 't113-ala');
+    const analyzed: any = analyzeGraphLocal(raw as any, true).graph;
+    const expanded: any = expandGraphHydrogensForDisplay(analyzed, 'all');
+    const atomById = new Map<number, any>(expanded.atoms.map((a:any)=>[a.id, a]));
+    const hStereo = expanded.bonds.filter((b:any)=>b.stereo === 'Wedge' || b.stereo === 'Dash').filter((b:any)=>{
+      const a1 = atomById.get(b.from); const a2 = atomById.get(b.to);
+      return a1?.atomic_num === 1 || a2?.atomic_num === 1;
+    });
+    if (hStereo.length === 0) throw new Error('Expected stereo wedge/dash bond on explicit H after H expansion for L-alanine');
+    // P4S3 模板匹配与楔形提示
+    const pm = Molecule.fromSmiles('P12P3P1SP(S2)S3');
+    pm.inventCoordinates();
+    const pAtoms = Array.from({ length: pm.getAllAtoms() }, (_, i) => ({ id: i + 1, atomic_num: pm.getAtomicNo(i) }));
+    const pBonds = Array.from({ length: pm.getAllBonds() }, (_, i) => ({ from: pm.getBondAtom(0, i) + 1, to: pm.getBondAtom(1, i) + 1 }));
+    const pCoords = computeCageLayoutCoords(pAtoms, pBonds);
+    const pStereo = computeCageStereoBonds(pAtoms, pBonds);
+    if (!pCoords) throw new Error('P4S3 cage template did not match');
+    if (!pStereo || !pStereo.some((e)=>e.stereo === 'Wedge') || !pStereo.some((e)=>e.stereo === 'Dash')) {
+      throw new Error('P4S3 should provide both Wedge and Dash perspective bonds');
+    }
+    results.push({
+      name: '回归测试 #113（v0.8.0 立体楔形键）：show-H 全展开后 C–H 键带 Wedge/Dash；P4S3 笼状模板输出透视楔形/虚线键',
+      ok: true,
+      detail: 'alanine H-stereo=' + hStereo.length + ' | P4S3 hints=' + pStereo.map((e)=>e.stereo).join(','),
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #113（v0.8.0 立体楔形键）：show-H 全展开后 C–H 键带 Wedge/Dash；P4S3 笼状模板输出透视楔形/虚线键',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

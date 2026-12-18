@@ -6,6 +6,7 @@
  */
 
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
+import { INSOLUBLE_ION_PAIRS } from './ionicSolubilityRules';
 import type { AtomNode, BondEdge, ChemGraph } from './types';
 import type { PathwayProductSpec } from './propertyReactivityEngine';
 import type { SandboxSolvent } from './universalReactionSandbox';
@@ -558,6 +559,19 @@ function parseIonSpec(label: string): { graph: ChemGraph; charge: number } | nul
   return g ? { graph: g, charge } : null;
 }
 
+/** 将离子片段（原子计数 + 电荷）映射回沉淀/Ksp 表使用的标准离子标签 */
+const POLY_ANION_BY_KEY: Record<string, string> = {
+  HO: 'OH-',
+  O4S: 'SO4^2-',
+  CO3: 'CO3^2-',
+  NO3: 'NO3-',
+  O4P: 'PO4^3-',
+  O3S: 'SO3^2-',
+  AlO2: 'AlO2-',
+  BO2: 'BO2-',
+  HO3P: 'HPO3^2-',
+};
+
 /** 1. 通用离子对构图器（同时支持单原子与多原子阴离子：AgCl, BaSO4, CaCO3, Cu(OH)2, NaNO3, Li3PO4 等） */
 export function buildFullIonPairGraph(cation: string, anion: string, suffix: string): ChemGraph | null {
   const c = parseIonSpec(cation);
@@ -596,7 +610,9 @@ function splitSaltSpectatorCations(g: ChemGraph): {
   return { cations, anions, neutrals };
 }
 
-/** 1b. 完整离子复分解沉淀产物构造器（沉淀物 + 旁观可溶盐副产物，保证整式精确配平） */
+/** 1b. 完整离子复分解沉淀产物构造器（全部难溶物 + 旁观可溶盐 + 水合水，保证整式可精确配平）
+ * 支持多阳离子/多阴离子盐（如 KAl(SO4)2·12H2O + Ba(OH)2 → BaSO4↓ + Al(OH)3↓ + K2SO4 + H2O），
+ * 不再简单取第一个旁观阳离子/阴离子配对而把 Al(OH)3 等难溶物错当“可溶盐副产物”。 */
 export function buildIonicPrecipitationProducts(
   g1: ChemGraph,
   g2: ChemGraph,
@@ -604,67 +620,154 @@ export function buildIonicPrecipitationProducts(
   anLabel: string,
   pptTitle: string
 ): PathwayProductSpec[] | null {
-  const pptGraph = buildFullIonPairGraph(catLabel, anLabel, `${catLabel}-${anLabel}`);
-  if (!pptGraph) return null;
+  interface IonUnit { label: string; graph: ChemGraph; src: 1 | 2; }
+  const collectIons = (g: ChemGraph, src: 1 | 2) => {
+    const cations: IonUnit[] = [];
+    const anions: IonUnit[] = [];
+    let waterCount = 0;
+    for (const c of splitConnectedComponents(g)) {
+      const q = c.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
+      if (q === 0) {
+        if (computeSummary(c).formula === 'H2O') waterCount += 1;
+        continue;
+      }
+      if (q > 0) {
+        if (c.atoms.length === 1 && METAL_CATION_Z.has(c.atoms[0].atomic_num)) {
+          const z = c.atoms[0].atomic_num;
+          const sym = Z_TO_SYMBOL[z];
+          if (sym) cations.push({ label: sym + (q > 1 ? String(q) : '') + '+', graph: c, src });
+        }
+        continue;
+      }
+      // 先统计包含隐式氢的总原子数以识别 [OH-] 这类"单原子 + 隐式 H"的阴离子片段：
+      // OH- 在图中常表示为带 implicit_h=1 的单个 O，不能误标成 O- 而漏掉 Al(OH)3 沉淀与 K2SO4 旁观盐。
+      const counts: Record<string, number> = {};
+      for (const a of c.atoms) {
+        const s = Z_TO_SYMBOL[a.atomic_num];
+        if (!s) continue;
+        counts[s] = (counts[s] ?? 0) + 1;
+        if ((a.implicit_h ?? 0) > 0) counts.H = (counts.H ?? 0) + (a.implicit_h ?? 0);
+      }
+      const totalAtoms = Object.values(counts).reduce((sum, n) => sum + n, 0);
+      let label: string | null = null;
+      if (totalAtoms === 1) {
+        const z = c.atoms[0].atomic_num;
+        const sym = Z_TO_SYMBOL[z];
+        if (sym) label = q < -1 ? sym + '^' + String(-q) + '-' : sym + '-';
+      } else {
+        const key = Object.keys(counts).sort().map((s) => s + (counts[s] > 1 ? String(counts[s]) : '')).join('');
+        const polyLabel = POLY_ANION_BY_KEY[key];
+        if (polyLabel) label = polyLabel;
+      }
+      if (label) anions.push({ label, graph: c, src });
+    }
+    return { cations, anions, waterCount };
+  };
+  const inv1 = collectIons(g1, 1);
+  const inv2 = collectIons(g2, 2);
+  const uniq = (units: IonUnit[]): IonUnit[] => {
+    const seen = new Set<string>();
+    return units.filter((u) => {
+      if (seen.has(u.label)) return false;
+      seen.add(u.label);
+      return true;
+    });
+  };
+  const allCations = uniq([...inv1.cations, ...inv2.cations]);
+  const allAnions = uniq([...inv1.anions, ...inv2.anions]);
 
-  // 提取两反应物的旁观离子以构造可溶副产物盐（如 AgNO3 + NaCl -> AgCl↓ + NaNO3）
-  const s1 = splitSaltSpectatorCations(g1);
-  const s2 = splitSaltSpectatorCations(g2);
-  const spectatorCation = s2.cations[0] ?? null; // 来自提供阴离子的反应物
-  const spectatorAnion = s1.anions[0] ?? null;   // 来自提供阳离子的反应物
+  // 沉淀集合 = 入口检测到的难溶对 + 混合物中其余全部不溶离子对（如 Al3+ + OH- → Al(OH)3↓）
+  const precipitates = new Map<string, { cat: string; an: string; title: string }>();
+  const addPrecipitate = (cat: string, an: string, title: string) => {
+    const key = cat + '|' + an;
+    if (!precipitates.has(key)) precipitates.set(key, { cat, an, title });
+  };
+  addPrecipitate(catLabel, anLabel, pptTitle);
+  for (const c of allCations) {
+    const row = INSOLUBLE_ION_PAIRS[c.label];
+    if (!row) continue;
+    for (const a of allAnions) {
+      const t = row[a.label];
+      if (t) addPrecipitate(c.label, a.label, t);
+    }
+  }
 
-  const products: PathwayProductSpec[] = [
-    {
-      graph: pptGraph,
-      title: pptTitle,
+  const products: PathwayProductSpec[] = [];
+  for (const p of precipitates.values()) {
+    const graph = buildFullIonPairGraph(p.cat, p.an, p.cat + '-' + p.an);
+    if (!graph) continue;
+    products.push({ graph, title: p.title, coeff: 1, notes: '难溶离子化合物沉淀' });
+  }
+  if (products.length === 0) return null;
+
+  const precipCats = new Set(Array.from(precipitates.values()).map((p) => p.cat));
+  const precipAns = new Set(Array.from(precipitates.values()).map((p) => p.an));
+  const spectatorCations = allCations.filter((c) => !precipCats.has(c.label));
+  const spectatorAnions = allAnions.filter((a) => !precipAns.has(a.label));
+
+  const addedSaltKeys = new Set<string>();
+  const pushSalt = (cat: string, an: string) => {
+    const key = cat + '|' + an;
+    if (addedSaltKeys.has(key)) return;
+    const graph = buildFullIonPairGraph(cat, an, 'spec-' + cat + '-' + an);
+    if (!graph) return;
+    addedSaltKeys.add(key);
+    products.push({
+      graph,
+      title: '可溶盐副产物',
       coeff: 1,
-      notes: '难溶离子化合物沉淀',
-    },
-  ];
+      isByproduct: true,
+      notes: '复分解反应生成的旁观可溶盐',
+    });
+  };
 
-  if (spectatorCation && spectatorAnion) {
-    const cCharge = spectatorCation.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
-    const aCharge = spectatorAnion.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
-    if (cCharge > 0 && aCharge < 0) {
-      const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
-      const d = gcd(cCharge, -aCharge);
-      const nCat = -aCharge / d;
-      const nAn = cCharge / d;
-      const frags: ChemGraph[] = [];
-      for (let i = 0; i < nCat; i++) frags.push(cloneGraph(spectatorCation));
-      for (let i = 0; i < nAn; i++) frags.push(cloneGraph(spectatorAnion));
-      const specSalt = combineFragmentsAsSalt(frags, `spec-${catLabel}-${anLabel}`);
-      if (specSalt) {
+  if (spectatorCations.length > 0 && spectatorAnions.length > 0) {
+    for (const c of spectatorCations) {
+      // 交叉配对：阳离子提供方中的旁观阳离子与阴离子提供方的旁观阴离子成盐（AgNO3+NaCl → NaNO3）
+      const partner = spectatorAnions.find((a) => a.src !== c.src) ?? spectatorAnions[0];
+      if (partner) pushSalt(c.label, partner.label);
+    }
+  } else if (spectatorCations.length > 0) {
+    // 无旁观阴离子（如 KAl(SO4)2 中 SO4 既参与 BaSO4 沉淀又有剩余）：与阳离子同源盐中的阴离子配对 → K2SO4
+    for (const c of spectatorCations) {
+      const srcInv = c.src === 1 ? inv1 : inv2;
+      const partner = srcInv.anions[0];
+      if (partner) pushSalt(c.label, partner.label);
+    }
+  } else if (spectatorAnions.length > 0) {
+    // 酸作为阴离子源（如 BaCl2 + H2SO4 → BaSO4↓ + 2 HCl）：给旁观阴离子补质子成酸
+    for (const a of spectatorAnions) {
+      const protonated = cloneGraph(a.graph);
+      const negAtom = protonated.atoms.find((x) => (x.formal_charge ?? 0) < 0);
+      if (!negAtom) continue;
+      const addH = Math.abs(negAtom.formal_charge ?? 0);
+      negAtom.formal_charge = 0;
+      negAtom.implicit_h = (negAtom.implicit_h ?? 0) + addH;
+      const acidBp = finalizeAndValidateGraph(protonated, 'spec-acid-' + a.label);
+      if (acidBp) {
         products.push({
-          graph: specSalt,
-          title: '可溶盐副产物',
+          graph: acidBp,
+          title: '游离酸副产物',
           coeff: 1,
           isByproduct: true,
-          notes: '复分解反应生成的旁观可溶盐',
+          notes: '复分解沉淀释放的游离酸副产物',
         });
       }
     }
-  } else if (!spectatorCation && spectatorAnion) {
-    // 酸作为阴离子源（如 BaCl2 + H2SO4 -> BaSO4↓ + 2 HCl）：给旁观阴离子补质子成酸
-    const aCharge = spectatorAnion.atoms.reduce((s, a) => s + (a.formal_charge ?? 0), 0);
-    if (aCharge < 0) {
-      const protonated = cloneGraph(spectatorAnion);
-      const negAtom = protonated.atoms.find((a) => (a.formal_charge ?? 0) < 0);
-      if (negAtom) {
-        const addH = Math.abs(negAtom.formal_charge ?? 0);
-        negAtom.formal_charge = 0;
-        negAtom.implicit_h = (negAtom.implicit_h ?? 0) + addH;
-        const acidBp = finalizeAndValidateGraph(protonated, `spec-acid-${catLabel}-${anLabel}`);
-        if (acidBp) {
-          products.push({
-            graph: acidBp,
-            title: '游离酸副产物',
-            coeff: 1,
-            isByproduct: true,
-            notes: '复分解沉淀释放的游离酸副产物',
-          });
-        }
-      }
+  }
+
+  // 释放反应物中的结晶水/水合水，保持整式原子守恒（例如十二水硫酸铝钾 → 12 H2O）
+  const waterCount = inv1.waterCount + inv2.waterCount;
+  if (waterCount > 0) {
+    const h2o = buildStandardSmallGraph('H2O', 'spec-hydrate-water');
+    if (h2o) {
+      products.push({
+        graph: h2o,
+        title: '水',
+        coeff: 1,
+        isByproduct: true,
+        notes: '反应物中的水合水/结晶水（' + waterCount + ' 分子）',
+      });
     }
   }
   return products;

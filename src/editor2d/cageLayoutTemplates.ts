@@ -17,6 +17,8 @@ interface CageTemplate {
   coords: Array<[number, number]>;
   /** 无向边列表 [u, v] */
   edges: Array<[number, number]>;
+  /** 可选：教材式立体透视楔形/虚线键（仅用于显示 3D 朝向的示意键，不改变分子手性中心） */
+  wedgeEdges?: Array<{ u: number; v: number; stereo: 'Wedge' | 'Dash' }>;
 }
 
 const CAGE_TEMPLATES: CageTemplate[] = [
@@ -100,6 +102,31 @@ const CAGE_TEMPLATES: CageTemplate[] = [
       [0, 2], [1, 2],
       [0, 3], [3, 4], [4, 1],
       [0, 5], [5, 6], [6, 1],
+    ],
+  },
+  // 6. 三硫化四磷 P4S3 (7 atoms, 9 bonds) — 四面体笼状透视（P4 四面体三条边被 S 桥连）
+  {
+    name: 'p4s3',
+    coords: [
+      [-0.95, 0.5],   // 0: 底部 P 左
+      [0.95, 0.5],    // 1: 底部 P 右
+      [0.0, 0.95],    // 2: 底部 P 前
+      [0.0, -1.15],   // 3: 顶端 P（顶点）
+      [-0.28, 0.1],   // 4: S（前桥 apex–v2）
+      [-0.62, -0.3],  // 5: S（后桥 apex–v0）
+      [0.62, -0.3],   // 6: S（后桥 apex–v1）
+    ],
+    edges: [
+      [0, 1], [1, 2], [2, 0],
+      [3, 5], [5, 0],
+      [3, 6], [6, 1],
+      [3, 4], [4, 2],
+    ],
+    wedgeEdges: [
+      { u: 3, v: 4, stereo: 'Wedge' },
+      { u: 4, v: 2, stereo: 'Wedge' },
+      { u: 3, v: 5, stereo: 'Dash' },
+      { u: 3, v: 6, stereo: 'Dash' },
     ],
   },
   // 5. 棱柱烷 (Prismane, C6, 9 bonds) — 经典三棱柱投影
@@ -209,6 +236,32 @@ function findInducedSubgraphMatch(
   };
 
   return backtrack(0) ? mapping : null;
+}
+
+/** 返回当前分子匹配到的笼状模板的示意楔形/虚线键（显示用） */
+export function computeCageStereoBonds(
+  atoms: SimpleAtom[],
+  bonds: SimpleBond[]
+): Array<{ from: number; to: number; stereo: 'Wedge' | 'Dash' }> | null {
+  const heavy = atoms.filter((a) => a.atomic_num !== 1);
+  if (heavy.length < 6 || heavy.length > 64) return null;
+  const heavyIds = heavy.map((a) => a.id);
+  const heavySet = new Set(heavyIds);
+  const adj = new Map<number, Set<number>>();
+  for (const id of heavyIds) adj.set(id, new Set());
+  for (const b of bonds) {
+    if (heavySet.has(b.from) && heavySet.has(b.to)) {
+      adj.get(b.from)!.add(b.to);
+      adj.get(b.to)!.add(b.from);
+    }
+  }
+  for (const tpl of CAGE_TEMPLATES) {
+    const m = findInducedSubgraphMatch(tpl, heavyIds, adj);
+    if (!m) continue;
+    if (!tpl.wedgeEdges) return null;
+    return tpl.wedgeEdges.map((e) => ({ from: m[e.u], to: m[e.v], stereo: e.stereo }));
+  }
+  return null;
 }
 
 /**

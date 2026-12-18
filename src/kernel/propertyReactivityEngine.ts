@@ -9,6 +9,7 @@
 import { analyzeGraphLocal, cloneGraph, computeSummary, elementByNum } from './localKernel';
 import type { CanvasNode, ChemGraph } from './types';
 import type { SandboxSolvent } from './universalReactionSandbox';
+import { INSOLUBLE_ION_PAIRS } from './ionicSolubilityRules';
 import {
   buildStandardSmallGraph,
   buildIonicPrecipitationProducts,
@@ -312,56 +313,7 @@ const SMALL_BYPRODUCT_BASIS: SmallByproductSpec[] = [
   { formula: 'Br2', smiles: 'BrBr', atoms: { 35: 2 }, bondSumKj: 193, isGas: false },
 ];
 
-/** 常见水相难溶盐沉淀规则（通用阳离子 × 阴离子 Ksp 表） */
-const INSOLUBLE_ION_PAIRS: Record<string, Record<string, string>> = {
-  'Ag+': {
-    'Cl-': 'AgCl↓ (白色沉淀)',
-    'Br-': 'AgBr↓ (淡黄色沉淀)',
-    'I-': 'AgI↓ (黄色沉淀)',
-    'CO3^2-': 'Ag₂CO₃↓ (淡黄色沉淀)',
-    'OH-': 'Ag₂O↓ (棕褐色沉淀)',
-    'S^2-': 'Ag₂S↓ (黑色沉淀)',
-  },
-  'Pb2+': {
-    'Cl-': 'PbCl₂↓ (白色沉淀)',
-    'Br-': 'PbBr₂↓ (白色沉淀)',
-    'I-': 'PbI₂↓ (亮黄色沉淀)',
-    'SO4^2-': 'PbSO₄↓ (白色沉淀)',
-    'CO3^2-': 'PbCO₃↓ (白色沉淀)',
-    'OH-': 'Pb(OH)₂↓ (白色沉淀)',
-    'S^2-': 'PbS↓ (黑色沉淀)',
-  },
-  'Ba2+': {
-    'SO4^2-': 'BaSO₄↓ (白色沉淀)',
-    'CO3^2-': 'BaCO₃↓ (白色沉淀)',
-  },
-  'Ca2+': {
-    'CO3^2-': 'CaCO₃↓ (白色沉淀)',
-  },
-  'Cu2+': {
-    'OH-': 'Cu(OH)₂↓ (蓝色絮状沉淀)',
-    'CO3^2-': 'CuCO₃↓ (蓝绿色沉淀)',
-    'S^2-': 'CuS↓ (黑色沉淀)',
-  },
-  'Fe3+': {
-    'OH-': 'Fe(OH)₃↓ (红褐色沉淀)',
-  },
-  'Fe2+': {
-    'OH-': 'Fe(OH)₂↓ (白色/灰绿色沉淀)',
-    'CO3^2-': 'FeCO₃↓ (浅色沉淀)',
-    'S^2-': 'FeS↓ (黑色沉淀)',
-  },
-  'Mg2+': {
-    'OH-': 'Mg(OH)₂↓ (白色沉淀)',
-    'CO3^2-': 'MgCO₃↓ (白色沉淀)',
-  },
-  'Zn2+': {
-    'OH-': 'Zn(OH)₂↓ (白色沉淀)',
-    'CO3^2-': 'ZnCO₃↓ (白色沉淀)',
-    'S^2-': 'ZnS↓ (白色沉淀)',
-  },
-};
-
+/* 常见水相难溶盐沉淀规则已抽取至 ./ionicSolubilityRules（供产物图重写器共用，含 Al(OH)3） */
 function paulingEn(z: number): number {
   const map: Record<number, number> = {
     1: 2.2, 3: 0.98, 5: 2.04, 6: 2.55, 7: 3.04, 8: 3.44, 9: 3.98,
@@ -1014,6 +966,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       if (a.formal_charge > 0) {
         isIonicSalt = true;
         if (a.atomic_num === 47 && a.formal_charge === 1) cations.push('Ag+');
+        else if (a.atomic_num === 13 && a.formal_charge === 3) cations.push('Al3+');
         else if (a.atomic_num === 56 && a.formal_charge === 2) cations.push('Ba2+');
         else if (a.atomic_num === 82 && a.formal_charge === 2) cations.push('Pb2+');
         else if (a.atomic_num === 20 && a.formal_charge === 2) cations.push('Ca2+');
@@ -2950,6 +2903,7 @@ export function evaluateMixtureReactivityLocal(
 
   // 5) Inorganic ionic precipitation (double displacement, distinct reactants)
   if (solvent === 'water' || solvent === 'neat') {
+    const seenPptPairs = new Set<string>();
     const isSupercriticalWater = solvent === 'water' && tempK >= 647.1;
     const isAboveWaterBp = solvent === 'water' && tempK > 373.15;
     for (let i = 0; i < profiles.length; i++) {
@@ -2961,6 +2915,9 @@ export function evaluateMixtureReactivityLocal(
           for (const an of profiles[j].anions) {
             const ppt = table[an];
             if (!ppt) continue;
+            const pairKey = `${i}|${j}|${cat}|${an}`;
+            if (seenPptPairs.has(pairKey)) continue;
+            seenPptPairs.add(pairKey);
             const dg = -48;
             const kin = estimateKineticBarrierBep('ionic_precipitation', dg, tempK);
             // 构造完整难溶盐（含多原子阴离子 SO4^2-/CO3^2-/OH-/PO4^3-）+ 旁观盐副产物

@@ -95,6 +95,8 @@ export const TopToolbar: React.FC = () => {
 
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
+  const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
+  const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
   const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
@@ -766,6 +768,25 @@ export const TopToolbar: React.FC = () => {
                   }`}
                 >
                   {showLonePairs ? '开' : '关'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleCipLabels}
+                title="在 2D 画布上直接显示手性中心 (R)/(S) 与双键 (E)/(Z) CIP 立体标注"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate font-normal">手性标注 (R/S · E/Z)</span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
+                    showCipLabels ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {showCipLabels ? '开' : '关'}
                 </span>
               </button>
 

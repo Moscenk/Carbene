@@ -3,6 +3,8 @@ import { resolveTheme } from '../theme/themes';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as $3Dmol from '3dmol';
 import {
+  ArrowDown,
+  ArrowUp,
   Atom,
   Box,
   ChevronDown,
@@ -12,14 +14,19 @@ import {
   EyeOff,
   FileCode2,
   Loader2,
+  Maximize2,
   Orbit,
   PanelRightClose,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
+  RotateCw,
   Ruler,
   Upload,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { solveHuckelMO } from '../kernel/quantumEngine';
 import {
@@ -362,6 +369,22 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const [vibFrame, setVibFrame] = useState(0);
   const [workerHuckelCube, setWorkerHuckelCube] = useState<string | null>(null);
   const [vibPlaying, setVibPlaying] = useState(true);
+  const [autoSpin, setAutoSpin] = useState(false);
+
+  const toggleAutoSpin = useCallback(() => {
+    setAutoSpin((prev) => {
+      const next = !prev;
+      try {
+        (viewerRef.current as unknown as { spin?: (axis: string | boolean, speed?: number) => void })?.spin?.(
+          next ? 'y' : false,
+          next ? 0.8 : undefined
+        );
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
   const [vibAmp, setVibAmp] = useState(0.42);
   const [quantumBusy, setQuantumBusy] = useState<'xtb-freq' | 'orca' | null>(null);
   const [quantumMsg, setQuantumMsg] = useState<string | null>(null);
@@ -1342,6 +1365,105 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
       <div className="relative flex-1 w-full h-full">
         <div ref={containerRef} className="w-full h-full" />
+        {(active3DSdf || activeTrajectory) && (
+          <div
+            className="absolute bottom-2.5 right-2.5 z-10 flex items-center gap-0.5 px-1 py-0.5 rounded-lg bg-slate-900/90 border border-slate-700/80 shadow-md backdrop-blur-sm"
+            role="toolbar"
+            aria-label="3D 视图操作工具栏"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                viewerRef.current?.zoom(1.18, 120);
+                viewerRef.current?.render();
+              }}
+              className="cb-btn-ghost p-1 rounded"
+              title="放大视图 (+)"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                viewerRef.current?.zoom(0.84, 120);
+                viewerRef.current?.render();
+              }}
+              className="cb-btn-ghost p-1 rounded"
+              title="缩小视图 (-)"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="w-px h-3.5 bg-slate-700 mx-0.5" />
+            <button
+              type="button"
+              onClick={() => {
+                viewerRef.current?.rotate(-30, 'y', 160);
+                viewerRef.current?.render();
+              }}
+              className="cb-btn-ghost p-1 rounded"
+              title="向左旋转 30°"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                viewerRef.current?.rotate(30, 'y', 160);
+                viewerRef.current?.render();
+              }}
+              className="cb-btn-ghost p-1 rounded"
+              title="向右旋转 30°"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                viewerRef.current?.rotate(-30, 'x', 160);
+                viewerRef.current?.render();
+              }}
+              className="cb-btn-ghost p-1 rounded"
+              title="向上翻转 30°"
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                viewerRef.current?.rotate(30, 'x', 160);
+                viewerRef.current?.render();
+              }}
+              className="cb-btn-ghost p-1 rounded"
+              title="向下翻转 30°"
+            >
+              <ArrowDown className="w-3.5 h-3.5" />
+            </button>
+            <span className="w-px h-3.5 bg-slate-700 mx-0.5" />
+            <button
+              type="button"
+              onClick={toggleAutoSpin}
+              className={`p-1 rounded transition-colors ${
+                autoSpin ? 'cb-block-active' : 'cb-btn-ghost'
+              }`}
+              title={autoSpin ? '停止自动旋转' : '开启自动旋转'}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${autoSpin ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (autoSpin) toggleAutoSpin();
+                viewerRef.current?.zoomTo();
+                viewerRef.current?.zoom(0.86);
+                viewerRef.current?.render();
+              }}
+              className="cb-btn-ghost p-1 rounded"
+              title="居中并重置视角"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         {!activeTrajectory && active3DSdf && surfaceMode === 'esp' && (
           <div className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1.5 px-2 py-1 bg-slate-900/90 text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
             <span className="font-bold text-rose-400">δ⁻ 富电</span>

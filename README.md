@@ -35,9 +35,9 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v0.7.2 瑞士包豪斯四阶语义 UI、统一反应执行管线、宏观实验引擎与全平台分级架构](docs/assets/editions-architecture-v072.svg)
+![Carbene v0.8.0 瑞士包豪斯四阶语义 UI、统一反应执行管线、宏观实验引擎与全平台分级架构](docs/assets/editions-architecture-v072.svg)
 
-![Carbene v0.7.2 瑞士包豪斯暖白工作台：Carbene 旗舰五步教学路线全局排布、纯黑主行动按钮与平台徽标、包豪斯红大类选择、实心深蓝白字细分选择，以及右侧实时 3D 分子静电势表面与底部化学计量投料收率栏](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.8.0 瑞士包豪斯暖白工作台：Carbene 旗舰五步教学路线全局排布、纯黑主行动按钮与平台徽标、包豪斯红大类选择、实心深蓝白字细分选择，以及右侧实时 3D 分子静电势表面与底部化学计量投料收率栏](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -50,6 +50,21 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v0.8.0 新特性亮点
+- **分子检查器五栏重构（`视图 · 物化 · 立体 · 波谱 · 模板`）与 3D 视角工具栏**：
+  - 将右侧分子检查器重组为逻辑清晰的五大栏目：**视图**（3D 构象 / 表面 / 轨道 + 新增浮动 3D 视角工具栏，支持缩放、四向 30° 旋转、自动旋转与重置居中）、**物化**（理化/pKa、量化/轨道、配位分析 CFT 三子标签）、**立体**（CIP `R/S` 与 `E/Z`、杂化/VSEPR 及统一归入的异构体/互变/共振展开器）、**波谱**、**模板**；
+  - 晶体场理论（CFT）同步进驻顶栏工具箱；反应详情弹窗合二为一（统一分步机理与可视化图谱），审计切换升级为「简洁 / 完整」滑块并修复宏观实验过程（Macro Lab）绑定。
+- **2D 立体楔形/虚线键通用化（含显式氢展开）与 `P₄S₃` 笼状模板**：
+  - 显式氢全展开（`show-H: all`）后，自动按 OpenChemLib IUPAC 规则将楔形/虚线立体键重新指派至 `C–H / X–H` 键（纯显示层计算，不污染底层节点图）；
+  - 笼状等轴测投影模板新增 **三硫化四磷（`P₄S₃`）** 并引入可选的教材式立体透视楔形/虚线键提示（`computeCageStereoBonds`），自动渲染 3D 笼状纵深透视。
+- **Diels–Alder *endo* 立体选择性、物态与动力学修复**：
+  - 修复刚性多环酸酐（如降冰片烯-5,6-二甲酸酐）误判气态 `(g)`、2D 桥碳重叠、缺少 *endo* 楔形/虚线构型、`1,3-丁二烯` 命名与 ReactionT5 竞争路径保留问题；协同周环反应按钮文案严谨化为「查看协同过渡态 / 机理」。
+- **多离子复分解全沉淀与结晶水守恒修复**：
+  - 抽取共用难溶盐规则表 `ionicSolubilityRules.ts`（补全 `Al³⁺ + OH⁻ → Al(OH)₃↓`），重写 `buildIonicPrecipitationProducts` 以收集全部离子与结晶水，修复 `[OH⁻]` 误标 `O⁻` 与 `Al³⁺` 阳离子识别；
+  - 实测 `2 KAl(SO₄)₂·12H₂O + 3 Ba(OH)₂ ⟶ 2 Al(OH)₃↓ + 3 BaSO₄↓ + K₂SO₄ + 24 H₂O` 与 `Al₂(SO₄)₃ + 6 NaOH ⟶ 2 Al(OH)₃↓ + 3 Na₂SO₄` 原子与电荷严格守恒。
+- **回归门禁与 Fuzzer 验证**：
+  - 新增内核回归测试 `#112`（多离子复分解）与 `#113`（显式氢立体键 + `P₄S₃` 笼状透视），`tests/kernel.test.ts` 全量 **113/113 PASS**、WCAG 对比度审计 **559/559 PASS**；全栈 Fuzzer 200 例已判定 **160/160 PASS（0 失败）**。
 
 ### v0.7.2 新特性亮点
 - **2D 原子显示 5 档模式 + 自定义三项独立开关**：
@@ -71,7 +86,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 点击任意元素一键展开完整大学化学原子结构与周期律详情：包含完整/简写电子排布、K–Q 壳层分布、**洪特规则轨道盒与未成对电子/顺逆磁性判定**、最外层电子四量子数 $(n, l, m_l, m_s)$、20 种异常构型（如 `Cr / Cu / Au` 等）标注，以及 Pauling 电负性、第一电离能、第一电子亲和能、共价/范德华半径、熔沸点、密度、晶体结构、常见氧化态与无机化学要点；
   - 支持 **8 种周期律热图着色视图**（`分类` / `s·p·d·f 分区` / `电负性` / `第一电离能` / `第一电子亲和能` / `原子半径` / `熔点` / `沸点`），并可直接向画布或编辑器填入元素。
 
-![Carbene v0.7.2 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（选中 Cr(24) 展示电负性热图、3d⁵4s¹ 半满异常构型、洪特规则轨道盒、6 个未成对电子顺磁性、四量子数与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
+![Carbene v0.8.0 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（选中 Cr(24) 展示电负性热图、3d⁵4s¹ 半满异常构型、洪特规则轨道盒、6 个未成对电子顺磁性、四量子数与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
 
 - **瑞士包豪斯四阶语义配色与全站 UI 精修（6 套主题全量 WCAG 通过）**：
   - 确立清晰一致的**黑 / 红 / 蓝 / 白四阶视觉规范**：**纯黑底白字**用于全部主行动按钮（如 `+ 添加物质`、`导出实验单`、确认/运行主 CTA）与 `DESKTOP / WEB / MOBILE` 平台徽标；**包豪斯红**用于全部**大类选择**按钮/线/图标/字体（顶栏面板与菜单激活态、画布主标签顶线、检查器大类标签底线、画布选择/拖动模式、周期表 8 种热图大类切换、外观风格切换与焦点线，以及危险操作）；**实心深蓝白字**保留给**细分选择**（细分类筛选、缩放档位、视图开关、单个元素选中等，同步适配全部 6 套主题，WCAG 对比度 `6.39:1 – 15.41:1`）；**纯白底色**用于顶部「加入画布」与次级按钮；
@@ -129,7 +144,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **标签自动避碰、手性检查与四级结构命名**：电荷、`(R)/(S)`、`(E)/(Z)`、HBD/HBA 标注自动避开化学键；产物卡片、副标题与分子检查器自动接入 **L1 核心 1 万库 → L2 55.7 万 SQLite → L3 PubChem InChIKey → L4 离线确定性 IUPAC + 《有机化合物命名原则（2017）》中文规则** 四级命名链（例如自动生成 `(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸`）。
 - **弯箭头推演与 304+ 模板库**：在同一张图上画双电子弯箭头（`2e`）或单电子自由基鱼钩（`1e`），按 `Enter` 自动结算断键、成键、形式电荷并生成含系统命名的产物节点（支持完整 118 种元素）；内置 **304+ 结构模板**（芳环、杂环、桥环、保护基、配体、常见药物），支持点击原子挂载或点击化学键并环融合。
 
-![Carbene v0.7.2 2D 化学编辑器：以阿司匹林 (C₉H₈O₄) 为例展示左侧 ChemDraw 风格双列工具与元素条、酯基斜接裁剪双键、外角平分线孤对电子，以及右侧同步 3D 静电势表面](docs/assets/screenshot-toolbar.png)
+![Carbene v0.8.0 2D 化学编辑器：以阿司匹林 (C₉H₈O₄) 为例展示左侧 ChemDraw 风格双列工具与元素条、酯基斜接裁剪双键、外角平分线孤对电子，以及右侧同步 3D 静电势表面](docs/assets/screenshot-toolbar.png)
 
 #### 2. 浏览器式多标签页画布、直接拖拽推演与 25+189 机理图谱
 - **浏览器式多标签页画布**：顶部标签栏支持 `localStorage` 自动保存、双击内联重命名、拖拽排序、中键/直接关闭、右键菜单（复制/关闭其他）、**`+ 新画布 ▾`** 快速开启空白画布或教学示范关、独立 `pan`/`zoom` 视口记忆，以及 `Alt+N`/`Alt+W`/`Alt+1..9` 快捷键。
@@ -166,9 +181,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **Tier 1 离线核心数据库（v2.0.0，`carbene_core.sqlite`）**：桌面端支持读取 `<data_dir>/kb/carbene_core.sqlite`（内置在 Release 全量便携包/安装包中，或可在百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip` 安装），收录 **567,468 条去重物质**（10,000+ Tier 0 + 557,468 PubChemLite `2026-05-29` Tier 1，含结构化 `GHS 码` 与 `XLogP`）及 **12 张开源化学参考表**（NASA Glenn CEA 无机热力学 2,030 条、标准电极电势 E° 98 条、K<sub>sp</sub>、pK<sub>a</sub>、溶剂 NMR 残留峰、IR/NMR 参考等）。经 256 MB mmap 与严格索引改造，预热检索仅 **`0.46–0.99 ms`**。
 - **PubChem 在线兜底**：离线未收录的极冷门物质自动联网检索 PubChem（覆盖 1.19 亿化合物 + GHS 安全摘要，中文名经 Wikidata 自动映射）。
 
-![Carbene v0.7.2「添加物质到画布」：桌面端 5×20 网格展示精选高频试剂、CAS 编号、GHS 危害标签与一键「+ 加入」](docs/assets/screenshot-quick-add.png)
+![Carbene v0.8.0「添加物质到画布」：桌面端 5×20 网格展示精选高频试剂、CAS 编号、GHS 危害标签与一键「+ 加入」](docs/assets/screenshot-quick-add.png)
 
-![Carbene v0.7.2 离线化学物质百科：左侧检索列表与右侧 1:2「宏观试剂瓶形态 + 微观电子结构」双卡对照（以 m-CPBA 间氯过氧苯甲酸为例）](docs/assets/screenshot-encyclopedia.png)
+![Carbene v0.8.0 离线化学物质百科：左侧检索列表与右侧 1:2「宏观试剂瓶形态 + 微观电子结构」双卡对照（以 m-CPBA 间氯过氧苯甲酸为例）](docs/assets/screenshot-encyclopedia.png)
 
 #### 6. AI 化学副驾驶（支持本地模型与自定义 API）
 - 不内置任何私有 Key；所有密钥仅保存于本机 `data/config.json`。
@@ -179,7 +194,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **宏观实验过程模拟器（Macro Lab）**：内置 5 种可交互玻璃仪器装置与 3 种投料顺序，结合 Eyring 能垒 $\Delta G^\ddagger$ 曲线推演实时转化率、绝热温升 $\Delta T$、密度分层/析晶/产气现象以及基于 $\text{p}K_a$/$\text{Log}D$ 的萃取分液预测，并一键导出标准操作规程（SOP）。
 - **一键 ELN 实验单导出**：底部投料收率栏（`StoichBar`）与导出中心可按百科密度自动将液体投料质量换算为精确体积（`mL` / `μL`），汇集绿色化学评级、同锅安全警告与反应路线 ACS 矢量图，支持导出 **Markdown (`.md`)**、**打印版实验单 (`.html`/PDF)** 与 **Excel 投料表 (`.csv`)**。
 
-![Carbene v0.7.2 宏观实验过程模拟器（Macro Lab）：SVG 装置动态分层与产气、Eyring ΔG‡ 转化进度拖拽及绝热温升实时评估](docs/assets/screenshot-macro-lab.png)
+![Carbene v0.8.0 宏观实验过程模拟器（Macro Lab）：SVG 装置动态分层与产气、Eyring ΔG‡ 转化进度拖拽及绝热温升实时评估](docs/assets/screenshot-macro-lab.png)
 - **科研导出、独立引擎中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.chemdoc`；顶栏将「**期刊/论文导出**」与「**本地计算引擎中心**」彻底解耦；内置 6 套配色分为**鲜明**（`暖白` 默认、`冷白`、`暗夜`）与**朴素**（`温馨`、`护眼`、`灰阶`），支持一键「鲜明 / 朴素」切换并通过全量 WCAG 对比度门禁。
 - **三档发行版与 Windows NSIS 组件安装器**：
   - **Lite 轻量核心版**（`portable-lite.zip`）：仅核心程序（含 `onnxruntime.dll`），不含完整离线物质库 / xTB / T5 权重，缺失时自动优雅降级；
@@ -239,6 +254,22 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v0.8.0
+
+- **Redesigned 5-Tab Molecular Inspector (`View · PhysChem · Stereo · Spectra · Templates`) & 3D Camera Toolbar**:
+  - Reorganizes the right-hand inspector into five clean domains: **View** (3D conformers, VdW/ESP surfaces, orbitals, plus a new floating 3D camera toolbar for zoom, 30° directional rotation, auto-spin, and reset/center), **PhysChem** (sub-tabs for Properties/pKa, Quantum/HMO, and Coordination CFT), **Stereo** (CIP `R/S` & `E/Z`, hybridization/VSEPR, and the unified Isomer/Tautomer/Resonance explorer moved out of the header), **Spectra**, and **Templates**.
+  - Moves Crystal Field Theory (CFT) into the top Toolbox, unifies step-by-step mechanisms with the visual atlas inside the reaction inspector, upgrades the audit toggle to a **Simple / Complete** segmented slider, and fixes Macro Lab reaction binding.
+- **Generalized 2D Stereo Wedge/Dash Bonds (Including Show-H) & `P₄S₃` Cage Template**:
+  - Reassigns wedge/dash stereobonds onto explicit `C–H / X–H` bonds via OpenChemLib `setStereoBondsFromParity()` when expanding hydrogens (`show-H: all`), purely at the display layer without mutating the underlying molecular graph.
+  - Adds a textbook isometric cage template for **tetraphosphorus trisulfide (`P₄S₃`)** with optional perspective wedge/dash hints (`computeCageStereoBonds`) applied during 2D layout.
+- **Diels–Alder *endo* Stereochemistry, Phase & Kinetics Fixes**:
+  - Fixes rigid polycyclic anhydride phase misassignment (e.g., nadic anhydride no longer misclassified as gas `(g)`), 2D bridge overlap, *endo* wedge/dash stereochemistry, `buta-1,3-diene` IUPAC naming, ReactionT5 competing-path preservation, and concerted transition-state labeling.
+- **Multi-Ion Metathesis & Hydrate Conservation**:
+  - Extracts shared solubility rules into `ionicSolubilityRules.ts` (adding `Al³⁺ + OH⁻ → Al(OH)₃↓`) and rewrites `buildIonicPrecipitationProducts` to collect all ions and waters of crystallization, fixing `[OH⁻]` mislabeling and `Al³⁺` profiling.
+  - Verified strictly atom- and charge-conserved for `2 KAl(SO₄)₂·12H₂O + 3 Ba(OH)₂ ⟶ 2 Al(OH)₃↓ + 3 BaSO₄↓ + K₂SO₄ + 24 H₂O` and `Al₂(SO₄)₃ + 6 NaOH ⟶ 2 Al(OH)₃↓ + 3 Na₂SO₄`.
+- **Regression Suite & Full-Stack Fuzzer Verification**:
+  - Adds kernel regression tests `#112` and `#113` (`113/113 PASS`), passes all `559/559` WCAG theme-contrast checks, and passes `160/160` judged cases (`0` failures) in the 200-case full-stack fuzzer run.
 
 ### What's New in v0.7.2
 

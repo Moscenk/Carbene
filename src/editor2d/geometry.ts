@@ -1,4 +1,5 @@
 import type { Molecule as OclMolecule } from 'openchemlib';
+import { Molecule as OclMoleculeImpl } from 'openchemlib';
 import { elementByNum } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, BondStereo, ChemGraph, CurvedArrowOp } from '../kernel/types';
 
@@ -239,6 +240,66 @@ export function resolveAtomDisplayFlags(
  * - 'none'（全简化）：紧凑骨骼式，隐藏骨架碳并折叠所有常规非立体单键氢。
  * - 'custom'（自定义）：严格按 { showSkeletonCarbon, expandCarbonH, expandHeteroH } 三项独立开关控制。
  */
+/**
+ * 把显式氢展开后的立体键重新按 OCL 的 IUPAC 规则指派到合适的键（通常为 C–H / 杂原子–H）。
+ * 纯显示用：只返回新的图对象，不修改 store 中的原始节点图。
+ */
+function reassignStereoBondsWithOcl(graph: ChemGraph): ChemGraph {
+  try {
+    const mol = new OclMoleculeImpl(graph.atoms.length, graph.bonds.length);
+    const idToOcl = new Map<number, number>();
+    const oclToId: number[] = [];
+    for (const a of graph.atoms) {
+      const idx = mol.addAtom(a.atomic_num);
+      idToOcl.set(a.id, idx);
+      oclToId[idx] = a.id;
+      mol.setAtomX(idx, a.pos_2d[0] / 46);
+      mol.setAtomY(idx, a.pos_2d[1] / 46);
+      if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
+      if (a.radical_electrons === 1) mol.setAtomRadical(idx, OclMoleculeImpl.cAtomRadicalStateD);
+      else if (a.radical_electrons >= 2) mol.setAtomRadical(idx, OclMoleculeImpl.cAtomRadicalStateT);
+      mol.setAtomMapNo(idx, a.id, false);
+    }
+    for (const b of graph.bonds) {
+      const i1 = idToOcl.get(b.from);
+      const i2 = idToOcl.get(b.to);
+      if (i1 === undefined || i2 === undefined) continue;
+      const bi = mol.addBond(i1, i2);
+      const bt = b.order >= 3
+        ? OclMoleculeImpl.cBondTypeTriple
+        : b.order === 2
+          ? OclMoleculeImpl.cBondTypeDouble
+          : b.stereo === 'Wedge'
+            ? OclMoleculeImpl.cBondTypeUp
+            : b.stereo === 'Dash'
+              ? OclMoleculeImpl.cBondTypeDown
+              : OclMoleculeImpl.cBondTypeSingle;
+      mol.setBondType(bi, bt);
+    }
+    mol.ensureHelperArrays(OclMoleculeImpl.cHelperParities);
+    mol.setStereoBondsFromParity();
+    const updates = new Map<string, BondStereo>();
+    const nBonds = mol.getAllBonds();
+    for (let bi = 0; bi < nBonds; bi++) {
+      const a1 = oclToId[mol.getBondAtom(0, bi)];
+      const a2 = oclToId[mol.getBondAtom(1, bi)];
+      const t = mol.getBondType(bi);
+      const stereo: BondStereo = t === OclMoleculeImpl.cBondTypeUp ? 'Wedge' : t === OclMoleculeImpl.cBondTypeDown ? 'Dash' : 'None';
+      updates.set(a1 < a2 ? a1 + '|' + a2 : a2 + '|' + a1, stereo);
+    }
+    const bonds = graph.bonds.map((b) => {
+      if (b.order !== 1) return b;
+      const key = b.from < b.to ? b.from + '|' + b.to : b.to + '|' + b.from;
+      const st = updates.get(key);
+      return st && st !== b.stereo ? { ...b, stereo: st } : b;
+    });
+    return { ...graph, bonds };
+  } catch {
+    return graph;
+  }
+}
+
+/** 辅助：判断显式氢展开时立体信息应如何处理 */
 export function expandGraphHydrogensForDisplay(
   graph: ChemGraph,
   mode: HydrogenDisplayMode = 'smart',
@@ -655,11 +716,16 @@ export function expandGraphHydrogensForDisplay(
     }
   }
 
-  return {
+  const expanded: ChemGraph = {
     ...graph,
     atoms: [...nextAtoms, ...addedAtoms],
     bonds: [...graph.bonds, ...addedBonds],
   };
+  // 显式氢展开后，按 IUPAC 规则把楔形/虚线键尽量指派到 C–H / X–H 键上（教材式立体表达）
+  if (addedAtoms.length > 0 && graph.bonds.some((b) => b.stereo === 'Wedge' || b.stereo === 'Dash')) {
+    return reassignStereoBondsWithOcl(expanded);
+  }
+  return expanded;
 }
 
 export function formatAtomLabel(

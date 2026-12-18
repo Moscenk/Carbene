@@ -139,8 +139,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const [nucSeq, setNucSeq] = useState('');
   const [nucKind, setNucKind] = useState<'DNA' | 'RNA'>('DNA');
 
-  // PhysChem / Coordination tab state (molecule-bound only; standalone CFT lives in top Toolbox)
-  const [toolSubTab, setToolSubTab] = useState<'physchem' | 'coord'>('physchem');
+  // PhysChem / Orbital / Coordination tab state (molecule-bound only; standalone CFT lives in top Toolbox)
+  const [toolSubTab, setToolSubTab] = useState<'physchem' | 'orbital' | 'coord'>('physchem');
   const [copiedSmiles, setCopiedSmiles] = useState(false);
   const [customAliasInput, setCustomAliasInput] = useState('');
   const [aliasSavedHint, setAliasSavedHint] = useState(false);
@@ -344,10 +344,10 @@ export const MolecularInspectorDrawer: React.FC = () => {
     };
   }, [activeNode]);
 
-  const DEFAULT_TAB_ORDER: InspectorTab[] = ['3d', 'spec', 'quantum', 'build', 'tools'];
+  const DEFAULT_TAB_ORDER: InspectorTab[] = ['3d', 'tools', 'quantum', 'spec', 'build'];
   const [tabOrder, setTabOrder] = useState<InspectorTab[]>(() => {
     try {
-      const saved = localStorage.getItem('carbene.inspectorTabOrder.v1');
+      const saved = localStorage.getItem('carbene.inspectorTabOrder.v2');
       if (saved) {
         const parsed = JSON.parse(saved) as string[];
         const valid = parsed.filter((id): id is InspectorTab =>
@@ -375,7 +375,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
       const [item] = next.splice(fi, 1);
       next.splice(ti, 0, item);
       try {
-        localStorage.setItem('carbene.inspectorTabOrder.v1', JSON.stringify(next));
+        localStorage.setItem('carbene.inspectorTabOrder.v2', JSON.stringify(next));
       } catch {
         // ignore
       }
@@ -384,11 +384,11 @@ export const MolecularInspectorDrawer: React.FC = () => {
   };
 
   const tabMetaMap: Record<InspectorTab, { id: InspectorTab; label: string; icon: React.ReactNode }> = {
-    '3d': { id: '3d', label: '3D/轨道', icon: <Box className="w-3.5 h-3.5" /> },
+    '3d': { id: '3d', label: '视图', icon: <Box className="w-3.5 h-3.5" /> },
+    tools: { id: 'tools', label: '物化', icon: <Activity className="w-3.5 h-3.5" /> },
+    quantum: { id: 'quantum', label: '立体', icon: <GitFork className="w-3.5 h-3.5" /> },
     spec: { id: 'spec', label: '波谱', icon: <Waves className="w-3.5 h-3.5" /> },
-    quantum: { id: 'quantum', label: '手性/量化', icon: <Orbit className="w-3.5 h-3.5" /> },
-    build: { id: 'build', label: '模板/大分子', icon: <Dna className="w-3.5 h-3.5" /> },
-    tools: { id: 'tools', label: '物化/工具', icon: <Gem className="w-3.5 h-3.5" /> },
+    build: { id: 'build', label: '模板', icon: <Dna className="w-3.5 h-3.5" /> },
   };
   const tabs = tabOrder.map((id) => tabMetaMap[id]);
 
@@ -435,17 +435,6 @@ export const MolecularInspectorDrawer: React.FC = () => {
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {activeNode && (
-            <button
-              type="button"
-              onClick={() => setShowIsomerModal(true)}
-              className="cb-btn-secondary px-2 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] inline-flex items-center gap-1"
-              title="一键展开当前分子的立体异构体、互变异构体与共振极限式"
-            >
-              <GitFork className="w-3 h-3 text-violet-400" />
-              异构/共振
-            </button>
-          )}
           <button
             type="button"
             onClick={toggle3DDrawer}
@@ -985,18 +974,42 @@ export const MolecularInspectorDrawer: React.FC = () => {
         </div>
       )}
 
-      {/* Tab 3: CIP Stereochemistry, Offline IUPAC, PhysChem Descriptors, HMO/FMO, Hybridization */}
+      {/* Tab 3 (立体): Isomer/Tautomer/Resonance Explorer, CIP Stereochemistry (R/S & E/Z), Hybridization & VSEPR */}
       {inspectorTab === 'quantum' && !activeNode && (
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-xs text-slate-400 space-y-2">
-          <Orbit className="w-7 h-7 text-slate-600" />
+          <GitFork className="w-7 h-7 text-slate-600" />
           <div className="font-medium text-slate-300">尚未选中分子节点</div>
           <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500">
-            请先新建或导入分子后查看 CIP 立体构型、物化描述符与 Hückel 前线轨道。
+            请先新建或导入分子后查看立体异构、CIP (R)/(S) 标注与杂化 VSEPR 空间构型。
           </div>
         </div>
       )}
       {inspectorTab === 'quantum' && activeNode && (
         <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3 text-xs">
+          {/* Isomer / Tautomer / Resonance / Constitutional Isomer Tool */}
+          <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-slate-100">
+                <GitFork className="w-3.5 h-3.5 text-violet-400" />
+                异构与共振工具
+              </div>
+              <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300">
+                {summary?.formula || '—'}
+              </span>
+            </div>
+            <p className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 leading-relaxed">
+              一键展开当前分子的立体异构体（对映/非对映/顺反）、互变异构体、共振极限式，或按分子式查询全部构造同分异构体。
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowIsomerModal(true)}
+              className="cb-btn-secondary w-full py-1.5 px-2.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium inline-flex items-center justify-center gap-1.5"
+            >
+              <GitFork className="w-3.5 h-3.5 text-violet-400" />
+              打开异构 / 共振 / 同分异构体展开器
+            </button>
+          </div>
+
           {/* CIP Stereochemistry Card */}
           <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between">
@@ -1041,213 +1054,16 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 ))}
               </div>
             )}
-            <div className="pt-1 border-t border-slate-800/80 space-y-1">
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">规范中文 / IUPAC 系统命名：</div>
-              {iupacZh && (() => {
-                const distinctCommon = formatDistinctCommonName(
-                  activeNode?.common_name,
-                  iupacZh,
-                  cleanNodeIupacEn || offlineIupac
-                );
-                return (
-                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-slate-100 break-words">
-                    {iupacZh}
-                    {distinctCommon ? (
-                      <span className="ml-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                        （俗称：{distinctCommon}）
-                      </span>
-                    ) : null}
-                  </div>
-                );
-              })()}
-              <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 break-all">
-                {cleanNodeIupacEn || offlineIupac || '—'}
-              </div>
-              {activeNode?.inchikey && (
-                <div className="font-mono text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">
-                  InChIKey: {activeNode.inchikey}
-                </div>
-              )}
-              {activeOclAnalysis?.canonicalSmiles && (
-                <div className="flex items-center justify-between gap-1 pt-0.5">
-                  <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
-                    SMILES: {activeOclAnalysis.canonicalSmiles}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard.writeText(activeOclAnalysis.canonicalSmiles);
-                      setCopiedSmiles(true);
-                      window.setTimeout(() => setCopiedSmiles(false), 1200);
-                    }}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 shrink-0"
-                  >
-                    <Copy className="w-2.5 h-2.5" />
-                    {copiedSmiles ? '已复制' : '复制'}
-                  </button>
-                </div>
-              )}
-              {activeNode && (
-                <div className="mt-1.5 flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={customAliasInput}
-                    onChange={(e) => setCustomAliasInput(e.target.value)}
-                    placeholder={`记住自定义俗名（当前：${activeNode.title}）`}
-                    className="flex-1 min-w-0 px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700/80 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200 focus:outline-none focus:border-sky-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const trimmed = customAliasInput.trim();
-                      if (!trimmed || !activeNode) return;
-                      const key = activeOclAnalysis?.canonicalSmiles || summary?.formula || activeNode.title;
-                      void setUserOverrideName(key, trimmed, activeNode.iupac_en).then(() => {
-                        renameNode(activeNode.id, trimmed);
-                        setCustomAliasInput('');
-                        setAliasSavedHint(true);
-                        window.setTimeout(() => setAliasSavedHint(false), 1500);
-                      });
-                    }}
-                    className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0"
-                    title="写入本地 user_overrides 记忆（L0 最高优先级覆盖俗名）"
-                  >
-                    {aliasSavedHint ? '已记住' : '记住俗名'}
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
-
-          {/* PhysChem & Drug-Likeness (OpenChemLib real descriptors) */}
-          <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
-            <div className="font-semibold text-slate-100">物化与成药性描述符 (OpenChemLib)</div>
-            <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
-              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">MW</div>
-                <div className="text-slate-100">{summary ? summary.mol_weight.toFixed(2) : '—'}</div>
-              </div>
-              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">cLogP</div>
-                <div className="text-sky-300">
-                  {activeOclAnalysis ? activeOclAnalysis.cLogP.toFixed(2) : '…'}
-                </div>
-              </div>
-              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">TPSA (Å²)</div>
-                <div className="text-emerald-300">
-                  {activeOclAnalysis ? activeOclAnalysis.tpsa.toFixed(1) : '…'}
-                </div>
-              </div>
-              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">cLogS</div>
-                <div className="text-slate-200">
-                  {activeOclAnalysis ? activeOclAnalysis.cLogS.toFixed(2) : '…'}
-                </div>
-              </div>
-              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">HBD / HBA</div>
-                <div className="text-slate-200">
-                  {activeOclAnalysis
-                    ? `${activeOclAnalysis.hbd} / ${activeOclAnalysis.hba}`
-                    : `${summary?.hbd_count ?? 0} / ${summary?.hba_count ?? 0}`}
-                </div>
-              </div>
-              <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">可旋转键</div>
-                <div className="text-slate-200">
-                  {activeOclAnalysis ? activeOclAnalysis.rotatableBonds : '…'}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Hückel MO / FMO */}
-          {huckel && (
-            <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-100">Hückel 分子轨道 (HMO/FMO)</span>
-                {huckel.hasPiSystem && (
-                  <div className="flex gap-1">
-                    {(['none', 'homo', 'lumo'] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => {
-                          setOrbitalOverlay3D(m);
-                          if (m !== 'none') setInspectorTab('3d');
-                        }}
-                        className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
-                          orbitalOverlay3D === m
-                            ? 'cb-block-active'
-                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                        }`}
-                        title="在 3D 视窗渲染真实体积波函数等值面"
-                      >
-                        {m === 'none' ? '关' : `3D ${m.toUpperCase()}`}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {!huckel.hasPiSystem ? (
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">{huckel.aromaticityNote}</div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
-                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                      <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">HOMO–LUMO 能隙</div>
-                      <div className="text-emerald-300">
-                        {huckel.homoLumoGapBeta !== null
-                          ? `${huckel.homoLumoGapBeta.toFixed(2)} |β| (${huckel.homoLumoGapEv?.toFixed(1)} eV)`
-                          : '—'}
-                      </div>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
-                      <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">π 离域能</div>
-                      <div className="text-amber-300">
-                        {huckel.delocalizationEnergyBeta.toFixed(2)} |β|
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">{huckel.aromaticityNote}</div>
-                  <div className="max-h-36 overflow-y-auto space-y-1">
-                    {[...huckel.orbitals].reverse().map((o) => (
-                      <div
-                        key={o.index}
-                        className={`flex items-center justify-between px-2 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono border ${
-                          o.label === 'HOMO' || o.label === 'SOMO'
-                            ? 'bg-sky-500/15 border-sky-500/50 text-sky-200'
-                            : o.label === 'LUMO'
-                              ? 'bg-violet-500/15 border-violet-500/50 text-violet-200'
-                              : 'bg-slate-900 border-slate-800 text-slate-400'
-                        }`}
-                      >
-                        <span>
-                          ψ{o.index} ({o.label})
-                        </span>
-                        <span>
-                          α {o.xBeta >= 0 ? `+${o.xBeta.toFixed(2)}` : o.xBeta.toFixed(2)}β
-                        </span>
-                        <span className="text-amber-300">
-                          {o.occupancy === 2 ? '↑↓' : o.occupancy === 1 ? '↑' : '—'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
 
           {/* Hybridization & VSEPR */}
           {hybridList.length > 0 && (
             <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
               <div className="flex items-center gap-1 font-semibold text-slate-100">
                 <Layers className="w-3.5 h-3.5 text-sky-400" />
-                杂化轨道与 VSEPR 构型
+                杂化轨道与 VSEPR 空间构型
               </div>
-              <div className="max-h-40 overflow-y-auto divide-y divide-slate-800/70 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+              <div className="max-h-56 overflow-y-auto divide-y divide-slate-800/70 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
                 {hybridList.map((h) => (
                   <div
                     key={h.atomId}
@@ -1542,13 +1358,14 @@ export const MolecularInspectorDrawer: React.FC = () => {
         </div>
       )}
 
-      {/* Tab 5: Molecule-bound PhysChem and Coordination Detection */}
+      {/* Tab 2 (物化): Molecule-bound PhysChem/Naming/pKa, Quantum HMO/FMO, and Coordination Detection */}
       {inspectorTab === 'tools' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
           <div className="p-2.5 border-b border-slate-800 flex gap-1 bg-slate-950/50 shrink-0">
             {(
               [
-                { id: 'physchem', label: '酸碱/物化', icon: <Activity className="w-3 h-3" /> },
+                { id: 'physchem', label: '理化/pKa', icon: <Activity className="w-3 h-3" /> },
+                { id: 'orbital', label: '量化/轨道', icon: <Orbit className="w-3 h-3" /> },
                 { id: 'coord', label: '配位分析', icon: <Gem className="w-3 h-3" /> },
               ] as const
             ).map((s) => (
@@ -1595,6 +1412,121 @@ export const MolecularInspectorDrawer: React.FC = () => {
                           <div className="text-slate-400">重原子 / 键</div>
                           <div className="text-emerald-300">
                             {activeNode.graph.atoms.filter((a) => a.atomic_num > 1).length} / {activeNode.graph.bonds.length}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Naming / SMILES / Custom Alias */}
+                      <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
+                        <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">规范中文 / IUPAC 系统命名：</div>
+                        {iupacZh && (() => {
+                          const distinctCommon = formatDistinctCommonName(
+                            activeNode?.common_name,
+                            iupacZh,
+                            cleanNodeIupacEn || offlineIupac
+                          );
+                          return (
+                            <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-slate-100 break-words">
+                              {iupacZh}
+                              {distinctCommon ? (
+                                <span className="ml-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                                  （俗称：{distinctCommon}）
+                                </span>
+                              ) : null}
+                            </div>
+                          );
+                        })()}
+                        <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 break-all">
+                          {cleanNodeIupacEn || offlineIupac || '—'}
+                        </div>
+                        {activeNode?.inchikey && (
+                          <div className="font-mono text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">
+                            InChIKey: {activeNode.inchikey}
+                          </div>
+                        )}
+                        {activeOclAnalysis?.canonicalSmiles && (
+                          <div className="flex items-center justify-between gap-1 pt-0.5">
+                            <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate">
+                              SMILES: {activeOclAnalysis.canonicalSmiles}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard.writeText(activeOclAnalysis.canonicalSmiles);
+                                setCopiedSmiles(true);
+                                window.setTimeout(() => setCopiedSmiles(false), 1200);
+                              }}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 shrink-0"
+                            >
+                              <Copy className="w-2.5 h-2.5" />
+                              {copiedSmiles ? '已复制' : '复制'}
+                            </button>
+                          </div>
+                        )}
+                        <div className="mt-1.5 flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={customAliasInput}
+                            onChange={(e) => setCustomAliasInput(e.target.value)}
+                            placeholder={`记住自定义俗名（当前：${activeNode.title}）`}
+                            className="flex-1 min-w-0 px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700/80 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200 focus:outline-none focus:border-sky-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const trimmed = customAliasInput.trim();
+                              if (!trimmed || !activeNode) return;
+                              const key = activeOclAnalysis?.canonicalSmiles || summary?.formula || activeNode.title;
+                              void setUserOverrideName(key, trimmed, activeNode.iupac_en).then(() => {
+                                renameNode(activeNode.id, trimmed);
+                                setCustomAliasInput('');
+                                setAliasSavedHint(true);
+                                window.setTimeout(() => setAliasSavedHint(false), 1500);
+                              });
+                            }}
+                            className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0"
+                            title="写入本地 user_overrides 记忆（L0 最高优先级覆盖俗名）"
+                          >
+                            {aliasSavedHint ? '已记住' : '记住俗名'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* PhysChem & Drug-Likeness (OpenChemLib real descriptors) */}
+                    <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-2.5 space-y-1.5 select-text">
+                      <div className="font-semibold text-slate-100">物化与成药性描述符 (OpenChemLib)</div>
+                      <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                        <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">cLogP</div>
+                          <div className="text-sky-300">
+                            {activeOclAnalysis ? activeOclAnalysis.cLogP.toFixed(2) : '…'}
+                          </div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">TPSA (Å²)</div>
+                          <div className="text-emerald-300">
+                            {activeOclAnalysis ? activeOclAnalysis.tpsa.toFixed(1) : '…'}
+                          </div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">cLogS</div>
+                          <div className="text-slate-200">
+                            {activeOclAnalysis ? activeOclAnalysis.cLogS.toFixed(2) : '…'}
+                          </div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">HBD / HBA</div>
+                          <div className="text-slate-200">
+                            {activeOclAnalysis
+                              ? `${activeOclAnalysis.hbd} / ${activeOclAnalysis.hba}`
+                              : `${summary?.hbd_count ?? 0} / ${summary?.hba_count ?? 0}`}
+                          </div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-900 border border-slate-800 col-span-2">
+                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">可旋转键</div>
+                          <div className="text-slate-200">
+                            {activeOclAnalysis ? activeOclAnalysis.rotatableBonds : '…'}
                           </div>
                         </div>
                       </div>
@@ -1677,6 +1609,91 @@ export const MolecularInspectorDrawer: React.FC = () => {
                 ) : (
                   <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-slate-400">
                     请先选中画布上的分子或反应中间体以查看实时理化与酸碱分布。
+                  </div>
+                )}
+              </>
+            )}
+
+            {toolSubTab === 'orbital' && (
+              <>
+                {!activeNode || !huckel ? (
+                  <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-slate-400">
+                    请先选中分子节点以计算 Hückel 前线分子轨道 (HOMO / LUMO)。
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-100">Hückel 分子轨道 (HMO/FMO)</span>
+                      {huckel.hasPiSystem && (
+                        <div className="flex gap-1">
+                          {(['none', 'homo', 'lumo'] as const).map((m) => (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => {
+                                setOrbitalOverlay3D(m);
+                                if (m !== 'none') setInspectorTab('3d');
+                              }}
+                              className={`px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
+                                orbitalOverlay3D === m
+                                  ? 'cb-block-active'
+                                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                              }`}
+                              title="在 3D 视窗渲染真实体积波函数等值面"
+                            >
+                              {m === 'none' ? '关' : `3D ${m.toUpperCase()}`}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    {!huckel.hasPiSystem ? (
+                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">{huckel.aromaticityNote}</div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 gap-1.5 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
+                          <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                            <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">HOMO–LUMO 能隙</div>
+                            <div className="text-emerald-300">
+                              {huckel.homoLumoGapBeta !== null
+                                ? `${huckel.homoLumoGapBeta.toFixed(2)} |β| (${huckel.homoLumoGapEv?.toFixed(1)} eV)`
+                                : '—'}
+                            </div>
+                          </div>
+                          <div className="p-1.5 rounded bg-slate-900 border border-slate-800">
+                            <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400">π 离域能</div>
+                            <div className="text-amber-300">
+                              {huckel.delocalizationEnergyBeta.toFixed(2)} |β|
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">{huckel.aromaticityNote}</div>
+                        <div className="max-h-56 overflow-y-auto space-y-1">
+                          {[...huckel.orbitals].reverse().map((o) => (
+                            <div
+                              key={o.index}
+                              className={`flex items-center justify-between px-2 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono border ${
+                                o.label === 'HOMO' || o.label === 'SOMO'
+                                  ? 'bg-sky-500/15 border-sky-500/50 text-sky-200'
+                                  : o.label === 'LUMO'
+                                    ? 'bg-violet-500/15 border-violet-500/50 text-violet-200'
+                                    : 'bg-slate-900 border-slate-800 text-slate-400'
+                              }`}
+                            >
+                              <span>
+                                ψ{o.index} ({o.label})
+                              </span>
+                              <span>
+                                α {o.xBeta >= 0 ? `+${o.xBeta.toFixed(2)}` : o.xBeta.toFixed(2)}β
+                              </span>
+                              <span className="text-amber-300">
+                                {o.occupancy === 2 ? '↑↓' : o.occupancy === 1 ? '↑' : '—'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
               </>
