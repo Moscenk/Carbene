@@ -656,10 +656,69 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
     const clipped = clipBondEndpoints(rawX1, rawY1, rawX2, rawY2, layoutA, layoutB);
     const { x1, y1, x2, y2, dx, dy } = clipped;
 
-    if (b.order === 1 && b.stereo === 'Wedge') {
+    if (b.bond_style === 'Dative') {
+      const ux = dx / (Math.hypot(dx, dy) || 1);
+      const uy = dy / (Math.hypot(dx, dy) || 1);
+      const ah = 8.0;
+      const aw = 3.8;
+      const tipX = x2;
+      const tipY = y2;
+      const baseX = tipX - ux * ah;
+      const baseY = tipY - uy * ah;
+      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${baseX.toFixed(1)}" y2="${baseY.toFixed(1)}" stroke="#111827" stroke-width="1.8" stroke-linecap="round"/>`;
+      body += `<polygon points="${tipX.toFixed(1)},${tipY.toFixed(1)} ${(baseX + nx * aw).toFixed(1)},${(baseY + ny * aw).toFixed(1)} ${(baseX - nx * aw).toFixed(1)},${(baseY - ny * aw).toFixed(1)}" fill="#111827"/>`;
+    } else if (b.bond_style === 'Dashed') {
+      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-dasharray="4.2 3.2" stroke-linecap="round"/>`;
+    } else if (b.query_type === 'SingleAromatic' || b.query_type === 'SingleDouble') {
+      const off = 2.6;
+      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-dasharray="3.5 2.8" stroke-linecap="round"/>`;
+    } else if (b.query_type === 'DoubleAromatic') {
+      const off = 3.2;
+      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.5" stroke-dasharray="3.5 2.8" stroke-linecap="round"/>`;
+    } else if (b.query_type === 'Any') {
+      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-dasharray="2.5 3.0" stroke-linecap="round"/>`;
+    } else if (b.query_type === 'Break') {
+      const mx = (x1 + x2) / 2;
+      const my = (y1 + y2) / 2;
+      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+      body += `<line x1="${(mx - nx * 5 - (dx / rawLen) * 3).toFixed(1)}" y1="${(my - ny * 5 - (dy / rawLen) * 3).toFixed(1)}" x2="${(mx + nx * 5 + (dx / rawLen) * 3).toFixed(1)}" y2="${(my + ny * 5 + (dy / rawLen) * 3).toFixed(1)}" stroke="#dc2626" stroke-width="1.6" stroke-linecap="round"/>`;
+    } else if (b.order === 1 && b.stereo === 'Wedge') {
       const wx = nx * 4.6;
       const wy = ny * 4.6;
       body += `<polygon points="${x1.toFixed(1)},${y1.toFixed(1)} ${(x2 + wx).toFixed(1)},${(y2 + wy).toFixed(1)} ${(x2 - wx).toFixed(1)},${(y2 - wy).toFixed(1)}" fill="#111827"/>`;
+    } else if (b.order === 1 && b.stereo === 'HollowWedge') {
+      const wx = nx * 4.6;
+      const wy = ny * 4.6;
+      body += `<polygon points="${x1.toFixed(1)},${y1.toFixed(1)} ${(x2 + wx).toFixed(1)},${(y2 + wy).toFixed(1)} ${(x2 - wx).toFixed(1)},${(y2 - wy).toFixed(1)}" fill="#ffffff" stroke="#111827" stroke-width="1.4" stroke-linejoin="round"/>`;
+    } else if (b.order === 1 && b.stereo === 'Bold') {
+      body += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#111827" stroke-width="6.4" stroke-linecap="butt"/>`;
+    } else if (b.order === 1 && b.stereo === 'Down') {
+      const steps = 6;
+      const hw = 3.4;
+      for (let i = 0; i < steps; i++) {
+        const t = (i + 1) / (steps + 1);
+        const px = x1 + dx * t;
+        const py = y1 + dy * t;
+        body += `<line x1="${(px + nx * hw).toFixed(1)}" y1="${(py + ny * hw).toFixed(1)}" x2="${(px - nx * hw).toFixed(1)}" y2="${(py - ny * hw).toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
+      }
+    } else if (b.order === 1 && (b.stereo === 'Wavy' || b.stereo === 'Either')) {
+      const waves = 6;
+      const amp = 3.0;
+      let d = `M ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+      for (let i = 0; i < waves; i++) {
+        const tMid = (i + 0.5) / waves;
+        const tEnd = (i + 1) / waves;
+        const sign = i % 2 === 0 ? 1 : -1;
+        const cx = x1 + dx * tMid + nx * amp * sign;
+        const cy = y1 + dy * tMid + ny * amp * sign;
+        const ex = x1 + dx * tEnd;
+        const ey = y1 + dy * tEnd;
+        d += ` Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+      }
+      body += `<path d="${d}" fill="none" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
     } else if (b.order === 1 && b.stereo === 'Dash') {
       const steps = 6;
       for (let i = 0; i < steps; i++) {
@@ -669,6 +728,10 @@ export function exportAcsSvgLocal(graph: ChemGraph): string {
         const hw = 1.4 + t * 3.4;
         body += `<line x1="${(px + nx * hw).toFixed(1)}" y1="${(py + ny * hw).toFixed(1)}" x2="${(px - nx * hw).toFixed(1)}" y2="${(py - ny * hw).toFixed(1)}" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>`;
       }
+    } else if (b.order === 2 && b.stereo === 'DoubleEither') {
+      const off = 2.8;
+      body += `<line x1="${(x1 + nx * off).toFixed(1)}" y1="${(y1 + ny * off).toFixed(1)}" x2="${(x2 - nx * off).toFixed(1)}" y2="${(y2 - ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
+      body += `<line x1="${(x1 - nx * off).toFixed(1)}" y1="${(y1 - ny * off).toFixed(1)}" x2="${(x2 + nx * off).toFixed(1)}" y2="${(y2 + ny * off).toFixed(1)}" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>`;
     } else if (b.order === 2) {
       const layout = computeDoubleBondLayout(graph, b, nx, ny);
       if (layout.mode === 'inner') {
@@ -960,8 +1023,25 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
     const u = idTo1Based.get(b.from);
     const v = idTo1Based.get(b.to);
     if (!u || !v) continue;
-    const stereo = b.stereo === 'Wedge' ? 1 : b.stereo === 'Dash' ? 6 : 0;
-    lines.push(`${String(u).padStart(3)}${String(v).padStart(3)}${String(b.order).padStart(3)}${String(stereo).padStart(3)}  0  0  0`);
+    let molOrder = Math.max(1, Math.min(3, Math.round(b.order)));
+    if (b.bond_style === 'Dative') molOrder = 9;
+    else if (b.query_type === 'SingleDouble') molOrder = 5;
+    else if (b.query_type === 'SingleAromatic') molOrder = 6;
+    else if (b.query_type === 'DoubleAromatic') molOrder = 7;
+    else if (b.query_type === 'Any') molOrder = 8;
+    else if (b.is_aromatic) molOrder = 4;
+
+    const stereo =
+      b.stereo === 'Wedge'
+        ? 1
+        : b.stereo === 'Dash'
+          ? 6
+          : b.stereo === 'Wavy' || b.stereo === 'Either'
+            ? 4
+            : b.stereo === 'DoubleEither'
+              ? 3
+              : 0;
+    lines.push(`${String(u).padStart(3)}${String(v).padStart(3)}${String(molOrder).padStart(3)}${String(stereo).padStart(3)}  0  0  0`);
   }
 
   const charged = graph.atoms
@@ -989,7 +1069,7 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
 
 export function parseV2000MolfileLocal(content: string, id: string): [string, ChemGraph] {
   const lines = content.split(/\r?\n/);
-  const countsIdx = lines.findIndex((l) => l.includes('V2000'));
+  const countsIdx = lines.findIndex((l, i) => i >= 3 && l.includes('V2000'));
   if (countsIdx < 0) throw new Error('未检测到标准 V2000 计数行');
 
   const title = lines[0]?.trim() || 'Imported_Molecule';
@@ -1033,14 +1113,51 @@ export function parseV2000MolfileLocal(content: string, id: string): [string, Ch
   }
 
   const aromaticBondIndices: number[] = [];
+  const dativeBonds: Array<{ id: number; donor_atom_id: number; acceptor_atom_id: number; donated_electrons: number }> = [];
   for (let j = 0; j < nBonds; j++) {
     const line = lines[countsIdx + 1 + nAtoms + j] || '';
     const from = parseInt(line.slice(0, 3).trim(), 10) || 0;
     const to = parseInt(line.slice(3, 6).trim(), 10) || 0;
     const rawOrder = parseInt(line.slice(6, 9).trim(), 10) || 1;
-    const order = rawOrder === 4 ? 1 : Math.max(1, Math.min(3, rawOrder));
     const stereoCode = parseInt(line.slice(9, 12).trim(), 10) || 0;
-    const stereo: BondStereo = stereoCode === 1 ? 'Wedge' : stereoCode === 6 ? 'Dash' : 'None';
+    const stereo: BondStereo =
+      stereoCode === 1
+        ? 'Wedge'
+        : stereoCode === 6
+          ? 'Dash'
+          : stereoCode === 4
+            ? 'Wavy'
+            : stereoCode === 3
+              ? 'DoubleEither'
+              : 'None';
+
+    let order = 1;
+    let is_aromatic: boolean | undefined;
+    let bond_style: 'Dative' | undefined;
+    let query_type: 'SingleDouble' | 'SingleAromatic' | 'DoubleAromatic' | 'Any' | undefined;
+
+    if (rawOrder === 4) {
+      order = 1;
+      is_aromatic = true;
+    } else if (rawOrder === 5) {
+      order = 1;
+      query_type = 'SingleDouble';
+    } else if (rawOrder === 6) {
+      order = 1;
+      query_type = 'SingleAromatic';
+    } else if (rawOrder === 7) {
+      order = 2;
+      query_type = 'DoubleAromatic';
+    } else if (rawOrder === 8) {
+      order = 1;
+      query_type = 'Any';
+    } else if (rawOrder === 9) {
+      order = 1;
+      bond_style = 'Dative';
+    } else {
+      order = Math.max(1, Math.min(3, rawOrder));
+    }
+
     if (from > 0 && to > 0) {
       if (rawOrder === 4) {
         aromaticBondIndices.push(raw.bonds.length);
@@ -1049,8 +1166,31 @@ export function parseV2000MolfileLocal(content: string, id: string): [string, Ch
         if (aFrom) aFrom.is_aromatic = true;
         if (aTo) aTo.is_aromatic = true;
       }
-      raw.bonds.push({ id: j + 1, from, to, order, stereo });
+      if (bond_style === 'Dative') {
+        dativeBonds.push({
+          id: dativeBonds.length + 1,
+          donor_atom_id: from,
+          acceptor_atom_id: to,
+          donated_electrons: 2,
+        });
+      }
+      raw.bonds.push({
+        id: j + 1,
+        from,
+        to,
+        order,
+        stereo,
+        ...(is_aromatic ? { is_aromatic } : {}),
+        ...(bond_style ? { bond_style } : {}),
+        ...(query_type ? { query_type } : {}),
+      });
     }
+  }
+  if (dativeBonds.length > 0) {
+    raw.coordination = {
+      dative_bonds: dativeBonds,
+      multicenter_groups: [],
+    };
   }
   // Kekulé 化处理：对 V2000 芳香键（rawOrder === 4）按贪心交替匹配分配双键，避免苯环 6 条键全为双键导致五价碳崩溃
   if (aromaticBondIndices.length > 0) {

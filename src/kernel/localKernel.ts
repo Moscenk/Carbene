@@ -151,9 +151,76 @@ function gasteigerParams(atomicNum: number, maxBondOrder: number): [number, numb
   return [e.gasteiger_a, e.gasteiger_b, e.gasteiger_c];
 }
 
+/** 判断化学键是否为常规共价骨架键（排除虚线氢键/离子键/过渡态、配位键与断键查询键，避免干扰化合价与隐式氢推断） */
+export function isCovalentStructuralBond(b: BondEdge): boolean {
+  if (b.bond_style === 'Dashed' || b.bond_style === 'Dative') return false;
+  if (b.query_type === 'Break') return false;
+  return true;
+}
+
+/**
+ * 统一立体键方向归一化：
+ * 1. 实心楔形键 (Wedge)、虚线楔形键 (Dash/Hash) 与空心楔形键 (HollowWedge) 仅允许出现在单键上（双键 E/Z 仅由几何决定）；
+ * 2. 确保细端 (from) 始终指向手性中心（sp3 四面体中心或高连接度骨架原子），而非端基或氢原子；
+ * 3. DoubleEither 仅允许出现在双键上。
+ */
+export function normalizeStereoDirection(graph: ChemGraph): void {
+  if (!graph.bonds.length) return;
+  const atomMap = new Map<number, AtomNode>();
+  for (const a of graph.atoms) atomMap.set(a.id, a);
+
+  const degMap = new Map<number, number>();
+  const maxOrderMap = new Map<number, number>();
+  for (const b of graph.bonds) {
+    if (!isCovalentStructuralBond(b)) continue;
+    degMap.set(b.from, (degMap.get(b.from) ?? 0) + 1);
+    degMap.set(b.to, (degMap.get(b.to) ?? 0) + 1);
+    maxOrderMap.set(b.from, Math.max(maxOrderMap.get(b.from) ?? 0, b.order));
+    maxOrderMap.set(b.to, Math.max(maxOrderMap.get(b.to) ?? 0, b.order));
+  }
+
+  const centerScore = (atomId: number): number => {
+    const a = atomMap.get(atomId);
+    if (!a || a.atomic_num === 1) return 0; // H 永远不能作为楔形键细端
+    const deg = degMap.get(atomId) ?? 0;
+    const maxOrd = maxOrderMap.get(atomId) ?? 1;
+    const totalCoord = deg + Math.max(0, a.implicit_h || 0);
+    let score = 0;
+    if (maxOrd === 1 && totalCoord === 4 && deg >= 3) score += 6; // 典型 sp3 四面体手性中心
+    else if (maxOrd === 1 && deg >= 3) score += 5; // 桥头原子 / 锥形 P/N/S
+    else if (deg >= 2) score += 3;
+    else if (deg === 1) score += 1; // 端基取代基（-CH3 / -OH / -Cl 等）
+    // 碳/磷/硫/氮优先于卤素/氧作为手性中心
+    if (a.atomic_num === 6 || a.atomic_num === 15 || a.atomic_num === 16 || a.atomic_num === 7) {
+      score += 0.5;
+    }
+    return score;
+  };
+
+  for (const b of graph.bonds) {
+    const isWedged = b.stereo === 'Wedge' || b.stereo === 'Dash' || b.stereo === 'HollowWedge';
+    if (isWedged) {
+      if (b.order !== 1 || !isCovalentStructuralBond(b)) {
+        b.stereo = 'None';
+        continue;
+      }
+      const sFrom = centerScore(b.from);
+      const sTo = centerScore(b.to);
+      if (sTo > sFrom) {
+        const tmp = b.from;
+        b.from = b.to;
+        b.to = tmp;
+      }
+    } else if (b.stereo === 'DoubleEither' && b.order !== 2 && b.order !== 1.5) {
+      b.stereo = 'None';
+    }
+  }
+}
+
 function explicitBondOrderSum(graph: ChemGraph, atomId: number): number {
   let sum = 0;
   for (const b of graph.bonds) {
+    if (!isCovalentStructuralBond(b)) continue;
     if (b.from === atomId || b.to === atomId) sum += b.order;
   }
   return sum;
@@ -162,6 +229,7 @@ function explicitBondOrderSum(graph: ChemGraph, atomId: number): number {
 function getNeighbors(graph: ChemGraph, atomId: number): Array<[number, number]> {
   const res: Array<[number, number]> = [];
   for (const b of graph.bonds) {
+    if (!isCovalentStructuralBond(b)) continue;
     if (b.from === atomId) res.push([b.to, b.order]);
     else if (b.to === atomId) res.push([b.from, b.order]);
   }
@@ -192,6 +260,8 @@ export function cloneGraph(graph: ChemGraph): ChemGraph {
       hba_atoms: [...(graph.overlays?.hba_atoms ?? [])],
       diagnostics: (graph.overlays?.diagnostics ?? []).map((d) => ({ ...d })),
     },
+    ...(graph.stereo ? { stereo: structuredClone(graph.stereo) } : {}),
+    ...(graph.coordination ? { coordination: structuredClone(graph.coordination) } : {}),
   };
 }
 
@@ -476,6 +546,7 @@ export function analyzeGraphLocal(
   } else {
     recomputeLonePairsPreservingH(graph);
   }
+  normalizeStereoDirection(graph);
   const partial_charges = computeGasteigerCharges(graph);
   const { hbd, hba } = detectHbdHba(graph);
   const diagnostics = runValenceDiagnostics(graph);

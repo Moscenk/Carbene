@@ -52,6 +52,7 @@ import {
   applyCurvedArrowsLocal,
   elementByNum,
   ELEMENTS,
+  normalizeStereoDirection,
 } from '../src/kernel/localKernel';
 import {
   sanitizeChemGraphStereoLocal,
@@ -1940,7 +1941,7 @@ async function runAsyncArchitectureTests() {
     if (!wedgeBond || wedgeBond.from !== 2 || wedgeBond.to !== 1) {
       throw new Error(`CDXML WedgeEnd direction flip failed: ${JSON.stringify(wedgeBond)}`);
     }
-    const eitherBond = cdGraph.bonds.find((b) => b.stereo === 'Either' && b.order === 1.5);
+    const eitherBond = cdGraph.bonds.find((b) => (b.stereo === 'DoubleEither' || b.stereo === 'Either') && b.order === 1.5);
     if (!eitherBond) {
       throw new Error(`CDXML DoubleEither + Order=1.5 failed`);
     }
@@ -8109,6 +8110,224 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #115（v0.8.0 弱碱假阳性门控）：嘧啶/萘啶酸/O-磺酰基羟胺不被羧酸质子化',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #116（v0.8.0 五类化学键语义 V2000 往返 + ACS SVG 渲染）：stereo 1/6/4/3、芳香 4、查询 5/6/7/8、配位 9
+  try {
+    const g116: ChemGraph = {
+      id: 't116-mol',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [100, 100], pos_3d: null },
+        { id: 2, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [160, 100], pos_3d: null },
+        { id: 3, atomic_num: 7, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [220, 100], pos_3d: null },
+        { id: 4, atomic_num: 5, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [280, 100], pos_3d: null },
+        { id: 5, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [100, 160], pos_3d: null },
+        { id: 6, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [160, 160], pos_3d: null },
+        { id: 7, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [220, 160], pos_3d: null },
+        { id: 8, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [280, 160], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'Wavy' },
+        { id: 2, from: 2, to: 3, order: 2, stereo: 'DoubleEither' },
+        { id: 3, from: 3, to: 4, order: 1, stereo: 'None', bond_style: 'Dative' },
+        { id: 4, from: 1, to: 5, order: 1, stereo: 'None', query_type: 'SingleAromatic' },
+        { id: 5, from: 5, to: 6, order: 2, stereo: 'None', query_type: 'DoubleAromatic' },
+        { id: 6, from: 6, to: 7, order: 1, stereo: 'None', query_type: 'SingleDouble' },
+        { id: 7, from: 7, to: 8, order: 1, stereo: 'None', query_type: 'Any' },
+      ],
+      overlays: {
+        partial_charges: [],
+        charge_source: 'GasteigerL1',
+        fukui_nucleophilic: null,
+        fukui_electrophilic: null,
+        hbd_atoms: [],
+        hba_atoms: [],
+        diagnostics: [],
+      },
+    };
+    const molfile = exportV2000Molfile(g116, 'BondSemanticsV2000');
+    const [, parsed] = parseV2000MolfileLocal(molfile, 't116-parsed');
+    const b1 = parsed.bonds.find((b) => b.from === 1 && b.to === 2);
+    const b2 = parsed.bonds.find((b) => b.from === 2 && b.to === 3);
+    const b3 = parsed.bonds.find((b) => b.from === 3 && b.to === 4);
+    const b4 = parsed.bonds.find((b) => b.from === 1 && b.to === 5);
+    const b5 = parsed.bonds.find((b) => b.from === 5 && b.to === 6);
+    const b6 = parsed.bonds.find((b) => b.from === 6 && b.to === 7);
+    const b7 = parsed.bonds.find((b) => b.from === 7 && b.to === 8);
+    if (b1?.stereo !== 'Wavy') throw new Error(`V2000 Wavy roundtrip failed: ${b1?.stereo}`);
+    if (b2?.stereo !== 'DoubleEither') throw new Error(`V2000 DoubleEither roundtrip failed: ${b2?.stereo}`);
+    if (b3?.bond_style !== 'Dative' || !parsed.coordination?.dative_bonds.length) {
+      throw new Error(`V2000 Dative roundtrip failed: style=${b3?.bond_style}`);
+    }
+    if (b4?.query_type !== 'SingleAromatic' || b5?.query_type !== 'DoubleAromatic' || b6?.query_type !== 'SingleDouble' || b7?.query_type !== 'Any') {
+      throw new Error(`V2000 query roundtrip failed: ${b4?.query_type}/${b5?.query_type}/${b6?.query_type}/${b7?.query_type}`);
+    }
+    const svg = exportAcsSvgLocal(parsed);
+    if (!svg.includes('<path d="M ') || !svg.includes('stroke-dasharray=') || !svg.includes('<polygon points=')) {
+      throw new Error('ACS SVG missing wavy/dashed/dative primitives');
+    }
+    results.push({
+      name: '回归测试 #116（v0.8.0 五类键语义 V2000 往返 + SVG 导出）：Wavy/DoubleEither/Dative/Query 全保真',
+      ok: true,
+      detail: 'V2000 stereo 4/3 + order 5/6/7/8/9 + coordination.dative_bonds + SVG primitives OK',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #116（v0.8.0 五类键语义 V2000 往返 + SVG 导出）：Wavy/DoubleEither/Dative/Query 全保真',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #117（v0.8.0 CDXML 五类键语义往返）：WedgeEnd/HollowWedge/Bold/Hash(Down)/Dash(Dashed)/Wavy/DoubleEither/Dative/Query/Break
+  try {
+    const sampleCdxml = `<?xml version="1.0" encoding="UTF-8"?>
+<CDXML>
+  <page id="1">
+    <fragment id="2" CarbeneTitle="BondSemanticsCDXML">
+      <n id="10" p="100 100" Element="6"/>
+      <n id="11" p="130 100" Element="6"/>
+      <n id="12" p="160 100" Element="6"/>
+      <n id="13" p="190 100" Element="6"/>
+      <n id="14" p="220 100" Element="7"/>
+      <n id="15" p="250 100" Element="5"/>
+      <n id="16" p="100 130" Element="8"/>
+      <n id="17" p="130 130" Element="6"/>
+      <n id="18" p="160 130" Element="6"/>
+      <n id="19" p="190 130" Element="6"/>
+      <n id="20" p="220 130" Element="6"/>
+      <b id="101" B="10" E="11" Display="HollowWedgeBegin"/>
+      <b id="102" B="11" E="12" Display="Bold"/>
+      <b id="103" B="12" E="13" Display="Hash"/>
+      <b id="104" B="13" E="14" Display="Wavy"/>
+      <b id="105" B="14" E="15" Order="dative"/>
+      <b id="106" B="10" E="16" Display="Dash"/>
+      <b id="107" B="11" E="17" Order="2" Display="DoubleEither"/>
+      <b id="108" B="17" E="18" Order="single/aromatic"/>
+      <b id="109" B="18" E="19" Order="double/aromatic"/>
+      <b id="110" B="19" E="20" Display="Break"/>
+    </fragment>
+  </page>
+</CDXML>`;
+    const { nodes: importedNodes } = importCdxmlToCanvasNodes(sampleCdxml);
+    const g = importedNodes[0]?.graph;
+    if (!g) throw new Error('CDXML import returned no node');
+    const byPair = (a: number, b: number) =>
+      g.bonds.find((e) => (e.from === a && e.to === b) || (e.from === b && e.to === a));
+    if (byPair(1, 2)?.stereo !== 'HollowWedge') throw new Error(`CDXML HollowWedge failed: ${byPair(1, 2)?.stereo}`);
+    if (byPair(2, 3)?.stereo !== 'Bold') throw new Error(`CDXML Bold failed: ${byPair(2, 3)?.stereo}`);
+    if (byPair(3, 4)?.stereo !== 'Down') throw new Error(`CDXML Hash->Down failed: ${byPair(3, 4)?.stereo}`);
+    if (byPair(4, 5)?.stereo !== 'Wavy') throw new Error(`CDXML Wavy failed: ${byPair(4, 5)?.stereo}`);
+    if (byPair(5, 6)?.bond_style !== 'Dative' || !g.coordination?.dative_bonds.length) {
+      throw new Error(`CDXML dative failed: ${byPair(5, 6)?.bond_style}`);
+    }
+    if (byPair(1, 7)?.bond_style !== 'Dashed' || byPair(1, 7)?.stereo !== 'None') {
+      throw new Error(`CDXML Dash->Dashed failed: style=${byPair(1, 7)?.bond_style}, stereo=${byPair(1, 7)?.stereo}`);
+    }
+    if (byPair(2, 8)?.stereo !== 'DoubleEither') throw new Error(`CDXML DoubleEither failed: ${byPair(2, 8)?.stereo}`);
+    if (byPair(8, 9)?.query_type !== 'SingleAromatic') throw new Error(`CDXML SingleAromatic failed`);
+    if (byPair(9, 10)?.query_type !== 'DoubleAromatic') throw new Error(`CDXML DoubleAromatic failed`);
+    if (byPair(10, 11)?.query_type !== 'Break') throw new Error(`CDXML Break failed`);
+
+    // 导出再导入往返检验
+    const reExported = exportCanvasToCdxml({
+      nodes: importedNodes,
+      edges: [],
+      title: 'RoundTrip',
+    } as any);
+    if (
+      !reExported.includes('Display="HollowWedgeBegin"') ||
+      !reExported.includes('Display="Bold"') ||
+      !reExported.includes('Display="Hash"') ||
+      !reExported.includes('Display="Dash"') ||
+      !reExported.includes('Order="dative"') ||
+      !reExported.includes('Order="single/aromatic"') ||
+      !reExported.includes('Display="Break"')
+    ) {
+      throw new Error('CDXML re-export lost bond semantics attributes');
+    }
+    results.push({
+      name: '回归测试 #117（v0.8.0 CDXML 五类键语义往返）：HollowWedge/Bold/Down/Dashed/Dative/Query/Break',
+      ok: true,
+      detail: 'CDXML import + re-export 10 bond semantics verified',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #117（v0.8.0 CDXML 五类键语义往返）：HollowWedge/Bold/Down/Dashed/Dative/Query/Break',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #118（v0.8.0 立体键方向不变量 + 显式氢展开 + 非共价键化合价隔离）
+  try {
+    // 1) 反向楔形键（from=Cl 端基, to=手性 C）应自动翻转为 from=手性 C；双键上的楔形键应被清除
+    const rawRev: ChemGraph = {
+      id: 't118-rev',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 1, pos_2d: [100, 100], pos_3d: null },
+        { id: 2, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [150, 100], pos_3d: null },
+        { id: 3, atomic_num: 9, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [70, 60], pos_3d: null },
+        { id: 4, atomic_num: 35, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [70, 140], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 2, to: 1, order: 1, stereo: 'Wedge' }, // 故意反向：from=Cl, to=C
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
+        { id: 3, from: 1, to: 4, order: 1, stereo: 'None' },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    };
+    normalizeStereoDirection(rawRev);
+    if (rawRev.bonds[0].from !== 1 || rawRev.bonds[0].to !== 2) {
+      throw new Error(`Expected wedge narrow end on chiral C#1, got from=${rawRev.bonds[0].from} to=${rawRev.bonds[0].to}`);
+    }
+
+    // 2) L-丙氨酸在 show-H='all' 下展开显式氢后，楔形/虚线键细端必须仍在手性 C 上
+    const alaMol = Molecule.fromSmiles('N[C@@H](C)C(=O)O');
+    alaMol.inventCoordinates();
+    const [, alaRaw] = parseV2000MolfileLocal(alaMol.toMolfile(), 't118-ala');
+    const alaGraph = analyzeGraphLocal(alaRaw, true).graph;
+    const alaAllH = expandGraphHydrogensForDisplay(alaGraph, 'all');
+    const stereoBondsAllH = alaAllH.bonds.filter((b) => b.stereo === 'Wedge' || b.stereo === 'Dash');
+    if (stereoBondsAllH.length === 0) throw new Error('L-alanine show-H=all lost stereo bond');
+    for (const sb of stereoBondsAllH) {
+      const fromAtom = alaAllH.atoms.find((a) => a.id === sb.from);
+      if (!fromAtom || fromAtom.atomic_num !== 6) {
+        throw new Error(`L-alanine show-H=all wedge narrow end not on C: atomic_num=${fromAtom?.atomic_num}`);
+      }
+    }
+
+    // 3) 给水分子添加 Dashed 氢键后，不破坏 O 的隐式氢数与八隅体诊断
+    const waterHBond: ChemGraph = {
+      id: 't118-hb',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 8, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [100, 100], pos_3d: null },
+        { id: 2, atomic_num: 8, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [180, 100], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None', bond_style: 'Dashed' },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    };
+    const analyzedHb = analyzeGraphLocal(waterHBond, true).graph;
+    if (analyzedHb.atoms[0].implicit_h !== 2 || analyzedHb.atoms[1].implicit_h !== 2 || analyzedHb.overlays.diagnostics.length > 0) {
+      throw new Error(`Dashed H-bond corrupted valence: impH=${analyzedHb.atoms[0].implicit_h},${analyzedHb.atoms[1].implicit_h} diags=${analyzedHb.overlays.diagnostics.length}`);
+    }
+
+    results.push({
+      name: '回归测试 #118（v0.8.0 立体键细端不变量 + 显式氢展开 + 非共价键化合价隔离）',
+      ok: true,
+      detail: `revWedge->C#1 | L-Ala(all-H) stereo=${stereoBondsAllH.length} narrow=C | H2O···H2O impH=2,2`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #118（v0.8.0 立体键细端不变量 + 显式氢展开 + 非共价键化合价隔离）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

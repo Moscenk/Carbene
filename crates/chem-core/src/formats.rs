@@ -80,6 +80,8 @@ pub fn parse_v2000_molfile(content: &str, id: &str) -> Result<(String, ChemGraph
         let stereo = match stereo_code {
             1 => BondStereo::Wedge,
             6 => BondStereo::Dash,
+            4 => BondStereo::Wavy,
+            3 => BondStereo::DoubleEither,
             _ => BondStereo::None,
         };
         if from > 0 && to > 0 {

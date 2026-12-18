@@ -69,8 +69,14 @@ pub fn parse_cdxml(cdxml: &str, id: impl Into<String>) -> Result<ChemGraph, Stri
             };
             let stereo = match extract_xml_attr(tag, "Display").as_deref() {
                 Some("WedgeBegin") | Some("WedgeEnd") => BondStereo::Wedge,
-                Some("WedgedHashBegin") | Some("WedgedHashEnd") | Some("Hash") => BondStereo::Dash,
-                Some("Wavy") => BondStereo::Either,
+                Some("WedgedHashBegin") | Some("WedgedHashEnd") => BondStereo::Dash,
+                Some("HollowWedgeBegin") | Some("HollowWedgeEnd") | Some("Hollow") => {
+                    BondStereo::HollowWedge
+                }
+                Some("Bold") => BondStereo::Bold,
+                Some("Hash") => BondStereo::Down,
+                Some("Wavy") => BondStereo::Wavy,
+                Some("DoubleEither") => BondStereo::DoubleEither,
                 _ => BondStereo::None,
             };
 
@@ -141,7 +147,11 @@ pub fn export_cdxml(graph: &ChemGraph) -> String {
         match bond.stereo {
             BondStereo::Wedge => xml.push_str(" Display=\"WedgeBegin\""),
             BondStereo::Dash => xml.push_str(" Display=\"WedgedHashBegin\""),
-            BondStereo::Either => xml.push_str(" Display=\"Wavy\""),
+            BondStereo::HollowWedge => xml.push_str(" Display=\"HollowWedgeBegin\""),
+            BondStereo::Bold => xml.push_str(" Display=\"Bold\""),
+            BondStereo::Down => xml.push_str(" Display=\"Hash\""),
+            BondStereo::Either | BondStereo::Wavy => xml.push_str(" Display=\"Wavy\""),
+            BondStereo::DoubleEither => xml.push_str(" Display=\"DoubleEither\""),
             BondStereo::None => {}
         }
         xml.push_str("/>\n");

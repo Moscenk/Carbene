@@ -2,7 +2,35 @@
  * 前后端严格共享的核心数据契约（与 crates/chem-core serde 结构 1:1 对齐）
  */
 
-export type BondStereo = 'None' | 'Wedge' | 'Dash' | 'Either';
+/**
+ * 2D 化学键立体化学语义：
+ * - Wedge / Dash：标准实心楔形键 / 虚线楔形键（Hash），细端(from)严格指向手性中心
+ * - HollowWedge：空心楔形键（仅用于保留外部 CDXML 导入的相对构型显示，自动产物不生成）
+ * - Bold / Down：粗键 Up（约 4 倍线宽）/ 平行虚线 Down（非楔形，用于平面外立体表达）
+ * - Wavy / Either：波浪键（未知立体构型、外消旋/混合物、无定型）
+ * - DoubleEither：交叉双键（顺反未知 E/Z，对应 V2000 stereo=3 / CDXML DoubleEither）
+ */
+export type BondStereo =
+  | 'None'
+  | 'Wedge'
+  | 'Dash'
+  | 'Either'
+  | 'HollowWedge'
+  | 'Bold'
+  | 'Down'
+  | 'Wavy'
+  | 'DoubleEither';
+
+/** 非立体键线型 / 相互作用语义（与虚线楔形键 Hash 严格区分） */
+export type BondStyle = 'Solid' | 'Dashed' | 'Dative';
+
+/** 查询 / Markush 枚举键语义（独立于立体化学，不污染 BondStereo） */
+export type BondQueryType =
+  | 'Any'
+  | 'SingleAromatic'
+  | 'DoubleAromatic'
+  | 'SingleDouble'
+  | 'Break';
 export type ComputeSource = 'GasteigerL1' | 'XtbL3';
 export type DiagSeverity = 'Info' | 'Warning' | 'Error';
 
@@ -64,6 +92,10 @@ export interface BondEdge {
   stereo: BondStereo;
   /** 芳香键标记（r10 reactivity engine 读取；order=4 的 Molfile 芳香键可用） */
   is_aromatic?: boolean;
+  /** 可选键型样式：Solid（默认共价键）/ Dashed（氢键·离子键·过渡态·部分键）/ Dative（配位键 donor→acceptor） */
+  bond_style?: BondStyle;
+  /** 可选查询/Markush 枚举键类型（Any / SingleAromatic / DoubleAromatic / SingleDouble / Break） */
+  query_type?: BondQueryType;
 }
 
 export interface AtomOverlayCache {

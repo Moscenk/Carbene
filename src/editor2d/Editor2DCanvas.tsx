@@ -86,8 +86,8 @@ const EDITOR_TOOLS: Array<{ id: EditorTool; label: string; shortLabel: string; i
   { id: 'benzene', label: '苯环 (Z)', shortLabel: 'Ph', icon: <Hexagon className="w-3.5 h-3.5" /> },
   { id: 'cyclohexane', label: '六元环', shortLabel: 'C6', icon: <Hexagon className="w-3.5 h-3.5 opacity-70" /> },
   { id: 'cyclopentane', label: '五元环', shortLabel: 'C5', icon: <Pentagon className="w-3.5 h-3.5" /> },
-  { id: 'wedge', label: '楔形键 (W)', shortLabel: 'W', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">▲</span> },
-  { id: 'dash', label: '虚线键 (D)', shortLabel: 'D', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">≡</span> },
+  { id: 'wedge', label: '实心楔形键 (W) · 细端指向手性中心', shortLabel: 'W', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">▲</span> },
+  { id: 'dash', label: '虚线楔形键 Hash (D) · 细端指向手性中心', shortLabel: 'D', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">≡</span> },
   { id: 'erase', label: '擦除 (E)', shortLabel: 'E', icon: <Eraser className="w-3.5 h-3.5" /> },
 ];
 

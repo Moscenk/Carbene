@@ -78,19 +78,59 @@ export function exportCanvasToCdxml(doc: CanvasDocument): string {
       }
     }
 
+    const emittedDativePairs = new Set<string>();
     for (const b of node.graph.bonds) {
       const bId = allocId();
       const fromCd = atomIdMap.get(b.from);
       const toCd = atomIdMap.get(b.to);
       if (!fromCd || !toCd) continue;
       const attrs: string[] = [`id="${bId}"`, `B="${fromCd}"`, `E="${toCd}"`];
-      if (b.order !== 1) {
-        attrs.push(`Order="${b.order === 1.5 ? '1.5' : Math.round(b.order)}"`);
+
+      if (b.bond_style === 'Dative') {
+        attrs.push(`Order="dative"`);
+        emittedDativePairs.add(`${b.from}->${b.to}`);
+      } else if (b.query_type === 'SingleAromatic') {
+        attrs.push(`Order="single/aromatic"`);
+      } else if (b.query_type === 'DoubleAromatic') {
+        attrs.push(`Order="double/aromatic"`);
+      } else if (b.query_type === 'SingleDouble') {
+        attrs.push(`Order="single/double"`);
+      } else if (b.query_type === 'Any') {
+        attrs.push(`Order="any"`);
+      } else if (b.is_aromatic || b.order === 1.5) {
+        attrs.push(`Order="1.5"`);
+      } else if (b.order !== 1) {
+        attrs.push(`Order="${Math.round(b.order)}"`);
       }
-      if (b.stereo === 'Wedge') attrs.push(`Display="WedgeBegin"`);
-      else if (b.stereo === 'Dash') attrs.push(`Display="WedgedHashBegin"`);
-      else if (b.stereo === 'Either') attrs.push(`Display="Wavy"`);
+
+      if (b.query_type === 'Break') {
+        attrs.push(`Display="Break"`);
+      } else if (b.bond_style === 'Dashed') {
+        attrs.push(`Display="Dash"`);
+      } else if (b.stereo === 'Wedge') {
+        attrs.push(`Display="WedgeBegin"`);
+      } else if (b.stereo === 'Dash') {
+        attrs.push(`Display="WedgedHashBegin"`);
+      } else if (b.stereo === 'HollowWedge') {
+        attrs.push(`Display="HollowWedgeBegin"`);
+      } else if (b.stereo === 'Bold') {
+        attrs.push(`Display="Bold"`);
+      } else if (b.stereo === 'Down') {
+        attrs.push(`Display="Hash"`);
+      } else if (b.stereo === 'Wavy' || b.stereo === 'Either') {
+        attrs.push(`Display="Wavy"`);
+      } else if (b.stereo === 'DoubleEither') {
+        attrs.push(`Display="DoubleEither"`);
+      }
       bondXml.push(`      <b ${attrs.join(' ')}/>`);
+    }
+    for (const db of node.graph.coordination?.dative_bonds ?? []) {
+      if (emittedDativePairs.has(`${db.donor_atom_id}->${db.acceptor_atom_id}`)) continue;
+      const fromCd = atomIdMap.get(db.donor_atom_id);
+      const toCd = atomIdMap.get(db.acceptor_atom_id);
+      if (!fromCd || !toCd) continue;
+      const bId = allocId();
+      bondXml.push(`      <b id="${bId}" B="${fromCd}" E="${toCd}" Order="dative"/>`);
     }
 
     // 标题文本标签
@@ -411,6 +451,7 @@ export function importCdxmlToCanvasNodes(xmlText: string): CdxmlImportResult {
     });
 
     const bonds: BondEdge[] = [];
+    const dativeBonds: Array<{ id: number; donor_atom_id: number; acceptor_atom_id: number; donated_electrons: number }> = [];
     for (const child of frag.children) {
       if (child.tag !== 'b') continue;
       const ba = child.attrs;
@@ -420,30 +461,75 @@ export function importCdxmlToCanvasNodes(xmlText: string): CdxmlImportResult {
 
       const rawOrder = (ba.Order || '1').trim().toLowerCase();
       let order = 1;
+      let is_aromatic: boolean | undefined;
+      let bond_style: 'Dashed' | 'Dative' | undefined;
+      let query_type: 'Any' | 'SingleAromatic' | 'DoubleAromatic' | 'SingleDouble' | 'Break' | undefined;
+
       if (rawOrder === '1.5' || rawOrder === 'aromatic') {
         order = 1.5;
-      } else if (rawOrder === 'dative' || rawOrder === 'hydrogen') {
+        is_aromatic = true;
+      } else if (rawOrder === 'dative') {
         order = 1;
+        bond_style = 'Dative';
+      } else if (rawOrder === 'hydrogen' || rawOrder === 'ionic') {
+        order = 1;
+        bond_style = 'Dashed';
+      } else if (rawOrder === 'single/aromatic' || rawOrder === 'singleoraromatic') {
+        order = 1;
+        query_type = 'SingleAromatic';
+      } else if (rawOrder === 'double/aromatic' || rawOrder === 'doubleoraromatic') {
+        order = 2;
+        query_type = 'DoubleAromatic';
+      } else if (rawOrder === 'single/double' || rawOrder === 'singleordouble') {
+        order = 1;
+        query_type = 'SingleDouble';
+      } else if (rawOrder === 'any') {
+        order = 1;
+        query_type = 'Any';
       } else {
         const orderNum = Number(rawOrder);
         order = Number.isFinite(orderNum) ? Math.max(1, Math.min(3, Math.round(orderNum))) : 1;
       }
 
       let stereo: BondStereo = 'None';
-      const disp = ba.Display || '';
+      const disp = (ba.Display || '').trim();
       if (disp === 'WedgeBegin') {
         stereo = 'Wedge';
       } else if (disp === 'WedgeEnd') {
         // ChemDraw WedgeEnd 窄端在 E、宽端在 B，翻转方向与 Carbene 约定（窄端 from -> 宽端 to）一致
         stereo = 'Wedge';
         [from, to] = [to, from];
-      } else if (disp === 'WedgedHashBegin' || disp === 'Hash' || disp === 'Dash') {
+      } else if (disp === 'WedgedHashBegin') {
         stereo = 'Dash';
       } else if (disp === 'WedgedHashEnd') {
         stereo = 'Dash';
         [from, to] = [to, from];
-      } else if (disp === 'Wavy' || disp === 'DoubleEither') {
-        stereo = 'Either';
+      } else if (disp === 'HollowWedgeBegin' || disp === 'Hollow') {
+        stereo = 'HollowWedge';
+      } else if (disp === 'HollowWedgeEnd') {
+        stereo = 'HollowWedge';
+        [from, to] = [to, from];
+      } else if (disp === 'Bold') {
+        stereo = 'Bold';
+      } else if (disp === 'Hash') {
+        stereo = 'Down';
+      } else if (disp === 'Wavy') {
+        stereo = 'Wavy';
+      } else if (disp === 'DoubleEither') {
+        stereo = 'DoubleEither';
+      } else if (disp === 'Dash' || disp === 'Dashed') {
+        bond_style = 'Dashed';
+      } else if (disp === 'Break') {
+        query_type = 'Break';
+      }
+
+      if (bond_style === 'Dative') {
+        dativeBonds.push({
+          id: dativeBonds.length + 1,
+          donor_atom_id: from,
+          acceptor_atom_id: to,
+          donated_electrons: 2,
+        });
       }
 
       bonds.push({
@@ -452,6 +538,9 @@ export function importCdxmlToCanvasNodes(xmlText: string): CdxmlImportResult {
         to,
         order,
         stereo,
+        ...(is_aromatic ? { is_aromatic } : {}),
+        ...(bond_style ? { bond_style } : {}),
+        ...(query_type ? { query_type } : {}),
       });
     }
 
@@ -469,6 +558,14 @@ export function importCdxmlToCanvasNodes(xmlText: string): CdxmlImportResult {
         hba_atoms: [],
         diagnostics: [],
       },
+      ...(dativeBonds.length > 0
+        ? {
+            coordination: {
+              dative_bonds: dativeBonds,
+              multicenter_groups: [],
+            },
+          }
+        : {}),
     };
     const analyzed = analyzeGraphLocal(rawGraph, rawAtoms.every((a) => a.implicitH === undefined)).graph;
     const formula = computeSummary(analyzed).formula;

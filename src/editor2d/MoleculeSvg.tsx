@@ -309,11 +309,236 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const strokeColor = isHovered ? 'var(--cb-accent)' : 'var(--cb-bond)';
 
         const renderLines = () => {
+          // 1. 配位键（Dative / Coordinate arrow: donor -> acceptor）
+          if (bond.bond_style === 'Dative') {
+            const segLen = Math.hypot(dx, dy) || 1;
+            const ux = dx / segLen;
+            const uy = dy / segLen;
+            const ah = 9.0;
+            const aw = 4.2;
+            const baseX = x2 - ux * ah;
+            const baseY = y2 - uy * ah;
+            const headPts = `${x2},${y2} ${baseX + nx * aw},${baseY + ny * aw} ${baseX - nx * aw},${baseY - ny * aw}`;
+            return (
+              <g>
+                <line
+                  x1={x1}
+                  y1={y1}
+                  x2={baseX}
+                  y2={baseY}
+                  stroke={strokeColor}
+                  strokeWidth={2.0}
+                  strokeLinecap="round"
+                />
+                <polygon points={headPts} fill={strokeColor} />
+              </g>
+            );
+          }
+
+          // 2. 非立体虚线键（氢键 / 离子键 / 过渡态 / 部分键，与虚线楔形键 Hash 严格区分）
+          if (bond.bond_style === 'Dashed') {
+            return (
+              <line
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={strokeColor}
+                strokeWidth={1.9}
+                strokeDasharray="4.5 3.5"
+                strokeLinecap="round"
+              />
+            );
+          }
+
+          // 3. 查询 / Markush 枚举键（SingleAromatic / DoubleAromatic / SingleDouble / Any / Break）
+          if (bond.query_type === 'SingleAromatic' || bond.query_type === 'SingleDouble') {
+            const off = 3.0;
+            return (
+              <g>
+                <line
+                  x1={x1 + nx * off}
+                  y1={y1 + ny * off}
+                  x2={x2 + nx * off}
+                  y2={y2 + ny * off}
+                  stroke={strokeColor}
+                  strokeWidth={2.0}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={x1 - nx * off}
+                  y1={y1 - ny * off}
+                  x2={x2 - nx * off}
+                  y2={y2 - ny * off}
+                  stroke={strokeColor}
+                  strokeWidth={1.8}
+                  strokeDasharray="4 3"
+                  strokeLinecap="round"
+                />
+              </g>
+            );
+          }
+          if (bond.query_type === 'DoubleAromatic') {
+            const off = 3.6;
+            return (
+              <g>
+                <line
+                  x1={x1 + nx * off}
+                  y1={y1 + ny * off}
+                  x2={x2 + nx * off}
+                  y2={y2 + ny * off}
+                  stroke={strokeColor}
+                  strokeWidth={2.0}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke={strokeColor}
+                  strokeWidth={2.0}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={x1 - nx * off}
+                  y1={y1 - ny * off}
+                  x2={x2 - nx * off}
+                  y2={y2 - ny * off}
+                  stroke={strokeColor}
+                  strokeWidth={1.7}
+                  strokeDasharray="4 3"
+                  strokeLinecap="round"
+                />
+              </g>
+            );
+          }
+          if (bond.query_type === 'Any') {
+            return (
+              <line
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={strokeColor}
+                strokeWidth={2.0}
+                strokeDasharray="2.5 3.5"
+                strokeLinecap="round"
+              />
+            );
+          }
+          if (bond.query_type === 'Break') {
+            const bmx = (x1 + x2) / 2;
+            const bmy = (y1 + y2) / 2;
+            const segLen = Math.hypot(dx, dy) || 1;
+            const ux = dx / segLen;
+            const uy = dy / segLen;
+            return (
+              <g>
+                <line
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke={strokeColor}
+                  strokeWidth={2.0}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={bmx - nx * 6 - ux * 3}
+                  y1={bmy - ny * 6 - uy * 3}
+                  x2={bmx + nx * 6 + ux * 3}
+                  y2={bmy + ny * 6 + uy * 3}
+                  stroke="#dc2626"
+                  strokeWidth={2.0}
+                  strokeLinecap="round"
+                />
+              </g>
+            );
+          }
+
+          // 4. 立体化学键（实心楔形 / 空心楔形 / 粗键 Bold / 平行虚线 Down / 波浪键 Wavy / 虚线楔形 Hash）
           if (bond.order === 1 && bond.stereo === 'Wedge') {
             const wx = nx * 3.8;
             const wy = ny * 3.8;
             const pts = `${x1},${y1} ${x2 + wx},${y2 + wy} ${x2 - wx},${y2 - wy}`;
             return <polygon points={pts} fill={strokeColor} />;
+          }
+          if (bond.order === 1 && bond.stereo === 'HollowWedge') {
+            const wx = nx * 4.2;
+            const wy = ny * 4.2;
+            const pts = `${x1},${y1} ${x2 + wx},${y2 + wy} ${x2 - wx},${y2 - wy}`;
+            return (
+              <polygon
+                points={pts}
+                fill="var(--cb-mol-bg)"
+                stroke={strokeColor}
+                strokeWidth={1.6}
+                strokeLinejoin="round"
+              />
+            );
+          }
+          if (bond.order === 1 && bond.stereo === 'Bold') {
+            return (
+              <line
+                x1={x1}
+                y1={y1}
+                x2={x2}
+                y2={y2}
+                stroke={strokeColor}
+                strokeWidth={6.8}
+                strokeLinecap="butt"
+              />
+            );
+          }
+          if (bond.order === 1 && bond.stereo === 'Down') {
+            const steps = 6;
+            const hw = 3.8;
+            return (
+              <g>
+                {Array.from({ length: steps }, (_, i) => {
+                  const t = (i + 1) / (steps + 1);
+                  const px = x1 + dx * t;
+                  const py = y1 + dy * t;
+                  return (
+                    <line
+                      key={i}
+                      x1={px + nx * hw}
+                      y1={py + ny * hw}
+                      x2={px - nx * hw}
+                      y2={py - ny * hw}
+                      stroke={strokeColor}
+                      strokeWidth={1.8}
+                      strokeLinecap="round"
+                    />
+                  );
+                })}
+              </g>
+            );
+          }
+          if (bond.order === 1 && (bond.stereo === 'Wavy' || bond.stereo === 'Either')) {
+            const waves = 6;
+            const amp = 3.4;
+            let d = `M ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+            for (let i = 0; i < waves; i++) {
+              const tMid = (i + 0.5) / waves;
+              const tEnd = (i + 1) / waves;
+              const sign = i % 2 === 0 ? 1 : -1;
+              const cx = x1 + dx * tMid + nx * amp * sign;
+              const cy = y1 + dy * tMid + ny * amp * sign;
+              const ex = x1 + dx * tEnd;
+              const ey = y1 + dy * tEnd;
+              d += ` Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+            }
+            return (
+              <path
+                d={d}
+                fill="none"
+                stroke={strokeColor}
+                strokeWidth={2.0}
+                strokeLinecap="round"
+              />
+            );
           }
           if (bond.order === 1 && bond.stereo === 'Dash') {
             const steps = 6;
@@ -337,6 +562,32 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                     />
                   );
                 })}
+              </g>
+            );
+          }
+
+          if (bond.order === 2 && bond.stereo === 'DoubleEither') {
+            const off = 3.2;
+            return (
+              <g>
+                <line
+                  x1={x1 + nx * off}
+                  y1={y1 + ny * off}
+                  x2={x2 - nx * off}
+                  y2={y2 - ny * off}
+                  stroke={strokeColor}
+                  strokeWidth={2.1}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={x1 - nx * off}
+                  y1={y1 - ny * off}
+                  x2={x2 + nx * off}
+                  y2={y2 + ny * off}
+                  stroke={strokeColor}
+                  strokeWidth={2.1}
+                  strokeLinecap="round"
+                />
               </g>
             );
           }
@@ -539,6 +790,50 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 )}
               </>
             )}
+          </g>
+        );
+      })}
+
+      {/* 3b. 独立配位层 dative_bonds 渲染（未在 graph.bonds 中以 bond_style='Dative' 出现的配位箭头） */}
+      {(graph.coordination?.dative_bonds ?? []).map((db) => {
+        const alreadyInBonds = graph.bonds.some(
+          (b) =>
+            b.bond_style === 'Dative' &&
+            b.from === db.donor_atom_id &&
+            b.to === db.acceptor_atom_id
+        );
+        if (alreadyInBonds) return null;
+        const a = atomMap.get(db.donor_atom_id);
+        const b = atomMap.get(db.acceptor_atom_id);
+        if (!a || !b) return null;
+        const [rawX1, rawY1] = a.pos_2d;
+        const [rawX2, rawY2] = b.pos_2d;
+        const rawDx = rawX2 - rawX1;
+        const rawDy = rawY2 - rawY1;
+        const rawLen = Math.hypot(rawDx, rawDy) || 1;
+        const nx = -rawDy / rawLen;
+        const ny = rawDx / rawLen;
+        const layoutA = labelLayouts.get(db.donor_atom_id) ?? null;
+        const layoutB = labelLayouts.get(db.acceptor_atom_id) ?? null;
+        const { x1, y1, x2, y2, dx, dy } = clipBondEndpoints(rawX1, rawY1, rawX2, rawY2, layoutA, layoutB);
+        const segLen = Math.hypot(dx, dy) || 1;
+        const ux = dx / segLen;
+        const uy = dy / segLen;
+        const baseX = x2 - ux * 9.0;
+        const baseY = y2 - uy * 9.0;
+        const headPts = `${x2},${y2} ${baseX + nx * 4.2},${baseY + ny * 4.2} ${baseX - nx * 4.2},${baseY - ny * 4.2}`;
+        return (
+          <g key={`dative-${db.id}`} className="pointer-events-none">
+            <line
+              x1={x1}
+              y1={y1}
+              x2={baseX}
+              y2={baseY}
+              stroke="var(--cb-bond)"
+              strokeWidth={1.9}
+              strokeLinecap="round"
+            />
+            <polygon points={headPts} fill="var(--cb-bond)" />
           </g>
         );
       })}

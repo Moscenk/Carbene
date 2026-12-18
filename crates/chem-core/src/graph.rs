@@ -10,6 +10,11 @@ pub enum BondStereo {
     Wedge,
     Dash,
     Either,
+    HollowWedge,
+    Bold,
+    Down,
+    Wavy,
+    DoubleEither,
 }
 
 impl Default for BondStereo {

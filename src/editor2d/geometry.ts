@@ -1,6 +1,6 @@
 import type { Molecule as OclMolecule } from 'openchemlib';
 import { Molecule as OclMoleculeImpl } from 'openchemlib';
-import { elementByNum } from '../kernel/localKernel';
+import { elementByNum, isCovalentStructuralBond, normalizeStereoDirection } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, BondStereo, ChemGraph, CurvedArrowOp } from '../kernel/types';
 
 export const BOND_LEN = 64;
@@ -261,6 +261,7 @@ function reassignStereoBondsWithOcl(graph: ChemGraph): ChemGraph {
       mol.setAtomMapNo(idx, a.id, false);
     }
     for (const b of graph.bonds) {
+      if (!isCovalentStructuralBond(b)) continue;
       const i1 = idToOcl.get(b.from);
       const i2 = idToOcl.get(b.to);
       if (i1 === undefined || i2 === undefined) continue;
@@ -278,22 +279,36 @@ function reassignStereoBondsWithOcl(graph: ChemGraph): ChemGraph {
     }
     mol.ensureHelperArrays(OclMoleculeImpl.cHelperParities);
     mol.setStereoBondsFromParity();
-    const updates = new Map<string, BondStereo>();
+    const updates = new Map<string, { stereo: BondStereo; from: number; to: number }>();
     const nBonds = mol.getAllBonds();
     for (let bi = 0; bi < nBonds; bi++) {
       const a1 = oclToId[mol.getBondAtom(0, bi)];
       const a2 = oclToId[mol.getBondAtom(1, bi)];
       const t = mol.getBondType(bi);
       const stereo: BondStereo = t === OclMoleculeImpl.cBondTypeUp ? 'Wedge' : t === OclMoleculeImpl.cBondTypeDown ? 'Dash' : 'None';
-      updates.set(a1 < a2 ? a1 + '|' + a2 : a2 + '|' + a1, stereo);
+      updates.set(a1 < a2 ? a1 + '|' + a2 : a2 + '|' + a1, { stereo, from: a1, to: a2 });
     }
     const bonds = graph.bonds.map((b) => {
-      if (b.order !== 1) return b;
+      if (b.order !== 1 || !isCovalentStructuralBond(b)) return b;
+      // 保留特殊立体/查询语义，仅重指派标准 Wedge/Dash/None
+      if (
+        b.stereo !== 'None' &&
+        b.stereo !== 'Wedge' &&
+        b.stereo !== 'Dash'
+      ) {
+        return b;
+      }
       const key = b.from < b.to ? b.from + '|' + b.to : b.to + '|' + b.from;
-      const st = updates.get(key);
-      return st && st !== b.stereo ? { ...b, stereo: st } : b;
+      const upd = updates.get(key);
+      if (!upd) return b;
+      if (upd.stereo === 'Wedge' || upd.stereo === 'Dash') {
+        return { ...b, from: upd.from, to: upd.to, stereo: upd.stereo };
+      }
+      return upd.stereo !== b.stereo ? { ...b, stereo: upd.stereo } : b;
     });
-    return { ...graph, bonds };
+    const out: ChemGraph = { ...graph, bonds };
+    normalizeStereoDirection(out);
+    return out;
   } catch {
     return graph;
   }
