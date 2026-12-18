@@ -8027,6 +8027,93 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #114（v0.8.0 Fuzzer 高频未覆盖项）：丙二酸热脱羧温控翻转、Cl2+H2O2 氧化还原、MnO2+HCl 加热制氯
+  try {
+    const gFromSmi = (smi: string, id: string) => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), 'g114-' + id);
+      return analyzeGraphLocal(g, true).graph;
+    };
+    const malonic = { id: 't114-mal', title: '丙二酸', x: 0, y: 0, notes: '', graph: gFromSmi('O=C(O)CC(=O)O', 'mal') };
+    const water = { id: 't114-h2o', title: '水', x: 0, y: 0, notes: '', graph: gFromSmi('O', 'h2o') };
+    const rCold = deduceUniverseSandboxReaction([malonic, water] as any, { solvent: 'neat', tempK: 298.15, pressureAtm: 1 } as any);
+    if (rCold.matched) throw new Error('Malonic acid + water at 298 K should NOT react, got: ' + rCold.title);
+    const rHot = deduceUniverseSandboxReaction([malonic, water] as any, { solvent: 'neat', tempK: 430.15, pressureAtm: 1 } as any);
+    const hotForms = (rHot.newNodes || []).map((n: any) => computeSummary(n.graph).formula).sort();
+    if (!rHot.matched || hotForms.join(',') !== 'C2H4O2,CO2') {
+      throw new Error('Malonic acid at 430.15 K expected C2H4O2,CO2, got matched=' + rHot.matched + ' ' + hotForms.join(','));
+    }
+    const balHot = checkReactionAtomBalance([malonic.graph], (rHot.newNodes || []).map((n: any) => n.graph), [1], [1, 1]);
+    if (!balHot.balanced) throw new Error('Malonic decarboxylation unbalanced: ' + balHot.diffText);
+
+    // Cl2 + H2O2 -> 2 HCl + O2
+    const cl2 = { id: 't114-cl2', title: '氯气', x: 0, y: 0, notes: '', graph: gFromSmi('ClCl', 'cl2') };
+    const h2o2 = { id: 't114-h2o2', title: '过氧化氢', x: 0, y: 0, notes: '', graph: gFromSmi('OO', 'h2o2') };
+    const rClH2O2 = deduceUniverseSandboxReaction([cl2, h2o2] as any, { solvent: 'water', tempK: 314.27, pressureAtm: 1 } as any);
+    const clForms = (rClH2O2.newNodes || []).map((n: any) => computeSummary(n.graph).formula).sort();
+    if (!rClH2O2.matched || clForms.join(',') !== 'ClH,O2') {
+      throw new Error('Cl2 + H2O2 expected ClH,O2, got matched=' + rClH2O2.matched + ' ' + clForms.join(','));
+    }
+
+    // MnO2 + 4 HCl (360 K) -> MnCl2 + Cl2 + 2 H2O
+    const mno2 = { id: 't114-mno2', title: '二氧化锰', x: 0, y: 0, notes: '', graph: gFromSmi('O=[Mn]=O', 'mno2') };
+    const hcl = { id: 't114-hcl', title: '氯化氢', x: 0, y: 0, notes: '', graph: gFromSmi('Cl', 'hcl') };
+    const rScheele = deduceUniverseSandboxReaction([mno2, hcl] as any, { solvent: 'neat', tempK: 360, pressureAtm: 1 } as any);
+    const scForms = (rScheele.newNodes || []).map((n: any) => computeSummary(n.graph).formula).sort();
+    if (!rScheele.matched || scForms.join(',') !== 'Cl2,Cl2Mn,H2O') {
+      throw new Error('MnO2 + HCl (360 K) expected Cl2,Cl2Mn,H2O, got matched=' + rScheele.matched + ' ' + scForms.join(','));
+    }
+
+    results.push({
+      name: '回归测试 #114（v0.8.0 Fuzzer 补盲）：丙二酸 298 K 不反应 / 430 K 热脱羧；Cl2+H2O2 氧化还原；MnO2+HCl 加热制氯',
+      ok: true,
+      detail: `malonic430=${hotForms.join(',')} | Cl2+H2O2=${clForms.join(',')} | Scheele=${scForms.join(',')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #114（v0.8.0 Fuzzer 补盲）：丙二酸 298 K 不反应 / 430 K 热脱羧；Cl2+H2O2 氧化还原；MnO2+HCl 加热制氯',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #115（v0.8.0 杂芳二嗪与 O-磺酰基羟胺碱性假阳性拦截）：嘧啶磷酸酯 / 萘啶酸 / 氨基磺酸酯不被弱羧酸质子化
+  try {
+    const gFromSmi = (smi: string, id: string) => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), 'g115-' + id);
+      return analyzeGraphLocal(g, true).graph;
+    };
+    const pTolAcid = { id: 't115-a1', title: '4-甲基苯甲酸', x: 0, y: 0, notes: '', graph: gFromSmi('Cc1ccc(C(=O)O)cc1', 'a1') };
+    const pyrimPhos = { id: 't115-b1', title: '二嗪磷氧代类似物', x: 0, y: 0, notes: '', graph: gFromSmi('CCOP(=O)(OCC)Oc1cc(C)nc(C(C)C)n1', 'b1') };
+    const rPyrim = deduceUniverseSandboxReaction([pTolAcid, pyrimPhos] as any, { solvent: 'dcm', tempK: 353.15, pressureAtm: 1 } as any);
+    if (rPyrim.matched) throw new Error('Pyrimidine phosphate + 4-methylbenzoic acid in DCM should NOT proton-transfer, got: ' + rPyrim.title);
+
+    const nalidixic = { id: 't115-a2', title: '萘啶酸', x: 0, y: 0, notes: '', graph: gFromSmi('CCN1C=C(C(=O)c2c1nc(C)cc2)C(=O)O', 'a2') };
+    const salsalate = { id: 't115-b2', title: '双水杨酯', x: 0, y: 0, notes: '', graph: gFromSmi('O=C(O)c1ccccc1OC(=O)c1ccccc1O', 'b2') };
+    const rNal = deduceUniverseSandboxReaction([nalidixic, salsalate] as any, { solvent: 'acetonitrile', tempK: 298.15, pressureAtm: 1 } as any);
+    if (rNal.matched) throw new Error('Nalidixic acid + salsalate in MeCN should NOT react, got: ' + rNal.title);
+
+    const aminoSulf = { id: 't115-a3', title: '氨基磺酸酯', x: 0, y: 0, notes: '', graph: gFromSmi('NOS(=O)(=O)N', 'a3') };
+    const peroxyBenz = { id: 't115-b3', title: '2-氢过氧苯甲酸', x: 0, y: 0, notes: '', graph: gFromSmi('O=C(O)c1ccccc1OO', 'b3') };
+    const rSulf = deduceUniverseSandboxReaction([aminoSulf, peroxyBenz] as any, { solvent: 'toluene', tempK: 353.15, pressureAtm: 1 } as any);
+    if (rSulf.matched) throw new Error('O-sulfamoylhydroxylamine + carboxylic acid in toluene should NOT proton-transfer, got: ' + rSulf.title);
+
+    results.push({
+      name: '回归测试 #115（v0.8.0 弱碱假阳性门控）：嘧啶/萘啶酸/O-磺酰基羟胺不被羧酸质子化',
+      ok: true,
+      detail: 'pyrim+ArCOOH=false | nalidixic+salsalate=false | NOSO2N+ArCOOH=false',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #115（v0.8.0 弱碱假阳性门控）：嘧啶/萘啶酸/O-磺酰基羟胺不被羧酸质子化',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

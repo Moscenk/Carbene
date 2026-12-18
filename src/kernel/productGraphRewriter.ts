@@ -3214,3 +3214,112 @@ export function buildHalogenAzideProducts(
     },
   ];
 }
+
+/** 14. β-二羧酸（丙二酸类）与 β-酮酸热脱羧（经六元环协同过渡态释放 CO2↑） */
+export function buildThermalDecarboxylationProducts(
+  acidGraph: ChemGraph,
+  acidTitle: string
+): { kind: 'malonic' | 'beta_keto'; products: PathwayProductSpec[] } | null {
+  const work = cloneGraph(acidGraph);
+  const amap = new Map(work.atoms.map((a) => [a.id, a]));
+  const adj = buildAdj(work);
+
+  const findCoohInfo = (cId: number): { cId: number; dblOId: number; ohOId: number } | null => {
+    const c = amap.get(cId);
+    if (!c || c.atomic_num !== 6) return null;
+    const nbs = adj.get(cId) ?? [];
+    const dblO = nbs.find((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 8);
+    if (!dblO) return null;
+    const ohO = nbs.find((e) => {
+      if (e.order !== 1 || e.to === dblO.to) return false;
+      const o = amap.get(e.to);
+      if (!o || o.atomic_num !== 8 || (o.formal_charge ?? 0) !== 0) return false;
+      const oNbs = adj.get(o.id) ?? [];
+      const heavyONbs = oNbs.filter((oe) => amap.get(oe.to)?.atomic_num !== 1);
+      if (heavyONbs.length !== 1) return false;
+      return (o.implicit_h ?? 0) > 0 || oNbs.some((oe) => amap.get(oe.to)?.atomic_num === 1);
+    });
+    if (!ohO) return null;
+    return { cId, dblOId: dblO.to, ohOId: ohO.to };
+  };
+
+  const isCarbonylC = (cId: number): boolean => {
+    const c = amap.get(cId);
+    if (!c || c.atomic_num !== 6) return false;
+    return (adj.get(cId) ?? []).some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 8);
+  };
+
+  let targetAlphaId: number | null = null;
+  let leaveCooh: { cId: number; dblOId: number; ohOId: number } | null = null;
+  let kind: 'malonic' | 'beta_keto' = 'malonic';
+
+  for (const a of work.atoms) {
+    if (a.atomic_num !== 6 || (a.formal_charge ?? 0) !== 0) continue;
+    const nbs = adj.get(a.id) ?? [];
+    // α-碳必须为 sp3 饱和碳（所有键均为单键）
+    if (nbs.some((e) => e.order !== 1)) continue;
+    const coohs: Array<{ cId: number; dblOId: number; ohOId: number }> = [];
+    let otherCarbonylCount = 0;
+    for (const e of nbs) {
+      const info = findCoohInfo(e.to);
+      if (info) coohs.push(info);
+      else if (isCarbonylC(e.to)) otherCarbonylCount++;
+    }
+    if (coohs.length >= 2) {
+      targetAlphaId = a.id;
+      leaveCooh = coohs[coohs.length - 1];
+      kind = 'malonic';
+      break;
+    }
+    if (coohs.length >= 1 && otherCarbonylCount >= 1) {
+      targetAlphaId = a.id;
+      leaveCooh = coohs[0];
+      kind = 'beta_keto';
+      break;
+    }
+  }
+
+  if (targetAlphaId === null || !leaveCooh) return null;
+
+  const removeIds = new Set<number>([leaveCooh.cId, leaveCooh.dblOId, leaveCooh.ohOId]);
+  // 同时移除该羟基氧上的显式氢（质子已转移至 α-碳）
+  for (const e of adj.get(leaveCooh.ohOId) ?? []) {
+    if (amap.get(e.to)?.atomic_num === 1) removeIds.add(e.to);
+  }
+
+  const alphaAtom = amap.get(targetAlphaId)!;
+  alphaAtom.implicit_h = (alphaAtom.implicit_h ?? 0) + 1;
+  work.atoms = work.atoms.filter((a) => !removeIds.has(a.id));
+  work.bonds = work.bonds.filter((b) => !removeIds.has(b.from) && !removeIds.has(b.to));
+
+  const mainGraph = finalizeAndValidateGraph(work, 'decarb-main');
+  const co2Graph = buildStandardSmallGraph('CO2', 'decarb-co2');
+  if (!mainGraph || !co2Graph) return null;
+
+  const mainSummary = computeSummary(mainGraph);
+  const mainTitle =
+    mainSummary.formula === 'C2H4O2'
+      ? '乙酸'
+      : mainSummary.formula === 'C3H6O'
+        ? '丙酮'
+        : `${acidTitle}脱羧产物`;
+
+  return {
+    kind,
+    products: [
+      {
+        graph: mainGraph,
+        title: mainTitle,
+        coeff: 1,
+        notes: `${acidTitle} 经六元环协同过渡态热脱羧生成的主产物`,
+      },
+      {
+        graph: co2Graph,
+        title: '二氧化碳',
+        coeff: 1,
+        isByproduct: true,
+        notes: '热脱羧定量逸出的 CO₂(g)（熵增驱动反应不可逆右移）',
+      },
+    ],
+  };
+}

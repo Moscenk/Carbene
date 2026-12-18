@@ -12,6 +12,7 @@ import type { SandboxSolvent } from './universalReactionSandbox';
 import { INSOLUBLE_ION_PAIRS } from './ionicSolubilityRules';
 import {
   buildStandardSmallGraph,
+  buildFullIonPairGraph,
   buildIonicPrecipitationProducts,
   buildEnhancedProtonTransferProducts,
   buildAcylSubstitutionProducts,
@@ -31,6 +32,7 @@ import {
   buildGrignardAdditionProducts,
   buildComplexHydrideReductionProducts,
   buildHalogenAzideProducts,
+  buildThermalDecarboxylationProducts,
 } from './productGraphRewriter';
 
 export interface ReactiveSiteLocal {
@@ -1360,9 +1362,56 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
         pkaConjAcid = Math.max(pkaConjAcid ?? -99, isSulfonamideOrPhosphoramide ? -6.0 : -0.5);
       }
       if (isAtomAromatic(a.id) && !hasH && heavyNbs.length === 2) {
-        // Pyridine / DMAP-type aromatic N (亲核酰化催化剂)
-        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 5.2);
-        isAcylationCatalyst = true;
+        // 区分吡啶 (pKaH ≈ 5.2)、咪唑 (≈ 6.95) 与强吸电子/多氮杂芳环（嘧啶/吡嗪/哒嗪 ≈ 0.6–1.3、噁唑/噻唑 ≈ 0.8–2.5、邻位卤代/萘啶酮 ≈ 1.0–1.5）
+        let ringPath: number[] | null = null;
+        const findAromRing = (curr: number, path: number[]) => {
+          if (ringPath) return;
+          for (const e of adj.get(curr) ?? []) {
+            if (e.to === a.id && (path.length === 5 || path.length === 6)) {
+              ringPath = [...path];
+              return;
+            }
+            if (path.length < 6 && !path.includes(e.to) && isAtomAromatic(e.to)) {
+              findAromRing(e.to, [...path, e.to]);
+            }
+          }
+        };
+        findAromRing(a.id, [a.id]);
+        let aromNPkaH = 5.2;
+        let canCatalyzeAcylation = true;
+        if (ringPath) {
+          const rp: number[] = ringPath;
+          const ringNs = rp.filter((id) => amap.get(id)?.atomic_num === 7);
+          const ringOS = rp.filter((id) => {
+            const z = amap.get(id)?.atomic_num;
+            return z === 8 || z === 16;
+          });
+          const hasOrthoHalogenOrO = heavyNbs.some((e) =>
+            (adj.get(e.to) ?? []).some((ne) => {
+              if (ne.to === a.id || rp.includes(ne.to)) return false;
+              const nz = amap.get(ne.to)?.atomic_num;
+              return nz === 9 || nz === 17 || nz === 35 || nz === 8 || nz === 7;
+            })
+          );
+          if (rp.length === 6 && ringNs.length >= 2) {
+            // 嘧啶/吡嗪/哒嗪/三嗪：多氮六元芳环碱性极弱 (pKaH ≈ 0.6–1.3)
+            aromNPkaH = 1.3;
+            canCatalyzeAcylation = false;
+          } else if (rp.length === 5 && ringOS.length >= 1) {
+            // 噁唑/噻唑类：pKaH ≈ 0.8–2.5
+            aromNPkaH = 1.5;
+            canCatalyzeAcylation = false;
+          } else if (rp.length === 5 && ringNs.length === 2 && ringNs.some((id) => id !== a.id && hasHydrogenOn(id))) {
+            // 咪唑类：pKaH ≈ 6.95
+            aromNPkaH = 6.95;
+          } else if (hasOrthoHalogenOrO) {
+            // 邻位卤代吡啶、2-羟基/2-烷氧基吡啶或萘啶酮并环（如萘啶酸）：pKaH 显著降低
+            aromNPkaH = 1.2;
+            canCatalyzeAcylation = false;
+          }
+        }
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, aromNPkaH);
+        if (canCatalyzeAcylation) isAcylationCatalyst = true;
       } else if (!isAtomAromatic(a.id) && !isAmide && !isSulfonamideOrPhosphoramide) {
         const doubleC = nbs.find((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 6);
         if (doubleC) {
@@ -1370,7 +1419,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
           const isOxime = heavyNbs.some((e) => amap.get(e.to)?.atomic_num === 8);
           const isHydrazone = heavyNbs.some((e) => amap.get(e.to)?.atomic_num === 7);
           if (isOxime) {
-            pkaConjAcid = Math.max(pkaConjAcid ?? -99, 1.5);
+            pkaConjAcid = Math.max(pkaConjAcid ?? -99, 1.0);
           } else if (isHydrazone) {
             pkaConjAcid = Math.max(pkaConjAcid ?? -99, 2.5);
           } else {
@@ -1380,19 +1429,34 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
             pkaConjAcid = Math.max(pkaConjAcid ?? -99, hasSecondN ? 13.5 : 7.0);
           }
         } else if (!nbs.some((e) => e.order >= 2)) {
-          // Aliphatic or aromatic primary/secondary/tertiary amine
-          const attachedToAromatic = heavyNbs.some((e) => isAtomAromatic(e.to));
-          pkaConjAcid = Math.max(pkaConjAcid ?? -99, attachedToAromatic ? 4.6 : 10.5);
-          if (hasH) {
-            isAcylNucleophile = true;
-            upgradeAcylNu(attachedToAromatic ? 'phenol_aniline' : 'strong');
-            // Primary amine (only 1 heavy neighbor) readily condenses with aldehydes/ketones
-            if (heavyNbs.length === 1 && !attachedToAromatic) {
-              isCarbonylNucleophile = true;
+          // 羟胺 / O-磺酰基羟胺 / O-酰基羟胺 (N–O–SO2– / N–O–C(=O)–) 碱性极弱，绝非脂肪胺 (10.5)
+          const oNb = heavyNbs.find((e) => amap.get(e.to)?.atomic_num === 8);
+          if (oNb) {
+            const oNbs = adj.get(oNb.to) ?? [];
+            const isOAcylOrSulfonyl = oNbs.some((oe) => {
+              if (oe.to === a.id) return false;
+              const oz = amap.get(oe.to)?.atomic_num;
+              if (oz === 16 || oz === 15 || oz === 6) {
+                return (adj.get(oe.to) ?? []).some((xe) => xe.order >= 2 && amap.get(xe.to)?.atomic_num === 8);
+              }
+              return false;
+            });
+            pkaConjAcid = Math.max(pkaConjAcid ?? -99, isOAcylOrSulfonyl ? 1.0 : 5.5);
+          } else {
+            // Aliphatic or aromatic primary/secondary/tertiary amine
+            const attachedToAromatic = heavyNbs.some((e) => isAtomAromatic(e.to));
+            pkaConjAcid = Math.max(pkaConjAcid ?? -99, attachedToAromatic ? 4.6 : 10.5);
+            if (hasH) {
+              isAcylNucleophile = true;
+              upgradeAcylNu(attachedToAromatic ? 'phenol_aniline' : 'strong');
+              // Primary amine (only 1 heavy neighbor) readily condenses with aldehydes/ketones
+              if (heavyNbs.length === 1 && !attachedToAromatic) {
+                isCarbonylNucleophile = true;
+              }
             }
-          }
-          if (!attachedToAromatic) {
-            isSn2Nucleophile = true;
+            if (!attachedToAromatic) {
+              isSn2Nucleophile = true;
+            }
           }
         }
       }
@@ -3158,7 +3222,7 @@ export function evaluateMixtureReactivityLocal(
     }
   }
 
-  // 8c) Catalytic disproportionation of hydrogen peroxide (2 H2O2 --(MnO2 / KI / Fe / Cu / Pt / Pd / Ag)--> 2 H2O + O2↑)
+  // 8c) Catalytic & high-T thermal disproportionation of hydrogen peroxide (2 H2O2 --(MnO2 / KI / Fe / Cu / Pt / Pd / Ag / Δ)--> 2 H2O + O2↑)
   for (const h2o2 of profiles) {
     if (h2o2.formula !== 'H2O2') continue;
     const cat = profiles.find((p) => {
@@ -3174,47 +3238,142 @@ export function evaluateMixtureReactivityLocal(
         f === 'Pt' ||
         f === 'Pd' ||
         f === 'Ag' ||
+        f === 'Fe' ||
         f === 'FeCl3' ||
         f === 'Cl3Fe' ||
         f === 'Fe2O3' ||
         f === 'CuO' ||
         f === 'CuSO4' ||
-        f === 'CuO4S'
+        f === 'CuO4S' ||
+        (tempK >= 353 && p.cations.includes('Ag+'))
       );
     });
-    if (!cat) continue;
+    const isThermalDecomp = !cat && tempK >= 400;
+    if (!cat && !isThermalDecomp) continue;
     const h2oGraph = buildStandardSmallGraph('H2O');
     const o2Graph = buildStandardSmallGraph('O2');
     if (h2oGraph && o2Graph) {
       const dg = -233.6;
       const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
       pathways.push({
-        title: `过氧化氢催化歧化分解（2 ${h2o2.title} —[${cat.title}]→ 2 H₂O + O₂↑）`,
+        title: cat
+          ? `过氧化氢催化歧化分解（2 ${h2o2.title} —[${cat.title}]→ 2 H₂O + O₂↑）`
+          : `过氧化氢高温热分解（2 ${h2o2.title} —[Δ]→ 2 H₂O + O₂↑）`,
         reactionClass: 'redox_inorganic',
         severity: 'warning',
         confidenceTier: 'high',
-        summary: `${cat.title} 作为高效多相/均相催化剂大幅降低 O–O 过氧键均裂与歧化能垒，在 ${tempK} K 下催化过氧化氢剧烈放热分解为水与氧气（2 H₂O₂ → 2 H₂O + O₂↑，ΔrG° ≈ -233.6 kJ/mol，ΔrH° ≈ -196.4 kJ/mol，${kin.halfLifeLabel}）；催化剂 ${cat.title} 本身不被消耗。`,
+        summary: cat
+          ? `${cat.title} 作为高效多相/均相催化剂大幅降低 O–O 过氧键均裂与歧化能垒，在 ${tempK} K 下催化过氧化氢剧烈放热分解为水与氧气（2 H₂O₂ → 2 H₂O + O₂↑，ΔrG° ≈ -233.6 kJ/mol，ΔrH° ≈ -196.4 kJ/mol，${kin.halfLifeLabel}）；催化剂 ${cat.title} 本身不被消耗。`
+          : `高温（${Math.round(tempK)} K ≥ 400 K）下过氧化氢弱 O–O 键发生剧烈自加速放热歧化分解（2 H₂O₂ → 2 H₂O + O₂↑，ΔrG° ≈ -233.6 kJ/mol，ΔrH° ≈ -196.4 kJ/mol，${kin.halfLifeLabel}）。`,
         deltaGKjMol: dg,
         kinetics: kin,
         participatingNodeIds: [h2o2.id],
-        catalystIds: [cat.id],
+        ...(cat ? { catalystIds: [cat.id] } : {}),
         reactantCoeffs: [2],
         products: [
           {
             graph: h2oGraph,
             title: '水',
             coeff: 2,
-            notes: `过氧化氢经 ${cat.title} 催化歧化生成的水`,
+            notes: `过氧化氢歧化分解生成的水`,
           },
           {
             graph: o2Graph,
             title: '氧气',
             coeff: 1,
-            notes: `过氧化氢经 ${cat.title} 催化歧化剧烈放气逸出的 O₂`,
+            notes: `过氧化氢歧化剧烈放气逸出的 O₂`,
           },
         ],
       });
     }
+  }
+
+  // 8c-2) 强氧化性卤素单质与过氧化氢氧化还原（Cl2/Br2 + H2O2 -> 2 HX + O2↑，E°(Cl2/Cl-)=+1.36 V, E°(Br2/Br-)=+1.07 V > E°(O2/H2O2)=+0.695 V）
+  for (const h2o2 of profiles) {
+    if (h2o2.formula !== 'H2O2') continue;
+    for (const hal of profiles) {
+      if (hal.id === h2o2.id) continue;
+      if (hal.formula !== 'Cl2' && hal.formula !== 'Br2') continue;
+      const isCl2 = hal.formula === 'Cl2';
+      const hxKey = isCl2 ? 'HCl' : 'HBr';
+      const hxGraph = buildStandardSmallGraph(hxKey, `redox-h2o2-${hxKey.toLowerCase()}`);
+      const o2Graph = buildStandardSmallGraph('O2', 'redox-h2o2-hal-o2');
+      if (!hxGraph || !o2Graph) continue;
+      const dg = isCl2 ? -128.0 : -72.0;
+      const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
+      pathways.push({
+        title: `卤素氧化过氧化氢（${hal.title} + ${h2o2.title} → 2 ${hxKey} + O₂↑）`,
+        reactionClass: 'redox_inorganic',
+        severity: 'warning',
+        confidenceTier: 'high',
+        summary: `${hal.title}（E° = ${isCl2 ? '+1.36' : '+1.07'} V）强于过氧化氢还原电对 O₂/H₂O₂（E° = +0.695 V），迅速将 H₂O₂ 氧化为 O₂↑ 并自身还原为 ${hxKey}（ΔrG° ≈ ${dg} kJ/mol，${kin.halfLifeLabel}）。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+        participatingNodeIds: [hal.id, h2o2.id],
+        reactantCoeffs: [1, 1],
+        products: [
+          { graph: hxGraph, title: isCl2 ? '氯化氢' : '溴化氢', coeff: 2, notes: `${hal.title} 得电子还原产物` },
+          { graph: o2Graph, title: '氧气', coeff: 1, notes: 'H₂O₂ 失电子氧化释放的 O₂↑' },
+        ],
+      });
+    }
+  }
+
+  // 8c-3) Scheele 实验室制氯（MnO2 + 4 HCl --(Δ, T >= 333 K)--> MnCl2 + Cl2↑ + 2 H2O）
+  if (tempK >= 333 && (solvent === 'water' || solvent === 'neat')) {
+    const mno2 = profiles.find((p) => p.formula === 'MnO2' || p.formula === 'O2Mn');
+    const hcl = profiles.find((p) => p.formula === 'ClH' || p.formula === 'HCl');
+    if (mno2 && hcl) {
+      const mncl2 = buildFullIonPairGraph('Mn2+', 'Cl-', 'scheele-mncl2');
+      const cl2 = buildStandardSmallGraph('Cl2', 'scheele-cl2');
+      const h2o = buildStandardSmallGraph('H2O', 'scheele-h2o');
+      if (mncl2 && cl2 && h2o) {
+        const dg = -24.0;
+        const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
+        pathways.push({
+          title: `二氧化锰氧化浓盐酸制氯气（${mno2.title} + 4 ${hcl.title} —[Δ]→ MnCl₂ + Cl₂↑ + 2 H₂O）`,
+          reactionClass: 'redox_inorganic',
+          severity: 'warning',
+          confidenceTier: 'high',
+          summary: `加热条件（${Math.round(tempK)} K ≥ 333 K）下二氧化锰将浓盐酸中的 Cl⁻ 氧化为黄绿色有毒氯气 Cl₂↑，同时自身还原为 MnCl₂（Scheele 经典实验室制氯反应，${kin.halfLifeLabel}）。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+          participatingNodeIds: [mno2.id, hcl.id],
+          reactantCoeffs: [1, 4],
+          products: [
+            { graph: mncl2, title: '氯化锰', coeff: 1, notes: 'Mn(IV) 还原生成的二价锰盐' },
+            { graph: cl2, title: '氯气', coeff: 1, notes: 'Cl⁻ 氧化逸出的剧毒黄绿色气体 Cl₂↑' },
+            { graph: h2o, title: '水', coeff: 2, isByproduct: true, notes: '氧原子质子化生成的水' },
+          ],
+        });
+      }
+    }
+  }
+
+  // 8c-4) β-二羧酸（丙二酸类，T >= 403 K）与 β-酮酸（T >= 333 K）热脱羧（经六元环协同过渡态定量释出 CO2↑）
+  for (const acidProf of profiles) {
+    if (tempK < 333) break;
+    const acidNode = nodes.find((n) => n.id === acidProf.id);
+    if (!acidNode) continue;
+    const decarb = buildThermalDecarboxylationProducts(acidNode.graph, acidProf.title);
+    if (!decarb) continue;
+    const thresholdK = decarb.kind === 'malonic' ? 403 : 333;
+    if (tempK < thresholdK) continue;
+    const dg = -45.0;
+    const kin = estimateKineticBarrierBep('elimination_decarboxylation', dg, tempK);
+    const kindZh = decarb.kind === 'malonic' ? 'β-二羧酸（丙二酸型）' : 'β-酮酸';
+    pathways.push({
+      title: `${kindZh}热脱羧（${acidProf.title} —[Δ]→ ${decarb.products[0].title} + CO₂↑）`,
+      reactionClass: 'thermal_decarboxylation',
+      severity: 'info',
+      confidenceTier: 'high',
+      summary: `${acidProf.title} 分子内 β-羰基/羧基与羧基形成分子内氢键六元环协同过渡态，在加热条件（${Math.round(tempK)} K ≥ ${thresholdK} K）下发生不可逆热脱羧，定量生成${decarb.products[0].title}并放出 CO₂↑（ΔrG° ≈ ${dg} kJ/mol，熵增驱动，${kin.halfLifeLabel}）。`,
+      deltaGKjMol: dg,
+      kinetics: kin,
+      participatingNodeIds: [acidProf.id],
+      reactantCoeffs: [1],
+      products: decarb.products,
+    });
   }
 
   // 8d) 卤酸盐固相双温区热分解（2 KClO3 -> 2 KCl + 3 O2↑ / 2 NaClO3 -> 2 NaCl + 3 O2↑）

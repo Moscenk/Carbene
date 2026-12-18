@@ -500,7 +500,35 @@ export function predictPkaAndMicrospecies(rawGraph: ChemGraph): PkaMicrospeciesR
     }
     if (heteroRingN.has(a.id)) continue;
 
-    // 3d. 吡啶 / 苯胺 / 脂肪胺
+    // 排除磺酰胺/磺酰二胺/磷酰胺氮 (N-SO2 / N-PO) 及肟氮 (C=N-O)
+    const isSulfonOrPhosphoramideN = nbs.some((e) => {
+      const nb = amap.get(e.to);
+      if (!nb) return false;
+      if (nb.atomic_num === 16) {
+        return (adj.get(nb.id) ?? []).filter((se) => se.order >= 2 && amap.get(se.to)?.atomic_num === 8).length >= 2;
+      }
+      if (nb.atomic_num === 15) {
+        return (adj.get(nb.id) ?? []).some((pe) => pe.order >= 2 && amap.get(pe.to)?.atomic_num === 8);
+      }
+      return false;
+    });
+    if (isSulfonOrPhosphoramideN) continue;
+    const oNb = nbs.find((e) => amap.get(e.to)?.atomic_num === 8);
+    if (oNb) {
+      // 肟 (C=N-O) 与 O-磺酰/O-酰基羟胺 (N-O-SO2 / N-O-CO) 碱性极弱 (pKaH <= 1.5)，排除出强碱性脂肪胺
+      const isOxime = nbs.some((e) => e.order === 2 && amap.get(e.to)?.atomic_num === 6);
+      const isOAcylOrSulfonyl = (adj.get(oNb.to) ?? []).some((oe) => {
+        if (oe.to === a.id) return false;
+        const oz = amap.get(oe.to)?.atomic_num;
+        return (
+          (oz === 16 || oz === 15 || oz === 6) &&
+          (adj.get(oe.to) ?? []).some((xe) => xe.order >= 2 && amap.get(xe.to)?.atomic_num === 8)
+        );
+      });
+      if (isOxime || isOAcylOrSulfonyl) continue;
+    }
+
+    // 3d. 吡啶 / 苯胺 / 羟胺 / 脂肪胺
     const isPyridine = nbs.some((e) => e.order >= 1.5 && amap.get(e.to)?.atomic_num === 6);
     const anilineAnchor = !isPyridine
       ? nbs.find(
@@ -515,7 +543,7 @@ export function predictPkaAndMicrospecies(rawGraph: ChemGraph): PkaMicrospeciesR
         )
       : undefined;
     const isAniline = Boolean(anilineAnchor);
-    const basePka = isPyridine ? 5.23 : isAniline ? 4.6 : 10.5;
+    const basePka = isPyridine ? 5.23 : isAniline ? 4.6 : oNb ? 5.5 : 10.5;
     const { delta, notes } = computeElectronicShift(
       a.id,
       new Set([a.id]),

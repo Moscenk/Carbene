@@ -63,8 +63,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **多离子复分解全沉淀与结晶水守恒修复**：
   - 抽取共用难溶盐规则表 `ionicSolubilityRules.ts`（补全 `Al³⁺ + OH⁻ → Al(OH)₃↓`），重写 `buildIonicPrecipitationProducts` 以收集全部离子与结晶水，修复 `[OH⁻]` 误标 `O⁻` 与 `Al³⁺` 阳离子识别；
   - 实测 `2 KAl(SO₄)₂·12H₂O + 3 Ba(OH)₂ ⟶ 2 Al(OH)₃↓ + 3 BaSO₄↓ + K₂SO₄ + 24 H₂O` 与 `Al₂(SO₄)₃ + 6 NaOH ⟶ 2 Al(OH)₃↓ + 3 Na₂SO₄` 原子与电荷严格守恒。
-- **回归门禁与 Fuzzer 验证**：
-  - 新增内核回归测试 `#112`（多离子复分解）与 `#113`（显式氢立体键 + `P₄S₃` 笼状透视），`tests/kernel.test.ts` 全量 **113/113 PASS**、WCAG 对比度审计 **559/559 PASS**；全栈 Fuzzer 200 例已判定 **160/160 PASS（0 失败）**。
+- **回归门禁与 Fuzzer 高频补盲**：
+  - 针对全栈 Fuzzer 高频未覆盖项，新增 **β-二羧酸（丙二酸类 `≥ 403 K`）与 β-酮酸（`≥ 333 K`）六元环协同热脱羧**、**`Cl₂/Br₂ + H₂O₂ → 2 HX + O₂↑`**、**`MnO₂ + 4 HCl —[Δ]→ MnCl₂ + Cl₂↑ + 2 H₂O`** 及高温/铁/银催化 `H₂O₂` 歧化分解，并修复嘧啶/萘啶酮/O-磺酰基羟胺等弱碱在 `pKa` 与酸碱推演中的假阳性，同时将 `手性标注 (R/S · E/Z)` 接入顶栏「视图」菜单；
+  - 新增内核回归测试 `#112`–`#115`，`tests/kernel.test.ts` 全量 **115/115 PASS**、WCAG 对比度审计 **559/559 PASS**；全栈 Fuzzer 200 例已判定 **160/160 PASS（0 失败）**。
 
 ### v0.7.2 新特性亮点
 - **2D 原子显示 5 档模式 + 自定义三项独立开关**：
@@ -268,8 +269,9 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 - **Multi-Ion Metathesis & Hydrate Conservation**:
   - Extracts shared solubility rules into `ionicSolubilityRules.ts` (adding `Al³⁺ + OH⁻ → Al(OH)₃↓`) and rewrites `buildIonicPrecipitationProducts` to collect all ions and waters of crystallization, fixing `[OH⁻]` mislabeling and `Al³⁺` profiling.
   - Verified strictly atom- and charge-conserved for `2 KAl(SO₄)₂·12H₂O + 3 Ba(OH)₂ ⟶ 2 Al(OH)₃↓ + 3 BaSO₄↓ + K₂SO₄ + 24 H₂O` and `Al₂(SO₄)₃ + 6 NaOH ⟶ 2 Al(OH)₃↓ + 3 Na₂SO₄`.
-- **Regression Suite & Full-Stack Fuzzer Verification**:
-  - Adds kernel regression tests `#112` and `#113` (`113/113 PASS`), passes all `559/559` WCAG theme-contrast checks, and passes `160/160` judged cases (`0` failures) in the 200-case full-stack fuzzer run.
+- **Regression Suite & High-Frequency Fuzzer Hardening**:
+  - Covers top uncovered fuzzer patterns with generalizable chemistry: **thermal decarboxylation of malonic (`≥ 403 K`) & β-keto (`≥ 333 K`) acids** via 6-membered cyclic TS, **`Cl₂/Br₂ + H₂O₂ → 2 HX + O₂↑`**, **Scheele's `MnO₂ + 4 HCl —[Δ]→ MnCl₂ + Cl₂↑ + 2 H₂O`**, high-T/Fe/Ag⁺ `H₂O₂` decomposition, and weak-base `pKaH` guards for diazines, naphthyridinones, and O-sulfonyl hydroxylamines, plus a global **Chirality Labels (`R/S · E/Z`)** toggle in the topbar **View** menu.
+  - Adds kernel regression tests `#112`–`#115` (**`115/115 PASS`**), passes all `559/559` WCAG theme-contrast checks, and passes `160/160` judged cases (`0` failures) in the 200-case full-stack fuzzer run.
 
 ### What's New in v0.7.2
 
