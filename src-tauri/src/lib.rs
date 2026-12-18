@@ -135,6 +135,10 @@ pub fn run() {
             commands::get_graphedit_model_status,
             commands::download_graphedit_model,
             commands::predict_graphedit_offline,
+            commands::save_crash_autosave,
+            commands::load_crash_autosave,
+            commands::clear_crash_autosave,
+            commands::force_close_main_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Carbene");

@@ -675,6 +675,8 @@ export interface Stage2VerificationReport {
   kineticVerdict?: string | null;
   deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq';
   missingThermoData?: boolean;
+  /** 缺失标准 ΔGf° 热力学基线的具体物种分子式列表（用于向用户说明 ΔG 未知的原因） */
+  missingThermoSpecies?: string[];
   spectatorFormulas?: string[];
   curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
   aiTopSmiles?: string | null;
@@ -737,6 +739,8 @@ export interface SandboxDeductionResult {
   mechanismName?: string;
   mechanismArchetype?: MechanismArchetype;
   mechanismStages?: MechanismStageSummary[];
+  /** 可展开展示的 2D 关键反应中间体（如 Wheland σ-络合物、四面体中间体等） */
+  intermediates?: import('./mechanismStageBuilder').ReactionIntermediateBlueprint[];
   /** 当前反应物体系的最佳推荐溶剂 */
   recommendedSolvent?: SolventRecommendation;
   conditionsUsed?: SandboxReactionConditions;
@@ -964,12 +968,15 @@ function enforceGlobalConservationGate(
       }
     }
 
-    // 仅在内部候选优选（如老版 KB vs Layer 0）时严格拦截；最终主推演绝不因缺副产物/未配平而丢弃有效反应
-    if (!check.ok && strictBlock) {
+    // 仅在内部候选优选（如老版 KB vs Layer 0）或明确要求守恒配平的无机氧化还原引擎中严格拦截，
+    // 防止丢弃旁观离子（如 FeCl3 中的 Cl 蒸发）或电荷严重不守恒的裸离子被写入画布。
+    const isStrictInorganicRedox =
+      res.reactionClass === 'inorganic_redox' || res.reactionClass === 'inorganic_redox_fast';
+    if (!check.ok && (strictBlock || isStrictInorganicRedox)) {
       return {
         matched: false,
         title: '全局元素与电荷守恒门控拦截',
-        summary: `原候选推演「${res.title}」未通过全局元素/电荷守恒校验（${check.reason}），已自动拦截以防止幻觉产物写入。`,
+        summary: `原候选推演「${res.title}」未通过全局元素/电荷守恒校验（${check.reason}），已自动拦截以防止缺原子或电荷不守恒的产物写入。`,
         safetyWarning: res.safetyWarning ?? `守恒校验失败：${check.reason}`,
         conditionsUsed: res.conditionsUsed,
         newNodes: [],
@@ -1012,7 +1019,7 @@ function inferCatalystFromNodes(nodes: CanvasNode[]): { catalyst: string; cataly
       const hit = identifyCatalyst({ graph: n.graph, formula: f, title: n.title });
       if (hit) {
         catalystIds.add(n.id);
-        if (!otherCatId) otherCatId = hit.entryId;
+        if (!otherCatId) otherCatId = (n.title && n.title.trim()) || hit.nameZh;
       }
     }
   }
@@ -2951,7 +2958,7 @@ function deduceUniverseSandboxReactionInner(
   let nonSpontRedoxFallback: SandboxDeductionResult | null = null;
   let spontaneousRedoxDeduction: SandboxDeductionResult | null = null;
   if (selectedNodes.length === 2 && !isNonIonizingRedoxSolvent) {
-    const redox = evaluateRedoxPair(selectedNodes[0], selectedNodes[1]);
+    const redox = evaluateRedoxPair(selectedNodes[0], selectedNodes[1], cond);
     if (redox) {
       if (redox.deduction.matched) {
         // 旧的半反应引擎只给「氧化产物 + 还原产物」两个节点，不含配对盐（如 I2 + Cl- 而非 I2 + KCl）。
@@ -3089,7 +3096,7 @@ function deduceUniverseSandboxReactionInner(
       pw.products &&
       pw.products.length > 0
   );
-  if (!layer0HasCompleteInorganic && spontaneousRedoxDeduction) {
+  if (!layer0HasKineticBlock && !layer0HasCompleteInorganic && spontaneousRedoxDeduction) {
     // 优先尝试含旁观离子的完整无机氧化还原产物构造器（如 Zn + 2 HCl -> ZnCl2 + H2, Fe + CuSO4 -> FeSO4 + Cu）
     if (selectedNodes.length === 2) {
       const fullRedoxProds =
@@ -3250,13 +3257,16 @@ function deduceUniverseSandboxReactionInner(
     };
   }
 
+  const hasOrganicCarbon = selectedNodes.some((n) =>
+    n.graph.atoms.some((a) => a.atomic_num === 6)
+  );
   return {
     matched: false,
-    title: '超出常规自发基元反应适用域',
+    title: '未命中高确定度自发路径',
     summary:
-      layer0.curvedArrowSuggestions.length > 0
-        ? `「${combinedText}」在 ${cond.tempK} K 下未触发高确定度自发路径；建议参考下方守恒型弯箭头电子流向手动推演，或转交右侧 AI 副驾驶定性分析。`
-        : `「${combinedText}」在 ${cond.tempK} K 下未检测到有效的电子给体-受体活性位点（无自发基元路径）；可在上方添加催化剂或升高温度后重试，或转交右侧 AI 副驾驶定性分析。`,
+      hasOrganicCarbon && layer0.curvedArrowSuggestions.length > 0
+        ? `「${combinedText}」在 ${cond.tempK} K 下未触发高确定度自发路径；可参考下方 2D 弯箭头电子流向手动推演，或转交右侧 AI 副驾驶定性分析。`
+        : `「${combinedText}」在 ${cond.tempK} K 下未触发高确定度自发路径（可能受溶解度、相态或动力学能垒限制）；可调整温度/溶剂/催化剂后重试，或转交右侧 AI 副驾驶定性分析。`,
     confidenceTier: 'out_of_domain',
     curvedArrowSuggestions: layer0.curvedArrowSuggestions,
     recommendedSolvent: layer0.recommendedSolvent,

@@ -794,7 +794,7 @@ export const TopToolbar: React.FC = () => {
                   })}
                 </div>
                 {hydrogenDisplayMode === 'custom' && (
-                  <div className="grid grid-cols-3 gap-1 pt-1 border-t border-slate-800">
+                  <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800">
                     <label
                       className="flex items-center gap-1.5 px-1.5 py-1 cursor-pointer hover:bg-slate-800 text-[calc(0.65rem*var(--cb-text-scale))] text-slate-200 select-none"
                       title="显式标出所有碳原子符号 C（勾选骨架碳且不勾选碳氢即为示性式 CH₃–CH₂–OH）"
@@ -836,6 +836,20 @@ export const TopToolbar: React.FC = () => {
                         className="accent-[var(--cb-accent)]"
                       />
                       <span>杂氢</span>
+                    </label>
+                    <label
+                      className="flex items-center gap-1.5 px-1.5 py-1 cursor-pointer hover:bg-slate-800 text-[calc(0.65rem*var(--cb-text-scale))] text-slate-200 select-none"
+                      title="在反应中间体上显式保留参与成键或去质子的活性位氢（如 Wheland σ-络合物的 ipso-H）"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={customAtomDisplay.showActiveSiteH}
+                        onChange={(e) =>
+                          setCustomAtomDisplay({ showActiveSiteH: e.target.checked })
+                        }
+                        className="accent-[var(--cb-accent)]"
+                      />
+                      <span>活性位氢</span>
                     </label>
                   </div>
                 )}

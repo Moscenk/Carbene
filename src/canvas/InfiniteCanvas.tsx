@@ -40,15 +40,23 @@ import {
   type HydrogenDisplayMode,
 } from '../editor2d/geometry';
 import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
-import { buildMechanismPlan } from '../kernel/mechanismStageBuilder';
+import {
+  buildMechanismPlan,
+  buildReactionIntermediates,
+  type ReactionIntermediateBlueprint,
+} from '../kernel/mechanismStageBuilder';
 import { openChemFile, isReactionModelReady } from '../kernel/kernelBridge';
-import { isDatabaseRegistryId } from '../services/structureNamingService';
+import { formatDistinctCommonName, isDatabaseRegistryId } from '../services/structureNamingService';
 import { computeSummary } from '../kernel/localKernel';
 import {
   formatDisplayFormulaSubscript,
   resolvePhysicalState,
   stripFormulaSuffixFromTitle,
 } from '../kernel/physicalStateEngine';
+import {
+  evaluateContinuousEquilibrium,
+  evaluateThermalPhaseBoundaries,
+} from '../kernel/phaseDiagramEngine';
 import { generateSystematicNameOffline } from '../kernel/iupacEngine';
 import {
   SANDBOX_PRESSURE_ATM_MAX,
@@ -198,9 +206,20 @@ export const InfiniteCanvas: React.FC = () => {
   const restoreMissingEdgeSpecies = useWorkspaceStore((s) => s.restoreMissingEdgeSpecies);
   const setShowSandboxModal = useWorkspaceStore((s) => s.setShowSandboxModal);
   const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
+  const expandedIntermediateShifts = useWorkspaceStore((s) => s.expandedIntermediateShifts);
+  const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
+  const inspectIntermediate = useWorkspaceStore((s) => s.inspectIntermediate);
+  const toggleEdgeIntermediateExpansion = useWorkspaceStore(
+    (s) => s.toggleEdgeIntermediateExpansion
+  );
   const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
   const [reportViewMode, setReportViewMode] = useState<'simple' | 'audit'>('simple');
   const [reportTab, setReportTab] = useState<'overview' | 'mechanism'>('overview');
+  const [showIntermediates, setShowIntermediates] = useState(false);
+  const [showThermoCurve, setShowThermoCurve] = useState(false);
+  const [curvePressureOverride, setCurvePressureOverride] = useState<number | null>(null);
+  const [edgeMechViewMode, setEdgeMechViewMode] = useState<'mechanism' | 'atlas'>('mechanism');
+  const [openEdgeShowIntermediates, setOpenEdgeShowIntermediates] = useState(false);
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'pan'>('select');
   const [showCanvasGrid, setShowCanvasGrid] = useState(true);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -597,6 +616,44 @@ export const InfiniteCanvas: React.FC = () => {
   const dropTargetRef = useRef<DirectDropTarget | null>(null);
 
   const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+  const edgeIntermediatesMap = useMemo(() => {
+    const localNodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+    const map = new Map<string, ReactionIntermediateBlueprint[]>();
+    for (const edge of doc.edges) {
+      if (
+        lastSandboxReport?.edgeIds?.includes(edge.id) &&
+        lastSandboxReport.intermediates &&
+        lastSandboxReport.intermediates.length > 0
+      ) {
+        map.set(edge.id, lastSandboxReport.intermediates);
+        continue;
+      }
+      const rObjs = edge.reactants
+        .map((r) => localNodeMap.get(r.node_id))
+        .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0))
+        .map((n) => ({ title: n.title, graph: n.graph }));
+      const pObjs = edge.products
+        .map((p) => localNodeMap.get(p.node_id))
+        .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0))
+        .map((n) => ({ title: n.title, graph: n.graph }));
+      const cObjs = (edge.catalysts ?? [])
+        .map((c) => localNodeMap.get(c.node_id))
+        .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0))
+        .map((n) => ({ title: n.title, graph: n.graph }));
+      if (rObjs.length > 0) {
+        const ints = buildReactionIntermediates({
+          title: edge.step_label || edge.reagents_text || rObjs[0].title,
+          reactants: rObjs,
+          products: pObjs,
+          catalysts: cObjs,
+        });
+        if (ints.length > 0) {
+          map.set(edge.id, ints);
+        }
+      }
+    }
+    return map;
+  }, [doc.edges, doc.nodes, lastSandboxReport]);
 
   const defaultCond: ReactionConditionsInput = {
     tempK: 298,
@@ -1229,6 +1286,16 @@ export const InfiniteCanvas: React.FC = () => {
             >
               <polygon points="10 0, 0 4, 10 8" fill="var(--cb-accent)" />
             </marker>
+            <marker
+              id="dag-arrow-cat"
+              markerWidth="8"
+              markerHeight="6"
+              refX="7"
+              refY="3"
+              orient="auto"
+            >
+              <polygon points="0 0, 8 3, 0 6" fill="#f59e0b" />
+            </marker>
           </defs>
           {(() => {
             // 预先计算复合反应中“同一反应物参与多条出边”的扇出槽位与归一化分流权重
@@ -1312,6 +1379,32 @@ export const InfiniteCanvas: React.FC = () => {
             const singleFan = singleRShared ? fanOffsetFor(sortedR[0].id) : { offsetY: 0, badgeText: null };
             const effectiveRyMid = singleRShared ? ryMid + singleFan.offsetY : ryMid;
 
+            // 计算三次贝塞尔曲线中点 (t=0.5) 坐标与精确切线角，将方向三角箭头稳稳置于每条线段正中（彻底杜绝末端错位）
+            const renderCubicMidArrow = (
+              x0: number,
+              y0: number,
+              cx1: number,
+              cy1: number,
+              cx2: number,
+              cy2: number,
+              x1: number,
+              y1: number,
+              scale = 1
+            ) => {
+              const mx = 0.125 * x0 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x1;
+              const my = 0.125 * y0 + 0.375 * cy1 + 0.375 * cy2 + 0.125 * y1;
+              const tx = 0.75 * (cx1 - x0) + 1.5 * (cx2 - cx1) + 0.75 * (x1 - cx2);
+              const ty = 0.75 * (cy1 - y0) + 1.5 * (cy2 - cy1) + 0.75 * (y1 - cy2);
+              const deg = (Math.atan2(ty, tx) * 180) / Math.PI;
+              return (
+                <polygon
+                  points={`${-6 * scale},${-4.2 * scale} ${6 * scale},0 ${-6 * scale},${4.2 * scale}`}
+                  fill={strokeCol}
+                  transform={`translate(${mx.toFixed(1)},${my.toFixed(1)}) rotate(${deg.toFixed(1)})`}
+                />
+              );
+            };
+
             return (
               <g key={edge.id}>
                 {/* 多反应物汇合支线 + 复合反应共享节点扇出支线 */}
@@ -1320,17 +1413,21 @@ export const InfiniteCanvas: React.FC = () => {
                     const fan = fanOffsetFor(rn.id);
                     const x0 = rn.x + CARD_W;
                     const y0 = rn.y + CARD_H / 2 + fan.offsetY;
+                    const cx1 = x0 + 20;
+                    const cx2 = leftJuncX - 10;
                     const bx = x0 + (leftJuncX - x0) * 0.45;
                     const by = y0 + (effectiveRyMid - y0) * 0.35;
                     return (
                       <g key={`in-${rn.id}`}>
                         <path
-                          d={`M ${x0} ${y0} C ${x0 + 20} ${y0}, ${leftJuncX - 10} ${effectiveRyMid}, ${leftJuncX} ${effectiveRyMid}`}
+                          d={`M ${x0} ${y0} C ${cx1} ${y0}, ${cx2} ${effectiveRyMid}, ${leftJuncX} ${effectiveRyMid}`}
                           fill="none"
                           stroke={strokeCol}
                           strokeDasharray={strokeDash}
                           strokeWidth={2}
                         />
+                        {!fan.badgeText &&
+                          renderCubicMidArrow(x0, y0, cx1, y0, cx2, effectiveRyMid, leftJuncX, effectiveRyMid, 0.8)}
                         {fan.badgeText && (
                           <g>
                             <rect
@@ -1373,8 +1470,59 @@ export const InfiniteCanvas: React.FC = () => {
                     );
                   })}
 
-                {/* 主反应箭头干线（支持单向 / 可逆 ⇌ / 共振 ↔ / 逆合成 ⇒；用量变更后自动变为虚线提示重算） */}
-                {arrowKind === 'equilibrium' ? (
+                {/* 主反应箭头干线（展开中间体时拆分为「反应物 ──TS1‡──▶ [中间体] ──TS2‡──▶ 产物」两段连续箭头） */}
+                {Boolean(expandedIntermediateShifts[edge.id]) &&
+                (edgeIntermediatesMap.get(edge.id)?.length ?? 0) > 0 ? (() => {
+                  const intMx = (leftJuncX + rightJuncX) / 2;
+                  const intMy = (effectiveRyMid + pyMid) / 2;
+                  const intHalfW = 124;
+                  const intLeftX = Math.max(leftJuncX + 24, intMx - intHalfW - 8);
+                  const intRightX = Math.min(rightJuncX - 24, intMx + intHalfW + 8);
+                  const ts1X = (leftJuncX + intLeftX) / 2;
+                  const ts1Y = (effectiveRyMid + intMy) / 2 - 10;
+                  const ts2X = (intRightX + rightJuncX) / 2;
+                  const ts2Y = (intMy + pyMid) / 2 - 10;
+                  return (
+                    <g>
+                      <path
+                        d={`M ${leftJuncX} ${effectiveRyMid} C ${leftJuncX + 22} ${effectiveRyMid}, ${intLeftX - 22} ${intMy}, ${intLeftX} ${intMy}`}
+                        fill="none"
+                        stroke={strokeCol}
+                        strokeDasharray={strokeDash}
+                        strokeWidth={sw}
+                      />
+                      {renderCubicMidArrow(leftJuncX, effectiveRyMid, leftJuncX + 22, effectiveRyMid, intLeftX - 22, intMy, intLeftX, intMy, 0.95)}
+                      <text
+                        x={ts1X}
+                        y={ts1Y}
+                        textAnchor="middle"
+                        fontSize="10"
+                        fontWeight={600}
+                        fill="#f59e0b"
+                      >
+                        TS1‡
+                      </text>
+                      <path
+                        d={`M ${intRightX} ${intMy} C ${intRightX + 22} ${intMy}, ${rightJuncX - 22} ${pyMid}, ${rightJuncX} ${pyMid}`}
+                        fill="none"
+                        stroke={strokeCol}
+                        strokeDasharray={strokeDash}
+                        strokeWidth={sw}
+                      />
+                      {renderCubicMidArrow(intRightX, intMy, intRightX + 22, intMy, rightJuncX - 22, pyMid, rightJuncX, pyMid, 0.95)}
+                      <text
+                        x={ts2X}
+                        y={ts2Y}
+                        textAnchor="middle"
+                        fontSize="10"
+                        fontWeight={600}
+                        fill="#f59e0b"
+                      >
+                        TS2‡
+                      </text>
+                    </g>
+                  );
+                })() : arrowKind === 'equilibrium' ? (
                   <g>
                     <line x1={leftJuncX} y1={effectiveRyMid - 4} x2={rightJuncX} y2={pyMid - 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerEnd={markerEnd} />
                     <line x1={leftJuncX + 6} y1={effectiveRyMid + 4} x2={rightJuncX - 2} y2={pyMid + 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerStart="url(#dag-arrow-rev)" />
@@ -1386,54 +1534,108 @@ export const InfiniteCanvas: React.FC = () => {
                     <path d={`M ${rightJuncX - 10} ${pyMid - 9} L ${rightJuncX + 2} ${pyMid} L ${rightJuncX - 10} ${pyMid + 9}`} fill="none" stroke={strokeCol} strokeWidth={2.2} />
                   </g>
                 ) : (
-                  <path
-                    d={`M ${leftJuncX} ${effectiveRyMid} C ${leftJuncX + 36} ${effectiveRyMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
-                    fill="none"
-                    stroke={strokeCol}
-                    strokeDasharray={strokeDash}
-                    strokeWidth={sw}
-                    markerEnd={sortedP.length === 1 ? markerEnd : undefined}
-                    markerStart={arrowKind === 'resonance' ? 'url(#dag-arrow-rev)' : undefined}
-                  />
+                  <g>
+                    <path
+                      d={`M ${leftJuncX} ${effectiveRyMid} C ${leftJuncX + 36} ${effectiveRyMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
+                      fill="none"
+                      stroke={strokeCol}
+                      strokeDasharray={strokeDash}
+                      strokeWidth={sw}
+                      markerStart={arrowKind === 'resonance' ? 'url(#dag-arrow-rev)' : undefined}
+                    />
+                    {renderCubicMidArrow(leftJuncX, effectiveRyMid, leftJuncX + 36, effectiveRyMid, rightJuncX - 36, pyMid, rightJuncX, pyMid, 1.0)}
+                  </g>
                 )}
 
-                {/* 多产物分叉支线 + 同列 "+" 号 */}
+                {/* 多产物分叉支线 + 同列 "+" 号（每条支线箭头严格居中压在线上） */}
                 {sortedP.length > 1 &&
                   sortedP.map((pn) => {
-                    const x1 = pn.x - 6;
+                    const x1 = pn.x;
                     const y1 = pn.y + CARD_H / 2;
+                    const cx1 = rightJuncX + 16;
+                    const cx2 = x1 - 18;
                     return (
-                      <path
-                        key={`out-${pn.id}`}
-                        d={`M ${rightJuncX} ${pyMid} C ${rightJuncX + 16} ${pyMid}, ${x1 - 18} ${y1}, ${x1} ${y1}`}
-                        fill="none"
-                        stroke={strokeCol}
-                        strokeDasharray={strokeDash}
-                        strokeWidth={2.2}
-                        markerEnd={markerEnd}
-                      />
+                      <g key={`out-${pn.id}`}>
+                        <path
+                          d={`M ${rightJuncX} ${pyMid} C ${cx1} ${pyMid}, ${cx2} ${y1}, ${x1} ${y1}`}
+                          fill="none"
+                          stroke={strokeCol}
+                          strokeDasharray={strokeDash}
+                          strokeWidth={2.2}
+                        />
+                        {renderCubicMidArrow(rightJuncX, pyMid, cx1, pyMid, cx2, y1, x1, y1, 0.9)}
+                      </g>
                     );
                   })}
-                {/* 催化剂连线：从反应箭头中点向上虚线锚定至居中悬浮的催化剂卡片底部 */}
+                {/* 催化剂循环箭头：催化剂卡片底边 ↔ 反应箭头/展开中间体列顶边（左弧向下活化，右弧向上再生） */}
                 {(edge.catalysts ?? []).map((cat) => {
                   const cn = nodeMap.get(cat.node_id);
                   if (!cn) return null;
                   const mx = (rxMax + pxMin) / 2;
                   const my = (ryMid + pyMid) / 2;
+                  const edgeIntsForCat = edgeIntermediatesMap.get(edge.id) ?? [];
+                  const isExpInt =
+                    Boolean(expandedIntermediateShifts[edge.id]) && edgeIntsForCat.length > 0;
+                  const expHalfH = edgeIntsForCat[0]?.counterionGraph ? 234 : 106;
+                  const anchorY = isExpInt ? my - expHalfH - 6 : my - 28;
                   const cx = cn.x + CARD_W / 2;
-                  const cy = cn.y + CARD_H;
+                  const cy = cn.y + CARD_H + 3;
+                  // 保持催化循环双弧呈近似正圆：垂直高度 loopH ≈ 2 * effR，令弧线中点外凸半径同样为 effR
+                  const loopH = Math.max(36, anchorY - cy);
+                  const effR = Math.min(loopH / 2, 72);
+                  const halfSpan = Math.min(28, Math.max(12, Math.round(effR * 0.52)));
+                  const bow = Math.max(16, Math.round(2 * (effR - halfSpan)));
+                  const midLoopY = (cy + anchorY) / 2;
+                  const leftStartX = cx - halfSpan;
+                  const leftEndX = mx - halfSpan;
+                  const rightStartX = mx + halfSpan;
+                  const rightEndX = cx + halfSpan;
+                  const leftCtrlX = Math.min(leftStartX, leftEndX) - bow;
+                  const rightCtrlX = Math.max(rightStartX, rightEndX) + bow;
+                  const leftLabelX = Math.round((leftStartX + leftEndX) * 0.25 + leftCtrlX * 0.5) - 6;
+                  const rightLabelX = Math.round((rightStartX + rightEndX) * 0.25 + rightCtrlX * 0.5) + 6;
                   return (
                     <g key={`cat-link-${edge.id}-${cn.id}`}>
-                      <line
-                        x1={mx}
-                        y1={my - 28}
-                        x2={cx}
-                        y2={cy + 2}
+                      {/* 左侧向下弧线：催化剂活化/配位进入中间体 */}
+                      <path
+                        d={`M ${leftStartX} ${cy} Q ${leftCtrlX} ${midLoopY} ${leftEndX} ${anchorY}`}
+                        fill="none"
                         stroke="#f59e0b"
-                        strokeDasharray="4 4"
-                        strokeWidth={1.8}
+                        strokeWidth={1.85}
+                        markerEnd="url(#dag-arrow-cat)"
                       />
-                      <circle cx={mx} cy={my - 28} r={3} fill="#f59e0b" />
+                      {/* 右侧向上弧线：催化再生返回催化剂 */}
+                      <path
+                        d={`M ${rightStartX} ${anchorY} Q ${rightCtrlX} ${midLoopY} ${rightEndX} ${cy}`}
+                        fill="none"
+                        stroke="#f59e0b"
+                        strokeWidth={1.85}
+                        markerEnd="url(#dag-arrow-cat)"
+                      />
+                      {isExpInt && (
+                        <>
+                          <text
+                            x={leftLabelX}
+                            y={midLoopY + 3}
+                            textAnchor="end"
+                            fontSize="10"
+                            fontWeight={600}
+                            fill="#d97706"
+                          >
+                            活化
+                          </text>
+                          <text
+                            x={rightLabelX}
+                            y={midLoopY + 3}
+                            textAnchor="start"
+                            fontSize="10"
+                            fontWeight={600}
+                            fill="#d97706"
+                          >
+                            再生
+                          </text>
+                        </>
+                      )}
                     </g>
                   );
                 })}
@@ -1502,22 +1704,71 @@ export const InfiniteCanvas: React.FC = () => {
             matchVisualMechanismForEdge(edge.reagents_text, edge.mechanism_atlas_id, edge.step_label)
           );
           const edgeThermo = edgeThermoById[edge.id];
+          const edgeInts = edgeIntermediatesMap.get(edge.id) ?? [];
+          const hasIntermediates = edgeInts.length > 0;
+          const isExpandedInt = Boolean(expandedIntermediateShifts[edge.id]) && hasIntermediates;
+          const primaryInt = edgeInts[0];
+          const intCardCount = primaryInt?.counterionGraph ? 2 : 1;
+          const intHalfH = intCardCount >= 2 ? 234 : 106;
+          // 按反应物当前上下行顺序自动对齐中间体列（例如 苯在上、液溴在下 → 上 Wheland、下 [BrFeCl₃]⁻；反之则自动对调）
+          const orderedIntCards = (() => {
+            if (!primaryInt) return [];
+            const mainCard = {
+              key: 'main',
+              title: primaryInt.title,
+              iupacEn: primaryInt.iupacEn,
+              graph: primaryInt.graph,
+              hasCarbon: primaryInt.graph.atoms.some((a) => a.atomic_num === 6),
+            };
+            if (!primaryInt.counterionGraph) return [mainCard];
+            const ciCard = {
+              key: 'counterion',
+              title: primaryInt.counterionTitle || primaryInt.counterionFormula || '配阴离子',
+              iupacEn: primaryInt.counterionIupacEn,
+              graph: primaryInt.counterionGraph,
+              hasCarbon: primaryInt.counterionGraph.atoms.some((a) => a.atomic_num === 6),
+            };
+            const sortedRByY = [...rNodes].sort((a, b) => a.y - b.y);
+            if (sortedRByY.length >= 2) {
+              const topHasCarbon = sortedRByY[0].graph.atoms.some((a) => a.atomic_num === 6);
+              const bottomHasCarbon = sortedRByY[sortedRByY.length - 1].graph.atoms.some((a) => a.atomic_num === 6);
+              if (!topHasCarbon && bottomHasCarbon && mainCard.hasCarbon && !ciCard.hasCarbon) {
+                return [ciCard, mainCard];
+              }
+            }
+            return [mainCard, ciCard];
+          })();
+          // 计算与反应物对应的中间体化学计量比（优先取反应物中显式比例或配平系数的最小正值，避免误标为「足量」）
+          const matchedReactantRatio = (() => {
+            const ratios = edge.reactants
+              .map((r) => {
+                const rn = nodeMap.get(r.node_id);
+                if (rn && typeof rn.stoich_ratio === 'number' && rn.stoich_ratio > 0) {
+                  return rn.stoich_ratio;
+                }
+                return typeof r.coeff === 'number' && r.coeff > 0 ? r.coeff : 1;
+              })
+              .filter((v) => Number.isFinite(v) && v > 0);
+            if (ratios.length === 0) return 1;
+            return Math.min(...ratios);
+          })();
 
           return (
+            <React.Fragment key={`edge-pill-group-${edge.id}`}>
             <div
               key={`edge-pill-${edge.id}`}
               style={{
-                left: mx - 74,
-                top: my - 30,
-                width: 148,
+                left: mx - 92,
+                top: isExpandedInt ? my + intHalfH + 10 : my - 30,
+                width: 184,
               }}
               onPointerDown={(e) => e.stopPropagation()}
               className={`absolute rounded-lg border shadow-lg px-2 py-1 text-center transition-all ${
                 isEdgeDropHover
                   ? 'bg-amber-500/25 border-amber-400 ring-4 ring-amber-400/45 scale-105 z-30'
                   : isEdgeOpen
-                    ? 'bg-slate-900 border-amber-400 ring-2 ring-amber-400/30'
-                    : 'bg-slate-900/95 border-slate-700 hover:border-sky-400'
+                    ? 'bg-slate-900 border-amber-400 ring-2 ring-amber-400/30 z-20'
+                    : 'bg-slate-900/95 border-slate-700 hover:border-sky-400 z-10'
               }`}
             >
               {edgeThermo && edgeThermo.deltaGKjMol !== null && (
@@ -1635,15 +1886,143 @@ export const InfiniteCanvas: React.FC = () => {
                         ? 'cb-pill-success'
                         : 'cb-pill-accent'
                   }`}
-                  title="查看分步机理图谱、条件与 3D 反应动画"
+                  title="查看反应详情、分步机理、可视化图谱与 3D 动画"
                 >
                   <FlaskConical className="w-2.5 h-2.5" />
-                  {hasVisualAtlas ? '图谱' : '机理'}
+                  详情
                   <ChevronDown className="w-2.5 h-2.5" />
                 </button>
                 </div>
               </div>
+              {hasIntermediates && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleEdgeIntermediateExpansion(edge.id, intCardCount);
+                  }}
+                  title={
+                    isExpandedInt
+                      ? '收起反应中间体并恢复原布局'
+                      : '在反应箭头中间展开关键反应中间体（反应物 ──▶ [中间体] ──▶ 产物）'
+                  }
+                  className="mt-1 w-full inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.6rem*var(--cb-text-scale))] font-medium transition-colors"
+                >
+                  <span>{isExpandedInt ? '收起反应中间体' : '查看反应中间体'}</span>
+                  {isExpandedInt ? (
+                    <ChevronUp className="w-3 h-3 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3 h-3 shrink-0" />
+                  )}
+                </button>
+              )}
             </div>
+
+            {/* 内联展开的反应中间体列：纵向堆叠并按行对齐左右反应物/产物（不遮挡上方催化剂） */}
+            {isExpandedInt && orderedIntCards.length > 0 && (() => {
+              const intW = 248;
+              const intH = 212;
+              return (
+                <div
+                  key={`edge-inline-int-${edge.id}`}
+                  style={{
+                    left: mx - intW / 2,
+                    top: my - intHalfH,
+                    width: intW,
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="absolute z-20 flex flex-col items-center"
+                >
+                  {orderedIntCards.map((card, cardIdx) => {
+                    const cardSummary = computeSummary(card.graph);
+                    return (
+                      <React.Fragment key={`${edge.id}-int-${card.key}`}>
+                        {cardIdx > 0 && (
+                          <div className="h-11 flex items-center justify-center shrink-0">
+                            <span className="w-7 h-7 rounded-full bg-slate-950 border border-amber-500/70 text-amber-300 font-bold text-base flex items-center justify-center shadow-sm">
+                              +
+                            </span>
+                          </div>
+                        )}
+                        <div
+                          style={{ width: intW, height: intH }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            inspectIntermediate({
+                              id: `int-${edge.id}-${card.key}`,
+                              title: card.title,
+                              iupacEn: card.iupacEn,
+                              graph: card.graph,
+                            });
+                          }}
+                          title="点击在右侧分子检查器中查看该中间体的 3D / 波谱 / 量子轨道 / 物化性质"
+                          className={`rounded-xl bg-slate-900/95 border-2 border-dashed shadow-xl flex flex-col overflow-hidden cursor-pointer transition-all ${
+                            inspectedIntermediate?.id === `int-${edge.id}-${card.key}`
+                              ? 'border-sky-400 ring-2 ring-sky-400/50'
+                              : 'border-amber-500/85 hover:border-sky-400/90'
+                          }`}
+                        >
+                          {/* 顶部标题 + 与反应物对应的化学计量比例 */}
+                          <div className="h-7 px-2 border-b border-slate-800 bg-slate-950/85 flex items-center justify-between gap-1.5 shrink-0">
+                            <span
+                              title={card.title}
+                              className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-amber-200 truncate select-text"
+                            >
+                              [ {card.title} ]
+                            </span>
+                            <span
+                              title="与参与反应物匹配的化学计量比例（瞬态中间体不计入净物料消耗）"
+                              className="px-1.5 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono font-medium border bg-sky-500/20 border-sky-500/50 text-sky-200 shrink-0"
+                            >
+                              ×{matchedReactantRatio}
+                            </span>
+                          </div>
+
+                          {/* 2D 结构视口（带教材琥珀色方括号 + 活性位氢显式显示） */}
+                          <div className="flex-1 min-h-0 bg-[#0b1120] relative overflow-hidden">
+                            <div className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 border-amber-400/75" />
+                            <div className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 border-amber-400/75" />
+                            <svg
+                              viewBox={computeGraphViewBox(
+                                { graph: card.graph } as CanvasNode,
+                                hydrogenDisplayMode,
+                                customAtomDisplay
+                              )}
+                              preserveAspectRatio="xMidYMid meet"
+                              className="w-full h-full"
+                            >
+                              <MoleculeSvg
+                                graph={card.graph}
+                                showLonePairs={showLonePairs}
+                              />
+                            </svg>
+                          </div>
+
+                          {/* 副标题：规范英文系统学名（与反应物/产物卡片规则一致） */}
+                          {card.iupacEn && (
+                            <div
+                              title={card.iupacEn}
+                              className="px-2.5 py-0.5 border-t border-slate-800/70 bg-slate-950/60 text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 truncate select-text shrink-0"
+                            >
+                              {card.iupacEn}
+                            </div>
+                          )}
+
+                          {/* 底部分子式 + 分子量（不显示宏观估算相态徽标） */}
+                          <div className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/75 flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text">
+                            <span className="text-[var(--cb-ink)] font-medium truncate">
+                              {formatDisplayFormulaSubscript(card.graph)}
+                            </span>
+                            <span className="shrink-0">MW {cardSummary.mol_weight.toFixed(2)}</span>
+                          </div>
+                        </div>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+            </React.Fragment>
           );
         })}
 
@@ -1797,23 +2176,30 @@ export const InfiniteCanvas: React.FC = () => {
                     >
                       {isMultiPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
                     </button>
-                    <span
-                      onPointerDown={(e) => e.stopPropagation()}
-                      title={[
-                        stripFormulaSuffixFromTitle(node.title),
-                        node.common_name ? `俗称：${node.common_name}` : '',
-                        node.iupac_en ?? '',
-                        node.inchikey ? `InChIKey: ${node.inchikey}` : '',
-                      ]
-                        .filter(Boolean)
-                        .join('\n')}
-                      className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate select-text cursor-text"
-                    >
                       {(() => {
                         const cleanNodeTitle = stripFormulaSuffixFromTitle(node.title);
-                        return isIntermediate || isTs ? `[ ${cleanNodeTitle} ]${isTs ? '‡' : ''}` : cleanNodeTitle;
+                        const distinctCommon = formatDistinctCommonName(
+                          node.common_name,
+                          cleanNodeTitle,
+                          node.iupac_en
+                        );
+                        return (
+                          <span
+                            onPointerDown={(e) => e.stopPropagation()}
+                            title={[
+                              cleanNodeTitle,
+                              distinctCommon ? `俗称：${distinctCommon}` : '',
+                              node.iupac_en ?? '',
+                              node.inchikey ? `InChIKey: ${node.inchikey}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join('\n')}
+                            className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200 truncate select-text cursor-text"
+                          >
+                            {isIntermediate || isTs ? `[ ${cleanNodeTitle} ]${isTs ? '‡' : ''}` : cleanNodeTitle}
+                          </span>
+                        );
                       })()}
-                    </span>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
                     {doc.edges.some((e) => (e.catalysts ?? []).some((c) => c.node_id === node.id)) ? (
@@ -1998,10 +2384,11 @@ export const InfiniteCanvas: React.FC = () => {
                   ) {
                     subtitleEn = undefined;
                   }
-                  const cleanCommonName =
-                    node.common_name && !isDatabaseRegistryId(node.common_name)
-                      ? node.common_name
-                      : undefined;
+                  const cleanCommonName = formatDistinctCommonName(
+                    node.common_name,
+                    stripFormulaSuffixFromTitle(node.title),
+                    subtitleEn
+                  );
                   const hasSubtitle = Boolean(subtitleEn || cleanCommonName);
                   if (!hasSubtitle) return null;
                   return (
@@ -2018,10 +2405,10 @@ export const InfiniteCanvas: React.FC = () => {
                   );
                 })()}
 
-                {/* 底部理化摘要 + 实时温度/溶剂相态 */}
+                {/* 底部理化摘要 + 实时温度/溶剂相态（瞬态中间体与过渡态不显示宏观相态估算值） */}
                 {(() => {
                   const physState =
-                    node.graph.atoms.length > 0
+                    !isIntermediate && !isTs && node.graph.atoms.length > 0
                       ? resolvePhysicalState(node.graph, sandboxConditions.tempK, sandboxConditions.solvent, node.title)
                       : null;
                   const phaseCls =
@@ -2543,14 +2930,51 @@ export const InfiniteCanvas: React.FC = () => {
             const yR = 38;
             const yTS = Math.max(8, Math.min(28, yR - Math.min(28, barrier * 0.22)));
             const yP = Math.max(yTS + 4, Math.min(54, yR + Math.max(-18, Math.min(16, dg * 0.16))));
+            const usedCond = lastSandboxReport.conditionsUsed ?? sandboxConditions;
+            const eqPressure = curvePressureOverride ?? usedCond.pressureAtm ?? 1.0;
+            const reactantFormulas = (lastSandboxReport.stage1ReactantIds ?? [])
+              .map((id) => doc.nodes.find((n) => n.id === id))
+              .filter((n): n is CanvasNode => Boolean(n))
+              .map((n) => computeSummary(n.graph).formula);
+            const productFormulas = (lastSandboxReport.stage1Products ?? []).map((p) =>
+              computeSummary(p.graph).formula
+            );
+            const eqSummary = evaluateContinuousEquilibrium({
+              deltaGKjMol: dg,
+              tempK: usedCond.tempK ?? 298.15,
+              pressureAtm: eqPressure,
+              reactantFormulas,
+              productFormulas,
+              titleHint: lastSandboxReport.title,
+            });
+            const phaseWarnings = evaluateThermalPhaseBoundaries({
+              tempK: usedCond.tempK ?? 298.15,
+              pressureAtm: usedCond.pressureAtm ?? 1.0,
+              solvent: usedCond.solvent ?? 'neat',
+              species: (lastSandboxReport.stage1ReactantIds ?? [])
+                .map((id) => doc.nodes.find((n) => n.id === id))
+                .filter((n): n is CanvasNode => Boolean(n))
+                .map((n) => ({ title: n.title, formula: computeSummary(n.graph).formula })),
+            });
             return (
+              <div className="space-y-1.5">
               <div className="rounded-lg bg-slate-950/75 border border-slate-800/90 px-2.5 py-1.5">
-                <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] mb-0.5">
+                <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] mb-0.5">
                   <span className="font-semibold text-slate-300">反应坐标能垒剖面 (R → TS‡ → P)</span>
-                  <span className="font-mono text-violet-300">
-                    ΔG‡ ≈ {barrier} kJ/mol
-                    {lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono text-violet-300">
+                      ΔG‡ ≈ {barrier} kJ/mol
+                      {lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowThermoCurve((v) => !v)}
+                      className="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-medium transition-colors"
+                      title="展开交互式 ΔrG(T, P) 与平衡转化率曲线面板"
+                    >
+                      {showThermoCurve ? '收起 T/P 平衡曲线' : 'ΔG(T,P) 平衡曲线'}
+                    </button>
+                  </div>
                 </div>
                 <svg
                   viewBox="0 0 280 64"
@@ -2578,6 +3002,103 @@ export const InfiniteCanvas: React.FC = () => {
                     P{dgVal !== null ? ` (ΔG ${dgVal > 0 ? '+' : ''}${dgVal})` : ''}
                   </text>
                 </svg>
+
+                {/* v0.8.0 连续可逆平衡与交互式 ΔrG(T, P) / 转化率曲线面板 */}
+                {showThermoCurve && (() => {
+                  const pts = eqSummary.curvePoints;
+                  const minT = pts[0]?.tempK ?? 250;
+                  const maxT = pts[pts.length - 1]?.tempK ?? 900;
+                  const tSpan = Math.max(1, maxT - minT);
+                  const dgs = pts.map((p) => p.deltaGKj);
+                  const minG = Math.min(-20, ...dgs);
+                  const maxG = Math.max(20, ...dgs);
+                  const gSpan = Math.max(10, maxG - minG);
+                  const xOf = (t: number) => 22 + ((t - minT) / tSpan) * 236;
+                  const yConv = (c: number) => 66 - (c / 100) * 52;
+                  const yDg = (g: number) => 66 - ((g - minG) / gSpan) * 52;
+                  const convPath = pts
+                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.tempK).toFixed(1)} ${yConv(p.conversionPct).toFixed(1)}`)
+                    .join(' ');
+                  const dgPath = pts
+                    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.tempK).toFixed(1)} ${yDg(p.deltaGKj).toFixed(1)}`)
+                    .join(' ');
+                  const curX = xOf(Math.max(minT, Math.min(maxT, eqSummary.tempK)));
+                  return (
+                    <div className="mt-1.5 pt-1.5 border-t border-slate-800 space-y-1 text-[calc(0.625rem*var(--cb-text-scale))]">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-semibold text-sky-300">{eqSummary.systemLabelZh}</span>
+                        <div className="flex items-center gap-1">
+                          {[1, 50, 200].map((pOpt) => (
+                            <button
+                              key={pOpt}
+                              type="button"
+                              onClick={() => setCurvePressureOverride(pOpt)}
+                              className={`px-1.5 py-0.5 rounded font-mono border ${
+                                Math.abs(eqPressure - pOpt) < 0.5
+                                  ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                                  : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {pOpt} atm
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap font-mono text-slate-300">
+                        <span>K = {eqSummary.kFormatted}</span>
+                        <span>·</span>
+                        <span className="text-emerald-300">平衡转化率 α ≈ {eqSummary.conversionPct}%</span>
+                        {eqSummary.inversionTempK !== null && (
+                          <>
+                            <span>·</span>
+                            <span className="text-amber-300">反转零点 T* ≈ {eqSummary.inversionTempK} K</span>
+                          </>
+                        )}
+                      </div>
+                      <svg viewBox="0 0 280 78" className="w-full h-20 overflow-visible" role="img" aria-label="温度压强平衡曲线">
+                        <line x1="22" y1={yDg(0)} x2="258" y2={yDg(0)} stroke="#94a3b8" strokeOpacity="0.3" strokeDasharray="3 3" />
+                        <line x1={curX} y1="12" x2={curX} y2="66" stroke="#fbbf24" strokeOpacity="0.7" strokeDasharray="2 2" />
+                        <path d={dgPath} fill="none" stroke="#38bdf8" strokeWidth="1.6" />
+                        <path d={convPath} fill="none" stroke="#34d399" strokeWidth="1.8" />
+                        <text x="22" y="76" fontSize="8" fill="#94a3b8">{Math.round(minT)} K</text>
+                        <text x={curX} y="10" textAnchor="middle" fontSize="8" fill="#fbbf24">{Math.round(eqSummary.tempK)} K</text>
+                        <text x="258" y="76" textAnchor="end" fontSize="8" fill="#94a3b8">{Math.round(maxT)} K</text>
+                        <text x="258" y="20" textAnchor="end" fontSize="8" fill="#34d399">α%</text>
+                        <text x="22" y="20" fontSize="8" fill="#38bdf8">ΔG</text>
+                      </svg>
+                      <div className="flex items-center gap-1.5 flex-wrap text-slate-400">
+                        {eqSummary.equilibriumMoleFractions.map((mf) => (
+                          <span key={mf.label} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono">
+                            {mf.label}: {mf.fractionPct}%
+                          </span>
+                        ))}
+                      </div>
+                      {eqSummary.catalyticWindowZh && (
+                        <div className="text-amber-200 leading-snug">{eqSummary.catalyticWindowZh}</div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+              {phaseWarnings.length > 0 && (
+                <div className="space-y-1">
+                  {phaseWarnings.map((pw, idx) => (
+                    <div
+                      key={`${pw.kind}-${idx}`}
+                      className={`rounded-lg px-2.5 py-1.5 border text-[calc(0.625rem*var(--cb-text-scale))] leading-relaxed ${
+                        pw.severity === 'danger'
+                          ? 'bg-rose-500/10 border-rose-500/35 text-rose-200'
+                          : pw.severity === 'warning'
+                            ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                            : 'bg-sky-500/10 border-sky-500/30 text-sky-200'
+                      }`}
+                    >
+                      <div className="font-semibold">{pw.title}</div>
+                      <div className="opacity-90">{pw.detail}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
               </div>
             );
           })()}
@@ -2615,6 +3136,124 @@ export const InfiniteCanvas: React.FC = () => {
                   当前反应暂无内联分步过渡态记录；可点击右上角「机理库」进入完整 189+ 经典机理与 2D 弯箭头交互演练台。
                 </div>
               )}
+
+              {lastSandboxReport.intermediates && lastSandboxReport.intermediates.length > 0 && (() => {
+                const reportEdgeId = lastSandboxReport.edgeIds?.[0];
+                const expandedOnCanvas = Boolean(reportEdgeId && expandedIntermediateShifts[reportEdgeId]);
+                return (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowIntermediates((v) => !v)}
+                      className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
+                    >
+                      <span>
+                        {showIntermediates
+                          ? `收起反应中间体（${lastSandboxReport.intermediates.length}）`
+                          : `查看反应中间体（${lastSandboxReport.intermediates.length}）`}
+                      </span>
+                      {showIntermediates ? (
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                    </button>
+                    {reportEdgeId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleEdgeIntermediateExpansion(
+                            reportEdgeId,
+                            lastSandboxReport.intermediates?.[0]?.counterionGraph ? 2 : 1
+                          )
+                        }
+                        className={`shrink-0 px-2.5 py-1.5 rounded-lg border text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors ${
+                          expandedOnCanvas
+                            ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/45 text-amber-200'
+                            : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/40 text-sky-200'
+                        }`}
+                        title={
+                          expandedOnCanvas
+                            ? '收起画布箭头中间的反应中间体并恢复原布局'
+                            : '在画布反应箭头中间展开中间体（反应物 ──▶ [中间体] ──▶ 产物）'
+                        }
+                      >
+                        {expandedOnCanvas ? '从画布收起' : '在箭头中展开'}
+                      </button>
+                    )}
+                  </div>
+                  {showIntermediates && (
+                    <div className="space-y-2">
+                      {lastSandboxReport.intermediates.map((inter, idx) => (
+                        <div
+                          key={`${inter.title}-${idx}`}
+                          className="rounded-lg bg-slate-950/90 border border-dashed border-emerald-500/45 p-2.5 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-emerald-200 truncate">
+                              [ {inter.title} ]
+                            </div>
+                            <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-emerald-300/90 shrink-0">
+                              {inter.formula} · ξ ≈ {inter.xi.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className={`grid gap-2 ${inter.counterionGraph ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                            <div className="rounded bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col items-center">
+                              <div className="w-full h-28 flex items-center justify-center">
+                                <svg
+                                  viewBox={computeGraphViewBox(
+                                    { graph: inter.graph } as CanvasNode,
+                                    hydrogenDisplayMode,
+                                    customAtomDisplay
+                                  )}
+                                  preserveAspectRatio="xMidYMid meet"
+                                  className="w-full h-full"
+                                >
+                                  <MoleculeSvg
+                                    graph={inter.graph}
+                                    showLonePairs={showLonePairs}
+                                  />
+                                </svg>
+                              </div>
+                              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-emerald-300 mt-0.5">
+                                {inter.formula}
+                              </div>
+                            </div>
+                            {inter.counterionGraph && (
+                              <div className="rounded bg-slate-900/90 border border-slate-800 p-1.5 flex flex-col items-center">
+                                <div className="w-full h-28 flex items-center justify-center">
+                                  <svg
+                                    viewBox={computeGraphViewBox(
+                                      { graph: inter.counterionGraph } as CanvasNode,
+                                      hydrogenDisplayMode,
+                                      customAtomDisplay
+                                    )}
+                                    preserveAspectRatio="xMidYMid meet"
+                                    className="w-full h-full"
+                                  >
+                                    <MoleculeSvg
+                                      graph={inter.counterionGraph}
+                                      showLonePairs={showLonePairs}
+                                    />
+                                  </svg>
+                                </div>
+                                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-sky-300 mt-0.5">
+                                  {inter.counterionTitle || inter.counterionFormula}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                          <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
+                            {inter.description}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                );
+              })()}
 
               {lastSandboxReport.curvedArrowSuggestions &&
                 lastSandboxReport.curvedArrowSuggestions.length > 0 && (
@@ -2668,32 +3307,68 @@ export const InfiniteCanvas: React.FC = () => {
             lastSandboxReport.stage2Report?.deltaGDaggerKjMol != null ||
             (lastSandboxReport.stage2Report?.participatingTracks?.length ?? 0) > 0) && (
             <div className="flex flex-wrap items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-              {lastSandboxReport.confidenceTier && (
-                <span
-                  className={`px-2 py-0.5 rounded-full font-semibold border ${
-                    lastSandboxReport.confidenceTier === 'high'
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                      : lastSandboxReport.confidenceTier === 'competing'
-                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                        : 'bg-slate-800 border-slate-600 text-slate-300'
-                  }`}
-                >
-                  {lastSandboxReport.confidenceTier === 'high'
-                    ? '高确定度'
-                    : lastSandboxReport.confidenceTier === 'competing'
-                      ? '多路径竞争'
-                      : '超域 · 建议转交 AI / 2D 弯箭头'}
-                </span>
-              )}
+              {(() => {
+                const s2 = lastSandboxReport.stage2Report;
+                const s2HasRealCalc = Boolean(
+                  s2 &&
+                    s2.deltaGKjMol !== null &&
+                    s2.deltaGKjMol !== undefined &&
+                    s2.deltaGSource &&
+                    !/L1-BDE|规则/i.test(s2.deltaGSource)
+                );
+                const s1Dg = lastSandboxReport.stage1DeltaGKjMol;
+                const hasThermoDivergence = Boolean(
+                  s2HasRealCalc &&
+                    s2?.deltaGKjMol != null &&
+                    s1Dg != null &&
+                    ((s2.deltaGKjMol > 2 && s1Dg < -10) || Math.abs(s2.deltaGKjMol - s1Dg) > 35)
+                );
+                const effectiveTier =
+                  hasThermoDivergence && lastSandboxReport.confidenceTier === 'high'
+                    ? 'competing'
+                    : lastSandboxReport.confidenceTier;
+                return effectiveTier ? (
+                  <span
+                    title={
+                      hasThermoDivergence
+                        ? `一阶段经验 ΔG° ≈ ${s1Dg} kJ/mol 与二阶段 ${s2?.deltaGSource} 气相/半经验计算值 (${s2?.deltaGKjMol} kJ/mol) 存在显著分歧（可能受卤素/芳环半经验系统误差或缺少溶剂化/ZPE 校正影响），已自动降级确定度`
+                        : undefined
+                    }
+                    className={`px-2 py-0.5 rounded-full font-semibold border ${
+                      effectiveTier === 'high'
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : effectiveTier === 'competing'
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                          : 'bg-slate-800 border-slate-600 text-slate-300'
+                    }`}
+                  >
+                    {hasThermoDivergence
+                      ? '方法分歧 · 谨慎参考'
+                      : effectiveTier === 'high'
+                        ? '高确定度'
+                        : effectiveTier === 'competing'
+                          ? '多路径竞争'
+                          : '低确定度 · 建议 AI 复核'}
+                  </span>
+                ) : null;
+              })()}
               {(() => {
                 const s2 = lastSandboxReport.stage2Report;
                 if (s2?.missingThermoData && s2.deltaGKjMol === null) {
+                  const missingList =
+                    s2.missingThermoSpecies && s2.missingThermoSpecies.length > 0
+                      ? s2.missingThermoSpecies.join('、')
+                      : null;
                   return (
                     <span
-                      title="当前体系存在缺失标准热力学基线的物种，无法计算可靠 ΔG"
+                      title={
+                        missingList
+                          ? `本地 NASA9 CEA / NIST-JANAF 热力学表未收录反应物「${missingList}」的标准 ΔGf° 数据，无法计算可靠 ΔrG`
+                          : '本地 NASA9 CEA / NIST-JANAF 热力学表缺失部分物种的标准 ΔGf° 基线，无法计算可靠 ΔrG'
+                      }
                       className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-200 font-mono"
                     >
-                      ΔG 未知（缺失基线）
+                      {missingList ? `ΔG 未知（缺 ${missingList} 基线）` : 'ΔG 未知（缺失基线）'}
                     </span>
                   );
                 }
@@ -2703,6 +3378,13 @@ export const InfiniteCanvas: React.FC = () => {
                   s2.deltaGKjMol !== undefined &&
                   s2.deltaGSource &&
                   !/L1-BDE|规则/i.test(s2.deltaGSource);
+                const s1Dg = lastSandboxReport.stage1DeltaGKjMol;
+                const hasThermoDivergence = Boolean(
+                  s2HasRealCalc &&
+                    s2?.deltaGKjMol != null &&
+                    s1Dg != null &&
+                    ((s2.deltaGKjMol > 2 && s1Dg < -10) || Math.abs(s2.deltaGKjMol - s1Dg) > 35)
+                );
                 const realBarrier = s2?.deltaGDaggerKjMol ?? null;
                 const estBarrier = lastSandboxReport.deltaGDaggerKjMol ?? null;
                 const renderBarrierBadge = (skipEstIfCompactKinShown: boolean) => {
@@ -2719,12 +3401,18 @@ export const InfiniteCanvas: React.FC = () => {
                   if (!skipEstIfCompactKinShown && estBarrier !== null) {
                     return (
                       <span
-                        title="BEP + Eyring 活化自由能垒估算"
+                        title={
+                          hasThermoDivergence
+                            ? `基于一阶段经验热力学（ΔG° ≈ ${s1Dg} kJ/mol）的 BEP + Eyring 估算，独立于二阶段 GFN2-xTB 单点能`
+                            : 'BEP + Eyring 活化自由能垒估算'
+                        }
                         className="px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/35 text-violet-200 font-mono"
                       >
                         ΔG‡ ≈ {estBarrier} kJ/mol
                         {lastSandboxReport.halfLifeLabel ? ` (${lastSandboxReport.halfLifeLabel})` : ''}
-                        <span className="ml-1 font-sans">· BEP估算</span>
+                        <span className="ml-1 font-sans">
+                          · {hasThermoDivergence ? '经验BEP' : 'BEP估算'}
+                        </span>
                       </span>
                     );
                   }
@@ -2733,9 +3421,21 @@ export const InfiniteCanvas: React.FC = () => {
                 if (s2HasRealCalc && s2) {
                   return (
                     <>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-mono">
+                      <span
+                        title={
+                          hasThermoDivergence
+                            ? `GFN2-xTB 半经验计算值与一阶段经验值（ΔG° ≈ ${s1Dg} kJ/mol）存在分歧，卤素/芳环体系建议优先参考实验热力学`
+                            : undefined
+                        }
+                        className={`px-2 py-0.5 rounded-full font-mono border ${
+                          hasThermoDivergence
+                            ? 'bg-amber-500/15 border-amber-500/35 text-amber-200'
+                            : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
+                        }`}
+                      >
                         ΔG ≈ {s2.deltaGKjMol! > 0 ? '+' : ''}
                         {s2.deltaGKjMol} kJ/mol · {s2.deltaGSource}
+                        {hasThermoDivergence && s1Dg != null ? ` (经验 ${s1Dg > 0 ? '+' : ''}${s1Dg})` : ''}
                       </span>
                       {renderBarrierBadge(false)}
                     </>
@@ -3099,11 +3799,22 @@ export const InfiniteCanvas: React.FC = () => {
                       {visibleCands.map((cand, idx) => (
                         <div
                           key={`${cand.smiles}-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
+                          className="flex items-start justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]"
                         >
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="font-mono text-slate-200 flex flex-wrap items-center gap-1.5">
-                              <span className={cand.atomMismatchWarning ? 'text-slate-400 truncate' : 'truncate'}>
+                              <span
+                                title={
+                                  cand.deltaGSource === 'Inorganic-GEM' && cand.reactionLabel
+                                    ? cand.reactionLabel
+                                    : (cand.displayLabel ?? cand.smiles)
+                                }
+                                className={
+                                  cand.atomMismatchWarning
+                                    ? 'text-slate-400 break-words whitespace-normal leading-snug'
+                                    : 'break-words whitespace-normal leading-snug'
+                                }
+                              >
                                 #{idx + 1}{' '}
                                 {cand.deltaGSource === 'Inorganic-GEM' && cand.reactionLabel
                                   ? cand.reactionLabel
@@ -3993,105 +4704,257 @@ export const InfiniteCanvas: React.FC = () => {
               );
             })()}
 
-            {/* 教材级可视化分步机理图谱（优先展示当前底物实时动态机理；若无图谱则自动渲染分步机理阶段） */}
-            {openEdgeDynamicMech || openEdgeVisualMech ? (
-              <div className="p-2.5 rounded-lg bg-slate-950/90 border border-emerald-500/40 space-y-2">
-                <MechanismVisualViewer
-                  compact
-                  initialAtlasId={openEdgeDynamicMech ? openEdgeDynamicMech.id : openEdgeVisualMech?.id}
-                  dynamicEntry={openEdgeDynamicMech}
-                />
-                <div className="flex items-center justify-between gap-1.5 flex-wrap pt-1 border-t border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAtlasModalId(openEdgeDynamicMech?.id ?? openEdgeVisualMech?.id ?? null);
-                      setShowAtlasModal(true);
-                    }}
-                    className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 hover:underline"
-                  >
-                    放大图谱
-                  </button>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={openEdgeThermo?.loading}
-                      onClick={() =>
-                        void computeEdgeThermodynamics(
-                          openEdge.id,
-                          openEdgeCond.tempK,
-                          sandboxConditions.solvent,
-                          sandboxConditions.pressureAtm ?? 1.0
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
-                      title="调用桌面 GFN2-xTB（或浏览器 BDE+熵变估算）实算反应 ΔG"
-                    >
-                      {openEdgeThermo?.loading ? '计算 ΔG…' : '重算 ΔG'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void playEdge3DTrajectory(openEdge.id)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
-                    >
-                      <Play className="w-3 h-3" />
-                      3D 动画
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              (() => {
-                const autoPlan = buildMechanismPlan({
-                  title: openEdge.step_label || openEdge.reagents_text || openEdgeReactant.title,
-                  reactantNames: openEdge.reactants.map((r) => nodeMap.get(r.node_id)?.title ?? r.node_id),
-                  productNames: openEdge.products.map((p) => nodeMap.get(p.node_id)?.title ?? p.node_id),
-                });
-                return (
-                  <div className="p-2.5 rounded-lg bg-slate-950/90 border border-indigo-500/35 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-indigo-200">
-                        {autoPlan.mechanismName}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          disabled={openEdgeThermo?.loading}
-                          onClick={() =>
-                            void computeEdgeThermodynamics(
-                              openEdge.id,
-                              openEdgeCond.tempK,
-                              sandboxConditions.solvent,
-                              sandboxConditions.pressureAtm ?? 1.0
-                            )
-                          }
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                        >
-                          {openEdgeThermo?.loading ? '计算中…' : '计算 ΔG'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void playEdge3DTrajectory(openEdge.id)}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                        >
-                          <Play className="w-2.5 h-2.5" />
-                          3D 动画
-                        </button>
+            {/* 分步机理卡片 与 教材级可视化图谱 自由双向切换（绝不被图谱锁死） */}
+            {(() => {
+              const hasAtlas = Boolean(openEdgeDynamicMech || openEdgeVisualMech);
+              const showAtlas = hasAtlas && edgeMechViewMode === 'atlas';
+              const edgeReactantObjs = openEdge.reactants
+                .map((r) => nodeMap.get(r.node_id))
+                .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0))
+                .map((n) => ({ title: n.title, graph: n.graph }));
+              const edgeProductObjs = openEdge.products
+                .map((p) => nodeMap.get(p.node_id))
+                .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0))
+                .map((n) => ({ title: n.title, graph: n.graph }));
+              const edgeCatalystObjs = (openEdge.catalysts ?? [])
+                .map((c) => nodeMap.get(c.node_id))
+                .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0))
+                .map((n) => ({ title: n.title, graph: n.graph }));
+              const edgeTitleText = openEdge.step_label || openEdge.reagents_text || openEdgeReactant.title;
+              const autoPlan = buildMechanismPlan({
+                title: edgeTitleText,
+                reactantNames: edgeReactantObjs.map((r) => r.title),
+                productNames: edgeProductObjs.map((p) => p.title),
+                catalystNames: edgeCatalystObjs.map((c) => c.title),
+              });
+              const edgeIntermediates = buildReactionIntermediates({
+                title: edgeTitleText,
+                reactants: edgeReactantObjs,
+                products: edgeProductObjs,
+                catalysts: edgeCatalystObjs,
+              });
+              const edgeIntermediatesOnCanvas = Boolean(expandedIntermediateShifts[openEdge.id]);
+
+              return (
+                <div className="space-y-2">
+                  {hasAtlas && (
+                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-950/90 border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setEdgeMechViewMode('mechanism')}
+                        className={`flex-1 px-2 py-1 rounded-md text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors ${
+                          !showAtlas
+                            ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-500/45'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        分步机理卡片
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEdgeMechViewMode('atlas')}
+                        className={`flex-1 px-2 py-1 rounded-md text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors ${
+                          showAtlas
+                            ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/45'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        可视化反应图谱
+                      </button>
+                    </div>
+                  )}
+
+                  {showAtlas ? (
+                    <div className="p-2.5 rounded-lg bg-slate-950/90 border border-emerald-500/40 space-y-2">
+                      <MechanismVisualViewer
+                        compact
+                        initialAtlasId={openEdgeDynamicMech ? openEdgeDynamicMech.id : openEdgeVisualMech?.id}
+                        dynamicEntry={openEdgeDynamicMech}
+                      />
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap pt-1 border-t border-slate-800">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAtlasModalId(openEdgeDynamicMech?.id ?? openEdgeVisualMech?.id ?? null);
+                              setShowAtlasModal(true);
+                            }}
+                            className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 hover:underline"
+                          >
+                            放大图谱
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEdgeMechViewMode('mechanism')}
+                            className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 hover:underline"
+                          >
+                            切回机理卡片
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={openEdgeThermo?.loading}
+                            onClick={() =>
+                              void computeEdgeThermodynamics(
+                                openEdge.id,
+                                openEdgeCond.tempK,
+                                sandboxConditions.solvent,
+                                sandboxConditions.pressureAtm ?? 1.0
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                            title="调用桌面 GFN2-xTB（或浏览器 BDE+熵变估算）实算反应 ΔG"
+                          >
+                            {openEdgeThermo?.loading ? '计算 ΔG…' : '重算 ΔG'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void playEdge3DTrajectory(openEdge.id)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                          >
+                            <Play className="w-3 h-3" />
+                            3D 动画
+                          </button>
+                        </div>
                       </div>
                     </div>
-                    <div className="space-y-1">
-                      {autoPlan.stages.map((st, sIdx) => (
-                        <div key={sIdx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 leading-snug">
-                          <span className="font-semibold text-slate-100">{st.label}</span>
-                          <span className="ml-1.5 font-mono text-slate-400">ξ≈{st.xi.toFixed(2)}</span>
-                          <div className="text-slate-400">{st.description}</div>
+                  ) : (
+                    <div className="p-2.5 rounded-lg bg-slate-950/90 border border-indigo-500/35 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-indigo-200">
+                          {autoPlan.mechanismName}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={openEdgeThermo?.loading}
+                            onClick={() =>
+                              void computeEdgeThermodynamics(
+                                openEdge.id,
+                                openEdgeCond.tempK,
+                                sandboxConditions.solvent,
+                                sandboxConditions.pressureAtm ?? 1.0
+                              )
+                            }
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                          >
+                            {openEdgeThermo?.loading ? '计算中…' : '计算 ΔG'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void playEdge3DTrajectory(openEdge.id)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
+                          >
+                            <Play className="w-2.5 h-2.5" />
+                            3D 动画
+                          </button>
                         </div>
-                      ))}
+                      </div>
+                      <div className="space-y-1">
+                        {autoPlan.stages.map((st, sIdx) => (
+                          <div key={sIdx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 leading-snug">
+                            <span className="font-semibold text-slate-100">{st.label}</span>
+                            <span className="ml-1.5 font-mono text-slate-400">ξ≈{st.xi.toFixed(2)}</span>
+                            <div className="text-slate-400">{st.description}</div>
+                          </div>
+                        ))}
+                      </div>
+                      {edgeIntermediates.length > 0 && (
+                        <div className="pt-1.5 border-t border-slate-800/80 space-y-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setOpenEdgeShowIntermediates((v) => !v)}
+                              className="flex-1 flex items-center justify-between gap-2 px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
+                            >
+                              <span>
+                                {openEdgeShowIntermediates
+                                  ? `收起反应中间体（${edgeIntermediates.length}）`
+                                  : `查看反应中间体（${edgeIntermediates.length}）`}
+                              </span>
+                              {openEdgeShowIntermediates ? (
+                                <ChevronUp className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <ChevronDown className="w-3 h-3 shrink-0" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                toggleEdgeIntermediateExpansion(
+                                  openEdge.id,
+                                  edgeIntermediates[0]?.counterionGraph ? 2 : 1
+                                )
+                              }
+                              className={`shrink-0 px-2 py-1 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors ${
+                                edgeIntermediatesOnCanvas
+                                  ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/45 text-amber-200'
+                                  : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/40 text-sky-200'
+                              }`}
+                            >
+                              {edgeIntermediatesOnCanvas ? '从画布收起' : '在箭头中展开'}
+                            </button>
+                          </div>
+                          {openEdgeShowIntermediates && (
+                            <div className="space-y-1.5">
+                              {edgeIntermediates.map((inter, idx) => (
+                                <div
+                                  key={`edge-int-${inter.title}-${idx}`}
+                                  className="rounded bg-slate-900/90 border border-dashed border-emerald-500/40 p-2 space-y-1.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
+                                    <span className="font-semibold text-emerald-200 truncate">[ {inter.title} ]</span>
+                                    <span className="font-mono text-emerald-300/90 shrink-0">{inter.formula}</span>
+                                  </div>
+                                  <div className={`grid gap-1.5 ${inter.counterionGraph ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                                    <div className="rounded bg-slate-950/90 border border-slate-800 p-1 flex flex-col items-center">
+                                      <div className="w-full h-24 flex items-center justify-center">
+                                        <svg
+                                          viewBox={computeGraphViewBox(
+                                            { graph: inter.graph } as CanvasNode,
+                                            hydrogenDisplayMode,
+                                            customAtomDisplay
+                                          )}
+                                          preserveAspectRatio="xMidYMid meet"
+                                          className="w-full h-full"
+                                        >
+                                          <MoleculeSvg graph={inter.graph} showLonePairs={showLonePairs} />
+                                        </svg>
+                                      </div>
+                                    </div>
+                                    {inter.counterionGraph && (
+                                      <div className="rounded bg-slate-950/90 border border-slate-800 p-1 flex flex-col items-center">
+                                        <div className="w-full h-24 flex items-center justify-center">
+                                          <svg
+                                            viewBox={computeGraphViewBox(
+                                              { graph: inter.counterionGraph } as CanvasNode,
+                                              hydrogenDisplayMode,
+                                              customAtomDisplay
+                                            )}
+                                            preserveAspectRatio="xMidYMid meet"
+                                            className="w-full h-full"
+                                          >
+                                            <MoleculeSvg graph={inter.counterionGraph} showLonePairs={showLonePairs} />
+                                          </svg>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
+                                    {inter.description}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                );
-              })()
-            )}
+                  )}
+                </div>
+              );
+            })()}
 
             {/* 本步参与反应物标签（移除下拉菜单：直接拖卡片或端口到此箭头即可添加共反应物） */}
             <div className="p-2 rounded-lg bg-slate-950/75 border border-slate-800 space-y-1.5">

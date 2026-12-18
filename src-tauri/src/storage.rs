@@ -511,3 +511,35 @@ pub fn list_data_subdir_json(app: &AppHandle, subdir: &str) -> Result<Vec<DataJs
     out.sort_by(|a, b| a.file_name.cmp(&b.file_name));
     Ok(out)
 }
+
+/// 将未保存的工作区快照自动保存到 <data_root>/autosave/session_recovery.json（用于意外崩溃恢复）
+pub fn save_crash_autosave_json(app: &AppHandle, snapshot_json: &str) -> Result<String, String> {
+    let (root, _) = resolve_data_root(app)?;
+    let dir = root.join("autosave");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建 autosave 目录失败: {e}"))?;
+    let tmp_path = dir.join("session_recovery.json.tmp");
+    let final_path = dir.join("session_recovery.json");
+    std::fs::write(&tmp_path, snapshot_json).map_err(|e| format!("写入自动保存临时文件失败: {e}"))?;
+    let _ = std::fs::remove_file(&final_path);
+    std::fs::rename(&tmp_path, &final_path).map_err(|e| format!("提交自动保存快照失败: {e}"))?;
+    Ok(final_path.to_string_lossy().to_string())
+}
+
+pub fn load_crash_autosave_json(app: &AppHandle) -> Result<Option<String>, String> {
+    let (root, _) = resolve_data_root(app)?;
+    let path = root.join("autosave").join("session_recovery.json");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("读取自动保存快照失败: {e}"))?;
+    Ok(Some(text))
+}
+
+pub fn clear_crash_autosave_file(app: &AppHandle) -> Result<(), String> {
+    let (root, _) = resolve_data_root(app)?;
+    let path = root.join("autosave").join("session_recovery.json");
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    Ok(())
+}

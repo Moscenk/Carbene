@@ -392,6 +392,10 @@ export function estimateKineticBarrierBep(
     antiaromatic_instability: [20.0, 0.15, 10.0],
     sn2_nucleophilic: [76.0, 0.40, 25.0],
     eas_aromatic: [95.0, 0.50, 35.0],
+    aromatic_halogenation: [106.0, 0.35, 76.0],
+    aromatic_sulfonation: [96.0, 0.40, 72.0],
+    aromatic_nitration: [88.0, 0.35, 62.0],
+    friedel_crafts: [95.0, 0.35, 70.0],
     combustion_alkane: [195.0, 0.10, 165.0],
     kinetically_blocked_gas: [185.0, 0.10, 155.0],
     radical_abstraction: [55.0, 0.35, 20.0],
@@ -420,12 +424,12 @@ export function buildKineticFromBarrier(
   const k = exponent < -700 ? 0 : kbTOverH * Math.exp(exponent);
   const halfLifeS = k > 1e-30 ? 0.693147 / k : Infinity;
 
-  let halfLifeLabel = '> 1 年（动力学阻滞）';
-  if (halfLifeS < 1e-3) halfLifeLabel = '< 1 ms（瞬时）';
-  else if (halfLifeS < 1.0) halfLifeLabel = `${Math.round(halfLifeS * 1000)} ms（极快）`;
-  else if (halfLifeS < 60.0) halfLifeLabel = `${halfLifeS.toFixed(1)} s（秒级）`;
-  else if (halfLifeS < 3600.0) halfLifeLabel = `${(halfLifeS / 60).toFixed(1)} min（分钟级）`;
-  else if (halfLifeS < 86400.0 * 30) halfLifeLabel = `${(halfLifeS / 3600).toFixed(1)} h（小时/天级）`;
+  let halfLifeLabel = '> 1 年 · 动力学阻滞';
+  if (halfLifeS < 1e-3) halfLifeLabel = '< 1 ms · 瞬时';
+  else if (halfLifeS < 1.0) halfLifeLabel = `${Math.round(halfLifeS * 1000)} ms · 极快`;
+  else if (halfLifeS < 60.0) halfLifeLabel = `${halfLifeS.toFixed(1)} s · 秒级`;
+  else if (halfLifeS < 3600.0) halfLifeLabel = `${(halfLifeS / 60).toFixed(1)} min · 分钟级`;
+  else if (halfLifeS < 86400.0 * 30) halfLifeLabel = `${(halfLifeS / 3600).toFixed(1)} h · 小时/天级`;
 
   const kineticVerdict: KineticAssessmentLocal['kineticVerdict'] =
     safeBarrier <= 45
@@ -2157,7 +2161,16 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
       ['toluene', 'anhydrous_thf']
     );
   }
-  // Rule 5: 卤素与烷烃自由基取代
+  // Rule 5: 卤素与烷烃/芳环卤代（控温惰性溶剂，避免无溶剂剧烈放热与多卤代）
+  if (hasHalogen && hasAromatic) {
+    return makeRec(
+      'dcm',
+      '二氯甲烷 DCM',
+      '芳环亲电卤代（如苯 + Br₂ / FeX₃）宜在惰性低沸点溶剂（DCM）中控温滴加卤素，或采用微过量芳烃散热并抑制二卤代副产物；1:1 无溶剂直接混合放热剧烈',
+      ['water', 'anhydrous_thf', 'protic_alcohol'],
+      ['ccl4', 'neat']
+    );
+  }
   if (hasHalogen && hasAlkane) {
     return makeRec(
       'ccl4',
@@ -2785,11 +2798,72 @@ export function evaluateMixtureReactivityLocal(
           deltaGKjMol: dg,
           kinetics: kin,
         });
+      } else if (red.isDihydrogen) {
+        // 通用 H₂ 动力学门控：H–H 键能 436 kJ/mol，无贵金属加氢催化剂（Pt/Pd/Ni/Rh/Ru）、非高温（< 523 K）、非光解卤化时动力学受阻
+        const dg = Math.round(-2 * 96.485 * dE * 10) / 10;
+        const hasHydroCat = /pt|pd|ni|rh|ru|ir|raney|铂|钯|镍|铑|钌|兰尼/i.test(catalyst ?? '');
+        const oxNodeForH2 = nodes.find((n) => n.id === ox.id);
+        const isCl2Uv =
+          lightMode === 'uv' &&
+          Boolean(oxNodeForH2 && computeSummary(oxNodeForH2.graph).formula === 'Cl2');
+        if (!hasHydroCat && tempK < 523 && !isCl2Uv) {
+          const kinBlocked = estimateKineticBarrierBep('kinetically_blocked_gas', dg, tempK);
+          pathways.push({
+            title: `热力学有利但动力学受阻（${red.title} + ${ox.title}，无催化活化）`,
+            reactionClass: 'kinetically_blocked_gas',
+            severity: 'info',
+            confidenceTier: 'high',
+            summary: `标准电势差 ΔE° ≈ +${dE.toFixed(2)} V（ΔG ≈ ${dg} kJ/mol），但 H₂ 的 H–H 共价键能高达 436 kJ/mol，在 ${Math.round(tempK)} K、无 Pt/Pd/Ni 等加氢催化剂（或高温）时活化能垒极高（ΔG‡ ≈ ${kinBlocked.deltaGDaggerKjMol} kJ/mol，${kinBlocked.halfLifeLabel}），动力学受阻、不会自发反应。`,
+            deltaGKjMol: dg,
+            kinetics: kinBlocked,
+          });
+          continue;
+        }
+        const kin = estimateKineticBarrierBep('inorganic_redox_fast', dg, tempK);
+        pathways.push({
+          title: `催化/高温还原氧化还原（${ox.title} 氧化 ${red.title}，ΔE° ≈ +${dE.toFixed(2)} V）`,
+          reactionClass: 'inorganic_redox_fast',
+          severity: 'warning',
+          confidenceTier: 'high',
+          summary: `在催化或高温活化下，标准电势差 ΔE° = +${dE.toFixed(2)} V（ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）驱动 H₂ 还原反应发生。`,
+          deltaGKjMol: dg,
+          kinetics: kin,
+        });
       } else {
         const dg = Math.round(-2 * 96.485 * dE * 10) / 10;
-        const kin = estimateKineticBarrierBep('inorganic_redox_fast', dg, tempK);
         const oxNode = nodes.find((n) => n.id === ox.id);
         const redNode = nodes.find((n) => n.id === red.id);
+        const isAproticSolvent = solvent !== 'water' && solvent !== 'protic_alcohol';
+        const hasProticAcidReactant = nodes.some((n) =>
+          ['HCl', 'ClH', 'HBr', 'BrH', 'HI', 'IH', 'H2SO4', 'H2O4S', 'HNO3', 'HO3N'].includes(
+            computeSummary(n.graph).formula
+          )
+        );
+        const isHalogenWithBareMetal =
+          Boolean(oxNode && ['Cl2', 'Br2'].includes(computeSummary(oxNode.graph).formula)) &&
+          Boolean(redNode && redNode.graph.atoms.length === 1 && redNode.graph.atoms[0].formal_charge === 0);
+        // 通用水相介质门控：无水/无溶剂且非强氢负离子、非液态质子酸、非气相卤素+单质金属、常温（< 473 K）下，
+        // 固态盐与常规还原剂缺乏离子解离与水合驱动力，判为无水相介质动力学受阻。
+        if (
+          isAproticSolvent &&
+          !red.isStrongHydride &&
+          !hasProticAcidReactant &&
+          !isHalogenWithBareMetal &&
+          tempK < 473
+        ) {
+          const kinDry = estimateKineticBarrierBep('kinetically_blocked_gas', dg, tempK);
+          pathways.push({
+            title: `无水相介质动力学受阻（${ox.title} + ${red.title}）`,
+            reactionClass: 'kinetically_blocked_gas',
+            severity: 'info',
+            confidenceTier: 'high',
+            summary: `水相标态电势差 ΔE° ≈ +${dE.toFixed(2)} V（ΔG ≈ ${dg} kJ/mol），但当前为无水/无溶剂体系（${solvent}，${Math.round(tempK)} K），缺少离子化介质与水合驱动力，固-固/固-气电子转移动力学受阻（ΔG‡ ≈ ${kinDry.deltaGDaggerKjMol} kJ/mol，${kinDry.halfLifeLabel}）。`,
+            deltaGKjMol: dg,
+            kinetics: kinDry,
+          });
+          continue;
+        }
+        const kin = estimateKineticBarrierBep('inorganic_redox_fast', dg, tempK);
         const hasH2SO4 = nodes.some((n) => computeSummary(n.graph).formula === 'H2O4S');
         const redoxProds =
           oxNode && redNode
@@ -2802,7 +2876,6 @@ export function evaluateMixtureReactivityLocal(
         const hasCrOx = Boolean(oxNode?.graph.atoms.some((a) => a.atomic_num === 24));
         const hasMnOx = Boolean(oxNode?.graph.atoms.some((a) => a.atomic_num === 25));
         const hasOtherTmOx = Boolean(oxNode?.graph.atoms.some((a) => [26, 29, 76].includes(a.atomic_num)));
-        const isAproticSolvent = solvent !== 'water' && solvent !== 'protic_alcohol';
         const anhydrousSummaryExtra =
           red.isStrongHydride && isAproticSolvent
             ? hasCrOx
@@ -2877,6 +2950,8 @@ export function evaluateMixtureReactivityLocal(
 
   // 5) Inorganic ionic precipitation (double displacement, distinct reactants)
   if (solvent === 'water' || solvent === 'neat') {
+    const isSupercriticalWater = solvent === 'water' && tempK >= 647.1;
+    const isAboveWaterBp = solvent === 'water' && tempK > 373.15;
     for (let i = 0; i < profiles.length; i++) {
       for (let j = 0; j < profiles.length; j++) {
         if (i === j) continue;
@@ -2890,12 +2965,46 @@ export function evaluateMixtureReactivityLocal(
             const kin = estimateKineticBarrierBep('ionic_precipitation', dg, tempK);
             // 构造完整难溶盐（含多原子阴离子 SO4^2-/CO3^2-/OH-/PO4^3-）+ 旁观盐副产物
             const pptProducts = buildIonicPrecipitationProducts(nodes[i].graph, nodes[j].graph, cat, an, ppt) ?? undefined;
+            const highTempNotes: string[] = [];
+            if (isSupercriticalWater) {
+              highTempNotes.push(
+                `设定温度 ${Math.round(tempK)} K 已超过水的临界温度（647.1 K）：常压下已无液态水（呈过热蒸汽，转为熔盐–固相界面复分解），高压密闭下为低介电常数超临界水，常温水溶液 pKsp 沉淀公式已失效`
+              );
+            } else if (isAboveWaterBp) {
+              highTempNotes.push(
+                `设定温度 ${Math.round(tempK)} K 已高于常压水沸点（373.15 K）：常压下水将汽化干烧，需封管/高压釜维持液相或按高温熔盐界面处理`
+              );
+            }
+            const hasAgClMolten = /AgCl/.test(ppt) && tempK >= 728;
+            if (hasAgClMolten) {
+              highTempNotes.push('AgCl 熔点约 728 K（455 °C），当前温度下呈熔融液态 AgCl(l) 而非固态白色沉淀');
+            }
+            const hasAgNO3Decomp =
+              (profiles[i].formula === 'AgNO3' || profiles[j].formula === 'AgNO3') && tempK >= 713;
+            if (hasAgNO3Decomp) {
+              highTempNotes.push('AgNO₃ 在约 713 K（440 °C）以上进入热分解温区，存在 2AgNO₃ → 2Ag(s) + 2NO₂↑ + O₂↑ 竞争分解风险');
+            }
+            const hasNaNO3Decomp =
+              ((profiles[i].formula === 'NaCl' || profiles[j].formula === 'NaCl') &&
+                (profiles[i].formula === 'AgNO3' || profiles[j].formula === 'AgNO3') &&
+                tempK >= 653);
+            if (hasNaNO3Decomp) {
+              highTempNotes.push('副产物 NaNO₃ 在 653 K（380 °C）以上可缓慢部分分解为 NaNO₂ + ½O₂↑');
+            }
+            if (highTempNotes.length > 0) {
+              warnings.push(`超物理边界/高温相变预警：${highTempNotes.join('；')}。`);
+            }
+            const phaseNote = highTempNotes.length > 0 ? `【高温相态提示：${highTempNotes.join('；')}】` : '';
             pathways.push({
-              title: `离子复分解沉淀（${cat} + ${an} → ${ppt}）`,
+              title: isAboveWaterBp
+                ? `高温复分解反应（${cat} + ${an} → ${ppt.replace(/↓.*$/, hasAgClMolten ? '(l)' : '')}）`
+                : `离子复分解沉淀（${cat} + ${an} → ${ppt}）`,
               reactionClass: 'ionic_precipitation',
-              severity: 'info',
-              confidenceTier: 'high',
-              summary: `${profiles[i].title} 提供 ${cat} 与 ${profiles[j].title} 提供的 ${an} 结合生成难溶物 ${ppt}（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+              severity: highTempNotes.length > 0 ? 'warning' : 'info',
+              confidenceTier: highTempNotes.length > 0 ? 'competing' : 'high',
+              summary: isAboveWaterBp
+                ? `${profiles[i].title} 与 ${profiles[j].title} 在 ${Math.round(tempK)} K 下发生复分解生成 ${ppt.replace(/↓.*$/, hasAgClMolten ? '(l)' : '')}。${phaseNote}`
+                : `${profiles[i].title} 提供 ${cat} 与 ${profiles[j].title} 提供的 ${an} 结合生成难溶物 ${ppt}（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
               deltaGKjMol: dg,
               kinetics: kin,
               ...(pptProducts ? { products: pptProducts } : {}),
@@ -3489,12 +3598,31 @@ export function evaluateMixtureReactivityLocal(
         const isStronglyActivated = arProf.acylNucleophileStrength === 'phenol_aniline';
         if (!hasLewisAcid && !isStronglyActivated) continue;
 
-        const catTitle = lewisCatProf?.title || (hasExternalLewisCat ? catalyst : undefined);
+        const rawCatTitle = lewisCatProf?.title || (hasExternalLewisCat ? catalyst : undefined);
+        const catTitle = rawCatTitle
+          ? rawCatTitle
+              .replace(/\bfe_cat\b/gi, 'FeCl₃ / 铁盐催化剂')
+              .replace(/\balcl3\b/gi, 'AlCl₃')
+              .replace(/\bzncl2\b/gi, 'ZnCl₂')
+          : undefined;
         const halProds = buildAromaticHalogenationProducts(arNode.graph, arProf.title, halNode.graph, catTitle);
         if (halProds && halProds.length >= 2) {
           const isCl2 = halProf.formula === 'Cl2';
-          const dg = isCl2 ? -115 : -68;
+          const halSym = isCl2 ? 'Cl' : 'Br';
+          const dg = isCl2 ? -115 : -44;
           const kin = estimateKineticBarrierBep('aromatic_halogenation', dg, tempK);
+          const isHalogenMismatch =
+            (!isCl2 && (lewisCatProf?.formula === 'Cl3Fe' || lewisCatProf?.formula === 'FeCl3' || /fecl3|三氯化铁|alcl3|三氯化铝/i.test(catTitle || ''))) ||
+            (isCl2 && (lewisCatProf?.formula === 'Br3Fe' || lewisCatProf?.formula === 'FeBr3' || /febr3|三溴化铁|albr3|三溴化铝/i.test(catTitle || '')));
+          const mismatchNote = isHalogenMismatch
+            ? isCl2
+              ? '；注意：用含溴路易斯酸催化氯代易发生卤素交换生成少量溴代副产物，常规优先选用 FeCl₃ / AlCl₃'
+              : '；注意：用 FeCl₃ 催化 Br₂ 溴代易发生卤素交换产生少量氯苯副产物，标准实验优先配套 FeBr₃（或铁屑原位转化为 FeBr₃）'
+            : '';
+          const neatOpNote =
+            solvent === 'neat'
+              ? '；操作提示：无溶剂 1:1 直接混合放热明显且易生成二卤代苯副产物，建议滴加液溴并采用微过量芳烃或惰性溶剂（如 DCM）控温'
+              : '';
           pathways.push({
             title: catTitle
               ? `芳环亲电${isCl2 ? '氯' : '溴'}代 SEAr（${arProf.title} + ${halProf.title} —[${catTitle}]→）`
@@ -3502,7 +3630,7 @@ export function evaluateMixtureReactivityLocal(
             reactionClass: 'aromatic_halogenation',
             severity: 'info',
             confidenceTier: 'high',
-            summary: `${catTitle ? `路易斯酸催化剂 ${catTitle} 极化 ${halProf.title} 形成高活性亲电卤正离子，与 ${arProf.title} 发生亲电芳香取代（SEAr）` : `${arProf.title} 强给电子基活化芳环，直接与 ${halProf.title} 发生亲电芳香取代（SEAr）`}，生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}；催化剂不被消耗）。`,
+            summary: `${catTitle ? `路易斯酸催化剂 ${catTitle} 极化 ${halProf.title} 形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${catTitle}（非游离 ${halSym}⁺），由 ${arProf.title} 的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr）` : `${arProf.title} 强给电子基活化芳环，直接与 ${halProf.title} 发生亲电芳香取代（SEAr）`}，生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}；催化剂反应前后不消耗${mismatchNote}${neatOpNote}）。`,
             deltaGKjMol: dg,
             kinetics: kin,
             participatingNodeIds: [arProf.id, halProf.id],
@@ -3515,13 +3643,52 @@ export function evaluateMixtureReactivityLocal(
     }
   }
 
-  // 11) Solvent safety warnings
+  // 11) Solvent & Kinetic Gate / Competing Side-Reaction warnings (v0.8.0)
   const hasStrongOx = profiles.some((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
   if (hasStrongOx && (solventIsEther || profiles.some((p) => p.isEtherSolvent))) {
     warnings.push('高危溶剂冲突：强氧化剂与醚类溶剂（THF/乙醚）共存存在剧烈氧化开环与过氧化失控风险。');
   }
   if (profiles.some((p) => p.isStrongHydride) && (protics.length > 0 || solventIsProtic)) {
     warnings.push('高危淬灭冲突：强氢负离子还原剂（LiAlH₄/NaH）与水/质子试剂剧烈放热析出 H₂。');
+  }
+
+  // v0.8.0 动力学门控与竞争副反应预警
+  const formulaList = profiles.map((p) => p.formula);
+  const titleConcat = profiles.map((p) => p.title.toLowerCase()).join(' ');
+  const hasHNO3 = formulaList.includes('HNO3') || /硝酸/.test(titleConcat);
+  const hasH2SO4 = formulaList.includes('H2O4S') || formulaList.includes('H2SO4') || /硫酸/.test(titleConcat);
+  const hasDeactivatedArene = profiles.some(
+    (p) => p.hasAromaticRing && /蒽醌|硝基苯|苯甲酸|苯甲醛|anthraquinone|nitrobenzene/i.test(p.title)
+  );
+  if (hasHNO3 && hasDeactivatedArene && !hasH2SO4 && tempK < 340) {
+    warnings.push(
+      '动力学受阻：钝化芳环（如蒽醌/硝基苯）与浓硝酸在室温且缺少浓硫酸混酸活化（难以原位生成 NO₂⁺）时活化能垒极高（ΔG‡ > 125 kJ/mol），常温不发生显著硝化。'
+    );
+  }
+  const hasKSCN = formulaList.includes('CKNS') || formulaList.includes('CNNaS') || /硫氰酸钾|硫氰酸钠|kscn|nascan/i.test(titleConcat);
+  if (hasKSCN && hasH2SO4 && solvent === 'neat') {
+    warnings.push(
+      '竞争分解与剧毒尾气预警：无溶剂浓硫酸与硫氰酸盐直接混合会剧烈放热，伴生 COS↑ / HCN↑ / SO₂↑ 剧毒气体及硫氰酸聚合沉淀，严禁敞口混合。'
+    );
+  }
+  const hasDMSO = formulaList.includes('C2H6OS') || /dmso|二甲基亚砜/i.test(titleConcat);
+  if (hasDMSO && hasH2SO4 && tempK >= 353) {
+    warnings.push(
+      '热失控预警：高温（≥ 353 K）下 DMSO 与浓硫酸易触发 Pummerer 重排与自催化放热失控分解（析出 Me₂S / SO₂ / 甲醛）。'
+    );
+  }
+  const hasPerchlorate = formulaList.includes('ClHO4') || formulaList.includes('HClO4') || /高氯酸/.test(titleConcat);
+  if (hasPerchlorate && tempK <= 320) {
+    warnings.push(
+      '动力学惰性提示：高氯酸/高氯酸根 (ClO₄⁻) 在常温（298 K）下高度动力学惰性，不会自发歧化或放出 O₂↑。'
+    );
+  }
+  const solidOxideSet = new Set(['K2O', 'Al2O3', 'CaO', 'SiO2', 'O2Si', 'Fe2O3', 'Fe3O4', 'MgO', 'B2O3']);
+  const solidOxideCount = formulaList.filter((f) => solidOxideSet.has(f)).length;
+  if (solidOxideCount >= 2 && solvent === 'neat' && tempK < 800) {
+    warnings.push(
+      `固-固扩散受限：晶态无机氧化物在 ${Math.round(tempK)} K 无溶剂条件下受限于晶格离子扩散（ΔG‡ ≥ 125 kJ/mol），需高温煅烧（> 900 K）或熔盐介质方能显著反应。`
+    );
   }
 
   // ReactionContext 条件权重注入（当量 / 高温热力学 / 紫外光照）

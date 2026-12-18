@@ -2,7 +2,6 @@ import { setUserOverrideName } from '../kernel/userOverrides';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  Atom,
   Box,
   Copy,
   Dna,
@@ -17,7 +16,10 @@ import {
   Sparkles,
   Trash2,
   Waves,
+  Wrench,
+  X,
 } from 'lucide-react';
+import type { CanvasNode, ChemGraph } from '../kernel/types';
 import {
   buildNucleicFromSequence,
   buildPeptideFromSequence,
@@ -29,8 +31,9 @@ import {
   type ComplexGeometry,
 } from '../kernel/inorganicCftEngine';
 import { generateOfflineIupacName, translateIupacEnToZh } from '../kernel/iupacEngine';
+import { formatDistinctCommonName } from '../services/structureNamingService';
 import { predictPkaAndMicrospecies, recommendReactionConditions } from '../kernel/pkaMicrospeciesEngine';
-import { computeSummary } from '../kernel/localKernel';
+import { computeSummary, elementByNum } from '../kernel/localKernel';
 import {
   ACID_PRESETS,
   computeThermoKinetics,
@@ -72,7 +75,10 @@ import { Mol3DViewer } from '../viewer3d/Mol3DViewer';
 export const MolecularInspectorDrawer: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
+  const inspectIntermediate = useWorkspaceStore((s) => s.inspectIntermediate);
   const active3DSource = useWorkspaceStore((s) => s.active3DSource);
+  const activeTrajectory = useWorkspaceStore((s) => s.activeTrajectory);
   const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
   const inspectorTab = useWorkspaceStore((s) => s.inspectorTab);
   const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
@@ -89,7 +95,18 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const pendingExpSpecImport = useWorkspaceStore((s) => s.pendingExpSpecImport);
   const setPendingExpSpecImport = useWorkspaceStore((s) => s.setPendingExpSpecImport);
 
-  const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+  const canvasActiveNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+  const activeNode: CanvasNode | undefined = inspectedIntermediate
+    ? {
+        id: inspectedIntermediate.id,
+        title: inspectedIntermediate.title,
+        iupac_en: inspectedIntermediate.iupacEn,
+        graph: inspectedIntermediate.graph,
+        x: 0,
+        y: 0,
+        notes: '',
+      }
+    : canvasActiveNode;
 
   // Spectroscopy tab state
   const [solvent, setSolvent] = useState<NmrSolvent>('CDCl3');
@@ -129,8 +146,9 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const [nucSeq, setNucSeq] = useState('');
   const [nucKind, setNucKind] = useState<'DNA' | 'RNA'>('DNA');
 
-  // PhysChem / CFT / Schrödinger tab state
-  const [toolSubTab, setToolSubTab] = useState<'cft' | 'titration' | 'schrodinger'>('cft');
+  // PhysChem / Coordination / Standalone Toolbox tab state
+  const [toolSubTab, setToolSubTab] = useState<'physchem' | 'coord' | 'toolbox'>('physchem');
+  const [toolboxKind, setToolboxKind] = useState<'cft' | 'titration' | 'schrodinger'>('cft');
   const [metalId, setMetalId] = useState('cu2');
   const [ligandId, setLigandId] = useState('h2o');
   const [cftGeom, setCftGeom] = useState<ComplexGeometry>('octahedral');
@@ -259,6 +277,96 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const ligandSpec = SPECTROCHEMICAL_LIGANDS.find((l) => l.id === ligandId) ?? SPECTROCHEMICAL_LIGANDS[4];
   const cft = useMemo(() => computeCftAnalysis(metalSpec, ligandSpec, cftGeom), [metalSpec, ligandSpec, cftGeom]);
 
+  const detectedComplex = useMemo(() => {
+    const graph: ChemGraph | undefined = activeNode?.graph;
+    if (!graph) return null;
+    const metalAtom = graph.atoms.find(
+      (a) =>
+        (a.atomic_num >= 21 && a.atomic_num <= 30) ||
+        (a.atomic_num >= 39 && a.atomic_num <= 48) ||
+        (a.atomic_num >= 72 && a.atomic_num <= 80)
+    );
+    if (!metalAtom) return null;
+    const atomById = new Map(graph.atoms.map((a) => [a.id, a]));
+    const bondedNeighbors = graph.bonds
+      .filter((b) => b.from === metalAtom.id || b.to === metalAtom.id)
+      .map((b) => atomById.get(b.from === metalAtom.id ? b.to : b.from))
+      .filter((a): a is NonNullable<typeof a> => Boolean(a));
+    const cn = bondedNeighbors.length;
+    const z = metalAtom.atomic_num;
+    const q = metalAtom.formal_charge;
+    const metalMap: Record<number, string> = {
+      22: 'ti3',
+      23: 'v3',
+      24: 'cr3',
+      25: 'mn2',
+      26: q >= 3 ? 'fe3' : 'fe2',
+      27: q >= 3 ? 'co3' : 'co2',
+      28: 'ni2',
+      29: 'cu2',
+    };
+    const isClosedShellD10 = z === 30 || z === 48 || z === 80;
+    const mappedMetalId = metalMap[z];
+    const detectedMetalSpec = mappedMetalId
+      ? METAL_IONS.find((m) => m.id === mappedMetalId) ?? null
+      : null;
+
+    let donorLigandId = 'h2o';
+    if (bondedNeighbors.some((n) => n.atomic_num === 6)) {
+      const hasNitrogenOnC = bondedNeighbors.some(
+        (n) =>
+          n.atomic_num === 6 &&
+          graph.bonds.some((b) => {
+            const otherId = b.from === n.id ? b.to : b.to === n.id ? b.from : null;
+            return otherId !== null && otherId !== metalAtom.id && atomById.get(otherId)?.atomic_num === 7;
+          })
+      );
+      donorLigandId = hasNitrogenOnC ? 'cn' : 'co';
+    } else if (bondedNeighbors.some((n) => n.atomic_num === 7)) {
+      donorLigandId = 'nh3';
+    } else if (bondedNeighbors.some((n) => n.atomic_num === 8)) {
+      donorLigandId = 'h2o';
+    } else if (bondedNeighbors.some((n) => n.atomic_num === 9)) {
+      donorLigandId = 'f';
+    } else if (bondedNeighbors.some((n) => n.atomic_num === 17)) {
+      donorLigandId = 'cl';
+    } else if (bondedNeighbors.some((n) => n.atomic_num === 35)) {
+      donorLigandId = 'br';
+    } else if (bondedNeighbors.some((n) => n.atomic_num === 53)) {
+      donorLigandId = 'i';
+    }
+    const detectedLigandSpec =
+      SPECTROCHEMICAL_LIGANDS.find((l) => l.id === donorLigandId) ?? SPECTROCHEMICAL_LIGANDS[4];
+    const detectedGeom: ComplexGeometry =
+      cn >= 5
+        ? 'octahedral'
+        : cn === 4 && (z === 28 || z === 29 || z === 46 || z === 78 || donorLigandId === 'cn')
+        ? 'square_planar'
+        : cn <= 4 && cn > 0
+        ? 'tetrahedral'
+        : 'octahedral';
+
+    const analysis = detectedMetalSpec
+      ? computeCftAnalysis(detectedMetalSpec, detectedLigandSpec, detectedGeom)
+      : null;
+    const donorSummary =
+      bondedNeighbors.length > 0
+        ? Array.from(new Set(bondedNeighbors.map((n) => elementByNum(n.atomic_num)?.symbol ?? `#${n.atomic_num}`))).join(' / ')
+        : '未成键裸金属离子（按水合配体估算）';
+    const metalSymbol = elementByNum(metalAtom.atomic_num)?.symbol ?? `#${metalAtom.atomic_num}`;
+    return {
+      metalAtom,
+      metalSymbol,
+      cn,
+      donorSummary,
+      isClosedShellD10,
+      detectedMetalSpec,
+      detectedLigandSpec,
+      detectedGeom,
+      analysis,
+    };
+  }, [activeNode]);
+
   const acidPreset = ACID_PRESETS.find((a) => a.id === acidId) ?? ACID_PRESETS[3];
   const titration = useMemo(() => simulateTitrationCurve(acidPreset, 0.1, 25, 0.1), [acidPreset]);
   const thermo = useMemo(
@@ -277,7 +385,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
 
   // Draw 2D Schrödinger hydrogen wavefunction cross-section when active
   useEffect(() => {
-    if (inspectorTab !== 'tools' || toolSubTab !== 'schrodinger') return;
+    if (inspectorTab !== 'tools' || toolSubTab !== 'toolbox' || toolboxKind !== 'schrodinger') return;
     const canvas = psiCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -315,7 +423,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
       img.data[idx + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
-  }, [inspectorTab, toolSubTab, orbSpec, nuclearZ]);
+  }, [inspectorTab, toolSubTab, toolboxKind, orbSpec, nuclearZ]);
 
   const DEFAULT_TAB_ORDER: InspectorTab[] = ['3d', 'spec', 'quantum', 'build', 'tools'];
   const [tabOrder, setTabOrder] = useState<InspectorTab[]>(() => {
@@ -361,7 +469,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
     spec: { id: 'spec', label: '波谱', icon: <Waves className="w-3.5 h-3.5" /> },
     quantum: { id: 'quantum', label: '手性/量化', icon: <Orbit className="w-3.5 h-3.5" /> },
     build: { id: 'build', label: '模板/大分子', icon: <Dna className="w-3.5 h-3.5" /> },
-    tools: { id: 'tools', label: '配位/物化', icon: <Gem className="w-3.5 h-3.5" /> },
+    tools: { id: 'tools', label: '物化/工具', icon: <Gem className="w-3.5 h-3.5" /> },
   };
   const tabs = tabOrder.map((id) => tabMetaMap[id]);
 
@@ -378,8 +486,23 @@ export const MolecularInspectorDrawer: React.FC = () => {
         <div className="min-w-0 flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <span className="text-xs font-semibold text-slate-100 truncate">
-            分子检查器 · {activeNode?.title || '未选中'}
+            {inspectorTab === '3d' && activeTrajectory
+              ? `反应路径检查器 · ${activeTrajectory.title}`
+              : `分子检查器 · ${activeNode?.title || '未选中'}`}
           </span>
+          {inspectedIntermediate && !(inspectorTab === '3d' && activeTrajectory) && (
+            <span className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
+              中间体
+              <button
+                type="button"
+                onClick={() => inspectIntermediate(null)}
+                className="hover:opacity-80"
+                title="退出中间体检查，返回画布节点"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </span>
+          )}
           {active3DSource && inspectorTab === '3d' && (
             <span
               className={`text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded shrink-0 ${
@@ -1001,16 +1124,23 @@ export const MolecularInspectorDrawer: React.FC = () => {
             )}
             <div className="pt-1 border-t border-slate-800/80 space-y-1">
               <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">规范中文 / IUPAC 系统命名：</div>
-              {iupacZh && (
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-slate-100 break-words">
-                  {iupacZh}
-                  {activeNode?.common_name ? (
-                    <span className="ml-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                      （俗称：{activeNode.common_name}）
-                    </span>
-                  ) : null}
-                </div>
-              )}
+              {iupacZh && (() => {
+                const distinctCommon = formatDistinctCommonName(
+                  activeNode?.common_name,
+                  iupacZh,
+                  cleanNodeIupacEn || offlineIupac
+                );
+                return (
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-slate-100 break-words">
+                    {iupacZh}
+                    {distinctCommon ? (
+                      <span className="ml-1.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                        （俗称：{distinctCommon}）
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              })()}
               <div className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-300 break-all">
                 {cleanNodeIupacEn || offlineIupac || '—'}
               </div>
@@ -1493,15 +1623,15 @@ export const MolecularInspectorDrawer: React.FC = () => {
         </div>
       )}
 
-      {/* Tab 5: Inorganic CFT, Titration/Thermo, Hydrogen Schrödinger */}
+      {/* Tab 5: Molecule-bound PhysChem, Coordination Detection, and Standalone Toolbox */}
       {inspectorTab === 'tools' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden text-xs">
           <div className="p-2.5 border-b border-slate-800 flex gap-1 bg-slate-950/50 shrink-0">
             {(
               [
-                { id: 'cft', label: '晶体场 CFT', icon: <Gem className="w-3 h-3" /> },
-                { id: 'titration', label: '滴定/热力学', icon: <Activity className="w-3 h-3" /> },
-                { id: 'schrodinger', label: '氢轨道 ψ', icon: <Atom className="w-3 h-3" /> },
+                { id: 'physchem', label: '酸碱/物化', icon: <Activity className="w-3 h-3" /> },
+                { id: 'coord', label: '配位分析', icon: <Gem className="w-3 h-3" /> },
+                { id: 'toolbox', label: '独立工具箱', icon: <Wrench className="w-3 h-3" /> },
               ] as const
             ).map((s) => (
               <button
@@ -1521,313 +1651,483 @@ export const MolecularInspectorDrawer: React.FC = () => {
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
-            {toolSubTab === 'cft' && (
+            {toolSubTab === 'physchem' && (
               <>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <select
-                    value={metalId}
-                    onChange={(e) => setMetalId(e.target.value)}
-                    className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
-                  >
-                    {METAL_IONS.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={ligandId}
-                    onChange={(e) => setLigandId(e.target.value)}
-                    className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
-                  >
-                    {SPECTROCHEMICAL_LIGANDS.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.formula} ({l.nameZh})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={cftGeom}
-                    onChange={(e) => setCftGeom(e.target.value as ComplexGeometry)}
-                    className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
-                  >
-                    <option value="octahedral">八面体 Oh</option>
-                    <option value="tetrahedral">四面体 Td</option>
-                    <option value="square_planar">平面四方 D4h</option>
-                  </select>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-3">
-                  <div
-                    className="w-12 h-12 rounded-full border-2 border-slate-600 shrink-0 shadow-inner"
-                    style={{ backgroundColor: cft.observedColorHex }}
-                  />
-                  <div className="space-y-0.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                    <div className="font-semibold text-slate-100">
-                      {cft.observedColorName} ({cft.spinState})
-                    </div>
-                    <div className="font-mono text-sky-300">
-                      Δ = {cft.deltaCm1.toFixed(0)} cm⁻¹ · λ ≈ {cft.lambdaAbsNm ? `${cft.lambdaAbsNm.toFixed(0)} nm` : '无可见吸收'}
-                    </div>
-                    <div className="font-mono text-slate-400">
-                      μ = {cft.magneticMomentBM.toFixed(2)} BM · JT: {cft.jahnTeller}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
-                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-emerald-300">
-                    CFSE = {cft.cfseFormulaText} ({cft.cfseKjMol.toFixed(1)} kJ/mol)
-                  </div>
-                  {cft.spinForbidden && (
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300">
-                      注：d⁵ 高自旋跃迁为自旋禁阻（Laporte + Spin forbidden），溶液呈极浅色。
-                    </div>
-                  )}
-                  <div className="space-y-1 pt-1">
-                    {cft.levels.map((lv) => (
-                      <div
-                        key={lv.label}
-                        className="flex items-center justify-between px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
-                      >
-                        <span className="text-sky-300">{lv.label}</span>
-                        <span className="text-slate-400">
-                          {lv.energyRelDeltaO >= 0 ? `+${lv.energyRelDeltaO.toFixed(2)}` : lv.energyRelDeltaO.toFixed(2)} Δ₀
+                {activeNode && summary ? (
+                  <>
+                    <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-2.5 space-y-1.5 select-text">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-100 truncate">
+                          当前分子理化参数 · {activeNode.title}
                         </span>
-                        <span className="text-amber-300">
-                          {lv.slotElectrons.map((occ) => (occ === 2 ? '[↑↓]' : occ === 1 ? '[↑ ]' : '[  ]')).join(' ')}
+                        <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 shrink-0">
+                          {summary.formula}
                         </span>
                       </div>
-                    ))}
+                      <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                        <div className="p-1.5 rounded bg-slate-900">
+                          <div className="text-slate-400">分子量 MW</div>
+                          <div className="text-slate-100">{summary.mol_weight.toFixed(2)}</div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-900">
+                          <div className="text-slate-400">精确质量</div>
+                          <div className="text-sky-300">{summary.exact_mass.toFixed(4)}</div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-900">
+                          <div className="text-slate-400">重原子 / 键</div>
+                          <div className="text-emerald-300">
+                            {activeNode.graph.atoms.filter((a) => a.atomic_num > 1).length} / {activeNode.graph.bonds.length}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const pkaRep = predictPkaAndMicrospecies(activeNode.graph);
+                      const condRecs = recommendReactionConditions(activeNode.graph);
+                      const colors = ['#38bdf8', '#10b981', '#f59e0b', '#a855f7', '#f43f5e'];
+                      return (
+                        <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-2.5 space-y-2 select-text">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-sky-300">实时 pKa 与微物种分布（Hammett/Taft）</span>
+                            {pkaRep.isoelectricPoint !== null && (
+                              <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300">
+                                pI ≈ {pkaRep.isoelectricPoint}
+                              </span>
+                            )}
+                          </div>
+                          {pkaRep.sites.length === 0 ? (
+                            <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                              当前分子未检出水相可电离酸碱位点（pH 0–14 呈中性）。
+                            </div>
+                          ) : (
+                            <>
+                              <div className="space-y-1">
+                                {pkaRep.sites.map((site, i) => (
+                                  <div key={i} className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-900/80 rounded px-2 py-1">
+                                    <span className="text-slate-200">{site.groupLabel} (#{site.atomId})</span>
+                                    <span className="font-mono font-semibold text-amber-300">pKa ≈ {site.pka}</span>
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                                生理 pH 7.4 优势形态：<span className="text-emerald-300 font-medium">{pkaRep.dominantAtPh74.label}</span>（{pkaRep.dominantAtPh74.fractionPct}%，净电荷 {pkaRep.dominantAtPh74.netCharge > 0 ? '+' : ''}{pkaRep.dominantAtPh74.netCharge}）
+                              </div>
+                              <svg viewBox="0 0 260 90" className="w-full h-24 rounded bg-slate-900 border border-slate-800">
+                                <line x1="22" y1="74" x2="250" y2="74" stroke="#334155" strokeWidth="1" />
+                                <line x1="22" y1="10" x2="22" y2="74" stroke="#334155" strokeWidth="1" />
+                                {pkaRep.speciesLabels.map((lbl, sIdx) => {
+                                  const pts = pkaRep.curve
+                                    .map((pt) => {
+                                      const x = 22 + (pt.ph / 14) * 228;
+                                      const y = 74 - (pt.fractions[sIdx] ?? 0) * 62;
+                                      return `${x.toFixed(1)},${y.toFixed(1)}`;
+                                    })
+                                    .join(' ');
+                                  return (
+                                    <polyline
+                                      key={lbl}
+                                      fill="none"
+                                      stroke={colors[sIdx % colors.length]}
+                                      strokeWidth="1.8"
+                                      points={pts}
+                                    />
+                                  );
+                                })}
+                                <text x="22" y="86" fontSize="8" fill="#94a3b8">pH 0</text>
+                                <text x="130" y="86" fontSize="8" fill="#94a3b8">7</text>
+                                <text x="236" y="86" fontSize="8" fill="#94a3b8">14</text>
+                              </svg>
+                              {condRecs.length > 0 && (
+                                <div className="space-y-1 pt-1 border-t border-slate-800">
+                                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-emerald-300">数据驱动碱 / 溶剂条件推荐</div>
+                                  {condRecs.map((rec, rIdx) => (
+                                    <div key={rIdx} className="rounded bg-slate-900/70 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] space-y-0.5">
+                                      <div className="font-semibold text-slate-200">{rec.goal}：{rec.recommendedBaseOrReagent}</div>
+                                      <div className="text-slate-400">{rec.solvent} · {rec.tempRange}</div>
+                                      <div className="text-slate-300">{rec.rationale}</div>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </>
+                ) : (
+                  <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-slate-400">
+                    请先选中画布上的分子或反应中间体以查看实时理化与酸碱分布。
                   </div>
-                </div>
+                )}
               </>
             )}
 
-            {toolSubTab === 'titration' && (
+            {toolSubTab === 'coord' && (
               <>
-                {activeNode && (() => {
-                  const pkaRep = predictPkaAndMicrospecies(activeNode.graph);
-                  const condRecs = recommendReactionConditions(activeNode.graph);
-                  const colors = ['#38bdf8', '#10b981', '#f59e0b', '#a855f7', '#f43f5e'];
-                  return (
-                    <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-2.5 space-y-2 select-text">
+                {!activeNode ? (
+                  <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-slate-400">
+                    请先选中分子节点或中间体。
+                  </div>
+                ) : !detectedComplex ? (
+                  <div className="p-3 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                    <div className="font-semibold text-slate-200">
+                      当前分子不含过渡金属配位中心
+                    </div>
+                    <p className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 leading-relaxed">
+                      「{activeNode.title}」未检出 d 区过渡金属原子（Ti–Cu / Pd / Pt / Ru 等），因此不适用晶体场分裂（CFT）分析。如需自由演练过渡金属配合物的 d 轨道分裂与溶液显色，请使用独立工具箱。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolSubTab('toolbox');
+                        setToolboxKind('cft');
+                      }}
+                      className="cb-btn-secondary px-2.5 py-1 rounded inline-flex items-center gap-1.5 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    >
+                      <Wrench className="w-3 h-3" />
+                      打开独立 CFT 模拟器
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-sky-300">实时 pKa 与微物种分布（Hammett/Taft）</span>
-                        {pkaRep.isoelectricPoint !== null && (
-                          <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300">
-                            pI ≈ {pkaRep.isoelectricPoint}
-                          </span>
-                        )}
+                        <span className="font-semibold text-sky-300">
+                          检测到配位中心：{detectedComplex.metalSymbol} (#{detectedComplex.metalAtom.id})
+                        </span>
+                        <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
+                          CN = {detectedComplex.cn}
+                        </span>
                       </div>
-                      {pkaRep.sites.length === 0 ? (
-                        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">当前分子未检出水相可电离酸碱位点（pH 0–14 呈中性）。</div>
-                      ) : (
-                        <>
-                          <div className="space-y-1">
-                            {pkaRep.sites.map((site, i) => (
-                              <div key={i} className="flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-900/80 rounded px-2 py-1">
-                                <span className="text-slate-200">{site.groupLabel} (#{site.atomId})</span>
-                                <span className="font-mono font-semibold text-amber-300">pKa ≈ {site.pka}</span>
+                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                        配位原子：{detectedComplex.donorSummary} · 推断构型：
+                        {detectedComplex.detectedGeom === 'octahedral'
+                          ? '八面体 Oh'
+                          : detectedComplex.detectedGeom === 'square_planar'
+                          ? '平面四方 D4h'
+                          : '四面体 Td'}
+                      </div>
+                    </div>
+
+                    {detectedComplex.isClosedShellD10 ? (
+                      <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                        {detectedComplex.metalSymbol} 为 d¹⁰ 满壳层金属中心（CFSE = 0，抗磁性 μ = 0 BM，无 d–d 跃迁显色）。
+                      </div>
+                    ) : detectedComplex.analysis ? (
+                      <>
+                        <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-3">
+                          <div
+                            className="w-12 h-12 rounded-full border-2 border-slate-600 shrink-0 shadow-inner"
+                            style={{ backgroundColor: detectedComplex.analysis.observedColorHex }}
+                          />
+                          <div className="space-y-0.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                            <div className="font-semibold text-slate-100">
+                              {detectedComplex.detectedMetalSpec?.label} · {detectedComplex.detectedLigandSpec.formula} 估算：{detectedComplex.analysis.observedColorName} ({detectedComplex.analysis.spinState})
+                            </div>
+                            <div className="font-mono text-sky-300">
+                              Δ = {detectedComplex.analysis.deltaCm1.toFixed(0)} cm⁻¹ · λ ≈ {detectedComplex.analysis.lambdaAbsNm ? `${detectedComplex.analysis.lambdaAbsNm.toFixed(0)} nm` : '无可见吸收'}
+                            </div>
+                            <div className="font-mono text-slate-400">
+                              μ = {detectedComplex.analysis.magneticMomentBM.toFixed(2)} BM · JT: {detectedComplex.analysis.jahnTeller}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
+                          <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-emerald-300">
+                            CFSE = {detectedComplex.analysis.cfseFormulaText} ({detectedComplex.analysis.cfseKjMol.toFixed(1)} kJ/mol)
+                          </div>
+                          <div className="space-y-1 pt-1">
+                            {detectedComplex.analysis.levels.map((lv) => (
+                              <div
+                                key={lv.label}
+                                className="flex items-center justify-between px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+                              >
+                                <span className="text-sky-300">{lv.label}</span>
+                                <span className="text-slate-400">
+                                  {lv.energyRelDeltaO >= 0 ? `+${lv.energyRelDeltaO.toFixed(2)}` : lv.energyRelDeltaO.toFixed(2)} Δ₀
+                                </span>
+                                <span className="text-amber-300">
+                                  {lv.slotElectrons.map((occ) => (occ === 2 ? '[↑↓]' : occ === 1 ? '[↑ ]' : '[  ]')).join(' ')}
+                                </span>
                               </div>
                             ))}
                           </div>
-                          <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                            生理 pH 7.4 优势形态：<span className="text-emerald-300 font-medium">{pkaRep.dominantAtPh74.label}</span>（{pkaRep.dominantAtPh74.fractionPct}%，净电荷 {pkaRep.dominantAtPh74.netCharge > 0 ? '+' : ''}{pkaRep.dominantAtPh74.netCharge}）
-                          </div>
-                          <svg viewBox="0 0 260 90" className="w-full h-24 rounded bg-slate-900 border border-slate-800">
-                            <line x1="22" y1="74" x2="250" y2="74" stroke="#334155" strokeWidth="1" />
-                            <line x1="22" y1="10" x2="22" y2="74" stroke="#334155" strokeWidth="1" />
-                            {pkaRep.speciesLabels.map((lbl, sIdx) => {
-                              const pts = pkaRep.curve
-                                .map((pt) => {
-                                  const x = 22 + (pt.ph / 14) * 228;
-                                  const y = 74 - (pt.fractions[sIdx] ?? 0) * 62;
-                                  return `${x.toFixed(1)},${y.toFixed(1)}`;
-                                })
-                                .join(' ');
-                              return (
-                                <polyline
-                                  key={lbl}
-                                  fill="none"
-                                  stroke={colors[sIdx % colors.length]}
-                                  strokeWidth="1.8"
-                                  points={pts}
-                                />
-                              );
-                            })}
-                            <text x="22" y="86" fontSize="8" fill="#94a3b8">pH 0</text>
-                            <text x="130" y="86" fontSize="8" fill="#94a3b8">7</text>
-                            <text x="236" y="86" fontSize="8" fill="#94a3b8">14</text>
-                          </svg>
-                          {condRecs.length > 0 && (
-                            <div className="space-y-1 pt-1 border-t border-slate-800">
-                              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-emerald-300">数据驱动碱 / 溶剂条件推荐</div>
-                              {condRecs.map((rec, rIdx) => (
-                                <div key={rIdx} className="rounded bg-slate-900/70 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] space-y-0.5">
-                                  <div className="font-semibold text-slate-200">{rec.goal}：{rec.recommendedBaseOrReagent}</div>
-                                  <div className="text-slate-400">{rec.solvent} · {rec.tempRange}</div>
-                                  <div className="text-slate-300">{rec.rationale}</div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  );
-                })()}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                        已识别重过渡金属 {detectedComplex.metalSymbol}（4d/5d 元素通常呈现大分裂能低自旋配位）；精细 3d 参数模拟可切换至「独立工具箱」。
+                      </div>
+                    )}
+                  </div>
+                )}
               </>
             )}
-            {toolSubTab === 'titration' && (
+
+            {toolSubTab === 'toolbox' && (
               <>
-                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-100">多元酸碱滴定曲线</span>
-                    <select
-                      value={acidId}
-                      onChange={(e) => setAcidId(e.target.value)}
-                      className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
+                <div className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                  独立物化模拟器（与当前选中分子无关，用于教学演练与通用参数估算）
+                </div>
+                <div className="flex gap-1">
+                  {(
+                    [
+                      { id: 'cft', label: '晶体场 CFT' },
+                      { id: 'titration', label: '滴定 / Arrhenius' },
+                      { id: 'schrodinger', label: '氢轨道 ψ' },
+                    ] as const
+                  ).map((k) => (
+                    <button
+                      key={k.id}
+                      type="button"
+                      onClick={() => setToolboxKind(k.id)}
+                      className={`flex-1 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-medium ${
+                        toolboxKind === k.id
+                          ? 'cb-pill-accent font-semibold'
+                          : 'bg-slate-900 text-slate-400 hover:text-slate-200 border border-slate-800'
+                      }`}
                     >
-                      {ACID_PRESETS.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <svg viewBox="0 0 320 130" className="w-full h-32">
-                    <line x1="28" y1="108" x2="305" y2="108" stroke="#475569" strokeWidth="1" />
-                    <line x1="28" y1="12" x2="28" y2="108" stroke="#475569" strokeWidth="1" />
-                    {[0, 7, 14].map((ph) => {
-                      const y = 108 - (ph / 14) * 92;
-                      return (
-                        <text key={ph} x="22" y={y + 3} textAnchor="end" fill="#94a3b8" fontSize="9">
-                          {ph}
-                        </text>
-                      );
-                    })}
-                    <polyline
-                      fill="none"
-                      stroke="#38bdf8"
-                      strokeWidth="1.6"
-                      points={titration.points
-                        .map((pt) => {
-                          const maxV = titration.points[titration.points.length - 1]?.volumeMl || 60;
-                          const x = 28 + (pt.volumeMl / maxV) * 274;
-                          const y = 108 - (pt.pH / 14) * 92;
-                          return `${x.toFixed(1)},${y.toFixed(1)}`;
-                        })
-                        .join(' ')}
-                    />
-                  </svg>
-                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                    化学计量点：{titration.equivalencePoints.map((ep) => `${ep.volumeMl.toFixed(1)} mL (pH ${ep.pH.toFixed(2)})`).join(' · ')}
-                  </div>
+                      {k.label}
+                    </button>
+                  ))}
                 </div>
 
-                <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-                  <div className="font-semibold text-slate-100">热力学与 Arrhenius 动力学</div>
-                  <div className="grid grid-cols-2 gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                    <label className="space-y-0.5">
-                      <span className="text-slate-400">ΔH° (kJ/mol): {deltaHKj}</span>
-                      <input
-                        type="range"
-                        min={-150}
-                        max={150}
-                        value={deltaHKj}
-                        onChange={(e) => setDeltaHKj(Number(e.target.value))}
-                        className="w-full accent-sky-400"
+                {toolboxKind === 'cft' && (
+                  <>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <select
+                        value={metalId}
+                        onChange={(e) => setMetalId(e.target.value)}
+                        className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
+                      >
+                        {METAL_IONS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={ligandId}
+                        onChange={(e) => setLigandId(e.target.value)}
+                        className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
+                      >
+                        {SPECTROCHEMICAL_LIGANDS.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            {l.formula} ({l.nameZh})
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={cftGeom}
+                        onChange={(e) => setCftGeom(e.target.value as ComplexGeometry)}
+                        className="bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
+                      >
+                        <option value="octahedral">八面体 Oh</option>
+                        <option value="tetrahedral">四面体 Td</option>
+                        <option value="square_planar">平面四方 D4h</option>
+                      </select>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center gap-3">
+                      <div
+                        className="w-12 h-12 rounded-full border-2 border-slate-600 shrink-0 shadow-inner"
+                        style={{ backgroundColor: cft.observedColorHex }}
                       />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-slate-400">ΔS° (J/mol·K): {deltaSJ}</span>
-                      <input
-                        type="range"
-                        min={-250}
-                        max={250}
-                        value={deltaSJ}
-                        onChange={(e) => setDeltaSJ(Number(e.target.value))}
-                        className="w-full accent-sky-400"
+                      <div className="space-y-0.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                        <div className="font-semibold text-slate-100">
+                          {cft.observedColorName} ({cft.spinState})
+                        </div>
+                        <div className="font-mono text-sky-300">
+                          Δ = {cft.deltaCm1.toFixed(0)} cm⁻¹ · λ ≈ {cft.lambdaAbsNm ? `${cft.lambdaAbsNm.toFixed(0)} nm` : '无可见吸收'}
+                        </div>
+                        <div className="font-mono text-slate-400">
+                          μ = {cft.magneticMomentBM.toFixed(2)} BM · JT: {cft.jahnTeller}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1.5">
+                      <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono text-emerald-300">
+                        CFSE = {cft.cfseFormulaText} ({cft.cfseKjMol.toFixed(1)} kJ/mol)
+                      </div>
+                      {cft.spinForbidden && (
+                        <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300">
+                          注：d⁵ 高自旋跃迁为自旋禁阻（Laporte + Spin forbidden），溶液呈极浅色。
+                        </div>
+                      )}
+                      <div className="space-y-1 pt-1">
+                        {cft.levels.map((lv) => (
+                          <div
+                            key={lv.label}
+                            className="flex items-center justify-between px-2 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+                          >
+                            <span className="text-sky-300">{lv.label}</span>
+                            <span className="text-slate-400">
+                              {lv.energyRelDeltaO >= 0 ? `+${lv.energyRelDeltaO.toFixed(2)}` : lv.energyRelDeltaO.toFixed(2)} Δ₀
+                            </span>
+                            <span className="text-amber-300">
+                              {lv.slotElectrons.map((occ) => (occ === 2 ? '[↑↓]' : occ === 1 ? '[↑ ]' : '[  ]')).join(' ')}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {toolboxKind === 'titration' && (
+                  <>
+                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-slate-100">多元酸碱滴定曲线</span>
+                        <select
+                          value={acidId}
+                          onChange={(e) => setAcidId(e.target.value)}
+                          className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
+                        >
+                          {ACID_PRESETS.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <svg viewBox="0 0 320 130" className="w-full h-32">
+                        <line x1="28" y1="108" x2="305" y2="108" stroke="#475569" strokeWidth="1" />
+                        <line x1="28" y1="12" x2="28" y2="108" stroke="#475569" strokeWidth="1" />
+                        {[0, 7, 14].map((ph) => {
+                          const y = 108 - (ph / 14) * 92;
+                          return (
+                            <text key={ph} x="22" y={y + 3} textAnchor="end" fill="#94a3b8" fontSize="9">
+                              {ph}
+                            </text>
+                          );
+                        })}
+                        <polyline
+                          fill="none"
+                          stroke="#38bdf8"
+                          strokeWidth="1.6"
+                          points={titration.points
+                            .map((pt) => {
+                              const maxV = titration.points[titration.points.length - 1]?.volumeMl || 60;
+                              const x = 28 + (pt.volumeMl / maxV) * 274;
+                              const y = 108 - (pt.pH / 14) * 92;
+                              return `${x.toFixed(1)},${y.toFixed(1)}`;
+                            })
+                            .join(' ')}
+                        />
+                      </svg>
+                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                        化学计量点：{titration.equivalencePoints.map((ep) => `${ep.volumeMl.toFixed(1)} mL (pH ${ep.pH.toFixed(2)})`).join(' · ')}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                      <div className="font-semibold text-slate-100">热力学与 Arrhenius 动力学</div>
+                      <div className="grid grid-cols-2 gap-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                        <label className="space-y-0.5">
+                          <span className="text-slate-400">ΔH° (kJ/mol): {deltaHKj}</span>
+                          <input
+                            type="range"
+                            min={-150}
+                            max={150}
+                            value={deltaHKj}
+                            onChange={(e) => setDeltaHKj(Number(e.target.value))}
+                            className="w-full accent-sky-400"
+                          />
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="text-slate-400">ΔS° (J/mol·K): {deltaSJ}</span>
+                          <input
+                            type="range"
+                            min={-250}
+                            max={250}
+                            value={deltaSJ}
+                            onChange={(e) => setDeltaSJ(Number(e.target.value))}
+                            className="w-full accent-sky-400"
+                          />
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="text-slate-400">Eₐ (kJ/mol): {eaKj}</span>
+                          <input
+                            type="range"
+                            min={15}
+                            max={160}
+                            value={eaKj}
+                            onChange={(e) => setEaKj(Number(e.target.value))}
+                            className="w-full accent-amber-400"
+                          />
+                        </label>
+                        <label className="space-y-0.5">
+                          <span className="text-slate-400">温度 T (K): {thermoTempK}</span>
+                          <input
+                            type="range"
+                            min={200}
+                            max={600}
+                            value={thermoTempK}
+                            onChange={(e) => setThermoTempK(Number(e.target.value))}
+                            className="w-full accent-emerald-400"
+                          />
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                        <div className="p-1.5 rounded bg-slate-900">
+                          <div className="text-slate-400">ΔG°</div>
+                          <div className="text-sky-300">{thermo.deltaGKj.toFixed(1)} kJ</div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-900">
+                          <div className="text-slate-400">K_eq</div>
+                          <div className="text-emerald-300">{thermo.kEq.toExponential(1)}</div>
+                        </div>
+                        <div className="p-1.5 rounded bg-slate-900">
+                          <div className="text-slate-400">k (s⁻¹)</div>
+                          <div className="text-amber-300">{thermo.kArrhenius.toExponential(1)}</div>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {toolboxKind === 'schrodinger' && (
+                  <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <select
+                        value={selectedOrbId}
+                        onChange={(e) => setSelectedOrbId(e.target.value)}
+                        className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
+                      >
+                        {HYDROGEN_ORBITALS.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.label} (n={o.n}, l={o.l}, m={o.m})
+                          </option>
+                        ))}
+                      </select>
+                      <label className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 flex items-center gap-1">
+                        Z={nuclearZ}
+                        <input
+                          type="range"
+                          min={1}
+                          max={6}
+                          value={nuclearZ}
+                          onChange={(e) => setNuclearZ(Number(e.target.value))}
+                          className="w-16 accent-sky-400"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex justify-center">
+                      <canvas
+                        ref={psiCanvasRef}
+                        className="rounded-lg border border-slate-700 w-[200px] h-[200px]"
                       />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-slate-400">Eₐ (kJ/mol): {eaKj}</span>
-                      <input
-                        type="range"
-                        min={15}
-                        max={160}
-                        value={eaKj}
-                        onChange={(e) => setEaKj(Number(e.target.value))}
-                        className="w-full accent-amber-400"
-                      />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-slate-400">温度 T (K): {thermoTempK}</span>
-                      <input
-                        type="range"
-                        min={200}
-                        max={600}
-                        value={thermoTempK}
-                        onChange={(e) => setThermoTempK(Number(e.target.value))}
-                        className="w-full accent-emerald-400"
-                      />
-                    </label>
+                    </div>
+                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 text-center">
+                      Eₙ = {evalHydrogenEnergyEv(orbSpec.n, nuclearZ).toFixed(2)} eV · 蓝=+ψ · 红=−ψ
+                    </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
-                    <div className="p-1.5 rounded bg-slate-900">
-                      <div className="text-slate-400">ΔG°</div>
-                      <div className="text-sky-300">{thermo.deltaGKj.toFixed(1)} kJ</div>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-900">
-                      <div className="text-slate-400">K_eq</div>
-                      <div className="text-emerald-300">{thermo.kEq.toExponential(1)}</div>
-                    </div>
-                    <div className="p-1.5 rounded bg-slate-900">
-                      <div className="text-slate-400">k (s⁻¹)</div>
-                      <div className="text-amber-300">{thermo.kArrhenius.toExponential(1)}</div>
-                    </div>
-                  </div>
-                </div>
+                )}
               </>
-            )}
-
-            {toolSubTab === 'schrodinger' && (
-              <div className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <select
-                    value={selectedOrbId}
-                    onChange={(e) => setSelectedOrbId(e.target.value)}
-                    className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
-                  >
-                    {HYDROGEN_ORBITALS.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.label} (n={o.n}, l={o.l}, m={o.m})
-                      </option>
-                    ))}
-                  </select>
-                  <label className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 flex items-center gap-1">
-                    Z={nuclearZ}
-                    <input
-                      type="range"
-                      min={1}
-                      max={6}
-                      value={nuclearZ}
-                      onChange={(e) => setNuclearZ(Number(e.target.value))}
-                      className="w-16 accent-sky-400"
-                    />
-                  </label>
-                </div>
-                <div className="flex justify-center">
-                  <canvas
-                    ref={psiCanvasRef}
-                    className="rounded-lg border border-slate-700 w-[200px] h-[200px]"
-                  />
-                </div>
-                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 text-center">
-                  Eₙ = {evalHydrogenEnergyEv(orbSpec.n, nuclearZ).toFixed(2)} eV · 蓝=+ψ · 红=−ψ
-                </div>
-              </div>
             )}
           </div>
         </div>

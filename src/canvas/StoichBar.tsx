@@ -15,7 +15,8 @@ import {
   generateElnPrintableHtml,
   generateElnStoichCsv,
 } from '../kernel/elnExport';
-import { evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
+import { buildReactionSopCard, evaluateRouteGreenMetrics } from '../kernel/greenChemMetrics';
+import { formatCatalystDisplayName } from '../kernel/catalystRegistry';
 import { copyTextToClipboard, saveTextFile } from '../kernel/kernelBridge';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
@@ -28,6 +29,9 @@ import { useWorkspaceStore } from '../store/useWorkspaceStore';
  */
 export const StoichBar: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
+  const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const lastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
+  const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
   const updateEdgeYield = useWorkspaceStore((s) => s.updateEdgeYield);
   const updateEdgeStoichEntry = useWorkspaceStore((s) => s.updateEdgeStoichEntry);
   const reorderEdgeEntries = useWorkspaceStore((s) => s.reorderEdgeEntries);
@@ -36,7 +40,8 @@ export const StoichBar: React.FC = () => {
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
+  const [showSopCard, setShowSopCard] = useState(false);
   const [showElnMenu, setShowElnMenu] = useState(false);
   const [elnFeedback, setElnFeedback] = useState<string | null>(null);
   const stepsScrollRef = useRef<HTMLDivElement>(null);
@@ -69,7 +74,21 @@ export const StoichBar: React.FC = () => {
   if (doc.edges.length === 0) return null;
 
   const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
-  const greenMetrics = evaluateRouteGreenMetrics(doc);
+  const focusEdgeId =
+    lastSandboxReport?.edgeIds?.[0] ??
+    doc.edges.find(
+      (e) =>
+        e.reactants.some((r) => r.node_id === activeNodeId) ||
+        e.products.some((p) => p.node_id === activeNodeId) ||
+        (e.catalysts ?? []).some((c) => c.node_id === activeNodeId)
+    )?.id ??
+    doc.edges[0]?.id;
+  const greenMetrics = evaluateRouteGreenMetrics(doc, focusEdgeId);
+  const sopCard = buildReactionSopCard(doc, focusEdgeId, {
+    tempK: sandboxConditions.tempK,
+    pressureAtm: sandboxConditions.pressureAtm,
+    solvent: sandboxConditions.solvent,
+  });
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));
 
   return (
@@ -79,12 +98,13 @@ export const StoichBar: React.FC = () => {
           type="button"
           onClick={() => setCollapsed((v) => !v)}
           className="inline-flex items-center gap-1.5 text-left hover:text-[var(--cb-accent)] transition-colors"
-          title={collapsed ? '展开反应投料与化学计量计算条' : '折叠反应投料计算条以释放画布空间'}
+          title={collapsed ? '展开化学实验计算条' : '折叠化学实验计算条以释放画布空间'}
         >
           {collapsed ? <ChevronUp className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" /> : <ChevronDown className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" />}
           <Calculator className="w-3.5 h-3.5 text-[var(--cb-accent)]" />
-          <span className="font-semibold text-[var(--cb-ink)]">
-            化学计量与收率计算（{doc.edges.length} 步）
+          <span className="font-semibold text-[var(--cb-ink)]">化学实验计算</span>
+          <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))] font-medium leading-none">
+            {doc.edges.length} 步
           </span>
         </button>
         {!collapsed && (
@@ -97,11 +117,24 @@ export const StoichBar: React.FC = () => {
             className="ml-auto flex items-center gap-1.5 flex-wrap font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
             title={greenMetrics.summaryNote}
           >
-            <span className="cb-pill-success px-1.5 py-0.5 rounded font-semibold">
+            <span
+              className={`px-1.5 py-0.5 rounded font-semibold ${
+                greenMetrics.grade === 'A+' || greenMetrics.grade === 'A'
+                  ? 'cb-pill-success'
+                  : greenMetrics.grade === 'B'
+                    ? 'cb-pill-warn'
+                    : 'bg-rose-500/15 text-rose-500 border border-rose-500/30'
+              }`}
+            >
               绿色评级 {greenMetrics.grade}
             </span>
+            {greenMetrics.independentRouteCount > 1 && (
+              <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-medium">
+                当前链路 · {greenMetrics.stepCount} 步
+              </span>
+            )}
             <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-medium">
-              总收率 {greenMetrics.overallYieldPct}%
+              {greenMetrics.stepCount > 1 ? '链路收率' : '单步收率'} {greenMetrics.overallYieldPct}%
             </span>
             <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-medium">
               AE {greenMetrics.atomEconomyPct}%
@@ -128,6 +161,18 @@ export const StoichBar: React.FC = () => {
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
+            )}
+            {sopCard && (
+              <button
+                type="button"
+                onClick={() => setShowSopCard((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans font-medium ${
+                  showSopCard ? 'cb-btn-primary' : 'cb-btn-secondary'
+                }`}
+                title="展开/收起实验室工艺操作卡片 (投料顺序、控温气氛、尾气吸收与淬灭方案)"
+              >
+                SOP 实操卡
+              </button>
             )}
             <button
               type="button"
@@ -203,6 +248,33 @@ export const StoichBar: React.FC = () => {
         )}
       </div>
 
+      {showSopCard && sopCard && (
+        <div className="mb-1.5 rounded-lg border border-[color:var(--cb-border)] bg-[var(--cb-surface)] px-3 py-2 text-[calc(0.6875rem*var(--cb-text-scale))] space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[var(--cb-ink)]">实验室工艺操作卡片 (SOP)</span>
+            {sopCard.ehsAlerts.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 border border-rose-500/30 font-medium text-[calc(0.625rem*var(--cb-text-scale))]">
+                EHS 警示：{sopCard.ehsAlerts.join(' · ')}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[var(--cb-ink-muted)] leading-relaxed">
+            <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5">
+              <div className="font-semibold text-[var(--cb-ink)] mb-0.5">1. 投料顺序与滴加控制</div>
+              <div>{sopCard.chargingOrder}</div>
+            </div>
+            <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5">
+              <div className="font-semibold text-[var(--cb-ink)] mb-0.5">2. 控温 / 回流 / 气氛要求</div>
+              <div>{sopCard.tempAtmosphere}</div>
+            </div>
+            <div className="rounded border border-[color:var(--cb-border)] bg-[var(--cb-surface-alt)] px-2 py-1.5">
+              <div className="font-semibold text-[var(--cb-ink)] mb-0.5">3. 尾气吸收与淬灭方案</div>
+              <div>{sopCard.quenchAndScrubber}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {!collapsed && (
       <div ref={stepsScrollRef} className="flex items-stretch gap-2 overflow-x-auto pb-1">
         {doc.edges.map((edge, idx) => {
@@ -260,6 +332,9 @@ export const StoichBar: React.FC = () => {
                 {edge.reactants.map((r, rIdx) => {
                   const rNode = nodeMap.get(r.node_id);
                   const isUpstreamDerived = producedIds.has(r.node_id);
+                  const isAllEquimolar =
+                    edge.reactants.length > 1 &&
+                    edge.reactants.every((item) => Math.abs((item.equiv ?? 1) - 1) < 0.02);
                   return (
                     <div
                       key={r.node_id}
@@ -322,11 +397,21 @@ export const StoichBar: React.FC = () => {
                           void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { is_limiting: true })
                         }
                         className={`px-1 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] ${
-                          r.is_limiting ? 'cb-pill-warn' : 'cb-btn-secondary'
+                          isAllEquimolar
+                            ? 'cb-stoich-chip'
+                            : r.is_limiting
+                              ? 'cb-pill-warn'
+                              : 'cb-btn-secondary'
                         }`}
-                        title="点击设为限量试剂"
+                        title={isAllEquimolar ? '各反应物恰好等当量 (1:1)，点击可手动指定限量试剂' : '点击设为限量试剂'}
                       >
-                        {r.is_limiting ? '限量' : r.equiv === 1 ? '足量' : `${r.equiv.toFixed(2)}eq`}
+                        {isAllEquimolar
+                          ? '等当量'
+                          : r.is_limiting
+                            ? '限量'
+                            : r.equiv === 1
+                              ? '足量'
+                              : `${r.equiv.toFixed(2)}eq`}
                       </button>
                       {isUpstreamDerived ? (
                         <span className="text-[var(--cb-ink-muted)]">承接 {r.mass_g?.toFixed(2) ?? '—'}g</span>
@@ -357,8 +442,9 @@ export const StoichBar: React.FC = () => {
 
               {/* 收率调节 */}
               <div className="flex flex-col items-center px-1">
-                <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] truncate max-w-[96px]">
-                  {edge.reagents_text}
+                <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] truncate max-w-[116px]">
+                  {formatCatalystDisplayName(edge.reagents_text)}
+                  {(edge.catalysts?.length ?? 0) > 0 && !/cat\./i.test(edge.reagents_text || '') ? ' (cat.)' : ''}
                 </span>
                 <ArrowRight className="w-4 h-4 text-[var(--cb-ink-muted)] my-0.5" />
                 <label className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)]">

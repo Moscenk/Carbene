@@ -947,3 +947,34 @@ pub fn predict_graphedit_offline(
         custom_dir.as_deref(),
     )
 }
+
+#[tauri::command]
+pub fn save_crash_autosave(app: AppHandle, snapshot_json: String) -> Result<String, String> {
+    crate::storage::save_crash_autosave_json(&app, &snapshot_json)
+}
+
+#[tauri::command]
+pub fn load_crash_autosave(app: AppHandle) -> Result<Option<String>, String> {
+    crate::storage::load_crash_autosave_json(&app)
+}
+
+#[tauri::command]
+pub fn clear_crash_autosave(app: AppHandle) -> Result<(), String> {
+    crate::storage::clear_crash_autosave_file(&app)
+}
+
+#[tauri::command]
+pub fn force_close_main_window(app: AppHandle) -> Result<(), String> {
+    let _ = crate::storage::clear_crash_autosave_file(&app);
+    #[cfg(desktop)]
+    {
+        use tauri::Manager;
+        if let Some(window) = app
+            .get_webview_window("main")
+            .or_else(|| app.webview_windows().values().next().cloned())
+        {
+            let _ = window.destroy();
+        }
+    }
+    Ok(())
+}

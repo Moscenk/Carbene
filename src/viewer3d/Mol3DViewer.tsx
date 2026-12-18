@@ -319,6 +319,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
   const active3DSdf = useWorkspaceStore((s) => s.active3DSdf);
   const active3DSource = useWorkspaceStore((s) => s.active3DSource);
   const active3DError = useWorkspaceStore((s) => s.active3DError);
@@ -355,6 +356,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
 
   const [trajFrame, setTrajFrame] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
+  const lastFramedKeyRef = useRef<string | null>(null);
   const [vibDataset, setVibDataset] = useState<ParsedVibrationDataset | null>(null);
   const [vibModeIdx, setVibModeIdx] = useState(0);
   const [vibFrame, setVibFrame] = useState(0);
@@ -373,7 +375,13 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     void getOrcaStatus().then((st) => setOrcaReady(st.available));
   }, [xtbCustomPath]);
 
-  const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+  const activeNode = inspectedIntermediate
+    ? {
+        id: inspectedIntermediate.id,
+        title: inspectedIntermediate.title,
+        graph: inspectedIntermediate.graph,
+      }
+    : doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
   useEffect(() => {
     if (customCubeData || !active3DSdf || !activeNode?.graph || orbitalOverlay3D === 'none') {
@@ -421,6 +429,173 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         viewer.setStyle(sel, { sphere: { scale: 0.92, colorscheme: 'Jmol' } });
       } else {
         viewer.setStyle(sel, { stick: { radius: 0.18, colorscheme: 'Jmol' } });
+        // 棒状模式兜底：3Dmol.js 的 stick 仅渲染化学键圆柱，无键单原子（如金属单质、裸离子或单原子片段）需补球显示以防隐身
+        try {
+          const matchedAtoms = (viewer.selectedAtoms(sel) as Array<{ serial?: number; bonds?: unknown[] }>) ?? [];
+          const unbondedSerials = matchedAtoms
+            .filter((a) => !a.bonds || a.bonds.length === 0)
+            .map((a) => a.serial)
+            .filter((s): s is number => typeof s === 'number');
+          for (const serial of unbondedSerials) {
+            viewer.setStyle(
+              { serial },
+              { sphere: { scale: 0.30, colorscheme: 'Jmol' } }
+            );
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      // 离子键灰色虚线渲染：
+      // 1) 从 SDF M  CHG 与 graph 共同解析形式电荷，确保与含氢 3Dmol 原子索引一致；
+      // 2) 严格执行 3D 线段防遮挡检测（禁止虚线穿过第三方原子）；
+      // 3) 优先 1 对 1 电荷均衡配对，合理距离上限 <= 3.6 Å（近距螯合副配位 <= 3.1 Å，绝不拉出穿模长虚线）。
+      if (style !== 'sphere') {
+        try {
+          const allAtoms = (viewer.selectedAtoms(sel) as Array<{
+            serial?: number;
+            index?: number;
+            elem?: string;
+            x?: number;
+            y?: number;
+            z?: number;
+            bonds?: number[];
+          }>) ?? [];
+          const sdfFormalCharges: number[] = [];
+          if (sdf) {
+            const sLines = sdf.split(/\r?\n/);
+            if (sLines.length >= 5) {
+              const nA = parseInt(sLines[3].slice(0, 3).trim(), 10);
+              const nB = parseInt(sLines[3].slice(3, 6).trim(), 10);
+              if (Number.isFinite(nA) && nA > 0) {
+                for (let k = 0; k < nA; k++) {
+                  const chgCode = parseInt((sLines[4 + k] ?? '').slice(36, 39).trim(), 10);
+                  sdfFormalCharges.push(chgCode >= 1 && chgCode <= 7 ? 4 - chgCode : 0);
+                }
+                for (let k = 4 + nA + Math.max(0, nB); k < sLines.length; k++) {
+                  const ln = sLines[k];
+                  if (!ln || ln.startsWith('M  END')) break;
+                  if (ln.startsWith('M  CHG')) {
+                    const parts = ln.slice(6).trim().split(/\s+/).map(Number);
+                    const cnt = parts[0] || 0;
+                    for (let m = 0; m < cnt; m++) {
+                      const aIdx = (parts[1 + m * 2] || 0) - 1;
+                      const val = parts[2 + m * 2] || 0;
+                      if (aIdx >= 0 && aIdx < sdfFormalCharges.length) sdfFormalCharges[aIdx] = val;
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          const METAL_ELEMS = new Set([
+            'Li', 'Na', 'K', 'Rb', 'Cs', 'Be', 'Mg', 'Ca', 'Sr', 'Ba',
+            'Al', 'Fe', 'Cu', 'Zn', 'Ag', 'Mn', 'Cr', 'Co', 'Ni', 'Pd', 'Pt', 'Ti', 'Sn', 'Pb',
+          ]);
+          const ANION_ELEMS = new Set(['O', 'N', 'F', 'Cl', 'Br', 'I', 'S', 'C']);
+          const graphCharges = graph?.atoms ?? [];
+          const cations: Array<{ x: number; y: number; z: number; idx: number; bonded: Set<number> }> = [];
+          const anions: Array<{ x: number; y: number; z: number; idx: number; bonded: Set<number> }> = [];
+          for (let i = 0; i < allAtoms.length; i++) {
+            const a = allAtoms[i];
+            if (typeof a.x !== 'number' || typeof a.y !== 'number' || typeof a.z !== 'number') continue;
+            const idx = typeof a.index === 'number' ? a.index : i;
+            const fc =
+              idx < sdfFormalCharges.length
+                ? sdfFormalCharges[idx]
+                : (graphCharges[idx]?.formal_charge ?? 0);
+            const elem = a.elem || '';
+            const bonded = new Set<number>(Array.isArray(a.bonds) ? a.bonds : []);
+            const isUnbonded = bonded.size === 0;
+            if (fc > 0 || (isUnbonded && METAL_ELEMS.has(elem))) {
+              cations.push({ x: a.x, y: a.y, z: a.z, idx, bonded });
+            } else if (fc < 0 || (isUnbonded && ANION_ELEMS.has(elem))) {
+              anions.push({ x: a.x, y: a.y, z: a.z, idx, bonded });
+            }
+          }
+
+          // 3D 线段遮挡检测：若两原子连线在中间段穿过任意第三方原子，则不画穿模虚线
+          const isSegmentOccluded = (
+            a: { x: number; y: number; z: number; idx: number },
+            b: { x: number; y: number; z: number; idx: number }
+          ): boolean => {
+            const abx = b.x - a.x;
+            const aby = b.y - a.y;
+            const abz = b.z - a.z;
+            const ab2 = abx * abx + aby * aby + abz * abz;
+            if (ab2 < 1e-4) return false;
+            for (let k = 0; k < allAtoms.length; k++) {
+              const o = allAtoms[k];
+              if (typeof o.x !== 'number' || typeof o.y !== 'number' || typeof o.z !== 'number') continue;
+              const oIdx = typeof o.index === 'number' ? o.index : k;
+              if (oIdx === a.idx || oIdx === b.idx) continue;
+              const t = ((o.x - a.x) * abx + (o.y - a.y) * aby + (o.z - a.z) * abz) / ab2;
+              if (t <= 0.1 || t >= 0.9) continue;
+              const cx = a.x + t * abx;
+              const cy = a.y + t * aby;
+              const cz = a.z + t * abz;
+              const dPerp = Math.hypot(o.x - cx, o.y - cy, o.z - cz);
+              const hitRadius = o.elem === 'H' ? 0.65 : 1.02;
+              if (dPerp < hitRadius) return true;
+            }
+            return false;
+          };
+
+          if (cations.length > 0 && anions.length > 0) {
+            const drawnPairs = new Set<string>();
+            const anionAssignedCount = new Map<number, number>();
+            const drawIonicDash = (
+              cat: (typeof cations)[number],
+              an: (typeof anions)[number]
+            ) => {
+              const pKey = cat.idx < an.idx ? `${cat.idx}-${an.idx}` : `${an.idx}-${cat.idx}`;
+              if (drawnPairs.has(pKey)) return;
+              drawnPairs.add(pKey);
+              anionAssignedCount.set(an.idx, (anionAssignedCount.get(an.idx) ?? 0) + 1);
+              viewer.addCylinder({
+                start: { x: cat.x, y: cat.y, z: cat.z },
+                end: { x: an.x, y: an.y, z: an.z },
+                radius: 0.052,
+                dashed: true,
+                dashLength: 0.17,
+                gapLength: 0.14,
+                color: '#94a3b8',
+                fromCap: 1,
+                toCap: 1,
+              } as unknown as Record<string, unknown>);
+            };
+
+            // 第一轮：按距离与未分配优先为每个阳离子匹配 1 个最近且无遮挡的主配位阴离子（<= 4.2 Å）
+            for (const cat of cations) {
+              const cands = anions
+                .filter((an) => cat.idx !== an.idx && !cat.bonded.has(an.idx))
+                .map((an) => ({
+                  an,
+                  d: Math.hypot(cat.x - an.x, cat.y - an.y, cat.z - an.z),
+                }))
+                .filter((c) => c.d <= 4.2 && !isSegmentOccluded(cat, c.an))
+                .sort((x, y) => {
+                  const ax = anionAssignedCount.get(x.an.idx) ?? 0;
+                  const ay = anionAssignedCount.get(y.an.idx) ?? 0;
+                  if (ax !== ay && x.d <= 3.6 && y.d <= 3.6) return ax - ay;
+                  return x.d - y.d;
+                });
+              if (cands.length > 0) {
+                drawIonicDash(cat, cands[0].an);
+                // 第二轮：仅对真实近距螯合/桥连配位（<= 3.1 Å 且无遮挡）补充次级离子虚线
+                for (let ci = 1; ci < cands.length; ci++) {
+                  if (cands[ci].d <= 3.1) {
+                    drawIonicDash(cat, cands[ci].an);
+                  }
+                }
+              }
+            }
+          }
+        } catch {
+          // ignore ionic dashed cylinder error
+        }
       }
 
       if (surface === 'vdw' || surface === 'esp') {
@@ -509,6 +684,16 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     });
     viewerRef.current = viewer;
 
+    // 统一 3D 滚轮缩放方向与主画布一致（向上滚 deltaY < 0 放大，向下滚 deltaY > 0 缩小）
+    const onUnifiedWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      viewer.zoom(factor, 0);
+      viewer.render();
+    };
+    el.addEventListener('wheel', onUnifiedWheel, { passive: false, capture: true });
+
     const ro = new ResizeObserver(() => {
       viewerRef.current?.resize();
       viewerRef.current?.render();
@@ -516,6 +701,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     ro.observe(el);
 
     return () => {
+      el.removeEventListener('wheel', onUnifiedWheel, { capture: true });
       ro.disconnect();
       viewer.clear();
       viewerRef.current = null;
@@ -595,8 +781,12 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           opacity: Math.max(0.35, Math.min(0.95, h.strength)),
         });
       }
-      if (trajFrame === 0) {
+      const trajKey = `traj:${activeTrajectory.title}:${activeTrajectory.trajectory.frameCount}`;
+      if (lastFramedKeyRef.current !== trajKey) {
+        lastFramedKeyRef.current = trajKey;
         viewer.zoomTo();
+        viewer.rotate(-22, 'x');
+        viewer.rotate(26, 'y');
         viewer.zoom(0.84);
       }
       viewer.render();
@@ -607,8 +797,12 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       const xyz = activeVibFrames[vibFrame % activeVibFrames.length];
       viewer.addModel(xyz, 'xyz');
       applyStyle(viewer, renderStyle, showHydrogens, 'none', '', false, 'none', customCubeIsoval, null);
-      if (vibFrame === 0) {
+      const vibKey = `vib:${vibDataset?.modes.length ?? 0}:${vibModeIdx}`;
+      if (lastFramedKeyRef.current !== vibKey) {
+        lastFramedKeyRef.current = vibKey;
         viewer.zoomTo();
+        viewer.rotate(-20, 'x');
+        viewer.rotate(24, 'y');
         viewer.zoom(0.84);
       }
       viewer.render();
@@ -630,8 +824,14 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
         customCubeData.content,
         activeNode?.graph
       );
-      viewer.zoomTo();
-      viewer.zoom(0.84);
+      const cubeKey = `cube:${customCubeData.name}`;
+      if (lastFramedKeyRef.current !== cubeKey) {
+        lastFramedKeyRef.current = cubeKey;
+        viewer.zoomTo();
+        viewer.rotate(-20, 'x');
+        viewer.rotate(24, 'y');
+        viewer.zoom(0.84);
+      }
       viewer.render();
       return;
     }
@@ -653,8 +853,14 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       workerHuckelCube,
       activeNode?.graph
     );
-    viewer.zoomTo();
-    viewer.zoom(0.86);
+    const sdfKey = `sdf:${activeNode?.id ?? ''}:${active3DSdf.length}:${active3DSdf.slice(0, 80)}`;
+    if (lastFramedKeyRef.current !== sdfKey) {
+      lastFramedKeyRef.current = sdfKey;
+      viewer.zoomTo();
+      viewer.rotate(-20, 'x');
+      viewer.rotate(24, 'y');
+      viewer.zoom(0.86);
+    }
     viewer.render();
   }, [
     activeTrajectory,
@@ -1003,25 +1209,27 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       {!activeTrajectory && (
         <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-900 space-y-1.5 shrink-0">
           <div className="flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
-            {isTauriRuntime() && (
-              <button
-                type="button"
-                disabled={isXtbRunning || quantumBusy !== null || !activeNodeId}
-                onClick={() => void triggerXtbRefine()}
-                className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-300 font-medium transition-colors"
-                title="使用 GFN2-xTB 优化 3D 构象并计算福井热图"
-              >
-                {isXtbRunning ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : (
-                  <Cpu className="w-3 h-3" />
-                )}
-                {isXtbRunning ? '计算中…' : 'xTB 优化'}
-                {xtbReady === true && !isXtbRunning && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                )}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={isXtbRunning || quantumBusy !== null || (!activeNodeId && !inspectedIntermediate)}
+              onClick={() => void triggerXtbRefine()}
+              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-300 font-medium transition-colors"
+              title={
+                isTauriRuntime()
+                  ? '使用 GFN2-xTB 优化 3D 构象并计算福井热图'
+                  : '浏览器轻量近似：使用 Web-UFF/EEQ 优化全元素 3D 构象并计算福井热图'
+              }
+            >
+              {isXtbRunning ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Cpu className="w-3 h-3" />
+              )}
+              {isXtbRunning ? '计算中…' : isTauriRuntime() ? 'xTB 优化' : '轻量优化 (Web)'}
+              {isTauriRuntime() && xtbReady === true && !isXtbRunning && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              )}
+            </button>
             <button
               type="button"
               disabled={quantumBusy !== null || !activeNodeId || (!isTauriRuntime() && !active3DSdf)}
@@ -1243,17 +1451,20 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               )}
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              {xtbReady && (
-                activeTrajectory.trajectory.engineSource === 'GFN2-xTB --path' ? (
+              {(xtbReady || !isTauriRuntime()) && (
+                activeTrajectory.trajectory.engineSource === 'GFN2-xTB --path' ||
+                activeTrajectory.trajectory.engineSource === 'Web-UFF/NEB' ? (
                   <span
                     className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium"
                     title={
                       activeTrajectory.trajectory.barrierKjMol !== null && activeTrajectory.trajectory.barrierKjMol !== undefined
-                        ? `GFN2-xTB --path 实算：ΔG‡ ≈ ${activeTrajectory.trajectory.barrierKjMol} kJ/mol`
-                        : 'GFN2-xTB --path 实算多帧路径'
+                        ? `${activeTrajectory.trajectory.engineSource}：ΔG‡ ≈ ${activeTrajectory.trajectory.barrierKjMol} kJ/mol`
+                        : `${activeTrajectory.trajectory.engineSource} 多帧路径`
                     }
                   >
-                    GFN2-xTB {activeTrajectory.trajectory.fromCache ? '缓存' : '实算'}
+                    {activeTrajectory.trajectory.engineSource === 'Web-UFF/NEB'
+                      ? 'Web-NEB 近似'
+                      : `GFN2-xTB ${activeTrajectory.trajectory.fromCache ? '缓存' : '实算'}`}
                   </span>
                 ) : (
                   <button
@@ -1261,9 +1472,17 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                     disabled={isRefiningTrajectoryXtb}
                     onClick={() => void refineActiveTrajectoryWithXtbPath()}
                     className="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 disabled:opacity-50 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium"
-                    title="调用桌面端 GFN2-xTB --path 计算真实量子化学 3D 反应路径"
+                    title={
+                      isTauriRuntime()
+                        ? '调用桌面端 GFN2-xTB --path 计算底物骨架 3D 反应路径'
+                        : '运行浏览器端 Web-UFF/NEB 轻量弹性带路径松弛与近似能垒估算'
+                    }
                   >
-                    {isRefiningTrajectoryXtb ? `xTB ${xtbPathProgress?.percent ?? 0}%` : 'xTB 精算路径'}
+                    {isRefiningTrajectoryXtb
+                      ? `${isTauriRuntime() ? 'xTB' : 'NEB'} ${xtbPathProgress?.percent ?? 0}%`
+                      : isTauriRuntime()
+                        ? 'xTB 骨架路径'
+                        : 'Web NEB 路径'}
                   </button>
                 )
               )}

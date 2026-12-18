@@ -197,12 +197,15 @@ export interface CustomAtomDisplayOptions {
   expandCarbonH: boolean;
   /** 展开杂原子（O/N/S/P/...）上的隐式氢为显式 X–H 单键 */
   expandHeteroH: boolean;
+  /** 显式保留反应中间体上的活性位氢（如 Wheland σ-络合物的 ipso-H） */
+  showActiveSiteH: boolean;
 }
 
 export const DEFAULT_CUSTOM_ATOM_DISPLAY: CustomAtomDisplayOptions = {
   showSkeletonCarbon: true,
   expandCarbonH: false,
   expandHeteroH: true,
+  showActiveSiteH: true,
 };
 
 export function resolveAtomDisplayFlags(
@@ -211,16 +214,16 @@ export function resolveAtomDisplayFlags(
 ): CustomAtomDisplayOptions {
   switch (mode) {
     case 'all':
-      return { showSkeletonCarbon: true, expandCarbonH: true, expandHeteroH: true };
+      return { showSkeletonCarbon: true, expandCarbonH: true, expandHeteroH: true, showActiveSiteH: true };
     case 'hetero':
-      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: true };
+      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: true, showActiveSiteH: true };
     case 'none':
-      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: false };
+      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: false, showActiveSiteH: false };
     case 'custom':
-      return custom ?? DEFAULT_CUSTOM_ATOM_DISPLAY;
+      return custom ? { ...DEFAULT_CUSTOM_ATOM_DISPLAY, ...custom } : DEFAULT_CUSTOM_ATOM_DISPLAY;
     case 'smart':
     default:
-      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: false };
+      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: false, showActiveSiteH: true };
   }
 }
 
@@ -288,6 +291,7 @@ export function expandGraphHydrogensForDisplay(
     for (const a of graph.atoms) {
       if (a.atomic_num !== 1) continue;
       if ((a.formal_charge ?? 0) !== 0 || (a.radical_electrons ?? 0) !== 0) continue;
+      if (a.is_active_site_h && flags.showActiveSiteH) continue;
       const inc = bondsByAtom0.get(a.id) ?? [];
       if (inc.length !== 1) continue;
       const b = inc[0];

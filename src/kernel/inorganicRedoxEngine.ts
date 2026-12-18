@@ -1,6 +1,7 @@
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
+import { estimateKineticBarrierBep } from './propertyReactivityEngine';
 import type { AtomNode, BondEdge, CanvasNode, ChemGraph } from './types';
-import type { SandboxDeductionResult } from './universalReactionSandbox';
+import type { SandboxDeductionResult, SandboxReactionConditions } from './universalReactionSandbox';
 
 export interface HalfReactionSpec {
   id: string;
@@ -584,7 +585,8 @@ export interface RedoxPairEvaluation {
  */
 export function evaluateRedoxPair(
   nodeA: CanvasNode,
-  nodeB: CanvasNode
+  nodeB: CanvasNode,
+  cond?: Partial<SandboxReactionConditions>
 ): RedoxPairEvaluation | null {
   const mA = matchHalfSpecies(nodeA);
   const mB = matchHalfSpecies(nodeB);
@@ -667,6 +669,94 @@ export function evaluateRedoxPair(
         newEdges: [],
       },
     };
+  }
+
+  const tempK = cond?.tempK ?? 298.15;
+  const solvent = cond?.solvent;
+  const catalystText = (cond?.catalyst ?? '').trim();
+  const lightMode = cond?.lightMode ?? 'dark';
+
+  // 通用动力学阻滞门控 1：H₂ 作为还原剂时（H–H 键能 436 kJ/mol），常温无贵金属加氢催化剂（Pt/Pd/Ni/Rh/Ru）
+  // 且非高温（< 523 K）、非光解卤化（UV + Cl₂）时，即便 ΔE° > 0 也属动力学受阻，不可判定为常温自发反应。
+  if (anode.id === 'h_plus_h2') {
+    const hasHydrogenationCat = /pt|pd|ni|rh|ru|ir|raney|铂|钯|镍|铑|钌|兰尼/i.test(catalystText);
+    const isHighTemp = tempK >= 523;
+    const isPhotoChlorination = lightMode === 'uv' && cathode.id === 'cl2_cl';
+    if (!hasHydrogenationCat && !isHighTemp && !isPhotoChlorination) {
+      const kinBlocked = estimateKineticBarrierBep('kinetically_blocked_gas', deltaG0KjMol, tempK);
+      return {
+        matched: true,
+        spontaneous: false,
+        cathode,
+        anode,
+        deltaE0Volt,
+        deltaG0KjMol,
+        electronsTransferred: nTransferred,
+        balancedEquation,
+        cathodeNodeRoleIndex: oxSide.idx,
+        anodeNodeRoleIndex: redSide.idx,
+        cathodeReactantCoeff: cReactCoeff,
+        anodeReactantCoeff: aReactCoeff,
+        cathodeProductCoeff: cProdCoeff,
+        anodeProductCoeff: aProdCoeff,
+        verdictSummary: `热力学有利但动力学受阻（ΔE° = +${deltaE0Volt.toFixed(2)} V，ΔG‡ ≈ ${kinBlocked.deltaGDaggerKjMol} kJ/mol）`,
+        deduction: {
+          matched: false,
+          reactionClass: 'kinetically_blocked_gas',
+          deltaGKjMol: deltaG0KjMol,
+          deltaGDaggerKjMol: kinBlocked.deltaGDaggerKjMol,
+          halfLifeLabel: kinBlocked.halfLifeLabel,
+          title: `热力学有利但动力学受阻（${anode.redFormula} + ${cathode.oxFormula}，无催化活化）`,
+          summary: `虽然水相标态电势差 ΔE° = +${deltaE0Volt.toFixed(2)} V（ΔG° = ${deltaG0KjMol.toFixed(1)} kJ/mol）在热力学上有利，但 H₂ 的 H–H 共价键能高达 436 kJ/mol，在 ${Math.round(tempK)} K、无 Pt/Pd/Ni 等贵金属催化剂（或高温还原条件）下活化能垒极高（ΔG‡ ≈ ${kinBlocked.deltaGDaggerKjMol} kJ/mol，${kinBlocked.halfLifeLabel}），动力学受阻、不会自发反应。`,
+          newNodes: [],
+          newEdges: [],
+        },
+      };
+    }
+  }
+
+  // 通用介质门控 2：水相标准电极电势（E°）要求离子化介质；在无溶剂（neat）或干燥非水有机溶剂、常温（< 473 K）下，
+  // 固态无机盐与金属/气体的水相离子电子转移受传质与晶格能阻滞，不可直接按 1 M 水溶液标态判为秒级自发反应。
+  if (solvent && solvent !== 'water' && solvent !== 'protic_alcohol' && tempK < 473) {
+    const fA = computeSummary(nodeA.graph).formula;
+    const fB = computeSummary(nodeB.graph).formula;
+    const hasLiquidProticAcid = [fA, fB].some((f) => ['HCl', 'ClH', 'HBr', 'BrH', 'HI', 'IH', 'H2SO4', 'H2O4S', 'HNO3', 'HO3N'].includes(f));
+    const isHalogenWithBareMetal =
+      (cathode.id === 'cl2_cl' || cathode.id === 'br2_br') &&
+      redSide.node.graph.atoms.length === 1 &&
+      redSide.node.graph.atoms[0].formal_charge === 0;
+    if (!hasLiquidProticAcid && !isHalogenWithBareMetal) {
+      const kinDry = estimateKineticBarrierBep('kinetically_blocked_gas', deltaG0KjMol, tempK);
+      const mediumLabel = solvent === 'neat' ? '无溶剂（neat）' : `无水非质子介质（${solvent}）`;
+      return {
+        matched: true,
+        spontaneous: false,
+        cathode,
+        anode,
+        deltaE0Volt,
+        deltaG0KjMol,
+        electronsTransferred: nTransferred,
+        balancedEquation,
+        cathodeNodeRoleIndex: oxSide.idx,
+        anodeNodeRoleIndex: redSide.idx,
+        cathodeReactantCoeff: cReactCoeff,
+        anodeReactantCoeff: aReactCoeff,
+        cathodeProductCoeff: cProdCoeff,
+        anodeProductCoeff: aProdCoeff,
+        verdictSummary: `无水相介质动力学受阻（${mediumLabel}，${Math.round(tempK)} K）`,
+        deduction: {
+          matched: false,
+          reactionClass: 'kinetically_blocked_gas',
+          deltaGKjMol: deltaG0KjMol,
+          deltaGDaggerKjMol: kinDry.deltaGDaggerKjMol,
+          halfLifeLabel: kinDry.halfLifeLabel,
+          title: `无水相介质动力学受阻（需水相溶剂或高温）`,
+          summary: `水相标态电势差 ΔE° = +${deltaE0Volt.toFixed(2)} V 仅适用于水相/离子化介质；当前为${mediumLabel}、${Math.round(tempK)} K，缺少离子解离与水合驱动力，固-固/固-气界面电子转移动力学受阻（ΔG‡ ≈ ${kinDry.deltaGDaggerKjMol} kJ/mol，${kinDry.halfLifeLabel}）。请切换至水相溶剂或升高温度后重试。`,
+          newNodes: [],
+          newEdges: [],
+        },
+      };
+    }
   }
 
 function splitGraphComponents(g: ChemGraph): ChemGraph[] {
@@ -762,6 +852,69 @@ function extractSpectatorAnion(g: ChemGraph): { graph: ChemGraph; charge: number
       charge: -1,
     };
   }
+  // 通用共价金属卤化物/无机盐旁观阴离子提取（如共价键表示的 FeCl3、FeCl2、CuCl2、ZnCl2、AlCl3、NaBr、KI 等）
+  const hasCarbon = g.atoms.some((a) => a.atomic_num === 6);
+  const METAL_Z = new Set([3, 11, 12, 13, 19, 20, 24, 25, 26, 28, 29, 30, 47, 82]);
+  if (!hasCarbon && g.atoms.some((a) => METAL_Z.has(a.atomic_num))) {
+    const halogens = g.atoms.filter((a) => a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53);
+    const nonMetalNonHal = g.atoms.filter(
+      (a) => !METAL_Z.has(a.atomic_num) && a.atomic_num !== 17 && a.atomic_num !== 35 && a.atomic_num !== 53
+    );
+    if (halogens.length > 0 && nonMetalNonHal.length === 0) {
+      const hz = halogens[0].atomic_num;
+      return {
+        graph: makeSpeciesGraph(
+          `spec-hal-${hz}`,
+          [{ id: 1, z: hz, x: 260, y: 190, formal_charge: -1, lone_pairs: 4 }],
+          []
+        ),
+        charge: -1,
+      };
+    }
+    const sCount = g.atoms.filter((a) => a.atomic_num === 16).length;
+    const oCount = g.atoms.filter((a) => a.atomic_num === 8).length;
+    const nCount = g.atoms.filter((a) => a.atomic_num === 7).length;
+    if (sCount === 1 && oCount === 4) {
+      return {
+        graph: makeSpeciesGraph(
+          'spec-so4-cov',
+          [
+            { id: 1, z: 16, x: 260, y: 190, formal_charge: 0 },
+            { id: 2, z: 8, x: 260, y: 140, formal_charge: 0, lone_pairs: 2 },
+            { id: 3, z: 8, x: 260, y: 240, formal_charge: 0, lone_pairs: 2 },
+            { id: 4, z: 8, x: 210, y: 190, formal_charge: -1, lone_pairs: 3 },
+            { id: 5, z: 8, x: 310, y: 190, formal_charge: -1, lone_pairs: 3 },
+          ],
+          [
+            { id: 1, from: 1, to: 2, order: 2 },
+            { id: 2, from: 1, to: 3, order: 2 },
+            { id: 3, from: 1, to: 4, order: 1 },
+            { id: 4, from: 1, to: 5, order: 1 },
+          ]
+        ),
+        charge: -2,
+      };
+    }
+    if (nCount >= 1 && oCount === nCount * 3) {
+      return {
+        graph: makeSpeciesGraph(
+          'spec-no3-cov',
+          [
+            { id: 1, z: 7, x: 260, y: 190, formal_charge: 1 },
+            { id: 2, z: 8, x: 260, y: 140, formal_charge: 0, lone_pairs: 2 },
+            { id: 3, z: 8, x: 215, y: 215, formal_charge: -1, lone_pairs: 3 },
+            { id: 4, z: 8, x: 305, y: 215, formal_charge: -1, lone_pairs: 3 },
+          ],
+          [
+            { id: 1, from: 1, to: 2, order: 2 },
+            { id: 2, from: 1, to: 3, order: 1 },
+            { id: 3, from: 1, to: 4, order: 1 },
+          ]
+        ),
+        charge: -1,
+      };
+    }
+  }
   return null;
 }
 
@@ -837,44 +990,88 @@ function pairIonsToNeutralSalt(ionA: ChemGraph, ionB: ChemGraph, idSuffix: strin
       ? [`existing:${nodeA.id}`, `existing:${nodeB.id}`]
       : [`existing:${nodeB.id}`, `existing:${nodeA.id}`];
 
-  // 通用旁观离子配对：若氧化产物带正电且氧化剂侧含旁观阴离子（如 HCl/CuSO4/AgNO3），自动拼装电中性盐产物
+  // 通用双侧旁观离子配对：所有带正电产物自动配旁观阴离子（H+ + X- 拼成共价 HX，金属阳离子拼成电中性盐），
+  // 所有带负电产物自动配旁观阳离子，杜绝卤素/酸根在产物中蒸发或输出裸离子。
   let oxProdGraph = anode.buildOxGraph();
   let oxProdTitle = anode.oxLabel;
   let redProdGraph = cathode.buildRedGraph();
   let redProdTitle = cathode.redLabel;
   let pairedWithSpectator = false;
 
+  const specAnion = extractSpectatorAnion(oxSide.node.graph) ?? extractSpectatorAnion(redSide.node.graph);
+  const specCation = extractSpectatorCation(redSide.node.graph) ?? extractSpectatorCation(oxSide.node.graph);
+
+  const neutralizeCationProduct = (
+    prodGraph: ChemGraph,
+    suffix: string,
+    roleZh: string
+  ): { graph: ChemGraph; title: string } | null => {
+    if (!specAnion || netGraphCharge(prodGraph) <= 0) return null;
+    // 特例：H+ 与卤素阴离子 X- 结合成共价卤化氢分子（HCl / HBr / HI）
+    if (
+      prodGraph.atoms.length === 1 &&
+      prodGraph.atoms[0].atomic_num === 1 &&
+      specAnion.graph.atoms.length === 1 &&
+      [17, 35, 53].includes(specAnion.graph.atoms[0].atomic_num)
+    ) {
+      const hz = specAnion.graph.atoms[0].atomic_num;
+      const hxName = hz === 17 ? '氯化氢 (HCl)' : hz === 35 ? '溴化氢 (HBr)' : '碘化氢 (HI)';
+      const hxGraph = makeSpeciesGraph(
+        `redox-hx-${suffix}`,
+        [
+          { id: 1, z: 1, x: 225, y: 190 },
+          { id: 2, z: hz, x: 295, y: 190, lone_pairs: 3 },
+        ],
+        [{ id: 1, from: 1, to: 2, order: 1 }]
+      );
+      return { graph: hxGraph, title: hxName };
+    }
+    const salt = pairIonsToNeutralSalt(prodGraph, specAnion.graph, suffix);
+    if (!salt) return null;
+    return { graph: salt, title: `${computeSummary(salt).formula}（${roleZh}）` };
+  };
+
   if (netGraphCharge(oxProdGraph) > 0) {
-    const specAnion = extractSpectatorAnion(oxSide.node.graph);
-    if (specAnion) {
-      const salt = pairIonsToNeutralSalt(oxProdGraph, specAnion.graph, `${anode.id}-salt`);
-      if (salt) {
-        oxProdGraph = salt;
-        oxProdTitle = `${computeSummary(salt).formula}（氧化产物盐）`;
-        pairedWithSpectator = true;
-      }
+    const res = neutralizeCationProduct(oxProdGraph, `${anode.id}-salt`, '氧化产物盐');
+    if (res) {
+      oxProdGraph = res.graph;
+      oxProdTitle = res.title;
+      pairedWithSpectator = true;
+    }
+  } else if (netGraphCharge(oxProdGraph) < 0 && specCation) {
+    const salt = pairIonsToNeutralSalt(specCation.graph, oxProdGraph, `${anode.id}-ox-salt`);
+    if (salt) {
+      oxProdGraph = salt;
+      oxProdTitle = `${computeSummary(salt).formula}（氧化产物盐）`;
+      pairedWithSpectator = true;
     }
   }
-  if (netGraphCharge(redProdGraph) < 0) {
-    const specCation = extractSpectatorCation(redSide.node.graph);
-    if (specCation) {
-      const salt = pairIonsToNeutralSalt(specCation.graph, redProdGraph, `${cathode.id}-salt`);
-      if (salt) {
-        redProdGraph = salt;
-        redProdTitle = `${computeSummary(salt).formula}（还原产物盐）`;
-        pairedWithSpectator = true;
-      }
+
+  if (netGraphCharge(redProdGraph) > 0) {
+    const res = neutralizeCationProduct(redProdGraph, `${cathode.id}-red-salt`, '还原产物盐');
+    if (res) {
+      redProdGraph = res.graph;
+      redProdTitle = res.title;
+      pairedWithSpectator = true;
+    }
+  } else if (netGraphCharge(redProdGraph) < 0 && specCation) {
+    const salt = pairIonsToNeutralSalt(specCation.graph, redProdGraph, `${cathode.id}-salt`);
+    if (salt) {
+      redProdGraph = salt;
+      redProdTitle = `${computeSummary(salt).formula}（还原产物盐）`;
+      pairedWithSpectator = true;
     }
   }
 
   const reactantCoeffs = [aReactCoeff, cReactCoeff];
+  const kinFast = estimateKineticBarrierBep('inorganic_redox_fast', deltaG0KjMol, tempK);
 
   const deduction: SandboxDeductionResult = {
     matched: true,
     reactionClass: 'inorganic_redox',
     deltaGKjMol: deltaG0KjMol,
-    deltaGDaggerKjMol: 18.0,
-    halfLifeLabel: '秒–分钟级',
+    deltaGDaggerKjMol: kinFast.deltaGDaggerKjMol,
+    halfLifeLabel: kinFast.halfLifeLabel,
     title: `氧化还原自发置换（ΔE° = +${deltaE0Volt.toFixed(2)} V · n = ${nTransferred}e⁻）`,
     summary: `${balancedEquation}。${verdictSummary}。现象：${cathode.phenomenon}。`,
     newNodes: [

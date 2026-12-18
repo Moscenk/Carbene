@@ -1054,6 +1054,24 @@ export async function runStage2ReactionVerification(
                 FeO: '[Fe+2].[O-2]',
                 CaO: '[Ca+2].[O-2]',
                 CaCO3: '[Ca+2].[O-]C(=O)[O-]',
+                BHO2: 'O=BO',
+                HBO2: 'O=BO',
+                B2O3: 'O=BOB=O',
+                BNaO2: '[Na+].[O-]B=O',
+                NaBO2: '[Na+].[O-]B=O',
+                BH3O3: 'OB(O)O',
+                H3BO3: 'OB(O)O',
+                B4Na2O7: '[Na+].[Na+].[O-]B1OB2OB([O-])OB(O1)O2',
+                Na2B4O7: '[Na+].[Na+].[O-]B1OB2OB([O-])OB(O1)O2',
+                ClHO4: 'O=Cl(=O)(=O)O',
+                HClO4: 'O=Cl(=O)(=O)O',
+                ClNaO4: '[Na+].[O-]Cl(=O)(=O)=O',
+                NaClO4: '[Na+].[O-]Cl(=O)(=O)=O',
+                ClKO4: '[K+].[O-]Cl(=O)(=O)=O',
+                KClO4: '[K+].[O-]Cl(=O)(=O)=O',
+                MnO2: 'O=[Mn]=O',
+                ClKO3: '[K+].[O-]Cl(=O)=O',
+                KClO3: '[K+].[O-]Cl(=O)=O',
               };
               if (KNOWN_INORG_SMILES[cleaned]) return KNOWN_INORG_SMILES[cleaned];
               if (/^([A-Z][a-z]?\d*)+$/.test(cleaned)) {
@@ -1101,7 +1119,16 @@ export async function runStage2ReactionVerification(
               })),
               byproductAudit: {
                 verdict: missingThermoData ? 'suspicious_byproduct' : 'confirmed_stable',
-                label: missingThermoData ? '热力学数据缺失 · 仅供参考' : '严格原子守恒 · 热力学平衡解',
+                label: missingThermoData
+                  ? (() => {
+                      const diagLine = inorganicGemResult!.diagnostics.find((d) => d.includes('缺失'));
+                      const m = diagLine?.match(/反应物\s+(.+?)\s+在热力学表中缺失/);
+                      const species = m?.[1]?.replace(/,\s*/g, '、');
+                      return species
+                        ? `缺 ${species} 热力学基线 · 仅供参考`
+                        : '热力学基线缺失 · 仅供参考';
+                    })()
+                  : '严格原子守恒 · 热力学平衡解',
                 rationale: inorganicGemResult!.diagnostics.join('；') || inorganicGemResult!.summaryZh,
               },
               consensusLevel: 'single_track_verified',
@@ -2634,6 +2661,17 @@ export async function runStage2ReactionVerification(
     participatingTrackLabels.push('L1-BDE-Est');
   }
 
+  const missingThermoSpecies: string[] = [];
+  if (missingThermoData && inorganicGemResult) {
+    const diagLine = inorganicGemResult.diagnostics.find((d) => d.includes('缺失'));
+    const m = diagLine?.match(/反应物\s+(.+?)\s+在热力学表中缺失/);
+    if (m?.[1]) {
+      for (const s of m[1].split(/[,，、]+/)) {
+        const t = s.trim();
+        if (t && !missingThermoSpecies.includes(t)) missingThermoSpecies.push(t);
+      }
+    }
+  }
   return {
     engine,
     status,
@@ -2643,6 +2681,7 @@ export async function runStage2ReactionVerification(
     kineticVerdict: effectiveKineticVerdict,
     deltaGSource,
     missingThermoData: missingThermoData || undefined,
+    missingThermoSpecies: missingThermoSpecies.length > 0 ? missingThermoSpecies : undefined,
     spectatorFormulas:
       inorganicGemResult?.spectatorFormulas && inorganicGemResult.spectatorFormulas.length > 0
         ? inorganicGemResult.spectatorFormulas

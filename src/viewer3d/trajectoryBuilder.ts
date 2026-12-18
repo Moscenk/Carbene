@@ -41,7 +41,7 @@ export interface ReactionTrajectory {
   /** 每帧正在形成/断裂的化学键 3D 虚线端点 */
   frameBondHints?: FrameDynamicBondHint[][];
   /** 轨迹生成引擎来源与实算能量注释 */
-  engineSource?: 'SE3-Geometric' | 'GFN2-xTB --path';
+  engineSource?: 'SE3-Geometric' | 'GFN2-xTB --path' | 'Web-UFF/NEB';
   fromCache?: boolean;
   barrierKjMol?: number | null;
   reactionEnergyKjMol?: number | null;
@@ -132,6 +132,9 @@ export const STANDARD_XH_BOND_LENGTHS: Record<string, { target: number; max: num
   N: { target: 1.01, max: 1.25 },
   F: { target: 0.92, max: 1.15 },
   C: { target: 1.09, max: 1.30 },
+  B: { target: 1.19, max: 1.40 },
+  Si: { target: 1.48, max: 1.68 },
+  Al: { target: 1.58, max: 1.85 },
   S: { target: 1.34, max: 1.55 },
   P: { target: 1.42, max: 1.62 },
   Cl: { target: 1.27, max: 1.48 },
@@ -778,19 +781,7 @@ function mapHeavyAtomsTopologically(
   return bestMap;
 }
 
-/** 三次 Catmull-Rom 样条插值（支持多关键帧平滑弧线运动） */
-function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
-  const t2 = t * t;
-  const t3 = t2 * t;
-  return (
-    0.5 *
-    (2 * p1 +
-      (-p0 + p2) * t +
-      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
-      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
-  );
-}
-
+/** 单调保形三次 Hermite 样条插值（Fritsch-Carlson 斜率限幅，杜绝非均匀关键帧过冲与回弹） */
 function sampleKeyframeCurve(
   keyframes: Array<{ xi: number; pos: Vec3[] }>,
   xi: number
@@ -806,29 +797,51 @@ function sampleKeyframeCurve(
       break;
     }
   }
-  const k0 = Math.max(0, seg - 1);
-  const k1 = seg;
-  const k2 = Math.min(n - 1, seg + 1);
-  const k3 = Math.min(n - 1, seg + 2);
-  const span = keyframes[k2].xi - keyframes[k1].xi || 1;
-  const t = Math.max(0, Math.min(1, (xi - keyframes[k1].xi) / span));
+  const h = keyframes[seg + 1].xi - keyframes[seg].xi || 1;
+  const t = Math.max(0, Math.min(1, (xi - keyframes[seg].xi) / h));
+  const t2 = t * t;
+  const t3 = t2 * t;
+  const h00 = 2 * t3 - 3 * t2 + 1;
+  const h10 = t3 - 2 * t2 + t;
+  const h01 = -2 * t3 + 3 * t2;
+  const h11 = t3 - t2;
+
   const count = keyframes[0].pos.length;
   const out: Vec3[] = new Array(count);
+  const clampedTangent = (k: number, i: number, axis: 0 | 1 | 2): number => {
+    if (k === 0) {
+      return (keyframes[1].pos[i][axis] - keyframes[0].pos[i][axis]) / (keyframes[1].xi - keyframes[0].xi || 1);
+    }
+    if (k === n - 1) {
+      return (keyframes[n - 1].pos[i][axis] - keyframes[n - 2].pos[i][axis]) / (keyframes[n - 1].xi - keyframes[n - 2].xi || 1);
+    }
+    const d0 = (keyframes[k].pos[i][axis] - keyframes[k - 1].pos[i][axis]) / (keyframes[k].xi - keyframes[k - 1].xi || 1);
+    const d1 = (keyframes[k + 1].pos[i][axis] - keyframes[k].pos[i][axis]) / (keyframes[k + 1].xi - keyframes[k].xi || 1);
+    if (d0 * d1 <= 0) return 0;
+    const avg = 0.5 * (d0 + d1);
+    const limit = 2.2 * Math.min(Math.abs(d0), Math.abs(d1));
+    return Math.sign(avg) * Math.min(Math.abs(avg), limit);
+  };
+
   for (let i = 0; i < count; i++) {
-    const a0 = keyframes[k0].pos[i];
-    const a1 = keyframes[k1].pos[i];
-    const a2 = keyframes[k2].pos[i];
-    const a3 = keyframes[k3].pos[i];
+    const p1 = keyframes[seg].pos[i];
+    const p2 = keyframes[seg + 1].pos[i];
+    const m1x = clampedTangent(seg, i, 0);
+    const m1y = clampedTangent(seg, i, 1);
+    const m1z = clampedTangent(seg, i, 2);
+    const m2x = clampedTangent(seg + 1, i, 0);
+    const m2y = clampedTangent(seg + 1, i, 1);
+    const m2z = clampedTangent(seg + 1, i, 2);
     out[i] = [
-      catmullRom(a0[0], a1[0], a2[0], a3[0], t),
-      catmullRom(a0[1], a1[1], a2[1], a3[1], t),
-      catmullRom(a0[2], a1[2], a2[2], a3[2], t),
+      h00 * p1[0] + h10 * h * m1x + h01 * p2[0] + h11 * h * m2x,
+      h00 * p1[1] + h10 * h * m1y + h01 * p2[1] + h11 * h * m2y,
+      h00 * p1[2] + h10 * h * m1z + h01 * p2[2] + h11 * h * m2z,
     ];
   }
   return out;
 }
 
-/** 轻量短程非键排斥弛豫，仅作用于反应动态组之间，保护刚性共享骨架不变形 */
+/** 短程非键排斥弛豫：维持重原子 >= 1.88 Å、含氢 >= 1.32 Å，彻底杜绝 3Dmol XYZ 距离猜键闪现伪共价棒/伪三元环 */
 function relaxCollisions(
   coords: Vec3[],
   symbols: string[],
@@ -836,7 +849,7 @@ function relaxCollisions(
   rigidScaffoldSet: Set<number>
 ): void {
   const n = coords.length;
-  for (let iter = 0; iter < 2; iter++) {
+  for (let iter = 0; iter < 6; iter++) {
     for (let i = 0; i < n; i++) {
       for (let j = i + 1; j < n; j++) {
         if (bondedSet.has(bondSetKey(i, j))) continue;
@@ -845,7 +858,7 @@ function relaxCollisions(
         const dy = coords[j][1] - coords[i][1];
         const dz = coords[j][2] - coords[i][2];
         const d = Math.hypot(dx, dy, dz);
-        const minDist = symbols[i] === 'H' || symbols[j] === 'H' ? 0.92 : 1.35;
+        const minDist = symbols[i] === 'H' || symbols[j] === 'H' ? 1.32 : 1.88;
         if (d > 1e-4 && d < minDist) {
           const push = minDist - d;
           const ux = dx / d;
@@ -854,8 +867,8 @@ function relaxCollisions(
           const wi = rigidScaffoldSet.has(i) ? 0.08 : 0.45;
           const wj = rigidScaffoldSet.has(j) ? 0.08 : 0.45;
           const wSum = wi + wj || 1;
-          const si = (push * 0.45 * wi) / wSum;
-          const sj = (push * 0.45 * wj) / wSum;
+          const si = (push * 0.48 * wi) / wSum;
+          const sj = (push * 0.48 * wj) / wSum;
           coords[i][0] -= ux * si;
           coords[i][1] -= uy * si;
           coords[i][2] -= uz * si;
@@ -866,6 +879,35 @@ function relaxCollisions(
       }
     }
   }
+}
+
+/** 3D 线段遮挡检测：若虚线端点之间穿过第三方原子球体，则抑制该虚线避免穿模 */
+function isBondHintOccluded(
+  coords: Vec3[],
+  symbols: string[],
+  u: number,
+  v: number
+): boolean {
+  const a = coords[u];
+  const b = coords[v];
+  const abx = b[0] - a[0];
+  const aby = b[1] - a[1];
+  const abz = b[2] - a[2];
+  const ab2 = abx * abx + aby * aby + abz * abz;
+  if (ab2 < 1e-4) return false;
+  for (let k = 0; k < coords.length; k++) {
+    if (k === u || k === v) continue;
+    const p = coords[k];
+    const t = ((p[0] - a[0]) * abx + (p[1] - a[1]) * aby + (p[2] - a[2]) * abz) / ab2;
+    if (t <= 0.12 || t >= 0.88) continue;
+    const cx = a[0] + t * abx;
+    const cy = a[1] + t * aby;
+    const cz = a[2] + t * abz;
+    const dPerp = Math.hypot(p[0] - cx, p[1] - cy, p[2] - cz);
+    const hitR = symbols[k] === 'H' ? 0.58 : 0.92;
+    if (dPerp < hitR) return true;
+  }
+  return false;
 }
 
 /**
@@ -1280,15 +1322,22 @@ export function buildMultiComponentReactionTrajectory(
     });
   }
 
-  // 2) 未配对的残余重原子
+  // 2) 未配对的残余重原子（分配分散外法向，避免原点附近全部堆叠在同一方向）
+  let residualDriftIdx = 0;
+  const nextDriftDir = (pos: Vec3): Vec3 => {
+    const len = Math.hypot(pos[0], pos[1], pos[2]);
+    if (len > 0.35) return [pos[0] / len, pos[1] / len, pos[2] / len];
+    const angle = (residualDriftIdx++ * 2.39996) % (Math.PI * 2);
+    return norm3([Math.cos(angle), Math.sin(angle), 0.35 * ((residualDriftIdx % 3) - 1)]);
+  };
   for (let i = 0; i < rAll.list.length; i++) {
     const ra = rAll.list[i];
     if (ra.symbol === 'H' || rFullToPFull.has(i)) continue;
-    const dVec = norm3(ra.pos);
+    const dVec = nextDriftDir(ra.pos);
     pairs.push({
       symbol: ra.symbol,
       r: ra.pos,
-      p: add3(ra.pos, scale3(dVec, 3.0)),
+      p: add3(ra.pos, scale3(dVec, 2.2)),
       rOrigIdx: i,
       pOrigIdx: null,
       rMol: ra.molIdx,
@@ -1298,10 +1347,10 @@ export function buildMultiComponentReactionTrajectory(
   for (let j = 0; j < pAll.list.length; j++) {
     const pa = pAll.list[j];
     if (pa.symbol === 'H' || usedPFull.has(j)) continue;
-    const dVec = norm3(pa.pos);
+    const dVec = nextDriftDir(pa.pos);
     pairs.push({
       symbol: pa.symbol,
-      r: add3(pa.pos, scale3(dVec, 3.0)),
+      r: add3(pa.pos, scale3(dVec, 2.2)),
       p: pa.pos,
       rOrigIdx: null,
       pOrigIdx: j,
@@ -1645,6 +1694,48 @@ export function buildMultiComponentReactionTrajectory(
         isTransfer,
       };
     };
+    const isSearTwoStep =
+      archetype === 'electrophilic_aromatic' &&
+      breakingBonds.some(
+        ([u, v]) =>
+          (symbols[u] === 'Br' && symbols[v] === 'Br') ||
+          (symbols[u] === 'Cl' && symbols[v] === 'Cl')
+      );
+    const isHBond = (u: number, v: number) => symbols[u] === 'H' || symbols[v] === 'H';
+    const searStep1FormSet = new Set<number>();
+    const searStep1LeaveSet = new Set<number>();
+    const searIpsoHSet = new Set<number>();
+    if (isSearTwoStep) {
+      const addFrag = (set: Set<number>, idx: number) => {
+        const mob = atomToMobileFrag.get(idx);
+        if (mob) {
+          for (const k of mob.frag.atomIndices) set.add(k);
+        } else {
+          set.add(idx);
+        }
+      };
+      for (const [u, v] of formingBonds) {
+        if (!isHBond(u, v)) {
+          if (!rigidScaffoldSet.has(u)) addFrag(searStep1FormSet, u);
+          if (!rigidScaffoldSet.has(v)) addFrag(searStep1FormSet, v);
+        }
+      }
+      for (const [u, v] of breakingBonds) {
+        if (isHBond(u, v)) {
+          if (symbols[u] === 'H') searIpsoHSet.add(u);
+          if (symbols[v] === 'H') searIpsoHSet.add(v);
+        } else {
+          if (!rigidScaffoldSet.has(u) && !searStep1FormSet.has(u)) addFrag(searStep1LeaveSet, u);
+          if (!rigidScaffoldSet.has(v) && !searStep1FormSet.has(v)) addFrag(searStep1LeaveSet, v);
+        }
+      }
+      // 防止 ipso-H 与其他集合冲突
+      for (const h of searIpsoHSet) {
+        searStep1FormSet.delete(h);
+        searStep1LeaveSet.delete(h);
+      }
+    }
+
     keyframes.push({ xi: 0.0, pos: pairs.map((pr) => [...pr.r] as Vec3) });
     keyframes.push({
       xi: 0.28,
@@ -1653,6 +1744,15 @@ export function buildMultiComponentReactionTrajectory(
           const base = lerpArc(idx, 0.28, 0);
           const bump = whelandBumpByIdx.get(idx);
           return bump ? add3(base, scale3(bump, 0.5)) : base;
+        }
+        if (isSearTwoStep) {
+          if (searStep1FormSet.has(idx)) return lerpArc(idx, 0.58, 0.55);
+          if (searStep1LeaveSet.has(idx)) return lerpArc(idx, 0.35, 0.25);
+          if (searIpsoHSet.has(idx)) {
+            const base = lerpArc(idx, 0.06, 0.08);
+            const bump = whelandBumpByIdx.get(idx);
+            return bump ? add3(base, scale3(bump, 0.55)) : base;
+          }
         }
         const { isFormingOnly, isBreakingOnly, isTransfer } = getPhaseFlags(idx);
         const base =
@@ -1673,6 +1773,16 @@ export function buildMultiComponentReactionTrajectory(
           const bump = whelandBumpByIdx.get(idx);
           return bump ? add3(base, bump) : base;
         }
+        if (isSearTwoStep) {
+          // Wheland INT: C-Br 已基本成键，Br-Br 已完全断裂，ipso-H 仍连在 sp3 碳上
+          if (searStep1FormSet.has(idx)) return lerpArc(idx, 0.92, 0.18);
+          if (searStep1LeaveSet.has(idx)) return lerpArc(idx, 0.80, 0.35);
+          if (searIpsoHSet.has(idx)) {
+            const base = lerpArc(idx, 0.14, 0.12);
+            const bump = whelandBumpByIdx.get(idx);
+            return bump ? add3(base, bump) : base;
+          }
+        }
         const { isFormingOnly, isBreakingOnly, isTransfer } = getPhaseFlags(idx);
         const base = isFormingOnly
           ? lerpArc(idx, 0.86, 0.3)
@@ -1692,6 +1802,12 @@ export function buildMultiComponentReactionTrajectory(
           const base = lerpArc(idx, 0.78, 0);
           const bump = whelandBumpByIdx.get(idx);
           return bump ? add3(base, scale3(bump, 0.35)) : base;
+        }
+        if (isSearTwoStep) {
+          // TS2‡: C-Br 已成实键，Br-Br 已完全脱离，ipso-H 正在向离去基转移（C···H 断键 + H···X 成键）
+          if (searStep1FormSet.has(idx)) return lerpArc(idx, 0.96, 0.05);
+          if (searStep1LeaveSet.has(idx)) return lerpArc(idx, 0.80, 0.25);
+          if (searIpsoHSet.has(idx)) return lerpArc(idx, 0.74, 0.15);
         }
         const { isBreakingOnly } = getPhaseFlags(idx);
         return isBreakingOnly ? lerpArc(idx, 0.72, 0.55) : lerpArc(idx, 0.86, 0.15);
@@ -1724,23 +1840,52 @@ export function buildMultiComponentReactionTrajectory(
     }
 
     const hints: FrameDynamicBondHint[] = [];
-    if (xi >= 0.12 && xi <= 0.82) {
-      const strength = Math.sin(((xi - 0.12) / 0.7) * Math.PI);
+    const isSearStepSplit = twoStep && archetype === 'electrophilic_aromatic';
+    if (isSearStepSplit) {
+      // SEAr 分步虚线：TS1‡ (ξ≈0.10–0.52) 显示 C···E 成键与 X···X 断键；TS2‡ (ξ≈0.55–0.94) 显示 C···H 断键与 H···X 成键
       for (const [u, v] of formingBonds.slice(0, 6)) {
-        const d = dist3(coords[u], coords[v]);
-        if (d > 1.25 && d < 4.5) {
-          hints.push({ kind: 'forming', from: coords[u], to: coords[v], strength });
+        const involvesH = symbols[u] === 'H' || symbols[v] === 'H';
+        const winStart = involvesH ? 0.54 : 0.10;
+        const winEnd = involvesH ? 0.94 : 0.54;
+        if (xi >= winStart && xi <= winEnd) {
+          const strength = Math.sin(((xi - winStart) / (winEnd - winStart)) * Math.PI);
+          const d = dist3(coords[u], coords[v]);
+          if (d > 1.05 && d < 3.9 && !isBondHintOccluded(coords, symbols, u, v)) {
+            hints.push({ kind: 'forming', from: coords[u], to: coords[v], strength });
+          }
         }
       }
-    }
-    const bStart = twoStep ? 0.35 : 0.18;
-    const bEnd = twoStep ? 0.92 : 0.85;
-    if (xi >= bStart && xi <= bEnd) {
-      const strength = Math.sin(((xi - bStart) / (bEnd - bStart)) * Math.PI);
       for (const [u, v] of breakingBonds.slice(0, 6)) {
-        const d = dist3(coords[u], coords[v]);
-        if (d > 1.25 && d < 4.8) {
-          hints.push({ kind: 'breaking', from: coords[u], to: coords[v], strength });
+        const involvesH = symbols[u] === 'H' || symbols[v] === 'H';
+        const winStart = involvesH ? 0.54 : 0.12;
+        const winEnd = involvesH ? 0.94 : 0.54;
+        if (xi >= winStart && xi <= winEnd) {
+          const strength = Math.sin(((xi - winStart) / (winEnd - winStart)) * Math.PI);
+          const d = dist3(coords[u], coords[v]);
+          if (d > 1.05 && d < 3.9 && !isBondHintOccluded(coords, symbols, u, v)) {
+            hints.push({ kind: 'breaking', from: coords[u], to: coords[v], strength });
+          }
+        }
+      }
+    } else {
+      if (xi >= 0.12 && xi <= 0.82) {
+        const strength = Math.sin(((xi - 0.12) / 0.7) * Math.PI);
+        for (const [u, v] of formingBonds.slice(0, 6)) {
+          const d = dist3(coords[u], coords[v]);
+          if (d > 1.25 && d < 3.9 && !isBondHintOccluded(coords, symbols, u, v)) {
+            hints.push({ kind: 'forming', from: coords[u], to: coords[v], strength });
+          }
+        }
+      }
+      const bStart = twoStep ? 0.35 : 0.18;
+      const bEnd = twoStep ? 0.92 : 0.85;
+      if (xi >= bStart && xi <= bEnd) {
+        const strength = Math.sin(((xi - bStart) / (bEnd - bStart)) * Math.PI);
+        for (const [u, v] of breakingBonds.slice(0, 6)) {
+          const d = dist3(coords[u], coords[v]);
+          if (d > 1.25 && d < 3.9 && !isBondHintOccluded(coords, symbols, u, v)) {
+            hints.push({ kind: 'breaking', from: coords[u], to: coords[v], strength });
+          }
         }
       }
     }
@@ -1780,7 +1925,12 @@ export function buildMultiComponentReactionTrajectory(
 export function parseMultiFrameXyzToTrajectory(
   multiFrameXyz: string,
   baseTraj: ReactionTrajectory,
-  meta?: { barrierKjMol?: number | null; reactionEnergyKjMol?: number | null; fromCache?: boolean }
+  meta?: {
+    barrierKjMol?: number | null;
+    reactionEnergyKjMol?: number | null;
+    fromCache?: boolean;
+    engineSource?: 'GFN2-xTB --path' | 'Web-UFF/NEB';
+  }
 ): ReactionTrajectory | null {
   const rawLines = multiFrameXyz.split(/\r?\n/);
   const parsedFrames: Array<Array<{ sym: string; pos: Vec3 }>> = [];
@@ -1886,7 +2036,7 @@ export function parseMultiFrameXyzToTrajectory(
     frameCount: alignedFramesXyz.length,
     atomCount: nAt,
     frameBondHints,
-    engineSource: 'GFN2-xTB --path',
+    engineSource: meta?.engineSource ?? 'GFN2-xTB --path',
     fromCache: meta?.fromCache,
     barrierKjMol: meta?.barrierKjMol ?? baseTraj.barrierKjMol,
     reactionEnergyKjMol: meta?.reactionEnergyKjMol ?? baseTraj.reactionEnergyKjMol,

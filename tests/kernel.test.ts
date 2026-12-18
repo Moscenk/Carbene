@@ -1,10 +1,17 @@
 import { runStage2ReactionVerification, validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
-import { partitionCatalystsContextual } from '../src/kernel/catalystRegistry';
+import { queryConstitutionalIsomers } from '../src/kernel/constitutionalIsomers';
+import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webXtbApprox';
+import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/kernel/catalystRegistry';
+import { buildReactionSopCard, evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
+import { buildMechanismPlan, buildReactionIntermediates } from '../src/kernel/mechanismStageBuilder';
+import { resolvePhysicalState } from '../src/kernel/physicalStateEngine';
 import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/kernel/periodicTableData';
 import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
 import { computeRuntimeEdition } from '../src/kernel/runtimeEdition';
 import {
   computePourbaixDiagram,
+  evaluateContinuousEquilibrium,
+  evaluateThermalPhaseBoundaries,
   queryPourbaixPoint,
   simulateOfflineThermoSweep,
 } from '../src/kernel/phaseDiagramEngine';
@@ -126,6 +133,7 @@ import {
   exportV2000Molfile,
   parseV2000MolfileLocal,
   balanceReactionEquation,
+  mergeDuplicateEdgeProducts,
   recomputeStoichDagLocal,
   computeMultistepCascadePlan,
   generateMultistepElnMarkdown,
@@ -7318,6 +7326,526 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #102：PCC / CrO₃ / K₂Cr₂O₇ 氧化 DIBAL-H / LiAlH₄ 全守恒产物与 Cr(VI) 摘要对齐',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #103: 无机氧化还原通用动力学/介质门控 + 共价盐双侧旁观离子守恒 + 催化展开自动排版
+  try {
+    const fecl3Graph = analyzeGraphLocal({
+      id: 't103-fecl3',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 26, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, isotope: null, pos_2d: [260, 190], pos_3d: null },
+        { id: 2, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, isotope: null, pos_2d: [260, 130], pos_3d: null },
+        { id: 3, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, isotope: null, pos_2d: [208, 220], pos_3d: null },
+        { id: 4, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, isotope: null, pos_2d: [312, 220], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
+        { id: 3, from: 1, to: 4, order: 1, stereo: 'None' },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }, false).graph;
+    const h2Graph = analyzeGraphLocal({
+      id: 't103-h2',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 1, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, isotope: null, pos_2d: [230, 190], pos_3d: null },
+        { id: 2, atomic_num: 1, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, isotope: null, pos_2d: [290, 190], pos_3d: null },
+      ],
+      bonds: [{ id: 1, from: 1, to: 2, order: 1, stereo: 'None' }],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }, false).graph;
+    const fecl3Node: CanvasNode = { id: 'n-fecl3', title: '三氯化铁', notes: '', x: 0, y: 0, graph: fecl3Graph };
+    const h2Node: CanvasNode = { id: 'n-h2', title: '氢气', notes: '', x: 0, y: 300, graph: h2Graph };
+
+    const neat298 = deduceUniverseSandboxReaction([fecl3Node, h2Node], { solvent: 'neat', tempK: 298.15 });
+    if (neat298.matched || neat298.newNodes.length > 0 || neat298.reactionClass !== 'kinetically_blocked_gas') {
+      throw new Error(`Expected FeCl3+H2 neat 298K kinetically blocked, got matched=${neat298.matched}, class=${neat298.reactionClass}, title=${neat298.title}`);
+    }
+    const water298 = deduceUniverseSandboxReaction([fecl3Node, h2Node], { solvent: 'water', tempK: 298.15 });
+    if (water298.matched || water298.newNodes.length > 0 || water298.reactionClass !== 'kinetically_blocked_gas') {
+      throw new Error(`Expected FeCl3+H2 water 298K uncatalyzed kinetically blocked, got matched=${water298.matched}, class=${water298.reactionClass}`);
+    }
+    const waterPt = deduceUniverseSandboxReaction([fecl3Node, h2Node], { solvent: 'water', tempK: 298.15, catalyst: 'Pt' });
+    const ptFormulas = waterPt.newNodes.map((n) => computeSummary(n.graph).formula).sort();
+    const hasFeCl2 = ptFormulas.some((f) => f === 'Cl2Fe' || f === 'FeCl2');
+    const hasHCl = ptFormulas.some((f) => f === 'ClH' || f === 'HCl');
+    if (!waterPt.matched || !hasFeCl2 || !hasHCl) {
+      throw new Error(`Expected FeCl3+H2/Pt water -> FeCl2 + HCl, got matched=${waterPt.matched}, formulas=${ptFormulas.join(',')}, title=${waterPt.title}`);
+    }
+
+    // 验证自动排版对催化边 + 展开中间体列的列宽与催化剂顶部避让
+    const catDoc: CanvasDocument = {
+      id: 't103-layout',
+      title: '催化展开自动排版验证',
+      nodes: [
+        { id: 'r1', title: 'R1', notes: '', x: 0, y: 0, graph: fecl3Graph },
+        { id: 'r2', title: 'R2', notes: '', x: 0, y: 0, graph: h2Graph },
+        { id: 'p1', title: 'P1', notes: '', x: 0, y: 0, graph: fecl3Graph },
+        { id: 'p2', title: 'P2', notes: '', x: 0, y: 0, graph: h2Graph },
+        { id: 'cat1', title: 'Cat', notes: '', x: 0, y: 0, graph: fecl3Graph },
+      ],
+      edges: [
+        {
+          id: 'e-cat',
+          reactants: [
+            { node_id: 'r1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 10, is_limiting: true },
+            { node_id: 'r2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 10, is_limiting: false },
+          ],
+          products: [
+            { node_id: 'p1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 10, is_limiting: false },
+            { node_id: 'p2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 10, is_limiting: false },
+          ],
+          catalysts: [{ node_id: 'cat1', loading_mol_pct: 5 }],
+          yield_percent: 90,
+          reagents_text: 'FeCl3',
+          mechanism_arrows: [],
+        },
+      ],
+    };
+    const expandedLayout = computeReactionCanvasLayout(catDoc, { expandedEdgeHeights: { 'e-cat': 234 } });
+    const gap = expandedLayout.positions['p1'].x - (expandedLayout.positions['r1'].x + 280);
+    const catBottom = expandedLayout.positions['cat1'].y + 244;
+    const ryMid103 = (expandedLayout.positions['r1'].y + expandedLayout.positions['r2'].y + 244) / 2;
+    const pyMid103 = (expandedLayout.positions['p1'].y + expandedLayout.positions['p2'].y + 244) / 2;
+    const intTopY103 = (ryMid103 + pyMid103) / 2 - 234;
+    if (gap < 540 || Math.abs((intTopY103 - 6) - catBottom - 82) > 2) {
+      throw new Error(`Auto-layout expanded catalyst circular loop failed: gap=${gap}, catBottom=${catBottom}, intTopY=${intTopY103}`);
+    }
+
+    results.push({
+      name: '回归测试 #103：FeCl₃+H₂ 通用动力学阻滞、催化全守恒配平（FeCl₂+HCl）与催化展开自动排版',
+      ok: true,
+      detail: `neat298=blocked | water298=blocked | water+Pt=${ptFormulas.join('+')} | expandedGap=${gap}px catLoopH=${(intTopY103 - 6) - catBottom}px`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #103：FeCl₃+H₂ 通用动力学阻滞、催化全守恒配平（FeCl₂+HCl）与催化展开自动排版',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #104：重复相同产物自动合并加和化学计量数 + 催化循环默认正圆间距（收起与展开一致）
+  try {
+    const h2oImp = analyzeGraphLocal({
+      id: 'h2o-imp',
+      atoms: [{ id: 1, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 2, pos_2d: [0, 0], pos_3d: null }],
+      bonds: [],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }).graph;
+    const h2oExp = analyzeGraphLocal({
+      id: 'h2o-exp',
+      atoms: [
+        { id: 1, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0], pos_3d: null },
+        { id: 2, atomic_num: 1, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [-1, 0], pos_3d: null },
+        { id: 3, atomic_num: 1, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [1, 0], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }).graph;
+    const ethanol = analyzeGraphLocal({
+      id: 'etoh',
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, pos_2d: [0, 0], pos_3d: null },
+        { id: 2, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 2, pos_2d: [1.5, 0], pos_3d: null },
+        { id: 3, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 1, pos_2d: [3, 0], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
+        { id: 2, from: 2, to: 3, order: 1, stereo: 'None' },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }).graph;
+    const dupDoc: CanvasDocument = {
+      schema_version: 2,
+      title: 'dup-prod-test',
+      nodes: [
+        { id: 'r1', title: 'R1', x: 0, y: 0, notes: '', graph: ethanol },
+        { id: 'r2', title: 'R2', x: 0, y: 300, notes: '', graph: h2oImp },
+        { id: 'cat', title: 'Cat', x: 300, y: 0, notes: '', graph: h2oImp },
+        { id: 'p1', title: '水-1', x: 500, y: 0, notes: '', graph: h2oImp },
+        { id: 'p2', title: '水-2', x: 500, y: 260, notes: '', graph: h2oExp },
+        { id: 'p3', title: '乙醇', x: 500, y: 520, notes: '', graph: ethanol },
+      ],
+      edges: [
+        {
+          id: 'e-dup',
+          reactants: [
+            { node_id: 'r1', coeff: 1, equiv: 1, mass_g: 5, moles_mmol: 0, is_limiting: true },
+            { node_id: 'r2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          ],
+          products: [
+            { node_id: 'p1', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+            { node_id: 'p2', coeff: 2, equiv: 2, mass_g: null, moles_mmol: 0, is_limiting: false },
+            { node_id: 'p3', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
+          ],
+          catalysts: [{ node_id: 'cat', coeff: 1, equiv: 0.1, mass_g: null, moles_mmol: 0, is_limiting: false }],
+          yield_percent: 90,
+          reagents_text: 'test',
+          step_label: 'test',
+          arrow_kind: 'forward',
+          mechanism_arrows: [],
+        },
+      ],
+    };
+    const merged = mergeDuplicateEdgeProducts(dupDoc);
+    const mEdge = merged.edges[0];
+    if (mEdge.products.length !== 2 || mEdge.products[0].coeff !== 3 || merged.nodes.some((n) => n.id === 'p2')) {
+      throw new Error(`Duplicate product merge failed: products=${JSON.stringify(mEdge.products)}, nodeCount=${merged.nodes.length}`);
+    }
+    const keptP1 = merged.nodes.find((n) => n.id === 'p1');
+    if (keptP1?.stoich_ratio !== 3) {
+      throw new Error(`Merged product stoich_ratio not synced: ${keptP1?.stoich_ratio}`);
+    }
+    const collapsedCatLayout = computeReactionCanvasLayout(merged);
+    const ryMid = (collapsedCatLayout.positions['r1'].y + collapsedCatLayout.positions['r2'].y + 244) / 2;
+    const pyMid = (collapsedCatLayout.positions['p1'].y + collapsedCatLayout.positions['p3'].y + 244) / 2;
+    const arrowMidY = (ryMid + pyMid) / 2;
+    const collapsedLoopH = (arrowMidY - 28) - (collapsedCatLayout.positions['cat'].y + 244);
+    if (Math.abs(collapsedLoopH - 82) > 2) {
+      throw new Error(`Collapsed catalyst loop height not circular (~82px): got ${collapsedLoopH}px`);
+    }
+    results.push({
+      name: '回归测试 #104：相同产物自动合并加和计量数（含显/隐式氢归一化）+ 催化剂默认正圆循环间距',
+      ok: true,
+      detail: `mergedProducts=${mEdge.products.length} (H2O coeff=${mEdge.products[0].coeff}, ratio=${keptP1.stoich_ratio}) | collapsedCatLoopH=${collapsedLoopH}px`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #104：相同产物自动合并加和计量数（含显/隐式氢归一化）+ 催化剂默认正圆循环间距',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  const parseSmilesV08 = (smi: string): ChemGraph => {
+    const mol = Molecule.fromSmiles(smi);
+    const atoms: ChemGraph['atoms'] = [];
+    for (let i = 0; i < mol.getAllAtoms(); i++) {
+      atoms.push({
+        id: i + 1,
+        atomic_num: mol.getAtomicNo(i),
+        formal_charge: mol.getAtomCharge(i),
+        radical_electrons: mol.getAtomRadical(i) ? 1 : 0,
+        isotope: null,
+        pos_2d: [mol.getAtomX(i) * 40, mol.getAtomY(i) * 40],
+        pos_3d: null,
+        implicit_h: mol.getImplicitHydrogens(i),
+        lone_pairs: 0,
+      });
+    }
+    const bonds: ChemGraph['bonds'] = [];
+    for (let i = 0; i < mol.getAllBonds(); i++) {
+      bonds.push({
+        id: i + 1,
+        from: mol.getBondAtom(0, i) + 1,
+        to: mol.getBondAtom(1, i) + 1,
+        order: mol.getBondOrder(i),
+        stereo: 'None',
+      });
+    }
+    return analyzeGraphLocal({
+      id: `v08-${smi}`,
+      revision: 1,
+      atoms,
+      bonds,
+      overlays: {
+        partial_charges: [],
+        charge_source: 'GasteigerL1',
+        fukui_nucleophilic: null,
+        fukui_electrophilic: null,
+        hbd_atoms: [],
+        hba_atoms: [],
+        diagnostics: [],
+      },
+    }).graph;
+  };
+
+  // 回归测试 #105（v0.8.0 模块一）：连续可逆平衡 K/α(T,P) + 超临界/热分解相态边界 + 三维晶相/离子对相态
+  try {
+    const eq1 = evaluateContinuousEquilibrium({
+      deltaGKjMol: -33,
+      tempK: 673,
+      pressureAtm: 1,
+      reactantFormulas: ['N2', 'H2'],
+      productFormulas: ['NH3'],
+      titleHint: 'Haber–Bosch 合成氨',
+    });
+    const eq200 = evaluateContinuousEquilibrium({
+      deltaGKjMol: -33,
+      tempK: 673,
+      pressureAtm: 200,
+      reactantFormulas: ['N2', 'H2'],
+      productFormulas: ['NH3'],
+      titleHint: 'Haber–Bosch 合成氨',
+    });
+    if (!(eq200.conversionPct > eq1.conversionPct + 15) || eq1.curvePoints.length < 20) {
+      throw new Error(`Haber-Bosch P-sensitivity failed: 1atm=${eq1.conversionPct}% vs 200atm=${eq200.conversionPct}%`);
+    }
+    const boundaries = evaluateThermalPhaseBoundaries({
+      tempK: 738,
+      pressureAtm: 1,
+      solvent: 'water',
+      species: [
+        { title: '氢化铝锂', formula: 'AlH4Li' },
+        { title: '偏铝酸钾', formula: 'AlKO2' },
+      ],
+    });
+    if (!boundaries.some((b) => b.kind === 'solvent_supercritical')) {
+      throw new Error('Expected solvent_supercritical warning at 738 K water');
+    }
+    if (!boundaries.some((b) => b.kind === 'thermal_decomposition')) {
+      throw new Error('Expected thermal_decomposition warning for LiAlH4 at 738 K');
+    }
+    const bho2Graph = parseSmilesV08('O=BO');
+    const bho2State = resolvePhysicalState(bho2Graph, 298.15, 'neat', '偏硼酸');
+    if (bho2State.state !== 's') {
+      throw new Error(`Expected BHO2 to be solid (s) at 298 K, got ${bho2State.state}`);
+    }
+    const ionPairGraph = parseSmilesV08('C[S+](C)O.[O-]S(=O)(=O)O');
+    const ionPairState = resolvePhysicalState(ionPairGraph, 298.15, 'neat', 'DMSO 质子化硫酸氢盐');
+    if (ionPairState.state === 'g') {
+      throw new Error('Tight ion-pair [Me2S+-OH][HSO4-] must not be gas (g) at 298 K');
+    }
+    results.push({
+      name: '回归测试 #105（v0.8.0 模块一）：连续可逆平衡 K/α(T,P) + 超临界/热分解边界 + 晶相/离子对相态',
+      ok: true,
+      detail: `NH3@673K: 1atm=${eq1.conversionPct}% -> 200atm=${eq200.conversionPct}% | boundaries=${boundaries.length} | BHO2=${bho2State.badge} | ionPair=${ionPairState.badge}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #105（v0.8.0 模块一）：连续可逆平衡 K/α(T,P) + 超临界/热分解边界 + 晶相/离子对相态',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #106（v0.8.0 模块二 & 三）：助剂角色分离 + 内部ID清洗 + 动态物种机理文案 + 无机催化表面中间体
+  try {
+    const rolesHaber = partitionCatalystsContextual([
+      { formula: 'N2', title: '氮气' },
+      { formula: 'H2', title: '氢气' },
+      { formula: 'Fe', title: '铁催化剂' },
+      { formula: 'K2O', title: '氧化钾' },
+      { formula: 'Al2O3', title: '氧化铝' },
+    ]);
+    if (rolesHaber[3].role !== 'ligand' || rolesHaber[4].role !== 'ligand') {
+      throw new Error(`Expected K2O & Al2O3 to be promoters in Haber-Bosch, got ${rolesHaber[3].role}/${rolesHaber[4].role}`);
+    }
+    const rolesSolid = partitionCatalystsContextual([
+      { formula: 'K2O', title: '氧化钾' },
+      { formula: 'Al2O3', title: '氧化铝' },
+    ]);
+    if (rolesSolid[0].role !== 'substrate' || rolesSolid[1].role !== 'substrate') {
+      throw new Error(`Standalone K2O + Al2O3 should stay substrates, got ${rolesSolid[0].role}/${rolesSolid[1].role}`);
+    }
+    const cleanCat = formatCatalystDisplayName('fe_cat');
+    if (/fe_cat/i.test(cleanCat) || !cleanCat.includes('铁')) {
+      throw new Error(`formatCatalystDisplayName leaked internal id: ${cleanCat}`);
+    }
+    const planBr = buildMechanismPlan({
+      title: '苯 + 液溴 —[FeBr3]→ 溴苯 + HBr',
+      reactionClass: 'general',
+      reactantTitles: ['苯', '液溴'],
+      productTitles: ['溴苯', '溴化氢'],
+    });
+    if (planBr.mechanismName.includes('极性成键–断键基元路径') || planBr.stages.some((s) => s.description.includes('浓硫酸'))) {
+      throw new Error(`Dynamic SEAr mechanism copy failed: ${planBr.mechanismName}`);
+    }
+    const mno2Int = buildReactionIntermediates({
+      title: '过氧化氢在二氧化锰催化下分解',
+      reactants: [{ title: '过氧化氢', graph: parseSmilesV08('OO') }],
+      catalysts: [{ title: '二氧化锰', graph: parseSmilesV08('O=[Mn]=O') }],
+    });
+    if (mno2Int.length === 0 || !mno2Int[0].role.includes('多相催化表面中间态')) {
+      throw new Error(`Expected MnO2 + H2O2 catalytic surface intermediate, got ${mno2Int.length}`);
+    }
+    results.push({
+      name: '回归测试 #106（v0.8.0 模块二&三）：助剂角色分离 + 内部ID清洗 + 动态物种机理文案 + MnO2表面中间体',
+      ok: true,
+      detail: `promoters=ok | catName=${cleanCat} | mech=${planBr.mechanismName} | int=${mno2Int[0].title}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #106（v0.8.0 模块二&三）：助剂角色分离 + 内部ID清洗 + 动态物种机理文案 + MnO2表面中间体',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #107（v0.8.0 模块四）：EHS红牌降级（Br2+HBr 禁评 A+）+ 实验室工艺操作卡 (SOP) 自动生成
+  try {
+    const brDoc: CanvasDocument = {
+      schema_version: 2,
+      title: 'bromination-sop-test',
+      nodes: [
+        { id: 'b1', title: '苯', x: 0, y: 0, notes: '', graph: parseSmilesV08('c1ccccc1') },
+        { id: 'b2', title: '液溴', x: 0, y: 200, notes: '', graph: parseSmilesV08('BrBr') },
+        { id: 'b3', title: '溴苯', x: 400, y: 0, notes: '', graph: parseSmilesV08('Brc1ccccc1') },
+        { id: 'b4', title: '溴化氢', x: 400, y: 200, notes: '', graph: parseSmilesV08('Br') },
+      ],
+      edges: [
+        {
+          id: 'e-br',
+          reactants: [
+            { node_id: 'b1', coeff: 1, equiv: 1, mass_g: 7.8, moles_mmol: 100, is_limiting: true },
+            { node_id: 'b2', coeff: 1, equiv: 1, mass_g: 16.0, moles_mmol: 100, is_limiting: false },
+          ],
+          products: [
+            { node_id: 'b3', coeff: 1, equiv: 1, mass_g: 14.1, moles_mmol: 90, is_limiting: false },
+            { node_id: 'b4', coeff: 1, equiv: 1, mass_g: 7.3, moles_mmol: 90, is_limiting: false },
+          ],
+          yield_percent: 90,
+          reagents_text: 'FeBr3',
+          step_label: 'SEAr 溴代',
+          arrow_kind: 'forward',
+          mechanism_arrows: [],
+        },
+      ],
+    };
+    const gm = evaluateRouteGreenMetrics(brDoc, 'e-br');
+    if (!gm || gm.grade === 'A+' || gm.grade === 'A' || gm.hazardPenalties.length < 2) {
+      throw new Error(`Expected Br2+HBr EHS red-card downgrade below A, got grade=${gm?.grade}, penalties=${gm?.hazardPenalties.length}`);
+    }
+    const sop = buildReactionSopCard(brDoc, 'e-br', { tempK: 298.15, pressureAtm: 1, solvent: 'dcm' });
+    if (!sop || !sop.chargingOrder.includes('液溴') || !sop.quenchAndScrubber.includes('NaOH')) {
+      throw new Error(`Lab SOP card missing expected bromine charging/scrubber guidance`);
+    }
+    results.push({
+      name: '回归测试 #107（v0.8.0 模块四）：EHS红牌降级 (Br2+HBr 禁评 A+) + Lab SOP 实操卡自动生成',
+      ok: true,
+      detail: `grade=${gm.grade} | penalties=${gm.hazardPenalties.length} | SOP charging+scrubber=ok`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #107（v0.8.0 模块四）：EHS红牌降级 (Br2+HBr 禁评 A+) + Lab SOP 实操卡自动生成',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #108（v0.8.0 立体异构修复）：苯环/小环禁止枚举跨环 E/Z，非环烯烃正常枚举 2 个 E/Z
+  try {
+    const benzeneGraph = parseSmilesV08('c1ccccc1');
+    const benzIso = enumerateStereoisomers(benzeneGraph);
+    if (benzIso.length !== 1) {
+      throw new Error(`Expected benzene to have 1 stereoisomer (no ring E/Z), got ${benzIso.length}`);
+    }
+    const butene2 = parseSmilesV08('CC=CC');
+    const buteneIso = enumerateStereoisomers(butene2);
+    if (buteneIso.length !== 2) {
+      throw new Error(`Expected acyclic 2-butene to have 2 E/Z stereoisomers, got ${buteneIso.length}`);
+    }
+    results.push({
+      name: '回归测试 #108（v0.8.0 立体异构修复）：苯环禁跨环 E/Z（仅 1 种）+ 非环 2-丁烯正确枚举 E/Z（2 种）',
+      ok: true,
+      detail: `benzene=${benzIso.length} | 2-butene=${buteneIso.length}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #108（v0.8.0 立体异构修复）：苯环禁跨环 E/Z（仅 1 种）+ 非环 2-丁烯正确枚举 E/Z（2 种）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #109（v0.8.0 构造异构查询与拓扑校验）：查表 + 树图遍历 + SMILES 分子式逐一校验
+  try {
+    const c5 = queryConstitutionalIsomers('C5H12');
+    const c7 = queryConstitutionalIsomers('C7H16');
+    const c6h6 = queryConstitutionalIsomers('C6H6');
+    if (c5.entries.length !== 3) {
+      throw new Error(`Expected 3 C5H12 isomers, got ${c5.entries.length}`);
+    }
+    if (c7.entries.length !== 9 || c7.source !== 'tree-enumerated') {
+      throw new Error(`Expected 9 tree-enumerated C7H16 isomers, got ${c7.entries.length} (${c7.source})`);
+    }
+    if (c6h6.entries.length !== 6) {
+      throw new Error(`Expected 6 C6H6 valence isomers, got ${c6h6.entries.length}`);
+    }
+    // 校验典型分子式表中的所有 SMILES 均可解析且分子式精确吻合
+    for (const f of ['C2H6O', 'C2H4O2', 'C3H6O', 'C4H10O', 'C6H6', 'C7H8O']) {
+      const q = queryConstitutionalIsomers(f);
+      for (const e of q.entries) {
+        const g = parseSmilesV08(e.smiles);
+        const actual = computeSummary(g).formula;
+        if (actual !== f) {
+          throw new Error(`Constitutional isomer SMILES mismatch for ${f}: ${e.nameZh} (${e.smiles}) parsed as ${actual}`);
+        }
+      }
+    }
+    results.push({
+      name: '回归测试 #109（v0.8.0 构造异构查询）：C5H12(3) / C7H16树枚举(9) / C6H6(6) 及全表 SMILES 分子式校验',
+      ok: true,
+      detail: `C5H12=${c5.entries.length} | C7H16=${c7.entries.length} (${c7.source}) | C6H6=${c6h6.entries.length}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #109（v0.8.0 构造异构查询）：C5H12(3) / C7H16树枚举(9) / C6H6(6) 及全表 SMILES 分子式校验',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #110（v0.8.0 Web 端低精度 xTB 复刻）：Web-UFF/EEQ 离子对优化 + EEQ/Fukui + Web-UFF/NEB 路径
+  try {
+    const metaborateGraph = parseSmilesV08('O=B[O-].[Na+]');
+    const metaborateXyz = [
+      '4',
+      'NaBO2 test',
+      'O  1.250  0.000  0.000',
+      'B  0.000  0.000  0.000',
+      'O -1.250  0.000  0.000',
+      'Na -6.500  0.200  0.000',
+    ].join('\n');
+    const refined = runWebApproxRefine(metaborateGraph, metaborateXyz, 'none');
+    if (
+      refined.optimized_coords_3d.length !== 4 ||
+      refined.partial_charges.length !== 4 ||
+      refined.fukui_electrophilic.length !== 4
+    ) {
+      throw new Error(`runWebApproxRefine invalid result: coords=${refined.optimized_coords_3d.length}`);
+    }
+    const oNeg = refined.optimized_coords_3d[2];
+    const naPos = refined.optimized_coords_3d[3];
+    const dist = Math.hypot(oNeg[0] - naPos[0], oNeg[1] - naPos[1], oNeg[2] - naPos[2]);
+    if (!Number.isFinite(dist) || dist >= 5.2) {
+      throw new Error(`Expected Web-UFF/EEQ to pull Na+ closer to O- from 5.25 A, got ${dist.toFixed(2)} A`);
+    }
+    const reactXyz = [
+      '3',
+      'r',
+      'C 0.0 0.0 0.0',
+      'O 1.4 0.0 0.0',
+      'H 2.4 0.0 0.0',
+    ].join('\n');
+    const prodXyz = [
+      '3',
+      'p',
+      'C 0.0 0.0 0.0',
+      'O 1.2 0.0 0.0',
+      'H -1.1 0.0 0.0',
+    ].join('\n');
+    const neb = runWebApproxReactionPath(reactXyz, prodXyz, 0, 1, null);
+    if (neb.path_points !== 21 || neb.barrier_kj_mol === null || !Number.isFinite(neb.barrier_kj_mol)) {
+      throw new Error(`runWebApproxReactionPath failed: points=${neb.path_points}, barrier=${neb.barrier_kj_mol}`);
+    }
+    results.push({
+      name: '回归测试 #110（v0.8.0 Web端低精度xTB）：Web-UFF/EEQ 离子对收敛+Fukui + Web-UFF/NEB 21帧路径',
+      ok: true,
+      detail: `Na-O=${dist.toFixed(2)}A | charges=${refined.partial_charges.length} | NEB frames=${neb.path_points} barrier=${neb.barrier_kj_mol.toFixed(1)}kJ`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #110（v0.8.0 Web端低精度xTB）：Web-UFF/EEQ 离子对收敛+Fukui + Web-UFF/NEB 21帧路径',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

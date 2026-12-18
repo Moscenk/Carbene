@@ -624,3 +624,330 @@ export function queryPourbaixPoint(
     adviceZh,
   };
 }
+
+// ============================================================
+// v0.8.0: 连续可逆化学平衡 (K, α, 摩尔分数, T-P 扫描曲线) 与温压相态/热分解边界引擎
+// ============================================================
+
+export interface ContinuousEquilibriumCurvePoint {
+  tempK: number;
+  deltaGKj: number;
+  conversionPct: number;
+}
+
+export interface ContinuousEquilibriumSummary {
+  isReversibleWindow: boolean;
+  systemLabelZh: string;
+  tempK: number;
+  pressureAtm: number;
+  deltaGKj: number;
+  deltaHKj: number;
+  deltaSJMolK: number;
+  deltaNuGas: number;
+  kEquilibrium: number;
+  kFormatted: string;
+  conversionPct: number;
+  equilibriumMoleFractions: Array<{ label: string; fractionPct: number }>;
+  inversionTempK: number | null;
+  catalyticWindowZh: string | null;
+  curvePoints: ContinuousEquilibriumCurvePoint[];
+}
+
+function formatKScientific(k: number): string {
+  if (!Number.isFinite(k)) return k > 0 ? '> 10²⁰' : '< 10⁻²⁰';
+  if (k >= 1e4 || (k > 0 && k < 1e-3)) {
+    const exp = Math.floor(Math.log10(k));
+    const mant = k / Math.pow(10, exp);
+    return `${mant.toFixed(2)} × 10^${exp}`;
+  }
+  return k >= 100 ? k.toFixed(1) : k >= 1 ? k.toFixed(2) : k.toFixed(4);
+}
+
+/**
+ * 连续可逆平衡求解器：
+ * 告别“非 0 即 100%”，基于当前 (T, P) 与 ΔG / ΔH / ΔS / Δν_g 计算平衡常数 K、
+ * 平衡转化率 α、平衡摩尔分数、热力学反转零点 T* 与 T-sweep 曲线（供埃林汉姆图面板渲染）。
+ */
+export function evaluateContinuousEquilibrium(opts: {
+  deltaGKjMol: number;
+  deltaHKjMol?: number;
+  deltaSJMolK?: number;
+  tempK: number;
+  pressureAtm: number;
+  deltaNuGas?: number;
+  reactantFormulas?: string[];
+  productFormulas?: string[];
+  titleHint?: string;
+}): ContinuousEquilibriumSummary {
+  const T = Math.max(150, Math.min(3000, Number.isFinite(opts.tempK) ? opts.tempK : 298.15));
+  const P = Math.max(0.01, Math.min(2000, Number.isFinite(opts.pressureAtm) ? opts.pressureAtm : 1.0));
+  const rSet = new Set((opts.reactantFormulas ?? []).map((f) => f.trim()));
+  const pSet = new Set((opts.productFormulas ?? []).map((f) => f.trim()));
+  const titleNorm = (opts.titleHint ?? '').toLowerCase();
+
+  let systemLabelZh = '通用可逆化学平衡';
+  let dH = opts.deltaHKjMol;
+  let dS = opts.deltaSJMolK;
+  let dNuGas = opts.deltaNuGas ?? 0;
+  let catalyticWindowZh: string | null = null;
+  let tMin = Math.max(200, Math.round(T - 200));
+  let tMax = Math.min(1600, Math.round(T + 300));
+  let matchedPreset: ThermoSweepPreset | null = null;
+
+  // 自动匹配经典可逆体系以获得精确 ΔH° / ΔS° / Δν_g 与催化操作窗口
+  if ((rSet.has('N2') && rSet.has('H2')) || pSet.has('NH3') || pSet.has('H3N') || /合成氨|haber/i.test(titleNorm)) {
+    matchedPreset = THERMO_SWEEP_PRESETS.find((p) => p.id === 'haber_bosch') ?? null;
+    systemLabelZh = 'Haber–Bosch 气相合成氨平衡 (N₂ + 3 H₂ ⇌ 2 NH₃)';
+    dH = -92.2;
+    dS = -198.8;
+    dNuGas = -2;
+    tMin = 300;
+    tMax = 950;
+    catalyticWindowZh = '工业铁基催化窗：673–773 K · 50–200 atm（Fe / K₂O / Al₂O₃，兼顾活化能垒与转化率）';
+  } else if (rSet.has('CaCO3') || rSet.has('CCaO3') || /碳酸钙.*分解/.test(titleNorm)) {
+    matchedPreset = THERMO_SWEEP_PRESETS.find((p) => p.id === 'caco3_decomp') ?? null;
+    systemLabelZh = '碳酸钙煅烧气固平衡 (CaCO₃(s) ⇌ CaO(s) + CO₂(g))';
+    dH = 178.3;
+    dS = 160.4;
+    dNuGas = 1;
+    tMin = 600;
+    tMax = 1450;
+    catalyticWindowZh = '常压分解反转点约 1104 K（831 °C），减压/吹扫 CO₂ 可显著降低煅烧温度';
+  } else if ((rSet.has('CO') && rSet.has('H2O')) || /水煤气变换|wgs/i.test(titleNorm)) {
+    matchedPreset = THERMO_SWEEP_PRESETS.find((p) => p.id === 'wgs') ?? null;
+    systemLabelZh = '水煤气变换平衡 (CO + H₂O ⇌ CO₂ + H₂)';
+    dH = -41.2;
+    dS = -42.1;
+    dNuGas = 0;
+    tMin = 300;
+    tMax = 1200;
+    catalyticWindowZh = '低温 Cu/ZnO/Al₂O₃ 催化窗：473–523 K（Δνg = 0，压强几乎不影响转化率）';
+  } else if (
+    (rSet.has('N3Na') || rSet.has('NaN3')) &&
+    (rSet.has('C2H4O2') || /乙酸|醋酸|acoh/i.test(titleNorm))
+  ) {
+    systemLabelZh = '叠氮化钠–乙酸质子缓冲平衡 (NaN₃ + AcOH ⇌ HN₃ + NaOAc)';
+    dH = -1.2;
+    dS = 4.5;
+    dNuGas = 0;
+    tMin = 260;
+    tMax = 380;
+    catalyticWindowZh = 'ΔpKa ≈ 0.04（AcOH 4.76 vs HN₃ 4.72），室温呈 ~50% 缓冲平衡；严禁升温浓缩以防 HN₃ 剧毒爆炸';
+  } else if (/酯化|fischer|esterification/i.test(titleNorm)) {
+    systemLabelZh = 'Fischer 酸催化酯化可逆平衡 (RCOOH + R′OH ⇌ RCOOR′ + H₂O)';
+    dH = -4.0;
+    dS = -1.5;
+    dNuGas = 0;
+    tMin = 280;
+    tMax = 420;
+    catalyticWindowZh = '平衡常数 K ≈ 3–4（1:1 投料转化率约 65%）；需 H₂SO₄/TsOH 催化并分水或过量醇推动右移';
+  } else if (rSet.has('NO2') || pSet.has('N2O4')) {
+    matchedPreset = THERMO_SWEEP_PRESETS.find((p) => p.id === 'no2_dimer') ?? null;
+    systemLabelZh = 'NO₂ / N₂O₄ 气相二聚平衡';
+    dH = -57.2;
+    dS = -175.8;
+    dNuGas = -1;
+    tMin = 220;
+    tMax = 550;
+  }
+
+  if (dH === undefined || dS === undefined) {
+    // 通用估算：若仅提供当前 T 下 ΔG，则依据 Δν_g 估算合理 ΔS° 并反推 ΔH° = ΔG + T·ΔS°
+    const estDS = dNuGas !== 0 ? dNuGas * 130 : -15;
+    dS = dS ?? estDS;
+    dH = dH ?? opts.deltaGKjMol + (T * dS) / 1000;
+  }
+
+  const evalAt = (tempK: number, pAtm: number): { dgEff: number; kEq: number; alpha: number; moleFracs: Array<{ label: string; fractionPct: number }> } => {
+    if (matchedPreset) {
+      const { kp, extent, dgEff } = solveExtentAtTP(matchedPreset, tempK, pAtm);
+      let xiMax = Infinity;
+      for (const sp of matchedPreset.species) {
+        if (sp.stoichCoeff < 0) xiMax = Math.min(xiMax, sp.initialMoles / Math.abs(sp.stoichCoeff));
+      }
+      if (!Number.isFinite(xiMax) || xiMax <= 0) xiMax = 1;
+      const xi = extent * xiMax;
+      const moles = matchedPreset.species.map((sp) => ({
+        label: sp.formula,
+        m: Math.max(0, sp.initialMoles + sp.stoichCoeff * xi),
+      }));
+      const tot = moles.reduce((s, x) => s + x.m, 0) || 1;
+      return {
+        dgEff,
+        kEq: kp,
+        alpha: extent,
+        moleFracs: moles.map((x) => ({ label: x.label, fractionPct: Math.round((x.m / tot) * 1000) / 10 })),
+      };
+    }
+    const dgStd = dH! - (tempK * dS!) / 1000;
+    const dgEff = dgStd + dNuGas * R_KJ_MOL_K * tempK * Math.log(pAtm);
+    const lnK = Math.max(-55, Math.min(55, -dgEff / (R_KJ_MOL_K * tempK)));
+    const kEq = Math.exp(lnK);
+    // 对称双分子/单分子可逆平衡：K = α² / (1 - α)² => α = √K / (1 + √K)
+    const sqrtK = Math.sqrt(kEq);
+    const alpha = Math.max(0, Math.min(1, sqrtK / (1 + sqrtK)));
+    const rLabel = (opts.reactantFormulas ?? []).slice(0, 2).join(' + ') || '反应物';
+    const pLabel = (opts.productFormulas ?? []).slice(0, 2).join(' + ') || '产物';
+    return {
+      dgEff,
+      kEq,
+      alpha,
+      moleFracs: [
+        { label: rLabel, fractionPct: Math.round((1 - alpha) * 1000) / 10 },
+        { label: pLabel, fractionPct: Math.round(alpha * 1000) / 10 },
+      ],
+    };
+  };
+
+  const cur = evalAt(T, P);
+  const steps = 24;
+  const curvePoints: ContinuousEquilibriumCurvePoint[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const tk = Math.round((tMin + ((tMax - tMin) * i) / steps) * 10) / 10;
+    const pt = evalAt(tk, P);
+    curvePoints.push({
+      tempK: tk,
+      deltaGKj: Math.round(pt.dgEff * 10) / 10,
+      conversionPct: Math.round(pt.alpha * 1000) / 10,
+    });
+  }
+
+  let inversionTempK: number | null = null;
+  const denom = dS - dNuGas * R_KJ_MOL_K * 1000 * Math.log(P);
+  if (Math.abs(denom) > 1e-3) {
+    const tStar = (dH * 1000) / denom;
+    if (tStar >= 150 && tStar <= 2500) {
+      inversionTempK = Math.round(tStar * 10) / 10;
+    }
+  }
+
+  return {
+    isReversibleWindow: cur.alpha > 0.01 && cur.alpha < 0.99,
+    systemLabelZh,
+    tempK: Math.round(T * 10) / 10,
+    pressureAtm: P,
+    deltaGKj: Math.round(cur.dgEff * 10) / 10,
+    deltaHKj: Math.round(dH * 10) / 10,
+    deltaSJMolK: Math.round(dS * 10) / 10,
+    deltaNuGas: dNuGas,
+    kEquilibrium: cur.kEq,
+    kFormatted: formatKScientific(cur.kEq),
+    conversionPct: Math.round(cur.alpha * 1000) / 10,
+    equilibriumMoleFractions: cur.moleFracs,
+    inversionTempK,
+    catalyticWindowZh,
+    curvePoints,
+  };
+}
+
+export interface ThermalPhaseBoundaryWarning {
+  kind: 'solvent_supercritical' | 'solvent_boiling' | 'thermal_decomposition' | 'crystalline_solid' | 'ion_pair_condensed';
+  severity: 'danger' | 'warning' | 'info';
+  title: string;
+  detail: string;
+}
+
+const SOLVENT_PHASE_LIMITS: Record<string, { nameZh: string; bpK: number; tcK: number; pcAtm: number }> = {
+  water: { nameZh: '水 (H₂O)', bpK: 373.15, tcK: 647.1, pcAtm: 217.7 },
+  dcm: { nameZh: '二氯甲烷 (DCM)', bpK: 312.8, tcK: 510.0, pcAtm: 60.0 },
+  thf: { nameZh: '四氢呋喃 (THF)', bpK: 339.1, tcK: 540.1, pcAtm: 51.2 },
+  ethanol: { nameZh: '乙醇 (EtOH)', bpK: 351.5, tcK: 513.9, pcAtm: 60.6 },
+  meoh: { nameZh: '甲醇 (MeOH)', bpK: 337.8, tcK: 512.6, pcAtm: 79.9 },
+  toluene: { nameZh: '甲苯 (Toluene)', bpK: 383.8, tcK: 591.8, pcAtm: 40.5 },
+  dmso: { nameZh: '二甲基亚砜 (DMSO)', bpK: 462.2, tcK: 726.0, pcAtm: 55.8 },
+  dmf: { nameZh: 'N,N-二甲基甲酰胺 (DMF)', bpK: 426.2, tcK: 649.6, pcAtm: 43.6 },
+  acn: { nameZh: '乙腈 (MeCN)', bpK: 354.8, tcK: 545.5, pcAtm: 47.7 },
+  ether: { nameZh: '乙醚 (Et₂O)', bpK: 307.7, tcK: 466.7, pcAtm: 35.9 },
+};
+
+const REACTANT_DECOMP_LIMITS: Array<{ match: RegExp; nameZh: string; tDecompK: number; productsZh: string }> = [
+  { match: /^(?:AlH4Li|LiAlH4)$|氢化铝锂/i, nameZh: '氢化铝锂 (LiAlH₄)', tDecompK: 423, productsZh: 'Li₃AlH₆ + Al + H₂↑（放热热分解主导）' },
+  { match: /^(?:AgNO3|AgO3N)$|硝酸银/i, nameZh: '硝酸银 (AgNO₃)', tDecompK: 713, productsZh: 'Ag(s) + NO₂↑ + O₂↑' },
+  { match: /^H2O2$|过氧化氢|双氧水/i, nameZh: '过氧化氢 (H₂O₂)', tDecompK: 423, productsZh: 'H₂O + ½ O₂↑（剧烈放热分解）' },
+  { match: /^(?:N3Na|NaN3)$|叠氮化钠/i, nameZh: '叠氮化钠 (NaN₃)', tDecompK: 548, productsZh: 'Na + 3/2 N₂↑（爆发性分解）' },
+  { match: /^(?:ClKO3|KClO3)$|氯酸钾/i, nameZh: '氯酸钾 (KClO₃)', tDecompK: 673, productsZh: 'KCl + 3/2 O₂↑' },
+  { match: /^(?:C8H19Al)$|dibal|二异丁基氢化铝/i, nameZh: 'DIBAL-H', tDecompK: 413, productsZh: '异丁烯↑ + H₂↑ + 铝烷热裂解' },
+  { match: /^(?:CHNaO3|NaHCO3)$|碳酸氢钠/i, nameZh: '碳酸氢钠 (NaHCO₃)', tDecompK: 353, productsZh: 'Na₂CO₃ + H₂O + CO₂↑' },
+];
+
+const CRYSTALLINE_3D_SOLIDS = new Set([
+  'AlKO2', 'KAlO2', 'Al2O3', 'Fe3O4', 'Fe2O3', 'B4Na2O7', 'Na2B4O7', 'B2O3', 'MnO2', 'CaO', 'CaCO3', 'CCaO3', 'SiO2', 'O2Si', 'TiO2', 'O2Ti',
+]);
+
+/**
+ * 评估温压相态边界（超临界/沸点/热分解）与三维晶相/凝聚相离子对约束。
+ */
+export function evaluateThermalPhaseBoundaries(opts: {
+  tempK: number;
+  pressureAtm: number;
+  solvent: string;
+  species: Array<{ title: string; formula: string }>;
+}): ThermalPhaseBoundaryWarning[] {
+  const warnings: ThermalPhaseBoundaryWarning[] = [];
+  const T = Number.isFinite(opts.tempK) ? opts.tempK : 298.15;
+  const P = Number.isFinite(opts.pressureAtm) ? opts.pressureAtm : 1.0;
+
+  // 1. 溶剂沸点与超临界边界检测
+  const solv = SOLVENT_PHASE_LIMITS[(opts.solvent || '').toLowerCase()];
+  if (solv) {
+    if (T >= solv.tcK) {
+      warnings.push({
+        kind: 'solvent_supercritical',
+        severity: 'danger',
+        title: `超出溶剂临界温度 (${solv.nameZh} Tc = ${solv.tcK.toFixed(0)} K)`,
+        detail: `当前 ${Math.round(T)} K · ${P} atm 已进入超临界/高压过热气相区，已自动切出常温液相水合模型，常规水溶液 pKa 与离子化规则不再适用。`,
+      });
+    } else if (T > solv.bpK + 5 && P <= 1.5) {
+      warnings.push({
+        kind: 'solvent_boiling',
+        severity: 'warning',
+        title: `高于溶剂常压沸点 (${solv.nameZh} bp = ${solv.bpK.toFixed(0)} K)`,
+        detail: `当前 ${Math.round(T)} K · ${P} atm 下溶剂将沸腾汽化；若需维持液相反应请加压至耐压釜体系或更换高沸点溶剂。`,
+      });
+    }
+  }
+
+  // 2. 反应物热分解边界检测
+  for (const sp of opts.species) {
+    const key = `${sp.formula} ${sp.title}`;
+    for (const lim of REACTANT_DECOMP_LIMITS) {
+      if (lim.match.test(sp.formula) || lim.match.test(sp.title)) {
+        if (T >= lim.tDecompK) {
+          warnings.push({
+            kind: 'thermal_decomposition',
+            severity: 'danger',
+            title: `${lim.nameZh} 超过热分解温度 (${lim.tDecompK} K)`,
+            detail: `在 ${Math.round(T)} K 下 ${lim.nameZh} 将优先发生自身热分解：${lim.productsZh}，请勿按常温液相路径估算。`,
+          });
+        }
+        break;
+      }
+    }
+    void key;
+  }
+
+  // 3. 三维晶相无机固体提示
+  const crystals = opts.species.filter((sp) => CRYSTALLINE_3D_SOLIDS.has(sp.formula));
+  if (crystals.length > 0) {
+    warnings.push({
+      kind: 'crystalline_solid',
+      severity: 'info',
+      title: `含三维晶相无机固体 (${crystals.map((c) => c.formula).join(' / ')})`,
+      detail: '按晶相离子固体 (s) 评估相态与扩散动力学，不再强行按气相孤立共价分子估算。',
+    });
+  }
+
+  // 4. 凝聚相紧离子对检测（如 DMSO + H2SO4 质子化离子对）
+  const hasDmso = opts.species.some((s) => s.formula === 'C2H6OS' || /dmso|二甲基亚砜/i.test(s.title));
+  const hasH2SO4 = opts.species.some((s) => s.formula === 'H2O4S' || s.formula === 'H2SO4' || /硫酸/i.test(s.title));
+  if (hasDmso && hasH2SO4 && T < 360) {
+    warnings.push({
+      kind: 'ion_pair_condensed',
+      severity: 'info',
+      title: '凝聚相紧离子对体系 ([Me₂S⁺–OH][HSO₄⁻])',
+      detail: '低温/室温下形成凝聚相质子化离子对液体，而非游离气相单离子；若升温至 > 353 K 易触发 Pummerer / 放热失控分解。',
+    });
+  }
+
+  return warnings;
+}

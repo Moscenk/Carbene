@@ -1,7 +1,9 @@
 import type { EnergyStationaryPoint } from '../kernel/mechanismKnowledgeBase';
 import {
   buildMechanismPlan,
+  buildReactionIntermediates,
   type MechanismStageSummary,
+  type ReactionIntermediateBlueprint,
 } from '../kernel/mechanismStageBuilder';
 import { generateSystematicNameOffline } from '../kernel/iupacEngine';
 import {
@@ -50,8 +52,10 @@ import {
   exportV2000Molfile,
   extractSmartSvgMetadata,
   extractSmartPngLocal,
+  mergeDuplicateEdgeProducts,
   propagateDirtyEdgesDownstream,
   recomputeStoichDagLocal,
+  speciesStructuralKey,
   topologicalSortEdgeIds,
 } from '../kernel/dagAndExport';
 import {
@@ -205,6 +209,7 @@ function mergeMissingSnapshots(
 }
 import { lookupStructureByName } from '../services/lookupService';
 import {
+  formatDistinctCommonName,
   isDatabaseRegistryId,
   looksLikeRawSmilesOrFormula,
   resolveStructureName,
@@ -915,6 +920,8 @@ export interface WorkspaceState {
   showPredictModal: boolean;
   predictModalSeed: { reactantSmiles: string; reagentText: string } | null;
   edgeThermoById: Record<string, EdgeThermoEntry>;
+  /** 画布上已展开内联中间体的反应边及展开时的节点位移动作记录（收起时精确复原坐标，不污染 doc.edges 计量） */
+  expandedIntermediateShifts: Record<string, { shifts: Array<{ nodeId: string; dx: number; dy: number }>; intCount?: number }>;
   commandPaletteOpen: boolean;
   portableInfo: PortableInfo | null;
   reactionModelEnabled: boolean;
@@ -940,8 +947,15 @@ export interface WorkspaceState {
 
   // 3D 与 L3 xTB 状态
   active3DSdf: string;
-  active3DSource: 'MMFF94s' | 'GFN2-xTB' | null;
+  active3DSource: 'MMFF94s' | 'GFN2-xTB' | 'Web-UFF/EEQ' | null;
   active3DError: string | null;
+  /** 当前在分子检查器中查看的瞬态反应中间体（非画布持久节点） */
+  inspectedIntermediate: {
+    id: string;
+    title: string;
+    iupacEn?: string;
+    graph: ChemGraph;
+  } | null;
   showBondLengths3D: boolean;
   showSandboxModal: boolean;
   showQuantumModal: boolean;
@@ -982,6 +996,9 @@ export interface WorkspaceState {
   setObabelCustomPath: (p: string) => void;
   setAiConfig: (cfg: PersistedAiConfig) => void;
   selectNode: (nodeId: string) => void;
+  inspectIntermediate: (
+    inter: { id: string; title: string; iupacEn?: string; graph: ChemGraph } | null
+  ) => void;
   setSelectedNodeIds: (ids: string[]) => void;
   toggleNodeSelection: (nodeId: string, additive?: boolean) => void;
   openNodeEditor: (nodeId: string, preserveDraftArrows?: boolean) => void;
@@ -1015,12 +1032,14 @@ export interface WorkspaceState {
     stoichNotice?: string;
     stoichSummary?: string;
     confidenceTier?: 'high' | 'competing' | 'out_of_domain';
+    stage1DeltaGKjMol?: number;
     kineticsSummary?: string;
     deltaGDaggerKjMol?: number;
     halfLifeLabel?: string;
     curvedArrowSuggestions?: CurvedArrowSuggestionLocal[];
     mechanismName?: string;
     mechanismStages?: MechanismStageSummary[];
+    intermediates?: ReactionIntermediateBlueprint[];
     recommendedSolvent?: SolventRecommendation;
     conditionsUsed?: SandboxReactionConditions;
     competingPathways?: CompetingPathwayNote[];
@@ -1059,6 +1078,8 @@ export interface WorkspaceState {
     competingPathways?: CompetingPathwayNote[];
   }>;
   playEdge3DTrajectory: (edgeId: string) => Promise<void>;
+  /** 在画布反应箭头中间原地展开或收起关键反应中间体（反应物 ──▶ [中间体] ──▶ 产物，自动腾挪下游产物与上方催化剂并精准复原，不污染计量与绿色指标） */
+  toggleEdgeIntermediateExpansion: (edgeId: string, intCount?: number) => void;
   isRefiningTrajectoryXtb: boolean;
   xtbPathProgress: { percent: number; message: string; stage?: string } | null;
   refineActiveTrajectoryWithXtbPath: () => Promise<void>;
@@ -1204,6 +1225,7 @@ export interface WorkspaceState {
   // 3D L0 Worker & L3 xTB 调度
   refreshActive3D: () => Promise<void>;
   refreshActiveChemAnalysis: () => Promise<void>;
+  reloadAllSubstancesOnStartup: () => Promise<void>;
   triggerXtbRefine: () => Promise<void>;
 
   // 确定性查库、导入导出与项目存取
@@ -1211,6 +1233,8 @@ export interface WorkspaceState {
   importGraphAsNewNode: (title: string, graph: ChemGraph, sourceLabel?: string) => Promise<void>;
   importRawFile: (fileName: string, ext: string, text: string | null, binary?: Uint8Array) => Promise<void>;
   saveCurrentProject: () => Promise<void>;
+  saveTabById: (tabId: string) => Promise<void>;
+  restoreCrashAutosaveSnapshot: (snapshotJson: string) => boolean;
   loadProjectDocument: (doc: CanvasDocument) => void;
   undo: () => void;
   redo: () => void;
@@ -1288,8 +1312,6 @@ function scheduleNodeNameEnrichment(
               ? resolved.nameEn
               : undefined;
           const rawCommon = resolved.commonNameZh || resolved.commonNameEn;
-          const cleanCommon =
-            rawCommon && !isDatabaseRegistryId(rawCommon) ? rawCommon : undefined;
           const allowTitleOverwrite =
             n.title === expectedTitle &&
             Boolean(resolved.nameZh) &&
@@ -1298,14 +1320,17 @@ function scheduleNodeNameEnrichment(
             (!hasMeaningfulZh ||
               (resolved.source !== 'iupac-rules' && resolvedHasZh));
           const nextTitle = allowTitleOverwrite ? resolved.nameZh : n.title;
+          const nextIupacEn = resolvedCleanEn || n.iupac_en;
+          const cleanCommon = formatDistinctCommonName(rawCommon, nextTitle, nextIupacEn);
+          const existingCleanCommon = formatDistinctCommonName(n.common_name, nextTitle, nextIupacEn);
           if (nextTitle !== n.title) {
             updatedTitle = nextTitle;
           }
           return {
             ...n,
             title: nextTitle,
-            iupac_en: resolvedCleanEn || n.iupac_en,
-            common_name: cleanCommon || n.common_name,
+            iupac_en: nextIupacEn,
+            common_name: cleanCommon || existingCleanCommon,
             inchikey: resolved.inchikey || n.inchikey,
           };
         });
@@ -1382,6 +1407,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             typeof parsed.expandHeteroH === 'boolean'
               ? parsed.expandHeteroH
               : DEFAULT_CUSTOM_ATOM_DISPLAY.expandHeteroH,
+          showActiveSiteH:
+            typeof parsed.showActiveSiteH === 'boolean'
+              ? parsed.showActiveSiteH
+              : DEFAULT_CUSTOM_ATOM_DISPLAY.showActiveSiteH,
         };
       }
     } catch {
@@ -1401,6 +1430,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   show3DDrawer: initialWideViewport,
   isRefiningTrajectoryXtb: false,
   xtbPathProgress: null,
+  expandedIntermediateShifts: {},
   showCopilotDrawer: false,
   showBatchDrawer: false,
   showExportModal: false,
@@ -1452,6 +1482,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   active3DSdf: '',
   active3DSource: null,
   active3DError: null,
+  inspectedIntermediate: null,
   showBondLengths3D: false,
   is3DLoading: false,
   isXtbRunning: false,
@@ -1522,17 +1553,36 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   selectNode: (nodeId) => {
     const cur = get();
-    if (cur.activeNodeId === nodeId && cur.selectedNodeIds.length === 1 && cur.selectedNodeIds[0] === nodeId) return;
+    if (
+      !cur.inspectedIntermediate &&
+      cur.activeNodeId === nodeId &&
+      cur.selectedNodeIds.length === 1 &&
+      cur.selectedNodeIds[0] === nodeId
+    ) {
+      return;
+    }
     set({
       activeNodeId: nodeId,
+      inspectedIntermediate: null,
       selectedNodeIds: nodeId ? [nodeId] : [],
       draftArrows: [],
       mechanismError: null,
       highlightedAtomIds: [],
     });
-    if (cur.activeNodeId !== nodeId && nodeId) {
+    if ((cur.activeNodeId !== nodeId || cur.inspectedIntermediate) && nodeId) {
       void get().refreshActive3D();
     }
+  },
+
+  inspectIntermediate: (inter) => {
+    set({
+      inspectedIntermediate: inter,
+      activeTrajectory: null,
+      show3DDrawer: true,
+      highlightedAtomIds: [],
+      statusMessage: inter ? `已在分子检查器中载入反应中间体「${inter.title}」` : '已退出中间体检查',
+    });
+    void get().refreshActive3D();
   },
 
   setSelectedNodeIds: (ids) => {
@@ -1812,8 +1862,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   autoLayoutCanvas: () => {
-    const { doc } = get();
-    const layout = computeReactionCanvasLayout(doc);
+    const { doc, expandedIntermediateShifts } = get();
+    const expandedEdgeHeights: Record<string, number> = {};
+    const resetExpanded: Record<string, { shifts: Array<{ nodeId: string; dx: number; dy: number }>; intCount?: number }> = {};
+    for (const [edgeId, info] of Object.entries(expandedIntermediateShifts)) {
+      const cnt = info.intCount ?? 1;
+      expandedEdgeHeights[edgeId] = cnt >= 2 ? 234 : 106;
+      resetExpanded[edgeId] = { shifts: [], intCount: cnt };
+    }
+    const layout = computeReactionCanvasLayout(doc, { expandedEdgeHeights });
     const nextNodes = doc.nodes.map((n) => {
       const p = layout.positions[n.id];
       return p ? { ...n, x: p.x, y: p.y } : n;
@@ -1822,7 +1879,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
       redoStack: [],
       doc: { ...s.doc, nodes: nextNodes },
-      statusMessage: '已按反应步骤自动排版画布',
+      expandedIntermediateShifts: resetExpanded,
+      statusMessage: '已按反应步骤、催化剂与中间体自动排版画布',
     }));
     return layout;
   },
@@ -1914,7 +1972,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         sandboxConditions: nextCond,
         lastSandboxReport:
           s.lastSandboxReport && changed
-            ? { ...s.lastSandboxReport, isStale: true }
+            ? {
+                ...s.lastSandboxReport,
+                isStale: true,
+                // 条件变更后立即清空旧能垒与旧二阶段报告，杜绝旧参数能垒残留
+                deltaGDaggerKjMol: undefined,
+                halfLifeLabel: undefined,
+                stage2Report: undefined,
+              }
             : s.lastSandboxReport,
       };
     }),
@@ -2228,12 +2293,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         ),
       };
       const recomputed = await recomputeCanvasDag(updatedDoc);
-      const mechPlan = buildMechanismPlan({
+      const catIdSet = new Set(res.catalystNodeIds ?? []);
+      const catalystNodes = selectedNodes.filter((n) => catIdSet.has(n.id));
+      const reactantOnlyNodes = selectedNodes.filter((n) => !catIdSet.has(n.id));
+      const mechPlanExisting = buildMechanismPlan({
         title: res.title,
         reactionClass: res.reactionClass,
-        reactantNames: selectedNodes.map((n) => n.title),
+        reactantNames: reactantOnlyNodes.map((n) => n.title),
         productNames: res.newNodes.map((bp) => bp.title),
+        catalystNames: catalystNodes.map((n) => n.title),
       });
+      const intermediatesExisting =
+        res.intermediates ??
+        buildReactionIntermediates({
+          title: res.title,
+          reactionClass: res.reactionClass,
+          reactants: reactantOnlyNodes.map((n) => ({ title: n.title, graph: n.graph })),
+          products: res.newNodes.map((bp) => ({ title: bp.title, graph: bp.graph })),
+          catalysts: catalystNodes.map((n) => ({ title: n.title, graph: n.graph })),
+        });
       set({
         doc: recomputed,
         activeNodeId: existingProdIds[existingProdIds.length - 1] ?? doc.nodes[0]?.id ?? '',
@@ -2248,18 +2326,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           stoichNotice: res.stoichNotice,
           stoichSummary: selectedNodes
             .map((sn) => {
+              if (catIdSet.has(sn.id)) return `${sn.title}(催化量)`;
               const c = coeffById.get(sn.id);
               const tag = c !== undefined ? `×${c}` : sn.stoich_mode === 'excess' ? '过量' : '足量';
               return `${sn.title}(${tag})`;
             })
             .join(' : '),
           confidenceTier: res.confidenceTier,
+          stage1DeltaGKjMol: res.deltaGKjMol,
           kineticsSummary: res.kineticsSummary,
           deltaGDaggerKjMol: res.deltaGDaggerKjMol,
           halfLifeLabel: res.halfLifeLabel,
           curvedArrowSuggestions: res.curvedArrowSuggestions,
-          mechanismName: res.mechanismName ?? mechPlan.mechanismName,
-          mechanismStages: res.mechanismStages ?? mechPlan.stages,
+          mechanismName: res.mechanismName ?? mechPlanExisting.mechanismName,
+          mechanismStages: res.mechanismStages ?? mechPlanExisting.stages,
+          intermediates: intermediatesExisting,
           recommendedSolvent: res.recommendedSolvent,
           conditionsUsed: res.conditionsUsed ?? mergedCond,
           competingPathways: res.competingPathways,
@@ -2557,25 +2638,45 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const };
     });
 
-    const nextDoc: CanvasDocument = {
+    const rawNextDoc: CanvasDocument = {
       ...doc,
       nodes: syncedNodes,
       edges: [...baseEdgesForWrite, ...allCreatedEdges],
     };
+    const nextDoc = mergeDuplicateEdgeProducts(
+      rawNextDoc,
+      new Set(allCreatedEdges.map((e) => e.id))
+    );
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
+
+    const catIdSet = new Set(res.catalystNodeIds ?? []);
+    const catalystNodes = selectedNodes.filter((n) => catIdSet.has(n.id));
+    const reactantOnlyNodes = selectedNodes.filter((n) => !catIdSet.has(n.id));
 
     const mechPlan = buildMechanismPlan({
       title: res.title,
       reactionClass: res.reactionClass,
-      reactantNames: selectedNodes.map((n) => n.title),
+      reactantNames: reactantOnlyNodes.map((n) => n.title),
       productNames: res.newNodes.map((bp) => bp.title),
+      catalystNames: catalystNodes.map((n) => n.title),
     });
+
+    const intermediates =
+      res.intermediates ??
+      buildReactionIntermediates({
+        title: res.title,
+        reactionClass: res.reactionClass,
+        reactants: reactantOnlyNodes.map((n) => ({ title: n.title, graph: n.graph })),
+        products: res.newNodes.map((bp) => ({ title: bp.title, graph: bp.graph })),
+        catalysts: catalystNodes.map((n) => ({ title: n.title, graph: n.graph })),
+      });
 
     const computedStoichSummary =
       createdEdges.length > 0
         ? selectedNodes
             .map((sn) => {
+              if (catIdSet.has(sn.id)) return `${sn.title}(催化量)`;
               const c = calculatedNodeCoeff.get(sn.id);
               const tag = c !== undefined ? `×${c}` : sn.stoich_mode === 'excess' ? '过量' : '足量';
               return `${sn.title}(${tag})`;
@@ -2606,12 +2707,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         stoichNotice: res.stoichNotice,
         stoichSummary: computedStoichSummary,
         confidenceTier: res.confidenceTier,
+        stage1DeltaGKjMol: res.deltaGKjMol,
         kineticsSummary: res.kineticsSummary,
         deltaGDaggerKjMol: res.deltaGDaggerKjMol,
         halfLifeLabel: res.halfLifeLabel,
         curvedArrowSuggestions: res.curvedArrowSuggestions,
         mechanismName: res.mechanismName ?? mechPlan.mechanismName,
         mechanismStages: res.mechanismStages ?? mechPlan.stages,
+        intermediates,
         recommendedSolvent: res.recommendedSolvent,
         conditionsUsed: res.conditionsUsed ?? mergedCond,
         competingPathways: res.competingPathways,
@@ -2732,6 +2835,128 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
   },
 
+  toggleEdgeIntermediateExpansion: (edgeId, intCount = 1) => {
+    const { doc, expandedIntermediateShifts } = get();
+    const existing = expandedIntermediateShifts[edgeId];
+    if (existing) {
+      const nextExpanded = { ...expandedIntermediateShifts };
+      delete nextExpanded[edgeId];
+      let nextNodes: CanvasNode[];
+      if (existing.shifts.length > 0) {
+        const shiftMap = new Map(existing.shifts.map((s) => [s.nodeId, s]));
+        nextNodes = doc.nodes.map((n) => {
+          const mv = shiftMap.get(n.id);
+          return mv ? { ...n, x: n.x - mv.dx, y: n.y - mv.dy } : n;
+        });
+      } else {
+        const remainingHeights: Record<string, number> = {};
+        for (const [eid, info] of Object.entries(nextExpanded)) {
+          remainingHeights[eid] = (info.intCount ?? 1) >= 2 ? 234 : 106;
+        }
+        const layout = computeReactionCanvasLayout(doc, { expandedEdgeHeights: remainingHeights });
+        nextNodes = doc.nodes.map((n) => {
+          const p = layout.positions[n.id];
+          return p ? { ...n, x: p.x, y: p.y } : n;
+        });
+      }
+      set({
+        doc: { ...doc, nodes: nextNodes },
+        expandedIntermediateShifts: nextExpanded,
+        statusMessage: '已收起反应中间体并恢复原布局',
+      });
+      return;
+    }
+
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return;
+    const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+    const rNodes = edge.reactants
+      .map((r) => nodeMap.get(r.node_id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    const pNodes = edge.products
+      .map((p) => nodeMap.get(p.node_id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    if (rNodes.length === 0 || pNodes.length === 0) return;
+
+    const CARD_W = 280;
+    const CARD_H = 244;
+    const MIN_EXPANDED_GAP = 500;
+    const rxMax = Math.max(...rNodes.map((n) => n.x + CARD_W));
+    const pxMin = Math.min(...pNodes.map((n) => n.x));
+    const ryMid = rNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / rNodes.length;
+    const pyMid = pNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / pNodes.length;
+    const arrowMidY = (ryMid + pyMid) / 2;
+    const gap = pxMin - rxMax;
+    const dx = Math.max(0, Math.round(MIN_EXPANDED_GAP - gap));
+
+    // 中间体列半高（单卡 212px → 106；双卡纵向堆叠 212*2+44=468px → 234）
+    const intHalfH = intCount >= 2 ? 234 : 106;
+    const intTopY = arrowMidY - intHalfH;
+
+    const shifts: Array<{ nodeId: string; dx: number; dy: number }> = [];
+    const reactantSet = new Set(edge.reactants.map((r) => r.node_id));
+    const downstreamSet = new Set<string>();
+    if (dx > 0) {
+      // BFS 收集该反应产物及其下游所有相连节点（避免把上游反应物拉动）
+      const queue: string[] = [];
+      for (const p of edge.products) {
+        if (!reactantSet.has(p.node_id) && !downstreamSet.has(p.node_id)) {
+          downstreamSet.add(p.node_id);
+          queue.push(p.node_id);
+        }
+      }
+      while (queue.length > 0) {
+        const curId = queue.shift()!;
+        for (const e of doc.edges) {
+          if (e.id === edge.id) continue;
+          if (e.reactants.some((r) => r.node_id === curId)) {
+            for (const np of e.products) {
+              if (!reactantSet.has(np.node_id) && !downstreamSet.has(np.node_id)) {
+                downstreamSet.add(np.node_id);
+                queue.push(np.node_id);
+              }
+            }
+          }
+        }
+      }
+      for (const nid of downstreamSet) {
+        shifts.push({ nodeId: nid, dx, dy: 0 });
+      }
+    }
+
+    // 催化剂卡片同步横向居中 + 纵向保持约 82px 正圆循环间距（展开中间体后亦维持正圆比例）
+    const catDx = Math.round(dx / 2);
+    for (const c of edge.catalysts ?? []) {
+      if (downstreamSet.has(c.node_id) || reactantSet.has(c.node_id)) continue;
+      const cn = nodeMap.get(c.node_id);
+      if (!cn) continue;
+      const desiredBottom = intTopY - 88;
+      const currentBottom = cn.y + CARD_H;
+      const catDy = Math.round(desiredBottom - currentBottom);
+      if (catDx !== 0 || catDy !== 0) {
+        shifts.push({ nodeId: c.node_id, dx: catDx, dy: catDy });
+      }
+    }
+
+    const shiftMap = new Map(shifts.map((s) => [s.nodeId, s]));
+    const nextNodes =
+      shifts.length > 0
+        ? doc.nodes.map((n) => {
+            const mv = shiftMap.get(n.id);
+            return mv ? { ...n, x: n.x + mv.dx, y: n.y + mv.dy } : n;
+          })
+        : doc.nodes;
+
+    set({
+      doc: { ...doc, nodes: nextNodes },
+      expandedIntermediateShifts: {
+        ...expandedIntermediateShifts,
+        [edgeId]: { shifts, intCount },
+      },
+      statusMessage: '已在反应箭头中间展开关键中间体（点击 ^ 收起）',
+    });
+  },
+
   playEdge3DTrajectory: async (edgeId) => {
     const { doc } = get();
     const edge = doc.edges.find((e) => e.id === edgeId);
@@ -2745,20 +2970,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
     if (rNodes.length === 0 || pNodes.length === 0) return;
 
+    const expandedReactants: Array<{ node: CanvasNode; copyIdx: number }> = [];
+    for (const r of edge.reactants) {
+      const rn = nodeMap.get(r.node_id);
+      if (!rn || rn.graph.atoms.length === 0) continue;
+      const mult = Math.max(1, Math.min(3, Math.round(typeof r.coeff === 'number' && r.coeff > 0 ? r.coeff : 1)));
+      for (let c = 0; c < mult; c++) expandedReactants.push({ node: rn, copyIdx: c });
+    }
+    const expandedProducts: Array<{ node: CanvasNode; copyIdx: number }> = [];
+    for (const p of edge.products) {
+      const pn = nodeMap.get(p.node_id);
+      if (!pn || pn.graph.atoms.length === 0) continue;
+      const mult = Math.max(1, Math.min(3, Math.round(typeof p.coeff === 'number' && p.coeff > 0 ? p.coeff : 1)));
+      for (let c = 0; c < mult; c++) expandedProducts.push({ node: pn, copyIdx: c });
+    }
+    if (expandedReactants.length === 0 || expandedProducts.length === 0) return;
+
     const toSdf = async (node: CanvasNode): Promise<string> => {
       const mol2d = exportV2000Molfile(node.graph, node.title);
       try {
         return await molfileTo3DSdfWorker(mol2d);
       } catch {
-        // 自由基/金属配合物超出 MMFF94s 时回退为分子坐标以保证 3D 反应路径动画可播放
         return mol2d;
       }
     };
 
     try {
+      const sdfCache = new Map<string, string>();
+      const getSdfCached = async (node: CanvasNode): Promise<string> => {
+        const hit = sdfCache.get(node.id);
+        if (hit) return hit;
+        const val = await toSdf(node);
+        sdfCache.set(node.id, val);
+        return val;
+      };
       const [rSdfs, pSdfs] = await Promise.all([
-        Promise.all(rNodes.map(toSdf)),
-        Promise.all(pNodes.map(toSdf)),
+        Promise.all(expandedReactants.map((item) => getSdfCached(item.node))),
+        Promise.all(expandedProducts.map((item) => getSdfCached(item.node))),
       ]);
       const mechPlan = buildMechanismPlan({
         title: `${edge.step_label ?? ''} ${edge.reagents_text ?? ''}`,
@@ -2766,8 +3014,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         productNames: pNodes.map((n) => n.title),
       });
       const traj = buildMultiComponentReactionTrajectory({
-        reactants: rNodes.map((n, i) => ({ sdf: rSdfs[i], title: n.title })),
-        products: pNodes.map((n, i) => ({ sdf: pSdfs[i], title: n.title })),
+        reactants: expandedReactants.map((item, i) => ({ sdf: rSdfs[i], title: item.node.title })),
+        products: expandedProducts.map((item, i) => ({ sdf: pSdfs[i], title: item.node.title })),
         mechanismPlan: mechPlan,
         frameCount: 41,
       });
@@ -2857,6 +3105,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         barrierKjMol: res.barrier_kj_mol,
         reactionEnergyKjMol: res.reaction_energy_kj_mol,
         fromCache: Boolean(res.from_cache),
+        engineSource: isTauriRuntime() ? 'GFN2-xTB --path' : 'Web-UFF/NEB',
       });
       if (!upgraded) {
         set({
@@ -3522,26 +3771,34 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { doc } = get();
     const edge = doc.edges.find((e) => e.id === edgeId);
     if (!edge) return { balanced: false, message: '未找到反应边' };
-    const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
-    const rGraphs = edge.reactants
-      .map((r) => nodeMap.get(r.node_id)?.graph)
+    const mergedDoc = mergeDuplicateEdgeProducts(doc, new Set([edgeId]));
+    const mergedEdge = mergedDoc.edges.find((e) => e.id === edgeId);
+    if (!mergedEdge) return { balanced: false, message: '未找到反应边' };
+    const mergedNodeMap = new Map(mergedDoc.nodes.map((n) => [n.id, n]));
+    const rGraphs = mergedEdge.reactants
+      .map((r) => mergedNodeMap.get(r.node_id)?.graph)
       .filter((g): g is ChemGraph => Boolean(g));
-    const pGraphs = edge.products
-      .map((p) => nodeMap.get(p.node_id)?.graph)
+    const pGraphs = mergedEdge.products
+      .map((p) => mergedNodeMap.get(p.node_id)?.graph)
       .filter((g): g is ChemGraph => Boolean(g));
-    if (rGraphs.length !== edge.reactants.length || pGraphs.length !== edge.products.length) {
+    if (rGraphs.length !== mergedEdge.reactants.length || pGraphs.length !== mergedEdge.products.length) {
       return { balanced: false, message: '部分节点结构缺失' };
     }
     const res = balanceReactionEquation(rGraphs, pGraphs);
     if (!res.balanced) {
-      set({ statusMessage: res.message });
+      if (mergedDoc !== doc) {
+        const recomputedMerged = await recomputeCanvasDag(mergedDoc);
+        set({ doc: recomputedMerged, statusMessage: res.message });
+      } else {
+        set({ statusMessage: res.message });
+      }
       return { balanced: false, message: res.message };
     }
-    const limIdx = Math.max(0, edge.reactants.findIndex((r) => r.is_limiting));
+    const limIdx = Math.max(0, mergedEdge.reactants.findIndex((r) => r.is_limiting));
     const limCoeff = res.reactantCoeffs[limIdx] || 1;
     const nextDoc: CanvasDocument = {
-      ...doc,
-      edges: doc.edges.map((e) =>
+      ...mergedDoc,
+      edges: mergedDoc.edges.map((e) =>
         e.id === edgeId
           ? {
               ...e,
@@ -4860,6 +5117,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         NaNO3: '[Na+].[O-][N+](=O)[O-]',
         CaCO3: '[Ca+2].[O-]C(=O)[O-]',
         CaO: '[Ca+2].[O-2]',
+        BHO2: 'O=BO',
+        HBO2: 'O=BO',
+        B2O3: 'O=BOB=O',
+        BNaO2: '[Na+].[O-]B=O',
+        NaBO2: '[Na+].[O-]B=O',
+        BH3O3: 'OB(O)O',
+        H3BO3: 'OB(O)O',
+        B4Na2O7: '[Na+].[Na+].[O-]B1OB2OB([O-])OB(O1)O2',
+        Na2B4O7: '[Na+].[Na+].[O-]B1OB2OB([O-])OB(O1)O2',
+        ClHO4: 'O=Cl(=O)(=O)O',
+        HClO4: 'O=Cl(=O)(=O)O',
+        ClNaO4: '[Na+].[O-]Cl(=O)(=O)=O',
+        NaClO4: '[Na+].[O-]Cl(=O)(=O)=O',
       };
       if (formulaToSmiles[stripped]) return formulaToSmiles[stripped];
       // 通用无机固体/复合氧化物分子式兜底：若形如纯化学式（如 AlKO2、Fe3O4、BaTiO3）且含非有机元素，
@@ -5159,43 +5429,52 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           replacedOldPrediction = true;
         }
       }
-      const productStoichEntries = [
-        ...effectivePrimaryNodes.map((pn) => ({
-          node_id: pn.id,
-          coeff: 1,
-          equiv: 1,
-          mass_g: null,
-          moles_mmol: 0,
-          is_limiting: false,
-        })),
-        ...byproductEntries.map((b) => ({
-          node_id: b.node.id,
-          coeff: b.coeff,
-          equiv: 1,
-          mass_g: null,
-          moles_mmol: 0,
-          is_limiting: false,
-        })),
+      // 自动合并结构完全相同的重复产物（如多组分 SMILES 或主/副产物重复）并加和化学计量系数
+      const rawProductList: Array<{ node: CanvasNode; coeff: number }> = [
+        ...effectivePrimaryNodes.map((pn) => ({ node: pn, coeff: 1 })),
+        ...byproductEntries.map((b) => ({ node: b.node, coeff: b.coeff })),
       ];
+      const mergedProductList: Array<{ node: CanvasNode; coeff: number }> = [];
+      const prodKeyToIdx = new Map<string, number>();
+      for (const item of rawProductList) {
+        const key = speciesStructuralKey(item.node.graph);
+        const existingIdx = prodKeyToIdx.get(key);
+        if (existingIdx !== undefined) {
+          mergedProductList[existingIdx].coeff =
+            Math.round((mergedProductList[existingIdx].coeff + item.coeff) * 1000) / 1000;
+        } else {
+          prodKeyToIdx.set(key, mergedProductList.length);
+          mergedProductList.push({ node: item.node, coeff: item.coeff });
+        }
+      }
+      const dedupedNewNodes: CanvasNode[] = mergedProductList.map((m) => m.node);
+      const productStoichEntries = mergedProductList.map((m) => ({
+        node_id: m.node.id,
+        coeff: m.coeff,
+        equiv: 1,
+        mass_g: null,
+        moles_mmol: 0,
+        is_limiting: false,
+      }));
 
       // 自动精确配平并把化学计量比写入参与反应物与产物卡片的 stoich_ratio（覆盖默认「足量」）
       let finalRCoeffs = activeReactantNodes.map((_, rIdx) => opts?.reactantCoeffs?.[rIdx] ?? 1);
       let finalPCoeffs = productStoichEntries.map((p) => p.coeff);
-      if (activeReactantNodes.length > 0 && allNewNodes.length > 0) {
+      if (activeReactantNodes.length > 0 && dedupedNewNodes.length > 0) {
         const balRes = balanceReactionEquation(
           activeReactantNodes.map((n) => n.graph),
-          allNewNodes.map((n) => n.graph)
+          dedupedNewNodes.map((n) => n.graph)
         );
-        if (balRes.balanced && balRes.reactantCoeffs.length === activeReactantNodes.length && balRes.productCoeffs.length === allNewNodes.length) {
+        if (balRes.balanced && balRes.reactantCoeffs.length === activeReactantNodes.length && balRes.productCoeffs.length === dedupedNewNodes.length) {
           finalRCoeffs = balRes.reactantCoeffs;
           finalPCoeffs = balRes.productCoeffs;
         }
       }
       const coeffByNodeId = new Map<string, number>();
       activeReactantNodes.forEach((rn, idx) => coeffByNodeId.set(rn.id, finalRCoeffs[idx] ?? 1));
-      allNewNodes.forEach((pn, idx) => coeffByNodeId.set(pn.id, finalPCoeffs[idx] ?? 1));
+      dedupedNewNodes.forEach((pn, idx) => coeffByNodeId.set(pn.id, finalPCoeffs[idx] ?? 1));
 
-      const syncedMatNodes = [...baseNodes, ...allNewNodes].map((n) => {
+      const syncedMatNodes = [...baseNodes, ...dedupedNewNodes].map((n) => {
         const c = coeffByNodeId.get(n.id);
         if (c === undefined) return n;
         return { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const };
@@ -5392,7 +5671,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       newlyCreatedNodes.push(newNode);
     }
 
-    const createdNodes = finalProductNodes;
+    // 自动合并相同产物节点并加和化学计量系数
+    const mergedS1List: Array<{ node: CanvasNode; coeff: number }> = [];
+    const s1KeyToIdx = new Map<string, number>();
+    const newlyCreatedIdSet = new Set(newlyCreatedNodes.map((n) => n.id));
+    const droppedS1NewIds = new Set<string>();
+    for (const pn of finalProductNodes) {
+      const key = speciesStructuralKey(pn.graph);
+      const existingIdx = s1KeyToIdx.get(key);
+      if (existingIdx !== undefined) {
+        mergedS1List[existingIdx].coeff += 1;
+        if (newlyCreatedIdSet.has(pn.id)) droppedS1NewIds.add(pn.id);
+      } else {
+        s1KeyToIdx.set(key, mergedS1List.length);
+        mergedS1List.push({ node: pn, coeff: 1 });
+      }
+    }
+    const createdNodes = mergedS1List.map((m) => m.node);
+    const filteredNewlyCreatedNodes = newlyCreatedNodes.filter((n) => !droppedS1NewIds.has(n.id));
     const nextEdges: ReactionEdge[] =
       reactantIds.length > 0
         ? [
@@ -5407,9 +5703,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                 moles_mmol: 0,
                 is_limiting: idx === 0,
               })),
-              products: createdNodes.map((n) => ({
-                node_id: n.id,
-                coeff: 1,
+              products: mergedS1List.map((m) => ({
+                node_id: m.node.id,
+                coeff: m.coeff,
                 equiv: 1,
                 mass_g: null,
                 moles_mmol: 0,
@@ -5429,7 +5725,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const rGraphs = reactantIds.map((id) => doc.nodes.find((n) => n.id === id)?.graph).filter((g): g is ChemGraph => Boolean(g));
       const balS1 = rGraphs.length === reactantIds.length ? balanceReactionEquation(rGraphs, createdNodes.map((n) => n.graph)) : null;
       const rCoeffs = balS1?.balanced ? balS1.reactantCoeffs : reactantIds.map(() => 1);
-      const pCoeffs = balS1?.balanced ? balS1.productCoeffs : createdNodes.map(() => 1);
+      const pCoeffs = balS1?.balanced ? balS1.productCoeffs : mergedS1List.map((m) => m.coeff);
       reactantIds.forEach((id, i) => s1AllCoeffMap.set(id, rCoeffs[i] ?? 1));
       createdNodes.forEach((cn, i) => s1AllCoeffMap.set(cn.id, pCoeffs[i] ?? 1));
       const newEdge = nextEdges[nextEdges.length - 1];
@@ -5440,7 +5736,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     const nextDoc: CanvasDocument = {
       ...doc,
-      nodes: [...doc.nodes, ...newlyCreatedNodes].map((n) => {
+      nodes: [...doc.nodes, ...filteredNewlyCreatedNodes].map((n) => {
         const c = s1AllCoeffMap.get(n.id);
         return c !== undefined ? { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const } : n;
       }),
@@ -5767,15 +6063,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   toggleBondLengths3D: () => set((s) => ({ showBondLengths3D: !s.showBondLengths3D })),
 
   refreshActiveChemAnalysis: async () => {
-    const { doc, activeNodeId } = get();
-    const node = doc.nodes.find((n) => n.id === activeNodeId);
-    if (!node || node.graph.atoms.length === 0) {
+    const { doc, activeNodeId, inspectedIntermediate } = get();
+    const targetGraph = inspectedIntermediate?.graph ?? doc.nodes.find((n) => n.id === activeNodeId)?.graph;
+    if (!targetGraph || targetGraph.atoms.length === 0) {
       set({ activeOclAnalysis: null });
       return;
     }
     const jobId = ++latestAnalysisJobId;
     try {
-      const res = await analyzeChemWorker(node.graph);
+      const res = await analyzeChemWorker(targetGraph);
       if (jobId !== latestAnalysisJobId) return;
       set({ activeOclAnalysis: res });
     } catch {
@@ -5786,18 +6082,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   refreshActive3D: async () => {
     void get().refreshActiveChemAnalysis();
-    const { doc, activeNodeId } = get();
-    const node = doc.nodes.find((n) => n.id === activeNodeId);
-    if (!node || node.graph.atoms.length === 0) {
+    const { doc, activeNodeId, inspectedIntermediate } = get();
+    const target = inspectedIntermediate
+      ? { title: inspectedIntermediate.title, graph: inspectedIntermediate.graph }
+      : doc.nodes.find((n) => n.id === activeNodeId);
+    if (!target || target.graph.atoms.length === 0) {
       set({ active3DSdf: '', active3DSource: null, active3DError: null, is3DLoading: false });
       return;
     }
 
     // 若该节点已存在 L3 GFN2-xTB 计算的精确 3D 坐标，直接展示最高精度构象
-    if (node.graph.atoms.every((a) => a.pos_3d !== null)) {
+    if (target.graph.atoms.every((a) => a.pos_3d !== null)) {
       set({
-        active3DSdf: exportV2000Molfile(node.graph, node.title),
-        active3DSource: 'GFN2-xTB',
+        active3DSdf: exportV2000Molfile(target.graph, target.title),
+        active3DSource: isTauriRuntime() ? 'GFN2-xTB' : 'Web-UFF/EEQ',
         active3DError: null,
         is3DLoading: false,
       });
@@ -5807,7 +6105,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const jobId = ++latest3DJobId;
     set({ is3DLoading: true, active3DError: null });
     try {
-      const mol2d = exportV2000Molfile(node.graph, node.title);
+      const mol2d = exportV2000Molfile(target.graph, target.title);
       const sdf3d = await molfileTo3DSdfWorker(mol2d);
       if (jobId !== latest3DJobId) return;
       set({
@@ -5818,7 +6116,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       });
     } catch (err: unknown) {
       if (jobId !== latest3DJobId) return;
-      // 绝不将 2D 平面坐标伪装成 3D：力场不支持（如过渡金属/自由基）时明确提示使用 GFN2-xTB 物理精修
       set({
         active3DSdf: '',
         active3DSource: null,
@@ -5829,15 +6126,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   triggerXtbRefine: async () => {
-    const { doc, activeNodeId, xtbCustomPath, active3DSdf } = get();
-    const node = doc.nodes.find((n) => n.id === activeNodeId);
-    if (!node || node.graph.atoms.length === 0) return;
+    const { doc, activeNodeId, inspectedIntermediate, xtbCustomPath, active3DSdf } = get();
+    const target = inspectedIntermediate
+      ? { id: inspectedIntermediate.id, title: inspectedIntermediate.title, graph: inspectedIntermediate.graph }
+      : doc.nodes.find((n) => n.id === activeNodeId);
+    if (!target || target.graph.atoms.length === 0) return;
 
-    set({ isXtbRunning: true, statusMessage: '正在运行 xTB 构象优化与福井指数计算…' });
+    const isDesktop = isTauriRuntime();
+    set({
+      isXtbRunning: true,
+      statusMessage: isDesktop
+        ? '正在运行 xTB 构象优化与福井指数计算…'
+        : '正在运行 Web-UFF/EEQ 轻量全元素 3D 优化与福井计算…',
+    });
     try {
-      const allAtomXyz = sdfToAllAtomXyz(active3DSdf, node.title);
-      const res = await runXtbRefine(node.graph, xtbCustomPath, allAtomXyz);
-      const nextGraph = cloneGraph(node.graph);
+      const allAtomXyz = sdfToAllAtomXyz(active3DSdf, target.title);
+      const res = await runXtbRefine(target.graph, xtbCustomPath, allAtomXyz);
+      const nextGraph = cloneGraph(target.graph);
       const nHeavy = nextGraph.atoms.length;
       if (res.optimized_coords_3d.length >= nHeavy) {
         nextGraph.atoms.forEach((a, i) => {
@@ -5846,7 +6151,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       if (res.partial_charges.length >= nHeavy) {
         nextGraph.overlays.partial_charges = res.partial_charges.slice(0, nHeavy);
-        nextGraph.overlays.charge_source = 'XtbL3';
+        nextGraph.overlays.charge_source = isDesktop ? 'XtbL3' : 'GasteigerL1';
       }
       if (res.fukui_nucleophilic.length >= nHeavy) {
         nextGraph.overlays.fukui_nucleophilic = res.fukui_nucleophilic.slice(0, nHeavy);
@@ -5857,25 +6162,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
       const patchedSdf =
         patchSdfWithCoords3D(active3DSdf, res.optimized_coords_3d) ??
-        exportV2000Molfile(nextGraph, node.title);
+        exportV2000Molfile(nextGraph, target.title);
 
       set((s) => ({
-        doc: {
-          ...s.doc,
-          nodes: s.doc.nodes.map((n) =>
-            n.id === activeNodeId ? { ...n, graph: nextGraph } : n
-          ),
-        },
+        doc: inspectedIntermediate
+          ? s.doc
+          : {
+              ...s.doc,
+              nodes: s.doc.nodes.map((n) =>
+                n.id === activeNodeId ? { ...n, graph: nextGraph } : n
+              ),
+            },
+        inspectedIntermediate: inspectedIntermediate
+          ? { ...inspectedIntermediate, graph: nextGraph }
+          : null,
         active3DSdf: patchedSdf,
-        active3DSource: 'GFN2-xTB',
+        active3DSource: isDesktop ? 'GFN2-xTB' : 'Web-UFF/EEQ',
         active3DError: null,
         isXtbRunning: false,
-        statusMessage: `xTB 优化完成（能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh），已更新部分电荷与福井数据`,
+        statusMessage: isDesktop
+          ? `xTB 优化完成（能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh），已更新部分电荷与福井数据`
+          : `Web-UFF/EEQ 轻量优化完成（近似能 ${res.total_energy_hartree?.toFixed(2) ?? '—'} Eh），已更新 3D 构象与福井数据`,
       }));
     } catch (err: unknown) {
       set({
         isXtbRunning: false,
-        statusMessage: err instanceof Error ? err.message : 'xTB 计算失败',
+        statusMessage: err instanceof Error ? err.message : '构象优化失败',
       });
     }
   },
@@ -5944,7 +6256,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       ) {
         resolvedIupacEn = offlineHit.nameEn;
       }
-      resolvedCommon = offlineHit.commonNameZh || offlineHit.commonNameEn;
+      resolvedCommon = formatDistinctCommonName(
+        offlineHit.commonNameZh || offlineHit.commonNameEn,
+        resolvedTitle,
+        resolvedIupacEn
+      );
       resolvedInchiKey = offlineHit.inchikey;
     } catch {
       // 回退离线规则名
@@ -6106,6 +6422,78 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { doc } = get();
     await dbSaveProject(doc);
     set({ statusMessage: `已将「${doc.title}」保存到本地 SQLite 项目库` });
+  },
+
+  saveTabById: async (tabId) => {
+    const { tabs, activeTabId, doc } = get();
+    const targetDoc =
+      tabId === activeTabId ? doc : tabs.find((t) => t.id === tabId)?.doc;
+    if (!targetDoc) return;
+    await dbSaveProject(targetDoc);
+  },
+
+  reloadAllSubstancesOnStartup: async () => {
+    const { tabs, activeTabId, doc } = get();
+    const strip3d = (d: CanvasDocument): CanvasDocument => ({
+      ...d,
+      nodes: d.nodes.map((n) => ({
+        ...n,
+        graph: {
+          ...n.graph,
+          atoms: n.graph.atoms.map((a) => ({ ...a, pos_3d: null })),
+        },
+      })),
+    });
+    const freshDoc = strip3d(doc);
+    const reanalyzedNodes = await Promise.all(
+      freshDoc.nodes.map(async (n) => {
+        if (n.graph.atoms.length === 0) return n;
+        try {
+          const analyzed = await analyzeGraph(n.graph, true);
+          return { ...n, graph: { ...analyzed.graph, id: n.id } };
+        } catch {
+          return n;
+        }
+      })
+    );
+    const nextDoc: CanvasDocument = { ...freshDoc, nodes: reanalyzedNodes };
+    const nextTabs = tabs.map((t) =>
+      t.id === activeTabId ? { ...t, doc: nextDoc } : { ...t, doc: strip3d(t.doc) }
+    );
+    set({
+      doc: nextDoc,
+      tabs: nextTabs,
+      active3DSdf: '',
+    });
+    await get().refreshActive3D();
+  },
+
+  restoreCrashAutosaveSnapshot: (snapshotJson) => {
+    try {
+      const parsed = JSON.parse(snapshotJson) as {
+        tabs?: WorkspaceTabItem[];
+        activeTabId?: string;
+      };
+      if (!Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return false;
+      const validTabs = parsed.tabs.filter(
+        (t): t is WorkspaceTabItem =>
+          Boolean(t && typeof t.id === 'string' && t.doc && Array.isArray(t.doc.nodes) && Array.isArray(t.doc.edges))
+      );
+      if (validTabs.length === 0) return false;
+      const target =
+        validTabs.find((t) => t.id === parsed.activeTabId) ?? validTabs[0];
+      set({
+        tabs: validTabs,
+        activeTabId: target.id,
+        doc: target.doc,
+        activeNodeId: target.activeNodeId || target.doc.nodes[0]?.id || '',
+        editingNodeId: null,
+        statusMessage: `检测到上次意外关闭，已从数据目录自动恢复 ${validTabs.length} 个画布`,
+      });
+      return true;
+    } catch {
+      return false;
+    }
   },
 
   loadProjectDocument: (doc) => {

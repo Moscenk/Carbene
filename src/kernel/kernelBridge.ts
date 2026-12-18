@@ -21,6 +21,7 @@ import {
   runCurvedArrowsWasm,
 } from './chemCoreWasm';
 import { analyzeGraphLocal, applyCurvedArrowsLocal } from './localKernel';
+import { runWebApproxReactionPath, runWebApproxRefine } from './webXtbApprox';
 import type {
   AnalyzeGraphResponse,
   CanvasDocument,
@@ -60,7 +61,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.7.2',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.8.0',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -81,7 +82,7 @@ export async function getEngineCapabilities(
     xtb: {
       available: false,
       binary_path: null,
-      message: '浏览器预览模式：请在 Tauri 桌面端连接本地 GFN2-xTB 引擎',
+      message: 'Web 轻量近似模式：已启用 Web-UFF/EEQ 构象优化与 NEB 路径松弛（桌面端支持完整 GFN2-xTB）',
     },
     obabel: {
       available: false,
@@ -233,7 +234,7 @@ export async function runXtbRefine(
   solvent?: string | null
 ): Promise<XtbResult> {
   if (!isTauriRuntime()) {
-    throw new Error('GFN2-xTB 物理精修仅在 Tauri 桌面端可用（浏览器预览已提供 L0 3D 构象与 L1 Gasteiger 热图）');
+    return runWebApproxRefine(graph, xyzOverride, solvent);
   }
   return invoke<XtbResult>('run_xtb_refine', {
     graph,
@@ -342,7 +343,7 @@ export async function runXtbReactionPath(
   customPath?: string
 ): Promise<XtbPathResult> {
   if (!isTauriRuntime()) {
-    throw new Error('GFN2-xTB --path 反应能垒搜索仅在 Tauri 桌面端可用');
+    return runWebApproxReactionPath(reactantXyz, productXyz, netCharge, unpaired, solvent);
   }
   return invoke<XtbPathResult>('run_xtb_reaction_path', {
     reactantXyz,
@@ -499,6 +500,49 @@ export async function dbSaveProject(doc: CanvasDocument): Promise<void> {
     docJson,
   };
   localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(map));
+}
+
+const CRASH_AUTOSAVE_KEY = 'carbene_crash_autosave_v1';
+
+export async function saveCrashAutosave(snapshotJson: string): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string>('save_crash_autosave', { snapshotJson });
+  }
+  try {
+    localStorage.setItem(CRASH_AUTOSAVE_KEY, snapshotJson);
+  } catch {
+    // ignore quota
+  }
+  return null;
+}
+
+export async function loadCrashAutosave(): Promise<string | null> {
+  if (isTauriRuntime()) {
+    return invoke<string | null>('load_crash_autosave');
+  }
+  try {
+    return localStorage.getItem(CRASH_AUTOSAVE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export async function clearCrashAutosave(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('clear_crash_autosave');
+    return;
+  }
+  try {
+    localStorage.removeItem(CRASH_AUTOSAVE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function forceCloseMainWindow(): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('force_close_main_window');
+  }
 }
 
 export async function dbListProjects(): Promise<SavedProjectSummary[]> {

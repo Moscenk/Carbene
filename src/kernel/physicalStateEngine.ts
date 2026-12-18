@@ -535,6 +535,17 @@ const CURATED_MEASURED_PHYS: Record<string, CuratedMeasuredSpec[]> = {
   Na2O3S2: [{ mpC: 48.3, bpC: 100.0, waterSoluble: true, label: 'Na₂S₂O₃' }],
   Na2O6S4: [{ mpC: 200.0, bpC: 500.0, waterSoluble: true, label: 'Na₂S₄O₆' }],
   CuO4S: [{ mpC: 560.0, bpC: 650.0, waterSoluble: true, label: 'CuSO₄' }],
+  // v0.8.0 三维晶相无机固体与硼酸盐/高氯酸盐实测物性
+  Fe3O4: [{ mpC: 1597.0, bpC: 2623.0, waterSoluble: false, label: 'Fe₃O₄' }],
+  Fe2O3: [{ mpC: 1565.0, bpC: 2400.0, waterSoluble: false, label: 'Fe₂O₃' }],
+  B4Na2O7: [{ mpC: 743.0, bpC: 1575.0, waterSoluble: true, label: 'Na₂B₄O₇' }],
+  B2O3: [{ mpC: 450.0, bpC: 1860.0, waterSoluble: true, label: 'B₂O₃' }],
+  BHO2: [{ mpC: 176.0, bpC: 500.0, waterSoluble: true, label: 'HBO₂' }],
+  BNaO2: [{ mpC: 966.0, bpC: 1434.0, waterSoluble: true, label: 'NaBO₂' }],
+  BH3O3: [{ mpC: 170.9, bpC: 300.0, waterSoluble: true, label: 'H₃BO₃' }],
+  ClKO3: [{ mpC: 356.0, bpC: 400.0, waterSoluble: true, label: 'KClO₃' }],
+  ClKO4: [{ mpC: 610.0, bpC: 700.0, waterSoluble: true, label: 'KClO₄' }],
+  ClNaO4: [{ mpC: 468.0, bpC: 550.0, waterSoluble: true, label: 'NaClO₄' }],
 };
 
 function parseTempNumberC(raw: string | undefined): number | null {
@@ -715,14 +726,16 @@ export function resolvePhysicalState(
   const hasMetal = graph.atoms.some((a) => METAL_ELEMENTS.has(a.atomic_num));
   const hasAlkali = graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num));
   const hasFormalIon = graph.atoms.some((a) => a.formal_charge !== 0);
+  const hasOppositeIonPair =
+    graph.atoms.some((a) => a.formal_charge > 0) && graph.atoms.some((a) => a.formal_charge < 0);
   const netChargeNonZero = summary.net_charge !== 0;
   const isPureIonicOrMetalSalt =
     hasMetal ||
     (hasFormalIon && graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num) || [4, 12, 20, 38, 56].includes(a.atomic_num)));
 
-  if (netChargeNonZero && !isPureIonicOrMetalSalt) {
-    // 任何带净电荷的孤立离子（如 [Me2S+-OH]、HSO4-）均无独立纯物质熔沸点，
-    // 在无溶剂或有机介质中与反离子共同构成凝聚相质子化离子对/黏稠液态盐，避免同体系下阳离子标 (l) 而阴离子标 (s)
+  if ((netChargeNonZero || hasOppositeIonPair) && !isPureIonicOrMetalSalt) {
+    // 任何带净电荷的孤立离子或两性/紧离子对盐（如 [Me2S+-OH][HSO4-]）均无气态挥发倾向，
+    // 在无溶剂或有机介质中构成凝聚相质子化离子对/黏稠液态盐，严禁误判为常温气体 (g)
     const st: PhysicalStateCode =
       solvent === 'water' && tempC >= 0 && tempC < 100
         ? 'aq'
@@ -735,7 +748,7 @@ export function resolvePhysicalState(
       null,
       null,
       tempC,
-      `凝聚相离子对物种（净电荷 ${summary.net_charge > 0 ? `+${summary.net_charge}` : summary.net_charge}，单离子无独立纯物质熔沸点，与反离子构成离子对/液态盐），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+      `凝聚相离子对物种（${hasOppositeIonPair ? '紧离子对/两性离子盐' : `净电荷 ${summary.net_charge > 0 ? `+${summary.net_charge}` : summary.net_charge}`}，与反离子构成凝聚相离子对/液态盐），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
     );
   }
 

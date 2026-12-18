@@ -2882,7 +2882,9 @@ export function buildAromaticHalogenationProducts(
   const mainTitle = isPlainBenzene
     ? `${halZh}苯`
     : `${areneTitle}${target.posLabel}${halZh}代产物`;
-  const catNote = catalystTitle ? `（${catalystTitle} 路易斯酸极化 ${halSym}₂ 生成亲电 ${halSym}⁺）` : '（强给电子基活化芳环）';
+  const catNote = catalystTitle
+    ? `（${catalystTitle} 路易斯酸极化 ${halSym}₂ 形成亲电配合物 ${halSym}δ⁺–${halSym}δ⁻–${catalystTitle}）`
+    : '（强给电子基活化芳环）';
 
   return [
     {

@@ -86,7 +86,9 @@ export const CATALYST_CATALOG: CatalystEntry[] = [
   { id: 'tbaf', nameZh: '四丁基氟化铵 (TBAF)', nameEn: 'Tetrabutylammonium fluoride', category: 'phase_transfer', formulas: ['C16H36FN'], aliases: ['tbaf', '四丁基氟化铵'] },
   { id: 'aibn', nameZh: '偶氮二异丁腈 (AIBN)', nameEn: 'AIBN', category: 'ligand_or_promotor', formulas: ['C8H12N4'], aliases: ['aibn', '偶氮二异丁腈'] },
 
-  // ===== 6. 经典催化配体 =====
+  // ===== 6. 经典催化配体与电子/结构助剂 =====
+  { id: 'k2o_promoter', nameZh: '氧化钾 (电子助剂)', nameEn: 'Potassium oxide promoter', category: 'ligand_or_promotor', formulas: ['K2O'], aliases: ['k2o', '氧化钾助剂'] },
+  { id: 'al2o3_promoter', nameZh: '氧化铝 (结构助剂)', nameEn: 'Alumina structural promoter', category: 'ligand_or_promotor', formulas: ['Al2O3'], aliases: ['al2o3', '氧化铝载体', '氧化铝助剂'] },
   { id: 'pph3', nameZh: '三苯基膦 (PPh₃)', nameEn: 'Triphenylphosphine', category: 'ligand_or_promotor', formulas: ['C18H15P'], aliases: ['pph3', '三苯基膦'] },
   { id: 'bpy', nameZh: "2,2'-联吡啶 (bpy)", nameEn: '2,2-Bipyridine', category: 'ligand_or_promotor', formulas: ['C10H8N2'], aliases: ['bpy', '联吡啶'] },
   { id: 'phen', nameZh: '1,10-菲咯啉 (phen)', nameEn: '1,10-Phenanthroline', category: 'ligand_or_promotor', formulas: ['C12H8N2'], aliases: ['phen', '菲咯啉'] },
@@ -303,7 +305,8 @@ export function partitionCatalystsContextual(
   const hasTransitionMetal = items.some((it, i) => {
     const f = formulas[i];
     if (f === 'MnO2') return false;
-    return Boolean(it.graph?.atoms.some((a) => CATALYTIC_METAL_Z.has(a.atomic_num)));
+    if (it.graph?.atoms.some((a) => CATALYTIC_METAL_Z.has(a.atomic_num))) return true;
+    return /^(?:Fe|Ru|Pd|Pt|Ni|Rh|Co|Cu|Ag|Au|Ir|Os|Fe3O4|Fe2O3|V2O5|O5V2|PdCl2|Cl2Pd|FeCl3|Cl3Fe|FeBr3|Br3Fe)$/.test(f);
   });
 
   const hasStrongBase = formulas.some((f) =>
@@ -334,6 +337,28 @@ export function partitionCatalystsContextual(
         entryId: hit.entryId,
         reason:
           '可水解/强亲氧路易斯酸遇强质子酸或水会化学计量酸解放出 HCl↑，遇 DMSO/DMF 会剧烈放热络合失活，不可视为反应前后不消耗的催化剂',
+      };
+    }
+
+    if (hit.entryId === 'k2o_promoter' || hit.entryId === 'al2o3_promoter') {
+      // 仅当体系存在过渡金属催化剂（如合成氨 Fe/Ru）且存在气体底物时作为电子/结构助剂，
+      // 避免把纯固相 K2O + Al2O3 -> 2 KAlO2 误剥离为催化剂
+      const hasGasSynthesisSub = formulas.some((fm) => fm === 'N2' || fm === 'H2' || fm === 'CO');
+      if (hasTransitionMetal && hasGasSynthesisSub) {
+        return {
+          index: idx,
+          role: 'ligand',
+          entryId: hit.entryId,
+          reason: hit.entryId === 'k2o_promoter'
+            ? 'K₂O 在金属催化体系中作为电子助剂（促进 N≡N 解离吸附，不参与计量消耗）'
+            : 'Al₂O₃ 在金属催化体系中作为结构助剂/载体（防止金属烧结，不参与计量消耗）',
+        };
+      }
+      return {
+        index: idx,
+        role: 'substrate',
+        entryId: null,
+        reason: '无主金属催化气相底物，作为常规晶相无机反应物保留',
       };
     }
 
@@ -400,4 +425,23 @@ export function partitionCatalystsContextual(
       reason: hit.reason,
     };
   });
+}
+
+/**
+ * 规范化催化剂展示名，杜绝内部枚举 ID（如 fe_cat / alcl3 / cu_cat）泄露到前端卡片或计量表。
+ */
+export function formatCatalystDisplayName(raw: string | undefined | null): string {
+  const s = (raw ?? '').trim();
+  if (!s) return '';
+  const hit = CATALYST_CATALOG.find((c) => c.id.toLowerCase() === s.toLowerCase());
+  if (hit) return hit.nameZh;
+  return s
+    .replace(/\bfe_cat\b/gi, '铁/铁盐催化剂 (FeX₃)')
+    .replace(/\bcu_cat\b/gi, '铜盐催化剂 (CuX)')
+    .replace(/\bag_cat\b/gi, '银盐催化剂')
+    .replace(/\balcl3\b/gi, '无水三氯化铝 (AlCl₃)')
+    .replace(/\bzncl2\b/gi, '氯化锌 (ZnCl₂)')
+    .replace(/\bmno2\b/gi, '二氧化锰 (MnO₂)')
+    .replace(/\bk2o_promoter\b/gi, '氧化钾 (电子助剂)')
+    .replace(/\bal2o3_promoter\b/gi, '氧化铝 (结构助剂)');
 }

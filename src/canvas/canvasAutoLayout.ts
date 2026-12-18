@@ -5,10 +5,16 @@ export const CANVAS_CARD_H = 244;
 
 const COL_GAP = 190; // 给反应箭头、条件胶囊留足水平空间
 const CATALYST_COL_GAP = CANVAS_CARD_W + 96; // 含催化剂卡片的反应边放宽列距，让催化剂居中悬浮于箭头正上方
+const EXPANDED_INT_COL_GAP = 540; // 展开反应中间体列时放宽列距，同时容纳中间体卡片与左右双过渡态箭头
 const ROW_GAP = 64;  // 给同一列多反应物/多产物之间的 "+" 号留足垂直空间
 const LANE_GAP = 92; // 独立连通分量（例如对比路线 A/B）之间的垂直间距
 const ORIGIN_X = 64;
 const ORIGIN_Y = 56;
+
+export interface AutoLayoutOptions {
+  /** 已在画布上展开中间体的反应边 ID → 中间体列半高（px，单卡 106 / 双卡堆叠 234） */
+  expandedEdgeHeights?: Record<string, number>;
+}
 
 export interface AutoLayoutResult {
   positions: Record<string, { x: number; y: number }>;
@@ -21,13 +27,67 @@ export interface AutoLayoutResult {
  * 2. 在每个分量内按最长拓扑深度分配列（Column / Layer），同一步的共反应物自动对齐到同一列；
  * 3. 在每一列内按上游质心（barycenter）排序并保持同反应边共反应物紧邻，确保 "+" 徽标与汇合箭头零交叉、零卡片重叠。
  */
-export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResult {
+/**
+ * 计算反应物与产物之间的骨架/元素谱系相似度（用于多反应物→多产物时按行对齐，
+ * 例如「苯 ↔ 溴苯」、「液溴 ↔ 溴化氢」，避免产物上下颠倒）。
+ */
+function scoreSpeciesLineage(rNode: CanvasNode | undefined, pNode: CanvasNode | undefined): number {
+  if (!rNode || !pNode) return 0;
+  const rAtoms = rNode.graph.atoms;
+  const pAtoms = pNode.graph.atoms;
+  if (rAtoms.length === 0 || pAtoms.length === 0) return 0;
+
+  const rCounts = new Map<number, number>();
+  const pCounts = new Map<number, number>();
+  let rCarbons = 0;
+  let pCarbons = 0;
+  let rHeavy = 0;
+  let pHeavy = 0;
+  for (const a of rAtoms) {
+    if (a.atomic_num === 1) continue;
+    rHeavy++;
+    if (a.atomic_num === 6) rCarbons++;
+    rCounts.set(a.atomic_num, (rCounts.get(a.atomic_num) ?? 0) + 1);
+  }
+  for (const a of pAtoms) {
+    if (a.atomic_num === 1) continue;
+    pHeavy++;
+    if (a.atomic_num === 6) pCarbons++;
+    pCounts.set(a.atomic_num, (pCounts.get(a.atomic_num) ?? 0) + 1);
+  }
+
+  // 有机碳骨架强绑定：两者都含碳时按共享碳数高权重计分，避免无碳小分子副产物（如 HBr/H2O）错配到有机主底物行
+  let score = 0;
+  if (rCarbons > 0 && pCarbons > 0) {
+    score += 20 + Math.min(rCarbons, pCarbons) * 4 - Math.abs(rCarbons - pCarbons);
+  } else if (rCarbons === 0 && pCarbons === 0) {
+    score += 8;
+  }
+
+  let sharedHeavy = 0;
+  for (const [z, rc] of rCounts.entries()) {
+    const pc = pCounts.get(z) ?? 0;
+    if (pc > 0) {
+      sharedHeavy += Math.min(rc, pc);
+    }
+  }
+  const unionHeavy = Math.max(1, rHeavy + pHeavy - sharedHeavy);
+  score += (sharedHeavy / unionHeavy) * 12;
+  return score;
+}
+
+export function computeReactionCanvasLayout(
+  doc: CanvasDocument,
+  options?: AutoLayoutOptions
+): AutoLayoutResult {
+  const expandedEdgeHeights = options?.expandedEdgeHeights ?? {};
   const positions: Record<string, { x: number; y: number }> = {};
   if (doc.nodes.length === 0) {
     return { positions, bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 } };
   }
 
   const nodeIds = doc.nodes.map((n) => n.id);
+  const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
   const nodeIndex = new Map(nodeIds.map((id, i) => [id, i]));
   const undirAdj = new Map<string, Set<string>>();
   const outAdj = new Map<string, Set<string>>();
@@ -201,23 +261,75 @@ export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResu
           }
         }
       }
+      // 多产物按反应物骨架/元素谱系行对齐（如 苯→溴苯、液溴→HBr），杜绝上下颠倒
+      for (const edge of compEdges) {
+        const edgePInCol = edge.products
+          .map((p) => p.node_id)
+          .filter((id) => (layer.get(id) ?? -1) === c);
+        const edgeRWithRow = edge.reactants
+          .map((r) => r.node_id)
+          .filter((id) => rowOrder.has(id))
+          .sort((a, b) => (rowOrder.get(a) ?? 0) - (rowOrder.get(b) ?? 0));
+        if (edgePInCol.length >= 2 && edgeRWithRow.length >= 2) {
+          // 贪心 1 对 1 将产物匹配到谱系最相近的反应物行号
+          const pairs: Array<{ pId: string; rRow: number; score: number }> = [];
+          for (const pId of edgePInCol) {
+            const pNode = nodeMap.get(pId);
+            for (const rId of edgeRWithRow) {
+              pairs.push({
+                pId,
+                rRow: rowOrder.get(rId) ?? 0,
+                score: scoreSpeciesLineage(nodeMap.get(rId), pNode),
+              });
+            }
+          }
+          pairs.sort((a, b) => b.score - a.score);
+          const assignedRow = new Map<string, number>();
+          const usedRows = new Set<number>();
+          for (const pair of pairs) {
+            if (assignedRow.has(pair.pId) || usedRows.has(pair.rRow)) continue;
+            assignedRow.set(pair.pId, pair.rRow);
+            usedRows.add(pair.rRow);
+          }
+          const colSlots = edgePInCol
+            .map((id) => columns[c].indexOf(id))
+            .filter((idx) => idx >= 0)
+            .sort((a, b) => a - b);
+          if (colSlots.length === edgePInCol.length) {
+            const sortedProducts = [...edgePInCol].sort((a, b) => {
+              const ra = assignedRow.get(a) ?? 999;
+              const rb = assignedRow.get(b) ?? 999;
+              if (ra !== rb) return ra - rb;
+              return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
+            });
+            colSlots.forEach((slotIdx, i) => {
+              columns[c][slotIdx] = sortedProducts[i];
+            });
+          }
+        }
+      }
       columns[c].forEach((id, idx) => rowOrder.set(id, idx));
     }
 
-    // 4. 计算垂直居中高度与最终坐标（含催化剂的跨列自动放宽间距）
+    // 4. 计算垂直居中高度与最终坐标（含催化剂/展开中间体的跨列自动放宽间距）
     const maxRows = Math.max(...columns.map((col) => col.length), 1);
     const compHeight = maxRows * CANVAS_CARD_H + (maxRows - 1) * ROW_GAP;
 
     const colX: number[] = [ORIGIN_X];
     for (let c = 1; c <= maxCol; c++) {
-      const hasCatalystGap = compEdges.some((edge) => {
-        if (!edge.catalysts || edge.catalysts.length === 0) return false;
+      let gapForCol = COL_GAP;
+      for (const edge of compEdges) {
         const rIds = edge.reactants.map((r) => r.node_id).filter((id) => layer.has(id));
-        if (rIds.length === 0) return false;
+        if (rIds.length === 0) continue;
         const maxRLayer = Math.max(...rIds.map((id) => layer.get(id) ?? 0));
-        return maxRLayer === c - 1;
-      });
-      colX.push(colX[c - 1] + CANVAS_CARD_W + (hasCatalystGap ? CATALYST_COL_GAP : COL_GAP));
+        if (maxRLayer !== c - 1) continue;
+        if ((expandedEdgeHeights[edge.id] ?? 0) > 0) {
+          gapForCol = Math.max(gapForCol, EXPANDED_INT_COL_GAP);
+        } else if (edge.catalysts && edge.catalysts.length > 0) {
+          gapForCol = Math.max(gapForCol, CATALYST_COL_GAP);
+        }
+      }
+      colX.push(colX[c - 1] + CANVAS_CARD_W + gapForCol);
     }
 
     for (let c = 0; c <= maxCol; c++) {
@@ -231,7 +343,7 @@ export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResu
       });
     }
 
-    // 4.5 将每条催化边的催化剂卡片单独居中放置于反应箭头正上方
+    // 4.5 将每条催化边的催化剂卡片单独居中放置于反应箭头/展开中间体列正上方，并避让顶行卡片与中间体列
     for (const edge of compEdges) {
       const catIds = (edge.catalysts ?? [])
         .map((c) => c.node_id)
@@ -245,9 +357,14 @@ export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResu
       const ryMid = rPos.reduce((s, p) => s + p.y + CANVAS_CARD_H / 2, 0) / rPos.length;
       const pyMid = pPos.reduce((s, p) => s + p.y + CANVAS_CARD_H / 2, 0) / pPos.length;
       const arrowMidY = (ryMid + pyMid) / 2;
+      const expHalfH = expandedEdgeHeights[edge.id] ?? 0;
+      const anchorY = expHalfH > 0 ? arrowMidY - expHalfH - 6 : arrowMidY - 28;
       const catX = Math.round((rxMax + pxMin) / 2 - CANVAS_CARD_W / 2);
+      // 催化剂水平位于左右列正中（两侧各留 >=48px 安全间距），纵向紧贴箭头/中间体上方约 82px，
+      // 使催化循环双弧默认呈现紧凑的正圆形（展开中间体后亦保持相同正圆比例）
+      const CAT_LOOP_DIAMETER = 82;
       catIds.forEach((catId, idx) => {
-        const catY = Math.round(arrowMidY - CANVAS_CARD_H - 48 - idx * (CANVAS_CARD_H + 24));
+        const catY = Math.round(anchorY - CAT_LOOP_DIAMETER - CANVAS_CARD_H - idx * (CANVAS_CARD_H + 24));
         positions[catId] = { x: catX, y: catY };
       });
     }
@@ -300,8 +417,8 @@ export function computeReactionCanvasLayout(doc: CanvasDocument): AutoLayoutResu
   };
 }
 
-export function applyAutoLayoutToNodes(doc: CanvasDocument): CanvasNode[] {
-  const { positions } = computeReactionCanvasLayout(doc);
+export function applyAutoLayoutToNodes(doc: CanvasDocument, options?: AutoLayoutOptions): CanvasNode[] {
+  const { positions } = computeReactionCanvasLayout(doc, options);
   return doc.nodes.map((n) => {
     const pos = positions[n.id];
     return pos ? { ...n, x: pos.x, y: pos.y } : n;

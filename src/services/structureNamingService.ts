@@ -187,6 +187,50 @@ export function isDatabaseRegistryId(name: string | undefined | null): boolean {
   return false;
 }
 
+/**
+ * 规范化并去重「俗称」展示：
+ * 1. 自动剥离俗称末尾与英文名或主标题重复的括号英文（如 "溴苯 (Bromobenzene)" → "溴苯"）
+ * 2. 若去括号后的俗称与主标题或英文名实质相同（忽略大小写/空格），返回 undefined，彻底杜绝
+ *    "俗称：溴苯 (Bromobenzene) · bromobenzene" 这类多处重复展示。
+ */
+export function formatDistinctCommonName(
+  commonName?: string | null,
+  primaryTitle?: string | null,
+  subtitleEn?: string | null
+): string | undefined {
+  if (!commonName) return undefined;
+  const raw = commonName.trim();
+  if (!raw || isDatabaseRegistryId(raw)) return undefined;
+
+  const norm = (s?: string | null) =>
+    (s ?? '')
+      .replace(/\s*\([^)]*\)\s*/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+
+  const titleNorm = norm(primaryTitle);
+  const enNorm = norm(subtitleEn);
+
+  // 拆分 "中文 (English)" 形态，分别校验中文主体与括号内容
+  const parenMatch = raw.match(/^(.*?)\s*[（(]([^()（）]+)[）)]\s*$/);
+  if (parenMatch) {
+    const basePart = parenMatch[1].trim();
+    const parenPart = parenMatch[2].trim();
+    const baseNorm = norm(basePart);
+    const parenNorm = norm(parenPart);
+    const baseRedundant = !baseNorm || baseNorm === titleNorm || baseNorm === enNorm;
+    const parenRedundant = !parenNorm || parenNorm === titleNorm || parenNorm === enNorm;
+    if (baseRedundant && parenRedundant) return undefined;
+    if (parenRedundant) return basePart;
+    if (baseRedundant) return parenPart;
+  }
+
+  const rawNorm = norm(raw);
+  if (!rawNorm || rawNorm === titleNorm || rawNorm === enNorm) return undefined;
+  return raw;
+}
+
 export async function resolveStructureName(
   graph: ChemGraph,
   opts?: {
@@ -231,11 +275,23 @@ export async function resolveStructureName(
   for (const d of LOCAL_MOLECULE_DICT) {
     const code = getSmilesIdCode(Molecule, d.smiles);
     if (code && code === ident.idCode) {
-      const enAlias = d.aliases.find((a) => /^[A-Za-z0-9\s,\-()]+$/.test(a)) ?? fallbackSys.nameEn;
+      const baseZh = d.name.replace(/\s*[（(][^()（）]+[）)]\s*$/, '').trim() || d.name;
+      const parenEn = d.name.match(/[（(]([A-Za-z0-9\s,\-']+)[）)]\s*$/)?.[1]?.trim();
+      const enAlias =
+        parenEn ||
+        d.aliases.find((a) => /^[A-Za-z0-9\s,\-()]+$/.test(a)) ||
+        fallbackSys.nameEn;
+      // 仅当别名中存在与主中文名实质不同的中文俗称时才填入 commonNameZh，避免 "溴苯 (Bromobenzene)" 自重复
+      const distinctZhAlias = d.aliases.find(
+        (a) =>
+          hasChineseChars(a) &&
+          a.trim().toLowerCase() !== baseZh.toLowerCase() &&
+          !/^[A-Za-z0-9\s,\-()]+$/.test(a)
+      );
       const res: ResolvedStructureName = {
-        nameZh: d.name.replace(/\s*\([^)]+\)\s*$/, '').trim() || d.name,
+        nameZh: baseZh,
         nameEn: enAlias,
-        commonNameZh: d.name,
+        commonNameZh: formatDistinctCommonName(distinctZhAlias, baseZh, enAlias),
         source: 'kb-tier0',
       };
       resolvedCache.set(ident.idCode, res);

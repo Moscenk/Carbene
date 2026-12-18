@@ -10,6 +10,7 @@ import {
   elementByNum,
   elementBySymbol,
 } from './localKernel';
+import { canonicalTopologyHash } from './isomerAndMechanismLab';
 import type {
   BondStereo,
   CanvasDocument,
@@ -346,6 +347,116 @@ function countGraphElements(graph: ChemGraph): { counts: Record<string, number>;
     charge += a.formal_charge;
   }
   return { counts, charge };
+}
+
+/**
+ * 计算分子图的结构规范键（折叠显式氢至对应重原子的 implicit_h，区分结构异构体且统一显/隐式氢表示），
+ * 用于识别同一反应边中的重复产物并自动合并加和化学计量系数。
+ */
+export function speciesStructuralKey(graph: ChemGraph): string {
+  if (graph.atoms.length === 0) return 'empty';
+  const netCharge = graph.atoms.reduce((s, a) => s + (a.formal_charge || 0), 0);
+  if (graph.atoms.every((a) => a.atomic_num === 1)) {
+    const totalH = graph.atoms.reduce((s, a) => s + 1 + (a.implicit_h || 0), 0);
+    return `H:${totalH}:${graph.bonds.length}:${netCharge}`;
+  }
+  const atomById = new Map(graph.atoms.map((a) => [a.id, a]));
+  const explicitHToHeavy = new Map<number, number>();
+  const extraHByHeavy = new Map<number, number>();
+  for (const b of graph.bonds) {
+    const a1 = atomById.get(b.from);
+    const a2 = atomById.get(b.to);
+    if (!a1 || !a2) continue;
+    if (a1.atomic_num === 1 && a2.atomic_num !== 1 && !explicitHToHeavy.has(a1.id)) {
+      explicitHToHeavy.set(a1.id, a2.id);
+      extraHByHeavy.set(a2.id, (extraHByHeavy.get(a2.id) ?? 0) + 1);
+    } else if (a2.atomic_num === 1 && a1.atomic_num !== 1 && !explicitHToHeavy.has(a2.id)) {
+      explicitHToHeavy.set(a2.id, a1.id);
+      extraHByHeavy.set(a1.id, (extraHByHeavy.get(a1.id) ?? 0) + 1);
+    }
+  }
+  const foldedAtoms = graph.atoms
+    .filter((a) => !explicitHToHeavy.has(a.id))
+    .map((a) => ({
+      ...a,
+      implicit_h: (a.implicit_h || 0) + (extraHByHeavy.get(a.id) ?? 0),
+    }));
+  const keptIds = new Set(foldedAtoms.map((a) => a.id));
+  const foldedBonds = graph.bonds.filter((b) => keptIds.has(b.from) && keptIds.has(b.to));
+  return canonicalTopologyHash({
+    ...graph,
+    atoms: foldedAtoms,
+    bonds: foldedBonds,
+  });
+}
+
+/**
+ * 自动合并反应边中结构完全相同的重复产物节点，并加和其化学计量系数（coeff / equiv），
+ * 同时清理不再被任何反应边引用的冗余产物卡片。
+ */
+export function mergeDuplicateEdgeProducts(
+  doc: CanvasDocument,
+  targetEdgeIds?: Set<string>
+): CanvasDocument {
+  const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+  const droppedCandidateIds = new Set<string>();
+  const updatedStoichRatio = new Map<string, number>();
+  let anyChanged = false;
+
+  const nextEdges = doc.edges.map((edge) => {
+    if (targetEdgeIds && !targetEdgeIds.has(edge.id)) return edge;
+    if (edge.products.length <= 1) return edge;
+    const merged: typeof edge.products = [];
+    const keyToIdx = new Map<string, number>();
+    let edgeMerged = false;
+
+    for (const p of edge.products) {
+      const node = nodeMap.get(p.node_id);
+      const key = node ? speciesStructuralKey(node.graph) : `id:${p.node_id}`;
+      const existingIdx = keyToIdx.get(key);
+      if (existingIdx !== undefined) {
+        const kept = merged[existingIdx];
+        kept.coeff = Math.round((kept.coeff + p.coeff) * 1000) / 1000;
+        kept.equiv = Math.round((kept.equiv + p.equiv) * 1000) / 1000;
+        if (p.node_id !== kept.node_id) {
+          droppedCandidateIds.add(p.node_id);
+        }
+        updatedStoichRatio.set(kept.node_id, kept.coeff);
+        edgeMerged = true;
+      } else {
+        keyToIdx.set(key, merged.length);
+        merged.push({ ...p });
+      }
+    }
+    if (!edgeMerged) return edge;
+    anyChanged = true;
+    return { ...edge, products: merged };
+  });
+
+  if (!anyChanged) return doc;
+
+  const stillReferenced = new Set<string>();
+  for (const e of nextEdges) {
+    for (const r of e.reactants) stillReferenced.add(r.node_id);
+    for (const p of e.products) stillReferenced.add(p.node_id);
+    for (const c of e.catalysts ?? []) stillReferenced.add(c.node_id);
+  }
+
+  const nextNodes = doc.nodes
+    .filter((n) => !droppedCandidateIds.has(n.id) || stillReferenced.has(n.id))
+    .map((n) => {
+      const ratio = updatedStoichRatio.get(n.id);
+      if (ratio !== undefined && n.stoich_mode !== 'excess') {
+        return { ...n, stoich_ratio: ratio, stoich_mode: 'stoichiometric' as const };
+      }
+      return n;
+    });
+
+  return {
+    ...doc,
+    nodes: nextNodes,
+    edges: nextEdges,
+  };
 }
 
 /**
@@ -1050,8 +1161,8 @@ export function computeMultistepCascadePlan(
   const recomputed = recomputeStoichDagLocal(doc);
   const nodeMap = new Map(recomputed.nodes.map((n) => [n.id, n]));
   const producedMmol = new Map<string, number>();
+  const producedCumYield = new Map<string, number>();
   const steps: MultistepCascadeStep[] = [];
-  let cumulativeYield = 1.0;
   let totalSolventMl = 0;
 
   for (let i = 0; i < recomputed.edges.length; i++) {
@@ -1061,8 +1172,11 @@ export function computeMultistepCascadePlan(
     const limNode = nodeMap.get(limEntry.node_id);
     const limMw = limNode ? computeSummary(limNode.graph).mol_weight : 100;
 
-    // 若该限制性试剂来自上一步产物，则自动沿用上游折算后的真实摩尔数
+    // 若该限制性试剂来自上一步产物，则自动沿用上游折算后的真实摩尔数与累计收率；独立反应不跨链路累乘
     const inheritedMmol = producedMmol.get(limEntry.node_id);
+    const inheritedYield = edge.reactants
+      .map((r) => producedCumYield.get(r.node_id))
+      .find((y): y is number => y !== undefined);
     const limMmol =
       inheritedMmol !== undefined
         ? inheritedMmol
@@ -1074,7 +1188,7 @@ export function computeMultistepCascadePlan(
     const limMassG = Math.round(((limMmol * limMw) / 1000) * 1000) / 1000;
 
     const yieldFrac = Math.max(0.01, Math.min(1.0, (edge.yield_percent || 85) / 100));
-    cumulativeYield *= yieldFrac;
+    const stepCumYield = (inheritedYield ?? 1.0) * yieldFrac;
 
     const mainProd = edge.products[0];
     const prodNode = mainProd ? nodeMap.get(mainProd.node_id) : undefined;
@@ -1085,6 +1199,7 @@ export function computeMultistepCascadePlan(
 
     if (mainProd) {
       producedMmol.set(mainProd.node_id, prodMmol);
+      producedCumYield.set(mainProd.node_id, stepCumYield);
     }
 
     // 推荐反应溶剂体积：n (mmol) / C (mol/L) = V (mL)
@@ -1104,14 +1219,14 @@ export function computeMultistepCascadePlan(
       productMmol: prodMmol,
       productMassG: prodMassG,
       estimatedSolventMl: solventMl,
-      cumulativeYieldPercent: Math.round(cumulativeYield * 1000) / 10,
+      cumulativeYieldPercent: Math.round(stepCumYield * 1000) / 10,
     });
   }
 
   const last = steps[steps.length - 1];
   return {
     steps,
-    overallYieldPercent: steps.length > 0 ? Math.round(cumulativeYield * 1000) / 10 : 0,
+    overallYieldPercent: last ? last.cumulativeYieldPercent : 0,
     totalSolventMl: Math.round(totalSolventMl * 10) / 10,
     finalProductTitle: last?.productTitle || '无产物',
     finalProductMassG: last?.productMassG || 0,

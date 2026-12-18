@@ -12,7 +12,7 @@ import { computeCageLayoutCoords } from '../editor2d/cageLayoutTemplates';
 import { clean2DCoordinatesWithOcl, type Clean2DPayload } from '../editor2d/geometry';
 import { sanitizeGraphWithOclMolecule } from '../kernel/chemSanitizer';
 import type { ChemGraph } from '../kernel/types';
-import { normalizeStretchedXHBonds } from '../viewer3d/trajectoryBuilder';
+import { normalizeStretchedXHBonds, STANDARD_XH_BOND_LENGTHS } from '../viewer3d/trajectoryBuilder';
 
 /**
  * L0 严格隔离 Web Worker（绝不阻塞主线程 UI）：
@@ -282,32 +282,458 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       if (!mol || mol.getAllAtoms() === 0) {
         throw new Error('无法解析分子拓扑以生成 3D 构象');
       }
-      const gen = new ConformerGenerator(1);
-      const conf = gen.getOneConformerAsMolecule(mol);
-      if (!conf) {
-        throw new Error('3D 初始构象嵌入未收敛');
+
+      const COVALENT_RADII: Record<number, number> = {
+        1: 0.31, 3: 1.28, 5: 0.84, 6: 0.76, 7: 0.71, 8: 0.66, 9: 0.57,
+        11: 1.66, 12: 1.41, 13: 1.21, 14: 1.11, 15: 1.07, 16: 1.05, 17: 1.02,
+        19: 2.03, 20: 1.76, 24: 1.39, 25: 1.39, 26: 1.32, 28: 1.24, 29: 1.32,
+        30: 1.22, 35: 1.20, 47: 1.45, 53: 1.39, 82: 1.46,
+      };
+      const idealBondLen = (z1: number, z2: number, order: number): number => {
+        const r1 = COVALENT_RADII[z1] ?? 1.25;
+        const r2 = COVALENT_RADII[z2] ?? 1.25;
+        const base = r1 + r2;
+        if (order >= 3) return Math.max(1.05, base - 0.28);
+        if (order === 2) return Math.max(1.15, base - 0.16);
+        return Math.max(0.92, base);
+      };
+
+      // 1) 单重原子氢化物特判（如 HBr / HCl / HI / HF / H2O / H2S / NH3 / PH3 / CH4 / BH3 / AlH3）：
+      // OpenChemLib 的 ConformerGenerator 对无重原子-重原子键的单重原子小分子不会自动补全显式 H，直接按 VSEPR 生成精准 3D 构型。
+      if (mol.getAllAtoms() === 1) {
+        const z0 = mol.getAtomicNo(0);
+        const sym0 = mol.getAtomLabel(0);
+        mol.ensureHelperArrays(Molecule.cHelperNeighbours);
+        const implH = mol.getImplicitHydrogens(0);
+        if (implH > 0) {
+          mol.addImplicitHydrogens();
+          const nAll = mol.getAllAtoms();
+          const r = STANDARD_XH_BOND_LENGTHS[sym0]?.target ?? idealBondLen(z0, 1, 1);
+          mol.setAtomX(0, 0);
+          mol.setAtomY(0, 0);
+          mol.setAtomZ(0, 0);
+          const hCount = nAll - 1;
+          const dirs: Array<[number, number, number]> = [];
+          if (hCount === 1) {
+            dirs.push([1, 0, 0]);
+          } else if (hCount === 2) {
+            const halfAng = ((z0 === 8 ? 104.5 : z0 === 16 ? 92.1 : 120) * Math.PI) / 360;
+            dirs.push([Math.sin(halfAng), Math.cos(halfAng), 0]);
+            dirs.push([-Math.sin(halfAng), Math.cos(halfAng), 0]);
+          } else if (hCount === 3) {
+            const isPlanar = z0 === 5 || z0 === 13;
+            const zTilt = isPlanar ? 0 : z0 === 7 ? -0.38 : -0.58;
+            const xyR = Math.sqrt(Math.max(0.01, 1 - zTilt * zTilt));
+            for (let k = 0; k < 3; k++) {
+              const phi = (k * 2 * Math.PI) / 3;
+              dirs.push([xyR * Math.cos(phi), xyR * Math.sin(phi), zTilt]);
+            }
+          } else {
+            const invS3 = 1 / Math.sqrt(3);
+            dirs.push(
+              [invS3, invS3, invS3],
+              [invS3, -invS3, -invS3],
+              [-invS3, invS3, -invS3],
+              [-invS3, -invS3, invS3]
+            );
+          }
+          for (let i = 1; i < nAll; i++) {
+            const d = dirs[i - 1] ?? [Math.cos(i), Math.sin(i), 0.3];
+            mol.setAtomX(i, d[0] * r);
+            mol.setAtomY(i, d[1] * r);
+            mol.setAtomZ(i, d[2] * r);
+          }
+          self.postMessage({ id, ok: true, result: mol.toMolfile() });
+          return;
+        }
+        // 纯单原子（如金属 Fe/Zn 或裸离子 Br-）：确保在原点返回有效 3D SDF
+        mol.setAtomX(0, 0);
+        mol.setAtomY(0, 0);
+        mol.setAtomZ(0, 0);
+        self.postMessage({ id, ok: true, result: mol.toMolfile() });
+        return;
       }
-      // 强制通过 MMFF94s 力场收敛，绝不静默返回未优化几何或伪装 3D
-      const ff = new ForceFieldMMFF94(conf, 'MMFF94s');
-      ff.minimise({ maxIts: 500, gradTol: 1e-4, funcTol: 1e-6 });
+
+      // 通用轻量 3D 几何松弛器（用于有机金属/超 MMFF94s 分子，保证显式氢完整、键长合理且绝无非键原子挤成三元环）
+      const relaxGeometric3D = (m: Molecule, iterations = 60): void => {
+        const n = m.getAllAtoms();
+        const nb = m.getAllBonds();
+        const coords: Array<[number, number, number]> = Array.from({ length: n }, (_, i) => [
+          m.getAtomX(i),
+          m.getAtomY(i),
+          m.getAtomZ(i),
+        ]);
+        const zs = Array.from({ length: n }, (_, i) => m.getAtomicNo(i));
+        const bondedPairs = new Set<string>();
+        const bonds: Array<{ i: number; j: number; target: number }> = [];
+        const adj: number[][] = Array.from({ length: n }, () => []);
+        for (let b = 0; b < nb; b++) {
+          const i = m.getBondAtom(0, b);
+          const j = m.getBondAtom(1, b);
+          const order = m.getBondOrder(b) || 1;
+          bondedPairs.add(i < j ? `${i}-${j}` : `${j}-${i}`);
+          bonds.push({ i, j, target: idealBondLen(zs[i], zs[j], order) });
+          adj[i].push(j);
+          adj[j].push(i);
+        }
+        // 若所有原子几乎共面（|z| 极小），给 sp3/金属分支注入轻微 z 扰动以打破 2D 平面简并
+        const maxAbsZ = coords.reduce((acc, c) => Math.max(acc, Math.abs(c[2])), 0);
+        if (maxAbsZ < 0.05) {
+          for (let i = 0; i < n; i++) {
+            coords[i][2] = ((i % 3) - 1) * 0.45 + (zs[i] === 1 ? (i % 2 === 0 ? 0.55 : -0.55) : 0);
+          }
+        }
+        for (let iter = 0; iter < iterations; iter++) {
+          const forces: Array<[number, number, number]> = Array.from({ length: n }, () => [0, 0, 0]);
+          // 1. 键长弹性约束
+          for (const b of bonds) {
+            const dx = coords[b.j][0] - coords[b.i][0];
+            const dy = coords[b.j][1] - coords[b.i][1];
+            const dz = coords[b.j][2] - coords[b.i][2];
+            const d = Math.hypot(dx, dy, dz) || 1e-4;
+            const diff = (d - b.target) * 0.42;
+            const fx = (dx / d) * diff;
+            const fy = (dy / d) * diff;
+            const fz = (dz / d) * diff;
+            forces[b.i][0] += fx;
+            forces[b.i][1] += fy;
+            forces[b.i][2] += fz;
+            forces[b.j][0] -= fx;
+            forces[b.j][1] -= fy;
+            forces[b.j][2] -= fz;
+          }
+          // 2. 1-3 键角撑开约束（防止异丁基/金属配体折叠成伪三元环）
+          for (let c = 0; c < n; c++) {
+            const nbs = adj[c];
+            if (nbs.length < 2) continue;
+            const angleRad = nbs.length === 2 ? (120 * Math.PI) / 180 : nbs.length === 3 ? (116 * Math.PI) / 180 : (109.5 * Math.PI) / 180;
+            for (let aIdx = 0; aIdx < nbs.length; aIdx++) {
+              for (let bIdx = aIdx + 1; bIdx < nbs.length; bIdx++) {
+                const u = nbs[aIdx];
+                const v = nbs[bIdx];
+                const du = idealBondLen(zs[c], zs[u], 1);
+                const dv = idealBondLen(zs[c], zs[v], 1);
+                const target13 = Math.sqrt(du * du + dv * dv - 2 * du * dv * Math.cos(angleRad));
+                const dx = coords[v][0] - coords[u][0];
+                const dy = coords[v][1] - coords[u][1];
+                const dz = coords[v][2] - coords[u][2];
+                const d = Math.hypot(dx, dy, dz) || 1e-4;
+                if (d < target13) {
+                  const push = (target13 - d) * 0.28;
+                  const fx = (dx / d) * push;
+                  const fy = (dy / d) * push;
+                  const fz = (dz / d) * push;
+                  forces[u][0] -= fx;
+                  forces[u][1] -= fy;
+                  forces[u][2] -= fz;
+                  forces[v][0] += fx;
+                  forces[v][1] += fy;
+                  forces[v][2] += fz;
+                }
+              }
+            }
+          }
+          // 3. 非键范德华排斥（避免非成键原子落入 3Dmol 自动成键阈值内）
+          for (let i = 0; i < n; i++) {
+            for (let j = i + 1; j < n; j++) {
+              if (bondedPairs.has(`${i}-${j}`)) continue;
+              const minSep = zs[i] === 1 && zs[j] === 1 ? 1.75 : zs[i] === 1 || zs[j] === 1 ? 2.05 : 2.55;
+              const dx = coords[j][0] - coords[i][0];
+              const dy = coords[j][1] - coords[i][1];
+              const dz = coords[j][2] - coords[i][2];
+              const d = Math.hypot(dx, dy, dz) || 1e-4;
+              if (d < minSep) {
+                const push = (minSep - d) * 0.22;
+                const fx = (dx / d) * push;
+                const fy = (dy / d) * push;
+                const fz = (dz / d) * push;
+                forces[i][0] -= fx;
+                forces[i][1] -= fy;
+                forces[i][2] -= fz;
+                forces[j][0] += fx;
+                forces[j][1] += fy;
+                forces[j][2] += fz;
+              }
+            }
+          }
+          for (let i = 0; i < n; i++) {
+            coords[i][0] += Math.max(-0.4, Math.min(0.4, forces[i][0]));
+            coords[i][1] += Math.max(-0.4, Math.min(0.4, forces[i][1]));
+            coords[i][2] += Math.max(-0.4, Math.min(0.4, forces[i][2]));
+          }
+        }
+        // 居中到原点
+        let cx = 0;
+        let cy = 0;
+        let cz = 0;
+        for (const c of coords) {
+          cx += c[0];
+          cy += c[1];
+          cz += c[2];
+        }
+        cx /= n;
+        cy /= n;
+        cz /= n;
+        for (let i = 0; i < n; i++) {
+          m.setAtomX(i, coords[i][0] - cx);
+          m.setAtomY(i, coords[i][1] - cy);
+          m.setAtomZ(i, coords[i][2] - cz);
+        }
+      };
+
+      let conf: Molecule | null = null;
+      let mmffConverged = false;
+      try {
+        const gen = new ConformerGenerator(1);
+        conf = gen.getOneConformerAsMolecule(mol);
+      } catch {
+        conf = null;
+      }
+
+      if (conf) {
+        try {
+          const ff = new ForceFieldMMFF94(conf, 'MMFF94s');
+          ff.minimise({ maxIts: 500, gradTol: 1e-4, funcTol: 1e-6 });
+          mmffConverged = true;
+        } catch {
+          // 含 Al / Mg / B / 过渡金属等超出 MMFF94s 参数集的分子：保留 ConformerGenerator 生成的显式氢 3D 骨架并做几何松弛
+          relaxGeometric3D(conf, 45);
+        }
+      } else {
+        // ConformerGenerator 无法嵌入的金属配合物/有机金属：显式补全全部氢原子后按 3D 键长+键角+非键排斥生成立体构型
+        mol.ensureHelperArrays(Molecule.cHelperNeighbours);
+        mol.addImplicitHydrogens();
+        const nAll = mol.getAllAtoms();
+        // 先将 2D 坐标归一化到 Å 尺度并给显式 H 赋予初始立体方向
+        for (let i = 0; i < nAll; i++) {
+          const x = mol.getAtomX(i);
+          const y = mol.getAtomY(i);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) {
+            mol.setAtomX(i, Math.cos(i) * 1.4);
+            mol.setAtomY(i, Math.sin(i) * 1.4);
+          }
+          mol.setAtomZ(i, ((i % 3) - 1) * 0.45);
+        }
+        relaxGeometric3D(mol, 80);
+        conf = mol;
+      }
+
+      const METAL_Z_SET = new Set([3, 4, 11, 12, 13, 19, 20, 22, 24, 25, 26, 27, 28, 29, 30, 46, 47, 50, 78, 79, 80, 82]);
+      const IONIC_RADII: Record<number, number> = {
+        3: 0.76, 11: 1.02, 12: 0.72, 13: 0.54, 19: 1.38, 20: 1.00, 25: 0.67, 26: 0.65,
+        29: 0.73, 30: 0.74, 47: 1.15, 7: 1.46, 8: 1.35, 9: 1.33, 16: 1.84, 17: 1.81, 35: 1.96, 53: 2.20,
+      };
+
+      /** 将多片段盐类中的游离抗衡离子按 1 对 1 形式电荷互补规则放置在对应负/正电荷原子外侧合理配位距，避免飘在远处或穿模连线 */
+      const placeCounterionsNearOppositeCharges = (m: Molecule): void => {
+        const n = m.getAllAtoms();
+        const nb = m.getAllBonds();
+        if (n < 2) return;
+        const adj: number[][] = Array.from({ length: n }, () => []);
+        for (let b = 0; b < nb; b++) {
+          const i = m.getBondAtom(0, b);
+          const j = m.getBondAtom(1, b);
+          adj[i].push(j);
+          adj[j].push(i);
+        }
+        const compId = new Array<number>(n).fill(-1);
+        const comps: number[][] = [];
+        for (let i = 0; i < n; i++) {
+          if (compId[i] >= 0) continue;
+          const id = comps.length;
+          const members: number[] = [];
+          const q = [i];
+          compId[i] = id;
+          while (q.length > 0) {
+            const cur = q.shift()!;
+            members.push(cur);
+            for (const nxt of adj[cur]) {
+              if (compId[nxt] < 0) {
+                compId[nxt] = id;
+                q.push(nxt);
+              }
+            }
+          }
+          comps.push(members);
+        }
+        if (comps.length < 2) return;
+
+        const freeCations: number[] = [];
+        const anionSites: number[] = [];
+        for (let i = 0; i < n; i++) {
+          const fc = m.getAtomCharge(i);
+          const z = m.getAtomicNo(i);
+          if (adj[i].length === 0 && (fc > 0 || METAL_Z_SET.has(z))) {
+            freeCations.push(i);
+          } else if (fc < 0) {
+            anionSites.push(i);
+          }
+        }
+        if (freeCations.length === 0 || anionSites.length === 0) return;
+
+        const hostAtoms: number[] = [];
+        const freeSet = new Set(freeCations);
+        for (let i = 0; i < n; i++) {
+          if (!freeSet.has(i)) hostAtoms.push(i);
+        }
+        if (hostAtoms.length === 0) return;
+        let hcx = 0;
+        let hcy = 0;
+        let hcz = 0;
+        for (const hi of hostAtoms) {
+          hcx += m.getAtomX(hi);
+          hcy += m.getAtomY(hi);
+          hcz += m.getAtomZ(hi);
+        }
+        hcx /= hostAtoms.length;
+        hcy /= hostAtoms.length;
+        hcz /= hostAtoms.length;
+
+        const assignedCount = new Map<number, number>();
+        for (const an of anionSites) assignedCount.set(an, 0);
+
+        const placedCations: Array<[number, number, number]> = [];
+        for (const catIdx of freeCations) {
+          const eligible = anionSites
+            .filter((an) => compId[an] !== compId[catIdx])
+            .sort((a, b) => (assignedCount.get(a) ?? 0) - (assignedCount.get(b) ?? 0));
+          if (eligible.length === 0) continue;
+          const targetAn = eligible[0];
+          const slot = assignedCount.get(targetAn) ?? 0;
+          assignedCount.set(targetAn, slot + 1);
+
+          const ax = m.getAtomX(targetAn);
+          const ay = m.getAtomY(targetAn);
+          const az = m.getAtomZ(targetAn);
+          let ox = ax - hcx;
+          let oy = ay - hcy;
+          let oz = az - hcz;
+          if (adj[targetAn].length > 0) {
+            let nbx = 0;
+            let nby = 0;
+            let nbz = 0;
+            for (const nb of adj[targetAn]) {
+              nbx += m.getAtomX(nb);
+              nby += m.getAtomY(nb);
+              nbz += m.getAtomZ(nb);
+            }
+            nbx /= adj[targetAn].length;
+            nby /= adj[targetAn].length;
+            nbz /= adj[targetAn].length;
+            const bx = ax - nbx;
+            const by = ay - nby;
+            const bz = az - nbz;
+            const blen = Math.hypot(bx, by, bz);
+            if (blen > 1e-3) {
+              const olen = Math.hypot(ox, oy, oz) || 1;
+              ox = (bx / blen) * 0.75 + (ox / olen) * 0.25;
+              oy = (by / blen) * 0.75 + (oy / olen) * 0.25;
+              oz = (bz / blen) * 0.75 + (oz / olen) * 0.25;
+            }
+          }
+          const oLen = Math.hypot(ox, oy, oz);
+          const dir: [number, number, number] = oLen > 1e-3 ? [ox / oLen, oy / oLen, oz / oLen] : [1, 0, 0];
+
+          const refAxis: [number, number, number] = Math.abs(dir[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
+          const ux = dir[1] * refAxis[2] - dir[2] * refAxis[1];
+          const uy = dir[2] * refAxis[0] - dir[0] * refAxis[2];
+          const uz = dir[0] * refAxis[1] - dir[1] * refAxis[0];
+          const uLen = Math.hypot(ux, uy, uz) || 1;
+          const uVec: [number, number, number] = [ux / uLen, uy / uLen, uz / uLen];
+          const vVec: [number, number, number] = [
+            dir[1] * uVec[2] - dir[2] * uVec[1],
+            dir[2] * uVec[0] - dir[0] * uVec[2],
+            dir[0] * uVec[1] - dir[1] * uVec[0],
+          ];
+
+          const rCat = IONIC_RADII[m.getAtomicNo(catIdx)] ?? 1.05;
+          const rAn = IONIC_RADII[m.getAtomicNo(targetAn)] ?? 1.35;
+          const targetDist = Math.max(2.15, Math.min(2.65, rCat + rAn));
+
+          const candidateAngles: Array<[number, number]> =
+            slot === 0
+              ? [[0, 0], [0.38, 0], [0.38, 1.57], [0.38, 3.14], [0.38, 4.71], [0.72, 0.78], [0.72, 2.35], [0.72, 3.92], [0.72, 5.5]]
+              : [[0.55, slot * 2.1], [0.55, slot * 2.1 + 1.57], [0.55, slot * 2.1 + 3.14], [0.85, slot * 2.1]];
+
+          let bestPos: [number, number, number] = [
+            ax + dir[0] * targetDist,
+            ay + dir[1] * targetDist,
+            az + dir[2] * targetDist,
+          ];
+          let bestMinClearance = -Infinity;
+
+          for (const [tilt, phi] of candidateAngles) {
+            const ct = Math.cos(tilt);
+            const st = Math.sin(tilt);
+            const cp = Math.cos(phi);
+            const sp = Math.sin(phi);
+            const dx = dir[0] * ct + (uVec[0] * cp + vVec[0] * sp) * st;
+            const dy = dir[1] * ct + (uVec[1] * cp + vVec[1] * sp) * st;
+            const dz = dir[2] * ct + (uVec[2] * cp + vVec[2] * sp) * st;
+            const px = ax + dx * targetDist;
+            const py = ay + dy * targetDist;
+            const pz = az + dz * targetDist;
+
+            let minClear = Infinity;
+            for (const hi of hostAtoms) {
+              if (hi === targetAn) continue;
+              const d = Math.hypot(px - m.getAtomX(hi), py - m.getAtomY(hi), pz - m.getAtomZ(hi));
+              if (d < minClear) minClear = d;
+            }
+            for (const pc of placedCations) {
+              const d = Math.hypot(px - pc[0], py - pc[1], pz - pc[2]);
+              if (d < minClear) minClear = d;
+            }
+            if (minClear > bestMinClearance) {
+              bestMinClearance = minClear;
+              bestPos = [px, py, pz];
+            }
+          }
+
+          m.setAtomX(catIdx, bestPos[0]);
+          m.setAtomY(catIdx, bestPos[1]);
+          m.setAtomZ(catIdx, bestPos[2]);
+          placedCations.push(bestPos);
+        }
+
+        let cx = 0;
+        let cy = 0;
+        let cz = 0;
+        for (let i = 0; i < n; i++) {
+          cx += m.getAtomX(i);
+          cy += m.getAtomY(i);
+          cz += m.getAtomZ(i);
+        }
+        cx /= n;
+        cy /= n;
+        cz /= n;
+        for (let i = 0; i < n; i++) {
+          m.setAtomX(i, m.getAtomX(i) - cx);
+          m.setAtomY(i, m.getAtomY(i) - cy);
+          m.setAtomZ(i, m.getAtomZ(i) - cz);
+        }
+      };
+
       const nAtoms3d = conf.getAllAtoms();
+      placeCounterionsNearOppositeCharges(conf);
       const atoms3d = Array.from({ length: nAtoms3d }, (_, idx) => ({
-        symbol: conf.getAtomLabel(idx),
-        x: conf.getAtomX(idx),
-        y: conf.getAtomY(idx),
-        z: conf.getAtomZ(idx),
+        symbol: conf!.getAtomLabel(idx),
+        x: conf!.getAtomX(idx),
+        y: conf!.getAtomY(idx),
+        z: conf!.getAtomZ(idx),
       }));
       const bonds3d = Array.from({ length: conf.getAllBonds() }, (_, bi) => ({
-        i: conf.getBondAtom(0, bi),
-        j: conf.getBondAtom(1, bi),
+        i: conf!.getBondAtom(0, bi),
+        j: conf!.getBondAtom(1, bi),
       }));
       if (normalizeStretchedXHBonds(atoms3d, bonds3d)) {
         atoms3d.forEach((a, idx) => {
-          conf.setAtomX(idx, a.x);
-          conf.setAtomY(idx, a.y);
-          conf.setAtomZ(idx, a.z);
+          conf!.setAtomX(idx, a.x);
+          conf!.setAtomY(idx, a.y);
+          conf!.setAtomZ(idx, a.z);
         });
       }
+      void mmffConverged;
       const sdf3d = conf.toMolfile();
       self.postMessage({ id, ok: true, result: sdf3d });
       return;

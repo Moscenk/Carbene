@@ -3,7 +3,14 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Copy, Cpu, Download, Graduati
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
-import { isReactionModelReady, isTauriRuntime } from './kernel/kernelBridge';
+import {
+  clearCrashAutosave,
+  forceCloseMainWindow,
+  isReactionModelReady,
+  isTauriRuntime,
+  loadCrashAutosave,
+  saveCrashAutosave,
+} from './kernel/kernelBridge';
 import { computeSummary } from './kernel/localKernel';
 import { ensureExtendedReactionKbLoaded } from './kernel/reactionKnowledgeBase';
 import { ensureExtendedSubstancesLoaded } from './kernel/substanceEncyclopedia';
@@ -122,6 +129,9 @@ export const App: React.FC = () => {
   const [dragTabIdx, setDragTabIdx] = useState<number | null>(null);
   const [showNewTabMenu, setShowNewTabMenu] = useState(false);
   const [tabCtxMenu, setTabCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
+  const [closePromptQueue, setClosePromptQueue] = useState<Array<{ id: string; title: string }> | null>(null);
+  const [closePromptIdx, setClosePromptIdx] = useState(0);
+  const [closeBusy, setCloseBusy] = useState(false);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
   const summary = activeNode ? computeSummary(activeNode.graph) : null;
@@ -132,16 +142,122 @@ export const App: React.FC = () => {
       ensureExtendedTemplatesLoaded(),
       ensureExtendedReactionKbLoaded(),
     ]);
-    void hydratePersistedConfig().then(() => {
+    void hydratePersistedConfig().then(async () => {
       void refreshCapabilities();
-    void hydrateUserOverridesFromBackend();
-      void refreshActive3D();
+      void hydrateUserOverridesFromBackend();
+      // 检查是否存在上次意外崩溃留下的自动保存快照
+      try {
+        const recovered = await loadCrashAutosave();
+        if (recovered) {
+          useWorkspaceStore.getState().restoreCrashAutosaveSnapshot(recovered);
+          await clearCrashAutosave();
+        }
+      } catch {
+        // ignore recovery failure
+      }
+      // 每次重启强制重载每个物质结构与 3D 构象，杜绝旧缓存遗留（如缺 H 等）
+      await useWorkspaceStore.getState().reloadAllSubstancesOnStartup();
       // T5 模型状态只在打开引擎面板时才会刷新；启动时主动探测一次，
       // 否则 reactionModelStatus 一直是 null，UI 判定「未就绪」，用户每次
       // 启动都要手动点一下开关/下载。
       void refreshReactionModelStatus();
     });
   }, [hydratePersistedConfig, refreshCapabilities, refreshActive3D, refreshReactionModelStatus]);
+
+  // 定时将当前全部画布自动保存到数据目录（<data_root>/autosave/session_recovery.json），防意外崩溃丢稿
+  useEffect(() => {
+    const persistRecovery = () => {
+      const st = useWorkspaceStore.getState();
+      const snapshot = {
+        savedAt: Date.now(),
+        activeTabId: st.activeTabId,
+        tabs: st.tabs.map((t) =>
+          t.id === st.activeTabId
+            ? { ...t, title: st.doc.title || t.title, doc: st.doc, activeNodeId: st.activeNodeId }
+            : t
+        ),
+      };
+      void saveCrashAutosave(JSON.stringify(snapshot)).catch(() => {});
+    };
+    const timer = window.setInterval(persistRecovery, 25000);
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') persistRecovery();
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, []);
+
+  // 关闭软件时拦截窗口关闭事件，逐个画布弹出「保存 / 不保存 / 取消」并附带「保存所有 / 不保存所有」
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlisten: (() => void) | null = null;
+    void import('@tauri-apps/api/window')
+      .then(async ({ getCurrentWindow }) => {
+        const win = getCurrentWindow();
+        unlisten = await win.onCloseRequested((event) => {
+          event.preventDefault();
+          const st = useWorkspaceStore.getState();
+          const queue = st.tabs.map((t) => ({
+            id: t.id,
+            title: (t.id === st.activeTabId ? st.doc.title : t.title) || '未命名画布',
+          }));
+          if (queue.length === 0) {
+            void forceCloseMainWindow();
+            return;
+          }
+          setClosePromptQueue(queue);
+          setClosePromptIdx(0);
+        });
+      })
+      .catch(() => {});
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const handleClosePromptDecision = async (
+    action: 'save' | 'discard' | 'cancel' | 'save_all' | 'discard_all'
+  ) => {
+    if (!closePromptQueue || closeBusy) return;
+    if (action === 'cancel') {
+      setClosePromptQueue(null);
+      setClosePromptIdx(0);
+      return;
+    }
+    setCloseBusy(true);
+    try {
+      const st = useWorkspaceStore.getState();
+      if (action === 'save_all') {
+        for (const item of closePromptQueue.slice(closePromptIdx)) {
+          await st.saveTabById(item.id);
+        }
+        await clearCrashAutosave();
+        await forceCloseMainWindow();
+        return;
+      }
+      if (action === 'discard_all') {
+        await clearCrashAutosave();
+        await forceCloseMainWindow();
+        return;
+      }
+      const curItem = closePromptQueue[closePromptIdx];
+      if (action === 'save' && curItem) {
+        await st.saveTabById(curItem.id);
+      }
+      const nextIdx = closePromptIdx + 1;
+      if (nextIdx >= closePromptQueue.length) {
+        await clearCrashAutosave();
+        await forceCloseMainWindow();
+      } else {
+        setClosePromptIdx(nextIdx);
+      }
+    } finally {
+      setCloseBusy(false);
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -684,6 +800,85 @@ export const App: React.FC = () => {
             <div className="text-xs text-slate-400 mt-1">
               支持 Smart-PNG、Smart-SVG、.mol/.sdf、.chemdoc、.cube、晶体 .cif 与实测波谱 .jdx/.dx
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 关闭软件逐画布保存确认弹窗 */}
+      {closePromptQueue && closePromptQueue[closePromptIdx] && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-sm font-semibold text-slate-100">
+                  关闭前是否保存画布更改？
+                </div>
+                <div className="text-xs text-slate-400 mt-1">
+                  画布 {closePromptIdx + 1} / {closePromptQueue.length}：
+                  <span className="font-semibold text-sky-300 ml-1">
+                    「{closePromptQueue[closePromptIdx].title}」
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={closeBusy}
+                onClick={() => void handleClosePromptDecision('cancel')}
+                className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800"
+                title="取消关闭"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-[11px] text-slate-400 leading-relaxed bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2">
+              选择「保存」将把当前画布写入本地 SQLite 项目库；若发生意外崩溃，软件已定时自动备份至数据目录的 <span className="font-mono text-slate-300">autosave</span> 文件夹。
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={closeBusy}
+                onClick={() => void handleClosePromptDecision('cancel')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={closeBusy}
+                onClick={() => void handleClosePromptDecision('discard')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-amber-200 border border-amber-500/40"
+              >
+                不保存
+              </button>
+              <button
+                type="button"
+                disabled={closeBusy}
+                onClick={() => void handleClosePromptDecision('save')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-700 hover:bg-sky-600 text-white"
+              >
+                保存
+              </button>
+            </div>
+            {closePromptQueue.length >= 1 && (
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                <button
+                  type="button"
+                  disabled={closeBusy}
+                  onClick={() => void handleClosePromptDecision('discard_all')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/90 hover:bg-rose-500 text-white border border-rose-400/50"
+                >
+                  不保存所有
+                </button>
+                <button
+                  type="button"
+                  disabled={closeBusy}
+                  onClick={() => void handleClosePromptDecision('save_all')}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white border border-emerald-400/50"
+                >
+                  保存所有 ({closePromptQueue.length - closePromptIdx})
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

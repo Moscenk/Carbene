@@ -52,6 +52,8 @@ export interface AtomNode {
    * propertyReactivityEngine 因此还做跨表示检测，不只依赖它。
    */
   is_aromatic?: boolean;
+  /** 反应中间体中参与成键/去质子的活性位氢（如 Wheland σ-络合物的 ipso-H），智能模式下默认显式保留 */
+  is_active_site_h?: boolean;
 }
 
 export interface BondEdge {
@@ -228,6 +230,8 @@ export interface CanvasNode {
   common_name?: string;
   /** 27 位标准 InChIKey */
   inchikey?: string;
+  /** 若该节点是从某条反应边展开到画布上的关键中间体，记录其归属反应边键（供一键收回） */
+  intermediate_of_edge_id?: string;
 }
 
 export interface StoichEntry {

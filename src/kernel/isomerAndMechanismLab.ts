@@ -419,10 +419,33 @@ export function enumerateStereoisomers(graph: ChemGraph): StereoisomerVariant[] 
     }
   }
 
-  // Detect stereogenic C=C double bonds (not inside small rings < 7)
+  // Detect stereogenic C=C double bonds (strictly excluding aromatic rings and small/medium rings <= 7)
+  const isBondInSmallOrAromaticRing = (bond: BondEdge, maxRingSize = 7): boolean => {
+    const a1 = atomMap.get(bond.from);
+    const a2 = atomMap.get(bond.to);
+    if (!a1 || !a2) return false;
+    if (a1.is_aromatic || a2.is_aromatic) return true;
+    const visited = new Set<number>([bond.from]);
+    const queue: Array<{ id: number; dist: number }> = [{ id: bond.from, dist: 0 }];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      if (cur.dist >= maxRingSize - 1) continue;
+      for (const edge of adj.get(cur.id) ?? []) {
+        if (edge.bond.id === bond.id) continue;
+        if (edge.to === bond.to) return true;
+        if (!visited.has(edge.to)) {
+          visited.add(edge.to);
+          queue.push({ id: edge.to, dist: cur.dist + 1 });
+        }
+      }
+    }
+    return false;
+  };
+
   const stereoDoubleBonds: Array<{ bond: BondEdge; leftSub?: BondEdge; rightSub?: BondEdge }> = [];
   for (const b of graph.bonds) {
     if (b.order !== 2) continue;
+    if (isBondInSmallOrAromaticRing(b, 7)) continue;
     const a1 = atomMap.get(b.from);
     const a2 = atomMap.get(b.to);
     if (!a1 || !a2 || a1.atomic_num !== 6 || a2.atomic_num !== 6) continue;
@@ -477,23 +500,42 @@ export function enumerateStereoisomers(graph: ChemGraph): StereoisomerVariant[] 
     for (let di = 0; di < dLimit; di++) {
       const bit = (mask >> (cLimit + di)) & 1;
       const db = stereoDoubleBonds[di];
-      // For cis (Z), slightly higher steric clash (~4.2 kJ/mol vs trans (E)); flip substituent pos_2d on right atom for visual clarity
+      // For cis (Z), slightly higher steric clash (~4.2 kJ/mol vs trans (E)); flip entire substituent subtree on right atom for visual clarity
       if (bit === 1 && db.rightSub) {
         const a2 = g.atoms.find((a) => a.id === db.bond.to);
         const a1 = g.atoms.find((a) => a.id === db.bond.from);
         const subAtomId = db.rightSub.from === db.bond.to ? db.rightSub.to : db.rightSub.from;
-        const subAtom = g.atoms.find((a) => a.id === subAtomId);
-        if (a1 && a2 && subAtom) {
-          // Reflect subAtom across C=C bond axis
+        if (a1 && a2) {
+          const gAdj = new Map<number, number[]>();
+          for (const gb of g.bonds) {
+            if (!gAdj.has(gb.from)) gAdj.set(gb.from, []);
+            if (!gAdj.has(gb.to)) gAdj.set(gb.to, []);
+            gAdj.get(gb.from)!.push(gb.to);
+            gAdj.get(gb.to)!.push(gb.from);
+          }
+          const subIds = new Set<number>([subAtomId]);
+          const q = [subAtomId];
+          while (q.length > 0) {
+            const cur = q.shift()!;
+            for (const nb of gAdj.get(cur) ?? []) {
+              if (nb === db.bond.to || nb === db.bond.from || subIds.has(nb)) continue;
+              subIds.add(nb);
+              q.push(nb);
+            }
+          }
           const vx = a2.pos_2d[0] - a1.pos_2d[0];
           const vy = a2.pos_2d[1] - a1.pos_2d[1];
           const v2 = vx * vx + vy * vy || 1;
-          const wx = subAtom.pos_2d[0] - a1.pos_2d[0];
-          const wy = subAtom.pos_2d[1] - a1.pos_2d[1];
-          const proj = (wx * vx + wy * vy) / v2;
-          const px = a1.pos_2d[0] + proj * vx;
-          const py = a1.pos_2d[1] + proj * vy;
-          subAtom.pos_2d = [2 * px - subAtom.pos_2d[0], 2 * py - subAtom.pos_2d[1]];
+          for (const sid of subIds) {
+            const subAtom = g.atoms.find((a) => a.id === sid);
+            if (!subAtom) continue;
+            const wx = subAtom.pos_2d[0] - a1.pos_2d[0];
+            const wy = subAtom.pos_2d[1] - a1.pos_2d[1];
+            const proj = (wx * vx + wy * vy) / v2;
+            const px = a1.pos_2d[0] + proj * vx;
+            const py = a1.pos_2d[1] + proj * vy;
+            subAtom.pos_2d = [2 * px - subAtom.pos_2d[0], 2 * py - subAtom.pos_2d[1]];
+          }
         }
       }
       descParts.push(`C=C#${db.bond.id} (${bit === 0 ? 'E' : 'Z'})`);
