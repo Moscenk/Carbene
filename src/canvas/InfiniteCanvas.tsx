@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
   BookOpen,
   CheckSquare,
@@ -10,7 +9,6 @@ import {
   ChevronDown,
   ChevronUp,
   Edit3,
-  Flame,
   FlaskConical,
   FolderOpen,
   GraduationCap,
@@ -26,7 +24,6 @@ import {
   RotateCcw,
   Sparkles,
   Square,
-  Sun,
   Trash2,
   Undo2,
   X,
@@ -68,17 +65,12 @@ import {
 import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
 import { matchVisualMechanismForEdge } from '../kernel/mechanismVisualAtlas';
 import {
-  analyzeReactionEdge,
   ensureExtendedReactionKbLoaded,
-  getAllReactionKbEntries,
   subscribeReactionKbLoaded,
-  type ReactionCategory,
-  type ReactionConditionsInput,
 } from '../kernel/reactionKnowledgeBase';
 import type { CanvasNode } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { QuickAddSubstanceModal } from '../ui/QuickAddSubstanceModal';
-import { useImeSearchQuery } from '../ui/useImeSearchQuery';
 import {
   blurActiveElementOutsideCanvas,
   shouldCanvasHandleKeyboard,
@@ -168,11 +160,11 @@ export const InfiniteCanvas: React.FC = () => {
   const loadTeachingCanvas = useWorkspaceStore((s) => s.loadTeachingCanvas);
   const autoLayoutCanvas = useWorkspaceStore((s) => s.autoLayoutCanvas);
   const addReactantToEdge = useWorkspaceStore((s) => s.addReactantToEdge);
-  const removeReactantFromEdge = useWorkspaceStore((s) => s.removeReactantFromEdge);
   const deduceSandboxReactionOnCanvas = useWorkspaceStore((s) => s.deduceSandboxReactionOnCanvas);
   const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
   const setSandboxConditions = useWorkspaceStore((s) => s.setSandboxConditions);
-  const lastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
+  const rawLastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
+  const edgeSandboxReports = useWorkspaceStore((s) => s.edgeSandboxReports);
   const sandboxReportOpen = useWorkspaceStore((s) => s.sandboxReportOpen);
   const setSandboxReportOpen = useWorkspaceStore((s) => s.setSandboxReportOpen);
   const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
@@ -219,7 +211,6 @@ export const InfiniteCanvas: React.FC = () => {
   const [showThermoCurve, setShowThermoCurve] = useState(false);
   const [curvePressureOverride, setCurvePressureOverride] = useState<number | null>(null);
   const [edgeMechViewMode, setEdgeMechViewMode] = useState<'mechanism' | 'atlas'>('mechanism');
-  const [openEdgeShowIntermediates, setOpenEdgeShowIntermediates] = useState(false);
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'pan'>('select');
   const [showCanvasGrid, setShowCanvasGrid] = useState(true);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
@@ -313,18 +304,11 @@ export const InfiniteCanvas: React.FC = () => {
   }, [doc.nodes, selectedNodeIds, sandboxConditions.tempK]);
   const connectNodesWithReaction = useWorkspaceStore((s) => s.connectNodesWithReaction);
   const spawnReactionStepFromNode = useWorkspaceStore((s) => s.spawnReactionStepFromNode);
-  const updateEdgeReagents = useWorkspaceStore((s) => s.updateEdgeReagents);
-  const applyEdgeMechanismProduct = useWorkspaceStore((s) => s.applyEdgeMechanismProduct);
 
   const [pan, setPan] = useState({ x: 30, y: 20 });
   const [zoom, setZoom] = useState(0.95);
   const [openEdgeId, setOpenEdgeId] = useState<string | null>(null);
-  const [edgeConditions, setEdgeConditions] = useState<Record<string, ReactionConditionsInput>>({});
-  const [expandedMechId, setExpandedMechId] = useState<string | null>(null);
-  const [showAllKb, setShowAllKb] = useState(false);
-  const { query: kbQuery, inputProps: kbSearchInputProps } = useImeSearchQuery('');
-  const [kbCategory, setKbCategory] = useState<ReactionCategory | 'all'>('all');
-  const [kbRev, setKbRev] = useState(0);
+  const [, setKbRev] = useState(0);
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
   const [atlasModalId, setAtlasModalId] = useState<string | null>(null);
   const [showAtlasModal, setShowAtlasModal] = useState(false);
@@ -620,12 +604,14 @@ export const InfiniteCanvas: React.FC = () => {
     const localNodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
     const map = new Map<string, ReactionIntermediateBlueprint[]>();
     for (const edge of doc.edges) {
+      const cachedEdgeRep =
+        edgeSandboxReports[edge.id] ??
+        (rawLastSandboxReport?.edgeIds?.includes(edge.id) ? rawLastSandboxReport : null);
       if (
-        lastSandboxReport?.edgeIds?.includes(edge.id) &&
-        lastSandboxReport.intermediates &&
-        lastSandboxReport.intermediates.length > 0
+        cachedEdgeRep?.intermediates &&
+        cachedEdgeRep.intermediates.length > 0
       ) {
-        map.set(edge.id, lastSandboxReport.intermediates);
+        map.set(edge.id, cachedEdgeRep.intermediates);
         continue;
       }
       const rObjs = edge.reactants
@@ -653,41 +639,171 @@ export const InfiniteCanvas: React.FC = () => {
       }
     }
     return map;
-  }, [doc.edges, doc.nodes, lastSandboxReport]);
-
-  const defaultCond: ReactionConditionsInput = {
-    tempK: 298,
-    solvent: 'polar_aprotic',
-    energyMode: 'thermal',
-  };
+  }, [doc.edges, doc.nodes, rawLastSandboxReport, edgeSandboxReports]);
 
   const openEdge = openEdgeId ? doc.edges.find((e) => e.id === openEdgeId) ?? null : null;
-  const openEdgeReactant = openEdge?.reactants[0]?.node_id
-    ? nodeMap.get(openEdge.reactants[0].node_id) ?? null
-    : null;
-  const openEdgeProduct = openEdge?.products[0]?.node_id
-    ? nodeMap.get(openEdge.products[0].node_id) ?? null
-    : null;
-  const openEdgeCond: ReactionConditionsInput = openEdge
-    ? edgeConditions[openEdge.id] ?? defaultCond
-    : defaultCond;
-  const openEdgeVisualMech = openEdge
+  const openEdgeThermo = openEdge ? edgeThermoById[openEdge.id] : undefined;
+
+  // 合二为一：无论刚算完反应还是点击画布任意反应箭头的「详情」，都严格使用同一份统一报告视图模型
+  const lastSandboxReport = useMemo<typeof rawLastSandboxReport>(() => {
+    if (!openEdge) return rawLastSandboxReport;
+    const directCached = edgeSandboxReports[openEdge.id];
+    const matchesRaw = (() => {
+      if (!rawLastSandboxReport) return false;
+      if (rawLastSandboxReport.edgeIds && rawLastSandboxReport.edgeIds.length > 0) {
+        return rawLastSandboxReport.edgeIds.includes(openEdge.id);
+      }
+      const reportReactants = rawLastSandboxReport.stage1ReactantIds ?? [];
+      if (reportReactants.length === 0) return false;
+      const edgeInputs = new Set([
+        ...openEdge.reactants.map((r) => r.node_id),
+        ...(openEdge.catalysts ?? []).map((c) => c.node_id),
+      ]);
+      return (
+        reportReactants.length === edgeInputs.size &&
+        reportReactants.every((id) => edgeInputs.has(id))
+      );
+    })();
+    const base = directCached ?? (matchesRaw ? rawLastSandboxReport : null);
+    if (base) {
+      const mergedEdgeIds = base.edgeIds?.includes(openEdge.id)
+        ? base.edgeIds
+        : [openEdge.id, ...(base.edgeIds ?? [])];
+      if (openEdgeThermo && !openEdgeThermo.loading && openEdgeThermo.deltaGKjMol !== null) {
+        const mappedSource =
+          openEdgeThermo.source === 'E0-Redox' ? 'Inorganic-GEM' : openEdgeThermo.source;
+        const mappedEngine =
+          openEdgeThermo.source === 'GFN2-xTB'
+            ? ('xtb_delta_g' as const)
+            : openEdgeThermo.source === 'Inorganic-GEM' || openEdgeThermo.source === 'E0-Redox'
+              ? ('inorganic_gem' as const)
+              : ('local_thermo_est' as const);
+        const mergedS2: NonNullable<typeof rawLastSandboxReport>['stage2Report'] = base.stage2Report
+          ? {
+              ...base.stage2Report,
+              deltaGKjMol: openEdgeThermo.deltaGKjMol,
+              deltaGSource: mappedSource,
+              deltaGDaggerKjMol: openEdgeThermo.deltaGDaggerKjMol ?? base.stage2Report.deltaGDaggerKjMol,
+              summary: openEdgeThermo.summary || base.stage2Report.summary,
+            }
+          : {
+              engine: mappedEngine,
+              status: 'verified',
+              summary: openEdgeThermo.summary,
+              details: [],
+              deltaGKjMol: openEdgeThermo.deltaGKjMol,
+              deltaGSource: mappedSource,
+              deltaGDaggerKjMol: openEdgeThermo.deltaGDaggerKjMol ?? undefined,
+              participatingTracks: [openEdgeThermo.source],
+            };
+        return {
+          ...base,
+          edgeIds: mergedEdgeIds,
+          deltaGDaggerKjMol: openEdgeThermo.deltaGDaggerKjMol ?? base.deltaGDaggerKjMol,
+          stage2Report: mergedS2,
+        };
+      }
+      return { ...base, edgeIds: mergedEdgeIds };
+    }
+    // 重启软件后加载旧画布或手动连线边：现场基于该边实时合成同一结构的统一报告
+    const rNodes = openEdge.reactants
+      .map((r) => nodeMap.get(r.node_id))
+      .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
+    const pNodes = openEdge.products
+      .map((p) => nodeMap.get(p.node_id))
+      .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
+    const cNodes = (openEdge.catalysts ?? [])
+      .map((c) => nodeMap.get(c.node_id))
+      .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
+    const titleText =
+      openEdge.step_label ||
+      openEdge.reagents_text ||
+      `${rNodes.map((n) => n.title).join(' + ')} → ${pNodes.map((n) => n.title).join(' + ')}`;
+    const autoPlan = buildMechanismPlan({
+      title: titleText,
+      reactantNames: rNodes.map((n) => n.title),
+      productNames: pNodes.map((n) => n.title),
+      catalystNames: cNodes.map((n) => n.title),
+    });
+    const edgeInts = buildReactionIntermediates({
+      title: titleText,
+      reactants: rNodes.map((n) => ({ title: n.title, graph: n.graph })),
+      products: pNodes.map((n) => ({ title: n.title, graph: n.graph })),
+      catalysts: cNodes.map((n) => ({ title: n.title, graph: n.graph })),
+    });
+    const stoichParts = [
+      ...openEdge.reactants.map((r) => `${nodeMap.get(r.node_id)?.title ?? r.node_id}(×${r.coeff})`),
+      ...(openEdge.catalysts ?? []).map((c) => `${nodeMap.get(c.node_id)?.title ?? c.node_id}(cat.)`),
+    ];
+    return {
+      title: titleText,
+      summary:
+        openEdgeThermo?.summary ||
+        `${autoPlan.mechanismName}（${rNodes.map((n) => n.title).join(' + ')} → ${pNodes.map((n) => n.title).join(' + ')}）。可点击「计算 ΔG」刷新实时热力学，或切换「机理与弯箭头」查看分步过渡态与 3D 动画。`,
+      stoichSummary: stoichParts.join(' : ') || undefined,
+      conditionsUsed: sandboxConditions,
+      mechanismName: autoPlan.mechanismName,
+      mechanismStages: autoPlan.stages,
+      intermediates: edgeInts,
+      stage1ReactantIds: openEdge.reactants.map((r) => r.node_id),
+      stage1ReagentsText: openEdge.reagents_text || titleText,
+      stage1StepLabel: openEdge.step_label || titleText,
+      stage1Products: pNodes.map((n) => ({
+        title: n.title,
+        formula: computeSummary(n.graph).formula,
+        notes: n.notes,
+        graph: n.graph,
+        writtenNodeId: n.id,
+      })),
+      edgeIds: [openEdge.id],
+      deltaGDaggerKjMol: openEdgeThermo?.deltaGDaggerKjMol ?? undefined,
+      stage2Report:
+        openEdgeThermo && !openEdgeThermo.loading && openEdgeThermo.deltaGKjMol !== null
+          ? {
+              engine:
+                openEdgeThermo.source === 'GFN2-xTB'
+                  ? ('xtb_delta_g' as const)
+                  : openEdgeThermo.source === 'Inorganic-GEM' || openEdgeThermo.source === 'E0-Redox'
+                    ? ('inorganic_gem' as const)
+                    : ('local_thermo_est' as const),
+              status: 'verified',
+              summary: openEdgeThermo.summary,
+              details: [],
+              deltaGKjMol: openEdgeThermo.deltaGKjMol,
+              deltaGSource:
+                openEdgeThermo.source === 'E0-Redox' ? 'Inorganic-GEM' : openEdgeThermo.source,
+              deltaGDaggerKjMol: openEdgeThermo.deltaGDaggerKjMol ?? undefined,
+              participatingTracks: [openEdgeThermo.source],
+            }
+          : undefined,
+    };
+  }, [openEdge, rawLastSandboxReport, edgeSandboxReports, openEdgeThermo, doc.nodes, sandboxConditions]);
+
+  const activeReportEdge = openEdge
+    ?? (lastSandboxReport?.edgeIds?.[0] ? doc.edges.find((e) => e.id === lastSandboxReport.edgeIds![0]) ?? null : null);
+  const activeReportThermo = activeReportEdge ? edgeThermoById[activeReportEdge.id] : undefined;
+  const activeReportVisualMech = activeReportEdge
     ? matchVisualMechanismForEdge(
-        openEdge.reagents_text,
-        openEdge.mechanism_atlas_id,
-        openEdge.step_label
+        activeReportEdge.reagents_text,
+        activeReportEdge.mechanism_atlas_id,
+        activeReportEdge.step_label
       )
     : null;
-  const openEdgeDynamicMech = useMemo(() => {
-    if (!openEdge || !openEdgeReactant) return null;
+  const activeReportReactant = activeReportEdge?.reactants[0]?.node_id
+    ? nodeMap.get(activeReportEdge.reactants[0].node_id) ?? null
+    : null;
+  const activeReportProduct = activeReportEdge?.products[0]?.node_id
+    ? nodeMap.get(activeReportEdge.products[0].node_id) ?? null
+    : null;
+  const activeReportDynamicMech = useMemo(() => {
+    if (!activeReportEdge || !activeReportReactant) return null;
     return generateDynamicVisualMechanism(
-      openEdgeReactant.graph,
-      openEdgeProduct?.graph ?? null,
-      openEdge.reagents_text,
-      openEdgeReactant.title
+      activeReportReactant.graph,
+      activeReportProduct?.graph ?? null,
+      activeReportEdge.reagents_text,
+      activeReportReactant.title
     );
-  }, [openEdge, openEdgeReactant, openEdgeProduct]);
-  const openEdgeThermo = openEdge ? edgeThermoById[openEdge.id] : undefined;
+  }, [activeReportEdge, activeReportReactant, activeReportProduct]);
 
   const fitBoundsToViewport = (bounds: { minX: number; minY: number; maxX: number; maxY: number }) => {
     const el = canvasHostRef.current;
@@ -803,32 +919,6 @@ export const InfiniteCanvas: React.FC = () => {
     fitBoundsToViewport(res.bounds);
   };
 
-
-  const allKbEntries = useMemo(() => getAllReactionKbEntries(), [kbRev]);
-
-  const edgeAnalysis = useMemo(() => {
-    if (!openEdge || !openEdgeReactant) return null;
-    return analyzeReactionEdge(
-      openEdgeReactant.graph,
-      openEdge.reagents_text,
-      openEdgeCond
-    );
-  }, [openEdge, openEdgeReactant, openEdgeCond, kbRev]);
-
-  const filteredKb = useMemo(() => {
-    const q = kbQuery.trim().toLowerCase();
-    return allKbEntries.filter((k) => {
-      if (kbCategory !== 'all' && k.category !== kbCategory) return false;
-      if (!q) return true;
-      return (
-        k.nameZh.toLowerCase().includes(q) ||
-        k.nameEn.toLowerCase().includes(q) ||
-        k.category.toLowerCase().includes(q) ||
-        k.typicalReagents.toLowerCase().includes(q) ||
-        k.conditionsNote.toLowerCase().includes(q)
-      );
-    });
-  }, [allKbEntries, kbQuery, kbCategory]);
 
   const wheelStateRef = useRef({ zoom, pan, showQuickAddModal, showAtlasModal });
   wheelStateRef.current = { zoom, pan, showQuickAddModal, showAtlasModal };
@@ -1846,38 +1936,14 @@ export const InfiniteCanvas: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const matchesLastReport = (() => {
-                        if (!lastSandboxReport) return false;
-                        if (lastSandboxReport.edgeIds && lastSandboxReport.edgeIds.length > 0) {
-                          return lastSandboxReport.edgeIds.includes(edge.id);
-                        }
-                        const reportReactants = lastSandboxReport.stage1ReactantIds ?? [];
-                        if (reportReactants.length === 0) return false;
-                        const edgeInputs = new Set([
-                          ...edge.reactants.map((r) => r.node_id),
-                          ...(edge.catalysts ?? []).map((c) => c.node_id),
-                        ]);
-                        return (
-                          reportReactants.length === edgeInputs.size &&
-                          reportReactants.every((id) => edgeInputs.has(id))
-                        );
-                      })();
-                      if (matchesLastReport) {
-                        const alreadyShowing =
-                          sandboxReportOpen && reportTab === 'mechanism' && isEdgeOpen;
-                        if (alreadyShowing) {
-                          setOpenEdgeId(null);
-                        } else {
-                          setOpenEdgeId(edge.id);
-                          setReportTab('mechanism');
-                          setSandboxReportOpen(true);
-                        }
-                      } else {
-                        // 点击的是画布上其他反应边的机理按钮：收起不属于该边的全局推演报告，精准打开该边专属机理面板
+                      if (isEdgeOpen && sandboxReportOpen) {
+                        setOpenEdgeId(null);
                         setSandboxReportOpen(false);
-                        setOpenEdgeId(isEdgeOpen ? null : edge.id);
+                      } else {
+                        setOpenEdgeId(edge.id);
+                        setEdgeMechViewMode('mechanism');
+                        setSandboxReportOpen(true);
                       }
-                      setShowAllKb(false);
                     }}
                   className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isEdgeOpen
@@ -3105,7 +3171,94 @@ export const InfiniteCanvas: React.FC = () => {
 
           {reportTab === 'mechanism' ? (
             <div className="space-y-2">
-              {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 ? (
+              {activeReportEdge && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-slate-950/80 border border-slate-800 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                  <div className="inline-flex items-center gap-1">
+                    {(activeReportDynamicMech || activeReportVisualMech) && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setEdgeMechViewMode('mechanism')}
+                          className={`px-2 py-0.5 rounded font-medium transition-colors ${
+                            edgeMechViewMode === 'mechanism'
+                              ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-500/45'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          分步机理
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEdgeMechViewMode('atlas')}
+                          className={`px-2 py-0.5 rounded font-medium transition-colors ${
+                            edgeMechViewMode === 'atlas'
+                              ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/45'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          可视化图谱
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={activeReportThermo?.loading}
+                      onClick={() =>
+                        void computeEdgeThermodynamics(
+                          activeReportEdge.id,
+                          sandboxConditions.tempK,
+                          sandboxConditions.solvent,
+                          sandboxConditions.pressureAtm ?? 1.0
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium"
+                    >
+                      {activeReportThermo?.loading ? '计算中…' : '计算 ΔG'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void playEdge3DTrajectory(activeReportEdge.id)}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-medium"
+                    >
+                      <Play className="w-2.5 h-2.5" />
+                      3D 动画
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {edgeMechViewMode === 'atlas' && (activeReportDynamicMech || activeReportVisualMech) ? (
+                <div className="rounded-lg bg-slate-950/90 border border-emerald-500/40 p-2 space-y-1.5">
+                  <MechanismVisualViewer
+                    compact
+                    initialAtlasId={
+                      activeReportDynamicMech ? activeReportDynamicMech.id : activeReportVisualMech?.id
+                    }
+                    dynamicEntry={activeReportDynamicMech}
+                  />
+                  <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] pt-1 border-t border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAtlasModalId(activeReportDynamicMech?.id ?? activeReportVisualMech?.id ?? null);
+                        setShowAtlasModal(true);
+                      }}
+                      className="text-sky-300 hover:underline"
+                    >
+                      放大图谱
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEdgeMechViewMode('mechanism')}
+                      className="text-sky-300 hover:underline"
+                    >
+                      切回分步机理
+                    </button>
+                  </div>
+                </div>
+              ) : lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0 ? (
                 <div className="rounded-lg bg-slate-900/90 border border-violet-500/30 px-2.5 py-2 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-violet-300">
@@ -4423,7 +4576,7 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => {
-            setAtlasModalId(openEdgeVisualMech?.id ?? 'carbene_ccl2_generation');
+            setAtlasModalId(activeReportVisualMech?.id ?? 'carbene_ccl2_generation');
             setShowAtlasModal(true);
           }}
           className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 font-medium"
@@ -4585,708 +4738,7 @@ export const InfiniteCanvas: React.FC = () => {
         </button>
       </div>
 
-      {/* 主画布内联反应条件与机理知识库下拉面板（仅当无推演报告卡片打开时作为独立后备入口） */}
-      {openEdge && openEdgeReactant && !(lastSandboxReport && sandboxReportOpen) && (
-        <div
-          data-layer="overlay"
-          onPointerDown={(e) => e.stopPropagation()}
-          onWheel={(e) => e.stopPropagation()}
-          className="cb-bauhaus-card absolute top-3 left-3 z-30 w-[400px] max-w-[calc(100%-24px)] max-h-[calc(100%-24px)] rounded-xl bg-slate-900/98 border border-amber-500/50 shadow-2xl flex flex-col overflow-hidden text-xs backdrop-blur-md"
-        >
-          {/* Header：合二为一的「反应详情与机理」统一面板 */}
-          <div className="px-3 py-2 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between gap-2 shrink-0">
-            <div className="min-w-0 flex items-center gap-1.5">
-              <FlaskConical className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="font-semibold text-slate-100 truncate">
-                {openEdge.step_label || `反应详情与机理 · ${openEdgeReactant.title}`}
-              </span>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {lastSandboxReport && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenEdgeId(null);
-                    setSandboxReportOpen(true);
-                  }}
-                  className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border cb-btn-secondary"
-                  title="切换回完整多轨推演报告"
-                >
-                  推演报告
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowAllKb((v) => !v)}
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] border ${
-                  showAllKb
-                    ? 'cb-block-active font-semibold'
-                    : 'cb-btn-secondary'
-                }`}
-              >
-                <BookOpen className="w-3 h-3" />
-                {showAllKb ? '返回当前匹配' : `知识库 (${allKbEntries.length})`}
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpenEdgeId(null)}
-                className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
-            {/* 统一量化热力学卡片：优先展示当前边已计算的 ΔG / ΔG‡，绝不串用其他反应的全局报告 */}
-            {(() => {
-              const isOpenEdgeInLastReport = Boolean(
-                lastSandboxReport &&
-                  ((lastSandboxReport.edgeIds && lastSandboxReport.edgeIds.includes(openEdge.id)) ||
-                    (!lastSandboxReport.edgeIds?.length &&
-                      lastSandboxReport.stage1ReactantIds?.length &&
-                      (() => {
-                        const edgeInputs = new Set([
-                          ...openEdge.reactants.map((r) => r.node_id),
-                          ...(openEdge.catalysts ?? []).map((c) => c.node_id),
-                        ]);
-                        return (
-                          lastSandboxReport.stage1ReactantIds!.length === edgeInputs.size &&
-                          lastSandboxReport.stage1ReactantIds!.every((id) => edgeInputs.has(id))
-                        );
-                      })()))
-              );
-              const s2 = isOpenEdgeInLastReport ? lastSandboxReport?.stage2Report : undefined;
-              const edgeDg =
-                openEdgeThermo && openEdgeThermo.deltaGKjMol !== null
-                  ? { val: openEdgeThermo.deltaGKjMol, src: openEdgeThermo.source, note: openEdgeThermo.summary }
-                  : s2 && typeof s2.deltaGKjMol === 'number'
-                    ? { val: s2.deltaGKjMol, src: s2.deltaGSource ?? 'Stage2', note: s2.summary }
-                    : null;
-              const edgeBarrier = openEdgeThermo
-                ? (openEdgeThermo.deltaGDaggerKjMol ?? null)
-                : (s2?.deltaGDaggerKjMol ?? null);
-              if (!edgeDg && !(isOpenEdgeInLastReport && lastSandboxReport?.kineticsSummary)) return null;
-              return (
-                <div className="p-2.5 rounded-lg bg-slate-950/90 border border-sky-500/35 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-sky-200">
-                      热力学与动力学定量结果
-                    </span>
-                    <div className="flex items-center gap-1.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
-                      {edgeDg && (
-                        <span
-                          className={`px-1.5 py-0.5 rounded border ${
-                            edgeDg.val < -10
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                              : edgeDg.val <= 15
-                                ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
-                                : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
-                          }`}
-                        >
-                          ΔG ≈ {edgeDg.val > 0 ? '+' : ''}
-                          {edgeDg.val.toFixed(1)} kJ/mol ({edgeDg.src})
-                        </span>
-                      )}
-                      {edgeBarrier !== null && (
-                        <span className="px-1.5 py-0.5 rounded border bg-indigo-500/15 border-indigo-500/40 text-indigo-200">
-                          ΔG‡ ≈ {edgeBarrier} kJ/mol
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {edgeDg?.note && (
-                    <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
-                      {edgeDg.note}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* 分步机理卡片 与 教材级可视化图谱 自由双向切换（绝不被图谱锁死） */}
-            {(() => {
-              const hasAtlas = Boolean(openEdgeDynamicMech || openEdgeVisualMech);
-              const showAtlas = hasAtlas && edgeMechViewMode === 'atlas';
-              const edgeReactantObjs = openEdge.reactants
-                .map((r) => nodeMap.get(r.node_id))
-                .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0))
-                .map((n) => ({ title: n.title, graph: n.graph }));
-              const edgeProductObjs = openEdge.products
-                .map((p) => nodeMap.get(p.node_id))
-                .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0))
-                .map((n) => ({ title: n.title, graph: n.graph }));
-              const edgeCatalystObjs = (openEdge.catalysts ?? [])
-                .map((c) => nodeMap.get(c.node_id))
-                .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0))
-                .map((n) => ({ title: n.title, graph: n.graph }));
-              const edgeTitleText = openEdge.step_label || openEdge.reagents_text || openEdgeReactant.title;
-              const autoPlan = buildMechanismPlan({
-                title: edgeTitleText,
-                reactantNames: edgeReactantObjs.map((r) => r.title),
-                productNames: edgeProductObjs.map((p) => p.title),
-                catalystNames: edgeCatalystObjs.map((c) => c.title),
-              });
-              const edgeIntermediates = buildReactionIntermediates({
-                title: edgeTitleText,
-                reactants: edgeReactantObjs,
-                products: edgeProductObjs,
-                catalysts: edgeCatalystObjs,
-              });
-              const edgeIntermediatesOnCanvas = Boolean(expandedIntermediateShifts[openEdge.id]);
-
-              return (
-                <div className="space-y-2">
-                  {hasAtlas && (
-                    <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-950/90 border border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => setEdgeMechViewMode('mechanism')}
-                        className={`flex-1 px-2 py-1 rounded-md text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors ${
-                          !showAtlas
-                            ? 'bg-indigo-500/25 text-indigo-200 border border-indigo-500/45'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        分步机理卡片
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEdgeMechViewMode('atlas')}
-                        className={`flex-1 px-2 py-1 rounded-md text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors ${
-                          showAtlas
-                            ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/45'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        可视化反应图谱
-                      </button>
-                    </div>
-                  )}
-
-                  {showAtlas ? (
-                    <div className="p-2.5 rounded-lg bg-slate-950/90 border border-emerald-500/40 space-y-2">
-                      <MechanismVisualViewer
-                        compact
-                        initialAtlasId={openEdgeDynamicMech ? openEdgeDynamicMech.id : openEdgeVisualMech?.id}
-                        dynamicEntry={openEdgeDynamicMech}
-                      />
-                      <div className="flex items-center justify-between gap-1.5 flex-wrap pt-1 border-t border-slate-800">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAtlasModalId(openEdgeDynamicMech?.id ?? openEdgeVisualMech?.id ?? null);
-                              setShowAtlasModal(true);
-                            }}
-                            className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 hover:underline"
-                          >
-                            放大图谱
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEdgeMechViewMode('mechanism')}
-                            className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300 hover:underline"
-                          >
-                            切回机理卡片
-                          </button>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={openEdgeThermo?.loading}
-                            onClick={() =>
-                              void computeEdgeThermodynamics(
-                                openEdge.id,
-                                openEdgeCond.tempK,
-                                sandboxConditions.solvent,
-                                sandboxConditions.pressureAtm ?? 1.0
-                              )
-                            }
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
-                            title="调用桌面 GFN2-xTB（或浏览器 BDE+熵变估算）实算反应 ΔG"
-                          >
-                            {openEdgeThermo?.loading ? '计算 ΔG…' : '重算 ΔG'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void playEdge3DTrajectory(openEdge.id)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
-                          >
-                            <Play className="w-3 h-3" />
-                            3D 动画
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-2.5 rounded-lg bg-slate-950/90 border border-indigo-500/35 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-indigo-200">
-                          {autoPlan.mechanismName}
-                        </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={openEdgeThermo?.loading}
-                            onClick={() =>
-                              void computeEdgeThermodynamics(
-                                openEdge.id,
-                                openEdgeCond.tempK,
-                                sandboxConditions.solvent,
-                                sandboxConditions.pressureAtm ?? 1.0
-                              )
-                            }
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                          >
-                            {openEdgeThermo?.loading ? '计算中…' : '计算 ΔG'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void playEdge3DTrajectory(openEdge.id)}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[calc(0.625rem*var(--cb-text-scale))]"
-                          >
-                            <Play className="w-2.5 h-2.5" />
-                            3D 动画
-                          </button>
-                        </div>
-                      </div>
-                      <div className="space-y-1">
-                        {autoPlan.stages.map((st, sIdx) => (
-                          <div key={sIdx} className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 leading-snug">
-                            <span className="font-semibold text-slate-100">{st.label}</span>
-                            <span className="ml-1.5 font-mono text-slate-400">ξ≈{st.xi.toFixed(2)}</span>
-                            <div className="text-slate-400">{st.description}</div>
-                          </div>
-                        ))}
-                      </div>
-                      {edgeIntermediates.length > 0 && (
-                        <div className="pt-1.5 border-t border-slate-800/80 space-y-1.5">
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setOpenEdgeShowIntermediates((v) => !v)}
-                              className="flex-1 flex items-center justify-between gap-2 px-2 py-1 rounded bg-emerald-500/10 hover:bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 text-[calc(0.625rem*var(--cb-text-scale))] font-medium"
-                            >
-                              <span>
-                                {openEdgeShowIntermediates
-                                  ? `收起反应中间体（${edgeIntermediates.length}）`
-                                  : `查看反应中间体（${edgeIntermediates.length}）`}
-                              </span>
-                              {openEdgeShowIntermediates ? (
-                                <ChevronUp className="w-3 h-3 shrink-0" />
-                              ) : (
-                                <ChevronDown className="w-3 h-3 shrink-0" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                toggleEdgeIntermediateExpansion(
-                                  openEdge.id,
-                                  edgeIntermediates[0]?.counterionGraph ? 2 : 1
-                                )
-                              }
-                              className={`shrink-0 px-2 py-1 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors ${
-                                edgeIntermediatesOnCanvas
-                                  ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/45 text-amber-200'
-                                  : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/40 text-sky-200'
-                              }`}
-                            >
-                              {edgeIntermediatesOnCanvas ? '从画布收起' : '在箭头中展开'}
-                            </button>
-                          </div>
-                          {openEdgeShowIntermediates && (
-                            <div className="space-y-1.5">
-                              {edgeIntermediates.map((inter, idx) => (
-                                <div
-                                  key={`edge-int-${inter.title}-${idx}`}
-                                  className="rounded bg-slate-900/90 border border-dashed border-emerald-500/40 p-2 space-y-1.5"
-                                >
-                                  <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
-                                    <span className="font-semibold text-emerald-200 truncate">[ {inter.title} ]</span>
-                                    <span className="font-mono text-emerald-300/90 shrink-0">{inter.formula}</span>
-                                  </div>
-                                  <div className={`grid gap-1.5 ${inter.counterionGraph ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                                    <div className="rounded bg-slate-950/90 border border-slate-800 p-1 flex flex-col items-center">
-                                      <div className="w-full h-24 flex items-center justify-center">
-                                        <svg
-                                          viewBox={computeGraphViewBox(
-                                            { graph: inter.graph } as CanvasNode,
-                                            hydrogenDisplayMode,
-                                            customAtomDisplay
-                                          )}
-                                          preserveAspectRatio="xMidYMid meet"
-                                          className="w-full h-full"
-                                        >
-                                          <MoleculeSvg graph={inter.graph} showLonePairs={showLonePairs} />
-                                        </svg>
-                                      </div>
-                                    </div>
-                                    {inter.counterionGraph && (
-                                      <div className="rounded bg-slate-950/90 border border-slate-800 p-1 flex flex-col items-center">
-                                        <div className="w-full h-24 flex items-center justify-center">
-                                          <svg
-                                            viewBox={computeGraphViewBox(
-                                              { graph: inter.counterionGraph } as CanvasNode,
-                                              hydrogenDisplayMode,
-                                              customAtomDisplay
-                                            )}
-                                            preserveAspectRatio="xMidYMid meet"
-                                            className="w-full h-full"
-                                          >
-                                            <MoleculeSvg graph={inter.counterionGraph} showLonePairs={showLonePairs} />
-                                          </svg>
-                                        </div>
-                                      </div>
-                                    )}
-                                  </div>
-                                  <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
-                                    {inter.description}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* 本步参与反应物标签（移除下拉菜单：直接拖卡片或端口到此箭头即可添加共反应物） */}
-            <div className="p-2 rounded-lg bg-slate-950/75 border border-slate-800 space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))]">
-                <span className="font-medium text-slate-300">
-                  本步反应物（{openEdge.reactants.length}）
-                </span>
-                {!(openEdgeDynamicMech || openEdgeVisualMech) && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      disabled={openEdgeThermo?.loading}
-                      onClick={() =>
-                        void computeEdgeThermodynamics(
-                          openEdge.id,
-                          openEdgeCond.tempK,
-                          sandboxConditions.solvent,
-                          sandboxConditions.pressureAtm ?? 1.0
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300"
-                    >
-                      {openEdgeThermo?.loading ? '计算中…' : '计算 ΔG'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void playEdge3DTrajectory(openEdge.id)}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300"
-                    >
-                      <Play className="w-2.5 h-2.5" />
-                      3D 动画
-                    </button>
-                  </div>
-                )}
-              </div>
-              {openEdgeThermo && !openEdgeThermo.loading && (
-                <div className="text-[calc(0.625rem*var(--cb-text-scale))] px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-300">
-                  {openEdgeThermo.summary}
-                </div>
-              )}
-              <div className="flex flex-wrap items-center gap-1">
-                {openEdge.reactants.map((r, idx) => (
-                  <React.Fragment key={r.node_id}>
-                    {idx > 0 && <span className="text-amber-400 font-bold text-xs">+</span>}
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-200">
-                      {nodeMap.get(r.node_id)?.title ?? r.node_id}
-                      {openEdge.reactants.length > 1 && (
-                        <button
-                          type="button"
-                          title="从本步移出该共反应物"
-                          onClick={() => void removeReactantFromEdge(openEdge.id, r.node_id)}
-                          className="text-slate-400 hover:text-rose-400"
-                        >
-                          <X className="w-2.5 h-2.5" />
-                        </button>
-                      )}
-                    </span>
-                  </React.Fragment>
-                ))}
-              </div>
-              <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-500">
-                提示：直接将任意卡片或卡片右侧端口拖放到此反应箭头上即可合并为共反应物 (+)
-              </div>
-            </div>
-
-            {/* 条件输入与实时温度/溶剂/热光控制 */}
-            <div className="space-y-2 p-2.5 rounded-lg bg-slate-950/75 border border-slate-800">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-slate-300">反应试剂 / 条件</span>
-                {openEdgeProduct && (
-                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 truncate max-w-[190px]">
-                    目标：{openEdgeProduct.title}
-                  </span>
-                )}
-              </div>
-              <input
-                value={openEdge.reagents_text}
-                onChange={(e) => updateEdgeReagents(openEdge.id, e.target.value)}
-                placeholder="输入试剂/条件（如 NaOH/DMSO、t-BuOK、NaBH4、PCC、mCPBA…）"
-                className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
-              />
-              <div className="grid grid-cols-3 gap-1.5 pt-1 text-[calc(0.625rem*var(--cb-text-scale))]">
-                <label className="space-y-0.5">
-                  <span className="text-slate-400">温度 ({tempUnit === 'K' ? 'K' : tempUnit === 'C' ? '°C' : '°F'})</span>
-                  <input
-                    type="number"
-                    min={tempUnit === 'K' ? 0 : tempUnit === 'C' ? -273.15 : -459.67}
-                    max={tempUnit === 'K' ? 9999 : tempUnit === 'C' ? 9725.85 : 17538.53}
-                    step="any"
-                    value={tempKToUnitValue(openEdgeCond.tempK, tempUnit)}
-                    onChange={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v)) {
-                        setEdgeConditions((prev) => ({
-                          ...prev,
-                          [openEdge.id]: { ...openEdgeCond, tempK: unitValueToTempK(v, tempUnit) },
-                        }));
-                      }
-                    }}
-                    className="w-full px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300 font-mono"
-                  />
-                </label>
-                <select
-                  value={openEdgeCond.solvent}
-                  onChange={(e) =>
-                    setEdgeConditions((prev) => ({
-                      ...prev,
-                      [openEdge.id]: {
-                        ...openEdgeCond,
-                        solvent: e.target.value as ReactionConditionsInput['solvent'],
-                      },
-                    }))
-                  }
-                  className="bg-slate-900 border border-slate-700 rounded px-1 py-1 text-slate-200"
-                >
-                  <option value="polar_aprotic">极性非质子</option>
-                  <option value="polar_protic">极性质子</option>
-                  <option value="nonpolar">非极性</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setEdgeConditions((prev) => ({
-                      ...prev,
-                      [openEdge.id]: {
-                        ...openEdgeCond,
-                        energyMode: openEdgeCond.energyMode === 'thermal' ? 'photochemical' : 'thermal',
-                      },
-                    }))
-                  }
-                  className={`inline-flex items-center justify-center gap-1 rounded border font-medium ${
-                    openEdgeCond.energyMode === 'photochemical'
-                      ? 'bg-violet-500/20 border-violet-400 text-violet-200'
-                      : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                  }`}
-                >
-                  {openEdgeCond.energyMode === 'photochemical' ? (
-                    <>
-                      <Sun className="w-3 h-3" /> 光照 hν
-                    </>
-                  ) : (
-                    <>
-                      <Flame className="w-3 h-3" /> 加热 Δ
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* 同锅试剂安全警报 */}
-            {edgeAnalysis && edgeAnalysis.reagentConflicts.length > 0 && (
-              <div className="space-y-1">
-                {edgeAnalysis.reagentConflicts.map((c, idx) => (
-                  <div
-                    key={idx}
-                    className={`p-2 rounded-lg border text-[calc(0.6875rem*var(--cb-text-scale))] flex items-start gap-1.5 ${
-                      c.severity === 'error'
-                        ? 'bg-rose-950/60 border-rose-500/60 text-rose-200'
-                        : 'bg-amber-950/50 border-amber-500/50 text-amber-200'
-                    }`}
-                  >
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-semibold">{c.title}</div>
-                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] opacity-90">{c.detail}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {showAllKb ? (
-              <div className="space-y-2">
-                <input
-                  {...kbSearchInputProps}
-                  placeholder={`检索全部 ${allKbEntries.length} 条本地机理（如 SN2, Suzuki, Click, 加氢裂解, 光催化, 吲哚）`}
-                  className="cb-search-input w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-100"
-                />
-                <div className="flex flex-wrap gap-1">
-                  {(['all', '取代 (Substitution)', '消除 (Elimination)', '烯烃加成 (Alkene Addition)', '羰基/酰基 (Carbonyl & Acyl)', '芳环取代 (SEAr)', '氧化还原 (Redox)', '周环反应 (Pericyclic)', '偶联/重排 (Coupling & Rearrangement)'] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setKbCategory(cat)}
-                      className={`px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] border ${
-                        kbCategory === cat
-                          ? 'cb-block-active font-semibold'
-                          : 'cb-btn-secondary'
-                      }`}
-                    >
-                      {cat === 'all' ? `全部 (${allKbEntries.length})` : cat.split(' ')[0]}
-                    </button>
-                  ))}
-                </div>
-                {filteredKb.map((entry) => {
-                  const isExp = expandedMechId === entry.id;
-                  return (
-                    <div
-                      key={entry.id}
-                      className="p-2 rounded-lg bg-slate-950/80 border border-slate-800 space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-100">{entry.nameZh}</span>
-                        <span className="text-[calc(0.5625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-slate-800 text-sky-300">
-                          {entry.sourceRef}
-                        </span>
-                      </div>
-                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                        典型试剂：{entry.typicalReagents}
-                      </div>
-                      <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-emerald-300/90">{entry.selectivity}</div>
-                      <button
-                        type="button"
-                        onClick={() => setExpandedMechId(isExp ? null : entry.id)}
-                        className="inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-sky-400 hover:underline"
-                      >
-                        {isExp ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                        {isExp ? '收起分步机理' : `查看分步机理 (${entry.steps.length} 步)`}
-                      </button>
-                      {isExp && (
-                        <div className="pt-1 space-y-1 border-t border-slate-800">
-                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
-                            SMIRKS: {entry.smirks}
-                          </div>
-                          {entry.steps.map((st, i) => (
-                            <div key={i} className="p-1.5 rounded bg-slate-900 text-[calc(0.625rem*var(--cb-text-scale))]">
-                              <div className="font-semibold text-amber-300">
-                                {i + 1}. {st.title}（{st.arrowSummary}）
-                              </div>
-                              <div className="text-slate-300">{st.detail}</div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              edgeAnalysis && (
-                <div className="space-y-2">
-                  {/* 底物自动识别的官能团特征 */}
-                  <div className="flex flex-wrap items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))]">
-                    <span className="text-slate-400">底物检出位点:</span>
-                    {edgeAnalysis.substrateFeatures.length === 0 ? (
-                      <span className="text-slate-500">未检出常见反应官能团（可点右上角浏览全部知识库）</span>
-                    ) : (
-                      edgeAnalysis.substrateFeatures.map((f, i) => (
-                        <span
-                          key={i}
-                          className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300"
-                        >
-                          {f}
-                        </span>
-                      ))
-                    )}
-                  </div>
-
-                  {edgeAnalysis.matches.length === 0 ? (
-                    <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                      当前底物与试剂组合暂无直接匹配路径。请尝试调整上方试剂关键字（如 NaOH / NaBH₄ / PCC / mCPBA），或点击右上角查看全部 {allKbEntries.length} 条本地机理知识库。
-                    </div>
-                  ) : (
-                    edgeAnalysis.matches.map((m) => {
-                      const isExp = expandedMechId === m.entry.id;
-                      return (
-                        <div
-                          key={m.entry.id}
-                          className="p-2.5 rounded-lg bg-slate-950/85 border border-slate-800 hover:border-sky-500/50 space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-100">{m.entry.nameZh}</span>
-                            <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold">
-                              {m.branchingPercent.toFixed(1)}%
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                            <span>{m.reason}</span>
-                            <span className="font-mono">ΔG‡ ≈ {m.effectiveBarrierKj} kJ/mol</span>
-                          </div>
-                          <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-sky-300/90">{m.entry.selectivity}</div>
-                          <div className="flex items-center justify-between gap-2 pt-1">
-                            <button
-                              type="button"
-                              onClick={() => setExpandedMechId(isExp ? null : m.entry.id)}
-                              className="inline-flex items-center gap-0.5 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:text-sky-300"
-                            >
-                              {isExp ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                              机理详情 ({m.entry.sourceRef})
-                            </button>
-                            {m.productGraph && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void applyEdgeMechanismProduct(
-                                    openEdge.id,
-                                    m.productGraph!,
-                                    m.entry.nameZh
-                                  )
-                                }
-                                className="cb-btn-primary inline-flex items-center gap-1 px-2 py-1 rounded font-semibold text-[calc(0.625rem*var(--cb-text-scale))]"
-                              >
-                                <Sparkles className="w-3 h-3" />
-                                生成产物 ({m.productFormula})
-                              </button>
-                            )}
-                          </div>
-                          {isExp && (
-                            <div className="pt-1.5 space-y-1 border-t border-slate-800">
-                              <div className="text-[calc(0.5625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
-                                SMIRKS: {m.entry.smirks}
-                              </div>
-                              {m.entry.steps.map((st, i) => (
-                                <div key={i} className="p-1.5 rounded bg-slate-900 text-[calc(0.625rem*var(--cb-text-scale))]">
-                                  <div className="font-semibold text-amber-300">
-                                    第 {i + 1} 步 · {st.title}（{st.arrowSummary}）
-                                  </div>
-                                  <div className="text-slate-300 mt-0.5">{st.detail}</div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              )
-            )}
-          </div>
-        </div>
-      )}
+      {/* 原独立后备面板已彻底合并进统一反应卡片（绝不再出现第二套样式） */}
 
       {/* 未命中内置沙盒规则时的轻量快捷操作提示 */}
       {unmatchedMixPrompt && selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length < 2 && (
@@ -5339,7 +4791,7 @@ export const InfiniteCanvas: React.FC = () => {
       {showAtlasModal && (
         <MechanismVisualViewer
           initialAtlasId={atlasModalId}
-          dynamicEntry={openEdgeDynamicMech}
+          dynamicEntry={activeReportDynamicMech}
           onClose={() => setShowAtlasModal(false)}
         />
       )}

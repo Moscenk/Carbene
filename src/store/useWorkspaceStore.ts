@@ -1061,6 +1061,7 @@ export interface WorkspaceState {
     stage2Report?: Stage2VerificationReport;
     isStage2Running?: boolean;
   } | null;
+  edgeSandboxReports: Record<string, NonNullable<WorkspaceState['lastSandboxReport']>>;
   sandboxReportOpen: boolean;
   setSandboxReportOpen: (open: boolean) => void;
   writeStage1ProductToCanvas: (productIndex: number) => Promise<void>;
@@ -1456,6 +1457,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   pendingExpSpecImport: null,
   sandboxConditions: { ...DEFAULT_SANDBOX_CONDITIONS },
   lastSandboxReport: null,
+  edgeSandboxReports: {},
   sandboxReportOpen: true,
   orbitalOverlay3D: 'none',
   activeTrajectory: null,
@@ -2736,6 +2738,52 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         stage2Resolved: res.stage2Resolved,
         isStage2Running: shouldRunStage2,
       },
+      edgeSandboxReports: (() => {
+        const nextMap = { ...s.edgeSandboxReports };
+        const reportSnap: NonNullable<WorkspaceState['lastSandboxReport']> = {
+          title: res.title,
+          summary: cleanedSummary,
+          safetyWarning: res.safetyWarning,
+          writeError: undefined,
+          conditionFingerprint: runFingerprint,
+          isStale: false,
+          stoichNotice: res.stoichNotice,
+          stoichSummary: computedStoichSummary,
+          confidenceTier: res.confidenceTier,
+          stage1DeltaGKjMol: res.deltaGKjMol,
+          kineticsSummary: res.kineticsSummary,
+          deltaGDaggerKjMol: res.deltaGDaggerKjMol,
+          halfLifeLabel: res.halfLifeLabel,
+          curvedArrowSuggestions: res.curvedArrowSuggestions,
+          mechanismName: res.mechanismName ?? mechPlan.mechanismName,
+          mechanismStages: res.mechanismStages ?? mechPlan.stages,
+          intermediates,
+          recommendedSolvent: res.recommendedSolvent,
+          conditionsUsed: res.conditionsUsed ?? mergedCond,
+          competingPathways: res.competingPathways,
+          stage1Products: sortStage1Products(
+            res.newNodes.map((bp, idx) => ({
+              title: bp.title,
+              formula: computeSummary(bp.graph).formula,
+              notes: bp.notes,
+              graph: cloneGraph(bp.graph),
+              writtenNodeId: createdNodes[idx]?.id,
+            }))
+          ),
+          stage1ReactantIds: selectedNodes.map((n) => n.id),
+          stage1ReagentsText: res.newEdges[0]?.reagentsText ?? res.title,
+          stage1StepLabel: res.newEdges[0]?.stepLabel ?? res.title,
+          edgeIds: allCreatedEdges.map((e) => e.id),
+          funnelStage: res.funnelStage,
+          stage1Blocked: res.stage1Blocked,
+          stage2Resolved: res.stage2Resolved,
+          isStage2Running: shouldRunStage2,
+        };
+        for (const e of allCreatedEdges) {
+          nextMap[e.id] = reportSnap;
+        }
+        return nextMap;
+      })(),
       statusMessage: res.safetyWarning
         ? `⚠️ ${res.title}：${res.safetyWarning}`
         : `沙盒推演完成：${res.title}`,
@@ -2807,13 +2855,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             stage2Report.status === 'diverged'
               ? 'competing'
               : s.lastSandboxReport.confidenceTier;
+          const updatedReport = {
+            ...s.lastSandboxReport,
+            confidenceTier: nextConfidenceTier,
+            stage2Report,
+            isStage2Running: false,
+          };
+          const nextEdgeReports = { ...s.edgeSandboxReports };
+          for (const eid of updatedReport.edgeIds ?? []) {
+            nextEdgeReports[eid] = updatedReport;
+          }
           return {
-            lastSandboxReport: {
-              ...s.lastSandboxReport,
-              confidenceTier: nextConfidenceTier,
-              stage2Report,
-              isStage2Running: false,
-            },
+            lastSandboxReport: updatedReport,
+            edgeSandboxReports: nextEdgeReports,
           };
         });
       })().catch(() => {
