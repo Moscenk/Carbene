@@ -1,15 +1,15 @@
 {
-  "run_id": "run_20261218_064247",
+  "run_id": "run_20261218_135910",
   "mode": "full-stack",
-  "seed": 733676,
+  "seed": 99652,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
-    "adjudicated": 159,
-    "passed": 159,
+    "adjudicated": 160,
+    "passed": 160,
     "failures": 0,
     "l0_bugs": 0,
-    "uncovered": 41,
+    "uncovered": 40,
     "pass_rate": 1.0,
     "l0_clean_rate": 1.0,
     "symmetry_rate": 1.0
@@ -41,9 +41,9 @@
     },
     "inorganic_redox": {
       "total": 20,
-      "pass": 12,
+      "pass": 13,
       "fail": 0,
-      "uncovered": 8
+      "uncovered": 7
     },
     "metamorphic": {
       "total": 30,
