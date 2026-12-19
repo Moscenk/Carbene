@@ -901,6 +901,8 @@ export interface WorkspaceState {
   showEnginesModal: boolean;
   exportModalTab: 'export' | 'publication';
   showThemeModal: boolean;
+  showQuickAddModal: boolean;
+  favoriteSubstances: FavoriteSubstanceItem[];
   showEncyclopediaModal: boolean;
   showOcsrModal: boolean;
   /** 当前处于 2D 贴附/并环模式的模板（null 表示未激活） */
@@ -1155,6 +1157,11 @@ export interface WorkspaceState {
   setReactionModelDir: (p: string) => void;
   installOfflineReactionDeps: (pipMirror?: string) => Promise<void>;
   setShowThemeModal: (open: boolean) => void;
+  setShowQuickAddModal: (open: boolean) => void;
+  toggleFavoriteSubstance: (item: FavoriteSubstanceItem) => void;
+  removeFavoriteSubstance: (key: string) => void;
+  exportUserConfigJson: () => string;
+  importUserConfigJson: (rawJson: string) => { ok: boolean; message: string };
   setShowEncyclopediaModal: (open: boolean) => void;
   setShowOcsrModal: (open: boolean) => void;
   setActiveTemplate: (tpl: { id: string; nameZh: string; smiles: string } | null) => void;
@@ -1364,6 +1371,47 @@ function scheduleNodeNameEnrichment(
     .catch(() => undefined);
 }
 
+export interface FavoriteSubstanceItem {
+  id: string;
+  nameZh: string;
+  nameEn?: string;
+  smiles: string;
+  formula?: string;
+  cas?: string;
+  mw?: number;
+  category?: string;
+}
+
+const FAVORITES_STORAGE_KEY = 'carbene.favorites.v1';
+
+function loadPersistedFavorites(): FavoriteSubstanceItem[] {
+  if (typeof window === 'undefined' || !window.localStorage) return [];
+  try {
+    const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (x): x is FavoriteSubstanceItem =>
+        Boolean(x && typeof x.nameZh === 'string' && typeof x.smiles === 'string' && x.smiles.trim())
+    );
+  } catch {
+    return [];
+  }
+}
+
+function savePersistedFavorites(items: FavoriteSubstanceItem[]): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // ignore
+  }
+}
+
+export const favoriteSubstanceKey = (item: Pick<FavoriteSubstanceItem, 'smiles' | 'nameZh'>): string =>
+  `${(item.smiles || '').trim()}|${(item.nameZh || '').trim().toLowerCase()}`;
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   locale: 'zh',
   tabs: initialTabs,
@@ -1456,6 +1504,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showExportModal: false,
   showEnginesModal: false,
   showThemeModal: false,
+  showQuickAddModal: false,
+  favoriteSubstances: loadPersistedFavorites(),
   showEncyclopediaModal: false,
   showOcsrModal: false,
   activeTemplate: null,
@@ -4992,6 +5042,116 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
   setShowThemeModal: (open) => set({ showThemeModal: open }),
+  setShowQuickAddModal: (open) => set({ showQuickAddModal: open }),
+  toggleFavoriteSubstance: (item) => {
+    const key = favoriteSubstanceKey(item);
+    const cur = get().favoriteSubstances;
+    const exists = cur.some((x) => favoriteSubstanceKey(x) === key);
+    const next = exists
+      ? cur.filter((x) => favoriteSubstanceKey(x) !== key)
+      : [item, ...cur];
+    savePersistedFavorites(next);
+    set({
+      favoriteSubstances: next,
+      statusMessage: exists ? `已从收藏夹移除「${item.nameZh}」` : `已收藏常用物质「${item.nameZh}」`,
+    });
+  },
+  removeFavoriteSubstance: (key) => {
+    const next = get().favoriteSubstances.filter((x) => favoriteSubstanceKey(x) !== key);
+    savePersistedFavorites(next);
+    set({ favoriteSubstances: next });
+  },
+  exportUserConfigJson: () => {
+    const s = get();
+    const payload = {
+      schema: 'carbene-user-config',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      themeId: s.themeId,
+      styleTone: s.styleTone,
+      customColors: s.customColors,
+      uiScale: s.uiScale,
+      textScale: s.textScale,
+      viewportLayoutMode: s.viewportLayoutMode,
+      hydrogenDisplayMode: s.hydrogenDisplayMode,
+      customAtomDisplay: s.customAtomDisplay,
+      showLonePairs: s.showLonePairs,
+      showCipLabels: s.showCipLabels,
+      showHbdHbaBadges: s.showHbdHbaBadges,
+      heatmapMode: s.heatmapMode,
+      favoriteSubstances: s.favoriteSubstances,
+    };
+    return JSON.stringify(payload, null, 2);
+  },
+  importUserConfigJson: (rawJson) => {
+    try {
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object') {
+        return { ok: false, message: '配置文件格式无效' };
+      }
+      const st = get();
+      if (typeof parsed.styleTone === 'string' && (parsed.styleTone === 'vivid' || parsed.styleTone === 'plain')) {
+        st.setStyleTone(parsed.styleTone);
+      }
+      if (parsed.customColors && typeof parsed.customColors === 'object') {
+        for (const [k, v] of Object.entries(parsed.customColors as Record<string, unknown>)) {
+          if (typeof v === 'string') {
+            st.updateCustomColor(k as keyof CustomThemeColors, v);
+          }
+        }
+      }
+      if (typeof parsed.themeId === 'string') {
+        st.setThemePreset(parsed.themeId);
+      }
+      if (typeof parsed.uiScale === 'number' && Number.isFinite(parsed.uiScale)) {
+        st.setUiScale(parsed.uiScale);
+      }
+      if (typeof parsed.textScale === 'number' && Number.isFinite(parsed.textScale)) {
+        st.setTextScale(parsed.textScale);
+      }
+      if (
+        parsed.viewportLayoutMode === 'auto' ||
+        parsed.viewportLayoutMode === 'portrait' ||
+        parsed.viewportLayoutMode === 'landscape'
+      ) {
+        st.setViewportLayoutMode(parsed.viewportLayoutMode);
+      }
+      if (
+        parsed.hydrogenDisplayMode === 'smart' ||
+        parsed.hydrogenDisplayMode === 'all' ||
+        parsed.hydrogenDisplayMode === 'hetero' ||
+        parsed.hydrogenDisplayMode === 'none' ||
+        parsed.hydrogenDisplayMode === 'custom'
+      ) {
+        st.setHydrogenDisplayMode(parsed.hydrogenDisplayMode);
+      }
+      if (parsed.customAtomDisplay && typeof parsed.customAtomDisplay === 'object') {
+        st.setCustomAtomDisplay(parsed.customAtomDisplay as Partial<CustomAtomDisplayOptions>);
+      }
+      const patch: Partial<WorkspaceState> = {};
+      if (typeof parsed.showLonePairs === 'boolean') patch.showLonePairs = parsed.showLonePairs;
+      if (typeof parsed.showCipLabels === 'boolean') patch.showCipLabels = parsed.showCipLabels;
+      if (typeof parsed.showHbdHbaBadges === 'boolean') patch.showHbdHbaBadges = parsed.showHbdHbaBadges;
+      if (Array.isArray(parsed.favoriteSubstances)) {
+        const validFavs = parsed.favoriteSubstances.filter(
+          (x): x is FavoriteSubstanceItem =>
+            Boolean(x && typeof x.nameZh === 'string' && typeof x.smiles === 'string' && x.smiles.trim())
+        );
+        savePersistedFavorites(validFavs);
+        patch.favoriteSubstances = validFavs;
+      }
+      set({
+        ...patch,
+        statusMessage: '已成功导入用户配置文件（含主题、缩放与收藏夹）',
+      });
+      return { ok: true, message: '已成功导入配置文件' };
+    } catch (e) {
+      return {
+        ok: false,
+        message: `解析配置文件失败：${e instanceof Error ? e.message : String(e)}`,
+      };
+    }
+  },
   setShowEncyclopediaModal: (open) => set({ showEncyclopediaModal: open }),
   setShowOcsrModal: (open) => set({ showOcsrModal: open }),
   setActiveTemplate: (tpl) =>

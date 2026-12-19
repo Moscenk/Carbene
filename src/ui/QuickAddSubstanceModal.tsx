@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Atom, Database, FlaskConical, Globe, Loader2, Plus, Search, Sparkles, X } from 'lucide-react';
+import { Atom, Database, FlaskConical, Globe, Loader2, Plus, Search, Sparkles, Star, X } from 'lucide-react';
 import type { KbSqliteStats } from '../kernel/kernelBridge';
 import {
   ensureExtendedSubstancesLoaded,
@@ -12,7 +12,7 @@ import {
   type SubstanceCategory,
   type SubstanceEntryWithSource,
 } from '../kernel/substanceEncyclopedia';
-import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { favoriteSubstanceKey, useWorkspaceStore } from '../store/useWorkspaceStore';
 import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
 import { lookupStructureByName } from '../services/lookupService';
 import { smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
@@ -34,8 +34,10 @@ function computeResponsiveCols(width: number): number {
 export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ onClose }) => {
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
+  const favoriteSubstances = useWorkspaceStore((s) => s.favoriteSubstances);
+  const toggleFavoriteSubstance = useWorkspaceStore((s) => s.toggleFavoriteSubstance);
 
-  const [category, setCategory] = useState<SubstanceCategory | 'all'>('all');
+  const [category, setCategory] = useState<SubstanceCategory | 'all' | 'favorites'>('all');
   const { query, inputProps: searchInputProps } = useImeSearchQuery('');
   const [gridCols, setGridCols] = useState<number>(() =>
     typeof window !== 'undefined' ? computeResponsiveCols(window.innerWidth) : 5
@@ -67,8 +69,48 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     return subscribeSubstancesLoaded(() => setSubRev((v) => v + 1));
   }, []);
 
+  const favoriteKeySet = useMemo(
+    () => new Set(favoriteSubstances.map((f) => favoriteSubstanceKey(f))),
+    [favoriteSubstances]
+  );
+
   const totalLocalCount = useMemo(() => searchLocalSubstances('', 'all').length, [subRev]);
-  const localList = useMemo(() => searchLocalSubstances(query, category), [query, category, subRev]);
+  const localList = useMemo<SubstanceEntryWithSource[]>(() => {
+    if (category === 'favorites') {
+      const q = query.trim().toLowerCase();
+      return favoriteSubstances
+        .filter((f) => {
+          if (!q) return true;
+          return (
+            f.nameZh.toLowerCase().includes(q) ||
+            (f.nameEn || '').toLowerCase().includes(q) ||
+            (f.cas || '').toLowerCase().includes(q) ||
+            (f.formula || '').toLowerCase().includes(q) ||
+            f.smiles.toLowerCase().includes(q)
+          );
+        })
+        .map((f) => ({
+          id: f.id,
+          nameZh: f.nameZh,
+          nameEn: f.nameEn || f.nameZh,
+          aliases: [],
+          cas: f.cas || '',
+          category: (f.category as SubstanceCategory) || '有机原料',
+          formula: f.formula || '',
+          mw: f.mw || 0,
+          smiles: f.smiles,
+          mpC: '—',
+          bpC: '—',
+          density: '—',
+          solubility: '—',
+          ghsHazards: [],
+          safetyTips: '',
+          typicalUses: '已收藏常用物质',
+          source: 'custom' as const,
+        }));
+    }
+    return searchLocalSubstances(query, category);
+  }, [query, category, subRev, favoriteSubstances]);
 
   const qTrim = query.trim();
   const qLower = qTrim.toLowerCase();
@@ -91,6 +133,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const hasTier1Db = Boolean(sqliteStats?.exists && sqliteStats.tier1Count > 0);
   const isManualExpanded = Boolean(qTrim && expandedTier1Query === qTrim);
   const shouldQueryTier1 =
+    category !== 'favorites' &&
     Boolean(sqliteStats?.exists && sqliteStats.totalCount > 0 && qTrim) &&
     (!hasStrongTier0Hit || isManualExpanded);
 
@@ -216,7 +259,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             nameEn: res.name || qTrim,
             aliases: [],
             cas: '',
-            category: '有机原料与试剂',
+            category: '有机原料',
             formula: '',
             mw: 0,
             smiles: res.smiles,
@@ -245,7 +288,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               nameEn: 'SMILES Direct Parse',
               aliases: [],
               cas: '',
-              category: '有机原料与试剂',
+              category: '有机原料',
               formula: '',
               mw: 0,
               smiles: qTrim,
@@ -333,14 +376,53 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
         </div>
         <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-800/70">
           <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 truncate">{entry.category}</span>
-          <button
-            type="button"
-            onClick={() => void handleInsertSubstance(entry)}
-            className="cb-pill-accent inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium shrink-0"
-          >
-            <Plus className="w-3 h-3" />
-            加入
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {entry.smiles && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleFavoriteSubstance({
+                    id: entry.id,
+                    nameZh: entry.nameZh,
+                    nameEn: entry.nameEn,
+                    smiles: entry.smiles,
+                    formula: entry.formula,
+                    cas: entry.cas,
+                    mw: entry.mw,
+                    category: entry.category,
+                  });
+                }}
+                title={
+                  favoriteKeySet.has(favoriteSubstanceKey({ smiles: entry.smiles, nameZh: entry.nameZh }))
+                    ? '取消收藏'
+                    : '加入收藏夹'
+                }
+                className={`p-0.5 rounded transition-colors ${
+                  favoriteKeySet.has(favoriteSubstanceKey({ smiles: entry.smiles, nameZh: entry.nameZh }))
+                    ? 'text-amber-400 hover:text-amber-300'
+                    : 'text-slate-500 hover:text-amber-400'
+                }`}
+              >
+                <Star
+                  className="w-3.5 h-3.5"
+                  fill={
+                    favoriteKeySet.has(favoriteSubstanceKey({ smiles: entry.smiles, nameZh: entry.nameZh }))
+                      ? 'currentColor'
+                      : 'none'
+                  }
+                />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleInsertSubstance(entry)}
+              className="cb-pill-accent inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium shrink-0"
+            >
+              <Plus className="w-3 h-3" />
+              加入
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -425,6 +507,21 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               }`}
             >
               全部分类
+            </button>
+            <button
+              type="button"
+              onClick={() => setCategory('favorites')}
+              className={`px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] inline-flex items-center gap-1 transition-colors ${
+                category === 'favorites'
+                  ? 'cb-block-active font-semibold'
+                  : 'cb-btn-secondary'
+              }`}
+            >
+              <Star className="w-3 h-3 text-amber-400" fill={favoriteSubstances.length > 0 ? 'currentColor' : 'none'} />
+              收藏夹
+              {favoriteSubstances.length > 0 && (
+                <span className="font-mono text-[10px] opacity-80">({favoriteSubstances.length})</span>
+              )}
             </button>
             {SUBSTANCE_CATEGORIES.map((cat) => (
               <button

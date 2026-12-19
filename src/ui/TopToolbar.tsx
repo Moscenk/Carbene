@@ -7,13 +7,9 @@ import {
   Box,
   Calculator,
   Camera,
-  CircleDot,
   Cpu,
-  ChevronDown,
   Command,
   Download,
-  Eye,
-  Flame,
   FlaskConical,
   FileText,
   FolderOpen,
@@ -21,17 +17,18 @@ import {
   GitFork,
   Grid3X3,
   Layers,
-  Palette,
+  LayoutGrid,
   Plus,
-  Redo2,
   Save,
   Scale,
   Search,
+  Settings,
   Sparkles,
+  Star,
   Table2,
   TrendingUp,
-  Undo2,
   Wrench,
+  X,
 } from 'lucide-react';
 import { isTauriRuntime, openChemFile, saveTextFile } from '../kernel/kernelBridge';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
@@ -51,45 +48,9 @@ import {
 } from '../kernel/substanceEncyclopedia';
 import { CarbeneLogo } from './CarbeneLogo';
 import {
+  favoriteSubstanceKey,
   useWorkspaceStore,
-  type HeatmapMode,
 } from '../store/useWorkspaceStore';
-
-const HEATMAP_CYCLE: HeatmapMode[] = ['none', 'gasteiger', 'fukui-nuc', 'fukui-elec'];
-const HEATMAP_LABEL: Record<HeatmapMode, string> = {
-  none: '热图: 关',
-  gasteiger: '电荷热图',
-  'fukui-nuc': '福井 f⁻',
-  'fukui-elec': '福井 f⁺',
-};
-
-const ATOM_DISPLAY_PRESETS = [
-  {
-    id: 'smart',
-    label: '智能',
-    tip: '智能：单独基团与无机含氧酸完整展开；杂原子基团连在碳骨架上时简化，常规碳氢折叠',
-  },
-  {
-    id: 'all',
-    label: '全展开',
-    tip: '全展开：显式标出所有骨架碳 C，并展开全部 C–H 与杂原子 X–H 键',
-  },
-  {
-    id: 'hetero',
-    label: '杂原子',
-    tip: '杂原子：仅展开非碳原子上的 X–H 键，碳骨架与 C–H 保持键线式',
-  },
-  {
-    id: 'none',
-    label: '全简化',
-    tip: '全简化：紧凑键线式，隐藏骨架碳并折叠所有常规单键氢',
-  },
-  {
-    id: 'custom',
-    label: '自定义',
-    tip: '自定义：在下方独立勾选骨架碳、碳氢、杂氢三项显示开关',
-  },
-] as const;
 
 export const TopToolbar: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
@@ -100,21 +61,6 @@ export const TopToolbar: React.FC = () => {
     ? doc.nodes.find((n) => n.id === editingNodeId) || doc.nodes[0]
     : null;
   const activeEditingSummary = activeEditingNode ? computeSummary(activeEditingNode.graph) : null;
-
-  const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
-  const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
-  const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
-  const toggleHbdHbaBadges = useWorkspaceStore((s) => s.toggleHbdHbaBadges);
-  const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
-  const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
-  const viewportLayoutMode = useWorkspaceStore((s) => s.viewportLayoutMode);
-  const setViewportLayoutMode = useWorkspaceStore((s) => s.setViewportLayoutMode);
-  const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
-  const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
-  const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
-  const setCustomAtomDisplay = useWorkspaceStore((s) => s.setCustomAtomDisplay);
-  const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
-  const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
 
   const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
@@ -129,6 +75,10 @@ export const TopToolbar: React.FC = () => {
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const batchCount = useWorkspaceStore((s) => s.batchRows.length);
+  const favoriteSubstances = useWorkspaceStore((s) => s.favoriteSubstances);
+  const toggleFavoriteSubstance = useWorkspaceStore((s) => s.toggleFavoriteSubstance);
+  const removeFavoriteSubstance = useWorkspaceStore((s) => s.removeFavoriteSubstance);
+  const setShowQuickAddModal = useWorkspaceStore((s) => s.setShowQuickAddModal);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
   const runtimePlatform = useWorkspaceStore((s) => s.runtimePlatform);
@@ -143,7 +93,6 @@ export const TopToolbar: React.FC = () => {
   const setShowOcsrModal = useWorkspaceStore((s) => s.setShowOcsrModal);
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
-  const setShowPredictModal = useWorkspaceStore((s) => s.setShowPredictModal);
   const setShowPhaseModal = useWorkspaceStore((s) => s.setShowPhaseModal);
   const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
   const setShowCrystalModal = useWorkspaceStore((s) => s.setShowCrystalModal);
@@ -151,11 +100,6 @@ export const TopToolbar: React.FC = () => {
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const setCommandPaletteOpen = useWorkspaceStore((s) => s.setCommandPaletteOpen);
-
-  const undo = useWorkspaceStore((s) => s.undo);
-  const redo = useWorkspaceStore((s) => s.redo);
-  const canUndo = useWorkspaceStore((s) => s.undoStack.length > 0);
-  const canRedo = useWorkspaceStore((s) => s.redoStack.length > 0);
 
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
@@ -168,25 +112,30 @@ export const TopToolbar: React.FC = () => {
     (s) => s.tabs.find((t) => t.id === s.activeTabId)?.filePath ?? null
   );
 
-  const [openMenu, setOpenMenu] = useState<'save' | 'export' | 'view' | 'tools' | null>(null);
+  const [openMenu, setOpenMenu] = useState<
+    'save' | 'export' | 'favorites' | 'components' | 'tools' | null
+  >(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const leftMenuRef = useRef<HTMLDivElement>(null);
   const portalMenuRef = useRef<HTMLDivElement>(null);
   const saveBtnRef = useRef<HTMLButtonElement>(null);
   const exportBtnRef = useRef<HTMLButtonElement>(null);
-  const viewBtnRef = useRef<HTMLButtonElement>(null);
+  const favBtnRef = useRef<HTMLButtonElement>(null);
+  const compBtnRef = useRef<HTMLButtonElement>(null);
   const toolsBtnRef = useRef<HTMLButtonElement>(null);
 
-  const computeMenuPos = (which: 'save' | 'export' | 'view' | 'tools') => {
+  const computeMenuPos = (which: 'save' | 'export' | 'favorites' | 'components' | 'tools') => {
     const btn =
       which === 'save'
         ? saveBtnRef.current
         : which === 'export'
           ? exportBtnRef.current
-          : which === 'view'
-            ? viewBtnRef.current
-            : toolsBtnRef.current;
+          : which === 'favorites'
+            ? favBtnRef.current
+            : which === 'components'
+              ? compBtnRef.current
+              : toolsBtnRef.current;
     if (!btn) return null;
     const rect = btn.getBoundingClientRect();
     if (which === 'save' || which === 'export') {
@@ -201,7 +150,7 @@ export const TopToolbar: React.FC = () => {
     };
   };
 
-  const toggleHeaderMenu = (which: 'save' | 'export' | 'view' | 'tools') => {
+  const toggleHeaderMenu = (which: 'save' | 'export' | 'favorites' | 'components' | 'tools') => {
     if (openMenu === which) {
       setOpenMenu(null);
       setMenuPos(null);
@@ -260,10 +209,21 @@ export const TopToolbar: React.FC = () => {
     void ensureExtendedSubstancesLoaded().then(() => setKbLoadedRev((v) => v + 1));
   }, []);
 
+  const favoriteKeySet = useMemo(
+    () => new Set(favoriteSubstances.map((f) => favoriteSubstanceKey(f))),
+    [favoriteSubstances]
+  );
+
   const localCands = useMemo<SubstanceEntryWithSource[]>(() => {
+    if (quickQuery.length === 0) return [];
     const q = quickQuery.trim();
-    if (!q) return [];
     void kbLoadedRev;
+    // 输入纯空格时视作通配所有物质，展示全部候选前 20 条
+    if (!q) {
+      return searchLocalSubstances('', 'all')
+        .slice(0, 20)
+        .map((item) => ({ ...item, source: 'builtin' as const }));
+    }
     return searchLocalSubstances(q, 'all')
       .slice(0, 8)
       .map((item) => ({ ...item, source: 'builtin' as const }));
@@ -294,15 +254,16 @@ export const TopToolbar: React.FC = () => {
   const mergedCandidates = useMemo<SubstanceEntryWithSource[]>(() => {
     const seen = new Set<string>();
     const out: SubstanceEntryWithSource[] = [];
+    const limit = quickQuery.trim().length === 0 ? 20 : 10;
     for (const item of [...localCands, ...sqliteCands]) {
       const key = `${(item.smiles || '').trim().toLowerCase()}|${item.nameZh}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(item);
-      if (out.length >= 10) break;
+      if (out.length >= limit) break;
     }
     return out;
-  }, [localCands, sqliteCands]);
+  }, [localCands, sqliteCands, quickQuery]);
 
   const syncDropdownRect = () => {
     const el = searchFormRef.current;
@@ -405,11 +366,6 @@ export const TopToolbar: React.FC = () => {
       await importRawFile(file.name, ext, text);
     }
     e.target.value = '';
-  };
-
-  const cycleHeatmap = () => {
-    const idx = HEATMAP_CYCLE.indexOf(heatmapMode);
-    setHeatmapMode(HEATMAP_CYCLE[(idx + 1) % HEATMAP_CYCLE.length]);
   };
 
   const edition = computeRuntimeEdition({
@@ -521,6 +477,17 @@ export const TopToolbar: React.FC = () => {
               >
                 <Download className="w-3.5 h-3.5" />
                 导出
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowThemeModal(true);
+                }}
+                className="cb-btn-ghost h-8 w-8 inline-flex items-center justify-center transition-colors"
+                title="设置（主题配色 · 界面缩放 · 屏幕布局 · 配置文件导出）"
+              >
+                <Settings className="w-3.5 h-3.5" />
               </button>
             </div>
             {openMenu === 'save' &&
@@ -732,13 +699,13 @@ export const TopToolbar: React.FC = () => {
                 value={quickQuery}
                 onFocus={() => {
                   syncDropdownRect();
-                  if (quickQuery.trim()) setDropdownOpen(true);
+                  if (quickQuery.length > 0) setDropdownOpen(true);
                 }}
                 onChange={(e) => {
                   const v = e.target.value;
                   setQuickQuery(v);
                   setActiveCandIdx(-1);
-                  if (v.trim()) {
+                  if (v.length > 0) {
                     syncDropdownRect();
                     setDropdownOpen(true);
                   } else {
@@ -758,7 +725,7 @@ export const TopToolbar: React.FC = () => {
                     setActiveCandIdx(-1);
                   }
                 }}
-                placeholder="搜索分子名、CAS、SMILES 或序列…"
+                placeholder="搜索分子名、CAS、SMILES 或输入空格浏览…"
                 className="cb-search-input flex-1 min-w-0 !bg-transparent !border-0 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
             </div>
@@ -770,7 +737,7 @@ export const TopToolbar: React.FC = () => {
               {searching ? '解析中' : '加入画布'}
             </button>
             {dropdownOpen &&
-              quickQuery.trim().length > 0 &&
+              quickQuery.length > 0 &&
               dropdownRect &&
               createPortal(
                 <div
@@ -782,80 +749,134 @@ export const TopToolbar: React.FC = () => {
                     width: dropdownRect.width,
                     zIndex: 9999,
                   }}
-                  className="cb-bauhaus-card bg-[var(--cb-surface)] text-[var(--cb-ink)] max-h-[340px] overflow-y-auto"
+                  className="cb-bauhaus-card bg-[var(--cb-surface)] text-[var(--cb-ink)] max-h-[360px] flex flex-col overflow-hidden"
                 >
-                  {mergedCandidates.length > 0 ? (
-                    <div className="divide-y divide-[var(--cb-border)]">
-                      {mergedCandidates.map((item, idx) => {
-                        const isActive = idx === activeCandIdx;
-                        return (
-                          <button
-                            key={`${item.id}-${idx}`}
-                            type="button"
-                            onMouseEnter={() => setActiveCandIdx(idx)}
-                            onMouseDown={(e) => {
-                              e.preventDefault();
-                              void handleSelectCandidate(item);
-                            }}
-                            className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 text-xs transition-colors ${
-                              isActive
-                                ? 'cb-block-active'
-                                : 'hover:bg-[var(--cb-surface-alt)]'
-                            }`}
-                          >
-                            <div className="min-w-0 flex-1 flex items-center gap-2">
-                              <span className="font-semibold truncate">{item.nameZh}</span>
-                              {item.nameEn && item.nameEn !== item.nameZh && (
-                                <span
-                                  className={`text-[11px] truncate ${
-                                    isActive ? 'opacity-85' : 'text-[var(--cb-ink-muted)]'
-                                  }`}
-                                >
-                                  {item.nameEn}
-                                </span>
-                              )}
+                  <div className="overflow-y-auto flex-1">
+                    {mergedCandidates.length > 0 ? (
+                      <div className="divide-y divide-[var(--cb-border)]">
+                        {mergedCandidates.map((item, idx) => {
+                          const isActive = idx === activeCandIdx;
+                          const isFav =
+                            Boolean(item.smiles) &&
+                            favoriteKeySet.has(
+                              favoriteSubstanceKey({ smiles: item.smiles, nameZh: item.nameZh })
+                            );
+                          return (
+                            <div
+                              key={`${item.id}-${idx}`}
+                              onMouseEnter={() => setActiveCandIdx(idx)}
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                void handleSelectCandidate(item);
+                              }}
+                              className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${
+                                isActive
+                                  ? 'cb-block-active'
+                                  : 'hover:bg-[var(--cb-surface-alt)]'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1 flex items-center gap-2">
+                                <span className="font-semibold truncate">{item.nameZh}</span>
+                                {item.nameEn && item.nameEn !== item.nameZh && (
+                                  <span
+                                    className={`text-[11px] truncate ${
+                                      isActive ? 'opacity-85' : 'text-[var(--cb-ink-muted)]'
+                                    }`}
+                                  >
+                                    {item.nameEn}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="shrink-0 flex items-center gap-1.5 font-mono text-[11px]">
+                                {item.formula && (
+                                  <span
+                                    className={`px-1.5 py-0.5 ${
+                                      isActive
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-[var(--cb-surface-alt)] text-[var(--cb-ink)]'
+                                    }`}
+                                  >
+                                    {item.formula}
+                                  </span>
+                                )}
+                                {item.cas && (
+                                  <span className={isActive ? 'opacity-85' : 'text-[var(--cb-ink-muted)]'}>
+                                    {item.cas}
+                                  </span>
+                                )}
+                                {item.smiles && (
+                                  <button
+                                    type="button"
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      toggleFavoriteSubstance({
+                                        id: item.id,
+                                        nameZh: item.nameZh,
+                                        nameEn: item.nameEn,
+                                        smiles: item.smiles,
+                                        formula: item.formula,
+                                        cas: item.cas,
+                                        mw: item.mw,
+                                        category: item.category,
+                                      });
+                                    }}
+                                    title={isFav ? '取消收藏' : '加入收藏夹'}
+                                    className={`p-0.5 rounded transition-colors ${
+                                      isFav
+                                        ? 'text-amber-400'
+                                        : isActive
+                                          ? 'text-white/70 hover:text-amber-300'
+                                          : 'text-[var(--cb-ink-muted)] hover:text-amber-400'
+                                    }`}
+                                  >
+                                    <Star className="w-3.5 h-3.5" fill={isFav ? 'currentColor' : 'none'} />
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                            <div className="shrink-0 flex items-center gap-1.5 font-mono text-[11px]">
-                              {item.formula && (
-                                <span
-                                  className={`px-1.5 py-0.5 ${
-                                    isActive
-                                      ? 'bg-white/20 text-white'
-                                      : 'bg-[var(--cb-surface-alt)] text-[var(--cb-ink)]'
-                                  }`}
-                                >
-                                  {item.formula}
-                                </span>
-                              )}
-                              {item.cas && (
-                                <span className={isActive ? 'opacity-85' : 'text-[var(--cb-ink-muted)]'}>
-                                  {item.cas}
-                                </span>
-                              )}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="px-3 py-2 text-xs text-[var(--cb-ink-muted)]">
-                      离线库未命中「{quickQuery.trim()}」
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      setActiveCandIdx(-1);
-                      void handleQuickLookup(e as unknown as React.FormEvent);
-                    }}
-                    className="w-full text-left px-3 py-1.5 border-t border-[var(--cb-border)] bg-[var(--cb-surface-alt)] hover:bg-[var(--cb-border)]/40 text-[11px] text-[var(--cb-ink-muted)] flex items-center justify-between"
-                  >
-                    <span className="truncate">
-                      按 Enter 或点击直接解析「{quickQuery.trim()}」（SMILES / CAS / PubChem / 序列）
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px] opacity-75">↵</span>
-                  </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="px-3 py-2 text-xs text-[var(--cb-ink-muted)]">
+                        离线库未命中「{quickQuery.trim()}」
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 border-t border-[var(--cb-border)] bg-[var(--cb-surface-alt)] flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-[var(--cb-ink-muted)]">
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setDropdownOpen(false);
+                        setShowQuickAddModal(true);
+                      }}
+                      className="cb-btn-secondary shrink-0 px-2 py-0.5 text-[11px] font-medium"
+                    >
+                      查看分类
+                    </button>
+                    {quickQuery.trim().length > 0 ? (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setActiveCandIdx(-1);
+                          void handleQuickLookup(e as unknown as React.FormEvent);
+                        }}
+                        className="min-w-0 flex-1 text-right hover:text-[var(--cb-ink)] flex items-center justify-end gap-1.5 px-1.5 py-0.5"
+                      >
+                        <span className="truncate">
+                          按 Enter 直接解析「{quickQuery.trim()}」（SMILES / CAS / PubChem）
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] opacity-75">↵</span>
+                      </button>
+                    ) : (
+                      <span className="truncate text-[10px] opacity-80 pr-1">
+                        已展示全部候选 · 点击「查看分类」浏览完整物质库
+                      </span>
+                    )}
+                  </div>
                 </div>,
                 document.body
               )}
@@ -863,285 +884,192 @@ export const TopToolbar: React.FC = () => {
         )}
       </div>
 
-      {/* 右侧：历史 · 面板（仅打开态亮蓝） · 菜单 · 命令 */}
+      {/* 右侧：收藏夹 · 组件 · 工具箱 · 命令（无下拉箭头图标） */}
       <div className="cb-topbar-right flex items-center gap-0.5 shrink-0" ref={menuContainerRef}>
-        <div className="cb-topbar-hide-mobile inline-flex items-center">
-          <button
-            type="button"
-            onClick={undo}
-            disabled={!canUndo}
-            className="cb-btn-ghost h-8 w-8 inline-flex items-center justify-center disabled:opacity-35"
-            title="撤销 (Ctrl+Z)"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={redo}
-            disabled={!canRedo}
-            className="cb-btn-ghost h-8 w-8 inline-flex items-center justify-center disabled:opacity-35"
-            title="重做 (Ctrl+Y)"
-          >
-            <Redo2 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <span className="cb-divider-v" />
-
-        {/* 视图分组菜单（仅展开时高亮，不常驻） */}
+        {/* 收藏夹 */}
         <div className="relative">
           <button
-            ref={viewBtnRef}
+            ref={favBtnRef}
             type="button"
-            onClick={() => toggleHeaderMenu('view')}
+            onClick={() => toggleHeaderMenu('favorites')}
             className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-              openMenu === 'view' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+              openMenu === 'favorites' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="视图与外观"
+            title="常用物质收藏夹（随配置文件保存）"
           >
-            <Eye className="w-3.5 h-3.5 shrink-0" />
-            <span className="cb-topbar-label">视图</span>
-            <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
+            <Star
+              className="w-3.5 h-3.5 shrink-0 text-amber-400"
+              fill={favoriteSubstances.length > 0 ? 'currentColor' : 'none'}
+            />
+            <span className="cb-topbar-label">收藏夹</span>
+            {favoriteSubstances.length > 0 && (
+              <span className="cb-pill-accent px-1 py-0 text-[10px] font-mono">
+                {favoriteSubstances.length}
+              </span>
+            )}
           </button>
 
-          {openMenu === 'view' &&
+          {openMenu === 'favorites' &&
             menuPos &&
             createPortal(
               <div
                 ref={portalMenuRef}
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
-                className="cb-bauhaus-card w-72 bg-slate-900 p-1.5 space-y-1 text-xs font-sans"
+                className="cb-bauhaus-card w-72 max-h-[70vh] flex flex-col bg-slate-900 border border-slate-700 p-1.5 text-xs font-sans shadow-2xl"
               >
-              <div className="px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                画布叠层与标注
-              </div>
-
-              <div className="px-2.5 py-1.5 space-y-1.5">
-                <div className="flex items-center gap-2 text-slate-200">
-                  <Atom className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="font-normal">2D 原子显示</span>
+                <div className="px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                  <span>常用物质收藏夹</span>
+                  <span className="font-mono text-[10px]">{favoriteSubstances.length} 项</span>
                 </div>
-                <div className="grid grid-cols-5 gap-1">
-                  {ATOM_DISPLAY_PRESETS.map((preset) => {
-                    const active = hydrogenDisplayMode === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => setHydrogenDisplayMode(preset.id)}
-                        title={preset.tip}
-                        className={`px-1 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-sans text-center transition-colors ${
-                          active ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
+                <div className="overflow-y-auto flex-1 space-y-0.5">
+                  {favoriteSubstances.length === 0 ? (
+                    <div className="px-2.5 py-4 text-center text-slate-400 text-[11px] space-y-1">
+                      <div>暂无收藏物质</div>
+                      <div className="text-[10px] text-slate-500">
+                        在「添加物质」或搜索下拉框中点击星标 ★ 即可收藏
+                      </div>
+                    </div>
+                  ) : (
+                    favoriteSubstances.map((fav) => {
+                      const fkey = favoriteSubstanceKey(fav);
+                      return (
+                        <div
+                          key={fkey}
+                          className="flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 group"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenMenu(null);
+                              void insertTemplateSmiles(
+                                fav.nameZh,
+                                fav.smiles,
+                                `CAS ${fav.cas || '—'} | ${fav.formula || '—'}`
+                              );
+                            }}
+                            className="flex-1 min-w-0 text-left flex items-center justify-between gap-2"
+                          >
+                            <span className="truncate font-medium">{fav.nameZh}</span>
+                            {fav.formula && (
+                              <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                                {fav.formula}
+                              </span>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeFavoriteSubstance(fkey);
+                            }}
+                            title="移出收藏夹"
+                            className="p-0.5 rounded text-slate-500 hover:text-rose-400 opacity-70 group-hover:opacity-100 shrink-0"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
-                {hydrogenDisplayMode === 'custom' && (
-                  <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800">
-                    <label
-                      className="flex items-center gap-1.5 px-1.5 py-1 cursor-pointer hover:bg-slate-800 text-[calc(0.65rem*var(--cb-text-scale))] text-slate-200 select-none"
-                      title="显式标出所有碳原子符号 C（勾选骨架碳且不勾选碳氢即为示性式 CH₃–CH₂–OH）"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={customAtomDisplay.showSkeletonCarbon}
-                        onChange={(e) =>
-                          setCustomAtomDisplay({ showSkeletonCarbon: e.target.checked })
-                        }
-                        className="accent-[var(--cb-accent)]"
-                      />
-                      <span>骨架碳</span>
-                    </label>
-                    <label
-                      className="flex items-center gap-1.5 px-1.5 py-1 cursor-pointer hover:bg-slate-800 text-[calc(0.65rem*var(--cb-text-scale))] text-slate-200 select-none"
-                      title="展开碳原子上的隐式氢为显式 C–H 单键"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={customAtomDisplay.expandCarbonH}
-                        onChange={(e) =>
-                          setCustomAtomDisplay({ expandCarbonH: e.target.checked })
-                        }
-                        className="accent-[var(--cb-accent)]"
-                      />
-                      <span>碳氢</span>
-                    </label>
-                    <label
-                      className="flex items-center gap-1.5 px-1.5 py-1 cursor-pointer hover:bg-slate-800 text-[calc(0.65rem*var(--cb-text-scale))] text-slate-200 select-none"
-                      title="展开杂原子（O/N/S/P/...）上的隐式氢为显式 X–H 单键；取消勾选则合并为 –OH / –NH₂"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={customAtomDisplay.expandHeteroH}
-                        onChange={(e) =>
-                          setCustomAtomDisplay({ expandHeteroH: e.target.checked })
-                        }
-                        className="accent-[var(--cb-accent)]"
-                      />
-                      <span>杂氢</span>
-                    </label>
-                    <label
-                      className="flex items-center gap-1.5 px-1.5 py-1 cursor-pointer hover:bg-slate-800 text-[calc(0.65rem*var(--cb-text-scale))] text-slate-200 select-none"
-                      title="在反应中间体上显式保留参与成键或去质子的活性位氢（如 Wheland σ-络合物的 ipso-H）"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={customAtomDisplay.showActiveSiteH}
-                        onChange={(e) =>
-                          setCustomAtomDisplay({ showActiveSiteH: e.target.checked })
-                        }
-                        className="accent-[var(--cb-accent)]"
-                      />
-                      <span>活性位氢</span>
-                    </label>
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={toggleLonePairs}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <CircleDot className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate font-normal">孤对电子显示</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
-                    showLonePairs ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {showLonePairs ? '开' : '关'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleCipLabels}
-                title="在 2D 画布上直接显示手性中心 (R)/(S) 与双键 (E)/(Z) CIP 立体标注"
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate font-normal">手性标注 (R/S · E/Z)</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
-                    showCipLabels ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {showCipLabels ? '开' : '关'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleHbdHbaBadges}
-                title="显示或隐藏 2D 氢键标注：HBD = 氢键供体，HBA = 氢键受体，D/A = 兼具供受体"
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate font-normal">氢键标注 (HBD/HBA · D/A)</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
-                    showHbdHbaBadges ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {showHbdHbaBadges ? '开' : '关'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={cycleHeatmap}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <Flame className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate font-normal">电子热图模式</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
-                    heatmapMode !== 'none' ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {HEATMAP_LABEL[heatmapMode].replace('热图: ', '')}
-                </span>
-              </button>
-
-              <div className="my-1 border-t border-slate-800" />
-              <div className="px-2.5 py-1.5 space-y-1.5">
-                <div className="flex items-center justify-between text-slate-200">
-                  <span className="font-normal">屏幕布局</span>
-                  <span className="text-[calc(0.6rem*var(--cb-text-scale))] text-slate-400">
-                    {viewportLayoutMode === 'auto' ? '自动识别' : viewportLayoutMode === 'portrait' ? '竖屏' : '横屏'}
-                  </span>
+                <div className="mt-1 pt-1 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      setShowQuickAddModal(true);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-sky-400 text-left text-[11px] font-medium"
+                  >
+                    打开「添加物质」管理更多收藏…
+                  </button>
                 </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {([
-                    ['auto', '自动', '随屏幕方向与宽度自动切换竖屏/横屏排版（与 Android APK 协同）'],
-                    ['portrait', '竖屏', '强制采用移动竖屏紧凑排版（顶栏折行、抽屉覆盖、底栏防重叠）'],
-                    ['landscape', '横屏', '强制采用横屏桌面排版（单行顶栏、侧栏并排）'],
-                  ] as const).map(([val, lbl, tip]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setViewportLayoutMode(val)}
-                      title={tip}
-                      className={`px-1 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-sans text-center transition-colors ${
-                        viewportLayoutMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="my-1 border-t border-slate-800" />
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowThemeModal(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
-              >
-                <Palette className="w-3.5 h-3.5 text-[var(--cb-bauhaus-red)] shrink-0" />
-                <span>外观与配色</span>
-              </button>
               </div>,
               document.body
             )}
         </div>
 
-        {/* 工具箱分组菜单（画布组件 / 参考与识别 / 反应与计算引擎） */}
+        {/* 组件独立开关菜单（原“视图”位置，无下拉箭头） */}
+        <div className="relative">
+          <button
+            ref={compBtnRef}
+            type="button"
+            onClick={() => toggleHeaderMenu('components')}
+            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+              openMenu === 'components' || show3DDrawer || showStoichBar || showScratchpad || showCopilotDrawer || showBatchDrawer
+                ? 'cb-major-active font-semibold'
+                : 'cb-btn-ghost'
+            }`}
+            title="画布附加组件开关（分子检查器 · 实验计算 · 草稿纸 · AI/查库 · 批量表）"
+          >
+            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+            <span className="cb-topbar-label">组件</span>
+          </button>
+
+          {openMenu === 'components' &&
+            menuPos &&
+            createPortal(
+              <div
+                ref={portalMenuRef}
+                style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
+                className="cb-bauhaus-card w-60 bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
+              >
+                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
+                  画布组件
+                </div>
+                {[
+                  { label: '分子检查器', icon: <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />, active: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
+                  { label: '实验计算', icon: <Calculator className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, active: showStoichBar, onToggle: toggleStoichBar, badge: edgeCount > 0 ? `${edgeCount}步` : undefined },
+                  { label: '草稿纸', icon: <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0" />, active: showScratchpad, onToggle: toggleScratchpad, badge: undefined as string | undefined },
+                  { label: 'AI / 查库', icon: <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />, active: showCopilotDrawer, onToggle: toggleCopilotDrawer, badge: undefined as string | undefined },
+                  { label: '批量筛选表 (SDF)', icon: <Table2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, active: showBatchDrawer, onToggle: toggleBatchDrawer, badge: batchCount > 0 ? String(batchCount) : undefined },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.onToggle}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      {item.badge && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-mono">
+                          {item.badge}
+                        </span>
+                      )}
+                      <span
+                        className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
+                          item.active
+                            ? 'bg-sky-600 border-sky-500 text-white'
+                            : 'border-slate-600 bg-slate-950'
+                        }`}
+                      >
+                        {item.active ? '✓' : ''}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>,
+              document.body
+            )}
+        </div>
+
+        {/* 工具箱分组菜单（合成与实验 / 结构与理论计算 / 参考与系统；无下拉箭头） */}
         <div className="relative">
           <button
             ref={toolsBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('tools')}
             className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-              openMenu === 'tools' || showBatchDrawer
-                ? 'cb-major-active font-semibold'
-                : 'cb-btn-ghost'
+              openMenu === 'tools' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="化学工具箱（画布组件 / 元素周期表 / 物质百科 / 逆合成 / 宏观实验 / 引擎）"
+            title="化学工具箱（逆合成 · 宏观实验 · 量子波谱 · 周期表 · 百科 · 引擎）"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span className="cb-topbar-label">工具箱</span>
-            {batchCount > 0 && (
-              <span className="cb-pill-accent px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-sans font-medium">
-                {batchCount}
-              </span>
-            )}
-            <ChevronDown className="w-3 h-3 opacity-75 shrink-0" />
           </button>
 
           {openMenu === 'tools' &&
@@ -1150,232 +1078,153 @@ export const TopToolbar: React.FC = () => {
               <div
                 ref={portalMenuRef}
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
-                className="cb-bauhaus-card w-64 max-h-[80vh] overflow-y-auto bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans"
+                className="cb-bauhaus-card w-64 max-h-[80vh] overflow-y-auto bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
               >
-              <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                画布组件
-              </div>
-              {[
-                { label: '分子检查器', icon: <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />, active: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
-                { label: '实验计算', icon: <Calculator className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, active: showStoichBar, onToggle: toggleStoichBar, badge: edgeCount > 0 ? `${edgeCount}步` : undefined },
-                { label: '草稿纸', icon: <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0" />, active: showScratchpad, onToggle: toggleScratchpad, badge: undefined as string | undefined },
-                { label: 'AI / 查库', icon: <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />, active: showCopilotDrawer, onToggle: toggleCopilotDrawer, badge: undefined as string | undefined },
-                { label: '批量筛选表 (SDF)', icon: <Table2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, active: showBatchDrawer, onToggle: toggleBatchDrawer, badge: batchCount > 0 ? String(batchCount) : undefined },
-              ].map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={item.onToggle}
-                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    {item.badge && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-mono">
-                        {item.badge}
-                      </span>
-                    )}
-                    <span
-                      className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
-                        item.active
-                          ? 'bg-sky-600 border-sky-500 text-white'
-                          : 'border-slate-600 bg-slate-950'
-                      }`}
-                    >
-                      {item.active ? '✓' : ''}
-                    </span>
-                  </span>
-                </button>
-              ))}
-
-              <div className="my-1 border-t border-slate-800" />
-              <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                参考与识别
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowPeriodicModal(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <Grid3X3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>118 元素周期表</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowEncyclopediaModal(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>化学物质百科</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowOcsrModal(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <Camera className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>图片识图 (OCSR)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  toggleBatchDrawer();
-                }}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <Table2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>批量筛选表 (SDF)</span>
-                </span>
-                {batchCount > 0 && (
-                  <span className="cb-pill-success px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
-                    {batchCount}
-                  </span>
-                )}
-              </button>
-
-              <div className="my-1 border-t border-slate-800" />
-              <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                反应与计算引擎
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowRetroModal(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <GitBranch className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>逆合成规划器</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  openQuantumModal('cft');
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <Atom className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>晶体场 CFT 独立计算器</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  openQuantumModal('mo');
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <Atom className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                <span>量子 / 波谱 / 氢轨道实验室</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowMacroLabModal(true, null);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>宏观实验模拟器</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowPhaseModal(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>热力学相图</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowCrystalModal(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <Box className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>晶体与 XRD</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  openWorkbenchModal('stoich');
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <Scale className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>称量与滴定</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowIsomerModal(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <GitFork className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                <span>异构与共振</span>
-              </button>
-
-              {isDesktop && (
+                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
+                  合成与实验
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
-                    setShowPredictModal(true);
+                    setShowRetroModal(true);
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>AI 反应预测</span>
+                  <GitBranch className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>逆合成规划器</span>
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowMacroLabModal(true, null);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>宏观实验模拟器</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openWorkbenchModal('stoich');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Scale className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>称量与滴定</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  openEnginesModal();
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-              >
-                <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>计算引擎中心</span>
-              </button>
+                <div className="my-1 border-t border-slate-800" />
+                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
+                  结构与理论计算
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openQuantumModal('mo');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Atom className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                  <span>量子 / 波谱 / 氢轨道实验室</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openQuantumModal('cft');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Atom className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>晶体场 CFT 计算器</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowPhaseModal(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>热力学相图</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowCrystalModal(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Box className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>晶体与 XRD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowIsomerModal(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <GitFork className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                  <span>异构与共振</span>
+                </button>
+
+                <div className="my-1 border-t border-slate-800" />
+                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
+                  参考与系统
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowPeriodicModal(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Grid3X3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>118 元素周期表</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowEncyclopediaModal(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>化学物质百科</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowOcsrModal(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Camera className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>图片识图 (OCSR)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openEnginesModal();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>计算引擎中心</span>
+                </button>
               </div>,
               document.body
             )}

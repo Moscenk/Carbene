@@ -65,7 +65,7 @@ export function getSubstanceCardProfiles(entry: SubstanceEntry): SubstanceDualCa
     physicalState = 'gas';
   } else if ((mp !== null && mp <= 25) && (bp === null || bp >= 25)) {
     physicalState = 'liquid';
-  } else if (entry.category === '常用溶剂') {
+  } else if (entry.category === '溶剂') {
     physicalState = 'liquid';
   }
 

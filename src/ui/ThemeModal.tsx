@@ -1,6 +1,7 @@
-import React from 'react';
-import { Check, Maximize, Palette, RotateCcw, Type, X } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Check, Download, Maximize, Monitor, RotateCcw, Settings, Star, Type, Upload, X } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { saveTextFile } from '../kernel/kernelBridge';
 import {
   DEFAULT_THEME_ID,
   TEXT_SCALE_PRESETS,
@@ -34,9 +35,35 @@ export const ThemeModal: React.FC = () => {
   const setUiScale = useWorkspaceStore((s) => s.setUiScale);
   const setTextScale = useWorkspaceStore((s) => s.setTextScale);
   const resetScale = useWorkspaceStore((s) => s.resetScale);
+  const viewportLayoutMode = useWorkspaceStore((s) => s.viewportLayoutMode);
+  const setViewportLayoutMode = useWorkspaceStore((s) => s.setViewportLayoutMode);
+  const favoriteCount = useWorkspaceStore((s) => s.favoriteSubstances.length);
+  const exportUserConfigJson = useWorkspaceStore((s) => s.exportUserConfigJson);
+  const importUserConfigJson = useWorkspaceStore((s) => s.importUserConfigJson);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const [configNotice, setConfigNotice] = useState<string>('');
 
   if (!open) return null;
   const activeTheme = resolveTheme(themeId, customColors);
+
+  const handleExportConfig = async () => {
+    const json = exportUserConfigJson();
+    await saveTextFile('carbene-config.json', 'Carbene 配置文件 (.json)', ['json'], json);
+    setConfigNotice('已导出配置文件（包含主题、缩放比例、布局偏好与收藏夹）。');
+  };
+
+  const handleImportConfigFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = importUserConfigJson(text);
+      setConfigNotice(res.message);
+    } catch {
+      setConfigNotice('读取配置文件失败');
+    }
+    e.target.value = '';
+  };
 
   return (
     <div
@@ -54,9 +81,9 @@ export const ThemeModal: React.FC = () => {
       >
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Palette className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
+            <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
             <span className="text-sm font-semibold text-slate-100">
-              外观与配色
+              设置
             </span>
           </div>
           <button
@@ -324,6 +351,86 @@ export const ThemeModal: React.FC = () => {
                 );
               })}
             </div>
+          </section>
+
+          {/* 屏幕布局 */}
+          <section className="pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Monitor className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                屏幕布局
+              </div>
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                {viewportLayoutMode === 'auto' ? '自动识别' : viewportLayoutMode === 'portrait' ? '竖屏' : '横屏'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                ['auto', '自动', '随屏幕方向与宽度自动切换竖屏/横屏排版'],
+                ['portrait', '竖屏', '强制采用移动竖屏紧凑排版'],
+                ['landscape', '横屏', '强制采用横屏桌面排版'],
+              ] as const).map(([val, lbl, tip]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setViewportLayoutMode(val)}
+                  title={tip}
+                  className={`px-2 py-1.5 text-xs text-center transition-colors ${
+                    viewportLayoutMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* 配置文件导出与导入（含收藏夹） */}
+          <section className="pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Star className="w-3.5 h-3.5 text-amber-400" />
+                配置文件与收藏夹
+              </div>
+              <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                已收藏 {favoriteCount} 种物质
+              </span>
+            </div>
+            <div className="bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                将主题配色、缩放比例、外观偏好及常用物质收藏夹导出为 JSON 配置文件，或从本地恢复。
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleExportConfig()}
+                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  导出配置文件
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  导入配置文件
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={(e) => void handleImportConfigFile(e)}
+                />
+              </div>
+            </div>
+            {configNotice && (
+              <div className="mt-2 px-3 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950/80 border border-slate-700 text-emerald-300">
+                {configNotice}
+              </div>
+            )}
           </section>
         </div>
       </div>

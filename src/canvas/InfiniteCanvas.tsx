@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
-  BookOpen,
   CheckSquare,
   Copy,
   Crosshair,
@@ -17,8 +16,8 @@ import {
   Grid3X3,
   Hand,
   HelpCircle,
-  LayoutGrid,
   Maximize2,
+  Menu,
   Moon,
   MousePointer2,
   Move,
@@ -231,56 +230,72 @@ export const InfiniteCanvas: React.FC = () => {
   const [showThermoCurve, setShowThermoCurve] = useState(false);
   const [curvePressureOverride, setCurvePressureOverride] = useState<number | null>(null);
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'move' | 'pan'>('select');
-  const [moveHoverDir, setMoveHoverDir] = useState<'up' | 'down' | 'left' | 'right' | null>(null);
+  type OctantDir = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+  const [moveHoverDir, setMoveHoverDir] = useState<OctantDir | null>(null);
+  const [moveBirdseyeActive, setMoveBirdseyeActive] = useState(false);
+  const moveHoldRef = useRef<{
+    active: boolean;
+    clientX: number;
+    clientY: number;
+    rafId: number | null;
+    lastTs: number;
+  }>({ active: false, clientX: 0, clientY: 0, rafId: null, lastTs: 0 });
+  const moveRightRef = useRef<{
+    active: boolean;
+    clientX: number;
+    clientY: number;
+    savedPan: { x: number; y: number };
+    savedZoom: number;
+    isOverview: boolean;
+    timerId: number | null;
+  } | null>(null);
+  const panZoomLatestRef = useRef({ pan: { x: 30, y: 20 }, zoom: 0.95 });
   const [isRefreshingCards, setIsRefreshingCards] = useState(false);
   const [showCanvasGrid, setShowCanvasGrid] = useState(true);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
-  const [showAddonMenu, setShowAddonMenu] = useState(false);
-  const [addonMenuPos, setAddonMenuPos] = useState<{ bottom: number; right: number } | null>(null);
-  const addonBtnRef = useRef<HTMLButtonElement>(null);
-  const addonPortalRef = useRef<HTMLDivElement>(null);
-  const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
-  const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
-  const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
-  const toggleStoichBar = useWorkspaceStore((s) => s.toggleStoichBar);
-  const showScratchpad = useWorkspaceStore((s) => s.showScratchpad);
-  const toggleScratchpad = useWorkspaceStore((s) => s.toggleScratchpad);
-  const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
-  const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
-  const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
-  const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
+  const [manualTab, setManualTab] = useState<'nav' | 'reaction' | 'workspace' | 'shortcuts'>('nav');
+  const [showDisplayMenu, setShowDisplayMenu] = useState(false);
+  const [displayMenuPos, setDisplayMenuPos] = useState<{ bottom: number; left: number } | null>(null);
+  const displayBtnRef = useRef<HTMLButtonElement>(null);
+  const displayPortalRef = useRef<HTMLDivElement>(null);
+  const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
+  const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
+  const toggleHbdHbaBadges = useWorkspaceStore((s) => s.toggleHbdHbaBadges);
+  const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
+  const setCustomAtomDisplay = useWorkspaceStore((s) => s.setCustomAtomDisplay);
+  const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
 
-  const handleToggleAddonMenu = () => {
-    if (showAddonMenu) {
-      setShowAddonMenu(false);
-      setAddonMenuPos(null);
+  const handleToggleDisplayMenu = () => {
+    if (showDisplayMenu) {
+      setShowDisplayMenu(false);
+      setDisplayMenuPos(null);
       return;
     }
-    const btn = addonBtnRef.current;
+    const btn = displayBtnRef.current;
     if (btn) {
       const rect = btn.getBoundingClientRect();
-      setAddonMenuPos({
+      setDisplayMenuPos({
         bottom: Math.max(8, Math.round(window.innerHeight - rect.top + 8)),
-        right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+        left: Math.max(8, Math.round(rect.left)),
       });
     }
-    setShowAddonMenu(true);
+    setShowDisplayMenu(true);
   };
 
   useEffect(() => {
-    if (!showAddonMenu) return;
+    if (!showDisplayMenu) return;
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
-      if (addonBtnRef.current?.contains(target) || addonPortalRef.current?.contains(target)) {
+      if (displayBtnRef.current?.contains(target) || displayPortalRef.current?.contains(target)) {
         return;
       }
-      setShowAddonMenu(false);
-      setAddonMenuPos(null);
+      setShowDisplayMenu(false);
+      setDisplayMenuPos(null);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShowAddonMenu(false);
-        setAddonMenuPos(null);
+        setShowDisplayMenu(false);
+        setDisplayMenuPos(null);
       }
     };
     window.addEventListener('pointerdown', onDown);
@@ -289,7 +304,64 @@ export const InfiniteCanvas: React.FC = () => {
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [showAddonMenu]);
+  }, [showDisplayMenu]);
+
+  const computeOctant = (
+    clientX: number,
+    clientY: number,
+    rect: DOMRect
+  ): { dir: OctantDir; ux: number; uy: number; intensity: number } | null => {
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((clientY - rect.top) / rect.height) * 2 - 1;
+    const dist = Math.hypot(nx, ny);
+    if (dist < 0.08) return null;
+    const angle = Math.atan2(ny, nx); // -PI..PI, 0 = E, PI/2 = S
+    const oct = ((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8;
+    const OCT_DIRS: Array<{ dir: OctantDir; ux: number; uy: number }> = [
+      { dir: 'e', ux: 1, uy: 0 },
+      { dir: 'se', ux: Math.SQRT1_2, uy: Math.SQRT1_2 },
+      { dir: 's', ux: 0, uy: 1 },
+      { dir: 'sw', ux: -Math.SQRT1_2, uy: Math.SQRT1_2 },
+      { dir: 'w', ux: -1, uy: 0 },
+      { dir: 'nw', ux: -Math.SQRT1_2, uy: -Math.SQRT1_2 },
+      { dir: 'n', ux: 0, uy: -1 },
+      { dir: 'ne', ux: Math.SQRT1_2, uy: -Math.SQRT1_2 },
+    ];
+    return {
+      ...OCT_DIRS[oct],
+      intensity: Math.min(1, Math.max(0.15, (dist - 0.08) / 0.85)),
+    };
+  };
+
+  const stopMoveHold = () => {
+    const mh = moveHoldRef.current;
+    mh.active = false;
+    if (mh.rafId !== null) {
+      window.cancelAnimationFrame(mh.rafId);
+      mh.rafId = null;
+    }
+  };
+
+  useEffect(() => {
+    const onBlur = () => {
+      stopMoveHold();
+      if (moveRightRef.current?.timerId !== null && moveRightRef.current?.timerId !== undefined) {
+        window.clearTimeout(moveRightRef.current.timerId);
+      }
+      if (moveRightRef.current?.isOverview) {
+        setPan(moveRightRef.current.savedPan);
+        setZoom(moveRightRef.current.savedZoom);
+        setMoveBirdseyeActive(false);
+      }
+      moveRightRef.current = null;
+    };
+    window.addEventListener('blur', onBlur);
+    return () => {
+      stopMoveHold();
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
   const [ratioDraft, setRatioDraft] = useState<string>('');
   const [tempUnit, setTempUnit] = useState<'K' | 'C' | 'F'>('K');
   const [tempDraft, setTempDraft] = useState<string>(() => String(sandboxConditions.tempK));
@@ -575,9 +647,11 @@ export const InfiniteCanvas: React.FC = () => {
 
   const [pan, setPan] = useState({ x: 30, y: 20 });
   const [zoom, setZoom] = useState(0.95);
+  panZoomLatestRef.current = { pan, zoom };
   const [openEdgeId, setOpenEdgeId] = useState<string | null>(null);
   const [, setKbRev] = useState(0);
-  const [showQuickAddModal, setShowQuickAddModal] = useState(false);
+  const showQuickAddModal = useWorkspaceStore((s) => s.showQuickAddModal);
+  const setShowQuickAddModal = useWorkspaceStore((s) => s.setShowQuickAddModal);
   const [atlasModalId, setAtlasModalId] = useState<string | null>(null);
   const [showAtlasModal, setShowAtlasModal] = useState(false);
 
@@ -1308,11 +1382,82 @@ export const InfiniteCanvas: React.FC = () => {
 
     // 三模式交互：
     // - 选择模式（select）：左键框选，右键/中键/Space+左键平移画布
-    // - 移动模式（move）：键盘方向键移动视口；左键在画布上下左右区域单击向对应方向步进移动，拖动亦可平移
-    // - 拖动模式（pan）：左键/中键平移画布，右键直接框选（短按右键仍弹出右键菜单）
+    // - 拖动模式（pan）：左键/中键跟手拖动画布，右键框选（短按右键仍弹出右键菜单）
+    // - 移动模式（move）：
+    //   · 左键按住：以画布中心划分 8 个 45° 象限，画布向鼠标所在象限的反方向持续平滑移动（等价于视窗正向巡航）
+    //   · 右键短按（<220ms）：瞬移居中到点击处
+    //   · 右键长按（>=220ms）：进入全图鸟瞰，松开右键恢复原倍率并落点到光标位置
+    if (canvasToolMode === 'move' && !spacePressed) {
+      if (e.button === 0) {
+        const mh = moveHoldRef.current;
+        mh.active = true;
+        mh.clientX = e.clientX;
+        mh.clientY = e.clientY;
+        mh.lastTs = performance.now();
+        const step = (now: number) => {
+          if (!mh.active || !canvasHostRef.current) return;
+          const dt = Math.min(0.05, Math.max(0.004, (now - mh.lastTs) / 1000));
+          mh.lastTs = now;
+          const rect = canvasHostRef.current.getBoundingClientRect();
+          const oct = computeOctant(mh.clientX, mh.clientY, rect);
+          if (oct) {
+            setMoveHoverDir(oct.dir);
+            const speed = 300 + oct.intensity * 820; // px/s
+            setPan((prev) => ({
+              x: prev.x - oct.ux * speed * dt,
+              y: prev.y - oct.uy * speed * dt,
+            }));
+          }
+          mh.rafId = window.requestAnimationFrame(step);
+        };
+        if (mh.rafId !== null) window.cancelAnimationFrame(mh.rafId);
+        mh.rafId = window.requestAnimationFrame(step);
+        return;
+      }
+      if (e.button === 2) {
+        const savedPan = { ...pan };
+        const savedZoom = zoom;
+        const timerId = window.setTimeout(() => {
+          const mr = moveRightRef.current;
+          if (!mr || !mr.active) return;
+          mr.isOverview = true;
+          setMoveBirdseyeActive(true);
+          if (doc.nodes.length > 0) {
+            const minX = Math.min(...doc.nodes.map((n) => n.x));
+            const maxX = Math.max(...doc.nodes.map((n) => n.x + CARD_W));
+            const minY = Math.min(...doc.nodes.map((n) => n.y));
+            const maxY = Math.max(...doc.nodes.map((n) => n.y + CARD_H));
+            fitBoundsToViewport({ minX, maxX, minY, maxY });
+          } else {
+            const rect = canvasHostRef.current?.getBoundingClientRect();
+            const targetZoom = 0.38;
+            if (rect) {
+              const cxWorld = (rect.width / 2 - savedPan.x) / savedZoom;
+              const cyWorld = (rect.height / 2 - savedPan.y) / savedZoom;
+              setZoom(targetZoom);
+              setPan({
+                x: rect.width / 2 - cxWorld * targetZoom,
+                y: rect.height / 2 - cyWorld * targetZoom,
+              });
+            }
+          }
+        }, 220);
+        moveRightRef.current = {
+          active: true,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          savedPan,
+          savedZoom,
+          isOverview: false,
+          timerId,
+        };
+        return;
+      }
+    }
+
     const shouldPan =
       e.button === 1 ||
-      (e.button === 0 && (spacePressed || canvasToolMode === 'pan' || canvasToolMode === 'move')) ||
+      (e.button === 0 && (spacePressed || canvasToolMode === 'pan')) ||
       (e.button === 2 && canvasToolMode === 'select');
 
     if (shouldPan) {
@@ -1456,20 +1601,26 @@ export const InfiniteCanvas: React.FC = () => {
       return;
     }
 
-    // 5. 移动模式悬停方向检测（根据指针相对画布中心的象限判断上下左右方向）
-    if (canvasToolMode === 'move' && canvasHostRef.current) {
-      const rect = canvasHostRef.current.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-        if (Math.hypot(nx, ny) < 0.14) {
-          setMoveHoverDir(null);
-        } else if (Math.abs(nx) >= Math.abs(ny)) {
-          setMoveHoverDir(nx < 0 ? 'left' : 'right');
-        } else {
-          setMoveHoverDir(ny < 0 ? 'up' : 'down');
-        }
+    // 4.5 移动模式：更新左键持续巡航坐标 / 右键鸟瞰落点坐标
+    if (moveHoldRef.current.active) {
+      moveHoldRef.current.clientX = e.clientX;
+      moveHoldRef.current.clientY = e.clientY;
+      if (canvasHostRef.current) {
+        const oct = computeOctant(e.clientX, e.clientY, canvasHostRef.current.getBoundingClientRect());
+        setMoveHoverDir(oct?.dir ?? null);
       }
+      return;
+    }
+    if (moveRightRef.current?.active) {
+      moveRightRef.current.clientX = e.clientX;
+      moveRightRef.current.clientY = e.clientY;
+      return;
+    }
+
+    // 5. 移动模式悬停 8 象限方向检测
+    if (canvasToolMode === 'move' && canvasHostRef.current) {
+      const oct = computeOctant(e.clientX, e.clientY, canvasHostRef.current.getBoundingClientRect());
+      setMoveHoverDir(oct?.dir ?? null);
     } else if (moveHoverDir !== null) {
       setMoveHoverDir(null);
     }
@@ -1592,25 +1743,48 @@ export const InfiniteCanvas: React.FC = () => {
       return;
     }
 
+    if (moveHoldRef.current.active) {
+      stopMoveHold();
+      return;
+    }
+
+    if (moveRightRef.current?.active) {
+      const mr = moveRightRef.current;
+      moveRightRef.current = null;
+      if (mr.timerId !== null) window.clearTimeout(mr.timerId);
+      const rect = canvasHostRef.current?.getBoundingClientRect();
+      if (mr.isOverview) {
+        setMoveBirdseyeActive(false);
+        if (rect) {
+          const { pan: curPan, zoom: curZoom } = panZoomLatestRef.current;
+          const wx = (e.clientX - rect.left - curPan.x) / curZoom;
+          const wy = (e.clientY - rect.top - curPan.y) / curZoom;
+          setZoom(mr.savedZoom);
+          setPan({
+            x: Math.round(rect.width / 2 - wx * mr.savedZoom),
+            y: Math.round(rect.height / 2 - wy * mr.savedZoom),
+          });
+        } else {
+          setZoom(mr.savedZoom);
+          setPan(mr.savedPan);
+        }
+      } else if (rect) {
+        // 右键短按：视窗瞬移居中到点击处
+        const { pan: curPan, zoom: curZoom } = panZoomLatestRef.current;
+        const wx = (e.clientX - rect.left - curPan.x) / curZoom;
+        const wy = (e.clientY - rect.top - curPan.y) / curZoom;
+        setPan({
+          x: Math.round(rect.width / 2 - wx * curZoom),
+          y: Math.round(rect.height / 2 - wy * curZoom),
+        });
+      }
+      return;
+    }
+
     if (panDragRef.current) {
       const p = panDragRef.current;
       panDragRef.current = null;
-      if (p.button === 0 && !p.moved && canvasToolMode === 'move' && canvasHostRef.current) {
-        // 移动模式下单击画布上下左右区域 → 向对应方向步进移动视口
-        const rect = canvasHostRef.current.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-          const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-          const clickStep = 140;
-          if (Math.hypot(nx, ny) >= 0.12) {
-            if (Math.abs(nx) >= Math.abs(ny)) {
-              setPan((prev) => ({ ...prev, x: prev.x + (nx < 0 ? clickStep : -clickStep) }));
-            } else {
-              setPan((prev) => ({ ...prev, y: prev.y + (ny < 0 ? clickStep : -clickStep) }));
-            }
-          }
-        }
-      } else if (p.button === 2 && !p.moved) {
+      if (p.button === 2 && !p.moved) {
         const w = clientToWorld(e.clientX, e.clientY);
         setCanvasCtxMenu({
           clientX: e.clientX,
@@ -1651,15 +1825,23 @@ export const InfiniteCanvas: React.FC = () => {
         spacePressed || canvasToolMode === 'pan'
           ? 'cursor-grab active:cursor-grabbing'
           : canvasToolMode === 'move'
-            ? moveHoverDir === 'up'
+            ? moveHoverDir === 'n'
               ? 'cursor-n-resize'
-              : moveHoverDir === 'down'
-                ? 'cursor-s-resize'
-                : moveHoverDir === 'left'
-                  ? 'cursor-w-resize'
-                  : moveHoverDir === 'right'
-                    ? 'cursor-e-resize'
-                    : 'cursor-move'
+              : moveHoverDir === 'ne'
+                ? 'cursor-ne-resize'
+                : moveHoverDir === 'e'
+                  ? 'cursor-e-resize'
+                  : moveHoverDir === 'se'
+                    ? 'cursor-se-resize'
+                    : moveHoverDir === 's'
+                      ? 'cursor-s-resize'
+                      : moveHoverDir === 'sw'
+                        ? 'cursor-sw-resize'
+                        : moveHoverDir === 'w'
+                          ? 'cursor-w-resize'
+                          : moveHoverDir === 'nw'
+                            ? 'cursor-nw-resize'
+                            : 'cursor-move'
             : 'cursor-default'
       }`}
       onPointerDown={handleBgPointerDown}
@@ -5123,7 +5305,17 @@ export const InfiniteCanvas: React.FC = () => {
         );
       })()}
 
-      {/* 构成主义双区画布操作坞 — 左下角：红主行动 + 干净排版辅助动作 */}
+      {/* 移动模式右键长按鸟瞰提示 */}
+      {moveBirdseyeActive && (
+        <div
+          data-layer="overlay"
+          className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/60 text-sky-200 text-xs font-semibold shadow-lg backdrop-blur-md"
+        >
+          鸟瞰定位中 · 移动鼠标瞄准目标位置，松开右键立即着陆
+        </div>
+      )}
+
+      {/* 构成主义双区画布操作坞 — 左下角：纯文字无图标 */}
       <div
         data-layer="overlay"
         className="cb-canvas-dock cb-dock-left absolute bottom-4 left-4 z-20 flex items-center gap-0.5 p-1 text-xs"
@@ -5133,48 +5325,179 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowQuickAddModal(true)}
-          className="cb-btn-primary inline-flex items-center gap-1.5 h-7 px-3 font-semibold tracking-wide"
+          className="cb-btn-primary inline-flex items-center h-7 px-3 font-semibold tracking-wide"
           title="添加无机、配合物、卡宾/自由基、有机或空白分子"
         >
-          <Plus className="w-3.5 h-3.5" />
           添加物质
         </button>
         <span className="cb-divider-v" />
-        <button
-          type="button"
-          onClick={handleAutoLayoutAndFit}
-          disabled={doc.nodes.length === 0}
-          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 disabled:opacity-40 font-medium"
-          title="按多反应物与反应步骤自动排版画布并适配视角（快捷键 L）"
-        >
-          <LayoutGrid className="w-3.5 h-3.5" />
-          自动排版
-        </button>
-        <button
-          type="button"
-          onClick={() => resetAllStoichiometryToDefault()}
-          disabled={doc.nodes.length === 0}
-          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 disabled:opacity-40 font-medium"
-          title="一键将画布中所有物质恢复为默认反应计量数（足量 / 自动配平）"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          恢复足量
-        </button>
         <button
           type="button"
           onClick={() => {
             setAtlasModalId(activeReportVisualMech?.id ?? 'carbene_ccl2_generation');
             setShowAtlasModal(true);
           }}
-          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 font-medium"
+          className="cb-btn-ghost inline-flex items-center h-7 px-2.5 font-medium"
           title="打开 25 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾/自由基/有机/无机）"
         >
-          <BookOpen className="w-3.5 h-3.5" />
           机理图谱
+        </button>
+        <button
+          ref={displayBtnRef}
+          type="button"
+          onClick={handleToggleDisplayMenu}
+          className={`inline-flex items-center h-7 px-2.5 font-medium transition-colors ${
+            showDisplayMenu ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+          }`}
+          title="2D 原子显示、孤对电子、手性 R/S、氢键与电子热图"
+        >
+          外观显示
+        </button>
+        {showDisplayMenu &&
+          displayMenuPos &&
+          createPortal(
+            <div
+              ref={displayPortalRef}
+              onPointerDown={(e) => e.stopPropagation()}
+              style={{
+                position: 'fixed',
+                bottom: displayMenuPos.bottom,
+                left: displayMenuPos.left,
+                zIndex: 120,
+              }}
+              className="cb-bauhaus-card w-64 bg-[var(--cb-surface)] text-[var(--cb-ink)] p-2.5 shadow-2xl text-xs space-y-2.5"
+            >
+              <div>
+                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
+                  2D 原子与氢显示
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {(
+                    [
+                      { id: 'smart', label: '智能' },
+                      { id: 'all', label: '全展' },
+                      { id: 'hetero', label: '杂原' },
+                      { id: 'none', label: '简化' },
+                      { id: 'custom', label: '自定' },
+                    ] as const
+                  ).map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setHydrogenDisplayMode(preset.id)}
+                      className={`h-6 px-1 text-[11px] font-medium border transition-colors ${
+                        hydrogenDisplayMode === preset.id
+                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
+                          : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                {hydrogenDisplayMode === 'custom' && (
+                  <div className="mt-1.5 grid grid-cols-2 gap-1 pt-1.5 border-t border-[var(--cb-border)]">
+                    {(
+                      [
+                        { key: 'showSkeletonCarbon', label: '骨架碳 C' },
+                        { key: 'expandCarbonH', label: '碳氢 C-H' },
+                        { key: 'expandHeteroH', label: '杂氢 X-H' },
+                        { key: 'showActiveSiteH', label: '活性位氢' },
+                      ] as const
+                    ).map((opt) => (
+                      <label
+                        key={opt.key}
+                        className="inline-flex items-center gap-1.5 text-[11px] cursor-pointer select-none"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(customAtomDisplay[opt.key])}
+                          onChange={(e) =>
+                            setCustomAtomDisplay({
+                              ...customAtomDisplay,
+                              [opt.key]: e.target.checked,
+                            })
+                          }
+                          className="accent-[var(--cb-accent)]"
+                        />
+                        <span>{opt.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-[var(--cb-border)] pt-2 space-y-1">
+                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1">
+                  结构标注
+                </div>
+                {[
+                  { label: '孤对电子 (Lone Pairs)', checked: showLonePairs, onToggle: toggleLonePairs },
+                  { label: '手性中心标注 (R / S)', checked: showCipLabels, onToggle: toggleCipLabels },
+                  { label: '氢键给体 / 受体 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.onToggle}
+                    className="w-full px-2 py-1 text-left hover:bg-[var(--cb-surface-alt)] flex items-center justify-between gap-2 transition-colors"
+                  >
+                    <span>{item.label}</span>
+                    <span
+                      className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
+                        item.checked
+                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white'
+                          : 'border-[var(--cb-border)] bg-[var(--cb-surface)]'
+                      }`}
+                    >
+                      {item.checked ? '✓' : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="border-t border-[var(--cb-border)] pt-2">
+                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
+                  电子密度热图
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      { id: 'none', label: '热图: 关' },
+                      { id: 'gasteiger', label: '电荷热图' },
+                      { id: 'fukui-nuc', label: '福井 f⁻' },
+                      { id: 'fukui-elec', label: '福井 f⁺' },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setHeatmapMode(mode.id)}
+                      className={`h-6 px-2 text-[11px] font-medium border transition-colors ${
+                        heatmapMode === mode.id
+                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
+                          : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>,
+            document.body
+          )}
+        <button
+          type="button"
+          onClick={() => setShowShortcutsModal(true)}
+          className="cb-btn-ghost inline-flex items-center h-7 px-2.5 font-medium"
+          title="画布快捷键与鼠标操作说明书（快捷键 ?）"
+        >
+          说明书
         </button>
       </div>
 
-      {/* 构成主义双区画布操作坞 — 右下角：蓝激活模式 + 干净视口导航 */}
+      {/* 构成主义双区画布操作坞 — 右下角：模式切换 + 撤销/重做/刷新/恢复足量 + 缩放与网格 */}
       <div
         data-layer="overlay"
         className="cb-canvas-dock cb-dock-right absolute bottom-4 right-4 z-20 flex items-center gap-0.5 p-1 text-xs max-w-[calc(100vw-2rem)] overflow-x-auto"
@@ -5201,49 +5524,33 @@ export const InfiniteCanvas: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setCanvasToolMode('move')}
-            className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
-              canvasToolMode === 'move'
-                ? 'cb-major-active font-semibold'
-                : 'cb-btn-ghost'
-            }`}
-            title="移动模式（M）：键盘 ↑↓←→ 移动画布视口 · 鼠标移至画布上下左右区域单击亦可向对应方向移动"
-          >
-            <Move className="w-3.5 h-3.5" />
-            <span>移动</span>
-          </button>
-          <button
-            type="button"
             onClick={() => setCanvasToolMode('pan')}
             className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
               canvasToolMode === 'pan'
                 ? 'cb-major-active font-semibold'
                 : 'cb-btn-ghost'
             }`}
-            title="拖动模式（H）：左键拖动画布 · 右键框选（按住 Space 亦可临时平移）"
+            title="拖动模式（H）：左键抓手拖动画布 · 右键框选（按住 Space 亦可临时拖动）"
           >
             <Hand className="w-3.5 h-3.5" />
             <span>拖动</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setCanvasToolMode('move')}
+            className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+              canvasToolMode === 'move'
+                ? 'cb-major-active font-semibold'
+                : 'cb-btn-ghost'
+            }`}
+            title="移动模式（M）：八象限按住左键持续漫游 · 右键短按瞬移居中 · 右键长按鸟瞰着陆 · 键盘 ↑↓←→"
+          >
+            <Move className="w-3.5 h-3.5" />
+            <span>移动</span>
+          </button>
         </div>
 
         <span className="cb-divider-v" />
-
-        <button
-          type="button"
-          onClick={() => {
-            if (isRefreshingCards) return;
-            setIsRefreshingCards(true);
-            void refreshAllCanvasCards().finally(() => {
-              window.setTimeout(() => setIsRefreshingCards(false), 320);
-            });
-          }}
-          disabled={doc.nodes.length === 0}
-          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
-          title="刷新并重载全部物质卡片（清除旧缓存、重新解析结构与反应连线）"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCards ? 'animate-spin' : ''}`} />
-        </button>
 
         <button
           type="button"
@@ -5265,25 +5572,31 @@ export const InfiniteCanvas: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setShowCanvasGrid((v) => !v)}
-          className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
-            showCanvasGrid ? 'cb-btn-ghost-active' : 'cb-btn-ghost'
-          }`}
-          title="显示/隐藏背景网格（快捷键 G）"
+          onClick={() => {
+            if (isRefreshingCards) return;
+            setIsRefreshingCards(true);
+            void refreshAllCanvasCards().finally(() => {
+              window.setTimeout(() => setIsRefreshingCards(false), 320);
+            });
+          }}
+          disabled={doc.nodes.length === 0}
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+          title="刷新并重载全部物质卡片（清除旧缓存、重新解析结构与反应连线）"
         >
-          <Grid3X3 className="w-3.5 h-3.5" />
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCards ? 'animate-spin' : ''}`} />
+        </button>
+        <button
+          type="button"
+          onClick={() => resetAllStoichiometryToDefault()}
+          disabled={doc.nodes.length === 0}
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+          title="恢复足量：一键将画布中所有物质恢复为默认反应计量数（足量 / 自动配平）"
+        >
+          <Menu className="w-3.5 h-3.5" />
         </button>
 
         <span className="cb-divider-v" />
 
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.12).toFixed(2))))}
-          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
-          title="缩小（快捷键 -）"
-        >
-          <ZoomOut className="w-3.5 h-3.5" />
-        </button>
         <button
           type="button"
           onClick={() => setZoom(1.0)}
@@ -5291,6 +5604,14 @@ export const InfiniteCanvas: React.FC = () => {
           title="点击重置为 100%（快捷键 0）"
         >
           {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.12).toFixed(2))))}
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+          title="缩小（快捷键 -）"
+        >
+          <ZoomOut className="w-3.5 h-3.5" />
         </button>
         <button
           type="button"
@@ -5342,88 +5663,15 @@ export const InfiniteCanvas: React.FC = () => {
         >
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
-        <span className="cb-divider-v" />
         <button
-          ref={addonBtnRef}
           type="button"
-          onClick={handleToggleAddonMenu}
-          className={`inline-flex items-center gap-1 h-7 px-2 font-medium transition-colors ${
-            showAddonMenu || show3DDrawer || showStoichBar || showScratchpad || showCopilotDrawer || showBatchDrawer
-              ? 'cb-major-active'
-              : 'cb-btn-ghost'
+          onClick={() => setShowCanvasGrid((v) => !v)}
+          className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
+            showCanvasGrid ? 'cb-btn-ghost-active' : 'cb-btn-ghost'
           }`}
-          title="附加 UI 组件（分子检查器 · 实验计算 · 草稿纸 · AI/查库 · 批量表）"
+          title="显示/隐藏背景网格（快捷键 G）"
         >
-          <LayoutGrid className="w-3.5 h-3.5" />
-          <span className="text-[calc(0.625rem*var(--cb-text-scale))]">组件</span>
-        </button>
-        {showAddonMenu &&
-          addonMenuPos &&
-          createPortal(
-            <div
-              ref={addonPortalRef}
-              onPointerDown={(e) => e.stopPropagation()}
-              style={{
-                position: 'fixed',
-                bottom: addonMenuPos.bottom,
-                right: addonMenuPos.right,
-                zIndex: 120,
-              }}
-              className="cb-bauhaus-card w-52 bg-[var(--cb-surface)] text-[var(--cb-ink)] py-1.5 shadow-2xl text-xs"
-            >
-              <div className="px-3 py-1 text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider border-b border-[var(--cb-border)] mb-1">
-                画布组件开关
-              </div>
-              {[
-                { label: '分子检查器', checked: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
-                {
-                  label: '实验计算',
-                  checked: showStoichBar,
-                  onToggle: toggleStoichBar,
-                  badge: doc.edges.length > 0 ? `${doc.edges.length}步` : '无反应',
-                },
-                { label: '草稿纸', checked: showScratchpad, onToggle: toggleScratchpad, badge: undefined as string | undefined },
-                { label: 'AI / 查库', checked: showCopilotDrawer, onToggle: toggleCopilotDrawer, badge: undefined as string | undefined },
-                { label: '批量 SDF 表', checked: showBatchDrawer, onToggle: toggleBatchDrawer, badge: undefined as string | undefined },
-              ].map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={item.onToggle}
-                  className="w-full px-3 py-1.5 text-left hover:bg-[var(--cb-surface-alt)] flex items-center justify-between gap-2 transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <span
-                      className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
-                        item.checked
-                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white'
-                          : 'border-[var(--cb-border)] bg-[var(--cb-surface)]'
-                      }`}
-                    >
-                      {item.checked ? '✓' : ''}
-                    </span>
-                    <span className={item.checked ? 'font-semibold text-[var(--cb-ink)]' : ''}>
-                      {item.label}
-                    </span>
-                  </span>
-                  {item.badge && (
-                    <span className="font-mono text-[10px] text-[var(--cb-ink-muted)]">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>,
-            document.body
-          )}
-        <button
-          type="button"
-          onClick={() => setShowShortcutsModal(true)}
-          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 font-medium"
-          title="快捷键与鼠标操作说明书（快捷键 ?）"
-        >
-          <HelpCircle className="w-3.5 h-3.5" />
-          <span className="text-[calc(0.625rem*var(--cb-text-scale))]">说明</span>
+          <Grid3X3 className="w-3.5 h-3.5" />
         </button>
       </div>
 
@@ -5495,12 +5743,13 @@ export const InfiniteCanvas: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[84vh] overflow-y-auto rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl p-5 text-slate-200 space-y-4"
+            className="w-full max-w-3xl max-h-[86vh] flex flex-col rounded-2xl bg-slate-900 border border-slate-700/90 shadow-2xl text-slate-200 overflow-hidden"
           >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5 shrink-0">
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-sky-400" />
                 <h2 className="text-sm font-semibold text-slate-100">画布快捷键与鼠标操作说明书</h2>
+                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">说明书</span>
               </div>
               <button
                 type="button"
@@ -5512,53 +5761,147 @@ export const InfiniteCanvas: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3">
-                <div className="font-semibold text-sky-300">鼠标操控</div>
-                <ul className="space-y-1.5 text-slate-300">
-                  <li className="flex justify-between gap-2"><span>左键单击卡片</span><span className="text-slate-400">选中节点（Shift 加选）</span></li>
-                  <li className="flex justify-between gap-2"><span>左键拖拽空白处</span><span className="text-slate-400">矩形框选多个分子</span></li>
-                  <li className="flex justify-between gap-2"><span>中键 / 右键 / Space+左键</span><span className="text-slate-400">平滑拖拽平移画布</span></li>
-                  <li className="flex justify-between gap-2"><span>鼠标滚轮</span><span className="text-slate-400">以光标为中心缩放</span></li>
-                  <li className="flex justify-between gap-2"><span>双击分子卡片</span><span className="text-slate-400">打开 2D 结构编辑器</span></li>
-                  <li className="flex justify-between gap-2"><span>拖拽右侧端口</span><span className="text-slate-400">拉出反应箭头连线</span></li>
-                  <li className="flex justify-between gap-2"><span>点击卡片角标计量数</span><span className="text-slate-400">切换 ×n / 过量 / 足量</span></li>
-                </ul>
-              </div>
+            {/* 分类目录栏 */}
+            <div className="flex items-center gap-1.5 px-5 py-2.5 border-b border-slate-800 bg-slate-950/50 shrink-0 overflow-x-auto text-xs">
+              {(
+                [
+                  { id: 'nav', label: '1. 画布导航与操控' },
+                  { id: 'reaction', label: '2. 分子与反应推演' },
+                  { id: 'workspace', label: '3. 组件、外观与设置' },
+                  { id: 'shortcuts', label: '4. 快捷键速查' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setManualTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap ${
+                    manualTab === tab.id
+                      ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
+                      : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/70 border border-transparent'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
 
-              <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3">
-                <div className="font-semibold text-emerald-300">画布与视图快捷键</div>
-                <ul className="space-y-1.5 text-slate-300">
-                  <li className="flex justify-between gap-2"><span>选择 / 框选工具</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">V</kbd></li>
-                  <li className="flex justify-between gap-2"><span>抓手平移工具</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">H</kbd></li>
-                  <li className="flex justify-between gap-2"><span>自动排版并适配视口</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">L</kbd></li>
-                  <li className="flex justify-between gap-2"><span>适应全部 / 聚焦选中</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">F / Shift+F</kbd></li>
-                  <li className="flex justify-between gap-2"><span>放大 / 缩小 / 100%</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">+ / - / 0</kbd></li>
-                  <li className="flex justify-between gap-2"><span>显示/隐藏背景网格</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">G</kbd></li>
-                  <li className="flex justify-between gap-2"><span>打开/关闭本说明书</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">?</kbd></li>
-                </ul>
-              </div>
+            <div className="flex-1 overflow-y-auto p-5 text-xs space-y-4">
+              {manualTab === 'nav' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold text-sky-300">三种画布操控模式（右下角切换）</div>
+                    <ul className="space-y-2 text-slate-300 leading-relaxed">
+                      <li>
+                        <span className="font-semibold text-slate-100">选择模式（V）：</span>
+                        左键单击选中分子卡片（Shift 加选），左键拖拽空白处矩形框选；右键或中键拖拽平移画布。
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-100">拖动模式（H）：</span>
+                        左键像抓手一样直接拖动画布，右键拉框多选；在任意模式下按住 <kbd className="px-1 py-0.5 rounded bg-slate-800 font-mono">Space</kbd> 亦可临时抓手拖动。
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-100">移动模式（M）：</span>
+                        以画布中心划分为上下左右与 4 个 45° 斜角共 8 个象限，鼠标移入任意象限并<strong>按住左键</strong>即可持续朝该方向漫游（离中心越远速度越快）。
+                      </li>
+                    </ul>
+                  </div>
 
-              <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3">
-                <div className="font-semibold text-amber-300">编辑与节点管理</div>
-                <ul className="space-y-1.5 text-slate-300">
-                  <li className="flex justify-between gap-2"><span>撤销 / 重做</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+Z / Ctrl+Y</kbd></li>
-                  <li className="flex justify-between gap-2"><span>全选画布节点</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+A</kbd></li>
-                  <li className="flex justify-between gap-2"><span>复制选中节点</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+D</kbd></li>
-                  <li className="flex justify-between gap-2"><span>粘贴 SMILES / MOL / CDXML</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+V</kbd></li>
-                  <li className="flex justify-between gap-2"><span>微调坐标（Shift 加速）</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">↑ ↓ ← →</kbd></li>
-                  <li className="flex justify-between gap-2"><span>删除选中节点</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Delete</kbd></li>
-                </ul>
-              </div>
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold text-emerald-300">移动模式右键专属定位（瞬移 + 鸟瞰）</div>
+                    <ul className="space-y-2 text-slate-300 leading-relaxed">
+                      <li>
+                        <span className="font-semibold text-slate-100">右键短按（瞬移）：</span>
+                        在移动模式下轻点鼠标右键，画布视口立刻平滑居中定位到所点击的位置。
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-100">右键长按（鸟瞰着陆）：</span>
+                        按住鼠标右键约 0.22 秒进入全局鸟瞰缩放，移动光标瞄准任意目标区域，松开右键即恢复原缩放并精准着陆到光标所指位置。
+                      </li>
+                      <li>
+                        <span className="font-semibold text-slate-100">缩放与视图辅助：</span>
+                        滚轮以光标为中心缩放；右下角依次提供百分比重置（0）、缩小（-）、放大（+）、聚焦选中（Shift+F）、适应全部（F）与背景网格开关（G）。
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              )}
 
-              <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3">
-                <div className="font-semibold text-sky-300">反应沙盒与计量提示</div>
-                <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                  <li>• 框选 2 个及以上分子后，底部自动弹出沙盒推演栏，可实时调节溶剂、温度（K/°C/°F）与压强（atm/bar/kPa/MPa）。</li>
-                  <li>• 点击底部栏或右下角工具栏的「恢复足量」可一键重置所有反应物计量数为默认足量（自动配平）。</li>
-                  <li>• 修改条件后若旧报告过期，报告顶部会出现「立即重算」提示，避免新旧数据混拼。</li>
-                </ul>
-              </div>
+              {manualTab === 'reaction' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold text-sky-300">分子编辑与反应连线</div>
+                    <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                      <li>• <strong>双击分子卡片</strong>：进入 2D 结构编辑器绘制或修改原子、键级、手性与电荷。</li>
+                      <li>• <strong>拖拽卡片碰撞</strong>：将一个分子拖到另一分子卡片上直接触发沙盒混合推演，或拖到反应箭头上加入共反应物。</li>
+                      <li>• <strong>拉线连成步骤</strong>：从卡片右侧端口拖出箭头连向目标卡片，建立显式合成步骤。</li>
+                      <li>• <strong>角标计量数与恢复足量</strong>：点击卡片角标切换 ×n / 过量 / 足量；右下角 <span className="font-mono text-slate-100">≡</span> 按钮可一键恢复全部物质为默认足量，左侧刷新图标可重新解析全部卡片。</li>
+                    </ul>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold text-amber-300">沙盒条件与机理图谱</div>
+                    <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                      <li>• 框选 2 个及以上分子后，底部弹出沙盒推演栏，可实时调节溶剂、温度（K/°C/°F）、压强（atm/bar/kPa/MPa）与光照波段。</li>
+                      <li>• 上游物质或计量数变动时，右上角会弹出「全路线待重算」提示，点击按拓扑序级联同步全部下游步骤。</li>
+                      <li>• 点击左下角「机理图谱」可浏览 25 套精绘弯箭头图谱及 189+ 卡宾/自由基/有机/无机反应机理。</li>
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              {manualTab === 'workspace' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold text-sky-300">顶栏搜索、收藏夹与文件</div>
+                    <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                      <li>• <strong>搜索框空格浏览</strong>：在顶栏搜索框输入关键词可即时检索，输入<strong>空格</strong>会直接列出全部候选；下拉底栏左侧「查看分类」可一键进入完整添加物质界面。</li>
+                      <li>• <strong>收藏夹</strong>：在搜索下拉或添加物质界面点击星标 ★ 即可收藏常用物质，顶栏「收藏夹」可快速加入画布，并随配置文件一起保存。</li>
+                      <li>• <strong>保存 / 导出 / 设置</strong>：点击顶栏「保存」或「导出」展开多格式菜单；右侧齿轮「设置」可调整主题配色、缩放比例、屏幕布局，并支持 JSON 配置文件导出与导入。</li>
+                    </ul>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold text-emerald-300">组件、外观显示与工具箱</div>
+                    <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                      <li>• <strong>顶栏「组件」</strong>：独立多选开关，用于随时显示或隐藏分子检查器、实验计算、草稿纸、AI / 查库与批量 SDF 表。</li>
+                      <li>• <strong>左下角「外观显示」</strong>：集中切换 2D 原子与氢显示模式（智能/全展/杂原子/简化/自定义）、孤对电子、手性 R/S、氢键标注与电荷/福井电子密度热图。</li>
+                      <li>• <strong>顶栏「工具箱」</strong>：按合成与实验、结构与理论计算、参考与系统三类归档全部专业弹窗工具。</li>
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              {manualTab === 'shortcuts' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold text-emerald-300">画布与视图快捷键</div>
+                    <ul className="space-y-1.5 text-slate-300">
+                      <li className="flex justify-between gap-2"><span>选择模式</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">V</kbd></li>
+                      <li className="flex justify-between gap-2"><span>拖动模式（抓手）</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">H</kbd></li>
+                      <li className="flex justify-between gap-2"><span>移动模式（八象限漫游）</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">M</kbd></li>
+                      <li className="flex justify-between gap-2"><span>自动排版并适配视口</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">L</kbd></li>
+                      <li className="flex justify-between gap-2"><span>适应全部 / 聚焦选中</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">F / Shift+F</kbd></li>
+                      <li className="flex justify-between gap-2"><span>放大 / 缩小 / 100%</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">+ / - / 0</kbd></li>
+                      <li className="flex justify-between gap-2"><span>显示/隐藏背景网格</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">G</kbd></li>
+                      <li className="flex justify-between gap-2"><span>打开/关闭本说明书</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">?</kbd></li>
+                    </ul>
+                  </div>
+
+                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                    <div className="font-semibold text-amber-300">编辑与全局快捷键</div>
+                    <ul className="space-y-1.5 text-slate-300">
+                      <li className="flex justify-between gap-2"><span>全局命令面板</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+K</kbd></li>
+                      <li className="flex justify-between gap-2"><span>撤销 / 重做</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+Z / Ctrl+Y</kbd></li>
+                      <li className="flex justify-between gap-2"><span>全选画布节点</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+A</kbd></li>
+                      <li className="flex justify-between gap-2"><span>复制选中节点</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+D</kbd></li>
+                      <li className="flex justify-between gap-2"><span>粘贴 SMILES / MOL / CDXML</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Ctrl+V</kbd></li>
+                      <li className="flex justify-between gap-2"><span>微调坐标或移动视口（Shift 加速）</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">↑ ↓ ← →</kbd></li>
+                      <li className="flex justify-between gap-2"><span>删除选中节点</span><kbd className="px-1.5 py-0.5 rounded bg-slate-800 font-mono text-slate-200">Delete</kbd></li>
+                    </ul>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
