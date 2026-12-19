@@ -63,7 +63,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.0',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.2',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -1757,4 +1757,168 @@ export async function predictGraphEditOffline(
     });
   }
   return predictGraphEditWebOnnx(reactants, topK);
+}
+
+export interface OnnxSuiteModelInfo {
+  key: 'graphedit' | 'retroedit' | 'physchem' | 'reaction_t5' | 'spectra' | string;
+  name: string;
+  tier: 'lite' | 'standard' | 'extended' | string;
+  webSupported: boolean;
+  installed: boolean;
+  onnxReady: boolean;
+  modelPath: string | null;
+  sizeBytes: number;
+  task: string;
+}
+
+export interface OnnxSuiteStatus {
+  installedCount: number;
+  totalCount: number;
+  models: OnnxSuiteModelInfo[];
+}
+
+export interface RetroDisconnection {
+  atomU: number;
+  atomV: number;
+  bondOrder: number;
+  probability: number;
+}
+
+export interface RetroTemplateScore {
+  name: string;
+  probability: number;
+}
+
+export interface RetroEditPredictionResult {
+  modelId: string;
+  disconnections: RetroDisconnection[];
+  templates: RetroTemplateScore[];
+  elapsedMs: number;
+}
+
+export interface PhyschemPredictionResult {
+  modelId: string;
+  logP: number;
+  logS: number;
+  pkaAcid: number;
+  pkaBase: number;
+  bpC: number;
+  deltaHfKj: number;
+  elapsedMs: number;
+}
+
+export interface AtomNmrShift {
+  atomIndex: number;
+  atomicNum: number;
+  c13Ppm: number | null;
+  h1Ppm: number | null;
+}
+
+export interface IrBandPrediction {
+  label: string;
+  probability: number;
+}
+
+export interface SpectraPredictionResult {
+  modelId: string;
+  nmrShifts: AtomNmrShift[];
+  irBands: IrBandPrediction[];
+  elapsedMs: number;
+}
+
+export async function getOnnxSuiteStatus(): Promise<OnnxSuiteStatus> {
+  if (isTauriRuntime()) {
+    return invoke<OnnxSuiteStatus>('get_onnx_suite_status');
+  }
+  const ge = await getWebGraphEditModelStatus();
+  const models: OnnxSuiteModelInfo[] = [
+    {
+      key: 'graphedit',
+      name: 'GraphEdit-BE ONNX',
+      tier: 'lite',
+      webSupported: true,
+      installed: ge.onnxReady,
+      onnxReady: ge.onnxReady,
+      modelPath: ge.modelPath,
+      sizeBytes: 1_061_298,
+      task: '正向反应 BE 矩阵图编辑（Web + Lite 同步内置，100% 原子守恒）',
+    },
+    {
+      key: 'retroedit',
+      name: 'RetroEdit-BE ONNX',
+      tier: 'standard',
+      webSupported: false,
+      installed: false,
+      onnxReady: false,
+      modelPath: null,
+      sizeBytes: 0,
+      task: '逆合成策略断键位点与 12 类反应模板预测（Desktop Standard 起内置）',
+    },
+    {
+      key: 'physchem',
+      name: 'Physchem-GNN ONNX',
+      tier: 'standard',
+      webSupported: false,
+      installed: false,
+      onnxReady: false,
+      modelPath: null,
+      sizeBytes: 0,
+      task: '多任务理化与热力学性质 LogP/LogS/pKa/Bp/ΔHf（Desktop Standard 起内置）',
+    },
+    {
+      key: 'reaction_t5',
+      name: 'ReactionT5v2-forward INT8',
+      tier: 'extended',
+      webSupported: false,
+      installed: false,
+      onnxReady: false,
+      modelPath: null,
+      sizeBytes: 0,
+      task: '预训练 Seq2Seq 有机反应大模型（Desktop Extended 内置）',
+    },
+    {
+      key: 'spectra',
+      name: 'Spectra-GNN ONNX',
+      tier: 'extended',
+      webSupported: false,
+      installed: false,
+      onnxReady: false,
+      modelPath: null,
+      sizeBytes: 0,
+      task: '逐原子 13C/1H NMR 位移与诊断红外吸收带预测（Desktop Extended 内置）',
+    },
+  ];
+  return {
+    installedCount: models.filter((m) => m.installed).length,
+    totalCount: models.length,
+    models,
+  };
+}
+
+export async function predictRetroEditOffline(
+  smiles: string,
+  topK = 5
+): Promise<RetroEditPredictionResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('RetroEdit-BE ONNX 仅在桌面端 Standard/Extended 版可用');
+  }
+  return invoke<RetroEditPredictionResult>('predict_retroedit_offline', { smiles, topK });
+}
+
+export async function predictPhyschemOffline(
+  smiles: string
+): Promise<PhyschemPredictionResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('Physchem-GNN ONNX 仅在桌面端 Standard/Extended 版可用');
+  }
+  return invoke<PhyschemPredictionResult>('predict_physchem_offline', { smiles });
+}
+
+export async function predictSpectraOffline(
+  smiles: string
+): Promise<SpectraPredictionResult> {
+  if (!isTauriRuntime()) {
+    throw new Error('Spectra-GNN ONNX 仅在桌面端 Extended 版可用');
+  }
+  return invoke<SpectraPredictionResult>('predict_spectra_offline', { smiles });
 }

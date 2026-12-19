@@ -9,6 +9,7 @@ mod onnx_runner;
 mod sidecar_graphedit;
 mod sidecar_iupac;
 mod sidecar_obabel;
+mod sidecar_onnx_suite;
 mod sidecar_rxn;
 mod sidecar_xtb;
 mod storage;
@@ -168,6 +169,10 @@ pub fn run() {
             commands::get_graphedit_model_status,
             commands::download_graphedit_model,
             commands::predict_graphedit_offline,
+            commands::get_onnx_suite_status,
+            commands::predict_retroedit_offline,
+            commands::predict_physchem_offline,
+            commands::predict_spectra_offline,
             commands::save_crash_autosave,
             commands::load_crash_autosave,
             commands::clear_crash_autosave,

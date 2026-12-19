@@ -1004,6 +1004,36 @@ pub fn predict_graphedit_offline(
 }
 
 #[tauri::command]
+pub fn get_onnx_suite_status(app: AppHandle) -> crate::sidecar_onnx_suite::OnnxSuiteStatus {
+    crate::sidecar_onnx_suite::get_onnx_suite_status(&app)
+}
+
+#[tauri::command]
+pub fn predict_retroedit_offline(
+    app: AppHandle,
+    smiles: String,
+    top_k: Option<usize>,
+) -> Result<crate::sidecar_onnx_suite::RetroEditPredictionResult, String> {
+    crate::sidecar_onnx_suite::predict_retroedit_offline_impl(&app, &smiles, top_k.unwrap_or(5))
+}
+
+#[tauri::command]
+pub fn predict_physchem_offline(
+    app: AppHandle,
+    smiles: String,
+) -> Result<crate::sidecar_onnx_suite::PhyschemPredictionResult, String> {
+    crate::sidecar_onnx_suite::predict_physchem_offline_impl(&app, &smiles)
+}
+
+#[tauri::command]
+pub fn predict_spectra_offline(
+    app: AppHandle,
+    smiles: String,
+) -> Result<crate::sidecar_onnx_suite::SpectraPredictionResult, String> {
+    crate::sidecar_onnx_suite::predict_spectra_offline_impl(&app, &smiles)
+}
+
+#[tauri::command]
 pub fn save_crash_autosave(app: AppHandle, snapshot_json: String) -> Result<String, String> {
     crate::storage::save_crash_autosave_json(&app, &snapshot_json)
 }

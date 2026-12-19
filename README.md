@@ -59,6 +59,14 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
+### v0.9.2 新特性亮点（多档本地 ONNX 模型矩阵：Lite 1 · Standard 3 · Extended 5，Web 同步 Lite）
+- **五模型正交分工与三档分级打包（纯 Rust `ort` v1.32.0 原生推理，彻底零 Python 运行时依赖）**：
+  - **Lite 档（1 个模型，与 Web 端同步）**：内置 **`GraphEdit-BE ONNX`**（`1.06 MB`，opset 15），在桌面 Lite 与 Web Demo（`onnxruntime-web/wasm`）上同步提供毫秒级、100% 原子守恒的正向反应 BE 矩阵图编辑；
+  - **Standard 档（3 个模型，累计仅 ~3.1 MB）**：在 Lite 基础上追加 **`RetroEdit-BE ONNX`**（`1.08 MB`，逆合成策略断键位点与 12 类反应模板评分）与 **`Physchem-GNN ONNX`**（`1.01 MB`，多任务预测 `LogP / LogS / pKa_acid / pKa_base / Bp / ΔHf`），与 52w 离线核心库形成「查表 + 神经泛化」闭环；
+  - **Extended 档（5 个模型）**：在 Standard 基础上追加 **`ReactionT5v2-forward INT8`**（`192 MB`，预训练 Seq2Seq 有机反应大模型，与 `GraphEdit-BE` 构成图+序列双引擎交叉验证）与 **`Spectra-GNN ONNX`**（`1.77 MB`，逐原子 $^{13}\text{C}/^1\text{H}$ NMR 化学位移 + 12 维诊断红外吸收带预测），配合 `GFN2-xTB` 量子引擎打造科研级离线工作站。
+- **全量 Rust `ort` + Python `onnxruntime` 双端真实推理兼容性验证**：
+  - 新增统一 Rust 原生套件引擎 `sidecar_onnx_suite.rs` 与 `LocalEnginesModal` 五模型分级状态矩阵；所有模型均通过 `onnx.checker`、Python `onnxruntime 1.32.0` 与 Rust `cargo test --workspace` 端到端实测。
+
 ### v0.9.1 新特性亮点
 - **全新极简顶栏、收藏夹、独立组件与设置中心**：
   - 顶栏全面移除冗余下拉箭头图标与重复撤销/重做按钮，重排为「搜索（**输入空格即显示全部候选**，底栏左侧新增「查看分类」直达完整添加界面）· **收藏夹** · **组件**（独立多选开关） · **工具箱**（三类重整，移除冗余入口） · **保存 / 导出**（单击直出多格式菜单） · **设置**（集中管理主题配色、缩放比例与 **JSON 配置文件导出/导入**，收藏夹随配置持久化）」；

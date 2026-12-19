@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Cpu, Download, RefreshCw, TriangleAlert, X } from 'lucide-react';
-import { installTier1Kb, isReactionModelReady, isTauriRuntime } from '../kernel/kernelBridge';
+import {
+  getOnnxSuiteStatus,
+  installTier1Kb,
+  isReactionModelReady,
+  isTauriRuntime,
+  type OnnxSuiteStatus,
+} from '../kernel/kernelBridge';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -82,12 +88,14 @@ export const LocalEnginesModal: React.FC = () => {
   const [notice, setNotice] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
   const [xtbMirror, setXtbMirror] = useState('');
   const [hfMirror, setHfMirror] = useState('');
+  const [onnxSuite, setOnnxSuite] = useState<OnnxSuiteStatus | null>(null);
 
   useEffect(() => {
     if (!open) return;
     void refreshCapabilities();
     void refreshReactionModelStatus();
     void refreshGraphEditModelStatus();
+    void getOnnxSuiteStatus().then(setOnnxSuite).catch(() => {});
   }, [open, refreshCapabilities, refreshReactionModelStatus, refreshGraphEditModelStatus]);
 
   if (!open) return null;
@@ -106,6 +114,7 @@ export const LocalEnginesModal: React.FC = () => {
     kbSqliteStats,
     reactionModelStatus,
     graphEditModelStatus,
+    onnxSuiteStatus: onnxSuite,
   });
 
   return (
@@ -229,6 +238,53 @@ export const LocalEnginesModal: React.FC = () => {
               </p>
             )}
           </div>
+
+          {/* 多档本地 ONNX 模型套件矩阵（Lite 1 / Standard 3 / Extended 5 · Web 同步 Lite） */}
+          {onnxSuite && (
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-100">
+                  本地 ONNX 化学模型矩阵（Lite 1 · Standard 3 · Extended 5）
+                </span>
+                <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                  {onnxSuite.installedCount}/{onnxSuite.totalCount} 已就绪
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {onnxSuite.models.map((m) => (
+                  <div
+                    key={m.key}
+                    className="rounded border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 flex flex-col gap-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-medium text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                        {m.name}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[calc(0.5625rem*var(--cb-text-scale))]">
+                          {m.tier === 'lite'
+                            ? 'Lite / Web'
+                            : m.tier === 'standard'
+                              ? 'Standard'
+                              : 'Extended'}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] ${
+                            m.installed ? 'cb-pill-success' : 'cb-btn-secondary opacity-70'
+                          }`}
+                        >
+                          {m.installed ? '已就绪' : '未安装'}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                      {m.task}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* 内置化学内核 */}
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">

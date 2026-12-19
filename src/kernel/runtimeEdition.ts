@@ -2,6 +2,7 @@ import {
   isReactionModelReady,
   type GraphEditModelStatus,
   type KbSqliteStats,
+  type OnnxSuiteStatus,
   type ReactionModelStatus,
 } from './kernelBridge';
 import type { EngineCapabilities } from './types';
@@ -21,7 +22,7 @@ export function isMobileRuntime(platform?: string | null): boolean {
 }
 
 export interface RuntimeEditionPackItem {
-  key: 'kb52w' | 'xtb' | 'reaction_t5' | 'graphedit' | 'obabel';
+  key: 'kb52w' | 'xtb' | 'reaction_t5' | 'graphedit' | 'retroedit' | 'physchem' | 'spectra' | 'obabel';
   label: string;
   installed: boolean;
   detail: string;
@@ -51,6 +52,7 @@ export interface RuntimeEditionInput {
   kbSqliteStats: KbSqliteStats | null;
   reactionModelStatus: ReactionModelStatus | null;
   graphEditModelStatus: GraphEditModelStatus | null;
+  onnxSuiteStatus?: OnnxSuiteStatus | null;
 }
 
 /**
@@ -66,14 +68,14 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
     return {
       id: 'web-demo',
       label: 'Web Demo',
-      shortDesc: '浏览器在线试玩（WASM + 10k 精选库 + L1 热力学）',
+      shortDesc: '浏览器在线版（WASM + 10k 精选库 + GraphEdit-BE ONNX）',
       tooltip:
-        'Web Demo · 浏览器纯前端在线试玩模式\n' +
+        'Web Demo · 浏览器纯前端在线模式\n' +
         '• 化学内核：chem-core WASM + OpenChemLib\n' +
+        '• 本地 ONNX 模型：GraphEdit-BE ONNX（与 Desktop Lite 同步，1.06 MB 零后端推理）\n' +
         '• 物质检索：10k 精选扩展库 + 在线 OPSIN / PubChem\n' +
-        '• 热力学：L1 键能估算（异构体自动标未知，不伪造 0）\n' +
-        '完整 56.7 万离线大库、NASA9 无机 GEM、GFN2-xTB 与本地 AI 预测请使用桌面版。',
-      installedCount: 0,
+        '完整 56.7 万离线大库、3/5 模型套件与 GFN2-xTB 请使用桌面 Standard / Extended 版。',
+      installedCount: 1,
       totalOptionalPacks: 5,
       packs: [],
     };
@@ -86,6 +88,10 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
   const hasReactionT5 = isReactionModelReady(input.reactionModelStatus);
   const hasGraphEdit = Boolean(input.graphEditModelStatus?.onnxReady);
   const hasObabel = Boolean(input.capabilities?.obabel?.available);
+  const suiteMap = new Map((input.onnxSuiteStatus?.models ?? []).map((m) => [m.key, m.installed]));
+  const hasRetroEdit = Boolean(suiteMap.get('retroedit'));
+  const hasPhyschem = Boolean(suiteMap.get('physchem'));
+  const hasSpectra = Boolean(suiteMap.get('spectra'));
 
   const packs: RuntimeEditionPackItem[] = [
     {
@@ -103,16 +109,38 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
       detail: hasXtb ? '已就绪' : '未安装',
     },
     {
-      key: 'reaction_t5',
-      label: 'ReactionT5v2 ONNX',
-      installed: hasReactionT5,
-      detail: hasReactionT5 ? '已就绪' : '未安装',
-    },
-    {
       key: 'graphedit',
-      label: 'GraphEdit ONNX',
+      label: 'GraphEdit-BE (Lite)',
       installed: hasGraphEdit,
       detail: hasGraphEdit ? '已就绪' : '未安装',
+    },
+    ...(input.onnxSuiteStatus
+      ? [
+          {
+            key: 'retroedit' as const,
+            label: 'RetroEdit-BE (Std)',
+            installed: hasRetroEdit,
+            detail: hasRetroEdit ? '已就绪' : '未安装',
+          },
+          {
+            key: 'physchem' as const,
+            label: 'Physchem-GNN (Std)',
+            installed: hasPhyschem,
+            detail: hasPhyschem ? '已就绪' : '未安装',
+          },
+          {
+            key: 'spectra' as const,
+            label: 'Spectra-GNN (Ext)',
+            installed: hasSpectra,
+            detail: hasSpectra ? '已就绪' : '未安装',
+          },
+        ]
+      : []),
+    {
+      key: 'reaction_t5',
+      label: 'ReactionT5v2 INT8 (Ext)',
+      installed: hasReactionT5,
+      detail: hasReactionT5 ? '已就绪' : '未安装',
     },
     {
       key: 'obabel',
@@ -124,38 +152,53 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
 
   const isMobile = Boolean(input.isMobile);
   const installedCount = packs.filter((p) => p.installed).length;
-  const hasAnyAi = hasReactionT5 || hasGraphEdit;
+  const aiModelCount =
+    (hasGraphEdit ? 1 : 0) +
+    (hasRetroEdit ? 1 : 0) +
+    (hasPhyschem ? 1 : 0) +
+    (hasReactionT5 ? 1 : 0) +
+    (hasSpectra ? 1 : 0);
+  const hasAnyAi = aiModelCount > 0;
 
   let id: RuntimeEditionId;
   let label: RuntimeEditionInfo['label'];
   let shortDesc: string;
 
   if (isMobile) {
-    if (installedCount === 0) {
+    if (installedCount === 0 || (installedCount === 1 && hasGraphEdit && !hasKb52w && !hasXtb)) {
       id = 'mobile-lite';
       label = 'Mobile Lite';
-      shortDesc = '移动端内置核心（未装本地补充包）';
-    } else if ((hasKb52w && (hasXtb || hasAnyAi)) || installedCount >= 3) {
+      shortDesc = hasGraphEdit ? '移动端轻量版（含 GraphEdit-BE 模型）' : '移动端内置核心（未装本地补充包）';
+    } else if (
+      (hasKb52w && (hasXtb || aiModelCount >= 4 || (!input.onnxSuiteStatus && hasAnyAi))) ||
+      (!input.onnxSuiteStatus && installedCount >= 3) ||
+      installedCount >= 5
+    ) {
       id = 'mobile-extended';
       label = 'Mobile Extended';
-      shortDesc = `移动端全功能扩展（已装 ${installedCount}/${packs.length} 补充包）`;
+      shortDesc = `移动端全功能扩展（已装 ${installedCount}/${packs.length} 组件）`;
     } else {
       id = 'mobile-standard';
       label = 'Mobile Standard';
-      shortDesc = `移动端标准版（已装 ${installedCount}/${packs.length} 补充包）`;
+      shortDesc = `移动端标准版（已装 ${installedCount}/${packs.length} 组件）`;
     }
-  } else if (installedCount === 0) {
+  } else if (installedCount === 0 || (installedCount === 1 && hasGraphEdit && !hasKb52w && !hasXtb)) {
     id = 'desktop-lite';
     label = 'Desktop Lite';
-    shortDesc = '纯内置核心（未装本地补充包）';
-  } else if ((hasKb52w && hasXtb && hasAnyAi) || installedCount >= 3) {
+    shortDesc = hasGraphEdit ? '轻量核心版（内置 1 个本地模型：GraphEdit-BE）' : '纯内置核心（未装本地补充包）';
+  } else if (
+    (hasKb52w && hasXtb && hasAnyAi) ||
+    aiModelCount >= 4 ||
+    (!input.onnxSuiteStatus && installedCount >= 3) ||
+    installedCount >= 5
+  ) {
     id = 'desktop-extended';
     label = 'Desktop Extended';
-    shortDesc = `全功能扩展（已装 ${installedCount}/${packs.length} 补充包）`;
+    shortDesc = `全功能扩展（已装 ${aiModelCount} 模型 · ${installedCount}/${packs.length} 组件）`;
   } else {
     id = 'desktop-standard';
     label = 'Desktop Standard';
-    shortDesc = `标准桌面版（已装 ${installedCount}/${packs.length} 补充包）`;
+    shortDesc = `标准桌面版（已装 ${aiModelCount} 模型 · ${installedCount}/${packs.length} 组件）`;
   }
 
   const lines = packs.map((p) => `${p.installed ? '✓' : '○'} ${p.label}：${p.detail}`);

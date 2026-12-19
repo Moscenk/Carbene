@@ -22,6 +22,19 @@ pub fn inspect_onnx_slot(app: &AppHandle) -> OnnxSlotStatus {
         scan_dirs.push(models_root.join("ReactionT5v2-forward"));
         scan_dirs.push(models_root.join("ReactionT5v2-forward-onnx"));
         scan_dirs.push(models_root.join("GraphEdit-BE"));
+        scan_dirs.push(models_root.join("RetroEdit-BE"));
+        scan_dirs.push(models_root.join("Physchem-GNN"));
+        scan_dirs.push(models_root.join("Spectra-GNN"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(ed) = exe.parent() {
+            let sm = ed.join("sidecar").join("models");
+            scan_dirs.push(sm.join("ReactionT5v2-forward"));
+            scan_dirs.push(sm.join("GraphEdit-BE"));
+            scan_dirs.push(sm.join("RetroEdit-BE"));
+            scan_dirs.push(sm.join("Physchem-GNN"));
+            scan_dirs.push(sm.join("Spectra-GNN"));
+        }
     }
 
     let mut discovered = BTreeSet::new();
