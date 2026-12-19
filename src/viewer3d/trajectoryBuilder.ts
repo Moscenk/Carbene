@@ -988,6 +988,7 @@ function projectLeavingMoleculeCohesion(
 export interface MultiComponentTrajectoryOptions {
   reactants: Array<{ sdf: string; title: string }>;
   products: Array<{ sdf: string; title: string }>;
+  catalysts?: Array<{ sdf: string; title: string }>;
   mechanismPlan?: MechanismPlan;
   frameCount?: number;
 }
@@ -1153,7 +1154,7 @@ export function buildMultiComponentReactionTrajectory(
       retreatDir = norm3(retreatDir);
 
       if (archetype === 'electrophilic_aromatic' && anchorTargetAnchors.length > 0) {
-        // 找到最近的主环碳计算局部 π-面法向量，让亲电试剂略从上方 π 轨道角度逼近
+        // 找到最近的主环碳计算局部 π-面法向量，让亲电试剂从垂直 π 轨道上方 (~67°) 俯冲逼近而非共面撞向 ipso-H
         let nearestRingLocal = 0;
         let minD = Infinity;
         for (const li of parsedR[rPrimaryIdx].heavyIndices) {
@@ -1165,7 +1166,23 @@ export function buildMultiComponentReactionTrajectory(
         }
         const ringN = getPrimaryRingNormalNear(nearestRingLocal);
         if (ringN) {
-          retreatDir = norm3(add3(scale3(retreatDir, 0.8), scale3(ringN, 0.65)));
+          const ringCenter = computeCentroid3(rCoordsByMol[rPrimaryIdx]);
+          const radialRaw = sub3(primAnchor, ringCenter);
+          const radialProj = sub3(radialRaw, scale3(ringN, dot3(radialRaw, ringN)));
+          const radialUnit = Math.hypot(radialProj[0], radialProj[1], radialProj[2]) > 1e-4 ? norm3(radialProj) : retreatDir;
+          retreatDir = norm3(add3(scale3(ringN, 0.88), scale3(radialUnit, 0.38)));
+          // 若次级反应物为双原子亲电试剂（Br2/Cl2/I2），沿 π-俯冲轴线重新定向，使进攻端朝向 ipso-C、离去端背向芳环以利催化剂配位
+          if (m.atoms.length === 2 && anchorBondPartnerLocal.length > 0) {
+            const elecLocal = anchorBondPartnerLocal[0];
+            const leaveLocal = elecLocal === 0 ? 1 : 0;
+            const bondLen = Math.max(1.8, Math.min(2.7, dist3(rCoordsByMol[mIdx][0], rCoordsByMol[mIdx][1]) || 2.28));
+            const elecPos = add3(primAnchor, scale3(retreatDir, 2.85));
+            const leavePos = add3(elecPos, scale3(retreatDir, bondLen));
+            rCoordsByMol[mIdx][elecLocal] = elecPos;
+            rCoordsByMol[mIdx][leaveLocal] = leavePos;
+            placedReactantMols.add(mIdx);
+            continue;
+          }
         }
       }
 
@@ -1217,6 +1234,57 @@ export function buildMultiComponentReactionTrajectory(
         originSrc.push(pCoordsByMol[pIdx][pHeavyList[pF].lIdx]);
         originDstInR.push(rCoordsByMol[rHeavyList[rF].mIdx][rHeavyList[rF].lIdx]);
       }
+    }
+
+    if (
+      archetype === 'electrophilic_aromatic' &&
+      pm.heavyIndices.length === 1 &&
+      pm.atoms.length === 2
+    ) {
+      // SEAr 离去 HX（如 HBr / HCl）置于 ipso-C 下方 (-ringN) 外侧，与上方 π-进攻的 Br 形成真正四面体反侧离去，避免 HBr 悬停在 C-Br 顶部
+      const halLocal = pm.heavyIndices[0];
+      const hLocal = halLocal === 0 ? 1 : 0;
+      const hxLen = Math.max(1.2, Math.min(1.65, dist3(pCoordsByMol[pIdx][0], pCoordsByMol[pIdx][1]) || 1.42));
+      // 寻找主环上的 ipso 碳（连接新引入重原子的环碳）
+      let ipsoLocalR = 0;
+      let incomingPosR: Vec3 | null = null;
+      for (const [rF, pF] of heavyRToPFlat.entries()) {
+        if (pHeavyList[pF].mIdx === pPrimaryIdx && rHeavyList[rF].mIdx !== rPrimaryIdx) {
+          incomingPosR = rCoordsByMol[rHeavyList[rF].mIdx][rHeavyList[rF].lIdx];
+          const pInLocal = pHeavyList[pF].lIdx;
+          for (const pNb of parsedP[pPrimaryIdx].adjHeavy[pInLocal]) {
+            const matchR = [...heavyRToPFlat.entries()].find(
+              ([rf2, pf2]) =>
+                rHeavyList[rf2].mIdx === rPrimaryIdx &&
+                pHeavyList[pf2].mIdx === pPrimaryIdx &&
+                pHeavyList[pf2].lIdx === pNb
+            );
+            if (matchR) {
+              ipsoLocalR = rHeavyList[matchR[0]].lIdx;
+              break;
+            }
+          }
+          break;
+        }
+      }
+      const ipsoPos = rCoordsByMol[rPrimaryIdx][ipsoLocalR];
+      let ringN = getPrimaryRingNormalNear(ipsoLocalR) ?? ([0, 0, 1] as Vec3);
+      if (incomingPosR && dot3(sub3(incomingPosR, ipsoPos), ringN) < 0) {
+        ringN = scale3(ringN, -1);
+      }
+      const radialRaw = sub3(ipsoPos, pPrimaryCentroid);
+      const radialProj = sub3(radialRaw, scale3(ringN, dot3(radialRaw, ringN)));
+      const radialUnit =
+        Math.hypot(radialProj[0], radialProj[1], radialProj[2]) > 1e-4 ? norm3(radialProj) : ([1, 0, 0] as Vec3);
+      const leaveDir = norm3(add3(scale3(ringN, -0.78), scale3(radialUnit, 0.62)));
+      const hFinalPos = add3(ipsoPos, scale3(leaveDir, 2.75));
+      const halFinalPos = add3(hFinalPos, scale3(leaveDir, hxLen));
+      const placedHx: Vec3[] = [];
+      placedHx[hLocal] = hFinalPos;
+      placedHx[halLocal] = halFinalPos;
+      pCoordsByMol[pIdx] = placedHx;
+      placedProductMols.add(pIdx);
+      continue;
     }
 
     let alignedLeaving = pm.atoms.map((a) => [a.x, a.y, a.z] as Vec3);
@@ -1705,6 +1773,14 @@ export function buildMultiComponentReactionTrajectory(
     const searStep1FormSet = new Set<number>();
     const searStep1LeaveSet = new Set<number>();
     const searIpsoHSet = new Set<number>();
+    let searIpsoCIdx = -1;
+    let searBrElecIdx = -1;
+    let searBrLeaveIdx = -1;
+    let searIpsoHIdx = -1;
+    let searRingN: Vec3 = [0, 0, 1];
+    let searRadial: Vec3 = [1, 0, 0];
+    let searTangent: Vec3 = [0, 1, 0];
+
     if (isSearTwoStep) {
       const addFrag = (set: Set<number>, idx: number) => {
         const mob = atomToMobileFrag.get(idx);
@@ -1716,17 +1792,36 @@ export function buildMultiComponentReactionTrajectory(
       };
       for (const [u, v] of formingBonds) {
         if (!isHBond(u, v)) {
+          if (rigidScaffoldSet.has(u) && !rigidScaffoldSet.has(v)) {
+            searIpsoCIdx = u;
+            searBrElecIdx = v;
+          } else if (rigidScaffoldSet.has(v) && !rigidScaffoldSet.has(u)) {
+            searIpsoCIdx = v;
+            searBrElecIdx = u;
+          }
           if (!rigidScaffoldSet.has(u)) addFrag(searStep1FormSet, u);
           if (!rigidScaffoldSet.has(v)) addFrag(searStep1FormSet, v);
         }
       }
       for (const [u, v] of breakingBonds) {
         if (isHBond(u, v)) {
-          if (symbols[u] === 'H') searIpsoHSet.add(u);
-          if (symbols[v] === 'H') searIpsoHSet.add(v);
+          if (symbols[u] === 'H') {
+            searIpsoHSet.add(u);
+            searIpsoHIdx = u;
+          }
+          if (symbols[v] === 'H') {
+            searIpsoHSet.add(v);
+            searIpsoHIdx = v;
+          }
         } else {
-          if (!rigidScaffoldSet.has(u) && !searStep1FormSet.has(u)) addFrag(searStep1LeaveSet, u);
-          if (!rigidScaffoldSet.has(v) && !searStep1FormSet.has(v)) addFrag(searStep1LeaveSet, v);
+          if (!rigidScaffoldSet.has(u) && !searStep1FormSet.has(u)) {
+            addFrag(searStep1LeaveSet, u);
+            if (searBrLeaveIdx < 0) searBrLeaveIdx = u;
+          }
+          if (!rigidScaffoldSet.has(v) && !searStep1FormSet.has(v)) {
+            addFrag(searStep1LeaveSet, v);
+            if (searBrLeaveIdx < 0) searBrLeaveIdx = v;
+          }
         }
       }
       // 防止 ipso-H 与其他集合冲突
@@ -1734,12 +1829,96 @@ export function buildMultiComponentReactionTrajectory(
         searStep1FormSet.delete(h);
         searStep1LeaveSet.delete(h);
       }
+      // 计算严格基于芳环局部坐标系的 (searRingN, searRadial, searTangent) 正交标架
+      if (searIpsoCIdx >= 0 && searBrElecIdx >= 0) {
+        const scaffPts = [...rigidScaffoldSet].filter((k) => symbols[k] !== 'H').map((k) => pairs[k].r);
+        const ringCenter = scaffPts.length >= 3 ? computeCentroid3(scaffPts) : ([0, 0, 0] as Vec3);
+        const ipsoR = pairs[searIpsoCIdx].r;
+        const elecR = pairs[searBrElecIdx].r;
+        // 寻找两个邻接环碳构成芳环平面法向
+        const ringNbs = preservedBonds
+          .map((pb) => (pb.u === searIpsoCIdx ? pb.v : pb.v === searIpsoCIdx ? pb.u : -1))
+          .filter((k) => k >= 0 && symbols[k] !== 'H');
+        if (ringNbs.length >= 2) {
+          const nRaw = cross3(sub3(pairs[ringNbs[0]].r, ipsoR), sub3(pairs[ringNbs[1]].r, ipsoR));
+          if (Math.hypot(nRaw[0], nRaw[1], nRaw[2]) > 1e-4) {
+            searRingN = norm3(nRaw);
+          }
+        }
+        // 确保 +searRingN 指向亲电试剂初始进攻一侧
+        if (dot3(sub3(elecR, ipsoR), searRingN) < 0) {
+          searRingN = scale3(searRingN, -1);
+        }
+        const radRaw = sub3(ipsoR, ringCenter);
+        const radProj = sub3(radRaw, scale3(searRingN, dot3(radRaw, searRingN)));
+        searRadial = Math.hypot(radProj[0], radProj[1], radProj[2]) > 1e-4 ? norm3(radProj) : ([1, 0, 0] as Vec3);
+        searTangent = norm3(cross3(searRingN, searRadial));
+      }
     }
+
+    const searExactPos = (xiKey: 0.28 | 0.55 | 0.78, idx: number): Vec3 | null => {
+      if (!isSearTwoStep || searIpsoCIdx < 0 || searBrElecIdx < 0 || searBrLeaveIdx < 0 || searIpsoHIdx < 0) {
+        return null;
+      }
+      const ipsoR = pairs[searIpsoCIdx].r;
+      const cBrLen = Math.max(1.75, Math.min(2.05, dist3(pairs[searIpsoCIdx].p, pairs[searBrElecIdx].p) || 1.91));
+      if (xiKey === 0.28) {
+        // TS1‡: Br_elec 沿 +ringN 俯冲进攻 ipso-C；Br-Br 异裂拉长；ipso-C 微锥化，ipso-H 向 -ringN 偏折
+        const ipsoPos = add3(ipsoR, scale3(searRingN, -0.09));
+        if (idx === searIpsoCIdx) return ipsoPos;
+        if (idx === searBrElecIdx) {
+          const dir = norm3(add3(scale3(searRingN, 0.78), scale3(searRadial, 0.62)));
+          return add3(ipsoPos, scale3(dir, 2.38));
+        }
+        if (idx === searBrLeaveIdx) {
+          const dir = norm3(add3(scale3(searRingN, 0.58), scale3(searRadial, 0.81)));
+          return add3(ipsoPos, add3(scale3(dir, 4.45), scale3(searTangent, 0.45)));
+        }
+        if (idx === searIpsoHIdx) {
+          const dir = norm3(add3(scale3(searRingN, -0.34), scale3(searRadial, 0.94)));
+          return add3(ipsoPos, scale3(dir, 1.09));
+        }
+      } else if (xiKey === 0.55) {
+        // Wheland INT (真 sp³ 四面体 σ-络合物): Br_elec 在 +ringN (+35°)，ipso-H 在 -ringN (-35°)，Br_leaving 绕外侧转向 ipso-H 一侧
+        const ipsoPos = add3(ipsoR, scale3(searRingN, -0.15));
+        if (idx === searIpsoCIdx) return ipsoPos;
+        if (idx === searBrElecIdx) {
+          const dir = norm3(add3(scale3(searRingN, 0.58), scale3(searRadial, 0.81)));
+          return add3(ipsoPos, scale3(dir, cBrLen + 0.04));
+        }
+        if (idx === searIpsoHIdx) {
+          const dir = norm3(add3(scale3(searRingN, -0.58), scale3(searRadial, 0.81)));
+          return add3(ipsoPos, scale3(dir, 1.10));
+        }
+        if (idx === searBrLeaveIdx) {
+          const dir = norm3(add3(scale3(searRingN, -0.25), scale3(searRadial, 0.97)));
+          return add3(ipsoPos, add3(scale3(dir, 3.55), scale3(searTangent, 0.65)));
+        }
+      } else if (xiKey === 0.78) {
+        // TS2‡ (去质子恢复芳香性): Br_leaving 位于 -ringN 外侧夺取 ipso-H⁺，C···H 断键与 H···Br 成键完全无遮挡
+        const ipsoPos = add3(ipsoR, scale3(searRingN, -0.05));
+        if (idx === searIpsoCIdx) return ipsoPos;
+        if (idx === searBrElecIdx) {
+          const dir = norm3(add3(scale3(searRingN, 0.16), scale3(searRadial, 0.99)));
+          return add3(ipsoPos, scale3(dir, cBrLen));
+        }
+        const leaveAxis = norm3(add3(scale3(searRingN, -0.68), scale3(searRadial, 0.73)));
+        if (idx === searIpsoHIdx) {
+          return add3(ipsoPos, scale3(leaveAxis, 1.62));
+        }
+        if (idx === searBrLeaveIdx) {
+          return add3(ipsoPos, scale3(leaveAxis, 3.25));
+        }
+      }
+      return null;
+    };
 
     keyframes.push({ xi: 0.0, pos: pairs.map((pr) => [...pr.r] as Vec3) });
     keyframes.push({
       xi: 0.28,
       pos: pairs.map((_, idx) => {
+        const exact = searExactPos(0.28, idx);
+        if (exact) return exact;
         if (rigidScaffoldSet.has(idx)) {
           const base = lerpArc(idx, 0.28, 0);
           const bump = whelandBumpByIdx.get(idx);
@@ -1768,6 +1947,8 @@ export function buildMultiComponentReactionTrajectory(
     keyframes.push({
       xi: 0.55,
       pos: pairs.map((_, idx) => {
+        const exact = searExactPos(0.55, idx);
+        if (exact) return exact;
         if (rigidScaffoldSet.has(idx)) {
           const base = lerpArc(idx, 0.55, 0);
           const bump = whelandBumpByIdx.get(idx);
@@ -1798,6 +1979,8 @@ export function buildMultiComponentReactionTrajectory(
     keyframes.push({
       xi: 0.78,
       pos: pairs.map((_, idx) => {
+        const exact = searExactPos(0.78, idx);
+        if (exact) return exact;
         if (rigidScaffoldSet.has(idx)) {
           const base = lerpArc(idx, 0.78, 0);
           const bump = whelandBumpByIdx.get(idx);
@@ -1824,6 +2007,195 @@ export function buildMultiComponentReactionTrajectory(
       }),
     });
     keyframes.push({ xi: 1.0, pos: pairs.map((pr) => [...pr.p] as Vec3) });
+  }
+
+  // === 3D 催化剂分子挂载与动态配位/再生轨迹 ===
+  const parsedCats = (opts.catalysts ?? [])
+    .map((c) => parseMolecule3D(c.sdf, c.title))
+    .filter((m): m is ParsedMolecule3D => Boolean(m && m.atoms.length > 0));
+  const catalystCoordHints: Array<{
+    catAtomIdx: number;
+    targetAtomIdx: number;
+    isSearLewis: boolean;
+  }> = [];
+
+  if (parsedCats.length > 0) {
+    const metalPreferred = new Set([
+      'Fe', 'Al', 'Mn', 'Pd', 'Pt', 'Cu', 'Zn', 'Ni', 'Ti', 'B', 'Sn', 'Co', 'Cr', 'Rh', 'Ru', 'Ir', 'Ag', 'Au', 'V',
+    ]);
+    // 识别 SEAr 离去卤素原子索引（用于路易斯酸 FeBr3/AlCl3 轴向配位生成 [BrFeBr3]⁻）
+    let searBrLeaveTarget = -1;
+    let searBrElecRef = -1;
+    let searIpsoCRef = -1;
+    if (archetype === 'electrophilic_aromatic') {
+      for (const [u, v] of breakingBonds) {
+        if ((symbols[u] === 'Br' && symbols[v] === 'Br') || (symbols[u] === 'Cl' && symbols[v] === 'Cl')) {
+          const uFormsC = formingBonds.some(([a, b]) => (a === u && symbols[b] === 'C') || (b === u && symbols[a] === 'C'));
+          searBrElecRef = uFormsC ? u : v;
+          searBrLeaveTarget = uFormsC ? v : u;
+          const cPair = formingBonds.find(([a, b]) => a === searBrElecRef || b === searBrElecRef);
+          if (cPair) searIpsoCRef = cPair[0] === searBrElecRef ? cPair[1] : cPair[0];
+          break;
+        }
+      }
+    }
+
+    // 计算通用反应活性中心（所有成/断键重原子的初态质心）
+    const activeHeavyIndices = [...new Set([...formingAtomSet, ...breakingAtomSet])].filter((k) => symbols[k] !== 'H');
+    const rxnCenter =
+      activeHeavyIndices.length > 0
+        ? computeCentroid3(activeHeavyIndices.map((k) => keyframes[0].pos[k]))
+        : ([0, 0, 0] as Vec3);
+
+    parsedCats.forEach((cat, catIdx) => {
+      const baseIdx = symbols.length;
+      const catCoords = cat.atoms.map((a) => [a.x, a.y, a.z] as Vec3);
+      const catCenter = computeCentroid3(catCoords);
+      // 选定催化活性中心原子（优先金属/路易斯酸中心）
+      let activeLocal = 0;
+      const metalIdx = cat.atoms.findIndex((a) => metalPreferred.has(a.symbol));
+      if (metalIdx >= 0) {
+        activeLocal = metalIdx;
+      } else if (cat.heavyIndices.length > 0) {
+        let bestD = Infinity;
+        for (const hi of cat.heavyIndices) {
+          const d = dist3(catCoords[hi], catCenter);
+          if (d < bestD) {
+            bestD = d;
+            activeLocal = hi;
+          }
+        }
+      }
+      const activeOrigin = catCoords[activeLocal];
+      const relCoords = catCoords.map((pt) => sub3(pt, activeOrigin));
+      // 估算催化剂分子局域法向（若为平面三角形如 FeBr3，法向垂直于三配体平面）
+      let catNormal: Vec3 = [0, 0, 1];
+      const activeNbs = cat.bonds
+        .map((b) => (b.i === activeLocal ? b.j : b.j === activeLocal ? b.i : -1))
+        .filter((k) => k >= 0);
+      if (activeNbs.length >= 2) {
+        const n0 = cross3(relCoords[activeNbs[0]], relCoords[activeNbs[1]]);
+        if (Math.hypot(n0[0], n0[1], n0[2]) > 1e-4) catNormal = norm3(n0);
+      }
+
+      // 绕任意轴旋转 relCoords，使 catNormal 对齐目标轴 targetAxis
+      const orientRelToAxis = (targetAxis: Vec3): Vec3[] => {
+        const ax = norm3(targetAxis);
+        const dot = Math.max(-1, Math.min(1, dot3(catNormal, ax)));
+        if (dot > 0.999) return relCoords.map((v) => [...v] as Vec3);
+        if (dot < -0.999) {
+          const ortho = Math.abs(catNormal[0]) < 0.9 ? norm3(cross3(catNormal, [1, 0, 0])) : norm3(cross3(catNormal, [0, 1, 0]));
+          return relCoords.map((v) => {
+            const p = scale3(ortho, 2 * dot3(v, ortho));
+            return sub3(p, v);
+          });
+        }
+        const rotAxis = norm3(cross3(catNormal, ax));
+        const angle = Math.acos(dot);
+        const c = Math.cos(angle);
+        const s = Math.sin(angle);
+        return relCoords.map((v) => {
+          const kxv = cross3(rotAxis, v);
+          const kdv = dot3(rotAxis, v);
+          return [
+            v[0] * c + kxv[0] * s + rotAxis[0] * kdv * (1 - c),
+            v[1] * c + kxv[1] * s + rotAxis[1] * kdv * (1 - c),
+            v[2] * c + kxv[2] * s + rotAxis[2] * kdv * (1 - c),
+          ] as Vec3;
+        });
+      };
+
+      const isSearLewis = searBrLeaveTarget >= 0 && metalPreferred.has(cat.atoms[activeLocal].symbol);
+
+      // 追加催化剂原子到 symbols / pairs，并把催化剂内部键锁定到 preservedBonds + allActiveBonds
+      for (let li = 0; li < cat.atoms.length; li++) {
+        symbols.push(cat.atoms[li].symbol);
+      }
+      for (const b of cat.bonds) {
+        const u = baseIdx + b.i;
+        const v = baseIdx + b.j;
+        const len = dist3(catCoords[b.i], catCoords[b.j]);
+        allActiveBonds.add(bondSetKey(u, v));
+        preservedBonds.push({ u, v, rLen: len, pLen: len });
+      }
+
+      if (isSearLewis) {
+        // 路易斯酸催化剂（FeBr3 / AlCl3）随离去卤素协同配位形成 [BrFeBr3]⁻，并在 TS2 后再生分离
+        for (const kf of keyframes) {
+          const leavePos = kf.pos[searBrLeaveTarget];
+          const refPos =
+            kf.xi <= 0.15 && searBrElecRef >= 0
+              ? kf.pos[searBrElecRef]
+              : searIpsoCRef >= 0
+                ? kf.pos[searIpsoCRef]
+                : rxnCenter;
+          const outAxis = norm3(sub3(leavePos, refPos));
+          const coordDist =
+            kf.xi <= 0.05
+              ? 2.65
+              : kf.xi <= 0.35
+                ? 2.40
+                : kf.xi <= 0.65
+                  ? 2.35
+                  : kf.xi <= 0.85
+                    ? 2.75
+                    : 3.55;
+          const activePos = add3(leavePos, scale3(outAxis, coordDist));
+          const oriented = orientRelToAxis(outAxis);
+          // 轻微把三个赤道配体向背离离去卤素方向微倾，在 [BrFeBr3]⁻ 阶段呈四面体伞状构型
+          const umbrellaTilt = kf.xi >= 0.2 && kf.xi <= 0.8 ? 0.32 * Math.sin(((kf.xi - 0.15) / 0.7) * Math.PI) : 0;
+          for (let li = 0; li < cat.atoms.length; li++) {
+            const p =
+              li === activeLocal
+                ? activePos
+                : add3(add3(activePos, oriented[li]), scale3(outAxis, umbrellaTilt));
+            kf.pos.push(p);
+          }
+        }
+        catalystCoordHints.push({
+          catAtomIdx: baseIdx + activeLocal,
+          targetAtomIdx: searBrLeaveTarget,
+          isSearLewis: true,
+        });
+      } else {
+        // 通用催化剂：停泊在反应中心无碰撞法向一侧，在 TS/INT 阶段贴近活性位配位，产物态脱离再生
+        const dirCands: Vec3[] = [
+          [0, 0.35, 1],
+          [0, -0.35, -1],
+          [0.9, 0.4, 0.25],
+          [-0.9, -0.4, 0.25],
+        ];
+        const catDir = norm3(dirCands[catIdx % dirCands.length]);
+        const oriented = orientRelToAxis(catDir);
+        const nearTarget = activeHeavyIndices[0] ?? 0;
+        const baseClear = Math.max(2.6, cat.radius + 1.8);
+        for (const kf of keyframes) {
+          const approach = Math.sin(Math.PI * kf.xi);
+          const dist = baseClear + 0.85 - 0.75 * approach;
+          const activePos = add3(rxnCenter, scale3(catDir, dist));
+          for (let li = 0; li < cat.atoms.length; li++) {
+            kf.pos.push(add3(activePos, oriented[li]));
+          }
+        }
+        catalystCoordHints.push({
+          catAtomIdx: baseIdx + activeLocal,
+          targetAtomIdx: nearTarget,
+          isSearLewis: false,
+        });
+      }
+      // 同步扩展 pairs 长度，确保后续 framesXyz 输出全部原子（含催化剂）
+      for (let li = 0; li < cat.atoms.length; li++) {
+        pairs.push({
+          symbol: cat.atoms[li].symbol,
+          r: keyframes[0].pos[baseIdx + li],
+          p: keyframes[keyframes.length - 1].pos[baseIdx + li],
+          rOrigIdx: null,
+          pOrigIdx: null,
+          rMol: -1,
+          pMol: -1,
+        });
+      }
+    });
   }
 
   const framesXyz: string[] = [];
@@ -1887,6 +2259,34 @@ export function buildMultiComponentReactionTrajectory(
             hints.push({ kind: 'breaking', from: coords[u], to: coords[v], strength });
           }
         }
+      }
+    }
+    // 催化剂动态配位（青虚线）与脱附再生（琥珀虚线）提示
+    for (const ch of catalystCoordHints) {
+      const d = dist3(coords[ch.catAtomIdx], coords[ch.targetAtomIdx]);
+      if (ch.isSearLewis) {
+        if (xi >= 0.04 && xi <= 0.62 && d > 1.6 && d < 3.6) {
+          hints.push({
+            kind: 'forming',
+            from: coords[ch.catAtomIdx],
+            to: coords[ch.targetAtomIdx],
+            strength: Math.min(1, 0.55 + 0.45 * Math.sin(((xi - 0.04) / 0.58) * Math.PI)),
+          });
+        } else if (xi > 0.62 && xi <= 0.94 && d > 1.6 && d < 3.9) {
+          hints.push({
+            kind: 'breaking',
+            from: coords[ch.catAtomIdx],
+            to: coords[ch.targetAtomIdx],
+            strength: Math.sin(((xi - 0.62) / 0.32) * Math.PI),
+          });
+        }
+      } else if (xi >= 0.15 && xi <= 0.85 && d > 1.6 && d < 4.2) {
+        hints.push({
+          kind: xi <= 0.55 ? 'forming' : 'breaking',
+          from: coords[ch.catAtomIdx],
+          to: coords[ch.targetAtomIdx],
+          strength: Math.sin(((xi - 0.15) / 0.7) * Math.PI),
+        });
       }
     }
     frameBondHints.push(hints);

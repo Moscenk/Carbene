@@ -1756,6 +1756,10 @@ export const InfiniteCanvas: React.FC = () => {
                 return { offsetY, badgeText: `#${idx + 1}` };
               }
               const splitSlots = slots.filter((s) => s.allocMode === 'split_ratio');
+              const hasExplicitSplit = splitSlots.some((s) => Math.abs(s.weight - 1) > 1e-6);
+              if (!hasExplicitSplit) {
+                return { offsetY, badgeText: null };
+              }
               const totalW = splitSlots.reduce((acc, s) => acc + s.weight, 0);
               const pct = totalW > 1e-9 ? Math.round((slot.weight / totalW) * 100) : Math.round(100 / splitSlots.length);
               return { offsetY, badgeText: `${pct}%` };
@@ -1926,8 +1930,8 @@ export const InfiniteCanvas: React.FC = () => {
                       strokeDasharray={strokeDash}
                       strokeWidth={sw}
                       markerStart={arrowKind === 'resonance' ? 'url(#dag-arrow-rev)' : undefined}
+                      markerEnd={markerEnd}
                     />
-                    {renderCubicMidArrow(leftJuncX, effectiveRyMid, leftJuncX + 36, effectiveRyMid, rightJuncX - 36, pyMid, rightJuncX, pyMid, 1.0)}
                   </g>
                 )}
 
@@ -2210,12 +2214,19 @@ export const InfiniteCanvas: React.FC = () => {
                         : '待重算 · 点击恢复实线'}
                 </button>
               )}
-              <div
-                className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate"
-                title={edge.reagents_text || edge.step_label}
-              >
-                {edge.reagents_text || edge.step_label || '点击设置条件'}
-              </div>
+              {(() => {
+                const rawLabel = (edge.step_label || edge.reagents_text || '点击设置条件')
+                  .replace(/(?<![↑↓])[↑↓](?![↑↓])/g, '')
+                  .trim();
+                return (
+                  <div
+                    className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate"
+                    title={rawLabel}
+                  >
+                    {rawLabel}
+                  </div>
+                );
+              })()}
               <div className="mt-0.5 flex items-center justify-between gap-1 whitespace-nowrap text-[calc(0.625rem*var(--cb-text-scale))]">
                 <span className="font-mono text-sky-300 shrink-0">{edge.yield_percent}%</span>
                 <div className="flex items-center gap-1 shrink-0">

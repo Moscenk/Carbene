@@ -1417,7 +1417,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     return { ...DEFAULT_CUSTOM_ATOM_DISPLAY };
   })(),
   heatmapMode: 'none',
-  showHbdHbaBadges: true,
+  showHbdHbaBadges: false,
   showAtomIds: false,
   showCipLabels: true,
   viewportLayoutMode: (() => {
@@ -3203,18 +3203,29 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         sdfCache.set(node.id, val);
         return val;
       };
-      const [rSdfs, pSdfs] = await Promise.all([
+      const seenCatIds = new Set<string>();
+      const cNodes = (edge.catalysts ?? [])
+        .map((c) => nodeMap.get(c.node_id))
+        .filter((n): n is CanvasNode => {
+          if (!n || n.graph.atoms.length === 0 || seenCatIds.has(n.id)) return false;
+          seenCatIds.add(n.id);
+          return true;
+        });
+      const [rSdfs, pSdfs, cSdfs] = await Promise.all([
         Promise.all(expandedReactants.map((item) => getSdfCached(item.node))),
         Promise.all(expandedProducts.map((item) => getSdfCached(item.node))),
+        Promise.all(cNodes.map((node) => getSdfCached(node))),
       ]);
+      const catHint = cNodes.map((n) => n.title).join(' ');
       const mechPlan = buildMechanismPlan({
-        title: `${edge.step_label ?? ''} ${edge.reagents_text ?? ''}`,
+        title: `${edge.step_label ?? ''} ${edge.reagents_text ?? ''} ${catHint}`.trim(),
         reactantNames: rNodes.map((n) => n.title),
         productNames: pNodes.map((n) => n.title),
       });
       const traj = buildMultiComponentReactionTrajectory({
         reactants: expandedReactants.map((item, i) => ({ sdf: rSdfs[i], title: item.node.title })),
         products: expandedProducts.map((item, i) => ({ sdf: pSdfs[i], title: item.node.title })),
+        catalysts: cNodes.map((node, i) => ({ sdf: cSdfs[i], title: node.title })),
         mechanismPlan: mechPlan,
         frameCount: 41,
       });

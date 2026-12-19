@@ -9545,6 +9545,182 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #133：反应胶囊/3D机理文案零 ↑/↓ 与内部术语 + SEAr 3D 轨迹含催化剂 FeBr3 且 Wheland INT/TS2 几何精确
+  try {
+    const p4s3G = analyzeGraphLocal({
+      id: 't133-p4s3',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 15, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [0, -80] as [number, number], pos_3d: null },
+        { id: 2, atomic_num: 16, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [-55, -20] as [number, number], pos_3d: null },
+        { id: 3, atomic_num: 16, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [0, -10] as [number, number], pos_3d: null },
+        { id: 4, atomic_num: 16, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [55, -20] as [number, number], pos_3d: null },
+        { id: 5, atomic_num: 15, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [-50, 50] as [number, number], pos_3d: null },
+        { id: 6, atomic_num: 15, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 70] as [number, number], pos_3d: null },
+        { id: 7, atomic_num: 15, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [50, 50] as [number, number], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None' as const },
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'None' as const },
+        { id: 3, from: 1, to: 4, order: 1, stereo: 'None' as const },
+        { id: 4, from: 2, to: 5, order: 1, stereo: 'None' as const },
+        { id: 5, from: 3, to: 6, order: 1, stereo: 'None' as const },
+        { id: 6, from: 4, to: 7, order: 1, stereo: 'None' as const },
+        { id: 7, from: 5, to: 6, order: 1, stereo: 'None' as const },
+        { id: 8, from: 6, to: 7, order: 1, stereo: 'None' as const },
+        { id: 9, from: 5, to: 7, order: 1, stereo: 'None' as const },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1' as const, fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }, false).graph;
+    const hno3G = analyzeGraphLocal({
+      id: 't133-hno3',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 7, formal_charge: 1, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0] as [number, number], pos_3d: null },
+        { id: 2, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 0, pos_2d: [0, -45] as [number, number], pos_3d: null },
+        { id: 3, atomic_num: 8, formal_charge: -1, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [40, 25] as [number, number], pos_3d: null },
+        { id: 4, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 1, pos_2d: [-40, 25] as [number, number], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 2, stereo: 'None' as const },
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'None' as const },
+        { id: 3, from: 1, to: 4, order: 1, stereo: 'None' as const },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1' as const, fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }, false).graph;
+
+    const sb = deduceUniverseSandboxReaction(
+      [
+        { id: 'n-p4s3', title: '三硫化四磷', x: 0, y: 0, notes: '', graph: p4s3G },
+        { id: 'n-hno3', title: '浓硝酸', x: 0, y: 200, notes: '', graph: hno3G },
+      ],
+      { ...DEFAULT_SANDBOX_CONDITIONS, tempK: 298, pressureAtm: 1, solvent: 'neat', light: 'none' }
+    );
+    if (!sb.matched || sb.newEdges.length === 0) {
+      throw new Error('P4S3 + conc HNO3 did not match');
+    }
+    const edge0 = sb.newEdges[0];
+    const searPlan133 = buildMechanismPlan({
+      title: '亲电芳香溴代 FeBr3 催化',
+      reactantNames: ['苯', '液溴'],
+      productNames: ['溴苯', '溴化氢'],
+    });
+    const textsToCheck = [
+      sb.title,
+      edge0.stepLabel ?? '',
+      edge0.reagentsText ?? '',
+      ...sb.newNodes.map((n) => n.title),
+      ...searPlan133.stages.map((s) => s.description),
+    ];
+    for (const t of textsToCheck) {
+      if (/(?<![↑↓])[↑↓](?![↑↓])/.test(t)) {
+        throw new Error(`Found gas/precipitate arrow in reaction text: "${t}"`);
+      }
+      if (/38e⁻\/mol/i.test(t)) {
+        throw new Error(`Found cryptic electron-count jargon in reaction text: "${t}"`);
+      }
+    }
+
+    // 3D SEAr 轨迹必须包含催化剂 FeBr3（6C+6H + 2Br + 1Fe+3Br = 18 原子），且在 TS2 (ξ≈0.78) 有成断键虚线
+    const mkBenzeneSdf = () => {
+      const rC = 1.39;
+      const rH = 2.48;
+      const lines = ['benzene', '  Carbene', '', ' 12 12  0  0  0  0  0  0  0  0999 V2000'];
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        lines.push(`${(rC * Math.cos(a)).toFixed(4).padStart(10, ' ')}${(rC * Math.sin(a)).toFixed(4).padStart(10, ' ')}    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0`);
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        lines.push(`${(rH * Math.cos(a)).toFixed(4).padStart(10, ' ')}${(rH * Math.sin(a)).toFixed(4).padStart(10, ' ')}    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0`);
+      }
+      for (let i = 0; i < 6; i++) {
+        lines.push(`${String(i + 1).padStart(3, ' ')}${String(((i + 1) % 6) + 1).padStart(3, ' ')}  ${i % 2 === 0 ? 2 : 1}  0  0  0  0`);
+      }
+      for (let i = 0; i < 6; i++) {
+        lines.push(`${String(i + 1).padStart(3, ' ')}${String(i + 7).padStart(3, ' ')}  1  0  0  0  0`);
+      }
+      lines.push('M  END');
+      return lines.join('\n');
+    };
+    const mkPhBrSdf = () => {
+      const rC = 1.39;
+      const rH = 2.48;
+      const lines = ['bromobenzene', '  Carbene', '', ' 12 12  0  0  0  0  0  0  0  0999 V2000'];
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        lines.push(`${(rC * Math.cos(a)).toFixed(4).padStart(10, ' ')}${(rC * Math.sin(a)).toFixed(4).padStart(10, ' ')}    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0`);
+      }
+      lines.push(`${(rC + 1.91).toFixed(4).padStart(10, ' ')}    0.0000    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0`);
+      for (let i = 1; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        lines.push(`${(rH * Math.cos(a)).toFixed(4).padStart(10, ' ')}${(rH * Math.sin(a)).toFixed(4).padStart(10, ' ')}    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0`);
+      }
+      for (let i = 0; i < 6; i++) {
+        lines.push(`${String(i + 1).padStart(3, ' ')}${String(((i + 1) % 6) + 1).padStart(3, ' ')}  ${i % 2 === 0 ? 2 : 1}  0  0  0  0`);
+      }
+      lines.push('  1  7  1  0  0  0  0');
+      for (let i = 1; i < 6; i++) {
+        lines.push(`${String(i + 1).padStart(3, ' ')}${String(i + 7).padStart(3, ' ')}  1  0  0  0  0`);
+      }
+      lines.push('M  END');
+      return lines.join('\n');
+    };
+    const br2Sdf = [
+      'br2', '  Carbene', '', '  2  1  0  0  0  0  0  0  0  0999 V2000',
+      '    0.0000    0.0000    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0',
+      '    2.2800    0.0000    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0',
+      '  1  2  1  0  0  0  0', 'M  END',
+    ].join('\n');
+    const hbrSdf = [
+      'hbr', '  Carbene', '', '  2  1  0  0  0  0  0  0  0  0999 V2000',
+      '    0.0000    0.0000    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0',
+      '    1.4100    0.0000    0.0000 H   0  0  0  0  0  0  0  0  0  0  0  0',
+      '  1  2  1  0  0  0  0', 'M  END',
+    ].join('\n');
+    const febr3Sdf = [
+      'febr3', '  Carbene', '', '  4  3  0  0  0  0  0  0  0  0999 V2000',
+      '    0.0000    0.0000    0.0000 Fe  0  0  0  0  0  0  0  0  0  0  0  0',
+      '    2.3000    0.0000    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0',
+      '   -1.1500    1.9918    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0',
+      '   -1.1500   -1.9918    0.0000 Br  0  0  0  0  0  0  0  0  0  0  0  0',
+      '  1  2  1  0  0  0  0', '  1  3  1  0  0  0  0', '  1  4  1  0  0  0  0', 'M  END',
+    ].join('\n');
+
+    const searTraj = buildMultiComponentReactionTrajectory({
+      reactants: [{ sdf: mkBenzeneSdf(), title: '苯' }, { sdf: br2Sdf, title: '液溴' }],
+      products: [{ sdf: mkPhBrSdf(), title: '溴苯' }, { sdf: hbrSdf, title: '溴化氢' }],
+      catalysts: [{ sdf: febr3Sdf, title: '三溴化铁' }],
+      mechanismPlan: searPlan133,
+      frameCount: 41,
+    });
+    if (!searTraj) throw new Error('SEAr 3D trajectory returned null');
+    if (searTraj.atomCount !== 18) {
+      throw new Error(`SEAr 3D trajectory missing catalyst atoms: expected 18 (12+2+4), got ${searTraj.atomCount}`);
+    }
+    if (!searTraj.framesXyz[22].includes('Fe ')) {
+      throw new Error('SEAr 3D Wheland frame missing Fe catalyst atom');
+    }
+    const ts2Hints = searTraj.frameBondHints[31] ?? []; // xi ≈ 0.775
+    const hasFormingTs2 = ts2Hints.some((h) => h.kind === 'forming');
+    const hasBreakingTs2 = ts2Hints.some((h) => h.kind === 'breaking');
+    if (!hasFormingTs2 || !hasBreakingTs2) {
+      throw new Error(`SEAr TS2 frame missing unoccluded forming/breaking dashed hints: forming=${hasFormingTs2}, breaking=${hasBreakingTs2}`);
+    }
+
+    results.push({
+      name: '回归测试 #133（反应胶囊/机理零 ↑/↓ + 3D SEAr 含催化剂 FeBr3 轨迹与 TS2 无遮挡虚线）',
+      ok: true,
+      detail: `stepLabel="${edge0.stepLabel}" | SEAr atoms=${searTraj.atomCount}(含FeBr3) | TS2 hints=${ts2Hints.length}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #133（反应胶囊/机理零 ↑/↓ + 3D SEAr 含催化剂 FeBr3 轨迹与 TS2 无遮挡虚线）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

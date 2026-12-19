@@ -2101,7 +2101,7 @@ function deduceUniverseSandboxReactionInner(
 
     return {
       matched: true,
-      title: '高危无机氧化还原：PCl₃ + 2 HNO₃ → POCl₃ + 2 NO₂↑ + H₂O',
+      title: '高危无机氧化还原：PCl₃ + 2 HNO₃ → POCl₃ + 2 NO₂ + H₂O',
       summary: `P(III) 强还原剂三氯化磷与强氧化剂浓硝酸优先发生剧烈放热氧化还原（P⁺³ → P⁺⁵，N⁺⁵ → N⁺⁴），生成三氯氧磷并放出有毒红棕色 NO₂ 气体。${benzeneNote}${thfWarn}`,
       safetyWarning:
         conflicts.length > 0
@@ -2137,7 +2137,7 @@ function deduceUniverseSandboxReactionInner(
           reactantCoeffs: [1, 2],
           productCoeffs: [1, 2, 1],
           reagentsText: '剧烈放热氧化还原（安全红牌）',
-          stepLabel: 'PCl₃ + 2 HNO₃ → POCl₃ + 2 NO₂↑ + H₂O',
+          stepLabel: 'PCl₃ + 2 HNO₃ → POCl₃ + 2 NO₂ + H₂O',
           yieldPercent: 85,
           arrowKind: 'forward',
         },
@@ -2192,12 +2192,12 @@ function deduceUniverseSandboxReactionInner(
 
     return {
       matched: true,
-      title: '无机离子沉淀反应（Ag⁺ + Cl⁻ → AgCl↓）',
+      title: '无机离子沉淀反应（Ag⁺ + Cl⁻ → AgCl）',
       summary: `银离子与氯离子快速结合生成极难溶白色氯化银沉淀（Ksp = 1.8 × 10⁻¹⁰），同时生成伴随产物 ${counterTitle}。`,
       newNodes: [
         {
           tempKey: 'prod_agcl',
-          title: '氯化银沉淀 (AgCl↓)',
+          title: '氯化银',
           spinLabel: '白色沉淀 · Ksp 1.8×10⁻¹⁰',
           notes: 'Ag⁺ 与 Cl⁻ 快速离子结合析出白色沉淀',
           graph: agcl,
@@ -2242,12 +2242,12 @@ function deduceUniverseSandboxReactionInner(
     const h2oP = QUICK_SUBSTANCE_PRESETS.find((p) => p.id === 'inorg_h2o')!;
     return {
       matched: true,
-      title: '酸与碳酸氢盐放气反应（HCl + NaHCO₃ → CO₂↑ + H₂O）',
+      title: '酸与碳酸氢盐放气反应（HCl + NaHCO₃ → CO₂ + H₂O）',
       summary: 'H⁺ 质子化 HCO₃⁻ 生成不稳定碳酸 [H₂CO₃]，迅速分解放出线性 CO₂ 气体与水。',
       newNodes: [
         {
           tempKey: 'prod_co2',
-          title: '二氧化碳 (CO₂↑)',
+          title: '二氧化碳',
           spinLabel: 'sp 线性气体 180°',
           notes: 'H₂CO₃ 迅速分解逸出大量气泡',
           graph: co2,
@@ -2359,13 +2359,13 @@ function deduceUniverseSandboxReactionInner(
     );
     return {
       matched: true,
-      title: `金属${metalName}遇水剧烈单电子氧化还原（2 ${metalSym} + 2 H₂O → 2 ${metalSym}OH + H₂↑）`,
+      title: `金属${metalName}遇水剧烈单电子氧化还原（2 ${metalSym} + 2 H₂O → 2 ${metalSym}OH + H₂）`,
       summary: `${metalSym} 的外层单电子迅速还原水分子中的 H⁺，生成 ${metalSym}⁺ OH⁻ 强碱离子对并剧烈释放易燃 H₂ 气体！`,
       safetyWarning: `高危剧烈放热反应：金属${metalName}遇水可能引燃释放出的氢气并发生飞溅爆炸！`,
       atlasId: 'inorg_redox_set',
       newNodes: [
         { tempKey: 'prod_moh', title: `氢氧化${metalName} (${metalSym}OH)`, notes: `${metalSym}⁺ / OH⁻ 强碱离子对`, graph: mohGraph },
-        { tempKey: 'prod_h2', title: '氢气 (H₂↑)', spinLabel: '易燃气体', notes: '单电子还原产氢', graph: h2 },
+        { tempKey: 'prod_h2', title: '氢气', spinLabel: '易燃气体', notes: '单电子还原产氢', graph: h2 },
       ],
       newEdges: [
         {
@@ -2471,7 +2471,7 @@ function deduceUniverseSandboxReactionInner(
           },
           {
             tempKey: 'prod_h2_org',
-            title: '氢气 (H₂↑)',
+            title: '氢气',
             spinLabel: '易燃气体',
             notes: '活泼质子被金属单电子还原释放 H₂',
             graph: h2,

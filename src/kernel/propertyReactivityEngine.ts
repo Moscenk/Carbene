@@ -3096,7 +3096,7 @@ export function evaluateMixtureReactivityLocal(
           `⚠ 极高危爆炸警告：${hal.title} 与 ${nu.title} 反应原位生成${xn3Name}（${xn3Formula}），纯品或高浓度下对震动、摩擦和升温极度敏感，易发生剧烈爆炸分解（2 ${xn3Formula} → ${x2Formula} + 3 N₂↑）；严禁浓缩或分离纯品，仅限低温稀释溶液原位使用！`
         );
         pathways.push({
-          title: `亲核卤代原位制备${xn3Name}（${hal.title} + ${nu.title} → ${xn3Formula} + ${mxFormula}↓，Hassner 反应）`,
+          title: `亲核卤代原位制备${xn3Name}（${hal.title} + ${nu.title} → ${xn3Formula} + ${mxFormula}，Hassner 反应）`,
           reactionClass: 'halogen_pseudohalide_substitution',
           severity: 'danger',
           confidenceTier: 'high',
@@ -3107,7 +3107,7 @@ export function evaluateMixtureReactivityLocal(
         });
         const kinDecomp = buildKineticFromBarrier('inorganic_redox_fast', dgDecomp, 62, tempK);
         pathways.push({
-          title: `热力学爆炸分解终点（${x2Formula} + 2 ${nu.title} → 2 ${mxFormula} + 3 N₂↑）`,
+          title: `热力学爆炸分解终点（${x2Formula} + 2 ${nu.title} → 2 ${mxFormula} + 3 N₂）`,
           reactionClass: 'inorganic_redox_fast',
           severity: 'danger',
           confidenceTier: 'competing',
@@ -3456,7 +3456,7 @@ export function evaluateMixtureReactivityLocal(
       const dg = isCl2 ? -128.0 : -72.0;
       const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
       pathways.push({
-        title: `卤素氧化过氧化氢（${hal.title} + ${h2o2.title} → 2 ${hxKey} + O₂↑）`,
+        title: `卤素氧化过氧化氢（${hal.title} + ${h2o2.title} → 2 ${hxKey} + O₂）`,
         reactionClass: 'redox_inorganic',
         severity: 'warning',
         confidenceTier: 'high',
@@ -3485,7 +3485,7 @@ export function evaluateMixtureReactivityLocal(
         const dg = -24.0;
         const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
         pathways.push({
-          title: `二氧化锰氧化浓盐酸制氯气（${mno2.title} + 4 ${hcl.title} —[Δ]→ MnCl₂ + Cl₂↑ + 2 H₂O）`,
+          title: `二氧化锰氧化浓盐酸制氯气（${mno2.title} + 4 ${hcl.title} —[Δ]→ MnCl₂ + Cl₂ + 2 H₂O）`,
           reactionClass: 'redox_inorganic',
           severity: 'warning',
           confidenceTier: 'high',
@@ -3517,7 +3517,7 @@ export function evaluateMixtureReactivityLocal(
     const kin = estimateKineticBarrierBep('elimination_decarboxylation', dg, tempK);
     const kindZh = decarb.kind === 'malonic' ? 'β-二羧酸（丙二酸型）' : 'β-酮酸';
     pathways.push({
-      title: `${kindZh}热脱羧（${acidProf.title} —[Δ]→ ${decarb.products[0].title} + CO₂↑）`,
+      title: `${kindZh}热脱羧（${acidProf.title} —[Δ]→ ${decarb.products[0].title} + CO₂）`,
       reactionClass: 'thermal_decarboxylation',
       severity: 'info',
       confidenceTier: 'high',

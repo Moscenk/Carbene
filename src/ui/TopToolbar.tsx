@@ -95,6 +95,8 @@ export const TopToolbar: React.FC = () => {
 
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
+  const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
+  const toggleHbdHbaBadges = useWorkspaceStore((s) => s.toggleHbdHbaBadges);
   const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
   const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
   const viewportLayoutMode = useWorkspaceStore((s) => s.viewportLayoutMode);
@@ -893,6 +895,25 @@ export const TopToolbar: React.FC = () => {
                   }`}
                 >
                   {showCipLabels ? '开' : '关'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleHbdHbaBadges}
+                title="显示或隐藏 2D 氢键标注：HBD = 氢键供体，HBA = 氢键受体，D/A = 兼具供受体"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate font-normal">氢键标注 (HBD/HBA · D/A)</span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
+                    showHbdHbaBadges ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {showHbdHbaBadges ? '开' : '关'}
                 </span>
               </button>
 

@@ -244,8 +244,8 @@ export function buildMechanismPlan(opts: {
               label: '去质子恢复芳香性 [TS2‡]',
               xi: 0.78,
               description: hasLewis
-                ? `配阴离子 ${counterion} 夺取 ipso-H⁺，C–H 电子对回流重建 6π 芳香环，释放 ${hx}↑ 并再生路易斯酸催化剂 ${lewisLabel}。`
-                : `离去 ${halSym}⁻ 夺取 ipso-H⁺，C–H 电子对回流重建 6π 芳香环并释放 ${hx}↑。`,
+                ? `配阴离子 ${counterion} 夺取 ipso-H⁺，C–H 电子对回流重建 6π 芳香环，释放 ${hx} 并再生路易斯酸催化剂 ${lewisLabel}。`
+                : `离去 ${halSym}⁻ 夺取 ipso-H⁺，C–H 电子对回流重建 6π 芳香环并释放 ${hx}。`,
             },
             {
               kind: 'product',
@@ -337,14 +337,14 @@ export function buildMechanismPlan(opts: {
               shortLabel: 'TS2‡',
               label: '去质子恢复芳香性 [TS2‡]',
               xi: 0.78,
-              description: '[AlCl₄]⁻ 夺取 ipso-H⁺，C–H 电子对回流重建 6π 芳香环，释放 HCl↑ 并再生路易斯酸。',
+              description: '[AlCl₄]⁻ 夺取 ipso-H⁺，C–H 电子对回流重建 6π 芳香环，释放 HCl 并再生路易斯酸。',
             },
             {
               kind: 'product',
               shortLabel: '产物',
               label: `芳香取代产物：${pText}`,
               xi: 1.0,
-              description: '芳环恢复 6π 芳香共轭，释放 HCl↑。',
+              description: '芳环恢复 6π 芳香共轭，释放 HCl。',
             },
           ],
         };
@@ -604,7 +604,7 @@ export function buildMechanismPlan(opts: {
             shortLabel: '产物',
             label: `去质子化金属盐与氢气：${pText}`,
             xi: 1.0,
-            description: '生成去质子化金属盐与 H₂↑ 气体逸出，体系伴随剧烈放热。',
+            description: '生成去质子化金属盐与 H₂ 气体逸出，体系伴随剧烈放热。',
           },
         ],
       };
@@ -824,7 +824,7 @@ export function buildMechanismPlan(opts: {
               shortLabel: 'TS2‡',
               label: `[${hal}${catLabel}]⁻ 夺取 ipso-H⁺ 过渡态 [TS2‡]`,
               xi: 0.82,
-              description: `反离子 [${hal}${catLabel}]⁻ 夺取 ipso-H⁺ 释放 H${hal}↑，芳环瞬间恢复 6π 芳香性并再生 ${catLabel} 催化剂。`,
+              description: `反离子 [${hal}${catLabel}]⁻ 夺取 ipso-H⁺ 释放 H${hal}，芳环瞬间恢复 6π 芳香性并再生 ${catLabel} 催化剂。`,
             },
             {
               kind: 'product',
@@ -1606,7 +1606,7 @@ export function buildReactionIntermediates(opts: {
         formula: '[MnO(OH)(OOH)]*',
         xi: 0.52,
         description:
-          'H₂O₂ 在 MnO₂ 表面活性中心发生氧化还原配位，经 Mn(IV)/Mn(III) 表面价态循环形成过氧羟基中间态，随后与第二分子 H₂O₂ 反应放出 O₂↑ 与 H₂O 并再生 MnO₂。',
+          'H₂O₂ 在 MnO₂ 表面活性中心发生氧化还原配位，经 Mn(IV)/Mn(III) 表面价态循环形成过氧羟基中间态，随后与第二分子 H₂O₂ 反应放出 O₂ 与 H₂O 并再生 MnO₂。',
         graph: surfGraph,
       });
     } else if (hasMnO2 && hasKClO3) {
@@ -1648,7 +1648,7 @@ export function buildReactionIntermediates(opts: {
         formula: '[MnO₂·ClO₃⁻]*',
         xi: 0.55,
         description:
-          'ClO₃⁻ 在 MnO₂ 晶格表面配位极化 Cl–O 键（或经短暂高锰酸/锰酸根表面循环），显著降低热分解活化能并加速 O₂↑ 脱出与 KCl 生成。',
+          'ClO₃⁻ 在 MnO₂ 晶格表面配位极化 Cl–O 键（或经短暂高锰酸/锰酸根表面循环），显著降低热分解活化能并加速 O₂ 脱出与 KCl 生成。',
         graph: surfGraph,
       });
     } else if (hasIodide && hasH2O2) {
@@ -1678,7 +1678,7 @@ export function buildReactionIntermediates(opts: {
         formula: 'IO⁻',
         xi: 0.52,
         description:
-          '第一步 H₂O₂ + I⁻ → H₂O + IO⁻（决速步）生成次碘酸根中间体；第二步 IO⁻ + H₂O₂ → H₂O + O₂↑ + I⁻ 快速再生 I⁻ 催化剂。',
+          '第一步 H₂O₂ + I⁻ → H₂O + IO⁻（决速步）生成次碘酸根中间体；第二步 IO⁻ + H₂O₂ → H₂O + O₂ + I⁻ 快速再生 I⁻ 催化剂。',
         graph: ioGraph,
       });
     } else if (hasFeCat && hasH2O2) {
@@ -1707,7 +1707,7 @@ export function buildReactionIntermediates(opts: {
         formula: '·OH',
         xi: 0.5,
         description:
-          'Fe³⁺/Fe²⁺ 氧化还原循环催化均裂 H₂O₂ 生成 ·OH / ·OOH 活性自由基中间体，最终歧化放出 O₂↑ 与 H₂O 并再生 Fe³⁺。',
+          'Fe³⁺/Fe²⁺ 氧化还原循环催化均裂 H₂O₂ 生成 ·OH / ·OOH 活性自由基中间体，最终歧化放出 O₂ 与 H₂O 并再生 Fe³⁺。',
         graph: ohRadGraph,
       });
     }

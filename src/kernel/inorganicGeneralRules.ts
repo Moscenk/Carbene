@@ -263,7 +263,7 @@ export function deduceSingleReactantThermalDecomposition(
   cond: SandboxReactionConditions
 ): SandboxDeductionResult | null {
   const f = computeSummary(node.graph).formula;
-  // 1. 碳酸氢盐热分解：2 MHCO3 -> M2CO3 + CO2↑ + H2O
+  // 1. 碳酸氢盐热分解：2 MHCO3 -> M2CO3 + CO2 + H2O
   if ((f === 'CHNaO3' || f === 'CHKO3') && cond.tempK >= 380) {
     const mz = f === 'CHNaO3' ? 11 : 19;
     const mSym = mz === 11 ? 'Na' : 'K';
@@ -274,7 +274,7 @@ export function deduceSingleReactantThermalDecomposition(
         { title: '二氧化碳', graph: gCO2() },
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
-      title: `碳酸氢盐热分解（2 ${mSym}HCO₃ —[Δ]→ ${mSym}₂CO₃ + CO₂↑ + H₂O）`,
+      title: `碳酸氢盐热分解（2 ${mSym}HCO₃ —[Δ]→ ${mSym}₂CO₃ + CO₂ + H₂O）`,
       summary: `在 ${cond.tempK} K 加热条件下，碳酸氢盐发生热分解生成碳酸正盐、二氧化碳气体与水。`,
       stepLabel: '热分解 (Δ)',
       reagentsText: `${cond.tempK} K 加热`,
@@ -283,7 +283,7 @@ export function deduceSingleReactantThermalDecomposition(
       cond,
     });
   }
-  // 2. 难溶碳酸盐高温煅烧分解：MCO3 -> MO + CO2↑
+  // 2. 难溶碳酸盐高温煅烧分解：MCO3 -> MO + CO2
   const carbMap: Record<string, { z: number; name: string; oxName: string; minT: number }> = {
     CCaO3: { z: 20, name: '碳酸钙', oxName: '氧化钙 (CaO)', minT: 900 },
     CMgO3: { z: 12, name: '碳酸镁', oxName: '氧化镁 (MgO)', minT: 700 },
@@ -298,7 +298,7 @@ export function deduceSingleReactantThermalDecomposition(
         { title: carb.oxName, graph: gMetalOxide(carb.z, 2) },
         { title: '二氧化碳', graph: gCO2() },
       ],
-      title: `${carb.name}高温热分解（${f} —[${cond.tempK} K]→ ${carb.oxName} + CO₂↑）`,
+      title: `${carb.name}高温热分解（${f} —[${cond.tempK} K]→ ${carb.oxName} + CO₂）`,
       summary: `在 ${cond.tempK} K 高温下，${carb.name}脱羧分解为金属氧化物与 CO₂ 气体。`,
       stepLabel: '高温热分解',
       reagentsText: `${cond.tempK} K`,
@@ -1034,7 +1034,7 @@ export function deduceGeneralInorganicAndOrganicRules(
           { title: `${info.sym === 'Na' ? '氢氧化钠' : info.sym === 'K' ? '氢氧化钾' : '氢氧化钡'}`, graph: gMetalHydroxide(info.z, info.val) },
           { title: '氧气', graph: gO2() },
         ],
-        title: `金属过氧化物与水反应（${pxF} + H₂O → 氢氧化物 + O₂↑）`,
+        title: `金属过氧化物与水反应（${pxF} + H₂O → 氢氧化物 + O₂）`,
         summary: '过氧根 O₂²⁻ 水解并发生歧化放氧，生成强碱溶液与 O₂ 气体。',
         stepLabel: '过氧化物水解歧化',
         reagentsText: '歧化放氧',
@@ -1050,7 +1050,7 @@ export function deduceGeneralInorganicAndOrganicRules(
           { title: `${info.sym === 'Na' ? '碳酸钠' : info.sym === 'K' ? '碳酸钾' : '碳酸钡'}`, graph: gMetalCarbonate(info.z, info.val) },
           { title: '氧气', graph: gO2() },
         ],
-        title: `金属过氧化物吸收 CO₂ 供氧（2 ${pxF} + 2 CO₂ → 碳酸盐 + O₂↑）`,
+        title: `金属过氧化物吸收 CO₂ 供氧（2 ${pxF} + 2 CO₂ → 碳酸盐 + O₂）`,
         summary: '过氧化物与 CO₂ 发生氧化还原反应生成碳酸盐并释放 O₂（呼吸面具供氧原理）。',
         stepLabel: '供氧反应',
         reagentsText: '自发放氧',
@@ -1183,11 +1183,11 @@ export function deduceGeneralInorganicAndOrganicRules(
     const alk = (naoh ?? koh)!;
     const alkZ = naoh ? 11 : 19;
     const mHalMap: Record<string, { z: number; val: number; name: string }> = {
-      AlCl3: { z: 13, val: 3, name: '氢氧化铝沉淀 (Al(OH)₃↓)' },
-      Cl3Fe: { z: 26, val: 3, name: '氢氧化铁红褐色沉淀 (Fe(OH)₃↓)' },
-      Cl2Cu: { z: 29, val: 2, name: '氢氧化铜蓝色沉淀 (Cu(OH)₂↓)' },
-      Cl2Fe: { z: 26, val: 2, name: '氢氧化亚铁白色沉淀 (Fe(OH)₂↓)' },
-      Cl2Mg: { z: 12, val: 2, name: '氢氧化镁白色沉淀 (Mg(OH)₂↓)' },
+      AlCl3: { z: 13, val: 3, name: '氢氧化铝沉淀 (Al(OH)₃)' },
+      Cl3Fe: { z: 26, val: 3, name: '氢氧化铁红褐色沉淀 (Fe(OH)₃)' },
+      Cl2Cu: { z: 29, val: 2, name: '氢氧化铜蓝色沉淀 (Cu(OH)₂)' },
+      Cl2Fe: { z: 26, val: 2, name: '氢氧化亚铁白色沉淀 (Fe(OH)₂)' },
+      Cl2Mg: { z: 12, val: 2, name: '氢氧化镁白色沉淀 (Mg(OH)₂)' },
     };
     for (const [hfKey, mi] of Object.entries(mHalMap)) {
       const mhNode = get(hfKey);
@@ -1245,7 +1245,7 @@ export function deduceGeneralInorganicAndOrganicRules(
     }
   }
 
-  // === 11. 铜 + 浓硝酸 -> Cu(NO3)2 + 2 NO2↑ + 2 H2O ===
+  // === 11. 铜 + 浓硝酸 -> Cu(NO3)2 + 2 NO2 + 2 H2O ===
   const cuNode = get('Cu');
   if (cuNode && hno3) {
     return buildBalancedResult({
@@ -1255,10 +1255,10 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: '二氧化氮', graph: gNO2() },
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
-      title: '铜与浓硝酸氧化还原（Cu + 4 HNO₃(浓) → Cu(NO₃)₂ + 2 NO₂↑ + 2 H₂O）',
+      title: '铜与浓硝酸氧化还原（Cu + 4 HNO₃(浓) → Cu(NO₃)₂ + 2 NO₂ + 2 H₂O）',
       summary: '浓硝酸作为强氧化剂将 Cu 氧化为蓝色 Cu²⁺，自身还原为红棕色 NO₂ 气体（ΔE° ≈ +0.62 V）。',
       stepLabel: '浓硝酸氧化',
-      reagentsText: '氧化还原 · 红棕色 NO₂↑',
+      reagentsText: '浓硝酸氧化还原',
       reactionClass: 'inorganic_redox_fast',
       deltaGKjMol: -120,
       cond,
@@ -1281,10 +1281,10 @@ export function deduceGeneralInorganicAndOrganicRules(
             { title: '硫酸 (H₂SO₄)', graph: gH2SO4() },
             { title: '一氧化氮', graph: gNO() },
           ],
-          title: '稀硝酸氧化三硫化四磷（3 P₄S₃ + 38 HNO₃(稀) + 8 H₂O → 12 H₃PO₄ + 9 H₂SO₄ + 38 NO↑）',
+          title: '稀硝酸氧化三硫化四磷（3 P₄S₃ + 38 HNO₃(稀) + 8 H₂O → 12 H₃PO₄ + 9 H₂SO₄ + 38 NO）',
           summary: '稀硝酸将三硫化四磷（P₄S₃）完全氧化为磷酸（H₃PO₄）与硫酸（H₂SO₄），自身还原为无色 NO 气体（遇空气迅速氧化为红棕色 NO₂）。',
           stepLabel: '稀硝酸彻底氧化',
-          reagentsText: '38e⁻/mol P₄S₃ · 放热剧烈',
+          reagentsText: '稀硝酸氧化还原',
           reactionClass: 'inorganic_redox_fast',
           deltaGKjMol: -3950,
           cond,
@@ -1298,10 +1298,10 @@ export function deduceGeneralInorganicAndOrganicRules(
           { title: '二氧化氮', graph: gNO2() },
           { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
         ],
-        title: '浓硝酸氧化三硫化四磷（P₄S₃ + 38 HNO₃(浓) → 4 H₃PO₄ + 3 H₂SO₄ + 38 NO₂↑ + 10 H₂O）',
+        title: '浓硝酸氧化三硫化四磷（P₄S₃ + 38 HNO₃(浓) → 4 H₃PO₄ + 3 H₂SO₄ + 38 NO₂ + 10 H₂O）',
         summary: '浓硝酸作为强氧化性酸将 P₄S₃ 中 P 与 S 彻底氧化至最高价含氧酸（H₃PO₄ + H₂SO₄，每摩尔 P₄S₃ 失 38e⁻），自身还原为大量红棕色 NO₂ 气体并伴随强烈放热。',
         stepLabel: '浓硝酸彻底氧化',
-        reagentsText: '38e⁻/mol P₄S₃ · 红棕色 NO₂↑',
+        reagentsText: '浓硝酸氧化还原',
         reactionClass: 'inorganic_redox_fast',
         deltaGKjMol: -4013,
         cond,
@@ -1315,10 +1315,10 @@ export function deduceGeneralInorganicAndOrganicRules(
           { title: '二氧化氮', graph: gNO2() },
           { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
         ],
-        title: `浓硝酸氧化单质磷（${computeSummary(pNode.graph).formula === 'P4' ? 'P₄ + 20 HNO₃(浓) → 4 H₃PO₄ + 20 NO₂↑ + 4 H₂O' : 'P + 5 HNO₃(浓) → H₃PO₄ + 5 NO₂↑ + H₂O'}）`,
+        title: `浓硝酸氧化单质磷（${computeSummary(pNode.graph).formula === 'P4' ? 'P₄ + 20 HNO₃(浓) → 4 H₃PO₄ + 20 NO₂ + 4 H₂O' : 'P + 5 HNO₃(浓) → H₃PO₄ + 5 NO₂ + H₂O'}）`,
         summary: '浓硝酸将单质磷彻底氧化为磷酸（H₃PO₄），自身还原为红棕色 NO₂ 气体。',
         stepLabel: '浓硝酸氧化',
-        reagentsText: '氧化还原 · NO₂↑',
+        reagentsText: '浓硝酸氧化还原',
         reactionClass: 'inorganic_redox_fast',
         deltaGKjMol: -640,
         cond,
@@ -1332,10 +1332,10 @@ export function deduceGeneralInorganicAndOrganicRules(
           { title: '二氧化氮', graph: gNO2() },
           { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
         ],
-        title: '浓硝酸氧化单质硫（S + 6 HNO₃(浓) → H₂SO₄ + 6 NO₂↑ + 2 H₂O）',
+        title: '浓硝酸氧化单质硫（S + 6 HNO₃(浓) → H₂SO₄ + 6 NO₂ + 2 H₂O）',
         summary: '浓硝酸加热下将单质硫氧化至 +6 价硫酸，自身还原为红棕色 NO₂ 气体。',
         stepLabel: '浓硝酸氧化',
-        reagentsText: '氧化还原 · NO₂↑',
+        reagentsText: '浓硝酸氧化还原',
         reactionClass: 'inorganic_redox_fast',
         deltaGKjMol: -510,
         cond,
@@ -1349,10 +1349,10 @@ export function deduceGeneralInorganicAndOrganicRules(
           { title: '二氧化氮', graph: gNO2() },
           { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
         ],
-        title: '浓硝酸氧化碳单质（C + 4 HNO₃(浓) → CO₂↑ + 4 NO₂↑ + 2 H₂O）',
+        title: '浓硝酸氧化碳单质（C + 4 HNO₃(浓) → CO₂ + 4 NO₂ + 2 H₂O）',
         summary: '热浓硝酸将碳单质氧化为 CO₂，自身还原为红棕色 NO₂ 气体。',
         stepLabel: '浓硝酸氧化',
-        reagentsText: '加热 · CO₂↑ + NO₂↑',
+        reagentsText: '热浓硝酸氧化还原',
         reactionClass: 'inorganic_redox_fast',
         deltaGKjMol: -390,
         cond,
@@ -1405,7 +1405,7 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: hz === 17 ? '氯化氢 (HCl)' : hz === 35 ? '溴化氢 (HBr)' : '碘化氢 (HI)', graph: gHX(hz) },
         { title: '单质硫', graph: gSulfur() },
       ],
-      title: `卤素氧化硫化氢（H₂S + ${hal.title} → 2 HX + S↓）`,
+      title: `卤素氧化硫化氢（H₂S + ${hal.title} → 2 HX + S）`,
       summary: '卤素单质将 H₂S 中 S(−2) 氧化为单质硫淡黄色沉淀，自身还原为卤化氢。',
       stepLabel: '非金属置换氧化',
       reagentsText: '氧化还原',
@@ -1421,7 +1421,7 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: '单质硫', graph: gSulfur() },
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
-      title: '二氧化硫与硫化氢归中反应（SO₂ + 2 H₂S → 3 S↓ + 2 H₂O）',
+      title: '二氧化硫与硫化氢归中反应（SO₂ + 2 H₂S → 3 S + 2 H₂O）',
       summary: 'S(+4) 与 S(−2) 发生经典归中氧化还原，析出淡黄色单质硫与水（Claus 脱硫原理）。',
       stepLabel: '硫归中反应',
       reagentsText: 'Claus 归中',
@@ -1453,7 +1453,7 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: '硝酸 (HNO₃)', graph: gHNO3() },
         { title: '一氧化氮', graph: gNO() },
       ],
-      title: '二氧化氮与水歧化（3 NO₂ + H₂O → 2 HNO₃ + NO↑）',
+      title: '二氧化氮与水歧化（3 NO₂ + H₂O → 2 HNO₃ + NO）',
       summary: 'N(+4) 发生歧化生成 N(+5) 硝酸与 N(+2) 一氧化氮（工业吸收制硝酸步骤）。',
       stepLabel: 'NO₂ 水相歧化',
       reagentsText: '歧化制硝酸',
@@ -1463,7 +1463,7 @@ export function deduceGeneralInorganicAndOrganicRules(
     });
   }
 
-  // === 13. 铵盐 + 强碱 -> NH3↑ + H2O + 盐 ===
+  // === 13. 铵盐 + 强碱 -> NH3 + H2O + 盐 ===
   const nh4cl = get('ClH4N');
   if (nh4cl && (naoh || koh)) {
     const alk = (naoh ?? koh)!;
@@ -1475,10 +1475,10 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: mz === 11 ? '氯化钠 (NaCl)' : '氯化钾 (KCl)', graph: gMetalHalide(mz, 1, 17) },
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
-      title: `铵盐与强碱制氨（NH₄Cl + ${alk.title} → NH₃↑ + H₂O + 氯化物）`,
+      title: `铵盐与强碱制氨（NH₄Cl + ${alk.title} → NH₃ + H₂O + 氯化物）`,
       summary: 'OH⁻ 夺取 NH₄⁺ 质子生成弱碱一水合氨，加热下逸出刺激性 NH₃ 气体。',
       stepLabel: '铵盐脱质子制氨',
-      reagentsText: cond.tempK >= 330 ? '加热逸出 NH₃↑' : '酸碱质子转移',
+      reagentsText: cond.tempK >= 330 ? '加热脱质子制氨' : '酸碱质子转移',
       reactionClass: 'acid_base',
       deltaGKjMol: -28,
       cond,
@@ -1494,7 +1494,7 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: '四氟化硅', graph: gSiF4() },
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
-      title: '氢氟酸刻蚀二氧化硅（SiO₂ + 4 HF → SiF₄↑ + 2 H₂O）',
+      title: '氢氟酸刻蚀二氧化硅（SiO₂ + 4 HF → SiF₄ + 2 H₂O）',
       summary: '高键能 Si–F 键驱动 HF 选择性溶解玻璃/石英，生成挥发性 SiF₄ 与水。',
       stepLabel: 'HF 刻蚀 SiO₂',
       reagentsText: 'Si–F 键热力学驱动',
@@ -1511,7 +1511,7 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: '硅酸凝胶', graph: gH2SiO3() },
         { title: '氯化钠 (NaCl)', graph: gMetalHalide(11, 1, 17), spinLabel: '副产物' },
       ],
-      title: '强酸制弱酸：硅酸钠与盐酸（Na₂SiO₃ + 2 HCl → H₂SiO₃↓ + 2 NaCl）',
+      title: '强酸制弱酸：硅酸钠与盐酸（Na₂SiO₃ + 2 HCl → H₂SiO₃ + 2 NaCl）',
       summary: '强酸 HCl 将弱酸硅酸从硅酸钠溶液中置换出来，形成白色胶状 H₂SiO₃ 沉淀。',
       stepLabel: '强酸制硅酸',
       reagentsText: '水相复分解',
@@ -1531,9 +1531,9 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: '二氧化碳', graph: gCO2() },
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
-      title: '碳酸钙与盐酸完全酸化放气（CaCO₃ + 2 HCl → CaCl₂ + CO₂↑ + H₂O）',
+      title: '碳酸钙与盐酸完全酸化放气（CaCO₃ + 2 HCl → CaCl₂ + CO₂ + H₂O）',
       summary: '足量盐酸将碳酸钙完全质子化，碳酸迅速分解放出 CO₂ 气体。',
-      stepLabel: '酸化放出 CO₂↑',
+      stepLabel: '酸化放气',
       reagentsText: '强酸制弱酸',
       reactionClass: 'acid_base',
       deltaGKjMol: -42,
@@ -1549,9 +1549,9 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: '二氧化硫', graph: gSO2() },
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
-      title: '亚硫酸钠与硫酸制 SO₂（Na₂SO₃ + H₂SO₄ → Na₂SO₄ + SO₂↑ + H₂O）',
+      title: '亚硫酸钠与硫酸制 SO₂（Na₂SO₃ + H₂SO₄ → Na₂SO₄ + SO₂ + H₂O）',
       summary: '强酸制弱酸生成不稳定的亚硫酸，随即分解放出 SO₂ 气体。',
-      stepLabel: '酸化放出 SO₂↑',
+      stepLabel: '酸化放气',
       reagentsText: '强酸制弱酸',
       reactionClass: 'acid_base',
       deltaGKjMol: -38,
@@ -1575,10 +1575,10 @@ export function deduceGeneralInorganicAndOrganicRules(
       explicitCoeffs: h2so4
         ? { reactantCoeffs: [1, 1], productCoeffs: [1, 1, 1, 1] }
         : { reactantCoeffs: [1, 2], productCoeffs: [2, 1, 1, 1] },
-      title: `硫代硫酸钠酸化歧化（Na₂S₂O₃ + ${acid.title} → 盐 + S↓ + SO₂↑ + H₂O）`,
+      title: `硫代硫酸钠酸化歧化（Na₂S₂O₃ + ${acid.title} → 盐 + S + SO₂ + H₂O）`,
       summary: '酸性介质下硫代硫酸根（S₂O₃²⁻）迅速歧化析出淡黄色单质硫浑浊并放出刺激性 SO₂ 气体。',
       stepLabel: '酸性歧化',
-      reagentsText: 'S₂O₃²⁻ + 2 H⁺ → S↓ + SO₂↑ + H₂O',
+      reagentsText: '酸性歧化',
       reactionClass: 'inorganic_redox_fast',
       deltaGKjMol: -48,
       cond,
@@ -1646,10 +1646,10 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
       explicitCoeffs: { reactantCoeffs: [1, 1], productCoeffs: [1, 1, 2] },
-      title: '浓硫酸氧化硫化氢（H₂S + H₂SO₄(浓) → S↓ + SO₂↑ + 2 H₂O）',
+      title: '浓硫酸氧化硫化氢（H₂S + H₂SO₄(浓) → S + SO₂ + 2 H₂O）',
       summary: '浓硫酸将强还原性 H₂S 氧化为单质硫，自身还原为 SO₂（因此不能用浓硫酸干燥 H₂S）。',
       stepLabel: '氧化还原',
-      reagentsText: '浓 H₂SO₄ · S↓ + SO₂↑',
+      reagentsText: '浓硫酸氧化还原',
       reactionClass: 'inorganic_redox_fast',
       deltaGKjMol: -112,
       cond,
@@ -1667,11 +1667,11 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
       ],
       title: isDil
-        ? '稀硝酸氧化硫化氢（3 H₂S + 2 HNO₃(稀) → 3 S↓ + 2 NO↑ + 4 H₂O）'
-        : '浓硝酸氧化硫化氢（H₂S + 2 HNO₃(浓) → S↓ + 2 NO₂↑ + 2 H₂O）',
+        ? '稀硝酸氧化硫化氢（3 H₂S + 2 HNO₃(稀) → 3 S + 2 NO + 4 H₂O）'
+        : '浓硝酸氧化硫化氢（H₂S + 2 HNO₃(浓) → S + 2 NO₂ + 2 H₂O）',
       summary: '硝酸将 H₂S 氧化析出单质硫，自身还原为氮氧化物气体。',
       stepLabel: '硝酸氧化 H₂S',
-      reagentsText: isDil ? '稀 HNO₃ · NO↑' : '浓 HNO₃ · NO₂↑',
+      reagentsText: isDil ? '稀硝酸氧化还原' : '浓硝酸氧化还原',
       reactionClass: 'inorganic_redox_fast',
       deltaGKjMol: -210,
       cond,
@@ -1695,10 +1695,10 @@ export function deduceGeneralInorganicAndOrganicRules(
         { title: `锌酸${naoh ? '钠' : '钾'} (${mSym}₂ZnO₂)`, graph: gZincate },
         { title: '氢气', graph: gH2 },
       ],
-      title: `两性金属锌与强碱反应（Zn + 2 ${mSym}OH → ${mSym}₂ZnO₂ + H₂↑）`,
+      title: `两性金属锌与强碱反应（Zn + 2 ${mSym}OH → ${mSym}₂ZnO₂ + H₂）`,
       summary: '两性金属锌溶于强碱溶液（水相生成四羟基合锌酸盐 [Zn(OH)₄]²⁻）并放出氢气。',
       stepLabel: '两性金属溶碱',
-      reagentsText: `${mSym}OH(aq) · 放 H₂↑`,
+      reagentsText: '两性金属碱溶',
       reactionClass: 'inorganic_redox_fast',
       deltaGKjMol: -78,
       cond,
