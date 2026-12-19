@@ -322,7 +322,8 @@ pre {
 
 :root[data-theme-mode='light'] .text-amber-200,
 :root[data-theme-mode='light'] .text-amber-300,
-:root[data-theme-mode='light'] .text-amber-400 {
+:root[data-theme-mode='light'] .text-amber-400,
+:root[data-theme-mode='light'] .text-yellow-300 {
   color: #8a4b00 !important;
 }
 
@@ -339,11 +340,17 @@ pre {
   color: #512d9c !important;
 }
 
-:root[data-theme-mode='light'] .text-indigo-200 {
+:root[data-theme-mode='light'] .text-indigo-200,
+:root[data-theme-mode='light'] .text-indigo-300 {
   color: #3730a3 !important;
 }
 
-:root[data-theme-mode='light'] .text-orange-200 {
+:root[data-theme-mode='light'] .text-blue-300 {
+  color: #1d4ed8 !important;
+}
+
+:root[data-theme-mode='light'] .text-orange-200,
+:root[data-theme-mode='light'] .text-orange-300 {
   color: #9a3412 !important;
 }
 
@@ -831,6 +838,18 @@ pre {
   color: #ffffff !important;
 }
 
+/* Web Demo 独立哑光淡灰徽标（不走金银铜金属分级，与 Standard 冷银色清晰区分） */
+.cb-tier-demo {
+  background: #f3f2ee;
+  color: #57534e;
+  box-shadow: inset 0 0 0 1px #c7c4bc;
+}
+:root[data-theme-mode='dark'] .cb-tier-demo {
+  background: #27272a;
+  color: #b4b4bc;
+  box-shadow: inset 0 0 0 1px #3f3f46;
+}
+
 /* 三档纯平金属色块：Lite 铜 / Standard 银 / Extended 金（去渐变、纯构成派大色块） */
 .cb-tier-bronze {
   background: #c99a6c;
@@ -863,6 +882,11 @@ pre {
 :root[data-theme-id='mono-high-contrast'] .cb-edition-platform {
   background: #000000 !important;
   color: #ffffff !important;
+}
+:root[data-theme-id='mono-high-contrast'] .cb-tier-demo {
+  background: #f5f5f5 !important;
+  color: #333333 !important;
+  box-shadow: inset 0 0 0 1px #999999 !important;
 }
 :root[data-theme-id='mono-high-contrast'] .cb-tier-bronze,
 :root[data-theme-id='mono-high-contrast'] .cb-tier-silver {
@@ -1214,6 +1238,10 @@ html[data-cb-layout="portrait"] .cb-selection-bar {
   justify-content: flex-start !important;
   padding: 0.35rem 0.5rem !important;
   gap: 0.35rem !important;
+}
+html[data-cb-layout="portrait"] .cb-conditions-row {
+  flex-wrap: wrap !important;
+  row-gap: 0.3rem;
 }
 
 html[data-cb-layout="portrait"] .cb-canvas-dock button {

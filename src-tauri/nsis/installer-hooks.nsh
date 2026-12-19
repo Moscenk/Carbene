@@ -4,18 +4,13 @@
 ; 2. 卸载时干净移除曾写入当前用户 PATH 的 Carbene 与 GFN2-xTB 目录并广播 WM_SETTINGCHANGE。
 
 !macro NSIS_HOOK_POSTINSTALL
-  IfFileExists "$INSTDIR\_up_\scripts\nsis-postinstall.ps1" 0 +5
-    IfSilent 0 +3
-      nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\_up_\scripts\nsis-postinstall.ps1" -InstallDir "$INSTDIR" -Edition standard -Silent'
-      Goto _cb_postinstall_done
-    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\_up_\scripts\nsis-postinstall.ps1" -InstallDir "$INSTDIR"'
+  DetailPrint "正在初始化 Carbene 离线知识库与本地目录..."
+  IfFileExists "$INSTDIR\_up_\scripts\nsis-postinstall.ps1" 0 +3
+    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\_up_\scripts\nsis-postinstall.ps1" -InstallDir "$INSTDIR" -Edition standard -Silent'
     Goto _cb_postinstall_done
 
   IfFileExists "$INSTDIR\scripts\nsis-postinstall.ps1" 0 _cb_postinstall_done
-    IfSilent 0 +3
-      nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\scripts\nsis-postinstall.ps1" -InstallDir "$INSTDIR" -Edition standard -Silent'
-      Goto _cb_postinstall_done
-    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\scripts\nsis-postinstall.ps1" -InstallDir "$INSTDIR"'
+    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\scripts\nsis-postinstall.ps1" -InstallDir "$INSTDIR" -Edition standard -Silent'
 
   _cb_postinstall_done:
 !macroend

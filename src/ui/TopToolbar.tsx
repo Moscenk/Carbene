@@ -413,11 +413,13 @@ export const TopToolbar: React.FC = () => {
         ? 'Standard'
         : 'Lite';
   const editionTierClass =
-    editionTier === 'Extended'
-      ? 'cb-tier-gold'
-      : editionTier === 'Standard'
-        ? 'cb-tier-silver'
-        : 'cb-tier-bronze';
+    editionTier === 'Demo'
+      ? 'cb-tier-demo'
+      : editionTier === 'Extended'
+        ? 'cb-tier-gold'
+        : editionTier === 'Standard'
+          ? 'cb-tier-silver'
+          : 'cb-tier-bronze';
 
   return (
     <header className="cb-header-bar cb-topbar min-h-12 shrink-0 bg-slate-900/95 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 select-none min-w-0 overflow-x-auto">

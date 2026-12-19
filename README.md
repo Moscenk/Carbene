@@ -35,9 +35,9 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v0.8.1 瑞士包豪斯四阶语义 UI、统一反应执行管线、宏观实验引擎与全平台分级架构](docs/assets/editions-architecture-v080.png)
+![Carbene v0.8.2 瑞士包豪斯四阶语义 UI、统一反应执行管线、宏观实验引擎与全平台分级架构](docs/assets/editions-architecture-v080.png)
 
-![Carbene v0.8.1 瑞士包豪斯暖白工作台：Carbene 旗舰五步教学路线全局排布、纯黑主行动按钮与平台徽标、包豪斯红大类选择、实心深蓝白字细分选择，以及右侧实时 3D 分子静电势表面与底部化学计量投料收率栏](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.8.2 瑞士包豪斯暖白工作台：Carbene 旗舰五步教学路线全局排布、纯黑主行动按钮与平台徽标、包豪斯红大类选择、实心深蓝白字细分选择，以及右侧实时 3D 分子静电势表面与底部化学计量投料收率栏](docs/assets/screenshot-carbene-route.png)
 
 ---
 
@@ -50,6 +50,22 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v0.8.2 新特性亮点
+- **反应条件栏全面重构（温度 · 压力 · 光照同行排布 + 自动单位换算 + 彩色图标状态指示器）**：
+  - 桌面端多选条件条精简为两行：**温度、压力、光照**严格同行排布（仅在竖屏移动端自动换行），「水平对齐」精简为「对齐」；
+  - 温度（`K → °C → °F`）、压力（`atm → bar → kPa → MPa`）与光照（`nm → eV → kJ/mol`）全部升级为**点击循环切换单位并自动实时换算数值**；暗态下光照输入框占位符改为「无」，消除状态重复；
+  - 去除原生下拉框，升级为紧凑**彩色图标指示按钮**（点击弹出常用预设浮卡）：
+    - **温度（开尔文取整七档彩虹）**：`< 120 K` 深冷（紫 · 液氮 77 K）、`120–220 K` 极低温（靛 · 干冰浴 195 K）、`220–280 K` 低温（蓝 · 冰水浴 273 K）、`280–320 K` 常温（绿 · 298 K）、`320–480 K` 加热（黄 · 353 K）、`480–1200 K` 高温（橙 · 800 K）、`≥ 1200 K` 超高温（红 · 1500 K）；
+    - **压力（六档定制仪表指针 + 爆压图标）**：`< 0.01 atm` 真空（紫 · 指针向左）、`0.01–0.8 atm` 低压（蓝 · 左上）、`0.8–1.5 atm` 常压（绿 · 向上）、`1.5–50 atm` 高压（黄 · 右上）、`50–500 atm` 超高压（橙 · 向右）、`> 500 atm` 超超高压（红 · 爆炸图标无指针）；
+    - **光照（ISO 21348 六档）**：暗态（灰 · 月亮）、红外线（暗红 · 波纹）、可见光（琥珀 · 太阳）、UVA / UVB / UVC（靛/紫 · 光束与闪电）。
+- **`DIBAL-H + 强无机酸` 化学全断键修复与教学关规范命名（`121/121 PASS`）**：
+  - 修复 `DIBAL-H + 浓 HNO₃`（及 `HCl / HBr / HI / HClO₄`）错误残留 `i-Bu₂Al–ONO₂` 的问题：彻底断裂 `Al–H` 与两条 `Al–C` 键，生成原子与电荷严格守恒的 `Al(NO₃)₃`（硝酸铝）`+ 2 i-C₄H₁₀↑`（异丁烷）`+ H₂↑`；
+  - 清理卡宾/自由基教学关卡片标题中多余的括号提示，严格遵循标准化学命名并自动迁移旧缓存标签页。
+- **Web `Demo` 独立浅灰徽标、关闭标签页保存提示与 NSIS 安装卡死修复**：
+  - `Web Demo` 徽标脱离桌面端金/银/铜金属体系，采用独立**哑光浅灰**配色，与 `Standard` 银色保持清晰区分度；
+  - 直接点击关闭非空画布标签页（`×` / 中键 / `Alt+W` / 右键菜单）时弹出「保存 / 不保存 / 取消」防误关提示；
+  - 修复 Windows NSIS 安装包在 `Create shortcut` 后因隐藏 WinForms 对话框阻塞导致进度条卡死的问题（默认静默完成标准版安装并增加下载超时容错）。
 
 ### v0.8.1 新特性亮点
 - **无机 GEM 热力学基线补全、足量/过量自动化学计量分配与 `P₄S₃ + 浓 HNO₃` 修复**：
@@ -103,7 +119,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 点击任意元素一键展开完整大学化学原子结构与周期律详情：包含完整/简写电子排布、K–Q 壳层分布、**洪特规则轨道盒与未成对电子/顺逆磁性判定**、最外层电子四量子数 $(n, l, m_l, m_s)$、20 种异常构型（如 `Cr / Cu / Au` 等）标注，以及 Pauling 电负性、第一电离能、第一电子亲和能、共价/范德华半径、熔沸点、密度、晶体结构、常见氧化态与无机化学要点；
   - 支持 **8 种周期律热图着色视图**（`分类` / `s·p·d·f 分区` / `电负性` / `第一电离能` / `第一电子亲和能` / `原子半径` / `熔点` / `沸点`），并可直接向画布或编辑器填入元素。
 
-![Carbene v0.8.1 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（选中 Cr(24) 展示电负性热图、3d⁵4s¹ 半满异常构型、洪特规则轨道盒、6 个未成对电子顺磁性、四量子数与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
+![Carbene v0.8.2 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（选中 Cr(24) 展示电负性热图、3d⁵4s¹ 半满异常构型、洪特规则轨道盒、6 个未成对电子顺磁性、四量子数与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
 
 - **瑞士包豪斯四阶语义配色与全站 UI 精修（6 套主题全量 WCAG 通过）**：
   - 确立清晰一致的**黑 / 红 / 蓝 / 白四阶视觉规范**：**纯黑底白字**用于全部主行动按钮（如 `+ 添加物质`、`导出实验单`、确认/运行主 CTA）与 `DESKTOP / WEB / MOBILE` 平台徽标；**包豪斯红**用于全部**大类选择**按钮/线/图标/字体（顶栏面板与菜单激活态、画布主标签顶线、检查器大类标签底线、画布选择/拖动模式、周期表 8 种热图大类切换、外观风格切换与焦点线，以及危险操作）；**实心深蓝白字**保留给**细分选择**（细分类筛选、缩放档位、视图开关、单个元素选中等，同步适配全部 6 套主题，WCAG 对比度 `6.39:1 – 15.41:1`）；**纯白底色**用于顶部「加入画布」与次级按钮；
@@ -271,6 +287,23 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v0.8.2
+
+- **Redesigned Reaction Conditions Bar (Single-Row T/P/Light + Auto Unit Conversion + Color Icon Indicators)**:
+  - Streamlines the floating selection bar into two clean rows with **Temperature, Pressure, and Light** strictly on one line on desktop (wrapping only on portrait mobile), and shortens 「水平对齐」 to 「对齐」.
+  - Upgrades unit toggles for Temperature (`K → °C → °F`), Pressure (`atm → bar → kPa → MPa`), and Light (`nm → eV → kJ/mol`) to compact click-to-cycle buttons with **automatic live numeric conversion**; dark-mode light input now shows `无` as its placeholder to eliminate duplicate labels.
+  - Replaces native status dropdowns with compact **colored icon buttons** that open clean preset popovers:
+    - **Temperature (7-tier Kelvin-rounded rainbow)**: `< 120 K` Cryo (violet · LN₂ 77 K), `120–220 K` Ultra-Cold (indigo · dry ice 195 K), `220–280 K` Cold (blue · ice bath 273 K), `280–320 K` Ambient (green · 298 K), `320–480 K` Heated (yellow · 353 K), `480–1200 K` High-T (orange · 800 K), `≥ 1200 K` Ultra-High-T (red · 1500 K).
+    - **Pressure (6-tier custom SVG gauge pointer + explosion icon)**: `< 0.01 atm` Vacuum (violet · left), `0.01–0.8 atm` Low (blue · top-left), `0.8–1.5 atm` Ambient (green · up), `1.5–50 atm` High (yellow · top-right), `50–500 atm` Ultra-High (orange · right), `> 500 atm` Extreme (red · explosion icon, no pointer).
+    - **Light (6-tier ISO 21348)**: Dark (gray · moon), IR (red · waves), Visible (amber · sun), UVA / UVB / UVC (indigo/violet · sparkles & zap).
+- **`DIBAL-H + Strong Mineral Acid` Complete Cleavage & Standard Tutorial Naming (`121/121 PASS`)**:
+  - Fixes `DIBAL-H + conc. HNO₃` (and `HCl / HBr / HI / HClO₄`) so `Al–H` and both `Al–C` bonds cleave completely into atom- and charge-conserved `Al(NO₃)₃ + 2 i-C₄H₁₀↑ + H₂↑` instead of leaving a fake `i-Bu₂Al–ONO₂` intermediate.
+  - Strips unnecessary parenthetical hints from Carbene/radical tutorial species titles and auto-migrates cached tabs.
+- **Matte Light-Gray `Web Demo` Badge, Tab Close Save Prompt & NSIS Installer Hang Fix**:
+  - Moves the `Web Demo` badge out of Desktop's bronze/silver/gold metallic hierarchy into a distinct matte light-gray style clearly separated from `Standard` silver.
+  - Prompts **Save / Discard / Cancel** before closing a non-empty canvas tab (`×`, middle-click, `Alt+W`, or context menu).
+  - Fixes the Windows NSIS installer hanging at `Create shortcut` caused by a hidden blocking WinForms `ShowDialog()` in `NSIS_HOOK_POSTINSTALL`.
 
 ### What's New in v0.8.1
 

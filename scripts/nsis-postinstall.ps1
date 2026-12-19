@@ -53,7 +53,7 @@ function Add-ToUserPath([string[]]$Dirs) {
 }
 
 function Download-AndVerify([string]$Url, [string]$OutFile, [string]$ExpectedSha256 = '') {
-    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing
+    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -TimeoutSec 60
     if ($ExpectedSha256) {
         $actual = (Get-FileHash -Path $OutFile -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($actual -ne $ExpectedSha256.ToLowerInvariant()) {
@@ -129,17 +129,7 @@ function Show-ComponentDialog {
 }
 
 if (-not $Edition) {
-    if ($Silent) {
-        $Edition = 'standard'
-    } else {
-        try {
-            $sel = Show-ComponentDialog
-            $Edition = $sel.Edition
-            if ($sel.AddPath) { $AddPath = $true }
-        } catch {
-            $Edition = 'standard'
-        }
-    }
+    $Edition = 'standard'
 }
 
 $tmpDir = Join-Path $env:TEMP ('carbene-setup-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -160,9 +150,13 @@ try {
         if ((Test-Path $kbRes) -and -not (Test-Path $kbData)) {
             Move-Item -Force $kbRes $kbData
         } elseif (-not (Test-Path $kbData)) {
-            $kbZip = Join-Path $tmpDir 'carbene-tier1-core.zip'
-            Download-AndVerify -Url $TIER1_URL -OutFile $kbZip -ExpectedSha256 $TIER1_SHA256
-            Expand-Archive -LiteralPath $kbZip -DestinationPath $kbDataDir -Force
+            try {
+                $kbZip = Join-Path $tmpDir 'carbene-tier1-core.zip'
+                Download-AndVerify -Url $TIER1_URL -OutFile $kbZip -ExpectedSha256 $TIER1_SHA256
+                Expand-Archive -LiteralPath $kbZip -DestinationPath $kbDataDir -Force
+            } catch {
+                Write-Warning "离线知识库下载跳过（可稍后在应用内「本地计算引擎」中下载）：$_"
+            }
         }
     }
 

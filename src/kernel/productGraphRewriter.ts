@@ -2051,12 +2051,117 @@ export function buildHydrideQuenchProducts(
   const hasAl = hydrideGraph.atoms.some((a) => a.atomic_num === 13);
   const hasB = hydrideGraph.atoms.some((a) => a.atomic_num === 5);
 
-  // 中性有机金属氢化物（如 DIBAL-H: R2Al-H、BH3）+ 质子酸 H-A（如 HClO4、H2SO4、HCl、ROH、H2O）
-  // 真实切断 Al-H / B-H 与 H-A，生成 H2↑ + 1:1 守恒金属盐/醇盐 R2Al-A（如 i-Bu2AlClO4）
+  // 中性有机金属氢化物（如 DIBAL-H: R2Al-H、BH3）+ 质子酸 H-A
   if (!alkali && (hasAl || hasB)) {
     const hydCopy = cloneGraph(hydrideGraph);
     const center = hydCopy.atoms.find((a) => (a.atomic_num === 13 || a.atomic_num === 5) && a.formal_charge === 0);
     if (center && stripOneH(hydCopy, center.id)) {
+      const pFormula = computeSummary(proticGraph).formula;
+      const isInorganicProtic = !proticGraph.atoms.some((a) => a.atomic_num === 6);
+      const STRONG_MONOPROTIC_MINERAL_ACIDS: Record<string, string> = {
+        HNO3: '硝酸铝',
+        ClHO4: '高氯酸铝',
+        HClO4: '高氯酸铝',
+        ClH: '氯化铝',
+        HCl: '氯化铝',
+        BrH: '溴化铝',
+        HBr: '溴化铝',
+        HI: '碘化铝',
+      };
+      // 烷基铝氢化物（如 DIBAL-H: i-Bu2AlH）遇强无机酸（HNO3 / HCl / HBr / HI / HClO4）：
+      // Al–H 与两条 Al–C 键全部彻底质子解断裂，生成无机铝盐 AlX3 + 2 RH↑ + H2↑（严禁残留 R2Al-ONO2）
+      if (center.atomic_num === 13 && isInorganicProtic && STRONG_MONOPROTIC_MINERAL_ACIDS[pFormula]) {
+        const hydAdj = buildAdj(hydCopy);
+        const hydMap = new Map(hydCopy.atoms.map((a) => [a.id, a]));
+        const alkylRoots = (hydAdj.get(center.id) ?? [])
+          .map((e) => e.to)
+          .filter((id) => hydMap.get(id)?.atomic_num === 6);
+        if (alkylRoots.length === 2) {
+          const alCat = makeRawGraph('q-al-min', [makeAtom(1, 13, 3, 0, 0, 0)], []);
+          const alSalt = combineFragmentsAsSalt(
+            [alCat, cloneGraph(pCopy), cloneGraph(pCopy), cloneGraph(pCopy)],
+            'quench-al-mineral-salt'
+          );
+          const extractAlkaneFromRoot = (rootId: number, suffix: string): ChemGraph | null => {
+            const visited = new Set<number>([rootId]);
+            const queue = [rootId];
+            while (queue.length > 0) {
+              const cur = queue.shift()!;
+              for (const edge of hydAdj.get(cur) ?? []) {
+                if (edge.to === center.id || visited.has(edge.to)) continue;
+                visited.add(edge.to);
+                queue.push(edge.to);
+              }
+            }
+            const idMap = new Map<number, number>();
+            const atoms: AtomNode[] = [];
+            for (const a of hydCopy.atoms) {
+              if (!visited.has(a.id)) continue;
+              const nid = atoms.length + 1;
+              idMap.set(a.id, nid);
+              atoms.push({
+                ...a,
+                id: nid,
+                implicit_h: (a.implicit_h ?? 0) + (a.id === rootId ? 1 : 0),
+              });
+            }
+            const bonds = hydCopy.bonds
+              .filter((b) => visited.has(b.from) && visited.has(b.to))
+              .map((b, idx) => ({
+                ...b,
+                id: idx + 1,
+                from: idMap.get(b.from)!,
+                to: idMap.get(b.to)!,
+              }));
+            return atoms.length > 0 ? makeRawGraph(`quench-alkane-${suffix}`, atoms, bonds) : null;
+          };
+          const alk1 = extractAlkaneFromRoot(alkylRoots[0], '1');
+          const alk2 = extractAlkaneFromRoot(alkylRoots[1], '2');
+          if (alSalt && alk1 && alk2) {
+            const f1 = computeSummary(alk1).formula;
+            const f2 = computeSummary(alk2).formula;
+            const alkaneName = (f: string) =>
+              f === 'C4H10' ? '异丁烷' : f === 'C2H6' ? '乙烷' : f === 'CH4' ? '甲烷' : `烷烃 (${f})`;
+            const saltName = STRONG_MONOPROTIC_MINERAL_ACIDS[pFormula];
+            const isNitric = pFormula === 'HNO3';
+            const results: PathwayProductSpec[] = [
+              {
+                graph: alSalt,
+                title: saltName,
+                coeff: 1,
+                notes: isNitric
+                  ? `强酸彻底断裂 Al–H 与两条 Al–C 键生成无机铝盐 ${saltName}（浓硝酸体系剧烈放热，伴随 NO₂ 氧化副反应）`
+                  : `强无机酸彻底断裂 Al–H 与两条 Al–C 键生成无机铝盐 ${saltName}`,
+              },
+            ];
+            if (f1 === f2) {
+              results.push({
+                graph: alk1,
+                title: alkaneName(f1),
+                coeff: 2,
+                isByproduct: true,
+                notes: '两条 Al–C 烷基键质子解断裂释放的烷烃气体',
+              });
+            } else {
+              results.push(
+                { graph: alk1, title: alkaneName(f1), coeff: 1, isByproduct: true, notes: 'Al–C 键质子解断裂产物' },
+                { graph: alk2, title: alkaneName(f2), coeff: 1, isByproduct: true, notes: 'Al–C 键质子解断裂产物' }
+              );
+            }
+            results.push({
+              graph: h2,
+              title: '氢气',
+              coeff: 1,
+              isByproduct: true,
+              notes: isNitric
+                ? 'Al–H 键质子解剧烈放热析出易燃氢气（浓硝酸中可进一步被氧化）'
+                : 'Al–H 键质子解剧烈放热析出易燃氢气（NFPA 易燃 4 / 反应性 3）',
+            });
+            return results;
+          }
+        }
+      }
+
       ohAtom.formal_charge = 0;
       const alSalt = mergeAndBond(hydCopy, center.id, pCopy, ohAtom.id, 1, 'quench-orgal-salt');
       if (alSalt) {

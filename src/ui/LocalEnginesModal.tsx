@@ -177,17 +177,21 @@ export const LocalEnginesModal: React.FC = () => {
                     : edition.id.startsWith('mobile')
                       ? 'Mobile'
                       : 'Web';
-                  const tierLabel = edition.id.endsWith('-extended')
-                    ? 'Extended'
-                    : edition.id.endsWith('-standard')
-                      ? 'Standard'
-                      : 'Lite';
+                  const tierLabel = edition.id === 'web-demo'
+                    ? 'Demo'
+                    : edition.id.endsWith('-extended')
+                      ? 'Extended'
+                      : edition.id.endsWith('-standard')
+                        ? 'Standard'
+                        : 'Lite';
                   const tierClass =
-                    tierLabel === 'Extended'
-                      ? 'cb-tier-gold'
-                      : tierLabel === 'Standard'
-                        ? 'cb-tier-silver'
-                        : 'cb-tier-bronze';
+                    tierLabel === 'Demo'
+                      ? 'cb-tier-demo'
+                      : tierLabel === 'Extended'
+                        ? 'cb-tier-gold'
+                        : tierLabel === 'Standard'
+                          ? 'cb-tier-silver'
+                          : 'cb-tier-bronze';
                   return (
                     <span className="cb-edition-group">
                       <span className="cb-edition-platform px-2 py-0.5 rounded font-mono font-semibold text-[calc(0.6875rem*var(--cb-text-scale))]">

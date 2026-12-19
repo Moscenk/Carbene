@@ -8528,6 +8528,49 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #121（v0.8.2 DIBAL-H + 浓 HNO3 彻底断 Al–H 与双 Al–C 键生成 Al(NO3)3 + 2 i-C4H10↑ + H2↑）
+  try {
+    const mk121 = (id: string, title: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+    const rDibal = deduceUniverseSandboxReaction([
+      mk121('t121-dibal', 'DIBAL-H', 'CC(C)C[AlH]CC(C)C'),
+      mk121('t121-hno3', '浓硝酸', 'O[N+](=O)[O-]'),
+    ]);
+    const formulas = rDibal.newNodes.map((n) => computeSummary(n.graph).formula);
+    const titles = rDibal.newNodes.map((n) => n.title);
+    const hasAlNo3 = formulas.some((f) => f === 'AlN3O9');
+    const hasIsobutane = formulas.some((f) => f === 'C4H10');
+    const hasH2 = formulas.some((f) => f === 'H2');
+    const hasFakeDiisobutyl = formulas.some((f) => f === 'C8H18AlNO3');
+    if (!rDibal.matched || !hasAlNo3 || !hasIsobutane || !hasH2 || hasFakeDiisobutyl) {
+      throw new Error(`DIBAL-H + HNO3 unexpected products: formulas=${formulas.join(',')} titles=${titles.join(',')}`);
+    }
+    results.push({
+      name: '回归测试 #121（v0.8.2 DIBAL-H + 浓 HNO3 全断键生成 Al(NO3)3 + 2 i-C4H10↑ + H2↑）',
+      ok: true,
+      detail: `formulas=${formulas.join(' + ')} | titles=${titles.join(' + ')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #121（v0.8.2 DIBAL-H + 浓 HNO3 全断键生成 Al(NO3)3 + 2 i-C4H10↑ + H2↑）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

@@ -365,10 +365,10 @@ function loadPersistedWorkspaceTabs(): { tabs: WorkspaceTabItem[]; activeTabId: 
       let tabDoc = t.doc;
       let tabActiveNodeId =
         typeof t.activeNodeId === 'string' ? t.activeNodeId : (t.doc.nodes[0]?.id ?? '');
-      // 迁移旧版卡宾教学关：移除旧版直接摊在画布上的独立中间体卡片，统一为与常规画布一致的边内可展开中间体
+      // 迁移旧版卡宾教学关：移除旧版独立中间体卡片与带括号提示的非规范标题
       if (
         tabDoc.id === 'carbene-signature-route' &&
-        (tabDoc.nodes.some((n) => n.kind === 'intermediate' || n.id.startsWith('carb-int-')) ||
+        (tabDoc.nodes.some((n) => n.kind === 'intermediate' || n.id.startsWith('carb-int-') || /[（(]/.test(n.title ?? '')) ||
           tabDoc.edges.some((e) => /点击展开|点击查看/.test(e.reagents_text ?? '')))
       ) {
         tabDoc = buildCarbeneTeachingRouteDoc();
@@ -512,7 +512,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
 
   const nChcl3: CanvasNode = {
     id: 'carb-chcl3',
-    title: '氯仿 (CHCl₃)',
+    title: '氯仿',
     x: 0,
     y: 0,
     graph: buildPresetGraph('carb-chcl3', pChcl3.atoms, pChcl3.bonds, false),
@@ -520,7 +520,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   };
   const nOh: CanvasNode = {
     id: 'carb-oh',
-    title: '氢氧根 (HO⁻)',
+    title: '氢氧根',
     x: 0,
     y: 0,
     kind: 'reagent',
@@ -529,7 +529,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   };
   const nCcl2: CanvasNode = {
     id: 'carb-ccl2',
-    title: '单线态二氯卡宾 (:CCl₂)',
+    title: '二氯卡宾',
     x: 0,
     y: 0,
     spin_label: '单线态 ↑↓ · 109.2°',
@@ -538,7 +538,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   };
   const nButeneA: CanvasNode = {
     id: 'carb-butene-a',
-    title: '顺-2-丁烯 (立体探针)',
+    title: '顺-2-丁烯',
     x: 0,
     y: 0,
     graph: buildPresetGraph('carb-butene-a', pButene.atoms, pButene.bonds, false),
@@ -577,7 +577,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   // === 路线 B：三线态卡宾 :CH2（Logo 133.7°）+ 顺-2-丁烯 -> (边内展开 [1,3-双自由基]) -> 顺 + 反混合产物 ===
   const nCh2Triplet: CanvasNode = {
     id: 'carb-ch2-triplet',
-    title: '三线态卡宾 (:CH₂)',
+    title: '亚甲基',
     x: 0,
     y: 0,
     spin_label: '三线态 ↑↑ · 133.7°',
@@ -586,7 +586,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
   };
   const nButeneB: CanvasNode = {
     id: 'carb-butene-b',
-    title: '顺-2-丁烯 (自由基对照)',
+    title: '顺-2-丁烯',
     x: 0,
     y: 0,
     graph: buildPresetGraph('carb-butene-b', pButene.atoms, pButene.bonds, false),
@@ -770,7 +770,7 @@ function buildTeachingRouteDoc(): CanvasDocument {
 
   const n1: CanvasNode = {
     id: 'teach-node-1',
-    title: '步骤 1 · 1-溴丁烷（起始卤代烃）',
+    title: '1-溴丁烷',
     x: 60,
     y: 110,
     graph: bromobutane,
@@ -778,7 +778,7 @@ function buildTeachingRouteDoc(): CanvasDocument {
   };
   const n2: CanvasNode = {
     id: 'teach-node-2',
-    title: '步骤 2 · 1-丁烯（E2 消除中间体）',
+    title: '1-丁烯',
     x: 490,
     y: 110,
     graph: butene,
@@ -786,7 +786,7 @@ function buildTeachingRouteDoc(): CanvasDocument {
   };
   const n3: CanvasNode = {
     id: 'teach-node-3',
-    title: '步骤 3 · 1,2-环氧丁烷（目标环氧化物）',
+    title: '1,2-环氧丁烷',
     x: 920,
     y: 110,
     graph: epoxybutane,

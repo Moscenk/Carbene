@@ -131,8 +131,24 @@ export const App: React.FC = () => {
   const [showNewTabMenu, setShowNewTabMenu] = useState(false);
   const [tabCtxMenu, setTabCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
   const [closePromptQueue, setClosePromptQueue] = useState<Array<{ id: string; title: string }> | null>(null);
+  const [closePromptMode, setClosePromptMode] = useState<'app' | 'tab'>('app');
   const [closePromptIdx, setClosePromptIdx] = useState(0);
   const [closeBusy, setCloseBusy] = useState(false);
+
+  const requestCloseTab = (tabId: string) => {
+    const st = useWorkspaceStore.getState();
+    const target = st.tabs.find((t) => t.id === tabId);
+    if (!target) return;
+    const targetDoc = target.id === st.activeTabId ? st.doc : target.doc;
+    if (!targetDoc || targetDoc.nodes.length === 0) {
+      closeTab(tabId);
+      return;
+    }
+    const title = (target.id === st.activeTabId ? st.doc.title : target.title) || '未命名画布';
+    setClosePromptMode('tab');
+    setClosePromptQueue([{ id: target.id, title }]);
+    setClosePromptIdx(0);
+  };
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
   const summary = activeNode ? computeSummary(activeNode.graph) : null;
@@ -234,6 +250,7 @@ export const App: React.FC = () => {
             void forceCloseMainWindow();
             return;
           }
+          setClosePromptMode('app');
           setClosePromptQueue(queue);
           setClosePromptIdx(0);
         });
@@ -272,6 +289,12 @@ export const App: React.FC = () => {
       const curItem = closePromptQueue[closePromptIdx];
       if (action === 'save' && curItem) {
         await st.saveTabById(curItem.id);
+      }
+      if (closePromptMode === 'tab') {
+        if (curItem) st.closeTab(curItem.id);
+        setClosePromptQueue(null);
+        setClosePromptIdx(0);
+        return;
       }
       const nextIdx = closePromptIdx + 1;
       if (nextIdx >= closePromptQueue.length) {
@@ -336,7 +359,7 @@ export const App: React.FC = () => {
         (isTauriRuntime() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w')
       ) {
         e.preventDefault();
-        closeTab(useWorkspaceStore.getState().activeTabId);
+        requestCloseTab(useWorkspaceStore.getState().activeTabId);
         return;
       }
       if (
@@ -489,7 +512,7 @@ export const App: React.FC = () => {
                 onAuxClick={(e) => {
                   if (e.button === 1) {
                     e.preventDefault();
-                    closeTab(tab.id);
+                    requestCloseTab(tab.id);
                   }
                 }}
                 onContextMenu={(e) => {
@@ -561,7 +584,7 @@ export const App: React.FC = () => {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    closeTab(tab.id);
+                    requestCloseTab(tab.id);
                   }}
                   aria-label="Close tab"
                   title={tabs.length <= 1 ? (locale === 'en' ? 'Reset to blank canvas' : '关闭并重置为空白画布') : (locale === 'en' ? 'Close tab (Alt+W)' : '关闭标签页 (Alt+W)')}
@@ -706,7 +729,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                closeTab(tabCtxMenu.tabId);
+                requestCloseTab(tabCtxMenu.tabId);
                 setTabCtxMenu(null);
               }}
               className="w-full text-left px-3 py-1.5 hover:bg-rose-500/20 text-rose-300 border-t border-slate-800"
@@ -894,7 +917,7 @@ export const App: React.FC = () => {
                 保存
               </button>
             </div>
-            {closePromptQueue.length >= 1 && (
+            {closePromptMode === 'app' && closePromptQueue.length > 1 && (
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
                 <button
                   type="button"

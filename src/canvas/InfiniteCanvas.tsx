@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   Edit3,
+  Flame,
   FlaskConical,
   FolderOpen,
   GraduationCap,
@@ -17,16 +18,22 @@ import {
   HelpCircle,
   LayoutGrid,
   Maximize2,
+  Moon,
   MousePointer2,
   Play,
   Plus,
   Redo2,
   RotateCcw,
+  Snowflake,
   Sparkles,
   Square,
+  Sun,
+  Thermometer,
   Trash2,
   Undo2,
+  Waves,
   X,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -267,57 +274,152 @@ export const InfiniteCanvas: React.FC = () => {
     }
   }, [sandboxConditions.pressureAtm, pressureUnit, isPressureFocused]);
 
+  const [lightUnit, setLightUnit] = useState<'nm' | 'eV' | 'kJ/mol'>('nm');
+  const [openConditionPreset, setOpenConditionPreset] = useState<'temp' | 'pressure' | 'light' | null>(null);
+  const conditionBarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openConditionPreset) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (conditionBarRef.current && !conditionBarRef.current.contains(e.target as Node)) {
+        setOpenConditionPreset(null);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenConditionPreset(null);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openConditionPreset]);
+
+  const nmToLightUnitValue = (nm: number, unit: 'nm' | 'eV' | 'kJ/mol'): number => {
+    if (unit === 'eV') return Math.round((1239.84193 / nm) * 1000) / 1000;
+    if (unit === 'kJ/mol') return Math.round((119626.57 / nm) * 10) / 10;
+    return Math.round(nm * 10) / 10;
+  };
+  const lightUnitValueToNm = (v: number, unit: 'nm' | 'eV' | 'kJ/mol'): number => {
+    const rawNm = unit === 'eV' ? 1239.84193 / v : unit === 'kJ/mol' ? 119626.57 / v : v;
+    return Math.round(Math.max(10, Math.min(100000, rawNm)) * 10) / 10;
+  };
+
   const [wavelengthDraft, setWavelengthDraft] = useState<string>(() =>
-    sandboxConditions.wavelengthNm ? String(sandboxConditions.wavelengthNm) : ''
+    sandboxConditions.wavelengthNm ? String(nmToLightUnitValue(sandboxConditions.wavelengthNm, 'nm')) : ''
   );
   const [isWaveFocused, setIsWaveFocused] = useState(false);
   useEffect(() => {
     if (!isWaveFocused) {
-      setWavelengthDraft(sandboxConditions.wavelengthNm ? String(sandboxConditions.wavelengthNm) : '');
+      setWavelengthDraft(
+        sandboxConditions.wavelengthNm ? String(nmToLightUnitValue(sandboxConditions.wavelengthNm, lightUnit)) : ''
+      );
     }
-  }, [sandboxConditions.wavelengthNm, isWaveFocused]);
+  }, [sandboxConditions.wavelengthNm, lightUnit, isWaveFocused]);
 
-  const commitWavelengthDraft = (raw: string) => {
+  const commitWavelengthDraft = (raw: string, unit: 'nm' | 'eV' | 'kJ/mol' = lightUnit) => {
     const trimmed = raw.trim();
-    if (trimmed === '' || trimmed === '0') {
+    if (trimmed === '' || trimmed === '0' || trimmed === '无') {
       setSandboxConditions({ wavelengthNm: null, lightMode: 'dark' });
       setWavelengthDraft('');
       return;
     }
     const parsed = Number(trimmed);
     if (Number.isFinite(parsed) && parsed > 0) {
-      const clamped = Math.round(Math.max(10, Math.min(100000, parsed)) * 10) / 10;
+      const clampedNm = lightUnitValueToNm(parsed, unit);
       const band =
-        clamped < 280 ? 'uvc' : clamped < 315 ? 'uvb' : clamped < 400 ? 'uva' : clamped <= 700 ? 'vis' : 'ir';
-      setSandboxConditions({ wavelengthNm: clamped, lightMode: band });
-      setWavelengthDraft(String(clamped));
+        clampedNm < 280 ? 'uvc' : clampedNm < 315 ? 'uvb' : clampedNm < 400 ? 'uva' : clampedNm <= 700 ? 'vis' : 'ir';
+      setSandboxConditions({ wavelengthNm: clampedNm, lightMode: band });
+      setWavelengthDraft(String(nmToLightUnitValue(clampedNm, unit)));
     } else {
-      setWavelengthDraft(sandboxConditions.wavelengthNm ? String(sandboxConditions.wavelengthNm) : '');
+      setWavelengthDraft(
+        sandboxConditions.wavelengthNm ? String(nmToLightUnitValue(sandboxConditions.wavelengthNm, unit)) : ''
+      );
     }
   };
 
-  const getTempStatusLabel = (k: number): string => {
-    if (k < 250) return '极低温';
-    if (k < 283) return '低温';
-    if (k <= 313) return '常温';
-    if (k <= 423) return '加热';
-    if (k < 773) return '高温';
-    return '超高温';
+  const getTempStatusMeta = (k: number) => {
+    if (k < 120) return { label: '深冷', tone: 'bg-violet-500/15 border-violet-500/45 text-violet-300', icon: 'snowflake' as const };
+    if (k < 220) return { label: '极低温', tone: 'bg-indigo-500/15 border-indigo-500/45 text-indigo-300', icon: 'snowflake' as const };
+    if (k < 280) return { label: '低温', tone: 'bg-blue-500/15 border-blue-500/45 text-blue-300', icon: 'snowflake' as const };
+    if (k <= 320) return { label: '常温', tone: 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300', icon: 'thermometer' as const };
+    if (k <= 480) return { label: '加热', tone: 'bg-yellow-500/15 border-yellow-500/45 text-yellow-300', icon: 'flame' as const };
+    if (k < 1200) return { label: '高温', tone: 'bg-orange-500/15 border-orange-500/45 text-orange-300', icon: 'flame' as const };
+    return { label: '超高温', tone: 'bg-rose-500/15 border-rose-500/45 text-rose-300', icon: 'flame' as const };
   };
-  const getPressureStatusLabel = (atm: number): string => {
-    if (atm < 0.01) return '真空';
-    if (atm < 0.8) return '低压';
-    if (atm <= 1.5) return '常压';
-    if (atm <= 50) return '高压';
-    return '超高压';
+  const getTempStatusLabel = (k: number): string => getTempStatusMeta(k).label;
+
+  const getPressureStatusMeta = (atm: number) => {
+    if (atm < 0.01) return { label: '真空', tone: 'bg-violet-500/15 border-violet-500/45 text-violet-300', angle: -90 as number | null };
+    if (atm < 0.8) return { label: '低压', tone: 'bg-blue-500/15 border-blue-500/45 text-blue-300', angle: -45 as number | null };
+    if (atm <= 1.5) return { label: '常压', tone: 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300', angle: 0 as number | null };
+    if (atm <= 50) return { label: '高压', tone: 'bg-yellow-500/15 border-yellow-500/45 text-yellow-300', angle: 45 as number | null };
+    if (atm <= 500) return { label: '超高压', tone: 'bg-orange-500/15 border-orange-500/45 text-orange-300', angle: 90 as number | null };
+    return { label: '超超高压', tone: 'bg-rose-500/15 border-rose-500/45 text-rose-300', angle: null as number | null };
   };
-  const getWavelengthStatusLabel = (nm?: number | null): string => {
-    if (nm == null || !Number.isFinite(nm) || nm <= 0) return '暗态';
-    if (nm < 280) return 'UVC';
-    if (nm < 315) return 'UVB';
-    if (nm < 400) return 'UVA';
-    if (nm <= 700) return '可见光';
-    return '红外线';
+  const getPressureStatusLabel = (atm: number): string => getPressureStatusMeta(atm).label;
+
+  const getWavelengthStatusMeta = (nm?: number | null) => {
+    if (nm == null || !Number.isFinite(nm) || nm <= 0) {
+      return { label: '暗态', tone: 'bg-slate-800/80 border-slate-600/70 text-slate-300', icon: 'moon' as const };
+    }
+    if (nm < 280) return { label: 'UVC', tone: 'bg-violet-500/15 border-violet-500/45 text-violet-300', icon: 'zap' as const };
+    if (nm < 315) return { label: 'UVB', tone: 'bg-violet-500/15 border-violet-500/45 text-violet-300', icon: 'zap' as const };
+    if (nm < 400) return { label: 'UVA', tone: 'bg-indigo-500/15 border-indigo-500/45 text-indigo-300', icon: 'sparkles' as const };
+    if (nm <= 700) return { label: '可见光', tone: 'bg-amber-500/15 border-amber-500/45 text-amber-300', icon: 'sun' as const };
+    return { label: '红外线', tone: 'bg-rose-500/15 border-rose-500/45 text-rose-300', icon: 'waves' as const };
+  };
+  const getWavelengthStatusLabel = (nm?: number | null): string => getWavelengthStatusMeta(nm).label;
+
+  const renderPressureStatusIcon = (atm: number) => {
+    const meta = getPressureStatusMeta(atm);
+    if (meta.angle === null) {
+      return (
+        <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" aria-hidden="true">
+          <path
+            d="M12 2.2L14.3 7.6L19.9 5.1L16.9 10.3L22 12L16.9 13.7L19.9 18.9L14.3 16.4L12 21.8L9.7 16.4L4.1 18.9L7.1 13.7L2 12L7.1 10.3L4.1 5.1L9.7 7.6Z"
+            fill="currentColor"
+            fillOpacity="0.22"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <circle cx="12" cy="12" r="2.1" fill="currentColor" />
+        </svg>
+      );
+    }
+    return (
+      <svg viewBox="0 0 24 24" className="w-3.5 h-3.5" fill="none" aria-hidden="true">
+        <path
+          d="M4.2 16.2A8.5 8.5 0 1 1 19.8 16.2"
+          stroke="currentColor"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+          opacity="0.78"
+        />
+        <g transform={`rotate(${meta.angle} 12 14)`}>
+          <line x1="12" y1="14" x2="12" y2="6.6" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+        </g>
+        <circle cx="12" cy="14" r="1.8" fill="currentColor" />
+      </svg>
+    );
+  };
+
+  const renderTempStatusIcon = (k: number) => {
+    const icon = getTempStatusMeta(k).icon;
+    if (icon === 'snowflake') return <Snowflake className="w-3.5 h-3.5" />;
+    if (icon === 'flame') return <Flame className="w-3.5 h-3.5" />;
+    return <Thermometer className="w-3.5 h-3.5" />;
+  };
+
+  const renderLightStatusIcon = (nm?: number | null) => {
+    const icon = getWavelengthStatusMeta(nm).icon;
+    if (icon === 'moon') return <Moon className="w-3.5 h-3.5" />;
+    if (icon === 'zap') return <Zap className="w-3.5 h-3.5" />;
+    if (icon === 'sparkles') return <Sparkles className="w-3.5 h-3.5" />;
+    if (icon === 'sun') return <Sun className="w-3.5 h-3.5" />;
+    return <Waves className="w-3.5 h-3.5" />;
   };
 
   const tempKToUnitValue = (k: number, unit: 'K' | 'C' | 'F'): number => {
@@ -2636,385 +2738,470 @@ export const InfiniteCanvas: React.FC = () => {
       {/* 多选悬浮快捷操作条 */}
       {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length >= 2 && (
         <div
+          ref={conditionBarRef}
           data-layer="overlay"
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
-          className="cb-bauhaus-card cb-selection-bar absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center max-w-[92vw] gap-1.5 px-3 py-1.5 bg-slate-900 text-xs"
+          className="cb-bauhaus-card cb-selection-bar absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center max-w-[96vw] gap-1.5 px-3 py-1.5 bg-slate-900 text-xs"
         >
-          <span className="text-sky-300 font-semibold px-1">
-            已框选 {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length} 项
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              void deduceSandboxReactionOnCanvas(selectedNodeIds).then((res) => {
-                window.setTimeout(() => {
-                  const laid = autoLayoutCanvas();
-                  fitBoundsToViewport(laid.bounds);
-                }, 30);
-                if (res.matched && res.atlasId) {
-                  setAtlasModalId(res.atlasId);
-                  setShowAtlasModal(true);
-                }
-              });
-            }}
-            className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold"
-          >
-            <Sparkles className="w-3 h-3" />
-            混合推演
-          </button>
-          {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length === 2 && (
+          {/* 第一行：多选操作 + 当量 + 溶剂 + 恢复足量 + 清空 */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <span className="text-sky-300 font-semibold px-1">
+              已框选 {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length} 项
+            </span>
             <button
               type="button"
-              onClick={() => void connectNodesWithReaction(selectedNodeIds[0], selectedNodeIds[1])}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+              onClick={() => {
+                void deduceSandboxReactionOnCanvas(selectedNodeIds).then((res) => {
+                  window.setTimeout(() => {
+                    const laid = autoLayoutCanvas();
+                    fitBoundsToViewport(laid.bounds);
+                  }, 30);
+                  if (res.matched && res.atlasId) {
+                    setAtlasModalId(res.atlasId);
+                    setShowAtlasModal(true);
+                  }
+                });
+              }}
+              className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold"
             >
-              <ArrowRight className="w-3 h-3" />
-              建反应边
+              <Sparkles className="w-3 h-3" />
+              混合推演
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              const selected = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
-              if (selected.length < 2) return;
-              const avgY = Math.round(selected.reduce((s, n) => s + n.y, 0) / selected.length);
-              // 按 (x, y) 排序并强制最小水平间距（276px），彻底防止垂直叠放的卡片水平对齐后重合消失
-              const sorted = [...selected].sort((a, b) => (a.x - b.x) || (a.y - b.y));
-              const MIN_GAP_X = 276;
-              let cursorX = sorted[0].x;
-              const moves = sorted.map((n, idx) => {
-                const targetX = idx === 0 ? n.x : Math.max(n.x, cursorX + MIN_GAP_X);
-                cursorX = targetX;
-                return { nodeId: n.id, x: Math.round(targetX), y: avgY };
-              });
-              moveNodesBatch(moves);
-            }}
-            className="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
-          >
-            水平对齐
-          </button>
-          <button
-            type="button"
-            onClick={() => duplicateNodes(selectedNodeIds)}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
-            title="复制选中卡片 (Ctrl+D)"
-          >
-            <Copy className="w-3 h-3" />
-            复制
-          </button>
-          <button
-            type="button"
-            onClick={() => void deleteNodesBatch(selectedNodeIds)}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300"
-            title="批量删除 (Delete)"
-          >
-            <Trash2 className="w-3 h-3" />
-            删除
-          </button>
-          <span className="h-3.5 w-px bg-slate-700 mx-0.5" />
-          <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300" title="关键试剂相对底物的摩尔当量">
-            <span>当量</span>
-            <input
-              type="number"
-              min={0.1}
-              max={20}
-              step="any"
-              value={sandboxConditions.equiv}
-              onChange={(e) => setSandboxConditions({ equiv: Math.max(0.1, Number(e.target.value) || 1) })}
-              className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
-            />
-          </label>
-          <div
-            className="inline-flex items-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300"
-            title="光照波长 hν（留空或 0 为暗态热反应；支持 10–100000 nm；右侧状态框可一键选择波段预设）"
-          >
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="暗态"
-              value={wavelengthDraft}
-              onFocus={() => setIsWaveFocused(true)}
-              onChange={(e) => {
-                const raw = e.target.value;
-                setWavelengthDraft(raw);
-                const trimmed = raw.trim();
-                if (trimmed === '' || trimmed === '0') {
-                  setSandboxConditions({ wavelengthNm: null, lightMode: 'dark' });
-                } else if (trimmed !== '.') {
-                  const parsed = Number(trimmed);
-                  if (Number.isFinite(parsed) && parsed > 0) {
-                    const clamped = Math.round(Math.max(10, Math.min(100000, parsed)) * 10) / 10;
-                    const band =
-                      clamped < 280 ? 'uvc' : clamped < 315 ? 'uvb' : clamped < 400 ? 'uva' : clamped <= 700 ? 'vis' : 'ir';
-                    setSandboxConditions({ wavelengthNm: clamped, lightMode: band });
-                  }
-                }
-              }}
-              onBlur={(e) => {
-                setIsWaveFocused(false);
-                commitWavelengthDraft(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  commitWavelengthDraft(wavelengthDraft);
-                  (e.currentTarget as HTMLInputElement).blur();
-                } else if (e.key === 'Escape') {
-                  setWavelengthDraft(sandboxConditions.wavelengthNm ? String(sandboxConditions.wavelengthNm) : '');
-                  (e.currentTarget as HTMLInputElement).blur();
-                }
-              }}
-              className={`w-14 px-1.5 py-0.5 rounded bg-slate-950 border font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none ${
-                sandboxConditions.wavelengthNm
-                  ? 'border-violet-400/70 text-violet-300 focus:border-violet-300'
-                  : 'border-slate-700 text-slate-400 focus:border-violet-400'
-              }`}
-            />
-            <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-0.5">nm</span>
-            <select
-              value=""
-              onChange={(e) => {
-                const v = e.target.value;
-                if (!v) return;
-                if (v === 'dark') {
-                  setSandboxConditions({ wavelengthNm: null, lightMode: 'dark' });
-                  setWavelengthDraft('');
-                } else {
-                  const nm = Number(v);
-                  if (Number.isFinite(nm) && nm > 0) {
-                    const band =
-                      nm < 280 ? 'uvc' : nm < 315 ? 'uvb' : nm < 400 ? 'uva' : nm <= 700 ? 'vis' : 'ir';
-                    setSandboxConditions({ wavelengthNm: nm, lightMode: band });
-                    setWavelengthDraft(String(nm));
-                  }
-                }
-              }}
-              aria-label="光照波段状态与预设"
-              title={
-                sandboxConditions.wavelengthNm
-                  ? `当前：${getWavelengthStatusLabel(sandboxConditions.wavelengthNm)}（${sandboxConditions.wavelengthNm} nm，E ≈ ${Math.round(119627 / sandboxConditions.wavelengthNm)} kJ/mol）· 点击一键切换波段预设`
-                  : '当前：暗态（无光照）· 点击一键选择光照波段预设'
-              }
-              className={`px-1 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-medium cursor-pointer focus:outline-none ${
-                sandboxConditions.wavelengthNm
-                  ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
-                  : 'bg-slate-950 border-slate-700 text-slate-300'
-              }`}
-            >
-              <option value="">{getWavelengthStatusLabel(sandboxConditions.wavelengthNm)}</option>
-              <option value="dark">暗态（无光照）</option>
-              <option value="254">UVC 深紫外 · 254 nm</option>
-              <option value="302">UVB 中紫外 · 302 nm</option>
-              <option value="365">UVA 近紫外 · 365 nm</option>
-              <option value="450">可见光 蓝光 · 450 nm</option>
-              <option value="532">可见光 绿光 · 532 nm</option>
-              <option value="808">红外线 NIR · 808 nm</option>
-            </select>
-          </div>
-          <div className="inline-flex items-center gap-1">
-            <select
-              value={sandboxConditions.solvent}
-              onChange={(e) => setSandboxConditions({ solvent: e.target.value as SandboxSolvent })}
-              className={`px-1.5 py-0.5 rounded bg-slate-950 border text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))] ${
-                solventRec.avoidSolvents.includes(sandboxConditions.solvent)
-                  ? 'border-rose-500/70 text-rose-200'
-                  : 'border-slate-700'
-              }`}
-              title={`反应溶剂体系（推荐：${solventRec.label} — ${solventRec.reason}）`}
-            >
-              {(
-                [
-                  ['neat', '无溶剂'],
-                  ['water', '水 H₂O'],
-                  ['ccl4', '四氯化碳 CCl₄'],
-                  ['dcm', '二氯甲烷 DCM'],
-                  ['anhydrous_thf', '无水 THF'],
-                  ['toluene', '甲苯 Toluene'],
-                  ['acetonitrile', '乙腈 MeCN'],
-                  ['dmso', 'DMSO'],
-                  ['dmf', 'DMF'],
-                  ['protic_alcohol', '醇相 ROH'],
-                  ['liquid_nh3', '液氨 NH₃(l)'],
-                ] as Array<[SandboxSolvent, string]>
-              ).map(([val, lbl]) => (
-                <option key={val} value={val}>
-                  {lbl}
-                  {solventRec.solvent === val ? ' ★ 推荐' : solventRec.avoidSolvents.includes(val) ? ' ⚠️ 慎用' : ''}
-                </option>
-              ))}
-            </select>
-            {sandboxConditions.solvent !== solventRec.solvent && (
+            {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length === 2 && (
               <button
                 type="button"
-                onClick={() => setSandboxConditions({ solvent: solventRec.solvent })}
-                title={solventRec.reason}
-                className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
+                onClick={() => void connectNodesWithReaction(selectedNodeIds[0], selectedNodeIds[1])}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
               >
-                推荐:{solventRec.label}
+                <ArrowRight className="w-3 h-3" />
+                建反应边
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                const selected = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
+                if (selected.length < 2) return;
+                const avgY = Math.round(selected.reduce((s, n) => s + n.y, 0) / selected.length);
+                // 按 (x, y) 排序并强制最小水平间距（276px），彻底防止垂直叠放的卡片水平对齐后重合消失
+                const sorted = [...selected].sort((a, b) => (a.x - b.x) || (a.y - b.y));
+                const MIN_GAP_X = 276;
+                let cursorX = sorted[0].x;
+                const moves = sorted.map((n, idx) => {
+                  const targetX = idx === 0 ? n.x : Math.max(n.x, cursorX + MIN_GAP_X);
+                  cursorX = targetX;
+                  return { nodeId: n.id, x: Math.round(targetX), y: avgY };
+                });
+                moveNodesBatch(moves);
+              }}
+              className="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
+              title="将已选卡片水平对齐并自动展开间距"
+            >
+              对齐
+            </button>
+            <button
+              type="button"
+              onClick={() => duplicateNodes(selectedNodeIds)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
+              title="复制选中卡片 (Ctrl+D)"
+            >
+              <Copy className="w-3 h-3" />
+              复制
+            </button>
+            <button
+              type="button"
+              onClick={() => void deleteNodesBatch(selectedNodeIds)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-500/20 hover:bg-rose-500/30 text-rose-300"
+              title="批量删除 (Delete)"
+            >
+              <Trash2 className="w-3 h-3" />
+              删除
+            </button>
+            <span className="h-3.5 w-px bg-slate-700 mx-0.5" />
+            <label className="inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300" title="关键试剂相对底物的摩尔当量">
+              <span>当量</span>
+              <input
+                type="number"
+                min={0.1}
+                max={20}
+                step="any"
+                value={sandboxConditions.equiv}
+                onChange={(e) => setSandboxConditions({ equiv: Math.max(0.1, Number(e.target.value) || 1) })}
+                className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
+              />
+            </label>
+            <div className="inline-flex items-center gap-1">
+              <select
+                value={sandboxConditions.solvent}
+                onChange={(e) => setSandboxConditions({ solvent: e.target.value as SandboxSolvent })}
+                className={`px-1.5 py-0.5 rounded bg-slate-950 border text-slate-200 text-[calc(0.6875rem*var(--cb-text-scale))] ${
+                  solventRec.avoidSolvents.includes(sandboxConditions.solvent)
+                    ? 'border-rose-500/70 text-rose-200'
+                    : 'border-slate-700'
+                }`}
+                title={`反应溶剂体系（推荐：${solventRec.label} — ${solventRec.reason}）`}
+              >
+                {(
+                  [
+                    ['neat', '无溶剂'],
+                    ['water', '水 H₂O'],
+                    ['ccl4', '四氯化碳 CCl₄'],
+                    ['dcm', '二氯甲烷 DCM'],
+                    ['anhydrous_thf', '无水 THF'],
+                    ['toluene', '甲苯 Toluene'],
+                    ['acetonitrile', '乙腈 MeCN'],
+                    ['dmso', 'DMSO'],
+                    ['dmf', 'DMF'],
+                    ['protic_alcohol', '醇相 ROH'],
+                    ['liquid_nh3', '液氨 NH₃(l)'],
+                  ] as Array<[SandboxSolvent, string]>
+                ).map(([val, lbl]) => (
+                  <option key={val} value={val}>
+                    {lbl}
+                    {solventRec.solvent === val ? ' ★ 推荐' : solventRec.avoidSolvents.includes(val) ? ' ⚠️ 慎用' : ''}
+                  </option>
+                ))}
+              </select>
+              {sandboxConditions.solvent !== solventRec.solvent && (
+                <button
+                  type="button"
+                  onClick={() => setSandboxConditions({ solvent: solventRec.solvent })}
+                  title={solventRec.reason}
+                  className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
+                >
+                  推荐:{solventRec.label}
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => resetAllStoichiometryToDefault(selectedNodeIds)}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
+              title="将已选物质的反应计量数一键恢复为默认足量（自动配平）"
+            >
+              <RotateCcw className="w-3 h-3 text-sky-300" />
+              恢复足量
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpenConditionPreset(null);
+                selectNode('');
+              }}
+              className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 ml-0.5"
+              title="清空多选"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <div
-            className="inline-flex items-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300"
-            title="反应温度（支持 0–9999 K，可切换 K / °C / °F，回车或失焦生效）"
-          >
-            <input
-              type="text"
-              inputMode="decimal"
-              value={tempDraft}
-              onFocus={() => setIsTempFocused(true)}
-              onChange={(e) => {
-                const raw = e.target.value;
-                setTempDraft(raw);
-                const trimmed = raw.trim();
-                if (trimmed !== '' && trimmed !== '-' && trimmed !== '.' && trimmed !== '-.') {
-                  const parsed = Number(trimmed);
-                  if (Number.isFinite(parsed)) {
-                    const nextK = unitValueToTempK(parsed, tempUnit);
-                    setSandboxConditions({ tempK: nextK });
+
+          {/* 第二行：温度 · 压力 · 光照 严格同行排布（点击单位自动换算，点击彩色图标打开预设面板） */}
+          <div className="cb-conditions-row flex flex-nowrap items-center justify-center gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+            {/* 温度 */}
+            <div className="relative inline-flex items-center gap-1">
+              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">温度</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={tempDraft}
+                onFocus={() => setIsTempFocused(true)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setTempDraft(raw);
+                  const trimmed = raw.trim();
+                  if (trimmed !== '' && trimmed !== '-' && trimmed !== '.' && trimmed !== '-.') {
+                    const parsed = Number(trimmed);
+                    if (Number.isFinite(parsed)) {
+                      setSandboxConditions({ tempK: unitValueToTempK(parsed, tempUnit) });
+                    }
                   }
-                }
-              }}
-              onBlur={(e) => {
-                setIsTempFocused(false);
-                commitTempDraft(e.target.value, tempUnit);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  commitTempDraft(tempDraft, tempUnit);
-                  (e.currentTarget as HTMLInputElement).blur();
-                } else if (e.key === 'Escape') {
-                  setTempDraft(String(tempKToUnitValue(sandboxConditions.tempK, tempUnit)));
-                  (e.currentTarget as HTMLInputElement).blur();
-                }
-              }}
-              className="w-16 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-amber-400"
-            />
-            <select
-              value={tempUnit}
-              onChange={(e) => {
-                const nextUnit = e.target.value as 'K' | 'C' | 'F';
-                setTempUnit(nextUnit);
-                setTempDraft(String(tempKToUnitValue(sandboxConditions.tempK, nextUnit)));
-              }}
-              aria-label="温度单位"
-              className="px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-amber-400"
-            >
-              <option value="K">K</option>
-              <option value="C">°C</option>
-              <option value="F">°F</option>
-            </select>
-            <select
-              value=""
-              onChange={(e) => {
-                const k = Number(e.target.value);
-                if (Number.isFinite(k) && k > 0) {
-                  setSandboxConditions({ tempK: k });
-                  setTempDraft(String(tempKToUnitValue(k, tempUnit)));
-                }
-              }}
-              aria-label="温度状态与预设"
-              title={`当前温区：${getTempStatusLabel(sandboxConditions.tempK)}（${Math.round(sandboxConditions.tempK)} K）· 点击一键选择常用温度`}
-              className="px-1 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[calc(0.625rem*var(--cb-text-scale))] font-medium cursor-pointer focus:outline-none"
-            >
-              <option value="">{getTempStatusLabel(sandboxConditions.tempK)}</option>
-              <option value="195.15">极低温 · 干冰浴 −78°C (195 K)</option>
-              <option value="273.15">低温 · 冰水浴 0°C (273 K)</option>
-              <option value="298.15">常温 · 25°C (298 K)</option>
-              <option value="353.15">加热 · 回流 80°C (353 K)</option>
-              <option value="473.15">高温 · 200°C (473 K)</option>
-              <option value="1073.15">超高温 · 煅烧 800°C (1073 K)</option>
-            </select>
-          </div>
-          <div
-            className="inline-flex items-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300"
-            title="反应压力（支持 0.0001–10000 atm，可切换 atm / bar / kPa / MPa，影响气相平衡与 ΔG）"
-          >
-            <input
-              type="text"
-              inputMode="decimal"
-              value={pressureDraft}
-              onFocus={() => setIsPressureFocused(true)}
-              onChange={(e) => {
-                const raw = e.target.value;
-                setPressureDraft(raw);
-                const trimmed = raw.trim();
-                if (trimmed !== '' && trimmed !== '.') {
-                  const parsed = Number(trimmed);
-                  if (Number.isFinite(parsed) && parsed > 0) {
-                    setSandboxConditions({ pressureAtm: unitValueToPressureAtm(parsed, pressureUnit) });
+                }}
+                onBlur={(e) => {
+                  setIsTempFocused(false);
+                  commitTempDraft(e.target.value, tempUnit);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    commitTempDraft(tempDraft, tempUnit);
+                    (e.currentTarget as HTMLInputElement).blur();
+                  } else if (e.key === 'Escape') {
+                    setTempDraft(String(tempKToUnitValue(sandboxConditions.tempK, tempUnit)));
+                    (e.currentTarget as HTMLInputElement).blur();
                   }
+                }}
+                title="反应温度（支持 0–9999 K，回车或失焦生效）"
+                className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-amber-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const order: Array<'K' | 'C' | 'F'> = ['K', 'C', 'F'];
+                  const nextUnit = order[(order.indexOf(tempUnit) + 1) % order.length];
+                  setTempUnit(nextUnit);
+                  setTempDraft(String(tempKToUnitValue(sandboxConditions.tempK, nextUnit)));
+                }}
+                aria-label="切换温度单位"
+                title="点击循环切换温度单位（K → °C → °F，自动换算数值）"
+                className="min-w-[26px] px-1 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-center whitespace-nowrap"
+              >
+                {tempUnit === 'K' ? 'K' : tempUnit === 'C' ? '°C' : '°F'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenConditionPreset((prev) => (prev === 'temp' ? null : 'temp'))}
+                aria-label="温度状态与预设"
+                title={`当前温区：${getTempStatusLabel(sandboxConditions.tempK)}（${formatTempDisplay(sandboxConditions.tempK, tempUnit)}）· 点击选择常用温区`}
+                className={`inline-flex items-center justify-center w-6 h-6 rounded border transition-colors ${getTempStatusMeta(sandboxConditions.tempK).tone}`}
+              >
+                {renderTempStatusIcon(sandboxConditions.tempK)}
+              </button>
+              {openConditionPreset === 'temp' && (
+                <div className="absolute top-full left-0 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
+                  <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
+                    温区预设（开尔文七档彩虹）
+                  </div>
+                  {(
+                    [
+                      { k: 77, name: '深冷', sub: '< 120 K · 液氮 77 K', dot: 'text-violet-300' },
+                      { k: 195, name: '极低温', sub: '120–220 K · 干冰浴 195 K', dot: 'text-indigo-300' },
+                      { k: 273, name: '低温', sub: '220–280 K · 冰水浴 273 K', dot: 'text-blue-300' },
+                      { k: 298, name: '常温', sub: '280–320 K · 室温 298 K', dot: 'text-emerald-300' },
+                      { k: 353, name: '加热', sub: '320–480 K · 回流 353 K', dot: 'text-yellow-300' },
+                      { k: 800, name: '高温', sub: '480–1200 K · 管式炉 800 K', dot: 'text-orange-300' },
+                      { k: 1500, name: '超高温', sub: '≥ 1200 K · 烧结 1500 K', dot: 'text-rose-300' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.k}
+                      type="button"
+                      onClick={() => {
+                        setSandboxConditions({ tempK: item.k });
+                        setTempDraft(String(tempKToUnitValue(item.k, tempUnit)));
+                        setOpenConditionPreset(null);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
+                    >
+                      <span className={`font-semibold ${item.dot}`}>{item.name}</span>
+                      <span className="text-[10px] font-mono text-slate-400">{item.sub}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <span className="h-3.5 w-px bg-slate-700" />
+
+            {/* 压力 */}
+            <div className="relative inline-flex items-center gap-1">
+              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">压力</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={pressureDraft}
+                onFocus={() => setIsPressureFocused(true)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setPressureDraft(raw);
+                  const trimmed = raw.trim();
+                  if (trimmed !== '' && trimmed !== '.') {
+                    const parsed = Number(trimmed);
+                    if (Number.isFinite(parsed) && parsed > 0) {
+                      setSandboxConditions({ pressureAtm: unitValueToPressureAtm(parsed, pressureUnit) });
+                    }
+                  }
+                }}
+                onBlur={(e) => {
+                  setIsPressureFocused(false);
+                  commitPressureDraft(e.target.value, pressureUnit);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    commitPressureDraft(pressureDraft, pressureUnit);
+                    (e.currentTarget as HTMLInputElement).blur();
+                  } else if (e.key === 'Escape') {
+                    setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, pressureUnit)));
+                    (e.currentTarget as HTMLInputElement).blur();
+                  }
+                }}
+                title="反应压力（支持 0.0001–10000 atm，影响气相平衡与 ΔG）"
+                className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-cyan-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-cyan-400"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const order: Array<'atm' | 'bar' | 'kPa' | 'MPa'> = ['atm', 'bar', 'kPa', 'MPa'];
+                  const nextUnit = order[(order.indexOf(pressureUnit) + 1) % order.length];
+                  setPressureUnit(nextUnit);
+                  setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, nextUnit)));
+                }}
+                aria-label="切换压力单位"
+                title="点击循环切换压力单位（atm → bar → kPa → MPa，自动换算数值）"
+                className="min-w-[30px] px-1 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-center whitespace-nowrap"
+              >
+                {pressureUnit}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenConditionPreset((prev) => (prev === 'pressure' ? null : 'pressure'))}
+                aria-label="压力状态与预设"
+                title={`当前压区：${getPressureStatusLabel(sandboxConditions.pressureAtm ?? 1.0)}（${formatPressureDisplay(sandboxConditions.pressureAtm ?? 1.0, pressureUnit)}）· 点击选择常用压力`}
+                className={`inline-flex items-center justify-center w-6 h-6 rounded border transition-colors ${getPressureStatusMeta(sandboxConditions.pressureAtm ?? 1.0).tone}`}
+              >
+                {renderPressureStatusIcon(sandboxConditions.pressureAtm ?? 1.0)}
+              </button>
+              {openConditionPreset === 'pressure' && (
+                <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
+                  <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
+                    压力预设（六档指针 / 爆压）
+                  </div>
+                  {(
+                    [
+                      { atm: 0.001, name: '真空', sub: '< 0.01 atm · 0.001 atm', dot: 'text-violet-300' },
+                      { atm: 0.1, name: '低压', sub: '0.01–0.8 atm · 减压 0.1 atm', dot: 'text-blue-300' },
+                      { atm: 1, name: '常压', sub: '0.8–1.5 atm · 标准 1 atm', dot: 'text-emerald-300' },
+                      { atm: 10, name: '高压', sub: '1.5–50 atm · 高压釜 10 atm', dot: 'text-yellow-300' },
+                      { atm: 200, name: '超高压', sub: '50–500 atm · 200 atm', dot: 'text-orange-300' },
+                      { atm: 1000, name: '超超高压', sub: '> 500 atm · 1000 atm', dot: 'text-rose-300' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.atm}
+                      type="button"
+                      onClick={() => {
+                        setSandboxConditions({ pressureAtm: item.atm });
+                        setPressureDraft(String(pressureAtmToUnitValue(item.atm, pressureUnit)));
+                        setOpenConditionPreset(null);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
+                    >
+                      <span className={`font-semibold ${item.dot}`}>{item.name}</span>
+                      <span className="text-[10px] font-mono text-slate-400">{item.sub}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <span className="h-3.5 w-px bg-slate-700" />
+
+            {/* 光照 */}
+            <div className="relative inline-flex items-center gap-1">
+              <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 whitespace-nowrap">光照</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="无"
+                value={wavelengthDraft}
+                onFocus={() => setIsWaveFocused(true)}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setWavelengthDraft(raw);
+                  const trimmed = raw.trim();
+                  if (trimmed === '' || trimmed === '0' || trimmed === '无') {
+                    setSandboxConditions({ wavelengthNm: null, lightMode: 'dark' });
+                  } else if (trimmed !== '.') {
+                    const parsed = Number(trimmed);
+                    if (Number.isFinite(parsed) && parsed > 0) {
+                      const clampedNm = lightUnitValueToNm(parsed, lightUnit);
+                      const band =
+                        clampedNm < 280 ? 'uvc' : clampedNm < 315 ? 'uvb' : clampedNm < 400 ? 'uva' : clampedNm <= 700 ? 'vis' : 'ir';
+                      setSandboxConditions({ wavelengthNm: clampedNm, lightMode: band });
+                    }
+                  }
+                }}
+                onBlur={(e) => {
+                  setIsWaveFocused(false);
+                  commitWavelengthDraft(e.target.value, lightUnit);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    commitWavelengthDraft(wavelengthDraft, lightUnit);
+                    (e.currentTarget as HTMLInputElement).blur();
+                  } else if (e.key === 'Escape') {
+                    setWavelengthDraft(
+                      sandboxConditions.wavelengthNm ? String(nmToLightUnitValue(sandboxConditions.wavelengthNm, lightUnit)) : ''
+                    );
+                    (e.currentTarget as HTMLInputElement).blur();
+                  }
+                }}
+                title="光照波长 / 光子能量（留空或 0 为暗态热反应；支持 10–100000 nm）"
+                className={`w-14 px-1.5 py-0.5 rounded bg-slate-950 border font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none ${
+                  sandboxConditions.wavelengthNm
+                    ? 'border-violet-400/70 text-violet-300 focus:border-violet-300'
+                    : 'border-slate-700 text-slate-400 focus:border-violet-400'
+                }`}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const order: Array<'nm' | 'eV' | 'kJ/mol'> = ['nm', 'eV', 'kJ/mol'];
+                  const nextUnit = order[(order.indexOf(lightUnit) + 1) % order.length];
+                  setLightUnit(nextUnit);
+                  setWavelengthDraft(
+                    sandboxConditions.wavelengthNm ? String(nmToLightUnitValue(sandboxConditions.wavelengthNm, nextUnit)) : ''
+                  );
+                }}
+                aria-label="切换光照单位"
+                title="点击循环切换光照单位（nm → eV → kJ/mol，自动换算数值）"
+                className="min-w-[30px] px-1 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-center whitespace-nowrap"
+              >
+                {lightUnit}
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpenConditionPreset((prev) => (prev === 'light' ? null : 'light'))}
+                aria-label="光照波段状态与预设"
+                title={
+                  sandboxConditions.wavelengthNm
+                    ? `当前波段：${getWavelengthStatusLabel(sandboxConditions.wavelengthNm)}（${sandboxConditions.wavelengthNm} nm · ${nmToLightUnitValue(sandboxConditions.wavelengthNm, 'eV')} eV · ${Math.round(119626.57 / sandboxConditions.wavelengthNm)} kJ/mol）· 点击选择波段预设`
+                    : '当前状态：暗态（无光照）· 点击选择光照波段预设'
                 }
-              }}
-              onBlur={(e) => {
-                setIsPressureFocused(false);
-                commitPressureDraft(e.target.value, pressureUnit);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  commitPressureDraft(pressureDraft, pressureUnit);
-                  (e.currentTarget as HTMLInputElement).blur();
-                } else if (e.key === 'Escape') {
-                  setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, pressureUnit)));
-                  (e.currentTarget as HTMLInputElement).blur();
-                }
-              }}
-              className="w-16 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-cyan-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-cyan-400"
-            />
-            <select
-              value={pressureUnit}
-              onChange={(e) => {
-                const nextUnit = e.target.value as 'atm' | 'bar' | 'kPa' | 'MPa';
-                setPressureUnit(nextUnit);
-                setPressureDraft(String(pressureAtmToUnitValue(sandboxConditions.pressureAtm ?? 1.0, nextUnit)));
-              }}
-              aria-label="压力单位"
-              className="px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none focus:border-cyan-400"
-            >
-              <option value="atm">atm</option>
-              <option value="bar">bar</option>
-              <option value="kPa">kPa</option>
-              <option value="MPa">MPa</option>
-            </select>
-            <select
-              value=""
-              onChange={(e) => {
-                const atm = Number(e.target.value);
-                if (Number.isFinite(atm) && atm > 0) {
-                  setSandboxConditions({ pressureAtm: atm });
-                  setPressureDraft(String(pressureAtmToUnitValue(atm, pressureUnit)));
-                }
-              }}
-              aria-label="压力状态与预设"
-              title={`当前压区：${getPressureStatusLabel(sandboxConditions.pressureAtm ?? 1.0)}（${sandboxConditions.pressureAtm ?? 1.0} atm）· 点击一键选择常用压力`}
-              className="px-1 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium cursor-pointer focus:outline-none"
-            >
-              <option value="">{getPressureStatusLabel(sandboxConditions.pressureAtm ?? 1.0)}</option>
-              <option value="0.001">真空 · 0.001 atm</option>
-              <option value="0.1">低压 · 减压 0.1 atm</option>
-              <option value="1">常压 · 1 atm</option>
-              <option value="10">高压 · 10 atm</option>
-              <option value="50">高压 · 50 atm</option>
-              <option value="200">超高压 · 200 atm</option>
-            </select>
+                className={`inline-flex items-center justify-center w-6 h-6 rounded border transition-colors ${getWavelengthStatusMeta(sandboxConditions.wavelengthNm).tone}`}
+              >
+                {renderLightStatusIcon(sandboxConditions.wavelengthNm)}
+              </button>
+              {openConditionPreset === 'light' && (
+                <div className="absolute top-full right-0 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
+                  <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
+                    光照波段预设（ISO 21348）
+                  </div>
+                  {(
+                    [
+                      { nm: null, name: '暗态', sub: '无光照热反应', dot: 'text-slate-300' },
+                      { nm: 254, name: 'UVC', sub: '254 nm · 4.88 eV (汞灯)', dot: 'text-violet-300' },
+                      { nm: 302, name: 'UVB', sub: '302 nm · 4.11 eV', dot: 'text-violet-300' },
+                      { nm: 365, name: 'UVA', sub: '365 nm · 3.40 eV (LED)', dot: 'text-indigo-300' },
+                      { nm: 450, name: '可见光 蓝', sub: '450 nm · 2.76 eV (光催化)', dot: 'text-amber-300' },
+                      { nm: 532, name: '可见光 绿', sub: '532 nm · 2.33 eV', dot: 'text-amber-300' },
+                      { nm: 808, name: '红外线', sub: '808 nm · 1.53 eV (NIR)', dot: 'text-rose-300' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.name}
+                      type="button"
+                      onClick={() => {
+                        if (item.nm === null) {
+                          setSandboxConditions({ wavelengthNm: null, lightMode: 'dark' });
+                          setWavelengthDraft('');
+                        } else {
+                          const band =
+                            item.nm < 280 ? 'uvc' : item.nm < 315 ? 'uvb' : item.nm < 400 ? 'uva' : item.nm <= 700 ? 'vis' : 'ir';
+                          setSandboxConditions({ wavelengthNm: item.nm, lightMode: band });
+                          setWavelengthDraft(String(nmToLightUnitValue(item.nm, lightUnit)));
+                        }
+                        setOpenConditionPreset(null);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
+                    >
+                      <span className={`font-semibold ${item.dot}`}>{item.name}</span>
+                      <span className="text-[10px] font-mono text-slate-400">{item.sub}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => resetAllStoichiometryToDefault(selectedNodeIds)}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[calc(0.625rem*var(--cb-text-scale))] whitespace-nowrap"
-            title="将已选物质的反应计量数一键恢复为默认足量（自动配平）"
-          >
-            <RotateCcw className="w-3 h-3 text-sky-300" />
-            恢复足量
-          </button>
-          <button
-            type="button"
-            onClick={() => selectNode('')}
-            className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 ml-0.5"
-            title="清空多选"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
         </div>
       )}
 
