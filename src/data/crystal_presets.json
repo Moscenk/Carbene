@@ -1,0 +1,72 @@
+[
+  {
+    "id": "nacl",
+    "titleZh": "氯化钠 (岩盐结构 NaCl)",
+    "categoryZh": "离子晶体",
+    "descriptionZh": "面心立方 Fm-3m (a = 5.640 Å)，Na⁺/Cl⁻ 配位数 CN = 6，正八面体共棱连接。",
+    "cifText": "data_NaCl\n_chemical_name_common 'Sodium chloride (Halite)'\n_chemical_formula_sum 'Na4 Cl4'\n_symmetry_space_group_name_H-M 'F m -3 m'\n_cell_length_a 5.6402\n_cell_length_b 5.6402\n_cell_length_c 5.6402\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_symmetry_equiv_pos_as_xyz\n'x,y,z'\n'x+1/2,y+1/2,z'\n'x+1/2,y,z+1/2'\n'x,y+1/2,z+1/2'\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nNa1 Na 0.0 0.0 0.0\nCl1 Cl 0.5 0.5 0.5"
+  },
+  {
+    "id": "perovskite",
+    "titleZh": "钛酸钙 (钙钛矿 CaTiO₃)",
+    "categoryZh": "功能材料",
+    "descriptionZh": "典型立方钙钛矿骨架 Pm-3m (a = 3.84 Å)：[TiO₆] 共顶点八面体网络包围体心 Ca²⁺ (CN=12)。",
+    "cifText": "data_CaTiO3\n_chemical_name_mineral 'Perovskite'\n_chemical_formula_sum 'Ca Ti O3'\n_symmetry_space_group_name_H-M 'P m -3 m'\n_cell_length_a 3.840\n_cell_length_b 3.840\n_cell_length_c 3.840\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nCa1 Ca 0.5 0.5 0.5\nTi1 Ti 0.0 0.0 0.0\nO1 O 0.5 0.0 0.0\nO2 O 0.0 0.5 0.0\nO3 O 0.0 0.0 0.5"
+  },
+  {
+    "id": "diamond",
+    "titleZh": "金刚石 (sp³ 立体共价网状)",
+    "categoryZh": "原子晶体",
+    "descriptionZh": "金刚石立方 Fd-3m (a = 3.567 Å)：每个碳原子呈正四面体四配位，键长 1.544 Å。",
+    "cifText": "data_Diamond\n_chemical_name_mineral 'Diamond'\n_chemical_formula_sum 'C8'\n_symmetry_space_group_name_H-M 'F d -3 m'\n_cell_length_a 3.567\n_cell_length_b 3.567\n_cell_length_c 3.567\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nC1 C 0.0 0.0 0.0\nC2 C 0.5 0.5 0.0\nC3 C 0.5 0.0 0.5\nC4 C 0.0 0.5 0.5\nC5 C 0.25 0.25 0.25\nC6 C 0.75 0.75 0.25\nC7 C 0.75 0.25 0.75\nC8 C 0.25 0.75 0.75"
+  },
+  {
+    "id": "graphite",
+    "titleZh": "石墨 (2H 层状六方共轭片)",
+    "categoryZh": "混合键型",
+    "descriptionZh": "六方 P6₃/mmc (a = 2.464 Å, c = 6.711 Å)：层内 sp² 共轭键长 1.42 Å，层间距 3.355 Å 靠 π–π 范德华力堆叠。",
+    "cifText": "data_Graphite\n_chemical_name_mineral 'Graphite 2H'\n_chemical_formula_sum 'C4'\n_symmetry_space_group_name_H-M 'P 63/m m c'\n_cell_length_a 2.464\n_cell_length_b 2.464\n_cell_length_c 6.711\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 120\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nC1 C 0.0 0.0 0.25\nC2 C 0.0 0.0 0.75\nC3 C 0.3333 0.6667 0.25\nC4 C 0.6667 0.3333 0.75"
+  },
+  {
+    "id": "rutile",
+    "titleZh": "金红石 (TiO₂ 四方光催化晶相)",
+    "categoryZh": "氧化物材料",
+    "descriptionZh": "四方 P4₂/mnm (a = 4.594 Å, c = 2.959 Å)：[TiO₆] 变形八面体沿 c 轴共棱连成链。",
+    "cifText": "data_Rutile_TiO2\n_chemical_name_mineral 'Rutile'\n_chemical_formula_sum 'Ti2 O4'\n_symmetry_space_group_name_H-M 'P 42/m n m'\n_cell_length_a 4.5937\n_cell_length_b 4.5937\n_cell_length_c 2.9587\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_symmetry_equiv_pos_as_xyz\n'x,y,z'\n'-x,-y,z'\n'-y+1/2,x+1/2,z+1/2'\n'y+1/2,-x+1/2,z+1/2'\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nTi1 Ti 0.0 0.0 0.0\nO1 O 0.3053 0.3053 0.0"
+  },
+  {
+    "id": "cscl",
+    "titleZh": "氯化铯 (CsCl 简单立方配位)",
+    "categoryZh": "离子晶体",
+    "descriptionZh": "Pm-3m (a = 4.123 Å)：高半径比 r⁺/r⁻ ≈ 0.93 使 Cs⁺ 采取 CN = 8 体心立方配位。",
+    "cifText": "data_CsCl\n_chemical_name_common 'Cesium chloride'\n_chemical_formula_sum 'Cs Cl'\n_symmetry_space_group_name_H-M 'P m -3 m'\n_cell_length_a 4.123\n_cell_length_b 4.123\n_cell_length_c 4.123\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nCs1 Cs 0.0 0.0 0.0\nCl1 Cl 0.5 0.5 0.5"
+  },
+  {
+    "id": "fluorite",
+    "titleZh": "萤石 (CaF₂ 8:4 配位典型)",
+    "categoryZh": "离子晶体",
+    "descriptionZh": "Fm-3m (a = 5.463 Å)：Ca²⁺ 呈 CN=8 立方体配位，F⁻ 位于四面体空隙 (CN=4)。",
+    "cifText": "data_Fluorite\n_chemical_name_mineral 'Fluorite (CaF2)'\n_chemical_formula_sum 'Ca4 F8'\n_symmetry_space_group_name_H-M 'F m -3 m'\n_cell_length_a 5.463\n_cell_length_b 5.463\n_cell_length_c 5.463\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_symmetry_equiv_pos_as_xyz\n'x,y,z'\n'x+1/2,y+1/2,z'\n'x+1/2,y,z+1/2'\n'x,y+1/2,z+1/2'\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nCa1 Ca 0.0 0.0 0.0\nF1 F 0.25 0.25 0.25\nF2 F 0.75 0.75 0.75"
+  },
+  {
+    "id": "zincblende",
+    "titleZh": "闪锌矿 (ZnS 半导体四面体晶格)",
+    "categoryZh": "半导体",
+    "descriptionZh": "F-43m (a = 5.409 Å)：Zn²⁺ 与 S²⁻ 均呈正四面体 4:4 配位，III-V / II-VI 半导体母体结构。",
+    "cifText": "data_ZnS\n_chemical_name_mineral 'Sphalerite (ZnS)'\n_chemical_formula_sum 'Zn4 S4'\n_symmetry_space_group_name_H-M 'F -4 3 m'\n_cell_length_a 5.409\n_cell_length_b 5.409\n_cell_length_c 5.409\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_symmetry_equiv_pos_as_xyz\n'x,y,z'\n'x+1/2,y+1/2,z'\n'x+1/2,y,z+1/2'\n'x,y+1/2,z+1/2'\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nZn1 Zn 0.0 0.0 0.0\nS1 S 0.25 0.25 0.25"
+  },
+  {
+    "id": "alpha_fe",
+    "titleZh": "α-铁素体 (BCC 体心立方金属)",
+    "categoryZh": "金属晶体",
+    "descriptionZh": "Im-3m (a = 2.866 Å)：空间利用率 68%，室温钢铁顺磁/铁磁基体相。",
+    "cifText": "data_alpha_Fe\n_chemical_name_common 'alpha-Iron (BCC)'\n_chemical_formula_sum 'Fe2'\n_symmetry_space_group_name_H-M 'I m -3 m'\n_cell_length_a 2.866\n_cell_length_b 2.866\n_cell_length_c 2.866\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nFe1 Fe 0.0 0.0 0.0\nFe2 Fe 0.5 0.5 0.5"
+  },
+  {
+    "id": "copper_fcc",
+    "titleZh": "铜 (FCC 面心立方密堆积)",
+    "categoryZh": "金属晶体",
+    "descriptionZh": "Fm-3m (a = 3.615 Å)：ABC 密排堆积，配位数 12，空间利用率 74.05%。",
+    "cifText": "data_Copper\n_chemical_name_common 'Copper (FCC)'\n_chemical_formula_sum 'Cu4'\n_symmetry_space_group_name_H-M 'F m -3 m'\n_cell_length_a 3.615\n_cell_length_b 3.615\n_cell_length_c 3.615\n_cell_angle_alpha 90\n_cell_angle_beta 90\n_cell_angle_gamma 90\nloop_\n_atom_site_label\n_atom_site_type_symbol\n_atom_site_fract_x\n_atom_site_fract_y\n_atom_site_fract_z\nCu1 Cu 0.0 0.0 0.0\nCu2 Cu 0.5 0.5 0.0\nCu3 Cu 0.5 0.0 0.5\nCu4 Cu 0.0 0.5 0.5"
+  }
+]

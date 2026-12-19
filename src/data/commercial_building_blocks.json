@@ -1,0 +1,998 @@
+[
+  {
+    "formula": "CH4O",
+    "nameZh": "甲醇",
+    "priceUsdPerG": 0.02,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H6O",
+    "nameZh": "乙醇",
+    "priceUsdPerG": 0.02,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H4O2",
+    "nameZh": "乙酸",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H3ClO",
+    "nameZh": "乙酰氯",
+    "priceUsdPerG": 0.08,
+    "supplier": "Sigma / Macklin"
+  },
+  {
+    "formula": "C3H6O",
+    "nameZh": "丙酮",
+    "priceUsdPerG": 0.02,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H6",
+    "nameZh": "苯",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C7H8",
+    "nameZh": "甲苯",
+    "priceUsdPerG": 0.02,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H6O",
+    "nameZh": "苯酚",
+    "priceUsdPerG": 0.05,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H7N",
+    "nameZh": "苯胺",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H7NO",
+    "nameZh": "对氨基苯酚",
+    "priceUsdPerG": 0.12,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C6H5Br",
+    "nameZh": "溴苯",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C6H5Cl",
+    "nameZh": "氯苯",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H7BO2",
+    "nameZh": "苯硼酸",
+    "priceUsdPerG": 0.25,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C7H6O",
+    "nameZh": "苯甲醛",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C7H6O2",
+    "nameZh": "苯甲酸",
+    "priceUsdPerG": 0.05,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C7H5ClO",
+    "nameZh": "苯甲酰氯",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C7H6O3",
+    "nameZh": "水杨酸",
+    "priceUsdPerG": 0.07,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C8H8O",
+    "nameZh": "苯乙酮",
+    "priceUsdPerG": 0.07,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C7H7Br",
+    "nameZh": "苄基溴",
+    "priceUsdPerG": 0.14,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C7H7Cl",
+    "nameZh": "苄基氯",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C4H8O2",
+    "nameZh": "乙酸乙酯",
+    "priceUsdPerG": 0.02,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C5H5N",
+    "nameZh": "吡啶",
+    "priceUsdPerG": 0.05,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H5NO2",
+    "nameZh": "甘氨酸",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "CH3I",
+    "nameZh": "碘甲烷",
+    "priceUsdPerG": 0.18,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C2H5Br",
+    "nameZh": "溴乙烷",
+    "priceUsdPerG": 0.08,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C3H7Br",
+    "nameZh": "1-溴丙烷",
+    "priceUsdPerG": 0.07,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C4H9Br",
+    "nameZh": "1-溴丁烷",
+    "priceUsdPerG": 0.07,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C4H10O",
+    "nameZh": "叔丁醇 / 丁醇",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C3H8O",
+    "nameZh": "异丙醇",
+    "priceUsdPerG": 0.02,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C4H8O",
+    "nameZh": "四氢呋喃",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C3H7NO",
+    "nameZh": "N,N-二甲基甲酰胺",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H3N",
+    "nameZh": "乙腈",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H5I",
+    "nameZh": "碘苯",
+    "priceUsdPerG": 0.16,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C6H5F",
+    "nameZh": "氟苯",
+    "priceUsdPerG": 0.11,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C6H4Br2",
+    "nameZh": "对二溴苯",
+    "priceUsdPerG": 0.14,
+    "supplier": "Aladdin / TCI"
+  },
+  {
+    "formula": "C6H4Cl2",
+    "nameZh": "邻/对二氯苯",
+    "priceUsdPerG": 0.05,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H5NO2",
+    "nameZh": "硝基苯",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H5NO3",
+    "nameZh": "对硝基苯酚",
+    "priceUsdPerG": 0.1,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C6H6N2O2",
+    "nameZh": "对硝基苯胺",
+    "priceUsdPerG": 0.11,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H8O",
+    "nameZh": "苯甲醚 / 苯甲醇",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C7H9N",
+    "nameZh": "苄胺 / 甲苯胺",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H7NO",
+    "nameZh": "苯甲酰胺",
+    "priceUsdPerG": 0.12,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C7H7NO2",
+    "nameZh": "对氨基苯甲酸 / 硝基甲苯",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H5N",
+    "nameZh": "苯甲腈",
+    "priceUsdPerG": 0.08,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C7H5F3",
+    "nameZh": "三氟甲苯",
+    "priceUsdPerG": 0.12,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C8H8O2",
+    "nameZh": "苯乙酸 / 苯甲酸甲酯",
+    "priceUsdPerG": 0.07,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C8H8O3",
+    "nameZh": "水杨酸甲酯 / 香兰素",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C8H10O",
+    "nameZh": "苯乙醇 / 苯乙醚",
+    "priceUsdPerG": 0.08,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C8H11N",
+    "nameZh": "苯乙胺",
+    "priceUsdPerG": 0.12,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C8H7N",
+    "nameZh": "吲哚",
+    "priceUsdPerG": 0.22,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C3H4N2",
+    "nameZh": "咪唑 / 吡唑",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C4H4N2",
+    "nameZh": "嘧啶 / 吡嗪",
+    "priceUsdPerG": 0.28,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C4H5N",
+    "nameZh": "吡咯",
+    "priceUsdPerG": 0.18,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C4H4O",
+    "nameZh": "呋喃",
+    "priceUsdPerG": 0.14,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C4H4S",
+    "nameZh": "噻吩",
+    "priceUsdPerG": 0.15,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C5H4BrN",
+    "nameZh": "2-溴吡啶 / 3-溴吡啶",
+    "priceUsdPerG": 0.24,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C5H4ClN",
+    "nameZh": "2-氯吡啶",
+    "priceUsdPerG": 0.16,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C5H6N2",
+    "nameZh": "2-氨基吡啶 / 4-氨基吡啶",
+    "priceUsdPerG": 0.18,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C4H9NO",
+    "nameZh": "吗啉",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C5H11N",
+    "nameZh": "哌啶",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C4H10N2",
+    "nameZh": "哌嗪",
+    "priceUsdPerG": 0.1,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C4H9N",
+    "nameZh": "吡咯烷",
+    "priceUsdPerG": 0.11,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C6H15N",
+    "nameZh": "三乙胺",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C8H19N",
+    "nameZh": "DIPEA (二异丙基乙胺)",
+    "priceUsdPerG": 0.12,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C6H5ClO2S",
+    "nameZh": "苯磺酰氯",
+    "priceUsdPerG": 0.11,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H7ClO2S",
+    "nameZh": "对甲苯磺酰氯 (TsCl)",
+    "priceUsdPerG": 0.07,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "CH3ClO2S",
+    "nameZh": "甲磺酰氯 (MsCl)",
+    "priceUsdPerG": 0.08,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C6H7NO2S",
+    "nameZh": "苯磺酰胺",
+    "priceUsdPerG": 0.15,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C10H18O5",
+    "nameZh": "二碳酸二叔丁酯 (Boc₂O)",
+    "priceUsdPerG": 0.14,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C8H7ClO2",
+    "nameZh": "氯甲酸苄酯 (CbzCl)",
+    "priceUsdPerG": 0.18,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C4H6O3",
+    "nameZh": "乙酸酐",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C5H8O2",
+    "nameZh": "乙酰丙酮",
+    "priceUsdPerG": 0.07,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H10O3",
+    "nameZh": "乙酰乙酸乙酯",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C7H12O4",
+    "nameZh": "丙二酸二乙酯",
+    "priceUsdPerG": 0.07,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H8N2",
+    "nameZh": "苯肼 / 邻苯二胺",
+    "priceUsdPerG": 0.14,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C7H9BO2",
+    "nameZh": "对甲苯硼酸",
+    "priceUsdPerG": 0.3,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C6H6BClO2",
+    "nameZh": "对氯苯硼酸",
+    "priceUsdPerG": 0.32,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C6H6BFO2",
+    "nameZh": "对氟苯硼酸",
+    "priceUsdPerG": 0.34,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C3H7NO2",
+    "nameZh": "丙氨酸 / 肌氨酸",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C5H9NO2",
+    "nameZh": "L-脯氨酸",
+    "priceUsdPerG": 0.11,
+    "supplier": "Bidepharm / Aladdin"
+  },
+  {
+    "formula": "C9H11NO2",
+    "nameZh": "L-苯丙氨酸",
+    "priceUsdPerG": 0.12,
+    "supplier": "Bidepharm / Aladdin"
+  },
+  {
+    "formula": "C4H5NO2",
+    "nameZh": "琥珀酰亚胺",
+    "priceUsdPerG": 0.12,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C8H5NO2",
+    "nameZh": "邻苯二甲酰亚胺",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H4Cl2O3",
+    "nameZh": "3,6-二氯水杨酸",
+    "priceUsdPerG": 0.38,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "CH2O",
+    "nameZh": "甲醛 (多聚甲醛)",
+    "priceUsdPerG": 0.02,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "CH2O2",
+    "nameZh": "甲酸",
+    "priceUsdPerG": 0.02,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H4O",
+    "nameZh": "乙醛",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H2O4",
+    "nameZh": "草酸",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H3ClO2",
+    "nameZh": "氯乙酸",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H3F3O",
+    "nameZh": "三氟乙醇",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C2H6OS",
+    "nameZh": "二甲基亚砜 (DMSO)",
+    "priceUsdPerG": 0.02,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H7NO",
+    "nameZh": "乙醇胺",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C2H8N2",
+    "nameZh": "乙二胺",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C3H4O2",
+    "nameZh": "丙烯酸",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C3H5Br",
+    "nameZh": "烯丙基溴",
+    "priceUsdPerG": 0.11,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C3H5ClO",
+    "nameZh": "环氧氯丙烷 / 丙酰氯",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C3H6O2",
+    "nameZh": "丙酸 / 乙酸甲酯",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C3H7ClO",
+    "nameZh": "3-氯-1-丙醇",
+    "priceUsdPerG": 0.08,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C3H9N",
+    "nameZh": "正丙胺 / 异丙胺",
+    "priceUsdPerG": 0.05,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C4H4O4",
+    "nameZh": "马来酸 / 富马酸",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C4H4O3",
+    "nameZh": "琥珀酸酐",
+    "priceUsdPerG": 0.05,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C4H6O2",
+    "nameZh": "γ-丁内酯 / 甲基丙烯酸",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C4H7BrO2",
+    "nameZh": "2-溴乙酸乙酯",
+    "priceUsdPerG": 0.12,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C4H8O3",
+    "nameZh": "2-甲氧基乙醇",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C4H11N",
+    "nameZh": "二乙胺 / 叔丁胺",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C5H4O2",
+    "nameZh": "糠醛",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C5H6O2",
+    "nameZh": "糠醇",
+    "priceUsdPerG": 0.05,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C5H8O3",
+    "nameZh": "乙酰丙酸",
+    "priceUsdPerG": 0.07,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C5H10O",
+    "nameZh": "环戊酮 / 2-甲基四氢呋喃",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C5H11NO",
+    "nameZh": "N-甲基吗啉",
+    "priceUsdPerG": 0.08,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C6H4BrF",
+    "nameZh": "1-溴-4-氟苯",
+    "priceUsdPerG": 0.12,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C6H4BrCl",
+    "nameZh": "1-溴-4-氯苯",
+    "priceUsdPerG": 0.11,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C6H4BrI",
+    "nameZh": "1-溴-4-碘苯",
+    "priceUsdPerG": 0.28,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C6H4FNO2",
+    "nameZh": "对氟硝基苯",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C6H4ClNO2",
+    "nameZh": "对氯硝基苯",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H5BrO",
+    "nameZh": "对溴苯酚",
+    "priceUsdPerG": 0.12,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C6H6BrN",
+    "nameZh": "对溴苯胺",
+    "priceUsdPerG": 0.13,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C6H6ClN",
+    "nameZh": "对氯苯胺",
+    "priceUsdPerG": 0.07,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H6FN",
+    "nameZh": "对氟苯胺",
+    "priceUsdPerG": 0.11,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C6H6O2",
+    "nameZh": "邻/间/对苯二酚",
+    "priceUsdPerG": 0.06,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H6O3",
+    "nameZh": "间苯三酚 / 麦芽酚",
+    "priceUsdPerG": 0.15,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C6H8O",
+    "nameZh": "2-环己烯酮",
+    "priceUsdPerG": 0.14,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C6H10O",
+    "nameZh": "环己酮",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H12O",
+    "nameZh": "环己醇 / 甲基异丁基酮",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H13N",
+    "nameZh": "环己胺",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C6H12B2O4",
+    "nameZh": "联硼酸频那醇酯 (B₂pin₂)",
+    "priceUsdPerG": 0.29,
+    "supplier": "Bidepharm / Energy"
+  },
+  {
+    "formula": "C6H14O6",
+    "nameZh": "D-山梨醇 / 甘露醇",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C7H4BrN",
+    "nameZh": "对溴苯甲腈",
+    "priceUsdPerG": 0.19,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C7H4ClN",
+    "nameZh": "对氯苯甲腈",
+    "priceUsdPerG": 0.11,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C7H5BrO",
+    "nameZh": "对溴苯甲醛",
+    "priceUsdPerG": 0.18,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C7H5ClO2",
+    "nameZh": "对氯苯甲酸",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H5BrO2",
+    "nameZh": "对溴苯甲酸",
+    "priceUsdPerG": 0.16,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C7H5FO2",
+    "nameZh": "对氟苯甲酸",
+    "priceUsdPerG": 0.14,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C7H6BrF",
+    "nameZh": "对氟苄溴",
+    "priceUsdPerG": 0.21,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C7H7BrO",
+    "nameZh": "对溴苯甲醚",
+    "priceUsdPerG": 0.14,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H7NO3",
+    "nameZh": "对硝基苯甲醚",
+    "priceUsdPerG": 0.11,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H8O2",
+    "nameZh": "愈创木酚 / 对甲氧基苯酚",
+    "priceUsdPerG": 0.08,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H9NO",
+    "nameZh": "对甲氧基苯胺",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C7H9BO3",
+    "nameZh": "对甲氧基苯硼酸",
+    "priceUsdPerG": 0.35,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C7H6BF3O2",
+    "nameZh": "对三氟甲基苯硼酸",
+    "priceUsdPerG": 0.48,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C8H6",
+    "nameZh": "苯乙炔",
+    "priceUsdPerG": 0.18,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C8H7Br",
+    "nameZh": "对溴苯乙烯",
+    "priceUsdPerG": 0.24,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C8H7BrO",
+    "nameZh": "对溴苯乙酮 / α-溴代苯乙酮",
+    "priceUsdPerG": 0.16,
+    "supplier": "Bidepharm / Macklin"
+  },
+  {
+    "formula": "C8H8",
+    "nameZh": "苯乙烯",
+    "priceUsdPerG": 0.03,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C8H9NO",
+    "nameZh": "乙酰苯胺",
+    "priceUsdPerG": 0.08,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C8H9NO2",
+    "nameZh": "对氨基苯乙酸",
+    "priceUsdPerG": 0.22,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C8H10O2",
+    "nameZh": "对苯二甲醇 / 1,4-二甲氧基苯",
+    "priceUsdPerG": 0.1,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C8H11NO",
+    "nameZh": "4-甲氧基苄胺",
+    "priceUsdPerG": 0.16,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C9H7N",
+    "nameZh": "喹啉 / 异喹啉",
+    "priceUsdPerG": 0.15,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C9H8O",
+    "nameZh": "肉桂醛",
+    "priceUsdPerG": 0.08,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C9H8O2",
+    "nameZh": "肉桂酸",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C9H10O",
+    "nameZh": "苯丙酮 / 肉桂醇",
+    "priceUsdPerG": 0.11,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C9H10O2",
+    "nameZh": "苯丙酸 / 苯乙酸甲酯",
+    "priceUsdPerG": 0.1,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C10H8",
+    "nameZh": "萘",
+    "priceUsdPerG": 0.04,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C10H7Br",
+    "nameZh": "1-溴萘",
+    "priceUsdPerG": 0.22,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C10H8O",
+    "nameZh": "1-萘酚 / 2-萘酚",
+    "priceUsdPerG": 0.1,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C10H9N",
+    "nameZh": "1-萘胺 / 2-甲基喹啉",
+    "priceUsdPerG": 0.18,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C12H10",
+    "nameZh": "联苯",
+    "priceUsdPerG": 0.09,
+    "supplier": "Macklin / Aladdin"
+  },
+  {
+    "formula": "C12H9Br",
+    "nameZh": "4-溴联苯",
+    "priceUsdPerG": 0.26,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C12H11BO2",
+    "nameZh": "4-联苯硼酸",
+    "priceUsdPerG": 0.45,
+    "supplier": "Bidepharm / TCI"
+  },
+  {
+    "formula": "C12H11N",
+    "nameZh": "二苯胺",
+    "priceUsdPerG": 0.08,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C12H10O",
+    "nameZh": "二苯醚",
+    "priceUsdPerG": 0.05,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C13H10O",
+    "nameZh": "二苯甲酮",
+    "priceUsdPerG": 0.08,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C14H10",
+    "nameZh": "蒽 / 菲 / 二苯乙炔",
+    "priceUsdPerG": 0.18,
+    "supplier": "Macklin / TCI"
+  },
+  {
+    "formula": "C18H15P",
+    "nameZh": "三苯基膦 (PPh₃)",
+    "priceUsdPerG": 0.09,
+    "supplier": "Bulk Commodity"
+  },
+  {
+    "formula": "C19H15Cl",
+    "nameZh": "三苯甲基氯 (TrtCl)",
+    "priceUsdPerG": 0.22,
+    "supplier": "Bidepharm / TCI"
+  }
+]

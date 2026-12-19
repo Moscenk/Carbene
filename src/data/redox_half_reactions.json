@@ -1,0 +1,1720 @@
+[
+  {
+    "id": "mno4_mn2",
+    "e0Volt": 1.51,
+    "electrons": 5,
+    "oxLabel": "高锰酸根 MnO₄⁻",
+    "oxFormula": "MnO4-",
+    "oxCoeffInHalf": 1,
+    "redLabel": "锰离子 Mn²⁺",
+    "redFormula": "Mn2+",
+    "redCoeffInHalf": 1,
+    "phenomenon": "紫红色 MnO₄⁻ 溶液褪为近无色/极浅粉 Mn²⁺",
+    "oxGraph": {
+      "id": "redox-mno4",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 25,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 2,
+          "atomic_num": 8,
+          "formal_charge": 0,
+          "lone_pairs": 2,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            120
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 3,
+          "atomic_num": 8,
+          "formal_charge": 0,
+          "lone_pairs": 2,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            330,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 4,
+          "atomic_num": 8,
+          "formal_charge": 0,
+          "lone_pairs": 2,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            260
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 5,
+          "atomic_num": 8,
+          "formal_charge": -1,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            190,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [
+        {
+          "id": 1,
+          "from": 1,
+          "to": 2,
+          "order": 2,
+          "stereo": "None"
+        },
+        {
+          "id": 2,
+          "from": 1,
+          "to": 3,
+          "order": 2,
+          "stereo": "None"
+        },
+        {
+          "id": 3,
+          "from": 1,
+          "to": 4,
+          "order": 2,
+          "stereo": "None"
+        },
+        {
+          "id": 4,
+          "from": 1,
+          "to": 5,
+          "order": 1,
+          "stereo": "None"
+        }
+      ],
+      "overlays": {
+        "partial_charges": [
+          1.353,
+          -0.53,
+          -0.53,
+          -0.53,
+          -0.763
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [
+          2,
+          3,
+          4,
+          5
+        ],
+        "diagnostics": [
+          {
+            "atom_id": 1,
+            "severity": "Warning",
+            "message": "Mn 配合物参考价电子 21e（配位数 4，超过 18 电子规则）"
+          }
+        ]
+      }
+    },
+    "redGraph": {
+      "id": "redox-mn2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 25,
+          "formal_charge": 2,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          2
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "cr2o7_cr3",
+    "e0Volt": 1.33,
+    "electrons": 6,
+    "oxLabel": "重铬酸根 Cr₂O₇²⁻",
+    "oxFormula": "Cr2O7^2-",
+    "oxCoeffInHalf": 1,
+    "redLabel": "铬离子 Cr³⁺",
+    "redFormula": "Cr3+",
+    "redCoeffInHalf": 2,
+    "phenomenon": "橙红色 Cr₂O₇²⁻ 转为亮绿色 Cr³⁺ 溶液",
+    "oxGraph": {
+      "id": "redox-cr2o7",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 24,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            188,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 2,
+          "atomic_num": 8,
+          "formal_charge": 0,
+          "lone_pairs": 2,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 3,
+          "atomic_num": 24,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            332,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 4,
+          "atomic_num": 8,
+          "formal_charge": 0,
+          "lone_pairs": 2,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            146,
+            130
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 5,
+          "atomic_num": 8,
+          "formal_charge": -1,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            146,
+            250
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 6,
+          "atomic_num": 8,
+          "formal_charge": 0,
+          "lone_pairs": 2,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            374,
+            130
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 7,
+          "atomic_num": 8,
+          "formal_charge": -1,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            374,
+            250
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [
+        {
+          "id": 1,
+          "from": 1,
+          "to": 2,
+          "order": 1,
+          "stereo": "None"
+        },
+        {
+          "id": 2,
+          "from": 2,
+          "to": 3,
+          "order": 1,
+          "stereo": "None"
+        },
+        {
+          "id": 3,
+          "from": 1,
+          "to": 4,
+          "order": 2,
+          "stereo": "None"
+        },
+        {
+          "id": 4,
+          "from": 1,
+          "to": 5,
+          "order": 1,
+          "stereo": "None"
+        },
+        {
+          "id": 5,
+          "from": 3,
+          "to": 6,
+          "order": 2,
+          "stereo": "None"
+        },
+        {
+          "id": 6,
+          "from": 3,
+          "to": 7,
+          "order": 1,
+          "stereo": "None"
+        }
+      ],
+      "overlays": {
+        "partial_charges": [
+          0.867,
+          -0.778,
+          0.867,
+          -0.62,
+          -0.857,
+          -0.62,
+          -0.857
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [
+          2,
+          4,
+          5,
+          6,
+          7
+        ],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-cr3",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 24,
+          "formal_charge": 3,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          3
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "cl2_cl",
+    "e0Volt": 1.36,
+    "electrons": 2,
+    "oxLabel": "氯气 Cl₂",
+    "oxFormula": "Cl2",
+    "oxCoeffInHalf": 1,
+    "redLabel": "氯离子 Cl⁻",
+    "redFormula": "Cl-",
+    "redCoeffInHalf": 2,
+    "phenomenon": "黄绿色 Cl₂ 被还原为无色 Cl⁻",
+    "oxGraph": {
+      "id": "redox-cl2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 17,
+          "formal_charge": 0,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            222,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 2,
+          "atomic_num": 17,
+          "formal_charge": 0,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            298,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [
+        {
+          "id": 1,
+          "from": 1,
+          "to": 2,
+          "order": 1,
+          "stereo": "None"
+        }
+      ],
+      "overlays": {
+        "partial_charges": [
+          0,
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-cl-",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 17,
+          "formal_charge": -1,
+          "lone_pairs": 4,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          -1
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "br2_br",
+    "e0Volt": 1.07,
+    "electrons": 2,
+    "oxLabel": "溴单质 Br₂",
+    "oxFormula": "Br2",
+    "oxCoeffInHalf": 1,
+    "redLabel": "溴离子 Br⁻",
+    "redFormula": "Br-",
+    "redCoeffInHalf": 2,
+    "phenomenon": "红棕色 Br₂ 褪色或由 Br⁻ 氧化析出橙红溴水",
+    "oxGraph": {
+      "id": "redox-br2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 35,
+          "formal_charge": 0,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            222,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 2,
+          "atomic_num": 35,
+          "formal_charge": 0,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            298,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [
+        {
+          "id": 1,
+          "from": 1,
+          "to": 2,
+          "order": 1,
+          "stereo": "None"
+        }
+      ],
+      "overlays": {
+        "partial_charges": [
+          0,
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-br-",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 35,
+          "formal_charge": -1,
+          "lone_pairs": 4,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          -1
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "ag_plus_ag",
+    "e0Volt": 0.8,
+    "electrons": 1,
+    "oxLabel": "银离子 Ag⁺",
+    "oxFormula": "Ag+",
+    "oxCoeffInHalf": 1,
+    "redLabel": "单质银 Ag",
+    "redFormula": "Ag",
+    "redCoeffInHalf": 1,
+    "phenomenon": "溶液析出银白色金属银或银镜附着",
+    "oxGraph": {
+      "id": "redox-ag+",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 47,
+          "formal_charge": 1,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          1
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-ag",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 47,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "fe3_fe2",
+    "e0Volt": 0.77,
+    "electrons": 1,
+    "oxLabel": "三价铁离子 Fe³⁺",
+    "oxFormula": "Fe3+",
+    "oxCoeffInHalf": 1,
+    "redLabel": "二价铁离子 Fe²⁺",
+    "redFormula": "Fe2+",
+    "redCoeffInHalf": 1,
+    "phenomenon": "棕黄色 Fe³⁺ 与浅绿色 Fe²⁺ 之间电子转移",
+    "oxGraph": {
+      "id": "redox-fe3",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 26,
+          "formal_charge": 3,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          3
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-fe2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 26,
+          "formal_charge": 2,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          2
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "i2_i",
+    "e0Volt": 0.54,
+    "electrons": 2,
+    "oxLabel": "碘单质 I₂",
+    "oxFormula": "I2",
+    "oxCoeffInHalf": 1,
+    "redLabel": "碘离子 I⁻",
+    "redFormula": "I-",
+    "redCoeffInHalf": 2,
+    "phenomenon": "无色 I⁻ 被氧化生成棕黄色 I₂（遇淀粉变蓝）",
+    "oxGraph": {
+      "id": "redox-i2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 53,
+          "formal_charge": 0,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            222,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 2,
+          "atomic_num": 53,
+          "formal_charge": 0,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            298,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [
+        {
+          "id": 1,
+          "from": 1,
+          "to": 2,
+          "order": 1,
+          "stereo": "None"
+        }
+      ],
+      "overlays": {
+        "partial_charges": [
+          0,
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-i-",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 53,
+          "formal_charge": -1,
+          "lone_pairs": 4,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          -1
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "cu2_cu",
+    "e0Volt": 0.34,
+    "electrons": 2,
+    "oxLabel": "铜离子 Cu²⁺",
+    "oxFormula": "Cu2+",
+    "oxCoeffInHalf": 1,
+    "redLabel": "单质铜 Cu",
+    "redFormula": "Cu",
+    "redCoeffInHalf": 1,
+    "phenomenon": "天蓝色 Cu²⁺ 溶液与紫红色单质铜之间的置换",
+    "oxGraph": {
+      "id": "redox-cu2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 29,
+          "formal_charge": 2,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          2
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-cu",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 29,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "s4o6_s2o3",
+    "e0Volt": 0.08,
+    "electrons": 2,
+    "oxLabel": "连四硫酸根 S₄O₆²⁻",
+    "oxFormula": "S4O6^2-",
+    "oxCoeffInHalf": 1,
+    "redLabel": "硫代硫酸根 S₂O₃²⁻",
+    "redFormula": "S2O3^2-",
+    "redCoeffInHalf": 2,
+    "phenomenon": "碘量法滴定标志反应：S₂O₃²⁻ 将 I₂ 还原并使棕色迅速褪去",
+    "oxGraph": {
+      "id": "redox-s4o6",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 16,
+          "formal_charge": -2,
+          "lone_pairs": 4,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          -2
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-s2o3",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 16,
+          "formal_charge": 0,
+          "lone_pairs": 1,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 2,
+          "atomic_num": 16,
+          "formal_charge": 0,
+          "lone_pairs": 2,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            120
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 3,
+          "atomic_num": 8,
+          "formal_charge": -1,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            196,
+            226
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 4,
+          "atomic_num": 8,
+          "formal_charge": -1,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            324,
+            226
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [
+        {
+          "id": 1,
+          "from": 1,
+          "to": 2,
+          "order": 2,
+          "stereo": "None"
+        },
+        {
+          "id": 2,
+          "from": 1,
+          "to": 3,
+          "order": 1,
+          "stereo": "None"
+        },
+        {
+          "id": 3,
+          "from": 1,
+          "to": 4,
+          "order": 1,
+          "stereo": "None"
+        }
+      ],
+      "overlays": {
+        "partial_charges": [
+          -0.325,
+          -0.055,
+          -0.81,
+          -0.81
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [
+          3,
+          4
+        ],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "h_plus_h2",
+    "e0Volt": 0,
+    "electrons": 2,
+    "oxLabel": "氢离子 H⁺ (质子酸)",
+    "oxFormula": "H+",
+    "oxCoeffInHalf": 2,
+    "redLabel": "氢气 H₂↑",
+    "redFormula": "H2",
+    "redCoeffInHalf": 1,
+    "phenomenon": "产生无色气泡并释放可燃氢气 H₂↑",
+    "oxGraph": {
+      "id": "redox-h+",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 1,
+          "formal_charge": 1,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          1
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-h2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 1,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            230,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 2,
+          "atomic_num": 1,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            290,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [
+        {
+          "id": 1,
+          "from": 1,
+          "to": 2,
+          "order": 1,
+          "stereo": "None"
+        }
+      ],
+      "overlays": {
+        "partial_charges": [
+          0,
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "pb2_pb",
+    "e0Volt": -0.13,
+    "electrons": 2,
+    "oxLabel": "铅离子 Pb²⁺",
+    "oxFormula": "Pb2+",
+    "oxCoeffInHalf": 1,
+    "redLabel": "单质铅 Pb",
+    "redFormula": "Pb",
+    "redCoeffInHalf": 1,
+    "phenomenon": "金属铅表面氧化还原置换",
+    "oxGraph": {
+      "id": "redox-pb2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 82,
+          "formal_charge": 2,
+          "lone_pairs": 1,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          2
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-pb",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 82,
+          "formal_charge": 0,
+          "lone_pairs": 2,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "ni2_ni",
+    "e0Volt": -0.25,
+    "electrons": 2,
+    "oxLabel": "镍离子 Ni²⁺",
+    "oxFormula": "Ni2+",
+    "oxCoeffInHalf": 1,
+    "redLabel": "单质镍 Ni",
+    "redFormula": "Ni",
+    "redCoeffInHalf": 1,
+    "phenomenon": "翠绿色 Ni²⁺ 溶液参与置换反应",
+    "oxGraph": {
+      "id": "redox-ni2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 28,
+          "formal_charge": 2,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          2
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-ni",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 28,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "fe2_fe",
+    "e0Volt": -0.44,
+    "electrons": 2,
+    "oxLabel": "亚铁离子 Fe²⁺",
+    "oxFormula": "Fe2+",
+    "oxCoeffInHalf": 1,
+    "redLabel": "单质铁 Fe",
+    "redFormula": "Fe",
+    "redCoeffInHalf": 1,
+    "phenomenon": "单质铁溶解生成浅绿色 Fe²⁺ 溶液",
+    "oxGraph": {
+      "id": "redox-fe2-ox",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 26,
+          "formal_charge": 2,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          2
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-fe0",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 26,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "zn2_zn",
+    "e0Volt": -0.76,
+    "electrons": 2,
+    "oxLabel": "锌离子 Zn²⁺",
+    "oxFormula": "Zn2+",
+    "oxCoeffInHalf": 1,
+    "redLabel": "单质锌 Zn",
+    "redFormula": "Zn",
+    "redCoeffInHalf": 1,
+    "phenomenon": "活泼金属锌溶解生成无色 Zn²⁺，强还原驱动置换",
+    "oxGraph": {
+      "id": "redox-zn2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 30,
+          "formal_charge": 2,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          2
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-zn0",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 30,
+          "formal_charge": 0,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "al3_al",
+    "e0Volt": -1.66,
+    "electrons": 3,
+    "oxLabel": "铝离子 Al³⁺",
+    "oxFormula": "Al3+",
+    "oxCoeffInHalf": 1,
+    "redLabel": "单质铝 Al",
+    "redFormula": "Al",
+    "redCoeffInHalf": 1,
+    "phenomenon": "金属铝发生三电子强还原转移",
+    "oxGraph": {
+      "id": "redox-al3",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 13,
+          "formal_charge": 3,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          3
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-al0",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 13,
+          "formal_charge": 0,
+          "lone_pairs": 1,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "mg2_mg",
+    "e0Volt": -2.37,
+    "electrons": 2,
+    "oxLabel": "镁离子 Mg²⁺",
+    "oxFormula": "Mg2+",
+    "oxCoeffInHalf": 1,
+    "redLabel": "单质镁 Mg",
+    "redFormula": "Mg",
+    "redCoeffInHalf": 1,
+    "phenomenon": "强还原性镁条剧烈反应放出热量",
+    "oxGraph": {
+      "id": "redox-mg2",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 12,
+          "formal_charge": 2,
+          "lone_pairs": 0,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          2
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-mg0",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 12,
+          "formal_charge": 0,
+          "lone_pairs": 1,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          0
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  },
+  {
+    "id": "clo_cl",
+    "e0Volt": 0.89,
+    "electrons": 2,
+    "oxLabel": "次氯酸根 ClO⁻",
+    "oxFormula": "ClO-",
+    "oxCoeffInHalf": 1,
+    "redLabel": "氯离子 Cl⁻",
+    "redFormula": "Cl-",
+    "redCoeffInHalf": 1,
+    "phenomenon": "次氯酸根强氧化剂漂白与氧化反应",
+    "oxGraph": {
+      "id": "redox-clo",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 17,
+          "formal_charge": 0,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            225,
+            190
+          ],
+          "pos_3d": null
+        },
+        {
+          "id": 2,
+          "atomic_num": 8,
+          "formal_charge": -1,
+          "lone_pairs": 3,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            295,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [
+        {
+          "id": 1,
+          "from": 1,
+          "to": 2,
+          "order": 1,
+          "stereo": "None"
+        }
+      ],
+      "overlays": {
+        "partial_charges": [
+          -0.229,
+          -0.771
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [
+          2
+        ],
+        "diagnostics": []
+      }
+    },
+    "redGraph": {
+      "id": "redox-cl-hypo",
+      "revision": 1,
+      "atoms": [
+        {
+          "id": 1,
+          "atomic_num": 17,
+          "formal_charge": -1,
+          "lone_pairs": 4,
+          "radical_electrons": 0,
+          "implicit_h": 0,
+          "isotope": null,
+          "pos_2d": [
+            260,
+            190
+          ],
+          "pos_3d": null
+        }
+      ],
+      "bonds": [],
+      "overlays": {
+        "partial_charges": [
+          -1
+        ],
+        "charge_source": "GasteigerL1",
+        "fukui_nucleophilic": null,
+        "fukui_electrophilic": null,
+        "hbd_atoms": [],
+        "hba_atoms": [],
+        "diagnostics": []
+      }
+    }
+  }
+]
