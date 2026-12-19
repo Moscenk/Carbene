@@ -527,11 +527,11 @@ export const ExportEnginesModal: React.FC = () => {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => void exportWorkspaceDocument().then(() => flash('已导出完整工作文档 (.chemdoc)'))}
+                  onClick={() => void exportWorkspaceDocument().then(() => flash('已保存 Carbene 工程文件 (.r2c)'))}
                   className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium"
                 >
                   <Download className="w-3.5 h-3.5 text-emerald-400" />
-                  导出完整工作文档 (.chemdoc)
+                  保存 Carbene 工程文件 (.r2c)
                 </button>
                 <button
                   type="button"

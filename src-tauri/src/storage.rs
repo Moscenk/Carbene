@@ -24,6 +24,7 @@ pub struct OpenedFilePayload {
     pub extension: String,
     pub text_content: Option<String>,
     pub smart_graph_json: Option<String>,
+    pub file_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -386,6 +387,12 @@ pub async fn save_text_dialog(
     Ok(Some(path_buf.to_string_lossy().to_string()))
 }
 
+pub fn write_text_file_to_path(path: &str, content: &str) -> Result<String, String> {
+    let path_buf = PathBuf::from(path);
+    std::fs::write(&path_buf, content).map_err(|e| format!("写入文件失败: {e}"))?;
+    Ok(path_buf.to_string_lossy().to_string())
+}
+
 pub async fn save_smart_png_dialog(
     app: &AppHandle,
     default_name: String,
@@ -426,8 +433,8 @@ pub async fn open_chem_file_dialog(app: &AppHandle) -> Result<Option<OpenedFileP
     app.dialog()
         .file()
         .add_filter(
-            "化学文件与 Smart 图片",
-            &["chemdoc", "cdxml", "mol", "sdf", "sd", "xyz", "png", "svg", "cdx", "cif", "mol2"],
+            "Carbene 工程与化学文件",
+            &["r2c", "chemdoc", "cdxml", "mol", "sdf", "sd", "xyz", "png", "svg", "cdx", "cif", "mol2"],
         )
         .pick_file(move |path| {
             let _ = tx.send(path);
@@ -451,6 +458,7 @@ pub async fn open_chem_file_dialog(app: &AppHandle) -> Result<Option<OpenedFileP
         .unwrap_or("")
         .to_lowercase();
 
+    let file_path = Some(path_buf.to_string_lossy().to_string());
     let bytes = std::fs::read(&path_buf).map_err(|e| format!("读取文件失败: {e}"))?;
     if extension == "png" {
         let smart = extract_smart_png_metadata(&bytes);
@@ -459,6 +467,7 @@ pub async fn open_chem_file_dialog(app: &AppHandle) -> Result<Option<OpenedFileP
             extension,
             text_content: None,
             smart_graph_json: smart,
+            file_path,
         }));
     }
 
@@ -468,6 +477,7 @@ pub async fn open_chem_file_dialog(app: &AppHandle) -> Result<Option<OpenedFileP
         extension,
         text_content: Some(text),
         smart_graph_json: None,
+        file_path,
     }))
 }
 

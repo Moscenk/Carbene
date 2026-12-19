@@ -192,6 +192,8 @@ export interface ChemGraph {
   coordination?: CoordinationLayer;
   /** 聚合物重复单元 / 超原子 / 多重基团 S-Group 标注 */
   sgroups?: PolymerSGroup[];
+  /** 已优化的含全原子（含显式氢）3D SDF 缓存，防止切换卡片后仅靠重原子 pos_3d 重建丢失氢原子 */
+  sdf_3d?: string | null;
 }
 
 export type ElectronSource =

@@ -231,6 +231,11 @@ pub async fn save_text_file(
 }
 
 #[tauri::command]
+pub fn write_text_file_to_path_cmd(path: String, content: String) -> Result<String, String> {
+    crate::storage::write_text_file_to_path(&path, &content)
+}
+
+#[tauri::command]
 pub async fn save_smart_png_file(
     app: AppHandle,
     default_name: String,

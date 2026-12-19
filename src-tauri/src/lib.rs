@@ -60,6 +60,7 @@ pub fn run() {
             commands::copy_png_to_clipboard,
             commands::copy_text_to_clipboard,
             commands::save_text_file,
+            commands::write_text_file_to_path_cmd,
             commands::save_smart_png_file,
             commands::open_chem_file,
             commands::db_save_project,

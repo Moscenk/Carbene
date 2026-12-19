@@ -336,6 +336,15 @@ export const App: React.FC = () => {
         }
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          void useWorkspaceStore.getState().saveCurrentProjectAs();
+        } else {
+          void useWorkspaceStore.getState().saveCurrentProject();
+        }
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
         undo();
@@ -798,7 +807,7 @@ export const App: React.FC = () => {
               松手即可导入化学文件
             </div>
             <div className="text-xs text-slate-400 mt-1">
-              支持 Smart-PNG、Smart-SVG、.mol/.sdf、.chemdoc、.cube、晶体 .cif 与实测波谱 .jdx/.dx
+              支持 Carbene 工程 (.r2c / .chemdoc)、Smart-PNG、Smart-SVG、.mol/.sdf、.cube、晶体 .cif 与实测波谱 .jdx/.dx
             </div>
           </div>
         </div>
@@ -831,7 +840,7 @@ export const App: React.FC = () => {
               </button>
             </div>
             <div className="text-[11px] text-slate-400 leading-relaxed bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2">
-              选择「保存」将把当前画布写入本地 SQLite 项目库；若发生意外崩溃，软件已定时自动备份至数据目录的 <span className="font-mono text-slate-300">autosave</span> 文件夹。
+              选择「保存」将把当前画布保存为 <span className="font-mono text-slate-300">.r2c</span> 工程文件；若发生意外崩溃，软件已定时自动备份至数据目录的 <span className="font-mono text-slate-300">autosave</span> 文件夹。
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               <button

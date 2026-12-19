@@ -48,6 +48,7 @@ export interface OpenedFilePayload {
   extension: string;
   textContent: string | null;
   smartGraphJson: string | null;
+  filePath?: string | null;
 }
 
 export function isTauriRuntime(): boolean {
@@ -407,6 +408,20 @@ export async function saveTextFile(
   return defaultName;
 }
 
+export async function writeTextFileToPath(path: string, content: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('write_text_file_to_path_cmd', { path, content });
+  }
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = path.split(/[\\/]/).pop() || 'workspace.r2c';
+  a.click();
+  URL.revokeObjectURL(url);
+  return path;
+}
+
 export async function saveSmartPngFile(
   defaultName: string,
   pngDataUrl: string,
@@ -439,7 +454,7 @@ export async function openChemFile(): Promise<OpenedFilePayload | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.chemdoc,.cdxml,.mol,.sdf,.sd,.png,.svg,.json';
+    input.accept = '.r2c,.chemdoc,.cdxml,.mol,.sdf,.sd,.png,.svg,.json';
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) {

@@ -1,4 +1,9 @@
+import quickSubstancePresetsData from '../data/quick_substance_presets.json';
 import { buildInorganicRedoxProducts } from './productGraphRewriter';
+import {
+  deduceGeneralInorganicAndOrganicRules,
+  deduceSingleReactantThermalDecomposition,
+} from './inorganicGeneralRules';
 import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bimolecularCoupling';
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
@@ -100,435 +105,7 @@ export function buildPresetGraph(
  * 覆盖无机 / 配合物 / 卡宾与自由基 / 经典有机四大板块的快捷物质库
  * 用于「新建物质」与「宇宙沙盒自由拼装推演」
  */
-export const QUICK_SUBSTANCE_PRESETS: QuickSubstancePreset[] = [
-  // ===== 1. 卡宾与自由基 =====
-  {
-    id: 'carbene_ccl2',
-    title: '单线态二氯卡宾 (:CCl₂)',
-    formulaHint: 'CCl₂',
-    domain: 'carbene_radical',
-    tag: '单线态卡宾',
-    spinLabel: '单线态 ↑↓',
-    notes: '二价 6 电子碳（sp² 孤对电子 + 空 2p 轨道），与烯烃发生立体专一协同环丙烷化',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 6, x: 260, y: 170, implicit_h: 0, lone_pairs: 1 },
-      { id: 2, z: 17, x: 204, y: 214, implicit_h: 0, lone_pairs: 3 },
-      { id: 3, z: 17, x: 316, y: 214, implicit_h: 0, lone_pairs: 3 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 1, to: 3, order: 1 },
-    ],
-  },
-  {
-    id: 'carbene_ch2_triplet',
-    title: '三线态亚甲基 (:CH₂)',
-    formulaHint: 'CH₂',
-    domain: 'carbene_radical',
-    tag: '三线态卡宾 · Logo',
-    spinLabel: '三线态 ↑↑ · 133.7°',
-    notes: 'Carbene Logo 本体：键角 133.7°，带两个平行自旋未成对电子，与烯烃经 1,3-双自由基分步环丙烷化（Skell 假说）',
-    explicitH: true,
-    atoms: [
-      // H-C-H 键角精确为 133.7°（半角 66.85°）
-      { id: 1, z: 6, x: 260, y: 174, implicit_h: 0, lone_pairs: 0, radical_electrons: 2 },
-      { id: 2, z: 1, x: 196, y: 201, implicit_h: 0, lone_pairs: 0 },
-      { id: 3, z: 1, x: 324, y: 201, implicit_h: 0, lone_pairs: 0 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 1, to: 3, order: 1 },
-    ],
-  },
-  {
-    id: 'radical_br',
-    title: '溴自由基 (Br•)',
-    formulaHint: 'Br•',
-    domain: 'carbene_radical',
-    tag: '自由基',
-    spinLabel: '单电子 ↑',
-    notes: '光/热均裂 Br₂ 产生，对叔碳/苄位 C–H 具有高选择性夺氢能力',
-    explicitH: true,
-    atoms: [{ id: 1, z: 35, x: 260, y: 190, implicit_h: 0, lone_pairs: 3, radical_electrons: 1 }],
-    bonds: [],
-  },
-  {
-    id: 'diazo_ketone',
-    title: 'α-重氮丙酮 (Wolff 前体)',
-    formulaHint: 'C₃H₄N₂O',
-    domain: 'carbene_radical',
-    tag: '卡宾前体',
-    notes: '受热/光照/Ag₂O 脱 N₂ 生成酮卡宾并发生 Wolff 重排成烯酮',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 6, x: 140, y: 205, implicit_h: 3 },
-      { id: 2, z: 6, x: 202, y: 170, implicit_h: 0 },
-      { id: 3, z: 8, x: 202, y: 102, implicit_h: 0, lone_pairs: 2 },
-      { id: 4, z: 6, x: 264, y: 205, implicit_h: 1, formal_charge: -1, lone_pairs: 1 },
-      { id: 5, z: 7, x: 326, y: 170, implicit_h: 0, formal_charge: 1 },
-      { id: 6, z: 7, x: 388, y: 135, implicit_h: 0, lone_pairs: 1 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 2, to: 3, order: 2 },
-      { id: 3, from: 2, to: 4, order: 1 },
-      { id: 4, from: 4, to: 5, order: 1 },
-      { id: 5, from: 5, to: 6, order: 3 },
-    ],
-  },
-
-  // ===== 2. 无机常见物质（酸、碱、盐、路易斯酸、单质） =====
-  {
-    id: 'inorg_oh',
-    title: '氢氧根 / NaOH (HO⁻)',
-    formulaHint: 'HO⁻',
-    domain: 'inorganic',
-    tag: '强碱',
-    notes: '强碱 / 亲核试剂，可引发氯仿 α-消除、酸碱中和与 Sₙ2 水解',
-    explicitH: true,
-    atoms: [{ id: 1, z: 8, x: 260, y: 190, formal_charge: -1, implicit_h: 1, lone_pairs: 3 }],
-    bonds: [],
-  },
-  {
-    id: 'inorg_hcl',
-    title: '氯化氢 / 盐酸 (HCl)',
-    formulaHint: 'HCl',
-    domain: 'inorganic',
-    tag: '强酸',
-    notes: '经典质子强酸，与碱中和、与碳酸氢钠反应放出 CO₂',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 1, x: 224, y: 190, implicit_h: 0 },
-      { id: 2, z: 17, x: 296, y: 190, implicit_h: 0, lone_pairs: 3 },
-    ],
-    bonds: [{ id: 1, from: 1, to: 2, order: 1 }],
-  },
-  {
-    id: 'inorg_h2o',
-    title: '水 (H₂O)',
-    formulaHint: 'H₂O',
-    domain: 'inorganic',
-    tag: '极性溶剂 / 配体',
-    notes: '两性分子与经典氧配体，遇 Na / LiAlH₄ 剧烈放氢',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 8, x: 260, y: 172, implicit_h: 0, lone_pairs: 2 },
-      { id: 2, z: 1, x: 204, y: 208, implicit_h: 0 },
-      { id: 3, z: 1, x: 316, y: 208, implicit_h: 0 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 1, to: 3, order: 1 },
-    ],
-  },
-  {
-    id: 'inorg_bf3',
-    title: '三氟化硼 (BF₃)',
-    formulaHint: 'BF₃',
-    domain: 'inorganic',
-    tag: '路易斯酸',
-    spinLabel: '平面 sp² · 空 2p',
-    notes: '经典缺电子路易斯酸，与 :NH₃ 发生配位加合转为四面体',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 5, x: 260, y: 190, implicit_h: 0 },
-      { id: 2, z: 9, x: 260, y: 120, implicit_h: 0, lone_pairs: 3 },
-      { id: 3, z: 9, x: 200, y: 225, implicit_h: 0, lone_pairs: 3 },
-      { id: 4, z: 9, x: 320, y: 225, implicit_h: 0, lone_pairs: 3 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 1, to: 3, order: 1 },
-      { id: 3, from: 1, to: 4, order: 1 },
-    ],
-  },
-  {
-    id: 'inorg_nh3',
-    title: '氨气 (:NH₃)',
-    formulaHint: 'NH₃',
-    domain: 'inorganic',
-    tag: '路易斯碱 / 配体',
-    notes: '含孤对电子的强配位氮配体与路易斯碱',
-    explicitH: true,
-    atoms: [{ id: 1, z: 7, x: 260, y: 190, implicit_h: 3, lone_pairs: 1 }],
-    bonds: [],
-  },
-  {
-    id: 'inorg_nahco3',
-    title: '碳酸氢钠 (NaHCO₃)',
-    formulaHint: 'NaHCO₃',
-    domain: 'inorganic',
-    tag: '无机盐 / 弱碱',
-    notes: '遇酸（如 HCl / 羧酸）立即中和并放出 CO₂ 气体',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 6, x: 256, y: 185, implicit_h: 0 },
-      { id: 2, z: 8, x: 256, y: 118, implicit_h: 0, lone_pairs: 2 },
-      { id: 3, z: 8, x: 196, y: 220, implicit_h: 1, lone_pairs: 2 },
-      { id: 4, z: 8, x: 316, y: 220, formal_charge: -1, implicit_h: 0, lone_pairs: 3 },
-      { id: 5, z: 11, x: 374, y: 185, formal_charge: 1, implicit_h: 0 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 2 },
-      { id: 2, from: 1, to: 3, order: 1 },
-      { id: 3, from: 1, to: 4, order: 1 },
-    ],
-  },
-  {
-    id: 'inorg_agno3',
-    title: '硝酸银 (AgNO₃)',
-    formulaHint: 'AgNO₃',
-    domain: 'inorganic',
-    tag: '沉淀试剂',
-    notes: '与 Cl⁻ (如 NaCl / HCl) 瞬间生成白色 AgCl↓ 沉淀',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 47, x: 180, y: 190, formal_charge: 1, implicit_h: 0 },
-      { id: 2, z: 7, x: 280, y: 190, formal_charge: 1, implicit_h: 0 },
-      { id: 3, z: 8, x: 280, y: 126, implicit_h: 0, lone_pairs: 2 },
-      { id: 4, z: 8, x: 228, y: 228, formal_charge: -1, implicit_h: 0, lone_pairs: 3 },
-      { id: 5, z: 8, x: 332, y: 228, formal_charge: -1, implicit_h: 0, lone_pairs: 3 },
-    ],
-    bonds: [
-      { id: 1, from: 2, to: 3, order: 2 },
-      { id: 2, from: 2, to: 4, order: 1 },
-      { id: 3, from: 2, to: 5, order: 1 },
-    ],
-  },
-  {
-    id: 'inorg_nacl',
-    title: '氯化钠 (NaCl)',
-    formulaHint: 'NaCl',
-    domain: 'inorganic',
-    tag: '氯离子源',
-    notes: '与 AgNO₃ 复分解生成白色 AgCl 沉淀',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 11, x: 220, y: 190, formal_charge: 1, implicit_h: 0 },
-      { id: 2, z: 17, x: 300, y: 190, formal_charge: -1, implicit_h: 0, lone_pairs: 4 },
-    ],
-    bonds: [],
-  },
-  {
-    id: 'inorg_na',
-    title: '金属钠 (Na)',
-    formulaHint: 'Na',
-    domain: 'inorganic',
-    tag: '活泼金属',
-    notes: '遇水剧烈放热并生成 NaOH 与易燃 H₂ 气体',
-    explicitH: true,
-    atoms: [{ id: 1, z: 11, x: 260, y: 190, implicit_h: 0, radical_electrons: 1 }],
-    bonds: [],
-  },
-  {
-    id: 'inorg_br2',
-    title: '液溴 (Br₂)',
-    formulaHint: 'Br₂',
-    domain: 'inorganic',
-    tag: '卤素单质',
-    notes: '与烯烃反式亲电加成，或在光照下与烷烃发生自由基取代',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 35, x: 220, y: 190, implicit_h: 0, lone_pairs: 3 },
-      { id: 2, z: 35, x: 300, y: 190, implicit_h: 0, lone_pairs: 3 },
-    ],
-    bonds: [{ id: 1, from: 1, to: 2, order: 1 }],
-  },
-
-  // ===== 3. 无机配合物与过渡金属 =====
-  {
-    id: 'coord_co_cl',
-    title: '氯五氨合钴(III) [Co(NH₃)₅Cl]²⁺',
-    formulaHint: '[Co(NH₃)₅Cl]²⁺',
-    domain: 'coordination',
-    tag: '八面体配合物',
-    spinLabel: '低自旋 d⁶ 八面体',
-    notes: '与 H₂O 发生经典的解离型（D 机理）配体取代，经五配位四方锥中间体 [Co(NH₃)₅]³⁺',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 27, x: 260, y: 190, formal_charge: 2, implicit_h: 0 },
-      { id: 2, z: 7, x: 260, y: 118, implicit_h: 3 },
-      { id: 3, z: 7, x: 260, y: 262, implicit_h: 3 },
-      { id: 4, z: 7, x: 188, y: 190, implicit_h: 3 },
-      { id: 5, z: 7, x: 212, y: 148, implicit_h: 3 },
-      { id: 6, z: 7, x: 212, y: 232, implicit_h: 3 },
-      { id: 7, z: 17, x: 334, y: 190, implicit_h: 0, lone_pairs: 3 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 1, to: 3, order: 1 },
-      { id: 3, from: 1, to: 4, order: 1 },
-      { id: 4, from: 1, to: 5, order: 1, stereo: 'Dash' },
-      { id: 5, from: 1, to: 6, order: 1, stereo: 'Wedge' },
-      { id: 6, from: 1, to: 7, order: 1 },
-    ],
-  },
-  {
-    id: 'coord_cisplatin',
-    title: '顺铂 cis-[Pt(NH₃)₂Cl₂]',
-    formulaHint: 'PtCl₂H₆N₂',
-    domain: 'coordination',
-    tag: '平面四方 Pt(II)',
-    spinLabel: 'd⁸ 平面四方',
-    notes: '经典抗癌金属配合物，水中可逐级水解脱 Cl⁻ 结合 DNA 鸟嘌呤 N7',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 78, x: 260, y: 190, implicit_h: 0 },
-      { id: 2, z: 7, x: 204, y: 138, implicit_h: 3 },
-      { id: 3, z: 7, x: 204, y: 242, implicit_h: 3 },
-      { id: 4, z: 17, x: 316, y: 138, implicit_h: 0, lone_pairs: 3 },
-      { id: 5, z: 17, x: 316, y: 242, implicit_h: 0, lone_pairs: 3 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 1, to: 3, order: 1 },
-      { id: 3, from: 1, to: 4, order: 1 },
-      { id: 4, from: 1, to: 5, order: 1 },
-    ],
-  },
-  {
-    id: 'coord_fe2',
-    title: '六水合亚铁离子 [Fe(H₂O)₆]²⁺',
-    formulaHint: '[Fe(H₂O)₆]²⁺',
-    domain: 'coordination',
-    tag: '还原剂 Fe(II)',
-    spinLabel: '高自旋 d⁶',
-    notes: '可与 [Fe(CN)₆]³⁻ 发生外层单电子氧化还原（Marcus 电子转移）',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 26, x: 260, y: 190, formal_charge: 2, implicit_h: 0 },
-      { id: 2, z: 8, x: 260, y: 120, implicit_h: 2 },
-      { id: 3, z: 8, x: 260, y: 260, implicit_h: 2 },
-      { id: 4, z: 8, x: 190, y: 190, implicit_h: 2 },
-      { id: 5, z: 8, x: 330, y: 190, implicit_h: 2 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 1, to: 3, order: 1 },
-      { id: 3, from: 1, to: 4, order: 1 },
-      { id: 4, from: 1, to: 5, order: 1 },
-    ],
-  },
-  {
-    id: 'coord_ferricyanide',
-    title: '铁氰化钾阴离子 [Fe(CN)₆]³⁻',
-    formulaHint: '[Fe(CN)₆]³⁻',
-    domain: 'coordination',
-    tag: '氧化剂 Fe(III)',
-    spinLabel: '低自旋 d⁵',
-    notes: '与 [Fe(H₂O)₆]²⁺ 发生经典单电子外层氧化还原',
-    explicitH: true,
-    atoms: [
-      { id: 1, z: 26, x: 260, y: 190, formal_charge: -3, implicit_h: 0 },
-      { id: 2, z: 6, x: 260, y: 126, implicit_h: 0 },
-      { id: 3, z: 7, x: 260, y: 74, implicit_h: 0, lone_pairs: 1 },
-      { id: 4, z: 6, x: 324, y: 190, implicit_h: 0 },
-      { id: 5, z: 7, x: 376, y: 190, implicit_h: 0, lone_pairs: 1 },
-      { id: 6, z: 6, x: 196, y: 190, implicit_h: 0 },
-      { id: 7, z: 7, x: 144, y: 190, implicit_h: 0, lone_pairs: 1 },
-      { id: 8, z: 6, x: 260, y: 254, implicit_h: 0 },
-      { id: 9, z: 7, x: 260, y: 306, implicit_h: 0, lone_pairs: 1 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 2, to: 3, order: 3 },
-      { id: 3, from: 1, to: 4, order: 1 },
-      { id: 4, from: 4, to: 5, order: 3 },
-      { id: 5, from: 1, to: 6, order: 1 },
-      { id: 6, from: 6, to: 7, order: 3 },
-      { id: 7, from: 1, to: 8, order: 1 },
-      { id: 8, from: 8, to: 9, order: 3 },
-    ],
-  },
-
-  // ===== 4. 经典有机反应底物 =====
-  {
-    id: 'org_chcl3',
-    title: '氯仿 (CHCl₃)',
-    formulaHint: 'CHCl₃',
-    domain: 'organic',
-    tag: '卡宾前体',
-    notes: '与强碱 HO⁻ 发生 α-消除生成单线态二氯卡宾 :CCl₂',
-    atoms: [
-      { id: 1, z: 6, x: 260, y: 190 },
-      { id: 2, z: 17, x: 260, y: 122 },
-      { id: 3, z: 17, x: 202, y: 224 },
-      { id: 4, z: 17, x: 318, y: 224 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 1, to: 3, order: 1 },
-      { id: 3, from: 1, to: 4, order: 1 },
-    ],
-  },
-  {
-    id: 'org_cis_2_butene',
-    title: '顺-2-丁烯 (Z)-2-Butene',
-    formulaHint: 'C₄H₈',
-    domain: 'organic',
-    tag: '立体探针烯烃',
-    notes: '经典 Skell 立体化学探针：与单线态卡宾立体保持，与三线态卡宾混杂',
-    atoms: [
-      { id: 1, z: 6, x: 164, y: 214 },
-      { id: 2, z: 6, x: 224, y: 166 },
-      { id: 3, z: 6, x: 296, y: 166 },
-      { id: 4, z: 6, x: 356, y: 214 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 2, to: 3, order: 2 },
-      { id: 3, from: 3, to: 4, order: 1 },
-    ],
-  },
-  {
-    id: 'org_bromobutane',
-    title: '1-溴丁烷',
-    formulaHint: 'C₄H₉Br',
-    domain: 'organic',
-    tag: '伯卤代烃',
-    notes: '与 HO⁻ 走 Sₙ2 取代，与 t-BuOK 走 E2 消除',
-    atoms: [
-      { id: 1, z: 6, x: 120, y: 205 },
-      { id: 2, z: 6, x: 182, y: 169 },
-      { id: 3, z: 6, x: 244, y: 205 },
-      { id: 4, z: 6, x: 306, y: 169 },
-      { id: 5, z: 35, x: 368, y: 205 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 1 },
-      { id: 2, from: 2, to: 3, order: 1 },
-      { id: 3, from: 3, to: 4, order: 1 },
-      { id: 4, from: 4, to: 5, order: 1 },
-    ],
-  },
-  {
-    id: 'org_phenol',
-    title: '苯酚',
-    formulaHint: 'C₆H₆O',
-    domain: 'organic',
-    tag: '富电子芳环',
-    notes: '碱中与 :CCl₂ 发生 Reimer–Tiemann 邻位甲酰化生成水杨醛',
-    atoms: [
-      { id: 1, z: 6, x: 260, y: 132 },
-      { id: 2, z: 6, x: 318, y: 165 },
-      { id: 3, z: 6, x: 318, y: 232 },
-      { id: 4, z: 6, x: 260, y: 265 },
-      { id: 5, z: 6, x: 202, y: 232 },
-      { id: 6, z: 6, x: 202, y: 165 },
-      { id: 7, z: 8, x: 260, y: 66 },
-    ],
-    bonds: [
-      { id: 1, from: 1, to: 2, order: 2 },
-      { id: 2, from: 2, to: 3, order: 1 },
-      { id: 3, from: 3, to: 4, order: 2 },
-      { id: 4, from: 4, to: 5, order: 1 },
-      { id: 5, from: 5, to: 6, order: 2 },
-      { id: 6, from: 6, to: 1, order: 1 },
-      { id: 7, from: 1, to: 7, order: 1 },
-    ],
-  },
-];
+export const QUICK_SUBSTANCE_PRESETS: QuickSubstancePreset[] = quickSubstancePresetsData as QuickSubstancePreset[];
 
 export interface SandboxNodeBlueprint {
   tempKey: string;
@@ -1286,6 +863,8 @@ function deduceMultiReactantMixture(
   }
 
   if (candidates.length === 0) {
+    const generalMulti = deduceGeneralInorganicAndOrganicRules(selectedNodes, cond);
+    if (generalMulti) return generalMulti;
     const names = selectedNodes.map((n) => n.title).join(' + ');
     return {
       matched: false,
@@ -1501,10 +1080,38 @@ export function deduceUniverseSandboxReaction(
   selectedNodes: CanvasNode[],
   rawConditions?: Partial<SandboxReactionConditions>
 ): SandboxDeductionResult {
-  const gated = enforceGlobalConservationGate(
+  let gated = enforceGlobalConservationGate(
     selectedNodes,
     deduceUniverseSandboxReactionInner(selectedNodes, rawConditions)
   );
+  // 若常规路径未命中、或被守恒门控拦截、或三组分仅触发了局部双分子副反应、或碳酸盐/亚硫酸盐+强酸仅停留在单步酸式盐阶段，则尝试通用无机/有机通则并再次过守恒门控
+  const isPartialMultiMatch =
+    gated.matched &&
+    selectedNodes.length >= 3 &&
+    (gated.newEdges[0]?.reactantRefs?.length ?? 0) < selectedNodes.length;
+  const shouldTryGeneral =
+    !gated.matched ||
+    isPartialMultiMatch ||
+    (selectedNodes.length === 2 &&
+      gated.title.includes('酸碱质子转移成盐') &&
+      selectedNodes.some((n) => {
+        const f = computeSummary(n.graph).formula;
+        return f === 'CCaO3' || f === 'Na2O3S';
+      }));
+  if (shouldTryGeneral && selectedNodes.length >= 2) {
+    const condNorm = normalizeSandboxConditions(rawConditions);
+    const generalRes = deduceGeneralInorganicAndOrganicRules(selectedNodes, condNorm);
+    if (generalRes) {
+      const checked = enforceGlobalConservationGate(selectedNodes, generalRes);
+      if (
+        checked.matched &&
+        (!isPartialMultiMatch ||
+          (checked.newEdges[0]?.reactantRefs?.length ?? 0) > (gated.newEdges[0]?.reactantRefs?.length ?? 0))
+      ) {
+        gated = checked;
+      }
+    }
+  }
   if (selectedNodes.length >= 2) {
     // 始终按顶层全部选中节点刷新计量比说明，避免子反应对残留「未指定分子比例」与顶部条件栏矛盾
     const stoich = buildStoichNotice(selectedNodes);
@@ -1558,6 +1165,10 @@ function deduceUniverseSandboxReactionInner(
   const cond: SandboxReactionConditions = normalizeSandboxConditions(rawConditions);
 
   if (selectedNodes.length < 2) {
+    if (selectedNodes.length === 1) {
+      const thermal = deduceSingleReactantThermalDecomposition(selectedNodes[0], cond);
+      if (thermal) return thermal;
+    }
     return {
       matched: false,
       title: '请至少选中 2 种物质',

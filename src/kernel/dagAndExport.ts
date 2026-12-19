@@ -1009,13 +1009,27 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
     `${String(nAtoms).padStart(3)}${String(nBonds).padStart(3)}  0  0  0  0  0  0  0  0999 V2000`,
   ];
 
+  const bondOrderSumById = new Map<number, number>();
+  for (const b of graph.bonds) {
+    const ord = b.is_aromatic ? 1.5 : Math.max(1, b.order);
+    bondOrderSumById.set(b.from, (bondOrderSumById.get(b.from) ?? 0) + ord);
+    bondOrderSumById.set(b.to, (bondOrderSumById.get(b.to) ?? 0) + ord);
+  }
+  const isSingletCarbeneAtom = (a: ChemGraph['atoms'][number]): boolean => {
+    if (a.atomic_num !== 6 || a.formal_charge !== 0 || a.radical_electrons !== 0) return false;
+    if (a.implicit_h !== 0 || a.lone_pairs < 1) return false;
+    const sum = bondOrderSumById.get(a.id) ?? 0;
+    return Math.abs(sum - 2) < 1e-3;
+  };
+
   for (const a of graph.atoms) {
     const sym = elementByNum(a.atomic_num).symbol.padEnd(3, ' ');
     const x = a.pos_3d ? a.pos_3d[0] : (a.pos_2d[0] - 300) / 46;
     const y = a.pos_3d ? a.pos_3d[1] : -(a.pos_2d[1] - 240) / 46;
     const z = a.pos_3d ? a.pos_3d[2] : 0;
+    const valCode = isSingletCarbeneAtom(a) ? 2 : 0;
     lines.push(
-      `${x.toFixed(4).padStart(10)}${y.toFixed(4).padStart(10)}${z.toFixed(4).padStart(10)} ${sym} 0  0  0  0  0  0  0  0  0  0  0  0`
+      `${x.toFixed(4).padStart(10)}${y.toFixed(4).padStart(10)}${z.toFixed(4).padStart(10)} ${sym} 0  0  0  0  0${String(valCode).padStart(3)}  0  0  0  0  0  0`
     );
   }
 
@@ -1055,7 +1069,14 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
   const radicals = graph.atoms
     .map((a, i) => ({
       idx: i + 1,
-      radCode: a.radical_electrons === 1 ? 2 : a.radical_electrons >= 2 ? 3 : 0,
+      radCode:
+        a.radical_electrons === 1
+          ? 2
+          : a.radical_electrons >= 2
+            ? 3
+            : isSingletCarbeneAtom(a)
+              ? 1
+              : 0,
     }))
     .filter((r) => r.radCode > 0);
   for (let i = 0; i < radicals.length; i += 8) {

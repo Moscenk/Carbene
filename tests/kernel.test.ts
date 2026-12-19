@@ -8344,6 +8344,108 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #119（v0.8.0 卡宾单线态 V2000 导出 + 通用无机/有机通则回归）
+  try {
+    // 1) 单线态二氯卡宾 (:CCl2) 导出 V2000 必须含 val=2 与 M  RAD  1 <idx> 1
+    const ccl2Graph: ChemGraph = {
+      id: 't119-ccl2',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [200, 180], pos_3d: null },
+        { id: 2, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [155, 220], pos_3d: null },
+        { id: 3, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [245, 220], pos_3d: null },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
+        { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    };
+    const molCcl2 = exportV2000Molfile(ccl2Graph);
+    const hasVal2 = molCcl2.split(/\r?\n/).some((l) => l.includes(' C ') && /\s2\s+0\s+0\s+0\s+0\s+0\s+0$/.test(l.trimEnd()));
+    const hasSingletRad = /M  RAD  1\s+1\s+1/.test(molCcl2);
+    if (!hasVal2 || !hasSingletRad) {
+      throw new Error(`:CCl2 V2000 missing singlet carbene markers (val2=${hasVal2}, rad1=${hasSingletRad})`);
+    }
+
+    const mk119 = (id: string, title: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+
+    // 2) Cl2 + SO2 + H2O -> H2SO4 + 2 HCl
+    const rCl2So2 = deduceUniverseSandboxReaction([
+      mk119('t119-cl2', 'Cl2', 'ClCl'),
+      mk119('t119-so2', 'SO2', 'O=S=O'),
+      mk119('t119-h2o', 'H2O', 'O'),
+    ]);
+    const fCl2So2 = rCl2So2.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rCl2So2.matched || !fCl2So2.includes('H2O4S') || !fCl2So2.includes('ClH')) {
+      throw new Error(`Cl2+SO2+H2O failed: matched=${rCl2So2.matched} products=${fCl2So2.join(',')}`);
+    }
+
+    // 3) Na2S2O3 + H2SO4 -> Na2SO4 + S + SO2 + H2O
+    const rThio = deduceUniverseSandboxReaction([
+      mk119('t119-thio', 'Na2S2O3', '[Na+].[Na+].[O-]S(=O)(=S)[O-]'),
+      mk119('t119-h2so4', 'H2SO4', 'OS(=O)(=O)O'),
+    ]);
+    const fThio = rThio.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rThio.matched || !fThio.includes('O2S') || !fThio.includes('S')) {
+      throw new Error(`Na2S2O3+H2SO4 failed: matched=${rThio.matched} products=${fThio.join(',')}`);
+    }
+
+    // 4) NaHCO3 (Δ) -> Na2CO3 + CO2 + H2O
+    const rTherm = deduceUniverseSandboxReaction([mk119('t119-nahco3', 'NaHCO3', '[Na+].OC(=O)[O-]')], { tempK: 473 });
+    const fTherm = rTherm.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rTherm.matched || !fTherm.includes('CO2') || !fTherm.includes('CNa2O3')) {
+      throw new Error(`NaHCO3 thermal decomp failed: matched=${rTherm.matched} products=${fTherm.join(',')}`);
+    }
+
+    // 5) 乙烯 + H2 (Pd) -> 乙烷
+    const rHyd = deduceUniverseSandboxReaction([
+      mk119('t119-c2h4', '乙烯', 'C=C'),
+      mk119('t119-h2', 'H2', '[H][H]'),
+      mk119('t119-pd', 'Pd', '[Pd]'),
+    ]);
+    const fHyd = rHyd.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rHyd.matched || !fHyd.includes('C2H6')) {
+      throw new Error(`C2H4+H2/Pd failed: matched=${rHyd.matched} products=${fHyd.join(',')}`);
+    }
+
+    // 6) 乙酸乙酯 + NaOH -> 乙酸钠 + 乙醇
+    const rSap = deduceUniverseSandboxReaction(
+      [mk119('t119-etoac', '乙酸乙酯', 'CCOC(=O)C'), mk119('t119-naoh', 'NaOH', '[Na+].[OH-]')],
+      { solvent: 'water', tempK: 353 }
+    );
+    const fSap = rSap.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rSap.matched || !fSap.includes('C2H6O') || !fSap.includes('C2H3NaO2')) {
+      throw new Error(`EtOAc+NaOH saponification failed: matched=${rSap.matched} products=${fSap.join(',')}`);
+    }
+
+    results.push({
+      name: '回归测试 #119（v0.8.0 卡宾单线态 V2000 导出 + 通用无机/有机反应通则）',
+      ok: true,
+      detail: `:CCl2 val=2/RAD=1 | Cl2+SO2+H2O | Na2S2O3+H2SO4 | NaHCO3(Δ) | C2H4+H2/Pd | EtOAc+NaOH`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #119（v0.8.0 卡宾单线态 V2000 导出 + 通用无机/有机反应通则）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

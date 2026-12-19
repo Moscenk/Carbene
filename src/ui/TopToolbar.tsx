@@ -153,6 +153,10 @@ export const TopToolbar: React.FC = () => {
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
+  const saveCurrentProjectAs = useWorkspaceStore((s) => s.saveCurrentProjectAs);
+  const activeTabFilePath = useWorkspaceStore(
+    (s) => s.tabs.find((t) => t.id === s.activeTabId)?.filePath ?? null
+  );
 
   const [openMenu, setOpenMenu] = useState<'view' | 'tools' | null>(null);
   const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
@@ -360,7 +364,7 @@ export const TopToolbar: React.FC = () => {
           // fall through
         }
       }
-      await importRawFile(opened.fileName, opened.extension, opened.textContent);
+      await importRawFile(opened.fileName, opened.extension, opened.textContent, undefined, opened.filePath);
       return;
     }
     fileInputRef.current?.click();
@@ -463,22 +467,32 @@ export const TopToolbar: React.FC = () => {
               type="button"
               onClick={() => void handleOpenFile()}
               className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-              title="打开 .mol / .sdf / .chemdoc / Smart-PNG / Smart-SVG"
+              title="打开 .r2c / .chemdoc / .mol / .sdf / Smart-PNG / Smart-SVG"
             >
               <FolderOpen className="w-3.5 h-3.5" />
               <span className="cb-topbar-label">打开</span>
             </button>
-            {isDesktop && (
-              <button
-                type="button"
-                onClick={() => void saveCurrentProject()}
-                className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-                title="保存到本地 SQLite 项目库 (.chemdoc)"
-              >
-                <Save className="w-3.5 h-3.5" />
-                保存
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => void saveCurrentProject()}
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
+              title={
+                activeTabFilePath
+                  ? `保存工程文件 (Ctrl+S)：${activeTabFilePath}`
+                  : '保存为 Carbene 工程文件 (.r2c, Ctrl+S)'
+              }
+            >
+              <Save className="w-3.5 h-3.5" />
+              保存
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveCurrentProjectAs()}
+              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
+              title="另存为 Carbene 工程文件 (.r2c, Ctrl+Shift+S)"
+            >
+              另存为
+            </button>
             <button
               type="button"
               onClick={() => setShowExportModal(true)}
@@ -494,7 +508,7 @@ export const TopToolbar: React.FC = () => {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".mol,.sdf,.svg,.png,.chemdoc,.json"
+          accept=".r2c,.chemdoc,.mol,.sdf,.svg,.png,.json"
           className="hidden"
           onChange={(e) => void handleWebFileChange(e)}
         />

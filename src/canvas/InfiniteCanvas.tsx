@@ -1305,7 +1305,7 @@ export const InfiniteCanvas: React.FC = () => {
         // fall through
       }
     }
-    await importRawFile(opened.fileName, opened.extension, opened.textContent);
+    await importRawFile(opened.fileName, opened.extension, opened.textContent, undefined, opened.filePath);
   };
 
   return (
@@ -2474,7 +2474,7 @@ export const InfiniteCanvas: React.FC = () => {
                       title={[cleanCommonName ? `俗称：${cleanCommonName}` : '', formattedSubtitleEn ?? '']
                         .filter(Boolean)
                         .join(' · ')}
-                      className="px-2.5 py-0.5 border-t border-slate-800/70 bg-slate-950/60 text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 truncate select-text cursor-text shrink-0"
+                      className="px-2.5 py-0.5 border-t border-slate-800/70 bg-slate-950/60 text-[calc(0.5625rem*var(--cb-text-scale))] leading-tight text-slate-400 break-words line-clamp-2 select-text cursor-text shrink-0"
                     >
                       {cleanCommonName ? `俗称：${cleanCommonName}${formattedSubtitleEn ? ' · ' : ''}` : ''}
                       {formattedSubtitleEn ?? ''}
@@ -4446,7 +4446,7 @@ export const InfiniteCanvas: React.FC = () => {
                 从空白画布开始你的结构绘制或合成设计
               </h2>
               <p className="text-xs text-[var(--cb-ink-muted)] leading-relaxed">
-                可直接新建分子进入 2D 编辑器、在顶部查库栏输入分子名 / SMILES / 多肽序列，或拖入本地 <span className="font-mono">.chemdoc / .mol / .sdf / Smart-PNG</span> 文件。
+                可直接新建分子进入 2D 编辑器、在顶部查库栏输入分子名 / SMILES / 多肽序列，或拖入本地 <span className="font-mono">.r2c / .chemdoc / .mol / .sdf / Smart-PNG</span> 文件。
               </p>
             </div>
 
@@ -4475,7 +4475,7 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-[var(--cb-ink)]">打开本地化学文件</div>
-                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] mt-0.5">.chemdoc / .mol / .sdf / Smart-PNG</div>
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] mt-0.5">.r2c / .chemdoc / .mol / .sdf / Smart-PNG</div>
                 </div>
               </button>
             </div>

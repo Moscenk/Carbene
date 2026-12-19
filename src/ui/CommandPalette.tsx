@@ -104,17 +104,20 @@ export const CommandPalette: React.FC = () => {
         keywords: 'clear reset empty blank 清空 空白 画布',
         run: () => clearCanvas(),
       },
-      ...(isDesktop
-        ? [
-            {
-              id: 'save-sqlite',
-              category: '文件与项目',
-              label: '保存当前多步合成路线到 SQLite 项目库 (.chemdoc)',
-              keywords: 'save sqlite chemdoc 保存 项目',
-              run: () => void saveCurrentProject(),
-            },
-          ]
-        : []),
+      {
+        id: 'save-r2c',
+        category: '文件与项目',
+        label: '保存 Carbene 工程文件 (.r2c)',
+        keywords: 'save r2c chemdoc 保存 工程 项目',
+        run: () => void saveCurrentProject(),
+      },
+      {
+        id: 'save-as-r2c',
+        category: '文件与项目',
+        label: '另存为 Carbene 工程文件 (.r2c)',
+        keywords: 'save as r2c 另存为 工程 导出',
+        run: () => void useWorkspaceStore.getState().saveCurrentProjectAs(),
+      },
       {
         id: 'inspector-spec',
         category: '分子检查器',

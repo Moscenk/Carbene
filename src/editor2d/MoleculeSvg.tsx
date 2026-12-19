@@ -223,10 +223,18 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
       const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom;
       if (t > 0.14 && t < 0.86 && u > 0.14 && u < 0.86) {
-        // 优先让下方（更大 Y，等轴测视觉前景）键压过上方背键
-        const midYi = (y1 + y2) * 0.5;
-        const midYj = (y3 + y4) * 0.5;
-        crossingOverBonds.add(midYi >= midYj ? bi.id : bj.id);
+        // 优先让前景实楔/粗键压过背景普通键/虚楔；同级则让下方（更大 Y，等轴测视觉前景）键压过上方背键
+        const isFrontStereo = (b: BondEdge) =>
+          b.stereo === 'Wedge' || b.stereo === 'Bold' || b.stereo === 'HollowWedge';
+        if (isFrontStereo(bi) && !isFrontStereo(bj)) {
+          crossingOverBonds.add(bi.id);
+        } else if (isFrontStereo(bj) && !isFrontStereo(bi)) {
+          crossingOverBonds.add(bj.id);
+        } else {
+          const midYi = (y1 + y2) * 0.5;
+          const midYj = (y3 + y4) * 0.5;
+          crossingOverBonds.add(midYi >= midYj ? bi.id : bj.id);
+        }
       }
     }
   }
@@ -462,6 +470,23 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             const wx = nx * 3.8;
             const wy = ny * 3.8;
             const pts = `${x1},${y1} ${x2 + wx},${y2 + wy} ${x2 - wx},${y2 - wy}`;
+            const isOverCrossing = crossingOverBonds.has(bond.id);
+            if (isOverCrossing) {
+              return (
+                <g>
+                  <line
+                    x1={x1 + dx * 0.12}
+                    y1={y1 + dy * 0.12}
+                    x2={x2 - dx * 0.08}
+                    y2={y2 - dy * 0.08}
+                    stroke={bondBridgeHaloColor}
+                    strokeWidth={10.5}
+                    strokeLinecap="round"
+                  />
+                  <polygon points={pts} fill={strokeColor} />
+                </g>
+              );
+            }
             return <polygon points={pts} fill={strokeColor} />;
           }
           if (bond.order === 1 && bond.stereo === 'HollowWedge') {

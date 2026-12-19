@@ -1427,6 +1427,139 @@ export function buildReactionIntermediates(opts: {
     }
   }
 
+  // v0.8.0: 卡宾 α-消除与单/三线态环丙烷化中间体（与 Carbene 教学关统一）
+  if (results.length === 0) {
+    const allItems = [...opts.reactants, ...(opts.catalysts ?? []), ...(opts.products ?? [])];
+    const allFormulas = allItems.map((it) => computeSummary(it.graph).formula);
+    const allText = `${opts.title} ${opts.reactionClass ?? ''} ${allItems.map((it) => it.title).join(' ')}`.toLowerCase();
+    const isCarbeneGen =
+      /carbene_ccl2_generation|α-消除|二氯卡宾生成|生成单线态卡宾/.test(allText) ||
+      (allFormulas.some((f) => f === 'CHCl3' || f === 'CCl3H') &&
+        allFormulas.some((f) => f === 'CCl2' || f === 'Cl2C'));
+    const isTripletCarbeneCyclo =
+      /carbene_triplet_skell|三线态.*环丙烷|三线态.*分步|skell/.test(allText) ||
+      (allText.includes('三线态') && (allText.includes('环丙烷') || allText.includes('丁烯')));
+    const isSingletCarbeneCyclo =
+      /carbene_singlet_cyclopropanation|单线态.*立体保持|单线态.*环丙烷|2e 协同环加成/.test(allText) ||
+      (allText.includes('单线态') && allText.includes('ccl') && (allText.includes('环丙烷') || allText.includes('丁烯')));
+
+    if (isCarbeneGen) {
+      const cl3cGraph: ChemGraph = {
+        id: 'int-carbene-cl3c',
+        revision: 1,
+        atoms: [
+          { id: 1, atomic_num: 6, formal_charge: -1, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [260, 190], pos_3d: null },
+          { id: 2, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [260, 122], pos_3d: null },
+          { id: 3, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [202, 224], pos_3d: null },
+          { id: 4, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [318, 224], pos_3d: null },
+        ],
+        bonds: [
+          { id: 1, from: 1, to: 2, order: 1, stereo: 'None', is_aromatic: false },
+          { id: 2, from: 1, to: 3, order: 1, stereo: 'None', is_aromatic: false },
+          { id: 3, from: 1, to: 4, order: 1, stereo: 'None', is_aromatic: false },
+        ],
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      };
+      results.push({
+        title: '三氯甲基负离子 (Cl₃C⁻)',
+        iupacEn: 'trichloromethanide',
+        role: '碳负离子中间体 [INT]',
+        formula: 'Cl₃C⁻',
+        xi: 0.45,
+        description:
+          '强碱 HO⁻ 先可逆夺取氯仿弱酸性 α-H 形成三氯甲基碳负离子 [Cl₃C⁻]，随后发生 α-消除脱去 Cl⁻，生成二价六电子单线态二氯卡宾 :CCl₂（sp² 孤对电子 + 空 2p 轨道）。',
+        graph: cl3cGraph,
+      });
+    } else if (isTripletCarbeneCyclo) {
+      const diradGraph: ChemGraph = {
+        id: 'int-carbene-diradical',
+        revision: 1,
+        atoms: [
+          { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 1, implicit_h: 2, pos_2d: [224, 122], pos_3d: null },
+          { id: 2, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 1, pos_2d: [224, 194], pos_3d: null },
+          { id: 3, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 1, implicit_h: 1, pos_2d: [296, 194], pos_3d: null },
+          { id: 4, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, pos_2d: [160, 224], pos_3d: null },
+          { id: 5, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, pos_2d: [360, 166], pos_3d: null },
+        ],
+        bonds: [
+          { id: 1, from: 1, to: 2, order: 1, stereo: 'None', is_aromatic: false },
+          { id: 2, from: 2, to: 3, order: 1, stereo: 'None', is_aromatic: false },
+          { id: 3, from: 2, to: 4, order: 1, stereo: 'Wedge', is_aromatic: false },
+          { id: 4, from: 3, to: 5, order: 1, stereo: 'Dash', is_aromatic: false },
+        ],
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      };
+      results.push({
+        title: '1,3-双自由基中间体 (↑↑ → ↑↓)',
+        iupacEn: '1,3-diradical intermediate',
+        role: '双自由基中间体 [INT]',
+        formula: 'C₅H₁₀••',
+        xi: 0.52,
+        description:
+          '三线态卡宾（:CH₂，↑↑）先经单电子鱼钩自由基加合生成开链 1,3-双自由基中间体；C2–C3 单键旋转速率快于系间窜越（ISC 自旋翻转），关环后生成顺/反混合环丙烷（Skell 假说）。',
+        graph: diradGraph,
+      });
+    } else if (isSingletCarbeneCyclo) {
+      const tsGraph: ChemGraph = {
+        id: 'int-carbene-singlet-ts',
+        revision: 1,
+        atoms: [
+          { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 1, radical_electrons: 0, implicit_h: 0, pos_2d: [260, 134], pos_3d: null },
+          { id: 2, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [212, 86], pos_3d: null },
+          { id: 3, atomic_num: 17, formal_charge: 0, lone_pairs: 3, radical_electrons: 0, implicit_h: 0, pos_2d: [308, 86], pos_3d: null },
+          { id: 4, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 1, pos_2d: [222, 206], pos_3d: null },
+          { id: 5, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 1, pos_2d: [298, 206], pos_3d: null },
+          { id: 6, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, pos_2d: [158, 232], pos_3d: null },
+          { id: 7, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, pos_2d: [362, 232], pos_3d: null },
+        ],
+        bonds: [
+          { id: 1, from: 1, to: 2, order: 1, stereo: 'None', is_aromatic: false },
+          { id: 2, from: 1, to: 3, order: 1, stereo: 'None', is_aromatic: false },
+          { id: 3, from: 4, to: 5, order: 2, stereo: 'None', is_aromatic: false },
+          { id: 4, from: 4, to: 6, order: 1, stereo: 'Wedge', is_aromatic: false },
+          { id: 5, from: 5, to: 7, order: 1, stereo: 'Wedge', is_aromatic: false },
+          { id: 6, from: 1, to: 4, order: 1, stereo: 'None', is_aromatic: false, bond_style: 'Dative' },
+          { id: 7, from: 1, to: 5, order: 1, stereo: 'None', is_aromatic: false, bond_style: 'Dative' },
+        ],
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      };
+      results.push({
+        title: '单线态卡宾协同过渡态 [TS‡]',
+        iupacEn: 'singlet carbene concerted cyclopropanation TS',
+        role: '协同过渡态 [TS‡ · 立体保持]',
+        formula: '[CCl₂···C₄H₈]‡',
+        xi: 0.5,
+        description:
+          '单线态 :CCl₂ 的空 2p 轨道接受烯烃 π 电子，同时其 sp² 孤对电子反馈进入 π* 轨道，经三中心异步协同过渡态一步闭环，原始顺式立体构型 100% 保持。',
+        graph: tsGraph,
+      });
+    }
+  }
+
   // v0.8.0: 无机多相/均相催化循环中间体（如 MnO2 催化 H2O2 / KClO3、I⁻/Fe³⁺ 催化 H2O2）
   if (results.length === 0) {
     const allItems = [...opts.reactants, ...(opts.catalysts ?? [])];

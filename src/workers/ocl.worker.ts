@@ -497,6 +497,19 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         }
       };
 
+      // 防止 OCL 对单线态二价卡宾（如 :CCl₂ / :CF₂）错误补齐 2 个隐式氢变成 CH₂Cl₂
+      mol.ensureHelperArrays(Molecule.cHelperNeighbours);
+      for (let i = 0; i < mol.getAllAtoms(); i++) {
+        if (
+          mol.getAtomicNo(i) === 6 &&
+          mol.getAtomCharge(i) === 0 &&
+          mol.getAtomRadical(i) === Molecule.cAtomRadicalStateS &&
+          mol.getAllConnAtoms(i) === 2
+        ) {
+          mol.setAtomAbnormalValence(i, 2);
+        }
+      }
+
       let conf: Molecule | null = null;
       let mmffConverged = false;
       try {
@@ -814,8 +827,116 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         }
       };
 
+      // 1.5) 二配位卡宾（如单线态 :CCl2 / :CF2 / :CH2 与三线态 :CH2 · 133.7°）VSEPR 孤对电子/未成对电子构型修正：
+      // OpenChemLib 的 ConformerGenerator + MMFF94s 会忽略卡宾碳上的孤对电子/未成对电子，把二配位碳拉成 180° 直线型。
+      const enforceCarbeneVsepr3D = (m: Molecule): void => {
+        const n = m.getAllAtoms();
+        const nb = m.getAllBonds();
+        if (n < 3) return;
+        const adj: Array<Array<{ to: number; order: number }>> = Array.from({ length: n }, () => []);
+        for (let b = 0; b < nb; b++) {
+          const i = m.getBondAtom(0, b);
+          const j = m.getBondAtom(1, b);
+          const ord = m.getBondOrder(b) || 1;
+          adj[i].push({ to: j, order: ord });
+          adj[j].push({ to: i, order: ord });
+        }
+        for (let c = 0; c < n; c++) {
+          if (m.getAtomicNo(c) !== 6 || m.getAtomCharge(c) !== 0) continue;
+          if (adj[c].length !== 2) continue;
+          if (adj[c][0].order !== 1 || adj[c][1].order !== 1) continue;
+          const rad = m.getAtomRadical(c);
+          const isSinglet = rad === Molecule.cAtomRadicalStateS;
+          const isTriplet = rad === Molecule.cAtomRadicalStateT;
+          if (!isSinglet && !isTriplet) continue;
+
+          const u = adj[c][0].to;
+          const v = adj[c][1].to;
+          const zu = m.getAtomicNo(u);
+          const zv = m.getAtomicNo(v);
+          const targetDeg = isTriplet
+            ? 133.7
+            : zu === 17 && zv === 17
+              ? 109.2
+              : zu === 9 && zv === 9
+                ? 104.9
+                : zu === 1 && zv === 1
+                  ? 102.4
+                  : 106.0;
+
+          if (n === 3) {
+            const du = idealBondLen(6, zu, 1);
+            const dv = idealBondLen(6, zv, 1);
+            const halfRad = ((targetDeg * Math.PI) / 180) * 0.5;
+            m.setAtomX(c, 0);
+            m.setAtomY(c, 0.25);
+            m.setAtomZ(c, 0);
+            m.setAtomX(u, -du * Math.sin(halfRad));
+            m.setAtomY(u, 0.25 - du * Math.cos(halfRad));
+            m.setAtomZ(u, 0);
+            m.setAtomX(v, dv * Math.sin(halfRad));
+            m.setAtomY(v, 0.25 - dv * Math.cos(halfRad));
+            m.setAtomZ(v, 0);
+          } else {
+            // 较大分子中的取代卡宾 R1-C:-R2：若当前夹角 > 155°（被力场拉直），沿法向量把 v 侧子树旋转至目标 VSEPR 键角
+            const cx = m.getAtomX(c), cy = m.getAtomY(c), cz = m.getAtomZ(c);
+            const ux = m.getAtomX(u) - cx, uy = m.getAtomY(u) - cy, uz = m.getAtomZ(u) - cz;
+            const vx = m.getAtomX(v) - cx, vy = m.getAtomY(v) - cy, vz = m.getAtomZ(v) - cz;
+            const lu = Math.hypot(ux, uy, uz) || 1;
+            const lv = Math.hypot(vx, vy, vz) || 1;
+            const cosCur = Math.max(-1, Math.min(1, (ux * vx + uy * vy + uz * vz) / (lu * lv)));
+            const curRad = Math.acos(cosCur);
+            const targetRad = (targetDeg * Math.PI) / 180;
+            if (curRad > (155 * Math.PI) / 180) {
+              // 收集 v 侧连通分量（不穿过 c）
+              const sub = new Set<number>([v]);
+              const queue = [v];
+              while (queue.length > 0) {
+                const cur = queue.shift()!;
+                for (const nbEdge of adj[cur]) {
+                  if (nbEdge.to !== c && !sub.has(nbEdge.to)) {
+                    sub.add(nbEdge.to);
+                    queue.push(nbEdge.to);
+                  }
+                }
+              }
+              if (!sub.has(u)) {
+                let ax = uy * vz - uz * vy;
+                let ay = uz * vx - ux * vz;
+                let az = ux * vy - uy * vx;
+                let al = Math.hypot(ax, ay, az);
+                if (al < 1e-3) {
+                  // 共线时选与 u 垂直的任意轴
+                  const ref: [number, number, number] = Math.abs(uz / lu) < 0.8 ? [0, 0, 1] : [1, 0, 0];
+                  ax = uy * ref[2] - uz * ref[1];
+                  ay = uz * ref[0] - ux * ref[2];
+                  az = ux * ref[1] - uy * ref[0];
+                  al = Math.hypot(ax, ay, az) || 1;
+                }
+                ax /= al; ay /= al; az /= al;
+                const delta = targetRad - curRad;
+                const cd = Math.cos(delta), sd = Math.sin(delta);
+                for (const idx of sub) {
+                  const px = m.getAtomX(idx) - cx;
+                  const py = m.getAtomY(idx) - cy;
+                  const pz = m.getAtomZ(idx) - cz;
+                  const dot = ax * px + ay * py + az * pz;
+                  const rx = px * cd + (ay * pz - az * py) * sd + ax * dot * (1 - cd);
+                  const ry = py * cd + (az * px - ax * pz) * sd + ay * dot * (1 - cd);
+                  const rz = pz * cd + (ax * py - ay * px) * sd + az * dot * (1 - cd);
+                  m.setAtomX(idx, cx + rx);
+                  m.setAtomY(idx, cy + ry);
+                  m.setAtomZ(idx, cz + rz);
+                }
+              }
+            }
+          }
+        }
+      };
+
       const nAtoms3d = conf.getAllAtoms();
       placeCounterionsNearOppositeCharges(conf);
+      enforceCarbeneVsepr3D(conf);
       const atoms3d = Array.from({ length: nAtoms3d }, (_, idx) => ({
         symbol: conf!.getAtomLabel(idx),
         x: conf!.getAtomX(idx),

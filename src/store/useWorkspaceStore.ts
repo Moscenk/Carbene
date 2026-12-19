@@ -90,6 +90,7 @@ import {
   runXtbRefine,
   saveAppConfigJson,
   saveTextFile,
+  writeTextFileToPath,
   type GraphEditModelStatus,
   type KbSqliteStats,
   type PortableInfo,
@@ -296,6 +297,39 @@ export interface WorkspaceTabItem {
   undoStack: CanvasDocument[];
   redoStack: CanvasDocument[];
   viewport?: TabViewport;
+  /** 本地 .r2c 工程文件路径（首次保存或打开 .r2c 后记录，Ctrl+S 直接原地覆写） */
+  filePath?: string | null;
+}
+
+const R2C_FORMAT_TAG = 'carbene-r2c';
+
+function serializeR2cProject(doc: CanvasDocument): string {
+  return JSON.stringify(
+    {
+      format: R2C_FORMAT_TAG,
+      schemaVersion: 2,
+      savedAt: new Date().toISOString(),
+      doc,
+    },
+    null,
+    2
+  );
+}
+
+function parseR2cOrChemdoc(text: string): CanvasDocument | null {
+  try {
+    const raw = JSON.parse(text) as Record<string, unknown>;
+    if (!raw || typeof raw !== 'object') return null;
+    if (raw.format === R2C_FORMAT_TAG && raw.doc && typeof raw.doc === 'object') {
+      const d = raw.doc as CanvasDocument;
+      if (Array.isArray(d.nodes) && Array.isArray(d.edges)) return d;
+    }
+    const legacy = raw as unknown as CanvasDocument;
+    if (Array.isArray(legacy.nodes) && Array.isArray(legacy.edges)) return legacy;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export interface EdgeThermoEntry {
@@ -336,6 +370,7 @@ function loadPersistedWorkspaceTabs(): { tabs: WorkspaceTabItem[]; activeTabId: 
         editingNodeId: null,
         undoStack: [],
         redoStack: [],
+        filePath: typeof t.filePath === 'string' && t.filePath.trim() ? t.filePath : null,
         viewport:
           t.viewport &&
           typeof t.viewport.panX === 'number' &&
@@ -467,39 +502,14 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
     graph: buildPresetGraph('carb-oh', pOh.atoms, pOh.bonds, true),
     notes: '显式共反应物：用孤对电子夺取氯仿 α-H',
   };
-  const nCl3c: CanvasNode = {
-    id: 'carb-cl3c',
-    title: '三氯甲基负离子 (Cl₃C⁻)',
-    x: 0,
-    y: 0,
-    kind: 'intermediate',
-    spin_label: '碳负离子中间体',
-    graph: buildPresetGraph(
-      'carb-cl3c',
-      [
-        { id: 1, z: 6, x: 260, y: 190, formal_charge: -1, implicit_h: 0, lone_pairs: 1 },
-        { id: 2, z: 17, x: 260, y: 122, implicit_h: 0, lone_pairs: 3 },
-        { id: 3, z: 17, x: 202, y: 224, implicit_h: 0, lone_pairs: 3 },
-        { id: 4, z: 17, x: 318, y: 224, implicit_h: 0, lone_pairs: 3 },
-      ],
-      [
-        { id: 1, from: 1, to: 2, order: 1 },
-        { id: 2, from: 1, to: 3, order: 1 },
-        { id: 3, from: 1, to: 4, order: 1 },
-      ],
-      true
-    ),
-    notes: 'α-消除前体：失去 Cl⁻ 生成二价 6 电子卡宾 :CCl₂',
-  };
   const nCcl2: CanvasNode = {
     id: 'carb-ccl2',
     title: '单线态二氯卡宾 (:CCl₂)',
     x: 0,
     y: 0,
-    kind: 'intermediate',
-    spin_label: '单线态 ↑↓',
+    spin_label: '单线态 ↑↓ · 109.2°',
     graph: buildPresetGraph('carb-ccl2', pCcl2.atoms, pCcl2.bonds, true),
-    notes: 'sp² 孤对电子 + 空 2p 轨道，与烯烃发生 2e 一步协同环丙烷化',
+    notes: 'sp² 孤对电子 + 空 2p 轨道，由 CHCl₃ + HO⁻ 经 [Cl₃C⁻] α-消除生成，与烯烃一步协同环丙烷化',
   };
   const nButeneA: CanvasNode = {
     id: 'carb-butene-a',
@@ -539,16 +549,15 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
     notes: '单线态卡宾一步协同加成，原始 (Z)-顺式构型 100% 保持',
   };
 
-  // === 路线 B：三线态卡宾 :CH2（Logo 133.7°）+ 顺-2-丁烯 -> [1,3-双自由基] -> 顺 + 反混合产物 ===
+  // === 路线 B：三线态卡宾 :CH2（Logo 133.7°）+ 顺-2-丁烯 -> (边内展开 [1,3-双自由基]) -> 顺 + 反混合产物 ===
   const nCh2Triplet: CanvasNode = {
     id: 'carb-ch2-triplet',
     title: '三线态卡宾 (:CH₂)',
     x: 0,
     y: 0,
-    kind: 'intermediate',
     spin_label: '三线态 ↑↑ · 133.7°',
     graph: buildPresetGraph('carb-ch2-triplet', pCh2.atoms, pCh2.bonds, true),
-    notes: '软件 Logo 本体！两个平行自旋未成对电子只能通过 1e 鱼钩分步反应',
+    notes: '软件 Logo 本体！两个平行自旋未成对电子只能通过 1e 鱼钩分步反应（点击反应箭头可展开 [1,3-双自由基] 中间体）',
   };
   const nButeneB: CanvasNode = {
     id: 'carb-butene-b',
@@ -557,32 +566,6 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
     y: 0,
     graph: buildPresetGraph('carb-butene-b', pButene.atoms, pButene.bonds, false),
     notes: '与上方单线态路线采用完全相同的顺式烯烃底物对照',
-  };
-  const nDiradical: CanvasNode = {
-    id: 'carb-diradical',
-    title: '1,3-双自由基中间体',
-    x: 0,
-    y: 0,
-    kind: 'intermediate',
-    spin_label: '双自由基 ↑↑ → ↑↓',
-    graph: buildPresetGraph(
-      'carb-diradical',
-      [
-        { id: 1, z: 6, x: 224, y: 122, implicit_h: 2, radical_electrons: 1 },
-        { id: 2, z: 6, x: 224, y: 194, implicit_h: 1 },
-        { id: 3, z: 6, x: 296, y: 194, implicit_h: 1, radical_electrons: 1 },
-        { id: 4, z: 6, x: 160, y: 224, implicit_h: 3 },
-        { id: 5, z: 6, x: 360, y: 166, implicit_h: 3 },
-      ],
-      [
-        { id: 1, from: 1, to: 2, order: 1 },
-        { id: 2, from: 2, to: 3, order: 1 },
-        { id: 3, from: 2, to: 4, order: 1, stereo: 'Wedge' },
-        { id: 4, from: 3, to: 5, order: 1, stereo: 'Dash' },
-      ],
-      true
-    ),
-    notes: 'C2–C3 变为单键可快速旋转（速率大于自旋翻转 ISC），导致立体构型混杂',
   };
   const nCisProd: CanvasNode = {
     id: 'carb-prod-cis',
@@ -641,13 +624,11 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
     nodes: [
       nChcl3,
       nOh,
-      nCl3c,
       nCcl2,
       nButeneA,
       nCisCcl2Prod,
       nCh2Triplet,
       nButeneB,
-      nDiradical,
       nCisProd,
       nTransProd,
     ],
@@ -659,32 +640,17 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
           { node_id: 'carb-oh', coeff: 1, equiv: 1.2, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         products: [
-          { node_id: 'carb-cl3c', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
-        ],
-        yield_percent: 95,
-        reagents_text: '质子转移 (−H₂O)',
-        step_label: '夺取 α-H',
-        arrow_kind: 'equilibrium',
-        mechanism_atlas_id: 'carbene_ccl2_generation',
-        mechanism_arrows: [],
-      },
-      {
-        id: 'carb-e2',
-        reactants: [
-          { node_id: 'carb-cl3c', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true },
-        ],
-        products: [
           { node_id: 'carb-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         yield_percent: 90,
-        reagents_text: 'α-消除 (−Cl⁻)',
+        reagents_text: 'α-消除 (−H₂O, −Cl⁻) · 点击展开 [Cl₃C⁻]',
         step_label: '生成单线态卡宾',
         arrow_kind: 'forward',
         mechanism_atlas_id: 'carbene_ccl2_generation',
         mechanism_arrows: [],
       },
       {
-        id: 'carb-e3',
+        id: 'carb-e2',
         reactants: [
           { node_id: 'carb-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true },
           { node_id: 'carb-butene-a', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
@@ -693,40 +659,25 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
           { node_id: 'carb-prod-cis-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         yield_percent: 92,
-        reagents_text: '2e 协同环加成',
+        reagents_text: '2e 协同环加成 · 点击查看 [TS‡]',
         step_label: '单线态立体保持',
         arrow_kind: 'forward',
         mechanism_atlas_id: 'carbene_singlet_cyclopropanation',
         mechanism_arrows: [],
       },
       {
-        id: 'carb-e4',
+        id: 'carb-e3',
         reactants: [
           { node_id: 'carb-ch2-triplet', coeff: 1, equiv: 1, mass_g: 1.4, moles_mmol: 0, is_limiting: true },
           { node_id: 'carb-butene-b', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
-        ],
-        products: [
-          { node_id: 'carb-diradical', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
-        ],
-        yield_percent: 95,
-        reagents_text: '1e 鱼钩自由基加合',
-        step_label: '三线态分步进攻',
-        arrow_kind: 'forward',
-        mechanism_atlas_id: 'carbene_triplet_skell',
-        mechanism_arrows: [],
-      },
-      {
-        id: 'carb-e5',
-        reactants: [
-          { node_id: 'carb-diradical', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: true },
         ],
         products: [
           { node_id: 'carb-prod-cis', coeff: 0.5, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
           { node_id: 'carb-prod-trans', coeff: 0.5, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         yield_percent: 85,
-        reagents_text: '键旋转 + 自旋翻转 (ISC)',
-        step_label: '顺/反构型混杂',
+        reagents_text: '1e 自由基分步 + ISC 关环 · 点击展开 [1,3-双自由基]',
+        step_label: '三线态 Skell 立体混杂',
         arrow_kind: 'forward',
         mechanism_atlas_id: 'carbene_triplet_skell',
         mechanism_arrows: [],
@@ -1236,8 +1187,9 @@ export interface WorkspaceState {
   // 确定性查库、导入导出与项目存取
   importByNameOrSmiles: (query: string) => Promise<void>;
   importGraphAsNewNode: (title: string, graph: ChemGraph, sourceLabel?: string) => Promise<void>;
-  importRawFile: (fileName: string, ext: string, text: string | null, binary?: Uint8Array) => Promise<void>;
+  importRawFile: (fileName: string, ext: string, text: string | null, binary?: Uint8Array, filePath?: string | null) => Promise<void>;
   saveCurrentProject: () => Promise<void>;
+  saveCurrentProjectAs: () => Promise<void>;
   saveTabById: (tabId: string) => Promise<void>;
   restoreCrashAutosaveSnapshot: (snapshotJson: string) => boolean;
   loadProjectDocument: (doc: CanvasDocument) => void;
@@ -4973,15 +4925,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   exportWorkspaceDocument: async () => {
-    const { doc } = get();
-    const safeName = doc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workspace';
-    await saveTextFile(
-      `${safeName}.chemdoc`,
-      'Carbene 工作文档 (.chemdoc)',
-      ['chemdoc', 'json'],
-      JSON.stringify(doc, null, 2)
-    );
-    set({ statusMessage: `已导出完整工作文档 ${safeName}.chemdoc（含全部画布节点与合成路线）` });
+    await get().saveCurrentProjectAs();
   },
 
   activatePortableMode: async () => {
@@ -6177,8 +6121,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
 
-    // 若该节点已存在 L3 GFN2-xTB 计算的精确 3D 坐标，直接展示最高精度构象
-    if (target.graph.atoms.every((a) => a.pos_3d !== null)) {
+    // 若该节点已存在完整含氢 3D SDF（L3 GFN2-xTB / Web-UFF 持久化），直接展示最高精度构象
+    if (target.graph.sdf_3d && target.graph.sdf_3d.includes('V2000')) {
+      set({
+        active3DSdf: target.graph.sdf_3d,
+        active3DSource: isTauriRuntime() ? 'GFN2-xTB' : 'Web-UFF/EEQ',
+        active3DError: null,
+        is3DLoading: false,
+      });
+      return;
+    }
+
+    // 仅当无隐式氢（全显式原子或纯无机重原子）且全原子具备 pos_3d 时才直接导出 V2000，避免 3D 视图丢失隐式氢
+    const hasImplicitH = target.graph.atoms.some((a) => a.implicit_h > 0);
+    if (!hasImplicitH && target.graph.atoms.every((a) => a.pos_3d !== null)) {
       set({
         active3DSdf: exportV2000Molfile(target.graph, target.title),
         active3DSource: isTauriRuntime() ? 'GFN2-xTB' : 'Web-UFF/EEQ',
@@ -6249,6 +6205,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const patchedSdf =
         patchSdfWithCoords3D(active3DSdf, res.optimized_coords_3d) ??
         exportV2000Molfile(nextGraph, target.title);
+      nextGraph.sdf_3d = patchedSdf;
 
       set((s) => ({
         doc: inspectedIntermediate
@@ -6377,7 +6334,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  importRawFile: async (fileName, ext, text, binary) => {
+  importRawFile: async (fileName, ext, text, binary, filePath) => {
     const lower = ext.toLowerCase();
 
     // 1. Smart-PNG 本地回溯
@@ -6460,23 +6417,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
     }
 
-    // 3. .chemdoc 项目文档
-    if (lower === 'chemdoc' || lower === 'json') {
-      try {
-        const parsedDoc = JSON.parse(text) as CanvasDocument;
-        if (Array.isArray(parsedDoc.nodes) && parsedDoc.nodes.length > 0) {
-          const recomputed = await recomputeCanvasDag(parsedDoc);
-          set({
-            doc: recomputed,
-            activeNodeId: recomputed.nodes[0].id,
-            editingNodeId: null,
-            statusMessage: `已打开合成路线项目「${recomputed.title}」`,
-          });
-          void get().refreshActive3D();
-          return;
-        }
-      } catch {
-        // 继续尝试其他格式
+    // 3. .r2c / .chemdoc 工程文件（兼容 v2 封包与旧版裸 CanvasDocument）
+    if (lower === 'r2c' || lower === 'chemdoc' || lower === 'json') {
+      const parsedDoc = parseR2cOrChemdoc(text);
+      if (parsedDoc && Array.isArray(parsedDoc.nodes)) {
+        const recomputed = await recomputeCanvasDag(parsedDoc);
+        const resolvedPath = lower === 'r2c' && filePath ? filePath : null;
+        set((st) => ({
+          doc: recomputed,
+          activeNodeId: recomputed.nodes[0]?.id ?? '',
+          editingNodeId: null,
+          tabs: st.tabs.map((t) =>
+            t.id === st.activeTabId
+              ? {
+                  ...t,
+                  title: recomputed.title || t.title,
+                  doc: recomputed,
+                  activeNodeId: recomputed.nodes[0]?.id ?? '',
+                  filePath: resolvedPath,
+                }
+              : t
+          ),
+          statusMessage: `已打开 Carbene 工程文件「${fileName}」${resolvedPath ? `（${resolvedPath}）` : ''}`,
+        }));
+        void get().refreshActive3D();
+        return;
       }
     }
 
@@ -6501,21 +6466,71 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
 
-    set({ statusMessage: `暂无法直接解析「${fileName}」（支持 .chemdoc / Smart-PNG / Smart-SVG / .mol / .sdf）` });
+    set({ statusMessage: `暂无法直接解析「${fileName}」（支持 .r2c / .chemdoc / Smart-PNG / Smart-SVG / .mol / .sdf）` });
   },
 
   saveCurrentProject: async () => {
-    const { doc } = get();
-    await dbSaveProject(doc);
-    set({ statusMessage: `已将「${doc.title}」保存到本地 SQLite 项目库` });
+    const { doc, tabs, activeTabId } = get();
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    const existingPath = activeTab?.filePath;
+    if (existingPath && isTauriRuntime()) {
+      try {
+        await writeTextFileToPath(existingPath, serializeR2cProject(doc));
+        void dbSaveProject(doc).catch(() => {});
+        set({ statusMessage: `已保存至 ${existingPath}` });
+        return;
+      } catch {
+        // 原路径不可写时回退到另存为对话框
+      }
+    }
+    await get().saveCurrentProjectAs();
+  },
+
+  saveCurrentProjectAs: async () => {
+    const { doc, activeTabId } = get();
+    const safeName = doc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workspace';
+    const savedPath = await saveTextFile(
+      `${safeName}.r2c`,
+      'Carbene 工程文件 (.r2c)',
+      ['r2c'],
+      serializeR2cProject(doc)
+    );
+    if (!savedPath) {
+      set({ statusMessage: '已取消保存' });
+      return;
+    }
+    void dbSaveProject(doc).catch(() => {});
+    set((st) => ({
+      tabs: st.tabs.map((t) =>
+        t.id === activeTabId ? { ...t, filePath: savedPath } : t
+      ),
+      statusMessage: `已保存工程文件：${savedPath}`,
+    }));
   },
 
   saveTabById: async (tabId) => {
     const { tabs, activeTabId, doc } = get();
-    const targetDoc =
-      tabId === activeTabId ? doc : tabs.find((t) => t.id === tabId)?.doc;
+    const tab = tabs.find((t) => t.id === tabId);
+    const targetDoc = tabId === activeTabId ? doc : tab?.doc;
     if (!targetDoc) return;
-    await dbSaveProject(targetDoc);
+    if (tab?.filePath && isTauriRuntime()) {
+      await writeTextFileToPath(tab.filePath, serializeR2cProject(targetDoc));
+      void dbSaveProject(targetDoc).catch(() => {});
+      return;
+    }
+    const safeName = targetDoc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workspace';
+    const savedPath = await saveTextFile(
+      `${safeName}.r2c`,
+      'Carbene 工程文件 (.r2c)',
+      ['r2c'],
+      serializeR2cProject(targetDoc)
+    );
+    if (savedPath) {
+      set((st) => ({
+        tabs: st.tabs.map((t) => (t.id === tabId ? { ...t, filePath: savedPath } : t)),
+      }));
+    }
+    void dbSaveProject(targetDoc).catch(() => {});
   },
 
   reloadAllSubstancesOnStartup: async () => {
@@ -6528,6 +6543,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         g.atoms.forEach((a) => {
           a.pos_3d = null;
         });
+        g.sdf_3d = null;
         applyCageLayoutToGraph(g);
         return { ...n, graph: g };
       }),
