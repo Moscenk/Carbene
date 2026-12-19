@@ -111,6 +111,7 @@ import type {
   CanvasDocument,
   CanvasNode,
   CanvasNodeKind,
+  CanvasScratchpad,
   ChemGraph,
   CurvedArrowOp,
   EngineCapabilities,
@@ -892,6 +893,8 @@ export interface WorkspaceState {
   customCubeData: { name: string; content: string } | null;
   customCubeIsoval: number;
   show3DDrawer: boolean;
+  showStoichBar: boolean;
+  showScratchpad: boolean;
   showCopilotDrawer: boolean;
   showBatchDrawer: boolean;
   showExportModal: boolean;
@@ -1138,6 +1141,10 @@ export interface WorkspaceState {
   setCustomCubeData: (cube: { name: string; content: string } | null) => void;
   setCustomCubeIsoval: (v: number) => void;
   toggle3DDrawer: () => void;
+  toggleStoichBar: () => void;
+  toggleScratchpad: () => void;
+  setShowScratchpad: (open: boolean) => void;
+  updateDocScratchpad: (patch: Partial<CanvasScratchpad>) => void;
   toggleCopilotDrawer: () => void;
   toggleBatchDrawer: () => void;
   setShowExportModal: (open: boolean) => void;
@@ -1228,7 +1235,7 @@ export interface WorkspaceState {
   saveCurrentProjectAs: () => Promise<void>;
   saveAllProjects: () => Promise<void>;
   saveAllProjectsAs: () => Promise<void>;
-  saveTabById: (tabId: string) => Promise<void>;
+  saveTabById: (tabId: string, opts?: { forceSaveAs?: boolean }) => Promise<boolean>;
   restoreCrashAutosaveSnapshot: (snapshotJson: string) => boolean;
   loadProjectDocument: (doc: CanvasDocument) => void;
   undo: () => void;
@@ -1278,6 +1285,7 @@ applyThemeToDocument(initialResolvedTheme, initialStyleTone);
 applyScaleToDocument(initialThemePersisted.uiScale ?? 1, initialThemePersisted.textScale ?? 1);
 // 窄屏（手机/分屏）首屏默认收起右侧检查器，避免挤压画布；桌面端保持打开。
 const initialWideViewport = typeof window === 'undefined' ? true : window.innerWidth >= 1024;
+void initialWideViewport;
 let latest3DJobId = 0;
 let latestAnalysisJobId = 0;
 const xtbTrajectoryMemCache = new Map<string, ReactionTrajectory>();
@@ -1437,7 +1445,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   inspectorTab: '3d',
   customCubeData: null,
   customCubeIsoval: 0.025,
-  show3DDrawer: initialWideViewport,
+  show3DDrawer: false,
+  showStoichBar: false,
+  showScratchpad: false,
   isRefiningTrajectoryXtb: false,
   xtbPathProgress: null,
   expandedIntermediateShifts: {},
@@ -1914,6 +1924,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       } catch {
         // 保留原始图结构
       }
+      applyCageLayoutToGraph(analyzedGraph);
       const cleanTitle = stripFormulaSuffixFromTitle(node.title) || node.title;
       const cleanSpin = sanitizeNodeSpinLabel(node.spin_label);
       return {
@@ -1923,15 +1934,126 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         graph: analyzedGraph,
       };
     });
+
+    // 清理画布上因重复推演残留的完全相同沙盒反应组（按连通分量去重，保留最新一组）
+    const nodeById = new Map(refreshedNodes.map((n) => [n.id, n]));
+    const isSbEdge = (e: ReactionEdge) =>
+      e.id.startsWith('sb-edge-') || e.id.startsWith('sb-casc-edge-');
+    const isSbNodeId = (id: string) =>
+      id.startsWith('sb-node-') || id.startsWith('sb-casc-');
+    const sbEdges = doc.edges.filter(isSbEdge);
+    const visitedSb = new Set<string>();
+    const dupDropEdgeIds = new Set<string>();
+    const dupDropNodeIds = new Set<string>();
+    const components: Array<{
+      edges: ReactionEdge[];
+      genNodeIds: Set<string>;
+      signature: string;
+    }> = [];
+
+    for (const seed of sbEdges) {
+      if (visitedSb.has(seed.id)) continue;
+      const compEdges: ReactionEdge[] = [];
+      const genNodeIds = new Set<string>();
+      const queue: ReactionEdge[] = [seed];
+      visitedSb.add(seed.id);
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        compEdges.push(cur);
+        const touchedGen = [
+          ...cur.reactants.map((r) => r.node_id),
+          ...cur.products.map((p) => p.node_id),
+          ...(cur.catalysts ?? []).map((c) => c.node_id),
+        ].filter(isSbNodeId);
+        for (const gid of touchedGen) genNodeIds.add(gid);
+        for (const other of sbEdges) {
+          if (visitedSb.has(other.id)) continue;
+          const otherIds = [
+            ...other.reactants.map((r) => r.node_id),
+            ...other.products.map((p) => p.node_id),
+            ...(other.catalysts ?? []).map((c) => c.node_id),
+          ];
+          if (otherIds.some((id) => genNodeIds.has(id))) {
+            visitedSb.add(other.id);
+            queue.push(other);
+          }
+        }
+      }
+      const extInputs = Array.from(
+        new Set(
+          compEdges.flatMap((e) =>
+            [...e.reactants.map((r) => r.node_id), ...(e.catalysts ?? []).map((c) => c.node_id)].filter(
+              (id) => !genNodeIds.has(id)
+            )
+          )
+        )
+      ).sort();
+      const edgeSigs = compEdges
+        .map((e) => {
+          const prodFormulas = e.products
+            .map((p) => {
+              const g = nodeById.get(p.node_id)?.graph;
+              return g ? computeSummary(g).formula : p.node_id;
+            })
+            .sort()
+            .join('+');
+          return `${e.step_label ?? ''}:${prodFormulas}`;
+        })
+        .sort();
+      components.push({
+        edges: compEdges,
+        genNodeIds,
+        signature: `${extInputs.join(',')}==>${edgeSigs.join('|')}`,
+      });
+    }
+
+    const seenSig = new Map<string, number>();
+    for (let i = components.length - 1; i >= 0; i--) {
+      const comp = components[i];
+      if (seenSig.has(comp.signature)) {
+        const compEdgeIdSet = new Set(comp.edges.map((e) => e.id));
+        const usedExternally = doc.edges.some(
+          (other) =>
+            !compEdgeIdSet.has(other.id) &&
+            (other.reactants.some((r) => comp.genNodeIds.has(r.node_id)) ||
+              other.products.some((p) => comp.genNodeIds.has(p.node_id)) ||
+              (other.catalysts ?? []).some((c) => comp.genNodeIds.has(c.node_id)))
+        );
+        if (!usedExternally) {
+          for (const e of comp.edges) dupDropEdgeIds.add(e.id);
+          for (const nid of comp.genNodeIds) dupDropNodeIds.add(nid);
+        }
+      } else {
+        seenSig.set(comp.signature, i);
+      }
+    }
+
+    const dedupNodes =
+      dupDropNodeIds.size > 0
+        ? refreshedNodes.filter((n) => !dupDropNodeIds.has(n.id))
+        : refreshedNodes;
+    const dedupEdges =
+      dupDropEdgeIds.size > 0
+        ? doc.edges.filter((e) => !dupDropEdgeIds.has(e.id))
+        : doc.edges;
+
     const refreshedDoc: CanvasDocument = {
       ...doc,
-      nodes: refreshedNodes,
+      nodes: dedupNodes,
+      edges: dedupEdges,
     };
+    if (refreshedDoc.edges.length > 0) {
+      refreshedDoc.nodes = applyAutoLayoutToNodes(refreshedDoc);
+    }
     const recomputed = await recomputeCanvasDag(refreshedDoc);
     set((s) => ({
       doc: recomputed,
+      expandedIntermediateShifts: {},
       lastSandboxReport: s.lastSandboxReport ? { ...s.lastSandboxReport, isStale: false } : null,
-      statusMessage: `已强制重载全部 ${recomputed.nodes.length} 张物质卡片并清除旧缓存`,
+      statusMessage:
+        dupDropEdgeIds.size > 0
+          ? `已刷新全部 ${recomputed.nodes.length} 张物质卡片，并清理 ${dupDropEdgeIds.size} 条重复推演边`
+          : `已刷新全部 ${recomputed.nodes.length} 张物质卡片并重排画布`,
     }));
     void get().refreshActive3D();
   },
@@ -2662,37 +2784,98 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
 
     const allCreatedNodes = [...finalCreatedNodes, ...cascadeCreatedNodes];
+    for (const cn of allCreatedNodes) {
+      applyCageLayoutToGraph(cn.graph);
+    }
     const allCreatedEdges = [...createdEdges, ...cascadeCreatedEdges];
 
-    // 若同一组反应物（含催化剂）此前已通过沙盒生成过边、但本次因条件改变生成了不同产物，
-    // 且旧产物未作为下游步骤的反应物被引用，则清理旧的沙盒边与孤立旧产物（含其专属级联边/节点），避免画布同时残留两套产物。
+    // 严格幂等清理：按沙盒连通分量（含串联两步反应如 Fe+Br2->FeBr3 + 苯+Br2-[FeBr3]->溴苯+HBr 及其级联分解）
+    // 找出所有由当前 selectedNodes 驱动的旧沙盒边与专属生成节点，统一替换，杜绝多次点击「推演」产生重复反应组。
     const staleSandboxEdgeIds = new Set<string>();
     const staleSandboxNodeIds = new Set<string>();
-    for (const oldEdge of doc.edges) {
-      if (!oldEdge.id.startsWith('sb-edge-') || !edgeMatchesSelectedInputs(oldEdge)) continue;
-      const oldProdIds = new Set(oldEdge.products.map((p) => p.node_id));
-      const cascadeEdgesOfOld = doc.edges.filter(
-        (ce) =>
-          ce.id.startsWith('sb-casc-edge-') &&
-          ce.reactants.some((r) => oldProdIds.has(r.node_id))
-      );
-      const cascadeEdgeIdSet = new Set(cascadeEdgesOfOld.map((ce) => ce.id));
-      const cascadeProdIds = new Set(
-        cascadeEdgesOfOld.flatMap((ce) => ce.products.map((p) => p.node_id))
-      );
-      const candidateRemovedNodeIds = new Set([...oldProdIds, ...cascadeProdIds]);
+    const selectedIdSet = new Set(selectedNodes.map((n) => n.id));
+    const isSbEdge = (e: ReactionEdge) =>
+      e.id.startsWith('sb-edge-') || e.id.startsWith('sb-casc-edge-');
+    const isSbNodeId = (id: string) =>
+      id.startsWith('sb-node-') || id.startsWith('sb-casc-');
+    const newEdgeProdFormulaKeys = new Set(
+      createdEdges.map((ce) =>
+        ce.products
+          .map((p) => {
+            const cn = allCreatedNodes.find((n) => n.id === p.node_id);
+            return cn ? computeSummary(cn.graph).formula : p.node_id;
+          })
+          .sort()
+          .join('+')
+      )
+    );
+    const existingSbEdges = doc.edges.filter(isSbEdge);
+    const visitedOldSb = new Set<string>();
+    for (const seed of existingSbEdges) {
+      if (visitedOldSb.has(seed.id)) continue;
+      const compEdges: ReactionEdge[] = [];
+      const compGenNodeIds = new Set<string>();
+      const queue: ReactionEdge[] = [seed];
+      visitedOldSb.add(seed.id);
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        compEdges.push(cur);
+        for (const p of cur.products) {
+          if (isSbNodeId(p.node_id)) compGenNodeIds.add(p.node_id);
+        }
+        for (const other of existingSbEdges) {
+          if (visitedOldSb.has(other.id)) continue;
+          const otherRefs = [
+            ...other.reactants.map((r) => r.node_id),
+            ...other.products.map((p) => p.node_id),
+            ...(other.catalysts ?? []).map((c) => c.node_id),
+          ];
+          if (otherRefs.some((id) => compGenNodeIds.has(id))) {
+            visitedOldSb.add(other.id);
+            queue.push(other);
+          }
+        }
+      }
+      const compExtInputIds = new Set<string>();
+      for (const ce of compEdges) {
+        for (const r of ce.reactants) {
+          if (!compGenNodeIds.has(r.node_id)) compExtInputIds.add(r.node_id);
+        }
+        for (const c of ce.catalysts ?? []) {
+          if (!compGenNodeIds.has(c.node_id)) compExtInputIds.add(c.node_id);
+        }
+      }
+      const extExactMatch =
+        compExtInputIds.size === selectedIdSet.size &&
+        Array.from(compExtInputIds).every((id) => selectedIdSet.has(id));
+      const anyEdgeMatches = compEdges.some((ce) => edgeMatchesSelectedInputs(ce));
+      const tandemPartialMatch =
+        createdEdges.length > 1 &&
+        compExtInputIds.size > 0 &&
+        Array.from(compExtInputIds).every((id) => selectedIdSet.has(id)) &&
+        compEdges.some((ce) => {
+          const fk = ce.products
+            .map((p) => {
+              const nd = doc.nodes.find((n) => n.id === p.node_id);
+              return nd ? computeSummary(nd.graph).formula : p.node_id;
+            })
+            .sort()
+            .join('+');
+          return newEdgeProdFormulaKeys.has(fk);
+        });
+      if (!extExactMatch && !anyEdgeMatches && !tandemPartialMatch) continue;
+
+      const compEdgeIdSet = new Set(compEdges.map((e) => e.id));
       const referencedElsewhere = doc.edges.some(
         (other) =>
-          other.id !== oldEdge.id &&
-          !cascadeEdgeIdSet.has(other.id) &&
-          (other.reactants.some((r) => candidateRemovedNodeIds.has(r.node_id)) ||
-            other.products.some((p) => candidateRemovedNodeIds.has(p.node_id)) ||
-            (other.catalysts ?? []).some((c) => candidateRemovedNodeIds.has(c.node_id)))
+          !compEdgeIdSet.has(other.id) &&
+          (other.reactants.some((r) => compGenNodeIds.has(r.node_id)) ||
+            other.products.some((p) => compGenNodeIds.has(p.node_id)) ||
+            (other.catalysts ?? []).some((c) => compGenNodeIds.has(c.node_id)))
       );
       if (!referencedElsewhere) {
-        staleSandboxEdgeIds.add(oldEdge.id);
-        for (const cid of cascadeEdgeIdSet) staleSandboxEdgeIds.add(cid);
-        for (const nid of candidateRemovedNodeIds) staleSandboxNodeIds.add(nid);
+        for (const ce of compEdges) staleSandboxEdgeIds.add(ce.id);
+        for (const nid of compGenNodeIds) staleSandboxNodeIds.add(nid);
       }
     }
 
@@ -4161,9 +4344,69 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   recalculateEdgeFromStoich: async (edgeId) => {
-    const { doc } = get();
+    const { doc, sandboxConditions } = get();
     const edge = doc.edges.find((e) => e.id === edgeId);
     if (!edge) return;
+
+    // 0. 若该边缺少催化剂且画布上有孤立未连接的催化剂/前驱体（例如删掉原位生成的 FeBr3 后孤立的 Fe），
+    //    主动探测 [...反应物, ...孤立节点] 是否构成串联/催化反应；若匹配则清理残缺边并完整重推演。
+    if ((edge.catalysts?.length ?? 0) === 0) {
+      const connectedIds = new Set<string>();
+      for (const e of doc.edges) {
+        for (const r of e.reactants) connectedIds.add(r.node_id);
+        for (const p of e.products) connectedIds.add(p.node_id);
+        for (const c of e.catalysts ?? []) connectedIds.add(c.node_id);
+      }
+      const orphanNodes = doc.nodes.filter(
+        (n) => !connectedIds.has(n.id) && !n.id.startsWith('sb-int-')
+      );
+      const rNodes = edge.reactants
+        .map((r) => doc.nodes.find((n) => n.id === r.node_id))
+        .filter((n): n is CanvasNode => Boolean(n));
+      if (orphanNodes.length > 0 && rNodes.length > 0) {
+        const probe = deduceUniverseSandboxReaction([...rNodes, ...orphanNodes], sandboxConditions);
+        if (probe && probe.matched && probe.newEdges.length > 0) {
+          const usedOrphanIds = orphanNodes
+            .map((o) => o.id)
+            .filter(
+              (oid) =>
+                (probe.catalystNodeIds ?? []).includes(oid) ||
+                probe.newEdges.some(
+                  (eb) =>
+                    eb.reactantRefs.includes(`existing:${oid}`) ||
+                    (eb.catalystRefs ?? []).includes(`existing:${oid}`)
+                )
+            );
+          if (usedOrphanIds.length > 0) {
+            const dropNodeIds = new Set<string>();
+            for (const p of edge.products) {
+              if (!p.node_id.startsWith('sb-node-') && !p.node_id.startsWith('sb-casc-')) continue;
+              const usedElsewhere = doc.edges.some(
+                (other) =>
+                  other.id !== edgeId &&
+                  (other.reactants.some((r) => r.node_id === p.node_id) ||
+                    other.products.some((pr) => pr.node_id === p.node_id) ||
+                    (other.catalysts ?? []).some((c) => c.node_id === p.node_id))
+              );
+              if (!usedElsewhere) dropNodeIds.add(p.node_id);
+            }
+            const cleanedDoc: CanvasDocument = {
+              ...doc,
+              nodes: doc.nodes.filter((n) => !dropNodeIds.has(n.id)),
+              edges: doc.edges.filter((e) => e.id !== edgeId),
+            };
+            set({
+              doc: cleanedDoc,
+              selectedNodeIds: [...rNodes.map((n) => n.id), ...usedOrphanIds],
+              expandedIntermediateShifts: {},
+            });
+            await get().deduceSandboxReactionOnCanvas([...rNodes.map((n) => n.id), ...usedOrphanIds]);
+            return;
+          }
+        }
+      }
+    }
+
     const bal = await get().autoBalanceEdge(edgeId);
     if (bal.balanced) {
       await get().computeEdgeThermodynamics(edgeId);
@@ -4696,6 +4939,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       show3DDrawer: !s.show3DDrawer,
       showCopilotDrawer: !s.show3DDrawer ? false : s.showCopilotDrawer,
     })),
+  toggleStoichBar: () => set((s) => ({ showStoichBar: !s.showStoichBar })),
+  toggleScratchpad: () => set((s) => ({ showScratchpad: !s.showScratchpad })),
+  setShowScratchpad: (open) => set({ showScratchpad: open }),
+  updateDocScratchpad: (patch) =>
+    set((s) => {
+      const prev: CanvasScratchpad = s.doc.scratchpad ?? { text: '', images: [] };
+      const nextPad: CanvasScratchpad = {
+        ...prev,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextDoc: CanvasDocument = { ...s.doc, scratchpad: nextPad };
+      return {
+        doc: nextDoc,
+        tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, doc: nextDoc } : t)),
+      };
+    }),
   toggleCopilotDrawer: () =>
     set((s) => ({
       showCopilotDrawer: !s.showCopilotDrawer,
@@ -6498,7 +6758,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { doc } = get();
     const id = `node-${Date.now()}`;
     const analyzed = await analyzeGraph(graph, true);
-    const sysImported = generateSystematicNameOffline(analyzed.graph);
+    const importedGraph = cloneGraph(analyzed.graph);
+    applyCageLayoutToGraph(importedGraph);
+    const sysImported = generateSystematicNameOffline(importedGraph);
     const needsNameResolution = looksLikeRawSmilesOrFormula(title);
     let resolvedTitle = title;
     let resolvedIupacEn =
@@ -6538,7 +6800,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       title: resolvedTitle,
       x: freePos.x,
       y: freePos.y,
-      graph: { ...analyzed.graph, id },
+      graph: { ...importedGraph, id },
       notes: sourceLabel ? `来源：${sourceLabel}` : '',
       iupac_en: resolvedIupacEn,
       common_name: resolvedCommon,
@@ -6751,15 +7013,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }));
   },
 
-  saveTabById: async (tabId) => {
+  saveTabById: async (tabId, opts) => {
     const { tabs, activeTabId, doc } = get();
     const tab = tabs.find((t) => t.id === tabId);
     const targetDoc = tabId === activeTabId ? doc : tab?.doc;
-    if (!targetDoc) return;
-    if (tab?.filePath && isTauriRuntime()) {
+    if (!targetDoc) return false;
+    if (!opts?.forceSaveAs && tab?.filePath && isTauriRuntime()) {
       await writeTextFileToPath(tab.filePath, serializeR2cProject(targetDoc));
       void dbSaveProject(targetDoc).catch(() => {});
-      return;
+      return true;
     }
     const safeName = targetDoc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workspace';
     const savedPath = await saveTextFile(
@@ -6771,9 +7033,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (savedPath) {
       set((st) => ({
         tabs: st.tabs.map((t) => (t.id === tabId ? { ...t, filePath: savedPath } : t)),
+        statusMessage: `已保存工程文件：${savedPath}`,
       }));
+      void dbSaveProject(targetDoc).catch(() => {});
+      return true;
     }
-    void dbSaveProject(targetDoc).catch(() => {});
+    return false;
   },
 
   saveAllProjects: async () => {

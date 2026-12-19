@@ -342,7 +342,25 @@ export function deduceGeneralInorganicAndOrganicRules(
   const baoh2 = get('BaH2O2');
   const baseNode = naoh ?? koh ?? caoh2 ?? baoh2;
 
-  // === 1. 三组分：Cl2 + SO2 + H2O -> H2SO4 + 2 HCl ===
+  // === 1. 三组分：Cl2 + SO2 + H2O -> H2SO4 + 2 HCl；KMnO4 + H2O2 + H2SO4 ===
+  if (get('KMnO4') && get('H2O2') && h2so4 && selectedNodes.length === 3) {
+    return buildBalancedResult({
+      reactantNodes: [get('KMnO4')!, get('H2O2')!, h2so4],
+      products: [
+        { title: '硫酸钾 (K₂SO₄)', graph: gMetalSulfate(19, 1) },
+        { title: '硫酸锰 (MnSO₄)', graph: gMetalSulfate(25, 2) },
+        { title: '氧气', graph: gO2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: '酸性高锰酸钾氧化过氧化氢（2 KMnO₄ + 5 H₂O₂ + 3 H₂SO₄ → K₂SO₄ + 2 MnSO₄ + 5 O₂↑ + 8 H₂O）',
+      summary: '酸性条件下 KMnO₄ 将 H₂O₂ 氧化放出 O₂，紫红色褪去生成无色 Mn²⁺。',
+      stepLabel: '氧化还原',
+      reagentsText: '酸性氧化还原',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -460,
+      cond,
+    });
+  }
   if (cl2 && so2 && h2o && selectedNodes.length === 3) {
     return buildBalancedResult({
       reactantNodes: [cl2, so2, h2o],
@@ -1717,6 +1735,513 @@ export function deduceGeneralInorganicAndOrganicRules(
       reagentsText: 'Br₂(aq) 歧化',
       reactionClass: 'inorganic_redox_fast',
       deltaGKjMol: -12,
+      cond,
+    });
+  }
+
+  // === 12c. 高频高中无机核心反应：硫化物/碳化物氧化还原、Fe3O4 酸溶与铝热、完全水解、明矾/双水解、铁盐/高锰酸钾氧化还原 ===
+  const gH2 = () => mkGraph('gr-h2-hs', [{ id: 1, z: 1, x: -16, y: 0 }, { id: 2, z: 1, x: 16, y: 0 }], [{ from: 1, to: 2, order: 1 }]);
+  const gCl2 = () => mkGraph('gr-cl2-hs', [{ id: 1, z: 17, x: -24, y: 0, lp: 3 }, { id: 2, z: 17, x: 24, y: 0, lp: 3 }], [{ from: 1, to: 2, order: 1 }]);
+  const gI2 = () => mkGraph('gr-i2-hs', [{ id: 1, z: 53, x: -26, y: 0, lp: 3 }, { id: 2, z: 53, x: 26, y: 0, lp: 3 }], [{ from: 1, to: 2, order: 1 }]);
+  const gH2S = () => mkGraph('gr-h2s-hs', [{ id: 1, z: 16, x: 0, y: 0, ih: 2, lp: 2 }], []);
+  const gCH4 = () => mkGraph('gr-ch4-hs', [{ id: 1, z: 6, x: 0, y: 0, ih: 4 }], []);
+  const gMetal = (z: number) => mkGraph(`gr-metal-${z}`, [{ id: 1, z, x: 0, y: 0 }], []);
+  const gH3AsO4 = () => mkGraph('gr-h3aso4', [
+    { id: 1, z: 33, x: 0, y: 0 },
+    { id: 2, z: 8, x: 0, y: -44, lp: 2 },
+    { id: 3, z: 8, x: -42, y: 18, ih: 1, lp: 2 },
+    { id: 4, z: 8, x: 42, y: 18, ih: 1, lp: 2 },
+    { id: 5, z: 8, x: 0, y: 46, ih: 1, lp: 2 },
+  ], [{ from: 1, to: 2, order: 2 }, { from: 1, to: 3, order: 1 }, { from: 1, to: 4, order: 1 }, { from: 1, to: 5, order: 1 }]);
+  const gSesquioxide = (z: number) => mkGraph(`gr-m2o3-${z}`, [
+    { id: 1, z, x: -42, y: 0 },
+    { id: 2, z, x: 42, y: 0 },
+    { id: 3, z: 8, x: 0, y: 0, lp: 2 },
+    { id: 4, z: 8, x: -78, y: -22, lp: 2 },
+    { id: 5, z: 8, x: 78, y: -22, lp: 2 },
+  ], [
+    { from: 1, to: 3, order: 1 }, { from: 2, to: 3, order: 1 },
+    { from: 1, to: 4, order: 2 }, { from: 2, to: 5, order: 2 },
+  ]);
+  const gFe2SO4_3 = () => mkGraph('gr-fe2so4-3', [
+    { id: 1, z: 26, x: -90, y: -40, fc: 3 },
+    { id: 2, z: 26, x: 90, y: -40, fc: 3 },
+    // 3x SO4^2-
+    { id: 3, z: 16, x: -80, y: 40 }, { id: 4, z: 8, x: -104, y: 16, lp: 2 }, { id: 5, z: 8, x: -56, y: 16, lp: 2 }, { id: 6, z: 8, x: -104, y: 64, fc: -1, lp: 3 }, { id: 7, z: 8, x: -56, y: 64, fc: -1, lp: 3 },
+    { id: 8, z: 16, x: 0, y: 40 }, { id: 9, z: 8, x: -24, y: 16, lp: 2 }, { id: 10, z: 8, x: 24, y: 16, lp: 2 }, { id: 11, z: 8, x: -24, y: 64, fc: -1, lp: 3 }, { id: 12, z: 8, x: 24, y: 64, fc: -1, lp: 3 },
+    { id: 13, z: 16, x: 80, y: 40 }, { id: 14, z: 8, x: 56, y: 16, lp: 2 }, { id: 15, z: 8, x: 104, y: 16, lp: 2 }, { id: 16, z: 8, x: 56, y: 64, fc: -1, lp: 3 }, { id: 17, z: 8, x: 104, y: 64, fc: -1, lp: 3 },
+  ], [
+    { from: 3, to: 4, order: 2 }, { from: 3, to: 5, order: 2 }, { from: 3, to: 6, order: 1 }, { from: 3, to: 7, order: 1 },
+    { from: 8, to: 9, order: 2 }, { from: 8, to: 10, order: 2 }, { from: 8, to: 11, order: 1 }, { from: 8, to: 12, order: 1 },
+    { from: 13, to: 14, order: 2 }, { from: 13, to: 15, order: 2 }, { from: 13, to: 16, order: 1 }, { from: 13, to: 17, order: 1 },
+  ]);
+
+  const as2s3Node = get('As2S3');
+  const cu2sNode = get('Cu2S');
+  const fes2Node = get('FeS2');
+  const fe3cNode = get('CFe3');
+  const fe3o4Node = get('Fe3O4');
+  const fe2o3Node = get('Fe2O3');
+  const mno2Node = get('MnO2');
+  const cr2o3Node = get('Cr2O3');
+  const alNode = get('Al');
+  const o2HsNode = get('O2');
+  const mg3n2Node = get('Mg3N2');
+  const al2s3Node = get('Al2S3');
+  const al4c3Node = get('C3Al4', 'Al4C3');
+  const nahNode = get('HNa');
+  const khNode = get('HK');
+  const cah2Node = get('CaH2');
+  const alumNode = get('AlKO8S2');
+  const alcl3Node = get('AlCl3');
+  const fecl3Node = get('Cl3Fe');
+  const na2co3Node = get('CNa2O3');
+  const nahco3Node = get('CHNaO3');
+  const naalo2Node = get('AlNaO2');
+  const na2sNode = get('Na2S');
+  const cuHsNode = get('Cu');
+  const feNode = get('Fe');
+  const kiNode = get('IK');
+  const kmno4Node = get('KMnO4');
+  const k2cr2o7Node = get('Cr2K2O7');
+
+  // 12c-1: As2S3 + 浓/稀 HNO3
+  if (as2s3Node && hno3 && selectedNodes.length === 2) {
+    const isDil = /稀|dilute/i.test(hno3.title) && !/浓|conc/i.test(hno3.title);
+    return buildBalancedResult({
+      reactantNodes: [as2s3Node, hno3],
+      products: [
+        { title: '砷酸 (H₃AsO₄)', graph: gH3AsO4() },
+        { title: '硫酸 (H₂SO₄)', graph: gH2SO4() },
+        isDil ? { title: '一氧化氮', graph: gNO() } : { title: '二氧化氮', graph: gNO2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: isDil
+        ? '稀硝酸氧化三硫化二砷（3 As₂S₃ + 28 HNO₃ + 4 H₂O → 6 H₃AsO₄ + 9 H₂SO₄ + 28 NO）'
+        : '浓硝酸氧化三硫化二砷（As₂S₃ + 28 HNO₃(浓) → 2 H₃AsO₄ + 3 H₂SO₄ + 28 NO₂ + 8 H₂O）',
+      summary: '强氧化性硝酸将 As₂S₃ 中的 As(+3) 与 S(-2) 彻底氧化为最高价含氧酸 H₃AsO₄ 与 H₂SO₄。',
+      stepLabel: '氧化还原',
+      reagentsText: isDil ? '稀硝酸氧化' : '浓硝酸氧化',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -380,
+      cond,
+    });
+  }
+
+  // 12c-2: Cu2S + 浓/稀 HNO3
+  if (cu2sNode && hno3 && selectedNodes.length === 2) {
+    const isDil = /稀|dilute/i.test(hno3.title) && !/浓|conc/i.test(hno3.title);
+    return buildBalancedResult({
+      reactantNodes: [cu2sNode, hno3],
+      products: [
+        { title: '硝酸铜 (Cu(NO₃)₂)', graph: gMetalNitrate(29, 2) },
+        { title: '硫酸 (H₂SO₄)', graph: gH2SO4() },
+        isDil ? { title: '一氧化氮', graph: gNO() } : { title: '二氧化氮', graph: gNO2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: isDil
+        ? '稀硝酸氧化硫化亚铜（3 Cu₂S + 22 HNO₃(稀) → 6 Cu(NO₃)₂ + 3 H₂SO₄ + 10 NO + 8 H₂O）'
+        : '浓硝酸氧化硫化亚铜（Cu₂S + 14 HNO₃(浓) → 2 Cu(NO₃)₂ + H₂SO₄ + 10 NO₂ + 6 H₂O）',
+      summary: '硝酸将 Cu₂S 中的 Cu(+1) 与 S(-2) 同步氧化为 Cu²⁺ 与 SO₄²⁻，自身还原为氮氧化物。',
+      stepLabel: '氧化还原',
+      reagentsText: isDil ? '稀硝酸氧化' : '浓硝酸氧化',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -320,
+      cond,
+    });
+  }
+
+  // 12c-3: FeS2 + O2 工业焙烧制硫酸
+  if (fes2Node && o2HsNode && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [fes2Node, o2HsNode],
+      products: [
+        { title: '氧化铁 (Fe₂O₃)', graph: gSesquioxide(26) },
+        { title: '二氧化硫', graph: gSO2() },
+      ],
+      title: '黄铁矿高温焙烧（4 FeS₂ + 11 O₂ → 2 Fe₂O₃ + 8 SO₂）',
+      summary: '接触法制硫酸第一步：二硫化亚铁在空气中高温煅烧生成氧化铁红渣与 SO₂。',
+      stepLabel: '焙烧氧化',
+      reagentsText: '高温煅烧',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -828,
+      cond,
+    });
+  }
+
+  // 12c-4: Fe3C + 浓/稀 HNO3
+  if (fe3cNode && hno3 && selectedNodes.length === 2) {
+    const isDil = /稀|dilute/i.test(hno3.title) && !/浓|conc/i.test(hno3.title);
+    return buildBalancedResult({
+      reactantNodes: [fe3cNode, hno3],
+      products: [
+        { title: '硝酸铁 (Fe(NO₃)₃)', graph: gMetalNitrate(26, 3) },
+        { title: '二氧化碳', graph: gCO2() },
+        isDil ? { title: '一氧化氮', graph: gNO() } : { title: '二氧化氮', graph: gNO2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: isDil
+        ? '稀硝酸氧化碳化铁（3 Fe₃C + 40 HNO₃(稀) → 9 Fe(NO₃)₃ + 3 CO₂ + 13 NO + 20 H₂O）'
+        : '浓硝酸氧化碳化铁（Fe₃C + 22 HNO₃(浓) → 3 Fe(NO₃)₃ + CO₂ + 13 NO₂ + 11 H₂O）',
+      summary: '硝酸将碳化铁（渗碳体 Fe₃C）彻底氧化为 Fe³⁺ 与 CO₂ 气体。',
+      stepLabel: '氧化还原',
+      reagentsText: isDil ? '稀硝酸氧化' : '浓硝酸氧化',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -410,
+      cond,
+    });
+  }
+
+  // 12c-5: Fe3O4 + HCl / H2SO4（非氧化性酸溶解生成 Fe2+ + Fe3+）
+  if (fe3o4Node && hcl && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [fe3o4Node, hcl],
+      products: [
+        { title: '氯化铁 (FeCl₃)', graph: gMetalHalide(26, 3, 17) },
+        { title: '氯化亚铁 (FeCl₂)', graph: gMetalHalide(26, 2, 17) },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: '四氧化三铁酸溶（Fe₃O₄ + 8 HCl → 2 FeCl₃ + FeCl₂ + 4 H₂O）',
+      summary: '混合价态氧化物 Fe₃O₄（FeO·Fe₂O₃）溶于盐酸生成 2:1 的 FeCl₃ 与 FeCl₂ 混合溶液。',
+      stepLabel: '酸碱中和',
+      reagentsText: '酸溶反应',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -118,
+      cond,
+    });
+  }
+  if (fe3o4Node && h2so4 && !/浓|conc|发烟/i.test(h2so4.title) && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [fe3o4Node, h2so4],
+      products: [
+        { title: '硫酸铁 (Fe₂(SO₄)₃)', graph: gFe2SO4_3() },
+        { title: '硫酸亚铁 (FeSO₄)', graph: gMetalSulfate(26, 2) },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: '四氧化三铁与稀硫酸反应（Fe₃O₄ + 4 H₂SO₄ → Fe₂(SO₄)₃ + FeSO₄ + 4 H₂O）',
+      summary: 'Fe₃O₄ 溶于稀硫酸同时生成硫酸铁与硫酸亚铁。',
+      stepLabel: '酸碱中和',
+      reagentsText: '稀硫酸酸溶',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -125,
+      cond,
+    });
+  }
+
+  // 12c-6: 经典铝热反应（Fe3O4 / Fe2O3 / MnO2 / Cr2O3 + Al）
+  if (alNode && selectedNodes.length === 2) {
+    const thermiteTarget =
+      fe3o4Node ? { node: fe3o4Node, mZ: 26, mName: '铁', eq: '3 Fe₃O₄ + 8 Al → 9 Fe + 4 Al₂O₃' } :
+      fe2o3Node ? { node: fe2o3Node, mZ: 26, mName: '铁', eq: 'Fe₂O₃ + 2 Al → 2 Fe + Al₂O₃' } :
+      mno2Node ? { node: mno2Node, mZ: 25, mName: '锰', eq: '3 MnO₂ + 4 Al → 3 Mn + 2 Al₂O₃' } :
+      cr2o3Node ? { node: cr2o3Node, mZ: 24, mName: '铬', eq: 'Cr₂O₃ + 2 Al → 2 Cr + Al₂O₃' } :
+      null;
+    if (thermiteTarget) {
+      return buildBalancedResult({
+        reactantNodes: [thermiteTarget.node, alNode],
+        products: [
+          { title: thermiteTarget.mName, graph: gMetal(thermiteTarget.mZ) },
+          { title: '氧化铝 (Al₂O₃)', graph: gSesquioxide(13) },
+        ],
+        title: `铝热反应（${thermiteTarget.eq}）`,
+        summary: '铝粉高温还原高熔点金属氧化物，剧烈放热冶炼单质金属。',
+        stepLabel: '铝热反应',
+        reagentsText: '高温引发',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -852,
+        cond,
+      });
+    }
+  }
+
+  // 12c-7: 完全水解（Mg3N2 / Al2S3 / Al4C3 / NaH / KH / CaH2 + H2O）
+  if (h2o && selectedNodes.length === 2) {
+    if (mg3n2Node) {
+      return buildBalancedResult({
+        reactantNodes: [mg3n2Node, h2o],
+        products: [
+          { title: '氢氧化镁 (Mg(OH)₂)', graph: gMetalHydroxide(12, 2) },
+          { title: '氨气', graph: gNH3() },
+        ],
+        title: '氮化镁完全水解（Mg₃N₂ + 6 H₂O → 3 Mg(OH)₂↓ + 2 NH₃↑）',
+        summary: '离子型氮化物 Mg₃N₂ 遇水彻底水解生成 Mg(OH)₂ 沉淀与氨气。',
+        stepLabel: '水解反应',
+        reagentsText: '彻底水解',
+        reactionClass: 'acid_base',
+        deltaGKjMol: -320,
+        cond,
+      });
+    }
+    if (al2s3Node) {
+      return buildBalancedResult({
+        reactantNodes: [al2s3Node, h2o],
+        products: [
+          { title: '氢氧化铝 (Al(OH)₃)', graph: gMetalHydroxide(13, 3) },
+          { title: '硫化氢', graph: gH2S() },
+        ],
+        title: '硫化铝完全水解（Al₂S₃ + 6 H₂O → 2 Al(OH)₃↓ + 3 H₂S↑）',
+        summary: '硫化铝在水中不可逆双水解生成 Al(OH)₃ 胶体沉淀与 H₂S 气体（无法由湿法制得）。',
+        stepLabel: '水解反应',
+        reagentsText: '彻底水解',
+        reactionClass: 'acid_base',
+        deltaGKjMol: -260,
+        cond,
+      });
+    }
+    if (al4c3Node) {
+      return buildBalancedResult({
+        reactantNodes: [al4c3Node, h2o],
+        products: [
+          { title: '氢氧化铝 (Al(OH)₃)', graph: gMetalHydroxide(13, 3) },
+          { title: '甲烷', graph: gCH4() },
+        ],
+        title: '碳化铝完全水解（Al₄C₃ + 12 H₂O → 4 Al(OH)₃↓ + 3 CH₄↑）',
+        summary: '碳化铝遇水彻底水解生成氢氧化铝沉淀与甲烷气体。',
+        stepLabel: '水解反应',
+        reagentsText: '彻底水解',
+        reactionClass: 'acid_base',
+        deltaGKjMol: -410,
+        cond,
+      });
+    }
+    if (nahNode || khNode || cah2Node) {
+      const hyd = (nahNode ?? khNode ?? cah2Node)!;
+      const mZ = nahNode ? 11 : khNode ? 19 : 20;
+      const val = cah2Node ? 2 : 1;
+      const mName = nahNode ? '氢氧化钠 (NaOH)' : khNode ? '氢氧化钾 (KOH)' : '氢氧化钙 (Ca(OH)₂)';
+      return buildBalancedResult({
+        reactantNodes: [hyd, h2o],
+        products: [
+          { title: mName, graph: gMetalHydroxide(mZ, val) },
+          { title: '氢气', graph: gH2() },
+        ],
+        title: `金属氢化物水解（${hyd.title} + H₂O → ${mName} + H₂↑）`,
+        summary: '强还原性氢负离子 H⁻ 与水发生归中氧化还原，剧烈放出 H₂ 并生成强碱。',
+        stepLabel: '氧化还原',
+        reagentsText: '遇水剧烈放氢',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -145,
+        cond,
+      });
+    }
+  }
+
+  // 12c-8: 明矾 KAl(SO4)2 + NaOH / Ba(OH)2
+  if (alumNode && baoh2 && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [alumNode, baoh2],
+      products: [
+        { title: '硫酸钡 (BaSO₄)', graph: gMetalSulfate(56, 2) },
+        { title: '氢氧化铝 (Al(OH)₃)', graph: gMetalHydroxide(13, 3) },
+        { title: '硫酸钾 (K₂SO₄)', graph: gMetalSulfate(19, 1) },
+      ],
+      title: '明矾与氢氧化钡反应（2 KAl(SO₄)₂ + 3 Ba(OH)₂ → 3 BaSO₄↓ + 2 Al(OH)₃↓ + K₂SO₄）',
+      summary: '按沉淀最大量（3:2 摩尔比）生成 BaSO₄ 与 Al(OH)₃ 双沉淀。',
+      stepLabel: '复分解',
+      reagentsText: '沉淀反应',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -180,
+      cond,
+    });
+  }
+  if (alumNode && naoh && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [alumNode, naoh],
+      products: [
+        { title: '氢氧化铝 (Al(OH)₃)', graph: gMetalHydroxide(13, 3) },
+        { title: '硫酸钠 (Na₂SO₄)', graph: gMetalSulfate(11, 1) },
+        { title: '硫酸钾 (K₂SO₄)', graph: gMetalSulfate(19, 1) },
+      ],
+      title: '明矾与氢氧化钠反应（2 KAl(SO₄)₂ + 6 NaOH → 2 Al(OH)₃↓ + 3 Na₂SO₄ + K₂SO₄）',
+      summary: '明矾溶液中的 Al³⁺ 与 OH⁻ 结合生成白色 Al(OH)₃ 胶状沉淀（过量 NaOH 时沉淀溶解为 NaAlO₂）。',
+      stepLabel: '复分解',
+      reagentsText: '碱沉淀',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -135,
+      cond,
+    });
+  }
+
+  // 12c-9: 经典双水解（AlCl3 / FeCl3 + Na2CO3 / NaHCO3 / NaAlO2 / Na2S）
+  if ((alcl3Node || fecl3Node) && selectedNodes.length === 2) {
+    const mNode = (alcl3Node ?? fecl3Node)!;
+    const mZ = alcl3Node ? 13 : 26;
+    const mOhTitle = alcl3Node ? '氢氧化铝 (Al(OH)₃)' : '氢氧化铁 (Fe(OH)₃)';
+    if (na2co3Node) {
+      return buildBalancedResult({
+        reactantNodes: [mNode, na2co3Node, { ...mNode, id: 'virtual-h2o', title: '水', graph: gH2O() }].slice(0, 2),
+        products: [
+          { title: mOhTitle, graph: gMetalHydroxide(mZ, 3) },
+          { title: '二氧化碳', graph: gCO2() },
+          { title: '氯化钠 (NaCl)', graph: gMetalHalide(11, 1, 17) },
+        ],
+        explicitCoeffs: { reactantCoeffs: [2, 3], productCoeffs: [2, 3, 6] },
+        title: `${mNode.title}与碳酸钠双水解（2 MCl₃ + 3 Na₂CO₃ + 3 H₂O → 2 M(OH)₃↓ + 3 CO₂↑ + 6 NaCl）`,
+        summary: '弱碱阳离子与 CO₃²⁻ 相互促进彻底双水解，析出氢氧化物沉淀并放出 CO₂。',
+        stepLabel: '双水解',
+        reagentsText: '水相双水解',
+        reactionClass: 'acid_base',
+        deltaGKjMol: -92,
+        cond,
+      });
+    }
+    if (nahco3Node) {
+      return buildBalancedResult({
+        reactantNodes: [mNode, nahco3Node],
+        products: [
+          { title: mOhTitle, graph: gMetalHydroxide(mZ, 3) },
+          { title: '二氧化碳', graph: gCO2() },
+          { title: '氯化钠 (NaCl)', graph: gMetalHalide(11, 1, 17) },
+        ],
+        title: `${mNode.title}与碳酸氢钠双水解（MCl₃ + 3 NaHCO₃ → M(OH)₃↓ + 3 CO₂↑ + 3 NaCl）`,
+        summary: '泡沫灭火器核心原理：Al³⁺/Fe³⁺ 与 HCO₃⁻ 彻底双水解生成沉淀与大量 CO₂。',
+        stepLabel: '双水解',
+        reagentsText: '彻底双水解',
+        reactionClass: 'acid_base',
+        deltaGKjMol: -96,
+        cond,
+      });
+    }
+    if (alcl3Node && naalo2Node) {
+      return buildBalancedResult({
+        reactantNodes: [alcl3Node, naalo2Node],
+        products: [
+          { title: '氢氧化铝 (Al(OH)₃)', graph: gMetalHydroxide(13, 3) },
+          { title: '氯化钠 (NaCl)', graph: gMetalHalide(11, 1, 17) },
+        ],
+        explicitCoeffs: { reactantCoeffs: [1, 3], productCoeffs: [4, 3] },
+        title: '氯化铝与偏铝酸钠双水解（AlCl₃ + 3 NaAlO₂ + 6 H₂O → 4 Al(OH)₃↓ + 3 NaCl）',
+        summary: 'Al³⁺ 与 AlO₂⁻ 发生归中双水解生成白色 Al(OH)₃ 沉淀。',
+        stepLabel: '双水解',
+        reagentsText: '水相双水解',
+        reactionClass: 'acid_base',
+        deltaGKjMol: -104,
+        cond,
+      });
+    }
+    if (alcl3Node && na2sNode) {
+      return buildBalancedResult({
+        reactantNodes: [alcl3Node, na2sNode],
+        products: [
+          { title: '氢氧化铝 (Al(OH)₃)', graph: gMetalHydroxide(13, 3) },
+          { title: '硫化氢', graph: gH2S() },
+          { title: '氯化钠 (NaCl)', graph: gMetalHalide(11, 1, 17) },
+        ],
+        explicitCoeffs: { reactantCoeffs: [2, 3], productCoeffs: [2, 3, 6] },
+        title: '氯化铝与硫化钠双水解（2 AlCl₃ + 3 Na₂S + 6 H₂O → 2 Al(OH)₃↓ + 3 H₂S↑ + 6 NaCl）',
+        summary: 'Al³⁺ 与 S²⁻ 在水溶液中彻底双水解生成氢氧化铝沉淀与 H₂S 气体。',
+        stepLabel: '双水解',
+        reagentsText: '水相双水解',
+        reactionClass: 'acid_base',
+        deltaGKjMol: -110,
+        cond,
+      });
+    }
+  }
+
+  // 12c-10: FeCl3 氧化还原（+ Cu / Fe / KI / H2S）
+  if (fecl3Node && selectedNodes.length === 2) {
+    if (cuHsNode) {
+      return buildBalancedResult({
+        reactantNodes: [fecl3Node, cuHsNode],
+        products: [
+          { title: '氯化亚铁 (FeCl₂)', graph: gMetalHalide(26, 2, 17) },
+          { title: '氯化铜 (CuCl₂)', graph: gMetalHalide(29, 2, 17) },
+        ],
+        title: '氯化铁腐蚀铜板（2 FeCl₃ + Cu → 2 FeCl₂ + CuCl₂）',
+        summary: '印制电路板蚀刻反应：Fe³⁺ 将单质铜氧化为 Cu²⁺，自身还原为 Fe²⁺。',
+        stepLabel: '氧化还原',
+        reagentsText: '水相蚀刻',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -84,
+        cond,
+      });
+    }
+    if (feNode) {
+      return buildBalancedResult({
+        reactantNodes: [fecl3Node, feNode],
+        products: [
+          { title: '氯化亚铁 (FeCl₂)', graph: gMetalHalide(26, 2, 17) },
+        ],
+        title: '铁还原氯化铁（2 FeCl₃ + Fe → 3 FeCl₂）',
+        summary: 'Fe³⁺ 与单质铁发生归中反应生成浅绿色 FeCl₂ 溶液。',
+        stepLabel: '归中反应',
+        reagentsText: '水相归中',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -115,
+        cond,
+      });
+    }
+    if (kiNode) {
+      return buildBalancedResult({
+        reactantNodes: [fecl3Node, kiNode],
+        products: [
+          { title: '氯化亚铁 (FeCl₂)', graph: gMetalHalide(26, 2, 17) },
+          { title: '碘单质 (I₂)', graph: gI2() },
+          { title: '氯化钾 (KCl)', graph: gMetalHalide(19, 1, 17) },
+        ],
+        title: '氯化铁氧化碘化钾（2 FeCl₃ + 2 KI → 2 FeCl₂ + I₂ + 2 KCl）',
+        summary: '氧化性 Fe³⁺ > I₂，FeCl₃ 将 I⁻ 氧化析出碘单质。',
+        stepLabel: '氧化还原',
+        reagentsText: '水相氧化还原',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -46,
+        cond,
+      });
+    }
+    if (h2sNode) {
+      return buildBalancedResult({
+        reactantNodes: [fecl3Node, h2sNode],
+        products: [
+          { title: '氯化亚铁 (FeCl₂)', graph: gMetalHalide(26, 2, 17) },
+          { title: '单质硫', graph: gSulfur() },
+          { title: '氯化氢 (HCl)', graph: gHX(17) },
+        ],
+        title: '氯化铁氧化硫化氢（2 FeCl₃ + H₂S → 2 FeCl₂ + S↓ + 2 HCl）',
+        summary: 'Fe³⁺ 将 H₂S 氧化析出淡黄色硫沉淀，自身还原为 Fe²⁺。',
+        stepLabel: '氧化还原',
+        reagentsText: '水相氧化还原',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -120,
+        cond,
+      });
+    }
+  }
+
+  // 12c-11: KMnO4 / K2Cr2O7 + 浓 HCl（实验室制 Cl2）
+  if (kmno4Node && hcl && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [kmno4Node, hcl],
+      products: [
+        { title: '氯化钾 (KCl)', graph: gMetalHalide(19, 1, 17) },
+        { title: '氯化锰 (MnCl₂)', graph: gMetalHalide(25, 2, 17) },
+        { title: '氯气', graph: gCl2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: '高锰酸钾与浓盐酸制氯气（2 KMnO₄ + 16 HCl(浓) → 2 KCl + 2 MnCl₂ + 5 Cl₂↑ + 8 H₂O）',
+      summary: '常温下高锰酸钾强氧化浓盐酸即刻生成黄绿色氯气。',
+      stepLabel: '氧化还原',
+      reagentsText: '常温制氯气',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -290,
+      cond,
+    });
+  }
+  if (k2cr2o7Node && hcl && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [k2cr2o7Node, hcl],
+      products: [
+        { title: '氯化钾 (KCl)', graph: gMetalHalide(19, 1, 17) },
+        { title: '氯化铬 (CrCl₃)', graph: gMetalHalide(24, 3, 17) },
+        { title: '氯气', graph: gCl2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: '重铬酸钾与浓盐酸制氯气（K₂Cr₂O₇ + 14 HCl(浓) → 2 KCl + 2 CrCl₃ + 3 Cl₂↑ + 7 H₂O）',
+      summary: '重铬酸钾氧化浓盐酸生成氯气与绿色 CrCl₃ 溶液。',
+      stepLabel: '氧化还原',
+      reagentsText: '浓盐酸氧化',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -220,
       cond,
     });
   }

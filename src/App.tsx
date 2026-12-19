@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, Copy, Cpu, Download, GraduationCap, PanelRightOpen, Plus, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Cpu, Download, FileText, Plus, X } from 'lucide-react';
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
@@ -20,6 +20,7 @@ import { ensureExtendedTemplatesLoaded } from './kernel/templateLibrary';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { hydrateUserOverridesFromBackend } from './kernel/userOverrides';
 import { CommandPalette } from './ui/CommandPalette';
+import { ScratchpadModal } from './ui/ScratchpadModal';
 import { TopToolbar } from './ui/TopToolbar';
 import { hasDomModalOverlay, hasOpenGlobalModal, isEditableTarget } from './ui/layerFocus';
 
@@ -115,7 +116,6 @@ export const App: React.FC = () => {
   const tabs = useWorkspaceStore((s) => s.tabs);
   const activeTabId = useWorkspaceStore((s) => s.activeTabId);
   const newTab = useWorkspaceStore((s) => s.newTab);
-  const newTabWithPreset = useWorkspaceStore((s) => s.newTabWithPreset);
   const switchTab = useWorkspaceStore((s) => s.switchTab);
   const closeTab = useWorkspaceStore((s) => s.closeTab);
   const closeOtherTabs = useWorkspaceStore((s) => s.closeOtherTabs);
@@ -130,7 +130,14 @@ export const App: React.FC = () => {
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [editingTabTitle, setEditingTabTitle] = useState('');
   const [dragTabIdx, setDragTabIdx] = useState<number | null>(null);
-  const [showNewTabMenu, setShowNewTabMenu] = useState(false);
+  const showScratchpad = useWorkspaceStore((s) => s.showScratchpad);
+  const toggleScratchpad = useWorkspaceStore((s) => s.toggleScratchpad);
+  const hasScratchpadContent = Boolean(
+    doc.scratchpad &&
+      (doc.scratchpad.text.trim().length > 0 ||
+        doc.scratchpad.drawingDataUrl ||
+        doc.scratchpad.images.length > 0)
+  );
   const [tabCtxMenu, setTabCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
   const [closePromptQueue, setClosePromptQueue] = useState<Array<{ id: string; title: string }> | null>(null);
   const [closePromptMode, setClosePromptMode] = useState<'app' | 'tab'>('app');
@@ -321,7 +328,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleClosePromptDecision = async (
-    action: 'save' | 'discard' | 'cancel' | 'save_all' | 'discard_all'
+    action: 'save' | 'save_as' | 'discard' | 'cancel' | 'save_all' | 'discard_all'
   ) => {
     if (!closePromptQueue || closeBusy) return;
     if (action === 'cancel') {
@@ -346,8 +353,11 @@ export const App: React.FC = () => {
         return;
       }
       const curItem = closePromptQueue[closePromptIdx];
-      if (action === 'save' && curItem) {
-        await st.saveTabById(curItem.id);
+      if ((action === 'save' || action === 'save_as') && curItem) {
+        const ok = await st.saveTabById(curItem.id, { forceSaveAs: action === 'save_as' });
+        if (!ok) {
+          return;
+        }
       }
       if (closePromptMode === 'tab') {
         if (curItem) st.closeTab(curItem.id);
@@ -370,10 +380,13 @@ export const App: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShowNewTabMenu(false);
         setTabCtxMenu(null);
         setEditingTabId(null);
         const st = useWorkspaceStore.getState();
+        if (st.showScratchpad) {
+          st.setShowScratchpad(false);
+          return;
+        }
         if (st.commandPaletteOpen) {
           st.setCommandPaletteOpen(false);
           return;
@@ -579,7 +592,6 @@ export const App: React.FC = () => {
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  setShowNewTabMenu(false);
                   setTabCtxMenu({ x: e.clientX, y: e.clientY, tabId: tab.id });
                 }}
                 onClick={() => {
@@ -665,7 +677,6 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setShowNewTabMenu(false);
               newTab();
             }}
             className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold"
@@ -676,52 +687,17 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setShowNewTabMenu((v) => !v)}
-            className="cb-btn-secondary px-1.5 py-1"
-            title={locale === 'en' ? 'New tab from template' : '从预设教学模板新建画布标签页'}
+            onClick={toggleScratchpad}
+            className={`relative px-2 py-1 inline-flex items-center justify-center transition-colors ${
+              showScratchpad ? 'cb-major-active' : 'cb-btn-secondary'
+            }`}
+            title="打开/关闭当前画布草稿纸（自由记笔记 · 手绘 · 贴图，默认随画布保存并支持单独导出）"
           >
-            <ChevronDown className="w-3.5 h-3.5" />
+            <FileText className="w-3.5 h-3.5" />
+            {hasScratchpadContent && (
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-sky-500" />
+            )}
           </button>
-          {showNewTabMenu && (
-            <div
-              onMouseLeave={() => setShowNewTabMenu(false)}
-              className="cb-bauhaus-card absolute right-0 top-full mt-1 z-50 w-60 bg-slate-900 py-1 text-xs text-slate-200"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNewTabMenu(false);
-                  newTabWithPreset('blank');
-                }}
-                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 flex items-center gap-2"
-              >
-                <Plus className="w-3.5 h-3.5 text-sky-400" />
-                <span>新建空白画布</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNewTabMenu(false);
-                  newTabWithPreset('carbene');
-                }}
-                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 flex items-center gap-2 text-emerald-300"
-              >
-                <GraduationCap className="w-3.5 h-3.5" />
-                <span>Carbene 旗舰关（单/三线态）</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNewTabMenu(false);
-                  newTabWithPreset('alkene');
-                }}
-                className="w-full text-left px-3 py-1.5 hover:bg-slate-800 flex items-center gap-2 text-amber-300"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>经典两步合成（E2 + 环氧化）</span>
-              </button>
-            </div>
-          )}
         </div>
 
         {/* 标签页右键上下文菜单 */}
@@ -806,17 +782,6 @@ export const App: React.FC = () => {
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
           <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
             {editingNodeId ? <Editor2DCanvas /> : <InfiniteCanvas />}
-            {!show3DDrawer && !showCopilotDrawer && (
-              <button
-                type="button"
-                onClick={() => useWorkspaceStore.getState().toggle3DDrawer()}
-                className="cb-btn-secondary absolute right-2 top-3 z-20 inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium shadow-md"
-                title="展开分子检查器（3D / 波谱 / 手性 / 模板 / 物化）"
-              >
-                <PanelRightOpen className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">检查器</span>
-              </button>
-            )}
           </div>
 
           {/* 上下文自适应生长：检测到反应边时浮现投料计算栏 */}
@@ -983,6 +948,14 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 disabled={closeBusy}
+                onClick={() => void handleClosePromptDecision('save_as')}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/40"
+              >
+                另存为
+              </button>
+              <button
+                type="button"
+                disabled={closeBusy}
                 onClick={() => void handleClosePromptDecision('save')}
                 className="px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-700 hover:bg-sky-600 text-white"
               >
@@ -1012,6 +985,8 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ScratchpadModal />
 
       <Suspense fallback={null}>
         {showExportModal && <ExportEnginesModal />}

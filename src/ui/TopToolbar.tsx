@@ -5,6 +5,7 @@ import {
   Atom,
   BookOpen,
   Box,
+  Calculator,
   Camera,
   CircleDot,
   Cpu,
@@ -110,6 +111,9 @@ export const TopToolbar: React.FC = () => {
 
   const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
+  const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
+  const toggleStoichBar = useWorkspaceStore((s) => s.toggleStoichBar);
+  const edgeCount = useWorkspaceStore((s) => s.doc.edges.length);
   const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
   const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
@@ -737,6 +741,21 @@ export const TopToolbar: React.FC = () => {
           <Layers className="w-3.5 h-3.5 shrink-0" />
           <span className="cb-topbar-label">检查器</span>
         </button>
+
+        {edgeCount > 0 && (
+          <button
+            type="button"
+            onClick={toggleStoichBar}
+            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+              showStoichBar ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+            }`}
+            title="化学实验计算条（收率 · 化学计量 · 绿色评级 · SOP · 导出实验单）"
+          >
+            <Calculator className="w-3.5 h-3.5 shrink-0" />
+            <span className="cb-topbar-label">实验计算</span>
+            <span className="font-mono text-[10px] opacity-80">{edgeCount}</span>
+          </button>
+        )}
 
         <button
           type="button"

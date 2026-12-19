@@ -312,11 +312,27 @@ export interface ReactionEdge {
   stoich_warning?: string;
 }
 
+export interface CanvasScratchpadImage {
+  id: string;
+  name: string;
+  dataUrl: string;
+  createdAt: string;
+}
+
+export interface CanvasScratchpad {
+  text: string;
+  drawingDataUrl?: string;
+  images: CanvasScratchpadImage[];
+  updatedAt?: string;
+}
+
 export interface CanvasDocument {
   id: string;
   title: string;
   nodes: CanvasNode[];
   edges: ReactionEdge[];
+  /** 随画布保存的草稿纸（文字笔记、手绘草图、截图/图片） */
+  scratchpad?: CanvasScratchpad;
 }
 
 // ===== 里程碑 3 & 4：L2/L3 引擎状态、xTB 结果与多分子 SDF 批量行 =====

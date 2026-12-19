@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   FileSpreadsheet,
   GripVertical,
   Scale,
@@ -39,8 +38,9 @@ export const StoichBar: React.FC = () => {
   const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
+  const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
+  const toggleStoichBar = useWorkspaceStore((s) => s.toggleStoichBar);
 
-  const [collapsed, setCollapsed] = useState(true);
   const [showSopCard, setShowSopCard] = useState(false);
   const [showElnMenu, setShowElnMenu] = useState(false);
   const [elnFeedback, setElnFeedback] = useState<string | null>(null);
@@ -71,7 +71,7 @@ export const StoichBar: React.FC = () => {
     };
   }, [showElnMenu]);
 
-  if (doc.edges.length === 0) return null;
+  if (doc.edges.length === 0 || !showStoichBar) return null;
 
   const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
   const focusEdgeId =
@@ -91,47 +91,25 @@ export const StoichBar: React.FC = () => {
   });
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));
 
-  if (collapsed) {
-    return (
-      <div className="pointer-events-none absolute left-2.5 bottom-2.5 z-20">
-        <button
-          type="button"
-          onClick={() => setCollapsed(false)}
-          className="pointer-events-auto cb-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium shadow-md"
-          title="展开化学实验计算条（收率 · 化学计量 · 绿色评级 · SOP · 导出实验单）"
-        >
-          <Calculator className="w-3.5 h-3.5 shrink-0" />
-          <span>化学实验计算</span>
-          <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-mono text-[10px] leading-none">
-            {doc.edges.length} 步
-          </span>
-          <ChevronUp className="w-3 h-3 opacity-75 shrink-0" />
-        </button>
-      </div>
-    );
-  }
-
   return (
     <section className="cb-stoich-bar shrink-0 px-3 py-1.5 text-xs select-text">
       <div className="flex items-center gap-2 flex-wrap mb-1.5">
         <button
           type="button"
-          onClick={() => setCollapsed(true)}
+          onClick={toggleStoichBar}
           className="inline-flex items-center gap-1.5 text-left hover:text-[var(--cb-accent)] transition-colors"
-          title="完全收起化学实验计算条以释放画布空间"
+          title="收起实验计算条（可从底部「组件」上拉菜单或顶部工具栏重新打开）"
         >
           <ChevronDown className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" />
           <Calculator className="w-3.5 h-3.5 text-[var(--cb-accent)]" />
-          <span className="font-semibold text-[var(--cb-ink)]">化学实验计算</span>
+          <span className="font-semibold text-[var(--cb-ink)]">实验计算</span>
           <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))] font-medium leading-none">
             {doc.edges.length} 步
           </span>
         </button>
-        {!collapsed && (
-          <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] hidden sm:inline">
-            可原地编辑系数/当量/收率或拖拽调整顺序
-          </span>
-        )}
+        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-[var(--cb-ink-muted)] hidden sm:inline">
+          可原地编辑系数/当量/收率或拖拽调整顺序
+        </span>
         {greenMetrics && (
           <div
             className="ml-auto flex items-center gap-1.5 flex-wrap font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
@@ -162,7 +140,7 @@ export const StoichBar: React.FC = () => {
             <span className="cb-stoich-chip px-1.5 py-0.5">
               RME {greenMetrics.rmePct}% · PMI {greenMetrics.pmi} · E={greenMetrics.eFactor}
             </span>
-            {!collapsed && doc.edges.length > 1 && (
+            {doc.edges.length > 1 && (
               <div className="inline-flex items-center gap-0.5 font-sans">
                 <button
                   type="button"
@@ -295,7 +273,6 @@ export const StoichBar: React.FC = () => {
         </div>
       )}
 
-      {!collapsed && (
       <div ref={stepsScrollRef} className="flex items-stretch gap-2 overflow-x-auto pb-1">
         {doc.edges.map((edge, idx) => {
           if (edge.reactants.length === 0 && edge.products.length === 0) return null;
@@ -555,7 +532,6 @@ export const StoichBar: React.FC = () => {
           );
         })}
       </div>
-      )}
     </section>
   );
 };

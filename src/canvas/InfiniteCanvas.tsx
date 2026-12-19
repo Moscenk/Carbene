@@ -234,6 +234,36 @@ export const InfiniteCanvas: React.FC = () => {
   const [isRefreshingCards, setIsRefreshingCards] = useState(false);
   const [showCanvasGrid, setShowCanvasGrid] = useState(true);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showAddonMenu, setShowAddonMenu] = useState(false);
+  const addonMenuRef = useRef<HTMLDivElement>(null);
+  const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
+  const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
+  const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
+  const toggleStoichBar = useWorkspaceStore((s) => s.toggleStoichBar);
+  const showScratchpad = useWorkspaceStore((s) => s.showScratchpad);
+  const toggleScratchpad = useWorkspaceStore((s) => s.toggleScratchpad);
+  const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
+  const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
+  const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
+  const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
+
+  useEffect(() => {
+    if (!showAddonMenu) return;
+    const onDown = (e: PointerEvent) => {
+      if (addonMenuRef.current && !addonMenuRef.current.contains(e.target as Node)) {
+        setShowAddonMenu(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowAddonMenu(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [showAddonMenu]);
   const [ratioDraft, setRatioDraft] = useState<string>('');
   const [tempUnit, setTempUnit] = useState<'K' | 'C' | 'F'>('K');
   const [tempDraft, setTempDraft] = useState<string>(() => String(sandboxConditions.tempK));
@@ -5287,6 +5317,69 @@ export const InfiniteCanvas: React.FC = () => {
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
         <span className="cb-divider-v" />
+        <div className="relative" ref={addonMenuRef}>
+          <button
+            type="button"
+            onClick={() => setShowAddonMenu((v) => !v)}
+            className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
+              showAddonMenu || show3DDrawer || showStoichBar || showScratchpad
+                ? 'cb-major-active'
+                : 'cb-btn-ghost'
+            }`}
+            title="附加 UI 组件（分子检查器 · 实验计算 · 草稿纸 · AI/查库 · 批量表）"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+          </button>
+          {showAddonMenu && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="cb-bauhaus-card absolute right-0 bottom-full mb-2 z-40 w-48 bg-[var(--cb-surface)] text-[var(--cb-ink)] py-1.5 shadow-xl text-xs"
+            >
+              <div className="px-3 py-1 text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider border-b border-[var(--cb-border)] mb-1">
+                附加组件开关
+              </div>
+              {[
+                { label: '分子检查器', checked: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
+                {
+                  label: '实验计算',
+                  checked: showStoichBar,
+                  onToggle: toggleStoichBar,
+                  badge: doc.edges.length > 0 ? `${doc.edges.length}步` : '无反应',
+                },
+                { label: '草稿纸', checked: showScratchpad, onToggle: toggleScratchpad, badge: undefined as string | undefined },
+                { label: 'AI / 查库', checked: showCopilotDrawer, onToggle: toggleCopilotDrawer, badge: undefined as string | undefined },
+                { label: '批量 SDF 表', checked: showBatchDrawer, onToggle: toggleBatchDrawer, badge: undefined as string | undefined },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={item.onToggle}
+                  className="w-full px-3 py-1.5 text-left hover:bg-[var(--cb-surface-alt)] flex items-center justify-between gap-2 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
+                        item.checked
+                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white'
+                          : 'border-[var(--cb-border)] bg-[var(--cb-surface)]'
+                      }`}
+                    >
+                      {item.checked ? '✓' : ''}
+                    </span>
+                    <span className={item.checked ? 'font-semibold text-[var(--cb-ink)]' : ''}>
+                      {item.label}
+                    </span>
+                  </span>
+                  {item.badge && (
+                    <span className="font-mono text-[10px] text-[var(--cb-ink-muted)]">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => setShowShortcutsModal(true)}
