@@ -271,7 +271,7 @@ export function computeCageStereoBonds(
   bonds: SimpleBond[]
 ): Array<{ from: number; to: number; stereo: 'Wedge' | 'Dash' }> | null {
   const heavy = atoms.filter((a) => a.atomic_num !== 1);
-  if (heavy.length < 6 || heavy.length > 64) return null;
+  if (heavy.length < 5 || heavy.length > 64) return null;
   const heavyIds = heavy.map((a) => a.id);
   const heavySet = new Set(heavyIds);
   const adj = new Map<number, Set<number>>();
@@ -301,7 +301,7 @@ export function computeCageLayoutCoords(
   existingCoords?: Map<number, [number, number]>
 ): Record<number, [number, number]> | null {
   const heavy = atoms.filter((a) => a.atomic_num !== 1);
-  if (heavy.length < 6 || heavy.length > 64) return null;
+  if (heavy.length < 5 || heavy.length > 64) return null;
 
   const heavySet = new Set(heavy.map((a) => a.id));
   const heavyIds = heavy.map((a) => a.id);

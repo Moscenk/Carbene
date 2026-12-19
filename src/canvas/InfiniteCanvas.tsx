@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   BookOpen,
@@ -235,7 +236,9 @@ export const InfiniteCanvas: React.FC = () => {
   const [showCanvasGrid, setShowCanvasGrid] = useState(true);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showAddonMenu, setShowAddonMenu] = useState(false);
-  const addonMenuRef = useRef<HTMLDivElement>(null);
+  const [addonMenuPos, setAddonMenuPos] = useState<{ bottom: number; right: number } | null>(null);
+  const addonBtnRef = useRef<HTMLButtonElement>(null);
+  const addonPortalRef = useRef<HTMLDivElement>(null);
   const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
@@ -247,15 +250,38 @@ export const InfiniteCanvas: React.FC = () => {
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
 
+  const handleToggleAddonMenu = () => {
+    if (showAddonMenu) {
+      setShowAddonMenu(false);
+      setAddonMenuPos(null);
+      return;
+    }
+    const btn = addonBtnRef.current;
+    if (btn) {
+      const rect = btn.getBoundingClientRect();
+      setAddonMenuPos({
+        bottom: Math.max(8, Math.round(window.innerHeight - rect.top + 8)),
+        right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+      });
+    }
+    setShowAddonMenu(true);
+  };
+
   useEffect(() => {
     if (!showAddonMenu) return;
     const onDown = (e: PointerEvent) => {
-      if (addonMenuRef.current && !addonMenuRef.current.contains(e.target as Node)) {
-        setShowAddonMenu(false);
+      const target = e.target as Node;
+      if (addonBtnRef.current?.contains(target) || addonPortalRef.current?.contains(target)) {
+        return;
       }
+      setShowAddonMenu(false);
+      setAddonMenuPos(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowAddonMenu(false);
+      if (e.key === 'Escape') {
+        setShowAddonMenu(false);
+        setAddonMenuPos(null);
+      }
     };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);
@@ -5317,26 +5343,36 @@ export const InfiniteCanvas: React.FC = () => {
           <Maximize2 className="w-3.5 h-3.5" />
         </button>
         <span className="cb-divider-v" />
-        <div className="relative" ref={addonMenuRef}>
-          <button
-            type="button"
-            onClick={() => setShowAddonMenu((v) => !v)}
-            className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
-              showAddonMenu || show3DDrawer || showStoichBar || showScratchpad
-                ? 'cb-major-active'
-                : 'cb-btn-ghost'
-            }`}
-            title="附加 UI 组件（分子检查器 · 实验计算 · 草稿纸 · AI/查库 · 批量表）"
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-          </button>
-          {showAddonMenu && (
+        <button
+          ref={addonBtnRef}
+          type="button"
+          onClick={handleToggleAddonMenu}
+          className={`inline-flex items-center gap-1 h-7 px-2 font-medium transition-colors ${
+            showAddonMenu || show3DDrawer || showStoichBar || showScratchpad || showCopilotDrawer || showBatchDrawer
+              ? 'cb-major-active'
+              : 'cb-btn-ghost'
+          }`}
+          title="附加 UI 组件（分子检查器 · 实验计算 · 草稿纸 · AI/查库 · 批量表）"
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+          <span className="text-[calc(0.625rem*var(--cb-text-scale))]">组件</span>
+        </button>
+        {showAddonMenu &&
+          addonMenuPos &&
+          createPortal(
             <div
+              ref={addonPortalRef}
               onPointerDown={(e) => e.stopPropagation()}
-              className="cb-bauhaus-card absolute right-0 bottom-full mb-2 z-40 w-48 bg-[var(--cb-surface)] text-[var(--cb-ink)] py-1.5 shadow-xl text-xs"
+              style={{
+                position: 'fixed',
+                bottom: addonMenuPos.bottom,
+                right: addonMenuPos.right,
+                zIndex: 120,
+              }}
+              className="cb-bauhaus-card w-52 bg-[var(--cb-surface)] text-[var(--cb-ink)] py-1.5 shadow-2xl text-xs"
             >
               <div className="px-3 py-1 text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider border-b border-[var(--cb-border)] mb-1">
-                附加组件开关
+                画布组件开关
               </div>
               {[
                 { label: '分子检查器', checked: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
@@ -5377,9 +5413,9 @@ export const InfiniteCanvas: React.FC = () => {
                   )}
                 </button>
               ))}
-            </div>
+            </div>,
+            document.body
           )}
-        </div>
         <button
           type="button"
           onClick={() => setShowShortcutsModal(true)}

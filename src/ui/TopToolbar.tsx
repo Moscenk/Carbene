@@ -15,6 +15,7 @@ import {
   Eye,
   Flame,
   FlaskConical,
+  FileText,
   FolderOpen,
   GitBranch,
   GitFork,
@@ -32,7 +33,13 @@ import {
   Undo2,
   Wrench,
 } from 'lucide-react';
-import { isTauriRuntime, openChemFile } from '../kernel/kernelBridge';
+import { isTauriRuntime, openChemFile, saveTextFile } from '../kernel/kernelBridge';
+import { exportV2000Molfile } from '../kernel/dagAndExport';
+import {
+  generateElnMarkdown,
+  generateElnPrintableHtml,
+  generateElnStoichCsv,
+} from '../kernel/elnExport';
 import { computeSummary } from '../kernel/localKernel';
 import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
@@ -113,30 +120,23 @@ export const TopToolbar: React.FC = () => {
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
   const toggleStoichBar = useWorkspaceStore((s) => s.toggleStoichBar);
+  const showScratchpad = useWorkspaceStore((s) => s.showScratchpad);
+  const toggleScratchpad = useWorkspaceStore((s) => s.toggleScratchpad);
   const edgeCount = useWorkspaceStore((s) => s.doc.edges.length);
+  const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
   const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
   const toggleBatchDrawer = useWorkspaceStore((s) => s.toggleBatchDrawer);
   const batchCount = useWorkspaceStore((s) => s.batchRows.length);
-  const aiConfig = useWorkspaceStore((s) => s.aiConfig);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
   const runtimePlatform = useWorkspaceStore((s) => s.runtimePlatform);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
 
-  const isAiModelActive = Boolean(
-    aiConfig &&
-      !aiConfig.useLocalOnly &&
-      aiConfig.baseUrl?.trim() &&
-      aiConfig.model?.trim() &&
-      (aiConfig.apiKey?.trim() ||
-        aiConfig.deployMode === 'local' ||
-        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(aiConfig.baseUrl.trim()))
-  );
-
   const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
+  const setExportModalTab = useWorkspaceStore((s) => s.setExportModalTab);
   const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
@@ -168,27 +168,46 @@ export const TopToolbar: React.FC = () => {
     (s) => s.tabs.find((t) => t.id === s.activeTabId)?.filePath ?? null
   );
 
-  const [openMenu, setOpenMenu] = useState<'view' | 'tools' | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null);
+  const [openMenu, setOpenMenu] = useState<'save' | 'export' | 'view' | 'tools' | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
+  const leftMenuRef = useRef<HTMLDivElement>(null);
   const portalMenuRef = useRef<HTMLDivElement>(null);
+  const saveBtnRef = useRef<HTMLButtonElement>(null);
+  const exportBtnRef = useRef<HTMLButtonElement>(null);
   const viewBtnRef = useRef<HTMLButtonElement>(null);
   const toolsBtnRef = useRef<HTMLButtonElement>(null);
 
-  const toggleHeaderMenu = (which: 'view' | 'tools') => {
+  const computeMenuPos = (which: 'save' | 'export' | 'view' | 'tools') => {
+    const btn =
+      which === 'save'
+        ? saveBtnRef.current
+        : which === 'export'
+          ? exportBtnRef.current
+          : which === 'view'
+            ? viewBtnRef.current
+            : toolsBtnRef.current;
+    if (!btn) return null;
+    const rect = btn.getBoundingClientRect();
+    if (which === 'save' || which === 'export') {
+      return {
+        top: Math.round(rect.bottom + 6),
+        left: Math.max(8, Math.round(rect.left)),
+      };
+    }
+    return {
+      top: Math.round(rect.bottom + 6),
+      right: Math.max(8, Math.round(window.innerWidth - rect.right)),
+    };
+  };
+
+  const toggleHeaderMenu = (which: 'save' | 'export' | 'view' | 'tools') => {
     if (openMenu === which) {
       setOpenMenu(null);
       setMenuPos(null);
       return;
     }
-    const btn = which === 'view' ? viewBtnRef.current : toolsBtnRef.current;
-    if (btn) {
-      const rect = btn.getBoundingClientRect();
-      setMenuPos({
-        top: Math.round(rect.bottom + 6),
-        right: Math.max(8, Math.round(window.innerWidth - rect.right)),
-      });
-    }
+    setMenuPos(computeMenuPos(which));
     setOpenMenu(which);
   };
 
@@ -198,6 +217,7 @@ export const TopToolbar: React.FC = () => {
       const target = e.target as Node;
       if (
         menuContainerRef.current?.contains(target) ||
+        leftMenuRef.current?.contains(target) ||
         portalMenuRef.current?.contains(target)
       ) {
         return;
@@ -212,14 +232,7 @@ export const TopToolbar: React.FC = () => {
       }
     };
     const onResize = () => {
-      const btn = openMenu === 'view' ? viewBtnRef.current : toolsBtnRef.current;
-      if (btn) {
-        const rect = btn.getBoundingClientRect();
-        setMenuPos({
-          top: Math.round(rect.bottom + 6),
-          right: Math.max(8, Math.round(window.innerWidth - rect.right)),
-        });
-      }
+      setMenuPos(computeMenuPos(openMenu));
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -486,52 +499,197 @@ export const TopToolbar: React.FC = () => {
               <FolderOpen className="w-3.5 h-3.5" />
               <span className="cb-topbar-label">打开</span>
             </button>
-            <button
-              type="button"
-              onClick={() => void saveCurrentProject()}
-              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-              title={
-                activeTabFilePath
-                  ? `保存工程文件 (Ctrl+S)：${activeTabFilePath}`
-                  : '保存为 Carbene 工程文件 (.r2c, Ctrl+S)'
-              }
-            >
-              <Save className="w-3.5 h-3.5" />
-              保存
-            </button>
-            <button
-              type="button"
-              onClick={() => void saveCurrentProjectAs()}
-              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-              title="另存为 Carbene 工程文件 (.r2c, Ctrl+Shift+S)"
-            >
-              另存为
-            </button>
-            <button
-              type="button"
-              onClick={() => void saveAllProjects()}
-              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-              title="全部保存所有打开的画布到各自原文件 (Ctrl+Alt+S)"
-            >
-              全部保存
-            </button>
-            <button
-              type="button"
-              onClick={() => void saveAllProjectsAs()}
-              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-              title="选择目录并将所有打开的画布批量另存为 .r2c"
-            >
-              全部另存为
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowExportModal(true)}
-              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-              title="导出图片、期刊反应式、SI/SOP 与 LaTeX/CDXML"
-            >
-              <Download className="w-3.5 h-3.5" />
-              导出
-            </button>
+            <div className="inline-flex items-center gap-0.5" ref={leftMenuRef}>
+              <button
+                ref={saveBtnRef}
+                type="button"
+                onClick={() => toggleHeaderMenu('save')}
+                className={`inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
+                  openMenu === 'save' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+                }`}
+              >
+                <Save className="w-3.5 h-3.5" />
+                保存
+              </button>
+              <button
+                ref={exportBtnRef}
+                type="button"
+                onClick={() => toggleHeaderMenu('export')}
+                className={`cb-topbar-hide-mobile inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
+                  openMenu === 'export' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+                }`}
+              >
+                <Download className="w-3.5 h-3.5" />
+                导出
+              </button>
+            </div>
+            {openMenu === 'save' &&
+              menuPos &&
+              createPortal(
+                <div
+                  ref={portalMenuRef}
+                  style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 120 }}
+                  className="cb-bauhaus-card w-56 bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans text-slate-200 shadow-2xl"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      void saveCurrentProject();
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>保存</span>
+                    <span className="font-mono text-[10px] text-slate-400">Ctrl+S</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      void saveCurrentProjectAs();
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>另存为…</span>
+                    <span className="font-mono text-[10px] text-slate-400">Ctrl+Shift+S</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-800" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      void saveAllProjects();
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>全部保存</span>
+                    <span className="font-mono text-[10px] text-slate-400">Ctrl+Alt+S</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      void saveAllProjectsAs();
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>全部另存为…</span>
+                  </button>
+                  {activeTabFilePath && (
+                    <div className="px-2.5 pt-1 text-[10px] text-slate-500 truncate border-t border-slate-800 mt-1">
+                      {activeTabFilePath}
+                    </div>
+                  )}
+                </div>,
+                document.body
+              )}
+            {openMenu === 'export' &&
+              menuPos &&
+              createPortal(
+                <div
+                  ref={portalMenuRef}
+                  style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 120 }}
+                  className="cb-bauhaus-card w-56 bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans text-slate-200 shadow-2xl"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      setExportModalTab('export');
+                      setShowExportModal(true);
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>图片导出 (PNG / SVG)</span>
+                    <span className="font-mono text-[10px] text-slate-400">图像</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      setExportModalTab('publication');
+                      setShowExportModal(true);
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>期刊出版级反应式</span>
+                    <span className="font-mono text-[10px] text-slate-400">ACS/RSC</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-800" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      const activeNode =
+                        doc.nodes.find((n) => n.id === activeNodeId) ?? doc.nodes[0];
+                      if (!activeNode) return;
+                      const safe = activeNode.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'molecule';
+                      void saveTextFile(
+                        `${safe}.mol`,
+                        'MDL V2000 Molfile (.mol)',
+                        ['mol'],
+                        exportV2000Molfile(activeNode.graph, activeNode.title)
+                      );
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>结构文件 V2000</span>
+                    <span className="font-mono text-[10px] text-slate-400">.mol</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      const safe = (doc.title || 'carbene').replace(/[^\w\u4e00-\u9fa5-]+/g, '_');
+                      void saveTextFile(
+                        `${safe}_eln.md`,
+                        'ELN 实验记录单 (.md)',
+                        ['md'],
+                        generateElnMarkdown(doc)
+                      );
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>实验记录单 Markdown</span>
+                    <span className="font-mono text-[10px] text-slate-400">.md</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      const safe = (doc.title || 'carbene').replace(/[^\w\u4e00-\u9fa5-]+/g, '_');
+                      void saveTextFile(
+                        `${safe}_eln.html`,
+                        '可打印实验单 (.html)',
+                        ['html'],
+                        generateElnPrintableHtml(doc)
+                      );
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>可打印实验单 HTML</span>
+                    <span className="font-mono text-[10px] text-slate-400">.html</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      const safe = (doc.title || 'carbene').replace(/[^\w\u4e00-\u9fa5-]+/g, '_');
+                      void saveTextFile(
+                        `${safe}_stoich.csv`,
+                        '化学计量投料表 (.csv)',
+                        ['csv'],
+                        generateElnStoichCsv(doc)
+                      );
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span>化学计量投料表</span>
+                    <span className="font-mono text-[10px] text-slate-400">.csv</span>
+                  </button>
+                </div>,
+                document.body
+              )}
           </>
         )}
 
@@ -727,61 +885,6 @@ export const TopToolbar: React.FC = () => {
             <Redo2 className="w-3.5 h-3.5" />
           </button>
         </div>
-
-        <span className="cb-divider-v" />
-
-        <button
-          type="button"
-          onClick={toggle3DDrawer}
-          className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-            show3DDrawer ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
-          }`}
-          title="分子分析面板（3D / 波谱 / 手性 / 模板 / 物化）"
-        >
-          <Layers className="w-3.5 h-3.5 shrink-0" />
-          <span className="cb-topbar-label">检查器</span>
-        </button>
-
-        {edgeCount > 0 && (
-          <button
-            type="button"
-            onClick={toggleStoichBar}
-            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-              showStoichBar ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
-            }`}
-            title="化学实验计算条（收率 · 化学计量 · 绿色评级 · SOP · 导出实验单）"
-          >
-            <Calculator className="w-3.5 h-3.5 shrink-0" />
-            <span className="cb-topbar-label">实验计算</span>
-            <span className="font-mono text-[10px] opacity-80">{edgeCount}</span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={toggleCopilotDrawer}
-          className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-            showCopilotDrawer ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
-          }`}
-          title={
-            isAiModelActive
-              ? `AI 副驾驶已启用：${aiConfig?.model}`
-              : '切换 AI 副驾驶与查库面板'
-          }
-        >
-          <Sparkles className="w-3.5 h-3.5 shrink-0" />
-          <span className="cb-topbar-label">AI/查库</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowRetroModal(true)}
-          className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium"
-          title="确定性逆合成战略断键规划器 (⇒)"
-        >
-          <GitBranch className="w-3.5 h-3.5 shrink-0" />
-          <span className="cb-topbar-label">逆合成</span>
-        </button>
 
         <span className="cb-divider-v" />
 
@@ -1018,18 +1121,7 @@ export const TopToolbar: React.FC = () => {
             )}
         </div>
 
-        {/* 宏观实验过程模拟器醒目主入口 */}
-        <button
-          type="button"
-          onClick={() => setShowMacroLabModal(true, null)}
-          className="inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium cb-btn-ghost transition-colors"
-          title="打开宏观实验过程模拟器（装置 · 现象演化 · 后处理 · ELN SOP）"
-        >
-          <FlaskConical className="w-3.5 h-3.5 shrink-0" />
-          <span className="cb-topbar-label">宏观实验</span>
-        </button>
-
-        {/* 工具箱分组菜单（元素表 / 百科 / 识图 / 批量 / 独立计算工具） */}
+        {/* 工具箱分组菜单（画布组件 / 参考与识别 / 反应与计算引擎） */}
         <div className="relative">
           <button
             ref={toolsBtnRef}
@@ -1040,7 +1132,7 @@ export const TopToolbar: React.FC = () => {
                 ? 'cb-major-active font-semibold'
                 : 'cb-btn-ghost'
             }`}
-            title="化学工具箱（元素周期表 / 物质百科 / OCSR 识图 / 批量筛选 / 实验室模块）"
+            title="化学工具箱（画布组件 / 元素周期表 / 物质百科 / 逆合成 / 宏观实验 / 引擎）"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span className="cb-topbar-label">工具箱</span>
@@ -1060,6 +1152,46 @@ export const TopToolbar: React.FC = () => {
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
                 className="cb-bauhaus-card w-64 max-h-[80vh] overflow-y-auto bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans"
               >
+              <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
+                画布组件
+              </div>
+              {[
+                { label: '分子检查器', icon: <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />, active: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
+                { label: '实验计算', icon: <Calculator className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, active: showStoichBar, onToggle: toggleStoichBar, badge: edgeCount > 0 ? `${edgeCount}步` : undefined },
+                { label: '草稿纸', icon: <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0" />, active: showScratchpad, onToggle: toggleScratchpad, badge: undefined as string | undefined },
+                { label: 'AI / 查库', icon: <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />, active: showCopilotDrawer, onToggle: toggleCopilotDrawer, badge: undefined as string | undefined },
+                { label: '批量筛选表 (SDF)', icon: <Table2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, active: showBatchDrawer, onToggle: toggleBatchDrawer, badge: batchCount > 0 ? String(batchCount) : undefined },
+              ].map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={item.onToggle}
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    {item.badge && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-mono">
+                        {item.badge}
+                      </span>
+                    )}
+                    <span
+                      className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
+                        item.active
+                          ? 'bg-sky-600 border-sky-500 text-white'
+                          : 'border-slate-600 bg-slate-950'
+                      }`}
+                    >
+                      {item.active ? '✓' : ''}
+                    </span>
+                  </span>
+                </button>
+              ))}
+
+              <div className="my-1 border-t border-slate-800" />
               <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
                 参考与识别
               </div>
@@ -1122,6 +1254,18 @@ export const TopToolbar: React.FC = () => {
               <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
                 反应与计算引擎
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowRetroModal(true);
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <GitBranch className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>逆合成规划器</span>
+              </button>
 
               <button
                 type="button"
@@ -1221,35 +1365,21 @@ export const TopToolbar: React.FC = () => {
                 </button>
               )}
 
-              {!isDesktop && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    openEnginesModal();
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>计算引擎中心</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  openEnginesModal();
+                }}
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+              >
+                <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>计算引擎中心</span>
+              </button>
               </div>,
               document.body
             )}
         </div>
-
-        {isDesktop && (
-          <button
-            type="button"
-            onClick={openEnginesModal}
-            className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium"
-            title="本地计算引擎与组件管理"
-          >
-            <Cpu className="w-3.5 h-3.5 shrink-0" />
-            <span>引擎</span>
-          </button>
-        )}
 
         <button
           type="button"
