@@ -1149,6 +1149,13 @@ input[type='radio'] {
   outline: 2px solid var(--cb-bauhaus-red) !important;
   outline-offset: 2px !important;
 }
+#root .cb-header-bar input.cb-search-input:focus,
+#root .cb-header-bar input.cb-search-input:focus-visible,
+#root .cb-header-bar input[type='text']:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border-bottom: 0 !important;
+}
 
 /* 主题选择卡片（主题弹窗）：纸面 + 1px 边框，激活态用 2px accent 描边与淡晕 */
 .cb-theme-card {

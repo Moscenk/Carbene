@@ -917,7 +917,7 @@ export const TopToolbar: React.FC = () => {
               <div className="my-1 border-t border-slate-800" />
               <div className="px-2.5 py-1.5 space-y-1.5">
                 <div className="flex items-center justify-between text-slate-200">
-                  <span className="font-normal">屏幕布局（竖屏 / 横屏）</span>
+                  <span className="font-normal">屏幕布局</span>
                   <span className="text-[calc(0.6rem*var(--cb-text-scale))] text-slate-400">
                     {viewportLayoutMode === 'auto' ? '自动识别' : viewportLayoutMode === 'portrait' ? '竖屏' : '横屏'}
                   </span>

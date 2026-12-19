@@ -406,6 +406,41 @@ export const InfiniteCanvas: React.FC = () => {
     );
   };
 
+  const formatTempBound = (k: number): string => {
+    if (tempUnit === 'C') return String(Math.round(k - 273.15));
+    if (tempUnit === 'F') return String(Math.round(((k - 273.15) * 9) / 5 + 32));
+    return String(Math.round(k));
+  };
+  const tempUnitSuffix = tempUnit === 'K' ? 'K' : tempUnit === 'C' ? '°C' : '°F';
+
+  const formatPressureBound = (atm: number): string => {
+    const v = pressureAtmToUnitValue(atm, pressureUnit);
+    if (v >= 100) return String(Math.round(v));
+    if (v >= 10) return String(Math.round(v * 10) / 10);
+    if (v >= 0.1) return String(Math.round(v * 100) / 100);
+    return String(Math.round(v * 10000) / 10000);
+  };
+
+  const formatLightRange = (minNm: number | null, maxNm: number | null): string => {
+    const fmt = (nm: number) => {
+      if (lightUnit === 'eV') return (1239.84193 / nm).toFixed(2);
+      if (lightUnit === 'kJ/mol') return String(Math.round(119626.57 / nm));
+      return String(Math.round(nm));
+    };
+    if (minNm === null && maxNm !== null) {
+      return lightUnit === 'nm' ? `< ${fmt(maxNm)} nm` : `> ${fmt(maxNm)} ${lightUnit}`;
+    }
+    if (minNm !== null && maxNm === null) {
+      return lightUnit === 'nm' ? `> ${fmt(minNm)} nm` : `< ${fmt(minNm)} ${lightUnit}`;
+    }
+    if (minNm !== null && maxNm !== null) {
+      return lightUnit === 'nm'
+        ? `${fmt(minNm)}–${fmt(maxNm)} nm`
+        : `${fmt(maxNm)}–${fmt(minNm)} ${lightUnit}`;
+    }
+    return '无光照';
+  };
+
   const renderTempStatusIcon = (k: number) => {
     const icon = getTempStatusMeta(k).icon;
     if (icon === 'snowflake') return <Snowflake className="w-3.5 h-3.5" />;
@@ -2959,17 +2994,17 @@ export const InfiniteCanvas: React.FC = () => {
               {openConditionPreset === 'temp' && (
                 <div className="absolute top-full left-0 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
                   <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
-                    温区预设（开尔文七档彩虹）
+                    温区
                   </div>
                   {(
                     [
-                      { k: 77, name: '深冷', sub: '< 120 K · 液氮 77 K', dot: 'text-violet-300' },
-                      { k: 195, name: '极低温', sub: '120–220 K · 干冰浴 195 K', dot: 'text-indigo-300' },
-                      { k: 273, name: '低温', sub: '220–280 K · 冰水浴 273 K', dot: 'text-blue-300' },
-                      { k: 298, name: '常温', sub: '280–320 K · 室温 298 K', dot: 'text-emerald-300' },
-                      { k: 353, name: '加热', sub: '320–480 K · 回流 353 K', dot: 'text-yellow-300' },
-                      { k: 800, name: '高温', sub: '480–1200 K · 管式炉 800 K', dot: 'text-orange-300' },
-                      { k: 1500, name: '超高温', sub: '≥ 1200 K · 烧结 1500 K', dot: 'text-rose-300' },
+                      { k: 77, name: '深冷', range: `< ${formatTempBound(120)} ${tempUnitSuffix}`, ex: '液氮', dot: 'text-violet-300' },
+                      { k: 195, name: '极低温', range: `${formatTempBound(120)}–${formatTempBound(220)} ${tempUnitSuffix}`, ex: '干冰浴', dot: 'text-indigo-300' },
+                      { k: 273, name: '低温', range: `${formatTempBound(220)}–${formatTempBound(280)} ${tempUnitSuffix}`, ex: '冰水浴', dot: 'text-blue-300' },
+                      { k: 298, name: '常温', range: `${formatTempBound(280)}–${formatTempBound(320)} ${tempUnitSuffix}`, ex: '室温', dot: 'text-emerald-300' },
+                      { k: 353, name: '加热', range: `${formatTempBound(320)}–${formatTempBound(480)} ${tempUnitSuffix}`, ex: '回流', dot: 'text-yellow-300' },
+                      { k: 800, name: '高温', range: `${formatTempBound(480)}–${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '管式炉', dot: 'text-orange-300' },
+                      { k: 1500, name: '超高温', range: `≥ ${formatTempBound(1200)} ${tempUnitSuffix}`, ex: '烧结', dot: 'text-rose-300' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -2983,7 +3018,9 @@ export const InfiniteCanvas: React.FC = () => {
                       className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
                     >
                       <span className={`font-semibold ${item.dot}`}>{item.name}</span>
-                      <span className="text-[10px] font-mono text-slate-400">{item.sub}</span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {item.range} · {item.ex}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -3053,16 +3090,16 @@ export const InfiniteCanvas: React.FC = () => {
               {openConditionPreset === 'pressure' && (
                 <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
                   <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
-                    压力预设（六档指针 / 爆压）
+                    压区
                   </div>
                   {(
                     [
-                      { atm: 0.001, name: '真空', sub: '< 0.01 atm · 0.001 atm', dot: 'text-violet-300' },
-                      { atm: 0.1, name: '低压', sub: '0.01–0.8 atm · 减压 0.1 atm', dot: 'text-blue-300' },
-                      { atm: 1, name: '常压', sub: '0.8–1.5 atm · 标准 1 atm', dot: 'text-emerald-300' },
-                      { atm: 10, name: '高压', sub: '1.5–50 atm · 高压釜 10 atm', dot: 'text-yellow-300' },
-                      { atm: 200, name: '超高压', sub: '50–500 atm · 200 atm', dot: 'text-orange-300' },
-                      { atm: 1000, name: '超超高压', sub: '> 500 atm · 1000 atm', dot: 'text-rose-300' },
+                      { atm: 0.001, name: '真空', range: `< ${formatPressureBound(0.01)} ${pressureUnit}`, ex: '', dot: 'text-violet-300' },
+                      { atm: 0.1, name: '低压', range: `${formatPressureBound(0.01)}–${formatPressureBound(0.8)} ${pressureUnit}`, ex: '减压', dot: 'text-blue-300' },
+                      { atm: 1, name: '常压', range: `${formatPressureBound(0.8)}–${formatPressureBound(1.5)} ${pressureUnit}`, ex: '标准', dot: 'text-emerald-300' },
+                      { atm: 10, name: '高压', range: `${formatPressureBound(1.5)}–${formatPressureBound(50)} ${pressureUnit}`, ex: '高压釜', dot: 'text-yellow-300' },
+                      { atm: 200, name: '超高压', range: `${formatPressureBound(50)}–${formatPressureBound(500)} ${pressureUnit}`, ex: '', dot: 'text-orange-300' },
+                      { atm: 1000, name: '超超高压', range: `> ${formatPressureBound(500)} ${pressureUnit}`, ex: '', dot: 'text-rose-300' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -3076,7 +3113,9 @@ export const InfiniteCanvas: React.FC = () => {
                       className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
                     >
                       <span className={`font-semibold ${item.dot}`}>{item.name}</span>
-                      <span className="text-[10px] font-mono text-slate-400">{item.sub}</span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {item.ex ? `${item.range} · ${item.ex}` : item.range}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -3164,17 +3203,17 @@ export const InfiniteCanvas: React.FC = () => {
               {openConditionPreset === 'light' && (
                 <div className="absolute top-full right-0 mt-1.5 z-50 w-52 rounded-md border border-slate-700 bg-slate-900/95 shadow-xl p-1 text-left">
                   <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 border-b border-slate-800">
-                    光照波段预设（ISO 21348）
+                    波段
                   </div>
                   {(
                     [
-                      { nm: null, name: '暗态', sub: '无光照热反应', dot: 'text-slate-300' },
-                      { nm: 254, name: 'UVC', sub: '254 nm · 4.88 eV (汞灯)', dot: 'text-violet-300' },
-                      { nm: 302, name: 'UVB', sub: '302 nm · 4.11 eV', dot: 'text-violet-300' },
-                      { nm: 365, name: 'UVA', sub: '365 nm · 3.40 eV (LED)', dot: 'text-indigo-300' },
-                      { nm: 450, name: '可见光 蓝', sub: '450 nm · 2.76 eV (光催化)', dot: 'text-amber-300' },
-                      { nm: 532, name: '可见光 绿', sub: '532 nm · 2.33 eV', dot: 'text-amber-300' },
-                      { nm: 808, name: '红外线', sub: '808 nm · 1.53 eV (NIR)', dot: 'text-rose-300' },
+                      { nm: null, name: '暗态', range: '无光照', ex: '', dot: 'text-slate-300' },
+                      { nm: 254, name: 'UVC', range: formatLightRange(null, 280), ex: '汞灯', dot: 'text-violet-300' },
+                      { nm: 302, name: 'UVB', range: formatLightRange(280, 315), ex: '', dot: 'text-violet-300' },
+                      { nm: 365, name: 'UVA', range: formatLightRange(315, 400), ex: 'LED', dot: 'text-indigo-300' },
+                      { nm: 450, name: '可见光 蓝', range: formatLightRange(400, 500), ex: '光催化', dot: 'text-amber-300' },
+                      { nm: 532, name: '可见光 绿', range: formatLightRange(500, 700), ex: '', dot: 'text-amber-300' },
+                      { nm: 808, name: '红外线', range: formatLightRange(700, null), ex: 'NIR', dot: 'text-rose-300' },
                     ] as const
                   ).map((item) => (
                     <button
@@ -3195,7 +3234,9 @@ export const InfiniteCanvas: React.FC = () => {
                       className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-slate-800 text-[11px]"
                     >
                       <span className={`font-semibold ${item.dot}`}>{item.name}</span>
-                      <span className="text-[10px] font-mono text-slate-400">{item.sub}</span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {item.ex ? `${item.range} · ${item.ex}` : item.range}
+                      </span>
                     </button>
                   ))}
                 </div>
