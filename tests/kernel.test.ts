@@ -6914,7 +6914,7 @@ async function runAsyncArchitectureTests() {
       graphEditModelStatus: { installed: true, onnxReady: true, builtinCoreReady: true, modelDir: '', modelPath: 'graphedit_be.onnx', modelId: 'ge', message: '' },
     });
     if (
-      edWeb.label !== 'Web Lite' ||
+      edWeb.label !== 'Web Demo' ||
       edLite.label !== 'Desktop Lite' ||
       edStd.label !== 'Desktop Standard' ||
       edExt.label !== 'Desktop Extended' ||
@@ -6925,13 +6925,13 @@ async function runAsyncArchitectureTests() {
       throw new Error(`Unexpected edition labels: ${edWeb.label}, ${edLite.label}, ${edStd.label}, ${edExt.label}, ${edMobLite.label}, ${edMobStd.label}, ${edMobExt.label}`);
     }
     results.push({
-      name: '回归测试 #98：Web Lite 与 Desktop/Mobile Lite/Standard/Extended 版本分级实时更新',
+      name: '回归测试 #98：Web Demo 与 Desktop/Mobile Lite/Standard/Extended 版本分级实时更新',
       ok: true,
       detail: `web=${edWeb.label} | desktop=${edLite.label}/${edStd.label}/${edExt.label} | mobile=${edMobLite.label}/${edMobStd.label}/${edMobExt.label}`,
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #98：Web Lite 与 Desktop Lite/Standard/Extended 版本分级随补充包实时更新',
+      name: '回归测试 #98：Web Demo 与 Desktop Lite/Standard/Extended 版本分级随补充包实时更新',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

@@ -122,6 +122,7 @@ export const App: React.FC = () => {
   const reorderTabs = useWorkspaceStore((s) => s.reorderTabs);
   const clearCanvas = useWorkspaceStore((s) => s.clearCanvas);
   const locale = useWorkspaceStore((s) => s.locale);
+  const viewportLayoutMode = useWorkspaceStore((s) => s.viewportLayoutMode);
 
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
@@ -135,6 +136,31 @@ export const App: React.FC = () => {
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
   const summary = activeNode ? computeSummary(activeNode.graph) : null;
+
+  // Web Demo 与 Android APK 协同的竖屏/横屏自动识别 + 手动切换
+  useEffect(() => {
+    const syncLayoutAttr = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const autoPortrait = w < 768 || (w <= 1024 && h > w);
+      const effective: 'portrait' | 'landscape' =
+        viewportLayoutMode === 'portrait'
+          ? 'portrait'
+          : viewportLayoutMode === 'landscape'
+            ? 'landscape'
+            : autoPortrait
+              ? 'portrait'
+              : 'landscape';
+      document.documentElement.dataset.cbLayout = effective;
+    };
+    syncLayoutAttr();
+    window.addEventListener('resize', syncLayoutAttr);
+    window.addEventListener('orientationchange', syncLayoutAttr);
+    return () => {
+      window.removeEventListener('resize', syncLayoutAttr);
+      window.removeEventListener('orientationchange', syncLayoutAttr);
+    };
+  }, [viewportLayoutMode]);
 
   useEffect(() => {
     void Promise.all([

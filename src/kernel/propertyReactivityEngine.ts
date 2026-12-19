@@ -209,7 +209,8 @@ export interface Stage1GateVerdict {
 
 export interface ReactionContextInput {
   equiv?: number;
-  lightMode?: 'dark' | 'uv';
+  lightMode?: 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc' | 'uv';
+  wavelengthNm?: number | null;
 }
 
 export interface MixtureReactivityLocalReport {
@@ -2458,11 +2459,30 @@ export function evaluateMixtureReactivityLocal(
   const warnings: string[] = [];
   const recommendedSolvent = recommendOptimalSolvent(nodes, tempK);
   const equiv = context?.equiv ?? 1.0;
-  const lightMode = context?.lightMode ?? 'dark';
+  const rawWaveNm =
+    context?.wavelengthNm != null && Number.isFinite(context.wavelengthNm) && context.wavelengthNm > 0
+      ? context.wavelengthNm
+      : null;
+  const rawLightMode = context?.lightMode ?? 'dark';
+  const lightMode: 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc' =
+    rawWaveNm !== null
+      ? rawWaveNm < 280
+        ? 'uvc'
+        : rawWaveNm < 315
+          ? 'uvb'
+          : rawWaveNm < 400
+            ? 'uva'
+            : rawWaveNm <= 700
+              ? 'vis'
+              : 'ir'
+      : rawLightMode === 'uv'
+        ? 'uva'
+        : rawLightMode;
+  const isIlluminated = lightMode !== 'dark' && lightMode !== 'ir';
 
   // --- Stage 1: 负向拦截与可逆络合门（命中即直接终止并返回确定性结论，短路跳过 Stage 2/3） ---
   const hasCatalyst = Boolean((catalyst || '').trim());
-  if (profiles.length >= 2 && !hasCatalyst && tempK <= 350 && lightMode !== 'uv') {
+  if (profiles.length >= 2 && !hasCatalyst && tempK <= 350 && !isIlluminated) {
     const hasReactiveAgent = profiles.some(
       (p) =>
         p.isStrongHydride ||
@@ -2831,7 +2851,7 @@ export function evaluateMixtureReactivityLocal(
         const hasHydroCat = /pt|pd|ni|rh|ru|ir|raney|铂|钯|镍|铑|钌|兰尼/i.test(catalyst ?? '');
         const oxNodeForH2 = nodes.find((n) => n.id === ox.id);
         const isCl2Uv =
-          lightMode === 'uv' &&
+          isIlluminated &&
           Boolean(oxNodeForH2 && computeSummary(oxNodeForH2.graph).formula === 'Cl2');
         if (!hasHydroCat && tempK < 523 && !isCl2Uv) {
           const kinBlocked = estimateKineticBarrierBep('kinetically_blocked_gas', dg, tempK);
@@ -3893,8 +3913,28 @@ export function evaluateMixtureReactivityLocal(
         }
       }
     }
-    if (lightMode === 'uv') {
-      warnings.push('已开启 UV 光照模式：光化学自由基引发、顺反异构化与 [2+2] 环加成路径权重提升。');
+    const photonE = rawWaveNm ? Math.round(119627 / rawWaveNm) : null;
+    const waveTag = rawWaveNm ? `${rawWaveNm} nm，E ≈ ${photonE} kJ/mol` : '';
+    if (lightMode === 'ir') {
+      warnings.push(
+        `已设定红外光照 IR（${waveTag || '>700 nm'}）：光子能量低于常见共价键解离与电子跃迁阈值，主要贡献振动加热/光热效应而非电子激发态。`
+      );
+    } else if (lightMode === 'vis') {
+      warnings.push(
+        `已开启可见光 Vis（${waveTag || '400–700 nm，~170–300 kJ/mol'}）：适合光氧化还原催化（Photoredox）与 Cl₂/Br₂ 均裂引发；基态 ΔG 不含光子非平衡驱动力（可按 Rehm–Weller E* 估算激发态氧化还原）。`
+      );
+    } else if (lightMode === 'uva') {
+      warnings.push(
+        `已开启近紫外 UVA（${waveTag || '315–400 nm，~300–380 kJ/mol'}）：可驱动羰基 n→π*（Norrish / Paternò–Büchi）、敏化光环化与自由基卤代；基态 ΔG 不含光子非平衡驱动力。`
+      );
+    } else if (lightMode === 'uvb') {
+      warnings.push(
+        `已开启中紫外 UVB（${waveTag || '280–315 nm，~380–427 kJ/mol'}）：可驱动共轭芳烃/烯酮 π→π* 激发、光致重排与自由基均裂；基态 ΔG 与 xTB 仅反映电子基态。`
+      );
+    } else if (lightMode === 'uvc') {
+      warnings.push(
+        `已开启深紫外 UVC（${waveTag || '<280 nm，~430–500 kJ/mol'}）：可驱动孤立烯烃 π→π* [2+2] 环加成、强 C–X 键均裂与过氧化物光解；基态 ΔG 与 xTB 仅反映电子基态，定量激发态能垒需外部 TD-DFT。`
+      );
     }
   }
 

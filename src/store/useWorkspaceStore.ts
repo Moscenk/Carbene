@@ -362,11 +362,23 @@ function loadPersistedWorkspaceTabs(): { tabs: WorkspaceTabItem[]; activeTabId: 
       if (typeof t.id !== 'string' || !t.doc || !Array.isArray(t.doc.nodes) || !Array.isArray(t.doc.edges)) {
         continue;
       }
+      let tabDoc = t.doc;
+      let tabActiveNodeId =
+        typeof t.activeNodeId === 'string' ? t.activeNodeId : (t.doc.nodes[0]?.id ?? '');
+      // 迁移旧版卡宾教学关：移除旧版直接摊在画布上的独立中间体卡片，统一为与常规画布一致的边内可展开中间体
+      if (
+        tabDoc.id === 'carbene-signature-route' &&
+        (tabDoc.nodes.some((n) => n.kind === 'intermediate' || n.id.startsWith('carb-int-')) ||
+          tabDoc.edges.some((e) => /点击展开|点击查看/.test(e.reagents_text ?? '')))
+      ) {
+        tabDoc = buildCarbeneTeachingRouteDoc();
+        tabActiveNodeId = tabDoc.nodes[0]?.id ?? '';
+      }
       validTabs.push({
         id: t.id,
-        title: typeof t.title === 'string' && t.title.trim() ? t.title : t.doc.title || '工作区',
-        doc: t.doc,
-        activeNodeId: typeof t.activeNodeId === 'string' ? t.activeNodeId : (t.doc.nodes[0]?.id ?? ''),
+        title: typeof t.title === 'string' && t.title.trim() ? t.title : tabDoc.title || '工作区',
+        doc: tabDoc,
+        activeNodeId: tabActiveNodeId,
         editingNodeId: null,
         undoStack: [],
         redoStack: [],
@@ -656,7 +668,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
           { node_id: 'carb-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         yield_percent: 90,
-        reagents_text: 'α-消除 (−H₂O, −Cl⁻) · 点击展开 [Cl₃C⁻]',
+        reagents_text: 'α-消除 (−H₂O, −Cl⁻)',
         step_label: '生成单线态卡宾',
         arrow_kind: 'forward',
         mechanism_atlas_id: 'carbene_ccl2_generation',
@@ -672,7 +684,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
           { node_id: 'carb-prod-cis-ccl2', coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         yield_percent: 92,
-        reagents_text: '2e 协同环加成 · 点击查看 [TS‡]',
+        reagents_text: '2e 协同环加成',
         step_label: '单线态立体保持',
         arrow_kind: 'forward',
         mechanism_atlas_id: 'carbene_singlet_cyclopropanation',
@@ -689,7 +701,7 @@ function buildCarbeneTeachingRouteDoc(): CanvasDocument {
           { node_id: 'carb-prod-trans', coeff: 0.5, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false },
         ],
         yield_percent: 85,
-        reagents_text: '1e 自由基分步 + ISC 关环 · 点击展开 [1,3-双自由基]',
+        reagents_text: '1e 自由基分步 + ISC 关环',
         step_label: '三线态 Skell 立体混杂',
         arrow_kind: 'forward',
         mechanism_atlas_id: 'carbene_triplet_skell',
@@ -866,6 +878,8 @@ export interface WorkspaceState {
   showHbdHbaBadges: boolean;
   showAtomIds: boolean;
   showCipLabels: boolean;
+  /** 界面布局方向（与 Android APK 协同）：auto 自动识别竖屏/横屏，portrait 强制竖屏移动布局，landscape 强制横屏桌面布局 */
+  viewportLayoutMode: 'auto' | 'portrait' | 'landscape';
   highlightedAtomIds: number[];
   activeOclAnalysis: OclChemAnalysisResult | null;
   inspectorTab: InspectorTab;
@@ -1111,6 +1125,7 @@ export interface WorkspaceState {
   toggleHbdHbaBadges: () => void;
   toggleAtomIds: () => void;
   toggleCipLabels: () => void;
+  setViewportLayoutMode: (mode: 'auto' | 'portrait' | 'landscape') => void;
   setHighlightedAtomIds: (ids: number[]) => void;
   setInspectorTab: (tab: InspectorTab) => void;
   setCustomCubeData: (cube: { name: string; content: string } | null) => void;
@@ -1398,6 +1413,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showHbdHbaBadges: true,
   showAtomIds: false,
   showCipLabels: true,
+  viewportLayoutMode: (() => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_viewport_layout_mode') : null;
+      if (saved === 'auto' || saved === 'portrait' || saved === 'landscape') return saved;
+    } catch {
+      // ignore
+    }
+    return 'auto';
+  })(),
   highlightedAtomIds: [],
   activeOclAnalysis: null,
   inspectorTab: '3d',
@@ -4504,6 +4528,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   toggleHbdHbaBadges: () => set((s) => ({ showHbdHbaBadges: !s.showHbdHbaBadges })),
   toggleAtomIds: () => set((s) => ({ showAtomIds: !s.showAtomIds })),
   toggleCipLabels: () => set((s) => ({ showCipLabels: !s.showCipLabels })),
+  setViewportLayoutMode: (mode) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_viewport_layout_mode', mode);
+      }
+    } catch {
+      // ignore
+    }
+    set({ viewportLayoutMode: mode });
+  },
   setHighlightedAtomIds: (ids) => set({ highlightedAtomIds: ids }),
   setInspectorTab: (tab) => set({ inspectorTab: tab, show3DDrawer: true, showCopilotDrawer: false }),
   setCustomCubeData: (cube) => set({ customCubeData: cube }),

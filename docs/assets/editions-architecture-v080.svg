@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" role="img" aria-labelledby="archTitle archDesc">
-  <title id="archTitle">Carbene v0.8.0 architecture</title>
+  <title id="archTitle">Carbene v0.8.1 architecture</title>
   <desc id="archDesc">Carbene local-first chemistry workbench: a unified reaction pipeline, four capability pillars, and Web, Desktop and Android editions.</desc>
   <defs>
     <style>
@@ -40,7 +40,7 @@
   <text x="94" y="48" class="brand">Carbene</text>
   <text x="94" y="70" class="tagline">本地优先的化学工作台 · 反应推演、量子计算与实验记录</text>
   <rect x="954" y="24" width="134" height="30" fill="#181715" />
-  <text x="1021" y="44" text-anchor="middle" class="ver">v0.8.0</text>
+  <text x="1021" y="44" text-anchor="middle" class="ver">v0.8.1</text>
   <text x="1088" y="72" text-anchor="end" class="tiny">AGPL-3.0 · github.com/Moscenk/Carbene</text>
   <line x1="32" y1="92" x2="1088" y2="92" stroke="#DDD6C7" />
 
@@ -132,7 +132,7 @@
   <rect x="852" y="444" width="5" height="5" fill="#C8231B" />
   <text x="864" y="453" class="body">pKa-Eq 保护 · 能垒物理下界</text>
   <rect x="852" y="468" width="5" height="5" fill="#C8231B" />
-  <text x="864" y="477" class="body">119 项回归测试 · 61/61 反应集</text>
+  <text x="864" y="477" class="body">120 项回归测试 · 全量反应集</text>
   <rect x="852" y="492" width="5" height="5" fill="#C8231B" />
   <text x="864" y="501" class="body">.r2c 工程文件 · 零回归门禁</text>
 
@@ -143,8 +143,8 @@
 
   <rect x="32" y="604" width="340" height="94" fill="#FFFFFF" stroke="#DDD6C7" stroke-width="1" />
   <rect x="46" y="618" width="6" height="6" fill="#1446A0" />
-  <text x="60" y="626" class="card-tag-b">WEB LITE</text>
-  <text x="46" y="650" class="h2">Web Lite</text>
+  <text x="60" y="626" class="card-tag-b">WEB DEMO</text>
+  <text x="46" y="650" class="h2">Web Demo</text>
   <text x="46" y="669" class="muted">GitHub Pages · 核心内核 · 零安装</text>
   <text x="46" y="686" class="muted">浏览器直开 · 与桌面端同源内核</text>
 
@@ -165,5 +165,5 @@
   <!-- Footer -->
   <line x1="32" y1="712" x2="1088" y2="712" stroke="#DDD6C7" />
   <text x="32" y="732" class="tiny">本地优先 · 离线可用 · 零 Python 运行时 · 六套主题</text>
-  <text x="1088" y="732" text-anchor="end" class="tiny">Carbene v0.8.0 · Moscenk/Carbene · AGPL-3.0</text>
+  <text x="1088" y="732" text-anchor="end" class="tiny">Carbene v0.8.1 · Moscenk/Carbene · AGPL-3.0</text>
 </svg>

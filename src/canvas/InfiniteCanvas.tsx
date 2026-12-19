@@ -267,6 +267,59 @@ export const InfiniteCanvas: React.FC = () => {
     }
   }, [sandboxConditions.pressureAtm, pressureUnit, isPressureFocused]);
 
+  const [wavelengthDraft, setWavelengthDraft] = useState<string>(() =>
+    sandboxConditions.wavelengthNm ? String(sandboxConditions.wavelengthNm) : ''
+  );
+  const [isWaveFocused, setIsWaveFocused] = useState(false);
+  useEffect(() => {
+    if (!isWaveFocused) {
+      setWavelengthDraft(sandboxConditions.wavelengthNm ? String(sandboxConditions.wavelengthNm) : '');
+    }
+  }, [sandboxConditions.wavelengthNm, isWaveFocused]);
+
+  const commitWavelengthDraft = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed === '' || trimmed === '0') {
+      setSandboxConditions({ wavelengthNm: null, lightMode: 'dark' });
+      setWavelengthDraft('');
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      const clamped = Math.round(Math.max(10, Math.min(100000, parsed)) * 10) / 10;
+      const band =
+        clamped < 280 ? 'uvc' : clamped < 315 ? 'uvb' : clamped < 400 ? 'uva' : clamped <= 700 ? 'vis' : 'ir';
+      setSandboxConditions({ wavelengthNm: clamped, lightMode: band });
+      setWavelengthDraft(String(clamped));
+    } else {
+      setWavelengthDraft(sandboxConditions.wavelengthNm ? String(sandboxConditions.wavelengthNm) : '');
+    }
+  };
+
+  const getTempStatusLabel = (k: number): string => {
+    if (k < 250) return '极低温';
+    if (k < 283) return '低温';
+    if (k <= 313) return '常温';
+    if (k <= 423) return '加热';
+    if (k < 773) return '高温';
+    return '超高温';
+  };
+  const getPressureStatusLabel = (atm: number): string => {
+    if (atm < 0.01) return '真空';
+    if (atm < 0.8) return '低压';
+    if (atm <= 1.5) return '常压';
+    if (atm <= 50) return '高压';
+    return '超高压';
+  };
+  const getWavelengthStatusLabel = (nm?: number | null): string => {
+    if (nm == null || !Number.isFinite(nm) || nm <= 0) return '暗态';
+    if (nm < 280) return 'UVC';
+    if (nm < 315) return 'UVB';
+    if (nm < 400) return 'UVA';
+    if (nm <= 700) return '可见光';
+    return '红外线';
+  };
+
   const tempKToUnitValue = (k: number, unit: 'K' | 'C' | 'F'): number => {
     if (unit === 'C') return Math.round((k - 273.15) * 100) / 100;
     if (unit === 'F') return Math.round(((k - 273.15) * 9 / 5 + 32) * 100) / 100;
@@ -2586,7 +2639,7 @@ export const InfiniteCanvas: React.FC = () => {
           data-layer="overlay"
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
-          className="cb-bauhaus-card absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center max-w-[92vw] gap-1.5 px-3 py-1.5 bg-slate-900 text-xs"
+          className="cb-bauhaus-card cb-selection-bar absolute top-3 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center max-w-[92vw] gap-1.5 px-3 py-1.5 bg-slate-900 text-xs"
         >
           <span className="text-sky-300 font-semibold px-1">
             已框选 {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length} 项
@@ -2672,22 +2725,92 @@ export const InfiniteCanvas: React.FC = () => {
               className="w-12 px-1 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
             />
           </label>
-          <button
-            type="button"
-            onClick={() =>
-              setSandboxConditions({
-                lightMode: sandboxConditions.lightMode === 'uv' ? 'dark' : 'uv',
-              })
-            }
-            className={`px-1.5 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors ${
-              sandboxConditions.lightMode === 'uv'
-                ? 'bg-violet-500/25 border-violet-400/60 text-violet-200'
-                : 'bg-slate-950 border-slate-700 text-slate-400 hover:text-slate-200'
-            }`}
-            title="切换暗态热反应 / UV 光照模式（提升光化学与自由基路径权重）"
+          <div
+            className="inline-flex items-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300"
+            title="光照波长 hν（留空或 0 为暗态热反应；支持 10–100000 nm；右侧状态框可一键选择波段预设）"
           >
-            {sandboxConditions.lightMode === 'uv' ? 'UV 光照' : '暗态'}
-          </button>
+            <input
+              type="text"
+              inputMode="decimal"
+              placeholder="暗态"
+              value={wavelengthDraft}
+              onFocus={() => setIsWaveFocused(true)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setWavelengthDraft(raw);
+                const trimmed = raw.trim();
+                if (trimmed === '' || trimmed === '0') {
+                  setSandboxConditions({ wavelengthNm: null, lightMode: 'dark' });
+                } else if (trimmed !== '.') {
+                  const parsed = Number(trimmed);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    const clamped = Math.round(Math.max(10, Math.min(100000, parsed)) * 10) / 10;
+                    const band =
+                      clamped < 280 ? 'uvc' : clamped < 315 ? 'uvb' : clamped < 400 ? 'uva' : clamped <= 700 ? 'vis' : 'ir';
+                    setSandboxConditions({ wavelengthNm: clamped, lightMode: band });
+                  }
+                }
+              }}
+              onBlur={(e) => {
+                setIsWaveFocused(false);
+                commitWavelengthDraft(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  commitWavelengthDraft(wavelengthDraft);
+                  (e.currentTarget as HTMLInputElement).blur();
+                } else if (e.key === 'Escape') {
+                  setWavelengthDraft(sandboxConditions.wavelengthNm ? String(sandboxConditions.wavelengthNm) : '');
+                  (e.currentTarget as HTMLInputElement).blur();
+                }
+              }}
+              className={`w-14 px-1.5 py-0.5 rounded bg-slate-950 border font-mono text-[calc(0.6875rem*var(--cb-text-scale))] focus:outline-none ${
+                sandboxConditions.wavelengthNm
+                  ? 'border-violet-400/70 text-violet-300 focus:border-violet-300'
+                  : 'border-slate-700 text-slate-400 focus:border-violet-400'
+              }`}
+            />
+            <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-0.5">nm</span>
+            <select
+              value=""
+              onChange={(e) => {
+                const v = e.target.value;
+                if (!v) return;
+                if (v === 'dark') {
+                  setSandboxConditions({ wavelengthNm: null, lightMode: 'dark' });
+                  setWavelengthDraft('');
+                } else {
+                  const nm = Number(v);
+                  if (Number.isFinite(nm) && nm > 0) {
+                    const band =
+                      nm < 280 ? 'uvc' : nm < 315 ? 'uvb' : nm < 400 ? 'uva' : nm <= 700 ? 'vis' : 'ir';
+                    setSandboxConditions({ wavelengthNm: nm, lightMode: band });
+                    setWavelengthDraft(String(nm));
+                  }
+                }
+              }}
+              aria-label="光照波段状态与预设"
+              title={
+                sandboxConditions.wavelengthNm
+                  ? `当前：${getWavelengthStatusLabel(sandboxConditions.wavelengthNm)}（${sandboxConditions.wavelengthNm} nm，E ≈ ${Math.round(119627 / sandboxConditions.wavelengthNm)} kJ/mol）· 点击一键切换波段预设`
+                  : '当前：暗态（无光照）· 点击一键选择光照波段预设'
+              }
+              className={`px-1 py-0.5 rounded border text-[calc(0.625rem*var(--cb-text-scale))] font-medium cursor-pointer focus:outline-none ${
+                sandboxConditions.wavelengthNm
+                  ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
+                  : 'bg-slate-950 border-slate-700 text-slate-300'
+              }`}
+            >
+              <option value="">{getWavelengthStatusLabel(sandboxConditions.wavelengthNm)}</option>
+              <option value="dark">暗态（无光照）</option>
+              <option value="254">UVC 深紫外 · 254 nm</option>
+              <option value="302">UVB 中紫外 · 302 nm</option>
+              <option value="365">UVA 近紫外 · 365 nm</option>
+              <option value="450">可见光 蓝光 · 450 nm</option>
+              <option value="532">可见光 绿光 · 532 nm</option>
+              <option value="808">红外线 NIR · 808 nm</option>
+            </select>
+          </div>
           <div className="inline-flex items-center gap-1">
             <select
               value={sandboxConditions.solvent}
@@ -2781,6 +2904,27 @@ export const InfiniteCanvas: React.FC = () => {
               <option value="C">°C</option>
               <option value="F">°F</option>
             </select>
+            <select
+              value=""
+              onChange={(e) => {
+                const k = Number(e.target.value);
+                if (Number.isFinite(k) && k > 0) {
+                  setSandboxConditions({ tempK: k });
+                  setTempDraft(String(tempKToUnitValue(k, tempUnit)));
+                }
+              }}
+              aria-label="温度状态与预设"
+              title={`当前温区：${getTempStatusLabel(sandboxConditions.tempK)}（${Math.round(sandboxConditions.tempK)} K）· 点击一键选择常用温度`}
+              className="px-1 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 text-[calc(0.625rem*var(--cb-text-scale))] font-medium cursor-pointer focus:outline-none"
+            >
+              <option value="">{getTempStatusLabel(sandboxConditions.tempK)}</option>
+              <option value="195.15">极低温 · 干冰浴 −78°C (195 K)</option>
+              <option value="273.15">低温 · 冰水浴 0°C (273 K)</option>
+              <option value="298.15">常温 · 25°C (298 K)</option>
+              <option value="353.15">加热 · 回流 80°C (353 K)</option>
+              <option value="473.15">高温 · 200°C (473 K)</option>
+              <option value="1073.15">超高温 · 煅烧 800°C (1073 K)</option>
+            </select>
           </div>
           <div
             className="inline-flex items-center gap-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300"
@@ -2831,6 +2975,27 @@ export const InfiniteCanvas: React.FC = () => {
               <option value="bar">bar</option>
               <option value="kPa">kPa</option>
               <option value="MPa">MPa</option>
+            </select>
+            <select
+              value=""
+              onChange={(e) => {
+                const atm = Number(e.target.value);
+                if (Number.isFinite(atm) && atm > 0) {
+                  setSandboxConditions({ pressureAtm: atm });
+                  setPressureDraft(String(pressureAtmToUnitValue(atm, pressureUnit)));
+                }
+              }}
+              aria-label="压力状态与预设"
+              title={`当前压区：${getPressureStatusLabel(sandboxConditions.pressureAtm ?? 1.0)}（${sandboxConditions.pressureAtm ?? 1.0} atm）· 点击一键选择常用压力`}
+              className="px-1 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium cursor-pointer focus:outline-none"
+            >
+              <option value="">{getPressureStatusLabel(sandboxConditions.pressureAtm ?? 1.0)}</option>
+              <option value="0.001">真空 · 0.001 atm</option>
+              <option value="0.1">低压 · 减压 0.1 atm</option>
+              <option value="1">常压 · 1 atm</option>
+              <option value="10">高压 · 10 atm</option>
+              <option value="50">高压 · 50 atm</option>
+              <option value="200">超高压 · 200 atm</option>
             </select>
           </div>
           <button

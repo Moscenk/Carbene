@@ -142,8 +142,36 @@ export interface SandboxReactionConditions {
   enableStage2Verify?: boolean;
   /** 催化剂（可选，如 DMAP / 吡啶 / 强酸），影响能垒估算 */
   catalyst?: string;
-  /** 光照条件：dark（常规暗态热反应）或 uv（紫外光引发） */
-  lightMode?: 'dark' | 'uv';
+  /** 光照波段：dark（暗态）、ir（红外 >700 nm）、vis（可见光 400–700 nm）、uva（315–400 nm）、uvb（280–315 nm）、uvc（<280 nm），兼容旧值 uv */
+  lightMode?: 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc' | 'uv';
+  /** 光照波长（nm，null/0 表示暗态无光照；支持 10–100000 nm） */
+  wavelengthNm?: number | null;
+}
+
+export type CanonicalLightMode = 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc';
+
+export function wavelengthToLightMode(nm?: number | null): CanonicalLightMode {
+  if (nm == null || !Number.isFinite(nm) || nm <= 0) return 'dark';
+  if (nm < 280) return 'uvc';
+  if (nm < 315) return 'uvb';
+  if (nm < 400) return 'uva';
+  if (nm <= 700) return 'vis';
+  return 'ir';
+}
+
+export function lightModeToDefaultWavelength(mode?: SandboxReactionConditions['lightMode'] | null): number | null {
+  if (mode === 'uvc') return 254;
+  if (mode === 'uvb') return 302;
+  if (mode === 'uva' || mode === 'uv') return 365;
+  if (mode === 'vis') return 450;
+  if (mode === 'ir') return 808;
+  return null;
+}
+
+export function normalizeLightMode(raw?: SandboxReactionConditions['lightMode'] | null): CanonicalLightMode {
+  if (raw === 'ir' || raw === 'vis' || raw === 'uva' || raw === 'uvb' || raw === 'uvc') return raw;
+  if (raw === 'uv') return 'uva';
+  return 'dark';
 }
 
 export const SANDBOX_TEMP_K_MIN = 0;
@@ -166,6 +194,16 @@ export function normalizeSandboxConditions(
 ): SandboxReactionConditions {
   const rawTemp = Number(raw?.tempK ?? DEFAULT_SANDBOX_CONDITIONS.tempK);
   const rawP = Number(raw?.pressureAtm ?? DEFAULT_SANDBOX_CONDITIONS.pressureAtm ?? 1.0);
+  const rawWave = raw?.wavelengthNm;
+  const hasExplicitWave = rawWave !== undefined;
+  const cleanWave =
+    rawWave != null && Number.isFinite(Number(rawWave)) && Number(rawWave) > 0
+      ? Math.round(Math.max(10, Math.min(100000, Number(rawWave))) * 10) / 10
+      : null;
+  const resolvedLightMode: CanonicalLightMode = hasExplicitWave
+    ? wavelengthToLightMode(cleanWave)
+    : normalizeLightMode(raw?.lightMode ?? DEFAULT_SANDBOX_CONDITIONS.lightMode);
+  const resolvedWave = hasExplicitWave ? cleanWave : lightModeToDefaultWavelength(resolvedLightMode);
   return {
     equiv: Math.max(0.1, Number(raw?.equiv ?? DEFAULT_SANDBOX_CONDITIONS.equiv) || 1.0),
     solvent: raw?.solvent ?? DEFAULT_SANDBOX_CONDITIONS.solvent,
@@ -176,7 +214,8 @@ export function normalizeSandboxConditions(
       ? Math.round(Math.max(SANDBOX_PRESSURE_ATM_MIN, Math.min(SANDBOX_PRESSURE_ATM_MAX, rawP)) * 10000) / 10000
       : 1.0,
     catalyst: raw?.catalyst ?? DEFAULT_SANDBOX_CONDITIONS.catalyst,
-    lightMode: raw?.lightMode ?? DEFAULT_SANDBOX_CONDITIONS.lightMode ?? 'dark',
+    lightMode: resolvedLightMode,
+    wavelengthNm: resolvedWave,
     enableStage2Verify: raw?.enableStage2Verify ?? DEFAULT_SANDBOX_CONDITIONS.enableStage2Verify,
   };
 }
@@ -2608,6 +2647,7 @@ function deduceUniverseSandboxReactionInner(
   const layer0 = evaluateMixtureReactivityLocal(selectedNodes, cond.solvent, cond.tempK, cond.catalyst ?? '', {
     equiv: cond.equiv,
     lightMode: cond.lightMode,
+    wavelengthNm: cond.wavelengthNm ?? null,
   });
   const conflictBanner =
     conflicts.length > 0

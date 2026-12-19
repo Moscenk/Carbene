@@ -362,7 +362,7 @@ export function evaluateRedoxPair(
   if (anode.id === 'h_plus_h2') {
     const hasHydrogenationCat = /pt|pd|ni|rh|ru|ir|raney|铂|钯|镍|铑|钌|兰尼/i.test(catalystText);
     const isHighTemp = tempK >= 523;
-    const isPhotoChlorination = lightMode === 'uv' && cathode.id === 'cl2_cl';
+    const isPhotoChlorination = lightMode !== 'dark' && lightMode !== 'ir' && cathode.id === 'cl2_cl';
     if (!hasHydrogenationCat && !isHighTemp && !isPhotoChlorination) {
       const kinBlocked = estimateKineticBarrierBep('kinetically_blocked_gas', deltaG0KjMol, tempK);
       return {

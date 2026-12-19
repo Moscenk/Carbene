@@ -1143,79 +1143,96 @@ input[type='radio'] {
  * 响应式：≤767px（手机竖屏）
  * - 顶栏折成两行：第一行品牌 + 图标按钮，第二行整宽搜索 + 加入画布
  * - 右侧抽屉改为覆盖式浮层（不挤压画布），画布底部两排操作坞上下堆叠
+ * - Web Demo 与 Android APK 共用 html[data-cb-layout="portrait"]，支持自动识别竖/横屏与手动切换
  * ============================================================================ */
-@media (max-width: 767px) {
-  .cb-header-bar.cb-topbar {
-    flex-wrap: wrap !important;
-    min-height: 0 !important;
-    height: auto !important;
-    overflow: visible !important;
-    padding: 4px 6px !important;
-    row-gap: 4px !important;
-  }
-  .cb-topbar-hide-mobile,
-  .cb-topbar-label {
-    display: none !important;
-  }
-  .cb-topbar-left {
-    flex: 0 0 auto !important;
-  }
-  .cb-topbar-left .cb-poster-brand {
-    padding-left: 0 !important;
-    margin-right: 0 !important;
-    gap: 6px !important;
-  }
-  .cb-topbar-center {
-    order: 3;
-    flex: 1 0 100% !important;
-    max-width: none !important;
-  }
-  .cb-topbar-center > form,
-  .cb-topbar-center > div {
-    flex: 1 1 100% !important;
-    max-width: none !important;
-    min-width: 0 !important;
-  }
-  .cb-topbar-right {
-    margin-left: auto !important;
-  }
-  .cb-topbar-right button {
-    padding-left: 0.35rem !important;
-    padding-right: 0.35rem !important;
-  }
-  .cb-topbar-right .cb-divider-v {
-    display: none !important;
-  }
+html[data-cb-layout="portrait"] .cb-header-bar.cb-topbar {
+  flex-wrap: wrap !important;
+  min-height: 0 !important;
+  height: auto !important;
+  overflow: visible !important;
+  padding: 4px 6px !important;
+  row-gap: 4px !important;
+  column-gap: 4px !important;
+}
+html[data-cb-layout="portrait"] .cb-topbar-hide-mobile,
+html[data-cb-layout="portrait"] .cb-topbar-label {
+  display: none !important;
+}
+html[data-cb-layout="portrait"] .cb-topbar-left {
+  flex: 0 0 auto !important;
+}
+html[data-cb-layout="portrait"] .cb-topbar-left .cb-poster-brand {
+  padding-left: 0 !important;
+  padding-right: 4px !important;
+  margin-right: 0 !important;
+  gap: 5px !important;
+}
+html[data-cb-layout="portrait"] .cb-topbar-center {
+  order: 3;
+  flex: 1 0 100% !important;
+  max-width: none !important;
+}
+html[data-cb-layout="portrait"] .cb-topbar-center > form,
+html[data-cb-layout="portrait"] .cb-topbar-center > div {
+  flex: 1 1 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+}
+html[data-cb-layout="portrait"] .cb-topbar-right {
+  margin-left: auto !important;
+  gap: 2px !important;
+}
+html[data-cb-layout="portrait"] .cb-topbar-right button {
+  padding-left: 0.35rem !important;
+  padding-right: 0.35rem !important;
+}
+html[data-cb-layout="portrait"] .cb-topbar-right .cb-divider-v,
+html[data-cb-layout="portrait"] .cb-topbar-left .cb-divider-v {
+  display: none !important;
+}
 
-  .cb-drawer-shell {
-    position: fixed !important;
-    top: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
-    z-index: 70 !important;
-    max-width: 92vw !important;
-  }
-  .cb-drawer-shell > aside {
-    width: min(24rem, 92vw) !important;
-  }
+html[data-cb-layout="portrait"] .cb-drawer-shell {
+  position: fixed !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  z-index: 70 !important;
+  max-width: 94vw !important;
+}
+html[data-cb-layout="portrait"] .cb-drawer-shell > aside {
+  width: min(24rem, 94vw) !important;
+}
 
-  .cb-canvas-dock button {
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-  .cb-dock-left {
-    left: 0.25rem !important;
-    right: 0.25rem !important;
-    bottom: 3.25rem !important;
-    max-width: none !important;
-    overflow-x: auto;
-  }
-  .cb-dock-right {
-    left: 0.25rem !important;
-    right: 0.25rem !important;
-    bottom: 0.25rem !important;
-    max-width: none !important;
-  }
+html[data-cb-layout="portrait"] .cb-selection-bar {
+  top: 0.35rem !important;
+  left: 0.35rem !important;
+  right: 0.35rem !important;
+  transform: none !important;
+  max-width: none !important;
+  max-height: 36vh;
+  overflow-y: auto;
+  justify-content: flex-start !important;
+  padding: 0.35rem 0.5rem !important;
+  gap: 0.35rem !important;
+}
+
+html[data-cb-layout="portrait"] .cb-canvas-dock button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+html[data-cb-layout="portrait"] .cb-dock-left {
+  left: 0.25rem !important;
+  right: 0.25rem !important;
+  bottom: 3.15rem !important;
+  max-width: none !important;
+  overflow-x: auto;
+}
+html[data-cb-layout="portrait"] .cb-dock-right {
+  left: 0.25rem !important;
+  right: 0.25rem !important;
+  bottom: 0.25rem !important;
+  max-width: none !important;
+  overflow-x: auto;
 }
 /* ============================================================================
  * 界面缩放与文字缩放（自适应分辨率 + 用户可调字号）

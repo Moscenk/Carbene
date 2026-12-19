@@ -7,7 +7,7 @@ import {
 import type { EngineCapabilities } from './types';
 
 export type RuntimeEditionId =
-  | 'web-lite'
+  | 'web-demo'
   | 'desktop-lite'
   | 'desktop-standard'
   | 'desktop-extended'
@@ -30,7 +30,7 @@ export interface RuntimeEditionPackItem {
 export interface RuntimeEditionInfo {
   id: RuntimeEditionId;
   label:
-    | 'Web Lite'
+    | 'Web Demo'
     | 'Desktop Lite'
     | 'Desktop Standard'
     | 'Desktop Extended'
@@ -55,7 +55,7 @@ export interface RuntimeEditionInput {
 
 /**
  * 实时计算当前 Carbene 运行版本分级：
- * - 浏览器环境：恒为 `Web Lite`（chem-core WASM + 10k 精选库 + L1/规则回退）
+ * - 浏览器环境：恒为 `Web Demo`（chem-core WASM + 10k 精选库 + L1/规则回退）
  * - 桌面端（Tauri）：随本地补充包安装状态实时切换：
  *   - `Desktop Lite`：0 个补充包（纯内置核心）
  *   - `Desktop Standard`：已安装部分核心补充包（如 52w 大库或 GFN2-xTB 或 AI 模型之一）
@@ -64,15 +64,15 @@ export interface RuntimeEditionInput {
 export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditionInfo {
   if (!input.isDesktop) {
     return {
-      id: 'web-lite',
-      label: 'Web Lite',
-      shortDesc: '浏览器轻量内核（WASM + 10k 精选库 + L1 热力学）',
+      id: 'web-demo',
+      label: 'Web Demo',
+      shortDesc: '浏览器在线试玩（WASM + 10k 精选库 + L1 热力学）',
       tooltip:
-        'Web Lite · 浏览器纯前端模式\n' +
+        'Web Demo · 浏览器纯前端在线试玩模式\n' +
         '• 化学内核：chem-core WASM + OpenChemLib\n' +
         '• 物质检索：10k 精选扩展库 + 在线 OPSIN / PubChem\n' +
         '• 热力学：L1 键能估算（异构体自动标未知，不伪造 0）\n' +
-        '完整 52w 离线大库、NASA9 无机 GEM、GFN2-xTB 与本地 AI 预测请使用桌面版。',
+        '完整 56.7 万离线大库、NASA9 无机 GEM、GFN2-xTB 与本地 AI 预测请使用桌面版。',
       installedCount: 0,
       totalOptionalPacks: 5,
       packs: [],

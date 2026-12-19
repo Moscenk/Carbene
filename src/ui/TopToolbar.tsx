@@ -97,6 +97,8 @@ export const TopToolbar: React.FC = () => {
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
   const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
   const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
+  const viewportLayoutMode = useWorkspaceStore((s) => s.viewportLayoutMode);
+  const setViewportLayoutMode = useWorkspaceStore((s) => s.setViewportLayoutMode);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
   const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
@@ -403,11 +405,13 @@ export const TopToolbar: React.FC = () => {
     : edition.id.startsWith('mobile')
       ? 'Mobile'
       : 'Web';
-  const editionTier = edition.id.endsWith('-extended')
-    ? 'Extended'
-    : edition.id.endsWith('-standard')
-      ? 'Standard'
-      : 'Lite';
+  const editionTier = edition.id === 'web-demo'
+    ? 'Demo'
+    : edition.id.endsWith('-extended')
+      ? 'Extended'
+      : edition.id.endsWith('-standard')
+        ? 'Standard'
+        : 'Lite';
   const editionTierClass =
     editionTier === 'Extended'
       ? 'cb-tier-gold'
@@ -767,42 +771,6 @@ export const TopToolbar: React.FC = () => {
               <div className="px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
                 画布叠层与标注
               </div>
-              <button
-                type="button"
-                onClick={toggleLonePairs}
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <CircleDot className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate font-normal">孤对电子显示</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
-                    showLonePairs ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {showLonePairs ? '开' : '关'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleCipLabels}
-                title="在 2D 画布上直接显示手性中心 (R)/(S) 与双键 (E)/(Z) CIP 立体标注"
-                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="truncate font-normal">手性标注 (R/S · E/Z)</span>
-                </span>
-                <span
-                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
-                    showCipLabels ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {showCipLabels ? '开' : '关'}
-                </span>
-              </button>
 
               <div className="px-2.5 py-1.5 space-y-1.5">
                 <div className="flex items-center gap-2 text-slate-200">
@@ -891,6 +859,43 @@ export const TopToolbar: React.FC = () => {
 
               <button
                 type="button"
+                onClick={toggleLonePairs}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <CircleDot className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate font-normal">孤对电子显示</span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
+                    showLonePairs ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {showLonePairs ? '开' : '关'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleCipLabels}
+                title="在 2D 画布上直接显示手性中心 (R)/(S) 与双键 (E)/(Z) CIP 立体标注"
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="truncate font-normal">手性标注 (R/S · E/Z)</span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 text-[calc(0.65rem*var(--cb-text-scale))] font-sans font-semibold shrink-0 ${
+                    showCipLabels ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {showCipLabels ? '开' : '关'}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={cycleHeatmap}
                 className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
               >
@@ -906,6 +911,35 @@ export const TopToolbar: React.FC = () => {
                   {HEATMAP_LABEL[heatmapMode].replace('热图: ', '')}
                 </span>
               </button>
+
+              <div className="my-1 border-t border-slate-800" />
+              <div className="px-2.5 py-1.5 space-y-1.5">
+                <div className="flex items-center justify-between text-slate-200">
+                  <span className="font-normal">屏幕布局（竖屏 / 横屏）</span>
+                  <span className="text-[calc(0.6rem*var(--cb-text-scale))] text-slate-400">
+                    {viewportLayoutMode === 'auto' ? '自动识别' : viewportLayoutMode === 'portrait' ? '竖屏' : '横屏'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {([
+                    ['auto', '自动', '随屏幕方向与宽度自动切换竖屏/横屏排版（与 Android APK 协同）'],
+                    ['portrait', '竖屏', '强制采用移动竖屏紧凑排版（顶栏折行、抽屉覆盖、底栏防重叠）'],
+                    ['landscape', '横屏', '强制采用横屏桌面排版（单行顶栏、侧栏并排）'],
+                  ] as const).map(([val, lbl, tip]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setViewportLayoutMode(val)}
+                      title={tip}
+                      className={`px-1 py-1 text-[calc(0.625rem*var(--cb-text-scale))] font-sans text-center transition-colors ${
+                        viewportLayoutMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
               <div className="my-1 border-t border-slate-800" />
               <button

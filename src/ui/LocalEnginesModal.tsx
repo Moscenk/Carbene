@@ -219,7 +219,7 @@ export const LocalEnginesModal: React.FC = () => {
               </div>
             ) : (
               <p className="text-slate-400 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                Web Lite 使用浏览器纯前端 WASM 内核、10k 精选扩展库与 L1 键能估算；完整 52w 离线核心库、NASA9 无机 GEM、GFN2-xTB 与本地 ONNX 模型请在桌面版中按需安装。
+                Web Demo 使用浏览器纯前端 WASM 内核、10k 精选扩展库与 L1 键能估算；完整 56.7 万离线核心库、NASA9 无机 GEM、GFN2-xTB 与本地 ONNX 模型请在桌面版中按需安装。
               </p>
             )}
           </div>
