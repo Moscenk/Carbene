@@ -413,26 +413,68 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
   const solventKey = conditions.solvent || 'neat';
   const solventInfo = SOLVENT_META[solventKey] ?? { name: solventKey, bpC: 100, isAqueous: false, isDry: false };
 
-  // 收集产物与催化剂列表
+  // 收集产物与催化剂列表（若未传入显式催化剂，则从 deduction.newEdges 中提取催化剂节点，避免把 MnO2/FeBr3 当作消耗反应物）
+  const deducedCatIds = new Set<string>();
+  const mainDeducedEdge = deduction?.newEdges?.[deduction.newEdges.length - 1];
+  if (mainDeducedEdge?.catalystRefs) {
+    for (const ref of mainDeducedEdge.catalystRefs) {
+      if (ref.startsWith('existing:')) deducedCatIds.add(ref.slice('existing:'.length));
+    }
+  }
   const prodItems: Array<{ id: string; title: string; formula: string; coeff: number; notes: string; graph?: CanvasNode['graph'] }> = [];
   if (explicitProducts.length > 0) {
     explicitProducts.forEach((p) => {
       const coeff = edge?.products.find((e) => e.node_id === p.id)?.coeff ?? 1;
       prodItems.push({ id: p.id, title: p.title, formula: computeSummary(p.graph).formula, coeff, notes: p.notes || '', graph: p.graph });
     });
-  } else if (deduction?.newNodes && deduction.newNodes.length > 0) {
+  } else if (deduction?.matched && !deduction.stage1Blocked && deduction.newNodes && deduction.newNodes.length > 0) {
+    const prodTempKeys = mainDeducedEdge
+      ? new Set(
+          mainDeducedEdge.productRefs
+            .filter((r) => r.startsWith('new:'))
+            .map((r) => r.slice('new:'.length))
+        )
+      : null;
     deduction.newNodes.forEach((bp, i) => {
-      const coeff = deduction.newEdges?.[0]?.productCoeffs?.[i] ?? 1;
+      if (prodTempKeys && prodTempKeys.size > 0 && !prodTempKeys.has(bp.tempKey)) return;
+      const pIdx = mainDeducedEdge ? mainDeducedEdge.productRefs.indexOf(`new:${bp.tempKey}`) : i;
+      const coeff = (pIdx >= 0 ? mainDeducedEdge?.productCoeffs?.[pIdx] : undefined) ?? 1;
       prodItems.push({ id: bp.tempKey, title: bp.title, formula: computeSummary(bp.graph).formula, coeff, notes: bp.notes || '', graph: bp.graph });
     });
   }
 
-  const reactItems = reactants.map((r, i) => {
-    const coeff = edge?.reactants.find((e) => e.node_id === r.id)?.coeff ?? deduction?.newEdges?.[0]?.reactantCoeffs?.[i] ?? r.stoich_ratio ?? 1;
+  // 若无反应边且 deduction 识别出固体催化剂（如 KClO3 + MnO2 中的 MnO2），将其从反应物移入催化剂列表
+  const hasHalateNode = reactants.some((r) => ['ClKO3', 'KClO3', 'ClNaO3', 'NaClO3'].includes(computeSummary(r.graph).formula));
+  const autoCatNodes: CanvasNode[] = [];
+  const activeReactants: CanvasNode[] = [];
+  for (const r of reactants) {
+    const f = computeSummary(r.graph).formula;
+    const isAutoHalateCat =
+      hasHalateNode &&
+      (f === 'MnO2' || f === 'O2Mn' || f === 'Fe2O3' || f === 'O3Fe2' || f === 'CuO' || f === 'OCu');
+    if (deducedCatIds.has(r.id) || isAutoHalateCat) {
+      autoCatNodes.push(r);
+    } else {
+      activeReactants.push(r);
+    }
+  }
+  const effectiveReactants = activeReactants.length > 0 ? activeReactants : reactants;
+
+  const reactItems = effectiveReactants.map((r, i) => {
+    const rIdx = mainDeducedEdge ? mainDeducedEdge.reactantRefs.indexOf(`existing:${r.id}`) : i;
+    const coeff =
+      edge?.reactants.find((e) => e.node_id === r.id)?.coeff ??
+      (rIdx >= 0 ? mainDeducedEdge?.reactantCoeffs?.[rIdx] : undefined) ??
+      r.stoich_ratio ??
+      1;
     return { id: r.id, title: r.title, formula: computeSummary(r.graph).formula, coeff: Math.max(0.1, coeff), notes: r.notes || '', graph: r.graph };
   });
 
-  const catItems = explicitCatalysts.map((c) => ({
+  const mergedCatalysts = [...explicitCatalysts];
+  for (const c of autoCatNodes) {
+    if (!mergedCatalysts.some((x) => x.id === c.id)) mergedCatalysts.push(c);
+  }
+  const catItems = mergedCatalysts.map((c) => ({
     id: c.id,
     title: c.title,
     formula: computeSummary(c.graph).formula,
@@ -444,23 +486,33 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
   const prodTexts = prodItems.map((p) => `${p.title} ${p.formula} ${p.notes}`);
   const catTexts = catItems.map((c) => `${c.title} ${c.formula}`);
 
-  // 判定是否为固相干法热分解（如 KClO3 + MnO2、CaCO3、NaHCO3）
+  // 判定是否为固相干法热分解（仅当存在固相氯酸盐/碳酸盐，或 neat 且无常见常温液态反应物时为固相干法）
   const hasHalateOrCarbonateSolid = reactFormulas.some((f) =>
     ['ClKO3', 'KClO3', 'ClNaO3', 'NaClO3', 'CaCO3', 'CCaO3', 'NaHCO3', 'CHNaO3'].includes(f)
   );
-  const isSolidState = solventInfo.isDry || (hasHalateOrCarbonateSolid && !solventInfo.isAqueous);
+  const hasLiquidNeatReactant = reactFormulas.some((f) =>
+    ['C6H6', 'Br2', 'H2O', 'C2H6O', 'CH4O', 'C2H4O2', 'C3H6O', 'C7H8', 'CH2Cl2', 'CHCl3', 'C4H8O', 'C4H10O', 'H2SO4', 'HNO3', 'H2O2'].includes(f)
+  );
+  const isSolidState =
+    (hasHalateOrCarbonateSolid && !solventInfo.isAqueous) ||
+    (solventInfo.isDry && !hasLiquidNeatReactant);
   const isAqueous = solventInfo.isAqueous || reactFormulas.includes('H2O') || prodFormulas.includes('H2O');
 
-  // 检查是否未达热分解温度阈值
+  // 检查是否未达热分解温度阈值，或当前条件引擎判定无反应
   let belowThresholdWarning: string | null = null;
   if (reactFormulas.some((f) => f === 'ClKO3' || f === 'KClO3' || f === 'ClNaO3' || f === 'NaClO3')) {
     const hasCat = catItems.length > 0 || reactFormulas.some((f) => f === 'MnO2' || f === 'O2Mn' || f === 'Fe2O3' || f === 'CuO');
-    const threshK = hasCat ? 490 : 650;
+    const threshK = hasCat ? 430 : 650;
     if (targetTempK < threshK) {
       belowThresholdWarning = hasCat
-        ? `当前浴温 ${targetTempC} °C (${Math.round(targetTempK)} K) 低于 MnO₂ 催化氯酸盐分解阈值（≥ 217 °C / 490 K），请调高温度后观察产氧`
+        ? `当前浴温 ${targetTempC} °C (${Math.round(targetTempK)} K) 低于 MnO₂ 催化氯酸盐分解阈值（≥ 157 °C / 430 K），请调高温度后观察产氧`
         : `当前浴温 ${targetTempC} °C (${Math.round(targetTempK)} K) 低于氯酸盐无催化热分解阈值（≥ 377 °C / 650 K），请升温或加入 MnO₂ 催化剂`;
     }
+  } else if (deduction && (!deduction.matched || deduction.stage1Blocked) && prodItems.length === 0) {
+    belowThresholdWarning =
+      deduction.safetyWarning ||
+      deduction.summary ||
+      '当前反应物在该温度/溶剂条件下未检出可行的化学反应路径（如需催化或升温请先调整条件或添加催化剂）。';
   }
 
   // 热力学 ΔG 与活化能垒 ΔG‡
@@ -849,7 +901,7 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
     apparatusOptions,
     activeApparatus,
     additionOrder,
-    solventName: solventInfo.name,
+    solventName: solventKey === 'neat' ? (isSolidState ? '无溶剂（固相/干法）' : '无溶剂（液相本体）') : solventInfo.name,
     solventBpC: solventInfo.bpC,
     targetTempC,
     pressureAtm,

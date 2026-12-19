@@ -102,7 +102,9 @@ export function isInsideNonCanvasLayer(
   // 如果指定了画布宿主元素，且目标明确位于画布宿主之外（例如侧边抽屉、顶部工具栏、底栏等），
   // 则属于其他 UI 层，禁止穿透操作画布。
   if (canvasHost && typeof canvasHost.contains === 'function') {
+    const isDomNode = typeof Node !== 'undefined' && el instanceof Node;
     const isDocumentRoot =
+      !isDomNode ||
       (typeof document !== 'undefined' && (el === document.body || el === document.documentElement)) ||
       (typeof (el as unknown as { nodeType?: number }).nodeType === 'number' &&
         (el as unknown as { nodeType?: number }).nodeType === 9);

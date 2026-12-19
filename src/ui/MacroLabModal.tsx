@@ -24,6 +24,7 @@ import {
   type MacroTimeScale,
 } from '../kernel/macroLabEngine';
 import { copyTextToClipboard, saveTextFile } from '../kernel/kernelBridge';
+import { deduceUniverseSandboxReaction } from '../kernel/universalReactionSandbox';
 import type { CanvasNode, ReactionEdge } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -132,12 +133,16 @@ export const MacroLabModal: React.FC = () => {
 
   const snapshot = useMemo<MacroProcessSnapshot | null>(() => {
     if (!showMacroLabModal || !activeChoice || activeChoice.reactants.length === 0) return null;
+    const autoDeduction =
+      activeChoice.products.length === 0
+        ? deduceUniverseSandboxReaction(activeChoice.reactants, effectiveConditions)
+        : null;
     return simulateMacroProcess({
       reactants: activeChoice.reactants,
       products: activeChoice.products,
       catalysts: activeChoice.catalysts,
       edge: activeChoice.edge,
-      deduction: null,
+      deduction: autoDeduction,
       conditions: effectiveConditions,
       scaleMmol,
       apparatusOverride,
@@ -283,17 +288,19 @@ export const MacroLabModal: React.FC = () => {
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
                     <div>{snapshot.belowThresholdWarning}</div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTempOverrideC(250);
-                        setFrameIdx(0);
-                      }}
-                      className="mt-1.5 cb-btn-primary px-2 py-0.5 text-[11px] inline-flex items-center gap-1"
-                    >
-                      <Flame className="w-3 h-3" />
-                      一键升温至 250 °C 开始催化分解
-                    </button>
+                    {/阈值|升温|氯酸盐/.test(snapshot.belowThresholdWarning) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTempOverrideC(250);
+                          setFrameIdx(0);
+                        }}
+                        className="mt-1.5 cb-btn-primary px-2 py-0.5 text-[11px] inline-flex items-center gap-1"
+                      >
+                        <Flame className="w-3 h-3" />
+                        一键升温至 250 °C 开始催化分解
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
