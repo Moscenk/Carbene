@@ -587,6 +587,90 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         }
         if (freeCations.length === 0 || anionSites.length === 0) return;
 
+        // 特判：单一多价金属中心 + 多个独立阴离子碎片（如 [OH-].[OH-].[OH-].[Al+3]、[Cl-].[Cl-].[Cl-].[Fe+3]）：
+        // 以金属阳离子为中心，按 VSEPR 对称配位几何（直线/平面正三角/正四面体/八面体）排列各阴离子碎片，
+        // 避免仅把阳离子贴到第一个阴离子旁而让其余阴离子飘散或重叠。
+        const distinctAnionComps = Array.from(new Set(anionSites.map((an) => compId[an]))).filter(
+          (cid) => cid !== compId[freeCations[0]]
+        );
+        if (freeCations.length === 1 && distinctAnionComps.length >= 2) {
+          const catIdx = freeCations[0];
+          const rCat = IONIC_RADII[m.getAtomicNo(catIdx)] ?? 0.75;
+          m.setAtomX(catIdx, 0);
+          m.setAtomY(catIdx, 0);
+          m.setAtomZ(catIdx, 0);
+
+          const k = distinctAnionComps.length;
+          const dirs: Array<[number, number, number]> = [];
+          if (k === 2) {
+            dirs.push([1, 0, 0], [-1, 0, 0]);
+          } else if (k === 3) {
+            for (let i = 0; i < 3; i++) {
+              const phi = (i * 2 * Math.PI) / 3;
+              dirs.push([Math.cos(phi), Math.sin(phi), 0]);
+            }
+          } else if (k === 4) {
+            const s = 1 / Math.sqrt(3);
+            dirs.push([s, s, s], [s, -s, -s], [-s, s, -s], [-s, -s, s]);
+          } else if (k === 6) {
+            dirs.push([1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]);
+          } else {
+            const golden = Math.PI * (3 - Math.sqrt(5));
+            for (let i = 0; i < k; i++) {
+              const y = 1 - (i / Math.max(1, k - 1)) * 2;
+              const radius = Math.sqrt(Math.max(0, 1 - y * y));
+              const theta = golden * i;
+              dirs.push([Math.cos(theta) * radius, y, Math.sin(theta) * radius]);
+            }
+          }
+
+          distinctAnionComps.forEach((cid, idx) => {
+            const members = comps[cid] ?? [];
+            const donor = members.find((ai) => m.getAtomCharge(ai) < 0) ?? members[0];
+            if (donor === undefined) return;
+            const rAn = IONIC_RADII[m.getAtomicNo(donor)] ?? 1.35;
+            const coordDist = Math.max(1.85, Math.min(2.45, rCat + rAn));
+            const dir = dirs[idx] ?? [1, 0, 0];
+            const tx = dir[0] * coordDist;
+            const ty = dir[1] * coordDist;
+            const tz = dir[2] * coordDist;
+
+            if (members.length === 1) {
+              m.setAtomX(donor, tx);
+              m.setAtomY(donor, ty);
+              m.setAtomZ(donor, tz);
+            } else if (members.length === 2) {
+              // 双原子阴离子（如 OH- / CN-）：负电配位原子朝内，另一原子（H 等）沿径向略偏 112° 朝外
+              const other = members.find((ai) => ai !== donor)!;
+              const bl = idealBondLen(m.getAtomicNo(donor), m.getAtomicNo(other), 1);
+              const refAx: [number, number, number] = Math.abs(dir[2]) < 0.8 ? [0, 0, 1] : [1, 0, 0];
+              const px = dir[1] * refAx[2] - dir[2] * refAx[1];
+              const py = dir[2] * refAx[0] - dir[0] * refAx[2];
+              const pz = dir[0] * refAx[1] - dir[1] * refAx[0];
+              const pLen = Math.hypot(px, py, pz) || 1;
+              const outAngle = (112 * Math.PI) / 180;
+              const cosA = -Math.cos(outAngle);
+              const sinA = Math.sin(outAngle);
+              m.setAtomX(donor, tx);
+              m.setAtomY(donor, ty);
+              m.setAtomZ(donor, tz);
+              m.setAtomX(other, tx + (dir[0] * cosA + (px / pLen) * sinA) * bl);
+              m.setAtomY(other, ty + (dir[1] * cosA + (py / pLen) * sinA) * bl);
+              m.setAtomZ(other, tz + (dir[2] * cosA + (pz / pLen) * sinA) * bl);
+            } else {
+              const dx = tx - m.getAtomX(donor);
+              const dy = ty - m.getAtomY(donor);
+              const dz = tz - m.getAtomZ(donor);
+              for (const mi of members) {
+                m.setAtomX(mi, m.getAtomX(mi) + dx);
+                m.setAtomY(mi, m.getAtomY(mi) + dy);
+                m.setAtomZ(mi, m.getAtomZ(mi) + dz);
+              }
+            }
+          });
+          return;
+        }
+
         const hostAtoms: number[] = [];
         const freeSet = new Set(freeCations);
         for (let i = 0; i < n; i++) {

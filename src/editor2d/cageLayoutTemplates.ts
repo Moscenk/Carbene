@@ -362,6 +362,7 @@ export function computeCageLayoutCoords(
 
     const fanSpread = extRoots.length > 1 ? Math.PI / 3 : 0;
     extRoots.forEach((rootId, rIdx) => {
+      if (placedSub.has(rootId)) return;
       const targetAngle =
         extRoots.length === 1
           ? baseAngle
@@ -391,6 +392,71 @@ export function computeCageLayoutCoords(
         pos.set(rootId, rootTarget);
         placedSub.add(rootId);
         return;
+      }
+
+      // 检测并环取代基（连接在笼骨架 2 个及以上锚点上，如 Diels–Alder 降冰片烯并萘醌加合物）：
+      // 若仅按单锚点旋转会导致整块并环歪斜；改用双锚点刚体相似变换（平移+旋转+等比缩放并取外展镜像），严格保持对称与键长。
+      const compSet = new Set(comp);
+      const compAnchors = mapping.filter((aid) => {
+        for (const nb of fullAdj.get(aid) ?? []) {
+          if (compSet.has(nb)) return true;
+        }
+        return false;
+      });
+      if (
+        compAnchors.length >= 2 &&
+        existingCoords &&
+        compAnchors.every((aid) => existingCoords.has(aid) && pos.has(aid)) &&
+        comp.every((id) => existingCoords.has(id))
+      ) {
+        const a1 = compAnchors[0];
+        const a2 = compAnchors[1];
+        const oa1 = existingCoords.get(a1)!;
+        const oa2 = existingCoords.get(a2)!;
+        const na1 = pos.get(a1)!;
+        const na2 = pos.get(a2)!;
+        const ovx = oa2[0] - oa1[0];
+        const ovy = oa2[1] - oa1[1];
+        const nvx = na2[0] - na1[0];
+        const nvy = na2[1] - na1[1];
+        const oLen = Math.hypot(ovx, ovy);
+        const nLen = Math.hypot(nvx, nvy);
+        if (oLen > 1e-3 && nLen > 1e-3) {
+          const scale = nLen / oLen;
+          const oux = ovx / oLen;
+          const ouy = ovy / oLen;
+          const nux = nvx / nLen;
+          const nuy = nvy / nLen;
+          const evalTransform = (flipY: boolean): Array<[number, number]> =>
+            comp.map((cid) => {
+              const op = existingCoords.get(cid)!;
+              const dx = op[0] - oa1[0];
+              const dy = op[1] - oa1[1];
+              const localX = (dx * oux + dy * ouy) * scale;
+              const localY = (-dx * ouy + dy * oux) * scale * (flipY ? -1 : 1);
+              return [
+                na1[0] + localX * nux - localY * nuy,
+                na1[1] + localX * nuy + localY * nux,
+              ];
+            });
+          const candNormal = evalTransform(false);
+          const candFlipped = evalTransform(true);
+          const distFromCage = (pts: Array<[number, number]>): number => {
+            let sx = 0;
+            let sy = 0;
+            for (const p of pts) {
+              sx += p[0];
+              sy += p[1];
+            }
+            return Math.hypot(sx / pts.length - cageCx, sy / pts.length - cageCy);
+          };
+          const chosen = distFromCage(candFlipped) > distFromCage(candNormal) ? candFlipped : candNormal;
+          comp.forEach((cid, idx) => {
+            pos.set(cid, chosen[idx]);
+            placedSub.add(cid);
+          });
+          return;
+        }
       }
 
       // 若有 OpenChemLib 既有坐标，则对整棵取代基子树做刚体旋转+平移，保持子树内部环/键角完美

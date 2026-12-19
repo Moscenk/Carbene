@@ -1305,9 +1305,13 @@ function scheduleNodeNameEnrichment(
         let updatedTitle: string | null = null;
         const nextNodes = s.doc.nodes.map((n) => {
           if (n.id !== nodeId) return n;
+          const isGenericPlaceholder =
+            /^(?:未命名|新分子|未知|产物|副产物|推荐产物|预测产物|预测碎片|推演产物)/.test(n.title.trim()) ||
+            /(?:可溶盐副产物|主产物|副产物|环加成产物|加成产物|取代产物|消除产物|氧化产物|还原产物|水解产物|缩合产物|偶联产物|脱羧产物|重排产物|热解产物|分解产物|产物)(?:\s*\(.*\))?$/.test(
+              n.title.trim()
+            );
           const hasMeaningfulZh =
-            /[\u4e00-\u9fff]/.test(n.title) &&
-            !/^(?:未命名|新分子|未知|产物|副产物|推荐产物|预测产物)/.test(n.title.trim());
+            /[\u4e00-\u9fff]/.test(n.title) && !isGenericPlaceholder;
           const resolvedHasZh = Boolean(resolved.nameZh && /[\u4e00-\u9fff]/.test(resolved.nameZh));
           const resolvedCleanEn =
             resolved.nameEn &&
@@ -1318,13 +1322,15 @@ function scheduleNodeNameEnrichment(
               : undefined;
           const rawCommon = resolved.commonNameZh || resolved.commonNameEn;
           const allowTitleOverwrite =
-            n.title === expectedTitle &&
-            Boolean(resolved.nameZh) &&
+            (n.title === expectedTitle || isGenericPlaceholder) &&
+            Boolean(resolved.nameZh || (isGenericPlaceholder && resolvedCleanEn)) &&
             resolved.nameEn !== 'inorganic species' &&
             resolved.nameEn !== 'Empty' &&
             (!hasMeaningfulZh ||
               (resolved.source !== 'iupac-rules' && resolvedHasZh));
-          const nextTitle = allowTitleOverwrite ? resolved.nameZh : n.title;
+          const nextTitle = allowTitleOverwrite
+            ? (resolved.nameZh || resolvedCleanEn || n.title)
+            : n.title;
           const nextIupacEn = resolvedCleanEn || n.iupac_en;
           const cleanCommon = formatDistinctCommonName(rawCommon, nextTitle, nextIupacEn);
           const existingCleanCommon = formatDistinctCommonName(n.common_name, nextTitle, nextIupacEn);
@@ -2405,12 +2411,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           }
         }
         const sys = resolveStructureNameSync(g);
-        const isGeneric = /^(?:开环单酯酸产物|酰胺产物|酯产物|羧酸产物|亚胺产物|醇产物|马氏加成产物|N-烷基胺|推演产物|预测产物|预测碎片|副产物)\s*\(/.test(
-          bp.title
-        );
+        const isGeneric =
+          /^(?:开环单酯酸产物|酰胺产物|酯产物|羧酸产物|亚胺产物|醇产物|马氏加成产物|N-烷基胺|推演产物|预测产物|预测碎片|副产物)\s*\(/.test(
+            bp.title
+          ) ||
+          /(?:可溶盐副产物|主产物|副产物|环加成产物|加成产物|取代产物|消除产物|氧化产物|还原产物|水解产物|缩合产物|偶联产物|脱羧产物|重排产物|热解产物|分解产物|产物)$/.test(
+            bp.title.trim()
+          );
+        const hasValidSys = sys.nameEn !== 'inorganic species' && sys.nameEn !== 'Empty';
         const initialTitle =
-          isGeneric && sys.nameEn !== 'inorganic species' && sys.nameEn !== 'Empty' && sys.nameZh
-            ? sys.nameZh
+          isGeneric
+            ? (hasValidSys && sys.nameZh
+                ? sys.nameZh
+                : hasValidSys && sys.nameEn
+                  ? sys.nameEn
+                  : computeSummary(g).formula || bp.title)
             : bp.title;
         return {
           id,
@@ -6525,6 +6540,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           const analyzed = await analyzeGraph(n.graph, true);
           const nextGraph = { ...analyzed.graph, id: n.id };
           applyCageLayoutToGraph(nextGraph);
+          const isGenericTitle =
+            /(?:可溶盐副产物|主产物|副产物|环加成产物|加成产物|取代产物|消除产物|氧化产物|还原产物|水解产物|缩合产物|偶联产物|脱羧产物|重排产物|热解产物|分解产物|产物)(?:\s*\(.*\))?$/.test(
+              n.title.trim()
+            );
+          if (isGenericTitle) {
+            const sys = resolveStructureNameSync(nextGraph);
+            const hasValidSys = sys.nameEn !== 'inorganic species' && sys.nameEn !== 'Empty';
+            const upgradedTitle =
+              (hasValidSys && sys.nameZh) ||
+              (hasValidSys && sys.nameEn) ||
+              n.iupac_en ||
+              analyzed.summary.formula ||
+              n.title;
+            return { ...n, title: upgradedTitle, graph: nextGraph };
+          }
           return { ...n, graph: nextGraph };
         } catch {
           return n;

@@ -712,9 +712,10 @@ export function buildIonicPrecipitationProducts(
     const graph = buildFullIonPairGraph(cat, an, 'spec-' + cat + '-' + an);
     if (!graph) return;
     addedSaltKeys.add(key);
+    const saltFormula = computeSummary(graph).formula;
     products.push({
       graph,
-      title: '可溶盐副产物',
+      title: saltFormula || `${cat}${an}`,
       coeff: 1,
       isByproduct: true,
       notes: '复分解反应生成的旁观可溶盐',
@@ -1802,11 +1803,12 @@ export function buildDielsAlderProducts(
     });
   }
 
+  const mergedFormula = computeSummary(merged).formula;
   const adductTitle = isNadicAnhydride
     ? '纳迪克酸酐（顺式-5-降冰片烯-2,3-二甲酸酐）'
     : isPlainCyclohexene
       ? '环己烯'
-      : 'Diels–Alder [4+2] 环加成产物';
+      : mergedFormula || '环加成产物';
   const adductNotes = isNadicAnhydride
     ? `${dieneTitle} 与 ${dienophileTitle} 一步协同 [4+2] 环加成，受次级轨道相互作用控制高选择性生成动力学主产物 endo-纳迪克酸酐（楔形/虚线键已标示桥碳与内型顺式构型）`
     : isPlainCyclohexene

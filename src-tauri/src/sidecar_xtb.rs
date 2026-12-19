@@ -530,25 +530,34 @@ pub async fn run_xtb_calculation(
                 )
         });
 
-    let mut cmd = Command::new(&bin);
-    configure_xtb_env(&mut cmd, &bin);
-    cmd.current_dir(&work_dir)
-        .arg("input.xyz")
-        .arg("--opt")
-        .arg("normal")
-        .arg("--norestart")
-        .arg("--chrg")
-        .arg(net_charge.to_string())
-        .arg("--uhf")
-        .arg(unpaired.to_string());
-    if needs_high_etemp {
-        cmd.arg("--etemp").arg("500");
-    }
-    if let Some(sol) = safe_solvent {
-        cmd.arg("--alpb").arg(sol);
-    }
-    cmd.stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
+    let run_once = |opt_level: &str, etemp: Option<&str>, solvent_opt: Option<&str>| {
+        let mut cmd = Command::new(&bin);
+        configure_xtb_env(&mut cmd, &bin);
+        cmd.current_dir(&work_dir)
+            .arg("input.xyz")
+            .arg("--opt")
+            .arg(opt_level)
+            .arg("--norestart")
+            .arg("--chrg")
+            .arg(net_charge.to_string())
+            .arg("--uhf")
+            .arg(unpaired.to_string());
+        if let Some(et) = etemp {
+            cmd.arg("--etemp").arg(et);
+        }
+        if let Some(sol) = solvent_opt {
+            cmd.arg("--alpb").arg(sol);
+        }
+        cmd.stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        cmd
+    };
+
+    let mut cmd = run_once(
+        "normal",
+        if needs_high_etemp { Some("500") } else { None },
+        safe_solvent,
+    );
 
     let mut child = cmd
         .spawn()
@@ -572,7 +581,7 @@ pub async fn run_xtb_calculation(
         buf
     });
 
-    let status = tokio::select! {
+    let mut status = tokio::select! {
         _ = &mut cancel_rx => {
             let _ = child.kill().await;
             let _ = child.wait().await;
@@ -588,8 +597,49 @@ pub async fn run_xtb_calculation(
         }
     };
 
-    let stdout_bytes = stdout_task.await.unwrap_or_default();
-    let stderr_bytes = stderr_task.await.unwrap_or_default();
+    let mut stdout_bytes = stdout_task.await.unwrap_or_default();
+    let mut stderr_bytes = stderr_task.await.unwrap_or_default();
+
+    // 对含金属/离子碎片体系，若默认气相 --opt normal 不收敛，自动以 --opt loose --etemp 1000 (+ --alpb water) 重试一次
+    if !status.success() && needs_high_etemp {
+        let retry_solvent = safe_solvent.or(Some("water"));
+        let mut retry_cmd = run_once("loose", Some("1000"), retry_solvent);
+        if let Ok(mut retry_child) = retry_cmd.spawn() {
+            let r_out = retry_child.stdout.take();
+            let r_err = retry_child.stderr.take();
+            let r_out_task = tokio::spawn(async move {
+                let mut buf = Vec::new();
+                if let Some(mut out) = r_out {
+                    let _ = tokio::io::AsyncReadExt::read_to_end(&mut out, &mut buf).await;
+                }
+                buf
+            });
+            let r_err_task = tokio::spawn(async move {
+                let mut buf = Vec::new();
+                if let Some(mut err) = r_err {
+                    let _ = tokio::io::AsyncReadExt::read_to_end(&mut err, &mut buf).await;
+                }
+                buf
+            });
+            let retry_res = tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(30)) => {
+                    let _ = retry_child.kill().await;
+                    let _ = retry_child.wait().await;
+                    None
+                }
+                res = retry_child.wait() => res.ok()
+            };
+            if let Some(rs) = retry_res {
+                let ro = r_out_task.await.unwrap_or_default();
+                let re = r_err_task.await.unwrap_or_default();
+                if rs.success() {
+                    status = rs;
+                    stdout_bytes = ro;
+                    stderr_bytes = re;
+                }
+            }
+        }
+    }
 
     if !status.success() {
         let stderr = String::from_utf8_lossy(&stderr_bytes);
