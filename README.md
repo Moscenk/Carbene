@@ -35,7 +35,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v0.8.0 瑞士包豪斯四阶语义 UI、统一反应执行管线、宏观实验引擎与全平台分级架构](docs/assets/editions-architecture-v080.svg)
+![Carbene v0.8.0 瑞士包豪斯四阶语义 UI、统一反应执行管线、宏观实验引擎与全平台分级架构](docs/assets/editions-architecture-v080.png)
 
 ![Carbene v0.8.0 瑞士包豪斯暖白工作台：Carbene 旗舰五步教学路线全局排布、纯黑主行动按钮与平台徽标、包豪斯红大类选择、实心深蓝白字细分选择，以及右侧实时 3D 分子静电势表面与底部化学计量投料收率栏](docs/assets/screenshot-carbene-route.png)
 
@@ -63,9 +63,14 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **多离子复分解全沉淀与结晶水守恒修复**：
   - 抽取共用难溶盐规则表 `ionicSolubilityRules.ts`（补全 `Al³⁺ + OH⁻ → Al(OH)₃↓`），重写 `buildIonicPrecipitationProducts` 以收集全部离子与结晶水，修复 `[OH⁻]` 误标 `O⁻` 与 `Al³⁺` 阳离子识别；
   - 实测 `2 KAl(SO₄)₂·12H₂O + 3 Ba(OH)₂ ⟶ 2 Al(OH)₃↓ + 3 BaSO₄↓ + K₂SO₄ + 24 H₂O` 与 `Al₂(SO₄)₃ + 6 NaOH ⟶ 2 Al(OH)₃↓ + 3 Na₂SO₄` 原子与电荷严格守恒。
-- **回归门禁与 Fuzzer 高频补盲**：
+- **`.r2c` 工程文件读写、卡宾 3D / 中间体与 `P₄S₃` 立体断口精修**：
+  - 全新 `.r2c`（`schemaVersion: 2`）本地工程文件格式：支持 `Ctrl+S` 原路径原子覆写（自动防损坏与路径安全校验）、`Ctrl+Shift+S` 另存为与对话框打开，并向下兼容旧版 `.chemdoc`；
+  - 重构卡宾教学关为含可展开中间体（`[Cl₃C⁻]`、`[1,3-双自由基中间体]`、`[单线态卡宾协同过渡态 TS‡]`）的现代路线；修复 3D 视图中二甲基环丙烷氢原子丢失（持久化 `ChemGraph.sdf_3d`）及单线态卡宾 `:CCl₂` 误呈直线型问题（V2000 写出 `val=2` + `M  RAD  1` 并在 3D 端执行 VSEPR 弯曲构型校正）；
+  - 校正 `P₄S₃` 凸笼前侧实楔形键透视方向、为前景实楔交叉键添加留白断口光晕、放宽左侧/中间 S 孤对电子间距，并取消卡片底部 IUPAC 系统名末尾截断；将 22 条快捷物质预设抽离至 `src/data/quick_substance_presets.json`。
+- **通用无机/有机反应通则与回归门禁（`119/119 PASS`）**：
+  - 新增 `inorganicGeneralRules.ts`（单物质热分解、氧化物/过氧化物水合与酸碱、卤素/硫/硅/铵盐经典反应、三组分 `Cl₂ + SO₂ + H₂O`、硫代硫酸盐酸性歧化、多相催化加氢与酯碱催化皂化图重写），所有产物严格通过全局元素与电荷守恒门控，通过 61/61 大学化学规范反应基准校验；
   - 针对全栈 Fuzzer 高频未覆盖项，新增 **β-二羧酸（丙二酸类 `≥ 403 K`）与 β-酮酸（`≥ 333 K`）六元环协同热脱羧**、**`Cl₂/Br₂ + H₂O₂ → 2 HX + O₂↑`**、**`MnO₂ + 4 HCl —[Δ]→ MnCl₂ + Cl₂↑ + 2 H₂O`** 及高温/铁/银催化 `H₂O₂` 歧化分解，并修复嘧啶/萘啶酮/O-磺酰基羟胺等弱碱在 `pKa` 与酸碱推演中的假阳性，同时将 `手性标注 (R/S · E/Z)` 接入顶栏「视图」菜单；
-  - 新增内核回归测试 `#112`–`#115`，`tests/kernel.test.ts` 全量 **115/115 PASS**、WCAG 对比度审计 **559/559 PASS**；全栈 Fuzzer 200 例已判定 **160/160 PASS（0 失败）**。
+  - `tests/kernel.test.ts` 全量 **119/119 PASS**、WCAG 对比度审计 **559/559 PASS**；全栈 Fuzzer 200 例已判定 **160/160 PASS（0 失败）**。
 
 ### v0.7.2 新特性亮点
 - **2D 原子显示 5 档模式 + 自定义三项独立开关**：
@@ -196,7 +201,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **一键 ELN 实验单导出**：底部投料收率栏（`StoichBar`）与导出中心可按百科密度自动将液体投料质量换算为精确体积（`mL` / `μL`），汇集绿色化学评级、同锅安全警告与反应路线 ACS 矢量图，支持导出 **Markdown (`.md`)**、**打印版实验单 (`.html`/PDF)** 与 **Excel 投料表 (`.csv`)**。
 
 ![Carbene v0.8.0 宏观实验过程模拟器（Macro Lab）：SVG 装置动态分层与产气、Eyring ΔG‡ 转化进度拖拽及绝热温升实时评估](docs/assets/screenshot-macro-lab.png)
-- **科研导出、独立引擎中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.chemdoc`；顶栏将「**期刊/论文导出**」与「**本地计算引擎中心**」彻底解耦；内置 6 套配色分为**鲜明**（`暖白` 默认、`冷白`、`暗夜`）与**朴素**（`温馨`、`护眼`、`灰阶`），支持一键「鲜明 / 朴素」切换并通过全量 WCAG 对比度门禁。
+- **科研导出、独立引擎中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.r2c` / `.chemdoc` 工程文件；顶栏将「**期刊/论文导出**」与「**本地计算引擎中心**」彻底解耦；内置 6 套配色分为**鲜明**（`暖白` 默认、`冷白`、`暗夜`）与**朴素**（`温馨`、`护眼`、`灰阶`），支持一键「鲜明 / 朴素」切换并通过全量 WCAG 对比度门禁。
 - **三档发行版与 Windows NSIS 组件安装器**：
   - **Lite 轻量核心版**（`portable-lite.zip`）：仅核心程序（含 `onnxruntime.dll`），不含完整离线物质库 / xTB / T5 权重，缺失时自动优雅降级；
   - **Standard 标准版（默认推荐）**（`portable-standard.zip`）：核心程序 + 完整 `data/kb/carbene_core.sqlite`（56.7 万物质 + 12 张参考表）；
@@ -269,9 +274,14 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 - **Multi-Ion Metathesis & Hydrate Conservation**:
   - Extracts shared solubility rules into `ionicSolubilityRules.ts` (adding `Al³⁺ + OH⁻ → Al(OH)₃↓`) and rewrites `buildIonicPrecipitationProducts` to collect all ions and waters of crystallization, fixing `[OH⁻]` mislabeling and `Al³⁺` profiling.
   - Verified strictly atom- and charge-conserved for `2 KAl(SO₄)₂·12H₂O + 3 Ba(OH)₂ ⟶ 2 Al(OH)₃↓ + 3 BaSO₄↓ + K₂SO₄ + 24 H₂O` and `Al₂(SO₄)₃ + 6 NaOH ⟶ 2 Al(OH)₃↓ + 3 Na₂SO₄`.
-- **Regression Suite & High-Frequency Fuzzer Hardening**:
+- **`.r2c` Project Files, Carbene 3D/Intermediates & `P₄S₃` Cage Perspective Polish**:
+  - Introduces the dedicated `.r2c` (`schemaVersion: 2`) project format with `Ctrl+S` atomic in-place save (with path/extension safety guards), `Ctrl+Shift+S` Save As, and backward-compatible `.chemdoc` import.
+  - Refactors the Carbene tutorial into inline expandable intermediates (`[Cl₃C⁻]`, `[1,3-diradical]`, `[singlet carbene concerted TS‡]`), fixes 3D hydrogen loss via `ChemGraph.sdf_3d` persistence, and fixes linear singlet carbene 3D artifacts (`exportV2000Molfile` emits `val=2` + `M  RAD  1` with bent VSEPR enforcement in `ocl.worker.ts`).
+  - Corrects front solid-wedge orientation on the convex `P₄S₃` cage, adds crossing-bond gap halos beneath foreground wedges, widens lone-pair clearance, allows 2-line wrapping for long IUPAC subtitles, and extracts `QUICK_SUBSTANCE_PRESETS` to `src/data/quick_substance_presets.json`.
+- **General Inorganic/Organic Rules & Regression Suite (`119/119 PASS`)**:
+  - Adds `inorganicGeneralRules.ts` covering single-reactant thermal decomposition, oxide/peroxide/halide/sulfur/silicate reactions, 3-component `Cl₂ + SO₂ + H₂O`, thiosulfate disproportionation, catalytic hydrogenation (`Pd/Pt/Ni`), and ester saponification under strict atom/charge conservation, passing `61/61` university-standard reaction benchmarks.
   - Covers top uncovered fuzzer patterns with generalizable chemistry: **thermal decarboxylation of malonic (`≥ 403 K`) & β-keto (`≥ 333 K`) acids** via 6-membered cyclic TS, **`Cl₂/Br₂ + H₂O₂ → 2 HX + O₂↑`**, **Scheele's `MnO₂ + 4 HCl —[Δ]→ MnCl₂ + Cl₂↑ + 2 H₂O`**, high-T/Fe/Ag⁺ `H₂O₂` decomposition, and weak-base `pKaH` guards for diazines, naphthyridinones, and O-sulfonyl hydroxylamines, plus a global **Chirality Labels (`R/S · E/Z`)** toggle in the topbar **View** menu.
-  - Adds kernel regression tests `#112`–`#115` (**`115/115 PASS`**), passes all `559/559` WCAG theme-contrast checks, and passes `160/160` judged cases (`0` failures) in the 200-case full-stack fuzzer run.
+  - Passes all **`119/119`** kernel regression tests, all `559/559` WCAG theme-contrast checks, and `160/160` judged cases (`0` failures) in the 200-case full-stack fuzzer run.
 
 ### What's New in v0.7.2
 
@@ -357,7 +367,7 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
 - **Experimental Spectra Overlay, HRMS Fine Isotopes, Weighing Prep Sheet & Titration Beaker**: Drag-and-drop `.jdx`/`.dx`/`.csv` spectra for mirror overlay comparison with automated `CDCl₃/H₂O/EtOAc` solvent-residue flagging; exact polynomial-convolved HRMS isotope clusters (`Cl 3:1`, `Br 1:1`, transition metals) + ppm reverse-formula solver; multi-step reaction stoichiometry weighing sheets (`g`/`mg`/`mL` with printable HTML/CSV export); and an interactive indicator-colored titration beaker synchronized with `dpH/dV` derivative peaks and $\alpha_0\text{–}\alpha_n$ microspecies bars.
 - **Spectroscopy, Descriptors, 4-Tier Systematic Naming & Biopolymers**: ¹H/¹³C NMR (HOSE codes, solvent switching, interactive peak-to-atom highlighting), IR, CIP `(R)/(S)` & `(E)/(Z)`, LogP/TPSA, Hückel MO, CFT complexes, Hammett pKa microspecies, multi-step retrosynthesis trees, **4-tier Structure → Name resolution (`L1 Core 10k+ idCode` → `L2 557k SQLite` → `L3 PubChem InChIKey/IUPAC` → `L4 Deterministic IUPAC + CCS 2017 Chinese Translator`)**, peptide/DNA/RNA/HELM v2 builders (`pep:AGFV`, `dna:ATGC`, `rna:AUGC`), and OCSR image-to-structure recognition.
 - **Tier 0 Instant 10k+ + Tier 1 Core 567k SQLite + PubChem**: Built-in **10,000+ Tier 0** curated compounds (`< 2 ms` in-memory fast path in both the upgraded searchable **Add Substance** modal and the **Encyclopedia**, with GHS hazard labels, safety notes & typical uses where available; organized into 8 categories including the new **Gases & Elements**), seamlessly backed by **Tier 1 Core v2.0.0 (`carbene_core.sqlite`)** containing **567,468 deduplicated compounds** (with `ghs_codes` and `XLogP`) plus **12 chemistry reference tables** (2,030 NASA Glenn CEA inorganic thermo entries, 98 E° couples, K<sub>sp</sub>, pK<sub>a</sub>, solvent NMR residual peaks, IR/NMR reference bands; `< 1 ms` warm FTS5/indexed lookups), and online PubChem + Wikidata fallback.
-- **ELN Export & Publication Formats**: One-click **ELN Lab Sheet Export** converts reactant mass to exact **liquid volume (`mL`/`μL`)** using density metadata and exports Markdown (`.md`), print-ready HTML/PDF with embedded ACS SVG schemes, and Excel CSV (`.csv`), alongside reversible **Smart-PNG**, ACS SVG, LaTeX `\chemfig`, V2000 `.mol`/`.sdf`/`.cdxml`, and `.chemdoc`.
+- **ELN Export & Publication Formats**: One-click **ELN Lab Sheet Export** converts reactant mass to exact **liquid volume (`mL`/`μL`)** using density metadata and exports Markdown (`.md`), print-ready HTML/PDF with embedded ACS SVG schemes, and Excel CSV (`.csv`), alongside reversible **Smart-PNG**, ACS SVG, LaTeX `\chemfig`, V2000 `.mol`/`.sdf`/`.cdxml`, and `.r2c`/`.chemdoc` project files.
 - **AI Chemistry Copilot**: Zero hardcoded keys (stored locally in `data/config.json`); connects to Gemini, DeepSeek, local Qwen/Ollama/vLLM, or any OpenAI-compatible API with reasoning trace display, read-only KB tool calls, and human-approved multi-reactant canvas writes.
 
 ### Quick Start & Optional Engines

@@ -200,8 +200,14 @@ pub fn load_app_config_json(app: &AppHandle) -> Result<Option<String>, String> {
 pub fn save_app_config_json(app: &AppHandle, config_json: &str) -> Result<String, String> {
     let (root, _) = resolve_data_root(app)?;
     let cfg_path = root.join("config.json");
-    std::fs::write(&cfg_path, config_json)
+    let tmp_path = root.join("config.json.tmp");
+    std::fs::write(&tmp_path, config_json)
         .map_err(|e| format!("写入配置文件失败: {e}"))?;
+    if std::fs::rename(&tmp_path, &cfg_path).is_err() {
+        std::fs::write(&cfg_path, config_json)
+            .map_err(|e| format!("写入配置文件失败: {e}"))?;
+        let _ = std::fs::remove_file(&tmp_path);
+    }
     Ok(cfg_path.to_string_lossy().to_string())
 }
 
@@ -388,8 +394,31 @@ pub async fn save_text_dialog(
 }
 
 pub fn write_text_file_to_path(path: &str, content: &str) -> Result<String, String> {
-    let path_buf = PathBuf::from(path);
-    std::fs::write(&path_buf, content).map_err(|e| format!("写入文件失败: {e}"))?;
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("保存路径不能为空".to_string());
+    }
+    let path_buf = PathBuf::from(trimmed);
+    if path_buf
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("拒绝写入包含上级目录跳转（..）的路径".to_string());
+    }
+    let ext = path_buf
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext != "r2c" && ext != "chemdoc" {
+        return Err(format!("原路径静默保存仅允许 .r2c / .chemdoc 工程文件，拒绝扩展名: .{ext}"));
+    }
+    let tmp_path = path_buf.with_extension(format!("{ext}.tmp"));
+    std::fs::write(&tmp_path, content).map_err(|e| format!("写入临时工程文件失败: {e}"))?;
+    if std::fs::rename(&tmp_path, &path_buf).is_err() {
+        std::fs::write(&path_buf, content).map_err(|e| format!("写入文件失败: {e}"))?;
+        let _ = std::fs::remove_file(&tmp_path);
+    }
     Ok(path_buf.to_string_lossy().to_string())
 }
 

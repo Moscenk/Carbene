@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ClipboardCopy,
@@ -86,26 +86,75 @@ export const ExportEnginesModal: React.FC = () => {
   const [svgPreview, setSvgPreview] = useState('');
   const [chemfig, setChemfig] = useState('');
   const [notice, setNotice] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
 
   const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
 
+  const schemeSvg = useMemo(() => {
+    if (!open || tab !== 'publication') return '';
+    return exportPublicationSchemeSvg(doc, journalPreset, {
+      monochrome: pubMonochrome,
+      showConditions: pubShowConditions,
+      showYields: pubShowYields,
+      showFormulas: pubShowFormulas,
+      showTitle: pubShowTitle,
+      bondStrokeWidth: pubStrokeWidth,
+    });
+  }, [
+    open,
+    tab,
+    doc,
+    journalPreset,
+    pubMonochrome,
+    pubShowConditions,
+    pubShowYields,
+    pubShowFormulas,
+    pubShowTitle,
+    pubStrokeWidth,
+  ]);
+
+  const sopText = useMemo(() => {
+    if (!open || tab !== 'publication') return '';
+    return generateExperimentalProcedure(doc, sopLang);
+  }, [open, tab, doc, sopLang]);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (!open || !activeNode) return;
+    let cancelled = false;
     void (async () => {
       const [svg, tex] = await Promise.all([
         exportGraphAcsSvg(activeNode.graph),
         exportGraphChemfig(activeNode.graph),
       ]);
-      setSvgPreview(svg);
-      setChemfig(tex);
+      if (!cancelled) {
+        setSvgPreview(svg);
+        setChemfig(tex);
+      }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [open, activeNode]);
 
   if (!open) return null;
 
   const flash = (msg: string) => {
     setNotice({ text: msg, kind: 'ok' });
-    window.setTimeout(() => setNotice(null), 2400);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setNotice(null);
+    }, 2400);
   };
 
   const handleCopyPng = async () => {
@@ -209,17 +258,7 @@ export const ExportEnginesModal: React.FC = () => {
             </div>
           )}
 
-          {tab === 'publication' ? (() => {
-            const schemeSvg = exportPublicationSchemeSvg(doc, journalPreset, {
-              monochrome: pubMonochrome,
-              showConditions: pubShowConditions,
-              showYields: pubShowYields,
-              showFormulas: pubShowFormulas,
-              showTitle: pubShowTitle,
-              bondStrokeWidth: pubStrokeWidth,
-            });
-            const sopText = generateExperimentalProcedure(doc, sopLang);
-            return (
+          {tab === 'publication' ? (
               <div className="space-y-4 select-text">
                 <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -482,8 +521,7 @@ export const ExportEnginesModal: React.FC = () => {
                   </div>
                 </div>
               </div>
-            );
-          })() : (
+          ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <button

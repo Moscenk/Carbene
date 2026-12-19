@@ -409,7 +409,20 @@ function savePersistedWorkspaceTabs(
         viewport: t.viewport,
       };
     });
-    const serialized = JSON.stringify({ tabs: compact, activeTabId });
+    let serialized = JSON.stringify({ tabs: compact, activeTabId });
+    if (serialized.length > 2 * 1024 * 1024) {
+      // 若多标签页含大量 xTB 3D SDF 缓存导致超限，自动剥离可重建的 sdf_3d 字段再持久化
+      const lean = compact.map((t) => ({
+        ...t,
+        doc: {
+          ...t.doc,
+          nodes: t.doc.nodes.map((n) =>
+            n.graph.sdf_3d ? { ...n, graph: { ...n.graph, sdf_3d: null } } : n
+          ),
+        },
+      }));
+      serialized = JSON.stringify({ tabs: lean, activeTabId });
+    }
     if (serialized.length <= 2 * 1024 * 1024) {
       localStorage.setItem(TABS_STORAGE_KEY, serialized);
     }
@@ -4616,7 +4629,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         : n
     );
     set({
-      undoStack: [...undoStack.slice(-29), JSON.parse(JSON.stringify(doc))],
+      undoStack: [
+        ...undoStack.slice(-29),
+        typeof structuredClone === 'function' ? structuredClone(doc) : (JSON.parse(JSON.stringify(doc)) as CanvasDocument),
+      ],
       redoStack: [],
       doc: { ...doc, nodes: nextNodes },
       statusMessage: `已更新「${newTitle?.trim() || target.title}」的分子结构`,

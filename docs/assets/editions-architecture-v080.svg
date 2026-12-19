@@ -91,9 +91,9 @@
   <rect x="48" y="420" width="5" height="5" fill="#C8231B" />
   <text x="60" y="429" class="body">5 档 2D 原子显示 · 智能避碰</text>
   <rect x="48" y="444" width="5" height="5" fill="#C8231B" />
-  <text x="60" y="453" class="body">楔形/虚线键覆盖显式氢</text>
+  <text x="60" y="453" class="body">楔形/虚线键 · P₄S₃ 断口透视</text>
   <rect x="48" y="468" width="5" height="5" fill="#C8231B" />
-  <text x="60" y="477" class="body">Diels–Alder 动力学与 endo 键</text>
+  <text x="60" y="477" class="body">卡宾中间体 · DA endo 立体化学</text>
   <rect x="48" y="492" width="5" height="5" fill="#C8231B" />
   <text x="60" y="501" class="body">25 套动态机理图谱 + 189+ 库</text>
 
@@ -102,7 +102,7 @@
   <text x="316" y="389" class="h2">3D · 量子与物性</text>
   <line x1="316" y1="401" x2="536" y2="401" stroke="#E7E2D7" />
   <rect x="316" y="420" width="5" height="5" fill="#C8231B" />
-  <text x="328" y="429" class="body">3D 离子放置 · 遮挡安全键</text>
+  <text x="328" y="429" class="body">含氢 3D 构象 · 卡宾 VSEPR 弯曲</text>
   <rect x="316" y="444" width="5" height="5" fill="#C8231B" />
   <text x="328" y="453" class="body">Web UFF/EEQ + NEB · GFN2-xTB</text>
   <rect x="316" y="468" width="5" height="5" fill="#C8231B" />
@@ -128,13 +128,13 @@
   <text x="852" y="389" class="h2">正确性与回归门禁</text>
   <line x1="852" y1="401" x2="1072" y2="401" stroke="#E7E2D7" />
   <rect x="852" y="420" width="5" height="5" fill="#C8231B" />
-  <text x="864" y="429" class="body">多离子复分解完整配平</text>
+  <text x="864" y="429" class="body">无机/有机通则 · 守恒门控</text>
   <rect x="852" y="444" width="5" height="5" fill="#C8231B" />
-  <text x="864" y="453" class="body">pKa-Eq 保护 · 能垒下界</text>
+  <text x="864" y="453" class="body">pKa-Eq 保护 · 能垒物理下界</text>
   <rect x="852" y="468" width="5" height="5" fill="#C8231B" />
-  <text x="864" y="477" class="body">115 项回归测试 · 黄金基准</text>
+  <text x="864" y="477" class="body">119 项回归测试 · 61/61 反应集</text>
   <rect x="852" y="492" width="5" height="5" fill="#C8231B" />
-  <text x="864" y="501" class="body">离线刷题巡检 · 零回归</text>
+  <text x="864" y="501" class="body">.r2c 工程文件 · 零回归门禁</text>
 
   <!-- 03 Editions -->
   <rect x="32" y="552" width="8" height="8" fill="#C8231B" />

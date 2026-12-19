@@ -47,8 +47,21 @@ fn extract_reasoning_delta(delta_obj: &serde_json::Value) -> Option<String> {
     None
 }
 
+fn validate_http_base_url(base_url: &str) -> Result<String, String> {
+    let base = base_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err("请先填写 Base URL".to_string());
+    }
+    let lower = base.to_ascii_lowercase();
+    if !lower.starts_with("https://") && !lower.starts_with("http://") {
+        return Err("Base URL 仅支持 http:// 或 https:// 协议".to_string());
+    }
+    Ok(base.to_string())
+}
+
 pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<(), String> {
-    let url = format!("{}/chat/completions", req.base_url.trim_end_matches('/'));
+    let base = validate_http_base_url(&req.base_url)?;
+    let url = format!("{base}/chat/completions");
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(15))
         .read_timeout(std::time::Duration::from_secs(90))
@@ -197,10 +210,7 @@ pub async fn fetch_openai_models(
     base_url: String,
     api_key: String,
 ) -> Result<Vec<String>, String> {
-    let base = base_url.trim().trim_end_matches('/');
-    if base.is_empty() {
-        return Err("请先填写 Base URL".to_string());
-    }
+    let base = validate_http_base_url(&base_url)?;
     let url = format!("{base}/models");
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
