@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::OnceLock;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -655,63 +656,301 @@ fn lookup_builtin_inorganic_meta(hill: &str) -> Option<(&'static str, &'static s
     }
 }
 
-/// 常见未入 NASA CEA 高温燃烧表的固态碱金属/卤素/拟卤素物种标准 ΔGf°(298) / ΔHf°(298) 基线 (kJ/mol)
-fn fallback_standard_thermo_kj(hill: &str) -> Option<(f64, f64)> {
-    match hill {
-        "N3Na" | "NaN3" => Some((93.7, 21.7)),
-        "KN3" => Some((101.0, 29.0)),
-        "LiN3" => Some((105.0, 32.0)),
-        "BrN3" => Some((285.0, 290.0)),
-        "ClN3" => Some((275.0, 280.0)),
-        "IN3" => Some((300.0, 305.0)),
-        "BrNa" | "NaBr" => Some((-349.0, -361.1)),
-        "BrK" | "KBr" => Some((-380.7, -393.8)),
-        "BrLi" | "LiBr" => Some((-342.0, -351.2)),
-        "ClNa" | "NaCl" => Some((-384.1, -411.2)),
-        "ClK" | "KCl" => Some((-408.5, -436.7)),
-        "ClLi" | "LiCl" => Some((-384.4, -408.6)),
-        "INa" | "NaI" => Some((-286.1, -287.8)),
-        "IK" | "KI" => Some((-324.9, -327.9)),
-        "ILi" | "LiI" => Some((-270.3, -270.4)),
-        "CKNS" | "KSCN" => Some((-154.0, -172.0)),
-        "CNNaS" | "NaSCN" => Some((-148.0, -166.0)),
-        // 常见锰氧化物与过氧化氢标准 ΔGf°(298) / ΔHf°(298) (NIST-JANAF / CRC, kJ/mol)
-        "MnO2" | "O2Mn" => Some((-465.14, -520.03)),
-        "MnO" | "OMn" => Some((-362.90, -385.22)),
-        "Mn2O3" | "O3Mn2" => Some((-881.1, -959.0)),
-        "Mn3O4" | "O4Mn3" => Some((-1283.2, -1387.8)),
-        "H2O2" => Some((-120.35, -187.78)),
-        // 常见氯酸盐、高氯酸盐与硝酸盐标准 ΔGf°(298) / ΔHf°(298) (NIST-JANAF / CRC, kJ/mol)
-        "ClKO3" | "KClO3" => Some((-296.25, -397.73)),
-        "ClNaO3" | "NaClO3" => Some((-262.3, -365.77)),
-        "ClKO4" | "KClO4" => Some((-303.1, -432.75)),
-        "KNO3" => Some((-394.86, -494.63)),
-        "NNaO3" | "NaNO3" => Some((-367.0, -467.85)),
-        _ => None,
-    }
+#[derive(Debug, Clone, Deserialize)]
+struct ThermoSupplementFile {
+    crystal_water_increment: CrystalWaterIncrement,
+    species: Vec<ThermoSupplementSpecies>,
+    aqueous_ions: Vec<ThermoAqueousIon>,
 }
 
-/// 统一第三定律绝对基准离线热力学参数：(ΔHf°(298) [kJ/mol], S°(298) [J/(mol·K)], Cp(298) [J/(mol·K)])
-/// 用于与 NASA9 多项式 G_abs(T) = H°(T) - T·S°(T) 在严格同一零点尺度下参与 LP 最小化与 ΔrG 计算。
+#[derive(Debug, Clone, Deserialize)]
+struct CrystalWaterIncrement {
+    hf_298_kj: f64,
+    s_298_j: f64,
+    cp_298_j: f64,
+    #[allow(dead_code)]
+    gf_298_kj: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct ThermoSupplementSpecies {
+    hill: String,
+    #[serde(default)]
+    aliases: Vec<String>,
+    phase: String,
+    gf_298_kj: f64,
+    hf_298_kj: f64,
+    s_298_j: f64,
+    cp_298_j: f64,
+    #[serde(default)]
+    ambient_candidate: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct ThermoAqueousIon {
+    #[allow(dead_code)]
+    formula: String,
+    elements: HashMap<String, f64>,
+    charge: i32,
+    hf_298_kj: f64,
+    s_298_j: f64,
+    #[allow(dead_code)]
+    gf_298_kj: f64,
+}
+
+struct ThermoSupplementDb {
+    by_formula: HashMap<String, ThermoSupplementSpecies>,
+    ambient_species: Vec<(String, String)>,
+    aqueous_ions: Vec<ThermoAqueousIon>,
+    crystal_water: CrystalWaterIncrement,
+}
+
+fn thermo_supplement_db() -> &'static ThermoSupplementDb {
+    static DB: OnceLock<ThermoSupplementDb> = OnceLock::new();
+    DB.get_or_init(|| {
+        let raw = include_str!("../../public/data/kb/thermo_supplement.json");
+        let parsed: ThermoSupplementFile = serde_json::from_str(raw).unwrap_or(ThermoSupplementFile {
+            crystal_water_increment: CrystalWaterIncrement {
+                hf_298_kj: -292.0,
+                s_298_j: 42.0,
+                cp_298_j: 40.0,
+                gf_298_kj: -242.0,
+            },
+            species: Vec::new(),
+            aqueous_ions: Vec::new(),
+        });
+        let mut by_formula = HashMap::new();
+        let mut ambient_species = Vec::new();
+        for sp in parsed.species {
+            if sp.ambient_candidate {
+                ambient_species.push((sp.hill.clone(), sp.phase.clone()));
+            }
+            for alias in &sp.aliases {
+                by_formula.insert(alias.clone(), sp.clone());
+            }
+            by_formula.insert(sp.hill.clone(), sp);
+        }
+        ThermoSupplementDb {
+            by_formula,
+            ambient_species,
+            aqueous_ions: parsed.aqueous_ions,
+            crystal_water: parsed.crystal_water_increment,
+        }
+    })
+}
+
+/// 从外部数据文件 public/data/kb/thermo_supplement.json 查询标准 ΔGf°(298) / ΔHf°(298) (kJ/mol)
+fn fallback_standard_thermo_kj(hill: &str) -> Option<(f64, f64)> {
+    let sp = thermo_supplement_db().by_formula.get(hill)?;
+    Some((sp.gf_298_kj, sp.hf_298_kj))
+}
+
+/// 从外部数据文件 public/data/kb/thermo_supplement.json 查询第三定律参数 (ΔHf°(298), S°(298), Cp(298))
 fn fallback_third_law_thermo(hill: &str) -> Option<(f64, f64, f64)> {
-    match hill {
-        "MnO2" | "O2Mn" => Some((-520.03, 53.05, 54.14)),
-        "MnO" | "OMn" => Some((-385.22, 59.71, 45.44)),
-        "Mn2O3" | "O3Mn2" => Some((-959.0, 110.5, 107.7)),
-        "Mn3O4" | "O4Mn3" => Some((-1387.8, 155.6, 139.7)),
-        "H2O" => Some((-285.83, 69.95, 75.33)),
-        "H2O2" => Some((-187.78, 109.6, 89.1)),
-        "ClKO3" | "KClO3" => Some((-397.73, 143.1, 100.25)),
-        "ClNaO3" | "NaClO3" => Some((-365.77, 123.4, 100.0)),
-        "ClKO4" | "KClO4" => Some((-432.75, 151.0, 112.4)),
-        "KNO3" => Some((-494.63, 133.05, 96.4)),
-        "NNaO3" | "NaNO3" => Some((-467.85, 116.52, 92.88)),
-        "ClK" | "KCl" => Some((-436.75, 82.55, 51.30)),
-        "ClNa" | "NaCl" => Some((-411.15, 72.13, 50.50)),
-        "N3Na" | "NaN3" => Some((21.71, 96.86, 76.61)),
-        "KN3" => Some((-1.4, 104.2, 76.9)),
-        _ => None,
+    let sp = thermo_supplement_db().by_formula.get(hill)?;
+    Some((sp.hf_298_kj, sp.s_298_j, sp.cp_298_j))
+}
+
+fn format_hill_from_map(elems: &BTreeMap<String, f64>) -> String {
+    let mut keys: Vec<&String> = elems
+        .iter()
+        .filter(|(_, v)| **v > 1e-6)
+        .map(|(k, _)| k)
+        .collect();
+    let has_c = keys.iter().any(|k| k.as_str() == "C");
+    keys.sort_by(|a, b| {
+        if has_c {
+            let rank = |s: &str| match s {
+                "C" => 0,
+                "H" => 1,
+                _ => 2,
+            };
+            rank(a).cmp(&rank(b)).then_with(|| a.cmp(b))
+        } else {
+            a.cmp(b)
+        }
+    });
+    let mut out = String::new();
+    for k in keys {
+        let cnt = elems[k].round() as i64;
+        if cnt <= 0 {
+            continue;
+        }
+        out.push_str(k);
+        if cnt > 1 {
+            out.push_str(&cnt.to_string());
+        }
     }
+    out
+}
+
+/// 通用无机盐/水合物第三定律热力学估算器（无硬编码单化合物）：
+/// 1) 结晶水剥离：若剥离 n·H2O (n = 1..24) 后无水核命中 NASA9 或补充数据表，按 Glasser-Jenkins 结晶水增量累加；
+/// 2) 离子加和分解：若无水盐仍未命中，按 NBS/Wagman 水相离子表搜索满足元素守恒与电中性的阳/阴离子组合估算第三定律 (H(T), G_abs(T))。
+fn estimate_inorganic_third_law_thermo(
+    elems: &BTreeMap<String, f64>,
+    candidates: &[CeaSpecies],
+    temp_k: f64,
+) -> Option<(f64, f64)> {
+    let db = thermo_supplement_db();
+    let h_cnt = elems.get("H").copied().unwrap_or(0.0);
+    let o_cnt = elems.get("O").copied().unwrap_or(0.0);
+    let max_waters = ((h_cnt / 2.0).floor().min(o_cnt.floor()) as i32).min(24);
+
+    // 1) 优先尝试剥离结晶水 n·H2O 并查询无水核
+    for n_w in 1..=max_waters {
+        let mut core = elems.clone();
+        let nh = h_cnt - 2.0 * (n_w as f64);
+        let no = o_cnt - (n_w as f64);
+        if nh < -1e-6 || no < -1e-6 {
+            continue;
+        }
+        if nh <= 1e-6 {
+            core.remove("H");
+        } else {
+            core.insert("H".to_string(), nh);
+        }
+        if no <= 1e-6 {
+            core.remove("O");
+        } else {
+            core.insert("O".to_string(), no);
+        }
+        if core.is_empty() {
+            continue;
+        }
+        let core_hill = format_hill_from_map(&core);
+        let (wh, wg) = eval_third_law_approx(
+            db.crystal_water.hf_298_kj,
+            db.crystal_water.s_298_j,
+            db.crystal_water.cp_298_j,
+            temp_k,
+        );
+        if let Some(sp) = candidates
+            .iter()
+            .filter(|c| c.formula_ascii == core_hill)
+            .min_by(|a, b| a.g_kj.partial_cmp(&b.g_kj).unwrap_or(std::cmp::Ordering::Equal))
+        {
+            return Some((sp.h_kj + wh * (n_w as f64), sp.g_kj + wg * (n_w as f64)));
+        }
+        if let Some((hf, s298, cp)) = fallback_third_law_thermo(&core_hill) {
+            let (ch, cg) = eval_third_law_approx(hf, s298, cp, temp_k);
+            return Some((ch + wh * (n_w as f64), cg + wg * (n_w as f64)));
+        }
+    }
+
+    // 2) 通用阳离子 + 阴离子电中性加和估算（支持单盐、复盐、氢氧化物及水合盐）
+    for n_w in 0..=max_waters {
+        let mut core = elems.clone();
+        if n_w > 0 {
+            let nh = h_cnt - 2.0 * (n_w as f64);
+            let no = o_cnt - (n_w as f64);
+            if nh < -1e-6 || no < -1e-6 {
+                continue;
+            }
+            if nh <= 1e-6 {
+                core.remove("H");
+            } else {
+                core.insert("H".to_string(), nh);
+            }
+            if no <= 1e-6 {
+                core.remove("O");
+            } else {
+                core.insert("O".to_string(), no);
+            }
+        }
+        if core.is_empty() {
+            continue;
+        }
+        let cations: Vec<&ThermoAqueousIon> = db
+            .aqueous_ions
+            .iter()
+            .filter(|ion| {
+                ion.charge > 0
+                    && ion.elements.iter().all(|(el, cnt)| core.get(el).copied().unwrap_or(0.0) + 1e-6 >= *cnt)
+            })
+            .collect();
+        let anions: Vec<&ThermoAqueousIon> = db
+            .aqueous_ions
+            .iter()
+            .filter(|ion| {
+                ion.charge < 0
+                    && ion.elements.iter().all(|(el, cnt)| core.get(el).copied().unwrap_or(0.0) + 1e-6 >= *cnt)
+            })
+            .collect();
+        if cations.is_empty() || anions.is_empty() {
+            continue;
+        }
+        // 贪心扣减唯一金属阳离子与特征含氧酸根/卤离子
+        let mut rem = core.clone();
+        let mut total_charge: i32 = 0;
+        let mut hf_sum = 0.0;
+        let mut s_sum = 0.0;
+        let mut matched_ions = 0usize;
+
+        for cat in &cations {
+            if cat.elements.len() == 1 && !cat.elements.contains_key("H") {
+                let (el, _) = cat.elements.iter().next().unwrap();
+                let cnt = rem.get(el).copied().unwrap_or(0.0).round() as i32;
+                if cnt > 0 {
+                    rem.remove(el);
+                    total_charge += cat.charge * cnt;
+                    hf_sum += cat.hf_298_kj * (cnt as f64);
+                    s_sum += cat.s_298_j * (cnt as f64);
+                    matched_ions += 1;
+                }
+            }
+        }
+        if total_charge <= 0 {
+            continue;
+        }
+        // 匹配阴离子（优先多原子含氧酸根，如 SO4 2- / CO3 2- / NO3- / PO4 3- / OH-）
+        let mut sorted_anions = anions.clone();
+        sorted_anions.sort_by(|a, b| b.elements.len().cmp(&a.elements.len()));
+        for an in sorted_anions {
+            let max_times = an
+                .elements
+                .iter()
+                .map(|(el, c)| (rem.get(el).copied().unwrap_or(0.0) / *c).floor() as i32)
+                .min()
+                .unwrap_or(0);
+            let need = total_charge / (-an.charge);
+            let take = max_times.min(need);
+            if take > 0 {
+                for (el, c) in &an.elements {
+                    let next_v = rem.get(el).copied().unwrap_or(0.0) - *c * (take as f64);
+                    if next_v <= 1e-6 {
+                        rem.remove(el);
+                    } else {
+                        rem.insert(el.clone(), next_v);
+                    }
+                }
+                total_charge += an.charge * take;
+                hf_sum += an.hf_298_kj * (take as f64);
+                s_sum += an.s_298_j * (take as f64);
+                matched_ions += 1;
+            }
+        }
+        if total_charge == 0 && rem.is_empty() && matched_ions >= 2 {
+            // 固相近似热容按每重原子 ~25 J/(mol·K) 估算（Dulong-Petit / Neumann-Kopp 定律）
+            let atom_total: f64 = core.values().sum();
+            let cp_est = (atom_total * 24.0).clamp(40.0, 450.0);
+            let s_pos = s_sum.max(atom_total * 18.0);
+            let (mut h_t, mut g_t) = eval_third_law_approx(hf_sum, s_pos, cp_est, temp_k);
+            if n_w > 0 {
+                let (wh, wg) = eval_third_law_approx(
+                    db.crystal_water.hf_298_kj,
+                    db.crystal_water.s_298_j,
+                    db.crystal_water.cp_298_j,
+                    temp_k,
+                );
+                h_t += wh * (n_w as f64);
+                g_t += wg * (n_w as f64);
+            }
+            return Some((h_t, g_t));
+        }
+    }
+
+    None
 }
 
 /// 按第三定律绝对基准近似计算 H(T) 与 G_abs(T) = H(T) - T·S(T) (kJ/mol)，与 eval_nasa9_thermo 完全同尺度
@@ -1693,24 +1932,9 @@ pub fn solve_equilibrium_with_conn(
         }
     }
 
-    // 补录常温固态/液态标准物种（严格采用第三定律绝对基准 G_abs(T) = H(T) - T·S(T)，与 NASA9 同零点尺度）
-    let ambient_fallback_species: &[(&str, &str)] = &[
-        ("MnO2", "solid"),
-        ("MnO", "solid"),
-        ("Mn2O3", "solid"),
-        ("Mn3O4", "solid"),
-        ("H2O", "liquid"),
-        ("H2O2", "liquid"),
-        ("ClKO3", "solid"),
-        ("ClNaO3", "solid"),
-        ("ClKO4", "solid"),
-        ("KNO3", "solid"),
-        ("NNaO3", "solid"),
-        ("ClK", "solid"),
-        ("ClNa", "solid"),
-    ];
-    for &(formula_ascii, phase) in ambient_fallback_species {
-        let key = (formula_ascii.to_string(), phase.to_string());
+    // 补录外部数据文件 thermo_supplement.json 中的常温固态/液态标准物种（与 NASA9 同零点尺度）
+    for (formula_ascii, phase) in &thermo_supplement_db().ambient_species {
+        let key = (formula_ascii.clone(), phase.clone());
         if best_by_key.contains_key(&key) {
             continue;
         }
@@ -1797,8 +2021,9 @@ pub fn solve_equilibrium_with_conn(
     let mut r_thermo_map: HashMap<String, (f64, f64)> = HashMap::new();
     let mut all_reactants_found = true;
     let mut used_fallback_baseline = false;
+    let mut used_thermo_estimator = false;
     let mut missing_reactants: Vec<String> = Vec::new();
-    for (r_hill, _, moles) in &reactant_elems {
+    for (r_hill, r_elems, moles) in &reactant_elems {
         if let Some(sp) = candidates
             .iter()
             .filter(|c| &c.formula_ascii == r_hill)
@@ -1813,6 +2038,11 @@ pub fn solve_equilibrium_with_conn(
             r_total_h += h_t * moles;
             r_thermo_map.insert(r_hill.clone(), (g_t, h_t));
             used_fallback_baseline = true;
+        } else if let Some((h_t, g_t)) = estimate_inorganic_third_law_thermo(r_elems, &candidates, temp_k) {
+            r_total_g += g_t * moles;
+            r_total_h += h_t * moles;
+            r_thermo_map.insert(r_hill.clone(), (g_t, h_t));
+            used_thermo_estimator = true;
         } else if let Some((gf_298, hf_298)) = fallback_standard_thermo_kj(r_hill) {
             r_total_g += gf_298 * moles;
             r_total_h += hf_298 * moles;
@@ -2305,9 +2535,13 @@ pub fn solve_equilibrium_with_conn(
             "NASA9 吉布斯自由能最小化求解（{cond_tag}，{n} 个热力学候选物种）：部分反应物（{}）缺失标准 ΔGf° 数据，仅输出产物方向与化学计量{sub_suffix}",
             missing_reactants.join("、")
         )
+    } else if used_thermo_estimator {
+        format!(
+            "NASA9 吉布斯自由能最小化求解（{cond_tag}，{n} 个热力学候选物种，已启用水相离子/水合物热力学估算器）：总 ΔrG ≈ {dg_round:+.1} kJ/mol，总 ΔrH ≈ {dh_round:+.1} kJ/mol{sub_suffix}"
+        )
     } else if used_fallback_baseline {
         format!(
-            "NASA9 吉布斯自由能最小化求解（{cond_tag}，{n} 个热力学候选物种，已补充标准 ΔGf°(298) 基线）：总 ΔrG = {dg_round:+.1} kJ/mol，总 ΔrH = {dh_round:+.1} kJ/mol{sub_suffix}"
+            "NASA9 吉布斯自由能最小化求解（{cond_tag}，{n} 个热力学候选物种，已补充离线标准 ΔGf°(298) 数据表）：总 ΔrG = {dg_round:+.1} kJ/mol，总 ΔrH = {dh_round:+.1} kJ/mol{sub_suffix}"
         )
     } else {
         format!(
@@ -2321,8 +2555,11 @@ pub fn solve_equilibrium_with_conn(
     if !sub_reaction_notes.is_empty() {
         diagnostics.push(format!("检测到 {} 个元素互不交叉的独立子反应：{}", sub_reaction_notes.len(), sub_reaction_notes.join(" ； ")));
     }
+    if used_thermo_estimator {
+        diagnostics.push("已通过水相离子加和/结晶水增量热力学估算器补齐反应物基线（ΔrG 为估算值）".to_string());
+    }
     if used_fallback_baseline {
-        diagnostics.push("已补充离线标准 ΔGf°(298) 基线数据计算 ΔrG".to_string());
+        diagnostics.push("已补充离线标准 ΔGf°(298) 数据表（thermo_supplement.json）计算 ΔrG".to_string());
     }
     if !all_reactants_found {
         diagnostics.push(format!(

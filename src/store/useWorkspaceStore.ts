@@ -303,7 +303,7 @@ export interface EdgeThermoEntry {
   deltaGDaggerKjMol?: number | null;
   barrierSource?: 'GFN2-xTB-TS' | 'BEP-Est' | 'Kinetic-Rule';
   halfLifeLabel?: string;
-  source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox' | 'Inorganic-GEM' | 'pKa-Eq';
+  source: 'GFN2-xTB' | 'L1-BDE-Est' | 'E0-Redox' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est';
   tempK: number;
   pressureAtm?: number;
   solvent?: SandboxSolvent;

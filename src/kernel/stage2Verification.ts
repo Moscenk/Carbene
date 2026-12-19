@@ -1,5 +1,6 @@
 import * as OCL from 'openchemlib';
 import { identifyCatalyst } from './catalystRegistry';
+import { estimateReactionDeltaGBenson } from './thermoGroupEstimator';
 import { analyzeGraphLocal, computeSummary, elementByNum } from './localKernel';
 import {
   autoCompleteSmallByproducts,
@@ -2239,7 +2240,7 @@ export async function runStage2ReactionVerification(
 
   // --- Stage 2B: GFN2-xTB 实算一阶段规则产物热力学 ΔG 筛选 ---
   let deltaGKjMol: number | null = null;
-  let deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' = 'L1-BDE-Est';
+  let deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est' = 'L1-BDE-Est';
   let acidBaseBarrierKj: number | null = null;
   let usedXtb = false;
   if (canUseXtb && reactantXtbSum !== null) {
@@ -2538,6 +2539,18 @@ export async function runStage2ReactionVerification(
     deltaGKjMol = aiCandidates[0].deltaGKjMol;
     deltaGSource = aiCandidates[0].deltaGSource;
     usedXtb = deltaGSource === 'GFN2-xTB';
+  }
+
+  // 有机反应兜底：若 NASA9 与 GFN2-xTB 均未给出 ΔG，用离线 Benson 基团贡献法估算 ΔrG°(298)
+  if (deltaGKjMol === null && reactantNodes.length > 0 && productBlueprints.length > 0) {
+    const bensonDg = estimateReactionDeltaGBenson(
+      reactantNodes.map((n, idx) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[idx] ?? 1 })),
+      productBlueprints.map((bp, idx) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[idx] ?? 1 }))
+    );
+    if (bensonDg !== null) {
+      deltaGKjMol = bensonDg;
+      deltaGSource = 'Benson-GA-Est';
+    }
   }
 
   const missingThermoData = Boolean(

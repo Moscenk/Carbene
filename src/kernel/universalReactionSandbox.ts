@@ -644,7 +644,7 @@ export interface Stage2CandidateEval {
   smiles: string;
   score: number;
   deltaGKjMol: number | null;
-  deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq';
+  deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est';
   deltaGDaggerKjMol?: number | null;
   barrierSource?: 'GFN2-xTB --path' | null;
   reactionLabel?: string;
@@ -673,7 +673,7 @@ export interface Stage2VerificationReport {
   deltaGKjMol?: number | null;
   deltaGDaggerKjMol?: number | null;
   kineticVerdict?: string | null;
-  deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq';
+  deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est';
   missingThermoData?: boolean;
   /** 缺失标准 ΔGf° 热力学基线的具体物种分子式列表（用于向用户说明 ΔG 未知的原因） */
   missingThermoSpecies?: string[];
