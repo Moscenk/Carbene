@@ -810,6 +810,10 @@ export const TopToolbar: React.FC = () => {
                                     onMouseDown={(e) => {
                                       e.preventDefault();
                                       e.stopPropagation();
+                                    }}
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
                                       toggleFavoriteSubstance({
                                         id: item.id,
                                         nameZh: item.nameZh,
@@ -847,8 +851,8 @@ export const TopToolbar: React.FC = () => {
                   <div className="shrink-0 border-t border-[var(--cb-border)] bg-[var(--cb-surface-alt)] flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-[var(--cb-ink-muted)]">
                     <button
                       type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
                         setDropdownOpen(false);
                         setShowQuickAddModal(true);
                       }}

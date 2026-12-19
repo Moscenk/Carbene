@@ -69,6 +69,17 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     return subscribeSubstancesLoaded(() => setSubRev((v) => v + 1));
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const favoriteKeySet = useMemo(
     () => new Set(favoriteSubstances.map((f) => favoriteSubstanceKey(f))),
     [favoriteSubstances]

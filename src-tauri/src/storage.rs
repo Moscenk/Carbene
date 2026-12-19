@@ -395,6 +395,7 @@ pub async fn save_text_dialog(
     Ok(Some(path_buf.to_string_lossy().to_string()))
 }
 
+#[cfg(desktop)]
 pub async fn pick_folder_dialog(app: &AppHandle) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog().file().pick_folder(move |path| {
@@ -408,6 +409,11 @@ pub async fn pick_folder_dialog(app: &AppHandle) -> Result<Option<String>, Strin
         .into_path()
         .map_err(|e| format!("无法解析目录路径: {e}"))?;
     Ok(Some(path_buf.to_string_lossy().to_string()))
+}
+
+#[cfg(not(desktop))]
+pub async fn pick_folder_dialog(_app: &AppHandle) -> Result<Option<String>, String> {
+    Err("移动端暂不支持批量选择文件夹，请逐个保存工程文件。".to_string())
 }
 
 pub fn write_text_file_to_path(path: &str, content: &str) -> Result<String, String> {

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Download, Maximize, Monitor, RotateCcw, Settings, Star, Type, Upload, X } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { saveTextFile } from '../kernel/kernelBridge';
@@ -42,6 +42,18 @@ export const ThemeModal: React.FC = () => {
   const importUserConfigJson = useWorkspaceStore((s) => s.importUserConfigJson);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [configNotice, setConfigNotice] = useState<string>('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, setOpen]);
 
   if (!open) return null;
   const activeTheme = resolveTheme(themeId, customColors);
