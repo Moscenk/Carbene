@@ -267,6 +267,20 @@ jobs:
           }
           Expand-Archive -LiteralPath $t5Zip -DestinationPath "$extDir\sidecar\models\ReactionT5v2-forward" -Force
 
+          # 3c. 导出并上传 GraphEdit-BE ONNX 模型（同步打入 Extended 便携版并作为独立 Release 资产供一键下载）
+          $geOutDir = "$env:RUNNER_TEMP\graphedit-out"
+          New-Item -ItemType Directory -Force -Path $geOutDir, "$extDir\sidecar\models\GraphEdit-BE" | Out-Null
+          python -m pip install --quiet --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE -ne 0) { throw "Failed to install CPU torch for GraphEdit-BE export" }
+          python -m pip install --quiet --disable-pip-version-check onnx onnxruntime
+          if ($LASTEXITCODE -ne 0) { throw "Failed to install onnx/onnxruntime for GraphEdit-BE export" }
+          python scripts/export_graphedit_onnx.py --out-dir $geOutDir
+          if ($LASTEXITCODE -ne 0) { throw "Failed to export graphedit_be.onnx" }
+          $geOnnx = Join-Path $geOutDir "graphedit_be.onnx"
+          if (-not (Test-Path $geOnnx)) { throw "graphedit_be.onnx not produced" }
+          Copy-Item -Force $geOnnx "$extDir\sidecar\models\GraphEdit-BE\graphedit_be.onnx"
+          gh release upload "${{ github.ref_name }}" $geOnnx --clobber
+
           $extZip = Join-Path (Get-Location) "Carbene-$ver-windows-x64-portable-extended.zip"
           Pack-Zip -SourceDir $extDir -OutZip $extZip
           gh release upload "${{ github.ref_name }}" $extZip --clobber

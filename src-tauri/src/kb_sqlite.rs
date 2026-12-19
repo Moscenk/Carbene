@@ -599,6 +599,33 @@ pub fn search_at_path(
     search_at_path_with_tier(db_path, query, category, limit, None)
 }
 
+fn build_category_sql(cat: &str) -> String {
+    let aliases: &[&str] = match cat {
+        "单质与气体" | "气体与单质" => &["单质与气体", "气体与单质"],
+        "无机酸碱" => &["无机酸碱", "无机酸碱与基础原料"],
+        "无机盐与氧化物" => &["无机盐与氧化物", "无机酸碱与基础原料"],
+        "无机酸碱与基础原料" => &["无机酸碱", "无机盐与氧化物", "无机酸碱与基础原料"],
+        "常用溶剂" => &["常用溶剂"],
+        "氧化与还原剂" | "氧化剂与还原剂" => &["氧化与还原剂", "氧化剂与还原剂"],
+        "催化与金属试剂" | "催化配体与金属试剂" => &["催化与金属试剂", "催化配体与金属试剂"],
+        "有机原料与试剂" | "有机酸碱与缩合剂" | "有机基础原料与中间体" => &[
+            "有机原料与试剂",
+            "有机酸碱与缩合剂",
+            "有机基础原料与中间体",
+        ],
+        "药物与天然产物" => &["药物与天然产物"],
+        _ => &[],
+    };
+    if aliases.is_empty() {
+        format!("s.category = '{}'", cat.replace('\'', "''"))
+    } else if aliases.len() == 1 {
+        format!("s.category = '{}'", aliases[0])
+    } else {
+        let quoted: Vec<String> = aliases.iter().map(|s| format!("'{s}'")).collect();
+        format!("s.category IN ({})", quoted.join(", "))
+    }
+}
+
 pub fn search_at_path_with_tier(
     db_path: &Path,
     query: &str,
@@ -617,9 +644,10 @@ pub fn search_at_path_with_tier(
         let has_inchikey = db.flags.has_inchikey;
         let q = query.trim();
         let lim = limit.clamp(1, 200) as i64;
-        let cat_filter = category
+        let cat_clause = category
             .map(|c| c.trim())
-            .filter(|c| !c.is_empty() && *c != "all");
+            .filter(|c| !c.is_empty() && *c != "all")
+            .map(build_category_sql);
         let tier_clause = build_tier_filter(has_tier, tier_mode);
 
         let mut out: Vec<SqliteSubstanceRow> = Vec::new();
@@ -635,39 +663,27 @@ pub fn search_at_path_with_tier(
             } else {
                 "s.tier = 0"
             };
-            let mut conds: Vec<&str> = Vec::new();
+            let mut conds: Vec<String> = Vec::new();
             if !empty_tier.is_empty() {
-                conds.push(empty_tier);
+                conds.push(empty_tier.to_string());
             }
-            if cat_filter.is_some() {
-                conds.push("s.category = ?1");
+            if let Some(ref cc) = cat_clause {
+                conds.push(cc.clone());
             }
             let where_sql = if conds.is_empty() {
                 String::new()
             } else {
                 format!(" WHERE {}", conds.join(" AND "))
             };
-            if let Some(cat) = cat_filter {
-                let sql = format!("SELECT {cols} FROM substances s{where_sql} LIMIT ?2");
-                append_unique_rows(
-                    conn,
-                    &sql,
-                    params![cat, lim],
-                    &mut seen_ids,
-                    &mut seen_cas,
-                    &mut out,
-                );
-            } else {
-                let sql = format!("SELECT {cols} FROM substances s{where_sql} LIMIT ?1");
-                append_unique_rows(
-                    conn,
-                    &sql,
-                    params![lim],
-                    &mut seen_ids,
-                    &mut seen_cas,
-                    &mut out,
-                );
-            }
+            let sql = format!("SELECT {cols} FROM substances s{where_sql} LIMIT ?1");
+            append_unique_rows(
+                conn,
+                &sql,
+                params![lim],
+                &mut seen_ids,
+                &mut seen_cas,
+                &mut out,
+            );
             return Ok(out);
         }
 
@@ -686,13 +702,13 @@ pub fn search_at_path_with_tier(
                     return;
                 }
                 let remain = lim - (dst.len() as i64);
-                if let Some(cat) = cat_filter {
+                if let Some(ref cc) = cat_clause {
                     let sql = format!(
                         "SELECT {cols} FROM substances s
-                         WHERE s.category = ?2 AND ({cond}){tier_clause}{order_tier}
-                         LIMIT ?3"
+                         WHERE {cc} AND ({cond}){tier_clause}{order_tier}
+                         LIMIT ?2"
                     );
-                    append_unique_rows(conn, &sql, params![q, cat, remain], ids, cas_set, dst);
+                    append_unique_rows(conn, &sql, params![q, remain], ids, cas_set, dst);
                 } else {
                     let sql = format!(
                         "SELECT {cols} FROM substances s
@@ -708,36 +724,23 @@ pub fn search_at_path_with_tier(
 
             if (out.len() as i64) < lim && q.is_ascii() {
                 let remain = lim - (out.len() as i64);
-                if let Some(cat) = cat_filter {
-                    let sql = format!(
-                        "SELECT {cols} FROM substances s
-                         WHERE s.category = ?5
-                           AND s.name_en IN (?1, ?2, ?3, ?4){tier_clause}{order_tier}
-                         LIMIT ?6"
-                    );
-                    append_unique_rows(
-                        conn,
-                        &sql,
-                        params![q, &en_lower, &en_title, &en_upper, cat, remain],
-                        &mut seen_ids,
-                        &mut seen_cas,
-                        &mut out,
-                    );
-                } else {
-                    let sql = format!(
-                        "SELECT {cols} FROM substances s
-                         WHERE s.name_en IN (?1, ?2, ?3, ?4){tier_clause}{order_tier}
-                         LIMIT ?5"
-                    );
-                    append_unique_rows(
-                        conn,
-                        &sql,
-                        params![q, &en_lower, &en_title, &en_upper, remain],
-                        &mut seen_ids,
-                        &mut seen_cas,
-                        &mut out,
-                    );
-                }
+                let cat_and = cat_clause
+                    .as_ref()
+                    .map(|cc| format!("{cc} AND "))
+                    .unwrap_or_default();
+                let sql = format!(
+                    "SELECT {cols} FROM substances s
+                     WHERE {cat_and}s.name_en IN (?1, ?2, ?3, ?4){tier_clause}{order_tier}
+                     LIMIT ?5"
+                );
+                append_unique_rows(
+                    conn,
+                    &sql,
+                    params![q, &en_lower, &en_title, &en_upper, remain],
+                    &mut seen_ids,
+                    &mut seen_cas,
+                    &mut out,
+                );
             }
 
             if has_inchikey && looks_like_inchikey(q) {
@@ -756,25 +759,18 @@ pub fn search_at_path_with_tier(
                     if remain <= 0 {
                         return;
                     }
-                    if let Some(cat) = cat_filter {
-                        let sql = format!(
-                            "SELECT {cols} FROM substances_fts f
-                             JOIN substances s ON s.rowid = f.rowid
-                             WHERE substances_fts MATCH ?1 AND s.category = ?2{extra_tier}
-                             ORDER BY bm25(substances_fts)
-                             LIMIT ?3"
-                        );
-                        append_unique_rows(conn, &sql, params![&fts_q, cat, remain], ids, cas_set, dst);
-                    } else {
-                        let sql = format!(
-                            "SELECT {cols} FROM substances_fts f
-                             JOIN substances s ON s.rowid = f.rowid
-                             WHERE substances_fts MATCH ?1{extra_tier}
-                             ORDER BY bm25(substances_fts)
-                             LIMIT ?2"
-                        );
-                        append_unique_rows(conn, &sql, params![&fts_q, remain], ids, cas_set, dst);
-                    }
+                    let cat_and = cat_clause
+                        .as_ref()
+                        .map(|cc| format!(" AND {cc}"))
+                        .unwrap_or_default();
+                    let sql = format!(
+                        "SELECT {cols} FROM substances_fts f
+                         JOIN substances s ON s.rowid = f.rowid
+                         WHERE substances_fts MATCH ?1{cat_and}{extra_tier}
+                         ORDER BY bm25(substances_fts)
+                         LIMIT ?2"
+                    );
+                    append_unique_rows(conn, &sql, params![&fts_q, remain], ids, cas_set, dst);
                 };
 
                 if has_tier {
@@ -802,21 +798,16 @@ pub fn search_at_path_with_tier(
                 if remain <= 0 {
                     return;
                 }
-                if let Some(cat) = cat_filter {
-                    let sql = format!(
-                        "SELECT {cols} FROM substances s
-                         WHERE s.category = ?2{extra_tier} AND ({cols_expr})
-                         LIMIT ?3"
-                    );
-                    append_unique_rows(conn, &sql, params![&like_pat, cat, remain], ids, cas_set, dst);
-                } else {
-                    let sql = format!(
-                        "SELECT {cols} FROM substances s
-                         WHERE ({cols_expr}){extra_tier}
-                         LIMIT ?2"
-                    );
-                    append_unique_rows(conn, &sql, params![&like_pat, remain], ids, cas_set, dst);
-                }
+                let cat_and = cat_clause
+                    .as_ref()
+                    .map(|cc| format!("{cc} AND "))
+                    .unwrap_or_default();
+                let sql = format!(
+                    "SELECT {cols} FROM substances s
+                     WHERE {cat_and}({cols_expr}){extra_tier}
+                     LIMIT ?2"
+                );
+                append_unique_rows(conn, &sql, params![&like_pat, remain], ids, cas_set, dst);
             };
 
             let tier0_like_cols = "s.name_zh LIKE ?1 ESCAPE '\\' OR s.name_en LIKE ?1 ESCAPE '\\' OR s.aliases_text LIKE ?1 ESCAPE '\\' OR s.cas LIKE ?1 ESCAPE '\\' OR s.formula LIKE ?1 ESCAPE '\\'";

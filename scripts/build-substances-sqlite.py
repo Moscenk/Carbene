@@ -107,24 +107,23 @@ def classify_category(name_zh: str, name_en: str, formula: str, desc: str) -> st
         "ruthenium", "iridium", "organolithium", "grignard", "催化", "配体", "膦",
         "锂试剂", "格氏"
     ]):
-        return "催化配体与金属试剂"
+        return "催化与金属试剂"
     if any(k in text for k in ["solvent", "溶剂"]):
         return "常用溶剂"
     if any(k in text for k in [
         "peroxide", "permanganate", "dichromate", "borohydride", "hydride",
         "oxidiz", "reduc", "过氧", "高锰酸", "重铬酸", "硼氢化", "氢化铝", "氧化剂", "还原剂"
     ]):
-        return "氧化剂与还原剂"
+        return "氧化与还原剂"
     if formula and not re.search(r"C(?![a-z])", formula):
-        return "无机酸碱与基础原料"
+        if any(k in text for k in ["acid", "hydroxide", "ammonia", "硫酸", "盐酸", "硝酸", "磷酸", "氢氟酸", "氢溴酸", "氢氧化", "氨水", "碱"]):
+            return "无机酸碱"
+        return "无机盐与氧化物"
     if any(k in text for k in ["inorganic", "无机", "氢氧化物", "硫酸", "盐酸", "硝酸"]):
-        return "无机酸碱与基础原料"
-    if any(k in text for k in [
-        "carboxylic acid", "sulfonic acid", "pyridine", "amine", "amide",
-        "carbodiimide", "缩合剂", "有机酸", "有机碱"
-    ]):
-        return "有机酸碱与缩合剂"
-    return "有机基础原料与中间体"
+        if any(k in text for k in ["acid", "hydroxide", "ammonia", "硫酸", "盐酸", "硝酸", "氢氧化", "氨水"]):
+            return "无机酸碱"
+        return "无机盐与氧化物"
+    return "有机原料与试剂"
 
 
 def sparql_query(query: str, retries: int = 3) -> list[dict]:

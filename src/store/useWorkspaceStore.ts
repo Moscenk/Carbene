@@ -73,6 +73,7 @@ import {
   exportReactionModelOnnx,
   downloadInt8Model,
   downloadGraphEditModel,
+  installObabelEngine,
   listenXtbPathProgress,
   onDownloadProgress,
   installReactionDeps,
@@ -1174,6 +1175,7 @@ export interface WorkspaceState {
   refreshReactionModelStatus: () => Promise<void>;
   refreshGraphEditModelStatus: () => Promise<void>;
   downloadGraphEditModel: (opts?: { mirrorPrefix?: string; localPath?: string }) => Promise<void>;
+  installObabelEngine: (opts?: { mirrorPrefix?: string }) => Promise<void>;
   downloadOfflineReactionModel: (hfEndpoint?: string) => Promise<void>;
   exportReactionModelOnnx: () => Promise<void>;
   downloadInt8Model: (mirrorPrefix?: string) => Promise<void>;
@@ -5044,6 +5046,30 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       stopGe();
       set({
         statusMessage: `GraphEdit-BE ONNX 安装失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+      throw err;
+    }
+  },
+  installObabelEngine: async (opts) => {
+    const { obabelCustomPath } = get();
+    set({ statusMessage: '正在安装 OpenBabel…' });
+    const stopOb = trackDownloadProgress();
+    try {
+      const res = await installObabelEngine({
+        customPath: obabelCustomPath || undefined,
+        mirrorPrefix: opts?.mirrorPrefix,
+      });
+      stopOb();
+      await get().refreshCapabilities();
+      set({
+        statusMessage: res.available
+          ? `OpenBabel 已就绪（${res.binary_path ?? 'obabel'}）`
+          : res.message,
+      });
+    } catch (err) {
+      stopOb();
+      set({
+        statusMessage: `OpenBabel 安装失败：${err instanceof Error ? err.message : String(err)}`,
       });
       throw err;
     }

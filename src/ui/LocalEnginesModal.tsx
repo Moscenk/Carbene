@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Cpu, RefreshCw, TriangleAlert, X } from 'lucide-react';
+import { Check, Cpu, Download, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { installTier1Kb, isReactionModelReady, isTauriRuntime } from '../kernel/kernelBridge';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
@@ -53,6 +53,7 @@ export const LocalEnginesModal: React.FC = () => {
   const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
   const refreshGraphEditModelStatus = useWorkspaceStore((s) => s.refreshGraphEditModelStatus);
   const downloadGraphEditModel = useWorkspaceStore((s) => s.downloadGraphEditModel);
+  const installObabelEngine = useWorkspaceStore((s) => s.installObabelEngine);
 
   const capabilities = useWorkspaceStore((s) => s.capabilities);
   const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
@@ -76,6 +77,7 @@ export const LocalEnginesModal: React.FC = () => {
   const [isDownloadingKb, setIsDownloadingKb] = useState(false);
   const [isDownloadingInt8, setIsDownloadingInt8] = useState(false);
   const [isDownloadingGe, setIsDownloadingGe] = useState(false);
+  const [isInstallingObabel, setIsInstallingObabel] = useState(false);
   const [geLocalPath, setGeLocalPath] = useState('');
   const [notice, setNotice] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
   const [xtbMirror, setXtbMirror] = useState('');
@@ -424,9 +426,7 @@ export const LocalEnginesModal: React.FC = () => {
           {/* 轻量化图编辑扩展（GraphEdit-BE：内置 BE 核 + 可选 ONNX 扩展） */}
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-100">
-                轻量化图编辑扩展（GraphEdit-BE ONNX，可选）
-              </span>
+              <span className="font-semibold text-slate-100">GraphEdit-BE ONNX</span>
               <div className="flex items-center gap-1.5">
                 <span className="cb-pill-success px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))]">
                   BE 核已内置
@@ -436,28 +436,59 @@ export const LocalEnginesModal: React.FC = () => {
                     graphEditModelStatus?.onnxReady ? 'cb-pill-success' : 'cb-btn-secondary'
                   }`}
                 >
-                  {graphEditModelStatus?.onnxReady ? 'ONNX 扩展已就绪' : '按需扩展'}
+                  {graphEditModelStatus?.onnxReady ? 'ONNX 已就绪' : '按需扩展'}
                 </span>
               </div>
             </div>
             <p className="text-slate-400">
               {graphEditModelStatus?.message ??
-                '内置 BE 矩阵图编辑核已就绪；挂载 ~1 MB GraphEdit-BE ONNX 后可与 ReactionT5v2 组成「图 + 序列」严格守恒交叉比对。'}
+                '内置 BE 矩阵图编辑核已就绪；下载 ~1 MB GraphEdit-BE ONNX 可与 ReactionT5v2 组成双模型交叉比对。'}
             </p>
             {isDesktop && (
               <div className="space-y-2 pt-1">
                 {graphEditModelStatus?.onnxReady ? (
                   <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 font-mono break-all">
-                    已检测到本地预装权重：{graphEditModelStatus.modelPath ?? graphEditModelStatus.modelDir}
+                    已检测到本地权重：{graphEditModelStatus.modelPath ?? graphEditModelStatus.modelDir}
                   </div>
                 ) : (
                   <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={isDownloadingGe}
+                        onClick={() => {
+                          setNotice(null);
+                          setIsDownloadingGe(true);
+                          void downloadGraphEditModel({
+                            mirrorPrefix: hfMirror.trim() || undefined,
+                          })
+                            .then(() =>
+                              Promise.all([
+                                refreshCapabilities(),
+                                refreshReactionModelStatus(),
+                                refreshGraphEditModelStatus(),
+                              ])
+                            )
+                            .then(() => {
+                              flash('GraphEdit-BE ONNX 已下载就绪');
+                            })
+                            .catch((err: unknown) =>
+                              flashError(err instanceof Error ? err.message : String(err))
+                            )
+                            .finally(() => setIsDownloadingGe(false));
+                        }}
+                        className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {isDownloadingGe ? '正在下载 GraphEdit-BE…' : '一键下载 GraphEdit-BE ONNX'}
+                      </button>
+                    </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="text"
                         value={geLocalPath}
                         onChange={(e) => setGeLocalPath(e.target.value)}
-                        placeholder="输入本地 graphedit_be.onnx 文件路径（内置 BE 核已开箱可用）"
+                        placeholder="或输入本地 graphedit_be.onnx 文件路径"
                         className="flex-1 min-w-[180px] px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-[calc(0.6875rem*var(--cb-text-scale))]"
                       />
                       <button
@@ -470,19 +501,25 @@ export const LocalEnginesModal: React.FC = () => {
                             mirrorPrefix: hfMirror.trim() || undefined,
                             localPath: geLocalPath.trim(),
                           })
-                            .then(() => Promise.all([refreshCapabilities(), refreshReactionModelStatus(), refreshGraphEditModelStatus()]))
+                            .then(() =>
+                              Promise.all([
+                                refreshCapabilities(),
+                                refreshReactionModelStatus(),
+                                refreshGraphEditModelStatus(),
+                              ])
+                            )
                             .then(() => {
                               setGeLocalPath('');
-                              flash('GraphEdit-BE ONNX 扩展已就绪，图编辑交叉比对已激活');
+                              flash('GraphEdit-BE ONNX 本地权重已导入');
                             })
                             .catch((err: unknown) =>
                               flashError(err instanceof Error ? err.message : String(err))
                             )
                             .finally(() => setIsDownloadingGe(false));
                         }}
-                        className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                        className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                       >
-                        {isDownloadingGe ? '正在导入 GraphEdit-BE…' : '导入本地 ONNX 扩展'}
+                        导入本地文件
                       </button>
                     </div>
                     {isDownloadingGe && (
@@ -497,7 +534,7 @@ export const LocalEnginesModal: React.FC = () => {
           {/* OpenBabel 格式转换 */}
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-100">OpenBabel 格式转换（可选）</span>
+              <span className="font-semibold text-slate-100">OpenBabel 格式转换</span>
               <span
                 className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
                   capabilities?.obabel.available ? 'cb-pill-success' : 'cb-btn-secondary'
@@ -507,6 +544,34 @@ export const LocalEnginesModal: React.FC = () => {
               </span>
             </div>
             <p className="text-slate-400">{capabilities?.obabel.message}</p>
+            {isDesktop && !capabilities?.obabel.available && (
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isInstallingObabel}
+                  onClick={() => {
+                    setNotice(null);
+                    setIsInstallingObabel(true);
+                    void installObabelEngine({
+                      mirrorPrefix: hfMirror.trim() || undefined,
+                    })
+                      .then(() => refreshCapabilities())
+                      .then(() => flash('OpenBabel 已安装并就绪'))
+                      .catch((err: unknown) =>
+                        flashError(err instanceof Error ? err.message : String(err))
+                      )
+                      .finally(() => setIsInstallingObabel(false));
+                  }}
+                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {isInstallingObabel ? '正在安装 OpenBabel…' : '一键安装 OpenBabel'}
+                </button>
+                {isInstallingObabel && (
+                  <DownloadProgressBar progress={downloadProgress['obabel']} />
+                )}
+              </div>
+            )}
             <input
               type="text"
               value={obabelCustomPath}

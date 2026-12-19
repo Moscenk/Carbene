@@ -22,6 +22,8 @@ use crate::sidecar_rxn::{ensure_ort_dylib, get_ort_env};
 use crate::storage::resolve_data_root;
 
 pub const GRAPHEDIT_MODEL_ID: &str = "Carbene-GraphEdit-BE-v1";
+pub const GRAPHEDIT_ONNX_URL: &str =
+    "https://github.com/Moscenk/Carbene/releases/latest/download/graphedit_be.onnx";
 
 const FEATURE_DIM: usize = 16;
 const DELTA_B_CLASSES: [i32; 5] = [-2, -1, 0, 1, 2];
@@ -1009,7 +1011,31 @@ pub async fn download_graphedit_model_impl(
         return Ok(get_graphedit_model_status(app, custom_dir));
     }
 
-    Err("GraphEdit-BE ONNX 扩展未在 GitHub Release 单独托管；内置 BE 矩阵图编辑核已默认启用，如需挂载可选 ONNX 扩展请指定本地 graphedit_be.onnx 文件路径。".to_string())
+    let url = match mirror_prefix.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(prefix) => format!("{}/{}", prefix.trim_end_matches('/'), GRAPHEDIT_ONNX_URL),
+        None => GRAPHEDIT_ONNX_URL.to_string(),
+    };
+    let bytes = crate::sidecar_rxn::download_with_progress(app, &url, "graphedit-onnx").await?;
+    if bytes.len() < 32 * 1024 {
+        return Err(format!(
+            "下载的 GraphEdit-BE ONNX 文件异常过小（{} B），请检查网络或镜像前缀",
+            bytes.len()
+        ));
+    }
+    let tmp = model_dir.join("graphedit_be.onnx.tmp");
+    let target = model_dir.join("graphedit_be.onnx");
+    std::fs::write(&tmp, &bytes).map_err(|e| format!("写入 GraphEdit-BE 模型失败: {e}"))?;
+    std::fs::rename(&tmp, &target).map_err(|e| format!("保存 GraphEdit-BE 模型失败: {e}"))?;
+    let _ = ensure_ort_dylib(app, &model_dir, mirror_prefix).await;
+    crate::sidecar_rxn::DownloadProgress {
+        component: "graphedit-onnx".into(),
+        downloaded: bytes.len() as u64,
+        total: bytes.len() as u64,
+        phase: "done".into(),
+        error: None,
+    }
+    .emit(app);
+    Ok(get_graphedit_model_status(app, custom_dir))
 }
 
 #[cfg(test)]

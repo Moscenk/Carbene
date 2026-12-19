@@ -110,7 +110,7 @@ export function getSubstanceCardProfiles(entry: SubstanceEntry): SubstanceDualCa
         ? isFuming
           ? '无色/淡色发烟挥发性液体'
           : '无色透明有机/无机液体'
-        : entry.category === '催化配体与金属试剂'
+        : entry.category === '催化与金属试剂'
           ? '结晶粉末 / 金属配合物固体'
           : '白色或浅色结晶性固体粉末';
 
@@ -143,9 +143,9 @@ export function getSubstanceCardProfiles(entry: SubstanceEntry): SubstanceDualCa
         : '弱极性 / 非极性分子';
 
   const electronicFeature =
-    entry.category === '氧化剂与还原剂'
+    entry.category === '氧化与还原剂'
       ? '具高活性氧化还原前沿轨道（高能 HOMO 供电子或低能 LUMO 受电子）'
-      : entry.category === '催化配体与金属试剂'
+      : entry.category === '催化与金属试剂'
         ? '具配位活性孤对电子或 d 轨道金属催化中心'
         : hasCarbonyl
           ? '羰基碳具亲电性（低能 π* LUMO），氧原子具孤对电子亲核性'

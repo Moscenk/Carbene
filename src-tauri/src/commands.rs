@@ -31,7 +31,9 @@ use tauri_plugin_dialog::DialogExt;
 use crate::dispatcher::ComputeDispatcher;
 use crate::job_runner::CubeBlobCache;
 use crate::onnx_runner::{inspect_onnx_slot, OnnxSlotStatus};
-use crate::sidecar_obabel::{check_obabel_status, convert_with_obabel, ObabelStatus};
+use crate::sidecar_obabel::{
+    check_obabel_status, convert_with_obabel, install_obabel_engine_impl, ObabelStatus,
+};
 use crate::sidecar_rxn::{
     export_reaction_model_onnx as run_export_onnx,
     download_reaction_model as run_download_reaction_model, install_reaction_deps,
@@ -207,6 +209,15 @@ pub async fn obabel_convert(
         custom_path.as_deref(),
     )
     .await
+}
+
+#[tauri::command]
+pub async fn install_obabel_engine(
+    app: AppHandle,
+    custom_path: Option<String>,
+    mirror_prefix: Option<String>,
+) -> Result<ObabelStatus, String> {
+    install_obabel_engine_impl(&app, custom_path.as_deref(), mirror_prefix.as_deref()).await
 }
 
 #[tauri::command]

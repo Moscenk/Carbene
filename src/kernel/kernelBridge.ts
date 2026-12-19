@@ -1706,6 +1706,22 @@ export async function downloadGraphEditModel(opts?: {
   });
 }
 
+export async function installObabelEngine(opts?: {
+  customPath?: string;
+  mirrorPrefix?: string;
+}): Promise<{ available: boolean; binary_path: string | null; message: string }> {
+  if (!isTauriRuntime()) {
+    throw new Error('OpenBabel 一键安装仅在桌面端可用');
+  }
+  return invoke<{ available: boolean; binary_path: string | null; message: string }>(
+    'install_obabel_engine',
+    {
+      customPath: opts?.customPath || null,
+      mirrorPrefix: opts?.mirrorPrefix || null,
+    }
+  );
+}
+
 export async function predictGraphEditOffline(
   reactants: ChemGraph[],
   topK = 5,

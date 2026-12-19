@@ -57,6 +57,7 @@ pub fn run() {
             commands::run_xtb_refine,
             commands::cancel_l3_compute,
             commands::obabel_convert,
+            commands::install_obabel_engine,
             commands::copy_png_to_clipboard,
             commands::copy_text_to_clipboard,
             commands::save_text_file,

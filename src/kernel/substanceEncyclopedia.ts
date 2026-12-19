@@ -14,13 +14,13 @@ import {
 } from './kernelBridge';
 
 export type SubstanceCategory =
+  | '单质与气体'
+  | '无机酸碱'
+  | '无机盐与氧化物'
   | '常用溶剂'
-  | '气体与单质'
-  | '无机酸碱与基础原料'
-  | '氧化剂与还原剂'
-  | '催化配体与金属试剂'
-  | '有机酸碱与缩合剂'
-  | '有机基础原料与中间体'
+  | '氧化与还原剂'
+  | '催化与金属试剂'
+  | '有机原料与试剂'
   | '药物与天然产物';
 
 export interface SubstanceEntry {
@@ -44,13 +44,13 @@ export interface SubstanceEntry {
 }
 
 export const SUBSTANCE_CATEGORIES: SubstanceCategory[] = [
+  '单质与气体',
+  '无机酸碱',
+  '无机盐与氧化物',
   '常用溶剂',
-  '气体与单质',
-  '无机酸碱与基础原料',
-  '氧化剂与还原剂',
-  '催化配体与金属试剂',
-  '有机酸碱与缩合剂',
-  '有机基础原料与中间体',
+  '氧化与还原剂',
+  '催化与金属试剂',
+  '有机原料与试剂',
   '药物与天然产物',
 ];
 
@@ -321,7 +321,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Triethylamine (TEA)',
     aliases: ['TEA', 'Et3N', 'NEt3'],
     cas: '121-44-8',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₆H₁₅N',
     mw: 101.19,
     smiles: 'CCN(CC)CC',
@@ -340,7 +340,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'N,N-Diisopropylethylamine (DIPEA)',
     aliases: ['DIPEA', 'DIEA', 'Hunig base'],
     cas: '7087-68-5',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₈H₁₉N',
     mw: 129.24,
     smiles: 'CCN(C(C)C)C(C)C',
@@ -359,7 +359,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Pyridine',
     aliases: ['Py', '氮苯'],
     cas: '110-86-1',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₅H₅N',
     mw: 79.10,
     smiles: 'c1ccncc1',
@@ -378,7 +378,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: '4-Dimethylaminopyridine (DMAP)',
     aliases: ['DMAP'],
     cas: '1122-58-3',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₇H₁₀N₂',
     mw: 122.17,
     smiles: 'CN(C)c1ccncc1',
@@ -397,7 +397,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: '1,8-Diazabicyclo[5.4.0]undec-7-ene (DBU)',
     aliases: ['DBU'],
     cas: '6674-22-2',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₉H₁₆N₂',
     mw: 152.24,
     smiles: 'C1CCC2=NCCCN2CC1',
@@ -416,7 +416,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Potassium tert-butoxide',
     aliases: ['t-BuOK', 'KOtBu'],
     cas: '865-47-4',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₄H₉KO',
     mw: 112.21,
     smiles: 'CC(C)(C)[O-].[K+]',
@@ -435,7 +435,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Lithium diisopropylamide (LDA)',
     aliases: ['LDA'],
     cas: '4111-54-0',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₆H₁₄LiN',
     mw: 107.12,
     smiles: 'CC(C)[N-]C(C)C.[Li+]',
@@ -454,7 +454,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Trifluoroacetic acid (TFA)',
     aliases: ['TFA', 'CF3COOH'],
     cas: '76-05-1',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₂HF₃O₂',
     mw: 114.02,
     smiles: 'O=C(O)C(F)(F)F',
@@ -473,7 +473,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Acetic acid',
     aliases: ['AcOH', 'HOAc', '醋酸', '冰乙酸'],
     cas: '64-19-7',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₂H₄O₂',
     mw: 60.05,
     smiles: 'CC(=O)O',
@@ -492,7 +492,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'N,N\'-Dicyclohexylcarbodiimide (DCC)',
     aliases: ['DCC'],
     cas: '538-75-0',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₁₃H₂₂N₂',
     mw: 206.33,
     smiles: 'C1CCC(CC1)N=C=NC2CCCCC2',
@@ -510,7 +510,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Di-tert-butyl dicarbonate (Boc2O)',
     aliases: ['Boc2O', 'Boc酸酐'],
     cas: '24424-99-5',
-    category: '有机酸碱与缩合剂',
+    category: '有机原料与试剂',
     formula: 'C₁₀H₁₈O₅',
     mw: 218.25,
     smiles: 'CC(C)(C)OC(=O)OC(=O)OC(C)(C)C',
@@ -528,7 +528,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Thionyl chloride',
     aliases: ['SOCl2', '亚硫酰氯'],
     cas: '7719-09-7',
-    category: '有机酸碱与缩合剂',
+    category: '无机盐与氧化物',
     formula: 'Cl₂OS',
     mw: 118.97,
     smiles: 'O=S(Cl)Cl',
@@ -548,7 +548,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Sodium borohydride',
     aliases: ['NaBH4'],
     cas: '16940-66-2',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'BH₄Na',
     mw: 37.83,
     smiles: '[BH4-].[Na+]',
@@ -566,7 +566,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Lithium aluminium hydride (LAH)',
     aliases: ['LiAlH4', 'LAH'],
     cas: '16853-85-3',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'AlH₄Li',
     mw: 37.95,
     smiles: '[AlH4-].[Li+]',
@@ -584,7 +584,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Diisobutylaluminium hydride (DIBAL-H)',
     aliases: ['DIBAL-H', 'DIBAL'],
     cas: '1191-15-7',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'C₈H₁₉Al',
     mw: 142.22,
     smiles: 'CC(C)C[AlH]CC(C)C',
@@ -602,7 +602,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'meta-Chloroperoxybenzoic acid (mCPBA)',
     aliases: ['mCPBA', 'm-CPBA'],
     cas: '937-14-4',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'C₇H₅ClO₃',
     mw: 172.57,
     smiles: 'O=C(OO)c1cccc(Cl)c1',
@@ -620,7 +620,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Dess–Martin periodinane (DMP)',
     aliases: ['DMP', 'Dess-Martin'],
     cas: '87413-09-0',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'C₁₃H₁₃IO₈',
     mw: 424.14,
     smiles: 'CC(=O)OI1(OC(C)=O)(OC(C)=O)OC(=O)c2ccccc12',
@@ -638,7 +638,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Pyridinium chlorochromate (PCC)',
     aliases: ['PCC'],
     cas: '26299-14-9',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'C₅H₆ClCrNO₃',
     mw: 215.56,
     smiles: '[O-][Cr](=O)(=O)Cl.c1cc[nH+]cc1',
@@ -656,7 +656,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Potassium permanganate',
     aliases: ['KMnO4', '灰锰氧'],
     cas: '7722-64-7',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'KMnO₄',
     mw: 158.03,
     smiles: '[O-][Mn](=O)(=O)=O.[K+]',
@@ -674,7 +674,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'N-Bromosuccinimide (NBS)',
     aliases: ['NBS'],
     cas: '128-08-5',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'C₄H₄BrNO₂',
     mw: 177.98,
     smiles: 'O=C1CCC(=O)N1Br',
@@ -692,7 +692,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Hydrogen peroxide',
     aliases: ['H2O2', '双氧水'],
     cas: '7722-84-1',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'H₂O₂',
     mw: 34.01,
     smiles: 'OO',
@@ -710,7 +710,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Sodium hydride',
     aliases: ['NaH'],
     cas: '7646-69-7',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'NaH',
     mw: 24.00,
     smiles: '[H-].[Na+]',
@@ -731,7 +731,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Triphenylphosphine',
     aliases: ['PPh3', 'TPP'],
     cas: '603-35-0',
-    category: '催化配体与金属试剂',
+    category: '催化与金属试剂',
     formula: 'C₁₈H₁₅P',
     mw: 262.29,
     smiles: 'c1ccc(P(c2ccccc2)c2ccccc2)cc1',
@@ -749,7 +749,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'BINAP',
     aliases: ['BINAP', '联萘双膦'],
     cas: '98327-87-8',
-    category: '催化配体与金属试剂',
+    category: '催化与金属试剂',
     formula: 'C₄₄H₃₂P₂',
     mw: 622.67,
     smiles: 'c1ccc(P(c2ccccc2)c2ccc3ccccc3c2-c2c(P(c3ccccc3)c3ccccc3)ccc3ccccc23)cc1',
@@ -767,7 +767,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: '1,1\'-Bi-2-naphthol (BINOL)',
     aliases: ['BINOL'],
     cas: '602-09-5',
-    category: '催化配体与金属试剂',
+    category: '催化与金属试剂',
     formula: 'C₂₀H₁₄O₂',
     mw: 286.32,
     smiles: 'Oc1ccc2ccccc2c1-c1c(O)ccc2ccccc12',
@@ -785,7 +785,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Palladium(II) acetate',
     aliases: ['Pd(OAc)2', '乙酸钯'],
     cas: '3375-31-3',
-    category: '催化配体与金属试剂',
+    category: '催化与金属试剂',
     formula: 'C₄H₆O₄Pd',
     mw: 224.51,
     smiles: 'CC(=O)O[Pd]OC(=O)C',
@@ -803,7 +803,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'n-Butyllithium',
     aliases: ['n-BuLi', 'BuLi'],
     cas: '109-72-8',
-    category: '催化配体与金属试剂',
+    category: '催化与金属试剂',
     formula: 'C₄H₉Li',
     mw: 64.06,
     smiles: 'CCC[CH2-].[Li+]',
@@ -822,7 +822,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Phenylmagnesium bromide',
     aliases: ['PhMgBr', 'Grignard'],
     cas: '100-58-3',
-    category: '催化配体与金属试剂',
+    category: '催化与金属试剂',
     formula: 'C₆H₅BrMg',
     mw: 181.31,
     smiles: '[Mg+2].[Br-].[c-]1ccccc1',
@@ -840,7 +840,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'TEMPO',
     aliases: ['TEMPO'],
     cas: '2564-83-2',
-    category: '催化配体与金属试剂',
+    category: '催化与金属试剂',
     formula: 'C₉H₁₈NO',
     mw: 156.25,
     smiles: 'CC1(C)CCCC(C)(C)N1[O]',
@@ -858,7 +858,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Azobisisobutyronitrile (AIBN)',
     aliases: ['AIBN'],
     cas: '78-67-1',
-    category: '催化配体与金属试剂',
+    category: '催化与金属试剂',
     formula: 'C₈H₁₂N₄',
     mw: 164.21,
     smiles: 'CC(C)(C#N)N=NC(C)(C)C#N',
@@ -985,14 +985,14 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     typicalUses: '糖化学手性砌块、还原糖（Tollens/Fehling 阳性）模型分子。',
   },
 
-  // ===== 6. 无机酸碱与基础原料 (6) =====
+  // ===== 6. 无机酸碱与基础原料 (7) =====
   {
     id: 'h2so4',
     nameZh: '浓硫酸',
     nameEn: 'Sulfuric acid',
     aliases: ['H2SO4', '硫酸'],
     cas: '7664-93-9',
-    category: '无机酸碱与基础原料',
+    category: '无机酸碱',
     formula: 'H₂O₄S',
     mw: 98.08,
     smiles: 'OS(=O)(=O)O',
@@ -1011,7 +1011,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Nitric acid',
     aliases: ['HNO3', '硝酸'],
     cas: '7697-37-2',
-    category: '无机酸碱与基础原料',
+    category: '无机酸碱',
     formula: 'HNO₃',
     mw: 63.01,
     smiles: 'O=[N+]([O-])O',
@@ -1030,7 +1030,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Sodium hydroxide',
     aliases: ['NaOH', '烧碱', '火碱', '苛性钠'],
     cas: '1310-73-2',
-    category: '无机酸碱与基础原料',
+    category: '无机酸碱',
     formula: 'NaHO',
     mw: 40.00,
     smiles: '[OH-].[Na+]',
@@ -1048,7 +1048,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Aluminium chloride (anhydrous)',
     aliases: ['AlCl3', '氯化铝'],
     cas: '7446-70-0',
-    category: '无机酸碱与基础原料',
+    category: '无机盐与氧化物',
     formula: 'AlCl₃',
     mw: 133.34,
     smiles: 'Cl[Al](Cl)Cl',
@@ -1066,7 +1066,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Bromine',
     aliases: ['Br2', '溴素'],
     cas: '7726-95-6',
-    category: '无机酸碱与基础原料',
+    category: '单质与气体',
     formula: 'Br₂',
     mw: 159.81,
     smiles: 'BrBr',
@@ -1084,7 +1084,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Benzene',
     aliases: ['PhH', 'C6H6'],
     cas: '71-43-2',
-    category: '无机酸碱与基础原料',
+    category: '有机原料与试剂',
     formula: 'C₆H₆',
     mw: 78.11,
     smiles: 'c1ccccc1',
@@ -1102,7 +1102,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Phosphorus trichloride',
     aliases: ['PCl3', '氯化磷', '三氯磷', 'phosphorus(III) chloride'],
     cas: '7719-12-2',
-    category: '无机酸碱与基础原料',
+    category: '无机盐与氧化物',
     formula: 'Cl₃P',
     mw: 137.33,
     smiles: 'ClP(Cl)Cl',
@@ -1120,7 +1120,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: '1,4-Benzoquinone',
     aliases: ['苯醌', '1,4-苯醌', 'p-苯醌', 'benzoquinone', 'p-benzoquinone', 'quinone', 'PBQ'],
     cas: '106-51-4',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'C₆H₄O₂',
     mw: 108.09,
     smiles: 'O=C1C=CC(=O)C=C1',
@@ -1138,7 +1138,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: '1,2-Benzoquinone',
     aliases: ['1,2-苯醌', 'o-苯醌', 'o-benzoquinone', 'ortho-benzoquinone'],
     cas: '583-63-1',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'C₆H₄O₂',
     mw: 108.09,
     smiles: 'O=C1C=CC=CC1=O',
@@ -1156,7 +1156,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: 'Hydroquinone',
     aliases: ['氢醌', '1,4-苯二酚', '苯二酚', 'HQ', 'quinol'],
     cas: '123-31-9',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'C₆H₆O₂',
     mw: 110.11,
     smiles: 'Oc1ccc(O)cc1',
@@ -1174,7 +1174,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: '2,3-Dichloro-5,6-dicyano-1,4-benzoquinone',
     aliases: ['DDQ', '二氯二氰基苯醌', '苯醌氧化剂'],
     cas: '84-58-2',
-    category: '氧化剂与还原剂',
+    category: '氧化与还原剂',
     formula: 'C₈Cl₂N₂O₂',
     mw: 227.00,
     smiles: 'O=C1C(Cl)=C(Cl)C(=O)C(C#N)=C1C#N',
@@ -1192,7 +1192,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: '1,4-Naphthoquinone',
     aliases: ['萘醌', 'α-萘醌', 'naphthoquinone'],
     cas: '130-15-4',
-    category: '有机基础原料与中间体',
+    category: '有机原料与试剂',
     formula: 'C₁₀H₆O₂',
     mw: 158.15,
     smiles: 'O=C1C=CC(=O)c2ccccc12',
@@ -1210,7 +1210,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     nameEn: '9,10-Anthraquinone',
     aliases: ['9,10-蒽醌', 'anthraquinone'],
     cas: '84-65-1',
-    category: '有机基础原料与中间体',
+    category: '有机原料与试剂',
     formula: 'C₁₄H₈O₂',
     mw: 208.21,
     smiles: 'O=C1c2ccccc2C(=O)c2ccccc12',
@@ -1249,7 +1249,10 @@ export function registerSubstancePack(entries: SubstanceEntry[]): number {
   for (const item of entries) {
     if (!item || typeof item.id !== 'string' || typeof item.nameZh !== 'string') continue;
     if (!map.has(item.id)) added++;
-    map.set(item.id, item);
+    map.set(item.id, {
+      ...item,
+      category: normalizeSubstanceCategory(item.category, item),
+    });
   }
   extendedSubstances = Array.from(map.values());
   extendedSubLoaded = true;
@@ -1317,7 +1320,12 @@ function hydrateExtra(): void {
     if (!raw) return;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      extraSubstances = parsed.filter((x) => x && typeof x.id === 'string' && typeof x.nameZh === 'string');
+      extraSubstances = parsed
+        .filter((x) => x && typeof x.id === 'string' && typeof x.nameZh === 'string')
+        .map((x) => ({
+          ...x,
+          category: normalizeSubstanceCategory(x.category, x),
+        }));
     }
   } catch {
     // ignore
@@ -1393,8 +1401,39 @@ export interface SubstanceEntryWithSource extends SubstanceEntry {
 
 const VALID_CATEGORIES = new Set<string>(SUBSTANCE_CATEGORIES);
 
-function normalizeSubstanceCategory(raw: string): SubstanceCategory {
-  return VALID_CATEGORIES.has(raw) ? (raw as SubstanceCategory) : '有机基础原料与中间体';
+const INORGANIC_ACID_BASE_RE =
+  /(硫酸|盐酸|硝酸|磷酸|氢氟酸|氢溴酸|氢碘酸|高氯酸|氯酸|次氯酸|亚硫酸|碳酸|硅酸|硼酸|氢氰酸|氢硫酸|氢氧化|氨水|液氨|sulfuric acid|hydrochloric acid|nitric acid|phosphoric acid|hydrofluoric acid|hydrobromic acid|perchloric acid|boric acid|hydroxide|ammonia)/i;
+
+const ELEMENT_OR_GAS_RE =
+  /^(H2|He|N2|O2|F2|Ne|Cl2|Ar|Br2|Kr|I2|Xe|O3|S8|P4|CO|CO2|NO|NO2|N2O|SO2|SO3|H2S|NH3|CH4|C2H4|C2H2|HCl|HBr|HF|PH3|SiH4|B2H6)$/i;
+
+function normalizeSubstanceCategory(
+  raw: string,
+  hint?: { nameZh?: string; nameEn?: string; formula?: string }
+): SubstanceCategory {
+  if (VALID_CATEGORIES.has(raw)) return raw as SubstanceCategory;
+  switch (raw) {
+    case '气体与单质':
+      return '单质与气体';
+    case '氧化剂与还原剂':
+      return '氧化与还原剂';
+    case '催化配体与金属试剂':
+      return '催化与金属试剂';
+    case '有机酸碱与缩合剂':
+    case '有机基础原料与中间体':
+      return '有机原料与试剂';
+    case '无机酸碱与基础原料': {
+      const formulaPlain = (hint?.formula || '')
+        .replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (d) => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(d)))
+        .trim();
+      if (ELEMENT_OR_GAS_RE.test(formulaPlain)) return '单质与气体';
+      const label = `${hint?.nameZh || ''} ${hint?.nameEn || ''}`;
+      if (INORGANIC_ACID_BASE_RE.test(label)) return '无机酸碱';
+      return '无机盐与氧化物';
+    }
+    default:
+      return '有机原料与试剂';
+  }
 }
 
 function sqliteRowToEntry(row: SqliteSubstanceRow): SubstanceEntryWithSource {
@@ -1404,7 +1443,11 @@ function sqliteRowToEntry(row: SqliteSubstanceRow): SubstanceEntryWithSource {
     nameEn: row.nameEn || row.nameZh,
     aliases: Array.isArray(row.aliases) ? row.aliases : [],
     cas: row.cas || '',
-    category: normalizeSubstanceCategory(row.category),
+    category: normalizeSubstanceCategory(row.category, {
+      nameZh: row.nameZh,
+      nameEn: row.nameEn,
+      formula: row.formula,
+    }),
     formula: row.formula || '',
     mw: Number.isFinite(row.mw) ? row.mw : 0,
     smiles: row.smiles || '',
@@ -1439,7 +1482,11 @@ export async function searchSqliteSubstances(
   tierMode: KbTierSearchMode = 'tier0_first'
 ): Promise<SubstanceEntryWithSource[]> {
   const rows = await searchKbSqlite(query, category, limit, tierMode);
-  return rows.map(sqliteRowToEntry);
+  const mapped = rows.map(sqliteRowToEntry);
+  if (category && category !== 'all') {
+    return mapped.filter((e) => e.category === category);
+  }
+  return mapped;
 }
 
 export async function searchSubstancesMerged(
@@ -1680,7 +1727,7 @@ export async function lookupPubChem(query: string): Promise<SubstanceEntryWithSo
         nameEn: wdHint.enName || q,
         aliases: wdHint.enName ? [wdHint.enName] : [],
         cas: wdHint.cas || '',
-        category: '有机基础原料与中间体',
+        category: '有机原料与试剂',
         formula: '',
         mw: 0,
         smiles: wdHint.smiles,
