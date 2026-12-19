@@ -219,6 +219,7 @@ export interface Stage1GateVerdict {
 
 export interface ReactionContextInput {
   equiv?: number;
+  pressureAtm?: number;
   lightMode?: 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc' | 'uv';
   wavelengthNm?: number | null;
 }
@@ -1981,13 +1982,57 @@ const SOLVENT_LABELS: Record<SandboxSolvent, string> = {
   liquid_nh3: '液氨 NH₃(l)',
 };
 
+export interface SolventRecommendationOptions {
+  tempK?: number;
+  pressureAtm?: number;
+  wavelengthNm?: number | null;
+  lightMode?: 'dark' | 'ir' | 'vis' | 'uva' | 'uvb' | 'uvc' | 'uv';
+}
+
+interface SolventPhysProp {
+  mpK: number;
+  bp1AtmK: number;
+  dHvapKjMol: number;
+  uvCutoffNm: number;
+  solvesIonic: number;
+  solvesPolarOrg: number;
+  solvesNonpolar: number;
+  polarAprotic: boolean;
+  protic: boolean;
+}
+
+const SOLVENT_PHYS_PROPS: Record<Exclude<SandboxSolvent, 'neat'>, SolventPhysProp> = {
+  water:          { mpK: 273.15, bp1AtmK: 373.15, dHvapKjMol: 40.65, uvCutoffNm: 190, solvesIonic: 10, solvesPolarOrg: 5,  solvesNonpolar: 0,  polarAprotic: false, protic: true  },
+  protic_alcohol: { mpK: 159.05, bp1AtmK: 351.44, dHvapKjMol: 38.56, uvCutoffNm: 205, solvesIonic: 5,  solvesPolarOrg: 9,  solvesNonpolar: 4,  polarAprotic: false, protic: true  },
+  acetonitrile:   { mpK: 229.35, bp1AtmK: 354.75, dHvapKjMol: 33.23, uvCutoffNm: 190, solvesIonic: 6,  solvesPolarOrg: 9,  solvesNonpolar: 5,  polarAprotic: true,  protic: false },
+  dmf:            { mpK: 212.15, bp1AtmK: 426.15, dHvapKjMol: 46.89, uvCutoffNm: 268, solvesIonic: 8,  solvesPolarOrg: 10, solvesNonpolar: 5,  polarAprotic: true,  protic: false },
+  dmso:           { mpK: 291.67, bp1AtmK: 462.15, dHvapKjMol: 52.89, uvCutoffNm: 268, solvesIonic: 9,  solvesPolarOrg: 10, solvesNonpolar: 4,  polarAprotic: true,  protic: false },
+  anhydrous_thf:  { mpK: 164.65, bp1AtmK: 339.15, dHvapKjMol: 31.99, uvCutoffNm: 212, solvesIonic: 4,  solvesPolarOrg: 9,  solvesNonpolar: 8,  polarAprotic: true,  protic: false },
+  dcm:            { mpK: 176.45, bp1AtmK: 312.75, dHvapKjMol: 28.06, uvCutoffNm: 233, solvesIonic: 1,  solvesPolarOrg: 9,  solvesNonpolar: 9,  polarAprotic: false, protic: false },
+  toluene:        { mpK: 178.15, bp1AtmK: 383.75, dHvapKjMol: 38.01, uvCutoffNm: 285, solvesIonic: 0,  solvesPolarOrg: 7,  solvesNonpolar: 10, polarAprotic: false, protic: false },
+  ccl4:           { mpK: 250.25, bp1AtmK: 349.85, dHvapKjMol: 30.00, uvCutoffNm: 265, solvesIonic: 0,  solvesPolarOrg: 6,  solvesNonpolar: 10, polarAprotic: false, protic: false },
+  liquid_nh3:     { mpK: 195.42, bp1AtmK: 239.81, dHvapKjMol: 23.35, uvCutoffNm: 195, solvesIonic: 7,  solvesPolarOrg: 5,  solvesNonpolar: 2,  polarAprotic: false, protic: true  },
+};
+
+function boilingPointAtPressureK(prop: SolventPhysProp, pressureAtm: number): number {
+  const p = Math.max(1e-4, Math.min(1e4, Number.isFinite(pressureAtm) ? pressureAtm : 1.0));
+  if (Math.abs(p - 1.0) < 1e-4) return prop.bp1AtmK;
+  const invT = 1 / prop.bp1AtmK - (8.31446e-3 * Math.log(p)) / prop.dHvapKjMol;
+  if (invT <= 1e-4) return 2000;
+  return 1 / invT;
+}
+
 /**
- * 反应类型 × 溶解度 × 安全一票否决（Safety Veto）三层溶剂推荐引擎：
- * Layer A: 硬安全一票否决（如叠氮×DCM/CCl4防爆炸性CH₂(N₃)₂、强氧化剂×醚/醇/DMSO/DMF、氢负离子×水/醇）
- * Layer B: 成对反应机制与底物共溶判定（区分“纯无机水相”与“有机底物 + 离子亲核试剂 SN2 需 DMF/DMSO/MeCN”）
- * Layer C: 候选溶剂打分并输出主推荐 + 兼容备选列表
+ * 物理化学四阶段溶剂推荐引擎（无单物质补丁，全局适用）：
+ * Stage 0: 无需溶剂体系识别（固相热分解/干法催化、气相/气-固相多相催化、严禁同锅体系 → neat）
+ * Stage 1: 反应性排除（剔除会与反应物发生副反应/水解/氧化/爆炸的溶剂）
+ * Stage 2: 温度 T、压力 P（Clausius-Clapeyron 液相温区）与光照 λ（UV 截止波长）可行性筛选
+ * Stage 3: 对剩余可行溶剂按「多反应物共溶度 + 机理动力学匹配」打分并输出最优推荐与备选
  */
-export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): SolventRecommendation {
+export function recommendOptimalSolvent(
+  nodes: CanvasNode[],
+  tempKOrOpts?: number | SolventRecommendationOptions
+): SolventRecommendation {
   if (nodes.length === 0) {
     return {
       solvent: 'neat',
@@ -1998,17 +2043,23 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
       safetyWarnings: [],
     };
   }
+  const opts: SolventRecommendationOptions =
+    typeof tempKOrOpts === 'number' ? { tempK: tempKOrOpts } : (tempKOrOpts ?? {});
+  const tempK = opts.tempK !== undefined && Number.isFinite(opts.tempK) ? opts.tempK : 298.15;
+  const pressureAtm = opts.pressureAtm !== undefined && Number.isFinite(opts.pressureAtm) ? opts.pressureAtm : 1.0;
+  const rawWave = opts.wavelengthNm != null && Number.isFinite(opts.wavelengthNm) && opts.wavelengthNm > 0
+    ? opts.wavelengthNm
+    : opts.lightMode === 'uvc' ? 254
+      : opts.lightMode === 'uvb' ? 302
+      : opts.lightMode === 'uva' || opts.lightMode === 'uv' ? 365
+      : opts.lightMode === 'vis' ? 450
+      : null;
+
   const profiles = nodes.map(profileSpeciesLocal);
   const hasHydride = profiles.some((p) => p.isStrongHydride);
   const hasGrignard = profiles.some((p) => p.isGrignardReagent);
   const hasHalide = profiles.some((p) => p.waterSensitiveHalide);
   const hasStrongOxidant = profiles.some((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
-  const hasInorganicIonicOxidant = profiles.some(
-    (p, idx) =>
-      (p.oxidantE0V ?? 0) >= 0.9 &&
-      !p.isDioxygen &&
-      (p.isIonicSalt || nodes[idx].graph.atoms.some((a) => [3, 11, 19, 24, 25].includes(a.atomic_num)))
-  );
   const hasOrganoAlHydrideOnly =
     hasHydride &&
     nodes.some(
@@ -2031,8 +2082,17 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
   const hasAromatic = profiles.some((p) => p.hasAromaticRing);
   const hasDiene = profiles.some((p) => p.hasConjugatedDiene);
   const hasDienophile = profiles.some((p) => p.hasEnoneDienophile);
+  const hasOxidizingMineralAcid = profiles.some(
+    (p) =>
+      p.formula === 'HNO3' ||
+      p.formula === 'H2O4S' ||
+      p.formula === 'HClO4' ||
+      p.formula === 'H2O2' ||
+      /硝酸|浓硫酸|高氯酸|双氧水|过氧化氢/i.test(p.title)
+  );
+  const hasWaterNode = profiles.some((p) => p.formula === 'H2O' || p.formula === 'OH2');
 
-  // --- Layer A: 硬安全一票否决矩阵 ---
+  // --- Stage 1: 反应性排除（硬安全与副反应否决） ---
   const avoidSet = new Set<SandboxSolvent>();
   const safetyWarnings: string[] = [];
 
@@ -2052,10 +2112,30 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
     avoidSet.add('protic_alcohol');
     avoidSet.add('dmso');
     avoidSet.add('dmf');
+    avoidSet.add('toluene');
   }
   if (hasHydride || hasGrignard || hasHalide) {
     avoidSet.add('water');
     avoidSet.add('protic_alcohol');
+    avoidSet.add('liquid_nh3');
+  }
+  if (hasHalogen && hasAromatic) {
+    avoidSet.add('water');
+    avoidSet.add('anhydrous_thf');
+    avoidSet.add('protic_alcohol');
+    avoidSet.add('dmso');
+    avoidSet.add('dmf');
+    avoidSet.add('liquid_nh3');
+  }
+  if (hasHinderedBase) {
+    avoidSet.add('water');
+    avoidSet.add('dcm');
+    avoidSet.add('ccl4');
+  }
+  if (hasOrganicSubstrate && hasSn2Substrate && (hasAzide || hasSn2Nu || hasIonicSalt)) {
+    avoidSet.add('water');
+    avoidSet.add('ccl4');
+    avoidSet.add('toluene');
   }
 
   const makeRec = (
@@ -2080,21 +2160,65 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
     };
   };
 
-  // --- Layer B & C: 反应类型识别 × 双底物共溶与动力学匹配 ---
-  // Rule 1: 强氧化剂 + 强氢负离子严禁同锅，更不可推荐 THF/乙醚等易过氧化开环醚类
+  // --- Stage 0: 无需溶剂（固相热分解 / 干法固-固催化 / 气相 / 严禁同锅）识别 ---
   if (hasStrongOxidant && hasHydride) {
     return makeRec(
       'neat',
       '无兼容溶剂（严禁同锅）',
-      '强氧化剂与强氢负离子同锅存在剧烈氧化还原与燃爆风险，且严禁使用 THF/乙醚、DMSO/DMF 或醇类，须分步或改用无质子惰性介质分步操作',
+      '强氧化剂与强氢负离子同锅存在剧烈氧化还原与燃爆风险，且严禁使用 THF/乙醚、DMSO/DMF 或醇类，须分步操作',
       ['anhydrous_thf', 'water', 'protic_alcohol', 'dmso', 'dmf']
     );
   }
-  // Rule 1.5: 气相 / 气-固多相催化 / 高温体系优先走无溶剂（必须在水/THF/DCM 等液相规则之前拦截！）
+
   const PERMANENT_GAS_FORMULAS = new Set([
     'H2', 'N2', 'O2', 'CO', 'CO2', 'CH4', 'NH3', 'NO', 'N2O', 'NO2', 'SO2', 'H2S', 'C2H4', 'C2H2', 'C2H6', 'Ar', 'He',
   ]);
   const hasPermanentGas = profiles.some((p) => PERMANENT_GAS_FORMULAS.has(p.formula));
+  const SOLID_CATALYST_OR_OXIDE_FORMULAS = new Set([
+    'MnO2', 'O2Mn', 'Fe2O3', 'O3Fe2', 'Fe3O4', 'O4Fe3', 'CuO', 'OCu', 'V2O5', 'O5V2',
+    'Al2O3', 'O3Al2', 'SiO2', 'O2Si', 'CaO', 'OCa', 'MgO', 'OMg', 'TiO2', 'O2Ti', 'ZnO', 'OZn',
+    'Fe', 'Al', 'Cu', 'Zn', 'Ni', 'Pt', 'Pd', 'Ag', 'C',
+  ]);
+  const THERMAL_DECOMP_SOLID_SALTS = new Set([
+    'ClKO3', 'KClO3', 'ClNaO3', 'NaClO3', 'ClKO4', 'KClO4', 'CaCO3', 'CCaO3',
+    'NaHCO3', 'CHNaO3', 'KHCO3', 'CHKO3', 'Ag2O', 'OAg2',
+    'HgO', 'OHg', 'NH4NO3', 'H4N2O3', 'NH4Cl', 'ClH4N', 'CuCO3', 'CCuO3', 'MgCO3', 'CMgO3',
+  ]);
+  const isSolidOxideOrMetal = (p: SpeciesReactivityProfileLocal): boolean =>
+    SOLID_CATALYST_OR_OXIDE_FORMULAS.has(p.formula);
+  const isThermalDecompSalt = (p: SpeciesReactivityProfileLocal): boolean =>
+    THERMAL_DECOMP_SOLID_SALTS.has(p.formula);
+
+  // 固相热分解 / 干法固-固催化（例如 KClO3 + MnO2、CaCO3 煅烧、NaHCO3 干烧、铝热 Al + Fe2O3 等）：
+  // 全部组分为固态无机盐/难溶金属氧化物/单质金属且不含液态酸/水/有机底物 → 无需溶剂（neat）
+  const hasThermalSalt = profiles.some(isThermalDecompSalt);
+  const allDryInorganicSolids =
+    !hasOrganicSubstrate &&
+    !hasStrongAcid &&
+    !hasOxidizingMineralAcid &&
+    !hasWaterNode &&
+    !hasPermanentGas &&
+    profiles.every((p) => isThermalDecompSalt(p) || isSolidOxideOrMetal(p));
+  const hasSolidOxideCatalystOnly =
+    !hasOrganicSubstrate &&
+    !hasStrongAcid &&
+    !hasOxidizingMineralAcid &&
+    !hasWaterNode &&
+    profiles.some(isSolidOxideOrMetal) &&
+    profiles.every((p) => isSolidOxideOrMetal(p) || isThermalDecompSalt(p));
+
+  if (allDryInorganicSolids && (hasThermalSalt || hasSolidOxideCatalystOnly)) {
+    return makeRec(
+      'neat',
+      '无溶剂（固相反应）',
+      hasThermalSalt
+        ? '固态无机盐热分解/固-固多相催化体系（如氯酸盐 + 金属氧化物、碳酸盐煅烧）直接在干态固相加热进行，无需液相溶剂（加水会阻止固相热裂解并限制温度至 373 K）'
+        : '纯无机固-固反应体系（金属/难溶氧化物）在干态固相中直接反应，无需液相溶剂',
+      ['water', 'anhydrous_thf', 'dcm', 'ccl4', 'protic_alcohol'],
+      []
+    );
+  }
+
   const hasSolidMetalOrOxide = nodes.some((n) =>
     n.graph.atoms.some(
       (a) =>
@@ -2105,197 +2229,182 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
         a.atomic_num === 14
     )
   );
-  const isHighTempAboveBoiling = tempK !== undefined && Number.isFinite(tempK) && tempK >= 373.15;
-  const isVeryHighTempSolidOrGas = tempK !== undefined && Number.isFinite(tempK) && tempK >= 423.15;
+  const waterBpAtP = boilingPointAtPressureK(SOLVENT_PHYS_PROPS.water, pressureAtm);
+  const isHighTempAboveWaterBp = tempK >= waterBpAtP;
   if (
-    (!hasOrganicSubstrate && (hasPermanentGas || isHighTempAboveBoiling)) ||
-    (hasPermanentGas && hasSolidMetalOrOxide && (isHighTempAboveBoiling || !hasOrganicSubstrate)) ||
-    (!hasOrganicSubstrate && isVeryHighTempSolidOrGas) ||
-    (hasPermanentGas && isVeryHighTempSolidOrGas)
+    (!hasOrganicSubstrate && (hasPermanentGas || isHighTempAboveWaterBp)) ||
+    (hasPermanentGas && hasSolidMetalOrOxide && (isHighTempAboveWaterBp || !hasOrganicSubstrate))
   ) {
     return makeRec(
       'neat',
-      '无溶剂',
+      '无溶剂（气相/高温固相）',
       hasPermanentGas
-        ? '含气相反应物（如 N₂/H₂/O₂/CO/CH₄ 等）的气相或气-固多相催化体系无需液相溶剂，直接按无溶剂（气相/固相）推演'
-        : '高温无机/固相热力学反应体系（≥ 373 K）超出常压液相溶剂沸点温区，宜采用无溶剂推演',
+        ? '含气相反应物（如 N₂/H₂/O₂/CO/CH₄ 等）的气相或气-固多相催化体系无需液相溶剂，直接按无溶剂推演'
+        : `当前温度（${Math.round(tempK)} K）已达到或高于该压力下常规水相沸点（${Math.round(waterBpAtP)} K），纯无机体系宜采用无溶剂固相/气相推演`,
       ['water', 'anhydrous_thf', 'dcm', 'ccl4', 'protic_alcohol'],
       []
     );
   }
-  // Rule 2: 强氧化剂优先耐氧化介质（纯无机体系优先水相或浓酸自身液相；有机底物再匹配 DCM/乙腈）
-  if (hasStrongOxidant) {
-    const hasOxidizingMineralAcid = profiles.some(
-      (p) =>
-        p.formula === 'HNO3' ||
-        p.formula === 'H2O4S' ||
-        p.formula === 'HClO4' ||
-        p.formula === 'H2O2' ||
-        /硝酸|浓硫酸|高氯酸|双氧水|过氧化氢/i.test(p.title)
-    );
-    if (!hasOrganicSubstrate && (hasInorganicIonicOxidant || hasOxidizingMineralAcid || !hasAlkane)) {
-      return makeRec(
-        'water',
-        '水 H₂O（或浓酸自身液相）',
-        hasOxidizingMineralAcid
-          ? '强氧化性无机酸（如浓 HNO₃/浓 H₂SO₄/HClO₄）与无机底物反应宜在水相或浓酸自身液相中控温进行（有机溶剂易相分离或被氧化）'
-          : '高锰酸盐/铬酸盐等纯无机强氧化剂在水相中电离溶解稳定，宜优先选用水相',
-        [],
-        ['neat']
-      );
-    }
-    if (hasAzide) {
-      return makeRec(
-        'acetonitrile',
-        '乙腈 MeCN',
-        '强氧化剂兼含叠氮物种时须使用耐氧化无氯介质，严禁二氯甲烷与醚/醇类',
-        ['anhydrous_thf', 'protic_alcohol', 'dmso', 'dmf', 'dcm', 'ccl4'],
-        ['water']
-      );
-    }
-    return makeRec(
-      'dcm',
-      '二氯甲烷 DCM',
-      '强氧化性有机体系需耐氧化惰性溶剂，严禁使用 THF/乙醚等易氧化醚类及 DMSO/DMF/醇类',
-      ['anhydrous_thf', 'protic_alcohol', 'dmso', 'dmf'],
-      ['acetonitrile', 'ccl4']
-    );
-  }
-  // Rule 3: 强氢负离子 / 格氏试剂（DIBAL-H 优先甲苯，LiAlH4/NaBH4/RMgX 等优先无水 THF）
-  if (hasHydride || hasGrignard) {
-    if (hasOrganoAlHydrideOnly) {
-      return makeRec(
-        'toluene',
-        '无水甲苯 Toluene',
-        '有机铝氢化物（如 DIBAL-H）在无水甲苯/己烷等非配位惰性烃类中低温选择性更佳，严禁水/醇',
-        ['water', 'protic_alcohol'],
-        ['anhydrous_thf', 'dcm']
-      );
-    }
-    return makeRec(
-      'anhydrous_thf',
-      '无水 THF',
-      '强氢负离子/格氏试剂需在无水非质子醚类溶剂中稳定存在，严禁接触水与醇类',
-      ['water', 'protic_alcohol'],
-      ['toluene']
-    );
-  }
-  // Rule 4: 水敏酰卤 / 无机卤化物
-  if (hasHalide) {
-    if (hasAzide) {
-      return makeRec(
-        'acetonitrile',
-        '乙腈 MeCN',
-        '水敏酰卤/卤化物与叠氮盐反应宜用无水乙腈，严禁水和氯代溶剂（防 CH₂(N₃)₂）',
-        ['water', 'protic_alcohol', 'dcm', 'ccl4'],
-        ['toluene', 'anhydrous_thf']
-      );
-    }
-    return makeRec(
-      'dcm',
-      '二氯甲烷 DCM',
-      'PCl₃/SOCl₂/酰氯等水敏卤化物需无水惰性溶剂（或甲苯/THF），避免水相水解',
-      ['water', 'protic_alcohol'],
-      ['toluene', 'anhydrous_thf']
-    );
-  }
-  // Rule 5: 卤素与烷烃/芳环卤代（控温惰性溶剂，避免无溶剂剧烈放热与多卤代）
-  if (hasHalogen && hasAromatic) {
-    return makeRec(
-      'dcm',
-      '二氯甲烷 DCM',
-      '芳环亲电卤代（如苯 + Br₂ / FeX₃）宜在惰性低沸点溶剂（DCM）中控温滴加卤素，或采用微过量芳烃散热并抑制二卤代副产物；1:1 无溶剂直接混合放热剧烈',
-      ['water', 'anhydrous_thf', 'protic_alcohol'],
-      ['ccl4', 'neat']
-    );
-  }
-  if (hasHalogen && hasAlkane) {
-    return makeRec(
-      'ccl4',
-      '四氯化碳 CCl₄',
-      '卤素与烃类自由基/加成反应经典非极性惰性溶剂',
-      ['water', 'anhydrous_thf'],
-      ['dcm']
-    );
-  }
-  // Rule 6: 有机卤代烃 + 离子型亲核盐（如 NaN₃ / NaCN / KI / RS⁻）的 SN2 取代
-  if (hasOrganicSubstrate && hasSn2Substrate && (hasAzide || hasSn2Nu || hasIonicSalt)) {
-    return makeRec(
-      'dmf',
-      'DMF',
-      hasAzide
-        ? '有机卤代烃与叠氮盐 Sₙ2 取代需极性非质子溶剂（DMF/DMSO/乙腈）共溶并释放裸露 N₃⁻ 亲核性；水相不溶且氢键钝化反应，严禁 DCM/CCl₄ 防爆'
-        : '有机卤代烃与离子亲核试剂的 Sₙ2 取代需极性非质子溶剂（DMF/DMSO/MeCN）打破离子对并避免质子溶剂氢键包裹',
-      ['water', 'ccl4', 'toluene', ...(hasAzide ? (['dcm'] as SandboxSolvent[]) : [])],
-      ['dmso', 'acetonitrile']
-    );
-  }
-  // Rule 7: 含叠氮盐但底物非典型 sp3 卤代烷（如环氧化物/磺酸酯/点击前体）
-  if (hasOrganicSubstrate && hasAzide) {
-    return makeRec(
-      'dmf',
-      'DMF',
-      '有机底物与叠氮盐反应优先使用极性非质子溶剂（DMF/DMSO/MeCN）兼顾溶解性与 N₃⁻ 活性，严禁 DCM/CCl₄',
-      ['dcm', 'ccl4', 'water'],
-      ['dmso', 'acetonitrile']
-    );
-  }
-  // Rule 8: E2 强位阻碱消除
-  if (hasOrganicSubstrate && hasSn2Substrate && hasHinderedBase) {
-    return makeRec(
-      'anhydrous_thf',
-      '无水 THF',
-      '高空间位阻碱驱动的 E2 消除宜用无水非质子醚/极性非质子溶剂，避免水相失活',
-      ['water'],
-      ['dmso', 'toluene']
-    );
-  }
-  // Rule 9: 芳环 + 强质子酸（如 SEAr 磺化 / 硝化）
-  if (hasAromatic && hasStrongAcid && !hasIonicSalt) {
+
+  if (hasAromatic && hasStrongAcid && !hasIonicSalt && !hasHalogen) {
     return makeRec(
       'neat',
-      '无溶剂',
+      '无溶剂（浓酸自身液相）',
       '浓强酸直接参与芳环亲电取代时宜在无额外稀释水相下进行（过量水会降低亲电体活度）',
       ['water', 'anhydrous_thf'],
       ['dcm']
     );
   }
-  // Rule 10: Diels–Alder 协同环加成
-  if (hasDiene && hasDienophile) {
+
+  // --- Stage 2 & 3: 温度(T)/压力(P)/光照(λ) 物理可行性过滤 + 多反应物溶解度与机理综合打分 ---
+  const ALL_LIQUID_SOLVENTS: Array<Exclude<SandboxSolvent, 'neat'>> = [
+    'water',
+    'protic_alcohol',
+    'acetonitrile',
+    'dmf',
+    'dmso',
+    'anhydrous_thf',
+    'dcm',
+    'toluene',
+    'ccl4',
+    'liquid_nh3',
+  ];
+
+  // 计算目标体系对溶剂的极性/溶解度需求权重
+  const needsIonicSol = hasIonicSalt || hasOxidizingMineralAcid || (hasStrongAcid && !hasOrganicSubstrate);
+  const needsOrganicSol = hasOrganicSubstrate || hasAromatic || hasDiene || hasDienophile || hasSn2Substrate;
+  const needsNonpolarSol = hasAlkane || (hasHalogen && (hasAromatic || hasAlkane)) || hasOrganoAlHydrideOnly;
+  const prefersPolarAprotic =
+    (hasOrganicSubstrate && (hasSn2Substrate || hasAzide || hasSn2Nu || hasIonicSalt)) ||
+    hasHinderedBase;
+
+  interface ScoredSolvent {
+    solvent: Exclude<SandboxSolvent, 'neat'>;
+    score: number;
+    bpAtP: number;
+    liquidOk: boolean;
+    uvOk: boolean;
+    reasonTag: string;
+  }
+
+  const scored: ScoredSolvent[] = [];
+  for (const s of ALL_LIQUID_SOLVENTS) {
+    if (avoidSet.has(s)) continue;
+    const prop = SOLVENT_PHYS_PROPS[s];
+    const bpAtP = boilingPointAtPressureK(prop, pressureAtm);
+    const liquidOk = tempK >= prop.mpK && tempK <= bpAtP + 2;
+    const uvOk = rawWave === null || rawWave >= prop.uvCutoffNm;
+
+    // 物理条件不兼容直接大幅降权或淘汰
+    if (!liquidOk) continue;
+    if (!uvOk) continue;
+
+    let score = 0;
+    let reasonTag = '';
+
+    // 1) 共溶度打分（满足全部反应物溶解）
+    if (needsIonicSol && !needsOrganicSol) {
+      score += prop.solvesIonic * 3.0;
+      if (s === 'water') {
+        score += 12;
+        reasonTag = hasOxidizingMineralAcid
+          ? '水相可稳定电离无机酸/盐并控温散热（已排除易被氧化的有机溶剂）'
+          : '纯无机离子体系在水中电离溶解度最高且化学惰性';
+      }
+    } else if (needsIonicSol && needsOrganicSol) {
+      // 双相共溶（有机底物 + 离子盐）：要求两者溶解度都高，且优先极性非质子释放亲核性
+      score += Math.min(prop.solvesIonic, prop.solvesPolarOrg) * 3.2;
+      if (prefersPolarAprotic && prop.polarAprotic) {
+        score += 15;
+        // DMF 常温液相温区宽（mp -61°C vs DMSO +18.5°C）且后处理更易旋蒸，SN2 优先推荐 DMF
+        if (s === 'dmf') score += 5;
+        reasonTag = '极性非质子溶剂可同时溶解有机底物与离子试剂，并避免氢键包裹削弱亲核活性';
+      }
+    } else if (needsNonpolarSol) {
+      score += prop.solvesNonpolar * 3.0;
+      if (hasHalogen && hasAromatic && s === 'dcm') {
+        score += 12;
+        reasonTag = '惰性氯代溶剂（DCM）对芳烃与卤素溶解度高、不与路易斯酸配位失活且便于控温';
+      } else if (hasHalogen && hasAlkane && s === 'ccl4') {
+        score += 12;
+        reasonTag = '惰性无氢非极性溶剂对烃类与卤素共溶且不参与自由基夺氢副反应';
+      } else if (hasOrganoAlHydrideOnly && s === 'toluene') {
+        score += 14;
+        reasonTag = '非配位惰性烃类对有机铝氢化物溶解佳且低温选择性好';
+      }
+    } else if (needsOrganicSol) {
+      score += prop.solvesPolarOrg * 2.5 + prop.solvesNonpolar * 1.0;
+    } else {
+      score += prop.solvesPolarOrg + prop.solvesIonic;
+    }
+
+    // 2) 特定机理与试剂稳定性加权
+    if ((hasHydride || hasGrignard) && !hasOrganoAlHydrideOnly && s === 'anhydrous_thf') {
+      score += 22;
+      reasonTag = '无水配位醚类（THF）可稳定溶剂化氢负离子/格氏试剂，已排除水与醇类';
+    }
+    if (hasHalide && !hasAzide && s === 'dcm') {
+      score += 14;
+      reasonTag = '无水惰性溶剂可溶解水敏酰卤/无机卤化物并防止水解';
+    }
+    if (hasHalide && hasAzide && s === 'acetonitrile') {
+      score += 18;
+      reasonTag = '无水乙腈兼顾溶解性与安全性，已排除水/醇及氯代溶剂';
+    }
+    if (hasStrongOxidant && needsOrganicSol && (s === 'dcm' || s === 'acetonitrile')) {
+      score += 14;
+      reasonTag = '耐氧化惰性介质，已排除易氧化/过氧化的醚、醇、DMSO/DMF 与甲苯';
+    }
+    if (hasHinderedBase && hasSn2Substrate && s === 'anhydrous_thf') {
+      score += 16;
+      reasonTag = '无水非质子醚类有助于高空间位阻碱驱动 E2 消除并防止水相失活';
+    }
+    if (hasDiene && hasDienophile && s === 'toluene') {
+      score += 14;
+      reasonTag = '甲苯高沸点且非极性惰性，适合 Diels–Alder 协同环加成加热推进';
+    }
+    // 液氨仅在低温（< 240 K）或高压下自然胜出，常温不强推
+    if (s === 'liquid_nh3' && tempK > 245 && pressureAtm < 8) {
+      score -= 20;
+    }
+
+    scored.push({
+      solvent: s,
+      score,
+      bpAtP,
+      liquidOk,
+      uvOk,
+      reasonTag: reasonTag || `在 ${Math.round(tempK)} K / ${pressureAtm} atm${rawWave ? ` / ${rawWave} nm` : ''} 条件下保持液相且透光，化学惰性且对反应物溶解度匹配`,
+    });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+
+  if (scored.length === 0) {
+    const condDesc = `${Math.round(tempK)} K · ${pressureAtm} atm${rawWave ? ` · ${rawWave} nm` : ''}`;
     return makeRec(
-      'toluene',
-      '甲苯 Toluene',
-      'Diels–Alder 协同环加成（双烯 + 亲双烯体）通常在甲苯或无溶剂条件下加热推进',
+      'neat',
+      '无溶剂（当前条件无兼容液相溶剂）',
+      `在当前温压光条件（${condDesc}）下，排除反应性冲突与超出液相温区/UV 吸收截止的溶剂后无合适液相介质，建议采用无溶剂（neat）或调整温度/压力`,
       [],
-      ['neat', 'dcm']
+      []
     );
   }
-  // Rule 11: 纯无机离子盐 / 沉淀 / 水相酸碱（仅在无疏水有机底物且非气相/高温体系时才推荐水相）
-  if (hasIonicSalt && !hasOrganicSubstrate) {
-    return makeRec(
-      'water',
-      '水 H₂O',
-      '纯无机离子盐/沉淀或水相酸碱反应在水中电离充分（叠氮盐注意避免氯代溶剂）',
-      ['ccl4', 'toluene'],
-      ['dmso']
-    );
-  }
-  // Rule 12: 有机底物 + 离子盐/醇盐（未匹配 SN2 时优先极性非质子或醇相）
-  if (hasOrganicSubstrate && hasIonicSalt) {
-    return makeRec(
-      'dmf',
-      'DMF',
-      '混合有机底物与离子试剂时优先极性非质子溶剂（DMF/DMSO）以保证双方共溶与反应活性',
-      ['ccl4', 'toluene'],
-      ['dmso', 'protic_alcohol']
-    );
-  }
+
+  const best = scored[0];
+  const alts = scored.slice(1, 3).map((x) => x.solvent);
+  const physNote = `当前 ${Math.round(tempK)} K / ${pressureAtm} atm 下沸点约 ${Math.round(best.bpAtP)} K${rawWave ? `（${rawWave} nm 透光）` : ''}`;
+  const bestLabel =
+    best.solvent === 'water' && hasOxidizingMineralAcid
+      ? '水 H₂O（或浓酸自身液相）'
+      : SOLVENT_LABELS[best.solvent];
+
   return makeRec(
-    'neat',
-    '无溶剂',
-    '当前体系无强制溶剂依赖，默认按无溶剂（neat）推演，可按需切换',
+    best.solvent,
+    bestLabel,
+    `${best.reasonTag}（${physNote}）`,
     [],
-    ['dcm', 'toluene', 'acetonitrile']
+    alts
   );
 }
 
@@ -2467,7 +2576,12 @@ export function evaluateMixtureReactivityLocal(
   const profiles = nodes.map(profileSpeciesLocal);
   const pathways: PropertyPathwayLocal[] = [];
   const warnings: string[] = [];
-  const recommendedSolvent = recommendOptimalSolvent(nodes, tempK);
+  const recommendedSolvent = recommendOptimalSolvent(nodes, {
+    tempK,
+    pressureAtm: context?.pressureAtm,
+    wavelengthNm: context?.wavelengthNm,
+    lightMode: context?.lightMode,
+  });
   const equiv = context?.equiv ?? 1.0;
   const rawWaveNm =
     context?.wavelengthNm != null && Number.isFinite(context.wavelengthNm) && context.wavelengthNm > 0
@@ -3416,67 +3530,65 @@ export function evaluateMixtureReactivityLocal(
     });
   }
 
-  // 8d) 卤酸盐固相双温区热分解（2 KClO3 -> 2 KCl + 3 O2↑ / 2 NaClO3 -> 2 NaCl + 3 O2↑）
-  // 固相/无溶剂（或高温 ≥ 450 K 干烧无水相）加热条件下生效：无催化剂 >= 650 K，同锅存在 MnO2/Fe2O3/CuO 催化剂时降至 >= 490 K
+  // 8d) 卤酸盐固相双温区热分解（2 KClO3 -> 2 KCl + 3 O2 / 2 NaClO3 -> 2 NaCl + 3 O2）
+  // 固相/无溶剂（或高温 >= 430 K 干烧无水相）加热条件下生效：无催化剂 >= 650 K，同锅存在 MnO2/Fe2O3/CuO 催化剂时降至 >= 430 K（约 157 °C）
   const hasExplicitWaterNode = profiles.some((p) => p.formula === 'H2O' || p.formula === 'OH2');
-  const isDryOrHighTempHalate = solvent === 'neat' || (tempK >= 450 && !hasExplicitWaterNode);
-  if (isDryOrHighTempHalate) {
-    for (const halate of profiles) {
-      const isKClO3 = halate.formula === 'ClKO3' || halate.formula === 'KClO3';
-      const isNaClO3 = halate.formula === 'ClNaO3' || halate.formula === 'NaClO3';
-      if (!isKClO3 && !isNaClO3) continue;
-      const cat = profiles.find((p) => {
-        if (p.id === halate.id) return false;
-        const f = p.formula;
-        return f === 'MnO2' || f === 'O2Mn' || f === 'Fe2O3' || f === 'O3Fe2' || f === 'CuO' || f === 'OCu';
+  const isDryOrHighTempHalate = solvent === 'neat' || (tempK >= 430 && !hasExplicitWaterNode);
+  for (const halate of profiles) {
+    const isKClO3 = halate.formula === 'ClKO3' || halate.formula === 'KClO3';
+    const isNaClO3 = halate.formula === 'ClNaO3' || halate.formula === 'NaClO3';
+    if (!isKClO3 && !isNaClO3) continue;
+    const cat = profiles.find((p) => {
+      if (p.id === halate.id) return false;
+      const f = p.formula;
+      return f === 'MnO2' || f === 'O2Mn' || f === 'Fe2O3' || f === 'O3Fe2' || f === 'CuO' || f === 'OCu';
+    });
+    const thresholdK = cat ? 430 : 650;
+    if (!isDryOrHighTempHalate || tempK < thresholdK) {
+      warnings.push(
+        cat
+          ? `${halate.title} + ${cat.title} 为固相催化热分解反应，当前条件（${Math.round(tempK)} K）未达分解阈值，请切换「无溶剂」并加热至 ≥ 430 K（约 157 °C）方可催化分解生成 ${isKClO3 ? 'KCl' : 'NaCl'} + O₂`
+          : `${halate.title} 无催化固相热分解需使用「无溶剂」并加热至 ≥ 650 K（约 377 °C），或加入 MnO₂ 催化剂后在 ≥ 430 K 即可分解`
+      );
+      continue;
+    }
+    const saltKey = isKClO3 ? 'KCl' : 'NaCl';
+    const saltTitle = isKClO3 ? '氯化钾' : '氯化钠';
+    const saltGraph = buildStandardSmallGraph(saltKey);
+    const o2Graph = buildStandardSmallGraph('O2');
+    if (saltGraph && o2Graph) {
+      const dg = -224.0;
+      const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
+      pathways.push({
+        title: cat
+          ? `氯酸盐催化固相热分解（2 ${halate.title} —[${cat.title}, Δ]→ 2 ${saltKey} + 3 O₂）`
+          : `氯酸盐高温热分解（2 ${halate.title} —[Δ]→ 2 ${saltKey} + 3 O₂）`,
+        reactionClass: 'redox_inorganic',
+        severity: 'warning',
+        confidenceTier: 'high',
+        summary: cat
+          ? `${cat.title} 作为多相催化剂将氯酸盐 Cl–O 键热裂解温度降至约 430–473 K，在 ${Math.round(tempK)} K 固相加热下催化 ${halate.title} 分解为 ${saltTitle} 与氧气（2 ${isKClO3 ? 'KClO₃' : 'NaClO₃'} → 2 ${saltKey} + 3 O₂，ΔrG° ≈ -224 kJ/mol，${kin.halfLifeLabel}）；催化剂 ${cat.title} 不消耗。`
+          : `无溶剂高温（${Math.round(tempK)} K ≥ 650 K）下 ${halate.title} 经熔融歧化与热分解转化为 ${saltTitle} 与氧气（2 ${isKClO3 ? 'KClO₃' : 'NaClO₃'} → 2 ${saltKey} + 3 O₂，ΔrG° ≈ -224 kJ/mol，${kin.halfLifeLabel}；中温段可伴生高氯酸盐中间体）。`,
+        deltaGKjMol: dg,
+        kinetics: kin,
+        participatingNodeIds: [halate.id],
+        ...(cat ? { catalystIds: [cat.id] } : {}),
+        reactantCoeffs: [2],
+        products: [
+          {
+            graph: saltGraph,
+            title: saltTitle,
+            coeff: 2,
+            notes: `${halate.title} 固相热分解生成的卤化盐`,
+          },
+          {
+            graph: o2Graph,
+            title: '氧气',
+            coeff: 3,
+            notes: `${halate.title} 热分解剧烈释放的 O₂(g)`,
+          },
+        ],
       });
-      const thresholdK = cat ? 490 : 650;
-      if (tempK < thresholdK) {
-        warnings.push(
-          cat
-            ? `${halate.title} + ${cat.title} 在当前温度（${Math.round(tempK)} K）下未达到催化分解阈值，需加热至 ≥ 490 K（约 217 °C）方可催化分解生成 ${isKClO3 ? 'KCl' : 'NaCl'} + O₂↑`
-            : `${halate.title} 无催化热分解需加热至 ≥ 650 K（约 377 °C），或加入 MnO₂ 催化剂后在 ≥ 490 K 即可分解`
-        );
-        continue;
-      }
-      const saltKey = isKClO3 ? 'KCl' : 'NaCl';
-      const saltTitle = isKClO3 ? '氯化钾' : '氯化钠';
-      const saltGraph = buildStandardSmallGraph(saltKey);
-      const o2Graph = buildStandardSmallGraph('O2');
-      if (saltGraph && o2Graph) {
-        const dg = -224.0;
-        const kin = estimateKineticBarrierBep('redox_inorganic', dg, tempK);
-        pathways.push({
-          title: cat
-            ? `氯酸盐催化固相热分解（2 ${halate.title} —[${cat.title}, Δ]→ 2 ${saltKey} + 3 O₂↑）`
-            : `氯酸盐高温热分解（2 ${halate.title} —[Δ]→ 2 ${saltKey} + 3 O₂↑）`,
-          reactionClass: 'redox_inorganic',
-          severity: 'warning',
-          confidenceTier: 'high',
-          summary: cat
-            ? `${cat.title} 作为多相催化剂将氯酸盐 Cl–O 键热裂解温度降至约 490–520 K，在无溶剂 ${Math.round(tempK)} K 下催化 ${halate.title} 彻底分解为 ${saltTitle} 与氧气（2 ${isKClO3 ? 'KClO₃' : 'NaClO₃'} → 2 ${saltKey} + 3 O₂↑，ΔrG° ≈ -224 kJ/mol，${kin.halfLifeLabel}）；催化剂 ${cat.title} 不消耗。`
-            : `无溶剂高温（${Math.round(tempK)} K ≥ 650 K）下 ${halate.title} 经熔融歧化与热分解转化为 ${saltTitle} 与氧气（2 ${isKClO3 ? 'KClO₃' : 'NaClO₃'} → 2 ${saltKey} + 3 O₂↑，ΔrG° ≈ -224 kJ/mol，${kin.halfLifeLabel}；中温段可伴生高氯酸盐中间体）。`,
-          deltaGKjMol: dg,
-          kinetics: kin,
-          participatingNodeIds: [halate.id],
-          ...(cat ? { catalystIds: [cat.id] } : {}),
-          reactantCoeffs: [2],
-          products: [
-            {
-              graph: saltGraph,
-              title: saltTitle,
-              coeff: 2,
-              notes: `${halate.title} 固相热分解生成的卤化盐`,
-            },
-            {
-              graph: o2Graph,
-              title: '氧气',
-              coeff: 3,
-              notes: `${halate.title} 热分解剧烈释放的 O₂(g)`,
-            },
-          ],
-        });
-      }
     }
   }
 
@@ -3785,11 +3897,11 @@ export function evaluateMixtureReactivityLocal(
     }
   }
 
-  // 10.6) SEAr 芳环亲电卤代（ArH + Br2/Cl2，需路易斯酸催化剂 FeBr3/FeCl3/AlCl3/AlBr3/Fe/Al/ZnCl2/I2 或强活化芳环如苯酚/苯胺/苯甲醚）
+  // 10.6) SEAr 芳环亲电卤代（ArH + Br2/Cl2，需路易斯酸催化剂 FeBr3/FeCl3/AlCl3/AlBr3/ZnCl2/CuBr2 或金属前催化剂 Fe/Al/Zn/Cu 原位活化）
   const hasInSituPrecatSear =
     profiles.some((p) => p.hasAromaticRing) &&
     profiles.some((p) => p.formula === 'Br2' || p.formula === 'Cl2') &&
-    profiles.some((p) => p.formula === 'Fe' || p.formula === 'Al');
+    profiles.some((p) => p.formula === 'Fe' || p.formula === 'Al' || p.formula === 'Zn' || p.formula === 'Cu');
   if (pathways.length === 0 || hasInSituPrecatSear) {
     const halProf = profiles.find((p) => p.formula === 'Br2' || p.formula === 'Cl2');
     if (halProf) {
@@ -3808,13 +3920,21 @@ export function evaluateMixtureReactivityLocal(
           f === 'Br3Al' ||
           f === 'Fe' ||
           f === 'Al' ||
+          f === 'Zn' ||
+          f === 'Cu' ||
           f === 'Cl2Zn' ||
           f === 'ZnCl2' ||
+          f === 'Br2Zn' ||
+          f === 'ZnBr2' ||
+          f === 'Cl2Cu' ||
+          f === 'CuCl2' ||
+          f === 'Br2Cu' ||
+          f === 'CuBr2' ||
           f === 'I2'
         );
       });
       const hasExternalLewisCat =
-        /(?:fe_cat|febr3|fecl3|alcl3|albr3|zncl2|lewis|铁|三溴化铁|三氯化铁|三氯化铝|氯化锌)/.test(catLower);
+        /(?:fe_cat|febr3|fecl3|alcl3|albr3|zncl2|znbr2|cubr2|cucl2|lewis|铁|三溴化铁|三氯化铁|三氯化铝|氯化锌|溴化铜)/.test(catLower);
       const hasLewisAcid = Boolean(lewisCatProf) || hasExternalLewisCat;
 
       for (const arProf of profiles) {
@@ -3832,19 +3952,32 @@ export function evaluateMixtureReactivityLocal(
         const halSym = isCl2 ? 'Cl' : 'Br';
         const halZ = isCl2 ? 17 : 35;
         const isElementalPrecat = Boolean(
-          lewisCatProf && (lewisCatProf.formula === 'Fe' || lewisCatProf.formula === 'Al')
+          lewisCatProf &&
+            (lewisCatProf.formula === 'Fe' ||
+              lewisCatProf.formula === 'Al' ||
+              lewisCatProf.formula === 'Zn' ||
+              lewisCatProf.formula === 'Cu')
         );
-        const metalSym = lewisCatProf?.formula === 'Al' ? 'Al' : 'Fe';
-        const metalZ = lewisCatProf?.formula === 'Al' ? 13 : 26;
-        const activePrecatFormula = `${metalSym}${halSym}₃`;
+        const metalSym =
+          lewisCatProf?.formula === 'Al'
+            ? 'Al'
+            : lewisCatProf?.formula === 'Zn'
+              ? 'Zn'
+              : lewisCatProf?.formula === 'Cu'
+                ? 'Cu'
+                : 'Fe';
+        const metalZ =
+          metalSym === 'Al' ? 13 : metalSym === 'Zn' ? 30 : metalSym === 'Cu' ? 29 : 26;
+        const metalValence = metalSym === 'Zn' || metalSym === 'Cu' ? 2 : 3;
+        const activePrecatFormula = `${metalSym}${halSym}${metalValence === 2 ? '₂' : '₃'}`;
         const activePrecatTitleZh =
           metalSym === 'Al'
-            ? isCl2
-              ? '三氯化铝'
-              : '三溴化铝'
-            : isCl2
-              ? '三氯化铁'
-              : '三溴化铁';
+            ? isCl2 ? '三氯化铝' : '三溴化铝'
+            : metalSym === 'Zn'
+              ? isCl2 ? '氯化锌' : '溴化锌'
+              : metalSym === 'Cu'
+                ? isCl2 ? '氯化铜' : '溴化铜'
+                : isCl2 ? '三氯化铁' : '三溴化铁';
 
         const rawCatTitle = isElementalPrecat
           ? activePrecatFormula
@@ -3875,19 +4008,32 @@ export function evaluateMixtureReactivityLocal(
           const precatGraph: ChemGraph | undefined = isElementalPrecat
             ? analyzeGraphLocal(
                 {
-                  id: `precat-${metalSym.toLowerCase()}${halSym.toLowerCase()}3`,
+                  id: `precat-${metalSym.toLowerCase()}${halSym.toLowerCase()}${metalValence}`,
                   revision: 1,
-                  atoms: [
-                    { id: 1, atomic_num: metalZ, formal_charge: 0, radical_electrons: 0, pos_2d: [0, 0], pos_3d: null, implicit_h: 0, lone_pairs: 0 },
-                    { id: 2, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [0, 1.2], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
-                    { id: 3, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [-1.04, -0.6], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
-                    { id: 4, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [1.04, -0.6], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
-                  ],
-                  bonds: [
-                    { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
-                    { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
-                    { id: 3, from: 1, to: 4, order: 1, stereo: 'None' },
-                  ],
+                  atoms:
+                    metalValence === 2
+                      ? [
+                          { id: 1, atomic_num: metalZ, formal_charge: 0, radical_electrons: 0, pos_2d: [0, 0], pos_3d: null, implicit_h: 0, lone_pairs: 0 },
+                          { id: 2, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [-1.25, 0], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
+                          { id: 3, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [1.25, 0], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
+                        ]
+                      : [
+                          { id: 1, atomic_num: metalZ, formal_charge: 0, radical_electrons: 0, pos_2d: [0, 0], pos_3d: null, implicit_h: 0, lone_pairs: 0 },
+                          { id: 2, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [0, 1.2], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
+                          { id: 3, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [-1.04, -0.6], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
+                          { id: 4, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [1.04, -0.6], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
+                        ],
+                  bonds:
+                    metalValence === 2
+                      ? [
+                          { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
+                          { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
+                        ]
+                      : [
+                          { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
+                          { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
+                          { id: 3, from: 1, to: 4, order: 1, stereo: 'None' },
+                        ],
                   overlays: {
                     partial_charges: [],
                     charge_source: 'GasteigerL1',
@@ -3901,6 +4047,12 @@ export function evaluateMixtureReactivityLocal(
                 false
               ).graph
             : undefined;
+          const precatReactantCoeffs: [number, number] = metalValence === 2 ? [1, 1] : [2, 3];
+          const precatProductCoeff = metalValence === 2 ? 1 : 2;
+          const precatEqStr =
+            metalValence === 2
+              ? `${metalSym} + ${halSym}₂ → ${activePrecatFormula}`
+              : `2 ${metalSym} + 3 ${halSym}₂ → 2 ${activePrecatFormula}`;
           pathways.push({
             title: isElementalPrecat
               ? `芳环亲电${isCl2 ? '氯' : '溴'}代 SEAr（${arProf.title} + ${halProf.title} —[${activePrecatFormula} 原位催化]→）`
@@ -3911,7 +4063,7 @@ export function evaluateMixtureReactivityLocal(
             severity: 'info',
             confidenceTier: 'high',
             summary: isElementalPrecat
-              ? `${lewisCatProf!.title}与${halProf.title}先原位反应生成真正路易斯酸催化剂 ${activePrecatFormula}（2 ${metalSym} + 3 ${halSym}₂ → 2 ${activePrecatFormula}），再由 ${activePrecatFormula} 极化${halProf.title}形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${activePrecatFormula}（非游离 ${halSym}⁺），由${arProf.title}的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr），生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}${neatOpNote}）。`
+              ? `${lewisCatProf!.title}与${halProf.title}先原位反应生成真正路易斯酸催化剂 ${activePrecatFormula}（${precatEqStr}），再由 ${activePrecatFormula} 极化${halProf.title}形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${activePrecatFormula}（非游离 ${halSym}⁺），由${arProf.title}的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr），生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}${neatOpNote}）。`
               : `${catTitle ? `路易斯酸催化剂 ${catTitle} 极化 ${halProf.title} 形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${catTitle}（非游离 ${halSym}⁺），由 ${arProf.title} 的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr）` : `${arProf.title} 强给电子基活化芳环，直接与 ${halProf.title} 发生亲电芳香取代（SEAr）`}，生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}；催化剂反应前后不消耗${mismatchNote}${neatOpNote}）。`,
             deltaGKjMol: dg,
             kinetics: kin,
@@ -3920,19 +4072,19 @@ export function evaluateMixtureReactivityLocal(
             ...(isElementalPrecat && lewisCatProf && precatGraph
               ? {
                   precatalystStep: {
-                    title: `原位催化剂活化（2 ${metalSym} + 3 ${halSym}₂ → 2 ${activePrecatFormula}）`,
+                    title: `原位催化剂活化（${precatEqStr}）`,
                     stepLabel: `步骤 1：原位生成 ${activePrecatFormula}`,
-                    reagentsText: `原位活化 · 2 ${metalSym} + 3 ${halSym}₂ → 2 ${activePrecatFormula}`,
+                    reagentsText: `原位活化 · ${precatEqStr}`,
                     reactantNodeIds: [lewisCatProf.id, halProf.id],
-                    reactantCoeffs: [2, 3],
+                    reactantCoeffs: precatReactantCoeffs,
                     product: {
                       title: activePrecatTitleZh,
-                      coeff: 2,
+                      coeff: precatProductCoeff,
                       graph: precatGraph,
                       notes: `由${lewisCatProf.title}与${halProf.title}原位反应生成的真正路易斯酸催化剂（${activePrecatFormula}），直接催化下游芳环亲电${isCl2 ? '氯' : '溴'}代`,
                       isByproduct: false,
                     },
-                    productCoeff: 2,
+                    productCoeff: precatProductCoeff,
                   },
                 }
               : {}),

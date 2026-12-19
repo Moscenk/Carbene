@@ -20,9 +20,11 @@ import {
   Maximize2,
   Moon,
   MousePointer2,
+  Move,
   Play,
   Plus,
   Redo2,
+  RefreshCw,
   RotateCcw,
   Snowflake,
   Sparkles,
@@ -60,6 +62,7 @@ import {
   formatDisplayFormulaSubscript,
   resolvePhysicalState,
   stripFormulaSuffixFromTitle,
+  sanitizeNodeSpinLabel,
 } from '../kernel/physicalStateEngine';
 import {
   evaluateContinuousEquilibrium,
@@ -170,6 +173,7 @@ export const InfiniteCanvas: React.FC = () => {
   const moveNode = useWorkspaceStore((s) => s.moveNode);
   const loadTeachingCanvas = useWorkspaceStore((s) => s.loadTeachingCanvas);
   const autoLayoutCanvas = useWorkspaceStore((s) => s.autoLayoutCanvas);
+  const refreshAllCanvasCards = useWorkspaceStore((s) => s.refreshAllCanvasCards);
   const addReactantToEdge = useWorkspaceStore((s) => s.addReactantToEdge);
   const deduceSandboxReactionOnCanvas = useWorkspaceStore((s) => s.deduceSandboxReactionOnCanvas);
   const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
@@ -225,7 +229,9 @@ export const InfiniteCanvas: React.FC = () => {
   const [showIntermediates, setShowIntermediates] = useState(false);
   const [showThermoCurve, setShowThermoCurve] = useState(false);
   const [curvePressureOverride, setCurvePressureOverride] = useState<number | null>(null);
-  const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'pan'>('select');
+  const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'move' | 'pan'>('select');
+  const [moveHoverDir, setMoveHoverDir] = useState<'up' | 'down' | 'left' | 'right' | null>(null);
+  const [isRefreshingCards, setIsRefreshingCards] = useState(false);
   const [showCanvasGrid, setShowCanvasGrid] = useState(true);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [ratioDraft, setRatioDraft] = useState<string>('');
@@ -494,11 +500,20 @@ export const InfiniteCanvas: React.FC = () => {
   }, [sandboxConditions.tempK, tempUnit, isTempFocused]);
   const solventRec = useMemo(() => {
     const picked = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
-    return recommendOptimalSolvent(
-      picked.length > 0 ? picked : doc.nodes.slice(0, 4),
-      sandboxConditions.tempK
-    );
-  }, [doc.nodes, selectedNodeIds, sandboxConditions.tempK]);
+    return recommendOptimalSolvent(picked.length > 0 ? picked : doc.nodes.slice(0, 4), {
+      tempK: sandboxConditions.tempK,
+      pressureAtm: sandboxConditions.pressureAtm,
+      wavelengthNm: sandboxConditions.wavelengthNm,
+      lightMode: sandboxConditions.lightMode,
+    });
+  }, [
+    doc.nodes,
+    selectedNodeIds,
+    sandboxConditions.tempK,
+    sandboxConditions.pressureAtm,
+    sandboxConditions.wavelengthNm,
+    sandboxConditions.lightMode,
+  ]);
   const connectNodesWithReaction = useWorkspaceStore((s) => s.connectNodesWithReaction);
   const spawnReactionStepFromNode = useWorkspaceStore((s) => s.spawnReactionStepFromNode);
 
@@ -609,6 +624,10 @@ export const InfiniteCanvas: React.FC = () => {
           setCanvasToolMode('select');
           return;
         }
+        if (lower === 'm') {
+          setCanvasToolMode('move');
+          return;
+        }
         if (lower === 'h') {
           setCanvasToolMode('pan');
           return;
@@ -704,6 +723,25 @@ export const InfiniteCanvas: React.FC = () => {
         return;
       }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        if (canvasToolMode === 'move') {
+          e.preventDefault();
+          const panStep = e.shiftKey ? 180 : 90;
+          setPan((prev) => ({
+            x:
+              e.key === 'ArrowLeft'
+                ? prev.x + panStep
+                : e.key === 'ArrowRight'
+                  ? prev.x - panStep
+                  : prev.x,
+            y:
+              e.key === 'ArrowUp'
+                ? prev.y + panStep
+                : e.key === 'ArrowDown'
+                  ? prev.y - panStep
+                  : prev.y,
+          }));
+          return;
+        }
         const targets = selectedNodeIds.length > 0 ? selectedNodeIds : activeNodeId ? [activeNodeId] : [];
         if (targets.length > 0) {
           e.preventDefault();
@@ -726,7 +764,7 @@ export const InfiniteCanvas: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [doc.nodes, selectedNodeIds, activeNodeId, setSelectedNodeIds, duplicateNodes, deleteNodesBatch, moveNodesBatch, showQuickAddModal, showAtlasModal, showShortcutsModal, undo, redo, autoLayoutCanvas]);
+  }, [doc.nodes, selectedNodeIds, activeNodeId, setSelectedNodeIds, duplicateNodes, deleteNodesBatch, moveNodesBatch, showQuickAddModal, showAtlasModal, showShortcutsModal, undo, redo, autoLayoutCanvas, canvasToolMode]);
 
   const [spacePressed, setSpacePressed] = useState(false);
   const [marqueeBox, setMarqueeBox] = useState<{
@@ -1213,12 +1251,13 @@ export const InfiniteCanvas: React.FC = () => {
       return;
     }
 
-    // 对称双模式交互：
+    // 三模式交互：
     // - 选择模式（select）：左键框选，右键/中键/Space+左键平移画布
+    // - 移动模式（move）：键盘方向键移动视口；左键在画布上下左右区域单击向对应方向步进移动，拖动亦可平移
     // - 拖动模式（pan）：左键/中键平移画布，右键直接框选（短按右键仍弹出右键菜单）
     const shouldPan =
       e.button === 1 ||
-      (e.button === 0 && (spacePressed || canvasToolMode === 'pan')) ||
+      (e.button === 0 && (spacePressed || canvasToolMode === 'pan' || canvasToolMode === 'move')) ||
       (e.button === 2 && canvasToolMode === 'select');
 
     if (shouldPan) {
@@ -1353,10 +1392,31 @@ export const InfiniteCanvas: React.FC = () => {
       if (!p.moved && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 4) {
         p.moved = true;
       }
-      setPan({
-        x: p.origX + (e.clientX - p.startX),
-        y: p.origY + (e.clientY - p.startY),
-      });
+      if (p.moved || canvasToolMode !== 'move') {
+        setPan({
+          x: p.origX + (e.clientX - p.startX),
+          y: p.origY + (e.clientY - p.startY),
+        });
+      }
+      return;
+    }
+
+    // 5. 移动模式悬停方向检测（根据指针相对画布中心的象限判断上下左右方向）
+    if (canvasToolMode === 'move' && canvasHostRef.current) {
+      const rect = canvasHostRef.current.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+        if (Math.hypot(nx, ny) < 0.14) {
+          setMoveHoverDir(null);
+        } else if (Math.abs(nx) >= Math.abs(ny)) {
+          setMoveHoverDir(nx < 0 ? 'left' : 'right');
+        } else {
+          setMoveHoverDir(ny < 0 ? 'up' : 'down');
+        }
+      }
+    } else if (moveHoverDir !== null) {
+      setMoveHoverDir(null);
     }
   };
 
@@ -1480,7 +1540,22 @@ export const InfiniteCanvas: React.FC = () => {
     if (panDragRef.current) {
       const p = panDragRef.current;
       panDragRef.current = null;
-      if (p.button === 2 && !p.moved) {
+      if (p.button === 0 && !p.moved && canvasToolMode === 'move' && canvasHostRef.current) {
+        // 移动模式下单击画布上下左右区域 → 向对应方向步进移动视口
+        const rect = canvasHostRef.current.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+          const clickStep = 140;
+          if (Math.hypot(nx, ny) >= 0.12) {
+            if (Math.abs(nx) >= Math.abs(ny)) {
+              setPan((prev) => ({ ...prev, x: prev.x + (nx < 0 ? clickStep : -clickStep) }));
+            } else {
+              setPan((prev) => ({ ...prev, y: prev.y + (ny < 0 ? clickStep : -clickStep) }));
+            }
+          }
+        }
+      } else if (p.button === 2 && !p.moved) {
         const w = clientToWorld(e.clientX, e.clientY);
         setCanvasCtxMenu({
           clientX: e.clientX,
@@ -1518,7 +1593,19 @@ export const InfiniteCanvas: React.FC = () => {
     <div
       ref={canvasHostRef}
       className={`relative flex-1 min-h-0 w-full h-full bg-[#080d1a] overflow-hidden touch-none ${
-        spacePressed || canvasToolMode === 'pan' ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
+        spacePressed || canvasToolMode === 'pan'
+          ? 'cursor-grab active:cursor-grabbing'
+          : canvasToolMode === 'move'
+            ? moveHoverDir === 'up'
+              ? 'cursor-n-resize'
+              : moveHoverDir === 'down'
+                ? 'cursor-s-resize'
+                : moveHoverDir === 'left'
+                  ? 'cursor-w-resize'
+                  : moveHoverDir === 'right'
+                    ? 'cursor-e-resize'
+                    : 'cursor-move'
+            : 'cursor-default'
       }`}
       onPointerDown={handleBgPointerDown}
       onPointerMove={handlePointerMove}
@@ -2604,11 +2691,14 @@ export const InfiniteCanvas: React.FC = () => {
                       )}
                     </>
                   )}
-                  {node.spin_label && (
-                    <span className="pointer-events-none absolute left-3 top-1.5 z-10 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium text-amber-300">
-                      {node.spin_label}
-                    </span>
-                  )}
+                  {(() => {
+                    const cleanSpinLabel = sanitizeNodeSpinLabel(node.spin_label);
+                    return cleanSpinLabel ? (
+                      <span className="pointer-events-none absolute left-3 top-1.5 z-10 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium text-amber-300">
+                        {cleanSpinLabel}
+                      </span>
+                    ) : null;
+                  })()}
                   {node.graph.atoms.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500">
                       双击绘制结构
@@ -5045,6 +5135,19 @@ export const InfiniteCanvas: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => setCanvasToolMode('move')}
+            className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+              canvasToolMode === 'move'
+                ? 'cb-major-active font-semibold'
+                : 'cb-btn-ghost'
+            }`}
+            title="移动模式（M）：键盘 ↑↓←→ 移动画布视口 · 鼠标移至画布上下左右区域单击亦可向对应方向移动"
+          >
+            <Move className="w-3.5 h-3.5" />
+            <span>移动</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setCanvasToolMode('pan')}
             className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
               canvasToolMode === 'pan'
@@ -5059,6 +5162,22 @@ export const InfiniteCanvas: React.FC = () => {
         </div>
 
         <span className="cb-divider-v" />
+
+        <button
+          type="button"
+          onClick={() => {
+            if (isRefreshingCards) return;
+            setIsRefreshingCards(true);
+            void refreshAllCanvasCards().finally(() => {
+              window.setTimeout(() => setIsRefreshingCards(false), 320);
+            });
+          }}
+          disabled={doc.nodes.length === 0}
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+          title="刷新并重载全部物质卡片（清除旧缓存、重新解析结构与反应连线）"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCards ? 'animate-spin' : ''}`} />
+        </button>
 
         <button
           type="button"

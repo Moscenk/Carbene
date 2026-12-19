@@ -883,112 +883,103 @@ function deduceMultiReactantMixture(
     }
   }
 
-  // 原位催化剂活化串联复合反应（如 2 Fe + 3 Br₂ → 2 FeBr₃；再 ArH + Br₂ —[FeBr₃]→ ArBr + HBr）
-  {
-    const metalPrecat = selectedNodes.find((n) => {
-      const f = computeSummary(n.graph).formula;
-      return f === 'Fe' || f === 'Al';
-    });
-    const halNode = selectedNodes.find((n) => {
-      const f = computeSummary(n.graph).formula;
-      return f === 'Br2' || f === 'Cl2';
-    });
-    if (metalPrecat && halNode) {
-      const layer0Tandem = evaluateMixtureReactivityLocal(
-        selectedNodes,
-        cond.solvent,
-        cond.tempK,
-        cond.catalyst,
-        { equiv: cond.equiv, lightMode: cond.lightMode, wavelengthNm: cond.wavelengthNm }
-      );
-      const tandemPw = layer0Tandem.pathways.find(
-        (pw) => pw.precatalystStep && pw.products && pw.products.length > 0
-      );
-      if (tandemPw && tandemPw.precatalystStep && tandemPw.products) {
-        const ps = tandemPw.precatalystStep;
-        const precatBp: SandboxNodeBlueprint = {
-          tempKey: 'precat_auto',
-          title: ps.product.title,
-          notes: ps.product.notes || ps.title,
-          graph: cloneGraph(ps.product.graph!),
-          spinLabel: '原位催化剂',
-        };
-        const prodBps: SandboxNodeBlueprint[] = tandemPw.products
-          .filter((p) => Boolean(p.graph))
-          .map((prod, idx) => ({
-            tempKey: idx === 0 ? 'prod_auto' : `prod_auto_${idx}`,
-            title: prod.title || computeSummary(prod.graph!).formula,
-            notes: prod.notes || `一阶段（Layer 0）${tandemPw.reactionClass} 推演产物`,
-            graph: cloneGraph(prod.graph!),
-            spinLabel: prod.spinLabel ?? (prod.isByproduct ? '副产物' : undefined),
-          }));
-        const reactingNodes = tandemPw.participatingNodeIds
-          ? selectedNodes.filter((n) => tandemPw.participatingNodeIds!.includes(n.id))
-          : selectedNodes;
-        let balanced = {
-          reactantCoeffs: tandemPw.reactantCoeffs ?? reactingNodes.map(() => 1),
-          productCoeffs: tandemPw.products.map((p) => p.coeff),
-        };
-        try {
-          const bal = balanceReactionEquation(
-            reactingNodes.map((n) => n.graph),
-            prodBps.map((n) => n.graph)
-          );
-          if (bal.balanced && bal.reactantCoeffs.length === reactingNodes.length && bal.productCoeffs.length === prodBps.length) {
-            balanced = { reactantCoeffs: bal.reactantCoeffs, productCoeffs: bal.productCoeffs };
-          }
-        } catch { /* 保持默认系数 */ }
-        const kinStr = tandemPw.kinetics
-          ? `一阶段经验估算 · ΔG ≈ ${tandemPw.kinetics.deltaGKjMol} kJ/mol · 活化能垒 ΔG‡ ≈ ${tandemPw.kinetics.deltaGDaggerKjMol} kJ/mol（${tandemPw.kinetics.halfLifeLabel}）`
-          : undefined;
-        const tandemCandidate: SandboxDeductionResult = {
-          matched: true,
-          layer0ProductsComplete: true,
-          stage2Resolved: true,
-          funnelStage: 'Stage 2C',
-          reactionClass: tandemPw.reactionClass,
-          deltaGKjMol: tandemPw.deltaGKjMol ?? undefined,
-          confidenceTier: tandemPw.confidenceTier,
-          title: tandemPw.title,
-          summary: tandemPw.summary,
-          safetyWarning: layer0Tandem.warnings.join('；') || undefined,
-          kineticsSummary: kinStr,
-          deltaGDaggerKjMol: tandemPw.kinetics?.deltaGDaggerKjMol,
-          halfLifeLabel: tandemPw.kinetics?.halfLifeLabel,
-          curvedArrowSuggestions: layer0Tandem.curvedArrowSuggestions,
-          recommendedSolvent: layer0Tandem.recommendedSolvent,
-          conditionsUsed: cond,
-          newNodes: [precatBp, ...prodBps],
-          newEdges: [
-            {
-              reactantRefs: ps.reactantNodeIds.map((id) => `existing:${id}`),
-              productRefs: ['new:precat_auto'],
-              reactantCoeffs: ps.reactantCoeffs,
-              productCoeffs: [ps.productCoeff],
-              reagentsText: ps.reagentsText,
-              stepLabel: ps.stepLabel,
-              yieldPercent: 95,
-              arrowKind: 'forward',
-            },
-            {
-              reactantRefs: reactingNodes.map((n) => `existing:${n.id}`),
-              productRefs: prodBps.map((n) => `new:${n.tempKey}`),
-              catalystRefs: ['new:precat_auto'],
-              reactantCoeffs: balanced.reactantCoeffs,
-              productCoeffs: balanced.productCoeffs,
-              reagentsText: `${ps.product.title} 催化 · SEAr`,
-              stepLabel: `步骤 2：${tandemPw.title}`,
-              yieldPercent: 85,
-              arrowKind: 'forward',
-            },
-          ],
-        };
-        const verifiedTandem = enforceGlobalConservationGate(selectedNodes, tandemCandidate, {
-          strictBlock: true,
-        });
-        if (verifiedTandem.matched) {
-          return verifiedTandem;
+  // 全局原位催化剂活化串联复合反应（例如 2 Fe + 3 Br₂ → 2 FeBr₃，随后 ArH + Br₂ —[FeBr₃]→ ArBr + HBr）：
+  // 只要多组分混合体系中存在任意 precatalystStep，均拆分为「次要活化边 → 催化剂槽位」+「共享反应物主催化边」
+  if (selectedNodes.length >= 3) {
+    const layer0Tandem = evaluateMixtureReactivityLocal(
+      selectedNodes,
+      cond.solvent,
+      cond.tempK,
+      cond.catalyst,
+      { equiv: cond.equiv, lightMode: cond.lightMode, wavelengthNm: cond.wavelengthNm }
+    );
+    const tandemPw = layer0Tandem.pathways.find(
+      (pw) => pw.precatalystStep && pw.products && pw.products.length > 0
+    );
+    if (tandemPw && tandemPw.precatalystStep && tandemPw.products) {
+      const ps = tandemPw.precatalystStep;
+      const precatBp: SandboxNodeBlueprint = {
+        tempKey: 'precat_auto',
+        title: ps.product.title,
+        notes: ps.product.notes || ps.title,
+        graph: cloneGraph(ps.product.graph!),
+        spinLabel: '原位催化剂',
+      };
+      const prodBps: SandboxNodeBlueprint[] = tandemPw.products
+        .filter((p) => Boolean(p.graph))
+        .map((prod, idx) => ({
+          tempKey: idx === 0 ? 'prod_auto' : `prod_auto_${idx}`,
+          title: prod.title || computeSummary(prod.graph!).formula,
+          notes: prod.notes || `一阶段（Layer 0）${tandemPw.reactionClass} 推演产物`,
+          graph: cloneGraph(prod.graph!),
+          spinLabel: prod.spinLabel ?? (prod.isByproduct ? '副产物' : undefined),
+        }));
+      const reactingNodes = tandemPw.participatingNodeIds
+        ? selectedNodes.filter((n) => tandemPw.participatingNodeIds!.includes(n.id))
+        : selectedNodes;
+      let balanced = {
+        reactantCoeffs: tandemPw.reactantCoeffs ?? reactingNodes.map(() => 1),
+        productCoeffs: tandemPw.products.map((p) => p.coeff),
+      };
+      try {
+        const bal = balanceReactionEquation(
+          reactingNodes.map((n) => n.graph),
+          prodBps.map((n) => n.graph)
+        );
+        if (bal.balanced && bal.reactantCoeffs.length === reactingNodes.length && bal.productCoeffs.length === prodBps.length) {
+          balanced = { reactantCoeffs: bal.reactantCoeffs, productCoeffs: bal.productCoeffs };
         }
+      } catch { /* 保持默认系数 */ }
+      const kinStr = tandemPw.kinetics
+        ? `一阶段经验估算 · ΔG ≈ ${tandemPw.kinetics.deltaGKjMol} kJ/mol · 活化能垒 ΔG‡ ≈ ${tandemPw.kinetics.deltaGDaggerKjMol} kJ/mol（${tandemPw.kinetics.halfLifeLabel}）`
+        : undefined;
+      const tandemCandidate: SandboxDeductionResult = {
+        matched: true,
+        layer0ProductsComplete: true,
+        stage2Resolved: true,
+        funnelStage: 'Stage 2C',
+        reactionClass: tandemPw.reactionClass,
+        deltaGKjMol: tandemPw.deltaGKjMol ?? undefined,
+        confidenceTier: tandemPw.confidenceTier,
+        title: tandemPw.title,
+        summary: tandemPw.summary,
+        safetyWarning: layer0Tandem.warnings.join('；') || undefined,
+        kineticsSummary: kinStr,
+        deltaGDaggerKjMol: tandemPw.kinetics?.deltaGDaggerKjMol,
+        halfLifeLabel: tandemPw.kinetics?.halfLifeLabel,
+        curvedArrowSuggestions: layer0Tandem.curvedArrowSuggestions,
+        recommendedSolvent: layer0Tandem.recommendedSolvent,
+        conditionsUsed: cond,
+        newNodes: [precatBp, ...prodBps],
+        newEdges: [
+          {
+            reactantRefs: ps.reactantNodeIds.map((id) => `existing:${id}`),
+            productRefs: ['new:precat_auto'],
+            reactantCoeffs: ps.reactantCoeffs,
+            productCoeffs: [ps.productCoeff],
+            reagentsText: ps.reagentsText,
+            stepLabel: ps.stepLabel,
+            yieldPercent: 95,
+            arrowKind: 'forward',
+          },
+          {
+            reactantRefs: reactingNodes.map((n) => `existing:${n.id}`),
+            productRefs: prodBps.map((n) => `new:${n.tempKey}`),
+            catalystRefs: ['new:precat_auto'],
+            reactantCoeffs: balanced.reactantCoeffs,
+            productCoeffs: balanced.productCoeffs,
+            reagentsText: `${ps.product.title} 催化 · SEAr`,
+            stepLabel: `步骤 2：${tandemPw.title}`,
+            yieldPercent: 85,
+            arrowKind: 'forward',
+          },
+        ],
+      };
+      const verifiedTandem = enforceGlobalConservationGate(selectedNodes, tandemCandidate, {
+        strictBlock: true,
+      });
+      if (verifiedTandem.matched) {
+        return verifiedTandem;
       }
     }
   }
@@ -1168,6 +1159,19 @@ function deduceMultiReactantMixture(
     const notes: string[] = [];
     if (catRemaining.length > 0) {
       notes.push(`催化组分（反应前后不消耗）：${catRemaining.map((n) => n.title).join('、')}`);
+      const existingCatIds = new Set(best.catalystNodeIds ?? []);
+      for (const cn of catRemaining) existingCatIds.add(cn.id);
+      const updatedEdges = best.newEdges.map((edge, idx) => {
+        if (idx !== 0) return edge;
+        const refSet = new Set(edge.catalystRefs ?? []);
+        for (const cn of catRemaining) refSet.add(`existing:${cn.id}`);
+        return { ...edge, catalystRefs: [...refSet] };
+      });
+      best = {
+        ...best,
+        catalystNodeIds: [...existingCatIds],
+        newEdges: updatedEdges,
+      };
     }
     if (competingRemaining.length > 0) {
       notes.push(`强竞争/高风险活性组分（不可视为旁观物）：${competingRemaining.map((n) => n.title).join('、')}`);

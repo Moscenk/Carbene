@@ -349,18 +349,19 @@ export function predictWebLiteReactionT5(
 
   // 7. 氯酸盐热分解（2 KClO3 -> 2 KCl + 3 O2）
   if (/\[K\+\].*\[O-\]Cl\(=O\)=O|\[O-\]Cl\(=O\)=O.*\[K\+\]/.test(combined)) {
-    pushCand('[K+].[Cl-]', 0.91, '氯酸钾催化/高温热分解主产物 KCl (+ O2↑)');
+    pushCand('[K+].[Cl-]', 0.91, '氯酸钾催化/高温热分解主产物 KCl (+ O2)');
+    pushCand('O=O', 0.87, '氯酸钾催化/高温热分解产氧 O2');
   }
 
   // 8. 过氧化氢催化分解（2 H2O2 -> 2 H2O + O2）
   if (/(^|\.)OO($|\.)/.test(combined) && /\[Mn\]|O=\[Mn\]=O|\[Fe\]|\[I-\]/.test(combined)) {
-    pushCand('O', 0.90, '过氧化氢催化分解为 H2O + O2↑');
-    pushCand('O=O', 0.86, '过氧化氢催化分解产氧 O2↑');
+    pushCand('O', 0.90, '过氧化氢催化分解为 H2O + O2');
+    pushCand('O=O', 0.86, '过氧化氢催化分解产氧 O2');
   }
 
-  // 9. 常见离子沉淀（Ag+ + Cl-/Br-/I- -> AgX↓; Ba2+ + SO4 2- -> BaSO4↓）
+  // 9. 常见离子沉淀（Ag+ + Cl-/Br-/I- -> AgX; Ba2+ + SO4 2- -> BaSO4）
   if (/\[Ag\+\]/.test(combined) && /\[Cl-\]/.test(combined)) {
-    pushCand('[Ag+].[Cl-]', 0.92, '卤化银离子沉淀 AgCl↓');
+    pushCand('[Ag+].[Cl-]', 0.92, '卤化银离子沉淀 AgCl');
   }
 
   out.sort((a, b) => b.score - a.score);

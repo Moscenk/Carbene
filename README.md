@@ -12,7 +12,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Moscenk/Carbene/total?style=flat-square&color=0F766E&label=Downloads)](https://github.com/Moscenk/Carbene/releases)
 [![Stars](https://img.shields.io/github/stars/Moscenk/Carbene?style=flat-square&color=D97706&label=Stars)](https://github.com/Moscenk/Carbene/stargazers)
 [![CI](https://img.shields.io/github/actions/workflow/status/Moscenk/Carbene/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/Moscenk/Carbene/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-1446A0?style=flat-square&logo=gnu&logoColor=white)](COPYING)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-000000?style=flat-square&logo=gnu&logoColor=white)](COPYING)
 
 <!-- Row 2: Tech Stack, Runtime & Demo -->
 [![Rust](https://img.shields.io/badge/Rust-2024_Edition-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
@@ -23,7 +23,7 @@
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
 [![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
-[![Web](https://img.shields.io/badge/Web-Demo-1D4ED8?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
+[![Web](https://img.shields.io/badge/Web-Demo-6B7280?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
 
 **[🚀 免下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · **[📦 下载最新版（Win / macOS / Linux / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
@@ -37,7 +37,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v0.8.2 瑞士包豪斯四阶语义 UI、统一反应执行管线、宏观实验引擎与全平台分级架构](docs/assets/editions-architecture-v080.png)
+![Carbene v0.9.0 瑞士包豪斯四阶语义 UI、统一反应执行管线、宏观实验引擎与全平台分级架构](docs/assets/editions-architecture-v080.png)
 
 ![Carbene v0.9.0 瑞士包豪斯暖白工作台：三反应演示画布（明矾沉淀 · P₄S₃ 氧化 · 苯原位溴代 FeBr₃ 催化）、单色顶栏图标、可完全收起底部计量栏与右侧检查器召回按钮](docs/assets/screenshot-carbene-route.png)
 
@@ -63,11 +63,13 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 新增**倾斜硬质试管（干态热分解）**、圆底烧瓶、导气集气、回流冷凝、Schlenk 与高压釜多装置动画 SVG；支持**单反应物热分解**（如 `KClO₃`、`CaCO₃`）、画布多反应一键切换下拉菜单及按固/液/沉淀智能分流的后处理 SOP。
 - **Web 端轻量 xTB / ReactionT5 替代引擎（`Web-Lite-xTB` & `Web-Lite-T5`）**：
   - 在无本地 GFN2-xTB 与 ONNX 二进制的 Web Demo / 移动端浏览器中，内置纯 TS/WASM 的轻量热力学与反应预测引擎（NIST-JANAF 无机标准 $\Delta G_f^\circ$ + Benson 基团贡献 + Onsager/Born 隐式溶剂化 + 轻量化福井指数 $f^-/f^+$ + 原子守恒门控），无缝接入二阶段校验管线，显著提升浏览器端与移动端反应推演准确率。
-- **核心 Bug 修复与移动端/桌面端交互精修（`126/126 PASS` + `38/38 Rust PASS`）**：
+- **核心 Bug 修复与移动端/桌面端交互精修（`130/130 PASS` + `38/38 Rust PASS`）**：
   - 修复 `.r2c` 画布文件打开无反应及双击/命令行直开 `.r2c`（Rust `stoich_dag` 全面保留 `catalysts` 字段与 `notes`/`overlays` 缺省容错）；
-  - 修复 `MnO₂` 催化 `KClO₃` 热分解时 `MnO₂` 催化剂消失及移动端默认水相条件下无法推演的问题（完整保留于催化剂位并给出 298 K 温度阈值提示）；
-  - 修复移动 Web 端「选择 / 拖动」工具无效导致单指全变成拖动的问题（选择模式下支持单指框选）；
-  - 顶栏「宏观实验」图标统一单色规范；多选栏「全选」按钮左侧新增图标；右侧分子检查器收起后在右边缘提供召回按钮；底部化学计量栏支持完全收起为左下角紧凑胶囊（释放移动端画布空间）。
+  - 修复 `chem_core_wasm` 未随内核重编译导致 Web/移动端将 `K⁺`/`Na⁺`/`Li⁺` 等离子盐误补隐式氢（如 `KClO₃` 被显示为 `KHClO₃`、`KNO₃` 变为 `KHNO₃`）的跨端缺陷；
+  - 全局实现「共用反应物 + 预催化剂原位活化 → 自动归入催化剂栏」（如 `Fe + Br₂ → FeBr₃` 催化苯溴代）及 3+ 组分催化反应零覆盖排版；全面移除生成物标题中的 `↑`/`↓` 箭头（保留电子自旋标注）；
+  - 重构四阶段物化溶剂推荐管线（固/气相无溶剂识别 → 反应性排除 → Clausius–Clapeyron $T_b(P)$ 与紫外截止波长过滤 → 多反应物共溶与机理评分），修复 `MnO₂` 催化 `KClO₃` 热分解（≥ 430 K）在 Web 与移动端的预测与无溶剂推荐；
+  - 修复多碎片离子化合物（如 `KAl(SO₄)₂`）初始 3D 离子丢失与 xTB 优化后硫酸根孤立的配位虚线渲染；
+  - 画布右下角栏新增「移动」模式（键盘方向键 + 鼠标方向单击平移）与「刷新」重载按钮；修复「添加物质」搜索框聚焦双边框；修复移动 Web 端单指框选、顶栏图标单色规范与底部计量栏完全收起。
 
 ### v0.8.2 新特性亮点
 - **反应条件栏全面重构（温度 · 压力 · 光照同行排布 + 自动单位换算 + 彩色图标状态指示器）**：
@@ -314,10 +316,12 @@ Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directl
   - Rebuilds Macro Lab on top of Eyring kinetics, lumped thermal ODE $T(t)$, ideal-gas $V_{\text{gas}}(t)$, and dynamic reactant→product color interpolation with an **adaptive timeline** (`ms / s / min / h`, linear/log scale, `0.5× / 1× / 4×` playback), full gas & precipitate detection (`O₂`, `HBr`, `NO₂`, `Cl₂`, `AgCl`, `BaSO₄`, `Al(OH)₃`, etc.), live `pH(t)`, multi-apparatus animated SVG (including angled dry test tube for solid-state thermolysis), single-reactant decomposition support, a canvas reaction switcher, and smart solid/precipitate/organic workup SOPs.
 - **Web-Lite xTB & ReactionT5 Substitute Engine**:
   - Adds a pure TypeScript/WASM lightweight substitute (`webLiteChemEngine.ts`) combining NIST-JANAF inorganic $\Delta G_f^\circ$ tables, Benson group additivity, Onsager/Born implicit solvation, atomic Fukui indices ($f^-/f^+$), strict atom-balance gating, and multi-class reaction prediction—bringing high-accuracy Stage 2 verification to **Web Demo** and **Mobile Web** without native binaries.
-- **Critical Bug Fixes & Desktop/Mobile UX Polish (`126/126 TS PASS` · `38/38 Rust PASS`)**:
+- **Critical Bug Fixes & Desktop/Mobile UX Polish (`130/130 TS PASS` · `38/38 Rust PASS`)**:
   - Fixes `.r2c` canvas file loading and CLI/double-click `.r2c` launch (preserving `catalysts` and optional `notes`/`overlays` in Rust `stoich_dag`).
-  - Fixes `MnO₂`-catalyzed `KClO₃` decomposition so `MnO₂` stays in the catalyst slot and works reliably under Mobile Web default conditions.
-  - Fixes Mobile Web touch selection (single-finger touch respects `select` vs `pan` mode), makes the top-right Macro Lab icon monochrome, adds an icon to **Select All**, adds a right-edge reopen button when the Molecular Inspector is collapsed, and makes the bottom Stoichiometry Bar collapse completely into a compact corner pill.
+  - Rebuilds `chem_core_wasm` to eliminate the stale v0.6.0 WASM implicit-H bug on Web/Mobile where alkali/alkaline-earth ionic salts (e.g. `KClO₃`, `KNO₃`) were misparsed with extra hydrogen (`KHClO₃`, `KHNO₃`).
+  - Implements global shared-reactant precatalyst activation → catalyst slot routing (e.g. `Fe + Br₂ → FeBr₃` catalyzing benzene bromination) with zero-overlap auto-layout, and removes `↑`/`↓` phase arrows from product titles while preserving electron spin labels.
+  - Refactors `recommendOptimalSolvent` into a 4-stage physical-chemical pipeline (solvent-free solid/gas detection → reactivity exclusion → Clausius–Clapeyron $T_b(P)$ & UV cutoff filtering → multi-reactant co-solubility & mechanism scoring) and fixes `MnO₂`-catalyzed `KClO₃` decomposition (`≥ 430 K`) across Web and Mobile.
+  - Fixes multi-fragment ionic 3D initial coordinates and post-xTB multi-center ionic coordination bonds (e.g. `KAl(SO₄)₂`), adds **Move (`M`)** mode and **Refresh** button to the bottom-right dock, removes the double focus border on the Quick-Add search box, fixes Mobile Web touch marquee selection, makes the Macro Lab icon monochrome, adds a right-edge Inspector reopen button, and collapses the bottom Stoichiometry Bar cleanly into a corner pill.
 
 ### What's New in v0.8.2
 

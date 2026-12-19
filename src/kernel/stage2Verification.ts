@@ -1229,7 +1229,7 @@ export async function runStage2ReactionVerification(
   } else if (!opts.enableReactionT5 && !isPureInorganicMixture && !isViolentInorgRedoxOod) {
     details.push('Stage 2A 确定性酸碱/沉淀规则已完结，跳过有机 ReactionT5v2。');
   }
-  if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && !isPureInorganicMixture && !isViolentInorgRedoxOod && opts.enableReactionT5 && (canUseT5 || canUseWebLiteT5)) {
+  if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && (!isPureInorganicMixture || canUseWebLiteT5) && !isViolentInorgRedoxOod && opts.enableReactionT5 && (canUseT5 || canUseWebLiteT5)) {
     participatingTrackSet.add('reaction_t5');
     try {
       const smilesList = await Promise.all(

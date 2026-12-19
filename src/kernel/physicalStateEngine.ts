@@ -410,12 +410,16 @@ export function formatDisplayFormulaSubscript(graphOrFormula: ChemGraph | string
 }
 
 /**
- * 清洗节点标题末尾的冗余括号分子式与硬编码相态箭头（如 “水（H₂O）” -> “水”、“二氧化锰（MnO₂↓）” -> “二氧化锰”），
- * 同时保留有区分意义的中文状态标注（如 “（水合物）”、“（无水）”、“（亚稳态）”）。
+ * 清洗节点标题末尾的冗余括号分子式与硬编码相态箭头（如 “水（H₂O）” -> “水”、“二氧化氮 ↑” -> “二氧化氮”、“二氧化锰（MnO₂↓）” -> “二氧化锰”），
+ * 同时保留有区分意义的中文状态标注（如 “（水合物）”、“（无水）”、“（亚稳态）”）以及电子自旋符号（↑↓、↑↑）。
  */
 export function stripFormulaSuffixFromTitle(title: string): string {
-  const s = (title ?? '').trim();
+  let s = (title ?? '').trim();
   if (!s) return '';
+  // 先剥离末尾独立的气体/沉淀箭头（排除电子自旋符号 ↑↓ / ↑↑）
+  if (!/(?:↑↓|↑↑|↓↑)$/.test(s)) {
+    s = s.replace(/\s*[↑↓]+$/u, '').trim();
+  }
   // 匹配结尾的中/英文括号，且括号内不含汉字（即纯分子式/缩写/离子式/↑↓箭头）
   const m = /^(.*?)\s*[（(]([A-Za-z0-9₀₁₂₃₄₅₆₇₈₉()·+\-^↑↓\s,′']+)[）)]$/.exec(s);
   if (!m) return s;
@@ -428,6 +432,25 @@ export function stripFormulaSuffixFromTitle(title: string): string {
     /^[A-Z][a-z]?(?:[A-Z][a-z]?|[0-9])*$/.test(inner) ||
     /^i-[A-Z]/.test(inner);
   return looksLikeFormulaOrAbbrev ? base : s;
+}
+
+/**
+ * 清洗物质卡片的 spin_label 徽标：
+ * 已有动态物理态徽标 (s)/(l)/(g)/(aq)，因此全局剥离冗余的气体/沉淀箭头标注（如 “红棕色气体 ↑”、“气体 ↑”、“沉淀 ↓”），
+ * 仅保留真正的电子自旋态与角色标注（如 “单线态 ↑↓”、“三线态 ↑↑”、“单电子 ↑”、“原位催化剂”、“副产物”）。
+ */
+export function sanitizeNodeSpinLabel(label?: string): string | undefined {
+  const s = (label ?? '').trim();
+  if (!s) return undefined;
+  // 保留真正的电子自旋 / 自由基 / 角色徽标
+  if (/(?:↑↓|↑↑|↓↑|单电子|单线态|三线态|双自由基|自由基|催化剂|副产物|中间体|过渡态)/.test(s)) {
+    return s;
+  }
+  // 剥离任何带气体/沉淀语义或末尾 ↑/↓ 的冗余相态徽标
+  if (/[↑↓]/.test(s) || /(?:气体|沉淀|浑浊|固体)$/.test(s)) {
+    return undefined;
+  }
+  return s;
 }
 
 interface CuratedMeasuredSpec {

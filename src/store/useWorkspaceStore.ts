@@ -40,6 +40,10 @@ import { splitMultiComponentSmilesIntoSpecies } from '../kernel/reactionConsensu
 import { importCdxmlToCanvasNodes } from '../kernel/cdxmlCodec';
 import { computeAtomAtomMapping } from '../kernel/advancedChemFeatures';
 import {
+  sanitizeNodeSpinLabel,
+  stripFormulaSuffixFromTitle,
+} from '../kernel/physicalStateEngine';
+import {
   DEFAULT_CUSTOM_ATOM_DISPLAY,
   type CustomAtomDisplayOptions,
   type HydrogenDisplayMode,
@@ -1000,6 +1004,7 @@ export interface WorkspaceState {
   }) => Promise<void>;
   loadTeachingCanvas: (variant?: 'carbene' | 'alkene') => void;
   autoLayoutCanvas: () => AutoLayoutResult;
+  refreshAllCanvasCards: () => Promise<void>;
   addReactantToEdge: (edgeId: string, nodeId: string) => Promise<void>;
   removeReactantFromEdge: (edgeId: string, nodeId: string) => Promise<void>;
   sandboxConditions: SandboxReactionConditions;
@@ -1890,6 +1895,44 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     return layout;
   },
 
+  refreshAllCanvasCards: async () => {
+    const { doc } = get();
+    if (doc.nodes.length === 0) {
+      set({ statusMessage: '当前画布为空，无需刷新' });
+      return;
+    }
+    const refreshedNodes: CanvasNode[] = doc.nodes.map((node) => {
+      const cloned = cloneGraph(node.graph);
+      cloned.revision = (cloned.revision ?? 1) + 1;
+      let analyzedGraph = cloned;
+      try {
+        analyzedGraph = analyzeGraphLocal(cloned, false).graph;
+        analyzedGraph.revision = cloned.revision;
+      } catch {
+        // 保留原始图结构
+      }
+      const cleanTitle = stripFormulaSuffixFromTitle(node.title) || node.title;
+      const cleanSpin = sanitizeNodeSpinLabel(node.spin_label);
+      return {
+        ...node,
+        title: cleanTitle,
+        spin_label: cleanSpin,
+        graph: analyzedGraph,
+      };
+    });
+    const refreshedDoc: CanvasDocument = {
+      ...doc,
+      nodes: refreshedNodes,
+    };
+    const recomputed = await recomputeCanvasDag(refreshedDoc);
+    set((s) => ({
+      doc: recomputed,
+      lastSandboxReport: s.lastSandboxReport ? { ...s.lastSandboxReport, isStale: false } : null,
+      statusMessage: `已强制重载全部 ${recomputed.nodes.length} 张物质卡片并清除旧缓存`,
+    }));
+    void get().refreshActive3D();
+  },
+
   addReactantToEdge: async (edgeId, nodeId) => {
     const { doc } = get();
     const edge = doc.edges.find((e) => e.id === edgeId);
@@ -2418,13 +2461,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                   ? sys.nameEn
                   : computeSummary(g).formula || bp.title)
             : bp.title;
+        const cleanTitle = stripFormulaSuffixFromTitle(initialTitle) || initialTitle;
+        const cleanSpin = sanitizeNodeSpinLabel(bp.spinLabel);
         return {
           id,
-          title: initialTitle,
+          title: cleanTitle,
           x: 0,
           y: 0,
           kind: bp.kind,
-          spin_label: bp.spinLabel,
+          spin_label: cleanSpin,
           notes: bp.notes,
           iupac_en: sys.nameEn !== 'Empty' ? sys.nameEn : undefined,
           graph: g,

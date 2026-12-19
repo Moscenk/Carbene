@@ -600,22 +600,20 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         }
         if (freeCations.length === 0 || anionSites.length === 0) return;
 
-        // 特判：单一多价金属中心 + 多个独立阴离子碎片（如 [OH-].[OH-].[OH-].[Al+3]、[Cl-].[Cl-].[Cl-].[Fe+3]）：
-        // 以金属阳离子为中心，按 VSEPR 对称配位几何（直线/平面正三角/正四面体/八面体）排列各阴离子碎片，
-        // 避免仅把阳离子贴到第一个阴离子旁而让其余阴离子飘散或重叠。
+        // 全局多碎片离子团簇排布：
+        // 只要存在 >=2 个独立阴离子碎片（无论单阳离子如 Al(OH)₃ / FeCl₃ / Al(NO₃)₃，
+        // 还是多阳离子复盐/多价盐如 KAl(SO₄)₂ / Al₂(SO₄)₃ / Fe₂(SO₄)₃ / Ca₃(PO₄)₂），
+        // 均先将全部阴离子碎片围绕原点按对称配位几何紧密排布，再将阳离子置入桥连中心并执行刚体静电-空间弛豫，
+        // 彻底杜绝 OpenChemLib 将多碎片排得过远导致离子“消失”或孤立。
+        const cationCompSet = new Set(freeCations.map((ci) => compId[ci]));
         const distinctAnionComps = Array.from(new Set(anionSites.map((an) => compId[an]))).filter(
-          (cid) => cid !== compId[freeCations[0]]
+          (cid) => !cationCompSet.has(cid)
         );
-        if (freeCations.length === 1 && distinctAnionComps.length >= 2) {
-          const catIdx = freeCations[0];
-          const rCat = IONIC_RADII[m.getAtomicNo(catIdx)] ?? 0.75;
-          m.setAtomX(catIdx, 0);
-          m.setAtomY(catIdx, 0);
-          m.setAtomZ(catIdx, 0);
-
-          const k = distinctAnionComps.length;
+        const makeSymDirs = (k: number): Array<[number, number, number]> => {
           const dirs: Array<[number, number, number]> = [];
-          if (k === 2) {
+          if (k === 1) {
+            dirs.push([1, 0, 0]);
+          } else if (k === 2) {
             dirs.push([1, 0, 0], [-1, 0, 0]);
           } else if (k === 3) {
             for (let i = 0; i < 3; i++) {
@@ -636,13 +634,32 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
               dirs.push([Math.cos(theta) * radius, y, Math.sin(theta) * radius]);
             }
           }
+          return dirs;
+        };
 
+        // 辅助：将多原子碎片刚体平移使其配位/几何中心对准目标点，并让负电配位原子朝向中心
+        const translateComp = (members: number[], dx: number, dy: number, dz: number) => {
+          for (const mi of members) {
+            m.setAtomX(mi, m.getAtomX(mi) + dx);
+            m.setAtomY(mi, m.getAtomY(mi) + dy);
+            m.setAtomZ(mi, m.getAtomZ(mi) + dz);
+          }
+        };
+
+        if (freeCations.length === 1 && distinctAnionComps.length >= 2) {
+          const catIdx = freeCations[0];
+          const rCat = IONIC_RADII[m.getAtomicNo(catIdx)] ?? 0.75;
+          m.setAtomX(catIdx, 0);
+          m.setAtomY(catIdx, 0);
+          m.setAtomZ(catIdx, 0);
+
+          const dirs = makeSymDirs(distinctAnionComps.length);
           distinctAnionComps.forEach((cid, idx) => {
             const members = comps[cid] ?? [];
             const donor = members.find((ai) => m.getAtomCharge(ai) < 0) ?? members[0];
             if (donor === undefined) return;
             const rAn = IONIC_RADII[m.getAtomicNo(donor)] ?? 1.35;
-            const coordDist = Math.max(1.85, Math.min(2.45, rCat + rAn));
+            const coordDist = Math.max(1.85, Math.min(2.55, rCat + rAn));
             const dir = dirs[idx] ?? [1, 0, 0];
             const tx = dir[0] * coordDist;
             const ty = dir[1] * coordDist;
@@ -653,7 +670,6 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
               m.setAtomY(donor, ty);
               m.setAtomZ(donor, tz);
             } else if (members.length === 2) {
-              // 双原子阴离子（如 OH- / CN-）：负电配位原子朝内，另一原子（H 等）沿径向略偏 112° 朝外
               const other = members.find((ai) => ai !== donor)!;
               const bl = idealBondLen(m.getAtomicNo(donor), m.getAtomicNo(other), 1);
               const refAx: [number, number, number] = Math.abs(dir[2]) < 0.8 ? [0, 0, 1] : [1, 0, 0];
@@ -671,16 +687,158 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
               m.setAtomY(other, ty + (dir[1] * cosA + (py / pLen) * sinA) * bl);
               m.setAtomZ(other, tz + (dir[2] * cosA + (pz / pLen) * sinA) * bl);
             } else {
-              const dx = tx - m.getAtomX(donor);
-              const dy = ty - m.getAtomY(donor);
-              const dz = tz - m.getAtomZ(donor);
+              // 多原子阴离子（如 NO3-、SO4^2-）：先将碎片居中至原点，若负电中心偏离朝内方向则翻转，再平移至配位壳层
+              let cx = 0; let cy = 0; let cz = 0;
+              for (const mi of members) { cx += m.getAtomX(mi); cy += m.getAtomY(mi); cz += m.getAtomZ(mi); }
+              cx /= members.length; cy /= members.length; cz /= members.length;
+              let maxR = 0;
               for (const mi of members) {
-                m.setAtomX(mi, m.getAtomX(mi) + dx);
-                m.setAtomY(mi, m.getAtomY(mi) + dy);
-                m.setAtomZ(mi, m.getAtomZ(mi) + dz);
+                maxR = Math.max(maxR, Math.hypot(m.getAtomX(mi) - cx, m.getAtomY(mi) - cy, m.getAtomZ(mi) - cz));
               }
+              const shellR = Math.max(coordDist + maxR * 0.55, 2.8);
+              translateComp(members, dir[0] * shellR - cx, dir[1] * shellR - cy, dir[2] * shellR - cz);
             }
           });
+          return;
+        }
+
+        if (freeCations.length >= 2 && distinctAnionComps.length >= 2) {
+          // 多阳离子 + 多阴离子复盐/多价盐（如 KAl(SO4)2、Al2(SO4)3、Fe2(SO4)3、Ca3(PO4)2）：
+          // 1) 按电荷从高到低排序阳离子（高价中心如 Al3+ 居核心桥连位，低价如 K+ 居侧翼桥连位）
+          const sortedCations = [...freeCations].sort((a, b) => {
+            const qa = Math.max(1, m.getAtomCharge(a));
+            const qb = Math.max(1, m.getAtomCharge(b));
+            if (qb !== qa) return qb - qa;
+            return (IONIC_RADII[m.getAtomicNo(a)] ?? 1.0) - (IONIC_RADII[m.getAtomicNo(b)] ?? 1.0);
+          });
+
+          // 2) 对称排布全部阴离子碎片围绕原点，保证多原子阴离子（如两个 SO4^2-）紧密且无穿模
+          const anDirs = makeSymDirs(distinctAnionComps.length);
+          const fragMeta: Array<{ cid: number; members: number[]; isCation: boolean; charge: number }> = [];
+          let maxAnRadius = 0;
+          for (const cid of distinctAnionComps) {
+            const members = comps[cid] ?? [];
+            let cx = 0; let cy = 0; let cz = 0;
+            for (const mi of members) { cx += m.getAtomX(mi); cy += m.getAtomY(mi); cz += m.getAtomZ(mi); }
+            cx /= Math.max(1, members.length); cy /= Math.max(1, members.length); cz /= Math.max(1, members.length);
+            let rMax = 0;
+            for (const mi of members) {
+              rMax = Math.max(rMax, Math.hypot(m.getAtomX(mi) - cx, m.getAtomY(mi) - cy, m.getAtomZ(mi) - cz));
+            }
+            maxAnRadius = Math.max(maxAnRadius, rMax);
+          }
+          const anRingR = Math.max(2.65, maxAnRadius + 1.55);
+          distinctAnionComps.forEach((cid, idx) => {
+            const members = comps[cid] ?? [];
+            let cx = 0; let cy = 0; let cz = 0;
+            let netQ = 0;
+            for (const mi of members) {
+              cx += m.getAtomX(mi); cy += m.getAtomY(mi); cz += m.getAtomZ(mi);
+              netQ += m.getAtomCharge(mi);
+            }
+            cx /= Math.max(1, members.length); cy /= Math.max(1, members.length); cz /= Math.max(1, members.length);
+            const dir = anDirs[idx] ?? [1, 0, 0];
+            translateComp(members, dir[0] * anRingR - cx, dir[1] * anRingR - cy, dir[2] * anRingR - cz);
+            fragMeta.push({ cid, members, isCation: false, charge: netQ < 0 ? netQ : -1 });
+          });
+
+          // 3) 放置全部阳离子到桥连位：最高价阳离子置于原点附近，其余置于正交桥连轴（±Y / ±Z）
+          const catBridgePositions: Array<[number, number, number]> = [
+            [0, 0.35, 0],
+            [0, -2.55, 0.55],
+            [0, 2.55, -0.55],
+            [0, 0, 2.65],
+            [0, 0, -2.65],
+          ];
+          sortedCations.forEach((catIdx, idx) => {
+            const pos =
+              idx < catBridgePositions.length
+                ? catBridgePositions[idx]
+                : (() => {
+                    const d = makeSymDirs(sortedCations.length)[idx] ?? [0, 1, 0];
+                    return [d[0] * 2.7, d[1] * 2.7, d[2] * 2.7] as [number, number, number];
+                  })();
+            m.setAtomX(catIdx, pos[0]);
+            m.setAtomY(catIdx, pos[1]);
+            m.setAtomZ(catIdx, pos[2]);
+            fragMeta.push({
+              cid: compId[catIdx],
+              members: [catIdx],
+              isCation: true,
+              charge: Math.max(1, m.getAtomCharge(catIdx)),
+            });
+          });
+
+          // 4) 40 步刚体离子团簇弛豫：保持多原子阴离子内部键长/键角严格不变，
+          //    在静电吸引与硬球排斥间收敛为紧凑、无穿模、全桥连的物理 3D 构型
+          const stepSize = 0.08;
+          for (let iter = 0; iter < 40; iter++) {
+            const forces: Array<[number, number, number]> = fragMeta.map(() => [0, 0, 0]);
+            for (let fi = 0; fi < fragMeta.length; fi++) {
+              for (let fj = fi + 1; fj < fragMeta.length; fj++) {
+                const A = fragMeta[fi];
+                const B = fragMeta[fj];
+                const opposite = A.isCation !== B.isCation;
+                for (const ai of A.members) {
+                  const ax = m.getAtomX(ai); const ay = m.getAtomY(ai); const az = m.getAtomZ(ai);
+                  const qa = m.getAtomCharge(ai);
+                  for (const bj of B.members) {
+                    const bx = m.getAtomX(bj); const by = m.getAtomY(bj); const bz = m.getAtomZ(bj);
+                    const qb = m.getAtomCharge(bj);
+                    const dx = bx - ax; const dy = by - ay; const dz = bz - az;
+                    const dist = Math.hypot(dx, dy, dz) || 1e-3;
+                    const ux = dx / dist; const uy = dy / dist; const uz = dz / dist;
+
+                    // 空间硬球排斥
+                    const minClear = opposite ? 1.95 : A.isCation && B.isCation ? 3.1 : 2.75;
+                    let fMag = 0;
+                    if (dist < minClear) {
+                      fMag -= (minClear - dist) * 6.5;
+                    }
+                    // 相反电荷离子对温和桥连吸引（拉近至 2.2–2.6 Å）
+                    if (opposite && (qa !== 0 || qb !== 0)) {
+                      const targetD = 2.35;
+                      if (dist > targetD) {
+                        const weight = Math.min(3, Math.abs(qa * qb) || 1);
+                        fMag += Math.min(1.6, (dist - targetD) * 0.45 * weight);
+                      }
+                    } else if (!opposite && dist < 4.5) {
+                      // 同号离子温和排斥，防止重叠
+                      fMag -= 0.35 / Math.max(0.6, dist * dist);
+                    }
+                    if (fMag !== 0) {
+                      forces[fi][0] += ux * fMag;
+                      forces[fi][1] += uy * fMag;
+                      forces[fi][2] += uz * fMag;
+                      forces[fj][0] -= ux * fMag;
+                      forces[fj][1] -= uy * fMag;
+                      forces[fj][2] -= uz * fMag;
+                    }
+                  }
+                }
+              }
+            }
+            for (let fi = 0; fi < fragMeta.length; fi++) {
+              const [fx, fy, fz] = forces[fi];
+              const fLen = Math.hypot(fx, fy, fz);
+              if (fLen < 1e-4) continue;
+              const disp = Math.min(0.35, fLen * stepSize);
+              const scale = disp / fLen;
+              translateComp(fragMeta[fi].members, fx * scale, fy * scale, fz * scale);
+            }
+          }
+
+          // 5) 将整个离子团簇质心归零，确保初始 3D 完整居中显示在镜头视野内
+          let gcx = 0; let gcy = 0; let gcz = 0;
+          for (let i = 0; i < n; i++) {
+            gcx += m.getAtomX(i); gcy += m.getAtomY(i); gcz += m.getAtomZ(i);
+          }
+          gcx /= n; gcy /= n; gcz /= n;
+          for (let i = 0; i < n; i++) {
+            m.setAtomX(i, m.getAtomX(i) - gcx);
+            m.setAtomY(i, m.getAtomY(i) - gcy);
+            m.setAtomZ(i, m.getAtomZ(i) - gcz);
+          }
           return;
         }
 

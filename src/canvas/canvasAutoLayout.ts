@@ -5,6 +5,7 @@ export const CANVAS_CARD_H = 244;
 
 const COL_GAP = 190; // 给反应箭头、条件胶囊留足水平空间
 const CATALYST_COL_GAP = CANVAS_CARD_W + 96; // 含催化剂卡片的反应边放宽列距，让催化剂居中悬浮于箭头正上方
+const GENERATED_CATALYST_COL_GAP = CANVAS_CARD_W + 170; // 含原位活化生成催化剂的串联反应边进一步放宽列距，给次要活化箭头留足空间
 const EXPANDED_INT_COL_GAP = 540; // 展开反应中间体列时放宽列距，同时容纳中间体卡片与左右双过渡态箭头
 const ROW_GAP = 64;  // 给同一列多反应物/多产物之间的 "+" 号留足垂直空间
 const LANE_GAP = 92; // 独立连通分量（例如对比路线 A/B）之间的垂直间距
@@ -169,21 +170,31 @@ export function computeReactionCanvasLayout(
         (e.catalysts ?? []).some((c) => compSet.has(c.node_id))
     );
 
-    // 仅作为催化剂挂在反应箭头上的节点不占用左/右反应物产物列，而是单独居中排布在箭头正上方
-    const rpNodeSet = new Set<string>();
+    // 催化剂槽位节点识别（覆盖两类）：
+    // 1) 纯催化剂（pureCatalystSet）：仅出现在 edge.catalysts 中，未出现在任何反应物/产物中；
+    // 2) 原位生成催化剂（generatedCatalystSet）：由次要活化反应（如 2 Fe + 3 Br₂ → 2 FeBr₃）生成，
+    //    随后直接放入主反应（如 苯 + Br₂ —[FeBr₃]→ 溴苯 + HBr）的催化剂槽位，且不作为任何边的反应物。
+    // 两类节点均不占用主产物列，而是居中悬浮于所催化主反应箭头正上方，由次要活化箭头直接指向它。
+    const reactantNodeSet = new Set<string>();
+    const productNodeSet = new Set<string>();
     const pureCatalystSet = new Set<string>();
+    const generatedCatalystSet = new Set<string>();
     for (const edge of compEdges) {
-      for (const r of edge.reactants) rpNodeSet.add(r.node_id);
-      for (const p of edge.products) rpNodeSet.add(p.node_id);
+      for (const r of edge.reactants) reactantNodeSet.add(r.node_id);
+      for (const p of edge.products) productNodeSet.add(p.node_id);
     }
     for (const edge of compEdges) {
       for (const c of edge.catalysts ?? []) {
-        if (compSet.has(c.node_id) && !rpNodeSet.has(c.node_id)) {
+        if (!compSet.has(c.node_id)) continue;
+        if (!reactantNodeSet.has(c.node_id) && !productNodeSet.has(c.node_id)) {
           pureCatalystSet.add(c.node_id);
+        } else if (productNodeSet.has(c.node_id) && !reactantNodeSet.has(c.node_id)) {
+          generatedCatalystSet.add(c.node_id);
         }
       }
     }
-    const layoutComp = comp.filter((id) => !pureCatalystSet.has(id));
+    const catalystSlotSet = new Set<string>([...pureCatalystSet, ...generatedCatalystSet]);
+    const layoutComp = comp.filter((id) => !catalystSlotSet.has(id));
 
     // 2. 最长路径分层（同时把同一步的共反应物推齐到同一列：若 A 是上游产物在第 k 列，共反应物 B 原本在第 0 列，则把 B 拉到第 k 列）
     const layer = new Map<string, number>();
@@ -221,7 +232,35 @@ export function computeReactionCanvasLayout(
       columns[layer.get(id) ?? 0].push(id);
     }
 
-    // 3. 列内排序（barycenter + 共反应物成组紧邻）
+    // 3. 列内排序（barycenter + 原位活化串联拓扑排序 + 共反应物成组紧邻）
+    // 若第 0 列包含「次要活化边（生成 catalystSlotSet 节点）」与「主催化边」，
+    // 按 [纯活化反应物（如 Fe）, 共享反应物（如 Br₂）, 主反应底物（如 苯）] 排列，确保共享反应物居中且零交叉。
+    if (generatedCatalystSet.size > 0 && columns[0].length >= 2) {
+      const activationEdges = compEdges.filter(
+        (e) => e.products.length > 0 && e.products.every((p) => generatedCatalystSet.has(p.node_id))
+      );
+      const mainCatEdges = compEdges.filter((e) =>
+        (e.catalysts ?? []).some((c) => generatedCatalystSet.has(c.node_id))
+      );
+      const actReactants = new Set(activationEdges.flatMap((e) => e.reactants.map((r) => r.node_id)));
+      const mainReactants = new Set(mainCatEdges.flatMap((e) => e.reactants.map((r) => r.node_id)));
+      if (actReactants.size > 0 && mainReactants.size > 0) {
+        const rankCol0 = (id: string): number => {
+          const inAct = actReactants.has(id);
+          const inMain = mainReactants.has(id);
+          if (inAct && !inMain) return 0; // 顶行：前催化剂（如 Fe）
+          if (inAct && inMain) return 1;  // 中行：共享反应物（如 Br₂）
+          if (inMain) return 2;           // 底行：主底物（如 苯）
+          return 3;
+        };
+        columns[0].sort((a, b) => {
+          const ra = rankCol0(a);
+          const rb = rankCol0(b);
+          if (ra !== rb) return ra - rb;
+          return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
+        });
+      }
+    }
     const rowOrder = new Map<string, number>();
     columns[0].forEach((id, idx) => rowOrder.set(id, idx));
 
@@ -325,6 +364,8 @@ export function computeReactionCanvasLayout(
         if (maxRLayer !== c - 1) continue;
         if ((expandedEdgeHeights[edge.id] ?? 0) > 0) {
           gapForCol = Math.max(gapForCol, EXPANDED_INT_COL_GAP);
+        } else if ((edge.catalysts ?? []).some((c) => generatedCatalystSet.has(c.node_id))) {
+          gapForCol = Math.max(gapForCol, GENERATED_CATALYST_COL_GAP);
         } else if (edge.catalysts && edge.catalysts.length > 0) {
           gapForCol = Math.max(gapForCol, CATALYST_COL_GAP);
         }
@@ -343,11 +384,11 @@ export function computeReactionCanvasLayout(
       });
     }
 
-    // 4.5 将每条催化边的催化剂卡片单独居中放置于反应箭头/展开中间体列正上方，并避让顶行卡片与中间体列
+    // 4.5 将每条催化边的催化剂卡片（含纯催化剂与原位活化生成的催化剂）单独居中放置于反应箭头/展开中间体列正上方
     for (const edge of compEdges) {
       const catIds = (edge.catalysts ?? [])
         .map((c) => c.node_id)
-        .filter((id) => pureCatalystSet.has(id));
+        .filter((id) => catalystSlotSet.has(id));
       if (catIds.length === 0) continue;
       const rPos = edge.reactants.map((r) => positions[r.node_id]).filter(Boolean);
       const pPos = edge.products.map((p) => positions[p.node_id]).filter(Boolean);
@@ -364,7 +405,17 @@ export function computeReactionCanvasLayout(
       // 使催化循环双弧默认呈现紧凑的正圆形（展开中间体后亦保持相同正圆比例）
       const CAT_LOOP_DIAMETER = 82;
       catIds.forEach((catId, idx) => {
-        const catY = Math.round(anchorY - CAT_LOOP_DIAMETER - CANVAS_CARD_H - idx * (CANVAS_CARD_H + 24));
+        let catY = Math.round(anchorY - CAT_LOOP_DIAMETER - CANVAS_CARD_H - idx * (CANVAS_CARD_H + 24));
+        // 防重叠校验：若水平投影与任意已排布卡片重叠，则向上避让
+        for (const otherId of layoutComp) {
+          const op = positions[otherId];
+          if (!op) continue;
+          const xOverlap = catX < op.x + CANVAS_CARD_W + 24 && catX + CANVAS_CARD_W + 24 > op.x;
+          const yOverlap = catY < op.y + CANVAS_CARD_H + 24 && catY + CANVAS_CARD_H + 24 > op.y;
+          if (xOverlap && yOverlap) {
+            catY = Math.min(catY, op.y - CANVAS_CARD_H - 36);
+          }
+        }
         positions[catId] = { x: catX, y: catY };
       });
     }

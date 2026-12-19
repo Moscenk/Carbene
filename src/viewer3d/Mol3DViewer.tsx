@@ -567,8 +567,38 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
           };
 
           if (cations.length > 0 && anions.length > 0) {
+            // 计算共价连通分量 ID（按碎片维度追踪配位，杜绝多阴离子盐如 KAl(SO₄)₂ / Al₂(SO₄)₃ 中
+            // 多个阳离子全挤向同一个硫酸根而把另一硫酸根彻底孤立）
+            const atomIdxList: number[] = [];
+            const bondMap = new Map<number, number[]>();
+            for (let i = 0; i < allAtoms.length; i++) {
+              const a = allAtoms[i];
+              const idx = typeof a.index === 'number' ? a.index : i;
+              atomIdxList.push(idx);
+              bondMap.set(idx, Array.isArray(a.bonds) ? a.bonds : []);
+            }
+            const compOfAtom = new Map<number, number>();
+            let nextComp = 0;
+            for (const startIdx of atomIdxList) {
+              if (compOfAtom.has(startIdx)) continue;
+              const cid = nextComp++;
+              const q = [startIdx];
+              compOfAtom.set(startIdx, cid);
+              while (q.length > 0) {
+                const cur = q.shift()!;
+                for (const nb of bondMap.get(cur) ?? []) {
+                  if (!compOfAtom.has(nb)) {
+                    compOfAtom.set(nb, cid);
+                    q.push(nb);
+                  }
+                }
+              }
+            }
+
             const drawnPairs = new Set<string>();
-            const anionAssignedCount = new Map<number, number>();
+            const anionAtomAssignedCount = new Map<number, number>();
+            const anionCompAssignedCount = new Map<number, number>();
+            const cationAssignedCount = new Map<number, number>();
             const drawIonicDash = (
               cat: (typeof cations)[number],
               an: (typeof anions)[number]
@@ -576,7 +606,10 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               const pKey = cat.idx < an.idx ? `${cat.idx}-${an.idx}` : `${an.idx}-${cat.idx}`;
               if (drawnPairs.has(pKey)) return;
               drawnPairs.add(pKey);
-              anionAssignedCount.set(an.idx, (anionAssignedCount.get(an.idx) ?? 0) + 1);
+              anionAtomAssignedCount.set(an.idx, (anionAtomAssignedCount.get(an.idx) ?? 0) + 1);
+              const aComp = compOfAtom.get(an.idx) ?? an.idx;
+              anionCompAssignedCount.set(aComp, (anionCompAssignedCount.get(aComp) ?? 0) + 1);
+              cationAssignedCount.set(cat.idx, (cationAssignedCount.get(cat.idx) ?? 0) + 1);
               viewer.addCylinder({
                 start: { x: cat.x, y: cat.y, z: cat.z },
                 end: { x: an.x, y: an.y, z: an.z },
@@ -590,29 +623,82 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               } as unknown as Record<string, unknown>);
             };
 
-            // 第一轮：按距离与未分配优先为每个阳离子匹配 1 个最近且无遮挡的主配位阴离子（<= 4.2 Å）
+            // 第一轮：优先覆盖尚未建立配位的阴离子碎片，为每个阳离子匹配主配位（<= 4.6 Å 且无遮挡）
             for (const cat of cations) {
+              const catComp = compOfAtom.get(cat.idx) ?? -1;
               const cands = anions
-                .filter((an) => cat.idx !== an.idx && !cat.bonded.has(an.idx))
+                .filter((an) => {
+                  if (cat.idx === an.idx || cat.bonded.has(an.idx)) return false;
+                  return (compOfAtom.get(an.idx) ?? -2) !== catComp;
+                })
                 .map((an) => ({
                   an,
+                  aComp: compOfAtom.get(an.idx) ?? an.idx,
                   d: Math.hypot(cat.x - an.x, cat.y - an.y, cat.z - an.z),
                 }))
-                .filter((c) => c.d <= 4.2 && !isSegmentOccluded(cat, c.an))
+                .filter((c) => c.d <= 4.6 && !isSegmentOccluded(cat, c.an))
                 .sort((x, y) => {
-                  const ax = anionAssignedCount.get(x.an.idx) ?? 0;
-                  const ay = anionAssignedCount.get(y.an.idx) ?? 0;
+                  const cx = anionCompAssignedCount.get(x.aComp) ?? 0;
+                  const cy = anionCompAssignedCount.get(y.aComp) ?? 0;
+                  if (cx !== cy && x.d <= 4.0 && y.d <= 4.0) return cx - cy;
+                  const ax = anionAtomAssignedCount.get(x.an.idx) ?? 0;
+                  const ay = anionAtomAssignedCount.get(y.an.idx) ?? 0;
                   if (ax !== ay && x.d <= 3.6 && y.d <= 3.6) return ax - ay;
                   return x.d - y.d;
                 });
               if (cands.length > 0) {
                 drawIonicDash(cat, cands[0].an);
-                // 第二轮：仅对真实近距螯合/桥连配位（<= 3.1 Å 且无遮挡）补充次级离子虚线
+                const linkedComps = new Set<number>([cands[0].aComp]);
+                // 第二轮：补充多中心桥连配位（不同阴离子碎片 <= 3.8 Å）与近距双齿螯合（同碎片 <= 3.15 Å）
                 for (let ci = 1; ci < cands.length; ci++) {
-                  if (cands[ci].d <= 3.1) {
-                    drawIonicDash(cat, cands[ci].an);
+                  const c = cands[ci];
+                  const isNewAnionComp = !linkedComps.has(c.aComp);
+                  if ((isNewAnionComp && c.d <= 3.8) || (!isNewAnionComp && c.d <= 3.15)) {
+                    drawIonicDash(cat, c.an);
+                    linkedComps.add(c.aComp);
                   }
                 }
+              }
+            }
+
+            // 第三轮（全局碎片完整性保障）：确保每一个独立阴离子碎片（如 KAl(SO₄)₂ 的第二个 SO₄²⁻）
+            // 都至少与最近的阳离子建立配位虚线，绝不遗留孤立阴离子碎片
+            const distinctAnionComps = new Set<number>(
+              anions.map((an) => compOfAtom.get(an.idx) ?? an.idx)
+            );
+            for (const aComp of distinctAnionComps) {
+              if ((anionCompAssignedCount.get(aComp) ?? 0) > 0) continue;
+              const compAnions = anions.filter((an) => (compOfAtom.get(an.idx) ?? an.idx) === aComp);
+              const pairs: Array<{ cat: (typeof cations)[number]; an: (typeof anions)[number]; d: number; occ: boolean }> = [];
+              for (const an of compAnions) {
+                for (const cat of cations) {
+                  if ((compOfAtom.get(cat.idx) ?? -1) === aComp || cat.bonded.has(an.idx)) continue;
+                  const d = Math.hypot(cat.x - an.x, cat.y - an.y, cat.z - an.z);
+                  if (d <= 6.5) {
+                    pairs.push({ cat, an, d, occ: isSegmentOccluded(cat, an) });
+                  }
+                }
+              }
+              pairs.sort((x, y) => {
+                if (x.occ !== y.occ) return x.occ ? 1 : -1;
+                return x.d - y.d;
+              });
+              if (pairs.length > 0) {
+                drawIonicDash(pairs[0].cat, pairs[0].an);
+              }
+            }
+
+            // 第四轮：若仍有游离阳离子未连线，为其匹配最近无共价键的异碎片阴离子（<= 6.5 Å）
+            for (const cat of cations) {
+              if ((cationAssignedCount.get(cat.idx) ?? 0) > 0) continue;
+              const catComp = compOfAtom.get(cat.idx) ?? -1;
+              const fallback = anions
+                .filter((an) => (compOfAtom.get(an.idx) ?? -2) !== catComp && !cat.bonded.has(an.idx))
+                .map((an) => ({ an, d: Math.hypot(cat.x - an.x, cat.y - an.y, cat.z - an.z), occ: isSegmentOccluded(cat, an) }))
+                .filter((c) => c.d <= 6.5)
+                .sort((x, y) => (x.occ !== y.occ ? (x.occ ? 1 : -1) : x.d - y.d));
+              if (fallback.length > 0) {
+                drawIonicDash(cat, fallback[0].an);
               }
             }
           }

@@ -10,7 +10,7 @@ import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webX
 import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/kernel/catalystRegistry';
 import { buildReactionSopCard, evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
 import { buildMechanismPlan, buildReactionIntermediates } from '../src/kernel/mechanismStageBuilder';
-import { resolvePhysicalState } from '../src/kernel/physicalStateEngine';
+import { resolvePhysicalState, stripFormulaSuffixFromTitle, sanitizeNodeSpinLabel } from '../src/kernel/physicalStateEngine';
 import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/kernel/periodicTableData';
 import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
 import { computeRuntimeEdition } from '../src/kernel/runtimeEdition';
@@ -75,6 +75,7 @@ import { MECHANISM_VISUAL_ATLAS } from '../src/kernel/mechanismVisualAtlas';
 import {
   buildPresetGraph,
   deduceUniverseSandboxReaction,
+  DEFAULT_SANDBOX_CONDITIONS,
   QUICK_SUBSTANCE_PRESETS,
 } from '../src/kernel/universalReactionSandbox';
 import { classifyHuckelRings } from '../src/kernel/bimolecularCoupling';
@@ -8840,13 +8841,15 @@ async function runAsyncArchitectureTests() {
       const nodeCount = Array.isArray(docObj?.nodes) ? docObj.nodes.length : 0;
       const edgeCount = Array.isArray(docObj?.edges) ? docObj.edges.length : 0;
       const hasCatalystEdge = Array.isArray(docObj?.edges) && docObj.edges.some((e: { catalysts?: unknown[] }) => Array.isArray(e.catalysts) && e.catalysts.length > 0);
-      if (nodeCount < 5 || edgeCount < 3 || !hasCatalystEdge) {
-        throw new Error(`Invalid demo .r2c: nodes=${nodeCount} edges=${edgeCount} hasCatalyst=${hasCatalystEdge}`);
+      const hasPrecatStep = Array.isArray(docObj?.edges) && docObj.edges.some((e: { id?: string }) => e.id === 'edge-3a-fe-br2-febr3');
+      const hasArrowTitle = Array.isArray(docObj?.nodes) && docObj.nodes.some((n: { title?: string }) => /[↑↓]/.test(n.title || ''));
+      if (nodeCount < 17 || edgeCount < 4 || !hasCatalystEdge || !hasPrecatStep || hasArrowTitle) {
+        throw new Error(`Invalid demo .r2c: nodes=${nodeCount} edges=${edgeCount} hasCatalyst=${hasCatalystEdge} hasPrecatStep=${hasPrecatStep} hasArrowTitle=${hasArrowTitle}`);
       }
       results.push({
-        name: '回归测试 #126（v0.9.0 三反应演示画布.r2c 结构完整性与催化剂保真校验）',
+        name: '回归测试 #126（v0.9.0 三反应演示画布.r2c 结构完整性、双步串联催化与无↑↓校验）',
         ok: true,
-        detail: `nodes=${nodeCount} | edges=${edgeCount} | hasCatalystEdge=${hasCatalystEdge}`,
+        detail: `nodes=${nodeCount} | edges=${edgeCount} | hasCatalystEdge=${hasCatalystEdge} | hasPrecatStep=${hasPrecatStep}`,
       });
     } else {
       results.push({
@@ -8858,6 +8861,506 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #126（v0.9.0 三反应演示画布.r2c 结构完整性与催化剂保真校验）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #127（全局 ↑/↓ 标题与徽标清洗：剥离气体/沉淀箭头，保留真实电子自旋 ↑↓/↑↑）
+  try {
+    const titleCases: Array<[string, string]> = [
+      ['二氧化氮 ↑', '二氧化氮'],
+      ['二氧化氮 (NO₂↑)', '二氧化氮'],
+      ['二氧化碳 (CO₂↑)', '二氧化碳'],
+      ['氢氧化铝 (Al(OH)₃↓)', '氢氧化铝'],
+      ['HCl↑', 'HCl'],
+      ['单质硫 (S↓)', '单质硫'],
+    ];
+    for (const [rawT, expT] of titleCases) {
+      const got = stripFormulaSuffixFromTitle(rawT);
+      if (got !== expT) throw new Error(`Title sanitize failed: "${rawT}" -> "${got}" (expected "${expT}")`);
+    }
+    if (sanitizeNodeSpinLabel('红棕色气体 ↑') !== undefined) throw new Error('Should strip 红棕色气体 ↑');
+    if (sanitizeNodeSpinLabel('气体 ↑') !== undefined) throw new Error('Should strip 气体 ↑');
+    if (sanitizeNodeSpinLabel('白色沉淀 ↓') !== undefined) throw new Error('Should strip 白色沉淀 ↓');
+    if (sanitizeNodeSpinLabel('单线态 ↑↓') !== '单线态 ↑↓') throw new Error('Must preserve 单线态 ↑↓');
+    if (sanitizeNodeSpinLabel('三线态 ↑↑ · 133.7°') !== '三线态 ↑↑ · 133.7°') throw new Error('Must preserve 三线态 ↑↑');
+    if (sanitizeNodeSpinLabel('原位催化剂') !== '原位催化剂') throw new Error('Must preserve 原位催化剂');
+    results.push({
+      name: '回归测试 #127（全局去除产物 ↑/↓ 气体沉淀箭头，保留真实电子自旋 ↑↓/↑↑）',
+      ok: true,
+      detail: '6 title cases + 6 spinLabel cases verified',
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #127（全局去除产物 ↑/↓ 气体沉淀箭头，保留真实电子自旋 ↑↓/↑↑）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #128（20 种复合/多步/催化剂反应全量拓扑、无 ↑↓ 与自动排版零重叠验证）
+  try {
+    const makeAtomNode = (id: string, title: string, z: number): CanvasNode => ({
+      id, title, x: 0, y: 0,
+      graph: buildPresetGraph(id, [{ id: 1, z, x: 0, y: 0, implicit_h: 0 }], [], false),
+    });
+    const makeDiatomicNode = (id: string, title: string, z1: number, z2: number, order: 1 | 2 = 1): CanvasNode => ({
+      id, title, x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: z1, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: z2, x: 40, y: 0, implicit_h: 0 },
+      ], [{ id: 1, from: 1, to: 2, order }], false),
+    });
+    const makeBenzene = (id: string): CanvasNode => ({
+      id, title: '苯', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 6, x: 40, y: 0, implicit_h: 1 },
+        { id: 2, z: 6, x: 80, y: 23, implicit_h: 1 },
+        { id: 3, z: 6, x: 80, y: 69, implicit_h: 1 },
+        { id: 4, z: 6, x: 40, y: 92, implicit_h: 1 },
+        { id: 5, z: 6, x: 0, y: 69, implicit_h: 1 },
+        { id: 6, z: 6, x: 0, y: 23, implicit_h: 1 },
+      ], [
+        { id: 1, from: 1, to: 2, order: 2 }, { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 }, { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 }, { id: 6, from: 6, to: 1, order: 1 },
+      ], true),
+    });
+    const makeToluene = (id: string): CanvasNode => ({
+      id, title: '甲苯', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 6, x: 40, y: 0, implicit_h: 0 },
+        { id: 2, z: 6, x: 80, y: 23, implicit_h: 1 },
+        { id: 3, z: 6, x: 80, y: 69, implicit_h: 1 },
+        { id: 4, z: 6, x: 40, y: 92, implicit_h: 1 },
+        { id: 5, z: 6, x: 0, y: 69, implicit_h: 1 },
+        { id: 6, z: 6, x: 0, y: 23, implicit_h: 1 },
+        { id: 7, z: 6, x: 40, y: -44, implicit_h: 3 },
+      ], [
+        { id: 1, from: 1, to: 2, order: 2 }, { id: 2, from: 2, to: 3, order: 1 },
+        { id: 3, from: 3, to: 4, order: 2 }, { id: 4, from: 4, to: 5, order: 1 },
+        { id: 5, from: 5, to: 6, order: 2 }, { id: 6, from: 6, to: 1, order: 1 },
+        { id: 7, from: 1, to: 7, order: 1 },
+      ], true),
+    });
+    const makeMX3 = (id: string, title: string, mz: number, hz: number): CanvasNode => ({
+      id, title, x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: mz, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: hz, x: 0, y: 40, implicit_h: 0 },
+        { id: 3, z: hz, x: -35, y: -20, implicit_h: 0 },
+        { id: 4, z: hz, x: 35, y: -20, implicit_h: 0 },
+      ], [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 1 },
+        { id: 3, from: 1, to: 4, order: 1 },
+      ], false),
+    });
+    const makeMnO2 = (id: string): CanvasNode => ({
+      id, title: '二氧化锰', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 25, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 8, x: -40, y: 0, implicit_h: 0 },
+        { id: 3, z: 8, x: 40, y: 0, implicit_h: 0 },
+      ], [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 1, to: 3, order: 2 },
+      ], false),
+    });
+    const makeKClO3 = (id: string): CanvasNode => ({
+      id, title: '氯酸钾', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 19, x: -60, y: 0, implicit_h: 0, formal_charge: 1 },
+        { id: 2, z: 17, x: 0, y: 0, implicit_h: 0, formal_charge: 0 },
+        { id: 3, z: 8, x: -24, y: 30, implicit_h: 0, formal_charge: -1 },
+        { id: 4, z: 8, x: 24, y: 30, implicit_h: 0, formal_charge: 0 },
+        { id: 5, z: 8, x: 0, y: -36, implicit_h: 0, formal_charge: 0 },
+      ], [
+        { id: 1, from: 2, to: 3, order: 1 },
+        { id: 2, from: 2, to: 4, order: 2 },
+        { id: 3, from: 2, to: 5, order: 2 },
+      ], true),
+    });
+    const makeH2O2 = (id: string): CanvasNode => ({
+      id, title: '过氧化氢', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 8, x: 0, y: 0, implicit_h: 1 },
+        { id: 2, z: 8, x: 40, y: 0, implicit_h: 1 },
+      ], [{ id: 1, from: 1, to: 2, order: 1 }], false),
+    });
+    const makeHNO3 = (id: string): CanvasNode => ({
+      id, title: '浓硝酸', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 7, x: 0, y: 0, implicit_h: 0, formal_charge: 1 },
+        { id: 2, z: 8, x: -35, y: 20, implicit_h: 1, formal_charge: 0 },
+        { id: 3, z: 8, x: 35, y: 20, implicit_h: 0, formal_charge: 0 },
+        { id: 4, z: 8, x: 0, y: -38, implicit_h: 0, formal_charge: -1 },
+      ], [
+        { id: 1, from: 1, to: 2, order: 1 },
+        { id: 2, from: 1, to: 3, order: 2 },
+        { id: 3, from: 1, to: 4, order: 1 },
+      ], true),
+    });
+    const makeHCl = (id: string): CanvasNode => ({
+      id, title: '盐酸', x: 0, y: 0,
+      graph: buildPresetGraph(id, [{ id: 1, z: 17, x: 0, y: 0, implicit_h: 1 }], [], true),
+    });
+    const makeCaCO3 = (id: string): CanvasNode => ({
+      id, title: '碳酸钙', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 20, x: -60, y: 0, implicit_h: 0, formal_charge: 2 },
+        { id: 2, z: 6, x: 0, y: 0, implicit_h: 0 },
+        { id: 3, z: 8, x: 0, y: 36, implicit_h: 0 },
+        { id: 4, z: 8, x: -32, y: -20, implicit_h: 0, formal_charge: -1 },
+        { id: 5, z: 8, x: 32, y: -20, implicit_h: 0, formal_charge: -1 },
+      ], [
+        { id: 1, from: 2, to: 3, order: 2 },
+        { id: 2, from: 2, to: 4, order: 1 },
+        { id: 3, from: 2, to: 5, order: 1 },
+      ], true),
+    });
+    const makeNaHCO3 = (id: string): CanvasNode => ({
+      id, title: '碳酸氢钠', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 11, x: -60, y: 0, implicit_h: 0, formal_charge: 1 },
+        { id: 2, z: 6, x: 0, y: 0, implicit_h: 0 },
+        { id: 3, z: 8, x: 0, y: 36, implicit_h: 0 },
+        { id: 4, z: 8, x: -32, y: -20, implicit_h: 0, formal_charge: -1 },
+        { id: 5, z: 8, x: 32, y: -20, implicit_h: 1 },
+      ], [
+        { id: 1, from: 2, to: 3, order: 2 },
+        { id: 2, from: 2, to: 4, order: 1 },
+        { id: 3, from: 2, to: 5, order: 1 },
+      ], true),
+    });
+    const makeNa2SO3 = (id: string): CanvasNode => ({
+      id, title: '亚硫酸钠', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 11, x: -60, y: -20, implicit_h: 0, formal_charge: 1 },
+        { id: 2, z: 11, x: -60, y: 20, implicit_h: 0, formal_charge: 1 },
+        { id: 3, z: 16, x: 0, y: 0, implicit_h: 0 },
+        { id: 4, z: 8, x: 0, y: 36, implicit_h: 0 },
+        { id: 5, z: 8, x: -32, y: -20, implicit_h: 0, formal_charge: -1 },
+        { id: 6, z: 8, x: 32, y: -20, implicit_h: 0, formal_charge: -1 },
+      ], [
+        { id: 1, from: 3, to: 4, order: 2 },
+        { id: 2, from: 3, to: 5, order: 1 },
+        { id: 3, from: 3, to: 6, order: 1 },
+      ], true),
+    });
+    const makeH2SO4 = (id: string): CanvasNode => ({
+      id, title: '硫酸', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 16, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 8, x: 0, y: 36, implicit_h: 0 },
+        { id: 3, z: 8, x: 0, y: -36, implicit_h: 0 },
+        { id: 4, z: 8, x: -36, y: 0, implicit_h: 1 },
+        { id: 5, z: 8, x: 36, y: 0, implicit_h: 1 },
+      ], [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 1, to: 3, order: 2 },
+        { id: 3, from: 1, to: 4, order: 1 },
+        { id: 4, from: 1, to: 5, order: 1 },
+      ], true),
+    });
+    const makeKI = (id: string): CanvasNode => ({
+      id, title: '碘化钾', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 19, x: 0, y: 0, implicit_h: 0, formal_charge: 1 },
+        { id: 2, z: 53, x: 40, y: 0, implicit_h: 0, formal_charge: -1 },
+      ], [], true),
+    });
+    const makeNH4Cl = (id: string): CanvasNode => ({
+      id, title: '氯化铵', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 7, x: 0, y: 0, implicit_h: 4, formal_charge: 1 },
+        { id: 2, z: 17, x: 45, y: 0, implicit_h: 0, formal_charge: -1 },
+      ], [], true),
+    });
+    const makeNaOH = (id: string): CanvasNode => ({
+      id, title: '氢氧化钠', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 11, x: 0, y: 0, implicit_h: 0, formal_charge: 1 },
+        { id: 2, z: 8, x: 40, y: 0, implicit_h: 1, formal_charge: -1 },
+      ], [], true),
+    });
+    const makeH2S = (id: string): CanvasNode => ({
+      id, title: '硫化氢', x: 0, y: 0,
+      graph: buildPresetGraph(id, [{ id: 1, z: 16, x: 0, y: 0, implicit_h: 2 }], [], false),
+    });
+    const makeSO2 = (id: string): CanvasNode => ({
+      id, title: '二氧化硫', x: 0, y: 0,
+      graph: buildPresetGraph(id, [
+        { id: 1, z: 16, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 8, x: -36, y: 20, implicit_h: 0 },
+        { id: 3, z: 8, x: 36, y: 20, implicit_h: 0 },
+      ], [
+        { id: 1, from: 1, to: 2, order: 2 },
+        { id: 2, from: 1, to: 3, order: 2 },
+      ], false),
+    });
+
+    const cases20: Array<{
+      name: string;
+      nodes: CanvasNode[];
+      cond: Partial<SandboxReactionConditions>;
+      expectTandem?: boolean;
+      expectCatalyst?: boolean;
+    }> = [
+      { name: '1. Fe + Br2 + 苯 (原位FeBr3串联)', nodes: [makeBenzene('b1'), makeDiatomicNode('br1', '液溴', 35, 35), makeAtomNode('fe1', '铁', 26)], cond: { tempK: 323, solvent: 'neat' }, expectTandem: true },
+      { name: '2. Fe + Cl2 + 苯 (原位FeCl3串联)', nodes: [makeBenzene('b2'), makeDiatomicNode('cl2', '氯气', 17, 17), makeAtomNode('fe2', '铁', 26)], cond: { tempK: 323, solvent: 'neat' }, expectTandem: true },
+      { name: '3. Al + Cl2 + 苯 (原位AlCl3串联)', nodes: [makeBenzene('b3'), makeDiatomicNode('cl3', '氯气', 17, 17), makeAtomNode('al3', '铝', 13)], cond: { tempK: 323, solvent: 'neat' }, expectTandem: true },
+      { name: '4. Al + Br2 + 苯 (原位AlBr3串联)', nodes: [makeBenzene('b4'), makeDiatomicNode('br4', '液溴', 35, 35), makeAtomNode('al4', '铝', 13)], cond: { tempK: 323, solvent: 'neat' }, expectTandem: true },
+      { name: '5. Zn + Br2 + 苯 (原位ZnBr2串联)', nodes: [makeBenzene('b5'), makeDiatomicNode('br5', '液溴', 35, 35), makeAtomNode('zn5', '锌', 30)], cond: { tempK: 323, solvent: 'neat' }, expectTandem: true },
+      { name: '6. Cu + Cl2 + 苯 (原位CuCl2串联)', nodes: [makeBenzene('b6'), makeDiatomicNode('cl6', '氯气', 17, 17), makeAtomNode('cu6', '铜', 29)], cond: { tempK: 323, solvent: 'neat' }, expectTandem: true },
+      { name: '7. Fe + Br2 + 甲苯 (原位FeBr3串联)', nodes: [makeToluene('t7'), makeDiatomicNode('br7', '液溴', 35, 35), makeAtomNode('fe7', '铁', 26)], cond: { tempK: 313, solvent: 'neat' }, expectTandem: true },
+      { name: '8. Al + Cl2 + 甲苯 (原位AlCl3串联)', nodes: [makeToluene('t8'), makeDiatomicNode('cl8', '氯气', 17, 17), makeAtomNode('al8', '铝', 13)], cond: { tempK: 313, solvent: 'neat' }, expectTandem: true },
+      { name: '9. FeBr3 + 苯 + Br2 (直接催化)', nodes: [makeBenzene('b9'), makeDiatomicNode('br9', '液溴', 35, 35), makeMX3('cat9', '三溴化铁', 26, 35)], cond: { tempK: 323, solvent: 'neat' }, expectCatalyst: true },
+      { name: '10. FeCl3 + 苯 + Cl2 (直接催化)', nodes: [makeBenzene('b10'), makeDiatomicNode('cl10', '氯气', 17, 17), makeMX3('cat10', '三氯化铁', 26, 17)], cond: { tempK: 323, solvent: 'neat' }, expectCatalyst: true },
+      { name: '11. AlCl3 + 苯 + Cl2 (直接催化)', nodes: [makeBenzene('b11'), makeDiatomicNode('cl11', '氯气', 17, 17), makeMX3('cat11', '三氯化铝', 13, 17)], cond: { tempK: 323, solvent: 'neat' }, expectCatalyst: true },
+      { name: '12. MnO2 + KClO3 (550K 催化分解)', nodes: [makeKClO3('k12'), makeMnO2('m12')], cond: { tempK: 550, solvent: 'neat' }, expectCatalyst: true },
+      { name: '13. MnO2 + H2O2 (常温催化分解)', nodes: [makeH2O2('h13'), makeMnO2('m13')], cond: { tempK: 298, solvent: 'water' }, expectCatalyst: true },
+      { name: '14. KI + H2O2 (碘离子催化分解)', nodes: [makeH2O2('h14'), makeKI('ki14')], cond: { tempK: 298, solvent: 'water' }, expectCatalyst: true },
+      { name: '15. Cu + 浓HNO3 (无↑校验)', nodes: [makeAtomNode('cu15', '铜', 29), makeHNO3('hn15')], cond: { tempK: 298, solvent: 'water' } },
+      { name: '16. CaCO3 + HCl (无↑校验)', nodes: [makeCaCO3('ca16'), makeHCl('hcl16')], cond: { tempK: 298, solvent: 'water' } },
+      { name: '17. NaHCO3 受热分解 (无↑校验)', nodes: [makeNaHCO3('na17')], cond: { tempK: 450, solvent: 'neat' } },
+      { name: '18. Na2SO3 + H2SO4 (无↑校验)', nodes: [makeNa2SO3('ns18'), makeH2SO4('hs18')], cond: { tempK: 298, solvent: 'water' } },
+      { name: '19. NH4Cl + NaOH (加热无↑校验)', nodes: [makeNH4Cl('nh19'), makeNaOH('oh19')], cond: { tempK: 350, solvent: 'water' } },
+      { name: '20. SO2 + H2S 归中 (无↓校验)', nodes: [makeSO2('so20'), makeH2S('hs20')], cond: { tempK: 298, solvent: 'water' } },
+    ];
+
+    let layoutOverlapTotal = 0;
+    for (const tc of cases20) {
+      const res = deduceUniverseSandboxReaction(tc.nodes, { ...DEFAULT_SANDBOX_CONDITIONS, ...tc.cond });
+      if (!res.matched || res.newEdges.length === 0) {
+        throw new Error(`[${tc.name}] did not match (summary=${res.summary})`);
+      }
+      // 校验产物标题与 spinLabel 均无气体/沉淀 ↑/↓
+      for (const bp of res.newNodes) {
+        const cleanedTitle = stripFormulaSuffixFromTitle(bp.title);
+        if (/[↑↓]/.test(cleanedTitle) && !/(?:↑↓|↑↑)/.test(cleanedTitle)) {
+          throw new Error(`[${tc.name}] product title still has arrow: ${bp.title}`);
+        }
+        const cleanedSpin = sanitizeNodeSpinLabel(bp.spinLabel);
+        if (cleanedSpin && /[↑↓]/.test(cleanedSpin) && !/(?:↑↓|↑↑|单电子)/.test(cleanedSpin)) {
+          throw new Error(`[${tc.name}] product spinLabel still has arrow: ${cleanedSpin}`);
+        }
+      }
+      if (tc.expectTandem) {
+        if (res.newEdges.length < 2) {
+          throw new Error(`[${tc.name}] expected 2-edge tandem, got ${res.newEdges.length}`);
+        }
+        const e1 = res.newEdges[0];
+        const e2 = res.newEdges[1];
+        const shared = e1.reactantRefs.filter((r) => e2.reactantRefs.includes(r));
+        if (shared.length === 0) {
+          throw new Error(`[${tc.name}] tandem missing shared reactant between edge1 and edge2`);
+        }
+        if (!(e2.catalystRefs ?? []).includes('new:precat_auto')) {
+          throw new Error(`[${tc.name}] tandem edge2 missing new:precat_auto in catalystRefs`);
+        }
+      }
+      if (tc.expectCatalyst) {
+        const hasCat =
+          (res.catalystNodeIds?.length ?? 0) > 0 ||
+          res.newEdges.some((e) => (e.catalystRefs?.length ?? 0) > 0);
+        if (!hasCat) {
+          throw new Error(`[${tc.name}] expected catalyst preservation`);
+        }
+      }
+      // 构造完整画布并运行自动排版，验证零卡片重叠！
+      const keyToId = new Map<string, string>();
+      const newCanvasNodes: CanvasNode[] = res.newNodes.map((bp, i) => {
+        const nid = `p-${i}`;
+        keyToId.set(bp.tempKey, nid);
+        return { id: nid, title: stripFormulaSuffixFromTitle(bp.title), x: 0, y: 0, graph: bp.graph, spin_label: sanitizeNodeSpinLabel(bp.spinLabel) };
+      });
+      const resolveRef = (ref: string) =>
+        ref.startsWith('existing:') ? ref.slice(9) : ref.startsWith('new:') ? (keyToId.get(ref.slice(4)) ?? '') : ref;
+      const docEdges = res.newEdges.map((eb, idx) => ({
+        id: `e-${idx}`,
+        reactants: eb.reactantRefs.map(resolveRef).filter(Boolean).map((node_id) => ({ node_id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false })),
+        products: eb.productRefs.map(resolveRef).filter(Boolean).map((node_id) => ({ node_id, coeff: 1, equiv: 1, mass_g: null, moles_mmol: 0, is_limiting: false })),
+        catalysts: (eb.catalystRefs ?? []).map(resolveRef).filter(Boolean).map((node_id) => ({ node_id, coeff: 1, equiv: 0.1, mass_g: null, moles_mmol: 0, is_limiting: false })),
+        yield_percent: eb.yieldPercent,
+        reagents_text: eb.reagentsText,
+        step_label: eb.stepLabel,
+        arrow_kind: 'forward' as const,
+        mechanism_arrows: [],
+      }));
+      const layoutDoc = {
+        id: `test-${tc.name}`,
+        title: tc.name,
+        nodes: [...tc.nodes, ...newCanvasNodes],
+        edges: docEdges,
+      };
+      const laid = computeReactionCanvasLayout(layoutDoc);
+      const ids = Object.keys(laid.positions);
+      for (let a = 0; a < ids.length; a++) {
+        for (let b = a + 1; b < ids.length; b++) {
+          const pa = laid.positions[ids[a]];
+          const pb = laid.positions[ids[b]];
+          const overlapX = pa.x < pb.x + CANVAS_CARD_W && pa.x + CANVAS_CARD_W > pb.x;
+          const overlapY = pa.y < pb.y + CANVAS_CARD_H && pa.y + CANVAS_CARD_H > pb.y;
+          if (overlapX && overlapY) {
+            layoutOverlapTotal++;
+            throw new Error(`[${tc.name}] layout overlap between ${ids[a]} (${pa.x},${pa.y}) and ${ids[b]} (${pb.x},${pb.y})`);
+          }
+        }
+      }
+    }
+    results.push({
+      name: '回归测试 #128（20 种复合/串联原位催化/催化分解/放气沉淀反应拓扑 + 无↑↓ + 零重叠排版全量验证）',
+      ok: true,
+      detail: `20/20 reactions passed | 8 tandem precatalyst | 6 direct catalyst | 6 gas/ppt no-arrow | layoutOverlaps=${layoutOverlapTotal}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #128（20 种复合/串联原位催化/催化分解/放气沉淀反应拓扑 + 无↑↓ + 零重叠排版全量验证）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #129: 物理化学四阶段溶剂推荐（固相无溶剂识别 + T/P/UV 过滤 + KClO3+MnO2 473K 催化分解）
+  try {
+    const mkKclo3 = (): CanvasNode => ({
+      id: 't129-kclo3',
+      title: '氯酸钾',
+      x: 0,
+      y: 0,
+      graph: buildPresetGraph(
+        't129-kclo3',
+        [
+          { id: 1, z: 19, x: -50, y: 0, formal_charge: 1, implicit_h: 0 },
+          { id: 2, z: 17, x: 0, y: 0, implicit_h: 0 },
+          { id: 3, z: 8, x: 35, y: 0, formal_charge: -1, implicit_h: 0 },
+          { id: 4, z: 8, x: 0, y: -35, implicit_h: 0 },
+          { id: 5, z: 8, x: 0, y: 35, implicit_h: 0 },
+        ],
+        [
+          { id: 1, from: 2, to: 3, order: 1 },
+          { id: 2, from: 2, to: 4, order: 2 },
+          { id: 3, from: 2, to: 5, order: 2 },
+        ],
+        true
+      ),
+    });
+    const mkMno2 = (): CanvasNode => ({
+      id: 't129-mno2',
+      title: '二氧化锰',
+      x: 0,
+      y: 0,
+      graph: buildPresetGraph(
+        't129-mno2',
+        [
+          { id: 1, z: 25, x: 0, y: 0, implicit_h: 0 },
+          { id: 2, z: 8, x: -35, y: 0, implicit_h: 0 },
+          { id: 3, z: 8, x: 35, y: 0, implicit_h: 0 },
+        ],
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 1, to: 3, order: 2 },
+        ],
+        true
+      ),
+    });
+    const nK = mkKclo3();
+    const nM = mkMno2();
+    const rec298 = recommendOptimalSolvent([nK, nM], { tempK: 298.15, pressureAtm: 1.0 });
+    if (rec298.solvent !== 'neat') {
+      throw new Error(`KClO3+MnO2 @298K should recommend neat (solid-state), got ${rec298.solvent} (${rec298.label})`);
+    }
+    const r473 = deduceUniverseSandboxReaction([nK, nM], { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'neat', tempK: 473 });
+    if (!r473.matched || !(r473.catalystNodeIds ?? []).includes('t129-mno2')) {
+      throw new Error(`KClO3+MnO2 @473K neat failed: matched=${r473.matched} cats=${JSON.stringify(r473.catalystNodeIds)}`);
+    }
+    const benz: CanvasNode = {
+      id: 't129-benz',
+      title: '苯',
+      x: 0,
+      y: 0,
+      graph: buildPresetGraph(
+        't129-benz',
+        [0, 1, 2, 3, 4, 5].map((i) => ({
+          id: i + 1,
+          z: 6,
+          x: Math.cos((i * Math.PI) / 3) * 40,
+          y: Math.sin((i * Math.PI) / 3) * 40,
+          implicit_h: 1,
+        })),
+        [
+          { id: 1, from: 1, to: 2, order: 2 },
+          { id: 2, from: 2, to: 3, order: 1 },
+          { id: 3, from: 3, to: 4, order: 2 },
+          { id: 4, from: 4, to: 5, order: 1 },
+          { id: 5, from: 5, to: 6, order: 2 },
+          { id: 6, from: 6, to: 1, order: 1 },
+        ],
+        false
+      ),
+    };
+    const br2 = buildPresetGraph(
+      't129-br2',
+      [
+        { id: 1, z: 35, x: 0, y: 0, implicit_h: 0 },
+        { id: 2, z: 35, x: 40, y: 0, implicit_h: 0 },
+      ],
+      [{ id: 1, from: 1, to: 2, order: 1 }],
+      true
+    );
+    const recUv254 = recommendOptimalSolvent(
+      [benz, { id: 't129-br2', title: '液溴', x: 0, y: 0, graph: br2 }],
+      { tempK: 298.15, pressureAtm: 1.0, wavelengthNm: 254 }
+    );
+    if (recUv254.solvent === 'toluene' || recUv254.solvent === 'ccl4') {
+      throw new Error(`254nm UVC should exclude toluene/ccl4 (UV cutoff > 254nm), got ${recUv254.solvent}`);
+    }
+    results.push({
+      name: '回归测试 #129（物理化学四阶段溶剂推荐：固相无溶剂识别 + UV截止波长过滤 + KClO3/MnO2 473K催化分解）',
+      ok: true,
+      detail: `KClO3+MnO2@298K=${rec298.solvent}(${rec298.label}) | @473K matched+catOK | UV254=${recUv254.solvent}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #129（物理化学四阶段溶剂推荐：固相无溶剂识别 + UV截止波长过滤 + KClO3/MnO2 473K催化分解）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #130: WASM 与 TS 内核离子盐零误补隐式氢一致性（防止 KClO3→KHClO3 / KNO3→KHNO3 / KMnO4→KHMnO4 回归）
+  try {
+    const wasmOk = await ensureChemCoreWasm();
+    if (!wasmOk) throw new Error('chem_core_wasm failed to initialize');
+    const ionicCases: Array<{ name: string; smiles: string; expectedFormula: string; checkMetalZ: number }> = [
+      { name: '氯酸钾 KClO3', smiles: '[O-]Cl(=O)=O.[K+]', expectedFormula: 'ClKO3', checkMetalZ: 19 },
+      { name: '硝酸钾 KNO3', smiles: '[K+].[O-][N+](=O)[O-]', expectedFormula: 'KNO3', checkMetalZ: 19 },
+      { name: '高锰酸钾 KMnO4', smiles: '[K+].[O-][Mn](=O)(=O)=O', expectedFormula: 'KMnO4', checkMetalZ: 19 },
+      { name: '氢化铝锂 LiAlH4', smiles: '[Li+].[AlH4-]', expectedFormula: 'AlH4Li', checkMetalZ: 3 },
+      { name: '硫酸铝钾 KAl(SO4)2', smiles: '[K+].[Al+3].[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-]', expectedFormula: 'AlKO8S2', checkMetalZ: 19 },
+    ];
+    for (const ic of ionicCases) {
+      const molfile = Molecule.fromSmiles(ic.smiles).toMolfile();
+      const [, gWasm] = await parseMolfileV2000(molfile, `t130-${ic.name}`);
+      const resWasm = await analyzeGraph(gWasm, true);
+      if (resWasm.summary.formula !== ic.expectedFormula) {
+        throw new Error(`${ic.name}: WASM formula=${resWasm.summary.formula}, expected ${ic.expectedFormula}`);
+      }
+      const metalAtoms = resWasm.graph.atoms.filter((a) => a.atomic_num === ic.checkMetalZ);
+      if (metalAtoms.some((a) => a.implicit_h > 0)) {
+        throw new Error(`${ic.name}: metal Z=${ic.checkMetalZ} unexpectedly got implicit_h > 0`);
+      }
+    }
+    results.push({
+      name: '回归测试 #130（WASM 离子盐零误补隐式氢：KClO3/KNO3/KMnO4/LiAlH4/KAl(SO4)2 严禁出现 KHClO3）',
+      ok: true,
+      detail: `5/5 ionic salts verified via chem_core_wasm (${getChemCoreWasmVersion()})`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #130（WASM 离子盐零误补隐式氢：KClO3/KNO3/KMnO4/LiAlH4/KAl(SO4)2 严禁出现 KHClO3）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });
