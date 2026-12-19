@@ -249,14 +249,17 @@ function formatInorganicCountsIupac(counts: Map<string, number>): string {
       return `${cationStr}${fmtSymCnt('N', nCnt)}`;
     }
 
-    // 复杂氢化物（LiAlH4, NaBH4, KBH4）
+    // 复杂氢化物（LiAlH4, NaAlH4, NaBH4, KBH4 — 严格要求无氧且由碱/碱土金属与 Al/B、H 三元素组成，避免 Al(OH)3 误拼为 AlAlH3）
     if (
-      cationMetals.length === 1 &&
-      ((counts.has('Al') && counts.has('H') && keys.length === 3) ||
-        (counts.has('B') && counts.has('H') && keys.length === 3))
+      electropos.length === 1 &&
+      !counts.has('O') &&
+      counts.has('H') &&
+      keys.length === 3 &&
+      ((counts.has('Al') && electropos[0] !== 'Al') || (counts.has('B') && electropos[0] !== 'B'))
     ) {
+      const m = electropos[0];
       const center = counts.has('Al') ? 'Al' : 'B';
-      return `${cationStr}${fmtSymCnt(center, counts.get(center)!)}${fmtSymCnt('H', counts.get('H')!)}`;
+      return `${fmtSymCnt(m, counts.get(m)!)}${fmtSymCnt(center, counts.get(center)!)}${fmtSymCnt('H', counts.get('H')!)}`;
     }
 
     // 纯氢氧化物 M(OH)k（如 KOH, NaOH, Ca(OH)2, Al(OH)3, Fe(OH)3）

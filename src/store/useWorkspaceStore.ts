@@ -238,6 +238,7 @@ import {
   smilesTo2DMolfileWorker,
   type OclChemAnalysisResult,
 } from '../services/oclWorkerClient';
+import { applyCageLayoutToGraph } from '../editor2d/cageLayoutTemplates';
 
 export type InspectorTab = '3d' | 'spec' | 'quantum' | 'build' | 'tools';
 
@@ -4328,6 +4329,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           a.pos_2d = cleaned[a.id];
         }
       });
+      // 若命中笼状/桥环模板（如 P4S3），同步补齐透视投影坐标与教材式楔形/虚线键
+      applyCageLayoutToGraph(nextGraph);
       nextGraph.revision += 1;
       set((s) => ({
         undoStack: [...s.undoStack.slice(-29), s.doc],
@@ -6502,23 +6505,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   reloadAllSubstancesOnStartup: async () => {
     const { tabs, activeTabId, doc } = get();
-    const strip3d = (d: CanvasDocument): CanvasDocument => ({
+    const refreshDocCageLayouts = (d: CanvasDocument): CanvasDocument => ({
       ...d,
-      nodes: d.nodes.map((n) => ({
-        ...n,
-        graph: {
-          ...n.graph,
-          atoms: n.graph.atoms.map((a) => ({ ...a, pos_3d: null })),
-        },
-      })),
+      nodes: d.nodes.map((n) => {
+        if (n.graph.atoms.length === 0) return n;
+        const g = cloneGraph(n.graph);
+        g.atoms.forEach((a) => {
+          a.pos_3d = null;
+        });
+        applyCageLayoutToGraph(g);
+        return { ...n, graph: g };
+      }),
     });
-    const freshDoc = strip3d(doc);
+    const freshDoc = refreshDocCageLayouts(doc);
     const reanalyzedNodes = await Promise.all(
       freshDoc.nodes.map(async (n) => {
         if (n.graph.atoms.length === 0) return n;
         try {
           const analyzed = await analyzeGraph(n.graph, true);
-          return { ...n, graph: { ...analyzed.graph, id: n.id } };
+          const nextGraph = { ...analyzed.graph, id: n.id };
+          applyCageLayoutToGraph(nextGraph);
+          return { ...n, graph: nextGraph };
         } catch {
           return n;
         }
@@ -6526,8 +6533,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     );
     const nextDoc: CanvasDocument = { ...freshDoc, nodes: reanalyzedNodes };
     const nextTabs = tabs.map((t) =>
-      t.id === activeTabId ? { ...t, doc: nextDoc } : { ...t, doc: strip3d(t.doc) }
+      t.id === activeTabId ? { ...t, doc: nextDoc } : { ...t, doc: refreshDocCageLayouts(t.doc) }
     );
+    savePersistedWorkspaceTabs(nextTabs, activeTabId, nextDoc, get().activeNodeId);
     set({
       doc: nextDoc,
       tabs: nextTabs,

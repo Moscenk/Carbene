@@ -458,7 +458,7 @@ export function computeCageLayoutCoords(
   return out;
 }
 
-/** 直接对 ChemGraph 应用笼状/桥环教材投影坐标（命中时原地更新并返回 true） */
+/** 直接对 ChemGraph 应用笼状/桥环教材投影坐标与立体楔形/虚线键（命中时原地更新并返回 true） */
 export function applyCageLayoutToGraph(graph: ChemGraph): boolean {
   const existing = new Map<number, [number, number]>();
   for (const a of graph.atoms) {
@@ -469,6 +469,24 @@ export function applyCageLayoutToGraph(graph: ChemGraph): boolean {
   for (const a of graph.atoms) {
     if (next[a.id]) {
       a.pos_2d = next[a.id];
+    }
+  }
+  const cageStereo = computeCageStereoBonds(graph.atoms, graph.bonds);
+  if (cageStereo && cageStereo.length > 0) {
+    const stereoMap = new Map<string, { from: number; to: number; stereo: 'Wedge' | 'Dash' }>();
+    for (const edge of cageStereo) {
+      const k = edge.from < edge.to ? `${edge.from}|${edge.to}` : `${edge.to}|${edge.from}`;
+      stereoMap.set(k, edge);
+    }
+    for (const b of graph.bonds) {
+      if (b.order !== 1) continue;
+      const k = b.from < b.to ? `${b.from}|${b.to}` : `${b.to}|${b.from}`;
+      const hit = stereoMap.get(k);
+      if (hit) {
+        b.from = hit.from;
+        b.to = hit.to;
+        b.stereo = hit.stereo;
+      }
     }
   }
   return true;

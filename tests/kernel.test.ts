@@ -8320,6 +8320,17 @@ async function runAsyncArchitectureTests() {
       throw new Error(`Dashed H-bond corrupted valence: impH=${analyzedHb.atoms[0].implicit_h},${analyzedHb.atoms[1].implicit_h} diags=${analyzedHb.overlays.diagnostics.length}`);
     }
 
+    // 4) 氢氧化铝分子式展示防回退：AlH3O3 -> Al(OH)3（绝不能误命中复杂氢化物分支输出 AlAlH3）
+    if (
+      formatDisplayFormula('AlH3O3') !== 'Al(OH)3' ||
+      formatDisplayFormula('AlH4Li') !== 'LiAlH4' ||
+      formatDisplayFormula('BH4Na') !== 'NaBH4'
+    ) {
+      throw new Error(
+        `Display formula regression: AlH3O3=${formatDisplayFormula('AlH3O3')}, AlH4Li=${formatDisplayFormula('AlH4Li')}, BH4Na=${formatDisplayFormula('BH4Na')}`
+      );
+    }
+
     results.push({
       name: '回归测试 #118（v0.8.0 立体键细端不变量 + 显式氢展开 + 非共价键化合价隔离）',
       ok: true,
