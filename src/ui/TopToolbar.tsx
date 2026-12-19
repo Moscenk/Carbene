@@ -158,6 +158,8 @@ export const TopToolbar: React.FC = () => {
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
   const saveCurrentProjectAs = useWorkspaceStore((s) => s.saveCurrentProjectAs);
+  const saveAllProjects = useWorkspaceStore((s) => s.saveAllProjects);
+  const saveAllProjectsAs = useWorkspaceStore((s) => s.saveAllProjectsAs);
   const activeTabFilePath = useWorkspaceStore(
     (s) => s.tabs.find((t) => t.id === s.activeTabId)?.filePath ?? null
   );
@@ -500,6 +502,22 @@ export const TopToolbar: React.FC = () => {
               title="另存为 Carbene 工程文件 (.r2c, Ctrl+Shift+S)"
             >
               另存为
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveAllProjects()}
+              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
+              title="全部保存所有打开的画布到各自原文件 (Ctrl+Alt+S)"
+            >
+              全部保存
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveAllProjectsAs()}
+              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
+              title="选择目录并将所有打开的画布批量另存为 .r2c"
+            >
+              全部另存为
             </button>
             <button
               type="button"

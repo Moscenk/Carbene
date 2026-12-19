@@ -422,6 +422,15 @@ export async function writeTextFileToPath(path: string, content: string): Promis
   return path;
 }
 
+export async function pickFolder(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string | null>('pick_folder_cmd');
+  } catch {
+    return null;
+  }
+}
+
 export async function saveSmartPngFile(
   defaultName: string,
   pngDataUrl: string,

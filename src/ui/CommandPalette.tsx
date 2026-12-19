@@ -119,6 +119,20 @@ export const CommandPalette: React.FC = () => {
         run: () => void useWorkspaceStore.getState().saveCurrentProjectAs(),
       },
       {
+        id: 'save-all-r2c',
+        category: '文件与项目',
+        label: '全部保存所有打开的画布到各自原文件 (.r2c)',
+        keywords: 'save all r2c 全部保存 批量保存 工程',
+        run: () => void useWorkspaceStore.getState().saveAllProjects(),
+      },
+      {
+        id: 'save-all-as-r2c',
+        category: '文件与项目',
+        label: '全部另存为所有打开的画布 (.r2c)',
+        keywords: 'save all as r2c 全部另存为 批量另存为 工程',
+        run: () => void useWorkspaceStore.getState().saveAllProjectsAs(),
+      },
+      {
         id: 'inspector-spec',
         category: '分子检查器',
         label: '打开波谱分析（HOSE NMR / IR + 2D 原子高亮联动）',

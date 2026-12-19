@@ -8,6 +8,81 @@ import { passesCarbonConservationGate, tryBimolecularGraphCoupling } from './bim
 import { evaluateRedoxPair } from './inorganicRedoxEngine';
 import { balanceReactionEquation } from './dagAndExport';
 import { identifyCatalyst, partitionCatalystsContextual } from './catalystRegistry';
+
+/**
+ * 将引擎内部冗长的反应描述标题规整为标准、简洁的反应命名（有机保留人名/机理名，无机映射为标准人名反应或 IUPAC/教科书标准分类名）。
+ */
+function formatShortReactionLabel(rawTitle: string, reactionClass?: string): string {
+  const t = (rawTitle ?? '').trim();
+  if (!t) return '化学反应';
+  // 1. 识别公认的有机/无机人名与工业命名反应（保留原汁原味）
+  const namedPatterns: Array<[RegExp, string]> = [
+    [/Haber[-–—]?Bosch|合成氨/i, 'Haber-Bosch 合成氨'],
+    [/Ostwald|氨催化氧化/i, 'Ostwald 氨氧化'],
+    [/Solvay|侯氏制碱/i, 'Solvay 制碱'],
+    [/Fenton/i, 'Fenton 反应'],
+    [/铝热|Thermite/i, '铝热反应'],
+    [/水煤气变换|WGS/i, '水煤气变换 (WGS)'],
+    [/氯碱|Chlor[-–]?alkali/i, '氯碱电解'],
+    [/Reimer[-–—]Tiemann/i, 'Reimer–Tiemann 反应'],
+    [/Diels[-–—]Alder/i, 'Diels–Alder 环加成'],
+    [/Friedel[-–—]Crafts.*酰/i, 'Friedel–Crafts 酰基化'],
+    [/Friedel[-–—]Crafts.*烷/i, 'Friedel–Crafts 烷基化'],
+    [/Friedel[-–—]Crafts/i, 'Friedel–Crafts 反应'],
+    [/Suzuki/i, 'Suzuki–Miyaura 偶联'],
+    [/Heck/i, 'Heck 偶联'],
+    [/Sonogashira/i, 'Sonogashira 偶联'],
+    [/Grignard/i, 'Grignard 加成'],
+    [/Wittig/i, 'Wittig 烯化'],
+    [/Aldol|羟醛/i, 'Aldol 缩合'],
+    [/Claisen/i, 'Claisen 缩合'],
+    [/Fischer.*酯化/i, 'Fischer 酯化'],
+    [/Williamson/i, 'Williamson 醚合成'],
+    [/Gabriel/i, 'Gabriel 合成'],
+    [/Hofmann/i, 'Hofmann 重排'],
+    [/Beckmann/i, 'Beckmann 重排'],
+    [/Cannizzaro/i, 'Cannizzaro 歧化'],
+    [/Michael/i, 'Michael 加成'],
+    [/Baeyer[-–—]Villiger/i, 'Baeyer–Villiger 氧化'],
+    [/Swern/i, 'Swern 氧化'],
+    [/Jones/i, 'Jones 氧化'],
+    [/Clemmensen/i, 'Clemmensen 还原'],
+    [/Wolff[-–—]Kishner/i, 'Wolff–Kishner 还原'],
+    [/S[eEₑ]Ar|亲电芳香取代|亲电芳环/i, 'SₑAr 亲电芳香取代'],
+    [/S[nNₙ]2/i, 'Sₙ2 亲核取代'],
+    [/S[nNₙ]1/i, 'Sₙ1 亲核取代'],
+    [/S[nNₙ]Ar/i, 'SₙAr 亲核芳香取代'],
+    [/E2/i, 'E2 消去'],
+    [/E1/i, 'E1 消去'],
+  ];
+  for (const [re, label] of namedPatterns) {
+    if (re.test(t)) return label;
+  }
+  // 2. 清理括号内方程式与冗余后缀（如「A（B + C → D）」或含 → / e⁻）
+  const stripped = t
+    .replace(/[（(][^）)]*(?:→|⇌|e⁻|mol|K|°C)[^）)]*[）)]/g, '')
+    .replace(/\s*·\s*.*$/g, '')
+    .trim();
+  if (stripped.length >= 2 && stripped.length <= 12 && !/[→⇌+=]/.test(stripped) && !/彻底|半反应|配平/.test(stripped)) {
+    return stripped;
+  }
+  // 3. 按标准反应分类回退为 2–6 字教科书命名
+  if (/歧化/.test(t)) return '歧化反应';
+  if (/归中/.test(t)) return '归中反应';
+  if (/热分解|受热分解/.test(t)) return '热分解';
+  if (/脱羧/.test(t)) return '热脱羧';
+  if (/沉淀/.test(t) || reactionClass === 'ionic_precipitation') return '复分解沉淀';
+  if (/复分解/.test(t)) return '复分解反应';
+  if (/中和/.test(t) || reactionClass === 'acid_base') return '酸碱中和';
+  if (/水解/.test(t) || reactionClass === 'hydrolysis_halide') return '水解反应';
+  if (/水合/.test(t)) return '水合反应';
+  if (/置换/.test(t)) return '置换反应';
+  if (/卤化/.test(t)) return '直接卤化';
+  if (/燃烧/.test(t)) return '燃烧反应';
+  if (/加氢/.test(t)) return '催化加氢';
+  if (/氧化还原|氧化|还原/.test(t) || reactionClass === 'inorganic_redox_fast') return '氧化还原';
+  return stripped.slice(0, 12) || '化学反应';
+}
 import { evaluateSolventInterference } from './solventDescriptors';
 import { analyzeGraphLocal, computeSummary, cloneGraph, elementByNum } from './localKernel';
 import { analyzeReactionEdge } from './reactionKnowledgeBase';
@@ -732,7 +807,7 @@ function deduceMultiReactantMixture(
               reactantCoeffs: participating.map((n) => coeffByNodeId.get(n.id)!),
               productCoeffs: validProds.map((p) => p.coeff),
               reagentsText: '酸性氧化还原 · 298 K',
-              stepLabel: 'Mn(VII)→Mn(II) 酸性氧化还原',
+              stepLabel: '氧化还原',
               yieldPercent: 95,
               arrowKind: 'forward',
             },
@@ -969,7 +1044,7 @@ function deduceMultiReactantMixture(
             reactantCoeffs: balanced.reactantCoeffs,
             productCoeffs: balanced.productCoeffs,
             reagentsText: `${ps.product.title} 催化 · SEAr`,
-            stepLabel: `步骤 2：${tandemPw.title}`,
+            stepLabel: `步骤 2：${formatShortReactionLabel(tandemPw.title, tandemPw.reactionClass)}`,
             yieldPercent: 85,
             arrowKind: 'forward',
           },
@@ -2137,7 +2212,7 @@ function deduceUniverseSandboxReactionInner(
           reactantCoeffs: [1, 2],
           productCoeffs: [1, 2, 1],
           reagentsText: '剧烈放热氧化还原（安全红牌）',
-          stepLabel: 'PCl₃ + 2 HNO₃ → POCl₃ + 2 NO₂ + H₂O',
+          stepLabel: '氧化还原',
           yieldPercent: 85,
           arrowKind: 'forward',
         },
@@ -2214,7 +2289,7 @@ function deduceUniverseSandboxReactionInner(
           reactantRefs: [`existing:${agno3.id}`, `existing:${clSource.id}`],
           productRefs: ['new:prod_agcl', 'new:prod_nitrate'],
           reagentsText: '水溶液室温',
-          stepLabel: '离子沉淀',
+          stepLabel: '复分解沉淀',
           yieldPercent: 99,
           arrowKind: 'forward',
         },
@@ -2278,7 +2353,7 @@ function deduceUniverseSandboxReactionInner(
           reactantRefs: [`existing:${hcl.id}`, `existing:${nahco3.id}`],
           productRefs: ['new:prod_co2', 'new:prod_h2o', 'new:prod_nacl'],
           reagentsText: '质子化 → [H₂CO₃] 分解',
-          stepLabel: '酸碱中和产气',
+          stepLabel: '复分解反应',
           yieldPercent: 98,
           arrowKind: 'forward',
         },
@@ -2372,7 +2447,7 @@ function deduceUniverseSandboxReactionInner(
           reactantRefs: [`existing:${alkaliMetal.id}`, `existing:${h2o.id}`],
           productRefs: ['new:prod_moh', 'new:prod_h2'],
           reagentsText: '剧烈放热 SET',
-          stepLabel: '单电子放氢',
+          stepLabel: '金属置换',
           yieldPercent: 99,
           arrowKind: 'forward',
           atlasId: 'inorg_redox_set',
@@ -2719,7 +2794,7 @@ function deduceUniverseSandboxReactionInner(
           reactantRefs: [`existing:${fe2.id}`, `existing:${fe3.id}`],
           productRefs: ['new:prod_fe3', 'new:prod_fe2cn'],
           reagentsText: '1e 外层电子转移',
-          stepLabel: 'Marcus 单电子氧化还原',
+          stepLabel: '氧化还原',
           yieldPercent: 95,
           arrowKind: 'forward',
           atlasId: 'inorg_redox_set',
@@ -2906,7 +2981,7 @@ function deduceUniverseSandboxReactionInner(
               reactantRefs: selectedNodes.map((n) => `existing:${n.id}`),
               productRefs: newNodesRedox.map((n) => `new:${n.tempKey}`),
               reagentsText: spontaneousRedoxDeduction.newEdges[0]?.reagentsText ?? '自发氧化还原',
-              stepLabel: spontaneousRedoxDeduction.newEdges[0]?.stepLabel ?? '半反应配平',
+              stepLabel: spontaneousRedoxDeduction.newEdges[0]?.stepLabel ?? '氧化还原',
               yieldPercent: spontaneousRedoxDeduction.newEdges[0]?.yieldPercent ?? 95,
               arrowKind: 'forward',
             },
@@ -2973,7 +3048,7 @@ function deduceUniverseSandboxReactionInner(
             reactantCoeffs: balanced.reactantCoeffs,
             productCoeffs: balanced.productCoeffs,
             reagentsText: primaryPw.title,
-            stepLabel: primaryPw.title,
+            stepLabel: formatShortReactionLabel(primaryPw.title, primaryPw.reactionClass),
             yieldPercent: 85,
             arrowKind: 'forward',
           },

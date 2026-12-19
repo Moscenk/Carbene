@@ -784,7 +784,7 @@ function pairIonsToNeutralSalt(ionA: ChemGraph, ionB: ChemGraph, idSuffix: strin
               productCoeffs: [aProdCoeff, cProdCoeff],
             }),
         reagentsText: `ΔE° = +${deltaE0Volt.toFixed(2)} V · ΔG° = ${deltaG0KjMol.toFixed(1)} kJ/mol`,
-        stepLabel: `半反应法配平 (${nTransferred}e⁻)`,
+        stepLabel: '氧化还原',
         yieldPercent: deltaE0Volt > 0.4 ? 95 : 85,
         arrowKind: 'forward',
       },

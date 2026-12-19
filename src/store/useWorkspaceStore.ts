@@ -90,6 +90,7 @@ import {
   isReactionModelReady,
   isTauriRuntime,
   loadAppConfigJson,
+  pickFolder,
   predictReactionOffline,
   runCurvedArrows,
   runXtbRefine,
@@ -1225,6 +1226,8 @@ export interface WorkspaceState {
   importRawFile: (fileName: string, ext: string, text: string | null, binary?: Uint8Array, filePath?: string | null) => Promise<void>;
   saveCurrentProject: () => Promise<void>;
   saveCurrentProjectAs: () => Promise<void>;
+  saveAllProjects: () => Promise<void>;
+  saveAllProjectsAs: () => Promise<void>;
   saveTabById: (tabId: string) => Promise<void>;
   restoreCrashAutosaveSnapshot: (snapshotJson: string) => boolean;
   loadProjectDocument: (doc: CanvasDocument) => void;
@@ -6660,7 +6663,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           console.warn('[importRawFile] recomputeCanvasDag failed, falling back to normalized doc:', err);
           recomputed = normalizedDoc;
         }
-        const resolvedPath = lower === 'r2c' && filePath ? filePath : null;
+        const resolvedPath = (lower === 'r2c' || lower === 'chemdoc') && filePath ? filePath : null;
         set((st) => ({
           doc: recomputed,
           activeNodeId: recomputed.nodes[0]?.id ?? '',
@@ -6771,6 +6774,121 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }));
     }
     void dbSaveProject(targetDoc).catch(() => {});
+  },
+
+  saveAllProjects: async () => {
+    const { tabs, activeTabId, doc } = get();
+    if (tabs.length === 0) return;
+    let savedCount = 0;
+    let skippedCount = 0;
+    for (const tab of tabs) {
+      const latestState = get();
+      const liveTab = latestState.tabs.find((t) => t.id === tab.id);
+      const targetDoc = tab.id === activeTabId ? doc : liveTab?.doc ?? tab.doc;
+      if (!targetDoc) continue;
+      const existingPath = liveTab?.filePath;
+      if (existingPath && isTauriRuntime()) {
+        try {
+          await writeTextFileToPath(existingPath, serializeR2cProject(targetDoc));
+          void dbSaveProject(targetDoc).catch(() => {});
+          savedCount += 1;
+          continue;
+        } catch {
+          // 原路径不可写时回退到另存为对话框
+        }
+      }
+      const safeName = targetDoc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workspace';
+      const savedPath = await saveTextFile(
+        `${safeName}.r2c`,
+        'Carbene 工程文件 (.r2c)',
+        ['r2c'],
+        serializeR2cProject(targetDoc)
+      );
+      if (savedPath) {
+        set((st) => ({
+          tabs: st.tabs.map((t) => (t.id === tab.id ? { ...t, filePath: savedPath } : t)),
+        }));
+        void dbSaveProject(targetDoc).catch(() => {});
+        savedCount += 1;
+      } else {
+        skippedCount += 1;
+      }
+    }
+    set({
+      statusMessage:
+        skippedCount > 0
+          ? `已保存 ${savedCount} 个画布，跳过 ${skippedCount} 个`
+          : `已全部保存 ${savedCount} 个画布`,
+    });
+  },
+
+  saveAllProjectsAs: async () => {
+    const { tabs, activeTabId, doc } = get();
+    if (tabs.length === 0) return;
+    if (isTauriRuntime()) {
+      const folder = await pickFolder();
+      if (!folder) {
+        set({ statusMessage: '已取消全部另存为' });
+        return;
+      }
+      const sep = folder.includes('\\') ? '\\' : '/';
+      const cleanFolder = folder.replace(/[\\/]+$/, '');
+      const usedNames = new Set<string>();
+      const updatedPaths = new Map<string, string>();
+      let savedCount = 0;
+      for (let i = 0; i < tabs.length; i += 1) {
+        const tab = tabs[i];
+        const targetDoc = tab.id === activeTabId ? doc : tab.doc;
+        if (!targetDoc) continue;
+        const base =
+          (targetDoc.title || tab.title || `canvas_${i + 1}`).replace(/[^\w\u4e00-\u9fa5-]+/g, '_') ||
+          `canvas_${i + 1}`;
+        let candidate = base;
+        let suffix = 2;
+        while (usedNames.has(candidate.toLowerCase())) {
+          candidate = `${base}_${suffix}`;
+          suffix += 1;
+        }
+        usedNames.add(candidate.toLowerCase());
+        const targetPath = `${cleanFolder}${sep}${candidate}.r2c`;
+        await writeTextFileToPath(targetPath, serializeR2cProject(targetDoc));
+        void dbSaveProject(targetDoc).catch(() => {});
+        updatedPaths.set(tab.id, targetPath);
+        savedCount += 1;
+      }
+      set((st) => ({
+        tabs: st.tabs.map((t) => {
+          const nextPath = updatedPaths.get(t.id);
+          return nextPath ? { ...t, filePath: nextPath } : t;
+        }),
+        statusMessage: `已全部另存为 ${savedCount} 个工程文件至 ${cleanFolder}`,
+      }));
+      return;
+    }
+
+    let savedCount = 0;
+    for (let i = 0; i < tabs.length; i += 1) {
+      const tab = tabs[i];
+      const targetDoc = tab.id === activeTabId ? doc : tab.doc;
+      if (!targetDoc) continue;
+      const safeName =
+        (targetDoc.title || tab.title || `canvas_${i + 1}`).replace(/[^\w\u4e00-\u9fa5-]+/g, '_') ||
+        `canvas_${i + 1}`;
+      const savedPath = await saveTextFile(
+        `${safeName}.r2c`,
+        'Carbene 工程文件 (.r2c)',
+        ['r2c'],
+        serializeR2cProject(targetDoc)
+      );
+      if (savedPath) {
+        set((st) => ({
+          tabs: st.tabs.map((t) => (t.id === tab.id ? { ...t, filePath: savedPath } : t)),
+        }));
+        void dbSaveProject(targetDoc).catch(() => {});
+        savedCount += 1;
+      }
+    }
+    set({ statusMessage: `已全部另存为 ${savedCount} 个工程文件` });
   },
 
   reloadAllSubstancesOnStartup: async () => {

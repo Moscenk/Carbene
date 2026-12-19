@@ -105,7 +105,7 @@ export function detectL0CascadeDecomposition(
     return {
       hubFormula: formula,
       hubCoeffIn: 2,
-      stepLabel: `自发歧化分解（2 ${xn3Sym} → ${halSym} + 3 N₂）`,
+      stepLabel: '歧化分解',
       reagentsText: `室温无捕获剂自发分解（${tempK} K；释放的 ${halSym} 可继续消耗过量叠氮盐）`,
       yieldPercent: 95,
       products: [
@@ -144,7 +144,7 @@ export function detectL0CascadeDecomposition(
     return {
       hubFormula: formula,
       hubCoeffIn: 1,
-      stepLabel: '自发分解（H₂CO₃ → H₂O + CO₂）',
+      stepLabel: '自发分解',
       reagentsText: `亚稳态碳酸室温自发分解（${tempK} K）`,
       yieldPercent: 98,
       products: [
@@ -180,7 +180,7 @@ export function detectL0CascadeDecomposition(
     return {
       hubFormula: formula,
       hubCoeffIn: 1,
-      stepLabel: '自发分解（H₂SO₃ → H₂O + SO₂）',
+      stepLabel: '自发分解',
       reagentsText: `亚稳态亚硫酸室温自发分解（${tempK} K）`,
       yieldPercent: 95,
       products: [
@@ -284,7 +284,7 @@ export function detectL0CascadeDecomposition(
       return {
         hubFormula: formula,
         hubCoeffIn: 1,
-        stepLabel: `${kindZh}受热脱羧（T ≥ ${tDecomp} K → 脱羧产物 + CO₂）`,
+        stepLabel: '热脱羧',
         reagentsText: `经六元环过渡态受热脱羧（当前 ${tempK} K ≥ ${tDecomp} K）`,
         yieldPercent: 92,
         products: [

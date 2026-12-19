@@ -247,6 +247,11 @@ pub fn write_text_file_to_path_cmd(path: String, content: String) -> Result<Stri
 }
 
 #[tauri::command]
+pub async fn pick_folder_cmd(app: AppHandle) -> Result<Option<String>, String> {
+    crate::storage::pick_folder_dialog(&app).await
+}
+
+#[tauri::command]
 pub async fn save_smart_png_file(
     app: AppHandle,
     default_name: String,

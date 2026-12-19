@@ -395,6 +395,21 @@ pub async fn save_text_dialog(
     Ok(Some(path_buf.to_string_lossy().to_string()))
 }
 
+pub async fn pick_folder_dialog(app: &AppHandle) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |path| {
+        let _ = tx.send(path);
+    });
+    let chosen = rx.await.map_err(|_| "目录选择取消".to_string())?;
+    let Some(fp) = chosen else {
+        return Ok(None);
+    };
+    let path_buf = fp
+        .into_path()
+        .map_err(|e| format!("无法解析目录路径: {e}"))?;
+    Ok(Some(path_buf.to_string_lossy().to_string()))
+}
+
 pub fn write_text_file_to_path(path: &str, content: &str) -> Result<String, String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {

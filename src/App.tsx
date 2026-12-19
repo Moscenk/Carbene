@@ -230,6 +230,33 @@ export const App: React.FC = () => {
             })
           )
           .catch(() => {});
+
+        // 监听 Tauri 原生文件拖拽事件以保留真实 filePath（避免 HTML5 drop 丢失原路径）
+        import('@tauri-apps/api/webview')
+          .then(async ({ getCurrentWebview }) => {
+            await getCurrentWebview().onDragDropEvent(async (event) => {
+              const payload = event.payload;
+              if (payload.type === 'enter' || payload.type === 'over') {
+                setIsDraggingFile(true);
+              } else if (payload.type === 'leave') {
+                setIsDraggingFile(false);
+              } else if (payload.type === 'drop') {
+                setIsDraggingFile(false);
+                for (const fp of payload.paths ?? []) {
+                  const ext = fp.split('.').pop()?.toLowerCase() ?? '';
+                  if (ext === 'r2c' || ext === 'chemdoc' || ext === 'mol' || ext === 'sdf' || ext === 'sd' || ext === 'svg') {
+                    const opened = await readChemFileByPath(fp);
+                    if (opened && opened.textContent) {
+                      await useWorkspaceStore
+                        .getState()
+                        .importRawFile(opened.fileName, opened.extension, opened.textContent, undefined, opened.filePath);
+                    }
+                  }
+                }
+              }
+            });
+          })
+          .catch(() => {});
       }
       // T5 模型状态只在打开引擎面板时才会刷新；启动时主动探测一次，
       // 否则 reactionModelStatus 一直是 null，UI 判定「未就绪」，用户每次
@@ -419,7 +446,9 @@ export const App: React.FC = () => {
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        if (e.shiftKey) {
+        if (e.altKey) {
+          void useWorkspaceStore.getState().saveAllProjects();
+        } else if (e.shiftKey) {
           void useWorkspaceStore.getState().saveCurrentProjectAs();
         } else {
           void useWorkspaceStore.getState().saveCurrentProject();
