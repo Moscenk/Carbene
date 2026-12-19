@@ -188,6 +188,16 @@ export interface PropertyPathwayLocal {
   participatingNodeIds?: string[];
   /** 仅起催化作用（反应前后不被消耗）的节点 ID */
   catalystIds?: string[];
+  /** 原位活化前置步骤（如 2 Fe + 3 Br₂ → 2 FeBr₃），生成的活性催化剂自动挂入主反应催化位 */
+  precatalystStep?: {
+    title: string;
+    stepLabel: string;
+    reagentsText: string;
+    reactantNodeIds: string[];
+    reactantCoeffs: number[];
+    product: PathwayProductSpec;
+    productCoeff: number;
+  };
   /** 当反应介质（如 water / protic_alcohol）提供质子/氧且未作为画布独立节点存在时，供原子守恒校验补入溶剂分子图 */
   implicitSolventGraphs?: ChemGraph[];
 }
@@ -3766,8 +3776,12 @@ export function evaluateMixtureReactivityLocal(
     }
   }
 
-  // 10.6) SEAr 芳环亲电卤代（ArH + Br2/Cl2，需路易斯酸催化剂 FeBr3/FeCl3/AlCl3/AlBr3/Fe/ZnCl2/I2 或强活化芳环如苯酚/苯胺/苯甲醚）
-  if (pathways.length === 0) {
+  // 10.6) SEAr 芳环亲电卤代（ArH + Br2/Cl2，需路易斯酸催化剂 FeBr3/FeCl3/AlCl3/AlBr3/Fe/Al/ZnCl2/I2 或强活化芳环如苯酚/苯胺/苯甲醚）
+  const hasInSituPrecatSear =
+    profiles.some((p) => p.hasAromaticRing) &&
+    profiles.some((p) => p.formula === 'Br2' || p.formula === 'Cl2') &&
+    profiles.some((p) => p.formula === 'Fe' || p.formula === 'Al');
+  if (pathways.length === 0 || hasInSituPrecatSear) {
     const halProf = profiles.find((p) => p.formula === 'Br2' || p.formula === 'Cl2');
     if (halProf) {
       const catLower = (catalyst || '').toLowerCase();
@@ -3784,6 +3798,7 @@ export function evaluateMixtureReactivityLocal(
           f === 'AlBr3' ||
           f === 'Br3Al' ||
           f === 'Fe' ||
+          f === 'Al' ||
           f === 'Cl2Zn' ||
           f === 'ZnCl2' ||
           f === 'I2'
@@ -3804,22 +3819,41 @@ export function evaluateMixtureReactivityLocal(
         const isStronglyActivated = arProf.acylNucleophileStrength === 'phenol_aniline';
         if (!hasLewisAcid && !isStronglyActivated) continue;
 
-        const rawCatTitle = lewisCatProf?.title || (hasExternalLewisCat ? catalyst : undefined);
+        const isCl2 = halProf.formula === 'Cl2';
+        const halSym = isCl2 ? 'Cl' : 'Br';
+        const halZ = isCl2 ? 17 : 35;
+        const isElementalPrecat = Boolean(
+          lewisCatProf && (lewisCatProf.formula === 'Fe' || lewisCatProf.formula === 'Al')
+        );
+        const metalSym = lewisCatProf?.formula === 'Al' ? 'Al' : 'Fe';
+        const metalZ = lewisCatProf?.formula === 'Al' ? 13 : 26;
+        const activePrecatFormula = `${metalSym}${halSym}₃`;
+        const activePrecatTitleZh =
+          metalSym === 'Al'
+            ? isCl2
+              ? '三氯化铝'
+              : '三溴化铝'
+            : isCl2
+              ? '三氯化铁'
+              : '三溴化铁';
+
+        const rawCatTitle = isElementalPrecat
+          ? activePrecatFormula
+          : lewisCatProf?.title || (hasExternalLewisCat ? catalyst : undefined);
         const catTitle = rawCatTitle
           ? rawCatTitle
-              .replace(/\bfe_cat\b/gi, 'FeCl₃ / 铁盐催化剂')
+              .replace(/\bfe_cat\b/gi, isCl2 ? 'FeCl₃' : 'FeBr₃')
               .replace(/\balcl3\b/gi, 'AlCl₃')
               .replace(/\bzncl2\b/gi, 'ZnCl₂')
           : undefined;
         const halProds = buildAromaticHalogenationProducts(arNode.graph, arProf.title, halNode.graph, catTitle);
         if (halProds && halProds.length >= 2) {
-          const isCl2 = halProf.formula === 'Cl2';
-          const halSym = isCl2 ? 'Cl' : 'Br';
           const dg = isCl2 ? -115 : -44;
           const kin = estimateKineticBarrierBep('aromatic_halogenation', dg, tempK);
           const isHalogenMismatch =
-            (!isCl2 && (lewisCatProf?.formula === 'Cl3Fe' || lewisCatProf?.formula === 'FeCl3' || /fecl3|三氯化铁|alcl3|三氯化铝/i.test(catTitle || ''))) ||
-            (isCl2 && (lewisCatProf?.formula === 'Br3Fe' || lewisCatProf?.formula === 'FeBr3' || /febr3|三溴化铁|albr3|三溴化铝/i.test(catTitle || '')));
+            !isElementalPrecat &&
+            ((!isCl2 && (lewisCatProf?.formula === 'Cl3Fe' || lewisCatProf?.formula === 'FeCl3' || /fecl3|三氯化铁|alcl3|三氯化铝/i.test(catTitle || ''))) ||
+              (isCl2 && (lewisCatProf?.formula === 'Br3Fe' || lewisCatProf?.formula === 'FeBr3' || /febr3|三溴化铁|albr3|三溴化铝/i.test(catTitle || ''))));
           const mismatchNote = isHalogenMismatch
             ? isCl2
               ? '；注意：用含溴路易斯酸催化氯代易发生卤素交换生成少量溴代副产物，常规优先选用 FeCl₃ / AlCl₃'
@@ -3829,18 +3863,70 @@ export function evaluateMixtureReactivityLocal(
             solvent === 'neat'
               ? '；操作提示：无溶剂 1:1 直接混合放热明显且易生成二卤代苯副产物，建议滴加液溴并采用微过量芳烃或惰性溶剂（如 DCM）控温'
               : '';
+          const precatGraph: ChemGraph | undefined = isElementalPrecat
+            ? analyzeGraphLocal(
+                {
+                  id: `precat-${metalSym.toLowerCase()}${halSym.toLowerCase()}3`,
+                  revision: 1,
+                  atoms: [
+                    { id: 1, atomic_num: metalZ, formal_charge: 0, radical_electrons: 0, pos_2d: [0, 0], pos_3d: null, implicit_h: 0, lone_pairs: 0 },
+                    { id: 2, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [0, 1.2], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
+                    { id: 3, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [-1.04, -0.6], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
+                    { id: 4, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, pos_2d: [1.04, -0.6], pos_3d: null, implicit_h: 0, lone_pairs: 3 },
+                  ],
+                  bonds: [
+                    { id: 1, from: 1, to: 2, order: 1, stereo: 'None' },
+                    { id: 2, from: 1, to: 3, order: 1, stereo: 'None' },
+                    { id: 3, from: 1, to: 4, order: 1, stereo: 'None' },
+                  ],
+                  overlays: {
+                    partial_charges: [],
+                    charge_source: 'GasteigerL1',
+                    fukui_nucleophilic: null,
+                    fukui_electrophilic: null,
+                    hbd_atoms: [],
+                    hba_atoms: [],
+                    diagnostics: [],
+                  },
+                },
+                false
+              ).graph
+            : undefined;
           pathways.push({
-            title: catTitle
-              ? `芳环亲电${isCl2 ? '氯' : '溴'}代 SEAr（${arProf.title} + ${halProf.title} —[${catTitle}]→）`
-              : `活化芳环亲电${isCl2 ? '氯' : '溴'}代 SEAr（${arProf.title} + ${halProf.title}）`,
+            title: isElementalPrecat
+              ? `芳环亲电${isCl2 ? '氯' : '溴'}代 SEAr（${arProf.title} + ${halProf.title} —[${activePrecatFormula} 原位催化]→）`
+              : catTitle
+                ? `芳环亲电${isCl2 ? '氯' : '溴'}代 SEAr（${arProf.title} + ${halProf.title} —[${catTitle}]→）`
+                : `活化芳环亲电${isCl2 ? '氯' : '溴'}代 SEAr（${arProf.title} + ${halProf.title}）`,
             reactionClass: 'aromatic_halogenation',
             severity: 'info',
             confidenceTier: 'high',
-            summary: `${catTitle ? `路易斯酸催化剂 ${catTitle} 极化 ${halProf.title} 形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${catTitle}（非游离 ${halSym}⁺），由 ${arProf.title} 的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr）` : `${arProf.title} 强给电子基活化芳环，直接与 ${halProf.title} 发生亲电芳香取代（SEAr）`}，生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}；催化剂反应前后不消耗${mismatchNote}${neatOpNote}）。`,
+            summary: isElementalPrecat
+              ? `${lewisCatProf!.title}与${halProf.title}先原位反应生成真正路易斯酸催化剂 ${activePrecatFormula}（2 ${metalSym} + 3 ${halSym}₂ → 2 ${activePrecatFormula}），再由 ${activePrecatFormula} 极化${halProf.title}形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${activePrecatFormula}（非游离 ${halSym}⁺），由${arProf.title}的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr），生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}${neatOpNote}）。`
+              : `${catTitle ? `路易斯酸催化剂 ${catTitle} 极化 ${halProf.title} 形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${catTitle}（非游离 ${halSym}⁺），由 ${arProf.title} 的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr）` : `${arProf.title} 强给电子基活化芳环，直接与 ${halProf.title} 发生亲电芳香取代（SEAr）`}，生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}；催化剂反应前后不消耗${mismatchNote}${neatOpNote}）。`,
             deltaGKjMol: dg,
             kinetics: kin,
             participatingNodeIds: [arProf.id, halProf.id],
-            ...(lewisCatProf ? { catalystIds: [lewisCatProf.id] } : {}),
+            ...(!isElementalPrecat && lewisCatProf ? { catalystIds: [lewisCatProf.id] } : {}),
+            ...(isElementalPrecat && lewisCatProf && precatGraph
+              ? {
+                  precatalystStep: {
+                    title: `原位催化剂活化（2 ${metalSym} + 3 ${halSym}₂ → 2 ${activePrecatFormula}）`,
+                    stepLabel: `步骤 1：原位生成 ${activePrecatFormula}`,
+                    reagentsText: `原位活化 · 2 ${metalSym} + 3 ${halSym}₂ → 2 ${activePrecatFormula}`,
+                    reactantNodeIds: [lewisCatProf.id, halProf.id],
+                    reactantCoeffs: [2, 3],
+                    product: {
+                      title: activePrecatTitleZh,
+                      coeff: 2,
+                      graph: precatGraph,
+                      notes: `由${lewisCatProf.title}与${halProf.title}原位反应生成的真正路易斯酸催化剂（${activePrecatFormula}），直接催化下游芳环亲电${isCl2 ? '氯' : '溴'}代`,
+                      isByproduct: false,
+                    },
+                    productCoeff: 2,
+                  },
+                }
+              : {}),
             products: halProds,
           });
           break;

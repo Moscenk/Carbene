@@ -2468,6 +2468,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           moles_mmol: 0,
           is_limiting: false,
         })),
+      ...(eb.catalystRefs && eb.catalystRefs.length > 0
+        ? {
+            catalysts: eb.catalystRefs
+              .map(resolveRef)
+              .filter(Boolean)
+              .map((nid) => ({
+                node_id: nid,
+                coeff: 1,
+                equiv: 0.1,
+                mass_g: null,
+                moles_mmol: 0,
+                is_limiting: false,
+              })),
+          }
+        : {}),
       yield_percent: eb.yieldPercent,
       reagents_text: eb.reagentsText,
       step_label: eb.stepLabel,
@@ -2481,6 +2496,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     //    则移除右侧重复催化剂卡片，将其单独挂入 edge.catalysts（自动居中显示在反应箭头正上方）。
     const droppedDuplicateProductIds = new Set<string>();
     const createdNodeById = new Map(createdNodes.map((n) => [n.id, n]));
+    const allEdgeReactantIds = new Set(createdEdges.flatMap((ce) => ce.reactants.map((r) => r.node_id)));
     for (const ce of createdEdges) {
       const edgeReactantIds = new Set(ce.reactants.map((r) => r.node_id));
       const catalystEntries: ReactionEdge['reactants'] = [...(ce.catalysts ?? [])];
@@ -2509,7 +2525,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
               is_limiting: false,
             });
           }
-        } else if (!edgeReactantIds.has(sn.id) && !existingCatIds.has(sn.id)) {
+        } else if (!edgeReactantIds.has(sn.id) && !allEdgeReactantIds.has(sn.id) && !existingCatIds.has(sn.id)) {
           // 用户同框选中了催化剂，但一阶段规则只取了参与计量的底物 → 自动挂到箭头中间作为催化剂
           existingCatIds.add(sn.id);
           catalystEntries.push({
@@ -2664,8 +2680,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
 
-    const catIdSet = new Set(res.catalystNodeIds ?? []);
-    const catalystNodes = selectedNodes.filter((n) => catIdSet.has(n.id));
+    const primaryCreatedEdge = createdEdges[createdEdges.length - 1];
+    const primaryEdgeCatIds = new Set((primaryCreatedEdge?.catalysts ?? []).map((c) => c.node_id));
+    const catIdSet = new Set([...(res.catalystNodeIds ?? []), ...primaryEdgeCatIds]);
+    const allPoolNodes = [...selectedNodes, ...allCreatedNodes];
+    const catalystNodes = allPoolNodes.filter((n) => catIdSet.has(n.id));
     const reactantOnlyNodes = selectedNodes.filter((n) => !catIdSet.has(n.id));
 
     const mechPlan = buildMechanismPlan({
@@ -2824,6 +2843,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             .filter((n): n is CanvasNode => Boolean(n))
         : selectedNodes;
       const stage2Reactants = participatingReactants.length > 0 ? participatingReactants : selectedNodes;
+      const primaryProductKeySet = new Set(
+        (primaryEdge?.productRefs ?? [])
+          .filter((r) => r.startsWith('new:'))
+          .map((r) => r.slice('new:'.length))
+      );
+      const stage2Products =
+        primaryProductKeySet.size > 0
+          ? res.newNodes.filter((bp) => primaryProductKeySet.has(bp.tempKey))
+          : res.newNodes;
       const stage2ReactantCoeffs = primaryEdge?.reactantCoeffs;
       const stage2ProductCoeffs = primaryEdge?.productCoeffs;
       const shouldAttemptT5 = !res.stage1Blocked && res.funnelStage !== 'Stage 2A';
@@ -2838,7 +2866,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ]);
         }
         const latest = get();
-        const stage2Report = await runStage2ReactionVerification(stage2Reactants, res.newNodes, mergedCond, {
+        const stage2Report = await runStage2ReactionVerification(stage2Reactants, stage2Products, mergedCond, {
           reactantCoeffs: stage2ReactantCoeffs,
           productCoeffs: stage2ProductCoeffs,
           stage1Blocked: res.stage1Blocked,

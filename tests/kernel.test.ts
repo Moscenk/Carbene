@@ -8571,6 +8571,63 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #122（v0.8.2 苯 + 液溴 + 铁 原位活化串联复合反应：2 Fe + 3 Br2 -> 2 FeBr3，FeBr3 挂入步骤 2 催化剂栏）
+  try {
+    const mk122 = (id: string, title: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+    const rFeBr = deduceUniverseSandboxReaction(
+      [
+        mk122('t122-bz', '苯', 'c1ccccc1'),
+        mk122('t122-br2', '液溴', 'BrBr'),
+        mk122('t122-fe', '铁', '[Fe]'),
+      ],
+      { solvent: 'dcm', tempK: 298 }
+    );
+    const edgeCount = rFeBr.newEdges.length;
+    const step1 = rFeBr.newEdges[0];
+    const step2 = rFeBr.newEdges[1];
+    const hasFeBr3 = rFeBr.newNodes.some((n) => {
+      const f = computeSummary(n.graph).formula;
+      return f === 'Br3Fe' || f === 'FeBr3';
+    });
+    const hasBromobenzene = rFeBr.newNodes.some((n) => computeSummary(n.graph).formula === 'C6H5Br');
+    const hasHBr = rFeBr.newNodes.some((n) => {
+      const f = computeSummary(n.graph).formula;
+      return f === 'BrH' || f === 'HBr';
+    });
+    const step2HasPrecat = Boolean(step2?.catalystRefs?.includes('new:precat_auto'));
+    const noRawFeComplex = !rFeBr.summary.includes('Brδ⁻–铁');
+    if (!rFeBr.matched || edgeCount !== 2 || !hasFeBr3 || !hasBromobenzene || !hasHBr || !step2HasPrecat || !noRawFeComplex) {
+      throw new Error(
+        `Unexpected Fe+Br2+benzene tandem: matched=${rFeBr.matched} edges=${edgeCount} hasFeBr3=${hasFeBr3} hasArBr=${hasBromobenzene} hasHBr=${hasHBr} step2Cat=${JSON.stringify(step2?.catalystRefs)} step1=${JSON.stringify(step1?.stepLabel)}`
+      );
+    }
+    results.push({
+      name: '回归测试 #122（v0.8.2 苯 + 液溴 + 铁 原位活化复合反应 2Fe+3Br2→2FeBr3 → SEAr）',
+      ok: true,
+      detail: `edges=${edgeCount} | nodes=${rFeBr.newNodes.map((n) => n.title).join(', ')} | step2Cat=${step2.catalystRefs?.join(',')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #122（v0.8.2 苯 + 液溴 + 铁 原位活化复合反应 2Fe+3Br2→2FeBr3 → SEAr）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

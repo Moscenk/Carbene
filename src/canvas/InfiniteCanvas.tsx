@@ -217,6 +217,11 @@ export const InfiniteCanvas: React.FC = () => {
   const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
   const [reportViewMode, setReportViewMode] = useState<'simple' | 'audit'>('simple');
   const [reportTab, setReportTab] = useState<'overview' | 'mechanism'>('overview');
+  useEffect(() => {
+    if (rawLastSandboxReport) {
+      setReportTab('overview');
+    }
+  }, [rawLastSandboxReport?.conditionFingerprint, rawLastSandboxReport?.title]);
   const [showIntermediates, setShowIntermediates] = useState(false);
   const [showThermoCurve, setShowThermoCurve] = useState(false);
   const [curvePressureOverride, setCurvePressureOverride] = useState<number | null>(null);
@@ -2770,8 +2775,8 @@ export const InfiniteCanvas: React.FC = () => {
         )}
       </div>
 
-      {/* 多选悬浮快捷操作条 */}
-      {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length >= 2 && (
+      {/* 选中悬浮快捷操作条（框选 ≥1 项即显示） */}
+      {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length >= 1 && (
         <div
           ref={conditionBarRef}
           data-layer="overlay"
@@ -2787,14 +2792,15 @@ export const InfiniteCanvas: React.FC = () => {
             <button
               type="button"
               onClick={() => {
+                setReportTab('overview');
                 void deduceSandboxReactionOnCanvas(selectedNodeIds).then((res) => {
+                  setReportTab('overview');
                   window.setTimeout(() => {
                     const laid = autoLayoutCanvas();
                     fitBoundsToViewport(laid.bounds);
                   }, 30);
                   if (res.matched && res.atlasId) {
                     setAtlasModalId(res.atlasId);
-                    setShowAtlasModal(true);
                   }
                 });
               }}
@@ -2813,27 +2819,37 @@ export const InfiniteCanvas: React.FC = () => {
                 建反应边
               </button>
             )}
+            {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length >= 2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const selected = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
+                  if (selected.length < 2) return;
+                  const avgY = Math.round(selected.reduce((s, n) => s + n.y, 0) / selected.length);
+                  // 按 (x, y) 排序并强制最小水平间距（276px），彻底防止垂直叠放的卡片水平对齐后重合消失
+                  const sorted = [...selected].sort((a, b) => (a.x - b.x) || (a.y - b.y));
+                  const MIN_GAP_X = 276;
+                  let cursorX = sorted[0].x;
+                  const moves = sorted.map((n, idx) => {
+                    const targetX = idx === 0 ? n.x : Math.max(n.x, cursorX + MIN_GAP_X);
+                    cursorX = targetX;
+                    return { nodeId: n.id, x: Math.round(targetX), y: avgY };
+                  });
+                  moveNodesBatch(moves);
+                }}
+                className="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
+                title="将已选卡片水平对齐并自动展开间距"
+              >
+                对齐
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => {
-                const selected = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
-                if (selected.length < 2) return;
-                const avgY = Math.round(selected.reduce((s, n) => s + n.y, 0) / selected.length);
-                // 按 (x, y) 排序并强制最小水平间距（276px），彻底防止垂直叠放的卡片水平对齐后重合消失
-                const sorted = [...selected].sort((a, b) => (a.x - b.x) || (a.y - b.y));
-                const MIN_GAP_X = 276;
-                let cursorX = sorted[0].x;
-                const moves = sorted.map((n, idx) => {
-                  const targetX = idx === 0 ? n.x : Math.max(n.x, cursorX + MIN_GAP_X);
-                  cursorX = targetX;
-                  return { nodeId: n.id, x: Math.round(targetX), y: avgY };
-                });
-                moveNodesBatch(moves);
-              }}
+              onClick={() => setSelectedNodeIds(doc.nodes.map((n) => n.id))}
               className="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
-              title="将已选卡片水平对齐并自动展开间距"
+              title="全选画布全部物质卡片 (Ctrl+A)"
             >
-              对齐
+              全选
             </button>
             <button
               type="button"

@@ -308,6 +308,8 @@ export interface SandboxEdgeBlueprint {
   /** 'existing:<nodeId>' 或 'new:<tempKey>' */
   reactantRefs: string[];
   productRefs: string[];
+  /** 可选催化剂引用（'existing:<nodeId>' 或 'new:<tempKey>'） */
+  catalystRefs?: string[];
   /** 可选化学计量系数与当量（与 reactantRefs / productRefs 一一对应） */
   reactantCoeffs?: number[];
   reactantEquivs?: number[];
@@ -387,48 +389,58 @@ function hasAny(sig: string, kws: string[]): boolean {
  * 自动识别反应类型、校验安全冲突、生成显式中间体 [⋯] 与全部产物节点（含副产物），
  * 并关联教材级 2D 分步弯箭头/鱼钩图谱与 3D 动画！
  */
-function buildStoichNotice(selectedNodes: CanvasNode[]): {
+function buildStoichNotice(
+  selectedNodes: CanvasNode[],
+  catalystNodeIds?: string[]
+): {
   notice: string;
   allUnspecified: boolean;
   ratioSummary: string;
 } {
+  const catSet = new Set(catalystNodeIds ?? []);
   const specify = (n: CanvasNode) =>
-    typeof n.stoich_ratio === 'number' && Number.isFinite(n.stoich_ratio) && n.stoich_ratio > 0;
+    !catSet.has(n.id) &&
+    typeof n.stoich_ratio === 'number' &&
+    Number.isFinite(n.stoich_ratio) &&
+    n.stoich_ratio > 0;
   const parts = selectedNodes.map((n) =>
-    specify(n)
-      ? `${n.title}(×${n.stoich_ratio})`
-      : n.stoich_mode === 'excess'
-        ? `${n.title}(过量)`
-        : `${n.title}(足量)`
+    catSet.has(n.id)
+      ? `${n.title}(催化)`
+      : specify(n)
+        ? `${n.title}(×${n.stoich_ratio})`
+        : n.stoich_mode === 'excess'
+          ? `${n.title}(过量)`
+          : `${n.title}(足量)`
   );
-  const specifiedCount = selectedNodes.filter(specify).length;
-  const excessCount = selectedNodes.filter((n) => !specify(n) && n.stoich_mode === 'excess').length;
+  const nonCatNodes = selectedNodes.filter((n) => !catSet.has(n.id));
+  const specifiedCount = nonCatNodes.filter(specify).length;
+  const excessCount = nonCatNodes.filter((n) => !specify(n) && n.stoich_mode === 'excess').length;
   const ratioSummary = parts.join(' : ');
   if (specifiedCount === 0 && excessCount === 0) {
     return {
       allUnspecified: true,
       ratioSummary,
-      notice: `全部按「足量（按一阶段给出的配平系数恰好反应完）」推演（${ratioSummary}）；点击物质卡片右上角的「足量」可切换为过量或填精确比例。`,
+      notice: `按自动配平足量推演（${ratioSummary}），点击卡片右上角可切换过量或指定比例。`,
     };
   }
   if (specifiedCount === 0) {
     return {
       allUnspecified: false,
       ratioSummary,
-      notice: `按「过量」模式推演（${ratioSummary}）：过量项不改变配平系数，仅推动平衡右移。`,
+      notice: `按过量模式推演（${ratioSummary}）：过量项不改变配平系数，推动平衡右移。`,
     };
   }
-  if (specifiedCount < selectedNodes.length) {
+  if (specifiedCount < nonCatNodes.length) {
     return {
       allUnspecified: false,
       ratioSummary,
-      notice: `部分物质指定了分子比例，未指定项按「足量（自动配平）」处理：${ratioSummary}。`,
+      notice: `部分指定比例，其余按自动配平处理（${ratioSummary}）。`,
     };
   }
   return {
     allUnspecified: false,
     ratioSummary,
-    notice: `按指定分子数量比例推演：${ratioSummary}。`,
+    notice: `按指定分子比例推演（${ratioSummary}）。`,
   };
 }
 
@@ -870,6 +882,117 @@ function deduceMultiReactantMixture(
       }
     }
   }
+
+  // 原位催化剂活化串联复合反应（如 2 Fe + 3 Br₂ → 2 FeBr₃；再 ArH + Br₂ —[FeBr₃]→ ArBr + HBr）
+  {
+    const metalPrecat = selectedNodes.find((n) => {
+      const f = computeSummary(n.graph).formula;
+      return f === 'Fe' || f === 'Al';
+    });
+    const halNode = selectedNodes.find((n) => {
+      const f = computeSummary(n.graph).formula;
+      return f === 'Br2' || f === 'Cl2';
+    });
+    if (metalPrecat && halNode) {
+      const layer0Tandem = evaluateMixtureReactivityLocal(
+        selectedNodes,
+        cond.solvent,
+        cond.tempK,
+        cond.catalyst,
+        { equiv: cond.equiv, lightMode: cond.lightMode, wavelengthNm: cond.wavelengthNm }
+      );
+      const tandemPw = layer0Tandem.pathways.find(
+        (pw) => pw.precatalystStep && pw.products && pw.products.length > 0
+      );
+      if (tandemPw && tandemPw.precatalystStep && tandemPw.products) {
+        const ps = tandemPw.precatalystStep;
+        const precatBp: SandboxNodeBlueprint = {
+          tempKey: 'precat_auto',
+          title: ps.product.title,
+          notes: ps.product.notes || ps.title,
+          graph: cloneGraph(ps.product.graph!),
+          spinLabel: '原位催化剂',
+        };
+        const prodBps: SandboxNodeBlueprint[] = tandemPw.products
+          .filter((p) => Boolean(p.graph))
+          .map((prod, idx) => ({
+            tempKey: idx === 0 ? 'prod_auto' : `prod_auto_${idx}`,
+            title: prod.title || computeSummary(prod.graph!).formula,
+            notes: prod.notes || `一阶段（Layer 0）${tandemPw.reactionClass} 推演产物`,
+            graph: cloneGraph(prod.graph!),
+            spinLabel: prod.spinLabel ?? (prod.isByproduct ? '副产物' : undefined),
+          }));
+        const reactingNodes = tandemPw.participatingNodeIds
+          ? selectedNodes.filter((n) => tandemPw.participatingNodeIds!.includes(n.id))
+          : selectedNodes;
+        let balanced = {
+          reactantCoeffs: tandemPw.reactantCoeffs ?? reactingNodes.map(() => 1),
+          productCoeffs: tandemPw.products.map((p) => p.coeff),
+        };
+        try {
+          const bal = balanceReactionEquation(
+            reactingNodes.map((n) => n.graph),
+            prodBps.map((n) => n.graph)
+          );
+          if (bal.balanced && bal.reactantCoeffs.length === reactingNodes.length && bal.productCoeffs.length === prodBps.length) {
+            balanced = { reactantCoeffs: bal.reactantCoeffs, productCoeffs: bal.productCoeffs };
+          }
+        } catch { /* 保持默认系数 */ }
+        const kinStr = tandemPw.kinetics
+          ? `一阶段经验估算 · ΔG ≈ ${tandemPw.kinetics.deltaGKjMol} kJ/mol · 活化能垒 ΔG‡ ≈ ${tandemPw.kinetics.deltaGDaggerKjMol} kJ/mol（${tandemPw.kinetics.halfLifeLabel}）`
+          : undefined;
+        const tandemCandidate: SandboxDeductionResult = {
+          matched: true,
+          layer0ProductsComplete: true,
+          stage2Resolved: true,
+          funnelStage: 'Stage 2C',
+          reactionClass: tandemPw.reactionClass,
+          deltaGKjMol: tandemPw.deltaGKjMol ?? undefined,
+          confidenceTier: tandemPw.confidenceTier,
+          title: tandemPw.title,
+          summary: tandemPw.summary,
+          safetyWarning: layer0Tandem.warnings.join('；') || undefined,
+          kineticsSummary: kinStr,
+          deltaGDaggerKjMol: tandemPw.kinetics?.deltaGDaggerKjMol,
+          halfLifeLabel: tandemPw.kinetics?.halfLifeLabel,
+          curvedArrowSuggestions: layer0Tandem.curvedArrowSuggestions,
+          recommendedSolvent: layer0Tandem.recommendedSolvent,
+          conditionsUsed: cond,
+          newNodes: [precatBp, ...prodBps],
+          newEdges: [
+            {
+              reactantRefs: ps.reactantNodeIds.map((id) => `existing:${id}`),
+              productRefs: ['new:precat_auto'],
+              reactantCoeffs: ps.reactantCoeffs,
+              productCoeffs: [ps.productCoeff],
+              reagentsText: ps.reagentsText,
+              stepLabel: ps.stepLabel,
+              yieldPercent: 95,
+              arrowKind: 'forward',
+            },
+            {
+              reactantRefs: reactingNodes.map((n) => `existing:${n.id}`),
+              productRefs: prodBps.map((n) => `new:${n.tempKey}`),
+              catalystRefs: ['new:precat_auto'],
+              reactantCoeffs: balanced.reactantCoeffs,
+              productCoeffs: balanced.productCoeffs,
+              reagentsText: `${ps.product.title} 催化 · SEAr`,
+              stepLabel: `步骤 2：${tandemPw.title}`,
+              yieldPercent: 85,
+              arrowKind: 'forward',
+            },
+          ],
+        };
+        const verifiedTandem = enforceGlobalConservationGate(selectedNodes, tandemCandidate, {
+          strictBlock: true,
+        });
+        if (verifiedTandem.matched) {
+          return verifiedTandem;
+        }
+      }
+    }
+  }
+
   const candidates: Array<{
     i: number;
     j: number;
@@ -1160,17 +1283,14 @@ export function deduceUniverseSandboxReaction(
   }
   if (selectedNodes.length >= 2) {
     // 始终按顶层全部选中节点刷新计量比说明，避免子反应对残留「未指定分子比例」与顶部条件栏矛盾
-    const stoich = buildStoichNotice(selectedNodes);
+    const stoich = buildStoichNotice(selectedNodes, gated.catalystNodeIds);
     gated.stoichNotice = stoich.notice;
     gated.stoichSummary = stoich.ratioSummary;
-    if (!stoich.allUnspecified) {
-      gated.summary = gated.summary.replace(
-        /（提示：未指定分子比例，已默认按足量（自动配平）推演）/g,
-        ''
-      );
-    } else if (!gated.summary.includes('默认按「足量') && !gated.summary.includes('未指定分子比例')) {
-      gated.summary = `${gated.summary}（提示：未指定分子比例，已默认按足量（自动配平）推演）`;
-    }
+    // 计量比说明已在报告独立提示行展示，不再向 summary 末尾重复拼接括号提示
+    gated.summary = gated.summary.replace(
+      /（提示：未指定分子比例，已默认按足量（自动配平）推演）/g,
+      ''
+    );
   }
   if (selectedNodes.length >= 2) {
     const solventEval = evaluateSolventInterference(

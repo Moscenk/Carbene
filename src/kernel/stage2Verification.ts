@@ -1785,6 +1785,21 @@ export async function runStage2ReactionVerification(
         t5RejectedHallucinations = rejectedHallucinations;
         // Top-1 晋升禁令：无论 verify 还是 fallback_predict，凡未通过守恒校验或热力学否决的候选均严禁晋升为 Top-1
         const topValid = aiCandidates.find((c) => !c.atomMismatchWarning);
+        // 校验模式下已存在有效守恒主候选时，剔除低置信度残余碎片幻觉候选（审计明细中已保留记录），避免误提供「写入」按钮
+        if (mode === 'verify' && topValid) {
+          const filtered = aiCandidates.filter(
+            (c) =>
+              !(
+                c.byproductAudit?.verdict === 'unbalanced_residual' &&
+                c.atomMismatchWarning &&
+                c.score < 0.25
+              )
+          );
+          if (filtered.length > 0 && filtered.length < aiCandidates.length) {
+            aiCandidates.length = 0;
+            aiCandidates.push(...filtered);
+          }
+        }
         const top = topValid;
         if (top) {
           aiTopSmiles = top.smiles;
@@ -2571,18 +2586,26 @@ export async function runStage2ReactionVerification(
   );
   const inheritedBarrier = realPathBarrierKj ?? opts.stage1DeltaGDaggerKjMol;
   const inheritedHalfLife = opts.stage1HalfLifeLabel;
+  const xtbVsStage1Diverged =
+    deltaGKjMol !== null &&
+    deltaGSource === 'GFN2-xTB' &&
+    typeof opts.stage1DeltaGKjMol === 'number' &&
+    Number.isFinite(opts.stage1DeltaGKjMol) &&
+    Math.abs(deltaGKjMol - opts.stage1DeltaGKjMol) >= 25;
   const thermoVerdictText =
     deltaGKjMol === null
       ? missingThermoData
         ? '热力学基线数据缺失（ΔG 未知，仅供参考）'
         : '已跳过未配平/固相整式相减（见下方原子守恒说明）'
-      : deltaGKjMol < -10
-        ? inheritedBarrier !== null && inheritedBarrier !== undefined
-          ? `热力学强放能 · ΔG ≈ ${deltaGKjMol} kJ/mol，ΔG‡ ≈ ${inheritedBarrier} kJ/mol${inheritedHalfLife ? `（${inheritedHalfLife}）` : ''} [${deltaGSource}]`
-          : `热力学放能 · ΔG ≈ ${deltaGKjMol} kJ/mol（${deltaGSource}，未评估活化能垒）`
-        : deltaGKjMol <= 15
-          ? `近热力学平衡区间（ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol，${deltaGSource}），受当量与平衡移动控制`
-          : `热力学不利（ΔG ≈ +${deltaGKjMol} kJ/mol，${deltaGSource}），需外加驱动力或存在更有利副路径`;
+      : xtbVsStage1Diverged
+        ? `GFN2-xTB (ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol) 与经验估算 (ΔG° ≈ ${opts.stage1DeltaGKjMol! > 0 ? '+' : ''}${opts.stage1DeltaGKjMol} kJ/mol) 存在方法分歧（重卤素/气相熵项半经验偏差），以经验热力学与能垒为主参考`
+        : deltaGKjMol < -10
+          ? inheritedBarrier !== null && inheritedBarrier !== undefined
+            ? `热力学强放能 · ΔG ≈ ${deltaGKjMol} kJ/mol，ΔG‡ ≈ ${inheritedBarrier} kJ/mol${inheritedHalfLife ? `（${inheritedHalfLife}）` : ''} [${deltaGSource}]`
+            : `热力学放能 · ΔG ≈ ${deltaGKjMol} kJ/mol（${deltaGSource}，未评估活化能垒）`
+          : deltaGKjMol <= 15
+            ? `近热力学平衡区间（ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol，${deltaGSource}），受当量与平衡移动控制`
+            : `热力学不利（ΔG ≈ +${deltaGKjMol} kJ/mol，${deltaGSource}），需外加驱动力或存在更有利副路径`;
 
   const engine: Stage2VerificationReport['engine'] =
     inorganicGemResult && inorganicGemResult.mode !== 'none'
