@@ -8446,6 +8446,88 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #120（v0.8.1 强氧化无机体系禁有机溶剂 + P4S3 浓硝酸氧化 + PDF 通用有机/无机通则）
+  try {
+    const mk120 = (id: string, title: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+
+    // 1) P4S3 + 浓硝酸：绝不可推荐 DCM/有机溶剂，且产物必须含 H3PO4 + H2SO4 + NO2 + H2O
+    const p4s3Pair = [mk120('t120-p4s3', '三硫化四磷', 'P12P3P1SP(S2)S3'), mk120('t120-hno3', '浓硝酸', 'O=[N+]([O-])O')];
+    const solvRec = recommendOptimalSolvent(p4s3Pair, 298.15);
+    if (solvRec.solvent === 'dcm' || /二氯甲烷|DCM/i.test(solvRec.label)) {
+      throw new Error(`P4S3 + conc HNO3 must NOT recommend DCM, got ${solvRec.solvent} (${solvRec.label})`);
+    }
+    const rP4S3 = deduceUniverseSandboxReaction(p4s3Pair, { tempK: 298.15, solvent: 'neat' });
+    const fP4S3 = rP4S3.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rP4S3.matched || !fP4S3.includes('H3O4P') || !fP4S3.includes('H2O4S') || !fP4S3.includes('NO2')) {
+      throw new Error(`P4S3+conc HNO3 failed: matched=${rP4S3.matched} products=${fP4S3.join(',')}`);
+    }
+
+    // 2) 有机通用通则：炔烃加成、苯混酸硝化、苯高温加氢、溴乙烷醇碱 E2 消去、酯酸催化水解
+    const rAlk = deduceUniverseSandboxReaction([mk120('t120-c2h2', '乙炔', 'C#C'), mk120('t120-br2', 'Br2', 'BrBr')]);
+    if (!rAlk.matched || !rAlk.newNodes.some((n) => computeSummary(n.graph).formula === 'C2H2Br2')) {
+      throw new Error('Alkyne + Br2 failed');
+    }
+    const rNit = deduceUniverseSandboxReaction([
+      mk120('t120-bz', '苯', 'c1ccccc1'),
+      mk120('t120-n', '浓硝酸', 'O=[N+]([O-])O'),
+      mk120('t120-s', '浓硫酸', 'OS(=O)(=O)O'),
+    ]);
+    if (!rNit.matched || !rNit.newNodes.some((n) => computeSummary(n.graph).formula === 'C6H5NO2')) {
+      throw new Error('Benzene nitration failed');
+    }
+    const rBzH2 = deduceUniverseSandboxReaction(
+      [mk120('t120-bz2', '苯', 'c1ccccc1'), mk120('t120-h2', 'H2', '[H][H]'), mk120('t120-ni', 'Ni', '[Ni]')],
+      { tempK: 453 }
+    );
+    if (!rBzH2.matched || !rBzH2.newNodes.some((n) => computeSummary(n.graph).formula === 'C6H12')) {
+      throw new Error('Benzene hydrogenation failed');
+    }
+    const rE2 = deduceUniverseSandboxReaction(
+      [mk120('t120-etbr', '溴乙烷', 'CCBr'), mk120('t120-naoh', 'NaOH', '[Na+].[OH-]')],
+      { solvent: 'protic_alcohol', tempK: 353 }
+    );
+    if (!rE2.matched || !rE2.newNodes.some((n) => computeSummary(n.graph).formula === 'C2H4')) {
+      throw new Error('EtBr + NaOH (EtOH) E2 elimination failed');
+    }
+
+    // 3) 无机补齐通则：H2S + 浓 H2SO4 -> S + SO2 + H2O，Zn + NaOH -> Na2ZnO2 + H2
+    const rH2S = deduceUniverseSandboxReaction([mk120('t120-h2s', 'H2S', 'S'), mk120('t120-cs', '浓硫酸', 'OS(=O)(=O)O')]);
+    const fH2S = rH2S.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rH2S.matched || !fH2S.includes('S') || !fH2S.includes('O2S')) {
+      throw new Error(`H2S+conc H2SO4 failed: ${fH2S.join(',')}`);
+    }
+    const rZn = deduceUniverseSandboxReaction([mk120('t120-zn', 'Zn', '[Zn]'), mk120('t120-naoh2', 'NaOH', '[Na+].[OH-]')]);
+    if (!rZn.matched || !rZn.newNodes.some((n) => computeSummary(n.graph).formula === 'H2')) {
+      throw new Error('Zn + NaOH failed');
+    }
+
+    results.push({
+      name: '回归测试 #120（v0.8.1 强氧化无机禁有机溶剂 + P4S3 浓硝酸 + 有机/无机通则全覆盖）',
+      ok: true,
+      detail: `P4S3+HNO3 solvent=${solvRec.solvent} | C2H2+Br2 | PhNO2 | C6H12 | EtBr E2 | H2S+浓H2SO4 | Zn+NaOH`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #120（v0.8.1 强氧化无机禁有机溶剂 + P4S3 浓硝酸 + 有机/无机通则全覆盖）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

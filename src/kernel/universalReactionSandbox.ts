@@ -1093,6 +1093,13 @@ export function deduceUniverseSandboxReaction(
     !gated.matched ||
     isPartialMultiMatch ||
     (selectedNodes.length === 2 &&
+      rawConditions?.solvent === 'protic_alcohol' &&
+      (rawConditions?.tempK ?? 298.15) >= 330 &&
+      selectedNodes.some((n) => {
+        const f = computeSummary(n.graph).formula;
+        return f === 'HNaO' || f === 'HKO';
+      })) ||
+    (selectedNodes.length === 2 &&
       gated.title.includes('酸碱质子转移成盐') &&
       selectedNodes.some((n) => {
         const f = computeSummary(n.graph).formula;

@@ -1344,6 +1344,7 @@ export interface InorganicReactantInput {
   smiles: string;
   moles: number;
   title: string;
+  isExcess?: boolean;
 }
 
 export interface InorganicEquilibriumRequest {

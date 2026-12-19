@@ -660,7 +660,7 @@ pre {
 :root[data-theme-mode='dark'] #root aside {
   border-color: rgba(148, 163, 184, 0.24) !important;
 }
-#root input:not([type='range']):not([type='checkbox']):not([type='radio']):not([type='color']),
+#root input:not([type='range']):not([type='checkbox']):not([type='radio']):not([type='color']):not([type='search']):not(.cb-search-input),
 #root select,
 #root textarea {
   border-radius: 0px !important;
@@ -668,7 +668,7 @@ pre {
   border-bottom: 1px solid color-mix(in srgb, var(--cb-ink) 26%, transparent) !important;
   background-color: var(--cb-surface-alt);
 }
-#root input:not([type='color']):focus,
+#root input:not([type='color']):not([type='search']):not(.cb-search-input):focus,
 #root select:focus,
 #root textarea:focus {
   outline: none !important;

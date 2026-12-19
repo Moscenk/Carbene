@@ -940,6 +940,11 @@ export async function runStage2ReactionVerification(
     !(opts.stage2Resolved && mode === 'fallback_predict')
   ) {
     try {
+      const allUnspecified =
+        !opts.reactantCoeffs &&
+        reactantNodes.every(
+          (rn) => !(typeof rn.stoich_ratio === 'number' && Number.isFinite(rn.stoich_ratio) && rn.stoich_ratio > 0)
+        );
       const inorgReq: InorganicEquilibriumRequest = {
         reactants: reactantNodes.map((n, idx) => {
           let f = computeSummary(n.graph).formula;
@@ -951,11 +956,17 @@ export async function runStage2ReactionVerification(
           ) {
             f = 'AlH4Li';
           }
+          const explicitMol =
+            typeof n.stoich_ratio === 'number' && Number.isFinite(n.stoich_ratio) && n.stoich_ratio > 0
+              ? n.stoich_ratio
+              : undefined;
+          const isExcess = !opts.reactantCoeffs && (n.stoich_mode === 'excess' || allUnspecified);
           return {
             formula: f,
             smiles: '',
-            moles: opts.reactantCoeffs?.[idx] ?? 1,
+            moles: opts.reactantCoeffs?.[idx] ?? explicitMol ?? 1,
             title: n.title,
+            isExcess,
           };
         }),
         tempK: conditions.tempK,

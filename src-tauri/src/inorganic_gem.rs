@@ -15,7 +15,7 @@ use tauri::AppHandle;
 const R_KJ_MOL_K: f64 = 8.314462618e-3;
 const FARADAY_KJ_V_MOL: f64 = 96.485332;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[allow(dead_code)]
 pub struct InorganicReactantInput {
@@ -26,6 +26,8 @@ pub struct InorganicReactantInput {
     pub moles: f64,
     #[serde(default)]
     pub title: String,
+    #[serde(default)]
+    pub is_excess: bool,
 }
 
 fn default_one() -> f64 {
@@ -622,6 +624,10 @@ fn lookup_builtin_inorganic_meta(hill: &str) -> Option<(&'static str, &'static s
         "Cl2Ca" => Some(("CaCl2", "[Ca+2].[Cl-].[Cl-]", "氯化钙")),
         "H2O4S" => Some(("H2SO4", "OS(=O)(=O)O", "硫酸")),
         "HNO3" => Some(("HNO3", "O[N+](=O)[O-]", "硝酸")),
+        "H3O4P" => Some(("H3PO4", "OP(=O)(O)O", "磷酸")),
+        "AsH3O4" => Some(("H3AsO4", "O[As](=O)(O)O", "砷酸")),
+        "P4S3" => Some(("P4S3", "", "三硫化四磷")),
+        "N2O4" => Some(("N2O4", "[O-][N+](=O)[N+](=O)[O-]", "四氧化二氮")),
         "CuH2O2" => Some(("Cu(OH)2", "[Cu+2].[OH-].[OH-]", "氢氧化铜")),
         "FeH3O3" => Some(("Fe(OH)3", "O[Fe](O)O", "氢氧化铁")),
         "I2Pb" => Some(("PbI2", "[Pb+2].[I-].[I-]", "碘化铅(II)")),
@@ -950,6 +956,58 @@ fn estimate_inorganic_third_law_thermo(
         }
     }
 
+    // 3) 通用共价无机分子 Pauling 电负性键能加和估算（覆盖 P4S3/P4S7/Sb2S3/Si3N4 等表外共价分子）
+    if elems.len() >= 2 {
+        let pauling_en = |el: &str| -> Option<f64> {
+            match el {
+                "H" => Some(2.20),
+                "B" => Some(2.04),
+                "C" => Some(2.55),
+                "N" => Some(3.04),
+                "O" => Some(3.44),
+                "F" => Some(3.98),
+                "Si" => Some(1.90),
+                "P" => Some(2.19),
+                "S" => Some(2.58),
+                "Cl" => Some(3.16),
+                "As" => Some(2.18),
+                "Se" => Some(2.55),
+                "Br" => Some(2.96),
+                "Sb" => Some(2.05),
+                "Te" => Some(2.10),
+                "I" => Some(2.66),
+                _ => None,
+            }
+        };
+        let mut pairs: Vec<(f64, f64)> = Vec::new();
+        let mut all_covalent = true;
+        for (el, &cnt) in elems {
+            if let Some(en) = pauling_en(el) {
+                pairs.push((en, cnt));
+            } else {
+                all_covalent = false;
+                break;
+            }
+        }
+        if all_covalent && pairs.len() >= 2 {
+            let min_en = pairs.iter().map(|(e, _)| *e).fold(f64::INFINITY, f64::min);
+            let max_en = pairs.iter().map(|(e, _)| *e).fold(f64::NEG_INFINITY, f64::max);
+            let delta_en = (max_en - min_en).abs();
+            let atom_total: f64 = elems.values().sum();
+            // 异核键数目按较高电负性原子的近似键数估计，每异核键稳定性贡献 ~ -96.5 * (Δχ)^2 kJ/mol
+            let high_en_atoms: f64 = pairs
+                .iter()
+                .filter(|(e, _)| (*e - max_en).abs() < 0.25)
+                .map(|(_, c)| *c)
+                .sum();
+            let est_bonds = (high_en_atoms * 2.0).min(atom_total * 1.5);
+            let hf_est = (-96.5 * est_bonds * delta_en * delta_en).clamp(-3000.0, 200.0);
+            let s_est = (atom_total * 28.0).clamp(50.0, 500.0);
+            let cp_est = (atom_total * 24.0).clamp(40.0, 450.0);
+            return Some(eval_third_law_approx(hf_est, s_est, cp_est, temp_k));
+        }
+    }
+
     None
 }
 
@@ -1182,6 +1240,11 @@ fn classify_aqueous_species(hill: &str) -> Option<ParsedIonSpecies> {
             sp.acid_anion = Some(("NO3".into(), 1));
             return Some(sp);
         }
+        "H2S" => {
+            sp.cation = Some(("H".into(), 1));
+            sp.anion = Some(("S".into(), 2));
+            return Some(sp);
+        }
         "HNaO" => {
             sp.is_base = true;
             sp.cation = Some(("Na".into(), 1));
@@ -1342,6 +1405,7 @@ fn query_ksp_pksp(conn: Option<&Connection>, salt_hill: &str) -> Option<(f64, St
         "CuH2O2" => Some((19.32, "氢氧化铜".to_string())),
         "CuS" => Some((36.1, "硫化铜".to_string())),
         "Ag2S" => Some((49.2, "硫化银".to_string())),
+        "PbS" => Some((27.5, "硫化铅(II)".to_string())),
         _ => None,
     }
 }
@@ -1371,18 +1435,25 @@ fn compose_salt_hill(cat: &str, c_chg: u8, an: &str, a_chg: u8) -> Option<(Strin
         ("Ca", "CO3") => "CCaO3",
         ("Cu", "OH") => "CuH2O2",
         ("Cu", "S") => "CuS",
+        ("Pb", "S") => "PbS",
         ("Pb", "I") => "I2Pb",
         ("Pb", "Cl") => "Cl2Pb",
         ("Na", "NO3") => "NNaO3",
         ("K", "NO3") => "KNO3",
+        ("H", "NO3") => "HNO3",
+        ("H", "SO4") => "H2O4S",
+        ("H", "Cl") => "ClH",
         ("Na", "Cl") => "ClNa",
         ("K", "Cl") => "ClK",
         ("Fe", "SO4") => "FeO4S",
         ("Zn", "SO4") => "O4SZn",
         ("Cu", "SO4") => "CuO4S",
+        ("Mg", "SO4") => "MgO4S",
+        ("Al", "SO4") => "Al2O12S3",
         ("Fe", "Cl") => "Cl2Fe",
         ("Zn", "Cl") => "Cl2Zn",
         ("Mg", "Cl") => "Cl2Mg",
+        ("Al", "Cl") => "AlCl3",
         ("Cu", "NO3") => "CuN2O6",
         _ => return None,
     };
@@ -1394,6 +1465,7 @@ fn try_solve_aqueous_equilibrium(
     conn: Option<&Connection>,
     reactants: &[(String, f64)],
     temp_k: f64,
+    has_conc_ox_acid: bool,
 ) -> Option<InorganicEquilibriumResult> {
     let mut parsed: Vec<ParsedIonSpecies> = Vec::new();
     for (hill, _mol) in reactants {
@@ -1518,7 +1590,7 @@ fn try_solve_aqueous_equilibrium(
                     ..Default::default()
                 });
             }
-            if e0_m < -0.05 && an.0 != "NO3" {
+            if !has_conc_ox_acid && e0_m < -0.05 && an.0 != "NO3" {
                 if let Some((prod_salt_hill, _, _)) = compose_salt_hill(m_sym, z_m, &an.0, an.1) {
                     let delta_e0 = 0.0 - e0_m;
                     let dg = -(f64::from(z_m) * FARADAY_KJ_V_MOL * delta_e0);
@@ -1579,7 +1651,9 @@ fn try_solve_aqueous_equilibrium(
             if let Some((ppt_hill, pksp, ppt_zh, counter_c, cc_q, counter_a, ca_q)) =
                 pair_a.or(pair_b)
             {
-                if pksp >= 3.0 {
+                // H2S 弱酸沉淀重金属硫化物时（释放强酸 H+），仅超难溶硫化物 (pKsp >= 25，如 Ag2S/CuS/PbS) 能在强酸中沉淀
+                let min_pksp = if counter_c == "H" && ppt_hill.ends_with('S') { 25.0 } else { 3.0 };
+                if pksp >= min_pksp {
                     let dg = -R_KJ_MOL_K * temp_k * std::f64::consts::LN_10 * pksp;
                     let (df_ppt, smi_ppt, _) = enrich_species_meta(conn, &ppt_hill, "condensed");
                     let mut products = vec![InorganicProductOutput {
@@ -1794,8 +1868,8 @@ pub fn solve_equilibrium_with_conn(
                 ..Default::default()
             });
         };
-        // 若存在超过 2 个碳原子的有机骨架，不属于无机平衡求解域
-        if elems.get("C").copied().unwrap_or(0.0) > 2.0 {
+        // 若存在超过 2 个碳原子且含氢的有机骨架，不属于无机平衡求解域（放行 Al4C3 / Fe3C 等无氢金属碳化物）
+        if elems.get("C").copied().unwrap_or(0.0) > 2.0 && elems.get("H").copied().unwrap_or(0.0) > 0.0 {
             return Ok(InorganicEquilibriumResult {
                 mode: "none".to_string(),
                 reacted: false,
@@ -1815,13 +1889,95 @@ pub fn solve_equilibrium_with_conn(
             1.0
         };
         let hill = canonical_hill_formula(&elems);
-        for (el, cnt) in &elems {
-            *total_elements.entry(el.clone()).or_insert(0.0) += cnt * moles;
-        }
         reactant_elems.push((hill, elems, moles));
     }
 
+    // 足量/过量自动化学计量缩放：当某氧化剂/酸/卤素/氧气标记为 is_excess 且当前摩尔数不足以满足还原剂的最大电子需求时，
+    // 自动按最大氧化态转移电子需求放大其进料摩尔数（求解后 net_r_map 会自动剥离未消耗的余量），避免 1:1 摩尔饥饿。
+    let max_reductant_electron_demand: f64 = reactant_elems
+        .iter()
+        .enumerate()
+        .map(|(idx, (hill, elems, moles))| {
+            let is_oxidant = matches!(
+                hill.as_str(),
+                "HNO3" | "H2O4S" | "HClO4" | "H2O2" | "Cl2" | "Br2" | "F2" | "O2" | "O3"
+            );
+            if is_oxidant {
+                return 0.0;
+            }
+            // 计算低价非金属/硫化物/磷化物/金属氧化至常见最高价态的电子需求
+            let o_cnt = elems.get("O").copied().unwrap_or(0.0);
+            if o_cnt < 1e-6 {
+                let p_cnt = elems.get("P").copied().unwrap_or(0.0);
+                let s_cnt = elems.get("S").copied().unwrap_or(0.0);
+                let as_cnt = elems.get("As").copied().unwrap_or(0.0);
+                let c_cnt = elems.get("C").copied().unwrap_or(0.0);
+                let si_cnt = elems.get("Si").copied().unwrap_or(0.0);
+                let fe_cnt = elems.get("Fe").copied().unwrap_or(0.0);
+                let al_cnt = elems.get("Al").copied().unwrap_or(0.0);
+                let cu_cnt = elems.get("Cu").copied().unwrap_or(0.0);
+                let zn_cnt = elems.get("Zn").copied().unwrap_or(0.0);
+                let mg_cnt = elems.get("Mg").copied().unwrap_or(0.0);
+                let e_per_mol = p_cnt * 5.0
+                    + s_cnt * 6.0
+                    + as_cnt * 5.0
+                    + c_cnt * 4.0
+                    + si_cnt * 4.0
+                    + fe_cnt * 3.0
+                    + al_cnt * 3.0
+                    + cu_cnt * 2.0
+                    + zn_cnt * 2.0
+                    + mg_cnt * 2.0;
+                let _ = idx;
+                if e_per_mol > 0.0 {
+                    return e_per_mol * moles;
+                }
+            }
+            0.0
+        })
+        .fold(0.0_f64, f64::max);
+
+    if max_reductant_electron_demand >= 2.0 {
+        for (idx, (hill, _elems, moles)) in reactant_elems.iter_mut().enumerate() {
+            let is_excess = req.reactants.get(idx).map(|r| r.is_excess).unwrap_or(false);
+            if !is_excess {
+                continue;
+            }
+            let title_lower = req.reactants.get(idx).map(|r| r.title.to_lowercase()).unwrap_or_default();
+            let needed_opt = if hill == "HNO3" {
+                let is_dilute = title_lower.contains("稀") || title_lower.contains("dilute");
+                let e_per_acid = if is_dilute { 3.0 } else { 1.0 };
+                Some((max_reductant_electron_demand / e_per_acid).ceil() + 2.0)
+            } else if hill == "H2O4S" {
+                Some((max_reductant_electron_demand / 2.0).ceil() + 2.0)
+            } else if matches!(hill.as_str(), "Cl2" | "Br2" | "F2") {
+                Some((max_reductant_electron_demand / 2.0).ceil() + 1.0)
+            } else if hill == "O2" {
+                Some((max_reductant_electron_demand / 4.0).ceil() + 1.0)
+            } else {
+                None
+            };
+            if let Some(needed) = needed_opt {
+                if *moles < needed {
+                    *moles = needed;
+                }
+            }
+        }
+    }
+
+    for (_hill, elems, moles) in &reactant_elems {
+        for (el, cnt) in elems {
+            *total_elements.entry(el.clone()).or_insert(0.0) += cnt * moles;
+        }
+    }
+
     // Mode B: 水相/液态酸盐离子平衡（T < 380 K 且水相或强酸+盐非水离子置换）先尝试 E°/Ksp/pKa 联合求解
+    // 若显式标明浓硫酸/浓硝酸，跳过稀酸析氢路径，转由氧化还原/GEM 处理
+    let has_conc_ox_acid = req.reactants.iter().any(|r| {
+        let t = r.title.to_lowercase();
+        (r.formula == "H2SO4" || r.formula == "H2O4S" || r.formula == "HNO3" || t.contains("硫酸") || t.contains("硝酸"))
+            && (t.contains("浓") || t.contains("conc") || t.contains("发烟"))
+    });
     if (req.solvent.eq_ignore_ascii_case("water") || req.solvent.eq_ignore_ascii_case("neat"))
         && temp_k < 380.0
     {
@@ -1829,7 +1985,7 @@ pub fn solve_equilibrium_with_conn(
             .iter()
             .map(|(h, _, m)| (h.clone(), *m))
             .collect();
-        if let Some(aq_res) = try_solve_aqueous_equilibrium(conn, &r_list, temp_k) {
+        if let Some(aq_res) = try_solve_aqueous_equilibrium(conn, &r_list, temp_k, has_conc_ox_acid) {
             return Ok(aq_res);
         }
     }
@@ -1964,6 +2120,62 @@ pub fn solve_equilibrium_with_conn(
     }
 
     let mut candidates: Vec<CeaSpecies> = best_by_key.into_values().map(|(_, s)| s).collect();
+
+    // 常温强氧化性无机酸（HNO3 / 浓 H2SO4）液相动力学产物过滤：
+    // 1) 含水/含氧酸体系中排除强脱水剂五氧化二磷 (O10P4/P4O10/O5P2) 与强还原性 H2S；
+    // 2) 常温无催化剂下 HNO3 不会一步热力学还原为惰性 N2 / N2O / NH3（除非反应物本身含氨/铵盐）；
+    //    浓硝酸优先走 NO2 通道，稀硝酸优先走 NO 通道。
+    if temp_k < 450.0 {
+        let has_hno3 = reactant_elems.iter().any(|(h, _, _)| h == "HNO3");
+        let has_h2so4 = reactant_elems.iter().any(|(h, _, _)| h == "H2O4S");
+        let has_reduced_n_reactant = reactant_elems.iter().any(|(h, elems, _)| {
+            h != "HNO3" && elems.contains_key("N") && (elems.contains_key("H") || !elems.contains_key("O"))
+        });
+        let hno3_is_dilute = req.reactants.iter().any(|r| {
+            let t = r.title.to_lowercase();
+            (r.formula == "HNO3" || t.contains("硝酸")) && (t.contains("稀") || t.contains("dilute"))
+        });
+        let hno3_is_conc = req.reactants.iter().any(|r| {
+            let t = r.title.to_lowercase();
+            (r.formula == "HNO3" || t.contains("硝酸")) && (t.contains("浓") || t.contains("conc") || t.contains("发烟"))
+        });
+        // 常温非氧化还原氮化学（NO+O2、NO2+H2O、N2O5+H2O、NH3+酸中和成盐）屏蔽热力学惰性 N2 坍缩陷阱
+        let has_nh3_reactant = reactant_elems.iter().any(|(h, _, _)| h == "H3N" || h == "NH3");
+        let has_nox_reactant = reactant_elems.iter().any(|(h, _, _)| matches!(h.as_str(), "NO" | "NO2" | "N2O5"));
+        let has_acid_or_co2 = reactant_elems.iter().any(|(h, _, _)| matches!(h.as_str(), "HNO3" | "H2O4S" | "ClH" | "CO2" | "O2S" | "SO2"));
+        let has_strong_hal_ox = reactant_elems.iter().any(|(h, _, _)| matches!(h.as_str(), "Cl2" | "Br2" | "F2" | "O2"));
+        if has_nh3_reactant && has_acid_or_co2 && !has_strong_hal_ox {
+            candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "N2" | "N2O" | "HN3" | "NO" | "NO2" | "N2O3" | "N2O4" | "N3" | "H2N2O2" | "C" | "S"));
+        } else if has_nox_reactant && !has_nh3_reactant {
+            candidates.retain(|sp| !matches!(sp.formula_ascii.as_str(), "N2" | "N2O" | "N2O4"));
+        }
+        if has_hno3 || has_h2so4 {
+            let has_h3po4_cand = candidates.iter().any(|sp| sp.formula_ascii == "H3O4P");
+            let has_h2so4_cand = candidates.iter().any(|sp| sp.formula_ascii == "H2O4S");
+            candidates.retain(|sp| {
+                let f = sp.formula_ascii.as_str();
+                // 含水/含氧酸介质下排除脱水剂 P4O10/P2O5 与强还原性 H2S
+                if has_h3po4_cand && matches!(f, "O10P4" | "P4O10" | "O5P2" | "P2O5" | "O6P4" | "P4O6") {
+                    return false;
+                }
+                if has_h2so4_cand && matches!(f, "H2S") {
+                    return false;
+                }
+                if has_hno3 && !has_reduced_n_reactant {
+                    if matches!(f, "N2" | "N2O" | "N2O4" | "H3N" | "NH3" | "H4N2O3" | "H2N2O2") {
+                        return false;
+                    }
+                    if hno3_is_conc && !hno3_is_dilute && f == "NO" {
+                        return false;
+                    }
+                    if hno3_is_dilute && !hno3_is_conc && f == "NO2" {
+                        return false;
+                    }
+                }
+                true
+            });
+        }
+    }
 
     // 低温物理熔断（B9）：T < 600 K 且反应物中不含强还原剂（H2 / CO / C / Al / Li / Na / K / Mg / Zn / 氢化物）时，
     // 禁止将高价金属氧化物/盐还原为原本不存在的活泼金属单质（Mn / Fe / Cr / Al / Ti / V / Zn / Mg）
@@ -2343,7 +2555,7 @@ pub fn solve_equilibrium_with_conn(
     let rhs_txt = products
         .iter()
         .map(|p| {
-            let ph_tag = if p.phase == "gas" { "(g)" } else { "(s)" };
+            let ph_tag = if p.phase == "gas" { "(g)" } else if p.phase == "liquid" { "(l)" } else { "(s)" };
             if (p.moles - 1.0).abs() < 1e-3 {
                 format!("{}{ph_tag}", p.display_formula)
             } else {
@@ -2486,7 +2698,7 @@ pub fn solve_equilibrium_with_conn(
                         let mut sp_out = p.clone();
                         sp_out.moles = sm;
                         sub_prods.push(sp_out);
-                        let ph_tag = if p.phase == "gas" { "(g)" } else { "(s)" };
+                        let ph_tag = if p.phase == "gas" { "(g)" } else if p.phase == "liquid" { "(l)" } else { "(s)" };
                         if (sm - 1.0).abs() < 1e-3 {
                             format!("{}{ph_tag}", p.display_formula)
                         } else {
@@ -2782,12 +2994,14 @@ mod tests {
                     smiles: "[Fe]".into(),
                     moles: 1.0,
                     title: "铁".into(),
+                    ..Default::default()
                 },
                 InorganicReactantInput {
                     formula: "CuSO4".into(),
                     smiles: "[Cu+2].[O-]S(=O)(=O)[O-]".into(),
                     moles: 1.0,
                     title: "硫酸铜".into(),
+                    ..Default::default()
                 },
             ],
             temp_k: 298.15,
@@ -2807,12 +3021,14 @@ mod tests {
                     smiles: String::new(),
                     moles: 1.0,
                     title: "硝酸银".into(),
+                    ..Default::default()
                 },
                 InorganicReactantInput {
                     formula: "NaCl".into(),
                     smiles: String::new(),
                     moles: 1.0,
                     title: "氯化钠".into(),
+                    ..Default::default()
                 },
             ],
             temp_k: 298.15,
@@ -2830,12 +3046,14 @@ mod tests {
                     smiles: String::new(),
                     moles: 1.0,
                     title: "浓硫酸".into(),
+                    ..Default::default()
                 },
                 InorganicReactantInput {
                     formula: "KSCN".into(),
                     smiles: String::new(),
                     moles: 1.0,
                     title: "硫氰酸钾".into(),
+                    ..Default::default()
                 },
             ],
             temp_k: 298.15,
@@ -2861,6 +3079,7 @@ mod tests {
                 smiles: String::new(),
                 moles: 1.0,
                 title: "碳酸钙".into(),
+                ..Default::default()
             }],
             temp_k: 298.15,
             solvent: "neat".into(),
@@ -2887,6 +3106,7 @@ mod tests {
                 smiles: String::new(),
                 moles: 1.0,
                 title: "氯化铵".into(),
+                ..Default::default()
             }],
             temp_k: 650.0,
             solvent: "neat".into(),
@@ -2905,12 +3125,14 @@ mod tests {
                     smiles: String::new(),
                     moles: 1.0,
                     title: "氧化铜".into(),
+                    ..Default::default()
                 },
                 InorganicReactantInput {
                     formula: "H2".into(),
                     smiles: String::new(),
                     moles: 1.0,
                     title: "氢气".into(),
+                    ..Default::default()
                 },
             ],
             temp_k: 500.0,
@@ -2922,6 +3144,77 @@ mod tests {
         assert!(res_cuo.products.iter().any(|p| p.formula == "Cu"));
         assert!(res_cuo.products.iter().any(|p| p.formula == "H2O"));
         assert!(res_cuo.delta_g_kj < 0.0);
+
+        // P4S3 + 足量浓硝酸：验证自动过量计量缩放、P4S3 基线存在与浓硝酸产物（H3PO4 + H2SO4 + NO2 + H2O）
+        let req_p4s3 = InorganicEquilibriumRequest {
+            reactants: vec![
+                InorganicReactantInput {
+                    formula: "P4S3".into(),
+                    smiles: String::new(),
+                    moles: 1.0,
+                    title: "三硫化四磷".into(),
+                    is_excess: true,
+                },
+                InorganicReactantInput {
+                    formula: "HNO3".into(),
+                    smiles: String::new(),
+                    moles: 1.0,
+                    title: "浓硝酸".into(),
+                    is_excess: true,
+                },
+            ],
+            temp_k: 298.15,
+            solvent: "neat".into(),
+            pressure_atm: Some(1.0),
+        };
+        let res_p4s3 = solve_equilibrium_at_path(&db, &req_p4s3).unwrap();
+        eprintln!("P4S3 + conc HNO3 => eq: {} | dG: {} | summary: {}", res_p4s3.equation_text, res_p4s3.delta_g_kj, res_p4s3.summary_zh);
+        assert!(res_p4s3.reacted, "P4S3 + conc HNO3 must react");
+        assert!(res_p4s3.delta_g_kj < -1000.0, "P4S3 + conc HNO3 must have valid strong negative dG, got {}", res_p4s3.delta_g_kj);
+        assert!(!res_p4s3.summary_zh.contains("缺失"), "P4S3 baseline must not be missing: {}", res_p4s3.summary_zh);
+        assert!(res_p4s3.products.iter().any(|p| p.formula == "H3O4P"), "Expected H3PO4, got {:?}", res_p4s3.products);
+        assert!(res_p4s3.products.iter().any(|p| p.formula == "H2O4S"), "Expected H2SO4, got {:?}", res_p4s3.products);
+        assert!(res_p4s3.products.iter().any(|p| p.formula == "NO2"), "Expected NO2, got {:?}", res_p4s3.products);
+        assert!(!res_p4s3.products.iter().any(|p| p.formula == "O10P4" || p.formula == "H2S" || p.formula == "N2"), "Forbidden products leaked: {:?}", res_p4s3.products);
+
+        // NH3 + HNO3 -> NH4NO3 (不坍缩为 N2/HN3/N2O3)
+        let req_nh4no3 = InorganicEquilibriumRequest {
+            reactants: vec![
+                InorganicReactantInput { formula: "NH3".into(), title: "氨气".into(), moles: 1.0, is_excess: true, ..Default::default() },
+                InorganicReactantInput { formula: "HNO3".into(), title: "硝酸".into(), moles: 1.0, is_excess: true, ..Default::default() },
+            ],
+            temp_k: 298.15,
+            solvent: "water".into(),
+            pressure_atm: Some(1.0),
+        };
+        let res_nh4no3 = solve_equilibrium_at_path(&db, &req_nh4no3).unwrap();
+        assert!(res_nh4no3.reacted && res_nh4no3.products.iter().any(|p| p.formula == "H4N2O3"), "Expected NH4NO3, got {:?}", res_nh4no3.products);
+
+        // Fe + 足量 Cl2 -> FeCl3
+        let req_fecl3 = InorganicEquilibriumRequest {
+            reactants: vec![
+                InorganicReactantInput { formula: "Fe".into(), title: "铁".into(), moles: 1.0, is_excess: false, ..Default::default() },
+                InorganicReactantInput { formula: "Cl2".into(), title: "氯气".into(), moles: 1.0, is_excess: true, ..Default::default() },
+            ],
+            temp_k: 298.15,
+            solvent: "neat".into(),
+            pressure_atm: Some(1.0),
+        };
+        let res_fecl3 = solve_equilibrium_at_path(&db, &req_fecl3).unwrap();
+        assert!(res_fecl3.reacted && res_fecl3.products.iter().any(|p| p.formula == "Cl3Fe"), "Expected FeCl3, got {:?}", res_fecl3.products);
+
+        // H2S + AgNO3 -> Ag2S↓ + HNO3 (Mode B Ksp 沉淀)
+        let req_ag2s = InorganicEquilibriumRequest {
+            reactants: vec![
+                InorganicReactantInput { formula: "H2S".into(), title: "硫化氢".into(), moles: 1.0, is_excess: true, ..Default::default() },
+                InorganicReactantInput { formula: "AgNO3".into(), title: "硝酸银".into(), moles: 1.0, is_excess: true, ..Default::default() },
+            ],
+            temp_k: 298.15,
+            solvent: "water".into(),
+            pressure_atm: Some(1.0),
+        };
+        let res_ag2s = solve_equilibrium_at_path(&db, &req_ag2s).unwrap();
+        assert!(res_ag2s.reacted && res_ag2s.products.iter().any(|p| p.formula == "Ag2S"), "Expected Ag2S, got {:?}", res_ag2s.products);
     }
 
     #[test]
@@ -2934,12 +3227,14 @@ mod tests {
                     smiles: "[Fe]".into(),
                     moles: 1.0,
                     title: "铁".into(),
+                    ..Default::default()
                 },
                 InorganicReactantInput {
                     formula: "CuSO4".into(),
                     smiles: "[Cu+2].[O-]S(=O)(=O)[O-]".into(),
                     moles: 1.0,
                     title: "硫酸铜".into(),
+                    ..Default::default()
                 },
             ],
             t_min_k: 280.0,
@@ -2963,6 +3258,7 @@ mod tests {
                 smiles: String::new(),
                 moles: 1.0,
                 title: "碳酸钙".into(),
+                ..Default::default()
             }],
             t_min_k: 600.0,
             t_max_k: 1400.0,
@@ -3002,12 +3298,14 @@ mod tests {
                     smiles: "BrBr".into(),
                     moles: 1.0,
                     title: "液溴".into(),
+                    ..Default::default()
                 },
                 InorganicReactantInput {
                     formula: "NaN3".into(),
                     smiles: "[Na+].[N-]=[N+]=[N-]".into(),
                     moles: 1.0,
                     title: "叠氮化钠".into(),
+                    ..Default::default()
                 },
             ],
             temp_k: 298.15,

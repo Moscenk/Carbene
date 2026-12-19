@@ -371,16 +371,37 @@ export function deduceGeneralInorganicAndOrganicRules(
     if (subNode && subNode.graph.atoms.some((a) => a.atomic_num === 6)) {
       const g = cloneGraph(subNode.graph);
       const amap = new Map(g.atoms.map((a) => [a.id, a]));
-      // 优先还原非芳环 C=C，其次还原醛/酮 C=O
+      // 识别苯环（既兼容 is_aromatic 标记，也兼容 Kekulé 交替单双键六元碳环）
+      const findAromRingBonds = () => {
+        const flagged = g.bonds.filter((b) => b.is_aromatic && amap.get(b.from)?.atomic_num === 6 && amap.get(b.to)?.atomic_num === 6);
+        if (flagged.length >= 6) return flagged;
+        const cBonds = g.bonds.filter((b) => amap.get(b.from)?.atomic_num === 6 && amap.get(b.to)?.atomic_num === 6);
+        const dblC = cBonds.filter((b) => b.order === 2);
+        if (cBonds.length >= 6 && dblC.length === 3 && g.atoms.filter((a) => a.atomic_num === 6).length >= 6) {
+          // 简捷检查是否构成 6 元交替环
+          const deg = new Map<number, number>();
+          for (const b of cBonds) { deg.set(b.from, (deg.get(b.from) ?? 0) + 1); deg.set(b.to, (deg.get(b.to) ?? 0) + 1); }
+          const ringC = new Set(Array.from(deg.entries()).filter(([, d]) => d >= 2).map(([id]) => id));
+          const ringBonds = cBonds.filter((b) => ringC.has(b.from) && ringC.has(b.to));
+          if (ringC.size >= 6 && ringBonds.filter((b) => b.order === 2).length === 3) return ringBonds;
+        }
+        return [] as typeof g.bonds;
+      };
+      const aromBonds = findAromRingBonds();
+      const aromBondIds = new Set(aromBonds.map((b) => b.id));
+      // 优先还原非芳环 C≡C / C=C，其次还原醛/酮 C=O，高温下还原芳环
+      const targetTriple = g.bonds.find((b) => !aromBondIds.has(b.id) && !b.is_aromatic && b.order === 3 && amap.get(b.from)?.atomic_num === 6 && amap.get(b.to)?.atomic_num === 6);
       const targetBond =
-        g.bonds.find((b) => !b.is_aromatic && b.order === 2 && amap.get(b.from)?.atomic_num === 6 && amap.get(b.to)?.atomic_num === 6) ??
+        targetTriple ??
+        g.bonds.find((b) => !aromBondIds.has(b.id) && !b.is_aromatic && b.order === 2 && amap.get(b.from)?.atomic_num === 6 && amap.get(b.to)?.atomic_num === 6) ??
         g.bonds.find((b) => !b.is_aromatic && b.order === 2 && ((amap.get(b.from)?.atomic_num === 6 && amap.get(b.to)?.atomic_num === 8) || (amap.get(b.from)?.atomic_num === 8 && amap.get(b.to)?.atomic_num === 6)));
       if (targetBond) {
+        const dropOrder = targetBond.order === 3 ? 2 : 1;
         targetBond.order = 1;
         const a1 = amap.get(targetBond.from)!;
         const a2 = amap.get(targetBond.to)!;
-        a1.implicit_h = (a1.implicit_h ?? 0) + 1;
-        a2.implicit_h = (a2.implicit_h ?? 0) + 1;
+        a1.implicit_h = (a1.implicit_h ?? 0) + dropOrder;
+        a2.implicit_h = (a2.implicit_h ?? 0) + dropOrder;
         g.atoms.forEach((a) => { a.pos_3d = null; });
         g.sdf_3d = null;
         const prodGraph = analyzeGraphLocal(g, false).graph;
@@ -390,11 +411,476 @@ export function deduceGeneralInorganicAndOrganicRules(
           catalystNodes: [catMetal],
           products: [{ title: `催化加氢产物 (${prodFormula})`, graph: prodGraph }],
           title: `多相催化加氢（${subNode.title} + H₂ —[${catMetal.title}]→ ${prodFormula}）`,
-          summary: `在 ${catMetal.title} 金属表面 H₂ 解离吸附，向不饱和双键发生顺式催化加氢还原。`,
+          summary: `在 ${catMetal.title} 金属表面 H₂ 解离吸附，向不饱和键发生顺式催化加氢还原。`,
           stepLabel: `${catMetal.title} 催化加氢`,
           reagentsText: `H₂ / ${catMetal.title}`,
           reactionClass: 'catalytic_hydrogenation',
-          deltaGKjMol: -120,
+          deltaGKjMol: targetBond.order === 3 ? -240 : -120,
+          cond,
+        });
+      }
+      if (aromBonds.length >= 6 && (cond?.tempK ?? 298.15) >= 400) {
+        for (const b of aromBonds) {
+          b.is_aromatic = false;
+          b.order = 1;
+        }
+        const aromCIds = new Set<number>();
+        for (const b of aromBonds) {
+          aromCIds.add(b.from);
+          aromCIds.add(b.to);
+        }
+        for (const cid of aromCIds) {
+          const a = amap.get(cid);
+          if (a) a.implicit_h = (a.implicit_h ?? 0) + 1;
+        }
+        g.atoms.forEach((a) => { a.pos_3d = null; });
+        g.sdf_3d = null;
+        const prodGraph = analyzeGraphLocal(g, false).graph;
+        const prodFormula = computeSummary(prodGraph).formula;
+        return buildBalancedResult({
+          reactantNodes: [subNode, h2Node],
+          catalystNodes: [catMetal],
+          products: [{ title: `芳环完全加氢产物 (${prodFormula})`, graph: prodGraph }],
+          title: `芳环催化加氢（${subNode.title} + 3 H₂ —[${catMetal.title}, Δ]→ ${prodFormula}）`,
+          summary: `在 ${catMetal.title} 催化与加热条件下，芳环发生完全催化加氢生成饱和环烷烃。`,
+          stepLabel: `${catMetal.title} 芳环加氢`,
+          reagentsText: `H₂ / ${catMetal.title} · 加热`,
+          reactionClass: 'catalytic_hydrogenation',
+          deltaGKjMol: -206,
+          cond,
+        });
+      }
+    }
+  }
+
+  // === 2b. 通用有机图重写（炔烃加成、烯烃水合、醇脱水/催化氧化、醛氧化、卤代烃醇碱消去、芳烃混酸硝化、酯酸水解、烷烃卤代、有机物燃烧） ===
+  {
+    const orgNode = selectedNodes.find((n) => n.graph.atoms.some((a) => a.atomic_num === 6) && !['CO2', 'CO', 'CH2O3', 'CNa2O3', 'CHNaO3', 'CCaO3', 'CK2O3'].includes(computeSummary(n.graph).formula));
+    if (orgNode) {
+      const orgG = orgNode.graph;
+      const orgMap = new Map(orgG.atoms.map((a) => [a.id, a]));
+      const orgAdj = new Map<number, Array<{ to: number; order: number; bondId: number; isArom: boolean }>>();
+      for (const a of orgG.atoms) orgAdj.set(a.id, []);
+      for (const b of orgG.bonds) {
+        orgAdj.get(b.from)?.push({ to: b.to, order: b.order, bondId: b.id, isArom: !!b.is_aromatic });
+        orgAdj.get(b.to)?.push({ to: b.from, order: b.order, bondId: b.id, isArom: !!b.is_aromatic });
+      }
+      const nextAtomId = () => Math.max(...orgG.atoms.map((a) => a.id), 10) + 1;
+
+      // (a) 炔烃亲电加成：C≡C + Br2/Cl2 -> 1,2-二卤代烯烃；C≡C + HCl/HBr -> 卤代烯烃
+      const tripleBond = orgG.bonds.find((b) => !b.is_aromatic && b.order === 3 && orgMap.get(b.from)?.atomic_num === 6 && orgMap.get(b.to)?.atomic_num === 6);
+      if (tripleBond && selectedNodes.length === 2) {
+        const halMol = get('Br2') ?? get('Cl2');
+        const hxMol = get('ClH') ?? get('BrH');
+        if (halMol) {
+          const halZ = computeSummary(halMol.graph).formula === 'Br2' ? 35 : 17;
+          const g = cloneGraph(orgG);
+          const b = g.bonds.find((x) => x.id === tripleBond.id)!;
+          b.order = 2;
+          const baseId = nextAtomId();
+          const a1 = g.atoms.find((x) => x.id === b.from)!;
+          const a2 = g.atoms.find((x) => x.id === b.to)!;
+          g.atoms.push(
+            { id: baseId, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, implicit_h: 0, lone_pairs: 3, pos_2d: [a1.pos_2d[0], a1.pos_2d[1] - 42], pos_3d: null },
+            { id: baseId + 1, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, implicit_h: 0, lone_pairs: 3, pos_2d: [a2.pos_2d[0], a2.pos_2d[1] + 42], pos_3d: null },
+          );
+          const nextBId = Math.max(...g.bonds.map((x) => x.id), 10) + 1;
+          g.bonds.push(
+            { id: nextBId, from: a1.id, to: baseId, order: 1, stereo: 'None', is_aromatic: false },
+            { id: nextBId + 1, from: a2.id, to: baseId + 1, order: 1, stereo: 'None', is_aromatic: false },
+          );
+          g.atoms.forEach((a) => { a.pos_3d = null; });
+          g.sdf_3d = null;
+          const prodG = analyzeGraphLocal(g, false).graph;
+          const pf = computeSummary(prodG).formula;
+          return buildBalancedResult({
+            reactantNodes: [orgNode, halMol],
+            products: [{ title: `炔烃加成产物 (${pf})`, graph: prodG }],
+            title: `炔烃亲电卤化加成（${orgNode.title} + ${halMol.title} → ${pf}）`,
+            summary: '三键与卤素发生反式亲电加成生成 1,2-二卤代烯烃（卤素过量可继续加成至四卤代烷）。',
+            stepLabel: '炔烃亲电加成',
+            reagentsText: `${halMol.title} · 亲电加成`,
+            reactionClass: 'electrophilic_addition',
+            deltaGKjMol: -115,
+            cond,
+          });
+        }
+        if (hxMol) {
+          const halZ = computeSummary(hxMol.graph).formula === 'ClH' ? 17 : 35;
+          const g = cloneGraph(orgG);
+          const b = g.bonds.find((x) => x.id === tripleBond.id)!;
+          b.order = 2;
+          const a1 = g.atoms.find((x) => x.id === b.from)!;
+          const a2 = g.atoms.find((x) => x.id === b.to)!;
+          const [hTarget, xTarget] = (a1.implicit_h ?? 0) >= (a2.implicit_h ?? 0) ? [a1, a2] : [a2, a1];
+          hTarget.implicit_h = (hTarget.implicit_h ?? 0) + 1;
+          const xId = nextAtomId();
+          g.atoms.push({ id: xId, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, implicit_h: 0, lone_pairs: 3, pos_2d: [xTarget.pos_2d[0], xTarget.pos_2d[1] - 42], pos_3d: null });
+          g.bonds.push({ id: Math.max(...g.bonds.map((x) => x.id), 10) + 1, from: xTarget.id, to: xId, order: 1, stereo: 'None', is_aromatic: false });
+          g.atoms.forEach((a) => { a.pos_3d = null; });
+          g.sdf_3d = null;
+          const prodG = analyzeGraphLocal(g, false).graph;
+          const pf = computeSummary(prodG).formula;
+          return buildBalancedResult({
+            reactantNodes: [orgNode, hxMol],
+            products: [{ title: `卤代烯烃 (${pf})`, graph: prodG }],
+            title: `炔烃氢卤化加成（${orgNode.title} + ${hxMol.title} → ${pf}）`,
+            summary: '三键与卤化氢遵循马氏规则发生亲电加成生成卤代烯烃。',
+            stepLabel: '炔烃氢卤化',
+            reagentsText: `${hxMol.title} · 亲电加成`,
+            reactionClass: 'electrophilic_addition',
+            deltaGKjMol: -92,
+            cond,
+          });
+        }
+      }
+
+      // (b) 烯烃酸催化水合：C=C + H2O + H2SO4 -> 醇
+      const alkeneBond = orgG.bonds.find((b) => !b.is_aromatic && b.order === 2 && orgMap.get(b.from)?.atomic_num === 6 && orgMap.get(b.to)?.atomic_num === 6);
+      if (alkeneBond && h2o && h2so4 && selectedNodes.length === 3) {
+        const g = cloneGraph(orgG);
+        const b = g.bonds.find((x) => x.id === alkeneBond.id)!;
+        b.order = 1;
+        const a1 = g.atoms.find((x) => x.id === b.from)!;
+        const a2 = g.atoms.find((x) => x.id === b.to)!;
+        const [hTarget, ohTarget] = (a1.implicit_h ?? 0) >= (a2.implicit_h ?? 0) ? [a1, a2] : [a2, a1];
+        hTarget.implicit_h = (hTarget.implicit_h ?? 0) + 1;
+        const oId = nextAtomId();
+        g.atoms.push({ id: oId, atomic_num: 8, formal_charge: 0, radical_electrons: 0, implicit_h: 1, lone_pairs: 2, pos_2d: [ohTarget.pos_2d[0], ohTarget.pos_2d[1] - 42], pos_3d: null });
+        g.bonds.push({ id: Math.max(...g.bonds.map((x) => x.id), 10) + 1, from: ohTarget.id, to: oId, order: 1, stereo: 'None', is_aromatic: false });
+        g.atoms.forEach((a) => { a.pos_3d = null; });
+        g.sdf_3d = null;
+        const prodG = analyzeGraphLocal(g, false).graph;
+        const pf = computeSummary(prodG).formula;
+        return buildBalancedResult({
+          reactantNodes: [orgNode, h2o],
+          catalystNodes: [h2so4],
+          products: [{ title: `水合醇产物 (${pf})`, graph: prodG }],
+          title: `烯烃酸催化水合（${orgNode.title} + H₂O —[H⁺]→ ${pf}）`,
+          summary: '烯烃在酸催化下与水发生马氏亲电水合生成醇。',
+          stepLabel: '酸催化水合',
+          reagentsText: 'H₂O / H₂SO₄',
+          reactionClass: 'electrophilic_addition',
+          deltaGKjMol: -46,
+          cond,
+        });
+      }
+
+      // (c) 芳烃混酸硝化：Ar-H + HNO3 + H2SO4 -> Ar-NO2 + H2O（兼容 is_aromatic 与 Kekulé 交替双键苯环）
+      const cBondsOrg = orgG.bonds.filter((b) => orgMap.get(b.from)?.atomic_num === 6 && orgMap.get(b.to)?.atomic_num === 6);
+      const isKekuleArene = cBondsOrg.length >= 6 && cBondsOrg.filter((b) => b.order === 2).length >= 3;
+      const aromC = orgG.atoms.find((a) => {
+        if (a.atomic_num !== 6 || (a.implicit_h ?? 0) < 1) return false;
+        const nbs = orgAdj.get(a.id) ?? [];
+        if (nbs.some((e) => e.isArom)) return true;
+        return isKekuleArene && nbs.some((e) => e.order === 2 && orgMap.get(e.to)?.atomic_num === 6);
+      });
+      if (aromC && hno3 && h2so4 && selectedNodes.length === 3) {
+        const g = cloneGraph(orgG);
+        const cTarget = g.atoms.find((x) => x.id === aromC.id)!;
+        cTarget.implicit_h = Math.max(0, (cTarget.implicit_h ?? 1) - 1);
+        const nId = nextAtomId();
+        const o1Id = nId + 1;
+        const o2Id = nId + 2;
+        g.atoms.push(
+          { id: nId, atomic_num: 7, formal_charge: 1, radical_electrons: 0, implicit_h: 0, lone_pairs: 0, pos_2d: [cTarget.pos_2d[0] + 42, cTarget.pos_2d[1]], pos_3d: null },
+          { id: o1Id, atomic_num: 8, formal_charge: 0, radical_electrons: 0, implicit_h: 0, lone_pairs: 2, pos_2d: [cTarget.pos_2d[0] + 76, cTarget.pos_2d[1] - 24], pos_3d: null },
+          { id: o2Id, atomic_num: 8, formal_charge: -1, radical_electrons: 0, implicit_h: 0, lone_pairs: 3, pos_2d: [cTarget.pos_2d[0] + 76, cTarget.pos_2d[1] + 24], pos_3d: null },
+        );
+        const nb = Math.max(...g.bonds.map((x) => x.id), 10) + 1;
+        g.bonds.push(
+          { id: nb, from: cTarget.id, to: nId, order: 1, stereo: 'None', is_aromatic: false },
+          { id: nb + 1, from: nId, to: o1Id, order: 2, stereo: 'None', is_aromatic: false },
+          { id: nb + 2, from: nId, to: o2Id, order: 1, stereo: 'None', is_aromatic: false },
+        );
+        g.atoms.forEach((a) => { a.pos_3d = null; });
+        g.sdf_3d = null;
+        const prodG = analyzeGraphLocal(g, false).graph;
+        const pf = computeSummary(prodG).formula;
+        return buildBalancedResult({
+          reactantNodes: [orgNode, hno3],
+          catalystNodes: [h2so4],
+          products: [
+            { title: `硝基芳烃 (${pf})`, graph: prodG },
+            { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+          ],
+          title: `芳烃混酸硝化（${orgNode.title} + HNO₃ —[浓 H₂SO₄]→ ${pf} + H₂O）`,
+          summary: '浓硫酸质子化硝酸产生强亲电试剂硝酰阳离子（NO₂⁺），进攻芳环完成亲电取代（SₑAr）。',
+          stepLabel: 'SₑAr 混酸硝化',
+          reagentsText: 'HNO₃ / 浓 H₂SO₄',
+          reactionClass: 'aromatic_nitration',
+          deltaGKjMol: -118,
+          cond,
+        });
+      }
+
+      // (d) 卤代烃醇碱消去（E2）：R-CH2-CH2-X + NaOH/KOH (protic_alcohol) -> 烯烃 + NaX + H2O
+      if ((naoh || koh) && selectedNodes.length === 2 && cond?.solvent === 'protic_alcohol') {
+        const alk = (naoh ?? koh)!;
+        const metalZ = naoh ? 11 : 19;
+        const halAtom = orgG.atoms.find((a) => a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53);
+        if (halAtom) {
+          const cxEdge = (orgAdj.get(halAtom.id) ?? []).find((e) => e.order === 1 && orgMap.get(e.to)?.atomic_num === 6);
+          if (cxEdge) {
+            const alphaC = orgMap.get(cxEdge.to)!;
+            const betaEdge = (orgAdj.get(alphaC.id) ?? []).find((e) => !e.isArom && e.order === 1 && e.to !== halAtom.id && orgMap.get(e.to)?.atomic_num === 6 && (orgMap.get(e.to)?.implicit_h ?? 0) >= 1);
+            if (betaEdge) {
+              const g = cloneGraph(orgG);
+              g.atoms = g.atoms.filter((a) => a.id !== halAtom.id);
+              g.bonds = g.bonds.filter((b) => b.from !== halAtom.id && b.to !== halAtom.id);
+              const ccBond = g.bonds.find((b) => b.id === betaEdge.bondId)!;
+              ccBond.order = 2;
+              const betaC = g.atoms.find((a) => a.id === betaEdge.to)!;
+              betaC.implicit_h = Math.max(0, (betaC.implicit_h ?? 1) - 1);
+              g.atoms.forEach((a) => { a.pos_3d = null; });
+              g.sdf_3d = null;
+              const prodG = analyzeGraphLocal(g, false).graph;
+              const pf = computeSummary(prodG).formula;
+              const halSym = halAtom.atomic_num === 17 ? 'Cl' : halAtom.atomic_num === 35 ? 'Br' : 'I';
+              const mSym = metalZ === 11 ? 'Na' : 'K';
+              return buildBalancedResult({
+                reactantNodes: [orgNode, alk],
+                products: [
+                  { title: `消去烯烃 (${pf})`, graph: prodG },
+                  { title: `${mSym}${halSym}`, graph: gMetalHalide(metalZ, 1, halAtom.atomic_num) },
+                  { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+                ],
+                title: `卤代烃醇碱消去（${orgNode.title} + ${alk.title} —[醇, Δ]→ ${pf} + ${mSym}${halSym} + H₂O）`,
+                summary: '强碱在醇溶剂加热条件下夺取 β-H 与离去卤素协同发生 E2 消去生成烯烃。',
+                stepLabel: 'E2 碱促消去',
+                reagentsText: `${alk.title} / 醇 · 加热`,
+                reactionClass: 'elimination_e2',
+                deltaGKjMol: -54,
+                cond,
+              });
+            }
+          }
+        }
+      }
+
+      // (e) 醇酸催化分子内脱水消去：R-CH2-CH2-OH + 浓 H2SO4 (T >= 420 K) -> 烯烃 + H2O
+      if (h2so4 && selectedNodes.length === 2 && (cond?.tempK ?? 298.15) >= 420) {
+        const ohAtom = orgG.atoms.find((a) => a.atomic_num === 8 && (a.implicit_h ?? 0) === 1 && (orgAdj.get(a.id) ?? []).length === 1);
+        if (ohAtom) {
+          const coEdge = (orgAdj.get(ohAtom.id) ?? [])[0];
+          const alphaC = orgMap.get(coEdge.to);
+          if (alphaC && alphaC.atomic_num === 6) {
+            const betaEdge = (orgAdj.get(alphaC.id) ?? []).find((e) => !e.isArom && e.order === 1 && e.to !== ohAtom.id && orgMap.get(e.to)?.atomic_num === 6 && (orgMap.get(e.to)?.implicit_h ?? 0) >= 1);
+            if (betaEdge) {
+              const g = cloneGraph(orgG);
+              g.atoms = g.atoms.filter((a) => a.id !== ohAtom.id);
+              g.bonds = g.bonds.filter((b) => b.from !== ohAtom.id && b.to !== ohAtom.id);
+              const ccBond = g.bonds.find((b) => b.id === betaEdge.bondId)!;
+              ccBond.order = 2;
+              const betaC = g.atoms.find((a) => a.id === betaEdge.to)!;
+              betaC.implicit_h = Math.max(0, (betaC.implicit_h ?? 1) - 1);
+              g.atoms.forEach((a) => { a.pos_3d = null; });
+              g.sdf_3d = null;
+              const prodG = analyzeGraphLocal(g, false).graph;
+              const pf = computeSummary(prodG).formula;
+              return buildBalancedResult({
+                reactantNodes: [orgNode],
+                catalystNodes: [h2so4],
+                products: [
+                  { title: `脱水烯烃 (${pf})`, graph: prodG },
+                  { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+                ],
+                title: `醇酸催化分子内脱水（${orgNode.title} —[浓 H₂SO₄, 170°C]→ ${pf} + H₂O）`,
+                summary: '浓硫酸在高温下催化醇羟基质子化离去并脱去 β-H 生成烯烃与水。',
+                stepLabel: '醇分子内脱水',
+                reagentsText: '浓 H₂SO₄ · 170°C',
+                reactionClass: 'elimination_e1',
+                deltaGKjMol: -28,
+                cond,
+              });
+            }
+          }
+        }
+      }
+
+      // (f) 醇铜/银催化氧化：R-CH2-OH + O2 + Cu/Ag -> R-CHO/R2C=O + H2O；醛催化氧化：R-CHO + O2 -> R-COOH
+      const o2Node = get('O2');
+      const cuAgCat = selectedNodes.find((n) => {
+        const f = computeSummary(n.graph).formula;
+        return f === 'Cu' || f === 'Ag';
+      });
+      if (o2Node && cuAgCat && selectedNodes.length === 3) {
+        const ohAtom = orgG.atoms.find((a) => a.atomic_num === 8 && (a.implicit_h ?? 0) === 1 && (orgAdj.get(a.id) ?? []).length === 1);
+        if (ohAtom) {
+          const coEdge = (orgAdj.get(ohAtom.id) ?? [])[0];
+          const alphaC = orgMap.get(coEdge.to);
+          if (alphaC && alphaC.atomic_num === 6 && (alphaC.implicit_h ?? 0) >= 1) {
+            const g = cloneGraph(orgG);
+            const cA = g.atoms.find((a) => a.id === alphaC.id)!;
+            const oA = g.atoms.find((a) => a.id === ohAtom.id)!;
+            cA.implicit_h = Math.max(0, (cA.implicit_h ?? 1) - 1);
+            oA.implicit_h = 0;
+            const b = g.bonds.find((x) => x.id === coEdge.bondId)!;
+            b.order = 2;
+            g.atoms.forEach((a) => { a.pos_3d = null; });
+            g.sdf_3d = null;
+            const prodG = analyzeGraphLocal(g, false).graph;
+            const pf = computeSummary(prodG).formula;
+            return buildBalancedResult({
+              reactantNodes: [orgNode, o2Node],
+              catalystNodes: [cuAgCat],
+              products: [
+                { title: `氧化羰基产物 (${pf})`, graph: prodG },
+                { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+              ],
+              title: `醇催化氧化（2 ${orgNode.title} + O₂ —[${cuAgCat.title}, Δ]→ 2 ${pf} + 2 H₂O）`,
+              summary: `在 ${cuAgCat.title} 催化加热下，醇的羟基氢与 α-C–H 脱氢氧化生成醛/酮与水。`,
+              stepLabel: `${cuAgCat.title} 催化氧化`,
+              reagentsText: `O₂ / ${cuAgCat.title} · 加热`,
+              reactionClass: 'catalytic_oxidation',
+              deltaGKjMol: -185,
+              cond,
+            });
+          }
+        }
+      }
+      if (o2Node && selectedNodes.length === 2 && (cond?.tempK ?? 298.15) < 600) {
+        const aldC = orgG.atoms.find((a) => a.atomic_num === 6 && (a.implicit_h ?? 0) >= 1 && (orgAdj.get(a.id) ?? []).some((e) => e.order === 2 && orgMap.get(e.to)?.atomic_num === 8) && !(orgAdj.get(a.id) ?? []).some((e) => e.order === 1 && orgMap.get(e.to)?.atomic_num === 8));
+        if (aldC) {
+          const g = cloneGraph(orgG);
+          const cA = g.atoms.find((a) => a.id === aldC.id)!;
+          cA.implicit_h = Math.max(0, (cA.implicit_h ?? 1) - 1);
+          const oId = nextAtomId();
+          g.atoms.push({ id: oId, atomic_num: 8, formal_charge: 0, radical_electrons: 0, implicit_h: 1, lone_pairs: 2, pos_2d: [cA.pos_2d[0] + 42, cA.pos_2d[1] + 24], pos_3d: null });
+          g.bonds.push({ id: Math.max(...g.bonds.map((x) => x.id), 10) + 1, from: cA.id, to: oId, order: 1, stereo: 'None', is_aromatic: false });
+          g.atoms.forEach((a) => { a.pos_3d = null; });
+          g.sdf_3d = null;
+          const prodG = analyzeGraphLocal(g, false).graph;
+          const pf = computeSummary(prodG).formula;
+          return buildBalancedResult({
+            reactantNodes: [orgNode, o2Node],
+            products: [{ title: `羧酸产物 (${pf})`, graph: prodG }],
+            title: `醛催化氧化成羧酸（2 ${orgNode.title} + O₂ → 2 ${pf}）`,
+            summary: '醛基 C–H 键易被氧气氧化插入氧原子转化为对应羧酸。',
+            stepLabel: '醛氧化成酸',
+            reagentsText: 'O₂ · 催化氧化',
+            reactionClass: 'catalytic_oxidation',
+            deltaGKjMol: -260,
+            cond,
+          });
+        }
+      }
+
+      // (g) 酯的酸催化水解：R-C(=O)-O-R' + H2O + H2SO4 -> R-COOH + R'-OH
+      if (h2o && h2so4 && selectedNodes.length === 3) {
+        let cleaveId: number | null = null;
+        let acylCId = -1;
+        let alkOId = -1;
+        for (const a of orgG.atoms) {
+          if (a.atomic_num !== 6) continue;
+          const nbs = orgAdj.get(a.id) ?? [];
+          if (!nbs.some((e) => e.order === 2 && orgMap.get(e.to)?.atomic_num === 8)) continue;
+          for (const e of nbs) {
+            if (e.order !== 1) continue;
+            const oA = orgMap.get(e.to);
+            if (!oA || oA.atomic_num !== 8 || (oA.implicit_h ?? 0) > 0) continue;
+            if ((orgAdj.get(oA.id) ?? []).some((oe) => oe.to !== a.id && orgMap.get(oe.to)?.atomic_num === 6)) {
+              cleaveId = e.bondId;
+              acylCId = a.id;
+              alkOId = oA.id;
+              break;
+            }
+          }
+          if (cleaveId !== null) break;
+        }
+        if (cleaveId !== null) {
+          const g = cloneGraph(orgG);
+          const remBonds = g.bonds.filter((b) => b.id !== cleaveId);
+          const cAdj = new Map<number, number[]>();
+          for (const a of g.atoms) cAdj.set(a.id, []);
+          for (const b of remBonds) { cAdj.get(b.from)?.push(b.to); cAdj.get(b.to)?.push(b.from); }
+          const comp = (start: number) => {
+            const s = new Set<number>([start]);
+            const q = [start];
+            while (q.length) { const u = q.shift()!; for (const v of cAdj.get(u) ?? []) if (!s.has(v)) { s.add(v); q.push(v); } }
+            return s;
+          };
+          const acylSet = comp(acylCId);
+          const alkSet = comp(alkOId);
+          if (!acylSet.has(alkOId)) {
+            const oNewId = nextAtomId();
+            const acylC = g.atoms.find((a) => a.id === acylCId)!;
+            const acidAtoms = g.atoms.filter((a) => acylSet.has(a.id)).map((a) => ({ ...a, pos_3d: null }));
+            acidAtoms.push({ id: oNewId, atomic_num: 8, formal_charge: 0, radical_electrons: 0, implicit_h: 1, lone_pairs: 2, pos_2d: [acylC.pos_2d[0] + 42, acylC.pos_2d[1] + 20], pos_3d: null });
+            const acidBonds = remBonds.filter((b) => acylSet.has(b.from) && acylSet.has(b.to)).map((b) => ({ ...b }));
+            acidBonds.push({ id: Math.max(...g.bonds.map((x) => x.id), 10) + 1, from: acylCId, to: oNewId, order: 1, stereo: 'None', is_aromatic: false });
+            const acidG = analyzeGraphLocal({ ...g, id: 'gr-acid-hyd', atoms: acidAtoms, bonds: acidBonds, sdf_3d: null }, false).graph;
+
+            const alcAtoms = g.atoms.filter((a) => alkSet.has(a.id)).map((a) => ({ ...a, pos_3d: null, implicit_h: a.id === alkOId ? (a.implicit_h ?? 0) + 1 : a.implicit_h }));
+            const alcBonds = remBonds.filter((b) => alkSet.has(b.from) && alkSet.has(b.to)).map((b) => ({ ...b }));
+            const alcG = analyzeGraphLocal({ ...g, id: 'gr-alc-hyd', atoms: alcAtoms, bonds: alcBonds, sdf_3d: null }, false).graph;
+            return buildBalancedResult({
+              reactantNodes: [orgNode, h2o],
+              catalystNodes: [h2so4],
+              products: [
+                { title: `羧酸 (${computeSummary(acidG).formula})`, graph: acidG },
+                { title: `醇 (${computeSummary(alcG).formula})`, graph: alcG },
+              ],
+              title: `酯酸催化水解（${orgNode.title} + H₂O ⇌ 羧酸 + 醇）`,
+              summary: '在稀硫酸催化加热下，酯与水发生可逆水解生成对应羧酸和醇。',
+              stepLabel: '酯酸催化水解',
+              reagentsText: 'H₂O / H₂SO₄ · Δ',
+              reactionClass: 'ester_hydrolysis',
+              deltaGKjMol: -6,
+              cond,
+            });
+          }
+        }
+      }
+
+      // (h) 烷烃自由基卤代：C_nH_{2n+2} + Cl2/Br2 -> 卤代烷 + HX
+      const halGas = get('Cl2') ?? get('Br2');
+      if (halGas && selectedNodes.length === 2 && orgG.atoms.every((a) => a.atomic_num === 6 || a.atomic_num === 1) && orgG.bonds.every((b) => !b.is_aromatic && b.order === 1)) {
+        const cTarget = orgG.atoms.find((a) => a.atomic_num === 6 && (a.implicit_h ?? 0) >= 1);
+        if (cTarget) {
+          const halZ = computeSummary(halGas.graph).formula === 'Cl2' ? 17 : 35;
+          const g = cloneGraph(orgG);
+          const cA = g.atoms.find((a) => a.id === cTarget.id)!;
+          cA.implicit_h = Math.max(0, (cA.implicit_h ?? 1) - 1);
+          const xId = nextAtomId();
+          g.atoms.push({ id: xId, atomic_num: halZ, formal_charge: 0, radical_electrons: 0, implicit_h: 0, lone_pairs: 3, pos_2d: [cA.pos_2d[0] + 42, cA.pos_2d[1]], pos_3d: null });
+          g.bonds.push({ id: Math.max(...g.bonds.map((x) => x.id), 10) + 1, from: cA.id, to: xId, order: 1, stereo: 'None', is_aromatic: false });
+          g.atoms.forEach((a) => { a.pos_3d = null; });
+          g.sdf_3d = null;
+          const prodG = analyzeGraphLocal(g, false).graph;
+          const pf = computeSummary(prodG).formula;
+          const hxSym = halZ === 17 ? 'HCl' : 'HBr';
+          return buildBalancedResult({
+            reactantNodes: [orgNode, halGas],
+            products: [
+              { title: `一卤代烷 (${pf})`, graph: prodG },
+              { title: `${hxSym}↑`, graph: gHX(halZ), spinLabel: '气体 ↑' },
+            ],
+            title: `烷烃自由基卤代（${orgNode.title} + ${halGas.title} → ${pf} + ${hxSym}）`,
+            summary: '光照或加热下卤素均裂引发自由基链式取代反应，生成卤代烷与卤化氢。',
+            stepLabel: '自由基取代',
+            reagentsText: `${halGas.title} · hν / Δ`,
+            reactionClass: 'radical_substitution',
+            deltaGKjMol: -102,
+            cond,
+          });
+        }
+      }
+
+      // (i) 有机物高温完全燃烧：C_xH_yO_z + O2 (T >= 600 K) -> CO2 + H2O
+      if (o2Node && selectedNodes.length === 2 && (cond?.tempK ?? 298.15) >= 600 && orgG.atoms.every((a) => a.atomic_num === 6 || a.atomic_num === 1 || a.atomic_num === 8)) {
+        return buildBalancedResult({
+          reactantNodes: [orgNode, o2Node],
+          products: [
+            { title: '二氧化碳 (CO₂↑)', graph: gCO2(), spinLabel: '气体 ↑' },
+            { title: '水 (H₂O)', graph: gH2O(), spinLabel: '产物' },
+          ],
+          title: `有机物完全燃烧（${orgNode.title} + O₂ —[点燃]→ CO₂ + H₂O）`,
+          summary: '烃或含氧有机物在足量氧气中点燃发生剧烈放热氧化，完全燃烧生成 CO₂ 与 H₂O。',
+          stepLabel: '完全燃烧',
+          reagentsText: 'O₂ · 点燃',
+          reactionClass: 'combustion',
+          deltaGKjMol: -890,
           cond,
         });
       }
@@ -779,6 +1265,101 @@ export function deduceGeneralInorganicAndOrganicRules(
     });
   }
 
+  // === 11b. 浓/稀硝酸氧化非金属单质及共价磷硫化物（P4S3 / P4 / P / S / C） ===
+  if (hno3) {
+    const isDiluteHno3 = /稀|dilute/i.test(hno3.title) && !/浓|conc|发烟/i.test(hno3.title);
+    const p4s3Node = get('P4S3');
+    const pNode = get('P4') ?? get('P');
+    const sNode = get('S') ?? get('S8');
+    const cNode = get('C');
+    if (p4s3Node) {
+      if (isDiluteHno3 && h2o) {
+        return buildBalancedResult({
+          reactantNodes: [p4s3Node, hno3, h2o],
+          products: [
+            { title: '磷酸 (H₃PO₄)', graph: gH3PO4() },
+            { title: '硫酸 (H₂SO₄)', graph: gH2SO4() },
+            { title: '一氧化氮 (NO↑)', graph: gNO(), spinLabel: '无色气体 ↑' },
+          ],
+          title: '稀硝酸氧化三硫化四磷（3 P₄S₃ + 38 HNO₃(稀) + 8 H₂O → 12 H₃PO₄ + 9 H₂SO₄ + 38 NO↑）',
+          summary: '稀硝酸将三硫化四磷（P₄S₃）完全氧化为磷酸（H₃PO₄）与硫酸（H₂SO₄），自身还原为无色 NO 气体（遇空气迅速氧化为红棕色 NO₂）。',
+          stepLabel: '稀硝酸彻底氧化',
+          reagentsText: '38e⁻/mol P₄S₃ · 放热剧烈',
+          reactionClass: 'inorganic_redox_fast',
+          deltaGKjMol: -3950,
+          cond,
+        });
+      }
+      return buildBalancedResult({
+        reactantNodes: [p4s3Node, hno3],
+        products: [
+          { title: '磷酸 (H₃PO₄)', graph: gH3PO4() },
+          { title: '硫酸 (H₂SO₄)', graph: gH2SO4() },
+          { title: '二氧化氮 (NO₂↑)', graph: gNO2(), spinLabel: '红棕色气体 ↑' },
+          { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+        ],
+        title: '浓硝酸氧化三硫化四磷（P₄S₃ + 38 HNO₃(浓) → 4 H₃PO₄ + 3 H₂SO₄ + 38 NO₂↑ + 10 H₂O）',
+        summary: '浓硝酸作为强氧化性酸将 P₄S₃ 中 P 与 S 彻底氧化至最高价含氧酸（H₃PO₄ + H₂SO₄，每摩尔 P₄S₃ 失 38e⁻），自身还原为大量红棕色 NO₂ 气体并伴随强烈放热。',
+        stepLabel: '浓硝酸彻底氧化',
+        reagentsText: '38e⁻/mol P₄S₃ · 红棕色 NO₂↑',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -4013,
+        cond,
+      });
+    }
+    if (pNode) {
+      return buildBalancedResult({
+        reactantNodes: [pNode, hno3],
+        products: [
+          { title: '磷酸 (H₃PO₄)', graph: gH3PO4() },
+          { title: '二氧化氮 (NO₂↑)', graph: gNO2(), spinLabel: '红棕色气体 ↑' },
+          { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+        ],
+        title: `浓硝酸氧化单质磷（${computeSummary(pNode.graph).formula === 'P4' ? 'P₄ + 20 HNO₃(浓) → 4 H₃PO₄ + 20 NO₂↑ + 4 H₂O' : 'P + 5 HNO₃(浓) → H₃PO₄ + 5 NO₂↑ + H₂O'}）`,
+        summary: '浓硝酸将单质磷彻底氧化为磷酸（H₃PO₄），自身还原为红棕色 NO₂ 气体。',
+        stepLabel: '浓硝酸氧化',
+        reagentsText: '氧化还原 · NO₂↑',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -640,
+        cond,
+      });
+    }
+    if (sNode) {
+      return buildBalancedResult({
+        reactantNodes: [sNode, hno3],
+        products: [
+          { title: '硫酸 (H₂SO₄)', graph: gH2SO4() },
+          { title: '二氧化氮 (NO₂↑)', graph: gNO2(), spinLabel: '红棕色气体 ↑' },
+          { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+        ],
+        title: '浓硝酸氧化单质硫（S + 6 HNO₃(浓) → H₂SO₄ + 6 NO₂↑ + 2 H₂O）',
+        summary: '浓硝酸加热下将单质硫氧化至 +6 价硫酸，自身还原为红棕色 NO₂ 气体。',
+        stepLabel: '浓硝酸氧化',
+        reagentsText: '氧化还原 · NO₂↑',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -510,
+        cond,
+      });
+    }
+    if (cNode) {
+      return buildBalancedResult({
+        reactantNodes: [cNode, hno3],
+        products: [
+          { title: '二氧化碳 (CO₂↑)', graph: gCO2(), spinLabel: '气体 ↑' },
+          { title: '二氧化氮 (NO₂↑)', graph: gNO2(), spinLabel: '红棕色气体 ↑' },
+          { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+        ],
+        title: '浓硝酸氧化碳单质（C + 4 HNO₃(浓) → CO₂↑ + 4 NO₂↑ + 2 H₂O）',
+        summary: '热浓硝酸将碳单质氧化为 CO₂，自身还原为红棕色 NO₂ 气体。',
+        stepLabel: '浓硝酸氧化',
+        reagentsText: '加热 · CO₂↑ + NO₂↑',
+        reactionClass: 'inorganic_redox_fast',
+        deltaGKjMol: -390,
+        cond,
+      });
+    }
+  }
+
   // === 12. 卤素歧化、非金属氧化还原 (Cl2+NaOH, Cl2+H2O, H2S+Cl2, SO2+H2S, NO+O2, NO2+H2O) ===
   if (cl2 && (naoh || koh)) {
     const alk = (naoh ?? koh)!;
@@ -1000,6 +1581,142 @@ export function deduceGeneralInorganicAndOrganicRules(
       reagentsText: 'S₂O₃²⁻ + 2 H⁺ → S↓ + SO₂↑ + H₂O',
       reactionClass: 'inorganic_redox_fast',
       deltaGKjMol: -48,
+      cond,
+    });
+  }
+
+  // === 12b. 补齐高中/大学常见无机通则：CO2+H2O、SO2+强碱、H2S+强氧化酸、两性金属Zn+强碱、Br2+H2O ===
+  const co2Node = get('CO2');
+  const so2Node = get('O2S');
+  const h2sNode = get('H2S');
+  const br2Node = get('Br2');
+  const znNode = get('Zn');
+  if (co2Node && h2o && selectedNodes.length === 2) {
+    const gH2CO3 = mkGraph('gr-h2co3', [
+      { id: 1, z: 6, x: 0, y: 0 },
+      { id: 2, z: 8, x: 0, y: -42, lp: 2 },
+      { id: 3, z: 8, x: -38, y: 24, ih: 1, lp: 2 },
+      { id: 4, z: 8, x: 38, y: 24, ih: 1, lp: 2 },
+    ], [{ from: 1, to: 2, order: 2 }, { from: 1, to: 3, order: 1 }, { from: 1, to: 4, order: 1 }]);
+    return buildBalancedResult({
+      reactantNodes: [co2Node, h2o],
+      products: [{ title: '碳酸 (H₂CO₃)', graph: gH2CO3 }],
+      title: '二氧化碳水合（CO₂ + H₂O ⇌ H₂CO₃）',
+      summary: 'CO₂ 溶于水部分水合生成弱酸碳酸（H₂CO₃），呈可逆平衡。',
+      stepLabel: '酸性氧化物水合',
+      reagentsText: '可逆水合',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -2,
+      cond,
+    });
+  }
+  if (so2Node && (naoh || koh) && selectedNodes.length === 2) {
+    const alk = (naoh ?? koh)!;
+    const mZ = naoh ? 11 : 19;
+    const mSym = naoh ? 'Na' : 'K';
+    const gSulfite = mkGraph(`gr-m2so3-${mZ}`, [
+      { id: 1, z: mZ, x: -80, y: 0, fc: 1 },
+      { id: 2, z: mZ, x: 80, y: 0, fc: 1 },
+      { id: 3, z: 16, x: 0, y: 0, lp: 1 },
+      { id: 4, z: 8, x: 0, y: -42, lp: 2 },
+      { id: 5, z: 8, x: -36, y: 24, fc: -1, lp: 3 },
+      { id: 6, z: 8, x: 36, y: 24, fc: -1, lp: 3 },
+    ], [{ from: 3, to: 4, order: 2 }, { from: 3, to: 5, order: 1 }, { from: 3, to: 6, order: 1 }]);
+    return buildBalancedResult({
+      reactantNodes: [so2Node, alk],
+      products: [
+        { title: `亚硫酸${naoh ? '钠' : '钾'} (${mSym}₂SO₃)`, graph: gSulfite },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: `二氧化硫与强碱中和（SO₂ + 2 ${mSym}OH → ${mSym}₂SO₃ + H₂O）`,
+      summary: '酸性氧化物 SO₂ 被强碱吸收生成亚硫酸盐与水（SO₂ 过量则进一步生成亚硫酸氢盐）。',
+      stepLabel: '酸性氧化物中和',
+      reagentsText: '酸碱中和',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -88,
+      cond,
+    });
+  }
+  if (h2sNode && h2so4 && /浓|conc|发烟/i.test(h2so4.title) && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [h2sNode, h2so4],
+      products: [
+        { title: '单质硫 (S↓)', graph: gSulfur(), spinLabel: '淡黄色沉淀 ↓' },
+        { title: '二氧化硫 (SO₂↑)', graph: gSO2(), spinLabel: '气体 ↑' },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      explicitCoeffs: { reactantCoeffs: [1, 1], productCoeffs: [1, 1, 2] },
+      title: '浓硫酸氧化硫化氢（H₂S + H₂SO₄(浓) → S↓ + SO₂↑ + 2 H₂O）',
+      summary: '浓硫酸将强还原性 H₂S 氧化为单质硫，自身还原为 SO₂（因此不能用浓硫酸干燥 H₂S）。',
+      stepLabel: '氧化还原',
+      reagentsText: '浓 H₂SO₄ · S↓ + SO₂↑',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -112,
+      cond,
+    });
+  }
+  if (h2sNode && hno3 && selectedNodes.length === 2) {
+    const isDil = /稀|dilute/i.test(hno3.title) && !/浓|conc/i.test(hno3.title);
+    return buildBalancedResult({
+      reactantNodes: [h2sNode, hno3],
+      products: [
+        { title: '单质硫 (S↓)', graph: gSulfur(), spinLabel: '淡黄色沉淀 ↓' },
+        isDil
+          ? { title: '一氧化氮 (NO↑)', graph: gNO(), spinLabel: '气体 ↑' }
+          : { title: '二氧化氮 (NO₂↑)', graph: gNO2(), spinLabel: '红棕色气体 ↑' },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: isDil
+        ? '稀硝酸氧化硫化氢（3 H₂S + 2 HNO₃(稀) → 3 S↓ + 2 NO↑ + 4 H₂O）'
+        : '浓硝酸氧化硫化氢（H₂S + 2 HNO₃(浓) → S↓ + 2 NO₂↑ + 2 H₂O）',
+      summary: '硝酸将 H₂S 氧化析出单质硫，自身还原为氮氧化物气体。',
+      stepLabel: '硝酸氧化 H₂S',
+      reagentsText: isDil ? '稀 HNO₃ · NO↑' : '浓 HNO₃ · NO₂↑',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -210,
+      cond,
+    });
+  }
+  if (znNode && (naoh || koh) && selectedNodes.length === 2) {
+    const alk = (naoh ?? koh)!;
+    const mZ = naoh ? 11 : 19;
+    const mSym = naoh ? 'Na' : 'K';
+    const gZincate = mkGraph(`gr-m2zno2-${mZ}`, [
+      { id: 1, z: mZ, x: -72, y: 0, fc: 1 },
+      { id: 2, z: mZ, x: 72, y: 0, fc: 1 },
+      { id: 3, z: 30, x: 0, y: 0 },
+      { id: 4, z: 8, x: -34, y: 0, fc: -1, lp: 3 },
+      { id: 5, z: 8, x: 34, y: 0, fc: -1, lp: 3 },
+    ], [{ from: 3, to: 4, order: 1 }, { from: 3, to: 5, order: 1 }]);
+    const gH2 = mkGraph('gr-h2-zn', [{ id: 1, z: 1, x: -16, y: 0 }, { id: 2, z: 1, x: 16, y: 0 }], [{ from: 1, to: 2, order: 1 }]);
+    return buildBalancedResult({
+      reactantNodes: [znNode, alk],
+      products: [
+        { title: `锌酸${naoh ? '钠' : '钾'} (${mSym}₂ZnO₂)`, graph: gZincate },
+        { title: '氢气 (H₂↑)', graph: gH2, spinLabel: '气体 ↑' },
+      ],
+      title: `两性金属锌与强碱反应（Zn + 2 ${mSym}OH → ${mSym}₂ZnO₂ + H₂↑）`,
+      summary: '两性金属锌溶于强碱溶液（水相生成四羟基合锌酸盐 [Zn(OH)₄]²⁻）并放出氢气。',
+      stepLabel: '两性金属溶碱',
+      reagentsText: `${mSym}OH(aq) · 放 H₂↑`,
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -78,
+      cond,
+    });
+  }
+  if (br2Node && h2o && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [br2Node, h2o],
+      products: [
+        { title: '氢溴酸 (HBr)', graph: gHX(35) },
+        { title: '次溴酸 (HBrO)', graph: gHXO(35) },
+      ],
+      title: '溴水歧化反应（Br₂ + H₂O ⇌ HBr + HBrO）',
+      summary: '液溴溶于水发生可逆歧化，生成氢溴酸与次溴酸。',
+      stepLabel: '卤素水相歧化',
+      reagentsText: 'Br₂(aq) 歧化',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -12,
       cond,
     });
   }
