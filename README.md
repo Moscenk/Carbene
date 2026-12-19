@@ -51,6 +51,15 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
+### v0.8.1 新特性亮点
+- **无机 GEM 热力学基线补全、足量/过量自动化学计量分配与 `P₄S₃ + 浓 HNO₃` 修复**：
+  - 扩充 `thermo_supplement.json` 45 种 298.15 K 标准无机物热力学基线（含 `P₄S₃`、`H₃PO₄`、`HNO₃`、`NO₂/NO`、`KMnO₄`、`BaO₂`、重金属硫化物及常见铵盐/锌盐/碳酸氢盐/磷酸盐/硅酸盐），并在 Rust GEM 端接入基于 Pauling 共价键能的三律估算器，彻底消除无机热力学缺失基线回退；
+  - 支持「足量 / 过量」反应物自动按化学计量放大进料摩尔数，修复 `HNO₃` 强氧化体系常温动力学过滤（抑制 `P₄O₁₀`、`H₂S`、`N₂` 等非物理产物），实测 `38 HNO₃ + P₄S₃ ⟶ 4 H₃PO₄(s) + 38 NO₂(g) + 10 H₂O(l) + 3 H₂SO₄(l)`（$\Delta G = -4013.3\text{ kJ/mol}$）；
+  - 纯无机强氧化体系默认推荐水相或浓酸自身液相（不再错误推荐 DCM，亦不显式禁用任何溶剂）；
+- **高中/大学经典有机与无机通则全量覆盖（`120/120 PASS`）与 UI 细节修复**：
+  - 补全炔烃加成、烯烃水合、苯硝化/加氢（兼容 Kekulé 写法）、卤代烃醇相 E2 消去、醇脱水与 Cu/Ag 催化氧化、醛氧化、酯酸催化水解、烷烃卤代、燃烧及 `H₂S + 浓 H₂SO₄/HNO₃`、`Zn + NaOH`、重金属硫化物 $K_{sp}$ 沉淀与 `Al + 稀酸` 置换等通则；
+  - 彻底去除搜索输入框遗留底部边框线。
+
 ### v0.8.0 新特性亮点
 - **分子检查器五栏重构（`视图 · 物化 · 立体 · 波谱 · 模板`）与 3D 视角工具栏**：
   - 将右侧分子检查器重组为逻辑清晰的五大栏目：**视图**（3D 构象 / 表面 / 轨道 + 新增浮动 3D 视角工具栏，支持缩放、四向 30° 旋转、自动旋转与重置居中）、**物化**（理化/pKa、量化/轨道、配位分析 CFT 三子标签）、**立体**（CIP `R/S` 与 `E/Z`、杂化/VSEPR 及统一归入的异构体/互变/共振展开器）、**波谱**、**模板**；
@@ -260,6 +269,16 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v0.8.1
+
+- **Inorganic GEM Thermodynamic Baselines, Excess Stoichiometry Auto-Scaling & `P₄S₃ + Conc. HNO₃` Fix**:
+  - Expands `thermo_supplement.json` with 45 standard 298.15 K inorganic baselines (`P₄S₃`, `H₃PO₄`, `HNO₃`, `NO₂/NO`, `KMnO₄`, `BaO₂`, heavy-metal sulfides, ammonium/zinc/bicarbonate/phosphate/silicate salts) and adds a Pauling covalent bond-energy estimator in Rust GEM to eliminate missing-baseline fallbacks.
+  - Auto-scales excess/sufficient (`足量`/`过量`) reactant molar inputs and refines ambient kinetic filters for strong oxidizing acids, yielding `38 HNO₃ + P₄S₃ ⟶ 4 H₃PO₄(s) + 38 NO₂(g) + 10 H₂O(l) + 3 H₂SO₄(l)` ($\Delta G = -4013.3\text{ kJ/mol}$).
+  - Recommends aqueous or neat concentrated acid media for inorganic strong-oxidant systems instead of DCM, without explicitly banning user-selectable solvents.
+- **Broadened Organic/Inorganic General Rules (`120/120 PASS`) & Search-Input Polish**:
+  - Adds general rules for alkyne addition, alkene hydration, benzene nitration/hydrogenation (Kekulé-compatible), haloalkane E2 elimination in alcohols, alcohol dehydration & Cu/Ag oxidation, aldehyde oxidation, acid-catalyzed ester hydrolysis, alkane halogenation, combustion, `H₂S + conc. H₂SO₄/HNO₃`, `Zn + NaOH`, heavy-metal sulfide $K_{sp}$ precipitation, and `Al + dilute acid` displacement.
+  - Removes the residual bottom underline on search inputs.
 
 ### What's New in v0.8.0
 

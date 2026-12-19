@@ -2112,7 +2112,7 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
       []
     );
   }
-  // Rule 2: 强氧化剂优先耐氧化介质（纯无机体系严禁推荐 DCM/有机溶剂，走水相或浓酸自身液相；有机底物再用 DCM/乙腈）
+  // Rule 2: 强氧化剂优先耐氧化介质（纯无机体系优先水相或浓酸自身液相；有机底物再匹配 DCM/乙腈）
   if (hasStrongOxidant) {
     const hasOxidizingMineralAcid = profiles.some(
       (p) =>
@@ -2127,9 +2127,9 @@ export function recommendOptimalSolvent(nodes: CanvasNode[], tempK?: number): So
         'water',
         '水 H₂O（或浓酸自身液相）',
         hasOxidizingMineralAcid
-          ? '强氧化性无机酸（如浓 HNO₃/浓 H₂SO₄/HClO₄）与无机底物反应须在水相或浓酸自身液相中控温进行，严禁使用 DCM/CCl₄ 或醚/醇/DMSO/DMF 等有机溶剂（易相分离暴沸或剧烈氧化爆炸）'
-          : '高锰酸盐/铬酸盐等纯无机强氧化剂在水相中电离溶解稳定，严禁使用 DCM、THF/乙醚、DMSO/DMF 或醇类有机溶剂',
-        ['dcm', 'ccl4', 'anhydrous_thf', 'protic_alcohol', 'dmso', 'dmf', 'toluene', 'acetonitrile'],
+          ? '强氧化性无机酸（如浓 HNO₃/浓 H₂SO₄/HClO₄）与无机底物反应宜在水相或浓酸自身液相中控温进行（有机溶剂易相分离或被氧化）'
+          : '高锰酸盐/铬酸盐等纯无机强氧化剂在水相中电离溶解稳定，宜优先选用水相',
+        [],
         ['neat']
       );
     }
