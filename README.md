@@ -15,9 +15,11 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-1446A0?style=flat-square&logo=gnu&logoColor=white)](COPYING)
 
 <!-- Row 2: Tech Stack, Runtime & Demo -->
-[![Rust](https://img.shields.io/badge/Rust-Core-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
-[![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
+[![Rust](https://img.shields.io/badge/Rust-2024_Edition-B7410E?style=flat-square&logo=rust&logoColor=white)](crates/chem-core)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?style=flat-square&logo=typescript&logoColor=white)](package.json)
+[![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)](package.json)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](vite.config.ts)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](src/index.css)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
 [![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
@@ -37,7 +39,9 @@
 
 ![Carbene v0.8.2 瑞士包豪斯四阶语义 UI、统一反应执行管线、宏观实验引擎与全平台分级架构](docs/assets/editions-architecture-v080.png)
 
-![Carbene v0.8.2 瑞士包豪斯暖白工作台：Carbene 旗舰五步教学路线全局排布、纯黑主行动按钮与平台徽标、包豪斯红大类选择、实心深蓝白字细分选择，以及右侧实时 3D 分子静电势表面与底部化学计量投料收率栏](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.9.0 瑞士包豪斯暖白工作台：三反应演示画布（明矾沉淀 · P₄S₃ 氧化 · 苯原位溴代 FeBr₃ 催化）、单色顶栏图标、可完全收起底部计量栏与右侧检查器召回按钮](docs/assets/screenshot-carbene-route.png)
+
+![Carbene v0.9.0 宏观实验引擎（Macro Lab）：自适应动力学时间轴、干态试管/液相烧瓶/集气装置、实时色变与气体产率曲线](docs/assets/screenshot-macro-lab.png)
 
 ---
 
@@ -50,6 +54,20 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v0.9.0 新特性亮点
+- **全栈语言与构建链跃迁（React 19 · TypeScript 7 · Vite 8 · Tailwind CSS 4 · Rust 2024）**：
+  - 前端全面升级至 **React 19.3 + TypeScript 7.1 + Vite 8.4 (Rolldown) + Tailwind CSS 4.3 (`@tailwindcss/vite`)**，生产构建耗时降至 `~2.5 s`；Rust Workspace 全量迁移至 **Rust 2024 Edition**，CI / Web Demo / Android APK / Release 全线升级至 Node.js 22 并修复 Windows Release 构建中 `export_graphedit_onnx.py` 的 UTF-8 编码问题。
+- **宏观实验引擎（Macro Lab）彻底重写**：
+  - 推出真实动力学与传热驱动的宏观实验模拟器：支持**自适应时间轴**（按半衰期 $t_{1/2}$ 自动匹配 `ms / s / min / h`，支持线性/对数刻度与 `0.5× / 1× / 4×` 倍速播放）、**动态颜色插值**（如液溴红棕→无色、Cu²⁺/Fe³⁺ 络合变色）、**全量气体识别与理想气体体积曲线 $V_{\text{gas}}(t)$**（覆盖 `O₂ / HBr / HCl / NO₂ / Cl₂ / SO₂ / H₂S / NH₃ / CO₂ / H₂ / N₂`）、**沉淀平滑生长**（`AgCl / BaSO₄ / Al(OH)₃` 等）、**集总热容温升 ODE $T(t)$** 与实时 `pH(t)`；
+  - 新增**倾斜硬质试管（干态热分解）**、圆底烧瓶、导气集气、回流冷凝、Schlenk 与高压釜多装置动画 SVG；支持**单反应物热分解**（如 `KClO₃`、`CaCO₃`）、画布多反应一键切换下拉菜单及按固/液/沉淀智能分流的后处理 SOP。
+- **Web 端轻量 xTB / ReactionT5 替代引擎（`Web-Lite-xTB` & `Web-Lite-T5`）**：
+  - 在无本地 GFN2-xTB 与 ONNX 二进制的 Web Demo / 移动端浏览器中，内置纯 TS/WASM 的轻量热力学与反应预测引擎（NIST-JANAF 无机标准 $\Delta G_f^\circ$ + Benson 基团贡献 + Onsager/Born 隐式溶剂化 + 轻量化福井指数 $f^-/f^+$ + 原子守恒门控），无缝接入二阶段校验管线，显著提升浏览器端与移动端反应推演准确率。
+- **核心 Bug 修复与移动端/桌面端交互精修（`126/126 PASS` + `38/38 Rust PASS`）**：
+  - 修复 `.r2c` 画布文件打开无反应及双击/命令行直开 `.r2c`（Rust `stoich_dag` 全面保留 `catalysts` 字段与 `notes`/`overlays` 缺省容错）；
+  - 修复 `MnO₂` 催化 `KClO₃` 热分解时 `MnO₂` 催化剂消失及移动端默认水相条件下无法推演的问题（完整保留于催化剂位并给出 298 K 温度阈值提示）；
+  - 修复移动 Web 端「选择 / 拖动」工具无效导致单指全变成拖动的问题（选择模式下支持单指框选）；
+  - 顶栏「宏观实验」图标统一单色规范；多选栏「全选」按钮左侧新增图标；右侧分子检查器收起后在右边缘提供召回按钮；底部化学计量栏支持完全收起为左下角紧凑胶囊（释放移动端画布空间）。
 
 ### v0.8.2 新特性亮点
 - **反应条件栏全面重构（温度 · 压力 · 光照同行排布 + 自动单位换算 + 彩色图标状态指示器）**：
@@ -287,6 +305,19 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v0.9.0
+
+- **Full Toolchain Modernization (React 19 · TypeScript 7 · Vite 8 · Tailwind CSS 4 · Rust 2024)**:
+  - Upgrades the frontend to **React 19.3, TypeScript 7.1, Vite 8.4 (Rolldown), and Tailwind CSS 4.3 (`@tailwindcss/vite`)** (`~2.5 s` production builds) and migrates the entire Rust workspace (`chem-core`, `chem-core-wasm`, `src-tauri`) to **Rust 2024 Edition**. Updates all GitHub Actions workflows to Node.js 22 and resolves the Windows Release `cp1252` `UnicodeEncodeError` in `scripts/export_graphedit_onnx.py`.
+- **Complete Macro Lab Overhaul (`macroLabEngine.ts` + `MacroLabModal.tsx`)**:
+  - Rebuilds Macro Lab on top of Eyring kinetics, lumped thermal ODE $T(t)$, ideal-gas $V_{\text{gas}}(t)$, and dynamic reactant→product color interpolation with an **adaptive timeline** (`ms / s / min / h`, linear/log scale, `0.5× / 1× / 4×` playback), full gas & precipitate detection (`O₂`, `HBr`, `NO₂`, `Cl₂`, `AgCl`, `BaSO₄`, `Al(OH)₃`, etc.), live `pH(t)`, multi-apparatus animated SVG (including angled dry test tube for solid-state thermolysis), single-reactant decomposition support, a canvas reaction switcher, and smart solid/precipitate/organic workup SOPs.
+- **Web-Lite xTB & ReactionT5 Substitute Engine**:
+  - Adds a pure TypeScript/WASM lightweight substitute (`webLiteChemEngine.ts`) combining NIST-JANAF inorganic $\Delta G_f^\circ$ tables, Benson group additivity, Onsager/Born implicit solvation, atomic Fukui indices ($f^-/f^+$), strict atom-balance gating, and multi-class reaction prediction—bringing high-accuracy Stage 2 verification to **Web Demo** and **Mobile Web** without native binaries.
+- **Critical Bug Fixes & Desktop/Mobile UX Polish (`126/126 TS PASS` · `38/38 Rust PASS`)**:
+  - Fixes `.r2c` canvas file loading and CLI/double-click `.r2c` launch (preserving `catalysts` and optional `notes`/`overlays` in Rust `stoich_dag`).
+  - Fixes `MnO₂`-catalyzed `KClO₃` decomposition so `MnO₂` stays in the catalyst slot and works reliably under Mobile Web default conditions.
+  - Fixes Mobile Web touch selection (single-finger touch respects `select` vs `pan` mode), makes the top-right Macro Lab icon monochrome, adds an icon to **Select All**, adds a right-edge reopen button when the Molecular Inspector is collapsed, and makes the bottom Stoichiometry Bar collapse completely into a compact corner pill.
 
 ### What's New in v0.8.2
 

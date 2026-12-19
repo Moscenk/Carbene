@@ -3417,8 +3417,10 @@ export function evaluateMixtureReactivityLocal(
   }
 
   // 8d) 卤酸盐固相双温区热分解（2 KClO3 -> 2 KCl + 3 O2↑ / 2 NaClO3 -> 2 NaCl + 3 O2↑）
-  // 仅在无溶剂（neat）固相/熔融加热条件下生效：无催化剂 >= 650 K，同锅存在 MnO2/Fe2O3/CuO 催化剂时降至 >= 490 K
-  if (solvent === 'neat') {
+  // 固相/无溶剂（或高温 ≥ 450 K 干烧无水相）加热条件下生效：无催化剂 >= 650 K，同锅存在 MnO2/Fe2O3/CuO 催化剂时降至 >= 490 K
+  const hasExplicitWaterNode = profiles.some((p) => p.formula === 'H2O' || p.formula === 'OH2');
+  const isDryOrHighTempHalate = solvent === 'neat' || (tempK >= 450 && !hasExplicitWaterNode);
+  if (isDryOrHighTempHalate) {
     for (const halate of profiles) {
       const isKClO3 = halate.formula === 'ClKO3' || halate.formula === 'KClO3';
       const isNaClO3 = halate.formula === 'ClNaO3' || halate.formula === 'NaClO3';
@@ -3429,7 +3431,14 @@ export function evaluateMixtureReactivityLocal(
         return f === 'MnO2' || f === 'O2Mn' || f === 'Fe2O3' || f === 'O3Fe2' || f === 'CuO' || f === 'OCu';
       });
       const thresholdK = cat ? 490 : 650;
-      if (tempK < thresholdK) continue;
+      if (tempK < thresholdK) {
+        warnings.push(
+          cat
+            ? `${halate.title} + ${cat.title} 在当前温度（${Math.round(tempK)} K）下未达到催化分解阈值，需加热至 ≥ 490 K（约 217 °C）方可催化分解生成 ${isKClO3 ? 'KCl' : 'NaCl'} + O₂↑`
+            : `${halate.title} 无催化热分解需加热至 ≥ 650 K（约 377 °C），或加入 MnO₂ 催化剂后在 ≥ 490 K 即可分解`
+        );
+        continue;
+      }
       const saltKey = isKClO3 ? 'KCl' : 'NaCl';
       const saltTitle = isKClO3 ? '氯化钾' : '氯化钠';
       const saltGraph = buildStandardSmallGraph(saltKey);

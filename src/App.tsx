@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, Copy, Cpu, Download, GraduationCap, Plus, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Copy, Cpu, Download, GraduationCap, PanelRightOpen, Plus, Sparkles, X } from 'lucide-react';
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
@@ -9,7 +9,9 @@ import {
   isReactionModelReady,
   isTauriRuntime,
   loadCrashAutosave,
+  readChemFileByPath,
   saveCrashAutosave,
+  takeLaunchChemFile,
 } from './kernel/kernelBridge';
 import { computeSummary } from './kernel/localKernel';
 import { ensureExtendedReactionKbLoaded } from './kernel/reactionKnowledgeBase';
@@ -199,6 +201,36 @@ export const App: React.FC = () => {
       }
       // 每次重启强制重载每个物质结构与 3D 构象，杜绝旧缓存遗留（如缺 H 等）
       await useWorkspaceStore.getState().reloadAllSubstancesOnStartup();
+      // 若通过双击 .r2c 或命令行参数启动，自动导入目标工程文件
+      const launchPayload = await takeLaunchChemFile();
+      if (launchPayload && launchPayload.textContent) {
+        await useWorkspaceStore
+          .getState()
+          .importRawFile(
+            launchPayload.fileName,
+            launchPayload.extension,
+            launchPayload.textContent,
+            undefined,
+            launchPayload.filePath
+          );
+      }
+      // 监听单实例转发的双击打开文件事件
+      if (isTauriRuntime()) {
+        import('@tauri-apps/api/event')
+          .then(({ listen }) =>
+            listen<string>('carbene://open-file', async (ev) => {
+              const fp = ev.payload;
+              if (!fp) return;
+              const opened = await readChemFileByPath(fp);
+              if (opened && opened.textContent) {
+                await useWorkspaceStore
+                  .getState()
+                  .importRawFile(opened.fileName, opened.extension, opened.textContent, undefined, opened.filePath);
+              }
+            })
+          )
+          .catch(() => {});
+      }
       // T5 模型状态只在打开引擎面板时才会刷新；启动时主动探测一次，
       // 否则 reactionModelStatus 一直是 null，UI 判定「未就绪」，用户每次
       // 启动都要手动点一下开关/下载。
@@ -742,9 +774,20 @@ export const App: React.FC = () => {
 
       {/* 主工作区：左侧统一画布（无限画布 / 2D 编辑器） + 右侧可折叠 3D 与 AI 抽屉 */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+        <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
           <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
             {editingNodeId ? <Editor2DCanvas /> : <InfiniteCanvas />}
+            {!show3DDrawer && !showCopilotDrawer && (
+              <button
+                type="button"
+                onClick={() => useWorkspaceStore.getState().toggle3DDrawer()}
+                className="cb-btn-secondary absolute right-2 top-3 z-20 inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium shadow-md"
+                title="展开分子检查器（3D / 波谱 / 手性 / 模板 / 物化）"
+              >
+                <PanelRightOpen className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">检查器</span>
+              </button>
+            )}
           </div>
 
           {/* 上下文自适应生长：检测到反应边时浮现投料计算栏 */}

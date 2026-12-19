@@ -62,7 +62,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.8.2',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.0',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -445,6 +445,26 @@ export async function saveSmartPngFile(
   a.click();
   URL.revokeObjectURL(url);
   return defaultName;
+}
+
+export async function takeLaunchChemFile(): Promise<OpenedFilePayload | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    const filePath = await invoke<string | null>('take_launch_chem_file');
+    if (!filePath) return null;
+    return await invoke<OpenedFilePayload>('read_chem_file_by_path', { filePath });
+  } catch {
+    return null;
+  }
+}
+
+export async function readChemFileByPath(filePath: string): Promise<OpenedFilePayload | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<OpenedFilePayload>('read_chem_file_by_path', { filePath });
+  } catch {
+    return null;
+  }
 }
 
 export async function openChemFile(): Promise<OpenedFilePayload | null> {

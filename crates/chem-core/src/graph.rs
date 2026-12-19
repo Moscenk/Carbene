@@ -100,9 +100,13 @@ pub struct AtomOverlayCache {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChemGraph {
     pub id: String,
+    #[serde(default)]
     pub revision: u64,
+    #[serde(default)]
     pub atoms: Vec<AtomNode>,
+    #[serde(default)]
     pub bonds: Vec<BondEdge>,
+    #[serde(default)]
     pub overlays: AtomOverlayCache,
     /// 独立立体化学层（四面体手性奇偶性 / 双键顺反 / 轴手性），与 BE-matrix 解耦
     #[serde(default)]

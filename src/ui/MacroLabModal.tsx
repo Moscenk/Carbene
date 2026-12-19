@@ -4,770 +4,894 @@ import {
   Beaker,
   Check,
   Copy,
+  Download,
   Flame,
   FlaskConical,
+  Gauge,
   Pause,
   Play,
   RotateCcw,
-  ShieldAlert,
   Thermometer,
+  Wind,
   X,
 } from 'lucide-react';
 import {
-  generateMacroElnProcedure,
-  MACRO_APPARATUS_SPECS,
+  formatMacroTime,
   simulateMacroProcess,
-  simulateMacroWorkup,
   type MacroAdditionOrder,
   type MacroApparatusId,
-  type MacroExtractSolvent,
-  type MacroQuenchReagent,
+  type MacroProcessSnapshot,
+  type MacroTimeScale,
 } from '../kernel/macroLabEngine';
-import {
-  deduceUniverseSandboxReaction,
-  normalizeSandboxConditions,
-  type SandboxSolvent,
-} from '../kernel/universalReactionSandbox';
+import { copyTextToClipboard, saveTextFile } from '../kernel/kernelBridge';
+import type { CanvasNode, ReactionEdge } from '../kernel/types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
-const SOLVENT_OPTIONS: Array<{ id: SandboxSolvent; label: string }> = [
-  { id: 'water', label: '水 (H₂O)' },
-  { id: 'protic_alcohol', label: '乙醇/甲醇' },
-  { id: 'dmf', label: 'DMF' },
-  { id: 'dmso', label: 'DMSO' },
-  { id: 'acetonitrile', label: '乙腈 (MeCN)' },
-  { id: 'anhydrous_thf', label: '无水 THF' },
-  { id: 'dcm', label: '二氯甲烷 (DCM)' },
-  { id: 'toluene', label: '甲苯 (Toluene)' },
-  { id: 'neat', label: '无溶剂 (Neat)' },
-];
+interface ReactionChoice {
+  id: string;
+  label: string;
+  reactants: CanvasNode[];
+  products: CanvasNode[];
+  catalysts: CanvasNode[];
+  edge: ReactionEdge | null;
+}
 
 export const MacroLabModal: React.FC = () => {
   const showMacroLabModal = useWorkspaceStore((s) => s.showMacroLabModal);
-  const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
   const macroLabNodeIds = useWorkspaceStore((s) => s.macroLabNodeIds);
-  const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
+  const setShowMacroLabModal = useWorkspaceStore((s) => s.setShowMacroLabModal);
   const doc = useWorkspaceStore((s) => s.doc);
   const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
+  const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
 
-  const [tab, setTab] = useState<'process' | 'workup'>('process');
-  const [apparatus, setApparatus] = useState<MacroApparatusId>('round_bottom_flask');
-  const [additionOrder, setAdditionOrder] = useState<MacroAdditionOrder>('all_at_once');
-  const [solvent, setSolvent] = useState<SandboxSolvent>('neat');
-  const [tempC, setTempC] = useState<number>(25);
-  const [pressureAtm, setPressureAtm] = useState<number>(1.0);
+  const [selectedChoiceId, setSelectedChoiceId] = useState<string>('');
+  const [apparatusOverride, setApparatusOverride] = useState<MacroApparatusId | null>(null);
+  const [additionOrder, setAdditionOrder] = useState<MacroAdditionOrder>('simultaneous');
+  const [timeScale, setTimeScale] = useState<MacroTimeScale>('linear');
   const [scaleMmol, setScaleMmol] = useState<number>(10);
-  const [elapsedMinutes, setElapsedMinutes] = useState<number>(30);
-  const [playing, setPlaying] = useState<boolean>(false);
-  const [customNodeIds, setCustomNodeIds] = useState<string[] | null>(null);
+  const [tempOverrideC, setTempOverrideC] = useState<number | null>(null);
+  const [frameIdx, setFrameIdx] = useState<number>(0);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [playSpeed, setPlaySpeed] = useState<number>(1);
+  const [rightTab, setRightTab] = useState<'kinetics' | 'thermo' | 'sop'>('kinetics');
+  const [copied, setCopied] = useState<boolean>(false);
 
-  const [quench, setQuench] = useState<MacroQuenchReagent>('sat_nahco3');
-  const [extractSolvent, setExtractSolvent] = useState<MacroExtractSolvent>('etoac');
-  const [copiedSop, setCopiedSop] = useState<boolean>(false);
+  const nodeMap = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc.nodes]);
 
-  // 打开宏观实验时同步当前反应的条件与精确入瓶物种（绝不把画布上无关物质一股脑塞进烧瓶）
-  useEffect(() => {
-    if (!showMacroLabModal) return;
-    setSolvent(sandboxConditions.solvent ?? 'neat');
-    setTempC(Math.round(((sandboxConditions.tempK ?? 298.15) - 273.15) * 10) / 10);
-    setPressureAtm(sandboxConditions.pressureAtm ?? 1.0);
-    if (macroLabNodeIds && macroLabNodeIds.length > 0) {
-      setCustomNodeIds(macroLabNodeIds);
-    } else if (selectedNodeIds.length > 0) {
-      setCustomNodeIds(selectedNodeIds.slice(0, 6));
-    } else {
-      setCustomNodeIds(null);
+  // 枚举画布上所有可模拟的反应（每条反应边 + 当前选中的节点组合）
+  const reactionChoices = useMemo<ReactionChoice[]>(() => {
+    const list: ReactionChoice[] = [];
+    for (const edge of doc.edges) {
+      const reactants = edge.reactants.map((r) => nodeMap.get(r.node_id)).filter((n): n is CanvasNode => Boolean(n));
+      const products = edge.products.map((p) => nodeMap.get(p.node_id)).filter((n): n is CanvasNode => Boolean(n));
+      const catalysts = (edge.catalysts ?? [])
+        .map((c) => nodeMap.get(c.node_id))
+        .filter((n): n is CanvasNode => Boolean(n));
+      if (reactants.length === 0) continue;
+      const lhs = reactants.map((r) => r.title).join(' + ');
+      const rhs = products.map((p) => p.title).join(' + ');
+      const label = edge.step_label || (rhs ? `${lhs} → ${rhs}` : lhs);
+      list.push({ id: `edge:${edge.id}`, label, reactants, products, catalysts, edge });
     }
-  }, [showMacroLabModal, macroLabNodeIds, selectedNodeIds, sandboxConditions.solvent, sandboxConditions.tempK, sandboxConditions.pressureAtm]);
-
-  // 严格只使用当前反应绑定物种 / 用户勾选物种（避免误抓整张画布无关试剂）
-  const reactants = useMemo(() => {
-    const activeIds = customNodeIds ?? (macroLabNodeIds && macroLabNodeIds.length > 0 ? macroLabNodeIds : selectedNodeIds);
-    if (activeIds.length > 0) {
-      const idSet = new Set(activeIds);
-      const picked = doc.nodes.filter((n) => idSet.has(n.id));
-      if (picked.length > 0) return picked.slice(0, 6);
-    }
-    return doc.nodes.slice(0, 2);
-  }, [doc.nodes, customNodeIds, macroLabNodeIds, selectedNodeIds]);
-
-  useEffect(() => {
-    if (!showMacroLabModal) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowMacroLabModal(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showMacroLabModal, setShowMacroLabModal]);
-
-  useEffect(() => {
-    if (!playing) return;
-    const id = window.setInterval(() => {
-      setElapsedMinutes((prev) => {
-        if (prev >= 240) {
-          setPlaying(false);
-          return 240;
-        }
-        return prev + 5;
+    const selNodes = selectedNodeIds
+      .map((id) => nodeMap.get(id))
+      .filter((n): n is CanvasNode => Boolean(n));
+    if (selNodes.length >= 1) {
+      list.push({
+        id: 'selection',
+        label: `当前选中 (${selNodes.map((n) => n.title).join(' + ')})`,
+        reactants: selNodes,
+        products: [],
+        catalysts: [],
+        edge: null,
       });
-    }, 220);
-    return () => window.clearInterval(id);
-  }, [playing]);
-
-  const conditions = useMemo(
-    () =>
-      normalizeSandboxConditions({
-        solvent,
-        tempK: tempC + 273.15,
-        pressureAtm,
-        enableStage2Verify: false,
-      }),
-    [solvent, tempC, pressureAtm]
-  );
-
-  const deduction = useMemo(() => {
-    if (reactants.length < 2) return null;
-    try {
-      return deduceUniverseSandboxReaction(reactants, conditions);
-    } catch {
-      return null;
+    } else if (list.length === 0 && doc.nodes.length >= 1) {
+      const fallback = doc.nodes.slice(0, Math.min(2, doc.nodes.length));
+      list.push({
+        id: 'fallback',
+        label: fallback.map((n) => n.title).join(' + '),
+        reactants: fallback,
+        products: [],
+        catalysts: [],
+        edge: null,
+      });
     }
-  }, [reactants, conditions]);
+    return list;
+  }, [doc.edges, doc.nodes, nodeMap, selectedNodeIds]);
 
-  const snapshot = useMemo(
-    () =>
-      simulateMacroProcess({
-        reactants,
-        conditions,
-        deduction,
-        apparatus,
-        additionOrder,
-        elapsedMinutes,
-        scaleMmol,
-      }),
-    [reactants, conditions, deduction, apparatus, additionOrder, elapsedMinutes, scaleMmol]
+  // 打开弹窗或外部指定节点变化时同步默认选中项
+  useEffect(() => {
+    if (!showMacroLabModal) return;
+    const targetIds = macroLabNodeIds && macroLabNodeIds.length > 0 ? macroLabNodeIds : selectedNodeIds;
+    const preferred =
+      targetIds.length > 0
+        ? reactionChoices.find(
+            (c) =>
+              c.edge !== null &&
+              targetIds.some((id) => c.reactants.some((r) => r.id === id))
+          ) ?? reactionChoices.find((c) => c.id === 'selection') ?? reactionChoices[0]
+        : reactionChoices[0];
+    if (preferred) {
+      setSelectedChoiceId(preferred.id);
+    }
+    setApparatusOverride(null);
+    setTempOverrideC(null);
+    setFrameIdx(0);
+    setIsPlaying(false);
+  }, [showMacroLabModal, macroLabNodeIds, selectedNodeIds, reactionChoices.length]);
+
+  const activeChoice = useMemo(
+    () => reactionChoices.find((c) => c.id === selectedChoiceId) ?? reactionChoices[0] ?? null,
+    [reactionChoices, selectedChoiceId]
   );
 
-  const workup = useMemo(
-    () => simulateMacroWorkup(reactants, deduction, quench, extractSolvent),
-    [reactants, deduction, quench, extractSolvent]
-  );
+  const effectiveConditions = useMemo(() => {
+    if (tempOverrideC === null) return sandboxConditions;
+    return { ...sandboxConditions, tempK: tempOverrideC + 273.15 };
+  }, [sandboxConditions, tempOverrideC]);
 
-  const sopText = useMemo(
-    () =>
-      generateMacroElnProcedure(
-        reactants,
-        snapshot,
-        workup,
-        additionOrder,
-        elapsedMinutes,
-        scaleMmol
-      ),
-    [reactants, snapshot, workup, additionOrder, elapsedMinutes, scaleMmol]
-  );
+  const snapshot = useMemo<MacroProcessSnapshot | null>(() => {
+    if (!showMacroLabModal || !activeChoice || activeChoice.reactants.length === 0) return null;
+    return simulateMacroProcess({
+      reactants: activeChoice.reactants,
+      products: activeChoice.products,
+      catalysts: activeChoice.catalysts,
+      edge: activeChoice.edge,
+      deduction: null,
+      conditions: effectiveConditions,
+      scaleMmol,
+      apparatusOverride,
+      additionOrder,
+      timeScale,
+    });
+  }, [
+    showMacroLabModal,
+    activeChoice,
+    effectiveConditions,
+    scaleMmol,
+    apparatusOverride,
+    additionOrder,
+    timeScale,
+  ]);
+
+  // 播放循环（平滑按帧推进，结束后自动停止）
+  useEffect(() => {
+    if (!isPlaying || !snapshot) return;
+    const intervalMs = Math.max(40, Math.round(110 / playSpeed));
+    const timer = window.setInterval(() => {
+      setFrameIdx((prev) => {
+        if (prev >= snapshot.timeline.length - 1) {
+          setIsPlaying(false);
+          return snapshot.timeline.length - 1;
+        }
+        return prev + 1;
+      });
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, playSpeed, snapshot]);
 
   if (!showMacroLabModal) return null;
 
-  const handleCopySop = async () => {
-    try {
-      await navigator.clipboard.writeText(sopText);
-      setCopiedSop(true);
-      window.setTimeout(() => setCopiedSop(false), 1800);
-    } catch {
-      // ignore clipboard errors
-    }
+  const point = snapshot ? snapshot.timeline[Math.min(frameIdx, snapshot.timeline.length - 1)] : null;
+  const maxGasMl = snapshot ? Math.max(1, snapshot.timeline[snapshot.timeline.length - 1].gasVolumeMl) : 1;
+  const isBubbling = Boolean(snapshot?.gasEvolution && point && point.gasRateMlPerSec > 0.01 && !snapshot.belowThresholdWarning);
+  const bubbleIntensity = isBubbling && point ? Math.min(1, point.gasRateMlPerSec / Math.max(0.5, maxGasMl / Math.max(5, snapshot!.totalDurationSec) * 2.5)) : 0;
+
+  const handleCopyEln = async () => {
+    if (!snapshot) return;
+    await copyTextToClipboard(snapshot.elnMarkdown);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
   };
 
-  // Build kinetics SVG polyline
-  const curveW = 320;
-  const curveH = 110;
-  const padL = 32;
-  const padB = 20;
-  const plotW = curveW - padL - 12;
-  const plotH = curveH - padB - 12;
-  const polyPoints = snapshot.kineticsCurve
-    .map((pt) => {
-      const x = padL + (pt.minutes / 240) * plotW;
-      const y = 12 + (1 - pt.conversionPct / 100) * plotH;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-  const curX = padL + (Math.min(240, elapsedMinutes) / 240) * plotW;
-  const curY = 12 + (1 - snapshot.conversionPct / 100) * plotH;
+  const handleExportEln = async () => {
+    if (!snapshot) return;
+    await saveTextFile(`Carbene_MacroLab_${Date.now()}.md`, 'Markdown 电子实验记录', ['md'], snapshot.elnMarkdown);
+  };
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       onClick={() => setShowMacroLabModal(false)}
     >
       <div
-        className="w-full max-w-5xl max-h-[90vh] bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col overflow-hidden"
+        className="cb-bauhaus-card w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden bg-[var(--cb-surface)] text-[var(--cb-ink)]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <FlaskConical className="w-5 h-5 text-sky-400 shrink-0" />
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-slate-100 truncate">
-                宏观实验过程模拟器（Macro Lab · v0.7）
-              </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                烧瓶现象演化 · Eyring 动力学时间轴 · 酸碱分液后处理（Workup）· 标准 ELN 操作规程
-              </div>
-            </div>
+        {/* 顶栏 */}
+        <header className="px-4 py-2.5 border-b border-[var(--cb-border)] flex items-center justify-between gap-2 flex-wrap shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <FlaskConical className="w-4 h-4 shrink-0 text-[var(--cb-accent)]" />
+            <h2 className="text-sm font-bold truncate">宏观实验过程仿真</h2>
+            {reactionChoices.length > 1 && (
+              <select
+                value={activeChoice?.id ?? ''}
+                onChange={(e) => {
+                  setSelectedChoiceId(e.target.value);
+                  setApparatusOverride(null);
+                  setTempOverrideC(null);
+                  setFrameIdx(0);
+                  setIsPlaying(false);
+                }}
+                className="cb-input text-xs py-1 px-2 max-w-[260px] truncate"
+                title="切换画布上的反应步骤"
+              >
+                {reactionChoices.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setTab('process')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                  tab === 'process' ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-slate-100'
-                }`}
-              >
-                反应过程与现象
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab('workup')}
-                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
-                  tab === 'workup' ? 'bg-sky-600 text-white' : 'text-slate-300 hover:text-slate-100'
-                }`}
-              >
-                后处理（Workup）与 ELN
-              </button>
-            </div>
+          <div className="flex items-center gap-1.5">
+            {snapshot && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyEln()}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-xs"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? '已复制' : '复制 ELN'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExportEln()}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  导出
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setShowMacroLabModal(false)}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800"
-              aria-label="关闭"
+              className="cb-btn-ghost p-1 rounded"
+              title="关闭"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* Left: Live Animated Flask Apparatus */}
-          <div className="lg:col-span-5 flex flex-col gap-3">
-            <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 flex flex-col items-center">
-              <div className="w-full flex items-center justify-between text-xs mb-2">
-                <span className="font-semibold text-slate-200">{snapshot.apparatus.nameZh}</span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-slate-700 bg-slate-900 text-slate-200 font-mono text-[11px]">
-                  <Thermometer className="w-3 h-3 text-amber-400" />
-                  {snapshot.tempC} °C · {snapshot.pressureAtm} atm
-                </span>
+        {!snapshot || !point ? (
+          <div className="p-10 text-center text-sm text-[var(--cb-ink-muted)]">
+            请先在画布中放置或框选至少 1 个反应物，再打开宏观实验仿真。
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--cb-border)]">
+            {/* 左侧：动态实验装置 + 实时现象仪表 + 时间轴控制器 */}
+            <div className="lg:col-span-5 p-4 flex flex-col gap-3">
+              {/* 方程式与条件摘要 */}
+              <div className="rounded-lg border border-[var(--cb-border)] bg-[var(--cb-surface-alt)] px-3 py-2 text-xs">
+                <div className="font-semibold text-[var(--cb-ink)] truncate" title={snapshot.equationText}>
+                  {snapshot.equationText}
+                </div>
+                <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px] text-[var(--cb-ink-muted)] font-mono">
+                  <span>{snapshot.solventName}</span>
+                  <span>·</span>
+                  <span>t½ ≈ {snapshot.halfLifeLabel}</span>
+                  <span>·</span>
+                  <span>ΔG ≈ {snapshot.deltaGKjMol} kJ/mol</span>
+                </div>
               </div>
 
-              {/* Virtual Flask SVG */}
-              <svg viewBox="0 0 260 270" className="w-full max-w-[260px] h-auto select-none">
-                <defs>
-                  <clipPath id="macroFlaskClip">
-                    <circle cx="130" cy="182" r="64" />
-                  </clipPath>
-                </defs>
+              {snapshot.belowThresholdWarning && (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-300 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div>
+                    <div>{snapshot.belowThresholdWarning}</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTempOverrideC(250);
+                        setFrameIdx(0);
+                      }}
+                      className="mt-1.5 cb-btn-primary px-2 py-0.5 text-[11px] inline-flex items-center gap-1"
+                    >
+                      <Flame className="w-3 h-3" />
+                      一键升温至 250 °C 开始催化分解
+                    </button>
+                  </div>
+                </div>
+              )}
 
-                {/* Reflux Condenser */}
-                {apparatus === 'reflux_condenser' && (
-                  <g stroke="#64748B" strokeWidth="2" fill="none">
-                    <rect x="114" y="16" width="32" height="82" rx="6" fill="#E2E8F0" fillOpacity="0.12" />
-                    <path d="M122 24 C138 32, 122 44, 138 52 C122 60, 138 72, 122 82" stroke="#38BDF8" strokeWidth="1.6" />
-                    <line x1="100" y1="30" x2="114" y2="30" />
-                    <line x1="146" y1="84" x2="160" y2="84" />
-                  </g>
-                )}
-
-                {/* Dropping Funnel */}
-                {apparatus === 'dropping_funnel' && (
-                  <g stroke="#64748B" strokeWidth="2" fill="none">
-                    <path d="M114 20 L146 20 L138 74 L122 74 Z" fill="#93C5FD" fillOpacity="0.28" />
-                    <line x1="130" y1="74" x2="130" y2="108" />
-                    <circle cx="130" cy="86" r="4" fill="#64748B" />
-                    <circle cx="130" cy="122" r="2.5" fill="#38BDF8" />
-                  </g>
-                )}
-
-                {/* Schlenk Inert Gas Manifold */}
-                {apparatus === 'schlenk_inert' && (
-                  <g>
-                    <line x1="144" y1="98" x2="210" y2="70" stroke="#64748B" strokeWidth="2.5" />
-                    <rect x="192" y="54" width="52" height="20" rx="5" fill="#0F172A" stroke="#38BDF8" strokeWidth="1.2" />
-                    <text x="218" y="68" textAnchor="middle" fill="#7DD3FC" fontSize="10" fontWeight="700">
-                      N₂ / Ar
-                    </text>
-                  </g>
-                )}
-
-                {/* Autoclave Jacket */}
-                {apparatus === 'autoclave' && (
-                  <g>
-                    <rect
-                      x="54"
-                      y="104"
-                      width="152"
-                      height="152"
-                      rx="18"
-                      fill="none"
-                      stroke="#94A3B8"
-                      strokeWidth="3"
-                      strokeDasharray="6 4"
-                    />
-                    <text x="130" y="96" textAnchor="middle" fill="#94A3B8" fontSize="10" fontWeight="700">
-                      高压釜耐压腔（≤150 atm）
-                    </text>
-                  </g>
-                )}
-
-                {/* Flask Neck */}
-                <rect
-                  x="116"
-                  y="94"
-                  width="28"
-                  height="32"
-                  fill="#94A3B8"
-                  fillOpacity="0.08"
-                  stroke="#94A3B8"
-                  strokeWidth="2.2"
-                />
-
-                {/* Liquid Layers inside Flask */}
-                <g clipPath="url(#macroFlaskClip)">
-                  {snapshot.layers.length === 1 ? (
-                    <rect
-                      x="60"
-                      y="162"
-                      width="140"
-                      height="92"
-                      fill={snapshot.layers[0].colorHex}
-                      fillOpacity="0.82"
-                    />
-                  ) : (
-                    <>
-                      {/* Top phase */}
-                      <rect
-                        x="60"
-                        y="156"
-                        width="140"
-                        height="36"
-                        fill={snapshot.layers[0].colorHex}
-                        fillOpacity="0.82"
+              {/* 动态装置 SVG */}
+              <div className="relative rounded-xl border border-[var(--cb-border)] bg-slate-950/95 p-3 flex items-center justify-center min-h-[250px] overflow-hidden">
+                <style>{`
+                  @keyframes cbBubbleRise {
+                    0% { transform: translateY(0px); opacity: 0.9; }
+                    100% { transform: translateY(-56px); opacity: 0; }
+                  }
+                  @keyframes cbStirSpin {
+                    0%, 100% { transform: scaleX(1); }
+                    50% { transform: scaleX(0.25); }
+                  }
+                  @keyframes cbFlameFlicker {
+                    0%, 100% { transform: scaleY(1); opacity: 0.92; }
+                    50% { transform: scaleY(1.14); opacity: 1; }
+                  }
+                `}</style>
+                {snapshot.activeApparatus === 'test_tube_dry' ? (
+                  <svg viewBox="0 0 320 220" className="w-full max-w-[320px] h-[220px]">
+                    {/* 铁架台立柱与夹具 */}
+                    <line x1="42" y1="20" x2="42" y2="205" stroke="#64748b" strokeWidth="4" strokeLinecap="round" />
+                    <rect x="20" y="200" width="70" height="8" rx="2" fill="#475569" />
+                    <line x1="42" y1="78" x2="115" y2="85" stroke="#94a3b8" strokeWidth="3" />
+                    {/* 略微向下倾斜的硬质玻璃试管 */}
+                    <g transform="rotate(8 120 92)">
+                      <path
+                        d="M 55 72 L 188 72 L 188 104 L 55 104 A 16 16 0 0 1 55 72 Z"
+                        fill="rgba(226,232,240,0.08)"
+                        stroke="#cbd5e1"
+                        strokeWidth="2.5"
                       />
-                      {/* Bottom phase */}
-                      <rect
-                        x="60"
-                        y="192"
-                        width="140"
-                        height="62"
-                        fill={snapshot.layers[1].colorHex}
-                        fillOpacity="0.88"
+                      {/* 固体药品粉末层（随转化率变色） */}
+                      <path
+                        d="M 56 88 Q 85 84 126 90 L 126 102 L 56 102 A 14 14 0 0 1 56 88 Z"
+                        fill={point.solutionHex}
+                        fillOpacity={0.94}
                       />
-                      <line x1="60" y1="192" x2="200" y2="192" stroke="#475569" strokeWidth="1" strokeDasharray="3 2" />
-                    </>
-                  )}
-
-                  {/* Precipitate Sediment */}
-                  {snapshot.precipitate.present && (
-                    <ellipse
-                      cx="130"
-                      cy="238"
-                      rx="42"
-                      ry="11"
-                      fill={snapshot.precipitate.colorHex}
-                      stroke="#64748B"
-                      strokeWidth="0.8"
+                      {/* 橡皮塞 */}
+                      <rect x="184" y="70" width="12" height="36" rx="2" fill="#334155" stroke="#64748b" />
+                    </g>
+                    {/* 加热火焰（当浴温 > 80 °C 时点亮） */}
+                    {snapshot.targetTempC >= 80 && (
+                      <g style={{ transformOrigin: '88px 168px', animation: 'cbFlameFlicker 0.6s ease-in-out infinite' }}>
+                        <path d="M 88 124 C 98 142 100 156 88 168 C 76 156 78 142 88 124 Z" fill="#f97316" />
+                        <path d="M 88 136 C 93 148 94 157 88 165 C 82 157 83 148 88 136 Z" fill="#fde047" />
+                      </g>
+                    )}
+                    {/* 酒精灯底座 */}
+                    <rect x="70" y="168" width="36" height="32" rx="6" fill="#475569" stroke="#94a3b8" strokeWidth="1.5" />
+                    {/* 导气管 → 排水集气水槽 */}
+                    <path d="M 196 98 L 222 102 L 222 184 L 252 184" fill="none" stroke="#94a3b8" strokeWidth="3" strokeLinejoin="round" />
+                    {/* 水槽 + 集气瓶 */}
+                    <rect x="226" y="150" width="84" height="54" rx="4" fill="rgba(56,189,248,0.18)" stroke="#38bdf8" strokeWidth="1.5" />
+                    <rect x="242" y="88" width="44" height="94" rx="4" fill="rgba(226,232,240,0.06)" stroke="#cbd5e1" strokeWidth="2" />
+                    {/* 集气瓶内液面（随气体体积下降） */}
+                    {(() => {
+                      const gasFill = Math.min(0.88, point.gasVolumeMl / maxGasMl);
+                      const waterTop = 94 + gasFill * 78;
+                      return (
+                        <rect
+                          x="244"
+                          y={waterTop}
+                          width="40"
+                          height={Math.max(4, 180 - waterTop)}
+                          fill="rgba(56,189,248,0.38)"
+                        />
+                      );
+                    })()}
+                    {/* 动态气泡 */}
+                    {isBubbling &&
+                      [0, 1, 2, 3].map((b) => (
+                        <circle
+                          key={b}
+                          cx={254 + b * 6}
+                          cy={176 - (b % 2) * 6}
+                          r={2.5 + (b % 2)}
+                          fill={snapshot.gasEvolution?.colorHex ?? '#38bdf8'}
+                          style={{
+                            animation: `cbBubbleRise ${Math.max(0.5, 1.4 - bubbleIntensity * 0.7)}s linear ${b * 0.25}s infinite`,
+                          }}
+                        />
+                      ))}
+                    <text x="264" y="78" textAnchor="middle" fill="#7dd3fc" fontSize="10" fontFamily="monospace">
+                      {snapshot.gasEvolution ? `${snapshot.gasEvolution.formula} ${point.gasVolumeMl} mL` : '固相干烧'}
+                    </text>
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 320 220" className="w-full max-w-[320px] h-[220px]">
+                    {/* 控温浴槽（冰浴蓝 / 水浴青 / 油浴橙） */}
+                    <rect
+                      x="64"
+                      y="138"
+                      width="132"
+                      height="62"
+                      rx="8"
+                      fill={
+                        snapshot.targetTempC <= 5
+                          ? 'rgba(56,189,248,0.22)'
+                          : snapshot.targetTempC >= 80
+                            ? 'rgba(249,115,22,0.22)'
+                            : 'rgba(148,163,184,0.14)'
+                      }
+                      stroke={snapshot.targetTempC <= 5 ? '#38bdf8' : snapshot.targetTempC >= 80 ? '#f97316' : '#64748b'}
+                      strokeWidth="1.5"
                     />
-                  )}
-
-                  {/* Gas Bubbles / Mist */}
-                  {snapshot.gasEvolution.present && (
-                    <g fill="none" stroke={snapshot.gasEvolution.colorHex} strokeWidth="1.5">
-                      <circle cx="108" cy="205" r="3.5" />
-                      <circle cx="126" cy="184" r="4.5" />
-                      <circle cx="146" cy="196" r="3" />
-                      <circle cx="136" cy="168" r="2.8" />
-                      {snapshot.gasEvolution.intensity === 'violent' && (
-                        <>
-                          <circle cx="118" cy="150" r="4" />
-                          <circle cx="142" cy="144" r="3.5" />
-                        </>
+                    {/* 烧瓶主体裁剪区 */}
+                    <defs>
+                      <clipPath id="cbFlaskClip">
+                        <circle cx="130" cy="136" r="50" />
+                      </clipPath>
+                    </defs>
+                    {/* 有色气体/蒸气雾（NO2 / Cl2 / HBr） */}
+                    {snapshot.gasEvolution?.vaporTint && point.conversionPct > 2 && (
+                      <rect
+                        x="80"
+                        y="60"
+                        width="100"
+                        height="76"
+                        clipPath="url(#cbFlaskClip)"
+                        fill={snapshot.gasEvolution.vaporTint}
+                        fillOpacity={Math.min(0.85, 0.2 + (point.conversionPct / 100) * 0.65)}
+                      />
+                    )}
+                    {/* 动态变色液相 */}
+                    <rect
+                      x="78"
+                      y="118"
+                      width="104"
+                      height="70"
+                      clipPath="url(#cbFlaskClip)"
+                      fill={point.solutionHex}
+                      fillOpacity={0.85}
+                    />
+                    {/* 平滑生长的沉淀层 */}
+                    {snapshot.precipitate && point.precipitateLoad > 0.02 && (
+                      <rect
+                        x="78"
+                        y={186 - point.precipitateLoad * 24}
+                        width="104"
+                        height={point.precipitateLoad * 24 + 4}
+                        clipPath="url(#cbFlaskClip)"
+                        fill={snapshot.precipitate.colorHex}
+                        fillOpacity={Math.min(0.95, 0.35 + point.precipitateLoad * 0.6)}
+                      />
+                    )}
+                    {/* 磁力搅拌子旋转动画 */}
+                    <rect
+                      x="118"
+                      y="174"
+                      width="24"
+                      height="6"
+                      rx="3"
+                      fill="#f8fafc"
+                      style={{ transformOrigin: '130px 177px', animation: 'cbStirSpin 0.45s linear infinite' }}
+                    />
+                    {/* 动态气泡 */}
+                    {isBubbling &&
+                      [0, 1, 2, 3, 4].map((b) => (
+                        <circle
+                          key={b}
+                          cx={104 + b * 13}
+                          cy={162 - (b % 2) * 8}
+                          r={2.2 + (b % 3) * 0.9}
+                          fill={snapshot.gasEvolution?.colorHex ?? '#e0f2fe'}
+                          style={{
+                            animation: `cbBubbleRise ${Math.max(0.45, 1.3 - bubbleIntensity * 0.7)}s linear ${b * 0.22}s infinite`,
+                          }}
+                        />
+                      ))}
+                    {/* 圆底烧瓶玻璃轮廓 */}
+                    <circle cx="130" cy="136" r="50" fill="none" stroke="#cbd5e1" strokeWidth="2.5" />
+                    <path d="M 116 88 L 116 42 L 144 42 L 144 88" fill="none" stroke="#cbd5e1" strokeWidth="2.5" />
+                    {/* 冷凝管（若启用回流） */}
+                    {snapshot.activeApparatus === 'reflux_condenser' && (
+                      <g>
+                        <rect x="119" y="10" width="22" height="34" rx="4" fill="rgba(56,189,248,0.18)" stroke="#38bdf8" strokeWidth="1.5" />
+                        <line x1="130" y1="8" x2="130" y2="44" stroke="#cbd5e1" strokeWidth="2" />
+                      </g>
+                    )}
+                    {/* 右侧实时温度计 */}
+                    <g>
+                      <rect x="218" y="36" width="12" height="140" rx="6" fill="#1e293b" stroke="#64748b" strokeWidth="1.5" />
+                      <circle cx="224" cy="182" r="10" fill="#ef4444" />
+                      {(() => {
+                        const frac = Math.max(0.08, Math.min(1, (point.tempC + 20) / 220));
+                        const h = Math.round(frac * 124);
+                        return <rect x="221" y={176 - h} width="6" height={h} rx="3" fill="#ef4444" />;
+                      })()}
+                      <text x="242" y="54" fill="#fca5a5" fontSize="11" fontFamily="monospace" fontWeight="bold">
+                        {point.tempC.toFixed(1)} °C
+                      </text>
+                      {point.ph !== null && (
+                        <text x="242" y="76" fill="#93c5fd" fontSize="11" fontFamily="monospace">
+                          pH {point.ph.toFixed(2)}
+                        </text>
+                      )}
+                      {snapshot.gasEvolution && (
+                        <text x="242" y="98" fill="#7dd3fc" fontSize="10" fontFamily="monospace">
+                          {snapshot.gasEvolution.formula} {point.gasVolumeMl} mL
+                        </text>
                       )}
                     </g>
+                  </svg>
+                )}
+
+                {/* 左上角实时现象标签 */}
+                <div className="absolute left-2.5 top-2.5 flex flex-col gap-1 text-[11px] font-mono">
+                  <span className="px-2 py-0.5 rounded bg-[var(--cb-surface)] border border-[var(--cb-border)] text-[var(--cb-ink)]">
+                    {point.solutionLabel}
+                  </span>
+                  {snapshot.precipitate && point.precipitateLoad > 0.05 && (
+                    <span className="px-2 py-0.5 rounded bg-[var(--cb-surface)] border border-amber-500/40 text-amber-500">
+                      沉淀：{snapshot.precipitate.formula} ({Math.round(point.precipitateLoad * 100)}%)
+                    </span>
                   )}
+                </div>
+              </div>
 
-                  {/* Magnetic Stir Bar */}
-                  <rect x="115" y="232" width="30" height="7" rx="3.5" fill="#F8FAFC" stroke="#475569" strokeWidth="1.2" />
-                </g>
-
-                {/* Flask Bulb Outline */}
-                <circle cx="130" cy="182" r="64" fill="none" stroke="#94A3B8" strokeWidth="2.5" />
-
-                {/* Heating Mantle / Bath Indicator */}
-                <path
-                  d="M74 248 Q130 264 186 248"
-                  fill="none"
-                  stroke={tempC >= 55 ? '#F97316' : tempC <= 5 ? '#38BDF8' : '#64748B'}
-                  strokeWidth="4"
-                  strokeLinecap="round"
+              {/* 自适应动力学时间轴控制器 */}
+              <div className="rounded-lg border border-[var(--cb-border)] bg-[var(--cb-surface-alt)] p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                  <span className="font-semibold text-[var(--cb-accent)]">
+                    t = {point.timeLabel} / {formatMacroTime(snapshot.totalDurationSec)}
+                  </span>
+                  <span>
+                    转化率 <strong>{point.conversionPct}%</strong>
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={snapshot.timeline.length - 1}
+                  step={1}
+                  value={frameIdx}
+                  onChange={(e) => {
+                    setIsPlaying(false);
+                    setFrameIdx(Number(e.target.value));
+                  }}
+                  className="w-full accent-[var(--cb-accent)]"
                 />
-                <text x="130" y="266" textAnchor="middle" fill="#94A3B8" fontSize="10">
-                  {tempC >= 55 ? '油浴 / 加热套控温' : tempC <= 5 ? '冰水浴 / 低温冷浴' : '室温磁力搅拌'}
-                </text>
-              </svg>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (frameIdx >= snapshot.timeline.length - 1) setFrameIdx(0);
+                        setIsPlaying((v) => !v);
+                      }}
+                      className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-xs"
+                    >
+                      {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      {isPlaying ? '暂停' : '播放'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPlaying(false);
+                        setFrameIdx(0);
+                      }}
+                      className="cb-btn-secondary p-1.5"
+                      title="重置到 t=0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px]">
+                    {[0.5, 1, 4].map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => setPlaySpeed(spd)}
+                        className={`px-1.5 py-0.5 rounded font-mono ${
+                          playSpeed === spd ? 'cb-major-active font-semibold' : 'cb-btn-secondary'
+                        }`}
+                      >
+                        {spd}×
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setTimeScale((s) => (s === 'linear' ? 'log' : 'linear'))}
+                      className="cb-btn-secondary px-2 py-0.5 rounded"
+                      title="切换线性/对数时间轴"
+                    >
+                      {timeScale === 'linear' ? '线性轴' : '对数轴'}
+                    </button>
+                  </div>
+                </div>
+              </div>
 
-              {/* Key Quantitative Readout Pills */}
-              <div className="w-full grid grid-cols-3 gap-2 mt-2 text-center">
-                <div className="rounded-lg border border-slate-800 bg-slate-900 p-2">
-                  <div className="text-[10px] text-slate-400">当前转化率</div>
-                  <div className="text-sm font-bold text-emerald-400 font-mono">
-                    {snapshot.conversionPct.toFixed(1)}%
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-900 p-2">
-                  <div className="text-[10px] text-slate-400">ΔG / ΔG‡</div>
-                  <div className="text-xs font-bold text-slate-100 font-mono">
-                    {snapshot.deltaGKjMol !== null ? `${snapshot.deltaGKjMol.toFixed(0)}` : '—'} /{' '}
-                    {snapshot.deltaGDaggerKjMol !== null ? `${snapshot.deltaGDaggerKjMol.toFixed(0)}` : '—'}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-900 p-2">
-                  <div className="text-[10px] text-slate-400">绝热温升 ΔT</div>
-                  <div
-                    className={`text-sm font-bold font-mono ${
-                      snapshot.thermalRisk === 'danger'
-                        ? 'text-rose-400'
-                        : snapshot.thermalRisk === 'caution'
-                          ? 'text-amber-400'
-                          : 'text-sky-400'
-                    }`}
+              {/* 实时实验条件调节 */}
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-[var(--cb-ink-muted)] flex items-center justify-between">
+                    <span>目标浴温</span>
+                    <strong className="font-mono text-[var(--cb-ink)]">{snapshot.targetTempC} °C</strong>
+                  </span>
+                  <input
+                    type="range"
+                    min={-20}
+                    max={450}
+                    step={5}
+                    value={Math.round(snapshot.targetTempC)}
+                    onChange={(e) => {
+                      setTempOverrideC(Number(e.target.value));
+                      setFrameIdx(0);
+                    }}
+                    className="accent-[var(--cb-accent)]"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-[var(--cb-ink-muted)] flex items-center justify-between">
+                    <span>投料规模</span>
+                    <strong className="font-mono text-[var(--cb-ink)]">{scaleMmol} mmol</strong>
+                  </span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={100}
+                    step={1}
+                    value={scaleMmol}
+                    onChange={(e) => setScaleMmol(Number(e.target.value))}
+                    className="accent-[var(--cb-accent)]"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-[var(--cb-ink-muted)]">实验装置</span>
+                  <select
+                    value={snapshot.activeApparatus}
+                    onChange={(e) => setApparatusOverride(e.target.value as MacroApparatusId)}
+                    className="cb-input text-xs py-1 px-2"
                   >
-                    +{snapshot.adiabaticTempRiseK.toFixed(1)} K
-                  </div>
-                </div>
+                    {snapshot.apparatusOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.name}{opt.recommended ? ' ★' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-[11px] text-[var(--cb-ink-muted)]">加料方式</span>
+                  <select
+                    value={additionOrder}
+                    onChange={(e) => setAdditionOrder(e.target.value as MacroAdditionOrder)}
+                    className="cb-input text-xs py-1 px-2"
+                  >
+                    <option value="simultaneous">一次性混合投料</option>
+                    <option value="dropwise_b_to_a">缓慢滴加控制放热</option>
+                    <option value="ice_bath_quench">冰浴控温慢加</option>
+                  </select>
+                </label>
               </div>
             </div>
 
-            {/* Active Reactants Summary */}
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs">
-              <div className="font-semibold text-slate-200 mb-1.5 flex items-center gap-1.5">
-                <Beaker className="w-3.5 h-3.5 text-sky-400" />
-                当前入瓶物质（{reactants.length} 种）
-              </div>
-              {reactants.length < 2 ? (
-                <div className="text-slate-400">
-                  画布上至少需要 2 个分子节点才可推演双/多组分反应；当前仅展示单组分介质外观。
+            {/* 右侧：实时指标卡 + 多维曲线与 SOP 标签页 */}
+            <div className="lg:col-span-7 p-4 flex flex-col gap-3">
+              {/* 4 项实时物理读数卡 */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="rounded-lg border border-[var(--cb-border)] bg-[var(--cb-surface-alt)] px-2.5 py-2">
+                  <div className="text-[10px] text-[var(--cb-ink-muted)] flex items-center gap-1">
+                    <Gauge className="w-3 h-3" />转化率 / 理论收率
+                  </div>
+                  <div className="mt-0.5 text-sm font-mono font-bold">
+                    {point.conversionPct}% <span className="text-[11px] font-normal opacity-75">/ {point.yieldPct}%</span>
+                  </div>
                 </div>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  {reactants.map((r) => (
-                    <span
-                      key={r.id}
-                      className="px-2 py-0.5 rounded border border-slate-700 bg-slate-900 text-slate-200 text-[11px]"
-                    >
-                      {r.title}
-                    </span>
+                <div className="rounded-lg border border-[var(--cb-border)] bg-[var(--cb-surface-alt)] px-2.5 py-2">
+                  <div className="text-[10px] text-[var(--cb-ink-muted)] flex items-center gap-1">
+                    <Thermometer className="w-3 h-3" />体系实时温度
+                  </div>
+                  <div className="mt-0.5 text-sm font-mono font-bold">{point.tempC.toFixed(1)} °C</div>
+                </div>
+                <div className="rounded-lg border border-[var(--cb-border)] bg-[var(--cb-surface-alt)] px-2.5 py-2">
+                  <div className="text-[10px] text-[var(--cb-ink-muted)] flex items-center gap-1">
+                    <Wind className="w-3 h-3" />累计产气体积
+                  </div>
+                  <div className="mt-0.5 text-sm font-mono font-bold">
+                    {snapshot.gasEvolution ? `${point.gasVolumeMl} mL` : '0 mL'}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-[var(--cb-border)] bg-[var(--cb-surface-alt)] px-2.5 py-2">
+                  <div className="text-[10px] text-[var(--cb-ink-muted)] flex items-center gap-1">
+                    <Beaker className="w-3 h-3" />{point.ph !== null ? '水溶液 pH' : '反应相态'}
+                  </div>
+                  <div className="mt-0.5 text-sm font-mono font-bold">
+                    {point.ph !== null ? point.ph.toFixed(2) : snapshot.isSolidState ? '固相干法' : '有机液相'}
+                  </div>
+                </div>
+              </div>
+
+              {/* 风险警告 */}
+              {snapshot.hazardWarnings.length > 0 && (
+                <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300 space-y-1">
+                  {snapshot.hazardWarnings.map((w, i) => (
+                    <div key={i} className="flex items-start gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>{w}</span>
+                    </div>
                   ))}
                 </div>
               )}
-              {deduction && (
-                <div className="mt-2 pt-2 border-t border-slate-800 text-[11px] text-slate-300 leading-relaxed">
-                  <span className="font-semibold text-sky-300">{deduction.title}</span>
+
+              {/* 右侧分栏 Tab */}
+              <div className="flex items-center gap-1 border-b border-[var(--cb-border)] pb-1.5 text-xs">
+                {[
+                  { id: 'kinetics', label: '物种摩尔演化 n(t)' },
+                  { id: 'thermo', label: '温度 T(t) · 产气 V(t)' },
+                  { id: 'sop', label: '现象日志 & 后处理 SOP' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setRightTab(t.id as 'kinetics' | 'thermo' | 'sop')}
+                    className={`px-2.5 py-1 rounded font-medium ${
+                      rightTab === t.id ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {rightTab === 'kinetics' && (
+                <div className="flex flex-col gap-3">
+                  {/* 多物种摩尔曲线 SVG */}
+                  <div className="rounded-lg border border-[var(--cb-border)] bg-[var(--cb-surface-alt)] p-3">
+                    {(() => {
+                      const W = 520;
+                      const H = 175;
+                      const padL = 38;
+                      const padR = 14;
+                      const padT = 14;
+                      const padB = 24;
+                      const maxMmol = Math.max(
+                        1,
+                        ...snapshot.species.map((s) =>
+                          Math.max(s.initialMmol, ...snapshot.timeline.map((pt) => pt.speciesMmol[s.id] ?? 0))
+                        )
+                      );
+                      const xOf = (idx: number) => padL + (idx / (snapshot.timeline.length - 1)) * (W - padL - padR);
+                      const yOf = (val: number) => H - padB - (val / maxMmol) * (H - padT - padB);
+                      const playX = xOf(frameIdx);
+                      return (
+                        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[175px]">
+                          {[0, 0.5, 1].map((f) => {
+                            const y = yOf(maxMmol * f);
+                            return (
+                              <g key={f}>
+                                <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="currentColor" strokeOpacity="0.12" />
+                                <text x={padL - 5} y={y + 3} textAnchor="end" fontSize="9" fill="currentColor" opacity="0.6" fontFamily="monospace">
+                                  {(maxMmol * f).toFixed(0)}
+                                </text>
+                              </g>
+                            );
+                          })}
+                          {snapshot.species.map((sp) => {
+                            const d = snapshot.timeline
+                              .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${xOf(idx).toFixed(1)} ${yOf(pt.speciesMmol[sp.id] ?? 0).toFixed(1)}`)
+                              .join(' ');
+                            return (
+                              <path
+                                key={sp.id}
+                                d={d}
+                                fill="none"
+                                stroke={sp.colorHex}
+                                strokeWidth={sp.role === 'catalyst' ? 1.5 : 2.2}
+                                strokeDasharray={sp.role === 'catalyst' ? '4 3' : undefined}
+                              />
+                            );
+                          })}
+                          <line x1={playX} y1={padT} x2={playX} y2={H - padB} stroke="var(--cb-accent)" strokeWidth="1.5" strokeDasharray="3 2" />
+                          <text x={padL} y={H - 6} fontSize="9" fill="currentColor" opacity="0.6" fontFamily="monospace">0</text>
+                          <text x={W - padR} y={H - 6} textAnchor="end" fontSize="9" fill="currentColor" opacity="0.6" fontFamily="monospace">
+                            {formatMacroTime(snapshot.totalDurationSec)}
+                          </text>
+                        </svg>
+                      );
+                    })()}
+                  </div>
+
+                  {/* 当前时刻各物种实时摩尔数表 */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                    {snapshot.species.map((sp) => (
+                      <div
+                        key={sp.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded border border-[var(--cb-border)] bg-[var(--cb-surface)]"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: sp.colorHex }} />
+                          <span className="truncate font-medium">{sp.name}</span>
+                          <span className="text-[10px] opacity-65 font-mono shrink-0">
+                            {sp.role === 'reactant' ? '反应物' : sp.role === 'product' ? '产物' : '催化剂'}
+                          </span>
+                        </div>
+                        <span className="font-mono font-semibold shrink-0">
+                          {(point.speciesMmol[sp.id] ?? 0).toFixed(2)} mmol
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {rightTab === 'thermo' && (
+                <div className="flex flex-col gap-3">
+                  <div className="rounded-lg border border-[var(--cb-border)] bg-[var(--cb-surface-alt)] p-3">
+                    {(() => {
+                      const W = 520;
+                      const H = 185;
+                      const padL = 42;
+                      const padR = 44;
+                      const padT = 16;
+                      const padB = 24;
+                      const temps = snapshot.timeline.map((p) => p.tempC);
+                      const minT = Math.min(...temps) - 5;
+                      const maxT = Math.max(...temps) + 5;
+                      const xOf = (idx: number) => padL + (idx / (snapshot.timeline.length - 1)) * (W - padL - padR);
+                      const yOfT = (v: number) => H - padB - ((v - minT) / Math.max(1, maxT - minT)) * (H - padT - padB);
+                      const yOfG = (v: number) => H - padB - (v / maxGasMl) * (H - padT - padB);
+                      const tPath = snapshot.timeline
+                        .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOfT(pt.tempC).toFixed(1)}`)
+                        .join(' ');
+                      const gPath = snapshot.timeline
+                        .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOfG(pt.gasVolumeMl).toFixed(1)}`)
+                        .join(' ');
+                      const playX = xOf(frameIdx);
+                      return (
+                        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-[185px]">
+                          <path d={tPath} fill="none" stroke="#ef4444" strokeWidth="2.4" />
+                          {snapshot.gasEvolution && (
+                            <path d={gPath} fill="none" stroke="#38bdf8" strokeWidth="2.2" strokeDasharray="5 3" />
+                          )}
+                          <line x1={playX} y1={padT} x2={playX} y2={H - padB} stroke="var(--cb-accent)" strokeWidth="1.5" strokeDasharray="3 2" />
+                          <text x={padL - 4} y={padT + 6} textAnchor="end" fontSize="9" fill="#ef4444" fontFamily="monospace">{Math.round(maxT)}°C</text>
+                          <text x={padL - 4} y={H - padB} textAnchor="end" fontSize="9" fill="#ef4444" fontFamily="monospace">{Math.round(minT)}°C</text>
+                          {snapshot.gasEvolution && (
+                            <>
+                              <text x={W - padR + 4} y={padT + 6} fontSize="9" fill="#38bdf8" fontFamily="monospace">{Math.round(maxGasMl)}mL</text>
+                              <text x={W - padR + 4} y={H - padB} fontSize="9" fill="#38bdf8" fontFamily="monospace">0mL</text>
+                            </>
+                          )}
+                          <text x={padL} y={H - 6} fontSize="9" fill="currentColor" opacity="0.6" fontFamily="monospace">红实线: T(t) · 蓝虚线: V_gas(t)</text>
+                        </svg>
+                      );
+                    })()}
+                  </div>
+                  <div className="text-xs space-y-1">
+                    {snapshot.phenomenaBullets.map((b, i) => (
+                      <div key={i} className="px-2.5 py-1.5 rounded bg-[var(--cb-surface-alt)] border border-[var(--cb-border)]">
+                        {b}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {rightTab === 'sop' && (
+                <div className="flex flex-col gap-3 text-xs">
+                  <div>
+                    <div className="font-semibold mb-1.5">时间轴现象日志</div>
+                    <div className="space-y-1.5">
+                      {snapshot.eventLog.map((ev, i) => (
+                        <div
+                          key={i}
+                          className="flex items-start gap-2 px-2.5 py-1.5 rounded border border-[var(--cb-border)] bg-[var(--cb-surface-alt)]"
+                        >
+                          <span className="font-mono font-semibold text-[var(--cb-accent)] shrink-0 min-w-[54px]">
+                            {ev.timeLabel}
+                          </span>
+                          <span>{ev.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="font-semibold mb-1.5">推荐后处理与纯化 SOP</div>
+                    <div className="space-y-1.5">
+                      {snapshot.workupSteps.map((w) => (
+                        <div
+                          key={w.step}
+                          className="px-2.5 py-2 rounded border border-[var(--cb-border)] bg-[var(--cb-surface)]"
+                        >
+                          <div className="font-semibold">
+                            {w.step}. {w.title}
+                          </div>
+                          <div className="mt-0.5 text-[var(--cb-ink-muted)]">{w.detail}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
           </div>
-
-          {/* Right: Controls & Tabbed Simulation */}
-          <div className="lg:col-span-7 flex flex-col gap-3">
-            {tab === 'process' ? (
-              <>
-                {/* Apparatus & Condition Controls */}
-                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-slate-400 font-medium">实验装置</span>
-                      <select
-                        value={apparatus}
-                        onChange={(e) => setApparatus(e.target.value as MacroApparatusId)}
-                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
-                      >
-                        {Object.values(MACRO_APPARATUS_SPECS).map((sp) => (
-                          <option key={sp.id} value={sp.id}>
-                            {sp.nameZh}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-slate-400 font-medium">投料顺序</span>
-                      <select
-                        value={additionOrder}
-                        onChange={(e) => setAdditionOrder(e.target.value as MacroAdditionOrder)}
-                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
-                      >
-                        <option value="all_at_once">一次性混合投料</option>
-                        <option value="dropwise_a_to_b">恒压滴液漏斗：A 缓慢滴入 B</option>
-                        <option value="dropwise_b_to_a">恒压滴液漏斗：B 缓慢滴入 A</option>
-                      </select>
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-slate-400 font-medium">反应溶剂</span>
-                      <select
-                        value={solvent}
-                        onChange={(e) => setSolvent(e.target.value as SandboxSolvent)}
-                        className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
-                      >
-                        {SOLVENT_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-slate-400 font-medium">投料规模（mmol）：{scaleMmol}</span>
-                      <input
-                        type="range"
-                        min={1}
-                        max={200}
-                        step={1}
-                        value={scaleMmol}
-                        onChange={(e) => setScaleMmol(Number(e.target.value))}
-                        className="accent-sky-500"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-slate-400 font-medium">
-                        反应温度：{tempC} °C（{(tempC + 273.15).toFixed(1)} K）
-                      </span>
-                      <input
-                        type="range"
-                        min={-78}
-                        max={220}
-                        step={1}
-                        value={tempC}
-                        onChange={(e) => setTempC(Number(e.target.value))}
-                        className="accent-amber-500"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-slate-400 font-medium">反应压力：{pressureAtm} atm</span>
-                      <input
-                        type="range"
-                        min={0.1}
-                        max={50}
-                        step={0.1}
-                        value={pressureAtm}
-                        onChange={(e) => setPressureAtm(Number(e.target.value))}
-                        className="accent-emerald-500"
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                {/* Time-Resolved Kinetics Curve */}
-                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold text-slate-200">
-                      动力学转化曲线（0 → 240 min · 半衰期 {snapshot.halfLifeLabel}）
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setPlaying((p) => !p)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-slate-900 text-xs text-slate-200 hover:bg-slate-800"
-                      >
-                        {playing ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                        {playing ? '暂停' : '演化'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPlaying(false);
-                          setElapsedMinutes(0);
-                        }}
-                        className="p-1 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
-                        title="重置时间轴"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <svg viewBox={`0 0 ${curveW} ${curveH}`} className="w-full h-28">
-                    <line x1={padL} y1={12} x2={padL} y2={12 + plotH} stroke="#475569" strokeWidth="1" />
-                    <line
-                      x1={padL}
-                      y1={12 + plotH}
-                      x2={padL + plotW}
-                      y2={12 + plotH}
-                      stroke="#475569"
-                      strokeWidth="1"
-                    />
-                    <text x="6" y="16" fill="#94A3B8" fontSize="9">
-                      100%
-                    </text>
-                    <text x="14" y={12 + plotH} fill="#94A3B8" fontSize="9">
-                      0%
-                    </text>
-                    <text x={padL} y={curveH - 4} fill="#94A3B8" fontSize="9">
-                      0 min
-                    </text>
-                    <text x={padL + plotW - 30} y={curveH - 4} fill="#94A3B8" fontSize="9">
-                      240 min
-                    </text>
-                    <polyline
-                      fill="none"
-                      stroke="#38BDF8"
-                      strokeWidth="2.2"
-                      points={polyPoints}
-                    />
-                    <line x1={curX} y1={12} x2={curX} y2={12 + plotH} stroke="#F59E0B" strokeWidth="1" strokeDasharray="3 2" />
-                    <circle cx={curX} cy={curY} r="4" fill="#F59E0B" />
-                  </svg>
-
-                  <div className="mt-1 flex items-center gap-3 text-xs">
-                    <span className="text-slate-400 shrink-0">时间：{elapsedMinutes} min</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={240}
-                      step={1}
-                      value={elapsedMinutes}
-                      onChange={(e) => setElapsedMinutes(Number(e.target.value))}
-                      className="flex-1 accent-sky-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Macroscopic Phenomena & Safety Alerts */}
-                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2 text-xs">
-                  <div className="font-semibold text-slate-200 flex items-center gap-1.5">
-                    <Flame className="w-3.5 h-3.5 text-amber-400" />
-                    宏观实验现象预测
-                  </div>
-                  <ul className="space-y-1 text-slate-300 list-disc pl-4">
-                    {snapshot.phenomenaBullets.map((b, i) => (
-                      <li key={i}>{b}</li>
-                    ))}
-                  </ul>
-                  {snapshot.safetyAlerts.length > 0 && (
-                    <div className="mt-2 rounded-lg border border-rose-500/40 bg-rose-950/40 p-2.5 space-y-1">
-                      <div className="font-semibold text-rose-300 flex items-center gap-1.5">
-                        <ShieldAlert className="w-3.5 h-3.5" />
-                        安全与装置风险提示
-                      </div>
-                      {snapshot.safetyAlerts.map((al, i) => (
-                        <div key={i} className="text-rose-200 flex items-start gap-1.5">
-                          <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
-                          <span>{al}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
-              <>
-                {/* Workup Controls */}
-                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <label className="flex flex-col gap-1">
-                    <span className="text-slate-400 font-medium">淬灭 / 洗涤水相</span>
-                    <select
-                      value={quench}
-                      onChange={(e) => setQuench(e.target.value as MacroQuenchReagent)}
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
-                    >
-                      <option value="sat_nahco3">饱和 NaHCO₃ 水溶液 (pH ≈ 8.3)</option>
-                      <option value="sat_nh4cl">饱和 NH₄Cl 水溶液 (pH ≈ 5.2)</option>
-                      <option value="water">去离子水 (pH ≈ 7.0)</option>
-                      <option value="hcl_1m">1 M 稀盐酸洗涤 (pH ≈ 1.0)</option>
-                      <option value="naoh_1m">1 M 稀 NaOH 洗涤 (pH ≈ 13.0)</option>
-                      <option value="none">不淬灭（直接浓缩）</option>
-                    </select>
-                  </label>
-                  <label className="flex flex-col gap-1">
-                    <span className="text-slate-400 font-medium">分液萃取有机相</span>
-                    <select
-                      value={extractSolvent}
-                      onChange={(e) => setExtractSolvent(e.target.value as MacroExtractSolvent)}
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-slate-100"
-                    >
-                      <option value="etoac">乙酸乙酯 (EtOAc · 上层)</option>
-                      <option value="dcm">二氯甲烷 (DCM · 下层)</option>
-                      <option value="toluene">甲苯 (Toluene · 上层)</option>
-                      <option value="ether">乙醚 (Et₂O · 上层)</option>
-                    </select>
-                  </label>
-                </div>
-
-                {/* Separatory Funnel Layer Indicator & Partition Table */}
-                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2.5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-200">
-                      分液漏斗相分配（pH ≈ {workup.aqueousPh.toFixed(1)}）
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      {workup.topLayerLabel} ｜ {workup.bottomLayerLabel}
-                    </span>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-[11px]">
-                      <thead>
-                        <tr className="border-b border-slate-800 text-slate-400">
-                          <th className="py-1.5 pr-2">组分</th>
-                          <th className="py-1.5 pr-2">LogP / LogD</th>
-                          <th className="py-1.5 pr-2">有机相</th>
-                          <th className="py-1.5 pr-2">水相</th>
-                          <th className="py-1.5">归属说明</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {workup.partitions.map((p, idx) => (
-                          <tr key={idx} className="border-b border-slate-800/60 text-slate-200">
-                            <td className="py-1.5 pr-2 font-medium">
-                              {p.title} <span className="text-slate-400">({p.formula})</span>
-                            </td>
-                            <td className="py-1.5 pr-2 font-mono">
-                              {p.estimatedLogP.toFixed(1)} / {p.estimatedLogD.toFixed(1)}
-                            </td>
-                            <td className="py-1.5 pr-2 font-mono text-emerald-400">{p.organicSharePct}%</td>
-                            <td className="py-1.5 pr-2 font-mono text-sky-400">{p.aqueousSharePct}%</td>
-                            <td className="py-1.5 text-slate-400">{p.note}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Standard ELN Procedure Output */}
-                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-200">自动生成标准 ELN 实验步骤（SOP）</span>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopySop()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800"
-                    >
-                      {copiedSop ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      {copiedSop ? '已复制 SOP' : '复制 ELN 步骤'}
-                    </button>
-                  </div>
-                  <pre className="whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-slate-300 bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
-                    {sopText}
-                  </pre>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

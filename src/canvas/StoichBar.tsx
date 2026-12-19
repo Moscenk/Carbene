@@ -91,16 +91,36 @@ export const StoichBar: React.FC = () => {
   });
   const producedIds = new Set(doc.edges.flatMap((e) => e.products.map((p) => p.node_id)));
 
-  return (
-    <section className="cb-stoich-bar shrink-0 px-3 py-1.5 text-xs select-text">
-      <div className={`flex items-center gap-2 flex-wrap ${collapsed ? '' : 'mb-1.5'}`}>
+  if (collapsed) {
+    return (
+      <div className="pointer-events-none absolute left-2.5 bottom-2.5 z-20">
         <button
           type="button"
-          onClick={() => setCollapsed((v) => !v)}
-          className="inline-flex items-center gap-1.5 text-left hover:text-[var(--cb-accent)] transition-colors"
-          title={collapsed ? '展开化学实验计算条' : '折叠化学实验计算条以释放画布空间'}
+          onClick={() => setCollapsed(false)}
+          className="pointer-events-auto cb-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium shadow-md"
+          title="展开化学实验计算条（收率 · 化学计量 · 绿色评级 · SOP · 导出实验单）"
         >
-          {collapsed ? <ChevronUp className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" /> : <ChevronDown className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" />}
+          <Calculator className="w-3.5 h-3.5 shrink-0" />
+          <span>化学实验计算</span>
+          <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-mono text-[10px] leading-none">
+            {doc.edges.length} 步
+          </span>
+          <ChevronUp className="w-3 h-3 opacity-75 shrink-0" />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <section className="cb-stoich-bar shrink-0 px-3 py-1.5 text-xs select-text">
+      <div className="flex items-center gap-2 flex-wrap mb-1.5">
+        <button
+          type="button"
+          onClick={() => setCollapsed(true)}
+          className="inline-flex items-center gap-1.5 text-left hover:text-[var(--cb-accent)] transition-colors"
+          title="完全收起化学实验计算条以释放画布空间"
+        >
+          <ChevronDown className="w-3.5 h-3.5 text-[var(--cb-ink-muted)]" />
           <Calculator className="w-3.5 h-3.5 text-[var(--cb-accent)]" />
           <span className="font-semibold text-[var(--cb-ink)]">化学实验计算</span>
           <span className="cb-stoich-chip px-1.5 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))] font-medium leading-none">

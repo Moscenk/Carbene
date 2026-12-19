@@ -2540,7 +2540,7 @@ pub fn solve_equilibrium_with_conn(
 
     let lhs_txt = net_r_map
         .iter()
-        .filter(|(_, &m_r)| m_r > 1e-4)
+        .filter(|&(_, &m_r)| m_r > 1e-4)
         .map(|(h, m_r)| {
             let s_m = ((m_r * scale) * 1000.0).round() / 1000.0;
             let (df, _, _) = enrich_species_meta(Some(c), h, "condensed");
@@ -2575,7 +2575,7 @@ pub fn solve_equilibrium_with_conn(
     {
         let consumed_r: Vec<(String, f64, BTreeMap<String, f64>)> = net_r_map
             .iter()
-            .filter(|(_, &m_r)| m_r > 1e-4)
+            .filter(|&(_, &m_r)| m_r > 1e-4)
             .filter_map(|(h, &m_r)| parse_formula_elements(h).map(|el| (h.clone(), m_r, el)))
             .collect();
         let prod_elems: Vec<(usize, BTreeMap<String, f64>)> = products

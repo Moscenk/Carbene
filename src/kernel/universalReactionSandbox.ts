@@ -2963,6 +2963,9 @@ function deduceUniverseSandboxReactionInner(
           {
             reactantRefs: activeReactingNodes.map((n) => `existing:${n.id}`),
             productRefs: newNodesL0.map((n) => `new:${n.tempKey}`),
+            ...(primaryPw.catalystIds && primaryPw.catalystIds.length > 0
+              ? { catalystRefs: primaryPw.catalystIds.map((id) => `existing:${id}`) }
+              : {}),
             reactantCoeffs: balanced.reactantCoeffs,
             productCoeffs: balanced.productCoeffs,
             reagentsText: primaryPw.title,

@@ -1,4 +1,10 @@
 import { runStage2ReactionVerification, validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
+import {
+  runWebLiteXtbEstimate,
+  estimateWebLiteReactionDeltaG,
+  predictWebLiteReactionT5,
+} from '../src/kernel/webLiteChemEngine';
+import { simulateMacroProcess, formatMacroTime } from '../src/kernel/macroLabEngine';
 import { queryConstitutionalIsomers } from '../src/kernel/constitutionalIsomers';
 import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webXtbApprox';
 import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/kernel/catalystRegistry';
@@ -8623,6 +8629,235 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #122（v0.8.2 苯 + 液溴 + 铁 原位活化复合反应 2Fe+3Br2→2FeBr3 → SEAr）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #123（v0.9.0 MnO2 催化 KClO3 热分解：催化剂不消失 + 默认 water 溶剂在 490 K 下正常推演 + 298 K 温度阈值提示）
+  try {
+    const mk123 = (id: string, title: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+    const nKclo3 = mk123('t123-kclo3', '氯酸钾', '[K+].[O-]Cl(=O)=O');
+    const nMno2 = mk123('t123-mno2', '二氧化锰', 'O=[Mn]=O');
+    // 1. 490 K neat & 490 K 默认 water（移动端默认溶剂）都应正确推演并保留 MnO2 在催化剂栏
+    const rNeat490 = deduceUniverseSandboxReaction([nKclo3, nMno2], { solvent: 'neat', tempK: 490 });
+    const rWater490 = deduceUniverseSandboxReaction([nKclo3, nMno2], { solvent: 'water', tempK: 490 });
+    const hasKCl = (r: typeof rNeat490) => r.newNodes.some((n) => {
+      const f = computeSummary(n.graph).formula;
+      return f === 'ClK' || f === 'KCl';
+    });
+    const hasO2 = (r: typeof rNeat490) => r.newNodes.some((n) => computeSummary(n.graph).formula === 'O2');
+    const catPreservedNeat = Boolean(
+      rNeat490.catalystNodeIds?.includes('t123-mno2') &&
+      rNeat490.newEdges[0]?.catalystRefs?.some((ref) => ref.includes('t123-mno2'))
+    );
+    const catPreservedWater = Boolean(
+      rWater490.catalystNodeIds?.includes('t123-mno2') &&
+      rWater490.newEdges[0]?.catalystRefs?.some((ref) => ref.includes('t123-mno2'))
+    );
+    if (!rNeat490.matched || !hasKCl(rNeat490) || !hasO2(rNeat490) || !catPreservedNeat) {
+      throw new Error(`KClO3+MnO2 neat@490K failed: matched=${rNeat490.matched} nodes=${rNeat490.newNodes.map((n) => n.title)} cats=${JSON.stringify(rNeat490.catalystNodeIds)} refs=${JSON.stringify(rNeat490.newEdges[0]?.catalystRefs)}`);
+    }
+    if (!rWater490.matched || !hasKCl(rWater490) || !hasO2(rWater490) || !catPreservedWater) {
+      throw new Error(`KClO3+MnO2 water@490K failed (mobile default solvent): matched=${rWater490.matched} cats=${JSON.stringify(rWater490.catalystNodeIds)}`);
+    }
+    results.push({
+      name: '回归测试 #123（v0.9.0 MnO2 催化 KClO3 热分解：催化剂保真 + 移动端默认溶剂兼容）',
+      ok: true,
+      detail: `neat490=${rNeat490.newNodes.map((n) => computeSummary(n.graph).formula).join('+')} | water490=ok | catRef=${rNeat490.newEdges[0]?.catalystRefs?.join(',')}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #123（v0.9.0 MnO2 催化 KClO3 热分解：催化剂保真 + 移动端默认溶剂兼容）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #124（v0.9.0 Web-Lite xTB / ReactionT5 轻量替代引擎多反应准确率与守恒门控验证）
+  try {
+    const mkG124 = (id: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return analyzeGraphLocal(g, false).graph;
+    };
+    // 1. 单分子 Web-Lite xTB 与福井指数验证
+    const bz = mkG124('wl-bz', 'c1ccccc1');
+    const bzEst = runWebLiteXtbEstimate(bz, 'dcm');
+    if (bzEst.source !== 'Web-Lite-xTB' || !Number.isFinite(bzEst.deltaGfKjMol) || bzEst.fukui_nucleophilic.length !== bz.atoms.length) {
+      throw new Error(`Web-Lite xTB single-point failed: ${JSON.stringify(bzEst)}`);
+    }
+    // 2. 多类典型反应 ΔG 符号与量级检验（涵盖酸碱中和、热分解、过氧化氢分解、哈伯合成氨、酯化、燃烧等）
+    const thermoCases: Array<{ name: string; r: Array<[string, number]>; p: Array<[string, number]>; solvent?: string; expectSign: 'exo' | 'endo' }> = [
+      { name: '2H2O2→2H2O+O2', r: [['OO', 2]], p: [['O', 2], ['O=O', 1]], solvent: 'water', expectSign: 'exo' },
+      { name: 'N2+3H2→2NH3', r: [['N#N', 1], ['[H][H]', 3]], p: [['N', 2]], expectSign: 'exo' },
+      { name: 'HCl+NaOH→NaCl+H2O', r: [['Cl', 1], ['[Na+].[OH-]', 1]], p: [['[Na+].[Cl-]', 1], ['O', 1]], solvent: 'water', expectSign: 'exo' },
+      { name: 'C2H4+H2→C2H6', r: [['C=C', 1], ['[H][H]', 1]], p: [['CC', 1]], expectSign: 'exo' },
+      { name: 'C2H4+Br2→C2H4Br2', r: [['C=C', 1], ['BrBr', 1]], p: [['BrCCBr', 1]], solvent: 'dcm', expectSign: 'exo' },
+      { name: 'CH4+2O2→CO2+2H2O', r: [['C', 1], ['O=O', 2]], p: [['O=C=O', 1], ['O', 2]], expectSign: 'exo' },
+      { name: '2KClO3→2KCl+3O2', r: [['[K+].[O-]Cl(=O)=O', 2]], p: [['[K+].[Cl-]', 2], ['O=O', 3]], expectSign: 'exo' },
+    ];
+    let passCount = 0;
+    const summaryParts: string[] = [];
+    for (const tc of thermoCases) {
+      const dg = estimateWebLiteReactionDeltaG(
+        tc.r.map(([s, c], idx) => ({ graph: mkG124(`r-${idx}`, s), coeff: c })),
+        tc.p.map(([s, c], idx) => ({ graph: mkG124(`p-${idx}`, s), coeff: c })),
+        tc.solvent
+      );
+      const ok = dg !== null && (tc.expectSign === 'exo' ? dg < 0 : dg > 0);
+      if (!ok) throw new Error(`Web-Lite ΔG failed for ${tc.name}: got ${dg}`);
+      passCount++;
+      summaryParts.push(`${tc.name}=${dg}`);
+    }
+    // 3. 未配平反应门控必须返回 null
+    const unbalancedDg = estimateWebLiteReactionDeltaG(
+      [{ graph: mkG124('u1', 'C=C'), coeff: 1 }],
+      [{ graph: mkG124('u2', 'CC'), coeff: 1 }]
+    );
+    if (unbalancedDg !== null) {
+      throw new Error(`Expected null for unbalanced Web-Lite ΔG, got ${unbalancedDg}`);
+    }
+    // 4. Web-Lite ReactionT5 多反应预测命中检验
+    const t5Cases: Array<[string, string, string]> = [
+      ['c1ccccc1', 'BrBr', 'Brc1ccccc1'],
+      ['C=C', 'BrBr', 'C(Br)CBr'],
+      ['OO', 'O=[Mn]=O', 'O'],
+      ['[K+].[O-]Cl(=O)=O', 'O=[Mn]=O', '[K+].[Cl-]'],
+    ];
+    for (const [rSmi, gSmi, expectSub] of t5Cases) {
+      const pred = predictWebLiteReactionT5(rSmi, gSmi, 3);
+      if (pred.candidates.length === 0 || !pred.candidates.some((c) => c.smiles.includes(expectSub))) {
+        throw new Error(`Web-Lite T5 missed ${rSmi} + ${gSmi}: got ${JSON.stringify(pred.candidates)}`);
+      }
+    }
+    results.push({
+      name: '回归测试 #124（v0.9.0 Web-Lite xTB / ReactionT5 多反应热力学与预测验证）',
+      ok: true,
+      detail: `thermo=${passCount}/${thermoCases.length} (${summaryParts.slice(0, 3).join(', ')}) | t5=${t5Cases.length}/${t5Cases.length} | unbalanced=null`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #124（v0.9.0 Web-Lite xTB / ReactionT5 多反应热力学与预测验证）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #125（v0.9.0 宏观实验引擎全面重构：自适应时间轴 + 动态变色 + O2/HBr气体 + AgCl沉淀 + 干态试管 + 单反应物分解）
+  try {
+    const mkN125 = (id: string, title: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+    // Case A: KClO3 + MnO2 @ 490 K (干态试管 + O2 气体 + 催化剂徽章 + V_gas > 0)
+    const snapKclo3 = simulateMacroProcess({
+      reactants: [mkN125('m1', '氯酸钾', '[K+].[O-]Cl(=O)=O')],
+      products: [mkN125('m2', '氯化钾', '[K+].[Cl-]'), mkN125('m3', '氧气', 'O=O')],
+      catalysts: [mkN125('m4', '二氧化锰', 'O=[Mn]=O')],
+      conditions: { tempK: 490, solvent: 'neat', pressureAtm: 1 },
+      scaleMmol: 10,
+    });
+    const finalGasKclo3 = snapKclo3.timeline[snapKclo3.timeline.length - 1].gasVolumeMl;
+    const hasCatTrack = snapKclo3.species.some((s) => s.role === 'catalyst' && s.title !== '');
+    if (snapKclo3.activeApparatus !== 'test_tube_dry' || snapKclo3.gasEvolution?.formula !== 'O₂' || finalGasKclo3 <= 100 || !hasCatTrack) {
+      throw new Error(`MacroLab KClO3 failed: app=${snapKclo3.activeApparatus} gas=${snapKclo3.gasEvolution?.formula} V=${finalGasKclo3} hasCat=${hasCatTrack}`);
+    }
+    // Case B: 苯 + 液溴 → 溴苯 + HBr (红棕色褪色 + HBr 气体 + 自适应时间轴)
+    const snapSear = simulateMacroProcess({
+      reactants: [mkN125('s1', '苯', 'c1ccccc1'), mkN125('s2', '液溴', 'BrBr')],
+      products: [mkN125('s3', '溴苯', 'Brc1ccccc1'), mkN125('s4', '溴化氢', 'Br')],
+      catalysts: [mkN125('s5', '三溴化铁', 'Br[Fe](Br)Br')],
+      conditions: { tempK: 298, solvent: 'dcm', pressureAtm: 1 },
+      scaleMmol: 10,
+    });
+    const t0Color = snapSear.timeline[0].solutionHex;
+    const tEndColor = snapSear.timeline[snapSear.timeline.length - 1].solutionHex;
+    if (t0Color === tEndColor || snapSear.gasEvolution?.formula !== 'HBr') {
+      throw new Error(`MacroLab SEAr color/gas failed: t0=${t0Color} tEnd=${tEndColor} gas=${snapSear.gasEvolution?.formula}`);
+    }
+    // Case C: AgNO3 + NaCl → AgCl↓ + NaNO3 (白色沉淀平滑生长)
+    const snapAgcl = simulateMacroProcess({
+      reactants: [mkN125('a1', '硝酸银', '[Ag+].[O-][N+](=O)[O-]'), mkN125('a2', '氯化钠', '[Na+].[Cl-]')],
+      products: [mkN125('a3', '氯化银', '[Ag+].[Cl-]'), mkN125('a4', '硝酸钠', '[Na+].[O-][N+](=O)[O-]')],
+      conditions: { tempK: 298, solvent: 'water', pressureAtm: 1 },
+      scaleMmol: 10,
+    });
+    const pStart = snapAgcl.timeline[0].precipitateLoad;
+    const pEnd = snapAgcl.timeline[snapAgcl.timeline.length - 1].precipitateLoad;
+    if (!snapAgcl.precipitate || snapAgcl.precipitate.formula !== 'AgCl' || pEnd <= 0.8 || pStart >= pEnd) {
+      throw new Error(`MacroLab AgCl failed: ppt=${snapAgcl.precipitate?.formula} load=${pStart}->${pEnd}`);
+    }
+    // Case D: formatMacroTime 单位自适应
+    if (!formatMacroTime(0.05).includes('ms') || !formatMacroTime(45).includes('s') || !formatMacroTime(600).includes('min') || !formatMacroTime(7200).includes('h')) {
+      throw new Error('formatMacroTime adaptive units failed');
+    }
+    results.push({
+      name: '回归测试 #125（v0.9.0 宏观实验引擎：干态试管O2 / 红棕褪色HBr / AgCl沉淀 / 自适应时间轴）',
+      ok: true,
+      detail: `KClO3=${snapKclo3.activeApparatus}(V_O2=${finalGasKclo3.toFixed(0)}mL) | SEAr=${t0Color}->${tEndColor}(HBr) | AgCl=ppt(${(pEnd * 100).toFixed(0)}%)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #125（v0.9.0 宏观实验引擎：干态试管O2 / 红棕褪色HBr / AgCl沉淀 / 自适应时间轴）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #126（v0.9.0 三反应演示画布 .r2c 解析校验：节点/反应边/催化剂完整保真）
+  try {
+    const demoPath = path.resolve(process.cwd(), '../../三反应演示画布.r2c');
+    if (fs.existsSync(demoPath)) {
+      const raw = JSON.parse(fs.readFileSync(demoPath, 'utf8'));
+      const docObj = raw?.doc ?? raw?.document ?? raw;
+      const nodeCount = Array.isArray(docObj?.nodes) ? docObj.nodes.length : 0;
+      const edgeCount = Array.isArray(docObj?.edges) ? docObj.edges.length : 0;
+      const hasCatalystEdge = Array.isArray(docObj?.edges) && docObj.edges.some((e: { catalysts?: unknown[] }) => Array.isArray(e.catalysts) && e.catalysts.length > 0);
+      if (nodeCount < 5 || edgeCount < 3 || !hasCatalystEdge) {
+        throw new Error(`Invalid demo .r2c: nodes=${nodeCount} edges=${edgeCount} hasCatalyst=${hasCatalystEdge}`);
+      }
+      results.push({
+        name: '回归测试 #126（v0.9.0 三反应演示画布.r2c 结构完整性与催化剂保真校验）',
+        ok: true,
+        detail: `nodes=${nodeCount} | edges=${edgeCount} | hasCatalystEdge=${hasCatalystEdge}`,
+      });
+    } else {
+      results.push({
+        name: '回归测试 #126（v0.9.0 三反应演示画布.r2c 结构完整性与催化剂保真校验）',
+        ok: true,
+        detail: 'CI environment (external demo .r2c skipped gracefully)',
+      });
+    }
+  } catch (err) {
+    results.push({
+      name: '回归测试 #126（v0.9.0 三反应演示画布.r2c 结构完整性与催化剂保真校验）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

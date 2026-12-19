@@ -1,6 +1,6 @@
 [package]
 name = "carbene"
-version = "0.8.2"
+version = "0.9.0"
 default-run = "carbene"
 edition.workspace = true
 license.workspace = true

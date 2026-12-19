@@ -262,6 +262,40 @@ pub async fn open_chem_file(app: AppHandle) -> Result<Option<OpenedFilePayload>,
 }
 
 #[tauri::command]
+pub fn read_chem_file_by_path(file_path: String) -> Result<OpenedFilePayload, String> {
+    let path_buf = std::path::PathBuf::from(&file_path);
+    if !path_buf.is_file() {
+        return Err(format!("文件不存在: {file_path}"));
+    }
+    let file_name = path_buf
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file")
+        .to_string();
+    let extension = path_buf
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let bytes = std::fs::read(&path_buf).map_err(|e| format!("读取文件失败: {e}"))?;
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    Ok(OpenedFilePayload {
+        file_name,
+        extension,
+        text_content: Some(text),
+        smart_graph_json: None,
+        file_path: Some(file_path),
+    })
+}
+
+#[tauri::command]
+pub fn take_launch_chem_file(
+    pending: tauri::State<'_, crate::PendingLaunchFile>,
+) -> Option<String> {
+    pending.0.lock().ok().and_then(|mut g| g.take())
+}
+
+#[tauri::command]
 pub fn db_save_project(
     app: AppHandle,
     id: String,

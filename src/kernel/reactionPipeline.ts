@@ -188,9 +188,8 @@ export async function executeUnifiedReactionPipeline(
     reactants,
     conditions,
     deduction: mergedDeduction,
-    apparatus: options?.apparatus ?? 'round_bottom_flask',
-    additionOrder: options?.additionOrder ?? 'all_at_once',
-    elapsedMinutes: options?.elapsedMinutes ?? 30,
+    apparatusOverride: options?.apparatus ?? null,
+    additionOrder: options?.additionOrder ?? 'simultaneous',
     scaleMmol: options?.scaleMmol ?? 10,
   });
 

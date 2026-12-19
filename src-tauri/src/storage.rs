@@ -127,7 +127,9 @@ pub fn configure_portable_webview_env() {
         let _ = std::fs::create_dir_all(&wv_dir);
         if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
             // SAFETY: 在 main/run 最早期、任何子线程启动前设置环境变量
-            std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv_dir);
+            unsafe {
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv_dir);
+            }
         }
     }
 }

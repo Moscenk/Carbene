@@ -12,8 +12,9 @@
 
 | 版本 | 支持状态 |
 | --- | --- |
-| `0.7.x` | 正常维护与安全修复 |
-| `< 0.7.0` | 已停止支持，请升级至 `0.7.x` |
+| `0.9.x` | 正常维护与安全修复 |
+| `0.8.x` | 仅关键安全修复，建议升级至 `0.9.x` |
+| `< 0.8.0` | 已停止支持，请升级至 `0.9.x` |
 
 ### 2. 安全边界与设计原则
 
@@ -42,8 +43,9 @@
 
 | Version | Supported |
 | --- | --- |
-| `0.7.x` | Actively supported |
-| `< 0.7.0` | End of life — please upgrade to `0.7.x` |
+| `0.9.x` | Actively supported |
+| `0.8.x` | Critical security fixes only — upgrade to `0.9.x` recommended |
+| `< 0.8.0` | End of life — please upgrade to `0.9.x` |
 
 ### Security Model
 

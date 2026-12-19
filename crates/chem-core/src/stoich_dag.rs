@@ -30,6 +30,7 @@ pub struct CanvasNode {
     pub x: f64,
     pub y: f64,
     pub graph: ChemGraph,
+    #[serde(default)]
     pub notes: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<CanvasNodeKind>,
@@ -47,13 +48,22 @@ pub struct CanvasNode {
     pub inchikey: Option<String>,
 }
 
+fn default_one_f64() -> f64 {
+    1.0
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoichEntry {
     pub node_id: String,
+    #[serde(default = "default_one_f64")]
     pub coeff: f64,
+    #[serde(default = "default_one_f64")]
     pub equiv: f64,
+    #[serde(default)]
     pub mass_g: Option<f64>,
+    #[serde(default)]
     pub moles_mmol: f64,
+    #[serde(default)]
     pub is_limiting: bool,
 }
 
@@ -62,8 +72,12 @@ pub struct ReactionEdge {
     pub id: String,
     pub reactants: Vec<StoichEntry>,
     pub products: Vec<StoichEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub catalysts: Vec<StoichEntry>,
     pub yield_percent: f64, // 0.0..=100.0
+    #[serde(default)]
     pub reagents_text: String,
+    #[serde(default)]
     pub mechanism_arrows: Vec<CurvedArrowOp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arrow_kind: Option<ReactionArrowKind>,
@@ -395,6 +409,7 @@ mod tests {
                         moles_mmol: 0.0,
                         is_limiting: false,
                     }],
+                    catalysts: vec![],
                     yield_percent: 80.0, // -> 80 mmol
                     reagents_text: "Step 1".into(),
                     mechanism_arrows: vec![],
@@ -423,6 +438,7 @@ mod tests {
                         moles_mmol: 0.0,
                         is_limiting: false,
                     }],
+                    catalysts: vec![],
                     yield_percent: 50.0, // -> 40 mmol
                     reagents_text: "Step 2".into(),
                     mechanism_arrows: vec![],
@@ -451,6 +467,7 @@ mod tests {
                         moles_mmol: 0.0,
                         is_limiting: false,
                     }],
+                    catalysts: vec![],
                     yield_percent: 90.0, // -> 36 mmol
                     reagents_text: "Step 3".into(),
                     mechanism_arrows: vec![],
@@ -494,6 +511,7 @@ mod tests {
                         StoichEntry { node_id: "b".into(), coeff: 3.0, equiv: 1.0, mass_g: None, moles_mmol: 0.0, is_limiting: false },
                     ],
                     products: vec![StoichEntry { node_id: "p1".into(), coeff: 1.0, equiv: 1.0, mass_g: None, moles_mmol: 0.0, is_limiting: false }],
+                    catalysts: vec![],
                     yield_percent: 100.0,
                     reagents_text: "branch1".into(),
                     mechanism_arrows: vec![],
@@ -508,6 +526,7 @@ mod tests {
                     id: "e2".into(),
                     reactants: vec![StoichEntry { node_id: "a".into(), coeff: 1.0, equiv: 1.0, mass_g: None, moles_mmol: 10.0, is_limiting: true }],
                     products: vec![StoichEntry { node_id: "p2".into(), coeff: 1.0, equiv: 1.0, mass_g: None, moles_mmol: 0.0, is_limiting: false }],
+                    catalysts: vec![],
                     yield_percent: 100.0,
                     reagents_text: "branch2".into(),
                     mechanism_arrows: vec![],
@@ -525,5 +544,31 @@ mod tests {
         assert!((doc.edges[1].products[0].moles_mmol - 3.0).abs() < 1e-3);
         assert!((doc.edges[0].reactants[1].equiv - 3.0).abs() < 1e-3);
         assert!((doc.edges[0].reactants[1].moles_mmol - 21.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_catalysts_and_optional_notes_preserved() {
+        let json = r#"{
+            "id": "cat-doc",
+            "title": "Catalyst Preservation",
+            "nodes": [
+                {"id": "n1", "title": "KClO3", "x": 0, "y": 0, "graph": {"id": "n1", "revision": 1, "atoms": [], "bonds": []}},
+                {"id": "cat1", "title": "MnO2", "x": 100, "y": 0, "graph": {"id": "cat1", "revision": 1, "atoms": [], "bonds": []}},
+                {"id": "p1", "title": "KCl", "x": 200, "y": 0, "graph": {"id": "p1", "revision": 1, "atoms": [], "bonds": []}}
+            ],
+            "edges": [
+                {
+                    "id": "e1",
+                    "reactants": [{"node_id": "n1", "coeff": 2, "equiv": 1, "mass_g": 1.0, "moles_mmol": 0, "is_limiting": true}],
+                    "products": [{"node_id": "p1", "coeff": 2, "equiv": 1, "mass_g": null, "moles_mmol": 0, "is_limiting": false}],
+                    "catalysts": [{"node_id": "cat1", "coeff": 1, "equiv": 0.1, "mass_g": null, "moles_mmol": 0, "is_limiting": false}],
+                    "yield_percent": 98.0
+                }
+            ]
+        }"#;
+        let mut doc: CanvasDocument = serde_json::from_str(json).expect("should parse without notes");
+        recompute_stoich_dag(&mut doc);
+        assert_eq!(doc.edges[0].catalysts.len(), 1);
+        assert_eq!(doc.edges[0].catalysts[0].node_id, "cat1");
     }
 }

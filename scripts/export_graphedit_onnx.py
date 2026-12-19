@@ -14,8 +14,14 @@
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 from typing import Dict, List, Tuple
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 import numpy as np
 import onnx
@@ -348,7 +354,7 @@ def train_and_export(out_dir: Path) -> Path:
     acc = float((pred_db == db0).mean())
     nonzero_mask = db0 != DELTA_B_VALUES.index(0)
     edit_acc = float((pred_db[nonzero_mask] == db0[nonzero_mask]).mean()) if nonzero_mask.any() else 1.0
-    print(f"ONNX Runtime 校验通过 -> {onnx_path} ({onnx_path.stat().st_size / 1024:.1f} KB), overall_acc={acc:.4f}, edit_acc={edit_acc:.4f}", flush=True)
+    print(f"ONNX Runtime verified OK -> {onnx_path} ({onnx_path.stat().st_size / 1024:.1f} KB), overall_acc={acc:.4f}, edit_acc={edit_acc:.4f}", flush=True)
 
     meta = {
         "model_id": "Carbene-GraphEdit-BE-v1",

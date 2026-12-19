@@ -16,17 +16,41 @@ mod storage;
 use dispatcher::ComputeDispatcher;
 use job_runner::CubeBlobCache;
 #[cfg(desktop)]
-use tauri::Manager;
+use tauri::{Emitter, Manager};
+
+pub struct PendingLaunchFile(pub std::sync::Mutex<Option<String>>);
+
+fn find_chem_file_arg<I, S>(args: I) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    for arg in args {
+        let s = arg.as_ref().trim();
+        let lower = s.to_lowercase();
+        if (lower.ends_with(".r2c")
+            || lower.ends_with(".chemdoc")
+            || lower.ends_with(".cdxml")
+            || lower.ends_with(".mol")
+            || lower.ends_with(".sdf"))
+            && std::path::Path::new(s).is_file()
+        {
+            return Some(s.to_string());
+        }
+    }
+    None
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     storage::configure_portable_webview_env();
 
+    let launch_file = find_chem_file_arg(std::env::args().skip(1));
     let mut builder = tauri::Builder::default();
 
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(window) = app
                 .get_webview_window("main")
                 .or_else(|| app.webview_windows().values().next().cloned())
@@ -35,11 +59,15 @@ pub fn run() {
                 let _ = window.show();
                 let _ = window.set_focus();
             }
+            if let Some(fp) = find_chem_file_arg(args.iter().skip(1)) {
+                let _ = app.emit("carbene://open-file", fp);
+            }
         }));
     }
 
     builder
         .plugin(tauri_plugin_dialog::init())
+        .manage(PendingLaunchFile(std::sync::Mutex::new(launch_file)))
         .manage(ComputeDispatcher::default())
         .manage(CubeBlobCache::default())
         .invoke_handler(tauri::generate_handler![
@@ -64,6 +92,8 @@ pub fn run() {
             commands::write_text_file_to_path_cmd,
             commands::save_smart_png_file,
             commands::open_chem_file,
+            commands::read_chem_file_by_path,
+            commands::take_launch_chem_file,
             commands::db_save_project,
             commands::db_list_projects,
             commands::db_load_project,

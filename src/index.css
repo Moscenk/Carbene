@@ -1,6 +1,13 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@layer base {
+  *, ::after, ::before {
+    border-color: var(--cb-border);
+  }
+  button:not(:disabled), [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 /* ============================================================================
  * 全站内置字体：Sarasa Gothic（更纱黑体 v1.0.44 · SIL OFL 1.1）

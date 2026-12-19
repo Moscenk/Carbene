@@ -2497,13 +2497,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const droppedDuplicateProductIds = new Set<string>();
     const createdNodeById = new Map(createdNodes.map((n) => [n.id, n]));
     const allEdgeReactantIds = new Set(createdEdges.flatMap((ce) => ce.reactants.map((r) => r.node_id)));
+    const effectiveCatIdSet = new Set<string>([...ctxCatIdSet, ...(res.catalystNodeIds ?? [])]);
     for (const ce of createdEdges) {
       const edgeReactantIds = new Set(ce.reactants.map((r) => r.node_id));
       const catalystEntries: ReactionEdge['reactants'] = [...(ce.catalysts ?? [])];
       const existingCatIds = new Set(catalystEntries.map((c) => c.node_id));
 
       for (const sn of selectedNodes) {
-        if (!ctxCatIdSet.has(sn.id)) continue;
+        if (!effectiveCatIdSet.has(sn.id)) continue;
         const rFormula = computeSummary(sn.graph).formula;
         const dupProdEntry = ce.products.find((p) => {
           const pn = createdNodeById.get(p.node_id);
@@ -6525,7 +6526,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (lower === 'r2c' || lower === 'chemdoc' || lower === 'json') {
       const parsedDoc = parseR2cOrChemdoc(text);
       if (parsedDoc && Array.isArray(parsedDoc.nodes)) {
-        const recomputed = await recomputeCanvasDag(parsedDoc);
+        const normalizedDoc: CanvasDocument = {
+          ...parsedDoc,
+          nodes: parsedDoc.nodes.map((n) => ({
+            ...n,
+            notes: typeof n.notes === 'string' ? n.notes : '',
+          })),
+          edges: (parsedDoc.edges ?? []).map((e) => ({
+            ...e,
+            reagents_text: typeof e.reagents_text === 'string' ? e.reagents_text : '',
+            mechanism_arrows: Array.isArray(e.mechanism_arrows) ? e.mechanism_arrows : [],
+          })),
+        };
+        let recomputed = normalizedDoc;
+        try {
+          recomputed = await recomputeCanvasDag(normalizedDoc);
+        } catch (err) {
+          console.warn('[importRawFile] recomputeCanvasDag failed, falling back to normalized doc:', err);
+          recomputed = normalizedDoc;
+        }
         const resolvedPath = lower === 'r2c' && filePath ? filePath : null;
         set((st) => ({
           doc: recomputed,
@@ -6547,6 +6566,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         void get().refreshActive3D();
         return;
       }
+      set({ statusMessage: `无法解析「${fileName}」：文件格式不合法或缺少节点列表` });
+      return;
     }
 
     // 4. 多分子 .sdf 上下文自动弹出底部筛选抽屉

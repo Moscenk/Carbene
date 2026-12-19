@@ -1,6 +1,11 @@
 import * as OCL from 'openchemlib';
 import { identifyCatalyst } from './catalystRegistry';
 import { estimateReactionDeltaGBenson } from './thermoGroupEstimator';
+import {
+  estimateWebLiteReactionDeltaG,
+  predictWebLiteReactionT5,
+  runWebLiteXtbEstimate,
+} from './webLiteChemEngine';
 import { analyzeGraphLocal, computeSummary, elementByNum } from './localKernel';
 import {
   autoCompleteSmallByproducts,
@@ -867,8 +872,10 @@ export async function runStage2ReactionVerification(
   const canUseXtb = opts.enableXtbThermo && ((tauri && opts.xtbAvailable) || Boolean(opts.runXtbFn));
   const t5EnvReady = opts.reactionModelReady ?? opts.reactionModelInstalled;
   const canUseT5 = Boolean(opts.predictFn) || Boolean(tauri && opts.reactionModelEnabled && t5EnvReady);
+  const canUseWebLiteT5 = !canUseT5 && !tauri && opts.enableReactionT5;
 
   // 预先计算反应物 GFN2-xTB 能量总和与福井指数 f-/f+（分离物种逐个计算，供热力学 ΔE 与 Fukui-BE 枚举复用）
+  // Web 端无本地 xTB 时自动启用 Web-Lite xTB 轻量替代引擎（NIST-JANAF + Benson + Onsager/Born 溶剂化 + 福井指数）
   let reactantXtbSum: number | null = null;
   const reactantFukuiMinus: number[][] = [];
   const reactantFukuiPlus: number[][] = [];
@@ -895,6 +902,13 @@ export async function runStage2ReactionVerification(
     } catch (e) {
       details.push(`GFN2-xTB 反应物基准能量计算异常：${e instanceof Error ? e.message : String(e)}`);
     }
+  } else if (!canUseXtb && opts.enableXtbThermo && reactantNodes.length > 0 && reactantNodes.length <= 4) {
+    for (let i = 0; i < reactantNodes.length; i++) {
+      const lite = runWebLiteXtbEstimate(reactantNodes[i].graph, conditions.solvent);
+      reactantFukuiMinus.push(lite.fukui_nucleophilic);
+      reactantFukuiPlus.push(lite.fukui_electrophilic);
+    }
+    details.push(`Web-Lite xTB 已就绪：已基于 NIST-JANAF/Benson/隐式溶剂化模型计算 ${reactantNodes.length} 个反应物福井指数与自由能基线`);
   }
 
   // --- Stage 2A: ReactionT5v2-forward 独立交叉验证 / NR 兜底预测 ---
@@ -1215,7 +1229,7 @@ export async function runStage2ReactionVerification(
   } else if (!opts.enableReactionT5 && !isPureInorganicMixture && !isViolentInorgRedoxOod) {
     details.push('Stage 2A 确定性酸碱/沉淀规则已完结，跳过有机 ReactionT5v2。');
   }
-  if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && !isPureInorganicMixture && !isViolentInorgRedoxOod && opts.enableReactionT5 && canUseT5) {
+  if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && !isPureInorganicMixture && !isViolentInorgRedoxOod && opts.enableReactionT5 && (canUseT5 || canUseWebLiteT5)) {
     participatingTrackSet.add('reaction_t5');
     try {
       const smilesList = await Promise.all(
@@ -1234,13 +1248,18 @@ export async function runStage2ReactionVerification(
 
         const pred = opts.predictFn
           ? await opts.predictFn(reactantsSmi, reagentSmi, 3)
-          : await predictReactionOffline(
-              reactantsSmi,
-              reagentSmi,
-              3,
-              opts.reactionModelDir,
-              opts.pythonCustomPath
-            );
+          : canUseWebLiteT5
+            ? predictWebLiteReactionT5(reactantsSmi, reagentSmi, 3)
+            : await predictReactionOffline(
+                reactantsSmi,
+                reagentSmi,
+                3,
+                opts.reactionModelDir,
+                opts.pythonCustomPath
+              );
+        if (canUseWebLiteT5 && pred.candidates.length > 0) {
+          details.push(`Web-Lite T5 替代引擎命中 ${pred.candidates.length} 个候选（耗时 ${pred.elapsedMs} ms）`);
+        }
         t5Ran = true;
 
         const mainProduct = productBlueprints[0];
@@ -2567,15 +2586,26 @@ export async function runStage2ReactionVerification(
     usedXtb = deltaGSource === 'GFN2-xTB';
   }
 
-  // 有机反应兜底：若 NASA9 与 GFN2-xTB 均未给出 ΔG，用离线 Benson 基团贡献法估算 ΔrG°(298)
+  // Web-Lite xTB / Benson 兜底：若 NASA9 与 GFN2-xTB 均未给出 ΔG，优先用 Web-Lite xTB（含 JANAF + Benson + 隐式溶剂化）估算 ΔrG°
   if (deltaGKjMol === null && reactantNodes.length > 0 && productBlueprints.length > 0) {
-    const bensonDg = estimateReactionDeltaGBenson(
+    const webLiteDg = estimateWebLiteReactionDeltaG(
       reactantNodes.map((n, idx) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[idx] ?? 1 })),
-      productBlueprints.map((bp, idx) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[idx] ?? 1 }))
+      productBlueprints.map((bp, idx) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[idx] ?? 1 })),
+      conditions.solvent
     );
-    if (bensonDg !== null) {
-      deltaGKjMol = bensonDg;
+    if (webLiteDg !== null) {
+      deltaGKjMol = webLiteDg;
       deltaGSource = 'Benson-GA-Est';
+      details.push(`Web-Lite xTB (JANAF+Benson+COSMO 隐式溶剂化) 反应自由能估算：ΔG ≈ ${webLiteDg} kJ/mol`);
+    } else {
+      const bensonDg = estimateReactionDeltaGBenson(
+        reactantNodes.map((n, idx) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[idx] ?? 1 })),
+        productBlueprints.map((bp, idx) => ({ graph: bp.graph, coeff: opts.productCoeffs?.[idx] ?? 1 }))
+      );
+      if (bensonDg !== null) {
+        deltaGKjMol = bensonDg;
+        deltaGSource = 'Benson-GA-Est';
+      }
     }
   }
 

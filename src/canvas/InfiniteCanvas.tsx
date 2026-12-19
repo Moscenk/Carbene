@@ -1191,6 +1191,17 @@ export const InfiniteCanvas: React.FC = () => {
         };
         return;
       }
+      if (canvasToolMode === 'select') {
+        const w = clientToWorld(e.clientX, e.clientY);
+        marqueeRef.current = {
+          startWx: w.x,
+          startWy: w.y,
+          additive: false,
+          button: 0,
+        };
+        setMarqueeBox({ x0: w.x, y0: w.y, x1: w.x, y1: w.y, additive: false });
+        return;
+      }
       panDragRef.current = {
         startX: e.clientX,
         startY: e.clientY,
@@ -2846,9 +2857,10 @@ export const InfiniteCanvas: React.FC = () => {
             <button
               type="button"
               onClick={() => setSelectedNodeIds(doc.nodes.map((n) => n.id))}
-              className="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
               title="全选画布全部物质卡片 (Ctrl+A)"
             >
+              <CheckSquare className="w-3 h-3" />
               全选
             </button>
             <button

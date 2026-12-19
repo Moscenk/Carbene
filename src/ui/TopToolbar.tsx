@@ -967,7 +967,7 @@ export const TopToolbar: React.FC = () => {
           className="inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium cb-btn-ghost transition-colors"
           title="打开宏观实验过程模拟器（装置 · 现象演化 · 后处理 · ELN SOP）"
         >
-          <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <FlaskConical className="w-3.5 h-3.5 shrink-0" />
           <span className="cb-topbar-label">宏观实验</span>
         </button>
 

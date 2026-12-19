@@ -260,6 +260,9 @@ export function partitionCatalystsContextual(
     hasStrongAcid || formulas.some((f) => f === 'H2O' || f === 'OH2');
   const hasStrongOxygenDonor = formulas.some((f) => f === 'C2H6OS' || f === 'C3H7NO');
   const hasActiveMetal = formulas.some((f) => ['Na', 'K', 'Li', 'Mg', 'Zn', 'Fe', 'Al', 'Ca'].includes(f));
+  const hasChlorate = formulas.some((f) =>
+    ['ClKO3', 'KClO3', 'ClNaO3', 'NaClO3', 'ClKO4', 'KClO4'].includes(f)
+  );
 
   return items.map((it, idx) => {
     const f = formulas[idx];
@@ -304,8 +307,15 @@ export function partitionCatalystsContextual(
     }
 
     if (hit.entryId === 'mno2') {
-      if (hasPeroxide && !hasAlcoholSub) {
-        return { index: idx, role: 'catalyst', entryId: 'mno2', reason: 'MnO₂ 在过氧化物体系中作为多相分解催化剂' };
+      if ((hasPeroxide || hasChlorate) && !hasAlcoholSub) {
+        return {
+          index: idx,
+          role: 'catalyst',
+          entryId: 'mno2',
+          reason: hasChlorate
+            ? 'MnO₂ 在氯酸盐热分解体系中作为多相催化剂（降低分解活化能，不消耗）'
+            : 'MnO₂ 在过氧化物体系中作为多相分解催化剂',
+        };
       }
       return {
         index: idx,

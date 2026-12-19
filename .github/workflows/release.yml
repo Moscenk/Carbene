@@ -46,7 +46,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'pnpm'
 
       - name: Install Rust stable
@@ -274,6 +274,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Failed to install CPU torch for GraphEdit-BE export" }
           python -m pip install --quiet --disable-pip-version-check onnx onnxruntime
           if ($LASTEXITCODE -ne 0) { throw "Failed to install onnx/onnxruntime for GraphEdit-BE export" }
+          $env:PYTHONUTF8 = "1"
+          $env:PYTHONIOENCODING = "utf-8"
           python scripts/export_graphedit_onnx.py --out-dir $geOutDir
           if ($LASTEXITCODE -ne 0) { throw "Failed to export graphedit_be.onnx" }
           $geOnnx = Join-Path $geOutDir "graphedit_be.onnx"

@@ -135,7 +135,7 @@ pub async fn run_external_job(
                     Ok(0) => break,
                     Ok(_) => {
                         collected.extend_from_slice(line.as_bytes());
-                        if let (Some(ref app_h), Some(ref ev)) = (&app_clone, &stream_event) {
+                        if let (Some(app_h), Some(ev)) = (&app_clone, &stream_event) {
                             let trimmed = line.trim();
                             if !trimmed.is_empty() {
                                 let _ = app_h.emit(
