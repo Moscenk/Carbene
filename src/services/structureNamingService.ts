@@ -118,6 +118,22 @@ function computeGraphIdentity(
                 : MoleculeClass.cBondTypeSingle;
       mol.setBondType(bi, bt);
     }
+    mol.ensureHelperArrays(MoleculeClass.cHelperNeighbours);
+    // 严格同步 ChemGraph 显式零氢约束：防止 OCL 对裸金属/单质/欠配位原子（如 Al、S、未标自由基的 N+）误补隐式氢导致张冠李戴
+    for (const a of graph.atoms) {
+      if (a.implicit_h !== 0 || a.radical_electrons !== 0) continue;
+      const idx = idToOcl.get(a.id);
+      if (idx === undefined) continue;
+      if (mol.getImplicitHydrogens(idx) > 0) {
+        let bondSum = 0;
+        for (const b of graph.bonds) {
+          if (b.from === a.id || b.to === a.id) {
+            bondSum += b.is_aromatic ? 1.5 : Math.max(1, b.order);
+          }
+        }
+        mol.setAtomAbnormalValence(idx, Math.round(bondSum));
+      }
+    }
     mol.ensureHelperArrays(MoleculeClass.cHelperParities);
     const idCode = mol.getIDCode();
     const isomericSmiles = mol.toIsomericSmiles() || mol.toSmiles();
@@ -391,17 +407,24 @@ export async function resolveStructureName(
       const resp = await fetch(
         `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/smiles/${encodeURIComponent(
           ident.isomericSmiles
-        )}/property/IUPACName,Title,InChIKey/JSON`,
+        )}/property/IUPACName,Title,InChIKey,MolecularFormula/JSON`,
         ctrl ? { signal: ctrl.signal } : undefined
       );
       if (resp.ok) {
         const data = (await resp.json()) as {
           PropertyTable?: {
-            Properties?: Array<{ IUPACName?: string; Title?: string; InChIKey?: string }>;
+            Properties?: Array<{
+              IUPACName?: string;
+              Title?: string;
+              InChIKey?: string;
+              MolecularFormula?: string;
+            }>;
           };
         };
         const prop = data.PropertyTable?.Properties?.[0];
-        if (prop && (prop.IUPACName || prop.Title)) {
+        const pubFormula = prop?.MolecularFormula ? normalizeFormula(prop.MolecularFormula) : '';
+        const formulaMatches = !pubFormula || pubFormula === normFormula;
+        if (prop && formulaMatches && (prop.IUPACName || prop.Title)) {
           const cleanTitle =
             prop.Title && !isDatabaseRegistryId(prop.Title) ? prop.Title.trim() : undefined;
           const cleanIupac =

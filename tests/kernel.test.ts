@@ -103,7 +103,8 @@ import {
   runCurvedArrows,
   solveInorganicEquilibrium,
 } from '../src/kernel/kernelBridge';
-import { propagateDirtyEdgesDownstream, topologicalSortEdgeIds } from '../src/kernel/dagAndExport';
+import { exportV2000Molfile, propagateDirtyEdgesDownstream, topologicalSortEdgeIds } from '../src/kernel/dagAndExport';
+import { resolveStructureName } from '../src/services/structureNamingService';
 import {
   formatDisplayFormula,
   formatDisplayFormulaSubscript,
@@ -9361,6 +9362,85 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #130（WASM 离子盐零误补隐式氢：KClO3/KNO3/KMnO4/LiAlH4/KAl(SO4)2 严禁出现 KHClO3）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #131: 自由基与裸单质 V2000/OCL 零误补隐式氢 + NO2 命名/3D/相态全链路回归（防止 NO2 被误判为亚硝酸 HNO2 与 (aq) 估算值）
+  try {
+    // 1) P4S3 + 浓 HNO3 产物中的 NO2 必须自带 radical_electrons=1，不得误判为亚硝酸/HNO2
+    const p4s3Mol = Molecule.fromSmiles('P12P3P1SP(S2)S3').toMolfile();
+    const hno3Mol = Molecule.fromSmiles('O[N+](=O)[O-]').toMolfile();
+    const [, p4s3G] = await parseMolfileV2000(p4s3Mol, 't131-p4s3');
+    const [, hno3G] = await parseMolfileV2000(hno3Mol, 't131-hno3');
+    const ded = deduceUniverseSandboxReaction(
+      [
+        { id: 'n-p4s3', title: '三硫化四磷', x: 0, y: 0, notes: '', graph: analyzeGraphLocal(p4s3G, true).graph },
+        { id: 'n-hno3', title: '浓硝酸', x: 240, y: 0, notes: '', graph: analyzeGraphLocal(hno3G, true).graph },
+      ],
+      { ...DEFAULT_SANDBOX_CONDITIONS, tempK: 298.15 }
+    );
+    if (!ded.matched) throw new Error('P4S3 + HNO3 should match');
+    const no2Prod = ded.newNodes.find((n) => computeSummary(n.graph).formula === 'NO2');
+    if (!no2Prod) throw new Error('P4S3 + HNO3 did not produce NO2');
+    const nAtom = no2Prod.graph.atoms.find((a) => a.atomic_num === 7);
+    if (!nAtom || nAtom.radical_electrons !== 1) {
+      throw new Error(`NO2 nitrogen atom must have radical_electrons=1, got ${nAtom?.radical_electrons}`);
+    }
+    if (/[↑↓]/.test(no2Prod.title)) {
+      throw new Error(`NO2 title should not contain ↑/↓ arrows, got ${no2Prod.title}`);
+    }
+
+    // 2) exportV2000Molfile -> OCL 解析：NO2 不得被 OCL 补 H 变为 HNO2；裸单质 S/Al 不得变为 H2S/AlH3
+    const no2Molfile = exportV2000Molfile(no2Prod.graph, 'NO2');
+    if (!no2Molfile.includes('M  RAD')) {
+      throw new Error('NO2 V2000 molfile must contain M  RAD');
+    }
+    const oclNo2 = Molecule.fromMolfile(no2Molfile);
+    oclNo2.addImplicitHydrogens();
+    if (oclNo2.getMolecularFormula().formula !== 'NO2' || oclNo2.getAllAtoms() !== 3) {
+      throw new Error(`OCL corrupted NO2 to ${oclNo2.getMolecularFormula().formula} (${oclNo2.getAllAtoms()} atoms)`);
+    }
+    for (const [z, sym] of [[16, 'S'], [13, 'Al']] as const) {
+      const bareG = analyzeGraphLocal({
+        id: `t131-${sym}`,
+        revision: 1,
+        atoms: [{ id: 1, atomic_num: z, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0], pos_3d: null }],
+        bonds: [],
+        overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+      }, false).graph;
+      const oclBare = Molecule.fromMolfile(exportV2000Molfile(bareG, sym));
+      oclBare.addImplicitHydrogens();
+      if (oclBare.getMolecularFormula().formula !== sym || oclBare.getAllAtoms() !== 1) {
+        throw new Error(`OCL corrupted bare ${sym} to ${oclBare.getMolecularFormula().formula}`);
+      }
+    }
+
+    // 3) 命名服务不得将 NO2 识别为亚硝酸 / nitrous acid
+    const namedNo2 = await resolveStructureName(no2Prod.graph, { allowOnline: false });
+    if (/亚硝酸|nitrous/i.test(`${namedNo2.nameZh} ${namedNo2.nameEn}`)) {
+      throw new Error(`NO2 misnamed as nitrous acid: ${namedNo2.nameZh} / ${namedNo2.nameEn}`);
+    }
+
+    // 4) 物态引擎在 298 K 下必须将 NO2 判定为实测气体 (g)，而非 (aq) 估算值
+    const stateNo2 = resolvePhysicalState(no2Prod.graph, {
+      tempK: 298.15,
+      solvent: 'water',
+      title: no2Prod.title,
+    });
+    if (stateNo2.state !== 'g' || stateNo2.source !== 'measured') {
+      throw new Error(`NO2 @298K expected measured (g), got (${stateNo2.state}) [${stateNo2.source}]`);
+    }
+
+    results.push({
+      name: '回归测试 #131（自由基与裸单质 V2000/OCL 零误补隐式氢 + NO2 命名/3D/实测气态全链路）',
+      ok: true,
+      detail: `NO2 rad=${nAtom.radical_electrons} | OCL=${oclNo2.getMolecularFormula().formula}(${oclNo2.getAllAtoms()} atoms) | name=${namedNo2.nameZh}/${namedNo2.nameEn} | state=(${stateNo2.state})[${stateNo2.source}]`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #131（自由基与裸单质 V2000/OCL 零误补隐式氢 + NO2 命名/3D/实测气态全链路）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

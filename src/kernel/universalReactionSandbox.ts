@@ -2118,7 +2118,7 @@ function deduceUniverseSandboxReactionInner(
         },
         {
           tempKey: 'prod_no2',
-          title: '二氧化氮 (NO₂↑)',
+          title: '二氧化氮',
           spinLabel: '红棕色有毒自由基气体',
           notes: '浓硝酸还原产物（2 equiv）',
           graph: no2Graph,

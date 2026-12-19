@@ -1010,10 +1010,15 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
   ];
 
   const bondOrderSumById = new Map<number, number>();
+  const aromaticAtomIds = new Set<number>();
   for (const b of graph.bonds) {
     const ord = b.is_aromatic ? 1.5 : Math.max(1, b.order);
     bondOrderSumById.set(b.from, (bondOrderSumById.get(b.from) ?? 0) + ord);
     bondOrderSumById.set(b.to, (bondOrderSumById.get(b.to) ?? 0) + ord);
+    if (b.is_aromatic) {
+      aromaticAtomIds.add(b.from);
+      aromaticAtomIds.add(b.to);
+    }
   }
   const isSingletCarbeneAtom = (a: ChemGraph['atoms'][number]): boolean => {
     if (a.atomic_num !== 6 || a.formal_charge !== 0 || a.radical_electrons !== 0) return false;
@@ -1021,13 +1026,34 @@ export function exportV2000Molfile(graph: ChemGraph, title = 'Carbene'): string 
     const sum = bondOrderSumById.get(a.id) ?? 0;
     return Math.abs(sum - 2) < 1e-3;
   };
+  const computeV2000ValenceCode = (a: ChemGraph['atoms'][number]): number => {
+    if (isSingletCarbeneAtom(a)) return 2;
+    if (a.implicit_h !== 0 || a.radical_electrons !== 0) return 0;
+    const sum = bondOrderSumById.get(a.id) ?? 0;
+    // 裸单质/零价原子（如 Al、S、P、Fe 等 implicit_h=0 且无成键）：写 V2000 valence=15，避免 OCL 误补隐式氢（Al→AlH3, S→H2S）
+    if (sum === 0 && a.formal_charge === 0) return 15;
+    if (aromaticAtomIds.has(a.id) || sum <= 0) return 0;
+    // 显式零氢但键级和低于 OCL 默认价态的欠配位原子（如未标自由基的 N+/O/C/P/S/卤素），显式锁死价态以阻止 OCL 凭空加氢
+    const z = a.atomic_num;
+    const fc = a.formal_charge;
+    let minDefaultValence = 0;
+    if (z === 5 || z === 13) minDefaultValence = Math.max(0, 3 - fc);
+    else if (z === 6 || z === 14) minDefaultValence = Math.max(0, 4 - Math.abs(fc));
+    else if (z === 7 || z === 15) minDefaultValence = Math.max(0, 3 + fc);
+    else if (z === 8 || z === 16) minDefaultValence = Math.max(0, 2 + fc);
+    else if (z === 9 || z === 17 || z === 35 || z === 53) minDefaultValence = Math.max(0, 1 + fc);
+    if (minDefaultValence > 0 && sum < minDefaultValence - 1e-3) {
+      return Math.max(1, Math.min(14, Math.round(sum)));
+    }
+    return 0;
+  };
 
   for (const a of graph.atoms) {
     const sym = elementByNum(a.atomic_num).symbol.padEnd(3, ' ');
     const x = a.pos_3d ? a.pos_3d[0] : (a.pos_2d[0] - 300) / 46;
     const y = a.pos_3d ? a.pos_3d[1] : -(a.pos_2d[1] - 240) / 46;
     const z = a.pos_3d ? a.pos_3d[2] : 0;
-    const valCode = isSingletCarbeneAtom(a) ? 2 : 0;
+    const valCode = computeV2000ValenceCode(a);
     lines.push(
       `${x.toFixed(4).padStart(10)}${y.toFixed(4).padStart(10)}${z.toFixed(4).padStart(10)} ${sym} 0  0  0  0  0${String(valCode).padStart(3)}  0  0  0  0  0  0`
     );

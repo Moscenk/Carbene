@@ -72,7 +72,7 @@ const gCO2 = () => mkGraph('gr-co2', [{ id: 1, z: 6, x: 0, y: 0 }, { id: 2, z: 8
 const gSO2 = () => mkGraph('gr-so2', [{ id: 1, z: 16, x: 0, y: 0, lp: 1 }, { id: 2, z: 8, x: -38, y: 22, lp: 2 }, { id: 3, z: 8, x: 38, y: 22, lp: 2 }], [{ from: 1, to: 2, order: 2 }, { from: 1, to: 3, order: 2 }]);
 const gNH3 = () => mkGraph('gr-nh3', [{ id: 1, z: 7, x: 0, y: 0, ih: 3, lp: 1 }], []);
 const gNO = () => mkGraph('gr-no', [{ id: 1, z: 7, x: -22, y: 0, lp: 1, rad: 1 }, { id: 2, z: 8, x: 22, y: 0, lp: 2 }], [{ from: 1, to: 2, order: 2 }]);
-const gNO2 = () => mkGraph('gr-no2', [{ id: 1, z: 7, x: 0, y: 0, fc: 1 }, { id: 2, z: 8, x: -38, y: 20, lp: 2 }, { id: 3, z: 8, x: 38, y: 20, fc: -1, lp: 3 }], [{ from: 1, to: 2, order: 2 }, { from: 1, to: 3, order: 1 }]);
+const gNO2 = () => mkGraph('gr-no2', [{ id: 1, z: 7, x: 0, y: 0, fc: 1, rad: 1 }, { id: 2, z: 8, x: -38, y: 20, lp: 2 }, { id: 3, z: 8, x: 38, y: 20, fc: -1, lp: 3 }], [{ from: 1, to: 2, order: 2 }, { from: 1, to: 3, order: 1 }]);
 const gSulfur = () => mkGraph('gr-s', [{ id: 1, z: 16, x: 0, y: 0, lp: 2 }], []);
 const gHX = (halZ: number) => mkGraph(`gr-hx-${halZ}`, [{ id: 1, z: halZ, x: 0, y: 0, ih: 1, lp: 3 }], []);
 const gHXO = (halZ: number) => mkGraph(`gr-hxo-${halZ}`, [{ id: 1, z: 8, x: -24, y: 0, ih: 1, lp: 2 }, { id: 2, z: halZ, x: 24, y: 0, lp: 3 }], [{ from: 1, to: 2, order: 1 }]);
