@@ -443,12 +443,13 @@
     },
     {
       "id": "dipea",
-      "nameZh": "N,N-二异丙基乙胺 (Hünig 碱)",
+      "nameZh": "N,N-二异丙基乙胺",
       "nameEn": "N,N-Diisopropylethylamine (DIPEA)",
       "aliases": [
         "DIPEA",
         "DIEA",
-        "Hunig base"
+        "Hunig base",
+        "Hünig 碱"
       ],
       "cas": "7087-68-5",
       "category": "有机酸碱与缩合剂",
@@ -625,13 +626,14 @@
     },
     {
       "id": "acetic_acid",
-      "nameZh": "乙酸 (冰醋酸)",
+      "nameZh": "乙酸",
       "nameEn": "Acetic acid",
       "aliases": [
         "AcOH",
         "HOAc",
         "醋酸",
-        "冰乙酸"
+        "冰乙酸",
+        "冰醋酸"
       ],
       "cas": "64-19-7",
       "category": "有机酸碱与缩合剂",
@@ -885,7 +887,7 @@
         "灰锰氧"
       ],
       "cas": "7722-64-7",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "KMnO₄",
       "mw": 158.03,
       "smiles": "[O-][Mn](=O)(=O)=O.[K+]",
@@ -928,7 +930,7 @@
     },
     {
       "id": "h2o2",
-      "nameZh": "过氧化氢 (30% 双氧水)",
+      "nameZh": "过氧化氢",
       "nameEn": "Hydrogen peroxide",
       "aliases": [
         "H2O2",
@@ -1003,7 +1005,7 @@
     },
     {
       "id": "binap",
-      "nameZh": "2,2'-双(二苯膦)-1,1'-联萘 (BINAP)",
+      "nameZh": "2,2'-双(二苯膦)-1,1'-联萘",
       "nameEn": "BINAP",
       "aliases": [
         "BINAP",
@@ -1027,7 +1029,7 @@
     },
     {
       "id": "binol",
-      "nameZh": "1,1'-联-2-萘酚 (BINOL)",
+      "nameZh": "1,1'-联-2-萘酚",
       "nameEn": "1,1'-Bi-2-naphthol (BINOL)",
       "aliases": [
         "BINOL"
@@ -1103,11 +1105,12 @@
     },
     {
       "id": "phmgbr",
-      "nameZh": "苯基溴化镁 (格氏试剂)",
+      "nameZh": "苯基溴化镁",
       "nameEn": "Phenylmagnesium bromide",
       "aliases": [
         "PhMgBr",
-        "Grignard"
+        "Grignard",
+        "格氏试剂"
       ],
       "cas": "100-58-3",
       "category": "催化配体与金属试剂",
@@ -1129,7 +1132,7 @@
     },
     {
       "id": "tempo",
-      "nameZh": "2,2,6,6-四甲基哌啶氧化物 (TEMPO)",
+      "nameZh": "2,2,6,6-四甲基哌啶氧化物",
       "nameEn": "TEMPO",
       "aliases": [
         "TEMPO"
@@ -1178,7 +1181,7 @@
     },
     {
       "id": "aspirin",
-      "nameZh": "阿司匹林 (乙酰水杨酸)",
+      "nameZh": "阿司匹林",
       "nameEn": "Aspirin (Acetylsalicylic acid)",
       "aliases": [
         "乙酰水杨酸",
@@ -1253,7 +1256,7 @@
     },
     {
       "id": "paracetamol",
-      "nameZh": "对乙酰氨基酚 (扑热息痛)",
+      "nameZh": "对乙酰氨基酚",
       "nameEn": "Paracetamol (Acetaminophen)",
       "aliases": [
         "扑热息痛",
@@ -1335,7 +1338,7 @@
         "硫酸"
       ],
       "cas": "7664-93-9",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "H₂O₄S",
       "mw": 98.08,
       "smiles": "OS(=O)(=O)O",
@@ -1361,7 +1364,7 @@
         "硝酸"
       ],
       "cas": "7697-37-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "HNO₃",
       "mw": 63.01,
       "smiles": "O=[N+]([O-])O",
@@ -1390,7 +1393,7 @@
         "苛性钠"
       ],
       "cas": "1310-73-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "HNaO",
       "mw": 40,
       "smiles": "[OH-].[Na+]",
@@ -2964,7 +2967,7 @@
         "K2CO3"
       ],
       "cas": "584-08-7",
-      "category": "有机酸碱与缩合剂",
+      "category": "无机盐与氧化物",
       "formula": "CK₂O₃",
       "mw": 138.2,
       "smiles": "O=C([O-])[O-].[K+].[K+]",
@@ -2988,7 +2991,7 @@
         "Cs2CO3"
       ],
       "cas": "534-17-8",
-      "category": "有机酸碱与缩合剂",
+      "category": "无机盐与氧化物",
       "formula": "CCs₂O₃",
       "mw": 325.83,
       "smiles": "O=C([O-])[O-].[Cs+].[Cs+]",
@@ -3014,7 +3017,7 @@
         "小苏打"
       ],
       "cas": "144-55-8",
-      "category": "有机酸碱与缩合剂",
+      "category": "无机盐与氧化物",
       "formula": "CHNaO₃",
       "mw": 84.01,
       "smiles": "O=C(O)[O-].[Na+]",
@@ -3206,7 +3209,7 @@
     },
     {
       "id": "zinc",
-      "nameZh": "锌粉 (典型还原模型)",
+      "nameZh": "锌粉",
       "nameEn": "Zinc",
       "aliases": [
         "Zn",
@@ -3282,7 +3285,7 @@
     },
     {
       "id": "ibx",
-      "nameZh": "2-碘酰基苯甲酸 (IBX)",
+      "nameZh": "2-碘酰基苯甲酸",
       "nameEn": "2-Iodoxybenzoic acid (IBX)",
       "aliases": [
         "IBX"
@@ -3404,7 +3407,7 @@
     },
     {
       "id": "oxone",
-      "nameZh": "过硫酸氢钾 (活性组分)",
+      "nameZh": "过硫酸氢钾",
       "nameEn": "Peroxymonosulfate (Oxone active)",
       "aliases": [
         "Oxone",
@@ -3437,7 +3440,7 @@
         "漂白水"
       ],
       "cas": "7681-52-9",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "ClNaO",
       "mw": 74.44,
       "smiles": "[Na+].[O-]Cl",
@@ -3463,7 +3466,7 @@
         "NaIO4"
       ],
       "cas": "7790-28-5",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "INaO₄",
       "mw": 213.89,
       "smiles": "[Na+].O=[I](=O)(=O)[O-]",
@@ -3482,7 +3485,7 @@
     },
     {
       "id": "ddq",
-      "nameZh": "2,3-二氯-5,6-二氰基对苯醌 (DDQ)",
+      "nameZh": "2,3-二氯-5,6-二氰基对苯醌",
       "nameEn": "DDQ",
       "aliases": [
         "DDQ"
@@ -3555,7 +3558,7 @@
     },
     {
       "id": "selectfluor",
-      "nameZh": "Selectfluor 氟化剂 (阳离子)",
+      "nameZh": "Selectfluor",
       "nameEn": "Selectfluor",
       "aliases": [
         "F-TEDA"
@@ -3579,7 +3582,7 @@
     },
     {
       "id": "dast",
-      "nameZh": "二乙氨基三氟化硫 (DAST)",
+      "nameZh": "二乙氨基三氟化硫",
       "nameEn": "DAST",
       "aliases": [
         "DAST"
@@ -3653,7 +3656,7 @@
     },
     {
       "id": "dead",
-      "nameZh": "偶氮二甲酸二乙酯 (DEAD)",
+      "nameZh": "偶氮二甲酸二乙酯",
       "nameEn": "Diethyl azodicarboxylate (DEAD)",
       "aliases": [
         "DEAD"
@@ -3678,7 +3681,7 @@
     },
     {
       "id": "diad",
-      "nameZh": "偶氮二甲酸二异丙酯 (DIAD)",
+      "nameZh": "偶氮二甲酸二异丙酯",
       "nameEn": "Diisopropyl azodicarboxylate (DIAD)",
       "aliases": [
         "DIAD"
@@ -3810,7 +3813,7 @@
         "K2Cr2O7"
       ],
       "cas": "7778-50-9",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "Cr₂K₂O₇",
       "mw": 294.18,
       "smiles": "O=[Cr](=O)([O-])O[Cr](=O)(=O)[O-].[K+].[K+]",
@@ -3852,7 +3855,7 @@
     },
     {
       "id": "pd2dba3",
-      "nameZh": "三(二亚苄基丙酮)二钯 (配体 dba)",
+      "nameZh": "三(二亚苄基丙酮)二钯",
       "nameEn": "Dibenzylideneacetone (dba ligand)",
       "aliases": [
         "Pd2(dba)3",
@@ -3899,7 +3902,7 @@
     },
     {
       "id": "dppe",
-      "nameZh": "1,2-双(二苯基膦)乙烷 (dppe)",
+      "nameZh": "1,2-双(二苯基膦)乙烷",
       "nameEn": "1,2-Bis(diphenylphosphino)ethane (dppe)",
       "aliases": [
         "dppe"
@@ -3922,7 +3925,7 @@
     },
     {
       "id": "pcy3",
-      "nameZh": "三环己基膦 (PCy3)",
+      "nameZh": "三环己基膦",
       "nameEn": "Tricyclohexylphosphine (PCy3)",
       "aliases": [
         "PCy3"
@@ -4124,7 +4127,7 @@
         "ZnCl2"
       ],
       "cas": "7646-85-7",
-      "category": "催化配体与金属试剂",
+      "category": "无机盐与氧化物",
       "formula": "Cl₂Zn",
       "mw": 136.3,
       "smiles": "Cl[Zn]Cl",
@@ -4298,7 +4301,7 @@
         "胆矾"
       ],
       "cas": "7758-98-7",
-      "category": "催化配体与金属试剂",
+      "category": "无机盐与氧化物",
       "formula": "CuO₄S",
       "mw": 159.61,
       "smiles": "O=S(=O)([O-])[O-].[Cu+2]",
@@ -4316,7 +4319,7 @@
     },
     {
       "id": "edta",
-      "nameZh": "乙二胺四乙酸 (EDTA)",
+      "nameZh": "乙二胺四乙酸",
       "nameEn": "EDTA",
       "aliases": [
         "EDTA"
@@ -4365,7 +4368,7 @@
     },
     {
       "id": "dipea_salt",
-      "nameZh": "四丁基溴化铵 (TBAB)",
+      "nameZh": "四丁基溴化铵",
       "nameEn": "Tetrabutylammonium bromide (TBAB)",
       "aliases": [
         "TBAB"
@@ -5824,7 +5827,7 @@
     },
     {
       "id": "methyl_orange",
-      "nameZh": "甲基橙 (游离酸式)",
+      "nameZh": "甲基橙",
       "nameEn": "Methyl orange (acid form)",
       "aliases": [
         "MO"
@@ -6114,11 +6117,12 @@
     },
     {
       "id": "vitamin_c",
-      "nameZh": "维生素 C (L-抗坏血酸)",
+      "nameZh": "维生素 C",
       "nameEn": "L-Ascorbic acid (Vitamin C)",
       "aliases": [
         "抗坏血酸",
-        "Vc"
+        "Vc",
+        "L-抗坏血酸"
       ],
       "cas": "50-81-7",
       "category": "药物与天然产物",
@@ -6211,7 +6215,7 @@
     },
     {
       "id": "serotonin",
-      "nameZh": "5-羟色胺 (血清素)",
+      "nameZh": "5-羟色胺",
       "nameEn": "Serotonin (5-HT)",
       "aliases": [
         "血清素",
@@ -6283,7 +6287,7 @@
     },
     {
       "id": "curcumin",
-      "nameZh": "姜黄素 (二酮式)",
+      "nameZh": "姜黄素",
       "nameEn": "Curcumin",
       "aliases": [
         "姜黄素"
@@ -6450,7 +6454,7 @@
     },
     {
       "id": "fructose",
-      "nameZh": "D-果糖 (呋喃糖式)",
+      "nameZh": "D-果糖",
       "nameEn": "D-Fructose",
       "aliases": [
         "果糖"
@@ -6796,7 +6800,7 @@
     },
     {
       "id": "atp",
-      "nameZh": "三磷酸腺苷 (ATP)",
+      "nameZh": "三磷酸腺苷",
       "nameEn": "Adenosine triphosphate (ATP)",
       "aliases": [
         "ATP"
@@ -6893,11 +6897,12 @@
     },
     {
       "id": "biotin",
-      "nameZh": "D-生物素 (维生素 B7)",
+      "nameZh": "D-生物素",
       "nameEn": "D-Biotin",
       "aliases": [
         "生物素",
-        "Vitamin H"
+        "Vitamin H",
+        "维生素 B7"
       ],
       "cas": "58-85-5",
       "category": "药物与天然产物",
@@ -7016,14 +7021,14 @@
     },
     {
       "id": "hcl",
-      "nameZh": "氯化氢 (盐酸)",
+      "nameZh": "氯化氢",
       "nameEn": "Hydrochloric acid (HCl)",
       "aliases": [
         "HCl",
         "盐酸"
       ],
       "cas": "7647-01-0",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "ClH",
       "mw": 36.46,
       "smiles": "Cl",
@@ -7042,14 +7047,14 @@
     },
     {
       "id": "hbr",
-      "nameZh": "溴化氢 (氢溴酸)",
+      "nameZh": "溴化氢",
       "nameEn": "Hydrobromic acid (HBr)",
       "aliases": [
         "HBr",
         "氢溴酸"
       ],
       "cas": "10035-10-6",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "BrH",
       "mw": 80.91,
       "smiles": "Br",
@@ -7068,14 +7073,14 @@
     },
     {
       "id": "hi",
-      "nameZh": "碘化氢 (氢碘酸)",
+      "nameZh": "碘化氢",
       "nameEn": "Hydroiodic acid (HI)",
       "aliases": [
         "HI",
         "氢碘酸"
       ],
       "cas": "10034-85-2",
-      "category": "气体与单质",
+      "category": "无机酸碱",
       "formula": "HI",
       "mw": 127.91,
       "smiles": "I",
@@ -7101,7 +7106,7 @@
         "氟化氢"
       ],
       "cas": "7664-39-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "FH",
       "mw": 20.01,
       "smiles": "F",
@@ -7127,7 +7132,7 @@
         "正磷酸"
       ],
       "cas": "7664-38-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "H₃O₄P",
       "mw": 97.99,
       "smiles": "O=P(O)(O)O",
@@ -7151,7 +7156,7 @@
         "HClO4"
       ],
       "cas": "7601-90-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "ClHO₄",
       "mw": 100.46,
       "smiles": "O=Cl(=O)(=O)O",
@@ -7177,7 +7182,7 @@
         "H3BO3"
       ],
       "cas": "10043-35-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "BH₃O₃",
       "mw": 61.83,
       "smiles": "OB(O)O",
@@ -7202,7 +7207,7 @@
         "苛性钾"
       ],
       "cas": "1310-58-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "HKO",
       "mw": 56.1,
       "smiles": "[K+].[OH-]",
@@ -7227,7 +7232,7 @@
         "LiOH"
       ],
       "cas": "1310-65-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "HLiO",
       "mw": 23.95,
       "smiles": "[Li+].[OH-]",
@@ -7246,7 +7251,7 @@
     },
     {
       "id": "nh3",
-      "nameZh": "氨 (氨水)",
+      "nameZh": "氨",
       "nameEn": "Ammonia",
       "aliases": [
         "NH3",
@@ -7306,7 +7311,7 @@
         "食盐"
       ],
       "cas": "7647-14-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "ClNa",
       "mw": 58.44,
       "smiles": "[Na+].[Cl-]",
@@ -7329,7 +7334,7 @@
         "Na2SO4"
       ],
       "cas": "7757-82-6",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Na₂O₄S",
       "mw": 142.04,
       "smiles": "O=S(=O)([O-])[O-].[Na+].[Na+]",
@@ -7352,7 +7357,7 @@
         "MgSO4"
       ],
       "cas": "7487-88-9",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "MgO₄S",
       "mw": 120.37,
       "smiles": "O=S(=O)([O-])[O-].[Mg+2]",
@@ -7377,7 +7382,7 @@
         "大苏打"
       ],
       "cas": "7772-98-7",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Na₂O₃S₂",
       "mw": 158.11,
       "smiles": "O=S(=S)([O-])[O-].[Na+].[Na+]",
@@ -7400,7 +7405,7 @@
         "NH4Cl"
       ],
       "cas": "12125-02-9",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "ClH₄N",
       "mw": 53.49,
       "smiles": "[NH4+].[Cl-]",
@@ -7425,7 +7430,7 @@
         "KI"
       ],
       "cas": "7681-11-0",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "IK",
       "mw": 166,
       "smiles": "[K+].[I-]",
@@ -7448,7 +7453,7 @@
         "KF"
       ],
       "cas": "7789-23-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "FK",
       "mw": 58.1,
       "smiles": "[K+].[F-]",
@@ -7472,7 +7477,7 @@
         "NaCN"
       ],
       "cas": "143-33-9",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CNNa",
       "mw": 49.01,
       "smiles": "[Na+].[C-]#N",
@@ -7524,7 +7529,7 @@
         "NaNO2"
       ],
       "cas": "7632-00-0",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "NNaO₂",
       "mw": 69,
       "smiles": "[Na+].[O-]N=O",
@@ -7550,7 +7555,7 @@
         "AgNO3"
       ],
       "cas": "7761-88-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "AgNO₃",
       "mw": 169.87,
       "smiles": "[Ag+].[O-][N+](=O)[O-]",
@@ -7799,7 +7804,7 @@
         "苏打"
       ],
       "cas": "497-19-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CNa₂O₃",
       "mw": 105.99,
       "smiles": "O=C([O-])[O-].[Na+].[Na+]",
@@ -7824,7 +7829,7 @@
         "石灰石"
       ],
       "cas": "471-34-1",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CCaO₃",
       "mw": 100.09,
       "smiles": "O=C([O-])[O-].[Ca+2]",
@@ -7872,7 +7877,7 @@
         "KSCN"
       ],
       "cas": "333-20-0",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CKNS",
       "mw": 97.18,
       "smiles": "[K+].[S-]C#N",
@@ -7890,7 +7895,7 @@
     },
     {
       "id": "h2o2_urea",
-      "nameZh": "过氧化尿素 (UHP)",
+      "nameZh": "过氧化尿素",
       "nameEn": "Urea hydrogen peroxide (UHP)",
       "aliases": [
         "UHP"
@@ -8465,7 +8470,7 @@
         "CID 24434"
       ],
       "cas": "7757-79-1",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "KNO₃",
       "mw": 101.1,
       "smiles": "[N+](=O)([O-])[O-].[K+]",
@@ -8837,7 +8842,7 @@
         "CID 767"
       ],
       "cas": "463-79-6",
-      "category": "有机基础原料与中间体",
+      "category": "无机酸碱",
       "formula": "CH₂O₃",
       "mw": 62.02,
       "smiles": "C(=O)(O)O",
@@ -9060,7 +9065,7 @@
         "CID 14777"
       ],
       "cas": "1305-62-0",
-      "category": "氧化剂与还原剂",
+      "category": "无机酸碱",
       "formula": "CaH₂O₂",
       "mw": 74.09,
       "smiles": "[OH-].[OH-].[Ca+2]",
@@ -9217,7 +9222,7 @@
         "CID 22985"
       ],
       "cas": "6484-52-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "H₄N₂O₃",
       "mw": 80.04,
       "smiles": "[NH4+].[N+](=O)([O-])[O-]",
@@ -9273,7 +9278,7 @@
         "CID 9989226"
       ],
       "cas": "1344-28-1",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "Al₂O₃",
       "mw": 101.96,
       "smiles": "[O-2].[O-2].[O-2].[Al+3].[Al+3]",
@@ -9375,7 +9380,7 @@
         "CID 14778"
       ],
       "cas": "1305-78-8",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "CaO",
       "mw": 56.08,
       "smiles": "O=[Ca]",
@@ -9772,7 +9777,7 @@
         "CID 4873"
       ],
       "cas": "7447-40-7",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "ClK",
       "mw": 74.55,
       "smiles": "[Cl-].[K+]",
@@ -10286,7 +10291,7 @@
         "CID 24268"
       ],
       "cas": "7631-99-4",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "NNaO₃",
       "mw": 84.99,
       "smiles": "[N+](=O)([O-])[O-].[Na+]",
@@ -10989,7 +10994,7 @@
         "CID 14806"
       ],
       "cas": "1314-13-2",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "OZn",
       "mw": 81.39,
       "smiles": "O=[Zn]",
@@ -11160,7 +11165,7 @@
         "CID 24854"
       ],
       "cas": "10043-52-4",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CaCl₂",
       "mw": 110.98,
       "smiles": "[Cl-].[Cl-].[Ca+2]",
@@ -11275,7 +11280,7 @@
         "CID 14792"
       ],
       "cas": "1309-48-4",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "MgO",
       "mw": 40.3,
       "smiles": "O=[Mg]",
@@ -11580,7 +11585,7 @@
         "CID 24538"
       ],
       "cas": "7783-20-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "H₈N₂O₄S",
       "mw": 132.14,
       "smiles": "N.N.OS(=O)(=O)O",
@@ -11605,7 +11610,7 @@
         "CID 24414"
       ],
       "cas": "7727-43-7",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "BaO₄S",
       "mw": 233.39,
       "smiles": "[O-]S(=O)(=O)[O-].[Ba+2]",
@@ -11986,7 +11991,7 @@
         "CID 9032"
       ],
       "cas": "151-50-8",
-      "category": "有机基础原料与中间体",
+      "category": "无机盐与氧化物",
       "formula": "CKN",
       "mw": 65.12,
       "smiles": "[C-]#N.[K+]",
@@ -12350,7 +12355,7 @@
         "CID 1100"
       ],
       "cas": "7782-99-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "H₂O₃S",
       "mw": 82.08,
       "smiles": "OS(=O)O",
@@ -13040,7 +13045,7 @@
         "CID 6352"
       ],
       "cas": "75-20-7",
-      "category": "有机基础原料与中间体",
+      "category": "无机盐与氧化物",
       "formula": "C₂Ca",
       "mw": 64.1,
       "smiles": "[C-]#[C-].[Ca+2]",
@@ -13843,7 +13848,7 @@
         "CID 253877"
       ],
       "cas": "7758-02-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "BrK",
       "mw": 119,
       "smiles": "[K+].[Br-]",
@@ -14370,7 +14375,7 @@
         "CID 518696"
       ],
       "cas": "1309-37-1",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "Fe₂O₃",
       "mw": 159.69,
       "smiles": "O=[Fe]O[Fe]=O",
@@ -14595,7 +14600,7 @@
         "CID 6426889"
       ],
       "cas": "3811-04-9",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "ClKO₃",
       "mw": 122.55,
       "smiles": "[O-]Cl(=O)=O.[K+]",
@@ -14762,7 +14767,7 @@
         "CID 10176082"
       ],
       "cas": "21645-51-2",
-      "category": "氧化剂与还原剂",
+      "category": "无机酸碱",
       "formula": "AlH₃O₃",
       "mw": 78,
       "smiles": "[OH-].[OH-].[OH-].[Al+3]",
@@ -15319,7 +15324,7 @@
         "CID 253881"
       ],
       "cas": "7647-15-6",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "BrNa",
       "mw": 102.89,
       "smiles": "[Na+].[Br-]",
@@ -15588,7 +15593,7 @@
         "CID 24497"
       ],
       "cas": "7778-18-9",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CaO₄S",
       "mw": 136.14,
       "smiles": "[O-]S(=O)(=O)[O-].[Ca+2]",
@@ -15631,7 +15636,7 @@
         "CID 25204"
       ],
       "cas": "10361-37-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "BaCl₂",
       "mw": 208.24,
       "smiles": "[Cl-].[Cl-].[Ba+2]",
@@ -16107,7 +16112,7 @@
         "CID 24561"
       ],
       "cas": "7783-90-6",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "AgCl",
       "mw": 143.32,
       "smiles": "Cl[Ag]",
@@ -16506,7 +16511,7 @@
         "CID 14923"
       ],
       "cas": "1336-21-6",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "H₅NO",
       "mw": 35.05,
       "smiles": "[NH4+].[OH-]",
@@ -16667,7 +16672,7 @@
         "CID 19654"
       ],
       "cas": "7790-93-4",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "ClHO₃",
       "mw": 84.46,
       "smiles": "OCl(=O)=O",
@@ -16716,7 +16721,7 @@
         "CID 24507"
       ],
       "cas": "7778-80-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "K₂O₄S",
       "mw": 174.26,
       "smiles": "[O-]S(=O)(=O)[O-].[K+].[K+]",
@@ -16757,7 +16762,7 @@
         "CID 24584"
       ],
       "cas": "7786-30-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Cl₂Mg",
       "mw": 95.21,
       "smiles": "[Mg+2].[Cl-].[Cl-]",
@@ -16940,7 +16945,7 @@
         "CID 24341"
       ],
       "cas": "7790-92-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "ClHO",
       "mw": 52.46,
       "smiles": "OCl",
@@ -17014,7 +17019,7 @@
         "CID 24850"
       ],
       "cas": "10043-01-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Al₂O₁₂S₃",
       "mw": 342.15,
       "smiles": "[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-].[Al+3].[Al+3]",
@@ -17659,7 +17664,7 @@
         "CID 11125"
       ],
       "cas": "554-13-2",
-      "category": "催化配体与金属试剂",
+      "category": "无机盐与氧化物",
       "formula": "CLi₂O₃",
       "mw": 73.89,
       "smiles": "[Li+].[Li+].C(=O)([O-])[O-]",
@@ -17715,7 +17720,7 @@
         "CID 5235"
       ],
       "cas": "7681-49-4",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "FNa",
       "mw": 41.99,
       "smiles": "[F-].[Na+]",
@@ -17877,7 +17882,7 @@
         "CID 11029"
       ],
       "cas": "546-93-0",
-      "category": "催化配体与金属试剂",
+      "category": "无机盐与氧化物",
       "formula": "CMgO₃",
       "mw": 84.31,
       "smiles": "C(=O)([O-])[O-].[Mg+2]",
@@ -17978,7 +17983,7 @@
         "CID 433294"
       ],
       "cas": "7447-41-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "ClLi",
       "mw": 42.39,
       "smiles": "[Li+].[Cl-]",
@@ -18283,7 +18288,7 @@
         "CID 24924"
       ],
       "cas": "10099-74-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "N₂O₆Pb",
       "mw": 331.21,
       "smiles": "[N+](=O)([O-])[O-].[N+](=O)([O-])[O-].[Pb+2]",
@@ -19217,7 +19222,7 @@
         "CID 24505"
       ],
       "cas": "7778-74-7",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "ClKO₄",
       "mw": 138.55,
       "smiles": "[O-]Cl(=O)(=O)=O.[K+]",
@@ -19533,7 +19538,7 @@
         "CID 24563"
       ],
       "cas": "7783-96-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "AgI",
       "mw": 234.77,
       "smiles": "[Ag]I",
@@ -19951,7 +19956,7 @@
         "CID 14791"
       ],
       "cas": "1309-42-8",
-      "category": "氧化剂与还原剂",
+      "category": "无机酸碱",
       "formula": "H₂MgO₂",
       "mw": 58.32,
       "smiles": "[OH-].[OH-].[Mg+2]",
@@ -19976,7 +19981,7 @@
         "CID 28387"
       ],
       "cas": "17194-00-2",
-      "category": "氧化剂与还原剂",
+      "category": "无机酸碱",
       "formula": "BaH₂O₂",
       "mw": 171.34,
       "smiles": "[OH-].[OH-].[Ba+2]",
@@ -20204,7 +20209,7 @@
         "CID 5238"
       ],
       "cas": "7681-82-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "INa",
       "mw": 149.89,
       "smiles": "[Na+].[I-]",
@@ -20422,7 +20427,7 @@
         "CID 24014"
       ],
       "cas": "7447-39-4",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Cl₂Cu",
       "mw": 134.45,
       "smiles": "Cl[Cu]Cl",
@@ -20480,7 +20485,7 @@
         "CID 14829"
       ],
       "cas": "1317-38-0",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "CuO",
       "mw": 79.55,
       "smiles": "O=[Cu]",
@@ -20636,7 +20641,7 @@
         "CID 24425"
       ],
       "cas": "7738-94-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "CrH₂O₄",
       "mw": 118.01,
       "smiles": "O[Cr](=O)(=O)O",
@@ -20982,7 +20987,7 @@
         "CID 24424"
       ],
       "cas": "7733-02-0",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "O₄SZn",
       "mw": 161.45,
       "smiles": "[O-]S(=O)(=O)[O-].[Zn+2]",
@@ -21038,7 +21043,7 @@
         "CID 517111"
       ],
       "cas": "506-87-6",
-      "category": "有机基础原料与中间体",
+      "category": "无机盐与氧化物",
       "formula": "CH₈N₂O₃",
       "mw": 96.09,
       "smiles": "C(=O)([O-])[O-].[NH4+].[NH4+]",
@@ -21215,7 +21220,7 @@
         "CID 14803"
       ],
       "cas": "1313-60-6",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "Na₂O₂",
       "mw": 77.98,
       "smiles": "[O-][O-].[Na+].[Na+]",
@@ -21480,7 +21485,7 @@
         "CID 73971"
       ],
       "cas": "1313-59-3",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "Na₂O",
       "mw": 61.98,
       "smiles": "[O-2].[Na+].[Na+]",
@@ -21525,7 +21530,7 @@
         "CID 14013"
       ],
       "cas": "1066-33-7",
-      "category": "有机基础原料与中间体",
+      "category": "无机盐与氧化物",
       "formula": "CH₅NO₃",
       "mw": 79.05,
       "smiles": "C(=O)(O)[O-].[NH4+]",
@@ -21627,7 +21632,7 @@
         "CID 14804"
       ],
       "cas": "1313-82-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Na₂S",
       "mw": 78.05,
       "smiles": "[Na+].[Na+].[S-2]",
@@ -21902,7 +21907,7 @@
         "CID 62392"
       ],
       "cas": "1304-28-5",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "BaO",
       "mw": 153.33,
       "smiles": "O=[Ba]",
@@ -22694,7 +22699,7 @@
         "CID 24437"
       ],
       "cas": "7757-83-7",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Na₂O₃S",
       "mw": 126.04,
       "smiles": "[O-]S(=O)[O-].[Na+].[Na+]",
@@ -22745,7 +22750,7 @@
         "CID 82050"
       ],
       "cas": "7550-35-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "BrLi",
       "mw": 86.84,
       "smiles": "[Li+].[Br-]",
@@ -22858,7 +22863,7 @@
         "CID 24617"
       ],
       "cas": "7789-75-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CaF₂",
       "mw": 78.07,
       "smiles": "[F-].[F-].[Ca+2]",
@@ -23186,7 +23191,7 @@
         "CID 24963"
       ],
       "cas": "10124-37-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CaN₂O₆",
       "mw": 164.09,
       "smiles": "[N+](=O)([O-])[O-].[N+](=O)([O-])[O-].[Ca+2]",
@@ -24154,7 +24159,7 @@
         "CID 62667"
       ],
       "cas": "7784-24-9",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "AlH₂₄KO₂₀S₂",
       "mw": 474.38,
       "smiles": "O.O.O.O.O.O.O.O.O.O.O.O.[O-]S(=O)(=O)[O-].[O-]S(=O)(=O)[O-].[Al+3].[K+]",
@@ -25032,7 +25037,7 @@
         "CID 24798"
       ],
       "cas": "10022-31-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "BaN₂O₆",
       "mw": 261.34,
       "smiles": "[N+](=O)([O-])[O-].[N+](=O)([O-])[O-].[Ba+2]",
@@ -25160,7 +25165,7 @@
         "CID 2124"
       ],
       "cas": "7784-18-1",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "AlF₃",
       "mw": 83.98,
       "smiles": "F[Al](F)F",
@@ -25710,7 +25715,7 @@
         "CID 30856"
       ],
       "cas": "21908-53-2",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "HgO",
       "mw": 216.59,
       "smiles": "O=[Hg]",
@@ -25906,7 +25911,7 @@
         "CID 24288"
       ],
       "cas": "7646-79-9",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Cl₂Co",
       "mw": 129.84,
       "smiles": "Cl[Co]Cl",
@@ -26085,7 +26090,7 @@
         "CID 24504"
       ],
       "cas": "7778-54-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CaCl₂O₂",
       "mw": 142.98,
       "smiles": "[O-]Cl.[O-]Cl.[Ca+2]",
@@ -26223,7 +26228,7 @@
         "CID 24453"
       ],
       "cas": "13898-47-0",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "ClHO₂",
       "mw": 68.46,
       "smiles": "OCl=O",
@@ -26305,7 +26310,7 @@
         "CID 66199"
       ],
       "cas": "7785-23-1",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "AgBr",
       "mw": 187.77,
       "smiles": "Br[Ag]",
@@ -26813,7 +26818,7 @@
         "CID 9989219"
       ],
       "cas": "12136-45-7",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "K₂O",
       "mw": 94.19,
       "smiles": "[O-2].[K+].[K+]",
@@ -27045,7 +27050,7 @@
         "CID 24600"
       ],
       "cas": "7789-09-5",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "Cr₂H₈N₂O₇",
       "mw": 252.06,
       "smiles": "[NH4+].[NH4+].[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-]",
@@ -27211,7 +27216,7 @@
         "CID 24085"
       ],
       "cas": "7487-94-7",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Cl₂Hg",
       "mw": 271.5,
       "smiles": "Cl[Hg]Cl",
@@ -27374,7 +27379,7 @@
         "CID 14821"
       ],
       "cas": "1314-98-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "SZn",
       "mw": 97.46,
       "smiles": "S=[Zn]",
@@ -27456,7 +27461,7 @@
         "CID 164826"
       ],
       "cas": "20427-59-2",
-      "category": "氧化剂与还原剂",
+      "category": "无机酸碱",
       "formula": "CuH₂O₂",
       "mw": 97.56,
       "smiles": "[OH-].[OH-].[Cu+2]",
@@ -27592,7 +27597,7 @@
         "CID 24293"
       ],
       "cas": "7647-17-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "ClCs",
       "mw": 168.36,
       "smiles": "[Cl-].[Cs+]",
@@ -27745,7 +27750,7 @@
         "CID 30332"
       ],
       "cas": "20859-73-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "AlP",
       "mw": 57.96,
       "smiles": "[Al]#P",
@@ -27872,7 +27877,7 @@
         "CID 516902"
       ],
       "cas": "7775-09-9",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "ClNaO₃",
       "mw": 106.44,
       "smiles": "[O-]Cl(=O)=O.[Na+]",
@@ -28011,7 +28016,7 @@
         "CID 10563"
       ],
       "cas": "513-77-9",
-      "category": "有机基础原料与中间体",
+      "category": "无机盐与氧化物",
       "formula": "CBaO₃",
       "mw": 197.34,
       "smiles": "C(=O)([O-])[O-].[Ba+2]",
@@ -29247,7 +29252,7 @@
         "CID 166630"
       ],
       "cas": "12057-24-8",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "Li₂O",
       "mw": 29.88,
       "smiles": "[Li+].[Li+].[O-2]",
@@ -30136,7 +30141,7 @@
         "CID 24681"
       ],
       "cas": "8014-95-7",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "H₂O₇S₂",
       "mw": 178.14,
       "smiles": "OS(=O)(=O)O.O=S(=O)=O",
@@ -31010,7 +31015,7 @@
         "CID 25052"
       ],
       "cas": "10377-60-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "MgN₂O₆",
       "mw": 148.31,
       "smiles": "[N+](=O)([O-])[O-].[N+](=O)([O-])[O-].[Mg+2]",
@@ -31316,7 +31321,7 @@
         "CID 9794626"
       ],
       "cas": "20667-12-3",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "Ag₂O",
       "mw": 231.74,
       "smiles": "[O-2].[Ag+].[Ag+]",
@@ -31427,7 +31432,7 @@
         "CID 24008"
       ],
       "cas": "7446-14-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "O₄PbS",
       "mw": 303.26,
       "smiles": "[O-]S(=O)(=O)[O-].[Pb+2]",
@@ -33141,7 +33146,7 @@
         "CID 656672"
       ],
       "cas": "7631-90-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "HNaO₃S",
       "mw": 104.06,
       "smiles": "OS(=O)[O-].[Na+]",
@@ -33255,7 +33260,7 @@
         "CID 24597"
       ],
       "cas": "7789-00-6",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CrK₂O₄",
       "mw": 194.19,
       "smiles": "[O-][Cr](=O)(=O)[O-].[K+].[K+]",
@@ -33945,7 +33950,7 @@
         "CID 24385"
       ],
       "cas": "7718-54-9",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Cl₂Ni",
       "mw": 129.6,
       "smiles": "Cl[Ni]Cl",
@@ -34208,7 +34213,7 @@
         "CID 25251"
       ],
       "cas": "10421-48-4",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "FeN₃O₉",
       "mw": 241.86,
       "smiles": "[N+](=O)([O-])[O-].[N+](=O)([O-])[O-].[N+](=O)([O-])[O-].[Fe+3]",
@@ -34796,7 +34801,7 @@
         "CID 14452"
       ],
       "cas": "1184-64-1",
-      "category": "催化配体与金属试剂",
+      "category": "无机盐与氧化物",
       "formula": "CCuO₃",
       "mw": 123.55,
       "smiles": "C(=O)([O-])[O-].[Cu+2]",
@@ -35443,7 +35448,7 @@
         "CID 10129889"
       ],
       "cas": "7790-69-4",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "LiNO₃",
       "mw": 68.94,
       "smiles": "[Li+].[N+](=O)([O-])[O-]",
@@ -36333,7 +36338,7 @@
         "CID 18616"
       ],
       "cas": "3251-23-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CuN₂O₆",
       "mw": 187.55,
       "smiles": "[N+](=O)([O-])[O-].[N+](=O)([O-])[O-].[Cu+2]",
@@ -36525,7 +36530,7 @@
         "CID 24931"
       ],
       "cas": "10101-63-0",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "I₂Pb",
       "mw": 461,
       "smiles": "I[Pb]I",
@@ -36851,7 +36856,7 @@
         "CID 224478"
       ],
       "cas": "7789-24-4",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "FLi",
       "mw": 25.94,
       "smiles": "[Li+].[F-]",
@@ -36903,7 +36908,7 @@
         "CID 14819"
       ],
       "cas": "1314-87-0",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "PbS",
       "mw": 239.27,
       "smiles": "S=[Pb]",
@@ -36976,7 +36981,7 @@
         "CID 24639"
       ],
       "cas": "7790-98-9",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "ClH₄NO₄",
       "mw": 117.49,
       "smiles": "[NH4+].[O-]Cl(=O)(=O)=O",
@@ -37103,7 +37108,7 @@
         "CID 25408"
       ],
       "cas": "10588-01-9",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "Cr₂Na₂O₇",
       "mw": 261.97,
       "smiles": "[O-][Cr](=O)(=O)O[Cr](=O)(=O)[O-].[Na+].[Na+]",
@@ -37381,7 +37386,7 @@
         "CID 23266"
       ],
       "cas": "6834-92-0",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Na₂O₃Si",
       "mw": 122.06,
       "smiles": "[O-][Si](=O)[O-].[Na+].[Na+]",
@@ -37591,7 +37596,7 @@
         "CID 162263"
       ],
       "cas": "1312-73-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "K₂S",
       "mw": 110.26,
       "smiles": "[S-2].[K+].[K+]",
@@ -39186,7 +39191,7 @@
         "CID 62750"
       ],
       "cas": "21351-79-1",
-      "category": "氧化剂与还原剂",
+      "category": "无机酸碱",
       "formula": "CsHO",
       "mw": 149.92,
       "smiles": "[OH-].[Cs+]",
@@ -39242,7 +39247,7 @@
         "CID 10197613"
       ],
       "cas": "20548-54-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "CaS",
       "mw": 72.14,
       "smiles": "[S-2].[Ca+2]",
@@ -39300,7 +39305,7 @@
         "CID 24608"
       ],
       "cas": "7789-41-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Br₂Ca",
       "mw": 199.89,
       "smiles": "[Ca+2].[Br-].[Br-]",
@@ -39372,7 +39377,7 @@
         "CID 4124402"
       ],
       "cas": "6303-21-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "H₃O₂P",
       "mw": 66,
       "smiles": "O[PH2]=O",
@@ -39613,7 +39618,7 @@
         "CID 24808"
       ],
       "cas": "10025-73-7",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "Cl₃Cr",
       "mw": 158.36,
       "smiles": "Cl[Cr](Cl)Cl",
@@ -39866,7 +39871,7 @@
         "CID 14773"
       ],
       "cas": "1304-29-6",
-      "category": "氧化剂与还原剂",
+      "category": "无机盐与氧化物",
       "formula": "BaO₂",
       "mw": 169.33,
       "smiles": "[O-][O-].[Ba+2]",
@@ -41403,7 +41408,7 @@
         "CID 66321"
       ],
       "cas": "10377-51-2",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "ILi",
       "mw": 133.84,
       "smiles": "[Li+].[I-]",
@@ -41521,7 +41526,7 @@
         "CID 62393"
       ],
       "cas": "1310-82-3",
-      "category": "氧化剂与还原剂",
+      "category": "无机酸碱",
       "formula": "HORb",
       "mw": 102.47,
       "smiles": "[OH-].[Rb+]",
@@ -46265,7 +46270,7 @@
         "CID 781"
       ],
       "cas": "463-56-9",
-      "category": "有机基础原料与中间体",
+      "category": "无机酸碱",
       "formula": "CHNS",
       "mw": 59.09,
       "smiles": "C(#N)S",
@@ -74024,7 +74029,7 @@
         "CID 5987"
       ],
       "cas": "5329-14-6",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "H₃NO₃S",
       "mw": 97.09,
       "smiles": "NS(=O)(=O)O",
@@ -91852,7 +91857,7 @@
         "CID 1023"
       ],
       "cas": "2466-09-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "H₄O₇P₂",
       "mw": 177.97,
       "smiles": "OP(=O)(O)OP(=O)(O)O",
@@ -202676,7 +202681,7 @@
         "CID 62402"
       ],
       "cas": "1344-48-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "HgS",
       "mw": 232.66,
       "smiles": "S=[Hg]",
@@ -230696,7 +230701,7 @@
         "CID 24638"
       ],
       "cas": "7790-94-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "ClHO₃S",
       "mw": 116.52,
       "smiles": "OS(=O)(=O)Cl",
@@ -231165,7 +231170,7 @@
         "CID 66278"
       ],
       "cas": "10139-47-6",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "I₂Zn",
       "mw": 319.19,
       "smiles": "[Zn](I)I",
@@ -231239,7 +231244,7 @@
         "CID 90455"
       ],
       "cas": "24304-00-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "AlN",
       "mw": 40.99,
       "smiles": "N#[Al]",
@@ -231487,7 +231492,7 @@
         "CID 422689"
       ],
       "cas": "13465-41-3",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "HMnO₄",
       "mw": 119.94,
       "smiles": "O[Mn](=O)(=O)=O",
@@ -231635,7 +231640,7 @@
         "CID 24551"
       ],
       "cas": "7783-49-5",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "F₂Zn",
       "mw": 103.39,
       "smiles": "F[Zn]F",
@@ -232056,7 +232061,7 @@
         "CID 82222"
       ],
       "cas": "7784-23-8",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "AlI₃",
       "mw": 407.68,
       "smiles": "[Al](I)(I)I",
@@ -235887,7 +235892,7 @@
         "CID 82824"
       ],
       "cas": "12032-36-9",
-      "category": "无机酸碱与基础原料",
+      "category": "无机盐与氧化物",
       "formula": "MgS",
       "mw": 56.37,
       "smiles": "[Mg]=S",
@@ -240136,7 +240141,7 @@
         "CID 91502"
       ],
       "cas": "20344-49-4",
-      "category": "无机酸碱与基础原料",
+      "category": "无机酸碱",
       "formula": "FeHO₂",
       "mw": 88.85,
       "smiles": "O[Fe]=O",

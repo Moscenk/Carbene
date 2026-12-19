@@ -336,7 +336,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
   },
   {
     id: 'dipea',
-    nameZh: 'N,N-二异丙基乙胺 (Hünig 碱)',
+    nameZh: 'N,N-二异丙基乙胺',
     nameEn: 'N,N-Diisopropylethylamine (DIPEA)',
     aliases: ['DIPEA', 'DIEA', 'Hunig base'],
     cas: '7087-68-5',
@@ -469,7 +469,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
   },
   {
     id: 'acetic_acid',
-    nameZh: '乙酸 (冰醋酸)',
+    nameZh: '乙酸',
     nameEn: 'Acetic acid',
     aliases: ['AcOH', 'HOAc', '醋酸', '冰乙酸'],
     cas: '64-19-7',
@@ -688,7 +688,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
   },
   {
     id: 'h2o2',
-    nameZh: '过氧化氢 (30% 双氧水)',
+    nameZh: '过氧化氢',
     nameEn: 'Hydrogen peroxide',
     aliases: ['H2O2', '双氧水'],
     cas: '7722-84-1',
@@ -818,7 +818,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
   },
   {
     id: 'phmgbr',
-    nameZh: '苯基溴化镁 (格氏试剂)',
+    nameZh: '苯基溴化镁',
     nameEn: 'Phenylmagnesium bromide',
     aliases: ['PhMgBr', 'Grignard'],
     cas: '100-58-3',
@@ -836,7 +836,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
   },
   {
     id: 'tempo',
-    nameZh: '2,2,6,6-四甲基哌啶氧化物 (TEMPO)',
+    nameZh: '2,2,6,6-四甲基哌啶氧化物',
     nameEn: 'TEMPO',
     aliases: ['TEMPO'],
     cas: '2564-83-2',
@@ -874,7 +874,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
   // ===== 5. 药物与天然产物 (6) =====
   {
     id: 'aspirin',
-    nameZh: '阿司匹林 (乙酰水杨酸)',
+    nameZh: '阿司匹林',
     nameEn: 'Aspirin (Acetylsalicylic acid)',
     aliases: ['乙酰水杨酸', 'ASA'],
     cas: '50-78-2',
@@ -930,7 +930,7 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
   },
   {
     id: 'paracetamol',
-    nameZh: '对乙酰氨基酚 (扑热息痛)',
+    nameZh: '对乙酰氨基酚',
     nameEn: 'Paracetamol (Acetaminophen)',
     aliases: ['扑热息痛', '乙酰氨基酚'],
     cas: '103-90-2',
@@ -1041,6 +1041,25 @@ export const BUILTIN_SUBSTANCES: SubstanceEntry[] = [
     ghsHazards: ['极强腐蚀性', '严重眼损伤'],
     safetyTips: '对眼睛具不可逆皂化灼伤风险，操作必须佩戴护目镜；易潮解吸收空气 CO2。',
     typicalUses: '酯皂化水解、羟醛缩合碱、中和洗涤与 SN2/E2 反应。',
+  },
+  {
+    id: 'carbonic_acid',
+    nameZh: '碳酸',
+    nameEn: 'Carbonic acid',
+    aliases: ['H2CO3', 'CO2水溶液'],
+    cas: '463-79-6',
+    category: '无机酸碱',
+    formula: 'CH₂O₃',
+    mw: 62.03,
+    smiles: 'OC(=O)O',
+    mpC: '—（仅稳定存在于水溶液中）',
+    bpC: '分解为 CO₂ + H₂O',
+    density: '1.668 g/mL (估算)',
+    pka: '6.35 / 10.33',
+    solubility: '仅存在于 CO₂ 水溶液平衡体系中',
+    ghsHazards: ['弱酸（低危）'],
+    safetyTips: '常温常压下自发分解为 CO₂ 与 H₂O，不可分离纯品。',
+    typicalUses: '缓冲体系（HCO₃⁻/H₂CO₃）、碳酸盐酸化与生理酸碱平衡模型。',
   },
   {
     id: 'alcl3',
@@ -1401,8 +1420,14 @@ export interface SubstanceEntryWithSource extends SubstanceEntry {
 
 const VALID_CATEGORIES = new Set<string>(SUBSTANCE_CATEGORIES);
 
-const INORGANIC_ACID_BASE_RE =
-  /(硫酸|盐酸|硝酸|磷酸|氢氟酸|氢溴酸|氢碘酸|高氯酸|氯酸|次氯酸|亚硫酸|碳酸|硅酸|硼酸|氢氰酸|氢硫酸|氢氧化|氨水|液氨|sulfuric acid|hydrochloric acid|nitric acid|phosphoric acid|hydrofluoric acid|hydrobromic acid|perchloric acid|boric acid|hydroxide|ammonia)/i;
+const TRUE_INORGANIC_ACID_BASE_ZH_RE =
+  /^(?:浓|稀|无水|发烟)?(?:硫酸|盐酸|氯化氢|硝酸|磷酸|亚磷酸|次磷酸|偏磷酸|焦磷酸|氢氟酸|氟化氢|氢溴酸|溴化氢|氢碘酸|碘化氢|高氯酸|氯酸|亚氯酸|次氯酸|亚硫酸|碳酸|硅酸|原硅酸|偏硅酸|硼酸|氢氰酸|氢硫酸|氰酸|硫氰酸|铬酸|重铬酸|高锰酸|锰酸|氢叠氮酸|氟硼酸|六氟磷酸|氯磺酸|氨基磺酸|氢氧化[钠钾锂钙镁钡铝铁铜锌银铵锰钴镍铬铅锡铋锶铯铷]|氨水|液氨|一水合氨)$/;
+
+const TRUE_INORGANIC_ACID_BASE_EN_RE =
+  /^(?:concentrated\s+|dilute\s+|fuming\s+)?(?:sulfuric|sulphuric|hydrochloric|nitric|phosphoric|phosphorous|hypophosphorous|pyrophosphoric|hydrofluoric|hydrobromic|hydroiodic|perchloric|chloric|chlorous|hypochlorous|sulfurous|carbonic|silicic|boric|hydrocyanic|hydrosulfuric|chromic|permanganic|sulfamic|chlorosulfonic)\s+acid$|^(?:sodium|potassium|lithium|calcium|magnesium|barium|aluminum|aluminium|iron|copper|zinc|silver|ammonium)\s+(?:\([IVX]+\)\s+)?hydroxide$|^ammonia(?:\s+solution)?$/i;
+
+const INORGANIC_SALT_OR_OXIDE_ZH_RE =
+  /^(?:无水|一水合?|二水合?|三水合?|四水合?|五水合?|六水合?|七水合?|十水合?|十二水合?)?(?:(?:硫代|焦|偏|过|高|亚|次|重|碱式|酸式)?(?:硫酸|硝酸|亚硝酸|磷酸|磷酸氢|磷酸二氢|碳酸|碳酸氢|亚硫酸|亚硫酸氢|氯酸|高氯酸|次氯酸|溴酸|碘酸|高碘酸|硅酸|硼酸|铬酸|重铬酸|高锰酸|锰酸|硫氰酸|氰酸|氟硼酸|六氟磷酸)|(?:氯化|溴化|碘化|氟化|氧化|过氧化|超氧化|硫化|氢硫化|氮化|磷化|碳化|氰化))[钠钾锂钙镁钡铝铁铜锌银铵锰钴镍铬铅锡汞铋锶铯铷]+(?:[（(][IVX]+[）)])?$/;
 
 const ELEMENT_OR_GAS_RE =
   /^(H2|He|N2|O2|F2|Ne|Cl2|Ar|Br2|Kr|I2|Xe|O3|S8|P4|CO|CO2|NO|NO2|N2O|SO2|SO3|H2S|NH3|CH4|C2H4|C2H2|HCl|HBr|HF|PH3|SiH4|B2H6)$/i;
@@ -1411,6 +1436,21 @@ function normalizeSubstanceCategory(
   raw: string,
   hint?: { nameZh?: string; nameEn?: string; formula?: string }
 ): SubstanceCategory {
+  const cleanZh = (hint?.nameZh || '').replace(/\s*[（(][^()（）]+[）)]\s*$/, '').trim();
+  const cleanEn = (hint?.nameEn || '').replace(/\s*[（(][^()（）]+[）)]\s*$/, '').trim();
+  const formulaPlain = (hint?.formula || '')
+    .replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (d) => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(d)))
+    .trim();
+
+  // 1. 强化学分类优先：真正的无机酸碱（含碳酸 H2CO3、各类金属氢氧化物、常见无机酸）严格归入「无机酸碱」
+  if (TRUE_INORGANIC_ACID_BASE_ZH_RE.test(cleanZh) || TRUE_INORGANIC_ACID_BASE_EN_RE.test(cleanEn)) {
+    return '无机酸碱';
+  }
+  // 2. 真正的无机盐与氧化物（如无水硫酸钠、硫代硫酸钠、碳酸钠、碳酸钙、硫酸锌、氧化锌等）严格归入「无机盐与氧化物」，
+  //    严禁被「硫酸/碳酸/硝酸」子串误吸进「无机酸碱」或因含碳原子误归入「有机原料与试剂」
+  if (INORGANIC_SALT_OR_OXIDE_ZH_RE.test(cleanZh)) {
+    return '无机盐与氧化物';
+  }
   if (VALID_CATEGORIES.has(raw)) return raw as SubstanceCategory;
   switch (raw) {
     case '气体与单质':
@@ -1423,12 +1463,7 @@ function normalizeSubstanceCategory(
     case '有机基础原料与中间体':
       return '有机原料与试剂';
     case '无机酸碱与基础原料': {
-      const formulaPlain = (hint?.formula || '')
-        .replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (d) => String('₀₁₂₃₄₅₆₇₈₉'.indexOf(d)))
-        .trim();
       if (ELEMENT_OR_GAS_RE.test(formulaPlain)) return '单质与气体';
-      const label = `${hint?.nameZh || ''} ${hint?.nameEn || ''}`;
-      if (INORGANIC_ACID_BASE_RE.test(label)) return '无机酸碱';
       return '无机盐与氧化物';
     }
     default:
@@ -1436,11 +1471,21 @@ function normalizeSubstanceCategory(
   }
 }
 
+function cleanSubstanceDisplayNameZh(raw: string): string {
+  const s = (raw || '').trim();
+  if (!s || !/[\u4e00-\u9fa5]/.test(s)) return s;
+  const m = s.match(/^(.*?)\s+[（(]([^()（）]+)[）)]\s*$/);
+  if (!m) return s;
+  const base = m[1].trim();
+  return base === 'Selectfluor 氟化剂' ? 'Selectfluor' : base;
+}
+
 function sqliteRowToEntry(row: SqliteSubstanceRow): SubstanceEntryWithSource {
+  const cleanZh = cleanSubstanceDisplayNameZh(row.nameZh || row.nameEn);
   return {
     id: row.id,
-    nameZh: row.nameZh || row.nameEn,
-    nameEn: row.nameEn || row.nameZh,
+    nameZh: cleanZh,
+    nameEn: row.nameEn || cleanZh,
     aliases: Array.isArray(row.aliases) ? row.aliases : [],
     cas: row.cas || '',
     category: normalizeSubstanceCategory(row.category, {

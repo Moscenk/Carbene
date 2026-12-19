@@ -2807,9 +2807,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           }))
         ),
         stage1ReactantIds: selectedNodes.map((n) => n.id),
-        stage1ReagentsText: res.newEdges[0]?.reagentsText ?? res.title,
-        stage1StepLabel: res.newEdges[0]?.stepLabel ?? res.title,
-        edgeIds: allCreatedEdges.map((e) => e.id),
+        stage1ReagentsText: primaryCreatedEdge?.reagents_text ?? res.newEdges[res.newEdges.length - 1]?.reagentsText ?? res.title,
+        stage1StepLabel: primaryCreatedEdge?.step_label ?? res.newEdges[res.newEdges.length - 1]?.stepLabel ?? res.title,
+        edgeIds: primaryCreatedEdge ? [primaryCreatedEdge.id] : allCreatedEdges.map((e) => e.id),
         funnelStage: res.funnelStage,
         stage1Blocked: res.stage1Blocked,
         stage2Resolved: res.stage2Resolved,
@@ -2817,7 +2817,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       },
       edgeSandboxReports: (() => {
         const nextMap = { ...s.edgeSandboxReports };
-        const reportSnap: NonNullable<WorkspaceState['lastSandboxReport']> = {
+        const nodeLookup = new Map(recomputed.nodes.map((n) => [n.id, n]));
+        const primaryEdgeId = primaryCreatedEdge?.id ?? allCreatedEdges[allCreatedEdges.length - 1]?.id;
+        const primaryReportSnap: NonNullable<WorkspaceState['lastSandboxReport']> = {
           title: res.title,
           summary: cleanedSummary,
           safetyWarning: res.safetyWarning,
@@ -2848,16 +2850,73 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             }))
           ),
           stage1ReactantIds: selectedNodes.map((n) => n.id),
-          stage1ReagentsText: res.newEdges[0]?.reagentsText ?? res.title,
-          stage1StepLabel: res.newEdges[0]?.stepLabel ?? res.title,
-          edgeIds: allCreatedEdges.map((e) => e.id),
+          stage1ReagentsText: primaryCreatedEdge?.reagents_text ?? res.newEdges[res.newEdges.length - 1]?.reagentsText ?? res.title,
+          stage1StepLabel: primaryCreatedEdge?.step_label ?? res.newEdges[res.newEdges.length - 1]?.stepLabel ?? res.title,
+          edgeIds: primaryEdgeId ? [primaryEdgeId] : allCreatedEdges.map((e) => e.id),
           funnelStage: res.funnelStage,
           stage1Blocked: res.stage1Blocked,
           stage2Resolved: res.stage2Resolved,
           isStage2Running: shouldRunStage2,
         };
+        // 按边严格隔离报告与反应中间体生命周期：主边绑定主反应报告，次要/原位催化剂生成边/分流边各自独立构建机理与中间体，严禁跨边串味
         for (const e of allCreatedEdges) {
-          nextMap[e.id] = reportSnap;
+          if (e.id === primaryEdgeId) {
+            nextMap[e.id] = primaryReportSnap;
+            continue;
+          }
+          const eRNodes = e.reactants
+            .map((r) => nodeLookup.get(r.node_id))
+            .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
+          const ePNodes = e.products
+            .map((p) => nodeLookup.get(p.node_id))
+            .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
+          const eCNodes = (e.catalysts ?? [])
+            .map((c) => nodeLookup.get(c.node_id))
+            .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
+          const eTitle =
+            e.step_label ||
+            e.reagents_text ||
+            `${eRNodes.map((n) => n.title).join(' + ')} → ${ePNodes.map((n) => n.title).join(' + ')}`;
+          const eMechPlan = buildMechanismPlan({
+            title: eTitle,
+            reactantNames: eRNodes.map((n) => n.title),
+            productNames: ePNodes.map((n) => n.title),
+            catalystNames: eCNodes.map((n) => n.title),
+          });
+          const eInts = buildReactionIntermediates({
+            title: eTitle,
+            reactants: eRNodes.map((n) => ({ title: n.title, graph: n.graph })),
+            products: ePNodes.map((n) => ({ title: n.title, graph: n.graph })),
+            catalysts: eCNodes.map((n) => ({ title: n.title, graph: n.graph })),
+          });
+          const eStoich = e.reactants
+            .map((r) => `${nodeLookup.get(r.node_id)?.title ?? r.node_id}(×${r.coeff})`)
+            .join(' : ');
+          nextMap[e.id] = {
+            title: eTitle,
+            summary: `${eMechPlan.mechanismName}（${eRNodes.map((n) => n.title).join(' + ')} → ${ePNodes.map((n) => n.title).join(' + ')}）。`,
+            writeError: undefined,
+            conditionFingerprint: runFingerprint,
+            isStale: false,
+            stoichSummary: eStoich || undefined,
+            mechanismName: eMechPlan.mechanismName,
+            mechanismStages: eMechPlan.stages,
+            intermediates: eInts,
+            conditionsUsed: res.conditionsUsed ?? mergedCond,
+            stage1Products: ePNodes.map((n) => ({
+              title: n.title,
+              formula: computeSummary(n.graph).formula,
+              notes: n.notes,
+              graph: cloneGraph(n.graph),
+              writtenNodeId: n.id,
+            })),
+            stage1ReactantIds: e.reactants.map((r) => r.node_id),
+            stage1ReagentsText: e.reagents_text || eTitle,
+            stage1StepLabel: e.step_label || eTitle,
+            edgeIds: [e.id],
+            funnelStage: res.funnelStage,
+            stage1Blocked: false,
+          };
         }
         return nextMap;
       })(),

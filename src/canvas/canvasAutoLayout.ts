@@ -5,7 +5,7 @@ export const CANVAS_CARD_H = 244;
 
 const COL_GAP = 190; // 给反应箭头、条件胶囊留足水平空间
 const CATALYST_COL_GAP = CANVAS_CARD_W + 96; // 含催化剂卡片的反应边放宽列距，让催化剂居中悬浮于箭头正上方
-const GENERATED_CATALYST_COL_GAP = CANVAS_CARD_W + 170; // 含原位活化生成催化剂的串联反应边进一步放宽列距，给次要活化箭头留足空间
+const GENERATED_CATALYST_COL_GAP = CANVAS_CARD_W + 420; // 含原位活化生成催化剂的串联反应边放宽列距，使左侧次要活化反应胶囊与居中催化剂卡片零重叠
 const EXPANDED_INT_COL_GAP = 540; // 展开反应中间体列时放宽列距，同时容纳中间体卡片与左右双过渡态箭头
 const ROW_GAP = 64;  // 给同一列多反应物/多产物之间的 "+" 号留足垂直空间
 const LANE_GAP = 92; // 独立连通分量（例如对比路线 A/B）之间的垂直间距
@@ -376,7 +376,28 @@ export function computeReactionCanvasLayout(
     for (let c = 0; c <= maxCol; c++) {
       const col = columns[c];
       const colHeight = col.length * CANVAS_CARD_H + Math.max(0, col.length - 1) * ROW_GAP;
-      const startY = cursorY + (compHeight - colHeight) / 2;
+      let startY = cursorY + (compHeight - colHeight) / 2;
+      // 对第 c >= 1 列产物：按实际直接指向该列节点的上游反应物纵坐标质心对齐，
+      // 避免第 0 列顶部存在原位前催化剂（如 Fe）时拉偏产物列，保证主反应箭头严格水平
+      if (c >= 1 && col.length > 0) {
+        const colSet = new Set(col);
+        const feedingParentIds = new Set<string>();
+        for (const edge of compEdges) {
+          if (edge.products.some((p) => colSet.has(p.node_id))) {
+            for (const r of edge.reactants) {
+              if (positions[r.node_id]) feedingParentIds.add(r.node_id);
+            }
+          }
+        }
+        if (feedingParentIds.size > 0) {
+          const parentCenterY =
+            Array.from(feedingParentIds).reduce(
+              (s, pid) => s + positions[pid].y + CANVAS_CARD_H / 2,
+              0
+            ) / feedingParentIds.size;
+          startY = Math.max(cursorY, parentCenterY - colHeight / 2);
+        }
+      }
       const x = colX[c] ?? ORIGIN_X + c * (CANVAS_CARD_W + COL_GAP);
       col.forEach((id, rIdx) => {
         const y = Math.round(startY + rIdx * (CANVAS_CARD_H + ROW_GAP));

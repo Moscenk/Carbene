@@ -841,12 +841,11 @@ export const InfiniteCanvas: React.FC = () => {
     for (const edge of doc.edges) {
       const cachedEdgeRep =
         edgeSandboxReports[edge.id] ??
-        (rawLastSandboxReport?.edgeIds?.includes(edge.id) ? rawLastSandboxReport : null);
-      if (
-        cachedEdgeRep?.intermediates &&
-        cachedEdgeRep.intermediates.length > 0
-      ) {
-        map.set(edge.id, cachedEdgeRep.intermediates);
+        (rawLastSandboxReport?.edgeIds?.[0] === edge.id ? rawLastSandboxReport : null);
+      if (cachedEdgeRep) {
+        if (cachedEdgeRep.intermediates && cachedEdgeRep.intermediates.length > 0) {
+          map.set(edge.id, cachedEdgeRep.intermediates);
+        }
         continue;
       }
       const rObjs = edge.reactants

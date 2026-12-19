@@ -9446,6 +9446,105 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // Test #132: 百科分类纠偏(无水硫酸钠/硫代硫酸钠→无机盐, 碳酸→无机酸碱) + 全量清除括号说明 + 串联催化水平箭头排版 + 副边中间体隔离
+  try {
+    const extPath = path.resolve(process.cwd(), 'public/data/kb/substances_extended.json');
+    const extJson = JSON.parse(fs.readFileSync(extPath, 'utf8')) as {
+      entries: Array<{ id: string; nameZh: string; category: string }>;
+    };
+    const byId = new Map(extJson.entries.map((e) => [e.id, e]));
+    if (byId.get('na2so4')?.category !== '无机盐与氧化物') {
+      throw new Error(`na2so4 category expected 无机盐与氧化物, got ${byId.get('na2so4')?.category}`);
+    }
+    if (byId.get('na2s2o3')?.category !== '无机盐与氧化物') {
+      throw new Error(`na2s2o3 category expected 无机盐与氧化物, got ${byId.get('na2s2o3')?.category}`);
+    }
+    if (byId.get('carbonic_acid')?.category !== '无机酸碱') {
+      throw new Error(`carbonic_acid category expected 无机酸碱, got ${byId.get('carbonic_acid')?.category}`);
+    }
+    const leftoverParen = extJson.entries.filter(
+      (e) => /[\u4e00-\u9fa5]/.test(e.nameZh || '') && /\s+[（(][^()（）]+[）)]\s*$/.test(e.nameZh || '')
+    );
+    if (leftoverParen.length > 0) {
+      throw new Error(`Found ${leftoverParen.length} leftover trailing-paren entries: ${leftoverParen[0].nameZh}`);
+    }
+
+    // 串联催化自动排版：苯+液溴→溴苯+HBr 箭头必须严格水平 (|ryMid - pyMid| <= 1px)，且左侧留足 >=200px 给次要活化胶囊
+    const dummyG = analyzeGraphLocal({
+      id: 'd132',
+      revision: 1,
+      atoms: [{ id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 4, pos_2d: [0, 0], pos_3d: null }],
+      bonds: [],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    }, false).graph;
+    const layoutRes = computeReactionCanvasLayout({
+      schema_version: 2,
+      nodes: [
+        { id: 'fe', title: '铁', x: 0, y: 0, notes: '', graph: dummyG },
+        { id: 'br2', title: '液溴', x: 0, y: 0, notes: '', graph: dummyG },
+        { id: 'phh', title: '苯', x: 0, y: 0, notes: '', graph: dummyG },
+        { id: 'febr3', title: '三溴化铁', x: 0, y: 0, notes: '', graph: dummyG },
+        { id: 'hbr', title: '溴化氢', x: 0, y: 0, notes: '', graph: dummyG },
+        { id: 'phbr', title: '溴苯', x: 0, y: 0, notes: '', graph: dummyG },
+      ],
+      edges: [
+        {
+          id: 'e-precat',
+          reactants: [{ node_id: 'fe', coeff: 2 }, { node_id: 'br2', coeff: 3 }],
+          products: [{ node_id: 'febr3', coeff: 2 }],
+          catalysts: [],
+          reagents_text: '原位活化',
+          step_label: '2 Fe + 3 Br₂ → 2 FeBr₃',
+        },
+        {
+          id: 'e-main',
+          reactants: [{ node_id: 'br2', coeff: 1 }, { node_id: 'phh', coeff: 1 }],
+          products: [{ node_id: 'hbr', coeff: 1 }, { node_id: 'phbr', coeff: 1 }],
+          catalysts: [{ node_id: 'febr3', coeff: 1 }],
+          reagents_text: 'FeBr₃ 催化 · SEAr',
+          step_label: '亲电芳香溴代',
+        },
+      ],
+    });
+    const pBr2 = layoutRes.positions.br2;
+    const pPhh = layoutRes.positions.phh;
+    const pHbr = layoutRes.positions.hbr;
+    const pPhbr = layoutRes.positions.phbr;
+    const pCat = layoutRes.positions.febr3;
+    const ryMid = (pBr2.y + pPhh.y) / 2 + CANVAS_CARD_H / 2;
+    const pyMid = (pHbr.y + pPhbr.y) / 2 + CANVAS_CARD_H / 2;
+    if (Math.abs(ryMid - pyMid) > 1) {
+      throw new Error(`Main reaction arrow not horizontal: ryMid=${ryMid}, pyMid=${pyMid}`);
+    }
+    const leftGapToCat = pCat.x - (pBr2.x + CANVAS_CARD_W);
+    if (leftGapToCat < 200) {
+      throw new Error(`Precatalyst pill gap too narrow: ${leftGapToCat}px < 200px`);
+    }
+
+    // 副边（2 Fe + 3 Br2 -> 2 FeBr3）独立构建中间体不得串出 SEAr Wheland 芳鎓离子
+    const precatInts = buildReactionIntermediates({
+      title: '2 Fe + 3 Br₂ → 2 FeBr₃',
+      reactants: [{ title: '铁', graph: dummyG }, { title: '液溴', graph: dummyG }],
+      products: [{ title: '三溴化铁', graph: dummyG }],
+      catalysts: [],
+    });
+    if (precatInts.some((x) => /wheland|芳鎓|sear/i.test(`${x.id} ${x.title}`))) {
+      throw new Error(`Precatalyst edge leaked SEAr intermediates: ${precatInts.map((x) => x.title).join(',')}`);
+    }
+
+    results.push({
+      name: '回归测试 #132（百科无机盐/碳酸分类 + 零括号说明 + 串联催化水平箭头排版 + 副边中间体隔离）',
+      ok: true,
+      detail: `na2so4/na2s2o3=无机盐与氧化物 | H2CO3=无机酸碱 | paren=0 | |ryMid-pyMid|=${Math.abs(ryMid - pyMid)}px | catLeftGap=${leftGapToCat}px | precatInts=${precatInts.length}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #132（百科无机盐/碳酸分类 + 零括号说明 + 串联催化水平箭头排版 + 副边中间体隔离）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {
