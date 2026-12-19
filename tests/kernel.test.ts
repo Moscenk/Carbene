@@ -4,6 +4,11 @@ import {
   estimateWebLiteReactionDeltaG,
   predictWebLiteReactionT5,
 } from '../src/kernel/webLiteChemEngine';
+import {
+  buildReactantSupergraph,
+  encodeGraphEditTensors,
+  predictBuiltinBeEditsWeb,
+} from '../src/kernel/webGraphEditOnnx';
 import { simulateMacroProcess, formatMacroTime } from '../src/kernel/macroLabEngine';
 import { queryConstitutionalIsomers } from '../src/kernel/constitutionalIsomers';
 import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webXtbApprox';
@@ -8738,7 +8743,7 @@ async function runAsyncArchitectureTests() {
     // 4. Web-Lite ReactionT5 多反应预测命中检验
     const t5Cases: Array<[string, string, string]> = [
       ['c1ccccc1', 'BrBr', 'Brc1ccccc1'],
-      ['C=C', 'BrBr', 'C(Br)CBr'],
+      ['C=C', 'BrBr', 'BrCCBr'],
       ['OO', 'O=[Mn]=O', 'O'],
       ['[K+].[O-]Cl(=O)=O', 'O=[Mn]=O', '[K+].[Cl-]'],
     ];
@@ -9716,6 +9721,67 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #133（反应胶囊/机理零 ↑/↓ + 3D SEAr 含催化剂 FeBr3 轨迹与 TS2 无遮挡虚线）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // Test #134: Web 图级 ReactionT5 预测 + GraphEdit-BE ONNX 张量编码与内置 BE 核
+  try {
+    const t5Ketone = predictWebLiteReactionT5('CC(=O)C', '[Na+].[BH4-]');
+    if (!t5Ketone.candidates.some((c) => c.smiles === 'CC(O)C' || c.smiles === 'CC(C)O')) {
+      throw new Error(`Ketone reduction failed: ${JSON.stringify(t5Ketone.candidates)}`);
+    }
+    const t5TolueneBr = predictWebLiteReactionT5('Cc1ccccc1', 'BrBr');
+    if (!t5TolueneBr.candidates.some((c) => c.smiles.includes('Br') && /c/.test(c.smiles))) {
+      throw new Error(`Toluene SEAr bromination failed: ${JSON.stringify(t5TolueneBr.candidates)}`);
+    }
+    const t5Ester = predictWebLiteReactionT5('CCC(=O)O.CCCO', 'O=S(=O)(O)O');
+    if (!t5Ester.candidates.some((c) => /OC\(.*\)=O|C\(=O\)O/.test(c.smiles) && c.smiles.length >= 10)) {
+      throw new Error(`General Fischer esterification failed: ${JSON.stringify(t5Ester.candidates)}`);
+    }
+    const t5Mark = predictWebLiteReactionT5('CC=C', 'Br');
+    if (!t5Mark.candidates.some((c) => c.smiles === 'CC(C)Br' || c.smiles === 'CC(Br)C')) {
+      throw new Error(`Propene Markovnikov HBr failed: ${JSON.stringify(t5Mark.candidates)}`);
+    }
+    const t5SecOx = predictWebLiteReactionT5('CC(O)C', 'O=[Cr](=O)=O');
+    if (!t5SecOx.candidates.some((c) => c.smiles === 'CC(=O)C' || c.smiles === 'CC(C)=O')) {
+      throw new Error(`Secondary alcohol oxidation failed: ${JSON.stringify(t5SecOx.candidates)}`);
+    }
+
+    const ch3br = buildPresetGraph(
+      'ge-ch3br',
+      [
+        { id: 1, z: 6, x: 0, y: 0, implicit_h: 3 },
+        { id: 2, z: 35, x: 40, y: 0, implicit_h: 0 },
+      ],
+      [{ id: 1, from: 1, to: 2, order: 1 }],
+      false
+    );
+    const ohMinus = buildPresetGraph(
+      'ge-oh',
+      [{ id: 1, z: 8, x: 0, y: 0, formal_charge: -1, implicit_h: 1 }],
+      [],
+      false
+    );
+    const sg = buildReactantSupergraph([ch3br, ohMinus]);
+    const tensors = encodeGraphEditTensors(sg);
+    if (tensors.n !== 3 || tensors.atomFeatures.length !== 48 || tensors.bondMatrixFlat.length !== 9) {
+      throw new Error(`GraphEdit tensor shape mismatch: n=${tensors.n}`);
+    }
+    const beCands = predictBuiltinBeEditsWeb([ch3br, ohMinus], 5);
+    if (!beCands.some((c) => c.smiles.includes('CO') && c.smiles.includes('[Br-]'))) {
+      throw new Error(`GraphEdit builtin BE SN2 failed: ${JSON.stringify(beCands)}`);
+    }
+
+    results.push({
+      name: '回归测试 #134（Web 图级 ReactionT5 酮还原/芳环定位/通用酯化/马氏加成 + GraphEdit-BE 张量与 SN2 编辑）',
+      ok: true,
+      detail: `ketone=${t5Ketone.candidates[0]?.smiles} | toluene+Br2=${t5TolueneBr.candidates[0]?.smiles} | ester=${t5Ester.candidates[0]?.smiles} | propene+HBr=${t5Mark.candidates[0]?.smiles} | BE-SN2=${beCands[0]?.smiles}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #134（Web 图级 ReactionT5 酮还原/芳环定位/通用酯化/马氏加成 + GraphEdit-BE 张量与 SN2 编辑）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

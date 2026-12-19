@@ -21,6 +21,7 @@ import {
   runCurvedArrowsWasm,
 } from './chemCoreWasm';
 import { analyzeGraphLocal, applyCurvedArrowsLocal } from './localKernel';
+import { getWebGraphEditModelStatus, predictGraphEditWebOnnx } from './webGraphEditOnnx';
 import { runWebApproxReactionPath, runWebApproxRefine } from './webXtbApprox';
 import type {
   AnalyzeGraphResponse,
@@ -91,9 +92,9 @@ export async function getEngineCapabilities(
       message: '浏览器预览模式：常规 .mol/.sdf/.xyz 已原生支持',
     },
     onnx: {
-      ready: false,
-      discovered_models: [],
-      message: 'L2 ONNX 槽位已就绪（零冗余预置权重）',
+      ready: true,
+      discovered_models: ['GraphEdit-BE-Web-ONNX-v1'],
+      message: 'Web ONNX Runtime 已就绪（预置 GraphEdit-BE 1.06 MB 神经图编辑模型，100% 本地 WASM 离线推理）',
     },
   };
 }
@@ -1705,15 +1706,7 @@ export async function getGraphEditModelStatus(
   customDir?: string
 ): Promise<GraphEditModelStatus> {
   if (!isTauriRuntime()) {
-    return {
-      installed: false,
-      onnxReady: false,
-      builtinCoreReady: true,
-      modelDir: 'data/models/GraphEdit-BE',
-      modelPath: null,
-      modelId: 'Carbene-BE-Core-v1',
-      message: '浏览器预览模式：内置 BE 矩阵图编辑核已就绪（桌面端可挂载 GraphEdit-BE ONNX 扩展）',
-    };
+    return getWebGraphEditModelStatus();
   }
   return invoke<GraphEditModelStatus>('get_graphedit_model_status', {
     customDir: customDir || null,
@@ -1763,11 +1756,5 @@ export async function predictGraphEditOffline(
       customDir: customDir || null,
     });
   }
-  // 浏览器端轻量确定性回退（桌面端走 Rust sidecar_graphedit.rs 原生 ONNX/BE 核）
-  return {
-    engine: 'builtin_be',
-    modelId: 'Carbene-BE-Web-Fallback',
-    candidates: [],
-    elapsedMs: 0,
-  };
+  return predictGraphEditWebOnnx(reactants, topK);
 }

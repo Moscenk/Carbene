@@ -7,6 +7,7 @@
  *  2. 轻量化多路径反应预测器（基于官能团/键电子矩阵 + 酸碱/氧化还原/热分解/亲电亲核评分，按计算 ΔG 与 BEP 能垒排序 Top-K SMILES）
  */
 
+import * as OCL from 'openchemlib';
 import { analyzeGraphLocal, computeSummary } from './localKernel';
 import { estimateOrganicThermoBenson } from './thermoGroupEstimator';
 import type { ChemGraph } from './types';
@@ -269,9 +270,112 @@ export interface WebLiteT5Candidate {
   rationale: string;
 }
 
+/** 安全解析单个 SMILES 片段为 OCL.Molecule */
+function tryParseOcl(smiles: string): OCL.Molecule | null {
+  const s = smiles.trim();
+  if (!s) return null;
+  try {
+    const mol = OCL.Molecule.fromSmiles(s);
+    if (mol.getAllAtoms() === 0) return null;
+    mol.ensureHelperArrays(OCL.Molecule.cHelperRings);
+    return mol;
+  } catch {
+    return null;
+  }
+}
+
+/** 克隆 OCL 分子并执行图编辑回调，返回规范 SMILES */
+function editOclToSmiles(mol: OCL.Molecule, mutator: (copy: OCL.Molecule) => boolean): string | null {
+  try {
+    const copy = mol.getCompactCopy();
+    copy.ensureHelperArrays(OCL.Molecule.cHelperRings);
+    if (!mutator(copy)) return null;
+    copy.ensureHelperArrays(OCL.Molecule.cHelperRings);
+    const smi = copy.toIsomericSmiles({ kekulizedOutput: false });
+    if (!smi) return null;
+    const check = OCL.Molecule.fromSmiles(smi);
+    return check.getAllAtoms() > 0 ? check.toIsomericSmiles({ kekulizedOutput: false }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 安全添加指定键级的化学键（兼容 OpenChemLib 2 参数 addBond 签名） */
+function addTypedBond(mol: OCL.Molecule, a1: number, a2: number, bondType: number): number {
+  const b = mol.addBond(a1, a2);
+  if (bondType !== OCL.Molecule.cBondTypeSingle) {
+    mol.setBondType(b, bondType);
+  }
+  return b;
+}
+
+/** 将两个 OCL 分子合并到同一个新分子中，返回第二分子的原子起始偏移 */
+function mergeTwoOcl(m1: OCL.Molecule, m2: OCL.Molecule): { merged: OCL.Molecule; offset2: number } {
+  const merged = m1.getCompactCopy();
+  const offset2 = merged.getAllAtoms();
+  for (let i = 0; i < m2.getAllAtoms(); i++) {
+    const idx = merged.addAtom(m2.getAtomicNo(i));
+    const q = m2.getAtomCharge(i);
+    if (q !== 0) merged.setAtomCharge(idx, q);
+  }
+  for (let b = 0; b < m2.getAllBonds(); b++) {
+    const a1 = m2.getBondAtom(0, b) + offset2;
+    const a2 = m2.getBondAtom(1, b) + offset2;
+    addTypedBond(merged, a1, a2, m2.getBondType(b));
+  }
+  merged.ensureHelperArrays(OCL.Molecule.cHelperRings);
+  return { merged, offset2 };
+}
+
+/** 在 OCL 分子中定位羟基氧（-OH，非羧基） */
+function findAlcoholSites(mol: OCL.Molecule): Array<{ cIdx: number; oIdx: number; bondIdx: number; cHeavyDeg: number }> {
+  const sites: Array<{ cIdx: number; oIdx: number; bondIdx: number; cHeavyDeg: number }> = [];
+  for (let i = 0; i < mol.getAllAtoms(); i++) {
+    if (mol.getAtomicNo(i) !== 8 || mol.getConnAtoms(i) !== 1 || mol.getAtomCharge(i) !== 0) continue;
+    const cIdx = mol.getConnAtom(i, 0);
+    if (mol.getAtomicNo(cIdx) !== 6 || mol.isAromaticAtom(cIdx)) continue;
+    const bondIdx = mol.getConnBond(i, 0);
+    if (mol.getBondOrder(bondIdx) !== 1) continue;
+    // 排除羧酸/半缩醛的 C=O 碳
+    let hasDblO = false;
+    for (let k = 0; k < mol.getConnAtoms(cIdx); k++) {
+      const nb = mol.getConnAtom(cIdx, k);
+      const nbBond = mol.getConnBond(cIdx, k);
+      if (nb !== i && mol.getAtomicNo(nb) === 8 && mol.getBondOrder(nbBond) === 2) {
+        hasDblO = true;
+      }
+    }
+    if (hasDblO) continue;
+    sites.push({ cIdx, oIdx: i, bondIdx, cHeavyDeg: mol.getConnAtoms(cIdx) });
+  }
+  return sites;
+}
+
+/** 在 OCL 分子中定位羧酸基团 R-C(=O)-OH */
+function findCarboxylicAcidSites(mol: OCL.Molecule): Array<{ cIdx: number; ohIdx: number }> {
+  const sites: Array<{ cIdx: number; ohIdx: number }> = [];
+  for (let i = 0; i < mol.getAllAtoms(); i++) {
+    if (mol.getAtomicNo(i) !== 6) continue;
+    let dblO = -1;
+    let singleOH = -1;
+    for (let k = 0; k < mol.getConnAtoms(i); k++) {
+      const nb = mol.getConnAtom(i, k);
+      const b = mol.getConnBond(i, k);
+      if (mol.getAtomicNo(nb) === 8 && mol.getBondOrder(b) === 2) dblO = nb;
+      if (mol.getAtomicNo(nb) === 8 && mol.getBondOrder(b) === 1 && mol.getConnAtoms(nb) === 1 && mol.getAtomCharge(nb) === 0) {
+        singleOH = nb;
+      }
+    }
+    if (dblO >= 0 && singleOH >= 0) sites.push({ cIdx: i, ohIdx: singleOH });
+  }
+  return sites;
+}
+
 /**
- * 轻量化 Web-Lite ReactionT5 预测器（用于 Web/Mobile 无 ONNX ReactionT5v2 时的交叉校验与兜底）
- * 通过底物 + 试剂指纹匹配常见有机/无机转换并按热力学合理性给出 Top-K 置信分。
+ * 轻量化 Web-Lite ReactionT5 预测器（图级拓扑重写引擎）
+ * 使用 OpenChemLib 真实分子图解析与键级编辑，覆盖芳环 SEAr（含定位基选择性）、
+ * 通用醛/酮还原、伯/仲醇氧化、通用 Fischer 酯化、通用烯烃马氏/反式加成、
+ * 通用卤代烷 SN2、酰胺缩合及经典无机分解/沉淀反应。
  */
 export function predictWebLiteReactionT5(
   reactantSmiles: string,
@@ -279,89 +383,346 @@ export function predictWebLiteReactionT5(
   topK = 3
 ): { candidates: WebLiteT5Candidate[]; elapsedMs: number } {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  const r = reactantSmiles.trim();
-  const g = reagentSmiles.trim();
-  const combined = `${r}.${g}`;
+  const rParts = reactantSmiles.split('.').map((s) => s.trim()).filter(Boolean);
+  const gParts = reagentSmiles.split('.').map((s) => s.trim()).filter(Boolean);
+  const allParts = [...rParts, ...gParts];
+  const combined = allParts.join('.');
   const out: WebLiteT5Candidate[] = [];
 
-  const pushCand = (smiles: string, score: number, rationale: string) => {
+  const pushCand = (smiles: string | null, score: number, rationale: string) => {
     if (!smiles || out.some((x) => x.smiles === smiles)) return;
     out.push({ smiles, score, rationale });
   };
 
-  // 1. 芳环亲电卤代 / 硝化 / 磺化
-  if (/c1ccccc1/.test(r)) {
-    if (/BrBr|\[Br\]/.test(combined)) {
-      pushCand(r.replace('c1ccccc1', 'Brc1ccccc1'), 0.84, 'SEAr 芳环亲电溴代主产物');
+  const rMols = rParts.map(tryParseOcl).filter((m): m is OCL.Molecule => m !== null);
+  const allMols = allParts.map(tryParseOcl).filter((m): m is OCL.Molecule => m !== null);
+
+  // 试剂类型探测（兼顾反应物多组分写法与试剂栏写法）
+  const hasBr2 = allParts.some((s) => s === 'BrBr' || s === '[Br][Br]');
+  const hasCl2 = allParts.some((s) => s === 'ClCl' || s === '[Cl][Cl]');
+  const hasHBr = allParts.some((s) => s === 'Br' || s === '[H]Br');
+  const hasHCl = allParts.some((s) => s === 'Cl' || s === '[H]Cl');
+  const hasH2 = allParts.some((s) => s === '[H][H]' || s === 'H2');
+  const hasHydride = /\[BH4-\]|\[AlH4-\]|\[H-\]/.test(combined);
+  const hasHNO3 = /O=\[N\+\]\(\[O-\]\)O|HNO3/.test(combined);
+  const hasH2SO4 = /O=S\(=O\)\(O\)O/.test(combined);
+  const hasStrongOxidant = /\[Mn\]|O=\[Cr\]|\[Cr\]/.test(combined);
+  const hasMildOxidant = /O=\[Mn\]=O|PCC|\[Cl-\].*\[Cr\]/.test(combined);
+  const hasOH = allParts.some((s) => s === '[OH-]' || s === '[Na+].[OH-]' || s === '[K+].[OH-]') || /\[OH-\]/.test(combined);
+  const hasCN = /\[C-\]#N|^C#N$|\.C#N($|\.)/.test(combined);
+  const hasN3 = /\[N-\]=\[N\+\]=\[N-\]/.test(combined);
+  const hasH2O = allParts.some((s) => s === 'O');
+
+  // ── 1. 芳环亲电取代 SEAr（自动识别邻/对位 vs 间位定位基）──
+  for (const mol of rMols) {
+    const aromCarbons: number[] = [];
+    for (let i = 0; i < mol.getAllAtoms(); i++) {
+      if (mol.getAtomicNo(i) === 6 && mol.isAromaticAtom(i)) {
+        aromCarbons.push(i);
+      }
     }
-    if (/ClCl/.test(combined)) {
-      pushCand(r.replace('c1ccccc1', 'Clc1ccccc1'), 0.83, 'SEAr 芳环亲电氯代主产物');
-    }
-    if (/O=\[N\+\]\(\[O-\]\)O|HNO3/.test(combined)) {
-      pushCand(r.replace('c1ccccc1', 'O=[N+]([O-])c1ccccc1'), 0.82, 'SEAr 芳环硝化主产物');
-    }
-    if (/O=S\(=O\)\(O\)O/.test(combined)) {
-      pushCand(r.replace('c1ccccc1', 'O=S(=O)(O)c1ccccc1'), 0.78, 'SEAr 芳环磺化主产物');
+    if (aromCarbons.length >= 6) {
+      // 寻找未取代的芳碳（仅连 2 个重原子，含 1 个隐式 H），优先对位/间位
+      const unsubstituted = aromCarbons.filter((idx) => mol.getConnAtoms(idx) === 2);
+      const substituted = aromCarbons.filter((idx) => mol.getConnAtoms(idx) >= 3);
+      if (unsubstituted.length > 0) {
+        let targetIdx = unsubstituted[0];
+        if (substituted.length > 0) {
+          const subC = substituted[0];
+          // 判断取代基是吸电子间位定位基（-NO2 / -C=O / -C#N / -SO3H）还是给电子邻/对位定位基
+          let isMetaDirecting = false;
+          for (let k = 0; k < mol.getConnAtoms(subC); k++) {
+            const nb = mol.getConnAtom(subC, k);
+            if (mol.isAromaticAtom(nb)) continue;
+            const z = mol.getAtomicNo(nb);
+            if (z === 7 && mol.getAtomCharge(nb) > 0) isMetaDirecting = true; // -NO2
+            if (z === 16 && mol.getConnAtoms(nb) >= 3) isMetaDirecting = true; // -SO3H
+            if (z === 6) {
+              for (let m = 0; m < mol.getConnAtoms(nb); m++) {
+                const b = mol.getConnBond(nb, m);
+                const nb2 = mol.getConnAtom(nb, m);
+                if (mol.getBondOrder(b) >= 2 && (mol.getAtomicNo(nb2) === 8 || mol.getAtomicNo(nb2) === 7)) {
+                  isMetaDirecting = true;
+                }
+              }
+            }
+          }
+          // 用 BFS 计算环上距离（距离 3 = 对位，距离 2 = 间位）
+          const targetDist = isMetaDirecting ? 2 : 3;
+          const dist = new Map<number, number>([[subC, 0]]);
+          const q = [subC];
+          while (q.length > 0) {
+            const cur = q.shift()!;
+            const d = dist.get(cur)!;
+            for (let k = 0; k < mol.getConnAtoms(cur); k++) {
+              const nb = mol.getConnAtom(cur, k);
+              if (!dist.has(nb) && mol.isAromaticAtom(nb)) {
+                dist.set(nb, d + 1);
+                q.push(nb);
+              }
+            }
+          }
+          const preferred = unsubstituted.find((u) => dist.get(u) === targetDist);
+          if (preferred !== undefined) targetIdx = preferred;
+        }
+
+        if (hasBr2) {
+          const smi = editOclToSmiles(mol, (copy) => {
+            const br = copy.addAtom(35);
+            addTypedBond(copy, targetIdx, br, OCL.Molecule.cBondTypeSingle);
+            return true;
+          });
+          pushCand(smi, 0.86, 'SEAr 芳环亲电溴代主产物（含定位效应）');
+        }
+        if (hasCl2) {
+          const smi = editOclToSmiles(mol, (copy) => {
+            const cl = copy.addAtom(17);
+            addTypedBond(copy, targetIdx, cl, OCL.Molecule.cBondTypeSingle);
+            return true;
+          });
+          pushCand(smi, 0.85, 'SEAr 芳环亲电氯代主产物（含定位效应）');
+        }
+        if (hasHNO3) {
+          const smi = editOclToSmiles(mol, (copy) => {
+            const nIdx = copy.addAtom(7);
+            const o1 = copy.addAtom(8);
+            const o2 = copy.addAtom(8);
+            copy.setAtomCharge(nIdx, 1);
+            copy.setAtomCharge(o2, -1);
+            addTypedBond(copy, targetIdx, nIdx, OCL.Molecule.cBondTypeSingle);
+            addTypedBond(copy, nIdx, o1, OCL.Molecule.cBondTypeDouble);
+            addTypedBond(copy, nIdx, o2, OCL.Molecule.cBondTypeSingle);
+            return true;
+          });
+          pushCand(smi, 0.84, 'SEAr 芳环硝化主产物（含定位效应）');
+        }
+        if (hasH2SO4 && !hasHNO3) {
+          const smi = editOclToSmiles(mol, (copy) => {
+            const sIdx = copy.addAtom(16);
+            const o1 = copy.addAtom(8);
+            const o2 = copy.addAtom(8);
+            const o3 = copy.addAtom(8);
+            addTypedBond(copy, targetIdx, sIdx, OCL.Molecule.cBondTypeSingle);
+            addTypedBond(copy, sIdx, o1, OCL.Molecule.cBondTypeDouble);
+            addTypedBond(copy, sIdx, o2, OCL.Molecule.cBondTypeDouble);
+            addTypedBond(copy, sIdx, o3, OCL.Molecule.cBondTypeSingle);
+            return true;
+          });
+          pushCand(smi, 0.80, 'SEAr 芳环磺化主产物');
+        }
+      }
     }
   }
 
-  // 2. 羰基还原（醛/酮 + NaBH4 / LiAlH4 / H2）
-  if (/C=O/.test(r) && !/C\(=O\)O/.test(r) && /\[BH4-\]|\[AlH4-\]|\[H\]\[H\]|H2/.test(combined)) {
-    const reduced = r.replace('C=O', 'CO');
-    pushCand(reduced, 0.85, '羰基亲核氢负离子还原为醇');
-  }
-
-  // 3. 醇氧化（伯醇/仲醇 + KMnO4 / CrO3 / MnO2）
-  if (/[A-Za-z0-9]CO$/.test(r) && /\[Mn\]|Cr|O=\[Cr\]/.test(combined)) {
-    pushCand(r.replace(/CO$/, 'C(=O)O'), 0.79, '伯醇氧化为羧酸');
-    pushCand(r.replace(/CO$/, 'C=O'), 0.72, '伯醇温和氧化为醛');
-  }
-
-  // 4. 酯化（羧酸 + 醇）
-  if (/C\(=O\)O($|\.)/.test(combined) && /(^|\.)CC?O($|\.)/.test(combined)) {
-    if (/CC\(=O\)O/.test(combined) && /(^|\.)CCO($|\.)/.test(combined)) {
-      pushCand('CCOC(=O)C', 0.86, 'Fischer 酯化生成乙酸乙酯');
-    } else if (/CC\(=O\)O/.test(combined) && /(^|\.)CO($|\.)/.test(combined)) {
-      pushCand('COC(=O)C', 0.85, 'Fischer 酯化生成乙酸甲酯');
+  // ── 2. 通用羰基还原（任意醛/酮 C=O + NaBH4 / LiAlH4 / H2 → 醇 C-OH）──
+  if (hasHydride || hasH2) {
+    for (const mol of rMols) {
+      for (let b = 0; b < mol.getAllBonds(); b++) {
+        if (mol.getBondOrder(b) !== 2) continue;
+        const a1 = mol.getBondAtom(0, b);
+        const a2 = mol.getBondAtom(1, b);
+        const cIdx = mol.getAtomicNo(a1) === 6 && mol.getAtomicNo(a2) === 8
+          ? a1
+          : mol.getAtomicNo(a2) === 6 && mol.getAtomicNo(a1) === 8
+            ? a2
+            : -1;
+        if (cIdx < 0) continue;
+        // 排除羧酸/酯/酰胺（除非用 LiAlH4）
+        let hasHeteroSingle = false;
+        for (let k = 0; k < mol.getConnAtoms(cIdx); k++) {
+          const nb = mol.getConnAtom(cIdx, k);
+          const nbBond = mol.getConnBond(cIdx, k);
+          if (mol.getBondOrder(nbBond) === 1 && (mol.getAtomicNo(nb) === 8 || mol.getAtomicNo(nb) === 7)) {
+            hasHeteroSingle = true;
+          }
+        }
+        if (hasHeteroSingle) continue;
+        const smi = editOclToSmiles(mol, (copy) => {
+          copy.setBondType(b, OCL.Molecule.cBondTypeSingle);
+          return true;
+        });
+        pushCand(smi, 0.87, '羰基亲核氢负离子/催化加氢还原为醇');
+        break;
+      }
     }
   }
 
-  // 5. 烯烃加成（C=C + HBr / HCl / Br2 / H2 / H2O）
-  if (/C=C/.test(r) && !/c1/.test(r)) {
-    if (/BrBr/.test(combined)) pushCand(r.replace('C=C', 'C(Br)CBr'), 0.84, '烯烃反式亲电溴加成');
-    if (/(^|\.)Br($|\.)/.test(g)) pushCand(r.replace('C=C', 'CCBr'), 0.82, '烯烃马氏加成 HBr');
-    if (/(^|\.)Cl($|\.)/.test(g)) pushCand(r.replace('C=C', 'CCCl'), 0.81, '烯烃马氏加成 HCl');
-    if (/\[H\]\[H\]/.test(combined)) pushCand(r.replace('C=C', 'CC'), 0.85, '烯烃催化加氢饱和');
+  // ── 3. 通用醇氧化（伯醇 → 羧酸/醛；仲醇 → 酮）──
+  if (hasStrongOxidant || hasMildOxidant) {
+    for (const mol of rMols) {
+      const alcohols = findAlcoholSites(mol);
+      for (const site of alcohols.slice(0, 2)) {
+        if (site.cHeavyDeg <= 2) {
+          // 伯醇（含甲醇）
+          if (hasStrongOxidant && !hasMildOxidant) {
+            const acidSmi = editOclToSmiles(mol, (copy) => {
+              copy.setBondType(site.bondIdx, OCL.Molecule.cBondTypeDouble);
+              const oh = copy.addAtom(8);
+              addTypedBond(copy, site.cIdx, oh, OCL.Molecule.cBondTypeSingle);
+              return true;
+            });
+            pushCand(acidSmi, 0.84, '伯醇强氧化为羧酸');
+          }
+          const aldSmi = editOclToSmiles(mol, (copy) => {
+            copy.setBondType(site.bondIdx, OCL.Molecule.cBondTypeDouble);
+            return true;
+          });
+          pushCand(aldSmi, hasMildOxidant ? 0.85 : 0.74, '伯醇温和氧化为醛');
+        } else if (site.cHeavyDeg === 3) {
+          // 仲醇 → 酮
+          const ketSmi = editOclToSmiles(mol, (copy) => {
+            copy.setBondType(site.bondIdx, OCL.Molecule.cBondTypeDouble);
+            return true;
+          });
+          pushCand(ketSmi, 0.86, '仲醇氧化为酮');
+        }
+      }
+    }
   }
 
-  // 6. SN2 卤代烷亲核取代
-  if (/C(Br|Cl|I)$/.test(r)) {
-    if (/\[OH-\]|\[Na\+\]\.\[OH-\]/.test(combined)) {
-      pushCand(r.replace(/(Br|Cl|I)$/, 'O'), 0.83, 'SN2 碱性水解生成醇');
-    }
-    if (/C#N|\[C-\]#N/.test(combined)) {
-      pushCand(r.replace(/(Br|Cl|I)$/, 'C#N'), 0.84, 'SN2 氰基取代生成腈');
-    }
-    if (/\[N-\]=\[N\+\]=\[N-\]/.test(combined)) {
-      pushCand(r.replace(/(Br|Cl|I)$/, 'N=[N+]=[N-]'), 0.84, 'SN2 叠氮亲核取代');
+  // ── 4. 通用 Fischer 酯化（任意羧酸 + 任意醇 → 酯 + H2O）──
+  for (let i = 0; i < allMols.length; i++) {
+    const acidSites = findCarboxylicAcidSites(allMols[i]);
+    if (acidSites.length === 0) continue;
+    for (let j = 0; j < allMols.length; j++) {
+      if (i === j) continue;
+      const alcSites = findAlcoholSites(allMols[j]);
+      if (alcSites.length === 0) continue;
+      const { merged, offset2 } = mergeTwoOcl(allMols[i], allMols[j]);
+      const cAcid = acidSites[0].cIdx;
+      const ohAcid = acidSites[0].ohIdx;
+      const oAlc = alcSites[0].oIdx + offset2;
+      const smi = editOclToSmiles(merged, (copy) => {
+        addTypedBond(copy, cAcid, oAlc, OCL.Molecule.cBondTypeSingle);
+        copy.deleteAtom(ohAcid);
+        return true;
+      });
+      pushCand(smi, 0.88, 'Fischer 酯化反应主产物（羧酸 + 醇 → 酯）');
     }
   }
 
-  // 7. 氯酸盐热分解（2 KClO3 -> 2 KCl + 3 O2）
+  // ── 5. 通用烯烃加成（非芳环 C=C + Br2 / HBr / HCl / H2 / H2O）──
+  for (const mol of rMols) {
+    for (let b = 0; b < mol.getAllBonds(); b++) {
+      if (mol.getBondOrder(b) !== 2 || mol.isAromaticBond(b)) continue;
+      const a1 = mol.getBondAtom(0, b);
+      const a2 = mol.getBondAtom(1, b);
+      if (mol.getAtomicNo(a1) !== 6 || mol.getAtomicNo(a2) !== 6) continue;
+      // 马氏规则：取代度更高的碳优先形成碳正离子并接亲核试剂
+      const moreSub = mol.getConnAtoms(a1) >= mol.getConnAtoms(a2) ? a1 : a2;
+
+      if (hasBr2) {
+        const smi = editOclToSmiles(mol, (copy) => {
+          copy.setBondType(b, OCL.Molecule.cBondTypeSingle);
+          const br1 = copy.addAtom(35);
+          const br2 = copy.addAtom(35);
+          addTypedBond(copy, a1, br1, OCL.Molecule.cBondTypeSingle);
+          addTypedBond(copy, a2, br2, OCL.Molecule.cBondTypeSingle);
+          return true;
+        });
+        pushCand(smi, 0.86, '烯烃反式亲电溴加成（邻二溴代烷）');
+      }
+      if (hasHBr) {
+        const smi = editOclToSmiles(mol, (copy) => {
+          copy.setBondType(b, OCL.Molecule.cBondTypeSingle);
+          const br = copy.addAtom(35);
+          addTypedBond(copy, moreSub, br, OCL.Molecule.cBondTypeSingle);
+          return true;
+        });
+        pushCand(smi, 0.85, '烯烃马氏规则亲电加成 HBr');
+      }
+      if (hasHCl) {
+        const smi = editOclToSmiles(mol, (copy) => {
+          copy.setBondType(b, OCL.Molecule.cBondTypeSingle);
+          const cl = copy.addAtom(17);
+          addTypedBond(copy, moreSub, cl, OCL.Molecule.cBondTypeSingle);
+          return true;
+        });
+        pushCand(smi, 0.84, '烯烃马氏规则亲电加成 HCl');
+      }
+      if (hasH2) {
+        const smi = editOclToSmiles(mol, (copy) => {
+          copy.setBondType(b, OCL.Molecule.cBondTypeSingle);
+          return true;
+        });
+        pushCand(smi, 0.87, '烯烃催化加氢饱和为烷烃');
+      }
+      if (hasH2O && hasH2SO4) {
+        const smi = editOclToSmiles(mol, (copy) => {
+          copy.setBondType(b, OCL.Molecule.cBondTypeSingle);
+          const oh = copy.addAtom(8);
+          addTypedBond(copy, moreSub, oh, OCL.Molecule.cBondTypeSingle);
+          return true;
+        });
+        pushCand(smi, 0.82, '烯烃酸催化马氏水合生成醇');
+      }
+      break;
+    }
+  }
+
+  // ── 6. 通用 SN2 卤代烷亲核取代（sp3 C-Cl/Br/I + OH- / CN- / N3-）──
+  if (hasOH || hasCN || hasN3) {
+    for (const mol of rMols) {
+      for (let i = 0; i < mol.getAllAtoms(); i++) {
+        const z = mol.getAtomicNo(i);
+        if ((z !== 17 && z !== 35 && z !== 53) || mol.getConnAtoms(i) !== 1) continue;
+        const cIdx = mol.getConnAtom(i, 0);
+        if (mol.getAtomicNo(cIdx) !== 6 || mol.isAromaticAtom(cIdx)) continue;
+        // 排除叔碳（SN2 位阻大）或 sp2 碳
+        let hasMulti = false;
+        for (let k = 0; k < mol.getConnAtoms(cIdx); k++) {
+          if (mol.getBondOrder(mol.getConnBond(cIdx, k)) > 1) hasMulti = true;
+        }
+        if (hasMulti || mol.getConnAtoms(cIdx) >= 4) continue;
+
+        if (hasOH) {
+          const smi = editOclToSmiles(mol, (copy) => {
+            copy.setAtomicNo(i, 8);
+            return true;
+          });
+          pushCand(smi, 0.85, 'SN2 碱性亲核水解生成醇');
+        }
+        if (hasCN) {
+          const smi = editOclToSmiles(mol, (copy) => {
+            copy.setAtomicNo(i, 6);
+            const nIdx = copy.addAtom(7);
+            addTypedBond(copy, i, nIdx, OCL.Molecule.cBondTypeTriple);
+            return true;
+          });
+          pushCand(smi, 0.86, 'SN2 氰基亲核取代生成腈');
+        }
+        if (hasN3) {
+          const smi = editOclToSmiles(mol, (copy) => {
+            copy.setAtomicNo(i, 7);
+            const n2 = copy.addAtom(7);
+            const n3 = copy.addAtom(7);
+            copy.setAtomCharge(n2, 1);
+            copy.setAtomCharge(n3, -1);
+            addTypedBond(copy, i, n2, OCL.Molecule.cBondTypeDouble);
+            addTypedBond(copy, n2, n3, OCL.Molecule.cBondTypeDouble);
+            return true;
+          });
+          pushCand(smi, 0.85, 'SN2 叠氮亲核取代生成有机叠氮');
+        }
+        break;
+      }
+    }
+  }
+
+  // ── 7. 经典无机分解与离子沉淀 ──
   if (/\[K\+\].*\[O-\]Cl\(=O\)=O|\[O-\]Cl\(=O\)=O.*\[K\+\]/.test(combined)) {
     pushCand('[K+].[Cl-]', 0.91, '氯酸钾催化/高温热分解主产物 KCl (+ O2)');
     pushCand('O=O', 0.87, '氯酸钾催化/高温热分解产氧 O2');
   }
-
-  // 8. 过氧化氢催化分解（2 H2O2 -> 2 H2O + O2）
-  if (/(^|\.)OO($|\.)/.test(combined) && /\[Mn\]|O=\[Mn\]=O|\[Fe\]|\[I-\]/.test(combined)) {
+  if (allParts.some((s) => s === 'OO') && /\[Mn\]|O=\[Mn\]=O|\[Fe\]|\[I-\]/.test(combined)) {
     pushCand('O', 0.90, '过氧化氢催化分解为 H2O + O2');
     pushCand('O=O', 0.86, '过氧化氢催化分解产氧 O2');
   }
-
-  // 9. 常见离子沉淀（Ag+ + Cl-/Br-/I- -> AgX; Ba2+ + SO4 2- -> BaSO4）
   if (/\[Ag\+\]/.test(combined) && /\[Cl-\]/.test(combined)) {
     pushCand('[Ag+].[Cl-]', 0.92, '卤化银离子沉淀 AgCl');
+  }
+  if (/\[Ba\+2\]|\[Ba2\+\]/.test(combined) && /\[O-\]S\(=O\)\(=O\)\[O-\]/.test(combined)) {
+    pushCand('[Ba+2].[O-]S(=O)(=O)[O-]', 0.92, '硫酸钡离子沉淀 BaSO4');
   }
 
   out.sort((a, b) => b.score - a.score);

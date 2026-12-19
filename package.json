@@ -41,6 +41,7 @@
     "3dmol": "^2.5.5",
     "@tauri-apps/api": "^2.2.0",
     "lucide-react": "^0.469.0",
+    "onnxruntime-web": "^1.31.1",
     "openchemlib": "^9.26.0",
     "openchemlib-utils": "^8.20.1",
     "react": "^19.3.1",

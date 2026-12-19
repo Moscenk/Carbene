@@ -252,6 +252,8 @@ export const InfiniteCanvas: React.FC = () => {
   const panZoomLatestRef = useRef({ pan: { x: 30, y: 20 }, zoom: 0.95 });
   const [isRefreshingCards, setIsRefreshingCards] = useState(false);
   const [showCanvasGrid, setShowCanvasGrid] = useState(true);
+  const [editingZoom, setEditingZoom] = useState(false);
+  const [zoomDraft, setZoomDraft] = useState('95');
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [manualTab, setManualTab] = useState<'nav' | 'reaction' | 'workspace' | 'shortcuts'>('nav');
   const [showDisplayMenu, setShowDisplayMenu] = useState(false);
@@ -264,6 +266,8 @@ export const InfiniteCanvas: React.FC = () => {
   const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
   const setCustomAtomDisplay = useWorkspaceStore((s) => s.setCustomAtomDisplay);
   const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
+  const viewportLayoutMode = useWorkspaceStore((s) => s.viewportLayoutMode);
+  const setViewportLayoutMode = useWorkspaceStore((s) => s.setViewportLayoutMode);
 
   const handleToggleDisplayMenu = () => {
     if (showDisplayMenu) {
@@ -274,9 +278,10 @@ export const InfiniteCanvas: React.FC = () => {
     const btn = displayBtnRef.current;
     if (btn) {
       const rect = btn.getBoundingClientRect();
+      const maxLeft = Math.max(8, window.innerWidth - 264);
       setDisplayMenuPos({
         bottom: Math.max(8, Math.round(window.innerHeight - rect.top + 8)),
-        left: Math.max(8, Math.round(rect.left)),
+        left: Math.min(maxLeft, Math.max(8, Math.round(rect.left))),
       });
     }
     setShowDisplayMenu(true);
@@ -5484,6 +5489,34 @@ export const InfiniteCanvas: React.FC = () => {
                   ))}
                 </div>
               </div>
+
+              <div className="border-t border-[var(--cb-border)] pt-2">
+                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
+                  横竖屏布局
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'auto', label: '自动' },
+                      { id: 'portrait', label: '竖屏' },
+                      { id: 'landscape', label: '横屏' },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setViewportLayoutMode(mode.id)}
+                      className={`h-6 px-1 text-[11px] font-medium border transition-colors ${
+                        viewportLayoutMode === mode.id
+                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
+                          : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>,
             document.body
           )}
@@ -5599,30 +5632,6 @@ export const InfiniteCanvas: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setZoom(1.0)}
-          className="cb-btn-ghost font-mono font-medium text-[calc(0.6875rem*var(--cb-text-scale))] w-11 h-7 text-center"
-          title="点击重置为 100%（快捷键 0）"
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.12).toFixed(2))))}
-          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
-          title="缩小（快捷键 -）"
-        >
-          <ZoomOut className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.12).toFixed(2))))}
-          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
-          title="放大（快捷键 +）"
-        >
-          <ZoomIn className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
           onClick={() => {
             const targetList =
               selectedNodeIds.length > 0
@@ -5673,6 +5682,85 @@ export const InfiniteCanvas: React.FC = () => {
         >
           <Grid3X3 className="w-3.5 h-3.5" />
         </button>
+
+        <span className="cb-divider-v" />
+
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.12).toFixed(2))))}
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+          title="缩小（快捷键 -）"
+        >
+          <ZoomOut className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.12).toFixed(2))))}
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+          title="放大（快捷键 +）"
+        >
+          <ZoomIn className="w-3.5 h-3.5" />
+        </button>
+        {editingZoom ? (
+          <input
+            type="text"
+            inputMode="numeric"
+            autoFocus
+            value={zoomDraft}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => setZoomDraft(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={() => {
+              const cleaned = zoomDraft.replace(/%/g, '').trim();
+              if (!cleaned) {
+                setZoom(1.0);
+              } else {
+                const parsed = Number(cleaned);
+                if (Number.isFinite(parsed) && parsed > 0) {
+                  setZoom(Math.min(2.2, Math.max(0.35, Number((parsed / 100).toFixed(2)))));
+                }
+              }
+              setEditingZoom(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                const cleaned = zoomDraft.replace(/%/g, '').trim();
+                if (!cleaned) {
+                  setZoom(1.0);
+                } else {
+                  const parsed = Number(cleaned);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    setZoom(Math.min(2.2, Math.max(0.35, Number((parsed / 100).toFixed(2)))));
+                  }
+                }
+                setEditingZoom(false);
+              } else if (e.key === 'Escape') {
+                setEditingZoom(false);
+              }
+            }}
+            aria-label="输入缩放百分比"
+            title="输入缩放比例（35–220%），回车生效，留空回车重置为 100%"
+            className="w-12 h-6 px-1 text-center font-mono font-medium text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950 border border-sky-500 text-sky-200 focus:outline-none"
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setZoomDraft(String(Math.round(zoom * 100)));
+              setEditingZoom(true);
+            }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              setEditingZoom(false);
+              setZoom(1.0);
+            }}
+            className="cb-btn-ghost font-mono font-medium text-[calc(0.6875rem*var(--cb-text-scale))] w-11 h-7 text-center"
+            title="单击直接输入缩放比例（35–220%）；双击或按 0 重置为 100%"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+        )}
       </div>
 
       {/* 原独立后备面板已彻底合并进统一反应卡片（绝不再出现第二套样式） */}
@@ -5788,86 +5876,230 @@ export const InfiniteCanvas: React.FC = () => {
 
             <div className="flex-1 overflow-y-auto p-5 text-xs space-y-4">
               {manualTab === 'nav' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                    <div className="font-semibold text-sky-300">三种画布操控模式（右下角切换）</div>
-                    <ul className="space-y-2 text-slate-300 leading-relaxed">
-                      <li>
-                        <span className="font-semibold text-slate-100">选择模式（V）：</span>
-                        左键单击选中分子卡片（Shift 加选），左键拖拽空白处矩形框选；右键或中键拖拽平移画布。
-                      </li>
-                      <li>
-                        <span className="font-semibold text-slate-100">拖动模式（H）：</span>
-                        左键像抓手一样直接拖动画布，右键拉框多选；在任意模式下按住 <kbd className="px-1 py-0.5 rounded bg-slate-800 font-mono">Space</kbd> 亦可临时抓手拖动。
-                      </li>
-                      <li>
-                        <span className="font-semibold text-slate-100">移动模式（M）：</span>
-                        以画布中心划分为上下左右与 4 个 45° 斜角共 8 个象限，鼠标移入任意象限并<strong>按住左键</strong>即可持续朝该方向漫游（离中心越远速度越快）。
-                      </li>
-                    </ul>
+                <div className="space-y-4">
+                  {/* 图解区：八象限漫游 + 右键瞬移/鸟瞰 */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col items-center">
+                      <div className="w-full text-[11px] font-semibold text-sky-300 mb-2">图解：移动模式（M）八象限持续漫游</div>
+                      <svg viewBox="0 0 280 156" className="w-full max-w-[280px] h-auto" aria-label="八象限持续漫游示意图">
+                        <rect x="6" y="6" width="268" height="144" rx="8" fill="#0f172a" stroke="#334155" strokeWidth="1" />
+                        {/* 8 象限分割线 */}
+                        <line x1="140" y1="10" x2="140" y2="146" stroke="#334155" strokeDasharray="3 3" strokeWidth="1" />
+                        <line x1="12" y1="78" x2="268" y2="78" stroke="#334155" strokeDasharray="3 3" strokeWidth="1" />
+                        <line x1="72" y1="10" x2="208" y2="146" stroke="#1e293b" strokeDasharray="3 3" strokeWidth="1" />
+                        <line x1="208" y1="10" x2="72" y2="146" stroke="#1e293b" strokeDasharray="3 3" strokeWidth="1" />
+                        {/* 速度外圈与中心静止死区 */}
+                        <circle cx="140" cy="78" r="54" fill="none" stroke="#38bdf8" strokeOpacity="0.28" strokeDasharray="4 3" />
+                        <circle cx="140" cy="78" r="20" fill="#1e293b" stroke="#64748b" strokeWidth="1.2" />
+                        <text x="140" y="81" textAnchor="middle" fill="#94a3b8" fontSize="9">静止区</text>
+                        {/* 8 个方向箭头 */}
+                        <path d="M140 50 L140 24 M135 30 L140 23 L145 30" stroke="#38bdf8" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                        <path d="M140 106 L140 132 M135 126 L140 133 L145 126" stroke="#38bdf8" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                        <path d="M112 78 L80 78 M86 73 L79 78 L86 83" stroke="#38bdf8" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                        <path d="M168 78 L200 78 M194 73 L201 78 L194 83" stroke="#38bdf8" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                        <path d="M120 58 L98 36 M98 44 L97 35 L106 36" stroke="#22d3ee" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                        <path d="M160 58 L182 36 M174 36 L183 35 L182 44" stroke="#22d3ee" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                        <path d="M120 98 L98 120 M106 120 L97 121 L98 112" stroke="#22d3ee" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                        <path d="M160 98 L182 120 M182 112 L183 121 L174 120" stroke="#22d3ee" strokeWidth="1.4" fill="none" strokeLinecap="round" />
+                        {/* 高亮按住光标示例 */}
+                        <circle cx="216" cy="40" r="5" fill="#f59e0b" />
+                        <text x="216" y="28" textAnchor="middle" fill="#fcd34d" fontSize="9">按住左键</text>
+                        <text x="234" y="56" textAnchor="middle" fill="#94a3b8" fontSize="8">越远越快</text>
+                      </svg>
+                    </div>
+
+                    <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col items-center">
+                      <div className="w-full text-[11px] font-semibold text-emerald-300 mb-2">图解：移动模式右键短按瞬移 / 长按鸟瞰</div>
+                      <svg viewBox="0 0 280 156" className="w-full max-w-[280px] h-auto" aria-label="右键短按瞬移与长按鸟瞰示意图">
+                        <rect x="6" y="6" width="268" height="144" rx="8" fill="#0f172a" stroke="#334155" strokeWidth="1" />
+                        {/* 上半：短按瞬移 */}
+                        <text x="18" y="25" fill="#34d399" fontSize="9.5" fontWeight="600">短按右键 (&lt; 0.22s)：瞬移居中</text>
+                        <rect x="18" y="32" width="76" height="36" rx="4" fill="#1e293b" stroke="#475569" strokeWidth="1" />
+                        <circle cx="76" cy="48" r="4" fill="#34d399" />
+                        <text x="44" y="54" fill="#94a3b8" fontSize="8">点击目标</text>
+                        <path d="M102 50 L146 50 M140 45 L147 50 L140 55" stroke="#34d399" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+                        <rect x="156" y="32" width="106" height="36" rx="4" fill="#1e293b" stroke="#34d399" strokeWidth="1.2" />
+                        <circle cx="209" cy="50" r="4.5" fill="#34d399" />
+                        <line x1="199" y1="50" x2="219" y2="50" stroke="#34d399" strokeOpacity="0.5" />
+                        <line x1="209" y1="40" x2="209" y2="60" stroke="#34d399" strokeOpacity="0.5" />
+                        <text x="209" y="64" textAnchor="middle" fill="#a7f3d0" fontSize="8">平滑居中</text>
+
+                        {/* 下半：长按鸟瞰 */}
+                        <line x1="18" y1="78" x2="262" y2="78" stroke="#1e293b" strokeWidth="1" />
+                        <text x="18" y="95" fill="#fbbf24" fontSize="9.5" fontWeight="600">长按右键 (≥ 0.22s)：全局鸟瞰 → 松开着陆</text>
+                        <rect x="18" y="102" width="66" height="38" rx="4" fill="#1e293b" stroke="#fbbf24" strokeDasharray="3 2" strokeWidth="1.2" />
+                        <rect x="26" y="110" width="14" height="9" rx="1.5" fill="#475569" />
+                        <rect x="46" y="122" width="14" height="9" rx="1.5" fill="#475569" />
+                        <rect x="58" y="108" width="14" height="9" rx="1.5" fill="#fbbf24" fillOpacity="0.4" stroke="#fbbf24" strokeWidth="0.9" />
+                        <text x="51" y="137" textAnchor="middle" fill="#fde68a" fontSize="7.5">缩小全景</text>
+                        <path d="M90 121 L122 121 M116 116 L123 121 L116 126" stroke="#fbbf24" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+                        <rect x="128" y="102" width="56" height="38" rx="4" fill="#1e293b" stroke="#64748b" strokeWidth="1" />
+                        <circle cx="156" cy="118" r="7" fill="none" stroke="#fbbf24" strokeWidth="1.2" />
+                        <circle cx="156" cy="118" r="2" fill="#fbbf24" />
+                        <text x="156" y="136" textAnchor="middle" fill="#cbd5e1" fontSize="7.5">移动瞄准</text>
+                        <path d="M190 121 L212 121 M206 116 L213 121 L206 126" stroke="#38bdf8" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+                        <rect x="218" y="102" width="44" height="38" rx="4" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.2" />
+                        <rect x="228" y="112" width="24" height="14" rx="2" fill="#38bdf8" fillOpacity="0.28" stroke="#38bdf8" strokeWidth="1" />
+                        <text x="240" y="136" textAnchor="middle" fill="#bae6fd" fontSize="7.5">原倍着陆</text>
+                      </svg>
+                    </div>
                   </div>
 
-                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                    <div className="font-semibold text-emerald-300">移动模式右键专属定位（瞬移 + 鸟瞰）</div>
-                    <ul className="space-y-2 text-slate-300 leading-relaxed">
-                      <li>
-                        <span className="font-semibold text-slate-100">右键短按（瞬移）：</span>
-                        在移动模式下轻点鼠标右键，画布视口立刻平滑居中定位到所点击的位置。
-                      </li>
-                      <li>
-                        <span className="font-semibold text-slate-100">右键长按（鸟瞰着陆）：</span>
-                        按住鼠标右键约 0.22 秒进入全局鸟瞰缩放，移动光标瞄准任意目标区域，松开右键即恢复原缩放并精准着陆到光标所指位置。
-                      </li>
-                      <li>
-                        <span className="font-semibold text-slate-100">缩放与视图辅助：</span>
-                        滚轮以光标为中心缩放；右下角依次提供百分比重置（0）、缩小（-）、放大（+）、聚焦选中（Shift+F）、适应全部（F）与背景网格开关（G）。
-                      </li>
-                    </ul>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                      <div className="font-semibold text-sky-300">三种画布操控模式（右下角切换）</div>
+                      <ul className="space-y-2 text-slate-300 leading-relaxed">
+                        <li>
+                          <span className="font-semibold text-slate-100">选择模式（V）：</span>
+                          左键单击选中分子卡片（Shift 加选），左键拖拽空白处矩形框选；右键或中键拖拽平移画布。
+                        </li>
+                        <li>
+                          <span className="font-semibold text-slate-100">拖动模式（H）：</span>
+                          左键像抓手一样直接拖动画布，右键拉框多选；在任意模式下按住 <kbd className="px-1 py-0.5 rounded bg-slate-800 font-mono">Space</kbd> 亦可临时抓手拖动。
+                        </li>
+                        <li>
+                          <span className="font-semibold text-slate-100">移动模式（M）：</span>
+                          以画布中心划分为上下左右与 4 个 45° 斜角共 8 个象限，鼠标移入任意象限并<strong>按住左键</strong>即可持续朝该方向漫游（离中心越远速度越快）。
+                        </li>
+                      </ul>
+                    </div>
+
+                    <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                      <div className="font-semibold text-emerald-300">移动模式右键专属定位（瞬移 + 鸟瞰）</div>
+                      <ul className="space-y-2 text-slate-300 leading-relaxed">
+                        <li>
+                          <span className="font-semibold text-slate-100">右键短按（瞬移）：</span>
+                          在移动模式下轻点鼠标右键，画布视口立刻平滑居中定位到所点击的位置。
+                        </li>
+                        <li>
+                          <span className="font-semibold text-slate-100">右键长按（鸟瞰着陆）：</span>
+                          按住鼠标右键约 0.22 秒进入全局鸟瞰缩放，移动光标瞄准任意目标区域，松开右键即恢复原缩放并精准着陆到光标所指位置。
+                        </li>
+                        <li>
+                          <span className="font-semibold text-slate-100">缩放与视图辅助：</span>
+                          滚轮以光标为中心缩放；右下角依次提供聚焦选中（Shift+F）、适应全部（F）、背景网格开关（G），以及最右侧的缩小（-）、放大（+）与可单击直接输入数值的比例显示（双击或按 0 重置 100%）。
+                        </li>
+                      </ul>
+                    </div>
                   </div>
                 </div>
               )}
 
               {manualTab === 'reaction' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                    <div className="font-semibold text-sky-300">分子编辑与反应连线</div>
-                    <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                      <li>• <strong>双击分子卡片</strong>：进入 2D 结构编辑器绘制或修改原子、键级、手性与电荷。</li>
-                      <li>• <strong>拖拽卡片碰撞</strong>：将一个分子拖到另一分子卡片上直接触发沙盒混合推演，或拖到反应箭头上加入共反应物。</li>
-                      <li>• <strong>拉线连成步骤</strong>：从卡片右侧端口拖出箭头连向目标卡片，建立显式合成步骤。</li>
-                      <li>• <strong>角标计量数与恢复足量</strong>：点击卡片角标切换 ×n / 过量 / 足量；右下角 <span className="font-mono text-slate-100">≡</span> 按钮可一键恢复全部物质为默认足量，左侧刷新图标可重新解析全部卡片。</li>
-                    </ul>
+                <div className="space-y-4">
+                  {/* 图解区：碰撞混合推演 vs 端口拉线建步骤 */}
+                  <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
+                    <div className="text-[11px] font-semibold text-sky-300 mb-2">图解：两种核心反应推演方式</div>
+                    <svg viewBox="0 0 580 124" className="w-full h-auto" aria-label="碰撞混合与端口拉线反应示意图">
+                      <rect x="4" y="4" width="276" height="116" rx="8" fill="#0f172a" stroke="#334155" strokeWidth="1" />
+                      <text x="16" y="22" fill="#38bdf8" fontSize="10" fontWeight="600">方式 A：拖拽分子卡片碰撞 → 自动混合推演</text>
+                      <rect x="20" y="38" width="66" height="44" rx="5" fill="#1e293b" stroke="#64748b" />
+                      <text x="53" y="64" textAnchor="middle" fill="#e2e8f0" fontSize="10" fontWeight="600">苯 C₆H₆</text>
+                      <path d="M92 60 L124 60 M118 55 L125 60 L118 65" stroke="#38bdf8" strokeWidth="1.6" fill="none" strokeDasharray="3 2" />
+                      <rect x="130" y="38" width="66" height="44" rx="5" fill="#1e293b" stroke="#38bdf8" strokeWidth="1.4" />
+                      <text x="163" y="64" textAnchor="middle" fill="#bae6fd" fontSize="10" fontWeight="600">液溴 Br₂</text>
+                      <path d="M202 60 L220 60 M215 56 L221 60 L215 64" stroke="#34d399" strokeWidth="1.6" fill="none" />
+                      <rect x="224" y="38" width="46" height="44" rx="5" fill="#064e3b" fillOpacity="0.45" stroke="#34d399" />
+                      <text x="247" y="57" textAnchor="middle" fill="#6ee7b7" fontSize="9" fontWeight="600">溴苯</text>
+                      <text x="247" y="71" textAnchor="middle" fill="#a7f3d0" fontSize="8">+ HBr</text>
+                      <text x="142" y="106" textAnchor="middle" fill="#94a3b8" fontSize="8.5">亦支持框选 ≥2 张卡片后，点击顶部「混合推演」</text>
+
+                      <rect x="300" y="4" width="276" height="116" rx="8" fill="#0f172a" stroke="#334155" strokeWidth="1" />
+                      <text x="312" y="22" fill="#fbbf24" fontSize="10" fontWeight="600">方式 B：右侧端口拉线 → 建立显式合成步骤</text>
+                      <rect x="316" y="44" width="68" height="42" rx="5" fill="#1e293b" stroke="#64748b" />
+                      <text x="350" y="69" textAnchor="middle" fill="#e2e8f0" fontSize="10">底物 A</text>
+                      <circle cx="384" cy="65" r="4.5" fill="#fbbf24" />
+                      <line x1="389" y1="65" x2="482" y2="65" stroke="#fbbf24" strokeWidth="1.8" />
+                      <polygon points="482,60 492,65 482,70" fill="#fbbf24" />
+                      <rect x="406" y="32" width="64" height="20" rx="4" fill="#451a03" stroke="#f59e0b" strokeWidth="0.9" />
+                      <text x="438" y="45" textAnchor="middle" fill="#fde68a" fontSize="8.5">催化剂 / Δ</text>
+                      <text x="438" y="81" textAnchor="middle" fill="#94a3b8" fontSize="8">ΔG · ΔG‡ · 配平</text>
+                      <rect x="494" y="44" width="68" height="42" rx="5" fill="#1e293b" stroke="#34d399" />
+                      <text x="528" y="69" textAnchor="middle" fill="#6ee7b7" fontSize="10">产物 B</text>
+                      <text x="438" y="106" textAnchor="middle" fill="#94a3b8" fontSize="8.5">将新物质拖到箭头上可追加共反应物或催化剂</text>
+                    </svg>
                   </div>
 
-                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                    <div className="font-semibold text-amber-300">沙盒条件与机理图谱</div>
-                    <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                      <li>• 框选 2 个及以上分子后，底部弹出沙盒推演栏，可实时调节溶剂、温度（K/°C/°F）、压强（atm/bar/kPa/MPa）与光照波段。</li>
-                      <li>• 上游物质或计量数变动时，右上角会弹出「全路线待重算」提示，点击按拓扑序级联同步全部下游步骤。</li>
-                      <li>• 点击左下角「机理图谱」可浏览 25 套精绘弯箭头图谱及 189+ 卡宾/自由基/有机/无机反应机理。</li>
-                    </ul>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                      <div className="font-semibold text-sky-300">分子编辑与反应连线</div>
+                      <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                        <li>• <strong>双击分子卡片</strong>：进入 2D 结构编辑器绘制或修改原子、键级、手性与电荷。</li>
+                        <li>• <strong>拖拽卡片碰撞</strong>：将一个分子拖到另一分子卡片上直接触发沙盒混合推演，或拖到反应箭头上加入共反应物。</li>
+                        <li>• <strong>拉线连成步骤</strong>：从卡片右侧端口拖出箭头连向目标卡片，建立显式合成步骤。</li>
+                        <li>• <strong>角标计量数与恢复足量</strong>：点击卡片角标切换 ×n / 过量 / 足量；右下角 <span className="font-mono text-slate-100">≡</span> 按钮可一键恢复全部物质为默认足量，左侧刷新图标可重新解析全部卡片。</li>
+                      </ul>
+                    </div>
+
+                    <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                      <div className="font-semibold text-amber-300">沙盒条件与机理图谱</div>
+                      <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                        <li>• 框选 2 个及以上分子后，顶部弹出沙盒推演栏，可实时调节溶剂、温度（K/°C/°F）、压强（atm/bar/kPa/MPa）与光照波段。</li>
+                        <li>• 上游物质或计量数变动时，右上角会弹出「全路线待重算」提示，点击按拓扑序级联同步全部下游步骤。</li>
+                        <li>• 点击左下角「机理图谱」可浏览 25 套精绘弯箭头图谱及 189+ 卡宾/自由基/有机/无机反应机理。</li>
+                      </ul>
+                    </div>
                   </div>
                 </div>
               )}
 
               {manualTab === 'workspace' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                    <div className="font-semibold text-sky-300">顶栏搜索、收藏夹与文件</div>
-                    <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                      <li>• <strong>搜索框空格浏览</strong>：在顶栏搜索框输入关键词可即时检索，输入<strong>空格</strong>会直接列出全部候选；下拉底栏左侧「查看分类」可一键进入完整添加物质界面。</li>
-                      <li>• <strong>收藏夹</strong>：在搜索下拉或添加物质界面点击星标 ★ 即可收藏常用物质，顶栏「收藏夹」可快速加入画布，并随配置文件一起保存。</li>
-                      <li>• <strong>保存 / 导出 / 设置</strong>：点击顶栏「保存」或「导出」展开多格式菜单；右侧齿轮「设置」可调整主题配色、缩放比例、屏幕布局，并支持 JSON 配置文件导出与导入。</li>
-                    </ul>
+                <div className="space-y-4">
+                  {/* 图解区：v0.9.1 工作台三区布局地图 */}
+                  <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
+                    <div className="text-[11px] font-semibold text-emerald-300 mb-2">图解：工作台三区布局导览</div>
+                    <svg viewBox="0 0 580 142" className="w-full h-auto" aria-label="工作台三区布局示意图">
+                      <rect x="4" y="4" width="572" height="134" rx="8" fill="#0f172a" stroke="#334155" strokeWidth="1" />
+                      {/* 顶栏 */}
+                      <rect x="14" y="12" width="552" height="26" rx="4" fill="#1e293b" stroke="#38bdf8" strokeWidth="1" />
+                      <text x="24" y="28" fill="#e2e8f0" fontSize="9" fontWeight="600">顶栏</text>
+                      <rect x="54" y="17" width="118" height="16" rx="3" fill="#0f172a" stroke="#475569" />
+                      <text x="113" y="28" textAnchor="middle" fill="#94a3b8" fontSize="8">搜索（空格显示全部）</text>
+                      <rect x="180" y="17" width="44" height="16" rx="3" fill="#334155" />
+                      <text x="202" y="28" textAnchor="middle" fill="#fde68a" fontSize="8">收藏夹</text>
+                      <rect x="230" y="17" width="38" height="16" rx="3" fill="#334155" />
+                      <text x="249" y="28" textAnchor="middle" fill="#bae6fd" fontSize="8">组件</text>
+                      <rect x="274" y="17" width="44" height="16" rx="3" fill="#334155" />
+                      <text x="296" y="28" textAnchor="middle" fill="#e2e8f0" fontSize="8">工具箱</text>
+                      <rect x="410" y="17" width="40" height="16" rx="3" fill="#334155" />
+                      <text x="430" y="28" textAnchor="middle" fill="#e2e8f0" fontSize="8">保存</text>
+                      <rect x="456" y="17" width="40" height="16" rx="3" fill="#334155" />
+                      <text x="476" y="28" textAnchor="middle" fill="#e2e8f0" fontSize="8">导出</text>
+                      <rect x="502" y="17" width="56" height="16" rx="3" fill="#0f766e" fillOpacity="0.45" stroke="#2dd4bf" strokeWidth="0.8" />
+                      <text x="530" y="28" textAnchor="middle" fill="#99f6e4" fontSize="8">⚙ 设置</text>
+
+                      {/* 中央无限画布 */}
+                      <rect x="14" y="44" width="552" height="54" rx="4" fill="#0b1120" stroke="#1e293b" strokeDasharray="4 3" />
+                      <text x="290" y="74" textAnchor="middle" fill="#64748b" fontSize="10">无限反应画布（分子卡片 · 反应箭头 · 计量配平 · 机理展开）</text>
+
+                      {/* 左下角纯文字操作坞 */}
+                      <rect x="14" y="104" width="232" height="26" rx="4" fill="#1e293b" stroke="#34d399" strokeWidth="1" />
+                      <text x="130" y="120" textAnchor="middle" fill="#a7f3d0" fontSize="8.5">添加物质 │ 机理图谱 │ 外观显示(含横竖屏) │ 说明书</text>
+
+                      {/* 右下角操控坞 */}
+                      <rect x="262" y="104" width="304" height="26" rx="4" fill="#1e293b" stroke="#f59e0b" strokeWidth="1" />
+                      <text x="414" y="120" textAnchor="middle" fill="#fde68a" fontSize="8.5">选择·拖动·移动 │ 撤销·重做·刷新·≡ │ 聚焦·适应·网格 │ -·+·100%</text>
+                    </svg>
                   </div>
 
-                  <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-                    <div className="font-semibold text-emerald-300">组件、外观显示与工具箱</div>
-                    <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                      <li>• <strong>顶栏「组件」</strong>：独立多选开关，用于随时显示或隐藏分子检查器、实验计算、草稿纸、AI / 查库与批量 SDF 表。</li>
-                      <li>• <strong>左下角「外观显示」</strong>：集中切换 2D 原子与氢显示模式（智能/全展/杂原子/简化/自定义）、孤对电子、手性 R/S、氢键标注与电荷/福井电子密度热图。</li>
-                      <li>• <strong>顶栏「工具箱」</strong>：按合成与实验、结构与理论计算、参考与系统三类归档全部专业弹窗工具。</li>
-                    </ul>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                      <div className="font-semibold text-sky-300">顶栏搜索、收藏夹与文件</div>
+                      <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                        <li>• <strong>搜索框空格浏览</strong>：在顶栏搜索框输入关键词可即时检索，输入<strong>空格</strong>会直接列出全部候选；下拉底栏左侧「查看分类」可一键进入完整添加物质界面。</li>
+                        <li>• <strong>收藏夹</strong>：在搜索下拉或添加物质界面点击星标 ★ 即可收藏常用物质，顶栏「收藏夹」可快速加入画布，并随配置文件一起保存。</li>
+                        <li>• <strong>保存 / 导出 / 设置</strong>：点击顶栏「保存」或「导出」展开多格式菜单；右侧齿轮「设置」可调整主题配色、缩放比例，并支持 JSON 配置文件导出与导入。</li>
+                      </ul>
+                    </div>
+
+                    <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
+                      <div className="font-semibold text-emerald-300">组件、外观显示与工具箱</div>
+                      <ul className="space-y-1.5 text-slate-300 leading-relaxed">
+                        <li>• <strong>顶栏「组件」</strong>：独立多选开关，用于随时显示或隐藏分子检查器、实验计算、草稿纸、AI / 查库与批量 SDF 表。</li>
+                        <li>• <strong>左下角「外观显示」</strong>：集中切换 2D 原子与氢显示模式（智能/全展/杂原子/简化/自定义）、孤对电子、手性 R/S、氢键标注、电荷/福井电子密度热图，以及最底部的<strong>横竖屏布局</strong>切换。</li>
+                        <li>• <strong>顶栏「工具箱」</strong>：按合成与实验、结构与理论计算、参考与系统三类归档全部专业弹窗工具。</li>
+                      </ul>
+                    </div>
                   </div>
                 </div>
               )}
