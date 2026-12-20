@@ -1,16 +1,16 @@
 {
-  "run_id": "run_20261220_183143",
+  "run_id": "run_20261220_223027",
   "mode": "full-stack",
-  "seed": 734868,
+  "seed": 23710,
   "rust_gem_connected": true,
   "metrics": {
     "total": 200,
-    "adjudicated": 161,
-    "passed": 160,
-    "failures": 1,
+    "adjudicated": 163,
+    "passed": 163,
+    "failures": 0,
     "l0_bugs": 0,
-    "uncovered": 39,
-    "pass_rate": 0.9938,
+    "uncovered": 37,
+    "pass_rate": 1.0,
     "l0_clean_rate": 1.0,
     "symmetry_rate": 1.0
   },
@@ -29,8 +29,8 @@
     },
     "positive_perturb": {
       "total": 40,
-      "pass": 39,
-      "fail": 1,
+      "pass": 40,
+      "fail": 0,
       "uncovered": 0
     },
     "rare_polyfunc": {
@@ -41,9 +41,9 @@
     },
     "inorganic_redox": {
       "total": 20,
-      "pass": 11,
+      "pass": 13,
       "fail": 0,
-      "uncovered": 9
+      "uncovered": 7
     },
     "metamorphic": {
       "total": 30,
@@ -52,29 +52,17 @@
       "uncovered": 0
     }
   },
-  "top_root_causes": [
-    {
-      "module": "Stage2_Rule",
-      "tag": "wrong_products_positive_perturb",
-      "count": 1
-    }
-  ],
+  "top_root_causes": [],
   "golden": {
     "total": 43,
     "rust_gem_connected": true,
     "positive_total": 27,
-    "positive_passed": 26,
-    "positive_recall": 0.963,
+    "positive_passed": 27,
+    "positive_recall": 1,
     "negative_total": 16,
     "negative_rejected": 16,
     "negative_rejection_rate": 1,
     "symmetry_rate": 1,
-    "failures": [
-      {
-        "case_id": "gold_pos_na2co3_hcl",
-        "kind": "POSITIVE_MISS",
-        "detail": "reacted=true class=acid_base(exp=acid_base) fmls=[ClNa,CO2,H2O]"
-      }
-    ]
+    "failures": []
   }
 }
