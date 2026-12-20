@@ -1,16 +1,16 @@
-# Carbene 自动化题海巡检报告 (`run_20261220_063250`)
+# Carbene 自动化题海巡检报告 (`run_20261220_133127`)
 
-- **模式**：`full-stack` | **Seed**：`660645` | **Rust GEM CLI**：`已连接`
-- **总题数**：`200` | **已裁决**：`163` | **待定期精审 (UNCOVERED)**：`37`
+- **模式**：`full-stack` | **Seed**：`920243` | **Rust GEM CLI**：`已连接`
+- **总题数**：`200` | **已裁决**：`165` | **待定期精审 (UNCOVERED)**：`35`
 
 ## 1. 核心记分卡（对比上轮）
 
 | 指标 | 本轮表现 | 趋势 |
 | :--- | ---: | :--- |
-| 已裁决通过率 | **99.4%** (162/163) |  (-0.6% ↓) |
+| 已裁决通过率 | **99.4%** (164/165) |  (持平) |
 | L0 零硬不变量违背率 | **100.0%** (200/200) |  (持平) |
 | 顺序对称率 (A+B = B+A) | **100.0%** |  (持平) |
-| TIER1/2 失败数 | **1** |  (+1.00 ↑) |
+| TIER1/2 失败数 | **1** |  (持平) |
 | 黄金集 (Golden) 召回 / 阴性拦截 | **96.3%** / **100.0%** | 总计 43 题 |
 
 ## 2. 六大分桶表现
@@ -21,7 +21,7 @@
 | `explicit_negative` | 40 | 40 | 0 | 0 | 100.0% |
 | `positive_perturb` | 40 | 39 | 1 | 0 | 97.5% |
 | `rare_polyfunc` | 30 | 0 | 0 | 30 | - |
-| `inorganic_redox` | 20 | 13 | 0 | 7 | 100.0% |
+| `inorganic_redox` | 20 | 15 | 0 | 5 | 100.0% |
 | `metamorphic` | 30 | 30 | 0 | 0 | 100.0% |
 
 ## 3. 模块故障归因排行（Pareto Top-5）
@@ -34,4 +34,4 @@
 
 | Case ID | 分桶 | 判定 | 反应物 & 条件 | Carbene 输出 | 期望 / 原因 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `pos_0106` | `positive_perturb` | **WRONG_PRODUCT** | 碳酸钠 + 氯化氢 + 无水硫酸钠 (water, 298.15K) | 反应 / acid_base / ClNa,CO2,H2O | Expected formulas ['CHNaO3', 'ClNa'], got ['CO2', 'ClNa', 'H2O'] |
+| `pos_0106` | `positive_perturb` | **WRONG_PRODUCT** | 碳酸钠 + 氯化氢 + 甲苯 (water, 298.15K) | 反应 / acid_base / ClNa,CO2,H2O | Expected formulas ['CHNaO3', 'ClNa'], got ['CO2', 'ClNa', 'H2O'] |
