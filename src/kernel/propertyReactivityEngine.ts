@@ -3742,7 +3742,7 @@ export function evaluateMixtureReactivityLocal(
         reactionClass: 'antiaromatic_instability',
         severity: 'danger',
         confidenceTier: 'competing',
-        summary: `${sp.title} 含 ${antiRing?.ruleLabel ?? '4nπ 反芳香环'}${gapInfo}，电子高度去稳定化，常温下易发生自二聚/开环淬灭（经验粗估 ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，待二阶段量子校验确认）。`,
+        summary: `${sp.title} 含 ${antiRing?.ruleLabel ?? '4nπ 反芳香环'}${gapInfo}，电子高度去稳定化，常温下易发生自二聚或开环淬灭，经验估算 ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol。`,
         deltaGKjMol: dg,
         kinetics: kin,
       });

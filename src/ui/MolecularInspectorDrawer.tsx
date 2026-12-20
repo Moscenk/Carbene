@@ -1485,7 +1485,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
                               });
                             }}
                             className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0"
-                            title="写入本地 user_overrides 记忆（L0 最高优先级覆盖俗名）"
+                            title="保存为自定义常用名，下次自动优先显示"
                           >
                             {aliasSavedHint ? '已记住' : '记住俗名'}
                           </button>

@@ -37,7 +37,7 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v0.9.2 瑞士包豪斯架构：16/24/32 本地 ONNX 模型矩阵、多模型交叉核查、高中化学 Web 100% 通过与全平台分级](docs/assets/editions-architecture-v092.png)
+![Carbene v0.9.3 瑞士包豪斯架构：16/24/32 本地 ONNX 模型矩阵、多模型交叉核查、高中化学 Web 100% 通过与全平台分级](docs/assets/editions-architecture-v093.png)
 
 ![Carbene v0.9.1 瑞士包豪斯暖白工作台：全新无箭头极简顶栏（空格全显搜索 · 收藏夹 · 独立组件 · 工具箱 · 保存/导出多格式 · 设置）、左下纯文字操作坞（含外观显示与图文说明书）及右下八象限漫游与直编缩放坞](docs/assets/screenshot-carbene-route.png)
 
@@ -59,7 +59,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
-### v0.9.2 新特性亮点（16 / 24 / 32 本地 ONNX 模型矩阵 · 多模型交叉核查 · 一键下载 · 高中化学 Web 100% 通过）
+### v0.9.3 新特性亮点（16 / 24 / 32 本地 ONNX 模型矩阵 · 多模型交叉核查 · 一键下载 · 高中化学 Web 100% 通过）
 - **16 / 24 / 32 三档本地 ONNX 模型矩阵（纯 Rust `ort` 原生推理，彻底零 Python 运行时依赖；全部外置于 `sidecar/models/`，主程序 `Carbene.exe` 体积零增长）**：
   - **Lite 档（16 个模型，便携包 `< 50 MB`，同步 Web Demo 能力）**：内置 `GraphEdit-BE`、`RetroEdit-BE`、`Physchem-GNN`、`Reactivity-GNN`、`Barrier-GNN`、`Spectra-GNN`、`Condition-GNN`、`Thermo-GNN`、`Selectivity-Ranker-GNN`、`pKa-AcidBase-GNN`、`Redox-Potential-GNN`、`Solubility-Phase-GNN`、`PartialCharge-Dipole-GNN`、`Color-Optical-GNN`、`Hazard-GNN`、`Balancing-Stoich-GNN`，覆盖正向/逆合成图编辑、理化、能垒、波谱、热力学、酸碱/氧化还原、安全与配平；
   - **Standard 档（24 个模型 = Lite 16 + 8，搭配 56.7 万 `carbene_core.sqlite` 离线库）**：追加 `FrontierOrbital-GNN`、`Conformer-Strain-GNN`、`Mechanism-Step-GNN`、`Coordination-Ligand-GNN`、`Catalyst-Solvent-GNN`、`NamedReaction-Classifier`、`Forward-Ranker-Mini`、`Retro-Planner-Mini`；
@@ -339,7 +339,7 @@ Carbene is an open-source, **local-first desktop chemistry workbench** built wit
 
 Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
 
-### What's New in v0.9.2
+### What's New in v0.9.3
 
 - **16 / 24 / 32 Local ONNX Model Matrix (Pure Rust `ort`, Zero Python Runtime, External `sidecar/models/` Storage)**:
   - **Lite (16 models, `< 50 MB` portable ZIP, synced with Web Demo)**: `GraphEdit-BE`, `RetroEdit-BE`, `Physchem-GNN`, `Reactivity-GNN`, `Barrier-GNN`, `Spectra-GNN`, `Condition-GNN`, `Thermo-GNN`, `Selectivity-Ranker-GNN`, `pKa-AcidBase-GNN`, `Redox-Potential-GNN`, `Solubility-Phase-GNN`, `PartialCharge-Dipole-GNN`, `Color-Optical-GNN`, `Hazard-GNN`, `Balancing-Stoich-GNN`.

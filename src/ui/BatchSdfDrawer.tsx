@@ -121,7 +121,7 @@ export const BatchSdfDrawer: React.FC = () => {
               value={substructQuery}
               onChange={(e) => setSubstructQuery(e.target.value)}
               placeholder="SMILES 如 c1ccccc1"
-              title="后台 Web Worker 执行 OpenChemLib SSSearcher 子结构过滤"
+              title="后台执行子结构精确匹配"
               className="w-32 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-200 font-mono"
             />
           </label>

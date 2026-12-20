@@ -650,7 +650,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                       className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
                     >
                       <Database className="w-3 h-3" />
-                      展开查 54 万离线全库
+                      展开查 56.7 万离线全库
                     </button>
                   )}
                   {onlineTriedQuery !== qTrim && (

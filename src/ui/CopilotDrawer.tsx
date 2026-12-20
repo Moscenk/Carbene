@@ -1603,7 +1603,7 @@ export const CopilotDrawer: React.FC = () => {
               disabled={fetchingModels || !baseUrl.trim()}
               onClick={() => void handlePruneInvalidModels()}
               className="inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-40 border border-slate-700 text-amber-300 font-medium"
-              title="重新校验 /models 并一键移除所有已下架或不可用的失效模型"
+              title="重新检测可用模型并清理失效项"
             >
               <Eraser className="w-3 h-3" />
               移除失效

@@ -985,7 +985,7 @@ function deduceMultiReactantMixture(
         .map((prod, idx) => ({
           tempKey: idx === 0 ? 'prod_auto' : `prod_auto_${idx}`,
           title: prod.title || computeSummary(prod.graph!).formula,
-          notes: prod.notes || `一阶段（Layer 0）${tandemPw.reactionClass} 推演产物`,
+          notes: prod.notes || `${tandemPw.reactionClass} 推演产物`,
           graph: cloneGraph(prod.graph!),
           spinLabel: prod.spinLabel ?? (prod.isByproduct ? '副产物' : undefined),
         }));
@@ -1006,7 +1006,7 @@ function deduceMultiReactantMixture(
         }
       } catch { /* 保持默认系数 */ }
       const kinStr = tandemPw.kinetics
-        ? `一阶段经验估算 · ΔG ≈ ${tandemPw.kinetics.deltaGKjMol} kJ/mol · 活化能垒 ΔG‡ ≈ ${tandemPw.kinetics.deltaGDaggerKjMol} kJ/mol（${tandemPw.kinetics.halfLifeLabel}）`
+        ? `ΔG ≈ ${tandemPw.kinetics.deltaGKjMol} kJ/mol · 活化能垒 ΔG‡ ≈ ${tandemPw.kinetics.deltaGDaggerKjMol} kJ/mol · ${tandemPw.kinetics.halfLifeLabel}`
         : undefined;
       const tandemCandidate: SandboxDeductionResult = {
         matched: true,

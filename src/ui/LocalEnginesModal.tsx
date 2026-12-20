@@ -281,8 +281,8 @@ export const LocalEnginesModal: React.FC = () => {
               void downloadOnnxSuiteModel(modelKey)
                 .then((st) => {
                   setOnnxSuite(st);
-                  void refreshGraphEditModelStatus();
-                  flash(`${modelName} 已下载并安装到 sidecar/models 目录`);
+                  void Promise.all([refreshCapabilities(), refreshGraphEditModelStatus()]);
+                  flash(`${modelName} 已下载就绪`);
                 })
                 .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)))
                 .finally(() => setDownloadingSuiteKey(null));
@@ -298,20 +298,20 @@ export const LocalEnginesModal: React.FC = () => {
               void downloadOnnxSuiteTier(tier)
                 .then((st) => {
                   setOnnxSuite(st);
-                  void refreshGraphEditModelStatus();
-                  flash(`${label} 缺失模型已全部一键下载完成（${st.installedCount}/${st.totalCount} 已就绪）`);
+                  void Promise.all([refreshCapabilities(), refreshGraphEditModelStatus()]);
+                  flash(`${label} 已全部下载就绪，当前 ${st.installedCount}/${st.totalCount}`);
                 })
                 .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)))
                 .finally(() => setDownloadingSuiteTier(null));
             };
 
             return (
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+            <div className="bg-slate-950 border border-slate-800 p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-slate-100">
-                  本地 ONNX 化学模型矩阵（Lite 16 · Standard 24 · Extended 32）
+                  本地 ONNX 化学模型矩阵 · 16 / 24 / 32
                 </span>
-                <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
+                <span className="cb-pill-accent px-2 py-0.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
                   {onnxSuite.installedCount}/{onnxSuite.totalCount} 已就绪
                 </span>
               </div>
@@ -324,10 +324,10 @@ export const LocalEnginesModal: React.FC = () => {
                       type="button"
                       disabled={Boolean(downloadingSuiteTier || downloadingSuiteKey)}
                       onClick={() => handleDownloadTier('lite', 'Lite 16 模型')}
-                      className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
+                      className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
-                      {downloadingSuiteTier === 'lite' ? '正在下载 Lite…' : `一键补齐 Lite 缺失 (${liteMissing})`}
+                      {downloadingSuiteTier === 'lite' ? '正在下载 Lite…' : `一键补齐 Lite · 缺 ${liteMissing}`}
                     </button>
                   )}
                   {stdMissing > 0 && (
@@ -335,10 +335,10 @@ export const LocalEnginesModal: React.FC = () => {
                       type="button"
                       disabled={Boolean(downloadingSuiteTier || downloadingSuiteKey)}
                       onClick={() => handleDownloadTier('standard', 'Standard 24 模型')}
-                      className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
+                      className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
-                      {downloadingSuiteTier === 'standard' ? '正在下载 Standard…' : `一键补齐 Standard (${stdMissing})`}
+                      {downloadingSuiteTier === 'standard' ? '正在下载 Standard…' : `一键补齐 Standard · 缺 ${stdMissing}`}
                     </button>
                   )}
                   {extGnnMissing > 0 && (
@@ -346,10 +346,10 @@ export const LocalEnginesModal: React.FC = () => {
                       type="button"
                       disabled={Boolean(downloadingSuiteTier || downloadingSuiteKey)}
                       onClick={() => handleDownloadTier('extended', 'Extended 全部 31 GNN')}
-                      className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
+                      className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
                     >
                       <Download className="w-3 h-3" />
-                      {downloadingSuiteTier === 'extended' ? '正在下载全部 GNN…' : `一键补齐全部 GNN (${extGnnMissing})`}
+                      {downloadingSuiteTier === 'extended' ? '正在下载全部 GNN…' : `一键补齐全部 GNN · 缺 ${extGnnMissing}`}
                     </button>
                   )}
                 </div>
@@ -358,16 +358,16 @@ export const LocalEnginesModal: React.FC = () => {
               {/* 分档切换 + 领域筛选 */}
               <div className="flex flex-wrap items-center gap-1">
                 {([
-                  ['all', `全部 (${allModels.length})`],
-                  ['lite', `Lite / Web (${liteCount})`],
-                  ['standard', `Standard (+${stdCount})`],
-                  ['extended', `Extended (+${extCount})`],
+                  ['all', `全部 ${allModels.length}`],
+                  ['lite', `Lite / Web ${liteCount}`],
+                  ['standard', `Standard +${stdCount}`],
+                  ['extended', `Extended +${extCount}`],
                 ] as const).map(([key, lbl]) => (
                   <button
                     key={key}
                     type="button"
                     onClick={() => setSuiteTierTab(key)}
-                    className={`px-2 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))] border ${
+                    className={`px-2 py-0.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))] border ${
                       suiteTierTab === key
                         ? 'cb-pill-accent border-sky-500/50 font-semibold'
                         : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
@@ -383,7 +383,7 @@ export const LocalEnginesModal: React.FC = () => {
                     key={cat}
                     type="button"
                     onClick={() => setSuiteCatFilter(cat)}
-                    className={`px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] border ${
+                    className={`px-1.5 py-0.5 text-[calc(0.5625rem*var(--cb-text-scale))] border ${
                       suiteCatFilter === cat
                         ? 'bg-slate-800 border-slate-600 text-slate-100 font-medium'
                         : 'bg-slate-950 border-slate-800/80 text-slate-400 hover:text-slate-200'
@@ -399,14 +399,14 @@ export const LocalEnginesModal: React.FC = () => {
                 {filteredModels.map((m) => (
                   <div
                     key={m.key}
-                    className="rounded border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 flex flex-col gap-0.5"
+                    className="border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 flex flex-col gap-0.5"
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-medium text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] truncate">
-                        {m.name}
+                      <span className="font-medium text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] truncate" title={m.task}>
+                        {m.task}
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
-                        <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[calc(0.5625rem*var(--cb-text-scale))]">
+                        <span className="px-1.5 py-0.5 bg-slate-800 text-slate-300 font-mono text-[calc(0.5625rem*var(--cb-text-scale))]">
                           {m.tier === 'lite'
                             ? 'Lite'
                             : m.tier === 'standard'
@@ -414,7 +414,7 @@ export const LocalEnginesModal: React.FC = () => {
                               : 'Ext'}
                         </span>
                         {m.installed ? (
-                          <span className="px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] cb-pill-success">
+                          <span className="px-1.5 py-0.5 text-[calc(0.5625rem*var(--cb-text-scale))] cb-pill-success">
                             已就绪{m.sizeBytes > 0 ? ` ${(m.sizeBytes / 1024 / 1024).toFixed(m.sizeBytes > 10_000_000 ? 0 : 2)}M` : ''}
                           </span>
                         ) : (
@@ -422,8 +422,8 @@ export const LocalEnginesModal: React.FC = () => {
                             type="button"
                             disabled={Boolean(downloadingSuiteKey || downloadingSuiteTier || (m.key === 'reaction_t5' && isDownloadingInt8))}
                             onClick={() => handleDownloadOne(m.key, m.name, m.downloadUrl)}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 disabled:opacity-50"
-                            title={isDesktop ? '一键下载至本地 sidecar/models 目录' : '下载独立 ONNX 权重'}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[calc(0.5625rem*var(--cb-text-scale))] bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 disabled:opacity-50"
+                            title={isDesktop ? '一键下载至本地模型目录' : '下载独立 ONNX 权重'}
                           >
                             <Download className="w-2.5 h-2.5" />
                             {downloadingSuiteKey === m.key || (m.key === 'reaction_t5' && isDownloadingInt8)
@@ -433,14 +433,14 @@ export const LocalEnginesModal: React.FC = () => {
                         )}
                       </div>
                     </div>
-                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 leading-snug">
-                      {m.task}
+                    <span className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 font-mono truncate">
+                      {m.name}{m.key === 'reaction_t5' ? ' · 高级路径见下方' : ''}
                     </span>
                   </div>
                 ))}
               </div>
               <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
-                所有下载的模型均保存于外部 <code className="text-slate-400">sidecar/models/</code> 目录，不改变主程序本体体积。
+                所有模型外置于 <code className="text-slate-400">sidecar/models/</code>，下载不增大主程序体积。
               </p>
             </div>
             );
@@ -478,7 +478,7 @@ export const LocalEnginesModal: React.FC = () => {
             <p className="text-slate-400">
               {kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000
                 ? `已挂载本地 SQLite 核心库（共 ${kbSqliteStats.totalCount.toLocaleString()} 条物质，${(kbSqliteStats.sizeBytes / 1024 / 1024).toFixed(0)} MB，含 NASA9 高温热力学与理化表）。`
-                : '安装后解锁 52 万条中英结构检索与 NASA9 无机吉布斯自由能最小化（GEM），桌面端与移动端均支持一键下载解压。'}
+                : '安装后解锁 56.7 万条中英结构检索与 NASA9 无机热力学平衡，桌面端与移动端均支持一键下载解压。'}
             </p>
             {isDesktop && !(kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000) && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -490,15 +490,15 @@ export const LocalEnginesModal: React.FC = () => {
                     setIsDownloadingKb(true);
                     void installTier1Kb(undefined, hfMirror.trim() || undefined)
                       .then(() => Promise.all([refreshCapabilities(), refreshReactionModelStatus(), refreshGraphEditModelStatus()]))
-                      .then(() => flash('52w 核心离线库已下载并安装就绪，已升级至 Standard 档'))
+                      .then(() => flash('56.7 万核心离线库已安装就绪，已升级至 Standard 档'))
                       .catch((err: unknown) =>
                         flashError(err instanceof Error ? err.message : String(err))
                       )
                       .finally(() => setIsDownloadingKb(false));
                   }}
-                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1 disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                 >
-                  {isDownloadingKb ? '正在下载并解压 52w 核心库…' : '一键下载安装 52w 核心离线库 (~220 MB)'}
+                  {isDownloadingKb ? '正在下载并解压核心库…' : '一键下载 56.7 万核心离线库 · 119 MB'}
                 </button>
               </div>
             )}
@@ -615,15 +615,15 @@ export const LocalEnginesModal: React.FC = () => {
                   >
                     {isDownloadingInt8
                       ? '正在下载安装 ReactionT5 INT8…'
-                      : '一键下载 ReactionT5 INT8 模型（192 MB）'}
+                      : '一键下载 ReactionT5 INT8 模型 · 152 MB'}
                   </button>
-                  <span className="cb-pill-success px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))]">
+                  <span className="cb-pill-success px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
                     纯 Rust 原生 ONNX · 零 Python 依赖
                   </span>
                 </div>
                 <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
                   内置 Rust ONNX Runtime 与分词器，彻底摆脱 Python 与 PyTorch 环境；
-                  下载 192 MB INT8 模型包后即可全程断网毫秒级推理。
+                  下载 152 MB INT8 模型包后即可全程断网毫秒级推理。
                 </p>
                 {isDownloadingInt8 && (
                   <DownloadProgressBar progress={downloadProgress['t5-int8']} />

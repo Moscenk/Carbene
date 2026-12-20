@@ -2863,10 +2863,10 @@ export const InfiniteCanvas: React.FC = () => {
                         type="button"
                         title={
                           typeof node.stoich_ratio === 'number' && node.stoich_ratio > 0
-                            ? `当前反应分子比例：×${node.stoich_ratio}（点击修改数字；留空回车恢复足量）`
+                            ? `当前反应分子比例：×${node.stoich_ratio}，点击修改数字`
                             : node.stoich_mode === 'excess'
-                              ? '该反应物设为过量（excess）：推动平衡向右，不改变配平系数（点击切换为足量）'
-                              : '足量（足量 = 按一阶段给出的配平系数恰好反应完，点击切换为过量）'
+                              ? '过量：推动平衡向右，点击切换为足量'
+                              : '足量：按配平系数恰好反应完，点击切换为过量'
                         }
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
@@ -4259,7 +4259,7 @@ export const InfiniteCanvas: React.FC = () => {
                   <span
                     title={
                       hasThermoDivergence
-                        ? `一阶段经验 ΔG° ≈ ${s1Dg} kJ/mol 与二阶段 ${s2?.deltaGSource} 气相/半经验计算值 (${s2?.deltaGKjMol} kJ/mol) 存在显著分歧（可能受卤素/芳环半经验系统误差或缺少溶剂化/ZPE 校正影响），已自动降级确定度`
+                        ? `经验 ΔG° ≈ ${s1Dg} kJ/mol 与 ${s2?.deltaGSource} 计算值 ${s2?.deltaGKjMol} kJ/mol 存在显著分歧，已自动降级确定度`
                         : undefined
                     }
                     className={`px-2 py-0.5 rounded-full font-semibold border ${
@@ -4331,7 +4331,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <span
                         title={
                           hasThermoDivergence
-                            ? `基于一阶段经验热力学（ΔG° ≈ ${s1Dg} kJ/mol）的 BEP + Eyring 估算，独立于二阶段 GFN2-xTB 单点能`
+                            ? `基于经验热力学 ΔG° ≈ ${s1Dg} kJ/mol 的 BEP + Eyring 估算`
                             : 'BEP + Eyring 活化自由能垒估算'
                         }
                         className="px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/35 text-violet-200 font-mono"
@@ -4352,7 +4352,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <span
                         title={
                           hasThermoDivergence
-                            ? `GFN2-xTB 半经验计算值与一阶段经验值（ΔG° ≈ ${s1Dg} kJ/mol）存在分歧，卤素/芳环体系建议优先参考实验热力学`
+                            ? `GFN2-xTB 半经验计算值与经验值 ΔG° ≈ ${s1Dg} kJ/mol 存在分歧，建议优先参考实验热力学`
                             : undefined
                         }
                         className={`px-2 py-0.5 rounded-full font-mono border ${
@@ -4824,7 +4824,8 @@ export const InfiniteCanvas: React.FC = () => {
                               {cand.deltaGKjMol !== null && (
                                 <span className="font-mono text-sky-300">
                                   ΔG ≈ {cand.deltaGKjMol > 0 ? '+' : ''}
-                                  {cand.deltaGKjMol} kJ/mol ({cand.deltaGSource})
+                                  {cand.deltaGKjMol} kJ/mol
+                                  {reportViewMode === 'audit' ? ` · ${cand.deltaGSource}` : ''}
                                 </span>
                               )}
                               {cand.atomMismatchWarning && (
@@ -4872,11 +4873,9 @@ export const InfiniteCanvas: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setShowAllSimpleCandidates((v) => !v)}
-                          className="w-full py-1 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors"
+                          className="w-full py-1 bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors"
                         >
-                          {showAllSimpleCandidates
-                            ? '收起其余候选（仅显示可能性最高 1 项）'
-                            : `展开查看更多候选（共 ${validSimpleCands.length} 种，按可能性从高到低）`}
+                          {showAllSimpleCandidates ? '收起更多' : '展开更多'}
                         </button>
                       )}
                     </div>
@@ -4997,7 +4996,7 @@ export const InfiniteCanvas: React.FC = () => {
               {showExtraCandidatesHere && s2.aiCandidates && (
                 <div className="space-y-1 pt-1">
                   <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
-                    多模型排序候选（前 {Math.min(10, s2.aiCandidates.length)} 种 · 可能性从高到低）
+                    多模型排序候选 · 前 {Math.min(10, s2.aiCandidates.length)} 种
                   </div>
                   {s2.aiCandidates.slice(0, 10).map((cand, idx) => (
                     <div

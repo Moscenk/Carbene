@@ -5644,7 +5644,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   downloadInt8Model: async (mirrorPrefix) => {
     const { reactionModelDir } = get();
-    set({ statusMessage: '正在下载 ReactionT5 INT8 模型（192 MB，解压后即可离线推理）…' });
+    set({ statusMessage: '正在下载 ReactionT5 INT8 模型，约 152 MB…' });
     const stopT5p = trackDownloadProgress();
     try {
       const dir = await downloadInt8Model(reactionModelDir, mirrorPrefix);

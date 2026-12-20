@@ -1225,11 +1225,11 @@ export async function runStage2ReactionVerification(
     details.push('检测到过渡金属强氧化剂（如 KMnO₄/Cr(VI)）与强氢负离子剧烈氧化还原冲突，超出有机 ReactionT5v2 适用域，已跳过 AI 预测以防金属幻觉。');
   }
   if (opts.stage1Blocked) {
-    details.push('Stage 1 负向拦截/可逆络合门已终结推演：已短路跳过 ReactionT5v2 与 Fukui-BE 枚举，防止假阳性幻觉。');
+    details.push('负向拦截/可逆络合门已终结推演：已短路跳过 ReactionT5v2 与 Fukui-BE 枚举，防止假阳性幻觉。');
   } else if (opts.stage2Resolved && mode === 'fallback_predict') {
-    details.push('Stage 2 确定性基元规则已生成原子守恒产物：已短路跳过 ReactionT5v2 接管。');
+    details.push('确定性基元规则已生成原子守恒产物：已短路跳过 ReactionT5v2 接管。');
   } else if (!opts.enableReactionT5 && !isPureInorganicMixture && !isViolentInorgRedoxOod) {
-    details.push('Stage 2A 确定性酸碱/沉淀规则已完结，跳过有机 ReactionT5v2。');
+    details.push('确定性酸碱/沉淀规则已完结，跳过有机 ReactionT5v2。');
   }
   if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && (!isPureInorganicMixture || canUseWebLiteT5) && !isViolentInorgRedoxOod && opts.enableReactionT5 && (canUseT5 || canUseWebLiteT5)) {
     participatingTrackSet.add('reaction_t5');
@@ -1299,7 +1299,7 @@ export async function runStage2ReactionVerification(
               : undefined);
         const assumeAllExcess = !effectiveCoeffs;
         if (assumeAllExcess) {
-          details.push('全部按「足量（按一阶段给出的配平系数恰好反应完）」模式校验，且禁止对未配平候选产物直接相减估算 ΔG。');
+          details.push('全部按足量配平模式校验，禁止对未配平候选产物直接相减估算 ΔG。');
         } else if (excessFlags.some(Boolean)) {
           const names = reactantNodes
             .filter((n) => n.stoich_mode === 'excess')
@@ -1746,7 +1746,7 @@ export async function runStage2ReactionVerification(
               label: '热力学否决 · 显著吸能',
               rationale: `即便原子守恒，反应自由能 ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，常温下难以自发进行`,
             };
-            details.push(`Stage 4 热力学否决候选 (${c.smiles})：ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，已降级并跳过过渡态搜索`);
+            details.push(`热力学否决候选 ${c.smiles}：ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，已降级并跳过过渡态搜索`);
           }
         }
         // 副产物补全后执行“多组分集合归一化去重”（Canonical Multiset Deduplication）
@@ -1850,8 +1850,8 @@ export async function runStage2ReactionVerification(
           aiTopSmiles = null;
           details.push(
             mode === 'verify'
-              ? 'ReactionT5v2 候选均未通过原子守恒配平或热力学裁决（仅作参考碎片），已以一阶段规则与热力学校验结果为准'
-              : '未发现原子守恒且热力学可行的新产物（倾向无自发反应）；全部 ML 候选均未通过守恒/热力学门控，已禁止晋升为 Top-1'
+              ? 'ReactionT5v2 候选均未通过原子守恒配平或热力学裁决，已以规则与热力学校验结果为准'
+              : '未发现原子守恒且热力学可行的新产物；全部模型候选均未通过守恒与热力学门控'
           );
         } else if (rejectedHallucinations > 0) {
           aiVerdict = mode === 'fallback_predict' ? 'diverged' : 'unavailable';
@@ -2224,7 +2224,7 @@ export async function runStage2ReactionVerification(
             label: '热力学否决 · 显著吸能',
             rationale: `即便原子守恒，反应自由能 ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，难以自发进行`,
           };
-          details.push(`Stage 4 多轨热力学否决候选 (${c.smiles})：ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，已降级`);
+          details.push(`多轨热力学否决候选 ${c.smiles}：ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，已降级`);
         }
       }
 
@@ -2492,7 +2492,7 @@ export async function runStage2ReactionVerification(
       deltaGSource = 'L1-BDE-Est';
       usedXtb = false;
       details.push(
-        `检测到多金属盐与强配位试剂体系（${opts.stage1ReactionClass ?? opts.funnelStage ?? 'Stage 2A'}）：孤立分子真空/ALPB GFN2-xTB 无法体现溶剂配位能与离子晶格溶剂化稳定化，已沿用一阶段凝聚相热力学基准 ΔG ≈ ${deltaGKjMol} kJ/mol`
+        `检测到多金属盐与强配位试剂体系：孤立分子 GFN2-xTB 无法体现溶剂配位能与离子晶格溶剂化稳定化，已沿用凝聚相热力学基准 ΔG ≈ ${deltaGKjMol} kJ/mol`
       );
     } else if (!balance.balanced) {
       details.push(
@@ -2761,33 +2761,33 @@ export async function runStage2ReactionVerification(
           : aiTopSmiles
             ? `${consensusSummary ? `${consensusSummary} · ` : ''}${t5Ran ? 'ReactionT5' : 'GraphEdit-BE'} + ${deltaGSource} 预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
             : unchangedNoReactionCount > 0
-              ? '二阶段模型（ReactionT5v2）仅检出部分反应物参与的竞争/单组分路径（另一反应物维持原状），已保留候选供下方审阅'
+              ? 'ReactionT5v2 仅检出部分反应物参与的竞争或单组分路径，已保留候选供下方审阅'
               : t5RejectedHallucinations > 0
-              ? 'ReactionT5v2 已运行，但候选产物均违背原子守恒（已拦截 AI 幻觉），请检查同锅试剂相容性或改用分步反应条件'
+              ? 'ReactionT5v2 已运行，但候选产物均违背原子守恒并已拦截，请检查同锅试剂相容性或改用分步条件'
               : t5Ran && t5EchoFilteredCount > 0
-                ? 'ReactionT5v2 已运行，判定底物未发生反应（原样回显未反应底物，无有效新产物）'
+                ? 'ReactionT5v2 已运行，判定底物未发生反应'
                 : t5Ran
                   ? 'ReactionT5v2 已运行，未输出有效的新产物候选'
                   : t5Error
-                    ? `ReactionT5v2 调用异常（${t5Error}），请检查本地 Python 与 onnxruntime/tokenizers 环境`
+                    ? `ReactionT5v2 调用异常：${t5Error}`
                     : isPureInorganicMixture
                       ? inorganicGemResult?.mode && inorganicGemResult.mode !== 'none'
                         ? inorganicGemResult.summaryZh
-                        : `纯无机体系一阶段规则未命中（ReactionT5v2 仅适用于有机体系${canUseXtb ? '；GFN2-xTB 已就绪' : ''}）`
+                        : `纯无机体系规则未命中${canUseXtb ? '，GFN2-xTB 已就绪' : ''}`
                       : canUseXtb && fukuiAttempted
-                        ? `GFN2-xTB 已就绪并完成 Fukui-BE 扫描，但未生成满足原子守恒的新成键候选${!canUseT5 ? '（ReactionT5v2 环境未就绪，详情见下方）' : ''}`
+                        ? `GFN2-xTB 已就绪并完成 Fukui-BE 扫描，未生成满足原子守恒的新成键候选`
                         : canUseXtb
-                          ? `GFN2-xTB 已就绪，但当前体系未生成有效二阶段候选${!canUseT5 ? '（ReactionT5v2 未就绪，详情见下方）' : ''}`
-                          : '一阶段规则未命中，当前环境尚未启用本地 ReactionT5v2 或 GFN2-xTB'
+                          ? `GFN2-xTB 已就绪，当前体系未生成有效候选`
+                          : '规则未命中，当前环境尚未启用本地 ReactionT5v2 或 GFN2-xTB'
       : aiVerdict === 'diverged' && aiTopSmiles
-        ? `二阶段交叉校验发现分歧：ReactionT5 建议 ${aiTopSmiles}；${thermoVerdictText}`
+        ? `交叉校验发现分歧：ReactionT5 建议 ${aiTopSmiles}；${thermoVerdictText}`
         : aiVerdict === 'diverged' && t5RejectedHallucinations > 0
-          ? `二阶段校验：ReactionT5v2 候选违背原子守恒已安全拦截；${thermoVerdictText}`
+          ? `校验完成：ReactionT5v2 候选违背原子守恒已拦截；${thermoVerdictText}`
           : aiVerdict === 'verified'
-            ? `二阶段校验通过（${t5Ran ? 'ReactionT5 一致' : inorganicGemResult?.reacted ? '无机 GEM 一致' : '多轨校验一致'} · ${thermoVerdictText}）`
+            ? `校验通过：${t5Ran ? 'ReactionT5 一致' : inorganicGemResult?.reacted ? '无机 GEM 一致' : '多轨校验一致'} · ${thermoVerdictText}`
             : usedFukuiBeXtb && realPathBarrierKj !== null
-              ? `二阶段 Fukui-BE-xTB 校验：${thermoVerdictText}；实算能垒 ΔG‡ ≈ ${realPathBarrierKj} kJ/mol`
-              : `二阶段热力学校验：${thermoVerdictText}`;
+              ? `Fukui-BE-xTB 校验：${thermoVerdictText}；实算能垒 ΔG‡ ≈ ${realPathBarrierKj} kJ/mol`
+              : `热力学校验：${thermoVerdictText}`;
 
   // 仅当真正完成 GFN2-xTB --path 过渡态搜索时才报告 ΔG‡，禁止对未知反应类型硬编码 SN2 BEP 伪造能垒
   const effectiveBarrierKj = realPathBarrierKj ?? acidBaseBarrierKj ?? null;
