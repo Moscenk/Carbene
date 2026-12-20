@@ -8114,10 +8114,51 @@ let autoOptDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 const lastObservedFingerprints = new Map<string, string>();
 const optimizedFingerprints = new Map<string, string>();
 const cancelledAutoFingerprints = new Map<string, string>();
-let computeBatchGeneration = 0;
+let computeCancelGeneration = 0;
+
+interface SharedOptTask {
+  nodeId: string;
+  force: boolean;
+  methodOverride?: 'gfn2' | 'gfnff';
+}
+
+const sharedOptQueue: SharedOptTask[] = [];
+const sharedOptActive = new Set<string>();
+let sharedOptCompleted = 0;
+let sharedOptTotal = 0;
+let sharedOptWorkersRunning = 0;
+let sharedOptKind: 'optimize' | 'fukui' = 'optimize';
+
+function parseV2000AtomCount(sdf: string): number {
+  if (!sdf || !sdf.includes('V2000')) return 0;
+  const lines = sdf.split(/\r?\n/);
+  if (lines.length < 4) return 0;
+  const n = parseInt(lines[3].slice(0, 3).trim(), 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function syncSharedOptProgress(): void {
+  const active = sharedOptActive.size > 0 || sharedOptQueue.length > 0;
+  useWorkspaceStore.setState({
+    isXtbRunning: active,
+    computeQueueProgress: active
+      ? {
+          active: true,
+          kind: sharedOptKind,
+          completed: sharedOptCompleted,
+          total: Math.max(sharedOptTotal, sharedOptCompleted + sharedOptActive.size + sharedOptQueue.length),
+          activeNodeIds: Array.from(sharedOptActive),
+        }
+      : { ...IDLE_COMPUTE_PROGRESS },
+  });
+}
 
 function cancelComputeBatchInternal(): void {
-  computeBatchGeneration += 1;
+  computeCancelGeneration += 1;
+  sharedOptQueue.length = 0;
+  sharedOptActive.clear();
+  sharedOptCompleted = 0;
+  sharedOptTotal = 0;
 }
 
 async function runNodesOptimizationQueue(
@@ -8134,16 +8175,19 @@ async function runNodesOptimizationQueue(
   }
 
   const kind = opts?.kind ?? 'optimize';
+  const force = Boolean(opts?.force);
   const method = opts?.methodOverride ?? initState.computeSettings.defaultTheoryLevel;
   const effectiveSolvent = resolveEffectiveMoleculeSolvent(
     initState.computeSettings,
     initState.sandboxConditions.solvent
   );
 
+  const queuedIds = new Set(sharedOptQueue.map((t) => t.nodeId));
   const validTargets = uniqueIds.filter((id) => {
+    if (sharedOptActive.has(id) || queuedIds.has(id)) return false;
     const node = initState.doc.nodes.find((n) => n.id === id);
     if (!node || node.graph.atoms.length === 0) return false;
-    if (!opts?.force) {
+    if (!force) {
       if (estimateTotalAtomCount(node.graph) > initState.computeSettings.autoOptimizeMaxAtoms) {
         return false;
       }
@@ -8155,29 +8199,15 @@ async function runNodesOptimizationQueue(
   });
   if (validTargets.length === 0) return;
 
-  const gen = ++computeBatchGeneration;
-  const maxConc = Math.max(
-    1,
-    Math.min(initState.computeSettings.maxConcurrency, validTargets.length)
-  );
-  let completed = 0;
-  const total = validTargets.length;
-  const pending = [...validTargets];
-  const activeSet = new Set<string>();
-
-  const syncProgress = () => {
-    if (gen !== computeBatchGeneration) return;
-    useWorkspaceStore.setState({
-      isXtbRunning: activeSet.size > 0 || pending.length > 0,
-      computeQueueProgress: {
-        active: activeSet.size > 0 || pending.length > 0,
-        kind,
-        completed,
-        total,
-        activeNodeIds: Array.from(activeSet),
-      },
-    });
-  };
+  if (sharedOptWorkersRunning === 0 && sharedOptQueue.length === 0 && sharedOptActive.size === 0) {
+    sharedOptCompleted = 0;
+    sharedOptTotal = 0;
+  }
+  sharedOptKind = kind;
+  for (const id of validTargets) {
+    sharedOptQueue.push({ nodeId: id, force, methodOverride: opts?.methodOverride });
+  }
+  sharedOptTotal += validTargets.length;
 
   useWorkspaceStore.setState((s) => {
     const nextStatus = { ...s.nodeOptStatusById };
@@ -8187,123 +8217,184 @@ async function runNodesOptimizationQueue(
       nodeOptStatusById: nextStatus,
       computeQueueProgress: {
         active: true,
-        kind,
-        completed: 0,
-        total,
-        activeNodeIds: validTargets.slice(0, maxConc),
+        kind: sharedOptKind,
+        completed: sharedOptCompleted,
+        total: sharedOptTotal,
+        activeNodeIds: Array.from(new Set([...Array.from(sharedOptActive), ...validTargets.slice(0, 2)])),
       },
     };
   });
 
+  const cancelGen = computeCancelGeneration;
+  const maxConc = Math.max(1, initState.computeSettings.maxConcurrency);
+  const toSpawn = Math.max(0, Math.min(maxConc - sharedOptWorkersRunning, sharedOptQueue.length));
+
   const worker = async () => {
-    while (pending.length > 0 && gen === computeBatchGeneration) {
-      const nodeId = pending.shift();
-      if (!nodeId) break;
-      const curState = useWorkspaceStore.getState();
-      const target = curState.doc.nodes.find((n) => n.id === nodeId);
-      if (!target || target.graph.atoms.length === 0) {
-        completed += 1;
-        syncProgress();
-        continue;
-      }
-      const fp = computeGraphChemFingerprint(target.graph, effectiveSolvent, method);
-      activeSet.add(nodeId);
-      syncProgress();
-      try {
-        const xtbOpts = buildXtbRunOptions(curState.computeSettings, 'opt', maxConc, method);
-        const existingSdf =
-          target.graph.sdf_3d ||
-          (curState.activeNodeId === nodeId ? curState.active3DSdf : '');
-        const allAtomXyz = existingSdf ? sdfToAllAtomXyz(existingSdf, target.title) : null;
-        const res = await runXtbRefine(
-          target.graph,
-          curState.xtbCustomPath,
-          allAtomXyz,
-          effectiveSolvent,
-          nodeId,
-          xtbOpts
+    sharedOptWorkersRunning += 1;
+    try {
+      while (sharedOptQueue.length > 0 && cancelGen === computeCancelGeneration) {
+        const task = sharedOptQueue.shift();
+        if (!task) break;
+        const { nodeId, methodOverride } = task;
+        const curState = useWorkspaceStore.getState();
+        const target = curState.doc.nodes.find((n) => n.id === nodeId);
+        if (!target || target.graph.atoms.length === 0) {
+          sharedOptCompleted += 1;
+          syncSharedOptProgress();
+          continue;
+        }
+        const taskMethod = methodOverride ?? curState.computeSettings.defaultTheoryLevel;
+        const taskSolvent = resolveEffectiveMoleculeSolvent(
+          curState.computeSettings,
+          curState.sandboxConditions.solvent
         );
-        if (gen !== computeBatchGeneration) return;
+        const fp = computeGraphChemFingerprint(target.graph, taskSolvent, taskMethod);
+        sharedOptActive.add(nodeId);
+        syncSharedOptProgress();
 
-        const latestState = useWorkspaceStore.getState();
-        const latestNode = latestState.doc.nodes.find((n) => n.id === nodeId);
-        if (!latestNode) continue;
-        const latestFp = computeGraphChemFingerprint(latestNode.graph, effectiveSolvent, method);
-        if (latestFp !== fp) continue;
+        let succeeded = false;
+        try {
+          const xtbOpts = buildXtbRunOptions(
+            curState.computeSettings,
+            'opt',
+            Math.max(1, curState.computeSettings.maxConcurrency),
+            taskMethod
+          );
+          const hasImplicitH = target.graph.atoms.some((a) => (a.implicit_h ?? 0) > 0);
+          const expectedAtomCount =
+            target.graph.atoms.length +
+            target.graph.atoms.reduce((sum, a) => sum + (a.implicit_h ?? 0), 0);
 
-        const nextGraph = cloneGraph(latestNode.graph);
-        const nHeavy = nextGraph.atoms.length;
-        if (res.optimized_coords_3d.length >= nHeavy) {
-          nextGraph.atoms.forEach((a, i) => {
-            a.pos_3d = res.optimized_coords_3d[i];
-          });
-        }
-        if (res.partial_charges.length >= nHeavy) {
-          nextGraph.overlays.partial_charges = res.partial_charges.slice(0, nHeavy);
-          nextGraph.overlays.charge_source = isDesktop ? 'XtbL3' : 'GasteigerL1';
-        }
-        if (res.fukui_nucleophilic.length >= nHeavy) {
-          nextGraph.overlays.fukui_nucleophilic = res.fukui_nucleophilic.slice(0, nHeavy);
-        }
-        if (res.fukui_electrophilic.length >= nHeavy) {
-          nextGraph.overlays.fukui_electrophilic = res.fukui_electrophilic.slice(0, nHeavy);
-        }
-
-        const baseSdf =
-          latestNode.graph.sdf_3d ||
-          (latestState.activeNodeId === nodeId ? latestState.active3DSdf : '');
-        const patchedSdf =
-          patchSdfWithCoords3D(baseSdf, res.optimized_coords_3d, true) ??
-          exportV2000Molfile(nextGraph, latestNode.title);
-        nextGraph.sdf_3d = patchedSdf;
-
-        optimizedFingerprints.set(nodeId, fp);
-        cancelledAutoFingerprints.delete(nodeId);
-
-        useWorkspaceStore.setState((s) => ({
-          doc: {
-            ...s.doc,
-            nodes: s.doc.nodes.map((n) => (n.id === nodeId ? { ...n, graph: nextGraph } : n)),
-          },
-          nodeOptStatusById: {
-            ...s.nodeOptStatusById,
-            [nodeId]: 'optimized',
-          },
-          ...(s.activeNodeId === nodeId && !s.inspectedIntermediate
-            ? {
-                active3DSdf: patchedSdf,
-                active3DSource: isDesktop ? (method === 'gfnff' ? 'GFN-FF' : 'GFN2-xTB') : 'Web-UFF/EEQ',
-                active3DError: null,
+          let seedSdf =
+            target.graph.sdf_3d ||
+            (curState.activeNodeId === nodeId ? curState.active3DSdf : '');
+          const seedCount = parseV2000AtomCount(seedSdf);
+          if (!seedSdf || !seedSdf.includes('V2000') || (hasImplicitH && seedCount < expectedAtomCount)) {
+            try {
+              const mol2d = exportV2000Molfile(target.graph, target.title);
+              const generated = await molfileTo3DSdfWorker(mol2d);
+              if (generated && generated.includes('V2000')) {
+                seedSdf = generated;
               }
-            : {}),
-        }));
-      } catch {
-        if (gen !== computeBatchGeneration) return;
-        useWorkspaceStore.setState((s) => {
-          const curNode = s.doc.nodes.find((n) => n.id === nodeId);
-          return {
+            } catch {
+              // 3D 生成失败时回退到后端全原子 XYZ 构造
+            }
+          }
+          if (cancelGen !== computeCancelGeneration) break;
+
+          const allAtomXyz =
+            seedSdf && (!hasImplicitH || parseV2000AtomCount(seedSdf) >= expectedAtomCount)
+              ? sdfToAllAtomXyz(seedSdf, target.title)
+              : null;
+          const res = await runXtbRefine(
+            target.graph,
+            curState.xtbCustomPath,
+            allAtomXyz,
+            taskSolvent,
+            nodeId,
+            xtbOpts
+          );
+          if (cancelGen !== computeCancelGeneration) break;
+
+          const latestState = useWorkspaceStore.getState();
+          const latestNode = latestState.doc.nodes.find((n) => n.id === nodeId);
+          if (!latestNode) continue;
+          const latestFp = computeGraphChemFingerprint(latestNode.graph, taskSolvent, taskMethod);
+          if (latestFp !== fp) continue;
+
+          const nextGraph = cloneGraph(latestNode.graph);
+          const nHeavy = nextGraph.atoms.length;
+          if (res.optimized_coords_3d.length >= nHeavy) {
+            nextGraph.atoms.forEach((a, i) => {
+              a.pos_3d = res.optimized_coords_3d[i];
+            });
+          }
+          if (res.partial_charges.length >= nHeavy) {
+            nextGraph.overlays.partial_charges = res.partial_charges.slice(0, nHeavy);
+            nextGraph.overlays.charge_source = isDesktop ? 'XtbL3' : 'GasteigerL1';
+          }
+          if (res.fukui_nucleophilic.length >= nHeavy) {
+            nextGraph.overlays.fukui_nucleophilic = res.fukui_nucleophilic.slice(0, nHeavy);
+          }
+          if (res.fukui_electrophilic.length >= nHeavy) {
+            nextGraph.overlays.fukui_electrophilic = res.fukui_electrophilic.slice(0, nHeavy);
+          }
+
+          const baseSdf =
+            (seedSdf && seedSdf.includes('V2000') ? seedSdf : '') ||
+            latestNode.graph.sdf_3d ||
+            (latestState.activeNodeId === nodeId ? latestState.active3DSdf : '');
+          const patchedFromSeed = baseSdf
+            ? patchSdfWithCoords3D(baseSdf, res.optimized_coords_3d, true)
+            : null;
+          const patchedSdf =
+            patchedFromSeed ??
+            (!hasImplicitH ? exportV2000Molfile(nextGraph, latestNode.title) : null);
+          if (patchedSdf) {
+            nextGraph.sdf_3d = patchedSdf;
+          }
+
+          optimizedFingerprints.set(nodeId, fp);
+          cancelledAutoFingerprints.delete(nodeId);
+          succeeded = true;
+
+          useWorkspaceStore.setState((s) => ({
+            doc: {
+              ...s.doc,
+              nodes: s.doc.nodes.map((n) => (n.id === nodeId ? { ...n, graph: nextGraph } : n)),
+            },
             nodeOptStatusById: {
               ...s.nodeOptStatusById,
-              [nodeId]: curNode && isNodeAlreadyOptimized(curNode) ? 'optimized' : 'unoptimized',
+              [nodeId]: 'optimized',
             },
-          };
-        });
-      } finally {
-        activeSet.delete(nodeId);
-        completed += 1;
-        syncProgress();
+            ...(s.activeNodeId === nodeId && !s.inspectedIntermediate && patchedSdf
+              ? {
+                  active3DSdf: patchedSdf,
+                  active3DSource: isDesktop ? (taskMethod === 'gfnff' ? 'GFN-FF' : 'GFN2-xTB') : 'Web-UFF/EEQ',
+                  active3DError: null,
+                }
+              : {}),
+          }));
+        } catch {
+          // 失败时在 finally 中统一恢复状态
+        } finally {
+          sharedOptActive.delete(nodeId);
+          sharedOptCompleted += 1;
+          if (!succeeded) {
+            useWorkspaceStore.setState((s) => {
+              if (s.nodeOptStatusById[nodeId] !== 'optimizing') return {};
+              const curNode = s.doc.nodes.find((n) => n.id === nodeId);
+              return {
+                nodeOptStatusById: {
+                  ...s.nodeOptStatusById,
+                  [nodeId]: curNode && isNodeAlreadyOptimized(curNode) ? 'optimized' : 'unoptimized',
+                },
+              };
+            });
+          }
+          if (cancelGen === computeCancelGeneration) {
+            syncSharedOptProgress();
+          }
+        }
+      }
+    } finally {
+      sharedOptWorkersRunning = Math.max(0, sharedOptWorkersRunning - 1);
+      if (sharedOptWorkersRunning === 0 && sharedOptQueue.length === 0) {
+        sharedOptCompleted = 0;
+        sharedOptTotal = 0;
+        if (cancelGen === computeCancelGeneration) {
+          useWorkspaceStore.setState({
+            isXtbRunning: false,
+            computeQueueProgress: { ...IDLE_COMPUTE_PROGRESS },
+          });
+          void useWorkspaceStore.getState().refreshComputeMeta();
+        }
       }
     }
   };
 
-  await Promise.all(Array.from({ length: maxConc }, () => worker()));
-
-  if (gen === computeBatchGeneration) {
-    useWorkspaceStore.setState({
-      isXtbRunning: false,
-      computeQueueProgress: { ...IDLE_COMPUTE_PROGRESS },
-    });
-    void useWorkspaceStore.getState().refreshComputeMeta();
+  if (toSpawn > 0) {
+    await Promise.all(Array.from({ length: toSpawn }, () => worker()));
   }
 }
 

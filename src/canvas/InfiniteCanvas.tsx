@@ -1305,6 +1305,46 @@ export const InfiniteCanvas: React.FC = () => {
   const wheelStateRef = useRef({ zoom, pan, showQuickAddModal, showAtlasModal });
   wheelStateRef.current = { zoom, pan, showQuickAddModal, showAtlasModal };
 
+  // 兜底释放画布拖拽/平移状态：避免首次右键拖动或光标移出窗口/失焦后松开按键导致画布粘滞
+  useEffect(() => {
+    const clearStaleDrags = () => {
+      if (panDragRef.current) panDragRef.current = null;
+      if (marqueeRef.current) {
+        marqueeRef.current = null;
+        setMarqueeBox(null);
+      }
+      if (nodeDragRef.current) {
+        nodeDragRef.current = null;
+        setDraggingNodeId(null);
+      }
+      if (portDragRef.current) {
+        portDragRef.current = null;
+        setWirePreview(null);
+      }
+      if (moveRightRef.current?.active) {
+        const mr = moveRightRef.current;
+        if (mr.timerId !== null) window.clearTimeout(mr.timerId);
+        moveRightRef.current = null;
+        if (mr.isOverview) {
+          setMoveBirdseyeActive(false);
+          setZoom(mr.savedZoom);
+          setPan(mr.savedPan);
+        }
+      }
+    };
+    const onWinPointerUp = () => {
+      if (panDragRef.current) panDragRef.current = null;
+    };
+    window.addEventListener('blur', clearStaleDrags);
+    window.addEventListener('pointerup', onWinPointerUp);
+    window.addEventListener('mouseup', onWinPointerUp);
+    return () => {
+      window.removeEventListener('blur', clearStaleDrags);
+      window.removeEventListener('pointerup', onWinPointerUp);
+      window.removeEventListener('mouseup', onWinPointerUp);
+    };
+  }, []);
+
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return;
@@ -1479,6 +1519,11 @@ export const InfiniteCanvas: React.FC = () => {
       (e.button === 2 && canvasToolMode === 'select');
 
     if (shouldPan) {
+      try {
+        canvasHostRef.current?.setPointerCapture(e.pointerId);
+      } catch {
+        // 忽略无法捕获的合成指针事件
+      }
       panDragRef.current = {
         startX: e.clientX,
         startY: e.clientY,
@@ -1607,6 +1652,11 @@ export const InfiniteCanvas: React.FC = () => {
     // 4. 画布平移
     if (panDragRef.current) {
       const p = panDragRef.current;
+      const expectedMask = p.button === 0 ? 1 : p.button === 1 ? 4 : p.button === 2 ? 2 : 0;
+      if (e.pointerType === 'mouse' && expectedMask !== 0 && (e.buttons & expectedMask) === 0) {
+        panDragRef.current = null;
+        return;
+      }
       if (!p.moved && Math.hypot(e.clientX - p.startX, e.clientY - p.startY) > 4) {
         p.moved = true;
       }
@@ -1645,6 +1695,13 @@ export const InfiniteCanvas: React.FC = () => {
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
+    try {
+      if (canvasHostRef.current?.hasPointerCapture(e.pointerId)) {
+        canvasHostRef.current.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
     if (e.pointerType === 'touch') {
       activeTouchPointersRef.current.delete(e.pointerId);
       if (activeTouchPointersRef.current.size < 2) {

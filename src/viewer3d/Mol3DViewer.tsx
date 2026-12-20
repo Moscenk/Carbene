@@ -1363,7 +1363,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 <button
                   type="button"
                   onClick={() => setShowManualEngineMenu((v) => !v)}
-                  className="px-1.5 py-1 rounded-r bg-emerald-500/15 hover:bg-emerald-500/30 border-y border-r border-emerald-500/40 text-emerald-300 transition-colors"
+                  className="px-1.5 py-1 rounded-r bg-emerald-500/20 hover:bg-emerald-500/30 border-l border-emerald-500/30 text-emerald-300 transition-colors"
                   title="选择手动优化引擎"
                 >
                   <ChevronDown
@@ -1372,7 +1372,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                 </button>
               )}
               {isTauriRuntime() && showManualEngineMenu && (
-                <div className="absolute left-0 top-full mt-1 z-30 w-44 rounded-md bg-slate-900 border border-slate-700 shadow-xl py-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                <div className="cb-bauhaus-card absolute left-0 top-full mt-1 z-30 w-44 rounded-md bg-slate-900 border border-slate-700 shadow-xl py-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
                   <div className="px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 border-b border-slate-800">
                     手动优化引擎
                   </div>
@@ -1387,7 +1387,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                       >
                         <span>{spec.label}</span>
                         <span
-                          className={`w-3.5 h-3.5 rounded border inline-flex items-center justify-center ${
+                          className={`cb-keep-border w-3.5 h-3.5 rounded border inline-flex items-center justify-center ${
                             checked
                               ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
                               : 'border-slate-600 text-transparent'

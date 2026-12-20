@@ -244,6 +244,7 @@ pre {
 :root[data-theme-mode='light'] .bg-emerald-500\/10,
 :root[data-theme-mode='light'] .bg-emerald-500\/15,
 :root[data-theme-mode='light'] .bg-emerald-500\/20,
+:root[data-theme-mode='light'] .bg-emerald-500\/25,
 :root[data-theme-mode='light'] .bg-emerald-500\/30 {
   background-color: #e8f6ee !important;
 }
@@ -252,6 +253,7 @@ pre {
 :root[data-theme-mode='light'] .bg-amber-500\/10,
 :root[data-theme-mode='light'] .bg-amber-500\/15,
 :root[data-theme-mode='light'] .bg-amber-500\/20,
+:root[data-theme-mode='light'] .bg-amber-500\/25,
 :root[data-theme-mode='light'] .bg-amber-500\/30 {
   background-color: #fdf3dc !important;
 }
@@ -269,6 +271,8 @@ pre {
 :root[data-theme-mode='light'] .bg-violet-950\/40,
 :root[data-theme-mode='light'] .bg-violet-500\/15,
 :root[data-theme-mode='light'] .bg-violet-500\/20,
+:root[data-theme-mode='light'] .bg-violet-500\/25,
+:root[data-theme-mode='light'] .bg-indigo-500\/15,
 :root[data-theme-mode='light'] .bg-indigo-500\/20 {
   background-color: #f1ecfe !important;
 }

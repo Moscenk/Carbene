@@ -826,7 +826,12 @@ pub async fn run_xtb_calculation(
                 buf
             });
             let retry_res = tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(30)) => {
+                _ = &mut cancel_rx => {
+                    let _ = retry_child.kill().await;
+                    let _ = retry_child.wait().await;
+                    return Err("计算已取消".to_string());
+                }
+                _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
                     let _ = retry_child.kill().await;
                     let _ = retry_child.wait().await;
                     None
@@ -840,6 +845,71 @@ pub async fn run_xtb_calculation(
                     status = rs;
                     stdout_bytes = ro;
                     stderr_bytes = re;
+                }
+            }
+        }
+    }
+
+    // 若 GFN2-xTB 对强离子/多碎片盐（如 Al(OH)3 离子对）仍不收敛，自动降级至 GFN-FF --opt loose 兜底优化
+    if !status.success() && method != "gfnff" {
+        let mut ff_cmd = Command::new(&bin);
+        configure_xtb_env_with_threads(&mut ff_cmd, &bin, Some(threads));
+        ff_cmd
+            .current_dir(&work_dir)
+            .arg("input.xyz")
+            .arg("--gfnff")
+            .arg("--opt")
+            .arg("loose")
+            .arg("--norestart")
+            .arg("-P")
+            .arg(threads.to_string())
+            .arg("--chrg")
+            .arg(net_charge.to_string())
+            .arg("--uhf")
+            .arg(unpaired.to_string());
+        if let Some(sol) = safe_solvent.or(Some("water")) {
+            ff_cmd.arg("--alpb").arg(sol);
+        }
+        ff_cmd
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        if let Ok(mut ff_child) = ff_cmd.spawn() {
+            let f_out = ff_child.stdout.take();
+            let f_err = ff_child.stderr.take();
+            let f_out_task = tokio::spawn(async move {
+                let mut buf = Vec::new();
+                if let Some(mut out) = f_out {
+                    let _ = tokio::io::AsyncReadExt::read_to_end(&mut out, &mut buf).await;
+                }
+                buf
+            });
+            let f_err_task = tokio::spawn(async move {
+                let mut buf = Vec::new();
+                if let Some(mut err) = f_err {
+                    let _ = tokio::io::AsyncReadExt::read_to_end(&mut err, &mut buf).await;
+                }
+                buf
+            });
+            let ff_res = tokio::select! {
+                _ = &mut cancel_rx => {
+                    let _ = ff_child.kill().await;
+                    let _ = ff_child.wait().await;
+                    return Err("计算已取消".to_string());
+                }
+                _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
+                    let _ = ff_child.kill().await;
+                    let _ = ff_child.wait().await;
+                    None
+                }
+                res = ff_child.wait() => res.ok()
+            };
+            if let Some(fs) = ff_res {
+                let fo = f_out_task.await.unwrap_or_default();
+                let fe = f_err_task.await.unwrap_or_default();
+                if fs.success() {
+                    status = fs;
+                    stdout_bytes = fo;
+                    stderr_bytes = fe;
                 }
             }
         }
