@@ -98,7 +98,7 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
   const packs: RuntimeEditionPackItem[] = [
     {
       key: 'kb52w',
-      label: '52w 核心库 + NASA9',
+      label: '核心离线库 + NASA9',
       installed: hasKb52w,
       detail: hasKb52w
         ? `${(input.kbSqliteStats?.totalCount ?? 0).toLocaleString()} 条`
@@ -108,59 +108,59 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
       key: 'xtb',
       label: 'GFN2-xTB 量子引擎',
       installed: hasXtb,
-      detail: hasXtb ? '已就绪' : '未安装',
+      detail: hasXtb ? '已安装' : '未安装',
     },
     {
       key: 'graphedit',
-      label: 'GraphEdit-BE (Lite)',
+      label: 'GraphEdit-BE',
       installed: hasGraphEdit,
-      detail: hasGraphEdit ? '已就绪' : '未安装',
+      detail: hasGraphEdit ? '已安装' : '未安装',
     },
     ...(input.onnxSuiteStatus
       ? [
           {
             key: 'retroedit' as const,
-            label: 'RetroEdit-BE (Std)',
+            label: 'RetroEdit-BE',
             installed: hasRetroEdit,
-            detail: hasRetroEdit ? '已就绪' : '未安装',
+            detail: hasRetroEdit ? '已安装' : '未安装',
           },
           {
             key: 'physchem' as const,
-            label: 'Physchem-GNN (Std)',
+            label: 'Physchem-GNN',
             installed: hasPhyschem,
-            detail: hasPhyschem ? '已就绪' : '未安装',
+            detail: hasPhyschem ? '已安装' : '未安装',
           },
           {
             key: 'spectra' as const,
-            label: 'Spectra-GNN (Ext)',
+            label: 'Spectra-GNN',
             installed: hasSpectra,
-            detail: hasSpectra ? '已就绪' : '未安装',
+            detail: hasSpectra ? '已安装' : '未安装',
           },
           {
             key: 'reactivity' as const,
-            label: 'Reactivity-GNN (Ext)',
+            label: 'Reactivity-GNN',
             installed: hasReactivity,
-            detail: hasReactivity ? '已就绪' : '未安装',
+            detail: hasReactivity ? '已安装' : '未安装',
           },
           {
             key: 'barrier' as const,
-            label: 'Barrier-GNN (Ext)',
+            label: 'Barrier-GNN',
             installed: hasBarrier,
-            detail: hasBarrier ? '已就绪' : '未安装',
+            detail: hasBarrier ? '已安装' : '未安装',
           },
         ]
       : []),
     {
       key: 'reaction_t5',
-      label: 'ReactionT5v2 INT8 (Ext)',
+      label: 'ReactionT5v2 INT8',
       installed: hasReactionT5,
-      detail: hasReactionT5 ? '已就绪' : '未安装',
+      detail: hasReactionT5 ? '已安装' : '未安装',
     },
     {
       key: 'obabel',
       label: 'Open Babel',
       installed: hasObabel,
-      detail: hasObabel ? '已就绪' : '未安装',
+      detail: hasObabel ? '已安装' : '未安装',
     },
   ];
 
@@ -219,7 +219,7 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
     shortDesc = `标准桌面版（已就绪 ${aiModelCount}/24 模型 · ${installedCount}/${packs.length} 核心包）`;
   }
 
-  const lines = packs.map((p) => `${p.installed ? '✓' : '○'} ${p.label}：${p.detail}`);
+  const lines = packs.map((p) => `${p.installed ? '✓' : '✗'} ${p.label}：${p.detail}`);
   const tooltip = `${label} · ${shortDesc}\n${lines.join('\n')}\n点击管理本地引擎与补充包`;
 
   return {

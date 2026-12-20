@@ -77,6 +77,7 @@ import {
   type SandboxSolvent,
 } from '../kernel/universalReactionSandbox';
 import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
+import { resolveCanonicalReactionName } from '../kernel/reactionNameRegistry';
 import { matchVisualMechanismForEdge } from '../kernel/mechanismVisualAtlas';
 import {
   ensureExtendedReactionKbLoaded,
@@ -229,7 +230,6 @@ export const InfiniteCanvas: React.FC = () => {
   }, [rawLastSandboxReport?.conditionFingerprint, rawLastSandboxReport?.title]);
   const [showIntermediates, setShowIntermediates] = useState(false);
   const [showThermoCurve, setShowThermoCurve] = useState(false);
-  const [curvePressureOverride, setCurvePressureOverride] = useState<number | null>(null);
   const [canvasToolMode, setCanvasToolMode] = useState<'select' | 'move' | 'pan'>('select');
   type OctantDir = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
   const [moveHoverDir, setMoveHoverDir] = useState<OctantDir | null>(null);
@@ -706,7 +706,14 @@ export const InfiniteCanvas: React.FC = () => {
   }, [activeTabId, tabs]);
 
   useEffect(() => {
-    setTabViewport(activeTabId, { panX: pan.x, panY: pan.y, zoom });
+    const el = canvasHostRef.current;
+    setTabViewport(activeTabId, {
+      panX: pan.x,
+      panY: pan.y,
+      zoom,
+      viewW: el?.clientWidth || undefined,
+      viewH: el?.clientHeight || undefined,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pan.x, pan.y, zoom]);
 
@@ -3776,10 +3783,14 @@ export const InfiniteCanvas: React.FC = () => {
               typeof s2?.deltaGKjMol === 'number' && Number.isFinite(s2.deltaGKjMol)
                 ? s2.deltaGKjMol
                 : null;
+            const topCandBarrier = s2?.aiCandidates?.find(
+              (c) => !c.atomMismatchWarning && typeof c.deltaGDaggerKjMol === 'number' && Number.isFinite(c.deltaGDaggerKjMol)
+            )?.deltaGDaggerKjMol;
             const rawBarrier =
               s2?.deltaGDaggerKjMol ??
+              topCandBarrier ??
               lastSandboxReport.deltaGDaggerKjMol ??
-              (dgVal !== null ? Math.round(Math.max(18, Math.min(185, 62 + 0.38 * dgVal)) * 10) / 10 : null);
+              (dgVal !== null ? Math.round(Math.max(45, Math.min(185, 68 + 0.25 * dgVal)) * 10) / 10 : null);
             if (rawBarrier === null && dgVal === null) return null;
             const dg = dgVal ?? 0;
             const baseBarrier = rawBarrier ?? 65;
@@ -3792,7 +3803,7 @@ export const InfiniteCanvas: React.FC = () => {
             const yTS = Math.max(8, Math.min(28, yR - Math.min(28, barrier * 0.22)));
             const yP = Math.max(yTS + 4, Math.min(54, yR + Math.max(-18, Math.min(16, dg * 0.16))));
             const usedCond = lastSandboxReport.conditionsUsed ?? sandboxConditions;
-            const eqPressure = curvePressureOverride ?? usedCond.pressureAtm ?? 1.0;
+            const eqPressure = usedCond.pressureAtm ?? 1.0;
             const reactantFormulas = (lastSandboxReport.stage1ReactantIds ?? [])
               .map((id) => doc.nodes.find((n) => n.id === id))
               .filter((n): n is CanvasNode => Boolean(n))
@@ -3821,7 +3832,7 @@ export const InfiniteCanvas: React.FC = () => {
               <div className="space-y-1.5">
               <div className="rounded-lg bg-slate-950/75 border border-slate-800/90 px-2.5 py-1.5">
                 <div className="flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] mb-0.5">
-                  <span className="font-semibold text-slate-300">反应坐标能垒剖面 (R → TS‡ → P)</span>
+                  <span className="font-semibold text-slate-300">反应坐标能垒剖面</span>
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono text-violet-300">
                       ΔG‡ ≈ {barrier} kJ/mol
@@ -3831,9 +3842,9 @@ export const InfiniteCanvas: React.FC = () => {
                       type="button"
                       onClick={() => setShowThermoCurve((v) => !v)}
                       className="px-1.5 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-medium transition-colors"
-                      title="展开交互式 ΔrG(T, P) 与平衡转化率曲线面板"
+                      title="展开或收起反应速率与平衡曲线面板"
                     >
-                      {showThermoCurve ? '收起 T/P 平衡曲线' : 'ΔG(T,P) 平衡曲线'}
+                      {showThermoCurve ? '收起反应速率与平衡' : '反应速率与平衡'}
                     </button>
                   </div>
                 </div>
@@ -3884,31 +3895,20 @@ export const InfiniteCanvas: React.FC = () => {
                     .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(p.tempK).toFixed(1)} ${yDg(p.deltaGKj).toFixed(1)}`)
                     .join(' ');
                   const curX = xOf(Math.max(minT, Math.min(maxT, eqSummary.tempK)));
+                  const isVirtuallyIrreversible = eqSummary.conversionPct >= 99.9 && dg < -40;
                   return (
                     <div className="mt-1.5 pt-1.5 border-t border-slate-800 space-y-1 text-[calc(0.625rem*var(--cb-text-scale))]">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="font-semibold text-sky-300">{eqSummary.systemLabelZh}</span>
-                        <div className="flex items-center gap-1">
-                          {[1, 50, 200].map((pOpt) => (
-                            <button
-                              key={pOpt}
-                              type="button"
-                              onClick={() => setCurvePressureOverride(pOpt)}
-                              className={`px-1.5 py-0.5 rounded font-mono border ${
-                                Math.abs(eqPressure - pOpt) < 0.5
-                                  ? 'bg-sky-500/25 border-sky-400 text-sky-200'
-                                  : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200'
-                              }`}
-                            >
-                              {pOpt} atm
-                            </button>
-                          ))}
-                        </div>
                       </div>
                       <div className="flex items-center gap-2 flex-wrap font-mono text-slate-300">
                         <span>K = {eqSummary.kFormatted}</span>
                         <span>·</span>
-                        <span className="text-emerald-300">平衡转化率 α ≈ {eqSummary.conversionPct}%</span>
+                        {isVirtuallyIrreversible ? (
+                          <span className="text-emerald-300 font-sans">热力学强倾向正向，当前条件下近似完全转化</span>
+                        ) : (
+                          <span className="text-emerald-300">平衡转化率 α ≈ {eqSummary.conversionPct}%</span>
+                        )}
                         {eqSummary.inversionTempK !== null && (
                           <>
                             <span>·</span>
@@ -3916,7 +3916,7 @@ export const InfiniteCanvas: React.FC = () => {
                           </>
                         )}
                       </div>
-                      <svg viewBox="0 0 280 78" className="w-full h-20 overflow-visible" role="img" aria-label="温度压强平衡曲线">
+                      <svg viewBox="0 0 280 78" className="w-full h-20 overflow-visible" role="img" aria-label="反应速率与平衡曲线">
                         <line x1="22" y1={yDg(0)} x2="258" y2={yDg(0)} stroke="#94a3b8" strokeOpacity="0.3" strokeDasharray="3 3" />
                         <line x1={curX} y1="12" x2={curX} y2="66" stroke="#fbbf24" strokeOpacity="0.7" strokeDasharray="2 2" />
                         <path d={dgPath} fill="none" stroke="#38bdf8" strokeWidth="1.6" />
@@ -3927,13 +3927,15 @@ export const InfiniteCanvas: React.FC = () => {
                         <text x="258" y="20" textAnchor="end" fontSize="8" fill="#34d399">α%</text>
                         <text x="22" y="20" fontSize="8" fill="#38bdf8">ΔG</text>
                       </svg>
-                      <div className="flex items-center gap-1.5 flex-wrap text-slate-400">
-                        {eqSummary.equilibriumMoleFractions.map((mf) => (
-                          <span key={mf.label} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono">
-                            {mf.label}: {mf.fractionPct}%
-                          </span>
-                        ))}
-                      </div>
+                      {!isVirtuallyIrreversible && (
+                        <div className="flex items-center gap-1.5 flex-wrap text-slate-400">
+                          {eqSummary.equilibriumMoleFractions.map((mf) => (
+                            <span key={mf.label} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono">
+                              {mf.label}: {mf.fractionPct}%
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {eqSummary.catalyticWindowZh && (
                         <div className="text-amber-200 leading-snug">{eqSummary.catalyticWindowZh}</div>
                       )}
@@ -4692,7 +4694,7 @@ export const InfiniteCanvas: React.FC = () => {
                                 reactantCoeffs: cand.reactantCoeffs,
                                 catalystNodeIds: cand.catalystNodeIds,
                                 byproducts: cand.byproducts,
-                                stepLabel: cand.reactionLabel || lastSandboxReport.title,
+                                stepLabel: resolveCanonicalReactionName(cand.reactionLabel || lastSandboxReport.title),
                               }
                             );
                           }
@@ -4737,11 +4739,7 @@ export const InfiniteCanvas: React.FC = () => {
                           <div className="min-w-0 flex-1 space-y-0.5">
                             <div className="font-mono text-slate-200 flex flex-wrap items-center gap-1.5">
                               <span
-                                title={
-                                  cand.deltaGSource === 'Inorganic-GEM' && cand.reactionLabel
-                                    ? cand.reactionLabel
-                                    : (cand.displayLabel ?? cand.smiles)
-                                }
+                                title={cand.displayLabel ?? cand.smiles}
                                 className={
                                   cand.atomMismatchWarning
                                     ? 'text-slate-400 break-words whitespace-normal leading-snug'
@@ -4749,11 +4747,9 @@ export const InfiniteCanvas: React.FC = () => {
                                 }
                               >
                                 #{idx + 1}{' '}
-                                {cand.deltaGSource === 'Inorganic-GEM' && cand.reactionLabel
-                                  ? cand.reactionLabel
-                                  : (cand.displayLabel ?? cand.smiles)}
+                                {cand.displayLabel ?? cand.smiles}
                               </span>
-                              {!(cand.deltaGSource === 'Inorganic-GEM' && cand.reactionLabel) &&
+                              {cand.deltaGSource !== 'Inorganic-GEM' &&
                                 cand.byproducts &&
                                 cand.byproducts.length > 0 && (
                                 <span className="inline-flex flex-wrap items-center gap-1">
@@ -4855,7 +4851,7 @@ export const InfiniteCanvas: React.FC = () => {
                                   reactantCoeffs: cand.reactantCoeffs,
                                   catalystNodeIds: cand.catalystNodeIds,
                                   byproducts: cand.byproducts,
-                                  stepLabel: cand.reactionLabel || lastSandboxReport.title,
+                                  stepLabel: resolveCanonicalReactionName(cand.reactionLabel || lastSandboxReport.title),
                                 }
                               )
                             }
@@ -5055,7 +5051,7 @@ export const InfiniteCanvas: React.FC = () => {
                               reactantCoeffs: cand.reactantCoeffs,
                               catalystNodeIds: cand.catalystNodeIds,
                               byproducts: cand.byproducts,
-                              stepLabel: cand.reactionLabel || lastSandboxReport.title,
+                              stepLabel: resolveCanonicalReactionName(cand.reactionLabel || lastSandboxReport.title),
                             }
                           )
                         }
@@ -5404,27 +5400,27 @@ export const InfiniteCanvas: React.FC = () => {
                 left: displayMenuPos.left,
                 zIndex: 120,
               }}
-              className="cb-bauhaus-card w-64 bg-[var(--cb-surface)] text-[var(--cb-ink)] p-2.5 shadow-2xl text-xs space-y-2.5"
+              className="cb-bauhaus-card w-72 bg-[var(--cb-surface)] text-[var(--cb-ink)] p-2.5 shadow-2xl text-xs space-y-2.5"
             >
               <div>
                 <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
                   2D 原子与氢显示
                 </div>
-                <div className="grid grid-cols-5 gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {(
                     [
-                      { id: 'smart', label: '智能' },
-                      { id: 'all', label: '全展' },
-                      { id: 'hetero', label: '杂原' },
-                      { id: 'none', label: '简化' },
-                      { id: 'custom', label: '自定' },
+                      { id: 'smart', label: '智能显示' },
+                      { id: 'all', label: '全部展开' },
+                      { id: 'hetero', label: '仅杂原子' },
+                      { id: 'none', label: '键线简化' },
+                      { id: 'custom', label: '自定义' },
                     ] as const
                   ).map((preset) => (
                     <button
                       key={preset.id}
                       type="button"
                       onClick={() => setHydrogenDisplayMode(preset.id)}
-                      className={`h-6 px-1 text-[11px] font-medium border transition-colors ${
+                      className={`h-6 px-2 text-[11px] font-medium border whitespace-nowrap transition-colors ${
                         hydrogenDisplayMode === preset.id
                           ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
                           : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
@@ -5471,7 +5467,7 @@ export const InfiniteCanvas: React.FC = () => {
                   结构标注
                 </div>
                 {[
-                  { label: '孤对电子 (Lone Pairs)', checked: showLonePairs, onToggle: toggleLonePairs },
+                  { label: '孤对电子', checked: showLonePairs, onToggle: toggleLonePairs },
                   { label: '手性中心标注 (R / S)', checked: showCipLabels, onToggle: toggleCipLabels },
                   { label: '氢键给体 / 受体 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
                 ].map((item) => (

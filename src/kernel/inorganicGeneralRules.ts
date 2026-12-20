@@ -173,6 +173,57 @@ function gMetalSulfate(metalZ: number, valence: number): ChemGraph {
   return mkGraph(`gr-mso4-${metalZ}`, base, bonds);
 }
 
+function gTrivalentMetalSulfate(metalZ: number): ChemGraph {
+  // M2(SO4)3: 2 M3+ + 3 SO4^2- (电中性离子簇，100% 原子与电荷守恒)
+  const atoms: AtomInit[] = [
+    { id: 1, z: metalZ, x: -120, y: 0, fc: 3 },
+    { id: 2, z: metalZ, x: 120, y: 0, fc: 3 },
+  ];
+  const bonds: BondInit[] = [];
+  let nextId = 3;
+  const xs = [-80, 0, 80];
+  for (let k = 0; k < 3; k++) {
+    const cx = xs[k];
+    const cy = k === 1 ? -72 : 72;
+    const sId = nextId++;
+    const o1 = nextId++;
+    const o2 = nextId++;
+    const o3 = nextId++;
+    const o4 = nextId++;
+    atoms.push(
+      { id: sId, z: 16, x: cx, y: cy },
+      { id: o1, z: 8, x: cx - 26, y: cy - 26, lp: 2 },
+      { id: o2, z: 8, x: cx + 26, y: cy - 26, lp: 2 },
+      { id: o3, z: 8, x: cx - 26, y: cy + 26, fc: -1, lp: 3 },
+      { id: o4, z: 8, x: cx + 26, y: cy + 26, fc: -1, lp: 3 }
+    );
+    bonds.push(
+      { from: sId, to: o1, order: 2 },
+      { from: sId, to: o2, order: 2 },
+      { from: sId, to: o3, order: 1 },
+      { from: sId, to: o4, order: 1 }
+    );
+  }
+  return mkGraph(`gr-m2so43-${metalZ}`, atoms, bonds);
+}
+
+function gTrivalentMetalHydroxide(metalZ: number): ChemGraph {
+  return mkGraph(
+    `gr-moh3-${metalZ}`,
+    [
+      { id: 1, z: metalZ, x: 0, y: 0 },
+      { id: 2, z: 8, x: 0, y: -44, ih: 1, lp: 2 },
+      { id: 3, z: 8, x: -38, y: 24, ih: 1, lp: 2 },
+      { id: 4, z: 8, x: 38, y: 24, ih: 1, lp: 2 },
+    ],
+    [
+      { from: 1, to: 2, order: 1 },
+      { from: 1, to: 3, order: 1 },
+      { from: 1, to: 4, order: 1 },
+    ]
+  );
+}
+
 function gMetalNitrate(metalZ: number, valence: number): ChemGraph {
   const atoms: AtomInit[] = [{ id: 1, z: metalZ, x: 0, y: 0, fc: valence }];
   const bonds: BondInit[] = [];
@@ -398,6 +449,43 @@ export function deduceGeneralInorganicAndOrganicRules(
       reagentsText: '水相强碱',
       reactionClass: 'inorganic_redox_fast',
       deltaGKjMol: -420,
+      cond,
+    });
+  }
+  // Fenton 反应：FeSO4 + H2O2（含酸 2 FeSO4 + H2O2 + H2SO4 -> Fe2(SO4)3 + 2 H2O；无外加酸水相 6 FeSO4 + 3 H2O2 -> 2 Fe2(SO4)3 + 2 Fe(OH)3↓）
+  const feSO4Node = get('FeO4S') ?? get('FeSO4');
+  const h2o2Fenton = get('H2O2');
+  if (feSO4Node && h2o2Fenton && h2so4 && selectedNodes.length === 3) {
+    return buildBalancedResult({
+      reactantNodes: [feSO4Node, h2o2Fenton, h2so4],
+      products: [
+        { title: '硫酸铁 (Fe₂(SO₄)₃)', graph: gTrivalentMetalSulfate(26), notes: '水溶性三价铁盐' },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      explicitCoeffs: { reactantCoeffs: [2, 1, 1], productCoeffs: [1, 2] },
+      title: 'Fenton 反应',
+      summary: '酸性水溶液中 Fe²⁺ 与 H₂O₂ 发生经典 Fenton 自由基链式氧化（2 FeSO₄ + H₂O₂ + H₂SO₄ → Fe₂(SO₄)₃ + 2 H₂O，经高活性羟基自由基 ·OH，最优 pH 2.5–4.0；起始步 ΔG‡ ≈ 63 kJ/mol，k ≈ 50–76 M⁻¹s⁻¹）。若 H₂O₂ 过量，生成的 Fe³⁺ 将进一步催化过量 H₂O₂ 缓慢分解放出 O₂↑（ΔG‡ ≈ 85 kJ/mol），高浓度双氧水存在剧烈冒气与放热风险。',
+      stepLabel: 'Fenton 反应',
+      reagentsText: 'H₂O₂ / H₂SO₄ (pH 2.5–4.0)',
+      reactionClass: 'fenton_redox',
+      deltaGKjMol: -194.9,
+      cond,
+    });
+  }
+  if (feSO4Node && h2o2Fenton && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [feSO4Node, h2o2Fenton],
+      products: [
+        { title: '硫酸铁 (Fe₂(SO₄)₃)', graph: gTrivalentMetalSulfate(26), notes: '水相 Fe³⁺ 主盐' },
+        { title: '氢氧化铁 (Fe(OH)₃)', graph: gTrivalentMetalHydroxide(26), notes: '无外加酸缺酸水解生成的红褐色无定形 Fe(OH)₃/FeOOH 沉淀' },
+      ],
+      explicitCoeffs: { reactantCoeffs: [6, 3], productCoeffs: [2, 2] },
+      title: 'Fenton 反应',
+      summary: '中性/未加酸水相中 FeSO₄ 与 H₂O₂ 发生 Fenton 氧化（6 FeSO₄ + 3 H₂O₂ → 2 Fe₂(SO₄)₃ + 2 Fe(OH)₃↓，经 ·OH 自由基，起始步 ΔG‡ ≈ 63 kJ/mol）：由于缺乏外加硫酸，Fe³⁺ 发生剧烈水解生成红褐色无定形 Fe(OH)₃/FeOOH 及碱式硫酸铁沉淀。若 H₂O₂ 过量（超过 0.5 equiv），Fe²⁺/Fe³⁺ 循环还将平行催化过量 H₂O₂ 分解放出 O₂↑（2 H₂O₂ → 2 H₂O + O₂↑，ΔG‡ ≈ 85 kJ/mol）；建议调至 pH 2.5–4.0 抑制铁水解，并防范高浓度 H₂O₂ 放热冒气。',
+      stepLabel: 'Fenton 反应',
+      reagentsText: 'H₂O₂ (aq) · Fenton 氧化',
+      reactionClass: 'fenton_redox',
+      deltaGKjMol: -194.9,
       cond,
     });
   }

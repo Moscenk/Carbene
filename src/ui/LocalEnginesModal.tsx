@@ -230,11 +230,14 @@ export const LocalEnginesModal: React.FC = () => {
                 {edition.packs.map((pack) => (
                   <span
                     key={pack.key}
-                    className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
-                      pack.installed ? 'cb-pill-success' : 'cb-btn-secondary opacity-75'
+                    className={`px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono inline-flex items-center gap-1 ${
+                      pack.installed ? 'cb-pill-success' : 'cb-btn-secondary'
                     }`}
                   >
-                    {pack.installed ? '✓' : '○'} {pack.label} · {pack.detail}
+                    <span className={pack.installed ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                      {pack.installed ? '✓' : '✗'}
+                    </span>
+                    {pack.label} · {pack.detail}
                   </span>
                 ))}
               </div>
@@ -245,12 +248,9 @@ export const LocalEnginesModal: React.FC = () => {
             )}
           </div>
 
-          {/* 多档本地 ONNX 模型套件矩阵（Lite 16 / Standard 24 / Extended 32 · Web 同步 Lite · 支持一键分档/单模型下载） */}
+          {/* 多档本地 ONNX 模型列表 */}
           {onnxSuite && (() => {
             const allModels = onnxSuite.models;
-            const liteCount = allModels.filter((m) => m.tier === 'lite').length;
-            const stdCount = allModels.filter((m) => m.tier === 'standard').length;
-            const extCount = allModels.filter((m) => m.tier === 'extended').length;
             const liteMissing = allModels.filter((m) => m.tier === 'lite' && !m.installed).length;
             const stdMissing = allModels.filter((m) => (m.tier === 'lite' || m.tier === 'standard') && !m.installed).length;
             const extGnnMissing = allModels.filter((m) => m.key !== 'reaction_t5' && !m.installed).length;
@@ -309,10 +309,10 @@ export const LocalEnginesModal: React.FC = () => {
             <div className="bg-slate-950 border border-slate-800 p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-slate-100">
-                  本地 ONNX 化学模型矩阵 · 16 / 24 / 32
+                  本地 ONNX 化学模型
                 </span>
                 <span className="cb-pill-accent px-2 py-0.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
-                  {onnxSuite.installedCount}/{onnxSuite.totalCount} 已就绪
+                  已安装 {onnxSuite.installedCount}/{onnxSuite.totalCount}
                 </span>
               </div>
 
@@ -358,10 +358,10 @@ export const LocalEnginesModal: React.FC = () => {
               {/* 分档切换 + 领域筛选 */}
               <div className="flex flex-wrap items-center gap-1">
                 {([
-                  ['all', `全部 ${allModels.length}`],
-                  ['lite', `Lite / Web ${liteCount}`],
-                  ['standard', `Standard +${stdCount}`],
-                  ['extended', `Extended +${extCount}`],
+                  ['all', '全部'],
+                  ['lite', 'Lite'],
+                  ['standard', 'Standard'],
+                  ['extended', 'Extended'],
                 ] as const).map(([key, lbl]) => (
                   <button
                     key={key}
@@ -394,35 +394,41 @@ export const LocalEnginesModal: React.FC = () => {
                 ))}
               </div>
 
-              {/* 紧凑可滚动模型列表 */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto pr-1">
+              {/* 清晰单列可滚动模型列表，完整展示中文说明 */}
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
                 {filteredModels.map((m) => (
                   <div
                     key={m.key}
-                    className="border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 flex flex-col gap-0.5"
+                    className="border border-slate-800 bg-slate-900/70 px-2.5 py-2 flex items-center justify-between gap-3"
                   >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-medium text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] truncate" title={m.task}>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="font-medium text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] leading-snug">
                         {m.task}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="px-1.5 py-0.5 bg-slate-800 text-slate-300 font-mono text-[calc(0.5625rem*var(--cb-text-scale))]">
-                          {m.tier === 'lite'
-                            ? 'Lite'
-                            : m.tier === 'standard'
-                              ? 'Std'
-                              : 'Ext'}
+                      </div>
+                      <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 font-mono">
+                        {m.name}{m.key === 'reaction_t5' ? ' · 高级路径见下方' : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {m.installed ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] cb-pill-success">
+                          <span className="text-emerald-400 font-bold">✓</span>
+                          已安装
                         </span>
-                        {m.installed ? (
-                          <span className="px-1.5 py-0.5 text-[calc(0.5625rem*var(--cb-text-scale))] cb-pill-success">
-                            已就绪{m.sizeBytes > 0 ? ` ${(m.sizeBytes / 1024 / 1024).toFixed(m.sizeBytes > 10_000_000 ? 0 : 2)}M` : ''}
+                      ) : (
+                        <>
+                          <span
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] cb-pill-danger"
+                            title="未安装"
+                          >
+                            <span className="font-bold">✗</span>
+                            未安装
                           </span>
-                        ) : (
                           <button
                             type="button"
                             disabled={Boolean(downloadingSuiteKey || downloadingSuiteTier || (m.key === 'reaction_t5' && isDownloadingInt8))}
                             onClick={() => handleDownloadOne(m.key, m.name, m.downloadUrl)}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[calc(0.5625rem*var(--cb-text-scale))] bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 disabled:opacity-50"
+                            className="inline-flex items-center gap-0.5 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 disabled:opacity-50"
                             title={isDesktop ? '一键下载至本地模型目录' : '下载独立 ONNX 权重'}
                           >
                             <Download className="w-2.5 h-2.5" />
@@ -430,12 +436,9 @@ export const LocalEnginesModal: React.FC = () => {
                               ? '下载中'
                               : '下载'}
                           </button>
-                        )}
-                      </div>
+                        </>
+                      )}
                     </div>
-                    <span className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 font-mono truncate">
-                      {m.name}{m.key === 'reaction_t5' ? ' · 高级路径见下方' : ''}
-                    </span>
                   </div>
                 ))}
               </div>
@@ -447,11 +450,11 @@ export const LocalEnginesModal: React.FC = () => {
           })()}
 
           {/* 内置化学内核 */}
-          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">
+          <div className="bg-slate-950 border border-slate-800 p-3 space-y-1">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-100">内置化学内核 (Rust)</span>
-              <span className="cb-pill-success px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))]">
-                已内置
+              <span className="font-semibold text-slate-100">内置 Rust 化学内核</span>
+              <span className="cb-pill-success px-2 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                ✓ 已内置
               </span>
             </div>
             <p className="text-slate-400">
@@ -459,20 +462,20 @@ export const LocalEnginesModal: React.FC = () => {
             </p>
           </div>
 
-          {/* 52w 核心离线库 + NASA9（Standard 档核心扩展包） */}
-          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+          {/* 核心离线库 + NASA9 */}
+          <div className="bg-slate-950 border border-slate-800 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-100">52w 核心离线物质库 + NASA9 热力学（Standard 档）</span>
+              <span className="font-semibold text-slate-100">核心离线物质库与 NASA9 热力学</span>
               <span
-                className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
+                className={`px-2 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] ${
                   kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000
                     ? 'cb-pill-success'
-                    : 'cb-pill-warn'
+                    : 'cb-pill-danger'
                 }`}
               >
                 {kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000
-                  ? `已就绪 (${kbSqliteStats.totalCount.toLocaleString()} 条)`
-                  : '待安装'}
+                  ? `✓ 已安装 · ${kbSqliteStats.totalCount.toLocaleString()} 条`
+                  : '✗ 未安装'}
               </span>
             </div>
             <p className="text-slate-400">

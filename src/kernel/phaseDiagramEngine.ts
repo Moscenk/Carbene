@@ -685,7 +685,7 @@ export function evaluateContinuousEquilibrium(opts: {
   const pSet = new Set((opts.productFormulas ?? []).map((f) => f.trim()));
   const titleNorm = (opts.titleHint ?? '').toLowerCase();
 
-  let systemLabelZh = '通用可逆化学平衡';
+  let systemLabelZh = '反应速率与平衡';
   let dH = opts.deltaHKjMol;
   let dS = opts.deltaSJMolK;
   let dNuGas = opts.deltaNuGas ?? 0;
@@ -752,8 +752,12 @@ export function evaluateContinuousEquilibrium(opts: {
   }
 
   if (dH === undefined || dS === undefined) {
-    // 通用估算：若仅提供当前 T 下 ΔG，则依据 Δν_g 估算合理 ΔS° 并反推 ΔH° = ΔG + T·ΔS°
-    const estDS = dNuGas !== 0 ? dNuGas * 130 : -15;
+    // 通用估算：若仅提供当前 T 下 ΔG，则依据 Δν_g 或分子数变化 Δn 估算合理 ΔS° 并反推 ΔH° = ΔG + T·ΔS°
+    const deltaNMol =
+      (opts.productFormulas?.length ?? 0) > 0 && (opts.reactantFormulas?.length ?? 0) > 0
+        ? (opts.productFormulas?.length ?? 0) - (opts.reactantFormulas?.length ?? 0)
+        : 0;
+    const estDS = dNuGas !== 0 ? dNuGas * 130 : deltaNMol !== 0 ? deltaNMol * 105 : -15;
     dS = dS ?? estDS;
     dH = dH ?? opts.deltaGKjMol + (T * dS) / 1000;
   }

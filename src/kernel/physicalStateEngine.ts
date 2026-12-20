@@ -559,6 +559,52 @@ const CURATED_MEASURED_PHYS: Record<string, CuratedMeasuredSpec[]> = {
       titleMatch: /乙烯基环己烯|vinylcyclohexene/i,
     },
   ],
+  C4H9Br: [
+    {
+      mpC: -16.2,
+      bpC: 73.1,
+      waterSoluble: false,
+      label: '2-溴-2-甲基丙烷',
+      titleMatch: /2-溴-2-甲基丙烷|叔丁基溴|tert-butyl\s*bromide|2-bromo-2-methylpropane/i,
+    },
+    {
+      mpC: -112.4,
+      bpC: 101.6,
+      waterSoluble: false,
+      label: '1-溴丁烷',
+      titleMatch: /1-溴丁烷|正溴丁烷|1-bromobutane|n-butyl\s*bromide/i,
+    },
+    {
+      mpC: -111.9,
+      bpC: 91.2,
+      waterSoluble: false,
+      label: '2-溴丁烷',
+      titleMatch: /2-溴丁烷|仲丁基溴|2-bromobutane|sec-butyl\s*bromide/i,
+    },
+    {
+      mpC: -118.5,
+      bpC: 91.5,
+      waterSoluble: false,
+      label: '1-溴-2-甲基丙烷',
+      titleMatch: /1-溴-2-甲基丙烷|异丁基溴|1-bromo-2-methylpropane|isobutyl\s*bromide/i,
+    },
+  ],
+  C4H7Br: [
+    {
+      mpC: -115.0,
+      bpC: 90.0,
+      waterSoluble: false,
+      label: '3-溴丁-1-烯',
+      titleMatch: /3-溴丁-1-烯|3-溴-1-丁烯|3-bromobut-1-ene/i,
+    },
+    {
+      mpC: -85.0,
+      bpC: 104.0,
+      waterSoluble: false,
+      label: '1-溴丁-2-烯',
+      titleMatch: /1-溴丁-2-烯|1-溴-2-丁烯|巴豆基溴|1-bromobut-2-ene|crotyl\s*bromide/i,
+    },
+  ],
   C7H8O3S: [{ mpC: 106.0, bpC: 140.0, waterSoluble: true, label: '对甲苯磺酸' }],
   C7H5ClO3: [{ mpC: 92.0, bpC: 220.0, waterSoluble: false, label: 'm-CPBA' }],
   // 金属碱、氧化物与无机盐
@@ -658,9 +704,12 @@ function getKbIndexes(): { byTitle: Map<string, SubstanceEntry>; byFormula: Map<
         if (!bf.has(fk)) bf.set(fk, entry);
       }
     }
-    // 同分子式存在多个异构体条目时，清除歧义的纯分子式兜底索引，防止误命中异构体熔沸点
+    // 同分子式存在多个异构体条目，或含碳数 >= 3 的有机分子（存在大量构造异构体）时，
+    // 清除纯分子式兜底索引，防止把正构异构体熔沸点张冠李戴给支链异构体（如 1-溴丁烷 vs 2-溴-2-甲基丙烷）
     for (const [fk, cnt] of formulaCounts.entries()) {
-      if (cnt > 1) bf.delete(fk);
+      const cMatch = /^C(\d+)/.exec(fk);
+      const cNum = cMatch ? parseInt(cMatch[1], 10) : 0;
+      if (cnt > 1 || cNum >= 3) bf.delete(fk);
     }
     cachedKbLen = all.length;
     cachedKbByTitle = bt;
@@ -744,8 +793,8 @@ export function resolvePhysicalState(
   if (curatedList && curatedList.length > 0) {
     const matched =
       (cleanTitle ? curatedList.find((c) => c.titleMatch && c.titleMatch.test(cleanTitle)) : undefined) ??
-      curatedList.find((c) => !c.titleMatch) ??
-      curatedList[0];
+      curatedList.find((c) => !c.titleMatch);
+    if (matched) {
     const st = decideStateFromPoints(
       fKey,
       tempC,
@@ -763,6 +812,7 @@ export function resolvePhysicalState(
       tempC,
       `实测物性（mp ${matched.mpC} °C / bp ${matched.bpC} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
     );
+    }
   }
 
   // 2) L1B：百科/Tier-0 实测物性检索（优先按物质标题，再按无歧义分子式）
@@ -875,12 +925,16 @@ export function resolvePhysicalState(
     const a2 = graph.atoms.find((a) => a.id === b.to);
     return (a1?.atomic_num === 6 && a2?.atomic_num === 8) || (a1?.atomic_num === 8 && a2?.atomic_num === 6);
   }).length;
+  const clCount = graph.atoms.filter((a) => a.atomic_num === 17).length;
+  const brCount = graph.atoms.filter((a) => a.atomic_num === 35).length;
+  const iCount = graph.atoms.filter((a) => a.atomic_num === 53).length;
+  const heavyHalogenBpBonus = clCount * 32 + brCount * 62 + iCount * 95;
   const ringBpBonus = ringCount >= 3 ? 95 : ringCount === 2 ? 55 : ringCount === 1 ? 22 : 0;
   const ringMpBonus = ringCount >= 3 ? 115 : ringCount === 2 ? 55 : ringCount === 1 ? 15 : 0;
   const dipoleBpBonus = carbonylCount >= 2 ? 60 : carbonylCount === 1 ? 28 : 0;
   const dipoleMpBonus = carbonylCount >= 2 ? 55 : carbonylCount === 1 ? 15 : 0;
   const bpEst = Math.round(
-    -155 + 2.45 * Math.pow(mw, 0.75) + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + 3.5 * heavyCount + ringBpBonus + dipoleBpBonus
+    -155 + 2.45 * Math.pow(mw, 0.75) + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + 3.5 * heavyCount + ringBpBonus + dipoleBpBonus + heavyHalogenBpBonus
   );
   const mpEst = Math.round(
     bpEst - Math.max(45, 130 - 12 * hbdEst - 4 * Math.min(8, heavyCount)) + ringMpBonus + dipoleMpBonus

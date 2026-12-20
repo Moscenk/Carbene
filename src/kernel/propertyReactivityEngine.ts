@@ -4072,9 +4072,9 @@ export function evaluateMixtureReactivityLocal(
             ...(isElementalPrecat && lewisCatProf && precatGraph
               ? {
                   precatalystStep: {
-                    title: `原位催化剂活化（${precatEqStr}）`,
-                    stepLabel: `步骤 1：原位生成 ${activePrecatFormula}`,
-                    reagentsText: `原位活化 · ${precatEqStr}`,
+                    title: '金属卤化',
+                    stepLabel: '步骤 1：金属卤化',
+                    reagentsText: precatEqStr,
                     reactantNodeIds: [lewisCatProf.id, halProf.id],
                     reactantCoeffs: precatReactantCoeffs,
                     product: {

@@ -841,6 +841,45 @@ function sampleKeyframeCurve(
   return out;
 }
 
+/** 硬核原子排斥防穿模（含成键/断键原子对）：绝对禁止 H 原子穿过 C 核或其他重原子球体 */
+function enforceNuclearCoreFloor(
+  coords: Vec3[],
+  symbols: string[],
+  rigidScaffoldSet: Set<number>
+): void {
+  const n = coords.length;
+  for (let iter = 0; iter < 5; iter++) {
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (rigidScaffoldSet.has(i) && rigidScaffoldSet.has(j)) continue;
+        const dx = coords[j][0] - coords[i][0];
+        const dy = coords[j][1] - coords[i][1];
+        const dz = coords[j][2] - coords[i][2];
+        const d = Math.hypot(dx, dy, dz);
+        const involvesH = symbols[i] === 'H' || symbols[j] === 'H';
+        const hardFloor = involvesH ? 0.94 : 1.18;
+        if (d < hardFloor) {
+          const ux = d > 1e-5 ? dx / d : ((i * 7 + j * 13) % 3 === 0 ? 0.577 : -0.577);
+          const uy = d > 1e-5 ? dy / d : 0.577;
+          const uz = d > 1e-5 ? dz / d : 0.577;
+          const push = hardFloor - d + 0.02;
+          const wi = rigidScaffoldSet.has(i) ? 0.05 : symbols[i] === 'H' ? 0.78 : 0.45;
+          const wj = rigidScaffoldSet.has(j) ? 0.05 : symbols[j] === 'H' ? 0.78 : 0.45;
+          const wSum = wi + wj || 1;
+          const si = (push * wi) / wSum;
+          const sj = (push * wj) / wSum;
+          coords[i][0] -= ux * si;
+          coords[i][1] -= uy * si;
+          coords[i][2] -= uz * si;
+          coords[j][0] += ux * sj;
+          coords[j][1] += uy * sj;
+          coords[j][2] += uz * sj;
+        }
+      }
+    }
+  }
+}
+
 /** 短程非键排斥弛豫：维持重原子 >= 1.88 Å、含氢 >= 1.32 Å，彻底杜绝 3Dmol XYZ 距离猜键闪现伪共价棒/伪三元环 */
 function relaxCollisions(
   coords: Vec3[],
@@ -879,6 +918,7 @@ function relaxCollisions(
       }
     }
   }
+  enforceNuclearCoreFloor(coords, symbols, rigidScaffoldSet);
 }
 
 /** 3D 线段遮挡检测：若虚线端点之间穿过第三方原子球体，则抑制该虚线避免穿模 */
@@ -2209,6 +2249,7 @@ export function buildMultiComponentReactionTrajectory(
       projectPreservedBonds(coords, preservedBonds, rigidScaffoldSet, xi);
       projectLeavingMoleculeCohesion(coords, leavingCohesionBonds, xi);
       projectPreservedBonds(coords, preservedBonds, rigidScaffoldSet, xi);
+      enforceNuclearCoreFloor(coords, symbols, rigidScaffoldSet);
     }
 
     const hints: FrameDynamicBondHint[] = [];

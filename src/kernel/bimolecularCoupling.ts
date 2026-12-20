@@ -1085,11 +1085,119 @@ export function tryBimolecularGraphCoupling(
     }
   }
 
-  // 4c. 烯烃 + 氢卤酸 (HBr/HCl/HI) -> 马氏亲电加成卤代烷（100% 守恒）
+  // 4c. 烯烃 / 共轭二烯 + 氢卤酸 (HBr/HCl/HI) -> 亲电加成（区分共轭二烯 1,2- vs 1,4-竞争与孤立烯烃马氏加成，100% 守恒）
   for (const [alkNode, hxNode] of pairs) {
     const db = findAlkeneDoubleBond(alkNode.graph);
     const hx = findHydrohalicAcidSpec(hxNode.graph);
     if (db && hx) {
+      // 检测是否为共轭 1,3-二烯（C1=C2-C3=C4）：与孤立烯烃区分 1,2-动力学控制 vs 1,4-热力学控制
+      const findConjugatedDiene = (g: ChemGraph): { c1: number; c2: number; c3: number; c4: number; b12Id: number; b23Id: number; b34Id: number } | null => {
+        const doubleBonds = g.bonds.filter((b) => b.order === 2);
+        const atomById = new Map(g.atoms.map((a) => [a.id, a]));
+        for (let i = 0; i < doubleBonds.length; i++) {
+          const db1 = doubleBonds[i];
+          const a1 = atomById.get(db1.from);
+          const a2 = atomById.get(db1.to);
+          if (!a1 || !a2 || a1.atomic_num !== 6 || a2.atomic_num !== 6) continue;
+          for (let j = i + 1; j < doubleBonds.length; j++) {
+            const db2 = doubleBonds[j];
+            const a3 = atomById.get(db2.from);
+            const a4 = atomById.get(db2.to);
+            if (!a3 || !a4 || a3.atomic_num !== 6 || a4.atomic_num !== 6) continue;
+            const pairsEnd: Array<[number, number, number, number]> = [
+              [db1.from, db1.to, db2.from, db2.to],
+              [db1.from, db1.to, db2.to, db2.from],
+              [db1.to, db1.from, db2.from, db2.to],
+              [db1.to, db1.from, db2.to, db2.from],
+            ];
+            for (const [c1, c2, c3, c4] of pairsEnd) {
+              if (c2 === c3 || c1 === c4) continue;
+              const link = g.bonds.find(
+                (b) => b.order === 1 && ((b.from === c2 && b.to === c3) || (b.from === c3 && b.to === c2))
+              );
+              if (link) {
+                return { c1, c2, c3, c4, b12Id: db1.id, b23Id: link.id, b34Id: db2.id };
+              }
+            }
+          }
+        }
+        return null;
+      };
+
+      const diene = findConjugatedDiene(alkNode.graph);
+      const tempK = cond?.tempK ?? 298.15;
+      const isPolarSolvent =
+        cond?.solvent === 'water' ||
+        cond?.solvent === 'protic_alcohol' ||
+        cond?.solvent === 'dmso' ||
+        cond?.solvent === 'dmf' ||
+        cond?.solvent === 'acetonitrile';
+
+      if (diene) {
+        const prod = cloneGraph(alkNode.graph);
+        const b12 = prod.bonds.find((b) => b.id === diene.b12Id);
+        const b23 = prod.bonds.find((b) => b.id === diene.b23Id);
+        const b34 = prod.bonds.find((b) => b.id === diene.b34Id);
+        const c1Atom = prod.atoms.find((a) => a.id === diene.c1);
+        const c2Atom = prod.atoms.find((a) => a.id === diene.c2);
+        const c4Atom = prod.atoms.find((a) => a.id === diene.c4);
+        if (b12 && b23 && b34 && c1Atom && c2Atom && c4Atom) {
+          const prefer14 = tempK > 310 || isPolarSolvent;
+          c1Atom.implicit_h = (c1Atom.implicit_h ?? 0) + 1;
+          const targetC = prefer14 ? c4Atom : c2Atom;
+          const refC = prefer14 ? c2Atom : c1Atom;
+          if (prefer14) {
+            b12.order = 1;
+            b23.order = 2;
+            b34.order = 1;
+          } else {
+            b12.order = 1;
+          }
+          const maxAtomId = prod.atoms.reduce((m, a) => Math.max(m, a.id), 0);
+          const maxBondId = prod.bonds.reduce((m, b) => Math.max(m, b.id), 0);
+          const dx = targetC.pos_2d[0] - refC.pos_2d[0];
+          const dy = targetC.pos_2d[1] - refC.pos_2d[1];
+          const len = Math.hypot(dx, dy) || 1;
+          const xAtom: AtomNode = {
+            id: maxAtomId + 1,
+            atomic_num: hx.xZ,
+            formal_charge: 0,
+            lone_pairs: 3,
+            radical_electrons: 0,
+            implicit_h: 0,
+            pos_2d: [targetC.pos_2d[0] - (dy / len) * 46, targetC.pos_2d[1] + (dx / len) * 46],
+            pos_3d: null,
+          };
+          prod.atoms.forEach((a) => { a.pos_3d = null; });
+          prod.atoms.push(xAtom);
+          prod.bonds.push({ id: maxBondId + 1, from: targetC.id, to: xAtom.id, order: 1, stereo: 'None' });
+          const analyzed = analyzeGraphLocal(prod, true).graph;
+          const pFormula = computeSummary(analyzed).formula;
+          const prodTitle = systematicNodeTitle(analyzed, prefer14 ? `1,4-共轭加成产物 (${pFormula})` : `1,2-加成产物 (${pFormula})`);
+          const summaryText = prefer14
+            ? `「${alkNode.title}」为共轭二烯，质子化先生成共振稳定的烯丙基碳正离子；当前升温/极性介质下趋向热力学控制，以 1,4-共轭加成生成内烯丙基卤化物（${prodTitle}，以 (E)-构型为主），并伴随 1,2-加成动力学产物竞争。注意：若存在过氧化物或光照可切入自由基反马氏路径，强酸高浓度下亦有阳离子二聚风险。`
+            : `「${alkNode.title}」为共轭二烯，质子化先生成共振稳定的烯丙基碳正离子；当前低温/非极性条件下趋向动力学控制（邻近离子对效应），优先生成 1,2-加成外消旋 (±)-烯丙基卤化物（${prodTitle}），并伴随热力学更稳定的 1,4-加成产物（如 (E)-1-溴丁-2-烯）竞争；升高温度或延长反应时间将发生烯丙基重排向 1,4-产物转化。注意：痕量过氧化物/光照易引发自由基反马氏加成。`;
+          return {
+            matched: true,
+            title: `共轭二烯亲电加成（${prefer14 ? '1,4-热力学控制' : '1,2-动力学控制'} · ${hx.sym}）`,
+            summary: summaryText,
+            newNodes: [
+              { tempKey: 'prod_hx_add', title: prodTitle, notes: `${hx.sym} 共轭二烯${prefer14 ? ' 1,4-热力学' : ' 1,2-动力学'}亲电加成产物（烯丙基卤化物）`, graph: analyzed },
+            ],
+            newEdges: [
+              {
+                reactantRefs: [`existing:${alkNode.id}`, `existing:${hxNode.id}`],
+                productRefs: ['new:prod_hx_add'],
+                reagentsText: `${hx.sym}，${prefer14 ? '1,4-共轭加成' : '1,2-亲电加成'}`,
+                stepLabel: '亲电加成',
+                yieldPercent: prefer14 ? 80 : 78,
+                arrowKind: 'forward',
+              },
+            ],
+          };
+        }
+      }
+
       const prod = cloneGraph(alkNode.graph);
       const bond = prod.bonds.find((b) => b.id === db.bondId);
       const cMore = prod.atoms.find((a) => a.id === db.moreSubC);
@@ -1116,10 +1224,19 @@ export function tryBimolecularGraphCoupling(
         prod.atoms.push(xAtom);
         prod.bonds.push({ id: maxBondId + 1, from: cMore.id, to: xAtom.id, order: 1, stereo: 'None' });
         const analyzed = analyzeGraphLocal(prod, true).graph;
+        const isNonpolar =
+          cond?.solvent === 'toluene' ||
+          cond?.solvent === 'ccl4' ||
+          cond?.solvent === 'dcm' ||
+          cond?.solvent === 'neat';
+        const nonpolarNote =
+          isNonpolar
+            ? '在非极性溶剂中更倾向紧离子对或协同极性路径；若混入痕量过氧化物/光照可切换为自由基反马氏加成，高浓度强酸下亦可能发生烯烃阳离子二聚。'
+            : '若混入痕量过氧化物或光照可切换为自由基反马氏加成。';
         return {
           matched: true,
           title: `烯烃马氏亲电加成（${hx.sym} · ${computeSummary(analyzed).formula}）`,
-          summary: `「${alkNode.title}」的双键 π 电子进攻 ${hx.sym} 质子生成更稳定的高取代碳正离子，随后卤负离子捕获生成马氏加成卤代烷（${computeSummary(analyzed).formula}），100% 原子与电荷守恒。`,
+          summary: `「${alkNode.title}」的双键 π 电子进攻 ${hx.sym} 质子生成高取代碳正离子/紧离子对中间体，随后卤负离子捕获生成马氏加成卤代烷（${computeSummary(analyzed).formula}），100% 原子与电荷守恒。${nonpolarNote}`,
           newNodes: [
             { tempKey: 'prod_hx_add', title: systematicNodeTitle(analyzed, `马氏加成产物 (${computeSummary(analyzed).formula})`), notes: `${hx.sym} 亲电加成产物`, graph: analyzed },
           ],

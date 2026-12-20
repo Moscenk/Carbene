@@ -8,7 +8,6 @@ import {
   Calculator,
   Camera,
   Cpu,
-  Command,
   Download,
   FlaskConical,
   FileText,
@@ -26,6 +25,7 @@ import {
   Sparkles,
   Star,
   Table2,
+  Terminal,
   TrendingUp,
   Wrench,
   X,
@@ -484,10 +484,11 @@ export const TopToolbar: React.FC = () => {
                   setOpenMenu(null);
                   setShowThemeModal(true);
                 }}
-                className="cb-btn-ghost h-8 w-8 inline-flex items-center justify-center transition-colors"
-                title="设置（主题配色 · 界面缩放 · 屏幕布局 · 配置文件导出）"
+                className="cb-btn-ghost h-8 px-2.5 inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
+                title="主题配色、界面缩放、屏幕布局与配置文件"
               >
                 <Settings className="w-3.5 h-3.5" />
+                <span>设置</span>
               </button>
             </div>
             {openMenu === 'save' &&
@@ -1000,9 +1001,7 @@ export const TopToolbar: React.FC = () => {
             type="button"
             onClick={() => toggleHeaderMenu('components')}
             className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
-              openMenu === 'components' || show3DDrawer || showStoichBar || showScratchpad || showCopilotDrawer || showBatchDrawer
-                ? 'cb-major-active font-semibold'
-                : 'cb-btn-ghost'
+              openMenu === 'components' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
             title="画布附加组件开关（分子检查器 · 实验计算 · 草稿纸 · AI/查库 · 批量表）"
           >
@@ -1237,10 +1236,11 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="cb-topbar-hide-mobile cb-btn-secondary inline-flex items-center gap-1 h-7 px-2 ml-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-mono font-medium"
-          title="打开全局命令面板 (Ctrl/Cmd + K)"
+          className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-medium"
+          title="打开控制台 (Ctrl/Cmd + K)"
         >
-          <Command className="w-3 h-3" />K
+          <Terminal className="w-3.5 h-3.5" />
+          控制台
         </button>
       </div>
     </header>

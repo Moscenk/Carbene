@@ -506,23 +506,12 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             </button>
           </form>
 
-          {/* 细分分类筛选栏 */}
+          {/* 细分分类筛选栏：收藏夹置于全部分类左侧，默认仍进入全部分类 */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setCategory('all')}
-              className={`px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                category === 'all'
-                  ? 'cb-block-active font-semibold'
-                  : 'cb-btn-secondary'
-              }`}
-            >
-              全部分类
-            </button>
-            <button
-              type="button"
               onClick={() => setCategory('favorites')}
-              className={`px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] inline-flex items-center gap-1 transition-colors ${
+              className={`px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] inline-flex items-center gap-1 transition-colors ${
                 category === 'favorites'
                   ? 'cb-block-active font-semibold'
                   : 'cb-btn-secondary'
@@ -531,8 +520,19 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               <Star className="w-3 h-3 text-amber-400" fill={favoriteSubstances.length > 0 ? 'currentColor' : 'none'} />
               收藏夹
               {favoriteSubstances.length > 0 && (
-                <span className="font-mono text-[10px] opacity-80">({favoriteSubstances.length})</span>
+                <span className="font-mono text-[10px] opacity-80">{favoriteSubstances.length}</span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCategory('all')}
+              className={`px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                category === 'all'
+                  ? 'cb-block-active font-semibold'
+                  : 'cb-btn-secondary'
+              }`}
+            >
+              全部分类
             </button>
             {SUBSTANCE_CATEGORIES.map((cat) => (
               <button

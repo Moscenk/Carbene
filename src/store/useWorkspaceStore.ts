@@ -48,6 +48,7 @@ import {
   type CustomAtomDisplayOptions,
   type HydrogenDisplayMode,
 } from '../editor2d/geometry';
+import { resolveCanonicalReactionName } from '../kernel/reactionNameRegistry';
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
 export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 import { create } from 'zustand';
@@ -135,33 +136,160 @@ function buildNodeIdSetKey(ids: string[]): string {
 }
 
 /**
- * 在画布上寻找不与任何已有物质卡片重叠的空闲落点（卡片尺寸 280×244，留出 24px 净空）。
- * 彻底避免删除节点、自动排版或拖拽移动后新加物质叠压在已有卡片上的问题。
+ * 优先在当前视图中央放置新物质卡片（280×244）；若视图中央已被已有卡片或反应卡片组占据，
+ * 则自动贴近该卡片/卡片组的外侧（优先右侧、下方、左侧、上方）寻找最近且完全不重叠的落点。
  */
 function findFreeCanvasPosition(
   nodes: CanvasNode[],
-  startX = 100,
-  startY = 90
+  edges: ReactionEdge[] = [],
+  viewport?: TabViewport
 ): { x: number; y: number } {
-  const CLEAR_X = 304;
-  const CLEAR_Y = 268;
-  const STEP_X = 320;
-  const STEP_Y = 280;
-  const COLS = 5;
-  const isOccupied = (cx: number, cy: number): boolean =>
-    nodes.some((n) => Math.abs(n.x - cx) < CLEAR_X && Math.abs(n.y - cy) < CLEAR_Y);
+  const CARD_W = 280;
+  const CARD_H = 244;
+  const NODE_PAD = 24;
+  const GROUP_PAD = 36;
 
-  for (let row = 0; row < 60; row++) {
-    for (let col = 0; col < COLS; col++) {
-      const cx = startX + col * STEP_X;
-      const cy = startY + row * STEP_Y;
-      if (!isOccupied(cx, cy)) {
-        return { x: cx, y: cy };
+  const panX = viewport?.panX ?? 30;
+  const panY = viewport?.panY ?? 20;
+  const zoom = Math.max(0.2, viewport?.zoom ?? 0.95);
+  const viewW =
+    viewport?.viewW ??
+    (typeof window !== 'undefined' && window.innerWidth > 320 ? Math.max(480, window.innerWidth - 360) : 960);
+  const viewH =
+    viewport?.viewH ??
+    (typeof window !== 'undefined' && window.innerHeight > 240 ? Math.max(360, window.innerHeight - 130) : 640);
+
+  const idealX = Math.round((viewW / 2 - panX) / zoom - CARD_W / 2);
+  const idealY = Math.round((viewH / 2 - panY) / zoom - CARD_H / 2);
+
+  type Rect = { x1: number; y1: number; x2: number; y2: number };
+  const obstacles: Rect[] = nodes.map((n) => ({
+    x1: n.x - NODE_PAD,
+    y1: n.y - NODE_PAD,
+    x2: n.x + CARD_W + NODE_PAD,
+    y2: n.y + CARD_H + NODE_PAD,
+  }));
+
+  // 汇总每个连通反应卡片组（由反应边相连的 2 个及以上节点）的整体外包围盒，避免插进箭头或组内部
+  if (edges.length > 0 && nodes.length >= 2) {
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const adj = new Map<string, Set<string>>();
+    const link = (a: string, b: string) => {
+      if (!nodeById.has(a) || !nodeById.has(b) || a === b) return;
+      if (!adj.has(a)) adj.set(a, new Set());
+      if (!adj.has(b)) adj.set(b, new Set());
+      adj.get(a)!.add(b);
+      adj.get(b)!.add(a);
+    };
+    for (const e of edges) {
+      const ids = [
+        ...e.reactants.map((r) => r.node_id),
+        ...e.products.map((p) => p.node_id),
+        ...(e.catalysts ?? []).map((c) => c.node_id),
+      ];
+      for (let i = 1; i < ids.length; i++) link(ids[0], ids[i]);
+    }
+    const visited = new Set<string>();
+    for (const id of adj.keys()) {
+      if (visited.has(id)) continue;
+      const comp: CanvasNode[] = [];
+      const stack = [id];
+      visited.add(id);
+      while (stack.length > 0) {
+        const cur = stack.pop()!;
+        const cn = nodeById.get(cur);
+        if (cn) comp.push(cn);
+        for (const nb of adj.get(cur) ?? []) {
+          if (!visited.has(nb)) {
+            visited.add(nb);
+            stack.push(nb);
+          }
+        }
+      }
+      if (comp.length >= 2) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const n of comp) {
+          if (n.x < minX) minX = n.x;
+          if (n.y < minY) minY = n.y;
+          if (n.x + CARD_W > maxX) maxX = n.x + CARD_W;
+          if (n.y + CARD_H > maxY) maxY = n.y + CARD_H;
+        }
+        obstacles.push({
+          x1: minX - GROUP_PAD,
+          y1: minY - GROUP_PAD,
+          x2: maxX + GROUP_PAD,
+          y2: maxY + GROUP_PAD,
+        });
       }
     }
   }
-  const maxY = nodes.reduce((m, n) => Math.max(m, n.y), startY);
-  return { x: startX, y: maxY + STEP_Y };
+
+  const overlapsAny = (cx: number, cy: number): Rect | null => {
+    const rx1 = cx;
+    const ry1 = cy;
+    const rx2 = cx + CARD_W;
+    const ry2 = cy + CARD_H;
+    for (const ob of obstacles) {
+      if (rx1 < ob.x2 && rx2 > ob.x1 && ry1 < ob.y2 && ry2 > ob.y1) {
+        return ob;
+      }
+    }
+    return null;
+  };
+
+  // 1) 视图中央若空闲，直接放在视图中央
+  const blocking = overlapsAny(idealX, idealY);
+  if (!blocking) {
+    return { x: idealX, y: idealY };
+  }
+
+  // 2) 若视图中央被卡片或卡片组占据，优先贴近所有碰撞障碍的外侧（右/下/左/上），按距视口中心最近排序
+  const edgeCandidates: Array<{ x: number; y: number }> = [];
+  for (const ob of obstacles) {
+    if (idealX < ob.x2 && idealX + CARD_W > ob.x1 && idealY < ob.y2 && idealY + CARD_H > ob.y1) {
+      edgeCandidates.push(
+        { x: Math.round(ob.x2 + 12), y: idealY },
+        { x: idealX, y: Math.round(ob.y2 + 12) },
+        { x: Math.round(ob.x1 - CARD_W - 12), y: idealY },
+        { x: idealX, y: Math.round(ob.y1 - CARD_H - 12) },
+        { x: Math.round(ob.x2 + 12), y: Math.round(ob.y1 + GROUP_PAD) },
+        { x: Math.round(ob.x1 - CARD_W - 12), y: Math.round(ob.y1 + GROUP_PAD) }
+      );
+    }
+  }
+  edgeCandidates.sort(
+    (a, b) =>
+      Math.hypot(a.x - idealX, a.y - idealY) - Math.hypot(b.x - idealX, b.y - idealY)
+  );
+  for (const cand of edgeCandidates) {
+    if (!overlapsAny(cand.x, cand.y)) return cand;
+  }
+
+  // 3) 螺旋外扩搜索距视图中央最近的空闲槽位
+  const STEP_X = CARD_W + 32;
+  const STEP_Y = CARD_H + 32;
+  for (let ring = 1; ring <= 14; ring++) {
+    const ringPts: Array<{ x: number; y: number }> = [];
+    for (let dx = -ring; dx <= ring; dx++) {
+      for (let dy = -ring; dy <= ring; dy++) {
+        if (Math.abs(dx) !== ring && Math.abs(dy) !== ring) continue;
+        ringPts.push({ x: idealX + dx * STEP_X, y: idealY + dy * STEP_Y });
+      }
+    }
+    ringPts.sort(
+      (a, b) =>
+        Math.hypot(a.x - idealX, a.y - idealY) - Math.hypot(b.x - idealX, b.y - idealY)
+    );
+    for (const pt of ringPts) {
+      if (!overlapsAny(pt.x, pt.y)) return pt;
+    }
+  }
+
+  const maxX = obstacles.reduce((m, ob) => Math.max(m, ob.x2), idealX);
+  return { x: Math.round(maxX + 16), y: idealY };
 }
 
 function snapshotMissingSpecies(node: CanvasNode, coeff?: number): MissingSpeciesSnapshot {
@@ -293,6 +421,8 @@ export interface TabViewport {
   panX: number;
   panY: number;
   zoom: number;
+  viewW?: number;
+  viewH?: number;
 }
 
 export interface WorkspaceTabItem {
@@ -426,6 +556,7 @@ function savePersistedWorkspaceTabs(
         doc: docSnap,
         activeNodeId: t.id === activeTabId ? activeNodeId : t.activeNodeId,
         viewport: t.viewport,
+        filePath: t.filePath ?? null,
       };
     });
     let serialized = JSON.stringify({ tabs: compact, activeTabId });
@@ -1850,10 +1981,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   addBlankNode: (x, y, title) => {
-    const { doc } = get();
+    const { doc, tabs, activeTabId } = get();
+    const activeViewport = tabs.find((t) => t.id === activeTabId)?.viewport;
     const id = `node-${Date.now()}`;
     const freePos =
-      x === undefined || y === undefined ? findFreeCanvasPosition(doc.nodes, 120, 120) : null;
+      x === undefined || y === undefined ? findFreeCanvasPosition(doc.nodes, doc.edges, activeViewport) : null;
     const offsetX = x ?? freePos!.x;
     const offsetY = y ?? freePos!.y;
     const newNode: CanvasNode = {
@@ -1889,10 +2021,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   addPresetSubstanceNode: async (opts) => {
-    const { doc } = get();
+    const { doc, tabs, activeTabId } = get();
+    const activeViewport = tabs.find((t) => t.id === activeTabId)?.viewport;
     const id = `node-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const sysPreset = generateSystematicNameOffline(opts.graph);
-    const freePos = findFreeCanvasPosition(doc.nodes, 80, 70);
+    const freePos = findFreeCanvasPosition(doc.nodes, doc.edges, activeViewport);
     const newNode: CanvasNode = {
       id,
       title: opts.title,
@@ -2345,10 +2478,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             if (topValid) {
               const labelCore =
                 topValid.reactionLabel || topValid.displayLabel || topValid.smiles;
-              const nextTitle =
-                topValid.deltaGSource === 'Inorganic-GEM'
-                  ? `热力学平衡推演：${labelCore}`
-                  : `反应推演：${labelCore}`;
+              const nextTitle = resolveCanonicalReactionName(
+                labelCore,
+                topValid.deltaGSource === 'Inorganic-GEM' ? 'inorganic_gem' : undefined
+              );
               const nextTier: 'high' | 'competing' =
                 topValid.score >= 80 &&
                 (topValid.deltaGKjMol === null || topValid.deltaGKjMol < 0)
@@ -6954,7 +7087,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // 回退离线规则名
     }
 
-    const freePos = findFreeCanvasPosition(doc.nodes, 100, 90);
+    const { tabs: curTabs, activeTabId: curActiveTabId } = get();
+    const activeViewport = curTabs.find((t) => t.id === curActiveTabId)?.viewport;
+    const freePos = findFreeCanvasPosition(doc.nodes, doc.edges, activeViewport);
     const newNode: CanvasNode = {
       id,
       title: resolvedTitle,
@@ -7086,17 +7221,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           recomputed = normalizedDoc;
         }
         const resolvedPath = (lower === 'r2c' || lower === 'chemdoc') && filePath ? filePath : null;
+        const fileBaseTitle = fileName.replace(/\.(r2c|chemdoc|json)$/i, '').trim();
+        const tabTitle = fileBaseTitle || recomputed.title || '工作区';
+        const titledDoc: CanvasDocument = { ...recomputed, title: tabTitle };
         set((st) => ({
-          doc: recomputed,
-          activeNodeId: recomputed.nodes[0]?.id ?? '',
+          doc: titledDoc,
+          activeNodeId: titledDoc.nodes[0]?.id ?? '',
           editingNodeId: null,
           tabs: st.tabs.map((t) =>
             t.id === st.activeTabId
               ? {
                   ...t,
-                  title: recomputed.title || t.title,
-                  doc: recomputed,
-                  activeNodeId: recomputed.nodes[0]?.id ?? '',
+                  title: tabTitle,
+                  doc: titledDoc,
+                  activeNodeId: titledDoc.nodes[0]?.id ?? '',
                   filePath: resolvedPath,
                 }
               : t
@@ -7164,10 +7302,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       set({ statusMessage: '已取消保存' });
       return;
     }
-    void dbSaveProject(doc).catch(() => {});
+    const savedBaseName = savedPath.split(/[\\/]/).pop()?.replace(/\.(r2c|chemdoc)$/i, '').trim() || doc.title;
+    const titledDoc: CanvasDocument = { ...doc, title: savedBaseName };
+    void dbSaveProject(titledDoc).catch(() => {});
     set((st) => ({
+      doc: titledDoc,
       tabs: st.tabs.map((t) =>
-        t.id === activeTabId ? { ...t, filePath: savedPath } : t
+        t.id === activeTabId ? { ...t, title: savedBaseName, doc: titledDoc, filePath: savedPath } : t
       ),
       statusMessage: `已保存工程文件：${savedPath}`,
     }));
@@ -7191,11 +7332,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       serializeR2cProject(targetDoc)
     );
     if (savedPath) {
+      const savedBaseName = savedPath.split(/[\\/]/).pop()?.replace(/\.(r2c|chemdoc)$/i, '').trim() || targetDoc.title;
+      const titledDoc: CanvasDocument = { ...targetDoc, title: savedBaseName };
       set((st) => ({
-        tabs: st.tabs.map((t) => (t.id === tabId ? { ...t, filePath: savedPath } : t)),
+        doc: tabId === activeTabId ? titledDoc : st.doc,
+        tabs: st.tabs.map((t) => (t.id === tabId ? { ...t, title: savedBaseName, doc: titledDoc, filePath: savedPath } : t)),
         statusMessage: `已保存工程文件：${savedPath}`,
       }));
-      void dbSaveProject(targetDoc).catch(() => {});
+      void dbSaveProject(titledDoc).catch(() => {});
       return true;
     }
     return false;
@@ -7777,7 +7921,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         (target.viewport &&
           target.viewport.panX === viewport.panX &&
           target.viewport.panY === viewport.panY &&
-          target.viewport.zoom === viewport.zoom)
+          target.viewport.zoom === viewport.zoom &&
+          target.viewport.viewW === viewport.viewW &&
+          target.viewport.viewH === viewport.viewH)
       ) {
         return s;
       }

@@ -1,5 +1,7 @@
 import * as OCL from 'openchemlib';
 import { identifyCatalyst } from './catalystRegistry';
+import { resolveCanonicalReactionName } from './reactionNameRegistry';
+import { formatDisplayFormulaSubscript } from './physicalStateEngine';
 import { estimateReactionDeltaGBenson } from './thermoGroupEstimator';
 import {
   estimateWebLiteReactionDeltaG,
@@ -337,6 +339,16 @@ export function checkCandidateExcessAtoms(
         (carbonBearingReactants === 1 && rC > 0 && pC > rC && pC < rC * 2)
       ) {
         excesses.push(`${sym}: 反应物${rVal}/产物${pVal}（骨架未增长或非整倍增碳，疑为 AI 幻觉）`);
+      }
+    }
+  }
+  // 当已检测到超额原子时，同步补全反应物中丢失的重杂原子（如 Br: 反应物1/产物0）以便审计完整
+  if (excesses.length > 0) {
+    for (const [z, rVal] of Array.from(rCounts.entries()).sort((a, b) => a[0] - b[0])) {
+      if (z === 1 || z === 6) continue;
+      const pVal = pCounts.get(z) ?? 0;
+      if (rVal > 0 && pVal === 0) {
+        excesses.push(`${elementByNum(z).symbol}: 反应物${rVal}/产物0`);
       }
     }
   }
@@ -1121,6 +1133,46 @@ export async function runStage2ReactionVerification(
               }
               return inorganicFormulaToSmiles(s || fallbackFormula);
             };
+            const formatGemEquationInteger = (rawEq: string): string => {
+              if (!rawEq || !rawEq.includes('->')) return rawEq;
+              const [lhsRaw, rhsRaw] = rawEq.split('->').map((s) => s.trim());
+              if (!lhsRaw || !rhsRaw) return rawEq;
+              const parseSide = (side: string) =>
+                side.split(/\s+\+\s+/).map((tok) => {
+                  const m = /^(\d+(?:\.\d+)?)\s+(.+)$/.exec(tok.trim());
+                  const coeff = m ? parseFloat(m[1]) : 1;
+                  const body = (m ? m[2] : tok.trim()).trim();
+                  const pm = /^(.+?)(\([sglaq]+\))$/i.exec(body);
+                  const rawF = pm ? pm[1].trim() : body;
+                  const phaseTag = pm ? pm[2] : '';
+                  const niceF = rawF === 'Fe2O12S3' ? 'Fe₂(SO₄)₃' : formatDisplayFormulaSubscript(rawF);
+                  return { coeff: Number.isFinite(coeff) && coeff > 0 ? coeff : 1, formula: `${niceF}${phaseTag}` };
+                });
+              const lhs = parseSide(lhsRaw);
+              const rhs = parseSide(rhsRaw);
+              const allCoeffs = [...lhs.map((x) => x.coeff), ...rhs.map((x) => x.coeff)];
+              let mult = 1;
+              for (let k = 1; k <= 24; k++) {
+                if (allCoeffs.every((c) => Math.abs(c * k - Math.round(c * k)) < 0.03)) {
+                  mult = k;
+                  break;
+                }
+              }
+              const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+              const scaled = allCoeffs.map((c) => Math.max(1, Math.round(c * mult)));
+              const g = scaled.reduce((acc, v) => gcd(acc, v), scaled[0] ?? 1) || 1;
+              const fmtTerm = (t: { coeff: number; formula: string }) => {
+                const n = Math.max(1, Math.round((t.coeff * mult) / g));
+                return n > 1 ? `${n} ${t.formula}` : t.formula;
+              };
+              return `${lhs.map(fmtTerm).join(' + ')} → ${rhs.map(fmtTerm).join(' + ')}`;
+            };
+            const niceEqText = formatGemEquationInteger(eqText);
+            const canonicalGemName = resolveCanonicalReactionName(
+              inorganicGemResult!.summaryZh || niceEqText,
+              'inorganic_gem'
+            );
+            const isDryGemInWater = conditions.solvent === 'water';
             const pureMainSmiles = sanitizeGemSmiles(
               mainP.smiles,
               mainP.formula || mainP.displayFormula
@@ -1129,11 +1181,11 @@ export async function runStage2ReactionVerification(
               typeof dgKj === 'number' && Number.isFinite(dgKj) ? dgKj : null;
             return {
               smiles: pureMainSmiles,
-              displayLabel: mainP.moles > 1 ? `${mainP.moles} ${mainLabel}` : mainLabel,
-              score: missingThermoData ? 45.0 : 94.0,
+              displayLabel: niceEqText || (mainP.moles > 1 ? `${Math.round(mainP.moles)} ${mainLabel}` : mainLabel),
+              score: missingThermoData ? 45.0 : isDryGemInWater ? 76.0 : 94.0,
               deltaGKjMol: missingThermoData ? null : saneDgKj,
               deltaGSource: 'Inorganic-GEM',
-              reactionLabel: eqText || '无机热力学平衡',
+              reactionLabel: canonicalGemName,
               isRuleMatch: mode === 'verify',
               reactantNodeIds: rNodeIds && rNodeIds.length > 0 ? rNodeIds : undefined,
               reactantCoeffs: rCoeffs && rCoeffs.length > 0 ? rCoeffs : undefined,
@@ -1156,11 +1208,15 @@ export async function runStage2ReactionVerification(
                         ? `缺 ${species} 热力学基线 · 仅供参考`
                         : '热力学基线缺失 · 仅供参考';
                     })()
-                  : '严格原子守恒 · 热力学平衡解',
+                  : isDryGemInWater
+                    ? '干态纯相平衡解 · 水相需计入溶解与水解'
+                    : '严格原子守恒 · 整数配平',
                 rationale: inorganicGemResult!.diagnostics.join('；') || inorganicGemResult!.summaryZh,
               },
               consensusLevel: 'single_track_verified',
-              consensusNote: eqText || inorganicGemResult!.summaryZh,
+              consensusNote: isDryGemInWater
+                ? '按干态纯相热力学基准求解，水相中可溶盐与金属水解可能改变实际析出形态'
+                : '严格原子守恒热力学平衡解',
               tracks: ['无机 GEM'],
             };
           };
@@ -2198,7 +2254,14 @@ export async function runStage2ReactionVerification(
   let consensusSummary: string | undefined;
   if (graphEditTrackInputs.length > 0 || (aiCandidates.length > 0 && participatingTrackSet.size >= 2)) {
     const t5Inputs: TrackCandidateInput[] = aiCandidates.map((c, idx) => ({
-      track: usedFukuiBeXtb && !t5Ran ? 'xtb_thermo' : t5Ran ? 'reaction_t5' : 'xtb_thermo',
+      track:
+        c.deltaGSource === 'Inorganic-GEM'
+          ? 'inorganic_gem'
+          : usedFukuiBeXtb && !t5Ran
+            ? 'xtb_thermo'
+            : t5Ran
+              ? 'reaction_t5'
+              : 'rule_engine',
       smiles: c.smiles,
       rank: idx + 1,
       rawScore: c.score,
@@ -2255,7 +2318,12 @@ export async function runStage2ReactionVerification(
                     cand.deltaGDaggerKjMol = Math.round(barRes.barrierKjMol * 10) / 10;
                     cand.barrierSource = 'Barrier-GNN';
                   }
-                  notes.push(`Ea≈${barRes.barrierKjMol.toFixed(0)} kJ/mol (T_opt≈${barRes.optimalTempC.toFixed(0)}°C)`);
+                  const suppressOptTemp = /共轭二烯|1,2-动力学|1,2-加成/.test(opts.stage1ReactionClass ?? '') || /共轭二烯/.test(cand.reactionLabel ?? '');
+                  notes.push(
+                    suppressOptTemp
+                      ? `Ea≈${barRes.barrierKjMol.toFixed(0)} kJ/mol`
+                      : `Ea≈${barRes.barrierKjMol.toFixed(0)} kJ/mol (T_opt≈${barRes.optimalTempC.toFixed(0)}°C)`
+                  );
                   if (barRes.barrierKjMol > 135 && conditions.tempK < 340) {
                     cand.score = Math.max(0.05, cand.score * 0.88);
                     notes.push('常温能垒偏高');
@@ -2306,6 +2374,9 @@ export async function runStage2ReactionVerification(
       if (topFused) {
         aiTopSmiles = topFused.smiles;
         aiConfidence = topFused.score;
+        if (realPathBarrierKj === null && typeof topFused.deltaGDaggerKjMol === 'number' && Number.isFinite(topFused.deltaGDaggerKjMol)) {
+          realPathBarrierKj = topFused.deltaGDaggerKjMol;
+        }
         if (topFused.consensusLevel === 'multi_track_consensus') {
           aiVerdict = 'verified';
         }
@@ -2324,6 +2395,10 @@ export async function runStage2ReactionVerification(
     );
     const filteredCandidates: Stage2CandidateEval[] = [];
     for (const cand of aiCandidates) {
+      if (cand.atomMismatchWarning) {
+        filteredCandidates.push(cand);
+        continue;
+      }
       const audit = auditUnchangedReactantsForCandidate({
         reactantNodes,
         reactantSmiles: reactantSmilesAll,
@@ -2520,11 +2595,11 @@ export async function runStage2ReactionVerification(
         );
         if (sumP !== null) {
           const deltaEKj = (sumP - reactantXtbSum) * HARTREE_TO_KJ_MOL;
-          const gasProducts = productBlueprints.filter((bp) => {
-            const f = computeSummary(bp.graph).formula;
-            return f === 'H2' || f === 'CO2' || f === 'CH4' || f === 'NH3';
-          }).length;
-          const entropyCorrection = -conditions.tempK * gasProducts * 0.1307;
+          const sumReactCoeffs = reactantNodes.reduce((acc, _, idx) => acc + (opts.reactantCoeffs?.[idx] ?? 1), 0);
+          const sumProdCoeffs = productBlueprints.reduce((acc, _, idx) => acc + (opts.productCoeffs?.[idx] ?? 1), 0);
+          const deltaN = sumProdCoeffs - sumReactCoeffs;
+          const entropyUnit = alpbSolvent ? 0.085 : 0.135;
+          const entropyCorrection = -conditions.tempK * deltaN * entropyUnit;
           const mediumCorr = computeCondensedPhaseDrivingCorrection(
             reactantNodes.map((n) => n.graph),
             productBlueprints.map((bp) => bp.graph),
@@ -2569,7 +2644,7 @@ export async function runStage2ReactionVerification(
             deltaGSource = 'GFN2-xTB';
             usedXtb = true;
             details.push(
-              `GFN2-xTB${alpbSolvent ? ` (--alpb ${alpbSolvent})` : ''} 热力学筛选完成（${conditions.tempK} K）：原始 ΔE = ${deltaEKj > 0 ? '+' : ''}${deltaEKj.toFixed(1)} kJ/mol${mediumCorr ? ` + ${mediumCorr.reason}（ΔG_med = ${mediumDeltaG > 0 ? '+' : ''}${mediumDeltaG.toFixed(1)} kJ/mol）` : ''}，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
+              `GFN2-xTB${alpbSolvent ? ` (--alpb ${alpbSolvent})` : ''} 热力学筛选完成（${conditions.tempK} K）：原始 ΔE = ${deltaEKj > 0 ? '+' : ''}${deltaEKj.toFixed(1)} kJ/mol${Math.abs(entropyCorrection) >= 0.5 ? `，平动/转动熵项 -TΔS ≈ ${entropyCorrection > 0 ? '+' : ''}${entropyCorrection.toFixed(1)} kJ/mol（Δn = ${deltaN > 0 ? '+' : ''}${deltaN}）` : ''}${mediumCorr ? ` + ${mediumCorr.reason}（ΔG_med = ${mediumDeltaG > 0 ? '+' : ''}${mediumDeltaG.toFixed(1)} kJ/mol）` : ''}，估算 ΔG ≈ ${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol.toFixed(1)} kJ/mol`
             );
           }
         }
@@ -2578,11 +2653,13 @@ export async function runStage2ReactionVerification(
           `GFN2-xTB 热力学计算未完成，回退至 L1 估算：${e instanceof Error ? e.message : String(e)}`
         );
       }
-    } else if (opts.enableXtbThermo) {
+    } else if (opts.enableXtbThermo && canUseXtb && reactantXtbSum === null) {
+      details.push('GFN2-xTB 反应物基准能量未收敛，已自动切换至热力学基准');
+    } else if (opts.enableXtbThermo && !canUseXtb) {
       details.push(
         tauri
-          ? '未检测到本地 xtb 可执行文件，已回退至 L1 键能 + 熵变估算（可在「引擎与导出」中一键安装 GFN2-xTB）'
-          : '浏览器环境使用 L1 键能 + 气体熵变快速估算 ΔG（桌面端安装 xTB 后自动切换为 GFN2-xTB 实算）'
+          ? '未检测到本地 xtb，已回退至热力学估算，可在计算引擎中心一键安装'
+          : '浏览器环境使用热力学快速估算 ΔG'
       );
     }
 

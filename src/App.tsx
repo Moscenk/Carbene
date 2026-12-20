@@ -104,7 +104,9 @@ export const App: React.FC = () => {
   const showWorkbenchModal = useWorkspaceStore((s) => s.showWorkbenchModal);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
+  const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
+  const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const refreshActive3D = useWorkspaceStore((s) => s.refreshActive3D);
   const refreshReactionModelStatus = useWorkspaceStore((s) => s.refreshReactionModelStatus);
@@ -857,20 +859,35 @@ export const App: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3 shrink-0 min-w-0">
-          <span className="truncate max-w-[360px] min-w-0 text-slate-300">{statusMessage}</span>
-          {isTauriRuntime() ? (
-            <button
-              type="button"
-              onClick={openEnginesModal}
-              title="点击打开计算引擎中心（配置/安装 ReactionT5、GFN2-xTB、OpenBabel）"
-              className="cb-btn-secondary hidden md:inline-flex items-center gap-1 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors"
-            >
-              <Cpu className="w-3 h-3" />
-              {isReactionModelReady(reactionModelStatus) ? 'ReactionT5✓' : 'ReactionT5○'} ·{' '}
-              {capabilities?.xtb.available ? 'xTB✓' : 'xTB○'} ·{' '}
-              {capabilities?.obabel.available ? 'OpenBabel✓' : 'OpenBabel○'}
-            </button>
-          ) : (
+          <span className="text-slate-300 whitespace-nowrap" title={statusMessage}>
+            {statusMessage}
+          </span>
+          {isTauriRuntime() ? (() => {
+            const extItems = [
+              Boolean(kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000),
+              Boolean(capabilities?.xtb?.available),
+              Boolean(graphEditModelStatus?.onnxReady),
+              isReactionModelReady(reactionModelStatus),
+              Boolean(capabilities?.obabel?.available),
+            ];
+            const installedExtCount = extItems.filter(Boolean).length;
+            const missingExtCount = extItems.length - installedExtCount;
+            return (
+              <button
+                type="button"
+                onClick={openEnginesModal}
+                title="点击管理本机计算引擎与扩展组件"
+                className="cb-btn-secondary hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors shrink-0"
+              >
+                <Cpu className="w-3 h-3" />
+                <span>已安装 {installedExtCount}/{extItems.length} 扩展</span>
+                <span className="text-emerald-400 font-bold">✓</span>
+                {missingExtCount > 0 && (
+                  <span className="text-rose-400 font-bold">✗ {missingExtCount}</span>
+                )}
+              </button>
+            );
+          })() : (
             <a
               href="https://github.com/Moscenk/Carbene/releases/latest"
               target="_blank"
