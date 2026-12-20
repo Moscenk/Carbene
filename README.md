@@ -37,15 +37,17 @@
 
 > **Logo 的由来**：图标是按真实键角绘制的三线态亚甲基（`:CH₂`），两条 C–H 键夹角精确为 **133.7°**（实验测得的 X̃ ³B₁ 基态平衡键角）。项目取名 Carbene（卡宾），代表它既能画常见有机分子，也能直接处理自由基、卡宾与过渡金属配合物。图形固定采用**纯白方底 + 纯黑折线 + 纯红双电子点**（`#FFFFFF / #000000 / #FF0000`，无任何混色）；深色模式下仅将黑白互换为 `#000000 / #FFFFFF`，红色保持不变。
 
-![Carbene v0.9.3 瑞士包豪斯架构：16/24/32 本地 ONNX 模型矩阵、多模型交叉核查、高中化学 Web 100% 通过与全平台分级](docs/assets/editions-architecture-v093.png)
+![Carbene v0.9.9 瑞士包豪斯架构：Cloudflare Pages + D1 56.7 万物质库、全平台 31+1 ONNX 推理矩阵、VSEPR/GHS 严谨度升级与三端分级](docs/assets/editions-architecture-v099.png)
 
-![Carbene v0.9.1 瑞士包豪斯暖白工作台：全新无箭头极简顶栏（空格全显搜索 · 收藏夹 · 独立组件 · 工具箱 · 保存/导出多格式 · 设置）、左下纯文字操作坞（含外观显示与图文说明书）及右下八象限漫游与直编缩放坞](docs/assets/screenshot-carbene-route.png)
+![Carbene v0.9.9 瑞士包豪斯暖白工作台：无箭头极简顶栏（空格全显搜索 · 收藏夹 · 工具箱 · 保存/导出多格式 · 设置）、左下纯文字操作坞（含外观显示与新版图文说明书）及右下八象限漫游与直编缩放坞](docs/assets/screenshot-carbene-route.png)
+
+![Carbene v0.9.9 全新 5 标签页浅色包豪斯图文说明书：画布与漫游 · 绘制与编辑 · 反应推演 · 工具库 · 快捷键与版本对照](docs/assets/screenshot-manual.png)
 
 <p align="center">
-  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v0.9.1 移动端竖屏模式（390×844）：双行无重叠底部操作坞与边界自适应上拉外观面板" width="320" />
+  <img src="docs/assets/screenshot-portrait-mobile.png" alt="Carbene v0.9.9 移动端竖屏模式（390×844）：双行无重叠底部操作坞与边界自适应上拉外观面板" width="320" />
 </p>
 
-![Carbene v0.9.0 宏观实验引擎（Macro Lab）：自适应动力学时间轴、干态试管/液相烧瓶/集气装置、实时色变与气体产率曲线](docs/assets/screenshot-macro-lab.png)
+![Carbene v0.9.9 宏观实验引擎（Macro Lab）：自适应动力学时间轴、干态试管/液相烧瓶/集气装置、实时色变与气体产率曲线](docs/assets/screenshot-macro-lab.png)
 
 ---
 
@@ -214,7 +216,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 点击任意元素一键展开完整大学化学原子结构与周期律详情：包含完整/简写电子排布、K–Q 壳层分布、**洪特规则轨道盒与未成对电子/顺逆磁性判定**、最外层电子四量子数 $(n, l, m_l, m_s)$、20 种异常构型（如 `Cr / Cu / Au` 等）标注，以及 Pauling 电负性、第一电离能、第一电子亲和能、共价/范德华半径、熔沸点、密度、晶体结构、常见氧化态与无机化学要点；
   - 支持 **8 种周期律热图着色视图**（`分类` / `s·p·d·f 分区` / `电负性` / `第一电离能` / `第一电子亲和能` / `原子半径` / `熔点` / `沸点`），并可直接向画布或编辑器填入元素。
 
-![Carbene v0.8.2 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（选中 Cr(24) 展示电负性热图、3d⁵4s¹ 半满异常构型、洪特规则轨道盒、6 个未成对电子顺磁性、四量子数与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
+![Carbene v0.9.9 大学化学级交互式元素周期表：8 种周期律热图着色模式与可展开三栏详情（选中 Cr(24) 展示电负性热图、3d⁵4s¹ 半满异常构型、洪特规则轨道盒、6 个未成对电子顺磁性、四量子数与熔沸点等物理常数）](docs/assets/screenshot-periodic-table.png)
 
 - **瑞士包豪斯四阶语义配色与全站 UI 精修（6 套主题全量 WCAG 通过）**：
   - 确立清晰一致的**黑 / 红 / 蓝 / 白四阶视觉规范**：**纯黑底白字**用于全部主行动按钮（如 `+ 添加物质`、`导出实验单`、确认/运行主 CTA）与 `DESKTOP / WEB / MOBILE` 平台徽标；**包豪斯红**用于全部**大类选择**按钮/线/图标/字体（顶栏面板与菜单激活态、画布主标签顶线、检查器大类标签底线、画布选择/拖动模式、周期表 8 种热图大类切换、外观风格切换与焦点线，以及危险操作）；**实心深蓝白字**保留给**细分选择**（细分类筛选、缩放档位、视图开关、单个元素选中等，同步适配全部 6 套主题，WCAG 对比度 `6.39:1 – 15.41:1`）；**纯白底色**用于顶部「加入画布」与次级按钮；
@@ -309,9 +311,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **Tier 1 离线核心数据库（v2.0.0，`carbene_core.sqlite`）**：桌面端支持读取 `<data_dir>/kb/carbene_core.sqlite`（内置在 Release 全量便携包/安装包中，或可在百科点击「导入 Tier 1 离线库」选择 `carbene-tier1-core-v2.0.0.zip` 安装），收录 **567,468 条去重物质**（10,000+ Tier 0 + 557,468 PubChemLite `2026-05-29` Tier 1，含结构化 `GHS 码` 与 `XLogP`）及 **12 张开源化学参考表**（NASA Glenn CEA 无机热力学 2,030 条、标准电极电势 E° 98 条、K<sub>sp</sub>、pK<sub>a</sub>、溶剂 NMR 残留峰、IR/NMR 参考等）。经 256 MB mmap 与严格索引改造，预热检索仅 **`0.46–0.99 ms`**。
 - **PubChem 在线兜底**：离线未收录的极冷门物质自动联网检索 PubChem（覆盖 1.19 亿化合物 + GHS 安全摘要，中文名经 Wikidata 自动映射）。
 
-![Carbene v0.8.1「添加物质到画布」：桌面端 5×20 网格展示精选高频试剂、CAS 编号、GHS 危害标签与一键「+ 加入」](docs/assets/screenshot-quick-add.png)
+![Carbene v0.9.9「添加物质到画布」：桌面端 5×20 网格展示精选高频试剂、去重 CAS 编号、清洗后常规化学式与 GHS 危害标签](docs/assets/screenshot-quick-add.png)
 
-![Carbene v0.8.1 离线化学物质百科：左侧检索列表与右侧 1:2「宏观试剂瓶形态 + 微观电子结构」双卡对照（以 m-CPBA 间氯过氧苯甲酸为例）](docs/assets/screenshot-encyclopedia.png)
+![Carbene v0.9.9 离线/云端化学物质百科：支持 Cloudflare D1 567,468 条全库检索、常规分子式展示（SO₂ / COCl₂ / H₂SO₄）与清洗后 GHS 安全标签](docs/assets/screenshot-encyclopedia.png)
 
 #### 6. AI 化学副驾驶（支持本地模型与自定义 API）
 - 不内置任何私有 Key；所有密钥仅保存于本机 `data/config.json`。
@@ -322,7 +324,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **宏观实验过程模拟器（Macro Lab）**：内置 5 种可交互玻璃仪器装置与 3 种投料顺序，结合 Eyring 能垒 $\Delta G^\ddagger$ 曲线推演实时转化率、绝热温升 $\Delta T$、密度分层/析晶/产气现象以及基于 $\text{p}K_a$/$\text{Log}D$ 的萃取分液预测，并一键导出标准操作规程（SOP）。
 - **一键 ELN 实验单导出**：底部投料收率栏（`StoichBar`）与导出中心可按百科密度自动将液体投料质量换算为精确体积（`mL` / `μL`），汇集绿色化学评级、同锅安全警告与反应路线 ACS 矢量图，支持导出 **Markdown (`.md`)**、**打印版实验单 (`.html`/PDF)** 与 **Excel 投料表 (`.csv`)**。
 
-![Carbene v0.8.1 宏观实验过程模拟器（Macro Lab）：SVG 装置动态分层与产气、Eyring ΔG‡ 转化进度拖拽及绝热温升实时评估](docs/assets/screenshot-macro-lab.png)
+![Carbene v0.9.9 宏观实验过程模拟器（Macro Lab）：SVG 装置动态分层与产气、Eyring ΔG‡ 转化进度拖拽及绝热温升实时评估](docs/assets/screenshot-macro-lab.png)
 - **科研导出、独立引擎中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.r2c` / `.chemdoc` 工程文件；顶栏将「**期刊/论文导出**」与「**本地计算引擎中心**」彻底解耦；内置 6 套配色分为**鲜明**（`暖白` 默认、`冷白`、`暗夜`）与**朴素**（`温馨`、`护眼`、`灰阶`），支持一键「鲜明 / 朴素」切换并通过全量 WCAG 对比度门禁。
 - **三档发行版与 Windows NSIS 组件安装器（模型全部外置 `sidecar/models/`，主程序体积零增长）**：
   - **Lite 轻量核心版（16 模型）**（`portable-lite.zip`，`< 50 MB`）：核心程序 + `onnxruntime.dll` + 16 个轻量本地 ONNX 模型（同步 Web Demo 能力），不含 56.7 万离线 SQLite 库 / xTB / T5 权重；
