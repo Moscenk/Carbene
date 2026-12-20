@@ -73,6 +73,8 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 常规化学式展示与 Hill 检索解耦（`H₂O₄S → H₂SO₄`、`O₂S → SO₂`、`CCl₂O → COCl₂`、`CH₂O₃ → H₂CO₃`、`CK₂O₃ → K₂CO₃` 等，原 Hill 式保留在别名中供检索）；同 CAS 自动去重（保留稀/浓酸并列条目）；
   - 修正丁烷裸标致突变、乙烷误标刺激性/冗余易燃标签，统一极易燃气体词表并补齐轻烃窒息提示与规范 `H281` 措辞；隔离自动导入占位词条（徽章改为 `收录` 而非 `精选`）；
   - 分子卡片 3D 检查器修复 Wheland σ-络合物构象缓存混杂问题；点击单卡片查看完整详情面板与独立草稿本合一。
+- **桌面端统一网络代理设置（无 / 系统代理 / 手动填写）**：
+  - 「设置」新增网络代理栏目，支持**无代理直连**、**系统代理**（自动读取 Windows 系统代理及环境变量，默认）与**手动填写**（支持 `http://` / `https://` / `socks5://`），统一生效于 OpenBabel / xTB / ONNX 模型 / Tier 1 离线库下载、版本更新检查与外部 AI 接口（本地 `localhost` / `127.0.0.1` 模型服务自动直连），并随配置文件导出/导入持久化。
 - **浅色系 5 目录图文说明书**：
   - 全面扩充应用内说明书至 5 大目录覆盖 v0.9.9 全部功能，并将全部内置 SVG 示意图升级为暖白纸面浅色包豪斯风格。
 
@@ -392,6 +394,8 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - Fixes VSEPR/hybridization reporting for monatomic ions (`K⁺` → N/A instead of `sp / 180°`), terminal 1-coordinate atoms (`=O / -O⁻` → terminal atom, no bogus bent geometry), and resonance-equivalent oxyanions/carboxylates (`SO₄²⁻`, `CO₃²⁻`, `NO₃⁻`, `PO₄³⁻`, `ClO₄⁻`, `RCOO⁻`).
   - Removes spurious octet lone-pair dots from elemental/metallic atoms (`Fe`, `Cu`, `Zn`, `Mg`, etc.) in both Rust `chem-core` and 2D rendering, adding a subtle superscript `*` with valence-configuration hover tooltip when lone-pair display is enabled.
   - Unifies `ΔG` sign handling between the reaction coordinate energy profile (`P (ΔG ...)`) and the primary thermodynamic card.
+- **Desktop Unified Network Proxy Settings (`None` / `System Proxy` / `Manual`)**:
+  - Adds a Network Proxy section in Settings supporting **None (Direct)**, **System Proxy** (auto-detecting Windows system proxy & env vars by default), and **Manual** (`http://`, `https://`, `socks5://`) across OpenBabel, xTB, ONNX model, Tier 1 SQLite downloads, update checks, and external AI APIs (while automatically bypassing proxy for local `localhost` / `127.0.0.1` AI servers), persisted in config export/import.
 - **Substance Encyclopedia Cleanup & Light-Theme 5-Chapter Manual**:
   - Decouples conventional display formulas (`H₂SO₄`, `SO₂`, `COCl₂`, `H₂CO₃`, `K₂CO₃`) from Hill-order search aliases, deduplicates identical-CAS entries (while preserving dilute/concentrated acid variants), fixes conditional/mismapped GHS hazard labels (e.g., pure n-Butane & Ethane), separates auto-imported stubs from curated entries, and upgrades the in-app manual to 5 chapters with crisp light-theme Bauhaus SVG diagrams.
 

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
 use chem_core::{parse_smiles, ChemGraph};
@@ -940,6 +940,111 @@ fn normalize_proxy_url(raw: &str) -> Option<String> {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkProxyStatus {
+    pub mode: String,
+    pub url: String,
+    pub effective_proxy: Option<String>,
+    pub system_proxy: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct NetworkProxyState {
+    mode: String,
+    url: String,
+}
+
+fn network_proxy_store() -> &'static RwLock<NetworkProxyState> {
+    static STORE: OnceLock<RwLock<NetworkProxyState>> = OnceLock::new();
+    STORE.get_or_init(|| {
+        RwLock::new(NetworkProxyState {
+            mode: "system".to_string(),
+            url: String::new(),
+        })
+    })
+}
+
+pub fn set_network_proxy_config(mode: &str, url: &str) -> NetworkProxyStatus {
+    let norm_mode = match mode.trim().to_ascii_lowercase().as_str() {
+        "none" | "off" | "direct" => "none",
+        "manual" | "custom" => "manual",
+        _ => "system",
+    }
+    .to_string();
+    let norm_url = url.trim().to_string();
+    if let Ok(mut guard) = network_proxy_store().write() {
+        guard.mode = norm_mode;
+        guard.url = norm_url;
+    }
+    get_network_proxy_status()
+}
+
+pub fn get_network_proxy_status() -> NetworkProxyStatus {
+    let (mode, url) = network_proxy_store()
+        .read()
+        .map(|g| (g.mode.clone(), g.url.clone()))
+        .unwrap_or_else(|_| ("system".to_string(), String::new()));
+    let system_proxy = detect_system_proxy();
+    let effective_proxy = match mode.as_str() {
+        "none" => None,
+        "manual" => normalize_proxy_url(&url),
+        _ => system_proxy.clone(),
+    };
+    NetworkProxyStatus {
+        mode,
+        url,
+        effective_proxy,
+        system_proxy,
+    }
+}
+
+pub fn resolve_effective_proxy() -> Option<String> {
+    let (mode, url) = network_proxy_store()
+        .read()
+        .map(|g| (g.mode.clone(), g.url.clone()))
+        .unwrap_or_else(|_| ("system".to_string(), String::new()));
+    match mode.as_str() {
+        "none" => None,
+        "manual" => normalize_proxy_url(&url),
+        _ => detect_system_proxy(),
+    }
+}
+
+fn is_loopback_target(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"))
+        .unwrap_or(&lower);
+    let host_port = rest.split('/').next().unwrap_or("");
+    let host = if host_port.starts_with('[') {
+        host_port.split(']').next().unwrap_or("").trim_start_matches('[')
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    matches!(host, "localhost" | "127.0.0.1" | "::1" | "0.0.0.0")
+}
+
+pub fn apply_network_proxy(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    if let Some(proxy_url) = resolve_effective_proxy() {
+        if let Ok(p) = reqwest::Proxy::all(&proxy_url) {
+            return builder.proxy(p);
+        }
+    }
+    builder.no_proxy()
+}
+
+pub fn apply_network_proxy_for_url(
+    builder: reqwest::ClientBuilder,
+    target_url: &str,
+) -> reqwest::ClientBuilder {
+    if is_loopback_target(target_url) {
+        return builder.no_proxy();
+    }
+    apply_network_proxy(builder)
+}
+
 fn detect_system_proxy() -> Option<String> {
     for key in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
         if let Ok(val) = std::env::var(key) {
@@ -1047,11 +1152,11 @@ pub async fn download_onnx_suite_model_impl(
         return Err("已开启手动镜像模式，但镜像网址列表为空，请在「设置 → 模型下载与镜像加速」中添加或重置默认镜像".to_string());
     }
 
-    let sys_proxy = detect_system_proxy();
+    let sys_proxy = resolve_effective_proxy();
     let direct_client = reqwest::Client::builder()
         .no_proxy()
         .timeout(std::time::Duration::from_secs(45))
-        .user_agent("Carbene-Desktop/0.9.8")
+        .user_agent(concat!("Carbene-Desktop/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("创建直连客户端失败: {e}"))?;
     let proxy_client = if let Some(ref p) = sys_proxy {
@@ -1061,7 +1166,7 @@ pub async fn download_onnx_suite_model_impl(
                 reqwest::Client::builder()
                     .proxy(pr)
                     .timeout(std::time::Duration::from_secs(45))
-                    .user_agent("Carbene-Desktop/0.9.8")
+                    .user_agent(concat!("Carbene-Desktop/", env!("CARGO_PKG_VERSION")))
                     .build()
                     .ok()
             })
@@ -1205,10 +1310,14 @@ fn build_updater_client(timeout_secs: u64, use_proxy: bool) -> Result<reqwest::C
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .user_agent("Carbene-Updater/1.0");
     if use_proxy {
-        if let Some(proxy_url) = detect_system_proxy() {
+        if let Some(proxy_url) = resolve_effective_proxy() {
             if let Ok(p) = reqwest::Proxy::all(&proxy_url) {
                 builder = builder.proxy(p);
+            } else {
+                builder = builder.no_proxy();
             }
+        } else {
+            builder = builder.no_proxy();
         }
     } else {
         builder = builder.no_proxy();

@@ -62,11 +62,14 @@ fn validate_http_base_url(base_url: &str) -> Result<String, String> {
 pub async fn stream_openai_chat(app: AppHandle, req: AiStreamRequest) -> Result<(), String> {
     let base = validate_http_base_url(&req.base_url)?;
     let url = format!("{base}/chat/completions");
-    let client = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(15))
-        .read_timeout(std::time::Duration::from_secs(90))
-        .build()
-        .map_err(|e| format!("初始化 AI HTTP 客户端失败: {e}"))?;
+    let client = crate::sidecar_onnx_suite::apply_network_proxy_for_url(
+        reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(15))
+            .read_timeout(std::time::Duration::from_secs(90)),
+        &url,
+    )
+    .build()
+    .map_err(|e| format!("初始化 AI HTTP 客户端失败: {e}"))?;
 
     let mut body = serde_json::json!({
         "model": req.model,
@@ -212,10 +215,12 @@ pub async fn fetch_openai_models(
 ) -> Result<Vec<String>, String> {
     let base = validate_http_base_url(&base_url)?;
     let url = format!("{base}/models");
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
+    let client = crate::sidecar_onnx_suite::apply_network_proxy_for_url(
+        reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)),
+        &url,
+    )
+    .build()
+    .map_err(|e| format!("初始化 HTTP 客户端失败: {e}"))?;
 
     let mut req = client.get(&url);
     let key = api_key.trim();

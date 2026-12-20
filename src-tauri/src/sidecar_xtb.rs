@@ -1434,11 +1434,13 @@ pub async fn download_xtb_binary(
         None => base_url,
     };
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(300))
-        .user_agent(concat!("Carbene-Desktop/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+    let client = crate::sidecar_onnx_suite::apply_network_proxy(
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(300))
+            .user_agent(concat!("Carbene-Desktop/", env!("CARGO_PKG_VERSION"))),
+    )
+    .build()
+    .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
 
     let resp = client
         .get(&download_url)

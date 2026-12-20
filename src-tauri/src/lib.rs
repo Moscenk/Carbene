@@ -188,6 +188,8 @@ pub fn run() {
             commands::save_crash_autosave,
             commands::load_crash_autosave,
             commands::clear_crash_autosave,
+            commands::set_network_proxy,
+            commands::get_network_proxy,
             commands::force_close_main_window,
         ])
         .run(tauri::generate_context!())

@@ -838,11 +838,13 @@ pub async fn download_with_progress(
 ) -> Result<Vec<u8>, String> {
     use futures_util::StreamExt;
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .user_agent(format!("Carbene-Desktop/{}", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+    let client = crate::sidecar_onnx_suite::apply_network_proxy(
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(1800))
+            .user_agent(format!("Carbene-Desktop/{}", env!("CARGO_PKG_VERSION"))),
+    )
+    .build()
+    .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
 
     let resp = client
         .get(url)

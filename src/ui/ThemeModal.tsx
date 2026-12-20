@@ -7,9 +7,12 @@ import {
   checkAppUpdate,
   downloadAndApplyUpdate,
   forceCloseMainWindow,
+  getNetworkProxy,
   isTauriRuntime,
   saveTextFile,
+  setNetworkProxy,
   type AppUpdateInfo,
+  type NetworkProxyStatus,
 } from '../kernel/kernelBridge';
 import {
   DEFAULT_THEME_ID,
@@ -54,6 +57,12 @@ export const ThemeModal: React.FC = () => {
   const setCardShowMw = useWorkspaceStore((s) => s.setCardShowMw);
   const statusLightDurationSec = useWorkspaceStore((s) => s.statusLightDurationSec);
   const setStatusLightDurationSec = useWorkspaceStore((s) => s.setStatusLightDurationSec);
+  const networkProxyMode = useWorkspaceStore((s) => s.networkProxyMode);
+  const setNetworkProxyMode = useWorkspaceStore((s) => s.setNetworkProxyMode);
+  const networkProxyUrl = useWorkspaceStore((s) => s.networkProxyUrl);
+  const setNetworkProxyUrl = useWorkspaceStore((s) => s.setNetworkProxyUrl);
+  const [proxyDraftUrl, setProxyDraftUrl] = useState(networkProxyUrl);
+  const [proxyStatus, setProxyStatus] = useState<NetworkProxyStatus | null>(null);
   const modelMirrorMode = useWorkspaceStore((s) => s.modelMirrorMode);
   const setModelMirrorMode = useWorkspaceStore((s) => s.setModelMirrorMode);
   const modelMirrorUrls = useWorkspaceStore((s) => s.modelMirrorUrls);
@@ -87,6 +96,12 @@ export const ThemeModal: React.FC = () => {
   useEffect(() => {
     if (!open) return;
     void refreshComputeMeta();
+    setProxyDraftUrl(useWorkspaceStore.getState().networkProxyUrl);
+    if (isTauriRuntime()) {
+      void getNetworkProxy().then((st) => {
+        if (st) setProxyStatus(st);
+      });
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -567,6 +582,121 @@ export const ThemeModal: React.FC = () => {
               </div>
             </div>
           </section>
+
+          {/* 网络代理设置（仅桌面端显示，作用于组件/模型下载、更新检查与外部 AI 请求） */}
+          {!isMobile && (
+          <section className="pt-3 border-t border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-sky-400" />
+                网络代理（下载与 AI 请求）
+              </div>
+              {isTauriRuntime() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void setNetworkProxy(networkProxyMode, proxyDraftUrl).then((st) => {
+                      if (st) setProxyStatus(st);
+                    });
+                  }}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  title="重新探测系统代理并同步生效"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  刷新探测
+                </button>
+              )}
+            </div>
+
+            <div className="bg-slate-950/60 p-3 space-y-2.5">
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  ['none', '无', '禁用代理，所有请求强制直连'],
+                  ['system', '系统代理', '自动读取系统代理与环境变量（HTTP_PROXY / HTTPS_PROXY）'],
+                  ['manual', '手动填写', '使用下方填写的 HTTP / HTTPS / SOCKS5 代理地址'],
+                ] as const).map(([val, lbl, tip]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => {
+                      setNetworkProxyMode(val);
+                      if (isTauriRuntime()) {
+                        void setNetworkProxy(val, proxyDraftUrl).then((st) => {
+                          if (st) setProxyStatus(st);
+                        });
+                      }
+                    }}
+                    title={tip}
+                    className={`px-2 py-1.5 text-xs text-center transition-colors ${
+                      networkProxyMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              {networkProxyMode === 'manual' && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={proxyDraftUrl}
+                    onChange={(e) => setProxyDraftUrl(e.target.value)}
+                    onBlur={() => {
+                      setNetworkProxyUrl(proxyDraftUrl);
+                      if (isTauriRuntime()) {
+                        void setNetworkProxy('manual', proxyDraftUrl).then((st) => {
+                          if (st) setProxyStatus(st);
+                        });
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        setNetworkProxyUrl(proxyDraftUrl);
+                        if (isTauriRuntime()) {
+                          void setNetworkProxy('manual', proxyDraftUrl).then((st) => {
+                            if (st) setProxyStatus(st);
+                          });
+                        }
+                      }
+                    }}
+                    placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7890"
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNetworkProxyUrl(proxyDraftUrl);
+                      if (isTauriRuntime()) {
+                        void setNetworkProxy('manual', proxyDraftUrl).then((st) => {
+                          if (st) setProxyStatus(st);
+                        });
+                      }
+                    }}
+                    className="cb-btn-secondary px-2.5 py-1 text-xs shrink-0"
+                  >
+                    应用
+                  </button>
+                </div>
+              )}
+
+              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 leading-relaxed">
+                {networkProxyMode === 'none' && '当前已禁用代理：OpenBabel / xTB / ONNX 模型下载与外部 AI 接口均直接连接。'}
+                {networkProxyMode === 'system' && (
+                  proxyStatus?.systemProxy
+                    ? <>当前生效系统代理：<code className="text-slate-200 font-mono">{proxyStatus.systemProxy}</code>（本地 Ollama / vLLM 地址自动直连）。</>
+                    : '未检测到系统代理或代理环境变量，当前将直连；如需指定请切换至「手动填写」。'
+                )}
+                {networkProxyMode === 'manual' && (
+                  proxyStatus?.effectiveProxy
+                    ? <>当前生效手动代理：<code className="text-slate-200 font-mono">{proxyStatus.effectiveProxy}</code>（本地 Ollama / vLLM 地址自动直连）。</>
+                    : '请输入代理地址（支持 http://、https://、socks5:// 或 host:port），保存后立即生效。'
+                )}
+              </div>
+            </div>
+          </section>
+          )}
 
           {/* 模型下载与镜像加速 */}
           <section className="pt-3 border-t border-slate-800 space-y-2.5">
@@ -1051,7 +1181,7 @@ export const ThemeModal: React.FC = () => {
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                当前 v{updateInfo?.currentVersion ?? '0.9.8'}
+                当前 v{updateInfo?.currentVersion ?? '0.9.9'}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">

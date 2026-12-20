@@ -80,6 +80,8 @@ import {
 import {
   DEFAULT_MODEL_DOWNLOAD_MIRRORS,
   type MirrorAccelMode,
+  type NetworkProxyMode,
+  setNetworkProxy as invokeSetNetworkProxy,
   openChemFile,
   analyzeGraph,
   cancelL3Compute,
@@ -1141,6 +1143,10 @@ export interface WorkspaceState {
   downloadingModelTier: string | null;
   /** 最近 100 条任务状态记录（最新在前） */
   statusHistory: StatusHistoryEntry[];
+  /** 桌面端网络代理模式：none=无代理直连，system=系统代理（默认），manual=手动填写 */
+  networkProxyMode: NetworkProxyMode;
+  /** 手动代理地址（如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7890） */
+  networkProxyUrl: string;
   /** 模型下载镜像加速模式：auto=智能，manual=手动开启，off=关闭（仅直连/系统代理） */
   modelMirrorMode: MirrorAccelMode;
   /** 可编辑的 GitHub Release 镜像加速前缀列表 */
@@ -1439,6 +1445,8 @@ export interface WorkspaceState {
   downloadOnnxModelInBackground: (modelKey: string, modelName: string, hfMirror?: string) => Promise<OnnxSuiteStatus | null>;
   downloadOnnxTierInBackground: (tier: 'lite' | 'standard' | 'extended', label: string) => Promise<OnnxSuiteStatus | null>;
   setDocAiChatHistory: (messages: CanvasAiChatMessage[]) => void;
+  setNetworkProxyMode: (mode: NetworkProxyMode) => void;
+  setNetworkProxyUrl: (url: string) => void;
   setModelMirrorMode: (mode: MirrorAccelMode) => void;
   setModelMirrorUrls: (urls: string[]) => void;
   resetModelMirrorUrls: () => void;
@@ -1834,6 +1842,24 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   downloadingModelKeys: [],
   downloadingModelTier: null,
   statusHistory: [],
+  networkProxyMode: (() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_network_proxy_mode') : null;
+      if (raw === 'none' || raw === 'system' || raw === 'manual') return raw;
+    } catch {
+      // ignore
+    }
+    return 'system';
+  })(),
+  networkProxyUrl: (() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_network_proxy_url') : null;
+      if (typeof raw === 'string') return raw.trim();
+    } catch {
+      // ignore
+    }
+    return '';
+  })(),
   modelMirrorMode: (() => {
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_model_mirror_mode') : null;
@@ -5956,6 +5982,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, doc: nextDoc } : t)),
       };
     }),
+  setNetworkProxyMode: (mode) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_network_proxy_mode', mode);
+      }
+    } catch {
+      // ignore
+    }
+    set({ networkProxyMode: mode });
+    void invokeSetNetworkProxy(mode, get().networkProxyUrl);
+    void get().persistCurrentConfig();
+  },
+  setNetworkProxyUrl: (url) => {
+    const cleaned = url.trim();
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_network_proxy_url', cleaned);
+      }
+    } catch {
+      // ignore
+    }
+    set({ networkProxyUrl: cleaned });
+    void invokeSetNetworkProxy(get().networkProxyMode, cleaned);
+    void get().persistCurrentConfig();
+  },
   setModelMirrorMode: (mode) => {
     try {
       if (typeof localStorage !== 'undefined') {
@@ -6154,6 +6205,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       cardShowHillFormula: s.cardShowHillFormula,
       cardShowMw: s.cardShowMw,
       statusLightDurationSec: s.statusLightDurationSec,
+      networkProxyMode: s.networkProxyMode,
+      networkProxyUrl: s.networkProxyUrl,
       modelMirrorMode: s.modelMirrorMode,
       modelMirrorUrls: s.modelMirrorUrls,
       autoCheckUpdate: s.autoCheckUpdate,
@@ -6222,6 +6275,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       if (typeof parsed.statusLightDurationSec === 'number' && Number.isFinite(parsed.statusLightDurationSec)) {
         st.setStatusLightDurationSec(parsed.statusLightDurationSec);
+      }
+      if (parsed.networkProxyMode === 'none' || parsed.networkProxyMode === 'system' || parsed.networkProxyMode === 'manual') {
+        st.setNetworkProxyMode(parsed.networkProxyMode);
+      }
+      if (typeof parsed.networkProxyUrl === 'string') {
+        st.setNetworkProxyUrl(parsed.networkProxyUrl);
       }
       if (parsed.modelMirrorMode === 'auto' || parsed.modelMirrorMode === 'manual' || parsed.modelMirrorMode === 'off') {
         st.setModelMirrorMode(parsed.modelMirrorMode);
@@ -9390,6 +9449,12 @@ useWorkspaceStore.subscribe((state, prev) => {
     }, 320);
   }
 });
+
+/** 启动时将本地持久化的网络代理设置同步至 Rust 后端 */
+{
+  const initSt = useWorkspaceStore.getState();
+  void invokeSetNetworkProxy(initSt.networkProxyMode, initSt.networkProxyUrl);
+}
 
 /** 订阅下载进度事件，把进度写入 store；返回取消函数 */
 function trackDownloadProgress() {

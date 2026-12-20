@@ -1176,6 +1176,19 @@ pub async fn download_and_apply_update(
 }
 
 #[tauri::command]
+pub fn set_network_proxy(
+    mode: String,
+    url: String,
+) -> crate::sidecar_onnx_suite::NetworkProxyStatus {
+    crate::sidecar_onnx_suite::set_network_proxy_config(&mode, &url)
+}
+
+#[tauri::command]
+pub fn get_network_proxy() -> crate::sidecar_onnx_suite::NetworkProxyStatus {
+    crate::sidecar_onnx_suite::get_network_proxy_status()
+}
+
+#[tauri::command]
 pub fn force_close_main_window(app: AppHandle) -> Result<(), String> {
     let _ = crate::storage::clear_crash_autosave_file(&app);
     #[cfg(desktop)]

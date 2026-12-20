@@ -1374,11 +1374,13 @@ pub async fn install_tier1_core_kb(
                 Some(prefix) => format!("{}/{}", prefix.trim_end_matches('/'), TIER1_CORE_DOWNLOAD_URL),
                 None => TIER1_CORE_DOWNLOAD_URL.to_string(),
             };
-            let client = reqwest::Client::builder()
-                .timeout(Duration::from_secs(1800))
-                .user_agent("Carbene-Desktop")
-                .build()
-                .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
+            let client = crate::sidecar_onnx_suite::apply_network_proxy(
+                reqwest::Client::builder()
+                    .timeout(Duration::from_secs(1800))
+                    .user_agent("Carbene-Desktop"),
+            )
+            .build()
+            .map_err(|e| format!("初始化下载客户端失败: {e}"))?;
 
             let resp = client
                 .get(&download_url)

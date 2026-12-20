@@ -1958,6 +1958,36 @@ export async function predictSuiteModelOffline(
 
 export type MirrorAccelMode = 'auto' | 'manual' | 'off';
 
+export type NetworkProxyMode = 'none' | 'system' | 'manual';
+
+export interface NetworkProxyStatus {
+  mode: NetworkProxyMode;
+  url: string;
+  effectiveProxy: string | null;
+  systemProxy: string | null;
+}
+
+export async function setNetworkProxy(
+  mode: NetworkProxyMode,
+  url: string
+): Promise<NetworkProxyStatus | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<NetworkProxyStatus>('set_network_proxy', { mode, url });
+  } catch {
+    return null;
+  }
+}
+
+export async function getNetworkProxy(): Promise<NetworkProxyStatus | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<NetworkProxyStatus>('get_network_proxy');
+  } catch {
+    return null;
+  }
+}
+
 export const DEFAULT_MODEL_DOWNLOAD_MIRRORS: string[] = [
   'https://gh-proxy.com/',
   'https://gh.llkk.cc/',
