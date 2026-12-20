@@ -197,6 +197,11 @@ export async function getCloudKbStats(): Promise<KbSqliteStats> {
   }
 }
 
+const CLOUD_SEARCH_CACHE_TTL_MS = 5 * 60_000;
+const CLOUD_SEARCH_CACHE_MAX = 64;
+const cloudSearchCache = new Map<string, { rows: SqliteSubstanceRow[]; at: number }>();
+const cloudSearchInflight = new Map<string, Promise<SqliteSubstanceRow[]>>();
+
 export async function searchCloudKb(
   query: string,
   category?: string,
@@ -209,20 +214,42 @@ export async function searchCloudKb(
   if (category && category !== 'all') params.set('category', category);
   params.set('limit', String(limit));
   params.set('tierMode', tierMode);
-  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 6500) : null;
-  try {
-    const resp = await fetch(`${resolveCloudApiBase()}/api/substances/search?${params.toString()}`, {
-      signal: controller?.signal,
-    });
-    if (!resp.ok) return [];
-    const data = (await resp.json()) as SqliteSubstanceRow[];
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  } finally {
-    if (timer) clearTimeout(timer);
+
+  const cacheKey = params.toString();
+  const now = Date.now();
+  const cached = cloudSearchCache.get(cacheKey);
+  if (cached && now - cached.at < CLOUD_SEARCH_CACHE_TTL_MS) {
+    return cached.rows;
   }
+  const inflight = cloudSearchInflight.get(cacheKey);
+  if (inflight) return inflight;
+
+  const task = (async (): Promise<SqliteSubstanceRow[]> => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 6500) : null;
+    try {
+      const resp = await fetch(`${resolveCloudApiBase()}/api/substances/search?${cacheKey}`, {
+        signal: controller?.signal,
+      });
+      if (!resp.ok) return [];
+      const data = (await resp.json()) as SqliteSubstanceRow[];
+      const rows = Array.isArray(data) ? data : [];
+      if (cloudSearchCache.size >= CLOUD_SEARCH_CACHE_MAX) {
+        const oldestKey = cloudSearchCache.keys().next().value;
+        if (oldestKey !== undefined) cloudSearchCache.delete(oldestKey);
+      }
+      cloudSearchCache.set(cacheKey, { rows, at: Date.now() });
+      return rows;
+    } catch {
+      return [];
+    } finally {
+      if (timer) clearTimeout(timer);
+      cloudSearchInflight.delete(cacheKey);
+    }
+  })();
+
+  cloudSearchInflight.set(cacheKey, task);
+  return task;
 }
 
 /* ==================== Web 31 模型 ONNX 运行时与浏览器 Cache Storage ==================== */

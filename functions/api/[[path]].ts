@@ -193,11 +193,14 @@ async function handleSearch(url: URL, env: Env): Promise<Response> {
 
   if (!q) {
     const params: unknown[] = [];
+    // 空查询 + tier0_first 时直接读取 Tier 0 前 N 行，避免 ORDER BY s.tier ASC 触发 56.7 万行全表扫描
+    const emptyTierSql =
+      tierMode === 'tier1_only' ? ' AND s.tier = 1' : ' AND s.tier = 0';
     if (hasCat) params.push(category);
     params.push(limit);
-    const sql = `SELECT s.* FROM substances s WHERE 1=1${tierFilterSql}${catFilterSql} ORDER BY ${tierOrderSql}s.rowid ASC LIMIT ?`;
+    const sql = `SELECT s.* FROM substances s WHERE 1=1${emptyTierSql}${catFilterSql} ORDER BY s.rowid ASC LIMIT ?`;
     const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-    return jsonResponse((res.results || []).map(mapRow), 200, 120);
+    return jsonResponse((res.results || []).map(mapRow), 200, 300);
   }
 
   if (/^\d{2,7}-\d{2}-\d$/.test(q)) {
@@ -228,7 +231,7 @@ async function handleSearch(url: URL, env: Env): Promise<Response> {
     return jsonResponse((res.results || []).map(mapRow), 200, 600);
   }
 
-  const ftsQuery = buildFtsQuery(q);
+  const ftsQuery = q.length >= 2 ? buildFtsQuery(q) : '';
   if (ftsQuery) {
     try {
       const params: unknown[] = [ftsQuery];
@@ -333,13 +336,28 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   if (path === '/api/substances/search') {
     const cache = (caches as unknown as { default: Cache }).default;
     const cacheKey = new Request(request.url, { method: 'GET' });
-    const cached = await cache.match(cacheKey);
-    if (cached) return cached;
-    const resp = await handleSearch(url, env);
-    if (resp.ok) {
-      context.waitUntil(cache.put(cacheKey, resp.clone()));
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+    } catch {
+      // ignore Cache API errors on unsupported origins
     }
-    return resp;
+    try {
+      const resp = await handleSearch(url, env);
+      if (resp.ok) {
+        context.waitUntil(cache.put(cacheKey, resp.clone()).catch(() => {}));
+      }
+      return resp;
+    } catch (err) {
+      return jsonResponse(
+        {
+          error: 'Cloud KB temporarily unavailable',
+          detail: err instanceof Error ? err.message : String(err),
+        },
+        503,
+        15
+      );
+    }
   }
   if (path.startsWith('/api/models/')) {
     return handleModelProxy(context, path.slice('/api/models/'.length));

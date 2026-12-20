@@ -64,7 +64,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 ### v0.9.9 新特性亮点（Cloudflare 全量 Web 端 · 杂化/VSEPR 与孤对电子化学严谨化 · 物质百科清洗 · 浅色图文说明书）
 - **Cloudflare 托管全能 Web Demo（`https://carbene.pages.dev`）**：
   - **567,468 条物质全库直连 Cloudflare D1 + FTS5**：浏览器端免下载即可毫秒检索 Tier 0 精选 1 万 + Tier 1 PubChemLite 55.7 万全量物质库；
-  - **31 个轻量化 ONNX 化学模型全量上线浏览器**：通过 Cloudflare Pages Functions `/api/models/:filename` 边缘缓存代理 + 浏览器 `Cache Storage` 持久化缓存，支持在「本地引擎」中心单模型或分档一键缓存并纯前端 WASM 推理（`ReactionT5v2 INT8` 仍保留在桌面端本地运行）。
+  - **31 个轻量化 ONNX 化学模型开箱静默全启用**：通过 Cloudflare Pages Functions `/api/models/:filename` 边缘缓存代理 + 浏览器 `Cache Storage` 空闲预热持久化缓存，首次打开网页即默认静默启用全部 31 个纯前端 WASM 模型（亦可在「本地引擎」中心查看状态或手动刷新；`ReactionT5v2 INT8` 保留在桌面端本地运行）。
 - **化学严谨度全面升级（VSEPR / 杂化 · 金属孤对电子 · 能垒剖面 ΔG 一致性）**：
   - **VSEPR 与杂化分析**（`quantumEngine.ts`）：单原子离子（如 `K⁺`）不再误套 `sp / 180° / 直线型`；端基单配位原子（如 `=O / -O⁻`）标注「端基原子（无 V 型构型）」；自动识别硫酸根 `SO₄²⁻`、碳酸根 `CO₃²⁻`、硝酸根 `NO₃⁻`、磷酸根 `PO₄³⁻`、高氯酸根 `ClO₄⁻`、羧酸根 `RCOO⁻` 等共振等价氧原子并注明平均键级与平均孤对电子对数；表头明确标注 `孤对电子（对）`；
   - **金属单质孤对电子根治**：底层 Rust `chem-core` 与前端渲染器同步将过渡金属与主族金属单质/阳离子的八隅体 `lone_pairs` 置 `0`（避免 `Fe` 周围画 8 个点及误判 HBA/亲核位点），并在开启孤对电子显示时于零价金属右上角提供 `*` 标注与价层排布悬停说明；
@@ -75,6 +75,9 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - 分子卡片 3D 检查器修复 Wheland σ-络合物构象缓存混杂问题；点击单卡片查看完整详情面板与独立草稿本合一。
 - **浅色系 5 目录图文说明书**：
   - 全面扩充应用内说明书至 5 大目录覆盖 v0.9.9 全部功能，并将全部内置 SVG 示意图升级为暖白纸面浅色包豪斯风格。
+
+<details>
+<summary><strong>历史版本更新日志（v0.9.6 – v0.6.2）</strong></summary>
 
 ### v0.9.6 新特性亮点
 - **二阶 3D 物理反应路径与防跳变刚体对齐**：
@@ -228,9 +231,6 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - **酸碱质子转移（以 `H₂SO₄ + KSCN` 为代表）**：在二阶段核验中将 `pKa-Eq` 优先级置于 GFN2-xTB 与共价 BDE 之前（确保已装 xTB 的 Extended 桌面端与多反应物/含旁观组分混合体系重算时同样不会绕过 `pKa-Eq` 回退至 `+116 kJ/mol` 或倒挂能垒 `106 kJ/mol`），并在全部 BEP 估算中强制守住过渡态物理下界 $\Delta G^\ddagger_{\text{fwd}} \ge \max(0, \Delta_r G)$；统一无溶剂固-液酸碱体系的半衰期胶囊与报告摘要为「本征瞬时；表观受溶解/传质控制」；修复产物原子守恒（`KH₂SO₄` → `KHSO₄` 硫酸氢钾，并扩充磷酸二氢盐/碳酸氢盐/亚硫酸氢盐/卤化物/硝酸盐命名映射）、主导互变异构体（`HSCN` → `HNCS` 异硫氰酸，`HBD = 1`、实测熔点 `-110 °C`）与无溶剂浓硫酸高危毒气（`COS↑ / HCN↑ / CS₂ / SO₂↑`）竞争预警；
   - **强路易斯酸上下文归类与离子对相态（以 `H₂SO₄ + DMSO + 无水 AlCl₃` 为代表）**：统一画布与二阶段写入至上下文催化剂判定（`AlCl₃` 遇强质子酸/DMSO 时自动归类为化学计量竞争活性组分，不再错置箭头上方催化位或标为“旁观组分”，同时保留 Friedel-Crafts 催化阴性对照），新增 `AlCl₃ + H₂SO₄ → HCl↑` 与 `AlCl₃·nDMSO` 危险级竞争路径并降级确定度，统一无溶剂净电荷离子对相态与 `[Me₂S⁺–OH]` 价键记号。
 
-<details>
-<summary><strong>历史版本更新日志（v0.7.0 / v0.6.2）</strong></summary>
-
 ### v0.7.0 新特性亮点
 - **瑞士/包豪斯视觉系统升级与「鲜明 / 朴素」双基调 6 套主题**：
   - 全站升级为克制通透的瑞士/构成主义视觉体系：默认**暖白**基底（`#FAF9F6` 画布 + `#FFFFFF` 面板 + `1px` 墨线）、**全站 0px 方角**、无框排版按钮配竖向分隔线；品牌 Logo 固定为**纯白方底 + 纯黑折线 + 纯红双电子点**（深色模式仅黑白互换、红色不动）；全站内置 **Sarasa UI SC（更纱黑体）**，「外观与配色」归入「视图」菜单；
@@ -274,12 +274,12 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **标签自动避碰、手性检查与四级结构命名**：电荷、`(R)/(S)`、`(E)/(Z)`、HBD/HBA 标注自动避开化学键；产物卡片、副标题与分子检查器自动接入 **L1 核心 1 万库 → L2 55.7 万 SQLite → L3 PubChem InChIKey → L4 离线确定性 IUPAC + 《有机化合物命名原则（2017）》中文规则** 四级命名链（例如自动生成 `(2Z)-4-(2,3-二羟基丙氧基)-4-氧代丁-2-烯酸`）。
 - **弯箭头推演与 304+ 模板库**：在同一张图上画双电子弯箭头（`2e`）或单电子自由基鱼钩（`1e`），按 `Enter` 自动结算断键、成键、形式电荷并生成含系统命名的产物节点（支持完整 118 种元素）；内置 **304+ 结构模板**（芳环、杂环、桥环、保护基、配体、常见药物），支持点击原子挂载或点击化学键并环融合。
 
-![Carbene v0.8.1 2D 化学编辑器：以阿司匹林 (C₉H₈O₄) 为例展示左侧 ChemDraw 风格双列工具与元素条、酯基斜接裁剪双键、外角平分线孤对电子，以及右侧同步 3D 静电势表面](docs/assets/screenshot-toolbar.png)
+![Carbene v0.9.9 2D 化学编辑器：以阿司匹林 (C₉H₈O₄) 为例展示左侧 ChemDraw 风格双列工具与元素条、酯基斜接裁剪双键、外角平分线孤对电子，以及右侧同步 3D 静电势表面](docs/assets/screenshot-toolbar.png)
 
 #### 2. 浏览器式多标签页画布、直接拖拽推演与 25+189 机理图谱
 - **浏览器式多标签页画布**：顶部标签栏支持 `localStorage` 自动保存、双击内联重命名、拖拽排序、中键/直接关闭、右键菜单（复制/关闭其他）、**`+ 新画布 ▾`** 快速开启空白画布或教学示范关、独立 `pan`/`zoom` 视口记忆，以及 `Alt+N`/`Alt+W`/`Alt+1..9` 快捷键。
 - **显式多反应物与教材级方程式**：原生支持 `A + B ⟶ [中间体] ⟶ C + D` 超边方程、单向 / 可逆（`⇌`）/ 共振（`↔`）/ 逆合成（`⇒`）箭头与自动分层排版；活性中间体自动以**虚线边框 + `[ ⋯ ]` 方括号 + 自旋徽标**区分，过渡态标注 `[ ⋯ ]‡`。
-- **卡片碰撞沙盒、全化学域无机平衡与多轨交叉共识（v0.6.0）**：
+- **卡片碰撞沙盒、全化学域无机平衡与多轨交叉共识**：
   - **IUPAC *Red Book* 分子式与实时物态 `(s)/(l)/(g)/(aq)`**：内部索引沿用 Hill 规范键，卡片展示自动将无机物按阳离子在前 / 含氧酸 H 在前 / 电负性序格式化（如 `NaN₃`、`H₂SO₄`、`KMnO₄`、`NH₄Cl`），并按当前温度与溶剂实时标注物态及「实测值 / 估算值」来源；
   - **反应类型 × 溶解度 × 安全一票否决（Safety Veto）溶剂引擎**：新增 `DMF` 选项，精确区分纯无机水相与「有机底物 + 离子亲核盐（如 `NaN₃`/`NaCN` + `R–Br`）」极性非质子 S<sub>N</sub>2 体系，并对叠氮 × `DCM`/`CCl₄`（防二叠氮甲烷震爆）、强氧化剂 × 醚/醇/DMSO/DMF、强氢负离子 × 水/醇实行硬性一票否决；
   - **Rust 离线无机热力学平衡求解器（NASA9 GEM + 水相 $E^\circ$/$K_{\text{sp}}$/$\text{p}K_a$）**：当一阶段未命中纯无机反应时自动跳过仅适于有机的 `ReactionT5v2`，直接基于内置 2,030 条 NASA Glenn CEA 9 系数热力学多项式运行两阶段单纯形吉布斯自由能最小化（GEM），并联立水相沉淀、金属置换、氧化还原与强酸置换硫氰酸盐/碳酸盐平衡；
@@ -323,8 +323,6 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 #### 7. 宏观实验模拟（Macro Lab）、ELN 实验单导出与绿色便携
 - **宏观实验过程模拟器（Macro Lab）**：内置 5 种可交互玻璃仪器装置与 3 种投料顺序，结合 Eyring 能垒 $\Delta G^\ddagger$ 曲线推演实时转化率、绝热温升 $\Delta T$、密度分层/析晶/产气现象以及基于 $\text{p}K_a$/$\text{Log}D$ 的萃取分液预测，并一键导出标准操作规程（SOP）。
 - **一键 ELN 实验单导出**：底部投料收率栏（`StoichBar`）与导出中心可按百科密度自动将液体投料质量换算为精确体积（`mL` / `μL`），汇集绿色化学评级、同锅安全警告与反应路线 ACS 矢量图，支持导出 **Markdown (`.md`)**、**打印版实验单 (`.html`/PDF)** 与 **Excel 投料表 (`.csv`)**。
-
-![Carbene v0.9.9 宏观实验过程模拟器（Macro Lab）：SVG 装置动态分层与产气、Eyring ΔG‡ 转化进度拖拽及绝热温升实时评估](docs/assets/screenshot-macro-lab.png)
 - **科研导出、独立引擎中心与 6 套双基调语义主题**：高 DPI PNG、**Smart-PNG**（拖回软件还原编辑）、ACS / RSC / Nature / Angewandte SVG、LaTeX `\chemfig`、V2000 `.mol` / `.cdxml`、多分子 `.sdf` 筛选表与 `.r2c` / `.chemdoc` 工程文件；顶栏将「**期刊/论文导出**」与「**本地计算引擎中心**」彻底解耦；内置 6 套配色分为**鲜明**（`暖白` 默认、`冷白`、`暗夜`）与**朴素**（`温馨`、`护眼`、`灰阶`），支持一键「鲜明 / 朴素」切换并通过全量 WCAG 对比度门禁。
 - **三档发行版与 Windows NSIS 组件安装器（模型全部外置 `sidecar/models/`，主程序体积零增长）**：
   - **Lite 轻量核心版（16 模型）**（`portable-lite.zip`，`< 50 MB`）：核心程序 + `onnxruntime.dll` + 16 个轻量本地 ONNX 模型（同步 Web Demo 能力），不含 56.7 万离线 SQLite 库 / xTB / T5 权重；
@@ -351,7 +349,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 ### 从源码构建与测试
 
-**环境要求**：Node.js 18+、`pnpm`、Rust 工具链（Windows 需 MSVC Build Tools）。
+**环境要求**：Node.js 22+、`pnpm`、Rust 工具链（Windows 需 MSVC Build Tools）。
 
 ```powershell
 # 1. 运行 Rust 单元测试 + 前端核心回归测试、主题对比度审计与知识库质量门禁
@@ -389,13 +387,16 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 
 - **Full-Power Cloudflare Web Demo (`https://carbene.pages.dev`)**:
   - Connects the Web Demo to **Cloudflare D1 + FTS5** serving all **567,468 substances** (Tier 0 curated 10k + Tier 1 PubChemLite 557k) with sub-second full-text search.
-  - Unlocks all **31 lightweight ONNX GNN/BE models** in the browser via edge-cached Cloudflare Pages Functions (`/api/models/:filename`) + persistent browser `Cache Storage` for offline WASM inference (while `ReactionT5v2 INT8` remains Desktop-only).
+  - Silently enables all **31 lightweight ONNX GNN/BE models** out of the box in the browser via edge-cached Cloudflare Pages Functions (`/api/models/:filename`) + idle `Cache Storage` warm-up for offline WASM inference (while `ReactionT5v2 INT8` remains Desktop-only).
 - **Chemical Rigor Upgrades (VSEPR/Hybridization, Metal Lone Pairs & Energy Profile Consistency)**:
   - Fixes VSEPR/hybridization reporting for monatomic ions (`K⁺` → N/A instead of `sp / 180°`), terminal 1-coordinate atoms (`=O / -O⁻` → terminal atom, no bogus bent geometry), and resonance-equivalent oxyanions/carboxylates (`SO₄²⁻`, `CO₃²⁻`, `NO₃⁻`, `PO₄³⁻`, `ClO₄⁻`, `RCOO⁻`).
   - Removes spurious octet lone-pair dots from elemental/metallic atoms (`Fe`, `Cu`, `Zn`, `Mg`, etc.) in both Rust `chem-core` and 2D rendering, adding a subtle superscript `*` with valence-configuration hover tooltip when lone-pair display is enabled.
   - Unifies `ΔG` sign handling between the reaction coordinate energy profile (`P (ΔG ...)`) and the primary thermodynamic card.
 - **Substance Encyclopedia Cleanup & Light-Theme 5-Chapter Manual**:
   - Decouples conventional display formulas (`H₂SO₄`, `SO₂`, `COCl₂`, `H₂CO₃`, `K₂CO₃`) from Hill-order search aliases, deduplicates identical-CAS entries (while preserving dilute/concentrated acid variants), fixes conditional/mismapped GHS hazard labels (e.g., pure n-Butane & Ethane), separates auto-imported stubs from curated entries, and upgrades the in-app manual to 5 chapters with crisp light-theme Bauhaus SVG diagrams.
+
+<details>
+<summary><strong>Previous Release Notes (v0.9.3 – v0.6.2)</strong></summary>
 
 ### What's New in v0.9.3
 
@@ -515,9 +516,6 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
   - **Acid–Base Proton Transfer (`H₂SO₄ + KSCN`)**: Prioritizes `pKa-Eq` ahead of both GFN2-xTB and covalent BDE in Stage 2 verification (so Extended xTB desktops and 3+ reactant mixtures with spectators never bypass `pKa-Eq` into `+116 kJ/mol` or inverted `106 kJ/mol` barriers) and enforces the physical transition-state lower bound $\Delta G^\ddagger_{\text{fwd}} \ge \max(0, \Delta_r G)$ everywhere; harmonizes neat solid–liquid kinetics badges to report intrinsic speed alongside dissolution/mass-transfer control; fixes extra-H atom conservation (`KH₂SO₄` → `KHSO₄` plus expanded hydrogen-salt/halide/nitrate salt naming), dominant tautomer (`HSCN` → `HNCS`, `HBD = 1`, curated `mp = -110 °C`), and neat `H₂SO₄` toxic-gas side-reaction warnings (`COS↑ / HCN↑ / CS₂ / SO₂↑`).
   - **Contextual Lewis-Acid Classification & Ion-Pair Phases (`H₂SO₄ + DMSO + Anhydrous AlCl₃`)**: Switches canvas and Stage 2 writes to contextual catalyst partitioning (preventing `AlCl₃` from being placed in the catalyst slot or labeled as an inert spectator when mixed with protic acids/DMSO, while preserving Friedel-Crafts catalysis), surfaces danger-level `AlCl₃ + H₂SO₄ → HCl↑` and `AlCl₃·nDMSO` competing pathways with downgraded confidence, unifies neat isolated ion-pair phases, and corrects `[Me₂S⁺–OH]` valence notation.
 
-<details>
-<summary><strong>Previous Release Notes (v0.7.0 / v0.6.2)</strong></summary>
-
 ### What's New in v0.7.0
 
 - **Swiss Bauhaus Warm-White UI & Vivid / Plain Dual-Tone 6-Theme System**:
@@ -555,7 +553,7 @@ Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev
 ### Key Features
 
 - **Pro-Grade 2D Editor & Curved-Arrow Reasoning**: Textbook skeletal layout (proper heteroatom anchoring, vertical H stacking for in-chain `–NH–`, exact bond clipping, `sp²` exterior anti-bisector carbonyl calibration, mitered centered double bonds eliminating vertex steps, widest-gap dynamic lone pairs, `(E)/(Z)` & `(R)/(S)`-preserving 2D cleanup, collision-free atom badges), ChemDraw-style **left vertical floating tool & element rail**, drag-to-extend zigzag **Carbon Chain (`K`)**, ChemDraw-aligned hotkeys (`r`=`Br`, `Shift+R`=`R1`, `k`=chain, `b`=bond), quick `+`/`−`/`•` controls, **3× high-DPI PNG copy**, `Ctrl+C`/`Ctrl+V` clipboard SMILES/V2000 MOL/CDXML exchange, isometric 2D projections for 3D cages (adamantane, amantadine, cubane, norbornane, bicyclo[2.2.2]octane, prismane), `2e` curved arrows & `1e` radical fish-hooks powered by the Rust BE-matrix engine, and **304+ templates** with attach/ring-fusion.
-- **Full-Domain Sandbox, Inorganic Thermodynamic GEM Solver & Multi-Track Consensus (v0.6.0)**:
+- **Full-Domain Sandbox, Inorganic Thermodynamic GEM Solver & Multi-Track Consensus**:
   - **IUPAC Red Book Inorganic Display Formulas & Live Physical States `(s)/(l)/(g)/(aq)`**: Preserves pure Hill keys for DB indexing while displaying inorganic species in textbook IUPAC order (`NaN₃`, `H₂SO₄`, `KMnO₄`, `NH₄Cl`), paired with real-time temperature/solvent phase resolution labeled explicitly with **实测值 / 估算值** provenance.
   - **Reaction-Class × Solubility × Safety-Veto Solvent Engine**: Adds `DMF` support, differentiates pure aqueous inorganic systems from organic `SN2` reactions with ionic nucleophiles (`NaN₃` / `NaCN` + `R–Br` → `DMF`/`DMSO`/`MeCN`), and enforces hard safety vetoes (e.g., azide × `DCM`/`CCl₄` to prevent explosive diazidomethane `CH₂(N₃)₂`, strong oxidants × ethers/alcohols/DMSO/DMF, strong hydrides × protic solvents).
   - **Rust Offline Inorganic Equilibrium Solver (`NASA9 GEM` + Aqueous `E°`/`Ksp`/`pKa`) & Dynamic Phase Diagrams**: Automatically bypasses `ReactionT5v2` on unmatched pure inorganic mixtures and solves Gibbs energy minimization via Two-Phase Simplex over 2,030 NASA Glenn CEA 9-coefficient species alongside aqueous equilibria, live `T–x / P–x` sweeps (`200–3500 K`, `0.01–200 atm`), and automated **Pourbaix `E–pH` corrosion/passivation/immunity diagrams** for 8 metals (`Fe, Cu, Zn, Mn, Al, Cr, Ag, Ni`).
