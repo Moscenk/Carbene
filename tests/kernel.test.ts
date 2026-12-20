@@ -6868,16 +6868,32 @@ async function runAsyncArchitectureTests() {
       graphEditModelStatus: null,
     });
     const emptyKb = { exists: false, path: '', totalCount: 0, tier0Count: 0, tier1Count: 0, sizeBytes: 0, dbKind: 'none', sources: [], extraTables: [] };
-    const fullKb = { exists: true, path: 'carbene_core.sqlite', totalCount: 521000, tier0Count: 10000, tier1Count: 511000, sizeBytes: 588861440, dbKind: 'core', sources: ['pubchem'], extraTables: ['nasa9'] };
+    const fullKb = { exists: true, path: 'carbene_core.sqlite', totalCount: 567000, tier0Count: 10000, tier1Count: 557000, sizeBytes: 588861440, dbKind: 'core', sources: ['pubchem'], extraTables: ['nasa9'] };
+    const smallKb = { exists: true, path: 'carbene_lite.sqlite', totalCount: 120000, tier0Count: 10000, tier1Count: 110000, sizeBytes: 80000000, dbKind: 'lite', sources: ['pubchem'], extraTables: [] };
+    const mkSuite = (installedCount: number) => ({ installedCount, totalCount: 32, models: [] });
+    const readyT5 = {
+      installed: true,
+      modelId: 'sagawa/ReactionT5v2-forward',
+      modelDir: 'data/models/ReactionT5v2-forward',
+      pythonAvailable: true,
+      pythonPath: null,
+      depsOk: true,
+      onnxReady: true,
+      missingDeps: [],
+      scriptFound: true,
+      scriptPath: null,
+      message: 'ready',
+    };
     const edLite = computeRuntimeEdition({
       isDesktop: true,
       capabilities: {
-        xtb: { available: false, path: null, version: null, message: '' },
+        xtb: { available: true, path: 'xtb.exe', version: '6.8.0', message: '' },
         obabel: { available: false, path: null, version: null, message: '' },
       },
-      kbSqliteStats: emptyKb,
+      kbSqliteStats: smallKb,
       reactionModelStatus: null,
-      graphEditModelStatus: { installed: false, onnxReady: false, builtinCoreReady: true, modelDir: '', modelPath: null, modelId: '', message: '' },
+      graphEditModelStatus: { installed: true, onnxReady: true, builtinCoreReady: true, modelDir: '', modelPath: 'graphedit_be.onnx', modelId: 'ge', message: '' },
+      onnxSuiteStatus: mkSuite(16),
     });
     const edStd = computeRuntimeEdition({
       isDesktop: true,
@@ -6885,9 +6901,10 @@ async function runAsyncArchitectureTests() {
         xtb: { available: true, path: 'xtb.exe', version: '6.8.0', message: '' },
         obabel: { available: false, path: null, version: null, message: '' },
       },
-      kbSqliteStats: emptyKb,
+      kbSqliteStats: fullKb,
       reactionModelStatus: null,
       graphEditModelStatus: null,
+      onnxSuiteStatus: mkSuite(16),
     });
     const edExt = computeRuntimeEdition({
       isDesktop: true,
@@ -6896,19 +6913,18 @@ async function runAsyncArchitectureTests() {
         obabel: { available: false, path: null, version: null, message: '' },
       },
       kbSqliteStats: fullKb,
-      reactionModelStatus: null,
+      reactionModelStatus: readyT5,
       graphEditModelStatus: { installed: true, onnxReady: true, builtinCoreReady: true, modelDir: '', modelPath: 'graphedit_be.onnx', modelId: 'ge', message: '' },
+      onnxSuiteStatus: mkSuite(32),
     });
     const edMobLite = computeRuntimeEdition({
       isDesktop: true,
       isMobile: true,
-      capabilities: {
-        xtb: { available: false, path: null, version: null, message: '' },
-        obabel: { available: false, path: null, version: null, message: '' },
-      },
+      capabilities: null,
       kbSqliteStats: emptyKb,
       reactionModelStatus: null,
       graphEditModelStatus: null,
+      onnxSuiteStatus: mkSuite(16),
     });
     const edMobStd = computeRuntimeEdition({
       isDesktop: true,
@@ -6917,6 +6933,7 @@ async function runAsyncArchitectureTests() {
       kbSqliteStats: fullKb,
       reactionModelStatus: null,
       graphEditModelStatus: null,
+      onnxSuiteStatus: mkSuite(16),
     });
     const edMobExt = computeRuntimeEdition({
       isDesktop: true,
@@ -6925,6 +6942,7 @@ async function runAsyncArchitectureTests() {
       kbSqliteStats: fullKb,
       reactionModelStatus: null,
       graphEditModelStatus: { installed: true, onnxReady: true, builtinCoreReady: true, modelDir: '', modelPath: 'graphedit_be.onnx', modelId: 'ge', message: '' },
+      onnxSuiteStatus: mkSuite(32),
     });
     if (
       edWeb.label !== 'Web Demo' ||
@@ -6933,7 +6951,10 @@ async function runAsyncArchitectureTests() {
       edExt.label !== 'Desktop Extended' ||
       edMobLite.label !== 'Mobile Lite' ||
       edMobStd.label !== 'Mobile Standard' ||
-      edMobExt.label !== 'Mobile Extended'
+      edMobExt.label !== 'Mobile Extended' ||
+      !edStd.tooltip.includes('库容量') ||
+      !edStd.tooltip.includes('本地模型') ||
+      edStd.tooltip.includes('xTB')
     ) {
       throw new Error(`Unexpected edition labels: ${edWeb.label}, ${edLite.label}, ${edStd.label}, ${edExt.label}, ${edMobLite.label}, ${edMobStd.label}, ${edMobExt.label}`);
     }

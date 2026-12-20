@@ -103,10 +103,9 @@ export const App: React.FC = () => {
   const showIsomerModal = useWorkspaceStore((s) => s.showIsomerModal);
   const showWorkbenchModal = useWorkspaceStore((s) => s.showWorkbenchModal);
   const statusMessage = useWorkspaceStore((s) => s.statusMessage);
-  const capabilities = useWorkspaceStore((s) => s.capabilities);
-  const kbSqliteStats = useWorkspaceStore((s) => s.kbSqliteStats);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
+  const onnxSuiteStatus = useWorkspaceStore((s) => s.onnxSuiteStatus);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const refreshActive3D = useWorkspaceStore((s) => s.refreshActive3D);
   const refreshReactionModelStatus = useWorkspaceStore((s) => s.refreshReactionModelStatus);
@@ -207,6 +206,19 @@ export const App: React.FC = () => {
         }
       } catch {
         // ignore recovery failure
+      }
+      // 若开启了启动时自动检查更新，静默探测一次新版本并在顶栏状态灯提醒
+      if (useWorkspaceStore.getState().autoCheckUpdate) {
+        import('./kernel/kernelBridge')
+          .then(({ checkAppUpdate }) => checkAppUpdate())
+          .then((info) => {
+            if (info.hasUpdate) {
+              useWorkspaceStore
+                .getState()
+                .flashStatusLight('warning', `发现新版本 v${info.latestVersion}（可在设置中一键更新）`);
+            }
+          })
+          .catch(() => {});
       }
       // 每次重启强制重载每个物质结构与 3D 构象，杜绝旧缓存遗留（如缺 H 等）
       await useWorkspaceStore.getState().reloadAllSubstancesOnStartup();
@@ -605,11 +617,6 @@ export const App: React.FC = () => {
                     : 'cb-btn-ghost font-medium'
                 }`}
               >
-                <span
-                  className={`cb-geo-dot w-1.5 h-1.5 shrink-0 ${
-                    nodeCount > 0 ? 'bg-emerald-400' : 'bg-slate-500'
-                  }`}
-                />
                 {isEditing ? (
                   <input
                     autoFocus
@@ -691,7 +698,7 @@ export const App: React.FC = () => {
             type="button"
             onClick={toggleScratchpad}
             className={`relative px-2 py-1 inline-flex items-center justify-center transition-colors ${
-              showScratchpad ? 'cb-major-active' : 'cb-btn-secondary'
+              showScratchpad ? 'cb-btn-ghost-active border border-slate-600' : 'cb-btn-secondary'
             }`}
             title="打开/关闭当前画布草稿纸（自由记笔记 · 手绘 · 贴图，默认随画布保存并支持单独导出）"
           >
@@ -812,12 +819,24 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* 右侧可折叠抽屉：确定性查库与 AI 化学副驾驶 */}
+        {/* 独立居中浮窗：AI 化学助手（不与右侧分子检查器互斥，关闭后聊天记录随画布保留） */}
         {showCopilotDrawer && (
-          <div data-layer="drawer" className="cb-drawer-shell flex min-h-0 shrink-0">
-            <Suspense fallback={null}>
-              <CopilotDrawer />
-            </Suspense>
+          <div
+            data-modal-overlay="true"
+            data-layer="modal"
+            role="dialog"
+            aria-modal="false"
+            className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-5 bg-slate-950/60 pointer-events-auto"
+            onMouseDown={() => useWorkspaceStore.getState().toggleCopilotDrawer()}
+          >
+            <div
+              className="w-full max-w-2xl h-[86vh] sm:h-[78vh] max-h-[760px] flex min-h-0 shadow-2xl"
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <Suspense fallback={null}>
+                <CopilotDrawer />
+              </Suspense>
+            </div>
           </div>
         )}
       </div>
@@ -863,27 +882,25 @@ export const App: React.FC = () => {
             {statusMessage}
           </span>
           {isTauriRuntime() ? (() => {
-            const extItems = [
-              Boolean(kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000),
-              Boolean(capabilities?.xtb?.available),
-              Boolean(graphEditModelStatus?.onnxReady),
-              isReactionModelReady(reactionModelStatus),
-              Boolean(capabilities?.obabel?.available),
-            ];
-            const installedExtCount = extItems.filter(Boolean).length;
-            const missingExtCount = extItems.length - installedExtCount;
+            const totalModels = onnxSuiteStatus?.totalCount ?? 32;
+            const installedModels =
+              onnxSuiteStatus?.installedCount ??
+              ((graphEditModelStatus?.onnxReady ? 1 : 0) + (isReactionModelReady(reactionModelStatus) ? 1 : 0));
             return (
               <button
                 type="button"
                 onClick={openEnginesModal}
-                title="点击管理本机计算引擎与扩展组件"
-                className="cb-btn-secondary hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors shrink-0"
+                title="点击管理本机 ONNX 化学模型与计算引擎"
+                className="cb-btn-ghost border-0 bg-transparent hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors shrink-0"
               >
                 <Cpu className="w-3 h-3" />
-                <span>已安装 {installedExtCount}/{extItems.length} 扩展</span>
-                <span className="text-emerald-400 font-bold">✓</span>
-                {missingExtCount > 0 && (
-                  <span className="text-rose-400 font-bold">✗ {missingExtCount}</span>
+                <span>已安装 {installedModels}/{totalModels} 模型</span>
+                {installedModels >= totalModels ? (
+                  <span className="text-emerald-400 font-bold" title="全部 32 模型已就绪">✓</span>
+                ) : installedModels >= 16 ? (
+                  <span className="text-amber-400 font-bold" title="已达到 Lite/Standard 模型基线，可按需补齐至 32">≈</span>
+                ) : (
+                  <span className="text-rose-400 font-bold" title="已安装模型少于 Lite 16 基线，点击补齐">✗</span>
                 )}
               </button>
             );

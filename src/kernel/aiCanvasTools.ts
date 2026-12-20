@@ -35,7 +35,12 @@ export type CanvasToolName =
   | 'add_reaction_route'
   | 'connect_reaction_edge'
   | 'update_node_notes'
-  | 'replace_node_structure';
+  | 'replace_node_structure'
+  | 'remove_canvas_nodes'
+  | 'set_reaction_conditions'
+  | 'run_reaction_prediction'
+  | 'optimize_canvas_nodes'
+  | 'open_workspace_panel';
 
 export interface RouteNodeDraft {
   key: string;
@@ -97,6 +102,41 @@ export type CanvasToolArgs =
       title?: string;
       smiles: string;
       notes?: string;
+    }
+  | {
+      tool: 'remove_canvas_nodes';
+      node_ids?: string[];
+      clear_all?: boolean;
+    }
+  | {
+      tool: 'set_reaction_conditions';
+      temp_k?: number;
+      pressure_atm?: number;
+      solvent?: string;
+    }
+  | {
+      tool: 'run_reaction_prediction';
+      reactant_node_ids?: string[];
+    }
+  | {
+      tool: 'optimize_canvas_nodes';
+      node_ids?: string[];
+      mode: '2d_layout' | '3d_conformer';
+    }
+  | {
+      tool: 'open_workspace_panel';
+      panel:
+        | '3d_inspector'
+        | 'stoich_bar'
+        | 'quantum_lab'
+        | 'phase_diagram'
+        | 'crystal_lab'
+        | 'isomer_explorer'
+        | 'macro_lab'
+        | 'periodic_table'
+        | 'encyclopedia'
+        | 'retrosynthesis';
+      node_id?: string;
     };
 
 export type ProposalStatus = 'pending' | 'executing' | 'approved' | 'rejected' | 'error';
@@ -287,6 +327,120 @@ export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
           notes: { type: 'string', description: '可选备注' },
         },
         required: ['node_id', 'smiles'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'remove_canvas_nodes',
+      description: '从画布中删除指定的分子节点，或清空整个画布。',
+      parameters: {
+        type: 'object',
+        properties: {
+          node_ids: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '要删除的节点 ID 列表',
+          },
+          clear_all: {
+            type: 'boolean',
+            description: '若为 true 则清空画布上的全部节点与反应边',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'set_reaction_conditions',
+      description: '设置画布的反应环境条件（温度 K 或 ℃、压力 atm、反应溶剂/介质），用于后续反应推演与实时相态更新。',
+      parameters: {
+        type: 'object',
+        properties: {
+          temp_k: { type: 'number', description: '反应温度（开尔文 K，例如 298、373、500）' },
+          temp_c: { type: 'number', description: '反应温度（摄氏度 °C，若提供将自动换算为 K）' },
+          pressure_atm: { type: 'number', description: '体系压力（atm，默认 1）' },
+          solvent: {
+            type: 'string',
+            enum: ['water', 'neat', 'ethanol', 'methanol', 'dmso', 'dmf', 'thf', 'dcm', 'toluene', 'acetonitrile', 'acidic', 'basic'],
+            description: '反应介质/溶剂',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'run_reaction_prediction',
+      description: '对画布上指定的反应物节点（或当前画布全部节点）立即运行 Carbene 确定性反应推演引擎，生成产物、配平方程式、热力学 ΔG 与分步机理。',
+      parameters: {
+        type: 'object',
+        properties: {
+          reactant_node_ids: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '参与反应的节点 ID 列表；留空则使用当前画布中的全部节点',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'optimize_canvas_nodes',
+      description: '对画布执行自动 2D 排版整理（2d_layout），或对指定/激活分子触发 3D 构象优化（3d_conformer）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          mode: {
+            type: 'string',
+            enum: ['2d_layout', '3d_conformer'],
+            description: '2d_layout=画布自动排版整理；3d_conformer=3D 构象优化',
+          },
+          node_ids: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '可选目标节点 ID 列表（用于 3d_conformer）',
+          },
+        },
+        required: ['mode'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'open_workspace_panel',
+      description: '按需打开 Carbene 的专业视图或工具面板（如 3D 分子检查器、实验计算、量子实验室、相图、晶体、异构、宏观实验台、周期表、百科、逆合成），并可指定聚焦的分子节点。',
+      parameters: {
+        type: 'object',
+        properties: {
+          panel: {
+            type: 'string',
+            enum: [
+              '3d_inspector',
+              'stoich_bar',
+              'quantum_lab',
+              'phase_diagram',
+              'crystal_lab',
+              'isomer_explorer',
+              'macro_lab',
+              'periodic_table',
+              'encyclopedia',
+              'retrosynthesis',
+            ],
+            description: '要打开的面板或工具窗口',
+          },
+          node_id: {
+            type: 'string',
+            description: '可选要聚焦的分子节点 ID',
+          },
+        },
+        required: ['panel'],
       },
     },
   },
@@ -545,6 +699,110 @@ function normalizeProposal(
       summary: `替换节点 ${node_id} 为 ${title || smiles}`,
       details: [`新 SMILES: ${smiles}`, ...(notes ? [`备注: ${notes}`] : [])],
       args: { tool: 'replace_node_structure', node_id, smiles, title, notes },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'remove_canvas_nodes') {
+    const clear_all = Boolean(rawObj.clear_all);
+    const node_ids = asStringList(rawObj.node_ids, rawObj.node_id);
+    if (!clear_all && node_ids.length === 0) return null;
+    return {
+      id: rawId,
+      name,
+      label: clear_all ? '清空画布' : '删除画布节点',
+      summary: clear_all ? '清空画布上的全部节点与反应边' : `删除 ${node_ids.length} 个画布节点`,
+      details: clear_all ? ['操作范围：全部节点与反应连线'] : [`目标节点：${node_ids.join(', ')}`],
+      args: { tool: 'remove_canvas_nodes', node_ids, clear_all },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'set_reaction_conditions') {
+    const rawTempK = asOptionalNumber(rawObj.temp_k);
+    const rawTempC = asOptionalNumber(rawObj.temp_c);
+    const temp_k = rawTempK ?? (rawTempC !== undefined ? Number((rawTempC + 273.15).toFixed(2)) : undefined);
+    const pressure_atm = asOptionalNumber(rawObj.pressure_atm);
+    const solvent = asNonEmptyString(rawObj.solvent) || undefined;
+    if (temp_k === undefined && pressure_atm === undefined && !solvent) return null;
+    const details: string[] = [];
+    if (temp_k !== undefined) details.push(`温度：${temp_k} K (${(temp_k - 273.15).toFixed(1)} °C)`);
+    if (pressure_atm !== undefined) details.push(`压力：${pressure_atm} atm`);
+    if (solvent) details.push(`溶剂：${solvent}`);
+    return {
+      id: rawId,
+      name,
+      label: '设置反应条件',
+      summary: `更新反应环境（${details.join(' · ')}）`,
+      details,
+      args: { tool: 'set_reaction_conditions', temp_k, pressure_atm, solvent },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'run_reaction_prediction') {
+    const reactant_node_ids = asStringList(rawObj.reactant_node_ids, rawObj.node_id);
+    return {
+      id: rawId,
+      name,
+      label: '运行反应推演',
+      summary:
+        reactant_node_ids.length > 0
+          ? `对 ${reactant_node_ids.length} 个指定节点运行反应推演`
+          : '对当前画布全部物质运行反应推演',
+      details: reactant_node_ids.length > 0 ? [`反应物节点：${reactant_node_ids.join(', ')}`] : ['自动选取当前画布全部节点'],
+      args: { tool: 'run_reaction_prediction', reactant_node_ids },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'optimize_canvas_nodes') {
+    const mode = rawObj.mode === '3d_conformer' ? '3d_conformer' : '2d_layout';
+    const node_ids = asStringList(rawObj.node_ids, rawObj.node_id);
+    return {
+      id: rawId,
+      name,
+      label: mode === '3d_conformer' ? '3D 构象优化' : '2D 画布自动排版',
+      summary: mode === '3d_conformer' ? '对目标分子执行 3D 构象优化' : '自动整理并重排画布节点布局',
+      details: node_ids.length > 0 ? [`目标节点：${node_ids.join(', ')}`] : ['作用于当前激活/全部画布节点'],
+      args: { tool: 'optimize_canvas_nodes', node_ids, mode },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'open_workspace_panel') {
+    const panel = asNonEmptyString(rawObj.panel) as
+      | '3d_inspector'
+      | 'stoich_bar'
+      | 'quantum_lab'
+      | 'phase_diagram'
+      | 'crystal_lab'
+      | 'isomer_explorer'
+      | 'macro_lab'
+      | 'periodic_table'
+      | 'encyclopedia'
+      | 'retrosynthesis';
+    const validPanels = new Set([
+      '3d_inspector',
+      'stoich_bar',
+      'quantum_lab',
+      'phase_diagram',
+      'crystal_lab',
+      'isomer_explorer',
+      'macro_lab',
+      'periodic_table',
+      'encyclopedia',
+      'retrosynthesis',
+    ]);
+    if (!validPanels.has(panel)) return null;
+    const node_id = asNonEmptyString(rawObj.node_id) || undefined;
+    return {
+      id: rawId,
+      name,
+      label: '打开工作台面板',
+      summary: `打开面板「${panel}」${node_id ? `并聚焦节点 ${node_id}` : ''}`,
+      details: [`目标面板：${panel}`, ...(node_id ? [`聚焦节点：${node_id}`] : [])],
+      args: { tool: 'open_workspace_panel', panel, node_id },
       status: 'pending',
     };
   }
@@ -1020,6 +1278,103 @@ export async function executeCanvasToolProposal(
     return repairNote
       ? `已替换节点结构为 ${computeSummary(graph).formula}（${repairNote}）`
       : `已替换节点结构为 ${computeSummary(graph).formula}`;
+  }
+
+  if (args.tool === 'remove_canvas_nodes') {
+    const st = useWorkspaceStore.getState();
+    if (args.clear_all) {
+      const count = st.doc.nodes.length;
+      st.clearCanvas();
+      st.flashStatusLight('success', '已清空');
+      return `已清空画布（移除 ${count} 个节点）`;
+    }
+    const ids = args.node_ids ?? [];
+    for (const nid of ids) {
+      st.deleteNode(nid);
+    }
+    st.flashStatusLight('success', '已删除');
+    return `已删除 ${ids.length} 个画布节点`;
+  }
+
+  if (args.tool === 'set_reaction_conditions') {
+    const st = useWorkspaceStore.getState();
+    const patch: Record<string, unknown> = {};
+    if (args.temp_k !== undefined) patch.tempK = Math.max(10, Math.min(5000, args.temp_k));
+    if (args.pressure_atm !== undefined) patch.pressureAtm = Math.max(0.001, Math.min(1000, args.pressure_atm));
+    if (args.solvent) patch.solvent = args.solvent;
+    st.setSandboxConditions(patch as Parameters<typeof st.setSandboxConditions>[0]);
+    st.flashStatusLight('success', '条件已更新');
+    return `已更新反应条件（${Object.entries(patch).map(([k, v]) => `${k}=${v}`).join(', ')}）`;
+  }
+
+  if (args.tool === 'run_reaction_prediction') {
+    const st = useWorkspaceStore.getState();
+    const targetIds =
+      args.reactant_node_ids && args.reactant_node_ids.length > 0
+        ? args.reactant_node_ids
+        : st.doc.nodes.map((n) => n.id);
+    if (targetIds.length === 0) {
+      throw new Error('当前画布没有可参与反应推演的物质节点');
+    }
+    await st.deduceSandboxReactionOnCanvas(targetIds);
+    const report = useWorkspaceStore.getState().lastSandboxReport;
+    st.flashStatusLight('success', '推演完成');
+    return report
+      ? `已完成反应推演：${report.title || report.summary || '已生成反应报告与产物'}`
+      : `已对 ${targetIds.length} 个节点触发反应推演`;
+  }
+
+  if (args.tool === 'optimize_canvas_nodes') {
+    const st = useWorkspaceStore.getState();
+    if (args.mode === '2d_layout') {
+      st.autoLayoutCanvas();
+      st.flashStatusLight('success', '已排版');
+      return '已完成画布 2D 自动排版整理';
+    }
+    const targetId = args.node_ids?.[0] || st.activeNodeId || st.doc.nodes[0]?.id;
+    if (!targetId) throw new Error('当前画布无分子可执行 3D 构象优化');
+    st.selectNode(targetId);
+    await st.refreshActive3D();
+    st.flashStatusLight('success', '3D 已优化');
+    return `已触发节点 ${targetId} 的 3D 构象优化`;
+  }
+
+  if (args.tool === 'open_workspace_panel') {
+    const st = useWorkspaceStore.getState();
+    if (args.node_id) st.selectNode(args.node_id);
+    switch (args.panel) {
+      case '3d_inspector':
+        st.setInspectorTab('3d');
+        break;
+      case 'stoich_bar':
+        if (!st.showStoichBar) st.toggleStoichBar();
+        break;
+      case 'quantum_lab':
+        st.openQuantumModal('mo');
+        break;
+      case 'phase_diagram':
+        st.setShowPhaseModal(true);
+        break;
+      case 'crystal_lab':
+        st.setShowCrystalModal(true);
+        break;
+      case 'isomer_explorer':
+        st.setShowIsomerModal(true);
+        break;
+      case 'macro_lab':
+        st.setShowMacroLabModal(true, args.node_id ? [args.node_id] : null);
+        break;
+      case 'periodic_table':
+        st.setShowPeriodicModal(true);
+        break;
+      case 'encyclopedia':
+        st.setShowEncyclopediaModal(true);
+        break;
+      case 'retrosynthesis':
+        st.setShowRetroModal(true);
+        break;
+    }
+    return `已打开工作台面板「${args.panel}」`;
   }
 
   throw new Error('未知的画布工具');

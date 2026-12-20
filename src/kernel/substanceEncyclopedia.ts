@@ -1527,24 +1527,47 @@ export function getAllSubstances(): SubstanceEntry[] {
   return Array.from(map.values());
 }
 
+const SEARCH_HAYSTACK_CACHE = new WeakMap<SubstanceEntry, string>();
+
+function getSubstanceSearchHaystack(s: SubstanceEntry): string {
+  let cached = SEARCH_HAYSTACK_CACHE.get(s);
+  if (cached !== undefined) return cached;
+  cached = [
+    s.nameZh,
+    s.nameEn,
+    s.cas,
+    s.formula,
+    s.smiles,
+    s.aliases.length > 0 ? s.aliases.join('\0') : '',
+    s.typicalUses,
+  ]
+    .join('\0')
+    .toLowerCase();
+  SEARCH_HAYSTACK_CACHE.set(s, cached);
+  return cached;
+}
+
 export function searchSubstances(
   query: string,
-  category?: SubstanceCategory | 'all'
+  category?: SubstanceCategory | 'all',
+  limit?: number
 ): SubstanceEntry[] {
   const q = query.trim().toLowerCase();
-  return getAllSubstances().filter((s) => {
-    if (category && category !== 'all' && s.category !== category) return false;
-    if (!q) return true;
-    return (
-      s.nameZh.toLowerCase().includes(q) ||
-      s.nameEn.toLowerCase().includes(q) ||
-      s.cas.toLowerCase().includes(q) ||
-      s.formula.toLowerCase().includes(q) ||
-      s.smiles.toLowerCase().includes(q) ||
-      s.aliases.some((a) => a.toLowerCase().includes(q)) ||
-      s.typicalUses.toLowerCase().includes(q)
-    );
-  });
+  const all = getAllSubstances();
+  const hasCat = Boolean(category && category !== 'all');
+  if (!q && !hasCat) {
+    return limit && limit > 0 ? all.slice(0, limit) : all.slice();
+  }
+  const out: SubstanceEntry[] = [];
+  const cap = limit && limit > 0 ? limit : Number.POSITIVE_INFINITY;
+  for (let i = 0; i < all.length; i++) {
+    const s = all[i];
+    if (hasCat && s.category !== category) continue;
+    if (q && !getSubstanceSearchHaystack(s).includes(q)) continue;
+    out.push(s);
+    if (out.length >= cap) break;
+  }
+  return out;
 }
 
 export function formatSubstanceForAi(entry: SubstanceEntry): string {
@@ -2009,15 +2032,16 @@ export async function lookupPubChem(query: string): Promise<SubstanceEntryWithSo
   }
 }
 
-/** 本地检索结果（带来源标记） */
+/** 本地检索结果（带来源标记，可选 limit 避免大库全量克隆） */
 export function searchLocalSubstances(
   query: string,
-  category?: SubstanceCategory | 'all'
+  category?: SubstanceCategory | 'all',
+  limit?: number
 ): SubstanceEntryWithSource[] {
-  const customIds = new Set(extraSubstances.map((s) => s.id));
-  return searchSubstances(query, category).map((s) => ({
+  const customIds = extraSubstances.length > 0 ? new Set(extraSubstances.map((s) => s.id)) : null;
+  return searchSubstances(query, category, limit).map((s) => ({
     ...s,
-    source: customIds.has(s.id) ? ('custom' as const) : ('builtin' as const),
+    source: customIds && customIds.has(s.id) ? ('custom' as const) : ('builtin' as const),
     tier: 0,
   }));
 }

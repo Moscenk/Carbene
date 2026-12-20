@@ -99,7 +99,15 @@ struct SpecializedModelSpec {
     task: &'static str,
 }
 
-const RELEASE_ASSET_BASE: &str = "https://github.com/Moscenk/Carbene/releases/latest/download";
+const RELEASE_ASSET_BASE: &str = "https://github.com/Moscenk/Carbene/releases/download/v0.9.7";
+/// 次选发布基址（当未来新版本上传模型资产时自动兼容）
+const FALLBACK_RELEASE_ASSET_BASE: &str = "https://github.com/Moscenk/Carbene/releases/latest/download";
+const DEFAULT_DOWNLOAD_MIRRORS: &[&str] = &[
+    "https://gh-proxy.com/",
+    "https://gh.llkk.cc/",
+    "https://ghfast.top/",
+    "https://mirror.ghproxy.com/",
+];
 
 /// 25 个专精轻量化化学 GNN 注册表（与 6 个核心 ONNX 模型 + ReactionT5v2 组成 16 / 24 / 32 矩阵）
 const SPECIALIZED_MODELS: &[SpecializedModelSpec] = &[
@@ -900,9 +908,119 @@ fn lookup_downloadable_onnx(model_key: &str) -> Option<(&'static str, &'static s
     }
 }
 
+fn normalize_proxy_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // 处理 Windows `http=127.0.0.1:7890;https=127.0.0.1:7890` 格式
+    let picked = if trimmed.contains('=') {
+        let mut https_val = None;
+        let mut http_val = None;
+        for part in trimmed.split(';') {
+            let mut kv = part.splitn(2, '=');
+            if let (Some(k), Some(v)) = (kv.next(), kv.next()) {
+                let kl = k.trim().to_ascii_lowercase();
+                let vt = v.trim();
+                if kl == "https" && !vt.is_empty() {
+                    https_val = Some(vt);
+                } else if kl == "http" && !vt.is_empty() {
+                    http_val = Some(vt);
+                }
+            }
+        }
+        https_val.or(http_val)?
+    } else {
+        trimmed
+    };
+    if picked.contains("://") {
+        Some(picked.to_string())
+    } else {
+        Some(format!("http://{picked}"))
+    }
+}
+
+fn detect_system_proxy() -> Option<String> {
+    for key in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        if let Ok(val) = std::env::var(key) {
+            if let Some(u) = normalize_proxy_url(&val) {
+                return Some(u);
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Ok(out) = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            if out.status.success() {
+                let txt = String::from_utf8_lossy(&out.stdout);
+                let mut enabled = false;
+                let mut server: Option<String> = None;
+                for line in txt.lines() {
+                    let t = line.trim();
+                    if t.starts_with("ProxyEnable") && (t.ends_with("0x1") || t.ends_with(" 1")) {
+                        enabled = true;
+                    } else if t.starts_with("ProxyServer") {
+                        let parts: Vec<&str> = t.split_whitespace().collect();
+                        if parts.len() >= 3 {
+                            server = Some(parts[2..].join(" "));
+                        }
+                    }
+                }
+                if enabled {
+                    if let Some(s) = server {
+                        return normalize_proxy_url(&s);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn format_reqwest_error(e: &reqwest::Error) -> String {
+    let mut parts = vec![e.to_string()];
+    let mut src: Option<&dyn std::error::Error> = std::error::Error::source(e);
+    while let Some(s) = src {
+        let msg = s.to_string();
+        if !parts.iter().any(|p| p.contains(&msg)) {
+            parts.push(msg);
+        }
+        src = s.source();
+    }
+    parts.join(" -> ")
+}
+
+fn normalize_mirror_prefix(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let with_scheme = if t.starts_with("http://") || t.starts_with("https://") {
+        t.to_string()
+    } else {
+        format!("https://{t}")
+    };
+    if with_scheme.ends_with('/') {
+        Some(with_scheme)
+    } else {
+        Some(format!("{with_scheme}/"))
+    }
+}
+
 pub async fn download_onnx_suite_model_impl(
     app: &AppHandle,
     model_key: &str,
+    mirror_mode: Option<&str>,
+    mirror_urls: Option<&[String]>,
 ) -> Result<OnnxSuiteStatus, String> {
     let (folder, filename) = lookup_downloadable_onnx(model_key)
         .ok_or_else(|| format!("模型 {model_key} 不支持单文件 ONNX 直链下载"))?;
@@ -910,29 +1028,123 @@ pub async fn download_onnx_suite_model_impl(
     let dest_dir = root.join(folder);
     std::fs::create_dir_all(&dest_dir).map_err(|e| format!("创建目录失败: {e}"))?;
     let dest_path = dest_dir.join(filename);
-    let url = format!("{RELEASE_ASSET_BASE}/{filename}");
+    let primary_url = format!("{RELEASE_ASSET_BASE}/{filename}");
+    let fallback_url = format!("{FALLBACK_RELEASE_ASSET_BASE}/{filename}");
 
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(90))
-        .user_agent("Carbene-Desktop/0.9.2")
+    let mode = mirror_mode.unwrap_or("auto").trim().to_ascii_lowercase();
+    let configured_mirrors: Vec<String> = mirror_urls
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|u| normalize_mirror_prefix(u))
+        .collect();
+    let effective_mirrors: Vec<String> = if configured_mirrors.is_empty() && mode == "auto" {
+        DEFAULT_DOWNLOAD_MIRRORS.iter().map(|s| s.to_string()).collect()
+    } else {
+        configured_mirrors
+    };
+
+    if mode == "manual" && effective_mirrors.is_empty() {
+        return Err("已开启手动镜像模式，但镜像网址列表为空，请在「设置 → 模型下载与镜像加速」中添加或重置默认镜像".to_string());
+    }
+
+    let sys_proxy = detect_system_proxy();
+    let direct_client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(45))
+        .user_agent("Carbene-Desktop/0.9.8")
         .build()
-        .map_err(|e| format!("创建下载客户端失败: {e}"))?;
+        .map_err(|e| format!("创建直连客户端失败: {e}"))?;
+    let proxy_client = if let Some(ref p) = sys_proxy {
+        reqwest::Proxy::all(p)
+            .ok()
+            .and_then(|pr| {
+                reqwest::Client::builder()
+                    .proxy(pr)
+                    .timeout(std::time::Duration::from_secs(45))
+                    .user_agent("Carbene-Desktop/0.9.8")
+                    .build()
+                    .ok()
+            })
+    } else {
+        None
+    };
 
-    let resp = client
-        .get(&url)
-        .send()
-        .await
-        .map_err(|e| format!("下载 {filename} 失败: {e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("下载 {filename} 返回 HTTP {}", resp.status()));
+    // (完整 URL, 是否优先使用系统代理客户端, 来源标签)
+    let mut attempts: Vec<(String, bool, String)> = Vec::new();
+    match mode.as_str() {
+        "off" => {
+            if proxy_client.is_some() {
+                attempts.push((primary_url.clone(), true, "系统代理直连".into()));
+                attempts.push((fallback_url.clone(), true, "系统代理兜底".into()));
+            }
+            attempts.push((primary_url.clone(), false, "GitHub 直连".into()));
+            attempts.push((fallback_url.clone(), false, "GitHub 兜底".into()));
+        }
+        "manual" => {
+            for m in &effective_mirrors {
+                attempts.push((format!("{m}{primary_url}"), false, format!("镜像 {m}")));
+            }
+            if proxy_client.is_some() {
+                for m in &effective_mirrors {
+                    attempts.push((format!("{m}{primary_url}"), true, format!("代理+镜像 {m}")));
+                }
+            }
+        }
+        _ => {
+            // 智能模式：若检测到系统代理，先尝试代理直连 GitHub；同时遍历镜像直连与无代理兜底
+            if proxy_client.is_some() {
+                attempts.push((primary_url.clone(), true, "系统代理直连".into()));
+            }
+            for m in &effective_mirrors {
+                attempts.push((format!("{m}{primary_url}"), false, format!("镜像 {m}")));
+            }
+            attempts.push((primary_url.clone(), false, "GitHub 直连".into()));
+            if proxy_client.is_some() {
+                attempts.push((fallback_url.clone(), true, "系统代理兜底".into()));
+            }
+            attempts.push((fallback_url.clone(), false, "GitHub 兜底".into()));
+        }
     }
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("读取 {filename} 数据失败: {e}"))?;
-    if bytes.len() < 4096 {
-        return Err(format!("下载文件 {filename} 体积异常 ({} B)", bytes.len()));
+
+    let mut errors: Vec<String> = Vec::new();
+    let mut downloaded_bytes: Option<Vec<u8>> = None;
+
+    for (url, use_proxy, tag) in attempts {
+        let client = if use_proxy {
+            proxy_client.as_ref().unwrap_or(&direct_client)
+        } else {
+            &direct_client
+        };
+        match client.get(&url).send().await {
+            Ok(resp) => {
+                if !resp.status().is_success() {
+                    errors.push(format!("[{tag}] HTTP {}", resp.status()));
+                    continue;
+                }
+                match resp.bytes().await {
+                    Ok(bytes) if bytes.len() >= 4096 => {
+                        downloaded_bytes = Some(bytes.to_vec());
+                        break;
+                    }
+                    Ok(bytes) => {
+                        errors.push(format!("[{tag}] 文件体积异常 ({} B)", bytes.len()));
+                    }
+                    Err(e) => {
+                        errors.push(format!("[{tag}] 读取数据失败: {}", format_reqwest_error(&e)));
+                    }
+                }
+            }
+            Err(e) => {
+                errors.push(format!("[{tag}] {}", format_reqwest_error(&e)));
+            }
+        }
     }
+
+    let bytes = downloaded_bytes.ok_or_else(|| {
+        let preview = errors.iter().take(3).cloned().collect::<Vec<_>>().join("；");
+        format!("下载 {filename} 失败（已尝试所有可用线路）：{preview}")
+    })?;
+
     let tmp_path = dest_path.with_extension("onnx.tmp");
     std::fs::write(&tmp_path, &bytes).map_err(|e| format!("写入临时文件失败: {e}"))?;
     std::fs::rename(&tmp_path, &dest_path).map_err(|e| format!("替换模型文件失败: {e}"))?;
@@ -942,6 +1154,8 @@ pub async fn download_onnx_suite_model_impl(
 pub async fn download_onnx_suite_tier_impl(
     app: &AppHandle,
     tier: &str,
+    mirror_mode: Option<&str>,
+    mirror_urls: Option<&[String]>,
 ) -> Result<OnnxSuiteStatus, String> {
     let status = get_onnx_suite_status(app);
     let targets: Vec<String> = status
@@ -959,9 +1173,268 @@ pub async fn download_onnx_suite_tier_impl(
         .map(|m| m.key)
         .collect();
     for key in targets {
-        download_onnx_suite_model_impl(app, &key).await?;
+        download_onnx_suite_model_impl(app, &key, mirror_mode, mirror_urls).await?;
     }
     Ok(get_onnx_suite_status(app))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppUpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub release_notes: String,
+    pub release_url: String,
+    pub download_url: Option<String>,
+    pub asset_name: Option<String>,
+}
+
+fn parse_semver_tuple(raw: &str) -> (u64, u64, u64) {
+    let cleaned = raw.trim().trim_start_matches(['v', 'V']);
+    let core = cleaned.split('-').next().unwrap_or(cleaned);
+    let mut parts = core.split('.');
+    let major = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let minor = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let patch = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    (major, minor, patch)
+}
+
+fn build_updater_client(timeout_secs: u64, use_proxy: bool) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .user_agent("Carbene-Updater/1.0");
+    if use_proxy {
+        if let Some(proxy_url) = detect_system_proxy() {
+            if let Ok(p) = reqwest::Proxy::all(&proxy_url) {
+                builder = builder.proxy(p);
+            }
+        }
+    } else {
+        builder = builder.no_proxy();
+    }
+    builder.build().map_err(|e| format!("初始化网络客户端失败: {e}"))
+}
+
+pub async fn check_app_update_impl() -> Result<AppUpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let api_url = "https://api.github.com/repos/Moscenk/Carbene/releases/latest";
+
+    let mut last_err = String::new();
+    let mut payload: Option<serde_json::Value> = None;
+    for use_proxy in [true, false] {
+        let client = match build_updater_client(20, use_proxy) {
+            Ok(c) => c,
+            Err(e) => {
+                last_err = e;
+                continue;
+            }
+        };
+        match client
+            .get(api_url)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+        {
+            Ok(resp) if resp.status().is_success() => {
+                match resp.json::<serde_json::Value>().await {
+                    Ok(v) => {
+                        payload = Some(v);
+                        break;
+                    }
+                    Err(e) => last_err = format!("解析更新信息失败: {e}"),
+                }
+            }
+            Ok(resp) => {
+                last_err = format!("GitHub API 返回 HTTP {}", resp.status().as_u16());
+            }
+            Err(e) => {
+                last_err = format_reqwest_error(&e);
+            }
+        }
+    }
+
+    let json = payload.ok_or_else(|| format!("检查更新失败：{last_err}"))?;
+    let tag_name = json
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(&current);
+    let latest = tag_name.trim().trim_start_matches(['v', 'V']).to_string();
+    let release_url = json
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("https://github.com/Moscenk/Carbene/releases/latest")
+        .to_string();
+    let release_notes = json
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    let mut download_url: Option<String> = None;
+    let mut asset_name: Option<String> = None;
+    if let Some(assets) = json.get("assets").and_then(|v| v.as_array()) {
+        // 优先匹配独立可执行文件 Carbene.exe（无损替换保留全部配置/模型/数据）
+        for prefer_exact in [true, false] {
+            for asset in assets {
+                let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let url = asset
+                    .get("browser_download_url")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let lower = name.to_ascii_lowercase();
+                let is_match = if prefer_exact {
+                    lower == "carbene.exe" || (lower.contains("portable") && lower.ends_with(".exe"))
+                } else {
+                    lower.ends_with(".exe") && !lower.contains("setup")
+                };
+                if is_match && !url.is_empty() {
+                    download_url = Some(url.to_string());
+                    asset_name = Some(name.to_string());
+                    break;
+                }
+            }
+            if download_url.is_some() {
+                break;
+            }
+        }
+    }
+
+    let has_update = parse_semver_tuple(&latest) > parse_semver_tuple(&current);
+    Ok(AppUpdateInfo {
+        current_version: current,
+        latest_version: latest,
+        has_update,
+        release_notes,
+        release_url,
+        download_url,
+        asset_name,
+    })
+}
+
+pub async fn download_and_apply_update_impl(
+    download_url: &str,
+    mirror_mode: Option<&str>,
+    mirror_urls: Option<&[String]>,
+) -> Result<String, String> {
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (download_url, mirror_mode, mirror_urls);
+        return Err("一键原地热更新当前仅支持 Windows 桌面端，请前往发布页手动下载安装包。".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let current_exe =
+            std::env::current_exe().map_err(|e| format!("无法定位当前程序路径: {e}"))?;
+        let exe_dir = current_exe
+            .parent()
+            .ok_or_else(|| "无法解析当前程序所在目录".to_string())?;
+        let staged_exe = exe_dir.join("Carbene.update.new.exe");
+
+        let mode = mirror_mode.unwrap_or("auto").trim().to_ascii_lowercase();
+        let configured_mirrors: Vec<String> = mirror_urls
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|u| normalize_mirror_prefix(u))
+            .collect();
+        let active_mirrors: Vec<String> = if configured_mirrors.is_empty() {
+            DEFAULT_DOWNLOAD_MIRRORS
+                .iter()
+                .map(|m| m.to_string())
+                .collect()
+        } else {
+            configured_mirrors
+        };
+
+        let mut candidates: Vec<(String, bool, String)> = Vec::new();
+        if mode == "manual" {
+            for m in &active_mirrors {
+                candidates.push((format!("{m}{download_url}"), false, format!("镜像 {m}")));
+            }
+            candidates.push((download_url.to_string(), true, "直连/代理".to_string()));
+        } else if mode == "off" {
+            candidates.push((download_url.to_string(), true, "直连/代理".to_string()));
+            candidates.push((download_url.to_string(), false, "纯直连".to_string()));
+        } else {
+            candidates.push((download_url.to_string(), true, "直连/代理".to_string()));
+            for m in &active_mirrors {
+                candidates.push((format!("{m}{download_url}"), false, format!("镜像 {m}")));
+            }
+        }
+
+        let mut downloaded: Option<Vec<u8>> = None;
+        let mut errors: Vec<String> = Vec::new();
+        for (url, use_proxy, tag) in candidates {
+            let client = match build_updater_client(300, use_proxy) {
+                Ok(c) => c,
+                Err(e) => {
+                    errors.push(format!("[{tag}] {e}"));
+                    continue;
+                }
+            };
+            match client.get(&url).send().await {
+                Ok(resp) if resp.status().is_success() => match resp.bytes().await {
+                    Ok(bytes) if bytes.len() > 1_000_000 && &bytes[0..2] == b"MZ" => {
+                        downloaded = Some(bytes.to_vec());
+                        break;
+                    }
+                    Ok(bytes) => {
+                        errors.push(format!("[{tag}] 下载文件校验失败 ({} B)", bytes.len()));
+                    }
+                    Err(e) => errors.push(format!("[{tag}] 读取失败: {}", format_reqwest_error(&e))),
+                },
+                Ok(resp) => errors.push(format!("[{tag}] HTTP {}", resp.status().as_u16())),
+                Err(e) => errors.push(format!("[{tag}] {}", format_reqwest_error(&e))),
+            }
+        }
+
+        let bytes = downloaded.ok_or_else(|| {
+            format!(
+                "下载更新程序失败：{}",
+                errors.iter().take(3).cloned().collect::<Vec<_>>().join("；")
+            )
+        })?;
+        std::fs::write(&staged_exe, &bytes)
+            .map_err(|e| format!("写入更新临时文件失败（请确认程序目录可写）: {e}"))?;
+
+        let pid = std::process::id();
+        let script_path = std::env::temp_dir().join(format!("carbene_update_{pid}.cmd"));
+        let target_str = current_exe.to_string_lossy();
+        let staged_str = staged_exe.to_string_lossy();
+        let script = format!(
+            "@echo off\r\n\
+            setlocal\r\n\
+            for /L %%i in (1,1,25) do (\r\n\
+              tasklist /FI \"PID eq {pid}\" 2>nul | find /I \"{pid}\" >nul\r\n\
+              if errorlevel 1 goto :swap\r\n\
+              timeout /t 1 /nobreak >nul\r\n\
+            )\r\n\
+            :swap\r\n\
+            for /L %%j in (1,1,15) do (\r\n\
+              move /Y \"{staged_str}\" \"{target_str}\" >nul 2>&1\r\n\
+              if not errorlevel 1 goto :launch\r\n\
+              timeout /t 1 /nobreak >nul\r\n\
+            )\r\n\
+            :launch\r\n\
+            start \"\" \"{target_str}\"\r\n\
+            del /F /Q \"%~f0\" >nul 2>&1\r\n"
+        );
+        std::fs::write(&script_path, script)
+            .map_err(|e| format!("生成更新脚本失败: {e}"))?;
+
+        std::process::Command::new("cmd")
+            .args(["/C", &script_path.to_string_lossy()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("启动更新器失败: {e}"))?;
+
+        Ok("新版程序已下载并校验通过，即将无损替换并自动重启（保留所有配置、模型与数据文件）".to_string())
+    }
 }
 
 #[cfg(test)]

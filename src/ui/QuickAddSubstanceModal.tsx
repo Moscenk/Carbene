@@ -164,7 +164,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
         setSqliteList(rows);
         setSqliteLoading(false);
       });
-    }, 80);
+    }, 180);
     return () => {
       cancelled = true;
       clearTimeout(timer);

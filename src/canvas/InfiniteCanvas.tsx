@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
+  BookOpen,
   CheckSquare,
   Copy,
   Crosshair,
@@ -54,13 +55,14 @@ import {
   buildReactionIntermediates,
   type ReactionIntermediateBlueprint,
 } from '../kernel/mechanismStageBuilder';
-import { openChemFile, isReactionModelReady } from '../kernel/kernelBridge';
+import { isReactionModelReady, saveTextFile } from '../kernel/kernelBridge';
 import {
   formatDistinctCommonName,
   formatIupacDisplaySuperscripts,
   isDatabaseRegistryId,
 } from '../services/structureNamingService';
 import { computeSummary } from '../kernel/localKernel';
+import { formatCardFormulaSubscript, type CardFormulaMode } from '../kernel/condensedFormula';
 import {
   formatDisplayFormulaSubscript,
   resolvePhysicalState,
@@ -172,6 +174,11 @@ export const InfiniteCanvas: React.FC = () => {
   const cancelComputeQueue = useWorkspaceStore((s) => s.cancelComputeQueue);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
+  const cardFormulaMode = useWorkspaceStore((s) => s.cardFormulaMode);
+  const cardShowHillFormula = useWorkspaceStore((s) => s.cardShowHillFormula);
+  const cardShowMw = useWorkspaceStore((s) => s.cardShowMw);
+  const [expandedFormulaNodeId, setExpandedFormulaNodeId] = useState<string | null>(null);
+  const [nodeFormulaModes, setNodeFormulaModes] = useState<Record<string, CardFormulaMode>>({});
   const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
   const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
 
@@ -189,6 +196,8 @@ export const InfiniteCanvas: React.FC = () => {
   const edgeSandboxReports = useWorkspaceStore((s) => s.edgeSandboxReports);
   const sandboxReportOpen = useWorkspaceStore((s) => s.sandboxReportOpen);
   const setSandboxReportOpen = useWorkspaceStore((s) => s.setSandboxReportOpen);
+  const updateEdgeDetailNote = useWorkspaceStore((s) => s.updateEdgeDetailNote);
+  const resetEdgeDetailEdits = useWorkspaceStore((s) => s.resetEdgeDetailEdits);
   const clearLastSandboxReport = useWorkspaceStore((s) => s.clearLastSandboxReport);
   const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
   const capabilities = useWorkspaceStore((s) => s.capabilities);
@@ -207,7 +216,6 @@ export const InfiniteCanvas: React.FC = () => {
   const tabs = useWorkspaceStore((s) => s.tabs);
   const setTabViewport = useWorkspaceStore((s) => s.setTabViewport);
   const importRawFile = useWorkspaceStore((s) => s.importRawFile);
-  const importGraphAsNewNode = useWorkspaceStore((s) => s.importGraphAsNewNode);
   const deleteNode = useWorkspaceStore((s) => s.deleteNode);
   const setNodeStoichRatio = useWorkspaceStore((s) => s.setNodeStoichRatio);
   const setNodeStoichMode = useWorkspaceStore((s) => s.setNodeStoichMode);
@@ -655,12 +663,18 @@ export const InfiniteCanvas: React.FC = () => {
     sandboxConditions.lightMode,
   ]);
   const connectNodesWithReaction = useWorkspaceStore((s) => s.connectNodesWithReaction);
+  const connectSelectedNodesSequentially = useWorkspaceStore((s) => s.connectSelectedNodesSequentially);
   const spawnReactionStepFromNode = useWorkspaceStore((s) => s.spawnReactionStepFromNode);
 
   const [pan, setPan] = useState({ x: 30, y: 20 });
   const [zoom, setZoom] = useState(0.95);
   panZoomLatestRef.current = { pan, zoom };
   const [openEdgeId, setOpenEdgeId] = useState<string | null>(null);
+  const [isEditingReport, setIsEditingReport] = useState(false);
+  const [editReportTitle, setEditReportTitle] = useState('');
+  const [editReportReagents, setEditReportReagents] = useState('');
+  const [editReportSummary, setEditReportSummary] = useState('');
+  const [editReportMechNote, setEditReportMechNote] = useState('');
   const [, setKbRev] = useState(0);
   const showQuickAddModal = useWorkspaceStore((s) => s.showQuickAddModal);
   const setShowQuickAddModal = useWorkspaceStore((s) => s.setShowQuickAddModal);
@@ -1086,7 +1100,13 @@ export const InfiniteCanvas: React.FC = () => {
           stage2Report: mergedS2,
         };
       }
-      return { ...base, edgeIds: mergedEdgeIds };
+      return {
+        ...base,
+        ...(openEdge.custom_title ? { title: openEdge.custom_title } : {}),
+        ...(openEdge.custom_summary ? { summary: openEdge.custom_summary } : {}),
+        ...(openEdge.reagents_text ? { stage1ReagentsText: openEdge.reagents_text } : {}),
+        edgeIds: mergedEdgeIds,
+      };
     }
     // 重启软件后加载旧画布或手动连线边：现场基于该边实时合成同一结构的统一报告
     const rNodes = openEdge.reactants
@@ -1099,21 +1119,28 @@ export const InfiniteCanvas: React.FC = () => {
       .map((c) => nodeMap.get(c.node_id))
       .filter((n): n is CanvasNode => Boolean(n && n.graph.atoms.length > 0));
     const titleText =
+      openEdge.custom_title ||
       openEdge.step_label ||
       openEdge.reagents_text ||
       `${rNodes.map((n) => n.title).join(' + ')} → ${pNodes.map((n) => n.title).join(' + ')}`;
-    const autoPlan = buildMechanismPlan({
-      title: titleText,
-      reactantNames: rNodes.map((n) => n.title),
-      productNames: pNodes.map((n) => n.title),
-      catalystNames: cNodes.map((n) => n.title),
-    });
-    const edgeInts = buildReactionIntermediates({
-      title: titleText,
-      reactants: rNodes.map((n) => ({ title: n.title, graph: n.graph })),
-      products: pNodes.map((n) => ({ title: n.title, graph: n.graph })),
-      catalysts: cNodes.map((n) => ({ title: n.title, graph: n.graph })),
-    });
+    // 顺序连接/手动连线若未识别出明确反应机理，则不展示臆造分步机理
+    const hasKnownAtlas = Boolean(openEdge.mechanism_atlas_id);
+    const autoPlan = hasKnownAtlas
+      ? buildMechanismPlan({
+          title: titleText,
+          reactantNames: rNodes.map((n) => n.title),
+          productNames: pNodes.map((n) => n.title),
+          catalystNames: cNodes.map((n) => n.title),
+        })
+      : null;
+    const edgeInts = hasKnownAtlas
+      ? buildReactionIntermediates({
+          title: titleText,
+          reactants: rNodes.map((n) => ({ title: n.title, graph: n.graph })),
+          products: pNodes.map((n) => ({ title: n.title, graph: n.graph })),
+          catalysts: cNodes.map((n) => ({ title: n.title, graph: n.graph })),
+        })
+      : [];
     const stoichParts = [
       ...openEdge.reactants.map((r) => `${nodeMap.get(r.node_id)?.title ?? r.node_id}(×${r.coeff})`),
       ...(openEdge.catalysts ?? []).map((c) => `${nodeMap.get(c.node_id)?.title ?? c.node_id}(cat.)`),
@@ -1121,12 +1148,13 @@ export const InfiniteCanvas: React.FC = () => {
     return {
       title: titleText,
       summary:
+        openEdge.custom_summary ||
         openEdgeThermo?.summary ||
-        `${autoPlan.mechanismName}（${rNodes.map((n) => n.title).join(' + ')} → ${pNodes.map((n) => n.title).join(' + ')}）。可点击「计算 ΔG」刷新实时热力学，或切换「机理与弯箭头」查看分步过渡态与 3D 动画。`,
+        `${rNodes.map((n) => n.title).join(' + ')} → ${pNodes.map((n) => n.title).join(' + ')}。可点击「计算 ΔG」刷新实时热力学，或点击上方「编辑」补充反应说明与机理笔记。`,
       stoichSummary: stoichParts.join(' : ') || undefined,
       conditionsUsed: sandboxConditions,
-      mechanismName: autoPlan.mechanismName,
-      mechanismStages: autoPlan.stages,
+      mechanismName: autoPlan?.mechanismName,
+      mechanismStages: autoPlan?.stages ?? [],
       intermediates: edgeInts,
       stage1ReactantIds: openEdge.reactants.map((r) => r.node_id),
       stage1ReagentsText: openEdge.reagents_text || titleText,
@@ -1202,6 +1230,92 @@ export const InfiniteCanvas: React.FC = () => {
       }
     );
   }, [activeReportEdge, activeReportReactant, activeReportProduct, nodeMap, lastSandboxReport]);
+
+  const hasCalculatedMechanism = Boolean(
+    (lastSandboxReport?.mechanismStages && lastSandboxReport.mechanismStages.length > 0) ||
+      (lastSandboxReport?.intermediates && lastSandboxReport.intermediates.length > 0) ||
+      activeReportDynamicMech ||
+      activeReportVisualMech ||
+      (activeReportEdge?.custom_mechanism_note && activeReportEdge.custom_mechanism_note.trim().length > 0)
+  );
+  const effectiveReportTitle = activeReportEdge?.custom_title || lastSandboxReport?.title || '';
+  const effectiveReportSummary = activeReportEdge?.custom_summary || lastSandboxReport?.summary || '';
+
+  const handleStartEditReport = () => {
+    if (!activeReportEdge || !lastSandboxReport) return;
+    setEditReportTitle(effectiveReportTitle);
+    setEditReportReagents(activeReportEdge.reagents_text || lastSandboxReport.stage1ReagentsText || '');
+    setEditReportSummary(effectiveReportSummary);
+    setEditReportMechNote(activeReportEdge.custom_mechanism_note || '');
+    setIsEditingReport(true);
+  };
+
+  const handleExportReactionNote = () => {
+    if (!lastSandboxReport) return;
+    const rList = activeReportEdge
+      ? activeReportEdge.reactants
+          .map((r) => {
+            const n = doc.nodes.find((x) => x.id === r.node_id);
+            return `${r.coeff > 1 ? `${r.coeff} ` : ''}${n?.title ?? r.node_id}`;
+          })
+          .join(' + ')
+      : '';
+    const pList = activeReportEdge
+      ? activeReportEdge.products
+          .map((p) => {
+            const n = doc.nodes.find((x) => x.id === p.node_id);
+            return `${p.coeff > 1 ? `${p.coeff} ` : ''}${n?.title ?? p.node_id}`;
+          })
+          .join(' + ')
+      : '';
+    const lines: string[] = [
+      `# ${effectiveReportTitle || '反应记录'}`,
+      '',
+      `> **来源状态**：${activeReportEdge?.user_edited ? '已编辑（含人工修改）' : '自动推演'}`,
+      ...(activeReportEdge?.user_edited_at ? [`> **最近编辑**：${activeReportEdge.user_edited_at}`] : []),
+      '',
+    ];
+    if (rList || pList) {
+      lines.push('## 反应方程式', '', `${rList || '(未指定)'} → ${pList || '(未指定)'}`, '');
+    }
+    if (activeReportEdge?.reagents_text || lastSandboxReport.stage1ReagentsText) {
+      lines.push(
+        '## 反应条件',
+        '',
+        `- 条件：${activeReportEdge?.reagents_text || lastSandboxReport.stage1ReagentsText}`,
+        ...(activeReportEdge ? [`- 收率：${activeReportEdge.yield_percent}%`] : []),
+        ''
+      );
+    }
+    if (typeof lastSandboxReport.stage2Report?.deltaGKjMol === 'number') {
+      lines.push(
+        '## 热力学与动力学',
+        '',
+        `- ΔG：${lastSandboxReport.stage2Report.deltaGKjMol.toFixed(1)} kJ/mol（${lastSandboxReport.stage2Report.deltaGSource ?? '计算值'}）`,
+        ...(typeof lastSandboxReport.deltaGDaggerKjMol === 'number'
+          ? [`- 活化能垒 ΔG‡：${lastSandboxReport.deltaGDaggerKjMol.toFixed(1)} kJ/mol`]
+          : []),
+        ''
+      );
+    }
+    if (effectiveReportSummary) {
+      lines.push('## 反应说明', '', effectiveReportSummary, '');
+    }
+    if (activeReportEdge?.custom_mechanism_note) {
+      lines.push('## 反应机理笔记（人工编辑）', '', activeReportEdge.custom_mechanism_note, '');
+    }
+    if (lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0) {
+      lines.push('## 分步反应机理', '');
+      for (const st of lastSandboxReport.mechanismStages) {
+        lines.push(`- **${st.label}** (ξ ≈ ${st.xi.toFixed(2)})：${st.description}`);
+      }
+      lines.push('');
+    }
+    const safeName = (effectiveReportTitle || 'reaction-note')
+      .replace(/[\\/:*?"<>|]+/g, '_')
+      .slice(0, 48);
+    void saveTextFile(`${safeName}.md`, '反应机理笔记 (.md)', ['md'], lines.join('\n'));
+  };
 
   const fitBoundsToViewport = (bounds: { minX: number; minY: number; maxX: number; maxY: number }) => {
     const el = canvasHostRef.current;
@@ -1891,22 +2005,7 @@ export const InfiniteCanvas: React.FC = () => {
   };
 
   const handleQuickOpenFile = async () => {
-    const opened = await openChemFile();
-    if (!opened) return;
-    if (opened.smartGraphJson) {
-      try {
-        const parsed = JSON.parse(opened.smartGraphJson);
-        await importGraphAsNewNode(
-          opened.fileName.replace(/\.[^.]+$/, ''),
-          parsed,
-          'Smart-PNG'
-        );
-        return;
-      } catch {
-        // fall through
-      }
-    }
-    await importRawFile(opened.fileName, opened.extension, opened.textContent, undefined, opened.filePath);
+    await useWorkspaceStore.getState().openLocalChemFileFromDialog();
   };
 
   return (
@@ -2544,15 +2643,20 @@ export const InfiniteCanvas: React.FC = () => {
                 </button>
               )}
               {(() => {
-                const rawLabel = (edge.step_label || edge.reagents_text || '点击设置条件')
+                const rawLabel = (edge.custom_title || edge.step_label || edge.reagents_text || '未设置条件')
                   .replace(/(?<![↑↓])[↑↓](?![↑↓])/g, '')
                   .trim();
                 return (
                   <div
-                    className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate"
+                    className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate flex items-center gap-1"
                     title={rawLabel}
                   >
-                    {rawLabel}
+                    <span className="truncate">{rawLabel}</span>
+                    {edge.user_edited && (
+                      <span className="shrink-0 px-1 py-0 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[calc(0.5625rem*var(--cb-text-scale))] font-medium">
+                        已编辑
+                      </span>
+                    )}
                   </div>
                 );
               })()}
@@ -2835,7 +2939,7 @@ export const InfiniteCanvas: React.FC = () => {
                   }`}
                 >
                   {cardDrop.mode === 'mix'
-                    ? `松手碰撞混合推演：+ ${node.title}`
+                    ? `松手碰撞自动推演：+ ${node.title}`
                     : `松手建立反应连线 → ${node.title}`}
                 </div>
               )}
@@ -3158,14 +3262,43 @@ export const InfiniteCanvas: React.FC = () => {
                         : physState?.state === 'l'
                           ? 'bg-violet-500/15 border-violet-500/35 text-violet-300'
                           : 'bg-amber-500/15 border-amber-500/35 text-amber-300';
+                  const effectiveMode: CardFormulaMode = nodeFormulaModes[node.id] ?? cardFormulaMode;
+                  const formulaText = formatCardFormulaSubscript(node.graph, effectiveMode) || '空';
+                  const isFormulaExpanded = expandedFormulaNodeId === node.id;
                   return (
                     <div
                       onPointerDown={(e) => e.stopPropagation()}
-                      className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text cursor-text"
+                      className={`relative px-2.5 border-t border-slate-800 bg-slate-950/70 flex ${
+                        isFormulaExpanded ? 'flex-col py-1 gap-1' : 'h-6 items-center justify-between gap-1.5'
+                      } text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0 select-text`}
                     >
-                      <div className="flex items-center gap-1 min-w-0">
-                        <span className="text-[var(--cb-ink)] font-medium truncate">{formatDisplayFormulaSubscript(node.graph) || '空'}</span>
-                        {physState && (
+                      <div className={`flex ${isFormulaExpanded ? 'items-start' : 'items-center'} gap-1 min-w-0 w-full`}>
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setExpandedFormulaNodeId((prev) => (prev === node.id ? null : node.id));
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setExpandedFormulaNodeId((prev) => (prev === node.id ? null : node.id));
+                            }
+                          }}
+                          title="单击展开完整结构简式并切换显示模式（结构简式 / 分子式 / 实验式），再次单击收回"
+                          className={`text-[var(--cb-ink)] font-medium cursor-pointer hover:text-[var(--cb-accent)] transition-colors ${
+                            isFormulaExpanded ? 'whitespace-normal break-all leading-snug' : 'truncate'
+                          }`}
+                        >
+                          {formulaText}
+                        </span>
+                        {cardShowHillFormula && summary.formula && (
+                          <span className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-500 shrink-0">
+                            [{summary.formula}]
+                          </span>
+                        )}
+                        {!isFormulaExpanded && physState && (
                           <span
                             title={`${physState.labelZh} · ${physState.sourceLabel}（${physState.reason}）`}
                             className={`px-1 py-0 rounded border font-sans text-[calc(0.5625rem*var(--cb-text-scale))] font-medium shrink-0 ${phaseCls}`}
@@ -3174,7 +3307,41 @@ export const InfiniteCanvas: React.FC = () => {
                           </span>
                         )}
                       </div>
-                      <span className="shrink-0">MW {summary.mol_weight.toFixed(2)}</span>
+                      {!isFormulaExpanded && cardShowMw && (
+                        <span className="shrink-0">MW {summary.mol_weight.toFixed(2)}</span>
+                      )}
+                      {isFormulaExpanded && (
+                        <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800/70 w-full font-sans">
+                          <div className="inline-flex items-center gap-0.5">
+                            {([
+                              ['condensed', '结构简式'],
+                              ['molecular', '分子式'],
+                              ['empirical', '实验式'],
+                            ] as const).map(([mVal, mLabel]) => (
+                              <button
+                                key={mVal}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setNodeFormulaModes((prev) => ({ ...prev, [node.id]: mVal }));
+                                }}
+                                className={`px-1.5 py-0.5 text-[10px] rounded transition-colors ${
+                                  effectiveMode === mVal
+                                    ? 'bg-[var(--cb-accent)] text-white font-semibold'
+                                    : 'bg-slate-800/70 text-slate-300 hover:bg-slate-700'
+                                }`}
+                              >
+                                {mLabel}
+                              </button>
+                            ))}
+                          </div>
+                          {cardShowMw && (
+                            <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                              MW {summary.mol_weight.toFixed(2)}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })()}
@@ -3274,16 +3441,17 @@ export const InfiniteCanvas: React.FC = () => {
               className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-semibold"
             >
               <Sparkles className="w-3 h-3" />
-              混合推演
+              自动推演
             </button>
-            {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length === 2 && (
+            {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length >= 2 && (
               <button
                 type="button"
-                onClick={() => void connectNodesWithReaction(selectedNodeIds[0], selectedNodeIds[1])}
+                onClick={() => void connectSelectedNodesSequentially(selectedNodeIds)}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                title="按选中先后顺序连接为反应物 → 产物，并自动依据原子配平与元素守恒识别分组"
               >
                 <ArrowRight className="w-3 h-3" />
-                建反应边
+                顺序连接
               </button>
             )}
             {selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id)).length >= 2 && (
@@ -3765,31 +3933,79 @@ export const InfiniteCanvas: React.FC = () => {
           onWheel={(e) => e.stopPropagation()}
           className="cb-bauhaus-card absolute bottom-14 left-3 z-30 w-[410px] max-w-[92vw] max-h-[54vh] overflow-y-auto rounded-xl bg-slate-900/95 border border-slate-700/90 shadow-2xl p-3 text-xs text-slate-200 space-y-2 backdrop-blur-md select-text"
         >
+          {/* 顶部醒目「已编辑」提示条，防止人工修改内容被误认为纯自动计算 */}
+          {activeReportEdge?.user_edited && (
+            <div className="rounded-lg bg-amber-500/15 border border-amber-500/45 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-amber-200">
+              <span className="font-semibold">
+                已编辑 · 本反应内容含人工修改，请注意核验
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  resetEdgeDetailEdits(activeReportEdge.id);
+                  setIsEditingReport(false);
+                }}
+                className="shrink-0 px-1.5 py-0.5 rounded bg-slate-900 border border-amber-500/40 text-amber-300 hover:bg-slate-800 text-[calc(0.625rem*var(--cb-text-scale))]"
+              >
+                恢复自动
+              </button>
+            </div>
+          )}
+
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="font-semibold text-slate-100 leading-snug">{lastSandboxReport.title}</div>
-              {lastSandboxReport.conditionsUsed && (
+            <div className="min-w-0 flex-1">
+              <div className="font-semibold text-slate-100 leading-snug">{effectiveReportTitle}</div>
+              {(activeReportEdge?.reagents_text || lastSandboxReport.conditionsUsed) && (
                 <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 mt-0.5 font-mono">
-                  条件：{lastSandboxReport.stoichSummary ?? (lastSandboxReport.stoichNotice ? '按配平系数（足量）' : `${lastSandboxReport.conditionsUsed.equiv} equiv`)} · {({
-                    neat: '无溶剂',
-                    water: '水 H₂O',
-                    ccl4: '四氯化碳 CCl₄',
-                    dcm: '二氯甲烷 DCM',
-                    anhydrous_thf: '无水 THF',
-                    toluene: '甲苯 Toluene',
-                    acetonitrile: '乙腈 MeCN',
-                    dmso: 'DMSO',
-                    dmf: 'DMF',
-                    protic_alcohol: '醇相 ROH',
-                    liquid_nh3: '液氨 NH₃(l)',
-                  } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · {formatTempDisplay(lastSandboxReport.conditionsUsed.tempK, tempUnit)} · {formatPressureDisplay(lastSandboxReport.conditionsUsed.pressureAtm ?? 1.0, pressureUnit)}
+                  条件：{activeReportEdge?.reagents_text || (
+                    lastSandboxReport.conditionsUsed
+                      ? `${lastSandboxReport.stoichSummary ?? (lastSandboxReport.stoichNotice ? '按配平系数（足量）' : `${lastSandboxReport.conditionsUsed.equiv} equiv`)} · ${({
+                          neat: '无溶剂',
+                          water: '水 H₂O',
+                          ccl4: '四氯化碳 CCl₄',
+                          dcm: '二氯甲烷 DCM',
+                          anhydrous_thf: '无水 THF',
+                          toluene: '甲苯 Toluene',
+                          acetonitrile: '乙腈 MeCN',
+                          dmso: 'DMSO',
+                          dmf: 'DMF',
+                          protic_alcohol: '醇相 ROH',
+                          liquid_nh3: '液氨 NH₃(l)',
+                        } as Record<string, string>)[lastSandboxReport.conditionsUsed.solvent] ?? lastSandboxReport.conditionsUsed.solvent} · ${formatTempDisplay(lastSandboxReport.conditionsUsed.tempK, tempUnit)} · ${formatPressureDisplay(lastSandboxReport.conditionsUsed.pressureAtm ?? 1.0, pressureUnit)}`
+                      : ''
+                  )}
                 </div>
               )}
             </div>
             <div className="flex items-center gap-1 shrink-0">
+              {activeReportEdge && (
+                <button
+                  type="button"
+                  onClick={() => (isEditingReport ? setIsEditingReport(false) : handleStartEditReport())}
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] border transition-colors ${
+                    isEditingReport
+                      ? 'cb-block-active font-semibold'
+                      : 'bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-800'
+                  }`}
+                  title="手动编辑反应标题、条件、说明与机理笔记"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  编辑
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleExportReactionNote}
+                className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] bg-slate-950 border border-slate-700 text-slate-300 hover:bg-slate-800"
+                title="将当前反应详情与编辑内容导出为 Markdown 笔记 (.md)"
+              >
+                <BookOpen className="w-3 h-3" />
+                导出笔记
+              </button>
               <button
                 type="button"
                 onClick={() => {
+                  setIsEditingReport(false);
                   setSandboxReportOpen(false);
                   setOpenEdgeId(null);
                 }}
@@ -3801,34 +4017,106 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           </div>
 
-          {/* 统一反应计算与机理卡片主标签：计算与产物 | 机理与弯箭头（单卡双页，零重复） */}
+          {/* 内联手动编辑表单（适用于自动推演与顺序连接） */}
+          {isEditingReport && activeReportEdge && (
+            <div className="rounded-lg bg-slate-950 border border-slate-700 p-2.5 space-y-2 text-[calc(0.6875rem*var(--cb-text-scale))]">
+              <div className="space-y-1">
+                <label className="text-slate-400 block">反应标题</label>
+                <input
+                  type="text"
+                  value={editReportTitle}
+                  onChange={(e) => setEditReportTitle(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100"
+                  placeholder="输入自定义反应名称…"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-slate-400 block">反应条件</label>
+                <input
+                  type="text"
+                  value={editReportReagents}
+                  onChange={(e) => setEditReportReagents(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 font-mono"
+                  placeholder="例如：水 H₂O · 80°C · 浓酸催化"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-slate-400 block">反应说明 / 结论</label>
+                <textarea
+                  rows={2}
+                  value={editReportSummary}
+                  onChange={(e) => setEditReportSummary(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 resize-y"
+                  placeholder="记录实验现象、副产物或判断依据…"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-slate-400 block">反应机理笔记（选填）</label>
+                <textarea
+                  rows={3}
+                  value={editReportMechNote}
+                  onChange={(e) => setEditReportMechNote(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-700 text-slate-100 resize-y"
+                  placeholder="补充决速步、过渡态、电子流向或文献备注…"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIsEditingReport(false)}
+                  className="cb-btn-secondary px-2.5 py-1 rounded"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateEdgeDetailNote(activeReportEdge.id, {
+                      custom_title: editReportTitle,
+                      reagents_text: editReportReagents,
+                      custom_summary: editReportSummary,
+                      custom_mechanism_note: editReportMechNote,
+                    });
+                    setIsEditingReport(false);
+                  }}
+                  className="cb-btn-primary px-2.5 py-1 rounded font-semibold"
+                >
+                  保存编辑
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 统一反应计算与机理卡片主标签：仅在算出机理或存在人工机理笔记时显示「机理与弯箭头」 */}
           <div className="flex items-center justify-between gap-1.5 border-b border-slate-800 pb-1.5">
             <div className="inline-flex items-center rounded-md bg-slate-950/80 border border-slate-800 p-0.5 text-[calc(0.625rem*var(--cb-text-scale))]">
               <button
                 type="button"
                 onClick={() => setReportTab('overview')}
                 className={`px-2 py-0.5 rounded transition-colors ${
-                  reportTab === 'overview'
+                  reportTab === 'overview' || !hasCalculatedMechanism
                     ? 'bg-sky-500/25 text-sky-200 font-semibold'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 计算与产物
               </button>
-              <button
-                type="button"
-                onClick={() => setReportTab('mechanism')}
-                className={`px-2 py-0.5 rounded transition-colors ${
-                  reportTab === 'mechanism'
-                    ? 'bg-violet-500/25 text-violet-200 font-semibold'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                机理与弯箭头
-                {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0
-                  ? ` (${lastSandboxReport.mechanismStages.length})`
-                  : ''}
-              </button>
+              {hasCalculatedMechanism && (
+                <button
+                  type="button"
+                  onClick={() => setReportTab('mechanism')}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    reportTab === 'mechanism'
+                      ? 'bg-violet-500/25 text-violet-200 font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  机理与弯箭头
+                  {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0
+                    ? ` (${lastSandboxReport.mechanismStages.length})`
+                    : ''}
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
               <div
@@ -4071,8 +4359,18 @@ export const InfiniteCanvas: React.FC = () => {
             );
           })()}
 
-          {reportTab === 'mechanism' ? (
+          {reportTab === 'mechanism' && hasCalculatedMechanism ? (
             <div className="space-y-2">
+              {activeReportEdge?.custom_mechanism_note && (
+                <div className="rounded-lg bg-slate-950 border border-amber-500/40 px-2.5 py-2 space-y-1">
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-amber-300">
+                    人工机理笔记（已编辑）
+                  </div>
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200 whitespace-pre-wrap leading-relaxed">
+                    {activeReportEdge.custom_mechanism_note}
+                  </div>
+                </div>
+              )}
               {activeReportEdge && (
                 <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg bg-slate-950/80 border border-slate-800 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
                   <span className="font-semibold text-slate-300 truncate">
@@ -5674,10 +5972,11 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowShortcutsModal(true)}
-          className="cb-btn-ghost inline-flex items-center h-7 px-2.5 font-medium"
+          className="cb-btn-ghost inline-flex items-center gap-1 h-7 px-2.5 font-medium"
           title="画布快捷键与鼠标操作说明书（快捷键 ?）"
         >
-          说明书
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>说明书</span>
         </button>
       </div>
 
@@ -6138,12 +6437,12 @@ export const InfiniteCanvas: React.FC = () => {
 
               {manualTab === 'reaction' && (
                 <div className="space-y-4">
-                  {/* 图解区：碰撞混合推演 vs 端口拉线建步骤 */}
+                  {/* 图解区：碰撞自动推演 vs 端口拉线建步骤 */}
                   <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-3">
                     <div className="text-[11px] font-semibold text-sky-300 mb-2">图解：两种核心反应推演方式</div>
                     <svg viewBox="0 0 580 124" className="w-full h-auto" aria-label="碰撞混合与端口拉线反应示意图">
                       <rect x="4" y="4" width="276" height="116" rx="8" fill="#0f172a" stroke="#334155" strokeWidth="1" />
-                      <text x="16" y="22" fill="#38bdf8" fontSize="10" fontWeight="600">方式 A：拖拽分子卡片碰撞 → 自动混合推演</text>
+                      <text x="16" y="22" fill="#38bdf8" fontSize="10" fontWeight="600">方式 A：拖拽分子卡片碰撞 → 自动推演</text>
                       <rect x="20" y="38" width="66" height="44" rx="5" fill="#1e293b" stroke="#64748b" />
                       <text x="53" y="64" textAnchor="middle" fill="#e2e8f0" fontSize="10" fontWeight="600">苯 C₆H₆</text>
                       <path d="M92 60 L124 60 M118 55 L125 60 L118 65" stroke="#38bdf8" strokeWidth="1.6" fill="none" strokeDasharray="3 2" />
@@ -6153,7 +6452,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <rect x="224" y="38" width="46" height="44" rx="5" fill="#064e3b" fillOpacity="0.45" stroke="#34d399" />
                       <text x="247" y="57" textAnchor="middle" fill="#6ee7b7" fontSize="9" fontWeight="600">溴苯</text>
                       <text x="247" y="71" textAnchor="middle" fill="#a7f3d0" fontSize="8">+ HBr</text>
-                      <text x="142" y="106" textAnchor="middle" fill="#94a3b8" fontSize="8.5">亦支持框选 ≥2 张卡片后，点击顶部「混合推演」</text>
+                      <text x="142" y="106" textAnchor="middle" fill="#94a3b8" fontSize="8.5">亦支持框选 ≥2 张卡片后，点击顶部「自动推演」</text>
 
                       <rect x="300" y="4" width="276" height="116" rx="8" fill="#0f172a" stroke="#334155" strokeWidth="1" />
                       <text x="312" y="22" fill="#fbbf24" fontSize="10" fontWeight="600">方式 B：右侧端口拉线 → 建立显式合成步骤</text>
@@ -6176,7 +6475,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <div className="font-semibold text-sky-300">分子编辑与反应连线</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>双击分子卡片</strong>：进入 2D 结构编辑器绘制或修改原子、键级、手性与电荷。</li>
-                        <li>• <strong>拖拽卡片碰撞</strong>：将一个分子拖到另一分子卡片上直接触发沙盒混合推演，或拖到反应箭头上加入共反应物。</li>
+                        <li>• <strong>拖拽卡片碰撞</strong>：将一个分子拖到另一分子卡片上直接触发沙盒自动推演，或拖到反应箭头上加入共反应物。</li>
                         <li>• <strong>拉线连成步骤</strong>：从卡片右侧端口拖出箭头连向目标卡片，建立显式合成步骤。</li>
                         <li>• <strong>角标计量数与恢复足量</strong>：点击卡片角标切换 ×n / 过量 / 足量；右下角 <span className="font-mono text-slate-100">≡</span> 按钮可一键恢复全部物质为默认足量，左侧刷新图标可重新解析全部卡片。</li>
                       </ul>

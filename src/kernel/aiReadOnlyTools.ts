@@ -6,8 +6,10 @@
  * 3. Carbene 本地确定性化学引擎（同锅试剂红牌检查、当前分子反应边 Eyring 分支比、精确质量与结构简式）
  */
 
-import { computeMolecularAnnotation } from './condensedFormula';
+import { computeMolecularAnnotation, formatCardFormulaSubscript } from './condensedFormula';
 import type { AiToolCall, AiToolDefinition } from './kernelBridge';
+import { computeSummary } from './localKernel';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import {
   analyzeReactionEdge,
   ensureExtendedReactionKbLoaded,
@@ -26,17 +28,31 @@ import {
 import type { ChemGraph } from './types';
 
 export type ReadOnlyChemToolName =
+  | 'get_canvas_state'
   | 'lookup_substance_encyclopedia'
   | 'search_reaction_mechanism_kb'
   | 'run_chem_kernel_check';
 
 export const READONLY_CHEM_TOOL_NAMES = new Set<string>([
+  'get_canvas_state',
   'lookup_substance_encyclopedia',
   'search_reaction_mechanism_kb',
   'run_chem_kernel_check',
 ]);
 
 export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
+  {
+    type: 'function',
+    function: {
+      name: 'get_canvas_state',
+      description:
+        '实时读取当前画布的完整状态，包括所有分子节点（id、名称、结构简式、分子式、分子量、备注、是否激活）、已有反应连线以及当前反应环境条件（温度 K、压力 atm、溶剂）。在操作、删除、修改或对画布物质运行推演前请先调用以获取准确 node_id。',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+  },
   {
     type: 'function',
     function: {
@@ -118,6 +134,34 @@ export async function executeReadOnlyChemTool(
     args = JSON.parse(call.arguments || '{}') as Record<string, unknown>;
   } catch {
     args = {};
+  }
+
+  if (name === 'get_canvas_state') {
+    const st = useWorkspaceStore.getState();
+    const { doc, activeNodeId, sandboxConditions } = st;
+    const nodeLines = doc.nodes.map((n, idx) => {
+      const sum = computeSummary(n.graph);
+      const condensed = formatCardFormulaSubscript(n.graph, 'condensed');
+      const activeTag = n.id === activeNodeId ? ' [当前激活]' : '';
+      return `${idx + 1}. id="${n.id}" | 名称="${n.title}" | 结构简式=${condensed || '空'} | 分子式=${sum.formula || '空'} | MW=${sum.mol_weight.toFixed(2)}${activeTag}${n.notes ? ` | 备注=${n.notes}` : ''}`;
+    });
+    const edgeLines = doc.edges.map((e, idx) => {
+      const rNames = e.reactants.map((r) => doc.nodes.find((n) => n.id === r.node_id)?.title ?? r.node_id).join(' + ');
+      const pNames = e.products.map((p) => doc.nodes.find((n) => n.id === p.node_id)?.title ?? p.node_id).join(' + ');
+      return `${idx + 1}. ${rNames} → ${pNames}（条件: ${e.reagents_text || '—'}，步骤: ${e.step_label || '—'}）`;
+    });
+    const condLine = `当前环境条件: T=${sandboxConditions.tempK} K (${(sandboxConditions.tempK - 273.15).toFixed(1)} °C), P=${sandboxConditions.pressureAtm} atm, 溶剂=${sandboxConditions.solvent}`;
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: `读取画布状态 · ${doc.nodes.length} 节点 / ${doc.edges.length} 步反应`,
+      resultText: [
+        condLine,
+        `画布节点 (${doc.nodes.length}):`,
+        nodeLines.length > 0 ? nodeLines.join('\n') : '（当前画布为空）',
+        edgeLines.length > 0 ? `反应连线 (${doc.edges.length}):\n${edgeLines.join('\n')}` : '反应连线: 无',
+      ].join('\n'),
+    };
   }
 
   if (name === 'lookup_substance_encyclopedia') {

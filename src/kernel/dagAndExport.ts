@@ -593,6 +593,112 @@ export function balanceReactionEquation(
   };
 }
 
+export interface SequentialReactionSplitResult {
+  splitIndex: number;
+  reactantCoeffs: number[];
+  productCoeffs: number[];
+  balanced: boolean;
+  unmatchedElementTypes: number;
+  missingAtomTotal: number;
+  message: string;
+}
+
+/**
+ * 顺序连接自动分组器：
+ * 在严格保留用户选中先后顺序的前提下，遍历所有连续切分点 k ∈ [1, N-1]（前 k 个作反应物，后 N-k 个作产物），
+ * 按「原子与电荷精确配平 > 元素种类完全匹配 > 原子差值最小 > 默认末项作产物」规则自动识别反应物与产物。
+ */
+export function inferSequentialReactionSplit(
+  orderedGraphs: ChemGraph[]
+): SequentialReactionSplitResult {
+  const n = orderedGraphs.length;
+  if (n < 2) {
+    return {
+      splitIndex: 1,
+      reactantCoeffs: [1],
+      productCoeffs: [],
+      balanced: false,
+      unmatchedElementTypes: 0,
+      missingAtomTotal: 0,
+      message: '至少需要选中 2 个分子才能顺序连接',
+    };
+  }
+
+  const elemCounts = orderedGraphs.map(countGraphElements);
+  let best: (SequentialReactionSplitResult & { coeffSum: number }) | null = null;
+
+  for (let k = 1; k < n; k++) {
+    const rGraphs = orderedGraphs.slice(0, k);
+    const pGraphs = orderedGraphs.slice(k);
+    const bal = balanceReactionEquation(rGraphs, pGraphs);
+
+    const leftElems = new Set<string>();
+    const rightElems = new Set<string>();
+    for (let i = 0; i < k; i++) {
+      for (const el of Object.keys(elemCounts[i].counts)) leftElems.add(el);
+    }
+    for (let i = k; i < n; i++) {
+      for (const el of Object.keys(elemCounts[i].counts)) rightElems.add(el);
+    }
+    const allElems = new Set<string>([...leftElems, ...rightElems]);
+    let unmatchedElementTypes = 0;
+    for (const el of allElems) {
+      if (!leftElems.has(el) || !rightElems.has(el)) unmatchedElementTypes++;
+    }
+
+    const missingAtomTotal =
+      Object.values(bal.missingOnRight).reduce((a, b) => a + b, 0) +
+      Object.values(bal.missingOnLeft).reduce((a, b) => a + b, 0);
+    const coeffSum =
+      bal.reactantCoeffs.reduce((a, b) => a + b, 0) +
+      bal.productCoeffs.reduce((a, b) => a + b, 0);
+
+    const cand = {
+      splitIndex: k,
+      reactantCoeffs: bal.reactantCoeffs,
+      productCoeffs: bal.productCoeffs,
+      balanced: bal.balanced,
+      unmatchedElementTypes,
+      missingAtomTotal,
+      coeffSum,
+      message: bal.message,
+    };
+
+    if (!best) {
+      best = cand;
+      continue;
+    }
+
+    let better = false;
+    if (cand.balanced !== best.balanced) {
+      better = cand.balanced;
+    } else if (cand.balanced && best.balanced) {
+      if (cand.coeffSum !== best.coeffSum) better = cand.coeffSum < best.coeffSum;
+      else better = cand.splitIndex > best.splitIndex;
+    } else {
+      if (cand.unmatchedElementTypes !== best.unmatchedElementTypes) {
+        better = cand.unmatchedElementTypes < best.unmatchedElementTypes;
+      } else if (cand.missingAtomTotal !== best.missingAtomTotal) {
+        better = cand.missingAtomTotal < best.missingAtomTotal;
+      } else {
+        better = cand.splitIndex > best.splitIndex;
+      }
+    }
+
+    if (better) best = cand;
+  }
+
+  return {
+    splitIndex: best!.splitIndex,
+    reactantCoeffs: best!.reactantCoeffs,
+    productCoeffs: best!.productCoeffs,
+    balanced: best!.balanced,
+    unmatchedElementTypes: best!.unmatchedElementTypes,
+    missingAtomTotal: best!.missingAtomTotal,
+    message: best!.message,
+  };
+}
+
 export function exportAcsSvgLocal(graph: ChemGraph): string {
   if (graph.atoms.length === 0) {
     return '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"></svg>';

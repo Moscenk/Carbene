@@ -1,24 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Bot,
   BrainCircuit,
   Check,
   ChevronDown,
   ChevronRight,
   Cloud,
   Cpu,
-  Database,
   Eraser,
   HardDrive,
   ListPlus,
   Loader2,
-  PanelRightClose,
   Plus,
   RefreshCw,
   Send,
   Settings,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Wrench,
   X,
@@ -360,6 +358,7 @@ function buildLocalChemAssistantReply(
 
 export const CopilotDrawer: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
+  const setDocAiChatHistory = useWorkspaceStore((s) => s.setDocAiChatHistory);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
   const persistedAiConfig = useWorkspaceStore((s) => s.aiConfig);
@@ -367,7 +366,6 @@ export const CopilotDrawer: React.FC = () => {
   const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
 
-  const [lookupInput, setLookupInput] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [customPresets, setCustomPresets] = useState<ProviderPreset[]>(() =>
     Array.isArray(persistedAiConfig?.customPresets)
@@ -485,8 +483,49 @@ export const CopilotDrawer: React.FC = () => {
   const [newPresetModel, setNewPresetModel] = useState('');
 
   const [prompt, setPrompt] = useState('');
-  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [messages, setMessages] = useState<ChatMsg[]>(() =>
+    (doc.aiChatHistory ?? []).map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: m.text,
+      fromModel: m.role === 'assistant',
+    }))
+  );
+  const hydratedDocIdRef = React.useRef<string>(doc.id);
   const [streaming, setStreaming] = useState(false);
+
+  // 切换画布标签或打开本地画布文件时，自动加载该画布保存的 AI 聊天记录
+  useEffect(() => {
+    if (hydratedDocIdRef.current === doc.id) return;
+    hydratedDocIdRef.current = doc.id;
+    setMessages(
+      (doc.aiChatHistory ?? []).map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.text,
+        fromModel: m.role === 'assistant',
+      }))
+    );
+  }, [doc.id, doc.aiChatHistory]);
+
+  // 对话变化且非流式输出中时，自动持久化到当前画布文档（关闭 AI 窗口不丢失，随画布保存）
+  useEffect(() => {
+    if (streaming) return;
+    const serialized = messages
+      .filter((m) => m.content.trim().length > 0)
+      .map((m) => ({
+        id: m.id,
+        role: m.role,
+        text: m.content,
+      }));
+    const prev = doc.aiChatHistory ?? [];
+    const same =
+      prev.length === serialized.length &&
+      prev.every((p, i) => p.id === serialized[i].id && p.role === serialized[i].role && p.text === serialized[i].text);
+    if (!same) {
+      setDocAiChatHistory(serialized);
+    }
+  }, [messages, streaming, doc.aiChatHistory, setDocAiChatHistory]);
   const [editingProposalId, setEditingProposalId] = useState<string | null>(null);
   /** 是否在对话中展示内置模型的思考过程（默认开启，可持久化关闭） */
   const [showReasoning, setShowReasoning] = useState<boolean>(() => {
@@ -1247,13 +1286,15 @@ export const CopilotDrawer: React.FC = () => {
 
   return (
     <aside
-      className="shrink-0 h-full bg-slate-900 border-l border-slate-800 flex flex-col overflow-hidden text-xs"
-      style={{ width: 'clamp(17rem, 24vw, 26rem)' }}
+      className="w-full h-full rounded-xl bg-slate-900 border border-slate-700 flex flex-col overflow-hidden text-xs"
     >
-      <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0">
+      <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0 bg-slate-950/70">
         <span className="font-semibold text-slate-100 flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-[var(--cb-bauhaus-red)]" />
-          查库 & AI 副驾驶
+          <Bot className="w-3.5 h-3.5 text-[var(--cb-accent)]" />
+          AI 助手
+          <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-normal text-slate-400">
+            · 聊天随画布保存
+          </span>
         </span>
         <div className="flex items-center gap-1">
           <button
@@ -1273,8 +1314,9 @@ export const CopilotDrawer: React.FC = () => {
             type="button"
             onClick={toggleCopilotDrawer}
             className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+            title="关闭 AI 助手（聊天记录将保留）"
           >
-            <PanelRightClose className="w-4 h-4" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       </div>
@@ -1352,35 +1394,7 @@ export const CopilotDrawer: React.FC = () => {
         </div>
       </div>
 
-      {/* 1. 确定性名称转结构查库条（零幻觉优先） */}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void importByNameOrSmiles(lookupInput);
-          setLookupInput('');
-        }}
-        className="p-2.5 border-b border-slate-800 bg-slate-950/60 space-y-1.5 shrink-0"
-      >
-        <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-medium text-emerald-300 flex items-center gap-1">
-          <Database className="w-3 h-3" />
-          快速查库（名称 / CAS / SMILES / 序列）
-        </div>
-        <div className="flex gap-1.5">
-          <input
-            type="text"
-            value={lookupInput}
-            onChange={(e) => setLookupInput(e.target.value)}
-            placeholder="输入分子名、SMILES 或序列"
-            className="cb-search-input flex-1 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-          />
-          <button
-            type="submit"
-            className="px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-medium"
-          >
-            导入
-          </button>
-        </div>
-      </form>
+      {/* 纯 AI 对话与画布控制区（查库已统一收口至顶栏搜索框与收藏夹） */}
 
       {showSettings && (
         <div className="p-2.5 border-b border-slate-800 bg-slate-950 space-y-2 shrink-0 max-h-[62vh] overflow-y-auto">
@@ -1873,7 +1887,7 @@ export const CopilotDrawer: React.FC = () => {
                         color: 'var(--cb-toggle-on-fg)',
                       }}
                     >
-                      <Database className="w-2.5 h-2.5" />
+                      <Wrench className="w-2.5 h-2.5" />
                       {tr.badge}
                     </span>
                   ))}

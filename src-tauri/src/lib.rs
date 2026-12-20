@@ -183,6 +183,8 @@ pub fn run() {
             commands::predict_suite_model_offline,
             commands::download_onnx_suite_model,
             commands::download_onnx_suite_tier,
+            commands::check_app_update,
+            commands::download_and_apply_update,
             commands::save_crash_autosave,
             commands::load_crash_autosave,
             commands::clear_crash_autosave,

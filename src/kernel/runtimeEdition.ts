@@ -57,11 +57,11 @@ export interface RuntimeEditionInput {
 
 /**
  * 实时计算当前 Carbene 运行版本分级：
- * - 浏览器环境：恒为 `Web Demo`（chem-core WASM + 10k 精选库 + L1/规则回退）
- * - 桌面端（Tauri）：随本地补充包安装状态实时切换：
- *   - `Desktop Lite`：0 个补充包（纯内置核心）
- *   - `Desktop Standard`：已安装部分核心补充包（如 52w 大库或 GFN2-xTB 或 AI 模型之一）
- *   - `Desktop Extended`：已安装 (52w 核心库 + GFN2-xTB) 且含至少 1 个本地 AI 模型，或总扩展包数 >= 3
+ * - 浏览器环境：恒为 `Web Demo`（chem-core WASM + 10k 精选库 + Lite 16 模型体系）
+ * - 桌面端 / 移动端（Tauri）：基于「56 万条核心库容量（实测 ≥ 50 万条）」与「本地 32 模型套件」两项指标实时分级：
+ *   - `Extended`：已安装 56 万条完整库 且 32/32 本地模型全满
+ *   - `Standard`：已安装 56 万条完整库 且 已安装 ≥ 16/32 本地模型
+ *   - `Lite`：未安装 56 万条完整库 或 本地模型 < 16/32
  */
 export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditionInfo {
   if (!input.isDesktop) {
@@ -71,19 +71,17 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
       shortDesc: '浏览器在线版（WASM + 10k 精选库 + Lite 16 模型体系）',
       tooltip:
         'Web Demo · 浏览器纯前端在线模式\n' +
-        '• 化学内核：chem-core WASM + OpenChemLib\n' +
-        '• 本地 ONNX 模型：GraphEdit-BE ONNX 首屏内置，对齐 Desktop Lite 16 模型体系\n' +
-        '• 物质检索：10k 精选扩展库 + 在线 OPSIN / PubChem\n' +
-        '完整 56.7 万离线大库、24/32 模型矩阵与 GFN2-xTB 请使用桌面 Standard / Extended 版。',
+        '• 库容量：10k 精选扩展库 + 在线 OPSIN / PubChem\n' +
+        '• 本地模型：GraphEdit-BE ONNX 首屏内置，对齐 Lite 16 模型体系\n' +
+        '完整 56 万离线大库与 16/32 模型矩阵请使用桌面 Standard / Extended 版。',
       installedCount: 1,
       totalOptionalPacks: 32,
       packs: [],
     };
   }
 
-  const hasKb52w = Boolean(
-    input.kbSqliteStats?.exists && (input.kbSqliteStats.totalCount ?? 0) >= 50000
-  );
+  const kbCount = input.kbSqliteStats?.exists ? (input.kbSqliteStats.totalCount ?? 0) : 0;
+  const hasKb56w = kbCount >= 500_000;
   const hasXtb = Boolean(input.capabilities?.xtb?.available);
   const hasReactionT5 = isReactionModelReady(input.reactionModelStatus);
   const hasGraphEdit = Boolean(input.graphEditModelStatus?.onnxReady);
@@ -98,11 +96,9 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
   const packs: RuntimeEditionPackItem[] = [
     {
       key: 'kb52w',
-      label: '核心离线库 + NASA9',
-      installed: hasKb52w,
-      detail: hasKb52w
-        ? `${(input.kbSqliteStats?.totalCount ?? 0).toLocaleString()} 条`
-        : '未安装',
+      label: '56 万核心离线库 + NASA9',
+      installed: hasKb56w,
+      detail: kbCount > 0 ? `${kbCount.toLocaleString()} 条` : '未安装',
     },
     {
       key: 'xtb',
@@ -177,50 +173,49 @@ export function computeRuntimeEdition(input: RuntimeEditionInput): RuntimeEditio
         (hasSpectra ? 1 : 0) +
         (hasReactivity ? 1 : 0) +
         (hasBarrier ? 1 : 0);
-  const hasAnyAi = aiModelCount > 0;
 
   let id: RuntimeEditionId;
   let label: RuntimeEditionInfo['label'];
   let shortDesc: string;
 
   if (isMobile) {
-    if (installedCount === 0 || (!hasKb52w && !hasXtb && aiModelCount <= 16)) {
-      id = 'mobile-lite';
-      label = 'Mobile Lite';
-      shortDesc = aiModelCount > 0 ? `移动端轻量版（已装 ${aiModelCount} 个本地模型）` : '移动端内置核心（未装本地补充包）';
-    } else if (
-      (hasKb52w && (hasXtb || aiModelCount >= 25 || (!input.onnxSuiteStatus && hasAnyAi))) ||
-      (!input.onnxSuiteStatus && installedCount >= 3) ||
-      aiModelCount >= 25
-    ) {
+    if (hasKb56w && aiModelCount >= 32) {
       id = 'mobile-extended';
       label = 'Mobile Extended';
       shortDesc = `移动端全功能扩展（已装 ${aiModelCount}/32 模型）`;
-    } else {
+    } else if (hasKb56w && aiModelCount >= 16) {
       id = 'mobile-standard';
       label = 'Mobile Standard';
       shortDesc = `移动端标准版（已装 ${aiModelCount}/32 模型）`;
+    } else {
+      id = 'mobile-lite';
+      label = 'Mobile Lite';
+      shortDesc = aiModelCount > 0 ? `移动端轻量版（已装 ${aiModelCount}/32 模型）` : '移动端内置核心';
     }
-  } else if (installedCount === 0 || (!hasKb52w && !hasXtb && aiModelCount <= 16)) {
-    id = 'desktop-lite';
-    label = 'Desktop Lite';
-    shortDesc = aiModelCount > 0 ? `轻量核心版（已就绪 ${aiModelCount}/16 个 Lite 模型）` : '纯内置核心（未装本地补充包）';
-  } else if (
-    (hasKb52w && hasXtb && hasAnyAi) ||
-    aiModelCount >= 25 ||
-    (!input.onnxSuiteStatus && installedCount >= 3)
-  ) {
+  } else if (hasKb56w && aiModelCount >= 32) {
     id = 'desktop-extended';
     label = 'Desktop Extended';
-    shortDesc = `全功能扩展（已就绪 ${aiModelCount}/32 模型 · ${installedCount}/${packs.length} 核心包）`;
-  } else {
+    shortDesc = `全功能扩展（已装 ${aiModelCount}/32 模型）`;
+  } else if (hasKb56w && aiModelCount >= 16) {
     id = 'desktop-standard';
     label = 'Desktop Standard';
-    shortDesc = `标准桌面版（已就绪 ${aiModelCount}/24 模型 · ${installedCount}/${packs.length} 核心包）`;
+    shortDesc = `标准桌面版（已装 ${aiModelCount}/32 模型）`;
+  } else {
+    id = 'desktop-lite';
+    label = 'Desktop Lite';
+    shortDesc = aiModelCount > 0 ? `轻量核心版（已装 ${aiModelCount}/32 模型）` : '轻量内置核心';
   }
 
-  const lines = packs.map((p) => `${p.installed ? '✓' : '✗'} ${p.label}：${p.detail}`);
-  const tooltip = `${label} · ${shortDesc}\n${lines.join('\n')}\n点击管理本地引擎与补充包`;
+  const kbLabel =
+    kbCount > 0
+      ? `${(kbCount / 10000).toFixed(1)} 万条${hasKb56w ? '' : '（完整库需 ≥50 万条）'}`
+      : '未安装（内置基础库）';
+  const modelSymbol = aiModelCount >= 32 ? '✓' : aiModelCount >= 16 ? '≈' : '✗';
+  const tooltip =
+    `${label} · ${shortDesc}\n` +
+    `${hasKb56w ? '✓' : '✗'} 库容量：${kbLabel}\n` +
+    `${modelSymbol} 本地模型：${aiModelCount}/32\n` +
+    '点击管理本地引擎与补充包';
 
   return {
     id,

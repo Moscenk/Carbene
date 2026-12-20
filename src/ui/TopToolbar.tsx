@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Atom,
   BookOpen,
+  Bot,
   Box,
   Calculator,
   Camera,
@@ -16,13 +17,11 @@ import {
   Grid3X3,
   Layers,
   LayoutGrid,
-  Loader2,
   Plus,
   Save,
   Scale,
   Search,
   Settings,
-  Sparkles,
   Star,
   Table2,
   Terminal,
@@ -30,7 +29,8 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { isTauriRuntime, openChemFile, saveTextFile } from '../kernel/kernelBridge';
+import { isTauriRuntime, saveTextFile } from '../kernel/kernelBridge';
+import { useImeSearchQuery } from './useImeSearchQuery';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
 import {
   generateElnMarkdown,
@@ -65,14 +65,26 @@ export const TopToolbar: React.FC = () => {
   const computeQueueProgress = useWorkspaceStore((s) => s.computeQueueProgress);
   const cancelComputeQueue = useWorkspaceStore((s) => s.cancelComputeQueue);
   const isRefiningTrajectoryXtb = useWorkspaceStore((s) => s.isRefiningTrajectoryXtb);
-  const nodeCount = useWorkspaceStore((s) => s.doc.nodes.length);
+  const statusLightFlash = useWorkspaceStore((s) => s.statusLightFlash);
+  const activeTasks = useWorkspaceStore((s) => s.activeTasks);
+  const flashStatusLight = useWorkspaceStore((s) => s.flashStatusLight);
+  const statusHistory = useWorkspaceStore((s) => s.statusHistory);
+  const clearStatusHistory = useWorkspaceStore((s) => s.clearStatusHistory);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'working' | 'success' | 'warning' | 'error'>('all');
+  const wasWorkingRef = useRef(false);
+  useEffect(() => {
+    const working = Boolean(computeQueueProgress.active || isRefiningTrajectoryXtb);
+    if (wasWorkingRef.current && !working) {
+      flashStatusLight('success', '已完成');
+    }
+    wasWorkingRef.current = working;
+  }, [computeQueueProgress.active, isRefiningTrajectoryXtb, flashStatusLight]);
   const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
   const toggleStoichBar = useWorkspaceStore((s) => s.toggleStoichBar);
   const showScratchpad = useWorkspaceStore((s) => s.showScratchpad);
   const toggleScratchpad = useWorkspaceStore((s) => s.toggleScratchpad);
-  const edgeCount = useWorkspaceStore((s) => s.doc.edges.length);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
   const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
@@ -88,6 +100,7 @@ export const TopToolbar: React.FC = () => {
   const runtimePlatform = useWorkspaceStore((s) => s.runtimePlatform);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
+  const onnxSuiteStatus = useWorkspaceStore((s) => s.onnxSuiteStatus);
 
   const setShowExportModal = useWorkspaceStore((s) => s.setShowExportModal);
   const setExportModalTab = useWorkspaceStore((s) => s.setExportModalTab);
@@ -107,7 +120,6 @@ export const TopToolbar: React.FC = () => {
 
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
-  const importRawFile = useWorkspaceStore((s) => s.importRawFile);
   const saveCurrentProject = useWorkspaceStore((s) => s.saveCurrentProject);
   const saveCurrentProjectAs = useWorkspaceStore((s) => s.saveCurrentProjectAs);
   const saveAllProjects = useWorkspaceStore((s) => s.saveAllProjects);
@@ -117,7 +129,7 @@ export const TopToolbar: React.FC = () => {
   );
 
   const [openMenu, setOpenMenu] = useState<
-    'save' | 'export' | 'favorites' | 'components' | 'tools' | null
+    'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status' | null
   >(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -128,8 +140,9 @@ export const TopToolbar: React.FC = () => {
   const favBtnRef = useRef<HTMLButtonElement>(null);
   const compBtnRef = useRef<HTMLButtonElement>(null);
   const toolsBtnRef = useRef<HTMLButtonElement>(null);
+  const statusBtnRef = useRef<HTMLButtonElement>(null);
 
-  const computeMenuPos = (which: 'save' | 'export' | 'favorites' | 'components' | 'tools') => {
+  const computeMenuPos = (which: 'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status') => {
     const btn =
       which === 'save'
         ? saveBtnRef.current
@@ -139,7 +152,9 @@ export const TopToolbar: React.FC = () => {
             ? favBtnRef.current
             : which === 'components'
               ? compBtnRef.current
-              : toolsBtnRef.current;
+              : which === 'tools'
+                ? toolsBtnRef.current
+                : statusBtnRef.current;
     if (!btn) return null;
     const rect = btn.getBoundingClientRect();
     if (which === 'save' || which === 'export') {
@@ -154,7 +169,7 @@ export const TopToolbar: React.FC = () => {
     };
   };
 
-  const toggleHeaderMenu = (which: 'save' | 'export' | 'favorites' | 'components' | 'tools') => {
+  const toggleHeaderMenu = (which: 'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status') => {
     if (openMenu === which) {
       setOpenMenu(null);
       setMenuPos(null);
@@ -197,7 +212,12 @@ export const TopToolbar: React.FC = () => {
     };
   }, [openMenu]);
 
-  const [quickQuery, setQuickQuery] = useState('');
+  const {
+    inputValue: quickInput,
+    query: quickQuery,
+    setQuery: setQuickQuery,
+    inputProps: quickInputProps,
+  } = useImeSearchQuery('', 120);
   const [searching, setSearching] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeCandIdx, setActiveCandIdx] = useState(-1);
@@ -206,7 +226,6 @@ export const TopToolbar: React.FC = () => {
   const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null);
   const searchFormRef = useRef<HTMLFormElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const isDesktop = isTauriRuntime();
 
   useEffect(() => {
@@ -224,12 +243,10 @@ export const TopToolbar: React.FC = () => {
     void kbLoadedRev;
     // 输入纯空格时视作通配所有物质，展示全部候选前 20 条
     if (!q) {
-      return searchLocalSubstances('', 'all')
-        .slice(0, 20)
+      return searchLocalSubstances('', 'all', 20)
         .map((item) => ({ ...item, source: 'builtin' as const }));
     }
-    return searchLocalSubstances(q, 'all')
-      .slice(0, 8)
+    return searchLocalSubstances(q, 'all', 8)
       .map((item) => ({ ...item, source: 'builtin' as const }));
   }, [quickQuery, kbLoadedRev]);
 
@@ -248,7 +265,7 @@ export const TopToolbar: React.FC = () => {
         .catch(() => {
           if (!cancelled) setSqliteCands([]);
         });
-    }, 150);
+    }, 180);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -322,7 +339,7 @@ export const TopToolbar: React.FC = () => {
       await handleSelectCandidate(mergedCandidates[activeCandIdx]);
       return;
     }
-    const q = quickQuery.trim();
+    const q = (quickInput || quickQuery).trim();
     if (!q) return;
     setDropdownOpen(false);
     setActiveCandIdx(-1);
@@ -336,40 +353,7 @@ export const TopToolbar: React.FC = () => {
   };
 
   const handleOpenFile = async () => {
-    // Tauri 桌面端优先调用原生打开对话框；Web 环境回退到 <input type="file">
-    const opened = await openChemFile();
-    if (opened) {
-      if (opened.smartGraphJson) {
-        try {
-          const parsed = JSON.parse(opened.smartGraphJson);
-          await useWorkspaceStore.getState().importGraphAsNewNode(
-            opened.fileName.replace(/\.[^.]+$/, ''),
-            parsed,
-            'Smart-PNG'
-          );
-          return;
-        } catch {
-          // fall through
-        }
-      }
-      await importRawFile(opened.fileName, opened.extension, opened.textContent, undefined, opened.filePath);
-      return;
-    }
-    fileInputRef.current?.click();
-  };
-
-  const handleWebFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-    if (ext === 'png') {
-      const buf = new Uint8Array(await file.arrayBuffer());
-      await importRawFile(file.name, ext, null, buf);
-    } else {
-      const text = await file.text();
-      await importRawFile(file.name, ext, text);
-    }
-    e.target.value = '';
+    await useWorkspaceStore.getState().openLocalChemFileFromDialog();
   };
 
   const edition = computeRuntimeEdition({
@@ -379,6 +363,7 @@ export const TopToolbar: React.FC = () => {
     kbSqliteStats,
     reactionModelStatus,
     graphEditModelStatus,
+    onnxSuiteStatus,
   });
 
   const editionPlatform = edition.id.startsWith('desktop')
@@ -403,10 +388,10 @@ export const TopToolbar: React.FC = () => {
           : 'cb-tier-bronze';
 
   return (
-    <header className="cb-header-bar cb-topbar min-h-12 shrink-0 bg-slate-900/95 px-2 sm:px-3 pt-[env(safe-area-inset-top)] items-center gap-2 select-none min-w-0 overflow-x-auto">
-      {/* 左侧：构成主义海报品牌大色块 + 完整文档文件流（新节点 / 打开 / 保存 / 导出） */}
-      <div className="cb-topbar-left justify-self-start flex items-center gap-1 shrink-0 min-w-0">
-        <div className="cb-poster-brand flex items-center gap-2 px-2.5 h-8 shrink-0 mr-1">
+    <header className="cb-header-bar cb-topbar min-h-12 shrink-0 bg-slate-900/95 px-2 sm:px-3 pt-[env(safe-area-inset-top)] items-center select-none min-w-0 overflow-x-auto">
+      {/* 左侧（1fr，justify-between）：品牌贴最左，文件操作贴搜索框左侧，与右侧到搜索框间距恒等 */}
+      <div className="cb-topbar-left w-full flex items-center justify-between gap-2 min-w-0">
+        <div className="cb-poster-brand flex items-center gap-2 px-1.5 h-8 shrink-0">
           <CarbeneLogo size={22} className="shrink-0" />
           <div className="leading-none hidden sm:flex flex-col justify-center gap-0.5">
             <div className="cb-poster-title text-xs font-bold tracking-wider uppercase">Carbene</div>
@@ -428,7 +413,7 @@ export const TopToolbar: React.FC = () => {
           </button>
         </div>
 
-        <span className="cb-divider-v" />
+        <div className="flex items-center gap-1 shrink-0">
 
         {editingNodeId ? (
           <button
@@ -652,14 +637,7 @@ export const TopToolbar: React.FC = () => {
               )}
           </>
         )}
-
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".r2c,.chemdoc,.mol,.sdf,.svg,.png,.json"
-          className="hidden"
-          onChange={(e) => void handleWebFileChange(e)}
-        />
+        </div>
       </div>
 
       {/* 中间区域：严格居中（0px 偏移） */}
@@ -689,14 +667,16 @@ export const TopToolbar: React.FC = () => {
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <input
                 type="text"
-                value={quickQuery}
+                value={quickInput}
+                onCompositionStart={quickInputProps.onCompositionStart}
+                onCompositionEnd={quickInputProps.onCompositionEnd}
                 onFocus={() => {
                   syncDropdownRect();
-                  if (quickQuery.length > 0) setDropdownOpen(true);
+                  if (quickInput.length > 0) setDropdownOpen(true);
                 }}
                 onChange={(e) => {
+                  quickInputProps.onChange(e);
                   const v = e.target.value;
-                  setQuickQuery(v);
                   setActiveCandIdx(-1);
                   if (v.length > 0) {
                     syncDropdownRect();
@@ -721,14 +701,12 @@ export const TopToolbar: React.FC = () => {
                 placeholder="搜索分子名、CAS、SMILES 或输入空格浏览…"
                 className="cb-search-input flex-1 min-w-0 !bg-transparent !border-0 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
+              {searching && (
+                <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 shrink-0">
+                  解析中…
+                </span>
+              )}
             </div>
-            <button
-              type="submit"
-              disabled={searching}
-              className="cb-btn-topbar-add shrink-0 h-8 px-3 text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-50"
-            >
-              {searching ? '解析中' : '加入画布'}
-            </button>
             {dropdownOpen &&
               quickQuery.length > 0 &&
               dropdownRect &&
@@ -881,8 +859,9 @@ export const TopToolbar: React.FC = () => {
         )}
       </div>
 
-      {/* 右侧：收藏夹 · 设置 · 组件 · 工具箱 · 控制台 · 固定宽度状态指示器 */}
-      <div className="cb-topbar-right justify-self-end flex items-center gap-0.5 shrink-0" ref={menuContainerRef}>
+      {/* 右侧（1fr，justify-between）：操作区紧邻搜索框右侧（与左侧等距），指示灯贴最右并可向左弹性延展 */}
+      <div className="cb-topbar-right w-full flex items-center justify-between gap-2 min-w-0" ref={menuContainerRef}>
+        <div className="flex items-center gap-0.5 shrink-0">
         {/* 收藏夹 */}
         <div className="relative">
           <button
@@ -1000,16 +979,16 @@ export const TopToolbar: React.FC = () => {
           <span className="cb-topbar-label">设置</span>
         </button>
 
-        {/* 组件独立开关菜单（原“视图”位置，无下拉箭头） */}
+        {/* 组件独立开关菜单 */}
         <div className="relative">
           <button
             ref={compBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('components')}
-            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'components' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="画布附加组件开关（分子检查器 · 实验计算 · 草稿纸 · AI/查库 · 批量表）"
+            title="画布附加组件开关（分子检查器 · 实验计算 · 草稿纸 · 批量表）"
           >
             <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
             <span className="cb-topbar-label">组件</span>
@@ -1021,17 +1000,43 @@ export const TopToolbar: React.FC = () => {
               <div
                 ref={portalMenuRef}
                 style={{ position: 'fixed', top: menuPos.top, right: menuPos.right, zIndex: 120 }}
-                className="cb-bauhaus-card w-60 bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
+                className="cb-bauhaus-card w-56 bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
               >
                 <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                  画布组件
+                  检视与计算
                 </div>
                 {[
                   { label: '分子检查器', icon: <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />, active: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
-                  { label: '实验计算', icon: <Calculator className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, active: showStoichBar, onToggle: toggleStoichBar, badge: edgeCount > 0 ? `${edgeCount}步` : undefined },
-                  { label: '草稿纸', icon: <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0" />, active: showScratchpad, onToggle: toggleScratchpad, badge: undefined as string | undefined },
-                  { label: 'AI / 查库', icon: <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />, active: showCopilotDrawer, onToggle: toggleCopilotDrawer, badge: undefined as string | undefined },
-                  { label: '批量筛选表 (SDF)', icon: <Table2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, active: showBatchDrawer, onToggle: toggleBatchDrawer, badge: batchCount > 0 ? String(batchCount) : undefined },
+                  { label: '实验计算', icon: <Calculator className="w-3.5 h-3.5 text-amber-400 shrink-0" />, active: showStoichBar, onToggle: toggleStoichBar, badge: undefined as string | undefined },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.onToggle}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </span>
+                    <span
+                      className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
+                        item.active
+                          ? 'bg-sky-600 border-sky-500 text-white'
+                          : 'border-slate-600 bg-slate-950'
+                      }`}
+                    >
+                      {item.active ? '✓' : ''}
+                    </span>
+                  </button>
+                ))}
+                <div className="my-1 border-t border-slate-800" />
+                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
+                  记录与批量
+                </div>
+                {[
+                  { label: '草稿纸', icon: <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />, active: showScratchpad, onToggle: toggleScratchpad, badge: undefined as string | undefined },
+                  { label: '批量筛选表 (SDF)', icon: <Table2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />, active: showBatchDrawer, onToggle: toggleBatchDrawer, badge: batchCount > 0 ? String(batchCount) : undefined },
                 ].map((item) => (
                   <button
                     key={item.label}
@@ -1066,16 +1071,16 @@ export const TopToolbar: React.FC = () => {
             )}
         </div>
 
-        {/* 工具箱分组菜单（合成与实验 / 结构与理论计算 / 参考与系统；无下拉箭头） */}
+        {/* 工具箱分组菜单（基础参考 / 合成与实验 / 结构与理论计算 / 智能识别） */}
         <div className="relative">
           <button
             ref={toolsBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('tools')}
-            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'tools' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="化学工具箱（逆合成 · 宏观实验 · 量子波谱 · 周期表 · 百科）"
+            title="化学工具箱（周期表 · 百科 · 逆合成 · 实验模拟 · 量子计算 · 识图）"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span className="cb-topbar-label">工具箱</span>
@@ -1090,6 +1095,33 @@ export const TopToolbar: React.FC = () => {
                 className="cb-bauhaus-card w-64 max-h-[80vh] overflow-y-auto bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans shadow-2xl"
               >
                 <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
+                  基础参考
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowPeriodicModal(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Grid3X3 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>118 元素周期表</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowEncyclopediaModal(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>化学物质百科</span>
+                </button>
+
+                <div className="my-1 border-t border-slate-800" />
+                <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
                   合成与实验
                 </div>
                 <button
@@ -1100,7 +1132,7 @@ export const TopToolbar: React.FC = () => {
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
-                  <GitBranch className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <GitBranch className="w-3.5 h-3.5 text-violet-400 shrink-0" />
                   <span>逆合成规划器</span>
                 </button>
                 <button
@@ -1111,7 +1143,7 @@ export const TopToolbar: React.FC = () => {
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
-                  <FlaskConical className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <FlaskConical className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span>宏观实验模拟器</span>
                 </button>
                 <button
@@ -1122,7 +1154,7 @@ export const TopToolbar: React.FC = () => {
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
-                  <Scale className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <Scale className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span>称量与滴定</span>
                 </button>
 
@@ -1134,34 +1166,12 @@ export const TopToolbar: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
-                    openQuantumModal('mo');
+                    setShowIsomerModal(true);
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
-                  <Atom className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                  <span>量子 / 波谱 / 氢轨道实验室</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    openQuantumModal('cft');
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Atom className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>晶体场 CFT 计算器</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowPhaseModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>热力学相图</span>
+                  <GitFork className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>异构与共振</span>
                 </button>
                 <button
                   type="button"
@@ -1178,40 +1188,40 @@ export const TopToolbar: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
-                    setShowIsomerModal(true);
+                    setShowPhaseModal(true);
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
-                  <GitFork className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                  <span>异构与共振</span>
+                  <TrendingUp className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>热力学相图</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openQuantumModal('cft');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Atom className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>晶体场 CFT 计算器</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openQuantumModal('mo');
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
+                >
+                  <Atom className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>量子 / 波谱 / 氢轨道实验室</span>
                 </button>
 
                 <div className="my-1 border-t border-slate-800" />
                 <div className="px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold text-slate-500 uppercase tracking-wider">
-                  参考与系统
+                  智能识别
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowPeriodicModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Grid3X3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>118 元素周期表</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    setShowEncyclopediaModal(true);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>化学物质百科</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -1220,7 +1230,7 @@ export const TopToolbar: React.FC = () => {
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
-                  <Camera className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <Camera className="w-3.5 h-3.5 text-violet-400 shrink-0" />
                   <span>图片识图 (OCSR)</span>
                 </button>
               </div>,
@@ -1228,55 +1238,265 @@ export const TopToolbar: React.FC = () => {
             )}
         </div>
 
+        {/* AI 助手独立按键（机器人图标，位于控制台左侧） */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null);
+            toggleCopilotDrawer();
+          }}
+          className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            showCopilotDrawer ? 'cb-btn-ghost-active font-semibold' : 'cb-btn-ghost'
+          }`}
+          title="打开 / 关闭 AI 化学助手"
+        >
+          <Bot className="w-3.5 h-3.5 shrink-0" />
+          <span className="cb-topbar-label">AI</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-7 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-medium"
+          className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
           title="打开控制台 (Ctrl/Cmd + K)"
         >
-          <Terminal className="w-3.5 h-3.5" />
+          <Terminal className="w-3.5 h-3.5 shrink-0" />
           控制台
         </button>
+        </div>
 
-        {/* 最右侧固定宽度多功能状态指示器（严格定宽，不随状态消失或抖动） */}
-        {computeQueueProgress.active ? (
-          <button
-            type="button"
-            onClick={() => void cancelComputeQueue()}
-            title="点击取消当前计算任务"
-            className="cb-topbar-hide-mobile w-[104px] shrink-0 h-7 px-2 inline-flex items-center justify-center gap-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
-          >
-            <Loader2 className="w-3 h-3 animate-spin shrink-0 text-amber-300" />
-            <span className="truncate">
-              {computeQueueProgress.kind === 'fukui' ? '热图' : '优化'}{' '}
-              {computeQueueProgress.completed}/{computeQueueProgress.total}
-            </span>
-          </button>
-        ) : isRefiningTrajectoryXtb ? (
-          <div
-            title="正在使用 GFN2-xTB 精修 3D 反应路径"
-            className="cb-topbar-hide-mobile w-[104px] shrink-0 h-7 px-2 inline-flex items-center justify-center gap-1 rounded bg-sky-500/15 border border-sky-500/35 text-sky-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium"
-          >
-            <Loader2 className="w-3 h-3 animate-spin shrink-0 text-sky-300" />
-            <span className="truncate">路径精修</span>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => openEnginesModal()}
-            title={`引擎状态：${capabilities?.xtb?.available ? 'GFN2-xTB 就绪' : '本地快速内核'} · 当前画布 ${nodeCount} 个物质 · ${edgeCount} 步反应（点击打开引擎与组件）`}
-            className="cb-topbar-hide-mobile w-[104px] shrink-0 h-7 px-2 inline-flex items-center justify-center gap-1.5 rounded bg-slate-800/70 hover:bg-slate-800 border border-slate-700/70 text-slate-300 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                capabilities?.xtb?.available ? 'bg-emerald-400' : 'bg-sky-400'
-              }`}
-            />
-            <span className="truncate">
-              {capabilities?.xtb?.available ? 'xTB 就绪' : '内核就绪'}
-            </span>
-          </button>
-        )}
+        {/* 最右侧圆形状态指示灯（紧贴右缘，点击弹出最近 100 条任务状态记录） */}
+        {(() => {
+          const liveWorkingItems: Array<{
+            id: string;
+            label: string;
+            detail?: string;
+            progress?: number;
+            cancellableQueue?: boolean;
+          }> = [];
+          if (computeQueueProgress.active) {
+            liveWorkingItems.push({
+              id: '__compute_queue__',
+              label: `${computeQueueProgress.kind === 'fukui' ? '热图' : '优化'} ${computeQueueProgress.completed}/${computeQueueProgress.total}`,
+              detail: '后台分子计算队列进行中',
+              cancellableQueue: true,
+            });
+          }
+          if (isRefiningTrajectoryXtb) {
+            liveWorkingItems.push({
+              id: '__xtb_traj__',
+              label: '路径精修',
+              detail: 'xTB 反应路径精修计算中',
+            });
+          }
+          for (const t of activeTasks) {
+            liveWorkingItems.push({
+              id: t.id,
+              label: t.label,
+              detail: t.detail,
+              progress: t.progress,
+            });
+          }
+
+          const isWorking = liveWorkingItems.length > 0;
+          let label = '已就绪';
+          let ledColor = 'var(--cb-accent)';
+          let tooltip = '工作台就绪（点击查看最近 100 条任务状态）';
+
+          if (isWorking) {
+            label = liveWorkingItems[0].label;
+            ledColor = 'var(--cb-accent)';
+            tooltip = `进行中 (${liveWorkingItems.length})：${label}（点击查看详情）`;
+          } else if (statusLightFlash) {
+            label = statusLightFlash.text;
+            if (statusLightFlash.tone === 'success') {
+              ledColor = '#10b981';
+              tooltip = `成功：${statusLightFlash.text}（点击查看最近 100 条任务记录）`;
+            } else if (statusLightFlash.tone === 'warning') {
+              ledColor = '#f59e0b';
+              tooltip = `警告：${statusLightFlash.text}（点击查看最近 100 条任务记录）`;
+            } else {
+              ledColor = '#ef4444';
+              tooltip = `失败：${statusLightFlash.text}（点击查看最近 100 条任务记录）`;
+            }
+          }
+
+          const filteredHistory =
+            statusFilter === 'all'
+              ? statusHistory
+              : statusFilter === 'working'
+                ? statusHistory.filter((item) => item.level === 'working')
+                : statusHistory.filter((item) => item.level === statusFilter);
+
+          const formatTime = (ts: number) => {
+            const d = new Date(ts);
+            const pad = (n: number) => String(n).padStart(2, '0');
+            return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+          };
+
+          const levelMeta = (level: string): { text: string; cls: string } => {
+            switch (level) {
+              case 'success':
+                return { text: '成功', cls: 'text-emerald-400' };
+              case 'warning':
+                return { text: '警告', cls: 'text-amber-400' };
+              case 'error':
+                return { text: '失败', cls: 'text-rose-400' };
+              case 'working':
+                return { text: '进行中', cls: 'text-sky-400' };
+              default:
+                return { text: '信息', cls: 'text-slate-400' };
+            }
+          };
+
+          return (
+            <>
+              <button
+                ref={statusBtnRef}
+                type="button"
+                onClick={() => toggleHeaderMenu('status')}
+                title={tooltip}
+                className={`cb-topbar-hide-mobile max-w-[168px] shrink-0 h-8 px-2 inline-flex items-center justify-end gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+                  openMenu === 'status' ? 'cb-btn-ghost-active' : 'cb-btn-ghost'
+                }`}
+              >
+                <span
+                  className={`cb-status-led${isWorking ? ' cb-status-led-working' : ''}`}
+                  style={{ ['--cb-led-color' as string]: ledColor }}
+                />
+                <span className="truncate">{label}</span>
+              </button>
+
+              {openMenu === 'status' &&
+                menuPos &&
+                createPortal(
+                  <div
+                    ref={portalMenuRef}
+                    style={{ top: menuPos.top, right: menuPos.right }}
+                    className="fixed w-[360px] max-w-[calc(100vw-16px)] bg-slate-900 border border-slate-700 shadow-2xl z-[1200] text-xs overflow-hidden"
+                  >
+                    <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-200">
+                        最近任务状态 ({statusHistory.length}/100)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => clearStatusHistory()}
+                        disabled={statusHistory.length === 0}
+                        className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 disabled:opacity-40"
+                      >
+                        清空
+                      </button>
+                    </div>
+
+                    <div className="px-2.5 py-1.5 border-b border-slate-800/80 flex items-center gap-1 flex-wrap">
+                      {([
+                        ['all', '全部'],
+                        ['working', `进行中${liveWorkingItems.length > 0 ? ` (${liveWorkingItems.length})` : ''}`],
+                        ['success', '成功'],
+                        ['warning', '警告'],
+                        ['error', '失败'],
+                      ] as const).map(([key, txt]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setStatusFilter(key)}
+                          className={`px-2 py-0.5 text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                            statusFilter === key ? 'cb-block-active font-semibold' : 'cb-btn-ghost text-slate-400'
+                          }`}
+                        >
+                          {txt}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/60">
+                      {/* 进行中的任务始终置顶显示在「全部」与「进行中」列表最前面 */}
+                      {(statusFilter === 'all' || statusFilter === 'working') &&
+                        liveWorkingItems.map((task) => (
+                          <div
+                            key={task.id}
+                            className="px-3 py-2 bg-slate-950/70 flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sky-300 font-medium break-words leading-snug">
+                                {task.label}
+                              </div>
+                              {task.detail && (
+                                <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 mt-0.5">
+                                  {task.detail}
+                                  {typeof task.progress === 'number' ? ` · ${Math.round(task.progress)}%` : ''}
+                                </div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {task.cancellableQueue && (
+                                <button
+                                  type="button"
+                                  onClick={() => void cancelComputeQueue()}
+                                  className="cb-btn-danger px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))]"
+                                >
+                                  取消
+                                </button>
+                              )}
+                              <span className="font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] text-sky-400">
+                                进行中
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      {filteredHistory.length === 0 &&
+                      !((statusFilter === 'all' || statusFilter === 'working') && liveWorkingItems.length > 0) ? (
+                        <div className="px-3 py-6 text-center text-slate-500 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                          {statusFilter === 'working' ? '当前没有进行中的任务' : '暂无任务记录'}
+                        </div>
+                      ) : (
+                        filteredHistory.map((item) => {
+                          const meta = levelMeta(item.level);
+                          return (
+                            <div
+                              key={item.id}
+                              className="px-3 py-1.5 flex items-start justify-between gap-2 hover:bg-slate-800"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-slate-200 break-words leading-snug">
+                                  {item.message}
+                                </div>
+                                <div className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 mt-0.5">
+                                  {formatTime(item.timestamp)}
+                                </div>
+                              </div>
+                              <span
+                                className={`shrink-0 font-semibold text-[calc(0.6875rem*var(--cb-text-scale))] ${meta.cls}`}
+                              >
+                                {meta.text}
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="px-3 py-1.5 border-t border-slate-800 bg-slate-950/50 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          setMenuPos(null);
+                          setCommandPaletteOpen(true);
+                        }}
+                        className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 hover:text-slate-200 inline-flex items-center gap-1"
+                      >
+                        <Terminal className="w-3 h-3" />
+                        打开控制台
+                      </button>
+                    </div>
+                  </div>,
+                  document.body
+                )}
+            </>
+          );
+        })()}
       </div>
     </header>
   );

@@ -473,14 +473,25 @@ pre {
  * 4) 白色/纸面（--cb-surface + 1px 边框）：【顶栏「加入画布」(.cb-btn-topbar-add) & 常规/次级按钮 (.cb-btn-secondary / .cb-btn-ghost)】 */
 .cb-btn-primary {
   background-color: var(--cb-primary-btn-bg) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cb-primary-btn-bg) 88%, #ffffff) 0%,
+    var(--cb-primary-btn-bg) 52%,
+    color-mix(in srgb, var(--cb-primary-btn-bg) 84%, #000000) 100%
+  ) !important;
   color: var(--cb-primary-btn-fg) !important;
   border: 1px solid var(--cb-primary-btn-border) !important;
   box-shadow: none !important;
   font-weight: 600;
-  transition: background-color 110ms ease, color 110ms ease;
+  transition: background-color 110ms ease, color 110ms ease, filter 110ms ease;
 }
 .cb-btn-primary:hover:not(:disabled) {
   background-color: color-mix(in srgb, var(--cb-primary-btn-bg) 82%, var(--cb-bauhaus-red)) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cb-primary-btn-bg) 76%, var(--cb-bauhaus-red)) 0%,
+    color-mix(in srgb, var(--cb-primary-btn-bg) 84%, var(--cb-bauhaus-red)) 100%
+  ) !important;
   color: var(--cb-primary-btn-fg) !important;
 }
 .cb-btn-primary:disabled {
@@ -496,6 +507,12 @@ pre {
 /* 危险/破坏性操作按钮 */
 .cb-btn-danger {
   background-color: var(--cb-bauhaus-red) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cb-bauhaus-red) 86%, #ffffff) 0%,
+    var(--cb-bauhaus-red) 55%,
+    color-mix(in srgb, var(--cb-bauhaus-red) 82%, #000000) 100%
+  ) !important;
   color: #ffffff !important;
   border: none !important;
   box-shadow: none !important;
@@ -528,6 +545,12 @@ pre {
 /* 兼容旧类名：.cb-btn-ink 与 .cb-btn-primary 统一为黑色主行动按钮 */
 .cb-btn-ink {
   background-color: var(--cb-primary-btn-bg) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cb-primary-btn-bg) 88%, #ffffff) 0%,
+    var(--cb-primary-btn-bg) 52%,
+    color-mix(in srgb, var(--cb-primary-btn-bg) 84%, #000000) 100%
+  ) !important;
   color: var(--cb-primary-btn-fg) !important;
   border: 1px solid var(--cb-primary-btn-border) !important;
   box-shadow: none !important;
@@ -572,6 +595,12 @@ pre {
 }
 .cb-btn-ghost-active {
   background-color: var(--cb-active-bg) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cb-active-bg) 88%, #ffffff) 0%,
+    var(--cb-active-bg) 55%,
+    color-mix(in srgb, var(--cb-active-bg) 84%, #000000) 100%
+  ) !important;
   color: var(--cb-active-fg) !important;
   border: none !important;
   box-shadow: none !important;
@@ -720,10 +749,11 @@ pre {
   border-image: none !important;
   border-bottom: 1px solid var(--cb-border) !important;
 }
-/* 横屏桌面端三栏对称网格：中间搜索框严格 0px 绝对居中，不随左右按钮宽度或分辨率偏移 */
+/* 横屏桌面端三栏对称网格：中间搜索框严格 0px 绝对居中，左右两侧与搜索框恒定等距 */
 .cb-header-bar.cb-topbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(14rem, min(28rem, 28vw)) minmax(0, 1fr);
+  column-gap: 1rem;
 }
 :root[data-theme-mode='dark'] .cb-header-bar {
   background-color: var(--cb-surface) !important;
@@ -773,11 +803,17 @@ pre {
   color: var(--cb-ink) !important;
 }
 
-/* 大类选择激活态：实心构成主义红底 + 纯白字（顶栏模块/画布主模式/大类切换） */
+/* 大类选择激活态：实心构成主义红底 + 135deg 微渐变 + 纯白字 */
 .cb-major-active,
 :root[data-theme-mode='light'] .cb-major-active,
 :root[data-theme-mode='dark'] .cb-major-active {
   background-color: var(--cb-bauhaus-red) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cb-bauhaus-red) 86%, #ffffff) 0%,
+    var(--cb-bauhaus-red) 55%,
+    color-mix(in srgb, var(--cb-bauhaus-red) 82%, #000000) 100%
+  ) !important;
   color: #ffffff !important;
   border-left: 0 !important;
   border-right: 0 !important;
@@ -787,11 +823,17 @@ pre {
 :root[data-theme-mode='dark'] .cb-major-active * {
   color: #ffffff !important;
 }
-/* 细分选择激活态：实心深蓝底 + 纯白字 */
+/* 细分选择激活态：实心深蓝底 + 135deg 微渐变 + 纯白字 */
 .cb-block-active,
 :root[data-theme-mode='light'] .cb-block-active,
 :root[data-theme-mode='dark'] .cb-block-active {
   background-color: var(--cb-active-bg) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cb-active-bg) 88%, #ffffff) 0%,
+    var(--cb-active-bg) 55%,
+    color-mix(in srgb, var(--cb-active-bg) 84%, #000000) 100%
+  ) !important;
   color: var(--cb-active-fg) !important;
   border-left: 0 !important;
   border-right: 0 !important;
@@ -805,6 +847,12 @@ pre {
 :root[data-theme-mode='light'] .cb-block-accent,
 :root[data-theme-mode='dark'] .cb-block-accent {
   background-color: var(--cb-primary-btn-bg) !important;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cb-primary-btn-bg) 88%, #ffffff) 0%,
+    var(--cb-primary-btn-bg) 55%,
+    color-mix(in srgb, var(--cb-primary-btn-bg) 84%, #000000) 100%
+  ) !important;
   color: var(--cb-primary-btn-fg) !important;
   border: 1px solid var(--cb-primary-btn-border) !important;
 }
@@ -845,52 +893,52 @@ pre {
 }
 
 .cb-edition-platform {
-  background: #181715 !important;
+  background: linear-gradient(135deg, #2b2926 0%, #181715 58%, #0c0b0a 100%) !important;
   color: #ffffff !important;
   letter-spacing: 0.03em;
 }
 :root[data-theme-mode='dark'] .cb-edition-platform {
-  background: #000000 !important;
+  background: linear-gradient(135deg, #222226 0%, #0d0d10 60%, #000000 100%) !important;
   color: #ffffff !important;
 }
 
-/* Web Demo 独立哑光淡灰徽标（不走金银铜金属分级，与 Standard 冷银色清晰区分） */
+/* Web Demo 独立哑光淡灰徽标（135deg 微渐变） */
 .cb-tier-demo {
-  background: #f3f2ee;
+  background: linear-gradient(135deg, #faf9f6 0%, #f1efe9 60%, #e5e2da 100%);
   color: #57534e;
   box-shadow: inset 0 0 0 1px #c7c4bc;
 }
 :root[data-theme-mode='dark'] .cb-tier-demo {
-  background: #27272a;
+  background: linear-gradient(135deg, #323238 0%, #27272a 60%, #1c1c20 100%);
   color: #b4b4bc;
   box-shadow: inset 0 0 0 1px #3f3f46;
 }
 
-/* 三档纯平金属色块：Lite 铜 / Standard 银 / Extended 金（去渐变、纯构成派大色块） */
+/* 三档金属色块：Lite 铜 / Standard 银 / Extended 金（左上-右下 135deg 克制微渐变） */
 .cb-tier-bronze {
-  background: #c99a6c;
+  background: linear-gradient(135deg, #d9ae83 0%, #c99a6c 55%, #b18050 100%);
   color: #2b1405;
 }
 :root[data-theme-mode='dark'] .cb-tier-bronze {
-  background: #8a5528;
+  background: linear-gradient(135deg, #a36835 0%, #8a5528 55%, #6e411b 100%);
   color: #fce8d4;
 }
 
 .cb-tier-silver {
-  background: #d5dce5;
+  background: linear-gradient(135deg, #e5ebf2 0%, #d5dce5 55%, #bec7d4 100%);
   color: #111827;
 }
 :root[data-theme-mode='dark'] .cb-tier-silver {
-  background: #4b5b70;
+  background: linear-gradient(135deg, #5d6f87 0%, #4b5b70 55%, #3a485a 100%);
   color: #f8fafc;
 }
 
 .cb-tier-gold {
-  background: #ddb048;
+  background: linear-gradient(135deg, #ecc565 0%, #ddb048 55%, #c5952c 100%);
   color: #1e1400;
 }
 :root[data-theme-mode='dark'] .cb-tier-gold {
-  background: #b8870f;
+  background: linear-gradient(135deg, #cf9d1d 0%, #b8870f 55%, #966b08 100%);
   color: #fff7e0;
 }
 
@@ -1192,6 +1240,7 @@ html[data-cb-layout="portrait"] .cb-topbar-label {
 }
 html[data-cb-layout="portrait"] .cb-topbar-left {
   flex: 0 0 auto !important;
+  width: auto !important;
 }
 html[data-cb-layout="portrait"] .cb-topbar-left .cb-poster-brand {
   padding-left: 0 !important;
@@ -1212,6 +1261,7 @@ html[data-cb-layout="portrait"] .cb-topbar-center > div {
 }
 html[data-cb-layout="portrait"] .cb-topbar-right {
   margin-left: auto !important;
+  width: auto !important;
   gap: 2px !important;
 }
 html[data-cb-layout="portrait"] .cb-topbar-right button {
@@ -1319,6 +1369,60 @@ html {
 #root .text-xl   { font-size: calc(1.25rem  * var(--cb-text-scale)); }
 #root .text-2xl  { font-size: calc(1.5rem   * var(--cb-text-scale)); }
 #root .text-3xl  { font-size: calc(1.875rem * var(--cb-text-scale)); }
+
+/* 状态指示灯：正圆光学 LED 灯珠（突破全站 0px 直角覆盖，光效严格收敛于灯珠内部不外溢） */
+@keyframes cb-led-breathe {
+  0%, 100% {
+    filter: brightness(0.88) saturate(0.92);
+    opacity: 0.78;
+  }
+  50% {
+    filter: brightness(1.22) saturate(1.15);
+    opacity: 1;
+  }
+}
+
+.cb-status-led {
+  --cb-led-color: var(--cb-accent);
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 9999px !important;
+  border: 1px solid color-mix(in srgb, var(--cb-led-color) 62%, var(--cb-ink)) !important;
+  background: radial-gradient(
+    circle at 34% 30%,
+    rgba(255, 255, 255, 0.94) 0%,
+    color-mix(in srgb, var(--cb-led-color) 62%, #ffffff) 28%,
+    var(--cb-led-color) 66%,
+    color-mix(in srgb, var(--cb-led-color) 66%, #000000) 100%
+  ) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 1.5px rgba(0, 0, 0, 0.24) !important;
+  transition: background 180ms ease, border-color 180ms ease, filter 180ms ease;
+}
+
+.cb-status-led-working {
+  animation: cb-led-breathe 1.5s ease-in-out infinite;
+}
+
+/* 所有状态胶囊微渐变（左上-右下 135deg） */
+.cb-pill-accent {
+  background-image: linear-gradient(135deg, color-mix(in srgb, var(--cb-pill-accent-bg) 82%, #ffffff), var(--cb-pill-accent-bg)) !important;
+}
+.cb-pill-success {
+  background-image: linear-gradient(135deg, color-mix(in srgb, var(--cb-pill-success-bg) 82%, #ffffff), var(--cb-pill-success-bg)) !important;
+}
+.cb-pill-ai {
+  background-image: linear-gradient(135deg, color-mix(in srgb, var(--cb-pill-ai-bg) 82%, #ffffff), var(--cb-pill-ai-bg)) !important;
+}
+.cb-pill-warn {
+  background-image: linear-gradient(135deg, color-mix(in srgb, var(--cb-pill-warn-bg) 82%, #ffffff), var(--cb-pill-warn-bg)) !important;
+}
+.cb-pill-danger {
+  background-image: linear-gradient(135deg, color-mix(in srgb, var(--cb-pill-danger-bg) 82%, #ffffff), var(--cb-pill-danger-bg)) !important;
+}
 
 /* 浏览器/系统级别的无障碍字号偏好也应被尊重 */
 @media (prefers-reduced-motion: reduce) {

@@ -51,12 +51,26 @@ import {
 import { resolveCanonicalReactionName } from '../kernel/reactionNameRegistry';
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
 export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
+export interface StatusHistoryEntry {
+  id: number;
+  timestamp: number;
+  level: 'success' | 'warning' | 'error' | 'working' | 'info';
+  message: string;
+}
+export interface BackgroundTaskEntry {
+  id: string;
+  label: string;
+  detail?: string;
+  progress?: number;
+  startedAt: number;
+}
 import { create } from 'zustand';
 import {
   balanceReactionEquation,
   exportV2000Molfile,
   extractSmartSvgMetadata,
   extractSmartPngLocal,
+  inferSequentialReactionSplit,
   mergeDuplicateEdgeProducts,
   propagateDirtyEdgesDownstream,
   recomputeStoichDagLocal,
@@ -64,6 +78,9 @@ import {
   topologicalSortEdgeIds,
 } from '../kernel/dagAndExport';
 import {
+  DEFAULT_MODEL_DOWNLOAD_MIRRORS,
+  type MirrorAccelMode,
+  openChemFile,
   analyzeGraph,
   cancelL3Compute,
   cancelScopedXtbCompute,
@@ -89,7 +106,10 @@ import {
   installReactionDeps,
   downloadXtbBinary,
   enablePortableMode as invokeEnablePortableMode,
+  downloadOnnxSuiteModel,
+  downloadOnnxSuiteTier,
   getGraphEditModelStatus,
+  getOnnxSuiteStatus,
   getPortableInfo,
   getReactionModelStatus,
   importConfigFile,
@@ -107,6 +127,7 @@ import {
   type ComputeHardwareInfo,
   type GraphEditModelStatus,
   type KbSqliteStats,
+  type OnnxSuiteStatus,
   type PortableInfo,
   type ReactionModelStatus,
   type ReactionPredictionResult,
@@ -131,6 +152,7 @@ import type { RetrosynthesisDisconnection } from '../kernel/retrosynthesisEngine
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
 import type {
   BondStereo,
+  CanvasAiChatMessage,
   CanvasDocument,
   CanvasNode,
   CanvasNodeKind,
@@ -477,14 +499,31 @@ function serializeR2cProject(doc: CanvasDocument): string {
 
 function parseR2cOrChemdoc(text: string): CanvasDocument | null {
   try {
-    const raw = JSON.parse(text) as Record<string, unknown>;
+    const cleaned = text.replace(/^\uFEFF/, '').trim();
+    const raw = JSON.parse(cleaned) as Record<string, unknown>;
     if (!raw || typeof raw !== 'object') return null;
     if (raw.format === R2C_FORMAT_TAG && raw.doc && typeof raw.doc === 'object') {
-      const d = raw.doc as CanvasDocument;
-      if (Array.isArray(d.nodes) && Array.isArray(d.edges)) return d;
+      const d = raw.doc as Partial<CanvasDocument>;
+      if (Array.isArray(d.nodes)) {
+        return {
+          id: typeof d.id === 'string' && d.id ? d.id : 'carbene-workspace',
+          title: typeof d.title === 'string' && d.title ? d.title : '工作区',
+          nodes: d.nodes,
+          edges: Array.isArray(d.edges) ? d.edges : [],
+          scratchpad: d.scratchpad,
+        };
+      }
     }
-    const legacy = raw as unknown as CanvasDocument;
-    if (Array.isArray(legacy.nodes) && Array.isArray(legacy.edges)) return legacy;
+    const legacy = raw as unknown as Partial<CanvasDocument>;
+    if (Array.isArray(legacy.nodes)) {
+      return {
+        id: typeof legacy.id === 'string' && legacy.id ? legacy.id : 'carbene-workspace',
+        title: typeof legacy.title === 'string' && legacy.title ? legacy.title : '工作区',
+        nodes: legacy.nodes,
+        edges: Array.isArray(legacy.edges) ? legacy.edges : [],
+        scratchpad: legacy.scratchpad,
+      };
+    }
     return null;
   } catch {
     return null;
@@ -1084,6 +1123,30 @@ export interface WorkspaceState {
   showCipLabels: boolean;
   /** 界面布局方向（与 Android APK 协同）：auto 自动识别竖屏/横屏，portrait 强制竖屏移动布局，landscape 强制横屏桌面布局 */
   viewportLayoutMode: 'auto' | 'portrait' | 'landscape';
+  /** 分子卡片默认化学式显示模式：condensed=结构简式（无机物按无机默认规则），molecular=分子式，empirical=实验式 */
+  cardFormulaMode: 'condensed' | 'molecular' | 'empirical';
+  /** 是否在分子卡片上额外显示 Hill 无顺序分子式（默认关闭） */
+  cardShowHillFormula: boolean;
+  /** 是否在分子卡片底部显示分子量 MW（默认开启） */
+  cardShowMw: boolean;
+  /** 顶栏状态指示灯在任务完成/成功/失败后的颜色持续时长（秒，默认 3s） */
+  statusLightDurationSec: number;
+  /** 顶栏状态指示灯瞬态提示（成功绿 / 警告黄 / 失败红） */
+  statusLightFlash: { tone: 'success' | 'warning' | 'error'; text: string; id: number } | null;
+  /** 当前正在后台进行的任务列表（始终置顶展示于状态指示灯的「全部」与「进行中」页签） */
+  activeTasks: BackgroundTaskEntry[];
+  /** 正在后台下载的单个 ONNX 模型 key 列表 */
+  downloadingModelKeys: string[];
+  /** 正在后台一键补齐的模型档位 */
+  downloadingModelTier: string | null;
+  /** 最近 100 条任务状态记录（最新在前） */
+  statusHistory: StatusHistoryEntry[];
+  /** 模型下载镜像加速模式：auto=智能，manual=手动开启，off=关闭（仅直连/系统代理） */
+  modelMirrorMode: MirrorAccelMode;
+  /** 可编辑的 GitHub Release 镜像加速前缀列表 */
+  modelMirrorUrls: string[];
+  /** 是否在启动时自动检查新版本更新 */
+  autoCheckUpdate: boolean;
   highlightedAtomIds: number[];
   activeOclAnalysis: OclChemAnalysisResult | null;
   inspectorTab: InspectorTab;
@@ -1116,6 +1179,7 @@ export interface WorkspaceState {
   pythonCustomPath: string;
   reactionModelStatus: ReactionModelStatus | null;
   graphEditModelStatus: GraphEditModelStatus | null;
+  onnxSuiteStatus: OnnxSuiteStatus | null;
   isDownloadingModel: boolean;
   isInstallingReactionDeps: boolean;
   isDownloadingXtb: boolean;
@@ -1301,6 +1365,17 @@ export interface WorkspaceState {
   setNodeStoichMode: (nodeId: string, mode: 'stoichiometric' | 'excess') => void;
   resetAllStoichiometryToDefault: (targetNodeIds?: string[]) => void;
   connectNodesWithReaction: (fromNodeId: string, toNodeId: string) => Promise<void>;
+  connectSelectedNodesSequentially: (orderedNodeIds: string[]) => Promise<void>;
+  updateEdgeDetailNote: (
+    edgeId: string,
+    patch: {
+      custom_title?: string;
+      reagents_text?: string;
+      custom_summary?: string;
+      custom_mechanism_note?: string;
+    }
+  ) => void;
+  resetEdgeDetailEdits: (edgeId: string) => void;
   spawnReactionStepFromNode: (nodeId: string) => Promise<void>;
   applyEdgeMechanismProduct: (edgeId: string, productGraph: ChemGraph, mechanismTitle: string) => Promise<void>;
   insertTemplateSmiles: (name: string, smiles: string, note?: string) => Promise<void>;
@@ -1349,6 +1424,25 @@ export interface WorkspaceState {
   toggleAtomIds: () => void;
   toggleCipLabels: () => void;
   setViewportLayoutMode: (mode: 'auto' | 'portrait' | 'landscape') => void;
+  setCardFormulaMode: (mode: 'condensed' | 'molecular' | 'empirical') => void;
+  setCardShowHillFormula: (show: boolean) => void;
+  setCardShowMw: (show: boolean) => void;
+  setStatusLightDurationSec: (sec: number) => void;
+  flashStatusLight: (tone: 'success' | 'warning' | 'error', text: string) => void;
+  pushStatusHistory: (level: StatusHistoryEntry['level'], message: string) => void;
+  clearStatusHistory: () => void;
+  startBackgroundTask: (id: string, label: string, detail?: string, progress?: number) => void;
+  updateBackgroundTask: (id: string, patch: Partial<Pick<BackgroundTaskEntry, 'label' | 'detail' | 'progress'>>) => void;
+  finishBackgroundTask: (id: string, outcome?: { tone: 'success' | 'warning' | 'error'; message: string }) => void;
+  downloadOnnxModelInBackground: (modelKey: string, modelName: string, hfMirror?: string) => Promise<OnnxSuiteStatus | null>;
+  downloadOnnxTierInBackground: (tier: 'lite' | 'standard' | 'extended', label: string) => Promise<OnnxSuiteStatus | null>;
+  setDocAiChatHistory: (messages: CanvasAiChatMessage[]) => void;
+  setModelMirrorMode: (mode: MirrorAccelMode) => void;
+  setModelMirrorUrls: (urls: string[]) => void;
+  resetModelMirrorUrls: () => void;
+  setAutoCheckUpdate: (enabled: boolean) => void;
+  /** 统一打开本地化学文件（顶栏「打开」与空白画布欢迎卡片共用同一套逻辑） */
+  openLocalChemFileFromDialog: () => Promise<void>;
   setHighlightedAtomIds: (ids: number[]) => void;
   setInspectorTab: (tab: InspectorTab) => void;
   setCustomCubeData: (cube: { name: string; content: string } | null) => void;
@@ -1405,6 +1499,7 @@ export interface WorkspaceState {
   setReactionModelEnabled: (enabled: boolean) => void;
   refreshReactionModelStatus: () => Promise<void>;
   refreshGraphEditModelStatus: () => Promise<void>;
+  refreshOnnxSuiteStatus: () => Promise<void>;
   downloadGraphEditModel: (opts?: { mirrorPrefix?: string; localPath?: string }) => Promise<void>;
   installObabelEngine: (opts?: { mirrorPrefix?: string }) => Promise<void>;
   downloadOfflineReactionModel: (hfEndpoint?: string) => Promise<void>;
@@ -1699,6 +1794,77 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     return 'auto';
   })(),
+  cardFormulaMode: (() => {
+    try {
+      const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_card_formula_mode') : null;
+      if (saved === 'condensed' || saved === 'molecular' || saved === 'empirical') return saved;
+    } catch {
+      // ignore
+    }
+    return 'condensed';
+  })(),
+  cardShowHillFormula: (() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem('carbene_card_show_hill') === '1';
+    } catch {
+      return false;
+    }
+  })(),
+  cardShowMw: (() => {
+    try {
+      return typeof localStorage === 'undefined' || localStorage.getItem('carbene_card_show_mw') !== '0';
+    } catch {
+      return true;
+    }
+  })(),
+  statusLightDurationSec: (() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_status_light_duration_sec') : null;
+      const n = raw ? Number(raw) : NaN;
+      if (Number.isFinite(n) && n >= 1 && n <= 15) return Math.round(n);
+    } catch {
+      // ignore
+    }
+    return 3;
+  })(),
+  statusLightFlash: null,
+  activeTasks: [],
+  downloadingModelKeys: [],
+  downloadingModelTier: null,
+  statusHistory: [],
+  modelMirrorMode: (() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_model_mirror_mode') : null;
+      if (raw === 'auto' || raw === 'manual' || raw === 'off') return raw;
+    } catch {
+      // ignore
+    }
+    return 'auto';
+  })(),
+  modelMirrorUrls: (() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_model_mirror_urls') : null;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed.filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+          if (cleaned.length > 0) return cleaned;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [...DEFAULT_MODEL_DOWNLOAD_MIRRORS];
+  })(),
+  autoCheckUpdate: (() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_auto_check_update') : null;
+      if (raw === 'false') return false;
+    } catch {
+      // ignore
+    }
+    return true;
+  })(),
   highlightedAtomIds: [],
   activeOclAnalysis: null,
   inspectorTab: '3d',
@@ -1750,6 +1916,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   pythonCustomPath: '',
   reactionModelStatus: null,
   graphEditModelStatus: null,
+  onnxSuiteStatus: null,
   isDownloadingModel: false,
   isInstallingReactionDeps: false,
   exportModalTab: 'export',
@@ -1792,16 +1959,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   refreshCapabilities: async () => {
     const { xtbCustomPath, obabelCustomPath } = get();
-    const [caps, kbStats, geStatus, rtInfo] = await Promise.all([
+    const [caps, kbStats, geStatus, suiteStatus, rtInfo] = await Promise.all([
       getEngineCapabilities(xtbCustomPath, obabelCustomPath),
       getKbSqliteStats().catch(() => null),
       isTauriRuntime() ? getGraphEditModelStatus().catch(() => null) : Promise.resolve(null),
+      getOnnxSuiteStatus().catch(() => null),
       getRuntimeInfo().catch(() => null),
     ]);
     set((s) => ({
       capabilities: caps,
       kbSqliteStats: kbStats ?? s.kbSqliteStats,
       graphEditModelStatus: geStatus ?? s.graphEditModelStatus,
+      onnxSuiteStatus: suiteStatus ?? s.onnxSuiteStatus,
       runtimePlatform: rtInfo?.platform ?? s.runtimePlatform,
     }));
   },
@@ -4197,7 +4366,37 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   connectNodesWithReaction: async (fromNodeId, toNodeId) => {
     if (fromNodeId === toNodeId) return;
-    const { doc } = get();
+    const { doc, sandboxConditions } = get();
+    const solventMap: Record<string, string> = {
+      neat: '无溶剂',
+      water: '水 H₂O',
+      ccl4: 'CCl₄',
+      dcm: 'DCM',
+      anhydrous_thf: '无水 THF',
+      toluene: '甲苯',
+      acetonitrile: 'MeCN',
+      dmso: 'DMSO',
+      dmf: 'DMF',
+      protic_alcohol: '醇相 ROH',
+      liquid_nh3: '液氨 NH₃(l)',
+    };
+    const tempC = Math.round((sandboxConditions.tempK - 273.15) * 10) / 10;
+    const lightLabel =
+      sandboxConditions.lightMode && sandboxConditions.lightMode !== 'dark'
+        ? sandboxConditions.wavelengthNm
+          ? `光照 ${sandboxConditions.wavelengthNm} nm`
+          : `光照 ${sandboxConditions.lightMode.toUpperCase()}`
+        : null;
+    const condParts = [
+      solventMap[sandboxConditions.solvent] ?? sandboxConditions.solvent,
+      `${tempC}°C`,
+      ...(sandboxConditions.pressureAtm && sandboxConditions.pressureAtm !== 1
+        ? [`${sandboxConditions.pressureAtm} atm`]
+        : []),
+      ...(lightLabel ? [lightLabel] : []),
+      ...(sandboxConditions.catalyst?.trim() ? [`催化: ${sandboxConditions.catalyst.trim()}`] : []),
+    ];
+    const autoConditionsText = condParts.join(' · ');
     const edgeId = `edge-${Date.now()}`;
     const nextDoc: CanvasDocument = {
       ...doc,
@@ -4226,7 +4425,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             },
           ],
           yield_percent: 80,
-          reagents_text: '',
+          reagents_text: autoConditionsText,
           mechanism_arrows: [],
         },
       ],
@@ -4236,8 +4435,222 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
       redoStack: [],
       doc: recomputed,
-      statusMessage: '已建立反应连线并自动计算投料当量',
+      statusMessage: `已建立反应连线并自动记录条件（${autoConditionsText}）`,
     }));
+  },
+
+  connectSelectedNodesSequentially: async (orderedNodeIds) => {
+    const { doc, sandboxConditions } = get();
+    const seen = new Set<string>();
+    const orderedNodes: CanvasNode[] = [];
+    for (const id of orderedNodeIds) {
+      if (seen.has(id)) continue;
+      const node = doc.nodes.find((n) => n.id === id);
+      if (node) {
+        seen.add(id);
+        orderedNodes.push(node);
+      }
+    }
+    if (orderedNodes.length < 2) return;
+
+    const split = inferSequentialReactionSplit(orderedNodes.map((n) => n.graph));
+    const reactantNodes = orderedNodes.slice(0, split.splitIndex);
+    const productNodes = orderedNodes.slice(split.splitIndex);
+
+    const solventMap: Record<string, string> = {
+      neat: '无溶剂',
+      water: '水 H₂O',
+      ccl4: 'CCl₄',
+      dcm: 'DCM',
+      anhydrous_thf: '无水 THF',
+      toluene: '甲苯',
+      acetonitrile: 'MeCN',
+      dmso: 'DMSO',
+      dmf: 'DMF',
+      protic_alcohol: '醇相 ROH',
+      liquid_nh3: '液氨 NH₃(l)',
+    };
+    const tempC = Math.round((sandboxConditions.tempK - 273.15) * 10) / 10;
+    const lightLabel =
+      sandboxConditions.lightMode && sandboxConditions.lightMode !== 'dark'
+        ? sandboxConditions.wavelengthNm
+          ? `光照 ${sandboxConditions.wavelengthNm} nm`
+          : `光照 ${sandboxConditions.lightMode.toUpperCase()}`
+        : null;
+    const condParts = [
+      solventMap[sandboxConditions.solvent] ?? sandboxConditions.solvent,
+      `${tempC}°C`,
+      ...(sandboxConditions.pressureAtm && sandboxConditions.pressureAtm !== 1
+        ? [`${sandboxConditions.pressureAtm} atm`]
+        : []),
+      ...(lightLabel ? [lightLabel] : []),
+      ...(sandboxConditions.catalyst?.trim() ? [`催化: ${sandboxConditions.catalyst.trim()}`] : []),
+    ];
+    const autoConditionsText = condParts.join(' · ');
+
+    // 尝试基于当前反应物与条件自动计算反应机理（算不出则不生成伪机理）
+    let computedReport: NonNullable<WorkspaceState['lastSandboxReport']> | null = null;
+    let computedAtlasId: string | undefined;
+    try {
+      const deduced = deduceUniverseSandboxReaction(reactantNodes, sandboxConditions);
+      if (deduced.matched) {
+        const plan = buildMechanismPlan({
+          title: deduced.title,
+          reactantNames: reactantNodes.map((n) => n.title),
+          productNames: productNodes.map((n) => n.title),
+        });
+        const ints = buildReactionIntermediates({
+          title: deduced.title,
+          reactants: reactantNodes.map((n) => ({ title: n.title, graph: n.graph })),
+          products: productNodes.map((n) => ({ title: n.title, graph: n.graph })),
+        });
+        const firstEdge = deduced.newEdges[0];
+        computedAtlasId = deduced.atlasId || firstEdge?.atlasId;
+        computedReport = {
+          title: deduced.title,
+          summary: deduced.summary,
+          safetyWarning: deduced.safetyWarning,
+          conditionsUsed: { ...sandboxConditions },
+          mechanismName: plan.mechanismName,
+          mechanismStages: plan.stages,
+          intermediates: ints,
+          competingPathways: deduced.competingPathways,
+          stage1ReactantIds: reactantNodes.map((n) => n.id),
+          stage1ReagentsText: firstEdge?.reagentsText || autoConditionsText,
+          stage1StepLabel: firstEdge?.stepLabel || deduced.title,
+          stage1Products: productNodes.map((n) => ({
+            title: n.title,
+            formula: computeSummary(n.graph).formula,
+            notes: n.notes,
+            graph: n.graph,
+            writtenNodeId: n.id,
+          })),
+        };
+      }
+    } catch {
+      computedReport = null;
+      computedAtlasId = undefined;
+    }
+
+    const edgeId = `edge-${Date.now()}`;
+    const finalReagentsText = computedReport?.stage1ReagentsText || autoConditionsText;
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      edges: [
+        ...doc.edges,
+        {
+          id: edgeId,
+          reactants: reactantNodes.map((n, i) => ({
+            node_id: n.id,
+            coeff: split.reactantCoeffs[i] ?? 1,
+            equiv: split.reactantCoeffs[i] ?? 1,
+            mass_g: i === 0 ? 5.0 : null,
+            moles_mmol: 0,
+            is_limiting: i === 0,
+          })),
+          products: productNodes.map((n, i) => ({
+            node_id: n.id,
+            coeff: split.productCoeffs[i] ?? 1,
+            equiv: split.productCoeffs[i] ?? 1,
+            mass_g: null,
+            moles_mmol: 0,
+            is_limiting: false,
+          })),
+          yield_percent: 80,
+          reagents_text: finalReagentsText,
+          ...(computedReport?.stage1StepLabel ? { step_label: computedReport.stage1StepLabel } : {}),
+          ...(computedAtlasId ? { mechanism_atlas_id: computedAtlasId } : {}),
+          mechanism_arrows: [],
+        },
+      ],
+    };
+
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    const leftNames = reactantNodes.map((n) => n.title).join(' + ');
+    const rightNames = productNodes.map((n) => n.title).join(' + ');
+    const mechTag = computedReport ? '（已自动识别机理）' : '';
+    const summaryMsg = split.balanced
+      ? `已顺序连接并记录条件${mechTag}：${leftNames} → ${rightNames}`
+      : `已顺序连接并记录条件${mechTag}：${leftNames} → ${rightNames}`;
+
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      edgeSandboxReports: computedReport
+        ? { ...s.edgeSandboxReports, [edgeId]: { ...computedReport, edgeIds: [edgeId] } }
+        : s.edgeSandboxReports,
+      statusMessage: summaryMsg,
+    }));
+    get().flashStatusLight(
+      split.balanced ? 'success' : 'warning',
+      computedReport ? '已顺序连接并计算机理' : split.balanced ? '已顺序连接并配平' : '已顺序连接（已记录条件）'
+    );
+  },
+
+  updateEdgeDetailNote: (edgeId, patch) => {
+    set((s) => {
+      const nextDoc: CanvasDocument = {
+        ...s.doc,
+        edges: s.doc.edges.map((e) => {
+          if (e.id !== edgeId) return e;
+          const nextReagents =
+            typeof patch.reagents_text === 'string' ? patch.reagents_text.trim() : e.reagents_text;
+          const nextTitle =
+            typeof patch.custom_title === 'string' ? patch.custom_title.trim() : e.custom_title;
+          const nextSummary =
+            typeof patch.custom_summary === 'string' ? patch.custom_summary.trim() : e.custom_summary;
+          const nextMech =
+            typeof patch.custom_mechanism_note === 'string'
+              ? patch.custom_mechanism_note.trim()
+              : e.custom_mechanism_note;
+          return {
+            ...e,
+            reagents_text: nextReagents,
+            custom_title: nextTitle || undefined,
+            custom_summary: nextSummary || undefined,
+            custom_mechanism_note: nextMech || undefined,
+            user_edited: true,
+            user_edited_at: new Date().toISOString(),
+          };
+        }),
+      };
+      return {
+        undoStack: [...s.undoStack.slice(-29), s.doc],
+        redoStack: [],
+        doc: nextDoc,
+        tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, doc: nextDoc } : t)),
+        statusMessage: '已保存反应详情的手动编辑（顶部已标注「已编辑」）',
+      };
+    });
+    get().flashStatusLight('success', '已保存反应编辑');
+  },
+
+  resetEdgeDetailEdits: (edgeId) => {
+    set((s) => {
+      const nextDoc: CanvasDocument = {
+        ...s.doc,
+        edges: s.doc.edges.map((e) => {
+          if (e.id !== edgeId) return e;
+          return {
+            ...e,
+            custom_title: undefined,
+            custom_summary: undefined,
+            custom_mechanism_note: undefined,
+            user_edited: false,
+            user_edited_at: undefined,
+          };
+        }),
+      };
+      return {
+        undoStack: [...s.undoStack.slice(-29), s.doc],
+        redoStack: [],
+        doc: nextDoc,
+        tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, doc: nextDoc } : t)),
+        statusMessage: '已清除手动编辑，恢复为自动计算内容',
+      };
+    });
+    get().flashStatusLight('success', '已恢复自动计算内容');
   },
 
   spawnReactionStepFromNode: async (nodeId) => {
@@ -5279,14 +5692,242 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     set({ viewportLayoutMode: mode });
   },
+  setCardFormulaMode: (mode) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_card_formula_mode', mode);
+      }
+    } catch {
+      // ignore
+    }
+    set({ cardFormulaMode: mode });
+  },
+  setCardShowHillFormula: (show) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_card_show_hill', show ? '1' : '0');
+      }
+    } catch {
+      // ignore
+    }
+    set({ cardShowHillFormula: show });
+  },
+  setCardShowMw: (show) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_card_show_mw', show ? '1' : '0');
+      }
+    } catch {
+      // ignore
+    }
+    set({ cardShowMw: show });
+  },
+  setStatusLightDurationSec: (sec) => {
+    const clamped = Math.max(1, Math.min(15, Math.round(Number(sec) || 3)));
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_status_light_duration_sec', String(clamped));
+      }
+    } catch {
+      // ignore
+    }
+    set({ statusLightDurationSec: clamped });
+  },
+  flashStatusLight: (tone, text) => {
+    const id = Date.now() + Math.random();
+    const sec = Math.max(1, Math.min(15, get().statusLightDurationSec || 3));
+    const entry: StatusHistoryEntry = { id, timestamp: Date.now(), level: tone, message: text };
+    set((s) => ({
+      statusLightFlash: { tone, text, id },
+      statusHistory: [entry, ...s.statusHistory].slice(0, 100),
+    }));
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        if (get().statusLightFlash?.id === id) {
+          set({ statusLightFlash: null });
+        }
+      }, sec * 1000);
+    }
+  },
+  pushStatusHistory: (level, message) => {
+    const entry: StatusHistoryEntry = {
+      id: Date.now() + Math.random(),
+      timestamp: Date.now(),
+      level,
+      message,
+    };
+    set((s) => ({
+      statusHistory: [entry, ...s.statusHistory].slice(0, 100),
+    }));
+  },
+  clearStatusHistory: () => set({ statusHistory: [] }),
+  startBackgroundTask: (id, label, detail, progress) =>
+    set((s) => ({
+      activeTasks: [
+        { id, label, detail, progress, startedAt: Date.now() },
+        ...s.activeTasks.filter((t) => t.id !== id),
+      ],
+    })),
+  updateBackgroundTask: (id, patch) =>
+    set((s) => ({
+      activeTasks: s.activeTasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+    })),
+  finishBackgroundTask: (id, outcome) => {
+    set((s) => ({
+      activeTasks: s.activeTasks.filter((t) => t.id !== id),
+    }));
+    if (outcome) {
+      get().flashStatusLight(outcome.tone, outcome.message);
+    }
+  },
+  downloadOnnxModelInBackground: async (modelKey, modelName, hfMirror) => {
+    const taskId = `model-dl:${modelKey}`;
+    if (get().downloadingModelKeys.includes(modelKey)) return null;
+    set((s) => ({
+      downloadingModelKeys: [...s.downloadingModelKeys, modelKey],
+    }));
+    get().startBackgroundTask(taskId, `下载模型 ${modelName}`, '后台下载中，可关闭弹窗继续使用');
+    try {
+      let st: OnnxSuiteStatus;
+      if (modelKey === 'reaction_t5') {
+        await get().downloadInt8Model(hfMirror?.trim() || undefined);
+        st = await getOnnxSuiteStatus();
+      } else {
+        const { modelMirrorMode, modelMirrorUrls } = get();
+        st = await downloadOnnxSuiteModel(modelKey, {
+          mirrorMode: modelMirrorMode,
+          mirrorUrls: modelMirrorUrls,
+        });
+      }
+      set({ onnxSuiteStatus: st });
+      void Promise.all([get().refreshCapabilities(), get().refreshGraphEditModelStatus()]);
+      get().finishBackgroundTask(taskId, { tone: 'success', message: `模型 ${modelName} 已就绪` });
+      return st;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().finishBackgroundTask(taskId, { tone: 'error', message: `下载 ${modelName} 失败：${msg.slice(0, 48)}` });
+      throw err;
+    } finally {
+      set((s) => ({
+        downloadingModelKeys: s.downloadingModelKeys.filter((k) => k !== modelKey),
+      }));
+    }
+  },
+  downloadOnnxTierInBackground: async (tier, label) => {
+    const taskId = `model-tier:${tier}`;
+    if (get().downloadingModelTier) return null;
+    set({ downloadingModelTier: tier });
+    get().startBackgroundTask(taskId, `补齐 ${label}`, '后台下载中，关闭窗口不中断');
+    try {
+      const { modelMirrorMode, modelMirrorUrls } = get();
+      const st = await downloadOnnxSuiteTier(tier, {
+        mirrorMode: modelMirrorMode,
+        mirrorUrls: modelMirrorUrls,
+      });
+      set({ onnxSuiteStatus: st });
+      void Promise.all([get().refreshCapabilities(), get().refreshGraphEditModelStatus()]);
+      get().finishBackgroundTask(taskId, {
+        tone: 'success',
+        message: `${label} 已补齐 (${st.installedCount}/${st.totalCount})`,
+      });
+      return st;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      get().finishBackgroundTask(taskId, { tone: 'error', message: `补齐 ${label} 失败：${msg.slice(0, 48)}` });
+      throw err;
+    } finally {
+      set({ downloadingModelTier: null });
+    }
+  },
+  setDocAiChatHistory: (messages) =>
+    set((s) => {
+      const nextDoc: CanvasDocument = { ...s.doc, aiChatHistory: messages.slice(-80) };
+      return {
+        doc: nextDoc,
+        tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, doc: nextDoc } : t)),
+      };
+    }),
+  setModelMirrorMode: (mode) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_model_mirror_mode', mode);
+      }
+    } catch {
+      // ignore
+    }
+    set({ modelMirrorMode: mode });
+  },
+  setModelMirrorUrls: (urls) => {
+    const cleaned = urls.map((u) => u.trim()).filter((u) => u.length > 0);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_model_mirror_urls', JSON.stringify(cleaned));
+      }
+    } catch {
+      // ignore
+    }
+    set({ modelMirrorUrls: cleaned });
+  },
+  resetModelMirrorUrls: () => {
+    const defaults = [...DEFAULT_MODEL_DOWNLOAD_MIRRORS];
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_model_mirror_urls', JSON.stringify(defaults));
+      }
+    } catch {
+      // ignore
+    }
+    set({ modelMirrorUrls: defaults });
+    void get().persistCurrentConfig();
+  },
+  setAutoCheckUpdate: (enabled) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('carbene_auto_check_update', enabled ? 'true' : 'false');
+      }
+    } catch {
+      // ignore
+    }
+    set({ autoCheckUpdate: enabled });
+    void get().persistCurrentConfig();
+  },
+  openLocalChemFileFromDialog: async () => {
+    try {
+      const opened = await openChemFile();
+      if (!opened) return;
+      if (opened.smartGraphJson) {
+        try {
+          const parsed = JSON.parse(opened.smartGraphJson);
+          await get().importGraphAsNewNode(
+            opened.fileName.replace(/\.[^.]+$/, ''),
+            parsed,
+            'Smart-PNG'
+          );
+          get().flashStatusLight('success', '已打开');
+          return;
+        } catch {
+          // fall through to importRawFile
+        }
+      }
+      await get().importRawFile(
+        opened.fileName,
+        opened.extension,
+        opened.textContent,
+        undefined,
+        opened.filePath
+      );
+    } catch (err) {
+      console.error('[openLocalChemFileFromDialog] failed:', err);
+      get().flashStatusLight('error', '打开失败');
+    }
+  },
   setHighlightedAtomIds: (ids) => set({ highlightedAtomIds: ids }),
-  setInspectorTab: (tab) => set({ inspectorTab: tab, show3DDrawer: true, showCopilotDrawer: false }),
+  setInspectorTab: (tab) => set({ inspectorTab: tab, show3DDrawer: true }),
   setCustomCubeData: (cube) => set({ customCubeData: cube }),
   setCustomCubeIsoval: (v) => set({ customCubeIsoval: Math.max(0.002, Math.min(0.2, v)) }),
   toggle3DDrawer: () =>
     set((s) => ({
       show3DDrawer: !s.show3DDrawer,
-      showCopilotDrawer: !s.show3DDrawer ? false : s.showCopilotDrawer,
     })),
   toggleStoichBar: () => set((s) => ({ showStoichBar: !s.showStoichBar })),
   toggleScratchpad: () => set((s) => ({ showScratchpad: !s.showScratchpad })),
@@ -5308,7 +5949,6 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   toggleCopilotDrawer: () =>
     set((s) => ({
       showCopilotDrawer: !s.showCopilotDrawer,
-      show3DDrawer: !s.showCopilotDrawer ? false : s.show3DDrawer,
     })),
   toggleBatchDrawer: () => set((s) => ({ showBatchDrawer: !s.showBatchDrawer })),
   setShowExportModal: (open) => set({ showExportModal: open }),
@@ -5362,9 +6002,38 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
   exportUserConfigJson: () => {
     const s = get();
+    let effectiveAiConfig = s.aiConfig;
+    if (!effectiveAiConfig && typeof localStorage !== 'undefined') {
+      try {
+        const baseUrl = localStorage.getItem('carbene_ai_url') || '';
+        const model = localStorage.getItem('carbene_ai_model') || '';
+        const apiKey = localStorage.getItem('carbene_ai_key') || '';
+        const presetId = localStorage.getItem('carbene_ai_preset_id') || 'gemini';
+        const deployMode = localStorage.getItem('carbene_ai_deploy_mode') === 'local' ? 'local' : 'api';
+        const useLocalOnly = localStorage.getItem('carbene_ai_local_only') === 'true';
+        const rawCustom = localStorage.getItem('carbene_ai_custom_presets');
+        const rawSavedModels = localStorage.getItem('carbene_ai_saved_models');
+        const rawSavedEndpoints = localStorage.getItem('carbene_ai_saved_endpoints');
+        if (baseUrl || model || apiKey || rawCustom || rawSavedModels || rawSavedEndpoints) {
+          effectiveAiConfig = {
+            presetId,
+            deployMode,
+            baseUrl,
+            model,
+            apiKey,
+            useLocalOnly,
+            customPresets: rawCustom ? JSON.parse(rawCustom) : undefined,
+            savedModelsByPreset: rawSavedModels ? JSON.parse(rawSavedModels) : undefined,
+            savedEndpointsByPreset: rawSavedEndpoints ? JSON.parse(rawSavedEndpoints) : undefined,
+          };
+        }
+      } catch {
+        // ignore
+      }
+    }
     const payload = {
       schema: 'carbene-user-config',
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       themeId: s.themeId,
       styleTone: s.styleTone,
@@ -5372,6 +6041,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       uiScale: s.uiScale,
       textScale: s.textScale,
       viewportLayoutMode: s.viewportLayoutMode,
+      cardFormulaMode: s.cardFormulaMode,
+      cardShowHillFormula: s.cardShowHillFormula,
+      cardShowMw: s.cardShowMw,
+      statusLightDurationSec: s.statusLightDurationSec,
+      modelMirrorMode: s.modelMirrorMode,
+      modelMirrorUrls: s.modelMirrorUrls,
+      autoCheckUpdate: s.autoCheckUpdate,
       hydrogenDisplayMode: s.hydrogenDisplayMode,
       customAtomDisplay: s.customAtomDisplay,
       showLonePairs: s.showLonePairs,
@@ -5379,6 +6055,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       showHbdHbaBadges: s.showHbdHbaBadges,
       heatmapMode: s.heatmapMode,
       favoriteSubstances: s.favoriteSubstances,
+      computeSettings: s.computeSettings,
+      xtbCustomPath: s.xtbCustomPath,
+      obabelCustomPath: s.obabelCustomPath,
+      reactionModelEnabled: s.reactionModelEnabled,
+      reactionModelDir: s.reactionModelDir,
+      pythonCustomPath: s.pythonCustomPath,
+      ...(effectiveAiConfig ? { aiConfig: effectiveAiConfig } : {}),
     };
     return JSON.stringify(payload, null, 2);
   },
@@ -5416,6 +6099,29 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         st.setViewportLayoutMode(parsed.viewportLayoutMode);
       }
       if (
+        parsed.cardFormulaMode === 'condensed' ||
+        parsed.cardFormulaMode === 'molecular' ||
+        parsed.cardFormulaMode === 'empirical'
+      ) {
+        st.setCardFormulaMode(parsed.cardFormulaMode);
+      }
+      if (typeof parsed.cardShowHillFormula === 'boolean') {
+        st.setCardShowHillFormula(parsed.cardShowHillFormula);
+      }
+      if (typeof parsed.cardShowMw === 'boolean') {
+        st.setCardShowMw(parsed.cardShowMw);
+      }
+      if (typeof parsed.statusLightDurationSec === 'number' && Number.isFinite(parsed.statusLightDurationSec)) {
+        st.setStatusLightDurationSec(parsed.statusLightDurationSec);
+      }
+      if (parsed.modelMirrorMode === 'auto' || parsed.modelMirrorMode === 'manual' || parsed.modelMirrorMode === 'off') {
+        st.setModelMirrorMode(parsed.modelMirrorMode);
+      }
+      if (Array.isArray(parsed.modelMirrorUrls)) {
+        const urls = parsed.modelMirrorUrls.filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+        if (urls.length > 0) st.setModelMirrorUrls(urls);
+      }
+      if (
         parsed.hydrogenDisplayMode === 'smart' ||
         parsed.hydrogenDisplayMode === 'all' ||
         parsed.hydrogenDisplayMode === 'hetero' ||
@@ -5431,6 +6137,47 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (typeof parsed.showLonePairs === 'boolean') patch.showLonePairs = parsed.showLonePairs;
       if (typeof parsed.showCipLabels === 'boolean') patch.showCipLabels = parsed.showCipLabels;
       if (typeof parsed.showHbdHbaBadges === 'boolean') patch.showHbdHbaBadges = parsed.showHbdHbaBadges;
+      if (typeof parsed.autoCheckUpdate === 'boolean') {
+        st.setAutoCheckUpdate(parsed.autoCheckUpdate);
+      }
+      if (parsed.computeSettings && typeof parsed.computeSettings === 'object') {
+        const sanitized = sanitizeComputeEngineSettings(
+          parsed.computeSettings as Partial<ComputeEngineSettings>
+        );
+        patch.computeSettings = sanitized;
+        void setHardwareAccel(sanitized.hardwareAccel)
+          .then((hw) => set({ computeHardwareInfo: hw }))
+          .catch(() => {});
+      }
+      if (typeof parsed.xtbCustomPath === 'string') patch.xtbCustomPath = parsed.xtbCustomPath;
+      if (typeof parsed.obabelCustomPath === 'string') patch.obabelCustomPath = parsed.obabelCustomPath;
+      if (typeof parsed.reactionModelEnabled === 'boolean') patch.reactionModelEnabled = parsed.reactionModelEnabled;
+      if (typeof parsed.reactionModelDir === 'string') patch.reactionModelDir = parsed.reactionModelDir;
+      if (typeof parsed.pythonCustomPath === 'string') patch.pythonCustomPath = parsed.pythonCustomPath;
+      if (parsed.aiConfig && typeof parsed.aiConfig === 'object') {
+        const ac = parsed.aiConfig as PersistedAiConfig;
+        patch.aiConfig = ac;
+        try {
+          const pid = ac.presetId || 'gemini';
+          localStorage.setItem('carbene_ai_preset_id', pid);
+          localStorage.setItem('carbene_ai_deploy_mode', ac.deployMode || 'api');
+          localStorage.setItem('carbene_ai_url', ac.baseUrl || '');
+          localStorage.setItem('carbene_ai_model', ac.model || '');
+          localStorage.setItem('carbene_ai_key', ac.apiKey || '');
+          localStorage.setItem('carbene_ai_local_only', ac.useLocalOnly ? 'true' : 'false');
+          if (Array.isArray(ac.customPresets)) {
+            localStorage.setItem('carbene_ai_custom_presets', JSON.stringify(ac.customPresets));
+          }
+          if (ac.savedModelsByPreset && typeof ac.savedModelsByPreset === 'object') {
+            localStorage.setItem('carbene_ai_saved_models', JSON.stringify(ac.savedModelsByPreset));
+          }
+          if (ac.savedEndpointsByPreset && typeof ac.savedEndpointsByPreset === 'object') {
+            localStorage.setItem('carbene_ai_saved_endpoints', JSON.stringify(ac.savedEndpointsByPreset));
+          }
+        } catch {
+          // ignore
+        }
+      }
       if (Array.isArray(parsed.favoriteSubstances)) {
         const validFavs = parsed.favoriteSubstances.filter(
           (x): x is FavoriteSubstanceItem =>
@@ -5441,9 +6188,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       set({
         ...patch,
-        statusMessage: '已成功导入用户配置文件（含主题、缩放与收藏夹）',
+        statusMessage: '已成功导入完整配置文件（含主题、缩放、计算加速、AI 模型源与收藏夹）',
       });
-      return { ok: true, message: '已成功导入配置文件' };
+      void get().persistCurrentConfig();
+      void get().refreshCapabilities();
+      return { ok: true, message: '已成功导入完整配置文件' };
     } catch (e) {
       return {
         ok: false,
@@ -5648,24 +6397,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   persistCurrentConfig: async () => {
-    const s = get();
-    const payload = {
-      version: 1,
-      themeId: s.themeId,
-      styleTone: s.styleTone,
-      uiScale: s.uiScale,
-      textScale: s.textScale,
-      customColors: s.customColors,
-      xtbCustomPath: s.xtbCustomPath,
-      obabelCustomPath: s.obabelCustomPath,
-      computeSettings: s.computeSettings,
-      reactionModelEnabled: s.reactionModelEnabled,
-      reactionModelDir: s.reactionModelDir,
-      pythonCustomPath: s.pythonCustomPath,
-      ...(s.aiConfig ? { aiConfig: s.aiConfig } : {}),
-    };
     try {
-      await saveAppConfigJson(JSON.stringify(payload, null, 2));
+      await saveAppConfigJson(get().exportUserConfigJson());
     } catch {
       // 忽略只读环境写入失败
     }
@@ -5784,87 +6517,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   exportAppConfig: async () => {
-    const s = get();
-    const payload = JSON.stringify(
-      {
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        themeId: s.themeId,
-        styleTone: s.styleTone,
-        uiScale: s.uiScale,
-        textScale: s.textScale,
-        customColors: s.customColors,
-        xtbCustomPath: s.xtbCustomPath,
-        obabelCustomPath: s.obabelCustomPath,
-        reactionModelEnabled: s.reactionModelEnabled,
-        reactionModelDir: s.reactionModelDir,
-        pythonCustomPath: s.pythonCustomPath,
-      },
-      null,
-      2
-    );
-    await saveTextFile('carbene-config.json', 'Carbene 配置文件', ['json'], payload);
-    set({ statusMessage: '已导出软件配置文件 carbene-config.json（可跨设备导入还原）' });
+    const payload = get().exportUserConfigJson();
+    await saveTextFile('carbene-config.json', 'Carbene 完整配置文件', ['json'], payload);
+    set({ statusMessage: '已导出完整配置文件 carbene-config.json（含外观、计算加速、AI 模型源与收藏夹）' });
   },
 
   importAppConfig: async () => {
     const raw = await importConfigFile();
     if (!raw) return;
-    try {
-      const cfg = JSON.parse(raw) as Partial<{
-        themeId: string;
-        styleTone: StyleTone;
-        uiScale: number;
-        textScale: number;
-        customColors: CustomThemeColors;
-        xtbCustomPath: string;
-        obabelCustomPath: string;
-        reactionModelEnabled: boolean;
-        reactionModelDir: string;
-        pythonCustomPath: string;
-      }>;
-      const nextThemeId = cfg.themeId || get().themeId;
-      const nextCustom = { ...get().customColors, ...(cfg.customColors || {}) };
-      const resolved = resolveTheme(nextThemeId, nextCustom);
-      const nextStyleTone: StyleTone =
-        cfg.styleTone === 'vivid' || cfg.styleTone === 'plain'
-          ? cfg.styleTone
-          : get().styleTone || resolved.styleTone || 'vivid';
-      const nextUiScale = Math.min(
-        UI_SCALE_MAX,
-        Math.max(UI_SCALE_MIN, Number(cfg.uiScale ?? get().uiScale) || 1)
-      );
-      const nextTextScale = Math.min(
-        TEXT_SCALE_MAX,
-        Math.max(TEXT_SCALE_MIN, Number(cfg.textScale ?? get().textScale) || 1)
-      );
-      applyThemeToDocument(resolved, nextStyleTone);
-      applyScaleToDocument(nextUiScale, nextTextScale);
-      savePersistedTheme({
-        themeId: nextThemeId,
-        styleTone: nextStyleTone,
-        customColors: nextCustom,
-        uiScale: nextUiScale,
-        textScale: nextTextScale,
-      });
-      set({
-        themeId: nextThemeId,
-        styleTone: nextStyleTone,
-        customColors: nextCustom,
-        uiScale: nextUiScale,
-        textScale: nextTextScale,
-        xtbCustomPath: cfg.xtbCustomPath ?? get().xtbCustomPath,
-        obabelCustomPath: cfg.obabelCustomPath ?? get().obabelCustomPath,
-        reactionModelEnabled: Boolean(cfg.reactionModelEnabled),
-        reactionModelDir: cfg.reactionModelDir ?? '',
-        pythonCustomPath: cfg.pythonCustomPath ?? '',
-        statusMessage: '已导入并应用配置文件，同步更新本地设置',
-      });
-      await get().persistCurrentConfig();
-      void get().refreshCapabilities();
-    } catch {
-      set({ statusMessage: '配置文件 JSON 格式无效，导入取消' });
-    }
+    const res = get().importUserConfigJson(raw);
+    set({ statusMessage: res.message });
   },
 
   exportWorkspaceDocument: async () => {
@@ -5914,6 +6576,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const ge = await getGraphEditModelStatus();
       set({ graphEditModelStatus: ge });
+    } catch {
+      // ignore
+    }
+  },
+  refreshOnnxSuiteStatus: async () => {
+    try {
+      const st = await getOnnxSuiteStatus();
+      set({ onnxSuiteStatus: st });
     } catch {
       // ignore
     }
@@ -7465,13 +8135,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             activeNodeId: titledDoc.nodes[0]?.id ?? '',
             editingNodeId: null,
             tabs: nextTabs,
-            statusMessage: `已打开 Carbene 工程文件「${fileName}」${resolvedPath ? `（${resolvedPath}）` : ''}`,
+            statusMessage:
+              titledDoc.nodes.length === 0
+                ? `已打开空白工程文件「${fileName}」${resolvedPath ? `（${resolvedPath}）` : ''}`
+                : `已打开 Carbene 工程文件「${fileName}」（${titledDoc.nodes.length} 个分子）${resolvedPath ? ` · ${resolvedPath}` : ''}`,
           };
         });
+        get().flashStatusLight('success', '已打开');
         void get().refreshActive3D();
         return;
       }
       set({ statusMessage: `无法解析「${fileName}」：文件格式不合法或缺少节点列表` });
+      get().flashStatusLight('error', '打开失败');
       return;
     }
 
@@ -7518,12 +8193,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             statusMessage: `已保存至 ${writtenPath}`,
           };
         });
+        get().flashStatusLight('success', '已保存');
         return;
       } catch (err) {
         console.error('[saveCurrentProject] writeTextFileToPath failed:', err);
         set({
           statusMessage: `原路径静默保存失败（${String(err)}），请使用「另存为」选择新路径`,
         });
+        get().flashStatusLight('error', '保存失败');
         return;
       }
     }
@@ -7558,6 +8235,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         statusMessage: `已保存工程文件：${savedPath}`,
       };
     });
+    get().flashStatusLight('success', '已保存');
   },
 
   saveTabById: async (tabId, opts) => {
@@ -7667,6 +8345,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ? `已保存 ${savedCount} 个画布，跳过 ${skippedCount} 个`
             : `已全部保存 ${savedCount} 个画布`,
     });
+    if (failedCount > 0) {
+      get().flashStatusLight('error', '部分保存失败');
+    } else if (savedCount > 0) {
+      get().flashStatusLight('success', '已全部保存');
+    }
   },
 
   saveAllProjectsAs: async () => {

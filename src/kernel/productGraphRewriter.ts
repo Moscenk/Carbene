@@ -7,6 +7,7 @@
 
 import { analyzeGraphLocal, cloneGraph, computeSummary } from './localKernel';
 import { INSOLUBLE_ION_PAIRS } from './ionicSolubilityRules';
+import { formatDisplayFormulaSubscript } from './physicalStateEngine';
 import type { AtomNode, BondEdge, ChemGraph } from './types';
 import type { PathwayProductSpec } from './propertyReactivityEngine';
 import type { SandboxSolvent } from './universalReactionSandbox';
@@ -705,6 +706,41 @@ export function buildIonicPrecipitationProducts(
   const spectatorCations = allCations.filter((c) => !precipCats.has(c.label));
   const spectatorAnions = allAnions.filter((a) => !precipAns.has(a.label));
 
+  const CATION_ZH: Record<string, string> = {
+    'K+': '钾', 'Na+': '钠', 'Li+': '锂', 'NH4+': '铵', 'H+': '氢',
+    'Ag+': '银', 'Cu+': '亚铜', 'Cu2+': '铜', 'Fe2+': '亚铁', 'Fe3+': '铁',
+    'Ca2+': '钙', 'Mg2+': '镁', 'Ba2+': '钡', 'Sr2+': '锶', 'Zn2+': '锌',
+    'Pb2+': '铅', 'Mn2+': '锰', 'Al3+': '铝', 'Cr3+': '铬', 'Ni2+': '镍',
+    'Co2+': '钴', 'Hg2+': '汞', 'Cd2+': '镉', 'Sn2+': '亚锡',
+  };
+  const ANION_ZH: Record<string, string> = {
+    'SO4^2-': '硫酸', 'SO42-': '硫酸', 'HSO4-': '硫酸氢',
+    'NO3-': '硝酸', 'NO2-': '亚硝酸',
+    'Cl-': '氯化', 'Br-': '溴化', 'I-': '碘化', 'F-': '氟化', 'S2-': '硫化', 'S^2-': '硫化',
+    'CN-': '氰化', 'SCN-': '硫氰酸',
+    'CO3^2-': '碳酸', 'CO32-': '碳酸', 'HCO3-': '碳酸氢',
+    'PO4^3-': '磷酸', 'PO43-': '磷酸', 'HPO4^2-': '磷酸氢', 'H2PO4-': '磷酸二氢',
+    'SO3^2-': '亚硫酸', 'SO32-': '亚硫酸', 'HSO3-': '亚硫酸氢',
+    'S2O3^2-': '硫代硫酸', 'SiO3^2-': '硅酸',
+    'OH-': '氢氧化', 'ClO-': '次氯酸', 'ClO3-': '氯酸', 'ClO4-': '高氯酸',
+    'MnO4-': '高锰酸', 'CrO4^2-': '铬酸', 'Cr2O7^2-': '重铬酸',
+    'CH3COO-': '乙酸', 'AcO-': '乙酸', 'C2O4^2-': '草酸', 'AlO2-': '偏铝酸',
+  };
+  const formatSaltTitleZh = (cat: string, an: string, g: ChemGraph): string => {
+    const cName = CATION_ZH[cat];
+    const aName = ANION_ZH[an];
+    if (cName && aName) {
+      if (cat === 'H+') {
+        if (aName.endsWith('化')) return `氢${aName.slice(0, -1)}酸`;
+        if (aName === '氢氧化') return '水';
+        return aName;
+      }
+      if (aName.endsWith('化') || aName === '氢氧化') return `${aName}${cName}`;
+      return `${aName}${cName}`;
+    }
+    return formatDisplayFormulaSubscript(g) || `${cat}${an}`;
+  };
+
   const addedSaltKeys = new Set<string>();
   const pushSalt = (cat: string, an: string) => {
     const key = cat + '|' + an;
@@ -712,10 +748,9 @@ export function buildIonicPrecipitationProducts(
     const graph = buildFullIonPairGraph(cat, an, 'spec-' + cat + '-' + an);
     if (!graph) return;
     addedSaltKeys.add(key);
-    const saltFormula = computeSummary(graph).formula;
     products.push({
       graph,
-      title: saltFormula || `${cat}${an}`,
+      title: formatSaltTitleZh(cat, an, graph),
       coeff: 1,
       isByproduct: true,
       notes: '复分解反应生成的旁观可溶盐',

@@ -1,7 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Cpu, Download, Maximize, Monitor, RotateCcw, Settings, Star, Type, Upload, X } from 'lucide-react';
+import { Check, Download, Globe, Maximize, Monitor, Plus, RefreshCw, RotateCcw, Settings, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
-import { saveTextFile } from '../kernel/kernelBridge';
+import { formatBytesCompact } from '../kernel/computeEngineScheduler';
+import { isMobileRuntime } from '../kernel/runtimeEdition';
+import {
+  checkAppUpdate,
+  downloadAndApplyUpdate,
+  forceCloseMainWindow,
+  isTauriRuntime,
+  saveTextFile,
+  type AppUpdateInfo,
+} from '../kernel/kernelBridge';
 import {
   DEFAULT_THEME_ID,
   TEXT_SCALE_PRESETS,
@@ -37,16 +46,47 @@ export const ThemeModal: React.FC = () => {
   const resetScale = useWorkspaceStore((s) => s.resetScale);
   const viewportLayoutMode = useWorkspaceStore((s) => s.viewportLayoutMode);
   const setViewportLayoutMode = useWorkspaceStore((s) => s.setViewportLayoutMode);
+  const cardFormulaMode = useWorkspaceStore((s) => s.cardFormulaMode);
+  const setCardFormulaMode = useWorkspaceStore((s) => s.setCardFormulaMode);
+  const cardShowHillFormula = useWorkspaceStore((s) => s.cardShowHillFormula);
+  const setCardShowHillFormula = useWorkspaceStore((s) => s.setCardShowHillFormula);
+  const cardShowMw = useWorkspaceStore((s) => s.cardShowMw);
+  const setCardShowMw = useWorkspaceStore((s) => s.setCardShowMw);
+  const statusLightDurationSec = useWorkspaceStore((s) => s.statusLightDurationSec);
+  const setStatusLightDurationSec = useWorkspaceStore((s) => s.setStatusLightDurationSec);
+  const modelMirrorMode = useWorkspaceStore((s) => s.modelMirrorMode);
+  const setModelMirrorMode = useWorkspaceStore((s) => s.setModelMirrorMode);
+  const modelMirrorUrls = useWorkspaceStore((s) => s.modelMirrorUrls);
+  const setModelMirrorUrls = useWorkspaceStore((s) => s.setModelMirrorUrls);
+  const resetModelMirrorUrls = useWorkspaceStore((s) => s.resetModelMirrorUrls);
+  const autoCheckUpdate = useWorkspaceStore((s) => s.autoCheckUpdate);
+  const setAutoCheckUpdate = useWorkspaceStore((s) => s.setAutoCheckUpdate);
+  const startBackgroundTask = useWorkspaceStore((s) => s.startBackgroundTask);
+  const finishBackgroundTask = useWorkspaceStore((s) => s.finishBackgroundTask);
+  const [newMirrorInput, setNewMirrorInput] = useState('');
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [updateNotice, setUpdateNotice] = useState<string>('');
   const favoriteCount = useWorkspaceStore((s) => s.favoriteSubstances.length);
-  const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
-  const capabilities = useWorkspaceStore((s) => s.capabilities);
+  const runtimePlatform = useWorkspaceStore((s) => s.runtimePlatform);
+  const portableInfo = useWorkspaceStore((s) => s.portableInfo);
+  const activatePortableMode = useWorkspaceStore((s) => s.activatePortableMode);
+  const computeSettings = useWorkspaceStore((s) => s.computeSettings);
+  const updateComputeSettings = useWorkspaceStore((s) => s.updateComputeSettings);
+  const computeCacheStats = useWorkspaceStore((s) => s.computeCacheStats);
+  const computeHardwareInfo = useWorkspaceStore((s) => s.computeHardwareInfo);
+  const refreshComputeMeta = useWorkspaceStore((s) => s.refreshComputeMeta);
+  const clearLocalComputeCache = useWorkspaceStore((s) => s.clearLocalComputeCache);
   const exportUserConfigJson = useWorkspaceStore((s) => s.exportUserConfigJson);
   const importUserConfigJson = useWorkspaceStore((s) => s.importUserConfigJson);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [configNotice, setConfigNotice] = useState<string>('');
+  const isMobile = isMobileRuntime(runtimePlatform);
 
   useEffect(() => {
     if (!open) return;
+    void refreshComputeMeta();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -55,15 +95,63 @@ export const ThemeModal: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, setOpen]);
+  }, [open, setOpen, refreshComputeMeta]);
 
   if (!open) return null;
   const activeTheme = resolveTheme(themeId, customColors);
 
   const handleExportConfig = async () => {
     const json = exportUserConfigJson();
-    await saveTextFile('carbene-config.json', 'Carbene 配置文件 (.json)', ['json'], json);
-    setConfigNotice('已导出配置文件（包含主题、缩放比例、布局偏好与收藏夹）。');
+    await saveTextFile('carbene-config.json', 'Carbene 完整配置文件 (.json)', ['json'], json);
+    setConfigNotice('已导出完整配置文件（含外观、计算加速、镜像、AI 模型源与收藏夹）。');
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateNotice('');
+    try {
+      const info = await checkAppUpdate();
+      setUpdateInfo(info);
+      setUpdateNotice(
+        info.hasUpdate
+          ? `发现新版本 v${info.latestVersion}（当前 v${info.currentVersion}）`
+          : `当前已是最新版本 v${info.currentVersion}`
+      );
+    } catch (err) {
+      setUpdateNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleApplyUpdate = async () => {
+    if (!updateInfo) return;
+    if (!updateInfo.downloadUrl) {
+      window.open(updateInfo.releaseUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setApplyingUpdate(true);
+    setUpdateNotice('正在下载新版程序并校验完整性，所有配置/模型/数据文件将完整保留…');
+    startBackgroundTask('app-update', `下载更新 v${updateInfo.latestVersion}`, '原地无损更新，保留配置与数据');
+    try {
+      const msg = await downloadAndApplyUpdate(updateInfo.downloadUrl, {
+        mirrorMode: modelMirrorMode,
+        mirrorUrls: modelMirrorUrls,
+      });
+      setUpdateNotice(msg);
+      finishBackgroundTask('app-update', { tone: 'success', message: `v${updateInfo.latestVersion} 更新已就绪` });
+      if (isTauriRuntime()) {
+        window.setTimeout(() => {
+          void forceCloseMainWindow();
+        }, 700);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setUpdateNotice(`更新失败：${msg}`);
+      finishBackgroundTask('app-update', { tone: 'error', message: `更新失败：${msg.slice(0, 40)}` });
+    } finally {
+      setApplyingUpdate(false);
+    }
   };
 
   const handleImportConfigFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -399,41 +487,520 @@ export const ThemeModal: React.FC = () => {
             </div>
           </section>
 
-          {/* 引擎与组件 */}
-          <section className="pt-3 border-t border-slate-800">
-            <div className="flex items-center justify-between mb-2">
+          {/* 卡片显示与状态指示灯设置 */}
+          <section className="pt-3 border-t border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-amber-400" />
-                引擎与组件
+                <Type className="w-3.5 h-3.5 text-sky-400" />
+                卡片显示与状态指示灯
               </div>
-              <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                {capabilities?.xtb?.available ? 'GFN2-xTB 已就绪' : '基础本地内核'}
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                默认：{cardFormulaMode === 'condensed' ? '结构简式' : cardFormulaMode === 'molecular' ? '分子式' : '实验式'} · 亮灯 {statusLightDurationSec}s
               </span>
             </div>
-            <div className="bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                管理 GFN2-xTB 量子引擎、ReactionT5v2、ONNX 化学模型与 OpenBabel 扩展组件。
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  openEnginesModal();
-                }}
-                className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium shrink-0"
-              >
-                <Cpu className="w-3.5 h-3.5 text-amber-400" />
-                打开引擎与组件
-              </button>
+
+            <div className="bg-slate-950/60 p-3 space-y-3">
+              <div>
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 mb-1.5">
+                  分子卡片默认化学式（有机物按所选格式，无机物默认按无机习惯式；点击卡片化学式可随时展开并切换）
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    ['condensed', '结构简式', '有机物优先显示结构简式，复杂大分子单行省略、单击展开'],
+                    ['molecular', '分子式', '显示标准规范分子式（不含无顺序 Hill 写法）'],
+                    ['empirical', '实验式', '显示最简整数比实验式'],
+                  ] as const).map(([val, lbl, tip]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setCardFormulaMode(val)}
+                      title={tip}
+                      className={`px-2 py-1.5 text-xs text-center transition-colors ${
+                        cardFormulaMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 pt-1 border-t border-slate-800/70">
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={cardShowMw}
+                    onChange={(e) => setCardShowMw(e.target.checked)}
+                    className="accent-[var(--cb-accent)]"
+                  />
+                  显示分子量 (MW)
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={cardShowHillFormula}
+                    onChange={(e) => setCardShowHillFormula(e.target.checked)}
+                    className="accent-[var(--cb-accent)]"
+                  />
+                  附加显示 Hill 分子式
+                </label>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-800/70">
+                <span className="text-xs text-slate-300">
+                  任务完成后状态指示灯持续时长
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="range"
+                    min={1}
+                    max={15}
+                    step={1}
+                    value={statusLightDurationSec}
+                    onChange={(e) => setStatusLightDurationSec(Number(e.target.value))}
+                    className="w-28 accent-[var(--cb-accent)]"
+                  />
+                  <span className="font-mono text-xs text-slate-200 w-8 text-right">
+                    {statusLightDurationSec}s
+                  </span>
+                </div>
+              </div>
             </div>
           </section>
 
-          {/* 配置文件导出与导入（含收藏夹） */}
+          {/* 模型下载与镜像加速 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                模型下载与镜像加速
+              </div>
+              <button
+                type="button"
+                onClick={() => resetModelMirrorUrls()}
+                className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                title="恢复内置默认镜像列表"
+              >
+                <RotateCcw className="w-3 h-3" />
+                重置默认镜像
+              </button>
+            </div>
+
+            <div className="bg-slate-950/60 p-3 space-y-2.5">
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  ['auto', '智能加速', '自动探测系统代理、直连与镜像列表，失败自动切换'],
+                  ['manual', '手动开启', '严格按下方镜像网址顺序加速下载'],
+                  ['off', '关闭镜像', '仅直连 GitHub（自动跟随系统代理）'],
+                ] as const).map(([val, lbl, tip]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setModelMirrorMode(val)}
+                    title={tip}
+                    className={`px-2 py-1.5 text-xs text-center transition-colors ${
+                      modelMirrorMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                  镜像加速前缀列表（按优先级从上到下，拼接 GitHub Release 下载链接）
+                </div>
+                <div className="space-y-1">
+                  {modelMirrorUrls.map((url, idx) => (
+                    <div key={idx} className="flex items-center gap-1.5">
+                      <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 w-4 text-right shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <input
+                        type="text"
+                        value={url}
+                        onChange={(e) => {
+                          const next = [...modelMirrorUrls];
+                          next[idx] = e.target.value;
+                          useWorkspaceStore.setState({ modelMirrorUrls: next });
+                        }}
+                        onBlur={() => setModelMirrorUrls(modelMirrorUrls)}
+                        placeholder="https://gh-proxy.com/"
+                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = modelMirrorUrls.filter((_, i) => i !== idx);
+                          setModelMirrorUrls(next);
+                        }}
+                        className="cb-btn-ghost p-1 text-slate-400 hover:text-rose-400 shrink-0"
+                        title="删除该镜像"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 pt-1">
+                  <input
+                    type="text"
+                    value={newMirrorInput}
+                    onChange={(e) => setNewMirrorInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newMirrorInput.trim()) {
+                        e.preventDefault();
+                        const normalized = newMirrorInput.trim().endsWith('/')
+                          ? newMirrorInput.trim()
+                          : `${newMirrorInput.trim()}/`;
+                        setModelMirrorUrls([...modelMirrorUrls, normalized]);
+                        setNewMirrorInput('');
+                      }
+                    }}
+                    placeholder="添加镜像前缀，例如 https://gh-proxy.com/"
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={!newMirrorInput.trim()}
+                    onClick={() => {
+                      const raw = newMirrorInput.trim();
+                      if (!raw) return;
+                      const normalized = raw.endsWith('/') ? raw : `${raw}/`;
+                      setModelMirrorUrls([...modelMirrorUrls, normalized]);
+                      setNewMirrorInput('');
+                    }}
+                    className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs disabled:opacity-40 shrink-0"
+                  >
+                    <Plus className="w-3 h-3" />
+                    添加
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 计算与加速设置 */}
+          {!isMobile && (
+          <section className="pt-3 border-t border-slate-800 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-sky-400" />
+                计算与加速设置
+              </div>
+              {computeHardwareInfo && (
+                <span
+                  className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
+                    computeHardwareInfo.activeOnnxDevice.toLowerCase().includes('directml')
+                      ? 'cb-pill-success'
+                      : 'cb-btn-secondary'
+                  }`}
+                >
+                  {computeHardwareInfo.activeOnnxDevice.toLowerCase().includes('directml')
+                    ? 'GPU · DirectML'
+                    : 'CPU'}
+                </span>
+              )}
+            </div>
+
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">画布更新后自动调用计算引擎优化</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateComputeSettings({
+                      autoOptimizeOnCanvasUpdate: !computeSettings.autoOptimizeOnCanvasUpdate,
+                    })
+                  }
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                    computeSettings.autoOptimizeOnCanvasUpdate
+                      ? 'cb-block-active'
+                      : 'cb-btn-secondary'
+                  }`}
+                >
+                  {computeSettings.autoOptimizeOnCanvasUpdate ? '开' : '关'}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">硬件加速</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateComputeSettings({
+                      hardwareAccel: !computeSettings.hardwareAccel,
+                    })
+                  }
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                    computeSettings.hardwareAccel ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {computeSettings.hardwareAccel ? '开' : '关'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <label className="flex items-center justify-between gap-2 text-slate-300">
+                  <span>自动优化最大原子数</span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={300}
+                    value={computeSettings.autoOptimizeMaxAtoms}
+                    onChange={(e) =>
+                      updateComputeSettings({
+                        autoOptimizeMaxAtoms: Number(e.target.value) || 50,
+                      })
+                    }
+                    className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  />
+                </label>
+
+                <div className="flex items-center justify-between gap-2 text-slate-300">
+                  <span>线程调度模式</span>
+                  <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                    {([
+                      ['smart', '智能'],
+                      ['manual', '手动'],
+                    ] as const).map(([val, lbl]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => updateComputeSettings({ threadMode: val })}
+                        className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                          computeSettings.threadMode === val
+                            ? 'cb-block-active font-semibold'
+                            : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {computeSettings.threadMode === 'manual' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between gap-2 text-slate-300">
+                    <span>单任务线程数</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={64}
+                      value={computeSettings.manualThreads}
+                      onChange={(e) =>
+                        updateComputeSettings({
+                          manualThreads: Number(e.target.value) || 4,
+                        })
+                      }
+                      className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-slate-300">
+                    <span>最大并发任务数</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={8}
+                      value={computeSettings.maxConcurrency}
+                      onChange={(e) =>
+                        updateComputeSettings({
+                          maxConcurrency: Number(e.target.value) || 2,
+                        })
+                      }
+                      className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    />
+                  </label>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex items-center justify-between gap-2 text-slate-300">
+                  <span>优化超时上限</span>
+                  <span className="inline-flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={5}
+                      max={300}
+                      value={computeSettings.optTimeoutSecs}
+                      onChange={(e) =>
+                        updateComputeSettings({
+                          optTimeoutSecs: Number(e.target.value) || 30,
+                        })
+                      }
+                      className="w-14 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    />
+                    <span className="text-slate-500">秒</span>
+                  </span>
+                </label>
+                <label className="flex items-center justify-between gap-2 text-slate-300">
+                  <span>反应路径超时上限</span>
+                  <span className="inline-flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={10}
+                      max={300}
+                      value={computeSettings.pathTimeoutSecs}
+                      onChange={(e) =>
+                        updateComputeSettings({
+                          pathTimeoutSecs: Number(e.target.value) || 60,
+                        })
+                      }
+                      className="w-14 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                    />
+                    <span className="text-slate-500">秒</span>
+                  </span>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">3D 反应路径模式</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([
+                    ['auto', '自动升级'],
+                    ['fast-only', '仅快速物理路径'],
+                  ] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateComputeSettings({ trajectoryPathMode: val })}
+                      className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                        computeSettings.trajectoryPathMode === val
+                          ? 'cb-block-active font-semibold'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">单分子默认环境</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([
+                    ['follow', '跟随反应条件'],
+                    ['gas', '气相'],
+                    ['water', '水溶液'],
+                  ] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateComputeSettings({ defaultMoleculeEnv: val })}
+                      className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                        computeSettings.defaultMoleculeEnv === val
+                          ? 'cb-block-active font-semibold'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">默认理论级别</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([
+                    ['gfn2', 'GFN2-xTB'],
+                    ['gfnff', 'GFN-FF'],
+                  ] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateComputeSettings({ defaultTheoryLevel: val })}
+                      className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                        computeSettings.defaultTheoryLevel === val
+                          ? 'cb-block-active font-semibold'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+                <div className="text-slate-300">
+                  <span>本地计算缓存</span>
+                  <span className="ml-2 font-mono text-slate-400 text-[calc(0.625rem*var(--cb-text-scale))]">
+                    {computeCacheStats
+                      ? `${computeCacheStats.optEntries + computeCacheStats.pathEntries} 项 · ${formatBytesCompact(computeCacheStats.totalBytes)}`
+                      : '0 项 · 0 B'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void clearLocalComputeCache().then(() => setConfigNotice('已清空本地计算缓存'))
+                  }
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  清空缓存
+                </button>
+              </div>
+            </div>
+          </section>
+          )}
+
+          {/* 移动硬盘便携模式与配置迁移（仅桌面端显示） */}
+          {!isMobile && (
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-200">移动硬盘便携模式与配置迁移</span>
+              <span
+                className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
+                  portableInfo?.isPortable ? 'cb-pill-success' : 'cb-btn-secondary'
+                }`}
+              >
+                {portableInfo?.isPortable ? '便携模式已生效' : '标准安装模式'}
+              </span>
+            </div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <p className="text-slate-400">
+                在程序同级放置 <code className="text-slate-200">portable.flag</code> 或{' '}
+                <code className="text-slate-200">data/</code> /{' '}
+                <code className="text-slate-200">sidecar/</code>{' '}
+                目录，即可绿色便携零配置运行，无需写入系统目录。
+              </p>
+              {portableInfo && (
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
+                  当前数据目录：{portableInfo.dataDir}
+                </div>
+              )}
+              {!portableInfo?.isPortable && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void activatePortableMode().then(() =>
+                        setConfigNotice('已生成 portable.flag 与同级 data/ 目录，重启后生效')
+                      )
+                    }
+                    className="cb-pill-warn px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
+                  >
+                    一键切换为便携模式
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+          )}
+
+          {/* 统一配置文件导出与导入（含外观、计算加速、AI 模型源、镜像与收藏夹） */}
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                 <Star className="w-3.5 h-3.5 text-amber-400" />
-                配置文件与收藏夹
+                配置文件导入 / 导出（含 AI 配置与收藏夹）
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                 已收藏 {favoriteCount} 种物质
@@ -441,7 +1008,7 @@ export const ThemeModal: React.FC = () => {
             </div>
             <div className="bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                将主题配色、缩放比例、外观偏好及常用物质收藏夹导出为 JSON 配置文件，或从本地恢复。
+                统一导出或恢复主题配色、缩放布局、计算与硬件加速、模型镜像、AI 模型源配置、引擎路径及常用物质收藏夹。
               </span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
@@ -474,6 +1041,70 @@ export const ThemeModal: React.FC = () => {
                 {configNotice}
               </div>
             )}
+          </section>
+
+          {/* 软件版本与自动更新（桌面端支持一键原地无损替换，保留配置/模型/数据；Web 与移动端同步检查发布） */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <RefreshCw className="w-3.5 h-3.5 text-sky-400" />
+                版本与更新
+              </div>
+              <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                当前 v{updateInfo?.currentVersion ?? '0.9.8'}
+              </span>
+            </div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">启动时自动检查更新</span>
+                <button
+                  type="button"
+                  onClick={() => setAutoCheckUpdate(!autoCheckUpdate)}
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                    autoCheckUpdate ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {autoCheckUpdate ? '开' : '关'}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                  发现新版后可一键下载替换主程序，自动保留配置、本地模型与画布数据文件。
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={checkingUpdate || applyingUpdate}
+                    onClick={() => void handleCheckUpdate()}
+                    className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                    {checkingUpdate ? '检查中…' : '检查更新'}
+                  </button>
+                  {updateInfo?.hasUpdate && (
+                    <button
+                      type="button"
+                      disabled={applyingUpdate}
+                      onClick={() => void handleApplyUpdate()}
+                      className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold disabled:opacity-50"
+                    >
+                      <Download className="w-3 h-3" />
+                      {applyingUpdate ? '正在下载更新…' : `一键更新至 v${updateInfo.latestVersion}`}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {updateNotice && (
+                <div className="px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-200">
+                  {updateNotice}
+                </div>
+              )}
+              {updateInfo?.hasUpdate && updateInfo.releaseNotes && (
+                <div className="px-2.5 py-1.5 rounded bg-slate-900 border border-slate-800 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 max-h-24 overflow-y-auto whitespace-pre-wrap">
+                  {updateInfo.releaseNotes}
+                </div>
+              )}
+            </div>
           </section>
         </div>
       </div>

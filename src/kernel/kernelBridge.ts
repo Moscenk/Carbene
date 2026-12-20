@@ -63,7 +63,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.7',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.8',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -2029,20 +2029,120 @@ export async function predictSuiteModelOffline(
   return invoke<SpecializedPredictionResult>('predict_suite_model_offline', { modelKey, smiles });
 }
 
-export async function downloadOnnxSuiteModel(modelKey: string): Promise<OnnxSuiteStatus> {
+export type MirrorAccelMode = 'auto' | 'manual' | 'off';
+
+export const DEFAULT_MODEL_DOWNLOAD_MIRRORS: string[] = [
+  'https://gh-proxy.com/',
+  'https://gh.llkk.cc/',
+  'https://ghfast.top/',
+  'https://mirror.ghproxy.com/',
+];
+
+export interface ModelDownloadOptions {
+  mirrorMode?: MirrorAccelMode;
+  mirrorUrls?: string[];
+}
+
+export async function downloadOnnxSuiteModel(
+  modelKey: string,
+  options?: ModelDownloadOptions
+): Promise<OnnxSuiteStatus> {
   if (!isTauriRuntime()) {
     throw new Error('桌面端一键下载仅支持原生 Tauri 环境');
   }
-  return invoke<OnnxSuiteStatus>('download_onnx_suite_model', { modelKey });
+  return invoke<OnnxSuiteStatus>('download_onnx_suite_model', {
+    modelKey,
+    mirrorMode: options?.mirrorMode ?? 'auto',
+    mirrorUrls: options?.mirrorUrls ?? DEFAULT_MODEL_DOWNLOAD_MIRRORS,
+  });
 }
 
 export async function downloadOnnxSuiteTier(
-  tier: 'lite' | 'standard' | 'extended'
+  tier: 'lite' | 'standard' | 'extended',
+  options?: ModelDownloadOptions
 ): Promise<OnnxSuiteStatus> {
   if (!isTauriRuntime()) {
     throw new Error('桌面端一键分档下载仅支持原生 Tauri 环境');
   }
-  return invoke<OnnxSuiteStatus>('download_onnx_suite_tier', { tier });
+  return invoke<OnnxSuiteStatus>('download_onnx_suite_tier', {
+    tier,
+    mirrorMode: options?.mirrorMode ?? 'auto',
+    mirrorUrls: options?.mirrorUrls ?? DEFAULT_MODEL_DOWNLOAD_MIRRORS,
+  });
+}
+
+export interface AppUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseNotes: string;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  assetName: string | null;
+}
+
+function compareSemverStrings(a: string, b: string): number {
+  const parse = (s: string) =>
+    s
+      .trim()
+      .replace(/^v/i, '')
+      .split('-')[0]
+      .split('.')
+      .map((x) => parseInt(x, 10) || 0);
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < 3; i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+export async function checkAppUpdate(): Promise<AppUpdateInfo> {
+  if (isTauriRuntime()) {
+    return invoke<AppUpdateInfo>('check_app_update');
+  }
+  const currentVersion = '0.9.8';
+  const resp = await fetch('https://api.github.com/repos/Moscenk/Carbene/releases/latest', {
+    headers: { Accept: 'application/vnd.github+json' },
+  });
+  if (!resp.ok) {
+    throw new Error(`检查更新失败（HTTP ${resp.status}）`);
+  }
+  const data = (await resp.json()) as {
+    tag_name?: string;
+    html_url?: string;
+    body?: string;
+    assets?: Array<{ name?: string; browser_download_url?: string }>;
+  };
+  const latestVersion = (data.tag_name || currentVersion).replace(/^v/i, '');
+  const exeAsset = (data.assets ?? []).find(
+    (a) => typeof a.name === 'string' && a.name.toLowerCase().endsWith('.exe')
+  );
+  return {
+    currentVersion,
+    latestVersion,
+    hasUpdate: compareSemverStrings(latestVersion, currentVersion) > 0,
+    releaseNotes: (data.body || '').trim(),
+    releaseUrl: data.html_url || 'https://github.com/Moscenk/Carbene/releases/latest',
+    downloadUrl: exeAsset?.browser_download_url ?? null,
+    assetName: exeAsset?.name ?? null,
+  };
+}
+
+export async function downloadAndApplyUpdate(
+  downloadUrl: string,
+  options?: ModelDownloadOptions
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+    return '已打开新版下载链接；Web 端刷新页面即可加载最新静态资源。';
+  }
+  return invoke<string>('download_and_apply_update', {
+    downloadUrl,
+    mirrorMode: options?.mirrorMode ?? 'auto',
+    mirrorUrls: options?.mirrorUrls ?? DEFAULT_MODEL_DOWNLOAD_MIRRORS,
+  });
 }
 
 export async function predictRetroEditOffline(

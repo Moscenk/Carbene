@@ -92,7 +92,7 @@ export const EncyclopediaModal: React.FC = () => {
         setSqliteList(rows);
         setSqliteLoading(false);
       });
-    }, 80);
+    }, 180);
     return () => {
       cancelled = true;
       clearTimeout(timer);

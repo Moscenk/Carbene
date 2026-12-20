@@ -315,8 +315,8 @@ export const CommandPalette: React.FC = () => {
       {
         id: 'toggle-copilot',
         category: '工作区抽屉',
-        label: '打开 / 关闭 AI 副驾驶与查库',
-        keywords: 'ai copilot opsin pubchem 查库 副驾驶',
+        label: '打开 / 关闭 AI 助手',
+        keywords: 'ai copilot assistant 助手 副驾驶',
         run: toggleCopilotDrawer,
       },
       {

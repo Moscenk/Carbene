@@ -1113,16 +1113,32 @@ pub fn predict_suite_model_offline(
 pub async fn download_onnx_suite_model(
     app: AppHandle,
     model_key: String,
+    mirror_mode: Option<String>,
+    mirror_urls: Option<Vec<String>>,
 ) -> Result<crate::sidecar_onnx_suite::OnnxSuiteStatus, String> {
-    crate::sidecar_onnx_suite::download_onnx_suite_model_impl(&app, &model_key).await
+    crate::sidecar_onnx_suite::download_onnx_suite_model_impl(
+        &app,
+        &model_key,
+        mirror_mode.as_deref(),
+        mirror_urls.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn download_onnx_suite_tier(
     app: AppHandle,
     tier: String,
+    mirror_mode: Option<String>,
+    mirror_urls: Option<Vec<String>>,
 ) -> Result<crate::sidecar_onnx_suite::OnnxSuiteStatus, String> {
-    crate::sidecar_onnx_suite::download_onnx_suite_tier_impl(&app, &tier).await
+    crate::sidecar_onnx_suite::download_onnx_suite_tier_impl(
+        &app,
+        &tier,
+        mirror_mode.as_deref(),
+        mirror_urls.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1138,6 +1154,25 @@ pub fn load_crash_autosave(app: AppHandle) -> Result<Option<String>, String> {
 #[tauri::command]
 pub fn clear_crash_autosave(app: AppHandle) -> Result<(), String> {
     crate::storage::clear_crash_autosave_file(&app)
+}
+
+#[tauri::command]
+pub async fn check_app_update() -> Result<crate::sidecar_onnx_suite::AppUpdateInfo, String> {
+    crate::sidecar_onnx_suite::check_app_update_impl().await
+}
+
+#[tauri::command]
+pub async fn download_and_apply_update(
+    download_url: String,
+    mirror_mode: Option<String>,
+    mirror_urls: Option<Vec<String>>,
+) -> Result<String, String> {
+    crate::sidecar_onnx_suite::download_and_apply_update_impl(
+        &download_url,
+        mirror_mode.as_deref(),
+        mirror_urls.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]

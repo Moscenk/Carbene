@@ -310,6 +310,24 @@ export interface ReactionEdge {
   missing_products?: MissingSpeciesSnapshot[];
   /** 重算失败时的明确化学诊断提示 */
   stoich_warning?: string;
+  /** 用户是否手动编辑过该反应的条件/标题/机理详情（顶部醒目标注「已编辑」） */
+  user_edited?: boolean;
+  /** 最近一次手动编辑的 ISO 时间戳 */
+  user_edited_at?: string;
+  /** 用户手动覆盖的反应标题 */
+  custom_title?: string;
+  /** 用户手动覆盖的反应摘要/说明 */
+  custom_summary?: string;
+  /** 用户手动编辑的反应机理笔记内容 */
+  custom_mechanism_note?: string;
+}
+
+export interface CanvasAiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  actions?: string[];
+  createdAt?: string;
 }
 
 export interface CanvasScratchpadImage {
@@ -333,6 +351,8 @@ export interface CanvasDocument {
   edges: ReactionEdge[];
   /** 随画布保存的草稿纸（文字笔记、手绘草图、截图/图片） */
   scratchpad?: CanvasScratchpad;
+  /** 随画布保存的 AI 助手聊天记录，关闭或重开画布后可继续读取上下文 */
+  aiChatHistory?: CanvasAiChatMessage[];
 }
 
 // ===== 里程碑 3 & 4：L2/L3 引擎状态、xTB 结果与多分子 SDF 批量行 =====

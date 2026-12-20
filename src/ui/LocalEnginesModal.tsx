@@ -1,15 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Cpu, Download, RefreshCw, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
+import { Check, Cpu, Download, RefreshCw, Settings, TriangleAlert, X } from 'lucide-react';
 import {
-  downloadOnnxSuiteModel,
-  downloadOnnxSuiteTier,
   getOnnxSuiteStatus,
   installTier1Kb,
   isReactionModelReady,
   isTauriRuntime,
   type OnnxSuiteStatus,
 } from '../kernel/kernelBridge';
-import { formatBytesCompact } from '../kernel/computeEngineScheduler';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -51,12 +48,12 @@ function DownloadProgressBar({
 export const LocalEnginesModal: React.FC = () => {
   const open = useWorkspaceStore((s) => s.showEnginesModal);
   const setOpen = useWorkspaceStore((s) => s.setShowEnginesModal);
+  const setShowThemeModal = useWorkspaceStore((s) => s.setShowThemeModal);
 
   const reactionModelEnabled = useWorkspaceStore((s) => s.reactionModelEnabled);
   const setReactionModelEnabled = useWorkspaceStore((s) => s.setReactionModelEnabled);
   const reactionModelStatus = useWorkspaceStore((s) => s.reactionModelStatus);
   const refreshReactionModelStatus = useWorkspaceStore((s) => s.refreshReactionModelStatus);
-  const downloadInt8Model = useWorkspaceStore((s) => s.downloadInt8Model);
   const reactionModelDir = useWorkspaceStore((s) => s.reactionModelDir);
   const setReactionModelDir = useWorkspaceStore((s) => s.setReactionModelDir);
   const graphEditModelStatus = useWorkspaceStore((s) => s.graphEditModelStatus);
@@ -75,34 +72,30 @@ export const LocalEnginesModal: React.FC = () => {
   const downloadXtbEngine = useWorkspaceStore((s) => s.downloadXtbEngine);
   const isDownloadingXtb = useWorkspaceStore((s) => s.isDownloadingXtb);
   const downloadProgress = useWorkspaceStore((s) => s.downloadProgress);
-
-  const portableInfo = useWorkspaceStore((s) => s.portableInfo);
-  const activatePortableMode = useWorkspaceStore((s) => s.activatePortableMode);
-  const exportAppConfig = useWorkspaceStore((s) => s.exportAppConfig);
-  const importAppConfig = useWorkspaceStore((s) => s.importAppConfig);
-
-  const computeSettings = useWorkspaceStore((s) => s.computeSettings);
-  const updateComputeSettings = useWorkspaceStore((s) => s.updateComputeSettings);
-  const computeCacheStats = useWorkspaceStore((s) => s.computeCacheStats);
-  const computeHardwareInfo = useWorkspaceStore((s) => s.computeHardwareInfo);
-  const refreshComputeMeta = useWorkspaceStore((s) => s.refreshComputeMeta);
-  const clearLocalComputeCache = useWorkspaceStore((s) => s.clearLocalComputeCache);
+  const storeOnnxSuite = useWorkspaceStore((s) => s.onnxSuiteStatus);
+  const downloadingModelKeys = useWorkspaceStore((s) => s.downloadingModelKeys);
+  const downloadingModelTier = useWorkspaceStore((s) => s.downloadingModelTier);
+  const downloadOnnxModelInBackground = useWorkspaceStore((s) => s.downloadOnnxModelInBackground);
+  const downloadOnnxTierInBackground = useWorkspaceStore((s) => s.downloadOnnxTierInBackground);
 
   const isDesktop = isTauriRuntime();
-  const isMobile = isMobileRuntime(runtimePlatform);
   const [isDownloadingKb, setIsDownloadingKb] = useState(false);
-  const [isDownloadingInt8, setIsDownloadingInt8] = useState(false);
   const [isDownloadingGe, setIsDownloadingGe] = useState(false);
   const [isInstallingObabel, setIsInstallingObabel] = useState(false);
   const [geLocalPath, setGeLocalPath] = useState('');
   const [notice, setNotice] = useState<{ text: string; kind: 'ok' | 'error' } | null>(null);
   const [xtbMirror, setXtbMirror] = useState('');
   const [hfMirror, setHfMirror] = useState('');
-  const [onnxSuite, setOnnxSuite] = useState<OnnxSuiteStatus | null>(null);
+  const [onnxSuite, setOnnxSuite] = useState<OnnxSuiteStatus | null>(storeOnnxSuite);
   const [suiteTierTab, setSuiteTierTab] = useState<'all' | 'lite' | 'standard' | 'extended'>('all');
   const [suiteCatFilter, setSuiteCatFilter] = useState<string>('全部');
-  const [downloadingSuiteKey, setDownloadingSuiteKey] = useState<string | null>(null);
-  const [downloadingSuiteTier, setDownloadingSuiteTier] = useState<string | null>(null);
+  const isDownloadingInt8 = downloadingModelKeys.includes('reaction_t5');
+  const downloadingSuiteKey = downloadingModelKeys.find((k) => k !== 'reaction_t5') ?? null;
+  const downloadingSuiteTier = downloadingModelTier;
+
+  useEffect(() => {
+    if (storeOnnxSuite) setOnnxSuite(storeOnnxSuite);
+  }, [storeOnnxSuite]);
 
   useEffect(() => {
     if (!open) return;
@@ -110,8 +103,7 @@ export const LocalEnginesModal: React.FC = () => {
     void refreshReactionModelStatus();
     void refreshGraphEditModelStatus();
     void getOnnxSuiteStatus().then(setOnnxSuite).catch(() => {});
-    void refreshComputeMeta();
-  }, [open, refreshCapabilities, refreshReactionModelStatus, refreshGraphEditModelStatus, refreshComputeMeta]);
+  }, [open, refreshCapabilities, refreshReactionModelStatus, refreshGraphEditModelStatus]);
 
   if (!open) return null;
 
@@ -271,30 +263,20 @@ export const LocalEnginesModal: React.FC = () => {
             });
 
             const handleDownloadOne = (modelKey: string, modelName: string, downloadUrl?: string) => {
-              if (modelKey === 'reaction_t5') {
-                setNotice(null);
-                setIsDownloadingInt8(true);
-                void downloadInt8Model(hfMirror.trim() || undefined)
-                  .then(() => getOnnxSuiteStatus().then(setOnnxSuite))
-                  .then(() => flash('ReactionT5v2 INT8 已下载并就绪'))
-                  .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)))
-                  .finally(() => setIsDownloadingInt8(false));
-                return;
-              }
-              if (!isDesktop) {
+              if (!isDesktop && modelKey !== 'reaction_t5') {
                 if (downloadUrl) window.open(downloadUrl, '_blank', 'noopener,noreferrer');
                 return;
               }
               setNotice(null);
-              setDownloadingSuiteKey(modelKey);
-              void downloadOnnxSuiteModel(modelKey)
+              flash(`已启动后台下载 ${modelName}，关闭此窗口不会中断`);
+              void downloadOnnxModelInBackground(modelKey, modelName, hfMirror)
                 .then((st) => {
-                  setOnnxSuite(st);
-                  void Promise.all([refreshCapabilities(), refreshGraphEditModelStatus()]);
+                  if (st) setOnnxSuite(st);
                   flash(`${modelName} 已下载就绪`);
                 })
-                .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)))
-                .finally(() => setDownloadingSuiteKey(null));
+                .catch((err: unknown) => {
+                  flashError(err instanceof Error ? err.message : String(err));
+                });
             };
 
             const handleDownloadTier = (tier: 'lite' | 'standard' | 'extended', label: string) => {
@@ -303,15 +285,17 @@ export const LocalEnginesModal: React.FC = () => {
                 return;
               }
               setNotice(null);
-              setDownloadingSuiteTier(tier);
-              void downloadOnnxSuiteTier(tier)
+              flash(`已启动后台补齐 ${label}，关闭此窗口仍会继续下载`);
+              void downloadOnnxTierInBackground(tier, label)
                 .then((st) => {
-                  setOnnxSuite(st);
-                  void Promise.all([refreshCapabilities(), refreshGraphEditModelStatus()]);
-                  flash(`${label} 已全部下载就绪，当前 ${st.installedCount}/${st.totalCount}`);
+                  if (st) {
+                    setOnnxSuite(st);
+                    flash(`${label} 已全部下载就绪，当前 ${st.installedCount}/${st.totalCount}`);
+                  }
                 })
-                .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)))
-                .finally(() => setDownloadingSuiteTier(null));
+                .catch((err: unknown) => {
+                  flashError(err instanceof Error ? err.message : String(err));
+                });
             };
 
             return (
@@ -614,14 +598,12 @@ export const LocalEnginesModal: React.FC = () => {
                     disabled={isDownloadingInt8}
                     onClick={() => {
                       setNotice(null);
-                      setIsDownloadingInt8(true);
-                      void downloadInt8Model(hfMirror.trim() || undefined)
-                        .then(() => Promise.all([refreshCapabilities(), refreshReactionModelStatus(), refreshGraphEditModelStatus()]))
-                        .then(() => flash('ReactionT5 INT8 模型已就绪，Rust 原生 ONNX 零 Python 离线推理已激活'))
+                      flash('已提交 ReactionT5v2 INT8 后台下载，关闭此窗口仍会继续');
+                      void downloadOnnxModelInBackground('reaction_t5', 'ReactionT5v2 INT8', hfMirror.trim() || undefined)
+                        .then(() => getOnnxSuiteStatus().then(setOnnxSuite).catch(() => {}))
                         .catch((err: unknown) =>
                           flashError(err instanceof Error ? err.message : String(err))
-                        )
-                        .finally(() => setIsDownloadingInt8(false));
+                        );
                     }}
                     className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded disabled:opacity-50 font-medium text-[calc(0.6875rem*var(--cb-text-scale))]"
                   >
@@ -809,348 +791,35 @@ export const LocalEnginesModal: React.FC = () => {
             />
           </div>
 
-          {/* 计算与加速设置 */}
-          {!isMobile && (
-          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-slate-100 inline-flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5 text-sky-400" />
-                计算与加速设置
-              </span>
-              {computeHardwareInfo && (
-                <span
-                  className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
-                    computeHardwareInfo.activeOnnxDevice.toLowerCase().includes('directml')
-                      ? 'cb-pill-success'
-                      : 'cb-btn-secondary'
-                  }`}
-                >
-                  {computeHardwareInfo.activeOnnxDevice.toLowerCase().includes('directml')
-                    ? 'GPU · DirectML'
-                    : 'CPU'}
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-200">画布更新后自动调用计算引擎优化</span>
-              <button
-                type="button"
-                onClick={() =>
-                  updateComputeSettings({
-                    autoOptimizeOnCanvasUpdate: !computeSettings.autoOptimizeOnCanvasUpdate,
-                  })
-                }
-                className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
-                  computeSettings.autoOptimizeOnCanvasUpdate
-                    ? 'cb-block-active'
-                    : 'cb-btn-secondary'
-                }`}
-              >
-                {computeSettings.autoOptimizeOnCanvasUpdate ? '开' : '关'}
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-200">硬件加速</span>
-              <button
-                type="button"
-                onClick={() =>
-                  updateComputeSettings({
-                    hardwareAccel: !computeSettings.hardwareAccel,
-                  })
-                }
-                className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
-                  computeSettings.hardwareAccel ? 'cb-block-active' : 'cb-btn-secondary'
-                }`}
-              >
-                {computeSettings.hardwareAccel ? '开' : '关'}
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 pt-0.5">
-              <label className="flex items-center justify-between gap-2 text-slate-300">
-                <span>自动优化最大原子数</span>
-                <input
-                  type="number"
-                  min={5}
-                  max={300}
-                  value={computeSettings.autoOptimizeMaxAtoms}
-                  onChange={(e) =>
-                    updateComputeSettings({
-                      autoOptimizeMaxAtoms: Number(e.target.value) || 50,
-                    })
-                  }
-                  className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
-                />
-              </label>
-
-              <div className="flex items-center justify-between gap-2 text-slate-300">
-                <span>线程调度模式</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([
-                    ['smart', '智能'],
-                    ['manual', '手动'],
-                  ] as const).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => updateComputeSettings({ threadMode: val })}
-                      className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
-                        computeSettings.threadMode === val
-                          ? 'cb-block-active font-semibold'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {computeSettings.threadMode === 'manual' && (
-              <div className="grid grid-cols-2 gap-2">
-                <label className="flex items-center justify-between gap-2 text-slate-300">
-                  <span>单任务线程数</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={64}
-                    value={computeSettings.manualThreads}
-                    onChange={(e) =>
-                      updateComputeSettings({
-                        manualThreads: Number(e.target.value) || 4,
-                      })
-                    }
-                    className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  />
-                </label>
-                <label className="flex items-center justify-between gap-2 text-slate-300">
-                  <span>最大并发任务数</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={8}
-                    value={computeSettings.maxConcurrency}
-                    onChange={(e) =>
-                      updateComputeSettings({
-                        maxConcurrency: Number(e.target.value) || 2,
-                      })
-                    }
-                    className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  />
-                </label>
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex items-center justify-between gap-2 text-slate-300">
-                <span>优化超时上限</span>
-                <span className="inline-flex items-center gap-1">
-                  <input
-                    type="number"
-                    min={5}
-                    max={300}
-                    value={computeSettings.optTimeoutSecs}
-                    onChange={(e) =>
-                      updateComputeSettings({
-                        optTimeoutSecs: Number(e.target.value) || 30,
-                      })
-                    }
-                    className="w-14 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  />
-                  <span className="text-slate-500">秒</span>
-                </span>
-              </label>
-              <label className="flex items-center justify-between gap-2 text-slate-300">
-                <span>反应路径超时上限</span>
-                <span className="inline-flex items-center gap-1">
-                  <input
-                    type="number"
-                    min={10}
-                    max={300}
-                    value={computeSettings.pathTimeoutSecs}
-                    onChange={(e) =>
-                      updateComputeSettings({
-                        pathTimeoutSecs: Number(e.target.value) || 60,
-                      })
-                    }
-                    className="w-14 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  />
-                  <span className="text-slate-500">秒</span>
-                </span>
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-300">3D 反应路径模式</span>
-              <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                {([
-                  ['auto', '自动升级'],
-                  ['fast-only', '仅快速物理路径'],
-                ] as const).map(([val, lbl]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => updateComputeSettings({ trajectoryPathMode: val })}
-                    className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
-                      computeSettings.trajectoryPathMode === val
-                        ? 'cb-block-active font-semibold'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-300">单分子默认环境</span>
-              <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                {([
-                  ['follow', '跟随反应条件'],
-                  ['gas', '气相'],
-                  ['water', '水溶液'],
-                ] as const).map(([val, lbl]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => updateComputeSettings({ defaultMoleculeEnv: val })}
-                    className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
-                      computeSettings.defaultMoleculeEnv === val
-                        ? 'cb-block-active font-semibold'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-300">默认理论级别</span>
-              <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                {([
-                  ['gfn2', 'GFN2-xTB'],
-                  ['gfnff', 'GFN-FF'],
-                ] as const).map(([val, lbl]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => updateComputeSettings({ defaultTheoryLevel: val })}
-                    className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
-                      computeSettings.defaultTheoryLevel === val
-                        ? 'cb-block-active font-semibold'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
-              <div className="text-slate-300">
-                <span>本地计算缓存</span>
-                <span className="ml-2 font-mono text-slate-400 text-[calc(0.625rem*var(--cb-text-scale))]">
-                  {computeCacheStats
-                    ? `${computeCacheStats.optEntries + computeCacheStats.pathEntries} 项 · ${formatBytesCompact(computeCacheStats.totalBytes)}`
-                    : '0 项 · 0 B'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  void clearLocalComputeCache().then(() => flash('已清空本地计算缓存'))
-                }
-                className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
-              >
-                <Trash2 className="w-3 h-3" />
-                清空缓存
-              </button>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void Promise.all([
+                  refreshCapabilities(),
+                  refreshReactionModelStatus(),
+                  refreshGraphEditModelStatus(),
+                ]).then(() =>
+                  flash('已完成本地计算引擎与离线模型重新探测')
+                );
+              }}
+              className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              重新探测本地计算引擎
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setShowThemeModal(true);
+              }}
+              className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              更多设置
+            </button>
           </div>
-          )}
-
-          {/* 移动硬盘便携模式与配置迁移（仅桌面端显示） */}
-          {!isMobile && (
-          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-100">移动硬盘便携模式与配置迁移</span>
-              <span
-                className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
-                  portableInfo?.isPortable ? 'cb-pill-success' : 'cb-btn-secondary'
-                }`}
-              >
-                {portableInfo?.isPortable ? '便携模式已生效' : '标准安装模式'}
-              </span>
-            </div>
-            <p className="text-slate-400">
-              在程序同级放置 <code className="text-slate-200">portable.flag</code> 或{' '}
-              <code className="text-slate-200">data/</code> /{' '}
-              <code className="text-slate-200">sidecar/</code>{' '}
-              目录，即可绿色便携零配置运行，无需写入系统目录。
-            </p>
-            {portableInfo && (
-              <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
-                当前数据目录：{portableInfo.dataDir}
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2 pt-1">
-              {!portableInfo?.isPortable && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void activatePortableMode().then(() =>
-                      flash('已生成 portable.flag 与同级 data/ 目录，重启后生效')
-                    )
-                  }
-                  className="cb-pill-warn px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
-                >
-                  一键切换为便携模式
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  void exportAppConfig().then(() => flash('已导出 carbene-config.json'))
-                }
-                className="cb-btn-secondary px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
-              >
-                导出配置 (.json)
-              </button>
-              <button
-                type="button"
-                onClick={() => void importAppConfig().then(() => flash('已导入配置'))}
-                className="cb-btn-secondary px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
-              >
-                导入配置 (.json)
-              </button>
-            </div>
-          </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              void Promise.all([
-                refreshCapabilities(),
-                refreshReactionModelStatus(),
-                refreshGraphEditModelStatus(),
-                refreshComputeMeta(),
-              ]).then(() =>
-                flash('已完成本地计算引擎与离线模型重新探测')
-              );
-            }}
-            className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            重新探测本地计算引擎
-          </button>
         </div>
       </div>
     </div>
