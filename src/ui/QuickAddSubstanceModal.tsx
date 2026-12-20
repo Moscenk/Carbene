@@ -892,7 +892,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
 
                 {/* GHS 危害与安全提示 */}
                 {(selectedEntry.ghsHazards.length > 0 || hasValue(selectedEntry.safetyTips)) && (
-                  <div className="p-2.5 rounded-lg bg-rose-950/25 border border-rose-500/30 space-y-2">
+                  <div className="p-2.5 rounded-lg bg-rose-950/35 border border-rose-500/30 space-y-2">
                     <div className="flex items-center gap-1.5 text-[11px] font-medium text-rose-300">
                       <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                       <span>危害与安全提示</span>
