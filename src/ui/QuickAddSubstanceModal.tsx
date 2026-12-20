@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Atom, Database, FlaskConical, Globe, Loader2, Plus, Search, Sparkles, Star, X } from 'lucide-react';
+import { Atom, Check, Copy, Database, FlaskConical, Globe, Loader2, Plus, Search, ShieldAlert, Sparkles, Star, X } from 'lucide-react';
 import type { KbSqliteStats } from '../kernel/kernelBridge';
 import {
   ensureExtendedSubstancesLoaded,
@@ -54,6 +54,8 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const [sqliteList, setSqliteList] = useState<SubstanceEntryWithSource[]>([]);
   const [sqliteLoading, setSqliteLoading] = useState(false);
   const [expandedTier1Query, setExpandedTier1Query] = useState<string | null>(null);
+  const [selectedEntry, setSelectedEntry] = useState<SubstanceEntryWithSource | null>(null);
+  const [copiedSmiles, setCopiedSmiles] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -73,12 +75,16 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        if (selectedEntry) {
+          setSelectedEntry(null);
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, selectedEntry]);
 
   const favoriteKeySet = useMemo(
     () => new Set(favoriteSubstances.map((f) => favoriteSubstanceKey(f))),
@@ -333,10 +339,28 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     const isOnline = entry.source === 'pubchem';
     const isTier1 = entry.source === 'sqlite' && (entry.tier ?? 1) > 0;
     const badgeText = badgeOverride || (isOnline ? (entry.dataSource || 'PubChem') : isTier1 ? '扩展' : '精选');
+    const isSelected = selectedEntry?.id === entry.id;
     return (
       <div
         key={entry.id}
-        className="p-2 rounded-lg bg-slate-950/80 border border-slate-800 hover:border-sky-500/50 transition-colors flex flex-col justify-between gap-1.5 min-w-0"
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          setCopiedSmiles(false);
+          setSelectedEntry((prev) => (prev?.id === entry.id ? null : entry));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setCopiedSmiles(false);
+            setSelectedEntry((prev) => (prev?.id === entry.id ? null : entry));
+          }
+        }}
+        className={`p-2 rounded-lg border transition-colors flex flex-col justify-between gap-1.5 min-w-0 cursor-pointer select-none ${
+          isSelected
+            ? 'bg-slate-900 border-sky-500 ring-1 ring-sky-500/40'
+            : 'bg-slate-950/80 border-slate-800 hover:border-sky-500/50'
+        }`}
       >
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-1">
@@ -427,7 +451,10 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             )}
             <button
               type="button"
-              onClick={() => void handleInsertSubstance(entry)}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleInsertSubstance(entry);
+              }}
               className="cb-pill-accent inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-medium shrink-0"
             >
               <Plus className="w-3 h-3" />
@@ -551,7 +578,8 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 min-w-0">
           <div className="space-y-3">
             {/* 1. 离线 IUPAC 逆向解析候选 */}
             {offlineIupacHit && (
@@ -713,6 +741,214 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               </div>
             )}
           </div>
+        </div>
+
+        {/* 单击卡片展开的物质完整详情面板 */}
+        {selectedEntry && (() => {
+          const isFav = Boolean(
+            selectedEntry.smiles &&
+              favoriteKeySet.has(favoriteSubstanceKey({ smiles: selectedEntry.smiles, nameZh: selectedEntry.nameZh }))
+          );
+          const isOnline = selectedEntry.source === 'pubchem';
+          const isTier1 = selectedEntry.source === 'sqlite' && (selectedEntry.tier ?? 1) > 0;
+          const srcTag = isOnline ? (selectedEntry.dataSource || 'PubChem') : isTier1 ? '扩展' : '精选';
+          const hasValue = (v?: string) => Boolean(v && v.trim() && v.trim() !== '—' && v.trim() !== '-');
+          return (
+            <aside className="w-full md:w-[340px] lg:w-[380px] max-h-[46%] md:max-h-none shrink-0 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-950/90 flex flex-col overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-800 flex items-start justify-between gap-2">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${isOnline || isTier1 ? 'cb-pill-accent' : 'cb-pill-success'}`}>
+                      {srcTag}
+                    </span>
+                    <span className="text-[11px] text-slate-400">{selectedEntry.category}</span>
+                    {hasValue(selectedEntry.formula) && (
+                      <span className="cb-pill-accent font-mono text-[11px] px-1.5 py-0.5 rounded">
+                        {selectedEntry.formula}
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-sm font-semibold text-slate-100 leading-snug break-words">
+                    {selectedEntry.nameZh}
+                  </h3>
+                  {hasValue(selectedEntry.nameEn) && selectedEntry.nameEn !== selectedEntry.nameZh && (
+                    <div className="text-xs text-slate-400 break-words leading-snug">
+                      {selectedEntry.nameEn}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEntry(null)}
+                  title="收起详情"
+                  className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-xs">
+                {/* 别名 */}
+                {selectedEntry.aliases && selectedEntry.aliases.length > 0 && (
+                  <div>
+                    <div className="text-[11px] text-slate-500 mb-1">别名</div>
+                    <div className="flex flex-wrap gap-1">
+                      {selectedEntry.aliases.map((al) => (
+                        <span
+                          key={al}
+                          className="px-1.5 py-0.5 rounded bg-slate-800/80 border border-slate-700/70 text-slate-300 text-[11px]"
+                        >
+                          {al}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 基础理化参数 */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="p-2 rounded-lg bg-slate-900/90 border border-slate-800">
+                    <div className="text-[10px] text-slate-500">CAS 号</div>
+                    <div className="font-mono text-slate-200 mt-0.5 break-all">{selectedEntry.cas || '—'}</div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-900/90 border border-slate-800">
+                    <div className="text-[10px] text-slate-500">分子量 (MW)</div>
+                    <div className="font-mono text-slate-200 mt-0.5">
+                      {selectedEntry.mw > 0 ? `${selectedEntry.mw.toFixed(2)} g/mol` : '—'}
+                    </div>
+                  </div>
+                  {hasValue(selectedEntry.mpC) && (
+                    <div className="p-2 rounded-lg bg-slate-900/90 border border-slate-800">
+                      <div className="text-[10px] text-slate-500">熔点</div>
+                      <div className="text-slate-200 mt-0.5 break-words">{selectedEntry.mpC}</div>
+                    </div>
+                  )}
+                  {hasValue(selectedEntry.bpC) && (
+                    <div className="p-2 rounded-lg bg-slate-900/90 border border-slate-800">
+                      <div className="text-[10px] text-slate-500">沸点</div>
+                      <div className="text-slate-200 mt-0.5 break-words">{selectedEntry.bpC}</div>
+                    </div>
+                  )}
+                  {hasValue(selectedEntry.density) && (
+                    <div className="p-2 rounded-lg bg-slate-900/90 border border-slate-800">
+                      <div className="text-[10px] text-slate-500">密度</div>
+                      <div className="text-slate-200 mt-0.5 break-words">{selectedEntry.density}</div>
+                    </div>
+                  )}
+                  {hasValue(selectedEntry.pka) && (
+                    <div className="p-2 rounded-lg bg-slate-900/90 border border-slate-800">
+                      <div className="text-[10px] text-slate-500">pKa</div>
+                      <div className="text-slate-200 mt-0.5 break-words">{selectedEntry.pka}</div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 溶解性 */}
+                {hasValue(selectedEntry.solubility) && (
+                  <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800">
+                    <div className="text-[11px] text-slate-500 mb-1">溶解性</div>
+                    <div className="text-slate-200 leading-relaxed break-words">{selectedEntry.solubility}</div>
+                  </div>
+                )}
+
+                {/* SMILES */}
+                {hasValue(selectedEntry.smiles) && (
+                  <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[11px] text-slate-500">SMILES</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                            void navigator.clipboard.writeText(selectedEntry.smiles);
+                            setCopiedSmiles(true);
+                            setTimeout(() => setCopiedSmiles(false), 1500);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300"
+                      >
+                        {copiedSmiles ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                        {copiedSmiles ? '已复制' : '复制'}
+                      </button>
+                    </div>
+                    <div className="font-mono text-[11px] text-emerald-300 break-all select-text">
+                      {selectedEntry.smiles}
+                    </div>
+                  </div>
+                )}
+
+                {/* 典型用途 */}
+                {hasValue(selectedEntry.typicalUses) && (
+                  <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800">
+                    <div className="text-[11px] text-slate-500 mb-1">典型用途与性质</div>
+                    <p className="text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                      {selectedEntry.typicalUses}
+                    </p>
+                  </div>
+                )}
+
+                {/* GHS 危害与安全提示 */}
+                {(selectedEntry.ghsHazards.length > 0 || hasValue(selectedEntry.safetyTips)) && (
+                  <div className="p-2.5 rounded-lg bg-rose-950/25 border border-rose-500/30 space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-rose-300">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                      <span>危害与安全提示</span>
+                    </div>
+                    {selectedEntry.ghsHazards.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {selectedEntry.ghsHazards.map((h) => (
+                          <span key={h} className="cb-pill-danger px-1.5 py-0.5 rounded text-[11px]">
+                            {h}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {hasValue(selectedEntry.safetyTips) && (
+                      <p className="text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                        {selectedEntry.safetyTips}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="px-4 py-2.5 border-t border-slate-800 bg-slate-950 flex items-center gap-2">
+                {selectedEntry.smiles && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      toggleFavoriteSubstance({
+                        id: selectedEntry.id,
+                        nameZh: selectedEntry.nameZh,
+                        nameEn: selectedEntry.nameEn,
+                        smiles: selectedEntry.smiles,
+                        formula: selectedEntry.formula,
+                        cas: selectedEntry.cas,
+                        mw: selectedEntry.mw,
+                        category: selectedEntry.category,
+                      })
+                    }
+                    className={`cb-btn-secondary inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md ${
+                      isFav ? 'text-amber-400' : ''
+                    }`}
+                  >
+                    <Star className="w-3.5 h-3.5" fill={isFav ? 'currentColor' : 'none'} />
+                    {isFav ? '已收藏' : '收藏'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!selectedEntry.smiles}
+                  onClick={() => void handleInsertSubstance(selectedEntry)}
+                  className="cb-btn-primary flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-semibold disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  加入画布
+                </button>
+              </div>
+            </aside>
+          );
+        })()}
         </div>
 
         <div className="px-4 py-2.5 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between gap-3 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">

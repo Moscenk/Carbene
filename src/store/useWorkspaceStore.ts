@@ -7858,7 +7858,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   refreshActive3D: async () => {
     void get().refreshActiveChemAnalysis();
+    const jobId = ++latest3DJobId;
     const { doc, activeNodeId, inspectedIntermediate } = get();
+    const targetKey = inspectedIntermediate ? `int:${inspectedIntermediate.id}` : `node:${activeNodeId ?? ''}`;
     const target = inspectedIntermediate
       ? { title: inspectedIntermediate.title, graph: inspectedIntermediate.graph }
       : doc.nodes.find((n) => n.id === activeNodeId);
@@ -7890,12 +7892,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       return;
     }
 
-    const jobId = ++latest3DJobId;
-    set({ is3DLoading: true, active3DError: null });
+    set({ active3DSdf: '', active3DSource: null, is3DLoading: true, active3DError: null });
     try {
       const mol2d = exportV2000Molfile(target.graph, target.title);
       const sdf3d = await molfileTo3DSdfWorker(mol2d);
-      if (jobId !== latest3DJobId) return;
+      const latest = get();
+      const latestKey = latest.inspectedIntermediate
+        ? `int:${latest.inspectedIntermediate.id}`
+        : `node:${latest.activeNodeId ?? ''}`;
+      if (jobId !== latest3DJobId || latestKey !== targetKey) return;
       set({
         active3DSdf: sdf3d,
         active3DSource: 'MMFF94s',
@@ -7903,7 +7908,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         is3DLoading: false,
       });
     } catch (err: unknown) {
-      if (jobId !== latest3DJobId) return;
+      const latest = get();
+      const latestKey = latest.inspectedIntermediate
+        ? `int:${latest.inspectedIntermediate.id}`
+        : `node:${latest.activeNodeId ?? ''}`;
+      if (jobId !== latest3DJobId || latestKey !== targetKey) return;
       set({
         active3DSdf: '',
         active3DSource: null,
@@ -7990,13 +7999,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         exportV2000Molfile(nextGraph, target.title);
       nextGraph.sdf_3d = patchedSdf;
 
+      const latestInt = get().inspectedIntermediate;
+      const stillSameTarget = Boolean(latestInt && latestInt.id === target.id);
       set({
-        inspectedIntermediate: inspectedIntermediate
-          ? { ...inspectedIntermediate, graph: nextGraph }
-          : null,
-        active3DSdf: patchedSdf,
-        active3DSource: isDesktop ? (method === 'gfnff' ? 'GFN-FF' : 'GFN2-xTB') : 'Web-UFF/EEQ',
-        active3DError: null,
+        ...(stillSameTarget
+          ? {
+              inspectedIntermediate: { ...latestInt!, graph: nextGraph },
+              active3DSdf: patchedSdf,
+              active3DSource: isDesktop ? (method === 'gfnff' ? 'GFN-FF' : 'GFN2-xTB') : 'Web-UFF/EEQ',
+              active3DError: null,
+            }
+          : {}),
         isXtbRunning: false,
         computeQueueProgress: { ...IDLE_COMPUTE_PROGRESS },
         statusMessage: `优化完成，总能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh`,

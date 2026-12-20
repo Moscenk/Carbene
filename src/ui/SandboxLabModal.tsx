@@ -299,7 +299,7 @@ export const SandboxLabModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <FlaskConical className="w-4 h-4 text-emerald-400" />
             <h2 className="text-sm font-semibold text-slate-100">
-              反应沙盒与机理闯关 — 条件动力学竞争 · 亲手画弯箭头判分
+              反应沙盒与机理闯关
             </h2>
           </div>
           <div className="flex items-center gap-2">

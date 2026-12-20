@@ -204,7 +204,7 @@ export const PhaseDiagramModal: React.FC = () => {
             <Flame className="w-5 h-5 text-amber-400 shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
-                动态热力学相图实验室（T–x / P–x 扫描 · Pourbaix E–pH 相图）
+                热力学相图
               </h2>
               <p className="text-xs text-slate-400">
                 实算 NASA9 吉布斯自由能平衡随温度/压力连续演化，以及金属水相腐蚀–钝化–免疫热力学边界

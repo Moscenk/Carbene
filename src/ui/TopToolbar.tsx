@@ -1106,7 +1106,7 @@ export const TopToolbar: React.FC = () => {
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
                   <Grid3X3 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>118 元素周期表</span>
+                  <span>元素周期表</span>
                 </button>
                 <button
                   type="button"
@@ -1117,7 +1117,7 @@ export const TopToolbar: React.FC = () => {
                   className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
                 >
                   <BookOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span>化学物质百科</span>
+                  <span>物质百科</span>
                 </button>
 
                 <div className="my-1 border-t border-slate-800" />

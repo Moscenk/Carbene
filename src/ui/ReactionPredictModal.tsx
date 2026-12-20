@@ -96,7 +96,7 @@ export const ReactionPredictModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <FlaskConical className="w-4 h-4 text-sky-400" />
             <h2 className="text-sm font-semibold text-slate-100">
-              纯离线反应预测（ReactionT5v2-forward）
+              反应预测
             </h2>
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
               MIT · 默认关闭

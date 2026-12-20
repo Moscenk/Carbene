@@ -37,10 +37,15 @@ export type CanvasToolName =
   | 'update_node_notes'
   | 'replace_node_structure'
   | 'remove_canvas_nodes'
+  | 'delete_reaction_edges'
+  | 'edit_reaction_note'
   | 'set_reaction_conditions'
   | 'run_reaction_prediction'
   | 'optimize_canvas_nodes'
-  | 'open_workspace_panel';
+  | 'open_workspace_panel'
+  | 'control_workspace_panel'
+  | 'update_app_settings'
+  | 'update_scratchpad';
 
 export interface RouteNodeDraft {
   key: string;
@@ -109,6 +114,19 @@ export type CanvasToolArgs =
       clear_all?: boolean;
     }
   | {
+      tool: 'delete_reaction_edges';
+      edge_ids?: string[];
+      clear_all?: boolean;
+    }
+  | {
+      tool: 'edit_reaction_note';
+      edge_id: string;
+      custom_title?: string;
+      reagents_text?: string;
+      custom_summary?: string;
+      custom_mechanism_note?: string;
+    }
+  | {
       tool: 'set_reaction_conditions';
       temp_k?: number;
       pressure_atm?: number;
@@ -117,6 +135,39 @@ export type CanvasToolArgs =
   | {
       tool: 'run_reaction_prediction';
       reactant_node_ids?: string[];
+    }
+  | {
+      tool: 'control_workspace_panel';
+      panel:
+        | '3d_inspector'
+        | 'scratchpad'
+        | 'stoich_bar'
+        | 'batch_drawer'
+        | 'settings_modal'
+        | 'engines_modal'
+        | 'quantum_lab'
+        | 'phase_diagram'
+        | 'crystal_lab'
+        | 'isomer_explorer'
+        | 'macro_lab'
+        | 'periodic_table'
+        | 'encyclopedia'
+        | 'retrosynthesis';
+      action: 'open' | 'close' | 'toggle';
+      node_id?: string;
+    }
+  | {
+      tool: 'update_app_settings';
+      theme_id?: string;
+      ui_scale?: number;
+      text_scale?: number;
+      auto_check_update?: boolean;
+      reaction_model_enabled?: boolean;
+    }
+  | {
+      tool: 'update_scratchpad';
+      mode: 'append' | 'replace' | 'clear';
+      text?: string;
     }
   | {
       tool: 'optimize_canvas_nodes';
@@ -441,6 +492,122 @@ export const CANVAS_AI_TOOLS: AiToolDefinition[] = [
           },
         },
         required: ['panel'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'control_workspace_panel',
+      description:
+        '打开、关闭或切换 Carbene 任意功能组件窗口（如 3D 分子检查器、草稿纸、投料栏、设置页、本地引擎页、量子化学、相图、晶体、异构体、宏观实验、元素周期表、物质百科、逆合成、批处理抽屉）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          panel: {
+            type: 'string',
+            enum: [
+              '3d_inspector',
+              'scratchpad',
+              'stoich_bar',
+              'batch_drawer',
+              'settings_modal',
+              'engines_modal',
+              'quantum_lab',
+              'phase_diagram',
+              'crystal_lab',
+              'isomer_explorer',
+              'macro_lab',
+              'periodic_table',
+              'encyclopedia',
+              'retrosynthesis',
+            ],
+            description: '目标组件名称',
+          },
+          action: {
+            type: 'string',
+            enum: ['open', 'close', 'toggle'],
+            description: '控制动作：open 打开 / close 关闭 / toggle 切换',
+          },
+          node_id: {
+            type: 'string',
+            description: '可选：打开面板前聚焦的分子节点 ID',
+          },
+        },
+        required: ['panel', 'action'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'update_app_settings',
+      description:
+        '修改 Carbene 应用设置（主题预设 ID、界面整体缩放 ui_scale 0.8-1.35、文字缩放 text_scale 0.85-1.35、启动自动检查更新 auto_check_update、离线反应模型开关 reaction_model_enabled）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          theme_id: { type: 'string', description: '主题预设 ID（如 bauhaus-ivory、slate-night、obsidian-pro 等）' },
+          ui_scale: { type: 'number', description: '界面缩放倍率（0.8 - 1.35）' },
+          text_scale: { type: 'number', description: '纯文字缩放倍率（0.85 - 1.35）' },
+          auto_check_update: { type: 'boolean', description: '是否启用启动时自动检查更新' },
+          reaction_model_enabled: { type: 'boolean', description: '是否启用本地离线反应模型' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'update_scratchpad',
+      description: '写入、追加或清空当前画布的草稿纸文字笔记（随当前画布保存）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          mode: {
+            type: 'string',
+            enum: ['append', 'replace', 'clear'],
+            description: 'append 追加 / replace 替换全文 / clear 清空文字',
+          },
+          text: { type: 'string', description: '要写入的笔记内容（mode=clear 时可省略）' },
+        },
+        required: ['mode'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'delete_reaction_edges',
+      description: '删除指定反应边箭头（保留物质卡片），或设置 clear_all=true 移除画布全部反应箭头。',
+      parameters: {
+        type: 'object',
+        properties: {
+          edge_ids: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '要删除的反应边 edge_id 列表',
+          },
+          clear_all: { type: 'boolean', description: '若为 true 则移除当前画布全部反应箭头' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'edit_reaction_note',
+      description: '编辑已有反应边的标题、反应条件、反应说明或机理笔记（会自动标记为已编辑）。',
+      parameters: {
+        type: 'object',
+        properties: {
+          edge_id: { type: 'string', description: '目标反应边 edge_id' },
+          custom_title: { type: 'string', description: '自定义反应标题' },
+          reagents_text: { type: 'string', description: '反应条件文本' },
+          custom_summary: { type: 'string', description: '自定义反应结论与说明' },
+          custom_mechanism_note: { type: 'string', description: '自定义反应机理笔记' },
+        },
+        required: ['edge_id'],
       },
     },
   },
@@ -803,6 +970,144 @@ function normalizeProposal(
       summary: `打开面板「${panel}」${node_id ? `并聚焦节点 ${node_id}` : ''}`,
       details: [`目标面板：${panel}`, ...(node_id ? [`聚焦节点：${node_id}`] : [])],
       args: { tool: 'open_workspace_panel', panel, node_id },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'control_workspace_panel') {
+    const validPanels = new Set([
+      '3d_inspector',
+      'scratchpad',
+      'stoich_bar',
+      'batch_drawer',
+      'settings_modal',
+      'engines_modal',
+      'quantum_lab',
+      'phase_diagram',
+      'crystal_lab',
+      'isomer_explorer',
+      'macro_lab',
+      'periodic_table',
+      'encyclopedia',
+      'retrosynthesis',
+    ]);
+    const panel = asNonEmptyString(rawObj.panel);
+    if (!validPanels.has(panel)) return null;
+    const action =
+      rawObj.action === 'close' || rawObj.action === 'toggle' ? rawObj.action : 'open';
+    const node_id = asNonEmptyString(rawObj.node_id) || undefined;
+    const actZh = action === 'close' ? '关闭' : action === 'toggle' ? '切换' : '打开';
+    return {
+      id: rawId,
+      name,
+      label: `${actZh}组件窗口`,
+      summary: `${actZh}组件「${panel}」${node_id ? `（聚焦 ${node_id}）` : ''}`,
+      details: [`目标组件：${panel}`, `动作：${actZh}`],
+      args: {
+        tool: 'control_workspace_panel',
+        panel: panel as Extract<CanvasToolArgs, { tool: 'control_workspace_panel' }>['panel'],
+        action,
+        node_id,
+      },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'update_app_settings') {
+    const theme_id = asNonEmptyString(rawObj.theme_id) || undefined;
+    const ui_scale = asOptionalNumber(rawObj.ui_scale);
+    const text_scale = asOptionalNumber(rawObj.text_scale);
+    const auto_check_update =
+      typeof rawObj.auto_check_update === 'boolean' ? rawObj.auto_check_update : undefined;
+    const reaction_model_enabled =
+      typeof rawObj.reaction_model_enabled === 'boolean'
+        ? rawObj.reaction_model_enabled
+        : undefined;
+    const details: string[] = [];
+    if (theme_id) details.push(`主题：${theme_id}`);
+    if (ui_scale !== undefined) details.push(`界面缩放：${ui_scale}`);
+    if (text_scale !== undefined) details.push(`文字缩放：${text_scale}`);
+    if (auto_check_update !== undefined)
+      details.push(`自动检查更新：${auto_check_update ? '开' : '关'}`);
+    if (reaction_model_enabled !== undefined)
+      details.push(`离线反应模型：${reaction_model_enabled ? '开' : '关'}`);
+    if (details.length === 0) return null;
+    return {
+      id: rawId,
+      name,
+      label: '修改应用设置',
+      summary: details.join(' · '),
+      details,
+      args: {
+        tool: 'update_app_settings',
+        theme_id,
+        ui_scale,
+        text_scale,
+        auto_check_update,
+        reaction_model_enabled,
+      },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'update_scratchpad') {
+    const mode =
+      rawObj.mode === 'replace' || rawObj.mode === 'clear' ? rawObj.mode : 'append';
+    const text = typeof rawObj.text === 'string' ? rawObj.text : undefined;
+    if (mode !== 'clear' && !text?.trim()) return null;
+    const modeZh = mode === 'clear' ? '清空' : mode === 'replace' ? '替换' : '追加';
+    return {
+      id: rawId,
+      name,
+      label: `${modeZh}草稿纸`,
+      summary: mode === 'clear' ? '清空当前画布草稿纸文字' : `${modeZh}草稿纸笔记`,
+      details: text ? [text.slice(0, 120) + (text.length > 120 ? '…' : '')] : ['清空文字内容'],
+      args: { tool: 'update_scratchpad', mode, text },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'delete_reaction_edges') {
+    const clear_all = rawObj.clear_all === true;
+    const edge_ids = asStringList(rawObj.edge_ids, rawObj.edge_id);
+    if (!clear_all && edge_ids.length === 0) return null;
+    return {
+      id: rawId,
+      name,
+      label: '移除反应箭头',
+      summary: clear_all ? '移除当前画布全部反应箭头' : `移除 ${edge_ids.length} 条反应箭头`,
+      details: clear_all ? ['保留所有物质卡片，仅移除全部反应连线'] : [`目标边：${edge_ids.join(', ')}`],
+      args: { tool: 'delete_reaction_edges', edge_ids, clear_all },
+      status: 'pending',
+    };
+  }
+
+  if (name === 'edit_reaction_note') {
+    const edge_id = asNonEmptyString(rawObj.edge_id);
+    if (!edge_id) return null;
+    const custom_title = asNonEmptyString(rawObj.custom_title) || undefined;
+    const reagents_text = asNonEmptyString(rawObj.reagents_text) || undefined;
+    const custom_summary = asNonEmptyString(rawObj.custom_summary) || undefined;
+    const custom_mechanism_note = asNonEmptyString(rawObj.custom_mechanism_note) || undefined;
+    return {
+      id: rawId,
+      name,
+      label: '编辑反应笔记',
+      summary: `更新反应 ${edge_id} 的说明与机理笔记`,
+      details: [
+        ...(custom_title ? [`标题：${custom_title}`] : []),
+        ...(reagents_text ? [`条件：${reagents_text}`] : []),
+        ...(custom_summary ? [`结论：${custom_summary.slice(0, 80)}`] : []),
+        ...(custom_mechanism_note ? [`机理：${custom_mechanism_note.slice(0, 80)}`] : []),
+      ],
+      args: {
+        tool: 'edit_reaction_note',
+        edge_id,
+        custom_title,
+        reagents_text,
+        custom_summary,
+        custom_mechanism_note,
+      },
       status: 'pending',
     };
   }
@@ -1375,6 +1680,131 @@ export async function executeCanvasToolProposal(
         break;
     }
     return `已打开工作台面板「${args.panel}」`;
+  }
+
+  if (args.tool === 'control_workspace_panel') {
+    const st = useWorkspaceStore.getState();
+    if (args.node_id) st.selectNode(args.node_id);
+    const shouldOpen = (cur: boolean) =>
+      args.action === 'open' ? true : args.action === 'close' ? false : !cur;
+    switch (args.panel) {
+      case '3d_inspector': {
+        const next = shouldOpen(st.show3DDrawer);
+        if (next !== st.show3DDrawer) st.toggle3DDrawer();
+        break;
+      }
+      case 'scratchpad':
+        st.setShowScratchpad(shouldOpen(st.showScratchpad));
+        break;
+      case 'stoich_bar': {
+        const next = shouldOpen(st.showStoichBar);
+        if (next !== st.showStoichBar) st.toggleStoichBar();
+        break;
+      }
+      case 'batch_drawer': {
+        const next = shouldOpen(st.showBatchDrawer);
+        if (next !== st.showBatchDrawer) st.toggleBatchDrawer();
+        break;
+      }
+      case 'settings_modal':
+        st.setShowThemeModal(shouldOpen(st.showThemeModal));
+        break;
+      case 'engines_modal':
+        st.setShowEnginesModal(shouldOpen(st.showEnginesModal));
+        break;
+      case 'quantum_lab':
+        if (shouldOpen(st.showQuantumModal)) st.openQuantumModal('mo');
+        else st.setShowQuantumModal(false);
+        break;
+      case 'phase_diagram':
+        st.setShowPhaseModal(shouldOpen(st.showPhaseModal));
+        break;
+      case 'crystal_lab':
+        st.setShowCrystalModal(shouldOpen(st.showCrystalModal));
+        break;
+      case 'isomer_explorer':
+        st.setShowIsomerModal(shouldOpen(st.showIsomerModal));
+        break;
+      case 'macro_lab':
+        st.setShowMacroLabModal(shouldOpen(st.showMacroLabModal), args.node_id ? [args.node_id] : null);
+        break;
+      case 'periodic_table':
+        st.setShowPeriodicModal(shouldOpen(st.showPeriodicModal));
+        break;
+      case 'encyclopedia':
+        st.setShowEncyclopediaModal(shouldOpen(st.showEncyclopediaModal));
+        break;
+      case 'retrosynthesis':
+        st.setShowRetroModal(shouldOpen(st.showRetroModal));
+        break;
+    }
+    const actZh = args.action === 'close' ? '关闭' : args.action === 'toggle' ? '切换' : '打开';
+    return `已${actZh}组件窗口「${args.panel}」`;
+  }
+
+  if (args.tool === 'update_app_settings') {
+    const st = useWorkspaceStore.getState();
+    const changed: string[] = [];
+    if (args.theme_id) {
+      st.setThemePreset(args.theme_id);
+      changed.push(`主题=${args.theme_id}`);
+    }
+    if (args.ui_scale !== undefined) {
+      const v = Math.max(0.8, Math.min(1.35, args.ui_scale));
+      st.setUiScale(v);
+      changed.push(`界面缩放=${v}`);
+    }
+    if (args.text_scale !== undefined) {
+      const v = Math.max(0.85, Math.min(1.35, args.text_scale));
+      st.setTextScale(v);
+      changed.push(`文字缩放=${v}`);
+    }
+    if (args.auto_check_update !== undefined) {
+      st.setAutoCheckUpdate(args.auto_check_update);
+      changed.push(`自动更新=${args.auto_check_update ? '开' : '关'}`);
+    }
+    if (args.reaction_model_enabled !== undefined) {
+      st.setReactionModelEnabled(args.reaction_model_enabled);
+      changed.push(`离线反应模型=${args.reaction_model_enabled ? '开' : '关'}`);
+    }
+    void st.persistCurrentConfig();
+    st.flashStatusLight('success', '设置已更新');
+    return `已修改应用设置：${changed.join('，')}`;
+  }
+
+  if (args.tool === 'update_scratchpad') {
+    const st = useWorkspaceStore.getState();
+    const prevText = st.doc.scratchpad?.text ?? '';
+    const nextText =
+      args.mode === 'clear'
+        ? ''
+        : args.mode === 'replace'
+          ? args.text ?? ''
+          : prevText.trim()
+            ? `${prevText}\n\n${args.text ?? ''}`
+            : args.text ?? '';
+    st.updateDocScratchpad({ text: nextText });
+    st.flashStatusLight('success', '草稿纸已更新');
+    return args.mode === 'clear' ? '已清空当前画布草稿纸文字' : '已更新当前画布草稿纸笔记';
+  }
+
+  if (args.tool === 'delete_reaction_edges') {
+    const st = useWorkspaceStore.getState();
+    const ids = args.clear_all ? st.doc.edges.map((e) => e.id) : args.edge_ids ?? [];
+    if (ids.length === 0) return '当前画布没有可删除的反应箭头';
+    await st.deleteReactionEdges(ids);
+    return `已移除 ${ids.length} 条反应箭头`;
+  }
+
+  if (args.tool === 'edit_reaction_note') {
+    const st = useWorkspaceStore.getState();
+    st.updateEdgeDetailNote(args.edge_id, {
+      custom_title: args.custom_title,
+      reagents_text: args.reagents_text,
+      custom_summary: args.custom_summary,
+      custom_mechanism_note: args.custom_mechanism_note,
+    });
+    return `已更新反应 ${args.edge_id} 的说明与机理笔记（已标注为人工/AI编辑）`;
   }
 
   throw new Error('未知的画布工具');

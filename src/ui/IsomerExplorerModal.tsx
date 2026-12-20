@@ -188,7 +188,7 @@ export const IsomerExplorerModal: React.FC = () => {
             <GitFork className="w-5 h-5 text-violet-400 shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
-                同分异构体 · 立体异构 · 互变异构 · 共振极限式全景展开器
+                异构与共振
               </h2>
               <p className="text-xs text-slate-400">
                 当前分子：<span className="text-slate-200 font-medium">{activeNode?.title ?? '未选中节点'}</span>

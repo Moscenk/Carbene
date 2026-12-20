@@ -182,7 +182,7 @@ export const EncyclopediaModal: React.FC = () => {
         <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-sky-400" />
-            <span className="font-semibold text-sm text-slate-100">化学物质百科</span>
+            <span className="font-semibold text-sm text-slate-100">物质百科</span>
             <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.6875rem*var(--cb-text-scale))]">
               {sqliteStats?.exists && sqliteStats.tier1Count > 0
                 ? `核心精选 ${totalLocalCount >= 10000 ? '10,000+' : totalLocalCount.toLocaleString()} · 离线全库 ${sqliteStats.tier1Count.toLocaleString()} · 联网 PubChem`

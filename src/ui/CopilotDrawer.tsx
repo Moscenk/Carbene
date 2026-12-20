@@ -367,6 +367,27 @@ export const CopilotDrawer: React.FC = () => {
   const importByNameOrSmiles = useWorkspaceStore((s) => s.importByNameOrSmiles);
 
   const [showSettings, setShowSettings] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(380);
+  const resizingSidebarRef = React.useRef<{ startX: number; origW: number } | null>(null);
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const r = resizingSidebarRef.current;
+      if (!r) return;
+      const maxW = Math.min(700, Math.round(window.innerWidth * 0.6));
+      const nextW = Math.max(300, Math.min(maxW, Math.round(r.origW + (r.startX - e.clientX))));
+      setSidebarWidth(nextW);
+    };
+    const onUp = () => {
+      resizingSidebarRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, []);
   const [customPresets, setCustomPresets] = useState<ProviderPreset[]>(() =>
     Array.isArray(persistedAiConfig?.customPresets)
       ? persistedAiConfig.customPresets.map(toProviderPreset)
@@ -1100,21 +1121,27 @@ export const CopilotDrawer: React.FC = () => {
       '',
       canvasNodesList,
       '',
-      '【只读化学知识库与内核自检工具（免审批，系统自动执行并回传结果）】',
-      '你拥有 3 个只读化学工具，可以随时直接调用，系统会自动执行并把确定性结果回传给你继续作答：',
+      '【只读查询与内核自检工具（任何权限下均完全开放、免审批，系统自动执行并回传结果）】',
+      '你可以随时直接调用以下只读工具获取实时应用状态、画布数据与化学事实，系统会自动执行并把确定性结果回传给你继续作答：',
+      '- get_canvas_state(): 读取当前画布所有分子节点、反应边（含 edge_id）、选中状态与反应条件。',
+      '- get_app_state_and_settings(): 读取当前全部应用设置（主题、缩放、温压溶剂条件、自动检查更新）、所有工作区组件开关状态、草稿纸内容与收藏列表。',
       '- lookup_substance_encyclopedia(query): 查本地物质百科（CAS、分子式、MW、熔沸点、pKa、溶解性、GHS 危害、安全要点、用途、SMILES）。',
       '- search_reaction_mechanism_kb(query): 检索本地反应机理知识库（SMIRKS、典型试剂、ΔH‡/ΔS‡、选择性与分步弯箭头）。',
       '- run_chem_kernel_check(mode, reagents?): 调用确定性内核——同锅试剂安全红牌 / 当前分子 Eyring 反应边预测 / 精确质量与结构简式。',
-      '重要：凡是涉及具体试剂或溶剂的物性、安全、相容性，人名反应机理，合成路线规划，或你不确定的事实，**必须先调用上述只读工具核实**，再基于返回结果作答。不要凭记忆臆断。',
+      '重要：凡是涉及当前界面状态/设置/草稿纸内容、具体试剂或溶剂的物性/安全/相容性、人名反应机理、合成路线规划，或你不确定的事实，**必须先调用上述只读工具核实**，再基于返回结果作答。不要凭记忆臆断。',
       '',
-      '【画布写入工具（支持教材级反应画布显示逻辑 · 人工审批门控）】',
-      '1. 你拥有写入画布的工具：add_molecule_node、add_reaction_route、connect_reaction_edge、update_node_notes、replace_node_structure。',
+      '【画布写入、组件控制与全局设置工具（受顶部权限模式控制：人工确认 / 完全权限）】',
+      '1. 你拥有最高级别的工作区控制与写入工具：',
+      '   - 组件开关控制：control_workspace_panel（打开/关闭/切换 3D 检视器、草稿纸、化学资料库、元素周期表、单位换算、实验报告、热力学图谱、设置面板、AI 侧边栏等任意组件）。',
+      '   - 应用设置修改：update_app_settings（修改主题 themeId、画布/节点缩放、反应温度/压强/溶剂/反应时间/相态等全局条件、自动检查更新开关）。',
+      '   - 草稿纸读写：update_scratchpad（替换、追加或清空草稿纸笔记）。',
+      '   - 画布编辑与反应笔记：add_molecule_node、add_reaction_route、connect_reaction_edge、delete_reaction_edges、edit_reaction_note、update_node_notes、replace_node_structure、delete_molecule_node、auto_layout_canvas 等。',
       '2. 画布支持完整教材级化学方程式渲染（写入后自动分层排版）：',
       '   - 多反应物/多产物（A + B ⟶ C + D）：在 add_reaction_route.steps 中优先使用 from_keys: ["n1","n2"]、to_keys: ["n3","n4"]（或在 connect_reaction_edge 用 from_node_ids/to_node_ids），把关键参与反应物画为独立卡片并用 "+" 相连，不要把核心反应物全塞进 reagents 文本。',
       '   - 中间体与过渡态：节点设置 kind="intermediate"（自动渲染 [ ⋯ ] 方括号）或 kind="transition_state"（自动渲染 [ ⋯ ]‡），并可用 spin_label 标注电子/自旋态（如 "单线态 ↑↓"、"三线态 ↑↑"、"1,3-双自由基 ↑↑"）。',
       '   - 箭头与分步机理图谱：步骤可设置 arrow_kind（"forward"/"equilibrium"/"resonance"/"retrosynthesis"）、step_label，并在匹配时绑定 mechanism_atlas_id（如 carbene_ccl2_generation、carbene_singlet_cyclopropanation、carbene_triplet_skell、sn2_walden、e2_anti、diels_alder_4_2、suzuki_miyaura_coupling、inorg_lewis_bf3_nh3 等 25 套内置教材图谱）。',
-      '3. 当用户要求把结构画到画布上、设计并写入合成/机理路线、连线或补笔记时，请直接调用相应工具，不必反复确认——写入不会立即生效，界面会弹出审批卡片由用户把关。',
-      '4. 若用户只是提问、解释机理或核对数据，则不要调用写入工具，用文字回答即可。',
+      '3. 当用户要求操作组件、修改设置、读写草稿纸、画结构、写入路线、删除反应边或编辑反应笔记时，请直接调用对应工具，不必反复口头询问——在「人工确认」模式下会弹出审批卡片由用户把关，在「完全权限」模式下会自动执行。',
+      '4. 若用户只是提问、解释机理或核对数据，则不要调用写入/控制工具，仅调用只读工具并用文字回答即可。',
       '5. 填写 SMILES 时务必核对每个环编号成对闭合（如四氢萘为 C1CCCc2ccccc21，不是 C1CCCc2ccccc2）且碳链数目准确。',
       ...chemSkills
         .filter((sk) => activeSkillIds.includes(sk.id))
@@ -1128,6 +1155,8 @@ export const CopilotDrawer: React.FC = () => {
       { role: 'user', content: q },
     ];
     const allTraces: Array<{ badge: string }> = [];
+    const carriedWriteCalls: AiToolCall[] = [];
+    let totalReasoning = '';
 
     const runAgentRound = async (
       roundMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
@@ -1148,16 +1177,19 @@ export const CopilotDrawer: React.FC = () => {
         requestReasoning: true,
         onReasoning: (delta) => {
           accReasoning += delta;
+          totalReasoning += delta;
           setMessages((prev) =>
             prev.map((m) =>
-              m.id === assistantId ? { ...m, reasoning: (m.reasoning ?? '') + delta } : m
+              m.id === assistantId
+                ? { ...m, reasoning: totalReasoning, reasoningOpen: true }
+                : m
             )
           );
         },
         onDelta: (delta) => {
           accRawStream += delta;
           const split = splitThinkTags(accRawStream);
-          const mergedReasoning = (accReasoning + split.reasoning).trim();
+          const mergedReasoning = (totalReasoning + split.reasoning).trim();
           accText = split.content;
           setMessages((prev) =>
             prev.map((m) =>
@@ -1206,9 +1238,16 @@ export const CopilotDrawer: React.FC = () => {
         return;
       }
 
-      // 只读知识库工具：自动执行并回灌结果，最多 3 轮，避免无限循环
+      // 只读知识库工具：自动执行并回灌结果，最多 3 轮，避免无限循环；
+      // 同时暂存本轮并发返回的写入/控制类工具调用，防止模型在下一轮不再重复输出导致丢失。
       const readOnlyCalls = accToolCalls.filter((c) => isReadOnlyChemTool(c.name));
       const writeCalls = accToolCalls.filter((c) => !isReadOnlyChemTool(c.name));
+      for (const wc of writeCalls) {
+        const sig = `${wc.name}:${wc.arguments}`;
+        if (!carriedWriteCalls.some((x) => `${x.name}:${x.arguments}` === sig)) {
+          carriedWriteCalls.push(wc);
+        }
+      }
 
       if (readOnlyCalls.length > 0 && round < 3) {
         const executed = await Promise.all(
@@ -1225,11 +1264,11 @@ export const CopilotDrawer: React.FC = () => {
           ...roundMessages,
           {
             role: 'assistant',
-            content: accText || `已调用本地化学知识库工具：${executed.map((e) => e.badge).join('；')}`,
+            content: accText || `已调用本地只读工具：${executed.map((e) => e.badge).join('；')}`,
           },
           {
             role: 'user',
-            content: `以下是 Carbene 本地百科与确定性内核返回的真实查询结果，请严格据此继续回答用户问题（如需写入画布请再调用画布写入工具）：\n\n${toolObsText}`,
+            content: `以下是 Carbene 返回的真实只读查询结果，请据此继续完成用户任务（如需写入画布、控制组件或修改设置请调用对应工具）：\n\n${toolObsText}`,
           },
         ];
         await runAgentRound(nextMessages, round + 1);
@@ -1237,8 +1276,8 @@ export const CopilotDrawer: React.FC = () => {
       }
 
       const finalSplit = splitThinkTags(accRawStream);
-      const finalReasoning = (accReasoning + finalSplit.reasoning).trim();
-      const proposals = parseCanvasToolProposals(writeCalls, finalSplit.content || accText);
+      const finalReasoning = (totalReasoning + finalSplit.reasoning).trim();
+      const proposals = parseCanvasToolProposals(carriedWriteCalls, finalSplit.content || accText);
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
@@ -1248,10 +1287,10 @@ export const CopilotDrawer: React.FC = () => {
                   proposals.length > 0
                     ? stripToolFencesForDisplay(finalSplit.content || m.content) ||
                       (autoApplyTools
-                        ? `已生成 ${proposals.length} 项画布写入，正在自动写入画布…`
-                        : `已生成 ${proposals.length} 项画布写入提议，请核对下方内容并点击「批准并写入画布」。`)
+                        ? `已生成 ${proposals.length} 项操作，正在完全权限模式下自动执行…`
+                        : `已生成 ${proposals.length} 项操作提议，请核对下方内容并点击批准执行。`)
                     : finalSplit.content || m.content,
-                reasoning: finalReasoning || undefined,
+                reasoning: finalReasoning || m.reasoning || undefined,
                 toolTraces: allTraces.length > 0 ? [...allTraces] : m.toolTraces,
                 ...(proposals.length > 0 ? { toolProposals: proposals } : {}),
               }
@@ -1286,8 +1325,18 @@ export const CopilotDrawer: React.FC = () => {
 
   return (
     <aside
-      className="w-full h-full rounded-xl bg-slate-900 border border-slate-700 flex flex-col overflow-hidden text-xs"
+      style={{ width: sidebarWidth }}
+      className="relative max-w-[92vw] h-full bg-slate-900 flex flex-col overflow-hidden text-xs shrink-0"
     >
+      {/* 左侧边缘拖拽调宽手柄 */}
+      <div
+        onPointerDown={(e) => {
+          e.preventDefault();
+          resizingSidebarRef.current = { startX: e.clientX, origW: sidebarWidth };
+        }}
+        className="absolute top-0 left-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-sky-500/35 z-20 transition-colors"
+        title="向左/右拖动调整 AI 侧边栏宽度"
+      />
       <div className="h-10 px-3 border-b border-slate-800 flex items-center justify-between shrink-0 bg-slate-950/70">
         <span className="font-semibold text-slate-100 flex items-center gap-1.5">
           <Bot className="w-3.5 h-3.5 text-[var(--cb-accent)]" />
@@ -1321,45 +1370,43 @@ export const CopilotDrawer: React.FC = () => {
         </div>
       </div>
 
-      {/* 当前模式指示条 */}
-      <div className="px-3 py-1 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
+      {/* 当前模式与权限控制条（任何权限模式下均无限制允许读取） */}
+      <div className="px-3 py-1 border-b border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">
         <span className="inline-flex items-center gap-1 text-emerald-300 font-mono truncate min-w-0">
           <Cpu className="w-3 h-3 shrink-0" />
           <span className="truncate">{activeModeLabel}</span>
         </span>
         <div className="flex items-center gap-1.5 shrink-0">
-          {isRemoteModelActive && (
-            <button
-              type="button"
-              onClick={toggleAutoApplyTools}
-              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] transition-colors"
-              style={
-                autoApplyTools
-                  ? {
-                      background: 'var(--cb-toggle-attn-bg)',
-                      borderColor: 'var(--cb-toggle-attn-border)',
-                      color: 'var(--cb-toggle-on-fg)',
-                    }
-                  : {
-                      background: 'var(--cb-toggle-off-bg)',
-                      borderColor: 'var(--cb-toggle-off-border)',
-                      color: 'var(--cb-toggle-off-fg)',
-                    }
-              }
-              title={
-                autoApplyTools
-                  ? '已开启自动写入：模型提出的画布写入会直接生效，不再逐条等待批准。点击改回人工批准。'
-                  : '当前需人工批准：模型提出的每条画布写入都需你点击「批准并写入画布」。点击改为自动写入。'
-              }
-            >
-              {autoApplyTools ? (
-                <Zap className="w-2.5 h-2.5" />
-              ) : (
-                <ShieldCheck className="w-2.5 h-2.5" />
-              )}
-              自动写入{autoApplyTools ? '·开' : '·关'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={toggleAutoApplyTools}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] transition-colors"
+            style={
+              autoApplyTools
+                ? {
+                    background: 'transparent',
+                    borderColor: 'rgba(239, 68, 68, 0.45)',
+                    color: '#ef4444',
+                  }
+                : {
+                    background: 'var(--cb-toggle-off-bg)',
+                    borderColor: 'var(--cb-toggle-off-border)',
+                    color: 'var(--cb-toggle-off-fg)',
+                  }
+            }
+            title={
+              autoApplyTools
+                ? '当前为【完全权限】：AI 可直接写入画布、开关各组件窗口、修改草稿纸与应用设置（读取始终无限制放行）。点击切换为「人工确认」。'
+                : '当前为【人工确认】：读取操作始终自动放行，但写入画布、开关组件或修改设置需先由你点击确认。点击切换为「完全权限」。'
+            }
+          >
+            {autoApplyTools ? (
+              <Zap className="w-2.5 h-2.5" />
+            ) : (
+              <ShieldCheck className="w-2.5 h-2.5" />
+            )}
+            {autoApplyTools ? '权限:完全权限' : '权限:人工确认'}
+          </button>
           {isRemoteModelActive && (
             <button
               type="button"

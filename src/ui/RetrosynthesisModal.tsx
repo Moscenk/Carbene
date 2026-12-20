@@ -82,7 +82,7 @@ export const RetrosynthesisModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <GitBranch className="w-4 h-4 text-sky-400" />
             <h2 className="text-sm font-semibold text-slate-100">
-              确定性逆合成战略断键规划器 (Retrosynthesis)
+              逆合成规划
             </h2>
             {activeNode && summary && (
               <span className="px-2 py-0.5 rounded-full text-xs font-mono bg-sky-500/15 text-sky-300 border border-sky-500/30">

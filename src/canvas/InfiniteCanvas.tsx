@@ -1742,6 +1742,23 @@ export const InfiniteCanvas: React.FC = () => {
         d.moved = true;
         setDraggingNodeId(d.nodeId);
       }
+      if (d.moved) {
+        const spEl = document.querySelector<HTMLElement>('[data-scratchpad-dropzone="true"]');
+        let overSp = false;
+        if (spEl) {
+          const sr = spEl.getBoundingClientRect();
+          overSp =
+            e.clientX >= sr.left &&
+            e.clientX <= sr.right &&
+            e.clientY >= sr.top &&
+            e.clientY <= sr.bottom;
+        }
+        window.dispatchEvent(
+          new CustomEvent('carbene-scratchpad-drag-hover', {
+            detail: { active: overSp, count: d.batchOrig.length > 1 ? d.batchOrig.length : 1 },
+          })
+        );
+      }
       if (d.batchOrig.length > 1) {
         moveNodesBatch(
           d.batchOrig.map((item) => ({
@@ -1866,6 +1883,35 @@ export const InfiniteCanvas: React.FC = () => {
       const d = nodeDragRef.current;
       nodeDragRef.current = null;
       setDraggingNodeId(null);
+      window.dispatchEvent(
+        new CustomEvent('carbene-scratchpad-drag-hover', { detail: { active: false, count: 0 } })
+      );
+
+      // 如果松手位置落在打开的草稿纸窗口内：将物质卡片复制到草稿纸，并将画布原卡片优雅弹回原位
+      if (d.moved) {
+        const spEl = document.querySelector<HTMLElement>('[data-scratchpad-dropzone="true"]');
+        if (spEl) {
+          const sr = spEl.getBoundingClientRect();
+          const overSp =
+            e.clientX >= sr.left &&
+            e.clientX <= sr.right &&
+            e.clientY >= sr.top &&
+            e.clientY <= sr.bottom;
+          if (overSp) {
+            if (d.batchOrig.length > 1) {
+              moveNodesBatch(d.batchOrig.map((item) => ({ nodeId: item.nodeId, x: item.x, y: item.y })));
+            } else {
+              moveNode(d.nodeId, d.origX, d.origY);
+            }
+            const nodeIds =
+              d.batchOrig.length > 1 ? d.batchOrig.map((item) => item.nodeId) : [d.nodeId];
+            window.dispatchEvent(
+              new CustomEvent('carbene-scratchpad-drop-nodes', { detail: { nodeIds } })
+            );
+            return;
+          }
+        }
+      }
 
       if (d.moved && activeTarget?.type === 'edge') {
         // 卡片直接拖放到反应箭头上 -> 加入为共反应物 (+) 并自动排版
@@ -2341,18 +2387,47 @@ export const InfiniteCanvas: React.FC = () => {
                     </g>
                   );
                 })() : arrowKind === 'equilibrium' ? (
-                  <g>
+                  <g
+                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenEdgeId(edge.id);
+                    }}
+                  >
+                    <line x1={leftJuncX} y1={effectiveRyMid} x2={rightJuncX} y2={pyMid} stroke="transparent" strokeWidth={18} />
                     <line x1={leftJuncX} y1={effectiveRyMid - 4} x2={rightJuncX} y2={pyMid - 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerEnd={markerEnd} />
                     <line x1={leftJuncX + 6} y1={effectiveRyMid + 4} x2={rightJuncX - 2} y2={pyMid + 4} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2.1} markerStart="url(#dag-arrow-rev)" />
                   </g>
                 ) : arrowKind === 'retrosynthesis' ? (
-                  <g>
+                  <g
+                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenEdgeId(edge.id);
+                    }}
+                  >
+                    <line x1={leftJuncX} y1={effectiveRyMid} x2={rightJuncX} y2={pyMid} stroke="transparent" strokeWidth={18} />
                     <line x1={leftJuncX} y1={effectiveRyMid - 3.5} x2={rightJuncX - 6} y2={pyMid - 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
                     <line x1={leftJuncX} y1={effectiveRyMid + 3.5} x2={rightJuncX - 6} y2={pyMid + 3.5} stroke={strokeCol} strokeDasharray={strokeDash} strokeWidth={2} />
                     <path d={`M ${rightJuncX - 10} ${pyMid - 9} L ${rightJuncX + 2} ${pyMid} L ${rightJuncX - 10} ${pyMid + 9}`} fill="none" stroke={strokeCol} strokeWidth={2.2} />
                   </g>
                 ) : (
-                  <g>
+                  <g
+                    style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenEdgeId(edge.id);
+                    }}
+                  >
+                    <path
+                      d={`M ${leftJuncX} ${effectiveRyMid} C ${leftJuncX + 36} ${effectiveRyMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
+                      fill="none"
+                      stroke="transparent"
+                      strokeWidth={18}
+                    />
                     <path
                       d={`M ${leftJuncX} ${effectiveRyMid} C ${leftJuncX + 36} ${effectiveRyMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
                       fill="none"
@@ -2581,7 +2656,12 @@ export const InfiniteCanvas: React.FC = () => {
                 width: 184,
               }}
               onPointerDown={(e) => e.stopPropagation()}
-              className={`absolute rounded-lg border shadow-lg px-2 py-1 text-center transition-all ${
+              onClick={(e) => {
+                if ((e.target as HTMLElement).closest('button')) return;
+                e.stopPropagation();
+                setOpenEdgeId(edge.id);
+              }}
+              className={`absolute rounded-lg border shadow-lg px-2 py-1 text-center cursor-pointer transition-all ${
                 isEdgeDropHover
                   ? 'bg-amber-500/25 border-amber-400 ring-4 ring-amber-400/45 scale-105 z-30'
                   : isEdgeOpen
@@ -4207,9 +4287,15 @@ export const InfiniteCanvas: React.FC = () => {
               dg > 0 && baseBarrier < dg
                 ? Math.round((dg + Math.max(4, Math.min(18, baseBarrier))) * 10) / 10
                 : baseBarrier;
-            const yR = 38;
-            const yTS = Math.max(8, Math.min(28, yR - Math.min(28, barrier * 0.22)));
-            const yP = Math.max(yTS + 4, Math.min(54, yR + Math.max(-18, Math.min(16, dg * 0.16))));
+            const yR = 34;
+            const yTS = Math.max(8, Math.min(24, yR - Math.min(24, barrier * 0.22)));
+            // SVG Y 轴向下增大：放热 (dg < 0) 产物能量低于 R -> yP > yR；吸热 (dg > 0) 产物能量高于 R -> yP < yR 且低于 TS‡
+            const yP =
+              dg < 0
+                ? Math.min(54, yR + Math.min(20, Math.max(4, Math.abs(dg) * 0.16)))
+                : dg > 0
+                  ? Math.max(yTS + 5, yR - Math.min(18, Math.max(3, dg * 0.16)))
+                  : yR;
             const usedCond = lastSandboxReport.conditionsUsed ?? sandboxConditions;
             const eqPressure = usedCond.pressureAtm ?? 1.0;
             const reactantFormulas = (lastSandboxReport.stage1ReactantIds ?? [])
@@ -4278,7 +4364,7 @@ export const InfiniteCanvas: React.FC = () => {
                   <text x="140" y={Math.max(8, yTS - 4)} textAnchor="middle" fontSize="9" fontWeight="600" fill="var(--cb-sem-kinetics, #a78bfa)">
                     TS‡ ({barrier})
                   </text>
-                  <text x="256" y={Math.min(60, yP + 13)} textAnchor="end" fontSize="9" fill="currentColor" fillOpacity="0.82">
+                  <text x="256" y={yP >= 48 ? yP - 6 : Math.min(60, yP + 13)} textAnchor="end" fontSize="9" fill="currentColor" fillOpacity="0.82">
                     P{dgVal !== null ? ` (ΔG ${dgVal > 0 ? '+' : ''}${dgVal})` : ''}
                   </text>
                 </svg>
@@ -4632,12 +4718,8 @@ export const InfiniteCanvas: React.FC = () => {
           ) : (
             <>
 
-          {/* 顶部核心状态条：确定度 + 统一热力学摘要 (ΔG / ΔG‡) + 参与引擎（简洁/详细模式统一展示） */}
+          {/* 顶部紧凑状态条：确定度 + 参与引擎（ΔG/ΔG‡ 已统一合并至下方热力学与动力学卡片，避免重复） */}
           {(lastSandboxReport.confidenceTier ||
-            lastSandboxReport.kineticsSummary ||
-            lastSandboxReport.deltaGDaggerKjMol != null ||
-            lastSandboxReport.stage2Report?.deltaGKjMol != null ||
-            lastSandboxReport.stage2Report?.deltaGDaggerKjMol != null ||
             (lastSandboxReport.stage2Report?.participatingTracks?.length ?? 0) > 0) && (
             <div className="flex flex-wrap items-center gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
               {(() => {
@@ -4685,127 +4767,6 @@ export const InfiniteCanvas: React.FC = () => {
                   </span>
                 ) : null;
               })()}
-              {(() => {
-                const s2 = lastSandboxReport.stage2Report;
-                if (s2?.missingThermoData && s2.deltaGKjMol === null) {
-                  const missingList =
-                    s2.missingThermoSpecies && s2.missingThermoSpecies.length > 0
-                      ? s2.missingThermoSpecies.join('、')
-                      : null;
-                  return (
-                    <span
-                      title={
-                        missingList
-                          ? `本地 NASA9 CEA / NIST-JANAF 热力学表未收录反应物「${missingList}」的标准 ΔGf° 数据，无法计算可靠 ΔrG`
-                          : '本地 NASA9 CEA / NIST-JANAF 热力学表缺失部分物种的标准 ΔGf° 基线，无法计算可靠 ΔrG'
-                      }
-                      className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-200 font-mono"
-                    >
-                      {missingList ? `ΔG 未知（缺 ${missingList} 基线）` : 'ΔG 未知（缺失基线）'}
-                    </span>
-                  );
-                }
-                const s2HasRealCalc =
-                  s2 &&
-                  s2.deltaGKjMol !== null &&
-                  s2.deltaGKjMol !== undefined &&
-                  s2.deltaGSource &&
-                  !/L1-BDE|规则/i.test(s2.deltaGSource);
-                const s1Dg = lastSandboxReport.stage1DeltaGKjMol;
-                const hasThermoDivergence = Boolean(
-                  s2HasRealCalc &&
-                    s2?.deltaGKjMol != null &&
-                    s1Dg != null &&
-                    ((s2.deltaGKjMol > 2 && s1Dg < -10) || Math.abs(s2.deltaGKjMol - s1Dg) > 35)
-                );
-                const realBarrier = s2?.deltaGDaggerKjMol ?? null;
-                const estBarrier = lastSandboxReport.deltaGDaggerKjMol ?? null;
-                const renderBarrierBadge = (skipEstIfCompactKinShown: boolean) => {
-                  if (realBarrier !== null) {
-                    return (
-                      <span
-                        title={s2?.kineticVerdict || 'GFN2-xTB --path 过渡态实算活化自由能垒'}
-                        className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-200 font-mono"
-                      >
-                        ΔG‡ ≈ {realBarrier} kJ/mol · GFN2-xTB
-                      </span>
-                    );
-                  }
-                  if (!skipEstIfCompactKinShown && estBarrier !== null) {
-                    return (
-                      <span
-                        title={
-                          hasThermoDivergence
-                            ? `基于经验热力学 ΔG° ≈ ${s1Dg} kJ/mol 的 BEP + Eyring 估算`
-                            : 'BEP + Eyring 活化自由能垒估算'
-                        }
-                        className="px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/35 text-violet-200 font-mono"
-                      >
-                        ΔG‡ ≈ {estBarrier} kJ/mol
-                        {lastSandboxReport.halfLifeLabel ? ` (${lastSandboxReport.halfLifeLabel})` : ''}
-                        <span className="ml-1 font-sans">
-                          · {hasThermoDivergence ? '经验BEP' : 'BEP估算'}
-                        </span>
-                      </span>
-                    );
-                  }
-                  return null;
-                };
-                if (s2HasRealCalc && s2) {
-                  return (
-                    <>
-                      <span
-                        title={
-                          hasThermoDivergence
-                            ? `GFN2-xTB 半经验计算值与经验值 ΔG° ≈ ${s1Dg} kJ/mol 存在分歧，建议优先参考实验热力学`
-                            : undefined
-                        }
-                        className={`px-2 py-0.5 rounded-full font-mono border ${
-                          hasThermoDivergence
-                            ? 'bg-amber-500/15 border-amber-500/35 text-amber-200'
-                            : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
-                        }`}
-                      >
-                        ΔG ≈ {s2.deltaGKjMol! > 0 ? '+' : ''}
-                        {s2.deltaGKjMol} kJ/mol · {s2.deltaGSource}
-                        {hasThermoDivergence && s1Dg != null ? ` (经验 ${s1Dg > 0 ? '+' : ''}${s1Dg})` : ''}
-                      </span>
-                      {renderBarrierBadge(false)}
-                    </>
-                  );
-                }
-                if (lastSandboxReport.kineticsSummary) {
-                  const compactKin = lastSandboxReport.kineticsSummary.replace(
-                    /^一阶段经验估算\s*·\s*/,
-                    ''
-                  );
-                  const alreadyHasBarrier = compactKin.includes('ΔG‡');
-                  return (
-                    <>
-                      <span
-                        title="热力学与动力学经验估算"
-                        className="px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/35 text-indigo-200 font-mono"
-                      >
-                        {compactKin}
-                        <span className="ml-1 text-indigo-200 font-sans">· 经验估算</span>
-                      </span>
-                      {renderBarrierBadge(alreadyHasBarrier)}
-                    </>
-                  );
-                }
-                if (s2 && s2.deltaGKjMol != null && s2.deltaGSource) {
-                  return (
-                    <>
-                      <span className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-200 font-mono">
-                        ΔG ≈ {s2.deltaGKjMol > 0 ? '+' : ''}
-                        {s2.deltaGKjMol} kJ/mol · {s2.deltaGSource}
-                      </span>
-                      {renderBarrierBadge(false)}
-                    </>
-                  );
-                }
-                return renderBarrierBadge(false);
-              })()}
               {lastSandboxReport.stage2Report?.participatingTracks?.map((trackName) => (
                 <span
                   key={trackName}
@@ -4817,49 +4778,149 @@ export const InfiniteCanvas: React.FC = () => {
             </div>
           )}
 
-          {/* 热力学实时计算栏：直接置于「计算与产物」顶部，点击即可核算 ΔrG / ΔG‡ */}
-          {activeReportEdge && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                <span className="font-semibold text-slate-300">实时热力学</span>
-                {activeReportThermo?.loading ? (
-                  <span className="inline-flex items-center gap-1 text-sky-300">
-                    <Loader2 className="w-3 h-3 animate-spin" />
-                    正在核算 ΔG…
-                  </span>
-                ) : activeReportThermo && activeReportThermo.deltaGKjMol !== null ? (
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-mono">
-                    ΔrG ≈ {activeReportThermo.deltaGKjMol > 0 ? '+' : ''}
-                    {activeReportThermo.deltaGKjMol} kJ/mol · {activeReportThermo.source}
-                  </span>
-                ) : (
-                  <span className="text-slate-400">
-                    当前 {(sandboxConditions.tempK - 273.15).toFixed(1)} °C · 溶剂={sandboxConditions.solvent}
-                  </span>
+          {/* 统一热力学与动力学卡片（合并实时 ΔG 核算、动力学估算与多引擎核验，简洁/完整双模式去重） */}
+          {(() => {
+            const s2 = lastSandboxReport.stage2Report;
+            const liveDg =
+              activeReportThermo && activeReportThermo.deltaGKjMol !== null
+                ? activeReportThermo.deltaGKjMol
+                : null;
+            const s2Dg =
+              s2 && typeof s2.deltaGKjMol === 'number' && Number.isFinite(s2.deltaGKjMol)
+                ? s2.deltaGKjMol
+                : null;
+            const s1Dg =
+              typeof lastSandboxReport.stage1DeltaGKjMol === 'number' &&
+              Number.isFinite(lastSandboxReport.stage1DeltaGKjMol)
+                ? lastSandboxReport.stage1DeltaGKjMol
+                : null;
+            const primaryDg = liveDg ?? s2Dg ?? s1Dg;
+            const primaryDgSource =
+              liveDg !== null
+                ? activeReportThermo?.source
+                : s2Dg !== null
+                  ? s2?.deltaGSource
+                  : '经验估算';
+            const realBarrier = s2?.deltaGDaggerKjMol ?? null;
+            const estBarrier = lastSandboxReport.deltaGDaggerKjMol ?? null;
+            const hasAnyDg = primaryDg !== null;
+            const hasThermoDivergence = Boolean(
+              s2Dg !== null &&
+                s1Dg !== null &&
+                ((s2Dg > 2 && s1Dg < -10) || Math.abs(s2Dg - s1Dg) > 35)
+            );
+            const compactKin = lastSandboxReport.kineticsSummary
+              ? lastSandboxReport.kineticsSummary.replace(/^一阶段经验估算\s*·\s*/, '')
+              : null;
+
+            if (
+              !activeReportEdge &&
+              !hasAnyDg &&
+              !compactKin &&
+              !lastSandboxReport.isStage2Running &&
+              !s2
+            ) {
+              return null;
+            }
+
+            return (
+              <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="font-semibold text-slate-200">热力学与动力学</span>
+                    <span className="text-slate-400">
+                      {(sandboxConditions.tempK - 273.15).toFixed(1)} °C · {sandboxConditions.solvent}
+                    </span>
+                  </div>
+                  {activeReportEdge && (
+                    <button
+                      type="button"
+                      disabled={activeReportThermo?.loading}
+                      onClick={() =>
+                        void computeEdgeThermodynamics(
+                          activeReportEdge.id,
+                          sandboxConditions.tempK,
+                          sandboxConditions.solvent,
+                          sandboxConditions.pressureAtm ?? 1.0
+                        )
+                      }
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium disabled:opacity-50"
+                    >
+                      <Zap className="w-3 h-3" />
+                      {activeReportThermo?.loading
+                        ? '计算中…'
+                        : hasAnyDg
+                          ? '重算 ΔG'
+                          : '计算 ΔG'}
+                    </button>
+                  )}
+                </div>
+
+                {/* 主结果行：统一展示 ΔG 与 ΔG‡，不重复堆叠 */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeReportThermo?.loading ? (
+                    <span className="inline-flex items-center gap-1 text-sky-300">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      正在实时核算 ΔG…
+                    </span>
+                  ) : s2?.missingThermoData && primaryDg === null ? (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-200 font-mono">
+                      {s2.missingThermoSpecies && s2.missingThermoSpecies.length > 0
+                        ? `ΔG 未知（缺 ${s2.missingThermoSpecies.join('、')} 基线）`
+                        : 'ΔG 未知（缺失基线）'}
+                    </span>
+                  ) : primaryDg !== null ? (
+                    <span
+                      className={`px-2 py-0.5 rounded-full font-mono border ${
+                        hasThermoDivergence
+                          ? 'bg-amber-500/15 border-amber-500/35 text-amber-200'
+                          : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-200'
+                      }`}
+                    >
+                      ΔG ≈ {primaryDg > 0 ? '+' : ''}
+                      {primaryDg} kJ/mol{primaryDgSource ? ` · ${primaryDgSource}` : ''}
+                    </span>
+                  ) : null}
+
+                  {realBarrier !== null ? (
+                    <span
+                      title={s2?.kineticVerdict || 'GFN2-xTB --path 过渡态实算活化自由能垒'}
+                      className="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-200 font-mono"
+                    >
+                      ΔG‡ ≈ {realBarrier} kJ/mol · GFN2-xTB
+                    </span>
+                  ) : estBarrier !== null ? (
+                    <span className="px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/35 text-violet-200 font-mono">
+                      ΔG‡ ≈ {estBarrier} kJ/mol
+                      {lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}
+                    </span>
+                  ) : null}
+                </div>
+
+                {/* 完整模式扩展：经验对比与多引擎核验结论（合并在同一卡片内） */}
+                {reportViewMode === 'audit' && (
+                  <div className="space-y-1 pt-0.5 border-t border-slate-800/80">
+                    {compactKin && (
+                      <div className="text-slate-300 leading-relaxed">
+                        <span className="font-semibold text-indigo-300 mr-1.5">动力学估算：</span>
+                        <span className="font-mono">{compactKin}</span>
+                      </div>
+                    )}
+                    {lastSandboxReport.isStage2Running ? (
+                      <div className="text-slate-400">
+                        多引擎核算：正在异步运行多轨交叉求解与量子化学精算…
+                      </div>
+                    ) : s2?.summary ? (
+                      <div className="text-slate-200 leading-relaxed">
+                        <span className="font-semibold text-emerald-300 mr-1.5">多引擎核算：</span>
+                        <span>{s2.summary}</span>
+                      </div>
+                    ) : null}
+                  </div>
                 )}
               </div>
-              <button
-                type="button"
-                disabled={activeReportThermo?.loading}
-                onClick={() =>
-                  void computeEdgeThermodynamics(
-                    activeReportEdge.id,
-                    sandboxConditions.tempK,
-                    sandboxConditions.solvent,
-                    sandboxConditions.pressureAtm ?? 1.0
-                  )
-                }
-                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium disabled:opacity-50"
-              >
-                <Zap className="w-3 h-3" />
-                {activeReportThermo?.loading
-                  ? '计算中…'
-                  : activeReportThermo && activeReportThermo.deltaGKjMol !== null
-                    ? '重算 ΔG'
-                    : '计算 ΔG'}
-              </button>
-            </div>
-          )}
+            );
+          })()}
 
           {/* 反应说明：简洁模式展示精炼结论，详细模式展示完整结论与计量比提示 */}
           {reportViewMode === 'audit' ? (
@@ -5374,46 +5435,7 @@ export const InfiniteCanvas: React.FC = () => {
             );
           })()}
 
-          {/* 详细模式：统一热力学与动力学评估（不再强行划分一/二阶段） */}
-          {reportViewMode === 'audit' &&
-            (lastSandboxReport.kineticsSummary ||
-              lastSandboxReport.isStage2Running ||
-              lastSandboxReport.stage2Report) && (
-              <div className="rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-2 space-y-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
-                <div className="font-semibold text-indigo-200">
-                  热力学与动力学评估
-                </div>
-                {lastSandboxReport.kineticsSummary && (
-                  <div className="rounded bg-indigo-500/10 border border-indigo-500/30 px-2 py-1 text-indigo-200">
-                    <span className="font-semibold text-indigo-200 mr-1.5">动力学与经验估算</span>
-                    <span className="font-mono">
-                      {lastSandboxReport.kineticsSummary.replace(/^一阶段经验估算\s*·\s*/, '')}
-                    </span>
-                  </div>
-                )}
-                {lastSandboxReport.isStage2Running ? (
-                  <div className="rounded bg-slate-950/80 border border-slate-800 px-2 py-1 text-slate-400">
-                    热力学与多引擎核算：正在异步运行多轨交叉求解与量子化学精算…
-                  </div>
-                ) : lastSandboxReport.stage2Report ? (
-                  <div className="rounded bg-emerald-500/10 border border-emerald-500/30 px-2 py-1.5 space-y-1 text-emerald-200">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="font-semibold text-emerald-300">热力学与多引擎核算</span>
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {lastSandboxReport.stage2Report.deltaGSource && (
-                          <span className="font-mono px-1.5 py-0.2 rounded bg-slate-800 border border-slate-700 text-sky-300">
-                            {lastSandboxReport.stage2Report.deltaGSource}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="leading-relaxed text-slate-200">
-                      {lastSandboxReport.stage2Report.summary}
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            )}
+          {/* 热力学与动力学评估已合并至上方统一「热力学与动力学」卡片，避免重复 */}
 
           {/* 反应机理、竞争路径与电子流向已统一归入「机理与弯箭头」标签页，避免双卡重复 */}
 

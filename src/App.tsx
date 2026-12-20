@@ -819,24 +819,12 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {/* 独立居中浮窗：AI 化学助手（不与右侧分子检查器互斥，关闭后聊天记录随画布保留） */}
+        {/* 独立最右侧边栏：AI 化学助手（固定插在分子检查器等专门组件窗口右侧，互不互斥、可同时出现或各自关闭） */}
         {showCopilotDrawer && (
-          <div
-            data-modal-overlay="true"
-            data-layer="modal"
-            role="dialog"
-            aria-modal="false"
-            className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-5 bg-slate-950/60 pointer-events-auto"
-            onMouseDown={() => useWorkspaceStore.getState().toggleCopilotDrawer()}
-          >
-            <div
-              className="w-full max-w-2xl h-[86vh] sm:h-[78vh] max-h-[760px] flex min-h-0 shadow-2xl"
-              onMouseDown={(e) => e.stopPropagation()}
-            >
-              <Suspense fallback={null}>
-                <CopilotDrawer />
-              </Suspense>
-            </div>
+          <div data-layer="drawer" className="cb-drawer-shell flex min-h-0 shrink-0 border-l border-slate-800">
+            <Suspense fallback={null}>
+              <CopilotDrawer />
+            </Suspense>
           </div>
         )}
       </div>

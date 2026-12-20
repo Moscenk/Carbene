@@ -963,10 +963,20 @@ function cloneSimpleGraph(g: ChemGraph, newId: string): ChemGraph {
   return {
     ...g,
     id: newId,
+    sdf_3d: null,
+    overlays: {
+      ...g.overlays,
+      partial_charges: [],
+      fukui_nucleophilic: null,
+      fukui_electrophilic: null,
+      hbd_atoms: [],
+      hba_atoms: [],
+      diagnostics: [],
+    },
     atoms: g.atoms.map((a) => ({
       ...a,
       pos_2d: [a.pos_2d[0], a.pos_2d[1]],
-      pos_3d: a.pos_3d ? [a.pos_3d[0], a.pos_3d[1], a.pos_3d[2]] : null,
+      pos_3d: null,
     })),
     bonds: g.bonds.map((b) => ({ ...b })),
   };

@@ -232,7 +232,7 @@ export const PeriodicTableModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <Grid3X3 className="w-4 h-4 text-[var(--cb-bauhaus-red)]" />
             <h2 className="text-sm font-semibold text-[var(--cb-ink)]">
-              完整 118 元素周期表 · 大学化学原子结构与周期律档案
+              元素周期表
             </h2>
           </div>
 

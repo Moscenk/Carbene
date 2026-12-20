@@ -247,7 +247,7 @@ export const CrystalLabModal: React.FC = () => {
             <Box className="w-5 h-5 text-sky-400 shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
-                晶体与固相材料实验室（.cif 解析 · 3D 晶胞与配位多面体 · 粉末 XRD 模拟）
+                晶体与 XRD
               </h2>
               <p className="text-xs text-slate-400">
                 支持拖入或导入标准晶体学 CIF 文件，自动构建周期性超胞、计算配位数/理论密度并模拟粉末 X 射线衍射图谱

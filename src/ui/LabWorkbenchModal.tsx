@@ -156,7 +156,7 @@ export const LabWorkbenchModal: React.FC = () => {
             <Scale className="w-5 h-5 text-emerald-400 shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-100">
-                实验工作台（全路线称量投料表 · 可视化滴定与缓冲烧杯）
+                称量与滴定
               </h2>
               <p className="text-xs text-slate-400">
                 自动换算克重/体积/当量生成可打印实验投料单，以及联动指示剂变色与一阶导数突跃峰的滴定烧杯

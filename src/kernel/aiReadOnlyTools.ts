@@ -29,12 +29,14 @@ import type { ChemGraph } from './types';
 
 export type ReadOnlyChemToolName =
   | 'get_canvas_state'
+  | 'get_app_state_and_settings'
   | 'lookup_substance_encyclopedia'
   | 'search_reaction_mechanism_kb'
   | 'run_chem_kernel_check';
 
 export const READONLY_CHEM_TOOL_NAMES = new Set<string>([
   'get_canvas_state',
+  'get_app_state_and_settings',
   'lookup_substance_encyclopedia',
   'search_reaction_mechanism_kb',
   'run_chem_kernel_check',
@@ -46,7 +48,19 @@ export const READONLY_CHEM_AI_TOOLS: AiToolDefinition[] = [
     function: {
       name: 'get_canvas_state',
       description:
-        '实时读取当前画布的完整状态，包括所有分子节点（id、名称、结构简式、分子式、分子量、备注、是否激活）、已有反应连线以及当前反应环境条件（温度 K、压力 atm、溶剂）。在操作、删除、修改或对画布物质运行推演前请先调用以获取准确 node_id。',
+        '实时读取当前画布的完整状态，包括所有分子节点（id、名称、结构简式、分子式、分子量、备注、是否激活）、已有反应连线（含 edge_id）以及当前反应环境条件（温度 K、压力 atm、溶剂）。在操作、删除、修改或对画布物质运行推演前请先调用以获取准确 node_id / edge_id。',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_app_state_and_settings',
+      description:
+        '无限制读取 Carbene 当前全部应用设置、打开/关闭的组件窗口状态、当前画布草稿纸文字与附图数量、本地引擎与加速配置以及收藏夹列表（任何权限模式下均自动执行）。',
       parameters: {
         type: 'object',
         properties: {},
@@ -148,7 +162,7 @@ export async function executeReadOnlyChemTool(
     const edgeLines = doc.edges.map((e, idx) => {
       const rNames = e.reactants.map((r) => doc.nodes.find((n) => n.id === r.node_id)?.title ?? r.node_id).join(' + ');
       const pNames = e.products.map((p) => doc.nodes.find((n) => n.id === p.node_id)?.title ?? p.node_id).join(' + ');
-      return `${idx + 1}. ${rNames} → ${pNames}（条件: ${e.reagents_text || '—'}，步骤: ${e.step_label || '—'}）`;
+      return `${idx + 1}. edge_id="${e.id}" | ${rNames} → ${pNames}（条件: ${e.reagents_text || '—'}，步骤: ${e.step_label || '—'}${e.user_edited ? '，已人工编辑' : ''}）`;
     });
     const condLine = `当前环境条件: T=${sandboxConditions.tempK} K (${(sandboxConditions.tempK - 273.15).toFixed(1)} °C), P=${sandboxConditions.pressureAtm} atm, 溶剂=${sandboxConditions.solvent}`;
     return {
@@ -161,6 +175,53 @@ export async function executeReadOnlyChemTool(
         nodeLines.length > 0 ? nodeLines.join('\n') : '（当前画布为空）',
         edgeLines.length > 0 ? `反应连线 (${doc.edges.length}):\n${edgeLines.join('\n')}` : '反应连线: 无',
       ].join('\n'),
+    };
+  }
+
+  if (name === 'get_app_state_and_settings') {
+    const st = useWorkspaceStore.getState();
+    const scratchText = st.doc.scratchpad?.text?.trim() || '（空）';
+    const scratchImages = st.doc.scratchpad?.images?.length ?? 0;
+    const panels = {
+      '3d_inspector': st.show3DDrawer,
+      scratchpad: st.showScratchpad,
+      stoich_bar: st.showStoichBar,
+      batch_drawer: st.showBatchDrawer,
+      settings_modal: st.showThemeModal,
+      engines_modal: st.showEnginesModal,
+      encyclopedia: st.showEncyclopediaModal,
+      quantum_lab: st.showQuantumModal,
+      periodic_table: st.showPeriodicModal,
+      retrosynthesis: st.showRetroModal,
+      phase_diagram: st.showPhaseModal,
+      macro_lab: st.showMacroLabModal,
+      crystal_lab: st.showCrystalModal,
+      isomer_explorer: st.showIsomerModal,
+    };
+    return {
+      toolCallId: call.id,
+      toolName: name,
+      badge: '读取应用设置与组件状态',
+      resultText: JSON.stringify(
+        {
+          docTitle: st.doc.title,
+          themeId: st.themeId,
+          uiScale: st.uiScale,
+          textScale: st.textScale,
+          autoCheckUpdate: st.autoCheckUpdate,
+          reactionModelEnabled: st.reactionModelEnabled,
+          sandboxConditions: st.sandboxConditions,
+          panels,
+          scratchpad: {
+            text: scratchText,
+            imageCount: scratchImages,
+            hasDrawing: Boolean(st.doc.scratchpad?.drawingDataUrl),
+          },
+          favoriteCount: st.favoriteSubstances.length,
+        },
+        null,
+        2
+      ),
     };
   }
 

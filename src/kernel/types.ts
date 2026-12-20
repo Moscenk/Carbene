@@ -334,6 +334,35 @@ export interface CanvasScratchpadImage {
   id: string;
   name: string;
   dataUrl: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  createdAt: string;
+}
+
+export interface CanvasScratchpadNote {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  createdAt: string;
+}
+
+export interface CanvasScratchpadCard {
+  id: string;
+  sourceNodeId?: string;
+  title: string;
+  formula?: string;
+  molecularWeight?: number;
+  smiles?: string;
+  note?: string;
+  graph: ChemGraph;
+  x?: number;
+  y?: number;
+  w?: number;
   createdAt: string;
 }
 
@@ -341,6 +370,8 @@ export interface CanvasScratchpad {
   text: string;
   drawingDataUrl?: string;
   images: CanvasScratchpadImage[];
+  cards?: CanvasScratchpadCard[];
+  notes?: CanvasScratchpadNote[];
   updatedAt?: string;
 }
 

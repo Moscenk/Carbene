@@ -189,7 +189,7 @@ export const QuantumLabModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <Orbit className="w-4 h-4 text-sky-400" />
             <h2 className="text-sm font-semibold text-slate-100">
-              本科化学全栈实验室（量子 · 波谱 · 无机晶体场 · 物理/分析化学）
+              量子与波谱计算
             </h2>
             {activeNode && (
               <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-mono px-2 py-0.5 rounded bg-slate-800 text-sky-300">
