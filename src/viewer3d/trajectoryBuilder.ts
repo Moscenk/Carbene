@@ -1115,6 +1115,59 @@ export function buildMultiComponentReactionTrajectory(
 
   // 计算主分子骨架若存在环平面，计算主进攻位点的芳环局部法向（供 SEAr π-进攻使用）
   const archetype: MechanismArchetype = opts.mechanismPlan?.archetype ?? 'general';
+
+  // SN2 单碳底物（如 CH3Br + OH- -> CH3OH + Br-）仅有 1 个共享重原子时，Kabsch 仅做平移无法定向；
+  // 强制旋转主产物使新成键 C-Nuc 严格指向离去基 C-LG 的 180° 背面，实现真实瓦尔登伞状翻转！
+  if (archetype === 'sn2' && primarySrcPts.length <= 2) {
+    let cCenterR = -1;
+    let cCenterP = -1;
+    for (const [rF, pF] of heavyRToPFlat.entries()) {
+      if (rHeavyList[rF].mIdx === rPrimaryIdx && pHeavyList[pF].mIdx === pPrimaryIdx) {
+        if (parsedR[rPrimaryIdx].atoms[rHeavyList[rF].lIdx].symbol === 'C') {
+          cCenterR = rHeavyList[rF].lIdx;
+          cCenterP = pHeavyList[pF].lIdx;
+          break;
+        }
+      }
+    }
+    if (cCenterR >= 0 && cCenterP >= 0) {
+      const pNbs = new Set(parsedP[pPrimaryIdx].adjHeavy[cCenterP]);
+      const rNbs = new Set(parsedR[rPrimaryIdx].adjHeavy[cCenterR]);
+      let lgLocalR = -1;
+      for (const nbR of rNbs) {
+        const nbRF = rLocalToFlat.get(`${rPrimaryIdx}:${nbR}`);
+        const nbPF = nbRF !== undefined ? heavyRToPFlat.get(nbRF) : undefined;
+        if (nbPF === undefined || pHeavyList[nbPF].mIdx !== pPrimaryIdx || !pNbs.has(pHeavyList[nbPF].lIdx)) {
+          lgLocalR = nbR;
+          break;
+        }
+      }
+      let nucLocalP = -1;
+      for (const nbP of pNbs) {
+        const pNbFlat = pLocalToFlat.get(`${pPrimaryIdx}:${nbP}`);
+        const matchR = [...heavyRToPFlat.entries()].find(([, pf]) => pf === pNbFlat);
+        if (!matchR || rHeavyList[matchR[0]].mIdx !== rPrimaryIdx) {
+          nucLocalP = nbP;
+          break;
+        }
+      }
+      if (lgLocalR >= 0 && nucLocalP >= 0) {
+        const cPosR = rCoordsByMol[rPrimaryIdx][cCenterR];
+        const cPosP = pCoordsByMol[pPrimaryIdx][cCenterP];
+        const backsideDir = norm3(sub3(cPosR, rCoordsByMol[rPrimaryIdx][lgLocalR]));
+        const curNucDir = norm3(sub3(pCoordsByMol[pPrimaryIdx][nucLocalP], cPosP));
+        const R = rotationFromTwoVectors(curNucDir, backsideDir);
+        const applyR = (v: Vec3): Vec3 => [
+          R[0][0] * v[0] + R[0][1] * v[1] + R[0][2] * v[2],
+          R[1][0] * v[0] + R[1][1] * v[1] + R[1][2] * v[2],
+          R[2][0] * v[0] + R[2][1] * v[1] + R[2][2] * v[2],
+        ];
+        pCoordsByMol[pPrimaryIdx] = pCoordsByMol[pPrimaryIdx].map((pt) =>
+          add3(cPosR, applyR(sub3(pt, cPosP)))
+        );
+      }
+    }
+  }
   const getPrimaryRingNormalNear = (localAtomIdx: number): Vec3 | null => {
     const rPrim = parsedR[rPrimaryIdx];
     const nbrs = rPrim.adjHeavy[localAtomIdx];
@@ -1192,6 +1245,141 @@ export function buildMultiComponentReactionTrajectory(
         retreatDir = sub3(computeCentroid3(rCoordsByMol[mIdx]), computeCentroid3(rCoordsByMol[rPrimaryIdx]));
       }
       retreatDir = norm3(retreatDir);
+
+      // 物理机理预组织 A：烯烃 + H-X 亲电加成（π-络合垂直进攻：H 指向双键 π 云，X 位于外侧，绝不穿过碳核）
+      if (m.atoms.length === 2 && m.heavyIndices.length === 1 && anchorBondPartnerLocal.length > 0) {
+        const xLocal = m.heavyIndices[0];
+        const hLocal = xLocal === 0 ? 1 : 0;
+        const xSym = m.atoms[xLocal].symbol;
+        const hSym = m.atoms[hLocal].symbol;
+        if (hSym === 'H' && ['F', 'Cl', 'Br', 'I', 'O', 'S'].includes(xSym)) {
+          // 找到主反应物上与 X 成键的烯烃碳 cX，以及其 C=C 双键伙伴 cH
+          const rFX = rLocalToFlat.get(`${mIdx}:${xLocal}`);
+          const pFX = rFX !== undefined ? heavyRToPFlat.get(rFX) : undefined;
+          let cXLocalR = -1;
+          let cHLocalR = -1;
+          let pXPos: Vec3 | null = null;
+          if (pFX !== undefined && pHeavyList[pFX].mIdx === pPrimaryIdx) {
+            const pXLocal = pHeavyList[pFX].lIdx;
+            pXPos = pCoordsByMol[pPrimaryIdx][pXLocal];
+            for (const pNb of parsedP[pPrimaryIdx].adjHeavy[pXLocal]) {
+              const matchR = [...heavyRToPFlat.entries()].find(
+                ([rf2, pf2]) =>
+                  rHeavyList[rf2].mIdx === rPrimaryIdx &&
+                  pHeavyList[pf2].mIdx === pPrimaryIdx &&
+                  pHeavyList[pf2].lIdx === pNb
+              );
+              if (matchR) {
+                const candC = rHeavyList[matchR[0]].lIdx;
+                const dbl = parsedR[rPrimaryIdx].heavyAdjWithOrder[candC]?.find((e) => e.order >= 2 && parsedR[rPrimaryIdx].atoms[e.to].symbol === 'C');
+                if (dbl) {
+                  cXLocalR = candC;
+                  cHLocalR = dbl.to;
+                  break;
+                }
+              }
+            }
+          }
+          if (cXLocalR >= 0 && cHLocalR >= 0 && pXPos) {
+            const cXPos = rCoordsByMol[rPrimaryIdx][cXLocalR];
+            const cHPos = rCoordsByMol[rPrimaryIdx][cHLocalR];
+            const ccAxis = norm3(sub3(cXPos, cHPos));
+            // 计算烯烃局部平面法向 piNormal
+            let piNormal = getPrimaryRingNormalNear(cXLocalR) ?? getPrimaryRingNormalNear(cHLocalR);
+            if (!piNormal) {
+              const refNb =
+                parsedR[rPrimaryIdx].adjHeavy[cXLocalR].find((nb) => nb !== cHLocalR) ??
+                parsedR[rPrimaryIdx].adjHeavy[cHLocalR].find((nb) => nb !== cXLocalR);
+              if (refNb !== undefined) {
+                const nRaw = cross3(ccAxis, sub3(rCoordsByMol[rPrimaryIdx][refNb], cXPos));
+                if (Math.hypot(nRaw[0], nRaw[1], nRaw[2]) > 1e-4) piNormal = norm3(nRaw);
+              }
+            }
+            if (!piNormal) {
+              const ortho: Vec3 = Math.abs(ccAxis[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
+              piNormal = norm3(cross3(ccAxis, ortho));
+            }
+            // 将 +piNormal 朝向产物中 X 所在的一侧，避免整个加成过程发生不必要的跨面翻转
+            if (dot3(sub3(pXPos, cXPos), piNormal) < 0) {
+              piNormal = scale3(piNormal, -1);
+            }
+            const hxLen = STANDARD_XH_BOND_LENGTHS[xSym]?.target ?? 1.41;
+            const hPos = add3(cHPos, scale3(piNormal, 2.42));
+            const hxDir = norm3(add3(scale3(piNormal, 0.82), scale3(ccAxis, 0.57)));
+            const xPos = add3(hPos, scale3(hxDir, hxLen));
+            const placedHx: Vec3[] = [];
+            placedHx[hLocal] = hPos;
+            placedHx[xLocal] = xPos;
+            rCoordsByMol[mIdx] = placedHx;
+            placedReactantMols.add(mIdx);
+            continue;
+          }
+        }
+      }
+
+      // 物理机理预组织 B：SN2 严格 180° 背面进攻方位
+      if (archetype === 'sn2' && anchorTargetAnchors.length > 0) {
+        let cCenterR = -1;
+        let minD = Infinity;
+        for (const li of parsedR[rPrimaryIdx].heavyIndices) {
+          const d = dist3(rCoordsByMol[rPrimaryIdx][li], primAnchor);
+          if (d < minD) {
+            minD = d;
+            cCenterR = li;
+          }
+        }
+        if (cCenterR >= 0) {
+          // 寻找在产物中断裂的离去基重原子
+          const cCenterRF = rLocalToFlat.get(`${rPrimaryIdx}:${cCenterR}`);
+          const cCenterPF = cCenterRF !== undefined ? heavyRToPFlat.get(cCenterRF) : undefined;
+          const pNeighborsOfCenter = new Set<number>(
+            cCenterPF !== undefined && pHeavyList[cCenterPF].mIdx === pPrimaryIdx
+              ? parsedP[pPrimaryIdx].adjHeavy[pHeavyList[cCenterPF].lIdx]
+              : []
+          );
+          let lgLocalR = -1;
+          for (const nbR of parsedR[rPrimaryIdx].adjHeavy[cCenterR]) {
+            const nbRF = rLocalToFlat.get(`${rPrimaryIdx}:${nbR}`);
+            const nbPF = nbRF !== undefined ? heavyRToPFlat.get(nbRF) : undefined;
+            if (nbPF === undefined || pHeavyList[nbPF].mIdx !== pPrimaryIdx || !pNeighborsOfCenter.has(pHeavyList[nbPF].lIdx)) {
+              lgLocalR = nbR;
+              break;
+            }
+          }
+          if (lgLocalR >= 0) {
+            retreatDir = norm3(sub3(rCoordsByMol[rPrimaryIdx][cCenterR], rCoordsByMol[rPrimaryIdx][lgLocalR]));
+          }
+        }
+      }
+
+      // 物理机理预组织 C：羰基亲核加成 / 酰基取代 Bürgi–Dunitz ~107° 轨道进攻方位
+      if ((archetype === 'carbonyl_addition' || archetype === 'acyl_substitution') && anchorTargetAnchors.length > 0) {
+        let cCarbR = -1;
+        let minD = Infinity;
+        for (const li of parsedR[rPrimaryIdx].heavyIndices) {
+          const d = dist3(rCoordsByMol[rPrimaryIdx][li], primAnchor);
+          if (d < minD) {
+            minD = d;
+            cCarbR = li;
+          }
+        }
+        const oCarb = cCarbR >= 0
+          ? parsedR[rPrimaryIdx].heavyAdjWithOrder[cCarbR]?.find((e) => e.order >= 2 && parsedR[rPrimaryIdx].atoms[e.to].symbol === 'O')
+          : undefined;
+        if (cCarbR >= 0 && oCarb) {
+          const cPos = rCoordsByMol[rPrimaryIdx][cCarbR];
+          const oPos = rCoordsByMol[rPrimaryIdx][oCarb.to];
+          const uCO = norm3(sub3(oPos, cPos));
+          let coNormal = getPrimaryRingNormalNear(cCarbR);
+          if (!coNormal) {
+            const ortho: Vec3 = Math.abs(uCO[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
+            coNormal = norm3(cross3(uCO, ortho));
+          }
+          if (dot3(retreatDir, coNormal) < 0) coNormal = scale3(coNormal, -1);
+          // sin(107°) ≈ 0.956, cos(107°) ≈ -0.292
+          retreatDir = norm3(add3(scale3(coNormal, 0.956), scale3(uCO, -0.292)));
+        }
+      }
 
       if (archetype === 'electrophilic_aromatic' && anchorTargetAnchors.length > 0) {
         // 找到最近的主环碳计算局部 π-面法向量，让亲电试剂从垂直 π 轨道上方 (~67°) 俯冲逼近而非共面撞向 ipso-H
@@ -1475,11 +1663,45 @@ export function buildMultiComponentReactionTrajectory(
     const pHs = parsedP[pm.mIdx].hOfHeavy.get(pm.lIdx) ?? [];
     if (rHs.length === 0 || pHs.length === 0) continue;
 
+    // 若该重原子在产物中新增了氢（如烯烃 =CH2 质子化为 -CH3），先为即将迁入的质子预留朝向进攻面最近的 pH 槽位，
+    // 防止已有氢抢占进攻面槽位、迫使迁入质子绕碳核翻到背面！
+    const reservedForIncomingP = new Set<number>();
+    if (pHs.length > rHs.length) {
+      const donorHPositions: Vec3[] = [];
+      for (const [rF2, pF2] of heavyRToPFlat.entries()) {
+        const rm2 = rHeavyList[rF2];
+        const pm2 = pHeavyList[pF2];
+        const rHs2 = parsedR[rm2.mIdx].hOfHeavy.get(rm2.lIdx) ?? [];
+        const pHs2 = parsedP[pm2.mIdx].hOfHeavy.get(pm2.lIdx) ?? [];
+        if (rHs2.length > pHs2.length) {
+          for (const dh of rHs2) {
+            const dhOrig = rAll.lookup.get(`${rm2.mIdx}:${dh}`);
+            if (dhOrig !== undefined) donorHPositions.push(rAll.list[dhOrig].pos);
+          }
+        }
+      }
+      if (donorHPositions.length > 0) {
+        const extraCount = pHs.length - rHs.length;
+        const pRanked = pHs
+          .map((ph) => {
+            const pOrig = pAll.lookup.get(`${pm.mIdx}:${ph}`)!;
+            const pPos = pAll.list[pOrig].pos;
+            const minD = Math.min(...donorHPositions.map((dp) => dist3(dp, pPos)));
+            return { pOrig, minD };
+          })
+          .sort((a, b) => a.minD - b.minD);
+        for (let k = 0; k < Math.min(extraCount, pRanked.length); k++) {
+          reservedForIncomingP.add(pRanked[k].pOrig);
+        }
+      }
+    }
+
     const hCands: Array<{ rOrig: number; pOrig: number; d: number }> = [];
     for (const rh of rHs) {
       const rOrig = rAll.lookup.get(`${rm.mIdx}:${rh}`)!;
       for (const ph of pHs) {
         const pOrig = pAll.lookup.get(`${pm.mIdx}:${ph}`)!;
+        if (reservedForIncomingP.has(pOrig)) continue;
         hCands.push({ rOrig, pOrig, d: dist3(rAll.list[rOrig].pos, pAll.list[pOrig].pos) });
       }
     }
@@ -1727,9 +1949,136 @@ export function buildMultiComponentReactionTrajectory(
     }
   }
 
+  const symbols = pairs.map((pr) => pr.symbol);
+
+  // === 物理机理精确关键帧求解器 2：烯烃 + H-X 两步亲电加成（π-质子化 TS1‡ → 碳正离子紧离子对 INT → 卤负离子捕获 TS2‡）===
+  let alkHIdx = -1;
+  let alkXIdx = -1;
+  let alkCHIdx = -1;
+  let alkCXIdx = -1;
+  let alkPiN: Vec3 = [0, 0, 1];
+  let alkAxis: Vec3 = [1, 0, 0];
+  const alkCXSpectators: number[] = [];
+
+  for (const [bu, bv] of breakingBonds) {
+    const hCand = symbols[bu] === 'H' && symbols[bv] !== 'H' ? bu : symbols[bv] === 'H' && symbols[bu] !== 'H' ? bv : -1;
+    const xCand = hCand === bu ? bv : hCand === bv ? bu : -1;
+    if (hCand < 0 || xCand < 0) continue;
+    if (!['F', 'Cl', 'Br', 'I', 'O', 'S'].includes(symbols[xCand])) continue;
+    const formCH = formingBonds.find(([u, v]) => (u === hCand && symbols[v] === 'C') || (v === hCand && symbols[u] === 'C'));
+    const formCX = formingBonds.find(([u, v]) => (u === xCand && symbols[v] === 'C') || (v === xCand && symbols[u] === 'C'));
+    if (formCH && formCX) {
+      const cH = formCH[0] === hCand ? formCH[1] : formCH[0];
+      const cX = formCX[0] === xCand ? formCX[1] : formCX[0];
+      if (cH !== cX && preservedBonds.some((pb) => (pb.u === cH && pb.v === cX) || (pb.u === cX && pb.v === cH))) {
+        alkHIdx = hCand;
+        alkXIdx = xCand;
+        alkCHIdx = cH;
+        alkCXIdx = cX;
+        break;
+      }
+    }
+  }
+  const isAlkeneHxTwoStep = alkHIdx >= 0 && alkXIdx >= 0 && alkCHIdx >= 0 && alkCXIdx >= 0;
+  if (isAlkeneHxTwoStep) {
+    const cHR = pairs[alkCHIdx].r;
+    const cXR = pairs[alkCXIdx].r;
+    alkAxis = norm3(sub3(cXR, cHR));
+    for (const pb of preservedBonds) {
+      if (pb.u === alkCXIdx && pb.v !== alkCHIdx) alkCXSpectators.push(pb.v);
+      else if (pb.v === alkCXIdx && pb.u !== alkCHIdx) alkCXSpectators.push(pb.u);
+    }
+    if (alkCXSpectators.length > 0) {
+      const nRaw = cross3(alkAxis, sub3(pairs[alkCXSpectators[0]].r, cXR));
+      if (Math.hypot(nRaw[0], nRaw[1], nRaw[2]) > 1e-4) alkPiN = norm3(nRaw);
+    } else {
+      const ortho: Vec3 = Math.abs(alkAxis[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
+      alkPiN = norm3(cross3(alkAxis, ortho));
+    }
+    if (dot3(sub3(pairs[alkXIdx].p, pairs[alkCXIdx].p), alkPiN) < 0) {
+      alkPiN = scale3(alkPiN, -1);
+    }
+  }
+
+  const alkeneHxExactPos = (xiKey: 0.28 | 0.55 | 0.78, idx: number): Vec3 | null => {
+    if (!isAlkeneHxTwoStep) return null;
+    const cHR = pairs[alkCHIdx].r;
+    const cHP = pairs[alkCHIdx].p;
+    const cXR = pairs[alkCXIdx].r;
+    const cXP = pairs[alkCXIdx].p;
+    const lerpV = (a: Vec3, b: Vec3, t: number): Vec3 => [
+      a[0] + (b[0] - a[0]) * t,
+      a[1] + (b[1] - a[1]) * t,
+      a[2] + (b[2] - a[2]) * t,
+    ];
+    const cHNow = lerpV(cHR, cHP, xiKey === 0.28 ? 0.35 : xiKey === 0.55 ? 0.85 : 0.96);
+    const cXNow = lerpV(cXR, cXP, xiKey === 0.28 ? 0.12 : xiKey === 0.55 ? 0.30 : 0.72);
+    const hxFinalDir = norm3(sub3(pairs[alkHIdx].p, cHP));
+    const cxFinalDir = norm3(sub3(pairs[alkXIdx].p, cXP));
+    const cXLen = Math.max(1.4, Math.min(2.15, dist3(pairs[alkXIdx].p, cXP) || 1.94));
+    if (idx === alkCHIdx) return cHNow;
+    if (idx === alkCXIdx) return cXNow;
+    if (xiKey === 0.28) {
+      // TS1‡: H⁺ 沿垂直 π 面法向下降至 cH 上方 1.48 Å，H···X 异裂拉长
+      if (idx === alkHIdx) return add3(cHNow, scale3(alkPiN, 1.48));
+      if (idx === alkXIdx) return add3(add3(cXNow, scale3(alkPiN, 2.85)), scale3(alkAxis, 0.18));
+    } else if (xiKey === 0.55) {
+      // 碳正离子紧离子对 INT: C-H 已完全成键 (1.09 Å)，cX 维持平面 sp²，X⁻ 悬停于空 p 轨道上方 2.72 Å
+      if (idx === alkHIdx) {
+        const hDir = dot3(hxFinalDir, alkPiN) > 0.15 ? hxFinalDir : norm3(add3(scale3(alkPiN, 0.82), scale3(hxFinalDir, 0.57)));
+        return add3(cHNow, scale3(hDir, 1.09));
+      }
+      if (idx === alkXIdx) return add3(cXNow, scale3(alkPiN, 2.72));
+      // 保持碳正离子中心 cX 周围取代基处于平面 sp² 构型
+      if (alkCXSpectators.includes(idx)) {
+        const spR = sub3(pairs[idx].r, cXR);
+        const inPlane = sub3(spR, scale3(alkPiN, dot3(spR, alkPiN)));
+        const rLen = dist3(pairs[idx].r, cXR);
+        if (Math.hypot(inPlane[0], inPlane[1], inPlane[2]) > 0.2) {
+          return add3(cXNow, scale3(norm3(inPlane), rLen));
+        }
+      }
+    } else if (xiKey === 0.78) {
+      // TS2‡: X⁻ 沿空 p 轨道俯冲捕获碳正离子 (C···X ≈ 2.34 Å)，cX 逐步四面体锥化
+      if (idx === alkHIdx) return add3(cHNow, scale3(hxFinalDir, 1.09));
+      if (idx === alkXIdx) return add3(cXNow, scale3(cxFinalDir, Math.max(cXLen + 0.42, 2.32)));
+    }
+    return null;
+  };
+
+  // === 物理机理精确关键帧求解器 3：SN2 协同背面 180° 进攻与三角双锥瓦尔登翻转 ===
+  let sn2CenterIdx = -1;
+  let sn2NucIdx = -1;
+  let sn2LgIdx = -1;
+  let sn2AxisLG: Vec3 = [1, 0, 0];
+  const sn2Equatorial: number[] = [];
+  if (archetype === 'sn2' && formingBonds.length >= 1 && breakingBonds.length >= 1) {
+    for (const [fu, fv] of formingBonds) {
+      for (const [bu, bv] of breakingBonds) {
+        const shared = fu === bu || fu === bv ? fu : fv === bu || fv === bv ? fv : -1;
+        if (shared >= 0 && symbols[shared] === 'C') {
+          sn2CenterIdx = shared;
+          sn2NucIdx = fu === shared ? fv : fu;
+          sn2LgIdx = bu === shared ? bv : bu;
+          break;
+        }
+      }
+      if (sn2CenterIdx >= 0) break;
+    }
+    if (sn2CenterIdx >= 0 && sn2NucIdx >= 0 && sn2LgIdx >= 0) {
+      sn2AxisLG = norm3(sub3(pairs[sn2LgIdx].r, pairs[sn2CenterIdx].r));
+      for (const pb of preservedBonds) {
+        if (pb.u === sn2CenterIdx) sn2Equatorial.push(pb.v);
+        else if (pb.v === sn2CenterIdx) sn2Equatorial.push(pb.u);
+      }
+    }
+  }
+  const isSn2Exact = sn2CenterIdx >= 0 && sn2NucIdx >= 0 && sn2LgIdx >= 0;
+
   const twoStep =
-    opts.mechanismPlan?.hasIntermediate ??
-    (archetype !== 'sn2' && archetype !== 'e2' && archetype !== 'pericyclic' && archetype !== 'acid_base');
+    isAlkeneHxTwoStep ||
+    (opts.mechanismPlan?.hasIntermediate ??
+      (archetype !== 'sn2' && archetype !== 'e2' && archetype !== 'pericyclic' && archetype !== 'acid_base'));
 
   const lerpArc = (idx: number, frac: number, arcLift: number): Vec3 => {
     const mobile = atomToMobileFrag.get(idx);
@@ -1769,7 +2118,55 @@ export function buildMultiComponentReactionTrajectory(
     const dy = p[1] - r[1];
     const dz = p[2] - r[2];
     const dist = Math.hypot(dx, dy, dz);
-    if (rigidScaffoldSet.has(idx) || arcLift === 0 || dist < 0.35) {
+    if (rigidScaffoldSet.has(idx) || dist < 0.35) {
+      return [r[0] + dx * frac, r[1] + dy * frac, r[2] + dz * frac];
+    }
+    // 物理核排斥绕行检测：若直线路径 r→p 穿过第三方原子核（尤其是 C/O/N 等重原子），自动沿垂向背离核外弯绕过，绝不穿核
+    const ab2 = dx * dx + dy * dy + dz * dz;
+    let worstBlocker = -1;
+    let worstPerp = 1.48;
+    let worstAvoidDir: Vec3 | null = null;
+    for (let k = 0; k < pairs.length; k++) {
+      if (k === idx) continue;
+      const kr = pairs[k].r;
+      const kp = pairs[k].p;
+      // 取该原子在弦中段位置的近似中心
+      const tProj = Math.max(0.15, Math.min(0.85, ((kr[0] - r[0]) * dx + (kr[1] - r[1]) * dy + (kr[2] - r[2]) * dz) / ab2));
+      const kPos: Vec3 = [
+        kr[0] + (kp[0] - kr[0]) * tProj,
+        kr[1] + (kp[1] - kr[1]) * tProj,
+        kr[2] + (kp[2] - kr[2]) * tProj,
+      ];
+      const cx = r[0] + dx * tProj;
+      const cy = r[1] + dy * tProj;
+      const cz = r[2] + dz * tProj;
+      const vx = cx - kPos[0];
+      const vy = cy - kPos[1];
+      const vz = cz - kPos[2];
+      const dPerp = Math.hypot(vx, vy, vz);
+      const clearR = pairs[k].symbol === 'H' ? 1.05 : 1.48;
+      if (dPerp < clearR && dPerp < worstPerp) {
+        worstPerp = dPerp;
+        worstBlocker = k;
+        if (dPerp > 0.08) {
+          worstAvoidDir = [vx / dPerp, vy / dPerp, vz / dPerp];
+        } else {
+          const uChord = norm3([dx, dy, dz]);
+          const ref: Vec3 = Math.abs(uChord[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
+          worstAvoidDir = norm3(cross3(uChord, ref));
+        }
+      }
+    }
+    if (worstBlocker >= 0 && worstAvoidDir) {
+      const clearNeeded = (pairs[worstBlocker].symbol === 'H' ? 1.15 : 1.58) - worstPerp;
+      const bend = Math.sin(Math.PI * frac) * Math.max(0.55, Math.min(1.85, clearNeeded + 0.35));
+      return [
+        r[0] + dx * frac + worstAvoidDir[0] * bend,
+        r[1] + dy * frac + worstAvoidDir[1] * bend,
+        r[2] + dz * frac + worstAvoidDir[2] * bend,
+      ];
+    }
+    if (arcLift === 0) {
       return [r[0] + dx * frac, r[1] + dy * frac, r[2] + dz * frac];
     }
     const nx = -dy;
@@ -1786,7 +2183,6 @@ export function buildMultiComponentReactionTrajectory(
 
   // 构建分步机理关键帧
   const keyframes: Array<{ xi: number; pos: Vec3[] }> = [];
-  const symbols = pairs.map((pr) => pr.symbol);
 
   if (twoStep) {
     // 若原子属于同一刚性迁移碎片，统一整个碎片的时间相位与弧度避免内部撕裂
@@ -1957,7 +2353,7 @@ export function buildMultiComponentReactionTrajectory(
     keyframes.push({
       xi: 0.28,
       pos: pairs.map((_, idx) => {
-        const exact = searExactPos(0.28, idx);
+        const exact = searExactPos(0.28, idx) ?? alkeneHxExactPos(0.28, idx);
         if (exact) return exact;
         if (rigidScaffoldSet.has(idx)) {
           const base = lerpArc(idx, 0.28, 0);
@@ -1987,7 +2383,7 @@ export function buildMultiComponentReactionTrajectory(
     keyframes.push({
       xi: 0.55,
       pos: pairs.map((_, idx) => {
-        const exact = searExactPos(0.55, idx);
+        const exact = searExactPos(0.55, idx) ?? alkeneHxExactPos(0.55, idx);
         if (exact) return exact;
         if (rigidScaffoldSet.has(idx)) {
           const base = lerpArc(idx, 0.55, 0);
@@ -2019,7 +2415,7 @@ export function buildMultiComponentReactionTrajectory(
     keyframes.push({
       xi: 0.78,
       pos: pairs.map((_, idx) => {
-        const exact = searExactPos(0.78, idx);
+        const exact = searExactPos(0.78, idx) ?? alkeneHxExactPos(0.78, idx);
         if (exact) return exact;
         if (rigidScaffoldSet.has(idx)) {
           const base = lerpArc(idx, 0.78, 0);
@@ -2042,6 +2438,32 @@ export function buildMultiComponentReactionTrajectory(
     keyframes.push({
       xi: 0.5,
       pos: pairs.map((_, idx) => {
+        if (isSn2Exact) {
+          const cMid: Vec3 = [
+            0.5 * (pairs[sn2CenterIdx].r[0] + pairs[sn2CenterIdx].p[0]),
+            0.5 * (pairs[sn2CenterIdx].r[1] + pairs[sn2CenterIdx].p[1]),
+            0.5 * (pairs[sn2CenterIdx].r[2] + pairs[sn2CenterIdx].p[2]),
+          ];
+          if (idx === sn2CenterIdx) return cMid;
+          if (idx === sn2NucIdx) return add3(cMid, scale3(sn2AxisLG, -2.18));
+          if (idx === sn2LgIdx) return add3(cMid, scale3(sn2AxisLG, 2.18));
+          if (sn2Equatorial.includes(idx)) {
+            // 三角双锥赤道面投影（真实瓦尔登伞状翻转，绝不穿碳核）
+            const vAvg = sub3(
+              [
+                0.5 * (pairs[idx].r[0] + pairs[idx].p[0]),
+                0.5 * (pairs[idx].r[1] + pairs[idx].p[1]),
+                0.5 * (pairs[idx].r[2] + pairs[idx].p[2]),
+              ],
+              cMid
+            );
+            const eqProj = sub3(vAvg, scale3(sn2AxisLG, dot3(vAvg, sn2AxisLG)));
+            const targetLen = 0.5 * (dist3(pairs[idx].r, pairs[sn2CenterIdx].r) + dist3(pairs[idx].p, pairs[sn2CenterIdx].p));
+            if (Math.hypot(eqProj[0], eqProj[1], eqProj[2]) > 0.15) {
+              return add3(cMid, scale3(norm3(eqProj), targetLen));
+            }
+          }
+        }
         const lift = rigidScaffoldSet.has(idx) ? 0 : archetype === 'sn2' ? 0.25 : 0.55;
         return lerpArc(idx, 0.5, lift);
       }),
@@ -2254,7 +2676,27 @@ export function buildMultiComponentReactionTrajectory(
 
     const hints: FrameDynamicBondHint[] = [];
     const isSearStepSplit = twoStep && archetype === 'electrophilic_aromatic';
-    if (isSearStepSplit) {
+    if (isAlkeneHxTwoStep) {
+      // 烯烃 + H-X 分步虚线：TS1‡ (ξ=0.08–0.52) 显示 C_H···H 成键与 H···X 断键；TS2‡ (ξ=0.56–0.94) 显示 C_X···X 成键
+      if (xi >= 0.08 && xi <= 0.52) {
+        const strength = Math.sin(((xi - 0.08) / 0.44) * Math.PI);
+        const dCH = dist3(coords[alkCHIdx], coords[alkHIdx]);
+        if (dCH > 1.15 && dCH < 3.6 && !isBondHintOccluded(coords, symbols, alkCHIdx, alkHIdx)) {
+          hints.push({ kind: 'forming', from: coords[alkCHIdx], to: coords[alkHIdx], strength });
+        }
+        const dHX = dist3(coords[alkHIdx], coords[alkXIdx]);
+        if (dHX > 1.35 && dHX < 3.8 && !isBondHintOccluded(coords, symbols, alkHIdx, alkXIdx)) {
+          hints.push({ kind: 'breaking', from: coords[alkHIdx], to: coords[alkXIdx], strength });
+        }
+      }
+      if (xi >= 0.56 && xi <= 0.94) {
+        const strength = Math.sin(((xi - 0.56) / 0.38) * Math.PI);
+        const dCX = dist3(coords[alkCXIdx], coords[alkXIdx]);
+        if (dCX > 1.85 && dCX < 3.9 && !isBondHintOccluded(coords, symbols, alkCXIdx, alkXIdx)) {
+          hints.push({ kind: 'forming', from: coords[alkCXIdx], to: coords[alkXIdx], strength });
+        }
+      }
+    } else if (isSearStepSplit) {
       // SEAr 分步虚线：TS1‡ (ξ≈0.10–0.52) 显示 C···E 成键与 X···X 断键；TS2‡ (ξ≈0.55–0.94) 显示 C···H 断键与 H···X 成键
       for (const [u, v] of formingBonds.slice(0, 6)) {
         const involvesH = symbols[u] === 'H' || symbols[v] === 'H';

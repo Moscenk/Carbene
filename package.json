@@ -1,6 +1,6 @@
 {
   "name": "carbene",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "A local-first, offline-capable desktop chemistry workbench built with Rust (chem-core BE-matrix engine), React/TypeScript 2D editor & labs, and real-time 3D conformers.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -43,14 +43,14 @@
     "lucide-react": "^0.469.0",
     "onnxruntime-web": "^1.31.1",
     "openchemlib": "^9.26.0",
-    "openchemlib-utils": "^8.20.1",
+    "openchemlib-utils": "^8.20.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
-    "@tauri-apps/cli": "^2.2.7",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
