@@ -1912,7 +1912,12 @@ function normalizeGhsHazards(
   ghsCodes?: string[],
   safetyTips?: string
 ): string[] {
-  const codes = new Set((ghsCodes ?? []).map((c) => c.trim().toUpperCase()));
+  const rawCodes: string[] = Array.isArray(ghsCodes)
+    ? ghsCodes
+    : typeof ghsCodes === 'string'
+      ? (ghsCodes as string).split(/[;,|\s]+/)
+      : [];
+  const codes = new Set(rawCodes.map((c) => String(c).trim().toUpperCase()).filter(Boolean));
   const tipsText = safetyTips || '';
   const hasExplicitCodes = codes.size > 0;
   const hasIrritationCode =
