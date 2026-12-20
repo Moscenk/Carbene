@@ -220,6 +220,7 @@ export const InfiniteCanvas: React.FC = () => {
   );
   const [editingRatioNodeId, setEditingRatioNodeId] = useState<string | null>(null);
   const [reportViewMode, setReportViewMode] = useState<'simple' | 'audit'>('simple');
+  const [showAllSimpleCandidates, setShowAllSimpleCandidates] = useState(false);
   const [reportTab, setReportTab] = useState<'overview' | 'mechanism'>('overview');
   useEffect(() => {
     if (rawLastSandboxReport) {
@@ -4715,11 +4716,16 @@ export const InfiniteCanvas: React.FC = () => {
               ) : s2 ? (
                 <>
                   {(() => {
-                    const allCands = s2.aiCandidates ?? [];
+                    const allCands = (s2.aiCandidates ?? []).slice(0, 10);
+                    const validSimpleCands = allCands.filter((cand) => !cand.atomMismatchWarning);
                     const visibleCands =
                       reportViewMode === 'audit'
                         ? allCands
-                        : allCands.filter((cand) => !cand.atomMismatchWarning);
+                        : showAllSimpleCandidates
+                          ? validSimpleCands
+                          : validSimpleCands.slice(0, 1);
+                    const hasMoreSimple =
+                      reportViewMode !== 'audit' && validSimpleCands.length > 1;
                     if (visibleCands.length > 0) {
                       return (
                     <div className="space-y-1 pt-0.5">
@@ -4862,6 +4868,17 @@ export const InfiniteCanvas: React.FC = () => {
                           </button>
                         </div>
                       ))}
+                      {hasMoreSimple && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllSimpleCandidates((v) => !v)}
+                          className="w-full py-1 rounded bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-sky-300 text-[calc(0.625rem*var(--cb-text-scale))] font-medium transition-colors"
+                        >
+                          {showAllSimpleCandidates
+                            ? '收起其余候选（仅显示可能性最高 1 项）'
+                            : `展开查看更多候选（共 ${validSimpleCands.length} 种，按可能性从高到低）`}
+                        </button>
+                      )}
                     </div>
                       );
                     }
@@ -4979,7 +4996,10 @@ export const InfiniteCanvas: React.FC = () => {
               )}
               {showExtraCandidatesHere && s2.aiCandidates && (
                 <div className="space-y-1 pt-1">
-                  {s2.aiCandidates.map((cand, idx) => (
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                    多模型排序候选（前 {Math.min(10, s2.aiCandidates.length)} 种 · 可能性从高到低）
+                  </div>
+                  {s2.aiCandidates.slice(0, 10).map((cand, idx) => (
                     <div
                       key={`${cand.smiles}-${idx}`}
                       className="flex items-center justify-between gap-2 rounded bg-slate-900/90 border border-slate-800 px-2 py-1 text-[calc(0.625rem*var(--cb-text-scale))]"
@@ -4999,7 +5019,22 @@ export const InfiniteCanvas: React.FC = () => {
                               {cand.deltaGKjMol} kJ/mol ({cand.deltaGSource})
                             </span>
                           )}
+                          {cand.deltaGDaggerKjMol != null && (
+                            <span className="font-mono text-amber-300">
+                              ΔG‡ ≈ {cand.deltaGDaggerKjMol} kJ/mol ({cand.barrierSource || 'Barrier-GNN'})
+                            </span>
+                          )}
+                          {cand.tracks && cand.tracks.length > 0 && (
+                            <span className="text-emerald-300/90">
+                              [{cand.tracks.join(' + ')}]
+                            </span>
+                          )}
                         </div>
+                        {cand.consensusNote && (
+                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 truncate" title={cand.consensusNote}>
+                            {cand.consensusNote}
+                          </div>
+                        )}
                       </div>
                       <button
                         type="button"

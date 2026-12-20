@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Cpu, Download, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import {
+  downloadOnnxSuiteModel,
+  downloadOnnxSuiteTier,
   getOnnxSuiteStatus,
   installTier1Kb,
   isReactionModelReady,
@@ -89,6 +91,10 @@ export const LocalEnginesModal: React.FC = () => {
   const [xtbMirror, setXtbMirror] = useState('');
   const [hfMirror, setHfMirror] = useState('');
   const [onnxSuite, setOnnxSuite] = useState<OnnxSuiteStatus | null>(null);
+  const [suiteTierTab, setSuiteTierTab] = useState<'all' | 'lite' | 'standard' | 'extended'>('all');
+  const [suiteCatFilter, setSuiteCatFilter] = useState<string>('全部');
+  const [downloadingSuiteKey, setDownloadingSuiteKey] = useState<string | null>(null);
+  const [downloadingSuiteTier, setDownloadingSuiteTier] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -239,52 +245,206 @@ export const LocalEnginesModal: React.FC = () => {
             )}
           </div>
 
-          {/* 多档本地 ONNX 模型套件矩阵（Lite 1 / Standard 3 / Extended 5 · Web 同步 Lite） */}
-          {onnxSuite && (
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
+          {/* 多档本地 ONNX 模型套件矩阵（Lite 16 / Standard 24 / Extended 32 · Web 同步 Lite · 支持一键分档/单模型下载） */}
+          {onnxSuite && (() => {
+            const allModels = onnxSuite.models;
+            const liteCount = allModels.filter((m) => m.tier === 'lite').length;
+            const stdCount = allModels.filter((m) => m.tier === 'standard').length;
+            const extCount = allModels.filter((m) => m.tier === 'extended').length;
+            const liteMissing = allModels.filter((m) => m.tier === 'lite' && !m.installed).length;
+            const stdMissing = allModels.filter((m) => (m.tier === 'lite' || m.tier === 'standard') && !m.installed).length;
+            const extGnnMissing = allModels.filter((m) => m.key !== 'reaction_t5' && !m.installed).length;
+            const categories = ['全部', ...Array.from(new Set(allModels.map((m) => m.category || '其他')))];
+            const filteredModels = allModels.filter((m) => {
+              const tierOk = suiteTierTab === 'all' || m.tier === suiteTierTab;
+              const catOk = suiteCatFilter === '全部' || (m.category || '其他') === suiteCatFilter;
+              return tierOk && catOk;
+            });
+
+            const handleDownloadOne = (modelKey: string, modelName: string, downloadUrl?: string) => {
+              if (modelKey === 'reaction_t5') {
+                setNotice(null);
+                setIsDownloadingInt8(true);
+                void downloadInt8Model(hfMirror.trim() || undefined)
+                  .then(() => getOnnxSuiteStatus().then(setOnnxSuite))
+                  .then(() => flash('ReactionT5v2 INT8 已下载并就绪'))
+                  .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)))
+                  .finally(() => setIsDownloadingInt8(false));
+                return;
+              }
+              if (!isDesktop) {
+                if (downloadUrl) window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+                return;
+              }
+              setNotice(null);
+              setDownloadingSuiteKey(modelKey);
+              void downloadOnnxSuiteModel(modelKey)
+                .then((st) => {
+                  setOnnxSuite(st);
+                  void refreshGraphEditModelStatus();
+                  flash(`${modelName} 已下载并安装到 sidecar/models 目录`);
+                })
+                .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)))
+                .finally(() => setDownloadingSuiteKey(null));
+            };
+
+            const handleDownloadTier = (tier: 'lite' | 'standard' | 'extended', label: string) => {
+              if (!isDesktop) {
+                flashError('批量一键下载仅支持桌面版，Web 端自动按需缓存 Lite 模型');
+                return;
+              }
+              setNotice(null);
+              setDownloadingSuiteTier(tier);
+              void downloadOnnxSuiteTier(tier)
+                .then((st) => {
+                  setOnnxSuite(st);
+                  void refreshGraphEditModelStatus();
+                  flash(`${label} 缺失模型已全部一键下载完成（${st.installedCount}/${st.totalCount} 已就绪）`);
+                })
+                .catch((err: unknown) => flashError(err instanceof Error ? err.message : String(err)))
+                .finally(() => setDownloadingSuiteTier(null));
+            };
+
+            return (
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-slate-100">
-                  本地 ONNX 化学模型矩阵（Lite 1 · Standard 3 · Extended 5）
+                  本地 ONNX 化学模型矩阵（Lite 16 · Standard 24 · Extended 32）
                 </span>
                 <span className="cb-pill-accent px-2 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
                   {onnxSuite.installedCount}/{onnxSuite.totalCount} 已就绪
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                {onnxSuite.models.map((m) => (
+
+              {/* 一键分档下载工具栏 */}
+              {isDesktop && (liteMissing > 0 || stdMissing > 0 || extGnnMissing > 0) && (
+                <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+                  {liteMissing > 0 && (
+                    <button
+                      type="button"
+                      disabled={Boolean(downloadingSuiteTier || downloadingSuiteKey)}
+                      onClick={() => handleDownloadTier('lite', 'Lite 16 模型')}
+                      className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
+                    >
+                      <Download className="w-3 h-3" />
+                      {downloadingSuiteTier === 'lite' ? '正在下载 Lite…' : `一键补齐 Lite 缺失 (${liteMissing})`}
+                    </button>
+                  )}
+                  {stdMissing > 0 && (
+                    <button
+                      type="button"
+                      disabled={Boolean(downloadingSuiteTier || downloadingSuiteKey)}
+                      onClick={() => handleDownloadTier('standard', 'Standard 24 模型')}
+                      className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
+                    >
+                      <Download className="w-3 h-3" />
+                      {downloadingSuiteTier === 'standard' ? '正在下载 Standard…' : `一键补齐 Standard (${stdMissing})`}
+                    </button>
+                  )}
+                  {extGnnMissing > 0 && (
+                    <button
+                      type="button"
+                      disabled={Boolean(downloadingSuiteTier || downloadingSuiteKey)}
+                      onClick={() => handleDownloadTier('extended', 'Extended 全部 31 GNN')}
+                      className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.625rem*var(--cb-text-scale))] disabled:opacity-50"
+                    >
+                      <Download className="w-3 h-3" />
+                      {downloadingSuiteTier === 'extended' ? '正在下载全部 GNN…' : `一键补齐全部 GNN (${extGnnMissing})`}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* 分档切换 + 领域筛选 */}
+              <div className="flex flex-wrap items-center gap-1">
+                {([
+                  ['all', `全部 (${allModels.length})`],
+                  ['lite', `Lite / Web (${liteCount})`],
+                  ['standard', `Standard (+${stdCount})`],
+                  ['extended', `Extended (+${extCount})`],
+                ] as const).map(([key, lbl]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setSuiteTierTab(key)}
+                    className={`px-2 py-0.5 rounded font-mono text-[calc(0.625rem*var(--cb-text-scale))] border ${
+                      suiteTierTab === key
+                        ? 'cb-pill-accent border-sky-500/50 font-semibold'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSuiteCatFilter(cat)}
+                    className={`px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] border ${
+                      suiteCatFilter === cat
+                        ? 'bg-slate-800 border-slate-600 text-slate-100 font-medium'
+                        : 'bg-slate-950 border-slate-800/80 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {/* 紧凑可滚动模型列表 */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto pr-1">
+                {filteredModels.map((m) => (
                   <div
                     key={m.key}
                     className="rounded border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 flex flex-col gap-0.5"
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="font-medium text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                      <span className="font-medium text-slate-100 text-[calc(0.6875rem*var(--cb-text-scale))] truncate">
                         {m.name}
                       </span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 shrink-0">
                         <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[calc(0.5625rem*var(--cb-text-scale))]">
                           {m.tier === 'lite'
-                            ? 'Lite / Web'
+                            ? 'Lite'
                             : m.tier === 'standard'
-                              ? 'Standard'
-                              : 'Extended'}
+                              ? 'Std'
+                              : 'Ext'}
                         </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] ${
-                            m.installed ? 'cb-pill-success' : 'cb-btn-secondary opacity-70'
-                          }`}
-                        >
-                          {m.installed ? '已就绪' : '未安装'}
-                        </span>
+                        {m.installed ? (
+                          <span className="px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] cb-pill-success">
+                            已就绪{m.sizeBytes > 0 ? ` ${(m.sizeBytes / 1024 / 1024).toFixed(m.sizeBytes > 10_000_000 ? 0 : 2)}M` : ''}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={Boolean(downloadingSuiteKey || downloadingSuiteTier || (m.key === 'reaction_t5' && isDownloadingInt8))}
+                            onClick={() => handleDownloadOne(m.key, m.name, m.downloadUrl)}
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[calc(0.5625rem*var(--cb-text-scale))] bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 disabled:opacity-50"
+                            title={isDesktop ? '一键下载至本地 sidecar/models 目录' : '下载独立 ONNX 权重'}
+                          >
+                            <Download className="w-2.5 h-2.5" />
+                            {downloadingSuiteKey === m.key || (m.key === 'reaction_t5' && isDownloadingInt8)
+                              ? '下载中'
+                              : '下载'}
+                          </button>
+                        )}
                       </div>
                     </div>
-                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">
+                    <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 leading-snug">
                       {m.task}
                     </span>
                   </div>
                 ))}
               </div>
+              <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
+                所有下载的模型均保存于外部 <code className="text-slate-400">sidecar/models/</code> 目录，不改变主程序本体体积。
+              </p>
             </div>
-          )}
+            );
+          })()}
 
           {/* 内置化学内核 */}
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-1">

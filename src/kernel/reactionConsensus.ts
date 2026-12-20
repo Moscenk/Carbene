@@ -32,7 +32,7 @@ export interface TrackCandidateInput {
   deltaGKjMol?: number | null;
   deltaGSource?: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est';
   deltaGDaggerKjMol?: number | null;
-  barrierSource?: 'GFN2-xTB --path' | null;
+  barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | null;
   byproducts?: Stage2ByproductItem[];
   byproductAudit?: Stage2ByproductAudit;
   reactionLabel?: string;

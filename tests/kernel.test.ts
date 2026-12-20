@@ -9787,6 +9787,140 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #135：高中化学全册 62 组核心反应（金属 26 + 非金属 18 + 有机 18）在纯前端 Web 引擎 100% 通过
+  try {
+    const singleElemZ: Record<string, number> = {
+      '[Na]': 11, '[Mg]': 12, '[Al]': 13, '[C]': 6, '[Fe]': 26, '[Cu]': 29, '[Zn]': 30, '[Pd]': 46, '[Ni]': 28,
+    };
+    const mkHsNode = (id: string, title: string, smiles: string) => {
+      if (singleElemZ[smiles] !== undefined) {
+        return {
+          id,
+          title,
+          kind: 'molecule' as const,
+          x: 0,
+          y: 0,
+          width: 220,
+          height: 180,
+          notes: '',
+          graph: {
+            id,
+            revision: 1,
+            atoms: [{ id: 1, atomic_num: singleElemZ[smiles], formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0] as [number, number], pos_3d: null }],
+            bonds: [],
+            overlays: { partial_charges: [], charge_source: 'GasteigerL1' as const, fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+          },
+        };
+      }
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        notes: '',
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+
+    const hsCases: Array<{ name: string; reactants: Array<[string, string]>; cond?: Record<string, unknown>; expectFormulas: string[] }> = [
+      // 金属 26
+      { name: 'Na+H2O', reactants: [['Na', '[Na]'], ['H2O', 'O']], expectFormulas: ['H2'] },
+      { name: 'Na2O2+H2O', reactants: [['Na2O2', '[Na+].[Na+].[O-][O-]'], ['H2O', 'O']], expectFormulas: ['O2'] },
+      { name: 'Na2O2+CO2', reactants: [['Na2O2', '[Na+].[Na+].[O-][O-]'], ['CO2', 'O=C=O']], expectFormulas: ['O2', 'CNa2O3'] },
+      { name: 'NaHCO3(Δ)', reactants: [['NaHCO3', '[Na+].OC(=O)[O-]']], cond: { tempK: 473 }, expectFormulas: ['CNa2O3', 'CO2'] },
+      { name: 'Na2CO3+HCl', reactants: [['Na2CO3', '[Na+].[Na+].[O-]C(=O)[O-]'], ['过量HCl', 'Cl']], expectFormulas: ['CO2'] },
+      { name: 'NaHCO3+HCl', reactants: [['NaHCO3', '[Na+].OC(=O)[O-]'], ['HCl', 'Cl']], expectFormulas: ['CO2'] },
+      { name: 'NaOH+HCl', reactants: [['NaOH', '[Na+].[OH-]'], ['HCl', 'Cl']], expectFormulas: ['H2O'] },
+      { name: 'Al+HCl', reactants: [['Al', '[Al]'], ['HCl', 'Cl']], expectFormulas: ['H2'] },
+      { name: 'Al+NaOH+H2O', reactants: [['Al', '[Al]'], ['NaOH', '[Na+].[OH-]'], ['H2O', 'O']], expectFormulas: ['H2'] },
+      { name: 'Al2O3+NaOH', reactants: [['Al2O3', 'O=[Al]O[Al]=O'], ['NaOH', '[Na+].[OH-]']], expectFormulas: ['H2O'] },
+      { name: 'Al(OH)3+NaOH', reactants: [['Al(OH)3', 'O[Al](O)O'], ['NaOH', '[Na+].[OH-]']], expectFormulas: ['H2O'] },
+      { name: 'Fe+HCl', reactants: [['Fe', '[Fe]'], ['HCl', 'Cl']], expectFormulas: ['H2'] },
+      { name: 'Fe+Cl2(Δ)', reactants: [['Fe', '[Fe]'], ['Cl2', 'ClCl']], cond: { tempK: 500 }, expectFormulas: ['Cl3Fe'] },
+      { name: 'Fe+CuSO4', reactants: [['Fe', '[Fe]'], ['CuSO4', '[Cu+2].[O-]S(=O)(=O)[O-]']], expectFormulas: ['Cu'] },
+      { name: 'FeCl3+Cu', reactants: [['FeCl3', 'Cl[Fe](Cl)Cl'], ['Cu', '[Cu]']], expectFormulas: ['Cl2Cu'] },
+      { name: 'FeCl3+Fe', reactants: [['FeCl3', 'Cl[Fe](Cl)Cl'], ['Fe', '[Fe]']], expectFormulas: ['Cl2Fe'] },
+      { name: 'FeCl2+Cl2', reactants: [['FeCl2', 'Cl[Fe]Cl'], ['Cl2', 'ClCl']], expectFormulas: ['Cl3Fe'] },
+      { name: 'Cu+浓HNO3', reactants: [['Cu', '[Cu]'], ['浓硝酸', 'O=[N+]([O-])O']], expectFormulas: ['NO2'] },
+      { name: 'Cu+浓H2SO4(Δ)', reactants: [['Cu', '[Cu]'], ['浓硫酸', 'OS(=O)(=O)O']], cond: { tempK: 423 }, expectFormulas: ['O2S'] },
+      { name: 'CaCO3(高温)', reactants: [['CaCO3', '[Ca+2].[O-]C(=O)[O-]']], cond: { tempK: 1173 }, expectFormulas: ['CO2', 'CaO'] },
+      { name: 'CaCO3+HCl', reactants: [['CaCO3', '[Ca+2].[O-]C(=O)[O-]'], ['HCl', 'Cl']], expectFormulas: ['CO2'] },
+      { name: 'BaCl2+Na2SO4', reactants: [['BaCl2', '[Ba+2].[Cl-].[Cl-]'], ['Na2SO4', '[Na+].[Na+].[O-]S(=O)(=O)[O-]']], expectFormulas: ['BaO4S'] },
+      { name: 'AgNO3+NaCl', reactants: [['AgNO3', '[Ag+].[O-][N+](=O)[O-]'], ['NaCl', '[Na+].[Cl-]']], expectFormulas: ['AgCl'] },
+      { name: 'Zn+NaOH', reactants: [['Zn', '[Zn]'], ['NaOH', '[Na+].[OH-]']], expectFormulas: ['H2'] },
+      { name: 'Mg+HCl', reactants: [['Mg', '[Mg]'], ['HCl', 'Cl']], expectFormulas: ['H2'] },
+      { name: 'Mg+CO2(点燃)', reactants: [['Mg', '[Mg]'], ['CO2', 'O=C=O']], cond: { tempK: 800 }, expectFormulas: ['MgO'] },
+      // 非金属 18
+      { name: 'Cl2+H2O', reactants: [['Cl2', 'ClCl'], ['H2O', 'O']], expectFormulas: ['ClH', 'ClHO'] },
+      { name: 'Cl2+NaOH', reactants: [['Cl2', 'ClCl'], ['NaOH', '[Na+].[OH-]']], expectFormulas: ['H2O'] },
+      { name: 'Cl2+Ca(OH)2', reactants: [['Cl2', 'ClCl'], ['Ca(OH)2', '[Ca+2].[OH-].[OH-]']], expectFormulas: ['H2O'] },
+      { name: 'MnO2+浓HCl(Δ)', reactants: [['MnO2', 'O=[Mn]=O'], ['浓盐酸', 'Cl']], cond: { tempK: 373 }, expectFormulas: ['Cl2'] },
+      { name: 'Cl2+SO2+H2O', reactants: [['Cl2', 'ClCl'], ['SO2', 'O=S=O'], ['H2O', 'O']], expectFormulas: ['H2O4S', 'ClH'] },
+      { name: 'Cl2+KI', reactants: [['Cl2', 'ClCl'], ['KI', '[K+].[I-]']], expectFormulas: ['I2'] },
+      { name: 'SO2+H2S', reactants: [['SO2', 'O=S=O'], ['H2S', 'S']], expectFormulas: ['S', 'H2O'] },
+      { name: 'H2S+浓H2SO4', reactants: [['H2S', 'S'], ['浓硫酸', 'OS(=O)(=O)O']], expectFormulas: ['S', 'O2S'] },
+      { name: 'Na2S2O3+H2SO4', reactants: [['Na2S2O3', '[Na+].[Na+].[O-]S(=O)(=S)[O-]'], ['H2SO4', 'OS(=O)(=O)O']], expectFormulas: ['S', 'O2S'] },
+      { name: 'NH3+HCl', reactants: [['NH3', 'N'], ['HCl', 'Cl']], expectFormulas: ['H4N', 'Cl'] },
+      { name: 'NH4Cl+Ca(OH)2(Δ)', reactants: [['NH4Cl', '[NH4+].[Cl-]'], ['Ca(OH)2', '[Ca+2].[OH-].[OH-]']], cond: { tempK: 423 }, expectFormulas: ['H3N'] },
+      { name: 'NH4HCO3(Δ)', reactants: [['NH4HCO3', '[NH4+].OC(=O)[O-]']], cond: { tempK: 373 }, expectFormulas: ['H3N', 'CO2'] },
+      { name: 'N2+H2(Fe)', reactants: [['N2', 'N#N'], ['H2', '[H][H]'], ['Fe', '[Fe]']], cond: { tempK: 773, pressureAtm: 200 }, expectFormulas: ['H3N'] },
+      { name: 'C+浓H2SO4(Δ)', reactants: [['C', '[C]'], ['浓硫酸', 'OS(=O)(=O)O']], cond: { tempK: 423 }, expectFormulas: ['CO2', 'O2S'] },
+      { name: 'C+浓HNO3(Δ)', reactants: [['C', '[C]'], ['浓硝酸', 'O=[N+]([O-])O']], cond: { tempK: 373 }, expectFormulas: ['CO2', 'NO2'] },
+      { name: 'SiO2+NaOH', reactants: [['SiO2', 'O=[Si]=O'], ['NaOH', '[Na+].[OH-]']], expectFormulas: ['H2O'] },
+      { name: 'KClO3(MnO2,Δ)', reactants: [['KClO3', '[K+].[O-]Cl(=O)=O'], ['MnO2', 'O=[Mn]=O']], cond: { tempK: 523 }, expectFormulas: ['O2'] },
+      { name: 'H2O2(MnO2)', reactants: [['H2O2', 'OO'], ['MnO2', 'O=[Mn]=O']], expectFormulas: ['O2'] },
+      // 有机 18
+      { name: 'CH4+Cl2(UV)', reactants: [['甲烷', 'C'], ['Cl2', 'ClCl']], cond: { irradiation: 'uv' }, expectFormulas: ['CH3Cl'] },
+      { name: 'C2H4+Br2', reactants: [['乙烯', 'C=C'], ['Br2', 'BrBr']], expectFormulas: ['C2H4Br2'] },
+      { name: 'C2H4+HBr', reactants: [['乙烯', 'C=C'], ['HBr', 'Br']], expectFormulas: ['C2H5Br'] },
+      { name: 'C2H4+H2(Pd)', reactants: [['乙烯', 'C=C'], ['H2', '[H][H]'], ['Pd', '[Pd]']], expectFormulas: ['C2H6'] },
+      { name: 'C2H4+H2O(H2SO4)', reactants: [['乙烯', 'C=C'], ['H2O', 'O'], ['H2SO4', 'OS(=O)(=O)O']], expectFormulas: ['C2H6O'] },
+      { name: 'C2H2+Br2', reactants: [['乙炔', 'C#C'], ['Br2', 'BrBr']], expectFormulas: ['C2H2Br2'] },
+      { name: 'C6H6+Br2(FeBr3)', reactants: [['苯', 'c1ccccc1'], ['Br2', 'BrBr'], ['FeBr3', 'Br[Fe](Br)Br']], expectFormulas: ['C6H5Br'] },
+      { name: 'C6H6+HNO3(H2SO4)', reactants: [['苯', 'c1ccccc1'], ['浓硝酸', 'O=[N+]([O-])O'], ['浓硫酸', 'OS(=O)(=O)O']], expectFormulas: ['C6H5NO2'] },
+      { name: 'C6H6+H2(Ni,Δ)', reactants: [['苯', 'c1ccccc1'], ['H2', '[H][H]'], ['Ni', '[Ni]']], cond: { tempK: 453 }, expectFormulas: ['C6H12'] },
+      { name: 'C2H5Br+NaOH(H2O,Δ)', reactants: [['溴乙烷', 'CCBr'], ['NaOH', '[Na+].[OH-]']], cond: { solvent: 'water', tempK: 353 }, expectFormulas: ['C2H6O'] },
+      { name: 'C2H5Br+NaOH(EtOH,Δ)', reactants: [['溴乙烷', 'CCBr'], ['NaOH', '[Na+].[OH-]']], cond: { solvent: 'protic_alcohol', tempK: 353 }, expectFormulas: ['C2H4'] },
+      { name: 'C2H5OH+Na', reactants: [['乙醇', 'CCO'], ['Na', '[Na]']], expectFormulas: ['H2'] },
+      { name: 'C2H5OH+O2(Cu,Δ)', reactants: [['乙醇', 'CCO'], ['O2', 'O=O'], ['Cu', '[Cu]']], cond: { tempK: 473 }, expectFormulas: ['C2H4O'] },
+      { name: 'C2H5OH(浓H2SO4,170°C)', reactants: [['乙醇', 'CCO'], ['浓硫酸', 'OS(=O)(=O)O']], cond: { tempK: 443 }, expectFormulas: ['C2H4'] },
+      { name: 'CH3COOH+C2H5OH', reactants: [['乙酸', 'CC(=O)O'], ['乙醇', 'CCO'], ['浓硫酸', 'OS(=O)(=O)O']], cond: { tempK: 363 }, expectFormulas: ['C4H8O2'] },
+      { name: 'CH3COOC2H5+NaOH', reactants: [['乙酸乙酯', 'CCOC(=O)C'], ['NaOH', '[Na+].[OH-]']], cond: { solvent: 'water', tempK: 353 }, expectFormulas: ['C2H6O', 'C2H3NaO2'] },
+      { name: 'C6H5OH+NaOH', reactants: [['苯酚', 'Oc1ccccc1'], ['NaOH', '[Na+].[OH-]']], expectFormulas: ['H2O'] },
+      { name: 'C6H5OH+Br2(水)', reactants: [['苯酚', 'Oc1ccccc1'], ['Br2', 'BrBr']], expectFormulas: ['C6H3Br3O'] },
+    ];
+    const hsFails: string[] = [];
+    for (let i = 0; i < hsCases.length; i++) {
+      const c = hsCases[i];
+      const nodes = c.reactants.map(([t, s], idx) => mkHsNode(`hs${i}_${idx}`, t, s));
+      const res = deduceUniverseSandboxReaction(nodes, c.cond as never);
+      const forms = res.newNodes.map((n) => computeSummary(n.graph).formula);
+      if (!res.matched || !c.expectFormulas.every((ef) => forms.includes(ef))) {
+        hsFails.push(`${c.name} => [${forms.join(',')}]`);
+      }
+    }
+    if (hsFails.length > 0) {
+      throw new Error(`High-school chemistry Web suite failures (${hsFails.length}): ${hsFails.join('; ')}`);
+    }
+    results.push({
+      name: '回归测试 #135（高中化学全册 62 反应 Web 端 100% 通过：金属 26 + 非金属 18 + 有机 18）',
+      ok: true,
+      detail: `62/62 PASS (100%)`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #135（高中化学全册 62 反应 Web 端 100% 通过：金属 26 + 非金属 18 + 有机 18）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

@@ -337,7 +337,7 @@ export interface Stage2CandidateEval {
   deltaGKjMol: number | null;
   deltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est';
   deltaGDaggerKjMol?: number | null;
-  barrierSource?: 'GFN2-xTB --path' | null;
+  barrierSource?: 'GFN2-xTB --path' | 'Barrier-GNN' | null;
   reactionLabel?: string;
   isRuleMatch?: boolean;
   atomMismatchWarning?: string;
@@ -1344,8 +1344,15 @@ export function deduceUniverseSandboxReaction(
       gated.title.includes('酸碱质子转移成盐') &&
       selectedNodes.some((n) => {
         const f = computeSummary(n.graph).formula;
-        return f === 'CCaO3' || f === 'Na2O3S';
-      }));
+        return f === 'CCaO3' || f === 'Na2O3S' || f === 'CNa2O3' || f === 'CK2O3';
+      })) ||
+    (selectedNodes.length === 2 &&
+      (!rawConditions?.solvent || rawConditions.solvent === 'water' || rawConditions.solvent === 'neat') &&
+      selectedNodes.some((n) => computeSummary(n.graph).formula === 'C6H6O') &&
+      selectedNodes.some((n) => computeSummary(n.graph).formula === 'Br2')) ||
+    (selectedNodes.length === 2 &&
+      selectedNodes.some((n) => computeSummary(n.graph).formula === 'Fe') &&
+      selectedNodes.some((n) => computeSummary(n.graph).formula === 'Cl2'));
   if (shouldTryGeneral && selectedNodes.length >= 2) {
     const condNorm = normalizeSandboxConditions(rawConditions);
     const generalRes = deduceGeneralInorganicAndOrganicRules(selectedNodes, condNorm);

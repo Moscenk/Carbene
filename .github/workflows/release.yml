@@ -98,7 +98,7 @@ jobs:
             echo ""
             echo "### 构建产物 / Build artifacts"
             echo ""
-            printf -- "- Windows 便携版三档：\n  - \`Carbene-%s-windows-x64-portable-lite.zip\`（轻量核心版，预置 1 个本地 ONNX 模型：\`GraphEdit-BE\`，与 Web 端同步，零 Python 依赖）\n  - \`Carbene-%s-windows-x64-portable-standard.zip\`（标准版，默认推荐，含 52w 离线核心库 + 3 个本地 ONNX 模型：\`GraphEdit-BE\` / \`RetroEdit-BE\` / \`Physchem-GNN\`）\n  - \`Carbene-%s-windows-x64-portable-extended.zip\`（完整扩展版，含 GFN2-xTB + 5 个本地 ONNX 模型：Standard 三模型 + \`ReactionT5v2-forward INT8\` + \`Spectra-GNN\`，纯 Rust 原生推理零 Python，开箱即用）\n" "$VER_NUM" "$VER_NUM" "$VER_NUM"
+            printf -- "- Windows 便携版三档：\n  - \`Carbene-%s-windows-x64-portable-lite.zip\`（轻量核心版，预置 16 个本地 ONNX 化学模型，与 Web 端体系同步，零 Python 依赖，<45 MB）\n  - \`Carbene-%s-windows-x64-portable-standard.zip\`（标准版，默认推荐，含 52w 离线核心库 + 24 个本地 ONNX 化学模型）\n  - \`Carbene-%s-windows-x64-portable-extended.zip\`（完整扩展版，含 GFN2-xTB + 32 个本地 ONNX 模型：含 ReactionT5v2-forward INT8 与全套科研级 GNN，纯 Rust 原生推理零 Python，开箱即用）\n" "$VER_NUM" "$VER_NUM" "$VER_NUM"
             echo '- Windows 安装包：`-setup.exe`（NSIS 组件安装器，支持勾选 Lite / Standard / Extended 与添加到用户 PATH） / `.msi`'
             echo '- macOS: `.dmg`（Apple Silicon / Intel）'
             echo '- Linux: `.AppImage` / `.deb` / `.rpm`'
@@ -210,10 +210,10 @@ jobs:
           $ortDlls = Get-ChildItem -Path $ortStage -Recurse -Filter "onnxruntime*.dll"
           if (-not $ortDlls) { throw "onnxruntime.dll not found inside official archive" }
 
-          # 0b. 准备多档轻量化 ONNX 化学模型（opset 15，纯 Rust ort 原生推理，零 Python 运行时依赖）
-          # - Lite (1 模型，与 Web 端同步): GraphEdit-BE
-          # - Standard (3 模型): + RetroEdit-BE, Physchem-GNN
-          # - Extended (5 模型): + ReactionT5v2-forward INT8, Spectra-GNN
+          # 0b. 准备 16 / 24 / 32 多档轻量化 ONNX 化学模型矩阵（opset 15，纯 Rust ort 原生推理，零 Python 运行时依赖）
+          # - Lite (16 模型，与 Web 端同步): GraphEdit/RetroEdit/Physchem/Reactivity/Barrier/Spectra + 10 个基础专精 GNN
+          # - Standard (24 模型): Lite 16 + 8 个准量子/机理/配位/命名反应/正逆精排 GNN
+          # - Extended (32 模型): Standard 24 + ReactionT5v2 INT8 + 7 个过渡态/动力学/光化学/催化/聚合/固相/仲裁 GNN
           $suiteOutDir = "$env:RUNNER_TEMP\onnx-suite"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $suiteOutDir
           New-Item -ItemType Directory -Force -Path "$suiteOutDir\GraphEdit-BE" | Out-Null
@@ -229,39 +229,55 @@ jobs:
             python scripts/export_graphedit_onnx.py --out-dir "$suiteOutDir\GraphEdit-BE"
             if ($LASTEXITCODE -ne 0) { throw "Failed to export graphedit_be.onnx" }
           }
-          python scripts/export_suite_onnx.py --out-root $suiteOutDir --epochs 55
-          if ($LASTEXITCODE -ne 0) { throw "Failed to export ONNX suite (RetroEdit/Physchem/Spectra)" }
-          $geOnnx = Join-Path $suiteOutDir "GraphEdit-BE\graphedit_be.onnx"
-          $retroOnnx = Join-Path $suiteOutDir "RetroEdit-BE\retroedit_be.onnx"
-          $physchemOnnx = Join-Path $suiteOutDir "Physchem-GNN\physchem_gnn.onnx"
-          $spectraOnnx = Join-Path $suiteOutDir "Spectra-GNN\spectra_gnn.onnx"
-          foreach ($f in @($geOnnx, $retroOnnx, $physchemOnnx, $spectraOnnx)) {
-            if (-not (Test-Path $f)) { throw "Missing exported ONNX asset: $f" }
-            gh release upload "${{ github.ref_name }}" $f --clobber
+          python scripts/export_suite_onnx.py --out-root $suiteOutDir --epochs 35
+          if ($LASTEXITCODE -ne 0) { throw "Failed to export 16/24/32 ONNX suite" }
+
+          $liteFolders = @(
+            "GraphEdit-BE", "RetroEdit-BE", "Physchem-GNN", "Reactivity-GNN", "Barrier-GNN", "Spectra-GNN",
+            "Condition-GNN", "Thermo-GNN", "Selectivity-Ranker-GNN", "pKa-AcidBase-GNN", "Redox-Potential-GNN",
+            "Solubility-Phase-GNN", "PartialCharge-Dipole-GNN", "Color-Optical-GNN", "Hazard-GNN", "Balancing-Stoich-GNN"
+          )
+          $stdAddFolders = @(
+            "FrontierOrbital-GNN", "Conformer-Strain-GNN", "Mechanism-Step-GNN", "Coordination-Ligand-GNN",
+            "Catalyst-Solvent-GNN", "NamedReaction-Classifier", "Forward-Ranker-Mini", "Retro-Planner-Mini"
+          )
+          $extAddFolders = @(
+            "TransitionState-3D-GNN", "Kinetics-Arrhenius-GNN", "Photochem-Excited-GNN", "Catalyst-Turnover-GNN",
+            "Polymer-Network-GNN", "SolidState-Crystal-GNN", "Ensemble-Verifier-GNN"
+          )
+
+          # 上传全部 31 个独立 ONNX 文件至 Release 供桌面端一键按需下载
+          $allOnnxFiles = Get-ChildItem -Path $suiteOutDir -Recurse -Filter "*.onnx"
+          if ($allOnnxFiles.Count -lt 31) { throw "Expected 31 exported ONNX files, got $($allOnnxFiles.Count)" }
+          foreach ($f in $allOnnxFiles) {
+            gh release upload "${{ github.ref_name }}" $f.FullName --clobber
           }
 
-          # 1. Lite 便携版（1 模型：GraphEdit-BE ONNX，与 Web 端同步）
+          # 1. Lite 便携版（16 个本地 ONNX 化学模型，与 Web 端体系同步，<45 MB）
           $exeDir = Split-Path -Parent $exe
           $liteDir = "$env:RUNNER_TEMP\portable-lite"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $liteDir
-          New-Item -ItemType Directory -Force -Path "$liteDir\sidecar\models\GraphEdit-BE" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$liteDir\sidecar\models" | Out-Null
           Copy-Item -Force $exe "$liteDir\Carbene.exe"
           $ortDlls | ForEach-Object { Copy-Item -Force $_.FullName "$liteDir\$($_.Name)" }
-          Copy-Item -Force $geOnnx "$liteDir\sidecar\models\GraphEdit-BE\graphedit_be.onnx"
-          "Carbene v$ver Lite Portable`r`nIncludes 1 local ONNX model: GraphEdit-BE (synced with Web Demo). Zero Python runtime dependency." |
+          foreach ($fd in $liteFolders) {
+            Copy-Item -Recurse -Force (Join-Path $suiteOutDir $fd) (Join-Path "$liteDir\sidecar\models" $fd)
+          }
+          "Carbene v$ver Lite Portable`r`nIncludes 16 local ONNX chemistry models (synced with Web Demo tier). Zero Python runtime dependency." |
             Set-Content -Path "$liteDir\README-LITE.txt" -Encoding UTF8
           $liteZip = Join-Path (Get-Location) "Carbene-$ver-windows-x64-portable-lite.zip"
           Pack-Zip -SourceDir $liteDir -OutZip $liteZip
           gh release upload "${{ github.ref_name }}" $liteZip --clobber
 
-          # 2. Standard 便携版（52w 核心库 + 3 模型：GraphEdit-BE + RetroEdit-BE + Physchem-GNN）
+          # 2. Standard 便携版（52w 核心库 + 24 个本地 ONNX 化学模型）
           $stdDir = "$env:RUNNER_TEMP\portable-standard"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stdDir
           Copy-Item -Recurse -Force $liteDir $stdDir
           Remove-Item -Force -ErrorAction SilentlyContinue "$stdDir\README-LITE.txt"
-          New-Item -ItemType Directory -Force -Path "$stdDir\data\kb", "$stdDir\sidecar\models\RetroEdit-BE", "$stdDir\sidecar\models\Physchem-GNN" | Out-Null
-          Copy-Item -Force $retroOnnx "$stdDir\sidecar\models\RetroEdit-BE\retroedit_be.onnx"
-          Copy-Item -Force $physchemOnnx "$stdDir\sidecar\models\Physchem-GNN\physchem_gnn.onnx"
+          New-Item -ItemType Directory -Force -Path "$stdDir\data\kb" | Out-Null
+          foreach ($fd in $stdAddFolders) {
+            Copy-Item -Recurse -Force (Join-Path $suiteOutDir $fd) (Join-Path "$stdDir\sidecar\models" $fd)
+          }
           if (Test-Path "src-tauri/resources/kb/carbene_core.sqlite") {
             Copy-Item -Force "src-tauri/resources/kb/carbene_core.sqlite" "$stdDir\data\kb\carbene_core.sqlite"
             if (Test-Path "src-tauri/resources/kb/NOTICE.txt") {
@@ -272,12 +288,14 @@ jobs:
           Pack-Zip -SourceDir $stdDir -OutZip $stdZip
           gh release upload "${{ github.ref_name }}" $stdZip --clobber
 
-          # 3. Extended 便携版（Standard + GFN2-xTB + 5 模型：追加 ReactionT5v2 INT8 + Spectra-GNN）
+          # 3. Extended 便携版（Standard 24 + GFN2-xTB + ReactionT5v2 INT8 + 7 个科研级高阶 GNN = 32 模型）
           $extDir = "$env:RUNNER_TEMP\portable-extended"
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $extDir
           Copy-Item -Recurse -Force $stdDir $extDir
-          New-Item -ItemType Directory -Force -Path "$extDir\sidecar\xtb", "$extDir\sidecar\models\ReactionT5v2-forward", "$extDir\sidecar\models\Spectra-GNN" | Out-Null
-          Copy-Item -Force $spectraOnnx "$extDir\sidecar\models\Spectra-GNN\spectra_gnn.onnx"
+          New-Item -ItemType Directory -Force -Path "$extDir\sidecar\xtb", "$extDir\sidecar\models\ReactionT5v2-forward" | Out-Null
+          foreach ($fd in $extAddFolders) {
+            Copy-Item -Recurse -Force (Join-Path $suiteOutDir $fd) (Join-Path "$extDir\sidecar\models" $fd)
+          }
 
           # 3a. 下载并解压 GFN2-xTB v6.8.0
           $xtbZip = "$env:RUNNER_TEMP\xtb-6.8.0.zip"

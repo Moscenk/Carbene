@@ -1034,6 +1034,47 @@ pub fn predict_spectra_offline(
 }
 
 #[tauri::command]
+pub fn predict_reactivity_offline(
+    app: AppHandle,
+    smiles: String,
+) -> Result<crate::sidecar_onnx_suite::ReactivityPredictionResult, String> {
+    crate::sidecar_onnx_suite::predict_reactivity_offline_impl(&app, &smiles)
+}
+
+#[tauri::command]
+pub fn predict_barrier_offline(
+    app: AppHandle,
+    smiles: String,
+) -> Result<crate::sidecar_onnx_suite::BarrierPredictionResult, String> {
+    crate::sidecar_onnx_suite::predict_barrier_offline_impl(&app, &smiles)
+}
+
+#[tauri::command]
+pub fn predict_suite_model_offline(
+    app: AppHandle,
+    model_key: String,
+    smiles: String,
+) -> Result<crate::sidecar_onnx_suite::SpecializedPredictionResult, String> {
+    crate::sidecar_onnx_suite::predict_suite_model_offline_impl(&app, &model_key, &smiles)
+}
+
+#[tauri::command]
+pub async fn download_onnx_suite_model(
+    app: AppHandle,
+    model_key: String,
+) -> Result<crate::sidecar_onnx_suite::OnnxSuiteStatus, String> {
+    crate::sidecar_onnx_suite::download_onnx_suite_model_impl(&app, &model_key).await
+}
+
+#[tauri::command]
+pub async fn download_onnx_suite_tier(
+    app: AppHandle,
+    tier: String,
+) -> Result<crate::sidecar_onnx_suite::OnnxSuiteStatus, String> {
+    crate::sidecar_onnx_suite::download_onnx_suite_tier_impl(&app, &tier).await
+}
+
+#[tauri::command]
 pub fn save_crash_autosave(app: AppHandle, snapshot_json: String) -> Result<String, String> {
     crate::storage::save_crash_autosave_json(&app, &snapshot_json)
 }

@@ -263,7 +263,24 @@ export function deduceSingleReactantThermalDecomposition(
   cond: SandboxReactionConditions
 ): SandboxDeductionResult | null {
   const f = computeSummary(node.graph).formula;
-  // 1. 碳酸氢盐热分解：2 MHCO3 -> M2CO3 + CO2 + H2O
+  // 1. 碳酸氢盐热分解：2 MHCO3 -> M2CO3 + CO2 + H2O；NH4HCO3 -> NH3 + CO2 + H2O
+  if (f === 'CH5NO3' && cond.tempK >= 333) {
+    return buildBalancedResult({
+      reactantNodes: [node],
+      products: [
+        { title: '氨气 (NH₃)', graph: mkGraph('gr-nh3-td', [{ id: 1, z: 7, x: 0, y: 0, ih: 3, lp: 1 }], []) },
+        { title: '二氧化碳', graph: gCO2() },
+        { title: '水 (H₂O)', graph: gH2O() },
+      ],
+      title: '碳酸氢铵受热分解（NH₄HCO₃ —[Δ]→ NH₃↑ + CO₂↑ + H₂O）',
+      summary: `在 ${cond.tempK} K 加热条件下，碳酸氢铵彻底分解为氨气、二氧化碳与水蒸气。`,
+      stepLabel: '热分解',
+      reagentsText: `${cond.tempK} K 加热`,
+      reactionClass: 'thermal_decomposition',
+      deltaGKjMol: -18,
+      cond,
+    });
+  }
   if ((f === 'CHNaO3' || f === 'CHKO3') && cond.tempK >= 380) {
     const mz = f === 'CHNaO3' ? 11 : 19;
     const mSym = mz === 11 ? 'Na' : 'K';
@@ -342,7 +359,48 @@ export function deduceGeneralInorganicAndOrganicRules(
   const baoh2 = get('BaH2O2');
   const baseNode = naoh ?? koh ?? caoh2 ?? baoh2;
 
-  // === 1. 三组分：Cl2 + SO2 + H2O -> H2SO4 + 2 HCl；KMnO4 + H2O2 + H2SO4 ===
+  // === 1. 三组分：Al + NaOH/KOH + H2O；Cl2 + SO2 + H2O -> H2SO4 + 2 HCl；KMnO4 + H2O2 + H2SO4 ===
+  if (get('Al') && (naoh || koh) && h2o && selectedNodes.length === 3) {
+    const alk = (naoh ?? koh)!;
+    const alkZ = naoh ? 11 : 19;
+    const alkSym = naoh ? 'Na' : 'K';
+    const gAlum = mkGraph(
+      `gr-malo2-3c-${alkZ}`,
+      [
+        { id: 1, z: alkZ, x: -72, y: 0, fc: 1 },
+        { id: 2, z: 13, x: 0, y: 0 },
+        { id: 3, z: 8, x: 42, y: -24, lp: 2 },
+        { id: 4, z: 8, x: 42, y: 24, fc: -1, lp: 3 },
+      ],
+      [
+        { from: 2, to: 3, order: 2 },
+        { from: 2, to: 4, order: 1 },
+      ]
+    );
+    const gH2Local = mkGraph(
+      'gr-h2-3c',
+      [
+        { id: 1, z: 1, x: -16, y: 0 },
+        { id: 2, z: 1, x: 16, y: 0 },
+      ],
+      [{ from: 1, to: 2, order: 1 }]
+    );
+    return buildBalancedResult({
+      reactantNodes: [get('Al')!, alk, h2o],
+      products: [
+        { title: `偏铝酸${alkSym === 'Na' ? '钠' : '钾'} (${alkSym}AlO₂)`, graph: gAlum },
+        { title: '氢气 (H₂)', graph: gH2Local },
+      ],
+      explicitCoeffs: { reactantCoeffs: [2, 2, 2], productCoeffs: [2, 3] },
+      title: `铝与强碱溶液反应（2 Al + 2 ${alkSym}OH + 2 H₂O → 2 ${alkSym}AlO₂ + 3 H₂↑）`,
+      summary: '铝为两性金属，与强碱水溶液反应生成偏铝酸盐（四羟基合铝酸盐）并放出氢气。',
+      stepLabel: '两性金属溶碱',
+      reagentsText: '水相强碱',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -420,
+      cond,
+    });
+  }
   if (get('KMnO4') && get('H2O2') && h2so4 && selectedNodes.length === 3) {
     return buildBalancedResult({
       reactantNodes: [get('KMnO4')!, get('H2O2')!, h2so4],
@@ -471,10 +529,55 @@ export function deduceGeneralInorganicAndOrganicRules(
     }
   }
 
-  // === 2b. 通用有机图重写（炔烃加成、烯烃水合、醇脱水/催化氧化、醛氧化、卤代烃醇碱消去、芳烃混酸硝化、酯酸水解、烷烃卤代、有机物燃烧） ===
+  // === 2b. 通用有机图重写（炔烃加成、烯烃水合、醇脱水/催化氧化、醛氧化、卤代烃醇碱消去、芳烃混酸硝化、苯酚三溴代、酯酸水解、烷烃卤代、有机物燃烧） ===
   {
-    const orgNode = selectedNodes.find((n) => n.graph.atoms.some((a) => a.atomic_num === 6) && !['CO2', 'CO', 'CH2O3', 'CNa2O3', 'CHNaO3', 'CCaO3', 'CK2O3'].includes(computeSummary(n.graph).formula));
+    const orgNode = selectedNodes.find((n) => n.graph.atoms.some((a) => a.atomic_num === 6) && !['C', 'CO2', 'CO', 'CH2O3', 'CNa2O3', 'CHNaO3', 'CCaO3', 'CK2O3', 'CH5NO3'].includes(computeSummary(n.graph).formula));
     if (orgNode) {
+      // (a0) 苯酚 + 溴水（水相/无溶剂）：直接邻对位三溴代生成 2,4,6-三溴苯酚白色沉淀 + 3 HBr
+      if (computeSummary(orgNode.graph).formula === 'C6H6O' && selectedNodes.length === 2 && get('Br2') && (!cond.solvent || cond.solvent === 'water' || cond.solvent === 'neat')) {
+        const br2N = get('Br2')!;
+        const gTriBr = mkGraph(
+          'gr-tribromophenol',
+          [
+            { id: 1, z: 6, x: 0, y: -44 },
+            { id: 2, z: 6, x: 38, y: -22 },
+            { id: 3, z: 6, x: 38, y: 22, ih: 1 },
+            { id: 4, z: 6, x: 0, y: 44 },
+            { id: 5, z: 6, x: -38, y: 22, ih: 1 },
+            { id: 6, z: 6, x: -38, y: -22 },
+            { id: 7, z: 8, x: 0, y: -88, ih: 1, lp: 2 },
+            { id: 8, z: 35, x: 76, y: -44, lp: 3 },
+            { id: 9, z: 35, x: 0, y: 88, lp: 3 },
+            { id: 10, z: 35, x: -76, y: -44, lp: 3 },
+          ],
+          [
+            { from: 1, to: 2, order: 4 },
+            { from: 2, to: 3, order: 4 },
+            { from: 3, to: 4, order: 4 },
+            { from: 4, to: 5, order: 4 },
+            { from: 5, to: 6, order: 4 },
+            { from: 6, to: 1, order: 4 },
+            { from: 1, to: 7, order: 1 },
+            { from: 2, to: 8, order: 1 },
+            { from: 4, to: 9, order: 1 },
+            { from: 6, to: 10, order: 1 },
+          ]
+        );
+        return buildBalancedResult({
+          reactantNodes: [orgNode, br2N],
+          products: [
+            { title: '2,4,6-三溴苯酚 (白色沉淀)', graph: gTriBr },
+            { title: '溴化氢 (HBr)', graph: gHX(35), spinLabel: '副产物' },
+          ],
+          title: '苯酚与浓溴水取代（C₆H₅OH + 3 Br₂ → 2,4,6-三溴苯酚↓ + 3 HBr）',
+          summary: '酚羟基强烈活化苯环邻、对位，无需催化剂即可与溴水迅速生成白色 2,4,6-三溴苯酚沉淀。',
+          stepLabel: '芳环三溴代',
+          reagentsText: '浓溴水',
+          reactionClass: 'organic_sear',
+          deltaGKjMol: -145,
+          cond,
+        });
+      }
       const orgG = orgNode.graph;
       const orgMap = new Map(orgG.atoms.map((a) => [a.id, a]));
       const orgAdj = new Map<number, Array<{ to: number; order: number; bondId: number; isArom: boolean }>>();
@@ -1005,6 +1108,26 @@ export function deduceGeneralInorganicAndOrganicRules(
         }
       }
     }
+  }
+
+  // 碳酸氢铵受热分解（NH4HCO3 (Δ) -> NH3↑ + CO2↑ + H2O）
+  const nh4hco3Single = get('CH5NO3');
+  if (nh4hco3Single && selectedNodes.length === 1 && cond.tempK >= 333) {
+    return buildBalancedResult({
+      reactantNodes: [nh4hco3Single],
+      products: [
+        { title: '氨气 (NH₃)', graph: gNH3() },
+        { title: '二氧化碳 (CO₂)', graph: gCO2() },
+        { title: '水 (H₂O)', graph: gH2O() },
+      ],
+      title: '碳酸氢铵受热分解（NH₄HCO₃ → NH₃↑ + CO₂↑ + H₂O）',
+      summary: '碳铵热稳定性差，受热直接分解为氨气、二氧化碳和水蒸气，无固体残渣。',
+      stepLabel: '热分解',
+      reagentsText: '加热分解',
+      reactionClass: 'thermal_decomp',
+      deltaGKjMol: -18,
+      cond,
+    });
   }
 
   if (selectedNodes.length !== 2) return null;
@@ -2242,6 +2365,391 @@ export function deduceGeneralInorganicAndOrganicRules(
       reagentsText: '浓盐酸氧化',
       reactionClass: 'inorganic_redox_fast',
       deltaGKjMol: -220,
+      cond,
+    });
+  }
+
+  // === 12d. 高中化学全册通用无机通则补全（两性铝碱、金属/卤素置换、浓酸氧化铜碳、漂白粉、铵盐制氨与分解、SiO2 碱溶、Mg+CO2）===
+  const gAluminate = (alkaliZ: number) =>
+    mkGraph(
+      `gr-malo2-${alkaliZ}`,
+      [
+        { id: 1, z: alkaliZ, x: -72, y: 0, fc: 1 },
+        { id: 2, z: 13, x: 0, y: 0 },
+        { id: 3, z: 8, x: 42, y: -24, lp: 2 },
+        { id: 4, z: 8, x: 42, y: 24, fc: -1, lp: 3 },
+      ],
+      [
+        { from: 2, to: 3, order: 2 },
+        { from: 2, to: 4, order: 1 },
+      ]
+    );
+  const gSilicate = (alkaliZ: number) =>
+    mkGraph(
+      `gr-m2sio3-${alkaliZ}`,
+      [
+        { id: 1, z: alkaliZ, x: -84, y: -24, fc: 1 },
+        { id: 2, z: alkaliZ, x: -84, y: 24, fc: 1 },
+        { id: 3, z: 14, x: 0, y: 0 },
+        { id: 4, z: 8, x: 42, y: 0, lp: 2 },
+        { id: 5, z: 8, x: -24, y: -38, fc: -1, lp: 3 },
+        { id: 6, z: 8, x: -24, y: 38, fc: -1, lp: 3 },
+      ],
+      [
+        { from: 3, to: 4, order: 2 },
+        { from: 3, to: 5, order: 1 },
+        { from: 3, to: 6, order: 1 },
+      ]
+    );
+  const gSulfateSalt = (metalZ: number, valence: 1 | 2) =>
+    valence === 2
+      ? mkGraph(
+          `gr-mso4-${metalZ}`,
+          [
+            { id: 1, z: metalZ, x: -84, y: 0, fc: 2 },
+            { id: 2, z: 16, x: 10, y: 0 },
+            { id: 3, z: 8, x: 10, y: -42, lp: 2 },
+            { id: 4, z: 8, x: 10, y: 42, lp: 2 },
+            { id: 5, z: 8, x: -32, y: 0, fc: -1, lp: 3 },
+            { id: 6, z: 8, x: 52, y: 0, fc: -1, lp: 3 },
+          ],
+          [
+            { from: 2, to: 3, order: 2 },
+            { from: 2, to: 4, order: 2 },
+            { from: 2, to: 5, order: 1 },
+            { from: 2, to: 6, order: 1 },
+          ]
+        )
+      : mkGraph(
+          `gr-m2so4-${metalZ}`,
+          [
+            { id: 1, z: metalZ, x: -90, y: -28, fc: 1 },
+            { id: 2, z: metalZ, x: -90, y: 28, fc: 1 },
+            { id: 3, z: 16, x: 10, y: 0 },
+            { id: 4, z: 8, x: 10, y: -42, lp: 2 },
+            { id: 5, z: 8, x: 10, y: 42, lp: 2 },
+            { id: 6, z: 8, x: -32, y: 0, fc: -1, lp: 3 },
+            { id: 7, z: 8, x: 52, y: 0, fc: -1, lp: 3 },
+          ],
+          [
+            { from: 3, to: 4, order: 2 },
+            { from: 3, to: 5, order: 2 },
+            { from: 3, to: 6, order: 1 },
+            { from: 3, to: 7, order: 1 },
+          ]
+        );
+  const gMetalOxide = (metalZ: number) =>
+    mkGraph(
+      `gr-mo-${metalZ}`,
+      [
+        { id: 1, z: metalZ, x: -24, y: 0, fc: 2 },
+        { id: 2, z: 8, x: 24, y: 0, fc: -2, lp: 4 },
+      ],
+      []
+    );
+  const gCaClO2 = () =>
+    mkGraph(
+      'gr-caclo2',
+      [
+        { id: 1, z: 20, x: 0, y: -36, fc: 2 },
+        { id: 2, z: 8, x: -48, y: 18, fc: -1, lp: 3 },
+        { id: 3, z: 17, x: -90, y: 18, lp: 3 },
+        { id: 4, z: 8, x: 48, y: 18, fc: -1, lp: 3 },
+        { id: 5, z: 17, x: 90, y: 18, lp: 3 },
+      ],
+      [
+        { from: 2, to: 3, order: 1 },
+        { from: 4, to: 5, order: 1 },
+      ]
+    );
+  const gCarbon = () => mkGraph('gr-c-hs', [{ id: 1, z: 6, x: 0, y: 0 }], []);
+
+  const naohNode = get('HNaO');
+  const kohNode = get('HKO');
+  const alkaliNode = naohNode ?? kohNode;
+  const alkaliZ = naohNode ? 11 : 19;
+  const alkaliSym = naohNode ? 'Na' : 'K';
+  const caoh2Node = get('CaH2O2');
+  const al2o3Node = get('Al2O3');
+  const aloh3Node = get('AlH3O3');
+  const cuso4Node = get('CuO4S');
+  const mgNode = get('Mg');
+  const co2HsNode = get('CO2');
+  const cl2HsNode = get('Cl2');
+  const br2HsNode = get('Br2');
+  const nh4clNode = get('ClH4N');
+  const cElemNode = get('C');
+  const sio2Node = get('O2Si');
+  const h2so4Node = get('H2O4S');
+
+  // 12d-1: 两性铝/氧化铝/氢氧化铝 + 强碱 (NaOH/KOH)
+  if (alNode && alkaliNode && (selectedNodes.length === 2 || (selectedNodes.length === 3 && h2o))) {
+    const rNodes = h2o ? [alNode, alkaliNode, h2o] : [alNode, alkaliNode];
+    return buildBalancedResult({
+      reactantNodes: rNodes,
+      products: [
+        { title: `偏铝酸${alkaliSym === 'Na' ? '钠' : '钾'} (${alkaliSym}AlO₂)`, graph: gAluminate(alkaliZ) },
+        { title: '氢气 (H₂)', graph: gH2() },
+      ],
+      explicitCoeffs: h2o
+        ? { reactantCoeffs: [2, 2, 2], productCoeffs: [2, 3] }
+        : { reactantCoeffs: [2, 2], productCoeffs: [2, 3] },
+      title: `铝与强碱溶液反应（2 Al + 2 ${alkaliSym}OH + 2 H₂O → 2 ${alkaliSym}AlO₂ + 3 H₂↑）`,
+      summary: '铝为两性金属，与强碱水溶液反应生成偏铝酸盐（四羟基合铝酸盐）并放出氢气。',
+      stepLabel: '两性金属溶碱',
+      reagentsText: '水相强碱',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -420,
+      cond,
+    });
+  }
+  if (al2o3Node && alkaliNode && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [al2o3Node, alkaliNode],
+      products: [
+        { title: `偏铝酸${alkaliSym === 'Na' ? '钠' : '钾'} (${alkaliSym}AlO₂)`, graph: gAluminate(alkaliZ) },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: `两性氧化物氧化铝溶碱（Al₂O₃ + 2 ${alkaliSym}OH → 2 ${alkaliSym}AlO₂ + H₂O）`,
+      summary: '两性氧化物 Al₂O₃ 溶于强碱溶液生成偏铝酸盐和水。',
+      stepLabel: '两性酸碱反应',
+      reagentsText: '强碱溶解',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -64,
+      cond,
+    });
+  }
+  if (aloh3Node && alkaliNode && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [aloh3Node, alkaliNode],
+      products: [
+        { title: `偏铝酸${alkaliSym === 'Na' ? '钠' : '钾'} (${alkaliSym}AlO₂)`, graph: gAluminate(alkaliZ) },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: `氢氧化铝溶于强碱（Al(OH)₃ + ${alkaliSym}OH → ${alkaliSym}AlO₂ + 2 H₂O）`,
+      summary: '两性氢氧化物 Al(OH)₃ 与强碱中和生成可溶性偏铝酸盐。',
+      stepLabel: '两性中和',
+      reagentsText: '强碱溶解',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -48,
+      cond,
+    });
+  }
+
+  // 12d-2: 湿法炼铜 / 金属置换盐溶液（Fe/Zn/Mg + CuSO4 -> MSO4 + Cu）
+  const activeMetalForCu = feNode ?? get('Zn') ?? mgNode;
+  if (activeMetalForCu && cuso4Node && selectedNodes.length === 2) {
+    const mZ = activeMetalForCu === feNode ? 26 : activeMetalForCu === mgNode ? 12 : 30;
+    const mName = mZ === 26 ? '硫酸亚铁 (FeSO₄)' : mZ === 12 ? '硫酸镁 (MgSO₄)' : '硫酸锌 (ZnSO₄)';
+    const mSym = mZ === 26 ? 'Fe' : mZ === 12 ? 'Mg' : 'Zn';
+    return buildBalancedResult({
+      reactantNodes: [activeMetalForCu, cuso4Node],
+      products: [
+        { title: mName, graph: gSulfateSalt(mZ, 2) },
+        { title: '单质铜 (Cu)', graph: gMetal(29) },
+      ],
+      title: `湿法金属置换（${mSym} + CuSO₄ → ${mSym}SO₄ + Cu）`,
+      summary: `金属活动性 ${mSym} > Cu，单质 ${mSym} 从硫酸铜溶液中置换出红色单质铜。`,
+      stepLabel: '金属置换',
+      reagentsText: '水相置换',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -152,
+      cond,
+    });
+  }
+
+  // 12d-3: 铁与氯气化合（2 Fe + 3 Cl2 -> 2 FeCl3）
+  if (feNode && cl2HsNode && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [feNode, cl2HsNode],
+      products: [{ title: '氯化铁 (FeCl₃)', graph: gMetalHalide(26, 3, 17) }],
+      title: '铁在氯气中燃烧（2 Fe + 3 Cl₂ → 2 FeCl₃）',
+      summary: '氯气具有强氧化性，直接将变价金属铁氧化至最高价 +3 价生成棕褐色烟 FeCl₃。',
+      stepLabel: '化合氧化',
+      reagentsText: '加热/点燃',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -668,
+      cond,
+    });
+  }
+
+  // 12d-4: 铜 / 碳 + 浓硫酸 / 浓硝酸（加热强氧化）
+  if (cuHsNode && h2so4Node && selectedNodes.length === 2 && cond.tempK >= 350) {
+    return buildBalancedResult({
+      reactantNodes: [cuHsNode, h2so4Node],
+      products: [
+        { title: '硫酸铜 (CuSO₄)', graph: gSulfateSalt(29, 2) },
+        { title: '二氧化硫 (SO₂)', graph: gSO2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: '铜与浓硫酸加热反应（Cu + 2 H₂SO₄(浓) → CuSO₄ + SO₂↑ + 2 H₂O）',
+      summary: '加热条件下浓硫酸表现强氧化性与酸性，将铜氧化为 CuSO₄ 并放出 SO₂。',
+      stepLabel: '浓酸氧化',
+      reagentsText: '浓 H₂SO₄ 加热',
+      reactionClass: 'inorganic_redox_heated',
+      deltaGKjMol: -42,
+      cond,
+    });
+  }
+  if (cElemNode && h2so4Node && selectedNodes.length === 2 && cond.tempK >= 350) {
+    return buildBalancedResult({
+      reactantNodes: [cElemNode, h2so4Node],
+      products: [
+        { title: '二氧化碳 (CO₂)', graph: gCO2() },
+        { title: '二氧化硫 (SO₂)', graph: gSO2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: '木炭与浓硫酸共热（C + 2 H₂SO₄(浓) → CO₂↑ + 2 SO₂↑ + 2 H₂O）',
+      summary: '加热下浓硫酸将单质碳氧化为 CO₂，自身还原为 SO₂。',
+      stepLabel: '浓酸氧化',
+      reagentsText: '浓 H₂SO₄ 加热',
+      reactionClass: 'inorganic_redox_heated',
+      deltaGKjMol: -55,
+      cond,
+    });
+  }
+  if (cElemNode && hno3 && selectedNodes.length === 2 && cond.tempK >= 330) {
+    return buildBalancedResult({
+      reactantNodes: [cElemNode, hno3],
+      products: [
+        { title: '二氧化碳 (CO₂)', graph: gCO2() },
+        { title: '二氧化氮 (NO₂)', graph: gNO2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: '木炭与浓硝酸共热（C + 4 HNO₃(浓) → CO₂↑ + 4 NO₂↑ + 2 H₂O）',
+      summary: '加热下浓硝酸将单质碳氧化为 CO₂，同时放出红棕色 NO₂ 气体。',
+      stepLabel: '浓酸氧化',
+      reagentsText: '浓 HNO₃ 加热',
+      reactionClass: 'inorganic_redox_heated',
+      deltaGKjMol: -118,
+      cond,
+    });
+  }
+
+  // 12d-5: 镁在二氧化碳中燃烧（2 Mg + CO2 -> 2 MgO + C）
+  if (mgNode && co2HsNode && selectedNodes.length === 2 && cond.tempK >= 500) {
+    return buildBalancedResult({
+      reactantNodes: [mgNode, co2HsNode],
+      products: [
+        { title: '氧化镁 (MgO)', graph: gMetalOxide(12) },
+        { title: '单质碳 (C)', graph: gCarbon() },
+      ],
+      title: '镁在二氧化碳中燃烧（2 Mg + CO₂ → 2 MgO + C）',
+      summary: '点燃条件下活泼金属镁夺取 CO₂ 中的氧，生成白色 MgO 与黑色碳颗粒（故镁着火不可用 CO₂ 灭火）。',
+      stepLabel: '高温还原',
+      reagentsText: '点燃',
+      reactionClass: 'inorganic_redox_heated',
+      deltaGKjMol: -744,
+      cond,
+    });
+  }
+
+  // 12d-6: 氯气与石灰乳制漂白粉（2 Cl2 + 2 Ca(OH)2 -> CaCl2 + Ca(ClO)2 + 2 H2O）
+  if (cl2HsNode && caoh2Node && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [cl2HsNode, caoh2Node],
+      products: [
+        { title: '氯化钙 (CaCl₂)', graph: gMetalHalide(20, 2, 17) },
+        { title: '次氯酸钙 (Ca(ClO)₂)', graph: gCaClO2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: '工业制漂白粉（2 Cl₂ + 2 Ca(OH)₂ → CaCl₂ + Ca(ClO)₂ + 2 H₂O）',
+      summary: '氯气与冷石灰乳发生歧化反应，生成以次氯酸钙为有效成分的漂白粉。',
+      stepLabel: '卤素歧化',
+      reagentsText: '冷石灰乳',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: -190,
+      cond,
+    });
+  }
+
+  // 12d-7: 卤素单质置换（Cl2 + KI/NaI -> KCl/NaCl + I2; Br2 + KI -> KBr + I2）
+  const iodideSalt = kiNode ?? get('INa');
+  if ((cl2HsNode || br2HsNode) && iodideSalt && selectedNodes.length === 2) {
+    const halNode = (cl2HsNode ?? br2HsNode)!;
+    const halZ = cl2HsNode ? 17 : 35;
+    const catZ = kiNode ? 19 : 11;
+    const catSym = kiNode ? 'K' : 'Na';
+    const halSym = cl2HsNode ? 'Cl' : 'Br';
+    return buildBalancedResult({
+      reactantNodes: [halNode, iodideSalt],
+      products: [
+        { title: `${halZ === 17 ? '氯化' : '溴化'}${catZ === 19 ? '钾' : '钠'} (${catSym}${halSym})`, graph: gMetalHalide(catZ, 1, halZ) },
+        { title: '碘单质 (I₂)', graph: gI2() },
+      ],
+      title: `卤素置换反应（${halSym}₂ + 2 ${catSym}I → 2 ${catSym}${halSym} + I₂）`,
+      summary: `氧化性 ${halSym}₂ > I₂，${halSym}₂ 将 I⁻ 氧化置换出单质碘（遇淀粉变蓝）。`,
+      stepLabel: '卤素置换',
+      reagentsText: '水相置换',
+      reactionClass: 'inorganic_redox_fast',
+      deltaGKjMol: cl2HsNode ? -160 : -106,
+      cond,
+    });
+  }
+
+  // 12d-8: 实验室制氨气（2 NH4Cl + Ca(OH)2 (Δ) -> CaCl2 + 2 NH3↑ + 2 H2O）
+  if (nh4clNode && (caoh2Node || alkaliNode) && selectedNodes.length === 2) {
+    const baseN = (caoh2Node ?? alkaliNode)!;
+    const isCa = Boolean(caoh2Node);
+    return buildBalancedResult({
+      reactantNodes: [nh4clNode, baseN],
+      products: [
+        {
+          title: isCa ? '氯化钙 (CaCl₂)' : `氯化${alkaliSym === 'Na' ? '钠' : '钾'} (${alkaliSym}Cl)`,
+          graph: isCa ? gMetalHalide(20, 2, 17) : gMetalHalide(alkaliZ, 1, 17),
+        },
+        { title: '氨气 (NH₃)', graph: gNH3() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: isCa
+        ? '实验室制氨气（2 NH₄Cl + Ca(OH)₂ → CaCl₂ + 2 NH₃↑ + 2 H₂O）'
+        : `铵盐与强碱共热制氨（NH₄Cl + ${alkaliSym}OH → ${alkaliSym}Cl + NH₃↑ + H₂O）`,
+      summary: '铵盐与强碱共热发生复分解并逸出刺激性碱性气体 NH₃。',
+      stepLabel: '铵盐制氨',
+      reagentsText: '固相/水相加热',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -36,
+      cond,
+    });
+  }
+
+  // 12d-10: 二氧化硅与强碱溶液反应（SiO2 + 2 NaOH -> Na2SiO3 + H2O）
+  if (sio2Node && alkaliNode && selectedNodes.length === 2) {
+    return buildBalancedResult({
+      reactantNodes: [sio2Node, alkaliNode],
+      products: [
+        { title: `硅酸${alkaliSym === 'Na' ? '钠' : '钾'} (${alkaliSym}₂SiO₃)`, graph: gSilicate(alkaliZ) },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: `酸性氧化物二氧化硅溶碱（SiO₂ + 2 ${alkaliSym}OH → ${alkaliSym}₂SiO₃ + H₂O）`,
+      summary: 'SiO₂ 为酸性氧化物，与强碱反应生成水玻璃（硅酸钠）并粘结玻璃瓶塞。',
+      stepLabel: '酸碱反应',
+      reagentsText: '强碱反应',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -52,
+      cond,
+    });
+  }
+
+  // 12d-11: 碱金属碳酸盐 + 强酸（足量酸完全放出 CO2：Na2CO3/K2CO3 + 2 HCl -> 2 MCl + CO2↑ + H2O）
+  const alkaliCarbNode = get('CNa2O3', 'CK2O3');
+  if (alkaliCarbNode && hcl && selectedNodes.length === 2) {
+    const isNa = computeSummary(alkaliCarbNode.graph).formula === 'CNa2O3';
+    const mZ = isNa ? 11 : 19;
+    const mSym = isNa ? 'Na' : 'K';
+    return buildBalancedResult({
+      reactantNodes: [alkaliCarbNode, hcl],
+      products: [
+        { title: `氯化${isNa ? '钠' : '钾'} (${mSym}Cl)`, graph: gMetalHalide(mZ, 1, 17) },
+        { title: '二氧化碳 (CO₂)', graph: gCO2() },
+        { title: '水 (H₂O)', graph: gH2O(), spinLabel: '副产物' },
+      ],
+      title: `碳酸盐与强酸复分解（${mSym}₂CO₃ + 2 HCl → 2 ${mSym}Cl + CO₂↑ + H₂O）`,
+      summary: `强酸制弱酸，${mSym}₂CO₃ 与足量盐酸反应生成碳酸并迅速分解放出二氧化碳气体。`,
+      stepLabel: '复分解放气',
+      reagentsText: '足量强酸',
+      reactionClass: 'acid_base',
+      deltaGKjMol: -42,
       cond,
     });
   }

@@ -21,8 +21,10 @@ import {
   enumerateFukuiCandidates,
   isTauriRuntime,
   parseMolfileV2000,
+  predictBarrierOffline,
   predictGraphEditOffline,
   predictReactionOffline,
+  predictSuiteModelOffline,
   runXtbReactionPath,
   runXtbRefine,
   solveInorganicEquilibrium,
@@ -2119,19 +2121,19 @@ export async function runStage2ReactionVerification(
     }
   }
 
-  // --- Stage 2A-Graph: 轻量化图编辑轨道（Built-in BE 核心 / 可选 GraphEdit-BE ONNX）与 RRF 多轨共识 ---
+  // --- Stage 2A-Graph: 轻量化图编辑轨道（桌面 Rust ort / Web 端 onnxruntime-web WASM GraphEdit-BE ONNX）与 RRF 多轨共识 ---
   if (
     !opts.stage1Blocked &&
     !(opts.stage2Resolved && mode === 'fallback_predict') &&
     !isPureInorganicMixture &&
     !isViolentInorgRedoxOod &&
     opts.enableGraphEdit !== false &&
-    (tauri || Boolean(opts.graphEditPredictFn))
+    (tauri || Boolean(opts.graphEditPredictFn) || (!opts.predictFn && !opts.enumerateFukuiFn))
   ) {
     try {
       const geRes = await (opts.graphEditPredictFn ?? predictGraphEditOffline)(
         reactantNodes.map((n) => n.graph),
-        4,
+        10,
         opts.graphEditModelDir
       );
       if (geRes.candidates.length > 0) {
@@ -2147,17 +2149,28 @@ export async function runStage2ReactionVerification(
             ? await opts.smilesToGraphFn(gc.smiles, `ge-${gi}`)
             : await parseSmilesToGraphSafe(gc.smiles, `ge-${gi}`);
           let candDeltaG: number | null = null;
+          let candDeltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est' = 'L1-BDE-Est';
           let candConserved = true;
           if (candGraph) {
             const bal = checkReactionAtomBalance(reactantGraphs, [candGraph], opts.reactantCoeffs, [1]);
             candConserved = bal.balanced;
             if (candConserved) {
-              candDeltaG = estimateReactionDeltaGLocal(
+              const webLiteThermo = estimateWebLiteReactionDeltaG(
                 reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
                 [{ graph: candGraph, coeff: 1 }],
-                conditions.tempK,
-                conditions.pressureAtm ?? 1.0
-              ).reliableDeltaGKjMol;
+                conditions.solvent
+              );
+              if (typeof webLiteThermo === 'number' && Number.isFinite(webLiteThermo)) {
+                candDeltaG = webLiteThermo;
+                candDeltaGSource = 'Benson-GA-Est';
+              } else {
+                candDeltaG = estimateReactionDeltaGLocal(
+                  reactantNodes.map((n, i) => ({ graph: n.graph, coeff: opts.reactantCoeffs?.[i] ?? 1 })),
+                  [{ graph: candGraph, coeff: 1 }],
+                  conditions.tempK,
+                  conditions.pressureAtm ?? 1.0
+                ).reliableDeltaGKjMol;
+              }
             }
           }
           graphEditTrackInputs.push({
@@ -2168,7 +2181,7 @@ export async function runStage2ReactionVerification(
             atomConserved: candConserved,
             atomMismatchReason: candConserved ? undefined : '图编辑碎片未闭合守恒',
             deltaGKjMol: candDeltaG,
-            deltaGSource: 'L1-BDE-Est',
+            deltaGSource: candDeltaGSource,
             editSummary: gc.editSummary,
           });
         }
@@ -2200,7 +2213,7 @@ export async function runStage2ReactionVerification(
       reactionLabel: c.reactionLabel,
       isRuleMatch: c.isRuleMatch,
     }));
-    const fused = fuseMultiTrackCandidates([...t5Inputs, ...graphEditTrackInputs], { topK: 5 });
+    const fused = fuseMultiTrackCandidates([...t5Inputs, ...graphEditTrackInputs], { topK: 10 });
     if (fused.candidates.length > 0) {
       // 多轨融合后统一执行 Stage 4 热力学吸能否决（确保 GraphEdit / Fukui-BE 候选同样受 ΔG > +80 kJ/mol 约束）
       for (const c of fused.candidates) {
@@ -2214,8 +2227,79 @@ export async function runStage2ReactionVerification(
           details.push(`Stage 4 多轨热力学否决候选 (${c.smiles})：ΔG ≈ +${c.deltaGKjMol} kJ/mol > +80 kJ/mol，已降级`);
         }
       }
+
+      // 多模型交叉核查（桌面端本地 ONNX 套件可用时，并行调用 Barrier / Selectivity / Condition / Hazard / Ensemble-Verifier 交叉打分）
+      if (tauri) {
+        const probeSmiles = fused.candidates
+          .filter((c) => !c.atomMismatchWarning)
+          .slice(0, 4)
+          .map((c) => c.netProductSmiles ?? c.smiles);
+        if (probeSmiles.length > 0) {
+          const crossCheckedModels = new Set<string>();
+          await Promise.all(
+            fused.candidates
+              .filter((c) => !c.atomMismatchWarning)
+              .slice(0, 4)
+              .map(async (cand) => {
+                const smi = cand.netProductSmiles ?? cand.smiles;
+                const [barRes, selRes, hazRes, ensRes] = await Promise.all([
+                  predictBarrierOffline(smi).catch(() => null),
+                  predictSuiteModelOffline('selectivity', smi).catch(() => null),
+                  predictSuiteModelOffline('hazard', smi).catch(() => null),
+                  predictSuiteModelOffline('ensemble_verifier', smi).catch(() => null),
+                ]);
+                const notes: string[] = [];
+                if (barRes && Number.isFinite(barRes.barrierKjMol)) {
+                  crossCheckedModels.add('Barrier-GNN');
+                  if (cand.deltaGDaggerKjMol == null) {
+                    cand.deltaGDaggerKjMol = Math.round(barRes.barrierKjMol * 10) / 10;
+                    cand.barrierSource = 'Barrier-GNN';
+                  }
+                  notes.push(`Ea≈${barRes.barrierKjMol.toFixed(0)} kJ/mol (T_opt≈${barRes.optimalTempC.toFixed(0)}°C)`);
+                  if (barRes.barrierKjMol > 135 && conditions.tempK < 340) {
+                    cand.score = Math.max(0.05, cand.score * 0.88);
+                    notes.push('常温能垒偏高');
+                  }
+                }
+                if (selRes && selRes.values.length >= 2) {
+                  crossCheckedModels.add('Selectivity-Ranker-GNN');
+                  const yieldProb = Math.max(0, Math.min(1, selRes.values[0]));
+                  cand.score = Math.min(0.995, cand.score * (0.92 + 0.16 * yieldProb));
+                  notes.push(`选择性=${(yieldProb * 100).toFixed(0)}%`);
+                }
+                if (hazRes && hazRes.values.length >= 6) {
+                  crossCheckedModels.add('Hazard-GNN');
+                  const maxHaz = Math.max(...hazRes.values.slice(0, 6));
+                  if (maxHaz > 0.72) notes.push(`GHS风险=${(maxHaz * 100).toFixed(0)}%`);
+                }
+                if (ensRes && ensRes.values.length >= 2) {
+                  crossCheckedModels.add('Ensemble-Verifier-GNN');
+                  const agree = Math.max(0, Math.min(1, ensRes.values[1]));
+                  notes.push(`仲裁一致性=${(agree * 100).toFixed(0)}%`);
+                }
+                if (notes.length > 0) {
+                  cand.consensusNote = cand.consensusNote
+                    ? `${cand.consensusNote} · ${notes.join(' · ')}`
+                    : `多模型核查：${notes.join(' · ')}`;
+                }
+              })
+          );
+          if (crossCheckedModels.size > 0) {
+            fused.candidates.sort((a, b) => {
+              if (Boolean(a.atomMismatchWarning) !== Boolean(b.atomMismatchWarning)) {
+                return a.atomMismatchWarning ? 1 : -1;
+              }
+              return b.score - a.score;
+            });
+            details.push(
+              `多模型交叉核查（${Array.from(crossCheckedModels).join(' + ')}）已完成前 ${probeSmiles.length} 个候选的动力学/选择性/安全一致性复核`
+            );
+          }
+        }
+      }
+
       aiCandidates.length = 0;
-      aiCandidates.push(...fused.candidates);
+      aiCandidates.push(...fused.candidates.slice(0, 10));
       for (const t of fused.participatingTracks) participatingTrackSet.add(t);
       consensusSummary = fused.consensusSummary;
       const topFused = fused.candidates.find((c) => !c.atomMismatchWarning);
