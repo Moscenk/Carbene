@@ -171,7 +171,29 @@ pub async fn run_xtb_refine(
     custom_path: Option<String>,
     xyz_override: Option<String>,
     solvent: Option<String>,
+    job_key: Option<String>,
+    options: Option<crate::sidecar_xtb::XtbRunOptions>,
 ) -> Result<XtbResult, String> {
+    if let Some(ref key) = job_key {
+        let (rev, cancel_rx) = dispatcher.begin_scoped_job(key);
+        let res = run_xtb_calculation(
+            &app,
+            &graph,
+            custom_path.as_deref(),
+            xyz_override.as_deref(),
+            solvent.as_deref(),
+            options.as_ref(),
+            cancel_rx,
+        )
+        .await;
+        let still_latest = dispatcher.is_scoped_latest(key, rev);
+        dispatcher.finish_scoped_job(key, rev);
+        let val = res?;
+        if !still_latest {
+            return Err("计算结果已过期".to_string());
+        }
+        return Ok(val);
+    }
     let (rev, cancel_rx) = dispatcher.begin_l3_job();
     let res = run_xtb_calculation(
         &app,
@@ -179,6 +201,7 @@ pub async fn run_xtb_refine(
         custom_path.as_deref(),
         xyz_override.as_deref(),
         solvent.as_deref(),
+        options.as_ref(),
         cancel_rx,
     )
     .await?;
@@ -191,6 +214,32 @@ pub async fn run_xtb_refine(
 #[tauri::command]
 pub fn cancel_l3_compute(dispatcher: State<'_, ComputeDispatcher>) {
     dispatcher.cancel_active();
+}
+
+#[tauri::command]
+pub fn cancel_scoped_xtb_compute(dispatcher: State<'_, ComputeDispatcher>, job_key: String) {
+    dispatcher.cancel_scoped_job(&job_key);
+}
+
+#[tauri::command]
+pub fn get_compute_cache_stats_cmd(app: AppHandle) -> crate::sidecar_xtb::ComputeCacheStats {
+    crate::sidecar_xtb::get_compute_cache_stats(&app)
+}
+
+#[tauri::command]
+pub fn clear_compute_cache_cmd(app: AppHandle) -> Result<crate::sidecar_xtb::ComputeCacheStats, String> {
+    crate::sidecar_xtb::clear_compute_cache(&app)
+}
+
+#[tauri::command]
+pub fn get_compute_hardware_info_cmd() -> crate::sidecar_xtb::ComputeHardwareInfo {
+    crate::sidecar_xtb::get_compute_hardware_info()
+}
+
+#[tauri::command]
+pub fn set_hardware_accel_cmd(enabled: bool) -> crate::sidecar_xtb::ComputeHardwareInfo {
+    crate::sidecar_rxn::set_onnx_hardware_accel(enabled);
+    crate::sidecar_xtb::get_compute_hardware_info()
 }
 
 #[tauri::command]
@@ -875,6 +924,7 @@ pub async fn run_xtb_reaction_path(
     unpaired: u32,
     solvent: Option<String>,
     custom_path: Option<String>,
+    options: Option<crate::sidecar_xtb::XtbRunOptions>,
 ) -> Result<crate::sidecar_xtb::XtbPathResult, String> {
     crate::sidecar_xtb::run_xtb_path(
         &app,
@@ -884,6 +934,7 @@ pub async fn run_xtb_reaction_path(
         unpaired,
         solvent.as_deref(),
         custom_path.as_deref(),
+        options.as_ref(),
     )
     .await
 }

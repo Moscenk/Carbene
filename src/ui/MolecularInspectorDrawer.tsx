@@ -10,6 +10,7 @@ import {
   Gem,
   GitFork,
   Layers,
+  Loader2,
   Orbit,
   PanelRightClose,
   Search,
@@ -87,6 +88,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const openQuantumModal = useWorkspaceStore((s) => s.openQuantumModal);
   const pendingExpSpecImport = useWorkspaceStore((s) => s.pendingExpSpecImport);
   const setPendingExpSpecImport = useWorkspaceStore((s) => s.setPendingExpSpecImport);
+  const computeQueueProgress = useWorkspaceStore((s) => s.computeQueueProgress);
+  const cancelComputeQueue = useWorkspaceStore((s) => s.cancelComputeQueue);
 
   const canvasActiveNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
   const activeNode: CanvasNode | undefined = inspectedIntermediate
@@ -435,6 +438,19 @@ export const MolecularInspectorDrawer: React.FC = () => {
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          {computeQueueProgress.active && (
+            <button
+              type="button"
+              onClick={() => void cancelComputeQueue()}
+              title="点击取消计算任务"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.625rem*var(--cb-text-scale))] transition-colors"
+            >
+              <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0 text-amber-300" />
+              <span>
+                {computeQueueProgress.completed}/{computeQueueProgress.total}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={toggle3DDrawer}

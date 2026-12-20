@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -7,6 +8,66 @@ use ort::environment::Environment;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{Session, SessionInputValue};
 use ort::value::Tensor;
+
+static RXN_HARDWARE_ACCEL: AtomicBool = AtomicBool::new(true);
+static RXN_ACTIVE_DEVICE: OnceLock<Mutex<String>> = OnceLock::new();
+
+fn active_device_slot() -> &'static Mutex<String> {
+    RXN_ACTIVE_DEVICE.get_or_init(|| Mutex::new("CPU".to_string()))
+}
+
+pub fn set_onnx_hardware_accel(enabled: bool) {
+    let prev = RXN_HARDWARE_ACCEL.swap(enabled, Ordering::SeqCst);
+    if prev != enabled {
+        if let Some(m) = T5_ENGINE_CACHE.get() {
+            if let Ok(mut g) = m.lock() {
+                *g = None;
+            }
+        }
+    }
+}
+
+pub fn get_onnx_hardware_accel() -> bool {
+    RXN_HARDWARE_ACCEL.load(Ordering::SeqCst)
+}
+
+pub fn get_onnx_active_device() -> String {
+    active_device_slot()
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_else(|_| "CPU".to_string())
+}
+
+pub fn detect_dml_dll_support() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(exe_dir) = std::env::current_exe().and_then(|p| {
+            p.parent()
+                .map(|d| d.to_path_buf())
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no parent"))
+        }) {
+            let candidates = [
+                exe_dir.join("onnxruntime.dll"),
+                exe_dir.join("data").join("onnxruntime.dll"),
+            ];
+            for cand in candidates {
+                if let Ok(bytes) = std::fs::read(&cand) {
+                    if bytes
+                        .windows(b"OrtSessionOptionsAppendExecutionProvider_DML".len())
+                        .any(|w| w == b"OrtSessionOptionsAppendExecutionProvider_DML")
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tokenizers::Tokenizer;
@@ -340,26 +401,46 @@ fn load_or_get_engine(model_dir: &Path) -> Result<std::sync::MutexGuard<'static,
 
         let env = get_ort_env(Some(model_dir))?;
         let intra_threads = std::thread::available_parallelism()
-            .map(|n| n.get().clamp(1, 6))
+            .map(|n| (n.get() / 2).clamp(2, 6))
             .unwrap_or(4);
 
-        let encoder = Session::builder(env)
-            .map_err(|e| format!("创建 Encoder SessionBuilder 失败: {e}"))?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(|e| format!("配置 Encoder 优化级别失败: {e}"))?
-            .with_intra_threads(intra_threads)
-            .map_err(|e| format!("配置 Encoder 线程数失败: {e}"))?
-            .commit_from_file(&enc_path)
-            .map_err(|e| format!("加载 Encoder ONNX 模型失败 ({}): {e}", enc_path.display()))?;
+        let use_gpu = get_onnx_hardware_accel() && detect_dml_dll_support();
+        let build_session = |path: &Path, try_dml: bool| -> Result<(Session, bool), String> {
+            #[cfg(target_os = "windows")]
+            if try_dml {
+                let dml = ort::ep::DirectML::default().build();
+                if let Ok(sb) = Session::builder(env) {
+                    if let Ok(sb) = sb.with_execution_providers([dml]) {
+                        if let Ok(sb) = sb.with_optimization_level(GraphOptimizationLevel::Level3) {
+                            if let Ok(mut sb) = sb.with_intra_threads(intra_threads) {
+                                if let Ok(sess) = sb.commit_from_file(path) {
+                                    return Ok((sess, true));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let sess = Session::builder(env)
+                .map_err(|e| format!("创建 SessionBuilder 失败: {e}"))?
+                .with_optimization_level(GraphOptimizationLevel::Level3)
+                .map_err(|e| format!("配置优化级别失败: {e}"))?
+                .with_intra_threads(intra_threads)
+                .map_err(|e| format!("配置线程数失败: {e}"))?
+                .commit_from_file(path)
+                .map_err(|e| format!("加载 ONNX 模型失败 ({}): {e}", path.display()))?;
+            Ok((sess, false))
+        };
 
-        let decoder = Session::builder(env)
-            .map_err(|e| format!("创建 Decoder SessionBuilder 失败: {e}"))?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(|e| format!("配置 Decoder 优化级别失败: {e}"))?
-            .with_intra_threads(intra_threads)
-            .map_err(|e| format!("配置 Decoder 线程数失败: {e}"))?
-            .commit_from_file(&dec_path)
-            .map_err(|e| format!("加载 Decoder ONNX 模型失败 ({}): {e}", dec_path.display()))?;
+        let (encoder, enc_gpu) = build_session(&enc_path, use_gpu)?;
+        let (decoder, dec_gpu) = build_session(&dec_path, use_gpu)?;
+        if let Ok(mut dev) = active_device_slot().lock() {
+            *dev = if enc_gpu && dec_gpu {
+                "GPU · DirectML".to_string()
+            } else {
+                "CPU".to_string()
+            };
+        }
 
         let enc_has_attention_mask = encoder
             .inputs()

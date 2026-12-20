@@ -41,7 +41,7 @@ export interface ReactionTrajectory {
   /** 每帧正在形成/断裂的化学键 3D 虚线端点 */
   frameBondHints?: FrameDynamicBondHint[][];
   /** 轨迹生成引擎来源与实算能量注释 */
-  engineSource?: 'SE3-Geometric' | 'GFN2-xTB --path' | 'Web-UFF/NEB';
+  engineSource?: 'IDPP-Physics' | 'SE3-Geometric' | 'GFN2-xTB --path' | 'Web-UFF/NEB';
   fromCache?: boolean;
   barrierKjMol?: number | null;
   reactionEnergyKjMol?: number | null;
@@ -103,21 +103,158 @@ export function sdfToAllAtomXyz(sdf: string, title = 'Carbene3D'): string | null
   return lines.join('\n');
 }
 
+/** 将优化后的新 3D 坐标按 Kabsch 刚体叠加对齐到旧坐标，热替换时不跳视角 */
+export function alignCoords3DKabsch(
+  newCoords: Array<[number, number, number]>,
+  oldCoords: Array<[number, number, number]>
+): Array<[number, number, number]> {
+  if (
+    newCoords.length === 0 ||
+    oldCoords.length === 0 ||
+    newCoords.length !== oldCoords.length
+  ) {
+    return newCoords;
+  }
+  const src: Vec3[] = newCoords.map(([x, y, z]) => [x, y, z]);
+  const dst: Vec3[] = oldCoords.map(([x, y, z]) => [x, y, z]);
+  const xf = computeKabschTransform(src, dst);
+  return src.map((p) => xf(p));
+}
+
+/**
+ * 标准 Smidstrup–Jónsson IDPP (Image Dependent Pair Potential) + 核排斥物理松弛器：
+ * 对任意中间帧按成对目标距离矩阵 d_ij(ξ) = (1-ξ)d_ij(0) + ξ d_ij(1)（权重 1/d^4）
+ * 与短程核排斥势执行迭代梯度下降，使所有原子沿无穿核的连续物理势能面运动。
+ */
+function relaxFrameIdppPhysics(
+  coords: Vec3[],
+  rStart: Vec3[],
+  rEnd: Vec3[],
+  symbols: string[],
+  activeBonds: Set<string>,
+  rigidScaffoldSet: Set<number>,
+  xi: number,
+  iterations = 18
+): void {
+  const n = coords.length;
+  if (n < 3 || n > 140) return;
+
+  // 预计算目标成对距离矩阵与权重 w_ij = 1 / max(d_target, 0.85)^4
+  const dTarget = new Float64Array(n * n);
+  const weight = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const d0 = dist3(rStart[i], rStart[j]);
+      const d1 = dist3(rEnd[i], rEnd[j]);
+      const dt = (1 - xi) * d0 + xi * d1;
+      const idx = i * n + j;
+      dTarget[idx] = dt;
+      const denom = Math.max(dt, 0.85);
+      const d2 = denom * denom;
+      weight[idx] = 1.0 / (d2 * d2);
+    }
+  }
+
+  const grad = new Float64Array(n * 3);
+  const vel = new Float64Array(n * 3);
+  const stepBase = 0.045;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    grad.fill(0);
+    for (let i = 0; i < n; i++) {
+      const pi = coords[i];
+      const hi = symbols[i] === 'H';
+      for (let j = i + 1; j < n; j++) {
+        const pj = coords[j];
+        const dx = pi[0] - pj[0];
+        const dy = pi[1] - pj[1];
+        const dz = pi[2] - pj[2];
+        const dist = Math.hypot(dx, dy, dz);
+        const safeDist = Math.max(dist, 1e-4);
+        const ux = dx / safeDist;
+        const uy = dy / safeDist;
+        const uz = dz / safeDist;
+
+        const pairIdx = i * n + j;
+        const isBonded = activeBonds.has(bondSetKey(i, j));
+        const dt = dTarget[pairIdx];
+        const w = weight[pairIdx];
+
+        // 1. IDPP 距离势能梯度（化学键与近邻原子对权重自然放大；已形成离去分子键不反向拉长）
+        let forceMag = 0;
+        if (!(isBonded && dist < dt && xi > 0.45 && dist3(rEnd[i], rEnd[j]) < 1.85)) {
+          forceMag = -2.0 * w * (dist - dt) * (isBonded ? 2.4 : 0.75);
+        }
+
+        // 2. 非成键短程核排斥势（防止 H/重原子穿核）
+        if (!isBonded) {
+          const hj = symbols[j] === 'H';
+          const rMin = hi && hj ? 1.02 : hi || hj ? 1.24 : 1.72;
+          if (dist < rMin) {
+            const overlap = rMin - dist;
+            forceMag += 16.0 * overlap * overlap;
+          }
+        }
+
+        const fx = forceMag * ux;
+        const fy = forceMag * uy;
+        const fz = forceMag * uz;
+        grad[i * 3] += fx;
+        grad[i * 3 + 1] += fy;
+        grad[i * 3 + 2] += fz;
+        grad[j * 3] -= fx;
+        grad[j * 3 + 1] -= fy;
+        grad[j * 3 + 2] -= fz;
+      }
+    }
+
+    // 带阻尼速度的轻量化 FIRE 步进，并限制单步最大位移防发散
+    const damp = 0.72;
+    for (let i = 0; i < n; i++) {
+      const mobility = rigidScaffoldSet.has(i) ? 0.25 : 1.0;
+      const vx = vel[i * 3] * damp + grad[i * 3] * stepBase * mobility;
+      const vy = vel[i * 3 + 1] * damp + grad[i * 3 + 1] * stepBase * mobility;
+      const vz = vel[i * 3 + 2] * damp + grad[i * 3 + 2] * stepBase * mobility;
+      const vNorm = Math.hypot(vx, vy, vz);
+      const maxDisp = 0.14;
+      const scale = vNorm > maxDisp ? maxDisp / vNorm : 1.0;
+      const dx = vx * scale;
+      const dy = vy * scale;
+      const dz = vz * scale;
+      vel[i * 3] = dx;
+      vel[i * 3 + 1] = dy;
+      vel[i * 3 + 2] = dz;
+      coords[i][0] += dx;
+      coords[i][1] += dy;
+      coords[i][2] += dz;
+    }
+  }
+}
+
 /** 将 xTB/ORCA 优化后的全原子 3D 坐标写回原 SDF（保留键连接与显式氢） */
 export function patchSdfWithCoords3D(
   sdf: string,
-  coords: Array<[number, number, number]>
+  coords: Array<[number, number, number]>,
+  preserveOrientation = true
 ): string | null {
   if (!sdf || coords.length === 0) return null;
   const lines = sdf.split(/\r?\n/);
   if (lines.length < 4) return null;
   const nAtoms = parseInt(lines[3].slice(0, 3).trim(), 10);
   if (!Number.isFinite(nAtoms) || nAtoms <= 0 || coords.length < nAtoms) return null;
+  let finalCoords = coords.slice(0, nAtoms);
+  if (preserveOrientation) {
+    const oldAtoms = parseSdfAtoms3D(sdf);
+    if (oldAtoms.length === nAtoms) {
+      const oldCoords: Array<[number, number, number]> = oldAtoms.map((a) => [a.x, a.y, a.z]);
+      finalCoords = alignCoords3DKabsch(finalCoords, oldCoords);
+    }
+  }
   const out = [...lines];
   for (let i = 0; i < nAtoms; i++) {
     const line = out[4 + i];
     if (!line || line.length < 31) return null;
-    const [x, y, z] = coords[i];
+    const [x, y, z] = finalCoords[i];
     out[4 + i] =
       x.toFixed(4).padStart(10, ' ') +
       y.toFixed(4).padStart(10, ' ') +
@@ -2663,10 +2800,23 @@ export function buildMultiComponentReactionTrajectory(
   const framesXyz: string[] = [];
   const frameBondHints: FrameDynamicBondHint[][] = [];
 
+  const rStartCoords = pairs.map((pr) => pr.r);
+  const rEndCoords = pairs.map((pr) => pr.p);
+
   for (let f = 0; f < frameCount; f++) {
     const xi = frameCount > 1 ? f / (frameCount - 1) : 0;
     const coords = sampleKeyframeCurve(keyframes, xi);
     if (f > 0 && f < frameCount - 1) {
+      relaxFrameIdppPhysics(
+        coords,
+        rStartCoords,
+        rEndCoords,
+        symbols,
+        allActiveBonds,
+        rigidScaffoldSet,
+        xi,
+        16
+      );
       relaxCollisions(coords, symbols, allActiveBonds, rigidScaffoldSet);
       projectPreservedBonds(coords, preservedBonds, rigidScaffoldSet, xi);
       projectLeavingMoleculeCohesion(coords, leavingCohesionBonds, xi);

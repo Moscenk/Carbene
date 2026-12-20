@@ -66,7 +66,11 @@ import {
 import {
   analyzeGraph,
   cancelL3Compute,
+  cancelScopedXtbCompute,
+  clearComputeCache,
   dbSaveProject,
+  getComputeCacheStats,
+  getComputeHardwareInfo,
   getEngineCapabilities,
   getKbSqliteStats,
   getRuntimeInfo,
@@ -74,6 +78,7 @@ import {
   parseSdfBatch,
   recomputeCanvasDag,
   runXtbReactionPath,
+  setHardwareAccel,
   downloadReactionModel,
   exportReactionModelOnnx,
   downloadInt8Model,
@@ -98,12 +103,29 @@ import {
   saveAppConfigJson,
   saveTextFile,
   writeTextFileToPath,
+  type ComputeCacheStats,
+  type ComputeHardwareInfo,
   type GraphEditModelStatus,
   type KbSqliteStats,
   type PortableInfo,
   type ReactionModelStatus,
   type ReactionPredictionResult,
 } from '../kernel/kernelBridge';
+import {
+  buildXtbRunOptions,
+  computeGraphChemFingerprint,
+  DEFAULT_COMPUTE_ENGINE_SETTINGS,
+  estimateTotalAtomCount,
+  hasValidFukuiData,
+  IDLE_COMPUTE_PROGRESS,
+  isNodeAlreadyOptimized,
+  resolveEffectiveMoleculeSolvent,
+  sanitizeComputeEngineSettings,
+  type ComputeEngineSettings,
+  type ComputeQueueProgress,
+  type ManualOptEngineId,
+  type NodeOptimizationStatus,
+} from '../kernel/computeEngineScheduler';
 import { analyzeGraphLocal, cloneGraph, computeSummary } from '../kernel/localKernel';
 import type { RetrosynthesisDisconnection } from '../kernel/retrosynthesisEngine';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
@@ -1068,7 +1090,7 @@ export interface WorkspaceState {
 
   // 3D 与 L3 xTB 状态
   active3DSdf: string;
-  active3DSource: 'MMFF94s' | 'GFN2-xTB' | 'Web-UFF/EEQ' | null;
+  active3DSource: 'MMFF94s' | 'GFN2-xTB' | 'GFN-FF' | 'Web-UFF/EEQ' | null;
   active3DError: string | null;
   /** 当前在分子检查器中查看的瞬态反应中间体（非画布持久节点） */
   inspectedIntermediate: {
@@ -1101,6 +1123,11 @@ export interface WorkspaceState {
   showHydrogens3D: boolean;
   xtbCustomPath: string;
   obabelCustomPath: string;
+  computeSettings: ComputeEngineSettings;
+  computeCacheStats: ComputeCacheStats | null;
+  computeHardwareInfo: ComputeHardwareInfo | null;
+  nodeOptStatusById: Record<string, NodeOptimizationStatus>;
+  computeQueueProgress: ComputeQueueProgress;
   aiConfig: PersistedAiConfig | null;
   capabilities: EngineCapabilities | null;
   kbSqliteStats: KbSqliteStats | null;
@@ -1117,6 +1144,15 @@ export interface WorkspaceState {
   downloadXtbEngine: (mirrorPrefix?: string) => Promise<void>;
   setXtbCustomPath: (p: string) => void;
   setObabelCustomPath: (p: string) => void;
+  updateComputeSettings: (patch: Partial<ComputeEngineSettings>) => void;
+  toggleManualOptEngine: (engineId: ManualOptEngineId) => void;
+  refreshComputeMeta: () => Promise<void>;
+  clearLocalComputeCache: () => Promise<void>;
+  enqueueNodesForOptimization: (
+    nodeIds: string[],
+    opts?: { kind?: 'optimize' | 'fukui'; force?: boolean; methodOverride?: 'gfn2' | 'gfnff' }
+  ) => Promise<void>;
+  cancelComputeQueue: () => void;
   setAiConfig: (cfg: PersistedAiConfig) => void;
   selectNode: (nodeId: string) => void;
   inspectIntermediate: (
@@ -1695,6 +1731,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showHydrogens3D: true,
   xtbCustomPath: '',
   obabelCustomPath: '',
+  computeSettings: { ...DEFAULT_COMPUTE_ENGINE_SETTINGS },
+  computeCacheStats: null,
+  computeHardwareInfo: null,
+  nodeOptStatusById: {},
+  computeQueueProgress: { ...IDLE_COMPUTE_PROGRESS },
   aiConfig: null,
   capabilities: null,
   kbSqliteStats: null,
@@ -1753,6 +1794,74 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   setXtbCustomPath: (p) => { set({ xtbCustomPath: p }); void get().persistCurrentConfig(); },
   setObabelCustomPath: (p) => { set({ obabelCustomPath: p }); void get().persistCurrentConfig(); },
+  updateComputeSettings: (patch) => {
+    const next = sanitizeComputeEngineSettings({ ...get().computeSettings, ...patch });
+    set({ computeSettings: next });
+    if (typeof patch.hardwareAccel === 'boolean') {
+      void setHardwareAccel(patch.hardwareAccel)
+        .then((hw) => set({ computeHardwareInfo: hw }))
+        .catch(() => {});
+    }
+    void get().persistCurrentConfig();
+  },
+  toggleManualOptEngine: (engineId) => {
+    const cur = get().computeSettings.manualOptEngines;
+    const exists = cur.includes(engineId);
+    const nextEngines = exists
+      ? cur.length > 1
+        ? cur.filter((id) => id !== engineId)
+        : cur
+      : [...cur, engineId];
+    get().updateComputeSettings({ manualOptEngines: nextEngines });
+  },
+  refreshComputeMeta: async () => {
+    const [cacheStats, hwInfo] = await Promise.all([
+      getComputeCacheStats().catch(() => null),
+      getComputeHardwareInfo().catch(() => null),
+    ]);
+    set((s) => ({
+      computeCacheStats: cacheStats ?? s.computeCacheStats,
+      computeHardwareInfo: hwInfo ?? s.computeHardwareInfo,
+    }));
+  },
+  clearLocalComputeCache: async () => {
+    const stats = await clearComputeCache();
+    set({
+      computeCacheStats: stats,
+      statusMessage: '已清空本地计算缓存',
+    });
+  },
+  cancelComputeQueue: () => {
+    cancelComputeBatchInternal();
+    void cancelL3Compute();
+    const cur = get();
+    const nextStatus = { ...cur.nodeOptStatusById };
+    for (const id of cur.computeQueueProgress.activeNodeIds) {
+      const node = cur.doc.nodes.find((n) => n.id === id);
+      if (node) {
+        const solvent = resolveEffectiveMoleculeSolvent(
+          cur.computeSettings,
+          cur.sandboxConditions.solvent
+        );
+        const fp = computeGraphChemFingerprint(
+          node.graph,
+          solvent,
+          cur.computeSettings.defaultTheoryLevel
+        );
+        cancelledAutoFingerprints.set(id, fp);
+        nextStatus[id] = isNodeAlreadyOptimized(node) ? 'optimized' : 'unoptimized';
+      }
+    }
+    set({
+      isXtbRunning: false,
+      nodeOptStatusById: nextStatus,
+      computeQueueProgress: { ...IDLE_COMPUTE_PROGRESS },
+      statusMessage: '已取消后台计算',
+    });
+  },
+  enqueueNodesForOptimization: async (nodeIds, opts) => {
+    await runNodesOptimizationQueue(nodeIds, opts);
+  },
   setAiConfig: (cfg) => { set({ aiConfig: cfg }); void get().persistCurrentConfig(); },
 
   selectNode: (nodeId) => {
@@ -3664,13 +3773,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           },
         });
       });
+      const xtbOpts = buildXtbRunOptions(get().computeSettings, 'path', 1);
       const res = await runXtbReactionPath(
         frames[0],
         frames[frames.length - 1],
         0,
         0,
         alpbSolvent,
-        xtbCustomPath || undefined
+        xtbCustomPath || undefined,
+        xtbOpts
       );
       if (!res.path_xyz) {
         set({
@@ -5099,7 +5210,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       return { customAtomDisplay: next };
     }),
-  setHeatmapMode: (mode) => set({ heatmapMode: mode }),
+  setHeatmapMode: (mode) => {
+    set({ heatmapMode: mode });
+    if (mode === 'fukui-nuc' || mode === 'fukui-elec') {
+      const s = get();
+      const missingIds = s.doc.nodes
+        .filter((n) => n.graph.atoms.length > 0 && !hasValidFukuiData(n.graph))
+        .map((n) => n.id);
+      if (missingIds.length > 0) {
+        void s.enqueueNodesForOptimization(missingIds, { kind: 'fukui', force: true });
+      }
+    }
+  },
   toggleHbdHbaBadges: () => set((s) => ({ showHbdHbaBadges: !s.showHbdHbaBadges })),
   toggleAtomIds: () => set((s) => ({ showAtomIds: !s.showAtomIds })),
   toggleCipLabels: () => set((s) => ({ showCipLabels: !s.showCipLabels })),
@@ -5460,11 +5582,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
   },
   setOrbitalOverlay3D: (mode) => set({ orbitalOverlay3D: mode }),
-  setActiveTrajectory: (traj) => set((s) => ({
-    activeTrajectory: traj,
-    show3DDrawer: traj ? true : s.show3DDrawer,
-    statusMessage: traj ? `已加载 3D 反应路径动画：${traj.title}` : '已退出 3D 反应动画',
-  })),
+  setActiveTrajectory: (traj) => {
+    set((s) => ({
+      activeTrajectory: traj,
+      show3DDrawer: traj ? true : s.show3DDrawer,
+      statusMessage: traj ? `已加载 3D 反应路径动画：${traj.title}` : '已退出 3D 反应动画',
+    }));
+    if (
+      traj &&
+      traj.trajectory.engineSource !== 'GFN2-xTB --path' &&
+      get().computeSettings.trajectoryPathMode === 'auto' &&
+      isTauriRuntime()
+    ) {
+      queueMicrotask(() => {
+        const cur = get();
+        if (cur.activeTrajectory === traj && !cur.isRefiningTrajectoryXtb) {
+          void cur.refineActiveTrajectoryWithXtbPath();
+        }
+      });
+    }
+  },
 
   persistCurrentConfig: async () => {
     const s = get();
@@ -5477,6 +5614,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       customColors: s.customColors,
       xtbCustomPath: s.xtbCustomPath,
       obabelCustomPath: s.obabelCustomPath,
+      computeSettings: s.computeSettings,
       reactionModelEnabled: s.reactionModelEnabled,
       reactionModelDir: s.reactionModelDir,
       pythonCustomPath: s.pythonCustomPath,
@@ -5507,6 +5645,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         customColors: CustomThemeColors;
         xtbCustomPath: string;
         obabelCustomPath: string;
+        computeSettings: Partial<ComputeEngineSettings>;
         reactionModelEnabled: boolean;
         reactionModelDir: string;
         pythonCustomPath: string;
@@ -5574,6 +5713,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           // ignore storage errors
         }
       }
+      const hydratedComputeSettings = sanitizeComputeEngineSettings(
+        cfg.computeSettings ?? get().computeSettings
+      );
       set({
         themeId: nextThemeId,
         styleTone: nextStyleTone,
@@ -5582,11 +5724,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         textScale: nextTextScale,
         xtbCustomPath: cfg.xtbCustomPath ?? get().xtbCustomPath,
         obabelCustomPath: cfg.obabelCustomPath ?? get().obabelCustomPath,
+        computeSettings: hydratedComputeSettings,
         reactionModelEnabled: Boolean(cfg.reactionModelEnabled),
         reactionModelDir: cfg.reactionModelDir ?? '',
         pythonCustomPath: cfg.pythonCustomPath ?? '',
         aiConfig: hydratedAiConfig ?? get().aiConfig,
       });
+      void setHardwareAccel(hydratedComputeSettings.hardwareAccel)
+        .then((hw) => set({ computeHardwareInfo: hw }))
+        .catch(() => {});
+      void get().refreshComputeMeta();
     } catch {
       // ignore malformed config
     }
@@ -6944,22 +7091,59 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   triggerXtbRefine: async () => {
-    const { doc, activeNodeId, inspectedIntermediate, xtbCustomPath, active3DSdf } = get();
+    const {
+      doc,
+      activeNodeId,
+      inspectedIntermediate,
+      xtbCustomPath,
+      active3DSdf,
+      computeSettings,
+      sandboxConditions,
+    } = get();
     const target = inspectedIntermediate
       ? { id: inspectedIntermediate.id, title: inspectedIntermediate.title, graph: inspectedIntermediate.graph }
       : doc.nodes.find((n) => n.id === activeNodeId);
     if (!target || target.graph.atoms.length === 0) return;
 
+    const selectedEngines = computeSettings.manualOptEngines;
+    const method: 'gfn2' | 'gfnff' = selectedEngines.includes('xtb-gfn2') ? 'gfn2' : 'gfnff';
+
+    if (!inspectedIntermediate && activeNodeId) {
+      await get().enqueueNodesForOptimization([activeNodeId], {
+        kind: 'optimize',
+        force: true,
+        methodOverride: method,
+      });
+      return;
+    }
+
     const isDesktop = isTauriRuntime();
+    const effectiveSolvent = resolveEffectiveMoleculeSolvent(
+      computeSettings,
+      sandboxConditions.solvent
+    );
+    const xtbOpts = buildXtbRunOptions(computeSettings, 'opt', 1, method);
     set({
       isXtbRunning: true,
-      statusMessage: isDesktop
-        ? '正在运行 xTB 构象优化与福井指数计算…'
-        : '正在运行 Web-UFF/EEQ 轻量全元素 3D 优化与福井计算…',
+      computeQueueProgress: {
+        active: true,
+        kind: 'optimize',
+        completed: 0,
+        total: 1,
+        activeNodeIds: [target.id],
+      },
+      statusMessage: isDesktop ? '正在调用计算引擎优化…' : '正在运行轻量 3D 优化…',
     });
     try {
       const allAtomXyz = sdfToAllAtomXyz(active3DSdf, target.title);
-      const res = await runXtbRefine(target.graph, xtbCustomPath, allAtomXyz);
+      const res = await runXtbRefine(
+        target.graph,
+        xtbCustomPath,
+        allAtomXyz,
+        effectiveSolvent,
+        target.id,
+        xtbOpts
+      );
       const nextGraph = cloneGraph(target.graph);
       const nHeavy = nextGraph.atoms.length;
       if (res.optimized_coords_3d.length >= nHeavy) {
@@ -6979,33 +7163,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
 
       const patchedSdf =
-        patchSdfWithCoords3D(active3DSdf, res.optimized_coords_3d) ??
+        patchSdfWithCoords3D(active3DSdf, res.optimized_coords_3d, true) ??
         exportV2000Molfile(nextGraph, target.title);
       nextGraph.sdf_3d = patchedSdf;
 
-      set((s) => ({
-        doc: inspectedIntermediate
-          ? s.doc
-          : {
-              ...s.doc,
-              nodes: s.doc.nodes.map((n) =>
-                n.id === activeNodeId ? { ...n, graph: nextGraph } : n
-              ),
-            },
+      set({
         inspectedIntermediate: inspectedIntermediate
           ? { ...inspectedIntermediate, graph: nextGraph }
           : null,
         active3DSdf: patchedSdf,
-        active3DSource: isDesktop ? 'GFN2-xTB' : 'Web-UFF/EEQ',
+        active3DSource: isDesktop ? (method === 'gfnff' ? 'GFN-FF' : 'GFN2-xTB') : 'Web-UFF/EEQ',
         active3DError: null,
         isXtbRunning: false,
-        statusMessage: isDesktop
-          ? `xTB 优化完成（能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh），已更新部分电荷与福井数据`
-          : `Web-UFF/EEQ 轻量优化完成（近似能 ${res.total_energy_hartree?.toFixed(2) ?? '—'} Eh），已更新 3D 构象与福井数据`,
-      }));
+        computeQueueProgress: { ...IDLE_COMPUTE_PROGRESS },
+        statusMessage: `优化完成，总能量 ${res.total_energy_hartree?.toFixed(4) ?? '—'} Eh`,
+      });
     } catch (err: unknown) {
       set({
         isXtbRunning: false,
+        computeQueueProgress: { ...IDLE_COMPUTE_PROGRESS },
         statusMessage: err instanceof Error ? err.message : '构象优化失败',
       });
     }
@@ -7934,6 +8110,203 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 }));
 
 let tabPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let autoOptDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+const lastObservedFingerprints = new Map<string, string>();
+const optimizedFingerprints = new Map<string, string>();
+const cancelledAutoFingerprints = new Map<string, string>();
+let computeBatchGeneration = 0;
+
+function cancelComputeBatchInternal(): void {
+  computeBatchGeneration += 1;
+}
+
+async function runNodesOptimizationQueue(
+  nodeIds: string[],
+  opts?: { kind?: 'optimize' | 'fukui'; force?: boolean; methodOverride?: 'gfn2' | 'gfnff' }
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(nodeIds)).filter(Boolean);
+  if (uniqueIds.length === 0) return;
+
+  const initState = useWorkspaceStore.getState();
+  const isDesktop = isTauriRuntime();
+  if (isDesktop && initState.capabilities && !initState.capabilities.xtb.available) {
+    return;
+  }
+
+  const kind = opts?.kind ?? 'optimize';
+  const method = opts?.methodOverride ?? initState.computeSettings.defaultTheoryLevel;
+  const effectiveSolvent = resolveEffectiveMoleculeSolvent(
+    initState.computeSettings,
+    initState.sandboxConditions.solvent
+  );
+
+  const validTargets = uniqueIds.filter((id) => {
+    const node = initState.doc.nodes.find((n) => n.id === id);
+    if (!node || node.graph.atoms.length === 0) return false;
+    if (!opts?.force) {
+      if (estimateTotalAtomCount(node.graph) > initState.computeSettings.autoOptimizeMaxAtoms) {
+        return false;
+      }
+      const fp = computeGraphChemFingerprint(node.graph, effectiveSolvent, method);
+      if (optimizedFingerprints.get(id) === fp) return false;
+      if (cancelledAutoFingerprints.get(id) === fp) return false;
+    }
+    return true;
+  });
+  if (validTargets.length === 0) return;
+
+  const gen = ++computeBatchGeneration;
+  const maxConc = Math.max(
+    1,
+    Math.min(initState.computeSettings.maxConcurrency, validTargets.length)
+  );
+  let completed = 0;
+  const total = validTargets.length;
+  const pending = [...validTargets];
+  const activeSet = new Set<string>();
+
+  const syncProgress = () => {
+    if (gen !== computeBatchGeneration) return;
+    useWorkspaceStore.setState({
+      isXtbRunning: activeSet.size > 0 || pending.length > 0,
+      computeQueueProgress: {
+        active: activeSet.size > 0 || pending.length > 0,
+        kind,
+        completed,
+        total,
+        activeNodeIds: Array.from(activeSet),
+      },
+    });
+  };
+
+  useWorkspaceStore.setState((s) => {
+    const nextStatus = { ...s.nodeOptStatusById };
+    for (const id of validTargets) nextStatus[id] = 'optimizing';
+    return {
+      isXtbRunning: true,
+      nodeOptStatusById: nextStatus,
+      computeQueueProgress: {
+        active: true,
+        kind,
+        completed: 0,
+        total,
+        activeNodeIds: validTargets.slice(0, maxConc),
+      },
+    };
+  });
+
+  const worker = async () => {
+    while (pending.length > 0 && gen === computeBatchGeneration) {
+      const nodeId = pending.shift();
+      if (!nodeId) break;
+      const curState = useWorkspaceStore.getState();
+      const target = curState.doc.nodes.find((n) => n.id === nodeId);
+      if (!target || target.graph.atoms.length === 0) {
+        completed += 1;
+        syncProgress();
+        continue;
+      }
+      const fp = computeGraphChemFingerprint(target.graph, effectiveSolvent, method);
+      activeSet.add(nodeId);
+      syncProgress();
+      try {
+        const xtbOpts = buildXtbRunOptions(curState.computeSettings, 'opt', maxConc, method);
+        const existingSdf =
+          target.graph.sdf_3d ||
+          (curState.activeNodeId === nodeId ? curState.active3DSdf : '');
+        const allAtomXyz = existingSdf ? sdfToAllAtomXyz(existingSdf, target.title) : null;
+        const res = await runXtbRefine(
+          target.graph,
+          curState.xtbCustomPath,
+          allAtomXyz,
+          effectiveSolvent,
+          nodeId,
+          xtbOpts
+        );
+        if (gen !== computeBatchGeneration) return;
+
+        const latestState = useWorkspaceStore.getState();
+        const latestNode = latestState.doc.nodes.find((n) => n.id === nodeId);
+        if (!latestNode) continue;
+        const latestFp = computeGraphChemFingerprint(latestNode.graph, effectiveSolvent, method);
+        if (latestFp !== fp) continue;
+
+        const nextGraph = cloneGraph(latestNode.graph);
+        const nHeavy = nextGraph.atoms.length;
+        if (res.optimized_coords_3d.length >= nHeavy) {
+          nextGraph.atoms.forEach((a, i) => {
+            a.pos_3d = res.optimized_coords_3d[i];
+          });
+        }
+        if (res.partial_charges.length >= nHeavy) {
+          nextGraph.overlays.partial_charges = res.partial_charges.slice(0, nHeavy);
+          nextGraph.overlays.charge_source = isDesktop ? 'XtbL3' : 'GasteigerL1';
+        }
+        if (res.fukui_nucleophilic.length >= nHeavy) {
+          nextGraph.overlays.fukui_nucleophilic = res.fukui_nucleophilic.slice(0, nHeavy);
+        }
+        if (res.fukui_electrophilic.length >= nHeavy) {
+          nextGraph.overlays.fukui_electrophilic = res.fukui_electrophilic.slice(0, nHeavy);
+        }
+
+        const baseSdf =
+          latestNode.graph.sdf_3d ||
+          (latestState.activeNodeId === nodeId ? latestState.active3DSdf : '');
+        const patchedSdf =
+          patchSdfWithCoords3D(baseSdf, res.optimized_coords_3d, true) ??
+          exportV2000Molfile(nextGraph, latestNode.title);
+        nextGraph.sdf_3d = patchedSdf;
+
+        optimizedFingerprints.set(nodeId, fp);
+        cancelledAutoFingerprints.delete(nodeId);
+
+        useWorkspaceStore.setState((s) => ({
+          doc: {
+            ...s.doc,
+            nodes: s.doc.nodes.map((n) => (n.id === nodeId ? { ...n, graph: nextGraph } : n)),
+          },
+          nodeOptStatusById: {
+            ...s.nodeOptStatusById,
+            [nodeId]: 'optimized',
+          },
+          ...(s.activeNodeId === nodeId && !s.inspectedIntermediate
+            ? {
+                active3DSdf: patchedSdf,
+                active3DSource: isDesktop ? (method === 'gfnff' ? 'GFN-FF' : 'GFN2-xTB') : 'Web-UFF/EEQ',
+                active3DError: null,
+              }
+            : {}),
+        }));
+      } catch {
+        if (gen !== computeBatchGeneration) return;
+        useWorkspaceStore.setState((s) => {
+          const curNode = s.doc.nodes.find((n) => n.id === nodeId);
+          return {
+            nodeOptStatusById: {
+              ...s.nodeOptStatusById,
+              [nodeId]: curNode && isNodeAlreadyOptimized(curNode) ? 'optimized' : 'unoptimized',
+            },
+          };
+        });
+      } finally {
+        activeSet.delete(nodeId);
+        completed += 1;
+        syncProgress();
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: maxConc }, () => worker()));
+
+  if (gen === computeBatchGeneration) {
+    useWorkspaceStore.setState({
+      isXtbRunning: false,
+      computeQueueProgress: { ...IDLE_COMPUTE_PROGRESS },
+    });
+    void useWorkspaceStore.getState().refreshComputeMeta();
+  }
+}
+
 useWorkspaceStore.subscribe((state, prev) => {
   if (state.doc !== prev.doc || state.activeTabId !== prev.activeTabId || state.tabs !== prev.tabs) {
     if (tabPersistTimer) clearTimeout(tabPersistTimer);
@@ -7941,6 +8314,70 @@ useWorkspaceStore.subscribe((state, prev) => {
       const cur = useWorkspaceStore.getState();
       savePersistedWorkspaceTabs(cur.tabs, cur.activeTabId, cur.doc, cur.activeNodeId);
     }, 600);
+  }
+
+  if (
+    state.doc.nodes !== prev.doc.nodes ||
+    state.sandboxConditions.solvent !== prev.sandboxConditions.solvent ||
+    state.computeSettings.defaultMoleculeEnv !== prev.computeSettings.defaultMoleculeEnv ||
+    state.computeSettings.defaultTheoryLevel !== prev.computeSettings.defaultTheoryLevel
+  ) {
+    if (autoOptDebounceTimer) clearTimeout(autoOptDebounceTimer);
+    autoOptDebounceTimer = setTimeout(() => {
+      const cur = useWorkspaceStore.getState();
+      const solvent = resolveEffectiveMoleculeSolvent(
+        cur.computeSettings,
+        cur.sandboxConditions.solvent
+      );
+      const method = cur.computeSettings.defaultTheoryLevel;
+      const currentIds = new Set(cur.doc.nodes.map((n) => n.id));
+
+      for (const oldId of Array.from(lastObservedFingerprints.keys())) {
+        if (!currentIds.has(oldId)) {
+          lastObservedFingerprints.delete(oldId);
+          optimizedFingerprints.delete(oldId);
+          cancelledAutoFingerprints.delete(oldId);
+          void cancelScopedXtbCompute(oldId);
+        }
+      }
+
+      const changedIds: string[] = [];
+      const statusUpdates: Record<string, NodeOptimizationStatus> = {};
+      let hasStatusUpdates = false;
+
+      for (const node of cur.doc.nodes) {
+        if (node.graph.atoms.length === 0) continue;
+        const fp = computeGraphChemFingerprint(node.graph, solvent, method);
+        const prevFp = lastObservedFingerprints.get(node.id);
+        if (prevFp !== fp) {
+          lastObservedFingerprints.set(node.id, fp);
+          if (isNodeAlreadyOptimized(node) && optimizedFingerprints.get(node.id) === fp) {
+            if (cur.nodeOptStatusById[node.id] !== 'optimized') {
+              statusUpdates[node.id] = 'optimized';
+              hasStatusUpdates = true;
+            }
+          } else {
+            if (cur.nodeOptStatusById[node.id] !== 'optimizing') {
+              statusUpdates[node.id] = isNodeAlreadyOptimized(node) ? 'optimized' : 'unoptimized';
+              hasStatusUpdates = true;
+            }
+            if (cur.computeSettings.autoOptimizeOnCanvasUpdate) {
+              changedIds.push(node.id);
+            }
+          }
+        }
+      }
+
+      if (hasStatusUpdates) {
+        useWorkspaceStore.setState((s) => ({
+          nodeOptStatusById: { ...s.nodeOptStatusById, ...statusUpdates },
+        }));
+      }
+
+      if (changedIds.length > 0 && cur.computeSettings.autoOptimizeOnCanvasUpdate) {
+        void cur.enqueueNodesForOptimization(changedIds, { kind: 'optimize' });
+      }
+    }, 320);
   }
 });
 

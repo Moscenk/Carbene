@@ -229,11 +229,36 @@ export async function downloadXtbBinary(
   });
 }
 
+export interface XtbRunOptions {
+  threadMode?: 'smart' | 'manual';
+  threads?: number;
+  maxConcurrency?: number;
+  timeoutSecs?: number;
+  method?: 'gfn2' | 'gfnff';
+  activeConcurrency?: number;
+}
+
+export interface ComputeCacheStats {
+  totalBytes: number;
+  optEntries: number;
+  pathEntries: number;
+}
+
+export interface ComputeHardwareInfo {
+  logicalCores: number;
+  physicalCores: number;
+  dmlSupported: boolean;
+  hardwareAccelEnabled: boolean;
+  activeOnnxDevice: string;
+}
+
 export async function runXtbRefine(
   graph: ChemGraph,
   customPath?: string,
   xyzOverride?: string | null,
-  solvent?: string | null
+  solvent?: string | null,
+  jobKey?: string | null,
+  options?: XtbRunOptions | null
 ): Promise<XtbResult> {
   if (!isTauriRuntime()) {
     return runWebApproxRefine(graph, xyzOverride, solvent);
@@ -243,6 +268,8 @@ export async function runXtbRefine(
     customPath: customPath || null,
     xyzOverride: xyzOverride || null,
     solvent: solvent?.trim() ? solvent.trim() : null,
+    jobKey: jobKey || null,
+    options: options || null,
   });
 }
 
@@ -342,7 +369,8 @@ export async function runXtbReactionPath(
   netCharge: number,
   unpaired: number,
   solvent?: string | null,
-  customPath?: string
+  customPath?: string,
+  options?: XtbRunOptions | null
 ): Promise<XtbPathResult> {
   if (!isTauriRuntime()) {
     return runWebApproxReactionPath(reactantXyz, productXyz, netCharge, unpaired, solvent);
@@ -354,6 +382,7 @@ export async function runXtbReactionPath(
     unpaired,
     solvent: solvent?.trim() ? solvent.trim() : null,
     customPath: customPath || null,
+    options: options || null,
   });
 }
 
@@ -361,6 +390,47 @@ export async function cancelL3Compute(): Promise<void> {
   if (isTauriRuntime()) {
     await invoke<void>('cancel_l3_compute');
   }
+}
+
+export async function cancelScopedXtbCompute(jobKey: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('cancel_scoped_xtb_compute', { jobKey });
+  }
+}
+
+export async function getComputeCacheStats(): Promise<ComputeCacheStats> {
+  if (!isTauriRuntime()) {
+    return { totalBytes: 0, optEntries: 0, pathEntries: 0 };
+  }
+  return invoke<ComputeCacheStats>('get_compute_cache_stats_cmd');
+}
+
+export async function clearComputeCache(): Promise<ComputeCacheStats> {
+  if (!isTauriRuntime()) {
+    return { totalBytes: 0, optEntries: 0, pathEntries: 0 };
+  }
+  return invoke<ComputeCacheStats>('clear_compute_cache_cmd');
+}
+
+export async function getComputeHardwareInfo(): Promise<ComputeHardwareInfo> {
+  if (!isTauriRuntime()) {
+    const logical = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 4 : 4;
+    return {
+      logicalCores: logical,
+      physicalCores: Math.max(2, Math.floor(logical / 2)),
+      dmlSupported: false,
+      hardwareAccelEnabled: false,
+      activeOnnxDevice: 'CPU',
+    };
+  }
+  return invoke<ComputeHardwareInfo>('get_compute_hardware_info_cmd');
+}
+
+export async function setHardwareAccel(enabled: boolean): Promise<ComputeHardwareInfo> {
+  if (!isTauriRuntime()) {
+    return getComputeHardwareInfo();
+  }
+  return invoke<ComputeHardwareInfo>('set_hardware_accel_cmd', { enabled });
 }
 
 export async function copyPngToClipboard(pngDataUrl: string): Promise<void> {

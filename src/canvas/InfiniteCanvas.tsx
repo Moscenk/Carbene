@@ -16,6 +16,7 @@ import {
   Grid3X3,
   Hand,
   HelpCircle,
+  Loader2,
   Maximize2,
   Menu,
   Moon,
@@ -46,6 +47,7 @@ import {
   type HydrogenDisplayMode,
 } from '../editor2d/geometry';
 import { generateDynamicVisualMechanism } from '../kernel/dynamicMechanismGenerator';
+import { isNodeAlreadyOptimized } from '../kernel/computeEngineScheduler';
 import {
   buildMechanismPlan,
   buildReactionIntermediates,
@@ -164,6 +166,9 @@ export const InfiniteCanvas: React.FC = () => {
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
+  const nodeOptStatusById = useWorkspaceStore((s) => s.nodeOptStatusById);
+  const computeQueueProgress = useWorkspaceStore((s) => s.computeQueueProgress);
+  const cancelComputeQueue = useWorkspaceStore((s) => s.cancelComputeQueue);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showCipLabels = useWorkspaceStore((s) => s.showCipLabels);
   const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
@@ -2960,6 +2965,33 @@ export const InfiniteCanvas: React.FC = () => {
                       </span>
                     ) : null;
                   })()}
+                  {node.graph.atoms.length > 0 && (() => {
+                    const optStatus =
+                      nodeOptStatusById[node.id] ??
+                      (isNodeAlreadyOptimized(node) ? 'optimized' : 'unoptimized');
+                    const optCls =
+                      optStatus === 'optimizing'
+                        ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                        : optStatus === 'optimized'
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : 'bg-slate-800/80 border-slate-700 text-slate-400';
+                    const optLabel =
+                      optStatus === 'optimizing'
+                        ? '优化中'
+                        : optStatus === 'optimized'
+                          ? '已优化'
+                          : '未优化';
+                    return (
+                      <span
+                        className={`pointer-events-none absolute right-2 bottom-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[calc(0.5625rem*var(--cb-text-scale))] font-medium ${optCls}`}
+                      >
+                        {optStatus === 'optimizing' && (
+                          <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
+                        )}
+                        {optLabel}
+                      </span>
+                    );
+                  })()}
                   {node.graph.atoms.length === 0 ? (
                     <div className="h-full flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500">
                       双击绘制结构
@@ -5492,8 +5524,21 @@ export const InfiniteCanvas: React.FC = () => {
               </div>
 
               <div className="border-t border-[var(--cb-border)] pt-2">
-                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
-                  电子密度热图
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider">
+                    电子密度热图
+                  </span>
+                  {computeQueueProgress.active && (
+                    <button
+                      type="button"
+                      onClick={() => void cancelComputeQueue()}
+                      title="点击取消计算任务"
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[10px] font-mono transition-colors"
+                    >
+                      <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
+                      {computeQueueProgress.completed}/{computeQueueProgress.total}
+                    </button>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-1">
                   {(

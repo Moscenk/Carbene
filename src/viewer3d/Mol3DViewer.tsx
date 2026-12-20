@@ -7,6 +7,7 @@ import {
   ArrowUp,
   Atom,
   Box,
+  Check,
   ChevronDown,
   Cpu,
   Download,
@@ -29,6 +30,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { solveHuckelMO } from '../kernel/quantumEngine';
+import { MANUAL_OPT_ENGINE_SPECS } from '../kernel/computeEngineScheduler';
 import {
   getEngineCapabilities,
   getOrcaStatus,
@@ -354,6 +356,10 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const refineActiveTrajectoryWithXtbPath = useWorkspaceStore((s) => s.refineActiveTrajectoryWithXtbPath);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const triggerXtbRefine = useWorkspaceStore((s) => s.triggerXtbRefine);
+  const computeSettings = useWorkspaceStore((s) => s.computeSettings);
+  const toggleManualOptEngine = useWorkspaceStore((s) => s.toggleManualOptEngine);
+  const computeQueueProgress = useWorkspaceStore((s) => s.computeQueueProgress);
+  const cancelComputeQueue = useWorkspaceStore((s) => s.cancelComputeQueue);
   const xtbCustomPath = useWorkspaceStore((s) => s.xtbCustomPath);
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
@@ -391,6 +397,19 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const [xtbReady, setXtbReady] = useState<boolean | null>(null);
   const [orcaReady, setOrcaReady] = useState<boolean | null>(null);
   const [showMoreQuantum, setShowMoreQuantum] = useState(false);
+  const [showManualEngineMenu, setShowManualEngineMenu] = useState(false);
+  const manualEngineMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showManualEngineMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (manualEngineMenuRef.current && !manualEngineMenuRef.current.contains(e.target as Node)) {
+        setShowManualEngineMenu(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [showManualEngineMenu]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -1318,27 +1337,70 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
       {!activeTrajectory && (
         <div className="px-2.5 py-1.5 border-b border-slate-800 bg-slate-900 space-y-1.5 shrink-0">
           <div className="flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
-            <button
-              type="button"
-              disabled={isXtbRunning || quantumBusy !== null || (!activeNodeId && !inspectedIntermediate)}
-              onClick={() => void triggerXtbRefine()}
-              className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-300 font-medium transition-colors"
-              title={
-                isTauriRuntime()
-                  ? '使用 GFN2-xTB 优化 3D 构象并计算福井热图'
-                  : '浏览器轻量近似：使用 Web-UFF/EEQ 优化全元素 3D 构象并计算福井热图'
-              }
-            >
-              {isXtbRunning ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
-              ) : (
-                <Cpu className="w-3 h-3" />
+            <div className="relative flex-1 flex items-stretch" ref={manualEngineMenuRef}>
+              <button
+                type="button"
+                disabled={isXtbRunning || quantumBusy !== null || (!activeNodeId && !inspectedIntermediate)}
+                onClick={() => void triggerXtbRefine()}
+                className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 ${
+                  isTauriRuntime() ? 'rounded-l' : 'rounded'
+                } bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-300 font-medium transition-colors`}
+                title="调用计算引擎优化当前分子"
+              >
+                {isXtbRunning ? (
+                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                ) : (
+                  <Cpu className="w-3 h-3 shrink-0" />
+                )}
+                <span className="truncate">
+                  {isXtbRunning ? '计算中…' : isTauriRuntime() ? '调用计算引擎优化' : '轻量优化'}
+                </span>
+                {isTauriRuntime() && xtbReady === true && !isXtbRunning && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                )}
+              </button>
+              {isTauriRuntime() && (
+                <button
+                  type="button"
+                  onClick={() => setShowManualEngineMenu((v) => !v)}
+                  className="px-1.5 py-1 rounded-r bg-emerald-500/15 hover:bg-emerald-500/30 border-y border-r border-emerald-500/40 text-emerald-300 transition-colors"
+                  title="选择手动优化引擎"
+                >
+                  <ChevronDown
+                    className={`w-3 h-3 transition-transform ${showManualEngineMenu ? 'rotate-180' : ''}`}
+                  />
+                </button>
               )}
-              {isXtbRunning ? '计算中…' : isTauriRuntime() ? 'xTB 优化' : '轻量优化 (Web)'}
-              {isTauriRuntime() && xtbReady === true && !isXtbRunning && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              {isTauriRuntime() && showManualEngineMenu && (
+                <div className="absolute left-0 top-full mt-1 z-30 w-44 rounded-md bg-slate-900 border border-slate-700 shadow-xl py-1 text-[calc(0.6875rem*var(--cb-text-scale))]">
+                  <div className="px-2.5 py-1 text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 border-b border-slate-800">
+                    手动优化引擎
+                  </div>
+                  {MANUAL_OPT_ENGINE_SPECS.map((spec) => {
+                    const checked = computeSettings.manualOptEngines.includes(spec.id);
+                    return (
+                      <button
+                        key={spec.id}
+                        type="button"
+                        onClick={() => toggleManualOptEngine(spec.id)}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 hover:bg-slate-800 text-slate-200 text-left transition-colors"
+                      >
+                        <span>{spec.label}</span>
+                        <span
+                          className={`w-3.5 h-3.5 rounded border inline-flex items-center justify-center ${
+                            checked
+                              ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300'
+                              : 'border-slate-600 text-transparent'
+                          }`}
+                        >
+                          <Check className="w-2.5 h-2.5" />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
-            </button>
+            </div>
             <button
               type="button"
               disabled={quantumBusy !== null || !activeNodeId || (!isTauriRuntime() && !active3DSdf)}
@@ -1349,12 +1411,8 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
                   handlePreviewApproxVib();
                 }
               }}
-              className="cb-btn-secondary flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded disabled:opacity-40 font-medium"
-              title={
-                isTauriRuntime() && xtbReady
-                  ? '运行 xTB 频率计算并播放分子振动动画'
-                  : '预览分子特征振动动画'
-              }
+              className="cb-btn-secondary inline-flex items-center justify-center gap-1 px-2 py-1 rounded disabled:opacity-40 font-medium shrink-0"
+              title="播放分子振动动画"
             >
               {quantumBusy === 'xtb-freq' ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -1366,12 +1424,12 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
             <button
               type="button"
               onClick={() => setShowMoreQuantum((v) => !v)}
-              className={`inline-flex items-center gap-0.5 px-2 py-1 rounded transition-colors ${
+              className={`inline-flex items-center gap-0.5 px-2 py-1 rounded transition-colors shrink-0 ${
                 showMoreQuantum
                   ? 'cb-block-active font-semibold'
                   : 'cb-btn-secondary'
               }`}
-              title="导入 .cube / .out 文件、导出 ORCA / Gaussian 输入或运行 ORCA"
+              title="导入或导出量化文件"
             >
               更多
               <ChevronDown
@@ -1379,6 +1437,26 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
               />
             </button>
           </div>
+
+          {(computeQueueProgress.active || isXtbRunning) && (
+            <button
+              type="button"
+              onClick={() => void cancelComputeQueue()}
+              title="点击取消当前计算任务"
+              className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.625rem*var(--cb-text-scale))] transition-colors"
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <Loader2 className="w-3 h-3 animate-spin shrink-0 text-amber-300" />
+                <span className="truncate">
+                  调用计算引擎优化中
+                  {computeQueueProgress.active && computeQueueProgress.total > 0
+                    ? ` ${computeQueueProgress.completed}/${computeQueueProgress.total}`
+                    : ''}
+                </span>
+              </span>
+              <X className="w-3 h-3 shrink-0 text-amber-300" />
+            </button>
+          )}
 
           {showMoreQuantum && (
             <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-800/70 text-[calc(0.625rem*var(--cb-text-scale))]">

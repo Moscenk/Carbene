@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Cpu, Download, RefreshCw, TriangleAlert, X } from 'lucide-react';
+import { Check, Cpu, Download, RefreshCw, Trash2, TriangleAlert, X, Zap } from 'lucide-react';
 import {
   downloadOnnxSuiteModel,
   downloadOnnxSuiteTier,
@@ -9,6 +9,7 @@ import {
   isTauriRuntime,
   type OnnxSuiteStatus,
 } from '../kernel/kernelBridge';
+import { formatBytesCompact } from '../kernel/computeEngineScheduler';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
@@ -80,6 +81,13 @@ export const LocalEnginesModal: React.FC = () => {
   const exportAppConfig = useWorkspaceStore((s) => s.exportAppConfig);
   const importAppConfig = useWorkspaceStore((s) => s.importAppConfig);
 
+  const computeSettings = useWorkspaceStore((s) => s.computeSettings);
+  const updateComputeSettings = useWorkspaceStore((s) => s.updateComputeSettings);
+  const computeCacheStats = useWorkspaceStore((s) => s.computeCacheStats);
+  const computeHardwareInfo = useWorkspaceStore((s) => s.computeHardwareInfo);
+  const refreshComputeMeta = useWorkspaceStore((s) => s.refreshComputeMeta);
+  const clearLocalComputeCache = useWorkspaceStore((s) => s.clearLocalComputeCache);
+
   const isDesktop = isTauriRuntime();
   const isMobile = isMobileRuntime(runtimePlatform);
   const [isDownloadingKb, setIsDownloadingKb] = useState(false);
@@ -102,7 +110,8 @@ export const LocalEnginesModal: React.FC = () => {
     void refreshReactionModelStatus();
     void refreshGraphEditModelStatus();
     void getOnnxSuiteStatus().then(setOnnxSuite).catch(() => {});
-  }, [open, refreshCapabilities, refreshReactionModelStatus, refreshGraphEditModelStatus]);
+    void refreshComputeMeta();
+  }, [open, refreshCapabilities, refreshReactionModelStatus, refreshGraphEditModelStatus, refreshComputeMeta]);
 
   if (!open) return null;
 
@@ -800,6 +809,273 @@ export const LocalEnginesModal: React.FC = () => {
             />
           </div>
 
+          {/* 计算与加速设置 */}
+          {!isMobile && (
+          <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-slate-100 inline-flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-sky-400" />
+                计算与加速设置
+              </span>
+              {computeHardwareInfo && (
+                <span
+                  className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
+                    computeHardwareInfo.activeOnnxDevice.toLowerCase().includes('directml')
+                      ? 'cb-pill-success'
+                      : 'cb-btn-secondary'
+                  }`}
+                >
+                  {computeHardwareInfo.activeOnnxDevice.toLowerCase().includes('directml')
+                    ? 'GPU · DirectML'
+                    : 'CPU'}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-200">画布更新后自动调用计算引擎优化</span>
+              <button
+                type="button"
+                onClick={() =>
+                  updateComputeSettings({
+                    autoOptimizeOnCanvasUpdate: !computeSettings.autoOptimizeOnCanvasUpdate,
+                  })
+                }
+                className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                  computeSettings.autoOptimizeOnCanvasUpdate
+                    ? 'cb-block-active'
+                    : 'cb-btn-secondary'
+                }`}
+              >
+                {computeSettings.autoOptimizeOnCanvasUpdate ? '开' : '关'}
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-200">硬件加速</span>
+              <button
+                type="button"
+                onClick={() =>
+                  updateComputeSettings({
+                    hardwareAccel: !computeSettings.hardwareAccel,
+                  })
+                }
+                className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                  computeSettings.hardwareAccel ? 'cb-block-active' : 'cb-btn-secondary'
+                }`}
+              >
+                {computeSettings.hardwareAccel ? '开' : '关'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
+              <label className="flex items-center justify-between gap-2 text-slate-300">
+                <span>自动优化最大原子数</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={300}
+                  value={computeSettings.autoOptimizeMaxAtoms}
+                  onChange={(e) =>
+                    updateComputeSettings({
+                      autoOptimizeMaxAtoms: Number(e.target.value) || 50,
+                    })
+                  }
+                  className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                />
+              </label>
+
+              <div className="flex items-center justify-between gap-2 text-slate-300">
+                <span>线程调度模式</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([
+                    ['smart', '智能'],
+                    ['manual', '手动'],
+                  ] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateComputeSettings({ threadMode: val })}
+                      className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                        computeSettings.threadMode === val
+                          ? 'cb-block-active font-semibold'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {computeSettings.threadMode === 'manual' && (
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex items-center justify-between gap-2 text-slate-300">
+                  <span>单任务线程数</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={64}
+                    value={computeSettings.manualThreads}
+                    onChange={(e) =>
+                      updateComputeSettings({
+                        manualThreads: Number(e.target.value) || 4,
+                      })
+                    }
+                    className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 text-slate-300">
+                  <span>最大并发任务数</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={8}
+                    value={computeSettings.maxConcurrency}
+                    onChange={(e) =>
+                      updateComputeSettings({
+                        maxConcurrency: Number(e.target.value) || 2,
+                      })
+                    }
+                    className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex items-center justify-between gap-2 text-slate-300">
+                <span>优化超时上限</span>
+                <span className="inline-flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={5}
+                    max={300}
+                    value={computeSettings.optTimeoutSecs}
+                    onChange={(e) =>
+                      updateComputeSettings({
+                        optTimeoutSecs: Number(e.target.value) || 30,
+                      })
+                    }
+                    className="w-14 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  />
+                  <span className="text-slate-500">秒</span>
+                </span>
+              </label>
+              <label className="flex items-center justify-between gap-2 text-slate-300">
+                <span>反应路径超时上限</span>
+                <span className="inline-flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={10}
+                    max={300}
+                    value={computeSettings.pathTimeoutSecs}
+                    onChange={(e) =>
+                      updateComputeSettings({
+                        pathTimeoutSecs: Number(e.target.value) || 60,
+                      })
+                    }
+                    className="w-14 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  />
+                  <span className="text-slate-500">秒</span>
+                </span>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-300">3D 反应路径模式</span>
+              <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                {([
+                  ['auto', '自动升级'],
+                  ['fast-only', '仅快速物理路径'],
+                ] as const).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => updateComputeSettings({ trajectoryPathMode: val })}
+                    className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                      computeSettings.trajectoryPathMode === val
+                        ? 'cb-block-active font-semibold'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-300">单分子默认环境</span>
+              <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                {([
+                  ['follow', '跟随反应条件'],
+                  ['gas', '气相'],
+                  ['water', '水溶液'],
+                ] as const).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => updateComputeSettings({ defaultMoleculeEnv: val })}
+                    className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                      computeSettings.defaultMoleculeEnv === val
+                        ? 'cb-block-active font-semibold'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-300">默认理论级别</span>
+              <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                {([
+                  ['gfn2', 'GFN2-xTB'],
+                  ['gfnff', 'GFN-FF'],
+                ] as const).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => updateComputeSettings({ defaultTheoryLevel: val })}
+                    className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                      computeSettings.defaultTheoryLevel === val
+                        ? 'cb-block-active font-semibold'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+              <div className="text-slate-300">
+                <span>本地计算缓存</span>
+                <span className="ml-2 font-mono text-slate-400 text-[calc(0.625rem*var(--cb-text-scale))]">
+                  {computeCacheStats
+                    ? `${computeCacheStats.optEntries + computeCacheStats.pathEntries} 项 · ${formatBytesCompact(computeCacheStats.totalBytes)}`
+                    : '0 项 · 0 B'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void clearLocalComputeCache().then(() => flash('已清空本地计算缓存'))
+                }
+                className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
+              >
+                <Trash2 className="w-3 h-3" />
+                清空缓存
+              </button>
+            </div>
+          </div>
+          )}
+
           {/* 移动硬盘便携模式与配置迁移（仅桌面端显示） */}
           {!isMobile && (
           <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
@@ -865,6 +1141,7 @@ export const LocalEnginesModal: React.FC = () => {
                 refreshCapabilities(),
                 refreshReactionModelStatus(),
                 refreshGraphEditModelStatus(),
+                refreshComputeMeta(),
               ]).then(() =>
                 flash('已完成本地计算引擎与离线模型重新探测')
               );

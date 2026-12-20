@@ -17,6 +17,7 @@ import {
   Grid3X3,
   Layers,
   LayoutGrid,
+  Loader2,
   Plus,
   Save,
   Scale,
@@ -62,6 +63,8 @@ export const TopToolbar: React.FC = () => {
     : null;
   const activeEditingSummary = activeEditingNode ? computeSummary(activeEditingNode.graph) : null;
 
+  const computeQueueProgress = useWorkspaceStore((s) => s.computeQueueProgress);
+  const cancelComputeQueue = useWorkspaceStore((s) => s.cancelComputeQueue);
   const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
@@ -891,6 +894,21 @@ export const TopToolbar: React.FC = () => {
 
       {/* 右侧：收藏夹 · 组件 · 工具箱 · 命令（无下拉箭头图标） */}
       <div className="cb-topbar-right flex items-center gap-0.5 shrink-0" ref={menuContainerRef}>
+        {computeQueueProgress.active && (
+          <button
+            type="button"
+            onClick={() => void cancelComputeQueue()}
+            title="点击取消计算任务"
+            className="inline-flex items-center gap-1 h-8 px-2 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
+          >
+            <Loader2 className="w-3 h-3 animate-spin shrink-0 text-amber-300" />
+            <span>
+              {computeQueueProgress.kind === 'fukui' ? '计算热图中' : '优化中'}{' '}
+              {computeQueueProgress.completed}/{computeQueueProgress.total}
+            </span>
+          </button>
+        )}
+
         {/* 收藏夹 */}
         <div className="relative">
           <button

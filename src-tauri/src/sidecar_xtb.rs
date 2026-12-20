@@ -15,7 +15,173 @@ use tokio::sync::oneshot;
 
 const XTB_CACHE_MAX_ENTRIES: usize = 256;
 const XTB_PATH_CACHE_MAX_ENTRIES: usize = 128;
-const XTB_PATH_TIMEOUT_SECS: u64 = 18;
+const XTB_PATH_TIMEOUT_SECS: u64 = 60;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct XtbRunOptions {
+    pub thread_mode: Option<String>,
+    pub threads: Option<usize>,
+    pub max_concurrency: Option<usize>,
+    pub timeout_secs: Option<u64>,
+    pub method: Option<String>,
+    pub active_concurrency: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputeCacheStats {
+    pub total_bytes: u64,
+    pub opt_entries: usize,
+    pub path_entries: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputeHardwareInfo {
+    pub logical_cores: usize,
+    pub physical_cores: usize,
+    pub dml_supported: bool,
+    pub hardware_accel_enabled: bool,
+    pub active_onnx_device: String,
+}
+
+pub fn resolve_xtb_threads(atom_count: usize, opts: Option<&XtbRunOptions>) -> usize {
+    let logical = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let physical = (logical / 2).max(2);
+    let mode = opts
+        .and_then(|o| o.thread_mode.as_deref())
+        .unwrap_or("smart");
+    if mode == "manual" {
+        return opts
+            .and_then(|o| o.threads)
+            .unwrap_or(physical.min(4))
+            .clamp(1, logical);
+    }
+    let concurrency = opts
+        .and_then(|o| o.active_concurrency)
+        .unwrap_or(1)
+        .max(1);
+    if concurrency > 1 {
+        let budget = (physical.saturating_sub(1)).max(2);
+        return (budget / concurrency).clamp(1, 4);
+    }
+    if atom_count <= 24 {
+        2.min(physical)
+    } else if atom_count <= 48 {
+        4.min(physical)
+    } else {
+        physical.clamp(2, 6)
+    }
+}
+
+fn xtb_opt_disk_cache_file(app: &AppHandle, key: &str) -> Option<PathBuf> {
+    let (root, _) = resolve_data_root(app).ok()?;
+    let dir = root.join("cache").join("xtb_opt");
+    Some(dir.join(format!("{:016x}.json", hash_str_u64(key))))
+}
+
+fn read_xtb_opt_disk_cache(app: &AppHandle, key: &str) -> Option<XtbResult> {
+    let p = xtb_opt_disk_cache_file(app, key)?;
+    let raw = std::fs::read_to_string(p).ok()?;
+    serde_json::from_str::<XtbResult>(&raw).ok()
+}
+
+fn write_xtb_opt_disk_cache(app: &AppHandle, key: &str, result: &XtbResult) {
+    let Some(path) = xtb_opt_disk_cache_file(app, key) else {
+        return;
+    };
+    let Some(dir) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    if let Ok(mut entries) = std::fs::read_dir(dir).map(|rd| rd.flatten().collect::<Vec<_>>()) {
+        if entries.len() >= 256 {
+            entries.sort_by_key(|e| {
+                e.metadata()
+                    .and_then(|m| m.modified())
+                    .unwrap_or(SystemTime::UNIX_EPOCH)
+            });
+            for old in entries.iter().take(entries.len() - 255) {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+    }
+    if let Ok(json) = serde_json::to_string(result) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+pub fn get_compute_cache_stats(app: &AppHandle) -> ComputeCacheStats {
+    let mut total_bytes = 0u64;
+    let mut opt_entries = 0usize;
+    let mut path_entries = 0usize;
+    if let Ok((root, _)) = resolve_data_root(app) {
+        let opt_dir = root.join("cache").join("xtb_opt");
+        if let Ok(rd) = std::fs::read_dir(opt_dir) {
+            for e in rd.flatten() {
+                if let Ok(meta) = e.metadata() {
+                    if meta.is_file() {
+                        total_bytes = total_bytes.saturating_add(meta.len());
+                        opt_entries += 1;
+                    }
+                }
+            }
+        }
+        let path_dir = root.join("cache").join("xtb_path");
+        if let Ok(rd) = std::fs::read_dir(path_dir) {
+            for e in rd.flatten() {
+                if let Ok(meta) = e.metadata() {
+                    if meta.is_file() {
+                        total_bytes = total_bytes.saturating_add(meta.len());
+                        path_entries += 1;
+                    }
+                }
+            }
+        }
+    }
+    ComputeCacheStats {
+        total_bytes,
+        opt_entries,
+        path_entries,
+    }
+}
+
+pub fn clear_compute_cache(app: &AppHandle) -> Result<ComputeCacheStats, String> {
+    if let Ok(mut g) = xtb_calc_cache().lock() {
+        g.clear();
+    }
+    if let Ok(mut g) = xtb_path_cache().lock() {
+        g.clear();
+    }
+    if let Ok((root, _)) = resolve_data_root(app) {
+        for sub in ["xtb_opt", "xtb_path"] {
+            let dir = root.join("cache").join(sub);
+            if dir.exists() {
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+    }
+    Ok(get_compute_cache_stats(app))
+}
+
+pub fn get_compute_hardware_info() -> ComputeHardwareInfo {
+    let logical_cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let physical_cores = (logical_cores / 2).max(2);
+    ComputeHardwareInfo {
+        logical_cores,
+        physical_cores,
+        dml_supported: crate::sidecar_rxn::detect_dml_dll_support(),
+        hardware_accel_enabled: crate::sidecar_rxn::get_onnx_hardware_accel(),
+        active_onnx_device: crate::sidecar_rxn::get_onnx_active_device(),
+    }
+}
 
 fn xtb_calc_cache() -> &'static Mutex<HashMap<String, XtbResult>> {
     static CACHE: OnceLock<Mutex<HashMap<String, XtbResult>>> = OnceLock::new();
@@ -32,10 +198,11 @@ fn build_xtb_cache_key(
     solvent: Option<&str>,
     net_charge: i32,
     unpaired: u32,
+    method: &str,
 ) -> String {
     let can_smi = to_canonical_smiles(graph);
     let sol = solvent.unwrap_or("gas");
-    format!("{can_smi}|{sol}|chrg={net_charge}|uhf={unpaired}")
+    format!("{can_smi}|{sol}|chrg={net_charge}|uhf={unpaired}|m={method}")
 }
 
 fn hash_str_u64(s: &str) -> u64 {
@@ -282,8 +449,19 @@ fn _legacy_build_all_atom_xyz_fallback(graph: &ChemGraph) -> String {
 }
 
 fn configure_xtb_env(cmd: &mut Command, bin: &Path) {
+    configure_xtb_env_with_threads(cmd, bin, None);
+}
+
+fn configure_xtb_env_with_threads(cmd: &mut Command, bin: &Path, threads: Option<usize>) {
     #[cfg(target_os = "windows")]
     cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let t = threads.unwrap_or_else(|| resolve_xtb_threads(24, None));
+    let t_str = t.to_string();
+    cmd.env("OMP_NUM_THREADS", &t_str)
+        .env("MKL_NUM_THREADS", &t_str)
+        .env("OPENBLAS_NUM_THREADS", &t_str)
+        .env("OMP_STACKSIZE", "512M");
 
     if let Some(share_dir) = bin
         .parent()
@@ -470,13 +648,14 @@ fn parse_vfukui_stdout(stdout: &str, n_atoms: usize) -> (Vec<f64>, Vec<f64>, Opt
     (f_minus, f_plus, total_energy)
 }
 
-/// 在隔离临时目录中异步执行 GFN2-xTB（支持全原子 3D 输入、--opt 优化 + --vfukui 福井指数、过期取消与 30s 超时保护）
+/// 在隔离临时目录中异步执行 GFN2-xTB / GFN-FF（支持全原子 3D 输入、--opt 优化 + --vfukui 福井指数、多线程、磁盘缓存、过期取消与可配超时）
 pub async fn run_xtb_calculation(
     app: &AppHandle,
     graph: &ChemGraph,
     custom_path: Option<&str>,
     xyz_override: Option<&str>,
     solvent: Option<&str>,
+    options: Option<&XtbRunOptions>,
     mut cancel_rx: oneshot::Receiver<()>,
 ) -> Result<XtbResult, String> {
     let bin = resolve_xtb_binary(app, custom_path)
@@ -507,17 +686,35 @@ pub async fn run_xtb_calculation(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
 
-    // 缓存键严格包含 canonical_smiles + solvent + charge + uhf（仅在未使用自定义 xyz_override 时命中）
+    let method = match options.and_then(|o| o.method.as_deref()) {
+        Some("gfnff") => "gfnff",
+        _ => "gfn2",
+    };
+    let threads = resolve_xtb_threads(n_xyz_atoms, options);
+    let timeout_secs = options
+        .and_then(|o| o.timeout_secs)
+        .unwrap_or(30)
+        .clamp(5, 300);
+
+    // 缓存键严格包含 canonical_smiles + solvent + charge + uhf + method（仅在未使用自定义 xyz_override 时命中）
     let cache_key = if xyz_override.map(|s| !s.trim().is_empty()).unwrap_or(false) {
         None
     } else {
-        Some(build_xtb_cache_key(graph, safe_solvent, net_charge, unpaired))
+        Some(build_xtb_cache_key(graph, safe_solvent, net_charge, unpaired, method))
     };
     if let Some(ref key) = cache_key {
         if let Ok(guard) = xtb_calc_cache().lock() {
             if let Some(hit) = guard.get(key) {
                 return Ok(hit.clone());
             }
+        }
+        if let Some(disk_hit) = read_xtb_opt_disk_cache(app, key) {
+            if let Ok(mut guard) = xtb_calc_cache().lock() {
+                if guard.len() < XTB_CACHE_MAX_ENTRIES {
+                    guard.insert(key.clone(), disk_hit.clone());
+                }
+            }
+            return Ok(disk_hit);
         }
     }
 
@@ -532,18 +729,25 @@ pub async fn run_xtb_calculation(
 
     let run_once = |opt_level: &str, etemp: Option<&str>, solvent_opt: Option<&str>| {
         let mut cmd = Command::new(&bin);
-        configure_xtb_env(&mut cmd, &bin);
+        configure_xtb_env_with_threads(&mut cmd, &bin, Some(threads));
         cmd.current_dir(&work_dir)
             .arg("input.xyz")
             .arg("--opt")
             .arg(opt_level)
             .arg("--norestart")
+            .arg("-P")
+            .arg(threads.to_string())
             .arg("--chrg")
             .arg(net_charge.to_string())
             .arg("--uhf")
             .arg(unpaired.to_string());
+        if method == "gfnff" {
+            cmd.arg("--gfnff");
+        }
         if let Some(et) = etemp {
-            cmd.arg("--etemp").arg(et);
+            if method != "gfnff" {
+                cmd.arg("--etemp").arg(et);
+            }
         }
         if let Some(sol) = solvent_opt {
             cmd.arg("--alpb").arg(sol);
@@ -585,12 +789,12 @@ pub async fn run_xtb_calculation(
         _ = &mut cancel_rx => {
             let _ = child.kill().await;
             let _ = child.wait().await;
-            return Err("计算已因画布新编辑自动取消".to_string());
+            return Err("计算已取消".to_string());
         }
-        _ = tokio::time::sleep(Duration::from_secs(30)) => {
+        _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
-            return Err("xTB 计算超过 30 秒已自动中止".to_string());
+            return Err(format!("xTB 计算超过 {timeout_secs} 秒已自动中止"));
         }
         res = child.wait() => {
             res.map_err(|e| format!("等待 xTB 子进程异常: {e}"))?
@@ -720,11 +924,13 @@ pub async fn run_xtb_calculation(
         "input.xyz"
     };
     let mut fcmd = Command::new(&bin);
-    configure_xtb_env(&mut fcmd, &bin);
+    configure_xtb_env_with_threads(&mut fcmd, &bin, Some(threads));
     fcmd.current_dir(&work_dir)
         .arg(fukui_input)
         .arg("--vfukui")
         .arg("--norestart")
+        .arg("-P")
+        .arg(threads.to_string())
         .arg("--chrg")
         .arg(net_charge.to_string())
         .arg("--uhf")
@@ -754,6 +960,7 @@ pub async fn run_xtb_calculation(
     };
 
     if let Some(key) = cache_key {
+        write_xtb_opt_disk_cache(app, &key, &result);
         if let Ok(mut guard) = xtb_calc_cache().lock() {
             if guard.len() >= XTB_CACHE_MAX_ENTRIES {
                 // 轻量淘汰最旧的一批键而非整表清空，避免高频分子（H2O/THF 等）抖动重算
@@ -1418,6 +1625,7 @@ pub async fn run_xtb_path(
     unpaired: u32,
     solvent: Option<&str>,
     custom_path: Option<&str>,
+    options: Option<&XtbRunOptions>,
 ) -> Result<XtbPathResult, String> {
     let bin = resolve_xtb_binary(app, custom_path)
         .ok_or_else(|| "未检测到 xtb 可执行文件，无法执行 --path 能垒搜索".to_string())?;
@@ -1473,13 +1681,26 @@ pub async fn run_xtb_path(
             )
         });
 
+    let n_path_atoms = reactant_xyz
+        .lines()
+        .next()
+        .and_then(|l| l.trim().parse::<usize>().ok())
+        .unwrap_or(24);
+    let path_threads = resolve_xtb_threads(n_path_atoms, options);
+    let path_timeout_secs = options
+        .and_then(|o| o.timeout_secs)
+        .unwrap_or(XTB_PATH_TIMEOUT_SECS)
+        .clamp(10, 300);
+
     let mut cmd = Command::new(&bin);
-    configure_xtb_env(&mut cmd, &bin);
+    configure_xtb_env_with_threads(&mut cmd, &bin, Some(path_threads));
     cmd.current_dir(&work_dir)
         .arg("reactant.xyz")
         .arg("--path")
         .arg("product.xyz")
         .arg("--norestart")
+        .arg("-P")
+        .arg(path_threads.to_string())
         .arg("--chrg")
         .arg(net_charge.to_string())
         .arg("--uhf")
@@ -1534,10 +1755,10 @@ pub async fn run_xtb_path(
     });
 
     let status = tokio::select! {
-        _ = tokio::time::sleep(Duration::from_secs(XTB_PATH_TIMEOUT_SECS)) => {
+        _ = tokio::time::sleep(Duration::from_secs(path_timeout_secs)) => {
             let _ = child.kill().await;
             let _ = child.wait().await;
-            return Err(format!("xTB --path 能垒搜索超过 {} 秒硬超时已中止", XTB_PATH_TIMEOUT_SECS));
+            return Err(format!("xTB --path 能垒搜索超过 {path_timeout_secs} 秒硬超时已中止"));
         }
         res = child.wait() => {
             res.map_err(|e| format!("等待 xTB --path 子进程异常: {e}"))?
