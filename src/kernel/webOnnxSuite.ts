@@ -315,6 +315,50 @@ async function isModelCachedInBrowser(spec: WebSuiteModelSpec): Promise<{ cached
   return { cached: false, sizeBytes: 0 };
 }
 
+let silentWarmupStarted = false;
+
+/**
+ * Web 端静默后台预热：在浏览器空闲时低并发（2 路）将尚未缓存的 31 个轻量化 ONNX
+ * 权重从 Cloudflare Edge `/api/models/:filename` 静默写入浏览器 Cache Storage，
+ * 不阻塞首屏渲染，也不打扰用户。即使尚未预热完毕，首次推理也会按需实时拉取并缓存。
+ */
+export function warmUpWebOnnxSuiteSilently(): void {
+  if (silentWarmupStarted || typeof window === 'undefined' || typeof caches === 'undefined') {
+    return;
+  }
+  silentWarmupStarted = true;
+  const run = async () => {
+    try {
+      const queue = WEB_ONNX_SUITE_SPECS.filter((s) => !s.builtinLocal);
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < queue.length) {
+          const spec = queue[cursor++];
+          try {
+            const st = await isModelCachedInBrowser(spec);
+            if (!st.cached) {
+              await readModelBytesFromCacheOrNetwork(spec);
+            }
+          } catch {
+            // 静默忽略单模型网络抖动，后续推理时再按需拉取
+          }
+        }
+      };
+      await Promise.all([worker(), worker()]);
+    } catch {
+      // ignore
+    }
+  };
+  const win = window as unknown as {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void;
+  };
+  if (typeof win.requestIdleCallback === 'function') {
+    win.requestIdleCallback(() => void run(), { timeout: 3000 });
+  } else {
+    setTimeout(() => void run(), 2500);
+  }
+}
+
 export async function getWebOnnxSuiteStatus(): Promise<OnnxSuiteStatus> {
   const ge = await getWebGraphEditModelStatus();
   const models: OnnxSuiteModelInfo[] = [];
@@ -344,14 +388,18 @@ export async function getWebOnnxSuiteStatus(): Promise<OnnxSuiteStatus> {
       tier: spec.tier,
       category: spec.category,
       webSupported: true,
-      installed: status.cached,
-      onnxReady: status.cached,
-      modelPath: status.cached ? modelUrlForSpec(spec) : null,
-      sizeBytes: status.sizeBytes,
+      // Web 端所有 31 个轻量化 ONNX 模型通过 Cloudflare Edge 按需直连 + 后台静默缓存，开箱即启用
+      installed: true,
+      onnxReady: true,
+      modelPath: modelUrlForSpec(spec),
+      sizeBytes: status.cached && status.sizeBytes > 0 ? status.sizeBytes : (spec.defaultSizeBytes ?? 1_048_576),
       task: spec.task,
       downloadUrl: modelUrlForSpec(spec),
     });
   }
+
+  // 自动触发后台静默预热缓存
+  warmUpWebOnnxSuiteSilently();
 
   return {
     installedCount: models.filter((m) => m.installed).length,

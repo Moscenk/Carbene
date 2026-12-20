@@ -3069,11 +3069,13 @@ function deduceUniverseSandboxReactionInner(
   const hasOrganicCarbon = selectedNodes.some((n) =>
     n.graph.atoms.some((a) => a.atomic_num === 6)
   );
+  const thresholdHint = layer0.warnings.length > 0 ? layer0.warnings.join('；') : '';
   return {
     matched: false,
-    title: '未命中高确定度自发路径',
-    summary:
-      hasOrganicCarbon && layer0.curvedArrowSuggestions.length > 0
+    title: thresholdHint ? '当前条件未达反应阈值' : '未命中高确定度自发路径',
+    summary: thresholdHint
+      ? `${thresholdHint}。`
+      : hasOrganicCarbon && layer0.curvedArrowSuggestions.length > 0
         ? `「${combinedText}」在 ${cond.tempK} K 下未触发高确定度自发路径；可参考下方 2D 弯箭头电子流向手动推演，或转交右侧 AI 副驾驶定性分析。`
         : `「${combinedText}」在 ${cond.tempK} K 下未触发高确定度自发路径（可能受溶解度、相态或动力学能垒限制）；可调整温度/溶剂/催化剂后重试，或转交右侧 AI 副驾驶定性分析。`,
     confidenceTier: 'out_of_domain',

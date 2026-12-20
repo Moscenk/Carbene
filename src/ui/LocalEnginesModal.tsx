@@ -309,7 +309,7 @@ export const LocalEnginesModal: React.FC = () => {
                   本地 ONNX 化学模型
                 </span>
                 <span className="cb-pill-accent px-2 py-0.5 font-mono text-[calc(0.625rem*var(--cb-text-scale))]">
-                  已安装 {onnxSuite.installedCount}/{onnxSuite.totalCount}
+                  {isDesktop ? '已安装' : '已启用'} {onnxSuite.installedCount}/{onnxSuite.totalCount}
                 </span>
               </div>
 
@@ -410,7 +410,14 @@ export const LocalEnginesModal: React.FC = () => {
                       {m.installed ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] cb-pill-success">
                           <span className="text-emerald-400 font-bold">✓</span>
-                          已安装
+                          {isDesktop ? '已安装' : '已启用'}
+                        </span>
+                      ) : !isDesktop && !m.webSupported ? (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-2 py-0.5 text-[calc(0.625rem*var(--cb-text-scale))] border border-slate-700 bg-slate-900 text-slate-400"
+                          title="该 192 MB 大模型仅在桌面端本地运行"
+                        >
+                          仅桌面端
                         </span>
                       ) : (
                         <>
@@ -440,7 +447,13 @@ export const LocalEnginesModal: React.FC = () => {
                 ))}
               </div>
               <p className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
-                所有模型外置于 <code className="text-slate-400">sidecar/models/</code>，下载不增大主程序体积。
+                {isDesktop ? (
+                  <>
+                    所有模型外置于 <code className="text-slate-400">sidecar/models/</code>，下载不增大主程序体积。
+                  </>
+                ) : (
+                  'Web 端默认静默启用全部 31 个轻量化 ONNX 模型（Cloudflare Edge 加速分发 + 浏览器 Cache Storage 后台自动缓存）。'
+                )}
               </p>
             </div>
             );
@@ -471,13 +484,15 @@ export const LocalEnginesModal: React.FC = () => {
                 }`}
               >
                 {kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000
-                  ? `✓ 已安装 · ${kbSqliteStats.totalCount.toLocaleString()} 条`
+                  ? `${kbSqliteStats.dbKind === 'cloud_d1_tier1' ? '✓ 云端已启用' : '✓ 已安装'} · ${kbSqliteStats.totalCount.toLocaleString()} 条`
                   : '✗ 未安装'}
               </span>
             </div>
             <p className="text-slate-400">
               {kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000
-                ? `已挂载本地 SQLite 核心库（共 ${kbSqliteStats.totalCount.toLocaleString()} 条物质，${(kbSqliteStats.sizeBytes / 1024 / 1024).toFixed(0)} MB，含 NASA9 高温热力学与理化表）。`
+                ? kbSqliteStats.dbKind === 'cloud_d1_tier1'
+                  ? `已直连 Cloudflare D1 + FTS5 全量云端物质库（共 ${kbSqliteStats.totalCount.toLocaleString()} 条物质，免下载毫秒级检索）。`
+                  : `已挂载本地 SQLite 核心库（共 ${kbSqliteStats.totalCount.toLocaleString()} 条物质，${(kbSqliteStats.sizeBytes / 1024 / 1024).toFixed(0)} MB，含 NASA9 高温热力学与理化表）。`
                 : '安装后解锁 56.7 万条中英结构检索与 NASA9 无机热力学平衡，桌面端与移动端均支持一键下载解压。'}
             </p>
             {isDesktop && !(kbSqliteStats?.exists && (kbSqliteStats.totalCount ?? 0) >= 50000) && (
