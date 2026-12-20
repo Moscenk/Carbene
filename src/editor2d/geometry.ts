@@ -1079,12 +1079,23 @@ function normalizeAngle(rad: number): number {
  * 在远离所有成键邻居的最宽角隙（外角平分线）扇区动态排布孤对电子点对与自由基单点，
  * 并保证任意孤对电子点距离共价键线段 >= 6.5 px，彻底杜绝压线碰撞。
  */
+function isMetallicAtomicNum(z: number): boolean {
+  if (z === 3 || z === 4 || z === 11 || z === 12 || z === 13 || z === 19 || z === 20) return true;
+  if (z >= 21 && z <= 31) return true; // Sc..Ga
+  if (z >= 37 && z <= 50) return true; // Rb..Sn
+  if (z >= 55 && z <= 83) return true; // Cs..Bi
+  if (z >= 87) return true;
+  return false;
+}
+
 export function computeLonePairDots(
   atom: AtomNode,
   neighborCoords: Array<[number, number]>,
   radius = 18,
   hPlacement: HydrogenPlacement = 'none'
 ): Array<[number, number]> {
+  // 过渡金属与主族金属不以八隅体孤对电子点对渲染（避免单质 Fe 等周围出现一圈 8 个孤对点）
+  if (isMetallicAtomicNum(atom.atomic_num)) return [];
   const totalGroups = atom.lone_pairs + (atom.radical_electrons > 0 ? 1 : 0);
   if (totalGroups === 0) return [];
 

@@ -179,14 +179,9 @@ impl ChemGraph {
                         || (explicit_sum == 0 && !is_complex_hydride_anion)))
             {
                 atom.implicit_h = 0;
-                let non_bonding = (elem.valence_electrons as i16)
-                    - (atom.formal_charge as i16)
-                    - (explicit_sum as i16);
-                atom.lone_pairs = if non_bonding > 0 {
-                    (non_bonding / 2) as u8
-                } else {
-                    0
-                };
+                // 金属单质、过渡金属中心及金属阳离子的 d/s 价电子不属于主族路易斯八隅体孤对电子；
+                // 置 0 以避免单质 Fe/Cu/Zn/Mg 等在 2D 渲染中画出整圈孤对电子点，并防止被误判为 HBA 或路易斯碱亲核位点。
+                atom.lone_pairs = 0;
                 continue;
             }
 

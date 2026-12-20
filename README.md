@@ -23,9 +23,9 @@
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app/)
 [![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-Native-4F46E5?style=flat-square&logo=onnx&logoColor=white)](crates/chem-core)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android%20%7C%20Web-334155?style=flat-square)](https://github.com/Moscenk/Carbene/releases)
-[![Web](https://img.shields.io/badge/Web-Demo-6B7280?style=flat-square&logo=githubpages&logoColor=white)](https://moscenk.github.io/Carbene/)
+[![Web](https://img.shields.io/badge/Web-Cloudflare_Pages-F38020?style=flat-square&logo=cloudflarepages&logoColor=white)](https://carbene.pages.dev/)
 
-**[🚀 免下载在线试玩（Web Demo）](https://moscenk.github.io/Carbene/)** · **[📦 下载最新版（Win / macOS / Linux / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
+**[🚀 免下载在线试玩（Web Demo · 56.7 万库 + 31 模型）](https://carbene.pages.dev/)** · **[🌐 GitHub Pages 镜像](https://moscenk.github.io/Carbene/)** · **[📦 下载最新版（Win / macOS / Linux / Android）](https://github.com/Moscenk/Carbene/releases/latest)** · **[🐛 反馈与建议](https://github.com/Moscenk/Carbene/issues)** · *[中文](#中文) · [English](#english)*
 
 </div>
 
@@ -58,6 +58,21 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v0.9.9 新特性亮点（Cloudflare 全量 Web 端 · 杂化/VSEPR 与孤对电子化学严谨化 · 物质百科清洗 · 浅色图文说明书）
+- **Cloudflare 托管全能 Web Demo（`https://carbene.pages.dev`）**：
+  - **567,468 条物质全库直连 Cloudflare D1 + FTS5**：浏览器端免下载即可毫秒检索 Tier 0 精选 1 万 + Tier 1 PubChemLite 55.7 万全量物质库；
+  - **31 个轻量化 ONNX 化学模型全量上线浏览器**：通过 Cloudflare Pages Functions `/api/models/:filename` 边缘缓存代理 + 浏览器 `Cache Storage` 持久化缓存，支持在「本地引擎」中心单模型或分档一键缓存并纯前端 WASM 推理（`ReactionT5v2 INT8` 仍保留在桌面端本地运行）。
+- **化学严谨度全面升级（VSEPR / 杂化 · 金属孤对电子 · 能垒剖面 ΔG 一致性）**：
+  - **VSEPR 与杂化分析**（`quantumEngine.ts`）：单原子离子（如 `K⁺`）不再误套 `sp / 180° / 直线型`；端基单配位原子（如 `=O / -O⁻`）标注「端基原子（无 V 型构型）」；自动识别硫酸根 `SO₄²⁻`、碳酸根 `CO₃²⁻`、硝酸根 `NO₃⁻`、磷酸根 `PO₄³⁻`、高氯酸根 `ClO₄⁻`、羧酸根 `RCOO⁻` 等共振等价氧原子并注明平均键级与平均孤对电子对数；表头明确标注 `孤对电子（对）`；
+  - **金属单质孤对电子根治**：底层 Rust `chem-core` 与前端渲染器同步将过渡金属与主族金属单质/阳离子的八隅体 `lone_pairs` 置 `0`（避免 `Fe` 周围画 8 个点及误判 HBA/亲核位点），并在开启孤对电子显示时于零价金属右上角提供 `*` 标注与价层排布悬停说明；
+  - **能垒剖面 `ΔG` 口径统一**：修复半经验 GFN2-xTB 出现正负号反转偏差时，反应坐标剖面终点 `P (ΔG ...)` 与主卡片 `ΔG` 符号不一致的问题。
+- **物质百科与快速添加三类系统性清洗**：
+  - 常规化学式展示与 Hill 检索解耦（`H₂O₄S → H₂SO₄`、`O₂S → SO₂`、`CCl₂O → COCl₂`、`CH₂O₃ → H₂CO₃`、`CK₂O₃ → K₂CO₃` 等，原 Hill 式保留在别名中供检索）；同 CAS 自动去重（保留稀/浓酸并列条目）；
+  - 修正丁烷裸标致突变、乙烷误标刺激性/冗余易燃标签，统一极易燃气体词表并补齐轻烃窒息提示与规范 `H281` 措辞；隔离自动导入占位词条（徽章改为 `收录` 而非 `精选`）；
+  - 分子卡片 3D 检查器修复 Wheland σ-络合物构象缓存混杂问题；点击单卡片查看完整详情面板与独立草稿本合一。
+- **浅色系 5 目录图文说明书**：
+  - 全面扩充应用内说明书至 5 大目录覆盖 v0.9.9 全部功能，并将全部内置 SVG 示意图升级为暖白纸面浅色包豪斯风格。
 
 ### v0.9.6 新特性亮点
 - **二阶 3D 物理反应路径与防跳变刚体对齐**：
@@ -366,7 +381,19 @@ pnpm tauri build
 
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
-Try the zero-download **[Web Demo](https://moscenk.github.io/Carbene/)** directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**, with a [GitHub Pages mirror](https://moscenk.github.io/Carbene/)) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v0.9.9
+
+- **Full-Power Cloudflare Web Demo (`https://carbene.pages.dev`)**:
+  - Connects the Web Demo to **Cloudflare D1 + FTS5** serving all **567,468 substances** (Tier 0 curated 10k + Tier 1 PubChemLite 557k) with sub-second full-text search.
+  - Unlocks all **31 lightweight ONNX GNN/BE models** in the browser via edge-cached Cloudflare Pages Functions (`/api/models/:filename`) + persistent browser `Cache Storage` for offline WASM inference (while `ReactionT5v2 INT8` remains Desktop-only).
+- **Chemical Rigor Upgrades (VSEPR/Hybridization, Metal Lone Pairs & Energy Profile Consistency)**:
+  - Fixes VSEPR/hybridization reporting for monatomic ions (`K⁺` → N/A instead of `sp / 180°`), terminal 1-coordinate atoms (`=O / -O⁻` → terminal atom, no bogus bent geometry), and resonance-equivalent oxyanions/carboxylates (`SO₄²⁻`, `CO₃²⁻`, `NO₃⁻`, `PO₄³⁻`, `ClO₄⁻`, `RCOO⁻`).
+  - Removes spurious octet lone-pair dots from elemental/metallic atoms (`Fe`, `Cu`, `Zn`, `Mg`, etc.) in both Rust `chem-core` and 2D rendering, adding a subtle superscript `*` with valence-configuration hover tooltip when lone-pair display is enabled.
+  - Unifies `ΔG` sign handling between the reaction coordinate energy profile (`P (ΔG ...)`) and the primary thermodynamic card.
+- **Substance Encyclopedia Cleanup & Light-Theme 5-Chapter Manual**:
+  - Decouples conventional display formulas (`H₂SO₄`, `SO₂`, `COCl₂`, `H₂CO₃`, `K₂CO₃`) from Hill-order search aliases, deduplicates identical-CAS entries (while preserving dilute/concentrated acid variants), fixes conditional/mismapped GHS hazard labels (e.g., pure n-Butane & Ethane), separates auto-imported stubs from curated entries, and upgrades the in-app manual to 5 chapters with crisp light-theme Bauhaus SVG diagrams.
 
 ### What's New in v0.9.3
 

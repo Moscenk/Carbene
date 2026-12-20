@@ -4,6 +4,7 @@ import type { KbSqliteStats } from '../kernel/kernelBridge';
 import {
   ensureExtendedSubstancesLoaded,
   getSqliteKbStats,
+  isAutoImportedSubstanceStub,
   lookupPubChem,
   searchLocalSubstances,
   searchSqliteSubstances,
@@ -338,7 +339,8 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const renderSubstanceCard = (entry: SubstanceEntryWithSource, badgeOverride?: string) => {
     const isOnline = entry.source === 'pubchem';
     const isTier1 = entry.source === 'sqlite' && (entry.tier ?? 1) > 0;
-    const badgeText = badgeOverride || (isOnline ? (entry.dataSource || 'PubChem') : isTier1 ? '扩展' : '精选');
+    const isStub = !isOnline && !isTier1 && isAutoImportedSubstanceStub(entry);
+    const badgeText = badgeOverride || (isOnline ? (entry.dataSource || 'PubChem') : isTier1 ? '扩展' : isStub ? '收录' : '精选');
     const isSelected = selectedEntry?.id === entry.id;
     return (
       <div
@@ -366,9 +368,9 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
           <div className="flex items-center justify-between gap-1">
             <span className="font-semibold text-slate-100 truncate flex items-center gap-1 min-w-0">
               <span
-                title={isOnline ? '在线/解析候选' : isTier1 ? '离线全库扩展词条' : '核心精选词条'}
+                title={isOnline ? '在线/解析候选' : isTier1 ? '离线全库扩展词条' : isStub ? '自动收录基础词条' : '核心精选词条'}
                 className={`px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0 ${
-                  isOnline || isTier1 ? 'cb-pill-accent' : 'cb-pill-success'
+                  isOnline || isTier1 || isStub ? 'cb-pill-accent' : 'cb-pill-success'
                 }`}
               >
                 {badgeText}
@@ -751,14 +753,15 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
           );
           const isOnline = selectedEntry.source === 'pubchem';
           const isTier1 = selectedEntry.source === 'sqlite' && (selectedEntry.tier ?? 1) > 0;
-          const srcTag = isOnline ? (selectedEntry.dataSource || 'PubChem') : isTier1 ? '扩展' : '精选';
+          const isStub = !isOnline && !isTier1 && isAutoImportedSubstanceStub(selectedEntry);
+          const srcTag = isOnline ? (selectedEntry.dataSource || 'PubChem') : isTier1 ? '扩展' : isStub ? '收录' : '精选';
           const hasValue = (v?: string) => Boolean(v && v.trim() && v.trim() !== '—' && v.trim() !== '-');
           return (
             <aside className="w-full md:w-[340px] lg:w-[380px] max-h-[46%] md:max-h-none shrink-0 border-t md:border-t-0 md:border-l border-slate-800 bg-slate-950/90 flex flex-col overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-800 flex items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${isOnline || isTier1 ? 'cb-pill-accent' : 'cb-pill-success'}`}>
+                    <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${isOnline || isTier1 || isStub ? 'cb-pill-accent' : 'cb-pill-success'}`}>
                       {srcTag}
                     </span>
                     <span className="text-[11px] text-slate-400">{selectedEntry.category}</span>

@@ -1072,6 +1072,65 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </text>
             )}
 
+            {/* 金属单质/零价金属中心在开启孤对电子显示时的右上角星号提示（鼠标悬停解释原因） */}
+            {showLonePairs &&
+              label.visible &&
+              atom.formal_charge === 0 &&
+              (atom.atomic_num === 3 ||
+                atom.atomic_num === 4 ||
+                atom.atomic_num === 11 ||
+                atom.atomic_num === 12 ||
+                atom.atomic_num === 13 ||
+                atom.atomic_num === 19 ||
+                atom.atomic_num === 20 ||
+                (atom.atomic_num >= 21 && atom.atomic_num <= 31) ||
+                (atom.atomic_num >= 37 && atom.atomic_num <= 50) ||
+                (atom.atomic_num >= 55 && atom.atomic_num <= 83) ||
+                atom.atomic_num >= 87) && (() => {
+                const METAL_CONFIG: Record<number, string> = {
+                  3: '[He] 2s¹',
+                  11: '[Ne] 3s¹',
+                  12: '[Ne] 3s²',
+                  13: '[Ne] 3s² 3p¹',
+                  19: '[Ar] 4s¹',
+                  20: '[Ar] 4s²',
+                  24: '[Ar] 3d⁵ 4s¹',
+                  25: '[Ar] 3d⁵ 4s²',
+                  26: '[Ar] 3d⁶ 4s²',
+                  27: '[Ar] 3d⁷ 4s²',
+                  28: '[Ar] 3d⁸ 4s²',
+                  29: '[Ar] 3d¹⁰ 4s¹',
+                  30: '[Ar] 3d¹⁰ 4s²',
+                  46: '[Kr] 4d¹⁰',
+                  47: '[Kr] 4d¹⁰ 5s¹',
+                  78: '[Xe] 4f¹⁴ 5d⁹ 6s¹',
+                  79: '[Xe] 4f¹⁴ 5d¹⁰ 6s¹',
+                };
+                const cfg = METAL_CONFIG[atom.atomic_num];
+                const tip = `${label.symbol} 为金属元素${cfg ? `（基态价层 ${cfg}）` : ''}：其价电子以金属键离域或过渡金属 d/s 轨道形式存在，不按主族路易斯八隅体孤对电子点绘制。`;
+                return (
+                  <g className="cursor-help">
+                    <title>{tip}</title>
+                    <circle
+                      cx={x + symHalfW + 3}
+                      cy={y - 5.5}
+                      r={5.5}
+                      fill="transparent"
+                    />
+                    <text
+                      x={x + symHalfW + 1}
+                      y={y - 2}
+                      textAnchor="start"
+                      fill="var(--cb-accent)"
+                      fontSize={11}
+                      fontWeight={700}
+                    >
+                      *
+                    </text>
+                  </g>
+                );
+              })()}
+
             {/* 隐式氢（智能左/右/上/下排布 + 规范下标） */}
             {renderHydrogenPart()}
 

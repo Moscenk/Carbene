@@ -384,16 +384,29 @@ pub fn parse_smiles(smiles: &str, id: impl Into<String>) -> Result<ChemGraph, St
         };
         node.implicit_h = imp_h;
 
-        let total_bonds = explicit_sum as i16 + imp_h as i16;
-        let non_bonding = (elem.valence_electrons as i16)
-            - (node.formal_charge as i16)
-            - total_bonds
-            - (node.radical_electrons as i16);
-        node.lone_pairs = if non_bonding >= 2 {
-            (non_bonding / 2) as u8
+        let is_main_group_metal = matches!(
+            node.atomic_num,
+            3 | 4 | 11 | 12 | 13 | 19 | 20 | 31 | 37 | 38 | 49 | 50 | 55 | 56 | 81 | 82 | 83
+        );
+        let is_complex_hydride_anion =
+            matches!(node.atomic_num, 13 | 31) && node.formal_charge < 0;
+        if elem.is_transition_metal
+            || (is_main_group_metal
+                && (node.formal_charge > 0 || (explicit_sum == 0 && !is_complex_hydride_anion)))
+        {
+            node.lone_pairs = 0;
         } else {
-            0
-        };
+            let total_bonds = explicit_sum as i16 + imp_h as i16;
+            let non_bonding = (elem.valence_electrons as i16)
+                - (node.formal_charge as i16)
+                - total_bonds
+                - (node.radical_electrons as i16);
+            node.lone_pairs = if non_bonding >= 2 {
+                (non_bonding / 2) as u8
+            } else {
+                0
+            };
+        }
     }
 
     // 填充四面体手性约束

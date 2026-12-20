@@ -22,6 +22,19 @@ import {
 } from './chemCoreWasm';
 import { analyzeGraphLocal, applyCurvedArrowsLocal } from './localKernel';
 import { getWebGraphEditModelStatus, predictGraphEditWebOnnx } from './webGraphEditOnnx';
+import {
+  downloadWebOnnxSuiteModel,
+  downloadWebOnnxSuiteTier,
+  getCloudKbStats,
+  getWebOnnxSuiteStatus,
+  predictWebBarrier,
+  predictWebPhyschem,
+  predictWebReactivity,
+  predictWebRetroEdit,
+  predictWebSpectra,
+  predictWebSuiteModel,
+  searchCloudKb,
+} from './webOnnxSuite';
 import { runWebApproxReactionPath, runWebApproxRefine } from './webXtbApprox';
 import type {
   AnalyzeGraphResponse,
@@ -1329,17 +1342,7 @@ export interface SqliteSubstanceRow {
 
 export async function getKbSqliteStats(): Promise<KbSqliteStats> {
   if (!isTauriRuntime()) {
-    return {
-      exists: false,
-      path: 'data/kb/carbene_core.sqlite',
-      totalCount: 0,
-      tier0Count: 0,
-      tier1Count: 0,
-      sizeBytes: 0,
-      dbKind: 'none',
-      sources: [],
-      extraTables: [],
-    };
+    return getCloudKbStats();
   }
   try {
     return await invoke<KbSqliteStats>('kb_sqlite_stats');
@@ -1364,7 +1367,9 @@ export async function searchKbSqlite(
   limit = 50,
   tierMode: KbTierSearchMode = 'tier0_first'
 ): Promise<SqliteSubstanceRow[]> {
-  if (!isTauriRuntime()) return [];
+  if (!isTauriRuntime()) {
+    return searchCloudKb(query, category, limit, tierMode);
+  }
   try {
     return await invoke<SqliteSubstanceRow[]>('kb_sqlite_search', {
       query,
@@ -1934,89 +1939,11 @@ export interface BarrierPredictionResult {
   elapsedMs: number;
 }
 
-const WEB_SUITE_RELEASE_BASE = 'https://github.com/Moscenk/Carbene/releases/latest/download';
-
 export async function getOnnxSuiteStatus(): Promise<OnnxSuiteStatus> {
   if (isTauriRuntime()) {
     return invoke<OnnxSuiteStatus>('get_onnx_suite_status');
   }
-  const ge = await getWebGraphEditModelStatus();
-  const mkWeb = (
-    key: string,
-    name: string,
-    tier: 'lite' | 'standard' | 'extended',
-    category: string,
-    filename: string,
-    task: string,
-    installed = false,
-    sizeBytes = 0
-  ): OnnxSuiteModelInfo => ({
-    key,
-    name,
-    tier,
-    category,
-    webSupported: tier === 'lite',
-    installed,
-    onnxReady: installed,
-    modelPath: installed ? `models/${filename}` : null,
-    sizeBytes,
-    task,
-    downloadUrl: `${WEB_SUITE_RELEASE_BASE}/${filename}`,
-  });
-
-  const models: OnnxSuiteModelInfo[] = [
-    mkWeb('graphedit', 'GraphEdit-BE ONNX', 'lite', '反应与选择性', 'graphedit_be.onnx', '正向反应 BE 矩阵图编辑（100% 原子守恒，Web 首屏内置）', ge.onnxReady, 1_061_298),
-    mkWeb('retroedit', 'RetroEdit-BE ONNX', 'lite', '反应与选择性', 'retroedit_be.onnx', '逆合成策略断键位点与 12 类反应模板预测'),
-    mkWeb('physchem', 'Physchem-GNN ONNX', 'lite', '热力学与动力学', 'physchem_gnn.onnx', '多任务理化与热力学性质（LogP/LogS/pKa/Bp/ΔHf）'),
-    mkWeb('reactivity', 'Reactivity-GNN ONNX', 'lite', '电子结构与表征', 'reactivity_gnn.onnx', '逐原子 Fukui (f-/f+/f0) 区域选择性与前线轨道'),
-    mkWeb('barrier', 'Barrier-GNN ONNX', 'lite', '热力学与动力学', 'barrier_gnn.onnx', '表观活化能垒 ΔG‡、适宜温度 T_opt 与溶剂推荐'),
-    mkWeb('spectra', 'Spectra-GNN ONNX', 'lite', '电子结构与表征', 'spectra_gnn.onnx', '逐原子 13C/1H NMR 化学位移与诊断红外吸收带预测'),
-    mkWeb('condition', 'Condition-GNN', 'lite', '反应与选择性', 'condition_gnn.onnx', '反应温度/pH/光照/催化需求与触发条件预测'),
-    mkWeb('thermo', 'Thermo-GNN', 'lite', '热力学与动力学', 'thermo_gnn.onnx', '标准生成焓 ΔHf°、吉布斯自由能 ΔGf° 与熵变 S°'),
-    mkWeb('selectivity', 'Selectivity-Ranker-GNN', 'lite', '反应与选择性', 'selectivity_ranker_gnn.onnx', '主副产物产率、区域选择性与 E/Z 立体精排'),
-    mkWeb('pka_acidbase', 'pKa-AcidBase-GNN', 'lite', '溶液与电化学', 'pka_acidbase_gnn.onnx', '多官能团微/宏观 pKa/pKb 与两性离子优势形态'),
-    mkWeb('redox', 'Redox-Potential-GNN', 'lite', '溶液与电化学', 'redox_potential_gnn.onnx', '标准氧化还原电势 E° 与半反应氧化还原强度'),
-    mkWeb('solubility', 'Solubility-Phase-GNN', 'lite', '溶液与电化学', 'solubility_phase_gnn.onnx', '多溶剂溶解度、沉淀析出与气体相态预测'),
-    mkWeb('partial_charge', 'PartialCharge-Dipole-GNN', 'lite', '电子结构与表征', 'partial_charge_dipole_gnn.onnx', '分子偶极矩、原子偏电荷极值与极化率'),
-    mkWeb('color_optical', 'Color-Optical-GNN', 'lite', '电子结构与表征', 'color_optical_gnn.onnx', '可见光吸收峰 λmax、溶液/固体颜色与荧光倾向'),
-    mkWeb('hazard', 'Hazard-GNN', 'lite', '安全与配平', 'hazard_gnn.onnx', 'GHS 易燃/剧毒/腐蚀/爆炸/强氧化/剧烈放热预警'),
-    mkWeb('balancing', 'Balancing-Stoich-GNN', 'lite', '安全与配平', 'balancing_stoich_gnn.onnx', '复杂氧化还原电子转移数与水/气/盐副产物补全'),
-    // Standard (+8 = 24)
-    mkWeb('frontier_orbital', 'FrontierOrbital-GNN', 'standard', '电子结构与表征', 'frontier_orbital_gnn.onnx', 'HOMO/LUMO 前线轨道能级、带隙与化学硬度'),
-    mkWeb('conformer_strain', 'Conformer-Strain-GNN', 'standard', '电子结构与表征', 'conformer_strain_gnn.onnx', '环张力能、空间位阻指数与构象异构能差'),
-    mkWeb('mechanism_step', 'Mechanism-Step-GNN', 'standard', '反应与选择性', 'mechanism_step_gnn.onnx', 'SN2/SN1/E2/E1/AdE/AdN/SEAr/自由基 8 类基元机理'),
-    mkWeb('coordination', 'Coordination-Ligand-GNN', 'standard', '前沿与材料', 'coordination_ligand_gnn.onnx', '过渡金属配位数、稳定常数 logK 与螯合效应'),
-    mkWeb('catalyst_solvent', 'Catalyst-Solvent-GNN', 'standard', '反应与选择性', 'catalyst_solvent_gnn.onnx', '酸碱/金属/路易斯酸催化剂与质子/非质子溶剂推荐'),
-    mkWeb('named_reaction', 'NamedReaction-Classifier', 'standard', '反应与选择性', 'named_reaction_classifier.onnx', '12 大经典有机命名反应家族自动识别'),
-    mkWeb('forward_ranker', 'Forward-Ranker-Mini', 'standard', '反应与选择性', 'forward_ranker_mini.onnx', '轻量化正向多步与重排候选产物精排'),
-    mkWeb('retro_planner', 'Retro-Planner-Mini', 'standard', '反应与选择性', 'retro_planner_mini.onnx', '轻量化逆合成多步路线可行性与成本评分'),
-    // Extended (+8 = 32)
-    {
-      key: 'reaction_t5',
-      name: 'ReactionT5v2-forward INT8',
-      tier: 'extended',
-      category: '反应与选择性',
-      webSupported: false,
-      installed: false,
-      onnxReady: false,
-      modelPath: null,
-      sizeBytes: 0,
-      task: '全尺寸预训练 Seq2Seq 有机反应大模型（多轨共识主引擎）',
-      downloadUrl: 'https://github.com/Moscenk/Carbene/releases/download/model-t5-int8-v1/ReactionT5v2-Optimized-INT8.zip',
-    },
-    mkWeb('transition_state', 'TransitionState-3D-GNN', 'extended', '热力学与动力学', 'transition_state_gnn.onnx', '过渡态键长偏移与鞍点初猜（辅助 GFN2-xTB 收敛）'),
-    mkWeb('kinetics_arrhenius', 'Kinetics-Arrhenius-GNN', 'extended', '热力学与动力学', 'kinetics_arrhenius_gnn.onnx', '阿伦尼乌斯指前因子 A、速率常数 k(T) 与半衰期'),
-    mkWeb('photochem', 'Photochem-Excited-GNN', 'extended', '电子结构与表征', 'photochem_excited_gnn.onnx', '激发态 S1/T1 能级、系间窜越与光化学量子产率'),
-    mkWeb('catalyst_turnover', 'Catalyst-Turnover-GNN', 'extended', '前沿与材料', 'catalyst_turnover_gnn.onnx', '催化循环 TOF/TON 与硫/卤素中毒失活风险'),
-    mkWeb('polymer_network', 'Polymer-Network-GNN', 'extended', '前沿与材料', 'polymer_network_gnn.onnx', '自由基/缩聚/开环聚合倾向与玻璃化转变温度 Tg'),
-    mkWeb('solid_state', 'SolidState-Crystal-GNN', 'extended', '前沿与材料', 'solid_state_crystal_gnn.onnx', '无机晶格能、热分解温度与高温固相反应倾向'),
-    mkWeb('ensemble_verifier', 'Ensemble-Verifier-GNN', 'extended', '安全与配平', 'ensemble_verifier_gnn.onnx', '多模型共识仲裁评分与 GFN2-xTB 复核触发决策'),
-  ];
-  return {
-    installedCount: models.filter((m) => m.installed).length,
-    totalCount: models.length,
-    models,
-  };
+  return getWebOnnxSuiteStatus();
 }
 
 export async function predictSuiteModelOffline(
@@ -2024,7 +1951,7 @@ export async function predictSuiteModelOffline(
   smiles: string
 ): Promise<SpecializedPredictionResult> {
   if (!isTauriRuntime()) {
-    throw new Error('该专精 ONNX 模型当前需在桌面端本地运行');
+    return predictWebSuiteModel(modelKey, smiles);
   }
   return invoke<SpecializedPredictionResult>('predict_suite_model_offline', { modelKey, smiles });
 }
@@ -2048,7 +1975,7 @@ export async function downloadOnnxSuiteModel(
   options?: ModelDownloadOptions
 ): Promise<OnnxSuiteStatus> {
   if (!isTauriRuntime()) {
-    throw new Error('桌面端一键下载仅支持原生 Tauri 环境');
+    return downloadWebOnnxSuiteModel(modelKey);
   }
   return invoke<OnnxSuiteStatus>('download_onnx_suite_model', {
     modelKey,
@@ -2062,7 +1989,7 @@ export async function downloadOnnxSuiteTier(
   options?: ModelDownloadOptions
 ): Promise<OnnxSuiteStatus> {
   if (!isTauriRuntime()) {
-    throw new Error('桌面端一键分档下载仅支持原生 Tauri 环境');
+    return downloadWebOnnxSuiteTier(tier);
   }
   return invoke<OnnxSuiteStatus>('download_onnx_suite_tier', {
     tier,
@@ -2102,7 +2029,7 @@ export async function checkAppUpdate(): Promise<AppUpdateInfo> {
   if (isTauriRuntime()) {
     return invoke<AppUpdateInfo>('check_app_update');
   }
-  const currentVersion = '0.9.8';
+  const currentVersion = '0.9.9';
   const resp = await fetch('https://api.github.com/repos/Moscenk/Carbene/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
   });
@@ -2150,7 +2077,7 @@ export async function predictRetroEditOffline(
   topK = 5
 ): Promise<RetroEditPredictionResult> {
   if (!isTauriRuntime()) {
-    throw new Error('RetroEdit-BE ONNX 仅在桌面端 Standard/Extended 版可用');
+    return predictWebRetroEdit(smiles, topK);
   }
   return invoke<RetroEditPredictionResult>('predict_retroedit_offline', { smiles, topK });
 }
@@ -2159,7 +2086,7 @@ export async function predictPhyschemOffline(
   smiles: string
 ): Promise<PhyschemPredictionResult> {
   if (!isTauriRuntime()) {
-    throw new Error('Physchem-GNN ONNX 仅在桌面端 Standard/Extended 版可用');
+    return predictWebPhyschem(smiles);
   }
   return invoke<PhyschemPredictionResult>('predict_physchem_offline', { smiles });
 }
@@ -2168,7 +2095,7 @@ export async function predictSpectraOffline(
   smiles: string
 ): Promise<SpectraPredictionResult> {
   if (!isTauriRuntime()) {
-    throw new Error('Spectra-GNN ONNX 仅在桌面端 Extended 版可用');
+    return predictWebSpectra(smiles);
   }
   return invoke<SpectraPredictionResult>('predict_spectra_offline', { smiles });
 }
@@ -2177,7 +2104,7 @@ export async function predictReactivityOffline(
   smiles: string
 ): Promise<ReactivityPredictionResult> {
   if (!isTauriRuntime()) {
-    throw new Error('Reactivity-GNN ONNX 仅在桌面端 Extended 版可用');
+    return predictWebReactivity(smiles);
   }
   return invoke<ReactivityPredictionResult>('predict_reactivity_offline', { smiles });
 }
@@ -2186,7 +2113,7 @@ export async function predictBarrierOffline(
   smiles: string
 ): Promise<BarrierPredictionResult> {
   if (!isTauriRuntime()) {
-    throw new Error('Barrier-GNN ONNX 仅在桌面端 Extended 版可用');
+    return predictWebBarrier(smiles);
   }
   return invoke<BarrierPredictionResult>('predict_barrier_offline', { smiles });
 }

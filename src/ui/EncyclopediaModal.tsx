@@ -4,6 +4,7 @@ import { isTauriRuntime, pickAndInstallTier1Kb, type KbSqliteStats } from '../ke
 import {
   ensureExtendedSubstancesLoaded,
   getSqliteKbStats,
+  isAutoImportedSubstanceStub,
   lookupPubChem,
   searchLocalSubstances,
   searchSqliteSubstances,
@@ -315,6 +316,8 @@ export const EncyclopediaModal: React.FC = () => {
                           <Database className="w-3 h-3 shrink-0 text-sky-400" />
                           <span className="cb-pill-accent px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">扩展</span>
                         </>
+                      ) : isAutoImportedSubstanceStub(item) ? (
+                        <span className="cb-pill-accent px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">收录</span>
                       ) : (
                         <span className="cb-pill-success px-1 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] shrink-0">精选</span>
                       )}

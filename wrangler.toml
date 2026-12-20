@@ -1,0 +1,8 @@
+name = "carbene"
+compatibility_date = "2025-10-01"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "carbene-kb"
+database_id = "4982ec2c-112b-4a99-a879-ab790d219d7b"

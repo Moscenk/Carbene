@@ -244,7 +244,7 @@ export const LocalEnginesModal: React.FC = () => {
               </div>
             ) : (
               <p className="text-slate-400 text-[calc(0.6875rem*var(--cb-text-scale))]">
-                Web Demo 使用浏览器纯前端 WASM 内核、10k 精选扩展库与 L1 键能估算；完整 56.7 万离线核心库、NASA9 无机 GEM、GFN2-xTB 与本地 ONNX 模型请在桌面版中按需安装。
+                Web Demo 已接入 Cloudflare D1 56.7 万物质全库（FTS5 毫秒检索）与 31 个轻量化 ONNX 化学模型（浏览器 Cache Storage 按需缓存、本地 WASM 推理）；完整离线 SQLite、GFN2-xTB 量子引擎与 ReactionT5v2 INT8 大模型可在桌面版中本地运行。
               </p>
             )}
           </div>
@@ -262,17 +262,21 @@ export const LocalEnginesModal: React.FC = () => {
               return tierOk && catOk;
             });
 
-            const handleDownloadOne = (modelKey: string, modelName: string, downloadUrl?: string) => {
-              if (!isDesktop && modelKey !== 'reaction_t5') {
-                if (downloadUrl) window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+            const handleDownloadOne = (modelKey: string, modelName: string, _downloadUrl?: string) => {
+              if (!isDesktop && modelKey === 'reaction_t5') {
+                flashError('ReactionT5v2 INT8（192 MB）仅支持桌面端本地运行');
                 return;
               }
               setNotice(null);
-              flash(`已启动后台下载 ${modelName}，关闭此窗口不会中断`);
+              flash(
+                isDesktop
+                  ? `已启动后台下载 ${modelName}，关闭此窗口不会中断`
+                  : `正在缓存 ${modelName} 到浏览器离线存储…`
+              );
               void downloadOnnxModelInBackground(modelKey, modelName, hfMirror)
                 .then((st) => {
                   if (st) setOnnxSuite(st);
-                  flash(`${modelName} 已下载就绪`);
+                  flash(`${modelName} 已缓存就绪`);
                 })
                 .catch((err: unknown) => {
                   flashError(err instanceof Error ? err.message : String(err));
@@ -280,17 +284,17 @@ export const LocalEnginesModal: React.FC = () => {
             };
 
             const handleDownloadTier = (tier: 'lite' | 'standard' | 'extended', label: string) => {
-              if (!isDesktop) {
-                flashError('批量一键下载仅支持桌面版，Web 端自动按需缓存 Lite 模型');
-                return;
-              }
               setNotice(null);
-              flash(`已启动后台补齐 ${label}，关闭此窗口仍会继续下载`);
+              flash(
+                isDesktop
+                  ? `已启动后台补齐 ${label}，关闭此窗口仍会继续下载`
+                  : `正在批量缓存 ${label} 到浏览器离线存储…`
+              );
               void downloadOnnxTierInBackground(tier, label)
                 .then((st) => {
                   if (st) {
                     setOnnxSuite(st);
-                    flash(`${label} 已全部下载就绪，当前 ${st.installedCount}/${st.totalCount}`);
+                    flash(`${label} 已全部就绪，当前 ${st.installedCount}/${st.totalCount}`);
                   }
                 })
                 .catch((err: unknown) => {

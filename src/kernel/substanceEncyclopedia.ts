@@ -1509,10 +1509,7 @@ export function registerSubstancePack(entries: SubstanceEntry[]): number {
   for (const item of entries) {
     if (!item || typeof item.id !== 'string' || typeof item.nameZh !== 'string') continue;
     if (!map.has(item.id)) added++;
-    map.set(item.id, {
-      ...item,
-      category: normalizeSubstanceCategory(item.category, item),
-    });
+    map.set(item.id, sanitizeSubstanceEntry(item));
   }
   extendedSubstances = Array.from(map.values());
   extendedSubLoaded = true;
@@ -1595,11 +1592,21 @@ hydrateExtra();
 
 export function getAllSubstances(): SubstanceEntry[] {
   const map = new Map<string, SubstanceEntry>();
-  for (const s of BUILTIN_SUBSTANCES) map.set(s.id, s);
-  for (const s of extendedSubstances) {
-    if (!map.has(s.id)) map.set(s.id, s);
-  }
-  for (const s of extraSubstances) map.set(s.id, s);
+  const seenCas = new Set<string>();
+  const addUnique = (raw: SubstanceEntry, alreadySanitized = false) => {
+    if (map.has(raw.id)) return;
+    const item = alreadySanitized ? raw : sanitizeSubstanceEntry(raw);
+    const casKey = (item.cas || '').trim().toLowerCase();
+    // 同 CAS 号去重（保留靠前的手工精选条目，避免如「碳酸 463-79-6」在内置库与扩展包重复出现）
+    // 稀/浓酸（同 CAS 但名称含「浓」「稀」区分）允许共存
+    const isConcDiluteVariant = /^(?:浓|稀)/.test(item.nameZh);
+    if (casKey && !isConcDiluteVariant && seenCas.has(casKey)) return;
+    map.set(item.id, item);
+    if (casKey && !isConcDiluteVariant) seenCas.add(casKey);
+  };
+  for (const s of BUILTIN_SUBSTANCES) addUnique(s, false);
+  for (const s of extendedSubstances) addUnique(s, true);
+  for (const s of extraSubstances) addUnique(s, false);
   return Array.from(map.values());
 }
 
@@ -1777,9 +1784,225 @@ function cleanSubstanceDisplayNameZh(raw: string): string {
   return base === 'Selectfluor 氟化剂' ? 'Selectfluor' : base;
 }
 
+const SUBSCRIPT_TO_ASCII: Record<string, string> = {
+  '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+  '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+};
+
+function formulaToAsciiPlain(formula: string): string {
+  return (formula || '').replace(/[₀₁₂₃₄₅₆₇₈₉]/g, (c) => SUBSCRIPT_TO_ASCII[c] ?? c).trim();
+}
+
+/** 常见 Hill 排序分子式 → 面向用户的常规化学式映射（原 Hill 式保留在 aliases 供检索） */
+const CONVENTIONAL_FORMULA_BY_HILL: Record<string, string> = {
+  H2O4S: 'H₂SO₄',
+  H2O3S: 'H₂SO₃',
+  CH2O3: 'H₂CO₃',
+  O2S: 'SO₂',
+  O3S: 'SO₃',
+  CCl2O: 'COCl₂',
+  H3O4P: 'H₃PO₄',
+  H3O3P: 'H₃PO₃',
+  H3O2P: 'H₃PO₂',
+  ClHO4: 'HClO₄',
+  ClHO3: 'HClO₃',
+  ClHO2: 'HClO₂',
+  ClHO: 'HClO',
+  ClH: 'HCl',
+  BrH: 'HBr',
+  FH: 'HF',
+  H3N: 'NH₃',
+  H4N2: 'N₂H₄',
+  HNaO: 'NaOH',
+  HKO: 'KOH',
+  HLiO: 'LiOH',
+  CaH2O2: 'Ca(OH)₂',
+  BaH2O2: 'Ba(OH)₂',
+  H2MgO2: 'Mg(OH)₂',
+  AlH3O3: 'Al(OH)₃',
+  MnKO4: 'KMnO₄',
+  Cr2K2O7: 'K₂Cr₂O₇',
+  CHNaO3: 'NaHCO₃',
+  CNa2O3: 'Na₂CO₃',
+  CK2O3: 'K₂CO₃',
+  CCaO3: 'CaCO₃',
+  ClNa: 'NaCl',
+  ClK: 'KCl',
+  ClNaO: 'NaClO',
+  ClKO3: 'KClO₃',
+  Na2O4S: 'Na₂SO₄',
+  K2O4S: 'K₂SO₄',
+  CuO4S: 'CuSO₄',
+  FeO4S: 'FeSO₄',
+  Na2O3S2: 'Na₂S₂O₃',
+  Na2O3S: 'Na₂SO₃',
+  H2S: 'H₂S',
+  H2O2: 'H₂O₂',
+  NO2: 'NO₂',
+  N2O: 'N₂O',
+  HNO3: 'HNO₃',
+  HNO2: 'HNO₂',
+};
+
+const CURATED_GAS_OVERRIDES_BY_CAS: Record<
+  string,
+  Partial<Pick<SubstanceEntry, 'nameZh' | 'nameEn' | 'formula' | 'ghsHazards' | 'safetyTips' | 'typicalUses' | 'aliases'>>
+> = {
+  '74-84-0': {
+    nameZh: '乙烷',
+    nameEn: 'Ethane',
+    formula: 'C₂H₆',
+    aliases: ['Ethane', 'C2H6', '二甲烷'],
+    ghsHazards: ['极易燃气体', '高压气体', '高浓度窒息风险'],
+    safetyTips:
+      '极易燃气体（H220），与空气混合可形成爆炸性混合物（爆炸极限 3.0%–12.4%）；高浓度可置换氧气导致单纯性窒息（高浓度下部分供应商亦标注 H336 嗜睡/眩晕）。钢瓶内为加压气体（H280），深冷液化储运时需防低温冻伤（H281：含冷冻气体；可能造成低温灼伤或损伤）。远离火源、静电与强氧化剂。',
+    typicalUses:
+      '天然气与页岩气的重要组分；石化工业蒸汽裂解制备乙烯（C₂H₄）的核心原料；深冷系统低温制冷剂（R-170）。',
+  },
+  '106-97-8': {
+    nameZh: '正丁烷',
+    nameEn: 'n-Butane',
+    formula: 'C₄H₁₀',
+    aliases: ['丁烷', 'Butane', 'n-Butane', 'C4H10', 'R-600'],
+    ghsHazards: ['极易燃气体', '高压气体', '高浓度窒息风险'],
+    safetyTips:
+      '极易燃气体（H220），密度大于空气，泄漏易在低洼处积聚并引发回火爆炸（爆炸极限 1.8%–8.4%）；高浓度具单纯性窒息与轻度中枢麻醉风险。注：纯净正丁烷本身不归为致突变/致癌物；仅当工业级烃类气体含 ≥ 0.1%（w/w）1,3-丁二烯杂质时，按 EU CLP 规则才触发致突变/致癌性（Muta. 1B / Carc. 1A）警示。',
+    typicalUses:
+      '液化石油气（LPG）与打火机/便携炉燃料；催化脱氢制 1,3-丁二烯与顺丁烯二酸酐的化工原料；气雾剂推进剂与环保制冷剂（R-600）。',
+  },
+  '74-82-8': {
+    ghsHazards: ['极易燃气体', '高压气体', '高浓度窒息风险'],
+  },
+  '74-98-6': {
+    ghsHazards: ['极易燃气体', '高压气体', '高浓度窒息风险'],
+  },
+  '115-07-1': {
+    ghsHazards: ['极易燃气体', '高压气体', '高浓度窒息风险'],
+  },
+};
+
+const RAW_STUB_USES_RE =
+  /^(?:chemical\s+compound|organic\s+compound|inorganic\s+compound|化合物\s*[（(]Wikidata[\s\S]*$|离线开源化学物质库收录词条[\s\S]*$|开源化学库自动收录词条[\s\S]*$)/i;
+
+/** 判断条目是否为自动导入的未润色占位词条（不应标注「精选」） */
+export function isAutoImportedSubstanceStub(entry: {
+  typicalUses?: string;
+  dataSource?: string;
+  tier?: number;
+}): boolean {
+  if ((entry.tier ?? 0) > 0) return true;
+  const uses = (entry.typicalUses || '').trim();
+  if (!uses) return true;
+  if (RAW_STUB_USES_RE.test(uses)) return true;
+  if (/Wikidata\s+Q\d+\s*\/\s*PubChem\s+CID\s+\d+/i.test(uses)) return true;
+  return false;
+}
+
+function normalizeDisplayFormula(formula: string, nameZh?: string): string {
+  const plain = formulaToAsciiPlain(formula);
+  if (!plain) return formula || '';
+  if (plain === 'CH2O2' && /甲酸|蚁酸/.test(nameZh || '')) return 'HCOOH';
+  if (plain === 'C2H4O2' && /乙酸|醋酸/.test(nameZh || '')) return 'CH₃COOH';
+  return CONVENTIONAL_FORMULA_BY_HILL[plain] ?? formula;
+}
+
+function normalizeGhsHazards(
+  hazards: string[],
+  category: SubstanceCategory,
+  ghsCodes?: string[],
+  safetyTips?: string
+): string[] {
+  const codes = new Set((ghsCodes ?? []).map((c) => c.trim().toUpperCase()));
+  const tipsText = safetyTips || '';
+  const hasExplicitCodes = codes.size > 0;
+  const hasIrritationCode =
+    codes.has('H315') ||
+    codes.has('H317') ||
+    codes.has('H319') ||
+    codes.has('H335') ||
+    /\bH31[579]\b|\bH335\b/.test(tipsText);
+
+  const mapped: string[] = [];
+  for (const raw of hazards) {
+    let h = (raw || '').trim();
+    if (!h) continue;
+    // 统一极易燃气体词表
+    if (h === '极度易燃易爆气体' || h === '极度易燃气体') {
+      h = '极易燃气体';
+    } else if (h === '极易燃' && (category === '气体' || codes.has('H220'))) {
+      h = '极易燃气体';
+    }
+    // 若仅有 H220/H280/H281/H336 而无皮肤/眼/呼吸道刺激 H 码，剔除由 GHS07 误映射的「刺激性」
+    if (h === '刺激性' && hasExplicitCodes && !hasIrritationCode) {
+      continue;
+    }
+    if (!mapped.includes(h)) mapped.push(h);
+  }
+
+  // 去重弱一级「易燃」标签（当已有极易燃/高度易燃时）
+  const hasStrongFlammable = mapped.some((h) => /极易燃|高度易燃/.test(h));
+  const deduped = hasStrongFlammable ? mapped.filter((h) => h !== '易燃') : mapped;
+  return deduped;
+}
+
+function sanitizeSubstanceEntry<T extends SubstanceEntry & { ghsCodes?: string[]; dataSource?: string; tier?: number }>(
+  entry: T
+): T {
+  const cleanZh = cleanSubstanceDisplayNameZh(entry.nameZh || entry.nameEn);
+  const category = normalizeSubstanceCategory(entry.category, {
+    nameZh: cleanZh,
+    nameEn: entry.nameEn,
+    formula: entry.formula,
+  });
+  const casKey = (entry.cas || '').trim();
+  const override = casKey ? CURATED_GAS_OVERRIDES_BY_CAS[casKey] : undefined;
+
+  const origFormula = entry.formula || '';
+  const displayFormula = override?.formula ?? normalizeDisplayFormula(origFormula, override?.nameZh ?? cleanZh);
+  const baseAliases = Array.isArray(entry.aliases) ? entry.aliases.slice() : [];
+  if (override?.aliases) {
+    for (const al of override.aliases) {
+      if (!baseAliases.includes(al)) baseAliases.push(al);
+    }
+  }
+  // 保留原 Hill 分子式到 aliases，确保搜索 Hill 式仍能命中
+  const origPlain = formulaToAsciiPlain(origFormula);
+  if (origPlain && origPlain !== formulaToAsciiPlain(displayFormula) && !baseAliases.includes(origPlain)) {
+    baseAliases.push(origPlain);
+  }
+
+  const rawUses = (override?.typicalUses ?? entry.typicalUses ?? '').trim();
+  const cleanedUses =
+    RAW_STUB_USES_RE.test(rawUses) || /Wikidata\s+Q\d+\s*\/\s*PubChem\s+CID\s+\d+/i.test(rawUses)
+      ? '开源化学库自动收录词条（暂无手工整理用途说明，可结合分子式与理化参数使用）。'
+      : rawUses;
+
+  const rawSafety = (override?.safetyTips ?? entry.safetyTips ?? '')
+    .replace(/H281[:：][^。；;]*低温灼伤[^。；;]*/g, 'H281：含冷冻气体；可能造成低温灼伤或损伤');
+
+  const ghsHazards = normalizeGhsHazards(
+    override?.ghsHazards ?? (Array.isArray(entry.ghsHazards) ? entry.ghsHazards : []),
+    category,
+    entry.ghsCodes,
+    rawSafety
+  );
+
+  return {
+    ...entry,
+    nameZh: override?.nameZh ?? cleanZh,
+    nameEn: override?.nameEn ?? (entry.nameEn || cleanZh),
+    aliases: baseAliases,
+    category,
+    formula: displayFormula,
+    ghsHazards,
+    safetyTips: rawSafety,
+    typicalUses: cleanedUses,
+  };
+}
+
 function sqliteRowToEntry(row: SqliteSubstanceRow): SubstanceEntryWithSource {
   const cleanZh = cleanSubstanceDisplayNameZh(row.nameZh || row.nameEn);
-  return {
+  return sanitizeSubstanceEntry({
     id: row.id,
     nameZh: cleanZh,
     nameEn: row.nameEn || cleanZh,
@@ -1810,7 +2033,7 @@ function sqliteRowToEntry(row: SqliteSubstanceRow): SubstanceEntryWithSource {
     source: 'sqlite',
     dataSource: row.dataSource,
     tier: row.tier,
-  };
+  });
 }
 
 export async function getSqliteKbStats(): Promise<KbSqliteStats> {

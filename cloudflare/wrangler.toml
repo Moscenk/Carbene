@@ -1,0 +1,9 @@
+name = "carbene-api"
+main = "src/index.ts"
+compatibility_date = "2025-10-01"
+account_id = "2e1c77c8ce92b755d96590887bdbbac1"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "carbene-kb"
+database_id = "4982ec2c-112b-4a99-a879-ab790d219d7b"
