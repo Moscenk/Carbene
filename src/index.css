@@ -720,6 +720,11 @@ pre {
   border-image: none !important;
   border-bottom: 1px solid var(--cb-border) !important;
 }
+/* 横屏桌面端三栏对称网格：中间搜索框严格 0px 绝对居中，不随左右按钮宽度或分辨率偏移 */
+.cb-header-bar.cb-topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(14rem, min(28rem, 28vw)) minmax(0, 1fr);
+}
 :root[data-theme-mode='dark'] .cb-header-bar {
   background-color: var(--cb-surface) !important;
   border-bottom: 1px solid rgba(148, 163, 184, 0.24) !important;
@@ -1172,6 +1177,7 @@ input[type='radio'] {
  * - Web Demo 与 Android APK 共用 html[data-cb-layout="portrait"]，支持自动识别竖/横屏与手动切换
  * ============================================================================ */
 html[data-cb-layout="portrait"] .cb-header-bar.cb-topbar {
+  display: flex !important;
   flex-wrap: wrap !important;
   min-height: 0 !important;
   height: auto !important;

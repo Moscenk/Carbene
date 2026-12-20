@@ -230,16 +230,291 @@ function inferNucleophileLabel(reagentsText: string): { label: string; charge?: 
   return { label: 'HO', charge: '−', name: '氢氧根亲核试剂' };
 }
 
+export interface DynamicMechanismContext {
+  reactants?: Array<{ graph: ChemGraph; title: string; coeff?: number }>;
+  products?: Array<{ graph: ChemGraph; title: string; coeff?: number }>;
+  stepLabel?: string;
+  reactionTitle?: string;
+  mechanismName?: string;
+  equationSummary?: string;
+}
+
+function estimateAverageOxidationStates(graph: ChemGraph): Map<string, number> {
+  const counts = new Map<string, number>();
+  let totalCharge = 0;
+  for (const a of graph.atoms) {
+    const sym = elementByNum(a.atomic_num).symbol;
+    counts.set(sym, (counts.get(sym) ?? 0) + 1);
+    totalCharge += a.formal_charge || 0;
+    if (a.implicit_h > 0) {
+      counts.set('H', (counts.get('H') ?? 0) + a.implicit_h);
+    }
+  }
+  const res = new Map<string, number>();
+  const hCount = counts.get('H') ?? 0;
+  const oCount = counts.get('O') ?? 0;
+  const others = Array.from(counts.entries()).filter(([sym]) => sym !== 'H' && sym !== 'O');
+  if (others.length === 1) {
+    const [sym, cnt] = others[0];
+    const ox = (totalCharge - hCount * 1 - oCount * -2) / cnt;
+    res.set(sym, Number(ox.toFixed(2)));
+  } else if (others.length === 2) {
+    const hasS = counts.has('S');
+    const hasP = counts.has('P');
+    if (hasP && hasS && oCount === 0 && hCount === 0) {
+      const pCnt = counts.get('P') ?? 1;
+      const sCnt = counts.get('S') ?? 1;
+      res.set('S', -2);
+      res.set('P', Number(((2 * sCnt) / pCnt).toFixed(2)));
+    }
+  }
+  return res;
+}
+
+function formatOxState(val: number): string {
+  const rounded = Math.abs(val - Math.round(val)) < 0.05 ? String(Math.round(val)) : val.toFixed(2).replace(/\.?0+$/, '');
+  if (val > 0) return `+${rounded}`;
+  return rounded;
+}
+
+function isGraphOrganic(graph: ChemGraph): boolean {
+  return graph.atoms.some((a) => a.atomic_num === 6) && graph.atoms.some((a) => a.atomic_num === 1 || a.implicit_h > 0 || graph.bonds.some((b) => {
+    const a1 = graph.atoms.find((x) => x.id === b.from);
+    const a2 = graph.atoms.find((x) => x.id === b.to);
+    return a1?.atomic_num === 6 && a2?.atomic_num === 6;
+  }));
+}
+
+function buildUniversalRealSubstrateMechanism(
+  reactantGraph: ChemGraph,
+  productGraph: ChemGraph | null,
+  reagentsText: string,
+  reactantTitle: string,
+  context?: DynamicMechanismContext
+): MechAtlasEntry {
+  const reactants = (context?.reactants && context.reactants.length > 0
+    ? context.reactants
+    : [{ graph: reactantGraph, title: reactantTitle, coeff: 1 }]
+  ).filter((r) => r.graph && r.graph.atoms.length > 0);
+  const products = (context?.products && context.products.length > 0
+    ? context.products
+    : productGraph && productGraph.atoms.length > 0
+      ? [{ graph: productGraph, title: '主产物', coeff: 1 }]
+      : []
+  ).filter((p) => p.graph && p.graph.atoms.length > 0);
+
+  const r1 = reactants[0];
+  const r2 = reactants[1] ?? null;
+  const p1 = products[0] ?? null;
+  const p2 = products[1] ?? null;
+
+  const fmtSide = (list: Array<{ title: string; coeff?: number }>) =>
+    list
+      .map((item) => `${item.coeff && item.coeff > 1 ? `${item.coeff} ` : ''}${item.title}`)
+      .join(' + ');
+
+  const equationSummary =
+    context?.equationSummary ||
+    `${fmtSide(reactants)} ⟶ ${products.length > 0 ? fmtSide(products) : '产物'}`;
+
+  const hint = `${reagentsText} ${context?.stepLabel ?? ''} ${context?.reactionTitle ?? ''} ${context?.mechanismName ?? ''}`;
+  const isInorganic = !reactants.some((r) => isGraphOrganic(r.graph));
+
+  const rOx = new Map<string, number>();
+  for (const r of reactants) {
+    for (const [sym, val] of estimateAverageOxidationStates(r.graph)) {
+      if (!rOx.has(sym)) rOx.set(sym, val);
+    }
+  }
+  const pOx = new Map<string, number>();
+  for (const p of products) {
+    for (const [sym, val] of estimateAverageOxidationStates(p.graph)) {
+      if (!pOx.has(sym)) pOx.set(sym, val);
+    }
+  }
+  const oxidized: string[] = [];
+  const reduced: string[] = [];
+  for (const [sym, before] of rOx.entries()) {
+    const after = pOx.get(sym);
+    if (after !== undefined && Math.abs(after - before) >= 0.4) {
+      if (after > before) oxidized.push(`${sym}(${formatOxState(before)}→${formatOxState(after)})`);
+      else reduced.push(`${sym}(${formatOxState(before)}→${formatOxState(after)})`);
+    }
+  }
+
+  const isRedox =
+    oxidized.length > 0 ||
+    reduced.length > 0 ||
+    /氧化还原|氧化|还原|redox|hno3|硝酸|kmno4|k2cr2o7|浓硫酸|h2o2|cl2|br2|o2|燃烧|置换/i.test(hint);
+  const isMetathesis =
+    !isRedox &&
+    /复分解|沉淀|中和|酸碱|双水解|水解|盐|metathesis|precipit/i.test(hint);
+
+  const projR1 = projectGraphToStage(
+    r1.graph,
+    r2 ? { minX: 38, maxX: 222, minY: 44, maxY: 186 } : { minX: 110, maxX: 410, minY: 44, maxY: 186 },
+    new Set(),
+    new Map(),
+    'ur1_'
+  );
+  const projR2 = r2
+    ? projectGraphToStage(r2.graph, { minX: 294, maxX: 482, minY: 44, maxY: 186 }, new Set(), new Map(), 'ur2_')
+    : null;
+
+  const step1Atoms = [...projR1.atoms, ...(projR2?.atoms ?? [])];
+  const step1Bonds = [...projR1.bonds, ...(projR2?.bonds ?? [])];
+  const step1Arrows: MechVisualStep['arrows'] = [];
+  if (projR1.atoms.length > 0 && projR2 && projR2.atoms.length > 0) {
+    const donor = projR1.atoms[0];
+    const acceptor = projR2.atoms[0];
+    step1Arrows.push({
+      kind: isRedox ? '1e' : '2e',
+      from: { atom: donor.id },
+      to: { atom: acceptor.id },
+      bend: -34,
+      label: isRedox ? '电子转移 / 氧化进攻' : isMetathesis ? '离子重组 / 亲核配位' : '反应活化',
+    });
+  }
+
+  const oxShiftText =
+    oxidized.length > 0 || reduced.length > 0
+      ? [
+          oxidized.length > 0 ? `升价(失电子)：${oxidized.join('、')}` : '',
+          reduced.length > 0 ? `降价(得电子)：${reduced.join('、')}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : isRedox
+        ? '还原剂失去电子、氧化剂获得电子，引发骨架氧化断键与高价态重构'
+        : isMetathesis
+          ? '水合离子解离后经静电吸引与配位重组，由沉淀/气体/弱电解质热力学驱动'
+          : '真实反应物骨架在当前温压与溶剂条件下活化并接近过渡态';
+
+  const step1: MechVisualStep = {
+    stepNumber: 1,
+    title: isRedox
+      ? `步骤 1：反应物氧化还原位点活化（${r1.title}${r2 ? ` + ${r2.title}` : ''}）`
+      : isMetathesis
+        ? `步骤 1：水合离子解离与反应位点接近（${r1.title}${r2 ? ` + ${r2.title}` : ''}）`
+        : `步骤 1：底物活化与反应位点识别（${r1.title}）`,
+    stageKind: 'reactants',
+    plusSigns: projR2 ? [[258, 118]] : undefined,
+    atoms: step1Atoms,
+    bonds: step1Bonds,
+    arrows: step1Arrows,
+    callouts: [{ x: 260, y: 218, text: oxShiftText, tone: isRedox ? 'radical' : 'info' }],
+    caption: isRedox
+      ? `基于当前画布真实底物（${fmtSide(reactants)}）构建：${oxShiftText}。`
+      : `基于当前画布真实底物（${fmtSide(reactants)}）实时投影，不套用无关固定模板。`,
+  };
+
+  const projTs = projectGraphToStage(
+    (p1 ?? r1).graph,
+    { minX: 130, maxX: 390, minY: 52, maxY: 184 },
+    new Set(),
+    new Map(),
+    'uts_'
+  );
+  const step2: MechVisualStep = {
+    stepNumber: 2,
+    title: isRedox
+      ? '步骤 2：电子转移过渡态、骨架氧化断裂与含氧酸/氧化物重构'
+      : isMetathesis
+        ? '步骤 2：离子交换过渡态与难溶相/弱电解质成核'
+        : '步骤 2：关键过渡态 [TS]‡ 与化学键重组',
+    stageKind: 'transition_state',
+    bracketBox: { x: 88, y: 26, w: 344, h: 174, isTs: true, topRight: '‡' },
+    atoms: projTs.atoms,
+    bonds: projTs.bonds.map((b, idx) => (idx === 0 ? { ...b, style: 'partial' as const } : b)),
+    arrows: [],
+    callouts: [
+      {
+        x: 260,
+        y: 220,
+        text: isRedox
+          ? '多步单/双电子氧化转移伴随原骨架断键及氧配位形成高价稳定产物'
+          : isMetathesis
+            ? '反离子配对并脱除水合壳层，降低体系自由能 ΔG'
+            : '旧键拉伸削弱与新键协同生成，越过表观能垒 ΔG‡',
+        tone: 'warn',
+      },
+    ],
+    caption: isRedox
+      ? '氧化还原中间态经历逐级电子转移与配体/氧原子重组，最终转化为热力学最稳定的高/低价态产物。'
+      : '反应体系通过高能过渡态 [TS]‡ 完成成键与断键重排。',
+  };
+
+  const steps: MechVisualStep[] = [step1, step2];
+
+  if (p1) {
+    const projP1 = projectGraphToStage(
+      p1.graph,
+      p2 ? { minX: 38, maxX: 222, minY: 44, maxY: 186 } : { minX: 110, maxX: 410, minY: 44, maxY: 186 },
+      new Set(),
+      new Map(),
+      'up1_'
+    );
+    const projP2 = p2
+      ? projectGraphToStage(p2.graph, { minX: 294, maxX: 482, minY: 44, maxY: 186 }, new Set(), new Map(), 'up2_')
+      : null;
+    const extraCount = Math.max(0, products.length - 2);
+    steps.push({
+      stepNumber: 3,
+      title: `步骤 3：最终产物生成（${p1.title}${p2 ? ` + ${p2.title}` : ''}${extraCount > 0 ? ` 等 ${products.length} 种产物` : ''}）`,
+      stageKind: 'product',
+      plusSigns: projP2 ? [[258, 118]] : undefined,
+      atoms: [...projP1.atoms, ...(projP2?.atoms ?? [])],
+      bonds: [...projP1.bonds, ...(projP2?.bonds ?? [])],
+      arrows: [],
+      callouts: [
+        {
+          x: 260,
+          y: 218,
+          text: extraCount > 0 ? `完整产物：${fmtSide(products)}` : `反应完成：${equationSummary}`,
+          tone: 'stereo',
+        },
+      ],
+      caption: `最终产物为 ${fmtSide(products)}。`,
+    });
+  }
+
+  const titleLabel =
+    context?.reactionTitle ||
+    context?.mechanismName ||
+    (isRedox
+      ? `${isInorganic ? '无机' : '有机'}氧化还原机理（${r1.title}${r2 ? ` + ${r2.title}` : ''}）`
+      : isMetathesis
+        ? `无机离子重组 / 复分解机理（${r1.title}${r2 ? ` + ${r2.title}` : ''}）`
+        : `${r1.title} 实时底物反应机理`);
+
+  return {
+    id: 'dynamic_current_substrate',
+    titleZh: `✨ 实时机理：${titleLabel}`,
+    titleEn: `Dynamic Real-Substrate Mechanism (${r1.title})`,
+    domain: isInorganic ? 'inorganic' : 'organic',
+    equationSummary,
+    electronKindLabel: isRedox
+      ? '氧化还原电子转移 · 实时底物投影'
+      : isMetathesis
+        ? '离子重组与配位驱动 · 实时底物投影'
+        : '真实底物分步演化 · 实时投影',
+    sourceRef: 'Carbene 动态机理引擎（实时底物投影）',
+    keywords: ['动态', '实时机理'],
+    steps,
+  };
+}
+
 /**
  * 动态底物机理图谱生成器：
- * 直接基于用户画布上真实的反应物拓扑与几何坐标，实时合成带语义几何锚定的 2e 分步弯箭头图谱，
- * 让用户在自己画的任意卤代烃 / 烯烃 / 醛酮底物上看到真实贴合的教科书分步弯箭头演示。
+ * 直接基于用户画布上真实的反应物拓扑与几何坐标，实时合成带语义几何锚定的分步弯箭头图谱，
+ * 覆盖有机典型底物与任意无机氧化还原 / 复分解 / 多组分反应，杜绝错套固定模板。
  */
 export function generateDynamicVisualMechanism(
   reactantGraph: ChemGraph,
   productGraph: ChemGraph | null,
   reagentsText: string,
-  reactantTitle = '当前底物'
+  reactantTitle = '当前底物',
+  context?: DynamicMechanismContext
 ): MechAtlasEntry | null {
   if (!reactantGraph || reactantGraph.atoms.length === 0) return null;
   const rLower = reagentsText.toLowerCase();
@@ -688,5 +963,11 @@ export function generateDynamicVisualMechanism(
     };
   }
 
-  return null;
+  return buildUniversalRealSubstrateMechanism(
+    reactantGraph,
+    productGraph,
+    reagentsText,
+    reactantTitle,
+    context
+  );
 }

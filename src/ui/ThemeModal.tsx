@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Download, Maximize, Monitor, RotateCcw, Settings, Star, Type, Upload, X } from 'lucide-react';
+import { Check, Cpu, Download, Maximize, Monitor, RotateCcw, Settings, Star, Type, Upload, X } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { saveTextFile } from '../kernel/kernelBridge';
 import {
@@ -38,6 +38,8 @@ export const ThemeModal: React.FC = () => {
   const viewportLayoutMode = useWorkspaceStore((s) => s.viewportLayoutMode);
   const setViewportLayoutMode = useWorkspaceStore((s) => s.setViewportLayoutMode);
   const favoriteCount = useWorkspaceStore((s) => s.favoriteSubstances.length);
+  const openEnginesModal = useWorkspaceStore((s) => s.openEnginesModal);
+  const capabilities = useWorkspaceStore((s) => s.capabilities);
   const exportUserConfigJson = useWorkspaceStore((s) => s.exportUserConfigJson);
   const importUserConfigJson = useWorkspaceStore((s) => s.importUserConfigJson);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -394,6 +396,35 @@ export const ThemeModal: React.FC = () => {
                   {lbl}
                 </button>
               ))}
+            </div>
+          </section>
+
+          {/* 引擎与组件 */}
+          <section className="pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Cpu className="w-3.5 h-3.5 text-amber-400" />
+                引擎与组件
+              </div>
+              <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                {capabilities?.xtb?.available ? 'GFN2-xTB 已就绪' : '基础本地内核'}
+              </span>
+            </div>
+            <div className="bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
+                管理 GFN2-xTB 量子引擎、ReactionT5v2、ONNX 化学模型与 OpenBabel 扩展组件。
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  openEnginesModal();
+                }}
+                className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium shrink-0"
+              >
+                <Cpu className="w-3.5 h-3.5 text-amber-400" />
+                打开引擎与组件
+              </button>
             </div>
           </section>
 

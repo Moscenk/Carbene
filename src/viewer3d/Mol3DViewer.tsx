@@ -857,7 +857,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     const total = activeTrajectory.trajectory.frameCount;
     const timer = window.setInterval(() => {
       setTrajFrame((f) => (f + 1) % total);
-    }, 110);
+    }, 100);
     return () => window.clearInterval(timer);
   }, [activeTrajectory, isPlaying]);
 

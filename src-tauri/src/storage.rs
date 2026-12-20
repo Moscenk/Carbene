@@ -388,9 +388,17 @@ pub async fn save_text_dialog(
     let Some(fp) = chosen else {
         return Ok(None);
     };
-    let path_buf = fp
+    let mut path_buf = fp
         .into_path()
         .map_err(|e| format!("无法解析保存路径: {e}"))?;
+    if path_buf.extension().is_none() {
+        if let Some(first_ext) = extensions.first().map(|s| s.trim().trim_start_matches('.')).filter(|s| !s.is_empty()) {
+            path_buf.set_extension(first_ext);
+        }
+    }
+    if let Some(parent) = path_buf.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
     std::fs::write(&path_buf, content).map_err(|e| format!("写入文件失败: {e}"))?;
     Ok(Some(path_buf.to_string_lossy().to_string()))
 }
@@ -435,6 +443,9 @@ pub fn write_text_file_to_path(path: &str, content: &str) -> Result<String, Stri
         .unwrap_or_default();
     if ext != "r2c" && ext != "chemdoc" {
         return Err(format!("原路径静默保存仅允许 .r2c / .chemdoc 工程文件，拒绝扩展名: .{ext}"));
+    }
+    if let Some(parent) = path_buf.parent() {
+        let _ = std::fs::create_dir_all(parent);
     }
     let tmp_path = path_buf.with_extension(format!("{ext}.tmp"));
     std::fs::write(&tmp_path, content).map_err(|e| format!("写入临时工程文件失败: {e}"))?;

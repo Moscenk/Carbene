@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   Edit3,
+  Eye,
   Flame,
   FlaskConical,
   FolderOpen,
@@ -1179,13 +1180,28 @@ export const InfiniteCanvas: React.FC = () => {
     : null;
   const activeReportDynamicMech = useMemo(() => {
     if (!activeReportEdge || !activeReportReactant) return null;
+    const allReactants = activeReportEdge.reactants.flatMap((r) => {
+      const n = nodeMap.get(r.node_id);
+      return n ? [{ graph: n.graph, title: n.title, coeff: r.coeff }] : [];
+    });
+    const allProducts = activeReportEdge.products.flatMap((p) => {
+      const n = nodeMap.get(p.node_id);
+      return n ? [{ graph: n.graph, title: n.title, coeff: p.coeff }] : [];
+    });
     return generateDynamicVisualMechanism(
       activeReportReactant.graph,
       activeReportProduct?.graph ?? null,
       activeReportEdge.reagents_text,
-      activeReportReactant.title
+      activeReportReactant.title,
+      {
+        reactants: allReactants,
+        products: allProducts,
+        stepLabel: activeReportEdge.step_label,
+        reactionTitle: lastSandboxReport?.title,
+        mechanismName: lastSandboxReport?.mechanismName,
+      }
     );
-  }, [activeReportEdge, activeReportReactant, activeReportProduct]);
+  }, [activeReportEdge, activeReportReactant, activeReportProduct, nodeMap, lastSandboxReport]);
 
   const fitBoundsToViewport = (bounds: { minX: number; minY: number; maxX: number; maxY: number }) => {
     const el = canvasHostRef.current;
@@ -5439,7 +5455,7 @@ export const InfiniteCanvas: React.FC = () => {
         </div>
       )}
 
-      {/* 构成主义双区画布操作坞 — 左下角：纯文字无图标 */}
+      {/* 构成主义双区画布操作坞 — 左下角：线性图标 + 文字 */}
       <div
         data-layer="overlay"
         className="cb-canvas-dock cb-dock-left absolute bottom-4 left-4 z-20 flex items-center gap-0.5 p-1 text-xs"
@@ -5449,9 +5465,10 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowQuickAddModal(true)}
-          className="cb-btn-primary inline-flex items-center h-7 px-3 font-semibold tracking-wide"
+          className="cb-btn-primary inline-flex items-center gap-1.5 h-7 px-3 font-semibold tracking-wide"
           title="添加无机、配合物、卡宾/自由基、有机或空白分子"
         >
+          <Plus className="w-3.5 h-3.5 shrink-0" />
           添加物质
         </button>
         <span className="cb-divider-v" />
@@ -5461,20 +5478,22 @@ export const InfiniteCanvas: React.FC = () => {
             setAtlasModalId(activeReportVisualMech?.id ?? 'carbene_ccl2_generation');
             setShowAtlasModal(true);
           }}
-          className="cb-btn-ghost inline-flex items-center h-7 px-2.5 font-medium"
+          className="cb-btn-ghost inline-flex items-center gap-1.5 h-7 px-2.5 font-medium"
           title="打开 25 套精绘弯箭头图谱 + 189+ 反应机理库（卡宾/自由基/有机/无机）"
         >
+          <Sparkles className="w-3.5 h-3.5 shrink-0" />
           机理图谱
         </button>
         <button
           ref={displayBtnRef}
           type="button"
           onClick={handleToggleDisplayMenu}
-          className={`inline-flex items-center h-7 px-2.5 font-medium transition-colors ${
+          className={`inline-flex items-center gap-1.5 h-7 px-2.5 font-medium transition-colors ${
             showDisplayMenu ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
           }`}
           title="2D 原子显示、孤对电子、手性 R/S、氢键与电子热图"
         >
+          <Eye className="w-3.5 h-3.5 shrink-0" />
           外观显示
         </button>
         {showDisplayMenu &&

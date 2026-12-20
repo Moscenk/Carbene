@@ -108,6 +108,30 @@ export function findVisualMechanismById(id?: string | null): MechAtlasEntry | nu
   return MECHANISM_VISUAL_ATLAS.find((m) => m.id === id) ?? null;
 }
 
+const GENERIC_UNSAFE_KEYWORDS = new Set([
+  '无机',
+  '氧化还原',
+  'redox',
+  'set',
+  'co',
+  'fe',
+  'zn',
+  'cu',
+  'hno3',
+  'h2so4',
+  'no2',
+  'naoh',
+  '加成',
+  '消除',
+  '缩合',
+  '重排',
+  '酯',
+  '配位',
+  '解离',
+  'substitution',
+  'ligand',
+]);
+
 export function matchVisualMechanismForEdge(
   reagentsText: string,
   atlasId?: string,
@@ -120,7 +144,12 @@ export function matchVisualMechanismForEdge(
   const haystack = `${reagentsText} ${stepLabel || ''}`.toLowerCase();
   if (!haystack.trim()) return null;
   for (const entry of MECHANISM_VISUAL_ATLAS) {
-    if (entry.keywords.some((kw) => haystack.includes(kw.toLowerCase()))) {
+    const matched = entry.keywords.some((kw) => {
+      const normalized = kw.trim().toLowerCase();
+      if (!normalized || GENERIC_UNSAFE_KEYWORDS.has(normalized)) return false;
+      return haystack.includes(normalized);
+    });
+    if (matched) {
       return entry;
     }
   }

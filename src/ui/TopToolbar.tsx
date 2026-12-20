@@ -7,7 +7,6 @@ import {
   Box,
   Calculator,
   Camera,
-  Cpu,
   Download,
   FlaskConical,
   FileText,
@@ -65,6 +64,8 @@ export const TopToolbar: React.FC = () => {
 
   const computeQueueProgress = useWorkspaceStore((s) => s.computeQueueProgress);
   const cancelComputeQueue = useWorkspaceStore((s) => s.cancelComputeQueue);
+  const isRefiningTrajectoryXtb = useWorkspaceStore((s) => s.isRefiningTrajectoryXtb);
+  const nodeCount = useWorkspaceStore((s) => s.doc.nodes.length);
   const show3DDrawer = useWorkspaceStore((s) => s.show3DDrawer);
   const toggle3DDrawer = useWorkspaceStore((s) => s.toggle3DDrawer);
   const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
@@ -402,9 +403,9 @@ export const TopToolbar: React.FC = () => {
           : 'cb-tier-bronze';
 
   return (
-    <header className="cb-header-bar cb-topbar min-h-12 shrink-0 bg-slate-900/95 px-2 sm:px-3 pt-[env(safe-area-inset-top)] flex items-center justify-between gap-2 select-none min-w-0 overflow-x-auto">
+    <header className="cb-header-bar cb-topbar min-h-12 shrink-0 bg-slate-900/95 px-2 sm:px-3 pt-[env(safe-area-inset-top)] items-center gap-2 select-none min-w-0 overflow-x-auto">
       {/* 左侧：构成主义海报品牌大色块 + 完整文档文件流（新节点 / 打开 / 保存 / 导出） */}
-      <div className="cb-topbar-left flex items-center gap-1 shrink-0 min-w-0">
+      <div className="cb-topbar-left justify-self-start flex items-center gap-1 shrink-0 min-w-0">
         <div className="cb-poster-brand flex items-center gap-2 px-2.5 h-8 shrink-0 mr-1">
           <CarbeneLogo size={22} className="shrink-0" />
           <div className="leading-none hidden sm:flex flex-col justify-center gap-0.5">
@@ -480,18 +481,6 @@ export const TopToolbar: React.FC = () => {
               >
                 <Download className="w-3.5 h-3.5" />
                 导出
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenMenu(null);
-                  setShowThemeModal(true);
-                }}
-                className="cb-btn-ghost h-8 px-2.5 inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
-                title="主题配色、界面缩放、屏幕布局与配置文件"
-              >
-                <Settings className="w-3.5 h-3.5" />
-                <span>设置</span>
               </button>
             </div>
             {openMenu === 'save' &&
@@ -673,8 +662,8 @@ export const TopToolbar: React.FC = () => {
         />
       </div>
 
-      {/* 中间区域：上下文自适应（2D 编辑状态色块 OR 无限画布快速查库大色块） */}
-      <div className="cb-topbar-center flex-1 min-w-0 flex items-center gap-1.5 justify-center">
+      {/* 中间区域：严格居中（0px 偏移） */}
+      <div className="cb-topbar-center w-full min-w-0 flex items-center gap-1.5 justify-center">
         {editingNodeId ? (
           <div className="flex items-center gap-2 min-w-0 h-8 px-3 bg-slate-950 text-xs">
             <span className="text-slate-400 shrink-0 hidden sm:inline">2D 编辑</span>
@@ -892,23 +881,8 @@ export const TopToolbar: React.FC = () => {
         )}
       </div>
 
-      {/* 右侧：收藏夹 · 组件 · 工具箱 · 命令（无下拉箭头图标） */}
-      <div className="cb-topbar-right flex items-center gap-0.5 shrink-0" ref={menuContainerRef}>
-        {computeQueueProgress.active && (
-          <button
-            type="button"
-            onClick={() => void cancelComputeQueue()}
-            title="点击取消计算任务"
-            className="inline-flex items-center gap-1 h-8 px-2 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
-          >
-            <Loader2 className="w-3 h-3 animate-spin shrink-0 text-amber-300" />
-            <span>
-              {computeQueueProgress.kind === 'fukui' ? '计算热图中' : '优化中'}{' '}
-              {computeQueueProgress.completed}/{computeQueueProgress.total}
-            </span>
-          </button>
-        )}
-
+      {/* 右侧：收藏夹 · 设置 · 组件 · 工具箱 · 控制台 · 固定宽度状态指示器 */}
+      <div className="cb-topbar-right justify-self-end flex items-center gap-0.5 shrink-0" ref={menuContainerRef}>
         {/* 收藏夹 */}
         <div className="relative">
           <button
@@ -1012,6 +986,20 @@ export const TopToolbar: React.FC = () => {
             )}
         </div>
 
+        {/* 设置（位于收藏夹右侧） */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null);
+            setShowThemeModal(true);
+          }}
+          className="cb-btn-ghost h-8 px-2.5 inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
+          title="主题配色、界面缩放、引擎与组件及配置文件"
+        >
+          <Settings className="w-3.5 h-3.5 shrink-0" />
+          <span className="cb-topbar-label">设置</span>
+        </button>
+
         {/* 组件独立开关菜单（原“视图”位置，无下拉箭头） */}
         <div className="relative">
           <button
@@ -1087,7 +1075,7 @@ export const TopToolbar: React.FC = () => {
             className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'tools' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="化学工具箱（逆合成 · 宏观实验 · 量子波谱 · 周期表 · 百科 · 引擎）"
+            title="化学工具箱（逆合成 · 宏观实验 · 量子波谱 · 周期表 · 百科）"
           >
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span className="cb-topbar-label">工具箱</span>
@@ -1235,17 +1223,6 @@ export const TopToolbar: React.FC = () => {
                   <Camera className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>图片识图 (OCSR)</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    openEnginesModal();
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-200 text-left"
-                >
-                  <Cpu className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>计算引擎中心</span>
-                </button>
               </div>,
               document.body
             )}
@@ -1260,6 +1237,46 @@ export const TopToolbar: React.FC = () => {
           <Terminal className="w-3.5 h-3.5" />
           控制台
         </button>
+
+        {/* 最右侧固定宽度多功能状态指示器（严格定宽，不随状态消失或抖动） */}
+        {computeQueueProgress.active ? (
+          <button
+            type="button"
+            onClick={() => void cancelComputeQueue()}
+            title="点击取消当前计算任务"
+            className="cb-topbar-hide-mobile w-[104px] shrink-0 h-7 px-2 inline-flex items-center justify-center gap-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
+          >
+            <Loader2 className="w-3 h-3 animate-spin shrink-0 text-amber-300" />
+            <span className="truncate">
+              {computeQueueProgress.kind === 'fukui' ? '热图' : '优化'}{' '}
+              {computeQueueProgress.completed}/{computeQueueProgress.total}
+            </span>
+          </button>
+        ) : isRefiningTrajectoryXtb ? (
+          <div
+            title="正在使用 GFN2-xTB 精修 3D 反应路径"
+            className="cb-topbar-hide-mobile w-[104px] shrink-0 h-7 px-2 inline-flex items-center justify-center gap-1 rounded bg-sky-500/15 border border-sky-500/35 text-sky-200 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium"
+          >
+            <Loader2 className="w-3 h-3 animate-spin shrink-0 text-sky-300" />
+            <span className="truncate">路径精修</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => openEnginesModal()}
+            title={`引擎状态：${capabilities?.xtb?.available ? 'GFN2-xTB 就绪' : '本地快速内核'} · 当前画布 ${nodeCount} 个物质 · ${edgeCount} 步反应（点击打开引擎与组件）`}
+            className="cb-topbar-hide-mobile w-[104px] shrink-0 h-7 px-2 inline-flex items-center justify-center gap-1.5 rounded bg-slate-800/70 hover:bg-slate-800 border border-slate-700/70 text-slate-300 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                capabilities?.xtb?.available ? 'bg-emerald-400' : 'bg-sky-400'
+              }`}
+            />
+            <span className="truncate">
+              {capabilities?.xtb?.available ? 'xTB 就绪' : '内核就绪'}
+            </span>
+          </button>
+        )}
       </div>
     </header>
   );

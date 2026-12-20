@@ -541,7 +541,9 @@ function loadPersistedWorkspaceTabs(): { tabs: WorkspaceTabItem[]; activeTabId: 
         editingNodeId: null,
         undoStack: [],
         redoStack: [],
-        filePath: typeof t.filePath === 'string' && t.filePath.trim() ? t.filePath : null,
+        filePath:
+          (typeof t.filePath === 'string' && t.filePath.trim() ? t.filePath.trim() : null) ??
+          lookupPersistedFilePath(t.id, tabDoc.id),
         viewport:
           t.viewport &&
           typeof t.viewport.panX === 'number' &&
@@ -560,6 +562,48 @@ function loadPersistedWorkspaceTabs(): { tabs: WorkspaceTabItem[]; activeTabId: 
   } catch {
     return null;
   }
+}
+
+const TAB_FILE_PATHS_STORAGE_KEY = 'carbene_tab_file_paths_v1';
+
+interface PersistedFilePathMap {
+  byTabId: Record<string, string>;
+  byDocId: Record<string, string>;
+}
+
+function readPersistedFilePathMap(): PersistedFilePathMap {
+  try {
+    if (typeof localStorage === 'undefined') return { byTabId: {}, byDocId: {} };
+    const raw = localStorage.getItem(TAB_FILE_PATHS_STORAGE_KEY);
+    if (!raw) return { byTabId: {}, byDocId: {} };
+    const parsed = JSON.parse(raw) as Partial<PersistedFilePathMap>;
+    return {
+      byTabId: parsed.byTabId && typeof parsed.byTabId === 'object' ? parsed.byTabId : {},
+      byDocId: parsed.byDocId && typeof parsed.byDocId === 'object' ? parsed.byDocId : {},
+    };
+  } catch {
+    return { byTabId: {}, byDocId: {} };
+  }
+}
+
+function rememberPersistedFilePath(tabId: string | null | undefined, docId: string | null | undefined, filePath: string | null | undefined) {
+  const clean = typeof filePath === 'string' ? filePath.trim() : '';
+  if (!clean || typeof localStorage === 'undefined') return;
+  try {
+    const map = readPersistedFilePathMap();
+    if (tabId) map.byTabId[tabId] = clean;
+    if (docId && docId !== 'carbene-workspace') map.byDocId[docId] = clean;
+    localStorage.setItem(TAB_FILE_PATHS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function lookupPersistedFilePath(tabId: string | null | undefined, docId: string | null | undefined): string | null {
+  const map = readPersistedFilePathMap();
+  if (tabId && map.byTabId[tabId]) return map.byTabId[tabId];
+  if (docId && docId !== 'carbene-workspace' && map.byDocId[docId]) return map.byDocId[docId];
+  return null;
 }
 
 function savePersistedWorkspaceTabs(
@@ -3705,7 +3749,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         products: expandedProducts.map((item, i) => ({ sdf: pSdfs[i], title: item.node.title })),
         catalysts: cNodes.map((node, i) => ({ sdf: cSdfs[i], title: node.title })),
         mechanismPlan: mechPlan,
-        frameCount: 41,
+        frameCount: 60,
       });
       if (!traj) return;
       const fullTitle = `${rNodes.map((n) => n.title).join(' + ')} → ${pNodes.map((n) => n.title).join(' + ')}`;
@@ -7400,11 +7444,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         const fileBaseTitle = fileName.replace(/\.(r2c|chemdoc|json)$/i, '').trim();
         const tabTitle = fileBaseTitle || recomputed.title || '工作区';
         const titledDoc: CanvasDocument = { ...recomputed, title: tabTitle };
-        set((st) => ({
-          doc: titledDoc,
-          activeNodeId: titledDoc.nodes[0]?.id ?? '',
-          editingNodeId: null,
-          tabs: st.tabs.map((t) =>
+        if (resolvedPath) {
+          rememberPersistedFilePath(get().activeTabId, titledDoc.id, resolvedPath);
+        }
+        set((st) => {
+          const nextTabs = st.tabs.map((t) =>
             t.id === st.activeTabId
               ? {
                   ...t,
@@ -7414,9 +7458,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                   filePath: resolvedPath,
                 }
               : t
-          ),
-          statusMessage: `已打开 Carbene 工程文件「${fileName}」${resolvedPath ? `（${resolvedPath}）` : ''}`,
-        }));
+          );
+          savePersistedWorkspaceTabs(nextTabs, st.activeTabId, titledDoc, titledDoc.nodes[0]?.id ?? '');
+          return {
+            doc: titledDoc,
+            activeNodeId: titledDoc.nodes[0]?.id ?? '',
+            editingNodeId: null,
+            tabs: nextTabs,
+            statusMessage: `已打开 Carbene 工程文件「${fileName}」${resolvedPath ? `（${resolvedPath}）` : ''}`,
+          };
+        });
         void get().refreshActive3D();
         return;
       }
@@ -7451,15 +7502,29 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   saveCurrentProject: async () => {
     const { doc, tabs, activeTabId } = get();
     const activeTab = tabs.find((t) => t.id === activeTabId);
-    const existingPath = activeTab?.filePath;
+    const existingPath = activeTab?.filePath?.trim() || lookupPersistedFilePath(activeTabId, doc.id);
     if (existingPath && isTauriRuntime()) {
       try {
-        await writeTextFileToPath(existingPath, serializeR2cProject(doc));
+        const writtenPath = await writeTextFileToPath(existingPath, serializeR2cProject(doc));
+        rememberPersistedFilePath(activeTabId, doc.id, writtenPath);
         void dbSaveProject(doc).catch(() => {});
-        set({ statusMessage: `已保存至 ${existingPath}` });
+        set((st) => {
+          const nextTabs = st.tabs.map((t) =>
+            t.id === activeTabId ? { ...t, doc, filePath: writtenPath } : t
+          );
+          savePersistedWorkspaceTabs(nextTabs, activeTabId, doc, st.activeNodeId);
+          return {
+            tabs: nextTabs,
+            statusMessage: `已保存至 ${writtenPath}`,
+          };
+        });
         return;
-      } catch {
-        // 原路径不可写时回退到另存为对话框
+      } catch (err) {
+        console.error('[saveCurrentProject] writeTextFileToPath failed:', err);
+        set({
+          statusMessage: `原路径静默保存失败（${String(err)}），请使用「另存为」选择新路径`,
+        });
+        return;
       }
     }
     await get().saveCurrentProjectAs();
@@ -7480,14 +7545,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     const savedBaseName = savedPath.split(/[\\/]/).pop()?.replace(/\.(r2c|chemdoc)$/i, '').trim() || doc.title;
     const titledDoc: CanvasDocument = { ...doc, title: savedBaseName };
+    rememberPersistedFilePath(activeTabId, titledDoc.id, savedPath);
     void dbSaveProject(titledDoc).catch(() => {});
-    set((st) => ({
-      doc: titledDoc,
-      tabs: st.tabs.map((t) =>
+    set((st) => {
+      const nextTabs = st.tabs.map((t) =>
         t.id === activeTabId ? { ...t, title: savedBaseName, doc: titledDoc, filePath: savedPath } : t
-      ),
-      statusMessage: `已保存工程文件：${savedPath}`,
-    }));
+      );
+      savePersistedWorkspaceTabs(nextTabs, activeTabId, titledDoc, st.activeNodeId);
+      return {
+        doc: titledDoc,
+        tabs: nextTabs,
+        statusMessage: `已保存工程文件：${savedPath}`,
+      };
+    });
   },
 
   saveTabById: async (tabId, opts) => {
@@ -7495,10 +7565,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const tab = tabs.find((t) => t.id === tabId);
     const targetDoc = tabId === activeTabId ? doc : tab?.doc;
     if (!targetDoc) return false;
-    if (!opts?.forceSaveAs && tab?.filePath && isTauriRuntime()) {
-      await writeTextFileToPath(tab.filePath, serializeR2cProject(targetDoc));
-      void dbSaveProject(targetDoc).catch(() => {});
-      return true;
+    const existingPath = tab?.filePath?.trim() || lookupPersistedFilePath(tabId, targetDoc.id);
+    if (!opts?.forceSaveAs && existingPath && isTauriRuntime()) {
+      try {
+        const writtenPath = await writeTextFileToPath(existingPath, serializeR2cProject(targetDoc));
+        rememberPersistedFilePath(tabId, targetDoc.id, writtenPath);
+        void dbSaveProject(targetDoc).catch(() => {});
+        set((st) => {
+          const nextTabs = st.tabs.map((t) => (t.id === tabId ? { ...t, doc: targetDoc, filePath: writtenPath } : t));
+          savePersistedWorkspaceTabs(nextTabs, st.activeTabId, st.doc, st.activeNodeId);
+          return { tabs: nextTabs };
+        });
+        return true;
+      } catch (err) {
+        console.error('[saveTabById] writeTextFileToPath failed:', err);
+      }
     }
     const safeName = targetDoc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workspace';
     const savedPath = await saveTextFile(
@@ -7510,11 +7591,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (savedPath) {
       const savedBaseName = savedPath.split(/[\\/]/).pop()?.replace(/\.(r2c|chemdoc)$/i, '').trim() || targetDoc.title;
       const titledDoc: CanvasDocument = { ...targetDoc, title: savedBaseName };
-      set((st) => ({
-        doc: tabId === activeTabId ? titledDoc : st.doc,
-        tabs: st.tabs.map((t) => (t.id === tabId ? { ...t, title: savedBaseName, doc: titledDoc, filePath: savedPath } : t)),
-        statusMessage: `已保存工程文件：${savedPath}`,
-      }));
+      rememberPersistedFilePath(tabId, titledDoc.id, savedPath);
+      set((st) => {
+        const nextDoc = tabId === activeTabId ? titledDoc : st.doc;
+        const nextTabs = st.tabs.map((t) => (t.id === tabId ? { ...t, title: savedBaseName, doc: titledDoc, filePath: savedPath } : t));
+        savePersistedWorkspaceTabs(nextTabs, st.activeTabId, nextDoc, st.activeNodeId);
+        return {
+          doc: nextDoc,
+          tabs: nextTabs,
+          statusMessage: `已保存工程文件：${savedPath}`,
+        };
+      });
       void dbSaveProject(titledDoc).catch(() => {});
       return true;
     }
@@ -7526,20 +7613,27 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     if (tabs.length === 0) return;
     let savedCount = 0;
     let skippedCount = 0;
+    let failedCount = 0;
     for (const tab of tabs) {
       const latestState = get();
       const liveTab = latestState.tabs.find((t) => t.id === tab.id);
       const targetDoc = tab.id === activeTabId ? doc : liveTab?.doc ?? tab.doc;
       if (!targetDoc) continue;
-      const existingPath = liveTab?.filePath;
+      const existingPath = liveTab?.filePath?.trim() || lookupPersistedFilePath(tab.id, targetDoc.id);
       if (existingPath && isTauriRuntime()) {
         try {
-          await writeTextFileToPath(existingPath, serializeR2cProject(targetDoc));
+          const writtenPath = await writeTextFileToPath(existingPath, serializeR2cProject(targetDoc));
+          rememberPersistedFilePath(tab.id, targetDoc.id, writtenPath);
           void dbSaveProject(targetDoc).catch(() => {});
+          set((st) => ({
+            tabs: st.tabs.map((t) => (t.id === tab.id ? { ...t, doc: targetDoc, filePath: writtenPath } : t)),
+          }));
           savedCount += 1;
           continue;
-        } catch {
-          // 原路径不可写时回退到另存为对话框
+        } catch (err) {
+          console.error('[saveAllProjects] writeTextFileToPath failed:', existingPath, err);
+          failedCount += 1;
+          continue;
         }
       }
       const safeName = targetDoc.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'workspace';
@@ -7550,20 +7644,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         serializeR2cProject(targetDoc)
       );
       if (savedPath) {
+        const savedBaseName = savedPath.split(/[\\/]/).pop()?.replace(/\.(r2c|chemdoc)$/i, '').trim() || targetDoc.title;
+        const titledDoc: CanvasDocument = { ...targetDoc, title: savedBaseName };
+        rememberPersistedFilePath(tab.id, titledDoc.id, savedPath);
         set((st) => ({
-          tabs: st.tabs.map((t) => (t.id === tab.id ? { ...t, filePath: savedPath } : t)),
+          doc: tab.id === st.activeTabId ? titledDoc : st.doc,
+          tabs: st.tabs.map((t) => (t.id === tab.id ? { ...t, title: savedBaseName, doc: titledDoc, filePath: savedPath } : t)),
         }));
-        void dbSaveProject(targetDoc).catch(() => {});
+        void dbSaveProject(titledDoc).catch(() => {});
         savedCount += 1;
       } else {
         skippedCount += 1;
       }
     }
+    const finalState = get();
+    savePersistedWorkspaceTabs(finalState.tabs, finalState.activeTabId, finalState.doc, finalState.activeNodeId);
     set({
       statusMessage:
-        skippedCount > 0
-          ? `已保存 ${savedCount} 个画布，跳过 ${skippedCount} 个`
-          : `已全部保存 ${savedCount} 个画布`,
+        failedCount > 0
+          ? `已保存 ${savedCount} 个画布，${failedCount} 个原路径写入失败${skippedCount > 0 ? `，跳过 ${skippedCount} 个` : ''}`
+          : skippedCount > 0
+            ? `已保存 ${savedCount} 个画布，跳过 ${skippedCount} 个`
+            : `已全部保存 ${savedCount} 个画布`,
     });
   },
 
@@ -7597,17 +7699,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         usedNames.add(candidate.toLowerCase());
         const targetPath = `${cleanFolder}${sep}${candidate}.r2c`;
         await writeTextFileToPath(targetPath, serializeR2cProject(targetDoc));
+        rememberPersistedFilePath(tab.id, targetDoc.id, targetPath);
         void dbSaveProject(targetDoc).catch(() => {});
         updatedPaths.set(tab.id, targetPath);
         savedCount += 1;
       }
-      set((st) => ({
-        tabs: st.tabs.map((t) => {
+      set((st) => {
+        const nextTabs = st.tabs.map((t) => {
           const nextPath = updatedPaths.get(t.id);
           return nextPath ? { ...t, filePath: nextPath } : t;
-        }),
-        statusMessage: `已全部另存为 ${savedCount} 个工程文件至 ${cleanFolder}`,
-      }));
+        });
+        savePersistedWorkspaceTabs(nextTabs, st.activeTabId, st.doc, st.activeNodeId);
+        return {
+          tabs: nextTabs,
+          statusMessage: `已全部另存为 ${savedCount} 个工程文件至 ${cleanFolder}`,
+        };
+      });
       return;
     }
 
@@ -7700,10 +7807,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         activeTabId?: string;
       };
       if (!Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return false;
-      const validTabs = parsed.tabs.filter(
-        (t): t is WorkspaceTabItem =>
-          Boolean(t && typeof t.id === 'string' && t.doc && Array.isArray(t.doc.nodes) && Array.isArray(t.doc.edges))
-      );
+      const validTabs = parsed.tabs
+        .filter(
+          (t): t is WorkspaceTabItem =>
+            Boolean(t && typeof t.id === 'string' && t.doc && Array.isArray(t.doc.nodes) && Array.isArray(t.doc.edges))
+        )
+        .map((t) => ({
+          ...t,
+          filePath:
+            (typeof t.filePath === 'string' && t.filePath.trim() ? t.filePath.trim() : null) ??
+            lookupPersistedFilePath(t.id, t.doc.id),
+        }));
       if (validTabs.length === 0) return false;
       const target =
         validTabs.find((t) => t.id === parsed.activeTabId) ?? validTabs[0];

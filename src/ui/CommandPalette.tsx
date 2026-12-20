@@ -280,8 +280,8 @@ export const CommandPalette: React.FC = () => {
         ? [
             {
               id: 'open-engines',
-              category: '本地计算引擎',
-              label: '打开本地计算引擎与组件管理（GFN2-xTB / ReactionT5v2 / OpenBabel）',
+              category: '引擎与组件',
+              label: '打开引擎与组件（GFN2-xTB / ReactionT5v2 / OpenBabel）',
               keywords: 'engine xtb reactiont5 t5 obabel python onnx portable 引擎 便携',
               run: () => openEnginesModal(),
             },

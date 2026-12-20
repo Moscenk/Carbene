@@ -1180,7 +1180,7 @@ export interface MultiComponentTrajectoryOptions {
 export function buildMultiComponentReactionTrajectory(
   opts: MultiComponentTrajectoryOptions
 ): ReactionTrajectory | null {
-  const frameCount = opts.frameCount ?? 41;
+  const frameCount = opts.frameCount ?? 60;
   const parsedR = opts.reactants
     .map((r) => parseMolecule3D(r.sdf, r.title))
     .filter((m): m is ParsedMolecule3D => Boolean(m));

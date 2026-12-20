@@ -150,7 +150,7 @@ export const LocalEnginesModal: React.FC = () => {
           <div className="flex items-center gap-2">
             <Cpu className="w-4 h-4 text-sky-400" />
             <span className="text-xs font-semibold text-slate-100">
-              本地计算引擎与组件管理
+              引擎与组件
             </span>
             <span className="cb-pill-accent px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono">
               GFN2-xTB · ReactionT5v2 · OpenBabel
