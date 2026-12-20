@@ -153,29 +153,29 @@ function hasCjk(text: string): boolean {
   return /[\u4e00-\u9fff]/.test(text);
 }
 
-async function handleStats(env: Env): Promise<Response> {
-  const tier0 = await env.DB.prepare('SELECT COUNT(*) AS c FROM substances WHERE tier = 0').first<{ c: number }>();
-  const total = await env.DB.prepare('SELECT COUNT(*) AS c FROM substances').first<{ c: number }>();
-  const t0 = Number(tier0?.c ?? 0);
-  const tot = Number(total?.c ?? 0);
-  const t1 = Math.max(0, tot - t0);
+// 静态库统计常量（carbene-kb 仅随版本发布离线导入更新，避免每次打开页面执行全表 COUNT(*) 扫描 56.7 万行）
+const STATIC_KB_TOTAL_COUNT = 567468;
+const STATIC_KB_TIER0_COUNT = 10000;
+const STATIC_KB_TIER1_COUNT = STATIC_KB_TOTAL_COUNT - STATIC_KB_TIER0_COUNT;
+
+async function handleStats(): Promise<Response> {
   return jsonResponse(
     {
-      exists: tot > 0,
+      exists: true,
       path: 'Cloudflare D1 (carbene-kb)',
-      totalCount: tot,
-      tier0Count: t0,
-      tier1Count: t1,
+      totalCount: STATIC_KB_TOTAL_COUNT,
+      tier0Count: STATIC_KB_TIER0_COUNT,
+      tier1Count: STATIC_KB_TIER1_COUNT,
       sizeBytes: 0,
-      dbKind: tot > 10000 ? 'cloud_d1_tier1' : 'cloud_d1_tier0',
+      dbKind: 'cloud_d1_tier1',
       sources: [
-        { source: 'Carbene Curated Core (v1.0)', count: t0 },
-        { source: 'PubChemLite (CC-BY-4.0)', count: t1 },
+        { source: 'Carbene Curated Core (v1.0)', count: STATIC_KB_TIER0_COUNT },
+        { source: 'PubChemLite (CC-BY-4.0)', count: STATIC_KB_TIER1_COUNT },
       ],
       extraTables: [],
     },
     200,
-    300
+    86400
   );
 }
 
@@ -212,19 +212,20 @@ async function handleSearch(url: URL, env: Env): Promise<Response> {
   }
 
   if (hasCjk(q)) {
+    // 全部中文名称均位于 Tier 0（10,000 行），限定 tier = 0 可避免全表扫描 56.7 万行（降低 57× D1 行读消耗）
     const like = `%${q}%`;
     const params: unknown[] = [like, like, like];
     if (hasCat) params.push(category);
     params.push(limit);
     const sql = `
       SELECT s.* FROM substances s
-      WHERE (s.name_zh LIKE ? OR s.aliases_json LIKE ? OR s.formula LIKE ?)
-      ${tierFilterSql}${catFilterSql}
-      ORDER BY ${tierOrderSql}LENGTH(s.name_zh) ASC, s.rowid ASC
+      WHERE s.tier = 0 AND (s.name_zh LIKE ? OR s.aliases_json LIKE ? OR s.formula LIKE ?)
+      ${catFilterSql}
+      ORDER BY LENGTH(s.name_zh) ASC, s.rowid ASC
       LIMIT ?
     `;
     const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-    return jsonResponse((res.results || []).map(mapRow), 200, 120);
+    return jsonResponse((res.results || []).map(mapRow), 200, 600);
   }
 
   const ftsQuery = buildFtsQuery(q);
@@ -250,19 +251,20 @@ async function handleSearch(url: URL, env: Env): Promise<Response> {
     }
   }
 
+  // 兜底查询：仅在 Tier 0（10,000 行）内做子串匹配，严禁对 56.7 万行执行无索引 LIKE 全表扫描
   const like = `%${q}%`;
   const params: unknown[] = [like, like, like];
   if (hasCat) params.push(category);
   params.push(limit);
   const sql = `
     SELECT s.* FROM substances s
-    WHERE (s.name_en LIKE ? OR s.formula LIKE ? OR s.cas LIKE ?)
-    ${tierFilterSql}${catFilterSql}
-    ORDER BY ${tierOrderSql}s.rowid ASC
+    WHERE s.tier = 0 AND (s.name_en LIKE ? OR s.formula LIKE ? OR s.cas LIKE ?)
+    ${catFilterSql}
+    ORDER BY s.rowid ASC
     LIMIT ?
   `;
   const res = await env.DB.prepare(sql).bind(...params).all<RawRow>();
-  return jsonResponse((res.results || []).map(mapRow), 200, 60);
+  return jsonResponse((res.results || []).map(mapRow), 200, 300);
 }
 
 async function handleModelProxy(context: PagesContext, filename: string): Promise<Response> {
@@ -326,10 +328,18 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     return jsonResponse({ ok: true, service: 'carbene-pages-api', version: '0.9.9' }, 200, 60);
   }
   if (path === '/api/substances/stats') {
-    return handleStats(env);
+    return handleStats();
   }
   if (path === '/api/substances/search') {
-    return handleSearch(url, env);
+    const cache = (caches as unknown as { default: Cache }).default;
+    const cacheKey = new Request(request.url, { method: 'GET' });
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+    const resp = await handleSearch(url, env);
+    if (resp.ok) {
+      context.waitUntil(cache.put(cacheKey, resp.clone()));
+    }
+    return resp;
   }
   if (path.startsWith('/api/models/')) {
     return handleModelProxy(context, path.slice('/api/models/'.length));
