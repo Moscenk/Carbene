@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlignCenterHorizontal,
   ArrowRight,
   BookOpen,
   CheckSquare,
@@ -18,6 +19,7 @@ import {
   Grid3X3,
   Hand,
   HelpCircle,
+  LayoutGrid,
   Loader2,
   Maximize2,
   Menu,
@@ -3430,8 +3432,20 @@ export const InfiniteCanvas: React.FC = () => {
                 void deduceSandboxReactionOnCanvas(selectedNodeIds).then((res) => {
                   setReportTab('overview');
                   window.setTimeout(() => {
-                    const laid = autoLayoutCanvas();
-                    fitBoundsToViewport(laid.bounds);
+                    const latestDoc = useWorkspaceStore.getState().doc;
+                    const focusIds = new Set<string>(
+                      res.focusNodeIds && res.focusNodeIds.length > 0
+                        ? res.focusNodeIds
+                        : selectedNodeIds
+                    );
+                    const focusNodes = latestDoc.nodes.filter((n) => focusIds.has(n.id));
+                    if (focusNodes.length > 0) {
+                      const minX = Math.min(...focusNodes.map((n) => n.x));
+                      const maxX = Math.max(...focusNodes.map((n) => n.x + CARD_W));
+                      const minY = Math.min(...focusNodes.map((n) => n.y));
+                      const maxY = Math.max(...focusNodes.map((n) => n.y + CARD_H));
+                      fitBoundsToViewport({ minX, maxX, minY, maxY });
+                    }
                   }, 30);
                   if (res.matched && res.atlasId) {
                     setAtlasModalId(res.atlasId);
@@ -3472,9 +3486,10 @@ export const InfiniteCanvas: React.FC = () => {
                   });
                   moveNodesBatch(moves);
                 }}
-                className="px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
                 title="将已选卡片水平对齐并自动展开间距"
               >
+                <AlignCenterHorizontal className="w-3 h-3" />
                 对齐
               </button>
             )}
@@ -4391,21 +4406,6 @@ export const InfiniteCanvas: React.FC = () => {
                     )}
                     <button
                       type="button"
-                      disabled={activeReportThermo?.loading}
-                      onClick={() =>
-                        void computeEdgeThermodynamics(
-                          activeReportEdge.id,
-                          sandboxConditions.tempK,
-                          sandboxConditions.solvent,
-                          sandboxConditions.pressureAtm ?? 1.0
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium"
-                    >
-                      {activeReportThermo?.loading ? '计算中…' : '计算 ΔG'}
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => void playEdge3DTrajectory(activeReportEdge.id)}
                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-medium"
                     >
@@ -4814,6 +4814,50 @@ export const InfiniteCanvas: React.FC = () => {
                   {trackName}
                 </span>
               ))}
+            </div>
+          )}
+
+          {/* 热力学实时计算栏：直接置于「计算与产物」顶部，点击即可核算 ΔrG / ΔG‡ */}
+          {activeReportEdge && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-900/90 border border-slate-800 px-2.5 py-1.5 text-[calc(0.625rem*var(--cb-text-scale))]">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span className="font-semibold text-slate-300">实时热力学</span>
+                {activeReportThermo?.loading ? (
+                  <span className="inline-flex items-center gap-1 text-sky-300">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    正在核算 ΔG…
+                  </span>
+                ) : activeReportThermo && activeReportThermo.deltaGKjMol !== null ? (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-200 font-mono">
+                    ΔrG ≈ {activeReportThermo.deltaGKjMol > 0 ? '+' : ''}
+                    {activeReportThermo.deltaGKjMol} kJ/mol · {activeReportThermo.source}
+                  </span>
+                ) : (
+                  <span className="text-slate-400">
+                    当前 {(sandboxConditions.tempK - 273.15).toFixed(1)} °C · 溶剂={sandboxConditions.solvent}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={activeReportThermo?.loading}
+                onClick={() =>
+                  void computeEdgeThermodynamics(
+                    activeReportEdge.id,
+                    sandboxConditions.tempK,
+                    sandboxConditions.solvent,
+                    sandboxConditions.pressureAtm ?? 1.0
+                  )
+                }
+                className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 font-medium disabled:opacity-50"
+              >
+                <Zap className="w-3 h-3" />
+                {activeReportThermo?.loading
+                  ? '计算中…'
+                  : activeReportThermo && activeReportThermo.deltaGKjMol !== null
+                    ? '重算 ΔG'
+                    : '计算 ΔG'}
+              </button>
             </div>
           )}
 
@@ -6053,6 +6097,72 @@ export const InfiniteCanvas: React.FC = () => {
         >
           <Redo2 className="w-3.5 h-3.5" />
         </button>
+        {(() => {
+          const seedNodeIds = new Set<string>(
+            selectedNodeIds.length > 0 ? selectedNodeIds : activeNodeId ? [activeNodeId] : []
+          );
+          const touchedEdgeIds = new Set<string>();
+          if (openEdgeId && doc.edges.some((e) => e.id === openEdgeId)) {
+            touchedEdgeIds.add(openEdgeId);
+          }
+          for (const e of doc.edges) {
+            const participants = [
+              ...e.reactants.map((r) => r.node_id),
+              ...e.products.map((p) => p.node_id),
+              ...(e.catalysts ?? []).map((c) => c.node_id),
+            ];
+            if (participants.some((id) => seedNodeIds.has(id))) {
+              touchedEdgeIds.add(e.id);
+            }
+          }
+          // 沿反应连通分量展开，确保多步/串联反应的全部箭头一起移除
+          const visitedNodes = new Set<string>();
+          let expanded = true;
+          while (expanded) {
+            expanded = false;
+            for (const e of doc.edges) {
+              if (!touchedEdgeIds.has(e.id)) continue;
+              for (const id of [
+                ...e.reactants.map((r) => r.node_id),
+                ...e.products.map((p) => p.node_id),
+                ...(e.catalysts ?? []).map((c) => c.node_id),
+              ]) {
+                if (!visitedNodes.has(id)) {
+                  visitedNodes.add(id);
+                  expanded = true;
+                }
+              }
+            }
+            for (const e of doc.edges) {
+              if (touchedEdgeIds.has(e.id)) continue;
+              const participants = [
+                ...e.reactants.map((r) => r.node_id),
+                ...e.products.map((p) => p.node_id),
+                ...(e.catalysts ?? []).map((c) => c.node_id),
+              ];
+              if (participants.some((id) => visitedNodes.has(id))) {
+                touchedEdgeIds.add(e.id);
+                expanded = true;
+              }
+            }
+          }
+          const targetReactionEdgeIds = Array.from(touchedEdgeIds);
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                if (targetReactionEdgeIds.length === 0) return;
+                setOpenEdgeId(null);
+                void useWorkspaceStore.getState().deleteReactionEdges(targetReactionEdgeIds);
+              }}
+              disabled={targetReactionEdgeIds.length === 0}
+              className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center text-rose-400 hover:text-rose-300 disabled:opacity-35"
+              title="删除选中反应的全部箭头（保留物质卡片，可 Ctrl+Z 撤销）"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          );
+        })()}
         <button
           type="button"
           onClick={() => {
@@ -6080,6 +6190,19 @@ export const InfiniteCanvas: React.FC = () => {
 
         <span className="cb-divider-v" />
 
+        <button
+          type="button"
+          onClick={() => {
+            if (doc.nodes.length === 0) return;
+            const laid = autoLayoutCanvas();
+            fitBoundsToViewport(laid.bounds);
+          }}
+          disabled={doc.nodes.length === 0}
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+          title="自动排版画布并居中显示"
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+        </button>
         <button
           type="button"
           onClick={() => {

@@ -1274,6 +1274,7 @@ export interface WorkspaceState {
   moveNodesBatch: (moves: Array<{ nodeId: string; x: number; y: number }>) => void;
   duplicateNodes: (nodeIds: string[]) => void;
   deleteNodesBatch: (nodeIds: string[]) => Promise<void>;
+  deleteReactionEdges: (edgeIds: string[]) => Promise<void>;
   addBlankNode: (x?: number, y?: number, title?: string) => void;
   renameNode: (nodeId: string, title: string) => void;
   addPresetSubstanceNode: (opts: {
@@ -1345,6 +1346,7 @@ export interface WorkspaceState {
     atlasId?: string;
     safetyWarning?: string;
     competingPathways?: CompetingPathwayNote[];
+    focusNodeIds?: string[];
   }>;
   playEdge3DTrajectory: (edgeId: string) => Promise<void>;
   /** 在画布反应箭头中间原地展开或收起关键反应中间体（反应物 ──▶ [中间体] ──▶ 产物，自动腾挪下游产物与上方催化剂并精准复原，不污染计量与绿色指标） */
@@ -2413,6 +2415,36 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     return layout;
   },
 
+  deleteReactionEdges: async (edgeIds) => {
+    const idSet = new Set(edgeIds.filter(Boolean));
+    if (idSet.size === 0) return;
+    const { doc, edgeSandboxReports, edgeThermoById, lastSandboxReport } = get();
+    const removedCount = doc.edges.filter((e) => idSet.has(e.id)).length;
+    if (removedCount === 0) return;
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      edges: doc.edges.filter((e) => !idSet.has(e.id)),
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    const nextReports = { ...edgeSandboxReports };
+    const nextThermo = { ...edgeThermoById };
+    for (const id of idSet) {
+      delete nextReports[id];
+      delete nextThermo[id];
+    }
+    const shouldClearReport =
+      lastSandboxReport?.edgeIds?.some((id) => idSet.has(id)) ?? false;
+    set((s) => ({
+      undoStack: [...s.undoStack.slice(-29), s.doc],
+      redoStack: [],
+      doc: recomputed,
+      edgeSandboxReports: nextReports,
+      edgeThermoById: nextThermo,
+      ...(shouldClearReport ? { lastSandboxReport: null, sandboxReportOpen: false } : {}),
+      statusMessage: `已移除 ${removedCount} 条反应箭头（保留物质卡片，可 Ctrl+Z 撤销）`,
+    }));
+  },
+
   refreshAllCanvasCards: async () => {
     const { doc } = get();
     if (doc.nodes.length === 0) {
@@ -3050,6 +3082,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         atlasId: res.atlasId,
         safetyWarning: res.safetyWarning,
         competingPathways: res.competingPathways,
+        focusNodeIds: Array.from(
+          new Set([...selectedNodes.map((n) => n.id), ...existingProdIds])
+        ),
       };
     }
 
@@ -3414,7 +3449,80 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       rawNextDoc,
       new Set(allCreatedEdges.map((e) => e.id))
     );
-    nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
+
+    // 局部锚定排版：仅对本次推演涉及的反应物/催化剂/产物做无重叠相对排版，
+    // 并锚定在原反应物当前画布位置附近，避免打乱画布其他区域或让物质飞到远处。
+    const reactionFocusIdSet = new Set<string>(selectedNodes.map((n) => n.id));
+    for (const ce of allCreatedEdges) {
+      for (const r of ce.reactants) reactionFocusIdSet.add(r.node_id);
+      for (const p of ce.products) reactionFocusIdSet.add(p.node_id);
+      for (const c of ce.catalysts ?? []) reactionFocusIdSet.add(c.node_id);
+    }
+    const createdEdgeIdSet = new Set(allCreatedEdges.map((e) => e.id));
+    const localFocusNodes = nextDoc.nodes.filter((n) => reactionFocusIdSet.has(n.id));
+    const localFocusEdges = nextDoc.edges.filter((e) => createdEdgeIdSet.has(e.id));
+    if (localFocusNodes.length > 0 && localFocusEdges.length > 0) {
+      const localLayout = computeReactionCanvasLayout({
+        ...nextDoc,
+        nodes: localFocusNodes,
+        edges: localFocusEdges,
+      });
+      const origReactantXs = selectedNodes.map((n) => n.x);
+      const origReactantYs = selectedNodes.map((n) => n.y);
+      const origAnchorX = origReactantXs.length > 0 ? Math.min(...origReactantXs) : 80;
+      const origAnchorY =
+        origReactantYs.length > 0
+          ? (Math.min(...origReactantYs) + Math.max(...origReactantYs)) / 2
+          : 120;
+      const laidReactantPos = selectedNodes
+        .map((n) => localLayout.positions[n.id])
+        .filter((p): p is { x: number; y: number } => Boolean(p));
+      const laidAnchorX =
+        laidReactantPos.length > 0 ? Math.min(...laidReactantPos.map((p) => p.x)) : 80;
+      const laidAnchorY =
+        laidReactantPos.length > 0
+          ? (Math.min(...laidReactantPos.map((p) => p.y)) +
+              Math.max(...laidReactantPos.map((p) => p.y))) /
+            2
+          : 120;
+      const dx = Math.round(origAnchorX - laidAnchorX);
+      let dy = Math.round(origAnchorY - laidAnchorY);
+
+      // 若局部排布后的产物区域与画布上其他无关卡片发生重叠，则温和向下平移避让（不破坏其他卡片）
+      const otherNodes = nextDoc.nodes.filter((n) => !reactionFocusIdSet.has(n.id));
+      const CARD_W_EST = 264;
+      const CARD_H_EST = 250;
+      if (otherNodes.length > 0) {
+        const createdIds = new Set(allCreatedNodes.map((n) => n.id));
+        const hasOverlap = (shiftY: number) =>
+          localFocusNodes
+            .filter((n) => createdIds.has(n.id))
+            .some((n) => {
+              const lp = localLayout.positions[n.id];
+              if (!lp) return false;
+              const nx = lp.x + dx;
+              const ny = lp.y + shiftY;
+              return otherNodes.some(
+                (o) =>
+                  nx < o.x + CARD_W_EST + 24 &&
+                  nx + CARD_W_EST + 24 > o.x &&
+                  ny < o.y + CARD_H_EST + 24 &&
+                  ny + CARD_H_EST + 24 > o.y
+              );
+            });
+        let tries = 0;
+        while (hasOverlap(dy) && tries < 8) {
+          dy += CARD_H_EST + 48;
+          tries += 1;
+        }
+      }
+
+      nextDoc.nodes = nextDoc.nodes.map((n) => {
+        const p = localLayout.positions[n.id];
+        if (!p || !reactionFocusIdSet.has(n.id)) return n;
+        return { ...n, x: Math.round(p.x + dx), y: Math.round(p.y + dy) };
+      });
+    }
     const recomputed = await recomputeCanvasDag(nextDoc);
 
     const primaryCreatedEdge = createdEdges[createdEdges.length - 1];
@@ -3722,6 +3830,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       atlasId: res.atlasId,
       safetyWarning: res.safetyWarning,
       competingPathways: res.competingPathways,
+      focusNodeIds: Array.from(reactionFocusIdSet),
     };
   },
 
