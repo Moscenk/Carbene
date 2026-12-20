@@ -381,14 +381,14 @@ export const QuantumLabModal: React.FC = () => {
           {tab === 'hybrid' && (
             <div className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 overflow-x-auto">
               <div className="text-xs text-slate-300 mb-2">
-                自动识别共轭孤对电子离域（例如酰胺 N、酚氧 O 与相邻 π 键共轭时由 sp³ 平面化为 sp²），给出每个原子的杂化方式、VSEPR 电子对构型与分子空间构型。
+                自动识别共轭孤对电子离域（例如酰胺 N、酚氧 O 与相邻 π 键共轭时由 sp³ 平面化为 sp²）及含氧酸根/羧酸根等共振等价端基，给出各原子的杂化方式、VSEPR 电子对构型与分子空间构型；单原子离子与端基原子标注为不适用。
               </div>
               <table className="w-full text-xs text-left">
                 <thead>
                   <tr className="text-slate-400 border-b border-slate-800">
                     <th className="py-1.5 pr-3">原子</th>
                     <th className="py-1.5 pr-3">σ 键 / π 键</th>
-                    <th className="py-1.5 pr-3">孤对电子</th>
+                    <th className="py-1.5 pr-3">孤对电子（对）</th>
                     <th className="py-1.5 pr-3">杂化方式</th>
                     <th className="py-1.5 pr-3">理想键角</th>
                     <th className="py-1.5 pr-3">电子对构型</th>
@@ -402,16 +402,20 @@ export const QuantumLabModal: React.FC = () => {
                         {h.symbol}#{h.atomId}
                       </td>
                       <td className="py-1.5 pr-3 text-slate-300">
-                        {h.sigmaBonds} σ / {h.piBonds} π
+                        {h.bondSummary}
                       </td>
                       <td className="py-1.5 pr-3 text-slate-300">
-                        {h.lonePairs}
+                        {h.lonePairsDisplay}
                         {h.conjugatedLonePair && (
                           <span className="ml-1 text-[calc(0.625rem*var(--cb-text-scale))] text-amber-300">(p-π共轭)</span>
                         )}
                       </td>
-                      <td className="py-1.5 pr-3 text-sky-300 font-semibold">{h.hybridization}</td>
-                      <td className="py-1.5 pr-3 text-emerald-300">{h.idealAngle}</td>
+                      <td className={`py-1.5 pr-3 font-semibold ${h.hybridization.startsWith('不适用') ? 'text-slate-400 font-sans font-normal' : 'text-sky-300'}`}>
+                        {h.hybridization}
+                      </td>
+                      <td className={`py-1.5 pr-3 ${h.idealAngle === '不适用' ? 'text-slate-400 font-sans' : 'text-emerald-300'}`}>
+                        {h.idealAngle}
+                      </td>
                       <td className="py-1.5 pr-3 font-sans text-slate-300">{h.electronGeometry}</td>
                       <td className="py-1.5 font-sans text-slate-100">{h.molecularGeometry}</td>
                     </tr>

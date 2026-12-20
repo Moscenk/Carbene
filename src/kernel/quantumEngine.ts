@@ -474,41 +474,166 @@ export interface HybridizationReport {
   lonePairs: number;
   stericNumber: number;
   conjugatedLonePair: boolean;
-  hybridization: 's' | 'sp' | 'sp²' | 'sp³' | 'sp³d' | 'sp³d²' | 'd-metal';
+  bondSummary: string;
+  lonePairsDisplay: string;
+  hybridization:
+    | 's'
+    | 'sp'
+    | 'sp²'
+    | 'sp³'
+    | 'sp³（σ 骨架）'
+    | 'sp³d'
+    | 'sp³d²'
+    | 'd-metal'
+    | '不适用'
+    | '不适用（端基）'
+    | '不适用（共振离域态）';
   idealAngle: string;
   electronGeometry: string;
   molecularGeometry: string;
+  resonanceNote?: string;
+}
+
+function formatChargeSuperscript(charge: number): string {
+  if (charge === 0) return '';
+  const digits = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  const abs = Math.abs(charge);
+  const mag = abs === 1 ? '' : String(abs).replace(/\d/g, (d) => digits[Number(d)]);
+  return `${mag}${charge > 0 ? '⁺' : '⁻'}`;
+}
+
+function formatCleanNumber(val: number): string {
+  if (Number.isInteger(val)) return String(val);
+  return Number(val.toFixed(2)).toString();
 }
 
 export function analyzeHybridizationVsepr(graph: ChemGraph): HybridizationReport[] {
+  const atomById = new Map(graph.atoms.map((a) => [a.id, a]));
+  const incByAtom = new Map<number, typeof graph.bonds>();
   const piAtomIds = new Set<number>();
+
+  for (const a of graph.atoms) incByAtom.set(a.id, []);
   for (const b of graph.bonds) {
+    incByAtom.get(b.from)?.push(b);
+    incByAtom.get(b.to)?.push(b);
     if (b.order >= 2) {
       piAtomIds.add(b.from);
       piAtomIds.add(b.to);
     }
   }
 
+  // Detect resonance-equivalent terminal atom groups around central atoms
+  // e.g. SO4^2- (4 equiv O, avg BO 1.5), CO3^2- / NO3^- (3 equiv O, avg BO 1.33),
+  // PO4^3- (4 equiv O, avg BO 1.25), ClO4^- (4 equiv O, avg BO 1.75), RCOO^- / RNO2 (2 equiv O, avg BO 1.5)
+  interface TerminalResonanceInfo {
+    centralId: number;
+    groupSize: number;
+    avgBondOrder: number;
+    avgLonePairs: number;
+    minLonePairs: number;
+    maxLonePairs: number;
+    totalPi: number;
+  }
+  interface CentralResonanceInfo {
+    terminalSymbol: string;
+    groupSize: number;
+    allExplicitBondsResonant: boolean;
+    totalPi: number;
+    avgBondOrder: number;
+  }
+
+  const terminalResonanceMap = new Map<number, TerminalResonanceInfo>();
+  const centralResonanceMap = new Map<number, CentralResonanceInfo>();
+
+  for (const c of graph.atoms) {
+    const cInc = incByAtom.get(c.id) || [];
+    const cSigma = cInc.length + c.implicit_h;
+    if (cSigma < 2) continue;
+
+    const groupsByZ = new Map<number, Array<{ atom: (typeof graph.atoms)[number]; order: number }>>();
+    for (const b of cInc) {
+      const otherId = b.from === c.id ? b.to : b.from;
+      const other = atomById.get(otherId);
+      if (!other || other.atomic_num === 1) continue;
+      const otherInc = incByAtom.get(otherId) || [];
+      const otherSigma = otherInc.length + other.implicit_h;
+      if (otherSigma !== 1) continue; // only terminal atoms
+      const list = groupsByZ.get(other.atomic_num) || [];
+      list.push({ atom: other, order: b.order });
+      groupsByZ.set(other.atomic_num, list);
+    }
+
+    for (const [z, entries] of groupsByZ.entries()) {
+      if (entries.length < 2) continue;
+      const hasMultiple = entries.some((e) => e.order >= 2);
+      const hasSingleWithLp = entries.some((e) => e.order === 1 && e.atom.lone_pairs >= 1);
+      if (!hasMultiple || !hasSingleWithLp) continue;
+
+      const totalOrder = entries.reduce((s, e) => s + e.order, 0);
+      const totalPi = entries.reduce((s, e) => s + Math.max(0, e.order - 1), 0);
+      const avgBondOrder = totalOrder / entries.length;
+      const lps = entries.map((e) => e.atom.lone_pairs);
+      const avgLonePairs = lps.reduce((s, v) => s + v, 0) / entries.length;
+      const minLonePairs = Math.min(...lps);
+      const maxLonePairs = Math.max(...lps);
+
+      for (const e of entries) {
+        terminalResonanceMap.set(e.atom.id, {
+          centralId: c.id,
+          groupSize: entries.length,
+          avgBondOrder,
+          avgLonePairs,
+          minLonePairs,
+          maxLonePairs,
+          totalPi,
+        });
+      }
+      centralResonanceMap.set(c.id, {
+        terminalSymbol: elementByNum(z).symbol,
+        groupSize: entries.length,
+        allExplicitBondsResonant: entries.length === cInc.length && c.implicit_h === 0,
+        totalPi,
+        avgBondOrder,
+      });
+    }
+  }
+
   return graph.atoms.map((a) => {
     const sym = elementByNum(a.atomic_num).symbol;
-    const inc = graph.bonds.filter((b) => b.from === a.id || b.to === a.id);
+    const inc = incByAtom.get(a.id) || [];
     const explicitSigma = inc.length;
     const sigmaBonds = explicitSigma + a.implicit_h;
     const piBonds = inc.reduce((s, b) => s + Math.max(0, b.order - 1), 0);
     const lp = a.lone_pairs;
 
-    // Check if a heteroatom lone pair is conjugated into an adjacent π bond (e.g. amide N, phenol O, pyrrole N)
-    const adjacentToPi = inc.some((b) => {
-      const other = b.from === a.id ? b.to : b.from;
-      return piAtomIds.has(other);
-    });
-    const conjugatedLonePair =
-      piBonds === 0 &&
-      lp >= 1 &&
-      [7, 8, 16].includes(a.atomic_num) &&
-      adjacentToPi &&
-      sigmaBonds >= 2;
+    // 1. Monatomic ions / unbonded atoms (e.g., K+, Na+, Cl-, Fe2+, noble gases)
+    // Hybridization, bond angle, and VSEPR molecular geometry do not apply.
+    if (sigmaBonds === 0) {
+      const chargeStr = formatChargeSuperscript(a.formal_charge);
+      const geom =
+        a.formal_charge > 0
+          ? `游离单原子阳离子（${sym}${chargeStr}）`
+          : a.formal_charge < 0
+            ? `游离单原子阴离子（${sym}${chargeStr}）`
+            : `游离单原子（${sym}）`;
+      return {
+        atomId: a.id,
+        symbol: sym,
+        sigmaBonds: 0,
+        piBonds: 0,
+        lonePairs: lp,
+        stericNumber: 0,
+        conjugatedLonePair: false,
+        bondSummary: '0 σ / 0 π',
+        lonePairsDisplay: lp === 0 && a.formal_charge > 0 ? '0（价层）' : String(lp),
+        hybridization: '不适用',
+        idealAngle: '不适用',
+        electronGeometry: '不适用',
+        molecularGeometry: geom,
+      };
+    }
 
+    // 2. Terminal hydrogen
     if (a.atomic_num === 1) {
       return {
         atomId: a.id,
@@ -518,14 +643,62 @@ export function analyzeHybridizationVsepr(graph: ChemGraph): HybridizationReport
         lonePairs: lp,
         stericNumber: sigmaBonds,
         conjugatedLonePair: false,
+        bondSummary: `${sigmaBonds} σ / ${piBonds} π`,
+        lonePairsDisplay: String(lp),
         hybridization: 's',
-        idealAngle: '—',
+        idealAngle: '不适用',
         electronGeometry: '1s 轨道',
         molecularGeometry: '端基氢',
       };
     }
 
-    if (a.atomic_num >= 21 && a.atomic_num <= 30 || a.atomic_num >= 39 && a.atomic_num <= 48 || a.atomic_num >= 72 && a.atomic_num <= 80) {
+    // 3. Resonance-equivalent terminal heavy atoms (e.g., 4 equivalent O in SO4^2-, 3 in CO3^2-/NO3^-, 2 in RCOO^-)
+    const termRes = terminalResonanceMap.get(a.id);
+    if (termRes) {
+      return {
+        atomId: a.id,
+        symbol: sym,
+        sigmaBonds,
+        piBonds,
+        lonePairs: lp,
+        stericNumber: sigmaBonds + lp,
+        conjugatedLonePair: false,
+        bondSummary: `端基${sym}（平均键级 ${formatCleanNumber(termRes.avgBondOrder)}）`,
+        lonePairsDisplay: `平均 ${formatCleanNumber(termRes.avgLonePairs)}（定域式 ${termRes.minLonePairs} 或 ${termRes.maxLonePairs}）`,
+        hybridization: '不适用（共振离域态）',
+        idealAngle: '不适用',
+        electronGeometry: '不适用（共振等价）',
+        molecularGeometry: '端基原子（无 V 型构型）',
+        resonanceNote: `共 ${termRes.groupSize} 个共振等价端基 ${sym}`,
+      };
+    }
+
+    // 4. Non-resonant terminal heavy atoms (coordination number = 1, e.g., =O, -Cl, ≡N)
+    // A single-bonded/terminal atom has no A-X-B bond angle and cannot be V-shaped.
+    if (sigmaBonds === 1) {
+      return {
+        atomId: a.id,
+        symbol: sym,
+        sigmaBonds,
+        piBonds,
+        lonePairs: lp,
+        stericNumber: sigmaBonds + lp,
+        conjugatedLonePair: false,
+        bondSummary: `${sigmaBonds} σ / ${piBonds} π`,
+        lonePairsDisplay: String(lp),
+        hybridization: '不适用（端基）',
+        idealAngle: '不适用',
+        electronGeometry: '不适用',
+        molecularGeometry: '端基原子（无键角）',
+      };
+    }
+
+    // 5. Transition metals with coordination number >= 2
+    if (
+      (a.atomic_num >= 21 && a.atomic_num <= 30) ||
+      (a.atomic_num >= 39 && a.atomic_num <= 48) ||
+      (a.atomic_num >= 72 && a.atomic_num <= 80)
+    ) {
       const geom =
         sigmaBonds === 2
           ? '直线型 (180°)'
@@ -542,6 +715,8 @@ export function analyzeHybridizationVsepr(graph: ChemGraph): HybridizationReport
         lonePairs: lp,
         stericNumber: sigmaBonds,
         conjugatedLonePair: false,
+        bondSummary: `${sigmaBonds} σ / ${piBonds} π`,
+        lonePairsDisplay: String(lp),
         hybridization: 'd-metal',
         idealAngle: sigmaBonds === 2 ? '180°' : sigmaBonds === 6 ? '90°' : '90° / 109.5°',
         electronGeometry: '配体场 / d-轨道杂化',
@@ -549,13 +724,26 @@ export function analyzeHybridizationVsepr(graph: ChemGraph): HybridizationReport
       };
     }
 
+    // 6. Multi-coordinate main-group central atoms (sigmaBonds >= 2)
+    // Check if a heteroatom lone pair is conjugated into an adjacent π bond (e.g. amide N, phenol O, pyrrole N)
+    const adjacentToPi = inc.some((b) => {
+      const other = b.from === a.id ? b.to : b.from;
+      return piAtomIds.has(other);
+    });
+    const conjugatedLonePair =
+      piBonds === 0 &&
+      lp >= 1 &&
+      [7, 8, 16].includes(a.atomic_num) &&
+      adjacentToPi &&
+      sigmaBonds >= 2;
+
     const effectiveLp = conjugatedLonePair ? lp - 1 : lp;
     const sn = sigmaBonds + effectiveLp;
 
     let hybridization: HybridizationReport['hybridization'] = 'sp³';
     let idealAngle = '109.5°';
     let electronGeometry = '正四面体';
-    let molecularGeometry = '四面体';
+    let molecularGeometry = '正四面体';
 
     if (sn <= 2) {
       hybridization = 'sp';
@@ -564,7 +752,7 @@ export function analyzeHybridizationVsepr(graph: ChemGraph): HybridizationReport
       molecularGeometry = '直线型';
     } else if (sn === 3) {
       hybridization = 'sp²';
-      idealAngle = '120°';
+      idealAngle = effectiveLp === 0 ? '120°' : '<120°';
       electronGeometry = '平面三角形';
       molecularGeometry = effectiveLp === 0 ? '平面三角形' : 'V 型 (弯折, <120°)';
     } else if (sn === 4) {
@@ -591,6 +779,21 @@ export function analyzeHybridizationVsepr(graph: ChemGraph): HybridizationReport
         effectiveLp === 0 ? '正八面体' : effectiveLp === 1 ? '四方锥形' : '平面正方形';
     }
 
+    const centRes = centralResonanceMap.get(a.id);
+    let bondSummary = `${sigmaBonds} σ / ${piBonds} π`;
+    let resonanceNote: string | undefined;
+    if (centRes) {
+      if (centRes.allExplicitBondsResonant) {
+        bondSummary = `${sigmaBonds} σ（共振均摊 ${centRes.totalPi} π，平均键级 ${formatCleanNumber(centRes.avgBondOrder)}）`;
+      } else {
+        bondSummary = `${sigmaBonds} σ / ${piBonds} π（${sym}–${centRes.terminalSymbol} 平均键级 ${formatCleanNumber(centRes.avgBondOrder)}）`;
+      }
+      if (a.atomic_num >= 14 && sn === 4 && piBonds > 0) {
+        hybridization = 'sp³（σ 骨架）';
+      }
+      resonanceNote = `${centRes.groupSize} 个 ${centRes.terminalSymbol} 共振等价`;
+    }
+
     return {
       atomId: a.id,
       symbol: sym,
@@ -599,10 +802,13 @@ export function analyzeHybridizationVsepr(graph: ChemGraph): HybridizationReport
       lonePairs: lp,
       stericNumber: sn,
       conjugatedLonePair,
+      bondSummary,
+      lonePairsDisplay: String(lp),
       hybridization,
       idealAngle,
       electronGeometry,
       molecularGeometry,
+      resonanceNote,
     };
   });
 }
