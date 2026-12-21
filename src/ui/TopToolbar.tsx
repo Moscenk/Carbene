@@ -1043,7 +1043,7 @@ export const TopToolbar: React.FC = () => {
             className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'components' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
-            title="画布附加组件开关（分子检查器 · 实验计算 · 草稿纸 · 批量表）"
+            title="画布附加组件开关（多功能查看器 · 实验计算 · 草稿纸 · 批量表）"
           >
             <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
             <span className="cb-topbar-label">组件</span>
@@ -1061,7 +1061,7 @@ export const TopToolbar: React.FC = () => {
                   检视与计算
                 </div>
                 {[
-                  { label: '分子检查器', icon: <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />, active: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
+                  { label: '多功能查看器', icon: <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />, active: show3DDrawer, onToggle: toggle3DDrawer, badge: undefined as string | undefined },
                   { label: '实验计算', icon: <Calculator className="w-3.5 h-3.5 text-amber-400 shrink-0" />, active: showStoichBar, onToggle: toggleStoichBar, badge: undefined as string | undefined },
                 ].map((item) => (
                   <button

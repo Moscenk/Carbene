@@ -19,6 +19,9 @@ import {
   TEXT_SCALE_PRESETS,
   THEME_PRESETS,
   UI_SCALE_PRESETS,
+  exportThemeJson,
+  parseImportedThemeJson,
+  resolveSemanticNodeBorders,
   resolveTheme,
   type CustomThemeColors,
 } from '../theme/themes';
@@ -31,6 +34,12 @@ const CUSTOM_FIELDS: Array<{ key: keyof CustomThemeColors; label: string }> = [
   { key: 'posterAccent', label: '大类强调色' },
   { key: 'accent', label: '细分强调色' },
   { key: 'viewer3dBg', label: '3D 背景' },
+  { key: 'nodeBorderNormal', label: '常规卡片边框' },
+  { key: 'nodeBorderCatalyst', label: '催化剂卡片边框' },
+  { key: 'nodeBorderSolventConflict', label: '糟糕溶剂边框' },
+  { key: 'nodeBorderIntermediate', label: '中间体虚线边框' },
+  { key: 'nodeBorderTransitionState', label: '过渡态边框' },
+  { key: 'nodeBorderPhoton', label: '光波卡边框' },
 ];
 
 export const ThemeModal: React.FC = () => {
@@ -42,6 +51,9 @@ export const ThemeModal: React.FC = () => {
   const setThemePreset = useWorkspaceStore((s) => s.setThemePreset);
   const setStyleTone = useWorkspaceStore((s) => s.setStyleTone);
   const updateCustomColor = useWorkspaceStore((s) => s.updateCustomColor);
+  const applyImportedCustomTheme = useWorkspaceStore((s) => s.applyImportedCustomTheme);
+  const importThemeInputRef = useRef<HTMLInputElement>(null);
+  const [themeNotice, setThemeNotice] = useState<string>('');
   const uiScale = useWorkspaceStore((s) => s.uiScale);
   const textScale = useWorkspaceStore((s) => s.textScale);
   const setUiScale = useWorkspaceStore((s) => s.setUiScale);
@@ -114,6 +126,51 @@ export const ThemeModal: React.FC = () => {
 
   if (!open) return null;
   const activeTheme = resolveTheme(themeId, customColors);
+  const activeNodeBorders = resolveSemanticNodeBorders(activeTheme);
+
+  const handleExportTheme = async () => {
+    const json = exportThemeJson(activeTheme, styleTone);
+    const safeName = (activeTheme.name || 'custom').replace(/[^\w\u4e00-\u9fa5-]+/g, '-');
+    await saveTextFile(
+      `${safeName}.carbene-theme.json`,
+      'Carbene 自定义主题文件 (.carbene-theme.json)',
+      ['json'],
+      json
+    );
+    setThemeNotice('已导出纯主题文件（含卡片语义边框色），不会包含其他设置。');
+  };
+
+  const handleImportThemeFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseImportedThemeJson(text, {
+        canvasBg: activeTheme.canvasBg,
+        surface: activeTheme.surface,
+        ink: activeTheme.ink,
+        border: activeTheme.border,
+        posterAccent: activeTheme.posterAccent,
+        accent: activeTheme.accent,
+        viewer3dBg: activeTheme.viewer3dBg,
+        nodeBorderNormal: activeNodeBorders.normal,
+        nodeBorderCatalyst: activeNodeBorders.catalyst,
+        nodeBorderSolventConflict: activeNodeBorders.solventConflict,
+        nodeBorderIntermediate: activeNodeBorders.intermediate,
+        nodeBorderTransitionState: activeNodeBorders.transitionState,
+        nodeBorderPhoton: activeNodeBorders.photon,
+      });
+      if (!parsed.ok) {
+        setThemeNotice(`导入失败：${parsed.error}`);
+        return;
+      }
+      applyImportedCustomTheme(parsed.colors, parsed.name, parsed.styleTone);
+      setThemeNotice(`已导入并应用主题「${parsed.name}」。`);
+    } catch {
+      setThemeNotice('读取主题文件失败，请重试。');
+    }
+  };
 
   const handleExportConfig = async () => {
     const json = exportUserConfigJson();
@@ -434,19 +491,64 @@ export const ThemeModal: React.FC = () => {
                   </span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => setThemePreset(DEFAULT_THEME_ID)}
-                className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
-              >
-                <RotateCcw className="w-3 h-3" />
-                恢复默认
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() => void handleExportTheme()}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  title="导出当前主题配色为独立 .carbene-theme.json 文件"
+                >
+                  <Download className="w-3 h-3" />
+                  导出主题
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importThemeInputRef.current?.click()}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  title="导入 .carbene-theme.json 主题文件（不影响其他系统配置）"
+                >
+                  <Upload className="w-3 h-3" />
+                  导入主题
+                </button>
+                <input
+                  ref={importThemeInputRef}
+                  type="file"
+                  accept=".json,.carbene-theme.json,application/json"
+                  className="hidden"
+                  onChange={(e) => void handleImportThemeFile(e)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setThemePreset(DEFAULT_THEME_ID)}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  恢复默认
+                </button>
+              </div>
             </div>
+            {themeNotice && (
+              <div className="mb-2 px-3 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950/80 border border-slate-700 text-emerald-300">
+                {themeNotice}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {CUSTOM_FIELDS.map((field) => {
-                const value = activeTheme[field.key];
+                const value =
+                  field.key === 'nodeBorderNormal'
+                    ? activeNodeBorders.normal
+                    : field.key === 'nodeBorderCatalyst'
+                      ? activeNodeBorders.catalyst
+                      : field.key === 'nodeBorderSolventConflict'
+                        ? activeNodeBorders.solventConflict
+                        : field.key === 'nodeBorderIntermediate'
+                          ? activeNodeBorders.intermediate
+                          : field.key === 'nodeBorderTransitionState'
+                            ? activeNodeBorders.transitionState
+                            : field.key === 'nodeBorderPhoton'
+                              ? activeNodeBorders.photon
+                              : activeTheme[field.key];
                 return (
                   <label
                     key={field.key}

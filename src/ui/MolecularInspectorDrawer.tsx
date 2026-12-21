@@ -70,6 +70,9 @@ export const MolecularInspectorDrawer: React.FC = () => {
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
   const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
   const inspectIntermediate = useWorkspaceStore((s) => s.inspectIntermediate);
+  const inspectedPhoton = useWorkspaceStore((s) => s.inspectedPhoton);
+  const inspectPhoton = useWorkspaceStore((s) => s.inspectPhoton);
+  const setSandboxConditions = useWorkspaceStore((s) => s.setSandboxConditions);
   const active3DSource = useWorkspaceStore((s) => s.active3DSource);
   const activeTrajectory = useWorkspaceStore((s) => s.activeTrajectory);
   const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
@@ -408,11 +411,29 @@ export const MolecularInspectorDrawer: React.FC = () => {
         <div className="min-w-0 flex items-center gap-1.5">
           <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
           <span className="text-xs font-semibold text-slate-100 truncate">
-            {inspectorTab === '3d' && activeTrajectory
-              ? `反应路径检查器 · ${activeTrajectory.title}`
-              : `分子检查器 · ${activeNode?.title || '未选中'}`}
+            {inspectedPhoton
+              ? `多功能查看器 · 光波与光谱`
+              : inspectorTab === '3d' && activeTrajectory
+                ? `多功能查看器 · ${activeTrajectory.title}`
+                : `多功能查看器 · ${activeNode?.title || '未选中'}`}
           </span>
-          {inspectedIntermediate && !(inspectorTab === '3d' && activeTrajectory) && (
+          {inspectedPhoton && (
+            <span
+              style={{ borderColor: 'var(--cb-node-border-photon)', color: 'var(--cb-node-border-photon)' }}
+              className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded border shrink-0 font-mono"
+            >
+              hν
+              <button
+                type="button"
+                onClick={() => inspectPhoton(null)}
+                className="hover:opacity-80"
+                title="退出光谱视图，返回分子检查"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </span>
+          )}
+          {inspectedIntermediate && !inspectedPhoton && !(inspectorTab === '3d' && activeTrajectory) && (
             <span className="inline-flex items-center gap-1 text-[calc(0.625rem*var(--cb-text-scale))] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
               中间体
               <button
@@ -425,7 +446,7 @@ export const MolecularInspectorDrawer: React.FC = () => {
               </button>
             </span>
           )}
-          {active3DSource && inspectorTab === '3d' && (
+          {active3DSource && !inspectedPhoton && inspectorTab === '3d' && (
             <span
               className={`text-[calc(0.625rem*var(--cb-text-scale))] font-mono px-1.5 py-0.5 rounded shrink-0 ${
                 active3DSource === 'GFN2-xTB'
@@ -455,13 +476,173 @@ export const MolecularInspectorDrawer: React.FC = () => {
             type="button"
             onClick={toggle3DDrawer}
             className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 shrink-0"
-            title="收起右侧分子检查器"
+            title="收起右侧多功能查看器"
           >
             <PanelRightClose className="w-4 h-4" />
           </button>
         </div>
       </div>
 
+      {/* 光波/光子专显模式：只显示光谱与波长相关信息，隐去所有分子专属视图 */}
+      {inspectedPhoton ? (() => {
+        const nm = inspectedPhoton.nm && inspectedPhoton.nm >= 100 && inspectedPhoton.nm <= 1200
+          ? inspectedPhoton.nm
+          : 365;
+        const eV = (1239.84 / nm).toFixed(2);
+        const kJ = Math.round(119626.57 / nm);
+        const freqTHz = Math.round(299792.458 / nm);
+        const band =
+          nm < 280 ? 'UVC（深紫外）' :
+          nm < 315 ? 'UVB（中紫外）' :
+          nm < 380 ? 'UVA（近紫外）' :
+          nm <= 450 ? '可见光 · 紫/蓝' :
+          nm <= 495 ? '可见光 · 蓝' :
+          nm <= 570 ? '可见光 · 绿' :
+          nm <= 590 ? '可见光 · 黄' :
+          nm <= 620 ? '可见光 · 橙' :
+          nm <= 700 ? '可见光 · 红' : '近红外（IR）';
+        const markerPct = Math.max(0, Math.min(100, ((nm - 150) / (900 - 150)) * 100));
+        const presets = [
+          { nm: 254, label: '254 nm UVC' },
+          { nm: 313, label: '313 nm UVB' },
+          { nm: 365, label: '365 nm UVA' },
+          { nm: 450, label: '450 nm 蓝光' },
+          { nm: 525, label: '525 nm 绿光' },
+          { nm: 630, label: '630 nm 红光' },
+        ];
+        const updatePhotonNm = (nextNm: number) => {
+          const clamped = Math.max(150, Math.min(1000, Math.round(nextNm)));
+          const lightMode =
+            clamped < 280 ? 'uvc' :
+            clamped < 315 ? 'uvb' :
+            clamped < 380 ? 'uva' :
+            clamped <= 700 ? 'vis' : 'ir';
+          setSandboxConditions({ wavelengthNm: clamped, lightMode });
+          inspectPhoton({ ...inspectedPhoton, nm: clamped });
+        };
+        return (
+          <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
+            <div
+              style={{ borderColor: 'var(--cb-node-border-photon)' }}
+              className="rounded-xl border-2 bg-slate-950/80 p-3 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-2">
+                  <svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true">
+                    <path
+                      d="M1 7 Q4.5 1, 8 7 T15 7 T22 7 T27 7"
+                      fill="none"
+                      stroke="var(--cb-node-border-photon)"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                  <span className="text-sm font-bold text-slate-100">hν 光波与光谱</span>
+                </div>
+                <span
+                  style={{ borderColor: 'var(--cb-node-border-photon)', color: 'var(--cb-node-border-photon)' }}
+                  className="px-2 py-0.5 rounded-full border font-mono text-[calc(0.625rem*var(--cb-text-scale))]"
+                >
+                  {band}
+                </span>
+              </div>
+              {inspectedPhoton.label && (
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 truncate">
+                  关联反应：{inspectedPhoton.label}
+                </div>
+              )}
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                <div className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">波长 λ</div>
+                  <div className="font-mono font-bold text-slate-100 text-sm">{nm} nm</div>
+                </div>
+                <div className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">光子能量</div>
+                  <div className="font-mono font-bold text-slate-100 text-sm">{eV} eV</div>
+                </div>
+                <div className="rounded-lg bg-slate-900 border border-slate-800 p-2">
+                  <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400">摩尔能量</div>
+                  <div className="font-mono font-bold text-slate-100 text-sm">{kJ} kJ/mol</div>
+                </div>
+              </div>
+              <div className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-400 font-mono">
+                频率 ν ≈ {freqTHz} THz · E = hc/λ
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-2">
+              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-200">
+                电磁光谱定位（150–900 nm）
+              </div>
+              <div className="relative h-6 rounded-md overflow-hidden border border-slate-700"
+                style={{
+                  background:
+                    'linear-gradient(90deg, #4C1D95 0%, #6D28D9 18%, #7C3AED 28%, #2563EB 38%, #06B6D4 46%, #10B981 55%, #EAB308 61%, #F97316 66%, #DC2626 73%, #7F1D1D 100%)',
+                }}
+              >
+                <div
+                  style={{ left: `${markerPct}%` }}
+                  className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)]"
+                />
+              </div>
+              <div className="flex justify-between text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 font-mono">
+                <span>150 nm (UVC)</span>
+                <span>380 nm</span>
+                <span>550 nm</span>
+                <span>700 nm</span>
+                <span>900 nm (IR)</span>
+              </div>
+              <input
+                type="range"
+                min={150}
+                max={900}
+                step={1}
+                value={Math.min(900, Math.max(150, nm))}
+                onChange={(e) => updatePhotonNm(Number(e.target.value))}
+                className="w-full"
+                style={{ accentColor: 'var(--cb-node-border-photon)' }}
+              />
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {presets.map((p) => (
+                  <button
+                    key={p.nm}
+                    type="button"
+                    onClick={() => updatePhotonNm(p.nm)}
+                    className={`px-2 py-1 rounded-md border text-[calc(0.625rem*var(--cb-text-scale))] font-mono transition-colors ${
+                      nm === p.nm
+                        ? 'cb-block-active font-semibold'
+                        : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 leading-relaxed">
+              <div className="font-semibold text-slate-200">光化学键能参考</div>
+              <p>
+                {kJ >= 420
+                  ? '高能紫外光（≥420 kJ/mol）可直接均裂常见 C–Br、C–Cl、Cl–Cl 甚至部分 C–O / C–C 键，需注意副反应与底物光降解。'
+                  : kJ >= 300
+                    ? '近紫外光（300–420 kJ/mol）适合引发典型自由基均裂、Norrish 裂解与直接 [2+2] 光环加成。'
+                    : kJ >= 200
+                      ? '可见光（200–300 kJ/mol）通常温和且选择性高，多需配合 Ru/Ir 配合物或有机光敏剂经 SET/EnT 驱动反应。'
+                      : '近红外光单光子能量较低，常规情况下不足以直接打断共价键，多用于光热或上转换体系。'}
+              </p>
+              <button
+                type="button"
+                onClick={() => inspectPhoton(null)}
+                className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[calc(0.625rem*var(--cb-text-scale))]"
+              >
+                返回分子检查视图
+              </button>
+            </div>
+          </div>
+        );
+      })() : (
+      <>
       {/* Unified Tab Strip */}
       <div className="px-1.5 pt-1.5 border-b border-slate-800 bg-slate-950/60 grid grid-cols-5 gap-1 shrink-0">
         {tabs.map((t) => (
@@ -1815,6 +1996,8 @@ export const MolecularInspectorDrawer: React.FC = () => {
             )}
           </div>
         </div>
+      )}
+      </>
       )}
     </aside>
   );

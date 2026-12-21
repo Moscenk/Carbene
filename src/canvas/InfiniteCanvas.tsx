@@ -7,6 +7,8 @@ import {
   CheckSquare,
   Copy,
   Crosshair,
+  Droplets,
+  Eraser,
   Scale,
   ChevronDown,
   ChevronUp,
@@ -165,6 +167,8 @@ export const InfiniteCanvas: React.FC = () => {
   const moveNodesBatch = useWorkspaceStore((s) => s.moveNodesBatch);
   const duplicateNodes = useWorkspaceStore((s) => s.duplicateNodes);
   const normalizeNodeRole = useWorkspaceStore((s) => s.normalizeNodeRole);
+  const normalizeNodeRolesBatch = useWorkspaceStore((s) => s.normalizeNodeRolesBatch);
+  const switchEdgeToRecommendedOrNeatSolvent = useWorkspaceStore((s) => s.switchEdgeToRecommendedOrNeatSolvent);
   const reDeduceReactionEdgeInPlace = useWorkspaceStore((s) => s.reDeduceReactionEdgeInPlace);
   const deleteNodesBatch = useWorkspaceStore((s) => s.deleteNodesBatch);
   const updateEdgeStoichEntry = useWorkspaceStore((s) => s.updateEdgeStoichEntry);
@@ -237,6 +241,7 @@ export const InfiniteCanvas: React.FC = () => {
   const expandedIntermediateShifts = useWorkspaceStore((s) => s.expandedIntermediateShifts);
   const inspectedIntermediate = useWorkspaceStore((s) => s.inspectedIntermediate);
   const inspectIntermediate = useWorkspaceStore((s) => s.inspectIntermediate);
+  const inspectPhoton = useWorkspaceStore((s) => s.inspectPhoton);
   const toggleEdgeIntermediateExpansion = useWorkspaceStore(
     (s) => s.toggleEdgeIntermediateExpansion
   );
@@ -2753,6 +2758,67 @@ export const InfiniteCanvas: React.FC = () => {
                   </div>
                 );
               })()}
+              {(() => {
+                const textMatch = `${edge.reagents_text ?? ''} ${edge.step_label ?? ''}`.match(/(\d{3})\s*nm/i);
+                const inferredNm =
+                  isEdgeOpen && sandboxConditions.wavelengthNm
+                    ? sandboxConditions.wavelengthNm
+                    : textMatch
+                      ? Number(textMatch[1])
+                      : null;
+                const hasPhoton =
+                  inferredNm != null ||
+                  /h[νv]|光照|光催化|紫外|\buv[abc]?\b/i.test(`${edge.reagents_text ?? ''} ${edge.step_label ?? ''}`);
+                if (!hasPhoton) return null;
+                const nmVal = inferredNm && inferredNm >= 100 && inferredNm <= 2000 ? inferredNm : null;
+                const eV = nmVal ? (1239.84 / nmVal).toFixed(2) : null;
+                const kJ = nmVal ? Math.round(119626.57 / nmVal) : null;
+                const band = nmVal ? getWavelengthStatusLabel(nmVal) : '光照';
+                return (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenEdgeId(edge.id);
+                      inspectPhoton({
+                        edgeId: edge.id,
+                        nm: nmVal,
+                        label: (edge.custom_title || edge.step_label || edge.reagents_text || '').trim() || undefined,
+                      });
+                    }}
+                    title={
+                      nmVal
+                        ? `光化学 / 光催化能量输入：${nmVal} nm · ${band}\n单光子能量 ≈ ${eV} eV（${kJ} kJ/mol）\n点击在多功能查看器中打开光谱与波长面板`
+                        : '光化学 / 光催化能量输入（hν）· 点击在多功能查看器中设置波长'
+                    }
+                    style={{ borderColor: 'var(--cb-node-border-photon)' }}
+                    className="mt-1 w-full flex items-center justify-between gap-1.5 px-1.5 py-0.5 rounded-md bg-slate-950/90 border-2 text-[calc(0.6rem*var(--cb-text-scale))] hover:brightness-110 transition-all"
+                  >
+                    <span
+                      className="inline-flex items-center gap-1 shrink-0 font-semibold"
+                      style={{ color: 'var(--cb-node-border-photon)' }}
+                    >
+                      <svg width="20" height="10" viewBox="0 0 20 10" className="shrink-0" aria-hidden="true">
+                        <path
+                          d="M1 5 Q3.5 1, 6 5 T11 5 T16 5 T19 5"
+                          fill="none"
+                          stroke="var(--cb-node-border-photon)"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                        />
+                      </svg>
+                      <span>hν</span>
+                    </span>
+                    <span
+                      className="font-mono truncate"
+                      style={{ color: 'var(--cb-node-border-photon)' }}
+                    >
+                      {nmVal ? `${nmVal} nm · ${band}` : '光照'}
+                    </span>
+                  </button>
+                );
+              })()}
               <div className="mt-0.5 flex items-center justify-between gap-1 whitespace-nowrap text-[calc(0.625rem*var(--cb-text-scale))]">
                 <span className="font-mono text-sky-300 shrink-0">{edge.yield_percent}%</span>
                 <div className="flex items-center gap-1 shrink-0">
@@ -2858,7 +2924,7 @@ export const InfiniteCanvas: React.FC = () => {
                               graph: card.graph,
                             });
                           }}
-                          title="点击在右侧分子检查器中查看该中间体的 3D / 波谱 / 量子轨道 / 物化性质"
+                          title="点击在右侧多功能查看器中查看该中间体的 3D / 波谱 / 量子轨道 / 物化性质"
                           className={`rounded-xl bg-slate-900/95 border-2 border-dashed shadow-xl flex flex-col overflow-hidden cursor-pointer transition-all ${
                             inspectedIntermediate?.id === `int-${edge.id}-${card.key}`
                               ? 'border-sky-400 ring-2 ring-sky-400/50'
@@ -2936,11 +3002,22 @@ export const InfiniteCanvas: React.FC = () => {
           const isIntermediate = node.kind === 'intermediate';
           const isTs = node.kind === 'transition_state';
           const isSolventConflict = node.node_role === 'solvent_conflict';
-          const isEphemeralCatalyst = node.node_role === 'ephemeral_catalyst';
+          const isCatalystNode =
+            doc.edges.some((e) => (e.catalysts ?? []).some((c) => c.node_id === node.id)) ||
+            node.node_role === 'ephemeral_catalyst';
           const summary = computeSummary(node.graph);
           const isDraggingThis = draggingNodeId === node.id;
           const cardDrop =
             dropTarget?.type === 'card' && dropTarget.nodeId === node.id ? dropTarget : null;
+          const semanticBorderColor = isSolventConflict
+            ? 'var(--cb-node-border-solvent-conflict)'
+            : isTs
+              ? 'var(--cb-node-border-ts)'
+              : isIntermediate
+                ? 'var(--cb-node-border-intermediate)'
+                : isCatalystNode
+                  ? 'var(--cb-node-border-catalyst)'
+                  : 'var(--cb-node-border-normal)';
 
           return (
             <div
@@ -2951,6 +3028,9 @@ export const InfiniteCanvas: React.FC = () => {
                 width: CARD_W,
                 height: CARD_H,
                 zIndex: isDraggingThis ? 40 : cardDrop ? 30 : 10,
+                borderColor: cardDrop || (isMultiPicked && selectedNodeIds.length >= 2)
+                  ? undefined
+                  : semanticBorderColor,
               }}
               onContextMenu={(e) => {
                 const selText = window.getSelection()?.toString().trim() ?? '';
@@ -3003,57 +3083,33 @@ export const InfiniteCanvas: React.FC = () => {
                 openNodeEditor(node.id);
               }}
               className={`group absolute rounded-xl bg-slate-900/95 shadow-xl flex flex-col overflow-visible cursor-grab active:cursor-grabbing transition-shadow ${
-                isSolventConflict ? 'border-2' : isIntermediate || isTs ? 'border-2 border-dashed' : 'border'
+                isIntermediate
+                  ? 'border-2 border-dashed'
+                  : isSolventConflict || isTs || isCatalystNode
+                    ? 'border-2'
+                    : 'border-[1.5px]'
               } ${
-                isSolventConflict
-                  ? 'border-rose-500 ring-2 ring-rose-500/35'
-                  : cardDrop?.mode === 'mix'
+                cardDrop?.mode === 'mix'
                   ? 'border-emerald-400 ring-4 ring-emerald-400/45'
                   : cardDrop?.mode === 'connect'
                     ? 'border-sky-400 ring-4 ring-sky-400/45'
                     : isMultiPicked && selectedNodeIds.length >= 2
                       ? 'border-emerald-400 ring-2 ring-emerald-400/50'
                       : isSelected
-                        ? isTs
-                          ? 'border-rose-400 ring-2 ring-sky-500/35'
-                          : isIntermediate
-                            ? 'border-amber-400 ring-2 ring-sky-500/35'
-                            : 'border-sky-400 ring-2 ring-sky-500/30'
-                        : isTs
-                          ? 'border-rose-500/85 hover:border-rose-400'
-                          : isIntermediate
-                            ? 'border-amber-500/85 hover:border-amber-400'
-                            : 'border-slate-800 hover:border-slate-600'
+                        ? isSolventConflict
+                          ? 'ring-2 ring-rose-500/45'
+                          : isTs
+                            ? 'ring-2 ring-orange-500/40'
+                            : isIntermediate
+                              ? 'ring-2 ring-amber-500/40'
+                              : isCatalystNode
+                                ? 'ring-2 ring-emerald-500/40'
+                                : 'ring-2 ring-sky-500/35'
+                        : isSolventConflict
+                          ? 'ring-1 ring-rose-500/25'
+                          : ''
               } ${isDraggingThis ? 'opacity-90 shadow-2xl' : ''}`}
             >
-              {/* 溶剂副反应卡片底部快捷操作条（一键切换推荐安全溶剂，或转为常规反应物） */}
-              {isSolventConflict && node.solvent_conflict_meta && (
-                <div
-                  onPointerDown={(e) => e.stopPropagation()}
-                  className="absolute -bottom-8 left-0 right-0 flex items-center justify-between gap-1 px-1.5 py-1 rounded-lg bg-slate-900/95 border border-rose-500/55 shadow-lg z-30 text-[calc(0.625rem*var(--cb-text-scale))]"
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSandboxConditions({
-                        solvent: node.solvent_conflict_meta!.recommendedSolvent as typeof sandboxConditions.solvent,
-                      })
-                    }
-                    className="flex-1 truncate px-1.5 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-semibold"
-                    title={`一键换为推荐安全溶剂：${node.solvent_conflict_meta.recommendedSolventLabel}`}
-                  >
-                    换为 {node.solvent_conflict_meta.recommendedSolventLabel}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => normalizeNodeRole(node.id)}
-                    className="shrink-0 px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200"
-                    title="解除溶剂预警红框并转为常规反应物卡片（复制此卡片也会自动转为常规反应物）"
-                  >
-                    转常规
-                  </button>
-                </div>
-              )}
               {/* 碰撞混合 / 端口连线悬停浮标 */}
               {cardDrop && (
                 <div
@@ -3150,20 +3206,16 @@ export const InfiniteCanvas: React.FC = () => {
                       >
                         溶剂
                       </button>
-                    ) : doc.edges.some((e) => (e.catalysts ?? []).some((c) => c.node_id === node.id)) || isEphemeralCatalyst ? (
+                    ) : isCatalystNode ? (
                       <button
                         type="button"
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (isEphemeralCatalyst) normalizeNodeRole(node.id);
+                          if (node.node_role === 'ephemeral_catalyst') normalizeNodeRole(node.id);
                         }}
-                        title={
-                          isEphemeralCatalyst
-                            ? '临时催化剂卡片（点击或复制后转为常规反应物卡片）'
-                            : '催化反应催化剂（不参与化学计量消耗，单独显示在反应箭头正上方；复制副本自动转为常规反应物）'
-                        }
-                        className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border bg-amber-500/20 border-amber-500/50 text-amber-200"
+                        title="催化反应催化剂（不参与化学计量消耗，单独显示在反应箭头正上方；选中后可通过「清除标记」或复制转为常规反应物）"
+                        className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border bg-emerald-500/20 border-emerald-500/50 text-emerald-200"
                       >
                         催化剂
                       </button>
@@ -3561,6 +3613,17 @@ export const InfiniteCanvas: React.FC = () => {
       {(() => {
         const validSelectedIds = selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id));
         const isEdgeSelectionMode = Boolean(openEdge) && validSelectedIds.length === 0;
+        const selectedNodesForBar = doc.nodes.filter((n) => validSelectedIds.includes(n.id));
+        const allSelectedMarked =
+          selectedNodesForBar.length > 0 &&
+          selectedNodesForBar.every((n) => Boolean(n.node_role && n.node_role !== 'normal'));
+        const openEdgeConflictNode =
+          isEdgeSelectionMode && openEdge
+            ? openEdge.reactants
+                .map((r) => doc.nodes.find((n) => n.id === r.node_id))
+                .find((n) => n?.node_role === 'solvent_conflict')
+            : undefined;
+        const isSolventConflictEdge = Boolean(openEdgeConflictNode);
         if (validSelectedIds.length === 0 && !openEdge) return null;
         return (
         <div
@@ -3612,37 +3675,84 @@ export const InfiniteCanvas: React.FC = () => {
               <Sparkles className="w-3 h-3" />
               自动推演
             </button>
-            {/* 自适应蓝色主操作按钮：1 物质 → 添加物质；≥2 物质 → 顺序连接；选中反应 → 更新条件（原地替换） */}
+            {/* 自适应蓝色主操作按钮（5 态合一）：溶剂冲突反应→更换溶剂；常规反应→更新条件；全为异常卡→清除标记；单物质→添加物质；多物质→顺序连接 */}
             {isEdgeSelectionMode && openEdge ? (
+              isSolventConflictEdge ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportTab('overview');
+                    void switchEdgeToRecommendedOrNeatSolvent(openEdge.id).then((res) => {
+                      setOpenEdgeId(null);
+                      setReportTab('overview');
+                      if (res.focusNodeIds && res.focusNodeIds.length > 0) {
+                        window.setTimeout(() => {
+                          const latestDoc = useWorkspaceStore.getState().doc;
+                          const focusIds = new Set(res.focusNodeIds);
+                          const focusNodes = latestDoc.nodes.filter((n) => focusIds.has(n.id));
+                          if (focusNodes.length > 0) {
+                            fitBoundsToViewport({
+                              minX: Math.min(...focusNodes.map((n) => n.x)),
+                              maxX: Math.max(...focusNodes.map((n) => n.x + CARD_W)),
+                              minY: Math.min(...focusNodes.map((n) => n.y)),
+                              maxY: Math.max(...focusNodes.map((n) => n.y + CARD_H)),
+                            });
+                          }
+                        }, 30);
+                      }
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                  title={
+                    openEdgeConflictNode?.solvent_conflict_meta?.recommendedSolventLabel
+                      ? `一键换为推荐安全溶剂「${openEdgeConflictNode.solvent_conflict_meta.recommendedSolventLabel}」并原地重算`
+                      : '当前无推荐溶剂，一键切换为无溶剂（Neat）并原地重算'
+                  }
+                >
+                  <Droplets className="w-3 h-3" />
+                  更换溶剂
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportTab('overview');
+                    void reDeduceReactionEdgeInPlace(openEdge.id).then((res) => {
+                      setOpenEdgeId(null);
+                      setReportTab('overview');
+                      if (res.focusNodeIds && res.focusNodeIds.length > 0) {
+                        window.setTimeout(() => {
+                          const latestDoc = useWorkspaceStore.getState().doc;
+                          const focusIds = new Set(res.focusNodeIds);
+                          const focusNodes = latestDoc.nodes.filter((n) => focusIds.has(n.id));
+                          if (focusNodes.length > 0) {
+                            fitBoundsToViewport({
+                              minX: Math.min(...focusNodes.map((n) => n.x)),
+                              maxX: Math.max(...focusNodes.map((n) => n.x + CARD_W)),
+                              minY: Math.min(...focusNodes.map((n) => n.y)),
+                              maxY: Math.max(...focusNodes.map((n) => n.y + CARD_H)),
+                            });
+                          }
+                        }, 30);
+                      }
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
+                  title="使用当前条件重新推算该反应并直接替换原有反应与产物卡片（自动推演则保留原有并新建）"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  更新条件
+                </button>
+              )
+            ) : allSelectedMarked ? (
               <button
                 type="button"
-                onClick={() => {
-                  setReportTab('overview');
-                  void reDeduceReactionEdgeInPlace(openEdge.id).then((res) => {
-                    setOpenEdgeId(null);
-                    setReportTab('overview');
-                    if (res.focusNodeIds && res.focusNodeIds.length > 0) {
-                      window.setTimeout(() => {
-                        const latestDoc = useWorkspaceStore.getState().doc;
-                        const focusIds = new Set(res.focusNodeIds);
-                        const focusNodes = latestDoc.nodes.filter((n) => focusIds.has(n.id));
-                        if (focusNodes.length > 0) {
-                          fitBoundsToViewport({
-                            minX: Math.min(...focusNodes.map((n) => n.x)),
-                            maxX: Math.max(...focusNodes.map((n) => n.x + CARD_W)),
-                            minY: Math.min(...focusNodes.map((n) => n.y)),
-                            maxY: Math.max(...focusNodes.map((n) => n.y + CARD_H)),
-                          });
-                        }
-                      }, 30);
-                    }
-                  });
-                }}
+                onClick={() => normalizeNodeRolesBatch(validSelectedIds)}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40"
-                title="使用当前条件重新推算该反应并直接替换原有反应与产物卡片（自动推演则保留原有并新建）"
+                title="清除选中异常/标记卡片的特殊状态，转为常规反应物卡片（保留选中态，按钮随即更新）"
               >
-                <RefreshCw className="w-3 h-3" />
-                更新条件
+                <Eraser className="w-3 h-3" />
+                清除标记
               </button>
             ) : validSelectedIds.length === 1 ? (
               <button
@@ -5239,8 +5349,25 @@ export const InfiniteCanvas: React.FC = () => {
           )}
 
           {lastSandboxReport.safetyWarning && (
-            <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-rose-200 leading-relaxed">
-              {lastSandboxReport.safetyWarning}
+            <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] text-rose-200 leading-relaxed flex items-center justify-between gap-2">
+              <span className="min-w-0 flex-1">{lastSandboxReport.safetyWarning}</span>
+              {lastSandboxReport.solventConflict && activeReportEdge && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportTab('overview');
+                    void switchEdgeToRecommendedOrNeatSolvent(activeReportEdge.id).then(() => {
+                      setOpenEdgeId(null);
+                      setReportTab('overview');
+                    });
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[calc(0.625rem*var(--cb-text-scale))] font-semibold whitespace-nowrap"
+                  title="有推荐安全溶剂时一键换用推荐溶剂；无推荐溶剂时自动改为无溶剂（Neat）并原地重算"
+                >
+                  <Droplets className="w-3 h-3" />
+                  使用推荐溶剂
+                </button>
+              )}
             </div>
           )}
 
@@ -6396,18 +6523,38 @@ export const InfiniteCanvas: React.FC = () => {
           const targetReactionEdgeIds = Array.from(touchedEdgeIds);
           const validBottomSelIds = selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id));
           const isBottomEdgeMode = Boolean(openEdge) && validBottomSelIds.length === 0;
+          const bottomSelNodes = doc.nodes.filter((n) => validBottomSelIds.includes(n.id));
+          const bottomAllMarked =
+            bottomSelNodes.length > 0 &&
+            bottomSelNodes.every((n) => Boolean(n.node_role && n.node_role !== 'normal'));
+          const bottomSolventConflictNode =
+            isBottomEdgeMode && openEdge
+              ? openEdge.reactants
+                  .map((r) => doc.nodes.find((n) => n.id === r.node_id))
+                  .find((n) => n?.node_role === 'solvent_conflict')
+              : undefined;
+          const bottomIsSolventConflictEdge = Boolean(bottomSolventConflictNode);
           return (
             <>
-              {/* 与顶部操作条一致的自适应蓝色图标按钮（1 物质→添加物质，≥2 物质→顺序连接，选中反应→更新条件） */}
+              {/* 与顶部操作条一致的自适应蓝色图标按钮（5 态合一） */}
               <button
                 type="button"
                 onClick={() => {
                   if (isBottomEdgeMode && openEdge) {
                     setReportTab('overview');
-                    void reDeduceReactionEdgeInPlace(openEdge.id).then(() => {
-                      setOpenEdgeId(null);
-                      setReportTab('overview');
-                    });
+                    if (bottomIsSolventConflictEdge) {
+                      void switchEdgeToRecommendedOrNeatSolvent(openEdge.id).then(() => {
+                        setOpenEdgeId(null);
+                        setReportTab('overview');
+                      });
+                    } else {
+                      void reDeduceReactionEdgeInPlace(openEdge.id).then(() => {
+                        setOpenEdgeId(null);
+                        setReportTab('overview');
+                      });
+                    }
+                  } else if (bottomAllMarked) {
+                    normalizeNodeRolesBatch(validBottomSelIds);
                   } else if (validBottomSelIds.length >= 2) {
                     void connectSelectedNodesSequentially(validBottomSelIds);
                   } else {
@@ -6417,14 +6564,26 @@ export const InfiniteCanvas: React.FC = () => {
                 className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center text-sky-400 hover:text-sky-300 bg-sky-500/10 border border-sky-500/30"
                 title={
                   isBottomEdgeMode
-                    ? '更新条件：使用当前条件重新推算选中反应并原地替换产物'
-                    : validBottomSelIds.length >= 2
-                      ? '顺序连接：按选中先后顺序连接为反应物 → 产物'
-                      : '添加物质：打开物质添加页面'
+                    ? bottomIsSolventConflictEdge
+                      ? bottomSolventConflictNode?.solvent_conflict_meta?.recommendedSolventLabel
+                        ? `更换溶剂：一键换为「${bottomSolventConflictNode.solvent_conflict_meta.recommendedSolventLabel}」并原地重算`
+                        : '更换溶剂：无推荐溶剂时一键切换为无溶剂（Neat）并原地重算'
+                      : '更新条件：使用当前条件重新推算选中反应并原地替换产物'
+                    : bottomAllMarked
+                      ? '清除标记：清除选中异常/标记卡片的状态并转为常规反应物'
+                      : validBottomSelIds.length >= 2
+                        ? '顺序连接：按选中先后顺序连接为反应物 → 产物'
+                        : '添加物质：打开物质添加页面'
                 }
               >
                 {isBottomEdgeMode ? (
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  bottomIsSolventConflictEdge ? (
+                    <Droplets className="w-3.5 h-3.5" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )
+                ) : bottomAllMarked ? (
+                  <Eraser className="w-3.5 h-3.5" />
                 ) : validBottomSelIds.length >= 2 ? (
                   <ArrowRight className="w-3.5 h-3.5" />
                 ) : (
@@ -6910,7 +7069,7 @@ export const InfiniteCanvas: React.FC = () => {
                     <div className="space-y-2 rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
                       <div className="font-semibold text-amber-300">机理步骤、热力学与条件沙盒</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
-                        <li>• <strong>机理与弯箭头</strong>：反应详情页可展开逐基元步骤、弯箭头电子流及关键中间体（如 Wheland σ-络合物），点击中间体即可在分子检查器中查看独立 2D/3D 构型。</li>
+                        <li>• <strong>机理与弯箭头</strong>：反应详情页可展开逐基元步骤、弯箭头电子流及关键中间体（如 Wheland σ-络合物），点击中间体即可在多功能查看器中查看独立 2D/3D 构型。</li>
                         <li>• <strong>能垒剖面与实时热力学</strong>：自动按 ΔG 正负绘制反应坐标能垒剖面，结合无机 GEM / 键能 / 离线 xTB 估算 ΔG 与 ΔG‡，支持一键进入「宏观实验」仿真。</li>
                         <li>• <strong>级联重算</strong>：上游物质、浓度（如稀酸/浓酸）或计量数变化时，点击右上角「全路线待重算」按拓扑序同步全部下游产物。</li>
                       </ul>
@@ -6926,7 +7085,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <div className="font-semibold text-sky-300">量子、波谱与结构实验室</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>量子与波谱计算</strong>：内置休克尔分子轨道（HMO/FMO）、杂化与 VSEPR 分析（自动识别单原子离子、端基原子及含氧酸根/羧酸根共振等价）、氢原子波函数、¹H/¹³C NMR 与 IR/HRMS 预测、无机晶体场（CFT）及热力学/酸碱滴定计算。</li>
-                        <li>• <strong>分子检查器（3D 与物性）</strong>：实时生成 MMFF94s 3D 构象、VdW/ESP 表面、分子轨道叠加；桌面端支持调用本地 GFN2-xTB / GFN-FF 几何优化与福井指数计算。</li>
+                        <li>• <strong>多功能查看器（3D 与物性）</strong>：实时生成 MMFF94s 3D 构象、VdW/ESP 表面、分子轨道叠加；桌面端支持调用本地 GFN2-xTB / GFN-FF 几何优化与福井指数计算。</li>
                         <li>• <strong>晶体、相图与异构体</strong>：支持常见晶体晶胞 3D 浏览、单/双组分相图交互、同分异构体生成与逆合成多步路线规划。</li>
                       </ul>
                     </div>
@@ -6988,7 +7147,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <div className="font-semibold text-sky-300">顶栏搜索、收藏夹、组件与外观</div>
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>搜索与收藏夹</strong>：顶栏输入关键词检索（输入<strong>空格</strong>显示全部候选）；点击星标 ★ 收藏常用物质，随配置文件自动持久化。</li>
-                        <li>• <strong>独立「组件」开关</strong>：随时显隐分子检查器、实验计算、草稿纸、AI 助手与批量 SDF 表；顶栏「保存 / 导出」支持 `.r2c`、SVG、PNG、ELN 实验单与配置文件导入导出。</li>
+                        <li>• <strong>独立「组件」开关</strong>：随时显隐多功能查看器、实验计算、草稿纸、AI 助手与批量 SDF 表；顶栏「保存 / 导出」支持 `.r2c`、SVG、PNG、ELN 实验单与配置文件导入导出。</li>
                         <li>• <strong>左下角「外观显示」</strong>：切换 2D 原子/氢显示（智能/全展/杂原子/简化/自定义）、孤对电子、手性 R/S、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
                       </ul>
                     </div>

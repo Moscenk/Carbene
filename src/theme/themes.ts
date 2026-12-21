@@ -20,6 +20,13 @@ export interface ThemePalette {
   bondStroke: string;
   dotColor: string;
   viewer3dBg: string;
+  /** 语义卡片边框色（未填写时按明暗模式自动回落默认值） */
+  nodeBorderNormal?: string;
+  nodeBorderCatalyst?: string;
+  nodeBorderSolventConflict?: string;
+  nodeBorderIntermediate?: string;
+  nodeBorderTransitionState?: string;
+  nodeBorderPhoton?: string;
 }
 
 export interface CustomThemeColors {
@@ -30,6 +37,33 @@ export interface CustomThemeColors {
   posterAccent: string;
   accent: string;
   viewer3dBg: string;
+  nodeBorderNormal?: string;
+  nodeBorderCatalyst?: string;
+  nodeBorderSolventConflict?: string;
+  nodeBorderIntermediate?: string;
+  nodeBorderTransitionState?: string;
+  nodeBorderPhoton?: string;
+}
+
+export const DEFAULT_NODE_BORDER_PHOTON_LIGHT = '#6D28D9';
+export const DEFAULT_NODE_BORDER_PHOTON_DARK = '#9333EA';
+
+export function resolveSemanticNodeBorders(theme: ThemePalette): {
+  normal: string;
+  catalyst: string;
+  solventConflict: string;
+  intermediate: string;
+  transitionState: string;
+  photon: string;
+} {
+  return {
+    normal: theme.nodeBorderNormal || theme.accent,
+    catalyst: theme.nodeBorderCatalyst || (theme.isDark ? '#10B981' : '#047857'),
+    solventConflict: theme.nodeBorderSolventConflict || (theme.isDark ? '#F43F5E' : '#B91C1C'),
+    intermediate: theme.nodeBorderIntermediate || (theme.isDark ? '#F97316' : '#C2410C'),
+    transitionState: theme.nodeBorderTransitionState || (theme.isDark ? '#EA580C' : '#9A3412'),
+    photon: theme.nodeBorderPhoton || (theme.isDark ? DEFAULT_NODE_BORDER_PHOTON_DARK : DEFAULT_NODE_BORDER_PHOTON_LIGHT),
+  };
 }
 
 export const THEME_PRESETS: ThemePalette[] = [
@@ -208,6 +242,12 @@ export function buildCustomTheme(colors: CustomThemeColors): ThemePalette {
     bondStroke: colors.ink,
     dotColor: mixHex(colors.canvasBg, colors.ink, 0.22),
     viewer3dBg: colors.viewer3dBg,
+    nodeBorderNormal: colors.nodeBorderNormal,
+    nodeBorderCatalyst: colors.nodeBorderCatalyst,
+    nodeBorderSolventConflict: colors.nodeBorderSolventConflict,
+    nodeBorderIntermediate: colors.nodeBorderIntermediate,
+    nodeBorderTransitionState: colors.nodeBorderTransitionState,
+    nodeBorderPhoton: colors.nodeBorderPhoton,
   };
 }
 
@@ -358,6 +398,13 @@ export function applyThemeToDocument(theme: ThemePalette, styleToneOverride?: St
   root.style.setProperty('--cb-dot', theme.dotColor);
   root.style.setProperty('--cb-3d-bg', theme.viewer3dBg);
   root.style.setProperty('--cb-mol-bg', theme.surface);
+  const nodeBorders = resolveSemanticNodeBorders(theme);
+  root.style.setProperty('--cb-node-border-normal', nodeBorders.normal);
+  root.style.setProperty('--cb-node-border-catalyst', nodeBorders.catalyst);
+  root.style.setProperty('--cb-node-border-solvent-conflict', nodeBorders.solventConflict);
+  root.style.setProperty('--cb-node-border-intermediate', nodeBorders.intermediate);
+  root.style.setProperty('--cb-node-border-ts', nodeBorders.transitionState);
+  root.style.setProperty('--cb-node-border-photon', nodeBorders.photon);
   root.style.setProperty(
     '--cb-bauhaus-red',
     theme.id === 'custom'
@@ -366,6 +413,85 @@ export function applyThemeToDocument(theme: ThemePalette, styleToneOverride?: St
         ? theme.accent
         : (theme.posterAccent || '#C8231B'),
   );
+}
+
+export interface ExportedThemeFile {
+  schema: 'carbene-theme-v1';
+  name: string;
+  styleTone: StyleTone;
+  isDark: boolean;
+  colors: CustomThemeColors;
+}
+
+export function exportThemeJson(theme: ThemePalette, styleToneOverride?: StyleTone): string {
+  const borders = resolveSemanticNodeBorders(theme);
+  const payload: ExportedThemeFile = {
+    schema: 'carbene-theme-v1',
+    name: theme.name || '自定义主题',
+    styleTone: styleToneOverride ?? theme.styleTone ?? 'vivid',
+    isDark: theme.isDark,
+    colors: {
+      canvasBg: theme.canvasBg,
+      surface: theme.surface,
+      ink: theme.ink,
+      border: theme.border,
+      posterAccent: theme.posterAccent,
+      accent: theme.accent,
+      viewer3dBg: theme.viewer3dBg,
+      nodeBorderNormal: borders.normal,
+      nodeBorderCatalyst: borders.catalyst,
+      nodeBorderSolventConflict: borders.solventConflict,
+      nodeBorderIntermediate: borders.intermediate,
+      nodeBorderTransitionState: borders.transitionState,
+      nodeBorderPhoton: borders.photon,
+    },
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function parseImportedThemeJson(
+  raw: string,
+  fallback: CustomThemeColors
+): { ok: true; colors: CustomThemeColors; name: string; styleTone?: StyleTone } | { ok: false; error: string } {
+  try {
+    const parsed = JSON.parse(raw) as Partial<ExportedThemeFile> & { customColors?: Partial<CustomThemeColors> };
+    const src = parsed.colors ?? parsed.customColors;
+    if (!src || typeof src !== 'object') {
+      return { ok: false, error: '未找到 colors 字段，请确认是有效的 Carbene 主题文件（.carbene-theme.json）' };
+    }
+    const pick = (key: keyof CustomThemeColors): string | undefined => {
+      const val = src[key];
+      if (typeof val === 'string' && HEX_COLOR_RE.test(val.trim())) return val.trim().toUpperCase();
+      return fallback[key];
+    };
+    const next: CustomThemeColors = {
+      canvasBg: pick('canvasBg') ?? fallback.canvasBg,
+      surface: pick('surface') ?? fallback.surface,
+      ink: pick('ink') ?? fallback.ink,
+      border: pick('border') ?? fallback.border,
+      posterAccent: pick('posterAccent') ?? fallback.posterAccent,
+      accent: pick('accent') ?? fallback.accent,
+      viewer3dBg: pick('viewer3dBg') ?? fallback.viewer3dBg,
+      nodeBorderNormal: pick('nodeBorderNormal'),
+      nodeBorderCatalyst: pick('nodeBorderCatalyst'),
+      nodeBorderSolventConflict: pick('nodeBorderSolventConflict'),
+      nodeBorderIntermediate: pick('nodeBorderIntermediate'),
+      nodeBorderTransitionState: pick('nodeBorderTransitionState'),
+      nodeBorderPhoton: pick('nodeBorderPhoton'),
+    };
+    const styleTone =
+      parsed.styleTone === 'vivid' || parsed.styleTone === 'plain' ? parsed.styleTone : undefined;
+    return {
+      ok: true,
+      colors: next,
+      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : '导入主题',
+      styleTone,
+    };
+  } catch {
+    return { ok: false, error: 'JSON 解析失败，请检查文件内容是否完整' };
+  }
 }
 
 /** 浅色纸墨模式下使用高对比印刷 CPK 色，暗夜模式保留高明度元素色 */

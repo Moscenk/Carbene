@@ -1207,12 +1207,18 @@ export interface WorkspaceState {
   active3DSdf: string;
   active3DSource: 'MMFF94s' | 'GFN2-xTB' | 'GFN-FF' | 'Web-UFF/EEQ' | null;
   active3DError: string | null;
-  /** 当前在分子检查器中查看的瞬态反应中间体（非画布持久节点） */
+  /** 当前在多功能查看器中查看的瞬态反应中间体（非画布持久节点） */
   inspectedIntermediate: {
     id: string;
     title: string;
     iupacEn?: string;
     graph: ChemGraph;
+  } | null;
+  /** 当前在多功能查看器中查看的光子/光波能量条件（光谱专显模式，非画布持久节点） */
+  inspectedPhoton: {
+    edgeId: string;
+    nm: number | null;
+    label?: string;
   } | null;
   showBondLengths3D: boolean;
   showSandboxModal: boolean;
@@ -1273,6 +1279,9 @@ export interface WorkspaceState {
   inspectIntermediate: (
     inter: { id: string; title: string; iupacEn?: string; graph: ChemGraph } | null
   ) => void;
+  inspectPhoton: (
+    photon: { edgeId: string; nm: number | null; label?: string } | null
+  ) => void;
   setSelectedNodeIds: (ids: string[]) => void;
   toggleNodeSelection: (nodeId: string, additive?: boolean) => void;
   openNodeEditor: (nodeId: string, preserveDraftArrows?: boolean) => void;
@@ -1281,6 +1290,8 @@ export interface WorkspaceState {
   moveNodesBatch: (moves: Array<{ nodeId: string; x: number; y: number }>) => void;
   duplicateNodes: (nodeIds: string[]) => void;
   normalizeNodeRole: (nodeId: string) => void;
+  normalizeNodeRolesBatch: (nodeIds: string[]) => void;
+  switchEdgeToRecommendedOrNeatSolvent: (edgeId: string) => Promise<{ matched: boolean; atlasId?: string; focusNodeIds?: string[] }>;
   reDeduceReactionEdgeInPlace: (
     edgeId: string,
     overrideConditions?: Partial<SandboxReactionConditions>
@@ -1539,6 +1550,7 @@ export interface WorkspaceState {
   setThemePreset: (themeId: string) => void;
   setStyleTone: (tone: StyleTone) => void;
   updateCustomColor: (key: keyof CustomThemeColors, hex: string) => void;
+  applyImportedCustomTheme: (colors: CustomThemeColors, name?: string, styleTone?: StyleTone) => void;
   /** 设置界面整体缩放倍率（含间距与图标） */
   setUiScale: (value: number) => void;
   /** 设置纯文字缩放倍率 */
@@ -1969,6 +1981,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   active3DSource: null,
   active3DError: null,
   inspectedIntermediate: null,
+  inspectedPhoton: null,
   showBondLengths3D: false,
   is3DLoading: false,
   isXtbRunning: false,
@@ -2125,6 +2138,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({
       activeNodeId: nodeId,
       inspectedIntermediate: null,
+      inspectedPhoton: null,
       selectedNodeIds: nodeId ? [nodeId] : [],
       draftArrows: [],
       mechanismError: null,
@@ -2138,12 +2152,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   inspectIntermediate: (inter) => {
     set({
       inspectedIntermediate: inter,
+      inspectedPhoton: null,
       activeTrajectory: null,
       show3DDrawer: true,
       highlightedAtomIds: [],
-      statusMessage: inter ? `已在分子检查器中载入反应中间体「${inter.title}」` : '已退出中间体检查',
+      statusMessage: inter ? `已在多功能查看器中载入反应中间体「${inter.title}」` : '已退出中间体检查',
     });
     void get().refreshActive3D();
+  },
+
+  inspectPhoton: (photon) => {
+    set({
+      inspectedPhoton: photon,
+      inspectedIntermediate: null,
+      activeTrajectory: null,
+      show3DDrawer: true,
+      highlightedAtomIds: [],
+      statusMessage: photon
+        ? `已在多功能查看器中打开光波/光谱视图${photon.nm ? `（${photon.nm} nm）` : ''}`
+        : '已退出光波/光谱视图',
+    });
   },
 
   setSelectedNodeIds: (ids) => {
@@ -2255,22 +2283,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   normalizeNodeRole: (nodeId) => {
+    get().normalizeNodeRolesBatch([nodeId]);
+  },
+
+  normalizeNodeRolesBatch: (nodeIds) => {
     const { doc, undoStack } = get();
-    const target = doc.nodes.find((n) => n.id === nodeId);
-    if (!target || !target.node_role || target.node_role === 'normal') return;
+    const idSet = new Set(nodeIds);
+    const targets = doc.nodes.filter((n) => idSet.has(n.id) && n.node_role && n.node_role !== 'normal');
+    if (targets.length === 0) return;
     const nextUndo = [...undoStack.slice(-29), doc];
-    const cleanTitle = target.title.replace(/（溶剂）|\(溶剂\)|（催化剂）|\(催化剂\)/g, '').trim();
+    const cleanTitleOf = (t: string) => t.replace(/（溶剂）|\(溶剂\)|（催化剂）|\(催化剂\)/g, '').trim();
     const nextNodes = doc.nodes.map((n) =>
-      n.id === nodeId
-        ? { ...n, title: cleanTitle, node_role: 'normal' as const, solvent_conflict_meta: undefined }
+      idSet.has(n.id) && n.node_role && n.node_role !== 'normal'
+        ? { ...n, title: cleanTitleOf(n.title), node_role: 'normal' as const, solvent_conflict_meta: undefined }
         : n
     );
     set({
       doc: { ...doc, nodes: nextNodes },
       undoStack: nextUndo,
       redoStack: [],
-      statusMessage: `已将「${cleanTitle}」转为常规反应物卡片`,
+      statusMessage:
+        targets.length === 1
+          ? `已清除「${cleanTitleOf(targets[0].title)}」的特殊标记，转为常规反应物卡片`
+          : `已批量清除 ${targets.length} 张卡片的特殊标记，转为常规反应物卡片`,
     });
+  },
+
+  switchEdgeToRecommendedOrNeatSolvent: async (edgeId) => {
+    const { doc } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return { matched: false };
+    const conflictNode = edge.reactants
+      .map((r) => doc.nodes.find((n) => n.id === r.node_id))
+      .find((n) => n?.node_role === 'solvent_conflict');
+    const rec = conflictNode?.solvent_conflict_meta?.recommendedSolvent?.trim();
+    const targetSolvent = (rec || 'none') as SandboxReactionConditions['solvent'];
+    get().setSandboxConditions({ solvent: targetSolvent });
+    return get().reDeduceReactionEdgeInPlace(edgeId, { solvent: targetSolvent });
   },
 
   reDeduceReactionEdgeInPlace: async (edgeId, overrideConditions) => {
@@ -8061,6 +8110,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             posterAccent: activeTheme.posterAccent,
             accent: activeTheme.accent,
             viewer3dBg: activeTheme.viewer3dBg,
+            nodeBorderNormal: activeTheme.nodeBorderNormal,
+            nodeBorderCatalyst: activeTheme.nodeBorderCatalyst,
+            nodeBorderSolventConflict: activeTheme.nodeBorderSolventConflict,
+            nodeBorderIntermediate: activeTheme.nodeBorderIntermediate,
+            nodeBorderTransitionState: activeTheme.nodeBorderTransitionState,
+            nodeBorderPhoton: activeTheme.nodeBorderPhoton,
           };
     const nextCustom: CustomThemeColors = { ...baseColors, [key]: hex };
     const theme = resolveTheme('custom', nextCustom);
@@ -8077,6 +8132,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       themeId: 'custom',
       customColors: nextCustom,
       statusMessage: '已应用自定义配色方案',
+    });
+  },
+  applyImportedCustomTheme: (colors, name, styleTone) => {
+    const nextTone: StyleTone = styleTone ?? get().styleTone;
+    const theme = resolveTheme('custom', colors);
+    applyThemeToDocument(theme, nextTone);
+    savePersistedTheme({
+      themeId: 'custom',
+      styleTone: nextTone,
+      customColors: colors,
+      uiScale: get().uiScale,
+      textScale: get().textScale,
+    });
+    window.setTimeout(() => void get().persistCurrentConfig(), 0);
+    set({
+      themeId: 'custom',
+      styleTone: nextTone,
+      customColors: colors,
+      statusMessage: `已导入自定义主题：${name || '自定义主题'}`,
     });
   },
   setUiScale: (value) => {
