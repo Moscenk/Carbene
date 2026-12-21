@@ -289,18 +289,21 @@ export function computeReactionCanvasLayout(
           }
         });
 
-        // 仅当至少有一个反应物共享于 ≥2 条边，或存在多个独立边组时，按出边重心重排 col0
-        const hasSharedOrMultiEdge = Array.from(nodeEdgeIndices.values()).some((l) => l.length >= 2);
-        if (hasSharedOrMultiEdge) {
-          columns[0].sort((a, b) => {
-            const la = nodeEdgeIndices.get(a) ?? [];
-            const lb = nodeEdgeIndices.get(b) ?? [];
-            const bcA = la.length > 0 ? la.reduce((s, v) => s + v, 0) / la.length : 1e6 + (nodeIndex.get(a) ?? 0);
-            const bcB = lb.length > 0 ? lb.reduce((s, v) => s + v, 0) / lb.length : 1e6 + (nodeIndex.get(b) ?? 0);
-            if (Math.abs(bcA - bcB) > 1e-4) return bcA - bcB;
-            return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
-          });
-        }
+        // 只要存在 ≥2 条出边（含已自动分身后的独立边组），均按出边组顺序（活化边在上、主反应按原 Y 排序）
+        // 与组内重原子数降序（主底物在上、小试剂在下）排布 col0，彻底避免预反应与主反应混排交叉
+        const heavyCount = (id: string) =>
+          (nodeMap.get(id)?.graph.atoms ?? []).filter((a) => a.atomic_num > 1).length;
+        columns[0].sort((a, b) => {
+          const la = nodeEdgeIndices.get(a) ?? [];
+          const lb = nodeEdgeIndices.get(b) ?? [];
+          const bcA = la.length > 0 ? la.reduce((s, v) => s + v, 0) / la.length : 1e6 + (nodeIndex.get(a) ?? 0);
+          const bcB = lb.length > 0 ? lb.reduce((s, v) => s + v, 0) / lb.length : 1e6 + (nodeIndex.get(b) ?? 0);
+          if (Math.abs(bcA - bcB) > 1e-4) return bcA - bcB;
+          const ha = heavyCount(a);
+          const hb = heavyCount(b);
+          if (ha !== hb) return hb - ha;
+          return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
+        });
       } else {
         // 单反应步内按主底物在上、小分子试剂在下排序（重原子数降序，相同则保留原序）
         const heavyCount = (id: string) =>
@@ -690,6 +693,18 @@ export function splitSharedReactantsInDocument(doc: CanvasDocument): CanvasDocum
 
     const edgeToCloneId = new Map<string, string>();
     edgeIds.forEach((eid, idx) => {
+      const targetEdge = nextEdges.find((e) => e.id === eid);
+      const rEntry = targetEdge?.reactants.find((r) => r.node_id === srcId);
+      const edgeCoeff =
+        rEntry && typeof rEntry.coeff === 'number' && Number.isFinite(rEntry.coeff) && rEntry.coeff > 0
+          ? rEntry.coeff
+          : null;
+      const cloneStoichRatio =
+        srcNode.stoich_mode === 'excess'
+          ? null
+          : edgeCoeff !== null
+            ? edgeCoeff
+            : srcNode.stoich_ratio;
       if (srcNode.split_source_id && idx === 0) {
         // 若源本身已是分身，第一条边复用它自己，其余边新建分身
         edgeToCloneId.set(eid, srcNode.id);
@@ -702,6 +717,7 @@ export function splitSharedReactantsInDocument(doc: CanvasDocument): CanvasDocum
         id: cloneId,
         node_role: 'normal',
         split_source_id: rootSourceId,
+        stoich_ratio: cloneStoichRatio,
         graph: clonedGraph,
         x: srcNode.x + CANVAS_CARD_W + 118,
         y: srcNode.y + idx * (CANVAS_CARD_H + ROW_GAP),

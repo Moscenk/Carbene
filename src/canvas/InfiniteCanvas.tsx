@@ -2706,7 +2706,7 @@ export const InfiniteCanvas: React.FC = () => {
                       </g>
                     );
                   })}
-                {/* 催化剂循环箭头：催化剂卡片底边 ↔ 反应箭头/展开中间体列顶边（左弧向下活化，右弧向上再生） */}
+                {/* 催化剂循环通道：包豪斯正交直线（左侧向下活化 ▼，右侧向上再生 ▲，箭头严格居中于线段中点） */}
                 {(edge.catalysts ?? []).map((cat) => {
                   const cn = nodeMap.get(cat.node_id);
                   if (!cn) return null;
@@ -2719,38 +2719,79 @@ export const InfiniteCanvas: React.FC = () => {
                   const anchorY = isExpInt ? my - expHalfH - 6 : my - 28;
                   const cx = cn.x + CARD_W / 2;
                   const cy = cn.y + CARD_H + 3;
-                  // 保持催化循环双弧呈近似正圆：垂直高度 loopH ≈ 2 * effR，令弧线中点外凸半径同样为 effR
-                  const loopH = Math.max(36, anchorY - cy);
-                  const effR = Math.min(loopH / 2, 72);
-                  const halfSpan = Math.min(28, Math.max(12, Math.round(effR * 0.52)));
-                  const bow = Math.max(16, Math.round(2 * (effR - halfSpan)));
-                  const midLoopY = (cy + anchorY) / 2;
-                  const leftStartX = cx - halfSpan;
-                  const leftEndX = mx - halfSpan;
-                  const rightStartX = mx + halfSpan;
-                  const rightEndX = cx + halfSpan;
-                  const leftCtrlX = Math.min(leftStartX, leftEndX) - bow;
-                  const rightCtrlX = Math.max(rightStartX, rightEndX) + bow;
-                  const leftLabelX = Math.round((leftStartX + leftEndX) * 0.25 + leftCtrlX * 0.5) - 6;
-                  const rightLabelX = Math.round((rightStartX + rightEndX) * 0.25 + rightCtrlX * 0.5) + 6;
+                  const halfSpan = 22;
+                  const midLoopY = Math.round((cy + anchorY) / 2);
+                  const leftStartX = Math.round(cx - halfSpan);
+                  const leftEndX = Math.round(mx - halfSpan);
+                  const rightStartX = Math.round(mx + halfSpan);
+                  const rightEndX = Math.round(cx + halfSpan);
+                  const catColor = '#f59e0b';
+                  const renderCatMidArrow = (x0: number, y0: number, x1: number, y1: number) => {
+                    if (Math.hypot(x1 - x0, y1 - y0) < 18) return null;
+                    const ax = (x0 + x1) / 2;
+                    const ay = (y0 + y1) / 2;
+                    const deg = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
+                    return (
+                      <polygon
+                        points="-4.8,-3.4 4.8,0 -4.8,3.4"
+                        fill={catColor}
+                        transform={`translate(${ax.toFixed(1)},${ay.toFixed(1)}) rotate(${deg.toFixed(1)})`}
+                      />
+                    );
+                  };
+                  const alignedVert = Math.abs(leftStartX - leftEndX) <= 2;
+                  const leftLabelX = Math.min(leftStartX, leftEndX) - 10;
+                  const rightLabelX = Math.max(rightStartX, rightEndX) + 10;
                   return (
                     <g key={`cat-link-${edge.id}-${cn.id}`}>
-                      {/* 左侧向下弧线：催化剂活化/配位进入中间体 */}
-                      <path
-                        d={`M ${leftStartX} ${cy} Q ${leftCtrlX} ${midLoopY} ${leftEndX} ${anchorY}`}
-                        fill="none"
-                        stroke="#f59e0b"
-                        strokeWidth={1.85}
-                        markerEnd="url(#dag-arrow-cat)"
-                      />
-                      {/* 右侧向上弧线：催化再生返回催化剂 */}
-                      <path
-                        d={`M ${rightStartX} ${anchorY} Q ${rightCtrlX} ${midLoopY} ${rightEndX} ${cy}`}
-                        fill="none"
-                        stroke="#f59e0b"
-                        strokeWidth={1.85}
-                        markerEnd="url(#dag-arrow-cat)"
-                      />
+                      {/* 左侧向下正交线：催化剂活化/配位进入反应 */}
+                      {alignedVert ? (
+                        <>
+                          <path
+                            d={`M ${leftStartX} ${cy} V ${anchorY}`}
+                            fill="none"
+                            stroke={catColor}
+                            strokeWidth={1.9}
+                          />
+                          {renderCatMidArrow(leftStartX, cy, leftStartX, anchorY)}
+                        </>
+                      ) : (
+                        <>
+                          <path
+                            d={`M ${leftStartX} ${cy} V ${midLoopY} H ${leftEndX} V ${anchorY}`}
+                            fill="none"
+                            stroke={catColor}
+                            strokeWidth={1.9}
+                          />
+                          {renderCatMidArrow(leftStartX, cy, leftStartX, midLoopY)}
+                          {renderCatMidArrow(leftStartX, midLoopY, leftEndX, midLoopY)}
+                          {renderCatMidArrow(leftEndX, midLoopY, leftEndX, anchorY)}
+                        </>
+                      )}
+                      {/* 右侧向上正交线：催化再生返回催化剂 */}
+                      {alignedVert ? (
+                        <>
+                          <path
+                            d={`M ${rightStartX} ${anchorY} V ${cy}`}
+                            fill="none"
+                            stroke={catColor}
+                            strokeWidth={1.9}
+                          />
+                          {renderCatMidArrow(rightStartX, anchorY, rightStartX, cy)}
+                        </>
+                      ) : (
+                        <>
+                          <path
+                            d={`M ${rightStartX} ${anchorY} V ${midLoopY} H ${rightEndX} V ${cy}`}
+                            fill="none"
+                            stroke={catColor}
+                            strokeWidth={1.9}
+                          />
+                          {renderCatMidArrow(rightStartX, anchorY, rightStartX, midLoopY)}
+                          {renderCatMidArrow(rightStartX, midLoopY, rightEndX, midLoopY)}
+                          {renderCatMidArrow(rightEndX, midLoopY, rightEndX, cy)}
+                        </>
+                      )}
                       {isExpInt && (
                         <>
                           <text
