@@ -2157,7 +2157,7 @@ export const InfiniteCanvas: React.FC = () => {
               refY="4"
               orient="auto"
             >
-              <polygon points="0 0, 10 4, 0 8" fill="#f59e0b" />
+              <polygon points="0 0, 10 4, 0 8" fill="var(--cb-node-border-intermediate)" />
             </marker>
             <marker
               id="dag-arrow-rev"
@@ -2177,7 +2177,7 @@ export const InfiniteCanvas: React.FC = () => {
               refY="3"
               orient="auto"
             >
-              <polygon points="0 0, 8 3, 0 6" fill="#f59e0b" />
+              <polygon points="0 0, 8 3, 0 6" fill="var(--cb-node-border-catalyst)" />
             </marker>
           </defs>
           {/* 左侧物料分配正交通道虚线层（非反应箭头：空心圆点终点 + 区间装箱轨道防重叠 + 跨线 4px 白底桥接） */}
@@ -2426,7 +2426,7 @@ export const InfiniteCanvas: React.FC = () => {
             const rightJuncX = sortedP.length > 1 ? Math.round(pxMin - Math.min(38, span * 0.22)) : pxMin;
             const isEdgeOpen = openEdgeId === edge.id;
             const isDirty = Boolean(edge.stoich_dirty);
-            const strokeCol = isDirty ? '#f59e0b' : isEdgeOpen ? '#f59e0b' : 'var(--cb-accent)';
+            const strokeCol = isDirty || isEdgeOpen ? 'var(--cb-node-border-intermediate)' : 'var(--cb-accent)';
             const strokeDash = isDirty ? '6 4' : undefined;
             const sw = isEdgeOpen ? 3.0 : 2.2;
             const markerEnd = isDirty || isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
@@ -2602,7 +2602,7 @@ export const InfiniteCanvas: React.FC = () => {
                   const intHalfW = 124;
                   const cardLeftX = cardMx - intHalfW;
                   const cardRightX = cardMx + intHalfW;
-                  const tsLabelFill = 'var(--cb-node-border-transition-state, #c2410c)';
+                  const tsLabelFill = 'var(--cb-node-border-intermediate)';
 
                   if (intCardCount >= 2) {
                     const topCardCy = cardMy - 128;
@@ -3015,6 +3015,12 @@ export const InfiniteCanvas: React.FC = () => {
                 left: mx - 92,
                 top: isExpandedInt ? my + intHalfH + 10 : my - 30,
                 width: 184,
+                ...(isEdgeOpen && !isEdgeDropHover
+                  ? {
+                      borderColor: 'var(--cb-node-border-intermediate)',
+                      boxShadow: '0 0 0 2px color-mix(in srgb, var(--cb-node-border-intermediate) 30%, transparent)',
+                    }
+                  : {}),
               }}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
@@ -3026,7 +3032,7 @@ export const InfiniteCanvas: React.FC = () => {
                 isEdgeDropHover
                   ? 'bg-amber-500/25 border-amber-400 ring-4 ring-amber-400/45 scale-105 z-30'
                   : isEdgeOpen
-                    ? 'bg-slate-900 border-amber-400 ring-2 ring-amber-400/30 z-20'
+                    ? 'bg-slate-900 z-20'
                     : 'bg-slate-900/95 border-slate-700 hover:border-sky-400 z-10'
               }`}
             >
@@ -3253,13 +3259,25 @@ export const InfiniteCanvas: React.FC = () => {
                       <React.Fragment key={`${edge.id}-int-${card.key}`}>
                         {cardIdx > 0 && (
                           <div className="h-11 flex items-center justify-center shrink-0">
-                            <span className="w-7 h-7 rounded-full bg-slate-950 border border-amber-500/70 text-amber-300 font-bold text-base flex items-center justify-center shadow-sm">
+                            <span
+                              style={{
+                                borderColor: 'var(--cb-node-border-intermediate)',
+                                color: 'var(--cb-node-border-intermediate)',
+                              }}
+                              className="w-7 h-7 rounded-full bg-slate-950 border font-bold text-base flex items-center justify-center shadow-sm"
+                            >
                               +
                             </span>
                           </div>
                         )}
                         <div
-                          style={{ width: intW, height: intH }}
+                          style={{
+                            width: intW,
+                            height: intH,
+                            ...(inspectedIntermediate?.id === `int-${edge.id}-${card.key}`
+                              ? {}
+                              : { borderColor: 'var(--cb-node-border-intermediate)' }),
+                          }}
                           onClick={(e) => {
                             e.stopPropagation();
                             inspectIntermediate({
@@ -3273,7 +3291,7 @@ export const InfiniteCanvas: React.FC = () => {
                           className={`rounded-xl bg-slate-900/95 border-2 border-dashed shadow-xl flex flex-col overflow-hidden cursor-pointer transition-all ${
                             inspectedIntermediate?.id === `int-${edge.id}-${card.key}`
                               ? 'border-sky-400 ring-2 ring-sky-400/50'
-                              : 'border-amber-500/85 hover:border-sky-400/90'
+                              : 'hover:border-sky-400/90'
                           }`}
                         >
                           {/* 顶部标题 + 与反应物对应的化学计量比例 */}
@@ -3292,10 +3310,16 @@ export const InfiniteCanvas: React.FC = () => {
                             </span>
                           </div>
 
-                          {/* 2D 结构视口（带教材琥珀色方括号 + 活性位氢显式显示） */}
+                          {/* 2D 结构视口（带中间体语义色方括号 + 活性位氢显式显示） */}
                           <div className="flex-1 min-h-0 bg-[#0b1120] relative overflow-hidden">
-                            <div className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 border-amber-400/75" />
-                            <div className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 border-amber-400/75" />
+                            <div
+                              style={{ borderColor: 'var(--cb-node-border-intermediate)' }}
+                              className="pointer-events-none absolute left-2 top-2 bottom-2 w-2 border-l-2 border-t-2 border-b-2 opacity-80"
+                            />
+                            <div
+                              style={{ borderColor: 'var(--cb-node-border-intermediate)' }}
+                              className="pointer-events-none absolute right-2 top-2 bottom-2 w-2 border-r-2 border-t-2 border-b-2 opacity-80"
+                            />
                             <svg
                               viewBox={computeGraphViewBox(
                                 { graph: card.graph } as CanvasNode,
@@ -3432,9 +3456,9 @@ export const InfiniteCanvas: React.FC = () => {
                 openNodeEditor(node.id);
               }}
               className={`group absolute rounded-xl bg-slate-900/95 shadow-xl flex flex-col overflow-visible cursor-grab active:cursor-grabbing transition-shadow ${
-                isIntermediate
+                isIntermediate || isSolventConflict
                   ? 'border-2 border-dashed'
-                  : isSolventConflict || isTs || isCatalystNode
+                  : isTs || isCatalystNode
                     ? 'border-2'
                     : 'border-[1.5px]'
               } ${
