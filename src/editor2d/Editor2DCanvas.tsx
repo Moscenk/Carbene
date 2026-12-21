@@ -15,6 +15,7 @@ import {
   Sparkles,
   Spline,
   Trash2,
+  Wand2,
   Zap,
 } from 'lucide-react';
 import { elementByNum, elementBySymbol } from '../kernel/localKernel';
@@ -1150,11 +1151,12 @@ export const Editor2DCanvas: React.FC = () => {
           <button
             type="button"
             onClick={() => void cleanActive2DLayout()}
-            className="cb-btn-secondary ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
-            title="整理 2D 键长与键角（不影响热图与 3D 构象）"
+            disabled={graph.atoms.length < 2}
+            className="cb-btn-secondary ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
+            title="立即重排 2D 构型（等键长/等内角、自动清理失效楔形键、保手性并贴合原朝向，可 Ctrl+Z 撤销）"
           >
-            <Sparkles className="w-3 h-3 text-sky-400" />
-            整理 2D
+            <Wand2 className="w-3 h-3 text-sky-400" />
+            立即重排
           </button>
           <button
             type="button"

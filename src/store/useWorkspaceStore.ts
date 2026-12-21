@@ -54,100 +54,19 @@ import {
   type HydrogenDisplayMode,
 } from '../editor2d/geometry';
 import { resolveCanonicalReactionName } from '../kernel/reactionNameRegistry';
+import {
+  alignGraph2DKabsch,
+  createEditorSessionSnapshot,
+  evaluateEditorExitLayoutDecision,
+  hasSpecialCoordinationLayer,
+  hasSpecialDrawingFeatures,
+  sanitizeInvalidStereoBonds,
+  type EditorSessionSnapshot,
+} from '../editor2d/smartLayoutEngine';
+export { hasSpecialCoordinationLayer };
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
 
-export function hasSpecialCoordinationLayer(g: ChemGraph): boolean {
-  return (
-    (g.coordination?.dative_bonds?.length ?? 0) > 0 ||
-    (g.coordination?.multicenter_groups?.length ?? 0) > 0
-  );
-}
-
-/**
- * 检测 2D 分子图是否存在明显几何畸变（键长不均、过短/过长，或 3–8 元环内角显著偏离正多边形）
- */
-export function isGraph2DDistorted(g: ChemGraph): boolean {
-  if (g.atoms.length < 3 || g.bonds.length < 2) return false;
-  const atomPos = new Map(g.atoms.map((a) => [a.id, a.pos_2d]));
-  const lengths = g.bonds
-    .map((b) => {
-      const p1 = atomPos.get(b.from);
-      const p2 = atomPos.get(b.to);
-      return p1 && p2 ? Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) : 0;
-    })
-    .filter((d) => d > 1e-3);
-  if (lengths.length < 2) return false;
-  const minL = Math.min(...lengths);
-  const maxL = Math.max(...lengths);
-  if (maxL / Math.max(1e-3, minL) > 1.1 || minL < 24 || maxL > 86) return true;
-
-  // 检查 3–8 元基本环的内角均匀度（捕获等键长但角度歪斜的手绘多边形，如 120°/90° 手绘环戊二烯）
-  const adj = new Map<number, number[]>();
-  for (const b of g.bonds) {
-    if (!adj.has(b.from)) adj.set(b.from, []);
-    if (!adj.has(b.to)) adj.set(b.to, []);
-    adj.get(b.from)!.push(b.to);
-    adj.get(b.to)!.push(b.from);
-  }
-  const seenRings = new Set<string>();
-  for (const b of g.bonds) {
-    const start = b.from;
-    const goal = b.to;
-    const prev = new Map<number, number | null>([[start, null]]);
-    const dist = new Map<number, number>([[start, 0]]);
-    const queue: number[] = [start];
-    let found = false;
-    while (queue.length > 0 && !found) {
-      const u = queue.shift()!;
-      const d = dist.get(u)!;
-      if (d >= 7) continue;
-      for (const v of adj.get(u) ?? []) {
-        if (u === start && v === goal) continue;
-        if (prev.has(v)) continue;
-        prev.set(v, u);
-        dist.set(v, d + 1);
-        if (v === goal) {
-          found = true;
-          break;
-        }
-        queue.push(v);
-      }
-    }
-    if (!found) continue;
-    const ring: number[] = [];
-    let cur: number | null = goal;
-    while (cur !== null) {
-      ring.push(cur);
-      cur = prev.get(cur) ?? null;
-    }
-    const k = ring.length;
-    if (k < 3 || k > 8) continue;
-    const key = [...ring].sort((x, y) => x - y).join(',');
-    if (seenRings.has(key)) continue;
-    seenRings.add(key);
-
-    const expectedDeg = ((k - 2) * 180) / k;
-    for (let i = 0; i < k; i++) {
-      const pPrev = atomPos.get(ring[(i - 1 + k) % k]);
-      const pCur = atomPos.get(ring[i]);
-      const pNext = atomPos.get(ring[(i + 1) % k]);
-      if (!pPrev || !pCur || !pNext) continue;
-      const ux = pPrev[0] - pCur[0];
-      const uy = pPrev[1] - pCur[1];
-      const vx = pNext[0] - pCur[0];
-      const vy = pNext[1] - pCur[1];
-      const lu = Math.hypot(ux, uy);
-      const lv = Math.hypot(vx, vy);
-      if (lu < 1e-3 || lv < 1e-3) return true;
-      const cosA = Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (lu * lv)));
-      const angleDeg = (Math.acos(cosA) * 180) / Math.PI;
-      if (Math.abs(angleDeg - expectedDeg) > 6) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
+let activeEditorSession: EditorSessionSnapshot | null = null;
 export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 export interface StatusHistoryEntry {
   id: number;
@@ -2623,6 +2542,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   openNodeEditor: (nodeId, preserveDraftArrows = false) => {
     const target = get().doc.nodes.find((n) => n.id === nodeId);
     if (!target) return;
+    activeEditorSession = createEditorSessionSnapshot(
+      nodeId,
+      target.graph,
+      target.graph.atoms.length <= 1
+    );
     set((s) => ({
       activeNodeId: nodeId,
       editingNodeId: nodeId,
@@ -2637,36 +2561,38 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   closeNodeEditor: () => {
     const { editingNodeId, doc } = get();
+    const session = activeEditorSession;
+    activeEditorSession = null;
     set({
       editingNodeId: null,
       draftArrows: [],
       mechanismError: null,
       statusMessage: '已返回可计算无限合成画布',
     });
-    // 若手绘退出时检测到明显不规则的键长或歪斜多边形（如手绘环戊二烯），自动执行 2D 几何规整（等键长/等内角）
+    // 按编辑意图（纯手绘强制规整 / 非手绘局部碰撞与环拓扑智能判定）+ Kabsch 2D 刚体对齐 + 保手性规整
     if (editingNodeId) {
       const target = doc.nodes.find((n) => n.id === editingNodeId);
       if (target && target.graph.atoms.length >= 3 && target.graph.bonds.length >= 2) {
-        const hasSpecial =
-          target.graph.atoms.some((a) => Boolean(a.superatom_label) || Boolean(a.r_group_label)) ||
-          target.graph.bonds.some(
-            (b) => b.bond_style === 'Dashed' || b.bond_style === 'Dative' || Boolean(b.query_type)
-          ) ||
-          hasSpecialCoordinationLayer(target.graph);
-        if (!hasSpecial && isGraph2DDistorted(target.graph)) {
+        const decision = evaluateEditorExitLayoutDecision(
+          session && session.nodeId === editingNodeId ? session : null,
+          target.graph
+        );
+        if (decision.shouldRelayout) {
           const targetId = editingNodeId;
           const snapRev = target.graph.revision;
-          const hasChiralStereo = target.graph.bonds.some(
+          const refGraph = cloneGraph(target.graph);
+          sanitizeInvalidStereoBonds(refGraph);
+          const hasChiralStereo = refGraph.bonds.some(
             (b) => b.stereo === 'Wedge' || b.stereo === 'Dash'
           );
-          const origFormula = computeSummary(target.graph).formula;
+          const origFormula = computeSummary(refGraph).formula;
           const regularizeTask = async () => {
             if (hasChiralStereo) {
               try {
-                const smi = await graphToSmilesWorker(target.graph);
+                const smi = await graphToSmilesWorker(refGraph);
                 if (smi && smi.trim()) {
                   const mol2d = await smilesTo2DMolfileWorker(smi);
-                  const [, parsed] = await parseMolfileV2000(mol2d, target.graph.id);
+                  const [, parsed] = await parseMolfileV2000(mol2d, refGraph.id);
                   if (parsed.atoms.length > 0) {
                     const analyzed = analyzeGraphLocal(parsed, true).graph;
                     if (computeSummary(analyzed).formula === origFormula) {
@@ -2678,7 +2604,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                             const nextG = cloneGraph(analyzed);
                             nextG.id = n.graph.id;
                             nextG.revision = n.graph.revision + 1;
-                            applyCageLayoutToGraph(nextG);
+                            const cageApplied = applyCageLayoutToGraph(nextG);
+                            if (decision.useKabschAnchor && !cageApplied) {
+                              alignGraph2DKabsch(nextG, refGraph);
+                            }
                             return { ...n, graph: nextG };
                           }),
                         },
@@ -2691,17 +2620,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
                 // 回退至 clean2DGraphWorker
               }
             }
-            const cleaned = await clean2DGraphWorker(target.graph);
+            const cleaned = await clean2DGraphWorker(refGraph);
             set((s) => ({
               doc: {
                 ...s.doc,
                 nodes: s.doc.nodes.map((n) => {
                   if (n.id !== targetId || n.graph.revision !== snapRev) return n;
                   const nextG = cloneGraph(n.graph);
+                  sanitizeInvalidStereoBonds(nextG);
                   nextG.atoms.forEach((a) => {
                     if (cleaned[a.id]) a.pos_2d = cleaned[a.id];
                   });
-                  applyCageLayoutToGraph(nextG);
+                  const cageApplied = applyCageLayoutToGraph(nextG);
+                  if (decision.useKabschAnchor && !cageApplied) {
+                    alignGraph2DKabsch(nextG, refGraph);
+                  }
                   nextG.revision += 1;
                   return { ...n, graph: nextG };
                 }),
@@ -3008,6 +2941,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       },
       notes: '',
     };
+    activeEditorSession = createEditorSessionSnapshot(id, newNode.graph, true);
     set((s) => ({
       undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
@@ -6594,6 +6528,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     void cancelL3Compute();
     const nextGraph = cloneGraph(targetNode.graph);
     mutator(nextGraph);
+    sanitizeInvalidStereoBonds(nextGraph);
     nextGraph.revision += 1;
 
     const analyzed = await analyzeGraph(nextGraph, true);
@@ -6691,28 +6626,72 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const node = doc.nodes.find((n) => n.id === activeNodeId);
     if (!node || node.graph.atoms.length === 0) return;
     try {
-      const cleaned = await clean2DGraphWorker(node.graph);
-      // 纯 2D 排版整理：仅更新 pos_2d，绝不重跑 analyzeGraph / refreshActive3D，
-      // 完整保留已计算的 GFN2-xTB 电荷、福井热图与 3D 构象
-      const nextGraph = cloneGraph(node.graph);
-      nextGraph.atoms.forEach((a) => {
-        if (cleaned[a.id]) {
-          a.pos_2d = cleaned[a.id];
+      const refGraph = cloneGraph(node.graph);
+      const cleanedGhost = sanitizeInvalidStereoBonds(refGraph);
+      const hasSpecial = hasSpecialDrawingFeatures(refGraph);
+      const hasChiralStereo = refGraph.bonds.some(
+        (b) => b.stereo === 'Wedge' || b.stereo === 'Dash'
+      );
+      const origFormula = computeSummary(refGraph).formula;
+      const shouldPreserveOrientation =
+        !activeEditorSession ||
+        activeEditorSession.nodeId !== activeNodeId ||
+        !activeEditorSession.isHandDrawnNew;
+
+      let nextGraph: ChemGraph | null = null;
+      if (!hasSpecial && hasChiralStereo) {
+        try {
+          const smi = await graphToSmilesWorker(refGraph);
+          if (smi && smi.trim()) {
+            const mol2d = await smilesTo2DMolfileWorker(smi);
+            const [, parsed] = await parseMolfileV2000(mol2d, refGraph.id);
+            if (parsed.atoms.length > 0) {
+              const analyzed = analyzeGraphLocal(parsed, true).graph;
+              if (computeSummary(analyzed).formula === origFormula) {
+                nextGraph = analyzed;
+                nextGraph.id = refGraph.id;
+                nextGraph.sdf_3d = refGraph.sdf_3d;
+                nextGraph.overlays = refGraph.overlays;
+              }
+            }
+          }
+        } catch {
+          // 回退至 clean2DGraphWorker
         }
-      });
-      // 若命中笼状/桥环模板（如 P4S3），同步补齐透视投影坐标与教材式楔形/虚线键
-      applyCageLayoutToGraph(nextGraph);
-      nextGraph.revision += 1;
+      }
+
+      if (!nextGraph) {
+        const cleaned = await clean2DGraphWorker(refGraph);
+        nextGraph = cloneGraph(refGraph);
+        nextGraph.atoms.forEach((a) => {
+          if (cleaned[a.id]) {
+            a.pos_2d = cleaned[a.id];
+          }
+        });
+      }
+
+      const cageApplied = applyCageLayoutToGraph(nextGraph);
+      if (shouldPreserveOrientation && !cageApplied) {
+        alignGraph2DKabsch(nextGraph, refGraph);
+      }
+      nextGraph.revision = node.graph.revision + 1;
+      if (activeEditorSession && activeEditorSession.nodeId === activeNodeId) {
+        activeEditorSession.manualCleanRevision = nextGraph.revision;
+      }
+
       set((s) => ({
         undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
         redoStack: [],
         doc: {
           ...s.doc,
           nodes: s.doc.nodes.map((n) =>
-            n.id === activeNodeId ? { ...n, graph: nextGraph } : n
+            n.id === activeNodeId ? { ...n, graph: nextGraph! } : n
           ),
         },
-        statusMessage: '已整理 2D 结构排布（已保留电荷热图与 3D 构象）',
+        statusMessage:
+          cleanedGhost > 0
+            ? `已立即重排 2D 构型并清理 ${cleanedGhost} 处失效楔/虚线键（可 Ctrl+Z 撤销）`
+            : '已立即重排 2D 构型（等键长/等内角、保手性，可 Ctrl+Z 撤销）',
       }));
     } catch (err: unknown) {
       set({
