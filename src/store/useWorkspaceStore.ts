@@ -1702,6 +1702,8 @@ function scheduleNodeNameEnrichment(
         const nextNodes = s.doc.nodes.map((n) => {
           if (n.id !== nodeId) return n;
           const isGenericPlaceholder =
+            isDatabaseRegistryId(n.title) ||
+            looksLikeRawSmilesOrFormula(n.title) ||
             /^(?:未命名|新分子|未知|产物|副产物|推荐产物|预测产物|预测碎片|推演产物)/.test(n.title.trim()) ||
             /(?:可溶盐副产物|主产物|副产物|环加成产物|加成产物|取代产物|消除产物|氧化产物|还原产物|水解产物|缩合产物|偶联产物|脱羧产物|重排产物|热解产物|分解产物|产物)(?:\s*\(.*\))?$/.test(
               n.title.trim()
@@ -6595,7 +6597,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         })
         .map((n) => n.id);
       if (missingIds.length > 0) {
-        void s.enqueueNodesForOptimization(missingIds, { kind: 'fukui', force: false });
+        const isDesktop = isTauriRuntime();
+        const maxAuto = s.computeSettings.autoOptimizeMaxAtoms;
+        const smallIds: string[] = [];
+        const largeNodes: CanvasNode[] = [];
+        for (const nid of missingIds) {
+          const node = s.doc.nodes.find((n) => n.id === nid);
+          if (!node) continue;
+          if (!isDesktop || estimateTotalAtomCount(node.graph) <= maxAuto) {
+            smallIds.push(nid);
+          } else {
+            largeNodes.push(node);
+          }
+        }
+        // 大分子（如胆固醇 74 原子）在桌面端超出自动 xTB 上限时，立即用轻量化前线轨道模型补全福井热图，避免卡片长期空白
+        if (largeNodes.length > 0) {
+          const updatedMap = new Map<string, ChemGraph>();
+          for (const node of largeNodes) {
+            const nextGraph = cloneGraph(node.graph);
+            const lite = runWebLiteXtbEstimate(nextGraph, taskSolvent);
+            const nHeavy = nextGraph.atoms.length;
+            nextGraph.overlays.fukui_nucleophilic = lite.fukui_nucleophilic.slice(0, nHeavy);
+            nextGraph.overlays.fukui_electrophilic = lite.fukui_electrophilic.slice(0, nHeavy);
+            updatedMap.set(node.id, nextGraph);
+            const fp = computeGraphChemFingerprint(node.graph, taskSolvent, taskMethod);
+            fukuiAttemptedFingerprints.set(node.id, fp);
+          }
+          set((st) => ({
+            doc: {
+              ...st.doc,
+              nodes: st.doc.nodes.map((n) => (updatedMap.has(n.id) ? { ...n, graph: updatedMap.get(n.id)! } : n)),
+            },
+          }));
+        }
+        if (smallIds.length > 0) {
+          // Web 端（轻量毫秒级近似）或满足上限的节点强制计算福井热图，避免被 autoOptimizeMaxAtoms 静默跳过
+          void s.enqueueNodesForOptimization(smallIds, { kind: 'fukui', force: !isDesktop });
+        }
       }
     }
   },
@@ -9175,10 +9213,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const importedGraph = cloneGraph(analyzed.graph);
     applyCageLayoutToGraph(importedGraph);
     const sysImported = generateSystematicNameOffline(importedGraph);
-    const needsNameResolution = looksLikeRawSmilesOrFormula(title);
-    let resolvedTitle = title;
+    const hasZhTitle = /[\u4e00-\u9fff]/.test(title);
+    const isRegistryOrRaw =
+      isDatabaseRegistryId(title) || looksLikeRawSmilesOrFormula(title) || !title.trim();
+    // 强制优先采用常用名/系统命名：若传入标题为 CAS 号、数据库编号、裸 SMILES/分子式或无中文名，自动解析规范名称
+    const needsNameResolution = isRegistryOrRaw || !hasZhTitle;
+    let resolvedTitle = isRegistryOrRaw ? (sysImported.nameZh || title) : title;
+    const formulaPlain = computeSummary(importedGraph).formula;
     let resolvedIupacEn =
-      sysImported.nameEn && sysImported.nameEn !== 'Empty' && sysImported.nameEn !== 'inorganic species'
+      sysImported.nameEn &&
+      sysImported.nameEn !== 'Empty' &&
+      sysImported.nameEn !== 'inorganic species' &&
+      sysImported.nameEn !== formulaPlain
         ? sysImported.nameEn
         : undefined;
     let resolvedCommon: string | undefined;
@@ -9188,13 +9234,26 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     try {
       const offlineHit = await resolveStructureName(analyzed.graph, { allowOnline: false });
       offlineSource = offlineHit.source;
-      if (needsNameResolution && offlineHit.nameZh && offlineHit.nameEn !== 'inorganic species') {
+      const hitHasValidName =
+        Boolean(offlineHit.nameZh) &&
+        offlineHit.nameEn !== 'inorganic species' &&
+        offlineHit.nameEn !== 'Empty' &&
+        !isDatabaseRegistryId(offlineHit.nameZh);
+      // 命中百科/词典常用名（kb-tier0 / kb-sqlite / user-override）时强制优先使用；否则仅在原标题缺失/为编号/非中文时替换
+      if (
+        hitHasValidName &&
+        (offlineHit.source === 'user-override' ||
+          offlineHit.source === 'kb-tier0' ||
+          offlineHit.source === 'kb-sqlite' ||
+          needsNameResolution)
+      ) {
         resolvedTitle = offlineHit.nameZh;
       }
       if (
         offlineHit.nameEn &&
         offlineHit.nameEn !== 'Empty' &&
-        offlineHit.nameEn !== 'inorganic species'
+        offlineHit.nameEn !== 'inorganic species' &&
+        offlineHit.nameEn !== formulaPlain
       ) {
         resolvedIupacEn = offlineHit.nameEn;
       }

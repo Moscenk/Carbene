@@ -464,14 +464,93 @@ export function runWebApproxRefine(
     }
   }
 
-  // 计算 EEQ 部分电荷与有限差分福井指数 (f- = q(N-1)-q(N), f+ = q(N)-q(N+1))
+  // 计算 EEQ 部分电荷，并结合前线轨道拓扑（孤对电子/π 键/极性 σ* 碳中心）区分福井指数 f- 与 f+
+  // 注意：纯线性 EEQ 方程对总电荷 ±1 的响应向量严格相等（qCat - q0 ≡ q0 - qAn），会导致 f- 与 f+ 完全一致；
+  // 因此必须叠加前沿轨道化学权重（HOMO 亲核中心 vs LUMO 亲电中心），使大分子（如胆固醇）也能清晰区分 C=C、–OH 与 σ* 碳位点。
   const totalQ = formalCharges.reduce((a, b) => a + b, 0);
   const q0 = solveEeqCharges(symbols, formalCharges, coords, adj, totalQ);
   const qCat = solveEeqCharges(symbols, formalCharges, coords, adj, totalQ + 1);
   const qAn = solveEeqCharges(symbols, formalCharges, coords, adj, totalQ - 1);
 
-  const fukuiMinus = q0.map((q, i) => Number(Math.max(0, qCat[i] - q).toFixed(4)));
-  const fukuiPlus = q0.map((q, i) => Number(Math.max(0, q - qAn[i]).toFixed(4)));
+  const atomBondInfo = new Array<{ maxOrder: number; heteroNeighbors: number; carbonylO: boolean }>(n);
+  for (let i = 0; i < n; i++) {
+    atomBondInfo[i] = { maxOrder: 1, heteroNeighbors: 0, carbonylO: false };
+  }
+  const graphIdToIdx = new Map<number, number>();
+  graph.atoms.forEach((a, idx) => {
+    if (idx < n) graphIdToIdx.set(a.id, idx);
+  });
+  for (const b of graph.bonds) {
+    const u = graphIdToIdx.get(b.from);
+    const v = graphIdToIdx.get(b.to);
+    if (u === undefined || v === undefined) continue;
+    const ord = b.is_aromatic ? 1.5 : Math.max(1, b.order);
+    atomBondInfo[u].maxOrder = Math.max(atomBondInfo[u].maxOrder, ord);
+    atomBondInfo[v].maxOrder = Math.max(atomBondInfo[v].maxOrder, ord);
+    const zu = graph.atoms[u]?.atomic_num ?? 0;
+    const zv = graph.atoms[v]?.atomic_num ?? 0;
+    const isHetero = (z: number) => z === 7 || z === 8 || z === 9 || z === 16 || z === 17 || z === 35 || z === 53;
+    if (isHetero(zv)) {
+      atomBondInfo[u].heteroNeighbors += 1;
+      if (zv === 8 && ord >= 2) atomBondInfo[u].carbonylO = true;
+    }
+    if (isHetero(zu)) {
+      atomBondInfo[v].heteroNeighbors += 1;
+      if (zu === 8 && ord >= 2) atomBondInfo[v].carbonylO = true;
+    }
+  }
+
+  const rawMinus: number[] = [];
+  const rawPlus: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const eeqSoft = Math.max(0.002, 0.5 * (Math.max(0, qCat[i] - q0[i]) + Math.max(0, q0[i] - qAn[i])));
+    const q = q0[i] ?? 0;
+    const fc = formalCharges[i] ?? 0;
+    const sym = symbols[i];
+    const z = SYM_TO_Z[sym] ?? 6;
+    const info = atomBondInfo[i];
+    const isPi = info.maxOrder >= 1.5;
+    const lp = i < graph.atoms.length ? (graph.atoms[i].lone_pairs ?? 0) : 0;
+    const inferredLp =
+      lp > 0
+        ? lp
+        : z === 8
+          ? 2
+          : z === 7
+            ? 1
+            : z === 16
+              ? 2
+              : z === 9 || z === 17 || z === 35 || z === 53
+                ? 3
+                : 0;
+
+    // f-（HOMO 亲核位点）：偏好孤对电子杂原子、富电子 π 键（C=C / 芳环）、负电荷与 δ- 原子
+    const nucWeight =
+      0.15 +
+      inferredLp * 0.55 +
+      (isPi && z === 6 ? 1.15 : 0) +
+      (isPi && z !== 6 ? 0.55 : 0) +
+      Math.max(0, -q) * 2.8 +
+      (fc < 0 ? Math.abs(fc) * 2.0 : 0);
+
+    // f+（LUMO 亲电位点）：偏好羰基碳/连杂原子的 δ+ σ* 碳中心、正电荷、缺电子 π*（C=C / C=O）
+    const elecWeight =
+      0.12 +
+      (z === 6 && info.carbonylO ? 1.9 : 0) +
+      (z === 6 && info.heteroNeighbors > 0 ? 0.95 * info.heteroNeighbors : 0) +
+      (isPi && z === 6 ? 0.85 : 0) +
+      Math.max(0, q) * 3.2 +
+      (fc > 0 ? fc * 2.2 : 0) -
+      (z === 8 || z === 9 || z === 17 || z === 35 || z === 53 ? 0.08 : 0);
+
+    rawMinus.push(Math.max(0.001, eeqSoft * Math.max(0.05, nucWeight)));
+    rawPlus.push(Math.max(0.001, eeqSoft * Math.max(0.05, elecWeight)));
+  }
+
+  const sumM = rawMinus.reduce((s, v) => s + v, 0) || 1;
+  const sumP = rawPlus.reduce((s, v) => s + v, 0) || 1;
+  const fukuiMinus = rawMinus.map((v) => Number((v / sumM).toFixed(4)));
+  const fukuiPlus = rawPlus.map((v) => Number((v / sumP).toFixed(4)));
 
   // 估算原子基线总能 + 几何张力能（Hartree 量级，便于与桌面端界面统一显示）
   const atomicBaselineEh = symbols.reduce((sum, s) => {

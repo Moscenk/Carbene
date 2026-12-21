@@ -431,9 +431,13 @@ function findLongestCarbonPathFromRoot(
 ): number[] {
   let best: number[] = [rootCId];
   const visited = new Set<number>([...forbidden, rootCId]);
+  let dfsSteps = 0;
+  const MAX_STEPS = 4000;
   const dfs = (cur: number, path: number[]) => {
+    if (++dfsSteps > MAX_STEPS) return;
     if (path.length > best.length) best = [...path];
     for (const n of adj.get(cur) ?? []) {
+      if (dfsSteps > MAX_STEPS) return;
       if (visited.has(n.to)) continue;
       if (atomMap.get(n.to)?.atomic_num !== 6) continue;
       visited.add(n.to);
@@ -1029,7 +1033,44 @@ export function generateOfflineIupacName(
     }
   }
 
+  // 经典全碳笼状分子（富勒烯 C60：60 个全 3 配位碳原子、90 条键、0 氢）直接返回规范名，避免误走碳链 DFS
+  if (
+    atoms.length === 60 &&
+    carbons.length === 60 &&
+    graph.bonds.length === 90 &&
+    atoms.every((a) => (adj.get(a.id)?.length ?? 0) === 3 && (a.implicit_h ?? 0) === 0)
+  ) {
+    return 'Buckminsterfullerene';
+  }
+
+  // 计算重原子图的独立环数（圈数 R = E - V + C）：
+  // 对稠环/多环/笼状分子（R >= 2，如六螺烯、胆固醇、金刚烷、富勒烯等），绝不强行当作直链烷/烯做指数级最长链 DFS
+  // （既杜绝 C60 等高稠合笼卡死主线程，也杜绝六螺烯被错命为 "dodeca-1,3,5,...-ene"）。
+  const heavyBondCount = graph.bonds.filter((b) => atomMap.has(b.from) && atomMap.has(b.to)).length;
+  const seenComp = new Set<number>();
+  let compCount = 0;
+  for (const a of atoms) {
+    if (seenComp.has(a.id)) continue;
+    compCount += 1;
+    const queue = [a.id];
+    seenComp.add(a.id);
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const n of adj.get(cur) ?? []) {
+        if (!seenComp.has(n.to)) {
+          seenComp.add(n.to);
+          queue.push(n.to);
+        }
+      }
+    }
+  }
+  const cyclomaticNumber = heavyBondCount - atoms.length + compCount;
+
   const maxGlobalFgRank = Math.max(0, ...carbons.map((c) => carbonFgRank(c.id)));
+
+  if (cyclomaticNumber >= 2) {
+    return computeSummary(graph).formula;
+  }
 
   // 独立酯命名特例：当最高优先级主官能团为酯 (-COOR, rank 8) 时，拆分为 "<alcohol radical> <acyl>oate"
   if (maxGlobalFgRank === 8) {
@@ -1082,11 +1123,14 @@ export function generateOfflineIupacName(
     }
   }
 
-  // 最长主链 DFS（优先包含最多最高级主官能团，其次包含重键，再次最长碳链）
+  // 最长主链 DFS（优先包含最多最高级主官能团，其次包含重键，再次最长碳链；加严格步数上限防止任何复杂图阻塞主线程）
   let bestChain: number[] = [];
   let bestChainFgCount = -1;
   let bestChainUnsatCount = -1;
+  let chainDfsSteps = 0;
+  const MAX_CHAIN_DFS_STEPS = 4000;
   const dfs = (cur: number, path: number[], visited: Set<number>, fgCount: number, unsatCount: number) => {
+    if (++chainDfsSteps > MAX_CHAIN_DFS_STEPS) return;
     const better =
       fgCount > bestChainFgCount ||
       (fgCount === bestChainFgCount && path.length > bestChain.length) ||
@@ -1097,6 +1141,7 @@ export function generateOfflineIupacName(
       bestChainUnsatCount = unsatCount;
     }
     for (const n of adj.get(cur) ?? []) {
+      if (chainDfsSteps > MAX_CHAIN_DFS_STEPS) return;
       if (atomMap.get(n.to)?.atomic_num !== 6 || visited.has(n.to)) continue;
       visited.add(n.to);
       path.push(n.to);
@@ -1108,6 +1153,7 @@ export function generateOfflineIupacName(
     }
   };
   for (const c of carbons) {
+    if (chainDfsSteps > MAX_CHAIN_DFS_STEPS) break;
     const initFg = maxGlobalFgRank > 0 && carbonFgRank(c.id) === maxGlobalFgRank ? 1 : 0;
     dfs(c.id, [c.id], new Set([c.id]), initFg, 0);
   }
@@ -1291,6 +1337,19 @@ export function generateOfflineIupacName(
 
 const EXACT_EN_TO_ZH: Record<string, string> = {
   benzene: '苯',
+  buckminsterfullerene: '富勒烯 (C60)',
+  fullerene: '富勒烯',
+  'fullerene-c60': '富勒烯 (C60)',
+  hexahelicene: '六螺烯',
+  '[6]helicene': '六螺烯',
+  pentahelicene: '五螺烯',
+  heptahelicene: '七螺烯',
+  cholesterol: '胆固醇',
+  adamantane: '金刚烷',
+  coronene: '晕苯',
+  pyrene: '芘',
+  chrysene: '䓛',
+  triphenylene: '三亚苯',
   'toluene (methylbenzene)': '甲苯',
   toluene: '甲苯',
   phenol: '苯酚',

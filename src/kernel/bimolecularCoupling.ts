@@ -676,7 +676,17 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
                 if (contrib === 0) hasEmptyPOrbital = true;
                 piTotal += contrib;
                 const nbs = adj.get(aid) ?? [];
-                if (nbs.some((ne) => !ringSet.has(ne.to) && ne.bond.order >= 2)) {
+                // 仅将真正的环外交叉共轭双键（C=O / C=S / C=N 醌类/内酯，或端基非环 =CH₂）计入 exoDoubleCount；
+                // 稠环芳烃（如六螺烯、菲、䓛、苯并芘）中属于相邻稠环的 C=C 共享/延伸双键不破坏该六元环的芳香性。
+                const hasCrossConjExoDouble = nbs.some((ne) => {
+                  if (ringSet.has(ne.to) || ne.bond.order < 2) return false;
+                  const exoAtom = atomMap.get(ne.to);
+                  if (!exoAtom) return false;
+                  if (exoAtom.atomic_num !== 6) return true; // C=O / C=S / C=N 等杂原子环外双键
+                  // 环外 C=C：仅当外侧碳为端基（度 <= 1，如 =CH2 富烯/亚甲基环己二烯）时视为交叉共轭
+                  return (adj.get(ne.to)?.length ?? 0) <= 1;
+                });
+                if (hasCrossConjExoDouble) {
                   exoDoubleCount += 1;
                 }
               }

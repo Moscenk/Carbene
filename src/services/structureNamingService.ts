@@ -479,8 +479,10 @@ export async function resolveStructureName(
             prop.IUPACName && !isDatabaseRegistryId(prop.IUPACName)
               ? prop.IUPACName.trim()
               : undefined;
+          // 标题优先采用常用名（PubChem Title），无常用名时采用系统 IUPAC 命名，副标题保留系统 IUPAC 名
           const nameEn = cleanIupac || cleanTitle || fallbackSys.nameEn;
-          const nameZh = translateIupacEnToZh(nameEn);
+          const preferredTitleEn = cleanTitle || cleanIupac || fallbackSys.nameEn;
+          const nameZh = translateIupacEnToZh(preferredTitleEn);
           const commonNameEn =
             cleanTitle && cleanTitle.toLowerCase() !== nameEn.toLowerCase()
               ? cleanTitle
