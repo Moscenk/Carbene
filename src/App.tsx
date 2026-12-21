@@ -288,7 +288,10 @@ export const App: React.FC = () => {
   }, [hydratePersistedConfig, refreshCapabilities, refreshActive3D, refreshReactionModelStatus]);
 
   // 定时将当前全部画布自动保存到数据目录（<data_root>/autosave/session_recovery.json），防意外崩溃丢稿
+  const autosaveIntervalSec = useWorkspaceStore((s) => s.autosaveIntervalSec);
+  const autosaveMaxCount = useWorkspaceStore((s) => s.autosaveMaxCount);
   useEffect(() => {
+    if (autosaveIntervalSec <= 0) return;
     const persistRecovery = () => {
       const st = useWorkspaceStore.getState();
       const snapshot = {
@@ -300,9 +303,9 @@ export const App: React.FC = () => {
             : t
         ),
       };
-      void saveCrashAutosave(JSON.stringify(snapshot)).catch(() => {});
+      void saveCrashAutosave(JSON.stringify(snapshot), st.autosaveMaxCount).catch(() => {});
     };
-    const timer = window.setInterval(persistRecovery, 25000);
+    const timer = window.setInterval(persistRecovery, Math.max(5, autosaveIntervalSec) * 1000);
     const onVisChange = () => {
       if (document.visibilityState === 'hidden') persistRecovery();
     };
@@ -311,7 +314,7 @@ export const App: React.FC = () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, []);
+  }, [autosaveIntervalSec, autosaveMaxCount]);
 
   // 关闭软件时拦截窗口关闭事件，逐个画布弹出「保存 / 不保存 / 取消」并附带「保存所有 / 不保存所有」
   useEffect(() => {

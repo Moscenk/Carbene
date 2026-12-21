@@ -82,6 +82,14 @@ export const ThemeModal: React.FC = () => {
   const resetModelMirrorUrls = useWorkspaceStore((s) => s.resetModelMirrorUrls);
   const autoCheckUpdate = useWorkspaceStore((s) => s.autoCheckUpdate);
   const setAutoCheckUpdate = useWorkspaceStore((s) => s.setAutoCheckUpdate);
+  const rememberLastWidgets = useWorkspaceStore((s) => s.rememberLastWidgets);
+  const setRememberLastWidgets = useWorkspaceStore((s) => s.setRememberLastWidgets);
+  const rememberLastDisplay = useWorkspaceStore((s) => s.rememberLastDisplay);
+  const setRememberLastDisplay = useWorkspaceStore((s) => s.setRememberLastDisplay);
+  const autosaveIntervalSec = useWorkspaceStore((s) => s.autosaveIntervalSec);
+  const setAutosaveIntervalSec = useWorkspaceStore((s) => s.setAutosaveIntervalSec);
+  const autosaveMaxCount = useWorkspaceStore((s) => s.autosaveMaxCount);
+  const setAutosaveMaxCount = useWorkspaceStore((s) => s.setAutosaveMaxCount);
   const startBackgroundTask = useWorkspaceStore((s) => s.startBackgroundTask);
   const finishBackgroundTask = useWorkspaceStore((s) => s.finishBackgroundTask);
   const [newMirrorInput, setNewMirrorInput] = useState('');
@@ -1275,6 +1283,114 @@ export const ThemeModal: React.FC = () => {
             )}
           </section>
 
+          {/* 启动记忆与自动保存：控制重启后恢复与崩溃恢复快照策略 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">
+              启动记忆与自动保存
+            </div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-slate-200">保留上次启用的组件</div>
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                    重启时自动恢复多功能查看器、实验计算、草稿纸、批量表与 AI 助手开关状态
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRememberLastWidgets(!rememberLastWidgets)}
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 transition-colors ${
+                    rememberLastWidgets ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {rememberLastWidgets ? '开' : '关'}
+                </button>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                <div>
+                  <div className="text-slate-200">保留上次设置的外观</div>
+                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                    重启时自动恢复「外观显示」中的结构标注、2D 氢显示、热图、原料汇总与横竖屏设置
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRememberLastDisplay(!rememberLastDisplay)}
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold shrink-0 transition-colors ${
+                    rememberLastDisplay ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {rememberLastDisplay ? '开' : '关'}
+                </button>
+              </div>
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-slate-200">自动保存间隔</div>
+                  <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                    {autosaveIntervalSec <= 0
+                      ? '已关闭'
+                      : autosaveIntervalSec >= 60
+                        ? `每 ${Math.round(autosaveIntervalSec / 60)} 分钟`
+                        : `每 ${autosaveIntervalSec} 秒`}
+                  </span>
+                </div>
+                <div className="grid grid-cols-6 gap-1">
+                  {(
+                    [
+                      [0, '关闭'],
+                      [15, '15 秒'],
+                      [30, '30 秒'],
+                      [60, '1 分钟'],
+                      [180, '3 分钟'],
+                      [300, '5 分钟'],
+                    ] as const
+                  ).map(([sec, lbl]) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => setAutosaveIntervalSec(sec)}
+                      className={`px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-center transition-colors ${
+                        autosaveIntervalSec === sec
+                          ? 'cb-block-active font-semibold'
+                          : 'cb-btn-secondary'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-slate-200">自动保存保留数量</div>
+                  <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                    最多 {autosaveMaxCount} 份快照
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {([1, 3, 5, 10, 20] as const).map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      disabled={autosaveIntervalSec <= 0}
+                      onClick={() => setAutosaveMaxCount(cnt)}
+                      className={`px-1.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] text-center transition-colors disabled:opacity-40 ${
+                        autosaveMaxCount === cnt
+                          ? 'cb-block-active font-semibold'
+                          : 'cb-btn-secondary'
+                      }`}
+                    >
+                      {cnt} 份
+                    </button>
+                  ))}
+                </div>
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                  自动备份保存在数据目录的 <span className="font-mono text-slate-300">autosave/</span> 下，超出上限自动轮转清理最旧快照
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* 软件版本与自动更新（桌面端支持一键原地无损替换，保留配置/模型/数据；Web 与移动端同步检查发布） */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -1283,7 +1399,7 @@ export const ThemeModal: React.FC = () => {
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                当前 v{updateInfo?.currentVersion ?? '0.9.11'}
+                当前 v{updateInfo?.currentVersion ?? '1.0.0-beta.1'}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">

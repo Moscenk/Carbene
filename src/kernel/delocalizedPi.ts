@@ -80,6 +80,42 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     if (ring.size > 7 && ring.atomIds.every((id) => coveredAtoms.has(id))) {
       continue;
     }
+    // 真实立体化学约束：8–12 元单环轮烯（如 [10]轮烯 / 环癸五烯）因跨环 H–H 空间位阻或角张力无法共平面，
+    // 除非存在内部桥联/稠合键（使环骨架刚性共平面，如薁、1,6-亚甲基[10]轮烯）或含 sp 炔键，否则不判为芳香环。
+    if (ring.size >= 8 && ring.size <= 12) {
+      const ringAtomSet = new Set(ring.atomIds);
+      const ringBondSet = new Set(ring.bondIds);
+      let hasInternalChordOrBridge = false;
+      let hasTripleBond = false;
+      for (const b of graph.bonds) {
+        if (ringBondSet.has(b.id)) {
+          if (b.order === 3) hasTripleBond = true;
+          continue;
+        }
+        // 连接同一环内两个原子的内部稠合键或桥联键（如薁的 5+7 共有键）
+        if (ringAtomSet.has(b.from) && ringAtomSet.has(b.to)) {
+          hasInternalChordOrBridge = true;
+          break;
+        }
+      }
+      // 也检查通过 1 个桥原子（如亚甲基 -CH2- 或 -O- 桥）连接环内两个原子的刚性桥环体系
+      if (!hasInternalChordOrBridge) {
+        for (const a of graph.atoms) {
+          if (ringAtomSet.has(a.id)) continue;
+          let ringContacts = 0;
+          for (const e of adj.get(a.id) ?? []) {
+            if (ringAtomSet.has(e.to)) ringContacts += 1;
+          }
+          if (ringContacts >= 2) {
+            hasInternalChordOrBridge = true;
+            break;
+          }
+        }
+      }
+      if (!hasInternalChordOrBridge && !hasTripleBond) {
+        continue;
+      }
+    }
     selectedRings.push(ring);
     for (const id of ring.atomIds) coveredAtoms.add(id);
   }

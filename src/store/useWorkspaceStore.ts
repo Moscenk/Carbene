@@ -1160,6 +1160,14 @@ export interface WorkspaceState {
   modelMirrorUrls: string[];
   /** 是否在启动时自动检查新版本更新 */
   autoCheckUpdate: boolean;
+  /** 启动时是否恢复上次启用的画布组件（多功能查看器 / 实验计算 / 草稿纸 / 批量表 / AI 助手） */
+  rememberLastWidgets: boolean;
+  /** 启动时是否恢复上次设置的「外观显示」选项 */
+  rememberLastDisplay: boolean;
+  /** 崩溃恢复自动保存间隔（秒；0 表示关闭自动保存） */
+  autosaveIntervalSec: number;
+  /** 自动保存历史快照保留数量（1–50 份） */
+  autosaveMaxCount: number;
   highlightedAtomIds: number[];
   activeOclAnalysis: OclChemAnalysisResult | null;
   inspectorTab: InspectorTab;
@@ -1480,6 +1488,10 @@ export interface WorkspaceState {
   setModelMirrorUrls: (urls: string[]) => void;
   resetModelMirrorUrls: () => void;
   setAutoCheckUpdate: (enabled: boolean) => void;
+  setRememberLastWidgets: (enabled: boolean) => void;
+  setRememberLastDisplay: (enabled: boolean) => void;
+  setAutosaveIntervalSec: (sec: number) => void;
+  setAutosaveMaxCount: (count: number) => void;
   /** 统一打开本地化学文件（顶栏「打开」与空白画布欢迎卡片共用同一套逻辑） */
   openLocalChemFileFromDialog: () => Promise<void>;
   setHighlightedAtomIds: (ids: number[]) => void;
@@ -1758,6 +1770,130 @@ function savePersistedFavorites(items: FavoriteSubstanceItem[]): void {
 export const favoriteSubstanceKey = (item: Pick<FavoriteSubstanceItem, 'smiles' | 'nameZh'>): string =>
   `${(item.smiles || '').trim()}|${(item.nameZh || '').trim().toLowerCase()}`;
 
+const REMEMBER_WIDGETS_KEY = 'carbene.rememberLastWidgets.v1';
+const REMEMBER_DISPLAY_KEY = 'carbene.rememberLastDisplay.v1';
+const LAST_WIDGETS_KEY = 'carbene.lastWidgets.v1';
+const LAST_DISPLAY_KEY = 'carbene.lastDisplay.v1';
+const AUTOSAVE_INTERVAL_KEY = 'carbene.autosaveIntervalSec.v1';
+const AUTOSAVE_MAX_COUNT_KEY = 'carbene.autosaveMaxCount.v1';
+
+function loadNumericPref(key: string, fallback: number, min: number, max: number): number {
+  if (typeof localStorage === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw !== null) {
+      const n = Number(raw);
+      if (Number.isFinite(n)) return Math.max(min, Math.min(max, Math.round(n)));
+    }
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+function loadRememberFlag(key: string, fallback = true): boolean {
+  if (typeof localStorage === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === '0' || raw === 'false') return false;
+    if (raw === '1' || raw === 'true') return true;
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+interface PersistedDisplaySnapshot {
+  showLonePairs?: boolean;
+  showFormalCharges?: boolean;
+  showDelocalizedPi?: boolean;
+  showCipLabels?: boolean;
+  showHbdHbaBadges?: boolean;
+  hydrogenDisplayMode?: HydrogenDisplayMode;
+  customAtomDisplay?: Partial<CustomAtomDisplayOptions>;
+  heatmapMode?: HeatmapMode;
+  reagentFeedDisplayMode?: 'off' | 'repeated' | 'all';
+  viewportLayoutMode?: 'auto' | 'portrait' | 'landscape';
+}
+
+interface PersistedWidgetsSnapshot {
+  show3DDrawer?: boolean;
+  showStoichBar?: boolean;
+  showScratchpad?: boolean;
+  showCopilotDrawer?: boolean;
+  showBatchDrawer?: boolean;
+  inspectorTab?: InspectorTab;
+}
+
+const initialRememberLastWidgets = loadRememberFlag(REMEMBER_WIDGETS_KEY, true);
+const initialRememberLastDisplay = loadRememberFlag(REMEMBER_DISPLAY_KEY, true);
+
+const initialSavedDisplay: PersistedDisplaySnapshot = (() => {
+  if (!initialRememberLastDisplay || typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(LAST_DISPLAY_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as PersistedDisplaySnapshot;
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+})();
+
+const initialSavedWidgets: PersistedWidgetsSnapshot = (() => {
+  if (!initialRememberLastWidgets || typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(LAST_WIDGETS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as PersistedWidgetsSnapshot;
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+})();
+
+function persistDisplaySnapshotIfEnabled(s: WorkspaceState): void {
+  if (!s.rememberLastDisplay || typeof localStorage === 'undefined') return;
+  try {
+    const snap: PersistedDisplaySnapshot = {
+      showLonePairs: s.showLonePairs,
+      showFormalCharges: s.showFormalCharges,
+      showDelocalizedPi: s.showDelocalizedPi,
+      showCipLabels: s.showCipLabels,
+      showHbdHbaBadges: s.showHbdHbaBadges,
+      hydrogenDisplayMode: s.hydrogenDisplayMode,
+      customAtomDisplay: s.customAtomDisplay,
+      heatmapMode: s.heatmapMode,
+      reagentFeedDisplayMode: s.reagentFeedDisplayMode,
+      viewportLayoutMode: s.viewportLayoutMode,
+    };
+    localStorage.setItem(LAST_DISPLAY_KEY, JSON.stringify(snap));
+  } catch {
+    // ignore
+  }
+}
+
+function persistWidgetsSnapshotIfEnabled(s: WorkspaceState): void {
+  if (!s.rememberLastWidgets || typeof localStorage === 'undefined') return;
+  try {
+    const snap: PersistedWidgetsSnapshot = {
+      show3DDrawer: s.show3DDrawer,
+      showStoichBar: s.showStoichBar,
+      showScratchpad: s.showScratchpad,
+      showCopilotDrawer: s.showCopilotDrawer,
+      showBatchDrawer: s.showBatchDrawer,
+      inspectorTab: s.inspectorTab,
+    };
+    localStorage.setItem(LAST_WIDGETS_KEY, JSON.stringify(snap));
+  } catch {
+    // ignore
+  }
+}
+
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   locale: 'zh',
   tabs: initialTabs,
@@ -1774,10 +1910,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   draftArrows: [],
   mechanismError: null,
 
-  showLonePairs: true,
-  showFormalCharges: true,
-  showDelocalizedPi: false,
+  showLonePairs:
+    initialRememberLastDisplay && typeof initialSavedDisplay.showLonePairs === 'boolean'
+      ? initialSavedDisplay.showLonePairs
+      : true,
+  showFormalCharges:
+    initialRememberLastDisplay && typeof initialSavedDisplay.showFormalCharges === 'boolean'
+      ? initialSavedDisplay.showFormalCharges
+      : true,
+  showDelocalizedPi:
+    initialRememberLastDisplay && typeof initialSavedDisplay.showDelocalizedPi === 'boolean'
+      ? initialSavedDisplay.showDelocalizedPi
+      : false,
   reagentFeedDisplayMode: (() => {
+    if (!initialRememberLastDisplay) return 'repeated';
+    const d = initialSavedDisplay.reagentFeedDisplayMode;
+    if (d === 'off' || d === 'repeated' || d === 'all') return d;
     try {
       const saved = localStorage.getItem('carbene.reagentFeedMode.v1');
       if (saved === 'off' || saved === 'repeated' || saved === 'all') {
@@ -1789,6 +1937,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     return 'repeated';
   })(),
   hydrogenDisplayMode: (() => {
+    if (!initialRememberLastDisplay) return 'smart';
+    const d = initialSavedDisplay.hydrogenDisplayMode;
+    if (d === 'smart' || d === 'all' || d === 'hetero' || d === 'none' || d === 'custom') {
+      return d;
+    }
     try {
       const saved = localStorage.getItem('carbene.hDisplayMode.v1');
       if (
@@ -1806,6 +1959,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     return 'smart';
   })(),
   customAtomDisplay: (() => {
+    if (!initialRememberLastDisplay) return { ...DEFAULT_CUSTOM_ATOM_DISPLAY };
+    const fromSnap = initialSavedDisplay.customAtomDisplay;
+    if (fromSnap && typeof fromSnap === 'object') {
+      return {
+        showSkeletonCarbon:
+          typeof fromSnap.showSkeletonCarbon === 'boolean'
+            ? fromSnap.showSkeletonCarbon
+            : DEFAULT_CUSTOM_ATOM_DISPLAY.showSkeletonCarbon,
+        expandCarbonH:
+          typeof fromSnap.expandCarbonH === 'boolean'
+            ? fromSnap.expandCarbonH
+            : DEFAULT_CUSTOM_ATOM_DISPLAY.expandCarbonH,
+        expandHeteroH:
+          typeof fromSnap.expandHeteroH === 'boolean'
+            ? fromSnap.expandHeteroH
+            : DEFAULT_CUSTOM_ATOM_DISPLAY.expandHeteroH,
+        showActiveSiteH:
+          typeof fromSnap.showActiveSiteH === 'boolean'
+            ? fromSnap.showActiveSiteH
+            : DEFAULT_CUSTOM_ATOM_DISPLAY.showActiveSiteH,
+      };
+    }
     try {
       const raw = localStorage.getItem('carbene.customAtomDisplay.v1');
       if (raw) {
@@ -1834,11 +2009,25 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     return { ...DEFAULT_CUSTOM_ATOM_DISPLAY };
   })(),
-  heatmapMode: 'none',
-  showHbdHbaBadges: false,
+  heatmapMode: (() => {
+    if (!initialRememberLastDisplay) return 'none';
+    const hm = initialSavedDisplay.heatmapMode;
+    if (hm === 'none' || hm === 'gasteiger' || hm === 'fukui-nuc' || hm === 'fukui-elec') return hm;
+    return 'none';
+  })(),
+  showHbdHbaBadges:
+    initialRememberLastDisplay && typeof initialSavedDisplay.showHbdHbaBadges === 'boolean'
+      ? initialSavedDisplay.showHbdHbaBadges
+      : false,
   showAtomIds: false,
-  showCipLabels: true,
+  showCipLabels:
+    initialRememberLastDisplay && typeof initialSavedDisplay.showCipLabels === 'boolean'
+      ? initialSavedDisplay.showCipLabels
+      : true,
   viewportLayoutMode: (() => {
+    if (!initialRememberLastDisplay) return 'auto';
+    const v = initialSavedDisplay.viewportLayoutMode;
+    if (v === 'auto' || v === 'portrait' || v === 'landscape') return v;
     try {
       const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('carbene_viewport_layout_mode') : null;
       if (saved === 'auto' || saved === 'portrait' || saved === 'landscape') return saved;
@@ -1936,19 +2125,41 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
     return true;
   })(),
+  rememberLastWidgets: initialRememberLastWidgets,
+  rememberLastDisplay: initialRememberLastDisplay,
+  autosaveIntervalSec: loadNumericPref(AUTOSAVE_INTERVAL_KEY, 30, 0, 3600),
+  autosaveMaxCount: loadNumericPref(AUTOSAVE_MAX_COUNT_KEY, 5, 1, 50),
   highlightedAtomIds: [],
   activeOclAnalysis: null,
-  inspectorTab: '3d',
+  inspectorTab:
+    initialRememberLastWidgets && initialSavedWidgets.inspectorTab
+      ? initialSavedWidgets.inspectorTab
+      : '3d',
   customCubeData: null,
   customCubeIsoval: 0.025,
-  show3DDrawer: false,
-  showStoichBar: false,
-  showScratchpad: false,
+  show3DDrawer:
+    initialRememberLastWidgets && typeof initialSavedWidgets.show3DDrawer === 'boolean'
+      ? initialSavedWidgets.show3DDrawer
+      : false,
+  showStoichBar:
+    initialRememberLastWidgets && typeof initialSavedWidgets.showStoichBar === 'boolean'
+      ? initialSavedWidgets.showStoichBar
+      : false,
+  showScratchpad:
+    initialRememberLastWidgets && typeof initialSavedWidgets.showScratchpad === 'boolean'
+      ? initialSavedWidgets.showScratchpad
+      : false,
   isRefiningTrajectoryXtb: false,
   xtbPathProgress: null,
   expandedIntermediateShifts: {},
-  showCopilotDrawer: false,
-  showBatchDrawer: false,
+  showCopilotDrawer:
+    initialRememberLastWidgets && typeof initialSavedWidgets.showCopilotDrawer === 'boolean'
+      ? initialSavedWidgets.showCopilotDrawer
+      : false,
+  showBatchDrawer:
+    initialRememberLastWidgets && typeof initialSavedWidgets.showBatchDrawer === 'boolean'
+      ? initialSavedWidgets.showBatchDrawer
+      : false,
   showExportModal: false,
   showEnginesModal: false,
   showThemeModal: false,
@@ -6226,9 +6437,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     void get().refreshActive3D();
   },
 
-  toggleLonePairs: () => set((s) => ({ showLonePairs: !s.showLonePairs })),
-  toggleFormalCharges: () => set((s) => ({ showFormalCharges: !s.showFormalCharges })),
-  toggleDelocalizedPi: () => set((s) => ({ showDelocalizedPi: !s.showDelocalizedPi })),
+  toggleLonePairs: () => {
+    set((s) => ({ showLonePairs: !s.showLonePairs }));
+    persistDisplaySnapshotIfEnabled(get());
+  },
+  toggleFormalCharges: () => {
+    set((s) => ({ showFormalCharges: !s.showFormalCharges }));
+    persistDisplaySnapshotIfEnabled(get());
+  },
+  toggleDelocalizedPi: () => {
+    set((s) => ({ showDelocalizedPi: !s.showDelocalizedPi }));
+    persistDisplaySnapshotIfEnabled(get());
+  },
   setReagentFeedDisplayMode: (mode) => {
     try {
       localStorage.setItem('carbene.reagentFeedMode.v1', mode);
@@ -6236,6 +6456,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // ignore
     }
     set({ reagentFeedDisplayMode: mode });
+    persistDisplaySnapshotIfEnabled(get());
   },
   setHydrogenDisplayMode: (mode) => {
     try {
@@ -6244,8 +6465,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // ignore
     }
     set({ hydrogenDisplayMode: mode });
+    persistDisplaySnapshotIfEnabled(get());
   },
-  setCustomAtomDisplay: (patch) =>
+  setCustomAtomDisplay: (patch) => {
     set((s) => {
       const next = { ...s.customAtomDisplay, ...patch };
       try {
@@ -6254,9 +6476,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         // ignore
       }
       return { customAtomDisplay: next };
-    }),
+    });
+    persistDisplaySnapshotIfEnabled(get());
+  },
   setHeatmapMode: (mode) => {
     set({ heatmapMode: mode });
+    persistDisplaySnapshotIfEnabled(get());
     if (mode === 'fukui-nuc' || mode === 'fukui-elec') {
       const s = get();
       const missingIds = s.doc.nodes
@@ -6267,9 +6492,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
     }
   },
-  toggleHbdHbaBadges: () => set((s) => ({ showHbdHbaBadges: !s.showHbdHbaBadges })),
+  toggleHbdHbaBadges: () => {
+    set((s) => ({ showHbdHbaBadges: !s.showHbdHbaBadges }));
+    persistDisplaySnapshotIfEnabled(get());
+  },
   toggleAtomIds: () => set((s) => ({ showAtomIds: !s.showAtomIds })),
-  toggleCipLabels: () => set((s) => ({ showCipLabels: !s.showCipLabels })),
+  toggleCipLabels: () => {
+    set((s) => ({ showCipLabels: !s.showCipLabels }));
+    persistDisplaySnapshotIfEnabled(get());
+  },
   setViewportLayoutMode: (mode) => {
     try {
       if (typeof localStorage !== 'undefined') {
@@ -6279,6 +6510,53 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // ignore
     }
     set({ viewportLayoutMode: mode });
+    persistDisplaySnapshotIfEnabled(get());
+  },
+  setRememberLastWidgets: (enabled) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(REMEMBER_WIDGETS_KEY, enabled ? '1' : '0');
+        if (!enabled) localStorage.removeItem(LAST_WIDGETS_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    set({ rememberLastWidgets: enabled });
+    if (enabled) persistWidgetsSnapshotIfEnabled(get());
+  },
+  setRememberLastDisplay: (enabled) => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(REMEMBER_DISPLAY_KEY, enabled ? '1' : '0');
+        if (!enabled) localStorage.removeItem(LAST_DISPLAY_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    set({ rememberLastDisplay: enabled });
+    if (enabled) persistDisplaySnapshotIfEnabled(get());
+  },
+  setAutosaveIntervalSec: (sec) => {
+    const safe = Math.max(0, Math.min(3600, Math.round(Number.isFinite(sec) ? sec : 30)));
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(AUTOSAVE_INTERVAL_KEY, String(safe));
+      }
+    } catch {
+      // ignore
+    }
+    set({ autosaveIntervalSec: safe });
+  },
+  setAutosaveMaxCount: (count) => {
+    const safe = Math.max(1, Math.min(50, Math.round(Number.isFinite(count) ? count : 5)));
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(AUTOSAVE_MAX_COUNT_KEY, String(safe));
+      }
+    } catch {
+      // ignore
+    }
+    set({ autosaveMaxCount: safe });
   },
   setCardFormulaMode: (mode) => {
     try {
@@ -6535,16 +6813,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
   setHighlightedAtomIds: (ids) => set({ highlightedAtomIds: ids }),
-  setInspectorTab: (tab) => set({ inspectorTab: tab, show3DDrawer: true }),
+  setInspectorTab: (tab) => {
+    set({ inspectorTab: tab, show3DDrawer: true });
+    persistWidgetsSnapshotIfEnabled(get());
+  },
   setCustomCubeData: (cube) => set({ customCubeData: cube }),
   setCustomCubeIsoval: (v) => set({ customCubeIsoval: Math.max(0.002, Math.min(0.2, v)) }),
-  toggle3DDrawer: () =>
-    set((s) => ({
-      show3DDrawer: !s.show3DDrawer,
-    })),
-  toggleStoichBar: () => set((s) => ({ showStoichBar: !s.showStoichBar })),
-  toggleScratchpad: () => set((s) => ({ showScratchpad: !s.showScratchpad })),
-  setShowScratchpad: (open) => set({ showScratchpad: open }),
+  toggle3DDrawer: () => {
+    set((s) => ({ show3DDrawer: !s.show3DDrawer }));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  toggleStoichBar: () => {
+    set((s) => ({ showStoichBar: !s.showStoichBar }));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  toggleScratchpad: () => {
+    set((s) => ({ showScratchpad: !s.showScratchpad }));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  setShowScratchpad: (open) => {
+    set({ showScratchpad: open });
+    persistWidgetsSnapshotIfEnabled(get());
+  },
   updateDocScratchpad: (patch) =>
     set((s) => {
       const prev: CanvasScratchpad = s.doc.scratchpad ?? { text: '', images: [] };
@@ -6559,11 +6849,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, doc: nextDoc } : t)),
       };
     }),
-  toggleCopilotDrawer: () =>
-    set((s) => ({
-      showCopilotDrawer: !s.showCopilotDrawer,
-    })),
-  toggleBatchDrawer: () => set((s) => ({ showBatchDrawer: !s.showBatchDrawer })),
+  toggleCopilotDrawer: () => {
+    set((s) => ({ showCopilotDrawer: !s.showCopilotDrawer }));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
+  toggleBatchDrawer: () => {
+    set((s) => ({ showBatchDrawer: !s.showBatchDrawer }));
+    persistWidgetsSnapshotIfEnabled(get());
+  },
   setShowExportModal: (open) => set({ showExportModal: open }),
   setShowEnginesModal: (open) => set({ showEnginesModal: open }),
   setExportModalTab: (t) => set({ exportModalTab: t }),
@@ -6663,6 +6956,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       modelMirrorMode: s.modelMirrorMode,
       modelMirrorUrls: s.modelMirrorUrls,
       autoCheckUpdate: s.autoCheckUpdate,
+      rememberLastWidgets: s.rememberLastWidgets,
+      rememberLastDisplay: s.rememberLastDisplay,
+      autosaveIntervalSec: s.autosaveIntervalSec,
+      autosaveMaxCount: s.autosaveMaxCount,
       hydrogenDisplayMode: s.hydrogenDisplayMode,
       customAtomDisplay: s.customAtomDisplay,
       showLonePairs: s.showLonePairs,
@@ -6772,6 +7069,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (typeof parsed.showHbdHbaBadges === 'boolean') patch.showHbdHbaBadges = parsed.showHbdHbaBadges;
       if (typeof parsed.autoCheckUpdate === 'boolean') {
         st.setAutoCheckUpdate(parsed.autoCheckUpdate);
+      }
+      if (typeof parsed.rememberLastWidgets === 'boolean') {
+        st.setRememberLastWidgets(parsed.rememberLastWidgets);
+      }
+      if (typeof parsed.rememberLastDisplay === 'boolean') {
+        st.setRememberLastDisplay(parsed.rememberLastDisplay);
+      }
+      if (typeof parsed.autosaveIntervalSec === 'number') {
+        st.setAutosaveIntervalSec(parsed.autosaveIntervalSec);
+      }
+      if (typeof parsed.autosaveMaxCount === 'number') {
+        st.setAutosaveMaxCount(parsed.autosaveMaxCount);
       }
       if (parsed.computeSettings && typeof parsed.computeSettings === 'object') {
         const sanitized = sanitizeComputeEngineSettings(

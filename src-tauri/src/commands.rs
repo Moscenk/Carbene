@@ -1142,8 +1142,12 @@ pub async fn download_onnx_suite_tier(
 }
 
 #[tauri::command]
-pub fn save_crash_autosave(app: AppHandle, snapshot_json: String) -> Result<String, String> {
-    crate::storage::save_crash_autosave_json(&app, &snapshot_json)
+pub fn save_crash_autosave(
+    app: AppHandle,
+    snapshot_json: String,
+    max_count: Option<usize>,
+) -> Result<String, String> {
+    crate::storage::save_crash_autosave_json(&app, &snapshot_json, max_count)
 }
 
 #[tauri::command]

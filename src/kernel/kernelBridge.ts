@@ -631,13 +631,26 @@ export async function dbSaveProject(doc: CanvasDocument): Promise<void> {
 }
 
 const CRASH_AUTOSAVE_KEY = 'carbene_crash_autosave_v1';
+const CRASH_AUTOSAVE_HISTORY_KEY = 'carbene_crash_autosave_history_v1';
 
-export async function saveCrashAutosave(snapshotJson: string): Promise<string | null> {
+export async function saveCrashAutosave(
+  snapshotJson: string,
+  maxCount = 5
+): Promise<string | null> {
+  const safeMax = Math.max(1, Math.min(50, Math.round(maxCount)));
   if (isTauriRuntime()) {
-    return invoke<string>('save_crash_autosave', { snapshotJson });
+    return invoke<string>('save_crash_autosave', { snapshotJson, maxCount: safeMax });
   }
   try {
     localStorage.setItem(CRASH_AUTOSAVE_KEY, snapshotJson);
+    if (safeMax > 1) {
+      const prevRaw = localStorage.getItem(CRASH_AUTOSAVE_HISTORY_KEY);
+      const prev: string[] = prevRaw ? (JSON.parse(prevRaw) as string[]) : [];
+      const next = [...(Array.isArray(prev) ? prev : []), snapshotJson].slice(-(safeMax - 1));
+      localStorage.setItem(CRASH_AUTOSAVE_HISTORY_KEY, JSON.stringify(next));
+    } else {
+      localStorage.removeItem(CRASH_AUTOSAVE_HISTORY_KEY);
+    }
   } catch {
     // ignore quota
   }

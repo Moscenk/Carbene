@@ -144,6 +144,17 @@ jobs:
             echo "Tier 1 core archive not found at $TIER1_URL; building lightweight binary."
           fi
 
+      - name: Resolve Tauri build args (skip WiX MSI on Windows prerelease tags)
+        id: tauri_args
+        shell: bash
+        run: |
+          ARGS="${{ matrix.args }}"
+          if [ "${{ matrix.is_windows }}" = "true" ] && [[ "${{ github.ref_name }}" == *-* ]]; then
+            # WiX MSI 仅允许纯数字预发布版本号（<=65535），对 -beta.1 / -rc.1 等预发布标签改为仅构建 NSIS 安装器
+            ARGS="${ARGS:+$ARGS }--bundles nsis"
+          fi
+          echo "args=${ARGS}" >> "$GITHUB_OUTPUT"
+
       - name: Build Tauri bundles and upload to Release
         uses: tauri-apps/tauri-action@v0
         env:
@@ -155,8 +166,8 @@ jobs:
           releaseName: 'Carbene ${{ github.ref_name }}'
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          args: ${{ steps.tauri_args.outputs.args }}
 
       - name: Build macOS x64 bundle and upload to Release
         if: matrix.is_macos
@@ -170,7 +181,7 @@ jobs:
           releaseName: 'Carbene ${{ github.ref_name }}'
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
           args: --target x86_64-apple-darwin
 
       - name: Package & upload Windows 3-tier portable bundles (Lite / Standard / Extended)

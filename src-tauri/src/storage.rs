@@ -586,7 +586,12 @@ pub fn list_data_subdir_json(app: &AppHandle, subdir: &str) -> Result<Vec<DataJs
 }
 
 /// 将未保存的工作区快照自动保存到 <data_root>/autosave/session_recovery.json（用于意外崩溃恢复）
-pub fn save_crash_autosave_json(app: &AppHandle, snapshot_json: &str) -> Result<String, String> {
+/// 当 max_count > 1 时，同时滚动保留最多 max_count 份带时间戳的历史快照，自动清理超出上限的最旧文件
+pub fn save_crash_autosave_json(
+    app: &AppHandle,
+    snapshot_json: &str,
+    max_count: Option<usize>,
+) -> Result<String, String> {
     let (root, _) = resolve_data_root(app)?;
     let dir = root.join("autosave");
     std::fs::create_dir_all(&dir).map_err(|e| format!("创建 autosave 目录失败: {e}"))?;
@@ -595,6 +600,37 @@ pub fn save_crash_autosave_json(app: &AppHandle, snapshot_json: &str) -> Result<
     std::fs::write(&tmp_path, snapshot_json).map_err(|e| format!("写入自动保存临时文件失败: {e}"))?;
     let _ = std::fs::remove_file(&final_path);
     std::fs::rename(&tmp_path, &final_path).map_err(|e| format!("提交自动保存快照失败: {e}"))?;
+
+    let keep_max = max_count.unwrap_or(5).clamp(1, 50);
+    if keep_max > 1 {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let hist_path = dir.join(format!("session_recovery_{ts}.json"));
+        let _ = std::fs::write(&hist_path, snapshot_json);
+    }
+    // 清理超过上限的旧快照（session_recovery.json 计为最新 1 份，历史文件最多保留 keep_max - 1 份）
+    let max_history = keep_max.saturating_sub(1);
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        let mut hist_files: Vec<std::path::PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with("session_recovery_") && n.ends_with(".json"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        hist_files.sort();
+        if hist_files.len() > max_history {
+            let remove_count = hist_files.len() - max_history;
+            for old in hist_files.into_iter().take(remove_count) {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+    }
     Ok(final_path.to_string_lossy().to_string())
 }
 

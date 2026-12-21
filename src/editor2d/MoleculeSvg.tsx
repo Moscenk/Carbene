@@ -600,7 +600,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             );
           }
 
-          if (bond.order === 2 && bond.stereo === 'DoubleEither') {
+          const isAromaticPiBond = Boolean(delocalizedPi?.aromaticBondIds.has(bond.id));
+          const acyclicPiGroup = delocalizedPi?.acyclicBondMap.get(bond.id);
+
+          if (bond.order === 2 && bond.stereo === 'DoubleEither' && !isAromaticPiBond) {
             const off = 3.2;
             return (
               <g>
@@ -625,9 +628,6 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </g>
             );
           }
-
-          const isAromaticPiBond = Boolean(delocalizedPi?.aromaticBondIds.has(bond.id));
-          const acyclicPiGroup = delocalizedPi?.acyclicBondMap.get(bond.id);
 
           if (acyclicPiGroup || (showDelocalizedPi && bond.is_aromatic && !isAromaticPiBond)) {
             let side = 1;
@@ -878,7 +878,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })}
 
-      {/* 3a. 芳香环内切虚线圆环（开启大 π 键 / 芳香性显示时渲染，悬停显示 Πₘⁿ 提示） */}
+      {/* 3a. 芳香环内切虚线圆环（凸小芳环用无接缝内切虚线圆；凹多边形或大环退回内缩虚线多边形，悬停显示 Πₘⁿ 提示） */}
       {showDelocalizedPi &&
         (delocalizedPi?.aromaticRings ?? []).map((ring, rIdx) => {
           const pts = ring.atomIds
@@ -887,6 +887,54 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           if (pts.length < 3) return null;
           const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
           const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+          // 检验 2D 环多边形是否为严格凸多边形
+          let isConvex = true;
+          let sign = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const p0 = pts[i];
+            const p1 = pts[(i + 1) % pts.length];
+            const p2 = pts[(i + 2) % pts.length];
+            const cross = (p1[0] - p0[0]) * (p2[1] - p1[1]) - (p1[1] - p0[1]) * (p2[0] - p1[0]);
+            if (Math.abs(cross) > 1e-3) {
+              const s = cross > 0 ? 1 : -1;
+              if (sign === 0) sign = s;
+              else if (sign !== s) {
+                isConvex = false;
+                break;
+              }
+            }
+          }
+          // 仅对 3–7 元凸芳环绘制内切虚线圆；凹环或 ≥8 元稠环外周（如薁/大轮烯）绘制内缩虚线多边形，避免被压扁成小圆
+          if (!isConvex || pts.length > 7) {
+            const insetPts = pts
+              .map(([x, y]) => {
+                const vx = cx - x;
+                const vy = cy - y;
+                const len = Math.hypot(vx, vy) || 1;
+                const shrink = Math.min(7.5, len * 0.24);
+                return `${(x + (vx / len) * shrink).toFixed(1)},${(y + (vy / len) * shrink).toFixed(1)}`;
+              })
+              .join(' ');
+            return (
+              <g key={`aromatic-ring-${rIdx}`}>
+                <title>{ring.tooltip}</title>
+                <polygon
+                  points={insetPts}
+                  fill="none"
+                  stroke="var(--cb-bond)"
+                  strokeWidth={1.7}
+                  strokeDasharray="4.5 3.5"
+                  strokeLinejoin="round"
+                />
+                <polygon
+                  points={insetPts}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={9}
+                />
+              </g>
+            );
+          }
           // 取质心到环各边的最小垂距（内切圆半径）乘以 0.68，确保五元/六元/七元及稠环均比例协调
           let minApothem = Infinity;
           for (let i = 0; i < pts.length; i++) {
