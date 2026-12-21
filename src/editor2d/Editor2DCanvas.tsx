@@ -228,6 +228,7 @@ export const Editor2DCanvas: React.FC = () => {
   const [showShortcutHelp, setShowShortcutHelp] = useState(false);
   const draftArrows = useWorkspaceStore((s) => s.draftArrows);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
+  const showFormalCharges = useWorkspaceStore((s) => s.showFormalCharges);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showAtomIds = useWorkspaceStore((s) => s.showAtomIds);
@@ -1339,6 +1340,7 @@ export const Editor2DCanvas: React.FC = () => {
             graph={graph}
             draftArrows={draftArrows}
             showLonePairs={showLonePairs}
+            showFormalCharges={showFormalCharges}
             showGasteigerHeatmap={heatmapMode !== 'none'}
             heatmapMode={heatmapMode}
             showHbdHbaBadges={showHbdHbaBadges}

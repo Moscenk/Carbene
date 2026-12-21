@@ -3199,69 +3199,304 @@ function deduceUniverseSandboxReactionInner(
     n.graph.atoms.some((a) => a.atomic_num === 6)
   );
 
-  // 通用含硫氧化态基团（硫代亚磺酸酯 R–S(=O)–S–R，如大蒜素）+ 强碱（M⁺OH⁻）碱促裂解与歧化提示
-  const hasThiosulfinate = selectedNodes.some((n) => {
-    const g = n.graph;
-    const atomById = new Map(g.atoms.map((a) => [a.id, a]));
-    return g.atoms.some((a) => {
-      if (a.atomic_num !== 16) return false;
-      const nbs = g.bonds
-        .filter((b) => b.from === a.id || b.to === a.id)
-        .map((b) => ({ ord: b.order, nb: atomById.get(b.from === a.id ? b.to : b.from) }));
-      const hasSulfoxideO = nbs.some((x) => x.nb?.atomic_num === 8 && (x.ord === 2 || (x.nb.formal_charge ?? 0) < 0));
-      const hasBondedS = nbs.some((x) => x.nb?.atomic_num === 16 && x.ord === 1);
-      return hasSulfoxideO && hasBondedS;
-    });
-  });
+  // 通用图级重写：任意硫代亚磺酸酯（R¹–S(=O)–S–R²）+ 任意强碱（M⁺OH⁻）碱促亲核裂解与 3:2 歧化
+  // 直接从输入分子图提取真实 R¹/R² 子图与阳离子 M⁺，动态构造严格原子/电荷守恒的二硫化物 + 亚磺酸盐 + 水
+  const thiosulfinateMatch = (() => {
+    for (const n of selectedNodes) {
+      const g = n.graph;
+      const atomById = new Map(g.atoms.map((a) => [a.id, a]));
+      for (const a of g.atoms) {
+        if (a.atomic_num !== 16) continue;
+        const nbs = g.bonds
+          .filter((b) => b.from === a.id || b.to === a.id)
+          .map((b) => ({ bond: b, nb: atomById.get(b.from === a.id ? b.to : b.from) }));
+        const oxPair = nbs.find((x) => x.nb?.atomic_num === 8 && (x.bond.order === 2 || (x.nb.formal_charge ?? 0) < 0));
+        const sPair = nbs.find((x) => x.nb?.atomic_num === 16 && x.bond.order === 1);
+        if (oxPair?.nb && sPair?.nb) {
+          return { node: n, sOxId: a.id, oOxId: oxPair.nb.id, sThioId: sPair.nb.id, ssBondId: sPair.bond.id };
+        }
+      }
+    }
+    return null;
+  })();
   const strongHydroxideNode = selectedNodes.find((n) => {
     const f = computeSummary(n.graph).formula;
-    return f === 'HLiO' || f === 'HNaO' || f === 'HKO' || f === 'HO-' || /氢氧化(锂|钠|钾)|LiOH|NaOH|KOH/i.test(n.title);
+    return f === 'HLiO' || f === 'HNaO' || f === 'HKO' || f === 'HRbO' || f === 'HCsO' || f === 'HO-' || /氢氧化(锂|钠|钾|铷|铯)|LiOH|NaOH|KOH|RbOH|CsOH/i.test(n.title);
   });
-  if (hasThiosulfinate && strongHydroxideNode) {
-    const isLiOHInAprotic =
-      (computeSummary(strongHydroxideNode.graph).formula === 'HLiO' || /氢氧化锂|LiOH/i.test(strongHydroxideNode.title)) &&
-      (cond.solvent === 'dmf' || cond.solvent === 'dmso' || cond.solvent === 'acetonitrile' || cond.solvent === 'anhydrous_thf' || cond.solvent === 'dcm');
-    const heteroNote = isLiOHInAprotic
-      ? `注意：无水 LiOH 在极性非质子溶剂（${cond.solvent.toUpperCase()}）中溶解度极低，通常以悬浮固体形式存在，表观反应速率受固–液界面传质与痕量水分显著影响（若含微量水或加热，OH⁻ 还将缓慢碱解溶剂）。`
-      : '';
-    return {
-      matched: false,
-      title: '硫代亚磺酸酯碱促裂解与歧化（多路径竞争）',
-      summary: `含硫代亚磺酸酯基团（R–S(=O)–S–R）与强碱（${strongHydroxideNode.title}）在 ${cond.tempK} K 下不会发生单步脱氧，而是沿碱促亲核裂解与歧化多路径竞争：OH⁻ 进攻 S=O 生成亚磺酸盐（R–SO₂⁻）与硫醇（R–SH），整体歧化生成二硫化物（R–S–S–R，如二烯丙基二硫醚 DADS）与亚磺酸盐（3 R–S(=O)–S–R + 2 MOH → 2 R–S–S–R + 2 R–SO₂M + H₂O）。${heteroNote}`,
-      confidenceTier: 'competing',
-      curvedArrowSuggestions: hasTmComplex ? [] : layer0.curvedArrowSuggestions,
-      recommendedSolvent: layer0.recommendedSolvent,
-      conditionsUsed: cond,
-      competingPathways: [
-        {
-          label: '碱促亲核裂解与歧化（主路径）',
-          estimatedShare: '主产物家族',
-          mechanism: 'OH⁻ 进攻亚磺酰硫（S=O）发生亲核裂解并伴随质子转移与歧化，氧原子固定在 +2 价亚磺酸盐（R–SO₂⁻）而非游离氧原子逸出。',
-          sideProducts: 'R–S–S–R（如 DADS）+ R–SO₂M + H₂O',
-          severity: 'info',
-        },
-        {
-          label: 'α-去质子 β-消除与烯丙基双键异构化',
-          estimatedShare: '竞争副路径',
-          mechanism: '烯丙基与 S=O 双重活化的 α-H 易被强碱拔除，经 β-消除产生硫代丙烯醛并二聚为乙烯基二噻英，或发生烯丙基 → 1-丙烯基双键异构化。',
-          sideProducts: '乙烯基二噻英类、E/Z-烯丙基-1-丙烯基二硫醚',
-          severity: 'warning',
-        },
-        ...(isLiOHInAprotic
-          ? [
-              {
-                label: '非均相溶解度受限与溶剂碱解风险',
-                estimatedShare: '相态/传质限制',
-                mechanism: '无水 LiOH 在非质子溶剂中主要呈悬浮固体，反应高度依赖痕量水分或升温；湿 DMF 中 OH⁻ 还可缓慢碱解 DMF 生成甲酸锂与二甲胺。',
-                sideProducts: 'HCOOLi + Me₂NH（含水/加热时）',
-                severity: 'warning' as const,
-              },
-            ]
-          : []),
-      ],
-      newNodes: [],
-      newEdges: [],
+  if (thiosulfinateMatch && strongHydroxideNode && thiosulfinateMatch.node.id !== strongHydroxideNode.id) {
+    const { node: tsNode, sOxId, oOxId, sThioId, ssBondId } = thiosulfinateMatch;
+    const gTs = tsNode.graph;
+    // BFS 提取切断 S(=O)–S 键后的两个半片子图：frag1 含 R¹–S(=O)，frag2 含 R²–S
+    const collectSide = (startId: number): Set<number> => {
+      const visited = new Set<number>([startId]);
+      const queue = [startId];
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        for (const b of gTs.bonds) {
+          if (b.id === ssBondId) continue;
+          const nxt = b.from === cur ? b.to : b.to === cur ? b.from : -1;
+          if (nxt !== -1 && !visited.has(nxt)) {
+            visited.add(nxt);
+            queue.push(nxt);
+          }
+        }
+      }
+      return visited;
     };
+    const side1 = collectSide(sOxId);
+    const side2 = collectSide(sThioId);
+    // 仅当 S–S 键非环内键（两侧不连通）时执行通用开链图重写
+    if (!side1.has(sThioId)) {
+      const cloneSubgraph = (
+        src: ChemGraph,
+        keepIds: Set<number>,
+        idOffset: number,
+        dx: number,
+        dy: number,
+        mirrorX = false
+      ) => {
+        const idMap = new Map<number, number>();
+        let nextAtomId = idOffset;
+        const pivot = src.atoms.find((a) => keepIds.has(a.id));
+        const px = pivot?.pos_2d[0] ?? 0;
+        const atoms = src.atoms
+          .filter((a) => keepIds.has(a.id))
+          .map((a) => {
+            const nid = nextAtomId++;
+            idMap.set(a.id, nid);
+            const x = mirrorX ? px - (a.pos_2d[0] - px) + dx : a.pos_2d[0] + dx;
+            return { ...a, id: nid, pos_2d: [x, a.pos_2d[1] + dy] as [number, number], pos_3d: null };
+          });
+        let nextBondId = idOffset * 10;
+        const bonds = src.bonds
+          .filter((b) => keepIds.has(b.from) && keepIds.has(b.to))
+          .map((b) => ({
+            ...b,
+            id: nextBondId++,
+            from: idMap.get(b.from)!,
+            to: idMap.get(b.to)!,
+          }));
+        return { atoms, bonds, idMap };
+      };
+
+      // 提取强碱中的金属阳离子（若为裸 OH- 则无阳离子）
+      const metalAtom = strongHydroxideNode.graph.atoms.find((a) =>
+        [3, 11, 19, 37, 55].includes(a.atomic_num)
+      );
+      const metalSym = metalAtom ? elementByNum(metalAtom.atomic_num).symbol : '';
+      const metalZhMap: Record<number, string> = { 3: '锂', 11: '钠', 19: '钾', 37: '铷', 55: '铯' };
+      const metalZh = metalAtom ? (metalZhMap[metalAtom.atomic_num] ?? metalSym) : '';
+
+      const blankOverlays = () => ({
+        ...gTs.overlays,
+        partial_charges: [],
+        fukui_nucleophilic: [],
+        fukui_electrophilic: [],
+        hbd_atoms: [],
+        hba_atoms: [],
+      });
+
+      // 构造二硫化物 R²–S–S–R²
+      const makeDisulfide = (id: string, leftIds: Set<number>, leftSId: number, rightIds: Set<number>, rightSId: number): ChemGraph => {
+        const p1 = cloneSubgraph(gTs, leftIds, 1, 0, 0, false);
+        const s1New = p1.idMap.get(leftSId)!;
+        const s1Pos = p1.atoms.find((a) => a.id === s1New)!.pos_2d;
+        const rSOrig = gTs.atoms.find((a) => a.id === rightSId)!.pos_2d;
+        const p2 = cloneSubgraph(gTs, rightIds, 100, s1Pos[0] + 1.55 - rSOrig[0], s1Pos[1] - rSOrig[1], true);
+        const s2New = p2.idMap.get(rightSId)!;
+        const raw: ChemGraph = {
+          id,
+          revision: 1,
+          atoms: [...p1.atoms, ...p2.atoms],
+          bonds: [...p1.bonds, ...p2.bonds, { id: 9999, from: s1New, to: s2New, order: 1, stereo: 'None' }],
+          overlays: blankOverlays(),
+        };
+        return analyzeGraphLocal(raw, false).graph;
+      };
+
+      // 构造亚磺酸盐 R¹–S(=O)–O⁻ M⁺
+      const makeSulfinate = (id: string): ChemGraph => {
+        const p1 = cloneSubgraph(gTs, side1, 1, 0, 0, false);
+        const sNew = p1.idMap.get(sOxId)!;
+        const sPos = p1.atoms.find((a) => a.id === sNew)!.pos_2d;
+        const oNewId = 200;
+        const atoms = [
+          ...p1.atoms,
+          {
+            id: oNewId,
+            atomic_num: 8,
+            formal_charge: -1,
+            radical_electrons: 0,
+            pos_2d: [sPos[0] + 1.4, sPos[1] - 0.6] as [number, number],
+            pos_3d: null,
+            implicit_h: 0,
+            lone_pairs: 3,
+          },
+          ...(metalAtom
+            ? [
+                {
+                  id: 201,
+                  atomic_num: metalAtom.atomic_num,
+                  formal_charge: 1,
+                  radical_electrons: 0,
+                  pos_2d: [sPos[0] + 2.8, sPos[1] - 0.6] as [number, number],
+                  pos_3d: null,
+                  implicit_h: 0,
+                  lone_pairs: 0,
+                },
+              ]
+            : []),
+        ];
+        const raw: ChemGraph = {
+          id,
+          revision: 1,
+          atoms,
+          bonds: [...p1.bonds, { id: 9998, from: sNew, to: oNewId, order: 1, stereo: 'None' }],
+          overlays: blankOverlays(),
+        };
+        return analyzeGraphLocal(raw, false).graph;
+      };
+
+      // 构造水 H₂O
+      const waterGraph = analyzeGraphLocal(
+        {
+          id: 'ts_h2o',
+          revision: 1,
+          atoms: [
+            {
+              id: 1,
+              atomic_num: 8,
+              formal_charge: 0,
+              radical_electrons: 0,
+              pos_2d: [0, 0],
+              pos_3d: null,
+              implicit_h: 2,
+              lone_pairs: 2,
+            },
+          ],
+          bonds: [],
+          overlays: blankOverlays(),
+        },
+        false
+      ).graph;
+
+      // 判断 R¹ 与 R² 是否对称（对比去掉 O 后的原子式）
+      const side1NoO = new Set([...side1].filter((id) => id !== oOxId));
+      const f1 = computeSummary(analyzeGraphLocal({ id: 'tmp1', revision: 1, ...cloneSubgraph(gTs, side1NoO, 1, 0, 0), overlays: blankOverlays() }, false).graph).formula;
+      const f2 = computeSummary(analyzeGraphLocal({ id: 'tmp2', revision: 1, ...cloneSubgraph(gTs, side2, 1, 0, 0), overlays: blankOverlays() }, false).graph).formula;
+      const isSymmetric = f1 === f2;
+
+      const disulfideMain = makeDisulfide('ts_disulfide_22', side2, sThioId, side2, sThioId);
+      const sulfinateGraph = makeSulfinate('ts_sulfinate');
+
+      const newNodes: SandboxDeductionResult['newNodes'] = [];
+      const productRefs: string[] = [];
+      const productCoeffs: number[] = [];
+
+      if (isSymmetric) {
+        newNodes.push({
+          tempKey: 'ts_disulfide',
+          title: '二硫化物产物',
+          notes: '由硫代亚磺酸酯碱促歧化生成的对称二硫醚（R–S–S–R）',
+          graph: disulfideMain,
+        });
+        productRefs.push('new:ts_disulfide');
+        productCoeffs.push(2);
+      } else {
+        const disulfideCross = makeDisulfide('ts_disulfide_12', side1NoO, sOxId, side2, sThioId);
+        newNodes.push(
+          {
+            tempKey: 'ts_disulfide_sym',
+            title: '对称二硫化物产物',
+            notes: '由 R²–S⁻ 歧化偶联生成的对称二硫醚（R²–S–S–R²）',
+            graph: disulfideMain,
+          },
+          {
+            tempKey: 'ts_disulfide_cross',
+            title: '不对称二硫化物产物',
+            notes: '由 R¹–S 与 R²–S 交叉偶联生成的二硫醚（R¹–S–S–R²）',
+            graph: disulfideCross,
+          }
+        );
+        productRefs.push('new:ts_disulfide_sym', 'new:ts_disulfide_cross');
+        productCoeffs.push(1, 1);
+      }
+
+      newNodes.push(
+        {
+          tempKey: 'ts_sulfinate',
+          title: metalZh ? `亚磺酸${metalZh}` : '亚磺酸根阴离子',
+          notes: `由 OH⁻ 进攻亚磺酰硫（S=O）裂解并氧化生成的亚磺酸盐（R¹–SO₂⁻${metalSym ? ` ${metalSym}⁺` : ''}）`,
+          graph: sulfinateGraph,
+        },
+        {
+          tempKey: 'ts_water',
+          title: '水',
+          notes: '碱促歧化质子转移副产物 H₂O',
+          graph: waterGraph,
+        }
+      );
+      productRefs.push('new:ts_sulfinate', 'new:ts_water');
+      productCoeffs.push(2, 1);
+
+      const isLiOHInAprotic =
+        (computeSummary(strongHydroxideNode.graph).formula === 'HLiO' || /氢氧化锂|LiOH/i.test(strongHydroxideNode.title)) &&
+        (cond.solvent === 'dmf' || cond.solvent === 'dmso' || cond.solvent === 'acetonitrile' || cond.solvent === 'anhydrous_thf' || cond.solvent === 'dcm');
+      const heteroNote = isLiOHInAprotic
+        ? `注意：无水 LiOH 在极性非质子溶剂（${cond.solvent.toUpperCase()}）中溶解度极低，通常以悬浮固体形式存在，表观反应速率受固–液界面传质与痕量水分显著影响（若含微量水或加热，OH⁻ 还将缓慢碱解溶剂）。`
+        : '';
+
+      return {
+        matched: true,
+        stage2Resolved: true,
+        title: '硫代亚磺酸酯碱促裂解与歧化',
+        summary: `硫代亚磺酸酯（${tsNode.title}，R–S(=O)–S–R）与强碱（${strongHydroxideNode.title}）在 ${cond.tempK} K 下按 3:2 发生碱促亲核裂解与歧化：OH⁻ 进攻亚磺酰硫（S=O）断裂 S–S 键，氧原子固定为亚磺酸盐（R–SO₂⁻），另一侧生成二硫化物（R–S–S–R）与水（3 R–S(=O)–S–R + 2 MOH → 2 R–S–S–R + 2 R–SO₂M + H₂O，严格原子与电荷守恒）。${heteroNote}`,
+        confidenceTier: 'competing',
+        curvedArrowSuggestions: hasTmComplex ? [] : layer0.curvedArrowSuggestions,
+        recommendedSolvent: layer0.recommendedSolvent,
+        conditionsUsed: cond,
+        competingPathways: [
+          {
+            label: '碱促亲核裂解与歧化（主路径，已生成配平产物）',
+            estimatedShare: '主产物家族',
+            mechanism: 'OH⁻ 进攻亚磺酰硫（S=O）发生亲核裂解并伴随质子转移与歧化，氧原子固定在亚磺酸盐（R–SO₂⁻）而非游离氧逸出。',
+            sideProducts: `二硫化物 + 亚磺酸${metalZh || '盐'} + H₂O`,
+            severity: 'info',
+          },
+          {
+            label: 'α-去质子 β-消除与烯丙基双键异构化',
+            estimatedShare: '竞争副路径',
+            mechanism: '若 α-C 上存在活化氢（如烯丙基），强碱还可诱发 β-消除生成硫代羰基中间体并二聚或双键异构化。',
+            sideProducts: '乙烯基二噻英类、双键异构体',
+            severity: 'warning',
+          },
+          ...(isLiOHInAprotic
+            ? [
+                {
+                  label: '非均相溶解度受限与溶剂碱解风险',
+                  estimatedShare: '相态/传质限制',
+                  mechanism: '无水 LiOH 在非质子溶剂中主要呈悬浮固体，反应高度依赖痕量水分或升温；湿 DMF 中 OH⁻ 还可缓慢碱解 DMF 生成甲酸锂与二甲胺。',
+                  sideProducts: 'HCOOLi + Me₂NH（含水/加热时）',
+                  severity: 'warning' as const,
+                },
+              ]
+            : []),
+        ],
+        newNodes,
+        newEdges: [
+          {
+            reactantRefs: [`existing:${tsNode.id}`, `existing:${strongHydroxideNode.id}`],
+            reactantCoeffs: [3, 2],
+            productRefs,
+            productCoeffs,
+            stepLabel: formatShortReactionLabel('硫代亚磺酸酯碱促裂解与歧化'),
+            reagentsText: `${cond.tempK} K · ${cond.solvent}`,
+            yieldPercent: 78,
+            arrowKind: 'forward',
+          },
+        ],
+      };
+    }
   }
 
   const effectiveArrows = hasTmComplex ? [] : layer0.curvedArrowSuggestions;

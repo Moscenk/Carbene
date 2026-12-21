@@ -31,6 +31,7 @@ interface MoleculeSvgProps {
   customAtomDisplay?: CustomAtomDisplayOptions;
   draftArrows?: CurvedArrowOp[];
   showLonePairs?: boolean;
+  showFormalCharges?: boolean;
   showGasteigerHeatmap?: boolean;
   heatmapMode?: 'none' | 'gasteiger' | 'fukui-nuc' | 'fukui-elec';
   showHbdHbaBadges?: boolean;
@@ -63,6 +64,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   customAtomDisplay: customAtomDisplayProp,
   draftArrows = [],
   showLonePairs = true,
+  showFormalCharges = true,
   showGasteigerHeatmap = false,
   heatmapMode,
   showHbdHbaBadges = true,
@@ -1072,21 +1074,36 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </text>
             )}
 
-            {/* 金属单质/零价金属中心在开启孤对电子显示时的右上角星号提示（鼠标悬停解释原因） */}
+            {/* 过渡金属 / 零价金属在开启孤对电子显示时的紧致小 × 提示（自动避让形式电荷圆标） */}
             {showLonePairs &&
               label.visible &&
-              atom.formal_charge === 0 &&
-              (atom.atomic_num === 3 ||
-                atom.atomic_num === 4 ||
-                atom.atomic_num === 11 ||
-                atom.atomic_num === 12 ||
-                atom.atomic_num === 13 ||
-                atom.atomic_num === 19 ||
-                atom.atomic_num === 20 ||
-                (atom.atomic_num >= 21 && atom.atomic_num <= 31) ||
-                (atom.atomic_num >= 37 && atom.atomic_num <= 50) ||
-                (atom.atomic_num >= 55 && atom.atomic_num <= 83) ||
-                atom.atomic_num >= 87) && (() => {
+              (() => {
+                const z = atom.atomic_num;
+                const isTransitionOrFBlock =
+                  (z >= 21 && z <= 30) ||
+                  (z >= 39 && z <= 48) ||
+                  (z >= 57 && z <= 80) ||
+                  (z >= 89 && z <= 112);
+                const isZeroValentMainGroupMetal =
+                  atom.formal_charge === 0 &&
+                  (z === 3 ||
+                    z === 4 ||
+                    z === 11 ||
+                    z === 12 ||
+                    z === 13 ||
+                    z === 19 ||
+                    z === 20 ||
+                    z === 31 ||
+                    z === 37 ||
+                    z === 38 ||
+                    z === 49 ||
+                    z === 50 ||
+                    z === 55 ||
+                    z === 56 ||
+                    (z >= 81 && z <= 83) ||
+                    z === 87 ||
+                    z === 88);
+                if (!isTransitionOrFBlock && !isZeroValentMainGroupMetal) return null;
                 const METAL_CONFIG: Record<number, string> = {
                   3: '[He] 2s¹',
                   11: '[Ne] 3s¹',
@@ -1106,26 +1123,32 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   78: '[Xe] 4f¹⁴ 5d⁹ 6s¹',
                   79: '[Xe] 4f¹⁴ 5d¹⁰ 6s¹',
                 };
-                const cfg = METAL_CONFIG[atom.atomic_num];
-                const tip = `${label.symbol} 为金属元素${cfg ? `（基态价层 ${cfg}）` : ''}：其价电子以金属键离域或过渡金属 d/s 轨道形式存在，不按主族路易斯八隅体孤对电子点绘制。`;
+                const cfg = METAL_CONFIG[z];
+                const tip = `${label.symbol} 为${isTransitionOrFBlock ? '过渡/内过渡金属' : '零价金属'}元素${cfg ? `（基态价层 ${cfg}）` : ''}：其价电子以 d/f 轨道或金属键离域形式存在，不按主族路易斯八隅体孤对电子点绘制。`;
+                // 若右上角被形式电荷圆标占用，则自动改放到左上角紧贴元素符号外侧（不碰撞字母也不被挡住）
+                const upperRightBlocked = Boolean(
+                  showFormalCharges && chargeText && chargePos && chargePos.x > x && chargePos.y < y + 3
+                );
+                const mx = upperRightBlocked ? x - symHalfW - 1.2 : x + symHalfW + 1.2;
+                const my = y - 3.2;
                 return (
                   <g className="cursor-help">
                     <title>{tip}</title>
                     <circle
-                      cx={x + symHalfW + 3}
-                      cy={y - 5.5}
-                      r={5.5}
+                      cx={upperRightBlocked ? mx - 2.5 : mx + 2.5}
+                      cy={my - 2.5}
+                      r={5}
                       fill="transparent"
                     />
                     <text
-                      x={x + symHalfW + 1}
-                      y={y - 2}
-                      textAnchor="start"
+                      x={mx}
+                      y={my}
+                      textAnchor={upperRightBlocked ? 'end' : 'start'}
                       fill="var(--cb-accent)"
-                      fontSize={11}
+                      fontSize={9.5}
                       fontWeight={700}
                     >
-                      *
+                      ×
                     </text>
                   </g>
                 );
@@ -1146,8 +1169,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               />
             ))}
 
-            {/* 形式电荷徽章（统一 2D 避碰布局） */}
-            {chargeText && chargePos && (
+            {/* 形式电荷徽章（统一 2D 避碰布局，受外观显示栏开关控制） */}
+            {showFormalCharges && chargeText && chargePos && (
               <g transform={`translate(${chargePos.x}, ${chargePos.y})`} className="pointer-events-none">
                 <circle
                   r={7.5}

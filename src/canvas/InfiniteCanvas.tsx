@@ -177,6 +177,7 @@ export const InfiniteCanvas: React.FC = () => {
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
+  const showFormalCharges = useWorkspaceStore((s) => s.showFormalCharges);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
@@ -288,6 +289,7 @@ export const InfiniteCanvas: React.FC = () => {
   const displayBtnRef = useRef<HTMLButtonElement>(null);
   const displayPortalRef = useRef<HTMLDivElement>(null);
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
+  const toggleFormalCharges = useWorkspaceStore((s) => s.toggleFormalCharges);
   const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
   const toggleHbdHbaBadges = useWorkspaceStore((s) => s.toggleHbdHbaBadges);
   const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
@@ -2963,6 +2965,7 @@ export const InfiniteCanvas: React.FC = () => {
                               <MoleculeSvg
                                 graph={card.graph}
                                 showLonePairs={showLonePairs}
+                                showFormalCharges={showFormalCharges}
                               />
                             </svg>
                           </div>
@@ -3382,6 +3385,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <MoleculeSvg
                         graph={node.graph}
                         showLonePairs={showLonePairs}
+                        showFormalCharges={showFormalCharges}
                         showGasteigerHeatmap={heatmapMode !== 'none'}
                         heatmapMode={heatmapMode}
                         showHbdHbaBadges={showHbdHbaBadges}
@@ -4915,6 +4919,7 @@ export const InfiniteCanvas: React.FC = () => {
                                   <MoleculeSvg
                                     graph={inter.graph}
                                     showLonePairs={showLonePairs}
+                                    showFormalCharges={showFormalCharges}
                                   />
                                 </svg>
                               </div>
@@ -4937,6 +4942,7 @@ export const InfiniteCanvas: React.FC = () => {
                                     <MoleculeSvg
                                       graph={inter.counterionGraph}
                                       showLonePairs={showLonePairs}
+                                      showFormalCharges={showFormalCharges}
                                     />
                                   </svg>
                                 </div>
@@ -6292,6 +6298,7 @@ export const InfiniteCanvas: React.FC = () => {
                 </div>
                 {[
                   { label: '孤对电子', checked: showLonePairs, onToggle: toggleLonePairs },
+                  { label: '形式电荷 (+ / −)', checked: showFormalCharges, onToggle: toggleFormalCharges },
                   { label: '手性中心标注 (R / S)', checked: showCipLabels, onToggle: toggleCipLabels },
                   { label: '氢键给体 / 受体 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
                 ].map((item) => (

@@ -1118,6 +1118,7 @@ export interface WorkspaceState {
 
   // 视觉叠层与可折叠抽屉（统一工作区，永不锁死功能）
   showLonePairs: boolean;
+  showFormalCharges: boolean;
   hydrogenDisplayMode: HydrogenDisplayMode;
   customAtomDisplay: CustomAtomDisplayOptions;
   heatmapMode: HeatmapMode;
@@ -1443,6 +1444,7 @@ export interface WorkspaceState {
 
   // 叠层、3D 与抽屉开关
   toggleLonePairs: () => void;
+  toggleFormalCharges: () => void;
   setHydrogenDisplayMode: (mode: HydrogenDisplayMode) => void;
   setCustomAtomDisplay: (patch: Partial<CustomAtomDisplayOptions>) => void;
   setHeatmapMode: (mode: HeatmapMode) => void;
@@ -1764,6 +1766,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   mechanismError: null,
 
   showLonePairs: true,
+  showFormalCharges: true,
   hydrogenDisplayMode: (() => {
     try {
       const saved = localStorage.getItem('carbene.hDisplayMode.v1');
@@ -5829,12 +5832,29 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       statusMessage: label || '结构已更新',
     }));
     // 200 ms 防抖同步至多功能查看器（3D 构象 / NMR / pKa / OCL），避免连续点击 2D 编辑时重复重算卡顿
-    const win = globalThis as unknown as { __cbLiveSync3DTimer?: ReturnType<typeof setTimeout> | null };
+    const win = globalThis as unknown as {
+      __cbLiveSync3DTimer?: ReturnType<typeof setTimeout> | null;
+      __cbAutoNameTimer?: ReturnType<typeof setTimeout> | null;
+    };
     if (win.__cbLiveSync3DTimer) clearTimeout(win.__cbLiveSync3DTimer);
     win.__cbLiveSync3DTimer = setTimeout(() => {
       win.__cbLiveSync3DTimer = null;
       void get().refreshActive3D();
     }, 200);
+    // 手绘新分子卡片自动命名（450 ms 防抖，仅当标题仍为通用占位名时自动回填，绝不覆盖用户手动重命名）
+    if (
+      analyzed.graph.atoms.length > 0 &&
+      /^(?:未命名|新分子|未知)/.test(targetNode.title.trim())
+    ) {
+      if (win.__cbAutoNameTimer) clearTimeout(win.__cbAutoNameTimer);
+      const nid = activeNodeId;
+      const expected = targetNode.title;
+      const gSnap = analyzed.graph;
+      win.__cbAutoNameTimer = setTimeout(() => {
+        win.__cbAutoNameTimer = null;
+        scheduleNodeNameEnrichment(nid, expected, gSnap, set);
+      }, 450);
+    }
   },
 
   cycleBondOrder: async (bondId) => {
@@ -6065,6 +6085,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   toggleLonePairs: () => set((s) => ({ showLonePairs: !s.showLonePairs })),
+  toggleFormalCharges: () => set((s) => ({ showFormalCharges: !s.showFormalCharges })),
   setHydrogenDisplayMode: (mode) => {
     try {
       localStorage.setItem('carbene.hDisplayMode.v1', mode);
@@ -6494,6 +6515,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       hydrogenDisplayMode: s.hydrogenDisplayMode,
       customAtomDisplay: s.customAtomDisplay,
       showLonePairs: s.showLonePairs,
+      showFormalCharges: s.showFormalCharges,
       showCipLabels: s.showCipLabels,
       showHbdHbaBadges: s.showHbdHbaBadges,
       heatmapMode: s.heatmapMode,
@@ -6584,6 +6606,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       const patch: Partial<WorkspaceState> = {};
       if (typeof parsed.showLonePairs === 'boolean') patch.showLonePairs = parsed.showLonePairs;
+      if (typeof parsed.showFormalCharges === 'boolean') patch.showFormalCharges = parsed.showFormalCharges;
       if (typeof parsed.showCipLabels === 'boolean') patch.showCipLabels = parsed.showCipLabels;
       if (typeof parsed.showHbdHbaBadges === 'boolean') patch.showHbdHbaBadges = parsed.showHbdHbaBadges;
       if (typeof parsed.autoCheckUpdate === 'boolean') {
