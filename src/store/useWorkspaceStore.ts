@@ -31,6 +31,7 @@ import {
 import {
   autoCompleteSmallByproducts,
   type CurvedArrowSuggestionLocal,
+  type SolventConflictReport,
   type SolventRecommendation,
 } from '../kernel/propertyReactivityEngine';
 import { runStage2ReactionVerification } from '../kernel/stage2Verification';
@@ -1316,6 +1317,7 @@ export interface WorkspaceState {
     mechanismStages?: MechanismStageSummary[];
     intermediates?: ReactionIntermediateBlueprint[];
     recommendedSolvent?: SolventRecommendation;
+    solventConflict?: SolventConflictReport;
     conditionsUsed?: SandboxReactionConditions;
     competingPathways?: CompetingPathwayNote[];
     stage1Products?: Array<{
@@ -2711,7 +2713,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ? {
                 ...s.lastSandboxReport,
                 isStale: true,
-                // 条件变更后立即清空旧能垒与旧二阶段报告，杜绝旧参数能垒残留
+                // 条件变更后立即清空旧能垒、旧溶剂冲突卡片与旧二阶段报告，杜绝旧参数残留
+                solventConflict:
+                  patch.solvent !== undefined && patch.solvent !== prevUsed?.solvent
+                    ? undefined
+                    : s.lastSandboxReport.solventConflict,
                 deltaGDaggerKjMol: undefined,
                 halfLifeLabel: undefined,
                 stage2Report: undefined,
@@ -2794,6 +2800,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           halfLifeLabel: res.halfLifeLabel,
           curvedArrowSuggestions: res.curvedArrowSuggestions,
           recommendedSolvent: res.recommendedSolvent,
+          solventConflict: res.solventConflict,
           conditionsUsed: res.conditionsUsed ?? mergedCond,
           competingPathways: res.competingPathways,
           stage1Products: res.suggestedNodes

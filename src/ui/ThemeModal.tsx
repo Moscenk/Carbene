@@ -1181,7 +1181,7 @@ export const ThemeModal: React.FC = () => {
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                当前 v{updateInfo?.currentVersion ?? '0.9.9'}
+                当前 v{updateInfo?.currentVersion ?? '0.9.10'}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">

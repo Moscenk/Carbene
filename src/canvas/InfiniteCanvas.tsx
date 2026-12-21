@@ -83,7 +83,10 @@ import {
   SANDBOX_TEMP_K_MIN,
   type SandboxSolvent,
 } from '../kernel/universalReactionSandbox';
-import { recommendOptimalSolvent } from '../kernel/propertyReactivityEngine';
+import {
+  inspectSolventReagentConflicts,
+  recommendOptimalSolvent,
+} from '../kernel/propertyReactivityEngine';
 import { resolveCanonicalReactionName } from '../kernel/reactionNameRegistry';
 import { matchVisualMechanismForEdge } from '../kernel/mechanismVisualAtlas';
 import {
@@ -664,6 +667,12 @@ export const InfiniteCanvas: React.FC = () => {
     sandboxConditions.wavelengthNm,
     sandboxConditions.lightMode,
   ]);
+  // 第一遍实时溶剂相容性预检（多选阶段即可 <1ms 预警，不必等推演结束才发现溶剂冲突）
+  const liveSolventConflict = useMemo(() => {
+    const picked = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
+    if (picked.length === 0) return null;
+    return inspectSolventReagentConflicts(picked, sandboxConditions.solvent, sandboxConditions.tempK);
+  }, [doc.nodes, selectedNodeIds, sandboxConditions.solvent, sandboxConditions.tempK]);
   const connectNodesWithReaction = useWorkspaceStore((s) => s.connectNodesWithReaction);
   const connectSelectedNodesSequentially = useWorkspaceStore((s) => s.connectSelectedNodesSequentially);
   const spawnReactionStepFromNode = useWorkspaceStore((s) => s.spawnReactionStepFromNode);
@@ -1000,6 +1009,12 @@ export const InfiniteCanvas: React.FC = () => {
   const dropTargetRef = useRef<DirectDropTarget | null>(null);
 
   const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
+  const activeCanvasSolventConflict =
+    rawLastSandboxReport?.solventConflict &&
+    rawLastSandboxReport.solventConflict.solvent === sandboxConditions.solvent &&
+    rawLastSandboxReport.solventConflict.offendingNodeIds.some((id) => nodeMap.has(id))
+      ? rawLastSandboxReport.solventConflict
+      : null;
   const edgeIntermediatesMap = useMemo(() => {
     const localNodeMap = new Map(doc.nodes.map((n) => [n.id, n]));
     const map = new Map<string, ReactionIntermediateBlueprint[]>();
@@ -2571,7 +2586,111 @@ export const InfiniteCanvas: React.FC = () => {
               />
             );
           })()}
+
+          {/* 溶剂副反应红框虚线连线（仅连接至发生冲突的反应物，不污染 doc.nodes/doc.edges） */}
+          {activeCanvasSolventConflict && (() => {
+            const offendingNodes = activeCanvasSolventConflict.offendingNodeIds
+              .map((id) => nodeMap.get(id))
+              .filter((n): n is CanvasNode => Boolean(n));
+            if (offendingNodes.length === 0) return null;
+            const minX = Math.min(...offendingNodes.map((n) => n.x));
+            const avgY =
+              offendingNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / offendingNodes.length;
+            const sx = minX - 270 + 216;
+            const sy = avgY;
+            return (
+              <g key="solvent-conflict-links">
+                {offendingNodes.map((target) => {
+                  const tx = target.x;
+                  const ty = target.y + CARD_H / 2;
+                  const mx = (sx + tx) / 2;
+                  const my = (sy + ty) / 2;
+                  return (
+                    <g key={`sc-link-${target.id}`}>
+                      <path
+                        d={`M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ty}, ${tx} ${ty}`}
+                        fill="none"
+                        stroke="#f43f5e"
+                        strokeWidth={2.6}
+                        strokeDasharray="6 4"
+                      />
+                      <circle cx={tx} cy={ty} r={4.5} fill="#f43f5e" />
+                      <rect
+                        x={mx - 42}
+                        y={my - 11}
+                        width={84}
+                        height={22}
+                        rx={11}
+                        fill="#4c0519"
+                        stroke="#f43f5e"
+                        strokeWidth={1.2}
+                      />
+                      <text
+                        x={mx}
+                        y={my + 4}
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight={700}
+                        fill="#ffe4e6"
+                      >
+                        溶剂副反应
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })()}
         </svg>
+
+        {/* 画布只读红框溶剂副反应预警卡片（仅在致命溶剂冲突推演后展示，切换安全溶剂自动消失） */}
+        {activeCanvasSolventConflict && (() => {
+          const offendingNodes = activeCanvasSolventConflict.offendingNodeIds
+            .map((id) => nodeMap.get(id))
+            .filter((n): n is CanvasNode => Boolean(n));
+          if (offendingNodes.length === 0) return null;
+          const minX = Math.min(...offendingNodes.map((n) => n.x));
+          const avgY =
+            offendingNodes.reduce((s, n) => s + n.y + CARD_H / 2, 0) / offendingNodes.length;
+          const cardX = minX - 270;
+          const cardY = avgY - 76;
+          return (
+            <div
+              data-layer="overlay"
+              style={{
+                position: 'absolute',
+                left: `${cardX}px`,
+                top: `${cardY}px`,
+                width: '216px',
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="rounded-xl border-2 border-rose-500 bg-slate-900/95 shadow-2xl p-2.5 text-rose-200 space-y-1.5 z-20"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[11px] font-bold text-rose-200 truncate">
+                  {activeCanvasSolventConflict.solventLabel}（溶剂副反应）
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-[10px] font-semibold text-rose-200 shrink-0">
+                  不相容
+                </span>
+              </div>
+              <p className="text-[11px] leading-snug text-rose-200">
+                {activeCanvasSolventConflict.shortReason}
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setSandboxConditions({
+                    solvent: activeCanvasSolventConflict.recommendedSolvent,
+                  })
+                }
+                className="w-full px-2 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold transition-colors"
+              >
+                一键换为 {activeCanvasSolventConflict.recommendedSolventLabel}
+              </button>
+            </div>
+          );
+        })()}
 
         {/* 化学计量比已直接同步覆盖至各物质卡片右上角（不再在箭头处重复叠加冗余计量徽章） */}
 
@@ -3990,6 +4109,24 @@ export const InfiniteCanvas: React.FC = () => {
               )}
             </div>
           </div>
+
+          {/* 第一遍实时溶剂冲突预检条（多选即预警，不必等推演结束） */}
+          {liveSolventConflict && (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-200 text-[calc(0.6875rem*var(--cb-text-scale))]">
+              <span className="truncate" title={liveSolventConflict.mechanism}>
+                ⚠️ 溶剂冲突：{liveSolventConflict.shortReason}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSandboxConditions({ solvent: liveSolventConflict.recommendedSolvent })
+                }
+                className="shrink-0 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-semibold whitespace-nowrap"
+              >
+                一键换为 {liveSolventConflict.recommendedSolventLabel}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -5352,38 +5489,41 @@ export const InfiniteCanvas: React.FC = () => {
                               )}
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void materializePredictedProduct(
-                                cand.netProductSmiles ?? cand.smiles,
-                                cand.atomMismatchWarning
-                                  ? '原子不守恒参考碎片'
-                                  : cand.tracks && cand.tracks.length > 0
+                          {cand.atomMismatchWarning ? (
+                            <span
+                              title={`该候选未通过原子守恒或价态校验（${cand.atomMismatchWarning}），已禁止写入画布`}
+                              className="shrink-0 px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/40 text-rose-200 text-[calc(0.625rem*var(--cb-text-scale))] cursor-not-allowed select-none"
+                            >
+                              已拦截 · 禁止写入
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void materializePredictedProduct(
+                                  cand.netProductSmiles ?? cand.smiles,
+                                  cand.tracks && cand.tracks.length > 0
                                     ? `${cand.tracks.join(' + ')} · ${cand.deltaGSource}`
                                     : `ReactionT5 + ${cand.deltaGSource}`,
-                                cand.score,
-                                cand.atomMismatchWarning,
-                                {
-                                  reactantIds:
-                                    cand.reactantNodeIds && cand.reactantNodeIds.length > 0
-                                      ? cand.reactantNodeIds
-                                      : lastSandboxReport.stage1ReactantIds,
-                                  reactantCoeffs: cand.reactantCoeffs,
-                                  catalystNodeIds: cand.catalystNodeIds,
-                                  byproducts: cand.byproducts,
-                                  stepLabel: resolveCanonicalReactionName(cand.reactionLabel || lastSandboxReport.title),
-                                }
-                              )
-                            }
-                            className={
-                              cand.atomMismatchWarning
-                                ? 'shrink-0 px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200'
-                                : 'shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300'
-                            }
-                          >
-                            {cand.atomMismatchWarning ? '仅作碎片写入' : '写入'}
-                          </button>
+                                  cand.score,
+                                  cand.atomMismatchWarning,
+                                  {
+                                    reactantIds:
+                                      cand.reactantNodeIds && cand.reactantNodeIds.length > 0
+                                        ? cand.reactantNodeIds
+                                        : lastSandboxReport.stage1ReactantIds,
+                                    reactantCoeffs: cand.reactantCoeffs,
+                                    catalystNodeIds: cand.catalystNodeIds,
+                                    byproducts: cand.byproducts,
+                                    stepLabel: resolveCanonicalReactionName(cand.reactionLabel || lastSandboxReport.title),
+                                  }
+                                )
+                              }
+                              className="shrink-0 px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300"
+                            >
+                              写入
+                            </button>
+                          )}
                         </div>
                       ))}
                       {hasMoreSimple && (
@@ -6445,7 +6585,7 @@ export const InfiniteCanvas: React.FC = () => {
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-sky-400" />
                 <h2 className="text-sm font-semibold text-slate-100">使用说明书</h2>
-                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">v0.9.9</span>
+                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">v0.9.10</span>
               </div>
               <button
                 type="button"

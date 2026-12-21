@@ -323,18 +323,17 @@ pub fn encode_graph_tensors(g: &ChemGraph) -> (Vec<f32>, Vec<f32>) {
 
 fn max_allowed_valence(z: u8, charge: i8) -> f64 {
     match (z, charge) {
-        (1, 0) => 1.0,
         (1, _) => 1.0,
         (3 | 11 | 19, _) => 1.0,
         (5, -1) => 4.0,
         (5, _) => 3.0,
-        (6, 0) => 4.0,
+        (6, q) if q < 0 => 3.0,
         (6, _) => 4.0,
-        (7, 1) => 4.0,
-        (7, -1) => 3.0,
-        (7, _) => 4.0,
-        (8, 1) => 3.0,
-        (8, -1) => 1.0,
+        (7, q) if q > 0 => 4.0,
+        (7, q) if q < 0 => 2.0,
+        (7, _) => 3.0,
+        (8, q) if q > 0 => 3.0,
+        (8, q) if q < 0 => 1.0,
         (8, _) => 2.0,
         (9, _) => 1.0,
         (15, _) => 5.0,
@@ -342,6 +341,27 @@ fn max_allowed_valence(z: u8, charge: i8) -> f64 {
         (17 | 35 | 53, _) => 1.0,
         _ => 4.0,
     }
+}
+
+fn has_transition_metal_complex(reactants: &[ChemGraph]) -> bool {
+    let is_tm = |z: u8| (21..=30).contains(&z) || (39..=48).contains(&z) || (72..=80).contains(&z);
+    for g in reactants {
+        if !g.atoms.iter().any(|a| is_tm(a.atomic_num)) {
+            continue;
+        }
+        if !g.coordination.dative_bonds.is_empty() || !g.coordination.multicenter_groups.is_empty() {
+            return true;
+        }
+        let neg_cn = g
+            .atoms
+            .iter()
+            .filter(|a| matches!(a.atomic_num, 6 | 7) && a.formal_charge < 0)
+            .count();
+        if neg_cn >= 2 || g.atoms.len() >= 6 {
+            return true;
+        }
+    }
+    false
 }
 
 fn element_signature(g: &ChemGraph) -> BTreeMap<u8, usize> {
@@ -784,6 +804,9 @@ pub fn predict_onnx_be_edits(
     reactants: &[ChemGraph],
     top_k: usize,
 ) -> Result<Vec<GraphEditCandidate>, String> {
+    if has_transition_metal_complex(reactants) {
+        return Ok(Vec::new());
+    }
     let super_g = merge_reactant_graphs(reactants);
     let n = super_g.atoms.len();
     if n == 0 || n > 64 {
@@ -941,6 +964,14 @@ pub fn predict_graphedit_offline_impl(
     custom_dir: Option<&str>,
 ) -> Result<GraphEditPredictionResult, String> {
     let t0 = Instant::now();
+    if has_transition_metal_complex(reactants) {
+        return Ok(GraphEditPredictionResult {
+            engine: "builtin_be".to_string(),
+            model_id: "Carbene-BE-Core-v1".to_string(),
+            candidates: Vec::new(),
+            elapsed_ms: t0.elapsed().as_millis() as u64,
+        });
+    }
     let top_k = top_k.clamp(1, 8);
     let status = get_graphedit_model_status(app, custom_dir);
 

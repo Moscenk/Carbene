@@ -25,7 +25,10 @@ import { analyzeReactionEdge } from './reactionKnowledgeBase';
 import { checkReagentCompatibility } from './reagentSafety';
 import {
   evaluateMixtureReactivityLocal,
+  hasTransitionMetalCoordinationComplex,
+  inspectSolventReagentConflicts,
   type CurvedArrowSuggestionLocal,
+  type SolventConflictReport,
   type SolventRecommendation,
 } from './propertyReactivityEngine';
 import type {
@@ -337,6 +340,7 @@ export interface SandboxDeductionResult {
   title: string;
   summary: string;
   atlasId?: string;
+  solventConflict?: SolventConflictReport;
   safetyWarning?: string;
   /** 分子数量比例提示（未指定时默认全部过量并提示用户） */
   stoichNotice?: string;
@@ -3066,20 +3070,50 @@ function deduceUniverseSandboxReactionInner(
     };
   }
 
+  const solventConflict = inspectSolventReagentConflicts(selectedNodes, cond.solvent, cond.tempK);
+  if (solventConflict && solventConflict.severity === 'fatal') {
+    const notesBlock =
+      solventConflict.safetyNotes.length > 0
+        ? ` ${solventConflict.safetyNotes.join(' ')}`
+        : '';
+    return {
+      matched: false,
+      title: solventConflict.title,
+      summary: `${solventConflict.mechanism}${notesBlock} 建议改用「${solventConflict.recommendedSolventLabel}」后重新推演。`,
+      safetyWarning: solventConflict.shortReason,
+      confidenceTier: 'out_of_domain',
+      curvedArrowSuggestions: [],
+      solventConflict,
+      recommendedSolvent: {
+        solvent: solventConflict.recommendedSolvent,
+        label: solventConflict.recommendedSolventLabel,
+        reason: solventConflict.shortReason,
+        avoidSolvents: [cond.solvent],
+      },
+      conditionsUsed: cond,
+      stage1Blocked: true,
+      funnelStage: 'Stage 1',
+      newNodes: [],
+      newEdges: [],
+    };
+  }
+
+  const hasTmComplex = hasTransitionMetalCoordinationComplex(selectedNodes.map((n) => n.graph));
   const hasOrganicCarbon = selectedNodes.some((n) =>
     n.graph.atoms.some((a) => a.atomic_num === 6)
   );
+  const effectiveArrows = hasTmComplex ? [] : layer0.curvedArrowSuggestions;
   const thresholdHint = layer0.warnings.length > 0 ? layer0.warnings.join('；') : '';
   return {
     matched: false,
     title: thresholdHint ? '当前条件未达反应阈值' : '未命中高确定度自发路径',
     summary: thresholdHint
       ? `${thresholdHint}。`
-      : hasOrganicCarbon && layer0.curvedArrowSuggestions.length > 0
+      : hasOrganicCarbon && effectiveArrows.length > 0
         ? `「${combinedText}」在 ${cond.tempK} K 下未触发高确定度自发路径；可参考下方 2D 弯箭头电子流向手动推演，或转交右侧 AI 副驾驶定性分析。`
         : `「${combinedText}」在 ${cond.tempK} K 下未触发高确定度自发路径（可能受溶解度、相态或动力学能垒限制）；可调整温度/溶剂/催化剂后重试，或转交右侧 AI 副驾驶定性分析。`,
     confidenceTier: 'out_of_domain',
-    curvedArrowSuggestions: layer0.curvedArrowSuggestions,
+    curvedArrowSuggestions: effectiveArrows,
     recommendedSolvent: layer0.recommendedSolvent,
     conditionsUsed: cond,
     newNodes: [],

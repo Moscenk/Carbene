@@ -29,37 +29,54 @@ function paulingEn(z: number): number {
 }
 
 function maxCovalentValence(z: number, formalCharge: number): number {
-  const base = (() => {
-    switch (z) {
-      case 1: return 1;
-      case 5: return 4;
-      case 6: return 4;
-      case 7: return 4;
-      case 8: return 3;
-      case 9: return 1;
-      case 14: return 4;
-      case 15: return 5;
-      case 16: return 6;
-      case 17: return 1;
-      case 35: return 1;
-      case 53: return 1;
-      case 3:
-      case 11:
-      case 19:
-      case 47:
-        return 1;
-      case 12:
-      case 20:
-      case 29:
-      case 30:
-        return 2;
-      case 13:
-        return 4;
-      default:
-        return 4;
+  switch (z) {
+    case 1: return 1;
+    case 5: return formalCharge < 0 ? 4 : 3;
+    case 6: return formalCharge < 0 ? 3 : 4;
+    case 7: return formalCharge > 0 ? 4 : formalCharge < 0 ? 2 : 3;
+    case 8: return formalCharge > 0 ? 3 : formalCharge < 0 ? 1 : 2;
+    case 9: return 1;
+    case 14: return 4;
+    case 15: return 5;
+    case 16: return 6;
+    case 17:
+    case 35:
+    case 53:
+      return 1;
+    case 3:
+    case 11:
+    case 19:
+    case 47:
+      return 1;
+    case 12:
+    case 20:
+    case 29:
+    case 30:
+      return 2;
+    case 13:
+      return 4;
+    default:
+      return 4;
+  }
+}
+
+function hasTransitionMetalComplexForGraphEdit(reactants: ChemGraph[]): boolean {
+  const isTm = (z: number): boolean =>
+    (z >= 21 && z <= 30) || (z >= 39 && z <= 48) || (z >= 72 && z <= 80);
+  for (const g of reactants) {
+    if (!g.atoms.some((a) => isTm(a.atomic_num))) continue;
+    if (
+      (g.coordination?.dative_bonds?.length ?? 0) > 0 ||
+      (g.coordination?.multicenter_groups?.length ?? 0) > 0
+    ) {
+      return true;
     }
-  })();
-  return Math.max(0, base + (z === 7 || z === 8 ? Math.max(0, formalCharge) : 0));
+    const negCn = g.atoms.filter(
+      (a) => (a.atomic_num === 6 || a.atomic_num === 7) && a.formal_charge < 0
+    ).length;
+    if (negCn >= 2 || g.atoms.length >= 6) return true;
+  }
+  return false;
 }
 
 export interface SupergraphAtom {
@@ -201,10 +218,23 @@ function materializeEditedSupergraph(
     if (Math.abs(charges[cd.idx]) > 3) return null;
   }
 
-  // 校验重原子价态上限
+  // 校验重原子价态上限 + 拦截相邻同号非零形式电荷（如 [C-]-[C-]、[C-]-[N-]）
+  let origTotalH = 0;
+  let origNetCharge = 0;
   for (let i = 0; i < n; i++) {
+    origTotalH += sg.atoms[i].z === 1 ? 1 : sg.atoms[i].implicitH;
+    origNetCharge += sg.atoms[i].charge;
     let bondSum = 0;
-    for (let j = 0; j < n; j++) bondSum += mat[i][j];
+    for (let j = 0; j < n; j++) {
+      const ord = mat[i][j];
+      if (ord <= 0) continue;
+      bondSum += ord;
+      if (j > i && ord >= 0.5) {
+        const qi = charges[i];
+        const qj = charges[j];
+        if ((qi > 0 && qj > 0) || (qi < 0 && qj < 0)) return null;
+      }
+    }
     const maxV = maxCovalentValence(sg.atoms[i].z, charges[i]);
     if (bondSum > maxV + 0.05) return null;
   }
@@ -241,9 +271,30 @@ function materializeEditedSupergraph(
     mol.ensureHelperArrays(OCL.Molecule.cHelperRings);
     const smi = mol.toSmiles();
     if (!smi || !smi.trim()) return null;
-    // 二次解析验证规范性
+    // 二次解析严格核验全原子守恒（含隐式氢总数与总净电荷，拦截降键级凭空补氢幻觉）
     const reparsed = OCL.Molecule.fromSmiles(smi);
-    if (reparsed.getAllAtoms() === 0) return null;
+    const rAtoms = reparsed.getAllAtoms();
+    if (rAtoms === 0) return null;
+    reparsed.ensureHelperArrays(OCL.Molecule.cHelperRings);
+    let reparsedTotalH = 0;
+    let reparsedNetCharge = 0;
+    for (let i = 0; i < rAtoms; i++) {
+      const z = reparsed.getAtomicNo(i);
+      const q = reparsed.getAtomCharge(i);
+      reparsedNetCharge += q;
+      if (z === 1) {
+        reparsedTotalH += 1;
+      } else {
+        reparsedTotalH += reparsed.getImplicitHydrogens(i);
+        // 二次校验解析后每个原子的实际键级（含隐式氢）不得超八隅体/价态上限
+        const connOrder = reparsed.getOccupiedValence(i);
+        const maxV = maxCovalentValence(z, q);
+        if (connOrder > maxV + 0.05) return null;
+      }
+    }
+    if (reparsedTotalH !== origTotalH || reparsedNetCharge !== origNetCharge) {
+      return null;
+    }
     return reparsed.toSmiles();
   } catch {
     return null;
@@ -266,6 +317,7 @@ export function predictBuiltinBeEditsWeb(
   reactants: ChemGraph[],
   topK = 5
 ): GraphEditCandidate[] {
+  if (hasTransitionMetalComplexForGraphEdit(reactants)) return [];
   const sg = buildReactantSupergraph(reactants);
   const n = sg.atoms.length;
   if (n < 2) return [];
@@ -469,6 +521,14 @@ export async function predictGraphEditWebOnnx(
   topK = 5
 ): Promise<GraphEditPredictionResult> {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (hasTransitionMetalComplexForGraphEdit(reactants)) {
+    return {
+      engine: 'builtin_be',
+      modelId: 'Carbene-BE-Web-Core-v1',
+      candidates: [],
+      elapsedMs: Math.max(1, Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0)),
+    };
+  }
   const sg = buildReactantSupergraph(reactants);
   const n = sg.atoms.length;
 

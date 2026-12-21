@@ -9,6 +9,10 @@ import {
   encodeGraphEditTensors,
   predictBuiltinBeEditsWeb,
 } from '../src/kernel/webGraphEditOnnx';
+import {
+  hasTransitionMetalCoordinationComplex,
+  inspectSolventReagentConflicts,
+} from '../src/kernel/propertyReactivityEngine';
 import { simulateMacroProcess, formatMacroTime } from '../src/kernel/macroLabEngine';
 import { queryConstitutionalIsomers } from '../src/kernel/constitutionalIsomers';
 import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webXtbApprox';
@@ -10006,6 +10010,95 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #136（异氰酸酯亲核加成：胺成脲 + 杂环胺 rare_0143 + 醇成氨基甲酸酯 + 甲苯阴性对照）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #137（v0.9.10）：溶剂-试剂两遍预检（Tf2O+DMF 放热成盐 / Vilsmeier 白名单豁免）+ 过渡金属配合物图编辑门控 + 审计一致性
+  try {
+    const mkN137 = (id: string, title: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        notes: '',
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+    const k3fe = mkN137(
+      'k3fe',
+      '铁氰化钾',
+      '[C-]#N.[C-]#N.[C-]#N.[C-]#N.[C-]#N.[C-]#N.[K+].[K+].[K+].[Fe+3]'
+    );
+    const tf2o = mkN137('tf2o', '三氟甲磺酸酐', 'O=S(C(F)(F)F)(OS(C(F)(F)F)(=O)=O)=O');
+
+    // 1) 实时溶剂冲突预检：仅精准指向 Tf2O，不连线 K3[Fe(CN)6]，并推荐 DCM
+    const conf = inspectSolventReagentConflicts([k3fe, tf2o], 'dmf', 298);
+    if (!conf || conf.severity !== 'fatal' || conf.recommendedSolvent !== 'dcm') {
+      throw new Error(`Expected fatal Tf2O+DMF conflict recommending dcm, got ${JSON.stringify(conf)}`);
+    }
+    if (conf.offendingNodeIds.length !== 1 || conf.offendingNodeIds[0] !== 'tf2o') {
+      throw new Error(`Expected offendingNodeIds=['tf2o'], got ${JSON.stringify(conf.offendingNodeIds)}`);
+    }
+    // 2) 主推演升级为「试剂与溶剂不相容」并阻断无效 Stage 2，不出现悬空弯箭头引导
+    const resDmf = deduceUniverseSandboxReaction([k3fe, tf2o], { tempK: 298, solvent: 'dmf' });
+    if (!resDmf.stage1Blocked || !resDmf.solventConflict || !resDmf.title.includes('不相容')) {
+      throw new Error(`Expected stage1Blocked solvent conflict verdict, got title=${resDmf.title}`);
+    }
+    if (resDmf.summary.includes('可参考下方 2D 弯箭头')) {
+      throw new Error(`Unexpected dangling curved-arrow prompt in summary: ${resDmf.summary}`);
+    }
+    // 3) 切换为 DCM 后溶剂冲突解除
+    const confDcm = inspectSolventReagentConflicts([k3fe, tf2o], 'dcm', 298);
+    if (confDcm !== null) {
+      throw new Error(`Expected no solvent conflict in DCM, got ${confDcm.title}`);
+    }
+    // 4) 智能白名单豁免：活化芳环（苯甲醚）+ POCl3 + DMF 属经典 Vilsmeier-Haack，不误报致命冲突
+    const anisole = mkN137('anisole', '苯甲醚', 'COc1ccccc1');
+    const pocl3 = mkN137('pocl3', '三氯氧磷', 'O=P(Cl)(Cl)Cl');
+    const confVils = inspectSolventReagentConflicts([anisole, pocl3], 'dmf', 298);
+    if (confVils !== null) {
+      throw new Error(`Expected Vilsmeier-Haack whitelist exemption, got ${confVils.title}`);
+    }
+    // 5) 过渡金属配合物图编辑门控：不拆解 K3[Fe(CN)6] 生成违背守恒/价态的废片
+    if (!hasTransitionMetalCoordinationComplex([k3fe.graph])) {
+      throw new Error('Expected K3[Fe(CN)6] to be detected as transition metal coordination complex');
+    }
+    const geBuiltin = predictBuiltinBeEditsWeb([k3fe.graph, tf2o.graph], 10);
+    if (geBuiltin.length !== 0) {
+      throw new Error(`Expected 0 GraphEdit candidates for K3[Fe(CN)6]+Tf2O, got ${geBuiltin.length}`);
+    }
+    // 6) Stage 2 Web-Lite 审计一致性：不虚假声称 ReactionT5v2 已运行，不将 Benson 强套配位晶格
+    const s2 = await runStage2ReactionVerification([k3fe, tf2o], [], { tempK: 298, solvent: 'dcm' }, {
+      mode: 'fallback_predict',
+      enableReactionT5: true,
+      enableXtbThermo: true,
+      reactionModelEnabled: false,
+      reactionModelInstalled: false,
+      xtbAvailable: false,
+    });
+    if (s2.summary.includes('ReactionT5v2 已运行')) {
+      throw new Error(`Web-Lite should not falsely claim ReactionT5v2 已运行: ${s2.summary}`);
+    }
+    if (!s2.details.some((d) => d.includes('Benson 有机基团加和法不适用'))) {
+      throw new Error(`Expected Benson domain limit note in audit details: ${s2.details.join(' | ')}`);
+    }
+    results.push({
+      name: '回归测试 #137（v0.9.10：Tf2O+DMF 溶剂冲突双遍预检 + Vilsmeier 白名单 + 过渡金属图编辑门控 + 审计一致性）',
+      ok: true,
+      detail: `offender=tf2o->dcm | Vilsmeier=exempt | TM-GraphEdit=0 | WebLite-audit=clean`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #137（v0.9.10：Tf2O+DMF 溶剂冲突双遍预检 + Vilsmeier 白名单 + 过渡金属图编辑门控 + 审计一致性）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

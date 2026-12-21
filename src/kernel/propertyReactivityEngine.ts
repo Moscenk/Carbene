@@ -5005,3 +5005,229 @@ export function checkRearrangementPlausibility(
   }
   return { plausible: true, bondEditDistance: l1, reason: '' };
 }
+
+/** 过渡金属配位络合物检测（如 K₃[Fe(CN)₆]、K₄[Fe(CN)₆]、[Co(NH₃)₆]Cl₃ 等），用于拦截不适用的有机共价图编辑与 Benson 基团加和 */
+export function hasTransitionMetalCoordinationComplex(graphs: ChemGraph[]): boolean {
+  const isTransitionMetal = (z: number): boolean =>
+    (z >= 21 && z <= 30) || (z >= 39 && z <= 48) || (z >= 72 && z <= 80);
+  for (const g of graphs) {
+    const hasTm = g.atoms.some((a) => isTransitionMetal(a.atomic_num));
+    if (!hasTm) continue;
+    const hasExplicitCoord =
+      (g.coordination?.dative_bonds?.length ?? 0) > 0 ||
+      (g.coordination?.multicenter_groups?.length ?? 0) > 0;
+    if (hasExplicitCoord) return true;
+    // 在无显式配位键时，若单张图同时含过渡金属与多个游离/解离配体（如 6×[C-]#N、NH₃、SCN⁻、CO）
+    const cnLikeLigands = g.atoms.filter(
+      (a) => (a.atomic_num === 6 || a.atomic_num === 7) && a.formal_charge < 0
+    ).length;
+    if (cnLikeLigands >= 2 || g.atoms.length >= 6) return true;
+  }
+  return false;
+}
+
+export interface SolventConflictReport {
+  severity: 'fatal' | 'warning';
+  kind:
+    | 'electrophile_amide_sulfoxide'
+    | 'hydride_protic_quench'
+    | 'anhydride_halide_hydrolysis'
+    | 'oxidant_ether_peroxide';
+  solvent: SandboxSolvent;
+  solventLabel: string;
+  title: string;
+  shortReason: string;
+  mechanism: string;
+  safetyNotes: string[];
+  offendingNodeIds: string[];
+  offendingTitles: string[];
+  recommendedSolvent: SandboxSolvent;
+  recommendedSolventLabel: string;
+}
+
+const SOLVENT_DISPLAY_ZH: Record<SandboxSolvent, string> = {
+  neat: '无溶剂',
+  water: '水 H₂O',
+  ccl4: '四氯化碳 CCl₄',
+  dcm: '二氯甲烷 DCM',
+  anhydrous_thf: '无水 THF',
+  toluene: '甲苯 Toluene',
+  acetonitrile: '乙腈 MeCN',
+  dmso: 'DMSO',
+  dmf: 'DMF',
+  protic_alcohol: '醇相 ROH',
+  liquid_nh3: '液氨 NH₃(l)',
+};
+
+/**
+ * 第一遍快速溶剂-试剂相容性预检（< 1 ms，确定性规则）
+ * - 在多选界面即可实时预警，并可在主推演未命中有效底物路径时直接升级为主结论，
+ *   同时精确返回发生副反应的反应物节点 ID（便于画布仅将红框溶剂卡片连线到冲突试剂）。
+ */
+export function inspectSolventReagentConflicts(
+  nodes: CanvasNode[],
+  solvent: SandboxSolvent,
+  tempK = 298
+): SolventConflictReport | null {
+  if (nodes.length === 0 || solvent === 'neat') return null;
+  const profiles = nodes.map(profileSpeciesLocal);
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const solventLabel = SOLVENT_DISPLAY_ZH[solvent] ?? solvent;
+
+  // 识别强亲电酸酐 / 酰卤 / 磺酰卤 / 磷卤化物（Tf₂O, POCl₃, SOCl₂, (COCl)₂, PCl₅, PCl₃, Ac₂O, RCOCl）
+  const isStrongElectrophileForAmideSolvent = (p: SpeciesReactivityProfileLocal): boolean => {
+    const f = p.formula;
+    const t = p.title.toLowerCase();
+    if (
+      f === 'C2F6O5S2' ||
+      f === 'Cl3OP' ||
+      f === 'Cl2OS' ||
+      f === 'C2Cl2O2' ||
+      f === 'Cl5P' ||
+      f === 'Cl3P' ||
+      f === 'C4H6O3'
+    ) {
+      return true;
+    }
+    if (/三氟甲磺酸酐|tf2o|triflic\s*anhydride|三氯氧磷|pocl3|氯化亚砜|二氯亚砜|socl2|草酰氯|oxalyl\s*chloride|五氯化磷|pcl5|三氯化磷|pcl3|乙酸酐|醋酸酐/.test(t)) {
+      return true;
+    }
+    return p.isAcylHalide || p.isAnhydride;
+  };
+
+  // 1) 强亲电酸酐 / 酰卤 / 磷卤 × 亲核酰胺 / 亚砜溶剂（DMF / DMSO）
+  if (solvent === 'dmf' || solvent === 'dmso') {
+    const offenders = profiles.filter(isStrongElectrophileForAmideSolvent);
+    if (offenders.length > 0) {
+      const hasActivatedArene = profiles.some(
+        (p) =>
+          p.hasAromaticRing &&
+          !/硝基|蒽醌|苯甲酸|苯甲醛|nitro|anthraquinone/i.test(p.title) &&
+          !isStrongElectrophileForAmideSolvent(p)
+      );
+      const hasAlcohol = profiles.some((p) => p.hasAlcoholOh && !isStrongElectrophileForAmideSolvent(p));
+      const hasPOCl3OrOxalyl = offenders.some(
+        (p) => p.formula === 'Cl3OP' || p.formula === 'C2Cl2O2' || /三氯氧磷|草酰氯|pocl3|oxalyl/i.test(p.title)
+      );
+      const hasOxalyl = offenders.some((p) => p.formula === 'C2Cl2O2' || /草酰氯|oxalyl/i.test(p.title));
+
+      // 智能白名单豁免：经典 Vilsmeier-Haack（活化芳环 + POCl₃/(COCl)₂ + DMF）与低温 Swern 氧化（醇 + (COCl)₂ + DMSO, < 230 K）
+      const isIntentionalVilsmeier = solvent === 'dmf' && hasPOCl3OrOxalyl && hasActivatedArene;
+      const isIntentionalSwern = solvent === 'dmso' && hasOxalyl && hasAlcohol && tempK <= 235;
+      if (!isIntentionalVilsmeier && !isIntentionalSwern) {
+        const hasTf2O = offenders.some((p) => p.formula === 'C2F6O5S2' || /三氟甲磺酸酐|tf2o|triflic/i.test(p.title));
+        const hasCyanoComplex = profiles.some((p) => {
+          const g = nodeById.get(p.id)?.graph;
+          return (
+            /铁氰化钾|亚铁氰化钾|氰化|ferricyanide|ferrocyanide|cyanide/i.test(p.title) ||
+            (g !== undefined &&
+              hasTransitionMetalCoordinationComplex([g]) &&
+              g.atoms.some((a) => a.atomic_num === 6) &&
+              g.atoms.some((a) => a.atomic_num === 7))
+          );
+        });
+        const offenderNames = offenders.map((p) => p.title);
+        const safetyNotes: string[] = [];
+        if (hasTf2O && solvent === 'dmf') {
+          safetyNotes.push(
+            '若 DMF 含微量水分，Tf₂O 会迅速水解放出 2 当量超强酸 TfOH（三氟甲磺酸）并伴随显著放热。'
+          );
+        }
+        if (hasCyanoComplex) {
+          safetyNotes.push(
+            '铁氰化钾等过渡金属配合物在无水 DMF 中溶解度极低且 6 个 CN⁻ 配位惰性；若体系遇水产酸叠加放热，强酸接触氰配合物存在分解并释出剧毒 HCN↑ 的安全风险。'
+          );
+        }
+        const mechanism =
+          hasTf2O && solvent === 'dmf'
+            ? `强亲电试剂 Tf₂O 与亲核酰胺溶剂 DMF 在 ${Math.round(tempK)} K 下会迅速放热反应，生成高活性 Vilsmeier 型亚胺鎓盐 [Me₂N=CH–OTf]⁺ TfO⁻，直接消耗试剂，不能将 DMF 当作惰性介质。`
+            : solvent === 'dmf'
+              ? `强亲电试剂（${offenderNames.join(' / ')}）与亲核酰胺溶剂 DMF 在 ${Math.round(tempK)} K 下易放热生成 Vilsmeier 型亚胺鎓盐，消耗亲电试剂并干扰主反应。`
+              : `强亲电试剂（${offenderNames.join(' / ')}）与亲核亚砜溶剂 DMSO 在 ${Math.round(tempK)} K 下极易发生剧烈放热的 Swern/Pummerer 型活化副反应，常温存在失控风险。`;
+
+        return {
+          severity: 'fatal',
+          kind: 'electrophile_amide_sulfoxide',
+          solvent,
+          solventLabel,
+          title: `试剂与溶剂不相容（${offenderNames[0]} + ${solventLabel} 放热成盐）`,
+          shortReason: `${offenderNames.join(' / ')} 与 ${solventLabel} 发生放热成盐副反应，建议改用非亲核溶剂 DCM`,
+          mechanism,
+          safetyNotes,
+          offendingNodeIds: offenders.map((p) => p.id),
+          offendingTitles: offenderNames,
+          recommendedSolvent: 'dcm',
+          recommendedSolventLabel: SOLVENT_DISPLAY_ZH.dcm,
+        };
+      }
+    }
+  }
+
+  // 2) 强氢负离子还原剂 / 有机金属 × 水 / 醇相质子溶剂
+  if (solvent === 'water' || solvent === 'protic_alcohol') {
+    const hydrides = profiles.filter((p) => p.isStrongHydride);
+    if (hydrides.length > 0) {
+      const names = hydrides.map((p) => p.title);
+      return {
+        severity: 'fatal',
+        kind: 'hydride_protic_quench',
+        solvent,
+        solventLabel,
+        title: `试剂与溶剂不相容（${names[0]} + ${solventLabel} 剧烈淬灭）`,
+        shortReason: `强氢负离子试剂（${names.join(' / ')}）遇 ${solventLabel} 会剧烈放热并析出易燃 H₂↑`,
+        mechanism: `${names.join(' / ')} 在 ${solventLabel} 中会瞬间发生不可逆质子淬灭并剧烈放热析出 H₂↑，请改用严格无水非质子溶剂（如无水 THF）。`,
+        safetyNotes: ['严禁在敞口或未控温条件下将强氢负离子试剂直接加入水/醇相介质，存在起火爆炸风险。'],
+        offendingNodeIds: hydrides.map((p) => p.id),
+        offendingTitles: names,
+        recommendedSolvent: 'anhydrous_thf',
+        recommendedSolventLabel: SOLVENT_DISPLAY_ZH.anhydrous_thf,
+      };
+    }
+
+    // 3) 强吸湿亲电酸酐（如 Tf₂O）× 水 / 醇相（易迅速水解产超强酸 TfOH）
+    const moistureSensitive = profiles.filter(
+      (p) => p.formula === 'C2F6O5S2' || /三氟甲磺酸酐|tf2o|triflic\s*anhydride/i.test(p.title)
+    );
+    if (moistureSensitive.length > 0) {
+      const names = moistureSensitive.map((p) => p.title);
+      return {
+        severity: 'fatal',
+        kind: 'anhydride_halide_hydrolysis',
+        solvent,
+        solventLabel,
+        title: `试剂与溶剂不相容（${names[0]} 在 ${solventLabel} 中剧烈水解）`,
+        shortReason: `${names.join(' / ')} 遇 ${solventLabel} 会迅速放热分解生成超强酸 TfOH / 磺酸酯`,
+        mechanism: `${names.join(' / ')} 对质子溶剂高度敏感，在 ${solventLabel} 中会迅速放热消耗并释放强酸 TfOH，应改用无水二氯甲烷（DCM）等非亲核溶剂。`,
+        safetyNotes: ['Tf₂O 水解放热剧烈且生成强腐蚀性超强酸 TfOH。'],
+        offendingNodeIds: moistureSensitive.map((p) => p.id),
+        offendingTitles: names,
+        recommendedSolvent: 'dcm',
+        recommendedSolventLabel: SOLVENT_DISPLAY_ZH.dcm,
+      };
+    }
+  }
+
+  // 4) 强氧化剂 × 无水 THF 等醚类溶剂
+  if (solvent === 'anhydrous_thf') {
+    const strongOx = profiles.filter((p) => (p.oxidantE0V ?? 0) >= 0.9 && !p.isDioxygen);
+    if (strongOx.length > 0) {
+      const names = strongOx.map((p) => p.title);
+      return {
+        severity: 'fatal',
+        kind: 'oxidant_ether_peroxide',
+        solvent,
+        solventLabel,
+        title: `试剂与溶剂不相容（强氧化剂 + ${solventLabel} 氧化失控风险）`,
+        shortReason: `强氧化剂（${names.join(' / ')}）与醚类溶剂 ${solventLabel} 共存易引发剧烈氧化开环与过氧化风险`,
+        mechanism: `${names.join(' / ')} 与醚类溶剂 THF 的 α-C–H 键极易发生剧烈氧化副反应甚至形成过氧化物，建议改用乙腈或水相介质。`,
+        safetyNotes: ['强氧化剂与醚类溶剂混合存在放热失控与过氧化物爆炸风险。'],
+        offendingNodeIds: strongOx.map((p) => p.id),
+        offendingTitles: names,
+        recommendedSolvent: 'acetonitrile',
+        recommendedSolventLabel: SOLVENT_DISPLAY_ZH.acetonitrile,
+      };
+    }
+  }
+
+  return null;
+}

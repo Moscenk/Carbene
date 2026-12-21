@@ -14,6 +14,7 @@ import {
   checkRearrangementPlausibility,
   decomposeResidualByproducts,
   evaluateMixtureReactivityLocal,
+  hasTransitionMetalCoordinationComplex,
   profileSpeciesLocal,
   proposeCurvedArrowsLocal,
   tryAutoRepairMildHallucination,
@@ -869,6 +870,7 @@ export async function runStage2ReactionVerification(
   let aiConfidence: number | null = null;
   let aiVerdict: 'verified' | 'diverged' | 'unavailable' = 'unavailable';
   let t5Ran = false;
+  let usedWebLiteT5 = false;
   let t5Error: string | null = null;
   let t5EchoFilteredCount = 0;
   let t5RejectedHallucinations = 0;
@@ -917,12 +919,17 @@ export async function runStage2ReactionVerification(
       details.push(`GFN2-xTB 反应物基准能量计算异常：${e instanceof Error ? e.message : String(e)}`);
     }
   } else if (!canUseXtb && opts.enableXtbThermo && reactantNodes.length > 0 && reactantNodes.length <= 4) {
-    for (let i = 0; i < reactantNodes.length; i++) {
-      const lite = runWebLiteXtbEstimate(reactantNodes[i].graph, conditions.solvent);
-      reactantFukuiMinus.push(lite.fukui_nucleophilic);
-      reactantFukuiPlus.push(lite.fukui_electrophilic);
+    const hasTmComplexXtb = hasTransitionMetalCoordinationComplex(reactantNodes.map((n) => n.graph));
+    if (hasTmComplexXtb) {
+      details.push('Web-Lite xTB：检测到过渡金属配位晶格，Benson 有机基团加和法不适用（已跳过有机自由能基线估算）');
+    } else {
+      for (let i = 0; i < reactantNodes.length; i++) {
+        const lite = runWebLiteXtbEstimate(reactantNodes[i].graph, conditions.solvent);
+        reactantFukuiMinus.push(lite.fukui_nucleophilic);
+        reactantFukuiPlus.push(lite.fukui_electrophilic);
+      }
+      details.push(`Web-Lite xTB 已就绪：已基于 NIST-JANAF/Benson/隐式溶剂化模型计算 ${reactantNodes.length} 个反应物福井指数与自由能基线`);
     }
-    details.push(`Web-Lite xTB 已就绪：已基于 NIST-JANAF/Benson/隐式溶剂化模型计算 ${reactantNodes.length} 个反应物福井指数与自由能基线`);
   }
 
   // --- Stage 2A: ReactionT5v2-forward 独立交叉验证 / NR 兜底预测 ---
@@ -1315,10 +1322,14 @@ export async function runStage2ReactionVerification(
                 opts.reactionModelDir,
                 opts.pythonCustomPath
               );
-        if (canUseWebLiteT5 && pred.candidates.length > 0) {
-          details.push(`Web-Lite T5 替代引擎命中 ${pred.candidates.length} 个候选（耗时 ${pred.elapsedMs} ms）`);
+        if (canUseWebLiteT5) {
+          usedWebLiteT5 = true;
+          if (pred.candidates.length > 0) {
+            details.push(`Web-Lite T5 替代引擎命中 ${pred.candidates.length} 个候选（耗时 ${pred.elapsedMs} ms）`);
+          }
+        } else {
+          t5Ran = true;
         }
-        t5Ran = true;
 
         const mainProduct = productBlueprints[0];
         const allRuleProductSmiles = await Promise.all(
@@ -2178,11 +2189,18 @@ export async function runStage2ReactionVerification(
   }
 
   // --- Stage 2A-Graph: 轻量化图编辑轨道（桌面 Rust ort / Web 端 onnxruntime-web WASM GraphEdit-BE ONNX）与 RRF 多轨共识 ---
+  const hasTmComplexForGraphEdit = hasTransitionMetalCoordinationComplex(
+    reactantNodes.map((n) => n.graph)
+  );
+  if (hasTmComplexForGraphEdit && !opts.stage1Blocked && opts.enableGraphEdit !== false) {
+    details.push('检测到过渡金属配位络合物，已跳过有机共价图编辑 ONNX（避免拆分无机配位体）');
+  }
   if (
     !opts.stage1Blocked &&
     !(opts.stage2Resolved && mode === 'fallback_predict') &&
     !isPureInorganicMixture &&
     !isViolentInorgRedoxOod &&
+    !hasTmComplexForGraphEdit &&
     opts.enableGraphEdit !== false &&
     (tauri || Boolean(opts.graphEditPredictFn) || (!opts.predictFn && !opts.enumerateFukuiFn))
   ) {
@@ -2241,9 +2259,16 @@ export async function runStage2ReactionVerification(
             editSummary: gc.editSummary,
           });
         }
-        details.push(
-          `${TRACK_LABEL_ZH[geTrack]} 生成 ${geRes.candidates.length} 个 строго守恒图编辑候选（耗时 ${geRes.elapsedMs} ms）`.replace('строго', '严格')
-        );
+        const conservedGeCount = graphEditTrackInputs.filter((x) => x.atomConserved).length;
+        if (conservedGeCount > 0) {
+          details.push(
+            `${TRACK_LABEL_ZH[geTrack]} 生成 ${conservedGeCount} 个严格守恒图编辑候选（共 ${geRes.candidates.length} 条，耗时 ${geRes.elapsedMs} ms）`
+          );
+        } else {
+          details.push(
+            `${TRACK_LABEL_ZH[geTrack]} 生成的 ${geRes.candidates.length} 条图编辑候选均未通过全原子守恒与价态校验，已全部拦截（耗时 ${geRes.elapsedMs} ms）`
+          );
+        }
       }
     } catch (geErr) {
       details.push(`图编辑轨道跳过：${geErr instanceof Error ? geErr.message : String(geErr)}`);
@@ -2845,7 +2870,9 @@ export async function runStage2ReactionVerification(
                 ? 'ReactionT5v2 已运行，判定底物未发生反应'
                 : t5Ran
                   ? 'ReactionT5v2 已运行，未输出有效的新产物候选'
-                  : t5Error
+                  : usedWebLiteT5
+                    ? 'Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）'
+                    : t5Error
                     ? `ReactionT5v2 调用异常：${t5Error}`
                     : isPureInorganicMixture
                       ? inorganicGemResult?.mode && inorganicGemResult.mode !== 'none'
