@@ -1061,6 +1061,7 @@ export function generateOfflineIupacName(
     const fgLocs: number[] = [];
     const multLocs: number[] = [];
     const subs: ChainBranchSub[] = [];
+    let hasUncoveredBranch = false;
 
     for (let i = 0; i < seq.length; i++) {
       const cid = seq[i];
@@ -1080,6 +1081,7 @@ export function generateOfflineIupacName(
         if (isPrincipalFgAtomOnCarbon(cid, n.to, n.order)) continue;
         const sub = classifyBranchSub(n.to, cid, atomMap, adj, chainSet);
         if (sub) subs.push({ loc, ...sub });
+        else hasUncoveredBranch = true;
       }
     }
 
@@ -1088,7 +1090,7 @@ export function generateOfflineIupacName(
       .sort((a, b) => a.alphaKey.localeCompare(b.alphaKey) || a.loc - b.loc)
       .map((s) => s.loc);
 
-    return { fgLocs, multLocs, subLocs, alphaLocs, subs };
+    return { fgLocs, multLocs, subLocs, alphaLocs, subs, hasUncoveredBranch };
   };
 
   const compareVec = (a: number[], b: number[]): number => {
@@ -1118,6 +1120,12 @@ export function generateOfflineIupacName(
 
   const orderedChain = pickRev ? revSeq : bestChain;
   const chosen = pickRev ? rev : fwd;
+
+  // 若主碳链上存在未被 classifyBranchSub 覆盖的重原子支链（如 -S(=O)-S-R、含杂原子桥连大片段等），
+  // 禁止静默丢弃支链而误命为碎片烃名（如把大蒜素加溴化氢产物误命为 "propene/丙烯"），回退到分子式。
+  if (chosen.hasUncoveredBranch) {
+    return computeSummary(graph).formula;
+  }
 
   // 检测双键/三键位次与非环 (E)/(Z) 构型标记
   const doubleLocs: number[] = [];

@@ -21,10 +21,10 @@ import {
   Grid3X3,
   Hand,
   HelpCircle,
+  Infinity as InfinityIcon,
   LayoutGrid,
   Loader2,
   Maximize2,
-  Menu,
   Moon,
   MousePointer2,
   Move,
@@ -178,6 +178,7 @@ export const InfiniteCanvas: React.FC = () => {
   const setShowRetroModal = useWorkspaceStore((s) => s.setShowRetroModal);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const showFormalCharges = useWorkspaceStore((s) => s.showFormalCharges);
+  const showDelocalizedPi = useWorkspaceStore((s) => s.showDelocalizedPi);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
@@ -232,6 +233,7 @@ export const InfiniteCanvas: React.FC = () => {
   const setNodeStoichRatio = useWorkspaceStore((s) => s.setNodeStoichRatio);
   const setNodeStoichMode = useWorkspaceStore((s) => s.setNodeStoichMode);
   const resetAllStoichiometryToDefault = useWorkspaceStore((s) => s.resetAllStoichiometryToDefault);
+  const autoBalanceAllReactions = useWorkspaceStore((s) => s.autoBalanceAllReactions);
   const undo = useWorkspaceStore((s) => s.undo);
   const redo = useWorkspaceStore((s) => s.redo);
   const canUndo = useWorkspaceStore((s) => s.undoStack.length > 0);
@@ -290,6 +292,7 @@ export const InfiniteCanvas: React.FC = () => {
   const displayPortalRef = useRef<HTMLDivElement>(null);
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
   const toggleFormalCharges = useWorkspaceStore((s) => s.toggleFormalCharges);
+  const toggleDelocalizedPi = useWorkspaceStore((s) => s.toggleDelocalizedPi);
   const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
   const toggleHbdHbaBadges = useWorkspaceStore((s) => s.toggleHbdHbaBadges);
   const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
@@ -2966,6 +2969,7 @@ export const InfiniteCanvas: React.FC = () => {
                                 graph={card.graph}
                                 showLonePairs={showLonePairs}
                                 showFormalCharges={showFormalCharges}
+                                showDelocalizedPi={showDelocalizedPi}
                               />
                             </svg>
                           </div>
@@ -3215,7 +3219,7 @@ export const InfiniteCanvas: React.FC = () => {
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (node.node_role === 'ephemeral_catalyst') normalizeNodeRole(node.id);
+                          normalizeNodeRole(node.id);
                         }}
                         title="催化反应催化剂（不参与化学计量消耗，单独显示在反应箭头正上方；选中后可通过「清除标记」或复制转为常规反应物）"
                         className="px-1.5 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-semibold border bg-emerald-500/20 border-emerald-500/50 text-emerald-200"
@@ -3386,6 +3390,7 @@ export const InfiniteCanvas: React.FC = () => {
                         graph={node.graph}
                         showLonePairs={showLonePairs}
                         showFormalCharges={showFormalCharges}
+                        showDelocalizedPi={showDelocalizedPi}
                         showGasteigerHeatmap={heatmapMode !== 'none'}
                         heatmapMode={heatmapMode}
                         showHbdHbaBadges={showHbdHbaBadges}
@@ -3618,9 +3623,17 @@ export const InfiniteCanvas: React.FC = () => {
         const validSelectedIds = selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id));
         const isEdgeSelectionMode = Boolean(openEdge) && validSelectedIds.length === 0;
         const selectedNodesForBar = doc.nodes.filter((n) => validSelectedIds.includes(n.id));
+        const catalystNodeIdSet = new Set<string>();
+        for (const e of doc.edges) {
+          for (const c of e.catalysts ?? []) {
+            catalystNodeIdSet.add(c.node_id);
+          }
+        }
         const allSelectedMarked =
           selectedNodesForBar.length > 0 &&
-          selectedNodesForBar.every((n) => Boolean(n.node_role && n.node_role !== 'normal'));
+          selectedNodesForBar.every((n) =>
+            Boolean((n.node_role && n.node_role !== 'normal') || catalystNodeIdSet.has(n.id))
+          );
         const openEdgeConflictNode =
           isEdgeSelectionMode && openEdge
             ? openEdge.reactants
@@ -3806,15 +3819,6 @@ export const InfiniteCanvas: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={() => setSelectedNodeIds(doc.nodes.map((n) => n.id))}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
-              title="全选画布全部物质卡片 (Ctrl+A)"
-            >
-              <CheckSquare className="w-3 h-3" />
-              全选
-            </button>
-            <button
-              type="button"
               disabled={validSelectedIds.length === 0}
               onClick={() => duplicateNodes(validSelectedIds)}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40"
@@ -3822,6 +3826,15 @@ export const InfiniteCanvas: React.FC = () => {
             >
               <Copy className="w-3 h-3" />
               复制
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedNodeIds(doc.nodes.map((n) => n.id))}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200"
+              title="全选画布全部物质卡片 (Ctrl+A)"
+            >
+              <CheckSquare className="w-3 h-3" />
+              全选
             </button>
             <button
               type="button"
@@ -4920,6 +4933,7 @@ export const InfiniteCanvas: React.FC = () => {
                                     graph={inter.graph}
                                     showLonePairs={showLonePairs}
                                     showFormalCharges={showFormalCharges}
+                                    showDelocalizedPi={showDelocalizedPi}
                                   />
                                 </svg>
                               </div>
@@ -4943,6 +4957,7 @@ export const InfiniteCanvas: React.FC = () => {
                                       graph={inter.counterionGraph}
                                       showLonePairs={showLonePairs}
                                       showFormalCharges={showFormalCharges}
+                                      showDelocalizedPi={showDelocalizedPi}
                                     />
                                   </svg>
                                 </div>
@@ -6299,6 +6314,7 @@ export const InfiniteCanvas: React.FC = () => {
                 {[
                   { label: '孤对电子', checked: showLonePairs, onToggle: toggleLonePairs },
                   { label: '形式电荷 (+ / −)', checked: showFormalCharges, onToggle: toggleFormalCharges },
+                  { label: '大 π 键 / 芳香性', checked: showDelocalizedPi, onToggle: toggleDelocalizedPi },
                   { label: '手性中心标注 (R / S)', checked: showCipLabels, onToggle: toggleCipLabels },
                   { label: '氢键给体 / 受体 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
                 ].map((item) => (
@@ -6462,6 +6478,21 @@ export const InfiniteCanvas: React.FC = () => {
 
         <button
           type="button"
+          onClick={() => {
+            if (isRefreshingCards) return;
+            setIsRefreshingCards(true);
+            void refreshAllCanvasCards().finally(() => {
+              window.setTimeout(() => setIsRefreshingCards(false), 320);
+            });
+          }}
+          disabled={doc.nodes.length === 0}
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+          title="刷新并重载全部物质卡片（清除旧缓存、重新解析结构与反应连线）"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCards ? 'animate-spin' : ''}`} />
+        </button>
+        <button
+          type="button"
           onClick={undo}
           disabled={!canUndo}
           className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
@@ -6531,9 +6562,17 @@ export const InfiniteCanvas: React.FC = () => {
           const validBottomSelIds = selectedNodeIds.filter((id) => doc.nodes.some((n) => n.id === id));
           const isBottomEdgeMode = Boolean(openEdge) && validBottomSelIds.length === 0;
           const bottomSelNodes = doc.nodes.filter((n) => validBottomSelIds.includes(n.id));
+          const bottomCatalystNodeIdSet = new Set<string>();
+          for (const e of doc.edges) {
+            for (const c of e.catalysts ?? []) {
+              bottomCatalystNodeIdSet.add(c.node_id);
+            }
+          }
           const bottomAllMarked =
             bottomSelNodes.length > 0 &&
-            bottomSelNodes.every((n) => Boolean(n.node_role && n.node_role !== 'normal'));
+            bottomSelNodes.every((n) =>
+              Boolean((n.node_role && n.node_role !== 'normal') || bottomCatalystNodeIdSet.has(n.id))
+            );
           const bottomSolventConflictNode =
             isBottomEdgeMode && openEdge
               ? openEdge.reactants
@@ -6543,7 +6582,7 @@ export const InfiniteCanvas: React.FC = () => {
           const bottomIsSolventConflictEdge = Boolean(bottomSolventConflictNode);
           return (
             <>
-              {/* 与顶部操作条一致的自适应蓝色图标按钮（5 态合一） */}
+              {/* 与顶部操作条一致的自适应多功能图标按钮（5 态合一，无背景方框） */}
               <button
                 type="button"
                 onClick={() => {
@@ -6568,7 +6607,7 @@ export const InfiniteCanvas: React.FC = () => {
                     setShowQuickAddModal(true);
                   }
                 }}
-                className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center text-sky-400 hover:text-sky-300 bg-sky-500/10 border border-sky-500/30"
+                className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center text-sky-500 hover:text-sky-400"
                 title={
                   isBottomEdgeMode
                     ? bottomIsSolventConflictEdge
@@ -6577,7 +6616,7 @@ export const InfiniteCanvas: React.FC = () => {
                         : '更换溶剂：无推荐溶剂时一键切换为无溶剂（Neat）并原地重算'
                       : '更新条件：使用当前条件重新推算选中反应并原地替换产物'
                     : bottomAllMarked
-                      ? '清除标记：清除选中异常/标记卡片的状态并转为常规反应物'
+                      ? '清除标记：清除选中异常/催化剂卡片的标记并转为常规反应物'
                       : validBottomSelIds.length >= 2
                         ? '顺序连接：按选中先后顺序连接为反应物 → 产物'
                         : '添加物质：打开物质添加页面'
@@ -6599,21 +6638,21 @@ export const InfiniteCanvas: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setSelectedNodeIds(doc.nodes.map((n) => n.id))}
-                disabled={doc.nodes.length === 0}
-                className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
-                title="全选画布全部物质卡片 (Ctrl+A)"
-              >
-                <CheckSquare className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
                 onClick={() => duplicateNodes(validBottomSelIds)}
                 disabled={validBottomSelIds.length === 0}
                 className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
                 title="复制选中卡片 (Ctrl+D，溶剂/临时催化剂卡片复制后自动转为常规反应物)"
               >
                 <Copy className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedNodeIds(doc.nodes.map((n) => n.id))}
+                disabled={doc.nodes.length === 0}
+                className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+                title="全选画布全部物质卡片 (Ctrl+A)"
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
@@ -6631,20 +6670,17 @@ export const InfiniteCanvas: React.FC = () => {
             </>
           );
         })()}
+
+        <span className="cb-divider-v" />
+
         <button
           type="button"
-          onClick={() => {
-            if (isRefreshingCards) return;
-            setIsRefreshingCards(true);
-            void refreshAllCanvasCards().finally(() => {
-              window.setTimeout(() => setIsRefreshingCards(false), 320);
-            });
-          }}
-          disabled={doc.nodes.length === 0}
+          onClick={() => void autoBalanceAllReactions()}
+          disabled={doc.edges.every((e) => e.reactants.length === 0 || e.products.length === 0)}
           className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
-          title="刷新并重载全部物质卡片（清除旧缓存、重新解析结构与反应连线）"
+          title="一键配平：对画布中所有已绘制的反应自动配平计量数（未反应物质保持不变）"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCards ? 'animate-spin' : ''}`} />
+          <Scale className="w-3.5 h-3.5" />
         </button>
         <button
           type="button"
@@ -6653,10 +6689,8 @@ export const InfiniteCanvas: React.FC = () => {
           className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
           title="恢复足量：一键将画布中所有物质恢复为默认反应计量数（足量 / 自动配平）"
         >
-          <Menu className="w-3.5 h-3.5" />
+          <InfinityIcon className="w-3.5 h-3.5" />
         </button>
-
-        <span className="cb-divider-v" />
 
         <button
           type="button"
@@ -6716,12 +6750,14 @@ export const InfiniteCanvas: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowCanvasGrid((v) => !v)}
-          className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
-            showCanvasGrid ? 'cb-btn-ghost-active' : 'cb-btn-ghost'
-          }`}
-          title="显示/隐藏背景网格（快捷键 G）"
+          className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center transition-colors"
+          title={showCanvasGrid ? '隐藏背景网格（快捷键 G）' : '显示背景网格（快捷键 G）'}
         >
-          <Grid3X3 className="w-3.5 h-3.5" />
+          {showCanvasGrid ? (
+            <Grid3X3 className="w-3.5 h-3.5" />
+          ) : (
+            <Square className="w-3.5 h-3.5" />
+          )}
         </button>
 
         <span className="cb-divider-v" />
@@ -7069,7 +7105,7 @@ export const InfiniteCanvas: React.FC = () => {
                         <li>• <strong>双击分子卡片</strong>：进入 2D 结构编辑器绘制或修改原子、键级、手性与电荷。</li>
                         <li>• <strong>拖拽碰撞 / 框选推演</strong>：将一个分子拖到另一卡片上，或框选 ≥2 张卡片点击「自动推演」，支持多步级联反应（如 Fe + Br₂ → FeBr₃ 催化苯溴代）。</li>
                         <li>• <strong>直接单击反应选中</strong>：点击反应箭头或条件标签直接打开反应详情面板，支持「简洁 / 完整」双模式切换与「重算 ΔG」。</li>
-                        <li>• <strong>角标计量数与恢复足量</strong>：点击卡片角标切换 ×n / 过量 / 足量；右下角 <span className="font-mono text-slate-100">≡</span> 按钮一键恢复全部物质为足量。</li>
+                        <li>• <strong>角标计量数与恢复足量</strong>：点击卡片角标切换 ×n / 过量 / 足量；右下角 <span className="font-mono text-slate-100">∞</span> 按钮一键恢复全部物质为足量，天平按钮一键配平已绘制反应。</li>
                       </ul>
                     </div>
 

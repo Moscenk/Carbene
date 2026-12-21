@@ -1,5 +1,6 @@
 import React from 'react';
 import { elementByNum } from '../kernel/localKernel';
+import { analyzeDelocalizedPiSystems } from '../kernel/delocalizedPi';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { getThemedElementColor, resolveTheme } from '../theme/themes';
 import type { AtomNode, BondEdge, ChemGraph, CurvedArrowOp } from '../kernel/types';
@@ -32,6 +33,7 @@ interface MoleculeSvgProps {
   draftArrows?: CurvedArrowOp[];
   showLonePairs?: boolean;
   showFormalCharges?: boolean;
+  showDelocalizedPi?: boolean;
   showGasteigerHeatmap?: boolean;
   heatmapMode?: 'none' | 'gasteiger' | 'fukui-nuc' | 'fukui-elec';
   showHbdHbaBadges?: boolean;
@@ -65,6 +67,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   draftArrows = [],
   showLonePairs = true,
   showFormalCharges = true,
+  showDelocalizedPi = false,
   showGasteigerHeatmap = false,
   heatmapMode,
   showHbdHbaBadges = true,
@@ -103,6 +106,10 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     [rawGraph, effectiveHMode, effectiveCustomAtomDisplay]
   );
   const isDark = resolveTheme(themeId, customColors).isDark;
+  const delocalizedPi = React.useMemo(
+    () => (showDelocalizedPi ? analyzeDelocalizedPiSystems(rawGraph) : null),
+    [showDelocalizedPi, rawGraph]
+  );
   const atomMap = new Map<number, AtomNode>();
   graph.atoms.forEach((a) => atomMap.set(a.id, a));
 
@@ -619,7 +626,55 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             );
           }
 
-          if (bond.order === 2) {
+          const isAromaticPiBond = Boolean(delocalizedPi?.aromaticBondIds.has(bond.id));
+          const acyclicPiGroup = delocalizedPi?.acyclicBondMap.get(bond.id);
+
+          if (acyclicPiGroup || (showDelocalizedPi && bond.is_aromatic && !isAromaticPiBond)) {
+            let side = 1;
+            if (acyclicPiGroup) {
+              const pts = acyclicPiGroup.atomIds
+                .map((id) => atomMap.get(id)?.pos_2d)
+                .filter((p): p is [number, number] => Boolean(p));
+              if (pts.length > 0) {
+                const gcx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+                const gcy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+                const dot = (gcx - (rawX1 + rawX2) / 2) * nx + (gcy - (rawY1 + rawY2) / 2) * ny;
+                if (Math.abs(dot) > 1e-2) side = dot >= 0 ? 1 : -1;
+              }
+            }
+            const gap = 5.0 * side;
+            const trimA = layoutA?.visible ? 0.04 : 0.1;
+            const trimB = layoutB?.visible ? 0.04 : 0.1;
+            const ix1 = x1 + dx * trimA + nx * gap;
+            const iy1 = y1 + dy * trimA + ny * gap;
+            const ix2 = x1 + dx * (1 - trimB) + nx * gap;
+            const iy2 = y1 + dy * (1 - trimB) + ny * gap;
+            return (
+              <g>
+                <line
+                  x1={x1}
+                  y1={y1}
+                  x2={x2}
+                  y2={y2}
+                  stroke={strokeColor}
+                  strokeWidth={2.2}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={ix1}
+                  y1={iy1}
+                  x2={ix2}
+                  y2={iy2}
+                  stroke={strokeColor}
+                  strokeWidth={1.85}
+                  strokeDasharray="4.5 3.2"
+                  strokeLinecap="round"
+                />
+              </g>
+            );
+          }
+
+          if (bond.order === 2 && !isAromaticPiBond) {
             const layout = computeDoubleBondLayout(graph, bond, nx, ny);
             if (layout.mode === 'inner') {
               const gap = 5.6 * layout.side;
@@ -759,6 +814,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         const mx = (rawX1 + rawX2) / 2;
         const my = (rawY1 + rawY2) / 2;
         const bondCip = showCipLabels ? cipBondMap.get(bond.id) : undefined;
+        const delocalizedTooltip = delocalizedPi?.bondTooltipMap.get(bond.id);
 
         return (
           <g
@@ -768,6 +824,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             onPointerEnter={interactive && bond.id >= 0 ? () => onBondPointerEnter?.(bond) : undefined}
             onPointerLeave={interactive && bond.id >= 0 ? () => onBondPointerLeave?.() : undefined}
           >
+            {delocalizedTooltip && <title>{delocalizedTooltip}</title>}
             {renderLines()}
             {bondCip && (
               <g transform={`translate(${mx + nx * 13}, ${my + ny * 13})`} className="pointer-events-none">
@@ -820,6 +877,47 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           </g>
         );
       })}
+
+      {/* 3a. 纯虚线芳香环内环（开启大 π 键 / 芳香性显示时渲染，悬停显示 Πₘⁿ 提示） */}
+      {showDelocalizedPi &&
+        (delocalizedPi?.aromaticRings ?? []).map((ring, rIdx) => {
+          const pts = ring.atomIds
+            .map((id) => atomMap.get(id)?.pos_2d)
+            .filter((p): p is [number, number] => Boolean(p));
+          if (pts.length < 3) return null;
+          const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+          const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+          const insetPoints = pts
+            .map(([px, py]) => {
+              const vx = cx - px;
+              const vy = cy - py;
+              const dist = Math.hypot(vx, vy) || 1;
+              const insetPx = Math.min(dist * 0.25, 8.2);
+              const ix = px + (vx / dist) * insetPx;
+              const iy = py + (vy / dist) * insetPx;
+              return `${ix.toFixed(1)},${iy.toFixed(1)}`;
+            })
+            .join(' ');
+          return (
+            <g key={`aromatic-ring-${rIdx}`}>
+              <title>{ring.tooltip}</title>
+              <polygon
+                points={insetPoints}
+                fill="none"
+                stroke="var(--cb-bond)"
+                strokeWidth={1.75}
+                strokeDasharray="4.5 3.5"
+                strokeLinejoin="round"
+              />
+              <polygon
+                points={insetPoints}
+                fill="none"
+                stroke="transparent"
+                strokeWidth={9}
+              />
+            </g>
+          );
+        })}
 
       {/* 3b. 独立配位层 dative_bonds 渲染（未在 graph.bonds 中以 bond_style='Dative' 出现的配位箭头） */}
       {(graph.coordination?.dative_bonds ?? []).map((db) => {

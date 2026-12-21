@@ -232,33 +232,55 @@ export function computeReactionCanvasLayout(
       columns[layer.get(id) ?? 0].push(id);
     }
 
-    // 3. 列内排序（barycenter + 原位活化串联拓扑排序 + 共反应物成组紧邻）
-    // 若第 0 列包含「次要活化边（生成 catalystSlotSet 节点）」与「主催化边」，
-    // 按 [纯活化反应物（如 Fe）, 共享反应物（如 Br₂）, 主反应底物（如 苯）] 排列，确保共享反应物居中且零交叉。
-    if (generatedCatalystSet.size > 0 && columns[0].length >= 2) {
-      const activationEdges = compEdges.filter(
-        (e) => e.products.length > 0 && e.products.every((p) => generatedCatalystSet.has(p.node_id))
+    // 3. 列内排序（通用多反应共享反应物重心排序 + 原位活化串联拓扑排序 + 共反应物成组紧邻）
+    // 当同一列中有反应物同时参与多条并行反应（如 HBr 同时与异丁烯、大蒜素反应，或 Br₂ 同时参与 Fe 活化与苯溴代）时，
+    // 按每条出边的拓扑顺序计算每个反应物的重心（barycenter），把共享反应物自然排在相关反应之间，消除箭头交叉。
+    if (columns[0].length >= 2) {
+      const col0Set = new Set(columns[0]);
+      const col0OutEdges = compEdges.filter((e) =>
+        e.reactants.some((r) => col0Set.has(r.node_id))
       );
-      const mainCatEdges = compEdges.filter((e) =>
-        (e.catalysts ?? []).some((c) => generatedCatalystSet.has(c.node_id))
-      );
-      const actReactants = new Set(activationEdges.flatMap((e) => e.reactants.map((r) => r.node_id)));
-      const mainReactants = new Set(mainCatEdges.flatMap((e) => e.reactants.map((r) => r.node_id)));
-      if (actReactants.size > 0 && mainReactants.size > 0) {
-        const rankCol0 = (id: string): number => {
-          const inAct = actReactants.has(id);
-          const inMain = mainReactants.has(id);
-          if (inAct && !inMain) return 0; // 顶行：前催化剂（如 Fe）
-          if (inAct && inMain) return 1;  // 中行：共享反应物（如 Br₂）
-          if (inMain) return 2;           // 底行：主底物（如 苯）
-          return 3;
-        };
-        columns[0].sort((a, b) => {
-          const ra = rankCol0(a);
-          const rb = rankCol0(b);
-          if (ra !== rb) return ra - rb;
-          return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
+      if (col0OutEdges.length >= 2) {
+        // 若存在原位活化边（生成 catalystSlotSet 节点），将活化边排在主催化边之前
+        const orderedEdges = [...col0OutEdges].sort((ea, eb) => {
+          const aIsAct =
+            generatedCatalystSet.size > 0 &&
+            ea.products.length > 0 &&
+            ea.products.every((p) => generatedCatalystSet.has(p.node_id))
+              ? 0
+              : 1;
+          const bIsAct =
+            generatedCatalystSet.size > 0 &&
+            eb.products.length > 0 &&
+            eb.products.every((p) => generatedCatalystSet.has(p.node_id))
+              ? 0
+              : 1;
+          if (aIsAct !== bIsAct) return aIsAct - bIsAct;
+          return 0;
         });
+
+        const nodeEdgeIndices = new Map<string, number[]>();
+        orderedEdges.forEach((edge, eIdx) => {
+          for (const r of edge.reactants) {
+            if (!col0Set.has(r.node_id)) continue;
+            const list = nodeEdgeIndices.get(r.node_id) ?? [];
+            list.push(eIdx);
+            nodeEdgeIndices.set(r.node_id, list);
+          }
+        });
+
+        // 仅当至少有一个反应物共享于 ≥2 条边，或存在多个独立边组时，按出边重心重排 col0
+        const hasSharedOrMultiEdge = Array.from(nodeEdgeIndices.values()).some((l) => l.length >= 2);
+        if (hasSharedOrMultiEdge) {
+          columns[0].sort((a, b) => {
+            const la = nodeEdgeIndices.get(a) ?? [];
+            const lb = nodeEdgeIndices.get(b) ?? [];
+            const bcA = la.length > 0 ? la.reduce((s, v) => s + v, 0) / la.length : 1e6 + (nodeIndex.get(a) ?? 0);
+            const bcB = lb.length > 0 ? lb.reduce((s, v) => s + v, 0) / lb.length : 1e6 + (nodeIndex.get(b) ?? 0);
+            if (Math.abs(bcA - bcB) > 1e-4) return bcA - bcB;
+            return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
+          });
+        }
       }
     }
     const rowOrder = new Map<string, number>();

@@ -1119,6 +1119,7 @@ export interface WorkspaceState {
   // 视觉叠层与可折叠抽屉（统一工作区，永不锁死功能）
   showLonePairs: boolean;
   showFormalCharges: boolean;
+  showDelocalizedPi: boolean;
   hydrogenDisplayMode: HydrogenDisplayMode;
   customAtomDisplay: CustomAtomDisplayOptions;
   heatmapMode: HeatmapMode;
@@ -1391,6 +1392,8 @@ export interface WorkspaceState {
   /** 设置计量模式：'stoichiometric'（足量/自动配平）或 'excess'（过量） */
   setNodeStoichMode: (nodeId: string, mode: 'stoichiometric' | 'excess') => void;
   resetAllStoichiometryToDefault: (targetNodeIds?: string[]) => void;
+  /** 对画布中所有已绘制的反应边一键配平（未参与反应的独立物质卡片不动） */
+  autoBalanceAllReactions: () => Promise<{ balancedCount: number; failedCount: number }>;
   connectNodesWithReaction: (fromNodeId: string, toNodeId: string) => Promise<void>;
   connectSelectedNodesSequentially: (orderedNodeIds: string[]) => Promise<void>;
   updateEdgeDetailNote: (
@@ -1445,6 +1448,7 @@ export interface WorkspaceState {
   // 叠层、3D 与抽屉开关
   toggleLonePairs: () => void;
   toggleFormalCharges: () => void;
+  toggleDelocalizedPi: () => void;
   setHydrogenDisplayMode: (mode: HydrogenDisplayMode) => void;
   setCustomAtomDisplay: (patch: Partial<CustomAtomDisplayOptions>) => void;
   setHeatmapMode: (mode: HeatmapMode) => void;
@@ -1767,6 +1771,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   showLonePairs: true,
   showFormalCharges: true,
+  showDelocalizedPi: false,
   hydrogenDisplayMode: (() => {
     try {
       const saved = localStorage.getItem('carbene.hDisplayMode.v1');
@@ -2292,17 +2297,30 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   normalizeNodeRolesBatch: (nodeIds) => {
     const { doc, undoStack } = get();
     const idSet = new Set(nodeIds);
-    const targets = doc.nodes.filter((n) => idSet.has(n.id) && n.node_role && n.node_role !== 'normal');
+    const catalystNodeIdSet = new Set<string>();
+    for (const e of doc.edges) {
+      for (const c of e.catalysts ?? []) {
+        catalystNodeIdSet.add(c.node_id);
+      }
+    }
+    const isMarkedNode = (n: (typeof doc.nodes)[number]) =>
+      Boolean((n.node_role && n.node_role !== 'normal') || catalystNodeIdSet.has(n.id));
+    const targets = doc.nodes.filter((n) => idSet.has(n.id) && isMarkedNode(n));
     if (targets.length === 0) return;
     const nextUndo = [...undoStack.slice(-29), doc];
     const cleanTitleOf = (t: string) => t.replace(/（溶剂）|\(溶剂\)|（催化剂）|\(催化剂\)/g, '').trim();
     const nextNodes = doc.nodes.map((n) =>
-      idSet.has(n.id) && n.node_role && n.node_role !== 'normal'
+      idSet.has(n.id) && isMarkedNode(n)
         ? { ...n, title: cleanTitleOf(n.title), node_role: 'normal' as const, solvent_conflict_meta: undefined }
         : n
     );
+    const nextEdges = doc.edges.map((e) => {
+      if (!e.catalysts || e.catalysts.length === 0) return e;
+      const filtered = e.catalysts.filter((c) => !idSet.has(c.node_id));
+      return filtered.length === e.catalysts.length ? e : { ...e, catalysts: filtered };
+    });
     set({
-      doc: { ...doc, nodes: nextNodes },
+      doc: { ...doc, nodes: nextNodes, edges: nextEdges },
       undoStack: nextUndo,
       redoStack: [],
       statusMessage:
@@ -4701,6 +4719,104 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     });
   },
 
+  autoBalanceAllReactions: async () => {
+    const { doc, undoStack } = get();
+    const reactionEdges = doc.edges.filter(
+      (e) => e.reactants.length > 0 && e.products.length > 0
+    );
+    if (reactionEdges.length === 0) {
+      set({ statusMessage: '当前画布中没有已绘制的反应，未作改动' });
+      return { balancedCount: 0, failedCount: 0 };
+    }
+    const mergedDoc = mergeDuplicateEdgeProducts(
+      doc,
+      new Set(reactionEdges.map((e) => e.id))
+    );
+    const nodeMap = new Map(mergedDoc.nodes.map((n) => [n.id, n]));
+    let balancedCount = 0;
+    let failedCount = 0;
+    const nodeCoeffUpdates = new Map<string, number>();
+
+    const nextEdges = mergedDoc.edges.map((e) => {
+      if (e.reactants.length === 0 || e.products.length === 0) return e;
+      const rGraphs = e.reactants
+        .map((r) => nodeMap.get(r.node_id)?.graph)
+        .filter((g): g is ChemGraph => Boolean(g));
+      const pGraphs = e.products
+        .map((p) => nodeMap.get(p.node_id)?.graph)
+        .filter((g): g is ChemGraph => Boolean(g));
+      if (rGraphs.length !== e.reactants.length || pGraphs.length !== e.products.length) {
+        failedCount += 1;
+        return e;
+      }
+      const res = balanceReactionEquation(rGraphs, pGraphs);
+      if (!res.balanced) {
+        failedCount += 1;
+        return e;
+      }
+      balancedCount += 1;
+      const limIdx = Math.max(0, e.reactants.findIndex((r) => r.is_limiting));
+      const limCoeff = res.reactantCoeffs[limIdx] || 1;
+      const updatedReactants = e.reactants.map((r, i) => {
+        const coeff = res.reactantCoeffs[i];
+        nodeCoeffUpdates.set(r.node_id, coeff);
+        return {
+          ...r,
+          coeff,
+          equiv: Math.round((coeff / limCoeff) * 1000) / 1000,
+        };
+      });
+      const updatedProducts = e.products.map((p, i) => {
+        const coeff = res.productCoeffs[i];
+        nodeCoeffUpdates.set(p.node_id, coeff);
+        return {
+          ...p,
+          coeff,
+        };
+      });
+      return {
+        ...e,
+        stoich_dirty: false,
+        missing_reactants: undefined,
+        missing_products: undefined,
+        stoich_warning: undefined,
+        reactants: updatedReactants,
+        products: updatedProducts,
+      };
+    });
+
+    if (balancedCount === 0) {
+      set({
+        statusMessage: `画布中 ${failedCount} 个反应均无法配平（请检查两端元素是否守恒）`,
+      });
+      return { balancedCount: 0, failedCount };
+    }
+
+    // 仅更新参与已配平反应的卡片计量数，未反应的独立卡片保持不动
+    const nextNodes = mergedDoc.nodes.map((n) => {
+      const c = nodeCoeffUpdates.get(n.id);
+      return c !== undefined
+        ? { ...n, stoich_ratio: c, stoich_mode: 'stoichiometric' as const }
+        : n;
+    });
+    const nextDoc: CanvasDocument = {
+      ...mergedDoc,
+      nodes: nextNodes,
+      edges: nextEdges,
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set({
+      doc: recomputed,
+      undoStack: [...undoStack.slice(-29), doc],
+      redoStack: [],
+      statusMessage:
+        failedCount === 0
+          ? `已为画布中 ${balancedCount} 个反应一键配平（未反应物质保持不变）`
+          : `已配平 ${balancedCount} 个反应，另有 ${failedCount} 个反应因元素不守恒未能配平`,
+    });
+    return { balancedCount, failedCount };
+  },
+
   deleteNode: async (nodeId) => {
     const { doc, activeNodeId, editingNodeId } = get();
     const removedNode = doc.nodes.find((n) => n.id === nodeId);
@@ -6086,6 +6202,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   toggleLonePairs: () => set((s) => ({ showLonePairs: !s.showLonePairs })),
   toggleFormalCharges: () => set((s) => ({ showFormalCharges: !s.showFormalCharges })),
+  toggleDelocalizedPi: () => set((s) => ({ showDelocalizedPi: !s.showDelocalizedPi })),
   setHydrogenDisplayMode: (mode) => {
     try {
       localStorage.setItem('carbene.hDisplayMode.v1', mode);
@@ -6516,6 +6633,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       customAtomDisplay: s.customAtomDisplay,
       showLonePairs: s.showLonePairs,
       showFormalCharges: s.showFormalCharges,
+      showDelocalizedPi: s.showDelocalizedPi,
       showCipLabels: s.showCipLabels,
       showHbdHbaBadges: s.showHbdHbaBadges,
       heatmapMode: s.heatmapMode,
@@ -6607,6 +6725,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const patch: Partial<WorkspaceState> = {};
       if (typeof parsed.showLonePairs === 'boolean') patch.showLonePairs = parsed.showLonePairs;
       if (typeof parsed.showFormalCharges === 'boolean') patch.showFormalCharges = parsed.showFormalCharges;
+      if (typeof parsed.showDelocalizedPi === 'boolean') patch.showDelocalizedPi = parsed.showDelocalizedPi;
       if (typeof parsed.showCipLabels === 'boolean') patch.showCipLabels = parsed.showCipLabels;
       if (typeof parsed.showHbdHbaBadges === 'boolean') patch.showHbdHbaBadges = parsed.showHbdHbaBadges;
       if (typeof parsed.autoCheckUpdate === 'boolean') {

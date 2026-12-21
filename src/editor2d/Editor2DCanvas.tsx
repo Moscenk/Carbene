@@ -229,6 +229,7 @@ export const Editor2DCanvas: React.FC = () => {
   const draftArrows = useWorkspaceStore((s) => s.draftArrows);
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const showFormalCharges = useWorkspaceStore((s) => s.showFormalCharges);
+  const showDelocalizedPi = useWorkspaceStore((s) => s.showDelocalizedPi);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
   const showHbdHbaBadges = useWorkspaceStore((s) => s.showHbdHbaBadges);
   const showAtomIds = useWorkspaceStore((s) => s.showAtomIds);
@@ -1341,6 +1342,7 @@ export const Editor2DCanvas: React.FC = () => {
             draftArrows={draftArrows}
             showLonePairs={showLonePairs}
             showFormalCharges={showFormalCharges}
+            showDelocalizedPi={showDelocalizedPi}
             showGasteigerHeatmap={heatmapMode !== 'none'}
             heatmapMode={heatmapMode}
             showHbdHbaBadges={showHbdHbaBadges}
