@@ -117,6 +117,7 @@ export const App: React.FC = () => {
   const tabs = useWorkspaceStore((s) => s.tabs);
   const activeTabId = useWorkspaceStore((s) => s.activeTabId);
   const newTab = useWorkspaceStore((s) => s.newTab);
+  const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const switchTab = useWorkspaceStore((s) => s.switchTab);
   const closeTab = useWorkspaceStore((s) => s.closeTab);
   const closeOtherTabs = useWorkspaceStore((s) => s.closeOtherTabs);
@@ -681,18 +682,18 @@ export const App: React.FC = () => {
           })}
         </div>
 
-        {/* 新建标签按钮 + 模板快速创建下拉 */}
+        {/* 新建空白分子节点按钮（主工具栏已将「新画布」置于主位） */}
         <div className="relative flex items-center gap-0.5 pb-1 shrink-0">
           <button
             type="button"
             onClick={() => {
-              newTab();
+              addBlankNode();
             }}
             className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold"
-            title={locale === 'en' ? 'New blank canvas tab (Alt+N)' : '新建空白画布标签页 (Alt+N)'}
+            title={locale === 'en' ? 'New blank molecule node' : '新建空白分子节点'}
           >
             <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{locale === 'en' ? 'New Canvas' : '新画布'}</span>
+            <span className="hidden sm:inline">{locale === 'en' ? 'New Node' : '新节点'}</span>
           </button>
           <button
             type="button"

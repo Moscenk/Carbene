@@ -266,6 +266,21 @@ export interface CanvasNode {
   inchikey?: string;
   /** 若该节点是从某条反应边展开到画布上的关键中间体，记录其归属反应边键（供一键收回） */
   intermediate_of_edge_id?: string;
+  /**
+   * 卡片角色与生命周期类型：
+   *  - 'normal'（默认）：常规物质/反应物卡片
+   *  - 'solvent_conflict'：溶剂副反应预警卡片（红框 + 溶剂标识，切换安全溶剂自动回收；复制或正常化后转为 'normal'）
+   *  - 'ephemeral_catalyst'：由反应条件附带的临时催化剂卡片（复制或正常化后转为 'normal'）
+   */
+  node_role?: 'normal' | 'solvent_conflict' | 'ephemeral_catalyst';
+  /** 当 node_role === 'solvent_conflict' 时记录推荐替换溶剂与冲突摘要 */
+  solvent_conflict_meta?: {
+    solvent: string;
+    solventLabel: string;
+    recommendedSolvent: string;
+    recommendedSolventLabel: string;
+    shortReason: string;
+  };
 }
 
 export interface StoichEntry {

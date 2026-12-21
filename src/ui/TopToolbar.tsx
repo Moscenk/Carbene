@@ -14,6 +14,7 @@ import {
   FolderOpen,
   GitBranch,
   GitFork,
+  Globe,
   Grid3X3,
   Layers,
   LayoutGrid,
@@ -42,6 +43,7 @@ import { formatDisplayFormulaSubscript } from '../kernel/physicalStateEngine';
 import { computeRuntimeEdition, isMobileRuntime } from '../kernel/runtimeEdition';
 import {
   ensureExtendedSubstancesLoaded,
+  lookupPubChem,
   searchLocalSubstances,
   searchSqliteSubstances,
   type SubstanceEntryWithSource,
@@ -56,7 +58,7 @@ export const TopToolbar: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
   const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
-  const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
+  const newTab = useWorkspaceStore((s) => s.newTab);
   const activeEditingNode = editingNodeId
     ? doc.nodes.find((n) => n.id === editingNodeId) || doc.nodes[0]
     : null;
@@ -222,6 +224,9 @@ export const TopToolbar: React.FC = () => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeCandIdx, setActiveCandIdx] = useState(-1);
   const [sqliteCands, setSqliteCands] = useState<SubstanceEntryWithSource[]>([]);
+  const [onlineCand, setOnlineCand] = useState<SubstanceEntryWithSource | null>(null);
+  const [onlineSearching, setOnlineSearching] = useState(false);
+  const [onlineNotice, setOnlineNotice] = useState<string | null>(null);
   const [kbLoadedRev, setKbLoadedRev] = useState(0);
   const [dropdownRect, setDropdownRect] = useState<{ top: number; left: number; width: number } | null>(null);
   const searchFormRef = useRef<HTMLFormElement>(null);
@@ -272,11 +277,43 @@ export const TopToolbar: React.FC = () => {
     };
   }, [quickQuery, dropdownOpen]);
 
+  useEffect(() => {
+    setOnlineCand(null);
+    setOnlineNotice(null);
+  }, [quickQuery]);
+
+  const handleTopOnlineSearch = async () => {
+    const q = (quickInput || quickQuery).trim();
+    if (!q) {
+      setOnlineNotice('请先输入中文/英文名、CAS 号或 SMILES 再联网搜索');
+      return;
+    }
+    setOnlineSearching(true);
+    setOnlineNotice(null);
+    try {
+      const hit = await lookupPubChem(q);
+      if (hit) {
+        setOnlineCand(hit);
+        setDropdownOpen(true);
+        setActiveCandIdx(0);
+      } else {
+        setOnlineCand(null);
+        setOnlineNotice(`PubChem / Wikidata 均未命中「${q}」，可尝试英文名、CAS 号或直接按 Enter 解析 SMILES`);
+      }
+    } catch {
+      setOnlineCand(null);
+      setOnlineNotice('联网检索失败（请检查网络连接）');
+    } finally {
+      setOnlineSearching(false);
+    }
+  };
+
   const mergedCandidates = useMemo<SubstanceEntryWithSource[]>(() => {
     const seen = new Set<string>();
     const out: SubstanceEntryWithSource[] = [];
     const limit = quickQuery.trim().length === 0 ? 20 : 10;
-    for (const item of [...localCands, ...sqliteCands]) {
+    const rawList = onlineCand ? [onlineCand, ...localCands, ...sqliteCands] : [...localCands, ...sqliteCands];
+    for (const item of rawList) {
       const key = `${(item.smiles || '').trim().toLowerCase()}|${item.nameZh}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -284,7 +321,7 @@ export const TopToolbar: React.FC = () => {
       if (out.length >= limit) break;
     }
     return out;
-  }, [localCands, sqliteCands, quickQuery]);
+  }, [onlineCand, localCands, sqliteCands, quickQuery]);
 
   const syncDropdownRect = () => {
     const el = searchFormRef.current;
@@ -428,12 +465,12 @@ export const TopToolbar: React.FC = () => {
           <>
             <button
               type="button"
-              onClick={() => addBlankNode()}
+              onClick={() => newTab()}
               className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-              title="新建空白分子节点"
+              title="新建空白画布标签页 (Alt+N)"
             >
               <Plus className="w-3.5 h-3.5" />
-              新节点
+              新画布
             </button>
             <button
               type="button"
@@ -818,19 +855,37 @@ export const TopToolbar: React.FC = () => {
                         离线库未命中「{quickQuery.trim()}」
                       </div>
                     )}
+                    {onlineNotice && (
+                      <div className="px-3 py-1.5 text-[11px] text-amber-300 bg-amber-500/10 border-t border-amber-500/25">
+                        {onlineNotice}
+                      </div>
+                    )}
                   </div>
                   <div className="shrink-0 border-t border-[var(--cb-border)] bg-[var(--cb-surface-alt)] flex items-center justify-between gap-2 px-2 py-1 text-[11px] text-[var(--cb-ink-muted)]">
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        setDropdownOpen(false);
-                        setShowQuickAddModal(true);
-                      }}
-                      className="cb-btn-secondary shrink-0 px-2 py-0.5 text-[11px] font-medium"
-                    >
-                      查看分类
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={onlineSearching}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => void handleTopOnlineSearch()}
+                        className="cb-btn-secondary shrink-0 inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium disabled:opacity-50"
+                        title="联网检索 PubChem / Wikidata 并在下拉列表展示候选"
+                      >
+                        <Globe className={`w-3 h-3 ${onlineSearching ? 'animate-spin' : ''}`} />
+                        {onlineSearching ? '检索中…' : '联网搜索'}
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setDropdownOpen(false);
+                          setShowQuickAddModal(true);
+                        }}
+                        className="cb-btn-secondary shrink-0 px-2 py-0.5 text-[11px] font-medium"
+                      >
+                        查看分类
+                      </button>
+                    </div>
                     {quickQuery.trim().length > 0 ? (
                       <button
                         type="button"

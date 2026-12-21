@@ -1423,6 +1423,53 @@ function deduceUniverseSandboxReactionInner(
     };
   }
 
+  // 两遍法前置门控（多组分）：若选定溶剂与强亲电试剂/氢负离子存在致命冲突（且未命中 Vilsmeier / 低温 Swern 白名单），优先拦截
+  // 若体系中显式包含强氧化剂/过氧酸（KMnO4 / CrO3 / PCC / K2Cr2O7 / m-CPBA），放行给专属剧烈氧化还原/淬灭配平引擎
+  const hasExplicitStrongOxidizerOrPeroxide = selectedNodes.some((n) => {
+    const f = computeSummary(n.graph).formula;
+    const hasPeroxideOO = n.graph.bonds.some((b) => {
+      const a1 = n.graph.atoms.find((a) => a.id === b.from);
+      const a2 = n.graph.atoms.find((a) => a.id === b.to);
+      return b.order === 1 && a1?.atomic_num === 8 && a2?.atomic_num === 8;
+    });
+    return (
+      hasPeroxideOO ||
+      f === 'KMnO4' ||
+      f === 'CrO3' ||
+      f === 'Cr2K2O7' ||
+      /KMnO4|CrO3|PCC|K2Cr2O7|m-?CPBA|高锰酸钾|重铬酸钾|氯铬酸吡啶/i.test(n.title)
+    );
+  });
+  const earlySolventConflict = hasExplicitStrongOxidizerOrPeroxide
+    ? null
+    : inspectSolventReagentConflicts(selectedNodes, cond.solvent, cond.tempK);
+  if (earlySolventConflict && earlySolventConflict.severity === 'fatal') {
+    const notesBlock =
+      earlySolventConflict.safetyNotes.length > 0
+        ? ` ${earlySolventConflict.safetyNotes.join(' ')}`
+        : '';
+    return {
+      matched: false,
+      title: earlySolventConflict.title,
+      summary: `${earlySolventConflict.mechanism}${notesBlock} 建议改用「${earlySolventConflict.recommendedSolventLabel}」后重新推演。`,
+      safetyWarning: earlySolventConflict.shortReason,
+      confidenceTier: 'out_of_domain',
+      curvedArrowSuggestions: [],
+      solventConflict: earlySolventConflict,
+      recommendedSolvent: {
+        solvent: earlySolventConflict.recommendedSolvent,
+        label: earlySolventConflict.recommendedSolventLabel,
+        reason: earlySolventConflict.shortReason,
+        avoidSolvents: [cond.solvent],
+      },
+      conditionsUsed: cond,
+      stage1Blocked: true,
+      funnelStage: 'Stage 1',
+      newNodes: [],
+      newEdges: [],
+    };
+  }
+
   const combinedText = selectedNodes.map((n) => n.title).join(' + ');
   const sigs = selectedNodes.map((n) => ({
     node: n,
@@ -2859,6 +2906,9 @@ function deduceUniverseSandboxReactionInner(
       stage1Blocked: true,
       title: layer0.stage1Verdict.title,
       summary: layer0.stage1Verdict.summary,
+      deltaGKjMol: layer0.stage1Verdict.deltaGKjMol,
+      deltaGDaggerKjMol: layer0.stage1Verdict.deltaGDaggerKjMol,
+      halfLifeLabel: layer0.stage1Verdict.halfLifeLabel,
       safetyWarning: conflictBanner,
       confidenceTier: 'high',
       curvedArrowSuggestions: [],
@@ -3148,6 +3198,72 @@ function deduceUniverseSandboxReactionInner(
   const hasOrganicCarbon = selectedNodes.some((n) =>
     n.graph.atoms.some((a) => a.atomic_num === 6)
   );
+
+  // 通用含硫氧化态基团（硫代亚磺酸酯 R–S(=O)–S–R，如大蒜素）+ 强碱（M⁺OH⁻）碱促裂解与歧化提示
+  const hasThiosulfinate = selectedNodes.some((n) => {
+    const g = n.graph;
+    const atomById = new Map(g.atoms.map((a) => [a.id, a]));
+    return g.atoms.some((a) => {
+      if (a.atomic_num !== 16) return false;
+      const nbs = g.bonds
+        .filter((b) => b.from === a.id || b.to === a.id)
+        .map((b) => ({ ord: b.order, nb: atomById.get(b.from === a.id ? b.to : b.from) }));
+      const hasSulfoxideO = nbs.some((x) => x.nb?.atomic_num === 8 && (x.ord === 2 || (x.nb.formal_charge ?? 0) < 0));
+      const hasBondedS = nbs.some((x) => x.nb?.atomic_num === 16 && x.ord === 1);
+      return hasSulfoxideO && hasBondedS;
+    });
+  });
+  const strongHydroxideNode = selectedNodes.find((n) => {
+    const f = computeSummary(n.graph).formula;
+    return f === 'HLiO' || f === 'HNaO' || f === 'HKO' || f === 'HO-' || /氢氧化(锂|钠|钾)|LiOH|NaOH|KOH/i.test(n.title);
+  });
+  if (hasThiosulfinate && strongHydroxideNode) {
+    const isLiOHInAprotic =
+      (computeSummary(strongHydroxideNode.graph).formula === 'HLiO' || /氢氧化锂|LiOH/i.test(strongHydroxideNode.title)) &&
+      (cond.solvent === 'dmf' || cond.solvent === 'dmso' || cond.solvent === 'acetonitrile' || cond.solvent === 'anhydrous_thf' || cond.solvent === 'dcm');
+    const heteroNote = isLiOHInAprotic
+      ? `注意：无水 LiOH 在极性非质子溶剂（${cond.solvent.toUpperCase()}）中溶解度极低，通常以悬浮固体形式存在，表观反应速率受固–液界面传质与痕量水分显著影响（若含微量水或加热，OH⁻ 还将缓慢碱解溶剂）。`
+      : '';
+    return {
+      matched: false,
+      title: '硫代亚磺酸酯碱促裂解与歧化（多路径竞争）',
+      summary: `含硫代亚磺酸酯基团（R–S(=O)–S–R）与强碱（${strongHydroxideNode.title}）在 ${cond.tempK} K 下不会发生单步脱氧，而是沿碱促亲核裂解与歧化多路径竞争：OH⁻ 进攻 S=O 生成亚磺酸盐（R–SO₂⁻）与硫醇（R–SH），整体歧化生成二硫化物（R–S–S–R，如二烯丙基二硫醚 DADS）与亚磺酸盐（3 R–S(=O)–S–R + 2 MOH → 2 R–S–S–R + 2 R–SO₂M + H₂O）。${heteroNote}`,
+      confidenceTier: 'competing',
+      curvedArrowSuggestions: hasTmComplex ? [] : layer0.curvedArrowSuggestions,
+      recommendedSolvent: layer0.recommendedSolvent,
+      conditionsUsed: cond,
+      competingPathways: [
+        {
+          label: '碱促亲核裂解与歧化（主路径）',
+          estimatedShare: '主产物家族',
+          mechanism: 'OH⁻ 进攻亚磺酰硫（S=O）发生亲核裂解并伴随质子转移与歧化，氧原子固定在 +2 价亚磺酸盐（R–SO₂⁻）而非游离氧原子逸出。',
+          sideProducts: 'R–S–S–R（如 DADS）+ R–SO₂M + H₂O',
+          severity: 'info',
+        },
+        {
+          label: 'α-去质子 β-消除与烯丙基双键异构化',
+          estimatedShare: '竞争副路径',
+          mechanism: '烯丙基与 S=O 双重活化的 α-H 易被强碱拔除，经 β-消除产生硫代丙烯醛并二聚为乙烯基二噻英，或发生烯丙基 → 1-丙烯基双键异构化。',
+          sideProducts: '乙烯基二噻英类、E/Z-烯丙基-1-丙烯基二硫醚',
+          severity: 'warning',
+        },
+        ...(isLiOHInAprotic
+          ? [
+              {
+                label: '非均相溶解度受限与溶剂碱解风险',
+                estimatedShare: '相态/传质限制',
+                mechanism: '无水 LiOH 在非质子溶剂中主要呈悬浮固体，反应高度依赖痕量水分或升温；湿 DMF 中 OH⁻ 还可缓慢碱解 DMF 生成甲酸锂与二甲胺。',
+                sideProducts: 'HCOOLi + Me₂NH（含水/加热时）',
+                severity: 'warning' as const,
+              },
+            ]
+          : []),
+      ],
+      newNodes: [],
+      newEdges: [],
+    };
+  }
+
   const effectiveArrows = hasTmComplex ? [] : layer0.curvedArrowSuggestions;
   const thresholdHint = layer0.warnings.length > 0 ? layer0.warnings.join('；') : '';
   return {

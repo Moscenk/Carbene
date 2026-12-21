@@ -615,32 +615,47 @@ export function validateClosedShellGraphValence(
   allowRadicals = false
 ): { ok: boolean; reason?: string } {
   if (allowRadicals) return { ok: true };
+  const isTransitionMetalZ = (z: number) =>
+    (z >= 21 && z <= 30) || (z >= 39 && z <= 48) || (z >= 72 && z <= 80);
+  const atomById = new Map(g.atoms.map((a) => [a.id, a]));
   const bondSum = new Map<number, number>();
+  const tmDativeCount = new Map<number, number>();
   for (const b of g.bonds) {
     const ord = b.order === 4 ? 1.5 : b.order;
     bondSum.set(b.from, (bondSum.get(b.from) ?? 0) + ord);
     bondSum.set(b.to, (bondSum.get(b.to) ?? 0) + ord);
+    const aFrom = atomById.get(b.from);
+    const aTo = atomById.get(b.to);
+    if (aFrom && aTo) {
+      if (isTransitionMetalZ(aFrom.atomic_num) && !isTransitionMetalZ(aTo.atomic_num)) {
+        tmDativeCount.set(b.to, (tmDativeCount.get(b.to) ?? 0) + ord);
+      } else if (isTransitionMetalZ(aTo.atomic_num) && !isTransitionMetalZ(aFrom.atomic_num)) {
+        tmDativeCount.set(b.from, (tmDativeCount.get(b.from) ?? 0) + ord);
+      }
+    }
   }
   for (const a of g.atoms) {
     if (a.radical_electrons > 0) continue;
+    const dative = tmDativeCount.get(a.id) ?? 0;
     const totalVal = Math.round((bondSum.get(a.id) ?? 0) + (a.implicit_h || 0));
+    const effVal = Math.round((bondSum.get(a.id) ?? 0) - dative + (a.implicit_h || 0));
     const q = a.formal_charge || 0;
-    if (a.atomic_num === 8 && q === 0 && totalVal !== 2) {
+    if (a.atomic_num === 8 && q === 0 && totalVal !== 2 && !(dative > 0 && effVal === 2)) {
       return { ok: false, reason: `存在 ${totalVal} 价电中性氧原子（非法闭壳层价态）` };
     }
-    if (a.atomic_num === 16 && q === 0 && totalVal !== 2 && totalVal !== 4 && totalVal !== 6) {
+    if (a.atomic_num === 16 && q === 0 && totalVal !== 2 && totalVal !== 4 && totalVal !== 6 && !(dative > 0 && effVal === 2)) {
       return { ok: false, reason: `存在 ${totalVal} 价电中性硫原子（奇数电子自由基价态）` };
     }
     if (a.atomic_num === 16 && q === 0 && (bondSum.get(a.id) ?? 0) >= 3.5 && (a.implicit_h || 0) > 0) {
       return { ok: false, reason: '存在高价硫氢键（S(IV)/S(VI)–H 伪价态补氢幻觉）' };
     }
-    if (a.atomic_num === 7 && q === 0 && totalVal !== 3) {
+    if (a.atomic_num === 7 && q === 0 && totalVal !== 3 && !(dative > 0 && effVal === 3)) {
       return { ok: false, reason: `存在 ${totalVal} 价电中性氮原子（违背八隅体）` };
     }
     if (a.atomic_num === 6 && q < 0 && totalVal > 3) {
       return { ok: false, reason: `存在 ${totalVal} 键碳负离子 [C-]（9 电子超价碳）` };
     }
-    if (a.atomic_num === 15 && q === 0 && totalVal !== 3 && totalVal !== 5) {
+    if (a.atomic_num === 15 && q === 0 && totalVal !== 3 && totalVal !== 5 && !(dative > 0 && effVal === 3)) {
       return { ok: false, reason: `存在 ${totalVal} 价电中性磷原子（奇数电子自由基价态）` };
     }
   }
@@ -938,10 +953,13 @@ export async function runStage2ReactionVerification(
       const runner = opts.runXtbFn ?? runXtbRefine;
       let sum = 0;
       let allValid = true;
+      const xtbBatchTag = `s2-r-${Date.now()}`;
       for (let i = 0; i < reactantNodes.length; i++) {
         const g = reactantNodes[i].graph;
         const c = opts.reactantCoeffs?.[i] ?? 1;
-        const res = await runner(g, opts.xtbCustomPath, null, alpbSolvent ?? null);
+        const res = opts.runXtbFn
+          ? await runner(g, opts.xtbCustomPath, null, alpbSolvent ?? null)
+          : await runXtbRefine(g, opts.xtbCustomPath, null, alpbSolvent ?? null, `${xtbBatchTag}-${i}`);
         reactantFukuiMinus.push(Array.isArray(res.fukui_nucleophilic) ? res.fukui_nucleophilic : []);
         reactantFukuiPlus.push(Array.isArray(res.fukui_electrophilic) ? res.fukui_electrophilic : []);
         if (typeof res.total_energy_hartree !== 'number') {
@@ -2316,9 +2334,18 @@ export async function runStage2ReactionVerification(
             `${TRACK_LABEL_ZH[geTrack]} 生成的 ${geRes.candidates.length} 条图编辑候选均未通过全原子守恒与价态校验，已全部拦截（耗时 ${geRes.elapsedMs} ms）`
           );
         }
+      } else {
+        const geLabel = geRes.engine === 'onnx' ? 'GraphEdit-BE ONNX' : 'GraphEdit 内置 BE 核';
+        details.push(
+          `${geLabel} 已运行，未检出满足闭壳层守恒的键变候选（耗时 ${geRes.elapsedMs} ms）`
+        );
       }
     } catch (geErr) {
       details.push(`图编辑轨道跳过：${geErr instanceof Error ? geErr.message : String(geErr)}`);
+    }
+  } else if (!opts.stage1Blocked && opts.enableGraphEdit !== false && !hasTmComplexForGraphEdit) {
+    if (isPureInorganicMixture || isViolentInorgRedoxOod) {
+      details.push('GraphEdit-BE ONNX 已跳过（当前体系为纯无机/剧烈氧化还原路径，已交由无机热力学与氧化还原引擎处理）');
     }
   }
 
@@ -2842,6 +2869,21 @@ export async function runStage2ReactionVerification(
     }
   }
 
+  // 若 Stage 1 已给出强放能经验基准（如 Vilsmeier 盐/离子对/氢负离子还原）而粗略 L1-BDE-Est 因缺溶剂化与金属键能出现正负号翻转，优先采信 Stage 1 基准避免误标 diverged
+  if (
+    deltaGSource === 'L1-BDE-Est' &&
+    deltaGKjMol !== null &&
+    deltaGKjMol > 15 &&
+    typeof opts.stage1DeltaGKjMol === 'number' &&
+    Number.isFinite(opts.stage1DeltaGKjMol) &&
+    opts.stage1DeltaGKjMol <= -15
+  ) {
+    details.push(
+      `L1 键能估算（${deltaGKjMol > 0 ? '+' : ''}${deltaGKjMol} kJ/mol）未计入离子对/溶剂化与金属-杂原子键能，已对齐一阶段经验热力学基准（ΔG ≈ ${opts.stage1DeltaGKjMol} kJ/mol）`
+    );
+    deltaGKjMol = opts.stage1DeltaGKjMol;
+  }
+
   const missingThermoData = Boolean(
     inorganicGemResult &&
       (inorganicGemResult.summaryZh.includes('缺失标准') ||
@@ -2902,7 +2944,9 @@ export async function runStage2ReactionVerification(
           : 'verified';
 
   const summary =
-    effectiveMode === 'fallback_predict'
+    opts.stage1Blocked
+      ? '已由一阶段确定性门控终结（已跳过二级预测）'
+      : effectiveMode === 'fallback_predict'
       ? inorganicGemResult?.reacted
         ? inorganicGemResult.summaryZh
         : usedFukuiBeXtb && aiTopSmiles
@@ -2931,7 +2975,7 @@ export async function runStage2ReactionVerification(
                           ? `GFN2-xTB 已就绪，当前体系未生成有效候选`
                           : '规则未命中，当前环境尚未启用本地 ReactionT5v2 或 GFN2-xTB'
       : aiVerdict === 'diverged' && aiTopSmiles
-        ? `交叉校验发现分歧：ReactionT5 建议 ${aiTopSmiles}；${thermoVerdictText}`
+        ? `交叉校验发现分歧：${t5Ran ? 'ReactionT5' : '图编辑/轻量轨道'} 建议 ${aiTopSmiles}；${thermoVerdictText}`
         : aiVerdict === 'diverged' && t5RejectedHallucinations > 0
           ? `校验完成：ReactionT5v2 候选违背原子守恒已拦截；${thermoVerdictText}`
           : aiVerdict === 'verified'

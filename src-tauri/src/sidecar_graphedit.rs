@@ -444,6 +444,21 @@ fn materialize_be_edit_candidate(
                     return None;
                 }
             }
+            // 拦截非活化 sp3 C–C 单键无端断裂（如酮/烷烃/芳烃侧链常温断成卡宾/自由基）
+            if zu == 6 && zv == 6 && (b_mat[u][v] - 1.0).abs() < 0.25 {
+                let is_carbonyl = |idx: usize| -> bool {
+                    (0..n).any(|k| b_mat[idx][k] >= 1.5 && matches!(super_g.atoms[k].atomic_num, 7 | 8 | 16))
+                };
+                let has_hetero_nbr = |idx: usize| -> bool {
+                    (0..n).any(|k| k != u && k != v && b_mat[idx][k] >= 0.5 && !matches!(super_g.atoms[k].atomic_num, 1 | 6))
+                };
+                let is_sp3_c = |idx: usize| -> bool {
+                    !(0..n).any(|k| b_mat[idx][k] >= 1.5)
+                };
+                if is_sp3_c(u) && is_sp3_c(v) && !is_carbonyl(u) && !is_carbonyl(v) && !has_hetero_nbr(u) && !has_hetero_nbr(v) {
+                    return None;
+                }
+            }
         }
         let next = b_mat[u][v] + (delta as f64);
         if !(-1e-6..=3.0 + 1e-6).contains(&next) {
@@ -515,6 +530,7 @@ fn materialize_be_edit_candidate(
     if is_spurious_zwitterionic_carboxyl(&out_graph)
         || has_all_heteroatom_three_ring(&out_graph)
         || has_adjacent_same_sign_charge(&out_graph)
+        || has_spurious_carbanion_oxonium_zwitterion(&out_graph)
     {
         return None;
     }
@@ -524,6 +540,23 @@ fn materialize_be_edit_candidate(
         return None;
     }
     Some((out_graph, smi))
+}
+
+/// 拦截虚假 [CH-]-[O+] 两性离子幻觉（如羰基/烯醇误成负碳正氧单键）
+fn has_spurious_carbanion_oxonium_zwitterion(g: &ChemGraph) -> bool {
+    let idx_by_id: HashMap<u32, usize> = g.atoms.iter().enumerate().map(|(i, a)| (a.id, i)).collect();
+    for b in &g.bonds {
+        if let (Some(&u), Some(&v)) = (idx_by_id.get(&b.from), idx_by_id.get(&b.to)) {
+            let au = &g.atoms[u];
+            let av = &g.atoms[v];
+            if (au.atomic_num == 6 && au.formal_charge < 0 && av.atomic_num == 8 && av.formal_charge > 0)
+                || (av.atomic_num == 6 && av.formal_charge < 0 && au.atomic_num == 8 && au.formal_charge > 0)
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// 拦截相邻同号非零形式电荷（Pauling 相邻电荷规则：如 [O+]=[N+]、[OH+]-[N+] 存在强库仑排斥）

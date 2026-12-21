@@ -218,6 +218,9 @@ export interface Stage1GateVerdict {
   kind: 'inert_solvent_mix' | 'polarity_mismatch' | 'sterically_blocked' | 'reversible_lewis_adduct';
   title: string;
   summary: string;
+  deltaGKjMol?: number;
+  deltaGDaggerKjMol?: number;
+  halfLifeLabel?: string;
 }
 
 export interface ReactionContextInput {
@@ -2661,7 +2664,10 @@ export function evaluateMixtureReactivityLocal(
     const allInertOrElectrophile = profiles.every(
       (p) => p.isInertSolvent || p.waterSensitiveHalide || p.isAcylHalide || p.isAnhydride || p.isStrongOxidant || p.isAlkeneElectrophile
     );
-    if (hasInertSolvent && allInertOrElectrophile && !hasProticOrNu && solvent !== 'water' && solvent !== 'protic_alcohol') {
+    const hasVilsmeierPair =
+      profiles.some((p) => p.formula === 'C3H7NO' || /二甲基甲酰胺|\bdmf\b/i.test(p.title)) &&
+      profiles.some((p) => p.formula === 'C2F6O5S2' || p.formula === 'Cl3OP' || p.formula === 'Cl2OS' || p.formula === 'C2Cl2O2' || /三氟甲磺酸酐|三氯氧磷|氯化亚砜|草酰氯|tf2o|pocl3|socl2/i.test(p.title));
+    if (hasInertSolvent && allInertOrElectrophile && !hasProticOrNu && !hasVilsmeierPair && solvent !== 'water' && solvent !== 'protic_alcohol') {
       return {
         confidenceTier: 'high',
         profiles,
@@ -2757,7 +2763,19 @@ export function evaluateMixtureReactivityLocal(
   const inorganicHalides = profiles.filter((p) => p.waterSensitiveHalide && !p.isAcylHalide);
   const acylHalides = profiles.filter((p) => p.isAcylHalide);
   const hasWaterReactant = profiles.some((p) => p.isWater);
-  if (inorganicHalides.length > 0 && (protics.length > 0 || solventIsProtic)) {
+  const hasCarboxylOnlyProtic =
+    !hasWaterReactant &&
+    !solventIsProtic &&
+    protics.length > 0 &&
+    protics.every(
+      (p) =>
+        !p.isWater &&
+        !p.anions.includes('OH-') &&
+        p.pkaAcid !== null &&
+        p.pkaAcid <= 6.0 &&
+        /C\d*H\d*O[2-9]/.test(p.formula)
+    );
+  if (inorganicHalides.length > 0 && ((protics.length > 0 && !hasCarboxylOnlyProtic) || solventIsProtic)) {
     const hasStrongBase = profiles.some((p) => p.anions.includes('OH-') || (p.pkaConjAcid ?? 0) >= 14);
     const hasIonicBase = profiles.some((p) => p.isIonicSalt && (p.anions.includes('OH-') || (p.pkaConjAcid ?? 0) >= 14));
     const isNonpolarAprotic = solvent === 'dcm' || solvent === 'toluene' || solvent === 'ccl4';
@@ -3799,22 +3817,22 @@ export function evaluateMixtureReactivityLocal(
         const eaUnact = 115; // kJ/mol 气相活化能
         const barrierUnact = Math.round((eaUnact + tempK * 0.14) * 10) / 10; // 298 K 下 ΔG‡ ≈ 156.7 kJ/mol
         if (tempK < 453) {
-          pathways.push({
-            title: `未活化 Diels–Alder [4+2]（动力学受阻：${diene.title} + ${dienophile.title}）`,
-            reactionClass: 'diels_alder_cycloaddition',
-            severity: 'warning',
-            confidenceTier: 'competing',
-            summary: `${diene.title} + ${dienophile.title} 在 ${Math.round(tempK)} K 下热力学强放能（ΔrG° ≈ ${dgUnact} kJ/mol，两根 π 键换两根 σ 键），但未活化亲双烯体 ${dienophile.title} 缺少吸电子基、LUMO 能级过高，导致动力学能垒极大（ΔG‡ ≈ ${barrierUnact} kJ/mol），常温下无明显转化；实验上通常需升温至 ≥ 473 K（200 °C）并加压方可推进（且高温下 ${diene.title} 自二聚为 4-乙烯基环己烯是强竞争副反应）。`,
-            deltaGKjMol: dgUnact,
-            kinetics: {
-              reactionClass: 'diels_alder_cycloaddition',
+          return {
+            confidenceTier: 'high',
+            profiles,
+            pathways: [],
+            curvedArrowSuggestions: [],
+            warnings: [],
+            recommendedSolvent,
+            stage1Verdict: {
+              kind: 'sterically_blocked',
+              title: `未活化 Diels–Alder [4+2]（动力学受阻：${diene.title} + ${dienophile.title}）`,
+              summary: `${diene.title} + ${dienophile.title} 在 ${Math.round(tempK)} K 下热力学强放能（ΔrG° ≈ ${dgUnact} kJ/mol，两根 π 键换两根 σ 键），但未活化亲双烯体 ${dienophile.title} 缺少吸电子基、LUMO 能级过高，导致动力学能垒极大（ΔG‡ ≈ ${barrierUnact} kJ/mol），常温下无明显转化；实验上通常需升温至 ≥ 473 K（200 °C）并加压方可推进（且高温下 ${diene.title} 自二聚为 4-乙烯基环己烯是强竞争副反应）。`,
               deltaGKjMol: dgUnact,
               deltaGDaggerKjMol: barrierUnact,
-              tempK,
               halfLifeLabel: '常温几乎停滞（需 ≥473 K 加压）',
-              kineticVerdict: 'kinetically_blocked',
             },
-          });
+          };
         } else {
           const daProds = dieneNode && dpNode
             ? buildDielsAlderProducts(dieneNode.graph, dpNode.graph, diene.title, dienophile.title)
@@ -5199,7 +5217,12 @@ export function inspectSolventReagentConflicts(
   }
 
   // 2) 强氢负离子还原剂 / 有机金属 × 水 / 醇相质子溶剂
-  if (solvent === 'water' || solvent === 'protic_alcohol') {
+  if (
+    solvent === 'water' ||
+    solvent === 'protic_alcohol' ||
+    (solvent as string) === 'meoh' ||
+    (solvent as string) === 'etoh'
+  ) {
     const hydrides = profiles.filter((p) => p.isStrongHydride);
     if (hydrides.length > 0) {
       const names = hydrides.map((p) => p.title);

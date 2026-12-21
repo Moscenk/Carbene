@@ -375,6 +375,70 @@ export function deduceSingleReactantThermalDecomposition(
       cond,
     });
   }
+  // 3. 丙二酸加热脱羧：HOOC-CH2-COOH —[>=410 K]→ CH3COOH + CO2
+  if (f === 'C3H4O4' && cond.tempK >= 410) {
+    const acGraph = mkGraph(
+      'gr-acoh-td',
+      [
+        { id: 1, z: 6, x: 0, y: 0, ih: 3 },
+        { id: 2, z: 6, x: 46, y: 0, ih: 0 },
+        { id: 3, z: 8, x: 69, y: -40, ih: 0, lp: 2 },
+        { id: 4, z: 8, x: 69, y: 40, ih: 1, lp: 2 },
+      ],
+      [
+        { from: 1, to: 2, order: 1 },
+        { from: 2, to: 3, order: 2 },
+        { from: 2, to: 4, order: 1 },
+      ]
+    );
+    return buildBalancedResult({
+      reactantNodes: [node],
+      products: [
+        { title: '乙酸', graph: acGraph },
+        { title: '二氧化碳', graph: gCO2() },
+      ],
+      title: '丙二酸加热脱羧（HOOC–CH₂–COOH —[Δ]→ CH₃COOH + CO₂）',
+      summary: `在 ${cond.tempK} K 加热条件下，丙二酸经六元环过渡态脱去 CO₂ 生成乙酸。`,
+      stepLabel: '热脱羧',
+      reagentsText: `${cond.tempK} K 加热`,
+      reactionClass: 'thermal_decomposition',
+      deltaGKjMol: -35,
+      cond,
+    });
+  }
+  // 4. 氯酸钾高温热分解：2 KClO3 —[>=640 K]→ 2 KCl + 3 O2
+  if ((f === 'ClKO3' || f === 'KClO3') && cond.tempK >= 640) {
+    const kclGraph = mkGraph(
+      'gr-kcl-td',
+      [
+        { id: 1, z: 19, x: 0, y: 0, fc: 1 },
+        { id: 2, z: 17, x: 52, y: 0, fc: -1, lp: 4 },
+      ],
+      []
+    );
+    const o2Graph = mkGraph(
+      'gr-o2-td',
+      [
+        { id: 1, z: 8, x: 0, y: 0, lp: 2 },
+        { id: 2, z: 8, x: 46, y: 0, lp: 2 },
+      ],
+      [{ from: 1, to: 2, order: 2 }]
+    );
+    return buildBalancedResult({
+      reactantNodes: [node],
+      products: [
+        { title: '氯化钾 (KCl)', graph: kclGraph },
+        { title: '氧气 (O₂)', graph: o2Graph },
+      ],
+      title: '氯酸钾高温热分解（2 KClO₃ —[Δ]→ 2 KCl + 3 O₂）',
+      summary: `在 ${cond.tempK} K 高温条件下，氯酸钾热分解生成氯化钾并释放氧气（加入 MnO₂ 催化剂可降至 ~473 K）。`,
+      stepLabel: '热分解',
+      reagentsText: `${cond.tempK} K 加热`,
+      reactionClass: 'thermal_decomposition',
+      deltaGKjMol: -105,
+      cond,
+    });
+  }
   return null;
 }
 

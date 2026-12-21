@@ -1280,6 +1280,11 @@ export interface WorkspaceState {
   moveNode: (nodeId: string, x: number, y: number) => void;
   moveNodesBatch: (moves: Array<{ nodeId: string; x: number; y: number }>) => void;
   duplicateNodes: (nodeIds: string[]) => void;
+  normalizeNodeRole: (nodeId: string) => void;
+  reDeduceReactionEdgeInPlace: (
+    edgeId: string,
+    overrideConditions?: Partial<SandboxReactionConditions>
+  ) => Promise<{ matched: boolean; atlasId?: string; focusNodeIds?: string[] }>;
   deleteNodesBatch: (nodeIds: string[]) => Promise<void>;
   deleteReactionEdges: (edgeIds: string[]) => Promise<void>;
   addBlankNode: (x?: number, y?: number, title?: string) => void;
@@ -2222,13 +2227,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const nid = `node-${now}-${idx}`;
       const g = cloneGraph(n.graph);
       g.id = nid;
+      const wasSpecialRole = n.node_role === 'solvent_conflict' || n.node_role === 'ephemeral_catalyst';
+      const cleanTitle = wasSpecialRole
+        ? n.title.replace(/（溶剂）|\(溶剂\)|（催化剂）|\(催化剂\)/g, '').trim()
+        : `${n.title} (副本)`;
       return {
         ...n,
         id: nid,
-        title: `${n.title} (副本)`,
+        title: cleanTitle,
         x: n.x + 36,
         y: n.y + 36,
         graph: g,
+        // 类型与生命周期正常化：复制溶剂副反应卡片或临时催化剂卡片时自动转为常规反应物卡片
+        node_role: 'normal',
+        solvent_conflict_meta: undefined,
       };
     });
     const cloneIds = clones.map((c) => c.id);
@@ -2238,8 +2250,86 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       redoStack: [],
       selectedNodeIds: cloneIds,
       activeNodeId: cloneIds[0] ?? get().activeNodeId,
-      statusMessage: `已复制 ${clones.length} 个分子卡片`,
+      statusMessage: `已复制 ${clones.length} 个分子卡片（已自动转为常规反应物）`,
     });
+  },
+
+  normalizeNodeRole: (nodeId) => {
+    const { doc, undoStack } = get();
+    const target = doc.nodes.find((n) => n.id === nodeId);
+    if (!target || !target.node_role || target.node_role === 'normal') return;
+    const nextUndo = [...undoStack.slice(-29), doc];
+    const cleanTitle = target.title.replace(/（溶剂）|\(溶剂\)|（催化剂）|\(催化剂\)/g, '').trim();
+    const nextNodes = doc.nodes.map((n) =>
+      n.id === nodeId
+        ? { ...n, title: cleanTitle, node_role: 'normal' as const, solvent_conflict_meta: undefined }
+        : n
+    );
+    set({
+      doc: { ...doc, nodes: nextNodes },
+      undoStack: nextUndo,
+      redoStack: [],
+      statusMessage: `已将「${cleanTitle}」转为常规反应物卡片`,
+    });
+  },
+
+  reDeduceReactionEdgeInPlace: async (edgeId, overrideConditions) => {
+    const { doc, undoStack, sandboxConditions } = get();
+    const edge = doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return { matched: false };
+    const mergedCond: SandboxReactionConditions = {
+      ...sandboxConditions,
+      ...(overrideConditions || {}),
+    };
+    // 保留该反应的真实反应物（若切换了安全溶剂，排除旧的临时溶剂冲突节点）
+    const reactantIds = edge.reactants
+      .map((r) => r.node_id)
+      .filter((id) => {
+        const nd = doc.nodes.find((n) => n.id === id);
+        if (!nd) return false;
+        if (nd.node_role === 'solvent_conflict' && nd.solvent_conflict_meta?.solvent !== mergedCond.solvent) {
+          return false;
+        }
+        return true;
+      });
+    if (reactantIds.length === 0) return { matched: false };
+
+    // 找出仅属于该反应边的独占产物节点与临时溶剂冲突节点，直接原地替换
+    const otherEdges = doc.edges.filter((e) => e.id !== edgeId);
+    const usedElsewhere = new Set<string>();
+    for (const oe of otherEdges) {
+      for (const r of oe.reactants) usedElsewhere.add(r.node_id);
+      for (const p of oe.products) usedElsewhere.add(p.node_id);
+      for (const c of oe.catalysts ?? []) usedElsewhere.add(c.node_id);
+    }
+    const removeNodeIds = new Set<string>();
+    for (const p of edge.products) {
+      if (!usedElsewhere.has(p.node_id) && !reactantIds.includes(p.node_id)) {
+        removeNodeIds.add(p.node_id);
+      }
+    }
+    for (const r of edge.reactants) {
+      const nd = doc.nodes.find((n) => n.id === r.node_id);
+      if (nd?.node_role === 'solvent_conflict' && !reactantIds.includes(r.node_id) && !usedElsewhere.has(r.node_id)) {
+        removeNodeIds.add(r.node_id);
+      }
+    }
+
+    const nextUndo = [...undoStack.slice(-29), doc];
+    const nextDoc: CanvasDocument = {
+      ...doc,
+      nodes: doc.nodes.filter((n) => !removeNodeIds.has(n.id)),
+      edges: otherEdges,
+    };
+    const recomputed = await recomputeCanvasDag(nextDoc);
+    set({
+      doc: recomputed,
+      undoStack: nextUndo,
+      redoStack: [],
+      selectedNodeIds: reactantIds,
+      activeNodeId: reactantIds[0] ?? get().activeNodeId,
+    });
+    return get().deduceSandboxReactionOnCanvas(reactantIds, mergedCond);
   },
 
   deleteNodesBatch: async (nodeIds) => {
@@ -2706,7 +2796,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           prevUsed.tempK !== nextCond.tempK ||
           (prevUsed.pressureAtm ?? 1.0) !== (nextCond.pressureAtm ?? 1.0) ||
           prevUsed.equiv !== nextCond.equiv);
+      const solventChanged = patch.solvent !== undefined && patch.solvent !== s.sandboxConditions.solvent;
+      let nextDoc = s.doc;
+      if (solventChanged) {
+        const staleSolventNodeIds = new Set(
+          s.doc.nodes
+            .filter(
+              (n) =>
+                n.node_role === 'solvent_conflict' &&
+                n.solvent_conflict_meta?.solvent !== nextCond.solvent
+            )
+            .map((n) => n.id)
+        );
+        if (staleSolventNodeIds.size > 0) {
+          nextDoc = {
+            ...s.doc,
+            nodes: s.doc.nodes.filter((n) => !staleSolventNodeIds.has(n.id)),
+            edges: s.doc.edges.filter(
+              (e) =>
+                !e.reactants.some((r) => staleSolventNodeIds.has(r.node_id)) &&
+                !e.products.some((p) => staleSolventNodeIds.has(p.node_id))
+            ),
+          };
+        }
+      }
       return {
+        doc: nextDoc,
         sandboxConditions: nextCond,
         lastSandboxReport:
           s.lastSandboxReport && changed
@@ -2781,7 +2896,110 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     const res = deduceUniverseSandboxReaction(selectedNodes, mergedCond);
     if (!res.matched || res.newNodes.length === 0) {
-      const canFallbackStage2 = mergedCond.enableStage2Verify !== false && selectedNodes.length > 0;
+      // 当检测到致命溶剂副反应冲突时，使用原生分子卡片（红框 + 溶剂标识）与原生反应连线展示溶剂参与反应，替代独立的悬浮红框
+      let spawnedSolventFocusIds: string[] | undefined;
+      if (res.solventConflict) {
+        const sc = res.solventConflict;
+        const SOLVENT_SMILES_MAP: Record<string, string> = {
+          water: 'O',
+          protic_alcohol: 'CCO',
+          methanol: 'CO',
+          ethanol: 'CCO',
+          dmf: 'CN(C)C=O',
+          dmso: 'CS(=O)C',
+          acetonitrile: 'CC#N',
+          dcm: 'ClCCl',
+          toluene: 'Cc1ccccc1',
+          ccl4: 'ClC(Cl)(Cl)Cl',
+          anhydrous_thf: 'C1CCOC1',
+          liquid_nh3: 'N',
+        };
+        const solventSmi = SOLVENT_SMILES_MAP[sc.solvent];
+        const offendingNodes = sc.offendingNodeIds
+          .map((id) => doc.nodes.find((n) => n.id === id))
+          .filter((n): n is CanvasNode => Boolean(n));
+        if (solventSmi && offendingNodes.length > 0) {
+          try {
+            const curDoc = get().doc;
+            const existingSolventNode = curDoc.nodes.find(
+              (n) =>
+                n.node_role === 'solvent_conflict' &&
+                n.solvent_conflict_meta?.solvent === sc.solvent
+            );
+            let solventNodeId = existingSolventNode?.id;
+            const nextNodes = [...curDoc.nodes];
+            if (!solventNodeId) {
+              const mol2d = await smilesTo2DMolfileWorker(solventSmi);
+              const [, parsedGraph] = await parseMolfileV2000(mol2d, `solv-${Date.now()}`);
+              const minX = Math.min(...offendingNodes.map((n) => n.x));
+              const maxY = Math.max(...offendingNodes.map((n) => n.y));
+              solventNodeId = `node-solv-${Date.now()}`;
+              parsedGraph.id = solventNodeId;
+              nextNodes.push({
+                id: solventNodeId,
+                title: `${sc.solventLabel}（溶剂）`,
+                x: Math.round(minX),
+                y: Math.round(maxY + 236),
+                graph: parsedGraph,
+                notes: sc.shortReason,
+                kind: 'reagent',
+                node_role: 'solvent_conflict',
+                solvent_conflict_meta: {
+                  solvent: sc.solvent,
+                  solventLabel: sc.solventLabel,
+                  recommendedSolvent: sc.recommendedSolvent,
+                  recommendedSolventLabel: sc.recommendedSolventLabel,
+                  shortReason: sc.shortReason,
+                },
+              });
+            }
+            const nextEdges = [...curDoc.edges];
+            const hasLink = nextEdges.some(
+              (e) =>
+                e.step_label === '溶剂副反应' &&
+                e.reactants.some((r) => r.node_id === solventNodeId) &&
+                offendingNodes.some((on) => e.reactants.some((r) => r.node_id === on.id))
+            );
+            if (!hasLink && solventNodeId) {
+              nextEdges.push({
+                id: `edge-solv-${Date.now()}`,
+                reactants: [
+                  ...offendingNodes.map((n) => ({
+                    node_id: n.id,
+                    coeff: 1,
+                    equiv: 1,
+                    mass_g: null,
+                    moles_mmol: 1,
+                    is_limiting: true,
+                  })),
+                  {
+                    node_id: solventNodeId,
+                    coeff: 1,
+                    equiv: 1,
+                    mass_g: null,
+                    moles_mmol: 1,
+                    is_limiting: false,
+                  },
+                ],
+                products: [],
+                reagents_text: sc.shortReason,
+                step_label: '溶剂副反应',
+                yield_percent: 0,
+                arrow_kind: 'forward',
+                mechanism_arrows: [],
+              });
+            }
+            const recomputed = await recomputeCanvasDag({ ...curDoc, nodes: nextNodes, edges: nextEdges });
+            set({ doc: recomputed });
+            if (solventNodeId) {
+              spawnedSolventFocusIds = [...offendingNodes.map((n) => n.id), solventNodeId];
+            }
+          } catch {
+            // 若 2D 生成异常则回退仅报告展示
+          }
+        }
+      }
+      const canFallbackStage2 = mergedCond.enableStage2Verify !== false && selectedNodes.length > 0 && !res.stage1Blocked;
       set({
         statusMessage: res.safetyWarning ? `⚠️ ${res.safetyWarning}` : res.summary,
         sandboxReportOpen: true,
@@ -2906,6 +3124,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         atlasId: res.atlasId,
         safetyWarning: res.safetyWarning,
         competingPathways: res.competingPathways,
+        focusNodeIds: spawnedSolventFocusIds,
       };
     }
 

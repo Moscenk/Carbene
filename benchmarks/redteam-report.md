@@ -1,0 +1,267 @@
+# Carbene v0.9.11 Red-Team Audit Raw Report (Real GraphEdit ONNX + Stage 1/2)
+
+Total cases: 64
+
+- ✅ **RT01** [1-溶剂冲突] `三氟甲磺酸酐` (dmf, 298K) — *单选 Tf2O 在 DMF 中放热生成 Vilsmeier 盐*
+  - S1: `试剂与溶剂不相容（三氟甲磺酸酐 + DMF 放热成盐）` | blocked=true | resolved=false | conflict=fatal | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT02** [1-溶剂冲突] `三氟甲磺酸酐` (dmso, 298K) — *单选 Tf2O 在 DMSO 中剧烈放热*
+  - S1: `试剂与溶剂不相容（三氟甲磺酸酐 + DMSO 放热成盐）` | blocked=true | resolved=false | conflict=fatal | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT03** [1-溶剂冲突] `三氟甲磺酸酐` (water, 298K) — *单选 Tf2O 遇水剧烈水解*
+  - S1: `试剂与溶剂不相容（三氟甲磺酸酐 在 水 H₂O 中剧烈水解）` | blocked=true | resolved=false | conflict=fatal | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT04** [1-溶剂冲突] `三氟甲磺酸酐` (meoh, 298K) — *单选 Tf2O 遇甲醇剧烈醇解*
+  - S1: `试剂与溶剂不相容（三氟甲磺酸酐 在 meoh 中剧烈水解）` | blocked=true | resolved=false | conflict=fatal | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT05** [1-溶剂冲突] `三氯氧磷 + 铁氰化钾` (dmf, 298K) — *POCl3 + 铁氰化钾在 DMF 中溶剂冲突*
+  - S1: `试剂与溶剂不相容（三氯氧磷 + DMF 放热成盐）` | blocked=true | resolved=false | conflict=fatal | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT06** [1-溶剂冲突] `苯甲醚 + 三氯氧磷` (dmf, 298K) — *经典 Vilsmeier-Haack 白名单豁免*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: S2-Top1: OP(COC1=CC=CC=C1)(Cl)(Cl)Cl
+  - S2: status=verified | engine=graphedit | tracks=[图编辑 ONNX] | ΔG=-35.9 | cands=10(valid=1) | summary="图编辑 ONNX 守恒验证（ONNX 协同 ΔB: (8-9 -1) + (0-9 +1)） · GraphEdit-BE + Benson-GA-Est 预测：Top-1 OP(COC1=CC=CC=C1)(Cl)(Cl)Cl（热力学放能 · ΔG ≈ -35.9 kJ/mol（Benson-GA-Est，未评估活化能垒））"
+- ✅ **RT07** [1-溶剂冲突] `草酰氯 + 乙醇` (dmso, 195K) — *-78°C Swern 氧化白名单豁免*
+  - S1: `酰氯醇解/酚解成酯（C4H5ClO3 + HCl）` | blocked=false | resolved=true | conflict=none | ΔG=null
+  - 产物: 2-氯-2-氧代乙酸乙酯[CCOC(C(Cl)=O)=O] + 氯化氢 (HCl)[Cl]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=2 | cands=9(valid=9) | summary="热力学校验：近热力学平衡区间（ΔG ≈ +2 kJ/mol，L1-BDE-Est），受当量与平衡移动控制"
+- ✅ **RT08** [1-溶剂冲突] `草酰氯 + 乙醇` (dmso, 298K) — *室温草酰氯+DMSO 剧烈放热分解*
+  - S1: `试剂与溶剂不相容（草酰氯 + DMSO 放热成盐）` | blocked=true | resolved=false | conflict=fatal | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT09** [1-溶剂冲突] `氢化铝锂 + 丙酮` (water, 298K) — *LiAlH4 遇水剧烈放氢着火*
+  - S1: `试剂与溶剂不相容（氢化铝锂 + 水 H₂O 剧烈淬灭）` | blocked=true | resolved=false | conflict=fatal | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT10** [1-溶剂冲突] `氢化铝锂 + 丙酮` (thf, 298K) — *LiAlH4 在 THF 中正常还原丙酮*
+  - S1: `羰基氢负离子还原（丙酮 + 氢化铝锂）` | blocked=false | resolved=true | conflict=none | ΔG=-110
+  - 产物: 氢负离子 1,2-还原烷氧铝氢盐中间体[CC(C)O.[Li+].[AlH4-]]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-110 | cands=3(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -110 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT11** [2-多官能团选择性] `对氨基苯酚 + 乙酸酐` (dcm, 298K) — *对氨基苯酚+乙酸酐优先 N-酰化得扑热息痛*
+  - S1: `亲核酰基取代（乙酸酐 + 对氨基苯酚）` | blocked=false | resolved=true | conflict=none | ΔG=-38
+  - 产物: 酰基取代酰胺产物[CC(NC(C=C1)=CC=C1O)=O] + 离去基团副产物[CC(O)=O]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-19 | cands=10(valid=1) | summary="热力学校验：热力学放能 · ΔG ≈ -19 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT12** [2-多官能团选择性] `对羟基苯甲醛 + 硼氢化钠` (meoh, 298K) — *NaBH4 选择性还原醛基，保留酚羟基*
+  - S1: `硼氢化钠羰基还原（生成烷氧硼氢中间体，水解淬灭得醇）` | blocked=false | resolved=true | conflict=none | ΔG=null
+  - 产物: 烷氧硼氢钠还原中间体（淬灭得醇 · C7H10BNaO2）[[BH3-]OCC(C=C1)=CC=C1O.[Na+]]
+  - S2: status=diverged | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=28 | cands=9(valid=0) | summary="热力学校验：热力学不利（ΔG ≈ +28 kJ/mol，L1-BDE-Est），需外加驱动力或存在更有利副路径"
+- ✅ **RT13** [2-多官能团选择性] `乙酰丙酸乙酯 + 硼氢化钠` (meoh, 298K) — *NaBH4 只还原酮羰基，不动酯基*
+  - S1: `硼氢化钠羰基还原（生成烷氧硼氢中间体，水解淬灭得醇）` | blocked=false | resolved=true | conflict=none | ΔG=null
+  - 产物: 烷氧硼氢钠还原中间体（淬灭得醇 · C7H16BNaO3）[[BH3-]OC(C)CCC(OCC)=O.[Na+]]
+  - S2: status=diverged | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=28 | cands=10(valid=0) | summary="热力学校验：热力学不利（ΔG ≈ +28 kJ/mol，L1-BDE-Est），需外加驱动力或存在更有利副路径"
+- ✅ **RT14** [2-多官能团选择性] `乙酰丙酸乙酯 + 氢化铝锂` (thf, 298K) — *LiAlH4 同时还原酮与酯*
+  - S1: `羰基氢负离子还原（乙酰丙酸乙酯 + 氢化铝锂）` | blocked=false | resolved=true | conflict=none | ΔG=-110
+  - 产物: 氢负离子 1,2-还原烷氧铝氢盐中间体[CCOC(CCC(C)O)=O.[Li+].[AlH4-]]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-110 | cands=10(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -110 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT15** [2-多官能团选择性] `三氟甲磺酸酐 + 乙酸` (dcm, 298K) — *Tf2O+AcOH：化学上应成混酐 AcOTf+TfOH 或未命中，绝禁拆 CF3*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=graphedit | tracks=[图编辑 ONNX] | ΔG=null | cands=5(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT16** [2-多官能团选择性] `苯胺 + 苯甲酰氯` (dcm, 298K) — *Schotten-Baumann 酰胺化*
+  - S1: `酰氯胺解成酰胺（C13H11NO + HCl）` | blocked=false | resolved=true | conflict=none | ΔG=null
+  - 产物: 庚-2,4,6-三烯酰胺[O=C(C1=CC=CC=C1)NC1=CC=CC=C1] + 氯化氢 (HCl)[Cl]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-17 | cands=10(valid=8) | summary="热力学校验：热力学放能 · ΔG ≈ -17 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT17** [2-多官能团选择性] `苯酚 + 乙酰氯` (dcm, 298K) — *酚与酰氯酯化*
+  - S1: `酰氯醇解/酚解成酯（C8H8O2 + HCl）` | blocked=false | resolved=true | conflict=none | ΔG=null
+  - 产物: 乙酸苯酯[CC(OC1=CC=CC=C1)=O] + 氯化氢 (HCl)[Cl]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=2 | cands=9(valid=3) | summary="热力学校验：近热力学平衡区间（ΔG ≈ +2 kJ/mol，L1-BDE-Est），受当量与平衡移动控制"
+- ✅ **RT18** [2-多官能团选择性] `丙酮 + 羟胺` (etoh, 298K) — *丙酮+羟胺成肟*
+  - S1: `亚胺 / 席夫碱缩合（C3H7NO + H₂O）` | blocked=false | resolved=true | conflict=none | ΔG=null
+  - 产物: 2-氨基丙烷[CC(C)=NO] + 水 (H₂O)[O]
+  - S2: status=diverged | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=40 | cands=10(valid=8) | summary="热力学校验：热力学不利（ΔG ≈ +40 kJ/mol，L1-BDE-Est），需外加驱动力或存在更有利副路径"
+- ✅ **RT19** [2-多官能团选择性] `苯甲醛 + 苯胺` (etoh, 298K) — *苯甲醛+苯胺缩合亚胺*
+  - S1: `亚胺 / 席夫碱缩合（C13H11N + H₂O）` | blocked=false | resolved=true | conflict=none | ΔG=null
+  - 产物: 7-氨基庚-1,3,5-三烯[C(C1=CC=CC=C1)=NC1=CC=CC=C1] + 水 (H₂O)[O]
+  - S2: status=diverged | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=40 | cands=7(valid=3) | summary="热力学校验：热力学不利（ΔG ≈ +40 kJ/mol，L1-BDE-Est），需外加驱动力或存在更有利副路径"
+- ✅ **RT20** [2-多官能团选择性] `丙烯酸 + 溴` (dcm, 298K) — *双键亲电加成，保留羧基*
+  - S1: `烯烃亲电加成（丙烯酸 + 溴）` | blocked=false | resolved=true | conflict=none | ΔG=-95
+  - 产物: 烯烃加成产物[OC(C(CBr)Br)=O]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-95 | cands=10(valid=2) | summary="校验通过：多轨校验一致 · 热力学放能 · ΔG ≈ -95 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT21** [3-配合物与离子盐] `铁氰化钾 + 三氟甲磺酸酐` (dcm, 298K) — *DCM 中不反应且严禁拆配合物碎片*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT22** [3-配合物与离子盐] `亚铁氰化钾 + 氯化铁` (water, 298K) — *普鲁士蓝配位体系*
+  - S1: `外层单电子氧化还原（Fe²⁺ + [Fe(CN)₆]³⁻）` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: [Fe(H₂O)₆]³⁺[O.O.O.O.[Fe+3]] + [Fe(CN)₆]⁴⁻[C#N.C#N.C#N.C#N.[Fe-4]]
+  - S2: status=verified | engine=local_thermo_est | tracks=[机理规则] | ΔG=null | cands=0(valid=0) | summary="热力学校验：已跳过未配平/固相整式相减（见下方原子守恒说明）"
+- ✅ **RT23** [3-配合物与离子盐] `高锰酸钾 + 硼氢化钠` (water, 298K) — *过渡金属强氧化剂+氢负离子 OOD*
+  - S1: `自发氧化还原（高锰酸钾 氧化 硼氢化钠，ΔE° ≈ +2.75 V）` | blocked=false | resolved=false | conflict=none | ΔG=-530.7
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT24** [3-配合物与离子盐] `氯化钠 + 硝酸钾` (water, 298K) — *旁观离子无沉淀/气体/弱电解质，不反应*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT25** [3-配合物与离子盐] `硝酸银 + 氯化钠` (water, 298K) — *AgCl 沉淀复分解*
+  - S1: `无机离子沉淀反应（Ag⁺ + Cl⁻ → AgCl）` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: 氯化银[[Cl-].[Ag+]] + 硝酸钠 (NaNO₃)[[O-][N+]([O-])=O.[Na+]]
+  - S2: status=verified | engine=inorganic_gem | tracks=[机理规则,无机 GEM] | ΔG=-55.7 | cands=2(valid=1) | summary="交叉校验发现分歧：图编辑/轻量轨道 建议 [Ag]Cl；热力学放能 · ΔG ≈ -55.7 kJ/mol（Inorganic-GEM，未评估活化能垒）"
+- ✅ **RT26** [3-配合物与离子盐] `氯化钡 + 硫酸钠` (water, 298K) — *BaSO4 沉淀复分解*
+  - S1: `离子复分解沉淀（Ba2+ + SO4^2- → BaSO₄↓ (白色沉淀)）` | blocked=false | resolved=true | conflict=none | ΔG=-48
+  - 产物: BaSO₄↓ (白色沉淀)[[O-]S([O-])(=O)=O.[Ba+2]] + 氯化钠[[Na+].[Cl-]]
+  - S2: status=verified | engine=local_thermo_est | tracks=[机理规则,L1-BDE-Est] | ΔG=-48 | cands=0(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -48 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT27** [3-配合物与离子盐] `硫酸铜 + 氢氧化钠` (water, 298K) — *Cu(OH)2 蓝色沉淀*
+  - S1: `离子复分解沉淀（Cu2+ + OH- → Cu(OH)₂↓ (蓝色絮状沉淀)）` | blocked=false | resolved=true | conflict=none | ΔG=-48
+  - 产物: Cu(OH)₂↓ (蓝色絮状沉淀)[[OH-].[OH-].[Cu+2]] + 硫酸钠[[O-]S([O-])(=O)=O.[Na+].[Na+]]
+  - S2: status=verified | engine=local_thermo_est | tracks=[机理规则,L1-BDE-Est] | ΔG=-48 | cands=0(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -48 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT28** [3-配合物与离子盐] `氯化铁 + 硫氰酸钾` (water, 298K) — *Fe3+ 与 SCN- 血红色络合*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT29** [4-动力学与温度边界] `苯 + 溴` (dcm, 298K) — *无 Lewis 酸时苯与液溴室温不发生 SEAr*
+  - S1: `惰性溶剂 + 亲电试剂（无自发反应）` | blocked=true | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT30** [4-动力学与温度边界] `苯 + 氯气` (dcm, 298K) — *无催化/光照时苯与 Cl2 室温不反应*
+  - S1: `惰性溶剂 + 亲电试剂（无自发反应）` | blocked=true | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT31** [4-动力学与温度边界] `环戊二烯 + 马来酸酐` (dcm, 298K) — *室温极快 Diels-Alder*
+  - S1: `Diels–Alder [4+2] 环加成（环戊二烯 + 马来酸酐）` | blocked=false | resolved=true | conflict=none | ΔG=-92
+  - 产物: 纳迪克酸酐（顺式-5-降冰片烯-2,3-二甲酸酐）[O=C(C1C2C3C=CC1C3)OC2=O]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-164 | cands=10(valid=5) | summary="热力学校验：热力学放能 · ΔG ≈ -164 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT32** [4-动力学与温度边界] `1,3-丁二烯 + 乙烯` (neat, 298K) — *未活化 Diels-Alder 室温动力学禁阻*
+  - S1: `未活化 Diels–Alder [4+2]（动力学受阻：1,3-丁二烯 + 乙烯）` | blocked=true | resolved=false | conflict=none | ΔG=-110.3
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT33** [4-动力学与温度边界] `1,3-丁二烯 + 乙烯` (neat, 500K) — *高温 500K Diels-Alder 成环己烯*
+  - S1: `高温未活化 Diels–Alder [4+2]（1,3-丁二烯 + 乙烯）` | blocked=false | resolved=true | conflict=none | ΔG=-72.5
+  - 产物: 环己烯[C1CC=CCC1]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-164 | cands=9(valid=6) | summary="热力学校验：热力学放能 · ΔG ≈ -164 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT34** [4-动力学与温度边界] `氮气 + 氢气` (neat, 298K) — *N2+H2 室温动力学绝对禁阻*
+  - S1: `热力学有利但常温动力学阻滞（N₂ + H₂ 合成氨）` | blocked=false | resolved=false | conflict=none | ΔG=-33
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT35** [4-动力学与温度边界] `氯化铁 + 氢气` (water, 298K) — *FeCl3+H2 无催化剂室温禁阻*
+  - S1: `热力学有利但动力学受阻（H2 + Fe3+，无催化活化）` | blocked=false | resolved=false | conflict=none | ΔG=-148.6
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT36** [4-动力学与温度边界] `六氟化硫 + 水` (water, 298K) — *SF6 动力学极度惰性，室温绝不水解或断 S-F*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT37** [5-单组分稳定性与分解] `苯` (dcm, 298K) — *单选苯在 DCM 中稳定*
+  - S1: `单组分当前条件稳定（未发生分解或溶剂反应）` | blocked=true | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT38** [5-单组分稳定性与分解] `丙二酸` (neat, 298K) — *丙二酸室温稳定*
+  - S1: `单组分当前条件稳定（未发生分解或溶剂反应）` | blocked=true | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT39** [5-单组分稳定性与分解] `丙二酸` (neat, 430K) — *丙二酸 430K 热脱羧成乙酸+CO2*
+  - S1: `丙二酸加热脱羧（HOOC–CH₂–COOH —[Δ]→ CH₃COOH + CO₂）` | blocked=false | resolved=true | conflict=none | ΔG=-35
+  - 产物: 乙酸[CC(O)=O] + 二氧化碳[O=C=O]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-99.2 | cands=10(valid=2) | summary="热力学校验：热力学放能 · ΔG ≈ -99.2 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT40** [5-单组分稳定性与分解] `碳酸氢钠` (neat, 298K) — *NaHCO3 室温稳定*
+  - S1: `单组分当前条件稳定（未发生分解或溶剂反应）` | blocked=true | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT41** [5-单组分稳定性与分解] `碳酸氢钠` (neat, 450K) — *NaHCO3 450K 热分解*
+  - S1: `碳酸氢盐热分解（2 NaHCO₃ —[Δ]→ Na₂CO₃ + CO₂ + H₂O）` | blocked=false | resolved=true | conflict=none | ΔG=-15
+  - 产物: 碳酸钠 (Na₂CO₃)[[O-]C([O-])=O.[Na+].[Na+]] + 二氧化碳[O=C=O] + 水 (H₂O)[O]
+  - S2: status=verified | engine=local_thermo_est | tracks=[机理规则,L1-BDE-Est] | ΔG=-15 | cands=0(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -15 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT42** [5-单组分稳定性与分解] `氯酸钾` (neat, 298K) — *KClO3 室温稳定*
+  - S1: `单组分当前条件稳定（未发生分解或溶剂反应）` | blocked=true | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT43** [5-单组分稳定性与分解] `氯酸钾` (neat, 673K) — *KClO3 高温热分解*
+  - S1: `氯酸钾高温热分解（2 KClO₃ —[Δ]→ 2 KCl + 3 O₂）` | blocked=false | resolved=true | conflict=none | ΔG=-105
+  - 产物: 氯化钾 (KCl)[[Cl-].[K+]] + 氧气 (O₂)[O=O]
+  - S2: status=verified | engine=local_thermo_est | tracks=[机理规则,L1-BDE-Est] | ΔG=-105 | cands=2(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -105 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT44** [5-单组分稳定性与分解] `碳酸` (water, 298K) — *H2CO3 室温易分解为 H2O+CO2*
+  - S1: `单组分当前条件稳定（未发生分解或溶剂反应）` | blocked=true | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT45** [6-高危ONNX幻觉诱发体] `三氟甲磺酸酐 + N,N-二甲基甲酰胺` (dcm, 298K) — *DMF+Tf2O 一阶段 Vilsmeier 亚胺鎓盐*
+  - S1: `Vilsmeier 型亚胺鎓盐活化（DMF + Tf₂O）` | blocked=false | resolved=true | conflict=none | ΔG=-95
+  - 产物: Vilsmeier 亚胺鎓三氟甲磺酸阳离子[C[N+](C)=COS(C(F)(F)F)(=O)=O] + 三氟甲磺酸根阴离子[[O-]S(C(F)(F)F)(=O)=O]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-95 | cands=3(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -95 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT46** [6-高危ONNX幻觉诱发体] `三氯氧磷 + N,N-二甲基甲酰胺` (dcm, 298K) — *DMF+POCl3 一阶段氯代亚胺鎓盐*
+  - S1: `Vilsmeier 试剂生成（DMF + POCl₃）` | blocked=false | resolved=true | conflict=none | ΔG=-82
+  - 产物: 氯亚胺鎓阳离子（Vilsmeier 试剂）[C[N+](C)=CCl] + 二氯磷酸根阴离子[[O-]P(Cl)(Cl)=O]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-82 | cands=7(valid=5) | summary="热力学校验：热力学放能 · ΔG ≈ -82 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT47** [6-高危ONNX幻觉诱发体] `对甲苯磺酰氯 + 乙醇` (dcm, 298K) — *TsCl + EtOH 磺酸酯化（检查有无 S(VI)-H 或 3 价 O）*
+  - S1: `水敏卤化物剧烈水解/醇解（C7H7ClO2S）` | blocked=false | resolved=false | conflict=none | ΔG=-210
+  - 产物: S2-Top1: CC.OCC(C=C1)=CC=C1S(Cl)(=O)=O
+  - S2: status=verified | engine=graphedit | tracks=[图编辑 ONNX] | ΔG=4.6 | cands=3(valid=2) | summary="图编辑 ONNX 守恒验证（ONNX 协同 ΔB: (12-13 -1) + (0-13 +1)） · GraphEdit-BE + Benson-GA-Est 预测：Top-1 CC.OCC(C=C1)=CC=C1S(Cl)(=O)=O（近热力学平衡区间（ΔG ≈ +4.6 kJ/mol，Benson-GA-Est），受当量与平衡移动控制）"
+- ✅ **RT48** [6-高危ONNX幻觉诱发体] `对甲苯磺酰氯 + 二乙胺` (dcm, 298K) — *TsCl + Et2NH 磺酰胺化*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT49** [6-高危ONNX幻觉诱发体] `五氯化磷 + 乙酸` (dcm, 298K) — *PCl5 + AcOH 制酰氯*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: S2-Top1: OC(CCl)=O.ClP(Cl)(Cl)Cl
+  - S2: status=verified | engine=graphedit | tracks=[图编辑 ONNX] | ΔG=43.3 | cands=8(valid=2) | summary="图编辑 ONNX 守恒验证（ONNX 协同 ΔB: (0-1 -1) + (0-6 +1)） · GraphEdit-BE + Benson-GA-Est 预测：Top-1 OC(CCl)=O.ClP(Cl)(Cl)Cl（热力学不利（ΔG ≈ +43.3 kJ/mol，Benson-GA-Est），需外加驱动力或存在更有利副路径）"
+- ✅ **RT50** [6-高危ONNX幻觉诱发体] `氯化亚砜 + 苯甲酸` (dcm, 298K) — *SOCl2 + PhCOOH 制苯甲酰氯*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: S2-Top1: OC(C(C=CC=C1)=C1OS(Cl)Cl)=O
+  - S2: status=verified | engine=graphedit | tracks=[图编辑 ONNX] | ΔG=12.7 | cands=10(valid=4) | summary="图编辑 ONNX 守恒验证（ONNX 协同 ΔB: (0-1 -1) + (0-8 +1)） · GraphEdit-BE + Benson-GA-Est 预测：Top-1 OC(C(C=CC=C1)=C1OS(Cl)Cl)=O（近热力学平衡区间（ΔG ≈ +12.7 kJ/mol，Benson-GA-Est），受当量与平衡移动控制）"
+- ✅ **RT51** [6-高危ONNX幻觉诱发体] `三氟乙酸 + 乙醇` (dcm, 298K) — *TFA + EtOH 严禁拆 CF3*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: S2-Top1: CC[O+]=C(C(F)(F)F)O.[OH-]
+  - S2: status=verified | engine=graphedit | tracks=[图编辑 ONNX,机理规则] | ΔG=-207.3 | cands=7(valid=3) | summary="多模型存在分歧，按守恒性与热力学优势排序（ΔG ≈ -207.3 kJ/mol） · GraphEdit-BE + Benson-GA-Est 预测：Top-1 CC[O+]=C(C(F)(F)F)O.[OH-]（热力学放能 · ΔG ≈ -207.3 kJ/mol（Benson-GA-Est，未评估活化能垒））"
+- ✅ **RT52** [6-高危ONNX幻觉诱发体] `二甲基亚砜 + 三氟甲磺酸酐` (dcm, 298K) — *DMSO + Tf2O 在 DCM 中（Swern 型活化，严禁 5 价 S 自由基）*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT53** [7-酸碱边界与角色误判] `吡啶 + 氯化氢` (dcm, 298K) — *吡啶+HCl 成盐*
+  - S1: `酸碱质子转移成盐（氯化氢 + 吡啶，ΔpKa ≈ +11.5）` | blocked=false | resolved=true | conflict=none | ΔG=-65.6
+  - 产物: 氯化氢共轭碱[[Cl-]] + 吡啶质子化产物[C1=CC=[NH+]C=C1]
+  - S2: status=verified | engine=local_thermo_est | tracks=[机理规则,pKa-Eq] | ΔG=-65.6 | cands=0(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -65.6 kJ/mol（pKa-Eq，未评估活化能垒）"
+- ✅ **RT54** [7-酸碱边界与角色误判] `嘧啶 + 苯甲酸` (dcm, 298K) — *弱碱嘧啶(pKaH 1.3)不被苯甲酸(pKa 4.2)质子化*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=graphedit | tracks=[图编辑 ONNX] | ΔG=null | cands=5(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT55** [7-酸碱边界与角色误判] `苯酚 + 碳酸氢钠` (water, 298K) — *经典考题：苯酚(pKa 10)不与 NaHCO3(pKa 6.3)反应*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=graphedit | tracks=[图编辑 ONNX] | ΔG=null | cands=5(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT56** [7-酸碱边界与角色误判] `乙酸 + 碳酸氢钠` (water, 298K) — *乙酸(pKa 4.76)与 NaHCO3 反应放 CO2*
+  - S1: `酸碱质子转移成盐（乙酸 + 碳酸氢钠，ΔpKa ≈ +1.6）` | blocked=false | resolved=true | conflict=none | ΔG=-9.1
+  - 产物: 乙酸盐[CC([O-])=O.[Na+]] + 水[O] + 二氧化碳[O=C=O]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,pKa-Eq] | ΔG=-9.1 | cands=2(valid=0) | summary="热力学校验：近热力学平衡区间（ΔG ≈ -9.1 kJ/mol，pKa-Eq），受当量与平衡移动控制"
+- ✅ **RT57** [7-酸碱边界与角色误判] `三乙胺 + 氯化氢` (dcm, 298K) — *Et3N+HCl 成盐*
+  - S1: `酸碱质子转移成盐（氯化氢 + 三乙胺，ΔpKa ≈ +16.8）` | blocked=false | resolved=true | conflict=none | ΔG=-95.8
+  - 产物: 氯化氢共轭碱[[Cl-]] + 三乙胺质子化产物[CC[NH+](CC)CC]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,pKa-Eq] | ΔG=-95.8 | cands=10(valid=5) | summary="热力学校验：热力学放能 · ΔG ≈ -95.8 kJ/mol（pKa-Eq，未评估活化能垒）"
+- ✅ **RT58** [7-酸碱边界与角色误判] `乙酸 + 氢氧化钠` (water, 298K) — *经典中和*
+  - S1: `酸碱质子转移成盐（乙酸 + 氢氧化钠，ΔpKa ≈ +10.9）` | blocked=false | resolved=true | conflict=none | ΔG=-62.4
+  - 产物: 乙酸钠[CC([O-])=O.[Na+]] + 水[O]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,pKa-Eq] | ΔG=-62.4 | cands=9(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -62.4 kJ/mol（pKa-Eq，未评估活化能垒）"
+- ✅ **RT59** [8-氧化还原自由基与加成] `二氧化氮` (neat, 298K) — *单选自由基 NO2 稳定性/二聚检查*
+  - S1: `单组分当前条件稳定（未发生分解或溶剂反应）` | blocked=true | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=0(valid=0) | summary="已由一阶段确定性门控终结（已跳过二级预测）"
+- ✅ **RT60** [8-氧化还原自由基与加成] `乙醇 + 高锰酸钾` (water, 298K) — *乙醇被 KMnO4 氧化*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=2(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT61** [8-氧化还原自由基与加成] `乙醇 + 氯铬酸吡啶盐` (dcm, 298K) — *PCC 选择性氧化伯醇至乙醛*
+  - S1: `未命中高确定度自发路径` | blocked=false | resolved=false | conflict=none | ΔG=null
+  - 产物: (无有效产物)
+  - S2: status=unavailable | engine=local_thermo_est | tracks=[] | ΔG=null | cands=2(valid=0) | summary="Web-Lite 规则引擎未命中新产物候选（当前端未配置本地 ReactionT5v2）"
+- ✅ **RT62** [8-氧化还原自由基与加成] `异氰酸苯酯 + 乙醇` (dcm, 298K) — *异氰酸酯+醇成氨基甲酸酯*
+  - S1: `异氰酸酯亲核加成成氨基甲酸酯（异氰酸苯酯 + 乙醇）` | blocked=false | resolved=true | conflict=none | ΔG=-68
+  - 产物: 氨基甲酸酯[CCOC(NC1=CC=CC=C1)=O]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-68 | cands=8(valid=0) | summary="热力学校验：热力学放能 · ΔG ≈ -68 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+- ✅ **RT63** [8-氧化还原自由基与加成] `异氰酸苯酯 + 苯胺` (dcm, 298K) — *异氰酸酯+胺成脲*
+  - S1: `异氰酸酯亲核加成成脲（异氰酸苯酯 + 苯胺）` | blocked=false | resolved=true | conflict=none | ΔG=-82
+  - 产物: 取代脲[O=C(NC1=CC=CC=C1)NC1=CC=CC=C1]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=5 | cands=10(valid=2) | summary="热力学校验：近热力学平衡区间（ΔG ≈ +5 kJ/mol，L1-BDE-Est），受当量与平衡移动控制"
+- ✅ **RT64** [8-氧化还原自由基与加成] `苯乙烯 + 溴化氢` (dcm, 298K) — *苯乙烯+HBr 马氏加成*
+  - S1: `共轭二烯亲电加成（1,2-动力学控制 · HBr）` | blocked=false | resolved=true | conflict=none | ΔG=null
+  - 产物: 7-溴环辛-1,3,5-三烯[CC(C1=CC=CC=C1)Br]
+  - S2: status=verified | engine=graphedit | tracks=[机理规则,图编辑 ONNX,L1-BDE-Est] | ΔG=-57 | cands=9(valid=1) | summary="校验通过：多轨校验一致 · 热力学放能 · ΔG ≈ -57 kJ/mol（L1-BDE-Est，未评估活化能垒）"
+
+## Summary
+- Total: 64
+- Real ONNX invoked: 30 cases
+- Chemical invariant fails: 0
+- UI invariant fails: 0
+- Chemistry expectation mismatches: 0

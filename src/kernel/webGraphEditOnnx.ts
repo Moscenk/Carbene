@@ -260,6 +260,12 @@ function materializeEditedSupergraph(
         }
         if (fCount >= 2) return null;
       }
+      // 拦截无催化条件下饱和 sp3 C–C 单键直接裂解（防止乙醇等被乱拆出甲烷碎片 C）
+      if (zu === 6 && zv === 6 && sg.bondMatrix[e.u][e.v] === 1) {
+        const uHasPi = sg.bondMatrix[e.u].some((o) => o >= 1.5);
+        const vHasPi = sg.bondMatrix[e.v].some((o) => o >= 1.5);
+        if (!uHasPi && !vHasPi) return null;
+      }
     }
     const nextOrd = Math.round((mat[e.u][e.v] + e.delta) * 2) / 2;
     if (nextOrd < 0 || nextOrd > 3) return null;
@@ -367,6 +373,47 @@ function materializeEditedSupergraph(
     }
     if (!inputHasRadical && allMainGroup && totalValenceElec % 2 !== 0) {
       return null;
+    }
+    // 拦截室温破坏芳香环（dearomatization：以 OCL 芳香原子数为准，兼容 Kekulé 单双键表示）与裸 [CH-]-[O+] 两性离子
+    let origAromaticCount = 0;
+    try {
+      const origMol = new OCL.Molecule(n, n * 2);
+      for (let i = 0; i < n; i++) {
+        const idx = origMol.addAtom(sg.atoms[i].z);
+        if (sg.atoms[i].charge !== 0) origMol.setAtomCharge(idx, sg.atoms[i].charge);
+      }
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const ord = sg.bondMatrix[i][j];
+          if (ord <= 0) continue;
+          const bi = origMol.addBond(i, j);
+          if (ord >= 2.75) origMol.setBondType(bi, OCL.Molecule.cBondTypeTriple);
+          else if (ord >= 1.75) origMol.setBondType(bi, OCL.Molecule.cBondTypeDouble);
+          else if (ord >= 1.25) origMol.setBondType(bi, OCL.Molecule.cBondTypeDelocalized);
+        }
+      }
+      origMol.ensureHelperArrays(OCL.Molecule.cHelperRings);
+      for (let i = 0; i < n; i++) {
+        if (origMol.isAromaticAtom(i)) origAromaticCount += 1;
+      }
+    } catch {
+      origAromaticCount = 0;
+    }
+    if (origAromaticCount >= 5) {
+      let reparsedAromaticCount = 0;
+      for (let i = 0; i < rAtoms; i++) {
+        if (reparsed.isAromaticAtom(i)) reparsedAromaticCount += 1;
+      }
+      if (reparsedAromaticCount < origAromaticCount) return null;
+    }
+    for (let u = 0; u < rAtoms; u++) {
+      if (reparsed.getAtomicNo(u) === 6 && reparsed.getAtomCharge(u) < 0) {
+        const degU = reparsed.getConnAtoms(u);
+        for (let a = 0; a < degU; a++) {
+          const v = reparsed.getConnAtom(u, a);
+          if (reparsed.getAtomicNo(v) === 8 && reparsed.getAtomCharge(v) > 0) return null;
+        }
+      }
     }
     // 拦截全杂原子（N/O/S）高张力三元环（如 S-O-[O+]、O-O-S、N-N-N 等图编辑幻觉闭环）
     for (let u = 0; u < rAtoms; u++) {
@@ -507,6 +554,14 @@ interface OrtSessionLike {
 let cachedSessionPromise: Promise<OrtSessionLike | null> | null = null;
 let cachedLoadError: string | null = null;
 let cachedModelReady = false;
+let injectedNodeSession: OrtSessionLike | null = null;
+
+/** 供 Node 红队/基准脚本注入真实 graphedit_be.onnx 会话，不引入浏览器端 Node 依赖 */
+export function injectWebGraphEditSessionForNode(session: OrtSessionLike | null): void {
+  injectedNodeSession = session;
+  cachedModelReady = Boolean(session);
+  cachedLoadError = null;
+}
 
 function resolveAssetBaseUrl(): string {
   try {
@@ -521,6 +576,9 @@ function resolveAssetBaseUrl(): string {
 }
 
 async function getOrLoadWebGraphEditSession(): Promise<OrtSessionLike | null> {
+  if (injectedNodeSession) {
+    return injectedNodeSession;
+  }
   if (typeof window === 'undefined' || typeof fetch === 'undefined') {
     return null;
   }
