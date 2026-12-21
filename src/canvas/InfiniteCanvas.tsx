@@ -6515,17 +6515,48 @@ export const InfiniteCanvas: React.FC = () => {
               }}
               className="cb-bauhaus-card w-72 bg-[var(--cb-surface)] text-[var(--cb-ink)] p-2.5 shadow-2xl text-xs space-y-2.5"
             >
-              <div>
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1">
+                  结构标注
+                </div>
+                {[
+                  { label: '孤对电子', checked: showLonePairs, onToggle: toggleLonePairs },
+                  { label: '形式电荷 (+ / −)', checked: showFormalCharges, onToggle: toggleFormalCharges },
+                  { label: '大 π 键 / 芳香性', checked: showDelocalizedPi, onToggle: toggleDelocalizedPi },
+                  { label: '手性中心标注 (R / S)', checked: showCipLabels, onToggle: toggleCipLabels },
+                  { label: '氢键给体 / 受体 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.onToggle}
+                    className="w-full px-2 py-1 text-left hover:bg-[var(--cb-surface-alt)] flex items-center justify-between gap-2 transition-colors"
+                  >
+                    <span>{item.label}</span>
+                    <span
+                      className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
+                        item.checked
+                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white'
+                          : 'border-[var(--cb-ink-muted)]/60 bg-[var(--cb-surface)]'
+                      }`}
+                    >
+                      {item.checked ? '✓' : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
                   2D 原子与氢显示
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid grid-cols-5 gap-1">
                   {(
                     [
-                      { id: 'smart', label: '智能显示' },
-                      { id: 'all', label: '全部展开' },
-                      { id: 'hetero', label: '仅杂原子' },
-                      { id: 'none', label: '键线简化' },
+                      { id: 'smart', label: '智能' },
+                      { id: 'all', label: '全显' },
+                      { id: 'hetero', label: '杂原子' },
+                      { id: 'none', label: '键线' },
                       { id: 'custom', label: '自定义' },
                     ] as const
                   ).map((preset) => (
@@ -6533,7 +6564,7 @@ export const InfiniteCanvas: React.FC = () => {
                       key={preset.id}
                       type="button"
                       onClick={() => setHydrogenDisplayMode(preset.id)}
-                      className={`h-6 px-2 text-[11px] font-medium border whitespace-nowrap transition-colors ${
+                      className={`h-6 px-1 text-[11px] font-medium border whitespace-nowrap transition-colors ${
                         hydrogenDisplayMode === preset.id
                           ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
                           : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
@@ -6575,65 +6606,6 @@ export const InfiniteCanvas: React.FC = () => {
                 )}
               </div>
 
-              <div className="border-t border-[var(--cb-border)] pt-2 space-y-1">
-                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1">
-                  结构标注
-                </div>
-                {[
-                  { label: '孤对电子', checked: showLonePairs, onToggle: toggleLonePairs },
-                  { label: '形式电荷 (+ / −)', checked: showFormalCharges, onToggle: toggleFormalCharges },
-                  { label: '大 π 键 / 芳香性', checked: showDelocalizedPi, onToggle: toggleDelocalizedPi },
-                  { label: '手性中心标注 (R / S)', checked: showCipLabels, onToggle: toggleCipLabels },
-                  { label: '氢键给体 / 受体 (HBD/HBA)', checked: showHbdHbaBadges, onToggle: toggleHbdHbaBadges },
-                ].map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={item.onToggle}
-                    className="w-full px-2 py-1 text-left hover:bg-[var(--cb-surface-alt)] flex items-center justify-between gap-2 transition-colors"
-                  >
-                    <span>{item.label}</span>
-                    <span
-                      className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center text-[10px] leading-none ${
-                        item.checked
-                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white'
-                          : 'border-[var(--cb-border)] bg-[var(--cb-surface)]'
-                      }`}
-                    >
-                      {item.checked ? '✓' : ''}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="border-t border-[var(--cb-border)] pt-2">
-                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
-                  原料汇总
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      { id: 'off', label: '关' },
-                      { id: 'repeated', label: '重复' },
-                      { id: 'all', label: '全部' },
-                    ] as const
-                  ).map((mode) => (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      onClick={() => setReagentFeedDisplayMode(mode.id)}
-                      className={`h-6 px-2 text-[11px] font-medium border transition-colors ${
-                        reagentFeedDisplayMode === mode.id
-                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
-                          : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               <div className="border-t border-[var(--cb-border)] pt-2">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <span className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider">
@@ -6654,7 +6626,7 @@ export const InfiniteCanvas: React.FC = () => {
                 <div className="grid grid-cols-2 gap-1">
                   {(
                     [
-                      { id: 'none', label: '热图: 关' },
+                      { id: 'none', label: '关' },
                       { id: 'gasteiger', label: '电荷热图' },
                       { id: 'fukui-nuc', label: '福井 f⁻' },
                       { id: 'fukui-elec', label: '福井 f⁺' },
@@ -6666,6 +6638,34 @@ export const InfiniteCanvas: React.FC = () => {
                       onClick={() => setHeatmapMode(mode.id)}
                       className={`h-6 px-2 text-[11px] font-medium border transition-colors ${
                         heatmapMode === mode.id
+                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
+                          : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="border-t border-[var(--cb-border)] pt-2">
+                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
+                  原料汇总
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'off', label: '关' },
+                      { id: 'repeated', label: '重复' },
+                      { id: 'all', label: '全部' },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setReagentFeedDisplayMode(mode.id)}
+                      className={`h-6 px-2 text-[11px] font-medium border transition-colors ${
+                        reagentFeedDisplayMode === mode.id
                           ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
                           : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
                       }`}

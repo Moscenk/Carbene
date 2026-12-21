@@ -878,7 +878,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         );
       })}
 
-      {/* 3a. 纯虚线芳香环内环（开启大 π 键 / 芳香性显示时渲染，悬停显示 Πₘⁿ 提示） */}
+      {/* 3a. 芳香环内切虚线圆环（开启大 π 键 / 芳香性显示时渲染，悬停显示 Πₘⁿ 提示） */}
       {showDelocalizedPi &&
         (delocalizedPi?.aromaticRings ?? []).map((ring, rIdx) => {
           const pts = ring.atomIds
@@ -887,30 +887,37 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           if (pts.length < 3) return null;
           const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
           const cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
-          const insetPoints = pts
-            .map(([px, py]) => {
-              const vx = cx - px;
-              const vy = cy - py;
-              const dist = Math.hypot(vx, vy) || 1;
-              const insetPx = Math.min(dist * 0.25, 8.2);
-              const ix = px + (vx / dist) * insetPx;
-              const iy = py + (vy / dist) * insetPx;
-              return `${ix.toFixed(1)},${iy.toFixed(1)}`;
-            })
-            .join(' ');
+          // 取质心到环各边的最小垂距（内切圆半径）乘以 0.68，确保五元/六元/七元及稠环均比例协调
+          let minApothem = Infinity;
+          for (let i = 0; i < pts.length; i++) {
+            const [x1, y1] = pts[i];
+            const [x2, y2] = pts[(i + 1) % pts.length];
+            const edgeLen = Math.hypot(x2 - x1, y2 - y1) || 1;
+            const dist = Math.abs((x2 - x1) * (y1 - cy) - (x1 - cx) * (y2 - y1)) / edgeLen;
+            if (dist < minApothem) minApothem = dist;
+          }
+          const radius = Number.isFinite(minApothem) ? Math.max(4, minApothem * 0.68) : 10;
+          const circumference = 2 * Math.PI * radius;
+          const dashCount = Math.max(8, Math.round(circumference / 7.5));
+          const dashUnit = circumference / dashCount;
+          const dashArray = `${(dashUnit * 0.56).toFixed(2)} ${(dashUnit * 0.44).toFixed(2)}`;
           return (
             <g key={`aromatic-ring-${rIdx}`}>
               <title>{ring.tooltip}</title>
-              <polygon
-                points={insetPoints}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={radius}
                 fill="none"
                 stroke="var(--cb-bond)"
                 strokeWidth={1.75}
-                strokeDasharray="4.5 3.5"
-                strokeLinejoin="round"
+                strokeDasharray={dashArray}
+                strokeLinecap="butt"
               />
-              <polygon
-                points={insetPoints}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={radius}
                 fill="none"
                 stroke="transparent"
                 strokeWidth={9}
