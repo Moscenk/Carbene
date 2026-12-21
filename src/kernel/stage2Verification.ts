@@ -609,6 +609,44 @@ export function validateMlCandidateSmilesHard(smiles: string): { ok: boolean; re
   return { ok: true };
 }
 
+/** 校验解析后的闭壳层候选分子图是否含非法价态（如 3 价中性 O、5 价中性 S、4 价中性 N、4 价 9 电子 [C-]） */
+export function validateClosedShellGraphValence(
+  g: ChemGraph,
+  allowRadicals = false
+): { ok: boolean; reason?: string } {
+  if (allowRadicals) return { ok: true };
+  const bondSum = new Map<number, number>();
+  for (const b of g.bonds) {
+    const ord = b.order === 4 ? 1.5 : b.order;
+    bondSum.set(b.from, (bondSum.get(b.from) ?? 0) + ord);
+    bondSum.set(b.to, (bondSum.get(b.to) ?? 0) + ord);
+  }
+  for (const a of g.atoms) {
+    if (a.radical_electrons > 0) continue;
+    const totalVal = Math.round((bondSum.get(a.id) ?? 0) + (a.implicit_h || 0));
+    const q = a.formal_charge || 0;
+    if (a.atomic_num === 8 && q === 0 && totalVal !== 2) {
+      return { ok: false, reason: `存在 ${totalVal} 价电中性氧原子（非法闭壳层价态）` };
+    }
+    if (a.atomic_num === 16 && q === 0 && totalVal !== 2 && totalVal !== 4 && totalVal !== 6) {
+      return { ok: false, reason: `存在 ${totalVal} 价电中性硫原子（奇数电子自由基价态）` };
+    }
+    if (a.atomic_num === 16 && q === 0 && (bondSum.get(a.id) ?? 0) >= 3.5 && (a.implicit_h || 0) > 0) {
+      return { ok: false, reason: '存在高价硫氢键（S(IV)/S(VI)–H 伪价态补氢幻觉）' };
+    }
+    if (a.atomic_num === 7 && q === 0 && totalVal !== 3) {
+      return { ok: false, reason: `存在 ${totalVal} 价电中性氮原子（违背八隅体）` };
+    }
+    if (a.atomic_num === 6 && q < 0 && totalVal > 3) {
+      return { ok: false, reason: `存在 ${totalVal} 键碳负离子 [C-]（9 电子超价碳）` };
+    }
+    if (a.atomic_num === 15 && q === 0 && totalVal !== 3 && totalVal !== 5) {
+      return { ok: false, reason: `存在 ${totalVal} 价电中性磷原子（奇数电子自由基价态）` };
+    }
+  }
+  return { ok: true };
+}
+
 async function parseSmilesToGraphSafe(smiles: string, id: string): Promise<ChemGraph | null> {
   try {
     if (typeof Worker === 'undefined') {
@@ -1295,7 +1333,9 @@ export async function runStage2ReactionVerification(
     details.push('确定性酸碱/沉淀规则已完结，跳过有机 ReactionT5v2。');
   }
   if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && (!isPureInorganicMixture || canUseWebLiteT5) && !isViolentInorgRedoxOod && opts.enableReactionT5 && (canUseT5 || canUseWebLiteT5)) {
-    participatingTrackSet.add('reaction_t5');
+    if (!canUseWebLiteT5) {
+      participatingTrackSet.add('reaction_t5');
+    }
     try {
       const smilesList = await Promise.all(
         reactantNodes.map((n) => (opts.graphToSmilesFn ? opts.graphToSmilesFn(n.graph) : graphToSmilesWorker(n.graph)).catch(() => ''))
@@ -2226,6 +2266,13 @@ export async function runStage2ReactionVerification(
           let candDeltaGSource: 'GFN2-xTB' | 'L1-BDE-Est' | 'Inorganic-GEM' | 'pKa-Eq' | 'Benson-GA-Est' = 'L1-BDE-Est';
           let candConserved = true;
           if (candGraph) {
+            const reactantsHaveRadicals = reactantGraphs.some((rg) =>
+              rg.atoms.some((a) => (a.radical_electrons || 0) > 0)
+            );
+            const valCheck = validateClosedShellGraphValence(candGraph, reactantsHaveRadicals);
+            if (!valCheck.ok) {
+              continue;
+            }
             const bal = checkReactionAtomBalance(reactantGraphs, [candGraph], opts.reactantCoeffs, [1]);
             candConserved = bal.balanced;
             if (candConserved) {
@@ -2766,7 +2813,7 @@ export async function runStage2ReactionVerification(
       Number.isFinite(inorganicGemResult.deltaGKj);
     deltaGKjMol = inorgMissingThermoData || !gemDgValid ? null : inorganicGemResult.deltaGKj;
     deltaGSource = 'Inorganic-GEM';
-  } else if (aiCandidates.length > 0 && aiCandidates[0].deltaGKjMol !== null) {
+  } else if (aiCandidates.length > 0 && !aiCandidates[0].atomMismatchWarning && aiCandidates[0].deltaGKjMol !== null) {
     deltaGKjMol = aiCandidates[0].deltaGKjMol;
     deltaGSource = aiCandidates[0].deltaGSource;
     usedXtb = deltaGSource === 'GFN2-xTB';
@@ -2863,7 +2910,7 @@ export async function runStage2ReactionVerification(
           : aiTopSmiles
             ? `${consensusSummary ? `${consensusSummary} · ` : ''}${t5Ran ? 'ReactionT5' : 'GraphEdit-BE'} + ${deltaGSource} 预测：Top-1 ${aiTopSmiles}（${thermoVerdictText}）`
             : unchangedNoReactionCount > 0
-              ? 'ReactionT5v2 仅检出部分反应物参与的竞争或单组分路径，已保留候选供下方审阅'
+              ? `${t5Ran ? 'ReactionT5v2' : '图编辑轨道'} 仅检出部分反应物参与的竞争或单组分路径，已保留候选供下方审阅`
               : t5RejectedHallucinations > 0
               ? 'ReactionT5v2 已运行，但候选产物均违背原子守恒并已拦截，请检查同锅试剂相容性或改用分步条件'
               : t5Ran && t5EchoFilteredCount > 0

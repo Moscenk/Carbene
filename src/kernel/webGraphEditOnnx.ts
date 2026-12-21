@@ -60,6 +60,47 @@ function maxCovalentValence(z: number, formalCharge: number): number {
   }
 }
 
+function valenceElectronsForZ(z: number): number | null {
+  switch (z) {
+    case 1: return 1;
+    case 5: return 3;
+    case 6: return 4;
+    case 7: return 5;
+    case 8: return 6;
+    case 9: return 7;
+    case 14: return 4;
+    case 15: return 5;
+    case 16: return 6;
+    case 17: return 7;
+    case 35: return 7;
+    case 53: return 7;
+    default: return null;
+  }
+}
+
+/** 严格离散价态校验（拦截 3 价中性 O、5 价中性 S、4 价中性 N、4 价 9 电子 [C-] 等奇数电子自由基废片） */
+function isValidClosedShellValence(z: number, formalCharge: number, totalValence: number): boolean {
+  const v = Math.round(totalValence);
+  if (Math.abs(totalValence - v) > 0.15) return false;
+  switch (z) {
+    case 1: return formalCharge === 0 ? v === 1 : v === 0;
+    case 5: return formalCharge === -1 ? v === 4 : formalCharge === 0 ? v === 3 : v <= 4;
+    case 6: return formalCharge === 0 ? v === 4 : (formalCharge === -1 || formalCharge === 1) ? v === 3 : false;
+    case 7: return formalCharge === 0 ? v === 3 : formalCharge === 1 ? v === 4 : formalCharge === -1 ? v === 2 : false;
+    case 8: return formalCharge === 0 ? v === 2 : formalCharge === 1 ? v === 3 : formalCharge === -1 ? v === 1 : false;
+    case 9: return formalCharge === 0 ? v === 1 : formalCharge === -1 ? v === 0 : false;
+    case 14: return formalCharge === 0 ? v === 4 : v <= 4;
+    case 15: return formalCharge === 0 ? (v === 3 || v === 5) : formalCharge === 1 ? v === 4 : formalCharge === -1 ? (v === 2 || v === 4) : false;
+    case 16: return formalCharge === 0 ? (v === 2 || v === 4 || v === 6) : formalCharge === 1 ? (v === 3 || v === 5) : formalCharge === -1 ? (v === 1 || v === 3 || v === 5) : false;
+    case 17:
+    case 35:
+    case 53:
+      return formalCharge === 0 ? (v === 1 || v === 3 || v === 5 || v === 7) : formalCharge === -1 ? v === 0 : v <= 6;
+    default:
+      return v <= maxCovalentValence(z, formalCharge);
+  }
+}
+
 function hasTransitionMetalComplexForGraphEdit(reactants: ChemGraph[]): boolean {
   const isTm = (z: number): boolean =>
     (z >= 21 && z <= 30) || (z >= 39 && z <= 48) || (z >= 72 && z <= 80);
@@ -207,6 +248,19 @@ function materializeEditedSupergraph(
 
   for (const e of edits) {
     if (e.u < 0 || e.u >= n || e.v < 0 || e.v >= n || e.u === e.v) return null;
+    // 拦截多氟甲基（-CF₃/-CF₂-，BDE > 480 kJ/mol）的室温自发 C–F 断键释放 [F-] 幻觉（如 Tf₂O 乱拆 F⁻）
+    if (e.delta < 0) {
+      const zu = sg.atoms[e.u].z;
+      const zv = sg.atoms[e.v].z;
+      if ((zu === 6 && zv === 9) || (zu === 9 && zv === 6)) {
+        const cIdx = zu === 6 ? e.u : e.v;
+        let fCount = 0;
+        for (let k = 0; k < n; k++) {
+          if (sg.bondMatrix[cIdx][k] > 0 && sg.atoms[k].z === 9) fCount += 1;
+        }
+        if (fCount >= 2) return null;
+      }
+    }
     const nextOrd = Math.round((mat[e.u][e.v] + e.delta) * 2) / 2;
     if (nextOrd < 0 || nextOrd > 3) return null;
     mat[e.u][e.v] = nextOrd;
@@ -271,29 +325,68 @@ function materializeEditedSupergraph(
     mol.ensureHelperArrays(OCL.Molecule.cHelperRings);
     const smi = mol.toSmiles();
     if (!smi || !smi.trim()) return null;
-    // 二次解析严格核验全原子守恒（含隐式氢总数与总净电荷，拦截降键级凭空补氢幻觉）
+    // 二次解析严格核验全原子守恒（含隐式氢总数、总净电荷、离散闭壳层价态与总价电子奇偶性）
     const reparsed = OCL.Molecule.fromSmiles(smi);
     const rAtoms = reparsed.getAllAtoms();
     if (rAtoms === 0) return null;
     reparsed.ensureHelperArrays(OCL.Molecule.cHelperRings);
+    const inputHasRadical = sg.atoms.some((a) => a.radical > 0);
     let reparsedTotalH = 0;
     let reparsedNetCharge = 0;
+    let totalValenceElec = 0;
+    let allMainGroup = true;
     for (let i = 0; i < rAtoms; i++) {
       const z = reparsed.getAtomicNo(i);
       const q = reparsed.getAtomCharge(i);
       reparsedNetCharge += q;
+      const ve = valenceElectronsForZ(z);
+      if (ve !== null) {
+        totalValenceElec += ve - q;
+      } else {
+        allMainGroup = false;
+      }
       if (z === 1) {
         reparsedTotalH += 1;
       } else {
-        reparsedTotalH += reparsed.getImplicitHydrogens(i);
-        // 二次校验解析后每个原子的实际键级（含隐式氢）不得超八隅体/价态上限
+        const impH = reparsed.getImplicitHydrogens(i);
+        reparsedTotalH += impH;
+        totalValenceElec += impH;
+        // 二次校验解析后每个原子的实际键级（含隐式氢）必须满足离散合法价态（拦截 3 价中性 O、5 价中性 S、4 价中性 N、4 价 [C-] 与 S(IV)/S(VI)-H 伪补氢）
         const connOrder = reparsed.getOccupiedValence(i);
-        const maxV = maxCovalentValence(z, q);
-        if (connOrder > maxV + 0.05) return null;
+        const totalVal = connOrder + impH;
+        if (!inputHasRadical && !isValidClosedShellValence(z, q, totalVal)) {
+          return null;
+        }
+        if (z === 16 && q === 0 && connOrder >= 4 && impH > 0) {
+          return null;
+        }
       }
     }
     if (reparsedTotalH !== origTotalH || reparsedNetCharge !== origNetCharge) {
       return null;
+    }
+    if (!inputHasRadical && allMainGroup && totalValenceElec % 2 !== 0) {
+      return null;
+    }
+    // 拦截全杂原子（N/O/S）高张力三元环（如 S-O-[O+]、O-O-S、N-N-N 等图编辑幻觉闭环）
+    for (let u = 0; u < rAtoms; u++) {
+      const zu = reparsed.getAtomicNo(u);
+      if (zu !== 7 && zu !== 8 && zu !== 16) continue;
+      const degU = reparsed.getConnAtoms(u);
+      for (let a = 0; a < degU; a++) {
+        const v = reparsed.getConnAtom(u, a);
+        if (v <= u) continue;
+        const zv = reparsed.getAtomicNo(v);
+        if (zv !== 7 && zv !== 8 && zv !== 16) continue;
+        const degV = reparsed.getConnAtoms(v);
+        for (let b = 0; b < degV; b++) {
+          const w = reparsed.getConnAtom(v, b);
+          if (w <= v) continue;
+          const zw = reparsed.getAtomicNo(w);
+          if (zw !== 7 && zw !== 8 && zw !== 16) continue;
+          if (reparsed.getBond(u, w) >= 0) return null;
+        }
+      }
     }
     return reparsed.toSmiles();
   } catch {

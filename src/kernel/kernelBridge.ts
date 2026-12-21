@@ -76,7 +76,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.10',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.9.11',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -2059,7 +2059,7 @@ export async function checkAppUpdate(): Promise<AppUpdateInfo> {
   if (isTauriRuntime()) {
     return invoke<AppUpdateInfo>('check_app_update');
   }
-  const currentVersion = '0.9.10';
+  const currentVersion = '0.9.11';
   const resp = await fetch('https://api.github.com/repos/Moscenk/Carbene/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
   });

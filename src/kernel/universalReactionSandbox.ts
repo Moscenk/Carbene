@@ -1364,14 +1364,60 @@ function deduceUniverseSandboxReactionInner(
 
   if (selectedNodes.length < 2) {
     if (selectedNodes.length === 1) {
+      // 1) 单组分热分解 / 自发分解（如 KClO₃ 加热分解、H₂O₂ 分解、NH₄HCO₃ 分解等）
       const thermal = deduceSingleReactantThermalDecomposition(selectedNodes[0], cond);
       if (thermal) return thermal;
+      // 2) 单组分 × 溶剂副反应预检（如 Tf₂O 在 DMSO/DMF/H₂O 中剧烈成盐或水解、NaH 在水/醇中淬灭）
+      const singleSolventConflict = inspectSolventReagentConflicts(
+        selectedNodes,
+        cond.solvent,
+        cond.tempK
+      );
+      if (singleSolventConflict && singleSolventConflict.severity === 'fatal') {
+        const notesBlock =
+          singleSolventConflict.safetyNotes.length > 0
+            ? ` ${singleSolventConflict.safetyNotes.join(' ')}`
+            : '';
+        return {
+          matched: false,
+          title: singleSolventConflict.title,
+          summary: `${singleSolventConflict.mechanism}${notesBlock} 建议改用「${singleSolventConflict.recommendedSolventLabel}」后重新推演。`,
+          safetyWarning: singleSolventConflict.shortReason,
+          confidenceTier: 'out_of_domain',
+          curvedArrowSuggestions: [],
+          solventConflict: singleSolventConflict,
+          recommendedSolvent: {
+            solvent: singleSolventConflict.recommendedSolvent,
+            label: singleSolventConflict.recommendedSolventLabel,
+            reason: singleSolventConflict.shortReason,
+            avoidSolvents: [cond.solvent],
+          },
+          conditionsUsed: cond,
+          stage1Blocked: true,
+          funnelStage: 'Stage 1',
+          newNodes: [],
+          newEdges: [],
+        };
+      }
+      return {
+        matched: false,
+        title: '单组分当前条件稳定（未发生分解或溶剂反应）',
+        summary: `「${selectedNodes[0].title}」在 ${cond.tempK} K · ${cond.solvent} 下未触发单组分热分解或致命溶剂副反应；可提高温度测试热分解，或按住 Shift 选中 2 种及以上物质推演混合反应。`,
+        confidenceTier: 'out_of_domain',
+        curvedArrowSuggestions: [],
+        conditionsUsed: cond,
+        stage1Blocked: true,
+        funnelStage: 'Stage 1',
+        newNodes: [],
+        newEdges: [],
+      };
     }
     return {
       matched: false,
-      title: '请至少选中 2 种物质',
-      summary: '按住 Shift 点击画布上的 2 张及以上物质卡片，即可自动推演它们混合后的反应过程与机理。',
+      title: '请至少选中 1 种物质',
+      summary: '点击画布上的 1 张物质卡片可测试单组分分解/溶剂相容性，按住 Shift 选中 2 张及以上物质卡片可推演混合反应过程与机理。',
       conditionsUsed: cond,
+      stage1Blocked: true,
       newNodes: [],
       newEdges: [],
     };

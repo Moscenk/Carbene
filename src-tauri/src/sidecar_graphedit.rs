@@ -343,6 +343,39 @@ fn max_allowed_valence(z: u8, charge: i8) -> f64 {
     }
 }
 
+fn is_valid_closed_shell_valence(z: u8, charge: i8, total_val: f64) -> bool {
+    let v = total_val.round() as i32;
+    if (total_val - f64::from(v)).abs() > 0.15 {
+        return false;
+    }
+    match (z, charge) {
+        (1, 0) => v == 1,
+        (1, _) => v == 0,
+        (5, -1) => v == 4,
+        (5, 0) => v == 3,
+        (6, 0) => v == 4,
+        (6, -1 | 1) => v == 3,
+        (7, 0) => v == 3,
+        (7, 1) => v == 4,
+        (7, -1) => v == 2,
+        (8, 0) => v == 2,
+        (8, 1) => v == 3,
+        (8, -1) => v == 1,
+        (9, 0) => v == 1,
+        (9, -1) => v == 0,
+        (14, 0) => v == 4,
+        (15, 0) => matches!(v, 3 | 5),
+        (15, 1) => v == 4,
+        (15, -1) => matches!(v, 2 | 4),
+        (16, 0) => matches!(v, 2 | 4 | 6),
+        (16, 1) => matches!(v, 3 | 5),
+        (16, -1) => matches!(v, 1 | 3 | 5),
+        (17 | 35 | 53, 0) => matches!(v, 1 | 3 | 5 | 7),
+        (17 | 35 | 53, -1) => v == 0,
+        _ => total_val <= max_allowed_valence(z, charge) + 0.05,
+    }
+}
+
 fn has_transition_metal_complex(reactants: &[ChemGraph]) -> bool {
     let is_tm = |z: u8| (21..=30).contains(&z) || (39..=48).contains(&z) || (72..=80).contains(&z);
     for g in reactants {
@@ -398,6 +431,20 @@ fn materialize_be_edit_candidate(
         if u >= n || v >= n || u == v {
             return None;
         }
+        // 拦截多氟甲基（-CF₃/-CF₂-，BDE > 480 kJ/mol）的室温自发 C–F 断键释放 [F-] 幻觉（如 Tf₂O 乱拆 F⁻）
+        if delta < 0 {
+            let zu = super_g.atoms[u].atomic_num;
+            let zv = super_g.atoms[v].atomic_num;
+            if (zu == 6 && zv == 9) || (zu == 9 && zv == 6) {
+                let c_idx = if zu == 6 { u } else { v };
+                let f_count = (0..n)
+                    .filter(|&k| b_mat[c_idx][k] > 0.5 && super_g.atoms[k].atomic_num == 9)
+                    .count();
+                if f_count >= 2 {
+                    return None;
+                }
+            }
+        }
         let next = b_mat[u][v] + (delta as f64);
         if !(-1e-6..=3.0 + 1e-6).contains(&next) {
             return None;
@@ -413,7 +460,8 @@ fn materialize_be_edit_candidate(
         }
     }
 
-    // 校验每个原子的显式键级总和 + implicit_h 是否合法
+    // 校验每个原子的显式键级总和 + implicit_h 是否满足离散闭壳层价态（拦截 3 价中性 O、5 价中性 S、4 价中性 N、4 价 [C-]）
+    let input_has_radical = super_g.atoms.iter().any(|a| a.radical_electrons > 0);
     for (i, a) in new_atoms.iter().enumerate() {
         if matches!(a.atomic_num, 3 | 11 | 19) {
             continue;
@@ -422,6 +470,12 @@ fn materialize_be_edit_candidate(
         let total_val = explicit_sum + (a.implicit_h as f64);
         let max_val = max_allowed_valence(a.atomic_num, a.formal_charge);
         if total_val > max_val + 0.05 {
+            return None;
+        }
+        if !input_has_radical && !is_valid_closed_shell_valence(a.atomic_num, a.formal_charge, total_val) {
+            return None;
+        }
+        if a.atomic_num == 16 && a.formal_charge == 0 && explicit_sum >= 3.5 && a.implicit_h > 0 {
             return None;
         }
     }

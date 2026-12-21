@@ -25,6 +25,7 @@ import {
   buildMichaelAdditionProducts,
   hasIsocyanateGroup,
   buildIsocyanateAdditionProducts,
+  buildVilsmeierAmideActivationProducts,
   buildInorganicHalideHydrolysisProducts,
   buildHydrideQuenchProducts,
   buildAromaticSulfonationProducts,
@@ -3909,6 +3910,40 @@ export function evaluateMixtureReactivityLocal(
       kinetics: kin,
       products: best.res.products,
     });
+  }
+
+  // 10f) 酰胺 Vilsmeier 型亲电活化成盐（DMF + Tf₂O / POCl₃ / SOCl₂ / (COCl)₂ → [Me₂N=CH–OTf/Cl]⁺ + 离去阴离子）
+  if (pathways.length === 0) {
+    const dmfProf = profiles.find(
+      (p) =>
+        p.formula === 'C3H7NO' &&
+        /dmf|二甲基甲酰胺|dimethylformamide/i.test(p.title)
+    );
+    const vilsElec = profiles.find(
+      (p) =>
+        p.id !== dmfProf?.id &&
+        (p.formula === 'C2F6O5S2' ||
+          p.formula === 'Cl3OP' ||
+          p.formula === 'Cl2OS' ||
+          p.formula === 'C2Cl2O2')
+    );
+    if (dmfProf && vilsElec) {
+      const vilsRes = buildVilsmeierAmideActivationProducts(vilsElec.formula);
+      if (vilsRes) {
+        const kin = estimateKineticBarrierBep('acyl_substitution', vilsRes.deltaGKjMol, tempK);
+        pathways.push({
+          title: vilsRes.title,
+          reactionClass: 'acyl_substitution',
+          severity: 'warning',
+          confidenceTier: 'high',
+          summary: `${vilsRes.summary}（ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）`,
+          deltaGKjMol: vilsRes.deltaGKjMol,
+          kinetics: kin,
+          products: vilsRes.products,
+        });
+        warnings.push(vilsRes.safetyWarning);
+      }
+    }
   }
 
   // 10.5) SEAr 芳环亲电磺化（活化芳环如甲苯/二甲苯/苯甲醚/苯酚 + 浓硫酸 H2SO4，或高温 >= 353 K 苯 + 浓硫酸）

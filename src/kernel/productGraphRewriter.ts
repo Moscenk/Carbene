@@ -1955,6 +1955,285 @@ export function hasIsocyanateGroup(graph: ChemGraph): boolean {
   return false;
 }
 
+/** 9c. 酰胺 Vilsmeier 型亲电活化成盐（DMF + Tf₂O / POCl₃ / SOCl₂ / (COCl)₂ → 亚胺鎓盐 + 离去阴离子/气体） */
+export function buildVilsmeierAmideActivationProducts(
+  electrophileFormula: string
+): {
+  title: string;
+  summary: string;
+  deltaGKjMol: number;
+  safetyWarning: string;
+  products: PathwayProductSpec[];
+} | null {
+  const mkGraph = (
+    id: string,
+    atomsSpec: Array<{ id: number; z: number; x: number; y: number; q?: number; h?: number }>,
+    bondsSpec: Array<[number, number, 1 | 2 | 3]>
+  ): ChemGraph => {
+    const atoms: AtomNode[] = atomsSpec.map((a) => ({
+      id: a.id,
+      atomic_num: a.z,
+      element: Z_TO_SYMBOL[a.z] ?? 'C',
+      formal_charge: a.q ?? 0,
+      lone_pairs: 0,
+      radical_electrons: 0,
+      implicit_h: a.h ?? 0,
+      pos_2d: [a.x, a.y],
+      pos_3d: null,
+    }));
+    const bonds: BondEdge[] = bondsSpec.map(([from, to, order], idx) => ({
+      id: idx + 1,
+      from,
+      to,
+      order,
+      stereo: 'None',
+    }));
+    return analyzeGraphLocal(
+      {
+        id,
+        revision: 1,
+        atoms,
+        bonds,
+        overlays: {
+          partial_charges: [],
+          charge_source: 'GasteigerL1',
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+          hbd_atoms: [],
+          hba_atoms: [],
+          diagnostics: [],
+        },
+      },
+      false
+    ).graph;
+  };
+
+  // [Me₂N=CH–OTf]⁺ (C4H7F3NO3S⁺) + [TfO]⁻ (CF3O3S⁻) => C5H7F6NO6S2 (100% 原子与电荷守恒)
+  if (electrophileFormula === 'C2F6O5S2') {
+    const iminiumTriflateCation = mkGraph(
+      'vilsmeier-iminium-otf',
+      [
+        { id: 1, z: 6, x: 40, y: 60, h: 3 },   // Me
+        { id: 2, z: 7, x: 86, y: 90, q: 1, h: 0 }, // N+
+        { id: 3, z: 6, x: 40, y: 120, h: 3 },  // Me
+        { id: 4, z: 6, x: 138, y: 90, h: 1 },  // =CH-
+        { id: 5, z: 8, x: 184, y: 90, h: 0 },  // -O-
+        { id: 6, z: 16, x: 230, y: 90, h: 0 }, // -S(=O)2-
+        { id: 7, z: 8, x: 230, y: 44, h: 0 },  // =O
+        { id: 8, z: 8, x: 230, y: 136, h: 0 }, // =O
+        { id: 9, z: 6, x: 278, y: 90, h: 0 },  // -CF3
+        { id: 10, z: 9, x: 318, y: 62, h: 0 }, // F
+        { id: 11, z: 9, x: 324, y: 90, h: 0 }, // F
+        { id: 12, z: 9, x: 318, y: 118, h: 0 },// F
+      ],
+      [
+        [1, 2, 1], [3, 2, 1], [2, 4, 2], [4, 5, 1], [5, 6, 1],
+        [6, 7, 2], [6, 8, 2], [6, 9, 1], [9, 10, 1], [9, 11, 1], [9, 12, 1],
+      ]
+    );
+    const triflateAnion = mkGraph(
+      'vilsmeier-tfo-anion',
+      [
+        { id: 1, z: 8, x: 60, y: 90, q: -1, h: 0 }, // [O-]
+        { id: 2, z: 16, x: 108, y: 90, h: 0 },      // S
+        { id: 3, z: 8, x: 108, y: 44, h: 0 },       // =O
+        { id: 4, z: 8, x: 108, y: 136, h: 0 },      // =O
+        { id: 5, z: 6, x: 158, y: 90, h: 0 },       // CF3
+        { id: 6, z: 9, x: 198, y: 62, h: 0 },       // F
+        { id: 7, z: 9, x: 204, y: 90, h: 0 },       // F
+        { id: 8, z: 9, x: 198, y: 118, h: 0 },      // F
+      ],
+      [
+        [1, 2, 1], [2, 3, 2], [2, 4, 2], [2, 5, 1], [5, 6, 1], [5, 7, 1], [5, 8, 1],
+      ]
+    );
+    return {
+      title: 'Vilsmeier 型亚胺鎓盐活化（DMF + Tf₂O）',
+      summary:
+        'DMF 酰胺氮孤对电子向羰基离域，由亲核酰胺氧原子进攻三氟甲磺酸酐（Tf₂O）磺酰硫中心并离去 TfO⁻，直接生成共振稳定的 Vilsmeier 型亚胺鎓三氟甲磺酸盐 [Me₂N=CH–OTf]⁺ [TfO]⁻（ΔG ≈ -95 kJ/mol，强放热、遇水剧烈水解）。',
+      deltaGKjMol: -95,
+      safetyWarning:
+        '强放热且产物对湿气极敏感（遇微量水即水解生成超强酸 TfOH），常规实验建议在 0 °C 以下于无水 DCM 中滴加控温。',
+      products: [
+        {
+          title: 'Vilsmeier 亚胺鎓三氟甲磺酸阳离子',
+          coeff: 1,
+          graph: iminiumTriflateCation,
+          notes: '[Me₂N=CH–OTf]⁺（酰胺氧亲核进攻 Tf₂O 形成的共振稳定亚胺鎓活性阳离子）',
+          isByproduct: false,
+        },
+        {
+          title: '三氟甲磺酸根阴离子',
+          coeff: 1,
+          graph: triflateAnion,
+          notes: 'TfO⁻（极佳离去基，与 [Me₂N=CH–OTf]⁺ 形成紧密离子对）',
+          isByproduct: true,
+        },
+      ],
+    };
+  }
+
+  // [Me₂N=CH–Cl]⁺ (C3H7ClN⁺) 氯亚胺鎓阳离子（Vilsmeier 试剂核心）
+  const chloroIminium = mkGraph(
+    'vilsmeier-chloroiminium',
+    [
+      { id: 1, z: 6, x: 48, y: 60, h: 3 },
+      { id: 2, z: 7, x: 96, y: 90, q: 1, h: 0 },
+      { id: 3, z: 6, x: 48, y: 120, h: 3 },
+      { id: 4, z: 6, x: 148, y: 90, h: 1 },
+      { id: 5, z: 17, x: 196, y: 90, h: 0 },
+    ],
+    [
+      [1, 2, 1], [3, 2, 1], [2, 4, 2], [4, 5, 1],
+    ]
+  );
+
+  // DMF + POCl₃ -> [Me₂N=CH–Cl]⁺ + [OPOCl₂]⁻ (C3H7Cl3NO2P)
+  if (electrophileFormula === 'Cl3OP') {
+    const opocl2Anion = mkGraph(
+      'vilsmeier-opocl2-anion',
+      [
+        { id: 1, z: 8, x: 64, y: 90, q: -1, h: 0 },
+        { id: 2, z: 15, x: 112, y: 90, h: 0 },
+        { id: 3, z: 8, x: 112, y: 44, h: 0 },
+        { id: 4, z: 17, x: 156, y: 64, h: 0 },
+        { id: 5, z: 17, x: 156, y: 116, h: 0 },
+      ],
+      [
+        [1, 2, 1], [2, 3, 2], [2, 4, 1], [2, 5, 1],
+      ]
+    );
+    return {
+      title: 'Vilsmeier 试剂生成（DMF + POCl₃）',
+      summary:
+        'DMF 酰胺氧进攻 POCl₃ 生成二氯磷酸氧亚胺鎓中间体，经氯离子取代重排形成经典 Vilsmeier 氯亚胺鎓盐 [Me₂N=CH–Cl]⁺ [OPOCl₂]⁻（ΔG ≈ -82 kJ/mol）。',
+      deltaGKjMol: -82,
+      safetyWarning: '放热反应且对湿气敏感，常规操作需冰浴（0–5 °C）缓慢滴加 POCl₃。',
+      products: [
+        {
+          title: '氯亚胺鎓阳离子（Vilsmeier 试剂）',
+          coeff: 1,
+          graph: chloroIminium,
+          notes: '[Me₂N=CH–Cl]⁺（经典 Vilsmeier–Haack 甲酰化亲电活性物种）',
+          isByproduct: false,
+        },
+        {
+          title: '二氯磷酸根阴离子',
+          coeff: 1,
+          graph: opocl2Anion,
+          notes: '[OPOCl₂]⁻ 对阴离子',
+          isByproduct: true,
+        },
+      ],
+    };
+  }
+
+  // DMF + SOCl₂ -> [Me₂N=CH–Cl]⁺ + Cl⁻ + SO₂ (C3H7Cl2NO2S)
+  if (electrophileFormula === 'Cl2OS') {
+    const clAnion = mkGraph('vilsmeier-cl-anion', [{ id: 1, z: 17, x: 100, y: 90, q: -1, h: 0 }], []);
+    const so2 = mkGraph(
+      'vilsmeier-so2',
+      [
+        { id: 1, z: 8, x: 64, y: 102, h: 0 },
+        { id: 2, z: 16, x: 108, y: 78, h: 0 },
+        { id: 3, z: 8, x: 152, y: 102, h: 0 },
+      ],
+      [[1, 2, 2], [2, 3, 2]]
+    );
+    return {
+      title: 'Vilsmeier 氯亚胺鎓盐生成（DMF + SOCl₂）',
+      summary:
+        'DMF 酰胺氧进攻氯化亚砜（SOCl₂）并释放 SO₂，生成 Vilsmeier 氯亚胺鎓氯化物 [Me₂N=CH–Cl]⁺ Cl⁻ 与二氧化硫（ΔG ≈ -76 kJ/mol）。',
+      deltaGKjMol: -76,
+      safetyWarning: '反应放热并逸出刺激性 SO₂ 气体，需在通风橱内低温控温操作。',
+      products: [
+        {
+          title: '氯亚胺鎓阳离子（Vilsmeier 试剂）',
+          coeff: 1,
+          graph: chloroIminium,
+          notes: '[Me₂N=CH–Cl]⁺',
+          isByproduct: false,
+        },
+        {
+          title: '氯离子',
+          coeff: 1,
+          graph: clAnion,
+          notes: 'Cl⁻ 对阴离子',
+          isByproduct: true,
+        },
+        {
+          title: '二氧化硫',
+          coeff: 1,
+          graph: so2,
+          notes: '副产物 SO₂ 气体',
+          isByproduct: true,
+        },
+      ],
+    };
+  }
+
+  // DMF + (COCl)₂ -> [Me₂N=CH–Cl]⁺ + Cl⁻ + CO + CO₂ (C5H7Cl2NO3)
+  if (electrophileFormula === 'C2Cl2O2') {
+    const clAnion = mkGraph('vilsmeier-ox-cl', [{ id: 1, z: 17, x: 100, y: 90, q: -1, h: 0 }], []);
+    const co = mkGraph(
+      'vilsmeier-co',
+      [
+        { id: 1, z: 6, x: 84, y: 90, q: -1, h: 0 },
+        { id: 2, z: 8, x: 132, y: 90, q: 1, h: 0 },
+      ],
+      [[1, 2, 3]]
+    );
+    const co2 = mkGraph(
+      'vilsmeier-co2',
+      [
+        { id: 1, z: 8, x: 64, y: 90, h: 0 },
+        { id: 2, z: 6, x: 108, y: 90, h: 0 },
+        { id: 3, z: 8, x: 152, y: 90, h: 0 },
+      ],
+      [[1, 2, 2], [2, 3, 2]]
+    );
+    return {
+      title: 'Vilsmeier 氯亚胺鎓盐生成（DMF + 草酰氯）',
+      summary:
+        'DMF 酰胺氧进攻草酰氯（(COCl)₂）并迅速脱除 CO 与 CO₂，定量生成 Vilsmeier 氯亚胺鎓氯化物 [Me₂N=CH–Cl]⁺ Cl⁻（ΔG ≈ -118 kJ/mol）。',
+      deltaGKjMol: -118,
+      safetyWarning: '反应迅速放热并大量逸出剧毒 CO 与 CO₂ 气体，严禁密闭容器操作，须在通风橱 0 °C 滴加。',
+      products: [
+        {
+          title: '氯亚胺鎓阳离子（Vilsmeier 试剂）',
+          coeff: 1,
+          graph: chloroIminium,
+          notes: '[Me₂N=CH–Cl]⁺',
+          isByproduct: false,
+        },
+        {
+          title: '氯离子',
+          coeff: 1,
+          graph: clAnion,
+          notes: 'Cl⁻ 对阴离子',
+          isByproduct: true,
+        },
+        {
+          title: '一氧化碳',
+          coeff: 1,
+          graph: co,
+          notes: '副产物 CO 气体（剧毒）',
+          isByproduct: true,
+        },
+        {
+          title: '二氧化碳',
+          coeff: 1,
+          graph: co2,
+          notes: '副产物 CO₂ 气体',
+          isByproduct: true,
+        },
+      ],
+    };
+  }
+
+  return null;
+}
+
 /** 9b. 异氰酸酯亲核加成产物图重写器（R–N=C=O + 伯/仲胺 → 取代脲；+ 醇/酚 → 氨基甲酸酯） */
 export function buildIsocyanateAdditionProducts(
   isoGraph: ChemGraph,

@@ -1,4 +1,4 @@
-import { runStage2ReactionVerification, validateMlCandidateSmilesHard, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
+import { runStage2ReactionVerification, validateMlCandidateSmilesHard, validateClosedShellGraphValence, calibrateCandidateConfidence } from '../src/kernel/stage2Verification';
 import {
   runWebLiteXtbEstimate,
   estimateWebLiteReactionDeltaG,
@@ -10099,6 +10099,93 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #137（v0.9.10：Tf2O+DMF 溶剂冲突双遍预检 + Vilsmeier 白名单 + 过渡金属图编辑门控 + 审计一致性）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #138（v0.9.11）：DMF+Tf2O Vilsmeier 一阶段确定性活化 + 闭壳层离散价态/奇偶电子门控 + 单组分溶剂冲突/稳定门控 + Web-Lite 审计不误报 ReactionT5v2/拦截态 ΔG
+  try {
+    const mkN138 = (id: string, title: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        notes: '',
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+    const tf2o = mkN138('tf2o', '三氟甲磺酸酐', 'O=S(C(F)(F)F)(OS(C(F)(F)F)(=O)=O)=O');
+    const dmf = mkN138('dmf', 'N,N-二甲基甲酰胺', 'CN(C)C=O');
+    const acoh = mkN138('acoh', '乙酸', 'CC(=O)O');
+    const benz = mkN138('benz', '苯', 'c1ccccc1');
+
+    // 1) DMF + Tf2O in DCM -> 一阶段 Vilsmeier 型亚胺鎓盐活化（2 个产物：亚胺鎓阳离子 + TfO-，严格原子与电荷守恒）
+    const vilsRes = deduceUniverseSandboxReaction([tf2o, dmf], { tempK: 298, solvent: 'dcm' });
+    if (!vilsRes.matched || !vilsRes.stage2Resolved || vilsRes.newNodes.length !== 2) {
+      throw new Error(`Expected DMF+Tf2O Vilsmeier Stage 1 match with 2 products, got matched=${vilsRes.matched}, prods=${vilsRes.newNodes.length}, title=${vilsRes.title}`);
+    }
+    const vilsCharges = vilsRes.newNodes.map((n) => n.graph.atoms.reduce((s, a) => s + a.formal_charge, 0)).sort((a, b) => a - b);
+    if (vilsCharges[0] !== -1 || vilsCharges[1] !== 1) {
+      throw new Error(`Expected Vilsmeier ion pair charges [-1, +1], got ${JSON.stringify(vilsCharges)}`);
+    }
+
+    // 2) 闭壳层离散价态/奇偶电子校验拦截 5 价中性 S 自由基（#1）与 3 价中性 O（#2）
+    const bad5S = mkN138('bad5s', 'bad5s', 'CN(C)C(OS(C(F)(F)F)(OS(C(F)(F)F)(=O)=O)=O)=O');
+    const bad5SCheck = validateClosedShellGraphValence(bad5S.graph, false);
+    if (bad5SCheck.ok) {
+      throw new Error('Expected 5-bond neutral S (odd valence electrons) to be rejected by validateClosedShellGraphValence');
+    }
+    const bad3O = mkN138('bad3o', 'bad3o', 'O=S(C(F)(F)F)(O1)O1S(C(F)(F)F)(=O)=O');
+    const bad3OCheck = validateClosedShellGraphValence(bad3O.graph, false);
+    if (bad3OCheck.ok) {
+      throw new Error('Expected 3-bond neutral O to be rejected by validateClosedShellGraphValence');
+    }
+
+    // 3) 单组分选卡：Tf2O 单独置于 DMSO 中触发溶剂冲突（而非“请至少选中 2 种物质”）；苯单独置于 DCM 中返回单组分稳定
+    const singleConflict = deduceUniverseSandboxReaction([tf2o], { tempK: 298, solvent: 'dmso' });
+    if (!singleConflict.stage1Blocked || !singleConflict.solventConflict || singleConflict.solventConflict.severity !== 'fatal') {
+      throw new Error(`Expected single-reactant Tf2O+DMSO fatal solventConflict, got title=${singleConflict.title}`);
+    }
+    const singleStable = deduceUniverseSandboxReaction([benz], { tempK: 298, solvent: 'dcm' });
+    if (!singleStable.stage1Blocked || singleStable.solventConflict || !singleStable.title.includes('单组分')) {
+      throw new Error(`Expected single-reactant benzene+DCM clean stability verdict, got title=${singleStable.title}`);
+    }
+
+    // 4) Tf2O + AcOH Web-Lite Stage 2：未配置本地 ReactionT5v2 时不亮 ReactionT5v2 徽标、不误写 ReactionT5v2 摘要、且拦截候选不顶置 ΔG
+    const s2Ac = await runStage2ReactionVerification([tf2o, acoh], [], { tempK: 298, solvent: 'dcm' }, {
+      mode: 'fallback_predict',
+      enableReactionT5: true,
+      enableXtbThermo: true,
+      reactionModelEnabled: false,
+      reactionModelInstalled: false,
+      xtbAvailable: false,
+    });
+    if (s2Ac.participatingTracks?.includes('reaction_t5')) {
+      throw new Error(`Web-Lite should not include reaction_t5 in participatingTracks: ${JSON.stringify(s2Ac.participatingTracks)}`);
+    }
+    if (s2Ac.summary.includes('ReactionT5v2 仅检出') || s2Ac.summary.includes('ReactionT5v2 已运行')) {
+      throw new Error(`Web-Lite should not falsely cite ReactionT5v2 in summary: ${s2Ac.summary}`);
+    }
+    if (!s2Ac.aiTopSmiles && s2Ac.deltaGKjMol !== null) {
+      throw new Error(`Intercepted-only fallback report should not promote deltaGKjMol=${s2Ac.deltaGKjMol} to top level`);
+    }
+
+    results.push({
+      name: '回归测试 #138（v0.9.11：DMF+Tf2O Vilsmeier 活化 + 离散闭壳层价态门控 + 单组分溶剂冲突/稳定 + Web-Lite 审计无误报）',
+      ok: true,
+      detail: `Vilsmeier=2-ion | bad5S=${bad5SCheck.reason} | singleTf2O+DMSO=fatal | WebLite-T5badge=off`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #138（v0.9.11：DMF+Tf2O Vilsmeier 活化 + 离散闭壳层价态门控 + 单组分溶剂冲突/稳定 + Web-Lite 审计无误报）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

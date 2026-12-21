@@ -4408,8 +4408,11 @@ export const InfiniteCanvas: React.FC = () => {
               activeReportThermo && activeReportThermo.deltaGKjMol !== null
                 ? activeReportThermo.deltaGKjMol
                 : null;
+            const s2HasValidProduct = Boolean(
+              s2 && (s2.aiTopSmiles || (lastSandboxReport.stage1Products?.length ?? 0) > 0)
+            );
             const s2Dg =
-              typeof s2?.deltaGKjMol === 'number' && Number.isFinite(s2.deltaGKjMol)
+              s2HasValidProduct && typeof s2?.deltaGKjMol === 'number' && Number.isFinite(s2.deltaGKjMol)
                 ? s2.deltaGKjMol
                 : null;
             const s1Dg =
@@ -4423,10 +4426,14 @@ export const InfiniteCanvas: React.FC = () => {
             const topCandBarrier = s2?.aiCandidates?.find(
               (c) => !c.atomMismatchWarning && typeof c.deltaGDaggerKjMol === 'number' && Number.isFinite(c.deltaGDaggerKjMol)
             )?.deltaGDaggerKjMol;
-            const rawBarrier =
+            const explicitBarrier =
               s2?.deltaGDaggerKjMol ??
               topCandBarrier ??
               lastSandboxReport.deltaGDaggerKjMol ??
+              null;
+            const hasExplicitBarrier = explicitBarrier !== null;
+            const rawBarrier =
+              explicitBarrier ??
               (dgVal !== null ? Math.round(Math.max(45, Math.min(185, 68 + 0.25 * dgVal)) * 10) / 10 : null);
             if (rawBarrier === null && dgVal === null) return null;
             const dg = dgVal ?? 0;
@@ -4478,8 +4485,9 @@ export const InfiniteCanvas: React.FC = () => {
                   <span className="font-semibold text-slate-300">反应坐标能垒剖面</span>
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono text-violet-300">
-                      ΔG‡ ≈ {barrier} kJ/mol
-                      {lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}
+                      {hasExplicitBarrier
+                        ? `ΔG‡ ≈ ${barrier} kJ/mol${lastSandboxReport.halfLifeLabel ? ` · ${lastSandboxReport.halfLifeLabel}` : ''}`
+                        : 'ΔG‡ 未评估（示意势能面）'}
                     </span>
                     <button
                       type="button"
@@ -4511,7 +4519,7 @@ export const InfiniteCanvas: React.FC = () => {
                   <circle cx="256" cy={yP} r="3" fill={dg <= 0 ? 'var(--cb-sem-thermo, #34d399)' : 'var(--cb-sem-danger, #fb7185)'} />
                   <text x="20" y={Math.min(60, yR + 13)} fontSize="9" fill="currentColor" fillOpacity="0.72">R</text>
                   <text x="140" y={Math.max(8, yTS - 4)} textAnchor="middle" fontSize="9" fontWeight="600" fill="var(--cb-sem-kinetics, #a78bfa)">
-                    TS‡ ({barrier})
+                    {hasExplicitBarrier ? `TS‡ (${barrier})` : 'TS‡ (未评估)'}
                   </text>
                   <text x="256" y={yP >= 48 ? yP - 6 : Math.min(60, yP + 13)} textAnchor="end" fontSize="9" fill="currentColor" fillOpacity="0.82">
                     P{dgVal !== null ? ` (ΔG ${dgVal > 0 ? '+' : ''}${dgVal})` : ''}
@@ -6585,7 +6593,7 @@ export const InfiniteCanvas: React.FC = () => {
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-sky-400" />
                 <h2 className="text-sm font-semibold text-slate-100">使用说明书</h2>
-                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">v0.9.10</span>
+                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">v0.9.11</span>
               </div>
               <button
                 type="button"
