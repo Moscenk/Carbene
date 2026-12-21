@@ -155,7 +155,96 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       }
     }
   }
-  for (const a of graph.atoms) {
+  const activeHeatmapMode: 'none' | 'gasteiger' | 'fukui-nuc' | 'fukui-elec' =
+    heatmapMode ?? (showGasteigerHeatmap ? 'gasteiger' : 'none');
+
+  // 结合局部极性与反键位点校正的展示用福井指数（解决 xTB σ*(C-X)/(H-X) 反键向卤素过拟合，以及单质/对称分子视觉过强）
+  const displayFukui = (() => {
+    if (activeHeatmapMode !== 'fukui-nuc' && activeHeatmapMode !== 'fukui-elec') return null;
+    const rawArr =
+      activeHeatmapMode === 'fukui-nuc'
+        ? graph.overlays.fukui_nucleophilic
+        : graph.overlays.fukui_electrophilic;
+    if (!rawArr || rawArr.length === 0) return null;
+    const n = graph.atoms.length;
+    if (n === 0) return null;
+    const raw = graph.atoms.map((_, i) => Math.max(0, rawArr[i] ?? 0));
+    const rawMax = Math.max(0, ...raw);
+    if (rawMax <= 1e-4) return null;
+
+    const charges = graph.atoms.map((a, i) => {
+      const q = graph.overlays.partial_charges[i];
+      return typeof q === 'number' ? q : (a.formal_charge ?? 0);
+    });
+    const minQ = Math.min(...charges);
+    const maxQ = Math.max(...charges);
+    const minRaw = Math.min(...raw);
+    const allSameZ = graph.atoms.every(
+      (a) => a.atomic_num === graph.atoms[0].atomic_num && a.formal_charge === graph.atoms[0].formal_charge
+    );
+    const isUniform =
+      n === 1 || (allSameZ && maxQ - minQ < 0.02 && rawMax > 0 && minRaw / rawMax > 0.88);
+
+    const adj = [...raw];
+    if (!isUniform) {
+      const idToIdx = new Map<number, number>();
+      graph.atoms.forEach((a, i) => idToIdx.set(a.id, i));
+      const adjList: number[][] = graph.atoms.map(() => []);
+      for (const b of graph.bonds) {
+        const u = idToIdx.get(b.from);
+        const v = idToIdx.get(b.to);
+        if (u !== undefined && v !== undefined) {
+          adjList[u].push(v);
+          adjList[v].push(u);
+        }
+      }
+
+      // 亲电模式 (f+)：将带负电末端卤素/杂原子上的 σ* 反键权重向其相连的带正电碳/氢/金属中心转移
+      if (activeHeatmapMode === 'fukui-elec') {
+        const transfers = new Array<number>(n).fill(0);
+        for (let i = 0; i < n; i++) {
+          const a = graph.atoms[i];
+          const isTerminalElectronegative =
+            adjList[i].length === 1 &&
+            a.formal_charge <= 0 &&
+            charges[i] < -0.04 &&
+            (a.atomic_num === 9 ||
+              a.atomic_num === 17 ||
+              a.atomic_num === 35 ||
+              a.atomic_num === 53 ||
+              a.atomic_num === 8 ||
+              a.atomic_num === 7);
+          if (!isTerminalElectronegative) continue;
+          const nb = adjList[i][0];
+          if (charges[nb] > charges[i] + 0.08) {
+            const shift = adj[i] * 0.72;
+            transfers[i] -= shift;
+            transfers[nb] += shift;
+          }
+        }
+        for (let i = 0; i < n; i++) {
+          adj[i] = Math.max(0.001, adj[i] + transfers[i]);
+        }
+      }
+
+      // 静电/极性调制（Klopman-Salem 轨道-电荷双控：f+ 偏好 δ+ 中心，f- 偏好 δ- 中心）
+      for (let i = 0; i < n; i++) {
+        const q = charges[i];
+        const fc = graph.atoms[i].formal_charge ?? 0;
+        const signed = activeHeatmapMode === 'fukui-elec' ? q + fc * 0.4 : -(q + fc * 0.4);
+        const factor = Math.exp(Math.max(-1.6, Math.min(1.8, signed * 3.6)));
+        adj[i] = Math.max(0, adj[i] * factor);
+      }
+    }
+
+    const sumAdj = adj.reduce((s, v) => s + v, 0) || 1;
+    const values = adj.map((v) => v / sumAdj);
+    const max = Math.max(0, ...values);
+    return { values, max, isUniform };
+  })();
+
+  for (let atomIdx = 0; atomIdx < graph.atoms.length; atomIdx++) {
+    const a = graph.atoms[atomIdx];
     const nb = neighborMap.get(a.id)!;
     const layout = computeAtomLabelLayout(a, nb.coords, nb.orders, showSkeletonCarbon);
     labelLayouts.set(a.id, layout);
@@ -205,9 +294,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
         preferAngle: Math.PI / 4,
       });
     }
-    const pqIdx = graph.atoms.findIndex((at) => at.id === a.id);
-    const pqVal = pqIdx >= 0 ? graph.overlays.partial_charges[pqIdx] : undefined;
-    if (showGasteigerHeatmap && typeof pqVal === 'number') {
+    const pqVal = graph.overlays.partial_charges[atomIdx];
+    const shouldShowChargeBadge =
+      activeHeatmapMode === 'gasteiger' && typeof pqVal === 'number';
+    const fVal = displayFukui ? displayFukui.values[atomIdx] : undefined;
+    const fRel = displayFukui && displayFukui.max > 1e-4 && typeof fVal === 'number' ? fVal / displayFukui.max : 0;
+    const shouldShowFukuiBadge =
+      (activeHeatmapMode === 'fukui-nuc' || activeHeatmapMode === 'fukui-elec') &&
+      displayFukui !== null &&
+      typeof fVal === 'number' &&
+      (displayFukui.isUniform ? graph.atoms.length <= 2 : fRel >= 0.22);
+    if (shouldShowChargeBadge || shouldShowFukuiBadge) {
       const lbl = labelLayouts.get(a.id);
       badgeRequests.push({
         atomId: a.id,
@@ -282,31 +379,26 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   return (
     <g>
       {/* 1. 电子密度 / 福井指数热图底层光晕 */}
-      {(heatmapMode ? heatmapMode !== 'none' : showGasteigerHeatmap) && (() => {
-        const mode = heatmapMode ?? (showGasteigerHeatmap ? 'gasteiger' : 'none');
-        const fukuiArr =
-          mode === 'fukui-nuc'
-            ? graph.overlays.fukui_nucleophilic
-            : mode === 'fukui-elec'
-              ? graph.overlays.fukui_electrophilic
-              : null;
-        const fukuiMax =
-          fukuiArr && fukuiArr.length > 0
-            ? Math.max(0, ...fukuiArr.slice(0, graph.atoms.length).map((v) => Math.max(0, v ?? 0)))
-            : 0;
+      {activeHeatmapMode !== 'none' && (() => {
         return graph.atoms.map((atom, idx) => {
           let fill = chargeToHeatmapColor(graph.overlays.partial_charges[idx] ?? 0);
           let radius = 24;
-          if (mode === 'fukui-nuc' || mode === 'fukui-elec') {
-            if (!fukuiArr || fukuiMax <= 1e-4) {
+          if (activeHeatmapMode === 'fukui-nuc' || activeHeatmapMode === 'fukui-elec') {
+            if (!displayFukui || displayFukui.max <= 1e-4) {
               return null;
             }
-            const rawVal = Math.max(0, fukuiArr[idx] ?? 0);
-            const rel = rawVal / fukuiMax;
-            if (rel < 0.22) return null;
-            const contrasted = Math.pow(rel, 1.45);
-            fill = fukuiToHeatmapColor(contrasted * 0.52, mode === 'fukui-nuc' ? 'nuc' : 'elec');
-            radius = 12 + 15 * rel;
+            const val = displayFukui.values[idx] ?? 0;
+            const rel = val / displayFukui.max;
+            if (!displayFukui.isUniform && rel < 0.22) return null;
+            if (displayFukui.isUniform) {
+              // 单质 / 完全对称等价分子（Fe、Br2、苯等）：柔和低饱和光晕，避免视觉噪音抢焦点
+              fill = fukuiToHeatmapColor(0.20, activeHeatmapMode === 'fukui-nuc' ? 'nuc' : 'elec');
+              radius = 15;
+            } else {
+              const contrasted = Math.pow(rel, 1.45);
+              fill = fukuiToHeatmapColor(contrasted * 0.52, activeHeatmapMode === 'fukui-nuc' ? 'nuc' : 'elec');
+              radius = 12 + 15 * rel;
+            }
           }
           return (
             <circle
@@ -1399,8 +1491,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </g>
             )}
 
-            {/* Gasteiger 部分电荷数值（纳入统一 2D 避碰布局，杜绝与 D/A、HBD/HBA 重叠） */}
-            {showGasteigerHeatmap && typeof partialQ === 'number' && (() => {
+            {/* 热图数值标注：电荷模式显示部分电荷，f-/f+ 模式显示对应福井指数（纳入统一 2D 避碰布局） */}
+            {activeHeatmapMode === 'gasteiger' && typeof partialQ === 'number' && (() => {
               const partialPos = badgePlacements.get(`${atom.id}:partialCharge`);
               const px = partialPos ? partialPos.x : x;
               const py = partialPos ? partialPos.y + 3 : (label.hPlacement === 'bottom' ? y + 34 : y + 24);
@@ -1409,7 +1501,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   x={px}
                   y={py}
                   textAnchor="middle"
-                  fill={partialQ < 0 ? '#fca5a5' : '#7dd3fc'}
+                  fill={partialQ < 0 ? (isDark ? '#fca5a5' : '#e11d48') : (isDark ? '#7dd3fc' : '#0284c7')}
                   fontSize={9.5}
                   fontFamily="ui-monospace, monospace"
                   className="pointer-events-none"
@@ -1418,6 +1510,35 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                 </text>
               );
             })()}
+            {(activeHeatmapMode === 'fukui-nuc' || activeHeatmapMode === 'fukui-elec') &&
+              displayFukui &&
+              displayFukui.max > 1e-4 &&
+              (() => {
+                const fVal = displayFukui.values[idx] ?? 0;
+                const fRel = fVal / displayFukui.max;
+                if (displayFukui.isUniform ? graph.atoms.length > 2 : fRel < 0.22) return null;
+                const partialPos = badgePlacements.get(`${atom.id}:partialCharge`);
+                const px = partialPos ? partialPos.x : x;
+                const py = partialPos ? partialPos.y + 3 : (label.hPlacement === 'bottom' ? y + 34 : y + 24);
+                const fColor =
+                  activeHeatmapMode === 'fukui-nuc'
+                    ? isDark ? '#fda4af' : '#be123c'
+                    : isDark ? '#7dd3fc' : '#0369a1';
+                return (
+                  <text
+                    x={px}
+                    y={py}
+                    textAnchor="middle"
+                    fill={fColor}
+                    fontSize={9.5}
+                    fontWeight={600}
+                    fontFamily="ui-monospace, monospace"
+                    className="pointer-events-none"
+                  >
+                    {fVal.toFixed(2)}
+                  </text>
+                );
+              })()}
 
             {/* HBD / HBA 角标（统一 2D 避碰布局 + 明暗高对比度） */}
             {(isHbd || isHba) && hbdPos && (

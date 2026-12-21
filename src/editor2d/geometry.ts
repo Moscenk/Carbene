@@ -659,8 +659,10 @@ export function expandGraphHydrogensForDisplay(
 
   let syntheticAtomId = -10000;
   let syntheticBondId = -10000;
+  const addedParentIndices: Array<{ parentIdx: number; parentZ: number; hCount: number }> = [];
 
-  for (const a of graph.atoms) {
+  for (let aIdx = 0; aIdx < graph.atoms.length; aIdx++) {
+    const a = graph.atoms[aIdx];
     if (!shouldExpandAtom(a)) {
       nextAtoms.push(a);
       continue;
@@ -728,13 +730,65 @@ export function expandGraphHydrogensForDisplay(
         order: 1,
         stereo: 'None',
       });
+      addedParentIndices.push({ parentIdx: aIdx, parentZ: a.atomic_num, hCount });
     }
+  }
+
+  // 将部分电荷与福井指数同步扩展到展示用显式 H 上（如 HBr / HCl / H2O 的质子 H），
+  // 避免展开隐式氢后 H 原子在热图与数值标注中缺失。
+  let nextOverlays = graph.overlays;
+  if (addedAtoms.length > 0 && graph.overlays) {
+    const baseQ = graph.overlays.partial_charges ?? [];
+    const nextQ = baseQ.length > 0 ? [...baseQ] : [];
+    const baseFn = graph.overlays.fukui_nucleophilic;
+    const nextFn = baseFn && baseFn.length > 0 ? [...baseFn] : baseFn;
+    const baseFp = graph.overlays.fukui_electrophilic;
+    const nextFp = baseFp && baseFp.length > 0 ? [...baseFp] : baseFp;
+    const isSingleHeavy = graph.atoms.length === 1;
+
+    for (const meta of addedParentIndices) {
+      const pq = baseQ[meta.parentIdx];
+      if (nextQ.length > 0) {
+        if (typeof pq === 'number') {
+          if (isSingleHeavy && pq < 0) {
+            nextQ.push(Math.round((-pq / Math.max(1, meta.hCount)) * 1000) / 1000);
+          } else if (
+            (meta.parentZ === 7 || meta.parentZ === 8 || meta.parentZ === 9 || meta.parentZ === 16 || meta.parentZ === 17 || meta.parentZ === 35 || meta.parentZ === 53) &&
+            pq < -0.04
+          ) {
+            nextQ.push(Math.round(Math.min(0.32, Math.max(0.08, (-pq * 0.65) / Math.max(1, meta.hCount))) * 1000) / 1000);
+          } else {
+            nextQ.push(0.04);
+          }
+        } else {
+          nextQ.push(0);
+        }
+      }
+      const isProticParent =
+        meta.parentZ === 7 || meta.parentZ === 8 || meta.parentZ === 9 || meta.parentZ === 16 || meta.parentZ === 17 || meta.parentZ === 35 || meta.parentZ === 53;
+      const isHydrideParent =
+        meta.parentZ === 3 || meta.parentZ === 5 || meta.parentZ === 11 || meta.parentZ === 13 || meta.parentZ === 14;
+      if (nextFn && nextFn.length > 0) {
+        nextFn.push(isHydrideParent ? 0.45 : 0.01);
+      }
+      if (nextFp && nextFp.length > 0) {
+        const parentFp = baseFp?.[meta.parentIdx] ?? 0.2;
+        nextFp.push(isProticParent ? Math.max(0.35, parentFp * 1.15) : 0.02);
+      }
+    }
+    nextOverlays = {
+      ...graph.overlays,
+      partial_charges: nextQ,
+      fukui_nucleophilic: nextFn,
+      fukui_electrophilic: nextFp,
+    };
   }
 
   const expanded: ChemGraph = {
     ...graph,
     atoms: [...nextAtoms, ...addedAtoms],
     bonds: [...graph.bonds, ...addedBonds],
+    overlays: nextOverlays,
   };
   // 显式氢展开后，按 IUPAC 规则把楔形/虚线键尽量指派到 C–H / X–H 键上（教材式立体表达）
   if (addedAtoms.length > 0 && graph.bonds.some((b) => b.stereo === 'Wedge' || b.stereo === 'Dash')) {
