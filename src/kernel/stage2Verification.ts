@@ -2247,18 +2247,15 @@ export async function runStage2ReactionVerification(
   }
 
   // --- Stage 2A-Graph: 轻量化图编辑轨道（桌面 Rust ort / Web 端 onnxruntime-web WASM GraphEdit-BE ONNX）与 RRF 多轨共识 ---
+  // 含过渡金属物种时不再事前整锅跳过 ONNX，而是允许推演后由下游价态/守恒/合理性校验对编辑产物选择性排除
   const hasTmComplexForGraphEdit = hasTransitionMetalCoordinationComplex(
     reactantNodes.map((n) => n.graph)
   );
-  if (hasTmComplexForGraphEdit && !opts.stage1Blocked && opts.enableGraphEdit !== false) {
-    details.push('检测到过渡金属配位络合物，已跳过有机共价图编辑 ONNX（避免拆分无机配位体）');
-  }
   if (
     !opts.stage1Blocked &&
     !(opts.stage2Resolved && mode === 'fallback_predict') &&
     !isPureInorganicMixture &&
     !isViolentInorgRedoxOod &&
-    !hasTmComplexForGraphEdit &&
     opts.enableGraphEdit !== false &&
     (tauri || Boolean(opts.graphEditPredictFn) || (!opts.predictFn && !opts.enumerateFukuiFn))
   ) {

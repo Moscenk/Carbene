@@ -1042,8 +1042,8 @@ function deduceMultiReactantMixture(
     const names = selectedNodes.map((n) => n.title).join(' + ');
     return {
       matched: false,
-      title: '混合体系内无自发反应',
-      summary: `在当前条件（${cond.tempK} K）下，同锅 ${selectedNodes.length} 种物质（${names}）两两之间均未检测到可发生的自发基元反应，全部保持惰性共存。`,
+      title: '未命中确定基元反应（超出适用域）',
+      summary: `在当前条件（${cond.tempK} K）下，同锅 ${selectedNodes.length} 种物质（${names}）未命中当前规则库的确定基元反应路径（超出规则适用域，不代表化学上惰性共存；若含强还原剂、强氧化剂或强亲电试剂，实际可能发生剧烈放热或副反应，建议结合 AI 或本地模型复核）。`,
       confidenceTier: 'out_of_domain',
       conditionsUsed: cond,
       newNodes: [],

@@ -2346,27 +2346,27 @@ export const InfiniteCanvas: React.FC = () => {
                 {singleFeedNodes.map((n) => {
                   const cy = n.y + CARD_H / 2;
                   const endX = n.x - 4;
-                  const startX = n.x - 52;
+                  const startX = n.x - 96;
                   return (
                     <g key={`feed-single-${n.id}`} style={{ pointerEvents: 'stroke' }}>
-                      <title>{`${n.title}（单一反应进料）`}</title>
+                      <title>{`${n.title}（原料汇总进料）`}</title>
                       <path
                         d={`M ${startX} ${cy} H ${endX}`}
                         fill="none"
                         stroke="var(--cb-ink-muted)"
-                        strokeOpacity={0.48}
-                        strokeWidth={1.5}
+                        strokeOpacity={0.55}
+                        strokeWidth={1.6}
                         strokeDasharray="5 4"
                       />
-                      <circle cx={startX} cy={cy} r={2.5} fill="var(--cb-ink-muted)" fillOpacity={0.55} />
+                      <circle cx={startX} cy={cy} r={2.8} fill="var(--cb-ink-muted)" fillOpacity={0.65} />
                       <circle
                         cx={endX}
                         cy={cy}
                         r={3.5}
                         fill="var(--cb-surface)"
                         stroke="var(--cb-ink-muted)"
-                        strokeOpacity={0.7}
-                        strokeWidth={1.5}
+                        strokeOpacity={0.75}
+                        strokeWidth={1.6}
                       />
                     </g>
                   );
@@ -3365,6 +3365,82 @@ export const InfiniteCanvas: React.FC = () => {
             </React.Fragment>
           );
         })}
+
+        {/* 原料汇总「全部」模式：为独立初始反应物在左侧补齐原料汇总卡片（不污染 doc.nodes，切回「重复/关」即刻消失） */}
+        {reagentFeedDisplayMode === 'all' && (() => {
+          const productIds = new Set<string>();
+          const reactantIds = new Set<string>();
+          for (const e of doc.edges) {
+            for (const p of e.products) productIds.add(p.node_id);
+            for (const r of e.reactants) reactantIds.add(r.node_id);
+          }
+          const singleFeedCards = doc.nodes.filter(
+            (n) =>
+              n.node_role !== 'reagent_source' &&
+              !n.split_source_id &&
+              reactantIds.has(n.id) &&
+              !productIds.has(n.id)
+          );
+          return singleFeedCards.map((n) => {
+            const sum = computeSummary(n.graph);
+            const stoichText =
+              n.stoich_mode === 'excess'
+                ? '过量'
+                : typeof n.stoich_ratio === 'number' && Number.isFinite(n.stoich_ratio)
+                  ? `×${n.stoich_ratio}`
+                  : '足量';
+            return (
+              <div
+                key={`virtual-feed-card-${n.id}`}
+                style={{
+                  left: n.x - CARD_W - 96,
+                  top: n.y,
+                  width: CARD_W,
+                  height: CARD_H,
+                  borderColor: 'var(--cb-border)',
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  selectNode(n.id);
+                }}
+                className="absolute z-10 rounded-xl bg-slate-900/95 border-[1.5px] border-dashed shadow-md flex flex-col overflow-hidden cursor-pointer opacity-95 hover:opacity-100 transition-opacity"
+                title={`${n.title} · 原料汇总（点击定位到对应反应物）`}
+              >
+                <div className="h-8 px-2.5 border-b border-slate-800 bg-slate-950/85 flex items-center justify-between gap-1.5 shrink-0">
+                  <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold text-slate-100 truncate">
+                    {n.title}
+                  </span>
+                  <span className="px-1.5 py-0 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono font-medium bg-slate-800 text-slate-300 shrink-0">
+                    原料汇总 · {stoichText}
+                  </span>
+                </div>
+                <div className="flex-1 min-h-0 bg-[#0b1120] relative overflow-hidden">
+                  <svg
+                    viewBox={computeGraphViewBox(n, hydrogenDisplayMode, customAtomDisplay)}
+                    preserveAspectRatio="xMidYMid meet"
+                    className="w-full h-full"
+                  >
+                    <MoleculeSvg
+                      graph={n.graph}
+                      showLonePairs={showLonePairs}
+                      showFormalCharges={showFormalCharges}
+                      showDelocalizedPi={showDelocalizedPi}
+                      showGasteigerHeatmap={heatmapMode !== 'none'}
+                      heatmapMode={heatmapMode}
+                    />
+                  </svg>
+                </div>
+                <div className="h-6 px-2.5 border-t border-slate-800 bg-slate-950/75 flex items-center justify-between gap-1.5 text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 shrink-0">
+                  <span className="text-[var(--cb-ink)] font-medium truncate">
+                    {formatCardFormulaSubscript(n.graph, cardFormulaMode)}
+                  </span>
+                  <span className="shrink-0">MW {sum.mol_weight.toFixed(2)}</span>
+                </div>
+              </div>
+            );
+          });
+        })()}
 
         {/* 分子卡片节点层（支持直接拖卡碰撞混合、右侧端口拉线连线/加共反应物、中间体方括号与自旋标签） */}
         {doc.nodes
@@ -7001,7 +7077,7 @@ export const InfiniteCanvas: React.FC = () => {
                     setShowQuickAddModal(true);
                   }
                 }}
-                className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center text-sky-500 hover:text-sky-400"
+                className="cb-btn-ghost-accent h-7 w-7 inline-flex items-center justify-center"
                 title={
                   isBottomEdgeMode
                     ? bottomIsSolventConflictEdge

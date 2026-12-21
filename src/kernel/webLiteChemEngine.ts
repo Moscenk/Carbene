@@ -195,15 +195,15 @@ export function runWebLiteXtbEstimate(
     const q = charges[i];
     const info = degMap.get(a.id)!;
     const isPi = info.maxOrder >= 1.5;
-    const lonePairBoost = (a.lone_pairs || 0) * 0.18 + (a.formal_charge < 0 ? Math.abs(a.formal_charge) * 0.65 : 0);
-    const nuc = Math.max(0.01, 0.12 + Math.max(0, -q) * 0.9 + lonePairBoost + (isPi && a.atomic_num === 6 ? 0.25 : 0));
+    const lonePairBoost = (a.lone_pairs || 0) * 0.22 + (a.formal_charge < 0 ? Math.abs(a.formal_charge) * 0.75 : 0);
+    const nuc = Math.max(0.01, 0.015 + Math.max(0, -q) * 1.15 + lonePairBoost + (isPi && a.atomic_num === 6 && q <= 0.02 ? 0.22 : 0));
     const elec = Math.max(
       0.01,
-      0.10 +
-        Math.max(0, q) * 1.1 +
-        (a.formal_charge > 0 ? a.formal_charge * 0.7 : 0) +
-        (a.atomic_num === 6 && info.heteroNeighbors > 0 ? 0.35 * info.heteroNeighbors : 0) +
-        (isPi && a.atomic_num === 6 ? 0.18 : 0)
+      0.015 +
+        Math.max(0, q) * 1.35 +
+        (a.formal_charge > 0 ? a.formal_charge * 0.85 : 0) +
+        (a.atomic_num === 6 && info.heteroNeighbors > 0 ? 0.38 * info.heteroNeighbors : 0) +
+        (isPi && a.atomic_num === 6 && q > 0.03 ? 0.22 : 0)
     );
     fMinusRaw.push(nuc);
     fPlusRaw.push(elec);

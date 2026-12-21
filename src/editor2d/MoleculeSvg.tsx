@@ -137,12 +137,35 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const labelLayouts = new Map<number, AtomLabelLayout>();
   const lonePairsByAtom = new Map<number, Array<[number, number]>>();
   const badgeRequests: AtomBadgeRequest[] = [];
+  // 开启大 π 键显示时，对于单电子离域中心（如 NO₂：O=N–O· -> Π₃⁴），将成单电子从端基 O 迁移到中心 N 外侧，使两端 O 对称呈现 2 对孤对电子
+  const delocRadicalCenterIds = new Set<number>();
+  const delocRadicalTerminalIds = new Set<number>();
+  if (showDelocalizedPi && delocalizedPi) {
+    for (const grp of delocalizedPi.acyclicGroups) {
+      const center = atomMap.get(grp.centerAtomId);
+      if (!center || (center.radical_electrons ?? 0) > 0) continue;
+      const terms = grp.atomIds
+        .filter((id) => id !== grp.centerAtomId)
+        .map((id) => atomMap.get(id))
+        .filter((x): x is AtomNode => Boolean(x));
+      const radTerm = terms.find((t) => (t.radical_electrons ?? 0) === 1);
+      if (radTerm && terms.length >= 2) {
+        delocRadicalCenterIds.add(center.id);
+        delocRadicalTerminalIds.add(radTerm.id);
+      }
+    }
+  }
   for (const a of graph.atoms) {
     const nb = neighborMap.get(a.id)!;
     const layout = computeAtomLabelLayout(a, nb.coords, nb.orders, showSkeletonCarbon);
     labelLayouts.set(a.id, layout);
     if (showLonePairs) {
-      lonePairsByAtom.set(a.id, computeLonePairDots(a, nb.coords, 18, layout.hPlacement));
+      const effectiveAtom: AtomNode = delocRadicalCenterIds.has(a.id)
+        ? { ...a, radical_electrons: 1, lone_pairs: 0 }
+        : delocRadicalTerminalIds.has(a.id)
+          ? { ...a, radical_electrons: 0, lone_pairs: Math.max(2, a.lone_pairs) }
+          : a;
+      lonePairsByAtom.set(a.id, computeLonePairDots(effectiveAtom, nb.coords, 18, layout.hPlacement));
     }
     if (a.formal_charge !== 0) {
       badgeRequests.push({
@@ -259,26 +282,44 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   return (
     <g>
       {/* 1. 电子密度 / 福井指数热图底层光晕 */}
-      {(heatmapMode ? heatmapMode !== 'none' : showGasteigerHeatmap) &&
-        graph.atoms.map((atom, idx) => {
-          const mode = heatmapMode ?? (showGasteigerHeatmap ? 'gasteiger' : 'none');
+      {(heatmapMode ? heatmapMode !== 'none' : showGasteigerHeatmap) && (() => {
+        const mode = heatmapMode ?? (showGasteigerHeatmap ? 'gasteiger' : 'none');
+        const fukuiArr =
+          mode === 'fukui-nuc'
+            ? graph.overlays.fukui_nucleophilic
+            : mode === 'fukui-elec'
+              ? graph.overlays.fukui_electrophilic
+              : null;
+        const fukuiMax =
+          fukuiArr && fukuiArr.length > 0
+            ? Math.max(0, ...fukuiArr.slice(0, graph.atoms.length).map((v) => Math.max(0, v ?? 0)))
+            : 0;
+        return graph.atoms.map((atom, idx) => {
           let fill = chargeToHeatmapColor(graph.overlays.partial_charges[idx] ?? 0);
-          if (mode === 'fukui-nuc' && graph.overlays.fukui_nucleophilic) {
-            fill = fukuiToHeatmapColor(graph.overlays.fukui_nucleophilic[idx] ?? 0, 'nuc');
-          } else if (mode === 'fukui-elec' && graph.overlays.fukui_electrophilic) {
-            fill = fukuiToHeatmapColor(graph.overlays.fukui_electrophilic[idx] ?? 0, 'elec');
+          let radius = 24;
+          if (mode === 'fukui-nuc' || mode === 'fukui-elec') {
+            if (!fukuiArr || fukuiMax <= 1e-4) {
+              return null;
+            }
+            const rawVal = Math.max(0, fukuiArr[idx] ?? 0);
+            const rel = rawVal / fukuiMax;
+            if (rel < 0.22) return null;
+            const contrasted = Math.pow(rel, 1.45);
+            fill = fukuiToHeatmapColor(contrasted * 0.52, mode === 'fukui-nuc' ? 'nuc' : 'elec');
+            radius = 12 + 15 * rel;
           }
           return (
             <circle
               key={`heat-${atom.id}`}
               cx={atom.pos_2d[0]}
               cy={atom.pos_2d[1]}
-              r={24}
+              r={radius}
               fill={fill}
               className="pointer-events-none"
             />
           );
-        })}
+        });
+      })()}
 
       {/* 2. 弯箭头草稿态虚线成键预览 */}
       {draftArrows.map((op, idx) => {
@@ -602,8 +643,18 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
 
           const isAromaticPiBond = Boolean(delocalizedPi?.aromaticBondIds.has(bond.id));
           const acyclicPiGroup = delocalizedPi?.acyclicBondMap.get(bond.id);
+          const doubleBondLayout =
+            bond.order === 2 && !isAromaticPiBond
+              ? computeDoubleBondLayout(graph, bond, nx, ny)
+              : null;
 
-          if (bond.order === 2 && bond.stereo === 'DoubleEither' && !isAromaticPiBond) {
+          if (
+            bond.order === 2 &&
+            bond.stereo === 'DoubleEither' &&
+            !isAromaticPiBond &&
+            !cipBondMap.has(bond.id) &&
+            doubleBondLayout?.mode !== 'inner'
+          ) {
             const off = 3.2;
             return (
               <g>
@@ -675,7 +726,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (bond.order === 2 && !isAromaticPiBond) {
-            const layout = computeDoubleBondLayout(graph, bond, nx, ny);
+            const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny);
             if (layout.mode === 'inner') {
               const gap = 5.6 * layout.side;
               // 若端点已因杂原子标签裁剪，则内侧 π 键不再过度二次内缩
@@ -1311,16 +1362,21 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             {renderHydrogenPart()}
 
             {/* 孤对电子点对 / 自由基单点 */}
-            {lpDots.map(([dx, dy], dIdx) => (
-              <circle
-                key={`lp-${atom.id}-${dIdx}`}
-                cx={dx}
-                cy={dy}
-                r={2.1}
-                fill={atom.radical_electrons > 0 && dIdx === lpDots.length - 1 ? '#d97706' : 'var(--cb-accent)'}
-                className="pointer-events-none"
-              />
-            ))}
+            {lpDots.map(([dx, dy], dIdx) => {
+              const hasRelocatedRadical =
+                delocRadicalCenterIds.has(atom.id) ||
+                (atom.radical_electrons > 0 && !delocRadicalTerminalIds.has(atom.id));
+              return (
+                <circle
+                  key={`lp-${atom.id}-${dIdx}`}
+                  cx={dx}
+                  cy={dy}
+                  r={2.1}
+                  fill={hasRelocatedRadical && dIdx === lpDots.length - 1 ? '#d97706' : 'var(--cb-accent)'}
+                  className="pointer-events-none"
+                />
+              );
+            })}
 
             {/* 形式电荷徽章（统一 2D 避碰布局，受外观显示栏开关控制） */}
             {showFormalCharges && chargeText && chargePos && (

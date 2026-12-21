@@ -155,6 +155,7 @@ import {
   type NodeOptimizationStatus,
 } from '../kernel/computeEngineScheduler';
 import { analyzeGraphLocal, cloneGraph, computeSummary } from '../kernel/localKernel';
+import { runWebLiteXtbEstimate } from '../kernel/webLiteChemEngine';
 import type { RetrosynthesisDisconnection } from '../kernel/retrosynthesisEngine';
 import { MECHANISM_PRESETS } from '../kernel/mechanismPresets';
 import type {
@@ -6575,11 +6576,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     persistDisplaySnapshotIfEnabled(get());
     if (mode === 'fukui-nuc' || mode === 'fukui-elec') {
       const s = get();
+      const taskMethod = s.computeSettings.defaultTheoryLevel;
+      const taskSolvent = resolveEffectiveMoleculeSolvent(
+        s.computeSettings,
+        s.sandboxConditions.solvent
+      );
       const missingIds = s.doc.nodes
-        .filter((n) => n.graph.atoms.length > 0 && !hasValidFukuiData(n.graph))
+        .filter((n) => {
+          if (n.graph.atoms.length === 0) return false;
+          if (hasValidFukuiData(n.graph)) return false;
+          const fp = computeGraphChemFingerprint(n.graph, taskSolvent, taskMethod);
+          return fukuiAttemptedFingerprints.get(n.id) !== fp;
+        })
         .map((n) => n.id);
       if (missingIds.length > 0) {
-        void s.enqueueNodesForOptimization(missingIds, { kind: 'fukui', force: true });
+        void s.enqueueNodesForOptimization(missingIds, { kind: 'fukui', force: false });
       }
     }
   },
@@ -10125,6 +10136,7 @@ let tabPersistTimer: ReturnType<typeof setTimeout> | null = null;
 let autoOptDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 const lastObservedFingerprints = new Map<string, string>();
 const optimizedFingerprints = new Map<string, string>();
+const fukuiAttemptedFingerprints = new Map<string, string>();
 const cancelledAutoFingerprints = new Map<string, string>();
 let computeCancelGeneration = 0;
 
@@ -10331,6 +10343,13 @@ async function runNodesOptimizationQueue(
           if (res.fukui_electrophilic.length >= nHeavy) {
             nextGraph.overlays.fukui_electrophilic = res.fukui_electrophilic.slice(0, nHeavy);
           }
+          // 若 xTB --vfukui 未产出非零值（如部分无机盐或自由基），自动回退轻量化福井指数并持久化，避免反复重算
+          if (!hasValidFukuiData(nextGraph)) {
+            const liteFukui = runWebLiteXtbEstimate(nextGraph, taskSolvent);
+            nextGraph.overlays.fukui_nucleophilic = liteFukui.fukui_nucleophilic.slice(0, nHeavy);
+            nextGraph.overlays.fukui_electrophilic = liteFukui.fukui_electrophilic.slice(0, nHeavy);
+          }
+          fukuiAttemptedFingerprints.set(nodeId, fp);
 
           const baseSdf =
             (seedSdf && seedSdf.includes('V2000') ? seedSdf : '') ||

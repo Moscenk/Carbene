@@ -593,6 +593,20 @@ pre {
   background-color: var(--cb-surface-alt) !important;
   color: var(--cb-ink) !important;
 }
+.cb-btn-ghost-accent {
+  background-color: transparent !important;
+  color: var(--cb-accent) !important;
+  border: none !important;
+  box-shadow: none !important;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+.cb-btn-ghost-accent:hover:not(:disabled) {
+  background-color: var(--cb-surface-alt) !important;
+  color: var(--cb-accent) !important;
+}
+.cb-btn-ghost-accent svg {
+  color: var(--cb-accent) !important;
+}
 .cb-btn-ghost-active {
   background-color: var(--cb-active-bg) !important;
   background-image: linear-gradient(
