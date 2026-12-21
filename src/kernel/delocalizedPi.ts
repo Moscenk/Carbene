@@ -50,6 +50,110 @@ export function formatPiNotation(centers: number, piElectrons: number): string {
 }
 
 /**
+ * 基于真实 3D 原子坐标（pos_3d）检验环骨架的共平面性：
+ * 使用 Newell 平面法向量计算环原子离面 RMS 距离（Å）及环内键二面角平均扭转角（°）。
+ * 若无有效 3D 坐标（未优化或纯 2D 零坐标），返回 null，交由 2D 拓扑规则兜底。
+ */
+function evaluateRingPlanarity3D(
+  atomIds: number[],
+  atomMap: Map<number, AtomNode>
+): { isPlanar: boolean; rmsAngstrom: number; meanDihedralDevDeg: number } | null {
+  const n = atomIds.length;
+  if (n < 3) return null;
+  const pts: Array<[number, number, number]> = [];
+  let maxSpan = 0;
+  for (const id of atomIds) {
+    const p = atomMap.get(id)?.pos_3d;
+    if (!p || p.length < 3 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || !Number.isFinite(p[2])) {
+      return null;
+    }
+    pts.push([p[0], p[1], p[2]]);
+  }
+  for (let i = 0; i < n; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % n];
+    const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    if (d > maxSpan) maxSpan = d;
+  }
+  // 全零占位或退化坐标，不算有效 3D 构象
+  if (maxSpan < 0.4) return null;
+
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  for (const p of pts) {
+    cx += p[0];
+    cy += p[1];
+    cz += p[2];
+  }
+  cx /= n;
+  cy /= n;
+  cz /= n;
+
+  // Newell 法向量
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 0; i < n; i++) {
+    const cur = pts[i];
+    const nxt = pts[(i + 1) % n];
+    nx += (cur[1] - nxt[1]) * (cur[2] + nxt[2]);
+    ny += (cur[2] - nxt[2]) * (cur[0] + nxt[0]);
+    nz += (cur[0] - nxt[0]) * (cur[1] + nxt[1]);
+  }
+  const nLen = Math.hypot(nx, ny, nz);
+  if (nLen < 1e-6) return null;
+  nx /= nLen;
+  ny /= nLen;
+  nz /= nLen;
+
+  let sumSq = 0;
+  for (const p of pts) {
+    const dist = (p[0] - cx) * nx + (p[1] - cy) * ny + (p[2] - cz) * nz;
+    sumSq += dist * dist;
+  }
+  const rmsAngstrom = Math.sqrt(sumSq / n);
+
+  // 计算相邻四原子的环内二面角偏离平面（0° 或 180°）的平均值
+  let devSum = 0;
+  let devCount = 0;
+  if (n >= 4) {
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[i];
+      const p1 = pts[(i + 1) % n];
+      const p2 = pts[(i + 2) % n];
+      const p3 = pts[(i + 3) % n];
+      const b1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+      const b2 = [p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]];
+      const b3 = [p3[0] - p2[0], p3[1] - p2[1], p3[2] - p2[2]];
+      const c1 = [
+        b1[1] * b2[2] - b1[2] * b2[1],
+        b1[2] * b2[0] - b1[0] * b2[2],
+        b1[0] * b2[1] - b1[1] * b2[0],
+      ];
+      const c2 = [
+        b2[1] * b3[2] - b2[2] * b3[1],
+        b2[2] * b3[0] - b2[0] * b3[2],
+        b2[0] * b3[1] - b2[1] * b3[0],
+      ];
+      const l1 = Math.hypot(c1[0], c1[1], c1[2]);
+      const l2 = Math.hypot(c2[0], c2[1], c2[2]);
+      if (l1 > 1e-5 && l2 > 1e-5) {
+        const cosPhi = Math.max(-1, Math.min(1, (c1[0] * c2[0] + c1[1] * c2[1] + c1[2] * c2[2]) / (l1 * l2)));
+        const phiDeg = (Math.acos(cosPhi) * 180) / Math.PI;
+        const dev = Math.min(phiDeg, 180 - phiDeg);
+        devSum += dev;
+        devCount += 1;
+      }
+    }
+  }
+  const meanDihedralDevDeg = devCount > 0 ? devSum / devCount : 0;
+  // 真实芳香环（含微皱 1,6-亚甲基[10]轮烯 RMS ~0.18 Å）离面 RMS <= 0.28 Å 且平均二面角扭转 <= 26°
+  const isPlanar = rmsAngstrom <= 0.28 && meanDihedralDevDeg <= 26;
+  return { isPlanar, rmsAngstrom, meanDihedralDevDeg };
+}
+
+/**
  * 通用大 π 键与芳香性离域体系分析器（纯图论，不硬编码具体分子）：
  * 1. 环状芳香性：复用 Hückel 4n+2 共轭环分类器，保留最小芳香环（自动去除已被较小芳环完全覆盖的稠环大外周，
  *    使萘/蒽/菲等稠环各自呈现独立纯虚线内环，而薁 10π 等无小芳环覆盖的体系仍完整保留）。
@@ -80,9 +184,19 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     if (ring.size > 7 && ring.atomIds.every((id) => coveredAtoms.has(id))) {
       continue;
     }
-    // 真实立体化学约束：8–12 元单环轮烯（如 [10]轮烯 / 环癸五烯）因跨环 H–H 空间位阻或角张力无法共平面，
-    // 除非存在内部桥联/稠合键（使环骨架刚性共平面，如薁、1,6-亚甲基[10]轮烯）或含 sp 炔键，否则不判为芳香环。
-    if (ring.size >= 8 && ring.size <= 12) {
+    // 真实立体化学共平面性约束：
+    // 1. 若分子已有真实 3D 构象（pos_3d），直接以 3D 离面 RMS 与二面角扭转判定共平面性：
+    //    - 轮烯衍生物若通过桥联/炔键或空间修饰避开位阻并在 3D 中共平面，将正确判为芳香环；
+    //    - 扭曲出平面的 [10] 轮烯或 3D 笼环将被直接排除。
+    // 2. 若尚无 3D 坐标（纯 2D 绘制态），对 8–12 元单环轮烯回退到拓扑刚性检查（允许内部稠合键、1–2 原子桥联或 sp 炔键）。
+    const planarity3D = evaluateRingPlanarity3D(ring.atomIds, atomMap);
+    if (planarity3D) {
+      if (ring.size >= 8 && ring.size <= 12) {
+        if (!planarity3D.isPlanar) continue;
+      } else if (planarity3D.rmsAngstrom > 0.45) {
+        continue;
+      }
+    } else if (ring.size >= 8 && ring.size <= 12) {
       const ringAtomSet = new Set(ring.atomIds);
       const ringBondSet = new Set(ring.bondIds);
       let hasInternalChordOrBridge = false;
@@ -98,10 +212,11 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
           break;
         }
       }
-      // 也检查通过 1 个桥原子（如亚甲基 -CH2- 或 -O- 桥）连接环内两个原子的刚性桥环体系
+      // 也检查通过 1 个或 2 个桥原子（如 -CH2- / -O- / -CH=CH- / -CH2-CH2-）连接环内两个原子的刚性桥环体系
       if (!hasInternalChordOrBridge) {
+        const ringContactAtoms = new Set<number>();
         for (const a of graph.atoms) {
-          if (ringAtomSet.has(a.id)) continue;
+          if (ringAtomSet.has(a.id) || a.atomic_num === 1) continue;
           let ringContacts = 0;
           for (const e of adj.get(a.id) ?? []) {
             if (ringAtomSet.has(e.to)) ringContacts += 1;
@@ -109,6 +224,22 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
           if (ringContacts >= 2) {
             hasInternalChordOrBridge = true;
             break;
+          }
+          if (ringContacts === 1) {
+            ringContactAtoms.add(a.id);
+          }
+        }
+        if (!hasInternalChordOrBridge && ringContactAtoms.size >= 2) {
+          for (const b of graph.bonds) {
+            if (ringContactAtoms.has(b.from) && ringContactAtoms.has(b.to)) {
+              // 两个各自连向环内不同原子的外部重原子成键，构成 2 原子跨环桥
+              const cFrom = (adj.get(b.from) ?? []).find((e) => ringAtomSet.has(e.to))?.to;
+              const cTo = (adj.get(b.to) ?? []).find((e) => ringAtomSet.has(e.to))?.to;
+              if (cFrom !== undefined && cTo !== undefined && cFrom !== cTo) {
+                hasInternalChordOrBridge = true;
+                break;
+              }
+            }
           }
         }
       }
@@ -260,7 +391,10 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
         const extraPi = sAtom.formal_charge === -1 ? 2 : (sAtom.radical_electrons ?? 0) > 0 ? 1 : 0;
         const piElectrons = 2 + extraPi;
         const formula = formatPiNotation(3, piElectrons);
-        const tooltip = `${formula} 烯丙基离域大π键（3 中心 ${piElectrons} 电子）`;
+        const tooltip =
+          extraPi === 1
+            ? `${formula} 烯丙基自由基离域大π键（3 中心 3 电子，SOMO 节面在中心碳，自旋定域于两端碳）`
+            : `${formula} 烯丙基离域大π键（3 中心 ${piElectrons} 电子）`;
         const group: AcyclicDelocalizedGroup = {
           centerAtomId: center.id,
           atomIds: [center.id, dEdge.to, sEdge.to],

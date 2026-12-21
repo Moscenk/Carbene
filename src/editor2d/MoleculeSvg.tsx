@@ -137,13 +137,14 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   const labelLayouts = new Map<number, AtomLabelLayout>();
   const lonePairsByAtom = new Map<number, Array<[number, number]>>();
   const badgeRequests: AtomBadgeRequest[] = [];
-  // 开启大 π 键显示时，对于单电子离域中心（如 NO₂：O=N–O· -> Π₃⁴），将成单电子从端基 O 迁移到中心 N 外侧，使两端 O 对称呈现 2 对孤对电子
+  // 开启大 π 键显示时，仅对非碳杂原子中心离域自由基（如 NO₂、ClO₂）将成单电子迁移到中心原子外侧；
+  // 全碳烯丙基自由基（CH₂=CH–CH₂·）由 Hückel MO 决定 SOMO 节面在中心碳、自旋密度在两端碳，严禁误迁至中心碳。
   const delocRadicalCenterIds = new Set<number>();
   const delocRadicalTerminalIds = new Set<number>();
   if (showDelocalizedPi && delocalizedPi) {
     for (const grp of delocalizedPi.acyclicGroups) {
       const center = atomMap.get(grp.centerAtomId);
-      if (!center || (center.radical_electrons ?? 0) > 0) continue;
+      if (!center || center.atomic_num === 6 || (center.radical_electrons ?? 0) > 0) continue;
       const terms = grp.atomIds
         .filter((id) => id !== grp.centerAtomId)
         .map((id) => atomMap.get(id))
@@ -1078,6 +1079,87 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </g>
             );
           }
+          // 对 3–7 元凸芳环做 2D 主轴协方差分析：
+          // - 常规平面正多边形（轴比 <= 1.18）：绘制标准内切虚线圆；
+          // - 透视倾斜/3D 投影压缩环（如二茂铁 Cp⁻、三蝶烯苯环等，轴比 > 1.18）：自动转换为沿主轴旋转的内切透视虚线椭圆。
+          let sxx = 0;
+          let syy = 0;
+          let sxy = 0;
+          for (const [x, y] of pts) {
+            const dx = x - cx;
+            const dy = y - cy;
+            sxx += dx * dx;
+            syy += dy * dy;
+            sxy += dx * dy;
+          }
+          sxx /= pts.length;
+          syy /= pts.length;
+          sxy /= pts.length;
+          const trace = sxx + syy;
+          const disc = Math.sqrt(Math.max(0, (sxx - syy) * (sxx - syy) + 4 * sxy * sxy));
+          const eig1 = Math.max(1e-4, (trace + disc) * 0.5);
+          const eig2 = Math.max(1e-4, (trace - disc) * 0.5);
+          const aspectRatio = Math.sqrt(eig1 / eig2);
+
+          if (aspectRatio > 1.18) {
+            const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+            const cosT = Math.cos(theta);
+            const sinT = Math.sin(theta);
+            const a0 = Math.sqrt(eig1);
+            const b0 = Math.sqrt(eig2);
+            // 将多边形顶点映射到“椭圆归一化坐标”(u/a0, v/b0)，在该空间内求最小边垂距即得最大内切椭圆缩放系数
+            const normPts = pts.map(([x, y]) => {
+              const dx = x - cx;
+              const dy = y - cy;
+              const u = dx * cosT + dy * sinT;
+              const v = -dx * sinT + dy * cosT;
+              return [u / a0, v / b0] as [number, number];
+            });
+            let minScale = Infinity;
+            for (let i = 0; i < normPts.length; i++) {
+              const [x1, y1] = normPts[i];
+              const [x2, y2] = normPts[(i + 1) % normPts.length];
+              const edgeLen = Math.hypot(x2 - x1, y2 - y1) || 1;
+              const dist = Math.abs((x2 - x1) * y1 - x1 * (y2 - y1)) / edgeLen;
+              if (dist < minScale) minScale = dist;
+            }
+            const scale = Number.isFinite(minScale) ? minScale * 0.68 : 0.68;
+            const rx = Math.max(4, a0 * scale);
+            const ry = Math.max(3, b0 * scale);
+            // Ramanujan 椭圆周长近似，使虚线段首尾均匀闭合
+            const h = Math.pow((rx - ry) / (rx + ry), 2);
+            const perimeter = Math.PI * (rx + ry) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
+            const dashCount = Math.max(8, Math.round(perimeter / 7.5));
+            const dashUnit = perimeter / dashCount;
+            const dashArray = `${(dashUnit * 0.56).toFixed(2)} ${(dashUnit * 0.44).toFixed(2)}`;
+            const deg = (theta * 180) / Math.PI;
+            return (
+              <g key={`aromatic-ring-${rIdx}`} transform={`rotate(${deg.toFixed(2)} ${cx.toFixed(2)} ${cy.toFixed(2)})`}>
+                <title>{ring.tooltip}</title>
+                <ellipse
+                  cx={cx}
+                  cy={cy}
+                  rx={rx}
+                  ry={ry}
+                  fill="none"
+                  stroke="var(--cb-bond)"
+                  strokeWidth={1.75}
+                  strokeDasharray={dashArray}
+                  strokeLinecap="butt"
+                />
+                <ellipse
+                  cx={cx}
+                  cy={cy}
+                  rx={rx}
+                  ry={ry}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={9}
+                />
+              </g>
+            );
+          }
+
           // 取质心到环各边的最小垂距（内切圆半径）乘以 0.68，确保五元/六元/七元及稠环均比例协调
           let minApothem = Infinity;
           for (let i = 0; i < pts.length; i++) {

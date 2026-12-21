@@ -664,12 +664,14 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
             let piTotal = 0;
             let conjugated = true;
             let exoDoubleCount = 0;
+            let hasEmptyPOrbital = false;
             for (const aid of path) {
               const contrib = atomPiContribution(aid, ringSet);
               if (contrib === null) {
                 conjugated = false;
                 break;
               }
+              if (contrib === 0) hasEmptyPOrbital = true;
               piTotal += contrib;
               const nbs = adj.get(aid) ?? [];
               if (nbs.some((ne) => !ringSet.has(ne.to) && ne.bond.order >= 2)) {
@@ -677,11 +679,20 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
               }
             }
             const bondIds: number[] = [];
+            let hasInRingPiBond = false;
             for (let i = 0; i < path.length; i++) {
               const u = path[i];
               const v = path[(i + 1) % path.length];
               const bd = bondByPair.get(`${u}-${v}`);
-              if (bd) bondIds.push(bd.id);
+              if (bd) {
+                bondIds.push(bd.id);
+                if (bd.order >= 2 || bd.is_aromatic) hasInRingPiBond = true;
+              }
+            }
+            // 纯饱和单键杂原子环（如 P4S3 的 P-P-P / P-S-P-P-S、P4、S5 等）既无环内 π 键也无空 p 轨道受体，
+            // 孤对电子全部处于满占据 sp³ 轨道，绝非休克尔共轭芳香环（而硼嗪 B3N3H6 含空 p 轨道 B 仍可正确识别）。
+            if (!hasInRingPiBond && !hasEmptyPOrbital) {
+              conjugated = false;
             }
             let classification: HuckelRingClass = 'nonaromatic';
             if (conjugated && piTotal >= 2) {
