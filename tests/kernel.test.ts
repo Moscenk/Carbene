@@ -9942,6 +9942,75 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // 回归测试 #136：异氰酸酯亲核加成（R-N=C=O + 伯/仲胺/杂环胺 → 取代脲；+ 醇 → 氨基甲酸酯；+ 惰性烃不反应）
+  try {
+    const mkIsoNode = (id: string, title: string, smiles: string) => {
+      const m = Molecule.fromSmiles(smiles);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        notes: '',
+        graph: analyzeGraphLocal(g, false).graph,
+      };
+    };
+    // 1) 异氰酸苯酯 + 苯胺 -> N,N'-二苯脲 (C13H12N2O)
+    const rUrea = deduceUniverseSandboxReaction(
+      [mkIsoNode('iso1', '异氰酸苯酯', 'O=C=Nc1ccccc1'), mkIsoNode('an1', '苯胺', 'Nc1ccccc1')],
+      { temperatureK: 298.15, solvent: 'dcm' }
+    );
+    const fUrea = rUrea.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rUrea.matched || !fUrea.includes('C13H12N2O')) {
+      throw new Error(`PhNCO + PhNH2 expected C13H12N2O, got matched=${rUrea.matched} [${fUrea.join(',')}]`);
+    }
+    // 2) 刷题 UNCOVERED 真实案例 rare_0143: 2,4-二甲基异氰酸苯酯 + 5-甲基-2-(吡啶-2-基)吡唑-3-胺 -> 取代脲 (C18H19N5O)
+    const rHetUrea = deduceUniverseSandboxReaction(
+      [
+        mkIsoNode('iso2', '1-isocyanato-2,4-dimethylbenzene', 'Cc1ccc(N=C=O)c(C)c1'),
+        mkIsoNode('het2', '5-methyl-2-pyridin-2-ylpyrazol-3-amine', 'Cc1cc(N)n(-c2ccccn2)n1'),
+      ],
+      { temperatureK: 414.87, solvent: 'dmf' }
+    );
+    const fHetUrea = rHetUrea.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rHetUrea.matched || !fHetUrea.includes('C18H19N5O')) {
+      throw new Error(`rare_0143 isocyanate+heteroaryl amine expected C18H19N5O, got matched=${rHetUrea.matched} [${fHetUrea.join(',')}]`);
+    }
+    // 3) 异氰酸苯酯 + 乙醇 -> N-苯氨基甲酸乙酯 (C9H11NO2)
+    const rCarb = deduceUniverseSandboxReaction(
+      [mkIsoNode('iso3', '异氰酸苯酯', 'O=C=Nc1ccccc1'), mkIsoNode('etoh', '乙醇', 'CCO')],
+      { temperatureK: 333.15, solvent: 'toluene' }
+    );
+    const fCarb = rCarb.newNodes.map((n) => computeSummary(n.graph).formula);
+    if (!rCarb.matched || !fCarb.includes('C9H11NO2')) {
+      throw new Error(`PhNCO + EtOH expected C9H11NO2, got matched=${rCarb.matched} [${fCarb.join(',')}]`);
+    }
+    // 4) 阴性对照：异氰酸苯酯 + 甲苯 -> 不反应
+    const rNeg = deduceUniverseSandboxReaction(
+      [mkIsoNode('iso4', '异氰酸苯酯', 'O=C=Nc1ccccc1'), mkIsoNode('tol4', '甲苯', 'Cc1ccccc1')],
+      { temperatureK: 298.15, solvent: 'neat' }
+    );
+    if (rNeg.matched) {
+      throw new Error(`PhNCO + toluene should not react, got ${rNeg.newNodes.map((n) => n.title).join(',')}`);
+    }
+    results.push({
+      name: '回归测试 #136（异氰酸酯亲核加成：胺成脲 + 杂环胺 rare_0143 + 醇成氨基甲酸酯 + 甲苯阴性对照）',
+      ok: true,
+      detail: `PhNCO+PhNH2=C13H12N2O | rare_0143=C18H19N5O | PhNCO+EtOH=C9H11NO2 | tol=NR`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #136（异氰酸酯亲核加成：胺成脲 + 杂环胺 rare_0143 + 醇成氨基甲酸酯 + 甲苯阴性对照）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

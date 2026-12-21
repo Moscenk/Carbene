@@ -23,6 +23,8 @@ import {
   buildCarbonylAdditionProducts,
   buildDielsAlderProducts,
   buildMichaelAdditionProducts,
+  hasIsocyanateGroup,
+  buildIsocyanateAdditionProducts,
   buildInorganicHalideHydrolysisProducts,
   buildHydrideQuenchProducts,
   buildAromaticSulfonationProducts,
@@ -354,6 +356,7 @@ export function estimateKineticBarrierBep(
     carbonyl_reduction: [54.0, 0.30, 26.0],
     carbonyl_addition: [62.0, 0.35, 30.0],
     michael_conjugate_addition: [58.0, 0.30, 28.0],
+    isocyanate_addition: [46.0, 0.25, 22.0],
     diels_alder_cycloaddition: [78.0, 0.25, 42.0],
     antiaromatic_instability: [20.0, 0.15, 10.0],
     sn2_nucleophilic: [76.0, 0.40, 25.0],
@@ -3863,6 +3866,49 @@ export function evaluateMixtureReactivityLocal(
         ...(micProds ? { products: micProds } : {}),
       });
     }
+  }
+
+  // 10e) 异氰酸酯亲核加成（R–N=C=O + 伯/仲胺 → 取代脲；+ 醇/酚 → 氨基甲酸酯）
+  for (const iso of profiles) {
+    const isoNode = nodes.find((n) => n.id === iso.id);
+    if (!isoNode || !hasIsocyanateGroup(isoNode.graph)) continue;
+    const candidates: Array<{
+      nu: (typeof profiles)[number];
+      res: NonNullable<ReturnType<typeof buildIsocyanateAdditionProducts>>;
+    }> = [];
+    for (const nu of profiles) {
+      if (nu.id === iso.id) continue;
+      const nuNode = nodes.find((n) => n.id === nu.id);
+      if (!nuNode) continue;
+      const res = buildIsocyanateAdditionProducts(isoNode.graph, nuNode.graph, iso.title, nu.title);
+      if (res) candidates.push({ nu, res });
+    }
+    if (candidates.length === 0) continue;
+    // 确定性排序：胺（生成脲）优先于醇/酚（生成氨基甲酸酯），同类型按分子式与标题稳定排序保证 A+B = B+A 对称
+    candidates.sort((a, b) => {
+      const pA = a.res.kind === 'urea' ? 0 : 1;
+      const pB = b.res.kind === 'urea' ? 0 : 1;
+      if (pA !== pB) return pA - pB;
+      return `${a.nu.formula}|${a.nu.title}`.localeCompare(`${b.nu.formula}|${b.nu.title}`);
+    });
+    const best = candidates[0];
+    const isUrea = best.res.kind === 'urea';
+    const dg = isUrea ? -82 : -68;
+    const kin = estimateKineticBarrierBep('isocyanate_addition', dg, tempK);
+    pathways.push({
+      title: isUrea
+        ? `异氰酸酯亲核加成成脲（${iso.title} + ${best.nu.title}）`
+        : `异氰酸酯亲核加成成氨基甲酸酯（${iso.title} + ${best.nu.title}）`,
+      reactionClass: 'isocyanate_addition',
+      severity: 'info',
+      confidenceTier: 'high',
+      summary: isUrea
+        ? `${best.nu.title} 的胺氮孤对电子亲核进攻异氰酸酯 ${iso.title} 的缺电子 sp 羰基碳并经质子迁移生成取代脲（100% 原子经济性，ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`
+        : `${best.nu.title} 的羟基氧亲核进攻异氰酸酯 ${iso.title} 的缺电子 sp 羰基碳并经质子迁移生成氨基甲酸酯（100% 原子经济性，ΔG ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}）。`,
+      deltaGKjMol: dg,
+      kinetics: kin,
+      products: best.res.products,
+    });
   }
 
   // 10.5) SEAr 芳环亲电磺化（活化芳环如甲苯/二甲苯/苯甲醚/苯酚 + 浓硫酸 H2SO4，或高温 >= 353 K 苯 + 浓硫酸）

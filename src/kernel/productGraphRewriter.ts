@@ -1930,6 +1930,159 @@ export function buildMichaelAdditionProducts(
   ];
 }
 
+/** 检测分子图是否含异氰酸酯基团（R–N=C=O 或 HN=C=O） */
+export function hasIsocyanateGroup(graph: ChemGraph): boolean {
+  const adj = buildAdj(graph);
+  const aMap = new Map(graph.atoms.map((a) => [a.id, a]));
+  for (const c of graph.atoms) {
+    if (c.atomic_num !== 6 || c.formal_charge !== 0) continue;
+    const nbs = adj.get(c.id) ?? [];
+    if (nbs.length !== 2) continue;
+    const oEdge = nbs.find((e) => {
+      if (e.order !== 2 || e.is_aromatic) return false;
+      const o = aMap.get(e.to);
+      return o && o.atomic_num === 8 && o.formal_charge === 0 && (adj.get(o.id)?.length ?? 0) === 1;
+    });
+    const nEdge = nbs.find((e) => {
+      if (e.order !== 2 || e.is_aromatic) return false;
+      const n = aMap.get(e.to);
+      if (!n || n.atomic_num !== 7 || n.formal_charge !== 0) return false;
+      const nNbs = adj.get(n.id) ?? [];
+      return nNbs.length <= 2 && nNbs.every((ne) => ne.to === c.id || (ne.order === 1 && aMap.get(ne.to)?.atomic_num !== 8));
+    });
+    if (oEdge && nEdge) return true;
+  }
+  return false;
+}
+
+/** 9b. 异氰酸酯亲核加成产物图重写器（R–N=C=O + 伯/仲胺 → 取代脲；+ 醇/酚 → 氨基甲酸酯） */
+export function buildIsocyanateAdditionProducts(
+  isoGraph: ChemGraph,
+  nuGraph: ChemGraph,
+  isoTitle: string,
+  nuTitle: string
+): { products: PathwayProductSpec[]; kind: 'urea' | 'carbamate' } | null {
+  const iso = cloneGraph(isoGraph);
+  const iAdj = buildAdj(iso);
+  const iMap = new Map(iso.atoms.map((a) => [a.id, a]));
+
+  let cId: number | null = null;
+  let nId: number | null = null;
+  let ncBond: ChemGraph['bonds'][number] | null = null;
+  for (const c of iso.atoms) {
+    if (c.atomic_num !== 6 || c.formal_charge !== 0) continue;
+    const nbs = iAdj.get(c.id) ?? [];
+    if (nbs.length !== 2) continue;
+    const oEdge = nbs.find((e) => {
+      if (e.order !== 2 || e.is_aromatic) return false;
+      const o = iMap.get(e.to);
+      return o && o.atomic_num === 8 && o.formal_charge === 0 && (iAdj.get(o.id)?.length ?? 0) === 1;
+    });
+    const nEdge = nbs.find((e) => {
+      if (e.order !== 2 || e.is_aromatic) return false;
+      const n = iMap.get(e.to);
+      if (!n || n.atomic_num !== 7 || n.formal_charge !== 0) return false;
+      const nNbs = iAdj.get(n.id) ?? [];
+      return nNbs.length <= 2 && nNbs.every((ne) => ne.to === c.id || (ne.order === 1 && iMap.get(ne.to)?.atomic_num !== 8));
+    });
+    if (oEdge && nEdge) {
+      cId = c.id;
+      nId = nEdge.to;
+      ncBond = iso.bonds.find(
+        (b) => (b.from === c.id && b.to === nEdge.to) || (b.to === c.id && b.from === nEdge.to)
+      ) ?? null;
+      break;
+    }
+  }
+  if (cId === null || nId === null || !ncBond) return null;
+
+  const { anions: nuMainComps, neutrals: nuNeutrals } = splitSaltSpectatorCations(cloneGraph(nuGraph));
+  const nuWork = nuMainComps[0] ?? nuNeutrals[0];
+  if (!nuWork) return null;
+  const nAdj = buildAdj(nuWork);
+  const nMap = new Map(nuWork.atoms.map((a) => [a.id, a]));
+  const hasH = (a: AtomNode) =>
+    (a.implicit_h ?? 0) > 0 || (nAdj.get(a.id) ?? []).some((e) => nMap.get(e.to)?.atomic_num === 1);
+
+  const isElectronWithdrawingCenter = (aid: number) => {
+    const a = nMap.get(aid);
+    if (!a) return false;
+    const nbs = nAdj.get(aid) ?? [];
+    if (a.atomic_num === 6) {
+      return nbs.some((e) => e.order === 2 && !e.is_aromatic && (nMap.get(e.to)?.atomic_num === 8 || nMap.get(e.to)?.atomic_num === 16));
+    }
+    if (a.atomic_num === 16 || a.atomic_num === 15) {
+      return nbs.some((e) => e.order === 2 && nMap.get(e.to)?.atomic_num === 8);
+    }
+    if (a.atomic_num === 7) {
+      return nbs.some((e) => e.order >= 2 && nMap.get(e.to)?.atomic_num === 8);
+    }
+    return false;
+  };
+
+  // Priority 1: primary / secondary amine N-H (aliphatic > aryl/heteroaryl; exclude amides, sulfonamides, aromatic ring nH)
+  let nuAtom: AtomNode | null = null;
+  let kind: 'urea' | 'carbamate' = 'urea';
+  let bestScore = -1;
+  for (const a of nuWork.atoms) {
+    if (a.atomic_num !== 7 || a.formal_charge !== 0 || !hasH(a)) continue;
+    const nbs = nAdj.get(a.id) ?? [];
+    const heavyNbs = nbs.filter((e) => nMap.get(e.to)?.atomic_num !== 1);
+    if (heavyNbs.length > 2) continue;
+    if (!nbs.every((e) => e.order === 1 && !e.is_aromatic)) continue;
+    if (heavyNbs.some((e) => isElectronWithdrawingCenter(e.to) || nMap.get(e.to)?.atomic_num === 8)) continue;
+    const attachedToAromatic = heavyNbs.some((e) => (nAdj.get(e.to) ?? []).some((ne) => ne.is_aromatic));
+    const score = (attachedToAromatic ? 20 : 40) + (heavyNbs.length <= 1 ? 5 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      nuAtom = a;
+      kind = 'urea';
+    }
+  }
+
+  // Priority 2: alcohol / phenol O-H (exclude carboxylic/sulfonic acids, peroxides, water)
+  if (!nuAtom) {
+    for (const a of nuWork.atoms) {
+      if (a.atomic_num !== 8 || a.formal_charge !== 0 || !hasH(a)) continue;
+      const nbs = nAdj.get(a.id) ?? [];
+      const heavyNbs = nbs.filter((e) => nMap.get(e.to)?.atomic_num !== 1);
+      if (heavyNbs.length !== 1) continue;
+      const target = nMap.get(heavyNbs[0].to);
+      if (!target || target.atomic_num !== 6 || heavyNbs[0].order !== 1) continue;
+      if (isElectronWithdrawingCenter(target.id)) continue;
+      const isPhenol = (nAdj.get(target.id) ?? []).some((ne) => ne.is_aromatic);
+      const score = isPhenol ? 10 : 15;
+      if (score > bestScore) {
+        bestScore = score;
+        nuAtom = a;
+        kind = 'carbamate';
+      }
+    }
+  }
+
+  if (!nuAtom || !stripOneH(nuWork, nuAtom.id)) return null;
+
+  ncBond.order = 1;
+  const nAtom = iMap.get(nId)!;
+  nAtom.implicit_h = (nAtom.implicit_h ?? 0) + 1;
+  const prod = mergeAndBond(iso, cId, nuWork, nuAtom.id, 1, 'isocyanate-add');
+  if (!prod) return null;
+  return {
+    kind,
+    products: [
+      {
+        graph: prod,
+        title: kind === 'urea' ? '取代脲' : '氨基甲酸酯',
+        coeff: 1,
+        notes:
+          kind === 'urea'
+            ? `${nuTitle} 亲核进攻异氰酸酯 ${isoTitle} 的 sp 羰基碳生成的取代脲（100% 原子经济性）`
+            : `${nuTitle} 亲核进攻异氰酸酯 ${isoTitle} 的 sp 羰基碳生成的氨基甲酸酯（100% 原子经济性）`,
+      },
+    ],
+  };
+}
+
 /** 10. 无机水敏卤化物水解/碱解产物构造器（PCl3, POCl3, SOCl2） */
 export function buildInorganicHalideHydrolysisProducts(
   halideFormula: string,
