@@ -16,9 +16,11 @@ import {
 import {
   applyAutoLayoutToNodes,
   computeReactionCanvasLayout,
+  setAutoLayoutSpacingScale,
   splitSharedReactantsInDocument,
   syncReagentSourceStoichiometry,
   type AutoLayoutResult,
+  type AutoLayoutSpacingPreset,
 } from '../canvas/canvasAutoLayout';
 import {
   buildPresetGraph,
@@ -403,6 +405,7 @@ import {
 import {
   applyScaleToDocument,
   applyThemeToDocument,
+  DEFAULT_THEME_ID,
   loadPersistedTheme,
   resolveTheme,
   savePersistedTheme,
@@ -1168,6 +1171,22 @@ export interface WorkspaceState {
   autosaveIntervalSec: number;
   /** 自动保存历史快照保留数量（1–50 份） */
   autosaveMaxCount: number;
+  /** 单位制偏好 */
+  unitTemp: 'C' | 'K';
+  unitPressure: 'atm' | 'kPa' | 'bar';
+  unitAmount: 'mmol' | 'mol';
+  unitMass: 'g' | 'mg';
+  unitEnergy: 'kJ/mol' | 'kcal/mol';
+  /** 画布与关闭行为 */
+  closeBehavior: 'ask' | 'autosave_exit';
+  undoLimit: 50 | 100 | 200;
+  autoLayoutSpacing: AutoLayoutSpacingPreset;
+  /** 2D 与导出默认规格 */
+  defaultJournalPreset: 'acs' | 'rsc' | 'nature' | 'angewandte';
+  defaultExportDpi: 150 | 300 | 600;
+  defaultExportBg: 'transparent' | 'white' | 'theme';
+  /** 3D 查看器低功耗模式（关闭抗锯齿） */
+  viewer3dLowPower: boolean;
   highlightedAtomIds: number[];
   activeOclAnalysis: OclChemAnalysisResult | null;
   inspectorTab: InspectorTab;
@@ -1492,6 +1511,19 @@ export interface WorkspaceState {
   setRememberLastDisplay: (enabled: boolean) => void;
   setAutosaveIntervalSec: (sec: number) => void;
   setAutosaveMaxCount: (count: number) => void;
+  setUnitTemp: (u: 'C' | 'K') => void;
+  setUnitPressure: (u: 'atm' | 'kPa' | 'bar') => void;
+  setUnitAmount: (u: 'mmol' | 'mol') => void;
+  setUnitMass: (u: 'g' | 'mg') => void;
+  setUnitEnergy: (u: 'kJ/mol' | 'kcal/mol') => void;
+  setCloseBehavior: (mode: 'ask' | 'autosave_exit') => void;
+  setUndoLimit: (limit: 50 | 100 | 200) => void;
+  setAutoLayoutSpacing: (preset: AutoLayoutSpacingPreset) => void;
+  setDefaultJournalPreset: (preset: 'acs' | 'rsc' | 'nature' | 'angewandte') => void;
+  setDefaultExportDpi: (dpi: 150 | 300 | 600) => void;
+  setDefaultExportBg: (bg: 'transparent' | 'white' | 'theme') => void;
+  setViewer3dLowPower: (enabled: boolean) => void;
+  resetAllSettings: () => void;
   /** 统一打开本地化学文件（顶栏「打开」与空白画布欢迎卡片共用同一套逻辑） */
   openLocalChemFileFromDialog: () => Promise<void>;
   setHighlightedAtomIds: (ids: number[]) => void;
@@ -1776,6 +1808,53 @@ const LAST_WIDGETS_KEY = 'carbene.lastWidgets.v1';
 const LAST_DISPLAY_KEY = 'carbene.lastDisplay.v1';
 const AUTOSAVE_INTERVAL_KEY = 'carbene.autosaveIntervalSec.v1';
 const AUTOSAVE_MAX_COUNT_KEY = 'carbene.autosaveMaxCount.v1';
+const EXT_PREFS_KEY = 'carbene.extPrefs.v1';
+
+interface PersistedExtPrefs {
+  unitTemp?: 'C' | 'K';
+  unitPressure?: 'atm' | 'kPa' | 'bar';
+  unitAmount?: 'mmol' | 'mol';
+  unitMass?: 'g' | 'mg';
+  unitEnergy?: 'kJ/mol' | 'kcal/mol';
+  closeBehavior?: 'ask' | 'autosave_exit';
+  undoLimit?: 50 | 100 | 200;
+  autoLayoutSpacing?: AutoLayoutSpacingPreset;
+  defaultJournalPreset?: 'acs' | 'rsc' | 'nature' | 'angewandte';
+  defaultExportDpi?: 150 | 300 | 600;
+  defaultExportBg?: 'transparent' | 'white' | 'theme';
+  renderStyle3D?: RenderStyle3D;
+  viewer3dLowPower?: boolean;
+}
+
+const initialExtPrefs: PersistedExtPrefs = (() => {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(EXT_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as PersistedExtPrefs;
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.autoLayoutSpacing) {
+          setAutoLayoutSpacingScale(parsed.autoLayoutSpacing);
+        }
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+})();
+
+function saveExtPrefsPatch(patch: Partial<PersistedExtPrefs>): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const raw = localStorage.getItem(EXT_PREFS_KEY);
+    const prev = raw ? (JSON.parse(raw) as PersistedExtPrefs) : {};
+    localStorage.setItem(EXT_PREFS_KEY, JSON.stringify({ ...(prev || {}), ...patch }));
+  } catch {
+    // ignore
+  }
+}
 
 function loadNumericPref(key: string, fallback: number, min: number, max: number): number {
   if (typeof localStorage === 'undefined') return fallback;
@@ -2129,6 +2208,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   rememberLastDisplay: initialRememberLastDisplay,
   autosaveIntervalSec: loadNumericPref(AUTOSAVE_INTERVAL_KEY, 30, 0, 3600),
   autosaveMaxCount: loadNumericPref(AUTOSAVE_MAX_COUNT_KEY, 5, 1, 50),
+  unitTemp: initialExtPrefs.unitTemp ?? 'C',
+  unitPressure: initialExtPrefs.unitPressure ?? 'atm',
+  unitAmount: initialExtPrefs.unitAmount ?? 'mmol',
+  unitMass: initialExtPrefs.unitMass ?? 'g',
+  unitEnergy: initialExtPrefs.unitEnergy ?? 'kJ/mol',
+  closeBehavior: initialExtPrefs.closeBehavior ?? 'ask',
+  undoLimit: initialExtPrefs.undoLimit ?? 100,
+  autoLayoutSpacing: initialExtPrefs.autoLayoutSpacing ?? 'standard',
+  defaultJournalPreset: initialExtPrefs.defaultJournalPreset ?? 'acs',
+  defaultExportDpi: initialExtPrefs.defaultExportDpi ?? 300,
+  defaultExportBg: initialExtPrefs.defaultExportBg ?? 'white',
+  viewer3dLowPower: initialExtPrefs.viewer3dLowPower ?? false,
   highlightedAtomIds: [],
   activeOclAnalysis: null,
   inspectorTab:
@@ -2220,7 +2311,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showBondLengths3D: false,
   is3DLoading: false,
   isXtbRunning: false,
-  renderStyle3D: 'ball-stick',
+  renderStyle3D: initialExtPrefs.renderStyle3D ?? 'ball-stick',
   surfaceMode3D: 'none',
   showHydrogens3D: true,
   xtbCustomPath: '',
@@ -2484,7 +2575,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const idSet = new Set(nodeIds);
     const targets = doc.nodes.filter((n) => idSet.has(n.id));
     if (targets.length === 0) return;
-    const nextUndo = [...undoStack.slice(-29), doc];
+    const nextUndo = [...undoStack.slice(-(get().undoLimit - 1)), doc];
     const now = Date.now();
     const clones: CanvasNode[] = targets.map((n, idx) => {
       const nid = `node-${now}-${idx}`;
@@ -2534,7 +2625,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       Boolean((n.node_role && n.node_role !== 'normal') || catalystNodeIdSet.has(n.id));
     const targets = doc.nodes.filter((n) => idSet.has(n.id) && isMarkedNode(n));
     if (targets.length === 0) return;
-    const nextUndo = [...undoStack.slice(-29), doc];
+    const nextUndo = [...undoStack.slice(-(get().undoLimit - 1)), doc];
     const cleanTitleOf = (t: string) => t.replace(/（溶剂）|\(溶剂\)|（催化剂）|\(催化剂\)/g, '').trim();
     const nextNodes = doc.nodes.map((n) =>
       idSet.has(n.id) && isMarkedNode(n)
@@ -2612,7 +2703,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
     }
 
-    const nextUndo = [...undoStack.slice(-29), doc];
+    const nextUndo = [...undoStack.slice(-(get().undoLimit - 1)), doc];
     const nextDoc: CanvasDocument = {
       ...doc,
       nodes: doc.nodes.filter((n) => !removeNodeIds.has(n.id)),
@@ -2633,7 +2724,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const { doc, undoStack, activeNodeId, editingNodeId } = get();
     const idSet = new Set(nodeIds);
     if (idSet.size === 0) return;
-    const nextUndo = [...undoStack.slice(-29), doc];
+    const nextUndo = [...undoStack.slice(-(get().undoLimit - 1)), doc];
     const removedMap = new Map(doc.nodes.filter((n) => idSet.has(n.id)).map((n) => [n.id, n]));
     const remainingNodes = doc.nodes.filter((n) => !idSet.has(n.id));
     let removedReactantEdges = 0;
@@ -2750,7 +2841,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       notes: '',
     };
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
       activeNodeId: id,
@@ -2777,7 +2868,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       iupac_en: sysPreset.nameEn && sysPreset.nameEn !== 'Empty' ? sysPreset.nameEn : undefined,
     };
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
       activeNodeId: id,
@@ -2790,7 +2881,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const teachingDoc =
       variant === 'alkene' ? buildTeachingRouteDoc() : buildCarbeneTeachingRouteDoc();
     set((s) => ({
-      undoStack: s.doc.nodes.length > 0 ? [...s.undoStack.slice(-29), s.doc] : s.undoStack,
+      undoStack: s.doc.nodes.length > 0 ? [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc] : s.undoStack,
       redoStack: [],
       doc: teachingDoc,
       activeNodeId: teachingDoc.nodes[0]?.id ?? '',
@@ -2826,7 +2917,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       nodes: nextNodes,
     });
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: finalDoc,
       expandedIntermediateShifts: resetExpanded,
@@ -2855,7 +2946,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const shouldClearReport =
       lastSandboxReport?.edgeIds?.some((id) => idSet.has(id)) ?? false;
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       edgeSandboxReports: nextReports,
@@ -3046,7 +3137,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       statusMessage: '已将所选物质作为共反应物加入该反应步，并自动重排画布',
@@ -3078,7 +3169,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       statusMessage: '已从该反应步移出该共反应物，并自动重排画布',
@@ -4129,7 +4220,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const lastCreatedId = allCreatedNodes[allCreatedNodes.length - 1]?.id ?? doc.nodes[0]?.id ?? '';
     const shouldRunStage2 = mergedCond.enableStage2Verify !== false;
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       activeNodeId: lastCreatedId,
@@ -4856,7 +4947,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   clearCanvas: () => {
     const emptyDoc = buildEmptyCanvasDoc();
     set((s) => ({
-      undoStack: s.doc.nodes.length > 0 ? [...s.undoStack.slice(-29), s.doc] : s.undoStack,
+      undoStack: s.doc.nodes.length > 0 ? [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc] : s.undoStack,
       redoStack: [],
       doc: emptyDoc,
       activeNodeId: '',
@@ -5044,7 +5135,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const recomputed = syncReagentSourceStoichiometry(await recomputeCanvasDag(nextDoc));
     set({
       doc: recomputed,
-      undoStack: [...undoStack.slice(-29), doc],
+      undoStack: [...undoStack.slice(-(get().undoLimit - 1)), doc],
       redoStack: [],
       statusMessage:
         failedCount === 0
@@ -5119,7 +5210,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             ? `已删除产物「${removedNode?.title ?? ''}」，关联反应箭头已变虚线（产物不全，点击重算可自动补齐）`
             : '已删除节点并刷新合成路线当量';
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: updated,
       activeNodeId: nextActive,
@@ -5198,7 +5289,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
     const recomputed = await recomputeCanvasDag(nextDoc);
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       statusMessage: `已建立反应连线并自动记录条件（${autoConditionsText}）`,
@@ -5340,7 +5431,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       : `已顺序连接并记录条件${mechTag}：${leftNames} → ${rightNames}`;
 
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       edgeSandboxReports: computedReport
@@ -5382,7 +5473,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }),
       };
       return {
-        undoStack: [...s.undoStack.slice(-29), s.doc],
+        undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
         redoStack: [],
         doc: nextDoc,
         tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, doc: nextDoc } : t)),
@@ -5409,7 +5500,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }),
       };
       return {
-        undoStack: [...s.undoStack.slice(-29), s.doc],
+        undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
         redoStack: [],
         doc: nextDoc,
         tabs: s.tabs.map((t) => (t.id === s.activeTabId ? { ...t, doc: nextDoc } : t)),
@@ -5470,7 +5561,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
     const recomputed = await recomputeCanvasDag(nextDoc);
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       activeNodeId: srcNode.id,
@@ -5521,7 +5612,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
     const recomputed = await recomputeCanvasDag(nextDoc);
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       activeNodeId: targetNodeId,
@@ -5835,7 +5926,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const recomputed = await recomputeCanvasDag(nextDoc);
     const restoredLabels = [...missingR, ...missingP].map((m) => m.title).join('、');
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       statusMessage: `已补齐缺失物质（${restoredLabels}），正在重新配平…`,
@@ -6047,7 +6138,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
           const recomputed = await recomputeCanvasDag(nextDoc);
           set((s) => ({
-            undoStack: [...s.undoStack.slice(-29), s.doc],
+            undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
             redoStack: [],
             doc: recomputed,
           }));
@@ -6133,7 +6224,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     rNodes.forEach((n, i) => updatedMap.set(n.id, res.reactantGraphs[i]));
     pNodes.forEach((n, i) => updatedMap.set(n.id, res.productGraphs[i]));
     set((st) => ({
-      undoStack: [...st.undoStack.slice(-29), st.doc],
+      undoStack: [...st.undoStack.slice(-(get().undoLimit - 1)), st.doc],
       redoStack: [],
       doc: {
         ...st.doc,
@@ -6177,7 +6268,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const recomputed = await recomputeCanvasDag(nextDoc);
 
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       draftArrows: [],
@@ -6269,7 +6360,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       applyCageLayoutToGraph(nextGraph);
       nextGraph.revision += 1;
       set((s) => ({
-        undoStack: [...s.undoStack.slice(-29), s.doc],
+        undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
         redoStack: [],
         doc: {
           ...s.doc,
@@ -6376,7 +6467,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
       const recomputed = await recomputeCanvasDag(nextDoc);
       set((s) => ({
-        undoStack: [...s.undoStack.slice(-29), s.doc],
+        undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
         redoStack: [],
         doc: recomputed,
         activeNodeId: prodNodeId,
@@ -6424,7 +6515,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       nodes: nextNodes,
     });
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: nextDoc,
       activeNodeId: targetId,
@@ -6557,6 +6648,86 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       // ignore
     }
     set({ autosaveMaxCount: safe });
+  },
+  setUnitTemp: (u) => {
+    saveExtPrefsPatch({ unitTemp: u });
+    set({ unitTemp: u });
+  },
+  setUnitPressure: (u) => {
+    saveExtPrefsPatch({ unitPressure: u });
+    set({ unitPressure: u });
+  },
+  setUnitAmount: (u) => {
+    saveExtPrefsPatch({ unitAmount: u });
+    set({ unitAmount: u });
+  },
+  setUnitMass: (u) => {
+    saveExtPrefsPatch({ unitMass: u });
+    set({ unitMass: u });
+  },
+  setUnitEnergy: (u) => {
+    saveExtPrefsPatch({ unitEnergy: u });
+    set({ unitEnergy: u });
+  },
+  setCloseBehavior: (mode) => {
+    saveExtPrefsPatch({ closeBehavior: mode });
+    set({ closeBehavior: mode });
+  },
+  setUndoLimit: (limit) => {
+    saveExtPrefsPatch({ undoLimit: limit });
+    set((s) => ({
+      undoLimit: limit,
+      undoStack: s.undoStack.length > limit ? s.undoStack.slice(-limit) : s.undoStack,
+    }));
+  },
+  setAutoLayoutSpacing: (preset) => {
+    setAutoLayoutSpacingScale(preset);
+    saveExtPrefsPatch({ autoLayoutSpacing: preset });
+    set({ autoLayoutSpacing: preset });
+  },
+  setDefaultJournalPreset: (preset) => {
+    saveExtPrefsPatch({ defaultJournalPreset: preset });
+    set({ defaultJournalPreset: preset });
+  },
+  setDefaultExportDpi: (dpi) => {
+    saveExtPrefsPatch({ defaultExportDpi: dpi });
+    set({ defaultExportDpi: dpi });
+  },
+  setDefaultExportBg: (bg) => {
+    saveExtPrefsPatch({ defaultExportBg: bg });
+    set({ defaultExportBg: bg });
+  },
+  setViewer3dLowPower: (enabled) => {
+    saveExtPrefsPatch({ viewer3dLowPower: enabled });
+    set({ viewer3dLowPower: enabled });
+  },
+  resetAllSettings: () => {
+    const st = get();
+    st.setThemePreset(DEFAULT_THEME_ID);
+    st.resetScale();
+    st.setViewportLayoutMode('auto');
+    st.setCardFormulaMode('condensed');
+    st.setCardShowMw(true);
+    st.setCardShowHillFormula(false);
+    st.setStatusLightDurationSec(4);
+    st.setRememberLastWidgets(true);
+    st.setRememberLastDisplay(true);
+    st.setAutosaveIntervalSec(30);
+    st.setAutosaveMaxCount(5);
+    st.setAutoCheckUpdate(true);
+    st.setUnitTemp('C');
+    st.setUnitPressure('atm');
+    st.setUnitAmount('mmol');
+    st.setUnitMass('g');
+    st.setUnitEnergy('kJ/mol');
+    st.setCloseBehavior('ask');
+    st.setUndoLimit(100);
+    st.setAutoLayoutSpacing('standard');
+    st.setDefaultJournalPreset('acs');
+    st.setDefaultExportDpi(300);
+    st.setDefaultExportBg('white');
+    st.setRenderStyle3D('ball-stick');
+    st.setViewer3dLowPower(false);
   },
   setCardFormulaMode: (mode) => {
     try {
@@ -6960,6 +7131,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       rememberLastDisplay: s.rememberLastDisplay,
       autosaveIntervalSec: s.autosaveIntervalSec,
       autosaveMaxCount: s.autosaveMaxCount,
+      unitTemp: s.unitTemp,
+      unitPressure: s.unitPressure,
+      unitAmount: s.unitAmount,
+      unitMass: s.unitMass,
+      unitEnergy: s.unitEnergy,
+      closeBehavior: s.closeBehavior,
+      undoLimit: s.undoLimit,
+      autoLayoutSpacing: s.autoLayoutSpacing,
+      defaultJournalPreset: s.defaultJournalPreset,
+      defaultExportDpi: s.defaultExportDpi,
+      defaultExportBg: s.defaultExportBg,
+      renderStyle3D: s.renderStyle3D,
+      viewer3dLowPower: s.viewer3dLowPower,
       hydrogenDisplayMode: s.hydrogenDisplayMode,
       customAtomDisplay: s.customAtomDisplay,
       showLonePairs: s.showLonePairs,
@@ -7081,6 +7265,54 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       if (typeof parsed.autosaveMaxCount === 'number') {
         st.setAutosaveMaxCount(parsed.autosaveMaxCount);
+      }
+      if (parsed.unitTemp === 'C' || parsed.unitTemp === 'K') st.setUnitTemp(parsed.unitTemp);
+      if (parsed.unitPressure === 'atm' || parsed.unitPressure === 'kPa' || parsed.unitPressure === 'bar') {
+        st.setUnitPressure(parsed.unitPressure);
+      }
+      if (parsed.unitAmount === 'mmol' || parsed.unitAmount === 'mol') st.setUnitAmount(parsed.unitAmount);
+      if (parsed.unitMass === 'g' || parsed.unitMass === 'mg') st.setUnitMass(parsed.unitMass);
+      if (parsed.unitEnergy === 'kJ/mol' || parsed.unitEnergy === 'kcal/mol') st.setUnitEnergy(parsed.unitEnergy);
+      if (parsed.closeBehavior === 'ask' || parsed.closeBehavior === 'autosave_exit') {
+        st.setCloseBehavior(parsed.closeBehavior);
+      }
+      if (parsed.undoLimit === 50 || parsed.undoLimit === 100 || parsed.undoLimit === 200) {
+        st.setUndoLimit(parsed.undoLimit);
+      }
+      if (
+        parsed.autoLayoutSpacing === 'compact' ||
+        parsed.autoLayoutSpacing === 'standard' ||
+        parsed.autoLayoutSpacing === 'relaxed'
+      ) {
+        st.setAutoLayoutSpacing(parsed.autoLayoutSpacing);
+      }
+      if (
+        parsed.defaultJournalPreset === 'acs' ||
+        parsed.defaultJournalPreset === 'rsc' ||
+        parsed.defaultJournalPreset === 'nature' ||
+        parsed.defaultJournalPreset === 'angewandte'
+      ) {
+        st.setDefaultJournalPreset(parsed.defaultJournalPreset);
+      }
+      if (parsed.defaultExportDpi === 150 || parsed.defaultExportDpi === 300 || parsed.defaultExportDpi === 600) {
+        st.setDefaultExportDpi(parsed.defaultExportDpi);
+      }
+      if (
+        parsed.defaultExportBg === 'transparent' ||
+        parsed.defaultExportBg === 'white' ||
+        parsed.defaultExportBg === 'theme'
+      ) {
+        st.setDefaultExportBg(parsed.defaultExportBg);
+      }
+      if (
+        parsed.renderStyle3D === 'ball-stick' ||
+        parsed.renderStyle3D === 'stick' ||
+        parsed.renderStyle3D === 'sphere'
+      ) {
+        st.setRenderStyle3D(parsed.renderStyle3D);
+      }
+      if (typeof parsed.viewer3dLowPower === 'boolean') {
+        st.setViewer3dLowPower(parsed.viewer3dLowPower);
       }
       if (parsed.computeSettings && typeof parsed.computeSettings === 'object') {
         const sanitized = sanitizeComputeEngineSettings(
@@ -7223,7 +7455,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     );
     set({
       undoStack: [
-        ...undoStack.slice(-29),
+        ...undoStack.slice(-(get().undoLimit - 1)),
         typeof structuredClone === 'function' ? structuredClone(doc) : (JSON.parse(JSON.stringify(doc)) as CanvasDocument),
       ],
       redoStack: [],
@@ -7311,7 +7543,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     };
     set({
       doc: positionedDoc,
-      undoStack: [...undoStack.slice(-29), doc],
+      undoStack: [...undoStack.slice(-(get().undoLimit - 1)), doc],
       redoStack: [],
       statusMessage: `已铺开「${route.nameZh}」(${direction === 'retro' ? '逆合成 ⇒' : '正向合成 →'})，原子经济性 ${route.atomEconomyPct}%`,
     });
@@ -8140,7 +8372,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ? `（并补齐副产物 ${byproductEntries.map((b) => (b.coeff > 1 ? `${b.coeff} ` : '') + b.formula).join(' + ')}）`
           : '';
       set((s) => ({
-        undoStack: [...s.undoStack.slice(-29), s.doc],
+        undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
         redoStack: [],
         doc: recomputed,
         activeNodeId: prodNodeId,
@@ -8354,7 +8586,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       activeNodeId: createdNodes[0].id,
@@ -8508,7 +8740,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     nextDoc.nodes = applyAutoLayoutToNodes(nextDoc);
     const recomputed = await recomputeCanvasDag(nextDoc);
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: recomputed,
       activeNodeId: prodNodeId,
@@ -8691,7 +8923,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     set({ uiScale: 1, textScale: 1, statusMessage: '已重置界面与文字缩放为标准' });
   },
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
-  setRenderStyle3D: (style) => set({ renderStyle3D: style }),
+  setRenderStyle3D: (style) => {
+    saveExtPrefsPatch({ renderStyle3D: style });
+    set({ renderStyle3D: style });
+  },
   setSurfaceMode3D: (mode) => set({ surfaceMode3D: mode }),
   toggleHydrogens3D: () => set((s) => ({ showHydrogens3D: !s.showHydrogens3D })),
   toggleBondLengths3D: () => set((s) => ({ showBondLengths3D: !s.showBondLengths3D })),
@@ -8972,7 +9207,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       inchikey: resolvedInchiKey,
     };
     set((s) => ({
-      undoStack: [...s.undoStack.slice(-29), s.doc],
+      undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
       redoStack: [],
       doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
       activeNodeId: id,
@@ -9056,7 +9291,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         mergedDoc.nodes = applyAutoLayoutToNodes(mergedDoc);
         const recomputed = await recomputeCanvasDag(mergedDoc);
         set((st) => ({
-          undoStack: [...st.undoStack.slice(-29), st.doc],
+          undoStack: [...st.undoStack.slice(-(get().undoLimit - 1)), st.doc],
           redoStack: [],
           doc: recomputed,
           activeNodeId: parsed.nodes[0].id,

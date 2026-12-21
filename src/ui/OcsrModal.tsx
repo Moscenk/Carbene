@@ -70,7 +70,7 @@ export const OcsrModal: React.FC = () => {
   const handleRecognize = async () => {
     if (!imageUrl) return;
     if (!aiConfig || !aiConfig.baseUrl || !aiConfig.model) {
-      setError('请先在右侧 AI Copilot 设置中配置支持视觉（Vision）的模型接口。');
+      setError('请先在「AI 助手」中配置支持视觉（Vision）的模型接口。');
       return;
     }
     setBusy(true);

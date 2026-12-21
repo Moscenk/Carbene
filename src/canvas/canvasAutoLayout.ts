@@ -3,12 +3,25 @@ import type { CanvasDocument, CanvasNode } from '../kernel/types';
 export const CANVAS_CARD_W = 280;
 export const CANVAS_CARD_H = 244;
 
-const COL_GAP = 190; // 给反应箭头、条件胶囊留足水平空间
+export type AutoLayoutSpacingPreset = 'compact' | 'standard' | 'relaxed';
+
+const BASE_COL_GAP = 190;
+const BASE_ROW_GAP = 64;
+const BASE_LANE_GAP = 92;
+
+let COL_GAP = BASE_COL_GAP; // 给反应箭头、条件胶囊留足水平空间
 const CATALYST_COL_GAP = CANVAS_CARD_W + 96; // 含催化剂卡片的反应边放宽列距，让催化剂居中悬浮于箭头正上方
 const GENERATED_CATALYST_COL_GAP = CANVAS_CARD_W + 420; // 含原位活化生成催化剂的串联反应边放宽列距，使左侧次要活化反应胶囊与居中催化剂卡片零重叠
 const EXPANDED_INT_COL_GAP = 540; // 展开反应中间体列时放宽列距，同时容纳中间体卡片与左右双过渡态箭头
-const ROW_GAP = 64;  // 给同一列多反应物/多产物之间的 "+" 号留足垂直空间
-const LANE_GAP = 92; // 独立连通分量（例如对比路线 A/B）之间的垂直间距
+let ROW_GAP = BASE_ROW_GAP;  // 给同一列多反应物/多产物之间的 "+" 号留足垂直空间
+let LANE_GAP = BASE_LANE_GAP; // 独立连通分量（例如对比路线 A/B）之间的垂直间距
+
+export function setAutoLayoutSpacingScale(preset: AutoLayoutSpacingPreset): void {
+  const k = preset === 'compact' ? 0.78 : preset === 'relaxed' ? 1.28 : 1.0;
+  COL_GAP = Math.round(BASE_COL_GAP * k);
+  ROW_GAP = Math.round(BASE_ROW_GAP * k);
+  LANE_GAP = Math.round(BASE_LANE_GAP * k);
+}
 const ORIGIN_X = 64;
 const ORIGIN_Y = 56;
 

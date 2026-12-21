@@ -335,6 +335,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
   const is3DLoading = useWorkspaceStore((s) => s.is3DLoading);
   const isXtbRunning = useWorkspaceStore((s) => s.isXtbRunning);
   const renderStyle = useWorkspaceStore((s) => s.renderStyle3D);
+  const viewer3dLowPower = useWorkspaceStore((s) => s.viewer3dLowPower);
   const surfaceMode = useWorkspaceStore((s) => s.surfaceMode3D);
   const showHydrogens = useWorkspaceStore((s) => s.showHydrogens3D);
   const showBondLengths = useWorkspaceStore((s) => s.showBondLengths3D);
@@ -808,7 +809,7 @@ export const Mol3DViewer: React.FC<{ embedded?: boolean }> = ({ embedded = false
     if (!el) return;
     const viewer = $3Dmol.createViewer(el, {
       backgroundColor: viewerBg,
-      antialias: true,
+      antialias: !viewer3dLowPower,
     });
     viewerRef.current = viewer;
 

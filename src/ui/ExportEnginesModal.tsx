@@ -77,14 +77,25 @@ export const ExportEnginesModal: React.FC = () => {
   const importAppConfig = useWorkspaceStore((s) => s.importAppConfig);
   const exportWorkspaceDocument = useWorkspaceStore((s) => s.exportWorkspaceDocument);
 
-  const [journalPreset, setJournalPreset] = useState<JournalStylePreset>('acs');
+  const defaultJournalPreset = useWorkspaceStore((s) => s.defaultJournalPreset);
+  const defaultExportDpi = useWorkspaceStore((s) => s.defaultExportDpi);
+  const defaultExportBg = useWorkspaceStore((s) => s.defaultExportBg);
+
+  const [journalPreset, setJournalPreset] = useState<JournalStylePreset>(defaultJournalPreset);
   const [pubMonochrome, setPubMonochrome] = useState(false);
   const [pubShowConditions, setPubShowConditions] = useState(true);
   const [pubShowYields, setPubShowYields] = useState(true);
   const [pubShowFormulas, setPubShowFormulas] = useState(true);
   const [pubShowTitle, setPubShowTitle] = useState(true);
   const [pubStrokeWidth, setPubStrokeWidth] = useState<number>(1.8);
-  const [pngTransparent, setPngTransparent] = useState(false);
+  const [pngTransparent, setPngTransparent] = useState(defaultExportBg === 'transparent');
+  const exportScale = defaultExportDpi === 600 ? 6 : defaultExportDpi === 150 ? 1.5 : 3;
+
+  useEffect(() => {
+    if (!open) return;
+    setJournalPreset(defaultJournalPreset);
+    setPngTransparent(defaultExportBg === 'transparent');
+  }, [open, defaultJournalPreset, defaultExportBg]);
   const [sopLang, setSopLang] = useState<'en-si' | 'zh-sop'>('en-si');
   const [svgPreview, setSvgPreview] = useState('');
   const [chemfig, setChemfig] = useState('');
@@ -163,13 +174,9 @@ export const ExportEnginesModal: React.FC = () => {
   const handleCopyPng = async () => {
     if (!svgPreview) return;
     try {
-      const png = await svgToPngDataUrl(svgPreview, 3, pngTransparent);
+      const png = await svgToPngDataUrl(svgPreview, exportScale, pngTransparent);
       await copyPngToClipboard(png);
-      flash(
-        pngTransparent
-          ? '已写入 3x 透明底高 DPI PNG 到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT / Keynote'
-          : '已写入 3x 高 DPI PNG 到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT / Typora'
-      );
+      flash(pngTransparent ? '已复制透明底 PNG' : '已复制 PNG 到剪贴板');
     } catch (e) {
       setNotice({ text: e instanceof Error ? e.message : '写入剪贴板失败', kind: 'error' });
     }
@@ -177,10 +184,10 @@ export const ExportEnginesModal: React.FC = () => {
 
   const handleSaveSmartPng = async () => {
     if (!svgPreview || !activeNode) return;
-    const png = await svgToPngDataUrl(svgPreview, 3, pngTransparent);
+    const png = await svgToPngDataUrl(svgPreview, exportScale, pngTransparent);
     const safeName = activeNode.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'molecule';
     await saveSmartPngFile(`${safeName}_smart.png`, png, JSON.stringify(activeNode.graph));
-    flash('已导出 Smart-PNG（内嵌 CarbeneGraph 元数据，日后拖回画布即可 100% 还原编辑）');
+    flash('已导出 Smart-PNG');
   };
 
   const handleSaveSmartSvg = async () => {

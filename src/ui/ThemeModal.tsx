@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Download, Globe, Maximize, Monitor, Plus, RefreshCw, RotateCcw, Settings, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
+import { Check, Download, FolderOpen, Globe, Maximize, Monitor, Plus, RefreshCw, RotateCcw, Settings, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { formatBytesCompact } from '../kernel/computeEngineScheduler';
 import { isMobileRuntime } from '../kernel/runtimeEdition';
 import {
   checkAppUpdate,
+  clearCrashAutosave,
   downloadAndApplyUpdate,
   forceCloseMainWindow,
   getNetworkProxy,
   isTauriRuntime,
+  openDataDirectory,
   saveTextFile,
   setNetworkProxy,
   type AppUpdateInfo,
@@ -36,7 +38,7 @@ const CUSTOM_FIELDS: Array<{ key: keyof CustomThemeColors; label: string }> = [
   { key: 'viewer3dBg', label: '3D 背景' },
   { key: 'nodeBorderNormal', label: '常规卡片边框' },
   { key: 'nodeBorderCatalyst', label: '催化剂卡片边框' },
-  { key: 'nodeBorderSolventConflict', label: '糟糕溶剂边框' },
+  { key: 'nodeBorderSolventConflict', label: '溶剂冲突边框' },
   { key: 'nodeBorderIntermediate', label: '中间体虚线边框' },
   { key: 'nodeBorderTransitionState', label: '过渡态边框' },
   { key: 'nodeBorderPhoton', label: '光波卡边框' },
@@ -90,6 +92,33 @@ export const ThemeModal: React.FC = () => {
   const setAutosaveIntervalSec = useWorkspaceStore((s) => s.setAutosaveIntervalSec);
   const autosaveMaxCount = useWorkspaceStore((s) => s.autosaveMaxCount);
   const setAutosaveMaxCount = useWorkspaceStore((s) => s.setAutosaveMaxCount);
+  const unitTemp = useWorkspaceStore((s) => s.unitTemp);
+  const setUnitTemp = useWorkspaceStore((s) => s.setUnitTemp);
+  const unitPressure = useWorkspaceStore((s) => s.unitPressure);
+  const setUnitPressure = useWorkspaceStore((s) => s.setUnitPressure);
+  const unitAmount = useWorkspaceStore((s) => s.unitAmount);
+  const setUnitAmount = useWorkspaceStore((s) => s.setUnitAmount);
+  const unitMass = useWorkspaceStore((s) => s.unitMass);
+  const setUnitMass = useWorkspaceStore((s) => s.setUnitMass);
+  const unitEnergy = useWorkspaceStore((s) => s.unitEnergy);
+  const setUnitEnergy = useWorkspaceStore((s) => s.setUnitEnergy);
+  const closeBehavior = useWorkspaceStore((s) => s.closeBehavior);
+  const setCloseBehavior = useWorkspaceStore((s) => s.setCloseBehavior);
+  const undoLimit = useWorkspaceStore((s) => s.undoLimit);
+  const setUndoLimit = useWorkspaceStore((s) => s.setUndoLimit);
+  const autoLayoutSpacing = useWorkspaceStore((s) => s.autoLayoutSpacing);
+  const setAutoLayoutSpacing = useWorkspaceStore((s) => s.setAutoLayoutSpacing);
+  const defaultJournalPreset = useWorkspaceStore((s) => s.defaultJournalPreset);
+  const setDefaultJournalPreset = useWorkspaceStore((s) => s.setDefaultJournalPreset);
+  const defaultExportDpi = useWorkspaceStore((s) => s.defaultExportDpi);
+  const setDefaultExportDpi = useWorkspaceStore((s) => s.setDefaultExportDpi);
+  const defaultExportBg = useWorkspaceStore((s) => s.defaultExportBg);
+  const setDefaultExportBg = useWorkspaceStore((s) => s.setDefaultExportBg);
+  const renderStyle3D = useWorkspaceStore((s) => s.renderStyle3D);
+  const setRenderStyle3D = useWorkspaceStore((s) => s.setRenderStyle3D);
+  const viewer3dLowPower = useWorkspaceStore((s) => s.viewer3dLowPower);
+  const setViewer3dLowPower = useWorkspaceStore((s) => s.setViewer3dLowPower);
+  const resetAllSettings = useWorkspaceStore((s) => s.resetAllSettings);
   const startBackgroundTask = useWorkspaceStore((s) => s.startBackgroundTask);
   const finishBackgroundTask = useWorkspaceStore((s) => s.finishBackgroundTask);
   const [newMirrorInput, setNewMirrorInput] = useState('');
@@ -580,15 +609,15 @@ export const ThemeModal: React.FC = () => {
             </div>
           </section>
 
-          {/* 屏幕布局 */}
+          {/* 横竖屏布局 */}
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                 <Monitor className="w-3.5 h-3.5" style={{ color: 'var(--cb-bauhaus-red)' }} />
-                屏幕布局
+                横竖屏布局
               </div>
               <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                {viewportLayoutMode === 'auto' ? '自动识别' : viewportLayoutMode === 'portrait' ? '竖屏' : '横屏'}
+                {viewportLayoutMode === 'auto' ? '自动' : viewportLayoutMode === 'portrait' ? '竖屏' : '横屏'}
               </span>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
@@ -627,7 +656,7 @@ export const ThemeModal: React.FC = () => {
             <div className="bg-slate-950/60 p-3 space-y-3">
               <div>
                 <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300 mb-1.5">
-                  分子卡片默认化学式（有机物按所选格式，无机物默认按无机习惯式；点击卡片化学式可随时展开并切换）
+                  卡片默认化学式
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {([
@@ -673,7 +702,7 @@ export const ThemeModal: React.FC = () => {
 
               <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-800/70">
                 <span className="text-xs text-slate-300">
-                  任务完成后状态指示灯持续时长
+                  状态指示灯时长
                 </span>
                 <div className="flex items-center gap-2 shrink-0">
                   <input
@@ -693,13 +722,13 @@ export const ThemeModal: React.FC = () => {
             </div>
           </section>
 
-          {/* 网络代理设置（仅桌面端显示，作用于组件/模型下载、更新检查与外部 AI 请求） */}
+          {/* 网络代理 */}
           {!isMobile && (
           <section className="pt-3 border-t border-slate-800 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                 <Globe className="w-3.5 h-3.5 text-sky-400" />
-                网络代理（下载与 AI 请求）
+                网络代理
               </div>
               {isTauriRuntime() && (
                 <button
@@ -791,17 +820,17 @@ export const ThemeModal: React.FC = () => {
                 </div>
               )}
 
-              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400 leading-relaxed">
-                {networkProxyMode === 'none' && '当前已禁用代理：OpenBabel / xTB / ONNX 模型下载与外部 AI 接口均直接连接。'}
+              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                {networkProxyMode === 'none' && '直连'}
                 {networkProxyMode === 'system' && (
                   proxyStatus?.systemProxy
-                    ? <>当前生效系统代理：<code className="text-slate-200 font-mono">{proxyStatus.systemProxy}</code>（本地 Ollama / vLLM 地址自动直连）。</>
-                    : '未检测到系统代理或代理环境变量，当前将直连；如需指定请切换至「手动填写」。'
+                    ? <>系统代理：<code className="text-slate-200 font-mono">{proxyStatus.systemProxy}</code></>
+                    : '未检测到系统代理，当前直连'
                 )}
                 {networkProxyMode === 'manual' && (
                   proxyStatus?.effectiveProxy
-                    ? <>当前生效手动代理：<code className="text-slate-200 font-mono">{proxyStatus.effectiveProxy}</code>（本地 Ollama / vLLM 地址自动直连）。</>
-                    : '请输入代理地址（支持 http://、https://、socks5:// 或 host:port），保存后立即生效。'
+                    ? <>手动代理：<code className="text-slate-200 font-mono">{proxyStatus.effectiveProxy}</code></>
+                    : '支持 http / https / socks5'
                 )}
               </div>
             </div>
@@ -849,7 +878,7 @@ export const ThemeModal: React.FC = () => {
 
               <div className="space-y-1.5">
                 <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                  镜像加速前缀列表（按优先级从上到下，拼接 GitHub Release 下载链接）
+                  镜像前缀（按优先级）
                 </div>
                 <div className="space-y-1">
                   {modelMirrorUrls.map((url, idx) => (
@@ -947,7 +976,7 @@ export const ThemeModal: React.FC = () => {
 
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-200">画布更新后自动调用计算引擎优化</span>
+                <span className="text-slate-200">画布更新自动优化</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -1191,33 +1220,27 @@ export const ThemeModal: React.FC = () => {
           </section>
           )}
 
-          {/* 移动硬盘便携模式与配置迁移（仅桌面端显示） */}
+          {/* 便携模式 */}
           {!isMobile && (
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-200">移动硬盘便携模式与配置迁移</span>
+              <span className="text-xs font-semibold text-slate-200">便携模式</span>
               <span
                 className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] ${
                   portableInfo?.isPortable ? 'cb-pill-success' : 'cb-btn-secondary'
                 }`}
               >
-                {portableInfo?.isPortable ? '便携模式已生效' : '标准安装模式'}
+                {portableInfo?.isPortable ? '便携模式' : '标准模式'}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
-              <p className="text-slate-400">
-                在程序同级放置 <code className="text-slate-200">portable.flag</code> 或{' '}
-                <code className="text-slate-200">data/</code> /{' '}
-                <code className="text-slate-200">sidecar/</code>{' '}
-                目录，即可绿色便携零配置运行，无需写入系统目录。
-              </p>
               {portableInfo && (
-                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-500 break-all">
-                  当前数据目录：{portableInfo.dataDir}
+                <div className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 break-all">
+                  数据目录：{portableInfo.dataDir}
                 </div>
               )}
               {!portableInfo?.isPortable && (
-                <div className="flex flex-wrap gap-2 pt-1">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -1227,7 +1250,7 @@ export const ThemeModal: React.FC = () => {
                     }
                     className="cb-pill-warn px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
                   >
-                    一键切换为便携模式
+                    切换为便携模式
                   </button>
                 </div>
               )}
@@ -1235,21 +1258,18 @@ export const ThemeModal: React.FC = () => {
           </section>
           )}
 
-          {/* 统一配置文件导出与导入（含外观、计算加速、AI 模型源、镜像与收藏夹） */}
+          {/* 配置导入 / 导出 */}
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                 <Star className="w-3.5 h-3.5 text-amber-400" />
-                配置文件导入 / 导出（含 AI 配置与收藏夹）
+                配置导入 / 导出
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                已收藏 {favoriteCount} 种物质
+                收藏 {favoriteCount} 项
               </span>
             </div>
             <div className="bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-300">
-                统一导出或恢复主题配色、缩放布局、计算与硬件加速、模型镜像、AI 模型源配置、引擎路径及常用物质收藏夹。
-              </span>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
@@ -1257,7 +1277,7 @@ export const ThemeModal: React.FC = () => {
                   className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  导出配置文件
+                  导出配置
                 </button>
                 <button
                   type="button"
@@ -1265,7 +1285,7 @@ export const ThemeModal: React.FC = () => {
                   className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  导入配置文件
+                  导入配置
                 </button>
                 <input
                   ref={importInputRef}
@@ -1283,19 +1303,258 @@ export const ThemeModal: React.FC = () => {
             )}
           </section>
 
-          {/* 启动记忆与自动保存：控制重启后恢复与崩溃恢复快照策略 */}
+          {/* 单位制 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">单位制</div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">温度</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['C', '°C'], ['K', 'K']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitTemp(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitTemp === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">压力</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {(['atm', 'kPa', 'bar'] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitPressure(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitPressure === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">物质的量</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {(['mmol', 'mol'] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitAmount(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitAmount === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">质量</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {(['g', 'mg'] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitMass(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitMass === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">能量</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {(['kJ/mol', 'kcal/mol'] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitEnergy(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitEnergy === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 画布与关闭 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">画布与关闭</div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">关闭行为</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['ask', '逐个询问'], ['autosave_exit', '自动保存后退出']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setCloseBehavior(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        closeBehavior === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">撤销上限</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([50, 100, 200] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUndoLimit(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        undoLimit === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val} 步
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">自动排版间距</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['compact', '紧凑'], ['standard', '标准'], ['relaxed', '宽松']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setAutoLayoutSpacing(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        autoLayoutSpacing === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 2D 与导出 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">2D 与导出</div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">默认期刊风格</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['acs', 'ACS'], ['rsc', 'RSC'], ['nature', 'Nature'], ['angewandte', 'Angew']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setDefaultJournalPreset(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        defaultJournalPreset === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">导出分辨率</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([150, 300, 600] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setDefaultExportDpi(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        defaultExportDpi === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val} DPI
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">导出背景</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['transparent', '透明'], ['white', '纯白'], ['theme', '画布色']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setDefaultExportBg(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        defaultExportBg === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 3D 查看器 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">3D 查看器</div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">默认样式</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['ball-stick', '球棍'], ['stick', '棍状'], ['sphere', '空间填充']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setRenderStyle3D(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        renderStyle3D === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">低功耗模式</span>
+                <button
+                  type="button"
+                  onClick={() => setViewer3dLowPower(!viewer3dLowPower)}
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                    viewer3dLowPower ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {viewer3dLowPower ? '开' : '关'}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* 启动记忆与自动保存 */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
             <div className="text-xs font-semibold text-slate-200">
               启动记忆与自动保存
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-slate-200">保留上次启用的组件</div>
-                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                    重启时自动恢复多功能查看器、实验计算、草稿纸、批量表与 AI 助手开关状态
-                  </div>
-                </div>
+                <span className="text-slate-200">保留上次启用的组件</span>
                 <button
                   type="button"
                   onClick={() => setRememberLastWidgets(!rememberLastWidgets)}
@@ -1306,13 +1565,8 @@ export const ThemeModal: React.FC = () => {
                   {rememberLastWidgets ? '开' : '关'}
                 </button>
               </div>
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-                <div>
-                  <div className="text-slate-200">保留上次设置的外观</div>
-                  <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                    重启时自动恢复「外观显示」中的结构标注、2D 氢显示、热图、原料汇总与横竖屏设置
-                  </div>
-                </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-200">保留上次设定的外观</span>
                 <button
                   type="button"
                   onClick={() => setRememberLastDisplay(!rememberLastDisplay)}
@@ -1325,13 +1579,13 @@ export const ThemeModal: React.FC = () => {
               </div>
               <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-slate-200">自动保存间隔</div>
+                  <span className="text-slate-300">自动保存间隔</span>
                   <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
                     {autosaveIntervalSec <= 0
-                      ? '已关闭'
+                      ? '关闭'
                       : autosaveIntervalSec >= 60
-                        ? `每 ${Math.round(autosaveIntervalSec / 60)} 分钟`
-                        : `每 ${autosaveIntervalSec} 秒`}
+                        ? `${Math.round(autosaveIntervalSec / 60)} 分钟`
+                        : `${autosaveIntervalSec} 秒`}
                   </span>
                 </div>
                 <div className="grid grid-cols-6 gap-1">
@@ -1362,9 +1616,9 @@ export const ThemeModal: React.FC = () => {
               </div>
               <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="text-slate-200">自动保存保留数量</div>
+                  <span className="text-slate-300">自动保存保留数量</span>
                   <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                    最多 {autosaveMaxCount} 份快照
+                    {autosaveMaxCount} 份
                   </span>
                 </div>
                 <div className="grid grid-cols-5 gap-1">
@@ -1384,14 +1638,59 @@ export const ThemeModal: React.FC = () => {
                     </button>
                   ))}
                 </div>
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                  自动备份保存在数据目录的 <span className="font-mono text-slate-300">autosave/</span> 下，超出上限自动轮转清理最旧快照
-                </div>
               </div>
             </div>
           </section>
 
-          {/* 软件版本与自动更新（桌面端支持一键原地无损替换，保留配置/模型/数据；Web 与移动端同步检查发布） */}
+          {/* 数据与重置 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">数据与重置</div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 flex flex-wrap items-center gap-2">
+              {isTauriRuntime() && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void openDataDirectory().catch(() => {})}
+                    className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    打开 data/
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void openDataDirectory('autosave').catch(() => {})}
+                    className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    打开 autosave/
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  void clearCrashAutosave().then(() => setConfigNotice('已清理自动保存快照'))
+                }
+                className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
+              >
+                <Trash2 className="w-3 h-3" />
+                清理快照
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  resetAllSettings();
+                  setConfigNotice('已恢复默认设置');
+                }}
+                className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 rounded text-[calc(0.6875rem*var(--cb-text-scale))]"
+              >
+                <RotateCcw className="w-3 h-3" />
+                恢复默认设置
+              </button>
+            </div>
+          </section>
+
+          {/* 版本与更新 */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
@@ -1399,7 +1698,7 @@ export const ThemeModal: React.FC = () => {
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                当前 v{updateInfo?.currentVersion ?? '1.0.0-beta.1'}
+                v{updateInfo?.currentVersion ?? '1.0.0-beta.1'}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
@@ -1415,10 +1714,7 @@ export const ThemeModal: React.FC = () => {
                   {autoCheckUpdate ? '开' : '关'}
                 </button>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                  发现新版后可一键下载替换主程序，自动保留配置、本地模型与画布数据文件。
-                </span>
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"

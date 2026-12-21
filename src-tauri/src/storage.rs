@@ -646,9 +646,55 @@ pub fn load_crash_autosave_json(app: &AppHandle) -> Result<Option<String>, Strin
 
 pub fn clear_crash_autosave_file(app: &AppHandle) -> Result<(), String> {
     let (root, _) = resolve_data_root(app)?;
-    let path = root.join("autosave").join("session_recovery.json");
+    let dir = root.join("autosave");
+    let path = dir.join("session_recovery.json");
     if path.exists() {
         let _ = std::fs::remove_file(&path);
     }
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let is_hist = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.starts_with("session_recovery_") && n.ends_with(".json"))
+                .unwrap_or(false);
+            if is_hist {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
     Ok(())
+}
+
+/// 在系统文件管理器中打开数据目录（或其中的 autosave 子目录）
+pub fn open_data_dir_in_os(app: &AppHandle, subdir: Option<&str>) -> Result<String, String> {
+    let (root, _) = resolve_data_root(app)?;
+    let target = match subdir {
+        Some("autosave") => root.join("autosave"),
+        _ => root,
+    };
+    std::fs::create_dir_all(&target).map_err(|e| format!("创建目录失败: {e}"))?;
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("打开资源管理器失败: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("打开访达失败: {e}"))?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| format!("打开文件管理器失败: {e}"))?;
+    }
+    Ok(target.to_string_lossy().to_string())
 }

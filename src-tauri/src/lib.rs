@@ -188,6 +188,7 @@ pub fn run() {
             commands::save_crash_autosave,
             commands::load_crash_autosave,
             commands::clear_crash_autosave,
+            commands::open_data_dir,
             commands::set_network_proxy,
             commands::get_network_proxy,
             commands::force_close_main_window,

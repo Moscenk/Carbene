@@ -1161,6 +1161,11 @@ pub fn clear_crash_autosave(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn open_data_dir(app: AppHandle, subdir: Option<String>) -> Result<String, String> {
+    crate::storage::open_data_dir_in_os(&app, subdir.as_deref())
+}
+
+#[tauri::command]
 pub async fn check_app_update() -> Result<crate::sidecar_onnx_suite::AppUpdateInfo, String> {
     crate::sidecar_onnx_suite::check_app_update_impl().await
 }

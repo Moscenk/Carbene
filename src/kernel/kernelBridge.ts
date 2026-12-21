@@ -675,9 +675,15 @@ export async function clearCrashAutosave(): Promise<void> {
   }
   try {
     localStorage.removeItem(CRASH_AUTOSAVE_KEY);
+    localStorage.removeItem(CRASH_AUTOSAVE_HISTORY_KEY);
   } catch {
     // ignore
   }
+}
+
+export async function openDataDirectory(subdir?: 'autosave'): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  return invoke<string>('open_data_dir', { subdir: subdir ?? null });
 }
 
 export async function forceCloseMainWindow(): Promise<void> {

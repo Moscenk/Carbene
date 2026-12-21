@@ -326,6 +326,23 @@ export const App: React.FC = () => {
         unlisten = await win.onCloseRequested((event) => {
           event.preventDefault();
           const st = useWorkspaceStore.getState();
+          if (st.closeBehavior === 'autosave_exit') {
+            const snapshot = {
+              savedAt: Date.now(),
+              activeTabId: st.activeTabId,
+              tabs: st.tabs.map((t) =>
+                t.id === st.activeTabId
+                  ? { ...t, title: st.doc.title || t.title, doc: st.doc, activeNodeId: st.activeNodeId }
+                  : t
+              ),
+            };
+            void saveCrashAutosave(JSON.stringify(snapshot), st.autosaveMaxCount)
+              .catch(() => {})
+              .finally(() => {
+                void forceCloseMainWindow();
+              });
+            return;
+          }
           const queue = st.tabs.map((t) => ({
             id: t.id,
             title: (t.id === st.activeTabId ? st.doc.title : t.title) || '未命名画布',
