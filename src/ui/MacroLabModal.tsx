@@ -5,12 +5,14 @@ import {
   Check,
   Copy,
   Download,
+  Droplets,
   Flame,
   FlaskConical,
   Gauge,
   Pause,
   Play,
   RotateCcw,
+  Sun,
   Thermometer,
   Wind,
   X,
@@ -44,6 +46,7 @@ export const MacroLabModal: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const selectedNodeIds = useWorkspaceStore((s) => s.selectedNodeIds);
   const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
+  const setSandboxConditions = useWorkspaceStore((s) => s.setSandboxConditions);
 
   const [selectedChoiceId, setSelectedChoiceId] = useState<string>('');
   const [apparatusOverride, setApparatusOverride] = useState<MacroApparatusId | null>(null);
@@ -160,6 +163,11 @@ export const MacroLabModal: React.FC = () => {
   ]);
 
   // 播放循环（平滑按帧推进，结束后自动停止）
+  useEffect(() => {
+    if (!snapshot) return;
+    setFrameIdx((prev) => Math.min(prev, Math.max(0, snapshot.timeline.length - 1)));
+  }, [snapshot?.timeline.length]);
+
   useEffect(() => {
     if (!isPlaying || !snapshot) return;
     const intervalMs = Math.max(40, Math.round(110 / playSpeed));
@@ -283,7 +291,38 @@ export const MacroLabModal: React.FC = () => {
                 </div>
               </div>
 
-              {snapshot.belowThresholdWarning && (
+              {snapshot.solventConflictWarning && (
+                <div className="rounded-lg border border-rose-500/50 bg-rose-500/12 px-3 py-2 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold">
+                      溶剂冲突放热警报：{snapshot.solventConflictWarning.title}
+                    </div>
+                    <div className="mt-0.5 opacity-90">{snapshot.solventConflictWarning.shortReason}</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSandboxConditions({ solvent: snapshot.solventConflictWarning!.recommendedSolvent });
+                        setFrameIdx(0);
+                        setIsPlaying(false);
+                      }}
+                      className="mt-1.5 cb-btn-primary px-2 py-0.5 text-[11px] inline-flex items-center gap-1"
+                    >
+                      <Droplets className="w-3 h-3" />
+                      一键切换至推荐溶剂（{snapshot.solventConflictWarning.recommendedSolventLabel}）
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {snapshot.heterogeneousNote && (
+                <div className="rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-xs text-sky-700 dark:text-sky-300 flex items-start gap-2">
+                  <Beaker className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div>{snapshot.heterogeneousNote}</div>
+                </div>
+              )}
+
+              {snapshot.belowThresholdWarning && !snapshot.solventConflictWarning && (
                 <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-300 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   <div>
@@ -319,6 +358,14 @@ export const MacroLabModal: React.FC = () => {
                   @keyframes cbFlameFlicker {
                     0%, 100% { transform: scaleY(1); opacity: 0.92; }
                     50% { transform: scaleY(1.14); opacity: 1; }
+                  }
+                  @keyframes cbSwirlFloat {
+                    0%, 100% { transform: translate(0px, 0px); }
+                    50% { transform: translate(5px, -4px); }
+                  }
+                  @keyframes cbPhotonPulse {
+                    0%, 100% { opacity: 0.34; }
+                    50% { opacity: 0.58; }
                   }
                 `}</style>
                 {snapshot.activeApparatus === 'test_tube_dry' ? (
@@ -459,6 +506,52 @@ export const MacroLabModal: React.FC = () => {
                       fill="#f8fafc"
                       style={{ transformOrigin: '130px 177px', animation: 'cbStirSpin 0.45s linear infinite' }}
                     />
+                    {/* 非均相固-液悬浮微粒 */}
+                    {snapshot.heterogeneousNote &&
+                      [0, 1, 2, 3, 4, 5, 6].map((p) => (
+                        <circle
+                          key={`het-${p}`}
+                          cx={94 + (p % 4) * 20 + (p >= 4 ? 8 : 0)}
+                          cy={138 + Math.floor(p / 4) * 20 + (p % 2) * 5}
+                          r={2.1 + (p % 2) * 0.7}
+                          fill="#f8fafc"
+                          fillOpacity="0.82"
+                          clipPath="url(#cbFlaskClip)"
+                          style={{
+                            animation: `cbSwirlFloat ${1.1 + (p % 3) * 0.35}s ease-in-out ${p * 0.14}s infinite`,
+                          }}
+                        />
+                      ))}
+                    {/* 光化学反应釜：侧面 LED/汞灯光源 + 波长染色光束 */}
+                    {snapshot.activeApparatus === 'photoreactor' && (() => {
+                      const beamHex = snapshot.photonInfo?.beamHex ?? '#8b5cf6';
+                      return (
+                        <g>
+                          <rect x="14" y="106" width="24" height="56" rx="5" fill="#1e293b" stroke={beamHex} strokeWidth="2" />
+                          <circle cx="26" cy="122" r="4" fill={beamHex} />
+                          <circle cx="26" cy="146" r="4" fill={beamHex} />
+                          <polygon
+                            points="38,112 180,92 180,178 38,156"
+                            fill={beamHex}
+                            style={{ animation: 'cbPhotonPulse 1.8s ease-in-out infinite' }}
+                          />
+                          <text x="26" y="176" textAnchor="middle" fill={beamHex} fontSize="9" fontFamily="monospace" fontWeight="bold">
+                            {snapshot.photonInfo ? `${snapshot.photonInfo.wavelengthNm}nm` : 'hν'}
+                          </text>
+                        </g>
+                      );
+                    })()}
+                    {/* 高压釜不锈钢压力表 */}
+                    {snapshot.activeApparatus === 'autoclave' && (
+                      <g>
+                        <rect x="74" y="84" width="112" height="108" rx="14" fill="none" stroke="#94a3b8" strokeWidth="4" strokeDasharray="8 4" />
+                        <circle cx="176" cy="54" r="14" fill="#0f172a" stroke="#94a3b8" strokeWidth="2" />
+                        <line x1="176" y1="54" x2="184" y2="46" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" />
+                        <text x="176" y="79" textAnchor="middle" fill="#fbbf24" fontSize="9" fontFamily="monospace">
+                          {snapshot.pressureAtm} atm
+                        </text>
+                      </g>
+                    )}
                     {/* 动态气泡 */}
                     {isBubbling &&
                       [0, 1, 2, 3, 4].map((b) => (
@@ -517,6 +610,17 @@ export const MacroLabModal: React.FC = () => {
                   {snapshot.precipitate && point.precipitateLoad > 0.05 && (
                     <span className="px-2 py-0.5 rounded bg-[var(--cb-surface)] border border-amber-500/40 text-amber-500">
                       沉淀：{snapshot.precipitate.formula} ({Math.round(point.precipitateLoad * 100)}%)
+                    </span>
+                  )}
+                  {snapshot.photonInfo && (
+                    <span className="px-2 py-0.5 rounded bg-[var(--cb-surface)] border border-[var(--cb-node-border-photon)] text-[var(--cb-node-border-photon)] inline-flex items-center gap-1">
+                      <Sun className="w-3 h-3" />
+                      hν {snapshot.photonInfo.wavelengthNm} nm · {snapshot.photonInfo.photonEnergyEv} eV
+                    </span>
+                  )}
+                  {snapshot.heterogeneousNote && (
+                    <span className="px-2 py-0.5 rounded bg-[var(--cb-surface)] border border-sky-500/40 text-sky-500">
+                      非均相固-液悬浮
                     </span>
                   )}
                 </div>

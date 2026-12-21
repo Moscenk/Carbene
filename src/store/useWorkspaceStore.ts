@@ -5828,7 +5828,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       mechanismError: null,
       statusMessage: label || '结构已更新',
     }));
-    void get().refreshActive3D();
+    // 200 ms 防抖同步至多功能查看器（3D 构象 / NMR / pKa / OCL），避免连续点击 2D 编辑时重复重算卡顿
+    const win = globalThis as unknown as { __cbLiveSync3DTimer?: ReturnType<typeof setTimeout> | null };
+    if (win.__cbLiveSync3DTimer) clearTimeout(win.__cbLiveSync3DTimer);
+    win.__cbLiveSync3DTimer = setTimeout(() => {
+      win.__cbLiveSync3DTimer = null;
+      void get().refreshActive3D();
+    }, 200);
   },
 
   cycleBondOrder: async (bondId) => {
@@ -9754,6 +9760,11 @@ useWorkspaceStore.subscribe((state, prev) => {
 {
   const initSt = useWorkspaceStore.getState();
   void invokeSetNetworkProxy(initSt.networkProxyMode, initSt.networkProxyUrl);
+}
+
+/** 供自动化视觉回归与调试读取 store 状态 */
+if (typeof globalThis !== 'undefined') {
+  (globalThis as unknown as { __CARBENE_STORE__?: typeof useWorkspaceStore }).__CARBENE_STORE__ = useWorkspaceStore;
 }
 
 /** 订阅下载进度事件，把进度写入 store；返回取消函数 */

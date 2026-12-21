@@ -10191,6 +10191,174 @@ async function runAsyncArchitectureTests() {
     });
   }
 
+  // ===== 回归测试 #139（v1.0.0-rc1：宏观实验仿真 10 大基准场景物理/现象/装置全链路验收） =====
+  try {
+    const mkM = (id: string, title: string, smi: string): CanvasNode => {
+      const m = Molecule.fromSmiles(smi);
+      m.inventCoordinates();
+      const [, g] = parseV2000MolfileLocal(m.toMolfile(), id);
+      return {
+        id,
+        title,
+        kind: 'molecule' as const,
+        x: 0,
+        y: 0,
+        width: 220,
+        height: 180,
+        graph: analyzeGraphLocal(g, false).graph,
+        notes: '',
+      };
+    };
+    const baseCond = { equiv: 1, solvent: 'neat' as const, tempK: 298.15, pressureAtm: 1 };
+
+    // 1. KClO3 + MnO2 固相干烧（523 K）-> test_tube_dry + O2 气体 + MnO2 催化剂守恒
+    const kclo3 = mkM('m1_kclo3', '氯酸钾 KClO3', '[K+].[O-][Cl](=O)=O');
+    const mno2 = mkM('m1_mno2', '二氧化锰 MnO2', 'O=[Mn]=O');
+    const kcl = mkM('m1_kcl', '氯化钾 KCl', '[K+].[Cl-]');
+    const o2 = mkM('m1_o2', '氧气 O2', 'O=O');
+    const s1 = simulateMacroProcess({
+      reactants: [kclo3, mno2],
+      products: [kcl, o2],
+      conditions: { ...baseCond, solvent: 'neat', tempK: 523.15 },
+      scaleMmol: 10,
+    });
+    if (s1.recommendedApparatus !== 'test_tube_dry' || !s1.gasEvolution || s1.gasEvolution.formula !== 'O₂') {
+      throw new Error(`Scenario 1 KClO3 failed: app=${s1.recommendedApparatus}, gas=${s1.gasEvolution?.formula}`);
+    }
+    const mno2Sp = s1.species.find((sp) => sp.id === 'm1_mno2');
+    if (!mno2Sp || mno2Sp.role !== 'catalyst') {
+      throw new Error(`Scenario 1 MnO2 should be conserved catalyst, got ${mno2Sp?.role}`);
+    }
+
+    // 2. PhH + Br2 / FeBr3 -> 红棕色褪色 + HBr 气体 + FeBr3 守恒
+    const phh = mkM('m2_phh', '苯', 'c1ccccc1');
+    const br2 = mkM('m2_br2', '液溴 Br2', 'BrBr');
+    const febr3 = mkM('m2_febr3', '三溴化铁 FeBr3', 'Br[Fe](Br)Br');
+    const phbr = mkM('m2_phbr', '溴苯', 'Brc1ccccc1');
+    const hbr = mkM('m2_hbr', '溴化氢 HBr', 'Br');
+    const s2 = simulateMacroProcess({
+      reactants: [phh, br2],
+      products: [phbr, hbr],
+      catalysts: [febr3],
+      conditions: { ...baseCond, solvent: 'dcm', tempK: 298.15 },
+    });
+    if (s2.initialColor.hex === s2.finalColor.hex || !s2.gasEvolution || s2.gasEvolution.formula !== 'HBr') {
+      throw new Error(`Scenario 2 PhH+Br2 failed: color=${s2.initialColor.hex}->${s2.finalColor.hex}, gas=${s2.gasEvolution?.formula}`);
+    }
+
+    // 3. AgNO3 + NaCl 水相 -> AgCl 白色凝乳状沉淀
+    const agno3 = mkM('m3_agno3', '硝酸银 AgNO3', '[Ag+].[O-][N+](=O)[O-]');
+    const nacl = mkM('m3_nacl', '氯化钠 NaCl', '[Na+].[Cl-]');
+    const agcl = mkM('m3_agcl', '氯化银 AgCl', '[Ag]Cl');
+    const nano3 = mkM('m3_nano3', '硝酸钠 NaNO3', '[Na+].[O-][N+](=O)[O-]');
+    const s3 = simulateMacroProcess({
+      reactants: [agno3, nacl],
+      products: [agcl, nano3],
+      conditions: { ...baseCond, solvent: 'water', tempK: 298.15 },
+    });
+    if (!s3.precipitate || s3.precipitate.formula !== 'AgCl') {
+      throw new Error(`Scenario 3 AgNO3+NaCl failed: ppt=${s3.precipitate?.formula}`);
+    }
+
+    // 4. HCl + NaOH 水相中和 -> 放热温升 + pH 1.5 -> 7.0
+    const hcl = mkM('m4_hcl', '盐酸 HCl', 'Cl');
+    const naoh = mkM('m4_naoh', '氢氧化钠 NaOH', '[Na+].[OH-]');
+    const h2o = mkM('m4_h2o', '水 H2O', 'O');
+    const s4 = simulateMacroProcess({
+      reactants: [hcl, naoh],
+      products: [nacl, h2o],
+      conditions: { ...baseCond, solvent: 'water', tempK: 298.15 },
+    });
+    const ph0 = s4.timeline[0].ph;
+    const phEnd = s4.timeline[s4.timeline.length - 1].ph;
+    if (ph0 === null || phEnd === null || ph0 >= 3 || phEnd < 6) {
+      throw new Error(`Scenario 4 HCl+NaOH pH failed: ${ph0} -> ${phEnd}`);
+    }
+
+    // 5. H2O2 + MnO2 -> O2 气体 + MnO2 催化剂守恒
+    const h2o2 = mkM('m5_h2o2', '过氧化氢 H2O2', 'OO');
+    const s5 = simulateMacroProcess({
+      reactants: [h2o2],
+      products: [h2o, o2],
+      catalysts: [mno2],
+      conditions: { ...baseCond, solvent: 'water', tempK: 298.15 },
+    });
+    if (!s5.gasEvolution || s5.gasEvolution.formula !== 'O₂') {
+      throw new Error(`Scenario 5 H2O2+MnO2 failed: gas=${s5.gasEvolution?.formula}`);
+    }
+
+    // 6. 无催化拦截：PhH + Br2 暗态无催化剂 -> belowThresholdWarning + 0% 转化
+    const dedBlocked = deduceUniverseSandboxReaction([phh, br2], { ...baseCond, solvent: 'dcm', tempK: 298.15 });
+    const s6 = simulateMacroProcess({
+      reactants: [phh, br2],
+      deduction: dedBlocked,
+      conditions: { ...baseCond, solvent: 'dcm', tempK: 298.15 },
+    });
+    if (!s6.belowThresholdWarning || s6.timeline[s6.timeline.length - 1].conversionPct !== 0) {
+      throw new Error(`Scenario 6 blocked reaction failed: warn=${s6.belowThresholdWarning}, conv=${s6.timeline[s6.timeline.length - 1].conversionPct}`);
+    }
+
+    // 7. 溶剂冲突放热失控：Tf2O 置于 DMF -> solventConflictWarning fatal + 温度尖峰
+    const tf2o139 = mkM('m7_tf2o', '三氟甲磺酸酐 Tf2O', 'FC(F)(F)S(=O)(=O)OS(=O)(=O)C(F)(F)F');
+    const s7 = simulateMacroProcess({
+      reactants: [tf2o139],
+      conditions: { ...baseCond, solvent: 'dmf', tempK: 298.15 },
+    });
+    const s7PeakT = Math.max(...s7.timeline.map((p) => p.tempC));
+    if (!s7.solventConflictWarning || s7.solventConflictWarning.severity !== 'fatal' || s7PeakT <= s7.targetTempC + 4) {
+      throw new Error(`Scenario 7 Tf2O+DMF conflict failed: warn=${s7.solventConflictWarning?.severity}, peakT=${s7PeakT}`);
+    }
+
+    // 8. 非均相固-液悬浮：大蒜素 + LiOH 于无水 DMF -> heterogeneousNote
+    const allicin139 = mkM('m8_allicin', '大蒜素', 'C=CCSS(=O)CC=C');
+    const lioh139 = mkM('m8_lioh', '氢氧化锂 LiOH', '[Li+].[OH-]');
+    const s8 = simulateMacroProcess({
+      reactants: [allicin139, lioh139],
+      conditions: { ...baseCond, solvent: 'dmf', tempK: 298.15 },
+    });
+    if (!s8.heterogeneousNote || !s8.heterogeneousNote.includes('非均相')) {
+      throw new Error(`Scenario 8 Allicin+LiOH/DMF heterogeneous failed: note=${s8.heterogeneousNote}`);
+    }
+
+    // 9. 光化学反应釜：Cl2 + CH4 @ 365 nm -> photoreactor + photonInfo
+    const cl2 = mkM('m9_cl2', '氯气 Cl2', 'ClCl');
+    const ch4 = mkM('m9_ch4', '甲烷 CH4', 'C');
+    const ch3cl = mkM('m9_ch3cl', '一氯甲烷', 'CCl');
+    const s9 = simulateMacroProcess({
+      reactants: [cl2, ch4],
+      products: [ch3cl, hcl],
+      conditions: { ...baseCond, solvent: 'ccl4', tempK: 298.15, lightMode: 'uva', wavelengthNm: 365 },
+    });
+    if (s9.recommendedApparatus !== 'photoreactor' || !s9.photonInfo || s9.photonInfo.wavelengthNm !== 365) {
+      throw new Error(`Scenario 9 photoreactor failed: app=${s9.recommendedApparatus}, nm=${s9.photonInfo?.wavelengthNm}`);
+    }
+
+    // 10. 高压反应釜：N2 + 3 H2 @ 673 K, 200 atm -> autoclave
+    const n2 = mkM('m10_n2', '氮气 N2', 'N#N');
+    const h2 = mkM('m10_h2', '氢气 H2', '[H][H]');
+    const nh3 = mkM('m10_nh3', '氨气 NH3', 'N');
+    const s10 = simulateMacroProcess({
+      reactants: [n2, h2],
+      products: [nh3],
+      conditions: { ...baseCond, solvent: 'neat', tempK: 673.15, pressureAtm: 200 },
+    });
+    if (s10.recommendedApparatus !== 'autoclave' || s10.pressureAtm !== 200) {
+      throw new Error(`Scenario 10 autoclave failed: app=${s10.recommendedApparatus}, P=${s10.pressureAtm}`);
+    }
+
+    results.push({
+      name: '回归测试 #139（v1.0.0-rc1：宏观实验仿真 10 大基准场景物理/现象/装置全链路验收）',
+      ok: true,
+      detail: `10/10 pass | Tf2O+DMF peak=${s7PeakT}°C | Photo=${s9.photonInfo.wavelengthNm}nm | Het=ok | Autoclave=200atm`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #139（v1.0.0-rc1：宏观实验仿真 10 大基准场景物理/现象/装置全链路验收）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
   console.log('===== CARBENE CHEMISTRY KERNEL TEST SUITE =====');
   let failed = 0;
   for (const r of results) {

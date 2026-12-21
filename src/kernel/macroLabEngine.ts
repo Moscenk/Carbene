@@ -9,8 +9,16 @@
 
 import { computeSummary } from './localKernel';
 import { estimateWebLiteReactionDeltaG } from './webLiteChemEngine';
+import { inspectSolventReagentConflicts } from './propertyReactivityEngine';
 import type { CanvasNode, ReactionEdge } from './types';
-import type { SandboxDeductionResult, SandboxReactionConditions } from './universalReactionSandbox';
+import {
+  lightModeToDefaultWavelength,
+  normalizeLightMode,
+  wavelengthToLightMode,
+  type SandboxDeductionResult,
+  type SandboxReactionConditions,
+  type SandboxSolvent,
+} from './universalReactionSandbox';
 
 export type MacroApparatusId =
   | 'round_bottom'
@@ -18,7 +26,24 @@ export type MacroApparatusId =
   | 'schlenk_line'
   | 'test_tube_dry'
   | 'gas_collector'
-  | 'autoclave';
+  | 'autoclave'
+  | 'photoreactor';
+
+export interface MacroPhotonInfo {
+  wavelengthNm: number;
+  bandLabel: string;
+  beamHex: string;
+  photonEnergyEv: number;
+}
+
+export interface MacroSolventConflictBanner {
+  severity: 'fatal' | 'warning';
+  title: string;
+  shortReason: string;
+  recommendedSolvent: SandboxSolvent;
+  recommendedSolventLabel: string;
+  exothermicSpikeC: number;
+}
 
 export type MacroAdditionOrder =
   | 'simultaneous'
@@ -106,6 +131,9 @@ export interface MacroProcessSnapshot {
   isSolidState: boolean;
   isAqueous: boolean;
   belowThresholdWarning: string | null;
+  solventConflictWarning: MacroSolventConflictBanner | null;
+  heterogeneousNote: string | null;
+  photonInfo: MacroPhotonInfo | null;
   recommendedApparatus: MacroApparatusId;
   apparatusOptions: MacroApparatusSpec[];
   activeApparatus: MacroApparatusId;
@@ -498,6 +526,91 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
     (solventInfo.isDry && !hasLiquidNeatReactant);
   const isAqueous = solventInfo.isAqueous || reactFormulas.includes('H2O') || prodFormulas.includes('H2O');
 
+  // 1) 光化学辐照识别（条件波长 / 光照波段 / 边上光波卡）
+  const hasPhotonCard =
+    catItems.some((c) => /hν|光子|光波|photon/i.test(c.title)) ||
+    reactItems.some((r) => /hν|光子|光波|photon/i.test(r.title)) ||
+    /光催化|光化学|光卤代|光环加成|hν/i.test(`${edge?.step_label ?? ''} ${deduction?.title ?? ''}`);
+  const normLight = normalizeLightMode(conditions.lightMode);
+  const rawWavelength =
+    conditions.wavelengthNm && conditions.wavelengthNm > 0
+      ? conditions.wavelengthNm
+      : normLight !== 'dark'
+        ? lightModeToDefaultWavelength(normLight)
+        : hasPhotonCard
+          ? 365
+          : null;
+  const photonInfo: MacroPhotonInfo | null =
+    rawWavelength && rawWavelength > 0
+      ? (() => {
+          const nm = Math.round(rawWavelength);
+          const band = wavelengthToLightMode(nm);
+          const bandLabel =
+            band === 'uvc'
+              ? 'UV-C 深紫外'
+              : band === 'uvb'
+                ? 'UV-B 中紫外'
+                : band === 'uva'
+                  ? 'UV-A 近紫外'
+                  : band === 'vis'
+                    ? '可见光'
+                    : '近红外';
+          const beamHex =
+            nm < 280
+              ? '#7c3aed'
+              : nm < 315
+                ? '#6d28d9'
+                : nm < 400
+                  ? '#8b5cf6'
+                  : nm < 490
+                    ? '#3b82f6'
+                    : nm < 570
+                      ? '#10b981'
+                      : nm < 620
+                        ? '#f59e0b'
+                        : nm <= 700
+                          ? '#ef4444'
+                          : '#b91c1c';
+          return {
+            wavelengthNm: nm,
+            bandLabel,
+            beamHex,
+            photonEnergyEv: Math.round((1239.84 / nm) * 100) / 100,
+          };
+        })()
+      : null;
+
+  // 2) Stage-1 溶剂-试剂相容性冲突联动（如 Tf2O + DMF、NaH + H2O）
+  const rawConflict =
+    deduction?.solventConflict ??
+    inspectSolventReagentConflicts(reactants, solventKey as SandboxSolvent);
+  const solventConflictWarning: MacroSolventConflictBanner | null = rawConflict
+    ? {
+        severity: rawConflict.severity,
+        title: rawConflict.title,
+        shortReason: rawConflict.shortReason,
+        recommendedSolvent: rawConflict.recommendedSolvent,
+        recommendedSolventLabel: rawConflict.recommendedSolventLabel,
+        exothermicSpikeC: rawConflict.severity === 'fatal' ? 42 : 18,
+      }
+    : null;
+
+  // 3) 非均相低溶解度固-液悬浮体系检测（如无水 DMF/THF/DCM 中加入 LiOH/NaOH/K2CO3/NaH/无机氧化物等）
+  const INORGANIC_LOW_SOL_RE = /^(HLiO|LiOH|HNaO|NaOH|HKO|KOH|CK2O3|K2CO3|CCs2O3|Cs2CO3|CHNaO3|NaHCO3|HNa|NaH|MnO2|O2Mn|AlCl3|FeBr3|FeCl3|CuI|AgNO3|ClNa|NaCl|BH4Na|NaBH4|AlH4Li|LiAlH4|CaCO3|CCaO3)$/;
+  const lowSolSpecies = [...reactItems, ...catItems].filter(
+    (sp) =>
+      INORGANIC_LOW_SOL_RE.test(sp.formula) ||
+      /氢氧化锂|氢氧化钠|氢氧化钾|碳酸钾|碳酸铯|氢化钠|二氧化锰|无水碳酸钠/.test(sp.title)
+  );
+  const isOrganicAproticSolvent =
+    !isSolidState &&
+    !solventInfo.isAqueous &&
+    ['dmf', 'dmso', 'dcm', 'anhydrous_thf', 'toluene', 'acetonitrile', 'ccl4'].includes(solventKey);
+  const heterogeneousNote: string | null =
+    isOrganicAproticSolvent && lowSolSpecies.length > 0
+      ? `非均相固-液悬浮体系：${lowSolSpecies.map((s) => s.title).join('、')} 在${solventInfo.name}中溶解度极低，体系呈悬浮液且受固-液界面传质限制（需高速搅拌）`
+      : null;
+
   // 检查是否未达热分解温度阈值，或当前条件引擎判定无反应
   let belowThresholdWarning: string | null = null;
   if (reactFormulas.some((f) => f === 'ClKO3' || f === 'KClO3' || f === 'ClNaO3' || f === 'NaClO3')) {
@@ -580,13 +693,15 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
       ? 'autoclave'
       : isSolidState
         ? 'test_tube_dry'
-        : gasEvolution
-          ? 'gas_collector'
-          : targetTempC >= solventInfo.bpC - 5
-            ? 'reflux_condenser'
-            : solventKey === 'anhydrous_thf'
-              ? 'schlenk_line'
-              : 'round_bottom';
+        : photonInfo
+          ? 'photoreactor'
+          : gasEvolution
+            ? 'gas_collector'
+            : targetTempC >= solventInfo.bpC - 5
+              ? 'reflux_condenser'
+              : solventKey === 'anhydrous_thf'
+                ? 'schlenk_line'
+                : 'round_bottom';
 
   const activeApparatus = apparatusOverride ?? recommendedApparatus;
 
@@ -597,6 +712,15 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
       subtitle: '常规液相控温反应',
       recommended: recommendedApparatus === 'round_bottom',
       reason: '适用于常压液相均相/沉淀反应，配温度计与浴槽控温',
+    },
+    {
+      id: 'photoreactor',
+      name: '光化学反应釜（LED / 汞灯）',
+      subtitle: '波长精准辐照控温',
+      recommended: recommendedApparatus === 'photoreactor',
+      reason: photonInfo
+        ? `体系启用 ${photonInfo.wavelengthNm} nm (${photonInfo.bandLabel}) 辐照，需石英套管与波长匹配光源`
+        : '适用于光催化与自由基光化学反应，配备石英套管与冷阱',
     },
     {
       id: 'test_tube_dry',
@@ -694,9 +818,13 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
     const conversionPct = Math.round(eqConversionPct * fracComplete * 10) / 10;
     const dConv = Math.max(0, (conversionPct - prevConv) / 100);
 
-    // 真实反应放热 ΔQ = -ΔH * Δn (J)
+    // 真实反应放热 ΔQ = -ΔH * Δn (J)；若触发溶剂-试剂剧烈副反应（如 Tf2O + DMF 成盐放热），叠加早期放热失控脉冲
     const reactedMmolDelta = (scaleMmol / baseCoeff) * dConv;
-    const heatReleasedJ = -(deltaGKjMol ?? -40) * reactedMmolDelta; // kJ/mol * mmol = J
+    let heatReleasedJ = -(deltaGKjMol ?? -40) * reactedMmolDelta; // kJ/mol * mmol = J
+    if (solventConflictWarning && dt > 0 && progress <= 0.35) {
+      const spikeProgress = Math.exp(-Math.pow((progress - 0.1) / 0.08, 2));
+      heatReleasedJ += solventConflictWarning.exothermicSpikeC * heatCapacityJK * spikeProgress * 0.28;
+    }
     if (dt > 0) {
       const dTHeat = heatReleasedJ / heatCapacityJK;
       const dTCool = -coolingRate * (curTempC - bathTempC) * dt;
@@ -774,6 +902,14 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
     kind: 'start',
     text: `按 ${scaleMmol} mmol 规模投料（${solventInfo.name}，目标 ${targetTempC} °C，${pressureAtm} atm）`,
   });
+  if (solventConflictWarning) {
+    eventLog.push({
+      timeSec: Math.round(totalDurationSec * 0.08),
+      timeLabel: formatMacroTime(totalDurationSec * 0.08),
+      kind: 'warning',
+      text: `溶剂冲突失控警报：${solventConflictWarning.title}（${solventConflictWarning.shortReason}），建议切换至 ${solventConflictWarning.recommendedSolventLabel}`,
+    });
+  }
   if (belowThresholdWarning) {
     eventLog.push({ timeSec: 0, timeLabel: '0 s', kind: 'warning', text: belowThresholdWarning });
   } else {
@@ -826,6 +962,11 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
 
   // 风险预警
   const hazardWarnings: string[] = [];
+  if (solventConflictWarning) {
+    hazardWarnings.push(
+      `溶剂不兼容警报（${solventConflictWarning.severity === 'fatal' ? '严重' : '警告'}）：${solventConflictWarning.title} — ${solventConflictWarning.shortReason}。建议改用 ${solventConflictWarning.recommendedSolventLabel}`
+    );
+  }
   const maxTempC = Math.max(...timeline.map((p) => p.tempC));
   if (maxTempC - bathTempC >= 20) {
     hazardWarnings.push(`剧烈放热风险：理论绝热温升可达 +${(maxTempC - bathTempC).toFixed(1)} °C，建议分批/滴加投料并配冰浴控温`);
@@ -874,11 +1015,13 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
       ? `气体逸出：${gasEvolution.name} (${gasEvolution.formula}↑)，终点累计约 ${timeline[timeline.length - 1].gasVolumeMl} mL`
       : '气体逸出：无明显气体生成',
     precipitate ? `沉淀生成：${precipitate.name}（${precipitate.note}）` : '沉淀生成：无明显沉淀析出',
+    ...(photonInfo ? [`光化学辐照：${photonInfo.wavelengthNm} nm (${photonInfo.bandLabel}，E = ${photonInfo.photonEnergyEv} eV)`] : []),
+    ...(heterogeneousNote ? [heterogeneousNote] : []),
     `动力学半衰期：t½ ≈ ${halfLifeLabel}（总模拟窗口 ${formatMacroTime(totalDurationSec)}）`,
   ];
 
   const elnMarkdown = [
-    `# 宏观实验记录单（Carbene v0.9）`,
+    `# 宏观实验记录单（Carbene v1.0）`,
     `- **反应**：${reactionTitle}`,
     `- **方程式**：${equationText}`,
     `- **条件**：${solventInfo.name} · ${targetTempC} °C · ${pressureAtm} atm · 规模 ${scaleMmol} mmol`,
@@ -897,6 +1040,9 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
     isSolidState,
     isAqueous,
     belowThresholdWarning,
+    solventConflictWarning,
+    heterogeneousNote,
+    photonInfo,
     recommendedApparatus,
     apparatusOptions,
     activeApparatus,

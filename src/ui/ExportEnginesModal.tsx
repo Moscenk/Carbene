@@ -31,7 +31,7 @@ import { generateMultistepElnMarkdown } from '../kernel/dagAndExport';
 import { exportCanvasToCdxml } from '../kernel/cdxmlCodec';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
-async function svgToPngDataUrl(svgString: string, scale = 3): Promise<string> {
+async function svgToPngDataUrl(svgString: string, scale = 3, transparent = false): Promise<string> {
   return new Promise((resolve, reject) => {
     const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -45,8 +45,10 @@ async function svgToPngDataUrl(svgString: string, scale = 3): Promise<string> {
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('无法创建 2D Canvas');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, w, h);
+        if (!transparent) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+        }
         ctx.scale(scale, scale);
         ctx.drawImage(img, 0, 0);
         resolve(canvas.toDataURL('image/png'));
@@ -82,6 +84,7 @@ export const ExportEnginesModal: React.FC = () => {
   const [pubShowFormulas, setPubShowFormulas] = useState(true);
   const [pubShowTitle, setPubShowTitle] = useState(true);
   const [pubStrokeWidth, setPubStrokeWidth] = useState<number>(1.8);
+  const [pngTransparent, setPngTransparent] = useState(false);
   const [sopLang, setSopLang] = useState<'en-si' | 'zh-sop'>('en-si');
   const [svgPreview, setSvgPreview] = useState('');
   const [chemfig, setChemfig] = useState('');
@@ -160,9 +163,13 @@ export const ExportEnginesModal: React.FC = () => {
   const handleCopyPng = async () => {
     if (!svgPreview) return;
     try {
-      const png = await svgToPngDataUrl(svgPreview, 3);
+      const png = await svgToPngDataUrl(svgPreview, 3, pngTransparent);
       await copyPngToClipboard(png);
-      flash('已写入 3x 高 DPI PNG 到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT / Typora');
+      flash(
+        pngTransparent
+          ? '已写入 3x 透明底高 DPI PNG 到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT / Keynote'
+          : '已写入 3x 高 DPI PNG 到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT / Typora'
+      );
     } catch (e) {
       setNotice({ text: e instanceof Error ? e.message : '写入剪贴板失败', kind: 'error' });
     }
@@ -170,7 +177,7 @@ export const ExportEnginesModal: React.FC = () => {
 
   const handleSaveSmartPng = async () => {
     if (!svgPreview || !activeNode) return;
-    const png = await svgToPngDataUrl(svgPreview, 3);
+    const png = await svgToPngDataUrl(svgPreview, 3, pngTransparent);
     const safeName = activeNode.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'molecule';
     await saveSmartPngFile(`${safeName}_smart.png`, png, JSON.stringify(activeNode.graph));
     flash('已导出 Smart-PNG（内嵌 CarbeneGraph 元数据，日后拖回画布即可 100% 还原编辑）');
@@ -531,6 +538,30 @@ export const ExportEnginesModal: React.FC = () => {
                 >
                   <ClipboardCopy className="w-3.5 h-3.5" />
                   复制高 DPI PNG（贴入 Word/PPT）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPngTransparent((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md font-medium border ${
+                    pngTransparent ? 'cb-pill-accent' : 'cb-btn-secondary'
+                  }`}
+                  title="切换 3x PNG 复制与 Smart-PNG 导出的透明背景"
+                >
+                  {pngTransparent ? '✓ 透明背景' : '透明背景'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    svgPreview
+                      ? void copyTextToClipboard(svgPreview).then(() =>
+                          flash('已复制 ACS 规范矢量 SVG 到系统剪贴板')
+                        )
+                      : undefined
+                  }
+                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-medium"
+                >
+                  <Copy className="w-3.5 h-3.5 text-emerald-400" />
+                  复制 SVG
                 </button>
                 <button
                   type="button"
