@@ -1340,16 +1340,51 @@ const EXACT_EN_TO_ZH: Record<string, string> = {
   buckminsterfullerene: '富勒烯 (C60)',
   fullerene: '富勒烯',
   'fullerene-c60': '富勒烯 (C60)',
+  'fullerene c60': '富勒烯 (C60)',
+  '(c60-ih)[5,6]fullerene': '富勒烯 (C60)',
+  '(c70-d5h(6))[5,6]fullerene': '富勒烯 (C70)',
+  'fullerene-c70': '富勒烯 (C70)',
+  'fullerene c70': '富勒烯 (C70)',
   hexahelicene: '六螺烯',
   '[6]helicene': '六螺烯',
+  '(6)helicene': '六螺烯',
   pentahelicene: '五螺烯',
+  '[5]helicene': '五螺烯',
+  '(5)helicene': '五螺烯',
   heptahelicene: '七螺烯',
+  '[7]helicene': '七螺烯',
+  '(7)helicene': '七螺烯',
+  tetrahelicene: '四螺烯',
+  '[4]helicene': '四螺烯',
+  '(4)helicene': '四螺烯',
   cholesterol: '胆固醇',
   adamantane: '金刚烷',
+  cubane: '立方烷',
+  dodecahedrane: '正十二面体烷',
+  triptycene: '三蝶烯',
+  twistane: '扭烷',
+  barrelene: '桶烯',
+  bullvalene: '瞬烯',
+  norbornane: '降冰片烷',
+  camphor: '樟脑',
+  menthol: '薄荷醇',
+  morphine: '吗啡',
+  quinine: '奎宁',
+  sucrose: '蔗糖',
+  ferrocene: '二茂铁',
+  azulene: '薁',
+  perylene: '苝',
+  ovalene: '卵苯',
+  fluorene: '芴',
+  carbazole: '咔唑',
+  acridine: '吖啶',
+  acenaphthylene: '苊烯',
   coronene: '晕苯',
   pyrene: '芘',
   chrysene: '䓛',
   triphenylene: '三亚苯',
+  'benzo[a]pyrene': '苯并[a]芘',
+  '1,3-cyclopentadiene': '环戊二烯',
   'toluene (methylbenzene)': '甲苯',
   toluene: '甲苯',
   phenol: '苯酚',
@@ -1775,6 +1810,19 @@ export function translateIupacEnToZh(enName: string): string {
   if (!raw) return raw;
   const exact = EXACT_EN_TO_ZH[raw.toLowerCase()];
   if (exact) return exact;
+
+  // 通用富勒烯规范名："(C60-Ih)[5,6]fullerene" / "(C70-D5h(6))[5,6]fullerene" 等
+  const fullereneMatch = raw.match(/^\(C(\d+)-[^)]+\)\[5,6\]fullerene$/i);
+  if (fullereneMatch) {
+    return `富勒烯 (C${fullereneMatch[1]})`;
+  }
+  // 通用螺烯规范名："[6]helicene" / "(6)Helicene" / "[7]helicene" 等
+  const heliceneMatch = raw.match(/^[\[(](\d+)[\])]\s*helicene$/i);
+  if (heliceneMatch) {
+    const n = Number(heliceneMatch[1]);
+    const zhNum = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'][n];
+    return zhNum ? `${zhNum}螺烯` : `${n}螺烯`;
+  }
 
   // 处理分号分隔的水合物或多组分名（如 "2-methylbenzenesulfonic acid;hydrate"）
   if (raw.includes(';')) {

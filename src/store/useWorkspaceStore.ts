@@ -2543,12 +2543,65 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   closeNodeEditor: () => {
+    const { editingNodeId, doc } = get();
     set({
       editingNodeId: null,
       draftArrows: [],
       mechanismError: null,
       statusMessage: '已返回可计算无限合成画布',
     });
+    // 若手绘退出时检测到明显不规则的键长或歪斜多边形（如手绘环戊二烯），自动执行 2D 几何规整（等键长/等内角）
+    if (editingNodeId) {
+      const target = doc.nodes.find((n) => n.id === editingNodeId);
+      if (target && target.graph.atoms.length >= 3 && target.graph.bonds.length >= 2) {
+        const hasSpecial =
+          target.graph.atoms.some((a) => Boolean(a.superatom_label) || Boolean(a.r_group_label)) ||
+          target.graph.bonds.some(
+            (b) => b.bond_style === 'Dashed' || b.bond_style === 'Dative' || Boolean(b.query_type)
+          ) ||
+          Boolean(target.graph.coordination);
+        if (!hasSpecial) {
+          const atomPos = new Map(target.graph.atoms.map((a) => [a.id, a.pos_2d]));
+          const lengths = target.graph.bonds
+            .map((b) => {
+              const p1 = atomPos.get(b.from);
+              const p2 = atomPos.get(b.to);
+              return p1 && p2 ? Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) : 0;
+            })
+            .filter((d) => d > 1e-3);
+          if (lengths.length >= 2) {
+            const minL = Math.min(...lengths);
+            const maxL = Math.max(...lengths);
+            const isDistorted = maxL / Math.max(1e-3, minL) > 1.18 || minL < 24 || maxL > 86;
+            if (isDistorted) {
+              const targetId = editingNodeId;
+              const snapRev = target.graph.revision;
+              void clean2DGraphWorker(target.graph)
+                .then((cleaned) => {
+                  set((s) => ({
+                    doc: {
+                      ...s.doc,
+                      nodes: s.doc.nodes.map((n) => {
+                        if (n.id !== targetId || n.graph.revision !== snapRev) return n;
+                        const nextG = cloneGraph(n.graph);
+                        nextG.atoms.forEach((a) => {
+                          if (cleaned[a.id]) a.pos_2d = cleaned[a.id];
+                        });
+                        applyCageLayoutToGraph(nextG);
+                        nextG.revision += 1;
+                        return { ...n, graph: nextG };
+                      }),
+                    },
+                  }));
+                })
+                .catch(() => {
+                  // 忽略后台 2D 规整异常
+                });
+            }
+          }
+        }
+      }
+    }
   },
 
   moveNode: (nodeId, x, y) => {
@@ -3023,6 +3076,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           } catch {
             analyzedGraph = cloned;
           }
+          if (!hasSpecialDrawingFeatures && analyzedGraph.atoms.length >= 3) {
+            try {
+              const cleaned = await clean2DGraphWorker(analyzedGraph);
+              analyzedGraph.atoms.forEach((a) => {
+                if (cleaned[a.id]) a.pos_2d = cleaned[a.id];
+              });
+            } catch {
+              // 保留当前 2D 坐标
+            }
+          }
         }
         analyzedGraph.id = node.graph.id;
         analyzedGraph.revision = nextRev;
@@ -3250,6 +3313,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     void get().refreshActive3D();
     if (heatmapMode === 'fukui-nuc' || heatmapMode === 'fukui-elec') {
       get().setHeatmapMode(heatmapMode);
+    } else if (get().computeSettings.autoOptimizeOnCanvasUpdate) {
+      const optIds = recomputed.nodes
+        .filter((n) => n.graph.atoms.length > 0)
+        .map((n) => n.id);
+      if (optIds.length > 0) {
+        void get().enqueueNodesForOptimization(optIds, { kind: 'optimize', force: false });
+      }
     }
   },
 
@@ -10420,7 +10490,10 @@ async function runNodesOptimizationQueue(
     const node = initState.doc.nodes.find((n) => n.id === id);
     if (!node || node.graph.atoms.length === 0) return false;
     if (!force) {
-      if (estimateTotalAtomCount(node.graph) > initState.computeSettings.autoOptimizeMaxAtoms) {
+      const effectiveMaxAtoms = isTauriRuntime()
+        ? initState.computeSettings.autoOptimizeMaxAtoms
+        : Math.max(100, initState.computeSettings.autoOptimizeMaxAtoms);
+      if (estimateTotalAtomCount(node.graph) > effectiveMaxAtoms) {
         return false;
       }
       const fp = computeGraphChemFingerprint(node.graph, effectiveSolvent, method);

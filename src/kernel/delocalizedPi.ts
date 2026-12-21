@@ -172,9 +172,44 @@ export function analyzeDelocalizedPiSystems(graph: ChemGraph): DelocalizedPiAnal
     adj.get(b.to)?.push({ to: b.from, bond: b });
   }
 
+  // 识别封闭三维多面体碳笼（如 C60/C70 等富勒烯家族：连通重原子 >= 20 且全部重原子度 >= 3、无边界 CH 原子）：
+  // 富勒烯是曲率显著的三维球面笼体系，双键主要局域于 6-6 稠合边，2D 规范画法保留 Kekulé 双键而不画平面苯环虚线圆圈。
+  const closedPolyhedralCageAtomIds = new Set<number>();
+  {
+    const heavyIds = graph.atoms.filter((a) => a.atomic_num !== 1).map((a) => a.id);
+    const visited = new Set<number>();
+    for (const seed of heavyIds) {
+      if (visited.has(seed)) continue;
+      const comp: number[] = [];
+      const q = [seed];
+      visited.add(seed);
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        comp.push(cur);
+        for (const e of adj.get(cur) ?? []) {
+          const nb = atomMap.get(e.to);
+          if (nb && nb.atomic_num !== 1 && !visited.has(e.to)) {
+            visited.add(e.to);
+            q.push(e.to);
+          }
+        }
+      }
+      if (comp.length >= 20) {
+        const allDeg3Plus = comp.every((id) => {
+          const deg = (adj.get(id) ?? []).filter((e) => (atomMap.get(e.to)?.atomic_num ?? 0) > 1).length;
+          return deg >= 3;
+        });
+        if (allDeg3Plus) {
+          for (const id of comp) closedPolyhedralCageAtomIds.add(id);
+        }
+      }
+    }
+  }
+
   // 1. 环状芳香体系（Hückel 4n+2）
   const rawAromatic = classifyHuckelRings(graph)
     .filter((r) => r.classification === 'aromatic')
+    .filter((r) => !r.atomIds.every((id) => closedPolyhedralCageAtomIds.has(id)))
     .sort((a, b) => a.size - b.size);
 
   const selectedRings: typeof rawAromatic = [];

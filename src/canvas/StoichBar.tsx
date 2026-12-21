@@ -38,6 +38,14 @@ export const StoichBar: React.FC = () => {
   const autoBalanceEdge = useWorkspaceStore((s) => s.autoBalanceEdge);
   const selectNode = useWorkspaceStore((s) => s.selectNode);
   const openWorkbenchModal = useWorkspaceStore((s) => s.openWorkbenchModal);
+  const unitAmount = useWorkspaceStore((s) => s.unitAmount);
+  const unitMass = useWorkspaceStore((s) => s.unitMass);
+  const formatAmount = (mmol: number) =>
+    unitAmount === 'mol' ? `${(mmol / 1000).toFixed(4)}mol` : `${mmol.toFixed(1)}mmol`;
+  const formatMass = (massG: number | null | undefined) => {
+    if (massG == null || !Number.isFinite(massG)) return '—';
+    return unitMass === 'mg' ? `${(massG * 1000).toFixed(1)}mg` : `${massG.toFixed(2)}g`;
+  };
   const showStoichBar = useWorkspaceStore((s) => s.showStoichBar);
   const toggleStoichBar = useWorkspaceStore((s) => s.toggleStoichBar);
 
@@ -418,19 +426,24 @@ export const StoichBar: React.FC = () => {
                             type="number"
                             step="any"
                             min="0.01"
-                            value={r.mass_g ?? 1}
+                            value={
+                              unitMass === 'mg'
+                                ? Math.round(((r.mass_g ?? 1) * 1000) * 100) / 100
+                                : (r.mass_g ?? 1)
+                            }
                             onChange={(e) => {
                               const v = parseFloat(e.target.value);
                               if (!Number.isNaN(v) && v > 0) {
-                                void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { mass_g: v });
+                                const massG = unitMass === 'mg' ? v / 1000 : v;
+                                void updateEdgeStoichEntry(edge.id, 'reactants', r.node_id, { mass_g: massG });
                               }
                             }}
                             className="w-14 px-1 py-0.5"
                           />
-                          g
+                          {unitMass}
                         </label>
                       )}
-                      <span className="text-[var(--cb-ink-muted)]">{r.moles_mmol.toFixed(1)}mmol</span>
+                      <span className="text-[var(--cb-ink-muted)]">{formatAmount(r.moles_mmol)}</span>
                       {rNode && <span className="text-[var(--cb-ink-muted)] hidden xl:inline">({formatDisplayFormulaSubscript(rNode.graph)})</span>}
                     </div>
                   );
@@ -521,8 +534,8 @@ export const StoichBar: React.FC = () => {
                       >
                         {pNode?.title || p.node_id}
                       </button>
-                      <span className="text-[var(--cb-ink)] font-semibold">{p.mass_g?.toFixed(2) ?? '—'}g</span>
-                      <span className="text-[var(--cb-ink-muted)]">{p.moles_mmol.toFixed(1)}mmol</span>
+                      <span className="text-[var(--cb-ink)] font-semibold">{formatMass(p.mass_g)}</span>
+                      <span className="text-[var(--cb-ink-muted)]">{formatAmount(p.moles_mmol)}</span>
                       {pNode && <span className="text-[var(--cb-ink-muted)] hidden xl:inline">({formatDisplayFormulaSubscript(pNode.graph)})</span>}
                     </div>
                   );

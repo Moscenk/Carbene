@@ -300,6 +300,8 @@ export const InfiniteCanvas: React.FC = () => {
   const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
   const setCustomAtomDisplay = useWorkspaceStore((s) => s.setCustomAtomDisplay);
   const setHeatmapMode = useWorkspaceStore((s) => s.setHeatmapMode);
+  const unitTemp = useWorkspaceStore((s) => s.unitTemp);
+  const unitPressure = useWorkspaceStore((s) => s.unitPressure);
   const viewportLayoutMode = useWorkspaceStore((s) => s.viewportLayoutMode);
   const setViewportLayoutMode = useWorkspaceStore((s) => s.setViewportLayoutMode);
 
@@ -402,12 +404,21 @@ export const InfiniteCanvas: React.FC = () => {
     };
   }, []);
   const [ratioDraft, setRatioDraft] = useState<string>('');
-  const [tempUnit, setTempUnit] = useState<'K' | 'C' | 'F'>('K');
+  const [tempUnit, setTempUnit] = useState<'K' | 'C' | 'F'>(() => unitTemp);
   const [tempDraft, setTempDraft] = useState<string>(() => String(sandboxConditions.tempK));
   const [isTempFocused, setIsTempFocused] = useState(false);
-  const [pressureUnit, setPressureUnit] = useState<'atm' | 'bar' | 'kPa' | 'MPa'>('atm');
+  const [pressureUnit, setPressureUnit] = useState<'atm' | 'bar' | 'kPa' | 'MPa'>(() => unitPressure);
   const [pressureDraft, setPressureDraft] = useState<string>(() => String(sandboxConditions.pressureAtm ?? 1.0));
   const [isPressureFocused, setIsPressureFocused] = useState(false);
+
+  // 响应设置面板中的默认温度/压力单位制变更，立即同步框选悬浮条件条的显示单位与数值换算
+  useEffect(() => {
+    setTempUnit(unitTemp);
+  }, [unitTemp]);
+
+  useEffect(() => {
+    setPressureUnit(unitPressure);
+  }, [unitPressure]);
 
   const pressureAtmToUnitValue = (atm: number, unit: 'atm' | 'bar' | 'kPa' | 'MPa'): number => {
     const raw =

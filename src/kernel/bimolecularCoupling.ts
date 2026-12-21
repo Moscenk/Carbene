@@ -576,6 +576,35 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
     bondByPair.set(`${b.to}-${b.from}`, b);
   }
 
+  // 预计算所有属于 3–8 元环的化学键集合，使稠环芳烃（六螺烯/菲/芘/晕苯/三亚苯等）在任意 Kekulé 共振式下
+  // 都能正确识别属于相邻稠环的 C=C 共享/延伸双键，不再误把 sp² 稠环碳判为打断共轭。
+  const ringBondIds = new Set<number>();
+  for (const b of graph.bonds) {
+    const aFrom = atomMap.get(b.from);
+    const aTo = atomMap.get(b.to);
+    if (!aFrom || !aTo || aFrom.atomic_num === 1 || aTo.atomic_num === 1) continue;
+    const dist = new Map<number, number>([[b.from, 0]]);
+    const queue: number[] = [b.from];
+    let foundShortCycle = false;
+    while (queue.length > 0 && !foundShortCycle) {
+      const cur = queue.shift()!;
+      const d = dist.get(cur)!;
+      if (d >= 7) continue;
+      for (const e of adj.get(cur) ?? []) {
+        if (e.bond.id === b.id) continue;
+        if (e.to === b.to) {
+          foundShortCycle = true;
+          break;
+        }
+        if (!dist.has(e.to)) {
+          dist.set(e.to, d + 1);
+          queue.push(e.to);
+        }
+      }
+    }
+    if (foundShortCycle) ringBondIds.add(b.id);
+  }
+
   // 判断原子在指定环中是否可参与连续 p 轨道共轭，并返回其 π 电子贡献（null 表示打断共轭）
   const atomPiContribution = (atomId: number, ringSet: Set<number>): number | null => {
     const a = atomMap.get(atomId);
@@ -599,14 +628,23 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
     }
 
     // 环内全单键：检查环外双键、电荷或杂原子孤对电子
-    const exoDouble = exoEdges.find((e) => e.bond.order === 2);
+    const exoDouble = exoEdges.find((e) => e.bond.order === 2 || e.bond.is_aromatic);
     if (exoDouble) {
-      // 环外 C=O / C=S / C=N 极化（如吡啶酮、环庚三烯酮）贡献 0 π 电子
       const exoAtom = atomMap.get(exoDouble.to);
+      // 稠环芳烃/杂芳烃中属于相邻环的共享/延伸 C=C / C=N 双键：该原子本身是 sp² 共轭中心，贡献 1 π 电子
+      if (
+        ringBondIds.has(exoDouble.bond.id) &&
+        exoAtom &&
+        (exoAtom.atomic_num === 6 || exoAtom.atomic_num === 7)
+      ) {
+        if (a.atomic_num === 6 && a.formal_charge === 0) return 1;
+        if (a.atomic_num === 7 && (a.formal_charge === 0 || a.formal_charge === 1)) return 1;
+      }
+      // 环外 C=O / C=S / C=N 极化（如吡啶酮、环庚三烯酮）贡献 0 π 电子
       if (a.atomic_num === 6 && exoAtom && (exoAtom.atomic_num === 8 || exoAtom.atomic_num === 16 || exoAtom.atomic_num === 7)) {
         return 0;
       }
-      // 环外 S=O / P=O 砜/亚砜打断共轭
+      // 环外端基 =CH2 或 S=O / P=O 砜/亚砜打断共轭
       return null;
     }
 
@@ -701,9 +739,20 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
                   if (bd.order >= 2 || bd.is_aromatic) hasInRingPiBond = true;
                 }
               }
-              // 纯饱和单键杂原子环（如 P4S3 的 P-P-P / P-S-P-P-S、P4、S5 等）既无环内 π 键也无空 p 轨道受体，
-              // 孤对电子全部处于满占据 sp³ 轨道，绝非休克尔共轭芳香环（而硼嗪 B3N3H6 含空 p 轨道 B 仍可正确识别）。
-              if (!hasInRingPiBond && !hasEmptyPOrbital) {
+              // 稠环芳烃/杂芳烃（如卵苯、咔唑中心五元环、三亚苯中心环）在特定 Kekulé 式下可能所有 C=C 双键
+              // 均落在相邻稠环内，但环碳本身仍通过相邻环内双键保持 sp² 杂化与连续 p 轨道共轭；
+              // 而纯饱和单键杂原子环（如 P4S3、P4、S5）既无环内 π 键也无相邻环内 π 键，绝非芳香环。
+              const hasFusedRingPiBond =
+                hasInRingPiBond ||
+                path.some((aid) =>
+                  (adj.get(aid) ?? []).some(
+                    (e) =>
+                      !ringSet.has(e.to) &&
+                      (e.bond.order >= 2 || e.bond.is_aromatic) &&
+                      ringBondIds.has(e.bond.id)
+                  )
+                );
+              if (!hasFusedRingPiBond && !hasEmptyPOrbital) {
                 conjugated = false;
               }
               let classification: HuckelRingClass = 'nonaromatic';

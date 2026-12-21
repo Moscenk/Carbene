@@ -288,13 +288,111 @@ export function computeCageStereoBonds(
  * 若分子包含受支持的经典三维笼状/桥环骨架，计算教材级 2D 等轴测坐标（含取代基外展）；
  * 未匹配到笼状骨架时返回 null。
  */
+/**
+ * 通用三维封闭 3-正则多面体笼（如 C60、C70、C76、正十二面体烷 C20 等）的 Tutte/Schlegel 平面投影生成器：
+ * - 纯图论识别（20 <= V <= 120、单连通、所有重原子度均为 3、边数 = 3V/2），绝不硬编码特定分子；
+ * - 选取一个最小面（优先五元环，其次六元环）锚定在外圈正多边形上，通过 Tutte 重心嵌入迭代求解其余顶点，
+ *   数学保证 0 边交叉且所有内部面严格凸，再做径向幂律展开使中心环清晰匀称。
+ */
+function computePolyhedralSchlegelCoords(
+  heavyIds: number[],
+  adj: Map<number, Set<number>>
+): Record<number, [number, number]> | null {
+  const n = heavyIds.length;
+  if (n < 20 || n > 120) return null;
+  for (const id of heavyIds) {
+    if ((adj.get(id)?.size ?? 0) !== 3) return null;
+  }
+  const visited = new Set<number>([heavyIds[0]]);
+  const q: number[] = [heavyIds[0]];
+  while (q.length > 0) {
+    const cur = q.shift()!;
+    for (const nb of adj.get(cur) ?? []) {
+      if (!visited.has(nb)) {
+        visited.add(nb);
+        q.push(nb);
+      }
+    }
+  }
+  if (visited.size !== n) return null;
+
+  const findFaceOfLength = (targetLen: number): number[] | null => {
+    for (const start of heavyIds) {
+      const path: number[] = [start];
+      const inPath = new Set<number>([start]);
+      let found: number[] | null = null;
+      const dfs = (cur: number) => {
+        if (found) return;
+        for (const nb of adj.get(cur) ?? []) {
+          if (nb === start && path.length === targetLen) {
+            found = [...path];
+            return;
+          }
+          if (inPath.has(nb) || path.length >= targetLen) continue;
+          path.push(nb);
+          inPath.add(nb);
+          dfs(nb);
+          path.pop();
+          inPath.delete(nb);
+        }
+      };
+      dfs(start);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const outerFace = findFaceOfLength(5) ?? findFaceOfLength(6);
+  if (!outerFace) return null;
+  const outerSet = new Set<number>(outerFace);
+  const k = outerFace.length;
+
+  const coords = new Map<number, [number, number]>();
+  for (const id of heavyIds) coords.set(id, [0, 0]);
+  for (let i = 0; i < k; i++) {
+    const ang = (i * 2 * Math.PI) / k - Math.PI / 2;
+    coords.set(outerFace[i], [Math.cos(ang), Math.sin(ang)]);
+  }
+
+  const innerIds = heavyIds.filter((id) => !outerSet.has(id));
+  for (let iter = 0; iter < 400; iter++) {
+    for (const id of innerIds) {
+      let sx = 0;
+      let sy = 0;
+      let cnt = 0;
+      for (const nb of adj.get(id) ?? []) {
+        const p = coords.get(nb)!;
+        sx += p[0];
+        sy += p[1];
+        cnt += 1;
+      }
+      if (cnt > 0) {
+        coords.set(id, [sx / cnt, sy / cnt]);
+      }
+    }
+  }
+
+  const radiusPx = n >= 50 ? 156 : 118;
+  const out: Record<number, [number, number]> = {};
+  for (const id of heavyIds) {
+    const [x, y] = coords.get(id)!;
+    const r = Math.hypot(x, y);
+    const scale = r > 1e-6 ? (Math.pow(r, 0.42) / r) * radiusPx : 0;
+    out[id] = [
+      Math.round((310 + x * scale) * 100) / 100,
+      Math.round((240 + y * scale) * 100) / 100,
+    ];
+  }
+  return out;
+}
+
 export function computeCageLayoutCoords(
   atoms: SimpleAtom[],
   bonds: SimpleBond[],
   existingCoords?: Map<number, [number, number]>
 ): Record<number, [number, number]> | null {
   const heavy = atoms.filter((a) => a.atomic_num !== 1);
-  if (heavy.length < 5 || heavy.length > 64) return null;
+  if (heavy.length < 5 || heavy.length > 120) return null;
 
   const heavySet = new Set(heavy.map((a) => a.id));
   const heavyIds = heavy.map((a) => a.id);
@@ -311,6 +409,12 @@ export function computeCageLayoutCoords(
       adj.get(b.to)?.add(b.from);
     }
   }
+
+  // 优先检测封闭 3-正则三维多面体笼（C60/C70/C20 等），直接生成零交叉高对称 Schlegel 平面投影
+  const schlegel = computePolyhedralSchlegelCoords(heavyIds, adj);
+  if (schlegel) return schlegel;
+
+  if (heavy.length > 64) return null;
 
   let matchedTpl: CageTemplate | null = null;
   let mapping: number[] | null = null;

@@ -39,7 +39,7 @@ export interface ComputeEngineSettings {
 
 export const DEFAULT_COMPUTE_ENGINE_SETTINGS: ComputeEngineSettings = {
   autoOptimizeOnCanvasUpdate: true,
-  autoOptimizeMaxAtoms: 50,
+  autoOptimizeMaxAtoms: 100,
   threadMode: 'smart',
   manualThreads: 4,
   maxConcurrency: 2,

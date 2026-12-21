@@ -482,7 +482,15 @@ export async function resolveStructureName(
           // 标题优先采用常用名（PubChem Title），无常用名时采用系统 IUPAC 命名，副标题保留系统 IUPAC 名
           const nameEn = cleanIupac || cleanTitle || fallbackSys.nameEn;
           const preferredTitleEn = cleanTitle || cleanIupac || fallbackSys.nameEn;
-          const nameZh = translateIupacEnToZh(preferredTitleEn);
+          const translatedPref = translateIupacEnToZh(preferredTitleEn);
+          const translatedIupac = cleanIupac ? translateIupacEnToZh(cleanIupac) : '';
+          const nameZh = hasChineseChars(translatedPref)
+            ? translatedPref
+            : hasChineseChars(translatedIupac)
+              ? translatedIupac
+              : hasChineseChars(fallbackSys.nameZh)
+                ? fallbackSys.nameZh
+                : translatedPref;
           const commonNameEn =
             cleanTitle && cleanTitle.toLowerCase() !== nameEn.toLowerCase()
               ? cleanTitle
