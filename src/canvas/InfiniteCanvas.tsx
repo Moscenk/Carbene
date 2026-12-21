@@ -2594,36 +2594,110 @@ export const InfiniteCanvas: React.FC = () => {
                 {/* 主反应正交直线干线（展开中间体时拆分为「反应物 ──▸ [中间体] ──▸ 产物」两段正交线） */}
                 {Boolean(expandedIntermediateShifts[edge.id]) &&
                 (edgeIntermediatesMap.get(edge.id)?.length ?? 0) > 0 ? (() => {
-                  const intMx = (leftJuncX + rightJuncX) / 2;
-                  const intMy = (effectiveRyMid + pyMid) / 2;
+                  const edgeIntsForLine = edgeIntermediatesMap.get(edge.id) ?? [];
+                  const intCardCount = edgeIntsForLine[0]?.counterionGraph ? 2 : 1;
+                  // 与中间体 DOM 卡片层严格使用同一中心坐标 (mx, my) 与卡片尺寸 (248×212, 双卡间距 44)
+                  const cardMx = (rxMax + pxMin) / 2;
+                  const cardMy = (ryMid + pyMid) / 2;
                   const intHalfW = 124;
-                  const intLeftX = Math.max(leftJuncX + 24, intMx - intHalfW - 8);
-                  const intRightX = Math.min(rightJuncX - 24, intMx + intHalfW + 8);
-                  const ts1X = (leftJuncX + intLeftX) / 2;
-                  const ts1Y = (effectiveRyMid + intMy) / 2 - 10;
-                  const ts2X = (intRightX + rightJuncX) / 2;
-                  const ts2Y = (intMy + pyMid) / 2 - 10;
+                  const cardLeftX = cardMx - intHalfW;
+                  const cardRightX = cardMx + intHalfW;
+                  const tsLabelFill = 'var(--cb-node-border-transition-state, #c2410c)';
+
+                  if (intCardCount >= 2) {
+                    const topCardCy = cardMy - 128;
+                    const botCardCy = cardMy + 128;
+                    const intLeftJuncX =
+                      cardLeftX > leftJuncX + 24
+                        ? Math.round(cardLeftX - Math.min(34, (cardLeftX - leftJuncX) * 0.28))
+                        : Math.round((leftJuncX + cardLeftX) / 2);
+                    const intRightJuncX =
+                      rightJuncX > cardRightX + 24
+                        ? Math.round(cardRightX + Math.min(34, (rightJuncX - cardRightX) * 0.28))
+                        : Math.round((cardRightX + rightJuncX) / 2);
+                    const ts1X = (leftJuncX + intLeftJuncX) / 2;
+                    const ts1Y = (effectiveRyMid + cardMy) / 2 - 10;
+                    const ts2X = (intRightJuncX + rightJuncX) / 2;
+                    const ts2Y = (cardMy + pyMid) / 2 - 10;
+                    return (
+                      <g>
+                        {renderOrthoSegment(leftJuncX, effectiveRyMid, intLeftJuncX, cardMy, sw, 0.92)}
+                        {[topCardCy, botCardCy].map((cy, idx) => (
+                          <g key={`int-in-${idx}`}>
+                            <path
+                              d={`M ${intLeftJuncX} ${cardMy} V ${cy} H ${cardLeftX}`}
+                              fill="none"
+                              stroke={strokeCol}
+                              strokeDasharray={strokeDash}
+                              strokeWidth={2.0}
+                            />
+                            {renderSegMidArrow(intLeftJuncX, cardMy, intLeftJuncX, cy, 0.78, 36)}
+                            {renderSegMidArrow(intLeftJuncX, cy, cardLeftX, cy, 0.8, 16)}
+                          </g>
+                        ))}
+                        <text
+                          x={ts1X}
+                          y={ts1Y}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight={600}
+                          fill={tsLabelFill}
+                        >
+                          TS1‡
+                        </text>
+                        {[topCardCy, botCardCy].map((cy, idx) => (
+                          <g key={`int-out-${idx}`}>
+                            <path
+                              d={`M ${cardRightX} ${cy} H ${intRightJuncX} V ${cardMy}`}
+                              fill="none"
+                              stroke={strokeCol}
+                              strokeDasharray={strokeDash}
+                              strokeWidth={2.0}
+                            />
+                            {renderSegMidArrow(cardRightX, cy, intRightJuncX, cy, 0.8, 16)}
+                            {renderSegMidArrow(intRightJuncX, cy, intRightJuncX, cardMy, 0.78, 36)}
+                          </g>
+                        ))}
+                        {renderOrthoSegment(intRightJuncX, cardMy, rightJuncX, pyMid, sw, 0.92)}
+                        <text
+                          x={ts2X}
+                          y={ts2Y}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontWeight={600}
+                          fill={tsLabelFill}
+                        >
+                          TS2‡
+                        </text>
+                      </g>
+                    );
+                  }
+
+                  const ts1X = (leftJuncX + cardLeftX) / 2;
+                  const ts1Y = (effectiveRyMid + cardMy) / 2 - 10;
+                  const ts2X = (cardRightX + rightJuncX) / 2;
+                  const ts2Y = (cardMy + pyMid) / 2 - 10;
                   return (
                     <g>
-                      {renderOrthoSegment(leftJuncX, effectiveRyMid, intLeftX, intMy, sw, 0.92)}
+                      {renderOrthoSegment(leftJuncX, effectiveRyMid, cardLeftX, cardMy, sw, 0.92)}
                       <text
                         x={ts1X}
                         y={ts1Y}
                         textAnchor="middle"
                         fontSize="10"
                         fontWeight={600}
-                        fill="#f59e0b"
+                        fill={tsLabelFill}
                       >
                         TS1‡
                       </text>
-                      {renderOrthoSegment(intRightX, intMy, rightJuncX, pyMid, sw, 0.92)}
+                      {renderOrthoSegment(cardRightX, cardMy, rightJuncX, pyMid, sw, 0.92)}
                       <text
                         x={ts2X}
                         y={ts2Y}
                         textAnchor="middle"
                         fontSize="10"
                         fontWeight={600}
-                        fill="#f59e0b"
+                        fill={tsLabelFill}
                       >
                         TS2‡
                       </text>
@@ -2716,7 +2790,7 @@ export const InfiniteCanvas: React.FC = () => {
                   const isExpInt =
                     Boolean(expandedIntermediateShifts[edge.id]) && edgeIntsForCat.length > 0;
                   const expHalfH = edgeIntsForCat[0]?.counterionGraph ? 234 : 106;
-                  const anchorY = isExpInt ? my - expHalfH - 6 : my - 28;
+                  const anchorY = isExpInt ? my - expHalfH : my - 28;
                   const cx = cn.x + CARD_W / 2;
                   const cy = cn.y + CARD_H + 3;
                   const halfSpan = 22;
@@ -2725,7 +2799,7 @@ export const InfiniteCanvas: React.FC = () => {
                   const leftEndX = Math.round(mx - halfSpan);
                   const rightStartX = Math.round(mx + halfSpan);
                   const rightEndX = Math.round(cx + halfSpan);
-                  const catColor = '#f59e0b';
+                  const catColor = 'var(--cb-node-border-catalyst)';
                   const renderCatMidArrow = (x0: number, y0: number, x1: number, y1: number) => {
                     if (Math.hypot(x1 - x0, y1 - y0) < 18) return null;
                     const ax = (x0 + x1) / 2;
@@ -2800,7 +2874,7 @@ export const InfiniteCanvas: React.FC = () => {
                             textAnchor="end"
                             fontSize="10"
                             fontWeight={600}
-                            fill="#d97706"
+                            fill={catColor}
                           >
                             活化
                           </text>
@@ -2810,7 +2884,7 @@ export const InfiniteCanvas: React.FC = () => {
                             textAnchor="start"
                             fontSize="10"
                             fontWeight={600}
-                            fill="#d97706"
+                            fill={catColor}
                           >
                             再生
                           </text>
