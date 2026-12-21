@@ -464,6 +464,40 @@ export function buildEmpiricalFormulaSubscript(graph: ChemGraph): string {
   return formatFormulaSubscript(ascii);
 }
 
+/** 检测分子图是否含环（任意连通分量满足 边数 >= 顶点数） */
+function graphHasRing(graph: ChemGraph): boolean {
+  if (!graph.atoms.length || !graph.bonds.length) return false;
+  const adj = new Map<number, number[]>();
+  for (const a of graph.atoms) adj.set(a.id, []);
+  for (const b of graph.bonds) {
+    if (!adj.has(b.from) || !adj.has(b.to)) continue;
+    adj.get(b.from)!.push(b.to);
+    adj.get(b.to)!.push(b.from);
+  }
+  const visited = new Set<number>();
+  for (const a of graph.atoms) {
+    if (visited.has(a.id)) continue;
+    const queue = [a.id];
+    visited.add(a.id);
+    let nodes = 0;
+    let degSum = 0;
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      nodes += 1;
+      const nbs = adj.get(cur) ?? [];
+      degSum += nbs.length;
+      for (const nxt of nbs) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          queue.push(nxt);
+        }
+      }
+    }
+    if (degSum / 2 >= nodes) return true;
+  }
+  return false;
+}
+
 /** 统一按卡片化学式模式格式化（condensed=结构简式 / molecular=分子式 / empirical=实验式） */
 export function formatCardFormulaSubscript(graph: ChemGraph, mode: CardFormulaMode): string {
   if (!graph?.atoms?.length) return '';
@@ -471,6 +505,11 @@ export function formatCardFormulaSubscript(graph: ChemGraph, mode: CardFormulaMo
     return buildEmpiricalFormulaSubscript(graph);
   }
   if (mode === 'molecular') {
+    return formatDisplayFormulaSubscript(graph);
+  }
+  // 含环分子若直接把 SMILES 环闭合编号（如 CH1=CHCH=CHCH21）转成下标会变成 CH₂₁ 乱码；
+  // 因此含环体系统一显示规范分子式（如 C₅H₆、C₁₀H₁₆、C₂₆H₁₆），无环链状分子保留结构简式。
+  if (graphHasRing(graph)) {
     return formatDisplayFormulaSubscript(graph);
   }
   // condensed 模式：有机物显示结构简式（带下标），无机物遵循无机默认规则

@@ -643,90 +643,96 @@ export function classifyHuckelRings(graph: ChemGraph): HuckelRingInfo[] {
     return (adj.get(id)?.length ?? 0) >= 2;
   });
 
-  const MAX_RING = 10; // 覆盖 3–10 元单环及双环外周（含萘/薁 10π）
-  let dfsSteps = 0;
-  const MAX_DFS_STEPS = 4000;
-  for (const startId of ringCandidateIds) {
-    if (dfsSteps >= MAX_DFS_STEPS) break;
-    const path: number[] = [startId];
-    const inPath = new Set<number>([startId]);
+  // 两阶段搜索简单环：
+  // 阶段 1 优先完整搜完 3–7 元基本小环（确保六螺烯等大型稠环的每个 6 元苯环都不会被长路径步数截断）；
+  // 阶段 2 再搜索 8–10 元大环外周（覆盖薁 / [10] 轮烯等 10π 体系）。
+  const runRingDfsPass = (minLen: number, maxLen: number, maxSteps: number) => {
+    let dfsSteps = 0;
+    for (const startId of ringCandidateIds) {
+      if (dfsSteps >= maxSteps) break;
+      const path: number[] = [startId];
+      const inPath = new Set<number>([startId]);
 
-    const dfs = (cur: number) => {
-      if (++dfsSteps > MAX_DFS_STEPS) return;
-      for (const e of adj.get(cur) ?? []) {
-        const nxt = e.to;
-        if (nxt === startId && path.length >= 3) {
-          // 规范化环键（避免正反两遍重复记录）
-          const key = [...path].sort((a, b) => a - b).join(',');
-          if (!seenRingKeys.has(key)) {
-            seenRingKeys.add(key);
-            const ringSet = new Set(path);
-            let piTotal = 0;
-            let conjugated = true;
-            let exoDoubleCount = 0;
-            let hasEmptyPOrbital = false;
-            for (const aid of path) {
-              const contrib = atomPiContribution(aid, ringSet);
-              if (contrib === null) {
+      const dfs = (cur: number) => {
+        if (++dfsSteps > maxSteps) return;
+        for (const e of adj.get(cur) ?? []) {
+          const nxt = e.to;
+          if (nxt === startId && path.length >= minLen) {
+            // 规范化环键（避免正反两遍重复记录）
+            const key = [...path].sort((a, b) => a - b).join(',');
+            if (!seenRingKeys.has(key)) {
+              seenRingKeys.add(key);
+              const ringSet = new Set(path);
+              let piTotal = 0;
+              let conjugated = true;
+              let exoDoubleCount = 0;
+              let hasEmptyPOrbital = false;
+              for (const aid of path) {
+                const contrib = atomPiContribution(aid, ringSet);
+                if (contrib === null) {
+                  conjugated = false;
+                  break;
+                }
+                if (contrib === 0) hasEmptyPOrbital = true;
+                piTotal += contrib;
+                const nbs = adj.get(aid) ?? [];
+                if (nbs.some((ne) => !ringSet.has(ne.to) && ne.bond.order >= 2)) {
+                  exoDoubleCount += 1;
+                }
+              }
+              const bondIds: number[] = [];
+              let hasInRingPiBond = false;
+              for (let i = 0; i < path.length; i++) {
+                const u = path[i];
+                const v = path[(i + 1) % path.length];
+                const bd = bondByPair.get(`${u}-${v}`);
+                if (bd) {
+                  bondIds.push(bd.id);
+                  if (bd.order >= 2 || bd.is_aromatic) hasInRingPiBond = true;
+                }
+              }
+              // 纯饱和单键杂原子环（如 P4S3 的 P-P-P / P-S-P-P-S、P4、S5 等）既无环内 π 键也无空 p 轨道受体，
+              // 孤对电子全部处于满占据 sp³ 轨道，绝非休克尔共轭芳香环（而硼嗪 B3N3H6 含空 p 轨道 B 仍可正确识别）。
+              if (!hasInRingPiBond && !hasEmptyPOrbital) {
                 conjugated = false;
-                break;
               }
-              if (contrib === 0) hasEmptyPOrbital = true;
-              piTotal += contrib;
-              const nbs = adj.get(aid) ?? [];
-              if (nbs.some((ne) => !ringSet.has(ne.to) && ne.bond.order >= 2)) {
-                exoDoubleCount += 1;
+              let classification: HuckelRingClass = 'nonaromatic';
+              if (conjugated && piTotal >= 2) {
+                if ((piTotal - 2) % 4 === 0 && exoDoubleCount <= 1) {
+                  // 4n + 2：芳香性（仅排除明显离面大环与多环外双键交叉共轭体系）
+                  classification = 'aromatic';
+                } else if (piTotal % 4 === 0 && exoDoubleCount === 0) {
+                  // 4n：仅无环外双键破坏闭合回路的小平面环（<=7 元，如环丁二烯 4π、Cp+ 4π）为反芳香性；
+                  // 苯醌/DDQ/内酯等含环外双键的交叉共轭环归为 nonaromatic。
+                  classification = path.length <= 7 ? 'antiaromatic' : 'nonaromatic';
+                }
               }
+              rings.push({
+                atomIds: [...path],
+                bondIds,
+                size: path.length,
+                piElectrons: conjugated ? piTotal : 0,
+                classification,
+              });
             }
-            const bondIds: number[] = [];
-            let hasInRingPiBond = false;
-            for (let i = 0; i < path.length; i++) {
-              const u = path[i];
-              const v = path[(i + 1) % path.length];
-              const bd = bondByPair.get(`${u}-${v}`);
-              if (bd) {
-                bondIds.push(bd.id);
-                if (bd.order >= 2 || bd.is_aromatic) hasInRingPiBond = true;
-              }
-            }
-            // 纯饱和单键杂原子环（如 P4S3 的 P-P-P / P-S-P-P-S、P4、S5 等）既无环内 π 键也无空 p 轨道受体，
-            // 孤对电子全部处于满占据 sp³ 轨道，绝非休克尔共轭芳香环（而硼嗪 B3N3H6 含空 p 轨道 B 仍可正确识别）。
-            if (!hasInRingPiBond && !hasEmptyPOrbital) {
-              conjugated = false;
-            }
-            let classification: HuckelRingClass = 'nonaromatic';
-            if (conjugated && piTotal >= 2) {
-              if ((piTotal - 2) % 4 === 0 && exoDoubleCount <= 1) {
-                // 4n + 2：芳香性（仅排除明显离面大环与多环外双键交叉共轭体系）
-                classification = 'aromatic';
-              } else if (piTotal % 4 === 0 && exoDoubleCount === 0) {
-                // 4n：仅无环外双键破坏闭合回路的小平面环（<=7 元，如环丁二烯 4π、Cp+ 4π）为反芳香性；
-                // 苯醌/DDQ/内酯等含环外双键的交叉共轭环归为 nonaromatic。
-                classification = path.length <= 7 ? 'antiaromatic' : 'nonaromatic';
-              }
-            }
-            rings.push({
-              atomIds: [...path],
-              bondIds,
-              size: path.length,
-              piElectrons: conjugated ? piTotal : 0,
-              classification,
-            });
+            continue;
           }
-          continue;
+          if (nxt <= startId || inPath.has(nxt)) continue;
+          if (path.length >= maxLen) continue;
+          if ((adj.get(nxt)?.length ?? 0) < 2) continue;
+          path.push(nxt);
+          inPath.add(nxt);
+          dfs(nxt);
+          path.pop();
+          inPath.delete(nxt);
         }
-        if (nxt <= startId || inPath.has(nxt)) continue;
-        if (path.length >= MAX_RING) continue;
-        if ((adj.get(nxt)?.length ?? 0) < 2) continue;
-        path.push(nxt);
-        inPath.add(nxt);
-        dfs(nxt);
-        path.pop();
-        inPath.delete(nxt);
-      }
-    };
-    dfs(startId);
-  }
+      };
+      dfs(startId);
+    }
+  };
+
+  runRingDfsPass(3, 7, 12000);
+  runRingDfsPass(8, 10, 4000);
 
   return rings;
 }

@@ -8042,7 +8042,7 @@ async function runAsyncArchitectureTests() {
       return a1?.atomic_num === 1 || a2?.atomic_num === 1;
     });
     if (hStereo.length === 0) throw new Error('Expected stereo wedge/dash bond on explicit H after H expansion for L-alanine');
-    // P4S3 模板匹配与楔形提示
+    // P4S3 笼状模板匹配（C3v 非手性笼：纯实线等轴测投影 + 交叉断口，不含多余反向楔形键）
     const pm = Molecule.fromSmiles('P12P3P1SP(S2)S3');
     pm.inventCoordinates();
     const pAtoms = Array.from({ length: pm.getAllAtoms() }, (_, i) => ({ id: i + 1, atomic_num: pm.getAtomicNo(i) }));
@@ -8050,17 +8050,17 @@ async function runAsyncArchitectureTests() {
     const pCoords = computeCageLayoutCoords(pAtoms, pBonds);
     const pStereo = computeCageStereoBonds(pAtoms, pBonds);
     if (!pCoords) throw new Error('P4S3 cage template did not match');
-    if (!pStereo || !pStereo.some((e)=>e.stereo === 'Wedge') || !pStereo.some((e)=>e.stereo === 'Dash')) {
-      throw new Error('P4S3 should provide both Wedge and Dash perspective bonds');
+    if (pStereo && pStereo.length > 0) {
+      throw new Error('P4S3 achiral cage should not emit inverted perspective wedges');
     }
     results.push({
-      name: '回归测试 #113（v0.8.0 立体楔形键）：show-H 全展开后 C–H 键带 Wedge/Dash；P4S3 笼状模板输出透视楔形/虚线键',
+      name: '回归测试 #113（v0.8.0 立体楔形键）：show-H 全展开后 C–H 键带 Wedge/Dash；P4S3 非手性笼状模板纯净无反向楔形键',
       ok: true,
-      detail: 'alanine H-stereo=' + hStereo.length + ' | P4S3 hints=' + pStereo.map((e)=>e.stereo).join(','),
+      detail: 'alanine H-stereo=' + hStereo.length + ' | P4S3 cage=ok (wedges=0)',
     });
   } catch (err) {
     results.push({
-      name: '回归测试 #113（v0.8.0 立体楔形键）：show-H 全展开后 C–H 键带 Wedge/Dash；P4S3 笼状模板输出透视楔形/虚线键',
+      name: '回归测试 #113（v0.8.0 立体楔形键）：show-H 全展开后 C–H 键带 Wedge/Dash；P4S3 非手性笼状模板纯净无反向楔形键',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

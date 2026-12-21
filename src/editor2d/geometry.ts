@@ -5,6 +5,25 @@ import type { AtomNode, BondEdge, BondStereo, ChemGraph, CurvedArrowOp } from '.
 
 export const BOND_LEN = 64;
 
+export function snapToStepDeg(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  length = BOND_LEN,
+  stepDeg = 15
+): [number, number] {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const rawAngle = Math.atan2(dy, dx);
+  const step = (stepDeg * Math.PI) / 180;
+  const snapped = Math.round(rawAngle / step) * step;
+  return [
+    Math.round((x0 + Math.cos(snapped) * length) * 10) / 10,
+    Math.round((y0 + Math.sin(snapped) * length) * 10) / 10,
+  ];
+}
+
 export function snapTo30Deg(
   x0: number,
   y0: number,
@@ -12,15 +31,7 @@ export function snapTo30Deg(
   y1: number,
   length = BOND_LEN
 ): [number, number] {
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  const rawAngle = Math.atan2(dy, dx);
-  const step = Math.PI / 6; // 30°
-  const snapped = Math.round(rawAngle / step) * step;
-  return [
-    Math.round((x0 + Math.cos(snapped) * length) * 10) / 10,
-    Math.round((y0 + Math.sin(snapped) * length) * 10) / 10,
-  ];
+  return snapToStepDeg(x0, y0, x1, y1, length, 30);
 }
 
 export function buildRingCoords(

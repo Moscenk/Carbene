@@ -6286,10 +6286,15 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       win.__cbLiveSync3DTimer = null;
       void get().refreshActive3D();
     }, 200);
-    // 手绘新分子卡片自动命名（450 ms 防抖，仅当标题仍为通用占位名时自动回填，绝不覆盖用户手动重命名）
+    // 手绘/编辑分子后自动同步中英文名称（450 ms 防抖）：
+    // 1. 占位标题（未命名/新分子/未知）自动回填；
+    // 2. 分子式已发生实质变化（如把「乙烷」改画成环戊二烯）时自动刷新，避免残留旧名称。
+    const prevFormula = computeSummary(targetNode.graph).formula;
+    const nextFormula = computeSummary(analyzed.graph).formula;
     if (
       analyzed.graph.atoms.length > 0 &&
-      /^(?:未命名|新分子|未知)/.test(targetNode.title.trim())
+      (/^(?:未命名|新分子|未知)/.test(targetNode.title.trim()) ||
+        (Boolean(prevFormula) && Boolean(nextFormula) && prevFormula !== nextFormula))
     ) {
       if (win.__cbAutoNameTimer) clearTimeout(win.__cbAutoNameTimer);
       const nid = activeNodeId;

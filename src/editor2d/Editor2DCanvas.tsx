@@ -33,7 +33,7 @@ import {
   buildRingCoords,
   computeCurvedArrowPath,
   getBondMidpoint,
-  snapTo30Deg,
+  snapToStepDeg,
 } from './geometry';
 import { MoleculeSvg } from './MoleculeSvg';
 import {
@@ -278,6 +278,22 @@ export const Editor2DCanvas: React.FC = () => {
   const [dragBond, setDragBond] = useState<DragBondPreview | null>(null);
   const [dragChain, setDragChain] = useState<DragChainPreview | null>(null);
   const [dragArrow, setDragArrow] = useState<DragArrowPreview | null>(null);
+  const [magneticSnap, setMagneticSnap] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('carbene-editor2d-magnetic-snap');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [angleSnap15, setAngleSnap15] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('carbene-editor2d-angle-snap-15');
+      return saved === '1';
+    } catch {
+      return false;
+    }
+  });
   const [clipNotice, setClipNotice] = useState<string | null>(null);
   const [selectedAtomIds, setSelectedAtomIds] = useState<number[]>([]);
   const [marquee, setMarquee] = useState<Marquee2D | null>(null);
@@ -833,8 +849,28 @@ export const Editor2DCanvas: React.FC = () => {
       if (dist < 14) {
         setDragBond({ ...dragBond, x1: dragBond.x0, y1: dragBond.y0 });
       } else {
-        const [sx, sy] = snapTo30Deg(dragBond.x0, dragBond.y0, x, y, BOND_LEN);
-        setDragBond({ ...dragBond, x1: sx, y1: sy });
+        const magTarget = magneticSnap
+          ? graph.atoms.find(
+              (a) =>
+                a.id !== dragBond.fromAtomId &&
+                Math.hypot(a.pos_2d[0] - x, a.pos_2d[1] - y) < 20
+            )
+          : undefined;
+        if (magTarget) {
+          setDragBond({ ...dragBond, x1: magTarget.pos_2d[0], y1: magTarget.pos_2d[1] });
+        } else {
+          const useAngleSnap = e.altKey ? !angleSnap15 : angleSnap15;
+          if (useAngleSnap) {
+            const [sx, sy] = snapToStepDeg(dragBond.x0, dragBond.y0, x, y, BOND_LEN, 15);
+            setDragBond({ ...dragBond, x1: sx, y1: sy });
+          } else {
+            setDragBond({
+              ...dragBond,
+              x1: Math.round(x * 10) / 10,
+              y1: Math.round(y * 10) / 10,
+            });
+          }
+        }
       }
     } else if (dragArrow) {
       setDragArrow({ ...dragArrow, cursor: [x, y] });
@@ -875,10 +911,31 @@ export const Editor2DCanvas: React.FC = () => {
       setDragMove(null);
       if (Math.hypot(dx, dy) > 3 && selectedAtomIds.length > 0) {
         const selSet = new Set(selectedAtomIds);
+        const useAngleSnap = e.altKey ? !angleSnap15 : angleSnap15;
         void commitActiveGraphEdit((draft) => {
           for (const a of draft.atoms) {
             if (selSet.has(a.id)) {
               a.pos_2d = [a.pos_2d[0] + dx, a.pos_2d[1] + dy];
+            }
+          }
+          // 单个端基原子拖拽松手且开启角度吸附（或按住 Alt 临时开启）时，自动对正标准键长与 15° 步进键角
+          if (useAngleSnap && selSet.size === 1) {
+            const movedId = selectedAtomIds[0];
+            const movedAtom = draft.atoms.find((a) => a.id === movedId);
+            const incident = draft.bonds.filter((b) => b.from === movedId || b.to === movedId);
+            if (movedAtom && incident.length === 1) {
+              const nbId = incident[0].from === movedId ? incident[0].to : incident[0].from;
+              const nb = draft.atoms.find((a) => a.id === nbId);
+              if (nb) {
+                movedAtom.pos_2d = snapToStepDeg(
+                  nb.pos_2d[0],
+                  nb.pos_2d[1],
+                  movedAtom.pos_2d[0],
+                  movedAtom.pos_2d[1],
+                  BOND_LEN,
+                  15
+                );
+              }
             }
           }
         }, `已移动选中的 ${selSet.size} 个原子`);
@@ -974,10 +1031,11 @@ export const Editor2DCanvas: React.FC = () => {
         }
         if (!moved) return;
 
+        const snapRadius = magneticSnap ? 20 : 8;
         const hitTarget = draft.atoms.find(
           (a) =>
             a.id !== startId &&
-            Math.hypot(a.pos_2d[0] - snapshot.x1, a.pos_2d[1] - snapshot.y1) < 20
+            Math.hypot(a.pos_2d[0] - snapshot.x1, a.pos_2d[1] - snapshot.y1) < snapRadius
         );
         const endId = hitTarget ? hitTarget.id : nextAtomId++;
         if (!hitTarget) {
@@ -1107,6 +1165,42 @@ export const Editor2DCanvas: React.FC = () => {
           >
             <ClipboardCopy className="w-3 h-3" />
             复制高清图
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMagneticSnap((v) => {
+                const next = !v;
+                try { localStorage.setItem('carbene-editor2d-magnetic-snap', next ? '1' : '0'); } catch {}
+                return next;
+              });
+            }}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0 border transition-colors ${
+              magneticSnap
+                ? 'cb-pill-accent border-sky-500/40'
+                : 'cb-btn-secondary border-slate-700/70 opacity-70'
+            }`}
+            title="磁吸连接：画键靠近已有原子时自动磁吸闭合（点击切换开关）"
+          >
+            磁吸连接：{magneticSnap ? '开' : '关'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAngleSnap15((v) => {
+                const next = !v;
+                try { localStorage.setItem('carbene-editor2d-angle-snap-15', next ? '1' : '0'); } catch {}
+                return next;
+              });
+            }}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0 border transition-colors ${
+              angleSnap15
+                ? 'cb-pill-accent border-sky-500/40'
+                : 'cb-btn-secondary border-slate-700/70 opacity-70'
+            }`}
+            title="15° 角度吸附：默认完全自由绘制，按住 Alt 可临时切换 15° 步进吸附（点击切换常驻开关）"
+          >
+            15°吸附：{angleSnap15 ? '开' : '关'}
           </button>
           {clipNotice && (
             <span className="cb-pill-success px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
