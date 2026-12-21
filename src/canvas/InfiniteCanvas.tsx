@@ -22,7 +22,7 @@ import {
   Hand,
   HelpCircle,
   Infinity as InfinityIcon,
-  LayoutGrid,
+  ListOrdered,
   Loader2,
   Maximize2,
   Moon,
@@ -6999,7 +6999,7 @@ export const InfiniteCanvas: React.FC = () => {
           className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
           title="自动排版画布并居中显示"
         >
-          <LayoutGrid className="w-3.5 h-3.5" />
+          <ListOrdered className="w-3.5 h-3.5" />
         </button>
         <button
           type="button"
