@@ -608,6 +608,93 @@ function classifyBranchSub(
     }
     return { name: 'alkoxy', alphaKey: 'alkoxy' };
   }
+  if (start.atomic_num === 16) {
+    // 含硫取代基：-SH (sulfanyl)、-SR (alkylsulfanyl)、-S(=O)R (alkylsulfinyl)、
+    // -SO₂R (alkylsulfonyl)、-SO₃H (sulfo)、-S(=O)-S-R ((alkylsulfanyl)sulfinyl)、-S-S-R (alkyldisulfanyl)
+    const nbrs = (adj.get(startId) ?? []).filter((n) => n.to !== parentChainId);
+    const doubleO = nbrs.filter((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8);
+    const singleO = nbrs.filter((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 8);
+    const nonO = nbrs.filter((n) => atomMap.get(n.to)?.atomic_num !== 8);
+    if (doubleO.length === 2 && singleO.length === 1 && nonO.length === 0) {
+      return { name: 'sulfo', alphaKey: 'sulfo' };
+    }
+    if (nbrs.length === 0) {
+      return { name: 'sulfanyl', alphaKey: 'sulfanyl' };
+    }
+    const sulfurSuffix =
+      doubleO.length >= 2 ? 'sulfonyl' : doubleO.length === 1 ? 'sulfinyl' : 'sulfanyl';
+    if (nonO.length === 1) {
+      const nextAtom = atomMap.get(nonO[0].to);
+      if (nextAtom?.atomic_num === 6) {
+        const rad = nameCarbonRadicalFromRoot(
+          nextAtom.id,
+          startId,
+          atomMap,
+          adj,
+          new Set([...chainSet, startId]),
+          false
+        );
+        const wrapped = rad.includes('-') || rad.includes('(') ? `(${rad})` : rad;
+        const full = `${wrapped}${sulfurSuffix}`;
+        return { name: full, alphaKey: stripAlphaDecorators(full) };
+      }
+      if (nextAtom?.atomic_num === 16) {
+        const s2Nbrs = (adj.get(nextAtom.id) ?? []).filter((n) => n.to !== startId);
+        const s2C = s2Nbrs.find((n) => atomMap.get(n.to)?.atomic_num === 6);
+        if (s2C && s2Nbrs.length === 1) {
+          const rad = nameCarbonRadicalFromRoot(
+            s2C.to,
+            nextAtom.id,
+            atomMap,
+            adj,
+            new Set([...chainSet, startId, nextAtom.id]),
+            false
+          );
+          const wrapped = rad.includes('-') || rad.includes('(') ? `(${rad})` : rad;
+          const full =
+            doubleO.length === 1
+              ? `(${wrapped}sulfanyl)sulfinyl`
+              : doubleO.length >= 2
+                ? `(${wrapped}sulfanyl)sulfonyl`
+                : `${wrapped}disulfanyl`;
+          return { name: full, alphaKey: stripAlphaDecorators(full) };
+        }
+      }
+    }
+    return null;
+  }
+  if (start.atomic_num === 15) {
+    const nbrs = (adj.get(startId) ?? []).filter((n) => n.to !== parentChainId);
+    const doubleO = nbrs.filter((n) => n.order === 2 && atomMap.get(n.to)?.atomic_num === 8);
+    const singleO = nbrs.filter((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 8);
+    if (doubleO.length === 1 && singleO.length === 2 && nbrs.length === 3) {
+      return { name: 'phosphono', alphaKey: 'phosphono' };
+    }
+    if (nbrs.length === 0) {
+      return { name: 'phosphanyl', alphaKey: 'phosphanyl' };
+    }
+    return null;
+  }
+  if (start.atomic_num === 14) {
+    const nbrs = (adj.get(startId) ?? []).filter((n) => n.to !== parentChainId);
+    if (nbrs.length === 0) return { name: 'silyl', alphaKey: 'silyl' };
+    const allMethyl =
+      nbrs.length === 3 &&
+      nbrs.every((n) => {
+        const a = atomMap.get(n.to);
+        return a?.atomic_num === 6 && (adj.get(a.id)?.length ?? 0) === 1;
+      });
+    if (allMethyl) return { name: 'trimethylsilyl', alphaKey: 'trimethylsilyl' };
+    return null;
+  }
+  if (start.atomic_num === 5) {
+    const nbrs = (adj.get(startId) ?? []).filter((n) => n.to !== parentChainId);
+    const singleO = nbrs.filter((n) => n.order === 1 && atomMap.get(n.to)?.atomic_num === 8);
+    if (singleO.length === 2 && nbrs.length === 2) {
+      return { name: 'borono', alphaKey: 'borono' };
+    }
+    return null;
+  }
   if (start.atomic_num === 6) {
     // 氰基 (-C#N)
     const cNbrs = adj.get(startId) ?? [];
@@ -1547,6 +1634,18 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/chloro/gi, '氯'],
   [/bromo/gi, '溴'],
   [/iodo/gi, '碘'],
+  [/sulfanylsulfinyl/gi, '硫代亚磺酰基'],
+  [/sulfanylsulfonyl/gi, '硫代磺酰基'],
+  [/disulfanyl/gi, '二硫基'],
+  [/sulfanyl/gi, '硫基'],
+  [/sulfinyl/gi, '亚磺酰基'],
+  [/sulfonyl/gi, '磺酰基'],
+  [/sulfo/gi, '磺基'],
+  [/phosphono/gi, '膦酰基'],
+  [/phosphanyl/gi, '膦基'],
+  [/trimethylsilyl/gi, '三甲基硅基'],
+  [/silyl/gi, '硅基'],
+  [/borono/gi, '硼酸基'],
   [/oxo/gi, '氧代'],
   [/oxy/gi, '氧基'],
   [/dioic acid/gi, '二酸'],
@@ -1737,6 +1836,43 @@ export interface OfflineSystematicNameResult {
   nameZh: string;
   nameEn: string;
   source: 'iupac-rules';
+}
+
+/**
+ * 本地规则二次核验：校验外部模型（如 STOUT V2）或在线返回的英文 IUPAC 名是否与分子图自洽，
+ * 拦截卤素/杂原子幻觉及丢弃杂原子支链的裸烃截断名。
+ */
+export function verifyIupacNameAgainstGraph(
+  nameEn: string,
+  graph: ChemGraph
+): { valid: boolean; reason?: string } {
+  const s = nameEn.trim().toLowerCase();
+  if (!s || s.length < 2) return { valid: false, reason: 'empty' };
+  const elCounts = new Map<number, number>();
+  for (const a of graph.atoms) {
+    elCounts.set(a.atomic_num, (elCounts.get(a.atomic_num) ?? 0) + 1);
+  }
+  const has = (z: number) => (elCounts.get(z) ?? 0) > 0;
+
+  // 1. 禁止模型幻觉出分子中不存在的卤素/硫/磷/硅/硼词素
+  if (/(?:fluoro|fluoride)/.test(s) && !has(9)) return { valid: false, reason: 'hallucinated-F' };
+  if (/(?:chloro|chloride)/.test(s) && !has(17)) return { valid: false, reason: 'hallucinated-Cl' };
+  if (/(?:bromo|bromide)/.test(s) && !has(35)) return { valid: false, reason: 'hallucinated-Br' };
+  if (/(?:iodo|iodide)/.test(s) && !has(53)) return { valid: false, reason: 'hallucinated-I' };
+  if (/(?:sulf|thio|mercapto)/.test(s) && !has(16)) return { valid: false, reason: 'hallucinated-S' };
+  if (/(?:phosph)/.test(s) && !has(15)) return { valid: false, reason: 'hallucinated-P' };
+  if (/(?:silyl|silan|silox)/.test(s) && !has(14)) return { valid: false, reason: 'hallucinated-Si' };
+  if (/(?:boron|boric|boran|boryl)/.test(s) && !has(5)) return { valid: false, reason: 'hallucinated-B' };
+
+  // 2. 禁止分子含卤素或硫/磷时被截断为纯烃名（如把大蒜素+HBr 截断为 propene）
+  if (has(35) && !/(?:bromo|bromide)/.test(s)) return { valid: false, reason: 'missing-Br' };
+  if (has(17) && !/(?:chloro|chloride)/.test(s)) return { valid: false, reason: 'missing-Cl' };
+  if (has(9) && !/(?:fluoro|fluoride)/.test(s)) return { valid: false, reason: 'missing-F' };
+  if (has(53) && !/(?:iodo|iodide)/.test(s)) return { valid: false, reason: 'missing-I' };
+  if (has(16) && !/(?:sulf|thio|mercapto|allicin|cysteine|methionine|biotin|thiazole|thiophene|dmso)/.test(s)) {
+    return { valid: false, reason: 'missing-S' };
+  }
+  return { valid: true };
 }
 
 export function generateSystematicNameOffline(

@@ -271,8 +271,11 @@ export interface CanvasNode {
    *  - 'normal'（默认）：常规物质/反应物卡片
    *  - 'solvent_conflict'：溶剂副反应预警卡片（红框 + 溶剂标识，切换安全溶剂自动回收；复制或正常化后转为 'normal'）
    *  - 'ephemeral_catalyst'：由反应条件附带的临时催化剂卡片（复制或正常化后转为 'normal'）
+   *  - 'reagent_source'：多反应物料分流总源卡片（位于最左侧，自动加总各分身支路的化学计量数）
    */
-  node_role?: 'normal' | 'solvent_conflict' | 'ephemeral_catalyst';
+  node_role?: 'normal' | 'solvent_conflict' | 'ephemeral_catalyst' | 'reagent_source';
+  /** 若该卡片为多反应自动分身产生的真实反应物卡片，记录其归属的初始总源卡片 ID */
+  split_source_id?: string;
   /** 当 node_role === 'solvent_conflict' 时记录推荐替换溶剂与冲突摘要 */
   solvent_conflict_meta?: {
     solvent: string;

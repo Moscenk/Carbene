@@ -16,6 +16,8 @@ import {
 import {
   applyAutoLayoutToNodes,
   computeReactionCanvasLayout,
+  splitSharedReactantsInDocument,
+  syncReagentSourceStoichiometry,
   type AutoLayoutResult,
 } from '../canvas/canvasAutoLayout';
 import {
@@ -1120,6 +1122,8 @@ export interface WorkspaceState {
   showLonePairs: boolean;
   showFormalCharges: boolean;
   showDelocalizedPi: boolean;
+  /** 左侧原料汇总与分流线显示模式：off=关（分身但隐藏总源卡与分流线），repeated=重复（≥2反应显示总源卡与分流线），all=全部（所有初始反应物左侧统一连线） */
+  reagentFeedDisplayMode: 'off' | 'repeated' | 'all';
   hydrogenDisplayMode: HydrogenDisplayMode;
   customAtomDisplay: CustomAtomDisplayOptions;
   heatmapMode: HeatmapMode;
@@ -1449,6 +1453,7 @@ export interface WorkspaceState {
   toggleLonePairs: () => void;
   toggleFormalCharges: () => void;
   toggleDelocalizedPi: () => void;
+  setReagentFeedDisplayMode: (mode: 'off' | 'repeated' | 'all') => void;
   setHydrogenDisplayMode: (mode: HydrogenDisplayMode) => void;
   setCustomAtomDisplay: (patch: Partial<CustomAtomDisplayOptions>) => void;
   setHeatmapMode: (mode: HeatmapMode) => void;
@@ -1772,6 +1777,17 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showLonePairs: true,
   showFormalCharges: true,
   showDelocalizedPi: false,
+  reagentFeedDisplayMode: (() => {
+    try {
+      const saved = localStorage.getItem('carbene.reagentFeedMode.v1');
+      if (saved === 'off' || saved === 'repeated' || saved === 'all') {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return 'repeated';
+  })(),
   hydrogenDisplayMode: (() => {
     try {
       const saved = localStorage.getItem('carbene.hDisplayMode.v1');
@@ -2588,15 +2604,20 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       expandedEdgeHeights[edgeId] = cnt >= 2 ? 234 : 106;
       resetExpanded[edgeId] = { shifts: [], intCount: cnt };
     }
-    const layout = computeReactionCanvasLayout(doc, { expandedEdgeHeights });
-    const nextNodes = doc.nodes.map((n) => {
+    const splitDoc = splitSharedReactantsInDocument(doc);
+    const layout = computeReactionCanvasLayout(splitDoc, { expandedEdgeHeights });
+    const nextNodes = splitDoc.nodes.map((n) => {
       const p = layout.positions[n.id];
       return p ? { ...n, x: p.x, y: p.y } : n;
+    });
+    const finalDoc = syncReagentSourceStoichiometry({
+      ...splitDoc,
+      nodes: nextNodes,
     });
     set((s) => ({
       undoStack: [...s.undoStack.slice(-29), s.doc],
       redoStack: [],
-      doc: { ...s.doc, nodes: nextNodes },
+      doc: finalDoc,
       expandedIntermediateShifts: resetExpanded,
       statusMessage: '已按反应步骤、催化剂与中间体自动排版画布',
     }));
@@ -3845,7 +3866,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         return { ...n, x: Math.round(p.x + dx), y: Math.round(p.y + dy) };
       });
     }
-    const recomputed = await recomputeCanvasDag(nextDoc);
+    const splitAfterDeduce = splitSharedReactantsInDocument(nextDoc);
+    if (splitAfterDeduce !== nextDoc) {
+      nextDoc.nodes = applyAutoLayoutToNodes(splitAfterDeduce);
+      nextDoc.edges = splitAfterDeduce.edges;
+    }
+    const recomputed = syncReagentSourceStoichiometry(await recomputeCanvasDag(nextDoc));
 
     const primaryCreatedEdge = createdEdges[createdEdges.length - 1];
     const primaryEdgeCatIds = new Set((primaryCreatedEdge?.catalysts ?? []).map((c) => c.node_id));
@@ -4659,7 +4685,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         return { ...e, stoich_dirty: true };
       });
       return {
-        doc: { ...state.doc, nodes, edges },
+        doc: syncReagentSourceStoichiometry({ ...state.doc, nodes, edges }),
         statusMessage: clean !== null
           ? `已设置「${targetTitle}」分子数量比例为 ×${clean}${markedDirty > 0 ? '（关联反应箭头已变为虚线，可点击重算/配平）' : ''}`
           : `已将「${targetTitle}」恢复为默认足量（自动配平）${markedDirty > 0 ? '（关联反应箭头已变为虚线，可点击重算/配平）' : ''}`,
@@ -4685,7 +4711,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         return { ...e, stoich_dirty: true };
       });
       return {
-        doc: { ...state.doc, nodes, edges },
+        doc: syncReagentSourceStoichiometry({ ...state.doc, nodes, edges }),
         statusMessage:
           mode === 'excess'
             ? `已设置「${targetTitle}」为过量（excess）${markedDirty > 0 ? '（关联反应箭头已变为虚线，可点击重算/配平）' : ''}`
@@ -4710,7 +4736,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
       const edges = state.doc.edges.map((e) => ({ ...e, stoich_dirty: true }));
       return {
-        doc: { ...state.doc, nodes, edges },
+        doc: syncReagentSourceStoichiometry({ ...state.doc, nodes, edges }),
         lastSandboxReport: state.lastSandboxReport
           ? { ...state.lastSandboxReport, isStale: true }
           : null,
@@ -4804,7 +4830,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       nodes: nextNodes,
       edges: nextEdges,
     };
-    const recomputed = await recomputeCanvasDag(nextDoc);
+    const recomputed = syncReagentSourceStoichiometry(await recomputeCanvasDag(nextDoc));
     set({
       doc: recomputed,
       undoStack: [...undoStack.slice(-29), doc],
@@ -6203,6 +6229,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   toggleLonePairs: () => set((s) => ({ showLonePairs: !s.showLonePairs })),
   toggleFormalCharges: () => set((s) => ({ showFormalCharges: !s.showFormalCharges })),
   toggleDelocalizedPi: () => set((s) => ({ showDelocalizedPi: !s.showDelocalizedPi })),
+  setReagentFeedDisplayMode: (mode) => {
+    try {
+      localStorage.setItem('carbene.reagentFeedMode.v1', mode);
+    } catch {
+      // ignore
+    }
+    set({ reagentFeedDisplayMode: mode });
+  },
   setHydrogenDisplayMode: (mode) => {
     try {
       localStorage.setItem('carbene.hDisplayMode.v1', mode);
@@ -6634,6 +6668,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       showLonePairs: s.showLonePairs,
       showFormalCharges: s.showFormalCharges,
       showDelocalizedPi: s.showDelocalizedPi,
+      reagentFeedDisplayMode: s.reagentFeedDisplayMode,
       showCipLabels: s.showCipLabels,
       showHbdHbaBadges: s.showHbdHbaBadges,
       heatmapMode: s.heatmapMode,
@@ -6726,6 +6761,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (typeof parsed.showLonePairs === 'boolean') patch.showLonePairs = parsed.showLonePairs;
       if (typeof parsed.showFormalCharges === 'boolean') patch.showFormalCharges = parsed.showFormalCharges;
       if (typeof parsed.showDelocalizedPi === 'boolean') patch.showDelocalizedPi = parsed.showDelocalizedPi;
+      if (
+        parsed.reagentFeedDisplayMode === 'off' ||
+        parsed.reagentFeedDisplayMode === 'repeated' ||
+        parsed.reagentFeedDisplayMode === 'all'
+      ) {
+        st.setReagentFeedDisplayMode(parsed.reagentFeedDisplayMode);
+      }
       if (typeof parsed.showCipLabels === 'boolean') patch.showCipLabels = parsed.showCipLabels;
       if (typeof parsed.showHbdHbaBadges === 'boolean') patch.showHbdHbaBadges = parsed.showHbdHbaBadges;
       if (typeof parsed.autoCheckUpdate === 'boolean') {

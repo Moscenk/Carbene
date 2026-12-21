@@ -3,6 +3,7 @@ import type { Molecule as OclMolecule } from 'openchemlib';
 import {
   generateSystematicNameOffline,
   translateIupacEnToZh,
+  verifyIupacNameAgainstGraph,
 } from '../kernel/iupacEngine';
 import { searchKbSqlite } from '../kernel/kernelBridge';
 import { computeSummary } from '../kernel/localKernel';
@@ -13,7 +14,40 @@ import {
 import type { ChemGraph } from '../kernel/types';
 import { LOCAL_MOLECULE_DICT } from './lookupService';
 
-export type NamingSource = 'user-override' | 'kb-tier0' | 'kb-sqlite' | 'pubchem' | 'iupac-rules';
+export type NamingSource = 'user-override' | 'kb-tier0' | 'kb-sqlite' | 'stout-v2' | 'pubchem' | 'iupac-rules';
+
+export interface StoutV2NameProvider {
+  translateSmilesToIupac: (smiles: string) => Promise<string | null>;
+}
+
+let registeredStoutV2Provider: StoutV2NameProvider | null = null;
+
+/** 注册端侧 STOUT V2 ONNX 翻译器实例（供离线复杂分子异步精修调用） */
+export function registerStoutV2NameProvider(provider: StoutV2NameProvider | null): void {
+  registeredStoutV2Provider = provider;
+}
+
+async function tryResolveViaStoutV2Verified(
+  smiles: string,
+  graph: ChemGraph
+): Promise<{ nameEn: string; nameZh: string } | null> {
+  const provider =
+    registeredStoutV2Provider ??
+    (globalThis as unknown as { __CARBENE_STOUT_V2__?: StoutV2NameProvider }).__CARBENE_STOUT_V2__ ??
+    null;
+  if (!provider || !smiles.trim()) return null;
+  try {
+    const raw = await provider.translateSmilesToIupac(smiles.trim());
+    if (!raw || !raw.trim()) return null;
+    const candidate = raw.trim();
+    // 本地规则二次核验：拦截幻觉元素或截断烃名
+    const check = verifyIupacNameAgainstGraph(candidate, graph);
+    if (!check.valid) return null;
+    return { nameEn: candidate, nameZh: translateIupacEnToZh(candidate) };
+  } catch {
+    return null;
+  }
+}
 
 export interface ResolvedStructureName {
   nameZh: string;
@@ -399,7 +433,21 @@ export async function resolveStructureName(
     // 非桌面端或未挂载 SQLite 时平滑继续
   }
 
-  // L3：联网 PubChem REST (IUPACName + Title + InChIKey)
+  // L3a：离线 STOUT V2 端侧模型精修 + 本地规则二次核验（命中且校验自洽后直接采纳）
+  if (ident.isomericSmiles) {
+    const stoutHit = await tryResolveViaStoutV2Verified(ident.isomericSmiles, graph);
+    if (stoutHit) {
+      const res: ResolvedStructureName = {
+        nameZh: stoutHit.nameZh,
+        nameEn: stoutHit.nameEn,
+        source: 'stout-v2',
+      };
+      resolvedCache.set(ident.idCode, res);
+      return res;
+    }
+  }
+
+  // L3b：联网 PubChem REST (IUPACName + Title + InChIKey) + 本地规则二次核验
   if (allowOnline && ident.isomericSmiles && typeof fetch === 'function') {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 3500) : null;

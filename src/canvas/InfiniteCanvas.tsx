@@ -179,6 +179,7 @@ export const InfiniteCanvas: React.FC = () => {
   const showLonePairs = useWorkspaceStore((s) => s.showLonePairs);
   const showFormalCharges = useWorkspaceStore((s) => s.showFormalCharges);
   const showDelocalizedPi = useWorkspaceStore((s) => s.showDelocalizedPi);
+  const reagentFeedDisplayMode = useWorkspaceStore((s) => s.reagentFeedDisplayMode);
   const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
   const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const heatmapMode = useWorkspaceStore((s) => s.heatmapMode);
@@ -293,6 +294,7 @@ export const InfiniteCanvas: React.FC = () => {
   const toggleLonePairs = useWorkspaceStore((s) => s.toggleLonePairs);
   const toggleFormalCharges = useWorkspaceStore((s) => s.toggleFormalCharges);
   const toggleDelocalizedPi = useWorkspaceStore((s) => s.toggleDelocalizedPi);
+  const setReagentFeedDisplayMode = useWorkspaceStore((s) => s.setReagentFeedDisplayMode);
   const toggleCipLabels = useWorkspaceStore((s) => s.toggleCipLabels);
   const toggleHbdHbaBadges = useWorkspaceStore((s) => s.toggleHbdHbaBadges);
   const setHydrogenDisplayMode = useWorkspaceStore((s) => s.setHydrogenDisplayMode);
@@ -2178,6 +2180,201 @@ export const InfiniteCanvas: React.FC = () => {
               <polygon points="0 0, 8 3, 0 6" fill="#f59e0b" />
             </marker>
           </defs>
+          {/* 左侧物料分配正交通道虚线层（非反应箭头：空心圆点终点 + 区间装箱轨道防重叠 + 跨线 4px 白底桥接） */}
+          {reagentFeedDisplayMode !== 'off' && (() => {
+            const sourceNodes = doc.nodes.filter((n) => n.node_role === 'reagent_source');
+            const buses: Array<{
+              src: CanvasNode;
+              clones: CanvasNode[];
+              srcX: number;
+              srcY: number;
+              minY: number;
+              maxY: number;
+              minCloneX: number;
+              tooltip: string;
+            }> = [];
+
+            for (const src of sourceNodes) {
+              const clones = doc.nodes
+                .filter((n) => n.split_source_id === src.id)
+                .sort((a, b) => a.y - b.y);
+              if (clones.length === 0) continue;
+              const srcX = src.x + CARD_W;
+              const srcY = src.y + CARD_H / 2;
+              const cloneYs = clones.map((c) => c.y + CARD_H / 2);
+              const minY = Math.min(srcY, ...cloneYs);
+              const maxY = Math.max(srcY, ...cloneYs);
+              const minCloneX = Math.min(...clones.map((c) => c.x));
+              const parts = clones.map((c) => {
+                if (c.stoich_mode === 'excess') return '过量';
+                if (typeof c.stoich_ratio === 'number' && Number.isFinite(c.stoich_ratio)) return `×${c.stoich_ratio}`;
+                const ec = doc.edges.flatMap((e) => e.reactants).find((r) => r.node_id === c.id)?.coeff;
+                return ec ? `×${ec}` : '足量';
+              });
+              const totalLabel =
+                src.stoich_mode === 'excess'
+                  ? '过量'
+                  : typeof src.stoich_ratio === 'number' && Number.isFinite(src.stoich_ratio)
+                    ? `×${src.stoich_ratio}`
+                    : '足量';
+              buses.push({
+                src,
+                clones,
+                srcX,
+                srcY,
+                minY,
+                maxY,
+                minCloneX,
+                tooltip: `${src.title} 汇总 ${totalLabel}（分配至 ${clones.length} 个反应：${parts.join(' + ')}）`,
+              });
+            }
+
+            // 区间装箱算法分配垂直 X 轨道，确保重叠 Y 区间的分流线绝不共线重合
+            buses.sort((a, b) => a.minY - b.minY || (a.maxY - a.minY) - (b.maxY - b.minY));
+            const trackMaxYs: number[] = [];
+            const busTracks = buses.map((bus) => {
+              let assigned = -1;
+              for (let t = 0; t < trackMaxYs.length; t++) {
+                if (trackMaxYs[t] + 12 < bus.minY) {
+                  assigned = t;
+                  trackMaxYs[t] = bus.maxY;
+                  break;
+                }
+              }
+              if (assigned < 0) {
+                assigned = trackMaxYs.length;
+                trackMaxYs.push(bus.maxY);
+              }
+              return { ...bus, trackIdx: assigned };
+            });
+            const numTracks = Math.max(1, trackMaxYs.length);
+
+            // 「全部」模式：为未分身的独立初始反应物也在左侧补齐统一单根虚线进料线
+            const singleFeedNodes: CanvasNode[] = [];
+            if (reagentFeedDisplayMode === 'all') {
+              const productIds = new Set<string>();
+              const reactantIds = new Set<string>();
+              for (const e of doc.edges) {
+                for (const p of e.products) productIds.add(p.node_id);
+                for (const r of e.reactants) reactantIds.add(r.node_id);
+              }
+              for (const n of doc.nodes) {
+                if (
+                  n.node_role !== 'reagent_source' &&
+                  !n.split_source_id &&
+                  reactantIds.has(n.id) &&
+                  !productIds.has(n.id)
+                ) {
+                  singleFeedNodes.push(n);
+                }
+              }
+            }
+
+            return (
+              <g className="reagent-feed-layer">
+                {busTracks.map((bus) => {
+                  const corridorMid = (bus.srcX + bus.minCloneX) / 2;
+                  const rawTrackX = corridorMid + (bus.trackIdx - (numTracks - 1) / 2) * 14;
+                  const trackX = Math.round(
+                    Math.max(bus.srcX + 14, Math.min(bus.minCloneX - 14, rawTrackX))
+                  );
+                  const spineTop = Math.min(bus.srcY, ...bus.clones.map((c) => c.y + CARD_H / 2));
+                  const spineBot = Math.max(bus.srcY, ...bus.clones.map((c) => c.y + CARD_H / 2));
+                  return (
+                    <g key={`feed-bus-${bus.src.id}`} style={{ pointerEvents: 'stroke' }}>
+                      <title>{bus.tooltip}</title>
+                      {/* 垂直汇总干线 */}
+                      <path
+                        d={`M ${trackX} ${spineTop} V ${spineBot}`}
+                        fill="none"
+                        stroke="var(--cb-ink-muted)"
+                        strokeOpacity={0.55}
+                        strokeWidth={1.6}
+                        strokeDasharray="5 4"
+                      />
+                      {/* 源卡右侧出线（带 4px 跨线白底桥接） */}
+                      <path
+                        d={`M ${bus.srcX} ${bus.srcY} H ${trackX}`}
+                        fill="none"
+                        stroke="var(--cb-bg)"
+                        strokeWidth={5}
+                      />
+                      <path
+                        d={`M ${bus.srcX} ${bus.srcY} H ${trackX}`}
+                        fill="none"
+                        stroke="var(--cb-ink-muted)"
+                        strokeOpacity={0.6}
+                        strokeWidth={1.6}
+                        strokeDasharray="5 4"
+                      />
+                      <circle cx={bus.srcX} cy={bus.srcY} r={2.8} fill="var(--cb-ink-muted)" fillOpacity={0.65} />
+                      {/* 各分身卡左侧入线（4px 跨线桥接 + 空心圆点终点，不画反应箭头） */}
+                      {bus.clones.map((clone) => {
+                        const cy = clone.y + CARD_H / 2;
+                        const endX = clone.x - 4;
+                        return (
+                          <g key={`feed-branch-${bus.src.id}-${clone.id}`}>
+                            <path
+                              d={`M ${trackX} ${cy} H ${endX}`}
+                              fill="none"
+                              stroke="var(--cb-bg)"
+                              strokeWidth={5}
+                            />
+                            <path
+                              d={`M ${trackX} ${cy} H ${endX}`}
+                              fill="none"
+                              stroke="var(--cb-ink-muted)"
+                              strokeOpacity={0.6}
+                              strokeWidth={1.6}
+                              strokeDasharray="5 4"
+                            />
+                            <circle
+                              cx={endX}
+                              cy={cy}
+                              r={3.5}
+                              fill="var(--cb-surface)"
+                              stroke="var(--cb-ink-muted)"
+                              strokeOpacity={0.75}
+                              strokeWidth={1.6}
+                            />
+                          </g>
+                        );
+                      })}
+                    </g>
+                  );
+                })}
+                {singleFeedNodes.map((n) => {
+                  const cy = n.y + CARD_H / 2;
+                  const endX = n.x - 4;
+                  const startX = n.x - 52;
+                  return (
+                    <g key={`feed-single-${n.id}`} style={{ pointerEvents: 'stroke' }}>
+                      <title>{`${n.title}（单一反应进料）`}</title>
+                      <path
+                        d={`M ${startX} ${cy} H ${endX}`}
+                        fill="none"
+                        stroke="var(--cb-ink-muted)"
+                        strokeOpacity={0.48}
+                        strokeWidth={1.5}
+                        strokeDasharray="5 4"
+                      />
+                      <circle cx={startX} cy={cy} r={2.5} fill="var(--cb-ink-muted)" fillOpacity={0.55} />
+                      <circle
+                        cx={endX}
+                        cy={cy}
+                        r={3.5}
+                        fill="var(--cb-surface)"
+                        stroke="var(--cb-ink-muted)"
+                        strokeOpacity={0.7}
+                        strokeWidth={1.5}
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })()}
+
           {(() => {
             // 预先计算复合反应中“同一反应物参与多条出边”的扇出槽位与归一化分流权重
             const sharedOutEdges = new Map<string, Array<{ edgeId: string; targetY: number; weight: number; allocMode: string }>>();
@@ -2225,13 +2422,13 @@ export const InfiniteCanvas: React.FC = () => {
               sortedR.length === 1 ? (sharedOutEdges.get(sortedR[0].id)?.length ?? 0) >= 2 : false;
             const span = Math.max(40, pxMin - rxMax);
             const leftJuncX =
-              sortedR.length > 1 || singleRShared ? rxMax + Math.min(34, span * 0.22) : rxMax;
-            const rightJuncX = sortedP.length > 1 ? pxMin - Math.min(34, span * 0.22) : pxMin - 6;
+              sortedR.length > 1 || singleRShared ? Math.round(rxMax + Math.min(38, span * 0.22)) : rxMax;
+            const rightJuncX = sortedP.length > 1 ? Math.round(pxMin - Math.min(38, span * 0.22)) : pxMin;
             const isEdgeOpen = openEdgeId === edge.id;
             const isDirty = Boolean(edge.stoich_dirty);
             const strokeCol = isDirty ? '#f59e0b' : isEdgeOpen ? '#f59e0b' : 'var(--cb-accent)';
             const strokeDash = isDirty ? '6 4' : undefined;
-            const sw = isEdgeOpen ? 3.2 : 2.4;
+            const sw = isEdgeOpen ? 3.0 : 2.2;
             const markerEnd = isDirty || isEdgeOpen ? 'url(#dag-arrow-active)' : 'url(#dag-arrow)';
             const arrowKind = edge.arrow_kind ?? 'forward';
 
@@ -2264,55 +2461,94 @@ export const InfiniteCanvas: React.FC = () => {
             const singleFan = singleRShared ? fanOffsetFor(sortedR[0].id) : { offsetY: 0, badgeText: null };
             const effectiveRyMid = singleRShared ? ryMid + singleFan.offsetY : ryMid;
 
-            // 计算三次贝塞尔曲线中点 (t=0.5) 坐标与精确切线角，将方向三角箭头稳稳置于每条线段正中（彻底杜绝末端错位）
-            const renderCubicMidArrow = (
+            // 包豪斯正交直线中点三角箭头：在每个有效线段中点放置 crisp 几何三角 ▸
+            const renderSegMidArrow = (
               x0: number,
               y0: number,
-              cx1: number,
-              cy1: number,
-              cx2: number,
-              cy2: number,
               x1: number,
               y1: number,
-              scale = 1
+              scale = 0.92,
+              minLen = 22
             ) => {
-              const mx = 0.125 * x0 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x1;
-              const my = 0.125 * y0 + 0.375 * cy1 + 0.375 * cy2 + 0.125 * y1;
-              const tx = 0.75 * (cx1 - x0) + 1.5 * (cx2 - cx1) + 0.75 * (x1 - cx2);
-              const ty = 0.75 * (cy1 - y0) + 1.5 * (cy2 - cy1) + 0.75 * (y1 - cy2);
-              const deg = (Math.atan2(ty, tx) * 180) / Math.PI;
+              const dx = x1 - x0;
+              const dy = y1 - y0;
+              if (Math.hypot(dx, dy) < minLen) return null;
+              const mx = (x0 + x1) / 2;
+              const my = (y0 + y1) / 2;
+              const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
               return (
                 <polygon
-                  points={`${-6 * scale},${-4.2 * scale} ${6 * scale},0 ${-6 * scale},${4.2 * scale}`}
+                  points={`${-5.5 * scale},${-3.8 * scale} ${5.5 * scale},0 ${-5.5 * scale},${3.8 * scale}`}
                   fill={strokeCol}
                   transform={`translate(${mx.toFixed(1)},${my.toFixed(1)}) rotate(${deg.toFixed(1)})`}
                 />
               );
             };
 
+            // 构造两点之间的正交折线（同高时为纯水平直线，否则为 H-V-H 正交折线）并在每个线段中点加箭头
+            const renderOrthoSegment = (
+              x0: number,
+              y0: number,
+              x1: number,
+              y1: number,
+              strokeWidthVal: number,
+              arrowScale = 0.95,
+              reverseArrow = false
+            ) => {
+              if (Math.abs(y1 - y0) <= 1.5) {
+                const midX = (x0 + x1) / 2;
+                return (
+                  <>
+                    <path
+                      d={`M ${x0} ${y0} H ${x1}`}
+                      fill="none"
+                      stroke={strokeCol}
+                      strokeDasharray={strokeDash}
+                      strokeWidth={strokeWidthVal}
+                    />
+                    {renderSegMidArrow(x0, y0, x1, y0, arrowScale, 20)}
+                    {reverseArrow && renderSegMidArrow(midX, y0, x0, y0, arrowScale * 0.85, 28)}
+                  </>
+                );
+              }
+              const midX = Math.round((x0 + x1) / 2);
+              return (
+                <>
+                  <path
+                    d={`M ${x0} ${y0} H ${midX} V ${y1} H ${x1}`}
+                    fill="none"
+                    stroke={strokeCol}
+                    strokeDasharray={strokeDash}
+                    strokeWidth={strokeWidthVal}
+                  />
+                  {renderSegMidArrow(x0, y0, midX, y0, arrowScale * 0.88, 22)}
+                  {renderSegMidArrow(midX, y0, midX, y1, arrowScale * 0.85, 34)}
+                  {renderSegMidArrow(midX, y1, x1, y1, arrowScale * 0.88, 22)}
+                </>
+              );
+            };
+
             return (
               <g key={edge.id}>
-                {/* 多反应物汇合支线 + 复合反应共享节点扇出支线 */}
+                {/* 多反应物正交汇合支线（每张反应物卡水平出线至汇合竖线，线段中点置箭头） */}
                 {(sortedR.length > 1 || singleRShared) &&
                   sortedR.map((rn) => {
                     const fan = fanOffsetFor(rn.id);
                     const x0 = rn.x + CARD_W;
                     const y0 = rn.y + CARD_H / 2 + fan.offsetY;
-                    const cx1 = x0 + 20;
-                    const cx2 = leftJuncX - 10;
-                    const bx = x0 + (leftJuncX - x0) * 0.45;
-                    const by = y0 + (effectiveRyMid - y0) * 0.35;
+                    const bx = (x0 + leftJuncX) / 2;
+                    const by = y0;
                     return (
                       <g key={`in-${rn.id}`}>
                         <path
-                          d={`M ${x0} ${y0} C ${cx1} ${y0}, ${cx2} ${effectiveRyMid}, ${leftJuncX} ${effectiveRyMid}`}
+                          d={`M ${x0} ${y0} H ${leftJuncX} V ${effectiveRyMid}`}
                           fill="none"
                           stroke={strokeCol}
                           strokeDasharray={strokeDash}
                           strokeWidth={2}
                         />
-                        {!fan.badgeText &&
-                          renderCubicMidArrow(x0, y0, cx1, y0, cx2, effectiveRyMid, leftJuncX, effectiveRyMid, 0.8)}
+                        {!fan.badgeText && renderSegMidArrow(x0, y0, leftJuncX, y0, 0.78, 18)}
+                        {!fan.badgeText && renderSegMidArrow(leftJuncX, y0, leftJuncX, effectiveRyMid, 0.75, 42)}
                         {fan.badgeText && (
                           <g>
                             <rect
@@ -2320,7 +2556,7 @@ export const InfiniteCanvas: React.FC = () => {
                               y={by - 9}
                               width={32}
                               height={16}
-                              rx={6}
+                              rx={4}
                               fill="var(--cb-surface)"
                               stroke={strokeCol}
                               strokeWidth={1.1}
@@ -2355,7 +2591,7 @@ export const InfiniteCanvas: React.FC = () => {
                     );
                   })}
 
-                {/* 主反应箭头干线（展开中间体时拆分为「反应物 ──TS1‡──▶ [中间体] ──TS2‡──▶ 产物」两段连续箭头） */}
+                {/* 主反应正交直线干线（展开中间体时拆分为「反应物 ──▸ [中间体] ──▸ 产物」两段正交线） */}
                 {Boolean(expandedIntermediateShifts[edge.id]) &&
                 (edgeIntermediatesMap.get(edge.id)?.length ?? 0) > 0 ? (() => {
                   const intMx = (leftJuncX + rightJuncX) / 2;
@@ -2369,14 +2605,7 @@ export const InfiniteCanvas: React.FC = () => {
                   const ts2Y = (intMy + pyMid) / 2 - 10;
                   return (
                     <g>
-                      <path
-                        d={`M ${leftJuncX} ${effectiveRyMid} C ${leftJuncX + 22} ${effectiveRyMid}, ${intLeftX - 22} ${intMy}, ${intLeftX} ${intMy}`}
-                        fill="none"
-                        stroke={strokeCol}
-                        strokeDasharray={strokeDash}
-                        strokeWidth={sw}
-                      />
-                      {renderCubicMidArrow(leftJuncX, effectiveRyMid, leftJuncX + 22, effectiveRyMid, intLeftX - 22, intMy, intLeftX, intMy, 0.95)}
+                      {renderOrthoSegment(leftJuncX, effectiveRyMid, intLeftX, intMy, sw, 0.92)}
                       <text
                         x={ts1X}
                         y={ts1Y}
@@ -2387,14 +2616,7 @@ export const InfiniteCanvas: React.FC = () => {
                       >
                         TS1‡
                       </text>
-                      <path
-                        d={`M ${intRightX} ${intMy} C ${intRightX + 22} ${intMy}, ${rightJuncX - 22} ${pyMid}, ${rightJuncX} ${pyMid}`}
-                        fill="none"
-                        stroke={strokeCol}
-                        strokeDasharray={strokeDash}
-                        strokeWidth={sw}
-                      />
-                      {renderCubicMidArrow(intRightX, intMy, intRightX + 22, intMy, rightJuncX - 22, pyMid, rightJuncX, pyMid, 0.95)}
+                      {renderOrthoSegment(intRightX, intMy, rightJuncX, pyMid, sw, 0.92)}
                       <text
                         x={ts2X}
                         y={ts2Y}
@@ -2444,40 +2666,43 @@ export const InfiniteCanvas: React.FC = () => {
                     }}
                   >
                     <path
-                      d={`M ${leftJuncX} ${effectiveRyMid} C ${leftJuncX + 36} ${effectiveRyMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
+                      d={
+                        Math.abs(pyMid - effectiveRyMid) <= 1.5
+                          ? `M ${leftJuncX} ${effectiveRyMid} H ${rightJuncX}`
+                          : `M ${leftJuncX} ${effectiveRyMid} H ${Math.round((leftJuncX + rightJuncX) / 2)} V ${pyMid} H ${rightJuncX}`
+                      }
                       fill="none"
                       stroke="transparent"
                       strokeWidth={18}
                     />
-                    <path
-                      d={`M ${leftJuncX} ${effectiveRyMid} C ${leftJuncX + 36} ${effectiveRyMid}, ${rightJuncX - 36} ${pyMid}, ${rightJuncX} ${pyMid}`}
-                      fill="none"
-                      stroke={strokeCol}
-                      strokeDasharray={strokeDash}
-                      strokeWidth={sw}
-                      markerStart={arrowKind === 'resonance' ? 'url(#dag-arrow-rev)' : undefined}
-                      markerEnd={markerEnd}
-                    />
+                    {renderOrthoSegment(
+                      leftJuncX,
+                      effectiveRyMid,
+                      rightJuncX,
+                      pyMid,
+                      sw,
+                      1.05,
+                      arrowKind === 'resonance'
+                    )}
                   </g>
                 )}
 
-                {/* 多产物分叉支线 + 同列 "+" 号（每条支线箭头严格居中压在线上） */}
+                {/* 多产物正交分叉支线 + 同列 "+" 号（每个线段中点放置方向三角箭头） */}
                 {sortedP.length > 1 &&
                   sortedP.map((pn) => {
                     const x1 = pn.x;
                     const y1 = pn.y + CARD_H / 2;
-                    const cx1 = rightJuncX + 16;
-                    const cx2 = x1 - 18;
                     return (
                       <g key={`out-${pn.id}`}>
                         <path
-                          d={`M ${rightJuncX} ${pyMid} C ${cx1} ${pyMid}, ${cx2} ${y1}, ${x1} ${y1}`}
+                          d={`M ${rightJuncX} ${pyMid} V ${y1} H ${x1}`}
                           fill="none"
                           stroke={strokeCol}
                           strokeDasharray={strokeDash}
-                          strokeWidth={2.2}
+                          strokeWidth={2.1}
                         />
-                        {renderCubicMidArrow(rightJuncX, pyMid, cx1, pyMid, cx2, y1, x1, y1, 0.9)}
+                        {renderSegMidArrow(rightJuncX, pyMid, rightJuncX, y1, 0.78, 42)}
+                        {renderSegMidArrow(rightJuncX, y1, x1, y1, 0.85, 18)}
                       </g>
                     );
                   })}
@@ -3003,7 +3228,9 @@ export const InfiniteCanvas: React.FC = () => {
         })}
 
         {/* 分子卡片节点层（支持直接拖卡碰撞混合、右侧端口拉线连线/加共反应物、中间体方括号与自旋标签） */}
-        {doc.nodes.map((node) => {
+        {doc.nodes
+          .filter((node) => !(reagentFeedDisplayMode === 'off' && node.node_role === 'reagent_source'))
+          .map((node) => {
           const isSelected = node.id === activeNodeId || selectedNodeIds.includes(node.id);
           const isMultiPicked = selectedNodeIds.includes(node.id);
           const isIntermediate = node.kind === 'intermediate';
@@ -6336,6 +6563,34 @@ export const InfiniteCanvas: React.FC = () => {
                     </span>
                   </button>
                 ))}
+              </div>
+
+              <div className="border-t border-[var(--cb-border)] pt-2">
+                <div className="text-[10px] font-semibold text-[var(--cb-ink-muted)] uppercase tracking-wider mb-1.5">
+                  原料汇总
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'off', label: '关' },
+                      { id: 'repeated', label: '重复' },
+                      { id: 'all', label: '全部' },
+                    ] as const
+                  ).map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setReagentFeedDisplayMode(mode.id)}
+                      className={`h-6 px-2 text-[11px] font-medium border transition-colors ${
+                        reagentFeedDisplayMode === mode.id
+                          ? 'bg-[var(--cb-accent)] border-[var(--cb-accent)] text-white font-semibold'
+                          : 'bg-[var(--cb-surface-alt)] border-[var(--cb-border)] text-[var(--cb-ink)] hover:border-[var(--cb-accent)]'
+                      }`}
+                    >
+                      {mode.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="border-t border-[var(--cb-border)] pt-2">

@@ -155,9 +155,29 @@ export function computeReactionCanvasLayout(
     components.push(comp);
   }
 
-  // 孤立无边节点归为网格排布；有边连通分量逐条分层排布
-  const isolated = components.filter((c) => c.length === 1 && (outAdj.get(c[0])?.size ?? 0) === 0 && (inAdj.get(c[0])?.size ?? 0) === 0).map((c) => c[0]);
-  const routedComponents = components.filter((c) => !(c.length === 1 && isolated.includes(c[0])));
+  // 孤立无边节点归为网格排布；reagent_source 节点单独归入最左侧物料总源列；其余有边连通分量按当前纵坐标稳定排序
+  const reagentSourceIds = new Set(
+    doc.nodes.filter((n) => n.node_role === 'reagent_source').map((n) => n.id)
+  );
+  const isolated = components
+    .filter(
+      (c) =>
+        c.length === 1 &&
+        !reagentSourceIds.has(c[0]) &&
+        (outAdj.get(c[0])?.size ?? 0) === 0 &&
+        (inAdj.get(c[0])?.size ?? 0) === 0
+    )
+    .map((c) => c[0]);
+  const routedComponents = components
+    .filter((c) => !(c.length === 1 && (isolated.includes(c[0]) || reagentSourceIds.has(c[0]))))
+    .sort((ca, cb) => {
+      const avgYa =
+        ca.reduce((s, id) => s + (nodeMap.get(id)?.y ?? 0), 0) / Math.max(1, ca.length);
+      const avgYb =
+        cb.reduce((s, id) => s + (nodeMap.get(id)?.y ?? 0), 0) / Math.max(1, cb.length);
+      if (Math.abs(avgYa - avgYb) > 12) return avgYa - avgYb;
+      return (nodeIndex.get(ca[0]) ?? 0) - (nodeIndex.get(cb[0]) ?? 0);
+    });
 
   let cursorY = ORIGIN_Y;
 
@@ -281,6 +301,16 @@ export function computeReactionCanvasLayout(
             return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
           });
         }
+      } else {
+        // 单反应步内按主底物在上、小分子试剂在下排序（重原子数降序，相同则保留原序）
+        const heavyCount = (id: string) =>
+          (nodeMap.get(id)?.graph.atoms ?? []).filter((a) => a.atomic_num > 1).length;
+        columns[0].sort((a, b) => {
+          const ha = heavyCount(a);
+          const hb = heavyCount(b);
+          if (ha !== hb) return hb - ha;
+          return (nodeIndex.get(a) ?? 0) - (nodeIndex.get(b) ?? 0);
+        });
       }
     }
     const rowOrder = new Map<string, number>();
@@ -490,6 +520,34 @@ export function computeReactionCanvasLayout(
     });
   }
 
+  // 6. 将多反应物料总源卡片（node_role === 'reagent_source'）统一排在最左侧总源列，
+  //    纵坐标对齐其所有分身卡片的中点并自动防重叠
+  if (reagentSourceIds.size > 0) {
+    const FEED_COL_GAP = 118;
+    const sourceTargets: Array<{ id: string; targetY: number; minCloneX: number }> = [];
+    for (const srcId of reagentSourceIds) {
+      const clones = doc.nodes.filter((n) => n.split_source_id === srcId && positions[n.id]);
+      if (clones.length === 0) continue;
+      const avgY = clones.reduce((s, c) => s + positions[c.id].y, 0) / clones.length;
+      const minCloneX = Math.min(...clones.map((c) => positions[c.id].x));
+      sourceTargets.push({ id: srcId, targetY: avgY, minCloneX });
+    }
+    sourceTargets.sort((a, b) => a.targetY - b.targetY);
+    const sourceX =
+      sourceTargets.length > 0
+        ? Math.round(Math.min(...sourceTargets.map((t) => t.minCloneX)) - CANVAS_CARD_W - FEED_COL_GAP)
+        : ORIGIN_X - CANVAS_CARD_W - FEED_COL_GAP;
+    let lastPlacedBottom = -Infinity;
+    for (const st of sourceTargets) {
+      let y = Math.round(st.targetY);
+      if (y < lastPlacedBottom + ROW_GAP) {
+        y = Math.round(lastPlacedBottom + ROW_GAP);
+      }
+      positions[st.id] = { x: sourceX, y };
+      lastPlacedBottom = y + CANVAS_CARD_H;
+    }
+  }
+
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -516,5 +574,157 @@ export function applyAutoLayoutToNodes(doc: CanvasDocument, options?: AutoLayout
   return doc.nodes.map((n) => {
     const pos = positions[n.id];
     return pos ? { ...n, x: pos.x, y: pos.y } : n;
+  });
+}
+
+/**
+ * 同步所有多反应总源卡片（node_role === 'reagent_source'）的汇总化学计量数：
+ * - 若所有下游真实分身卡片均有数值计量数（或所在反应边有配平系数），自动加总显示为 ×total；
+ * - 若任一分身设为过量（excess）或足量（stoich_ratio == null 且边未显式配平），同步为过量/足量。
+ */
+export function syncReagentSourceStoichiometry(doc: CanvasDocument): CanvasDocument {
+  const sources = doc.nodes.filter((n) => n.node_role === 'reagent_source');
+  if (sources.length === 0) return doc;
+
+  // 若总源卡已无任何存活分身，则自动清理孤立总源卡
+  const activeSourceIds = new Set(
+    doc.nodes.map((n) => n.split_source_id).filter((id): id is string => Boolean(id))
+  );
+
+  let changed = false;
+  const nextNodes: CanvasNode[] = [];
+  for (const node of doc.nodes) {
+    if (node.node_role !== 'reagent_source') {
+      nextNodes.push(node);
+      continue;
+    }
+    if (!activeSourceIds.has(node.id)) {
+      changed = true;
+      continue;
+    }
+    const clones = doc.nodes.filter((n) => n.split_source_id === node.id);
+    let hasExcess = false;
+    let hasUnspecified = false;
+    let sum = 0;
+    for (const c of clones) {
+      if (c.stoich_mode === 'excess') {
+        hasExcess = true;
+      } else if (typeof c.stoich_ratio === 'number' && Number.isFinite(c.stoich_ratio) && c.stoich_ratio > 0) {
+        sum += c.stoich_ratio;
+      } else {
+        // 检查分身所在反应边的 coeff
+        const edgeCoeff = doc.edges
+          .flatMap((e) => e.reactants)
+          .find((r) => r.node_id === c.id)?.coeff;
+        if (typeof edgeCoeff === 'number' && Number.isFinite(edgeCoeff) && edgeCoeff > 0 && c.stoich_ratio !== null) {
+          sum += edgeCoeff;
+        } else {
+          hasUnspecified = true;
+        }
+      }
+    }
+    const nextMode: 'stoichiometric' | 'excess' = hasExcess ? 'excess' : 'stoichiometric';
+    const nextRatio: number | null =
+      hasExcess || hasUnspecified || sum <= 0 ? null : Math.round(sum * 1000) / 1000;
+    if (node.stoich_mode !== nextMode || node.stoich_ratio !== nextRatio) {
+      changed = true;
+      nextNodes.push({ ...node, stoich_mode: nextMode, stoich_ratio: nextRatio });
+    } else {
+      nextNodes.push(node);
+    }
+  }
+  return changed ? { ...doc, nodes: nextNodes } : doc;
+}
+
+/**
+ * ≥2 反应自动分身：
+ * 若画布中任意同一反应物卡片同时作为 ≥2 条反应边的反应物（且非中间体/产物中继），
+ * 将原卡片转为最左侧总源卡片（node_role: 'reagent_source'），并为每条反应各自生成一张完全真实的独立反应物卡片
+ * （带 split_source_id 指向总源卡），彻底消除多反应箭头交叉并自动加总总源卡计量数。
+ */
+export function splitSharedReactantsInDocument(doc: CanvasDocument): CanvasDocument {
+  // 统计每个节点作为反应物出现在哪些反应边
+  const reactantEdgesByNode = new Map<string, string[]>();
+  const productNodeIds = new Set<string>();
+  for (const e of doc.edges) {
+    for (const p of e.products) productNodeIds.add(p.node_id);
+    for (const r of e.reactants) {
+      const list = reactantEdgesByNode.get(r.node_id) ?? [];
+      if (!list.includes(e.id)) list.push(e.id);
+      reactantEdgesByNode.set(r.node_id, list);
+    }
+  }
+
+  const sharedNodeIds = Array.from(reactantEdgesByNode.entries())
+    .filter(([nid, edgeIds]) => {
+      if (edgeIds.length < 2) return false;
+      // 上游反应产物直接接下游串联反应的情况（中间体/产物中继）不做分身
+      if (productNodeIds.has(nid)) return false;
+      const nd = doc.nodes.find((n) => n.id === nid);
+      if (!nd || nd.node_role === 'reagent_source') return false;
+      return true;
+    })
+    .map(([nid]) => nid);
+
+  if (sharedNodeIds.length === 0) {
+    return syncReagentSourceStoichiometry(doc);
+  }
+
+  let nextNodes = [...doc.nodes];
+  let nextEdges = [...doc.edges];
+  const stamp = Date.now();
+
+  for (const srcId of sharedNodeIds) {
+    const srcNode = nextNodes.find((n) => n.id === srcId);
+    if (!srcNode) continue;
+    const edgeIds = reactantEdgesByNode.get(srcId) ?? [];
+    if (edgeIds.length < 2) continue;
+
+    // 保留原卡片作为总源卡（若原本已是某源卡的分身，则沿用最初源卡 ID）
+    const rootSourceId = srcNode.split_source_id ?? srcNode.id;
+    if (!srcNode.split_source_id) {
+      nextNodes = nextNodes.map((n) =>
+        n.id === srcId ? { ...n, node_role: 'reagent_source' as const } : n
+      );
+    }
+
+    const edgeToCloneId = new Map<string, string>();
+    edgeIds.forEach((eid, idx) => {
+      if (srcNode.split_source_id && idx === 0) {
+        // 若源本身已是分身，第一条边复用它自己，其余边新建分身
+        edgeToCloneId.set(eid, srcNode.id);
+        return;
+      }
+      const cloneId = `split-${rootSourceId}-${idx + 1}-${stamp}`;
+      const clonedGraph = JSON.parse(JSON.stringify(srcNode.graph));
+      const cloneNode: CanvasNode = {
+        ...srcNode,
+        id: cloneId,
+        node_role: 'normal',
+        split_source_id: rootSourceId,
+        graph: clonedGraph,
+        x: srcNode.x + CANVAS_CARD_W + 118,
+        y: srcNode.y + idx * (CANVAS_CARD_H + ROW_GAP),
+      };
+      nextNodes.push(cloneNode);
+      edgeToCloneId.set(eid, cloneId);
+    });
+
+    nextEdges = nextEdges.map((e) => {
+      const replacement = edgeToCloneId.get(e.id);
+      if (!replacement) return e;
+      return {
+        ...e,
+        reactants: e.reactants.map((r) =>
+          r.node_id === srcId ? { ...r, node_id: replacement } : r
+        ),
+      };
+    });
+  }
+
+  return syncReagentSourceStoichiometry({
+    ...doc,
+    nodes: nextNodes,
+    edges: nextEdges,
   });
 }
