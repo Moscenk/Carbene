@@ -16,6 +16,7 @@ import {
   expandGraphHydrogensForDisplay,
   fukuiToHeatmapColor,
   getAtomPos,
+  getMetalLonePairPolicy,
   resolveAtomDisplayFlags,
   type AtomLabelLayout,
   type CustomAtomDisplayOptions,
@@ -1452,36 +1453,16 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               </text>
             )}
 
-            {/* 过渡金属 / 零价金属在开启孤对电子显示时的紧致小 × 提示（自动避让形式电荷圆标） */}
+            {/* 过渡/内过渡金属与零价金属单质在开启孤对电子显示时的紧致小 × 提示（与 computeLonePairDots 严格一一对应，无例外） */}
             {showLonePairs &&
               label.visible &&
               (() => {
                 const z = atom.atomic_num;
-                const isTransitionOrFBlock =
-                  (z >= 21 && z <= 30) ||
-                  (z >= 39 && z <= 48) ||
-                  (z >= 57 && z <= 80) ||
-                  (z >= 89 && z <= 112);
-                const isZeroValentMainGroupMetal =
-                  atom.formal_charge === 0 &&
-                  (z === 3 ||
-                    z === 4 ||
-                    z === 11 ||
-                    z === 12 ||
-                    z === 13 ||
-                    z === 19 ||
-                    z === 20 ||
-                    z === 31 ||
-                    z === 37 ||
-                    z === 38 ||
-                    z === 49 ||
-                    z === 50 ||
-                    z === 55 ||
-                    z === 56 ||
-                    (z >= 81 && z <= 83) ||
-                    z === 87 ||
-                    z === 88);
-                if (!isTransitionOrFBlock && !isZeroValentMainGroupMetal) return null;
+                const nbCoords = neighborMap.get(atom.id)?.coords ?? [];
+                const totalDegree = nbCoords.length + Math.max(0, atom.implicit_h || 0);
+                const policy = getMetalLonePairPolicy(z, totalDegree, atom.formal_charge);
+                if (policy === 'normal') return null;
+                const isTransitionOrFBlock = policy === 'suppress-transition';
                 const METAL_CONFIG: Record<number, string> = {
                   3: '[He] 2s¹',
                   11: '[Ne] 3s¹',
@@ -1498,11 +1479,16 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   30: '[Ar] 3d¹⁰ 4s²',
                   46: '[Kr] 4d¹⁰',
                   47: '[Kr] 4d¹⁰ 5s¹',
+                  50: '[Kr] 4d¹⁰ 5s² 5p²',
                   78: '[Xe] 4f¹⁴ 5d⁹ 6s¹',
                   79: '[Xe] 4f¹⁴ 5d¹⁰ 6s¹',
+                  82: '[Xe] 4f¹⁴ 5d¹⁰ 6s² 6p²',
+                  83: '[Xe] 4f¹⁴ 5d¹⁰ 6s² 6p³',
                 };
                 const cfg = METAL_CONFIG[z];
-                const tip = `${label.symbol} 为${isTransitionOrFBlock ? '过渡/内过渡金属' : '零价金属'}元素${cfg ? `（基态价层 ${cfg}）` : ''}：其价电子以 d/f 轨道或金属键离域形式存在，不按主族路易斯八隅体孤对电子点绘制。`;
+                const tip = isTransitionOrFBlock
+                  ? `${label.symbol} 为过渡/内过渡金属元素${cfg ? `（基态价层 ${cfg}）` : ''}：d/f 轨道电子受配位场与自旋态支配，不以主族孤对电子点绘制，通常改标氧化态、dⁿ 构型或 18 电子数。`
+                  : `${label.symbol} 为零价金属单质${cfg ? `（基态价层 ${cfg}）` : ''}：价电子在金属晶格中离域形成电子海/能带，不局域在单个原子周围，因此不以路易斯孤对电子点绘制。`;
                 // 若右上角被形式电荷圆标占用，则自动改放到左上角紧贴元素符号外侧（不碰撞字母也不被挡住）
                 const upperRightBlocked = Boolean(
                   showFormalCharges && chargeText && chargePos && chargePos.x > x && chargePos.y < y + 3

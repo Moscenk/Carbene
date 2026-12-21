@@ -1144,13 +1144,61 @@ function normalizeAngle(rad: number): number {
  * 在远离所有成键邻居的最宽角隙（外角平分线）扇区动态排布孤对电子点对与自由基单点，
  * 并保证任意孤对电子点距离共价键线段 >= 6.5 px，彻底杜绝压线碰撞。
  */
-function isMetallicAtomicNum(z: number): boolean {
-  if (z === 3 || z === 4 || z === 11 || z === 12 || z === 13 || z === 19 || z === 20) return true;
-  if (z >= 21 && z <= 31) return true; // Sc..Ga
-  if (z >= 37 && z <= 50) return true; // Rb..Sn
-  if (z >= 55 && z <= 83) return true; // Cs..Bi
-  if (z >= 87) return true;
-  return false;
+export type MetalLonePairPolicy = 'suppress-transition' | 'suppress-elemental' | 'normal';
+
+export function isTransitionOrFBlockAtomicNum(z: number): boolean {
+  return (
+    (z >= 21 && z <= 30) ||
+    (z >= 39 && z <= 48) ||
+    (z >= 57 && z <= 80) ||
+    (z >= 89 && z <= 112)
+  );
+}
+
+export function isMainGroupMetalAtomicNum(z: number): boolean {
+  return (
+    z === 3 ||
+    z === 4 ||
+    z === 11 ||
+    z === 12 ||
+    z === 13 ||
+    z === 19 ||
+    z === 20 ||
+    z === 31 ||
+    z === 37 ||
+    z === 38 ||
+    z === 49 ||
+    z === 50 ||
+    z === 55 ||
+    z === 56 ||
+    (z >= 81 && z <= 83) ||
+    z === 87 ||
+    z === 88 ||
+    (z >= 113 && z <= 116)
+  );
+}
+
+/**
+ * 统一的金属孤对电子显示策略（与 MoleculeSvg 中的 × 提示严格一一对应，无例外）：
+ * 1. 过渡/内过渡金属（d/f 区）：价电子处于 d/f 轨道或配位场，一律不画孤对点，并标注 ×。
+ * 2. 主族金属零价单质（无成键且形式电荷为 0，如 Na、Mg、Al、Sn、Pb 单质）：价电子在金属键/能带中离域，不画孤对点，并标注 ×。
+ * 3. 主族离子化合物阳离子（如 [Na]+、[Mg]2+、[Al]3+）：价电子已转移，lone_pairs === 0，不画点也不标 ×。
+ * 4. 成键主族金属：
+ *    - 满价/无孤对（如 R-Li、R-MgBr、AlCl3、SnCl4）：lone_pairs === 0，不画点也不标 ×；
+ *    - 含立体化学活性 ns² 孤对的 p 区低价金属（如 SnCl2、SnCl3-、PbO、BiCl3、R2Sn:、Cp*Al:）：正常绘制孤对电子点，不标 ×。
+ */
+export function getMetalLonePairPolicy(
+  atomicNum: number,
+  totalDegree: number,
+  formalCharge: number
+): MetalLonePairPolicy {
+  if (isTransitionOrFBlockAtomicNum(atomicNum)) {
+    return 'suppress-transition';
+  }
+  if (isMainGroupMetalAtomicNum(atomicNum) && totalDegree === 0 && formalCharge === 0) {
+    return 'suppress-elemental';
+  }
+  return 'normal';
 }
 
 export function computeLonePairDots(
@@ -1159,8 +1207,10 @@ export function computeLonePairDots(
   radius = 18,
   hPlacement: HydrogenPlacement = 'none'
 ): Array<[number, number]> {
-  // 过渡金属与主族金属不以八隅体孤对电子点对渲染（避免单质 Fe 等周围出现一圈 8 个孤对点）
-  if (isMetallicAtomicNum(atom.atomic_num)) return [];
+  const totalDegree = neighborCoords.length + Math.max(0, atom.implicit_h || 0);
+  if (getMetalLonePairPolicy(atom.atomic_num, totalDegree, atom.formal_charge) !== 'normal') {
+    return [];
+  }
   const totalGroups = atom.lone_pairs + (atom.radical_electrons > 0 ? 1 : 0);
   if (totalGroups === 0) return [];
 

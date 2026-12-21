@@ -312,6 +312,30 @@ export function perceiveImplicitHAndLonePairs(graph: ChemGraph): void {
       case 16:
         targetValence = explicitSum > 4 ? 6 : explicitSum > 2 ? 4 : 2 + atom.formal_charge;
         break;
+      case 50: {
+        // Sn(II) 低价态卤化物/氧化物（如 SnCl2, SnO, SnCl3-）具有立体化学活性 5s² 孤对，不补 H；
+        // 有机锡（如 Me3Sn-）仍保留四价补 H（Me3SnH）。
+        if (atom.formal_charge < 0) {
+          targetValence = Math.max(0, 4 + atom.formal_charge);
+        } else if (explicitSum === 2) {
+          const nbAtoms = getNeighbors(graph, atom.id)
+            .map(([nid]) => graph.atoms.find((a) => a.id === nid))
+            .filter((a): a is AtomNode => Boolean(a));
+          const allElectronegative =
+            nbAtoms.length > 0 &&
+            nbAtoms.every((a) => [8, 9, 16, 17, 35, 53].includes(a.atomic_num));
+          targetValence = allElectronegative ? 2 : 4;
+        } else {
+          targetValence = 4;
+        }
+        break;
+      }
+      case 82:
+        targetValence = atom.formal_charge < 0 ? Math.max(0, 4 + atom.formal_charge) : explicitSum > 2 ? 4 : 2;
+        break;
+      case 83:
+        targetValence = explicitSum > 3 ? 5 : 3 + atom.formal_charge;
+        break;
       default:
         targetValence = elem.default_valence;
     }

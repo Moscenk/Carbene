@@ -2960,31 +2960,169 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   refreshAllCanvasCards: async () => {
-    const { doc } = get();
+    const { doc, heatmapMode } = get();
     if (doc.nodes.length === 0) {
       set({ statusMessage: '当前画布为空，无需刷新' });
       return;
     }
-    const refreshedNodes: CanvasNode[] = doc.nodes.map((node) => {
-      const cloned = cloneGraph(node.graph);
-      cloned.revision = (cloned.revision ?? 1) + 1;
-      let analyzedGraph = cloned;
-      try {
-        analyzedGraph = analyzeGraphLocal(cloned, false).graph;
-        analyzedGraph.revision = cloned.revision;
-      } catch {
-        // 保留原始图结构
-      }
-      applyCageLayoutToGraph(analyzedGraph);
-      const cleanTitle = stripFormulaSuffixFromTitle(node.title) || node.title;
-      const cleanSpin = sanitizeNodeSpinLabel(node.spin_label);
-      return {
-        ...node,
-        title: cleanTitle,
-        spin_label: cleanSpin,
-        graph: analyzedGraph,
-      };
-    });
+
+    const nodesToEnrichOnline: Array<{ id: string; title: string; graph: ChemGraph }> = [];
+    const refreshedNodes: CanvasNode[] = await Promise.all(
+      doc.nodes.map(async (node) => {
+        const nextRev = (node.graph.revision ?? 1) + 1;
+        if (node.graph.atoms.length === 0) {
+          return {
+            ...node,
+            spin_label: sanitizeNodeSpinLabel(node.spin_label),
+          };
+        }
+
+        // 清理该卡片的旧优化/福井缓存，确保全面刷新后不复用过时数据
+        optimizedFingerprints.delete(node.id);
+        fukuiAttemptedFingerprints.delete(node.id);
+        cancelledAutoFingerprints.delete(node.id);
+
+        const origFormula = computeSummary(node.graph).formula;
+        const hasSpecialDrawingFeatures =
+          node.graph.atoms.some((a) => Boolean(a.superatom_label) || Boolean(a.r_group_label)) ||
+          node.graph.bonds.some(
+            (b) =>
+              b.bond_style === 'Dashed' ||
+              b.bond_style === 'Dative' ||
+              Boolean(b.query_type)
+          ) ||
+          Boolean(node.graph.coordination);
+
+        let rebuiltGraph: ChemGraph | null = null;
+        if (!hasSpecialDrawingFeatures) {
+          try {
+            const smi = await graphToSmilesWorker(node.graph);
+            if (smi && smi.trim()) {
+              const mol2d = await smilesTo2DMolfileWorker(smi);
+              const [, parsed] = await parseMolfileV2000(mol2d, node.graph.id);
+              if (parsed.atoms.length > 0) {
+                const analyzed = analyzeGraphLocal(parsed, true).graph;
+                // 严格化学式守恒校验，防止特殊配合物/自由基在 SMILES 往返中丢失原子或改变组成
+                if (computeSummary(analyzed).formula === origFormula) {
+                  rebuiltGraph = analyzed;
+                }
+              }
+            }
+          } catch {
+            // 回退至局部重算
+          }
+        }
+
+        let analyzedGraph: ChemGraph;
+        if (rebuiltGraph) {
+          analyzedGraph = rebuiltGraph;
+        } else {
+          const cloned = cloneGraph(node.graph);
+          try {
+            analyzedGraph = analyzeGraphLocal(cloned, false).graph;
+          } catch {
+            analyzedGraph = cloned;
+          }
+        }
+        analyzedGraph.id = node.graph.id;
+        analyzedGraph.revision = nextRev;
+        analyzedGraph.sdf_3d = undefined;
+        analyzedGraph.overlays = {
+          ...analyzedGraph.overlays,
+          fukui_nucleophilic: null,
+          fukui_electrophilic: null,
+        };
+        applyCageLayoutToGraph(analyzedGraph);
+
+        // 全面刷新标题与规范命名（常用名优先，其次系统命名；自动纠正 CAS 号、裸 SMILES/分子式或占位标题）
+        const baseTitle = stripFormulaSuffixFromTitle(node.title) || node.title;
+        const isGenericOrRegistry =
+          isDatabaseRegistryId(baseTitle) ||
+          looksLikeRawSmilesOrFormula(baseTitle) ||
+          !baseTitle.trim() ||
+          /^(?:未命名|新分子|未知|产物|副产物|推荐产物|预测产物|预测碎片|推演产物)/.test(
+            baseTitle.trim()
+          );
+        const hasZhTitle = /[\u4e00-\u9fff]/.test(baseTitle) && !isGenericOrRegistry;
+        let nextTitle = baseTitle;
+        let nextIupacEn = node.iupac_en;
+        let nextCommon = node.common_name;
+        let nextInchiKey = node.inchikey;
+        let offlineSource: string | undefined;
+
+        try {
+          const sysOffline = generateSystematicNameOffline(analyzedGraph);
+          if (
+            sysOffline.nameEn &&
+            sysOffline.nameEn !== 'Empty' &&
+            sysOffline.nameEn !== 'inorganic species' &&
+            sysOffline.nameEn !== origFormula
+          ) {
+            nextIupacEn = sysOffline.nameEn;
+          }
+          if (isGenericOrRegistry && sysOffline.nameZh) {
+            nextTitle = sysOffline.nameZh;
+          }
+
+          const offlineHit = await resolveStructureName(analyzedGraph, { allowOnline: false });
+          offlineSource = offlineHit.source;
+          const hitValid =
+            Boolean(offlineHit.nameZh) &&
+            offlineHit.nameEn !== 'inorganic species' &&
+            offlineHit.nameEn !== 'Empty' &&
+            !isDatabaseRegistryId(offlineHit.nameZh);
+          if (
+            hitValid &&
+            (offlineHit.source === 'user-override' ||
+              offlineHit.source === 'kb-tier0' ||
+              offlineHit.source === 'kb-sqlite' ||
+              isGenericOrRegistry ||
+              !hasZhTitle)
+          ) {
+            nextTitle = offlineHit.nameZh;
+          }
+          if (
+            offlineHit.nameEn &&
+            offlineHit.nameEn !== 'Empty' &&
+            offlineHit.nameEn !== 'inorganic species' &&
+            offlineHit.nameEn !== origFormula
+          ) {
+            nextIupacEn = offlineHit.nameEn;
+          }
+          nextCommon =
+            formatDistinctCommonName(
+              offlineHit.commonNameZh || offlineHit.commonNameEn,
+              nextTitle,
+              nextIupacEn
+            ) || formatDistinctCommonName(node.common_name, nextTitle, nextIupacEn);
+          nextInchiKey = offlineHit.inchikey || node.inchikey;
+        } catch {
+          // 保留回退标题
+        }
+
+        const stillNeedsOnline =
+          isDatabaseRegistryId(nextTitle) ||
+          looksLikeRawSmilesOrFormula(nextTitle) ||
+          !/[\u4e00-\u9fff]/.test(nextTitle) ||
+          (offlineSource !== 'user-override' &&
+            offlineSource !== 'kb-tier0' &&
+            offlineSource !== 'kb-sqlite');
+        if (stillNeedsOnline) {
+          nodesToEnrichOnline.push({ id: node.id, title: nextTitle, graph: analyzedGraph });
+        }
+
+        const cleanSpin = sanitizeNodeSpinLabel(node.spin_label);
+        return {
+          ...node,
+          title: nextTitle,
+          iupac_en: nextIupacEn,
+          common_name: nextCommon,
+          inchikey: nextInchiKey,
+          spin_label: cleanSpin,
+          graph: analyzedGraph,
+        };
+      })
+    );
 
     // 清理画布上因重复推演残留的完全相同沙盒反应组（按连通分量去重，保留最新一组）
     const nodeById = new Map(refreshedNodes.map((n) => [n.id, n]));
@@ -3103,10 +3241,16 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       lastSandboxReport: s.lastSandboxReport ? { ...s.lastSandboxReport, isStale: false } : null,
       statusMessage:
         dupDropEdgeIds.size > 0
-          ? `已刷新全部 ${recomputed.nodes.length} 张物质卡片，并清理 ${dupDropEdgeIds.size} 条重复推演边`
-          : `已刷新全部 ${recomputed.nodes.length} 张物质卡片并重排画布`,
+          ? `已全面刷新全部 ${recomputed.nodes.length} 张物质卡片，并清理 ${dupDropEdgeIds.size} 条重复推演边`
+          : `已全面刷新全部 ${recomputed.nodes.length} 张物质卡片并重排画布`,
     }));
+    for (const item of nodesToEnrichOnline) {
+      scheduleNodeNameEnrichment(item.id, item.title, item.graph, set);
+    }
     void get().refreshActive3D();
+    if (heatmapMode === 'fukui-nuc' || heatmapMode === 'fukui-elec') {
+      get().setHeatmapMode(heatmapMode);
+    }
   },
 
   addReactantToEdge: async (edgeId, nodeId) => {
