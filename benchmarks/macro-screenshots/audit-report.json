@@ -1,0 +1,14 @@
+{
+  "generatedAt": "2026-12-21T08:23:43.153Z",
+  "passed": 5,
+  "total": 5,
+  "screenshots": [
+    "01_tf2o_dmf_conflict_warm-paper.png",
+    "02_tf2o_dmf_conflict_night.png",
+    "03_photoreactor_365nm_night.png",
+    "04_allicin_lioh_heterogeneous_warm-paper.png",
+    "05_kclo3_mno2_drytube_night.png"
+  ],
+  "consoleErrors": [],
+  "pageErrors": []
+}
