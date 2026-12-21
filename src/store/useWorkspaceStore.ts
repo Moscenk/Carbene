@@ -5,7 +5,7 @@ import {
   type MechanismStageSummary,
   type ReactionIntermediateBlueprint,
 } from '../kernel/mechanismStageBuilder';
-import { generateSystematicNameOffline } from '../kernel/iupacEngine';
+import { generateSystematicNameOffline, translateIupacEnToZh } from '../kernel/iupacEngine';
 import {
   buildMultiComponentReactionTrajectory,
   parseMultiFrameXyzToTrajectory,
@@ -55,6 +55,99 @@ import {
 } from '../editor2d/geometry';
 import { resolveCanonicalReactionName } from '../kernel/reactionNameRegistry';
 export type OrbitalOverlay3D = 'none' | 'homo' | 'lumo';
+
+export function hasSpecialCoordinationLayer(g: ChemGraph): boolean {
+  return (
+    (g.coordination?.dative_bonds?.length ?? 0) > 0 ||
+    (g.coordination?.multicenter_groups?.length ?? 0) > 0
+  );
+}
+
+/**
+ * 检测 2D 分子图是否存在明显几何畸变（键长不均、过短/过长，或 3–8 元环内角显著偏离正多边形）
+ */
+export function isGraph2DDistorted(g: ChemGraph): boolean {
+  if (g.atoms.length < 3 || g.bonds.length < 2) return false;
+  const atomPos = new Map(g.atoms.map((a) => [a.id, a.pos_2d]));
+  const lengths = g.bonds
+    .map((b) => {
+      const p1 = atomPos.get(b.from);
+      const p2 = atomPos.get(b.to);
+      return p1 && p2 ? Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) : 0;
+    })
+    .filter((d) => d > 1e-3);
+  if (lengths.length < 2) return false;
+  const minL = Math.min(...lengths);
+  const maxL = Math.max(...lengths);
+  if (maxL / Math.max(1e-3, minL) > 1.1 || minL < 24 || maxL > 86) return true;
+
+  // 检查 3–8 元基本环的内角均匀度（捕获等键长但角度歪斜的手绘多边形，如 120°/90° 手绘环戊二烯）
+  const adj = new Map<number, number[]>();
+  for (const b of g.bonds) {
+    if (!adj.has(b.from)) adj.set(b.from, []);
+    if (!adj.has(b.to)) adj.set(b.to, []);
+    adj.get(b.from)!.push(b.to);
+    adj.get(b.to)!.push(b.from);
+  }
+  const seenRings = new Set<string>();
+  for (const b of g.bonds) {
+    const start = b.from;
+    const goal = b.to;
+    const prev = new Map<number, number | null>([[start, null]]);
+    const dist = new Map<number, number>([[start, 0]]);
+    const queue: number[] = [start];
+    let found = false;
+    while (queue.length > 0 && !found) {
+      const u = queue.shift()!;
+      const d = dist.get(u)!;
+      if (d >= 7) continue;
+      for (const v of adj.get(u) ?? []) {
+        if (u === start && v === goal) continue;
+        if (prev.has(v)) continue;
+        prev.set(v, u);
+        dist.set(v, d + 1);
+        if (v === goal) {
+          found = true;
+          break;
+        }
+        queue.push(v);
+      }
+    }
+    if (!found) continue;
+    const ring: number[] = [];
+    let cur: number | null = goal;
+    while (cur !== null) {
+      ring.push(cur);
+      cur = prev.get(cur) ?? null;
+    }
+    const k = ring.length;
+    if (k < 3 || k > 8) continue;
+    const key = [...ring].sort((x, y) => x - y).join(',');
+    if (seenRings.has(key)) continue;
+    seenRings.add(key);
+
+    const expectedDeg = ((k - 2) * 180) / k;
+    for (let i = 0; i < k; i++) {
+      const pPrev = atomPos.get(ring[(i - 1 + k) % k]);
+      const pCur = atomPos.get(ring[i]);
+      const pNext = atomPos.get(ring[(i + 1) % k]);
+      if (!pPrev || !pCur || !pNext) continue;
+      const ux = pPrev[0] - pCur[0];
+      const uy = pPrev[1] - pCur[1];
+      const vx = pNext[0] - pCur[0];
+      const vy = pNext[1] - pCur[1];
+      const lu = Math.hypot(ux, uy);
+      const lv = Math.hypot(vx, vy);
+      if (lu < 1e-3 || lv < 1e-3) return true;
+      const cosA = Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (lu * lv)));
+      const angleDeg = (Math.acos(cosA) * 180) / Math.PI;
+      if (Math.abs(angleDeg - expectedDeg) > 6) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 export interface ActiveTrajectoryState { title: string; trajectory: ReactionTrajectory; energyProfile: EnergyStationaryPoint[]; }
 export interface StatusHistoryEntry {
   id: number;
@@ -2559,46 +2652,65 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           target.graph.bonds.some(
             (b) => b.bond_style === 'Dashed' || b.bond_style === 'Dative' || Boolean(b.query_type)
           ) ||
-          Boolean(target.graph.coordination);
-        if (!hasSpecial) {
-          const atomPos = new Map(target.graph.atoms.map((a) => [a.id, a.pos_2d]));
-          const lengths = target.graph.bonds
-            .map((b) => {
-              const p1 = atomPos.get(b.from);
-              const p2 = atomPos.get(b.to);
-              return p1 && p2 ? Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) : 0;
-            })
-            .filter((d) => d > 1e-3);
-          if (lengths.length >= 2) {
-            const minL = Math.min(...lengths);
-            const maxL = Math.max(...lengths);
-            const isDistorted = maxL / Math.max(1e-3, minL) > 1.18 || minL < 24 || maxL > 86;
-            if (isDistorted) {
-              const targetId = editingNodeId;
-              const snapRev = target.graph.revision;
-              void clean2DGraphWorker(target.graph)
-                .then((cleaned) => {
-                  set((s) => ({
-                    doc: {
-                      ...s.doc,
-                      nodes: s.doc.nodes.map((n) => {
-                        if (n.id !== targetId || n.graph.revision !== snapRev) return n;
-                        const nextG = cloneGraph(n.graph);
-                        nextG.atoms.forEach((a) => {
-                          if (cleaned[a.id]) a.pos_2d = cleaned[a.id];
-                        });
-                        applyCageLayoutToGraph(nextG);
-                        nextG.revision += 1;
-                        return { ...n, graph: nextG };
-                      }),
-                    },
-                  }));
-                })
-                .catch(() => {
-                  // 忽略后台 2D 规整异常
-                });
+          hasSpecialCoordinationLayer(target.graph);
+        if (!hasSpecial && isGraph2DDistorted(target.graph)) {
+          const targetId = editingNodeId;
+          const snapRev = target.graph.revision;
+          const hasChiralStereo = target.graph.bonds.some(
+            (b) => b.stereo === 'Wedge' || b.stereo === 'Dash'
+          );
+          const origFormula = computeSummary(target.graph).formula;
+          const regularizeTask = async () => {
+            if (hasChiralStereo) {
+              try {
+                const smi = await graphToSmilesWorker(target.graph);
+                if (smi && smi.trim()) {
+                  const mol2d = await smilesTo2DMolfileWorker(smi);
+                  const [, parsed] = await parseMolfileV2000(mol2d, target.graph.id);
+                  if (parsed.atoms.length > 0) {
+                    const analyzed = analyzeGraphLocal(parsed, true).graph;
+                    if (computeSummary(analyzed).formula === origFormula) {
+                      set((s) => ({
+                        doc: {
+                          ...s.doc,
+                          nodes: s.doc.nodes.map((n) => {
+                            if (n.id !== targetId || n.graph.revision !== snapRev) return n;
+                            const nextG = cloneGraph(analyzed);
+                            nextG.id = n.graph.id;
+                            nextG.revision = n.graph.revision + 1;
+                            applyCageLayoutToGraph(nextG);
+                            return { ...n, graph: nextG };
+                          }),
+                        },
+                      }));
+                      return;
+                    }
+                  }
+                }
+              } catch {
+                // 回退至 clean2DGraphWorker
+              }
             }
-          }
+            const cleaned = await clean2DGraphWorker(target.graph);
+            set((s) => ({
+              doc: {
+                ...s.doc,
+                nodes: s.doc.nodes.map((n) => {
+                  if (n.id !== targetId || n.graph.revision !== snapRev) return n;
+                  const nextG = cloneGraph(n.graph);
+                  nextG.atoms.forEach((a) => {
+                    if (cleaned[a.id]) a.pos_2d = cleaned[a.id];
+                  });
+                  applyCageLayoutToGraph(nextG);
+                  nextG.revision += 1;
+                  return { ...n, graph: nextG };
+                }),
+              },
+            }));
+          };
+          void regularizeTask().catch(() => {
+            // 忽略后台 2D 规整异常
+          });
         }
       }
     }
@@ -3044,7 +3156,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
               b.bond_style === 'Dative' ||
               Boolean(b.query_type)
           ) ||
-          Boolean(node.graph.coordination);
+          hasSpecialCoordinationLayer(node.graph);
 
         let rebuiltGraph: ChemGraph | null = null;
         if (!hasSpecialDrawingFeatures) {
@@ -3108,6 +3220,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           );
         const hasZhTitle = /[\u4e00-\u9fff]/.test(baseTitle) && !isGenericOrRegistry;
         let nextTitle = baseTitle;
+        if (!hasZhTitle && baseTitle.trim() && !isGenericOrRegistry) {
+          const translatedBase = translateIupacEnToZh(baseTitle);
+          if (/[\u4e00-\u9fff]/.test(translatedBase)) {
+            nextTitle = translatedBase;
+          }
+        }
         let nextIupacEn = node.iupac_en;
         let nextCommon = node.common_name;
         let nextInchiKey = node.inchikey;
@@ -3123,7 +3241,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           ) {
             nextIupacEn = sysOffline.nameEn;
           }
-          if (isGenericOrRegistry && sysOffline.nameZh) {
+          if (
+            (isGenericOrRegistry || !/[\u4e00-\u9fff]/.test(nextTitle)) &&
+            sysOffline.nameZh &&
+            /[\u4e00-\u9fff]/.test(sysOffline.nameZh)
+          ) {
             nextTitle = sysOffline.nameZh;
           }
 

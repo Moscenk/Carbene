@@ -91,10 +91,34 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       }
       mol.inventCoordinates();
 
-      // 若为经典三维笼状/桥环分子（金刚烷/金刚烷胺/立方烷/降冰片烷/双环[2.2.2]辛烷/棱柱烷），自动套用教材级等轴测 2D 投影
+      // 刚体 3D 绕 X 轴旋转 180°（y → -y 且 Wedge ↔ Dash，行列式 det = +1，严格保持全部 (R)/(S) 绝对构型不变）：
+      // 当 OpenChemLib 恰好按反面（α 面）展开多手性骨架（如胆固醇 7 虚 1 实）时，自动翻正为教材标准 β 面（实楔为主）视图
+      {
+        const totalB = mol.getAllBonds();
+        let wedgeCnt = 0;
+        let dashCnt = 0;
+        for (let j = 0; j < totalB; j++) {
+          const bt = mol.getBondType(j);
+          if (bt === Molecule.cBondTypeUp) wedgeCnt++;
+          else if (bt === Molecule.cBondTypeDown) dashCnt++;
+        }
+        if (dashCnt > wedgeCnt + 1) {
+          const totalA = mol.getAllAtoms();
+          for (let i = 0; i < totalA; i++) {
+            mol.setAtomY(i, -mol.getAtomY(i));
+          }
+          for (let j = 0; j < totalB; j++) {
+            const bt = mol.getBondType(j);
+            if (bt === Molecule.cBondTypeUp) mol.setBondType(j, Molecule.cBondTypeDown);
+            else if (bt === Molecule.cBondTypeDown) mol.setBondType(j, Molecule.cBondTypeUp);
+          }
+        }
+      }
+
+      // 若为经典三维笼状/桥环分子（金刚烷/立方烷/降冰片烷/P4S3/富勒烯 C60/C70 等），自动套用教材级投影
       const nAtoms = mol.getAllAtoms();
       const nBonds = mol.getAllBonds();
-      if (nAtoms >= 6 && nAtoms <= 64) {
+      if (nAtoms >= 6 && nAtoms <= 120) {
         const cageAtoms: Array<{ id: number; atomic_num: number }> = [];
         const cageBonds: Array<{ from: number; to: number }> = [];
         const existing = new Map<number, [number, number]>();
@@ -161,8 +185,18 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       const { atoms, bonds } = payload;
       const mol = new Molecule(atoms.length, bonds.length);
       const idToOcl = new Map<number, number>();
+      const xs = atoms.map((a) => a.pos_2d?.[0]).filter((v): v is number => Number.isFinite(v));
+      const ys = atoms.map((a) => a.pos_2d?.[1]).filter((v): v is number => Number.isFinite(v));
+      const hasCoords =
+        xs.length === atoms.length &&
+        ys.length === atoms.length &&
+        (Math.max(...xs) - Math.min(...xs) > 1 || Math.max(...ys) - Math.min(...ys) > 1);
       for (const a of atoms) {
         const idx = mol.addAtom(a.atomic_num);
+        if (hasCoords && a.pos_2d) {
+          mol.setAtomX(idx, a.pos_2d[0] / 48);
+          mol.setAtomY(idx, a.pos_2d[1] / 48);
+        }
         if (a.formal_charge) mol.setAtomCharge(idx, a.formal_charge);
         if (a.radical_electrons === 1) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateD);
         else if (a.radical_electrons >= 2) mol.setAtomRadical(idx, Molecule.cAtomRadicalStateT);
@@ -178,7 +212,11 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
               ? Molecule.cBondTypeTriple
               : b.order === 2
                 ? Molecule.cBondTypeDouble
-                : Molecule.cBondTypeSingle;
+                : b.stereo === 'Wedge'
+                  ? Molecule.cBondTypeUp
+                  : b.stereo === 'Dash'
+                    ? Molecule.cBondTypeDown
+                    : Molecule.cBondTypeSingle;
           mol.setBondType(bi, bt);
         }
       }

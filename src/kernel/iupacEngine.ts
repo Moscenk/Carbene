@@ -50,6 +50,14 @@ const INORGANIC_FORMULA_EN: Record<string, string> = {
   Br3P: 'phosphorus tribromide',
   O5P2: 'phosphorus pentoxide',
   O10P4: 'phosphorus pentoxide',
+  O6P4: 'tetraphosphorus hexoxide',
+  P4O6: 'tetraphosphorus hexoxide',
+  P4S3: 'tetraphosphorus trisulfide',
+  S3P4: 'tetraphosphorus trisulfide',
+  P4S10: 'tetraphosphorus decasulfide',
+  S10P4: 'tetraphosphorus decasulfide',
+  P4: 'white phosphorus',
+  S8: 'octasulfur',
   AlCl3: 'aluminum chloride',
   Cl3Fe: 'iron(III) chloride',
   Br3Fe: 'iron(III) bromide',
@@ -1823,6 +1831,20 @@ export function translateIupacEnToZh(enName: string): string {
     const zhNum = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'][n];
     return zhNum ? `${zhNum}螺烯` : `${n}螺烯`;
   }
+  // 三硫化四磷 / 十氧化四磷 / 六氧化四磷 等无机桥环笼 PubChem IUPAC 规范名
+  if (/^3,5,7-trithia-1,2,4,6-tetraphosphatricyclo.*heptane$/i.test(raw) || /^(?:tetraphosphorus\s+trisulfide|phosphorus\s+sesquisulfide)$/i.test(raw)) {
+    return '三硫化四磷';
+  }
+  if (/^tetraphosphorus\s+hexoxide$/i.test(raw)) return '六氧化四磷';
+  if (/^tetraphosphorus\s+decasulfide$/i.test(raw)) return '十硫化四磷';
+  if (/^white\s+phosphorus$/i.test(raw)) return '白磷';
+  if (/^octasulfur$/i.test(raw)) return '环八硫';
+  if (/^cyclopentadienide$/i.test(raw)) return '环戊二烯负离子';
+  if (/^tropylium$/i.test(raw)) return '䓬阳离子';
+  if (/^cyclooctatetraene$/i.test(raw)) return '环辛四烯';
+  if (/^nitrate$/i.test(raw)) return '硝酸根';
+  if (/^carbonate$/i.test(raw)) return '碳酸根';
+  if (/^testosterone$/i.test(raw)) return '睾酮';
 
   // 处理分号分隔的水合物或多组分名（如 "2-methylbenzenesulfonic acid;hydrate"）
   if (raw.includes(';')) {

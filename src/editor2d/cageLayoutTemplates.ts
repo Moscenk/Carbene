@@ -678,6 +678,26 @@ export function applyCageLayoutToGraph(graph: ChemGraph): boolean {
         b.stereo = hit.stereo;
       }
     }
+  } else {
+    // 非手性对称笼（如 P4S3、金刚烷、立方烷、富勒烯等）若不定义立体楔形键，清除历史上残留的错误楔/虚线键
+    const heavyIds = new Set(graph.atoms.filter((a) => a.atomic_num !== 1).map((a) => a.id));
+    const heavyDeg = new Map<number, number>();
+    for (const b of graph.bonds) {
+      if (heavyIds.has(b.from) && heavyIds.has(b.to)) {
+        heavyDeg.set(b.from, (heavyDeg.get(b.from) ?? 0) + 1);
+        heavyDeg.set(b.to, (heavyDeg.get(b.to) ?? 0) + 1);
+      }
+    }
+    const allPureCage =
+      heavyIds.size >= 6 &&
+      Array.from(heavyIds).every((id) => (heavyDeg.get(id) ?? 0) >= 2);
+    if (allPureCage) {
+      for (const b of graph.bonds) {
+        if (b.stereo === 'Wedge' || b.stereo === 'Dash') {
+          b.stereo = 'None';
+        }
+      }
+    }
   }
   return true;
 }

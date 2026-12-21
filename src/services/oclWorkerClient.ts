@@ -158,11 +158,13 @@ export function graphToSmilesWorker(graph: ChemGraph): Promise<string> {
           atomic_num: a.atomic_num,
           formal_charge: a.formal_charge,
           radical_electrons: a.radical_electrons,
+          pos_2d: a.pos_2d,
         })),
         bonds: graph.bonds.map((b) => ({
           from: b.from,
           to: b.to,
           order: b.order,
+          stereo: b.stereo,
         })),
       },
     });

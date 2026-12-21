@@ -86,7 +86,7 @@ export const STRUCTURE_TEMPLATES: StructureTemplate[] = [
   { id: 'caffeine', nameZh: '咖啡因', nameEn: 'Caffeine', category: '药物与天然骨架', smiles: 'CN1C=NC2=C1C(=O)N(C(=O)N2C)C', formulaHint: 'C₈H₁₀N₄O₂' },
   { id: 'paracetamol', nameZh: '对乙酰氨基酚', nameEn: 'Paracetamol', category: '药物与天然骨架', smiles: 'CC(=O)Nc1ccc(O)cc1', formulaHint: 'C₈H₉NO₂' },
   { id: 'penicillin-g', nameZh: '青霉素 G', nameEn: 'Penicillin G', category: '药物与天然骨架', smiles: 'CC1(C)S[C@@H]2[C@H](NC(=O)Cc3ccccc3)C(=O)N2[C@H]1C(=O)O', formulaHint: 'C₁₆H₁₈N₂O₄S' },
-  { id: 'cholesterol', nameZh: '胆固醇', nameEn: 'Cholesterol', category: '药物与天然骨架', smiles: 'CC(C)CCCC(C)C1CCC2C1(CCC3C2CC=C4C3(CCC(C4)O)C)C', formulaHint: 'C₂₇H₄₆O' },
+  { id: 'cholesterol', nameZh: '胆固醇', nameEn: 'Cholesterol', category: '药物与天然骨架', smiles: 'CC(C)CCC[C@@H](C)[C@H]1CC[C@@H]2[C@@]1(CC[C@H]3[C@H]2CC=C4[C@@]3(CC[C@@H](C4)O)C)C', formulaHint: 'C₂₇H₄₆O' },
 ];
 
 let extendedTemplates: StructureTemplate[] = [];

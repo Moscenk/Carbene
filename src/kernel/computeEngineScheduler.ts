@@ -25,6 +25,8 @@ export type NodeOptimizationStatus = 'unoptimized' | 'optimizing' | 'optimized';
 export interface ComputeEngineSettings {
   autoOptimizeOnCanvasUpdate: boolean;
   autoOptimizeMaxAtoms: number;
+  /** 标记用户是否主动自定义过自动优化原子上限；旧版默认 50 自动平滑迁移至 100 */
+  autoOptimizeMaxAtomsUserSet?: boolean;
   threadMode: 'smart' | 'manual';
   manualThreads: number;
   maxConcurrency: number;
@@ -78,15 +80,17 @@ export function sanitizeComputeEngineSettings(
         (e): e is ManualOptEngineId => e === 'xtb-gfn2' || e === 'xtb-gfnff'
       )
     : [...d.manualOptEngines];
+  const rawMaxAtoms = Number(raw.autoOptimizeMaxAtoms ?? d.autoOptimizeMaxAtoms) || d.autoOptimizeMaxAtoms;
+  const userSetMaxAtoms = Boolean(raw.autoOptimizeMaxAtomsUserSet);
+  // 旧版默认自动优化上限为 50（会跳过 C60=60 与胆固醇=74）；若用户未手动定制过该值，平滑升级至 100
+  const migratedMaxAtoms = !userSetMaxAtoms && rawMaxAtoms <= 50 ? d.autoOptimizeMaxAtoms : rawMaxAtoms;
   return {
     autoOptimizeOnCanvasUpdate:
       typeof raw.autoOptimizeOnCanvasUpdate === 'boolean'
         ? raw.autoOptimizeOnCanvasUpdate
         : d.autoOptimizeOnCanvasUpdate,
-    autoOptimizeMaxAtoms: Math.min(
-      300,
-      Math.max(5, Math.round(Number(raw.autoOptimizeMaxAtoms ?? d.autoOptimizeMaxAtoms) || d.autoOptimizeMaxAtoms))
-    ),
+    autoOptimizeMaxAtoms: Math.min(300, Math.max(5, Math.round(migratedMaxAtoms))),
+    autoOptimizeMaxAtomsUserSet: userSetMaxAtoms,
     threadMode: raw.threadMode === 'manual' ? 'manual' : 'smart',
     manualThreads: Math.min(
       64,

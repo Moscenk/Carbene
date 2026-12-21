@@ -1021,7 +1021,8 @@ export const ThemeModal: React.FC = () => {
                     value={computeSettings.autoOptimizeMaxAtoms}
                     onChange={(e) =>
                       updateComputeSettings({
-                        autoOptimizeMaxAtoms: Number(e.target.value) || 50,
+                        autoOptimizeMaxAtoms: Number(e.target.value) || 100,
+                        autoOptimizeMaxAtomsUserSet: true,
                       })
                     }
                     className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
