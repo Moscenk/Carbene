@@ -905,52 +905,54 @@ export const Editor3DBuilder: React.FC = () => {
 
   return (
     <div className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col">
-      {/* 顶部工具条（与 2D 编辑器视觉风格一致，含 2D 骨架 / 3D 立体一键切换） */}
-      <div className="h-10 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {/* 2D / 3D 视图分段切换 */}
-          <div className="inline-flex items-center rounded-md border border-slate-700/80 bg-slate-950/70 p-0.5 shrink-0">
+      {/* 顶部工具栏（与主画布 TopToolbar 视觉完全统一） */}
+      <div
+        data-layer="toolbar"
+        className="h-10 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          {/* 2D 骨架 / 3D 立体 视图切换 */}
+          <div className="inline-flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               onClick={() => setEditorViewMode('2d')}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-slate-100 transition-colors"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors"
               title="切换到 2D 骨架视图编辑"
             >
-              <PenTool className="w-3 h-3" />
+              <PenTool className="w-3.5 h-3.5" />
               2D 骨架
             </button>
             <button
               type="button"
               onClick={() => setEditorViewMode('3d')}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/35"
+              className="cb-major-active inline-flex items-center gap-1 h-8 px-2 text-xs font-semibold transition-colors"
               title="当前处于 3D 立体构建视图"
             >
-              <Box className="w-3 h-3" />
+              <Box className="w-3.5 h-3.5" />
               3D 立体
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[11px] text-slate-400 shrink-0">正在编辑</span>
-            <span className="font-semibold text-sky-300 truncate max-w-[180px]" title={activeNode.title}>
-              {activeNode.title}
-            </span>
-          </div>
+          <span className="h-4 w-px bg-slate-800 shrink-0" />
 
-          <span className="h-4 w-px bg-slate-700 shrink-0" />
+          <span className="font-semibold text-sky-300 truncate max-w-[200px] px-1" title={activeNode.title}>
+            {activeNode.title}
+          </span>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <span className="h-4 w-px bg-slate-800 shrink-0" />
+
+          <div className="inline-flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               onClick={() => void handleRelax3D()}
               disabled={graph.atoms.length < 2 || isRelaxing}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 disabled:opacity-40 text-[11px] font-medium transition-colors"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
               title="调用 3D 构象引擎优化立体几何与键长，并同步更新 2D 投影"
             >
               {isRelaxing ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+                <Sparkles className="w-3.5 h-3.5" />
               )}
               3D 弛豫
             </button>
@@ -958,10 +960,10 @@ export const Editor3DBuilder: React.FC = () => {
               type="button"
               onClick={handleSync2DProjection}
               disabled={graph.atoms.length === 0}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 disabled:opacity-40 text-[11px] font-medium transition-colors"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
               title="将当前 3D 立体坐标投影同步回 2D 骨架视图"
             >
-              <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
+              <RefreshCw className="w-3.5 h-3.5" />
               同步投影到 2D
             </button>
             <button
@@ -971,32 +973,30 @@ export const Editor3DBuilder: React.FC = () => {
                 viewerRef.current?.zoom(0.85);
                 viewerRef.current?.render();
               }}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 text-[11px] font-medium transition-colors"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors"
               title="重置 3D 视角居中"
             >
-              <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+              <RotateCcw className="w-3.5 h-3.5" />
               居中
             </button>
           </div>
 
-          <span className="h-4 w-px bg-slate-700 shrink-0" />
+          <span className="h-4 w-px bg-slate-800 shrink-0" />
 
           <button
             type="button"
             onClick={() => setShowLabels((v) => !v)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
-              showLabels
-                ? 'cb-pill-accent border-sky-500/40'
-                : 'bg-transparent border-slate-700/60 text-slate-400 hover:text-slate-200'
+            className={`inline-flex items-center justify-center h-8 w-8 transition-colors ${
+              showLabels ? 'cb-btn-ghost-active' : 'cb-btn-ghost opacity-55'
             }`}
-            title="显示/隐藏杂原子与选中原子标签"
+            aria-label={showLabels ? '原子标签：已开启' : '原子标签：已关闭'}
+            title={`原子标签：${showLabels ? '已开启' : '已关闭'}（点击切换）`}
           >
-            {showLabels ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-            标签
+            {showLabels ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
           </button>
 
           {notice && (
-            <span className="cb-pill-success px-2 py-0.5 rounded-full text-[11px] shrink-0">
+            <span className="cb-pill-success px-2 py-0.5 text-[11px] shrink-0">
               {notice}
             </span>
           )}
@@ -1005,7 +1005,7 @@ export const Editor3DBuilder: React.FC = () => {
         <button
           type="button"
           onClick={() => closeNodeEditor()}
-          className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold shrink-0"
+          className="cb-btn-primary inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold shrink-0"
         >
           <Check className="w-3.5 h-3.5" />
           完成并返回画布

@@ -3,12 +3,14 @@ import {
   Atom,
   Box,
   ClipboardCopy,
+  Compass,
   Copy,
   CornerUpRight,
   Eraser,
   FlipHorizontal2,
   FlipVertical2,
   Hexagon,
+  Magnet,
   MousePointer2,
   Pentagon,
   PenTool,
@@ -1183,71 +1185,73 @@ export const Editor2DCanvas: React.FC = () => {
       ref={editorHostRef}
       className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col"
     >
-      {/* 顶部返回无限画布面包屑 + 框选操作栏 */}
-      <div className="h-10 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {/* 2D 骨架 / 3D 立体 视图分段切换 */}
-          <div className="inline-flex items-center rounded-md border border-slate-700/80 bg-slate-950/70 p-0.5 shrink-0">
+      {/* 顶部编辑器工具栏（与主画布 TopToolbar 视觉完全统一） */}
+      <div
+        data-layer="toolbar"
+        className="h-10 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2"
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          {/* 2D 骨架 / 3D 立体 视图切换（与主画布一致的扁平高亮风格） */}
+          <div className="inline-flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               onClick={() => useWorkspaceStore.getState().setEditorViewMode('2d')}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/35"
+              className="cb-major-active inline-flex items-center gap-1 h-8 px-2 text-xs font-semibold transition-colors"
               title="当前处于 2D 骨架编辑视图"
             >
-              <PenTool className="w-3 h-3" />
+              <PenTool className="w-3.5 h-3.5" />
               2D 骨架
             </button>
             <button
               type="button"
               onClick={() => useWorkspaceStore.getState().setEditorViewMode('3d')}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-slate-100 transition-colors"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors"
               title="切换到 3D 立体构建与几何验证视图"
             >
-              <Box className="w-3 h-3" />
+              <Box className="w-3.5 h-3.5" />
               3D 立体
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[11px] text-slate-400 shrink-0">正在编辑</span>
-            <span
-              className="font-semibold text-sky-300 truncate max-w-[180px]"
-              title={activeNode.title}
-            >
-              {activeNode.title}
-            </span>
-          </div>
+          <span className="h-4 w-px bg-slate-800 shrink-0" />
 
-          <span className="h-4 w-px bg-slate-700 shrink-0" />
+          <span
+            className="font-semibold text-sky-300 truncate max-w-[200px] px-1"
+            title={activeNode.title}
+          >
+            {activeNode.title}
+          </span>
 
-          {/* 动作按钮组（统一描边风格） */}
-          <div className="flex items-center gap-1 shrink-0">
+          <span className="h-4 w-px bg-slate-800 shrink-0" />
+
+          {/* 动作按钮组（与主画布一致的扁平幽灵按钮） */}
+          <div className="inline-flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               onClick={() => void cleanActive2DLayout()}
               disabled={graph.atoms.length < 2}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 border border-slate-700/70 disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
               title="规范化 2D 构型（按连通分子独立规整、等键长/等内角、保手性并防重叠，可 Ctrl+Z 撤销）"
             >
-              <Wand2 className="w-3.5 h-3.5 text-sky-400" />
+              <Wand2 className="w-3.5 h-3.5" />
               规范化
             </button>
             <button
               type="button"
               onClick={() => void handleCopyImageToClipboard()}
               disabled={graph.atoms.length === 0}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 border border-slate-700/70 disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
               title="复制 3x 高清白底结构图到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT"
             >
-              <ClipboardCopy className="w-3.5 h-3.5 text-slate-400" />
+              <ClipboardCopy className="w-3.5 h-3.5" />
               复制图
             </button>
           </div>
 
-          <span className="h-4 w-px bg-slate-700 shrink-0" />
+          <span className="h-4 w-px bg-slate-800 shrink-0" />
 
-          {/* 状态开关组（简洁文字开关，无冗余色块） */}
-          <div className="flex items-center gap-1 shrink-0">
+          {/* 磁吸与 15° 角度吸附图标开关 */}
+          <div className="inline-flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1257,14 +1261,13 @@ export const Editor2DCanvas: React.FC = () => {
                   return next;
                 });
               }}
-              className={`inline-flex items-center px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium border transition-colors ${
-                magneticSnap
-                  ? 'cb-btn-ghost-active border-slate-600'
-                  : 'cb-btn-secondary border-slate-700/70 opacity-70'
+              className={`inline-flex items-center justify-center h-8 w-8 transition-colors ${
+                magneticSnap ? 'cb-btn-ghost-active' : 'cb-btn-ghost opacity-55'
               }`}
-              title="磁吸连接：画键靠近已有原子时自动磁吸闭合（点击切换）"
+              aria-label={magneticSnap ? '磁吸连接：已开启' : '磁吸连接：已关闭'}
+              title={`磁吸连接：${magneticSnap ? '已开启' : '已关闭'}（画键靠近已有原子时自动磁吸闭合，点击切换）`}
             >
-              磁吸：{magneticSnap ? '开' : '关'}
+              <Magnet className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
@@ -1275,14 +1278,13 @@ export const Editor2DCanvas: React.FC = () => {
                   return next;
                 });
               }}
-              className={`inline-flex items-center px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium border transition-colors ${
-                angleSnap15
-                  ? 'cb-btn-ghost-active border-slate-600'
-                  : 'cb-btn-secondary border-slate-700/70 opacity-70'
+              className={`inline-flex items-center justify-center h-8 w-8 transition-colors ${
+                angleSnap15 ? 'cb-btn-ghost-active' : 'cb-btn-ghost opacity-55'
               }`}
-              title="15° 角度吸附：按住 Alt 可临时切换 15° 步进吸附（点击切换常驻）"
+              aria-label={angleSnap15 ? '15° 角度吸附：已开启' : '15° 角度吸附：已关闭'}
+              title={`15° 角度吸附：${angleSnap15 ? '已开启' : '已关闭'}（按住 Alt 可临时切换 15° 步进吸附，点击切换常驻）`}
             >
-              15°吸附：{angleSnap15 ? '开' : '关'}
+              <Compass className="w-3.5 h-3.5" />
             </button>
           </div>
           {clipNotice && (
