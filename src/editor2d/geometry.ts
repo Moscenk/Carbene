@@ -211,6 +211,10 @@ export interface CustomAtomDisplayOptions {
   expandHeteroH: boolean;
   /** 显式保留反应中间体上的活性位氢（如 Wheland σ-络合物的 ipso-H） */
   showActiveSiteH: boolean;
+  /** 对非环高配位中心（配位数 >= 4）与展开后单中心应用等角正多边形均匀排布 */
+  equiangularLayout?: boolean;
+  /** 显示 2D 立体投影（楔形/虚线等立体化学键；关闭时以纯平面单键渲染） */
+  showStereoProjection?: boolean;
 }
 
 export const DEFAULT_CUSTOM_ATOM_DISPLAY: CustomAtomDisplayOptions = {
@@ -218,6 +222,8 @@ export const DEFAULT_CUSTOM_ATOM_DISPLAY: CustomAtomDisplayOptions = {
   expandCarbonH: false,
   expandHeteroH: true,
   showActiveSiteH: true,
+  equiangularLayout: true,
+  showStereoProjection: true,
 };
 
 export function resolveAtomDisplayFlags(
@@ -226,16 +232,44 @@ export function resolveAtomDisplayFlags(
 ): CustomAtomDisplayOptions {
   switch (mode) {
     case 'all':
-      return { showSkeletonCarbon: true, expandCarbonH: true, expandHeteroH: true, showActiveSiteH: true };
+      return {
+        showSkeletonCarbon: true,
+        expandCarbonH: true,
+        expandHeteroH: true,
+        showActiveSiteH: true,
+        equiangularLayout: true,
+        showStereoProjection: true,
+      };
     case 'hetero':
-      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: true, showActiveSiteH: true };
+      return {
+        showSkeletonCarbon: false,
+        expandCarbonH: false,
+        expandHeteroH: true,
+        showActiveSiteH: true,
+        equiangularLayout: true,
+        showStereoProjection: true,
+      };
     case 'none':
-      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: false, showActiveSiteH: false };
+      return {
+        showSkeletonCarbon: false,
+        expandCarbonH: false,
+        expandHeteroH: false,
+        showActiveSiteH: false,
+        equiangularLayout: true,
+        showStereoProjection: true,
+      };
     case 'custom':
       return custom ? { ...DEFAULT_CUSTOM_ATOM_DISPLAY, ...custom } : DEFAULT_CUSTOM_ATOM_DISPLAY;
     case 'smart':
     default:
-      return { showSkeletonCarbon: false, expandCarbonH: false, expandHeteroH: false, showActiveSiteH: true };
+      return {
+        showSkeletonCarbon: false,
+        expandCarbonH: false,
+        expandHeteroH: false,
+        showActiveSiteH: true,
+        equiangularLayout: true,
+        showStereoProjection: true,
+      };
   }
 }
 
@@ -426,13 +460,52 @@ export function expandGraphHydrogensForDisplay(
     }
   }
 
+  // 若自定义模式关闭了「立体投影」，在展示副本上将立体键（楔形/虚线等）扁平化为平面单键，
+  // 不修改底层 ChemGraph 数据。
+  if (flags.showStereoProjection === false) {
+    const hasStereo = workingGraph.bonds.some((b) => b.stereo && b.stereo !== 'None');
+    if (hasStereo) {
+      workingGraph = {
+        ...workingGraph,
+        bonds: workingGraph.bonds.map((b) =>
+          b.stereo && b.stereo !== 'None' ? { ...b, stereo: 'None' as const } : b
+        ),
+      };
+    }
+  }
+
+  const heavyAtoms = workingGraph.atoms.filter((a) => a.atomic_num !== 1);
+  const heavyCount = heavyAtoms.length;
+  const bondedToCarbon = mode === 'smart' ? buildBondedToCarbonSet(workingGraph) : null;
+  const CARBON_ATTACHED_SIMPLIFIED_HETERO = new Set([7, 8, 16]); // N, O, S
+
+  const shouldExpandAtom = (atom: AtomNode): boolean => {
+    if (mode === 'none') return false;
+    if (atom.atomic_num === 1 || (atom.implicit_h ?? 0) <= 0) return false;
+    if (mode === 'all') return true;
+    if (mode === 'hetero') return atom.atomic_num !== 6;
+    if (mode === 'custom') {
+      return atom.atomic_num === 6 ? flags.expandCarbonH : flags.expandHeteroH;
+    }
+    // smart 模式：
+    // 1) 单重原子物种（如单独的 OH⁻、SH⁻、H₂O、NH₃、CH₄、HCl）一律完整展开；
+    // 2) 多核分子中：C–H 简化隐藏；连在碳骨架上的 N/O/S 基团（如醇/酚/羧酸/胺）简化合并；
+    //    不连碳骨架的无机含氧酸（H₂SO₄/HSO₄⁻/HNO₃/H₃PO₄）与 B/Al/Si/P/金属氢化物键完整展开。
+    if (heavyCount === 1) return true;
+    if (atom.atomic_num === 6) return false;
+    if (CARBON_ATTACHED_SIMPLIFIED_HETERO.has(atom.atomic_num)) {
+      return !bondedToCarbon?.has(atom.id);
+    }
+    return true;
+  };
+
   // 对所有非环高配位中心（显式连接数 >= 4，覆盖单中心与嵌在链/盐/多原子配体中的复合结构，
   // 如 SO₄²⁻、Na₂SO₄、H₂SO₄、H₃PO₄、R–SO₂–R'、Ph–SO₃⁻、新戊烷、2-溴-2-甲基丙烷、PCl₅、SF₆、[Fe(CN)₆]⁴⁻、IF₇、[Mo(CN)₈]⁴⁻）
-  // 以及全展开模式下显式总配位数 >= 4 的星型中心（如甲基丙烷 CH(CH₃)₃）与单中心 2/3 配位分子，
+  // 以及将会展开隐式 H 的总配位数 >= 4 中心（含全展开与自定义勾选碳氢/杂氢，如甲基丙烷 CH(CH₃)₃）与展开态单中心 2/3 配位分子，
   // 在展示副本上应用统一正多边形等角径向排布 + 子树刚体旋转平移（环原子与桥环安全跳过）。
   const applyAcyclicHighCoordLayoutForDisplay = (
     input: ChemGraph,
-    isFullExpanded: boolean
+    willExpandH: (atom: AtomNode) => boolean
   ): ChemGraph => {
     const atoms = input.atoms;
     const bonds = input.bonds;
@@ -540,7 +613,7 @@ export function expandGraphHydrogensForDisplay(
     const getTotalCoord = (id: number): number => {
       const a = atomMap.get(id)!;
       const deg = adj.get(id)?.length ?? 0;
-      const impH = isFullExpanded ? Math.max(0, Math.round(a.implicit_h ?? 0)) : 0;
+      const impH = willExpandH(a) ? Math.max(0, Math.round(a.implicit_h ?? 0)) : 0;
       return deg + impH;
     };
 
@@ -550,10 +623,19 @@ export function expandGraphHydrogensForDisplay(
       if (deg < 2) return false;
       if (deg >= 4) return true;
       const totalCoord = getTotalCoord(id);
-      if (isFullExpanded && totalCoord >= 4 && deg >= 3) return true;
-      // 单中心 2/3 配位小分子（仅全展开模式且全分量仅此一中心，不动普通锯齿链）
+      if (totalCoord >= 4 && deg >= 3) return true;
+      // 单中心 2/3 配位小分子（仅当该分量存在待展开隐式 H 且全分量仅此一中心，不动普通锯齿链）
       const comp = compOf.get(id) ?? [];
-      if (isFullExpanded && comp.length === deg + 1 && (deg === 2 || deg === 3)) return true;
+      if (
+        comp.length === deg + 1 &&
+        (deg === 2 || deg === 3) &&
+        comp.some((cid) => {
+          const ca = atomMap.get(cid);
+          return ca ? willExpandH(ca) && (ca.implicit_h ?? 0) > 0 : false;
+        })
+      ) {
+        return true;
+      }
       return false;
     };
 
@@ -595,7 +677,7 @@ export function expandGraphHydrogensForDisplay(
         const hubPos = posMap.get(hubId)!;
         const nbs = adj.get(hubId) ?? [];
         const n = nbs.length;
-        const hasImplicitOnHub = isFullExpanded && (hub.implicit_h ?? 0) > 0;
+        const hasImplicitOnHub = willExpandH(hub) && (hub.implicit_h ?? 0) > 0;
         const totalCoord = getTotalCoord(hubId);
         const parentNb = parentOf.get(hubId) ?? null;
 
@@ -605,7 +687,8 @@ export function expandGraphHydrogensForDisplay(
           const hasRing = sub.some((id) => ringAtoms.has(id));
           const p = posMap.get(nbId)!;
           const curAng = Math.atan2(p[1] - hubPos[1], p[0] - hubPos[0]);
-          const hasImpH = isFullExpanded && (atomMap.get(nbId)?.implicit_h ?? 0) > 0;
+          const nbAtom = atomMap.get(nbId);
+          const hasImpH = Boolean(nbAtom && willExpandH(nbAtom) && (nbAtom.implicit_h ?? 0) > 0);
           const hasNestedHub = sub.some((id) => id !== nbId && isQualifyingHub(id)) || isQualifyingHub(nbId);
           return { nbId, sub, size: sub.length, hasRing, curAng, hasImpH, hasNestedHub };
         });
@@ -713,7 +796,7 @@ export function expandGraphHydrogensForDisplay(
           if (anyLigHasImpH) {
             bondLen = Math.max(bondLen, Math.round(baseLen * 1.45));
           }
-          if (b.hasNestedHub && isFullExpanded) {
+          if (b.hasNestedHub && (anyLigHasImpH || hasImplicitOnHub)) {
             bondLen = Math.max(bondLen, Math.round(baseLen * 1.52));
           }
 
@@ -742,33 +825,11 @@ export function expandGraphHydrogensForDisplay(
     };
   };
 
-  workingGraph = applyAcyclicHighCoordLayoutForDisplay(workingGraph, mode === 'all');
+  if (flags.equiangularLayout !== false) {
+    workingGraph = applyAcyclicHighCoordLayoutForDisplay(workingGraph, shouldExpandAtom);
+  }
 
   if (mode === 'none') return workingGraph;
-
-  const heavyAtoms = workingGraph.atoms.filter((a) => a.atomic_num !== 1);
-  const heavyCount = heavyAtoms.length;
-  const bondedToCarbon = mode === 'smart' ? buildBondedToCarbonSet(workingGraph) : null;
-  const CARBON_ATTACHED_SIMPLIFIED_HETERO = new Set([7, 8, 16]); // N, O, S
-
-  const shouldExpandAtom = (atom: AtomNode): boolean => {
-    if (atom.atomic_num === 1 || (atom.implicit_h ?? 0) <= 0) return false;
-    if (mode === 'all') return true;
-    if (mode === 'hetero') return atom.atomic_num !== 6;
-    if (mode === 'custom') {
-      return atom.atomic_num === 6 ? flags.expandCarbonH : flags.expandHeteroH;
-    }
-    // smart 模式：
-    // 1) 单重原子物种（如单独的 OH⁻、SH⁻、H₂O、NH₃、CH₄、HCl）一律完整展开；
-    // 2) 多核分子中：C–H 简化隐藏；连在碳骨架上的 N/O/S 基团（如醇/酚/羧酸/胺）简化合并；
-    //    不连碳骨架的无机含氧酸（H₂SO₄/HSO₄⁻/HNO₃/H₃PO₄）与 B/Al/Si/P/金属氢化物键完整展开。
-    if (heavyCount === 1) return true;
-    if (atom.atomic_num === 6) return false;
-    if (CARBON_ATTACHED_SIMPLIFIED_HETERO.has(atom.atomic_num)) {
-      return !bondedToCarbon?.has(atom.id);
-    }
-    return true;
-  };
 
   let anyExpanded = false;
   for (const a of workingGraph.atoms) {
@@ -1126,7 +1187,11 @@ export function expandGraphHydrogensForDisplay(
     overlays: nextOverlays,
   };
   // 显式氢展开后，按 IUPAC 规则把楔形/虚线键尽量指派到 C–H / X–H 键上（教材式立体表达）
-  if (addedAtoms.length > 0 && graph.bonds.some((b) => b.stereo === 'Wedge' || b.stereo === 'Dash')) {
+  if (
+    flags.showStereoProjection !== false &&
+    addedAtoms.length > 0 &&
+    graph.bonds.some((b) => b.stereo === 'Wedge' || b.stereo === 'Dash')
+  ) {
     return reassignStereoBondsWithOcl(expanded);
   }
   return expanded;

@@ -2,25 +2,38 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Atom,
   Box,
+  Check,
+  CheckSquare,
   ClipboardCopy,
   Compass,
   Copy,
   CornerUpRight,
+  Crosshair,
   Eraser,
   FlipHorizontal2,
   FlipVertical2,
+  Grid3X3,
+  Hand,
   Hexagon,
   Magnet,
+  Maximize2,
   MousePointer2,
+  Move,
   Pentagon,
   PenTool,
+  Redo2,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Sparkles,
   Spline,
+  Square,
   Trash2,
+  Undo2,
   Wand2,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { elementByNum, elementBySymbol } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, ChemGraph, ElectronSource, ElectronTarget } from '../kernel/types';
@@ -37,6 +50,7 @@ import {
   BOND_LEN,
   buildRingCoords,
   computeCurvedArrowPath,
+  expandGraphHydrogensForDisplay,
   getBondMidpoint,
   snapToStepDeg,
 } from './geometry';
@@ -71,6 +85,7 @@ const HOTKEY_ELEMENTS: Record<string, string> = {
 
 const QUICK_ELEMENTS: Array<{ z: number; symbol: string; title: string }> = [
   { z: 6, symbol: 'C', title: '碳 (C)' },
+  { z: 1, symbol: 'H', title: '氢 (H)' },
   { z: 7, symbol: 'N', title: '氮 (N)' },
   { z: 8, symbol: 'O', title: '氧 (O)' },
   { z: 16, symbol: 'S', title: '硫 (S)' },
@@ -79,22 +94,35 @@ const QUICK_ELEMENTS: Array<{ z: number; symbol: string; title: string }> = [
   { z: 17, symbol: 'Cl', title: '氯 (L)' },
   { z: 35, symbol: 'Br', title: '溴 (R)' },
   { z: 53, symbol: 'I', title: '碘 (I)' },
-  { z: 1, symbol: 'H', title: '氢 (H)' },
+  { z: 5, symbol: 'B', title: '硼 (B)' },
+  { z: 14, symbol: 'Si', title: '硅 (Si)' },
+  { z: 11, symbol: 'Na', title: '钠 (Na)' },
+  { z: 19, symbol: 'K', title: '钾 (K)' },
+  { z: 12, symbol: 'Mg', title: '镁 (Mg)' },
+  { z: 26, symbol: 'Fe', title: '铁 (Fe)' },
+  { z: 29, symbol: 'Cu', title: '铜 (Cu)' },
+  { z: 46, symbol: 'Pd', title: '钯 (Pd)' },
 ];
 
-const EDITOR_TOOLS: Array<{ id: EditorTool; label: string; shortLabel: string; icon: React.ReactNode }> = [
-  { id: 'select', label: '框选 (V)', shortLabel: 'V', icon: <MousePointer2 className="w-3.5 h-3.5" /> },
+const BOND_TOOLS: Array<{ id: EditorTool; label: string; shortLabel: string; icon: React.ReactNode }> = [
   { id: 'bond', label: '键 / 原子 (B)', shortLabel: 'B', icon: <Atom className="w-3.5 h-3.5" /> },
   { id: 'chain', label: '碳链 (K)', shortLabel: 'K', icon: <Spline className="w-3.5 h-3.5" /> },
-  { id: 'arrow2', label: '2e 弯箭头', shortLabel: '2e', icon: <CornerUpRight className="w-3.5 h-3.5" /> },
-  { id: 'arrow1', label: '1e 鱼钩', shortLabel: '1e', icon: <Zap className="w-3.5 h-3.5" /> },
+  { id: 'wedge', label: '实心楔形键 (W) · 细端指向手性中心', shortLabel: 'W', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">▲</span> },
+  { id: 'dash', label: '虚线楔形键 Hash (D) · 细端指向手性中心', shortLabel: 'D', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">≡</span> },
+];
+
+const RING_TOOLS: Array<{ id: EditorTool; label: string; shortLabel: string; icon: React.ReactNode }> = [
   { id: 'benzene', label: '苯环 (Z)', shortLabel: 'Ph', icon: <Hexagon className="w-3.5 h-3.5" /> },
   { id: 'cyclohexane', label: '六元环', shortLabel: 'C6', icon: <Hexagon className="w-3.5 h-3.5 opacity-70" /> },
   { id: 'cyclopentane', label: '五元环', shortLabel: 'C5', icon: <Pentagon className="w-3.5 h-3.5" /> },
-  { id: 'wedge', label: '实心楔形键 (W) · 细端指向手性中心', shortLabel: 'W', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">▲</span> },
-  { id: 'dash', label: '虚线楔形键 Hash (D) · 细端指向手性中心', shortLabel: 'D', icon: <span className="text-[calc(0.6875rem*var(--cb-text-scale))] font-bold leading-none">≡</span> },
-  { id: 'erase', label: '擦除 (E)', shortLabel: 'E', icon: <Eraser className="w-3.5 h-3.5" /> },
 ];
+
+const ARROW_TOOLS: Array<{ id: EditorTool; label: string; shortLabel: string; icon: React.ReactNode }> = [
+  { id: 'arrow2', label: '2e 弯箭头', shortLabel: '2e', icon: <CornerUpRight className="w-3.5 h-3.5" /> },
+  { id: 'arrow1', label: '1e 鱼钩', shortLabel: '1e', icon: <Zap className="w-3.5 h-3.5" /> },
+];
+
+type Nav2DMode = 'select' | 'pan' | 'move';
 
 interface DragBondPreview {
   fromAtomId: number | null;
@@ -200,6 +228,9 @@ export const Editor2DCanvas: React.FC = () => {
 
   const doc = useWorkspaceStore((s) => s.doc);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
+  const hydrogenDisplayMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
+  const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const activeTool = useWorkspaceStore((s) => s.activeTool);
   const setActiveTool = useWorkspaceStore((s) => s.setActiveTool);
   const activeTemplate = useWorkspaceStore((s) => s.activeTemplate);
@@ -257,10 +288,14 @@ export const Editor2DCanvas: React.FC = () => {
   const submitDraftArrows = useWorkspaceStore((s) => s.submitDraftArrows);
   const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
   const setInspectorTab = useWorkspaceStore((s) => s.setInspectorTab);
+  const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
   const undo = useWorkspaceStore((s) => s.undo);
   const redo = useWorkspaceStore((s) => s.redo);
+  const canUndo = useWorkspaceStore((s) => s.undoStack.length > 0);
+  const canRedo = useWorkspaceStore((s) => s.redoStack.length > 0);
 
-  const activeNode = doc.nodes.find((n) => n.id === activeNodeId) || doc.nodes[0];
+  const activeNode =
+    doc.nodes.find((n) => n.id === (editingNodeId || activeNodeId)) || doc.nodes[0];
   const graph = activeNode?.graph ?? {
     id: 'empty',
     revision: 0,
@@ -276,6 +311,99 @@ export const Editor2DCanvas: React.FC = () => {
       diagnostics: [],
     },
   };
+
+  // 与 MoleculeSvg 共享同一套展示坐标映射，确保框选/选框/吸附/点击命中与屏幕渲染像素级对齐
+  const displayGraph = useMemo(
+    () => expandGraphHydrogensForDisplay(graph, hydrogenDisplayMode, customAtomDisplay),
+    [graph, hydrogenDisplayMode, customAtomDisplay]
+  );
+  const displayPosMap = useMemo(() => {
+    const map = new Map<number, [number, number]>();
+    for (const a of displayGraph.atoms) {
+      map.set(a.id, a.pos_2d);
+    }
+    for (const a of graph.atoms) {
+      if (!map.has(a.id)) map.set(a.id, a.pos_2d);
+    }
+    return map;
+  }, [displayGraph, graph.atoms]);
+  const getAtomDisplayPos = (a: AtomNode): [number, number] => displayPosMap.get(a.id) ?? a.pos_2d;
+
+  // 2D 节点编辑器视口平移 / 缩放 / 网格 / 导航模式（与无限画布体验完全一致）
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState<number>(1);
+  const [showGrid, setShowGrid] = useState<boolean>(true);
+  const [navMode, setNavMode] = useState<Nav2DMode | null>(null);
+  const [spacePressed, setSpacePressed] = useState<boolean>(false);
+  const panDragRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startPanX: number;
+    startPanY: number;
+    isRightButton: boolean;
+    moved: boolean;
+  } | null>(null);
+  const suppressNextCtxMenuRef = useRef<boolean>(false);
+  const autoCenteredNodeRef = useRef<string | null>(null);
+
+  const fitAtomsToViewport = (targetAtoms: AtomNode[]) => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width < 40 || rect.height < 40) return;
+    if (targetAtoms.length === 0) {
+      setZoom(1);
+      setPan({ x: Math.round(rect.width / 2), y: Math.round(rect.height / 2) });
+      return;
+    }
+    const pts = targetAtoms.map((a) => displayPosMap.get(a.id) ?? a.pos_2d);
+    const minX = Math.min(...pts.map((p) => p[0])) - 46;
+    const maxX = Math.max(...pts.map((p) => p[0])) + 46;
+    const minY = Math.min(...pts.map((p) => p[1])) - 46;
+    const maxY = Math.max(...pts.map((p) => p[1])) + 46;
+    const contentW = Math.max(80, maxX - minX);
+    const contentH = Math.max(80, maxY - minY);
+    const padLeft = 100;
+    const padRight = 48;
+    const padTop = 44;
+    const padBottom = 76;
+    const availW = Math.max(120, rect.width - padLeft - padRight);
+    const availH = Math.max(120, rect.height - padTop - padBottom);
+    const nextZoom = Math.max(0.45, Math.min(1.65, Number(Math.min(availW / contentW, availH / contentH).toFixed(2))));
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const viewCx = padLeft + availW / 2;
+    const viewCy = padTop + availH / 2;
+    setZoom(nextZoom);
+    setPan({
+      x: Math.round(viewCx - cx * nextZoom),
+      y: Math.round(viewCy - cy * nextZoom),
+    });
+  };
+
+  useEffect(() => {
+    const nodeKey = `${activeNode?.id ?? 'none'}:${graph.atoms.length > 0 ? 'has' : 'empty'}`;
+    if (autoCenteredNodeRef.current === nodeKey) return;
+    const raf = window.requestAnimationFrame(() => {
+      fitAtomsToViewport(graph.atoms);
+      autoCenteredNodeRef.current = nodeKey;
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [activeNode?.id, graph.atoms.length]);
+
+  useEffect(() => {
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === ' ') setSpacePressed(false);
+    };
+    const onBlur = () => setSpacePressed(false);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   const [hoveredAtomId, setHoveredAtomId] = useState<number | null>(null);
   const [hoveredBondId, setHoveredBondId] = useState<number | null>(null);
@@ -318,7 +446,41 @@ export const Editor2DCanvas: React.FC = () => {
     const svg = svgRef.current;
     if (!svg) return [0, 0];
     const rect = svg.getBoundingClientRect();
-    return [e.clientX - rect.left, e.clientY - rect.top];
+    return [(e.clientX - rect.left - pan.x) / zoom, (e.clientY - rect.top - pan.y) / zoom];
+  };
+
+  const handleSvgWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+    e.preventDefault();
+    const svg = svgRef.current;
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    const nextZoom = Math.max(0.35, Math.min(3.0, Number((zoom * factor).toFixed(3))));
+    const worldX = (sx - pan.x) / zoom;
+    const worldY = (sy - pan.y) / zoom;
+    setZoom(nextZoom);
+    setPan({
+      x: sx - worldX * nextZoom,
+      y: sy - worldY * nextZoom,
+    });
+  };
+
+  const applyZoomDelta = (delta: number) => {
+    const svg = svgRef.current;
+    const nextZoom = Math.max(0.35, Math.min(3.0, Number((zoom + delta).toFixed(2))));
+    if (!svg) {
+      setZoom(nextZoom);
+      return;
+    }
+    const rect = svg.getBoundingClientRect();
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    const wx = (cx - pan.x) / zoom;
+    const wy = (cy - pan.y) / zoom;
+    setZoom(nextZoom);
+    setPan({ x: cx - wx * nextZoom, y: cy - wy * nextZoom });
   };
 
   const rotateSelected = (deg: number) => {
@@ -544,8 +706,36 @@ export const Editor2DCanvas: React.FC = () => {
 
       if (e.key === ' ' && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
-        setSelectedAtomIds(graph.atoms.map((a) => a.id));
+        setSpacePressed(true);
         return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && hoveredAtomId === null && hoveredBondId === null) {
+        const lk = e.key.toLowerCase();
+        if (lk === 'h') {
+          e.preventDefault();
+          setNavMode('pan');
+          return;
+        }
+        if (lk === 'm') {
+          e.preventDefault();
+          setNavMode('move');
+          return;
+        }
+        if (lk === 'f') {
+          e.preventDefault();
+          if (e.shiftKey && selectedAtomIds.length > 0) {
+            const selSet = new Set(selectedAtomIds);
+            fitAtomsToViewport(graph.atoms.filter((a) => selSet.has(a.id)));
+          } else {
+            fitAtomsToViewport(graph.atoms);
+          }
+          return;
+        }
+        if (lk === 'g') {
+          e.preventDefault();
+          setShowGrid((v) => !v);
+          return;
+        }
       }
 
       // ChemDraw 风格悬停热键：悬停化学键直接按 1/2/3 改键级、w/d 设楔形/虚线、Delete 删键
@@ -621,25 +811,31 @@ export const Editor2DCanvas: React.FC = () => {
         const k = e.key.toLowerCase();
         if (k === 'v') {
           e.preventDefault();
+          setNavMode('select');
           setActiveTool('select');
         } else if (k === 'k') {
           e.preventDefault();
+          setNavMode(null);
           setActiveTool('chain');
         } else if (k === 'b') {
           e.preventDefault();
+          setNavMode(null);
           setActiveTool('bond');
         } else if (k === 'e') {
           e.preventDefault();
+          setNavMode(null);
           setActiveTool('erase');
         } else if (k === 'z') {
           e.preventDefault();
+          setNavMode(null);
           setActiveTool('benzene');
         } else if (HOTKEY_ELEMENTS[k]) {
           const meta = elementBySymbol(HOTKEY_ELEMENTS[k]);
           if (meta) {
             e.preventDefault();
             setActiveElement(meta.atomic_num);
-            if (activeTool === 'erase' || activeTool === 'select') {
+            if (activeTool === 'erase' || activeTool === 'select' || navMode !== null) {
+              setNavMode(null);
               setActiveTool('bond');
             }
           }
@@ -699,8 +895,43 @@ export const Editor2DCanvas: React.FC = () => {
   const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     blurActiveElementOutsideCanvas(editorHostRef.current);
     setCtxMenu(null);
+
+    const isPanTrigger =
+      e.button === 1 ||
+      e.button === 2 ||
+      (e.button === 0 && (spacePressed || navMode === 'pan'));
+    if (isPanTrigger) {
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      panDragRef.current = {
+        pointerId: e.pointerId,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        startPanX: pan.x,
+        startPanY: pan.y,
+        isRightButton: e.button === 2,
+        moved: false,
+      };
+      return;
+    }
+
     if (e.button !== 0) return;
     const [x, y] = clientToSvg(e);
+
+    if (navMode === 'move') {
+      if (graph.atoms.length > 0) {
+        if (selectedAtomIds.length === 0) {
+          setSelectedAtomIds(graph.atoms.map((a) => a.id));
+        }
+        setDragMove({ startX: x, startY: y, dx: 0, dy: 0 });
+      }
+      return;
+    }
+
     if (activeTemplate) {
       void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
         if (!tplG) return;
@@ -710,7 +941,7 @@ export const Editor2DCanvas: React.FC = () => {
       });
       return;
     }
-    if (activeTool === 'select' || e.shiftKey) {
+    if (activeTool === 'select' || navMode === 'select' || e.shiftKey) {
       setMarquee({ x0: x, y0: y, x1: x, y1: y, additive: e.shiftKey });
       return;
     }
@@ -750,9 +981,23 @@ export const Editor2DCanvas: React.FC = () => {
   };
 
   const handleAtomPointerDown = (atom: AtomNode, e: React.PointerEvent) => {
+    if (spacePressed || navMode === 'pan' || e.button === 1 || e.button === 2) {
+      return;
+    }
     e.stopPropagation();
     setCtxMenu(null);
     if (e.button !== 0) return;
+
+    const dispPos = getAtomDisplayPos(atom);
+
+    if (navMode === 'move') {
+      const [x, y] = clientToSvg(e);
+      if (!selectedAtomIds.includes(atom.id)) {
+        setSelectedAtomIds(collectConnectedComponentAtomIds(atom.id));
+      }
+      setDragMove({ startX: x, startY: y, dx: 0, dy: 0 });
+      return;
+    }
 
     if (activeTemplate) {
       void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
@@ -764,7 +1009,7 @@ export const Editor2DCanvas: React.FC = () => {
       return;
     }
 
-    if (activeTool === 'select') {
+    if (activeTool === 'select' || navMode === 'select') {
       const [x, y] = clientToSvg(e);
       if (e.detail >= 2) {
         const compIds = collectConnectedComponentAtomIds(atom.id);
@@ -788,38 +1033,48 @@ export const Editor2DCanvas: React.FC = () => {
     }
 
     if (activeTool === 'erase') return void deleteAtom(atom.id);
-    if (activeTool === 'benzene') return void stampRingAt(atom.pos_2d[0] + BOND_LEN, atom.pos_2d[1], 6, true);
-    if (activeTool === 'cyclohexane') return void stampRingAt(atom.pos_2d[0] + BOND_LEN, atom.pos_2d[1], 6, false);
-    if (activeTool === 'cyclopentane') return void stampRingAt(atom.pos_2d[0] + BOND_LEN * 0.85, atom.pos_2d[1], 5, false);
+    if (activeTool === 'benzene') return void stampRingAt(dispPos[0] + BOND_LEN, dispPos[1], 6, true);
+    if (activeTool === 'cyclohexane') return void stampRingAt(dispPos[0] + BOND_LEN, dispPos[1], 6, false);
+    if (activeTool === 'cyclopentane') return void stampRingAt(dispPos[0] + BOND_LEN * 0.85, dispPos[1], 5, false);
     if (activeTool === 'arrow2' || activeTool === 'arrow1') {
       const electrons: 1 | 2 = activeTool === 'arrow2' ? 2 : 1;
       const source: ElectronSource =
         electrons === 1 && atom.radical_electrons > 0
           ? { Radical: atom.id }
           : { LonePair: atom.id };
-      setDragArrow({ source, start: atom.pos_2d, cursor: atom.pos_2d, electrons });
+      setDragArrow({ source, start: dispPos, cursor: dispPos, electrons });
       return;
     }
     if (activeTool === 'bond') {
       setDragBond({
         fromAtomId: atom.id,
-        x0: atom.pos_2d[0],
-        y0: atom.pos_2d[1],
-        x1: atom.pos_2d[0],
-        y1: atom.pos_2d[1],
+        x0: dispPos[0],
+        y0: dispPos[1],
+        x1: dispPos[0],
+        y1: dispPos[1],
       });
     } else if (activeTool === 'chain') {
       setDragChain({
         startAtomId: atom.id,
-        points: [[atom.pos_2d[0], atom.pos_2d[1]]],
+        points: [[dispPos[0], dispPos[1]]],
       });
     }
   };
 
   const handleBondPointerDown = (bond: BondEdge, e: React.PointerEvent) => {
+    if (spacePressed || navMode === 'pan' || e.button === 1 || e.button === 2) {
+      return;
+    }
     e.stopPropagation();
     setCtxMenu(null);
     if (e.button !== 0) return;
+
+    if (navMode === 'move') {
+      const [x, y] = clientToSvg(e);
+      setSelectedAtomIds(collectConnectedComponentAtomIds(bond.from));
+      setDragMove({ startX: x, startY: y, dx: 0, dy: 0 });
+      return;
+    }
 
     if (activeTemplate) {
       void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
@@ -870,6 +1125,16 @@ export const Editor2DCanvas: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (panDragRef.current) {
+      const pd = panDragRef.current;
+      const dx = e.clientX - pd.startClientX;
+      const dy = e.clientY - pd.startClientY;
+      if (Math.hypot(dx, dy) > 4) {
+        pd.moved = true;
+      }
+      setPan({ x: pd.startPanX + dx, y: pd.startPanY + dy });
+      return;
+    }
     const [x, y] = clientToSvg(e);
     if (marquee) {
       setMarquee({ ...marquee, x1: x, y1: y });
@@ -893,14 +1158,15 @@ export const Editor2DCanvas: React.FC = () => {
         setDragBond({ ...dragBond, x1: dragBond.x0, y1: dragBond.y0 });
       } else {
         const magTarget = magneticSnap
-          ? graph.atoms.find(
-              (a) =>
-                a.id !== dragBond.fromAtomId &&
-                Math.hypot(a.pos_2d[0] - x, a.pos_2d[1] - y) < 20
-            )
+          ? graph.atoms.find((a) => {
+              if (a.id === dragBond.fromAtomId) return false;
+              const p = getAtomDisplayPos(a);
+              return Math.hypot(p[0] - x, p[1] - y) < 20;
+            })
           : undefined;
         if (magTarget) {
-          setDragBond({ ...dragBond, x1: magTarget.pos_2d[0], y1: magTarget.pos_2d[1] });
+          const mp = getAtomDisplayPos(magTarget);
+          setDragBond({ ...dragBond, x1: mp[0], y1: mp[1] });
         } else {
           const useAngleSnap = e.altKey ? !angleSnap15 : angleSnap15;
           if (useAngleSnap) {
@@ -921,6 +1187,19 @@ export const Editor2DCanvas: React.FC = () => {
   };
 
   const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (panDragRef.current) {
+      const pd = panDragRef.current;
+      panDragRef.current = null;
+      if (pd.isRightButton && pd.moved) {
+        suppressNextCtxMenuRef.current = true;
+      }
+      try {
+        e.currentTarget.releasePointerCapture(pd.pointerId);
+      } catch {
+        // ignore
+      }
+      return;
+    }
     const [x, y] = clientToSvg(e);
 
     if (marquee) {
@@ -931,13 +1210,10 @@ export const Editor2DCanvas: React.FC = () => {
       const dragged = maxX - minX > 6 || maxY - minY > 6;
       if (dragged) {
         const hit = graph.atoms
-          .filter(
-            (a) =>
-              a.pos_2d[0] >= minX &&
-              a.pos_2d[0] <= maxX &&
-              a.pos_2d[1] >= minY &&
-              a.pos_2d[1] <= maxY
-          )
+          .filter((a) => {
+            const p = getAtomDisplayPos(a);
+            return p[0] >= minX && p[0] <= maxX && p[1] >= minY && p[1] <= maxY;
+          })
           .map((a) => a.id);
         setSelectedAtomIds((prev) =>
           marquee.additive ? Array.from(new Set([...prev, ...hit])) : hit
@@ -959,6 +1235,7 @@ export const Editor2DCanvas: React.FC = () => {
           for (const a of draft.atoms) {
             if (selSet.has(a.id)) {
               a.pos_2d = [a.pos_2d[0] + dx, a.pos_2d[1] + dy];
+              a.pos_3d = null;
             }
           }
           // 单个端基原子拖拽松手且开启角度吸附（或按住 Alt 临时开启）时，自动对正标准键长与 15° 步进键角
@@ -1167,16 +1444,18 @@ export const Editor2DCanvas: React.FC = () => {
   const selectionBox = useMemo(() => {
     if (selectedAtomIds.length === 0) return null;
     const selSet = new Set(selectedAtomIds);
-    const pts = graph.atoms.filter((a) => selSet.has(a.id));
+    const pts = graph.atoms
+      .filter((a) => selSet.has(a.id))
+      .map((a) => displayPosMap.get(a.id) ?? a.pos_2d);
     if (pts.length === 0) return null;
     const dx = dragMove?.dx ?? 0;
     const dy = dragMove?.dy ?? 0;
-    const minX = Math.min(...pts.map((a) => a.pos_2d[0] + dx)) - 18;
-    const maxX = Math.max(...pts.map((a) => a.pos_2d[0] + dx)) + 18;
-    const minY = Math.min(...pts.map((a) => a.pos_2d[1] + dy)) - 18;
-    const maxY = Math.max(...pts.map((a) => a.pos_2d[1] + dy)) + 18;
+    const minX = Math.min(...pts.map((p) => p[0] + dx)) - 18;
+    const maxX = Math.max(...pts.map((p) => p[0] + dx)) + 18;
+    const minY = Math.min(...pts.map((p) => p[1] + dy)) - 18;
+    const maxY = Math.max(...pts.map((p) => p[1] + dy)) + 18;
     return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
-  }, [graph.atoms, selectedAtomIds, dragMove]);
+  }, [graph.atoms, displayPosMap, selectedAtomIds, dragMove]);
 
   if (!activeNode) return null;
 
@@ -1413,112 +1692,382 @@ export const Editor2DCanvas: React.FC = () => {
             </div>
           )}
         </div>
-        <span className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-500 hidden xl:inline shrink-0">
-          按住 Shift 框选或切「框选」工具拖动整块结构 · Ctrl+A 全选 · Enter 推演弯箭头
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowShortcutHelp((v) => !v)}
+            className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-mono"
+            title="快捷键速查表 (?)"
+          >
+            ? 快捷键
+          </button>
+          <button
+            type="button"
+            onClick={() => closeNodeEditor()}
+            className="cb-btn-primary inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold shrink-0"
+          >
+            <Check className="w-3.5 h-3.5" />
+            完成并返回画布
+          </button>
+        </div>
       </div>
 
       <div className="relative flex-1 min-h-0 overflow-hidden">
-        {/* 左侧竖向浮动 2D 绘图与元素工具栏（ChemDraw 布局，解放顶栏并防窄屏裁切） */}
+        {/* 左侧元素栏（2 列紧凑包豪斯网格，一次展示 18 种常用元素 + 118 周期表 + 模板，与 3D 编辑器完全一致） */}
         <div
           data-layer="toolbar"
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
-          className="absolute left-3 top-3 bottom-3 z-20 flex items-start gap-1.5 pointer-events-none"
+          className="absolute left-3 top-3 bottom-16 z-20 flex flex-col items-start pointer-events-none"
         >
-          <div className="cb-bauhaus-card pointer-events-auto max-h-full overflow-y-auto no-scrollbar flex flex-col gap-1 p-1 bg-slate-900">
-            {EDITOR_TOOLS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTool(t.id)}
-                title={t.label}
-                className={`w-8 h-8 flex flex-col items-center justify-center transition-colors ${
-                  activeTool === t.id
-                    ? 'cb-block-active font-semibold'
-                    : 'cb-btn-secondary'
-                }`}
-              >
-                {t.icon}
-              </button>
-            ))}
-          </div>
-
-          <div className="cb-bauhaus-card pointer-events-auto max-h-full overflow-y-auto no-scrollbar flex flex-col gap-0.5 p-1 bg-slate-900">
-            {QUICK_ELEMENTS.map((el) => (
-              <button
-                key={el.z}
-                type="button"
-                onClick={() => {
-                  setActiveElement(el.z);
-                  if (activeTool === 'erase') setActiveTool('bond');
-                }}
-                title={el.title}
-                className={`w-8 h-7 flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
-                  activeElement === el.z
-                    ? 'cb-block-active font-bold'
-                    : 'cb-btn-secondary'
-                }`}
-              >
-                {el.symbol}
-              </button>
-            ))}
+          <div className="cb-bauhaus-card pointer-events-auto max-h-full overflow-y-auto no-scrollbar p-1.5 bg-slate-900 space-y-1">
+            <div className="grid grid-cols-2 gap-1">
+              {QUICK_ELEMENTS.map((el) => (
+                <button
+                  key={el.z}
+                  type="button"
+                  onClick={() => {
+                    setActiveElement(el.z);
+                    setNavMode(null);
+                    if (activeTool === 'erase' || activeTool === 'select') setActiveTool('bond');
+                  }}
+                  title={el.title}
+                  className={`w-7 h-7 flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
+                    activeElement === el.z
+                      ? 'cb-block-active font-bold'
+                      : 'cb-btn-secondary'
+                  }`}
+                >
+                  {el.symbol}
+                </button>
+              ))}
+            </div>
             {!QUICK_ELEMENTS.some((e) => e.z === activeElement) && (
               <button
                 type="button"
                 onClick={() => setShowPeriodicModal(true)}
-                className="w-8 h-7 flex items-center justify-center rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-pill-warn font-bold"
+                className="w-full h-7 flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-pill-warn font-bold"
                 title="当前已从周期表选用的元素（点击重新选择）"
               >
                 {elementByNum(activeElement).symbol}
               </button>
             )}
-            <div className="my-0.5 border-t border-slate-800" />
-            <button
-              type="button"
-              onClick={() => setShowPeriodicModal(true)}
-              className="w-8 h-7 flex items-center justify-center rounded-md text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:bg-slate-800 font-mono"
-              title="打开 118 元素周期表选定绘图元素"
-            >
-              118▾
-            </button>
-            <button
-              type="button"
-              onClick={() => setInspectorTab('build')}
-              className="w-8 h-7 flex items-center justify-center rounded-md text-[calc(0.625rem*var(--cb-text-scale))] cb-pill-accent"
-              title="打开 304+ 结构模板与多肽/核酸构建器"
-            >
-              模板
-            </button>
+            <div className="border-t border-slate-800 pt-1 space-y-1">
+              <button
+                type="button"
+                onClick={() => setShowPeriodicModal(true)}
+                className="w-full h-7 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:bg-slate-800 font-mono"
+                title="打开 118 元素周期表选定绘图元素"
+              >
+                118▾
+              </button>
+              <button
+                type="button"
+                onClick={() => setInspectorTab('build')}
+                className="w-full h-7 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] cb-pill-accent"
+                title="打开 304+ 结构模板与多肽/核酸构建器"
+              >
+                模板
+              </button>
+            </div>
           </div>
         </div>
 
+        {/* 左下角成键 / 环 / 机理箭头横向工具栏（与 3D 编辑器左下角成键栏对称统一） */}
         <div
-          className="pointer-events-none absolute inset-0 opacity-25"
-          style={{
-            backgroundImage: 'radial-gradient(#334155 1px, transparent 1px)',
-            backgroundSize: '24px 24px',
-          }}
-        />
+          data-layer="toolbar"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className="cb-bauhaus-card absolute left-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 bg-slate-900"
+        >
+          {BOND_TOOLS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setNavMode(null);
+                setActiveTool(t.id);
+              }}
+              title={t.label}
+              className={`h-7 w-7 flex items-center justify-center transition-colors ${
+                navMode === null && activeTool === t.id
+                  ? 'cb-block-active font-semibold'
+                  : 'cb-btn-ghost'
+              }`}
+            >
+              {t.icon}
+            </button>
+          ))}
+          <span className="cb-divider-v" />
+          {RING_TOOLS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setNavMode(null);
+                setActiveTool(t.id);
+              }}
+              title={t.label}
+              className={`h-7 w-7 flex items-center justify-center transition-colors ${
+                navMode === null && activeTool === t.id
+                  ? 'cb-block-active font-semibold'
+                  : 'cb-btn-ghost'
+              }`}
+            >
+              {t.icon}
+            </button>
+          ))}
+          <span className="cb-divider-v" />
+          {ARROW_TOOLS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => {
+                setNavMode(null);
+                setActiveTool(t.id);
+              }}
+              title={t.label}
+              className={`h-7 w-7 flex items-center justify-center transition-colors ${
+                navMode === null && activeTool === t.id
+                  ? 'cb-block-active font-semibold'
+                  : 'cb-btn-ghost'
+              }`}
+            >
+              {t.icon}
+            </button>
+          ))}
+        </div>
+
+        {/* 右下角画布操控底栏（复刻无限画布视觉规范：选择/拖动/移动 + 刷新/撤销/重做/复制/全选/红色橡皮擦 + 居中/网格/缩放） */}
+        <div
+          data-layer="toolbar"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className="cb-bauhaus-card absolute right-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 text-xs"
+        >
+          <div className="inline-flex items-center bg-[var(--cb-surface-alt)] p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setNavMode('select');
+                setActiveTool('select');
+              }}
+              className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+                navMode === 'select' || (navMode === null && activeTool === 'select')
+                  ? 'cb-major-active font-semibold'
+                  : 'cb-btn-ghost'
+              }`}
+              title="选择模式（V）：左键框选与拖动原子 · 右键拖动画布"
+            >
+              <MousePointer2 className="w-3.5 h-3.5" />
+              <span>选择</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNavMode('pan')}
+              className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+                navMode === 'pan' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+              }`}
+              title="拖动模式（H）：左键平移画布（任意模式下按住 Space / 中键 / 右键拖动亦可平移）"
+            >
+              <Hand className="w-3.5 h-3.5" />
+              <span>拖动</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNavMode('move')}
+              className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+                navMode === 'move' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+              }`}
+              title="移动模式（M）：左键拖动整块分子结构"
+            >
+              <Move className="w-3.5 h-3.5" />
+              <span>移动</span>
+            </button>
+          </div>
+
+          <span className="cb-divider-v" />
+
+          <button
+            type="button"
+            onClick={() => void cleanActive2DLayout()}
+            disabled={graph.atoms.length < 2}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="规范化 2D 构型（重整键长与内角）"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={undo}
+            disabled={!canUndo}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="撤销（Ctrl+Z）"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={redo}
+            disabled={!canRedo}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="重做（Ctrl+Y）"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              copySelectedAtoms();
+              pasteClipboardAtoms();
+            }}
+            disabled={selectedAtomIds.length === 0}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="复制选中原子/基团 (Ctrl+C / Ctrl+V)"
+          >
+            <Copy className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNavMode('select');
+              setActiveTool('select');
+              setSelectedAtomIds(graph.atoms.map((a) => a.id));
+            }}
+            disabled={graph.atoms.length === 0}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="全选全部原子 (Ctrl+A)"
+          >
+            <CheckSquare className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (selectedAtomIds.length > 0 && activeTool !== 'erase') {
+                deleteSelectedAtoms();
+              } else {
+                setNavMode(null);
+                setActiveTool(activeTool === 'erase' ? 'bond' : 'erase');
+              }
+            }}
+            className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
+              navMode === null && activeTool === 'erase'
+                ? 'cb-major-active'
+                : 'cb-btn-ghost text-rose-500 hover:text-rose-400'
+            }`}
+            title={
+              selectedAtomIds.length > 0 && activeTool !== 'erase'
+                ? `删除已选 ${selectedAtomIds.length} 个原子（再次点击切换橡皮擦工具）`
+                : '橡皮擦工具（E）：点击原子或化学键擦除'
+            }
+          >
+            <Eraser className="w-3.5 h-3.5" />
+          </button>
+
+          <span className="cb-divider-v" />
+
+          <button
+            type="button"
+            onClick={() => {
+              if (selectedAtomIds.length > 0) {
+                const selSet = new Set(selectedAtomIds);
+                fitAtomsToViewport(graph.atoms.filter((a) => selSet.has(a.id)));
+              } else {
+                fitAtomsToViewport(graph.atoms);
+              }
+            }}
+            disabled={graph.atoms.length === 0}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="聚焦选中原子到视口居中（Shift+F）"
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => fitAtomsToViewport(graph.atoms)}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+            title="适应整个分子居中显示（F）"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowGrid((v) => !v)}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+            title={showGrid ? '隐藏背景网格（G）' : '显示背景网格（G）'}
+          >
+            {showGrid ? <Grid3X3 className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
+          </button>
+
+          <span className="cb-divider-v" />
+
+          <button
+            type="button"
+            onClick={() => applyZoomDelta(-0.15)}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+            title="缩小画布"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => applyZoomDelta(0.15)}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+            title="放大画布"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => fitAtomsToViewport(graph.atoms)}
+            className="cb-btn-ghost h-7 px-1.5 font-mono text-[11px] tabular-nums"
+            title="点击自适应居中"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+        </div>
+
+        {showGrid && (
+          <div
+            className="pointer-events-none absolute inset-0 opacity-25"
+            style={{
+              backgroundImage: 'radial-gradient(#334155 1px, transparent 1px)',
+              backgroundSize: `${Math.max(10, 24 * zoom)}px ${Math.max(10, 24 * zoom)}px`,
+              backgroundPosition: `${pan.x}px ${pan.y}px`,
+            }}
+          />
+        )}
 
         <svg
           ref={svgRef}
           className={`relative w-full h-full touch-none ${
-            activeTool === 'select' ? 'cursor-default' : 'cursor-crosshair'
+            spacePressed || navMode === 'pan'
+              ? 'cursor-grab active:cursor-grabbing'
+              : navMode === 'move'
+                ? 'cursor-move'
+                : activeTool === 'select' || navMode === 'select'
+                  ? 'cursor-default'
+                  : 'cursor-crosshair'
           }`}
+          onWheel={handleSvgWheel}
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            if (suppressNextCtxMenuRef.current) {
+              suppressNextCtxMenuRef.current = false;
+              return;
+            }
             const [x, y] = clientToSvg(e);
-            const hitAtom = graph.atoms.find(
-              (a) => Math.hypot(a.pos_2d[0] - x, a.pos_2d[1] - y) < 20
-            );
+            const hitAtom = graph.atoms.find((a) => {
+              const p = getAtomDisplayPos(a);
+              return Math.hypot(p[0] - x, p[1] - y) < 20;
+            });
             const hitBond = !hitAtom
-              ? graph.bonds.find((b) => {
-                  const m = getBondMidpoint(graph, b);
+              ? displayGraph.bonds.find((b) => {
+                  const m = getBondMidpoint(displayGraph, b);
                   return m ? Math.hypot(m[0] - x, m[1] - y) < 18 : false;
                 })
               : undefined;
@@ -1530,72 +2079,73 @@ export const Editor2DCanvas: React.FC = () => {
             });
           }}
         >
-          <MoleculeSvg
-            graph={graph}
-            draftArrows={draftArrows}
-            showLonePairs={showLonePairs}
-            showFormalCharges={showFormalCharges}
-            showDelocalizedPi={showDelocalizedPi}
-            showGasteigerHeatmap={heatmapMode !== 'none'}
-            heatmapMode={heatmapMode}
-            showHbdHbaBadges={showHbdHbaBadges}
-            showAtomIds={showAtomIds}
-            showCipLabels={showCipLabels}
-            cipAtoms={activeOclAnalysis?.cipAtoms}
-            cipBonds={activeOclAnalysis?.cipBonds}
-            highlightedAtomIds={mergedHighlightedAtoms}
-            hoveredAtomId={hoveredAtomId}
-            hoveredBondId={hoveredBondId}
-            interactive
-            onAtomPointerDown={handleAtomPointerDown}
-            onAtomPointerEnter={(a) => setHoveredAtomId(a.id)}
-            onAtomPointerLeave={() => setHoveredAtomId(null)}
-            onBondPointerDown={handleBondPointerDown}
-            onBondPointerEnter={(b) => setHoveredBondId(b.id)}
-            onBondPointerLeave={() => setHoveredBondId(null)}
-          />
-
-          {selectionBox && (
-            <rect
-              x={selectionBox.x}
-              y={selectionBox.y}
-              width={selectionBox.w}
-              height={selectionBox.h}
-              rx={6}
-              fill="rgba(56, 189, 248, 0.08)"
-              stroke="#38bdf8"
-              strokeWidth={1.5}
-              strokeDasharray="4 3"
-              className="pointer-events-none"
+          <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+            <MoleculeSvg
+              graph={graph}
+              draftArrows={draftArrows}
+              showLonePairs={showLonePairs}
+              showFormalCharges={showFormalCharges}
+              showDelocalizedPi={showDelocalizedPi}
+              showGasteigerHeatmap={heatmapMode !== 'none'}
+              heatmapMode={heatmapMode}
+              showHbdHbaBadges={showHbdHbaBadges}
+              showAtomIds={showAtomIds}
+              showCipLabels={showCipLabels}
+              cipAtoms={activeOclAnalysis?.cipAtoms}
+              cipBonds={activeOclAnalysis?.cipBonds}
+              highlightedAtomIds={mergedHighlightedAtoms}
+              hoveredAtomId={hoveredAtomId}
+              hoveredBondId={hoveredBondId}
+              interactive
+              onAtomPointerDown={handleAtomPointerDown}
+              onAtomPointerEnter={(a) => setHoveredAtomId(a.id)}
+              onAtomPointerLeave={() => setHoveredAtomId(null)}
+              onBondPointerDown={handleBondPointerDown}
+              onBondPointerEnter={(b) => setHoveredBondId(b.id)}
+              onBondPointerLeave={() => setHoveredBondId(null)}
             />
-          )}
 
-          {marquee && (
-            <rect
-              x={Math.min(marquee.x0, marquee.x1)}
-              y={Math.min(marquee.y0, marquee.y1)}
-              width={Math.abs(marquee.x1 - marquee.x0)}
-              height={Math.abs(marquee.y1 - marquee.y0)}
-              fill="rgba(56, 189, 248, 0.14)"
-              stroke="#38bdf8"
-              strokeWidth={1.5}
-              strokeDasharray="4 3"
-              className="pointer-events-none"
-            />
-          )}
+            {selectionBox && (
+              <rect
+                x={selectionBox.x}
+                y={selectionBox.y}
+                width={selectionBox.w}
+                height={selectionBox.h}
+                rx={6}
+                fill="rgba(56, 189, 248, 0.08)"
+                stroke="#38bdf8"
+                strokeWidth={1.5 / zoom}
+                strokeDasharray={`${4 / zoom} ${3 / zoom}`}
+                className="pointer-events-none"
+              />
+            )}
 
-          {dragBond && Math.hypot(dragBond.x1 - dragBond.x0, dragBond.y1 - dragBond.y0) > 10 && (
-            <line
-              x1={dragBond.x0}
-              y1={dragBond.y0}
-              x2={dragBond.x1}
-              y2={dragBond.y1}
-              stroke="#38bdf8"
-              strokeWidth={2.4}
-              strokeDasharray="5 3"
-              className="pointer-events-none"
-            />
-          )}
+            {marquee && (
+              <rect
+                x={Math.min(marquee.x0, marquee.x1)}
+                y={Math.min(marquee.y0, marquee.y1)}
+                width={Math.abs(marquee.x1 - marquee.x0)}
+                height={Math.abs(marquee.y1 - marquee.y0)}
+                fill="rgba(56, 189, 248, 0.14)"
+                stroke="#38bdf8"
+                strokeWidth={1.5 / zoom}
+                strokeDasharray={`${4 / zoom} ${3 / zoom}`}
+                className="pointer-events-none"
+              />
+            )}
+
+            {dragBond && Math.hypot(dragBond.x1 - dragBond.x0, dragBond.y1 - dragBond.y0) > 10 && (
+              <line
+                x1={dragBond.x0}
+                y1={dragBond.y0}
+                x2={dragBond.x1}
+                y2={dragBond.y1}
+                stroke="#38bdf8"
+                strokeWidth={2.4}
+                strokeDasharray="5 3"
+                className="pointer-events-none"
+              />
+            )}
 
           {dragChain && dragChain.points.length >= 2 && (() => {
             const pts = dragChain.points;
@@ -1639,6 +2189,7 @@ export const Editor2DCanvas: React.FC = () => {
               </g>
             );
           })()}
+          </g>
         </svg>
 
         {ctxMenu && (
@@ -1843,7 +2394,7 @@ export const Editor2DCanvas: React.FC = () => {
         )}
 
         {(draftArrows.length > 0 || mechanismError) && (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[92%]">
+          <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[92%]">
             {mechanismError && (
               <div className="px-3.5 py-1.5 rounded-lg bg-rose-950/90 border border-rose-500/50 text-xs text-rose-200 shadow-lg">
                 {mechanismError}
@@ -1882,15 +2433,6 @@ export const Editor2DCanvas: React.FC = () => {
             )}
           </div>
         )}
-        {/* 右下角快捷键速查按钮 */}
-        <button
-          type="button"
-          onClick={() => setShowShortcutHelp((v) => !v)}
-          className="cb-btn-secondary absolute bottom-3 right-3 z-20 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[calc(0.6875rem*var(--cb-text-scale))] shadow-lg font-mono"
-          title="快捷键速查表 (?)"
-        >
-          ? 快捷键
-        </button>
 
         {showShortcutHelp && (
           <div

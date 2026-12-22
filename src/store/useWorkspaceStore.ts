@@ -2083,6 +2083,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           typeof fromSnap.showActiveSiteH === 'boolean'
             ? fromSnap.showActiveSiteH
             : DEFAULT_CUSTOM_ATOM_DISPLAY.showActiveSiteH,
+        equiangularLayout:
+          typeof fromSnap.equiangularLayout === 'boolean'
+            ? fromSnap.equiangularLayout
+            : DEFAULT_CUSTOM_ATOM_DISPLAY.equiangularLayout,
+        showStereoProjection:
+          typeof fromSnap.showStereoProjection === 'boolean'
+            ? fromSnap.showStereoProjection
+            : DEFAULT_CUSTOM_ATOM_DISPLAY.showStereoProjection,
       };
     }
     try {
@@ -2106,6 +2114,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             typeof parsed.showActiveSiteH === 'boolean'
               ? parsed.showActiveSiteH
               : DEFAULT_CUSTOM_ATOM_DISPLAY.showActiveSiteH,
+          equiangularLayout:
+            typeof parsed.equiangularLayout === 'boolean'
+              ? parsed.equiangularLayout
+              : DEFAULT_CUSTOM_ATOM_DISPLAY.equiangularLayout,
+          showStereoProjection:
+            typeof parsed.showStereoProjection === 'boolean'
+              ? parsed.showStereoProjection
+              : DEFAULT_CUSTOM_ATOM_DISPLAY.showStereoProjection,
         };
       }
     } catch {

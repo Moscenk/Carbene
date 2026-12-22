@@ -6,16 +6,23 @@ import {
   Box,
   Check,
   CheckCircle2,
+  Eraser,
   Eye,
   EyeOff,
+  Hand,
+  LayoutGrid,
   Link2,
   Loader2,
+  Maximize2,
+  MousePointer2,
   PenTool,
   Plus,
+  Redo2,
   RefreshCw,
-  RotateCcw,
-  Trash2,
+  Undo2,
   Wand2,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
@@ -55,19 +62,21 @@ const STANDARD_BOND_ANGSTROM: Record<number, number> = {
 };
 
 const QUICK_ELEMENTS_3D: Array<{ z: number; symbol: string; name: string }> = [
-  { z: 1, symbol: 'H', name: '氢' },
   { z: 6, symbol: 'C', name: '碳' },
+  { z: 1, symbol: 'H', name: '氢' },
   { z: 7, symbol: 'N', name: '氮' },
   { z: 8, symbol: 'O', name: '氧' },
+  { z: 16, symbol: 'S', name: '硫' },
+  { z: 15, symbol: 'P', name: '磷' },
   { z: 9, symbol: 'F', name: '氟' },
   { z: 17, symbol: 'Cl', name: '氯' },
   { z: 35, symbol: 'Br', name: '溴' },
   { z: 53, symbol: 'I', name: '碘' },
-  { z: 15, symbol: 'P', name: '磷' },
-  { z: 16, symbol: 'S', name: '硫' },
   { z: 5, symbol: 'B', name: '硼' },
   { z: 14, symbol: 'Si', name: '硅' },
   { z: 11, symbol: 'Na', name: '钠' },
+  { z: 19, symbol: 'K', name: '钾' },
+  { z: 12, symbol: 'Mg', name: '镁' },
   { z: 26, symbol: 'Fe', name: '铁' },
   { z: 29, symbol: 'Cu', name: '铜' },
   { z: 78, symbol: 'Pt', name: '铂' },
@@ -297,6 +306,30 @@ function vDot(a: Vec3, b: Vec3): number {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
+/** 为整个分子构造坐标系一致的 3D 位置表（避免 2D 新增原子缺少 pos_3d 时与旧 3D 坐标错位产生超长畸变键） */
+function buildConsistentPos3Map(atoms: AtomNode[]): Map<number, Vec3> {
+  const map = new Map<number, Vec3>();
+  if (atoms.length === 0) return map;
+  const allHave3d = atoms.every(
+    (a) => a.pos_3d && a.pos_3d.length === 3 && a.pos_3d.every((n) => Number.isFinite(n))
+  );
+  if (allHave3d) {
+    for (const a of atoms) {
+      map.set(a.id, { x: a.pos_3d![0], y: a.pos_3d![1], z: a.pos_3d![2] });
+    }
+    return map;
+  }
+  const cx = atoms.reduce((s, a) => s + (a.pos_2d?.[0] ?? 0), 0) / atoms.length;
+  const cy = atoms.reduce((s, a) => s + (a.pos_2d?.[1] ?? 0), 0) / atoms.length;
+  const scale = 1.54 / BOND_LEN;
+  for (const a of atoms) {
+    const px = (a.pos_2d?.[0] ?? 0) - cx;
+    const py = (a.pos_2d?.[1] ?? 0) - cy;
+    map.set(a.id, { x: px * scale, y: -py * scale, z: 0 });
+  }
+  return map;
+}
+
 function getAtomPos3(atom: AtomNode): Vec3 {
   if (atom.pos_3d && atom.pos_3d.length === 3 && atom.pos_3d.every((n) => Number.isFinite(n))) {
     return { x: atom.pos_3d[0], y: atom.pos_3d[1], z: atom.pos_3d[2] };
@@ -466,10 +499,11 @@ function build3DMolfileFromGraph(graph: ChemGraph, includeImplicitH = true): str
   const baseBonds = graph.bonds;
   const idToIdx = new Map<number, number>();
   baseAtoms.forEach((a, i) => idToIdx.set(a.id, i + 1));
+  const pos3Map = buildConsistentPos3Map(baseAtoms);
 
   const molAtoms: Array<{ sym: string; p: Vec3; charge: number }> = baseAtoms.map((a) => ({
     sym: elementByNum(a.atomic_num)?.symbol ?? 'C',
-    p: getAtomPos3(a),
+    p: pos3Map.get(a.id) ?? getAtomPos3(a),
     charge: a.formal_charge || 0,
   }));
   const molBonds: Array<{ i1: number; i2: number; order: number }> = [];
@@ -555,12 +589,11 @@ function audit3DGeometry(graph: ChemGraph): GeometryAudit {
   if (graph.atoms.length < 2) {
     return { badBonds: 0, stericClashes: 0, has3DDepth: false };
   }
-  const posMap = new Map<number, Vec3>();
+  const posMap = buildConsistentPos3Map(graph.atoms);
   let minZ = Infinity;
   let maxZ = -Infinity;
   for (const a of graph.atoms) {
-    const p = getAtomPos3(a);
-    posMap.set(a.id, p);
+    const p = posMap.get(a.id) ?? getAtomPos3(a);
     if (p.z < minZ) minZ = p.z;
     if (p.z > maxZ) maxZ = p.z;
   }
@@ -611,6 +644,13 @@ export const Editor3DBuilder: React.FC = () => {
   const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
   const setEditorViewMode = useWorkspaceStore((s) => s.setEditorViewMode);
   const commitActiveGraphEdit = useWorkspaceStore((s) => s.commitActiveGraphEdit);
+  const activeElement = useWorkspaceStore((s) => s.activeElement);
+  const setActiveElement = useWorkspaceStore((s) => s.setActiveElement);
+  const setShowPeriodicModal = useWorkspaceStore((s) => s.setShowPeriodicModal);
+  const undo = useWorkspaceStore((s) => s.undo);
+  const redo = useWorkspaceStore((s) => s.redo);
+  const canUndo = useWorkspaceStore((s) => s.undoStack.length > 0);
+  const canRedo = useWorkspaceStore((s) => s.redoStack.length > 0);
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
 
@@ -618,19 +658,23 @@ export const Editor3DBuilder: React.FC = () => {
   const graph = activeNode?.graph;
 
   const [mode, setMode] = useState<Builder3DMode>('grow');
-  const [selectedZ, setSelectedZ] = useState<number>(6);
+  const [viewOnlyMode, setViewOnlyMode] = useState<boolean>(false);
+  const [zoomPct3D, setZoomPct3D] = useState<number>(100);
+  const selectedZ = activeElement;
+  const setSelectedZ = setActiveElement;
   const [bondOrder, setBondOrder] = useState<1 | 2 | 3>(1);
   const [selectedAtomId, setSelectedAtomId] = useState<number | null>(null);
   const [showLabels, setShowLabels] = useState<boolean>(true);
   const [showImplicitH, setShowImplicitH] = useState<boolean>(true);
+  const [showTemplatesPopover, setShowTemplatesPopover] = useState<boolean>(false);
   const [isRelaxing, setIsRelaxing] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<$3Dmol.GLViewer | null>(null);
   const hasAutoZoomedRef = useRef<string | null>(null);
-  const stateRef = useRef({ mode, selectedZ, bondOrder, selectedAtomId, graph });
-  stateRef.current = { mode, selectedZ, bondOrder, selectedAtomId, graph };
+  const stateRef = useRef({ mode, viewOnlyMode, selectedZ, bondOrder, selectedAtomId, graph });
+  stateRef.current = { mode, viewOnlyMode, selectedZ, bondOrder, selectedAtomId, graph };
 
   const activeTheme = useMemo(() => resolveTheme(themeId, customColors), [themeId, customColors]);
   const isDarkTheme = activeTheme.isDark;
@@ -707,31 +751,47 @@ export const Editor3DBuilder: React.FC = () => {
   /** 3Dmol 点击原子回调：支持生长 / 两点成键成桥 / 替换元素 / 删除原子 */
   const handleAtomClick3D = useCallback(
     (atomIndex: number) => {
-      const { mode: curMode, selectedZ: curZ, bondOrder: curOrder, selectedAtomId: curSel, graph: curGraph } =
+      const { mode: curMode, viewOnlyMode: isViewOnly, selectedZ: curZ, bondOrder: curOrder, selectedAtomId: curSel, graph: curGraph } =
         stateRef.current;
       if (!curGraph) return;
       const target = curGraph.atoms[atomIndex];
       if (!target) return;
+      if (isViewOnly) {
+        setSelectedAtomId((prev) => (prev === target.id ? null : target.id));
+        return;
+      }
 
       if (curMode === 'grow') {
-        const center = getAtomPos3(target);
+        const pos3Map = buildConsistentPos3Map(curGraph.atoms);
+        const center = pos3Map.get(target.id) ?? getAtomPos3(target);
         const neighborDirs: Vec3[] = [];
         for (const b of curGraph.bonds) {
           if (b.from === target.id || b.to === target.id) {
             const otherId = b.from === target.id ? b.to : b.from;
-            const other = curGraph.atoms.find((a) => a.id === otherId);
-            if (other) neighborDirs.push(vSub(getAtomPos3(other), center));
+            const otherPos = pos3Map.get(otherId);
+            if (otherPos) neighborDirs.push(vSub(otherPos, center));
           }
         }
         const bLen = STANDARD_BOND_ANGSTROM[curOrder] ?? 1.54;
         const dir = computeBestVseprDirection(
           center,
           neighborDirs,
-          curGraph.atoms.map(getAtomPos3),
+          Array.from(pos3Map.values()),
           bLen
         );
         const newPos = vAdd(center, vScale(dir, bLen));
         const newId = nextAtomId(curGraph.atoms);
+        const normalizedExisting = curGraph.atoms.map((a) => {
+          const p = pos3Map.get(a.id) ?? getAtomPos3(a);
+          return {
+            ...a,
+            pos_3d: [
+              Number(p.x.toFixed(4)),
+              Number(p.y.toFixed(4)),
+              Number(p.z.toFixed(4)),
+            ] as [number, number, number],
+          };
+        });
         const newAtom: AtomNode = {
           id: newId,
           atomic_num: curZ,
@@ -753,7 +813,7 @@ export const Editor3DBuilder: React.FC = () => {
           order: curOrder,
           stereo: 'None',
         };
-        const updatedAtoms = project3DTo2D([...curGraph.atoms, newAtom]);
+        const updatedAtoms = project3DTo2D([...normalizedExisting, newAtom]);
         commitActiveGraphEdit((draft) => {
           draft.atoms = updatedAtoms;
           draft.bonds = [...curGraph.bonds, newBond];
@@ -960,10 +1020,11 @@ export const Editor3DBuilder: React.FC = () => {
       }
     );
 
+    const pos3Map = buildConsistentPos3Map(graph.atoms);
     if (showLabels) {
       graph.atoms.forEach((a) => {
         const sym = elementByNum(a.atomic_num)?.symbol ?? 'C';
-        const p = getAtomPos3(a);
+        const p = pos3Map.get(a.id) ?? getAtomPos3(a);
         if (sym !== 'C' || a.id === selectedAtomId) {
           viewer.addLabel(`${sym}${a.id === selectedAtomId ? ' *' : ''}`, {
             position: { x: p.x, y: p.y, z: p.z },
@@ -981,7 +1042,7 @@ export const Editor3DBuilder: React.FC = () => {
     if (selectedAtomId !== null) {
       const selAtom = graph.atoms.find((a) => a.id === selectedAtomId);
       if (selAtom) {
-        const p = getAtomPos3(selAtom);
+        const p = pos3Map.get(selAtom.id) ?? getAtomPos3(selAtom);
         viewer.addSphere({
           center: { x: p.x, y: p.y, z: p.z },
           radius: 0.56,
@@ -1012,6 +1073,30 @@ export const Editor3DBuilder: React.FC = () => {
     }
     viewer.render();
   }, [graph, activeNode?.id, selectedAtomId, showLabels, showImplicitH, isDarkTheme, handleAtomClick3D, flashNotice]);
+
+  // 3D 编辑器全局撤销/重做快捷键（与 2D 编辑器一致）
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey) {
+        const k = ev.key.toLowerCase();
+        if (k === 'z' && !ev.shiftKey) {
+          ev.preventDefault();
+          undo();
+        } else if (k === 'y' || (k === 'z' && ev.shiftKey)) {
+          ev.preventDefault();
+          redo();
+        }
+      } else if (ev.key === 'Escape' && showTemplatesPopover) {
+        setShowTemplatesPopover(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undo, redo, showTemplatesPopover]);
 
   if (!activeNode || !graph) return null;
 
@@ -1078,19 +1163,6 @@ export const Editor3DBuilder: React.FC = () => {
               <RefreshCw className="w-3.5 h-3.5" />
               同步投影到 2D
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                viewerRef.current?.zoomTo();
-                viewerRef.current?.zoom(0.85);
-                viewerRef.current?.render();
-              }}
-              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors"
-              title="重置 3D 视角居中"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              居中
-            </button>
           </div>
 
           <span className="h-4 w-px bg-slate-800 shrink-0" />
@@ -1135,199 +1207,343 @@ export const Editor3DBuilder: React.FC = () => {
         </button>
       </div>
 
-      {/* 主体：左侧 3D 构建面板 + 中央 3Dmol.js 交互视口 */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <aside className="w-60 shrink-0 border-r border-slate-800 bg-slate-900/80 overflow-y-auto p-2.5 space-y-3 select-none">
-          {/* 操作模式 */}
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">
-              3D 编辑模式
-            </div>
+      {/* 主体：全画幅 3D 视口 + 与 2D 编辑器完全一致的三区布局（左侧元素栏 + 左下成键栏 + 右下复刻无限画布底栏） */}
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <div ref={containerRef} className="w-full h-full" />
+
+        {/* 左侧元素栏（2 列紧凑包豪斯网格，与 2D 编辑器像素级统一） */}
+        <div
+          data-layer="toolbar"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className="absolute left-3 top-3 bottom-16 z-20 flex items-start gap-2 pointer-events-none"
+        >
+          <div className="cb-bauhaus-card pointer-events-auto max-h-full overflow-y-auto no-scrollbar p-1.5 bg-slate-900 space-y-1">
             <div className="grid grid-cols-2 gap-1">
-              {(
-                [
-                  { id: 'grow', label: '点原子生长', icon: <Plus className="w-3.5 h-3.5" /> },
-                  { id: 'bond', label: '两点成桥', icon: <Link2 className="w-3.5 h-3.5" /> },
-                  { id: 'element', label: '替换元素', icon: <Atom className="w-3.5 h-3.5" /> },
-                  { id: 'delete', label: '删除原子', icon: <Trash2 className="w-3.5 h-3.5" /> },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setMode(item.id);
-                    if (item.id !== 'bond') setSelectedAtomId(null);
-                  }}
-                  className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] font-medium border transition-colors ${
-                    mode === item.id
-                      ? 'bg-sky-500/20 border-sky-500/50 text-sky-200'
-                      : 'bg-slate-950/40 border-slate-800 text-slate-300 hover:bg-slate-800/70'
-                  }`}
-                >
-                  {item.icon}
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 键级 */}
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">
-              成键键级
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {([1, 2, 3] as const).map((ord) => (
-                <button
-                  key={ord}
-                  type="button"
-                  onClick={() => setBondOrder(ord)}
-                  className={`py-1 rounded-md text-[11px] font-medium border transition-colors ${
-                    bondOrder === ord
-                      ? 'bg-sky-500/20 border-sky-500/50 text-sky-200'
-                      : 'bg-slate-950/40 border-slate-800 text-slate-300 hover:bg-slate-800/70'
-                  }`}
-                >
-                  {ord === 1 ? '单键' : ord === 2 ? '双键' : '三键'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 元素选择 */}
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">
-              生长 / 替换元素
-            </div>
-            <div className="grid grid-cols-4 gap-1">
               {QUICK_ELEMENTS_3D.map((el) => (
                 <button
                   key={el.z}
                   type="button"
-                  onClick={() => setSelectedZ(el.z)}
+                  onClick={() => {
+                    setSelectedZ(el.z);
+                    setViewOnlyMode(false);
+                    if (mode === 'delete') setMode('grow');
+                  }}
                   title={`${el.name} (${el.symbol})`}
-                  className={`py-1 rounded-md text-[11px] font-mono font-semibold border transition-colors ${
-                    selectedZ === el.z
-                      ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                      : 'bg-slate-950/40 border-slate-800 text-slate-300 hover:bg-slate-800/70'
+                  className={`w-7 h-7 flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] font-mono transition-colors ${
+                    selectedZ === el.z ? 'cb-block-active font-bold' : 'cb-btn-secondary'
                   }`}
                 >
                   {el.symbol}
                 </button>
               ))}
             </div>
+            {!QUICK_ELEMENTS_3D.some((e) => e.z === selectedZ) && (
+              <button
+                type="button"
+                onClick={() => setShowPeriodicModal(true)}
+                className="w-full h-7 flex items-center justify-center text-[calc(0.6875rem*var(--cb-text-scale))] font-mono cb-pill-warn font-bold"
+                title="当前已从周期表选用的元素（点击重新选择）"
+              >
+                {elementByNum(selectedZ)?.symbol ?? 'X'}
+              </button>
+            )}
+            <div className="border-t border-slate-800 pt-1 space-y-1">
+              <button
+                type="button"
+                onClick={() => setShowPeriodicModal(true)}
+                className="w-full h-7 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] text-slate-300 hover:bg-slate-800 font-mono"
+                title="打开 118 元素周期表选定 3D 生长/替换元素"
+              >
+                118▾
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTemplatesPopover((v) => !v)}
+                className="w-full h-7 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] cb-pill-accent"
+                title="展开或收起 3D 立体起始模板"
+              >
+                3D模板
+              </button>
+            </div>
           </div>
 
-          {/* 立体起始模板 */}
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">
-              3D 立体起始模板
-            </div>
-            <div className="space-y-1">
-              {TEMPLATES_3D.map((tpl) => (
+          {/* 3D 立体起始模板浮动抽屉（按需展开） */}
+          {showTemplatesPopover && (
+            <div className="cb-bauhaus-card pointer-events-auto w-56 max-h-full overflow-y-auto no-scrollbar p-2 bg-slate-900/95 space-y-1.5 shadow-2xl">
+              <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-800">
+                <span className="text-[11px] font-semibold text-slate-200">3D 立体起始模板</span>
                 <button
-                  key={tpl.id}
                   type="button"
-                  onClick={() => applyTemplate3D(tpl)}
-                  className="w-full text-left px-2 py-1.5 rounded-md border border-slate-800 bg-slate-950/40 hover:bg-slate-800/80 hover:border-sky-500/40 transition-colors"
+                  onClick={() => setShowTemplatesPopover(false)}
+                  className="text-slate-400 hover:text-slate-100 text-xs px-1"
+                  aria-label="关闭模板列表"
                 >
-                  <div className="text-[11px] font-medium text-slate-200">{tpl.name}</div>
-                  <div className="text-[10px] text-slate-400">{tpl.subtitle}</div>
+                  ✕
                 </button>
-              ))}
-            </div>
-          </div>
-        </aside>
-
-        {/* 中央 3D WebGL 视口 */}
-        <div className="relative flex-1 min-w-0 h-full overflow-hidden">
-          <div ref={containerRef} className="w-full h-full" />
-
-          {/* 空白分子引导浮层 */}
-          {graph.atoms.length === 0 && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <div className="pointer-events-auto bg-slate-900/90 border border-slate-700/80 rounded-xl px-5 py-4 shadow-xl text-center max-w-md space-y-3">
-                <div className="text-sm font-semibold text-slate-100">开始在 3D 空间构建立体分子</div>
-                <p className="text-xs text-slate-400">
-                  先选择任意起始元素（有机/无机/金属均可）放置首个原子，或从左侧选用 3D 模板。
-                </p>
-                <div className="grid grid-cols-8 gap-1">
-                  {[
-                    { z: 1, s: 'H' },
-                    { z: 6, s: 'C' },
-                    { z: 7, s: 'N' },
-                    { z: 8, s: 'O' },
-                    { z: 15, s: 'P' },
-                    { z: 16, s: 'S' },
-                    { z: 17, s: 'Cl' },
-                    { z: 26, s: 'Fe' },
-                  ].map((item) => (
-                    <button
-                      key={item.z}
-                      type="button"
-                      onClick={() => setSelectedZ(item.z)}
-                      className={`py-1 rounded text-xs font-mono font-semibold border transition-colors ${
-                        selectedZ === item.z
-                          ? 'bg-sky-500/25 border-sky-400 text-sky-100'
-                          : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:bg-slate-800'
-                      }`}
-                    >
-                      {item.s}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center justify-center pt-0.5">
+              </div>
+              <div className="space-y-1">
+                {TEMPLATES_3D.map((tpl) => (
                   <button
+                    key={tpl.id}
                     type="button"
-                    onClick={placeSeedAtom}
-                    className="cb-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium"
+                    onClick={() => {
+                      applyTemplate3D(tpl);
+                      setShowTemplatesPopover(false);
+                    }}
+                    className="cb-btn-secondary w-full text-left px-2 py-1.5 transition-colors"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    放置起始 {elementByNum(selectedZ)?.symbol ?? 'C'} 原子
+                    <div className="text-[11px] font-medium text-slate-200">{tpl.name}</div>
+                    <div className="text-[10px] text-slate-400">{tpl.subtitle}</div>
                   </button>
-                </div>
+                ))}
               </div>
             </div>
           )}
+        </div>
 
-          {/* 左下角实时 3D 几何内核验证 HUD */}
-          <div className="absolute left-3 bottom-3 pointer-events-none flex flex-wrap items-center gap-2">
-            <div className="bg-slate-900/90 backdrop-blur border border-slate-700/70 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200 flex items-center gap-2.5 shadow-lg">
-              <span className="font-mono text-sky-300 font-semibold">
-                {summary?.formula || '空白'}
-              </span>
-              <span className="text-slate-400">
-                {graph.atoms.length} 原子 · {graph.bonds.length} 键
-              </span>
-              {graph.atoms.length >= 2 &&
-                (audit.badBonds === 0 && audit.stericClashes === 0 ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-400">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    3D 几何验证通过
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-amber-300">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    {audit.badBonds > 0 ? `${audit.badBonds} 键长异常` : ''}
-                    {audit.badBonds > 0 && audit.stericClashes > 0 ? ' · ' : ''}
-                    {audit.stericClashes > 0 ? `${audit.stericClashes} 处空间碰撞` : ''}
-                  </span>
-                ))}
-            </div>
+        {/* 左下角 3D 成键与构建工具栏（与 2D 左下角成键栏完全对称，保留 3D 专属键级与立体模板变体） */}
+        <div
+          data-layer="toolbar"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className="cb-bauhaus-card absolute left-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 bg-slate-900"
+        >
+          {(
+            [
+              { id: 'grow', label: '点原子生长（VSEPR 立体生长）', icon: <Plus className="w-3.5 h-3.5" /> },
+              { id: 'bond', label: '两点成桥（点击两原子成键或切键级）', icon: <Link2 className="w-3.5 h-3.5" /> },
+              { id: 'element', label: '替换元素（点击原子替换为当前元素）', icon: <Atom className="w-3.5 h-3.5" /> },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setViewOnlyMode(false);
+                setMode(item.id);
+                if (item.id !== 'bond') setSelectedAtomId(null);
+              }}
+              title={item.label}
+              className={`h-7 w-7 flex items-center justify-center transition-colors ${
+                !viewOnlyMode && mode === item.id ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
+              }`}
+            >
+              {item.icon}
+            </button>
+          ))}
+          <span className="cb-divider-v" />
+          {([1, 2, 3] as const).map((ord) => (
+            <button
+              key={ord}
+              type="button"
+              onClick={() => setBondOrder(ord)}
+              title={ord === 1 ? '成键键级：单键' : ord === 2 ? '成键键级：双键' : '成键键级：三键'}
+              className={`h-7 w-7 flex items-center justify-center text-xs font-mono transition-colors ${
+                bondOrder === ord ? 'cb-block-active font-bold' : 'cb-btn-ghost'
+              }`}
+            >
+              {ord === 1 ? '—' : ord === 2 ? '=' : '≡'}
+            </button>
+          ))}
+          <span className="cb-divider-v" />
+          <button
+            type="button"
+            onClick={() => setShowTemplatesPopover((v) => !v)}
+            title="3D 立体起始模板（正四面体 / 椅式环己烷 / 笼状分子等）"
+            className={`h-7 w-7 flex items-center justify-center transition-colors ${
+              showTemplatesPopover ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* 右下角 3D 画布操控底栏（与 2D 编辑器及无限画布底栏保持高度一致） */}
+        <div
+          data-layer="toolbar"
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          className="cb-bauhaus-card absolute right-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 text-xs"
+        >
+          <div className="inline-flex items-center bg-[var(--cb-surface-alt)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewOnlyMode(false)}
+              className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+                !viewOnlyMode ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+              }`}
+              title="编辑模式：点击原子执行当前 3D 构建操作 · 拖动旋转视角"
+            >
+              <MousePointer2 className="w-3.5 h-3.5" />
+              <span>编辑</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewOnlyMode(true)}
+              className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+                viewOnlyMode ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+              }`}
+              title="旋转浏览模式：仅旋转/缩放与高亮检查，不误触修改分子"
+            >
+              <Hand className="w-3.5 h-3.5" />
+              <span>浏览</span>
+            </button>
           </div>
 
-          {/* 右下角交互提示 */}
-          <div className="absolute right-3 bottom-3 pointer-events-none bg-slate-900/80 backdrop-blur border border-slate-800 rounded-lg px-2.5 py-1 text-[10px] text-slate-400">
-            左键拖动旋转 · 滚轮缩放 · 点击原子执行「
-            {mode === 'grow'
-              ? 'VSEPR 立体生长'
-              : mode === 'bond'
-                ? '两点成键/成桥'
-                : mode === 'element'
-                  ? '替换元素'
-                  : '删除原子'}
-            」
+          <span className="cb-divider-v" />
+
+          <button
+            type="button"
+            onClick={() => void handleRelax3D()}
+            disabled={graph.atoms.length < 2 || isRelaxing}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="规范化 3D 构型并自动居中"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRelaxing ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={undo}
+            disabled={!canUndo}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="撤销（Ctrl+Z）"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={redo}
+            disabled={!canRedo}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="重做（Ctrl+Y）"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setViewOnlyMode(false);
+              setMode(mode === 'delete' ? 'grow' : 'delete');
+              setSelectedAtomId(null);
+            }}
+            className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
+              !viewOnlyMode && mode === 'delete'
+                ? 'cb-major-active'
+                : 'cb-btn-ghost text-rose-500 hover:text-rose-400'
+            }`}
+            title="橡皮擦模式：点击 3D 原子删除"
+          >
+            <Eraser className="w-3.5 h-3.5" />
+          </button>
+
+          <span className="cb-divider-v" />
+
+          <button
+            type="button"
+            onClick={() => {
+              viewerRef.current?.zoomTo();
+              viewerRef.current?.zoom(0.85);
+              viewerRef.current?.render();
+              setZoomPct3D(100);
+            }}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+            title="适应居中显示整个 3D 分子"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              viewerRef.current?.zoom(1 / 1.15, 0);
+              viewerRef.current?.render();
+              setZoomPct3D((v) => Math.max(35, Math.round(v / 1.15)));
+            }}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+            title="缩小 3D 视图"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              viewerRef.current?.zoom(1.15, 0);
+              viewerRef.current?.render();
+              setZoomPct3D((v) => Math.min(300, Math.round(v * 1.15)));
+            }}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center"
+            title="放大 3D 视图"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              viewerRef.current?.zoomTo();
+              viewerRef.current?.zoom(0.85);
+              viewerRef.current?.render();
+              setZoomPct3D(100);
+            }}
+            className="cb-btn-ghost h-7 px-1.5 font-mono text-[11px] tabular-nums"
+            title="点击重置 3D 视角居中"
+          >
+            {zoomPct3D}%
+          </button>
+        </div>
+
+        {/* 空白分子引导浮层 */}
+        {graph.atoms.length === 0 && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+            <div className="cb-bauhaus-card pointer-events-auto bg-slate-900/95 px-5 py-4 shadow-xl text-center max-w-md space-y-3">
+              <div className="text-sm font-semibold text-slate-100">开始在 3D 空间构建立体分子</div>
+              <p className="text-xs text-slate-400">
+                选择左侧任意元素放置首个原子，或点击「3D 模板」载入经典立体骨架。
+              </p>
+              <div className="flex items-center justify-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={placeSeedAtom}
+                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  放置起始 {elementByNum(selectedZ)?.symbol ?? 'C'} 原子
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTemplatesPopover(true)}
+                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  3D 模板
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 右上角实时 3D 几何内核验证 HUD */}
+        <div className="absolute right-3 top-3 z-20 pointer-events-none flex flex-wrap items-center gap-2">
+          <div className="cb-bauhaus-card bg-slate-900/90 px-2.5 py-1 text-[11px] text-slate-200 flex items-center gap-2 shadow-lg">
+            <span className="font-mono text-sky-300 font-semibold">
+              {summary?.formula || '空白'}
+            </span>
+            <span className="text-slate-400">
+              {graph.atoms.length} 原子 · {graph.bonds.length} 键
+            </span>
+            {graph.atoms.length >= 2 &&
+              (audit.badBonds === 0 && audit.stericClashes === 0 ? (
+                <span className="inline-flex items-center gap-1 text-emerald-400">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  3D 验证通过
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  {audit.badBonds > 0 ? `${audit.badBonds} 键长异常` : ''}
+                  {audit.badBonds > 0 && audit.stericClashes > 0 ? ' · ' : ''}
+                  {audit.stericClashes > 0 ? `${audit.stericClashes} 处碰撞` : ''}
+                </span>
+              ))}
           </div>
         </div>
       </div>

@@ -24,6 +24,11 @@ pub fn set_onnx_hardware_accel(enabled: bool) {
                 *g = None;
             }
         }
+        crate::sidecar_graphedit::clear_graphedit_cache();
+        crate::sidecar_onnx_suite::clear_suite_sessions_cache();
+        if let Ok(mut dev) = active_device_slot().lock() {
+            *dev = "CPU".to_string();
+        }
     }
 }
 
@@ -84,35 +89,39 @@ pub(crate) fn build_onnx_session_with_accel(
     Ok((sess, false))
 }
 
+static DML_DLL_SUPPORTED: OnceLock<bool> = OnceLock::new();
+
 pub fn detect_dml_dll_support() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(exe_dir) = std::env::current_exe().and_then(|p| {
-            p.parent()
-                .map(|d| d.to_path_buf())
-                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no parent"))
-        }) {
-            let candidates = [
-                exe_dir.join("onnxruntime.dll"),
-                exe_dir.join("data").join("onnxruntime.dll"),
-            ];
-            for cand in candidates {
-                if let Ok(bytes) = std::fs::read(&cand) {
-                    if bytes
-                        .windows(b"OrtSessionOptionsAppendExecutionProvider_DML".len())
-                        .any(|w| w == b"OrtSessionOptionsAppendExecutionProvider_DML")
-                    {
-                        return true;
+    *DML_DLL_SUPPORTED.get_or_init(|| {
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(exe_dir) = std::env::current_exe().and_then(|p| {
+                p.parent()
+                    .map(|d| d.to_path_buf())
+                    .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no parent"))
+            }) {
+                let candidates = [
+                    exe_dir.join("onnxruntime.dll"),
+                    exe_dir.join("data").join("onnxruntime.dll"),
+                ];
+                for cand in candidates {
+                    if let Ok(bytes) = std::fs::read(&cand) {
+                        if bytes
+                            .windows(b"OrtSessionOptionsAppendExecutionProvider_DML".len())
+                            .any(|w| w == b"OrtSessionOptionsAppendExecutionProvider_DML")
+                        {
+                            return true;
+                        }
                     }
                 }
             }
+            false
         }
-        false
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        false
-    }
+        #[cfg(not(target_os = "windows"))]
+        {
+            false
+        }
+    })
 }
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;

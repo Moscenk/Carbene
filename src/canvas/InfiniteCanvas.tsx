@@ -6792,6 +6792,8 @@ export const InfiniteCanvas: React.FC = () => {
                         { key: 'expandCarbonH', label: '碳氢 C-H' },
                         { key: 'expandHeteroH', label: '杂氢 X-H' },
                         { key: 'showActiveSiteH', label: '活性位氢' },
+                        { key: 'equiangularLayout', label: '等角排布' },
+                        { key: 'showStereoProjection', label: '立体投影' },
                       ] as const
                     ).map((opt) => (
                       <label
@@ -6800,7 +6802,11 @@ export const InfiniteCanvas: React.FC = () => {
                       >
                         <input
                           type="checkbox"
-                          checked={Boolean(customAtomDisplay[opt.key])}
+                          checked={
+                            opt.key === 'equiangularLayout' || opt.key === 'showStereoProjection'
+                              ? customAtomDisplay[opt.key] !== false
+                              : Boolean(customAtomDisplay[opt.key])
+                          }
                           onChange={(e) =>
                             setCustomAtomDisplay({
                               ...customAtomDisplay,

@@ -11,7 +11,6 @@ use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
 use chem_core::{parse_smiles, ChemGraph};
-use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{Session, SessionInputValue};
 use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
@@ -213,6 +212,14 @@ pub struct SpectraPredictionResult {
 }
 
 static SUITE_SESSIONS: OnceLock<Mutex<HashMap<PathBuf, Session>>> = OnceLock::new();
+
+pub(crate) fn clear_suite_sessions_cache() {
+    if let Some(m) = SUITE_SESSIONS.get() {
+        if let Ok(mut map) = m.lock() {
+            map.clear();
+        }
+    }
+}
 
 fn find_model_file(
     exe_dir: Option<&Path>,
@@ -1289,14 +1296,49 @@ pub struct AppUpdateInfo {
     pub asset_name: Option<String>,
 }
 
-fn parse_semver_tuple(raw: &str) -> (u64, u64, u64) {
-    let cleaned = raw.trim().trim_start_matches(['v', 'V']);
-    let core = cleaned.split('-').next().unwrap_or(cleaned);
-    let mut parts = core.split('.');
-    let major = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-    let minor = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-    let patch = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-    (major, minor, patch)
+fn compare_semver(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let parse = |raw: &str| -> ((u64, u64, u64), Vec<String>) {
+        let cleaned = raw.trim().trim_start_matches(['v', 'V']);
+        let without_build = cleaned.split('+').next().unwrap_or(cleaned);
+        let (core, pre_str) = match without_build.split_once('-') {
+            Some((c, p)) => (c, Some(p)),
+            None => (without_build, None),
+        };
+        let mut parts = core.split('.');
+        let major = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+        let minor = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+        let patch = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+        let pre = pre_str
+            .map(|p| p.split('.').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect())
+            .unwrap_or_default();
+        ((major, minor, patch), pre)
+    };
+    let (ca, pa) = parse(a);
+    let (cb, pb) = parse(b);
+    match ca.cmp(&cb) {
+        Ordering::Equal => {}
+        ord => return ord,
+    }
+    match (pa.is_empty(), pb.is_empty()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => {
+            for (ia, ib) in pa.iter().zip(pb.iter()) {
+                let ord = match (ia.parse::<u64>(), ib.parse::<u64>()) {
+                    (Ok(na), Ok(nb)) => na.cmp(&nb),
+                    (Ok(_), Err(_)) => Ordering::Less,
+                    (Err(_), Ok(_)) => Ordering::Greater,
+                    (Err(_), Err(_)) => ia.cmp(ib),
+                };
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            pa.len().cmp(&pb.len())
+        }
+    }
 }
 
 fn build_updater_client(timeout_secs: u64, use_proxy: bool) -> Result<reqwest::Client, String> {
@@ -1404,7 +1446,7 @@ pub async fn check_app_update_impl() -> Result<AppUpdateInfo, String> {
         }
     }
 
-    let has_update = parse_semver_tuple(&latest) > parse_semver_tuple(&current);
+    let has_update = compare_semver(&latest, &current) == std::cmp::Ordering::Greater;
     Ok(AppUpdateInfo {
         current_version: current,
         latest_version: latest,

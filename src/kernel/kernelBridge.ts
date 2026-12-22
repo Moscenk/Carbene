@@ -76,7 +76,7 @@ export async function getRuntimeInfo(): Promise<RuntimeInfo> {
   const wasmOk = await ensureChemCoreWasm();
   return {
     appName: 'Carbene',
-    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0-beta.4',
+    version: typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0-beta.5',
     platform: 'web-preview',
     arch: wasmOk ? 'wasm32' : 'ts-fallback',
     kernel: wasmOk ? 'chem-core-rust-wasm' : 'chem-core-ts-fallback',
@@ -2057,19 +2057,43 @@ export interface AppUpdateInfo {
   assetName: string | null;
 }
 
-function compareSemverStrings(a: string, b: string): number {
-  const parse = (s: string) =>
-    s
-      .trim()
-      .replace(/^v/i, '')
-      .split('-')[0]
-      .split('.')
-      .map((x) => parseInt(x, 10) || 0);
+export function compareSemverStrings(a: string, b: string): number {
+  const parse = (s: string) => {
+    const cleaned = s.trim().replace(/^v/i, '').split('+')[0];
+    const dashIdx = cleaned.indexOf('-');
+    const coreStr = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned;
+    const preStr = dashIdx >= 0 ? cleaned.slice(dashIdx + 1) : '';
+    const core = coreStr.split('.').map((x) => parseInt(x, 10) || 0);
+    const pre = preStr ? preStr.split('.').filter(Boolean) : [];
+    return { core, pre };
+  };
   const pa = parse(a);
   const pb = parse(b);
   for (let i = 0; i < 3; i += 1) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    const diff = (pa.core[i] ?? 0) - (pb.core[i] ?? 0);
     if (diff !== 0) return diff;
+  }
+  // SemVer 2.0: 正式版 > 预发布版
+  if (pa.pre.length === 0 && pb.pre.length === 0) return 0;
+  if (pa.pre.length === 0) return 1;
+  if (pb.pre.length === 0) return -1;
+  const len = Math.max(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < len; i += 1) {
+    const ia = pa.pre[i];
+    const ib = pb.pre[i];
+    if (ia === undefined) return -1;
+    if (ib === undefined) return 1;
+    const na = /^\d+$/.test(ia) ? parseInt(ia, 10) : null;
+    const nb = /^\d+$/.test(ib) ? parseInt(ib, 10) : null;
+    if (na !== null && nb !== null) {
+      if (na !== nb) return na - nb;
+    } else if (na !== null) {
+      return -1;
+    } else if (nb !== null) {
+      return 1;
+    } else if (ia !== ib) {
+      return ia < ib ? -1 : 1;
+    }
   }
   return 0;
 }
@@ -2078,7 +2102,8 @@ export async function checkAppUpdate(): Promise<AppUpdateInfo> {
   if (isTauriRuntime()) {
     return invoke<AppUpdateInfo>('check_app_update');
   }
-  const currentVersion = '0.9.11';
+  const currentVersion =
+    typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0-beta.5';
   const resp = await fetch('https://api.github.com/repos/Moscenk/Carbene/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' },
   });

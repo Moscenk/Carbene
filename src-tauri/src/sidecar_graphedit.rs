@@ -12,7 +12,6 @@ use std::time::Instant;
 use chem_core::{
     to_canonical_smiles, AtomNode, BondEdge, BondStereo, ChemGraph,
 };
-use ort::session::builder::GraphOptimizationLevel;
 use ort::session::{Session, SessionInputValue};
 use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
@@ -64,6 +63,14 @@ struct CachedGraphEditEngine {
 }
 
 static GRAPHEDIT_CACHE: OnceLock<Mutex<Option<CachedGraphEditEngine>>> = OnceLock::new();
+
+pub(crate) fn clear_graphedit_cache() {
+    if let Some(m) = GRAPHEDIT_CACHE.get() {
+        if let Ok(mut g) = m.lock() {
+            *g = None;
+        }
+    }
+}
 
 fn resolve_graphedit_dir_from(
     exe_dir: Option<&Path>,
@@ -1183,7 +1190,7 @@ mod tests {
             return;
         }
         let r1 = parse_smiles("CCBr", "r1").unwrap();
-        let r2 = parse_smiles("[O-]", "r2").unwrap();
+        let r2 = parse_smiles("[OH-]", "r2").unwrap();
         let cands = predict_onnx_be_edits(&onnx_path, &[r1, r2], 4).expect("ONNX session should run");
         assert!(!cands.is_empty(), "ONNX GraphEdit-BE should emit conserved SN2 edit");
     }

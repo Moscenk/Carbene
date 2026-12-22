@@ -31,7 +31,7 @@
 
 | ✏️ 2D 绘图与机理 | 🧪 离线库与热力学 | 🧊 3D 构象与量子计算 | 📄 出版导出与多端 |
 | :--- | :--- | :--- | :--- |
-| 304+ 模板 · `2e`/`1e` 弯箭头 · 四档氢避碰显示 · 25 套动态机理图谱 + 189+ 机理库 | 1 万极速库 + 56.7 万 SQLite 离线库 · 12 张参考表 · NASA9 GEM 无机平衡 · Macro Lab | MMFF94s 3D · VdW/ESP 表面 · GFN2-xTB 福井热图与振动 · ORCA/Gaussian `.cube` | ACS / RSC / Nature / Angewandte SVG · ELN 实验单 · Smart-PNG · Win / Android / Web |
+| 304+ 模板 · `2e`/`1e` 弯箭头 · 五档氢避碰显示 · 25 套动态机理图谱 + 189+ 机理库 | 1 万极速库 + 56.7 万 SQLite 离线库 · 12 张参考表 · NASA9 GEM 无机平衡 · Macro Lab | MMFF94s 3D · VdW/ESP 表面 · GFN2-xTB 福井热图与振动 · ORCA/Gaussian `.cube` | ACS / RSC / Nature / Angewandte SVG · ELN 实验单 · Smart-PNG · Win / Android / Web |
 
 ---
 
@@ -39,9 +39,13 @@
 
 ![Carbene v0.9.9 瑞士包豪斯架构：Cloudflare Pages + D1 56.7 万物质库、全平台 31+1 ONNX 推理矩阵、VSEPR/GHS 严谨度升级与三端分级](docs/assets/editions-architecture-v099.png)
 
-![Carbene v1.0.0-beta.4 瑞士包豪斯暖白工作台：统一字体极简顶栏（搜索 · 收藏夹 · 组件 · 工具箱 · 草稿纸 · AI · 保存/导出 · 设置）、2D 五档氢显示（智能/全展开/杂原子/全合并/自定义）与高配位正交/径向排布](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.0.0-beta.5 瑞士包豪斯暖白工作台：统一字体极简顶栏（搜索 · 收藏夹 · 组件 · 工具箱 · 草稿纸 · AI · 保存/导出 · 设置）、2D 五档氢显示（智能/全展开/杂原子/全合并/自定义）与卡宾旗舰反应路线](docs/assets/screenshot-carbene-route.png)
 
-![Carbene v1.0.0-beta.4 2D 高配位正交/径向排布与离域离子规范化核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、甲基丙烷智能/全展开、H₂SO₄、SF₆、IF₇、环癸五烯环内 H 避碰）](docs/assets/screenshot-2d-coordination-v100.png)
+![Carbene v1.0.0-beta.5 2D 高配位正交/径向排布与离域离子规范化核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、甲基丙烷智能/全展开、H₂SO₄、SF₆、IF₇、环癸五烯环内 H 避碰）](docs/assets/screenshot-2d-coordination-v100.png)
+
+![Carbene v1.0.0-beta.5 统一三区包豪斯 2D 节点编辑器：左侧双列 18 元素栏 · 左下角成键/环系/弯箭头坞 · 右下角复刻无限画布操作坞（选择/拖动/移动 · 撤销重做 · 红色橡皮擦 · 居中/缩放）](docs/assets/screenshot-node-editor-2d.png)
+
+![Carbene v1.0.0-beta.5 统一三区包豪斯 3D 立体构建器：与 2D 编辑器完全一致的左侧元素栏、左下角 3D 构建坞与右下角视角/撤销/橡皮擦操作坞](docs/assets/screenshot-node-editor-3d.png)
 
 ![Carbene v0.9.9 全新 5 标签页浅色包豪斯图文说明书：画布与漫游 · 绘制与编辑 · 反应推演 · 工具库 · 快捷键与版本对照](docs/assets/screenshot-manual.png)
 
@@ -62,6 +66,18 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v1.0.0-beta.5 新特性亮点（2D/3D 节点编辑器统一包豪斯三区重构 · 自定义等角/立体投影 · SemVer 2.0 更新与 DirectML 缓存修复 · Cloudflare 自动部署）
+- **2D 与 3D 节点编辑器彻底重写与视觉统一（`Editor2DCanvas.tsx` · `Editor3DBuilder.tsx`）**：
+  - **修复 2D 节点编辑器严重交互缺陷**：框选命中、`selectionBox` 选区框、磁吸吸附与键/箭头起点全部严格对齐展示层坐标（彻底消除展开氢/等角排布后的偏移错位）；新增完整画布平移（Space / 中键 / 右键拖拽）、光标锚定滚轮缩放、打开自动居中与网格开关，拖动原子自动清除过期 3D 坐标；
+  - **修复 2D↔3D 切换拉键错位**：`Editor3DBuilder` 新增混合 2D/3D 坐标一致性重建（`buildConsistentPos3Map`），2D 编辑后再切入 3D 不再出现异常拉长键；
+  - **包豪斯三区统一布局**：2D 与 3D 编辑器采用完全一致的三区统筹设计——**左侧**双列 18 常用元素栏 + `118▾` 周期表 + 环/模板入口、**左下角**成键/构建横排坞、**右下角**完整复刻无限画布底部操作坞（选择/拖动/移动、刷新、撤销/重做、复制、全选、**红色橡皮擦**、聚焦/适应/网格、缩放），并剔除节点编辑器用不到的配平/计量按钮。
+- **自定义显示模式补齐与高配位排布生效（`geometry.ts` · `InfiniteCanvas.tsx`）**：
+  - 修复「自定义」显示模式下未正确应用非环高配位均匀排布的问题，并在自定义多选区新增 **「等角排布」** 与 **「立体投影」** 复选框（均持久化至工作区配置）。
+- **核心健壮性修复、CI/CD 与全量测试通过（`142/142 TS PASS` + `13/13 Rust PASS` · `0 warnings`）**：
+  - **SemVer 2.0 预发布版本更新检测**：修复前端 `compareSemverStrings` 与 Rust `compare_semver` 直接截断 `-beta.x` 导致预发布版无法检测到后续 beta 或 `1.0.0` 正式版的问题，并将 Web 端 `checkAppUpdate()` 改为读取 `__APP_VERSION__`；
+  - **DirectML GPU 开关全量缓存同步与性能优化**：切换硬件加速时同步清空 `T5_ENGINE_CACHE`、`GRAPHEDIT_CACHE`、`SUITE_SESSIONS` 并重置 `RXN_ACTIVE_DEVICE`；`detect_dml_dll_support()` 改为 `OnceLock` 单次探测，避免重复读取 17.3 MB DLL；消除全部 Rust 编译告警并修复 `onnx_inference_runs_when_model_present` 闭壳层价态测试底物；
+  - **Cloudflare Pages 自动部署**：`.github/workflows/pages.yml` 新增 `deploy-cloudflare` 任务，推送 `main` 后同步部署至 GitHub Pages 与 Cloudflare Pages；重拍修复 `README` 全部实机核验截图并清理历史未引用旧图。
 
 ### v1.0.0-beta.4 新特性亮点（2D 高配位正交/径向排布 · 离域离子规范化 · Joback–Reid 熔沸点模型 · 3D 显式氢与多元素构建 · DirectML GPU 加速）
 - **全模式非环高配位正多边形均匀排布 + 复合结构子树刚体对齐（`geometry.ts`）**：

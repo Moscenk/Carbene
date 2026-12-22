@@ -20,6 +20,9 @@ import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/
 import { buildReactionSopCard, evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
 import { buildMechanismPlan, buildReactionIntermediates } from '../src/kernel/mechanismStageBuilder';
 import { resolvePhysicalState, stripFormulaSuffixFromTitle, sanitizeNodeSpinLabel } from '../src/kernel/physicalStateEngine';
+import { compareSemverStrings } from '../src/kernel/kernelBridge';
+import { analyzeDelocalizedPiSystems } from '../src/kernel/delocalizedPi';
+import { expandGraphHydrogensForDisplay } from '../src/editor2d/geometry';
 import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/kernel/periodicTableData';
 import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
 import { computeRuntimeEdition } from '../src/kernel/runtimeEdition';
@@ -10354,6 +10357,164 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #139（v1.0.0-rc1：宏观实验仿真 10 大基准场景物理/现象/装置全链路验收）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #140：通用非环高配位正多边形均匀排布 + 自定义模式等角排布/立体投影开关
+  try {
+    const tBuBr = parseSmilesV08('CC(C)(C)Br');
+    const smartExp = expandGraphHydrogensForDisplay(tBuBr, 'smart');
+    const center = smartExp.atoms.find((a) => a.atomic_num === 6 && smartExp.bonds.filter((b) => b.from === a.id || b.to === a.id).length === 4);
+    if (!center) throw new Error('t-BuBr central quaternary carbon not found');
+    const nbrAngles = smartExp.bonds
+      .filter((b) => b.from === center.id || b.to === center.id)
+      .map((b) => {
+        const nid = b.from === center.id ? b.to : b.from;
+        const n = smartExp.atoms.find((a) => a.id === nid)!;
+        let deg = (Math.atan2(n.y - center.y, n.x - center.x) * 180) / Math.PI;
+        if (deg < 0) deg += 360;
+        return deg;
+      })
+      .sort((a, b) => a - b);
+    const diffs = nbrAngles.map((a, i) => ((nbrAngles[(i + 1) % 4] - a + 360) % 360));
+    if (diffs.some((d) => Math.abs(d - 90) > 5)) {
+      throw new Error(`Expected 90° orthogonal cross in smart mode, got diffs=${diffs.map((x) => x.toFixed(1)).join(',')}`);
+    }
+
+    // 自定义模式开启等角排布应同样呈 90°；关闭等角排布后不再强制十字化；关闭立体投影应压平楔形键
+    const customOn = expandGraphHydrogensForDisplay(tBuBr, 'custom', {
+      showAllHydrogens: false,
+      showHeteroHydrogens: true,
+      showTerminalCarbonHydrogens: false,
+      showCarbonSymbol: false,
+      equiangularLayout: true,
+      showStereoProjection: true,
+    });
+    const cCustom = customOn.atoms.find((a) => a.id === center.id)!;
+    const cAngles = customOn.bonds
+      .filter((b) => b.from === cCustom.id || b.to === cCustom.id)
+      .map((b) => {
+        const nid = b.from === cCustom.id ? b.to : b.from;
+        const n = customOn.atoms.find((a) => a.id === nid)!;
+        let deg = (Math.atan2(n.y - cCustom.y, n.x - cCustom.x) * 180) / Math.PI;
+        if (deg < 0) deg += 360;
+        return deg;
+      })
+      .sort((a, b) => a - b);
+    const cDiffs = cAngles.map((a, i) => ((cAngles[(i + 1) % 4] - a + 360) % 360));
+    if (cDiffs.some((d) => Math.abs(d - 90) > 5)) {
+      throw new Error(`Expected 90° orthogonal cross in custom mode with equiangularLayout=true, got ${cDiffs.map((x) => x.toFixed(1)).join(',')}`);
+    }
+
+    const chiralWithWedge = cloneGraph(tBuBr);
+    chiralWithWedge.bonds[0].stereo = 'Wedge';
+    const flatStereo = expandGraphHydrogensForDisplay(chiralWithWedge, 'custom', {
+      showAllHydrogens: false,
+      showHeteroHydrogens: true,
+      showTerminalCarbonHydrogens: false,
+      showCarbonSymbol: false,
+      equiangularLayout: false,
+      showStereoProjection: false,
+    });
+    if (flatStereo.bonds.some((b) => b.stereo !== 'None')) {
+      throw new Error('Expected all stereo bonds flattened when showStereoProjection=false');
+    }
+
+    // SF6 六配位应呈 60° 均匀正六角星
+    const sf6 = parseSmilesV08('FS(F)(F)(F)(F)F');
+    const sf6Exp = expandGraphHydrogensForDisplay(sf6, 'smart');
+    const sAtom = sf6Exp.atoms.find((a) => a.atomic_num === 16)!;
+    const sfAngles = sf6Exp.bonds
+      .filter((b) => b.from === sAtom.id || b.to === sAtom.id)
+      .map((b) => {
+        const nid = b.from === sAtom.id ? b.to : b.from;
+        const n = sf6Exp.atoms.find((a) => a.id === nid)!;
+        let deg = (Math.atan2(n.y - sAtom.y, n.x - sAtom.x) * 180) / Math.PI;
+        if (deg < 0) deg += 360;
+        return deg;
+      })
+      .sort((a, b) => a - b);
+    const sfDiffs = sfAngles.map((a, i) => ((sfAngles[(i + 1) % 6] - a + 360) % 360));
+    if (sfDiffs.some((d) => Math.abs(d - 60) > 5)) {
+      throw new Error(`Expected 60° star for SF6, got ${sfDiffs.map((x) => x.toFixed(1)).join(',')}`);
+    }
+
+    results.push({
+      name: '回归测试 #140（v1.0.0-beta.5：通用非环高配位均匀排布 + 自定义模式等角/立体投影开关）',
+      ok: true,
+      detail: `t-BuBr smart/custom=90° | SF6=60° | showStereoProjection=false flattened`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #140（v1.0.0-beta.5：通用非环高配位均匀排布 + 自定义模式等角/立体投影开关）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #141：离域离子分数电荷与键级规范化 + Joback–Reid 熔沸点基团贡献估算
+  try {
+    const so4 = parseSmilesV08('[O-]S(=O)(=O)[O-]');
+    const deloc = analyzeDelocalizedPiSystems(so4);
+    const so4Group = deloc.acyclicGroups.find((g) => g.bondIds.length === 4);
+    if (!so4Group) {
+      throw new Error(`Expected SO4^2- 4-bond delocalized group, got ${JSON.stringify(deloc.acyclicGroups)}`);
+    }
+    const co3 = parseSmilesV08('[O-]C(=O)[O-]');
+    const co3Deloc = analyzeDelocalizedPiSystems(co3);
+    const co3Group = co3Deloc.acyclicGroups.find((g) => g.bondIds.length === 3);
+    if (!co3Group) {
+      throw new Error(`Expected CO3^2- 3-bond delocalized group, got ${JSON.stringify(co3Deloc.acyclicGroups)}`);
+    }
+
+    // 未收录实测值的普通支链有机分子应命中 Joback–Reid 基团贡献法
+    const exoticAlc = parseSmilesV08('CCCCC(CC)CO');
+    const st = resolvePhysicalState(exoticAlc, 298.15, 1, 'neat');
+    if (st.state !== 'l' || !st.reason.includes('Joback') || st.bpC === null || st.bpC < 120 || st.bpC > 240) {
+      throw new Error(`Expected Joback-Reid liquid estimate for 2-ethylhexan-1-ol, got state=${st.state}, bp=${st.bpC}, reason=${st.reason}`);
+    }
+
+    results.push({
+      name: '回归测试 #141（v1.0.0-beta.5：离域离子键级均分 + Joback–Reid 熔沸点基团贡献法）',
+      ok: true,
+      detail: `SO4^2-=${so4Group.formula} | CO3^2-=${co3Group.formula} | Joback bp=${st.bpC}°C`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #141（v1.0.0-beta.5：离域离子键级均分 + Joback–Reid 熔沸点基团贡献法）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #142：SemVer 2.0 预发布版本比较（修复 beta.4 无法检测到 beta.5 与 1.0.0 正式版）
+  try {
+    const cases: Array<[string, string, number]> = [
+      ['1.0.0-beta.5', '1.0.0-beta.4', 1],
+      ['1.0.0-beta.10', '1.0.0-beta.5', 1],
+      ['1.0.0-rc.1', '1.0.0-beta.9', 1],
+      ['1.0.0', '1.0.0-beta.5', 1],
+      ['v1.0.0', '1.0.0-rc.2', 1],
+      ['1.0.0-beta.5', '1.0.0-beta.5', 0],
+      ['1.0.0-beta.4', '1.0.0-beta.5', -1],
+      ['1.0.0-beta.5', '1.0.0', -1],
+    ];
+    for (const [a, b, expectedSign] of cases) {
+      const got = Math.sign(compareSemverStrings(a, b));
+      if (got !== expectedSign) {
+        throw new Error(`compareSemverStrings(${a}, ${b}) expected sign ${expectedSign}, got ${got}`);
+      }
+    }
+    results.push({
+      name: '回归测试 #142（v1.0.0-beta.5：SemVer 2.0 预发布版本比较与正式版升级检测）',
+      ok: true,
+      detail: `${cases.length}/${cases.length} semver ordering assertions passed`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #142（v1.0.0-beta.5：SemVer 2.0 预发布版本比较与正式版升级检测）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });
