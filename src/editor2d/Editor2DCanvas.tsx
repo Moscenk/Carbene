@@ -55,6 +55,7 @@ import {
   snapToStepDeg,
 } from './geometry';
 import { MoleculeSvg } from './MoleculeSvg';
+import { EditorHydrogenBar } from './EditorHydrogenBar';
 import {
   expandSuperatomOnGraph,
   findSuperatomSpec,
@@ -896,6 +897,14 @@ export const Editor2DCanvas: React.FC = () => {
     blurActiveElementOutsideCanvas(editorHostRef.current);
     setCtxMenu(null);
 
+    // 拖动模式 (pan) 下右键框选，与主画布完全一致
+    if (e.button === 2 && navMode === 'pan' && !spacePressed) {
+      e.preventDefault();
+      const [mx, my] = clientToSvg(e);
+      setMarquee({ x0: mx, y0: my, x1: mx, y1: my, additive: e.shiftKey });
+      return;
+    }
+
     const isPanTrigger =
       e.button === 1 ||
       e.button === 2 ||
@@ -1529,6 +1538,11 @@ export const Editor2DCanvas: React.FC = () => {
 
           <span className="h-4 w-px bg-slate-800 shrink-0" />
 
+          {/* 原子与氢显示选项（与主画布外观面板同步） */}
+          <EditorHydrogenBar />
+
+          <span className="h-4 w-px bg-slate-800 shrink-0" />
+
           {/* 磁吸与 15° 角度吸附图标开关 */}
           <div className="inline-flex items-center gap-0.5 shrink-0">
             <button
@@ -1868,7 +1882,7 @@ export const Editor2DCanvas: React.FC = () => {
               className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
                 navMode === 'pan' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
               }`}
-              title="拖动模式（H）：左键平移画布（任意模式下按住 Space / 中键 / 右键拖动亦可平移）"
+              title="拖动模式（H）：左键拖动画布 · 右键框选（任意模式下按住 Space / 中键亦可平移）"
             >
               <Hand className="w-3.5 h-3.5" />
               <span>拖动</span>

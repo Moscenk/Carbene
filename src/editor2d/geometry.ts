@@ -95,6 +95,73 @@ export interface AtomLabelLayout {
 const LEFT_HYDRIDE_ELEMENTS = new Set([8, 9, 16, 17, 34, 35, 52, 53]); // H2O, HF, H2S, HCl, H2Se, HBr, H2Te, HI
 
 /**
+ * 兼顾有机化学键线式与无机化学规范的统一「碳标签显隐」规则：
+ * 1. 不参与任何 C–C 键的孤立碳（覆盖全部含碳无机物如 CO₂/CO₃²⁻/CN⁻/SCN⁻/金属 M–CO 配体，以及 CH₄/CCl₄/HCHO/尿素等 C1 小分子）→ 强制显 C；
+ * 2. 无氢双碳无机物（草酸根 C₂O₄²⁻、氰气 C₂N₂、碳化钙 C₂²⁻ 等）→ 强制显 C；
+ * 3. 180° 共线碳（累积二烯 =C=、CO₂）、带形式电荷 / 自由基 / 卡宾孤对碳 → 强制显 C；
+ * 4. 其余处于有机碳骨架中（至少连有 1 条 C–C 键）的普通碳（如新戊烷中心季碳、叔丁基溴、芳环/烷链顶点）→ 按键线式默认省略 C。
+ */
+export function shouldForceShowCarbonLabel(graph: ChemGraph, atom: AtomNode): boolean {
+  if (atom.atomic_num !== 6) return false;
+  if (atom.formal_charge !== 0 || atom.radical_electrons !== 0) return true;
+
+  const atomById = new Map<number, AtomNode>();
+  let carbonCount = 0;
+  let hasAnyCH = false;
+  for (const a of graph.atoms) {
+    atomById.set(a.id, a);
+    if (a.atomic_num === 6) {
+      carbonCount += 1;
+      if (a.implicit_h > 0) hasAnyCH = true;
+    }
+  }
+
+  let hasCCNeighbor = false;
+  const nbrCoords: Array<[number, number]> = [];
+  const nbrOrders: number[] = [];
+  for (const b of graph.bonds) {
+    const u = atomById.get(b.from);
+    const v = atomById.get(b.to);
+    if (!u || !v) continue;
+    if ((u.atomic_num === 6 && v.atomic_num === 1) || (v.atomic_num === 6 && u.atomic_num === 1)) {
+      hasAnyCH = true;
+    }
+    if (b.from === atom.id) {
+      if (v.atomic_num === 6) hasCCNeighbor = true;
+      nbrCoords.push(v.pos_2d);
+      nbrOrders.push(b.order);
+    } else if (b.to === atom.id) {
+      if (u.atomic_num === 6) hasCCNeighbor = true;
+      nbrCoords.push(u.pos_2d);
+      nbrOrders.push(b.order);
+    }
+  }
+
+  // 卡宾等带孤对电子的缺配位碳
+  if (atom.lone_pairs > 0 && nbrCoords.length <= 2) return true;
+  // 无 C–C 键连接的碳（所有含碳无机物、M–CO/CN 配体与 C1 小分子）
+  if (!hasCCNeighbor) return true;
+  // 无氢双碳无机物（草酸根、氰气、碳化钙等）
+  if (carbonCount === 2 && !hasAnyCH) return true;
+  // 180° 共线碳（累积二烯 =C= 或两键近似 180° 共线）
+  if (nbrCoords.length === 2) {
+    if (nbrOrders.every((o) => o === 2)) return true;
+    const [ax, ay] = atom.pos_2d;
+    const v1x = nbrCoords[0][0] - ax;
+    const v1y = nbrCoords[0][1] - ay;
+    const v2x = nbrCoords[1][0] - ax;
+    const v2y = nbrCoords[1][1] - ay;
+    const l1 = Math.hypot(v1x, v1y);
+    const l2 = Math.hypot(v2x, v2y);
+    if (l1 > 1e-3 && l2 > 1e-3) {
+      const cosAng = (v1x * v2x + v1y * v2y) / (l1 * l2);
+      if (cosAng < -0.96) return true;
+    }
+  }
+  return false;
+}
+
+/**
  * 依据 IUPAC 2008 / ACS 1996（ChemDraw）规范计算原子符号与隐式氢的排布：
  * 1. 重原子符号（O/N/S/P/Cl 等）始终精准锚定在键交点 (x, y)，绝不因 H 而偏移；
  * 2. 碳链/环内多键杂原子（如 R–NH–R、酰胺 –C(=O)–NH–R'、吡咯/哌啶 NH）的 H 垂直堆叠在远离双键张角的空旷侧（上方或下方），彻底避免“键指向 H”的假象；
@@ -870,8 +937,9 @@ export function expandGraphHydrogensForDisplay(
   const medianBondLen =
     heavyBondLengths.length > 0
       ? heavyBondLengths[Math.floor(heavyBondLengths.length / 2)]
-      : 42;
-  const H_BOND_LEN = Math.max(20, Math.min(34, Math.round(medianBondLen * 0.72)));
+      : BOND_LEN;
+  // 依 IUPAC 2008 规范保持 X–H 键与骨架键比例协调（默认 0.88×，不再截断至 34px 半长）
+  const H_BOND_LEN = Math.max(32, Math.round(medianBondLen * 0.88));
 
   // 点到线段的最短距离（用于避开所有非邻接化学键，杜绝 H 原子落到键中间）
   const pointToSegmentDist = (

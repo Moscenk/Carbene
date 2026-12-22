@@ -596,7 +596,16 @@ function nameCarbonRadicalFromRoot(
       else if (nb.atomic_num === 35) subBranches.push({ loc, name: 'bromo', alphaKey: 'bromo' });
       else if (nb.atomic_num === 53) subBranches.push({ loc, name: 'iodo', alphaKey: 'iodo' });
       else if (nb.atomic_num === 7) subBranches.push({ loc, name: 'amino', alphaKey: 'amino' });
-      else if (nb.atomic_num === 6) {
+      else if (nb.atomic_num === 16 || nb.atomic_num === 15 || nb.atomic_num === 14 || nb.atomic_num === 5) {
+        const nestedSub = classifyBranchSub(
+          nb.id,
+          cid,
+          atomMap,
+          adj,
+          new Set([...chainSet, ...subChainSet])
+        );
+        if (nestedSub) subBranches.push({ loc, ...nestedSub });
+      } else if (nb.atomic_num === 6) {
         const alk = nameCarbonRadicalFromRoot(
           nb.id,
           cid,
@@ -1820,7 +1829,7 @@ const STEM_EN_TO_ZH: Array<[RegExp, string]> = [
   [/en(?=[酸醇醛酮胺酯酰腈\-\d]|$)/gi, '烯'],
   [/yn(?=[酸醇醛酮胺酯酰腈\-\d]|$)/gi, '炔'],
   [/an(?=[酸醇醛酮胺酯酰腈\-\d]|$)/gi, ''],
-  [/yl(?=[-\)\s\u4e00-\u9fa5]|$|\b)/gi, '基'],
+  [/yl(?=[-\)\]\}\s\u4e00-\u9fa5]|$|\b)/gi, '基'],
 ];
 
 const HALIDE_SUFFIX_ZH: Record<string, string> = {
@@ -1980,14 +1989,14 @@ export function translateIupacEnToZh(enName: string): string {
     return hasUntranslatedEnglishResidue(out) ? raw : out;
   }
 
-  // 3. 递归拆分括号外与括号内的子结构，逐段转译，确保括号与位次分隔不丢失
+  // 3. 递归拆分多级括号（圆括号 ()、方括号 []、花括号 {}）外与内的子结构，逐段转译，确保复杂嵌套取代基与位次分隔不丢失
   let buf = '';
   let result = '';
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i];
-    if (ch === '(' || ch === ')') {
+    if (ch === '(' || ch === ')' || ch === '[' || ch === ']' || ch === '{' || ch === '}') {
       if (buf) {
-        if (/^(?:\d*[EZRS],?)+$/i.test(buf) && raw[i] === ')') {
+        if (/^(?:\d*[EZRS],?)+$/i.test(buf) && (ch === ')' || ch === ']')) {
           result += buf;
         } else {
           result += translateSimpleSegmentZh(buf);
@@ -2048,6 +2057,29 @@ export function verifyIupacNameAgainstGraph(
   if (has(53) && !/(?:iodo|iodide)/.test(s)) return { valid: false, reason: 'missing-I' };
   if (has(16) && !/(?:sulf|thio|mercapto|allicin|cysteine|methionine|biotin|thiazole|thiophene|dmso)/.test(s)) {
     return { valid: false, reason: 'missing-S' };
+  }
+  return { valid: true };
+}
+
+/**
+ * 中文标题与分子图一致性核验：
+ * 拦截把含卤素/硫/磷/氧/氮等杂原子的复杂分子截断为纯烃中文名（如把大蒜素+HBr 截断为「丙烯」）的错名，
+ * 防止旧缓存、外部回填或嵌套取代基丢失导致卡片标题被污染。
+ */
+export function verifyChineseTitleAgainstGraph(
+  titleZh: string,
+  graph: ChemGraph
+): { valid: boolean; reason?: string } {
+  const s = (titleZh ?? '').trim();
+  if (!s) return { valid: false, reason: 'empty' };
+  const hasHetero = graph.atoms.some((a) => a.atomic_num !== 6 && a.atomic_num !== 1);
+  if (
+    hasHetero &&
+    /^(?:\([0-9,EZRS]+\)-)?[0-9,\-\(\)\[\]顺反环正异叔仲新甲乙丙丁戊己庚辛壬癸一二三四五六七八九十基]+(?:烷|烯|炔|二烯|三烯|苯)$/.test(
+      s
+    )
+  ) {
+    return { valid: false, reason: 'truncated-hydrocarbon-zh' };
   }
   return { valid: true };
 }

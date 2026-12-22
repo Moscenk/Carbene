@@ -6,6 +6,7 @@ import {
   Box,
   Check,
   CheckCircle2,
+  CheckSquare,
   Eraser,
   Eye,
   EyeOff,
@@ -15,6 +16,7 @@ import {
   Loader2,
   Maximize2,
   MousePointer2,
+  Move,
   PenTool,
   Plus,
   Redo2,
@@ -24,14 +26,16 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { buildXtbRunOptions } from '../kernel/computeEngineScheduler';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
-import { parseMolfileV2000 } from '../kernel/kernelBridge';
+import { parseMolfileV2000, runXtbRefine } from '../kernel/kernelBridge';
 import { computeSummary, elementByNum } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, ChemGraph } from '../kernel/types';
 import { molfileTo3DSdfWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { resolveTheme } from '../theme/themes';
-import { BOND_LEN } from './geometry';
+import { BOND_LEN, type HydrogenDisplayMode } from './geometry';
+import { EditorHydrogenBar } from './EditorHydrogenBar';
 
 try {
   ($3Dmol as unknown as { setSyncSurface?: (v: boolean) => void }).setSyncSurface?.(true);
@@ -40,6 +44,7 @@ try {
 }
 
 type Builder3DMode = 'grow' | 'bond' | 'element' | 'delete';
+type Nav3DMode = 'select' | 'pan' | 'move';
 
 interface Vec3 {
   x: number;
@@ -493,8 +498,13 @@ function computeImplicitHFor3D(atom: AtomNode, bondOrderSum: number): number {
   return Math.max(0, Math.round(targetValence - bondOrderSum - rad));
 }
 
-/** 构造带有精确 3D 坐标的 V2000 Molfile 供 3Dmol.js 渲染（默认附带隐式氢原子，避免隐藏价态误导） */
-function build3DMolfileFromGraph(graph: ChemGraph, includeImplicitH = true): string {
+/** 构造带有精确 3D 坐标的 V2000 Molfile 供 3Dmol.js 渲染（默认关闭自动补氢，按用户开关与氢显示模式控制） */
+function build3DMolfileFromGraph(
+  graph: ChemGraph,
+  includeImplicitH = false,
+  hydrogenMode: HydrogenDisplayMode = 'smart',
+  xtbImplicitHByParent?: Map<number, Vec3[]> | null
+): string {
   const baseAtoms = graph.atoms;
   const baseBonds = graph.bonds;
   const idToIdx = new Map<number, number>();
@@ -515,10 +525,11 @@ function build3DMolfileFromGraph(graph: ChemGraph, includeImplicitH = true): str
     molBonds.push({ i1, i2, order });
   }
 
-  if (includeImplicitH) {
+  if (includeImplicitH && hydrogenMode !== 'none') {
     const allPos: Vec3[] = molAtoms.map((a) => a.p);
     for (let idx = 0; idx < baseAtoms.length; idx++) {
       const a = baseAtoms[idx];
+      if (hydrogenMode === 'hetero' && a.atomic_num === 6) continue;
       let bondSum = 0;
       const neighborDirs: Vec3[] = [];
       const center = molAtoms[idx].p;
@@ -531,6 +542,15 @@ function build3DMolfileFromGraph(graph: ChemGraph, includeImplicitH = true): str
             neighborDirs.push(vSub(molAtoms[otherIdx - 1].p, center));
           }
         }
+      }
+      const xtbHList = xtbImplicitHByParent?.get(a.id);
+      if (xtbHList && xtbHList.length > 0) {
+        for (const hPos of xtbHList) {
+          allPos.push(hPos);
+          molAtoms.push({ sym: 'H', p: hPos, charge: 0 });
+          molBonds.push({ i1: idx + 1, i2: molAtoms.length, order: 1 });
+        }
+        continue;
       }
       const hCount = computeImplicitHFor3D(a, bondSum);
       if (hCount <= 0) continue;
@@ -638,6 +658,137 @@ function nextBondId(bonds: BondEdge[]): number {
   return bonds.reduce((m, b) => Math.max(m, b.id), 0) + 1;
 }
 
+/** 3Dmol getView() = [cx, cy, cz, zoom, qx, qy, qz, qw] 的四元数旋转与屏幕投影辅助 */
+function rotateVecByQuat(v: Vec3, qx: number, qy: number, qz: number, qw: number): Vec3 {
+  const tx = 2 * (qy * v.z - qz * v.y);
+  const ty = 2 * (qz * v.x - qx * v.z);
+  const tz = 2 * (qx * v.y - qy * v.x);
+  return {
+    x: v.x + qw * tx + (qy * tz - qz * ty),
+    y: v.y + qw * ty + (qz * tx - qx * tz),
+    z: v.z + qw * tz + (qx * ty - qy * tx),
+  };
+}
+
+function projectPoint3DToScreen(
+  p: Vec3,
+  view: number[],
+  width: number,
+  height: number
+): [number, number] | null {
+  if (!view || view.length < 8 || width <= 0 || height <= 0) return null;
+  const [cx, cy, cz, zoom, qx, qy, qz, qw] = view;
+  const translated = { x: p.x + cx, y: p.y + cy, z: p.z + cz };
+  const cam = rotateVecByQuat(translated, qx, qy, qz, qw);
+  const cameraZ = 150;
+  const dist = Math.max(1, cameraZ - (zoom + cam.z));
+  const fovRad = (20 * Math.PI) / 180;
+  const halfH = Math.tan(fovRad / 2) * dist;
+  const halfW = halfH * (width / height);
+  const sx = ((cam.x / halfW) * 0.5 + 0.5) * width;
+  const sy = (0.5 - (cam.y / halfH) * 0.5) * height;
+  return [sx, sy];
+}
+
+function screenDeltaToWorld3D(
+  dxPx: number,
+  dyPx: number,
+  view: number[],
+  width: number,
+  height: number
+): Vec3 {
+  if (!view || view.length < 8 || width <= 0 || height <= 0) {
+    return { x: dxPx * 0.02, y: -dyPx * 0.02, z: 0 };
+  }
+  const [, , , zoom, qx, qy, qz, qw] = view;
+  const dist = Math.max(1, 150 - zoom);
+  const fovRad = (20 * Math.PI) / 180;
+  const worldH = 2 * Math.tan(fovRad / 2) * dist;
+  const worldPerPx = worldH / height;
+  const camDelta = { x: dxPx * worldPerPx, y: -dyPx * worldPerPx, z: 0 };
+  // 反向四元数 (-qx, -qy, -qz, qw) 将相机视平面位移映回分子世界坐标系
+  return rotateVecByQuat(camDelta, -qx, -qy, -qz, qw);
+}
+
+function parseXyzCoords(xyz: string): Array<{ sym: string; pos: Vec3 }> {
+  const lines = xyz
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 3) return [];
+  const count = Number.parseInt(lines[0], 10);
+  const startIdx = Number.isFinite(count) ? 2 : 0;
+  const out: Array<{ sym: string; pos: Vec3 }> = [];
+  for (let i = startIdx; i < lines.length; i++) {
+    const parts = lines[i].split(/\s+/);
+    if (parts.length < 4) continue;
+    const x = Number(parts[1]);
+    const y = Number(parts[2]);
+    const z = Number(parts[3]);
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+      out.push({ sym: parts[0], pos: { x, y, z } });
+    }
+  }
+  return out;
+}
+
+function graphTopologyKey(graph: ChemGraph): string {
+  return `${graph.atoms.map((a) => `${a.id}:${a.atomic_num}:${a.implicit_h}`).join(',')}|${graph.bonds.map((b) => `${b.from}-${b.to}:${b.order}`).join(',')}`;
+}
+
+/** 构造供 xTB 优化的完整全原子 XYZ（保留显式原子顺序，必要时附带隐式氢初猜坐标并记录归属） */
+function buildInitialXyzForXtb(
+  graph: ChemGraph,
+  includeImplicitH: boolean
+): { xyz: string; implicitHParentIds: number[] } {
+  const pos3Map = buildConsistentPos3Map(graph.atoms);
+  const atoms: Array<{ sym: string; p: Vec3 }> = graph.atoms.map((a) => ({
+    sym: elementByNum(a.atomic_num)?.symbol ?? 'C',
+    p: pos3Map.get(a.id) ?? getAtomPos3(a),
+  }));
+  const implicitHParentIds: number[] = [];
+
+  if (includeImplicitH) {
+    const allPos: Vec3[] = atoms.map((a) => a.p);
+    const idToIdx = new Map<number, number>();
+    graph.atoms.forEach((a, i) => idToIdx.set(a.id, i));
+    for (let idx = 0; idx < graph.atoms.length; idx++) {
+      const a = graph.atoms[idx];
+      let bondSum = 0;
+      const neighborDirs: Vec3[] = [];
+      const center = atoms[idx].p;
+      for (const b of graph.bonds) {
+        if (b.from === a.id || b.to === a.id) {
+          bondSum += b.is_aromatic ? 1.5 : b.order || 1;
+          const otherId = b.from === a.id ? b.to : b.from;
+          const otherIdx = idToIdx.get(otherId);
+          if (otherIdx !== undefined) {
+            neighborDirs.push(vSub(atoms[otherIdx].p, center));
+          }
+        }
+      }
+      const hCount = computeImplicitHFor3D(a, bondSum);
+      if (hCount <= 0) continue;
+      const hLen = XH_BOND_ANGSTROM[a.atomic_num] ?? 1.09;
+      for (let h = 0; h < hCount; h++) {
+        const dir = computeBestVseprDirection(center, neighborDirs, allPos, hLen);
+        const hPos = vAdd(center, vScale(dir, hLen));
+        neighborDirs.push(vSub(hPos, center));
+        allPos.push(hPos);
+        atoms.push({ sym: 'H', p: hPos });
+        implicitHParentIds.push(a.id);
+      }
+    }
+  }
+
+  const lines = [
+    String(atoms.length),
+    'Carbene 3D Builder xTB input',
+    ...atoms.map((a) => `${a.sym} ${a.p.x.toFixed(5)} ${a.p.y.toFixed(5)} ${a.p.z.toFixed(5)}`),
+  ];
+  return { xyz: lines.join('\n'), implicitHParentIds };
+}
+
 export const Editor3DBuilder: React.FC = () => {
   const doc = useWorkspaceStore((s) => s.doc);
   const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
@@ -653,32 +804,50 @@ export const Editor3DBuilder: React.FC = () => {
   const canRedo = useWorkspaceStore((s) => s.redoStack.length > 0);
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
+  const hydrogenMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
+  const computeSettings = useWorkspaceStore((s) => s.computeSettings);
 
   const activeNode = doc.nodes.find((n) => n.id === editingNodeId) || doc.nodes[0];
   const graph = activeNode?.graph;
 
   const [mode, setMode] = useState<Builder3DMode>('grow');
-  const [viewOnlyMode, setViewOnlyMode] = useState<boolean>(false);
+  const [navMode, setNavMode] = useState<Nav3DMode>('select');
   const [zoomPct3D, setZoomPct3D] = useState<number>(100);
   const selectedZ = activeElement;
   const setSelectedZ = setActiveElement;
   const [bondOrder, setBondOrder] = useState<1 | 2 | 3>(1);
   const [selectedAtomId, setSelectedAtomId] = useState<number | null>(null);
+  const [selectedAtomIds, setSelectedAtomIds] = useState<number[]>([]);
   const [showLabels, setShowLabels] = useState<boolean>(true);
-  const [showImplicitH, setShowImplicitH] = useState<boolean>(true);
+  // 默认不强制自动补齐隐式氢（兼容无机/配位分子），由顶部氢显示菜单内开关控制
+  const [autoFillImplicitH3D, setAutoFillImplicitH3D] = useState<boolean>(false);
   const [showTemplatesPopover, setShowTemplatesPopover] = useState<boolean>(false);
   const [isRelaxing, setIsRelaxing] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [marqueeBox, setMarqueeBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [xtbCacheVersion, setXtbCacheVersion] = useState<number>(0);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<$3Dmol.GLViewer | null>(null);
   const hasAutoZoomedRef = useRef<string | null>(null);
-  const stateRef = useRef({ mode, viewOnlyMode, selectedZ, bondOrder, selectedAtomId, graph });
-  stateRef.current = { mode, viewOnlyMode, selectedZ, bondOrder, selectedAtomId, graph };
+  const xtbImplicitHCacheRef = useRef<{ key: string; byParent: Map<number, Vec3[]> } | null>(null);
+  const dragOpRef = useRef<{
+    kind: 'marquee' | 'orbit' | 'move';
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+    basePosMap?: Map<number, Vec3>;
+    moveIds?: Set<number>;
+  } | null>(null);
+  const stateRef = useRef({ mode, navMode, selectedZ, bondOrder, selectedAtomId, selectedAtomIds, graph });
+  stateRef.current = { mode, navMode, selectedZ, bondOrder, selectedAtomId, selectedAtomIds, graph };
 
   const activeTheme = useMemo(() => resolveTheme(themeId, customColors), [themeId, customColors]);
   const isDarkTheme = activeTheme.isDark;
-  const viewerBg = activeTheme.viewer3dBg;
+  // 统一 3D 视口背景色与主画布 / 2D 节点编辑器完全一致
+  const viewerBg = activeTheme.canvasBg;
 
   const summary = useMemo(() => (graph ? computeSummary(graph) : null), [graph]);
   const audit = useMemo(
@@ -751,13 +920,14 @@ export const Editor3DBuilder: React.FC = () => {
   /** 3Dmol 点击原子回调：支持生长 / 两点成键成桥 / 替换元素 / 删除原子 */
   const handleAtomClick3D = useCallback(
     (atomIndex: number) => {
-      const { mode: curMode, viewOnlyMode: isViewOnly, selectedZ: curZ, bondOrder: curOrder, selectedAtomId: curSel, graph: curGraph } =
+      const { mode: curMode, navMode: curNav, selectedZ: curZ, bondOrder: curOrder, selectedAtomId: curSel, graph: curGraph } =
         stateRef.current;
       if (!curGraph) return;
       const target = curGraph.atoms[atomIndex];
       if (!target) return;
-      if (isViewOnly) {
+      if (curNav === 'pan' || curNav === 'move') {
         setSelectedAtomId((prev) => (prev === target.id ? null : target.id));
+        setSelectedAtomIds((prev) => (prev.includes(target.id) ? prev.filter((id) => id !== target.id) : [target.id]));
         return;
       }
 
@@ -881,11 +1051,93 @@ export const Editor3DBuilder: React.FC = () => {
     [commitActiveGraphEdit, flashNotice]
   );
 
-  /** 借助 3D 构象引擎规范化当前分子坐标、质心归零居中并同步回 2D 投影 */
+  /** 借助 xTB (GFN2-xTB) 优先优化 3D 构型与氢原子位置（支持单重原子分子如甲烷 CH₄），离线降级至内置 3D 引擎 */
   const handleRelax3D = useCallback(async () => {
-    if (!graph || graph.atoms.length < 2 || isRelaxing) return;
+    if (!graph || graph.atoms.length < 1 || isRelaxing) return;
     setIsRelaxing(true);
     try {
+      const hasImplicitH = graph.atoms.some((a) => {
+        let bondSum = 0;
+        for (const b of graph.bonds) {
+          if (b.from === a.id || b.to === a.id) bondSum += b.is_aromatic ? 1.5 : b.order || 1;
+        }
+        return computeImplicitHFor3D(a, bondSum) > 0;
+      });
+      const includeHInXtb = autoFillImplicitH3D || graph.atoms.length === 1 || hasImplicitH;
+      const { xyz: initialXyz, implicitHParentIds } = buildInitialXyzForXtb(graph, includeHInXtb);
+      const xtbOpts = buildXtbRunOptions(computeSettings, 'opt', 1);
+      const xtbRes = await runXtbRefine(graph, undefined, initialXyz, null, null, xtbOpts);
+
+      if (xtbRes?.optimized_xyz) {
+        const parsedCoords = parseXyzCoords(xtbRes.optimized_xyz);
+        if (parsedCoords.length >= graph.atoms.length) {
+          const allPts = parsedCoords.map((c) => c.pos);
+          let cx = 0;
+          let cy = 0;
+          let cz = 0;
+          for (const p of allPts) {
+            cx += p.x;
+            cy += p.y;
+            cz += p.z;
+          }
+          const nAll = Math.max(1, allPts.length);
+          cx /= nAll;
+          cy /= nAll;
+          cz /= nAll;
+
+          const centeredAtoms = graph.atoms.map((a, idx) => {
+            const p = parsedCoords[idx]?.pos ?? getAtomPos3(a);
+            return {
+              ...a,
+              pos_3d: [
+                Number((p.x - cx).toFixed(4)),
+                Number((p.y - cy).toFixed(4)),
+                Number((p.z - cz).toFixed(4)),
+              ] as [number, number, number],
+            };
+          });
+
+          const byParent = new Map<number, Vec3[]>();
+          for (let i = 0; i < implicitHParentIds.length; i++) {
+            const hCoord = parsedCoords[graph.atoms.length + i];
+            if (!hCoord) continue;
+            const pid = implicitHParentIds[i];
+            const list = byParent.get(pid) ?? [];
+            list.push({
+              x: Number((hCoord.pos.x - cx).toFixed(4)),
+              y: Number((hCoord.pos.y - cy).toFixed(4)),
+              z: Number((hCoord.pos.z - cz).toFixed(4)),
+            });
+            byParent.set(pid, list);
+          }
+          xtbImplicitHCacheRef.current = { key: graphTopologyKey(graph), byParent };
+          setXtbCacheVersion((v) => v + 1);
+
+          const projected = project3DTo2D(centeredAtoms);
+          hasAutoZoomedRef.current = null;
+          commitActiveGraphEdit((draft) => {
+            draft.atoms = projected;
+          });
+          flashNotice('已通过 xTB (GFN2-xTB) 优化 3D 构型并自动居中');
+          return;
+        }
+      }
+
+      // 降级：若纯 Web 环境无本地 xTB 引擎，单原子直接归零，多原子使用内置 3D 构象引擎
+      if (graph.atoms.length === 1) {
+        const centered = graph.atoms.map((a) => ({
+          ...a,
+          pos_3d: [0, 0, 0] as [number, number, number],
+        }));
+        const projected = project3DTo2D(centered);
+        hasAutoZoomedRef.current = null;
+        commitActiveGraphEdit((draft) => {
+          draft.atoms = projected;
+        });
+        flashNotice('已完成单原子 3D 居中（xTB 不可用时使用内置 VSEPR 氢位）');
+        return;
+      }
+
       const mol2d = exportV2000Molfile(graph);
       const sdf3d = await molfileTo3DSdfWorker(mol2d);
       if (sdf3d && sdf3d.includes('V2000')) {
@@ -898,7 +1150,6 @@ export const Editor3DBuilder: React.FC = () => {
             }
             return a;
           });
-          // 质心归零，确保规范化后分子严格居中于 3D 原点
           let cx = 0;
           let cy = 0;
           let cz = 0;
@@ -938,17 +1189,7 @@ export const Editor3DBuilder: React.FC = () => {
     } finally {
       setIsRelaxing(false);
     }
-  }, [graph, isRelaxing, commitActiveGraphEdit, flashNotice]);
-
-  /** 将当前 3D 立体坐标投影同步回 2D 视图 */
-  const handleSync2DProjection = useCallback(() => {
-    if (!graph || graph.atoms.length === 0) return;
-    const projected = project3DTo2D(graph.atoms);
-    commitActiveGraphEdit((draft) => {
-      draft.atoms = projected;
-    });
-    flashNotice('已按 3D 立体视角同步更新 2D 投影坐标');
-  }, [graph, commitActiveGraphEdit, flashNotice]);
+  }, [graph, isRelaxing, autoFillImplicitH3D, computeSettings, commitActiveGraphEdit, flashNotice]);
 
   // 初始化 3Dmol.js WebGL 容器（复用多功能检查器内核）
   useEffect(() => {
@@ -966,8 +1207,173 @@ export const Editor3DBuilder: React.FC = () => {
       const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
       viewer.zoom(factor, 0);
       viewer.render();
+      setZoomPct3D((v) => Math.max(35, Math.min(300, Math.round(v * factor))));
     };
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const { navMode: curNav, graph: curGraph, selectedAtomIds: curIds, selectedAtomId: curSel } = stateRef.current;
+      if (!curGraph) return;
+      const rect = el.getBoundingClientRect();
+      const lx = e.clientX - rect.left;
+      const ly = e.clientY - rect.top;
+
+      // 空白 3D 画布直接左键点击放置起始原子（与 2D 节点视图一致，无多余欢迎遮罩）
+      if (curGraph.atoms.length === 0 && e.button === 0) {
+        e.stopImmediatePropagation();
+        placeSeedAtom();
+        return;
+      }
+
+      // 100% 对齐主画布与 2D 底栏语义：
+      // - select（选择）：左键拖框选 / 点击编辑，右键旋转视角
+      // - pan（拖动）：左键旋转/拖动视角（3Dmol 原生），右键拖框选
+      // - move（移动）：左键在相机视平面内平移选中原子或整个分子，右键旋转视角
+      if (curNav === 'select') {
+        if (e.button === 2) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          dragOpRef.current = { kind: 'orbit', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
+          return;
+        }
+        if (e.button === 0) {
+          dragOpRef.current = { kind: 'marquee', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
+          return;
+        }
+      } else if (curNav === 'pan') {
+        if (e.button === 2) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          dragOpRef.current = { kind: 'marquee', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
+          return;
+        }
+        return;
+      } else if (curNav === 'move') {
+        if (e.button === 2) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          dragOpRef.current = { kind: 'orbit', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
+          return;
+        }
+        if (e.button === 0 && curGraph.atoms.length > 0) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const moveIds =
+            curIds.length > 0
+              ? new Set(curIds)
+              : curSel !== null
+                ? new Set([curSel])
+                : new Set(curGraph.atoms.map((a) => a.id));
+          dragOpRef.current = {
+            kind: 'move',
+            startX: lx,
+            startY: ly,
+            lastX: lx,
+            lastY: ly,
+            moved: false,
+            basePosMap: buildConsistentPos3Map(curGraph.atoms),
+            moveIds,
+          };
+          return;
+        }
+      }
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      const op = dragOpRef.current;
+      if (!op) return;
+      const rect = el.getBoundingClientRect();
+      const lx = e.clientX - rect.left;
+      const ly = e.clientY - rect.top;
+      const dxTotal = lx - op.startX;
+      const dyTotal = ly - op.startY;
+      const dxStep = lx - op.lastX;
+      const dyStep = ly - op.lastY;
+      op.lastX = lx;
+      op.lastY = ly;
+
+      if (!op.moved && Math.hypot(dxTotal, dyTotal) > 5) {
+        op.moved = true;
+      }
+      if (!op.moved) return;
+
+      if (op.kind === 'orbit') {
+        e.stopImmediatePropagation();
+        viewer.rotate(dxStep * 0.45, 'y');
+        viewer.rotate(dyStep * 0.45, 'x');
+        viewer.render();
+      } else if (op.kind === 'marquee') {
+        e.stopImmediatePropagation();
+        setMarqueeBox({
+          x: Math.min(op.startX, lx),
+          y: Math.min(op.startY, ly),
+          w: Math.abs(dxTotal),
+          h: Math.abs(dyTotal),
+        });
+      } else if (op.kind === 'move' && op.basePosMap && op.moveIds) {
+        e.stopImmediatePropagation();
+        const { graph: curGraph } = stateRef.current;
+        if (!curGraph) return;
+        const view = viewer.getView();
+        const delta3 = screenDeltaToWorld3D(dxTotal, dyTotal, view, rect.width, rect.height);
+        const movedAtoms = curGraph.atoms.map((a) => {
+          const base = op.basePosMap!.get(a.id) ?? getAtomPos3(a);
+          if (!op.moveIds!.has(a.id)) return a;
+          return {
+            ...a,
+            pos_3d: [
+              Number((base.x + delta3.x).toFixed(4)),
+              Number((base.y + delta3.y).toFixed(4)),
+              Number((base.z + delta3.z).toFixed(4)),
+            ] as [number, number, number],
+          };
+        });
+        const projected = project3DTo2D(movedAtoms);
+        commitActiveGraphEdit((draft) => {
+          draft.atoms = projected;
+        });
+      }
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      const op = dragOpRef.current;
+      if (!op) return;
+      dragOpRef.current = null;
+      const rect = el.getBoundingClientRect();
+      const lx = e.clientX - rect.left;
+      const ly = e.clientY - rect.top;
+
+      if (op.kind === 'marquee') {
+        setMarqueeBox(null);
+        if (op.moved) {
+          e.stopImmediatePropagation();
+          const { graph: curGraph } = stateRef.current;
+          if (curGraph) {
+            const x1 = Math.min(op.startX, lx);
+            const x2 = Math.max(op.startX, lx);
+            const y1 = Math.min(op.startY, ly);
+            const y2 = Math.max(op.startY, ly);
+            const view = viewer.getView();
+            const pos3Map = buildConsistentPos3Map(curGraph.atoms);
+            const picked: number[] = [];
+            for (const a of curGraph.atoms) {
+              const p = pos3Map.get(a.id) ?? getAtomPos3(a);
+              const scr = projectPoint3DToScreen(p, view, rect.width, rect.height);
+              if (scr && scr[0] >= x1 && scr[0] <= x2 && scr[1] >= y1 && scr[1] <= y2) {
+                picked.push(a.id);
+              }
+            }
+            setSelectedAtomIds(picked);
+            setSelectedAtomId(picked.length === 1 ? picked[0] : null);
+          }
+        }
+      }
+    };
+
     el.addEventListener('wheel', onUnifiedWheel, { passive: false, capture: true });
+    el.addEventListener('contextmenu', onContextMenu, { capture: true });
+    el.addEventListener('pointerdown', onPointerDown, { capture: true });
+    window.addEventListener('pointermove', onPointerMove, { capture: true });
+    window.addEventListener('pointerup', onPointerUp, { capture: true });
 
     const ro = new ResizeObserver(() => {
       viewerRef.current?.resize();
@@ -977,11 +1383,15 @@ export const Editor3DBuilder: React.FC = () => {
 
     return () => {
       el.removeEventListener('wheel', onUnifiedWheel, { capture: true });
+      el.removeEventListener('contextmenu', onContextMenu, { capture: true });
+      el.removeEventListener('pointerdown', onPointerDown, { capture: true });
+      window.removeEventListener('pointermove', onPointerMove, { capture: true });
+      window.removeEventListener('pointerup', onPointerUp, { capture: true });
       ro.disconnect();
       viewer.clear();
       viewerRef.current = null;
     };
-  }, []);
+  }, [placeSeedAtom, commitActiveGraphEdit]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -1003,7 +1413,11 @@ export const Editor3DBuilder: React.FC = () => {
       return;
     }
 
-    const mol3d = build3DMolfileFromGraph(graph, showImplicitH);
+    const xtbCache =
+      xtbImplicitHCacheRef.current && xtbImplicitHCacheRef.current.key === graphTopologyKey(graph)
+        ? xtbImplicitHCacheRef.current.byParent
+        : null;
+    const mol3d = build3DMolfileFromGraph(graph, autoFillImplicitH3D, hydrogenMode, xtbCache);
     viewer.addModel(mol3d, 'mol');
     viewer.setStyle(
       {},
@@ -1020,13 +1434,17 @@ export const Editor3DBuilder: React.FC = () => {
       }
     );
 
+    const highlightIds = new Set<number>(selectedAtomIds);
+    if (selectedAtomId !== null) highlightIds.add(selectedAtomId);
+
     const pos3Map = buildConsistentPos3Map(graph.atoms);
     if (showLabels) {
       graph.atoms.forEach((a) => {
         const sym = elementByNum(a.atomic_num)?.symbol ?? 'C';
         const p = pos3Map.get(a.id) ?? getAtomPos3(a);
-        if (sym !== 'C' || a.id === selectedAtomId) {
-          viewer.addLabel(`${sym}${a.id === selectedAtomId ? ' *' : ''}`, {
+        const isSel = highlightIds.has(a.id);
+        if (sym !== 'C' || isSel) {
+          viewer.addLabel(`${sym}${isSel ? ' *' : ''}`, {
             position: { x: p.x, y: p.y, z: p.z },
             fontSize: 11,
             fontColor: isDarkTheme ? '#e2e8f0' : '#0f172a',
@@ -1039,8 +1457,8 @@ export const Editor3DBuilder: React.FC = () => {
       });
     }
 
-    if (selectedAtomId !== null) {
-      const selAtom = graph.atoms.find((a) => a.id === selectedAtomId);
+    for (const hid of highlightIds) {
+      const selAtom = graph.atoms.find((a) => a.id === hid);
       if (selAtom) {
         const p = pos3Map.get(selAtom.id) ?? getAtomPos3(selAtom);
         viewer.addSphere({
@@ -1072,9 +1490,21 @@ export const Editor3DBuilder: React.FC = () => {
       hasAutoZoomedRef.current = activeNode?.id ?? 'init';
     }
     viewer.render();
-  }, [graph, activeNode?.id, selectedAtomId, showLabels, showImplicitH, isDarkTheme, handleAtomClick3D, flashNotice]);
+  }, [
+    graph,
+    activeNode?.id,
+    selectedAtomId,
+    selectedAtomIds,
+    showLabels,
+    autoFillImplicitH3D,
+    hydrogenMode,
+    xtbCacheVersion,
+    isDarkTheme,
+    handleAtomClick3D,
+    flashNotice,
+  ]);
 
-  // 3D 编辑器全局撤销/重做快捷键（与 2D 编辑器一致）
+  // 3D 编辑器全局快捷键（撤销/重做/全选/删除，与 2D 编辑器一致）
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
       const target = ev.target as HTMLElement | null;
@@ -1089,20 +1519,45 @@ export const Editor3DBuilder: React.FC = () => {
         } else if (k === 'y' || (k === 'z' && ev.shiftKey)) {
           ev.preventDefault();
           redo();
+        } else if (k === 'a') {
+          ev.preventDefault();
+          const curGraph = stateRef.current.graph;
+          if (curGraph) {
+            setSelectedAtomIds(curGraph.atoms.map((a) => a.id));
+            setSelectedAtomId(curGraph.atoms.length === 1 ? curGraph.atoms[0].id : null);
+          }
         }
-      } else if (ev.key === 'Escape' && showTemplatesPopover) {
-        setShowTemplatesPopover(false);
+      } else if ((ev.key === 'Delete' || ev.key === 'Backspace') && stateRef.current.graph) {
+        const ids = new Set(stateRef.current.selectedAtomIds);
+        if (stateRef.current.selectedAtomId !== null) ids.add(stateRef.current.selectedAtomId);
+        if (ids.size > 0) {
+          ev.preventDefault();
+          const curGraph = stateRef.current.graph;
+          commitActiveGraphEdit((draft) => {
+            draft.atoms = curGraph.atoms.filter((a) => !ids.has(a.id));
+            draft.bonds = curGraph.bonds.filter((b) => !ids.has(b.from) && !ids.has(b.to));
+          });
+          setSelectedAtomIds([]);
+          setSelectedAtomId(null);
+        }
+      } else if (ev.key === 'Escape') {
+        if (showTemplatesPopover) setShowTemplatesPopover(false);
+        setSelectedAtomIds([]);
+        setSelectedAtomId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo, showTemplatesPopover]);
+  }, [undo, redo, showTemplatesPopover, commitActiveGraphEdit]);
 
   if (!activeNode || !graph) return null;
 
   return (
-    <div className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col">
-      {/* 顶部工具栏（与主画布 TopToolbar 视觉完全统一） */}
+    <div
+      className="relative flex-1 min-h-0 w-full h-full overflow-hidden flex flex-col"
+      style={{ backgroundColor: viewerBg }}
+    >
+      {/* 顶部工具栏（与主画布及 2D 节点视图视觉完全统一） */}
       <div
         data-layer="toolbar"
         className="h-10 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2"
@@ -1138,45 +1593,28 @@ export const Editor3DBuilder: React.FC = () => {
 
           <span className="h-4 w-px bg-slate-800 shrink-0" />
 
-          <div className="inline-flex items-center gap-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => void handleRelax3D()}
-              disabled={graph.atoms.length < 2 || isRelaxing}
-              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
-              title="规范化 3D 构型（优化立体几何与键长、自动居中并同步更新 2D 投影）"
-            >
-              {isRelaxing ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Wand2 className="w-3.5 h-3.5" />
-              )}
-              规范化
-            </button>
-            <button
-              type="button"
-              onClick={handleSync2DProjection}
-              disabled={graph.atoms.length === 0}
-              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
-              title="将当前 3D 立体坐标投影同步回 2D 骨架视图"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              同步投影到 2D
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void handleRelax3D()}
+            disabled={graph.atoms.length < 1 || isRelaxing}
+            className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
+            title="调用 xTB (GFN2-xTB) 优化 3D 立体构型与氢原子位置，并自动居中"
+          >
+            {isRelaxing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Wand2 className="w-3.5 h-3.5" />
+            )}
+            规范化
+          </button>
 
           <span className="h-4 w-px bg-slate-800 shrink-0" />
 
-          <button
-            type="button"
-            onClick={() => setShowImplicitH((v) => !v)}
-            className={`inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
-              showImplicitH ? 'cb-btn-ghost-active font-semibold' : 'cb-btn-ghost opacity-60'
-            }`}
-            title={showImplicitH ? '隐式氢显示：已开启（实时显示自动补全的氢原子）' : '隐式氢显示：已隐藏（点击开启）'}
-          >
-            <span>显示氢</span>
-          </button>
+          <EditorHydrogenBar
+            is3D
+            autoFillImplicitH3D={autoFillImplicitH3D}
+            onToggleAutoFillImplicitH3D={() => setAutoFillImplicitH3D((v) => !v)}
+          />
 
           <button
             type="button"
@@ -1209,7 +1647,23 @@ export const Editor3DBuilder: React.FC = () => {
 
       {/* 主体：全画幅 3D 视口 + 与 2D 编辑器完全一致的三区布局（左侧元素栏 + 左下成键栏 + 右下复刻无限画布底栏） */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
-        <div ref={containerRef} className="w-full h-full" />
+        <div
+          ref={containerRef}
+          className={`w-full h-full ${
+            navMode === 'pan' ? 'cursor-grab active:cursor-grabbing' : navMode === 'move' ? 'cursor-move' : 'cursor-default'
+          }`}
+        />
+        {marqueeBox && (
+          <div
+            className="pointer-events-none absolute z-10 border border-dashed border-sky-400 bg-sky-400/15"
+            style={{
+              left: marqueeBox.x,
+              top: marqueeBox.y,
+              width: marqueeBox.w,
+              height: marqueeBox.h,
+            }}
+          />
+        )}
 
         {/* 左侧元素栏（2 列紧凑包豪斯网格，与 2D 编辑器像素级统一） */}
         <div
@@ -1226,7 +1680,7 @@ export const Editor3DBuilder: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setSelectedZ(el.z);
-                    setViewOnlyMode(false);
+                    setNavMode('select');
                     if (mode === 'delete') setMode('grow');
                   }}
                   title={`${el.name} (${el.symbol})`}
@@ -1320,13 +1774,13 @@ export const Editor3DBuilder: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => {
-                setViewOnlyMode(false);
+                setNavMode('select');
                 setMode(item.id);
                 if (item.id !== 'bond') setSelectedAtomId(null);
               }}
               title={item.label}
               className={`h-7 w-7 flex items-center justify-center transition-colors ${
-                !viewOnlyMode && mode === item.id ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
+                navMode === 'select' && mode === item.id ? 'cb-block-active font-semibold' : 'cb-btn-ghost'
               }`}
             >
               {item.icon}
@@ -1359,7 +1813,7 @@ export const Editor3DBuilder: React.FC = () => {
           </button>
         </div>
 
-        {/* 右下角 3D 画布操控底栏（与 2D 编辑器及无限画布底栏保持高度一致） */}
+        {/* 右下角 3D 画布操控底栏（与无限画布 / 2D 节点编辑器 100% 统一：选择 / 拖动 / 移动） */}
         <div
           data-layer="toolbar"
           onPointerDown={(e) => e.stopPropagation()}
@@ -1369,25 +1823,36 @@ export const Editor3DBuilder: React.FC = () => {
           <div className="inline-flex items-center bg-[var(--cb-surface-alt)] p-0.5">
             <button
               type="button"
-              onClick={() => setViewOnlyMode(false)}
+              onClick={() => setNavMode('select')}
               className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
-                !viewOnlyMode ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+                navMode === 'select' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
               }`}
-              title="编辑模式：点击原子执行当前 3D 构建操作 · 拖动旋转视角"
+              title="选择模式：左键框选或点击构建原子 · 右键旋转视角"
             >
               <MousePointer2 className="w-3.5 h-3.5" />
-              <span>编辑</span>
+              <span>选择</span>
             </button>
             <button
               type="button"
-              onClick={() => setViewOnlyMode(true)}
+              onClick={() => setNavMode('pan')}
               className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
-                viewOnlyMode ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+                navMode === 'pan' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
               }`}
-              title="旋转浏览模式：仅旋转/缩放与高亮检查，不误触修改分子"
+              title="拖动模式：左键旋转/拖动画布视角 · 右键框选原子"
             >
               <Hand className="w-3.5 h-3.5" />
-              <span>浏览</span>
+              <span>拖动</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setNavMode('move')}
+              className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
+                navMode === 'move' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+              }`}
+              title="移动模式：左键在当前视平面内平移选中原子或整个分子 · 右键旋转视角"
+            >
+              <Move className="w-3.5 h-3.5" />
+              <span>移动</span>
             </button>
           </div>
 
@@ -1396,9 +1861,9 @@ export const Editor3DBuilder: React.FC = () => {
           <button
             type="button"
             onClick={() => void handleRelax3D()}
-            disabled={graph.atoms.length < 2 || isRelaxing}
+            disabled={graph.atoms.length < 1 || isRelaxing}
             className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
-            title="规范化 3D 构型并自动居中"
+            title="调用 xTB 优化 3D 构型并自动居中"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRelaxing ? 'animate-spin' : ''}`} />
           </button>
@@ -1423,12 +1888,24 @@ export const Editor3DBuilder: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setViewOnlyMode(false);
+              setSelectedAtomIds(graph.atoms.map((a) => a.id));
+              setSelectedAtomId(graph.atoms.length === 1 ? graph.atoms[0].id : null);
+            }}
+            disabled={graph.atoms.length === 0}
+            className="cb-btn-ghost h-7 w-7 inline-flex items-center justify-center disabled:opacity-35"
+            title="全选原子（Ctrl+A）"
+          >
+            <CheckSquare className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNavMode('select');
               setMode(mode === 'delete' ? 'grow' : 'delete');
               setSelectedAtomId(null);
             }}
             className={`h-7 w-7 inline-flex items-center justify-center transition-colors ${
-              !viewOnlyMode && mode === 'delete'
+              navMode === 'select' && mode === 'delete'
                 ? 'cb-major-active'
                 : 'cb-btn-ghost text-rose-500 hover:text-rose-400'
             }`}
@@ -1490,36 +1967,6 @@ export const Editor3DBuilder: React.FC = () => {
             {zoomPct3D}%
           </button>
         </div>
-
-        {/* 空白分子引导浮层 */}
-        {graph.atoms.length === 0 && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-            <div className="cb-bauhaus-card pointer-events-auto bg-slate-900/95 px-5 py-4 shadow-xl text-center max-w-md space-y-3">
-              <div className="text-sm font-semibold text-slate-100">开始在 3D 空间构建立体分子</div>
-              <p className="text-xs text-slate-400">
-                选择左侧任意元素放置首个原子，或点击「3D 模板」载入经典立体骨架。
-              </p>
-              <div className="flex items-center justify-center gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={placeSeedAtom}
-                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  放置起始 {elementByNum(selectedZ)?.symbol ?? 'C'} 原子
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowTemplatesPopover(true)}
-                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  3D 模板
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* 右上角实时 3D 几何内核验证 HUD */}
         <div className="absolute right-3 top-3 z-20 pointer-events-none flex flex-wrap items-center gap-2">

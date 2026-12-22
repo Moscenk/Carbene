@@ -18,6 +18,7 @@ import {
   getAtomPos,
   getMetalLonePairPolicy,
   resolveAtomDisplayFlags,
+  shouldForceShowCarbonLabel,
   type AtomLabelLayout,
   type CustomAtomDisplayOptions,
   type HydrogenDisplayMode,
@@ -282,7 +283,12 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   for (let atomIdx = 0; atomIdx < graph.atoms.length; atomIdx++) {
     const a = graph.atoms[atomIdx];
     const nb = neighborMap.get(a.id)!;
-    const layout = computeAtomLabelLayout(a, nb.coords, nb.orders, showSkeletonCarbon);
+    const layout = computeAtomLabelLayout(
+      a,
+      nb.coords,
+      nb.orders,
+      showSkeletonCarbon || shouldForceShowCarbonLabel(graph, a)
+    );
     labelLayouts.set(a.id, layout);
     if (showLonePairs) {
       const equalizedLp = delocEqualLpMap.get(a.id);

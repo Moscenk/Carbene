@@ -5,7 +5,11 @@ import {
   type MechanismStageSummary,
   type ReactionIntermediateBlueprint,
 } from '../kernel/mechanismStageBuilder';
-import { generateSystematicNameOffline, translateIupacEnToZh } from '../kernel/iupacEngine';
+import {
+  generateSystematicNameOffline,
+  translateIupacEnToZh,
+  verifyChineseTitleAgainstGraph,
+} from '../kernel/iupacEngine';
 import {
   buildMultiComponentReactionTrajectory,
   parseMultiFrameXyzToTrajectory,
@@ -1722,7 +1726,9 @@ function scheduleNodeNameEnrichment(
         let updatedTitle: string | null = null;
         const nextNodes = s.doc.nodes.map((n) => {
           if (n.id !== nodeId) return n;
+          const isInvalidTruncatedTitle = !verifyChineseTitleAgainstGraph(n.title, graph).valid;
           const isGenericPlaceholder =
+            isInvalidTruncatedTitle ||
             isDatabaseRegistryId(n.title) ||
             looksLikeRawSmilesOrFormula(n.title) ||
             /^(?:未命名|新分子|未知|产物|副产物|推荐产物|预测产物|预测碎片|推演产物)/.test(n.title.trim()) ||

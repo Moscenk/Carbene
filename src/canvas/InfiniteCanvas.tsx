@@ -77,7 +77,12 @@ import {
   evaluateContinuousEquilibrium,
   evaluateThermalPhaseBoundaries,
 } from '../kernel/phaseDiagramEngine';
-import { generateSystematicNameOffline } from '../kernel/iupacEngine';
+import {
+  generateSystematicNameOffline,
+  translateIupacEnToZh,
+  verifyChineseTitleAgainstGraph,
+  verifyIupacNameAgainstGraph,
+} from '../kernel/iupacEngine';
 import {
   SANDBOX_PRESSURE_ATM_MAX,
   SANDBOX_PRESSURE_ATM_MIN,
@@ -3628,7 +3633,12 @@ export const InfiniteCanvas: React.FC = () => {
                       {isMultiPicked ? <CheckSquare className="w-3 h-3" /> : <Square className="w-3 h-3" />}
                     </button>
                       {(() => {
-                        const cleanNodeTitle = stripFormulaSuffixFromTitle(node.title);
+                        const rawCleanNodeTitle = stripFormulaSuffixFromTitle(node.title);
+                        const cleanNodeTitle = !verifyChineseTitleAgainstGraph(rawCleanNodeTitle, node.graph).valid
+                          ? node.iupac_en && verifyIupacNameAgainstGraph(node.iupac_en, node.graph).valid
+                            ? translateIupacEnToZh(node.iupac_en)
+                            : generateSystematicNameOffline(node.graph).nameZh
+                          : rawCleanNodeTitle;
                         const distinctCommon = formatDistinctCommonName(
                           node.common_name,
                           cleanNodeTitle,

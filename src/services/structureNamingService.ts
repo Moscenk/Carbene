@@ -3,6 +3,7 @@ import type { Molecule as OclMolecule } from 'openchemlib';
 import {
   generateSystematicNameOffline,
   translateIupacEnToZh,
+  verifyChineseTitleAgainstGraph,
   verifyIupacNameAgainstGraph,
 } from '../kernel/iupacEngine';
 import { searchKbSqlite } from '../kernel/kernelBridge';
@@ -556,24 +557,37 @@ export async function resolveStructureName(
         const pubFormula = prop?.MolecularFormula ? normalizeFormula(prop.MolecularFormula) : '';
         const formulaMatches = !pubFormula || pubFormula === normFormula;
         if (prop && formulaMatches && (prop.IUPACName || prop.Title)) {
-          const cleanTitle =
+          const rawCleanTitle =
             prop.Title && !isDatabaseRegistryId(prop.Title) ? prop.Title.trim() : undefined;
-          const cleanIupac =
+          const rawCleanIupac =
             prop.IUPACName && !isDatabaseRegistryId(prop.IUPACName)
               ? prop.IUPACName.trim()
+              : undefined;
+          const cleanTitle =
+            rawCleanTitle && verifyIupacNameAgainstGraph(rawCleanTitle, graph).valid
+              ? rawCleanTitle
+              : undefined;
+          const cleanIupac =
+            rawCleanIupac && verifyIupacNameAgainstGraph(rawCleanIupac, graph).valid
+              ? rawCleanIupac
               : undefined;
           // 标题优先采用常用名（PubChem Title），无常用名时采用系统 IUPAC 命名，副标题保留系统 IUPAC 名
           const nameEn = cleanIupac || cleanTitle || fallbackSys.nameEn;
           const preferredTitleEn = cleanTitle || cleanIupac || fallbackSys.nameEn;
           const translatedPref = translateIupacEnToZh(preferredTitleEn);
           const translatedIupac = cleanIupac ? translateIupacEnToZh(cleanIupac) : '';
-          const nameZh = hasChineseChars(translatedPref)
+          const candidateZh = hasChineseChars(translatedPref)
             ? translatedPref
             : hasChineseChars(translatedIupac)
               ? translatedIupac
               : hasChineseChars(fallbackSys.nameZh)
                 ? fallbackSys.nameZh
                 : translatedPref;
+          const nameZh = verifyChineseTitleAgainstGraph(candidateZh, graph).valid
+            ? candidateZh
+            : verifyChineseTitleAgainstGraph(translatedIupac, graph).valid && hasChineseChars(translatedIupac)
+              ? translatedIupac
+              : fallbackSys.nameZh;
           const commonNameEn =
             cleanTitle && cleanTitle.toLowerCase() !== nameEn.toLowerCase()
               ? cleanTitle

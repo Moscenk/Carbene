@@ -22,7 +22,8 @@ import { buildMechanismPlan, buildReactionIntermediates } from '../src/kernel/me
 import { resolvePhysicalState, stripFormulaSuffixFromTitle, sanitizeNodeSpinLabel } from '../src/kernel/physicalStateEngine';
 import { compareSemverStrings } from '../src/kernel/kernelBridge';
 import { analyzeDelocalizedPiSystems } from '../src/kernel/delocalizedPi';
-import { expandGraphHydrogensForDisplay } from '../src/editor2d/geometry';
+import { BOND_LEN, expandGraphHydrogensForDisplay, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { translateIupacEnToZh, verifyChineseTitleAgainstGraph } from '../src/kernel/iupacEngine';
 import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/kernel/periodicTableData';
 import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
 import { computeRuntimeEdition } from '../src/kernel/runtimeEdition';
@@ -10515,6 +10516,87 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #142（v1.0.0-beta.5：SemVer 2.0 预发布版本比较与正式版升级检测）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #143：有机/无机统一碳标签规则 + 2D X–H 键长比例 + 复杂嵌套取代基中文 IUPAC 防截断
+  try {
+    // 1. 统一碳标签规则：C1 有机/无机碳、H-free 二碳无机物必须显式显示 C；普通有机骨架中心碳隐藏 C
+    const ch4 = parseSmilesV08('C');
+    const co2 = parseSmilesV08('O=C=O');
+    const co3 = parseSmilesV08('[O-]C(=O)[O-]');
+    const c2o4 = parseSmilesV08('[O-]C(=O)C(=O)[O-]');
+    const neopentane = parseSmilesV08('CC(C)(C)C');
+    const tBuBr = parseSmilesV08('CC(C)(C)Br');
+
+    if (!shouldForceShowCarbonLabel(ch4, ch4.atoms[0])) {
+      throw new Error('CH4 carbon should force-show C label');
+    }
+    const co2C = co2.atoms.find((a) => a.atomic_num === 6)!;
+    if (!shouldForceShowCarbonLabel(co2, co2C)) {
+      throw new Error('CO2 carbon should force-show C label');
+    }
+    const co3C = co3.atoms.find((a) => a.atomic_num === 6)!;
+    if (!shouldForceShowCarbonLabel(co3, co3C)) {
+      throw new Error('CO3^2- carbon should force-show C label');
+    }
+    const c2o4Cs = c2o4.atoms.filter((a) => a.atomic_num === 6);
+    if (!c2o4Cs.every((c) => shouldForceShowCarbonLabel(c2o4, c))) {
+      throw new Error('C2O4^2- inorganic oxalate carbons should force-show C label');
+    }
+    const neoCenter = neopentane.atoms.find((a) => {
+      const deg = neopentane.bonds.filter((b) => b.from === a.id || b.to === a.id).length;
+      return deg === 4;
+    })!;
+    if (shouldForceShowCarbonLabel(neopentane, neoCenter)) {
+      throw new Error('Neopentane quaternary center carbon should NOT force-show C label');
+    }
+    const tBuCenter = tBuBr.atoms.find((a) => a.atomic_num === 6 && tBuBr.bonds.filter((b) => b.from === a.id || b.to === a.id).length === 4)!;
+    if (shouldForceShowCarbonLabel(tBuBr, tBuCenter)) {
+      throw new Error('t-BuBr quaternary center carbon should NOT force-show C label');
+    }
+
+    // 2. 2D X–H 键长应与骨架键长成比例（>= 0.80 × BOND_LEN），不再被 34px 截断成半长短棒
+    const ch4Exp = expandGraphHydrogensForDisplay(ch4, 'all');
+    const ch4C = ch4Exp.atoms.find((a) => a.atomic_num === 6)!;
+    const ch4Hs = ch4Exp.atoms.filter((a) => a.atomic_num === 1);
+    if (ch4Hs.length !== 4) {
+      throw new Error(`Expected 4 expanded H on CH4, got ${ch4Hs.length}`);
+    }
+    for (const h of ch4Hs) {
+      const d = Math.hypot(h.x - ch4C.x, h.y - ch4C.y);
+      if (d < BOND_LEN * 0.8) {
+        throw new Error(`CH4 C-H bond too short: ${d.toFixed(1)}px (BOND_LEN=${BOND_LEN})`);
+      }
+    }
+
+    // 3. 复杂嵌套取代基中文 IUPAC 翻译与防截断校验（绝不回退为裸「丙烯」）
+    const complexMol = parseSmilesV08('C=CCS(=O)SCC(Br)C');
+    const zhParen = translateIupacEnToZh('3-(((2-bromopropyl)sulfanyl)sulfinyl)propene');
+    const zhBracket = translateIupacEnToZh('3-[((2-bromopropyl)sulfanyl)sulfinyl]prop-1-ene');
+    if (!zhParen || !zhParen.includes('溴') || !zhParen.includes('硫') || !zhParen.includes('亚磺酰基') || !zhParen.includes('丙烯')) {
+      throw new Error(`Nested paren IUPAC zh translation incomplete: ${zhParen}`);
+    }
+    if (!zhBracket || !zhBracket.includes('溴') || !zhBracket.includes('硫') || !zhBracket.includes('亚磺酰基') || !(zhBracket.includes('丙-1-烯') || zhBracket.includes('丙烯'))) {
+      throw new Error(`Nested bracket IUPAC zh translation incomplete: ${zhBracket}`);
+    }
+    if (verifyChineseTitleAgainstGraph('丙烯', complexMol).valid) {
+      throw new Error('verifyChineseTitleAgainstGraph must reject truncated "丙烯" for heteroatom molecule C=CCS(=O)SCC(Br)C');
+    }
+    if (!verifyChineseTitleAgainstGraph(zhParen, complexMol).valid) {
+      throw new Error(`verifyChineseTitleAgainstGraph should accept full Chinese IUPAC "${zhParen}"`);
+    }
+
+    results.push({
+      name: '回归测试 #143（v1.0.0-beta.5：有机无机统一碳标签 + C–H 键长比例 + 嵌套取代基中文 IUPAC 防截断）',
+      ok: true,
+      detail: `CH4/CO2/CO3/C2O4=C | C-H=${Math.hypot(ch4Hs[0].x - ch4C.x, ch4Hs[0].y - ch4C.y).toFixed(1)}px | zh=${zhParen}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #143（v1.0.0-beta.5：有机无机统一碳标签 + C–H 键长比例 + 嵌套取代基中文 IUPAC 防截断）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });
