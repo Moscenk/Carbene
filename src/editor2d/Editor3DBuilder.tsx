@@ -629,11 +629,11 @@ export const Editor3DBuilder: React.FC = () => {
 
   /** 3Dmol 点击原子回调：支持生长 / 两点成键成桥 / 替换元素 / 删除原子 */
   const handleAtomClick3D = useCallback(
-    (atomSerial: number) => {
+    (atomIndex: number) => {
       const { mode: curMode, selectedZ: curZ, bondOrder: curOrder, selectedAtomId: curSel, graph: curGraph } =
         stateRef.current;
       if (!curGraph) return;
-      const target = curGraph.atoms[atomSerial - 1];
+      const target = curGraph.atoms[atomIndex];
       if (!target) return;
 
       if (curMode === 'grow') {
@@ -841,12 +841,12 @@ export const Editor3DBuilder: React.FC = () => {
     }
 
     const mol3d = build3DMolfileFromGraph(graph);
-    const model = viewer.addModel(mol3d, 'mol');
+    viewer.addModel(mol3d, 'mol');
     viewer.setStyle(
       {},
       {
         stick: { radius: 0.16, colorscheme: 'Jmol' },
-        sphere: { scale: 0.3, colorscheme: 'Jmol' },
+        sphere: { scale: 0.34, colorscheme: 'Jmol' },
       }
     );
 
@@ -881,9 +881,15 @@ export const Editor3DBuilder: React.FC = () => {
       }
     }
 
-    model.setClickable({}, true, (atom: { serial?: number }) => {
-      if (atom && typeof atom.serial === 'number') {
-        handleAtomClick3D(atom.serial);
+    viewer.setClickable({}, true, (atom: { index?: number; serial?: number }) => {
+      const idx =
+        typeof atom?.index === 'number'
+          ? atom.index
+          : typeof atom?.serial === 'number'
+            ? atom.serial - 1
+            : -1;
+      if (idx >= 0) {
+        handleAtomClick3D(idx);
       }
     });
 

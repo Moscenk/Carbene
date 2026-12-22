@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Copy, Cpu, Download, FileText, Plus, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Cpu, Download, FolderOpen, Plus, X } from 'lucide-react';
 import { InfiniteCanvas } from './canvas/InfiniteCanvas';
 import { StoichBar } from './canvas/StoichBar';
 import { Editor2DCanvas } from './editor2d/Editor2DCanvas';
@@ -119,7 +119,6 @@ export const App: React.FC = () => {
   const redo = useWorkspaceStore((s) => s.redo);
   const tabs = useWorkspaceStore((s) => s.tabs);
   const activeTabId = useWorkspaceStore((s) => s.activeTabId);
-  const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const switchTab = useWorkspaceStore((s) => s.switchTab);
   const newTab = useWorkspaceStore((s) => s.newTab);
   const editorViewMode = useWorkspaceStore((s) => s.editorViewMode);
@@ -140,14 +139,6 @@ export const App: React.FC = () => {
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [editingTabTitle, setEditingTabTitle] = useState('');
   const [dragTabIdx, setDragTabIdx] = useState<number | null>(null);
-  const showScratchpad = useWorkspaceStore((s) => s.showScratchpad);
-  const toggleScratchpad = useWorkspaceStore((s) => s.toggleScratchpad);
-  const hasScratchpadContent = Boolean(
-    doc.scratchpad &&
-      (doc.scratchpad.text.trim().length > 0 ||
-        doc.scratchpad.drawingDataUrl ||
-        doc.scratchpad.images.length > 0)
-  );
   const [tabCtxMenu, setTabCtxMenu] = useState<{ x: number; y: number; tabId: string } | null>(null);
   const [closePromptQueue, setClosePromptQueue] = useState<Array<{ id: string; title: string }> | null>(null);
   const [closePromptMode, setClosePromptMode] = useState<'app' | 'tab'>('app');
@@ -632,7 +623,7 @@ export const App: React.FC = () => {
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-400 hover:text-sky-300 hover:bg-slate-800/60 transition-colors max-w-[132px]"
                 title={`当前项目：${projectName}（双击重命名，含 ${tabs.length} 个画布）`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
+                <FolderOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span className="truncate">{projectName}</span>
               </button>
             )}
@@ -759,34 +750,6 @@ export const App: React.FC = () => {
             title={locale === 'en' ? 'New canvas tab (Alt+N)' : '新建画布标签页 (Alt+N)'}
           >
             <Plus className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {/* 新建空白分子节点按钮（主工具栏已将「新画布」置于主位） */}
-        <div className="relative flex items-center gap-0.5 pb-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              addBlankNode();
-            }}
-            className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold"
-            title={locale === 'en' ? 'New blank molecule node' : '新建空白分子节点'}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{locale === 'en' ? 'New Node' : '新节点'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleScratchpad}
-            className={`relative px-2 py-1 inline-flex items-center justify-center transition-colors ${
-              showScratchpad ? 'cb-btn-ghost-active border border-slate-600' : 'cb-btn-secondary'
-            }`}
-            title="打开/关闭当前画布草稿纸（自由记笔记 · 手绘 · 贴图，默认随画布保存并支持单独导出）"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            {hasScratchpadContent && (
-              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-sky-500" />
-            )}
           </button>
         </div>
 

@@ -8,7 +8,6 @@ import {
   Box,
   Calculator,
   Camera,
-  ChevronDown,
   Download,
   FlaskConical,
   FileText,
@@ -484,7 +483,6 @@ export const TopToolbar: React.FC = () => {
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>新建</span>
-                <ChevronDown className="w-3 h-3 opacity-70" />
               </button>
               <button
                 type="button"
@@ -516,6 +514,17 @@ export const TopToolbar: React.FC = () => {
               >
                 <Download className="w-3.5 h-3.5" />
                 导出
+              </button>
+              <button
+                type="button"
+                onClick={toggleScratchpad}
+                className={`cb-topbar-hide-mobile inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
+                  showScratchpad ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+                }`}
+                title="打开/关闭项目草稿纸（按画布分目录记录笔记、手绘与贴图）"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>草稿纸</span>
               </button>
             </div>
             {openMenu === 'new' &&

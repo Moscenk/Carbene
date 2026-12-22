@@ -1908,9 +1908,9 @@ const ScratchpadCanvasDirectory: React.FC = () => {
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] font-medium truncate">{title}</span>
                 {hasAnyDraft && (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
-                    title="此画布包含笔记或涂鸦"
+                  <FileText
+                    className="w-3 h-3 text-amber-400 shrink-0"
+                    aria-label="此画布包含笔记或涂鸦"
                   />
                 )}
               </div>

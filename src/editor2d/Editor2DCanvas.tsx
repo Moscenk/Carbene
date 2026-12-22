@@ -1226,17 +1226,17 @@ export const Editor2DCanvas: React.FC = () => {
               type="button"
               onClick={() => void cleanActive2DLayout()}
               disabled={graph.atoms.length < 2}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
-              title="立即重排 2D 构型（按连通分子独立规整、等键长/等内角、保手性并防重叠，可 Ctrl+Z 撤销）"
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 border border-slate-700/70 disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
+              title="规范化 2D 构型（按连通分子独立规整、等键长/等内角、保手性并防重叠，可 Ctrl+Z 撤销）"
             >
               <Wand2 className="w-3.5 h-3.5 text-sky-400" />
-              重排
+              规范化
             </button>
             <button
               type="button"
               onClick={() => void handleCopyImageToClipboard()}
               disabled={graph.atoms.length === 0}
-              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 border border-slate-700/70 disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
               title="复制 3x 高清白底结构图到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT"
             >
               <ClipboardCopy className="w-3.5 h-3.5 text-slate-400" />
@@ -1246,8 +1246,8 @@ export const Editor2DCanvas: React.FC = () => {
 
           <span className="h-4 w-px bg-slate-700 shrink-0" />
 
-          {/* 状态开关组（胶囊 Toggle 风格，与动作按钮视觉区隔） */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* 状态开关组（简洁文字开关，无冗余色块） */}
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1257,15 +1257,14 @@ export const Editor2DCanvas: React.FC = () => {
                   return next;
                 });
               }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[calc(0.6875rem*var(--cb-text-scale))] font-medium border transition-colors ${
+              className={`inline-flex items-center px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium border transition-colors ${
                 magneticSnap
-                  ? 'cb-pill-accent border-sky-500/40'
-                  : 'bg-transparent border-slate-700/60 text-slate-400 hover:text-slate-200'
+                  ? 'cb-btn-ghost-active border-slate-600'
+                  : 'cb-btn-secondary border-slate-700/70 opacity-70'
               }`}
               title="磁吸连接：画键靠近已有原子时自动磁吸闭合（点击切换）"
             >
-              <span className={`w-1.5 h-1.5 rounded-full ${magneticSnap ? 'bg-sky-400' : 'bg-slate-500'}`} />
-              磁吸
+              磁吸：{magneticSnap ? '开' : '关'}
             </button>
             <button
               type="button"
@@ -1276,15 +1275,14 @@ export const Editor2DCanvas: React.FC = () => {
                   return next;
                 });
               }}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[calc(0.6875rem*var(--cb-text-scale))] font-medium border transition-colors ${
+              className={`inline-flex items-center px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium border transition-colors ${
                 angleSnap15
-                  ? 'cb-pill-accent border-sky-500/40'
-                  : 'bg-transparent border-slate-700/60 text-slate-400 hover:text-slate-200'
+                  ? 'cb-btn-ghost-active border-slate-600'
+                  : 'cb-btn-secondary border-slate-700/70 opacity-70'
               }`}
               title="15° 角度吸附：按住 Alt 可临时切换 15° 步进吸附（点击切换常驻）"
             >
-              <span className={`w-1.5 h-1.5 rounded-full ${angleSnap15 ? 'bg-sky-400' : 'bg-slate-500'}`} />
-              15°吸附
+              15°吸附：{angleSnap15 ? '开' : '关'}
             </button>
           </div>
           {clipNotice && (
