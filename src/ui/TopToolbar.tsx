@@ -517,14 +517,15 @@ export const TopToolbar: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={toggleScratchpad}
-                className={`cb-topbar-hide-mobile inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
-                  showScratchpad ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
-                }`}
-                title="打开/关闭项目草稿纸（按画布分目录记录笔记、手绘与贴图）"
+                onClick={() => {
+                  setOpenMenu(null);
+                  setShowThemeModal(true);
+                }}
+                className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors"
+                title="主题配色、界面缩放、引擎与组件及配置文件"
               >
-                <FileText className="w-3.5 h-3.5" />
-                <span>草稿纸</span>
+                <Settings className="w-3.5 h-3.5 shrink-0" />
+                <span>设置</span>
               </button>
             </div>
             {openMenu === 'new' &&
@@ -1122,20 +1123,6 @@ export const TopToolbar: React.FC = () => {
             )}
         </div>
 
-        {/* 设置（位于收藏夹右侧） */}
-        <button
-          type="button"
-          onClick={() => {
-            setOpenMenu(null);
-            setShowThemeModal(true);
-          }}
-          className="cb-btn-ghost h-8 px-2.5 inline-flex items-center gap-1 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
-          title="主题配色、界面缩放、引擎与组件及配置文件"
-        >
-          <Settings className="w-3.5 h-3.5 shrink-0" />
-          <span className="cb-topbar-label">设置</span>
-        </button>
-
         {/* 组件独立开关菜单 */}
         <div className="relative">
           <button
@@ -1394,6 +1381,22 @@ export const TopToolbar: React.FC = () => {
               document.body
             )}
         </div>
+
+        {/* 草稿纸独立按键（位于工具箱与 AI 之间） */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null);
+            toggleScratchpad();
+          }}
+          className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            showScratchpad ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+          }`}
+          title="打开/关闭项目草稿纸（按画布分目录记录笔记、手绘与贴图）"
+        >
+          <FileText className="w-3.5 h-3.5 shrink-0" />
+          <span className="cb-topbar-label">草稿纸</span>
+        </button>
 
         {/* AI 助手独立按键（机器人图标，位于控制台左侧） */}
         <button
