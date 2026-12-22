@@ -1,6 +1,6 @@
 # Carbene 未覆盖反应模式待审摘要（Uncovered Digest）
 
-- 更新日期：`2026-12-22` | 去重后待审模式总数：**759**（本次新增 **26**）
+- 更新日期：`2026-12-22` | 去重后待审模式总数：**789**（本次新增 **30**）
 - 说明：日常离线巡检不消耗任何大模型 Token；攒满 20–30 条高频模式后，定期联网精审并回流至 `truth_tables/periodic_audit_truth.jsonl`（标记 `TIER3_PERIODIC_AUDIT`）。
 
 | 频次 | 模式指纹 (`pattern_signature`) | 代表样本 | Carbene 推演 | 状态 |
@@ -51,7 +51,7 @@
 | 2 | `amine+amine+amine+amine+other_organic+other_organic|solv:anhydrous_thf|T:high_T` | 2,7-dimethylacridine-3,6-diamine + octan-2-ol + 2,3,5,6,7,8-hexahydro-1H-cyclopenta[b]quinolin-9-amine + N-butyl-N-phenylacetamide + 二異氰酸甲苯 + 2-ethylbutyl prop-2-enoate (anhydrous_thf, 434.73K) | 不反应 (-) | PENDING |
 | 2 | `amine+amine+amine+amine+other_organic|solv:dcm|T:ambient` | N-ethylaniline + 3-methylbutanal + 2-amino-3-(methylamino)propanoic acid + 1H-1,2,4-triazol-5-amine + 4-二甲氨基吡啶 (dcm, 281.62K) | 反应 (-) | PENDING |
 | 2 | `amine+amine+amine+amine|solv:anhydrous_thf|T:ambient` | 4-[1-hydroxy-2-(propan-2-ylamino)butyl]benzene-1,2-diol + 2-ethyl-5-methylpyrazine + amino hydrogen sulfate + N,N'-diphenylethane-1,2-diamine (anhydrous_thf, 286.19K) | 反应 (acid_base) | PENDING |
+| 2 | `amine+amine+amine+organohalide+other_organic+other_organic|solv:toluene|T:warm` | 2-methoxy-3-(2-methylpropyl)pyrazine + (2R,3R,4R,5R)-1,6-bis(2-chloroethylamino)hexane-2,3,4,5-tetrol + 2,4,4-trimethylpent-1-ene + 2-ethyl-5-methylpyrazine + dichloro(2-methylpropyl)alumane + (4-propan-2-ylphenyl)methanol (toluene, 362.78K) | 不反应 (-) | PENDING |
 | 2 | `amine+amine+amine+organosilicon|solv:toluene|T:high_T` | 四氯化硅 + 1,2-dimethylimidazole + 3-aminopropane-1-sulfonic acid + N-phenyl-4-propan-2-yloxyaniline (toluene, 600.09K) | 反应 (acid_base) | PENDING |
 | 2 | `amine+amine+amine+other_organic+other_organic+other_organic|solv:acetonitrile|T:ambient` | 2-(2-butoxyethoxy)ethyl thiocyanate + (2R)-2-amino-3-sulfinopropanoic acid + N,N-bis(prop-2-enyl)prop-2-en-1-amine + 3-(3-ethyl-1-methylazepan-3-yl)phenol + methyl (1R,4aS,7aS)-1-hydroxy-7-(hydroxymethyl)-1,4a,5,7a-tetrahydrocyclopenta[c]pyran-4-carboxylate + (2E,4E)-hepta-2,4-dienal (acetonitrile, 316.53K) | 反应 (bronsted_acid_base) | PENDING |
 | 2 | `amine+amine+amine+other_organic+other_organic+other_organic|solv:neat|T:ambient` | 2,5-dihydroxybenzenesulfonic acid + 塔崩 + 舒马曲坦 + pyrazin-2-ylmethanethiol + 2-amino-3-chloronaphthalene-1,4-dione + 甲基叔丁基醚 (neat, 274.57K) | 反应 (acid_base) | PENDING |
-| 2 | `amine+amine+amine+other_organic+other_organic|solv:anhydrous_thf|T:ambient` | (2S)-2-amino-3-thiophen-2-ylpropanoic acid + 4-benzylphenol + 4,6,6,7,8,8-hexamethyl-1,3,4,7-tetrahydrocyclopenta[g]isochromene + N,2,3-trimethyl-2-propan-2-ylbutanamide + 2-chloro-N-(2-chloroethyl)ethanamine (anhydrous_thf, 309.12K) | 反应 (-) | PENDING |
