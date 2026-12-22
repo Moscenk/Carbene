@@ -314,7 +314,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         id,
         ok: true,
         result: {
-          canonicalSmiles: mol.toSmiles(),
+          canonicalSmiles: mol.toIsomericSmiles() || mol.toSmiles(),
           cipAtoms,
           cipBonds,
           cLogP: Number(props.logP.toFixed(2)),

@@ -268,8 +268,16 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
     }
   }
 
-  // 2. 英文链状/单环系统命名（支持多位次如 1,2-dibromoethane、2,2-dimethylpropane、butan-2-ol、1-bromobutane）
-  const enMatch = lower.match(
+  // 2. 英文链状/单环系统命名（支持 cis-/trans-/(Z)-/(E)- 顺反前缀，及多位次如 1,2-dibromoethane、but-2-ene、cis-2-butene）
+  let enBody = lower;
+  let enStereoEZ: 'Z' | 'E' | null = null;
+  const enStereoPrefix = enBody.match(/^(?:\(?([ze])\)?-|(cis|trans)-)/i);
+  if (enStereoPrefix) {
+    const tag = (enStereoPrefix[1] || enStereoPrefix[2] || '').toLowerCase();
+    enStereoEZ = tag === 'z' || tag === 'cis' ? 'Z' : 'E';
+    enBody = enBody.slice(enStereoPrefix[0].length);
+  }
+  const enMatch = enBody.match(
     /^(?:(\d+(?:,\d+)*)-)?(?:di|tri|tetra)?(fluoro|chloro|bromo|iodo|methyl|ethyl|propyl|hydroxy|amino)?-?(cyclo)?(meth|eth|prop|but|pent|hex|hept|oct|non|dec)(?:an|en|yn)?(?:(?:-?(\d+)-)?(ane|ene|yne|ol|al|one|oic acid|amine))?$/
   );
   if (enMatch && enMatch[4]) {
@@ -280,7 +288,7 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
     const isCyclo = Boolean(enMatch[3]);
     const n = EN_CHAIN[enMatch[4]];
     const sufLoc = enMatch[5] ? Number(enMatch[5]) : (subKey ? 1 : (subLocs[0] ?? 1));
-    const suffix = enMatch[6] || (lower.endsWith('ene') ? 'ene' : lower.endsWith('yne') ? 'yne' : 'ane');
+    const suffix = enMatch[6] || (enBody.endsWith('ene') ? 'ene' : enBody.endsWith('yne') ? 'yne' : 'ane');
 
     if (n >= 1 && n <= 12) {
       if (isCyclo && n >= 3) {
@@ -314,11 +322,27 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
         branches[kLoc - 1].push('=O');
       }
 
+      // 1,2-二取代乙烯的顺反立体 SMILES（如 cis-1,2-dichloroethene -> Cl/C=C\Cl）
+      if (
+        enStereoEZ &&
+        suffix === 'ene' &&
+        n === 2 &&
+        branches[0].length === 1 &&
+        branches[1].length === 1
+      ) {
+        const slash2 = enStereoEZ === 'Z' ? '\\' : '/';
+        return { name: q, smiles: `${branches[0][0]}/C=C${slash2}${branches[1][0]}` };
+      }
+
       let smi = '';
       for (let i = 0; i < n; i++) {
         if (i > 0) {
           if (suffix === 'ene' && i === sufLoc) smi += '=';
           else if (suffix === 'yne' && i === sufLoc) smi += '#';
+          else if (enStereoEZ && suffix === 'ene' && sufLoc >= 2 && sufLoc <= n - 2) {
+            if (i === sufLoc - 1) smi += '/';
+            else if (i === sufLoc + 1) smi += enStereoEZ === 'Z' ? '\\' : '/';
+          }
         }
         smi += 'C';
         for (const br of branches[i]) {
@@ -329,8 +353,17 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
     }
   }
 
-  const zhMatch = q.match(
-    /^(?:(\d+(?:,\d+)*)-)?(?:二|三|四)?(氟|氯|溴|碘|甲基|乙基|羟基|氨基)?(环)?(甲|乙|丙|丁|戊|己|庚|辛|壬|癸)(烷|烯|炔|醇|醛|酮|酸|胺)$/
+  let zhBody = q;
+  let zhStereoEZ: 'Z' | 'E' | null = null;
+  const zhStereoPrefix = zhBody.match(/^(?:(?:顺式?|反式?)-?|\(?([ZEze])\)?-)/);
+  if (zhStereoPrefix) {
+    const rawPre = zhStereoPrefix[0];
+    const ezChar = zhStereoPrefix[1]?.toUpperCase();
+    zhStereoEZ = rawPre.startsWith('顺') || ezChar === 'Z' ? 'Z' : 'E';
+    zhBody = zhBody.slice(rawPre.length);
+  }
+  const zhMatch = zhBody.match(
+    /^(?:(\d+(?:,\d+)*)-)?(?:二|三|四)?(氟|氯|溴|碘|甲基|乙基|羟基|氨基)?(环)?(甲|乙|丙|丁|戊|己|庚|辛|壬|癸)(?:-?(\d+)-)?(烷|烯|炔|醇|醛|酮|酸|胺)$/
   );
   if (zhMatch && zhMatch[4]) {
     const locs = zhMatch[1]
@@ -339,7 +372,8 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
     const subKey = zhMatch[2];
     const isCyclo = Boolean(zhMatch[3]);
     const n = ZH_CHAIN[zhMatch[4]];
-    const suf = zhMatch[5];
+    const sufLocZh = zhMatch[5] ? Number(zhMatch[5]) : null;
+    const suf = zhMatch[6];
     if (isCyclo && n >= 3) {
       const ringAtoms = Array.from({ length: n }, () => 'C');
       if (subKey && SUBSTITUENT_MAP[subKey]) {
@@ -359,7 +393,7 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
         if (loc >= 1 && loc <= n) branches[loc - 1].push(SUBSTITUENT_MAP[subKey]);
       }
     }
-    const pos = Math.min(n, Math.max(1, locs[0] ?? 1));
+    const pos = Math.min(n, Math.max(1, sufLocZh ?? (subKey ? 1 : (locs[0] ?? 1))));
     if (suf === '醇') branches[pos - 1].push('O');
     else if (suf === '胺') branches[pos - 1].push('N');
     else if (suf === '醛') branches[0].push('=O');
@@ -369,11 +403,25 @@ export function parseSimpleIupacOffline(raw: string): { name: string; smiles: st
     } else if (suf === '酮') {
       branches[Math.min(n - 1, Math.max(2, pos)) - 1].push('=O');
     }
+    if (
+      zhStereoEZ &&
+      suf === '烯' &&
+      n === 2 &&
+      branches[0].length === 1 &&
+      branches[1].length === 1
+    ) {
+      const slash2 = zhStereoEZ === 'Z' ? '\\' : '/';
+      return { name: q, smiles: `${branches[0][0]}/C=C${slash2}${branches[1][0]}` };
+    }
     let smi = '';
     for (let i = 0; i < n; i++) {
       if (i > 0) {
         if (suf === '烯' && i === pos) smi += '=';
         else if (suf === '炔' && i === pos) smi += '#';
+        else if (zhStereoEZ && suf === '烯' && pos >= 2 && pos <= n - 2) {
+          if (i === pos - 1) smi += '/';
+          else if (i === pos + 1) smi += zhStereoEZ === 'Z' ? '\\' : '/';
+        }
       }
       smi += 'C';
       for (const br of branches[i]) smi += `(${br})`;

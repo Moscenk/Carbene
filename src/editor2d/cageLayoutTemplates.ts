@@ -386,6 +386,283 @@ function computePolyhedralSchlegelCoords(
   return out;
 }
 
+/**
+ * 通用三维桥环 / 笼状分子 3D 距离几何嵌入 + 最优视角正交投影生成器（绝不依赖分子名白名单）：
+ * - 按 IUPAC 桥环定义：在 2-core 环系中，若存在两个最小环共享 >= 3 个原子（即 >= 2 条连续键，
+ *   严格区分于萘/甾体等共享 2 原子的平面并环），即判定为真实三维桥环/笼状骨架（如 P4O6、P4O10、
+ *   双环[3.2.1]辛烷、双环[3.3.1]壬烷、扭曲烷、任意手绘 3D 笼）。
+ * - 对 2-core 执行确定性 3D 弹簧 + 1-3 键角 + 非键排斥嵌入，并在 Fibonacci 半球采样 36 个观察视角，
+ *   选取原子净空最大、交叉最少的正交 2D 投影，再统一缩放至标准键长。
+ */
+function computeGeneralBridgedCageCore(
+  heavyIds: number[],
+  adj: Map<number, Set<number>>
+): { coreIds: number[]; coreCoords: Map<number, [number, number]> } | null {
+  // 1. 剥离末端枝干，提取 2-core（所有度数 >= 2 的环系核心）
+  const deg = new Map<number, number>();
+  for (const id of heavyIds) deg.set(id, adj.get(id)?.size ?? 0);
+  const alive = new Set<number>(heavyIds);
+  const peelQ: number[] = [];
+  for (const id of heavyIds) {
+    if ((deg.get(id) ?? 0) < 2) peelQ.push(id);
+  }
+  while (peelQ.length > 0) {
+    const u = peelQ.shift()!;
+    if (!alive.has(u)) continue;
+    alive.delete(u);
+    for (const nb of adj.get(u) ?? []) {
+      if (!alive.has(nb)) continue;
+      const nd = (deg.get(nb) ?? 1) - 1;
+      deg.set(nb, nd);
+      if (nd < 2) peelQ.push(nb);
+    }
+  }
+  const coreIds = Array.from(alive);
+  if (coreIds.length < 5 || coreIds.length > 48) return null;
+
+  const coreSet = new Set(coreIds);
+  const coreAdj = new Map<number, number[]>();
+  const coreEdges: Array<[number, number]> = [];
+  for (const id of coreIds) {
+    const nbs = Array.from(adj.get(id) ?? []).filter((x) => coreSet.has(x));
+    coreAdj.set(id, nbs);
+    for (const nb of nbs) {
+      if (id < nb) coreEdges.push([id, nb]);
+    }
+  }
+  // 需至少为单连通且环数 >= 2
+  const visited = new Set<number>([coreIds[0]]);
+  const bfsQ = [coreIds[0]];
+  while (bfsQ.length > 0) {
+    const u = bfsQ.shift()!;
+    for (const v of coreAdj.get(u) ?? []) {
+      if (!visited.has(v)) {
+        visited.add(v);
+        bfsQ.push(v);
+      }
+    }
+  }
+  if (visited.size !== coreIds.length) return null;
+  const cyclomatic = coreEdges.length - coreIds.length + 1;
+  if (cyclomatic < 2) return null;
+
+  // 2. 提取每条边的最小环（3..8 元），检查是否存在两环共享 >= 3 个原子（IUPAC 桥环判据）
+  const ringSets: Array<Set<number>> = [];
+  const seenRingKeys = new Set<string>();
+  for (const [start, goal] of coreEdges) {
+    const prev = new Map<number, number | null>([[start, null]]);
+    const dist = new Map<number, number>([[start, 0]]);
+    const q = [start];
+    let found = false;
+    while (q.length > 0 && !found) {
+      const u = q.shift()!;
+      const d = dist.get(u)!;
+      if (d >= 7) continue;
+      for (const v of coreAdj.get(u) ?? []) {
+        if (u === start && v === goal) continue;
+        if (prev.has(v)) continue;
+        prev.set(v, u);
+        dist.set(v, d + 1);
+        if (v === goal) {
+          found = true;
+          break;
+        }
+        q.push(v);
+      }
+    }
+    if (!found) continue;
+    const ring: number[] = [];
+    let cur: number | null = goal;
+    while (cur !== null) {
+      ring.push(cur);
+      cur = prev.get(cur) ?? null;
+    }
+    if (ring.length < 3 || ring.length > 8) continue;
+    const key = [...ring].sort((a, b) => a - b).join(',');
+    if (seenRingKeys.has(key)) continue;
+    seenRingKeys.add(key);
+    ringSets.push(new Set(ring));
+  }
+
+  let isBridgedCage = false;
+  for (let i = 0; i < ringSets.length && !isBridgedCage; i++) {
+    for (let j = i + 1; j < ringSets.length; j++) {
+      let shared = 0;
+      for (const v of ringSets[i]) {
+        if (ringSets[j].has(v)) shared++;
+      }
+      if (shared >= 3) {
+        isBridgedCage = true;
+        break;
+      }
+    }
+  }
+  if (!isBridgedCage) return null;
+
+  // 3. 确定性 3D 距离几何弹簧嵌入（单位理想键长 1.0，1-3 键角撑开，非键排斥）
+  const n = coreIds.length;
+  const idxOf = new Map<number, number>();
+  coreIds.forEach((id, i) => idxOf.set(id, i));
+  const pos3: Array<[number, number, number]> = [];
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - ((i + 0.5) / n) * 2;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const th = golden * i;
+    pos3.push([Math.cos(th) * r * 1.4, y * 1.4, Math.sin(th) * r * 1.4]);
+  }
+  const edgeIdx: Array<[number, number]> = coreEdges.map(([u, v]) => [idxOf.get(u)!, idxOf.get(v)!]);
+  const nbrIdx: number[][] = coreIds.map((id) => (coreAdj.get(id) ?? []).map((v) => idxOf.get(v)!));
+  const bondedSet = new Set(edgeIdx.map(([u, v]) => (u < v ? `${u}-${v}` : `${v}-${u}`)));
+
+  const TARGET_13 = Math.sqrt(2 - 2 * Math.cos((109.5 * Math.PI) / 180)); // ~1.633
+  for (let iter = 0; iter < 150; iter++) {
+    const forces: Array<[number, number, number]> = Array.from({ length: n }, () => [0, 0, 0]);
+    for (const [u, v] of edgeIdx) {
+      const dx = pos3[v][0] - pos3[u][0];
+      const dy = pos3[v][1] - pos3[u][1];
+      const dz = pos3[v][2] - pos3[u][2];
+      const d = Math.hypot(dx, dy, dz) || 1e-4;
+      const diff = (d - 1.0) * 0.36;
+      const fx = (dx / d) * diff;
+      const fy = (dy / d) * diff;
+      const fz = (dz / d) * diff;
+      forces[u][0] += fx; forces[u][1] += fy; forces[u][2] += fz;
+      forces[v][0] -= fx; forces[v][1] -= fy; forces[v][2] -= fz;
+    }
+    for (let c = 0; c < n; c++) {
+      const nbs = nbrIdx[c];
+      for (let a = 0; a < nbs.length; a++) {
+        for (let b = a + 1; b < nbs.length; b++) {
+          const u = nbs[a];
+          const v = nbs[b];
+          const dx = pos3[v][0] - pos3[u][0];
+          const dy = pos3[v][1] - pos3[u][1];
+          const dz = pos3[v][2] - pos3[u][2];
+          const d = Math.hypot(dx, dy, dz) || 1e-4;
+          if (d < TARGET_13) {
+            const push = (TARGET_13 - d) * 0.16;
+            const fx = (dx / d) * push;
+            const fy = (dy / d) * push;
+            const fz = (dz / d) * push;
+            forces[u][0] -= fx; forces[u][1] -= fy; forces[u][2] -= fz;
+            forces[v][0] += fx; forces[v][1] += fy; forces[v][2] += fz;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (bondedSet.has(`${i}-${j}`)) continue;
+        const dx = pos3[j][0] - pos3[i][0];
+        const dy = pos3[j][1] - pos3[i][1];
+        const dz = pos3[j][2] - pos3[i][2];
+        const d = Math.hypot(dx, dy, dz) || 1e-4;
+        if (d < 1.55) {
+          const push = (1.55 - d) * 0.14;
+          const fx = (dx / d) * push;
+          const fy = (dy / d) * push;
+          const fz = (dz / d) * push;
+          forces[i][0] -= fx; forces[i][1] -= fy; forces[i][2] -= fz;
+          forces[j][0] += fx; forces[j][1] += fy; forces[j][2] += fz;
+        }
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      pos3[i][0] += Math.max(-0.25, Math.min(0.25, forces[i][0]));
+      pos3[i][1] += Math.max(-0.25, Math.min(0.25, forces[i][1]));
+      pos3[i][2] += Math.max(-0.25, Math.min(0.25, forces[i][2]));
+    }
+  }
+
+  // 居中
+  let cx = 0; let cy = 0; let cz = 0;
+  for (const p of pos3) { cx += p[0]; cy += p[1]; cz += p[2]; }
+  cx /= n; cy /= n; cz /= n;
+  for (const p of pos3) { p[0] -= cx; p[1] -= cy; p[2] -= cz; }
+
+  // 4. 在 Fibonacci 半球采样 36 个观察方向，选取 2D 原子净空最大且跨键最少的等轴测正交投影
+  let bestScore = -Infinity;
+  let best2D: Array<[number, number]> = pos3.map((p) => [p[0], p[1]]);
+  const segCross = (
+    ax: number, ay: number, bx: number, by: number,
+    px: number, py: number, qx: number, qy: number
+  ): boolean => {
+    const ccw = (x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) =>
+      (y3 - y1) * (x2 - x1) - (y2 - y1) * (x3 - x1);
+    const d1 = ccw(ax, ay, bx, by, px, py);
+    const d2 = ccw(ax, ay, bx, by, qx, qy);
+    const d3 = ccw(px, py, qx, qy, ax, ay);
+    const d4 = ccw(px, py, qx, qy, bx, by);
+    return ((d1 > 1e-4 && d2 < -1e-4) || (d1 < -1e-4 && d2 > 1e-4)) &&
+      ((d3 > 1e-4 && d4 < -1e-4) || (d3 < -1e-4 && d4 > 1e-4));
+  };
+
+  for (let s = 0; s < 36; s++) {
+    const vz = (s + 0.5) / 36;
+    const vr = Math.sqrt(Math.max(0, 1 - vz * vz));
+    const phi = golden * s;
+    const vx = Math.cos(phi) * vr;
+    const vy = Math.sin(phi) * vr;
+    // 构造与视线正交的投影基 (ux, uy)
+    const ref: [number, number, number] = Math.abs(vz) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    let ux = vy * ref[2] - vz * ref[1];
+    let uy = vz * ref[0] - vx * ref[2];
+    let uz = vx * ref[1] - vy * ref[0];
+    const uLen = Math.hypot(ux, uy, uz) || 1;
+    ux /= uLen; uy /= uLen; uz /= uLen;
+    const wx = vy * uz - vz * uy;
+    const wy = vz * ux - vx * uz;
+    const wz = vx * uy - vy * ux;
+
+    const proj: Array<[number, number]> = pos3.map((p) => [
+      p[0] * ux + p[1] * uy + p[2] * uz,
+      p[0] * wx + p[1] * wy + p[2] * wz,
+    ]);
+    let minPairDist = Infinity;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const d = Math.hypot(proj[j][0] - proj[i][0], proj[j][1] - proj[i][1]);
+        if (d < minPairDist) minPairDist = d;
+      }
+    }
+    let minEdgeLen = Infinity;
+    for (const [u, v] of edgeIdx) {
+      const d = Math.hypot(proj[v][0] - proj[u][0], proj[v][1] - proj[u][1]);
+      if (d < minEdgeLen) minEdgeLen = d;
+    }
+    let crossings = 0;
+    for (let i = 0; i < edgeIdx.length; i++) {
+      const [a, b] = edgeIdx[i];
+      for (let j = i + 1; j < edgeIdx.length; j++) {
+        const [p, q] = edgeIdx[j];
+        if (a === p || a === q || b === p || b === q) continue;
+        if (segCross(proj[a][0], proj[a][1], proj[b][0], proj[b][1], proj[p][0], proj[p][1], proj[q][0], proj[q][1])) {
+          crossings++;
+        }
+      }
+    }
+    const score = minPairDist * 4.0 + minEdgeLen * 2.5 - crossings * 0.18;
+    if (score > bestScore) {
+      bestScore = score;
+      best2D = proj;
+    }
+  }
+
+  // 归一化到平均键长 = 1.0
+  let sumEdge = 0;
+  for (const [u, v] of edgeIdx) {
+    sumEdge += Math.hypot(best2D[v][0] - best2D[u][0], best2D[v][1] - best2D[u][1]);
+  }
+  const avgEdge = edgeIdx.length > 0 ? sumEdge / edgeIdx.length : 1;
+  const invAvg = avgEdge > 1e-4 ? 1 / avgEdge : 1;
+  const coreCoords = new Map<number, [number, number]>();
+  coreIds.forEach((id, i) => {
+    coreCoords.set(id, [best2D[i][0] * invAvg, best2D[i][1] * invAvg]);
+  });
+  return { coreIds, coreCoords };
+}
+
 export function computeCageLayoutCoords(
   atoms: SimpleAtom[],
   bonds: SimpleBond[],
@@ -426,23 +703,38 @@ export function computeCageLayoutCoords(
       break;
     }
   }
-  if (!matchedTpl || !mapping) return null;
 
   const BOND_PX = 66;
   const pos = new Map<number, [number, number]>();
-  const cageSet = new Set<number>(mapping);
-
-  // 1. 放置笼核心顶点
   let sumX = 0;
   let sumY = 0;
-  for (let i = 0; i < mapping.length; i++) {
-    const [tx, ty] = matchedTpl.coords[i];
-    const x = tx * BOND_PX;
-    const y = ty * BOND_PX;
-    pos.set(mapping[i], [x, y]);
-    sumX += x;
-    sumY += y;
+
+  if (matchedTpl && mapping) {
+    // 1a. 命中经典教材模板：放置笼核心顶点
+    for (let i = 0; i < mapping.length; i++) {
+      const [tx, ty] = matchedTpl.coords[i];
+      const x = tx * BOND_PX;
+      const y = ty * BOND_PX;
+      pos.set(mapping[i], [x, y]);
+      sumX += x;
+      sumY += y;
+    }
+  } else {
+    // 1b. 通用手绘三维桥环/笼状分子回退（如 P4O6、P4O10、双环[3.2.1]辛烷、扭曲烷等任意 3D 笼）
+    const generalCore = computeGeneralBridgedCageCore(heavyIds, adj);
+    if (!generalCore) return null;
+    mapping = generalCore.coreIds;
+    for (const id of mapping) {
+      const [tx, ty] = generalCore.coreCoords.get(id)!;
+      const x = tx * BOND_PX;
+      const y = ty * BOND_PX;
+      pos.set(id, [x, y]);
+      sumX += x;
+      sumY += y;
+    }
   }
+
+  const cageSet = new Set<number>(mapping);
   const cageCx = sumX / mapping.length;
   const cageCy = sumY / mapping.length;
 

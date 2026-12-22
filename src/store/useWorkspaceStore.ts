@@ -57,10 +57,12 @@ import { resolveCanonicalReactionName } from '../kernel/reactionNameRegistry';
 import {
   alignGraph2DKabsch,
   createEditorSessionSnapshot,
+  detectStepGeometryOrTopologyChange,
   evaluateEditorExitLayoutDecision,
   hasSpecialCoordinationLayer,
   hasSpecialDrawingFeatures,
   sanitizeInvalidStereoBonds,
+  shiftGraphToAnchorAtom,
   type EditorSessionSnapshot,
 } from '../editor2d/smartLayoutEngine';
 export { hasSpecialCoordinationLayer };
@@ -6521,15 +6523,79 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setActiveElement: (atomicNum) => set({ activeElement: atomicNum }),
 
   commitActiveGraphEdit: async (mutator, label) => {
-    const { doc, activeNodeId } = get();
+    const { doc, activeNodeId, editingNodeId, computeSettings } = get();
     const targetNode = doc.nodes.find((n) => n.id === activeNodeId);
     if (!targetNode) return;
 
     void cancelL3Compute();
-    const nextGraph = cloneGraph(targetNode.graph);
+    let nextGraph = cloneGraph(targetNode.graph);
     mutator(nextGraph);
     sanitizeInvalidStereoBonds(nextGraph);
-    nextGraph.revision += 1;
+
+    // 若设置开启「每步绘制均规范化」，对发生几何/拓扑变动的编辑步立即执行保立体规整 + Kabsch 保朝向 + 锚点原子屏幕锁死
+    let stepAutoCleaned = false;
+    if (
+      computeSettings.autoRegularizeOnEveryEdit &&
+      editingNodeId === activeNodeId &&
+      nextGraph.atoms.length >= 3 &&
+      nextGraph.bonds.length >= 2 &&
+      !hasSpecialDrawingFeatures(nextGraph)
+    ) {
+      const stepChange = detectStepGeometryOrTopologyChange(targetNode.graph, nextGraph);
+      if (stepChange.changed) {
+        try {
+          const refGraph = cloneGraph(nextGraph);
+          const hasChiralStereo = refGraph.bonds.some(
+            (b) => b.stereo === 'Wedge' || b.stereo === 'Dash'
+          );
+          const origFormula = computeSummary(refGraph).formula;
+          let regularized: ChemGraph | null = null;
+          if (hasChiralStereo) {
+            try {
+              const smi = await graphToSmilesWorker(refGraph);
+              if (smi && smi.trim()) {
+                const mol2d = await smilesTo2DMolfileWorker(smi);
+                const [, parsed] = await parseMolfileV2000(mol2d, refGraph.id);
+                if (parsed.atoms.length > 0) {
+                  const rebuilt = analyzeGraphLocal(parsed, true).graph;
+                  if (computeSummary(rebuilt).formula === origFormula) {
+                    regularized = rebuilt;
+                    regularized.id = refGraph.id;
+                    regularized.sdf_3d = refGraph.sdf_3d;
+                    regularized.overlays = refGraph.overlays;
+                  }
+                }
+              }
+            } catch {
+              // 回退至 clean2DGraphWorker
+            }
+          }
+          if (!regularized) {
+            const cleaned = await clean2DGraphWorker(refGraph);
+            regularized = cloneGraph(refGraph);
+            regularized.atoms.forEach((a) => {
+              if (cleaned[a.id]) a.pos_2d = cleaned[a.id];
+            });
+          }
+          const cageApplied = applyCageLayoutToGraph(regularized);
+          if (!cageApplied) {
+            alignGraph2DKabsch(regularized, refGraph);
+            if (stepChange.anchorAtomId !== null && stepChange.anchorPos) {
+              shiftGraphToAnchorAtom(regularized, stepChange.anchorAtomId, stepChange.anchorPos);
+            }
+          }
+          nextGraph = regularized;
+          stepAutoCleaned = true;
+        } catch {
+          // 单步规整失败时保留当前编辑结果，不阻塞编辑
+        }
+      }
+    }
+
+    nextGraph.revision = targetNode.graph.revision + 1;
+    if (stepAutoCleaned && activeEditorSession && activeEditorSession.nodeId === activeNodeId) {
+      activeEditorSession.manualCleanRevision = nextGraph.revision;
+    }
 
     const analyzed = await analyzeGraph(nextGraph, true);
     const nextDoc: CanvasDocument = {

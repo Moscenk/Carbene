@@ -2170,7 +2170,9 @@ function pubchemToEntry(prop: Record<string, unknown>, query: string): Substance
   const cid = Number(prop.CID);
   const formula = String(prop.MolecularFormula ?? '').trim();
   if (!Number.isFinite(cid) || !formula) return null;
-  const smiles = String(prop.ConnectivitySMILES ?? prop.SMILES ?? prop.CanonicalSMILES ?? '').trim();
+  const smiles = String(
+    prop.IsomericSMILES ?? prop.SMILES ?? prop.CanonicalSMILES ?? prop.ConnectivitySMILES ?? ''
+  ).trim();
   const iupac = String(prop.IUPACName ?? '').trim();
   const mw = Number(prop.MolecularWeight ?? 0);
   const title = iupac || query;
@@ -2268,7 +2270,7 @@ async function fetchPubChemPropertyByName(
 ): Promise<Record<string, unknown> | null> {
   const url =
     `${PUBCHEM_BASE}/compound/name/${encodeURIComponent(name)}` +
-    '/property/MolecularFormula,MolecularWeight,IUPACName,ConnectivitySMILES/JSON';
+    '/property/MolecularFormula,MolecularWeight,IUPACName,IsomericSMILES,SMILES,ConnectivitySMILES/JSON';
   const resp = await fetch(url, signal ? { signal } : undefined);
   if (!resp.ok) return null;
   const data = (await resp.json()) as {

@@ -18,11 +18,7 @@ export interface EditorExitLayoutDecision {
     | 'already-cleaned-manually'
     | 'hand-drawn-new'
     | 'no-geometry-change'
-    | 'atom-collision'
-    | 'ring-topology-changed'
-    | 'dirty-bond-distorted'
-    | 'dirty-ring-distorted'
-    | 'clean-incremental-edit';
+    | 'geometry-or-topology-changed';
 }
 
 export function hasSpecialCoordinationLayer(g: ChemGraph): boolean {
@@ -286,9 +282,85 @@ export function alignGraph2DKabsch(
   return true;
 }
 
+/** 将重排后的分子图整体平移，使指定锚点原子精确锁定在目标屏幕坐标（用于「每步绘制均规范化」防光标漂移） */
+export function shiftGraphToAnchorAtom(
+  graph: ChemGraph,
+  anchorAtomId: number,
+  targetPos: [number, number]
+): boolean {
+  const anchor = graph.atoms.find((a) => a.id === anchorAtomId);
+  if (!anchor) return false;
+  const dx = targetPos[0] - anchor.pos_2d[0];
+  const dy = targetPos[1] - anchor.pos_2d[1];
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
+  for (const a of graph.atoms) {
+    a.pos_2d = [a.pos_2d[0] + dx, a.pos_2d[1] + dy];
+  }
+  return true;
+}
+
+/** 检测单步编辑是否改动了几何坐标或成键拓扑，并返回最适合锁定光标位置的锚点原子 ID */
+export function detectStepGeometryOrTopologyChange(
+  prev: ChemGraph,
+  next: ChemGraph
+): { changed: boolean; anchorAtomId: number | null; anchorPos: [number, number] | null } {
+  const prevPos = new Map(prev.atoms.map((a) => [a.id, a.pos_2d]));
+  const prevBondKeys = new Set(
+    prev.bonds.map((b) => (b.from < b.to ? `${b.from}-${b.to}` : `${b.to}-${b.from}`))
+  );
+  const nextBondKeys = new Set(
+    next.bonds.map((b) => (b.from < b.to ? `${b.from}-${b.to}` : `${b.to}-${b.from}`))
+  );
+
+  for (const b of next.bonds) {
+    const k = b.from < b.to ? `${b.from}-${b.to}` : `${b.to}-${b.from}`;
+    if (!prevBondKeys.has(k)) {
+      const existingEnd = prevPos.has(b.from) ? b.from : prevPos.has(b.to) ? b.to : b.from;
+      const a = next.atoms.find((x) => x.id === existingEnd);
+      return {
+        changed: true,
+        anchorAtomId: a?.id ?? null,
+        anchorPos: a ? [a.pos_2d[0], a.pos_2d[1]] : null,
+      };
+    }
+  }
+  if (prev.atoms.length !== next.atoms.length || prevBondKeys.size !== nextBondKeys.size) {
+    for (const k of prevBondKeys) {
+      if (!nextBondKeys.has(k)) {
+        const [u, v] = k.split('-').map(Number);
+        const surv = next.atoms.find((a) => a.id === u || a.id === v) ?? next.atoms[0];
+        return {
+          changed: true,
+          anchorAtomId: surv?.id ?? null,
+          anchorPos: surv ? [surv.pos_2d[0], surv.pos_2d[1]] : null,
+        };
+      }
+    }
+    const first = next.atoms[0];
+    return {
+      changed: true,
+      anchorAtomId: first?.id ?? null,
+      anchorPos: first ? [first.pos_2d[0], first.pos_2d[1]] : null,
+    };
+  }
+  for (const a of next.atoms) {
+    const p = prevPos.get(a.id);
+    if (!p || Math.hypot(a.pos_2d[0] - p[0], a.pos_2d[1] - p[1]) > 0.5) {
+      return {
+        changed: true,
+        anchorAtomId: a.id,
+        anchorPos: [a.pos_2d[0], a.pos_2d[1]],
+      };
+    }
+  }
+  return { changed: false, anchorAtomId: null, anchorPos: null };
+}
+
 /**
- * 智能决策：退出 2D 编辑器时是否需要自动重排，以及是否启用 Kabsch 骨架朝向对齐。
- * 彻底替代一刀切全局阈值，按编辑意图 + 局部碰撞 + 环拓扑变化精准判断。
+ * 无硬编码阈值决策：退出 2D 编辑器时是否需要规范化，以及是否启用 Kabsch 骨架朝向对齐。
+ * - 零几何/拓扑改动（仅改元素、电荷、自由基、键级、楔/虚线方向或浏览）→ 不重排
+ * - 任意几何或拓扑改动（含纯手绘新建、手动拖拽、增删原子/键、成环/断环）→ 无条件强制规范化
+ *   （彻底移除 1.2 键长比、6° 内角等硬编码阈值，确保进入主画布的结构 100% 规整且保朝向、保立体）
  */
 export function evaluateEditorExitLayoutDecision(
   snapshot: EditorSessionSnapshot | null,
@@ -303,164 +375,53 @@ export function evaluateEditorExitLayoutDecision(
   if (snapshot && snapshot.manualCleanRevision !== null && snapshot.manualCleanRevision === graph.revision) {
     return { shouldRelayout: false, useKabschAnchor: false, reason: 'already-cleaned-manually' };
   }
-  // 1. 纯手绘新建：无条件强制全分子规整（即使用户画的误差 < 1.2 和 < 6° 也彻底规范化）
   if (snapshot?.isHandDrawnNew) {
     return { shouldRelayout: true, useKabschAnchor: false, reason: 'hand-drawn-new' };
   }
 
-  // 2. 非手绘已有分子：分析本次编辑究竟动了什么
   const currentBondKeys = graph.bonds
     .map((b) => (b.from < b.to ? `${b.from}-${b.to}` : `${b.to}-${b.from}`))
     .sort();
   const initialBondSet = new Set(snapshot?.initialBondKeys ?? []);
   const currentBondSet = new Set(currentBondKeys);
 
-  const dirtyAtoms = new Set<number>();
-  if (snapshot) {
-    for (const a of graph.atoms) {
-      const prevPos = snapshot.initialAtomPos[a.id];
-      if (!prevPos) {
-        dirtyAtoms.add(a.id);
-      } else if (Math.hypot(a.pos_2d[0] - prevPos[0], a.pos_2d[1] - prevPos[1]) > 1.0) {
-        dirtyAtoms.add(a.id);
-      }
-    }
-    for (const b of graph.bonds) {
-      const k = b.from < b.to ? `${b.from}-${b.to}` : `${b.to}-${b.from}`;
-      if (!initialBondSet.has(k)) {
-        dirtyAtoms.add(b.from);
-        dirtyAtoms.add(b.to);
-      }
-    }
-    for (const k of initialBondSet) {
-      if (!currentBondSet.has(k)) {
-        const [u, v] = k.split('-').map(Number);
-        dirtyAtoms.add(u);
-        dirtyAtoms.add(v);
-      }
-    }
+  let geometryOrTopologyChanged = false;
+  if (!snapshot) {
+    geometryOrTopologyChanged = true;
   } else {
-    for (const a of graph.atoms) dirtyAtoms.add(a.id);
+    if (
+      Object.keys(snapshot.initialAtomPos).length !== graph.atoms.length ||
+      initialBondSet.size !== currentBondSet.size
+    ) {
+      geometryOrTopologyChanged = true;
+    }
+    if (!geometryOrTopologyChanged) {
+      for (const b of graph.bonds) {
+        const k = b.from < b.to ? `${b.from}-${b.to}` : `${b.to}-${b.from}`;
+        if (!initialBondSet.has(k)) {
+          geometryOrTopologyChanged = true;
+          break;
+        }
+      }
+    }
+    if (!geometryOrTopologyChanged) {
+      for (const a of graph.atoms) {
+        const prevPos = snapshot.initialAtomPos[a.id];
+        if (!prevPos || Math.hypot(a.pos_2d[0] - prevPos[0], a.pos_2d[1] - prevPos[1]) > 0.5) {
+          geometryOrTopologyChanged = true;
+          break;
+        }
+      }
+    }
   }
 
-  // 未改动任何坐标或键拓扑（例如只改了元素、电荷、自由基、楔形键方向、或仅打开浏览）→ 绝不重排
-  if (snapshot && dirtyAtoms.size === 0) {
+  if (!geometryOrTopologyChanged) {
     return { shouldRelayout: false, useKabschAnchor: false, reason: 'no-geometry-change' };
   }
 
-  const atomPos = new Map(graph.atoms.map((a) => [a.id, a.pos_2d]));
-  const lengths = graph.bonds
-    .map((b) => {
-      const p1 = atomPos.get(b.from);
-      const p2 = atomPos.get(b.to);
-      return p1 && p2 ? Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) : 0;
-    })
-    .filter((d) => d > 1e-3)
-    .sort((a, b) => a - b);
-
-  const medianL = lengths.length > 0 ? lengths[Math.floor(lengths.length / 2)] : 46;
-
-  // 2a. 环拓扑发生变化（新闭合了环或打断了环）→ 需规整并用 Kabsch 对齐回原骨架朝向
-  if (snapshot && computeGraphRingCount(graph) !== snapshot.initialRingCount) {
-    return { shouldRelayout: true, useKabschAnchor: true, reason: 'ring-topology-changed' };
-  }
-
-  // 2b. 原子碰撞检测（任意非成键原子间距 < 0.50 * medianL，且至少一端涉及本次编辑）
-  const collisionThresh = Math.max(18, medianL * 0.5);
-  for (let i = 0; i < graph.atoms.length; i++) {
-    const a1 = graph.atoms[i];
-    for (let j = i + 1; j < graph.atoms.length; j++) {
-      const a2 = graph.atoms[j];
-      if (!dirtyAtoms.has(a1.id) && !dirtyAtoms.has(a2.id)) continue;
-      const k = a1.id < a2.id ? `${a1.id}-${a2.id}` : `${a2.id}-${a1.id}`;
-      if (currentBondSet.has(k)) continue;
-      const dist = Math.hypot(a2.pos_2d[0] - a1.pos_2d[0], a2.pos_2d[1] - a1.pos_2d[1]);
-      if (dist < collisionThresh) {
-        return { shouldRelayout: true, useKabschAnchor: true, reason: 'atom-collision' };
-      }
-    }
-  }
-
-  // 2c. 仅对「本次编辑触碰的键」检测键长畸变（避免对未动过的桥环/笼状旧键误触发）
-  for (const b of graph.bonds) {
-    if (!dirtyAtoms.has(b.from) && !dirtyAtoms.has(b.to)) continue;
-    const p1 = atomPos.get(b.from);
-    const p2 = atomPos.get(b.to);
-    if (!p1 || !p2) continue;
-    const d = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
-    if (d < 22 || d > 90 || d / Math.max(1e-3, medianL) > 1.2 || medianL / Math.max(1e-3, d) > 1.2) {
-      return { shouldRelayout: true, useKabschAnchor: true, reason: 'dirty-bond-distorted' };
-    }
-  }
-
-  // 2d. 仅对「包含本次编辑原子的 3–8 元环」检测内角畸变（> 6°）
-  const adj = new Map<number, number[]>();
-  for (const b of graph.bonds) {
-    if (!adj.has(b.from)) adj.set(b.from, []);
-    if (!adj.has(b.to)) adj.set(b.to, []);
-    adj.get(b.from)!.push(b.to);
-    adj.get(b.to)!.push(b.from);
-  }
-  const seenRings = new Set<string>();
-  for (const b of graph.bonds) {
-    if (!dirtyAtoms.has(b.from) && !dirtyAtoms.has(b.to)) continue;
-    const start = b.from;
-    const goal = b.to;
-    const prev = new Map<number, number | null>([[start, null]]);
-    const dist = new Map<number, number>([[start, 0]]);
-    const queue: number[] = [start];
-    let found = false;
-    while (queue.length > 0 && !found) {
-      const u = queue.shift()!;
-      const d = dist.get(u)!;
-      if (d >= 7) continue;
-      for (const v of adj.get(u) ?? []) {
-        if (u === start && v === goal) continue;
-        if (prev.has(v)) continue;
-        prev.set(v, u);
-        dist.set(v, d + 1);
-        if (v === goal) {
-          found = true;
-          break;
-        }
-        queue.push(v);
-      }
-    }
-    if (!found) continue;
-    const ring: number[] = [];
-    let cur: number | null = goal;
-    while (cur !== null) {
-      ring.push(cur);
-      cur = prev.get(cur) ?? null;
-    }
-    const k = ring.length;
-    if (k < 3 || k > 8) continue;
-    const key = [...ring].sort((x, y) => x - y).join(',');
-    if (seenRings.has(key)) continue;
-    seenRings.add(key);
-
-    const expectedDeg = ((k - 2) * 180) / k;
-    for (let i = 0; i < k; i++) {
-      const pPrev = atomPos.get(ring[(i - 1 + k) % k]);
-      const pCur = atomPos.get(ring[i]);
-      const pNext = atomPos.get(ring[(i + 1) % k]);
-      if (!pPrev || !pCur || !pNext) continue;
-      const ux = pPrev[0] - pCur[0];
-      const uy = pPrev[1] - pCur[1];
-      const vx = pNext[0] - pCur[0];
-      const vy = pNext[1] - pCur[1];
-      const lu = Math.hypot(ux, uy);
-      const lv = Math.hypot(vx, vy);
-      if (lu < 1e-3 || lv < 1e-3) {
-        return { shouldRelayout: true, useKabschAnchor: true, reason: 'dirty-ring-distorted' };
-      }
-      const cosA = Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (lu * lv)));
-      const angleDeg = (Math.acos(cosA) * 180) / Math.PI;
-      if (Math.abs(angleDeg - expectedDeg) > 6) {
-        return { shouldRelayout: true, useKabschAnchor: true, reason: 'dirty-ring-distorted' };
-      }
-    }
-  }
-
-  return { shouldRelayout: false, useKabschAnchor: false, reason: 'clean-incremental-edit' };
+  return {
+    shouldRelayout: true,
+    useKabschAnchor: true,
+    reason: 'geometry-or-topology-changed',
+  };
 }

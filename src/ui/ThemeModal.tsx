@@ -995,6 +995,30 @@ export const ThemeModal: React.FC = () => {
               </div>
 
               <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-col">
+                  <span className="text-slate-200">每步绘制均规范化</span>
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
+                    2D 编辑器中每完成一步绘键/增删立即规范化并锚定当前原子，保持顺反与手性
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateComputeSettings({
+                      autoRegularizeOnEveryEdit: !computeSettings.autoRegularizeOnEveryEdit,
+                    })
+                  }
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors shrink-0 ${
+                    computeSettings.autoRegularizeOnEveryEdit
+                      ? 'cb-block-active'
+                      : 'cb-btn-secondary'
+                  }`}
+                >
+                  {computeSettings.autoRegularizeOnEveryEdit ? '开' : '关'}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-200">硬件加速</span>
                 <button
                   type="button"

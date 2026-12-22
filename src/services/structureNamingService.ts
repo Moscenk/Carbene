@@ -375,12 +375,13 @@ export async function resolveStructureName(
     }
   }
 
+  const hasStereoInfo = ident.idCode !== ident.noStereoIdCode;
   await ensureExtendedSubstancesLoaded();
   const l1All = getAllSubstances();
   const l1Candidates = l1All.filter(
     (s) => s.smiles && normalizeFormula(s.formula) === normFormula
   );
-  let l1StereoRelaxedMatch: (typeof l1Candidates)[number] | null = null;
+  let l1StereoRelaxedMatch: ResolvedStructureName | null = null;
   for (const s of l1Candidates) {
     const code = getSmilesIdCode(Molecule, s.smiles);
     if (!code) continue;
@@ -395,28 +396,28 @@ export async function resolveStructureName(
       return res;
     }
     if (!l1StereoRelaxedMatch && code === ident.noStereoIdCode) {
-      l1StereoRelaxedMatch = s;
+      l1StereoRelaxedMatch = {
+        nameZh: hasChineseChars(s.nameZh) ? s.nameZh : translateIupacEnToZh(s.nameEn || s.nameZh),
+        nameEn: s.nameEn || fallbackSys.nameEn,
+        cas: s.cas || undefined,
+        source: 'kb-tier0',
+      };
     }
   }
-  if (l1StereoRelaxedMatch) {
-    const s = l1StereoRelaxedMatch;
-    const res: ResolvedStructureName = {
-      nameZh: hasChineseChars(s.nameZh) ? s.nameZh : translateIupacEnToZh(s.nameEn || s.nameZh),
-      nameEn: s.nameEn || fallbackSys.nameEn,
-      cas: s.cas || undefined,
-      source: 'kb-tier0',
-    };
-    resolvedCache.set(ident.idCode, res);
-    return res;
+  if (l1StereoRelaxedMatch && !hasStereoInfo) {
+    resolvedCache.set(ident.idCode, l1StereoRelaxedMatch);
+    return l1StereoRelaxedMatch;
   }
 
-  // L2：桌面端 SQLite 557,000+ 扩展库按分子式候选检索 + OCL idCode 精确比对
+  // L2：桌面端 SQLite 557,000+ 扩展库按分子式候选检索 + OCL idCode 精确比对（精确立体优先，再退化无立体）
+  let l2StereoRelaxedMatch: ResolvedStructureName | null = null;
   try {
     const rows = await searchKbSqlite(normFormula, undefined, 60, 'tier0_first');
     for (const r of rows) {
       if (!r.smiles || normalizeFormula(r.formula) !== normFormula) continue;
       const code = getSmilesIdCode(Molecule, r.smiles);
-      if (code && (code === ident.idCode || code === ident.noStereoIdCode)) {
+      if (!code) continue;
+      if (code === ident.idCode) {
         const nameEn = r.nameEn || fallbackSys.nameEn;
         const nameZh = hasChineseChars(r.nameZh) ? r.nameZh : translateIupacEnToZh(nameEn);
         const res: ResolvedStructureName = {
@@ -428,9 +429,23 @@ export async function resolveStructureName(
         resolvedCache.set(ident.idCode, res);
         return res;
       }
+      if (!l2StereoRelaxedMatch && code === ident.noStereoIdCode) {
+        const nameEn = r.nameEn || fallbackSys.nameEn;
+        const nameZh = hasChineseChars(r.nameZh) ? r.nameZh : translateIupacEnToZh(nameEn);
+        l2StereoRelaxedMatch = {
+          nameZh,
+          nameEn,
+          cas: r.cas || undefined,
+          source: 'kb-sqlite',
+        };
+      }
     }
   } catch {
     // 非桌面端或未挂载 SQLite 时平滑继续
+  }
+  if (l2StereoRelaxedMatch && !hasStereoInfo) {
+    resolvedCache.set(ident.idCode, l2StereoRelaxedMatch);
+    return l2StereoRelaxedMatch;
   }
 
   // L3a：离线 STOUT V2 端侧模型精修 + 本地规则二次核验（命中且校验自洽后直接采纳）
@@ -511,6 +526,13 @@ export async function resolveStructureName(
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  // L3.5：若含立体构型但在 L1/L2/L3 均未命中精确立体条目，仍优先于 L4 回退到 L1/L2 放宽匹配
+  const relaxedFallback = l1StereoRelaxedMatch ?? l2StereoRelaxedMatch;
+  if (relaxedFallback) {
+    resolvedCache.set(ident.idCode, relaxedFallback);
+    return relaxedFallback;
   }
 
   // L4：纯离线确定性 IUPAC + CCS 2017 中文规则兜底

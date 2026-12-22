@@ -228,20 +228,30 @@ export async function lookupStructureByName(query: string): Promise<LookupResult
     // 离线或超时时平滑降级到 PubChem
   }
 
-  // 3. PubChem REST API
+  // 3. PubChem REST API（优先请求 IsomericSMILES / SMILES，完整保留顺反 / \ 与手性 @/@@ 构型）
   try {
     const pubResp = await fetch(
       `https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/${encodeURIComponent(
         q
-      )}/property/CanonicalSMILES/JSON`
+      )}/property/IsomericSMILES,SMILES,CanonicalSMILES/JSON`
     );
     if (pubResp.ok) {
       const data = (await pubResp.json()) as {
-        PropertyTable?: { Properties?: Array<{ CanonicalSMILES?: string; ConnectivitySMILES?: string }> };
+        PropertyTable?: {
+          Properties?: Array<{
+            IsomericSMILES?: string;
+            SMILES?: string;
+            CanonicalSMILES?: string;
+            ConnectivitySMILES?: string;
+          }>;
+        };
       };
+      const prop = data.PropertyTable?.Properties?.[0];
       const smiles =
-        data.PropertyTable?.Properties?.[0]?.CanonicalSMILES ||
-        data.PropertyTable?.Properties?.[0]?.ConnectivitySMILES;
+        prop?.IsomericSMILES ||
+        prop?.SMILES ||
+        prop?.CanonicalSMILES ||
+        prop?.ConnectivitySMILES;
       if (smiles) {
         return {
           name: q,

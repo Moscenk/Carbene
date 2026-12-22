@@ -24,6 +24,8 @@ export type NodeOptimizationStatus = 'unoptimized' | 'optimizing' | 'optimized';
 
 export interface ComputeEngineSettings {
   autoOptimizeOnCanvasUpdate: boolean;
+  /** 在 2D 编辑器中每完成一步几何/拓扑绘制立即执行保立体规范化（默认关；退出编辑器时仍始终强制规范化） */
+  autoRegularizeOnEveryEdit: boolean;
   autoOptimizeMaxAtoms: number;
   /** 标记用户是否主动自定义过自动优化原子上限；旧版默认 50 自动平滑迁移至 100 */
   autoOptimizeMaxAtomsUserSet?: boolean;
@@ -41,6 +43,7 @@ export interface ComputeEngineSettings {
 
 export const DEFAULT_COMPUTE_ENGINE_SETTINGS: ComputeEngineSettings = {
   autoOptimizeOnCanvasUpdate: true,
+  autoRegularizeOnEveryEdit: false,
   autoOptimizeMaxAtoms: 100,
   threadMode: 'smart',
   manualThreads: 4,
@@ -89,6 +92,10 @@ export function sanitizeComputeEngineSettings(
       typeof raw.autoOptimizeOnCanvasUpdate === 'boolean'
         ? raw.autoOptimizeOnCanvasUpdate
         : d.autoOptimizeOnCanvasUpdate,
+    autoRegularizeOnEveryEdit:
+      typeof raw.autoRegularizeOnEveryEdit === 'boolean'
+        ? raw.autoRegularizeOnEveryEdit
+        : d.autoRegularizeOnEveryEdit,
     autoOptimizeMaxAtoms: Math.min(300, Math.max(5, Math.round(migratedMaxAtoms))),
     autoOptimizeMaxAtomsUserSet: userSetMaxAtoms,
     threadMode: raw.threadMode === 'manual' ? 'manual' : 'smart',
@@ -160,7 +167,7 @@ export function estimateTotalAtomCount(graph: ChemGraph): number {
   return count;
 }
 
-/** 仅编码化学结构与计算条件，不编码画布坐标/缩放/选中状态 */
+/** 编码化学结构、立体构型（楔/虚线与双键顺反相对方位）与计算条件，忽略画布平移/缩放/选中状态 */
 export function computeGraphChemFingerprint(
   graph: ChemGraph,
   solvent: string | null,
@@ -169,11 +176,46 @@ export function computeGraphChemFingerprint(
   const atomsPart = graph.atoms
     .map((a) => `${a.id}:${a.atomic_num}:${a.formal_charge}:${a.radical_electrons}:${a.implicit_h}`)
     .join(',');
+  const atomPos = new Map(graph.atoms.map((a) => [a.id, a.pos_2d]));
+  const adj = new Map<number, number[]>();
+  for (const a of graph.atoms) adj.set(a.id, []);
+  for (const b of graph.bonds) {
+    adj.get(b.from)?.push(b.to);
+    adj.get(b.to)?.push(b.from);
+  }
   const bondsPart = graph.bonds
     .map((b) => {
       const u = Math.min(b.from, b.to);
       const v = Math.max(b.from, b.to);
-      return `${u}-${v}:${b.order}`;
+      const st =
+        b.stereo === 'Wedge' || b.stereo === 'Dash'
+          ? `:${b.stereo}@${b.from}>${b.to}`
+          : '';
+      let ez = '';
+      if (b.order === 2) {
+        const pu = atomPos.get(u);
+        const pv = atomPos.get(v);
+        if (pu && pv) {
+          const dx = pv[0] - pu[0];
+          const dy = pv[1] - pu[1];
+          const uNbrs = (adj.get(u) ?? []).filter((x) => x !== v).sort((a, c) => a - c);
+          const vNbrs = (adj.get(v) ?? []).filter((x) => x !== u).sort((a, c) => a - c);
+          if (uNbrs.length > 0 && vNbrs.length > 0) {
+            const sideOf = (anchor: [number, number], nbId: number): number => {
+              const p = atomPos.get(nbId);
+              if (!p) return 0;
+              const cross = dx * (p[1] - anchor[1]) - dy * (p[0] - anchor[0]);
+              return Math.abs(cross) < 1e-3 ? 0 : cross > 0 ? 1 : -1;
+            };
+            const su = sideOf(pu, uNbrs[0]);
+            const sv = sideOf(pv, vNbrs[0]);
+            if (su !== 0 && sv !== 0) {
+              ez = su === sv ? ':cis' : ':trans';
+            }
+          }
+        }
+      }
+      return `${u}-${v}:${b.order}${st}${ez}`;
     })
     .sort()
     .join(',');
