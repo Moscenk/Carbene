@@ -426,6 +426,120 @@ export function expandGraphHydrogensForDisplay(
     }
   }
 
+  // 对单中心放射状物种（如 SO₄²⁻、PO₄³⁻、ClO₄⁻、PCl₅、SF₆、IF₇、[XeF₈]²⁻）
+  // 以及全展开模式下单中心星型有机分子（如甲基丙烷 CH(CH₃)₃、新戊烷 C(CH₃)₄）
+  // 在展示副本上应用严格正交/等角径向排布，高配位（n ≥ 7）按弦长公式自动拉长键长防碰撞。
+  const applyRadialStarLayoutForDisplay = (
+    input: ChemGraph,
+    isFullExpanded: boolean
+  ): ChemGraph => {
+    const atoms = input.atoms;
+    const bonds = input.bonds;
+    if (atoms.length < 3 || bonds.length !== atoms.length - 1) return input;
+    const adj = new Map<number, number[]>();
+    for (const a of atoms) adj.set(a.id, []);
+    for (const b of bonds) {
+      adj.get(b.from)?.push(b.to);
+      adj.get(b.to)?.push(b.from);
+    }
+    const hubs = atoms.filter((a) => (adj.get(a.id)?.length ?? 0) >= 2);
+    if (hubs.length !== 1) return input;
+    const hub = hubs[0];
+    const ligIds = adj.get(hub.id) ?? [];
+    const n = ligIds.length;
+    if (n < 2) return input;
+
+    // 仅在“无氢/单原子端基”场景下任意模式生效；若全展开且中心带隐式 H（如甲基丙烷 3 个 -CH₃ + 1 个 H），
+    // 则将其视为 4 配位正交十字（左/右/下放重原子取代基，正上留给显式 H）。
+    const hasImplicitOnHub = isFullExpanded && (hub.implicit_h ?? 0) > 0;
+    const totalCoord = n + (hasImplicitOnHub ? Math.max(0, Math.round(hub.implicit_h ?? 0)) : 0);
+    if (!isFullExpanded && n < 4) return input;
+
+    const atomMap = new Map<number, AtomNode>();
+    for (const a of atoms) atomMap.set(a.id, a);
+
+    // 基准键长取当前图中位键长（钳制到 [40, 56]）
+    const lens: number[] = [];
+    for (const b of bonds) {
+      const u = atomMap.get(b.from);
+      const v = atomMap.get(b.to);
+      if (!u || !v) continue;
+      const d = Math.hypot(v.pos_2d[0] - u.pos_2d[0], v.pos_2d[1] - u.pos_2d[1]);
+      if (d > 4) lens.push(d);
+    }
+    lens.sort((a, b) => a - b);
+    const rawMedian = lens.length > 0 ? lens[Math.floor(lens.length / 2)] : 46;
+    const baseLen = Math.max(40, Math.min(56, rawMedian));
+
+    // 高配位自适应键长：保证正 n 边形相邻配体弦长 >= dMin（防止孤对电子/电荷徽章碰撞）
+    const dMin = baseLen * 1.05;
+    const effLen =
+      totalCoord <= 5
+        ? baseLen
+        : totalCoord === 6
+          ? Math.round(baseLen * 1.05)
+          : Math.min(
+              Math.round(baseLen * 1.8),
+              Math.max(baseLen, Math.round(dMin / (2 * Math.sin(Math.PI / totalCoord))))
+            );
+
+    const cx = hub.pos_2d[0];
+    const cy = hub.pos_2d[1];
+    let targetAngles: number[];
+    if (totalCoord === 2) {
+      targetAngles =
+        (hub.lone_pairs ?? 0) > 0 ? [Math.PI / 6, (5 * Math.PI) / 6] : [Math.PI, 0];
+    } else if (totalCoord === 3) {
+      targetAngles = [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6];
+    } else if (totalCoord === 4 && n === 3 && hasImplicitOnHub) {
+      // 甲基丙烷型：左、右、下放 3 个取代基，正上 (-π/2) 留给中心 CH 的显式 H
+      targetAngles = [Math.PI, 0, Math.PI / 2];
+    } else if (totalCoord === 4 && n === 4) {
+      // 标准正交十字（SO₄²⁻、PO₄³⁻、ClO₄⁻、CH₄、CCl₄、新戊烷等）
+      targetAngles = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+    } else {
+      // 5 配位正五角星 (72°)、6 配位六角星/八面体投影 (60°)、7+ 均匀径向
+      targetAngles = Array.from(
+        { length: n },
+        (_, i) => -Math.PI / 2 + (2 * Math.PI * i) / totalCoord
+      );
+    }
+
+    // 按原始极角排序后映射到目标等角位，尽可能保持用户原有旋转顺序
+    const sortedLigIds = [...ligIds].sort((aId, bId) => {
+      const a = atomMap.get(aId)!;
+      const b = atomMap.get(bId)!;
+      return (
+        Math.atan2(a.pos_2d[1] - cy, a.pos_2d[0] - cx) -
+        Math.atan2(b.pos_2d[1] - cy, b.pos_2d[0] - cx)
+      );
+    });
+
+    // 若是甲基丙烷型（n=3 + 1 H）或带隐式 H 的全展开端基，适当拉长重键以免 -CH₃ 展开 H 后碰撞
+    const ligHasImplicitH =
+      isFullExpanded && sortedLigIds.some((id) => (atomMap.get(id)?.implicit_h ?? 0) > 0);
+    const finalLen = ligHasImplicitH ? Math.max(effLen, Math.round(baseLen * 1.48)) : effLen;
+
+    const newPos = new Map<number, [number, number]>();
+    for (let i = 0; i < sortedLigIds.length; i++) {
+      const ang = targetAngles[i % targetAngles.length];
+      newPos.set(sortedLigIds[i], [
+        Math.round((cx + Math.cos(ang) * finalLen) * 10) / 10,
+        Math.round((cy + Math.sin(ang) * finalLen) * 10) / 10,
+      ]);
+    }
+
+    return {
+      ...input,
+      atoms: input.atoms.map((a) => {
+        const p = newPos.get(a.id);
+        return p ? { ...a, pos_2d: p } : a;
+      }),
+    };
+  };
+
+  workingGraph = applyRadialStarLayoutForDisplay(workingGraph, mode === 'all');
+
   if (mode === 'none') return workingGraph;
 
   const heavyAtoms = workingGraph.atoms.filter((a) => a.atomic_num !== 1);

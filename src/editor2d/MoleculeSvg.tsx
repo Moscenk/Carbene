@@ -821,34 +821,63 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (acyclicPiGroup || (showDelocalizedPi && bond.is_aromatic && !isAromaticPiBond)) {
-            let side = 1;
+            // 统一法向方向与居中对称偏移（避免多端基离域离子如 SO₄²⁻ 的虚线随质心左右翻转）
+            let unx = nx;
+            let uny = ny;
             if (acyclicPiGroup) {
-              const pts = acyclicPiGroup.atomIds
-                .map((id) => atomMap.get(id)?.pos_2d)
-                .filter((p): p is [number, number] => Boolean(p));
-              if (pts.length > 0) {
-                const gcx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
-                const gcy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
-                const dot = (gcx - (rawX1 + rawX2) / 2) * nx + (gcy - (rawY1 + rawY2) / 2) * ny;
-                if (Math.abs(dot) > 1e-2) side = dot >= 0 ? 1 : -1;
+              const degInGroup = new Map<number, number>();
+              for (const gbid of acyclicPiGroup.bondIds) {
+                const gb = graph.bonds.find((x) => x.id === gbid);
+                if (!gb) continue;
+                degInGroup.set(gb.from, (degInGroup.get(gb.from) ?? 0) + 1);
+                degInGroup.set(gb.to, (degInGroup.get(gb.to) ?? 0) + 1);
+              }
+              const degA = degInGroup.get(bond.from) ?? 0;
+              const degB = degInGroup.get(bond.to) ?? 0;
+              if (degA !== degB) {
+                // 放射状离域基团（如 SO₄²⁻、CO₃²⁻、NO₃⁻、RCOO⁻）：
+                // 统一以「中心原子 → 端基原子」为正方向，顺时针旋转 90° 作为虚线偏移侧，保证严格旋转对称
+                const outX = degA > degB ? rawX2 - rawX1 : rawX1 - rawX2;
+                const outY = degA > degB ? rawY2 - rawY1 : rawY1 - rawY2;
+                const outLen = Math.hypot(outX, outY) || 1;
+                unx = -outY / outLen;
+                uny = outX / outLen;
+              } else {
+                const pts = acyclicPiGroup.atomIds
+                  .map((id) => atomMap.get(id)?.pos_2d)
+                  .filter((p): p is [number, number] => Boolean(p));
+                if (pts.length > 0) {
+                  const gcx = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+                  const gcy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+                  const dot = (gcx - (rawX1 + rawX2) / 2) * nx + (gcy - (rawY1 + rawY2) / 2) * ny;
+                  if (Math.abs(dot) > 1e-2 && dot < 0) {
+                    unx = -nx;
+                    uny = -ny;
+                  }
+                }
               }
             }
-            const gap = 5.0 * side;
-            const trimA = layoutA?.visible ? 0.04 : 0.1;
-            const trimB = layoutB?.visible ? 0.04 : 0.1;
-            const ix1 = x1 + dx * trimA + nx * gap;
-            const iy1 = y1 + dy * trimA + ny * gap;
-            const ix2 = x1 + dx * (1 - trimB) + nx * gap;
-            const iy2 = y1 + dy * (1 - trimB) + ny * gap;
+            // 双线居中对称偏移，使键的几何中心严格落在 A–B 轴线上
+            const off = 2.6;
+            const trimA = layoutA?.visible ? 0.04 : 0.09;
+            const trimB = layoutB?.visible ? 0.04 : 0.09;
+            const sx1 = x1 - unx * off;
+            const sy1 = y1 - uny * off;
+            const sx2 = x2 - unx * off;
+            const sy2 = y2 - uny * off;
+            const ix1 = x1 + dx * trimA + unx * off;
+            const iy1 = y1 + dy * trimA + uny * off;
+            const ix2 = x1 + dx * (1 - trimB) + unx * off;
+            const iy2 = y1 + dy * (1 - trimB) + uny * off;
             return (
               <g>
                 <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
+                  x1={sx1}
+                  y1={sy1}
+                  x2={sx2}
+                  y2={sy2}
                   stroke={strokeColor}
-                  strokeWidth={2.2}
+                  strokeWidth={2.05}
                   strokeLinecap="round"
                 />
                 <line
@@ -857,8 +886,8 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
                   x2={ix2}
                   y2={iy2}
                   stroke={strokeColor}
-                  strokeWidth={1.85}
-                  strokeDasharray="4.5 3.2"
+                  strokeWidth={1.75}
+                  strokeDasharray="4.2 3.0"
                   strokeLinecap="round"
                 />
               </g>
