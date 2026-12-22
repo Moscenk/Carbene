@@ -426,119 +426,323 @@ export function expandGraphHydrogensForDisplay(
     }
   }
 
-  // 对单中心放射状物种（如 SO₄²⁻、PO₄³⁻、ClO₄⁻、PCl₅、SF₆、IF₇、[XeF₈]²⁻）
-  // 以及全展开模式下单中心星型有机分子（如甲基丙烷 CH(CH₃)₃、新戊烷 C(CH₃)₄）
-  // 在展示副本上应用严格正交/等角径向排布，高配位（n ≥ 7）按弦长公式自动拉长键长防碰撞。
-  const applyRadialStarLayoutForDisplay = (
+  // 对所有非环高配位中心（显式连接数 >= 4，覆盖单中心与嵌在链/盐/多原子配体中的复合结构，
+  // 如 SO₄²⁻、Na₂SO₄、H₂SO₄、H₃PO₄、R–SO₂–R'、Ph–SO₃⁻、新戊烷、2-溴-2-甲基丙烷、PCl₅、SF₆、[Fe(CN)₆]⁴⁻、IF₇、[Mo(CN)₈]⁴⁻）
+  // 以及全展开模式下显式总配位数 >= 4 的星型中心（如甲基丙烷 CH(CH₃)₃）与单中心 2/3 配位分子，
+  // 在展示副本上应用统一正多边形等角径向排布 + 子树刚体旋转平移（环原子与桥环安全跳过）。
+  const applyAcyclicHighCoordLayoutForDisplay = (
     input: ChemGraph,
     isFullExpanded: boolean
   ): ChemGraph => {
     const atoms = input.atoms;
     const bonds = input.bonds;
-    if (atoms.length < 3 || bonds.length !== atoms.length - 1) return input;
-    const adj = new Map<number, number[]>();
-    for (const a of atoms) adj.set(a.id, []);
-    for (const b of bonds) {
-      adj.get(b.from)?.push(b.to);
-      adj.get(b.to)?.push(b.from);
-    }
-    const hubs = atoms.filter((a) => (adj.get(a.id)?.length ?? 0) >= 2);
-    if (hubs.length !== 1) return input;
-    const hub = hubs[0];
-    const ligIds = adj.get(hub.id) ?? [];
-    const n = ligIds.length;
-    if (n < 2) return input;
-
-    // 仅在“无氢/单原子端基”场景下任意模式生效；若全展开且中心带隐式 H（如甲基丙烷 3 个 -CH₃ + 1 个 H），
-    // 则将其视为 4 配位正交十字（左/右/下放重原子取代基，正上留给显式 H）。
-    const hasImplicitOnHub = isFullExpanded && (hub.implicit_h ?? 0) > 0;
-    const totalCoord = n + (hasImplicitOnHub ? Math.max(0, Math.round(hub.implicit_h ?? 0)) : 0);
-    if (!isFullExpanded && n < 4) return input;
+    if (atoms.length < 3 || bonds.length < 2) return input;
 
     const atomMap = new Map<number, AtomNode>();
-    for (const a of atoms) atomMap.set(a.id, a);
+    const posMap = new Map<number, [number, number]>();
+    const adj = new Map<number, number[]>();
+    const stereoAtoms = new Set<number>();
+    for (const a of atoms) {
+      atomMap.set(a.id, a);
+      posMap.set(a.id, [a.pos_2d[0], a.pos_2d[1]]);
+      adj.set(a.id, []);
+    }
+    for (const b of bonds) {
+      if (!atomMap.has(b.from) || !atomMap.has(b.to) || b.from === b.to) continue;
+      adj.get(b.from)!.push(b.to);
+      adj.get(b.to)!.push(b.from);
+      if (b.stereo && b.stereo !== 'None') {
+        stereoAtoms.add(b.from);
+        stereoAtoms.add(b.to);
+      }
+    }
 
-    // 基准键长取当前图中位键长（钳制到 [40, 56]）
+    // 1. Tarjan 桥边检测：识别全部环边与环原子（非桥边端点均为环原子，绝不拆环）
+    const disc = new Map<number, number>();
+    const low = new Map<number, number>();
+    const ringAtoms = new Set<number>();
+    let timer = 0;
+    const dfsBridge = (u: number, parent: number) => {
+      disc.set(u, ++timer);
+      low.set(u, timer);
+      for (const v of adj.get(u) ?? []) {
+        if (v === parent) continue;
+        if (!disc.has(v)) {
+          dfsBridge(v, u);
+          low.set(u, Math.min(low.get(u)!, low.get(v)!));
+          if (low.get(v)! <= disc.get(u)!) {
+            ringAtoms.add(u);
+            ringAtoms.add(v);
+          }
+        } else {
+          low.set(u, Math.min(low.get(u)!, disc.get(v)!));
+          ringAtoms.add(u);
+          ringAtoms.add(v);
+        }
+      }
+    };
+    for (const a of atoms) {
+      if (!disc.has(a.id)) dfsBridge(a.id, -1);
+    }
+
+    // 2. 划分连通分量（确保 Na₂SO₄、KAl(SO₄)₂ 等多碎片盐类的 SO₄²⁻ 照常触发）
+    const compOf = new Map<number, number[]>();
+    const visitedComp = new Set<number>();
+    for (const a of atoms) {
+      if (visitedComp.has(a.id)) continue;
+      const comp: number[] = [];
+      const queue = [a.id];
+      visitedComp.add(a.id);
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        comp.push(cur);
+        for (const nb of adj.get(cur) ?? []) {
+          if (!visitedComp.has(nb)) {
+            visitedComp.add(nb);
+            queue.push(nb);
+          }
+        }
+      }
+      for (const id of comp) compOf.set(id, comp);
+    }
+
+    // 3. 基准键长取全图中位键长（钳制到 [40, 56]）
     const lens: number[] = [];
     for (const b of bonds) {
-      const u = atomMap.get(b.from);
-      const v = atomMap.get(b.to);
-      if (!u || !v) continue;
-      const d = Math.hypot(v.pos_2d[0] - u.pos_2d[0], v.pos_2d[1] - u.pos_2d[1]);
+      const pu = posMap.get(b.from);
+      const pv = posMap.get(b.to);
+      if (!pu || !pv) continue;
+      const d = Math.hypot(pv[0] - pu[0], pv[1] - pu[1]);
       if (d > 4) lens.push(d);
     }
     lens.sort((a, b) => a - b);
     const rawMedian = lens.length > 0 ? lens[Math.floor(lens.length / 2)] : 46;
     const baseLen = Math.max(40, Math.min(56, rawMedian));
 
-    // 高配位自适应键长：保证正 n 边形相邻配体弦长 >= dMin（防止孤对电子/电荷徽章碰撞）
-    const dMin = baseLen * 1.05;
-    const effLen =
-      totalCoord <= 5
-        ? baseLen
-        : totalCoord === 6
-          ? Math.round(baseLen * 1.05)
-          : Math.min(
-              Math.round(baseLen * 1.8),
-              Math.max(baseLen, Math.round(dMin / (2 * Math.sin(Math.PI / totalCoord))))
+    // 辅助：获取从 hub 经由 child 侧可达的完整子树（hub 非环原子，故各分支严格互不相交）
+    const getSubtree = (hubId: number, childId: number): number[] => {
+      const sub: number[] = [];
+      const seen = new Set<number>([hubId, childId]);
+      const q = [childId];
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        sub.push(cur);
+        for (const nb of adj.get(cur) ?? []) {
+          if (!seen.has(nb)) {
+            seen.add(nb);
+            q.push(nb);
+          }
+        }
+      }
+      return sub;
+    };
+
+    const getTotalCoord = (id: number): number => {
+      const a = atomMap.get(id)!;
+      const deg = adj.get(id)?.length ?? 0;
+      const impH = isFullExpanded ? Math.max(0, Math.round(a.implicit_h ?? 0)) : 0;
+      return deg + impH;
+    };
+
+    const isQualifyingHub = (id: number): boolean => {
+      if (ringAtoms.has(id) || stereoAtoms.has(id)) return false;
+      const deg = adj.get(id)?.length ?? 0;
+      if (deg < 2) return false;
+      if (deg >= 4) return true;
+      const totalCoord = getTotalCoord(id);
+      if (isFullExpanded && totalCoord >= 4 && deg >= 3) return true;
+      // 单中心 2/3 配位小分子（仅全展开模式且全分量仅此一中心，不动普通锯齿链）
+      const comp = compOf.get(id) ?? [];
+      if (isFullExpanded && comp.length === deg + 1 && (deg === 2 || deg === 3)) return true;
+      return false;
+    };
+
+    // 4. 找出全部合格中心并按连通分量 BFS 逐个刚体对齐
+    let mutated = false;
+    const processedComps = new Set<number[]>();
+    for (const a of atoms) {
+      const comp = compOf.get(a.id)!;
+      if (processedComps.has(comp)) continue;
+      processedComps.add(comp);
+
+      const hubIds = comp.filter((id) => isQualifyingHub(id));
+      if (hubIds.length === 0) continue;
+
+      // 选总配位数最高者作根中心
+      hubIds.sort((x, y) => getTotalCoord(y) - getTotalCoord(x));
+      const rootHub = hubIds[0];
+
+      // 从 rootHub 做 BFS 确定每个中心在分量树中的入边父节点
+      const parentOf = new Map<number, number | null>();
+      const bfsOrder: number[] = [];
+      const seenBfs = new Set<number>([rootHub]);
+      const qBfs = [rootHub];
+      parentOf.set(rootHub, null);
+      while (qBfs.length > 0) {
+        const cur = qBfs.shift()!;
+        if (isQualifyingHub(cur)) bfsOrder.push(cur);
+        for (const nb of adj.get(cur) ?? []) {
+          if (!seenBfs.has(nb)) {
+            seenBfs.add(nb);
+            parentOf.set(nb, cur);
+            qBfs.push(nb);
+          }
+        }
+      }
+
+      for (const hubId of bfsOrder) {
+        const hub = atomMap.get(hubId)!;
+        const hubPos = posMap.get(hubId)!;
+        const nbs = adj.get(hubId) ?? [];
+        const n = nbs.length;
+        const hasImplicitOnHub = isFullExpanded && (hub.implicit_h ?? 0) > 0;
+        const totalCoord = getTotalCoord(hubId);
+        const parentNb = parentOf.get(hubId) ?? null;
+
+        // 计算各邻居子树规模与是否含环
+        const branchInfo = nbs.map((nbId) => {
+          const sub = getSubtree(hubId, nbId);
+          const hasRing = sub.some((id) => ringAtoms.has(id));
+          const p = posMap.get(nbId)!;
+          const curAng = Math.atan2(p[1] - hubPos[1], p[0] - hubPos[0]);
+          const hasImpH = isFullExpanded && (atomMap.get(nbId)?.implicit_h ?? 0) > 0;
+          const hasNestedHub = sub.some((id) => id !== nbId && isQualifyingHub(id)) || isQualifyingHub(nbId);
+          return { nbId, sub, size: sub.length, hasRing, curAng, hasImpH, hasNestedHub };
+        });
+
+        // 高配位自适应键长：保证正 n 边形相邻配体弦长 >= 1.05 * baseLen
+        const dMin = baseLen * 1.05;
+        const baseEffLen =
+          totalCoord <= 5
+            ? baseLen
+            : totalCoord === 6
+              ? Math.round(baseLen * 1.05)
+              : Math.min(
+                  Math.round(baseLen * 1.8),
+                  Math.max(baseLen, Math.round(dMin / (2 * Math.sin(Math.PI / totalCoord))))
+                );
+
+        // 确定锁定锚定邻居（不旋转其子树，例如 Ph–SO₃⁻ 的苯环或 BFS 上级父链）
+        let lockedNbId: number | null = parentNb;
+        if (lockedNbId === null && totalCoord === 4 && n === 4) {
+          const heavyBranches = branchInfo.filter((b) => b.size > 1 || b.hasRing);
+          if (heavyBranches.length === 1) {
+            lockedNbId = heavyBranches[0].nbId;
+          }
+        }
+
+        // 为可移动邻居分配目标角度
+        const assignments = new Map<number, number>();
+        if (lockedNbId !== null) {
+          const locked = branchInfo.find((b) => b.nbId === lockedNbId)!;
+          const movable = branchInfo
+            .filter((b) => b.nbId !== lockedNbId)
+            .sort((x, y) => {
+              const ax = (x.curAng - locked.curAng + Math.PI * 4) % (Math.PI * 2);
+              const ay = (y.curAng - locked.curAng + Math.PI * 4) % (Math.PI * 2);
+              return ax - ay;
+            });
+          // 其余槽位严格按正多边形等角顺延
+          for (let i = 0; i < movable.length; i++) {
+            assignments.set(
+              movable[i].nbId,
+              locked.curAng + (2 * Math.PI * (i + 1)) / totalCoord
             );
+          }
+        } else if (totalCoord === 4 && n === 4) {
+          const heavyBranches = branchInfo.filter((b) => b.size > 1 || b.hasRing);
+          if (heavyBranches.length === 2) {
+            // 链中 4 配位（如 H₂SO₄、R–SO₂–R'、R–C(CH₃)₂–R'）：两重分支放水平 180°/0°，两轻端基放上下 -90°/90°
+            const sortedHeavy = [...heavyBranches].sort(
+              (x, y) => posMap.get(x.nbId)![0] - posMap.get(y.nbId)![0]
+            );
+            assignments.set(sortedHeavy[0].nbId, Math.PI);
+            assignments.set(sortedHeavy[1].nbId, 0);
+            const leaves = branchInfo
+              .filter((b) => b.nbId !== sortedHeavy[0].nbId && b.nbId !== sortedHeavy[1].nbId)
+              .sort((x, y) => posMap.get(x.nbId)![1] - posMap.get(y.nbId)![1]);
+            assignments.set(leaves[0].nbId, -Math.PI / 2);
+            assignments.set(leaves[1].nbId, Math.PI / 2);
+          } else {
+            // 纯对称 4 配位（SO₄²⁻、PO₄³⁻、ClO₄⁻、新戊烷、2-溴-2-甲基丙烷等）：标准正交十字
+            const slots = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+            const sorted = [...branchInfo].sort((x, y) => x.curAng - y.curAng);
+            for (let i = 0; i < sorted.length; i++) {
+              assignments.set(sorted[i].nbId, slots[i]);
+            }
+          }
+        } else if (totalCoord === 4 && n === 3 && hasImplicitOnHub) {
+          // 甲基丙烷型（全展开）：左、右、下放 3 个取代基，正上 (-π/2) 留给中心 CH 的显式 H
+          const slots = [Math.PI, 0, Math.PI / 2];
+          const sorted = [...branchInfo].sort((x, y) => x.curAng - y.curAng);
+          for (let i = 0; i < sorted.length; i++) {
+            assignments.set(sorted[i].nbId, slots[i]);
+          }
+        } else {
+          // 2/3/5/6/7/8+ 配位等角正多边形辐射
+          const slots =
+            totalCoord === 2
+              ? (hub.lone_pairs ?? 0) > 0
+                ? [Math.PI / 6, (5 * Math.PI) / 6]
+                : [Math.PI, 0]
+              : totalCoord === 3
+                ? [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]
+                : Array.from(
+                    { length: n },
+                    (_, i) => -Math.PI / 2 + (2 * Math.PI * i) / totalCoord
+                  );
+          const sorted = [...branchInfo].sort((x, y) => x.curAng - y.curAng);
+          for (let i = 0; i < sorted.length; i++) {
+            assignments.set(sorted[i].nbId, slots[i % slots.length]);
+          }
+        }
 
-    const cx = hub.pos_2d[0];
-    const cy = hub.pos_2d[1];
-    let targetAngles: number[];
-    if (totalCoord === 2) {
-      targetAngles =
-        (hub.lone_pairs ?? 0) > 0 ? [Math.PI / 6, (5 * Math.PI) / 6] : [Math.PI, 0];
-    } else if (totalCoord === 3) {
-      targetAngles = [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6];
-    } else if (totalCoord === 4 && n === 3 && hasImplicitOnHub) {
-      // 甲基丙烷型：左、右、下放 3 个取代基，正上 (-π/2) 留给中心 CH 的显式 H
-      targetAngles = [Math.PI, 0, Math.PI / 2];
-    } else if (totalCoord === 4 && n === 4) {
-      // 标准正交十字（SO₄²⁻、PO₄³⁻、ClO₄⁻、CH₄、CCl₄、新戊烷等）
-      targetAngles = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
-    } else {
-      // 5 配位正五角星 (72°)、6 配位六角星/八面体投影 (60°)、7+ 均匀径向
-      targetAngles = Array.from(
-        { length: n },
-        (_, i) => -Math.PI / 2 + (2 * Math.PI * i) / totalCoord
-      );
+        // 对每个可移动分支执行刚体旋转 + 平移（保持子树内部键长与环几何完全无损）
+        const anyLigHasImpH = branchInfo.some((b) => b.hasImpH);
+        for (const b of branchInfo) {
+          const targetAng = assignments.get(b.nbId);
+          if (targetAng === undefined) continue;
+          const oldNbPos = posMap.get(b.nbId)!;
+          const curAng = Math.atan2(oldNbPos[1] - hubPos[1], oldNbPos[0] - hubPos[0]);
+          const dAng = targetAng - curAng;
+          const cosD = Math.cos(dAng);
+          const sinD = Math.sin(dAng);
+
+          // 全展开带隐式 H 端基或相邻双高配位中心时适度拉长连接键防碰撞
+          let bondLen = baseEffLen;
+          if (anyLigHasImpH) {
+            bondLen = Math.max(bondLen, Math.round(baseLen * 1.45));
+          }
+          if (b.hasNestedHub && isFullExpanded) {
+            bondLen = Math.max(bondLen, Math.round(baseLen * 1.52));
+          }
+
+          const newNbX = hubPos[0] + Math.cos(targetAng) * bondLen;
+          const newNbY = hubPos[1] + Math.sin(targetAng) * bondLen;
+          for (const wId of b.sub) {
+            const wp = posMap.get(wId)!;
+            const rx = wp[0] - oldNbPos[0];
+            const ry = wp[1] - oldNbPos[1];
+            const nx = newNbX + rx * cosD - ry * sinD;
+            const ny = newNbY + rx * sinD + ry * cosD;
+            posMap.set(wId, [Math.round(nx * 10) / 10, Math.round(ny * 10) / 10]);
+          }
+          mutated = true;
+        }
+      }
     }
 
-    // 按原始极角排序后映射到目标等角位，尽可能保持用户原有旋转顺序
-    const sortedLigIds = [...ligIds].sort((aId, bId) => {
-      const a = atomMap.get(aId)!;
-      const b = atomMap.get(bId)!;
-      return (
-        Math.atan2(a.pos_2d[1] - cy, a.pos_2d[0] - cx) -
-        Math.atan2(b.pos_2d[1] - cy, b.pos_2d[0] - cx)
-      );
-    });
-
-    // 若是甲基丙烷型（n=3 + 1 H）或带隐式 H 的全展开端基，适当拉长重键以免 -CH₃ 展开 H 后碰撞
-    const ligHasImplicitH =
-      isFullExpanded && sortedLigIds.some((id) => (atomMap.get(id)?.implicit_h ?? 0) > 0);
-    const finalLen = ligHasImplicitH ? Math.max(effLen, Math.round(baseLen * 1.48)) : effLen;
-
-    const newPos = new Map<number, [number, number]>();
-    for (let i = 0; i < sortedLigIds.length; i++) {
-      const ang = targetAngles[i % targetAngles.length];
-      newPos.set(sortedLigIds[i], [
-        Math.round((cx + Math.cos(ang) * finalLen) * 10) / 10,
-        Math.round((cy + Math.sin(ang) * finalLen) * 10) / 10,
-      ]);
-    }
-
+    if (!mutated) return input;
     return {
       ...input,
       atoms: input.atoms.map((a) => {
-        const p = newPos.get(a.id);
+        const p = posMap.get(a.id);
         return p ? { ...a, pos_2d: p } : a;
       }),
     };
   };
 
-  workingGraph = applyRadialStarLayoutForDisplay(workingGraph, mode === 'all');
+  workingGraph = applyAcyclicHighCoordLayoutForDisplay(workingGraph, mode === 'all');
 
   if (mode === 'none') return workingGraph;
 

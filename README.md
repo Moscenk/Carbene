@@ -39,7 +39,9 @@
 
 ![Carbene v0.9.9 瑞士包豪斯架构：Cloudflare Pages + D1 56.7 万物质库、全平台 31+1 ONNX 推理矩阵、VSEPR/GHS 严谨度升级与三端分级](docs/assets/editions-architecture-v099.png)
 
-![Carbene v0.9.9 瑞士包豪斯暖白工作台：无箭头极简顶栏（空格全显搜索 · 收藏夹 · 工具箱 · 保存/导出多格式 · 设置）、左下纯文字操作坞（含外观显示与新版图文说明书）及右下八象限漫游与直编缩放坞](docs/assets/screenshot-carbene-route.png)
+![Carbene v1.0.0-beta.4 瑞士包豪斯暖白工作台：统一字体极简顶栏（搜索 · 收藏夹 · 组件 · 工具箱 · 草稿纸 · AI · 保存/导出 · 设置）、2D 五档氢显示（智能/全展开/杂原子/全合并/自定义）与高配位正交/径向排布](docs/assets/screenshot-carbene-route.png)
+
+![Carbene v1.0.0-beta.4 2D 高配位正交/径向排布与离域离子规范化核验（SO₄²⁻、Na₂SO₄、2-溴-2-甲基丙烷、甲基丙烷智能/全展开、H₂SO₄、SF₆、IF₇、环癸五烯环内 H 避碰）](docs/assets/screenshot-2d-coordination-v100.png)
 
 ![Carbene v0.9.9 全新 5 标签页浅色包豪斯图文说明书：画布与漫游 · 绘制与编辑 · 反应推演 · 工具库 · 快捷键与版本对照](docs/assets/screenshot-manual.png)
 
@@ -60,6 +62,20 @@
 Carbene 把**画分子、查物性、推机理、算热力学与投料、导出实验单、看 3D 与波谱**放进同一个窗口，默认完全在本地运行、不强制联网、不绑定云账号。
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
+
+### v1.0.0-beta.4 新特性亮点（2D 高配位正交/径向排布 · 离域离子规范化 · Joback–Reid 熔沸点模型 · 3D 显式氢与多元素构建 · DirectML GPU 加速）
+- **全模式非环高配位正多边形均匀排布 + 复合结构子树刚体对齐（`geometry.ts`）**：
+  - 统一按非环中心当前可见显式连接数自动规整：**4 配位 `90°` 正交十字**（`SO₄²⁻`、`Na₂SO₄`、`H₂SO₄`、新戊烷、`2-溴-2-甲基丙烷`、全展开甲基丙烷等）、**5 配位 `72°` 正五角星**（`PCl₅`、`Fe(CO)₅`）、**6 配位 `60°` 六角星/八面体投影**（`SF₆`、`[Fe(CN)₆]⁴⁻`）、**7+ 配位 `360°/n` + 自适应弦长拉长**（`IF₇`、`[Mo(CN)₈]⁴⁻`）；
+  - 借助 Tarjan 桥边检测严格保护普通环、桥环、螯合环与手性立体中心，仅对非环高配位中心执行子树刚体旋转平移，同时修复环癸五烯（`C₁₀H₁₀`）环内反式 `C–H` 碰撞。
+- **离域离子化学一致性与虚线对称偏移（`MoleculeSvg.tsx`）**：
+  - 开启离域 π 键时，对 `SO₄²⁻`、`CO₃²⁻`、`NO₃⁻`、`RCOO⁻` 等非环离域基团自动均分端基分数电荷徽章（`½−`、`⅔−`、`⅓−`、`¼−`、`¾−`）并统一孤对电子计数；
+  - 放射状离域键统一以「中心 → 端基」顺时针 `90°` 确定法向，实线与虚线对称偏移 `±2.6px` 严格居中于键轴线。
+- **L2 熔沸点估算升级为 Joback–Reid 基团贡献法 + Stein–Brown 高温修正（`physicalStateEngine.ts`）**：
+  - 替换原简化经验算式，引入 Tarjan 桥边环检测、`-COOH` / `-COO-` / `-NO₂` / `-C≡N` 复合基团与 C/O/N/F/Cl/Br/I/S/Si/P 环内/环外增量，并在 `Tb > 700 K` 启用 Stein–Brown 修正；重原子覆盖率低于 75% 时回退校准经验式并在说明中标明所用模型。
+- **3D 编辑器与桌面端 DirectML GPU 实装**：
+  - 3D 编辑器移除默认棱柱烷/默认碳偏置，新增 8 元素快速起手（`H/C/N/O/P/S/Cl/Fe`）与左侧 `H/I/Na/Cu` 元素格；默认开启「显示氢」实时 VSEPR 隐式氢渲染；「3D 弛豫」统一更名为「规范化」并自动居中重算视角；
+  - 桌面端实装 **Microsoft.ML.OnnxRuntime.DirectML（1.24.4）** 共享执行提供器，全面接入 ReactionT5、GraphEdit-BE 与 31 个 ONNX GNN 套件（无支持设备时自动无感回退 CPU）；
+  - 设置弹窗将「画布与编辑设置」与「计算与加速设置」解耦；2D 氢显示五档重命名为 `智能 | 全展开 | 杂原子 | 全合并 | 自定义`；顶栏全部 11 枚按钮字体与排布统一规范。
 
 ### v0.9.11 新特性亮点（Vilsmeier 酰胺活化 · 闭壳层离散价态与 C–F/三元环硬门控 · 单组分溶剂/分解推演 · 审计无误报）
 - **一阶段确定性 Vilsmeier 型酰胺活化引擎（`DMF + Tf₂O / POCl₃ / SOCl₂ / (COCl)₂`）**：
@@ -404,6 +420,17 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**, with a [GitHub Pages mirror](https://moscenk.github.io/Carbene/)) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v1.0.0-beta.4
+
+- **Uniform 2D High-Coordination Polygon Layout & Acyclic Subtree Rigid Alignment (`geometry.ts`)**:
+  - Automatically lays out acyclic centers with `>= 4` visible bonds across all hydrogen display modes (`90°` orthogonal cross for 4-coord `SO₄²⁻`/`Na₂SO₄`/`H₂SO₄`/neopentane/`t-BuBr`/expanded isobutane, `72°` for 5-coord, `60°` octahedral 2D projection for 6-coord `SF₆`/`[Fe(CN)₆]⁴⁻`, and `360°/n` with adaptive chord-length scaling for 7+ coord `IF₇`/`[Mo(CN)₈]⁴⁻`), while strictly preserving rings, bridges, chelates, and chiral stereocenters; also resolves inner-ring trans `C–H` collisions (e.g. cyclodecapentaene).
+- **Delocalized Ion Consistency & Centered Dashed Bonds (`MoleculeSvg.tsx`)**:
+  - Equalizes fractional formal charge badges (`½−`, `⅔−`, `⅓−`, `¼−`, `¾−`) and lone-pair counts across equivalent terminal atoms in acyclic delocalized ions (`SO₄²⁻`, `CO₃²⁻`, `NO₃⁻`, `RCOO⁻`), with rotationally consistent clockwise normals and symmetric `±2.6px` centered solid/dashed bond offsets.
+- **Joback–Reid + Stein–Brown L2 Melting/Boiling Point Model (`physicalStateEngine.ts`)**:
+  - Replaces the legacy heuristic formula with full Joback–Reid group-contribution increments (Tarjan ring detection + compound `-COOH`/`-COO-`/`-NO₂`/`-C≡N` groups + Stein–Brown `Tb > 700 K` correction) and calibrated fallback when heavy-atom coverage is `< 75%`.
+- **3D Builder, DirectML GPU Acceleration & UI Polish**:
+  - Removes default prismane/carbon bias in 3D empty state, adds `H` + 8-element starter & default-on real-time VSEPR hydrogen display, unifies 3D normalization (`规范化`) with origin centering, wires native **DirectML GPU** execution across ReactionT5, GraphEdit-BE, and all 31 ONNX GNNs, splits canvas vs. compute settings, renames 2D hydrogen presets (`智能 | 全展开 | 杂原子 | 全合并 | 自定义`), and unifies topbar button typography.
 
 ### What's New in v0.9.9
 
