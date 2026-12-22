@@ -476,7 +476,7 @@ export const TopToolbar: React.FC = () => {
                 ref={newBtnRef}
                 type="button"
                 onClick={() => toggleHeaderMenu('new')}
-                className={`inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
                   openMenu === 'new' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
                 }`}
                 title="新建节点（2D / 3D）、画布或项目"
@@ -487,7 +487,7 @@ export const TopToolbar: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleOpenFile()}
-                className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
+                className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium"
                 title="打开 .cproj 项目 / .r2c / .chemdoc / .mol / .sdf / Smart-PNG / Smart-SVG"
               >
                 <FolderOpen className="w-3.5 h-3.5" />
@@ -497,7 +497,7 @@ export const TopToolbar: React.FC = () => {
                 ref={saveBtnRef}
                 type="button"
                 onClick={() => toggleHeaderMenu('save')}
-                className={`inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
                   openMenu === 'save' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
                 }`}
               >
@@ -508,7 +508,7 @@ export const TopToolbar: React.FC = () => {
                 ref={exportBtnRef}
                 type="button"
                 onClick={() => toggleHeaderMenu('export')}
-                className={`cb-topbar-hide-mobile inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
+                className={`cb-topbar-hide-mobile inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
                   openMenu === 'export' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
                 }`}
               >
@@ -521,7 +521,7 @@ export const TopToolbar: React.FC = () => {
                   setOpenMenu(null);
                   setShowThemeModal(true);
                 }}
-                className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors"
+                className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors"
                 title="主题配色、界面缩放、引擎与组件及配置文件"
               >
                 <Settings className="w-3.5 h-3.5 shrink-0" />
@@ -1026,7 +1026,7 @@ export const TopToolbar: React.FC = () => {
             ref={favBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('favorites')}
-            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-2.5 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'favorites' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
             title="常用物质收藏夹（随配置文件保存）"
@@ -1129,7 +1129,7 @@ export const TopToolbar: React.FC = () => {
             ref={compBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('components')}
-            className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'components' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
             title="画布附加组件开关（多功能查看器 · 实验计算 · 草稿纸 · 批量表）"
@@ -1221,7 +1221,7 @@ export const TopToolbar: React.FC = () => {
             ref={toolsBtnRef}
             type="button"
             onClick={() => toggleHeaderMenu('tools')}
-            className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
               openMenu === 'tools' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
             }`}
             title="化学工具箱（周期表 · 百科 · 逆合成 · 实验模拟 · 量子计算 · 识图）"
@@ -1389,7 +1389,7 @@ export const TopToolbar: React.FC = () => {
             setOpenMenu(null);
             toggleScratchpad();
           }}
-          className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+          className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
             showScratchpad ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
           }`}
           title="打开/关闭项目草稿纸（按画布分目录记录笔记、手绘与贴图）"
@@ -1405,7 +1405,7 @@ export const TopToolbar: React.FC = () => {
             setOpenMenu(null);
             toggleCopilotDrawer();
           }}
-          className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
+          className={`inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium transition-colors ${
             showCopilotDrawer ? 'cb-btn-ghost-active font-semibold' : 'cb-btn-ghost'
           }`}
           title="打开 / 关闭 AI 化学助手"
@@ -1417,7 +1417,7 @@ export const TopToolbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setCommandPaletteOpen(true)}
-          className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium"
+          className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-[calc(0.75rem*var(--cb-text-scale))] font-sans font-medium"
           title="打开控制台 (Ctrl/Cmd + K)"
         >
           <Terminal className="w-3.5 h-3.5 shrink-0" />

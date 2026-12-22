@@ -938,10 +938,10 @@ export function resolvePhysicalState(
   const dipoleBpBonus = carbonylCount >= 2 ? 60 : carbonylCount === 1 ? 28 : 0;
   const dipoleMpBonus = carbonylCount >= 2 ? 55 : carbonylCount === 1 ? 15 : 0;
   const bpEst = Math.round(
-    -155 + 2.45 * Math.pow(mw, 0.75) + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + 3.5 * heavyCount + ringBpBonus + dipoleBpBonus + heavyHalogenBpBonus
+    -235 + 20.0 * Math.pow(mw, 0.55) + 9.5 * heavyCount + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + ringBpBonus + dipoleBpBonus + heavyHalogenBpBonus
   );
   const mpEst = Math.round(
-    bpEst - Math.max(45, 130 - 12 * hbdEst - 4 * Math.min(8, heavyCount)) + ringMpBonus + dipoleMpBonus
+    bpEst - Math.max(55, 145 - 12 * hbdEst - 3 * Math.min(8, heavyCount)) + ringMpBonus + dipoleMpBonus
   );
   const waterSolEst = (hbdEst >= 1 || polarAtoms >= 2) && mw <= 180 && ringCount <= 1;
   const st = decideStateFromPoints(fKey, tempC, solvent, mpEst, bpEst, waterSolEst);
