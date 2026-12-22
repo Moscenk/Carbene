@@ -142,14 +142,48 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
   // 全碳烯丙基自由基（CH₂=CH–CH₂·）由 Hückel MO 决定 SOMO 节面在中心碳、自旋密度在两端碳，严禁误迁至中心碳。
   const delocRadicalCenterIds = new Set<number>();
   const delocRadicalTerminalIds = new Set<number>();
+  // 离域大 π 键下等价端基杂原子的电荷与孤对电子均分（消除如 SO₄²⁻ 4 条等价离域键却只标 2 个 ⊖ 与 3/2 混排孤对电子的矛盾）
+  const delocSharedChargeMap = new Map<number, { text: string; isPositive: boolean }>();
+  const delocEqualLpMap = new Map<number, number>();
+  const formatSharedChargeText = (netQ: number, count: number): string => {
+    const absQ = Math.abs(netQ);
+    const sign = netQ > 0 ? '+' : '−';
+    const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+    const g = gcd(absQ, count);
+    const num = absQ / g;
+    const den = count / g;
+    if (den === 1) return num === 1 ? sign : `${num}${sign}`;
+    if (num === 1 && den === 2) return `½${sign}`;
+    if (num === 1 && den === 3) return `⅓${sign}`;
+    if (num === 2 && den === 3) return `⅔${sign}`;
+    if (num === 1 && den === 4) return `¼${sign}`;
+    if (num === 3 && den === 4) return `¾${sign}`;
+    return `${num}/${den}${sign}`;
+  };
   if (showDelocalizedPi && delocalizedPi) {
     for (const grp of delocalizedPi.acyclicGroups) {
       const center = atomMap.get(grp.centerAtomId);
-      if (!center || center.atomic_num === 6 || (center.radical_electrons ?? 0) > 0) continue;
       const terms = grp.atomIds
         .filter((id) => id !== grp.centerAtomId)
         .map((id) => atomMap.get(id))
         .filter((x): x is AtomNode => Boolean(x));
+      if (terms.length >= 2) {
+        const charges = terms.map((t) => t.formal_charge ?? 0);
+        const allSameCharge = charges.every((q) => q === charges[0]);
+        const sumQ = charges.reduce((s, q) => s + q, 0);
+        if (!allSameCharge && sumQ !== 0) {
+          const sharedText = formatSharedChargeText(sumQ, terms.length);
+          for (const t of terms) {
+            delocSharedChargeMap.set(t.id, { text: sharedText, isPositive: sumQ > 0 });
+          }
+          // 所有等价端基统一显示最小局域孤对电子数（非成键 σ/p 孤对），π 电子由离域虚线表达
+          const minLp = Math.min(...terms.map((t) => Math.max(0, t.lone_pairs ?? 0)));
+          for (const t of terms) {
+            delocEqualLpMap.set(t.id, minLp);
+          }
+        }
+      }
+      if (!center || center.atomic_num === 6 || (center.radical_electrons ?? 0) > 0) continue;
       const radTerm = terms.find((t) => (t.radical_electrons ?? 0) === 1);
       if (radTerm && terms.length >= 2) {
         delocRadicalCenterIds.add(center.id);
@@ -251,18 +285,22 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
     const layout = computeAtomLabelLayout(a, nb.coords, nb.orders, showSkeletonCarbon);
     labelLayouts.set(a.id, layout);
     if (showLonePairs) {
+      const equalizedLp = delocEqualLpMap.get(a.id);
       const effectiveAtom: AtomNode = delocRadicalCenterIds.has(a.id)
         ? { ...a, radical_electrons: 1, lone_pairs: 0 }
         : delocRadicalTerminalIds.has(a.id)
           ? { ...a, radical_electrons: 0, lone_pairs: Math.max(2, a.lone_pairs) }
-          : a;
+          : equalizedLp !== undefined
+            ? { ...a, lone_pairs: equalizedLp }
+            : a;
       lonePairsByAtom.set(a.id, computeLonePairDots(effectiveAtom, nb.coords, 18, layout.hPlacement));
     }
-    if (a.formal_charge !== 0) {
+    if (a.formal_charge !== 0 || delocSharedChargeMap.has(a.id)) {
+      const sharedInfo = delocSharedChargeMap.get(a.id);
       badgeRequests.push({
         atomId: a.id,
         kind: 'charge',
-        width: 15,
+        width: sharedInfo && sharedInfo.text.length >= 3 ? 19 : 15,
         height: 15,
         baseRadius: 17,
         preferAngle: -Math.PI / 4,
@@ -1592,26 +1630,33 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               );
             })}
 
-            {/* 形式电荷徽章（统一 2D 避碰布局，受外观显示栏开关控制） */}
-            {showFormalCharges && chargeText && chargePos && (
-              <g transform={`translate(${chargePos.x}, ${chargePos.y})`} className="pointer-events-none">
-                <circle
-                  r={7.5}
-                  fill={atom.formal_charge > 0 ? '#0284c7' : '#e11d48'}
-                  stroke="#0b1120"
-                  strokeWidth={1.2}
-                />
-                <text
-                  y={3.5}
-                  textAnchor="middle"
-                  fill="#ffffff"
-                  fontSize={10}
-                  fontWeight={700}
-                >
-                  {chargeText}
-                </text>
-              </g>
-            )}
+            {/* 形式电荷徽章（统一 2D 避碰布局；开启离域大 π 键时等价端基自动显示均分电荷如 ½⁻） */}
+            {showFormalCharges && (() => {
+              const sharedInfo = delocSharedChargeMap.get(atom.id);
+              const badgeTxt = sharedInfo ? sharedInfo.text : chargeText;
+              const isPos = sharedInfo ? sharedInfo.isPositive : atom.formal_charge > 0;
+              if (!badgeTxt || !chargePos) return null;
+              const isFrac = badgeTxt.length >= 3;
+              return (
+                <g transform={`translate(${chargePos.x}, ${chargePos.y})`} className="pointer-events-none">
+                  <circle
+                    r={isFrac ? 9 : 7.5}
+                    fill={isPos ? '#0284c7' : '#e11d48'}
+                    stroke="#0b1120"
+                    strokeWidth={1.2}
+                  />
+                  <text
+                    y={3.2}
+                    textAnchor="middle"
+                    fill="#ffffff"
+                    fontSize={isFrac ? 8.2 : 10}
+                    fontWeight={700}
+                  >
+                    {badgeTxt}
+                  </text>
+                </g>
+              );
+            })()}
 
             {/* 热图数值标注：电荷模式显示部分电荷，f-/f+ 模式显示对应福井指数（纳入统一 2D 避碰布局） */}
             {activeHeatmapMode === 'gasteiger' && typeof partialQ === 'number' && (() => {

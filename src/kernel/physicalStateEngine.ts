@@ -923,26 +923,269 @@ export function resolvePhysicalState(
     }
   }
   const ringCount = Math.max(0, heavyBonds.length - heavyCount + components);
-  const carbonylCount = heavyBonds.filter((b) => {
-    if (b.order !== 2) return false;
-    const a1 = graph.atoms.find((a) => a.id === b.from);
-    const a2 = graph.atoms.find((a) => a.id === b.to);
-    return (a1?.atomic_num === 6 && a2?.atomic_num === 8) || (a1?.atomic_num === 8 && a2?.atomic_num === 6);
-  }).length;
-  const clCount = graph.atoms.filter((a) => a.atomic_num === 17).length;
-  const brCount = graph.atoms.filter((a) => a.atomic_num === 35).length;
-  const iCount = graph.atoms.filter((a) => a.atomic_num === 53).length;
-  const heavyHalogenBpBonus = clCount * 32 + brCount * 62 + iCount * 95;
-  const ringBpBonus = ringCount >= 3 ? 95 : ringCount === 2 ? 55 : ringCount === 1 ? 22 : 0;
-  const ringMpBonus = ringCount >= 3 ? 115 : ringCount === 2 ? 55 : ringCount === 1 ? 15 : 0;
-  const dipoleBpBonus = carbonylCount >= 2 ? 60 : carbonylCount === 1 ? 28 : 0;
-  const dipoleMpBonus = carbonylCount >= 2 ? 55 : carbonylCount === 1 ? 15 : 0;
-  const bpEst = Math.round(
-    -235 + 20.0 * Math.pow(mw, 0.55) + 9.5 * heavyCount + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + ringBpBonus + dipoleBpBonus + heavyHalogenBpBonus
-  );
-  const mpEst = Math.round(
-    bpEst - Math.max(55, 145 - 12 * hbdEst - 3 * Math.min(8, heavyCount)) + ringMpBonus + dipoleMpBonus
-  );
+
+  // ── L2A: Joback–Reid 基团贡献法 + Stein–Brown 沸点校正（有机/共价主族分子） ──
+  // 参考：Joback & Reid (1987), Chem. Eng. Commun. 57, 233–243；Stein & Brown (1994)
+  // 公式：Tb = 198.2 + ΣΔTb (K)；Tm = 122.5 + ΣΔTm (K)
+  const estimateJobackReid = (): { tbC: number; tmC: number; groups: number; coverage: number } | null => {
+    const atomById = new Map(graph.atoms.map((a) => [a.id, a]));
+    const incBonds = new Map<number, typeof heavyBonds>();
+    for (const a of heavyAtoms) incBonds.set(a.id, []);
+    for (const b of heavyBonds) {
+      incBonds.get(b.from)?.push(b);
+      incBonds.get(b.to)?.push(b);
+    }
+
+    // 精确检测属于任意环的原子（通过重原子图的简单环/双连通分量判定：桥边外的重原子均在环上）
+    const inRingAtoms = new Set<number>();
+    if (ringCount > 0) {
+      const disc = new Map<number, number>();
+      const low = new Map<number, number>();
+      const bridgeEdges = new Set<number>();
+      let timer = 0;
+      const dfs = (u: number, parentBondId: number) => {
+        timer += 1;
+        disc.set(u, timer);
+        low.set(u, timer);
+        for (const b of incBonds.get(u) ?? []) {
+          if (b.id === parentBondId) continue;
+          const v = b.from === u ? b.to : b.from;
+          if (!disc.has(v)) {
+            dfs(v, b.id);
+            low.set(u, Math.min(low.get(u)!, low.get(v)!));
+            if (low.get(v)! > disc.get(u)!) {
+              bridgeEdges.add(b.id);
+            }
+          } else {
+            low.set(u, Math.min(low.get(u)!, disc.get(v)!));
+          }
+        }
+      };
+      for (const a of heavyAtoms) {
+        if (!disc.has(a.id)) dfs(a.id, -1);
+      }
+      for (const b of heavyBonds) {
+        if (!bridgeEdges.has(b.id)) {
+          inRingAtoms.add(b.from);
+          inRingAtoms.add(b.to);
+        }
+      }
+    }
+
+    // 每个重原子的显式+隐式氢总数
+    const totalH = (a: typeof heavyAtoms[number]): number => {
+      let expH = 0;
+      for (const b of graph.bonds) {
+        const otherId = b.from === a.id ? b.to : b.to === a.id ? b.from : -1;
+        if (otherId >= 0 && atomById.get(otherId)?.atomic_num === 1) expH += 1;
+      }
+      return Math.max(0, (a.implicit_h ?? 0) + expH);
+    };
+
+    const used = new Set<number>();
+    let sumTb = 0;
+    let sumTm = 0;
+    let groupCount = 0;
+
+    // 1) 优先识别复合官能团（-COOH、-COO-、-NO2、-C≡N）
+    for (const a of heavyAtoms) {
+      if (used.has(a.id)) continue;
+      const bs = incBonds.get(a.id) ?? [];
+      if (a.atomic_num === 6) {
+        const dblO = bs.find((b) => {
+          if (b.order !== 2) return false;
+          const o = atomById.get(b.from === a.id ? b.to : b.from);
+          return o?.atomic_num === 8 && !used.has(o.id);
+        });
+        const sglO = bs.find((b) => {
+          if (b.order !== 1) return false;
+          const o = atomById.get(b.from === a.id ? b.to : b.from);
+          return o?.atomic_num === 8 && !used.has(o.id) && (incBonds.get(o.id)?.length ?? 0) <= 2;
+        });
+        if (dblO && sglO) {
+          const o1 = atomById.get(dblO.from === a.id ? dblO.to : dblO.from)!;
+          const o2 = atomById.get(sglO.from === a.id ? sglO.to : sglO.from)!;
+          const o2Deg = incBonds.get(o2.id)?.length ?? 0;
+          if (o2Deg === 1 && totalH(o2) >= 1) {
+            // -COOH 羧基
+            sumTb += 169.09; sumTm += 155.50;
+            used.add(a.id); used.add(o1.id); used.add(o2.id);
+            groupCount += 1;
+            continue;
+          }
+          if (o2Deg === 2 && !inRingAtoms.has(a.id)) {
+            // -COO- 酯基
+            sumTb += 81.10; sumTm += 53.60;
+            used.add(a.id); used.add(o1.id); used.add(o2.id);
+            groupCount += 1;
+            continue;
+          }
+        }
+        const tplN = bs.find((b) => {
+          if (b.order !== 3) return false;
+          const n = atomById.get(b.from === a.id ? b.to : b.from);
+          return n?.atomic_num === 7 && !used.has(n.id);
+        });
+        if (tplN) {
+          const nAtom = atomById.get(tplN.from === a.id ? tplN.to : tplN.from)!;
+          // -C≡N 氰基
+          sumTb += 125.66; sumTm += 59.89;
+          used.add(a.id); used.add(nAtom.id);
+          groupCount += 1;
+          continue;
+        }
+      }
+      if (a.atomic_num === 7 && bs.length >= 2) {
+        const os = bs
+          .map((b) => atomById.get(b.from === a.id ? b.to : b.from))
+          .filter((o): o is typeof heavyAtoms[number] => Boolean(o && o.atomic_num === 8 && !used.has(o.id) && (incBonds.get(o.id)?.length ?? 0) === 1));
+        if (os.length === 2) {
+          // -NO2 硝基
+          sumTb += 152.54; sumTm += 127.24;
+          used.add(a.id); used.add(os[0].id); used.add(os[1].id);
+          groupCount += 1;
+          continue;
+        }
+      }
+    }
+
+    // 2) 逐原子累加 Joback 基团增量
+    for (const a of heavyAtoms) {
+      if (used.has(a.id)) continue;
+      const z = a.atomic_num;
+      const bs = incBonds.get(a.id) ?? [];
+      const h = totalH(a);
+      const isRing = inRingAtoms.has(a.id);
+      const hasArom = bs.some((b) => b.is_aromatic);
+      const dblCount = bs.filter((b) => b.order === 2).length;
+      const tplCount = bs.filter((b) => b.order === 3).length;
+      let matched = true;
+
+      if (z === 6) {
+        if (isRing) {
+          if (hasArom || dblCount >= 1) {
+            if (h >= 1) { sumTb += 26.73; sumTm += 8.13; }       // =CH- (ring)
+            else { sumTb += 31.01; sumTm += 37.02; }             // =C< (ring)
+          } else {
+            if (h >= 2) { sumTb += 27.15; sumTm += 7.75; }       // -CH2- (ring)
+            else if (h === 1) { sumTb += 21.78; sumTm += 19.88; }// >CH- (ring)
+            else { sumTb += 21.32; sumTm += 60.15; }             // >C< (ring)
+          }
+        } else {
+          const dblO = bs.some((b) => b.order === 2 && atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 8);
+          if (dblO) {
+            if (h >= 1) { sumTb += 94.97; sumTm += 75.97; }      // -CHO (with O counted below as skip)
+            else { sumTb += 76.75; sumTm += 61.20; }             // >C=O (non-ring)
+          } else if (tplCount >= 1) {
+            if (h >= 1) { sumTb += 9.20; sumTm += -11.18; }      // ≡CH
+            else { sumTb += 27.38; sumTm += 64.32; }             // ≡C-
+          } else if (dblCount >= 2) {
+            sumTb += 26.15; sumTm += 17.78;                      // =C=
+          } else if (dblCount === 1) {
+            if (h >= 2) { sumTb += 18.18; sumTm += -4.32; }      // =CH2
+            else if (h === 1) { sumTb += 24.96; sumTm += 8.73; } // =CH-
+            else { sumTb += 24.14; sumTm += 11.14; }             // =C<
+          } else {
+            if (h >= 3) { sumTb += 23.58; sumTm += -5.10; }      // -CH3
+            else if (h === 2) { sumTb += 22.88; sumTm += 11.27; }// -CH2-
+            else if (h === 1) { sumTb += 21.74; sumTm += 12.64; }// >CH-
+            else { sumTb += 18.25; sumTm += 46.43; }             // >C<
+          }
+        }
+      } else if (z === 8) {
+        const bondedC = bs.find((b) => atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 6);
+        const isCarbonylO = bs.length === 1 && bs[0].order === 2 && bondedC;
+        if (isCarbonylO && bondedC) {
+          const cAtom = atomById.get(bondedC.from === a.id ? bondedC.to : bondedC.from)!;
+          if (!inRingAtoms.has(cAtom.id)) {
+            // 醛/酮的 =O 已计入对应 C 的 -CHO / >C=O 基团
+            matched = true;
+          } else {
+            sumTb += 76.75; sumTm += 61.20;
+          }
+        } else if (h >= 1) {
+          const cNb = bondedC ? atomById.get(bondedC.from === a.id ? bondedC.to : bondedC.from) : undefined;
+          const isPhenol = Boolean(cNb && inRingAtoms.has(cNb.id) && (incBonds.get(cNb.id) ?? []).some((b) => b.is_aromatic || b.order === 2));
+          if (isPhenol) { sumTb += 76.34; sumTm += 82.83; }      // -OH (phenol)
+          else { sumTb += 92.88; sumTm += 44.45; }               // -OH (alcohol)
+        } else if (isRing) {
+          sumTb += 31.22; sumTm += 23.05;                        // -O- (ring)
+        } else {
+          sumTb += 22.42; sumTm += 22.23;                        // -O- (non-ring)
+        }
+      } else if (z === 7) {
+        if (h >= 2) { sumTb += 73.23; sumTm += 66.89; }          // -NH2
+        else if (h === 1) {
+          if (isRing) { sumTb += 52.82; sumTm += 101.51; }       // -NH- (ring)
+          else { sumTb += 50.17; sumTm += 52.66; }               // -NH- (non-ring)
+        } else {
+          if (isRing) { sumTb += 57.55; sumTm += 68.40; }        // =N- / >N- (ring)
+          else { sumTb += 11.74; sumTm += 48.84; }               // >N- (non-ring)
+        }
+      } else if (z === 9) { sumTb += -0.03; sumTm += -15.78; }   // -F
+      else if (z === 17) { sumTb += 38.13; sumTm += 13.55; }     // -Cl
+      else if (z === 35) { sumTb += 66.86; sumTm += 43.43; }     // -Br
+      else if (z === 53) { sumTb += 93.84; sumTm += 41.69; }     // -I
+      else if (z === 16) {
+        if (h >= 1) { sumTb += 63.56; sumTm += 20.09; }          // -SH
+        else if (isRing) { sumTb += 52.10; sumTm += 79.93; }     // -S- (ring)
+        else { sumTb += 68.78; sumTm += 34.40; }                 // -S- (non-ring)
+      } else if (z === 14) { sumTb += 41.5; sumTm += 28.0; }     // Si
+      else if (z === 15) { sumTb += 56.0; sumTm += 32.0; }       // P
+      else {
+        matched = false;
+      }
+
+      if (matched) {
+        used.add(a.id);
+        groupCount += 1;
+      }
+    }
+
+    if (groupCount === 0 || used.size / Math.max(1, heavyCount) < 0.75) return null;
+    let tbK = 198.2 + sumTb;
+    // Stein–Brown (1994) 高沸点二次校正，抑制大分子 Joback 线性高估
+    if (tbK > 700) {
+      tbK = tbK - 94.84 + 0.5577 * tbK - 0.0007705 * tbK * tbK;
+    }
+    const tmK = 122.5 + sumTm;
+    const tbC = Math.round(tbK - 273.15);
+    const tmC = Math.round(Math.min(tmK - 273.15, tbC - 12));
+    return { tbC, tmC, groups: groupCount, coverage: used.size / Math.max(1, heavyCount) };
+  };
+
+  const joback = heavyCount >= 2 ? estimateJobackReid() : null;
+  let bpEst: number;
+  let mpEst: number;
+  let methodLabel: string;
+
+  if (joback) {
+    bpEst = joback.tbC;
+    mpEst = joback.tmC;
+    methodLabel = `Joback–Reid 基团贡献法（${joback.groups} 个基团）`;
+  } else {
+    const carbonylCount = heavyBonds.filter((b) => {
+      if (b.order !== 2) return false;
+      const a1 = graph.atoms.find((a) => a.id === b.from);
+      const a2 = graph.atoms.find((a) => a.id === b.to);
+      return (a1?.atomic_num === 6 && a2?.atomic_num === 8) || (a1?.atomic_num === 8 && a2?.atomic_num === 6);
+    }).length;
+    const clCount = graph.atoms.filter((a) => a.atomic_num === 17).length;
+    const brCount = graph.atoms.filter((a) => a.atomic_num === 35).length;
+    const iCount = graph.atoms.filter((a) => a.atomic_num === 53).length;
+    const heavyHalogenBpBonus = clCount * 32 + brCount * 62 + iCount * 95;
+    const ringBpBonus = ringCount >= 3 ? 95 : ringCount === 2 ? 55 : ringCount === 1 ? 22 : 0;
+    const ringMpBonus = ringCount >= 3 ? 115 : ringCount === 2 ? 55 : ringCount === 1 ? 15 : 0;
+    const dipoleBpBonus = carbonylCount >= 2 ? 60 : carbonylCount === 1 ? 28 : 0;
+    const dipoleMpBonus = carbonylCount >= 2 ? 55 : carbonylCount === 1 ? 15 : 0;
+    bpEst = Math.round(
+      -235 + 20.0 * Math.pow(mw, 0.55) + 9.5 * heavyCount + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + ringBpBonus + dipoleBpBonus + heavyHalogenBpBonus
+    );
+    mpEst = Math.round(
+      bpEst - Math.max(55, 145 - 12 * hbdEst - 3 * Math.min(8, heavyCount)) + ringMpBonus + dipoleMpBonus
+    );
+    methodLabel = '结构拓扑经验估算';
+  }
   const waterSolEst = (hbdEst >= 1 || polarAtoms >= 2) && mw <= 180 && ringCount <= 1;
   const st = decideStateFromPoints(fKey, tempC, solvent, mpEst, bpEst, waterSolEst);
   return buildResult(
@@ -951,6 +1194,6 @@ export function resolvePhysicalState(
     mpEst,
     bpEst,
     tempC,
-    `结构估算（MW ${mw.toFixed(1)} · HBD ${hbdEst}${ringCount > 0 ? ` · ${ringCount}环` : ''} · 估算 mp ≈ ${mpEst} °C / bp ≈ ${bpEst} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+    `${methodLabel}（MW ${mw.toFixed(1)} · HBD ${hbdEst}${ringCount > 0 ? ` · ${ringCount}环` : ''} · 估算 mp ≈ ${mpEst} °C / bp ≈ ${bpEst} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
   );
 }

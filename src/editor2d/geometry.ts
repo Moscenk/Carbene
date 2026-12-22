@@ -582,10 +582,12 @@ export function expandGraphHydrogensForDisplay(
     }
 
     const clearance = Math.min(minAtomDist, minBondDist);
+    const severeCollisionPenalty = minAtomDist < 17 ? (17 - minAtomDist) * 14 : 0;
     return (
       Math.min(clearance, H_BOND_LEN * 1.4) * 2.2 +
       minAngDiff * 24 -
-      crosses * 160
+      crosses * 160 -
+      severeCollisionPenalty
     );
   };
 
@@ -695,10 +697,14 @@ export function expandGraphHydrogensForDisplay(
         occupiedAngles
       );
 
-      // 当默认位置净空不足时，在局部扇区内微调角度或微缩键长
-      if (bestScore < 55) {
-        const offsets = [0.22, -0.22, 0.44, -0.44, 0.68, -0.68];
-        const lengths = [H_BOND_LEN, Math.max(18, Math.round(H_BOND_LEN * 0.82))];
+      // 当默认位置净空不足（如环癸五烯环内双反式 C–H 碰撞）时，在局部扇区内微调角度并允许进一步缩短键长
+      if (bestScore < 58) {
+        const offsets = [0, 0.22, -0.22, 0.44, -0.44, 0.68, -0.68];
+        const lengths = [
+          H_BOND_LEN,
+          Math.max(18, Math.round(H_BOND_LEN * 0.80)),
+          Math.max(13, Math.round(H_BOND_LEN * 0.58)),
+        ];
         for (const len of lengths) {
           for (const off of offsets) {
             const candAng = baseAng + off;
