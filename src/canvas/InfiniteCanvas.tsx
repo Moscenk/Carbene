@@ -6764,9 +6764,9 @@ export const InfiniteCanvas: React.FC = () => {
                   {(
                     [
                       { id: 'smart', label: '智能' },
-                      { id: 'all', label: '全显' },
+                      { id: 'all', label: '全展开' },
                       { id: 'hetero', label: '杂原子' },
-                      { id: 'none', label: '键线' },
+                      { id: 'none', label: '全合并' },
                       { id: 'custom', label: '自定义' },
                     ] as const
                   ).map((preset) => (
@@ -7697,7 +7697,7 @@ export const InfiniteCanvas: React.FC = () => {
                       <ul className="space-y-1.5 text-slate-300 leading-relaxed">
                         <li>• <strong>搜索与收藏夹</strong>：顶栏输入关键词检索（输入<strong>空格</strong>显示全部候选）；点击星标 ★ 收藏常用物质，随配置文件自动持久化。</li>
                         <li>• <strong>独立「组件」开关</strong>：随时显隐多功能查看器、实验计算、草稿纸、AI 助手与批量 SDF 表；顶栏「保存 / 导出」支持 `.r2c`、SVG、PNG、ELN 实验单与配置文件导入导出。</li>
-                        <li>• <strong>左下角「外观显示」</strong>：切换 2D 原子/氢显示（智能/全展/杂原子/简化/自定义）、孤对电子、手性 R/S、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
+                        <li>• <strong>左下角「外观显示」</strong>：切换 2D 原子/氢显示（智能/全展开/杂原子/全合并/自定义）、孤对电子、手性 R/S、氢键标注、福井热图以及<strong>横竖屏布局</strong>。</li>
                       </ul>
                     </div>
 
