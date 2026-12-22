@@ -6,9 +6,94 @@
  */
 
 import { computeSummary } from './localKernel';
+import { PERIODIC_ELEMENTS, type PeriodicElementRecord } from './periodicTableData';
 import { getAllSubstances, type SubstanceEntry } from './substanceEncyclopedia';
 import type { ChemGraph } from './types';
 import type { SandboxSolvent } from './universalReactionSandbox';
+
+const R_GAS_J = 8.314462618;
+const ELEMENT_BY_Z = new Map<number, PeriodicElementRecord>(PERIODIC_ELEMENTS.map((e) => [e.z, e]));
+const PHYSCHEM_GNN_ELEMENTS = new Set([1, 6, 7, 8, 9, 15, 16, 17, 35, 53]);
+const PHYSCHEM_GNN_CACHE = new Map<string, { mpC: number | null; bpC: number | null }>();
+
+export function isWithinPhyschemGnnAD(graph: ChemGraph): boolean {
+  if (!graph || graph.atoms.length === 0) return false;
+  if (graph.atoms.some((a) => a.formal_charge !== 0)) return false;
+  const heavyAtoms = graph.atoms.filter((a) => a.atomic_num !== 1);
+  if (heavyAtoms.length < 2 || heavyAtoms.length > 48) return false;
+  if (graph.atoms.some((a) => !PHYSCHEM_GNN_ELEMENTS.has(a.atomic_num))) return false;
+  const summary = computeSummary(graph);
+  if (summary.net_charge !== 0 || (summary.mol_weight || 0) > 650) return false;
+  const heavySet = new Set(heavyAtoms.map((a) => a.id));
+  const adj = new Map<number, number[]>();
+  for (const a of heavyAtoms) adj.set(a.id, []);
+  for (const b of graph.bonds) {
+    if (heavySet.has(b.from) && heavySet.has(b.to)) {
+      adj.get(b.from)?.push(b.to);
+      adj.get(b.to)?.push(b.from);
+    }
+  }
+  const seen = new Set<number>([heavyAtoms[0].id]);
+  const stack = [heavyAtoms[0].id];
+  while (stack.length > 0) {
+    const u = stack.pop()!;
+    for (const v of adj.get(u) ?? []) {
+      if (!seen.has(v)) {
+        seen.add(v);
+        stack.push(v);
+      }
+    }
+  }
+  return seen.size === heavyAtoms.length;
+}
+
+export function getPhyschemGnnCacheKey(graph: ChemGraph): string {
+  const summary = computeSummary(graph);
+  const fKey = canonicalFormulaKey(summary.formula);
+  const heavyAtoms = graph.atoms.filter((a) => a.atomic_num !== 1);
+  const heavyIds = new Set(heavyAtoms.map((a) => a.id));
+  const deg = new Map<number, number>();
+  const boSum = new Map<number, number>();
+  for (const a of heavyAtoms) {
+    deg.set(a.id, 0);
+    boSum.set(a.id, 0);
+  }
+  const edgeSig: string[] = [];
+  for (const b of graph.bonds) {
+    if (!heavyIds.has(b.from) || !heavyIds.has(b.to)) continue;
+    deg.set(b.from, (deg.get(b.from) ?? 0) + 1);
+    deg.set(b.to, (deg.get(b.to) ?? 0) + 1);
+    boSum.set(b.from, (boSum.get(b.from) ?? 0) + b.order);
+    boSum.set(b.to, (boSum.get(b.to) ?? 0) + b.order);
+    const a1 = graph.atoms.find((a) => a.id === b.from)?.atomic_num ?? 0;
+    const a2 = graph.atoms.find((a) => a.id === b.to)?.atomic_num ?? 0;
+    const lo = Math.min(a1, a2);
+    const hi = Math.max(a1, a2);
+    edgeSig.push(`${lo}-${b.order}-${hi}`);
+  }
+  const nodeSig = heavyAtoms
+    .map((a) => `${a.atomic_num}:${deg.get(a.id) ?? 0}:${boSum.get(a.id) ?? 0}:${a.implicit_h ?? 0}:${a.is_aromatic ? 1 : 0}`)
+    .sort()
+    .join(',');
+  edgeSig.sort();
+  return `${fKey}|${nodeSig}|${edgeSig.join(',')}`;
+}
+
+export function registerPhyschemGnnEstimate(
+  cacheKey: string,
+  mpC: number | null,
+  bpC: number | null
+): void {
+  if (!cacheKey) return;
+  const cleanMp = mpC !== null && Number.isFinite(mpC) && mpC > -272 ? mpC : null;
+  const cleanBp = bpC !== null && Number.isFinite(bpC) && bpC > -272 ? bpC : null;
+  if (cleanMp === null && cleanBp === null) return;
+  PHYSCHEM_GNN_CACHE.set(cacheKey, { mpC: cleanMp, bpC: cleanBp });
+}
+
+export function clearPhyschemGnnCache(): void {
+  PHYSCHEM_GNN_CACHE.clear();
+}
 
 export type PhysicalStateCode = 's' | 'l' | 'g' | 'aq';
 export type PhysicalStateSource = 'measured' | 'estimated';
@@ -660,14 +745,54 @@ const CURATED_MEASURED_PHYS: Record<string, CuratedMeasuredSpec[]> = {
   ClNaO4: [{ mpC: 468.0, bpC: 550.0, waterSoluble: true, label: 'NaClO₄' }],
 };
 
-function parseTempNumberC(raw: string | undefined): number | null {
-  if (!raw) return null;
-  const s = raw.trim();
-  if (!s || s === '—' || s === '-') return null;
-  const m = /(-?\d+(?:\.\d+)?)/.exec(s);
-  if (!m) return null;
-  const val = parseFloat(m[1]);
-  return Number.isFinite(val) ? val : null;
+interface ParsedTempField {
+  valueC: number | null;
+  isDecomp: boolean;
+  isSublime: boolean;
+}
+
+function parseTempField(raw: string | undefined): ParsedTempField {
+  if (!raw) return { valueC: null, isDecomp: false, isSublime: false };
+  const s = raw.trim().replace(/[−–—]/g, (m) => (m === '−' ? '-' : '–'));
+  if (!s || s === '—' || s === '-' || s === '–') {
+    return { valueC: null, isDecomp: false, isSublime: false };
+  }
+  const isDecomp = /分解|\bdec\.?\b/i.test(s);
+  const isSublime = /升华|\bsubl\.?\b/i.test(s);
+  // 拒绝明显描述溶液/浓度的字符串（如 "通常以 2M THF 溶液使用"、"THF / Et2O 溶液"）
+  if (/溶液|溶剂|\b\d+(?:\.\d+)?\s*M\b/i.test(s) && !/°\s*C|℃|\bK\b/.test(s)) {
+    return { valueC: null, isDecomp, isSublime };
+  }
+  // 优先匹配显式温度范围（如 "92–94 °C"）或带单位温度（如 "18.5 °C" / "300 K"）
+  const rangeMatch = /(?:^|[\s(>~≈约])(-?\d+(?:\.\d+)?)\s*–\s*(-?\d+(?:\.\d+)?)\s*(°\s*C|℃|K)?/i.exec(s);
+  if (rangeMatch) {
+    const a = parseFloat(rangeMatch[1]);
+    const b = parseFloat(rangeMatch[2]);
+    const unit = (rangeMatch[3] ?? 'C').toUpperCase();
+    if (Number.isFinite(a) && Number.isFinite(b)) {
+      const avg = (a + b) * 0.5;
+      const valC = unit === 'K' ? avg - 273.15 : avg;
+      return { valueC: valC > -273.15 ? valC : null, isDecomp, isSublime };
+    }
+  }
+  const unitMatch = /(-?\d+(?:\.\d+)?)\s*(°\s*C|℃|\bK\b)/i.exec(s);
+  if (unitMatch) {
+    const val = parseFloat(unitMatch[1]);
+    const unit = unitMatch[2].toUpperCase();
+    if (Number.isFinite(val)) {
+      const valC = unit === 'K' ? val - 273.15 : val;
+      return { valueC: valC > -273.15 ? valC : null, isDecomp, isSublime };
+    }
+  }
+  // 仅当纯数字位于字符串开头（允许 > / < / ~ / ≈ / 约 前缀）且紧跟空白/结尾/括号，避免误抓取 "分解放 N2" 中的 2
+  const leadMatch = /^[><~≈约\s]*(-?\d+(?:\.\d+)?)(?:\s*$|\s*[（(])/.exec(s);
+  if (leadMatch) {
+    const val = parseFloat(leadMatch[1]);
+    if (Number.isFinite(val) && val > -273.15) {
+      return { valueC: val, isDecomp, isSublime };
+    }
+  }
+  return { valueC: null, isDecomp, isSublime };
 }
 
 function isSolubilityWaterSoluble(sol: string | undefined): boolean | null {
@@ -690,7 +815,9 @@ function getKbIndexes(): { byTitle: Map<string, SubstanceEntry>; byFormula: Map<
     const bf = new Map<string, SubstanceEntry>();
     const formulaCounts = new Map<string, number>();
     for (const entry of all) {
-      const hasMeas = parseTempNumberC(entry.mpC) !== null || parseTempNumberC(entry.bpC) !== null;
+      const mpF = parseTempField(entry.mpC);
+      const bpF = parseTempField(entry.bpC);
+      const hasMeas = mpF.valueC !== null || bpF.valueC !== null || mpF.isDecomp || bpF.isDecomp;
       if (!hasMeas) continue;
       const tKey = stripFormulaSuffixFromTitle(entry.nameZh).toLowerCase();
       if (tKey && !bt.has(tKey)) bt.set(tKey, entry);
@@ -750,14 +877,14 @@ function decideStateFromPoints(
   tempC: number,
   solvent: SandboxSolvent,
   mpC: number,
-  bpC: number,
+  bpC: number | null,
   waterSoluble: boolean,
   gasEscapeC?: number
 ): PhysicalStateCode {
   // 纯水溶剂本身永不标为 (aq)
   if (formulaKey === 'H2O') {
     if (tempC < mpC) return 's';
-    if (tempC >= bpC) return 'g';
+    if (bpC !== null && tempC >= bpC) return 'g';
     return 'l';
   }
   // 仅当水相且处于液态水温度区间 (0..100 °C) 时检查水溶液形态
@@ -767,12 +894,527 @@ function decideStateFromPoints(
     }
   }
   if (tempC < mpC) return 's';
-  if (tempC >= bpC) return 'g';
+  if (bpC !== null && tempC >= bpC) return 'g';
   return 'l';
 }
 
 const ALKALI_METALS = new Set([3, 11, 19, 37, 55]);
-const METAL_ELEMENTS = new Set([3, 4, 11, 12, 13, 19, 20, 22, 24, 25, 26, 27, 28, 29, 30, 37, 38, 46, 47, 50, 55, 56, 78, 79, 80, 82]);
+const ALKALINE_EARTH_METALS = new Set([4, 12, 20, 38, 56]);
+const METAL_ELEMENTS = new Set([
+  3, 4, 11, 12, 13, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+  37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 55, 56,
+  72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83,
+]);
+
+/** 基于元素周期表 vdw 半径（极化率 α ∝ r_vdw^3）推导 Joback 未收录共价元素的基团增量 */
+function vdwGroupDelta(z: number): { dTb: number; dHf: number } {
+  const el = ELEMENT_BY_Z.get(z);
+  const r = el?.vdwRadius ?? (el?.covRadius ? el.covRadius + 65 : 175);
+  const rRatio3 = Math.pow(r / 170, 3); // 相对于碳原子 vdw=170 pm
+  return {
+    dTb: 26.0 * rRatio3,
+    dHf: 2.2 * rRatio3,
+  };
+}
+
+/** 计算共价分子图重原子的连通分量数、环数、相邻表与单质特征 */
+function analyzeHeavyTopology(graph: ChemGraph) {
+  const heavyAtoms = graph.atoms.filter((a) => a.atomic_num !== 1);
+  const heavyCount = heavyAtoms.length;
+  const heavySet = new Set(heavyAtoms.map((a) => a.id));
+  const heavyBonds = graph.bonds.filter((b) => heavySet.has(b.from) && heavySet.has(b.to));
+  const atomById = new Map(graph.atoms.map((a) => [a.id, a]));
+  const incBonds = new Map<number, typeof heavyBonds>();
+  const hAdj = new Map<number, number[]>();
+  for (const a of heavyAtoms) {
+    incBonds.set(a.id, []);
+    hAdj.set(a.id, []);
+  }
+  for (const b of heavyBonds) {
+    incBonds.get(b.from)?.push(b);
+    incBonds.get(b.to)?.push(b);
+    hAdj.get(b.from)?.push(b.to);
+    hAdj.get(b.to)?.push(b.from);
+  }
+  const visited = new Set<number>();
+  let components = 0;
+  for (const a of heavyAtoms) {
+    if (visited.has(a.id)) continue;
+    components += 1;
+    const stack = [a.id];
+    visited.add(a.id);
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      for (const v of hAdj.get(u) ?? []) {
+        if (!visited.has(v)) {
+          visited.add(v);
+          stack.push(v);
+        }
+      }
+    }
+  }
+  const ringCount = Math.max(0, heavyBonds.length - heavyCount + components);
+
+  // 通过 Tarjan 桥边识别属于任意环的重原子
+  const inRingAtoms = new Set<number>();
+  const bridgeEdges = new Set<number>();
+  if (ringCount > 0) {
+    const disc = new Map<number, number>();
+    const low = new Map<number, number>();
+    let timer = 0;
+    const dfs = (u: number, parentBondId: number) => {
+      timer += 1;
+      disc.set(u, timer);
+      low.set(u, timer);
+      for (const b of incBonds.get(u) ?? []) {
+        if (b.id === parentBondId) continue;
+        const v = b.from === u ? b.to : b.from;
+        if (!disc.has(v)) {
+          dfs(v, b.id);
+          low.set(u, Math.min(low.get(u)!, low.get(v)!));
+          if (low.get(v)! > disc.get(u)!) {
+            bridgeEdges.add(b.id);
+          }
+        } else {
+          low.set(u, Math.min(low.get(u)!, disc.get(v)!));
+        }
+      }
+    };
+    for (const a of heavyAtoms) {
+      if (!disc.has(a.id)) dfs(a.id, -1);
+    }
+    for (const b of heavyBonds) {
+      if (!bridgeEdges.has(b.id)) {
+        inRingAtoms.add(b.from);
+        inRingAtoms.add(b.to);
+      }
+    }
+  } else {
+    for (const b of heavyBonds) bridgeEdges.add(b.id);
+  }
+
+  const totalH = (a: typeof heavyAtoms[number]): number => {
+    let expH = 0;
+    for (const b of graph.bonds) {
+      const otherId = b.from === a.id ? b.to : b.to === a.id ? b.from : -1;
+      if (otherId >= 0 && atomById.get(otherId)?.atomic_num === 1) expH += 1;
+    }
+    return Math.max(0, (a.implicit_h ?? 0) + expH);
+  };
+
+  return { heavyAtoms, heavyCount, heavyBonds, atomById, incBonds, hAdj, components, ringCount, inRingAtoms, bridgeEdges, totalH };
+}
+
+/** 计算共价分子图拓扑旋转对称数 σ（基于 3 轮 Weisfeiler–Lehman 轨道等价划分） */
+function estimateSymmetryNumber(topo: ReturnType<typeof analyzeHeavyTopology>): number {
+  const { heavyAtoms, incBonds, totalH, ringCount } = topo;
+  const n = heavyAtoms.length;
+  if (n <= 1) return 1;
+  let labels = new Map<number, string>();
+  for (const a of heavyAtoms) {
+    const bs = incBonds.get(a.id) ?? [];
+    labels.set(a.id, `${a.atomic_num}:${bs.length}:${totalH(a)}:${a.is_aromatic ? 1 : 0}`);
+  }
+  for (let round = 0; round < 3; round++) {
+    const next = new Map<number, string>();
+    for (const a of heavyAtoms) {
+      const nbs = (incBonds.get(a.id) ?? [])
+        .map((b) => {
+          const other = b.from === a.id ? b.to : b.from;
+          return `${b.order}@${labels.get(other)}`;
+        })
+        .sort()
+        .join(',');
+      next.set(a.id, `${labels.get(a.id)}|${nbs}`);
+    }
+    labels = next;
+  }
+  const orbits = new Map<string, number>();
+  for (const l of labels.values()) orbits.set(l, (orbits.get(l) ?? 0) + 1);
+  // 全等价芳环（如苯 C6H6）：σ = 2 * n = 12
+  if (orbits.size === 1 && ringCount === 1 && n >= 5) return 2 * n;
+  // 高度对称中心球形/四面体分子（如 CCl4 / 新戊烷 / 季戊四醇：中心原子唯一，4 条完全等同取代臂）
+  if (orbits.get([...orbits.entries()].sort((a, b) => a[1] - b[1])[0][0]) === 1) {
+    const maxDeg = Math.max(...heavyAtoms.map((a) => (incBonds.get(a.id) ?? []).length));
+    const quadEquiv = [...orbits.values()].some((cnt) => cnt === 4);
+    if (maxDeg === 4 && quadEquiv) return 12;
+  }
+  // 分子存在偶数重对称轨道时给保守旋转对称数（避免对无对称大分子高估 σ）
+  if (n <= 24 && [...orbits.values()].every((cnt) => cnt % 2 === 0)) {
+    // 稠环双芳环（如萘/蒽：2 个等价桥头 + 8 个外周）-> σ = 4
+    if (ringCount >= 2 && orbits.size <= 3 && n >= 10) return 4;
+    return 2;
+  }
+  return 1;
+}
+
+/** 计算分子拓扑柔性度 Φ（Yalkowsky UPPER）：非端基无环单键数 + 0.5×可旋转羟基/伯胺 + 0.5×大环单键 */
+function estimateFlexibilityPhi(topo: ReturnType<typeof analyzeHeavyTopology>): number {
+  const { heavyBonds, atomById, incBonds, bridgeEdges, totalH, ringCount, heavyCount } = topo;
+  let phi = 0;
+  for (const b of heavyBonds) {
+    if (b.order !== 1 || b.is_aromatic) continue;
+    const u = atomById.get(b.from);
+    const v = atomById.get(b.to);
+    if (!u || !v) continue;
+    const uDeg = incBonds.get(u.id)?.length ?? 0;
+    const vDeg = incBonds.get(v.id)?.length ?? 0;
+    if (!bridgeEdges.has(b.id)) {
+      // 大环（估算平均环尺寸 >= 7）柔性单键贡献 0.5
+      if (ringCount === 1 && heavyCount >= 7) phi += 0.5;
+      continue;
+    }
+    // 排除酰胺 C(=O)–N 部分双键（刚性平面）
+    const isAmideCN =
+      (u.atomic_num === 6 && v.atomic_num === 7 && (incBonds.get(u.id) ?? []).some((eb) => eb.order === 2 && atomById.get(eb.from === u.id ? eb.to : eb.from)?.atomic_num === 8)) ||
+      (v.atomic_num === 6 && u.atomic_num === 7 && (incBonds.get(v.id) ?? []).some((eb) => eb.order === 2 && atomById.get(eb.from === v.id ? eb.to : eb.from)?.atomic_num === 8));
+    if (isAmideCN) continue;
+    // 端基羟基/伯胺 H 旋转贡献 0.5，非端基重原子间单键贡献 1.0
+    if (uDeg >= 2 && vDeg >= 2) {
+      phi += 1.0;
+    } else if (
+      (u.atomic_num === 8 && totalH(u) >= 1 && uDeg === 1) ||
+      (v.atomic_num === 8 && totalH(v) >= 1 && vDeg === 1) ||
+      (u.atomic_num === 7 && totalH(u) >= 2 && uDeg === 1) ||
+      (v.atomic_num === 7 && totalH(v) >= 2 && vDeg === 1)
+    ) {
+      phi += 0.5;
+    }
+  }
+  return phi;
+}
+
+/** 第一性原理 Eyring/Arrhenius 单分子热分解温度 Td (K) 估算（无硬编码上限，由最弱断键能垒与活性位点数决定） */
+function estimateThermalDecompositionK(topo: ReturnType<typeof analyzeHeavyTopology>): { tdK: number; motif: string } {
+  const { heavyAtoms, heavyBonds, atomById, incBonds, inRingAtoms, totalH } = topo;
+  let peroxideCount = 0;
+  let azoAzideCount = 0;
+  let acetalCount = 0;
+  let ohCount = 0;
+  let carbonylPolarCount = 0;
+  let aliphaticBondCount = 0;
+  let aromaticAtomCount = 0;
+
+  for (const b of heavyBonds) {
+    const a1 = atomById.get(b.from);
+    const a2 = atomById.get(b.to);
+    if (!a1 || !a2) continue;
+    if (a1.atomic_num === 8 && a2.atomic_num === 8 && b.order === 1) peroxideCount += 1;
+    if (a1.atomic_num === 7 && a2.atomic_num === 7 && b.order >= 2) azoAzideCount += 1;
+    if (b.order === 1 && !a1.is_aromatic && !a2.is_aromatic) aliphaticBondCount += 1;
+  }
+  for (const a of heavyAtoms) {
+    const bs = incBonds.get(a.id) ?? [];
+    if (a.is_aromatic) aromaticAtomCount += 1;
+    if (a.atomic_num === 8 && totalH(a) >= 1) ohCount += 1;
+    if (a.atomic_num === 6) {
+      const singleO = bs.filter((b) => b.order === 1 && atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 8).length;
+      const doubleO = bs.some((b) => b.order === 2 && atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 8);
+      if (singleO >= 2 && !doubleO) acetalCount += 1;
+      if (doubleO && (singleO >= 1 || bs.some((b) => atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 7))) {
+        carbonylPolarCount += 1;
+      }
+    }
+  }
+
+  let eaKj = 250;
+  let nLabile = Math.max(1, aliphaticBondCount);
+  let motif = '脂肪族共价键热裂解';
+  if (azoAzideCount > 0) {
+    eaKj = 130;
+    nLabile = azoAzideCount;
+    motif = '偶氮/叠氮键热解';
+  } else if (peroxideCount > 0) {
+    eaKj = 145;
+    nLabile = peroxideCount;
+    motif = '过氧键均裂热解';
+  } else if (acetalCount > 0 || ohCount >= 4) {
+    eaKj = 185;
+    nLabile = Math.max(1, acetalCount * 2 + ohCount);
+    motif = ohCount >= 4 ? '多羟基脱水/缩醛热分解' : '缩醛/半缩醛热分解';
+  } else if (carbonylPolarCount > 0 || ohCount > 0) {
+    eaKj = 215;
+    nLabile = Math.max(1, carbonylPolarCount + ohCount);
+    motif = '极性官能团消除热分解';
+  } else if (aromaticAtomCount >= heavyAtoms.length * 0.6 && inRingAtoms.size > 0) {
+    eaKj = 350;
+    nLabile = Math.max(1, aromaticAtomCount);
+    motif = '芳香骨架热解';
+  } else if (heavyAtoms.length > 0 && heavyAtoms.every((a) => a.atomic_num === 6 || a.atomic_num === 9)) {
+    eaKj = 310;
+    nLabile = Math.max(1, heavyBonds.length);
+    motif = '全氟/碳氟骨架热解';
+  }
+
+  // Eyring/Arrhenius 特征分解速率 k_d ≈ 0.01 s^-1（约分钟级明显分解），A ≈ N_labile * 1e14 s^-1
+  const tdK = (eaKj * 1000) / (R_GAS_J * Math.log(Math.max(1, nLabile) * 1e14 / 1e-2));
+  return { tdK: Math.max(200, tdK), motif };
+}
+
+/** 计算 Joback–Reid + Stein–Brown (1994) 沸点 与 Yalkowsky UPPER 熔点（带非 Joback 元素 vdw 半径泛化） */
+function estimateCovalentPoints(topo: ReturnType<typeof analyzeHeavyTopology>): {
+  tbC: number | null;
+  tmC: number;
+  decompC: number | null;
+  decompMotif: string | null;
+  groups: number;
+  phi: number;
+  sigma: number;
+} {
+  const { heavyAtoms, heavyCount, atomById, incBonds, inRingAtoms, totalH } = topo;
+  const used = new Set<number>();
+  let sumTb = 0;
+  let sumHf = 0;
+  let groupCount = 0;
+
+  // 1) 优先识别复合官能团（-COOH、-COO-、-CONH-/-CON<、-C≡N、-NO2）
+  for (const a of heavyAtoms) {
+    if (used.has(a.id)) continue;
+    const bs = incBonds.get(a.id) ?? [];
+    if (a.atomic_num === 6) {
+      const dblO = bs.find((b) => {
+        if (b.order !== 2) return false;
+        const o = atomById.get(b.from === a.id ? b.to : b.from);
+        return o?.atomic_num === 8 && !used.has(o.id);
+      });
+      const sglO = bs.find((b) => {
+        if (b.order !== 1) return false;
+        const o = atomById.get(b.from === a.id ? b.to : b.from);
+        return o?.atomic_num === 8 && !used.has(o.id) && (incBonds.get(o.id)?.length ?? 0) <= 2;
+      });
+      const sglN = bs.find((b) => {
+        if (b.order !== 1) return false;
+        const n = atomById.get(b.from === a.id ? b.to : b.from);
+        return n?.atomic_num === 7 && !used.has(n.id);
+      });
+      if (dblO && sglO) {
+        const o1 = atomById.get(dblO.from === a.id ? dblO.to : dblO.from)!;
+        const o2 = atomById.get(sglO.from === a.id ? sglO.to : sglO.from)!;
+        const o2Deg = incBonds.get(o2.id)?.length ?? 0;
+        if (o2Deg === 1 && totalH(o2) >= 1) {
+          sumTb += 169.09; sumHf += 9.5;
+          used.add(a.id); used.add(o1.id); used.add(o2.id);
+          groupCount += 1;
+          continue;
+        }
+        if (o2Deg === 2 && !inRingAtoms.has(a.id)) {
+          sumTb += 81.10; sumHf += 5.8;
+          used.add(a.id); used.add(o1.id); used.add(o2.id);
+          groupCount += 1;
+          continue;
+        }
+      }
+      if (dblO && sglN) {
+        const o1 = atomById.get(dblO.from === a.id ? dblO.to : dblO.from)!;
+        const n1 = atomById.get(sglN.from === a.id ? sglN.to : sglN.from)!;
+        sumTb += 162.5; sumHf += totalH(n1) >= 1 ? 11.0 : 5.5;
+        used.add(a.id); used.add(o1.id); used.add(n1.id);
+        groupCount += 1;
+        continue;
+      }
+      const tplN = bs.find((b) => {
+        if (b.order !== 3) return false;
+        const n = atomById.get(b.from === a.id ? b.to : b.from);
+        return n?.atomic_num === 7 && !used.has(n.id);
+      });
+      if (tplN) {
+        const nAtom = atomById.get(tplN.from === a.id ? tplN.to : tplN.from)!;
+        sumTb += 125.66; sumHf += 4.8;
+        used.add(a.id); used.add(nAtom.id);
+        groupCount += 1;
+        continue;
+      }
+    }
+    if (a.atomic_num === 7 && bs.length >= 2) {
+      const os = bs
+        .map((b) => atomById.get(b.from === a.id ? b.to : b.from))
+        .filter((o): o is typeof heavyAtoms[number] => Boolean(o && o.atomic_num === 8 && !used.has(o.id) && (incBonds.get(o.id)?.length ?? 0) === 1));
+      if (os.length === 2) {
+        sumTb += 152.54; sumHf += 7.5;
+        used.add(a.id); used.add(os[0].id); used.add(os[1].id);
+        groupCount += 1;
+        continue;
+      }
+    }
+  }
+
+  // 2) 逐原子累加 Joback ΔTb 与 Yalkowsky/Chickos ΔHf
+  for (const a of heavyAtoms) {
+    if (used.has(a.id)) continue;
+    const z = a.atomic_num;
+    const bs = incBonds.get(a.id) ?? [];
+    const h = totalH(a);
+    const isRing = inRingAtoms.has(a.id);
+    const hasArom = Boolean(a.is_aromatic) || bs.some((b) => b.is_aromatic);
+    const dblCount = bs.filter((b) => b.order === 2).length;
+    const tplCount = bs.filter((b) => b.order === 3).length;
+
+    if (z === 6) {
+      if (isRing) {
+        if (hasArom || dblCount >= 1) {
+          if (h >= 1) { sumTb += 26.73; sumHf += 1.65; }
+          else { sumTb += 31.01; sumHf += 1.8; }
+        } else {
+          if (h >= 2) { sumTb += 27.15; sumHf += 1.6; }
+          else if (h === 1) { sumTb += 21.78; sumHf += 0.6; }
+          else { sumTb += 21.32; sumHf += -0.6; }
+        }
+      } else {
+        const dblO = bs.some((b) => b.order === 2 && atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 8);
+        if (dblO) {
+          if (h >= 1) { sumTb += 94.97; sumHf += 4.6; }
+          else { sumTb += 76.75; sumHf += 4.2; }
+        } else if (tplCount >= 1) {
+          if (h >= 1) { sumTb += 9.20; sumHf += 1.8; }
+          else { sumTb += 27.38; sumHf += 2.2; }
+        } else if (dblCount >= 2) {
+          sumTb += 26.15; sumHf += 1.9;
+        } else if (dblCount === 1) {
+          if (h >= 2) { sumTb += 18.18; sumHf += 1.8; }
+          else if (h === 1) { sumTb += 24.96; sumHf += 2.1; }
+          else { sumTb += 24.14; sumHf += 1.0; }
+        } else {
+          if (h >= 3) { sumTb += 23.58; sumHf += 1.8; }
+          else if (h === 2) { sumTb += 22.88; sumHf += 3.5; }
+          else if (h === 1) { sumTb += 21.74; sumHf += 0.6; }
+          else { sumTb += 18.25; sumHf += -1.0; }
+        }
+      }
+    } else if (z === 8) {
+      const bondedC = bs.find((b) => atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 6);
+      const isCarbonylO = bs.length === 1 && bs[0].order === 2 && bondedC;
+      if (isCarbonylO && bondedC) {
+        const cAtom = atomById.get(bondedC.from === a.id ? bondedC.to : bondedC.from)!;
+        if (inRingAtoms.has(cAtom.id)) {
+          sumTb += 76.75; sumHf += 4.2;
+        }
+      } else if (h >= 1) {
+        const cNb = bondedC ? atomById.get(bondedC.from === a.id ? bondedC.to : bondedC.from) : undefined;
+        const isPhenol = Boolean(cNb && inRingAtoms.has(cNb.id) && (cNb.is_aromatic || (incBonds.get(cNb.id) ?? []).some((b) => b.is_aromatic || b.order === 2)));
+        if (isPhenol) { sumTb += 76.34; sumHf += 5.5; }
+        else { sumTb += 92.88; sumHf += 4.5; }
+      } else if (isRing) {
+        sumTb += 31.22; sumHf += 1.5;
+      } else {
+        sumTb += 22.42; sumHf += 1.5;
+      }
+    } else if (z === 7) {
+      if (h >= 2) { sumTb += 73.23; sumHf += 4.8; }
+      else if (h === 1) {
+        if (isRing) { sumTb += 52.82; sumHf += 4.2; }
+        else { sumTb += 50.17; sumHf += 3.2; }
+      } else {
+        if (isRing) { sumTb += 57.55; sumHf += 2.2; }
+        else { sumTb += 11.74; sumHf += 1.4; }
+      }
+    } else if (z === 9) { sumTb += -0.03; sumHf += 0.9; }
+    else if (z === 17) { sumTb += 38.13; sumHf += 2.4; }
+    else if (z === 35) { sumTb += 66.86; sumHf += 3.4; }
+    else if (z === 53) { sumTb += 93.84; sumHf += 4.5; }
+    else if (z === 16) {
+      if (h >= 1) { sumTb += 63.56; sumHf += 2.5; }
+      else if (isRing) { sumTb += 52.10; sumHf += 2.8; }
+      else { sumTb += 68.78; sumHf += 2.4; }
+    } else if (z === 14) { sumTb += 41.5; sumHf += 2.2; }
+    else if (z === 15) { sumTb += 56.0; sumHf += 2.6; }
+    else {
+      const fb = vdwGroupDelta(z);
+      sumTb += fb.dTb;
+      sumHf += fb.dHf;
+    }
+    used.add(a.id);
+    groupCount += 1;
+  }
+
+  // Exact Stein & Brown (1994) boiling point correction
+  const tb0 = 198.2 + sumTb;
+  const tbKRaw =
+    tb0 <= 700
+      ? tb0 - 94.84 + 0.5577 * tb0 - 0.0007705 * tb0 * tb0
+      : tb0 + 282.7 - 0.5209 * tb0;
+  const tbK = Math.max(10, tbKRaw);
+
+  // Exact Yalkowsky UPPER melting point equation: Tm = ΔHm / ΔSm
+  const phi = estimateFlexibilityPhi(topo);
+  const sigma = estimateSymmetryNumber(topo);
+  const dSm = Math.max(25.0, 56.5 - R_GAS_J * Math.log(Math.max(1, sigma)) + 9.2 * phi);
+  const tmKRaw = sumHf > 0.2 ? (sumHf * 1000) / dSm : tbK * 0.58;
+  const tmKBase = Math.max(10, tmKRaw);
+
+  // Eyring/Arrhenius 热分解门控：当理论正常沸点超过单分子热分解阈值 Td 时，标为常压沸腾前热分解
+  const { tdK, motif } = heavyCount >= 4 ? estimateThermalDecompositionK(topo) : { tdK: Infinity, motif: '' };
+  const decomposesBeforeBoiling = tbK > tdK || tmKBase > tdK;
+
+  if (decomposesBeforeBoiling) {
+    const effTmC = Math.round(Math.min(tmKBase, tdK) - 273.15);
+    return {
+      tbC: null,
+      tmC: Math.max(-272, effTmC),
+      decompC: Math.round(tdK - 273.15),
+      decompMotif: motif,
+      groups: groupCount,
+      phi,
+      sigma,
+    };
+  }
+  const tbC = Math.max(-271, Math.round(tbK - 273.15));
+  const tmC = Math.max(-272, Math.min(Math.round(tmKBase - 273.15), tbC - 1));
+  return { tbC, tmC, decompC: null, decompMotif: null, groups: groupCount, phi, sigma };
+}
+
+/** Kapustinskii–Jenkins–Glasser 离子晶格能估算真实熔点（取代硬编码 320 / 1100） */
+function estimateIonicLatticePoints(
+  topo: ReturnType<typeof analyzeHeavyTopology>
+): { mpC: number; bpC: number | null; uLatticeKj: number; ionicFrac: number; hasOrganic: boolean } {
+  const metalAtoms = topo.heavyAtoms.filter((a) => METAL_ELEMENTS.has(a.atomic_num));
+  const nonMetalAtoms = topo.heavyAtoms.filter((a) => !METAL_ELEMENTS.has(a.atomic_num));
+  const chiM =
+    metalAtoms.length > 0
+      ? metalAtoms.reduce((s, a) => s + (ELEMENT_BY_Z.get(a.atomic_num)?.en ?? 1.2), 0) / metalAtoms.length
+      : 1.0;
+  const chiX =
+    nonMetalAtoms.length > 0
+      ? nonMetalAtoms.reduce((s, a) => s + (ELEMENT_BY_Z.get(a.atomic_num)?.en ?? 3.0), 0) / nonMetalAtoms.length
+      : 3.0;
+  const dChi = Math.abs(chiX - chiM);
+  const ionicFrac = 1 - Math.exp(-(dChi * dChi) / 4);
+
+  const hasOrganic =
+    topo.heavyAtoms.some((a) => a.atomic_num === 6 && topo.totalH(a) > 0) ||
+    topo.heavyBonds.some(
+      (b) => topo.atomById.get(b.from)?.atomic_num === 6 && topo.atomById.get(b.to)?.atomic_num === 6
+    );
+  const posAtoms = topo.heavyAtoms.filter((a) => a.formal_charge > 0);
+  const negAtoms = topo.heavyAtoms.filter((a) => a.formal_charge < 0);
+  const zPlus = posAtoms.length > 0 ? Math.max(...posAtoms.map((a) => Math.abs(a.formal_charge))) : metalAtoms.some((a) => ALKALINE_EARTH_METALS.has(a.atomic_num)) ? 2 : 1;
+  const zMinus = negAtoms.length > 0 ? Math.max(...negAtoms.map((a) => Math.abs(a.formal_charge))) : 1;
+  const nu = Math.max(2, topo.components);
+
+  const rPlus =
+    metalAtoms.length > 0
+      ? metalAtoms.reduce((s, a) => s + (ELEMENT_BY_Z.get(a.atomic_num)?.covRadius ?? 140), 0) / metalAtoms.length * 0.72
+      : 115 * Math.pow(Math.max(1, posAtoms.length), 1 / 3);
+  const anionHeavyCount = Math.max(1, nonMetalAtoms.length);
+  const rMinus =
+    anionHeavyCount === 1
+      ? (ELEMENT_BY_Z.get(nonMetalAtoms[0].atomic_num)?.covRadius ?? 100) * 1.45
+      : 115 * Math.pow(anionHeavyCount, 1 / 3);
+
+  const dPm = Math.max(140, rPlus + rMinus);
+  const uLattice = (120200 * nu * zPlus * zMinus) / dPm * (1 - 34.5 / dPm);
+  const uPerIonPair = uLattice / nu;
+  // 由晶格能标定熔点：NaCl (U/ν ≈ 390 kJ/mol -> ~800 °C)、MgO (U/ν ≈ 1900 -> ~2800 °C)、大有机羧酸盐 (U/ν ≈ 240 -> ~200 °C)
+  const tmK = Math.max(220, 2.75 * uPerIonPair);
+  const mpRawC = Math.round(tmK - 273.15);
+
+  if (hasOrganic) {
+    const { tdK } = estimateThermalDecompositionK(topo);
+    const mpC = Math.min(mpRawC, Math.round(tdK - 273.15));
+    return { mpC: Math.max(-272, mpC), bpC: null, uLatticeKj: Math.round(uLattice), ionicFrac, hasOrganic: true };
+  }
+  const bpC = Math.round(tmK * 1.75 - 273.15);
+  return { mpC: Math.max(-272, mpRawC), bpC: Math.max(mpRawC + 10, bpC), uLatticeKj: Math.round(uLattice), ionicFrac, hasOrganic: false };
+}
 
 /**
  * 依据当前温度（K）与反应介质溶剂实时判断化学物质的物理形态 (s/l/g/aq) 及数据来源（实测值 / 估算值）。
@@ -795,405 +1437,180 @@ export function resolvePhysicalState(
       (cleanTitle ? curatedList.find((c) => c.titleMatch && c.titleMatch.test(cleanTitle)) : undefined) ??
       curatedList.find((c) => !c.titleMatch);
     if (matched) {
-    const st = decideStateFromPoints(
-      fKey,
-      tempC,
-      solvent,
-      matched.mpC,
-      matched.bpC,
-      matched.waterSoluble,
-      matched.gasEscapeC
-    );
-    const phasePointText =
-      Math.abs(matched.mpC - matched.bpC) < 1e-6 && fKey === 'CO2'
-        ? `常压升华点 ${matched.bpC} °C`
-        : `mp ${matched.mpC} °C / bp ${matched.bpC} °C`;
-    return buildResult(
-      st,
-      'measured',
-      matched.mpC,
-      matched.bpC,
-      tempC,
-      `实测物性（${phasePointText}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
-    );
-    }
-  }
-
-  // 2) L1B：百科/Tier-0 实测物性检索（优先按物质标题，再按无歧义分子式）
-  const { byTitle, byFormula } = getKbIndexes();
-  const kbHit = (cleanTitle ? byTitle.get(cleanTitle) : undefined) ?? (fKey ? byFormula.get(fKey) : undefined);
-  if (kbHit) {
-    const parsedMp = parseTempNumberC(kbHit.mpC);
-    const parsedBp = parseTempNumberC(kbHit.bpC);
-    if (parsedMp !== null || parsedBp !== null) {
-      const mp = parsedMp ?? (parsedBp !== null ? parsedBp - 95 : 25);
-      const bp = parsedBp ?? Math.max(mp + 110, 220);
-      const solFlag = isSolubilityWaterSoluble(kbHit.solubility) ?? false;
-      const st = decideStateFromPoints(fKey, tempC, solvent, mp, bp, solFlag);
+      const st = decideStateFromPoints(
+        fKey,
+        tempC,
+        solvent,
+        matched.mpC,
+        matched.bpC,
+        matched.waterSoluble,
+        matched.gasEscapeC
+      );
+      const phasePointText =
+        Math.abs(matched.mpC - matched.bpC) < 1e-6 && fKey === 'CO2'
+          ? `常压升华点 ${matched.bpC} °C`
+          : `mp ${matched.mpC} °C / bp ${matched.bpC} °C`;
       return buildResult(
         st,
         'measured',
-        parsedMp,
-        parsedBp,
+        matched.mpC,
+        matched.bpC,
         tempC,
-        `百科实测值（mp ${kbHit.mpC} / bp ${kbHit.bpC}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+        `实测物性（${phasePointText}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
       );
     }
   }
 
-  // 3) L2：纯基于分子图拓扑与元素组成的结构估算兜底
+  // 1B) L1-Element：纯单质直接读取元素周期表实测 mpK / bpK
+  const topo = analyzeHeavyTopology(graph);
+  if (topo.heavyCount >= 1) {
+    const uniqueHeavyZ = new Set(topo.heavyAtoms.map((a) => a.atomic_num));
+    const hasHydrogen = graph.atoms.some((a) => a.atomic_num === 1 || (a.implicit_h ?? 0) > 0);
+    if (uniqueHeavyZ.size === 1 && !hasHydrogen && summary.net_charge === 0) {
+      const elZ = [...uniqueHeavyZ][0];
+      const el = ELEMENT_BY_Z.get(elZ);
+      if (el && el.mpK !== null) {
+        const elMpC = el.mpK - 273.15;
+        const elBpC = el.bpK !== null ? el.bpK - 273.15 : null;
+        const st = decideStateFromPoints(fKey, tempC, solvent, elMpC, elBpC, false);
+        return buildResult(
+          st,
+          'measured',
+          elMpC,
+          elBpC,
+          tempC,
+          `元素周期表实测物性（${el.zh} mp ${elMpC.toFixed(1)} °C${elBpC !== null ? ` / bp ${elBpC.toFixed(1)} °C` : ''}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+        );
+      }
+    }
+  }
+
+  // 2) L1C：百科/Tier-0 实测物性检索（优先按物质标题，再按无歧义分子式）
+  const { byTitle, byFormula } = getKbIndexes();
+  const kbHit = (cleanTitle ? byTitle.get(cleanTitle) : undefined) ?? (fKey ? byFormula.get(fKey) : undefined);
+  if (kbHit) {
+    const mpField = parseTempField(kbHit.mpC);
+    const bpField = parseTempField(kbHit.bpC);
+    if (mpField.valueC !== null || bpField.valueC !== null) {
+      const estFallback =
+        mpField.valueC === null || (bpField.valueC === null && !bpField.isDecomp && !bpField.isSublime)
+          ? estimateCovalentPoints(topo)
+          : null;
+      const mp = mpField.valueC ?? estFallback?.tmC ?? 25;
+      const bp = bpField.valueC ?? (bpField.isDecomp || bpField.isSublime ? null : estFallback?.tbC ?? null);
+      const solFlag = isSolubilityWaterSoluble(kbHit.solubility) ?? false;
+      const st = decideStateFromPoints(fKey, tempC, solvent, mp, bp, solFlag);
+      const bpLabel = bpField.valueC !== null ? `${kbHit.bpC}` : bpField.isDecomp ? '分解' : bpField.isSublime ? '升华' : bp !== null ? `≈${bp} °C(估算)` : '—';
+      return buildResult(
+        st,
+        'measured',
+        mpField.valueC,
+        bpField.valueC,
+        tempC,
+        `百科实测值（mp ${mpField.valueC !== null ? kbHit.mpC : `≈${mp} °C(估算)`} / bp ${bpLabel}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+      );
+    }
+  }
+
+  // 3) 物理化学估算层（L2 Physchem-GNN ONNX → L3 第一性原理方程）
   const mw = Math.max(2, summary.mol_weight || 28);
-  const hasMetal = graph.atoms.some((a) => METAL_ELEMENTS.has(a.atomic_num));
+  const metalAtoms = topo.heavyAtoms.filter((a) => METAL_ELEMENTS.has(a.atomic_num));
+  const hasMetal = metalAtoms.length > 0;
   const hasAlkali = graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num));
   const hasFormalIon = graph.atoms.some((a) => a.formal_charge !== 0);
   const hasOppositeIonPair =
     graph.atoms.some((a) => a.formal_charge > 0) && graph.atoms.some((a) => a.formal_charge < 0);
   const netChargeNonZero = summary.net_charge !== 0;
-  const isPureIonicOrMetalSalt =
-    hasMetal ||
-    (hasFormalIon && graph.atoms.some((a) => ALKALI_METALS.has(a.atomic_num) || [4, 12, 20, 38, 56].includes(a.atomic_num)));
+  const isAlkaliOrEarth = hasAlkali || graph.atoms.some((a) => ALKALINE_EARTH_METALS.has(a.atomic_num));
 
-  if ((netChargeNonZero || hasOppositeIonPair) && !isPureIonicOrMetalSalt) {
-    // 任何带净电荷的孤立离子或两性/紧离子对盐（如 [Me2S+-OH][HSO4-]）均无气态挥发倾向，
-    // 在无溶剂或有机介质中构成凝聚相质子化离子对/黏稠液态盐，严禁误判为常温气体 (g)
+  // 用 Pauling 电负性差区分真实离子盐与共价金属分子（如 TiCl4 / SnCl4 / Al(i-Bu)2H）
+  let isTrueIonicSalt = isAlkaliOrEarth && (hasFormalIon || topo.heavyAtoms.some((a) => !METAL_ELEMENTS.has(a.atomic_num)));
+  if (!isTrueIonicSalt && hasMetal && topo.heavyAtoms.some((a) => !METAL_ELEMENTS.has(a.atomic_num))) {
+    const ionicRes = estimateIonicLatticePoints(topo);
+    if (topo.components > 1 || ionicRes.ionicFrac >= 0.45) {
+      isTrueIonicSalt = true;
+    }
+  }
+
+  if ((netChargeNonZero || hasOppositeIonPair) && !isTrueIonicSalt) {
+    // 凝聚相离子对 / 两性离子：在 Yalkowsky UPPER 基础上叠加静电偶极稳定化项（随体积衰减）
+    const covEst = estimateCovalentPoints(topo);
+    const elecBoostK = 95 / (1 + 0.08 * topo.heavyCount);
+    const mpEst = Math.round(covEst.tmC + elecBoostK);
     const st: PhysicalStateCode =
       solvent === 'water' && tempC >= 0 && tempC < 100
         ? 'aq'
-        : tempC < -40
+        : tempC < mpEst
           ? 's'
           : 'l';
     return buildResult(
       st,
       'estimated',
-      null,
+      mpEst,
       null,
       tempC,
-      `凝聚相离子对物种（${hasOppositeIonPair ? '紧离子对/两性离子盐' : `净电荷 ${summary.net_charge > 0 ? `+${summary.net_charge}` : summary.net_charge}`}，与反离子构成凝聚相离子对/液态盐），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+      `凝聚相离子对物种（${hasOppositeIonPair ? '紧离子对/两性离子盐' : `净电荷 ${summary.net_charge > 0 ? `+${summary.net_charge}` : summary.net_charge}`} · Yalkowsky UPPER+静电修正 mp ≈ ${mpEst} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
     );
   }
 
-  if (isPureIonicOrMetalSalt) {
-    const mpEst = 320;
-    const bpEst = 1100;
-    // 无过渡金属氧化物/不溶氢氧化物倾向且含碱金属盐离子 -> 常见碱金属盐多水溶
+  if (isTrueIonicSalt) {
+    const ionic = estimateIonicLatticePoints(topo);
     const isOxideLike =
       !hasAlkali &&
       graph.atoms.every((a) => METAL_ELEMENTS.has(a.atomic_num) || a.atomic_num === 8);
     const waterSolEst = hasAlkali && !isOxideLike;
-    const st = decideStateFromPoints(fKey, tempC, solvent, mpEst, bpEst, waterSolEst);
+    const st = decideStateFromPoints(fKey, tempC, solvent, ionic.mpC, ionic.bpC, waterSolEst);
     return buildResult(
       st,
       'estimated',
-      mpEst,
-      bpEst,
+      ionic.mpC,
+      ionic.bpC,
       tempC,
-      `结构估算（金属/离子盐熔沸点高，${waterSolEst ? '含碱金属离子推测可水溶' : '推测水溶度有限'}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+      `Kapustinskii 晶格能估算（U_L ≈ ${ionic.uLatticeKj} kJ/mol · mp ≈ ${ionic.mpC} °C${ionic.bpC !== null ? ` / bp ≈ ${ionic.bpC} °C` : ' · 沸腾前热分解'}，${waterSolEst ? '含碱金属离子推测可水溶' : '推测水溶度有限'}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
     );
   }
 
-  // 共价分子按分子量 + 氢键给体 + 极性重原子 + 环系刚性/偶极（多环/桥环/酸酐）估算近似沸点/熔点
-  const polarAtoms = graph.atoms.filter((a) => a.atomic_num === 7 || a.atomic_num === 8 || a.atomic_num === 15 || a.atomic_num === 16).length;
+  // 共价分子：先算 L3 第一性原理方程（Stein–Brown 沸点 + Yalkowsky UPPER 熔点 + Eyring 热分解），
+  // 若在 AD 内且缓存命中 L2 Physchem-GNN ONNX，则以 GNN 预测优先融合（并保留热分解门控）。
   const hbdEst = summary.hbd_count ?? 0;
-  const heavyAtoms = graph.atoms.filter((a) => a.atomic_num !== 1);
-  const heavyCount = heavyAtoms.length;
-  const heavySet = new Set(heavyAtoms.map((a) => a.id));
-  const heavyBonds = graph.bonds.filter((b) => heavySet.has(b.from) && heavySet.has(b.to));
-  // 计算连通分量数以得出准确环数（Cyclomatic number = E - V + C）
-  const visited = new Set<number>();
-  const hAdj = new Map<number, number[]>();
-  for (const a of heavyAtoms) hAdj.set(a.id, []);
-  for (const b of heavyBonds) {
-    hAdj.get(b.from)?.push(b.to);
-    hAdj.get(b.to)?.push(b.from);
-  }
-  let components = 0;
-  for (const a of heavyAtoms) {
-    if (visited.has(a.id)) continue;
-    components += 1;
-    const stack = [a.id];
-    visited.add(a.id);
-    while (stack.length > 0) {
-      const u = stack.pop()!;
-      for (const v of hAdj.get(u) ?? []) {
-        if (!visited.has(v)) {
-          visited.add(v);
-          stack.push(v);
-        }
+  const polarAtoms = graph.atoms.filter(
+    (a) => a.atomic_num === 7 || a.atomic_num === 8 || a.atomic_num === 15 || a.atomic_num === 16
+  ).length;
+  const covEst = estimateCovalentPoints(topo);
+  let mpEst = covEst.tmC;
+  let bpEst: number | null = covEst.tbC;
+  let methodLabel = `Joback–Stein–Brown / Yalkowsky UPPER（${covEst.groups} 个基团 · Φ=${covEst.phi.toFixed(1)} · σ=${covEst.sigma}）`;
+
+  if (isWithinPhyschemGnnAD(graph)) {
+    const gnnHit = PHYSCHEM_GNN_CACHE.get(getPhyschemGnnCacheKey(graph));
+    if (gnnHit) {
+      const { tdK } = topo.heavyCount >= 4 ? estimateThermalDecompositionK(topo) : { tdK: Infinity };
+      const tdC = Number.isFinite(tdK) ? Math.round(tdK - 273.15) : Infinity;
+      if (gnnHit.mpC !== null) {
+        mpEst = Math.round(Math.min(gnnHit.mpC, tdC));
       }
+      if (gnnHit.bpC !== null) {
+        bpEst = gnnHit.bpC <= tdC ? Math.round(gnnHit.bpC) : null;
+      }
+      if (bpEst !== null && mpEst >= bpEst) {
+        mpEst = bpEst - 1;
+      }
+      methodLabel = `Physchem-GNN ONNX（AD内融合 · ${covEst.groups} 基团）`;
     }
   }
-  const ringCount = Math.max(0, heavyBonds.length - heavyCount + components);
 
-  // ── L2A: Joback–Reid 基团贡献法 + Stein–Brown 沸点校正（有机/共价主族分子） ──
-  // 参考：Joback & Reid (1987), Chem. Eng. Commun. 57, 233–243；Stein & Brown (1994)
-  // 公式：Tb = 198.2 + ΣΔTb (K)；Tm = 122.5 + ΣΔTm (K)
-  const estimateJobackReid = (): { tbC: number; tmC: number; groups: number; coverage: number } | null => {
-    const atomById = new Map(graph.atoms.map((a) => [a.id, a]));
-    const incBonds = new Map<number, typeof heavyBonds>();
-    for (const a of heavyAtoms) incBonds.set(a.id, []);
-    for (const b of heavyBonds) {
-      incBonds.get(b.from)?.push(b);
-      incBonds.get(b.to)?.push(b);
-    }
-
-    // 精确检测属于任意环的原子（通过重原子图的简单环/双连通分量判定：桥边外的重原子均在环上）
-    const inRingAtoms = new Set<number>();
-    if (ringCount > 0) {
-      const disc = new Map<number, number>();
-      const low = new Map<number, number>();
-      const bridgeEdges = new Set<number>();
-      let timer = 0;
-      const dfs = (u: number, parentBondId: number) => {
-        timer += 1;
-        disc.set(u, timer);
-        low.set(u, timer);
-        for (const b of incBonds.get(u) ?? []) {
-          if (b.id === parentBondId) continue;
-          const v = b.from === u ? b.to : b.from;
-          if (!disc.has(v)) {
-            dfs(v, b.id);
-            low.set(u, Math.min(low.get(u)!, low.get(v)!));
-            if (low.get(v)! > disc.get(u)!) {
-              bridgeEdges.add(b.id);
-            }
-          } else {
-            low.set(u, Math.min(low.get(u)!, disc.get(v)!));
-          }
-        }
-      };
-      for (const a of heavyAtoms) {
-        if (!disc.has(a.id)) dfs(a.id, -1);
-      }
-      for (const b of heavyBonds) {
-        if (!bridgeEdges.has(b.id)) {
-          inRingAtoms.add(b.from);
-          inRingAtoms.add(b.to);
-        }
-      }
-    }
-
-    // 每个重原子的显式+隐式氢总数
-    const totalH = (a: typeof heavyAtoms[number]): number => {
-      let expH = 0;
-      for (const b of graph.bonds) {
-        const otherId = b.from === a.id ? b.to : b.to === a.id ? b.from : -1;
-        if (otherId >= 0 && atomById.get(otherId)?.atomic_num === 1) expH += 1;
-      }
-      return Math.max(0, (a.implicit_h ?? 0) + expH);
-    };
-
-    const used = new Set<number>();
-    let sumTb = 0;
-    let sumTm = 0;
-    let groupCount = 0;
-
-    // 1) 优先识别复合官能团（-COOH、-COO-、-NO2、-C≡N）
-    for (const a of heavyAtoms) {
-      if (used.has(a.id)) continue;
-      const bs = incBonds.get(a.id) ?? [];
-      if (a.atomic_num === 6) {
-        const dblO = bs.find((b) => {
-          if (b.order !== 2) return false;
-          const o = atomById.get(b.from === a.id ? b.to : b.from);
-          return o?.atomic_num === 8 && !used.has(o.id);
-        });
-        const sglO = bs.find((b) => {
-          if (b.order !== 1) return false;
-          const o = atomById.get(b.from === a.id ? b.to : b.from);
-          return o?.atomic_num === 8 && !used.has(o.id) && (incBonds.get(o.id)?.length ?? 0) <= 2;
-        });
-        if (dblO && sglO) {
-          const o1 = atomById.get(dblO.from === a.id ? dblO.to : dblO.from)!;
-          const o2 = atomById.get(sglO.from === a.id ? sglO.to : sglO.from)!;
-          const o2Deg = incBonds.get(o2.id)?.length ?? 0;
-          if (o2Deg === 1 && totalH(o2) >= 1) {
-            // -COOH 羧基
-            sumTb += 169.09; sumTm += 155.50;
-            used.add(a.id); used.add(o1.id); used.add(o2.id);
-            groupCount += 1;
-            continue;
-          }
-          if (o2Deg === 2 && !inRingAtoms.has(a.id)) {
-            // -COO- 酯基
-            sumTb += 81.10; sumTm += 53.60;
-            used.add(a.id); used.add(o1.id); used.add(o2.id);
-            groupCount += 1;
-            continue;
-          }
-        }
-        const tplN = bs.find((b) => {
-          if (b.order !== 3) return false;
-          const n = atomById.get(b.from === a.id ? b.to : b.from);
-          return n?.atomic_num === 7 && !used.has(n.id);
-        });
-        if (tplN) {
-          const nAtom = atomById.get(tplN.from === a.id ? tplN.to : tplN.from)!;
-          // -C≡N 氰基
-          sumTb += 125.66; sumTm += 59.89;
-          used.add(a.id); used.add(nAtom.id);
-          groupCount += 1;
-          continue;
-        }
-      }
-      if (a.atomic_num === 7 && bs.length >= 2) {
-        const os = bs
-          .map((b) => atomById.get(b.from === a.id ? b.to : b.from))
-          .filter((o): o is typeof heavyAtoms[number] => Boolean(o && o.atomic_num === 8 && !used.has(o.id) && (incBonds.get(o.id)?.length ?? 0) === 1));
-        if (os.length === 2) {
-          // -NO2 硝基
-          sumTb += 152.54; sumTm += 127.24;
-          used.add(a.id); used.add(os[0].id); used.add(os[1].id);
-          groupCount += 1;
-          continue;
-        }
-      }
-    }
-
-    // 2) 逐原子累加 Joback 基团增量
-    for (const a of heavyAtoms) {
-      if (used.has(a.id)) continue;
-      const z = a.atomic_num;
-      const bs = incBonds.get(a.id) ?? [];
-      const h = totalH(a);
-      const isRing = inRingAtoms.has(a.id);
-      const hasArom = bs.some((b) => b.is_aromatic);
-      const dblCount = bs.filter((b) => b.order === 2).length;
-      const tplCount = bs.filter((b) => b.order === 3).length;
-      let matched = true;
-
-      if (z === 6) {
-        if (isRing) {
-          if (hasArom || dblCount >= 1) {
-            if (h >= 1) { sumTb += 26.73; sumTm += 8.13; }       // =CH- (ring)
-            else { sumTb += 31.01; sumTm += 37.02; }             // =C< (ring)
-          } else {
-            if (h >= 2) { sumTb += 27.15; sumTm += 7.75; }       // -CH2- (ring)
-            else if (h === 1) { sumTb += 21.78; sumTm += 19.88; }// >CH- (ring)
-            else { sumTb += 21.32; sumTm += 60.15; }             // >C< (ring)
-          }
-        } else {
-          const dblO = bs.some((b) => b.order === 2 && atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 8);
-          if (dblO) {
-            if (h >= 1) { sumTb += 94.97; sumTm += 75.97; }      // -CHO (with O counted below as skip)
-            else { sumTb += 76.75; sumTm += 61.20; }             // >C=O (non-ring)
-          } else if (tplCount >= 1) {
-            if (h >= 1) { sumTb += 9.20; sumTm += -11.18; }      // ≡CH
-            else { sumTb += 27.38; sumTm += 64.32; }             // ≡C-
-          } else if (dblCount >= 2) {
-            sumTb += 26.15; sumTm += 17.78;                      // =C=
-          } else if (dblCount === 1) {
-            if (h >= 2) { sumTb += 18.18; sumTm += -4.32; }      // =CH2
-            else if (h === 1) { sumTb += 24.96; sumTm += 8.73; } // =CH-
-            else { sumTb += 24.14; sumTm += 11.14; }             // =C<
-          } else {
-            if (h >= 3) { sumTb += 23.58; sumTm += -5.10; }      // -CH3
-            else if (h === 2) { sumTb += 22.88; sumTm += 11.27; }// -CH2-
-            else if (h === 1) { sumTb += 21.74; sumTm += 12.64; }// >CH-
-            else { sumTb += 18.25; sumTm += 46.43; }             // >C<
-          }
-        }
-      } else if (z === 8) {
-        const bondedC = bs.find((b) => atomById.get(b.from === a.id ? b.to : b.from)?.atomic_num === 6);
-        const isCarbonylO = bs.length === 1 && bs[0].order === 2 && bondedC;
-        if (isCarbonylO && bondedC) {
-          const cAtom = atomById.get(bondedC.from === a.id ? bondedC.to : bondedC.from)!;
-          if (!inRingAtoms.has(cAtom.id)) {
-            // 醛/酮的 =O 已计入对应 C 的 -CHO / >C=O 基团
-            matched = true;
-          } else {
-            sumTb += 76.75; sumTm += 61.20;
-          }
-        } else if (h >= 1) {
-          const cNb = bondedC ? atomById.get(bondedC.from === a.id ? bondedC.to : bondedC.from) : undefined;
-          const isPhenol = Boolean(cNb && inRingAtoms.has(cNb.id) && (incBonds.get(cNb.id) ?? []).some((b) => b.is_aromatic || b.order === 2));
-          if (isPhenol) { sumTb += 76.34; sumTm += 82.83; }      // -OH (phenol)
-          else { sumTb += 92.88; sumTm += 44.45; }               // -OH (alcohol)
-        } else if (isRing) {
-          sumTb += 31.22; sumTm += 23.05;                        // -O- (ring)
-        } else {
-          sumTb += 22.42; sumTm += 22.23;                        // -O- (non-ring)
-        }
-      } else if (z === 7) {
-        if (h >= 2) { sumTb += 73.23; sumTm += 66.89; }          // -NH2
-        else if (h === 1) {
-          if (isRing) { sumTb += 52.82; sumTm += 101.51; }       // -NH- (ring)
-          else { sumTb += 50.17; sumTm += 52.66; }               // -NH- (non-ring)
-        } else {
-          if (isRing) { sumTb += 57.55; sumTm += 68.40; }        // =N- / >N- (ring)
-          else { sumTb += 11.74; sumTm += 48.84; }               // >N- (non-ring)
-        }
-      } else if (z === 9) { sumTb += -0.03; sumTm += -15.78; }   // -F
-      else if (z === 17) { sumTb += 38.13; sumTm += 13.55; }     // -Cl
-      else if (z === 35) { sumTb += 66.86; sumTm += 43.43; }     // -Br
-      else if (z === 53) { sumTb += 93.84; sumTm += 41.69; }     // -I
-      else if (z === 16) {
-        if (h >= 1) { sumTb += 63.56; sumTm += 20.09; }          // -SH
-        else if (isRing) { sumTb += 52.10; sumTm += 79.93; }     // -S- (ring)
-        else { sumTb += 68.78; sumTm += 34.40; }                 // -S- (non-ring)
-      } else if (z === 14) { sumTb += 41.5; sumTm += 28.0; }     // Si
-      else if (z === 15) { sumTb += 56.0; sumTm += 32.0; }       // P
-      else {
-        matched = false;
-      }
-
-      if (matched) {
-        used.add(a.id);
-        groupCount += 1;
-      }
-    }
-
-    if (groupCount === 0 || used.size / Math.max(1, heavyCount) < 0.75) return null;
-    let tbK = 198.2 + sumTb;
-    // Stein–Brown (1994) 高沸点二次校正，抑制大分子 Joback 线性高估
-    if (tbK > 700) {
-      tbK = tbK - 94.84 + 0.5577 * tbK - 0.0007705 * tbK * tbK;
-    }
-    const tmK = 122.5 + sumTm;
-    const tbC = Math.round(tbK - 273.15);
-    const tmC = Math.round(Math.min(tmK - 273.15, tbC - 12));
-    return { tbC, tmC, groups: groupCount, coverage: used.size / Math.max(1, heavyCount) };
-  };
-
-  const joback = heavyCount >= 2 ? estimateJobackReid() : null;
-  let bpEst: number;
-  let mpEst: number;
-  let methodLabel: string;
-
-  if (joback) {
-    bpEst = joback.tbC;
-    mpEst = joback.tmC;
-    methodLabel = `Joback–Reid 基团贡献法（${joback.groups} 个基团）`;
-  } else {
-    const carbonylCount = heavyBonds.filter((b) => {
-      if (b.order !== 2) return false;
-      const a1 = graph.atoms.find((a) => a.id === b.from);
-      const a2 = graph.atoms.find((a) => a.id === b.to);
-      return (a1?.atomic_num === 6 && a2?.atomic_num === 8) || (a1?.atomic_num === 8 && a2?.atomic_num === 6);
-    }).length;
-    const clCount = graph.atoms.filter((a) => a.atomic_num === 17).length;
-    const brCount = graph.atoms.filter((a) => a.atomic_num === 35).length;
-    const iCount = graph.atoms.filter((a) => a.atomic_num === 53).length;
-    const heavyHalogenBpBonus = clCount * 32 + brCount * 62 + iCount * 95;
-    const ringBpBonus = ringCount >= 3 ? 95 : ringCount === 2 ? 55 : ringCount === 1 ? 22 : 0;
-    const ringMpBonus = ringCount >= 3 ? 115 : ringCount === 2 ? 55 : ringCount === 1 ? 15 : 0;
-    const dipoleBpBonus = carbonylCount >= 2 ? 60 : carbonylCount === 1 ? 28 : 0;
-    const dipoleMpBonus = carbonylCount >= 2 ? 55 : carbonylCount === 1 ? 15 : 0;
-    bpEst = Math.round(
-      -235 + 20.0 * Math.pow(mw, 0.55) + 9.5 * heavyCount + 28 * hbdEst + 14 * Math.min(4, polarAtoms) + ringBpBonus + dipoleBpBonus + heavyHalogenBpBonus
-    );
-    mpEst = Math.round(
-      bpEst - Math.max(55, 145 - 12 * hbdEst - 3 * Math.min(8, heavyCount)) + ringMpBonus + dipoleMpBonus
-    );
-    methodLabel = '结构拓扑经验估算';
-  }
-  const waterSolEst = (hbdEst >= 1 || polarAtoms >= 2) && mw <= 180 && ringCount <= 1;
+  const waterSolEst = (hbdEst >= 1 || polarAtoms >= 2) && mw <= 180 && topo.ringCount <= 1;
   const st = decideStateFromPoints(fKey, tempC, solvent, mpEst, bpEst, waterSolEst);
+  const bpDesc =
+    bpEst !== null
+      ? `bp ≈ ${bpEst} °C`
+      : `常压沸腾前易热分解${covEst.decompC !== null ? `（估算 Td ≈ ${covEst.decompC} °C · ${covEst.decompMotif ?? '热解'}）` : ''}`;
   return buildResult(
     st,
     'estimated',
     mpEst,
     bpEst,
     tempC,
-    `${methodLabel}（MW ${mw.toFixed(1)} · HBD ${hbdEst}${ringCount > 0 ? ` · ${ringCount}环` : ''} · 估算 mp ≈ ${mpEst} °C / bp ≈ ${bpEst} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+    `${methodLabel}（MW ${mw.toFixed(1)} · HBD ${hbdEst}${topo.ringCount > 0 ? ` · ${topo.ringCount}环` : ''} · 估算 mp ≈ ${mpEst} °C / ${bpDesc}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
   );
 }

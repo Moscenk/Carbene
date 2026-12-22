@@ -59,7 +59,8 @@ import {
   buildReactionIntermediates,
   type ReactionIntermediateBlueprint,
 } from '../kernel/mechanismStageBuilder';
-import { isReactionModelReady, saveTextFile } from '../kernel/kernelBridge';
+import { isReactionModelReady, predictPhyschemOffline, saveTextFile } from '../kernel/kernelBridge';
+import { graphToSmilesWorker } from '../services/oclWorkerClient';
 import {
   formatDistinctCommonName,
   formatIupacDisplaySuperscripts,
@@ -69,6 +70,9 @@ import { computeSummary } from '../kernel/localKernel';
 import { formatCardFormulaSubscript, type CardFormulaMode } from '../kernel/condensedFormula';
 import {
   formatDisplayFormulaSubscript,
+  getPhyschemGnnCacheKey,
+  isWithinPhyschemGnnAD,
+  registerPhyschemGnnEstimate,
   resolvePhysicalState,
   stripFormulaSuffixFromTitle,
   sanitizeNodeSpinLabel,
@@ -200,6 +204,8 @@ export const InfiniteCanvas: React.FC = () => {
   const cardShowMw = useWorkspaceStore((s) => s.cardShowMw);
   const [expandedFormulaNodeId, setExpandedFormulaNodeId] = useState<string | null>(null);
   const [nodeFormulaModes, setNodeFormulaModes] = useState<Record<string, CardFormulaMode>>({});
+  const [physchemGnnVersion, setPhyschemGnnVersion] = useState(0);
+  const physchemQueriedRef = useRef<Set<string>>(new Set());
   const activeOclAnalysis = useWorkspaceStore((s) => s.activeOclAnalysis);
   const highlightedAtomIds = useWorkspaceStore((s) => s.highlightedAtomIds);
 
@@ -213,6 +219,53 @@ export const InfiniteCanvas: React.FC = () => {
   const deduceSandboxReactionOnCanvas = useWorkspaceStore((s) => s.deduceSandboxReactionOnCanvas);
   const sandboxConditions = useWorkspaceStore((s) => s.sandboxConditions);
   const setSandboxConditions = useWorkspaceStore((s) => s.setSandboxConditions);
+
+  useEffect(() => {
+    const candidates = doc.nodes.filter((n) => {
+      if (!n.graph || n.graph.atoms.length === 0) return false;
+      if (n.kind === 'intermediate' || n.kind === 'transition_state') return false;
+      if (!isWithinPhyschemGnnAD(n.graph)) return false;
+      const cur = resolvePhysicalState(n.graph, sandboxConditions.tempK, sandboxConditions.solvent, n.title);
+      if (cur.source === 'measured' || cur.reason.includes('Physchem-GNN')) return false;
+      const key = getPhyschemGnnCacheKey(n.graph);
+      return !physchemQueriedRef.current.has(key);
+    });
+    if (candidates.length === 0) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        let updated = false;
+        for (const n of candidates.slice(0, 6)) {
+          if (cancelled) return;
+          const key = getPhyschemGnnCacheKey(n.graph);
+          if (physchemQueriedRef.current.has(key)) continue;
+          physchemQueriedRef.current.add(key);
+          try {
+            const smiles = await graphToSmilesWorker(n.graph);
+            if (!smiles || cancelled) continue;
+            const pred = await predictPhyschemOffline(smiles);
+            if (cancelled) return;
+            registerPhyschemGnnEstimate(
+              key,
+              pred.mpC ?? null,
+              Number.isFinite(pred.bpC) ? pred.bpC : null
+            );
+            updated = true;
+          } catch {
+            // 模型未安装（如 Lite/Web 无权重）或推理不可用时静默回退至 L3 第一性原理方程
+          }
+        }
+        if (updated && !cancelled) {
+          setPhyschemGnnVersion((v) => v + 1);
+        }
+      })();
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [doc.nodes, sandboxConditions.tempK, sandboxConditions.solvent]);
   const rawLastSandboxReport = useWorkspaceStore((s) => s.lastSandboxReport);
   const edgeSandboxReports = useWorkspaceStore((s) => s.edgeSandboxReports);
   const sandboxReportOpen = useWorkspaceStore((s) => s.sandboxReportOpen);
@@ -3924,6 +3977,7 @@ export const InfiniteCanvas: React.FC = () => {
 
                 {/* 底部理化摘要 + 实时温度/溶剂相态（瞬态中间体与过渡态不显示宏观相态估算值） */}
                 {(() => {
+                  void physchemGnnVersion;
                   const physState =
                     !isIntermediate && !isTs && node.graph.atoms.length > 0
                       ? resolvePhysicalState(node.graph, sandboxConditions.tempK, sandboxConditions.solvent, node.title)

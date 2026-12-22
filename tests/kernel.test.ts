@@ -20,7 +20,15 @@ import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webX
 import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/kernel/catalystRegistry';
 import { buildReactionSopCard, evaluateRouteGreenMetrics } from '../src/kernel/greenChemMetrics';
 import { buildMechanismPlan, buildReactionIntermediates } from '../src/kernel/mechanismStageBuilder';
-import { resolvePhysicalState, stripFormulaSuffixFromTitle, sanitizeNodeSpinLabel } from '../src/kernel/physicalStateEngine';
+import {
+  clearPhyschemGnnCache,
+  getPhyschemGnnCacheKey,
+  isWithinPhyschemGnnAD,
+  registerPhyschemGnnEstimate,
+  resolvePhysicalState,
+  stripFormulaSuffixFromTitle,
+  sanitizeNodeSpinLabel,
+} from '../src/kernel/physicalStateEngine';
 import { compareSemverStrings } from '../src/kernel/kernelBridge';
 import { analyzeDelocalizedPiSystems } from '../src/kernel/delocalizedPi';
 import { BOND_LEN, buildForceShowCarbonSet, clean2DCoordinatesWithOcl, expandGraphHydrogensForDisplay, saturateAllHydrogensInGraph, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
@@ -11186,6 +11194,105 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #146（v1.0.0-rc.1 第二轮：物质分类/混合物/中文相态 + 手动补氢 + 岩沙海葵毒素桥环与折返规范化）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #147：第一性原理 Stein–Brown (1994) + Yalkowsky UPPER + Eyring 热分解 + Kapustinskii + 元素周期表 + Physchem-GNN L2 缓存与 AD 门控
+  try {
+    // 1. 岩沙海葵毒素 (Palytoxin, 186 heavy atoms)：严禁出现 -30000 °C，应走 Eyring 热分解门控
+    const palySmiles147 =
+      'C[C@H]1C[C@@]2([C@H](O[C@](C1)(O2)CCCCCCC[C@@H](C[C@@H]3[C@@H]([C@H]([C@H]([C@@](O3)(C[C@@H]([C@@H](C)/C=C/[C@H](CC[C@H]([C@H]([C@@H]4C[C@H]([C@@H]([C@H](O4)C[C@H]([C@@H](C[C@@H]5[C@H]([C@@H]([C@H]([C@@H](O5)C[C@@H](/C=C\\C=C\\C[C@H]([C@@H]([C@@H](C/C=C\\C(=C)CC[C@@H]([C@H]([C@@H]([C@H](C)C[C@@H]6[C@@H]([C@H]([C@@H]([C@H](O6)/C=C\\[C@H]([C@@H](C[C@@H]7C[C@@H]8C[C@H](O7)[C@H](O8)CC[C@@H]9[C@@H](C[C@H](O9)CN)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)C[C@@H](C)CCCCC[C@H]([C@@H]([C@@H]([C@H]([C@@H]([C@@H]1[C@H]([C@@H]([C@H]([C@H](O1)C[C@@H]([C@@H](/C(=C/[C@@H](C[C@@H](C)[C@@H](C(=O)N/C=C/C(=O)NCCCO)O)O)/C)O)O)O)O)O)O)O)O)O)O)C';
+    const palyG = parseSmilesV08(palySmiles147);
+    const palyState = resolvePhysicalState(palyG, 298.15, 'neat', '岩沙海葵毒素');
+    if (
+      palyState.state !== 's' ||
+      palyState.bpC !== null ||
+      palyState.mpC === null ||
+      palyState.mpC < 150 ||
+      palyState.mpC > 400 ||
+      !palyState.reason.includes('热分解')
+    ) {
+      throw new Error(
+        `Palytoxin phase/decomposition invalid: state=${palyState.state}, mp=${palyState.mpC}, bp=${palyState.bpC}, reason=${palyState.reason}`
+      );
+    }
+
+    // 2. Stein–Brown (1994) 高沸点单调性：C6 < C20 < C40（无绝对零度以下翻转）
+    const c6 = resolvePhysicalState(parseSmilesV08('CCCCCC'), 298.15, 'neat', 'test_c6');
+    const c20 = resolvePhysicalState(parseSmilesV08('C'.repeat(20)), 298.15, 'neat', 'test_c20');
+    const c40 = resolvePhysicalState(parseSmilesV08('C'.repeat(40)), 298.15, 'neat', 'test_c40');
+    if (
+      c6.mpC === null || c20.mpC === null || c40.mpC === null ||
+      c6.mpC < -200 || c20.mpC < -200 || c40.mpC < -200 ||
+      !(c6.mpC < c20.mpC && c20.mpC < c40.mpC) ||
+      (c20.bpC !== null && c6.bpC !== null && !(c6.bpC < c20.bpC))
+    ) {
+      throw new Error(
+        `Alkane monotonicity broken: C6=(${c6.mpC},${c6.bpC}) C20=(${c20.mpC},${c20.bpC}) C40=(${c40.mpC},${c40.bpC})`
+      );
+    }
+
+    // 3. Yalkowsky UPPER 对称性：刚性高对称苯 (σ=12) 熔点 > 甲苯 (σ=2)
+    const bzEst = resolvePhysicalState(parseSmilesV08('c1ccccc1'), 298.15, 'neat', 'unlisted_bz_sym_test');
+    const tolEst = resolvePhysicalState(parseSmilesV08('Cc1ccccc1'), 298.15, 'neat', 'unlisted_tol_sym_test');
+    if (bzEst.mpC === null || tolEst.mpC === null || bzEst.mpC <= tolEst.mpC) {
+      throw new Error(`Expected Yalkowsky UPPER symmetric benzene mp (${bzEst.mpC}) > toluene mp (${tolEst.mpC})`);
+    }
+
+    // 4. KB 温度解析防误抓：AIBN ("分解放 N2") 在 298 K 绝不能被误判为气体 (g)
+    const aibnState = resolvePhysicalState(parseSmilesV08('CC(C)(C#N)N=NC(C)(C)C#N'), 298.15, 'neat', '偶氮二异丁腈');
+    if (aibnState.state !== 's' || aibnState.bpC === 2) {
+      throw new Error(`AIBN mis-parsed as gas or 2 °C bp: state=${aibnState.state}, bp=${aibnState.bpC}, reason=${aibnState.reason}`);
+    }
+
+    // 5. 纯单质直接读取元素周期表实测物性（Hg 常温液态，Ga 298 K 固态 / 310 K 液态）
+    const singleAtomGraph = (id: string, z: number): ChemGraph => ({
+      id,
+      revision: 1,
+      atoms: [{ id: 1, atomic_num: z, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [0, 0], pos_3d: [0, 0, 0] }],
+      bonds: [],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    });
+    const hg298 = resolvePhysicalState(singleAtomGraph('hg', 80), 298.15, 'neat', '元素汞');
+    const ga298 = resolvePhysicalState(singleAtomGraph('ga1', 31), 298.15, 'neat', '金属镓');
+    const ga310 = resolvePhysicalState(singleAtomGraph('ga2', 31), 310.15, 'neat', '金属镓');
+    if (hg298.state !== 'l' || hg298.source !== 'measured' || ga298.state !== 's' || ga310.state !== 'l') {
+      throw new Error(`Periodic table element lookup failed: Hg=${hg298.state}(${hg298.source}), Ga298=${ga298.state}, Ga310=${ga310.state}`);
+    }
+
+    // 6. Kapustinskii 晶格能：不同离子盐与共价金属氯化物应得到物理区分的熔点（而非写死 320 °C）
+    const tiCl4 = resolvePhysicalState(parseSmilesV08('Cl[Ti](Cl)(Cl)Cl'), 298.15, 'neat', 'unknown_ticl4_cov');
+    const saltSmall = resolvePhysicalState(parseSmilesV08('[Na+].[F-]'), 298.15, 'neat', 'unknown_naf_like');
+    const saltOrg = resolvePhysicalState(parseSmilesV08('[K+].[O-]C(=O)CCCCCCC'), 298.15, 'neat', 'unknown_k_octanoate');
+    if (saltSmall.mpC === 320 || saltOrg.mpC === 320 || tiCl4.mpC === 320 || saltSmall.mpC === saltOrg.mpC) {
+      throw new Error(`Hardcoded ionic salt fallback still active: NaF=${saltSmall.mpC}, K-oct=${saltOrg.mpC}, TiCl4=${tiCl4.mpC}`);
+    }
+
+    // 7. Physchem-GNN L2 缓存 + AD 门控
+    clearPhyschemGnnCache();
+    const smallOrg = parseSmilesV08('CCCCC(CC)CO');
+    if (!isWithinPhyschemGnnAD(smallOrg) || isWithinPhyschemGnnAD(palyG) || isWithinPhyschemGnnAD(parseSmilesV08('[Na+].[Cl-]'))) {
+      throw new Error('Physchem-GNN AD gate failed for small organic / Palytoxin / ionic salt');
+    }
+    const gKey = getPhyschemGnnCacheKey(smallOrg);
+    registerPhyschemGnnEstimate(gKey, -72.5, 184.2);
+    const gnnState = resolvePhysicalState(smallOrg, 298.15, 'neat', 'test_gnn_2eh');
+    if (!gnnState.reason.includes('Physchem-GNN ONNX') || gnnState.bpC !== 184 || gnnState.mpC !== -72) {
+      throw new Error(`Physchem-GNN L2 cache fusion failed: mp=${gnnState.mpC}, bp=${gnnState.bpC}, reason=${gnnState.reason}`);
+    }
+    clearPhyschemGnnCache();
+
+    results.push({
+      name: '回归测试 #147（v1.0.0-rc.1 第三轮：Stein–Brown + Yalkowsky UPPER + Eyring 热分解 + Kapustinskii + Physchem-GNN L2）',
+      ok: true,
+      detail: `Palytoxin=${palyState.mpC}°C(dec) | C6/C20/C40=${c6.mpC}/${c20.mpC}/${c40.mpC}°C | AIBN=${aibnState.state} | Hg=${hg298.state} Ga=${ga298.state}->${ga310.state} | GNN-L2=OK`,
+    });
+  } catch (err) {
+    clearPhyschemGnnCache();
+    results.push({
+      name: '回归测试 #147（v1.0.0-rc.1 第三轮：Stein–Brown + Yalkowsky UPPER + Eyring 热分解 + Kapustinskii + Physchem-GNN L2）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

@@ -88,6 +88,10 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 - **编辑器氢控制重构与岩沙海葵毒素等大分子 2D 规范化（`EditorHydrogenBar.tsx` · `cageLayoutTemplates.ts` · `geometry.ts`）**：
   - 移除易混淆的 `3D 自动补齐隐式氢` 开关（3D 严格所见即所得），在 2D/3D 编辑器「规范化」右侧新增可撤销的 **`全部补齐氢`** 手动按钮，并将 `H智能` 重命名为 **`外观显示`**；
   - 新增 `bicyclo[3.2.1]` / `bicyclo[3.3.1]` 桥环模板、`refineEmbeddedBridgedRings`（无 64 原子上限）与 `compactLongChain2DLayout` 蛇形折返紧凑化，在 186 重原子岩沙海葵毒素（Palytoxin）上消除 `1.364×` 桥环拉伸并实现 **64 个 `(R)/(S)` 与 7 个 `(E)/(Z)` 构型 100% 零漂移**。
+- **第一性原理熔沸点/热分解引擎与双头 `Physchem-GNN-v2` ONNX（`physicalStateEngine.ts` · `macroLabEngine.ts` · `export_suite_onnx.py`）**：
+  - 修复 **Stein–Brown (1994)** 沸点分段公式倒置导致大分子出现 `-30000 °C` 估算异常的根因，升级熔点为 **Yalkowsky UPPER** 热力学方程（图拓扑柔性度 `Φ` + WL 旋转对称数 `σ`），并接入 **Eyring/Arrhenius 单分子热分解门控 `Td`**（沸腾前热分解自动标定 `bpC = null`）；
+  - 全量移除硬编码估算兜底：纯单质直查元素周期表实测 `mpK/bpK`，离子盐改用 **Kapustinskii–Jenkins–Glasser** 晶格能与 Pauling 电负性离子度判据（区分共价 `TiCl₄` 与真实离子盐），修复知识库温度解析误抓 `分解放 N2` / `2M` 的缺陷，并合并 `macroLabEngine` 重复溶剂沸点表至 `SOLVENT_DESCRIPTORS`；
+  - 将 `Physchem-GNN` ONNX 升级为 **7 输出双头（新增 `mpC`，融合 50 条精编 + 172 条离线库实测数据联合掩码训练，Bp MAE 13.5 °C / Mp MAE 20.4 °C）**，并在 Rust、Web ONNX 与主画布接入适用域（AD）门控 L2 异步缓存融合。
 
 ### v1.0.0-beta.6 新特性亮点（IUPAC 4–10 配位相位规范与 45° × 外展 · 单环/卡宾命名 · 3D 交互修复 · Android Gradle 缓存）
 - **4–10 配位 2D 等角相位规范与 $O(N+E)$ 碳标签预计算（`geometry.ts` · `MoleculeSvg.tsx`）**：

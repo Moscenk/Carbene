@@ -93,7 +93,7 @@ export interface WebSuiteModelSpec {
 export const WEB_ONNX_SUITE_SPECS: WebSuiteModelSpec[] = [
   { key: 'graphedit', name: 'GraphEdit-BE ONNX', tier: 'lite', category: '反应与选择性', filename: 'graphedit_be.onnx', folder: 'GraphEdit-BE', task: '正向反应 BE 矩阵图编辑（100% 原子守恒，Web 首屏内置）', builtinLocal: true, defaultSizeBytes: 1_061_298 },
   { key: 'retroedit', name: 'RetroEdit-BE ONNX', tier: 'lite', category: '反应与选择性', filename: 'retroedit_be.onnx', folder: 'RetroEdit-BE', task: '逆合成策略断键位点与 12 类反应模板预测' },
-  { key: 'physchem', name: 'Physchem-GNN ONNX', tier: 'lite', category: '热力学与动力学', filename: 'physchem_gnn.onnx', folder: 'Physchem-GNN', task: '多任务理化与热力学性质（LogP/LogS/pKa/Bp/ΔHf）' },
+  { key: 'physchem', name: 'Physchem-GNN ONNX', tier: 'lite', category: '热力学与动力学', filename: 'physchem_gnn.onnx', folder: 'Physchem-GNN', task: '多任务理化与热力学性质（LogP/LogS/pKa/Mp/Bp/ΔHf）' },
   { key: 'reactivity', name: 'Reactivity-GNN ONNX', tier: 'lite', category: '电子结构与表征', filename: 'reactivity_gnn.onnx', folder: 'Reactivity-GNN', task: '逐原子 Fukui (f-/f+/f0) 区域选择性与前线轨道' },
   { key: 'barrier', name: 'Barrier-GNN ONNX', tier: 'lite', category: '热力学与动力学', filename: 'barrier_gnn.onnx', folder: 'Barrier-GNN', task: '表观活化能垒 ΔG‡、适宜温度 T_opt 与溶剂推荐' },
   { key: 'spectra', name: 'Spectra-GNN ONNX', tier: 'lite', category: '电子结构与表征', filename: 'spectra_gnn.onnx', folder: 'Spectra-GNN', task: '逐原子 13C/1H NMR 化学位移与诊断红外吸收带预测' },
@@ -603,14 +603,20 @@ export async function predictWebPhyschem(smiles: string): Promise<PhyschemPredic
   const spec = SPEC_BY_KEY.get('physchem')!;
   const { outputs, elapsedMs } = await runGraphOnnxOutputs(spec, smiles);
   const p = outputs[0] ?? new Float32Array(6);
+  const hasMp = p.length >= 7;
+  const rawMp = hasMp ? p[6] : NaN;
+  const mpC = Number.isFinite(rawMp) && rawMp > -272 ? Math.round(rawMp * 10) / 10 : null;
+  const rawBp = p[4];
+  const bpC = Number.isFinite(rawBp) && rawBp > -272 ? rawBp : NaN;
   return {
-    modelId: 'Carbene-Physchem-GNN-Web-v1',
+    modelId: hasMp ? 'Carbene-Physchem-GNN-Web-v2' : 'Carbene-Physchem-GNN-Web-v1',
     logP: p[0] ?? 0,
     logS: p[1] ?? 0,
     pkaAcid: p[2] ?? 15,
     pkaBase: p[3] ?? 0,
-    bpC: p[4] ?? 100,
+    bpC,
     deltaHfKj: p[5] ?? 0,
+    mpC,
     elapsedMs,
   };
 }

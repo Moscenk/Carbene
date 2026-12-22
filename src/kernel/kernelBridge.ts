@@ -1907,6 +1907,7 @@ export interface PhyschemPredictionResult {
   pkaBase: number;
   bpC: number;
   deltaHfKj: number;
+  mpC?: number | null;
   elapsedMs: number;
 }
 

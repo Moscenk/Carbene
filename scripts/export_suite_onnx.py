@@ -10,7 +10,7 @@ Carbene v0.9.2 本地 ONNX 模型套件导出与兼容性验证脚本：
   1. RetroEdit-BE  (Standard 档): 逆合成断键位点与 12 类模板预测
      输出: disconnect_logits [1, N, N], template_logits [1, 12]
   2. Physchem-GNN  (Standard 档): 多任务理化与热力学性质预测
-     输出: props [1, 6] -> [LogP, LogS, pKa_acid, pKa_base, Bp_C, DeltaHf_kJ]
+     输出: props [1, 7] -> [LogP, LogS, pKa_acid, pKa_base, Bp_C, DeltaHf_kJ, Mp_C]
   3. Spectra-GNN   (Extended 档): 逐原子 13C/1H NMR 化学位移 + 12 维诊断红外吸收带
      输出: nmr_shifts [1, N, 2], ir_bands [1, 12]
 
@@ -21,10 +21,11 @@ Carbene v0.9.2 本地 ONNX 模型套件导出与兼容性验证脚本：
 import argparse
 import json
 import math
+import re
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -237,7 +238,7 @@ class PhyschemGNNNet(nn.Module):
             nn.ReLU(),
             nn.Linear(d_model, d_model // 2),
             nn.ReLU(),
-            nn.Linear(d_model // 2, 6),
+            nn.Linear(d_model // 2, 7),
         )
 
     def forward(self, atom_features: torch.Tensor, bond_matrix: torch.Tensor) -> torch.Tensor:
@@ -525,9 +526,197 @@ def build_retro_corpus():
     return samples
 
 
+_SYMBOL_Z = {
+    "H": 1, "B": 5, "C": 6, "N": 7, "O": 8, "F": 9,
+    "P": 15, "S": 16, "Cl": 17, "Br": 35, "I": 53,
+}
+_STD_VALENCE = {
+    5: [3], 6: [4], 7: [3], 8: [2], 9: [1],
+    15: [3, 5], 16: [2, 4, 6], 17: [1], 35: [1], 53: [1],
+}
+_ORGANIC_GNN_Z = {6, 7, 8, 9, 15, 16, 17, 35, 53}
+
+
+def parse_smiles_to_graph(smiles: str) -> Optional[Tuple[List[Tuple[int, int, int, bool]], List[Tuple[int, int, float]]]]:
+    """纯 Python 轻量有机 SMILES 图解析器（零外部依赖，兼容 CI 离线训练）"""
+    s = (smiles or "").strip()
+    if not s or "." in s or "[" in s or "]" in s:
+        return None
+    atoms: List[List] = []  # [z, chg, exp_h, is_arom]
+    bonds: List[Tuple[int, int, float]] = []
+    stack: List[Optional[int]] = []
+    rings: Dict[str, Tuple[int, Optional[float]]] = {}
+    prev: Optional[int] = None
+    pend_bo: Optional[float] = None
+    i = 0
+    n = len(s)
+    while i < n:
+        ch = s[i]
+        if ch in ("/", "\\"):
+            i += 1
+            continue
+        if ch == "(":
+            stack.append(prev)
+            i += 1
+            continue
+        if ch == ")":
+            if not stack:
+                return None
+            prev = stack.pop()
+            pend_bo = None
+            i += 1
+            continue
+        if ch == "-":
+            pend_bo = 1.0
+            i += 1
+            continue
+        if ch == "=":
+            pend_bo = 2.0
+            i += 1
+            continue
+        if ch == "#":
+            pend_bo = 3.0
+            i += 1
+            continue
+        if ch == ":":
+            pend_bo = 1.5
+            i += 1
+            continue
+        if ch.isdigit() or ch == "%":
+            if ch == "%":
+                if i + 2 >= n or not s[i + 1 : i + 3].isdigit():
+                    return None
+                rkey = s[i + 1 : i + 3]
+                i += 3
+            else:
+                rkey = ch
+                i += 1
+            if prev is None:
+                return None
+            if rkey in rings:
+                u, rbo = rings.pop(rkey)
+                if u == prev:
+                    return None
+                bo = pend_bo or rbo or (1.5 if atoms[u][3] and atoms[prev][3] else 1.0)
+                bonds.append((u, prev, bo))
+            else:
+                rings[rkey] = (prev, pend_bo)
+            pend_bo = None
+            continue
+        # Two-letter organic halogens
+        sym = None
+        is_arom = False
+        if i + 1 < n and s[i : i + 2] in ("Cl", "Br"):
+            sym = s[i : i + 2]
+            i += 2
+        elif ch in ("C", "N", "O", "P", "S", "F", "I"):
+            sym = ch
+            i += 1
+        elif ch in ("c", "n", "o", "s"):
+            sym = ch.upper()
+            is_arom = True
+            i += 1
+        else:
+            return None
+        z = _SYMBOL_Z.get(sym)
+        if z is None or z not in _ORGANIC_GNN_Z:
+            return None
+        idx = len(atoms)
+        atoms.append([z, 0, 0, is_arom])
+        if prev is not None:
+            bo = pend_bo or (1.5 if atoms[prev][3] and is_arom else 1.0)
+            bonds.append((prev, idx, bo))
+        prev = idx
+        pend_bo = None
+
+    if rings or stack or len(atoms) < 2 or len(atoms) > 48:
+        return None
+    # Estimate implicit hydrogens from bond order sum
+    bo_sum = [0.0] * len(atoms)
+    for u, v, bo in bonds:
+        bo_sum[u] += bo
+        bo_sum[v] += bo
+    final_atoms: List[Tuple[int, int, int, bool]] = []
+    for idx, (z, chg, _eh, is_arom) in enumerate(atoms):
+        used_v = math.ceil(bo_sum[idx])
+        vals = _STD_VALENCE.get(z, [1])
+        target_v = next((v for v in vals if v >= used_v), vals[-1])
+        ih = max(0, target_v - used_v)
+        final_atoms.append((z, chg, ih, False))
+    return final_atoms, bonds
+
+
+def parse_kb_temp_c(raw) -> Optional[float]:
+    if raw is None or not isinstance(raw, str):
+        return None
+    s = raw.strip().replace("−", "-").replace("–", "-").replace("—", "-")
+    if not s or s == "-":
+        return None
+    if re.search(r"分解|升华|溶液|溶剂|\bdec\.?\b|\bsubl\.?\b", s, re.I):
+        return None
+    m_range = re.match(r"^[><~≈约\s]*(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)\s*(?:°\s*C|℃)?\s*$", s, re.I)
+    if m_range:
+        val = 0.5 * (float(m_range.group(1)) + float(m_range.group(2)))
+        return val if -272.0 < val < 1200.0 else None
+    m_unit = re.search(r"(-?\d+(?:\.\d+)?)\s*(°\s*C|℃|\bK\b)", s, re.I)
+    if m_unit:
+        val = float(m_unit.group(1))
+        if m_unit.group(2).upper() == "K":
+            val -= 273.15
+        return val if -272.0 < val < 1200.0 else None
+    m_lead = re.match(r"^[><~≈约\s]*(-?\d+(?:\.\d+)?)(?:\s*$|\s*[（(])", s)
+    if m_lead:
+        val = float(m_lead.group(1))
+        return val if -272.0 < val < 1200.0 else None
+    return None
+
+
+def load_kb_physchem_samples() -> List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
+    """从仓库内置 public/data/kb/substances_extended.json 读取实测 mpC / bpC（100% 离线，CI 可用）"""
+    kb_path = Path(__file__).resolve().parent.parent / "public" / "data" / "kb" / "substances_extended.json"
+    if not kb_path.is_file():
+        return []
+    try:
+        raw = json.loads(kb_path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    entries = raw.get("entries", []) if isinstance(raw, dict) else []
+    out: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+    seen_smiles = set()
+    for d in entries:
+        smi = (d.get("smiles") or "").strip()
+        if not smi or smi in seen_smiles:
+            continue
+        mw = d.get("mw") or 0
+        if isinstance(mw, (int, float)) and mw > 650:
+            continue
+        mp = parse_kb_temp_c(d.get("mpC"))
+        bp = parse_kb_temp_c(d.get("bpC"))
+        if mp is None and bp is None:
+            continue
+        if mp is not None and bp is not None and mp >= bp:
+            continue
+        parsed = parse_smiles_to_graph(smi)
+        if parsed is None:
+            continue
+        atoms, bonds = parsed
+        x, b_mat = featurize_graph(atoms, bonds)
+        props = np.zeros(7, dtype=np.float32)
+        mask = np.zeros(7, dtype=np.float32)
+        if bp is not None:
+            props[4] = float(bp)
+            mask[4] = 1.0
+        if mp is not None:
+            props[6] = float(mp)
+            mask[6] = 1.0
+        out.append((x, b_mat, props, mask))
+        seen_smiles.add(smi)
+    return out
+
+
 def build_physchem_corpus():
     """基于实验理化常数与 Benson 基团加和标定的多任务分子性质数据集"""
-    # [LogP, LogS(mol/L), pKa_acid, pKa_base, Bp_C, DeltaHf_kJ]
+    # [LogP, LogS(mol/L), pKa_acid, pKa_base, Bp_C, DeltaHf_kJ, Mp_C]
     samples = []
 
     def add(atoms, bonds, props: List[float]):
@@ -536,14 +725,14 @@ def build_physchem_corpus():
 
     # 1. Alkanes C1..C8
     alkane_data = {
-        1: [1.09, -2.8, 50.0, 0.0, -161.5, -74.6],
-        2: [1.81, -2.7, 50.0, 0.0, -88.6, -84.0],
-        3: [2.36, -2.9, 50.0, 0.0, -42.1, -103.8],
-        4: [2.89, -3.0, 50.0, 0.0, -0.5, -125.6],
-        5: [3.39, -3.3, 50.0, 0.0, 36.1, -146.8],
-        6: [3.90, -3.9, 50.0, 0.0, 68.7, -167.2],
-        7: [4.66, -4.5, 50.0, 0.0, 98.4, -187.8],
-        8: [5.18, -5.2, 50.0, 0.0, 125.6, -208.5],
+        1: [1.09, -2.8, 50.0, 0.0, -161.5, -74.6, -182.5],
+        2: [1.81, -2.7, 50.0, 0.0, -88.6, -84.0, -182.8],
+        3: [2.36, -2.9, 50.0, 0.0, -42.1, -103.8, -187.7],
+        4: [2.89, -3.0, 50.0, 0.0, -0.5, -125.6, -138.3],
+        5: [3.39, -3.3, 50.0, 0.0, 36.1, -146.8, -129.7],
+        6: [3.90, -3.9, 50.0, 0.0, 68.7, -167.2, -95.3],
+        7: [4.66, -4.5, 50.0, 0.0, 98.4, -187.8, -90.6],
+        8: [5.18, -5.2, 50.0, 0.0, 125.6, -208.5, -56.8],
     }
     for n_c, p in alkane_data.items():
         a, b = make_chain(n_c)
@@ -551,12 +740,12 @@ def build_physchem_corpus():
 
     # 2. Primary alcohols C1..C6 (MeOH, EtOH, PrOH, BuOH, PentOH, HexOH)
     alc_data = {
-        1: [-0.77, 1.5, 15.5, -2.0, 64.7, -201.0],
-        2: [-0.31, 1.2, 15.9, -2.0, 78.4, -234.8],
-        3: [0.25, 0.8, 16.1, -2.0, 97.2, -255.1],
-        4: [0.88, 0.0, 16.1, -2.0, 117.7, -274.6],
-        5: [1.51, -0.6, 16.2, -2.0, 138.0, -295.0],
-        6: [2.03, -1.2, 16.2, -2.0, 157.0, -315.8],
+        1: [-0.77, 1.5, 15.5, -2.0, 64.7, -201.0, -97.6],
+        2: [-0.31, 1.2, 15.9, -2.0, 78.4, -234.8, -114.1],
+        3: [0.25, 0.8, 16.1, -2.0, 97.2, -255.1, -126.2],
+        4: [0.88, 0.0, 16.1, -2.0, 117.7, -274.6, -89.8],
+        5: [1.51, -0.6, 16.2, -2.0, 138.0, -295.0, -78.2],
+        6: [2.03, -1.2, 16.2, -2.0, 157.0, -315.8, -44.6],
     }
     for n_c, p in alc_data.items():
         a, b = make_chain(n_c)
@@ -567,12 +756,12 @@ def build_physchem_corpus():
 
     # 3. Carboxylic acids C1..C6 (Formic..Hexanoic)
     acid_data = {
-        1: [-0.54, 1.4, 3.75, -6.0, 100.8, -378.7],
-        2: [-0.17, 1.2, 4.76, -6.0, 118.1, -432.8],
-        3: [0.33, 0.9, 4.87, -6.0, 141.2, -455.8],
-        4: [0.79, 0.4, 4.82, -6.0, 163.5, -475.9],
-        5: [1.39, -0.3, 4.84, -6.0, 186.0, -491.9],
-        6: [1.92, -1.0, 4.88, -6.0, 205.2, -512.0],
+        1: [-0.54, 1.4, 3.75, -6.0, 100.8, -378.7, 8.4],
+        2: [-0.17, 1.2, 4.76, -6.0, 118.1, -432.8, 16.6],
+        3: [0.33, 0.9, 4.87, -6.0, 141.2, -455.8, -20.5],
+        4: [0.79, 0.4, 4.82, -6.0, 163.5, -475.9, -5.1],
+        5: [1.39, -0.3, 4.84, -6.0, 186.0, -491.9, -34.5],
+        6: [1.92, -1.0, 4.88, -6.0, 205.2, -512.0, -3.4],
     }
     for n_c, p in acid_data.items():
         if n_c == 1:
@@ -587,11 +776,11 @@ def build_physchem_corpus():
 
     # 4. Primary amines C1..C5
     amine_data = {
-        1: [-0.57, 1.5, 35.0, 10.66, -6.3, -23.0],
-        2: [-0.13, 1.3, 35.0, 10.65, 16.6, -47.4],
-        3: [0.48, 1.0, 35.0, 10.57, 48.0, -70.1],
-        4: [0.97, 0.6, 35.0, 10.60, 77.8, -92.0],
-        5: [1.49, 0.1, 35.0, 10.63, 104.0, -112.0],
+        1: [-0.57, 1.5, 35.0, 10.66, -6.3, -23.0, -93.5],
+        2: [-0.13, 1.3, 35.0, 10.65, 16.6, -47.4, -81.0],
+        3: [0.48, 1.0, 35.0, 10.57, 48.0, -70.1, -83.0],
+        4: [0.97, 0.6, 35.0, 10.60, 77.8, -92.0, -49.1],
+        5: [1.49, 0.1, 35.0, 10.63, 104.0, -112.0, -55.0],
     }
     for n_c, p in amine_data.items():
         a, b = make_chain(n_c)
@@ -602,10 +791,10 @@ def build_physchem_corpus():
 
     # 5. Ketones (Acetone, MEK, 3-Pentanone, 2-Hexanone)
     ketone_specs = [
-        (1, 1, [-0.24, 1.2, 20.0, -7.0, 56.1, -217.1]),
-        (1, 2, [0.29, 0.5, 20.0, -7.0, 79.6, -238.7]),
-        (2, 2, [0.82, -0.2, 20.0, -7.0, 101.7, -258.7]),
-        (1, 4, [1.38, -0.8, 20.0, -7.0, 127.6, -279.8]),
+        (1, 1, [-0.24, 1.2, 20.0, -7.0, 56.1, -217.1, -94.7]),
+        (1, 2, [0.29, 0.5, 20.0, -7.0, 79.6, -238.7, -86.0]),
+        (2, 2, [0.82, -0.2, 20.0, -7.0, 101.7, -258.7, -39.0]),
+        (1, 4, [1.38, -0.8, 20.0, -7.0, 127.6, -279.8, -55.5]),
     ]
     for r1, r2, p in ketone_specs:
         a1, b1 = make_chain(r1, 0)
@@ -618,10 +807,10 @@ def build_physchem_corpus():
 
     # 6. Esters (Methyl acetate, Ethyl acetate, Propyl acetate, Butyl acetate)
     ester_specs = [
-        (1, 1, [0.18, 0.5, 25.0, -6.5, 56.9, -411.9]),
-        (1, 2, [0.73, -0.05, 25.0, -6.5, 77.1, -444.5]),
-        (1, 3, [1.24, -0.7, 25.0, -6.5, 101.6, -464.8]),
-        (1, 4, [1.78, -1.2, 25.0, -6.5, 126.1, -485.6]),
+        (1, 1, [0.18, 0.5, 25.0, -6.5, 56.9, -411.9, -98.0]),
+        (1, 2, [0.73, -0.05, 25.0, -6.5, 77.1, -444.5, -83.6]),
+        (1, 3, [1.24, -0.7, 25.0, -6.5, 101.6, -464.8, -95.0]),
+        (1, 4, [1.78, -1.2, 25.0, -6.5, 126.1, -485.6, -73.5]),
     ]
     for r1, r2, p in ester_specs:
         a1, b1 = make_chain(r1, 0)
@@ -634,9 +823,9 @@ def build_physchem_corpus():
 
     # 7. Amides (Acetamide, Propanamide, N-Methylacetamide)
     for r1, r2, p in [
-        (1, 0, [-1.26, 1.2, 15.1, -0.5, 221.2, -238.3]),
-        (2, 0, [-0.66, 0.9, 15.5, -0.5, 213.0, -259.0]),
-        (1, 1, [-1.05, 1.1, 16.0, -0.5, 206.0, -245.0]),
+        (1, 0, [-1.26, 1.2, 15.1, -0.5, 221.2, -238.3, 80.1]),
+        (2, 0, [-0.66, 0.9, 15.5, -0.5, 213.0, -259.0, 81.3]),
+        (1, 1, [-1.05, 1.1, 16.0, -0.5, 206.0, -245.0, 28.0]),
     ]:
         a1, b1 = make_chain(r1, 0)
         co = len(a1)
@@ -651,36 +840,36 @@ def build_physchem_corpus():
 
     # 8. Aromatics: Benzene, Toluene, Phenol, Aniline, Benzoic acid, Chlorobenzene, Bromobenzene
     a_bz, b_bz = make_benzene()
-    add(a_bz, b_bz, [2.13, -1.64, 43.0, 0.0, 80.1, 82.9])
+    add(a_bz, b_bz, [2.13, -1.64, 43.0, 0.0, 80.1, 82.9, 5.5])
 
     a_tol, b_tol = make_benzene()
     a_tol.append((6, 0, 3, False)); b_tol.append((0, 6, 1.0))
-    add(a_tol, b_tol, [2.73, -2.25, 41.0, 0.0, 110.6, 50.1])
+    add(a_tol, b_tol, [2.73, -2.25, 41.0, 0.0, 110.6, 50.1, -95.0])
 
     a_ph, b_ph = make_benzene()
     a_ph.append((8, 0, 1, False)); b_ph.append((0, 6, 1.0))
-    add(a_ph, b_ph, [1.46, -0.05, 9.95, -6.7, 181.7, -96.4])
+    add(a_ph, b_ph, [1.46, -0.05, 9.95, -6.7, 181.7, -96.4, 40.5])
 
     a_an, b_an = make_benzene()
     a_an.append((7, 0, 2, False)); b_an.append((0, 6, 1.0))
-    add(a_an, b_an, [0.90, -0.41, 30.6, 4.60, 184.1, 87.0])
+    add(a_an, b_an, [0.90, -0.41, 30.6, 4.60, 184.1, 87.0, -6.3])
 
     a_ba, b_ba = make_benzene()
     a_ba += [(6, 0, 0, False), (8, 0, 0, False), (8, 0, 1, False)]
     b_ba += [(0, 6, 1.0), (6, 7, 2.0), (6, 8, 1.0)]
-    add(a_ba, b_ba, [1.87, -1.55, 4.20, -7.0, 249.2, -294.1])
+    add(a_ba, b_ba, [1.87, -1.55, 4.20, -7.0, 249.2, -294.1, 122.4])
 
-    for hal, p in [(17, [2.84, -2.35, 43.0, 0.0, 131.7, 52.0]), (35, [2.99, -2.55, 43.0, 0.0, 156.0, 105.4])]:
+    for hal, p in [(17, [2.84, -2.35, 43.0, 0.0, 131.7, 52.0, -45.6]), (35, [2.99, -2.55, 43.0, 0.0, 156.0, 105.4, -30.8])]:
         a_hb, b_hb = make_benzene()
         a_hb.append((hal, 0, 0, False)); b_hb.append((0, 6, 1.0))
         add(a_hb, b_hb, p)
 
     # 9. Haloalkanes (Chloromethane..1-Bromobutane)
     for hal, n_c, p in [
-        (17, 1, [0.91, -1.0, 45.0, 0.0, -24.2, -81.9]),
-        (17, 2, [1.43, -1.05, 45.0, 0.0, 12.3, -112.1]),
-        (35, 2, [1.61, -1.08, 45.0, 0.0, 38.4, -61.9]),
-        (35, 4, [2.75, -2.35, 45.0, 0.0, 101.6, -107.1]),
+        (17, 1, [0.91, -1.0, 45.0, 0.0, -24.2, -81.9, -97.4]),
+        (17, 2, [1.43, -1.05, 45.0, 0.0, 12.3, -112.1, -138.7]),
+        (35, 2, [1.61, -1.08, 45.0, 0.0, 38.4, -61.9, -118.6]),
+        (35, 4, [2.75, -2.35, 45.0, 0.0, 101.6, -107.1, -112.4]),
     ]:
         a, b = make_chain(n_c)
         h_idx = len(a)
@@ -689,12 +878,12 @@ def build_physchem_corpus():
         add(a, b, p)
 
     # 10. Water / Ammonia / Ethers
-    add([(8, 0, 2, False)], [], [-1.38, 1.74, 15.7, -1.7, 100.0, -241.8])
-    add([(7, 0, 3, False)], [], [-0.64, 1.5, 38.0, 9.25, -33.3, -45.9])
+    add([(8, 0, 2, False)], [], [-1.38, 1.74, 15.7, -1.7, 100.0, -241.8, 0.0])
+    add([(7, 0, 3, False)], [], [-0.64, 1.5, 38.0, 9.25, -33.3, -45.9, -77.7])
     # Diethyl ether
     a1, b1 = make_chain(2, 0)
     a2, b2 = make_chain(2, 3)
-    add(a1 + [(8, 0, 0, False)] + a2, b1 + [(1, 2, 1.0), (2, 3, 1.0)] + b2, [0.89, -0.09, 45.0, -3.5, 34.6, -252.1])
+    add(a1 + [(8, 0, 0, False)] + a2, b1 + [(1, 2, 1.0), (2, 3, 1.0)] + b2, [0.89, -0.09, 45.0, -3.5, 34.6, -252.1, -116.3])
 
     return samples
 
@@ -917,25 +1106,38 @@ def train_retro(out_root: Path, epochs: int):
 
 
 def train_physchem(out_root: Path, epochs: int):
+    t_start = time.perf_counter()
     torch.manual_seed(2027)
-    samples = build_physchem_corpus()
-    # Target normalization scales so all 6 properties train with balanced gradients
-    scales = np.array([2.0, 2.0, 15.0, 6.0, 100.0, 200.0], dtype=np.float32)
+    curated = build_physchem_corpus()
+    kb_samples = load_kb_physchem_samples()
+    # Combine curated 7-head samples (weight=2.0) and KB real experimental mpC/bpC samples (weight=1.0, masked)
+    all_samples: List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]] = []
+    full_mask = np.ones(7, dtype=np.float32)
+    for x, b, props in curated:
+        all_samples.append((x, b, props, full_mask, 2.0))
+    for x, b, props, mask in kb_samples:
+        all_samples.append((x, b, props, mask, 1.0))
+
+    print(f"  [Physchem-GNN] Training corpus: {len(curated)} curated (7-head) + {len(kb_samples)} KB experimental (mp/bp masked)")
+    # Target normalization scales so all 7 properties train with balanced gradients
+    scales = np.array([2.0, 2.0, 15.0, 6.0, 100.0, 200.0, 100.0], dtype=np.float32)
     model = PhyschemGNNNet()
     opt = torch.optim.AdamW(model.parameters(), lr=4e-3, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs))
     rng = np.random.default_rng(2027)
     for ep in range(epochs):
-        order = rng.permutation(len(samples))
+        order = rng.permutation(len(all_samples))
         total = 0.0
         opt.zero_grad()
         for step, idx in enumerate(order):
-            x, b, props = samples[int(idx)]
+            x, b, props, mask, wt = all_samples[int(idx)]
             xt = torch.from_numpy(x).unsqueeze(0)
             bt = torch.from_numpy(b).unsqueeze(0)
             pt = torch.from_numpy(props / scales).unsqueeze(0)
+            mt = torch.from_numpy(mask).unsqueeze(0)
             pred = model(xt, bt)
-            loss = F.smooth_l1_loss(pred, pt) / 8.0
+            elem_loss = F.smooth_l1_loss(pred, pt, reduction="none") * mt
+            loss = (elem_loss.sum() / (mt.sum() + 1e-6)) * wt / 8.0
             loss.backward()
             total += float(loss.item() * 8.0)
             if (step + 1) % 8 == 0 or step == len(order) - 1:
@@ -943,8 +1145,8 @@ def train_physchem(out_root: Path, epochs: int):
                 opt.step()
                 opt.zero_grad()
         sched.step()
-        if (ep + 1) % 40 == 0 or ep == epochs - 1:
-            print(f"  [Physchem-GNN] epoch {ep+1}/{epochs} loss={total/len(samples):.4f}")
+        if (ep + 1) % 20 == 0 or ep == epochs - 1:
+            print(f"  [Physchem-GNN] epoch {ep+1}/{epochs} loss={total/len(all_samples):.4f}")
 
     # Bake output denormalization scale into final linear layer so ONNX outputs physical units directly!
     with torch.no_grad():
@@ -952,6 +1154,22 @@ def train_physchem(out_root: Path, epochs: int):
         last_lin: nn.Linear = model.head[-1]  # type: ignore
         last_lin.weight.mul_(scale_t.unsqueeze(1))
         last_lin.bias.mul_(scale_t)
+
+    # Evaluate real MAE on curated & KB bp/mp
+    model.eval()
+    bp_errs, mp_errs = [], []
+    with torch.no_grad():
+        for x, b, props, mask, _wt in all_samples:
+            pred = model(torch.from_numpy(x).unsqueeze(0), torch.from_numpy(b).unsqueeze(0))[0].numpy()
+            if mask[4] > 0.5:
+                bp_errs.append(abs(float(pred[4]) - float(props[4])))
+            if mask[6] > 0.5:
+                mp_errs.append(abs(float(pred[6]) - float(props[6])))
+    print(
+        f"  [Physchem-GNN] Train time={time.perf_counter()-t_start:.1f}s | "
+        f"Bp MAE={np.mean(bp_errs):.1f} °C (n={len(bp_errs)}) | "
+        f"Mp MAE={np.mean(mp_errs):.1f} °C (n={len(mp_errs)})"
+    )
 
     out_path = out_root / "Physchem-GNN" / "physchem_gnn.onnx"
     # Verify on ethanol (index 9)
@@ -964,14 +1182,16 @@ def train_physchem(out_root: Path, epochs: int):
             "bond_matrix": {0: "batch", 1: "num_atoms", 2: "num_atoms"},
             "props": {0: "batch"},
         },
-        samples[9][0],
-        samples[9][1],
+        curated[9][0],
+        curated[9][1],
     )
-    print(f"  [Physchem-GNN] Ethanol pred [LogP,LogS,pKaA,pKaB,BpC,dHf]: {np.round(outs[0][0], 2).tolist()} (ref: {samples[9][2].tolist()})")
+    print(f"  [Physchem-GNN] Ethanol pred [LogP,LogS,pKaA,pKaB,BpC,dHf,MpC]: {np.round(outs[0][0], 2).tolist()} (ref: {curated[9][2].tolist()})")
     meta = {
-        "model_id": "Carbene-Physchem-GNN-v1",
+        "model_id": "Carbene-Physchem-GNN-v2",
         "tier": "standard",
-        "outputs": ["logP", "logS", "pkaAcid", "pkaBase", "bpC", "deltaHfKj"],
+        "outputs": ["logP", "logS", "pkaAcid", "pkaBase", "bpC", "deltaHfKj", "mpC"],
+        "curated_samples": len(curated),
+        "kb_experimental_samples": len(kb_samples),
         "opset": 15,
     }
     (out_path.parent / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1413,7 +1633,13 @@ def main():
     ap.add_argument("--out-root", type=Path, default=Path("D:/Carbene/sidecar/models"))
     ap.add_argument("--epochs", type=int, default=55)
     ap.add_argument("--only-new", action="store_true", help="Skip 5 core models if already exported")
+    ap.add_argument("--only-physchem", action="store_true", help="Export only Physchem-GNN v2 (7 outputs)")
     args = ap.parse_args()
+
+    if args.only_physchem:
+        print(f"Exporting Carbene Physchem-GNN v2 (7 outputs incl. mpC) -> {args.out_root}")
+        train_physchem(args.out_root, epochs=args.epochs)
+        return
 
     print(f"Exporting Carbene 16/24/32 ONNX Suite (30 suite models) -> {args.out_root}")
     if not args.only_new:

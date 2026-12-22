@@ -2,7 +2,7 @@
 //!
 //! 统一管理与推理 3 个新增轻量化图神经网络模型（与 `GraphEdit-BE` 共享 16 维原子特征与键级矩阵契约）：
 //! - **RetroEdit-BE** (`Standard` 档): 逆合成断键位点与 12 类模板预测
-//! - **Physchem-GNN** (`Standard` 档): 多任务理化与热力学性质 (`LogP / LogS / pKa_acid / pKa_base / Bp / ΔHf`)
+//! - **Physchem-GNN** (`Standard` 档): 多任务理化与热力学性质 (`LogP / LogS / pKa_acid / pKa_base / Bp / ΔHf / Mp`)
 //! - **Spectra-GNN**  (`Extended` 档): 逐原子 13C/1H NMR 化学位移 + 12 维诊断红外吸收带
 
 use std::collections::HashMap;
@@ -183,6 +183,7 @@ pub struct PhyschemPredictionResult {
     pub pka_base: f64,
     pub bp_c: f64,
     pub delta_hf_kj: f64,
+    pub mp_c: Option<f64>,
     pub elapsed_ms: u64,
 }
 
@@ -369,7 +370,7 @@ pub fn get_onnx_suite_status(app: &AppHandle) -> OnnxSuiteStatus {
             onnx_ready: pc_path.is_some(),
             model_path: pc_path.map(|p| p.to_string_lossy().to_string()),
             size_bytes: pc_size,
-            task: "多任务理化与热力学性质（LogP/LogS/pKa/Bp/ΔHf）".to_string(),
+            task: "多任务理化与热力学性质（LogP/LogS/pKa/Mp/Bp/ΔHf）".to_string(),
             download_url: format!("{RELEASE_ASSET_BASE}/physchem_gnn.onnx"),
         },
         OnnxSuiteModelInfo {
@@ -561,14 +562,36 @@ pub fn predict_physchem_from_path(
     if props.len() < 6 {
         return Err(format!("Physchem-GNN 输出维度不足: {}", props.len()));
     }
+    let has_mp = props.len() >= 7;
+    let mp_c = if has_mp && props[6].is_finite() {
+        let v = f64::from(props[6]);
+        if v > -272.0 {
+            Some((v * 10.0).round() / 10.0)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let bp_raw = f64::from(props[4]);
+    let bp_c = if bp_raw.is_finite() && bp_raw > -272.0 {
+        bp_raw
+    } else {
+        f64::NAN
+    };
     Ok(PhyschemPredictionResult {
-        model_id: "Carbene-Physchem-GNN-v1".to_string(),
+        model_id: if has_mp {
+            "Carbene-Physchem-GNN-v2".to_string()
+        } else {
+            "Carbene-Physchem-GNN-v1".to_string()
+        },
         log_p: f64::from(props[0]),
         log_s: f64::from(props[1]),
         pka_acid: f64::from(props[2]),
         pka_base: f64::from(props[3]),
-        bp_c: f64::from(props[4]),
+        bp_c,
         delta_hf_kj: f64::from(props[5]),
+        mp_c,
         elapsed_ms: t0.elapsed().as_millis() as u64,
     })
 }
@@ -1635,6 +1658,11 @@ mod tests {
             assert!(res.log_p.is_finite() && res.log_p > -3.0 && res.log_p < 3.0);
             assert!(res.bp_c.is_finite() && res.bp_c > 20.0 && res.bp_c < 160.0);
             assert!(res.delta_hf_kj.is_finite() && res.delta_hf_kj < 0.0);
+            if let Some(mp) = res.mp_c {
+                assert!(mp.is_finite() && mp > -200.0 && mp < 0.0, "unexpected ethanol mp_c={mp}");
+            } else {
+                panic!("expected Physchem-GNN v2 mp_c output for ethanol");
+            }
         }
 
         // 4. Spectra-GNN (Extended)

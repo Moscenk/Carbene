@@ -8,6 +8,7 @@
  */
 
 import { computeSummary } from './localKernel';
+import { SOLVENT_DESCRIPTORS } from './solventDescriptors';
 import { estimateWebLiteReactionDeltaG } from './webLiteChemEngine';
 import { inspectSolventReagentConflicts } from './propertyReactivityEngine';
 import type { CanvasNode, ReactionEdge } from './types';
@@ -163,19 +164,22 @@ export interface MacroProcessSnapshot {
   elnMarkdown: string;
 }
 
-const SOLVENT_META: Record<string, { name: string; bpC: number; isAqueous: boolean; isDry: boolean }> = {
-  neat: { name: '无溶剂（固相/干法）', bpC: 999, isAqueous: false, isDry: true },
-  water: { name: '水 (H₂O)', bpC: 100, isAqueous: true, isDry: false },
-  dcm: { name: '二氯甲烷 (DCM)', bpC: 40, isAqueous: false, isDry: false },
-  anhydrous_thf: { name: '无水四氢呋喃 (THF)', bpC: 66, isAqueous: false, isDry: false },
-  protic_alcohol: { name: '乙醇 (EtOH)', bpC: 78, isAqueous: false, isDry: false },
-  acetonitrile: { name: '乙腈 (MeCN)', bpC: 82, isAqueous: false, isDry: false },
-  toluene: { name: '甲苯 (Toluene)', bpC: 111, isAqueous: false, isDry: false },
-  dmf: { name: 'N,N-二甲基甲酰胺 (DMF)', bpC: 153, isAqueous: false, isDry: false },
-  dmso: { name: '二甲基亚砜 (DMSO)', bpC: 189, isAqueous: false, isDry: false },
-  ccl4: { name: '四氯化碳 (CCl₄)', bpC: 77, isAqueous: false, isDry: false },
-  liquid_nh3: { name: '液氨 (NH₃)', bpC: -33, isAqueous: false, isDry: false },
-};
+const SOLVENT_META: Record<string, { name: string; bpC: number; isAqueous: boolean; isDry: boolean }> = Object.fromEntries(
+  Object.entries(SOLVENT_DESCRIPTORS).map(([key, d]) => [
+    key,
+    {
+      name:
+        key === 'neat'
+          ? '无溶剂（固相/干法）'
+          : key === 'protic_alcohol'
+            ? '乙醇 (EtOH)'
+            : d.nameZh,
+      bpC: key === 'neat' ? 999 : Math.round(d.boilingPointK - 273.15),
+      isAqueous: key === 'water',
+      isDry: key === 'neat',
+    },
+  ])
+);
 
 export function formatMacroTime(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0 s';
