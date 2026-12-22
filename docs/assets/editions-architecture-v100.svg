@@ -1,24 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1120" height="760" viewBox="0 0 1120 760" role="img" aria-labelledby="archTitle archDesc">
-  <title id="archTitle">Carbene v0.9.9 architecture</title>
-  <desc id="archDesc">Carbene local-first chemistry workbench: Cloudflare Pages + D1 567,468 substance KB, 31-ONNX Web WASM suite, Desktop 16/24/32 ONNX matrix, VSEPR &amp; GHS audit, and cross-platform editions.</desc>
+  <title id="archTitle">Carbene v1.0.0-rc.1 architecture</title>
+  <desc id="archDesc">Carbene local-first chemistry workbench: first-principles physical state &amp; thermodynamics engine, 31+1 ONNX matrix including 7-output dual-head Physchem-GNN-v2, 567,468 substance KB with 97 mixtures, and cross-platform editions.</desc>
   <defs>
     <style>
       text { font-family: "Sarasa UI SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
       .brand { font-size: 25px; font-weight: 600; fill: #181715; letter-spacing: -0.2px; }
-      .tagline { font-size: 12.5px; fill: #5A564E; }
-      .ver { font-family: "Sarasa Mono SC", monospace; font-size: 12.5px; font-weight: 600; fill: #FFFFFF; letter-spacing: 0.5px; }
+      .tagline { font-size: 12.2px; fill: #5A564E; }
+      .ver { font-family: "Sarasa Mono SC", monospace; font-size: 11.5px; font-weight: 600; fill: #FFFFFF; letter-spacing: 0.4px; }
       .tiny { font-size: 10.5px; fill: #7A7468; }
       .eyebrow { font-family: "Sarasa Mono SC", monospace; font-size: 11px; font-weight: 600; fill: #7A7468; letter-spacing: 0.9px; }
       .sec { font-size: 19px; font-weight: 600; fill: #181715; letter-spacing: -0.1px; }
       .step { font-family: "Sarasa Mono SC", monospace; font-size: 10.5px; font-weight: 600; fill: #C8231B; letter-spacing: 1px; }
       .h2 { font-size: 15px; font-weight: 600; fill: #181715; }
       .h2w { font-size: 15px; font-weight: 600; fill: #FFFFFF; }
-      .card-tag { font-family: "Sarasa Mono SC", monospace; font-size: 10.5px; font-weight: 600; fill: #7A7468; letter-spacing: 0.8px; }
+      .card-tag { font-family: "Sarasa Mono SC", monospace; font-size: 10px; font-weight: 600; fill: #7A7468; letter-spacing: 0.7px; }
       .card-tag-b { font-family: "Sarasa Mono SC", monospace; font-size: 10.5px; font-weight: 600; fill: #1446A0; letter-spacing: 0.8px; }
       .card-tag-r { font-family: "Sarasa Mono SC", monospace; font-size: 10.5px; font-weight: 600; fill: #C8231B; letter-spacing: 0.8px; }
       .card-tag-w { font-family: "Sarasa Mono SC", monospace; font-size: 10.5px; font-weight: 600; fill: #C9C2B2; letter-spacing: 0.8px; }
-      .body { font-size: 12.5px; fill: #2A2823; }
-      .body-s { font-size: 12px; fill: #2A2823; }
+      .body { font-size: 11.7px; fill: #2A2823; }
+      .body-s { font-size: 11.8px; fill: #2A2823; }
       .muted { font-size: 11px; fill: #6E685C; }
       .muted-w { font-size: 11px; fill: #D6D0C2; }
       .arrow { stroke: #A8A192; stroke-width: 1.4; fill: none; marker-end: url(#arr); }
@@ -38,16 +38,16 @@
     <path d="M 16.5 67 L 50 52.5 L 83.5 67" stroke="#000000" stroke-width="9" stroke-linecap="square" stroke-linejoin="miter" fill="none" />
   </svg>
   <text x="94" y="48" class="brand">Carbene</text>
-  <text x="94" y="70" class="tagline">本地优先的化学工作台 · Cloudflare D1 56.7 万物质库、31+1 ONNX 矩阵与量子计算</text>
-  <rect x="954" y="24" width="134" height="30" fill="#181715" />
-  <text x="1021" y="44" text-anchor="middle" class="ver">v0.9.9</text>
+  <text x="94" y="70" class="tagline">本地优先的化学工作台 · 第一性原理物态/热力学、31+1 ONNX 矩阵（含双头 Physchem-GNN-v2）与 56.7 万库</text>
+  <rect x="938" y="24" width="150" height="30" fill="#181715" />
+  <text x="1013" y="43" text-anchor="middle" class="ver">v1.0.0-rc.1</text>
   <text x="1088" y="72" text-anchor="end" class="tiny">AGPL-3.0 · carbene.pages.dev · github.com/Moscenk/Carbene</text>
   <line x1="32" y1="92" x2="1088" y2="92" stroke="#DDD6C7" />
 
   <!-- 01 Pipeline -->
   <rect x="32" y="104" width="8" height="8" fill="#C8231B" />
   <text x="48" y="113" class="eyebrow">01 — UNIFIED REACTION PIPELINE</text>
-  <text x="32" y="143" class="sec">从分子输入到多模型交叉核查的可追溯报告</text>
+  <text x="32" y="143" class="sec">从第一性原理物态感知到多模型交叉核查的可追溯报告</text>
 
   <rect x="32" y="161" width="246" height="106" fill="#FFFFFF" stroke="#DDD6C7" stroke-width="1" />
   <text x="46" y="186" class="step">STEP 01</text>
@@ -61,7 +61,7 @@
   <text x="316" y="186" class="step">STEP 02</text>
   <text x="316" y="210" class="h2">32 模型交叉核验</text>
   <text x="316" y="231" class="body-s">GEM · xTB · GraphEdit · T5v2</text>
-  <text x="316" y="250" class="body-s">Web 31 ONNX + 桌面全量仲裁</text>
+  <text x="316" y="250" class="body-s">DirectML GPU + Web 31 ONNX</text>
 
   <path d="M 550 214 L 568 214" class="arrow" />
 
@@ -69,70 +69,70 @@
   <text x="586" y="186" class="step">STEP 03</text>
   <text x="586" y="210" class="h2">宏观实验 · Macro Lab</text>
   <text x="586" y="231" class="body-s">Eyring 动力学 · 绝热温升 ODE</text>
-  <text x="586" y="250" class="body-s">动态色变 · 气体体积 · 萃取 SOP</text>
+  <text x="586" y="250" class="body-s">7 种交互装置 · 色变与产气曲线</text>
 
   <path d="M 820 214 L 838 214" class="arrow" />
 
   <rect x="842" y="161" width="246" height="106" fill="#FFFFFF" stroke="#DDD6C7" stroke-width="1" />
   <text x="856" y="186" class="step">STEP 04</text>
   <text x="856" y="210" class="h2">分层报告与出版导出</text>
-  <text x="856" y="231" class="body-s">ΔG 符号统一 · 展开前 10 候选</text>
+  <text x="856" y="231" class="body-s">简洁/完整双视图 · Top-10 候选</text>
   <text x="856" y="250" class="body-s">ACS/RSC/Nature/Angew · ELN</text>
 
   <!-- 02 Pillars -->
   <rect x="32" y="287" width="8" height="8" fill="#C8231B" />
   <text x="48" y="296" class="eyebrow">02 — CAPABILITIES</text>
-  <text x="32" y="325" class="sec">四根支柱，一套物理与神经混合内核</text>
+  <text x="32" y="325" class="sec">四根支柱，一套第一性原理与神经混合内核</text>
 
   <rect x="32" y="341" width="252" height="188" fill="#FFFFFF" stroke="#DDD6C7" stroke-width="1" />
-  <text x="48" y="365" class="card-tag">2D / MECHANISM</text>
-  <text x="48" y="389" class="h2">2D 绘制与立体化学</text>
+  <text x="48" y="365" class="card-tag">2D / 3D / MECHANISM</text>
+  <text x="48" y="389" class="h2">统一编辑器与立体几何</text>
   <line x1="48" y1="401" x2="268" y2="401" stroke="#E7E2D7" />
   <rect x="48" y="420" width="5" height="5" fill="#C8231B" />
-  <text x="60" y="429" class="body">极简顶栏 · 八象限漫游 · 收藏夹</text>
+  <text x="60" y="429" class="body">2D/3D 统一三区 + 八象限漫游</text>
   <rect x="48" y="444" width="5" height="5" fill="#C8231B" />
-  <text x="60" y="453" class="body">VSEPR 共振等效 · 单质 * 孤对提示</text>
+  <text x="60" y="453" class="body">4–10 配位 · 岩沙海葵毒素折返</text>
   <rect x="48" y="468" width="5" height="5" fill="#C8231B" />
-  <text x="60" y="477" class="body">304+ 模板 · 25 图谱 + 189+ 库</text>
+  <text x="60" y="477" class="body">外观显示 + 全部补齐氢 · 304+模板</text>
   <rect x="48" y="492" width="5" height="5" fill="#C8231B" />
-  <text x="60" y="501" class="body">5 标签页浅色包豪斯图文说明书</text>
+  <text x="60" y="501" class="body">25 图谱 + 189+ 库 · 6 分类设置</text>
 
   <rect x="300" y="341" width="252" height="188" fill="#FFFFFF" stroke="#DDD6C7" stroke-width="1" />
-  <text x="316" y="365" class="card-tag">ONNX MATRIX (16/24/32)</text>
+  <text x="316" y="365" class="card-tag">ONNX MATRIX (16 / 24 / 32)</text>
   <text x="316" y="389" class="h2">全平台 ONNX 推理矩阵</text>
   <line x1="316" y1="401" x2="536" y2="401" stroke="#E7E2D7" />
   <rect x="316" y="420" width="5" height="5" fill="#C8231B" />
   <text x="328" y="429" class="body">Lite 16 · Standard 24 · Ext 32</text>
   <rect x="316" y="444" width="5" height="5" fill="#C8231B" />
-  <text x="328" y="453" class="body">Rust ort 原生 + Web WASM 缓存</text>
+  <text x="328" y="453" class="body">Physchem-GNN-v2 双头 (Mp/Bp)</text>
   <rect x="316" y="468" width="5" height="5" fill="#C8231B" />
-  <text x="328" y="477" class="body">Edge 加速分发 · 按需一键下载</text>
+  <text x="328" y="477" class="body">Rust ort + DirectML + Web WASM</text>
   <rect x="316" y="492" width="5" height="5" fill="#C8231B" />
   <text x="328" y="501" class="body">RRF 多轨共识 + GFN2-xTB 仲裁</text>
 
   <rect x="568" y="341" width="252" height="188" fill="#FFFFFF" stroke="#DDD6C7" stroke-width="1" />
-  <text x="584" y="365" class="card-tag">DATA / QUANTUM</text>
-  <text x="584" y="389" class="h2">56.7 万物质库与量子波谱</text>
+  <text x="584" y="365" class="card-tag">FIRST-PRINCIPLES &amp; DATA</text>
+  <text x="584" y="389" class="h2">物态引擎与 56.7 万库</text>
   <line x1="584" y1="401" x2="804" y2="401" stroke="#E7E2D7" />
   <rect x="584" y="420" width="5" height="5" fill="#C8231B" />
-  <text x="596" y="429" class="body">Cloudflare D1 + 本地 SQLite 同源</text>
+  <text x="596" y="429" class="body">56.7 万 SQLite/D1 + 97 混合物</text>
   <rect x="584" y="444" width="5" height="5" fill="#C8231B" />
-  <text x="596" y="453" class="body">常规式与 Hill 检索解耦 · GHS 清洗</text>
+  <text x="596" y="453" class="body">Stein–Brown + UPPER + Eyring Td</text>
   <rect x="584" y="468" width="5" height="5" fill="#C8231B" />
-  <text x="596" y="477" class="body">118 元素 · 8 种周期律热图</text>
+  <text x="596" y="477" class="body">Kapustinskii 晶格能 · 周期表直查</text>
   <rect x="584" y="492" width="5" height="5" fill="#C8231B" />
-  <text x="596" y="501" class="body">MMFF94s 3D · 波谱 · XRD · 相图</text>
+  <text x="596" y="501" class="body">118 元素 8 热图 · 波谱 · XRD · 相图</text>
 
   <rect x="836" y="341" width="252" height="188" fill="#FFFFFF" stroke="#DDD6C7" stroke-width="1" />
   <text x="852" y="365" class="card-tag">QA / BENCHMARK</text>
   <text x="852" y="389" class="h2">全链路回归与质量门禁</text>
   <line x1="852" y1="401" x2="1072" y2="401" stroke="#E7E2D7" />
   <rect x="852" y="420" width="5" height="5" fill="#C8231B" />
-  <text x="864" y="429" class="body">高中化学全册 62/62 全通过</text>
+  <text x="864" y="429" class="body">前端内核 147/147 (高中 62/62)</text>
   <rect x="852" y="444" width="5" height="5" fill="#C8231B" />
-  <text x="864" y="453" class="body">Rust chem-core 26/26 全通过</text>
+  <text x="864" y="453" class="body">Rust 39/39 (core 26 + Tauri 13)</text>
   <rect x="852" y="468" width="5" height="5" fill="#C8231B" />
-  <text x="864" y="477" class="body">31 GNN + T5v2 推理与 ΔG 校验</text>
+  <text x="864" y="477" class="body">Fuzzer 黄金门禁 27/27 · 16/16</text>
   <rect x="852" y="492" width="5" height="5" fill="#C8231B" />
   <text x="864" y="501" class="body">WCAG 对比度 · .r2c 工程零回归</text>
 
@@ -164,6 +164,6 @@
 
   <!-- Footer -->
   <line x1="32" y1="712" x2="1088" y2="712" stroke="#DDD6C7" />
-  <text x="32" y="732" class="tiny">本地优先 · 离线可用 · 零 Python 运行时 · Cloudflare D1 567k + 31 ONNX Web · 六套主题</text>
-  <text x="1088" y="732" text-anchor="end" class="tiny">Carbene v0.9.9 · Moscenk/Carbene · AGPL-3.0</text>
+  <text x="32" y="732" class="tiny">本地优先 · 离线可用 · 零 Python 运行时 · 第一性原理物态引擎 · 六套主题</text>
+  <text x="1088" y="732" text-anchor="end" class="tiny">Carbene v1.0.0-rc.1 · Moscenk/Carbene · AGPL-3.0</text>
 </svg>
