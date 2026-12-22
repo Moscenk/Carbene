@@ -166,6 +166,46 @@ const CAGE_TEMPLATES: CageTemplate[] = [
       { u: 1, v: 4, stereo: 'Dash' },
     ],
   },
+  // 8. 双环[3.2.1]辛烷 (Bicyclo[3.2.1]octane, 8 atoms, 9 bonds) — 岩沙海葵毒素 / 萜类经典无畸变透视模板
+  // 0, 1: 两个三价桥头原子；2: 1 原子桥；3, 4: 2 原子桥；5, 6, 7: 3 原子桥（全部键长 0.96–1.09，消除 OCL 1.364× 拉伸）
+  {
+    name: 'bicyclo321',
+    coords: [
+      [-0.88, 0.0],   // 0: 左桥头
+      [0.88, 0.0],    // 1: 右桥头
+      [0.0, -0.50],   // 2: 单原子桥
+      [-0.50, 0.88],  // 3: 双原子桥左
+      [0.50, 0.88],   // 4: 双原子桥右
+      [-0.96, -0.96], // 5: 三原子桥左
+      [0.0, -1.48],   // 6: 三原子桥中
+      [0.96, -0.96],  // 7: 三原子桥右
+    ],
+    edges: [
+      [0, 2], [1, 2],
+      [0, 3], [3, 4], [4, 1],
+      [0, 5], [5, 6], [6, 7], [7, 1],
+    ],
+  },
+  // 9. 双环[3.3.1]壬烷 (Bicyclo[3.3.1]nonane, 9 atoms, 10 bonds) — 双六元环桥环经典透视模板
+  {
+    name: 'bicyclo331',
+    coords: [
+      [-0.92, 0.0],   // 0: 左桥头
+      [0.92, 0.0],    // 1: 右桥头
+      [0.0, -0.46],   // 2: 单原子桥
+      [-0.98, 0.96],  // 3: 下三原子桥左
+      [0.0, 1.46],    // 4: 下三原子桥中
+      [0.98, 0.96],   // 5: 下三原子桥右
+      [-0.98, -0.96], // 6: 上三原子桥左
+      [0.0, -1.46],   // 7: 上三原子桥中
+      [0.98, -0.96],  // 8: 上三原子桥右
+    ],
+    edges: [
+      [0, 2], [1, 2],
+      [0, 3], [3, 4], [4, 5], [5, 1],
+      [0, 6], [6, 7], [7, 8], [8, 1],
+    ],
+  },
 ];
 
 interface SimpleAtom {
@@ -1081,4 +1121,504 @@ export function applyCageLayoutToGraph(graph: ChemGraph): boolean {
   }
 
   return anyApplied;
+}
+
+interface SimpleBondWithMeta extends SimpleBond {
+  order?: number;
+  stereo?: string;
+}
+
+/**
+ * 在任意规模分子（如 186 重原子岩沙海葵毒素 Palytoxin）的 2D 坐标中，
+ * 用 Tarjan 双连通分量定位所有内嵌桥环核心（不受 64 原子上限限制），
+ * 按教材级模板（含 bicyclo[3.2.1] / bicyclo[3.3.1] / norbornane 等）或通用 3D 距离几何投影原地规范化，
+ * 同时通过纯旋转 Kabsch 对齐 + 外部子树刚体平移 + 可选立体校验回调保证 100% 手性与顺反守恒。
+ */
+export function refineEmbeddedBridgedRings(
+  atoms: SimpleAtom[],
+  bonds: SimpleBondWithMeta[],
+  coords: Record<number, [number, number]>,
+  parityVerifier?: (cand: Record<number, [number, number]>) => boolean
+): boolean {
+  const heavy = atoms.filter((a) => a.atomic_num !== 1 && coords[a.id] !== undefined);
+  const n = heavy.length;
+  if (n < 6) return false;
+
+  const idToIdx = new Map<number, number>();
+  heavy.forEach((a, i) => idToIdx.set(a.id, i));
+  const heavySet = new Set(heavy.map((a) => a.id));
+  const adjIdx: number[][] = Array.from({ length: n }, () => []);
+  const adjId = new Map<number, Set<number>>();
+  for (const a of heavy) adjId.set(a.id, new Set());
+
+  let sumBL = 0;
+  let cntBL = 0;
+  for (const b of bonds) {
+    if (!heavySet.has(b.from) || !heavySet.has(b.to)) continue;
+    const u = idToIdx.get(b.from)!;
+    const v = idToIdx.get(b.to)!;
+    adjIdx[u].push(v);
+    adjIdx[v].push(u);
+    adjId.get(b.from)!.add(b.to);
+    adjId.get(b.to)!.add(b.from);
+    const pu = coords[b.from];
+    const pv = coords[b.to];
+    const d = Math.hypot(pv[0] - pu[0], pv[1] - pu[1]);
+    if (d > 1e-3) {
+      sumBL += d;
+      cntBL++;
+    }
+  }
+  const avgBL = cntBL > 0 ? sumBL / cntBL : 72;
+
+  // Tarjan 双连通分量提取所有环块
+  const disc = new Int32Array(n).fill(-1);
+  const low = new Int32Array(n).fill(0);
+  let timer = 0;
+  const edgeStack: Array<[number, number]> = [];
+  const blocks: Array<{ ids: number[]; edgeCount: number }> = [];
+
+  const dfs = (u: number, p: number) => {
+    disc[u] = ++timer;
+    low[u] = timer;
+    for (const v of adjIdx[u]) {
+      if (v === p) continue;
+      if (disc[v] === -1) {
+        edgeStack.push([u, v]);
+        dfs(v, u);
+        if (low[v] < low[u]) low[u] = low[v];
+        if (low[v] >= disc[u]) {
+          const bSet = new Set<number>();
+          let eCnt = 0;
+          while (edgeStack.length > 0) {
+            const e = edgeStack.pop()!;
+            eCnt++;
+            bSet.add(heavy[e[0]].id);
+            bSet.add(heavy[e[1]].id);
+            if ((e[0] === u && e[1] === v) || (e[0] === v && e[1] === u)) break;
+          }
+          if (bSet.size >= 5 && bSet.size <= 32 && eCnt - bSet.size + 1 >= 2) {
+            blocks.push({ ids: Array.from(bSet), edgeCount: eCnt });
+          }
+        }
+      } else if (disc[v] < disc[u]) {
+        edgeStack.push([u, v]);
+        if (disc[v] < low[u]) low[u] = disc[v];
+      }
+    }
+  };
+  for (let i = 0; i < n; i++) {
+    if (disc[i] === -1) dfs(i, -1);
+  }
+  if (blocks.length === 0) return false;
+
+  let anyRefined = false;
+  for (const blk of blocks) {
+    const bSet = new Set(blk.ids);
+    const localAdj = new Map<number, Set<number>>();
+    for (const id of blk.ids) {
+      localAdj.set(id, new Set(Array.from(adjId.get(id) ?? []).filter((nb) => bSet.has(nb))));
+    }
+
+    // 优先精确匹配经典模板（顶点与边数严格相等），否则回退通用 3D 距离几何桥环投影
+    let tplCoords: Array<[number, number]> | null = null;
+    let mapping: number[] | null = null;
+    for (const tpl of CAGE_TEMPLATES) {
+      if (tpl.coords.length !== blk.ids.length || tpl.edges.length !== blk.edgeCount) continue;
+      const m = findInducedSubgraphMatch(tpl, blk.ids, localAdj);
+      if (m) {
+        tplCoords = tpl.coords;
+        mapping = m;
+        break;
+      }
+    }
+    if (!tplCoords || !mapping) {
+      const gen = computeGeneralBridgedCageCore(blk.ids, localAdj);
+      if (!gen) continue;
+      mapping = gen.coreIds;
+      tplCoords = mapping.map((id) => gen.coreCoords.get(id)!);
+    }
+
+    const k = mapping.length;
+    const oldBlockPts = mapping.map((id) => coords[id]);
+    let bestCand: Record<number, [number, number]> | null = null;
+    let bestRmsd = Infinity;
+
+    for (const flipY of [1, -1]) {
+      const scaledTpl: Array<[number, number]> = tplCoords.map(([x, y]) => [x * avgBL, y * flipY * avgBL]);
+      let mx = 0;
+      let my = 0;
+      let ox = 0;
+      let oy = 0;
+      for (let i = 0; i < k; i++) {
+        mx += scaledTpl[i][0];
+        my += scaledTpl[i][1];
+        ox += oldBlockPts[i][0];
+        oy += oldBlockPts[i][1];
+      }
+      mx /= k;
+      my /= k;
+      ox /= k;
+      oy /= k;
+
+      let A = 0;
+      let B = 0;
+      for (let i = 0; i < k; i++) {
+        const tx = scaledTpl[i][0] - mx;
+        const ty = scaledTpl[i][1] - my;
+        const rx = oldBlockPts[i][0] - ox;
+        const ry = oldBlockPts[i][1] - oy;
+        A += tx * rx + ty * ry;
+        B += tx * ry - ty * rx;
+      }
+      const theta = Math.atan2(B, A);
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      const placed: Array<[number, number]> = scaledTpl.map(([x, y]) => [
+        ox + (x - mx) * cosT - (y - my) * sinT,
+        oy + (x - mx) * sinT + (y - my) * cosT,
+      ]);
+
+      let sqErr = 0;
+      for (let i = 0; i < k; i++) {
+        sqErr +=
+          (placed[i][0] - oldBlockPts[i][0]) ** 2 + (placed[i][1] - oldBlockPts[i][1]) ** 2;
+      }
+      const rmsd = Math.sqrt(sqErr / k);
+
+      const cand: Record<number, [number, number]> = {};
+      for (const id of Object.keys(coords)) {
+        const numId = Number(id);
+        cand[numId] = [coords[numId][0], coords[numId][1]];
+      }
+      const visitedExt = new Set<number>(mapping);
+      for (let i = 0; i < k; i++) {
+        const aid = mapping[i];
+        const oldP = coords[aid];
+        const newP = placed[i];
+        const dx = newP[0] - oldP[0];
+        const dy = newP[1] - oldP[1];
+        cand[aid] = [Math.round(newP[0] * 100) / 100, Math.round(newP[1] * 100) / 100];
+        for (const nb of adjId.get(aid) ?? []) {
+          if (visitedExt.has(nb)) continue;
+          const q = [nb];
+          visitedExt.add(nb);
+          while (q.length > 0) {
+            const cur = q.shift()!;
+            cand[cur] = [
+              Math.round((cand[cur][0] + dx) * 100) / 100,
+              Math.round((cand[cur][1] + dy) * 100) / 100,
+            ];
+            for (const nn of adjId.get(cur) ?? []) {
+              if (!visitedExt.has(nn)) {
+                visitedExt.add(nn);
+                q.push(nn);
+              }
+            }
+          }
+        }
+      }
+
+      if (parityVerifier && !parityVerifier(cand)) continue;
+      if (rmsd < bestRmsd) {
+        bestRmsd = rmsd;
+        bestCand = cand;
+      }
+    }
+
+    if (bestCand) {
+      for (const key of Object.keys(bestCand)) {
+        const numId = Number(key);
+        coords[numId] = bestCand[numId];
+      }
+      anyRefined = true;
+    }
+  }
+
+  return anyRefined;
+}
+
+/**
+ * 大分子长链（如岩沙海葵毒素 Palytoxin, 186 重原子）的保手性蛇形折返紧凑化：
+ * 1. 仅对非环、无立体标记的 -CH2- 单键枢轴做纯刚体旋转翻转（delta = -2 * kinkAngle，det = +1）；
+ * 2. 最小化 PCA 旋转外接盒面积并引导横版黄金比例（1.35–2.4），严禁新增原子碰撞或键交叉；
+ * 3. 结尾按 PCA 主轴水平旋正（W >= H），并全程经可选 parityVerifier 保证 100% R/S 与 E/Z 守恒。
+ */
+export function compactLongChain2DLayout(
+  atoms: SimpleAtom[],
+  bonds: SimpleBondWithMeta[],
+  coords: Record<number, [number, number]>,
+  parityVerifier?: (cand: Record<number, [number, number]>) => boolean
+): boolean {
+  const heavy = atoms.filter((a) => a.atomic_num !== 1 && coords[a.id] !== undefined);
+  const n = heavy.length;
+  if (n < 45) return false;
+
+  const heavySet = new Set(heavy.map((a) => a.id));
+  const idToIdx = new Map<number, number>();
+  heavy.forEach((a, i) => idToIdx.set(a.id, i));
+
+  const adjIdx: number[][] = Array.from({ length: n }, () => []);
+  const bondIdx: Array<[number, number, number, string]> = [];
+  const bondedPairs = new Set<string>();
+
+  let sumBL = 0;
+  for (const b of bonds) {
+    if (!heavySet.has(b.from) || !heavySet.has(b.to)) continue;
+    const u = idToIdx.get(b.from)!;
+    const v = idToIdx.get(b.to)!;
+    adjIdx[u].push(v);
+    adjIdx[v].push(u);
+    bondIdx.push([u, v, b.order ?? 1, b.stereo ?? 'None']);
+    bondedPairs.add(u < v ? `${u}-${v}` : `${v}-${u}`);
+    const pu = coords[b.from];
+    const pv = coords[b.to];
+    sumBL += Math.hypot(pv[0] - pu[0], pv[1] - pu[1]);
+  }
+  if (bondIdx.length === 0) return false;
+  const avgBL = sumBL / bondIdx.length;
+  if (avgBL < 1e-3) return false;
+
+  // Tarjan 桥边检测标记环原子（仅允许在非环键上折返）
+  const disc = new Int32Array(n).fill(-1);
+  const low = new Int32Array(n).fill(0);
+  let timer = 0;
+  const isBridgeEdge = new Set<string>();
+  const dfsBridge = (u: number, p: number) => {
+    disc[u] = ++timer;
+    low[u] = timer;
+    for (const v of adjIdx[u]) {
+      if (v === p) continue;
+      if (disc[v] === -1) {
+        dfsBridge(v, u);
+        if (low[v] < low[u]) low[u] = low[v];
+        if (low[v] > disc[u]) {
+          isBridgeEdge.add(u < v ? `${u}-${v}` : `${v}-${u}`);
+        }
+      } else if (disc[v] < low[u]) {
+        low[u] = disc[v];
+      }
+    }
+  };
+  for (let i = 0; i < n; i++) {
+    if (disc[i] === -1) dfsBridge(i, -1);
+  }
+
+  // 收集全部非环、无立体标记、左右两侧各 >= 8 原子的 -CH2- 折返枢轴
+  const bondOrderMap = new Map<string, { order: number; stereo: string }>();
+  for (const [u, v, ord, st] of bondIdx) {
+    bondOrderMap.set(u < v ? `${u}-${v}` : `${v}-${u}`, { order: ord, stereo: st });
+  }
+  interface HingeDef {
+    h: number;
+    fixedNbr: number;
+    pivotNbr: number;
+    sub: number[];
+  }
+  const hinges: HingeDef[] = [];
+  for (let i = 0; i < n; i++) {
+    if (heavy[i].atomic_num !== 6 || adjIdx[i].length !== 2) continue;
+    const [u, v] = adjIdx[i];
+    const ku = i < u ? `${i}-${u}` : `${u}-${i}`;
+    const kv = i < v ? `${i}-${v}` : `${v}-${i}`;
+    if (!isBridgeEdge.has(ku) || !isBridgeEdge.has(kv)) continue;
+    const bu = bondOrderMap.get(ku);
+    const bv = bondOrderMap.get(kv);
+    if (!bu || !bv || bu.order !== 1 || bv.order !== 1) continue;
+    if ((bu.stereo && bu.stereo !== 'None') || (bv.stereo && bv.stereo !== 'None')) continue;
+
+    const side = new Set<number>([i, v]);
+    const q = [v];
+    while (q.length > 0) {
+      const cur = q.shift()!;
+      for (const nb of adjIdx[cur]) {
+        if (!side.has(nb)) {
+          side.add(nb);
+          q.push(nb);
+        }
+      }
+    }
+    side.delete(i);
+    const sideLen = side.size;
+    const otherLen = n - 1 - sideLen;
+    if (sideLen < 8 || otherLen < 8) continue;
+
+    if (sideLen <= otherLen) {
+      hinges.push({ h: i, fixedNbr: u, pivotNbr: v, sub: Array.from(side) });
+    } else {
+      const other: number[] = [];
+      for (let k = 0; k < n; k++) {
+        if (k !== i && !side.has(k)) other.push(k);
+      }
+      hinges.push({ h: i, fixedNbr: v, pivotNbr: u, sub: other });
+    }
+  }
+  if (hinges.length < 2) return false;
+
+  const segCross = (
+    ax: number, ay: number, bx: number, by: number,
+    px: number, py: number, qx: number, qy: number
+  ): boolean => {
+    const ccw = (x1: number, y1: number, x2: number, y2: number, x3: number, y3: number) =>
+      (y3 - y1) * (x2 - x1) - (y2 - y1) * (x3 - x1);
+    const d1 = ccw(ax, ay, bx, by, px, py);
+    const d2 = ccw(ax, ay, bx, by, qx, qy);
+    const d3 = ccw(px, py, qx, qy, ax, ay);
+    const d4 = ccw(px, py, qx, qy, bx, by);
+    return (
+      ((d1 > 1e-4 && d2 < -1e-4) || (d1 < -1e-4 && d2 > 1e-4)) &&
+      ((d3 > 1e-4 && d4 < -1e-4) || (d3 < -1e-4 && d4 > 1e-4))
+    );
+  };
+
+  const blSq = avgBL * avgBL;
+  const minDistSq = (avgBL * 0.88) ** 2;
+  const evalPts = (pts: Array<[number, number]>) => {
+    let cx = 0;
+    let cy = 0;
+    for (let i = 0; i < n; i++) {
+      cx += pts[i][0];
+      cy += pts[i][1];
+    }
+    cx /= n;
+    cy /= n;
+    let cxx = 0;
+    let cxy = 0;
+    let cyy = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = pts[i][0] - cx;
+      const dy = pts[i][1] - cy;
+      cxx += dx * dx;
+      cxy += dx * dy;
+      cyy += dy * dy;
+    }
+    const ang = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+    const ca = Math.cos(-ang);
+    const sa = Math.sin(-ang);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const dx = pts[i][0] - cx;
+      const dy = pts[i][1] - cy;
+      const rx = dx * ca - dy * sa;
+      const ry = dx * sa + dy * ca;
+      if (rx < minX) minX = rx;
+      if (rx > maxX) maxX = rx;
+      if (ry < minY) minY = ry;
+      if (ry > maxY) maxY = ry;
+    }
+    const wN = (maxX - minX) / avgBL;
+    const hN = (maxY - minY) / avgBL;
+    const aspect = wN / Math.max(1e-3, hN);
+    let clashes = 0;
+    for (let i = 0; i < n; i++) {
+      const px = pts[i][0];
+      const py = pts[i][1];
+      for (let j = i + 1; j < n; j++) {
+        if (bondedPairs.has(`${i}-${j}`)) continue;
+        const dx = px - pts[j][0];
+        const dy = py - pts[j][1];
+        if (dx * dx + dy * dy < minDistSq) clashes++;
+      }
+    }
+    let crossings = 0;
+    for (let i = 0; i < bondIdx.length; i++) {
+      const [a, b] = bondIdx[i];
+      for (let j = i + 1; j < bondIdx.length; j++) {
+        const [c, d] = bondIdx[j];
+        if (a === c || a === d || b === c || b === d) continue;
+        if (
+          segCross(
+            pts[a][0], pts[a][1], pts[b][0], pts[b][1],
+            pts[c][0], pts[c][1], pts[d][0], pts[d][1]
+          )
+        ) {
+          crossings++;
+        }
+      }
+    }
+    const aspectPen = aspect < 1.35 ? (1.35 - aspect) * 400 : aspect > 2.4 ? (aspect - 2.4) * 250 : 0;
+    const score = wN * hN + aspectPen + clashes * 50000 + crossings * 50000;
+    return { wN, hN, aspect, clashes, crossings, score, ang };
+  };
+
+  let curPts: Array<[number, number]> = heavy.map((a) => [coords[a.id][0], coords[a.id][1]]);
+  const initEval = evalPts(curPts);
+  let curEval = initEval;
+  let changed = false;
+
+  for (let pass = 0; pass < 3; pass++) {
+    let improved = false;
+    for (const hg of hinges) {
+      const [hx, hy] = curPts[hg.h];
+      const aFixed = Math.atan2(curPts[hg.fixedNbr][1] - hy, curPts[hg.fixedNbr][0] - hx);
+      const aPivot = Math.atan2(curPts[hg.pivotNbr][1] - hy, curPts[hg.pivotNbr][0] - hx);
+      const diff = (((aPivot - aFixed) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+      const delta = -2 * diff;
+      if (Math.abs(delta) < 0.05) continue;
+      const cosD = Math.cos(delta);
+      const sinD = Math.sin(delta);
+      const cand: Array<[number, number]> = curPts.map((p) => [p[0], p[1]]);
+      for (const idx of hg.sub) {
+        const dx = curPts[idx][0] - hx;
+        const dy = curPts[idx][1] - hy;
+        cand[idx] = [hx + dx * cosD - dy * sinD, hy + dx * sinD + dy * cosD];
+      }
+      const ev = evalPts(cand);
+      if (
+        ev.score < curEval.score - 5 &&
+        ev.clashes <= curEval.clashes &&
+        ev.crossings <= curEval.crossings
+      ) {
+        curPts = cand;
+        curEval = ev;
+        improved = true;
+        changed = true;
+      }
+    }
+    if (!improved) break;
+  }
+
+  // 若折返无显著缩减且主轴已大致水平，则直接保持原样；否则做水平 PCA 对齐（纯旋转 det=+1）
+  const areaGain = (initEval.wN * initEval.hN - curEval.wN * curEval.hN) / Math.max(1e-3, initEval.wN * initEval.hN);
+  const needsRotate = Math.abs(curEval.ang) > 0.12 && blSq > 0;
+  if (!changed && !needsRotate) return false;
+  if (changed && areaGain < 0.03 && !needsRotate) return false;
+
+  const ang = curEval.ang;
+  const ca = Math.cos(-ang);
+  const sa = Math.sin(-ang);
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < n; i++) {
+    cx += curPts[i][0];
+    cy += curPts[i][1];
+  }
+  cx /= n;
+  cy /= n;
+  const finalCoords: Record<number, [number, number]> = {};
+  for (const key of Object.keys(coords)) {
+    const numId = Number(key);
+    finalCoords[numId] = [coords[numId][0], coords[numId][1]];
+  }
+  for (let i = 0; i < n; i++) {
+    const dx = curPts[i][0] - cx;
+    const dy = curPts[i][1] - cy;
+    finalCoords[heavy[i].id] = [
+      Math.round((dx * ca - dy * sa) * 100) / 100,
+      Math.round((dx * sa + dy * ca) * 100) / 100,
+    ];
+  }
+
+  if (parityVerifier && !parityVerifier(finalCoords)) {
+    return false;
+  }
+
+  for (const key of Object.keys(finalCoords)) {
+    const numId = Number(key);
+    coords[numId] = finalCoords[numId];
+  }
+  return true;
 }

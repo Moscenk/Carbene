@@ -35,10 +35,10 @@ export const SUBSTANCE_ROLES: SubstanceRole[] = [
 ];
 
 export const SUBSTANCE_STATES: Array<{ code: SubstanceState298K; label: string; title: string }> = [
-  { code: 'g', label: 'g', title: '气态 (298 K, 1 atm)' },
-  { code: 'l', label: 'l', title: '液态 (298 K, 1 atm)' },
-  { code: 's', label: 's', title: '固态 (298 K, 1 atm)' },
-  { code: 'aq', label: 'aq', title: '水溶液 (aqueous)' },
+  { code: 'g', label: '气态', title: '气态 (298 K, 1 atm)' },
+  { code: 'l', label: '液态', title: '液态 (298 K, 1 atm)' },
+  { code: 's', label: '固态', title: '固态 (298 K, 1 atm)' },
+  { code: 'aq', label: '水溶液', title: '水溶液 (aqueous)' },
 ];
 
 export const DOMAIN_SUBCATEGORIES: Record<SubstanceDomain, string[]> = {
@@ -61,7 +61,7 @@ export const DOMAIN_SUBCATEGORIES: Record<SubstanceDomain, string[]> = {
     '杂环',
     '有机盐与金属有机',
   ],
-  混合物: ['无机酸碱水溶液', '氧化与蚀刻液', '非水试剂溶液', '固体与气体混合物'],
+  混合物: ['酸碱与盐水溶液', '氧化、蚀刻与显色液', '有机与非水试剂溶液', '固体与气体混合物'],
 };
 
 export const ROLE_SUBCATEGORIES: Record<SubstanceRole, string[]> = {
@@ -190,23 +190,32 @@ function parseTempNumC(raw: string | undefined): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
-function inferState298K(entry: SubstanceEntry, domain: SubstanceDomain): SubstanceState298K | undefined {
-  const nameAll = `${entry.nameZh} ${entry.nameEn} ${entry.formula}`;
+function inferState298K(entry: SubstanceEntry, domain: SubstanceDomain): SubstanceState298K {
+  const namePrimary = `${entry.nameZh} ${entry.nameEn}`;
+  const nameAll = `${namePrimary} ${entry.formula}`;
+  const zhTrim = entry.nameZh.trim();
+  const isExplicitPure =
+    /^(?:无水)?(?:过氧化氢|甲醛|氨|碳酸|氯化氢|溴化氢|碘化氢|氟化氢)$/.test(zhTrim) &&
+    !/溶液|水溶液|\(aq/i.test(namePrimary);
+
   if (
-    /\(aq|水溶液|氨水|浓盐酸|稀盐酸|浓硝酸|浓硫酸|双氧水|王水|福尔马林|缓冲液|aqueous/i.test(nameAll)
+    !isExplicitPure &&
+    (/\((?:aq|aqueous)/i.test(nameAll) ||
+      /水溶液|氨水|浓盐酸|稀盐酸|盐酸溶液|浓硝酸|稀硝酸|硝酸溶液|浓硫酸|稀硫酸|硫酸溶液|稀磷酸|稀醋酸|稀乙酸|氢氟酸|氢氧化钠溶液|氢氧化钾溶液|碳酸钠溶液|碳酸氢钠溶液|饱和食盐水|生理盐水|盐水|澄清石灰水|双氧水|过氧化氢溶液|王水|食人鱼|铬酸洗液|洗液|蚀刻液|斐林|本尼迪克特|银氨|托伦斯|溴水|碘水|缓冲液|PBS|TAE|TBE|Tris-HCl|福尔马林|次氯酸钠溶液|漂白液|84消毒液|aqueous|buffer\s+solution|brine|saline|aqua\s+regia|formalin/i.test(
+        nameAll
+      ) ||
+      zhTrim === '盐酸')
   ) {
     return 'aq';
   }
   if (domain === '混合物') {
-    if (/溶液|石油醚|二甲苯|in\s+(?:hexane|thf|toluene|ether|dmf|meoh|etoh)/i.test(nameAll)) {
-      return 'l';
-    }
-    if (/空气|水煤气|合成气|保护气|混合气/i.test(nameAll)) {
+    if (/空气|水煤气|合成气|保护气|混合气|syngas|dry\s+air/i.test(nameAll)) {
       return 'g';
     }
-    if (/钯碳|Pd\/C|雷尼镍|碱石灰|铝热剂|合金|焊锡/i.test(nameAll)) {
+    if (/钯碳|Pd\/C|铂碳|Pt\/C|雷尼镍|Raney\s+Ni|碱石灰|soda\s+lime|铝热剂|thermite|合金|焊锡|黄铜|青铜|不锈钢/i.test(nameAll)) {
       return 's';
     }
+    return 'l';
   }
 
   const plainF = normalizeAsciiFormula(entry.formula);
@@ -230,30 +239,93 @@ function inferState298K(entry: SubstanceEntry, domain: SubstanceDomain): Substan
       return 's';
     }
   }
-  return undefined;
+
+  // 经验兜底推断（确保全库 0 条 undefined 相态）
+  if (/气体|gas$/i.test(namePrimary) && !/脱气|气体保护/.test(namePrimary)) {
+    return 'g';
+  }
+  const elements = extractUniqueElements(entry.formula);
+  const hasMetal = elements.some((e) => METALS.has(e));
+  if (
+    hasMetal ||
+    /盐$|铵|ammonium|氧化物$|过氧化物$|氢氧化物$|硫化物$|氮化物$|碳化物$|明矾/i.test(zhTrim)
+  ) {
+    return 's';
+  }
+  const mw = Number.isFinite(entry.mw) ? entry.mw : 0;
+  if (domain === '无机物') {
+    if (
+      /过氧化氢|硫酸|硝酸|磷酸|氯磺酸|发烟|液溴|氯化亚砜|三氯氧磷|三氯化磷|四氯化钛|四氯化锡|四氯化硅|二硫化碳|水$|H2O|H2O2|SOCl2|PCl3|POCl3|TiCl4|SnCl4|SiCl4|CS2/i.test(
+        nameAll
+      )
+    ) {
+      return 'l';
+    }
+    return 's';
+  }
+  if (
+    entry.category === '溶剂' ||
+    (/^(?:甲醇|乙醇|正丙醇|异丙醇|正丁醇|叔丁醇|乙二醇|丙三醇|丙酮|丁酮|乙腈|乙酸|甲酸|三氟乙酸|苯|甲苯|二甲苯|乙醚|四氢呋喃|二氧六环|二氯甲烷|氯仿|四氯化碳|正己烷|正戊烷|环己烷|乙酸乙酯|二甲基亚砜|二甲基甲酰胺|吡啶|苯胺|液)/.test(
+      zhTrim
+    ))
+  ) {
+    return 'l';
+  }
+  const smi = entry.smiles || '';
+  const hasMultipleRings = (smi.match(/1/g)?.length ?? 0) >= 2 && (smi.match(/2/g)?.length ?? 0) >= 2;
+  const isLikelySolid =
+    mw >= 175 ||
+    hasMultipleRings ||
+    /酸$|酚$|醌$|糖|尿素|酰胺$|磺|氨基酸|维生素|苷|碱$|醇$|皂|蜡|脂$/i.test(zhTrim) && mw >= 110 ||
+    /N.*N|O.*O.*O/.test(smi) && mw >= 120;
+  if (isLikelySolid) return 's';
+  if (mw > 0 && mw < 145) return 'l';
+  return 's';
 }
 
 function classifyDomainAndSub(entry: SubstanceEntry): { domain: SubstanceDomain; domainSub: string } {
-  const nameAll = `${entry.nameZh} ${entry.nameEn} ${entry.aliases.join(' ')}`;
+  // 仅使用正式名称与分子式判别本体，绝不使用 aliases，防止「过氧化氢/甲醛/氨/碳酸」被别名误划入混合物
+  const namePrimary = `${entry.nameZh} ${entry.nameEn}`;
+  const nameFormula = `${namePrimary} ${entry.formula}`;
+  const zhTrim = entry.nameZh.trim();
   const fPlain = normalizeAsciiFormula(entry.formula);
   const elements = extractUniqueElements(entry.formula);
 
   // 1. 混合物 / 配制溶液
-  if (
-    /\(aq|水溶液|氨水|浓盐酸|稀盐酸|王水|双氧水|福尔马林|石油醚|钯碳|Pd\/C|雷尼镍|碱石灰|铝热剂|缓冲液|in\s+(?:hexane|thf|toluene|ether)/i.test(
-      `${nameAll} ${entry.formula}`
-    )
-  ) {
-    if (/双氧水|王水|洗液|蚀刻/i.test(nameAll)) {
-      return { domain: '混合物', domainSub: '氧化与蚀刻液' };
+  const isExplicitPure =
+    /^(?:无水)?(?:过氧化氢|甲醛|氨|碳酸|氯化氢|溴化氢|碘化氢|氟化氢)$/.test(zhTrim) &&
+    !/溶液|水溶液|\(aq/i.test(namePrimary);
+
+  if (!isExplicitPure) {
+    if (
+      /双氧水|过氧化氢溶液|王水|食人鱼|piranha|铬酸洗液|洗液|蚀刻液|斐林|Fehling|本尼迪克特|Benedict|银氨|托伦斯|Tollens|溴水|碘水|碘酒|碘酊|卢卡斯|Lucas|高锰酸钾.*溶液|次氯酸钠溶液|漂白液|84消毒液|石蕊试液|酚酞.*溶液|aqua\s+regia/i.test(
+        nameFormula
+      )
+    ) {
+      return { domain: '混合物', domainSub: '氧化、蚀刻与显色液' };
     }
-    if (/水溶液|氨水|盐酸|硝酸|硫酸|氢氟酸|缓冲液|\(aq/i.test(`${nameAll} ${entry.formula}`)) {
-      return { domain: '混合物', domainSub: '无机酸碱水溶液' };
+    if (
+      /\((?:aq|aqueous)|水溶液|氨水|浓盐酸|稀盐酸|盐酸溶液|浓硝酸|稀硝酸|硝酸溶液|浓硫酸|稀硫酸|硫酸溶液|稀磷酸|稀醋酸|稀乙酸|氢氟酸|氢氧化钠溶液|氢氧化钾溶液|碳酸钠溶液|碳酸氢钠溶液|氯化钠溶液|饱和食盐水|生理盐水|盐水|澄清石灰水|缓冲液|PBS|TAE|TBE|Tris-HCl|ammonia\s+solution|hydrochloric\s+acid\s+solution|dilute\s+(?:sulfuric|nitric|hydrochloric|phosphoric|acetic)\s+acid|concentrated\s+(?:sulfuric|nitric|hydrochloric)\s+acid|buffer\s+solution|brine|saline|aqueous/i.test(
+        nameFormula
+      ) ||
+      zhTrim === '盐酸'
+    ) {
+      return { domain: '混合物', domainSub: '酸碱与盐水溶液' };
     }
-    if (/溶液|石油醚|in\s+/i.test(nameAll)) {
-      return { domain: '混合物', domainSub: '非水试剂溶液' };
+    if (
+      /福尔马林|formalin|石油醚|petroleum\s+ether|75%\s*乙醇|医用酒精|食醋|白醋|正丁基锂.*溶液|甲基锂.*溶液|格氏.*溶液|溴化镁.*溶液|硼烷.*溶液|BH3[·•]?THF|DIBAL.*溶液|二异丁基氢化铝.*溶液|甲醇钠.*溶液|乙醇钠.*溶液|in\s+(?:hexane|hexanes|thf|toluene|ether|diethyl\s+ether|dmf|dmso|meoh|etoh|dcm|ch2cl2|water)|非水.*溶液|混合溶剂|汽油|煤油|柴油|松节油/i.test(
+        nameFormula
+      )
+    ) {
+      return { domain: '混合物', domainSub: '有机与非水试剂溶液' };
     }
-    return { domain: '混合物', domainSub: '固体与气体混合物' };
+    if (
+      /钯碳|Pd\/C|铂碳|Pt\/C|雷尼镍|Raney\s+Ni|碱石灰|soda\s+lime|铝热剂|thermite|空气|合成气|水煤气|保护气|混合气|合金|焊锡|黄铜|青铜|不锈钢|混合物|mixture|syngas|dry\s+air/i.test(
+        nameFormula
+      )
+    ) {
+      return { domain: '混合物', domainSub: '固体与气体混合物' };
+    }
   }
 
   // 2. 严格单质（仅 1 种元素）
@@ -270,37 +342,45 @@ function classifyDomainAndSub(entry: SubstanceEntry): { domain: SubstanceDomain;
   const hasMetal = elements.some((e) => METALS.has(e));
   const isCoordination =
     /\[[A-Z][a-z]?\(|配合物|络合物|铁氰化|亚铁氰化|二茂铁|ferrocene|Pd\(PPh3|Grubbs|Wilkinson|EDTA|乙酰丙酮/i.test(
-      `${nameAll} ${entry.formula}`
+      nameFormula
     );
 
   const isInorganicCarbon =
     INORGANIC_CARBON_FORMULAS.has(fPlain) ||
-    /^(?:一氧化碳|二氧化碳|碳酸|碳酸氢|氰化|硫氰酸|光气|二硫化碳|碳化)/.test(entry.nameZh.trim()) ||
+    /^(?:一氧化碳|二氧化碳|碳酸|碳酸氢|氰化|硫氰酸|光气|二硫化碳|碳化)/.test(zhTrim) ||
     (hasC && !hasH && !/[a-z]/.test(entry.smiles || '') && elements.every((e) => e === 'C' || e === 'O' || e === 'S' || e === 'N' || METALS.has(e)));
 
-  if (!hasC || isInorganicCarbon || (isCoordination && !/锂|镁|铝|格氏|Grignard|BuLi|DIBAL/i.test(nameAll))) {
+  if (!hasC || isInorganicCarbon || (isCoordination && !/锂|镁|铝|格氏|Grignard|BuLi|DIBAL/i.test(namePrimary))) {
     if (isCoordination) {
       return { domain: '无机物', domainSub: '配位化合物' };
     }
-    if (/氢氧化|hydroxide/i.test(nameAll)) {
+    if (/氢氧化|hydroxide/i.test(namePrimary)) {
       return { domain: '无机物', domainSub: '无机碱' };
     }
+    const isSaltOrAmmonium =
+      hasMetal ||
+      /铵|ammonium|盐$/i.test(namePrimary) ||
+      /氢钠|氢钾|氢钙|氢铵|氢钡|氢镁/.test(zhTrim);
     if (
-      /酸$|acid$/i.test(entry.nameZh.trim()) ||
-      /^(?:硫酸|硝酸|盐酸|磷酸|亚磷酸|高氯酸|氢氟酸|氢溴酸|氢碘酸|硼酸|硅酸|碳酸|铬酸|氯磺酸)/.test(entry.nameZh.trim())
+      !isSaltOrAmmonium &&
+      (/酸$|acid$/i.test(zhTrim) ||
+        /^(?:无水|发烟)?(?:硫酸|硝酸|盐酸|磷酸|亚磷酸|高氯酸|氢氟酸|氢溴酸|氢碘酸|硼酸|硅酸|碳酸|铬酸|氯磺酸|焦硫酸|亚硫酸|次氯酸|亚氯酸|氯酸|溴酸|碘酸|氢氰酸|氢硫酸|硫氰酸|氟硼酸|氟锑酸|六氟磷酸|砷酸|亚砷酸|钨酸|钼酸|钒酸|高锰酸|重铬酸)$/.test(
+          zhTrim
+        ))
     ) {
       return { domain: '无机物', domainSub: '无机酸' };
     }
     if (
-      /氧化|过氧化|超氧化|oxide|peroxide/i.test(nameAll) ||
-      (elements.length === 2 && elements.includes('O') && !elements.includes('H'))
+      !isSaltOrAmmonium &&
+      (/氧化|过氧化|超氧化|oxide|peroxide/i.test(namePrimary) ||
+        (elements.length === 2 && elements.includes('O') && !elements.includes('H')))
     ) {
       return { domain: '无机物', domainSub: '氧化物与过氧化物' };
     }
     if (
-      hasMetal ||
-      /铵|ammonium|盐$|氯化|溴化|碘化|氟化|硫酸|硝酸|碳酸|磷酸|氰化|硫氰酸|高锰酸|重铬酸|氯酸|次氯酸/i.test(
-        entry.nameZh
+      isSaltOrAmmonium ||
+      /氯化|溴化|碘化|氟化|硫酸|硝酸|碳酸|磷酸|氰化|硫氰酸|高锰酸|重铬酸|氯酸|次氯酸/i.test(
+        zhTrim
       )
     ) {
       return { domain: '无机物', domainSub: '无机盐' };
@@ -308,33 +388,39 @@ function classifyDomainAndSub(entry: SubstanceEntry): { domain: SubstanceDomain;
     return { domain: '无机物', domainSub: '氢化物与非金属共价物' };
   }
 
-  // 4. 有机化合物（按 IUPAC 特征基团优先序裁决主细类）
+  // 4. 有机化合物（按 IUPAC 特征基团优先序裁决主细类；SMILES 严格区分大小写！）
   const smi = entry.smiles || '';
   if (
     hasMetal ||
-    /盐$|钠$|钾$|锂$|镁$|铵$|HATU|HBTU|TBTU|PyBOP|格氏|Grignard|BuLi|LDA|LiHMDS|DIBAL|离子液体/i.test(nameAll)
+    /盐$|钠$|钾$|锂$|镁$|铵$|HATU|HBTU|TBTU|PyBOP|格氏|Grignard|BuLi|LDA|LiHMDS|DIBAL|离子液体/i.test(namePrimary)
   ) {
     return { domain: '有机物', domainSub: '有机盐与金属有机' };
   }
-  if (/酸|羧酸|磺酸|膦酸|酐|酰氯|酰溴|酯|酰胺|内酯|内酰胺|DMF|DMAc|NMP|carboxylic|ester|amide|anhydride/i.test(nameAll) || /C\(=O\)[O|N|Cl|Br]|S\(=O\)\(=O\)/i.test(smi)) {
+  if (
+    /酸|羧酸|磺酸|膦酸|酐|酰氯|酰溴|酯|酰胺|内酯|内酰胺|DMF|DMAc|NMP|carboxylic|ester|amide|anhydride/i.test(namePrimary) ||
+    /C\(=O\)(?:O|N|Cl|Br)|S\(=O\)\(=O\)(?:O|N|Cl)/.test(smi)
+  ) {
     return { domain: '有机物', domainSub: '羧酸及衍生物' };
   }
-  if (/腈|异氰酸|异硫氰酸|nitrile|cyanide|acetonitrile/i.test(nameAll) || /C#N/.test(smi)) {
-    return { domain: '有机物', domainSub: '胺腈与含氮类' };
-  }
-  if (/醛|酮|醌|aldehyde|ketone|quinone|acetone/i.test(nameAll) || /C=O/.test(smi)) {
+  if (/醌|quinone/i.test(namePrimary)) {
     return { domain: '有机物', domainSub: '醛酮醌' };
   }
-  if (/吡啶|呋喃|噻吩|吡咯|咪唑|噻唑|噁唑|吲哚|喹啉|嘧啶|哌啶|吗啉|THF|吡唑|三唑|pyridine|furan|pyrrole|imidazole|indole|quinoline/i.test(nameAll) || /[n|o|s]/.test(smi)) {
-    return { domain: '有机物', domainSub: '杂环' };
-  }
-  if (/胺|亚胺|肼|羟胺|苯胺|DBU|DBN|DMAP|DIPEA|TEA|amine|aniline|hydrazine/i.test(nameAll) || (/N/.test(smi) && !/\[N\+\]\(=O\)\[O-\]/.test(smi))) {
+  if (/腈|异氰酸|异硫氰酸|nitrile|cyanide|acetonitrile/i.test(namePrimary) || /C#N/.test(smi)) {
     return { domain: '有机物', domainSub: '胺腈与含氮类' };
   }
-  if (/醇|酚|硫醇|醚|硫醚|亚砜|砜|DMSO|醇|phenol|alcohol|ether|thiol/i.test(nameAll) || /O|S/.test(smi)) {
+  if (/醛|酮|醌|aldehyde|ketone|quinone|acetone/i.test(namePrimary) || /C\(=?O\)|O=C/.test(smi)) {
+    return { domain: '有机物', domainSub: '醛酮醌' };
+  }
+  if (/吡啶|呋喃|噻吩|吡咯|咪唑|噻唑|噁唑|吲哚|喹啉|嘧啶|哌啶|吗啉|THF|吡唑|三唑|pyridine|furan|pyrrole|imidazole|indole|quinoline/i.test(namePrimary) || /[nos]/.test(smi)) {
+    return { domain: '有机物', domainSub: '杂环' };
+  }
+  if (/胺|亚胺|肼|羟胺|苯胺|DBU|DBN|DMAP|DIPEA|TEA|amine|aniline|hydrazine/i.test(namePrimary) || (/N/.test(smi) && !/\[N\+\]\(=O\)\[O-\]/.test(smi))) {
+    return { domain: '有机物', domainSub: '胺腈与含氮类' };
+  }
+  if (/醇|酚|硫醇|醚|硫醚|亚砜|砜|DMSO|phenol|alcohol|ether|thiol/i.test(namePrimary) || /O|S/.test(smi)) {
     return { domain: '有机物', domainSub: '醇酚醚与硫化物' };
   }
-  if (/氯|溴|碘|氟|硝基|卤|chloro|bromo|iodo|fluoro|nitro/i.test(nameAll) || /F|Cl|Br|I|\[N\+\]\(=O\)/.test(smi)) {
+  if (/氯|溴|碘|氟|硝基|卤|chloro|bromo|iodo|fluoro|nitro/i.test(namePrimary) || /F|Cl|Br|I|\[N\+\]\(=O\)/.test(smi)) {
     return { domain: '有机物', domainSub: '卤代与硝基' };
   }
   return { domain: '有机物', domainSub: '烃类' };
@@ -355,10 +441,15 @@ function classifyRolesAndSubs(
     }
   };
 
-  const nameAll = `${entry.nameZh} ${entry.nameEn} ${entry.aliases.join(' ')}`;
-  const uses = `${entry.typicalUses || ''} ${entry.safetyTips || ''}`;
-  const full = `${nameAll} ${uses}`;
+  // 绝不读取 safetyTips（避免「远离强氧化剂」等安全警示语反向污染角色分类）
+  const namePrimary = `${entry.nameZh} ${entry.nameEn}`;
+  const nameAll = `${namePrimary} ${entry.aliases.join(' ')}`;
+  const uses = `${entry.typicalUses || ''}`;
+  const full = `${namePrimary} ${uses}`;
   const isStub = /开源化学库自动收录词条|暂无手工整理用途/i.test(entry.typicalUses || '');
+  const elements = extractUniqueElements(entry.formula);
+  const hasMetal = elements.some((e) => METALS.has(e));
+  const isSaltName = /盐$|氢钠|氢钾|氢钙|氢铵/.test(entry.nameZh.trim());
 
   // 1. 溶剂
   if (entry.category === '溶剂' || /极性质子溶剂|极性非质子溶剂|非极性溶剂|常用溶剂|有机溶剂/.test(uses)) {
@@ -371,21 +462,29 @@ function classifyRolesAndSubs(
     }
   }
 
-  // 2. 酸碱
+  // 2. 酸碱（严格边界，杜绝氯仿 CHCl3 命中 HCl 子串误判为强质子酸）
+  const isChloroform = /氯仿|三氯甲烷|CHCl3|chloroform/i.test(namePrimary);
   if (
-    entry.category === '常见酸碱' ||
-    /质子酸|质子碱|强酸|弱酸|强碱|弱碱|路易斯酸|路易斯碱|缓冲|中和/.test(uses) ||
-    /^(?:浓|稀|无水)?(?:硫酸|盐酸|硝酸|磷酸|高氯酸|氢氟酸|氢溴酸|氢碘酸|三氟乙酸|对甲苯磺酸|甲磺酸|三氟甲磺酸|乙酸|甲酸|草酸|柠檬酸|氢氧化|氨水|三乙胺|吡啶|DBU|DMAP|DIPEA|LDA|叔丁醇钾|乙醇钠|甲醇钠)/.test(
-      entry.nameZh.trim()
-    )
+    !isChloroform &&
+    (entry.category === '常见酸碱' ||
+      /质子酸|质子碱|强酸|弱酸|强碱|弱碱|路易斯酸|路易斯碱|缓冲液|中和滴定/.test(uses) ||
+      /^(?:浓|稀|无水)?(?:硫酸|盐酸|硝酸|磷酸|高氯酸|氢氟酸|氢溴酸|氢碘酸|三氟乙酸|对甲苯磺酸|甲磺酸|三氟甲磺酸|乙酸|甲酸|草酸|柠檬酸|氢氧化|氨水|三乙胺|吡啶|DBU|DMAP|DIPEA|LDA|叔丁醇钾|乙醇钠|甲醇钠)/.test(
+        entry.nameZh.trim()
+      ))
   ) {
     if (/路易斯酸|Lewis\s*acid|AlCl3|BF3|TiCl4|FeCl3|ZnCl2|SnCl4|三氯化铝|三氟化硼|四氯化钛/i.test(full)) {
       addRole('酸碱', '路易斯酸碱');
-    } else if (/强酸|硫酸|盐酸|硝酸|高氯酸|氢溴酸|氢碘酸|三氟甲磺酸|对甲苯磺酸|三氟乙酸|H2SO4|HCl|HNO3|HClO4|TfOH/i.test(nameAll)) {
+    } else if (
+      !hasMetal &&
+      !isSaltName &&
+      /强酸|硫酸|盐酸|硝酸|高氯酸|氢溴酸|氢碘酸|三氟甲磺酸|对甲苯磺酸|三氟乙酸|\bH2SO4\b|\bHCl\b|\bHNO3\b|\bHClO4\b|\bTfOH\b/i.test(
+        namePrimary
+      )
+    ) {
       addRole('酸碱', '强质子酸');
-    } else if (/强碱|氢氧化钠|氢氧化钾|氢氧化锂|氢氧化钡|NaOH|KOH|LiOH|叔丁醇钾|LDA|NaH|LiHMDS|DBU/i.test(nameAll)) {
+    } else if (/强碱|氢氧化钠|氢氧化钾|氢氧化锂|氢氧化钡|\bNaOH\b|\bKOH\b|\bLiOH\b|叔丁醇钾|\bLDA\b|\bNaH\b|LiHMDS|\bDBU\b/i.test(namePrimary)) {
       addRole('酸碱', '强质子碱');
-    } else if (/碱|胺|吡啶|咪唑|碳酸钠|碳酸钾|碳酸氢钠|氨水|NH3|TEA|DIPEA|DMAP/i.test(nameAll)) {
+    } else if (/碱|胺|吡啶|咪唑|碳酸钠|碳酸钾|碳酸氢钠|氨水|\bNH3\b|\bTEA\b|DIPEA|DMAP/i.test(namePrimary)) {
       addRole('酸碱', '弱质子碱');
     } else {
       addRole('酸碱', '弱质子酸');
@@ -396,35 +495,43 @@ function classifyRolesAndSubs(
   if (
     entry.category === '氧化与还原剂' ||
     /强氧化|温和氧化|选择性氧化|强还原|温和还原|氧化剂|还原剂|漂白|还原性|氧化性/.test(uses) ||
-    /^(?:氧气|臭氧|氯气|氟气|溴|碘|双氧水|过氧化氢|高锰酸钾|重铬酸钾|铬酸|次氯酸钠|浓硝酸|mCPBA|间氯过氧苯甲酸|戴斯-马丁|DMP|PCC|PDC|四氧化锇|过硫酸|氢气|硼氢化钠|氢化铝锂|DIBAL-H|锌粉|铁粉|铝粉|钠|钾|肼|水合肼|亚硫酸钠|硫代硫酸钠|连二亚硫酸钠)/.test(
+    /^(?:氧气|臭氧|氯气|氟气|溴|碘|双氧水|过氧化氢|高锰酸钾|重铬酸钾|铬酸|次氯酸钠|浓硝酸|mCPBA|间氯过氧苯甲酸|戴斯-马丁|DMP|PCC|PDC|四氧化锇|过硫酸|氢气|硼氢化钠|氢化铝锂|DIBAL-H|锌粉|铁粉|铝粉|钠|钾|肼|水合肼|亚硫酸钠|硫代硫酸钠|连二亚硫酸钠|铝热剂|王水|食人鱼|铬酸洗液)/.test(
       entry.nameZh.trim()
     )
   ) {
     if (/硼氢化钠|NaBH4|氰基硼氢化|三乙酰氧基硼氢化|亚硫酸|硫代硫酸|维生素C|抗坏血酸|锌粉|铁粉|温和还原/i.test(full)) {
       addRole('氧化还原剂', '温和还原剂');
-    } else if (/氢化铝锂|LiAlH4|LAH|DIBAL|NaH|氢气|H2|肼|金属钠|金属钾|强还原|氢化物/i.test(full)) {
+    } else if (/氢化铝锂|LiAlH4|LAH|DIBAL|NaH|氢气|H2|肼|金属钠|金属钾|强还原|氢化物|铝热/i.test(full)) {
       addRole('氧化还原剂', '强还原剂');
-    } else if (/mCPBA|DMP|戴斯|PCC|PDC|TEMPO|MnO2|二氧化锰|碘|铁氰化钾|温和氧化|选择性氧化/i.test(full)) {
+    } else if (/mCPBA|DMP|戴斯|PCC|PDC|TEMPO|MnO2|二氧化锰|碘|铁氰化钾|斐林|银氨|托伦斯|温和氧化|选择性氧化/i.test(full)) {
       addRole('氧化还原剂', '温和氧化剂');
     } else {
       addRole('氧化还原剂', '强氧化剂');
     }
   }
 
-  // 4. 催化剂（严格聚焦催化物种与配体）
-  if (
-    /催化剂|催化|钯|铂|铑|钌|铱|镍|铜盐|相转移|配体|PPh3|BINAP|dppf|Pd\(|Grubbs|Wilkinson|Pd\/C|雷尼镍|分子筛/i.test(
-      full
-    ) &&
-    !/缩合剂|偶联剂|酰化剂|保护基/.test(nameAll)
-  ) {
-    if (/配体|ligand|三苯基膦|PPh3|BINAP|dppf|联吡啶|bpy|菲啰啉/i.test(full)) {
+  // 4. 催化剂（严格聚焦催化物种与配体，绝不因「用作催化氢化溶剂」等泛词误标普通溶剂/药物/酸）
+  const isNotCatalyst =
+    entry.category === '溶剂' ||
+    entry.category === '药物与天然产物' ||
+    /^(?:乙腈|吡啶|乙酸|三乙胺|甲醇|乙醇|四氢呋喃|二氯甲烷|丙酮|甲苯|对苯醌|蒽醌|1,4-萘醌|邻苯醌|DDQ|2,3-二氯-5,6-二氰基对苯醌)/.test(
+      entry.nameZh.trim()
+    ) ||
+    /缩合剂|偶联剂|酰化剂|保护基/.test(namePrimary);
+  const hasExplicitCatalystMarker =
+    /催化剂|钯碳|Pd\/C|铂碳|Pt\/C|雷尼镍|Raney|Grubbs|Wilkinson|Pd\(|RhCl|RuCl|Ir\(|PPh3|BINAP|dppf|dppp|dppe|XPhos|SPhos|RuPhos|相转移|TBAB|四丁基溴化铵|冠醚|18-冠-6|分子筛|配体|ligand/i.test(
+      namePrimary
+    ) ||
+    /^(?:醋酸钯|氯化钯|三苯基膦|2,2'-联吡啶|1,1'-双\(二苯基膦\)二茂铁)/.test(entry.nameZh.trim());
+
+  if (!isNotCatalyst && hasExplicitCatalystMarker) {
+    if (/配体|ligand|三苯基膦|PPh3|BINAP|dppf|dppp|dppe|XPhos|SPhos|RuPhos|联吡啶|bpy|菲啰啉/i.test(nameAll)) {
       addRole('催化剂', '配体');
-    } else if (/相转移|TBAB|四丁基溴化铵|冠醚|18-冠-6/i.test(full)) {
+    } else if (/相转移|TBAB|四丁基溴化铵|冠醚|18-冠-6/i.test(nameAll)) {
       addRole('催化剂', '相转移催化剂');
-    } else if (/Pd\/C|钯碳|雷尼镍|Raney|多相|负载|铂黑|分子筛|二氧化锰/i.test(full)) {
+    } else if (/Pd\/C|钯碳|Pt\/C|铂碳|雷尼镍|Raney|多相|负载|铂黑|分子筛|二氧化锰/i.test(nameAll)) {
       addRole('催化剂', '多相催化剂与载体');
-    } else if (/DMAP|脯氨酸|有机催化|酸催化|碱催化|路易斯酸催化/i.test(full)) {
+    } else if (!hasMetal || /DMAP|脯氨酸|有机催化|酸催化|碱催化|路易斯酸催化/i.test(namePrimary)) {
       addRole('催化剂', '有机与酸碱催化');
     } else {
       addRole('催化剂', '均相金属催化剂');

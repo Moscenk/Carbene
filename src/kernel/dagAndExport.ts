@@ -1548,6 +1548,7 @@ export function generateMultistepElnMarkdown(doc: CanvasDocument, defaultMolarit
       `| Step ${s.stepIndex} (${s.stepLabel}) | ${s.reagentsText} | ${s.limitingTitle} | ${s.limitingMassG.toFixed(3)} g / ${s.limitingMmol.toFixed(2)} mmol | ${s.productTitle} | ${s.productMassG.toFixed(3)} g / ${s.productMmol.toFixed(2)} mmol | ${s.yieldPercent.toFixed(1)}% | ${s.cumulativeYieldPercent.toFixed(1)}% | ${s.estimatedSolventMl.toFixed(1)} mL |`
     );
   }
-  lines.push('', '> 由 Carbene v0.9.5 多步合成级联引擎自动生成。');
+  const ver = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0-rc.1';
+  lines.push('', `> 由 Carbene v${ver} 多步合成级联引擎自动生成。`);
   return lines.join('\n');
 }

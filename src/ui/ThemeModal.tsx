@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Download, FolderOpen, Globe, Maximize, Monitor, Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
+import { Check, Database, Download, FolderOpen, Globe, LayoutGrid, Maximize, Monitor, Palette, Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { formatBytesCompact } from '../kernel/computeEngineScheduler';
 import { isMobileRuntime } from '../kernel/runtimeEdition';
@@ -27,6 +27,7 @@ import {
   resolveTheme,
   type CustomThemeColors,
 } from '../theme/themes';
+
 
 const CUSTOM_FIELDS: Array<{ key: keyof CustomThemeColors; label: string }> = [
   { key: 'canvasBg', label: '画布底色' },
@@ -140,12 +141,17 @@ export const ThemeModal: React.FC = () => {
   const importUserConfigJson = useWorkspaceStore((s) => s.importUserConfigJson);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [configNotice, setConfigNotice] = useState<string>('');
+  type SettingsTabId = 'appearance' | 'canvas' | 'units' | 'compute' | 'network' | 'data';
+  const [activeTab, setActiveTab] = useState<SettingsTabId>('appearance');
+  const [mirrorDrafts, setMirrorDrafts] = useState<string[]>(modelMirrorUrls);
   const isMobile = isMobileRuntime(runtimePlatform);
+
 
   useEffect(() => {
     if (!open) return;
     void refreshComputeMeta();
     setProxyDraftUrl(useWorkspaceStore.getState().networkProxyUrl);
+    setMirrorDrafts(useWorkspaceStore.getState().modelMirrorUrls);
     if (isTauriRuntime()) {
       void getNetworkProxy().then((st) => {
         if (st) setProxyStatus(st);
@@ -160,6 +166,20 @@ export const ThemeModal: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, setOpen, refreshComputeMeta]);
+
+
+  useEffect(() => {
+    setMirrorDrafts(modelMirrorUrls);
+  }, [modelMirrorUrls]);
+
+  const SETTINGS_TABS: Array<{ id: SettingsTabId; label: string; icon: React.ReactNode }> = [
+    { id: 'appearance', label: '外观与排版', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'canvas', label: '画布与显示', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'units', label: '单位与导出', icon: <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'compute', label: '计算与加速', icon: <Zap className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'network', label: '网络与镜像', icon: <Globe className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'data', label: '数据与关于', icon: <Database className="w-3.5 h-3.5 shrink-0" /> },
+  ];
 
   if (!open) return null;
   const activeTheme = resolveTheme(themeId, customColors);
@@ -276,6 +296,7 @@ export const ThemeModal: React.FC = () => {
     e.target.value = '';
   };
 
+
   return (
     <div
       data-modal-overlay="true"
@@ -283,30 +304,74 @@ export const ThemeModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       onWheel={(e) => e.stopPropagation()}
-      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4"
       onClick={() => setOpen(false)}
     >
       <div
-        className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        className="cb-bauhaus-card w-full max-w-4xl border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <Settings className="w-4 h-4" style={{ color: 'var(--cb-bauhaus-red)' }} />
-            <span className="text-sm font-semibold text-slate-100">
-              设置
+            <span className="text-sm font-semibold text-slate-100">设置</span>
+            <span className="text-[calc(0.625rem*var(--cb-text-scale))] font-mono text-slate-400 px-1.5 py-0.5 bg-slate-800">
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0-rc.1'}
             </span>
           </div>
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+            className="cb-btn-ghost p-1 text-slate-400 hover:text-slate-100"
+            title="关闭设置（Esc）"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 overflow-y-auto space-y-5">
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+          {/* 桌面端左侧分类导航 / 移动端顶部横滑标签 */}
+          <nav className="shrink-0 md:w-44 border-b md:border-b-0 md:border-r border-slate-800 bg-slate-950/70 p-2 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto">
+            {SETTINGS_TABS.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`inline-flex items-center gap-2 px-2.5 py-2 text-xs whitespace-nowrap shrink-0 text-left transition-colors ${
+                    active
+                      ? 'cb-major-active font-semibold'
+                      : 'cb-btn-ghost text-slate-300'
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* 右侧内容区 + 置顶统一提示栏 */}
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+            {(themeNotice || configNotice) && (
+              <div className="shrink-0 px-4 py-2 border-b border-slate-800 bg-slate-950/90 flex items-center justify-between gap-2 text-[calc(0.6875rem*var(--cb-text-scale))] text-emerald-300">
+                <span className="truncate">{themeNotice || configNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => { setThemeNotice(''); setConfigNotice(''); }}
+                  className="text-slate-400 hover:text-slate-100 shrink-0"
+                  title="关闭提示"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex-1 min-h-0 p-4 overflow-y-auto space-y-5">
+              {activeTab === 'appearance' && (
+                <>
           {/* 风格切换 */}
           <section className="bg-slate-950 px-3 py-2.5 flex items-center justify-between gap-2.5">
             <div className="text-xs font-semibold text-slate-100">风格</div>
@@ -331,85 +396,51 @@ export const ThemeModal: React.FC = () => {
               </button>
             </div>
           </section>
-
-          {/* 内置配色 */}
-          {(
-            [
-              {
-                tone: 'vivid' as const,
-                title: '鲜明',
-                items: THEME_PRESETS.filter((p) => p.styleTone === 'vivid'),
-              },
-              {
-                tone: 'plain' as const,
-                title: '朴素',
-                items: THEME_PRESETS.filter((p) => p.styleTone === 'plain'),
-              },
-            ]
-          ).map((group) => (
-            <section key={group.tone}>
-              <div className="text-xs font-semibold text-slate-200 mb-2">
-                {group.title}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {group.items.map((preset) => {
-                  const active = themeId === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => setThemePreset(preset.id)}
-                      className={`cb-theme-card text-left p-2.5 transition-colors ${active ? 'cb-theme-card-active' : ''}`}
+          {/* 内置配色（跟随上方风格筛选，消除重复分组标题） */}
+          <section>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {THEME_PRESETS.filter((p) => p.styleTone === styleTone).map((preset) => {
+                const active = themeId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setThemePreset(preset.id)}
+                    className={`cb-theme-card text-left p-2.5 transition-colors ${active ? 'cb-theme-card-active' : ''}`}
+                  >
+                    <div
+                      className="h-9 mb-2 p-1.5 flex items-center justify-between cb-keep-border border"
+                      style={{
+                        backgroundColor: preset.canvasBg,
+                        borderColor: preset.border,
+                      }}
                     >
-                      {/* 色卡预览条 */}
                       <div
-                        className="h-9 mb-2 p-1.5 flex items-center justify-between cb-keep-border border"
+                        className="h-full w-12 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] font-bold font-mono"
                         style={{
-                          backgroundColor: preset.canvasBg,
-                          borderColor: preset.border,
+                          backgroundColor: preset.styleTone === 'vivid' ? preset.ink : preset.surfaceAlt,
+                          color: preset.styleTone === 'vivid' ? preset.surface : preset.ink,
                         }}
                       >
-                        <div
-                          className="h-full w-12 flex items-center justify-center text-[calc(0.625rem*var(--cb-text-scale))] font-bold font-mono"
-                          style={{
-                            backgroundColor: preset.styleTone === 'vivid' ? preset.ink : preset.surfaceAlt,
-                            color: preset.styleTone === 'vivid' ? preset.surface : preset.ink,
-                          }}
-                        >
-                          Cb
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <span
-                            className="w-3.5 h-3.5"
-                            style={{ backgroundColor: preset.posterAccent }}
-                          />
-                          <span
-                            className="w-3.5 h-3.5"
-                            style={{ backgroundColor: preset.accent }}
-                          />
-                          <span
-                            className="w-3.5 h-3.5"
-                            style={{ backgroundColor: preset.ink }}
-                          />
-                        </div>
+                        Cb
                       </div>
-
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-semibold text-slate-100">{preset.name}</span>
-                        {active && (
-                          <Check
-                            className="w-3.5 h-3.5 shrink-0"
-                            style={{ color: 'var(--cb-bauhaus-red)' }}
-                          />
-                        )}
+                      <div className="flex items-center gap-1">
+                        <span className="w-3.5 h-3.5" style={{ backgroundColor: preset.posterAccent }} />
+                        <span className="w-3.5 h-3.5" style={{ backgroundColor: preset.accent }} />
+                        <span className="w-3.5 h-3.5" style={{ backgroundColor: preset.ink }} />
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-
+                    </div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-semibold text-slate-100">{preset.name}</span>
+                      {active && (
+                        <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--cb-bauhaus-red)' }} />
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
           {/* 界面缩放 */}
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2.5">
@@ -516,7 +547,6 @@ export const ThemeModal: React.FC = () => {
               />
             </div>
           </section>
-
           {/* 自定义配色 */}
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2.5">
@@ -564,11 +594,6 @@ export const ThemeModal: React.FC = () => {
                 </button>
               </div>
             </div>
-            {themeNotice && (
-              <div className="mb-2 px-3 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950/80 border border-slate-700 text-emerald-300">
-                {themeNotice}
-              </div>
-            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {CUSTOM_FIELDS.map((field) => {
@@ -608,7 +633,6 @@ export const ThemeModal: React.FC = () => {
               })}
             </div>
           </section>
-
           {/* 横竖屏布局 */}
           <section className="pt-3 border-t border-slate-800">
             <div className="flex items-center justify-between mb-2">
@@ -640,7 +664,6 @@ export const ThemeModal: React.FC = () => {
               ))}
             </div>
           </section>
-
           {/* 卡片显示与状态指示灯设置 */}
           <section className="pt-3 border-t border-slate-800 space-y-3">
             <div className="flex items-center justify-between">
@@ -721,10 +744,14 @@ export const ThemeModal: React.FC = () => {
               </div>
             </div>
           </section>
+                </>
+              )}
 
+              {activeTab === 'canvas' && (
+                <>
           {/* 画布与编辑设置（从计算与加速独立拆出） */}
           {!isMobile && (
-          <section className="pt-3 border-t border-slate-800 space-y-2.5 text-xs">
+          <section className="space-y-2.5 text-xs">
             <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
               <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
               画布与编辑设置
@@ -797,239 +824,259 @@ export const ThemeModal: React.FC = () => {
             </div>
           </section>
           )}
-
-          {/* 网络代理 */}
-          {!isMobile && (
-          <section className="pt-3 border-t border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-sky-400" />
-                网络代理
-              </div>
-              {isTauriRuntime() && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void setNetworkProxy(networkProxyMode, proxyDraftUrl).then((st) => {
-                      if (st) setProxyStatus(st);
-                    });
-                  }}
-                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  title="重新探测系统代理并同步生效"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  刷新探测
-                </button>
-              )}
-            </div>
-
-            <div className="bg-slate-950/60 p-3 space-y-2.5">
-              <div className="grid grid-cols-3 gap-1.5">
-                {([
-                  ['none', '无', '禁用代理，所有请求强制直连'],
-                  ['system', '系统代理', '自动读取系统代理与环境变量（HTTP_PROXY / HTTPS_PROXY）'],
-                  ['manual', '手动填写', '使用下方填写的 HTTP / HTTPS / SOCKS5 代理地址'],
-                ] as const).map(([val, lbl, tip]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => {
-                      setNetworkProxyMode(val);
-                      if (isTauriRuntime()) {
-                        void setNetworkProxy(val, proxyDraftUrl).then((st) => {
-                          if (st) setProxyStatus(st);
-                        });
-                      }
-                    }}
-                    title={tip}
-                    className={`px-2 py-1.5 text-xs text-center transition-colors ${
-                      networkProxyMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-
-              {networkProxyMode === 'manual' && (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={proxyDraftUrl}
-                    onChange={(e) => setProxyDraftUrl(e.target.value)}
-                    onBlur={() => {
-                      setNetworkProxyUrl(proxyDraftUrl);
-                      if (isTauriRuntime()) {
-                        void setNetworkProxy('manual', proxyDraftUrl).then((st) => {
-                          if (st) setProxyStatus(st);
-                        });
-                      }
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        setNetworkProxyUrl(proxyDraftUrl);
-                        if (isTauriRuntime()) {
-                          void setNetworkProxy('manual', proxyDraftUrl).then((st) => {
-                            if (st) setProxyStatus(st);
-                          });
-                        }
-                      }
-                    }}
-                    placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7890"
-                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNetworkProxyUrl(proxyDraftUrl);
-                      if (isTauriRuntime()) {
-                        void setNetworkProxy('manual', proxyDraftUrl).then((st) => {
-                          if (st) setProxyStatus(st);
-                        });
-                      }
-                    }}
-                    className="cb-btn-secondary px-2.5 py-1 text-xs shrink-0"
-                  >
-                    应用
-                  </button>
-                </div>
-              )}
-
-              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                {networkProxyMode === 'none' && '直连'}
-                {networkProxyMode === 'system' && (
-                  proxyStatus?.systemProxy
-                    ? <>系统代理：<code className="text-slate-200 font-mono">{proxyStatus.systemProxy}</code></>
-                    : '未检测到系统代理，当前直连'
-                )}
-                {networkProxyMode === 'manual' && (
-                  proxyStatus?.effectiveProxy
-                    ? <>手动代理：<code className="text-slate-200 font-mono">{proxyStatus.effectiveProxy}</code></>
-                    : '支持 http / https / socks5'
-                )}
-              </div>
-            </div>
-          </section>
-          )}
-
-          {/* 模型下载与镜像加速 */}
-          <section className="pt-3 border-t border-slate-800 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-emerald-400" />
-                模型下载与镜像加速
-              </div>
-              <button
-                type="button"
-                onClick={() => resetModelMirrorUrls()}
-                className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
-                title="恢复内置默认镜像列表"
-              >
-                <RotateCcw className="w-3 h-3" />
-                重置默认镜像
-              </button>
-            </div>
-
-            <div className="bg-slate-950/60 p-3 space-y-2.5">
-              <div className="grid grid-cols-3 gap-1.5">
-                {([
-                  ['auto', '智能加速', '自动探测系统代理、直连与镜像列表，失败自动切换'],
-                  ['manual', '手动开启', '严格按下方镜像网址顺序加速下载'],
-                  ['off', '关闭镜像', '仅直连 GitHub（自动跟随系统代理）'],
-                ] as const).map(([val, lbl, tip]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => setModelMirrorMode(val)}
-                    title={tip}
-                    className={`px-2 py-1.5 text-xs text-center transition-colors ${
-                      modelMirrorMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                  镜像前缀（按优先级）
-                </div>
-                <div className="space-y-1">
-                  {modelMirrorUrls.map((url, idx) => (
-                    <div key={idx} className="flex items-center gap-1.5">
-                      <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 w-4 text-right shrink-0">
-                        {idx + 1}.
-                      </span>
-                      <input
-                        type="text"
-                        value={url}
-                        onChange={(e) => {
-                          const next = [...modelMirrorUrls];
-                          next[idx] = e.target.value;
-                          useWorkspaceStore.setState({ modelMirrorUrls: next });
-                        }}
-                        onBlur={() => setModelMirrorUrls(modelMirrorUrls)}
-                        placeholder="https://gh-proxy.com/"
-                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = modelMirrorUrls.filter((_, i) => i !== idx);
-                          setModelMirrorUrls(next);
-                        }}
-                        className="cb-btn-ghost p-1 text-slate-400 hover:text-rose-400 shrink-0"
-                        title="删除该镜像"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+          {/* 画布与关闭 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">画布与关闭</div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">关闭行为</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['ask', '逐个询问'], ['autosave_exit', '自动保存后退出']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setCloseBehavior(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        closeBehavior === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
                   ))}
                 </div>
-
-                <div className="flex items-center gap-1.5 pt-1">
-                  <input
-                    type="text"
-                    value={newMirrorInput}
-                    onChange={(e) => setNewMirrorInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newMirrorInput.trim()) {
-                        e.preventDefault();
-                        const normalized = newMirrorInput.trim().endsWith('/')
-                          ? newMirrorInput.trim()
-                          : `${newMirrorInput.trim()}/`;
-                        setModelMirrorUrls([...modelMirrorUrls, normalized]);
-                        setNewMirrorInput('');
-                      }
-                    }}
-                    placeholder="添加镜像前缀，例如 https://gh-proxy.com/"
-                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
-                  />
-                  <button
-                    type="button"
-                    disabled={!newMirrorInput.trim()}
-                    onClick={() => {
-                      const raw = newMirrorInput.trim();
-                      if (!raw) return;
-                      const normalized = raw.endsWith('/') ? raw : `${raw}/`;
-                      setModelMirrorUrls([...modelMirrorUrls, normalized]);
-                      setNewMirrorInput('');
-                    }}
-                    className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs disabled:opacity-40 shrink-0"
-                  >
-                    <Plus className="w-3 h-3" />
-                    添加
-                  </button>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">撤销上限</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([50, 100, 200] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUndoLimit(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        undoLimit === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val} 步
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">自动排版间距</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['compact', '紧凑'], ['standard', '标准'], ['relaxed', '宽松']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setAutoLayoutSpacing(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        autoLayoutSpacing === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
           </section>
+          {/* 3D 查看器 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">3D 查看器</div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">默认样式</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['ball-stick', '球棍'], ['stick', '棍状'], ['sphere', '空间填充']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setRenderStyle3D(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        renderStyle3D === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">低功耗模式</span>
+                <button
+                  type="button"
+                  onClick={() => setViewer3dLowPower(!viewer3dLowPower)}
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                    viewer3dLowPower ? 'cb-block-active' : 'cb-btn-secondary'
+                  }`}
+                >
+                  {viewer3dLowPower ? '开' : '关'}
+                </button>
+              </div>
+            </div>
+          </section>
+                </>
+              )}
 
+              {activeTab === 'units' && (
+                <>
+          {/* 单位制 */}
+          <section className="space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">单位制</div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">温度</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['C', '°C'], ['K', 'K']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitTemp(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitTemp === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">压力</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {(['atm', 'kPa', 'bar'] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitPressure(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitPressure === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">物质的量</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {(['mmol', 'mol'] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitAmount(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitAmount === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">质量</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {(['g', 'mg'] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitMass(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitMass === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">能量</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {(['kJ/mol', 'kcal/mol'] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setUnitEnergy(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        unitEnergy === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+          {/* 2D 与导出 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+            <div className="text-xs font-semibold text-slate-200">2D 与导出</div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">默认期刊风格</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['acs', 'ACS'], ['rsc', 'RSC'], ['nature', 'Nature'], ['angewandte', 'Angew']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setDefaultJournalPreset(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        defaultJournalPreset === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">导出分辨率</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([150, 300, 600] as const).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setDefaultExportDpi(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        defaultExportDpi === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val} DPI
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-300">导出背景</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([['transparent', '透明'], ['white', '纯白'], ['theme', '画布色']] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setDefaultExportBg(val)}
+                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+                        defaultExportBg === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+                </>
+              )}
+
+              {activeTab === 'compute' && (
+                <>
           {/* 计算与加速设置 */}
           {!isMobile && (
-          <section className="pt-3 border-t border-slate-800 space-y-2.5 text-xs">
+          <section className="space-y-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                 <Zap className="w-3.5 h-3.5 text-sky-400" />
@@ -1268,10 +1315,247 @@ export const ThemeModal: React.FC = () => {
             </div>
           </section>
           )}
+                </>
+              )}
 
+              {activeTab === 'network' && (
+                <>
+          {/* 网络代理 */}
+          {!isMobile && (
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-sky-400" />
+                网络代理
+              </div>
+              {isTauriRuntime() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void setNetworkProxy(networkProxyMode, proxyDraftUrl).then((st) => {
+                      if (st) setProxyStatus(st);
+                    });
+                  }}
+                  className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                  title="重新探测系统代理并同步生效"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  刷新探测
+                </button>
+              )}
+            </div>
+
+            <div className="bg-slate-950/60 p-3 space-y-2.5">
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  ['none', '无', '禁用代理，所有请求强制直连'],
+                  ['system', '系统代理', '自动读取系统代理与环境变量（HTTP_PROXY / HTTPS_PROXY）'],
+                  ['manual', '手动填写', '使用下方填写的 HTTP / HTTPS / SOCKS5 代理地址'],
+                ] as const).map(([val, lbl, tip]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => {
+                      setNetworkProxyMode(val);
+                      if (isTauriRuntime()) {
+                        void setNetworkProxy(val, proxyDraftUrl).then((st) => {
+                          if (st) setProxyStatus(st);
+                        });
+                      }
+                    }}
+                    title={tip}
+                    className={`px-2 py-1.5 text-xs text-center transition-colors ${
+                      networkProxyMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              {networkProxyMode === 'manual' && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={proxyDraftUrl}
+                    onChange={(e) => setProxyDraftUrl(e.target.value)}
+                    onBlur={() => {
+                      setNetworkProxyUrl(proxyDraftUrl);
+                      if (isTauriRuntime()) {
+                        void setNetworkProxy('manual', proxyDraftUrl).then((st) => {
+                          if (st) setProxyStatus(st);
+                        });
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        setNetworkProxyUrl(proxyDraftUrl);
+                        if (isTauriRuntime()) {
+                          void setNetworkProxy('manual', proxyDraftUrl).then((st) => {
+                            if (st) setProxyStatus(st);
+                          });
+                        }
+                      }
+                    }}
+                    placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7890"
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNetworkProxyUrl(proxyDraftUrl);
+                      if (isTauriRuntime()) {
+                        void setNetworkProxy('manual', proxyDraftUrl).then((st) => {
+                          if (st) setProxyStatus(st);
+                        });
+                      }
+                    }}
+                    className="cb-btn-secondary px-2.5 py-1 text-xs shrink-0"
+                  >
+                    应用
+                  </button>
+                </div>
+              )}
+
+              <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                {networkProxyMode === 'none' && '直连'}
+                {networkProxyMode === 'system' && (
+                  proxyStatus?.systemProxy
+                    ? <>系统代理：<code className="text-slate-200 font-mono">{proxyStatus.systemProxy}</code></>
+                    : '未检测到系统代理，当前直连'
+                )}
+                {networkProxyMode === 'manual' && (
+                  proxyStatus?.effectiveProxy
+                    ? <>手动代理：<code className="text-slate-200 font-mono">{proxyStatus.effectiveProxy}</code></>
+                    : '支持 http / https / socks5'
+                )}
+              </div>
+            </div>
+          </section>
+          )}
+          {/* 模型下载与镜像加速 */}
+          <section className="pt-3 border-t border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                模型下载与镜像加速
+              </div>
+              <button
+                type="button"
+                onClick={() => resetModelMirrorUrls()}
+                className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                title="恢复内置默认镜像列表"
+              >
+                <RotateCcw className="w-3 h-3" />
+                重置默认镜像
+              </button>
+            </div>
+
+            <div className="bg-slate-950/60 p-3 space-y-2.5">
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  ['auto', '智能加速', '自动探测系统代理、直连与镜像列表，失败自动切换'],
+                  ['manual', '手动开启', '严格按下方镜像网址顺序加速下载'],
+                  ['off', '关闭镜像', '仅直连 GitHub（自动跟随系统代理）'],
+                ] as const).map(([val, lbl, tip]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setModelMirrorMode(val)}
+                    title={tip}
+                    className={`px-2 py-1.5 text-xs text-center transition-colors ${
+                      modelMirrorMode === val ? 'cb-block-active font-semibold' : 'cb-btn-secondary'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                  镜像前缀（按优先级）
+                </div>
+                <div className="space-y-1">
+                  {mirrorDrafts.map((url, idx) => (
+                    <div key={idx} className="flex items-center gap-1.5">
+                      <span className="font-mono text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 w-4 text-right shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <input
+                        type="text"
+                        value={url}
+                        onChange={(e) => {
+                          const next = [...mirrorDrafts];
+                          next[idx] = e.target.value;
+                          setMirrorDrafts(next);
+                        }}
+                        onBlur={() => setModelMirrorUrls(mirrorDrafts)}
+                        placeholder="https://gh-proxy.com/"
+                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = mirrorDrafts.filter((_, i) => i !== idx);
+                          setMirrorDrafts(next);
+                          setModelMirrorUrls(next);
+                        }}
+                        className="cb-btn-ghost p-1 text-slate-400 hover:text-rose-400 shrink-0"
+                        title="删除该镜像"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 pt-1">
+                  <input
+                    type="text"
+                    value={newMirrorInput}
+                    onChange={(e) => setNewMirrorInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newMirrorInput.trim()) {
+                        e.preventDefault();
+                        const normalized = newMirrorInput.trim().endsWith('/')
+                          ? newMirrorInput.trim()
+                          : `${newMirrorInput.trim()}/`;
+                        setModelMirrorUrls([...modelMirrorUrls, normalized]);
+                        setNewMirrorInput('');
+                      }
+                    }}
+                    placeholder="添加镜像前缀，例如 https://gh-proxy.com/"
+                    className="flex-1 min-w-0 bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={!newMirrorInput.trim()}
+                    onClick={() => {
+                      const raw = newMirrorInput.trim();
+                      if (!raw) return;
+                      const normalized = raw.endsWith('/') ? raw : `${raw}/`;
+                      setModelMirrorUrls([...modelMirrorUrls, normalized]);
+                      setNewMirrorInput('');
+                    }}
+                    className="cb-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs disabled:opacity-40 shrink-0"
+                  >
+                    <Plus className="w-3 h-3" />
+                    添加
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+                </>
+              )}
+
+              {activeTab === 'data' && (
+                <>
           {/* 便携模式 */}
           {!isMobile && (
-          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
+          <section className="space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-200">便携模式</span>
               <span
@@ -1306,296 +1590,6 @@ export const ThemeModal: React.FC = () => {
             </div>
           </section>
           )}
-
-          {/* 配置导入 / 导出 */}
-          <section className="pt-3 border-t border-slate-800">
-            <div className="flex items-center justify-between mb-2">
-              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Star className="w-3.5 h-3.5 text-amber-400" />
-                配置导入 / 导出
-              </div>
-              <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                收藏 {favoriteCount} 项
-              </span>
-            </div>
-            <div className="bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handleExportConfig()}
-                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  导出配置
-                </button>
-                <button
-                  type="button"
-                  onClick={() => importInputRef.current?.click()}
-                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  导入配置
-                </button>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  className="hidden"
-                  onChange={(e) => void handleImportConfigFile(e)}
-                />
-              </div>
-            </div>
-            {configNotice && (
-              <div className="mt-2 px-3 py-1.5 text-[calc(0.6875rem*var(--cb-text-scale))] bg-slate-950/80 border border-slate-700 text-emerald-300">
-                {configNotice}
-              </div>
-            )}
-          </section>
-
-          {/* 单位制 */}
-          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">单位制</div>
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">温度</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([['C', '°C'], ['K', 'K']] as const).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setUnitTemp(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        unitTemp === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">压力</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {(['atm', 'kPa', 'bar'] as const).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setUnitPressure(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        unitPressure === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {val}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">物质的量</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {(['mmol', 'mol'] as const).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setUnitAmount(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        unitAmount === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {val}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">质量</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {(['g', 'mg'] as const).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setUnitMass(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        unitMass === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {val}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">能量</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {(['kJ/mol', 'kcal/mol'] as const).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setUnitEnergy(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        unitEnergy === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {val}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* 画布与关闭 */}
-          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">画布与关闭</div>
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">关闭行为</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([['ask', '逐个询问'], ['autosave_exit', '自动保存后退出']] as const).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setCloseBehavior(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        closeBehavior === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">撤销上限</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([50, 100, 200] as const).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setUndoLimit(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        undoLimit === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {val} 步
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">自动排版间距</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([['compact', '紧凑'], ['standard', '标准'], ['relaxed', '宽松']] as const).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setAutoLayoutSpacing(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        autoLayoutSpacing === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* 2D 与导出 */}
-          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">2D 与导出</div>
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">默认期刊风格</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([['acs', 'ACS'], ['rsc', 'RSC'], ['nature', 'Nature'], ['angewandte', 'Angew']] as const).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setDefaultJournalPreset(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        defaultJournalPreset === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">导出分辨率</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([150, 300, 600] as const).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setDefaultExportDpi(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        defaultExportDpi === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {val} DPI
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">导出背景</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([['transparent', '透明'], ['white', '纯白'], ['theme', '画布色']] as const).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setDefaultExportBg(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        defaultExportBg === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* 3D 查看器 */}
-          <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
-            <div className="text-xs font-semibold text-slate-200">3D 查看器</div>
-            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">默认样式</span>
-                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                  {([['ball-stick', '球棍'], ['stick', '棍状'], ['sphere', '空间填充']] as const).map(([val, lbl]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => setRenderStyle3D(val)}
-                      className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                        renderStyle3D === val ? 'cb-block-active font-semibold' : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-300">低功耗模式</span>
-                <button
-                  type="button"
-                  onClick={() => setViewer3dLowPower(!viewer3dLowPower)}
-                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
-                    viewer3dLowPower ? 'cb-block-active' : 'cb-btn-secondary'
-                  }`}
-                >
-                  {viewer3dLowPower ? '开' : '关'}
-                </button>
-              </div>
-            </div>
-          </section>
-
           {/* 启动记忆与自动保存 */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
             <div className="text-xs font-semibold text-slate-200">
@@ -1690,7 +1684,45 @@ export const ThemeModal: React.FC = () => {
               </div>
             </div>
           </section>
-
+          {/* 配置导入 / 导出 */}
+          <section className="pt-3 border-t border-slate-800">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Star className="w-3.5 h-3.5 text-amber-400" />
+                配置导入 / 导出
+              </div>
+              <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
+                收藏 {favoriteCount} 项
+              </span>
+            </div>
+            <div className="bg-slate-950/60 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleExportConfig()}
+                  className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  导出配置
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="cb-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  导入配置
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  className="hidden"
+                  onChange={(e) => void handleImportConfigFile(e)}
+                />
+              </div>
+            </div>
+          </section>
           {/* 数据与重置 */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
             <div className="text-xs font-semibold text-slate-200">数据与重置</div>
@@ -1738,7 +1770,6 @@ export const ThemeModal: React.FC = () => {
               </button>
             </div>
           </section>
-
           {/* 版本与更新 */}
           <section className="pt-3 border-t border-slate-800 space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -1747,7 +1778,7 @@ export const ThemeModal: React.FC = () => {
                 版本与更新
               </div>
               <span className="font-mono text-[calc(0.6875rem*var(--cb-text-scale))] text-slate-400">
-                v{updateInfo?.currentVersion ?? '1.0.0-beta.2'}
+                v{updateInfo?.currentVersion ?? (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0-rc.1')}
               </span>
             </div>
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
@@ -1799,6 +1830,10 @@ export const ThemeModal: React.FC = () => {
               )}
             </div>
           </section>
+                </>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -416,7 +416,15 @@ export const App: React.FC = () => {
       if (e.key === 'Escape') {
         setTabCtxMenu(null);
         setEditingTabId(null);
+        if (closePromptQueue && !closeBusy) {
+          void handleClosePromptDecision('cancel');
+          return;
+        }
         const st = useWorkspaceStore.getState();
+        if (st.showQuickAddModal) {
+          st.setShowQuickAddModal(false);
+          return;
+        }
         if (st.showScratchpad) {
           st.setShowScratchpad(false);
           return;
@@ -977,8 +985,15 @@ export const App: React.FC = () => {
 
       {/* 关闭软件逐画布保存确认弹窗 */}
       {closePromptQueue && closePromptQueue[closePromptIdx] && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-xl bg-slate-900 border border-slate-700 shadow-2xl p-5 space-y-4">
+        <div
+          data-modal-overlay="true"
+          data-layer="modal"
+          role="dialog"
+          aria-modal="true"
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div className="cb-bauhaus-card w-full max-w-md bg-[var(--cb-surface)] text-[var(--cb-ink)] shadow-2xl p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-sm font-semibold text-slate-100">
@@ -995,13 +1010,13 @@ export const App: React.FC = () => {
                 type="button"
                 disabled={closeBusy}
                 onClick={() => void handleClosePromptDecision('cancel')}
-                className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-800"
-                title="取消关闭"
+                className="cb-btn-ghost p-1 text-slate-400 hover:text-slate-100"
+                title="取消关闭（Esc）"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="text-[11px] text-slate-400 leading-relaxed bg-slate-950/60 border border-slate-800 rounded-lg px-3 py-2">
+            <div className="text-[11px] text-slate-400 leading-relaxed bg-slate-950/60 border border-slate-800 px-3 py-2">
               选择「保存」将把当前画布保存为 <span className="font-mono text-slate-300">.r2c</span> 工程文件；若发生意外崩溃，软件已定时自动备份至数据目录的 <span className="font-mono text-slate-300">autosave</span> 文件夹。
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -1009,7 +1024,7 @@ export const App: React.FC = () => {
                 type="button"
                 disabled={closeBusy}
                 onClick={() => void handleClosePromptDecision('cancel')}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
+                className="cb-btn-secondary px-3 py-1.5 text-xs font-medium"
               >
                 取消
               </button>
@@ -1017,7 +1032,7 @@ export const App: React.FC = () => {
                 type="button"
                 disabled={closeBusy}
                 onClick={() => void handleClosePromptDecision('discard')}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-amber-200 border border-amber-500/40"
+                className="cb-btn-secondary px-3 py-1.5 text-xs font-medium text-amber-300 border-amber-500/50"
               >
                 不保存
               </button>
@@ -1025,7 +1040,7 @@ export const App: React.FC = () => {
                 type="button"
                 disabled={closeBusy}
                 onClick={() => void handleClosePromptDecision('save_as')}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/40"
+                className="cb-btn-secondary px-3 py-1.5 text-xs font-medium text-sky-300 border-sky-500/50"
               >
                 另存为
               </button>
@@ -1033,7 +1048,7 @@ export const App: React.FC = () => {
                 type="button"
                 disabled={closeBusy}
                 onClick={() => void handleClosePromptDecision('save')}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-700 hover:bg-sky-600 text-white"
+                className="cb-btn-primary px-3 py-1.5 text-xs font-semibold"
               >
                 保存
               </button>
@@ -1044,7 +1059,7 @@ export const App: React.FC = () => {
                   type="button"
                   disabled={closeBusy}
                   onClick={() => void handleClosePromptDecision('discard_all')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/90 hover:bg-rose-500 text-white border border-rose-400/50"
+                  className="cb-major-active px-3 py-1.5 text-xs font-semibold"
                 >
                   不保存所有
                 </button>
@@ -1052,7 +1067,7 @@ export const App: React.FC = () => {
                   type="button"
                   disabled={closeBusy}
                   onClick={() => void handleClosePromptDecision('save_all')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-600 text-white border border-emerald-400/50"
+                  className="cb-btn-primary px-3 py-1.5 text-xs font-semibold"
                 >
                   保存所有 ({closePromptQueue.length - closePromptIdx})
                 </button>

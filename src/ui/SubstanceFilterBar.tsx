@@ -113,7 +113,7 @@ export const SubstanceFilterBar: React.FC<SubstanceFilterBarProps> = ({
               type="button"
               aria-pressed={active}
               onClick={() => toggleState(st.code)}
-              className={`px-2 py-0.5 border font-mono text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
+              className={`px-2 py-0.5 border text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
                 active
                   ? 'bg-slate-950 text-white border-slate-400 font-semibold'
                   : 'border-slate-600 text-slate-200 bg-transparent hover:bg-slate-800'

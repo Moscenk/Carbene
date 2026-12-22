@@ -138,10 +138,12 @@ function computeGraphViewBox(
     maxY = Math.max(maxY, a.pos_2d[1]);
   }
 
-  // 原子坐标之外，元素符号标签、隐式氢与电荷会溢出边界，留足内边距避免被裁。
-  const pad = 52;
+  // 原子坐标之外，元素符号标签、隐式氢与电荷会溢出边界，留足内边距避免被裁；
+  // 大分子额外预留底部余量，避免与卡片右下角「已优化/优化中」角标重叠。
+  const pad = 56;
+  const bottomPad = displayGraph.atoms.length >= 40 ? 22 : 0;
   const contentW = Math.max(120, maxX - minX + pad * 2);
-  const contentH = Math.max(90, maxY - minY + pad * 2);
+  const contentH = Math.max(90, maxY - minY + pad * 2 + bottomPad);
 
   // 卡片预览区宽高比（须与实际渲染容器一致，否则 meet 缩放会留大片空白）
   const RATIO = 1.52;
@@ -154,7 +156,7 @@ function computeGraphViewBox(
   }
 
   const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
+  const cy = (minY + maxY) / 2 + bottomPad / 2;
   return `${(cx - w / 2).toFixed(0)} ${(cy - h / 2).toFixed(0)} ${w.toFixed(0)} ${h.toFixed(0)}`;
 }
 
@@ -7436,7 +7438,9 @@ export const InfiniteCanvas: React.FC = () => {
               <div className="flex items-center gap-2">
                 <HelpCircle className="w-4 h-4 text-sky-400" />
                 <h2 className="text-sm font-semibold text-slate-100">使用说明书</h2>
-                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">v0.9.11</span>
+                <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                  v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0-rc.1'}
+                </span>
               </div>
               <button
                 type="button"

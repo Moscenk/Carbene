@@ -22,6 +22,8 @@ export interface GlobalModalFlags {
   showCrystalModal?: boolean;
   showIsomerModal?: boolean;
   showWorkbenchModal?: boolean;
+  showQuickAddModal?: boolean;
+  showScratchpad?: boolean;
   commandPaletteOpen?: boolean;
 }
 
@@ -60,6 +62,8 @@ export function hasOpenGlobalModal(state: GlobalModalFlags): boolean {
       state.showCrystalModal ||
       state.showIsomerModal ||
       state.showWorkbenchModal ||
+      state.showQuickAddModal ||
+      state.showScratchpad ||
       state.commandPaletteOpen
   );
 }

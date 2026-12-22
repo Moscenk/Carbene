@@ -31,9 +31,13 @@ function getWorker(): Worker {
 
 export async function smilesTo2DMolfileWorker(smiles: string): Promise<string> {
   if (typeof Worker === 'undefined') {
-    const { Molecule } = await import('openchemlib');
+    const [{ Molecule }, { refineOclMolecule2DLayout }] = await Promise.all([
+      import('openchemlib'),
+      import('../editor2d/geometry'),
+    ]);
     const mol = Molecule.fromSmiles(smiles);
     mol.inventCoordinates();
+    refineOclMolecule2DLayout(Molecule, mol);
     return mol.toMolfile();
   }
   return new Promise((resolve, reject) => {

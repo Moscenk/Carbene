@@ -21,6 +21,7 @@ import {
   Move,
   Pentagon,
   PenTool,
+  Plus,
   Redo2,
   RefreshCw,
   RotateCcw,
@@ -53,6 +54,7 @@ import {
   computeCurvedArrowPath,
   expandGraphHydrogensForDisplay,
   getBondMidpoint,
+  saturateAllHydrogensInGraph,
   snapToStepDeg,
 } from './geometry';
 import { MoleculeSvg } from './MoleculeSvg';
@@ -1679,6 +1681,28 @@ export const Editor2DCanvas: React.FC = () => {
             >
               <Wand2 className="w-3.5 h-3.5" />
               规范化
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!graph || graph.atoms.length === 0) return;
+                const { graph: nextGraph, addedCount } = saturateAllHydrogensInGraph(graph);
+                if (addedCount === 0) {
+                  useWorkspaceStore.getState().flashStatusLight('warning', '所有主族原子均已满足常规价态，无需补氢');
+                  return;
+                }
+                void commitActiveGraphEdit((draft) => {
+                  draft.atoms = nextGraph.atoms;
+                  draft.bonds = nextGraph.bonds;
+                });
+                useWorkspaceStore.getState().flashStatusLight('success', `已手动补齐 ${addedCount} 个氢原子（可 Ctrl+Z 撤销）`);
+              }}
+              disabled={graph.atoms.length < 1}
+              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
+              title="手动将所有不饱和主族原子补齐显式氢原子与单键（可 Ctrl+Z 撤销）"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              全部补齐氢
             </button>
             <button
               type="button"

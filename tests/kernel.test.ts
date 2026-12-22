@@ -23,7 +23,14 @@ import { buildMechanismPlan, buildReactionIntermediates } from '../src/kernel/me
 import { resolvePhysicalState, stripFormulaSuffixFromTitle, sanitizeNodeSpinLabel } from '../src/kernel/physicalStateEngine';
 import { compareSemverStrings } from '../src/kernel/kernelBridge';
 import { analyzeDelocalizedPiSystems } from '../src/kernel/delocalizedPi';
-import { BOND_LEN, buildForceShowCarbonSet, expandGraphHydrogensForDisplay, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { BOND_LEN, buildForceShowCarbonSet, clean2DCoordinatesWithOcl, expandGraphHydrogensForDisplay, saturateAllHydrogensInGraph, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { smilesTo2DMolfileWorker } from '../src/services/oclWorkerClient';
+import {
+  classifySubstance,
+  DOMAIN_SUBCATEGORIES,
+  SUBSTANCE_STATES,
+} from '../src/kernel/substanceTaxonomy';
+import { getAllSubstances, registerSubstancePack } from '../src/kernel/substanceEncyclopedia';
 import { runValenceDiagnostics } from '../src/kernel/localKernel';
 import { translateIupacEnToZh, verifyChineseTitleAgainstGraph } from '../src/kernel/iupacEngine';
 import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/kernel/periodicTableData';
@@ -10989,6 +10996,196 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #145（v1.0.0-rc.1：线性配体/多原子臂防撞 + MacroLab 数值稳健 + 反应引擎审计修复 + 百科双卡清洗）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #146（v1.0.0-rc.1 第二轮：物质分类/混合物/中文相态 + 手动全部补齐氢 + 岩沙海葵毒素内嵌桥环与蛇形折返保手性规范化）
+  try {
+    // (1) 中文相态标签与混合物细类名称
+    const stateLabels = SUBSTANCE_STATES.map((s) => s.label).join(',');
+    if (stateLabels !== '气态,液态,固态,水溶液') {
+      throw new Error(`Expected Chinese state labels 气态,液态,固态,水溶液, got ${stateLabels}`);
+    }
+    const rawExtPath = path.resolve(process.cwd(), 'public/data/kb/substances_extended.json');
+    if (fs.existsSync(rawExtPath)) {
+      const extJson = JSON.parse(fs.readFileSync(rawExtPath, 'utf-8')) as { entries?: unknown[] };
+      if (Array.isArray(extJson.entries)) {
+        registerSubstancePack(extJson.entries as Parameters<typeof registerSubstancePack>[0]);
+      }
+    }
+    const allSubs = getAllSubstances();
+    let undefStates = 0;
+    const saltsInAcid: string[] = [];
+    const mixSubCounts = new Map<string, number>();
+    for (const s of allSubs) {
+      const meta = classifySubstance(s);
+      if (!meta.state298K) undefStates++;
+      if (meta.domain === '无机物' && meta.domainSub === '无机酸' && /(?:钠|钾|锂|钙|镁|铝|铁|铜|锌|银|钡|铯|铵|盐)$/.test(s.nameZh.trim())) {
+        saltsInAcid.push(s.nameZh);
+      }
+      if (meta.domain === '混合物') {
+        mixSubCounts.set(meta.domainSub, (mixSubCounts.get(meta.domainSub) ?? 0) + 1);
+      }
+    }
+    if (undefStates !== 0) {
+      throw new Error(`Expected 0 undefined state298K across ${allSubs.length} substances, got ${undefStates}`);
+    }
+    if (saltsInAcid.length > 0) {
+      throw new Error(`Inorganic salts misclassified as 无机酸: ${saltsInAcid.slice(0, 10).join(', ')}`);
+    }
+    for (const pureZh of ['过氧化氢', '甲醛', '氨', '碳酸']) {
+      const found = allSubs.find((s) => s.nameZh === pureZh);
+      if (found && classifySubstance(found).domain === '混合物') {
+        throw new Error(`Pure compound ${pureZh} must NOT be in 混合物`);
+      }
+    }
+    for (const ketZh of ['丙酮', '对苯醌', '2,3-二氯-5,6-二氰基对苯醌']) {
+      const found = allSubs.find((s) => s.nameZh === ketZh);
+      if (found && classifySubstance(found).domainSub !== '醛酮醌') {
+        throw new Error(`Expected ${ketZh} in 醛酮醌, got ${classifySubstance(found).domainSub}`);
+      }
+    }
+    const chcl3 = allSubs.find((s) => s.nameZh === '氯仿');
+    if (chcl3 && (classifySubstance(chcl3).roleSubs['酸碱'] ?? []).includes('强质子酸')) {
+      throw new Error('CHCl3 (氯仿) must NOT be tagged as 强质子酸');
+    }
+    for (const nonCat of ['乙腈', '吡啶', '乙酸', '(S)-布洛芬']) {
+      const found = allSubs.find((s) => s.nameZh === nonCat);
+      if (found && classifySubstance(found).roles.includes('催化剂')) {
+        throw new Error(`${nonCat} must NOT be tagged as 催化剂`);
+      }
+    }
+    for (const sub of DOMAIN_SUBCATEGORIES['混合物']) {
+      if ((mixSubCounts.get(sub) ?? 0) < 2) {
+        throw new Error(`Expected >= 2 curated entries in 混合物/${sub}, got ${mixSubCounts.get(sub) ?? 0}`);
+      }
+    }
+
+    // (2) 手动「全部补齐氢」纯函数（不饱和碳/氮/氧补足，饱和原子与过渡金属不动）
+    const bareG: ChemGraph = {
+      id: 't146-bare',
+      revision: 1,
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, lone_pairs: 0, radical_electrons: 0, implicit_h: 3, pos_2d: [100, 100], pos_3d: [0, 0, 0] },
+        { id: 2, atomic_num: 8, formal_charge: 0, lone_pairs: 2, radical_electrons: 0, implicit_h: 1, pos_2d: [164, 100], pos_3d: [1.43, 0, 0] },
+        { id: 3, atomic_num: 26, formal_charge: 2, lone_pairs: 0, radical_electrons: 0, implicit_h: 0, pos_2d: [280, 100], pos_3d: [4.0, 0, 0] },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1, stereo: 'None', is_aromatic: false },
+      ],
+      overlays: { partial_charges: [], charge_source: 'GasteigerL1', fukui_nucleophilic: null, fukui_electrophilic: null, hbd_atoms: [], hba_atoms: [], diagnostics: [] },
+    };
+    const sat1 = saturateAllHydrogensInGraph(bareG);
+    if (sat1.addedCount !== 4) {
+      throw new Error(`Expected methanol + Fe2+ to add exactly 4 H (3 on C + 1 on O, 0 on Fe), got ${sat1.addedCount}`);
+    }
+    const sat2 = saturateAllHydrogensInGraph(sat1.graph);
+    if (sat2.addedCount !== 0) {
+      throw new Error(`Second saturate call should add 0 H, got ${sat2.addedCount}`);
+    }
+
+    // (3) 岩沙海葵毒素 (Palytoxin, 186 heavy atoms)：内嵌双 bicyclo[3.2.1] 桥环去畸变 + 蛇形折返紧凑化 + 100% R/S & E/Z 守恒
+    const palySmiles =
+      'C[C@H]1C[C@@]2([C@H](O[C@](C1)(O2)CCCCCCC[C@@H](C[C@@H]3[C@@H]([C@H]([C@H]([C@@](O3)(C[C@@H]([C@@H](C)/C=C/[C@H](CC[C@H]([C@H]([C@@H]4C[C@H]([C@@H]([C@H](O4)C[C@H]([C@@H](C[C@@H]5[C@H]([C@@H]([C@H]([C@@H](O5)C[C@@H](/C=C\\C=C\\C[C@H]([C@@H]([C@@H](C/C=C\\C(=C)CC[C@@H]([C@H]([C@@H]([C@H](C)C[C@@H]6[C@@H]([C@H]([C@@H]([C@H](O6)/C=C\\[C@H]([C@@H](C[C@@H]7C[C@@H]8C[C@H](O7)[C@H](O8)CC[C@@H]9[C@@H](C[C@H](O9)CN)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)O)C[C@@H](C)CCCCC[C@H]([C@@H]([C@@H]([C@H]([C@@H]([C@@H]1[C@H]([C@@H]([C@H]([C@H](O1)C[C@@H]([C@@H](/C(=C/[C@@H](C[C@@H](C)[C@@H](C(=O)N/C=C/C(=O)NCCCO)O)O)/C)O)O)O)O)O)O)O)O)O)O)C';
+    const palyMol = Molecule.fromSmiles(palySmiles);
+    palyMol.ensureHelperArrays(Molecule.cHelperParities);
+    const nP = palyMol.getAllAtoms();
+    const mP = palyMol.getAllBonds();
+    const pAtoms = Array.from({ length: nP }, (_, i) => ({
+      id: i + 1,
+      atomic_num: palyMol.getAtomicNo(i),
+      formal_charge: palyMol.getAtomCharge(i),
+      radical_electrons: 0,
+      pos_2d: [palyMol.getAtomX(i) * 46, palyMol.getAtomY(i) * 46] as [number, number],
+    }));
+    const pBonds = Array.from({ length: mP }, (_, bi) => {
+      const t = palyMol.getBondType(bi);
+      return {
+        from: palyMol.getBondAtom(0, bi) + 1,
+        to: palyMol.getBondAtom(1, bi) + 1,
+        order: palyMol.getBondOrder(bi),
+        stereo: t === Molecule.cBondTypeUp ? 'Wedge' : t === Molecule.cBondTypeDown ? 'Dash' : 'None',
+      };
+    });
+    const origAtomPar = Array.from({ length: nP }, (_, i) => palyMol.getAtomParity(i));
+    const origBondPar = Array.from({ length: mP }, (_, bi) => palyMol.getBondParity(bi));
+
+    // (3a) SMILES 导入管线（smilesTo2DMolfileWorker -> Molfile）：校验内嵌双桥环去畸变、蛇形横版折返与 0 手性/顺反漂移
+    const palyMolfile = await smilesTo2DMolfileWorker(palySmiles);
+    const parsedPaly = Molecule.fromMolfile(palyMolfile);
+    parsedPaly.ensureHelperArrays(Molecule.cHelperParities);
+    const checkMolBlockRatio = (m: Molecule, ids: number[]) => {
+      const set = new Set(ids.map((id) => id - 1));
+      const lens: number[] = [];
+      for (let bi = 0; bi < m.getAllBonds(); bi++) {
+        const u = m.getBondAtom(0, bi);
+        const v = m.getBondAtom(1, bi);
+        if (set.has(u) && set.has(v)) {
+          lens.push(Math.hypot(m.getAtomX(v) - m.getAtomX(u), m.getAtomY(v) - m.getAtomY(u)));
+        }
+      }
+      return Math.max(...lens) / Math.min(...lens);
+    };
+    const mxs = Array.from({ length: nP }, (_, i) => parsedPaly.getAtomX(i));
+    const mys = Array.from({ length: nP }, (_, i) => parsedPaly.getAtomY(i));
+    const mW = Math.max(...mxs) - Math.min(...mxs);
+    const mH = Math.max(...mys) - Math.min(...mys);
+    const mAspect = mW / Math.max(1e-3, mH);
+    const mr1 = checkMolBlockRatio(parsedPaly, [2, 3, 4, 5, 6, 7, 8, 9]);
+    const mr2 = checkMolBlockRatio(parsedPaly, [86, 87, 88, 89, 90, 91, 92, 93]);
+    if (mr1 > 1.2 || mr2 > 1.2) {
+      throw new Error(`smilesTo2DMolfile bicyclo[3.2.1] bond ratio distorted: r1=${mr1.toFixed(3)}, r2=${mr2.toFixed(3)}`);
+    }
+    if (mAspect < 1.35) {
+      throw new Error(`smilesTo2DMolfile Palytoxin aspect < 1.35: ${mAspect.toFixed(2)} (${mW.toFixed(2)}x${mH.toFixed(2)})`);
+    }
+    if (parsedPaly.getIDCode() !== palyMol.getIDCode()) {
+      const badAtoms = origAtomPar.filter((p, i) => parsedPaly.getAtomParity(i) !== p).length;
+      const badBonds = origBondPar.filter((p, bi) => parsedPaly.getBondParity(bi) !== p).length;
+      if (badAtoms > 0 || badBonds > 0) {
+        throw new Error(`smilesTo2DMolfile Palytoxin stereochemistry drifted: atomDiff=${badAtoms}, bondDiff=${badBonds}`);
+      }
+    }
+
+    // (3b) 手动「规范化」(clean2DCoordinatesWithOcl)：校验双桥环与横版比例
+    const cleanOut = clean2DCoordinatesWithOcl(Molecule, { atoms: pAtoms, bonds: pBonds });
+    const xs = Object.values(cleanOut).map((p) => p[0]);
+    const ys = Object.values(cleanOut).map((p) => p[1]);
+    const cW = Math.max(...xs) - Math.min(...xs);
+    const cH = Math.max(...ys) - Math.min(...ys);
+    const aspect = cW / Math.max(1, cH);
+
+    const checkBlockRatio = (ids: number[]) => {
+      const set = new Set(ids);
+      const lens: number[] = [];
+      for (const b of pBonds) {
+        if (set.has(b.from) && set.has(b.to)) {
+          const p1 = cleanOut[b.from];
+          const p2 = cleanOut[b.to];
+          lens.push(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]));
+        }
+      }
+      return Math.max(...lens) / Math.min(...lens);
+    };
+    const r1 = checkBlockRatio([2, 3, 4, 5, 6, 7, 8, 9]);
+    const r2 = checkBlockRatio([86, 87, 88, 89, 90, 91, 92, 93]);
+    if (r1 > 1.2 || r2 > 1.2) {
+      throw new Error(`Embedded bicyclo[3.2.1] bond ratio still distorted: r1=${r1.toFixed(3)}, r2=${r2.toFixed(3)}`);
+    }
+    if (aspect < 1.35) {
+      throw new Error(`Expected horizontal compacted Palytoxin aspect >= 1.35, got ${aspect.toFixed(2)} (${cW.toFixed(0)}x${cH.toFixed(0)})`);
+    }
+
+    results.push({
+      name: '回归测试 #146（v1.0.0-rc.1 第二轮：物质分类/混合物/中文相态 + 手动补氢 + 岩沙海葵毒素桥环与折返规范化）',
+      ok: true,
+      detail: `subs=${allSubs.length}(0 undef) | sat=+4/0H | smi2d aspect=${mAspect.toFixed(2)} bicyclo=${mr1.toFixed(2)}/${mr2.toFixed(2)} IDCode=MATCH | clean aspect=${aspect.toFixed(2)} bicyclo=${r1.toFixed(2)}/${r2.toFixed(2)}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #146（v1.0.0-rc.1 第二轮：物质分类/混合物/中文相态 + 手动补氢 + 岩沙海葵毒素桥环与折返规范化）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

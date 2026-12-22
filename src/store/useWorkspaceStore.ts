@@ -7472,6 +7472,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     st.setDefaultExportBg('white');
     st.setRenderStyle3D('ball-stick');
     st.setViewer3dLowPower(false);
+    st.setNetworkProxyMode('system');
+    st.setNetworkProxyUrl('');
+    st.setModelMirrorMode('auto');
+    st.resetModelMirrorUrls();
+    st.updateComputeSettings({
+      ...DEFAULT_COMPUTE_ENGINE_SETTINGS,
+      manualOptEngines: [...DEFAULT_COMPUTE_ENGINE_SETTINGS.manualOptEngines],
+    });
   },
   setCardFormulaMode: (mode) => {
     try {

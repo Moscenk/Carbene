@@ -34,7 +34,7 @@ import type { AtomNode, BondEdge, ChemGraph } from '../kernel/types';
 import { molfileTo3DSdfWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { resolveTheme } from '../theme/themes';
-import { BOND_LEN, type CustomAtomDisplayOptions, type HydrogenDisplayMode } from './geometry';
+import { BOND_LEN, saturateAllHydrogensInGraph, type CustomAtomDisplayOptions, type HydrogenDisplayMode } from './geometry';
 import { EditorHydrogenBar } from './EditorHydrogenBar';
 import { computeOctant, octantCursorClass, type OctantDir } from './navOctant';
 
@@ -826,8 +826,6 @@ export const Editor3DBuilder: React.FC = () => {
   const [selectedAtomId, setSelectedAtomId] = useState<number | null>(null);
   const [selectedAtomIds, setSelectedAtomIds] = useState<number[]>([]);
   const [showLabels, setShowLabels] = useState<boolean>(true);
-  // 默认不强制自动补齐隐式氢（兼容无机/配位分子），由顶部氢显示菜单内开关控制
-  const [autoFillImplicitH3D, setAutoFillImplicitH3D] = useState<boolean>(false);
   const [showTemplatesPopover, setShowTemplatesPopover] = useState<boolean>(false);
   const [isRelaxing, setIsRelaxing] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1083,12 +1081,26 @@ export const Editor3DBuilder: React.FC = () => {
     [commitActiveGraphEdit, flashNotice]
   );
 
-  /** 借助 xTB (GFN2-xTB) 优先优化 3D 构型与氢原子位置（支持单重原子分子如甲烷 CH₄），离线降级至内置 3D 引擎 */
+  const handleSaturateAllHydrogens = useCallback(() => {
+    if (!graph || graph.atoms.length === 0) return;
+    const { graph: nextGraph, addedCount } = saturateAllHydrogensInGraph(graph);
+    if (addedCount === 0) {
+      flashNotice('所有主族原子均已满足常规价态，无需补氢');
+      return;
+    }
+    commitActiveGraphEdit((draft) => {
+      draft.atoms = nextGraph.atoms;
+      draft.bonds = nextGraph.bonds;
+    });
+    flashNotice(`已手动补齐 ${addedCount} 个氢原子（可 Ctrl+Z 撤销）`);
+  }, [graph, commitActiveGraphEdit, flashNotice]);
+
+  /** 借助 xTB (GFN2-xTB) 优先优化 3D 构型（严格所见即所得，不擅自加氢），离线降级至内置 3D 引擎 */
   const handleRelax3D = useCallback(async () => {
     if (!graph || graph.atoms.length < 1 || isRelaxing) return;
     setIsRelaxing(true);
     try {
-      const includeHInXtb = autoFillImplicitH3D;
+      const includeHInXtb = false;
       const { xyz: initialXyz, implicitHParentIds } = buildInitialXyzForXtb(graph, includeHInXtb);
       const xtbOpts = buildXtbRunOptions(computeSettings, 'opt', 1);
       const xtbRes = await runXtbRefine(graph, undefined, initialXyz, null, null, xtbOpts);
@@ -1214,7 +1226,7 @@ export const Editor3DBuilder: React.FC = () => {
     } finally {
       setIsRelaxing(false);
     }
-  }, [graph, isRelaxing, autoFillImplicitH3D, computeSettings, commitActiveGraphEdit, flashNotice]);
+  }, [graph, isRelaxing, computeSettings, commitActiveGraphEdit, flashNotice]);
 
   // 初始化 3Dmol.js WebGL 容器（复用多功能检查器内核）
   useEffect(() => {
@@ -1584,7 +1596,7 @@ export const Editor3DBuilder: React.FC = () => {
           : null;
       const mol3d = build3DMolfileFromGraph(
         sceneGraph,
-        autoFillImplicitH3D,
+        false,
         hydrogenMode,
         xtbCache,
         customAtomDisplay
@@ -1650,8 +1662,6 @@ export const Editor3DBuilder: React.FC = () => {
               : -1;
         if (idx >= 0 && idx < sceneGraph.atoms.length) {
           handleAtomClick3D(idx);
-        } else if (idx >= sceneGraph.atoms.length) {
-          flashNotice('此为自动补全的隐式氢；提高键级会自动消除，或选左侧 H 添加显式氢');
         }
       });
 
@@ -1686,7 +1696,6 @@ export const Editor3DBuilder: React.FC = () => {
     selectedAtomId,
     selectedAtomIds,
     showLabels,
-    autoFillImplicitH3D,
     hydrogenMode,
     customAtomDisplay,
     xtbCacheVersion,
@@ -1814,7 +1823,7 @@ export const Editor3DBuilder: React.FC = () => {
             onClick={() => void handleRelax3D()}
             disabled={graph.atoms.length < 1 || isRelaxing}
             className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
-            title="调用 xTB (GFN2-xTB) 优化 3D 立体构型与氢原子位置，并自动居中"
+            title="调用 xTB (GFN2-xTB) 优化当前显式原子的 3D 立体构型并自动居中"
           >
             {isRelaxing ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1824,13 +1833,20 @@ export const Editor3DBuilder: React.FC = () => {
             规范化
           </button>
 
+          <button
+            type="button"
+            onClick={handleSaturateAllHydrogens}
+            disabled={graph.atoms.length < 1}
+            className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
+            title="手动将所有不饱和主族原子补齐显式氢原子与单键（可 Ctrl+Z 撤销）"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            全部补齐氢
+          </button>
+
           <span className="h-4 w-px bg-slate-800 shrink-0" />
 
-          <EditorHydrogenBar
-            is3D
-            autoFillImplicitH3D={autoFillImplicitH3D}
-            onToggleAutoFillImplicitH3D={() => setAutoFillImplicitH3D((v) => !v)}
-          />
+          <EditorHydrogenBar />
 
           <button
             type="button"

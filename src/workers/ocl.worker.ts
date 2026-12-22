@@ -9,7 +9,7 @@ import {
 } from 'openchemlib';
 import { getDiastereotopicAtomIDs, getHoseCodesForAtom } from 'openchemlib-utils';
 import { computeCageLayoutCoords, computeCageStereoBonds } from '../editor2d/cageLayoutTemplates';
-import { clean2DCoordinatesWithOcl, type Clean2DPayload } from '../editor2d/geometry';
+import { clean2DCoordinatesWithOcl, refineOclMolecule2DLayout, type Clean2DPayload } from '../editor2d/geometry';
 import { sanitizeGraphWithOclMolecule } from '../kernel/chemSanitizer';
 import type { ChemGraph } from '../kernel/types';
 import { normalizeStretchedXHBonds, STANDARD_XH_BOND_LENGTHS } from '../viewer3d/trajectoryBuilder';
@@ -118,6 +118,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       // 若为经典三维笼状/桥环分子（金刚烷/立方烷/降冰片烷/P4S3/富勒烯 C60/C70 等），自动套用教材级投影
       const nAtoms = mol.getAllAtoms();
       const nBonds = mol.getAllBonds();
+      let cageApplied = false;
       if (nAtoms >= 6 && nAtoms <= 120) {
         const cageAtoms: Array<{ id: number; atomic_num: number }> = [];
         const cageBonds: Array<{ from: number; to: number }> = [];
@@ -135,6 +136,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         }
         const cageCoords = computeCageLayoutCoords(cageAtoms, cageBonds, existing);
         if (cageCoords) {
+          cageApplied = true;
           for (let i = 0; i < nAtoms; i++) {
             const p = cageCoords[i + 1];
             if (p) {
@@ -160,6 +162,9 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
             }
           }
         }
+      }
+      if (!cageApplied) {
+        refineOclMolecule2DLayout(Molecule, mol);
       }
 
       const molfile2d = mol.toMolfile();

@@ -2,6 +2,7 @@ import type { Molecule as OclMolecule } from 'openchemlib';
 import { Molecule as OclMoleculeImpl } from 'openchemlib';
 import { elementByNum, isCovalentStructuralBond, normalizeStereoDirection } from '../kernel/localKernel';
 import type { AtomNode, BondEdge, BondStereo, ChemGraph, CurvedArrowOp } from '../kernel/types';
+import { compactLongChain2DLayout, refineEmbeddedBridgedRings } from './cageLayoutTemplates';
 
 export const BOND_LEN = 64;
 
@@ -1698,7 +1699,13 @@ function cleanSingleComponent2DWithOcl(
   }
 
   mol.ensureHelperArrays(MoleculeClass.cHelperParities);
+  const nOrigAtoms = mol.getAllAtoms();
+  const nOrigBonds = mol.getAllBonds();
+  const origAtomParities = Array.from({ length: nOrigAtoms }, (_, i) => mol.getAtomParity(i));
+  const origBondParities = Array.from({ length: nOrigBonds }, (_, i) => mol.getBondParity(i));
+  const origAtomIdsByIdx = Array.from({ length: nOrigAtoms }, (_, i) => mol.getAtomMapNo(i));
   mol.inventCoordinates();
+  const postInventBondTypes = Array.from({ length: mol.getAllBonds() }, (_, i) => mol.getBondType(i));
 
   const rawPos = new Map<number, [number, number]>();
   const nSurv = mol.getAllAtoms();
@@ -1787,8 +1794,138 @@ function cleanSingleComponent2DWithOcl(
       Math.round((240 + y - cy) * 100) / 100,
     ];
   }
+
+  // 对大分子（如岩沙海葵毒素等含内嵌桥环或超长链骨架）执行保手性内嵌桥环规范化与蛇形紧凑折返，
+  // 每次替换前经 OpenChemLib cHelperParities 严格核验所有 (R)/(S) 与 (E)/(Z) 构型零偏差。
+  if (atoms.length >= 8 && nSurv === nOrigAtoms && mol.getAllBonds() === nOrigBonds) {
+    const parityVerifier = (cand: Record<number, [number, number]>): boolean => {
+      try {
+        const testMol = mol.getCompactCopy();
+        for (let i = 0; i < nOrigAtoms; i++) {
+          const aid = origAtomIdsByIdx[i];
+          const p = cand[aid];
+          if (!p) return false;
+          testMol.setAtomX(i, p[0] / TARGET_BOND_PX);
+          testMol.setAtomY(i, p[1] / TARGET_BOND_PX);
+        }
+        for (let bi = 0; bi < nOrigBonds; bi++) {
+          testMol.setBondType(bi, postInventBondTypes[bi]);
+        }
+        testMol.ensureHelperArrays(MoleculeClass.cHelperParities);
+        for (let i = 0; i < nOrigAtoms; i++) {
+          if (testMol.getAtomParity(i) !== origAtomParities[i]) return false;
+        }
+        for (let bi = 0; bi < nOrigBonds; bi++) {
+          if (testMol.getBondParity(bi) !== origBondParities[bi]) return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, out, parityVerifier);
+    const compactedChain = compactLongChain2DLayout(atoms, bonds, out, parityVerifier);
+    if (refinedRings || compactedChain) {
+      const nPts = Object.values(out);
+      const rMinX = Math.min(...nPts.map((p) => p[0]));
+      const rMaxX = Math.max(...nPts.map((p) => p[0]));
+      const rMinY = Math.min(...nPts.map((p) => p[1]));
+      const rMaxY = Math.max(...nPts.map((p) => p[1]));
+      const rCx = (rMinX + rMaxX) / 2;
+      const rCy = (rMinY + rMaxY) / 2;
+      for (const id of Object.keys(out)) {
+        const nid = Number(id);
+        out[nid] = [
+          Math.round((310 + out[nid][0] - rCx) * 100) / 100,
+          Math.round((240 + out[nid][1] - rCy) * 100) / 100,
+        ];
+      }
+    }
+  }
+
   refineTerminalDoubleBondCoords(out, atoms, bonds, TARGET_BOND_PX);
   return out;
+}
+
+/**
+ * 直接在已执行过 inventCoordinates() 的 OpenChemLib Molecule 上执行保手性
+ * 内嵌桥环规范化（bicyclo[3.2.1] / bicyclo[3.3.1] 等，无 64 原子上限）与大分子长链蛇形折返紧凑化，
+ * 全程保留 OCL 当前指派的 Wedge/Dash 键型并经 cHelperParities 严格保证 0 手性 / 顺反漂移。
+ */
+export function refineOclMolecule2DLayout(
+  MoleculeClass: typeof OclMolecule,
+  mol: OclMolecule
+): boolean {
+  const n = mol.getAllAtoms();
+  const m = mol.getAllBonds();
+  if (n < 8 || m < 7) return false;
+
+  mol.ensureHelperArrays(MoleculeClass.cHelperParities);
+  const origAtomParities = Array.from({ length: n }, (_, i) => mol.getAtomParity(i));
+  const origBondParities = Array.from({ length: m }, (_, bi) => mol.getBondParity(bi));
+  const origBondTypes = Array.from({ length: m }, (_, bi) => mol.getBondType(bi));
+
+  const atoms = Array.from({ length: n }, (_, i) => ({
+    id: i + 1,
+    atomic_num: mol.getAtomicNo(i),
+  }));
+  const bonds = Array.from({ length: m }, (_, bi) => {
+    const bt = origBondTypes[bi];
+    return {
+      from: mol.getBondAtom(0, bi) + 1,
+      to: mol.getBondAtom(1, bi) + 1,
+      order: mol.getBondOrder(bi),
+      stereo:
+        bt === MoleculeClass.cBondTypeUp
+          ? 'Wedge'
+          : bt === MoleculeClass.cBondTypeDown
+            ? 'Dash'
+            : 'None',
+    };
+  });
+  const coords: Record<number, [number, number]> = {};
+  for (let i = 0; i < n; i++) {
+    coords[i + 1] = [mol.getAtomX(i) * 46, mol.getAtomY(i) * 46];
+  }
+
+  const parityVerifier = (cand: Record<number, [number, number]>): boolean => {
+    try {
+      const testMol = mol.getCompactCopy();
+      for (let i = 0; i < n; i++) {
+        const p = cand[i + 1];
+        if (!p) return false;
+        testMol.setAtomX(i, p[0] / 46);
+        testMol.setAtomY(i, p[1] / 46);
+      }
+      for (let bi = 0; bi < m; bi++) {
+        testMol.setBondType(bi, origBondTypes[bi]);
+      }
+      testMol.ensureHelperArrays(MoleculeClass.cHelperParities);
+      for (let i = 0; i < n; i++) {
+        if (testMol.getAtomParity(i) !== origAtomParities[i]) return false;
+      }
+      for (let bi = 0; bi < m; bi++) {
+        if (testMol.getBondParity(bi) !== origBondParities[bi]) return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const refinedRings = refineEmbeddedBridgedRings(atoms, bonds, coords, parityVerifier);
+  const compactedChain = compactLongChain2DLayout(atoms, bonds, coords, parityVerifier);
+  if (!refinedRings && !compactedChain) return false;
+
+  for (let i = 0; i < n; i++) {
+    const p = coords[i + 1];
+    if (p) {
+      mol.setAtomX(i, p[0] / 46);
+      mol.setAtomY(i, p[1] / 46);
+    }
+  }
+  mol.ensureHelperArrays(MoleculeClass.cHelperParities);
+  return true;
 }
 
 /**
@@ -2280,5 +2417,266 @@ export function computeCenteredDoubleBondLines(
       x2 - nx * off - ux * tBneg,
       y2 - ny * off - uy * tBneg,
     ],
+  };
+}
+
+const SATURATE_XH_BOND_ANGSTROM: Record<number, number> = {
+  5: 1.19,
+  6: 1.09,
+  7: 1.01,
+  8: 0.96,
+  9: 0.92,
+  14: 1.48,
+  15: 1.42,
+  16: 1.34,
+  17: 1.27,
+  35: 1.41,
+  53: 1.61,
+};
+
+function computeMissingHForSaturation(atom: AtomNode, bondOrderSum: number): number {
+  const z = atom.atomic_num;
+  const q = atom.formal_charge || 0;
+  const rad = atom.radical_electrons || 0;
+  let targetValence = 0;
+  if (z === 5) targetValence = q < 0 ? 4 : 3;
+  else if (z === 6) targetValence = Math.max(0, 4 - Math.abs(q));
+  else if (z === 7) targetValence = q > 0 ? 4 : q < 0 ? 2 : 3;
+  else if (z === 8) targetValence = q > 0 ? 3 : q < 0 ? 1 : 2;
+  else if (z === 9 || z === 17 || z === 35 || z === 53) targetValence = q === 0 ? 1 : 0;
+  else if (z === 14) targetValence = Math.max(0, 4 - Math.abs(q));
+  else if (z === 15) targetValence = q > 0 ? 4 : bondOrderSum > 3 ? 5 : 3;
+  else if (z === 16) targetValence = q < 0 ? 1 : bondOrderSum > 4 ? 6 : bondOrderSum > 2 ? 4 : 2;
+  else return 0; // 不擅自给金属/稀有气体等补氢
+  return Math.max(0, Math.round(targetValence - bondOrderSum - rad));
+}
+
+/**
+ * 手动「全部补齐氢」纯函数：将分子图中所有不饱和主族/有机原子的欠缺氢
+ * 以显式 H 原子 + 单键真实写入 ChemGraph（同时计算无重叠 2D 坐标与 VSEPR 3D 坐标），
+ * 不改变已有显式原子与金属/配位中心。
+ */
+export function saturateAllHydrogensInGraph(graph: ChemGraph): {
+  graph: ChemGraph;
+  addedCount: number;
+} {
+  const nextAtoms: AtomNode[] = graph.atoms.map((a) => ({
+    ...a,
+    pos_2d: [a.pos_2d[0], a.pos_2d[1]],
+    pos_3d: a.pos_3d ? ([a.pos_3d[0], a.pos_3d[1], a.pos_3d[2]] as [number, number, number]) : null,
+  }));
+  const nextBonds: BondEdge[] = graph.bonds.map((b) => ({ ...b }));
+
+  let maxAtomId = nextAtoms.reduce((m, a) => Math.max(m, a.id), 0);
+  let maxBondId = nextBonds.reduce((m, b) => Math.max(m, b.id), 0);
+
+  const atomById = new Map<number, AtomNode>();
+  for (const a of nextAtoms) atomById.set(a.id, a);
+
+  const allHave3d =
+    nextAtoms.length > 0 &&
+    nextAtoms.every((a) => a.pos_3d && a.pos_3d.length === 3 && a.pos_3d.every((n) => Number.isFinite(n)));
+  const getP3 = (a: AtomNode): [number, number, number] => {
+    if (allHave3d && a.pos_3d) return [a.pos_3d[0], a.pos_3d[1], a.pos_3d[2]];
+    const scale = 1.54 / BOND_LEN;
+    return [a.pos_2d[0] * scale, -a.pos_2d[1] * scale, 0];
+  };
+  const vNorm3 = (v: [number, number, number]): [number, number, number] => {
+    const l = Math.hypot(v[0], v[1], v[2]);
+    return l < 1e-6 ? [1, 0, 0] : [v[0] / l, v[1] / l, v[2] / l];
+  };
+  const vCross3 = (
+    a: [number, number, number],
+    b: [number, number, number]
+  ): [number, number, number] => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const pickBestDir3 = (
+    center: [number, number, number],
+    nbrDirs: Array<[number, number, number]>,
+    existing: Array<[number, number, number]>,
+    hLen: number
+  ): [number, number, number] => {
+    const units = nbrDirs.map(vNorm3);
+    const cands: Array<[number, number, number]> = [];
+    if (units.length === 0) {
+      cands.push([1, 0, 0]);
+    } else if (units.length === 1) {
+      const d0 = units[0];
+      const ref: [number, number, number] = Math.abs(d0[2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
+      const u = vNorm3(vCross3(d0, ref));
+      const v = vNorm3(vCross3(d0, u));
+      const cosT = -1 / 3;
+      const sinT = Math.sqrt(8 / 9);
+      for (let k = 0; k < 6; k++) {
+        const phi = (k * Math.PI) / 3;
+        cands.push(
+          vNorm3([
+            d0[0] * cosT + (u[0] * Math.cos(phi) + v[0] * Math.sin(phi)) * sinT,
+            d0[1] * cosT + (u[1] * Math.cos(phi) + v[1] * Math.sin(phi)) * sinT,
+            d0[2] * cosT + (u[2] * Math.cos(phi) + v[2] * Math.sin(phi)) * sinT,
+          ])
+        );
+      }
+    } else if (units.length === 2) {
+      const bis = vNorm3([
+        units[0][0] + units[1][0],
+        units[0][1] + units[1][1],
+        units[0][2] + units[1][2],
+      ]);
+      const negBis: [number, number, number] = [-bis[0], -bis[1], -bis[2]];
+      const planeN = vCross3(units[0], units[1]);
+      if (Math.hypot(planeN[0], planeN[1], planeN[2]) > 1e-3) {
+        const n = vNorm3(planeN);
+        const c = Math.cos((54.735 * Math.PI) / 180);
+        const s = Math.sin((54.735 * Math.PI) / 180);
+        cands.push(vNorm3([negBis[0] * c + n[0] * s, negBis[1] * c + n[1] * s, negBis[2] * c + n[2] * s]));
+        cands.push(vNorm3([negBis[0] * c - n[0] * s, negBis[1] * c - n[1] * s, negBis[2] * c - n[2] * s]));
+        cands.push(negBis);
+      } else {
+        const ref: [number, number, number] = Math.abs(units[0][2]) < 0.85 ? [0, 0, 1] : [0, 1, 0];
+        cands.push(vNorm3(vCross3(units[0], ref)));
+      }
+    } else {
+      const sx = units.reduce((s, d) => s + d[0], 0);
+      const sy = units.reduce((s, d) => s + d[1], 0);
+      const sz = units.reduce((s, d) => s + d[2], 0);
+      if (Math.hypot(sx, sy, sz) > 1e-3) {
+        cands.push(vNorm3([-sx, -sy, -sz]));
+      }
+      const nPts = 20;
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      for (let i = 0; i < nPts; i++) {
+        const y = 1 - (i / (nPts - 1)) * 2;
+        const r = Math.sqrt(Math.max(0, 1 - y * y));
+        const th = golden * i;
+        cands.push([Math.cos(th) * r, y, Math.sin(th) * r]);
+      }
+    }
+    let best = cands[0] ?? [1, 0, 0];
+    let bestScore = -Infinity;
+    for (const cand of cands) {
+      const px = center[0] + cand[0] * hLen;
+      const py = center[1] + cand[1] * hLen;
+      const pz = center[2] + cand[2] * hLen;
+      let minAng = Math.PI;
+      for (const d of units) {
+        const dot = Math.max(-1, Math.min(1, cand[0] * d[0] + cand[1] * d[1] + cand[2] * d[2]));
+        const ang = Math.acos(dot);
+        if (ang < minAng) minAng = ang;
+      }
+      let minDist = 99;
+      for (const ep of existing) {
+        const dist = Math.hypot(px - ep[0], py - ep[1], pz - ep[2]);
+        if (dist > 1e-3 && dist < minDist) minDist = dist;
+      }
+      const score = minAng * 2.0 + Math.min(minDist, 3.0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+    return best;
+  };
+
+  const allPos3: Array<[number, number, number]> = nextAtoms.map(getP3);
+  const originalCount = nextAtoms.length;
+  const hLen2D = Math.round(BOND_LEN * 0.85);
+  let addedCount = 0;
+
+  for (let i = 0; i < originalCount; i++) {
+    const parent = nextAtoms[i];
+    if (parent.atomic_num === 1) continue;
+    let bondSum = 0;
+    const occAngles2D: number[] = [];
+    const nbrDirs3D: Array<[number, number, number]> = [];
+    const cp3 = getP3(parent);
+    for (const b of nextBonds) {
+      if (b.from !== parent.id && b.to !== parent.id) continue;
+      bondSum += b.is_aromatic ? 1.5 : b.order || 1;
+      const otherId = b.from === parent.id ? b.to : b.from;
+      const other = atomById.get(otherId);
+      if (!other) continue;
+      occAngles2D.push(Math.atan2(other.pos_2d[1] - parent.pos_2d[1], other.pos_2d[0] - parent.pos_2d[0]));
+      const op3 = getP3(other);
+      nbrDirs3D.push([op3[0] - cp3[0], op3[1] - cp3[1], op3[2] - cp3[2]]);
+    }
+
+    const needH = computeMissingHForSaturation(parent, bondSum);
+    if (needH <= 0) continue;
+
+    const hLen3D = SATURATE_XH_BOND_ANGSTROM[parent.atomic_num] ?? 1.09;
+    parent.implicit_h = 0;
+
+    for (let h = 0; h < needH; h++) {
+      // 2D：在最大角隙中间放置，避开已有邻键
+      let bestAng2D = -Math.PI / 2;
+      if (occAngles2D.length === 1) {
+        bestAng2D = normalizeAngle(occAngles2D[0] + (2 * Math.PI) / 3);
+      } else if (occAngles2D.length >= 2) {
+        const sorted = [...occAngles2D].sort((a, b) => a - b);
+        let bestGap = -1;
+        let bestStart = -Math.PI / 2;
+        for (let k = 0; k < sorted.length; k++) {
+          const cur = sorted[k];
+          const nxt = k + 1 < sorted.length ? sorted[k + 1] : sorted[0] + 2 * Math.PI;
+          const gap = nxt - cur;
+          if (gap > bestGap) {
+            bestGap = gap;
+            bestStart = cur;
+          }
+        }
+        bestAng2D = normalizeAngle(bestStart + bestGap / 2);
+      } else {
+        bestAng2D = (h * Math.PI) / 2;
+      }
+      const hx = Math.round((parent.pos_2d[0] + Math.cos(bestAng2D) * hLen2D) * 10) / 10;
+      const hy = Math.round((parent.pos_2d[1] + Math.sin(bestAng2D) * hLen2D) * 10) / 10;
+      occAngles2D.push(bestAng2D);
+
+      // 3D：VSEPR 最佳空间方向
+      const dir3 = pickBestDir3(cp3, nbrDirs3D, allPos3, hLen3D);
+      const hp3: [number, number, number] = [
+        Number((cp3[0] + dir3[0] * hLen3D).toFixed(4)),
+        Number((cp3[1] + dir3[1] * hLen3D).toFixed(4)),
+        Number((cp3[2] + dir3[2] * hLen3D).toFixed(4)),
+      ];
+      nbrDirs3D.push([dir3[0] * hLen3D, dir3[1] * hLen3D, dir3[2] * hLen3D]);
+      allPos3.push(hp3);
+
+      const hAtomId = ++maxAtomId;
+      const hAtom: AtomNode = {
+        id: hAtomId,
+        atomic_num: 1,
+        formal_charge: 0,
+        radical_electrons: 0,
+        lone_pairs: 0,
+        implicit_h: 0,
+        pos_2d: [hx, hy],
+        pos_3d: allHave3d ? hp3 : null,
+      };
+      nextAtoms.push(hAtom);
+      atomById.set(hAtomId, hAtom);
+      nextBonds.push({
+        id: ++maxBondId,
+        from: parent.id,
+        to: hAtomId,
+        order: 1,
+        stereo: 'None',
+        is_aromatic: false,
+      });
+      addedCount += 1;
+    }
+  }
+
+  return {
+    graph: {
+      ...graph,
+      atoms: nextAtoms,
+      bonds: nextBonds,
+    },
+    addedCount,
   };
 }
