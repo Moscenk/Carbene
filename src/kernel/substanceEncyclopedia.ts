@@ -12,6 +12,7 @@ import {
   type KbTierSearchMode,
   type SqliteSubstanceRow,
 } from './kernelBridge';
+import { isStrictElementalSubstance } from './substanceTaxonomy';
 
 export type SubstanceCategory =
   | '溶剂'
@@ -1659,16 +1660,60 @@ export function searchSubstances(
   if (!q && !hasCat) {
     return limit && limit > 0 ? all.slice(0, limit) : all.slice();
   }
-  const out: SubstanceEntry[] = [];
   const cap = limit && limit > 0 ? limit : Number.POSITIVE_INFINITY;
+  if (!q) {
+    const out: SubstanceEntry[] = [];
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i];
+      if (hasCat && s.category !== category) continue;
+      out.push(s);
+      if (out.length >= cap) break;
+    }
+    return out;
+  }
+
+  // 按相关度分层排序：精确命中名称/分子式/CAS > 前缀命中 > 名称/分子式子串命中 > 仅用途描述命中
+  const b0: SubstanceEntry[] = [];
+  const b1: SubstanceEntry[] = [];
+  const b2: SubstanceEntry[] = [];
+  const b3: SubstanceEntry[] = [];
   for (let i = 0; i < all.length; i++) {
     const s = all[i];
     if (hasCat && s.category !== category) continue;
-    if (q && !getSubstanceSearchHaystack(s).includes(q)) continue;
-    out.push(s);
-    if (out.length >= cap) break;
+    if (!getSubstanceSearchHaystack(s).includes(q)) continue;
+    const zh = s.nameZh.toLowerCase();
+    const en = s.nameEn.toLowerCase();
+    const cas = (s.cas || '').toLowerCase();
+    const fPlain = formulaToAsciiPlain(s.formula).toLowerCase();
+    if (
+      zh === q ||
+      en === q ||
+      cas === q ||
+      fPlain === q ||
+      s.aliases.some((a) => a.toLowerCase() === q)
+    ) {
+      b0.push(s);
+    } else if (
+      zh.startsWith(q) ||
+      en.startsWith(q) ||
+      fPlain.startsWith(q) ||
+      s.aliases.some((a) => a.toLowerCase().startsWith(q))
+    ) {
+      b1.push(s);
+    } else if (
+      zh.includes(q) ||
+      en.includes(q) ||
+      cas.includes(q) ||
+      fPlain.includes(q) ||
+      s.aliases.some((a) => a.toLowerCase().includes(q))
+    ) {
+      b2.push(s);
+    } else {
+      b3.push(s);
+    }
   }
-  return out;
+  const merged = [...b0, ...b1, ...b2, ...b3];
+  return Number.isFinite(cap) ? merged.slice(0, cap) : merged;
 }
 
 export function formatSubstanceForAi(entry: SubstanceEntry): string {
@@ -1763,6 +1808,10 @@ function normalizeSubstanceCategory(
   // 4. 真正的无机盐与氧化物归入「盐与氧化物」
   if (INORGANIC_SALT_OR_OXIDE_ZH_RE.test(cleanZh)) {
     return '盐与氧化物';
+  }
+  // 防止多元素化合物（如 N₂O₃ / N₂O₄ / N₂O₅）沿用旧库误标的「单质」
+  if (raw === '单质' && !isStrictElementalSubstance({ nameZh: cleanZh, nameEn: cleanEn, formula: formulaPlain })) {
+    return /氧化|oxide|盐|酸|碱|氮|硫|磷|卤/i.test(`${cleanZh} ${cleanEn}`) ? '盐与氧化物' : '有机原料';
   }
   if (VALID_CATEGORIES.has(raw)) return raw as SubstanceCategory;
   switch (raw) {

@@ -804,13 +804,17 @@ export function resolvePhysicalState(
       matched.waterSoluble,
       matched.gasEscapeC
     );
+    const phasePointText =
+      Math.abs(matched.mpC - matched.bpC) < 1e-6 && fKey === 'CO2'
+        ? `常压升华点 ${matched.bpC} °C`
+        : `mp ${matched.mpC} °C / bp ${matched.bpC} °C`;
     return buildResult(
       st,
       'measured',
       matched.mpC,
       matched.bpC,
       tempC,
-      `实测物性（mp ${matched.mpC} °C / bp ${matched.bpC} °C），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
+      `实测物性（${phasePointText}），当前 ${tempC.toFixed(1)} °C · 溶剂=${solvent}`
     );
     }
   }

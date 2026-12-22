@@ -110,7 +110,26 @@ function lookupBondEnergyKj(z1: number, z2: number, order: number): number {
 /**
  * 估算单个分子图的内部键能总和 + 离子对稳定化修正（kJ/mol，越大越稳定）。
  */
-function estimateGraphStabilizationKj(graph: ChemGraph): { bondSumKj: number; isGas: boolean } {
+const STANDARD_GAS_FORMULAS = new Set([
+  'H2', 'O2', 'O3', 'N2', 'F2', 'Cl2', 'He', 'Ne', 'Ar', 'Kr', 'Xe',
+  'CO', 'CO2', 'NO', 'NO2', 'N2O', 'SO2', 'O2S', 'H2S', 'NH3', 'H3N',
+  'HCl', 'ClH', 'HBr', 'BrH', 'HI', 'IH', 'HF', 'FH',
+  'CH4', 'C2H6', 'C2H4', 'C2H2', 'C3H8', 'C3H6', 'C4H10', 'C4H8',
+  'PH3', 'H3P', 'SiH4', 'B2H6', 'SF6', 'BF3', 'COCl2', 'CCl2O',
+]);
+
+function isGasAtTempLocal(graph: ChemGraph, formula: string, tempK: number): boolean {
+  if (STANDARD_GAS_FORMULAS.has(formula)) return true;
+  if (formula === 'H2O' && tempK >= 373.15) return true;
+  // 高温（如点燃/燃烧 >= 420 K）下中小分子烃类（C1–C8）为气相
+  if (tempK >= 420 && graph.atoms.length > 0 && graph.atoms.every((a) => a.atomic_num === 6 || a.atomic_num === 1)) {
+    const cCount = graph.atoms.filter((a) => a.atomic_num === 6).length;
+    if (cCount >= 1 && cCount <= 8) return true;
+  }
+  return false;
+}
+
+function estimateGraphStabilizationKj(graph: ChemGraph, tempK = 298): { bondSumKj: number; isGas: boolean } {
   const amap = new Map(graph.atoms.map((a) => [a.id, a]));
   let bondSum = 0;
 
@@ -186,16 +205,12 @@ function estimateGraphStabilizationKj(graph: ChemGraph): { bondSumKj: number; is
   bondSum -= triKeys.size * 115 + quadKeys.size * 110;
 
   const summary = computeSummary(graph);
-  const isGas =
-    summary.formula === 'H2' ||
-    summary.formula === 'CO2' ||
-    summary.formula === 'CH4' ||
-    summary.formula === 'NH3';
+  const isGas = isGasAtTempLocal(graph, summary.formula, tempK);
   return { bondSumKj: bondSum, isGas };
 }
 
 /**
- * L1 确定性热力学估算器（基于平均键解离能 BDE + 气体放出熵变 -TΔS）。
+ * L1 确定性热力学估算器（基于平均键解离能 BDE + 气相摩尔数变化熵变 -TΔS）。
  * 在 Web Demo 或桌面端未安装 xTB 时作为透明回退。
  */
 export function estimateReactionDeltaGLocal(
@@ -220,14 +235,14 @@ export function estimateReactionDeltaGLocal(
 
   for (const r of reactantGraphs) {
     const c = r.coeff ?? 1;
-    const st = estimateGraphStabilizationKj(r.graph);
+    const st = estimateGraphStabilizationKj(r.graph, tempK);
     reactantStability += st.bondSumKj * c;
     if (st.isGas) gasReactants += c;
   }
 
   for (const p of productGraphs) {
     const c = p.coeff ?? 1;
-    const st = estimateGraphStabilizationKj(p.graph);
+    const st = estimateGraphStabilizationKj(p.graph, tempK);
     productStability += st.bondSumKj * c;
     if (st.isGas) gasProducts += c;
   }
@@ -235,7 +250,8 @@ export function estimateReactionDeltaGLocal(
   const deltaHKjMol = Math.round((reactantStability - productStability) * 10) / 10;
   const gasDeltaMoles = gasProducts - gasReactants;
   const gasEvolvedMoles = Math.max(0, gasDeltaMoles);
-  const deltaSKjPerK = gasEvolvedMoles * 0.1307;
+  // 气相平动/转动净熵变（带符号，约 0.125 kJ/(mol·K) 每净增 1 mol 气体）
+  const deltaSKjPerK = gasDeltaMoles * 0.125;
   const minusTDeltaSKjMol = Math.round(-tempK * deltaSKjPerK * 10) / 10;
   // 气相压力修正 ΔG(P) = ΔG° + RT·Δν_g·ln(P / 1 atm)
   const pSafe = Math.max(
@@ -731,11 +747,14 @@ async function computeSequentialXtbSumHartree(
   runXtbFn?: Stage2VerifyOptions['runXtbFn']
 ): Promise<number | null> {
   let total = 0;
-  const runner = runXtbFn ?? runXtbRefine;
+  const seqTag = `stage2-seq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   for (let i = 0; i < graphs.length; i++) {
     const g = graphs[i];
     const c = coeffs?.[i] ?? 1;
-    const res = await runner(g, xtbCustomPath, null, alpbSolvent ?? null);
+    // 始终传递独立 scoped job_key，避免与全局 begin_l3_job() 槽位互相覆盖导致「计算结果已过期」
+    const res = runXtbFn
+      ? await runXtbFn(g, xtbCustomPath, null, alpbSolvent ?? null)
+      : await runXtbRefine(g, xtbCustomPath, null, alpbSolvent ?? null, `${seqTag}-${i}`);
     if (typeof res.total_energy_hartree !== 'number') {
       return null;
     }
@@ -1348,7 +1367,15 @@ export async function runStage2ReactionVerification(
   } else if (opts.stage2Resolved && mode === 'fallback_predict') {
     details.push('确定性基元规则已生成原子守恒产物：已短路跳过 ReactionT5v2 接管。');
   } else if (!opts.enableReactionT5 && !isPureInorganicMixture && !isViolentInorgRedoxOod) {
-    details.push('确定性酸碱/沉淀规则已完结，跳过有机 ReactionT5v2。');
+    const ruleLabel =
+      opts.stage1ReactionClass === 'combustion'
+        ? '确定性完全燃烧/氧化规则'
+        : opts.stage1ReactionClass === 'acid_base'
+          ? '确定性酸碱/沉淀规则'
+          : opts.stage1ReactionClass === 'radical_substitution'
+            ? '确定性自由基取代规则'
+            : '确定性一阶段反应规则';
+    details.push(`${ruleLabel}已完结，跳过有机 ReactionT5v2。`);
   }
   if (!opts.stage1Blocked && !(opts.stage2Resolved && mode === 'fallback_predict') && (!isPureInorganicMixture || canUseWebLiteT5) && !isViolentInorgRedoxOod && opts.enableReactionT5 && (canUseT5 || canUseWebLiteT5)) {
     if (!canUseWebLiteT5) {
@@ -2802,15 +2829,28 @@ export async function runStage2ReactionVerification(
           conditions.tempK,
           conditions.pressureAtm ?? 1.0
         );
-        deltaGKjMol = est.reliableDeltaGKjMol;
+        // 若配平式主底物（优先首含碳底物或首反应物）计量系数 > 1（如 2 C7H10 + 19 O2），统一折算为每 1 mol 主底物基准并显式标注
+        const primaryIdxForBasis = reactantNodes.findIndex((n) =>
+          n.graph.atoms.some((a) => a.atomic_num === 6)
+        );
+        const basisIdx = primaryIdxForBasis >= 0 ? primaryIdxForBasis : 0;
+        const basisDivisor = Math.max(1, opts.reactantCoeffs?.[basisIdx] ?? 1);
+        const normH = Math.round((est.deltaHKjMol / basisDivisor) * 10) / 10;
+        const normTS = Math.round((est.minusTDeltaSKjMol / basisDivisor) * 10) / 10;
+        const normG =
+          est.reliableDeltaGKjMol !== null
+            ? Math.round((est.reliableDeltaGKjMol / basisDivisor) * 10) / 10
+            : null;
+        deltaGKjMol = normG;
         deltaGSource = 'L1-BDE-Est';
+        const basisTag = basisDivisor > 1 ? `，按每 1 mol 主底物折算（原整数式 ÷${basisDivisor}）` : '';
         if (est.isIsomericUnresolved) {
           details.push(
             `L1 热力学估算（${conditions.tempK} K）：反应物与产物为同键型异构体（ΔH_BDE = 0, Δν_g = 0），L1 键能模型无法分辨异构能量差，ΔG 标为未知（需 GFN2-xTB 实算）`
           );
         } else {
           details.push(
-            `L1 热力学估算（${conditions.tempK} K）：ΔH ≈ ${est.deltaHKjMol > 0 ? '+' : ''}${est.deltaHKjMol} kJ/mol，-TΔS ≈ ${est.minusTDeltaSKjMol} kJ/mol，ΔG ≈ ${est.deltaGKjMol > 0 ? '+' : ''}${est.deltaGKjMol} kJ/mol`
+            `L1 热力学估算（${conditions.tempK} K${basisTag}）：ΔH ≈ ${normH > 0 ? '+' : ''}${normH} kJ/mol，-TΔS ≈ ${normTS} kJ/mol，ΔG ≈ ${normG !== null && normG > 0 ? '+' : ''}${normG} kJ/mol`
           );
         }
       }

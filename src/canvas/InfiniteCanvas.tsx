@@ -4939,7 +4939,9 @@ export const InfiniteCanvas: React.FC = () => {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  机理与弯箭头
+                  {/完全燃烧|自由基取代|自由基卤代/.test(lastSandboxReport.title)
+                    ? '自由基链式机理'
+                    : '机理与弯箭头'}
                   {lastSandboxReport.mechanismStages && lastSandboxReport.mechanismStages.length > 0
                     ? ` (${lastSandboxReport.mechanismStages.length})`
                     : ''}
@@ -5498,22 +5500,31 @@ export const InfiniteCanvas: React.FC = () => {
                 const isDeterministicBlock = Boolean(
                   lastSandboxReport.solventConflict || lastSandboxReport.stage1Blocked
                 );
+                const fellBackToL1Est = Boolean(
+                  s2 &&
+                    s2.deltaGSource === 'L1-BDE-Est' &&
+                    s2.details?.some((d) => d.includes('回退至 L1 估算'))
+                );
                 const effectiveTier = isDeterministicBlock
                   ? 'blocked'
                   : hasThermoDivergence && lastSandboxReport.confidenceTier === 'high'
                     ? 'competing'
-                    : lastSandboxReport.confidenceTier;
+                    : fellBackToL1Est && lastSandboxReport.confidenceTier === 'high'
+                      ? 'competing'
+                      : lastSandboxReport.confidenceTier;
                 const provenanceTier = isDeterministicBlock
                   ? { label: 'L1 严格物理/守恒引擎', cls: 'bg-rose-500/15 border-rose-500/40 text-rose-200' }
                   : s2?.deltaGSource === 'GFN2-xTB' || activeReportThermo?.source === 'GFN2-xTB'
                     ? { label: 'L2 量子/实测基线', cls: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' }
-                    : lastSandboxReport.confidenceTier === 'high' ||
-                        s2?.deltaGSource === 'Inorganic-GEM' ||
-                        s2?.deltaGSource === 'pKa-Eq'
-                      ? { label: 'L1 严格物理/守恒引擎', cls: 'bg-sky-500/15 border-sky-500/40 text-sky-300' }
-                      : s2 && (s2.participatingTracks?.length ?? 0) > 0
-                        ? { label: 'L3 端侧轻模型估算', cls: 'bg-amber-500/15 border-amber-500/40 text-amber-300' }
-                        : { label: 'OOD 超出适用域/已拦截', cls: 'bg-slate-800 border-slate-600 text-slate-300' };
+                    : fellBackToL1Est
+                      ? { label: 'L1 键能估算（xTB 回退）', cls: 'bg-amber-500/15 border-amber-500/40 text-amber-300' }
+                      : lastSandboxReport.confidenceTier === 'high' ||
+                          s2?.deltaGSource === 'Inorganic-GEM' ||
+                          s2?.deltaGSource === 'pKa-Eq'
+                        ? { label: 'L1 严格物理/守恒引擎', cls: 'bg-sky-500/15 border-sky-500/40 text-sky-300' }
+                        : s2 && (s2.participatingTracks?.length ?? 0) > 0
+                          ? { label: 'L3 端侧轻模型估算', cls: 'bg-amber-500/15 border-amber-500/40 text-amber-300' }
+                          : { label: 'OOD 超出适用域/已拦截', cls: 'bg-slate-800 border-slate-600 text-slate-300' };
                 return (
                   <>
                     {effectiveTier && (
@@ -5521,7 +5532,9 @@ export const InfiniteCanvas: React.FC = () => {
                         title={
                           hasThermoDivergence
                             ? `经验 ΔG° ≈ ${s1Dg} kJ/mol 与 ${s2?.deltaGSource} 计算值 ${s2?.deltaGKjMol} kJ/mol 存在显著分歧，已自动降级确定度`
-                            : undefined
+                            : fellBackToL1Est
+                              ? 'GFN2-xTB 未完成并回退至 L1 键能估算，确定度已同步降级'
+                              : undefined
                         }
                         className={`px-2 py-0.5 rounded-full font-semibold border ${
                           effectiveTier === 'blocked'
@@ -5537,11 +5550,13 @@ export const InfiniteCanvas: React.FC = () => {
                           ? '确定性拦截'
                           : hasThermoDivergence
                             ? '方法分歧 · 谨慎参考'
-                            : effectiveTier === 'high'
-                              ? '高确定度'
-                              : effectiveTier === 'competing'
-                                ? '多路径竞争'
-                                : '低确定度 · 建议 AI 复核'}
+                            : fellBackToL1Est
+                              ? '中确定度 · L1 估算'
+                              : effectiveTier === 'high'
+                                ? '高确定度'
+                                : effectiveTier === 'competing'
+                                  ? '多路径竞争'
+                                  : '低确定度 · 建议 AI 复核'}
                       </span>
                     )}
                     <span className={`px-2 py-0.5 rounded-full font-medium border ${provenanceTier.cls}`}>
@@ -5613,7 +5628,10 @@ export const InfiniteCanvas: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                     <span className="font-semibold text-slate-200">热力学与动力学</span>
                     <span className="text-slate-400">
-                      {(sandboxConditions.tempK - 273.15).toFixed(1)} °C · {sandboxConditions.solvent}
+                      {(sandboxConditions.tempK - 273.15).toFixed(1)} °C ·{' '}
+                      {/完全燃烧/.test(lastSandboxReport.title) && sandboxConditions.solvent === 'neat'
+                        ? '气相 / O₂ 气氛'
+                        : sandboxConditions.solvent}
                     </span>
                   </div>
                   {activeReportEdge && (
@@ -5925,13 +5943,20 @@ export const InfiniteCanvas: React.FC = () => {
                             </span>
                           )}
                         </div>
-                        {reportViewMode === 'audit' && (prodPhase?.reason || prod.notes) && (
-                          <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 leading-snug">
-                            {prodPhase?.reason ? `相态依据：${prodPhase.reason}` : ''}
-                            {prodPhase?.reason && prod.notes ? ' · ' : ''}
-                            {prod.notes || ''}
-                          </div>
-                        )}
+                        {reportViewMode === 'audit' && (() => {
+                          const uniqueNote =
+                            prod.notes && prod.notes.trim() !== (lastSandboxReport.summary || '').trim()
+                              ? prod.notes.trim()
+                              : '';
+                          if (!prodPhase?.reason && !uniqueNote) return null;
+                          return (
+                            <div className="text-[calc(0.5625rem*var(--cb-text-scale))] text-slate-400 leading-snug">
+                              {prodPhase?.reason ? `相态依据：${prodPhase.reason}` : ''}
+                              {prodPhase?.reason && uniqueNote ? ' · ' : ''}
+                              {uniqueNote}
+                            </div>
+                          );
+                        })()}
                       </div>
                       <button
                         type="button"

@@ -9,10 +9,18 @@ import {
   searchLocalSubstances,
   searchSqliteSubstances,
   subscribeSubstancesLoaded,
-  SUBSTANCE_CATEGORIES,
   type SubstanceCategory,
   type SubstanceEntryWithSource,
 } from '../kernel/substanceEncyclopedia';
+import {
+  classifySubstance,
+  computeDynamicSubcategories,
+  isFilterEmpty,
+  matchesFullTaxonomyFilter,
+  matchesPrimaryTaxonomyFilter,
+  type SubstanceFilterState,
+} from '../kernel/substanceTaxonomy';
+import { SubstanceFilterBar } from './SubstanceFilterBar';
 import { favoriteSubstanceKey, useWorkspaceStore } from '../store/useWorkspaceStore';
 import { parseSimpleIupacOffline } from '../kernel/iupacEngine';
 import { lookupStructureByName } from '../services/lookupService';
@@ -38,7 +46,13 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const favoriteSubstances = useWorkspaceStore((s) => s.favoriteSubstances);
   const toggleFavoriteSubstance = useWorkspaceStore((s) => s.toggleFavoriteSubstance);
 
-  const [category, setCategory] = useState<SubstanceCategory | 'all' | 'favorites'>('all');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [filter, setFilter] = useState<SubstanceFilterState>({
+    domains: [],
+    roles: [],
+    states: [],
+    subcategories: [],
+  });
   const { query, inputProps: searchInputProps } = useImeSearchQuery('');
   const [gridCols, setGridCols] = useState<number>(() =>
     typeof window !== 'undefined' ? computeResponsiveCols(window.innerWidth) : 5
@@ -93,8 +107,8 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   );
 
   const totalLocalCount = useMemo(() => searchLocalSubstances('', 'all').length, [subRev]);
-  const localList = useMemo<SubstanceEntryWithSource[]>(() => {
-    if (category === 'favorites') {
+  const baseLocalList = useMemo<SubstanceEntryWithSource[]>(() => {
+    if (favoritesOnly) {
       const q = query.trim().toLowerCase();
       return favoriteSubstances
         .filter((f) => {
@@ -127,8 +141,29 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
           source: 'custom' as const,
         }));
     }
-    return searchLocalSubstances(query, category);
-  }, [query, category, subRev, favoriteSubstances]);
+    return searchLocalSubstances(query, 'all');
+  }, [query, favoritesOnly, subRev, favoriteSubstances]);
+
+  const primaryMatchedLocalList = useMemo(
+    () =>
+      isFilterEmpty(filter)
+        ? baseLocalList
+        : baseLocalList.filter((item) => matchesPrimaryTaxonomyFilter(item, filter)),
+    [baseLocalList, filter]
+  );
+
+  const dynamicSubcategories = useMemo(
+    () => computeDynamicSubcategories(primaryMatchedLocalList, filter),
+    [primaryMatchedLocalList, filter]
+  );
+
+  const localList = useMemo(
+    () =>
+      filter.subcategories.length === 0
+        ? primaryMatchedLocalList
+        : primaryMatchedLocalList.filter((item) => matchesFullTaxonomyFilter(item, filter)),
+    [primaryMatchedLocalList, filter]
+  );
 
   const qTrim = query.trim();
   const qLower = qTrim.toLowerCase();
@@ -151,7 +186,7 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
   const hasTier1Db = Boolean(sqliteStats?.exists && sqliteStats.tier1Count > 0);
   const isManualExpanded = Boolean(qTrim && expandedTier1Query === qTrim);
   const shouldQueryTier1 =
-    category !== 'favorites' &&
+    !favoritesOnly &&
     Boolean(sqliteStats?.exists && sqliteStats.totalCount > 0 && qTrim) &&
     (!hasStrongTier0Hit || isManualExpanded);
 
@@ -166,9 +201,12 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
     const tierMode = hasTier1Db ? 'tier1_only' : 'tier0_first';
     const fetchLimit = Math.max(100, gridCols * ROWS_PER_PAGE);
     const timer = setTimeout(() => {
-      void searchSqliteSubstances(qTrim, category, fetchLimit, tierMode).then((rows) => {
+      void searchSqliteSubstances(qTrim, 'all', fetchLimit, tierMode).then((rows) => {
         if (cancelled) return;
-        setSqliteList(rows);
+        const filtered = isFilterEmpty(filter)
+          ? rows
+          : rows.filter((item) => matchesFullTaxonomyFilter(item, filter));
+        setSqliteList(filtered);
         setSqliteLoading(false);
       });
     }, 180);
@@ -176,14 +214,14 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [shouldQueryTier1, qTrim, category, hasTier1Db, gridCols]);
+  }, [shouldQueryTier1, qTrim, filter, hasTier1Db, gridCols]);
 
   useEffect(() => {
     setPagesLoaded(1);
     setOnlineCandidates([]);
     setOnlineTriedQuery('');
     setOnlineNotice('');
-  }, [query, category]);
+  }, [query, favoritesOnly, filter]);
 
   const extraTier1Items: SubstanceEntryWithSource[] = useMemo(() => {
     if (sqliteList.length === 0) return [];
@@ -525,6 +563,22 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
               />
             </div>
             <button
+              type="button"
+              onClick={() => setFavoritesOnly((v) => !v)}
+              aria-pressed={favoritesOnly}
+              className={`px-2.5 py-1.5 border inline-flex items-center gap-1 shrink-0 transition-colors ${
+                favoritesOnly
+                  ? 'bg-amber-600 text-white border-amber-600 font-semibold'
+                  : 'cb-btn-secondary'
+              }`}
+              title={favoritesOnly ? '点击取消仅看收藏夹' : '只看收藏夹'}
+            >
+              <Star className="w-3.5 h-3.5" fill={favoritesOnly || favoriteSubstances.length > 0 ? 'currentColor' : 'none'} />
+              {favoriteSubstances.length > 0 && (
+                <span className="font-mono text-[10px]">{favoriteSubstances.length}</span>
+              )}
+            </button>
+            <button
               type="submit"
               disabled={onlineLoading || !qTrim}
               className="cb-btn-primary inline-flex items-center gap-1 px-3 py-1.5 rounded-md font-semibold disabled:opacity-50 shrink-0"
@@ -535,49 +589,12 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
             </button>
           </form>
 
-          {/* 细分分类筛选栏：收藏夹置于全部分类左侧，默认仍进入全部分类 */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setCategory('favorites')}
-              className={`px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] inline-flex items-center gap-1 transition-colors ${
-                category === 'favorites'
-                  ? 'cb-block-active font-semibold'
-                  : 'cb-btn-secondary'
-              }`}
-            >
-              <Star className="w-3 h-3 text-amber-400" fill={favoriteSubstances.length > 0 ? 'currentColor' : 'none'} />
-              收藏夹
-              {favoriteSubstances.length > 0 && (
-                <span className="font-mono text-[10px] opacity-80">{favoriteSubstances.length}</span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setCategory('all')}
-              className={`px-2.5 py-1 text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                category === 'all'
-                  ? 'cb-block-active font-semibold'
-                  : 'cb-btn-secondary'
-              }`}
-            >
-              全部分类
-            </button>
-            {SUBSTANCE_CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategory(cat)}
-                className={`px-2.5 py-1 rounded-md text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                  category === cat
-                    ? 'cb-block-active font-semibold'
-                    : 'cb-btn-secondary'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
+          {/* 正交多选筛选栏：红组本体 | 蓝组角色 | 黑组相态 + 动态交集二级行 */}
+          <SubstanceFilterBar
+            filter={filter}
+            onChange={setFilter}
+            dynamicSubcategories={dynamicSubcategories}
+          />
         </div>
 
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
@@ -764,7 +781,12 @@ export const QuickAddSubstanceModal: React.FC<QuickAddSubstanceModalProps> = ({ 
                     <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${isOnline || isTier1 || isStub ? 'cb-pill-accent' : 'cb-pill-success'}`}>
                       {srcTag}
                     </span>
-                    <span className="text-[11px] text-slate-400">{selectedEntry.category}</span>
+                    <span className="text-[11px] text-slate-400">
+                      {(() => {
+                        const m = classifySubstance(selectedEntry);
+                        return [m.domain, m.domainSub, m.state298K ? `(${m.state298K})` : ''].filter(Boolean).join(' · ');
+                      })()}
+                    </span>
                     {hasValue(selectedEntry.formula) && (
                       <span className="cb-pill-accent font-mono text-[11px] px-1.5 py-0.5 rounded">
                         {selectedEntry.formula}

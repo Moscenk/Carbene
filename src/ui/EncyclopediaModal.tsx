@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Atom, BookOpen, Copy, Database, FlaskConical, FolderOpen, Globe, Layers, Loader2, Plus, Search, ShieldAlert, X } from 'lucide-react';
+import { Atom, BookOpen, Copy, Database, FlaskConical, FolderOpen, Globe, Layers, Loader2, Plus, Search, ShieldAlert, Star, X } from 'lucide-react';
 import { isTauriRuntime, pickAndInstallTier1Kb, type KbSqliteStats } from '../kernel/kernelBridge';
 import {
   ensureExtendedSubstancesLoaded,
@@ -9,10 +9,16 @@ import {
   searchLocalSubstances,
   searchSqliteSubstances,
   subscribeSubstancesLoaded,
-  SUBSTANCE_CATEGORIES,
-  type SubstanceCategory,
   type SubstanceEntryWithSource,
 } from '../kernel/substanceEncyclopedia';
+import {
+  computeDynamicSubcategories,
+  isFilterEmpty,
+  matchesFullTaxonomyFilter,
+  matchesPrimaryTaxonomyFilter,
+  type SubstanceFilterState,
+} from '../kernel/substanceTaxonomy';
+import { SubstanceFilterBar } from './SubstanceFilterBar';
 import { MoleculeSvg } from '../editor2d/MoleculeSvg';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
 import { getSubstanceCardProfiles } from '../kernel/substanceCards';
@@ -25,9 +31,16 @@ import { useImeSearchQuery } from './useImeSearchQuery';
 export const EncyclopediaModal: React.FC = () => {
   const setShowEncyclopediaModal = useWorkspaceStore((s) => s.setShowEncyclopediaModal);
   const insertTemplateSmiles = useWorkspaceStore((s) => s.insertTemplateSmiles);
+  const favoriteSubstances = useWorkspaceStore((s) => s.favoriteSubstances);
 
   const { query, inputProps: searchInputProps } = useImeSearchQuery('');
-  const [category, setCategory] = useState<SubstanceCategory | 'all'>('all');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [filter, setFilter] = useState<SubstanceFilterState>({
+    domains: [],
+    roles: [],
+    states: [],
+    subcategories: [],
+  });
   const [selected, setSelected] = useState<SubstanceEntryWithSource | null>(null);
   const [copiedCas, setCopiedCas] = useState(false);
   const [cardView, setCardView] = useState<'dual' | 'macro' | 'micro'>('dual');
@@ -53,7 +66,63 @@ export const EncyclopediaModal: React.FC = () => {
   const [onlineTried, setOnlineTried] = useState('');
 
   const totalLocalCount = useMemo(() => searchLocalSubstances('', 'all').length, [subRev]);
-  const localList = useMemo(() => searchLocalSubstances(query, category), [query, category, subRev]);
+  const baseLocalList = useMemo(() => {
+    if (favoritesOnly) {
+      const q = query.trim().toLowerCase();
+      return favoriteSubstances
+        .filter((f) => {
+          if (!q) return true;
+          return (
+            f.nameZh.toLowerCase().includes(q) ||
+            (f.nameEn || '').toLowerCase().includes(q) ||
+            (f.cas || '').toLowerCase().includes(q) ||
+            (f.formula || '').toLowerCase().includes(q) ||
+            f.smiles.toLowerCase().includes(q)
+          );
+        })
+        .map((f) => ({
+          id: f.id,
+          nameZh: f.nameZh,
+          nameEn: f.nameEn || f.nameZh,
+          aliases: [],
+          cas: f.cas || '',
+          category: (f.category as SubstanceEntryWithSource['category']) || '有机原料',
+          formula: f.formula || '',
+          mw: f.mw || 0,
+          smiles: f.smiles,
+          mpC: '—',
+          bpC: '—',
+          density: '—',
+          solubility: '—',
+          ghsHazards: [],
+          safetyTips: '',
+          typicalUses: '已收藏常用物质',
+          source: 'custom' as const,
+        }));
+    }
+    return searchLocalSubstances(query, 'all');
+  }, [query, favoritesOnly, subRev, favoriteSubstances]);
+
+  const primaryMatchedLocalList = useMemo(
+    () =>
+      isFilterEmpty(filter)
+        ? baseLocalList
+        : baseLocalList.filter((item) => matchesPrimaryTaxonomyFilter(item, filter)),
+    [baseLocalList, filter]
+  );
+
+  const dynamicSubcategories = useMemo(
+    () => computeDynamicSubcategories(primaryMatchedLocalList, filter),
+    [primaryMatchedLocalList, filter]
+  );
+
+  const localList = useMemo(
+    () =>
+      filter.subcategories.length === 0
+        ? primaryMatchedLocalList
+        : primaryMatchedLocalList.filter((item) => matchesFullTaxonomyFilter(item, filter)),
+    [primaryMatchedLocalList, filter]
+  );
 
   const qTrim = query.trim();
   const qLower = qTrim.toLowerCase();
@@ -88,9 +157,12 @@ export const EncyclopediaModal: React.FC = () => {
     setSqliteLoading(true);
     const tierMode = hasTier1Db ? 'tier1_only' : 'tier0_first';
     const timer = setTimeout(() => {
-      void searchSqliteSubstances(qTrim, category, 60, tierMode).then((rows) => {
+      void searchSqliteSubstances(qTrim, 'all', 120, tierMode).then((rows) => {
         if (cancelled) return;
-        setSqliteList(rows);
+        const filtered = isFilterEmpty(filter)
+          ? rows
+          : rows.filter((item) => matchesFullTaxonomyFilter(item, filter));
+        setSqliteList(filtered.slice(0, 60));
         setSqliteLoading(false);
       });
     }, 180);
@@ -98,7 +170,7 @@ export const EncyclopediaModal: React.FC = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [shouldQueryTier1, qTrim, category, hasTier1Db]);
+  }, [shouldQueryTier1, qTrim, filter, hasTier1Db]);
 
   // 合并 Tier 0 内存库与 Tier 1 SQLite 扩充库（按 id / CAS 去重，Tier 0 始终置顶）
   const mergedOfflineList: SubstanceEntryWithSource[] = useMemo(() => {
@@ -233,41 +305,37 @@ export const EncyclopediaModal: React.FC = () => {
         )}
 
         <div className="p-3 border-b border-slate-800 space-y-2 bg-slate-950/50">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              {...searchInputProps}
-              placeholder="按中英文名、缩写、CAS 号、分子式或用途搜索（如 DMSO、67-68-5、mCPBA）"
-              className="cb-search-input w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
-            />
-          </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                {...searchInputProps}
+                placeholder="按中英文名、缩写、CAS 号、分子式或用途搜索（如 DMSO、67-68-5、mCPBA）"
+                className="cb-search-input w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-700 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              />
+            </div>
             <button
               type="button"
-              onClick={() => setCategory('all')}
-              className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                category === 'all'
-                  ? 'cb-block-active font-semibold'
+              onClick={() => setFavoritesOnly((v) => !v)}
+              aria-pressed={favoritesOnly}
+              className={`px-2.5 py-1.5 border inline-flex items-center gap-1 shrink-0 transition-colors ${
+                favoritesOnly
+                  ? 'bg-amber-600 text-white border-amber-600 font-semibold'
                   : 'cb-btn-secondary'
               }`}
+              title={favoritesOnly ? '点击取消仅看收藏夹' : '只看收藏夹'}
             >
-              全部
+              <Star className="w-3.5 h-3.5" fill={favoritesOnly || favoriteSubstances.length > 0 ? 'currentColor' : 'none'} />
+              {favoriteSubstances.length > 0 && (
+                <span className="font-mono text-[10px]">{favoriteSubstances.length}</span>
+              )}
             </button>
-            {SUBSTANCE_CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setCategory(cat)}
-                className={`px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors ${
-                  category === cat
-                    ? 'cb-block-active font-semibold'
-                    : 'cb-btn-secondary'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
           </div>
+          <SubstanceFilterBar
+            filter={filter}
+            onChange={setFilter}
+            dynamicSubcategories={dynamicSubcategories}
+          />
         </div>
 
         <div className="flex-1 min-h-0 grid grid-cols-12 overflow-hidden">
