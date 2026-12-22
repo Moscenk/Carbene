@@ -74,18 +74,25 @@ export function getSubstanceCardProfiles(entry: SubstanceEntry): SubstanceDualCa
     entry.ghsHazards.some((h) => h.includes('遇水'));
   const isLightSensitive = /避光|光敏|过氧|棕色|卤素|钯|银|碘/.test(textAll);
 
+  const hasValid = (s?: string) => Boolean(s && s.trim() && s.trim() !== '—' && s.trim() !== '-');
+  const mpLabel = hasValid(entry.mpC) ? entry.mpC : '';
+  const bpLabel = hasValid(entry.bpC) ? entry.bpC : '';
+  const mpBpClause = [mpLabel ? `熔点 ${mpLabel}` : '', bpLabel ? `沸点 ${bpLabel}` : '']
+    .filter(Boolean)
+    .join('，');
+
   let fillColor = physicalState === 'liquid' ? '#dbeafe' : physicalState === 'gas' ? '#e0f2fe' : '#f1f5f9';
   let accentColor = physicalState === 'liquid' ? '#93c5fd' : '#cbd5e1';
-  if (/铜|cu/.test(entry.formula.toLowerCase())) {
+  if (/Cu(?![a-z])/.test(entry.formula)) {
     fillColor = '#3b82f6';
     accentColor = '#93c5fd';
-  } else if (/铁|fe/.test(entry.formula.toLowerCase()) || /钯|pd/.test(entry.formula.toLowerCase())) {
+  } else if (/Fe(?![a-z])|Pd(?![a-z])/.test(entry.formula)) {
     fillColor = '#eab308';
     accentColor = '#fde047';
-  } else if (/碘|i2|高锰酸|mno4/.test(textAll)) {
+  } else if (/\bi2\b|碘单质|碘水|碘蒸气|高锰酸|mno4/.test(textAll) || /^I2$/.test(entry.formula.trim())) {
     fillColor = '#581c87';
     accentColor = '#a855f7';
-  } else if (/溴|br2/.test(textAll)) {
+  } else if (/\bbr2\b|液溴|溴水|溴单质/.test(textAll) || /^Br2$/.test(entry.formula.trim())) {
     fillColor = '#991b1b';
     accentColor = '#ef4444';
   }
@@ -116,12 +123,12 @@ export function getSubstanceCardProfiles(entry: SubstanceEntry): SubstanceDualCa
 
   const sceneCaption =
     physicalState === 'gas'
-      ? `高压钢瓶中储存的 ${entry.nameZh} 气体（沸点 ${entry.bpC}），通风橱控流使用`
+      ? `高压钢瓶中储存的 ${entry.nameZh} 气体${bpLabel ? `（沸点 ${bpLabel}）` : ''}，通风橱控流使用`
       : physicalState === 'liquid'
         ? isFuming
-          ? `烧杯/试剂瓶中易挥发并伴随酸雾的液态 ${entry.nameZh}（沸点 ${entry.bpC}）`
-          : `试剂瓶中澄明流动的液态 ${entry.nameZh}（熔点 ${entry.mpC}，沸点 ${entry.bpC}）`
-        : `广口瓶中形态稳定的固态 ${entry.nameZh}（熔点 ${entry.mpC}）`;
+          ? `烧杯/试剂瓶中易挥发并伴随酸雾的液态 ${entry.nameZh}${bpLabel ? `（沸点 ${bpLabel}）` : ''}`
+          : `试剂瓶中澄明流动的液态 ${entry.nameZh}${mpBpClause ? `（${mpBpClause}）` : ''}`
+        : `广口瓶中形态稳定的固态 ${entry.nameZh}${mpLabel ? `（熔点 ${mpLabel}）` : ''}`;
 
   const hasAromatic = /[a-z]/.test(entry.smiles.replace(/Cl|Br|Si|Na|Li|Pd|Cu|Fe|Mg|Zn|Al|Sn|Mn|Cr|Ni|Pt|Au|Ag|Ca|Ba|Ti|Zr/g, ''));
   const hasCarbonyl = /C\(=O\)|O=C/.test(entry.smiles);
@@ -136,7 +143,7 @@ export function getSubstanceCardProfiles(entry: SubstanceEntry): SubstanceDualCa
 
   const hybridization = hasAromatic || hasCarbonyl ? '混合 sp² / sp³ 杂化' : '主要为 sp³ 杂化';
   const polarity =
-    hasOHorNH || entry.pka
+    hasOHorNH || hasValid(entry.pka)
       ? '中等至强极性（具氢键给/受体或显著偶极）'
       : hasHalogen
         ? '弱至中等极性（含极化碳-卤或杂原子-卤键）'
@@ -154,6 +161,10 @@ export function getSubstanceCardProfiles(entry: SubstanceEntry): SubstanceDualCa
             : '共价键极性分布决定其溶剂化能力与反应选择性';
 
   const reactiveSites = entry.typicalUses || '按官能团极性与空间位阻参与对应反应';
+  const extraParts = [
+    hasValid(entry.density) ? `密度 ${entry.density}` : '',
+    hasValid(entry.pka) ? `pKa ${entry.pka}` : '',
+  ].filter(Boolean);
 
   return {
     macro: {
@@ -168,7 +179,7 @@ export function getSubstanceCardProfiles(entry: SubstanceEntry): SubstanceDualCa
       odor: physicalState === 'liquid' ? '具特征性化学气味，请避免直接嗅闻' : '轻微或无明显气味（操作需防粉尘吸入）',
       airWaterBehavior: entry.solubility,
       storage: entry.safetyTips || '阴凉干燥处密封保存，远离火源与不相容试剂',
-      extraPhysical: `密度 ${entry.density}${entry.pka ? `；pKa ${entry.pka}` : ''}`,
+      extraPhysical: extraParts.length > 0 ? extraParts.join('；') : undefined,
     },
     micro: {
       geometry,

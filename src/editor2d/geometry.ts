@@ -932,33 +932,78 @@ export function expandGraphHydrogensForDisplay(
             posMap.set(wId, [Math.round(nx * 10) / 10, Math.round(ny * 10) / 10]);
           }
 
-          // × 字 45° 季碳延长臂严格水平对称外展（左两臂 180°、右两臂 0°）：
-          // 消除 OCL 原始输入角微差造成的左右不对称，并将上下成对基团间距从 0.896L 提升至 √2·L ≈ 1.414L
-          if (isXCross4 && b.size >= 2 && !b.hasRing) {
-            const childIds = (adj.get(b.nbId) ?? []).filter((id) => id !== hubId && b.sub.includes(id));
-            if (childIds.length > 0) {
-              const desiredOutAng = Math.cos(targetAng) >= 0 ? 0 : Math.PI;
-              let cdx = 0;
-              let cdy = 0;
-              for (const cid of childIds) {
-                const cp = posMap.get(cid)!;
-                cdx += cp[0] - newNbX;
-                cdy += cp[1] - newNbY;
+          // 1) 线性 sp 配体/炔基/氰基/羰基（如 C(C#N)4、Fe(CO)5、[Fe(CN)6]4-、[Mo(CN)8]4-）：
+          //    强制远端键与 hub -> nb 同轴共线（180° 直线），避免 OCL 原始弯角造成 7°–45° 折弯
+          const childIds = (adj.get(b.nbId) ?? []).filter((id) => id !== hubId && b.sub.includes(id));
+          const bondOrderBetween = (u: number, v: number): number => {
+            const found = bonds.find((e) => (e.from === u && e.to === v) || (e.from === v && e.to === u));
+            return found?.order ?? 1;
+          };
+          const isLinearSpArm =
+            childIds.length === 1 &&
+            (bondOrderBetween(b.nbId, childIds[0]) >= 3 ||
+              (bondOrderBetween(hubId, b.nbId) === 2 && bondOrderBetween(b.nbId, childIds[0]) === 2));
+
+          if (isLinearSpArm) {
+            const cp = posMap.get(childIds[0])!;
+            const cdx = cp[0] - newNbX;
+            const cdy = cp[1] - newNbY;
+            if (Math.hypot(cdx, cdy) > 1e-3) {
+              const rotChild = targetAng - Math.atan2(cdy, cdx);
+              const cosR = Math.cos(rotChild);
+              const sinR = Math.sin(rotChild);
+              for (const wId of b.sub) {
+                if (wId === b.nbId) continue;
+                const wp = posMap.get(wId)!;
+                const vx = wp[0] - newNbX;
+                const vy = wp[1] - newNbY;
+                const mx = newNbX + vx * cosR - vy * sinR;
+                const my = newNbY + vx * sinR + vy * cosR;
+                posMap.set(wId, [Math.round(mx * 10) / 10, Math.round(my * 10) / 10]);
               }
-              cdx /= childIds.length;
-              cdy /= childIds.length;
-              if (Math.hypot(cdx, cdy) > 1e-3) {
-                const rotChild = desiredOutAng - Math.atan2(cdy, cdx);
-                const cosR = Math.cos(rotChild);
-                const sinR = Math.sin(rotChild);
-                for (const wId of b.sub) {
-                  if (wId === b.nbId) continue;
-                  const wp = posMap.get(wId)!;
-                  const vx = wp[0] - newNbX;
-                  const vy = wp[1] - newNbY;
-                  const mx = newNbX + vx * cosR - vy * sinR;
-                  const my = newNbY + vx * sinR + vy * cosR;
-                  posMap.set(wId, [Math.round(mx * 10) / 10, Math.round(my * 10) / 10]);
+            }
+          } else if (isXCross4 && b.size >= 2 && !b.hasRing && childIds.length > 0) {
+            // 2) × 字 45° 季碳非直线延长臂严格水平对称外展（左两臂 180°、右两臂 0°）：
+            //    消除 OCL 原始输入角微差造成的左右不对称，并将上下成对基团间距从 0.896L 提升至 √2·L ≈ 1.414L
+            const desiredOutAng = Math.cos(targetAng) >= 0 ? 0 : Math.PI;
+            let cdx = 0;
+            let cdy = 0;
+            for (const cid of childIds) {
+              const cp = posMap.get(cid)!;
+              cdx += cp[0] - newNbX;
+              cdy += cp[1] - newNbY;
+            }
+            cdx /= childIds.length;
+            cdy /= childIds.length;
+            if (Math.hypot(cdx, cdy) > 1e-3) {
+              const rotChild = desiredOutAng - Math.atan2(cdy, cdx);
+              const cosR = Math.cos(rotChild);
+              const sinR = Math.sin(rotChild);
+              for (const wId of b.sub) {
+                if (wId === b.nbId) continue;
+                const wp = posMap.get(wId)!;
+                const vx = wp[0] - newNbX;
+                const vy = wp[1] - newNbY;
+                const mx = newNbX + vx * cosR - vy * sinR;
+                const my = newNbY + vx * sinR + vy * cosR;
+                posMap.set(wId, [Math.round(mx * 10) / 10, Math.round(my * 10) / 10]);
+              }
+            }
+            // 多原子延长臂（如 C(CH2CH2OH)4）：强制上下臂远离水平中轴向外镜像展开，消除对折碰撞
+            if (b.size >= 3) {
+              const childSet = new Set(childIds);
+              const distal = b.sub.filter((wId) => wId !== b.nbId && !childSet.has(wId));
+              if (distal.length > 0) {
+                const avgDy =
+                  distal.reduce((s, wId) => s + (posMap.get(wId)![1] - newNbY), 0) / distal.length;
+                const isUpper = Math.sin(targetAng) < -0.1;
+                const isLower = Math.sin(targetAng) > 0.1;
+                if ((isUpper && avgDy > 0.5) || (isLower && avgDy < -0.5)) {
+                  for (const wId of b.sub) {
+                    if (wId === b.nbId) continue;
+                    const wp = posMap.get(wId)!;
+                    posMap.set(wId, [wp[0], Math.round((2 * newNbY - wp[1]) * 10) / 10]);
+                  }
                 }
               }
             }

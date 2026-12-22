@@ -363,7 +363,7 @@ export function estimateKineticBarrierBep(
     isocyanate_addition: [46.0, 0.25, 22.0],
     diels_alder_cycloaddition: [78.0, 0.25, 42.0],
     antiaromatic_instability: [20.0, 0.15, 10.0],
-    sn2_nucleophilic: [76.0, 0.40, 25.0],
+    sn2_nucleophilic: [96.0, 0.25, 45.0],
     eas_aromatic: [95.0, 0.50, 35.0],
     aromatic_halogenation: [106.0, 0.35, 76.0],
     aromatic_sulfonation: [96.0, 0.40, 72.0],
@@ -1229,19 +1229,40 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
         isIonicSalt = true;
       }
     }
-    if (a.atomic_num === 7 && a.formal_charge === -1 && nbs.some((e) => amap.get(e.to)?.atomic_num === 7)) {
-      // Azide N3- (共轭酸 HN3 的 pKa ≈ 4.65，常压沸点 37 °C 极易挥发)
-      isSn2Nucleophile = true;
-      isIonicSalt = true;
-      isAzide = true;
-      pkaConjAcid = Math.max(pkaConjAcid ?? -99, 4.65);
-    }
-    if (a.atomic_num === 7 && nbs.filter((e) => amap.get(e.to)?.atomic_num === 7 && e.order >= 2).length === 2) {
-      // 中央叠氮 N (=[N+]=)
-      isAzide = true;
-      isSn2Nucleophile = true;
-      isIonicSalt = true;
-      pkaConjAcid = Math.max(pkaConjAcid ?? -99, 4.65);
+    if (
+      a.atomic_num === 7 &&
+      ((a.formal_charge === -1 && nbs.some((e) => amap.get(e.to)?.atomic_num === 7)) ||
+        nbs.filter((e) => amap.get(e.to)?.atomic_num === 7 && e.order >= 2).length === 2)
+    ) {
+      // 仅识别游离叠氮阴离子 N3- 或 HN3（连通分量严格仅含 3 个 N 及可选 H），排除共价有机叠氮 R–N=[N+]=[N-]
+      const comp = new Set<number>([a.id]);
+      const q = [a.id];
+      let onlyNAndH = true;
+      let nCount = 1;
+      while (q.length > 0 && onlyNAndH) {
+        const cur = q.shift()!;
+        for (const e of adj.get(cur) ?? []) {
+          if (comp.has(e.to)) continue;
+          const nbZ = amap.get(e.to)?.atomic_num;
+          if (nbZ === 7) {
+            comp.add(e.to);
+            nCount += 1;
+            q.push(e.to);
+          } else if (nbZ === 1) {
+            comp.add(e.to);
+          } else {
+            onlyNAndH = false;
+            break;
+          }
+        }
+      }
+      if (onlyNAndH && nCount === 3) {
+        // Azide N3- (共轭酸 HN3 的 pKa ≈ 4.65，常压沸点 37 °C 极易挥发)
+        isSn2Nucleophile = true;
+        isIonicSalt = true;
+        isAzide = true;
+        pkaConjAcid = Math.max(pkaConjAcid ?? -99, 4.65);
+      }
     }
 
     // 4e. Carbonyl, acyl halide, anhydride, carbonate/bicarbonate, and SN2 alkyl halide perception
@@ -1624,15 +1645,68 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
       donorSites.push({ atomId: a.id, atomicNum: a.atomic_num, role: 'pi_donor', score: piScore, rationale: piRationale });
     }
 
-    // 显式/隐式酸性氢（O-H / S-H / H-X / 酸性 N-H / 任意正电荷 X-H+ 如 PyH+、NH4+、H3O+）纳入亲电质子转移受体位点
+    // 显式/隐式酸性氢（按原子局域官能团酸性打分，杜绝多官能团分子中误把脂肪胺 N-H 当作羧酸 -COOH 脱质子）
+    const heavyNbsForAcid = nbs.filter((e) => (amap.get(e.to)?.atomic_num ?? 0) > 1);
     const isCationicProtonDonor =
       a.formal_charge > 0 && [7, 8, 15, 16].includes(a.atomic_num) && hasHydrogenOn(a.id);
-    const isAcidicHeavyCarrier =
-      (a.atomic_num === 8 || a.atomic_num === 16 || a.atomic_num === 9 || a.atomic_num === 17 || a.atomic_num === 35 || a.atomic_num === 53 || (a.atomic_num === 7 && (pkaAcid ?? 99) <= 6)) &&
-      hasHydrogenOn(a.id);
-    if ((isAcidicHeavyCarrier && pkaAcid !== null && pkaAcid <= 11) || isCationicProtonDonor) {
-      const effPka = pkaAcid ?? (a.atomic_num === 8 ? -1 : a.atomic_num === 7 ? 5.2 : 4.0);
-      const protonScore = effPka <= 0 ? 0.96 : effPka <= 5.5 ? 0.90 : 0.78;
+    const isOxoAcidOH =
+      a.atomic_num === 8 &&
+      a.formal_charge === 0 &&
+      hasHydrogenOn(a.id) &&
+      heavyNbsForAcid.some((e) => {
+        const nb = amap.get(e.to);
+        if (!nb || ![6, 7, 15, 16, 17, 35, 53].includes(nb.atomic_num)) return false;
+        const nbEdges = adj.get(nb.id) ?? [];
+        return nbEdges.some((ne) => ne.to !== a.id && ne.order >= 2 && amap.get(ne.to)?.atomic_num === 8);
+      });
+    const isInorganicHX =
+      [9, 17, 35, 53].includes(a.atomic_num) && a.formal_charge === 0 && heavyNbsForAcid.length === 0 && hasHydrogenOn(a.id);
+    const isPhenolicOrEnolOH =
+      a.atomic_num === 8 &&
+      a.formal_charge === 0 &&
+      hasHydrogenOn(a.id) &&
+      heavyNbsForAcid.some((e) => {
+        const nb = amap.get(e.to);
+        if (!nb || nb.atomic_num !== 6) return false;
+        return Boolean(nb.is_aromatic) || (adj.get(nb.id) ?? []).some((ne) => ne.order >= 2 && amap.get(ne.to)?.atomic_num === 6);
+      });
+    const isThiolSH = a.atomic_num === 16 && a.formal_charge === 0 && hasHydrogenOn(a.id);
+    const isAcidicNH =
+      a.atomic_num === 7 &&
+      a.formal_charge === 0 &&
+      hasHydrogenOn(a.id) &&
+      heavyNbsForAcid.some((e) => {
+        const nb = amap.get(e.to);
+        if (!nb) return false;
+        if (nb.atomic_num === 7 && heavyNbsForAcid.length === 1) return true; // HN3
+        const nbEdges = adj.get(nb.id) ?? [];
+        if (nb.atomic_num === 6 && nbEdges.some((ne) => ne.order >= 2 && amap.get(ne.to)?.atomic_num === 16)) return true; // HNCS
+        if (nb.atomic_num === 6 && nbEdges.some((ne) => ne.order >= 2 && amap.get(ne.to)?.atomic_num === 8)) return true; // imide/amide
+        if (nb.atomic_num === 16 && nbEdges.some((ne) => ne.order >= 2 && amap.get(ne.to)?.atomic_num === 8)) return true; // sulfonamide
+        return false;
+      });
+    const isPlainAlcoholOH = a.atomic_num === 8 && a.formal_charge === 0 && hasHydrogenOn(a.id);
+
+    const localProtonScore =
+      isInorganicHX
+        ? 0.97
+        : isOxoAcidOH
+          ? (pkaAcid !== null && pkaAcid <= 0 ? 0.98 : 0.95)
+          : isCationicProtonDonor
+            ? 0.93
+            : isPhenolicOrEnolOH
+              ? 0.86
+              : isThiolSH
+                ? 0.84
+                : isAcidicNH
+                  ? 0.80
+                  : isPlainAlcoholOH && pkaAcid !== null && pkaAcid <= 11
+                    ? 0.72
+                    : a.atomic_num === 7 && a.is_aromatic && hasHydrogenOn(a.id) && pkaAcid !== null && pkaAcid <= 6
+                      ? 0.76
+                      : 0;
+
+    if (localProtonScore > 0) {
       const explicitHs = nbs.filter((e) => amap.get(e.to)?.atomic_num === 1);
       if (explicitHs.length > 0) {
         for (const eh of explicitHs) {
@@ -1640,7 +1714,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
             atomId: eh.to,
             atomicNum: 1,
             role: 'acidic_proton',
-            score: protonScore,
+            score: localProtonScore,
             rationale: isCationicProtonDonor ? '正电荷共轭酸质子（σ* X–H 质子转移受体）' : '酸性活性质子（质子转移受体）',
           });
         }
@@ -1649,7 +1723,7 @@ export function profileSpeciesLocal(node: CanvasNode): SpeciesReactivityProfileL
           atomId: a.id,
           atomicNum: 1,
           role: 'acidic_proton',
-          score: protonScore,
+          score: localProtonScore,
           rationale: isCationicProtonDonor ? '正电荷共轭酸质子（σ* X–H 质子转移受体）' : '酸性活性质子（质子转移受体）',
           displayLabel: `H(酸性${a.element || elementByNum(a.atomic_num).symbol}#${a.id}-H)`,
         });
@@ -3718,10 +3792,16 @@ export function evaluateMixtureReactivityLocal(
               base.title
             ) ?? undefined;
           }
+          const dpkaLabel = `${dpka >= 0 ? '+' : ''}${dpka.toFixed(1)}`;
+          const heteroNote = isNeatHeterogeneousTransfer ? '；无溶剂/固-液体系表观速率受溶解与传质控制' : '';
+          const thermoPhrase =
+            dpka > 0
+              ? `本征质子转移热力学自发（ΔG ≈ ${dg} kJ/mol，本征 ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol${heteroNote}）`
+              : `ΔpKa 接近平衡（受挥发或过量驱动）（ΔG ≈ ${dg} kJ/mol，本征 ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol${heteroNote}）`;
           pathways.push({
             title: isCyanideAcid
-              ? `剧烈酸碱质子转移（${acid.title} + ${base.title} → 逸出剧毒 HCN↑，ΔpKa ≈ +${dpka.toFixed(1)}）`
-              : `酸碱质子转移成盐（${acid.title} + ${base.title}，ΔpKa ≈ +${dpka.toFixed(1)}）`,
+              ? `剧烈酸碱质子转移（${acid.title} + ${base.title} → 逸出剧毒 HCN↑，ΔpKa ≈ ${dpkaLabel}）`
+              : `酸碱质子转移成盐（${acid.title} + ${base.title}，ΔpKa ≈ ${dpkaLabel}）`,
             reactionClass: 'acid_base',
             severity:
               isCyanideAcid || (isThiocyanateAcid && isConcH2so4)
@@ -3730,7 +3810,7 @@ export function evaluateMixtureReactivityLocal(
                   ? 'warning'
                   : 'info',
             confidenceTier: isThiocyanateAcid && isConcH2so4 ? 'competing' : 'high',
-            summary: `ΔpKa ≈ +${dpka.toFixed(1)}（水相参考尺度估算），本征质子转移热力学自发（ΔG ≈ ${dg} kJ/mol，本征 ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol；无溶剂/固-液体系表观速率受溶解与传质控制）${extraNote}。`,
+            summary: `ΔpKa ≈ ${dpkaLabel}（水相参考尺度估算），${thermoPhrase}${extraNote}。`,
             deltaGKjMol: dg,
             kinetics: kin,
             ...(ptProducts ? { products: ptProducts } : {}),
@@ -4087,7 +4167,18 @@ export function evaluateMixtureReactivityLocal(
               .replace(/\balcl3\b/gi, 'AlCl₃')
               .replace(/\bzncl2\b/gi, 'ZnCl₂')
           : undefined;
-        const halProds = buildAromaticHalogenationProducts(arNode.graph, arProf.title, halNode.graph, catTitle);
+        const catFormula = catTitle
+          ? catTitle
+              .replace(/三溴化铁/g, 'FeBr₃')
+              .replace(/三氯化铁/g, 'FeCl₃')
+              .replace(/三氯化铝/g, 'AlCl₃')
+              .replace(/三溴化铝/g, 'AlBr₃')
+              .replace(/氯化锌/g, 'ZnCl₂')
+              .replace(/溴化锌/g, 'ZnBr₂')
+              .replace(/氯化铜/g, 'CuCl₂')
+              .replace(/溴化铜/g, 'CuBr₂')
+          : undefined;
+        const halProds = buildAromaticHalogenationProducts(arNode.graph, arProf.title, halNode.graph, catFormula);
         if (halProds && halProds.length >= 2) {
           const dg = isCl2 ? -115 : -44;
           const kin = estimateKineticBarrierBep('aromatic_halogenation', dg, tempK);
@@ -4163,7 +4254,7 @@ export function evaluateMixtureReactivityLocal(
             confidenceTier: 'high',
             summary: isElementalPrecat
               ? `${lewisCatProf!.title}与${halProf.title}先原位反应生成真正路易斯酸催化剂 ${activePrecatFormula}（${precatEqStr}），再由 ${activePrecatFormula} 极化${halProf.title}形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${activePrecatFormula}（非游离 ${halSym}⁺），由${arProf.title}的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr），生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}${neatOpNote}）。`
-              : `${catTitle ? `路易斯酸催化剂 ${catTitle} 极化 ${halProf.title} 形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${catTitle}（非游离 ${halSym}⁺），由 ${arProf.title} 的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr）` : `${arProf.title} 强给电子基活化芳环，直接与 ${halProf.title} 发生亲电芳香取代（SEAr）`}，生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}；催化剂反应前后不消耗${mismatchNote}${neatOpNote}）。`,
+              : `${catFormula ? `路易斯酸催化剂 ${catTitle} 极化 ${halProf.title} 形成极化配合物 ${halSym}δ⁺–${halSym}δ⁻–${catFormula}（非游离 ${halSym}⁺），由 ${arProf.title} 的芳环 π 电子直接进攻其端基亲电卤原子发生亲电芳香取代（SEAr）` : `${arProf.title} 强给电子基活化芳环，直接与 ${halProf.title} 发生亲电芳香取代（SEAr）`}，生成${halProds[0].title}与 ${isCl2 ? 'HCl' : 'HBr'}（ΔG° ≈ ${dg} kJ/mol，ΔG‡ ≈ ${kin.deltaGDaggerKjMol} kJ/mol，${kin.halfLifeLabel}；催化剂反应前后不消耗${mismatchNote}${neatOpNote}）。`,
             deltaGKjMol: dg,
             kinetics: kin,
             participatingNodeIds: [arProf.id, halProf.id],

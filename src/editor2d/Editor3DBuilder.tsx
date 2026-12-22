@@ -36,6 +36,7 @@ import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { resolveTheme } from '../theme/themes';
 import { BOND_LEN, type CustomAtomDisplayOptions, type HydrogenDisplayMode } from './geometry';
 import { EditorHydrogenBar } from './EditorHydrogenBar';
+import { computeOctant, octantCursorClass, type OctantDir } from './navOctant';
 
 try {
   ($3Dmol as unknown as { setSyncSurface?: (v: boolean) => void }).setSyncSurface?.(true);
@@ -831,12 +832,27 @@ export const Editor3DBuilder: React.FC = () => {
   const [isRelaxing, setIsRelaxing] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [marqueeBox, setMarqueeBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [moveHoverDir, setMoveHoverDir] = useState<OctantDir | null>(null);
+  const [moveBirdseyeActive, setMoveBirdseyeActive] = useState<boolean>(false);
   const [xtbCacheVersion, setXtbCacheVersion] = useState<number>(0);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<$3Dmol.GLViewer | null>(null);
   const hasAutoZoomedRef = useRef<string | null>(null);
   const xtbImplicitHCacheRef = useRef<{ key: string; byParent: Map<number, Vec3[]> } | null>(null);
+  const moveHoldRef = useRef<{
+    active: boolean;
+    clientX: number;
+    clientY: number;
+    lastTs: number;
+    rafId: number | null;
+  }>({ active: false, clientX: 0, clientY: 0, lastTs: 0, rafId: null });
+  const moveRightRef = useRef<{
+    active: boolean;
+    savedView: number[];
+    isOverview: boolean;
+    timerId: number | null;
+  } | null>(null);
   const dragOpRef = useRef<{
     kind: 'marquee' | 'orbit' | 'move';
     startX: number;
@@ -848,6 +864,14 @@ export const Editor3DBuilder: React.FC = () => {
     moveIds?: Set<number>;
     latestMovedAtoms?: AtomNode[];
   } | null>(null);
+  const stopMoveHold = useCallback(() => {
+    const mh = moveHoldRef.current;
+    mh.active = false;
+    if (mh.rafId !== null) {
+      window.cancelAnimationFrame(mh.rafId);
+      mh.rafId = null;
+    }
+  }, []);
   const renderPreviewRef = useRef<((previewAtoms: AtomNode[]) => void) | null>(null);
   const stateRef = useRef({ mode, navMode, selectedZ, bondOrder, selectedAtomId, selectedAtomIds, graph });
   stateRef.current = { mode, navMode, selectedZ, bondOrder, selectedAtomId, selectedAtomIds, graph };
@@ -1228,9 +1252,9 @@ export const Editor3DBuilder: React.FC = () => {
       }
 
       // 100% 对齐主画布与 2D 底栏语义：
-      // - select（选择）：左键拖框选 / 点击编辑，右键旋转视角
-      // - pan（拖动）：左键旋转/拖动视角（3Dmol 原生），右键拖框选
-      // - move（移动）：左键在相机视平面内平移选中原子或整个分子，右键旋转视角
+      // - select（选择）：左键框选 / 点击编辑，Alt+左键平移选中原子或整分子，右键旋转视角
+      // - pan（拖动）：左键旋转/拖动视角（3Dmol 原生），右键框选
+      // - move（移动）：左键按住 8 象限连续平滑平移相机；右键短按瞬移居中；右键长按鸟瞰定位并着陆
       if (curNav === 'select') {
         if (e.button === 2) {
           e.preventDefault();
@@ -1238,26 +1262,7 @@ export const Editor3DBuilder: React.FC = () => {
           dragOpRef.current = { kind: 'orbit', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
           return;
         }
-        if (e.button === 0) {
-          dragOpRef.current = { kind: 'marquee', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
-          return;
-        }
-      } else if (curNav === 'pan') {
-        if (e.button === 2) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          dragOpRef.current = { kind: 'marquee', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
-          return;
-        }
-        return;
-      } else if (curNav === 'move') {
-        if (e.button === 2) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          dragOpRef.current = { kind: 'orbit', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
-          return;
-        }
-        if (e.button === 0 && curGraph.atoms.length > 0) {
+        if (e.button === 0 && e.altKey && curGraph.atoms.length > 0) {
           e.preventDefault();
           e.stopImmediatePropagation();
           const moveIds =
@@ -1278,12 +1283,84 @@ export const Editor3DBuilder: React.FC = () => {
           };
           return;
         }
+        if (e.button === 0) {
+          dragOpRef.current = { kind: 'marquee', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
+          return;
+        }
+      } else if (curNav === 'pan') {
+        if (e.button === 2) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          dragOpRef.current = { kind: 'marquee', startX: lx, startY: ly, lastX: lx, lastY: ly, moved: false };
+          return;
+        }
+        return;
+      } else if (curNav === 'move') {
+        if (e.button === 0) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const mh = moveHoldRef.current;
+          mh.active = true;
+          mh.clientX = e.clientX;
+          mh.clientY = e.clientY;
+          mh.lastTs = performance.now();
+          const step = (now: number) => {
+            if (!mh.active || !containerRef.current || !viewerRef.current) return;
+            const dt = Math.min(0.05, Math.max(0.004, (now - mh.lastTs) / 1000));
+            mh.lastTs = now;
+            const r = containerRef.current.getBoundingClientRect();
+            const oct = computeOctant(mh.clientX, mh.clientY, r);
+            if (oct) {
+              setMoveHoverDir(oct.dir);
+              const speed = 300 + oct.intensity * 820;
+              viewerRef.current.translate(-oct.ux * speed * dt, oct.uy * speed * dt, 0, false);
+              viewerRef.current.render();
+            }
+            mh.rafId = window.requestAnimationFrame(step);
+          };
+          if (mh.rafId !== null) window.cancelAnimationFrame(mh.rafId);
+          mh.rafId = window.requestAnimationFrame(step);
+          return;
+        }
+        if (e.button === 2) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const savedView = viewer.getView() ? [...viewer.getView()] : [];
+          const timerId = window.setTimeout(() => {
+            const mr = moveRightRef.current;
+            if (!mr || !mr.active || !viewerRef.current) return;
+            mr.isOverview = true;
+            setMoveBirdseyeActive(true);
+            viewerRef.current.zoomTo();
+            viewerRef.current.zoom(0.55);
+            viewerRef.current.render();
+          }, 220);
+          moveRightRef.current = {
+            active: true,
+            savedView,
+            isOverview: false,
+            timerId,
+          };
+          return;
+        }
       }
     };
     const onPointerMove = (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      if (stateRef.current.navMode === 'move') {
+        const oct = computeOctant(e.clientX, e.clientY, rect);
+        setMoveHoverDir(oct?.dir ?? null);
+        if (moveHoldRef.current.active) {
+          moveHoldRef.current.clientX = e.clientX;
+          moveHoldRef.current.clientY = e.clientY;
+          return;
+        }
+      } else if (moveHoverDir !== null) {
+        setMoveHoverDir(null);
+      }
+      if (moveRightRef.current?.active) return;
       const op = dragOpRef.current;
       if (!op) return;
-      const rect = el.getBoundingClientRect();
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
       const dxTotal = lx - op.startX;
@@ -1334,6 +1411,38 @@ export const Editor3DBuilder: React.FC = () => {
       }
     };
     const onPointerUp = (e: PointerEvent) => {
+      if (moveHoldRef.current.active) {
+        stopMoveHold();
+        e.stopImmediatePropagation();
+        return;
+      }
+      if (moveRightRef.current?.active) {
+        const mr = moveRightRef.current;
+        moveRightRef.current = null;
+        if (mr.timerId !== null) window.clearTimeout(mr.timerId);
+        e.stopImmediatePropagation();
+        const rect = el.getBoundingClientRect();
+        const lx = e.clientX - rect.left;
+        const ly = e.clientY - rect.top;
+        if (mr.isOverview) {
+          setMoveBirdseyeActive(false);
+          if (mr.savedView.length >= 8) {
+            viewer.setView(mr.savedView);
+          }
+          viewer.translate(rect.width / 2 - lx, -(rect.height / 2 - ly), 0, false);
+          viewer.render();
+        } else {
+          if (Math.hypot(rect.width / 2 - lx, rect.height / 2 - ly) < 24) {
+            viewer.zoomTo();
+            viewer.zoom(0.85);
+            setZoomPct3D(100);
+          } else {
+            viewer.translate(rect.width / 2 - lx, -(rect.height / 2 - ly), 0, false);
+          }
+          viewer.render();
+        }
+        return;
+      }
       const op = dragOpRef.current;
       if (!op) return;
       dragOpRef.current = null;
@@ -1408,6 +1517,19 @@ export const Editor3DBuilder: React.FC = () => {
     window.addEventListener('mousemove', onMouseMoveGuard, { capture: true });
     window.addEventListener('pointerup', onPointerUp, { capture: true });
     window.addEventListener('mouseup', onMouseUpGuard, { capture: true });
+    const onBlur = () => {
+      stopMoveHold();
+      if (moveRightRef.current?.timerId !== null && moveRightRef.current?.timerId !== undefined) {
+        window.clearTimeout(moveRightRef.current.timerId);
+      }
+      if (moveRightRef.current?.isOverview && moveRightRef.current.savedView.length >= 8) {
+        viewer.setView(moveRightRef.current.savedView);
+        viewer.render();
+        setMoveBirdseyeActive(false);
+      }
+      moveRightRef.current = null;
+    };
+    window.addEventListener('blur', onBlur);
 
     const ro = new ResizeObserver(() => {
       viewerRef.current?.resize();
@@ -1416,6 +1538,11 @@ export const Editor3DBuilder: React.FC = () => {
     ro.observe(el);
 
     return () => {
+      stopMoveHold();
+      if (moveRightRef.current?.timerId !== null && moveRightRef.current?.timerId !== undefined) {
+        window.clearTimeout(moveRightRef.current.timerId);
+      }
+      window.removeEventListener('blur', onBlur);
       el.removeEventListener('wheel', onUnifiedWheel, { capture: true });
       el.removeEventListener('contextmenu', onContextMenu, { capture: true });
       el.removeEventListener('pointerdown', onPointerDown, { capture: true });
@@ -1604,6 +1731,31 @@ export const Editor3DBuilder: React.FC = () => {
           setSelectedAtomIds([]);
           setSelectedAtomId(null);
         }
+      } else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(ev.key) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        const viewer = viewerRef.current;
+        if (viewer) {
+          ev.preventDefault();
+          const step = ev.shiftKey ? 180 : 90;
+          const dx = ev.key === 'ArrowRight' ? -step : ev.key === 'ArrowLeft' ? step : 0;
+          const dy = ev.key === 'ArrowDown' ? step : ev.key === 'ArrowUp' ? -step : 0;
+          viewer.translate(dx, dy, 0, false);
+          viewer.render();
+        }
+      } else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === 'v') {
+        ev.preventDefault();
+        setNavMode('select');
+      } else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === 'h') {
+        ev.preventDefault();
+        setNavMode('pan');
+      } else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === 'm') {
+        ev.preventDefault();
+        setNavMode('move');
+      } else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.toLowerCase() === 'f') {
+        ev.preventDefault();
+        viewerRef.current?.zoomTo();
+        viewerRef.current?.zoom(0.85);
+        viewerRef.current?.render();
+        setZoomPct3D(100);
       } else if (ev.key === 'Escape') {
         if (showTemplatesPopover) setShowTemplatesPopover(false);
         setSelectedAtomIds([]);
@@ -1714,9 +1866,21 @@ export const Editor3DBuilder: React.FC = () => {
         <div
           ref={containerRef}
           className={`w-full h-full ${
-            navMode === 'pan' ? 'cursor-grab active:cursor-grabbing' : navMode === 'move' ? 'cursor-move' : 'cursor-default'
+            navMode === 'pan'
+              ? 'cursor-grab active:cursor-grabbing'
+              : navMode === 'move'
+                ? octantCursorClass(moveHoverDir)
+                : 'cursor-default'
           }`}
         />
+        {moveBirdseyeActive && (
+          <div
+            data-layer="overlay"
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/60 text-sky-200 text-xs font-semibold shadow-lg backdrop-blur-md"
+          >
+            鸟瞰定位中 · 移动鼠标瞄准目标位置，松开右键立即着陆
+          </div>
+        )}
         {marqueeBox && (
           <div
             className="pointer-events-none absolute z-10 border border-dashed border-sky-400 bg-sky-400/15"
@@ -1825,7 +1989,7 @@ export const Editor3DBuilder: React.FC = () => {
           data-layer="toolbar"
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
-          className="cb-bauhaus-card absolute left-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 bg-slate-900"
+          className="cb-bauhaus-card cb-dock-left absolute left-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 bg-slate-900 max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar"
         >
           {(
             [
@@ -1882,16 +2046,16 @@ export const Editor3DBuilder: React.FC = () => {
           data-layer="toolbar"
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
-          className="cb-bauhaus-card absolute right-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 text-xs"
+          className="cb-bauhaus-card cb-dock-right absolute right-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 text-xs max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar"
         >
-          <div className="inline-flex items-center bg-[var(--cb-surface-alt)] p-0.5">
+          <div className="inline-flex items-center bg-[var(--cb-surface-alt)] p-0.5 shrink-0">
             <button
               type="button"
               onClick={() => setNavMode('select')}
               className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
                 navMode === 'select' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
               }`}
-              title="选择模式：左键框选或点击构建原子 · 右键旋转视角"
+              title="选择模式（V）：左键框选或点击构建原子 · Alt+左键平移原子 · 右键旋转视角"
             >
               <MousePointer2 className="w-3.5 h-3.5" />
               <span>选择</span>
@@ -1902,7 +2066,7 @@ export const Editor3DBuilder: React.FC = () => {
               className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
                 navMode === 'pan' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
               }`}
-              title="拖动模式：左键旋转/拖动画布视角 · 右键框选原子"
+              title="拖动模式（H）：左键旋转/拖动画布视角 · 右键框选原子"
             >
               <Hand className="w-3.5 h-3.5" />
               <span>拖动</span>
@@ -1913,7 +2077,7 @@ export const Editor3DBuilder: React.FC = () => {
               className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
                 navMode === 'move' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
               }`}
-              title="移动模式：左键在当前视平面内平移选中原子或整个分子 · 右键旋转视角"
+              title="移动模式（M）：左键按住 8 象限平滑平移相机 · 右键短按瞬移居中 · 右键长按鸟瞰定位着陆（↑↓←→ 方向键平移）"
             >
               <Move className="w-3.5 h-3.5" />
               <span>移动</span>

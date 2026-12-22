@@ -43,6 +43,7 @@ import {
   exportGraphAcsSvg,
   parseMolfileV2000,
 } from '../kernel/kernelBridge';
+import { computeOctant, octantCursorClass, type OctantDir } from './navOctant';
 import { graphToSmilesWorker, smilesTo2DMolfileWorker } from '../services/oclWorkerClient';
 import { attachTemplateToAtom, fuseTemplateToBond, stampTemplateAtPoint } from './templateFusion';
 import { useWorkspaceStore, type EditorTool } from '../store/useWorkspaceStore';
@@ -336,6 +337,8 @@ export const Editor2DCanvas: React.FC = () => {
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [navMode, setNavMode] = useState<Nav2DMode | null>(null);
   const [spacePressed, setSpacePressed] = useState<boolean>(false);
+  const [moveHoverDir, setMoveHoverDir] = useState<OctantDir | null>(null);
+  const [moveBirdseyeActive, setMoveBirdseyeActive] = useState<boolean>(false);
   const panDragRef = useRef<{
     pointerId: number;
     startClientX: number;
@@ -345,8 +348,33 @@ export const Editor2DCanvas: React.FC = () => {
     isRightButton: boolean;
     moved: boolean;
   } | null>(null);
+  const moveHoldRef = useRef<{
+    active: boolean;
+    clientX: number;
+    clientY: number;
+    lastTs: number;
+    rafId: number | null;
+  }>({ active: false, clientX: 0, clientY: 0, lastTs: 0, rafId: null });
+  const moveRightRef = useRef<{
+    active: boolean;
+    savedPan: { x: number; y: number };
+    savedZoom: number;
+    isOverview: boolean;
+    timerId: number | null;
+  } | null>(null);
+  const panZoomLatestRef = useRef<{ pan: { x: number; y: number }; zoom: number }>({ pan, zoom });
+  panZoomLatestRef.current = { pan, zoom };
   const suppressNextCtxMenuRef = useRef<boolean>(false);
   const autoCenteredNodeRef = useRef<string | null>(null);
+
+  const stopMoveHold = () => {
+    const mh = moveHoldRef.current;
+    mh.active = false;
+    if (mh.rafId !== null) {
+      window.cancelAnimationFrame(mh.rafId);
+      mh.rafId = null;
+    }
+  };
 
   const fitAtomsToViewport = (targetAtoms: AtomNode[]) => {
     const svg = svgRef.current;
@@ -397,10 +425,26 @@ export const Editor2DCanvas: React.FC = () => {
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === ' ') setSpacePressed(false);
     };
-    const onBlur = () => setSpacePressed(false);
+    const onBlur = () => {
+      setSpacePressed(false);
+      stopMoveHold();
+      if (moveRightRef.current?.timerId !== null && moveRightRef.current?.timerId !== undefined) {
+        window.clearTimeout(moveRightRef.current.timerId);
+      }
+      if (moveRightRef.current?.isOverview) {
+        setPan(moveRightRef.current.savedPan);
+        setZoom(moveRightRef.current.savedZoom);
+        setMoveBirdseyeActive(false);
+      }
+      moveRightRef.current = null;
+    };
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
     return () => {
+      stopMoveHold();
+      if (moveRightRef.current?.timerId !== null && moveRightRef.current?.timerId !== undefined) {
+        window.clearTimeout(moveRightRef.current.timerId);
+      }
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
@@ -710,6 +754,19 @@ export const Editor2DCanvas: React.FC = () => {
         setSpacePressed(true);
         return;
       }
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        const step = e.shiftKey ? 180 : 90;
+        const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+        const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+        setPan((prev) => ({ x: prev.x - dx, y: prev.y - dy }));
+        return;
+      }
       if (!e.ctrlKey && !e.metaKey && !e.altKey && hoveredAtomId === null && hoveredBondId === null) {
         const lk = e.key.toLowerCase();
         if (lk === 'h') {
@@ -897,6 +954,71 @@ export const Editor2DCanvas: React.FC = () => {
     blurActiveElementOutsideCanvas(editorHostRef.current);
     setCtxMenu(null);
 
+    // 移动模式（move）：100% 复刻主画布三态视窗操控
+    // - 左键按住：以画布中心划分 8 个 45° 象限，视窗向光标方向平滑巡航
+    // - 右键短按（<220ms）：瞬移居中到点击处
+    // - 右键长按（>=220ms）：进入全图鸟瞰，松开右键恢复原倍率并落点到光标位置
+    if (navMode === 'move' && !spacePressed) {
+      if (e.button === 0) {
+        e.preventDefault();
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        const mh = moveHoldRef.current;
+        mh.active = true;
+        mh.clientX = e.clientX;
+        mh.clientY = e.clientY;
+        mh.lastTs = performance.now();
+        const step = (now: number) => {
+          if (!mh.active || !svgRef.current) return;
+          const dt = Math.min(0.05, Math.max(0.004, (now - mh.lastTs) / 1000));
+          mh.lastTs = now;
+          const rect = svgRef.current.getBoundingClientRect();
+          const oct = computeOctant(mh.clientX, mh.clientY, rect);
+          if (oct) {
+            setMoveHoverDir(oct.dir);
+            const speed = 300 + oct.intensity * 820;
+            setPan((prev) => ({
+              x: prev.x - oct.ux * speed * dt,
+              y: prev.y - oct.uy * speed * dt,
+            }));
+          }
+          mh.rafId = window.requestAnimationFrame(step);
+        };
+        if (mh.rafId !== null) window.cancelAnimationFrame(mh.rafId);
+        mh.rafId = window.requestAnimationFrame(step);
+        return;
+      }
+      if (e.button === 2) {
+        e.preventDefault();
+        suppressNextCtxMenuRef.current = true;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        const savedPan = { ...pan };
+        const savedZoom = zoom;
+        const timerId = window.setTimeout(() => {
+          const mr = moveRightRef.current;
+          if (!mr || !mr.active) return;
+          mr.isOverview = true;
+          setMoveBirdseyeActive(true);
+          fitAtomsToViewport(graph.atoms);
+        }, 220);
+        moveRightRef.current = {
+          active: true,
+          savedPan,
+          savedZoom,
+          isOverview: false,
+          timerId,
+        };
+        return;
+      }
+    }
+
     // 拖动模式 (pan) 下右键框选，与主画布完全一致
     if (e.button === 2 && navMode === 'pan' && !spacePressed) {
       e.preventDefault();
@@ -930,16 +1052,6 @@ export const Editor2DCanvas: React.FC = () => {
 
     if (e.button !== 0) return;
     const [x, y] = clientToSvg(e);
-
-    if (navMode === 'move') {
-      if (graph.atoms.length > 0) {
-        if (selectedAtomIds.length === 0) {
-          setSelectedAtomIds(graph.atoms.map((a) => a.id));
-        }
-        setDragMove({ startX: x, startY: y, dx: 0, dy: 0 });
-      }
-      return;
-    }
 
     if (activeTemplate) {
       void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
@@ -990,7 +1102,7 @@ export const Editor2DCanvas: React.FC = () => {
   };
 
   const handleAtomPointerDown = (atom: AtomNode, e: React.PointerEvent) => {
-    if (spacePressed || navMode === 'pan' || e.button === 1 || e.button === 2) {
+    if (spacePressed || navMode === 'pan' || navMode === 'move' || e.button === 1 || e.button === 2) {
       return;
     }
     e.stopPropagation();
@@ -998,15 +1110,6 @@ export const Editor2DCanvas: React.FC = () => {
     if (e.button !== 0) return;
 
     const dispPos = getAtomDisplayPos(atom);
-
-    if (navMode === 'move') {
-      const [x, y] = clientToSvg(e);
-      if (!selectedAtomIds.includes(atom.id)) {
-        setSelectedAtomIds(collectConnectedComponentAtomIds(atom.id));
-      }
-      setDragMove({ startX: x, startY: y, dx: 0, dy: 0 });
-      return;
-    }
 
     if (activeTemplate) {
       void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
@@ -1071,19 +1174,12 @@ export const Editor2DCanvas: React.FC = () => {
   };
 
   const handleBondPointerDown = (bond: BondEdge, e: React.PointerEvent) => {
-    if (spacePressed || navMode === 'pan' || e.button === 1 || e.button === 2) {
+    if (spacePressed || navMode === 'pan' || navMode === 'move' || e.button === 1 || e.button === 2) {
       return;
     }
     e.stopPropagation();
     setCtxMenu(null);
     if (e.button !== 0) return;
-
-    if (navMode === 'move') {
-      const [x, y] = clientToSvg(e);
-      setSelectedAtomIds(collectConnectedComponentAtomIds(bond.from));
-      setDragMove({ startX: x, startY: y, dx: 0, dy: 0 });
-      return;
-    }
 
     if (activeTemplate) {
       void resolveTemplateGraph(activeTemplate.smiles).then((tplG) => {
@@ -1134,6 +1230,21 @@ export const Editor2DCanvas: React.FC = () => {
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (navMode === 'move' && !spacePressed && svgRef.current) {
+      const rect = svgRef.current.getBoundingClientRect();
+      const oct = computeOctant(e.clientX, e.clientY, rect);
+      setMoveHoverDir(oct?.dir ?? null);
+      if (moveHoldRef.current.active) {
+        moveHoldRef.current.clientX = e.clientX;
+        moveHoldRef.current.clientY = e.clientY;
+        return;
+      }
+    } else if (moveHoverDir !== null) {
+      setMoveHoverDir(null);
+    }
+    if (moveRightRef.current?.active) {
+      return;
+    }
     if (panDragRef.current) {
       const pd = panDragRef.current;
       const dx = e.clientX - pd.startClientX;
@@ -1196,6 +1307,51 @@ export const Editor2DCanvas: React.FC = () => {
   };
 
   const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (moveHoldRef.current.active) {
+      stopMoveHold();
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    if (moveRightRef.current?.active) {
+      const mr = moveRightRef.current;
+      moveRightRef.current = null;
+      if (mr.timerId !== null) window.clearTimeout(mr.timerId);
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      const rect = svgRef.current?.getBoundingClientRect();
+      if (mr.isOverview) {
+        setMoveBirdseyeActive(false);
+        if (rect) {
+          const { pan: curPan, zoom: curZoom } = panZoomLatestRef.current;
+          const wx = (e.clientX - rect.left - curPan.x) / curZoom;
+          const wy = (e.clientY - rect.top - curPan.y) / curZoom;
+          setZoom(mr.savedZoom);
+          setPan({
+            x: Math.round(rect.width / 2 - wx * mr.savedZoom),
+            y: Math.round(rect.height / 2 - wy * mr.savedZoom),
+          });
+        } else {
+          setZoom(mr.savedZoom);
+          setPan(mr.savedPan);
+        }
+      } else if (rect) {
+        const { pan: curPan, zoom: curZoom } = panZoomLatestRef.current;
+        const wx = (e.clientX - rect.left - curPan.x) / curZoom;
+        const wy = (e.clientY - rect.top - curPan.y) / curZoom;
+        setPan({
+          x: Math.round(rect.width / 2 - wx * curZoom),
+          y: Math.round(rect.height / 2 - wy * curZoom),
+        });
+      }
+      return;
+    }
     if (panDragRef.current) {
       const pd = panDragRef.current;
       panDragRef.current = null;
@@ -1471,7 +1627,7 @@ export const Editor2DCanvas: React.FC = () => {
   return (
     <div
       ref={editorHostRef}
-      className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col"
+      className="relative flex-1 min-h-0 w-full h-full bg-[var(--cb-canvas)] overflow-hidden flex flex-col"
     >
       {/* 顶部编辑器工具栏（与主画布 TopToolbar 视觉完全统一） */}
       <div
@@ -1792,7 +1948,7 @@ export const Editor2DCanvas: React.FC = () => {
           data-layer="toolbar"
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
-          className="cb-bauhaus-card absolute left-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 bg-slate-900"
+          className="cb-bauhaus-card cb-dock-left absolute left-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 bg-slate-900 max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar"
         >
           {BOND_TOOLS.map((t) => (
             <button
@@ -1857,9 +2013,9 @@ export const Editor2DCanvas: React.FC = () => {
           data-layer="toolbar"
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
-          className="cb-bauhaus-card absolute right-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 text-xs"
+          className="cb-bauhaus-card cb-dock-right absolute right-3 bottom-3 z-20 flex items-center gap-0.5 px-1.5 py-1 text-xs max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar"
         >
-          <div className="inline-flex items-center bg-[var(--cb-surface-alt)] p-0.5">
+          <div className="inline-flex items-center bg-[var(--cb-surface-alt)] p-0.5 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1893,7 +2049,7 @@ export const Editor2DCanvas: React.FC = () => {
               className={`inline-flex items-center gap-1 h-6 px-2 font-medium transition-colors ${
                 navMode === 'move' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
               }`}
-              title="移动模式（M）：左键拖动整块分子结构"
+              title="移动模式（M）：左键按住 8 象限平滑巡航 · 右键短按瞬移居中 · 右键长按全图鸟瞰着陆（↑↓←→ 方向键平移）"
             >
               <Move className="w-3.5 h-3.5" />
               <span>移动</span>
@@ -2052,13 +2208,22 @@ export const Editor2DCanvas: React.FC = () => {
           />
         )}
 
+        {moveBirdseyeActive && (
+          <div
+            data-layer="overlay"
+            className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-400/60 text-sky-200 text-xs font-semibold shadow-lg backdrop-blur-md"
+          >
+            鸟瞰定位中 · 移动鼠标瞄准目标位置，松开右键立即着陆
+          </div>
+        )}
+
         <svg
           ref={svgRef}
           className={`relative w-full h-full touch-none ${
             spacePressed || navMode === 'pan'
               ? 'cursor-grab active:cursor-grabbing'
               : navMode === 'move'
-                ? 'cursor-move'
+                ? octantCursorClass(moveHoverDir)
                 : activeTool === 'select' || navMode === 'select'
                   ? 'cursor-default'
                   : 'cursor-crosshair'
@@ -2067,6 +2232,7 @@ export const Editor2DCanvas: React.FC = () => {
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -2479,7 +2645,9 @@ export const Editor2DCanvas: React.FC = () => {
                   <div className="text-slate-400 font-semibold">键/工具与编辑</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">1 / 2 / 3</kbd> 悬停键改单/双/三键</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">W / D</kbd> 悬停键设楔形/虚线键</div>
-                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">V / B / K / E / Z</kbd> 框选/键/碳链/橡皮/苯环</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">V / H / M</kbd> 选择 / 拖动 / 移动（8 象限巡航·鸟瞰）</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">↑↓←→</kbd> 平移视图（Shift 加倍）· <kbd className="px-1 rounded bg-slate-800 font-mono">F</kbd> 居中</div>
+                  <div><kbd className="px-1 rounded bg-slate-800 font-mono">B / K / E / Z</kbd> 键 / 碳链 / 橡皮 / 苯环</div>
                   <div><kbd className="px-1 rounded bg-slate-800 font-mono">Ctrl+C / V</kbd> 复制SMILES/跨软件粘贴</div>
                 </div>
               </div>

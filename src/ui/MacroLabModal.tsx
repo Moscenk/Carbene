@@ -344,8 +344,11 @@ export const MacroLabModal: React.FC = () => {
                 </div>
               )}
 
-              {/* 动态装置 SVG */}
-              <div className="relative rounded-xl border border-[var(--cb-border)] bg-slate-950/95 p-3 flex items-center justify-center min-h-[250px] overflow-hidden">
+              {/* 动态装置 SVG（固定深色光学观测背景，避免浅色主题反色淹没玻璃器皿） */}
+              <div
+                className="relative rounded-xl border border-[var(--cb-border)] p-3 flex items-center justify-center min-h-[250px] overflow-hidden"
+                style={{ backgroundColor: '#0f172a' }}
+              >
                 <style>{`
                   @keyframes cbBubbleRise {
                     0% { transform: translateY(0px); opacity: 0.9; }

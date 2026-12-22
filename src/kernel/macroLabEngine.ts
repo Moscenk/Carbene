@@ -208,13 +208,13 @@ function interpolateHex(a: string, b: string, t: number): string {
 function inferStateColor(texts: string[], isSolidState: boolean): MacroColorSpec {
   const joined = texts.join(' ').toLowerCase();
   if (/kmno4|mno4|高锰酸/.test(joined)) return { hex: '#a21caf', label: '深紫红色 (MnO₄⁻)', opacity: 0.9 };
-  if (/br2|brbr|液溴|溴水|溴单质/.test(joined)) return { hex: '#b45309', label: '红棕色 (Br₂)', opacity: 0.88 };
+  if (/\bbr2\b|brbr|液溴|溴水|溴单质/.test(joined)) return { hex: '#b45309', label: '红棕色 (Br₂)', opacity: 0.88 };
   if (/k2cr2o7|cr2o7|重铬酸/.test(joined)) return { hex: '#ea580c', label: '橙红色 (Cr₂O₇²⁻)', opacity: 0.86 };
   if (/cr3\+|crcl3|铬\(iii\)/.test(joined)) return { hex: '#15803d', label: '蓝绿色 (Cr³⁺)', opacity: 0.82 };
   if (/cu2\+|cuso4|cucl2|硫酸铜|氯化铜|铜离子/.test(joined)) return { hex: '#0284c7', label: '天蓝色 (Cu²⁺)', opacity: 0.82 };
   if (/fe3\+|fecl3|febr3|氯化铁|溴化铁|硝酸铁/.test(joined)) return { hex: '#d97706', label: '棕黄色 (Fe³⁺)', opacity: 0.82 };
   if (/fe2\+|feso4|fecl2|硫酸亚铁|氯化亚铁/.test(joined)) return { hex: '#65a30d', label: '浅绿色 (Fe²⁺)', opacity: 0.72 };
-  if (/i2|碘单质|碘水/.test(joined)) return { hex: '#92400e', label: '棕褐色 (I₂)', opacity: 0.86 };
+  if (/\bi2\b|碘单质|碘水|碘蒸气/.test(joined)) return { hex: '#92400e', label: '棕褐色 (I₂)', opacity: 0.86 };
   if (/mno2|二氧化锰/.test(joined) && isSolidState) return { hex: '#334155', label: '灰黑混合粉末 (含 MnO₂)', opacity: 0.95 };
   if (/p4s3|三硫化四磷/.test(joined)) return { hex: '#ca8a04', label: '淡黄色晶粉 / 氧化体系', opacity: 0.86 };
   if (/no2|硝基苯|nitro/.test(joined)) return { hex: '#eab308', label: '淡黄色油状液', opacity: 0.78 };
@@ -510,8 +510,8 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
 
   const reactFormulas = reactItems.map((r) => r.formula);
   const prodFormulas = prodItems.map((p) => p.formula);
-  const reactTexts = reactItems.map((r) => `${r.title} ${r.formula} ${r.notes}`);
-  const prodTexts = prodItems.map((p) => `${p.title} ${p.formula} ${p.notes}`);
+  const reactNameTexts = reactItems.map((r) => `${r.title} ${r.formula}`);
+  const prodNameTexts = prodItems.map((p) => `${p.title} ${p.formula}`);
   const catTexts = catItems.map((c) => `${c.title} ${c.formula}`);
 
   // 判定是否为固相干法热分解（仅当存在固相氯酸盐/碳酸盐，或 neat 且无常见常温液态反应物时为固相干法）
@@ -524,7 +524,7 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
   const isSolidState =
     (hasHalateOrCarbonateSolid && !solventInfo.isAqueous) ||
     (solventInfo.isDry && !hasLiquidNeatReactant);
-  const isAqueous = solventInfo.isAqueous || reactFormulas.includes('H2O') || prodFormulas.includes('H2O');
+  const isAqueous = solventInfo.isAqueous || (solventKey === 'neat' && reactFormulas.includes('H2O'));
 
   // 1) 光化学辐照识别（条件波长 / 光照波段 / 边上光波卡）
   const hasPhotonCard =
@@ -613,10 +613,12 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
 
   // 检查是否未达热分解温度阈值，或当前条件引擎判定无反应
   let belowThresholdWarning: string | null = null;
+  let isTempThresholdBlock = false;
   if (reactFormulas.some((f) => f === 'ClKO3' || f === 'KClO3' || f === 'ClNaO3' || f === 'NaClO3')) {
     const hasCat = catItems.length > 0 || reactFormulas.some((f) => f === 'MnO2' || f === 'O2Mn' || f === 'Fe2O3' || f === 'CuO');
     const threshK = hasCat ? 430 : 650;
     if (targetTempK < threshK) {
+      isTempThresholdBlock = true;
       belowThresholdWarning = hasCat
         ? `当前浴温 ${targetTempC} °C (${Math.round(targetTempK)} K) 低于 MnO₂ 催化氯酸盐分解阈值（≥ 157 °C / 430 K），请调高温度后观察产氧`
         : `当前浴温 ${targetTempC} °C (${Math.round(targetTempK)} K) 低于氯酸盐无催化热分解阈值（≥ 377 °C / 650 K），请升温或加入 MnO₂ 催化剂`;
@@ -642,10 +644,11 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
   }
 
   // 现象识别：初态/终态颜色、气体、沉淀、pH（提前识别沉淀以校准离子沉淀活化能垒）
-  const initialColor = inferStateColor([...reactTexts, ...catTexts], isSolidState);
-  const finalColor = inferStateColor([...prodTexts, ...catTexts], isSolidState);
-  const gasEvolution = detectGasEvolution(prodTexts, prodFormulas, prodItems.map((p) => p.coeff));
-  const precipitate = detectPrecipitate(prodTexts, prodFormulas, isSolidState);
+  // 仅使用标题与分子式识别，避免备注 prose（如“隔绝氧气”“参考 KMnO4”）触发误报
+  const initialColor = inferStateColor([...reactNameTexts, ...catTexts], isSolidState);
+  const finalColor = inferStateColor([...prodNameTexts, ...catTexts], isSolidState);
+  const gasEvolution = detectGasEvolution(prodNameTexts, prodFormulas, prodItems.map((p) => p.coeff));
+  const precipitate = detectPrecipitate(prodNameTexts, prodFormulas, isSolidState);
   const phRange = estimateInitialAndFinalPh(reactFormulas, prodFormulas, isAqueous);
 
   const baseBarrierKj =
@@ -672,7 +675,11 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
   const kRate = Math.max(1e-8, Math.min(1e4, eyringPrefactor * Math.exp(exponent)));
   const rawHalfLifeSec = Math.LN2 / kRate;
   const halfLifeSec = belowThresholdWarning ? 1e7 : Math.max(0.15, Math.min(3600 * 12, rawHalfLifeSec));
-  const halfLifeLabel = belowThresholdWarning ? '极慢（未达温度阈值）' : formatMacroTime(halfLifeSec);
+  const halfLifeLabel = belowThresholdWarning
+    ? isTempThresholdBlock
+      ? '极慢（未达温度阈值）'
+      : '不反应（当前条件无可行路径）'
+    : formatMacroTime(halfLifeSec);
 
   // 自适应总模拟时长：~5.2 × t½（使曲线完整展现从 0% → 97% 演化！）
   const totalDurationSec = belowThresholdWarning
@@ -681,11 +688,12 @@ export function simulateMacroProcess(input: SimulateMacroInput): MacroProcessSna
   const timeUnit: MacroProcessSnapshot['timeUnit'] =
     totalDurationSec < 2 ? 'ms' : totalDurationSec < 120 ? 's' : totalDurationSec < 7200 ? 'min' : 'h';
 
-  // 平衡转化率（由 ΔG 决定）
-  const kEq = Math.exp(-(deltaGKjMol * 1000) / (R * targetTempK));
+  // 平衡转化率（由 ΔG 决定；使用 clamped logistic sigmoid 避免强放能时 Math.exp 溢出得到 NaN）
+  const rawExp = -(deltaGKjMol * 1000) / (R * targetTempK);
+  const fracEq = rawExp >= 40 ? 1 : rawExp <= -40 ? 0 : 1 / (1 + Math.exp(-rawExp));
   const eqConversionPct = belowThresholdWarning
     ? 0
-    : Math.round(Math.min(99.5, Math.max(5, (kEq / (1 + kEq)) * 100)) * 10) / 10;
+    : Math.round(Math.min(99.5, Math.max(0, fracEq * 100)) * 10) / 10;
 
   // 推荐装置
   const recommendedApparatus: MacroApparatusId =

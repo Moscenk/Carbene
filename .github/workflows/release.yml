@@ -166,7 +166,7 @@ jobs:
           releaseName: 'Carbene ${{ github.ref_name }}'
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}
           args: ${{ steps.tauri_args.outputs.args }}
 
       - name: Build macOS x64 bundle and upload to Release
@@ -181,7 +181,7 @@ jobs:
           releaseName: 'Carbene ${{ github.ref_name }}'
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-beta') }}
           args: --target x86_64-apple-darwin
 
       - name: Package & upload Windows 3-tier portable bundles (Lite / Standard / Extended)

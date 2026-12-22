@@ -2276,7 +2276,7 @@ function deduceUniverseSandboxReactionInner(
         { id: 1, z: 47, x: 222, y: 190, formal_charge: 1 },
         { id: 2, z: 17, x: 298, y: 190, formal_charge: -1, lone_pairs: 4 },
       ],
-      [{ id: 1, from: 1, to: 2, order: 1 }],
+      [],
       true
     );
     const clFormula = computeSummary(clSource.graph).formula;

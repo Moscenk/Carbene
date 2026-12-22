@@ -14,6 +14,7 @@ import {
   inspectSolventReagentConflicts,
 } from '../src/kernel/propertyReactivityEngine';
 import { simulateMacroProcess, formatMacroTime } from '../src/kernel/macroLabEngine';
+import { getSubstanceCardProfiles } from '../src/kernel/substanceCards';
 import { queryConstitutionalIsomers } from '../src/kernel/constitutionalIsomers';
 import { runWebApproxReactionPath, runWebApproxRefine } from '../src/kernel/webXtbApprox';
 import { formatCatalystDisplayName, partitionCatalystsContextual } from '../src/kernel/catalystRegistry';
@@ -10801,6 +10802,193 @@ async function runAsyncArchitectureTests() {
   } catch (err) {
     results.push({
       name: '回归测试 #144（4–10 配位 2D 相位/45°×对称外展 + IF₇ 零误报 + 单环与卡宾 IUPAC 命名）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #145（v1.0.0-rc.1 全面审计修复）：
+  // 1) 2D 几何多原子臂防撞与线性 sp 配体共线对齐（C(CH2CH2OH)4 / C(C#N)4 / [Mo(CN)8]4-）
+  // 2) Macro Lab 强放能无 NaN、无水副产水不误判水溶液、notes 备注不误触发气体/颜色
+  // 3) 反应引擎审计修复：AgCl 纯离子对（无 ClH）、共价有机叠氮不误判为 N3-、多官能团优先脱 -COOH、无 +- 排版、SN2 能垒校准、SEAr 分子式
+  // 4) 百科双卡配色与缺失字段清洗
+  try {
+    // (1) 2D Geometry
+    const dist2 = (a: { pos_2d: [number, number] }, b: { pos_2d: [number, number] }) =>
+      Math.hypot(a.pos_2d[0] - b.pos_2d[0], a.pos_2d[1] - b.pos_2d[1]);
+    const tetraOH = expandGraphHydrogensForDisplay(parseSmilesV08('OCCC(CCO)(CCO)CCO'), 'smart');
+    let minNonBond = Infinity;
+    const bondedSet = new Set(tetraOH.bonds.map((b) => `${Math.min(b.from, b.to)}-${Math.max(b.from, b.to)}`));
+    for (let i = 0; i < tetraOH.atoms.length; i++) {
+      for (let j = i + 1; j < tetraOH.atoms.length; j++) {
+        const u = tetraOH.atoms[i];
+        const v = tetraOH.atoms[j];
+        if (bondedSet.has(`${Math.min(u.id, v.id)}-${Math.max(u.id, v.id)}`)) continue;
+        minNonBond = Math.min(minNonBond, dist2(u, v));
+      }
+    }
+    if (!Number.isFinite(minNonBond) || minNonBond < 40) {
+      throw new Error(`C(CH2CH2OH)4 arm collision detected: minNonBond=${minNonBond.toFixed(1)}px`);
+    }
+
+    const angDiffDeg = (a: number, b: number) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+    for (const [label, smi] of [
+      ['C(C#N)4', 'N#CC(C#N)(C#N)C#N'],
+      ['[Mo(CN)8]4-', '[Mo-4](C#N)(C#N)(C#N)(C#N)(C#N)(C#N)(C#N)C#N'],
+    ] as const) {
+      const g = expandGraphHydrogensForDisplay(parseSmilesV08(smi), 'smart');
+      const hub = g.atoms.reduce((best, a) => {
+        const deg = g.bonds.filter((b) => b.from === a.id || b.to === a.id).length;
+        return deg > best.deg ? { a, deg } : best;
+      }, { a: g.atoms[0], deg: -1 }).a;
+      const byId = new Map(g.atoms.map((a) => [a.id, a]));
+      for (const b of g.bonds.filter((e) => e.from === hub.id || e.to === hub.id)) {
+        const nid = b.from === hub.id ? b.to : b.from;
+        const nb = byId.get(nid)!;
+        const nextBond = g.bonds.find((e) => (e.from === nid && e.to !== hub.id) || (e.to === nid && e.from !== hub.id));
+        if (!nextBond) continue;
+        const cid = nextBond.from === nid ? nextBond.to : nextBond.from;
+        const child = byId.get(cid)!;
+        const a1 = (Math.atan2(nb.pos_2d[1] - hub.pos_2d[1], nb.pos_2d[0] - hub.pos_2d[0]) * 180) / Math.PI;
+        const a2 = (Math.atan2(child.pos_2d[1] - nb.pos_2d[1], child.pos_2d[0] - nb.pos_2d[0]) * 180) / Math.PI;
+        if (angDiffDeg(a1, a2) > 2.5) {
+          throw new Error(`${label} linear sp ligand bent: hub->C=${a1.toFixed(1)}°, C->X=${a2.toFixed(1)}°`);
+        }
+      }
+    }
+
+    // (2) Macro Lab stability & precision
+    const mkNode = (id: string, title: string, smi: string, notes = '') => ({
+      id,
+      title,
+      x: 0,
+      y: 0,
+      notes,
+      graph: parseSmilesV08(smi),
+    });
+    const macroExerg = simulateMacroProcess({
+      reactants: [mkNode('mr1', '乙酸', 'CC(=O)O', '注意隔绝氧气，切勿混入 KMnO4'), mkNode('mr2', '乙醇', 'CCO')],
+      products: [mkNode('mp1', '乙酸乙酯', 'CCOC(=O)C'), mkNode('mp2', '水', 'O')],
+      conditions: { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'neat', tempK: 353.15 },
+      deduction: {
+        matched: true,
+        title: '酯化',
+        summary: 'test',
+        deltaGKjMol: -2000,
+        deltaGDaggerKjMol: 82,
+        newNodes: [],
+        newEdges: [],
+      },
+    });
+    if (!Number.isFinite(macroExerg.eqConversionPct) || macroExerg.timeline.some((p) => !Number.isFinite(p.conversionPct) || !Number.isFinite(p.tempC))) {
+      throw new Error(`MacroLab produced NaN for ΔG=-2000: eq=${macroExerg.eqConversionPct}`);
+    }
+    if (macroExerg.isAqueous) {
+      throw new Error('MacroLab neat esterification with H2O byproduct should NOT be marked aqueous');
+    }
+    if (macroExerg.initialColor.label.includes('MnO₄') || macroExerg.gasEvolution) {
+      throw new Error(`MacroLab notes prose leaked into color/gas: color=${macroExerg.initialColor.label}, gas=${macroExerg.gasEvolution?.formula}`);
+    }
+
+    // (3) Reaction engine audit fixes
+    const agno3 = mkNode('ag1', '硝酸银', '[Ag+].[O-][N+](=O)[O-]');
+    const nacl = mkNode('na1', '氯化钠', '[Na+].[Cl-]');
+    const agDed = deduceUniverseSandboxReaction([agno3, nacl], { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'water' });
+    const agclNode = agDed.newNodes.find((n) => n.title.includes('氯化银'));
+    if (!agclNode) throw new Error('AgNO3 + NaCl did not emit AgCl node');
+    const agclSum = computeSummary(agclNode.graph);
+    if (agclSum.formula.includes('H') || agclNode.graph.bonds.length > 0) {
+      throw new Error(`AgCl must be pure ionic pair [Ag+].[Cl-] with 0 covalent bonds, got formula=${agclSum.formula}, bonds=${agclNode.graph.bonds.length}`);
+    }
+
+    const orgAzideProf = profileSpeciesLocal(mkNode('oa1', '2-amino-4-azidopyridine', 'Nc1cc(N=[N+]=[N-])ccn1'));
+    if (orgAzideProf.isAzide) {
+      throw new Error('Covalent organic azide must NOT be classified as ionic azide N3-');
+    }
+
+    const aaNode = mkNode('aa1', 'N-allylcysteine', 'C=CCN[C@@H](CS)C(=O)O');
+    const aaProf = profileSpeciesLocal(aaNode);
+    const topAcid = [...aaProf.acceptorSites].filter((s) => s.role === 'acidic_proton').sort((x, y) => y.score - x.score)[0];
+    if (!topAcid || topAcid.atomicNum === 7) {
+      throw new Error(`Expected -COOH to outrank amine N-H, got topAcid=${JSON.stringify(topAcid)}`);
+    }
+    const carrierAtom = aaNode.graph.atoms.find((a) => a.id === topAcid.atomId);
+    if (carrierAtom?.atomic_num === 7) {
+      throw new Error('Amine N-H must NOT be selected as most acidic proton in amino acid');
+    }
+
+    const abEval = evaluateMixtureReactivityLocal(
+      [mkNode('tfa', '三氟乙酸', 'O=C(O)C(F)(F)F'), mkNode('kscn', '硫氰酸钾', '[K+].[S-]C#N')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'neat' }
+    );
+    for (const pw of abEval.pathways) {
+      if (pw.title.includes('+-') || pw.summary.includes('+-')) {
+        throw new Error(`Malformed "+-" in acid-base text: ${pw.title} | ${pw.summary}`);
+      }
+    }
+
+    const sn2Eval = evaluateMixtureReactivityLocal(
+      [mkNode('bu', '1-溴丁烷', 'CCCCBr'), mkNode('az', '叠氮化钠', '[Na+].[N-]=[N+]=[N-]')],
+      { ...DEFAULT_SANDBOX_CONDITIONS, solvent: 'dmso', tempK: 323.15 }
+    );
+    const sn2Pw = sn2Eval.pathways.find((p) => p.reactionClass === 'sn2_nucleophilic');
+    if (!sn2Pw || !sn2Pw.kinetics || sn2Pw.kinetics.deltaGDaggerKjMol < 75) {
+      throw new Error(`SN2 BEP barrier too low: ${JSON.stringify(sn2Pw?.kinetics)}`);
+    }
+
+    // (4) Encyclopedia dual cards
+    const brBzCard = getSubstanceCardProfiles({
+      id: 't-brbz',
+      nameZh: '溴苯',
+      nameEn: 'Bromobenzene',
+      aliases: [],
+      cas: '108-86-1',
+      category: '有机原料',
+      formula: 'C6H5Br',
+      mw: 157.01,
+      smiles: 'Brc1ccccc1',
+      mpC: '-30.8 °C',
+      bpC: '156 °C',
+      density: '1.495 g/cm³',
+      solubility: '不溶于水',
+      ghsHazards: [],
+      safetyTips: '避光',
+      typicalUses: '格氏试剂前体',
+    });
+    if (brBzCard.macro.fillColor === '#991b1b') {
+      throw new Error('Bromobenzene must NOT use elemental Br2 red-brown fill color');
+    }
+    const tier1Alkane = getSubstanceCardProfiles({
+      id: 't-alk',
+      nameZh: 'Octane',
+      nameEn: 'Octane',
+      aliases: [],
+      cas: '111-65-9',
+      category: '溶剂',
+      formula: 'C8H18',
+      mw: 114.23,
+      smiles: 'CCCCCCCC',
+      mpC: '—',
+      bpC: '—',
+      density: '—',
+      pka: '—',
+      solubility: '不溶于水',
+      ghsHazards: [],
+      safetyTips: '',
+      typicalUses: '',
+    });
+    if (tier1Alkane.macro.sceneCaption.includes('—') || tier1Alkane.micro.polarity.includes('中等至强极性')) {
+      throw new Error(`Tier 1 alkane card leaked placeholder or wrong polarity: ${tier1Alkane.macro.sceneCaption} | ${tier1Alkane.micro.polarity}`);
+    }
+
+    results.push({
+      name: '回归测试 #145（v1.0.0-rc.1：线性配体/多原子臂防撞 + MacroLab 数值稳健 + 反应引擎审计修复 + 百科双卡清洗）',
+      ok: true,
+      detail: `C(CH2CH2OH)4 min=${minNonBond.toFixed(1)}px | sp-linear<=2.5° | eqConv=${macroExerg.eqConversionPct}% | AgCl=${agclSum.formula}(0 bonds) | SN2 ΔG‡=${sn2Pw.kinetics.deltaGDaggerKjMol}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #145（v1.0.0-rc.1：线性配体/多原子臂防撞 + MacroLab 数值稳健 + 反应引擎审计修复 + 百科双卡清洗）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

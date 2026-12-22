@@ -981,13 +981,17 @@ export function tryBimolecularGraphCoupling(
       const alcSites = findAlcoholHydroxylSites(alcNode.graph);
       if (acidSite && alcSites.length > 0) {
         const ester = fuseTwoGraphs(acidNode.graph, acidSite.cId, acidSite.ohId, alcNode.graph, alcSites[0].oId, 1);
+        const esterFormula = computeSummary(ester).formula;
+        const esterTitle = systematicNodeTitle(ester, `酯产物 (${esterFormula})`);
         const h2o = makeSmallByproduct('bp-h2o-fischer', [[1, 8, 260, 190, 2]], []);
         return {
           matched: true,
-          title: `Fischer 酸催化酯化（${computeSummary(ester).formula} + H₂O）`,
-          summary: `在酸催化与加热（${Math.round(cond?.tempK ?? 353)} K）条件下，「${acidNode.title}」与「${alcNode.title}」发生可逆脱水酯化，生成酯（${computeSummary(ester).formula}）与水，100% 原子与电荷守恒。`,
+          title: `Fischer 酸催化酯化（${esterTitle} + H₂O）`,
+          summary: `在酸催化与加热（${Math.round(cond?.tempK ?? 353)} K）条件下，「${acidNode.title}」与「${alcNode.title}」发生可逆脱水酯化，生成 ${esterTitle} 与水（ΔG ≈ -4 kJ/mol，ΔG‡ ≈ 82 kJ/mol，100% 原子与电荷守恒）。`,
+          deltaGKjMol: -4,
+          deltaGDaggerKjMol: 82,
           newNodes: [
-            { tempKey: 'prod_fischer_ester', title: systematicNodeTitle(ester, `酯产物 (${computeSummary(ester).formula})`), notes: 'Fischer 酯化主产物', graph: ester },
+            { tempKey: 'prod_fischer_ester', title: esterTitle, notes: 'Fischer 酯化主产物', graph: ester },
             { tempKey: 'prod_h2o', title: '水 (H₂O)', notes: '酯化脱水副产物', graph: h2o },
           ],
           newEdges: [
