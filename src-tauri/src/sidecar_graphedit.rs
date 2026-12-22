@@ -163,14 +163,8 @@ fn load_or_get_graphedit_session(
     if needs_reload {
         let model_dir = onnx_path.parent();
         let env = get_ort_env(model_dir)?;
-        let session = Session::builder(env)
-            .map_err(|e| format!("创建 GraphEdit SessionBuilder 失败: {e}"))?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(|e| format!("配置 GraphEdit 优化级别失败: {e}"))?
-            .with_intra_threads(2)
-            .map_err(|e| format!("配置 GraphEdit 线程数失败: {e}"))?
-            .commit_from_file(onnx_path)
-            .map_err(|e| format!("加载 GraphEdit ONNX 模型失败 ({}): {e}", onnx_path.display()))?;
+        let (session, _used_gpu) =
+            crate::sidecar_rxn::build_onnx_session_with_accel(env, onnx_path, 2)?;
         *guard = Some(CachedGraphEditEngine {
             model_path: onnx_path.to_path_buf(),
             session,

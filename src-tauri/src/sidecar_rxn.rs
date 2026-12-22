@@ -32,10 +32,56 @@ pub fn get_onnx_hardware_accel() -> bool {
 }
 
 pub fn get_onnx_active_device() -> String {
-    active_device_slot()
+    let cur = active_device_slot()
         .lock()
         .map(|s| s.clone())
-        .unwrap_or_else(|_| "CPU".to_string())
+        .unwrap_or_else(|_| "CPU".to_string());
+    if cur == "CPU" && get_onnx_hardware_accel() && detect_dml_dll_support() {
+        return "GPU · DirectML (已就绪)".to_string();
+    }
+    cur
+}
+
+/// 统一构建 ONNX Session：Windows 开启硬件加速且检测到 DirectML DLL 时自动绑定 GPU DirectML EP，失败则安全回退 CPU
+pub(crate) fn build_onnx_session_with_accel(
+    env: &Environment,
+    path: &Path,
+    intra_threads: usize,
+) -> Result<(Session, bool), String> {
+    let try_dml = get_onnx_hardware_accel() && detect_dml_dll_support();
+    #[cfg(target_os = "windows")]
+    if try_dml {
+        let dml = ort::ep::DirectML::default().build();
+        if let Ok(sb) = Session::builder(env) {
+            if let Ok(sb) = sb.with_execution_providers([dml]) {
+                if let Ok(sb) = sb.with_optimization_level(GraphOptimizationLevel::Level3) {
+                    if let Ok(mut sb) = sb.with_intra_threads(intra_threads) {
+                        if let Ok(sess) = sb.commit_from_file(path) {
+                            if let Ok(mut dev) = active_device_slot().lock() {
+                                *dev = "GPU · DirectML".to_string();
+                            }
+                            return Ok((sess, true));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let _ = try_dml;
+    let sess = Session::builder(env)
+        .map_err(|e| format!("创建 SessionBuilder 失败: {e}"))?
+        .with_optimization_level(GraphOptimizationLevel::Level3)
+        .map_err(|e| format!("配置优化级别失败: {e}"))?
+        .with_intra_threads(intra_threads)
+        .map_err(|e| format!("配置线程数失败: {e}"))?
+        .commit_from_file(path)
+        .map_err(|e| format!("加载 ONNX 模型失败 ({}): {e}", path.display()))?;
+    if let Ok(mut dev) = active_device_slot().lock() {
+        if *dev != "GPU · DirectML" {
+            *dev = "CPU".to_string();
+        }
+    }
+    Ok((sess, false))
 }
 
 pub fn detect_dml_dll_support() -> bool {
@@ -404,36 +450,8 @@ fn load_or_get_engine(model_dir: &Path) -> Result<std::sync::MutexGuard<'static,
             .map(|n| (n.get() / 2).clamp(2, 6))
             .unwrap_or(4);
 
-        let use_gpu = get_onnx_hardware_accel() && detect_dml_dll_support();
-        let build_session = |path: &Path, try_dml: bool| -> Result<(Session, bool), String> {
-            #[cfg(target_os = "windows")]
-            if try_dml {
-                let dml = ort::ep::DirectML::default().build();
-                if let Ok(sb) = Session::builder(env) {
-                    if let Ok(sb) = sb.with_execution_providers([dml]) {
-                        if let Ok(sb) = sb.with_optimization_level(GraphOptimizationLevel::Level3) {
-                            if let Ok(mut sb) = sb.with_intra_threads(intra_threads) {
-                                if let Ok(sess) = sb.commit_from_file(path) {
-                                    return Ok((sess, true));
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            let sess = Session::builder(env)
-                .map_err(|e| format!("创建 SessionBuilder 失败: {e}"))?
-                .with_optimization_level(GraphOptimizationLevel::Level3)
-                .map_err(|e| format!("配置优化级别失败: {e}"))?
-                .with_intra_threads(intra_threads)
-                .map_err(|e| format!("配置线程数失败: {e}"))?
-                .commit_from_file(path)
-                .map_err(|e| format!("加载 ONNX 模型失败 ({}): {e}", path.display()))?;
-            Ok((sess, false))
-        };
-
-        let (encoder, enc_gpu) = build_session(&enc_path, use_gpu)?;
-        let (decoder, dec_gpu) = build_session(&dec_path, use_gpu)?;
+        let (encoder, enc_gpu) = build_onnx_session_with_accel(env, &enc_path, intra_threads)?;
+        let (decoder, dec_gpu) = build_onnx_session_with_accel(env, &dec_path, intra_threads)?;
         if let Ok(mut dev) = active_device_slot().lock() {
             *dev = if enc_gpu && dec_gpu {
                 "GPU · DirectML".to_string()

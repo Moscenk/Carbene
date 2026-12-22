@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Download, FolderOpen, Globe, Maximize, Monitor, Plus, RefreshCw, RotateCcw, Settings, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
+import { Check, Download, FolderOpen, Globe, Maximize, Monitor, Plus, RefreshCw, RotateCcw, Settings, SlidersHorizontal, Star, Trash2, Type, Upload, X, Zap } from 'lucide-react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { formatBytesCompact } from '../kernel/computeEngineScheduler';
 import { isMobileRuntime } from '../kernel/runtimeEdition';
@@ -722,6 +722,82 @@ export const ThemeModal: React.FC = () => {
             </div>
           </section>
 
+          {/* 画布与编辑设置（从计算与加速独立拆出） */}
+          {!isMobile && (
+          <section className="pt-3 border-t border-slate-800 space-y-2.5 text-xs">
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
+              画布与编辑设置
+            </div>
+            <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-col">
+                  <span className="text-slate-200">画布更新自动优化</span>
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
+                    修改分子后后台自动刷新 3D 构象与热力学缓存
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateComputeSettings({
+                      autoOptimizeOnCanvasUpdate: !computeSettings.autoOptimizeOnCanvasUpdate,
+                    })
+                  }
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors shrink-0 ${
+                    computeSettings.autoOptimizeOnCanvasUpdate
+                      ? 'cb-block-active'
+                      : 'cb-btn-secondary'
+                  }`}
+                >
+                  {computeSettings.autoOptimizeOnCanvasUpdate ? '开' : '关'}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-col">
+                  <span className="text-slate-200">每步绘制均规范化</span>
+                  <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
+                    2D 编辑器中每完成一步绘键/增删立即规范化并锚定当前原子，保持顺反与手性
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateComputeSettings({
+                      autoRegularizeOnEveryEdit: !computeSettings.autoRegularizeOnEveryEdit,
+                    })
+                  }
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors shrink-0 ${
+                    computeSettings.autoRegularizeOnEveryEdit
+                      ? 'cb-block-active'
+                      : 'cb-btn-secondary'
+                  }`}
+                >
+                  {computeSettings.autoRegularizeOnEveryEdit ? '开' : '关'}
+                </button>
+              </div>
+
+              <label className="flex items-center justify-between gap-2 text-slate-300 pt-0.5">
+                <span>自动优化最大原子数</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={300}
+                  value={computeSettings.autoOptimizeMaxAtoms}
+                  onChange={(e) =>
+                    updateComputeSettings({
+                      autoOptimizeMaxAtoms: Number(e.target.value) || 100,
+                      autoOptimizeMaxAtomsUserSet: true,
+                    })
+                  }
+                  className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
+                />
+              </label>
+            </div>
+          </section>
+          )}
+
           {/* 网络代理 */}
           {!isMobile && (
           <section className="pt-3 border-t border-slate-800 space-y-2.5">
@@ -962,64 +1038,31 @@ export const ThemeModal: React.FC = () => {
               {computeHardwareInfo && (
                 <span
                   className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] font-mono ${
-                    computeHardwareInfo.activeOnnxDevice.toLowerCase().includes('directml')
+                    computeHardwareInfo.activeOnnxDevice.toLowerCase().includes('directml') ||
+                    (computeHardwareInfo.dmlSupported && computeSettings.hardwareAccel)
                       ? 'cb-pill-success'
                       : 'cb-btn-secondary'
                   }`}
                 >
                   {computeHardwareInfo.activeOnnxDevice.toLowerCase().includes('directml')
-                    ? 'GPU · DirectML'
-                    : 'CPU'}
+                    ? computeHardwareInfo.activeOnnxDevice
+                    : computeHardwareInfo.dmlSupported && computeSettings.hardwareAccel
+                      ? 'GPU · DirectML (已就绪)'
+                      : computeHardwareInfo.dmlSupported
+                        ? 'CPU (已手动关闭 GPU)'
+                        : 'CPU (未检测到 DirectML DLL)'}
                 </span>
               )}
             </div>
 
             <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-200">画布更新自动优化</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateComputeSettings({
-                      autoOptimizeOnCanvasUpdate: !computeSettings.autoOptimizeOnCanvasUpdate,
-                    })
-                  }
-                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
-                    computeSettings.autoOptimizeOnCanvasUpdate
-                      ? 'cb-block-active'
-                      : 'cb-btn-secondary'
-                  }`}
-                >
-                  {computeSettings.autoOptimizeOnCanvasUpdate ? '开' : '关'}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
                 <div className="flex flex-col">
-                  <span className="text-slate-200">每步绘制均规范化</span>
+                  <span className="text-slate-200">ONNX 硬件加速 (GPU · DirectML)</span>
                   <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500">
-                    2D 编辑器中每完成一步绘键/增删立即规范化并锚定当前原子，保持顺反与手性
+                    加速本地 ReactionT5 / GraphEdit / GNN 神经模型推理（GFN2-xTB 为 CPU 量化程序）
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateComputeSettings({
-                      autoRegularizeOnEveryEdit: !computeSettings.autoRegularizeOnEveryEdit,
-                    })
-                  }
-                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors shrink-0 ${
-                    computeSettings.autoRegularizeOnEveryEdit
-                      ? 'cb-block-active'
-                      : 'cb-btn-secondary'
-                  }`}
-                >
-                  {computeSettings.autoRegularizeOnEveryEdit ? '开' : '关'}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-200">硬件加速</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -1027,7 +1070,7 @@ export const ThemeModal: React.FC = () => {
                       hardwareAccel: !computeSettings.hardwareAccel,
                     })
                   }
-                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors ${
+                  className={`px-2.5 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-semibold transition-colors shrink-0 ${
                     computeSettings.hardwareAccel ? 'cb-block-active' : 'cb-btn-secondary'
                   }`}
                 >
@@ -1035,45 +1078,26 @@ export const ThemeModal: React.FC = () => {
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-0.5">
-                <label className="flex items-center justify-between gap-2 text-slate-300">
-                  <span>自动优化最大原子数</span>
-                  <input
-                    type="number"
-                    min={5}
-                    max={300}
-                    value={computeSettings.autoOptimizeMaxAtoms}
-                    onChange={(e) =>
-                      updateComputeSettings({
-                        autoOptimizeMaxAtoms: Number(e.target.value) || 100,
-                        autoOptimizeMaxAtomsUserSet: true,
-                      })
-                    }
-                    className="w-16 px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 font-mono text-right text-[calc(0.6875rem*var(--cb-text-scale))]"
-                  />
-                </label>
-
-                <div className="flex items-center justify-between gap-2 text-slate-300">
-                  <span>线程调度模式</span>
-                  <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
-                    {([
-                      ['smart', '智能'],
-                      ['manual', '手动'],
-                    ] as const).map(([val, lbl]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        onClick={() => updateComputeSettings({ threadMode: val })}
-                        className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
-                          computeSettings.threadMode === val
-                            ? 'cb-block-active font-semibold'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
+              <div className="flex items-center justify-between gap-2 text-slate-300 pt-0.5">
+                <span>线程调度模式</span>
+                <div className="inline-flex rounded bg-slate-900 p-0.5 border border-slate-800">
+                  {([
+                    ['smart', '智能'],
+                    ['manual', '手动'],
+                  ] as const).map(([val, lbl]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => updateComputeSettings({ threadMode: val })}
+                      className={`px-2 py-0.5 rounded text-[calc(0.625rem*var(--cb-text-scale))] transition-colors ${
+                        computeSettings.threadMode === val
+                          ? 'cb-block-active font-semibold'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
                 </div>
               </div>
 

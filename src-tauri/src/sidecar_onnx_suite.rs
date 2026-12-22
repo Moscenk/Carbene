@@ -254,14 +254,8 @@ where
         .map_err(|_| "ONNX Suite 推理缓存锁异常".to_string())?;
     if !guard.contains_key(onnx_path) {
         let env = get_ort_env(onnx_path.parent())?;
-        let session = Session::builder(env)
-            .map_err(|e| format!("创建 ONNX SessionBuilder 失败: {e}"))?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(|e| format!("配置 ONNX 优化级别失败: {e}"))?
-            .with_intra_threads(2)
-            .map_err(|e| format!("配置 ONNX 线程数失败: {e}"))?
-            .commit_from_file(onnx_path)
-            .map_err(|e| format!("加载 ONNX 模型失败 ({}): {e}", onnx_path.display()))?;
+        let (session, _used_gpu) =
+            crate::sidecar_rxn::build_onnx_session_with_accel(env, onnx_path, 2)?;
         guard.insert(onnx_path.to_path_buf(), session);
     }
     let session = guard

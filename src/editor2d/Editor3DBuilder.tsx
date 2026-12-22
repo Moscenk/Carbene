@@ -14,8 +14,8 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Trash2,
+  Wand2,
 } from 'lucide-react';
 import { exportV2000Molfile } from '../kernel/dagAndExport';
 import { parseMolfileV2000 } from '../kernel/kernelBridge';
@@ -55,17 +55,21 @@ const STANDARD_BOND_ANGSTROM: Record<number, number> = {
 };
 
 const QUICK_ELEMENTS_3D: Array<{ z: number; symbol: string; name: string }> = [
+  { z: 1, symbol: 'H', name: '氢' },
   { z: 6, symbol: 'C', name: '碳' },
   { z: 7, symbol: 'N', name: '氮' },
   { z: 8, symbol: 'O', name: '氧' },
   { z: 9, symbol: 'F', name: '氟' },
   { z: 17, symbol: 'Cl', name: '氯' },
   { z: 35, symbol: 'Br', name: '溴' },
+  { z: 53, symbol: 'I', name: '碘' },
   { z: 15, symbol: 'P', name: '磷' },
   { z: 16, symbol: 'S', name: '硫' },
   { z: 5, symbol: 'B', name: '硼' },
   { z: 14, symbol: 'Si', name: '硅' },
+  { z: 11, symbol: 'Na', name: '钠' },
   { z: 26, symbol: 'Fe', name: '铁' },
+  { z: 29, symbol: 'Cu', name: '铜' },
   { z: 78, symbol: 'Pt', name: '铂' },
 ];
 
@@ -424,38 +428,110 @@ function project3DTo2D(atoms: AtomNode[]): AtomNode[] {
   });
 }
 
-/** 构造带有精确 3D 坐标的 V2000 Molfile 供 3Dmol.js 渲染 */
-function build3DMolfileFromGraph(graph: ChemGraph): string {
-  const atoms = graph.atoms;
-  const bonds = graph.bonds;
+const XH_BOND_ANGSTROM: Record<number, number> = {
+  5: 1.19,
+  6: 1.09,
+  7: 1.01,
+  8: 0.96,
+  9: 0.92,
+  14: 1.48,
+  15: 1.42,
+  16: 1.34,
+  17: 1.27,
+  35: 1.41,
+  53: 1.61,
+};
+
+function computeImplicitHFor3D(atom: AtomNode, bondOrderSum: number): number {
+  const z = atom.atomic_num;
+  const q = atom.formal_charge || 0;
+  const rad = atom.radical_electrons || 0;
+  let targetValence = 0;
+  if (z === 1) targetValence = q === 0 ? 1 : 0;
+  else if (z === 5) targetValence = q < 0 ? 4 : 3;
+  else if (z === 6) targetValence = Math.max(0, 4 - Math.abs(q));
+  else if (z === 7) targetValence = q > 0 ? 4 : q < 0 ? 2 : 3;
+  else if (z === 8) targetValence = q > 0 ? 3 : q < 0 ? 1 : 2;
+  else if (z === 9 || z === 17 || z === 35 || z === 53) targetValence = q === 0 ? 1 : 0;
+  else if (z === 14) targetValence = Math.max(0, 4 - Math.abs(q));
+  else if (z === 15) targetValence = q > 0 ? 4 : bondOrderSum > 3 ? 5 : 3;
+  else if (z === 16) targetValence = q < 0 ? 1 : bondOrderSum > 4 ? 6 : bondOrderSum > 2 ? 4 : 2;
+  else return 0;
+  return Math.max(0, Math.round(targetValence - bondOrderSum - rad));
+}
+
+/** 构造带有精确 3D 坐标的 V2000 Molfile 供 3Dmol.js 渲染（默认附带隐式氢原子，避免隐藏价态误导） */
+function build3DMolfileFromGraph(graph: ChemGraph, includeImplicitH = true): string {
+  const baseAtoms = graph.atoms;
+  const baseBonds = graph.bonds;
   const idToIdx = new Map<number, number>();
-  atoms.forEach((a, i) => idToIdx.set(a.id, i + 1));
+  baseAtoms.forEach((a, i) => idToIdx.set(a.id, i + 1));
+
+  const molAtoms: Array<{ sym: string; p: Vec3; charge: number }> = baseAtoms.map((a) => ({
+    sym: elementByNum(a.atomic_num)?.symbol ?? 'C',
+    p: getAtomPos3(a),
+    charge: a.formal_charge || 0,
+  }));
+  const molBonds: Array<{ i1: number; i2: number; order: number }> = [];
+  for (const b of baseBonds) {
+    const i1 = idToIdx.get(b.from);
+    const i2 = idToIdx.get(b.to);
+    if (!i1 || !i2) continue;
+    const order = b.is_aromatic ? 4 : b.order === 2 ? 2 : b.order === 3 ? 3 : 1;
+    molBonds.push({ i1, i2, order });
+  }
+
+  if (includeImplicitH) {
+    const allPos: Vec3[] = molAtoms.map((a) => a.p);
+    for (let idx = 0; idx < baseAtoms.length; idx++) {
+      const a = baseAtoms[idx];
+      let bondSum = 0;
+      const neighborDirs: Vec3[] = [];
+      const center = molAtoms[idx].p;
+      for (const b of baseBonds) {
+        if (b.from === a.id || b.to === a.id) {
+          bondSum += b.is_aromatic ? 1.5 : b.order || 1;
+          const otherId = b.from === a.id ? b.to : b.from;
+          const otherIdx = idToIdx.get(otherId);
+          if (otherIdx) {
+            neighborDirs.push(vSub(molAtoms[otherIdx - 1].p, center));
+          }
+        }
+      }
+      const hCount = computeImplicitHFor3D(a, bondSum);
+      if (hCount <= 0) continue;
+      const hLen = XH_BOND_ANGSTROM[a.atomic_num] ?? 1.09;
+      for (let h = 0; h < hCount; h++) {
+        const dir = computeBestVseprDirection(center, neighborDirs, allPos, hLen);
+        const hPos = vAdd(center, vScale(dir, hLen));
+        neighborDirs.push(vSub(hPos, center));
+        allPos.push(hPos);
+        molAtoms.push({ sym: 'H', p: hPos, charge: 0 });
+        molBonds.push({ i1: idx + 1, i2: molAtoms.length, order: 1 });
+      }
+    }
+  }
 
   const lines: string[] = [
     'Carbene3DBuilder',
     '  Carbene   3D',
     '',
-    `${String(atoms.length).padStart(3, ' ')}${String(bonds.length).padStart(3, ' ')}  0  0  0  0  0  0  0  0999 V2000`,
+    `${String(molAtoms.length).padStart(3, ' ')}${String(molBonds.length).padStart(3, ' ')}  0  0  0  0  0  0  0  0999 V2000`,
   ];
 
-  for (const a of atoms) {
-    const p = getAtomPos3(a);
-    const sym = (elementByNum(a.atomic_num)?.symbol ?? 'C').padEnd(3, ' ');
+  for (const a of molAtoms) {
+    const sym = a.sym.padEnd(3, ' ');
     lines.push(
-      `${p.x.toFixed(4).padStart(10, ' ')}${p.y.toFixed(4).padStart(10, ' ')}${p.z.toFixed(4).padStart(10, ' ')} ${sym} 0  0  0  0  0  0  0  0  0  0  0  0`
+      `${a.p.x.toFixed(4).padStart(10, ' ')}${a.p.y.toFixed(4).padStart(10, ' ')}${a.p.z.toFixed(4).padStart(10, ' ')} ${sym} 0  0  0  0  0  0  0  0  0  0  0  0`
     );
   }
 
-  for (const b of bonds) {
-    const i1 = idToIdx.get(b.from);
-    const i2 = idToIdx.get(b.to);
-    if (!i1 || !i2) continue;
-    const order = b.is_aromatic ? 4 : b.order === 2 ? 2 : b.order === 3 ? 3 : 1;
-    lines.push(`${String(i1).padStart(3, ' ')}${String(i2).padStart(3, ' ')}${String(order).padStart(3, ' ')}  0  0  0  0`);
+  for (const b of molBonds) {
+    lines.push(`${String(b.i1).padStart(3, ' ')}${String(b.i2).padStart(3, ' ')}${String(b.order).padStart(3, ' ')}  0  0  0  0`);
   }
 
-  const charged = atoms
-    .map((a, idx) => ({ idx: idx + 1, q: a.formal_charge || 0 }))
+  const charged = molAtoms
+    .map((a, idx) => ({ idx: idx + 1, q: a.charge }))
     .filter((item) => item.q !== 0);
   if (charged.length > 0) {
     const chunk = charged.slice(0, 8);
@@ -546,6 +622,7 @@ export const Editor3DBuilder: React.FC = () => {
   const [bondOrder, setBondOrder] = useState<1 | 2 | 3>(1);
   const [selectedAtomId, setSelectedAtomId] = useState<number | null>(null);
   const [showLabels, setShowLabels] = useState<boolean>(true);
+  const [showImplicitH, setShowImplicitH] = useState<boolean>(true);
   const [isRelaxing, setIsRelaxing] = useState<boolean>(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -744,7 +821,7 @@ export const Editor3DBuilder: React.FC = () => {
     [commitActiveGraphEdit, flashNotice]
   );
 
-  /** 借助 3D 构象引擎弛豫当前分子坐标并同步回 2D 投影 */
+  /** 借助 3D 构象引擎规范化当前分子坐标、质心归零居中并同步回 2D 投影 */
   const handleRelax3D = useCallback(async () => {
     if (!graph || graph.atoms.length < 2 || isRelaxing) return;
     setIsRelaxing(true);
@@ -761,17 +838,43 @@ export const Editor3DBuilder: React.FC = () => {
             }
             return a;
           });
-          const projected = project3DTo2D(updatedAtoms);
+          // 质心归零，确保规范化后分子严格居中于 3D 原点
+          let cx = 0;
+          let cy = 0;
+          let cz = 0;
+          for (const a of updatedAtoms) {
+            const p = getAtomPos3(a);
+            cx += p.x;
+            cy += p.y;
+            cz += p.z;
+          }
+          const n = Math.max(1, updatedAtoms.length);
+          cx /= n;
+          cy /= n;
+          cz /= n;
+          const centeredAtoms = updatedAtoms.map((a) => {
+            const p = getAtomPos3(a);
+            return {
+              ...a,
+              pos_3d: [
+                Number((p.x - cx).toFixed(4)),
+                Number((p.y - cy).toFixed(4)),
+                Number((p.z - cz).toFixed(4)),
+              ] as [number, number, number],
+            };
+          });
+          const projected = project3DTo2D(centeredAtoms);
+          hasAutoZoomedRef.current = null;
           commitActiveGraphEdit((draft) => {
             draft.atoms = projected;
           });
-          flashNotice('3D 构象弛豫与几何校验已完成');
+          flashNotice('3D 构象规范化已完成并自动居中');
         } else {
-          flashNotice('未能匹配弛豫坐标，已保留当前 3D 构型');
+          flashNotice('未能匹配规范化坐标，已保留当前 3D 构型');
         }
       }
     } catch {
-      flashNotice('3D 构象弛豫失败，请检查键合完整性');
+      flashNotice('3D 构象规范化失败，请检查键合完整性');
     } finally {
       setIsRelaxing(false);
     }
@@ -840,13 +943,20 @@ export const Editor3DBuilder: React.FC = () => {
       return;
     }
 
-    const mol3d = build3DMolfileFromGraph(graph);
+    const mol3d = build3DMolfileFromGraph(graph, showImplicitH);
     viewer.addModel(mol3d, 'mol');
     viewer.setStyle(
       {},
       {
         stick: { radius: 0.16, colorscheme: 'Jmol' },
         sphere: { scale: 0.34, colorscheme: 'Jmol' },
+      }
+    );
+    viewer.setStyle(
+      { elem: 'H' },
+      {
+        stick: { radius: 0.11, colorscheme: 'Jmol' },
+        sphere: { scale: 0.24, colorscheme: 'Jmol' },
       }
     );
 
@@ -888,8 +998,10 @@ export const Editor3DBuilder: React.FC = () => {
           : typeof atom?.serial === 'number'
             ? atom.serial - 1
             : -1;
-      if (idx >= 0) {
+      if (idx >= 0 && idx < graph.atoms.length) {
         handleAtomClick3D(idx);
+      } else if (idx >= graph.atoms.length) {
+        flashNotice('此为自动补全的隐式氢；提高键级会自动消除，或选左侧 H 添加显式氢');
       }
     });
 
@@ -899,7 +1011,7 @@ export const Editor3DBuilder: React.FC = () => {
       hasAutoZoomedRef.current = activeNode?.id ?? 'init';
     }
     viewer.render();
-  }, [graph, activeNode?.id, selectedAtomId, showLabels, isDarkTheme, handleAtomClick3D]);
+  }, [graph, activeNode?.id, selectedAtomId, showLabels, showImplicitH, isDarkTheme, handleAtomClick3D, flashNotice]);
 
   if (!activeNode || !graph) return null;
 
@@ -947,14 +1059,14 @@ export const Editor3DBuilder: React.FC = () => {
               onClick={() => void handleRelax3D()}
               disabled={graph.atoms.length < 2 || isRelaxing}
               className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 disabled:opacity-40 text-xs font-medium transition-colors"
-              title="调用 3D 构象引擎优化立体几何与键长，并同步更新 2D 投影"
+              title="规范化 3D 构型（优化立体几何与键长、自动居中并同步更新 2D 投影）"
             >
               {isRelaxing ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Sparkles className="w-3.5 h-3.5" />
+                <Wand2 className="w-3.5 h-3.5" />
               )}
-              3D 弛豫
+              规范化
             </button>
             <button
               type="button"
@@ -982,6 +1094,17 @@ export const Editor3DBuilder: React.FC = () => {
           </div>
 
           <span className="h-4 w-px bg-slate-800 shrink-0" />
+
+          <button
+            type="button"
+            onClick={() => setShowImplicitH((v) => !v)}
+            className={`inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
+              showImplicitH ? 'cb-btn-ghost-active font-semibold' : 'cb-btn-ghost opacity-60'
+            }`}
+            title={showImplicitH ? '隐式氢显示：已开启（实时显示自动补全的氢原子）' : '隐式氢显示：已隐藏（点击开启）'}
+          >
+            <span>显示氢</span>
+          </button>
 
           <button
             type="button"
@@ -1124,26 +1247,44 @@ export const Editor3DBuilder: React.FC = () => {
           {/* 空白分子引导浮层 */}
           {graph.atoms.length === 0 && (
             <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <div className="pointer-events-auto bg-slate-900/90 border border-slate-700/80 rounded-xl px-5 py-4 shadow-xl text-center max-w-sm space-y-2.5">
+              <div className="pointer-events-auto bg-slate-900/90 border border-slate-700/80 rounded-xl px-5 py-4 shadow-xl text-center max-w-md space-y-3">
                 <div className="text-sm font-semibold text-slate-100">开始在 3D 空间构建立体分子</div>
                 <p className="text-xs text-slate-400">
-                  放置首个起始原子按 VSEPR 角度生长，或直接从左侧载入棱柱烷、立方烷、金刚烷、椅式环己烷等 3D 骨架模板。
+                  先选择任意起始元素（有机/无机/金属均可）放置首个原子，或从左侧选用 3D 模板。
                 </p>
-                <div className="flex items-center justify-center gap-2 pt-1">
+                <div className="grid grid-cols-8 gap-1">
+                  {[
+                    { z: 1, s: 'H' },
+                    { z: 6, s: 'C' },
+                    { z: 7, s: 'N' },
+                    { z: 8, s: 'O' },
+                    { z: 15, s: 'P' },
+                    { z: 16, s: 'S' },
+                    { z: 17, s: 'Cl' },
+                    { z: 26, s: 'Fe' },
+                  ].map((item) => (
+                    <button
+                      key={item.z}
+                      type="button"
+                      onClick={() => setSelectedZ(item.z)}
+                      className={`py-1 rounded text-xs font-mono font-semibold border transition-colors ${
+                        selectedZ === item.z
+                          ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                          : 'bg-slate-950/60 border-slate-700 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {item.s}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center justify-center pt-0.5">
                   <button
                     type="button"
                     onClick={placeSeedAtom}
-                    className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium"
+                    className="cb-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     放置起始 {elementByNum(selectedZ)?.symbol ?? 'C'} 原子
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyTemplate3D(TEMPLATES_3D[2])}
-                    className="cb-btn-secondary px-3 py-1.5 rounded-md border border-slate-700 text-xs font-medium"
-                  >
-                    载入棱柱烷
                   </button>
                 </div>
               </div>
