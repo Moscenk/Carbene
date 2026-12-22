@@ -1346,7 +1346,9 @@ export interface WorkspaceState {
   ) => Promise<{ matched: boolean; atlasId?: string; focusNodeIds?: string[] }>;
   deleteNodesBatch: (nodeIds: string[]) => Promise<void>;
   deleteReactionEdges: (edgeIds: string[]) => Promise<void>;
-  addBlankNode: (x?: number, y?: number, title?: string) => void;
+  addBlankNode: (x?: number, y?: number, title?: string, openIn3D?: boolean) => void;
+  editorViewMode: '2d' | '3d';
+  setEditorViewMode: (mode: '2d' | '3d') => void;
   renameNode: (nodeId: string, title: string) => void;
   addPresetSubstanceNode: (opts: {
     title: string;
@@ -1647,6 +1649,10 @@ export interface WorkspaceState {
   saveCurrentProjectAs: () => Promise<void>;
   saveAllProjects: () => Promise<void>;
   saveAllProjectsAs: () => Promise<void>;
+  projectName: string;
+  setProjectName: (name: string) => void;
+  newProject: (name?: string) => void;
+  saveProjectBundle: () => Promise<void>;
   saveTabById: (tabId: string, opts?: { forceSaveAs?: boolean }) => Promise<boolean>;
   restoreCrashAutosaveSnapshot: (snapshotJson: string) => boolean;
   loadProjectDocument: (doc: CanvasDocument) => void;
@@ -1706,7 +1712,8 @@ function scheduleNodeNameEnrichment(
   nodeId: string,
   expectedTitle: string,
   graph: ChemGraph,
-  set: (fn: (s: WorkspaceState) => Partial<WorkspaceState>) => void
+  set: (fn: (s: WorkspaceState) => Partial<WorkspaceState>) => void,
+  forceUpdate = false
 ): void {
   if (graph.atoms.length === 0) return;
   void resolveStructureName(graph, { allowOnline: true })
@@ -1732,16 +1739,17 @@ function scheduleNodeNameEnrichment(
             !isDatabaseRegistryId(resolved.nameEn)
               ? resolved.nameEn
               : undefined;
+          const fallbackFormula = computeSummary(graph).formula || undefined;
           const rawCommon = resolved.commonNameZh || resolved.commonNameEn;
           const allowTitleOverwrite =
-            (n.title === expectedTitle || isGenericPlaceholder) &&
-            Boolean(resolved.nameZh || (isGenericPlaceholder && resolvedCleanEn)) &&
-            resolved.nameEn !== 'inorganic species' &&
+            (forceUpdate || n.title === expectedTitle || isGenericPlaceholder) &&
+            Boolean(resolved.nameZh || ((forceUpdate || isGenericPlaceholder) && (resolvedCleanEn || fallbackFormula))) &&
             resolved.nameEn !== 'Empty' &&
-            (!hasMeaningfulZh ||
+            (forceUpdate ||
+              !hasMeaningfulZh ||
               (resolved.source !== 'iupac-rules' && resolvedHasZh));
           const nextTitle = allowTitleOverwrite
-            ? (resolved.nameZh || resolvedCleanEn || n.title)
+            ? (resolved.nameZh || resolvedCleanEn || fallbackFormula || n.title)
             : n.title;
           const nextIupacEn = resolvedCleanEn || n.iupac_en;
           const cleanCommon = formatDistinctCommonName(rawCommon, nextTitle, nextIupacEn);
@@ -2571,6 +2579,163 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       mechanismError: null,
       statusMessage: '已返回可计算无限合成画布',
     });
+    // 0. 若用户在单个 2D 编辑器中绘制了多个独立中性物质（非正负电荷中和的离子盐），退出回到画布时自动拆分为独立卡片
+    if (editingNodeId) {
+      const target = doc.nodes.find((n) => n.id === editingNodeId);
+      if (target && target.graph.atoms.length >= 2) {
+        const adj = new Map<number, number[]>();
+        for (const a of target.graph.atoms) adj.set(a.id, []);
+        for (const b of target.graph.bonds) {
+          adj.get(b.from)?.push(b.to);
+          adj.get(b.to)?.push(b.from);
+        }
+        const visited = new Set<number>();
+        const comps: Array<ChemGraph['atoms']> = [];
+        for (const a of target.graph.atoms) {
+          if (visited.has(a.id)) continue;
+          const comp: ChemGraph['atoms'] = [];
+          const stack = [a.id];
+          visited.add(a.id);
+          while (stack.length > 0) {
+            const u = stack.pop()!;
+            const found = target.graph.atoms.find((x) => x.id === u);
+            if (found) comp.push(found);
+            for (const v of adj.get(u) ?? []) {
+              if (!visited.has(v)) {
+                visited.add(v);
+                stack.push(v);
+              }
+            }
+          }
+          comps.push(comp);
+        }
+        const compCharges = comps.map((c) => c.reduce((s, a) => s + (a.formal_charge || 0), 0));
+        const isIonicSaltPair = compCharges.some((q) => q > 0) && compCharges.some((q) => q < 0);
+        if (comps.length >= 2 && !isIonicSaltPair && !hasSpecialDrawingFeatures(target.graph)) {
+          // 按原图 X 质心从左到右排序，保留第一个在原节点，其余拆分为独立新节点
+          comps.sort((a, b) => {
+            const ax = a.reduce((s, x) => s + x.pos_2d[0], 0) / a.length;
+            const bx = b.reduce((s, x) => s + x.pos_2d[0], 0) / b.length;
+            return ax - bx;
+          });
+          const buildSubGraph = (compAtoms: ChemGraph['atoms'], gid: string): ChemGraph => {
+            const idMap = new Map<number, number>();
+            compAtoms.forEach((a, i) => idMap.set(a.id, i + 1));
+            const idSet = new Set(compAtoms.map((a) => a.id));
+            const subAtoms = compAtoms.map((a) => ({
+              ...a,
+              id: idMap.get(a.id)!,
+              pos_2d: [a.pos_2d[0], a.pos_2d[1]] as [number, number],
+              pos_3d: null,
+            }));
+            const subBonds = target.graph.bonds
+              .filter((b) => idSet.has(b.from) && idSet.has(b.to))
+              .map((b, i) => ({
+                ...b,
+                id: i + 1,
+                from: idMap.get(b.from)!,
+                to: idMap.get(b.to)!,
+              }));
+            const base: ChemGraph = {
+              id: gid,
+              revision: 1,
+              atoms: subAtoms,
+              bonds: subBonds,
+              overlays: {
+                partial_charges: subAtoms.map(() => 0),
+                charge_source: 'GasteigerL1',
+                fukui_nucleophilic: null,
+                fukui_electrophilic: null,
+                hbd_atoms: [],
+                hba_atoms: [],
+                diagnostics: [],
+              },
+              sdf_3d: null,
+            };
+            sanitizeInvalidStereoBonds(base);
+            return analyzeGraphLocal(base, true).graph;
+          };
+
+          const nowTs = Date.now();
+          const firstGraph = buildSubGraph(comps[0], target.graph.id);
+          firstGraph.revision = target.graph.revision + 1;
+          const firstFormula = computeSummary(firstGraph).formula || '未命名分子';
+          const newNodes: CanvasNode[] = comps.slice(1).map((comp, idx) => {
+            const nid = `node-split-${nowTs}-${idx + 1}`;
+            const g = buildSubGraph(comp, nid);
+            const f = computeSummary(g).formula || `物质 ${idx + 2}`;
+            return {
+              ...target,
+              id: nid,
+              title: f,
+              iupac_en: undefined,
+              common_name: undefined,
+              inchikey: undefined,
+              x: Math.round(target.x + (idx + 1) * 260),
+              y: target.y,
+              graph: g,
+            };
+          });
+          const splitNodeIds = [target.id, ...newNodes.map((n) => n.id)];
+          set((s) => ({
+            undoStack: [...s.undoStack.slice(-(s.undoLimit - 1)), s.doc],
+            redoStack: [],
+            doc: {
+              ...s.doc,
+              nodes: [
+                ...s.doc.nodes.map((n) =>
+                  n.id === target.id
+                    ? {
+                        ...n,
+                        title: firstFormula,
+                        iupac_en: undefined,
+                        common_name: undefined,
+                        inchikey: undefined,
+                        graph: firstGraph,
+                      }
+                    : n
+                ),
+                ...newNodes,
+              ],
+            },
+            selectedNodeIds: splitNodeIds,
+            statusMessage: `已自动将 ${comps.length} 个独立物质拆分为画布卡片（可 Ctrl+Z 撤销）`,
+          }));
+
+          // 逐一异步规整 2D 构型 + 命名
+          const splitPairs: Array<{ id: string; graph: ChemGraph; formula: string }> = [
+            { id: target.id, graph: firstGraph, formula: firstFormula },
+            ...newNodes.map((n) => ({ id: n.id, graph: n.graph, formula: n.title })),
+          ];
+          for (const item of splitPairs) {
+            scheduleNodeNameEnrichment(item.id, item.formula, item.graph, set, true);
+            if (item.graph.atoms.length >= 3 && item.graph.bonds.length >= 2) {
+              void clean2DGraphWorker(item.graph)
+                .then((cleaned) => {
+                  set((s) => ({
+                    doc: {
+                      ...s.doc,
+                      nodes: s.doc.nodes.map((n) => {
+                        if (n.id !== item.id) return n;
+                        const nextG = cloneGraph(n.graph);
+                        nextG.atoms.forEach((a) => {
+                          if (cleaned[a.id]) a.pos_2d = cleaned[a.id];
+                        });
+                        applyCageLayoutToGraph(nextG);
+                        nextG.revision += 1;
+                        return { ...n, graph: nextG };
+                      }),
+                    },
+                  }));
+                })
+                .catch(() => undefined);
+            }
+          }
+          return;
+        }
+      }
+    }
+
     // 按编辑意图（纯手绘强制规整 / 非手绘局部碰撞与环拓扑智能判定）+ Kabsch 2D 刚体对齐 + 保手性规整
     if (editingNodeId) {
       const target = doc.nodes.find((n) => n.id === editingNodeId);
@@ -2913,7 +3078,108 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }));
   },
 
-  addBlankNode: (x, y, title) => {
+  editorViewMode: '2d',
+  setEditorViewMode: (mode) => set({ editorViewMode: mode }),
+
+  projectName: (() => {
+    try {
+      return window.localStorage.getItem('carbene.projectName.v1')?.trim() || '未命名项目';
+    } catch {
+      return '未命名项目';
+    }
+  })(),
+
+  setProjectName: (name) => {
+    const clean = name.trim() || '未命名项目';
+    try {
+      window.localStorage.setItem('carbene.projectName.v1', clean);
+    } catch {}
+    set({ projectName: clean, statusMessage: `项目已重命名为「${clean}」` });
+  },
+
+  newProject: (name) => {
+    const nextName = name?.trim() || `新项目 ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const fresh = buildEmptyCanvasDoc();
+    fresh.title = get().locale === 'en' ? 'Canvas 1' : '画布 1';
+    const freshTab: WorkspaceTabItem = {
+      id: `tab-${Date.now()}`,
+      title: fresh.title,
+      doc: fresh,
+      activeNodeId: '',
+      editingNodeId: null,
+      undoStack: [],
+      redoStack: [],
+      viewport: { panX: 30, panY: 20, zoom: 0.95 },
+    };
+    try {
+      window.localStorage.setItem('carbene.projectName.v1', nextName);
+    } catch {}
+    savePersistedWorkspaceTabs([freshTab], freshTab.id, fresh, '');
+    set({
+      projectName: nextName,
+      tabs: [freshTab],
+      activeTabId: freshTab.id,
+      doc: fresh,
+      activeNodeId: '',
+      selectedNodeIds: [],
+      editingNodeId: null,
+      editorViewMode: '2d',
+      undoStack: [],
+      redoStack: [],
+      lastSandboxReport: null,
+      statusMessage: `已新建项目「${nextName}」`,
+    });
+  },
+
+  saveProjectBundle: async () => {
+    const s = get();
+    const syncedTabs = s.tabs.map((t) =>
+      t.id === s.activeTabId
+        ? {
+            ...t,
+            title: s.doc.title || t.title,
+            doc: s.doc,
+            activeNodeId: s.activeNodeId,
+            editingNodeId: s.editingNodeId,
+          }
+        : t
+    );
+    const bundle = {
+      format: 'carbene-project-v1',
+      version: 1,
+      projectName: s.projectName || '未命名项目',
+      activeTabId: s.activeTabId,
+      updatedAt: new Date().toISOString(),
+      canvases: syncedTabs.map((t) => ({
+        id: t.id,
+        title: t.doc?.title || t.title,
+        activeNodeId: t.activeNodeId,
+        viewport: t.viewport,
+        doc: t.doc,
+      })),
+    };
+    const safeName = (s.projectName || 'carbene_project').replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'carbene_project';
+    const savedPath = await saveTextFile(
+      `${safeName}.cproj`,
+      'Carbene 完整项目 (.cproj)',
+      ['cproj', 'json'],
+      JSON.stringify(bundle, null, 2)
+    );
+    if (savedPath) {
+      const base = savedPath.split(/[\\/]/).pop()?.replace(/\.(cproj|json)$/i, '').trim();
+      if (base) {
+        try { window.localStorage.setItem('carbene.projectName.v1', base); } catch {}
+      }
+      set({
+        projectName: base || s.projectName,
+        tabs: syncedTabs,
+        statusMessage: `已保存完整项目「${base || s.projectName}」（含 ${syncedTabs.length} 个画布及全部草稿笔记）`,
+      });
+      get().flashStatusLight('success', '项目已保存');
+    }
+  },
+
+  addBlankNode: (x, y, title, openIn3D = false) => {
     const { doc, tabs, activeTabId } = get();
     const activeViewport = tabs.find((t) => t.id === activeTabId)?.viewport;
     const id = `node-${Date.now()}`;
@@ -2950,7 +3216,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       doc: { ...s.doc, nodes: [...s.doc.nodes, newNode] },
       activeNodeId: id,
       editingNodeId: id,
-      statusMessage: `已新建分子节点「${newNode.title}」`,
+      editorViewMode: openIn3D ? '3d' : '2d',
+      statusMessage: openIn3D
+        ? `已新建立体分子节点「${newNode.title}」（进入 3D 构筑视图）`
+        : `已新建分子节点「${newNode.title}」`,
     }));
   },
 
@@ -6630,10 +6899,21 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     // 2. 分子式已发生实质变化（如把「乙烷」改画成环戊二烯）时自动刷新，避免残留旧名称。
     const prevFormula = computeSummary(targetNode.graph).formula;
     const nextFormula = computeSummary(analyzed.graph).formula;
-    if (
-      analyzed.graph.atoms.length > 0 &&
-      (/^(?:未命名|新分子|未知)/.test(targetNode.title.trim()) ||
-        (Boolean(prevFormula) && Boolean(nextFormula) && prevFormula !== nextFormula))
+    if (analyzed.graph.atoms.length === 0) {
+      set((s) => ({
+        doc: {
+          ...s.doc,
+          nodes: s.doc.nodes.map((n) =>
+            n.id === activeNodeId
+              ? { ...n, title: '未命名分子', iupac_en: undefined, common_name: undefined }
+              : n
+          ),
+        },
+      }));
+    } else if (
+      /^(?:未命名|新分子|未知)/.test(targetNode.title.trim()) ||
+      prevFormula !== nextFormula ||
+      targetNode.graph.bonds.length !== analyzed.graph.bonds.length
     ) {
       if (win.__cbAutoNameTimer) clearTimeout(win.__cbAutoNameTimer);
       const nid = activeNodeId;
@@ -6641,7 +6921,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       const gSnap = analyzed.graph;
       win.__cbAutoNameTimer = setTimeout(() => {
         win.__cbAutoNameTimer = null;
-        scheduleNodeNameEnrichment(nid, expected, gSnap, set);
+        scheduleNodeNameEnrichment(nid, expected, gSnap, set, true);
       }, 450);
     }
   },
@@ -9755,6 +10035,76 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         }));
         void get().refreshActive3D();
         return;
+      }
+    }
+
+    // 2c. .cproj / carbene-project-v1 完整多画布项目包（含全部画布、笔记与草稿）
+    if (lower === 'cproj' || lower === 'json') {
+      try {
+        const raw = JSON.parse(text) as {
+          format?: string;
+          projectName?: string;
+          activeTabId?: string;
+          canvases?: Array<{
+            id?: string;
+            title?: string;
+            activeNodeId?: string;
+            viewport?: TabViewport;
+            doc?: CanvasDocument;
+          }>;
+        };
+        if (raw && raw.format === 'carbene-project-v1' && Array.isArray(raw.canvases) && raw.canvases.length > 0) {
+          const restoredTabs: WorkspaceTabItem[] = raw.canvases
+            .filter((c) => c && c.doc && Array.isArray(c.doc.nodes))
+            .map((c, idx) => {
+              const d = c.doc!;
+              return {
+                id: c.id || `tab-${Date.now()}-${idx}`,
+                title: c.title || d.title || `画布 ${idx + 1}`,
+                doc: {
+                  ...d,
+                  title: c.title || d.title || `画布 ${idx + 1}`,
+                  nodes: d.nodes.map((n) => ({ ...n, notes: typeof n.notes === 'string' ? n.notes : '' })),
+                  edges: (d.edges ?? []).map((e) => ({
+                    ...e,
+                    reagents_text: typeof e.reagents_text === 'string' ? e.reagents_text : '',
+                    mechanism_arrows: Array.isArray(e.mechanism_arrows) ? e.mechanism_arrows : [],
+                  })),
+                },
+                activeNodeId: c.activeNodeId || d.nodes[0]?.id || '',
+                editingNodeId: null,
+                undoStack: [],
+                redoStack: [],
+                viewport: c.viewport,
+              };
+            });
+          if (restoredTabs.length > 0) {
+            const nextActiveTab = restoredTabs.find((t) => t.id === raw.activeTabId) ?? restoredTabs[0];
+            const nextProjectName =
+              raw.projectName?.trim() ||
+              fileName.replace(/\.(cproj|json)$/i, '').trim() ||
+              '未命名项目';
+            try { window.localStorage.setItem('carbene.projectName.v1', nextProjectName); } catch {}
+            savePersistedWorkspaceTabs(restoredTabs, nextActiveTab.id, nextActiveTab.doc, nextActiveTab.activeNodeId);
+            set({
+              projectName: nextProjectName,
+              tabs: restoredTabs,
+              activeTabId: nextActiveTab.id,
+              doc: nextActiveTab.doc,
+              activeNodeId: nextActiveTab.activeNodeId,
+              selectedNodeIds: [],
+              editingNodeId: null,
+              editorViewMode: '2d',
+              undoStack: [],
+              redoStack: [],
+              statusMessage: `已加载完整项目「${nextProjectName}」（${restoredTabs.length} 个画布及全部草稿笔记）`,
+            });
+            if (nextActiveTab.activeNodeId) void get().refreshActive3D();
+            return;
+          }
+        }
+      } catch {
+        // 非项目包 JSON，继续尝试单画布解析
       }
     }
 

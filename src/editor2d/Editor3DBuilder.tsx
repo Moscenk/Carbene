@@ -1,0 +1,1189 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as $3Dmol from '3dmol';
+import {
+  AlertTriangle,
+  Atom,
+  Box,
+  Check,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Link2,
+  Loader2,
+  PenTool,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { exportV2000Molfile } from '../kernel/dagAndExport';
+import { parseMolfileV2000 } from '../kernel/kernelBridge';
+import { computeSummary, elementByNum } from '../kernel/localKernel';
+import type { AtomNode, BondEdge, ChemGraph } from '../kernel/types';
+import { molfileTo3DSdfWorker } from '../services/oclWorkerClient';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { resolveTheme } from '../theme/themes';
+import { BOND_LEN } from './geometry';
+
+try {
+  ($3Dmol as unknown as { setSyncSurface?: (v: boolean) => void }).setSyncSurface?.(true);
+} catch {
+  // ignore
+}
+
+type Builder3DMode = 'grow' | 'bond' | 'element' | 'delete';
+
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface Template3DDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  atoms: Array<{ z: number; pos3: [number, number, number]; charge?: number }>;
+  bonds: Array<[number, number, 1 | 2 | 3]>;
+}
+
+const STANDARD_BOND_ANGSTROM: Record<number, number> = {
+  1: 1.54,
+  2: 1.34,
+  3: 1.2,
+};
+
+const QUICK_ELEMENTS_3D: Array<{ z: number; symbol: string; name: string }> = [
+  { z: 6, symbol: 'C', name: '碳' },
+  { z: 7, symbol: 'N', name: '氮' },
+  { z: 8, symbol: 'O', name: '氧' },
+  { z: 9, symbol: 'F', name: '氟' },
+  { z: 17, symbol: 'Cl', name: '氯' },
+  { z: 35, symbol: 'Br', name: '溴' },
+  { z: 15, symbol: 'P', name: '磷' },
+  { z: 16, symbol: 'S', name: '硫' },
+  { z: 5, symbol: 'B', name: '硼' },
+  { z: 14, symbol: 'Si', name: '硅' },
+  { z: 26, symbol: 'Fe', name: '铁' },
+  { z: 78, symbol: 'Pt', name: '铂' },
+];
+
+/** 经典立体起始模板（内置精确 3D 坐标，可直接点击生长/成桥/验证） */
+const TEMPLATES_3D: Template3DDef[] = [
+  {
+    id: 'tetra_c',
+    name: '正四面体 C(C)₄',
+    subtitle: 'sp³ 中心 (109.5°)',
+    atoms: [
+      { z: 6, pos3: [0, 0, 0] },
+      { z: 6, pos3: [0.89, 0.89, 0.89] },
+      { z: 6, pos3: [0.89, -0.89, -0.89] },
+      { z: 6, pos3: [-0.89, 0.89, -0.89] },
+      { z: 6, pos3: [-0.89, -0.89, 0.89] },
+    ],
+    bonds: [
+      [0, 1, 1],
+      [0, 2, 1],
+      [0, 3, 1],
+      [0, 4, 1],
+    ],
+  },
+  {
+    id: 'chair_c6',
+    name: '椅式环己烷',
+    subtitle: 'a/e 键清晰立体构象',
+    atoms: [
+      { z: 6, pos3: [1.26, 0.73, 0.25] },
+      { z: 6, pos3: [0.0, 1.45, -0.25] },
+      { z: 6, pos3: [-1.26, 0.73, 0.25] },
+      { z: 6, pos3: [-1.26, -0.73, -0.25] },
+      { z: 6, pos3: [0.0, -1.45, 0.25] },
+      { z: 6, pos3: [1.26, -0.73, -0.25] },
+    ],
+    bonds: [
+      [0, 1, 1],
+      [1, 2, 1],
+      [2, 3, 1],
+      [3, 4, 1],
+      [4, 5, 1],
+      [5, 0, 1],
+    ],
+  },
+  {
+    id: 'prismane',
+    name: '棱柱烷 (C₆H₆)',
+    subtitle: 'D₃h 三棱柱笼状',
+    atoms: [
+      { z: 6, pos3: [0.0, 0.89, 0.77] },
+      { z: 6, pos3: [-0.77, -0.445, 0.77] },
+      { z: 6, pos3: [0.77, -0.445, 0.77] },
+      { z: 6, pos3: [0.0, 0.89, -0.77] },
+      { z: 6, pos3: [-0.77, -0.445, -0.77] },
+      { z: 6, pos3: [0.77, -0.445, -0.77] },
+    ],
+    bonds: [
+      [0, 1, 1],
+      [1, 2, 1],
+      [2, 0, 1],
+      [3, 4, 1],
+      [4, 5, 1],
+      [5, 3, 1],
+      [0, 3, 1],
+      [1, 4, 1],
+      [2, 5, 1],
+    ],
+  },
+  {
+    id: 'cubane',
+    name: '立方烷 (C₈H₈)',
+    subtitle: 'O_h 立方体张力笼',
+    atoms: [
+      { z: 6, pos3: [-0.78, -0.78, -0.78] },
+      { z: 6, pos3: [0.78, -0.78, -0.78] },
+      { z: 6, pos3: [0.78, 0.78, -0.78] },
+      { z: 6, pos3: [-0.78, 0.78, -0.78] },
+      { z: 6, pos3: [-0.78, -0.78, 0.78] },
+      { z: 6, pos3: [0.78, -0.78, 0.78] },
+      { z: 6, pos3: [0.78, 0.78, 0.78] },
+      { z: 6, pos3: [-0.78, 0.78, 0.78] },
+    ],
+    bonds: [
+      [0, 1, 1],
+      [1, 2, 1],
+      [2, 3, 1],
+      [3, 0, 1],
+      [4, 5, 1],
+      [5, 6, 1],
+      [6, 7, 1],
+      [7, 4, 1],
+      [0, 4, 1],
+      [1, 5, 1],
+      [2, 6, 1],
+      [3, 7, 1],
+    ],
+  },
+  {
+    id: 'norbornane',
+    name: '降冰片烷 (C₇H₁₂)',
+    subtitle: '双环[2.2.1]庚烷桥环',
+    atoms: [
+      { z: 6, pos3: [-1.12, 0.0, 0.1] },
+      { z: 6, pos3: [-0.77, 1.18, -0.78] },
+      { z: 6, pos3: [0.77, 1.18, -0.78] },
+      { z: 6, pos3: [1.12, 0.0, 0.1] },
+      { z: 6, pos3: [0.77, -1.18, -0.78] },
+      { z: 6, pos3: [-0.77, -1.18, -0.78] },
+      { z: 6, pos3: [0.0, 0.0, 1.12] },
+    ],
+    bonds: [
+      [0, 1, 1],
+      [1, 2, 1],
+      [2, 3, 1],
+      [3, 4, 1],
+      [4, 5, 1],
+      [5, 0, 1],
+      [0, 6, 1],
+      [3, 6, 1],
+    ],
+  },
+  {
+    id: 'adamantane',
+    name: '金刚烷 (C₁₀H₁₆)',
+    subtitle: 'T_d 金刚石晶格单元',
+    atoms: [
+      { z: 6, pos3: [0.89, 0.89, 0.89] },
+      { z: 6, pos3: [0.89, -0.89, -0.89] },
+      { z: 6, pos3: [-0.89, 0.89, -0.89] },
+      { z: 6, pos3: [-0.89, -0.89, 0.89] },
+      { z: 6, pos3: [1.78, 0.0, 0.0] },
+      { z: 6, pos3: [-1.78, 0.0, 0.0] },
+      { z: 6, pos3: [0.0, 1.78, 0.0] },
+      { z: 6, pos3: [0.0, -1.78, 0.0] },
+      { z: 6, pos3: [0.0, 0.0, 1.78] },
+      { z: 6, pos3: [0.0, 0.0, -1.78] },
+    ],
+    bonds: [
+      [0, 4, 1],
+      [0, 6, 1],
+      [0, 8, 1],
+      [1, 4, 1],
+      [1, 7, 1],
+      [1, 9, 1],
+      [2, 5, 1],
+      [2, 6, 1],
+      [2, 9, 1],
+      [3, 5, 1],
+      [3, 7, 1],
+      [3, 8, 1],
+    ],
+  },
+  {
+    id: 'benzene',
+    name: '苯环 (C₆H₆)',
+    subtitle: '平面共轭六元环',
+    atoms: Array.from({ length: 6 }, (_, i) => {
+      const a = (i * Math.PI) / 3;
+      return { z: 6, pos3: [1.39 * Math.cos(a), 1.39 * Math.sin(a), 0] as [number, number, number] };
+    }),
+    bonds: [
+      [0, 1, 2],
+      [1, 2, 1],
+      [2, 3, 2],
+      [3, 4, 1],
+      [4, 5, 2],
+      [5, 0, 1],
+    ],
+  },
+  {
+    id: 'octahedral_fe',
+    name: '八面体配合物 [FeN₆]',
+    subtitle: 'O_h 过渡金属配位中心',
+    atoms: [
+      { z: 26, pos3: [0, 0, 0] },
+      { z: 7, pos3: [2.0, 0, 0] },
+      { z: 7, pos3: [-2.0, 0, 0] },
+      { z: 7, pos3: [0, 2.0, 0] },
+      { z: 7, pos3: [0, -2.0, 0] },
+      { z: 7, pos3: [0, 0, 2.0] },
+      { z: 7, pos3: [0, 0, -2.0] },
+    ],
+    bonds: [
+      [0, 1, 1],
+      [0, 2, 1],
+      [0, 3, 1],
+      [0, 4, 1],
+      [0, 5, 1],
+      [0, 6, 1],
+    ],
+  },
+];
+
+function vSub(a: Vec3, b: Vec3): Vec3 {
+  return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+}
+
+function vAdd(a: Vec3, b: Vec3): Vec3 {
+  return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z };
+}
+
+function vScale(a: Vec3, s: number): Vec3 {
+  return { x: a.x * s, y: a.y * s, z: a.z * s };
+}
+
+function vLen(a: Vec3): number {
+  return Math.hypot(a.x, a.y, a.z);
+}
+
+function vNorm(a: Vec3): Vec3 {
+  const l = vLen(a);
+  if (l < 1e-6) return { x: 1, y: 0, z: 0 };
+  return { x: a.x / l, y: a.y / l, z: a.z / l };
+}
+
+function vCross(a: Vec3, b: Vec3): Vec3 {
+  return {
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  };
+}
+
+function vDot(a: Vec3, b: Vec3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function getAtomPos3(atom: AtomNode): Vec3 {
+  if (atom.pos_3d && atom.pos_3d.length === 3 && atom.pos_3d.every((n) => Number.isFinite(n))) {
+    return { x: atom.pos_3d[0], y: atom.pos_3d[1], z: atom.pos_3d[2] };
+  }
+  const px = atom.pos_2d?.[0] ?? 0;
+  const py = atom.pos_2d?.[1] ?? 0;
+  const scale = 1.54 / BOND_LEN;
+  return { x: px * scale, y: -py * scale, z: 0 };
+}
+
+/** 计算新生长原子的最佳 VSEPR 3D 方向（109.5° 四面体 / 120° 平面三角 / 避开已有邻原子） */
+function computeBestVseprDirection(
+  center: Vec3,
+  neighborDirs: Vec3[],
+  allAtomPositions: Vec3[],
+  bondLen: number
+): Vec3 {
+  const unitDirs = neighborDirs.map(vNorm);
+  const candidates: Vec3[] = [];
+
+  if (unitDirs.length === 0) {
+    candidates.push({ x: 1, y: 0, z: 0 });
+  } else if (unitDirs.length === 1) {
+    const d0 = unitDirs[0];
+    const ref = Math.abs(d0.z) < 0.85 ? { x: 0, y: 0, z: 1 } : { x: 0, y: 1, z: 0 };
+    const u = vNorm(vCross(d0, ref));
+    const v = vNorm(vCross(d0, u));
+    // 109.47° 四面体锥面上采样 6 个方向
+    const cosT = -1 / 3;
+    const sinT = Math.sqrt(8 / 9);
+    for (let k = 0; k < 6; k++) {
+      const phi = (k * Math.PI) / 3;
+      candidates.push(
+        vNorm(
+          vAdd(
+            vScale(d0, cosT),
+            vScale(vAdd(vScale(u, Math.cos(phi)), vScale(v, Math.sin(phi))), sinT)
+          )
+        )
+      );
+    }
+  } else if (unitDirs.length === 2) {
+    const bis = vNorm(vAdd(unitDirs[0], unitDirs[1]));
+    const negBis = vScale(bis, -1);
+    const planeN = vCross(unitDirs[0], unitDirs[1]);
+    if (vLen(planeN) > 1e-3) {
+      const n = vNorm(planeN);
+      // 两个四面体出平面方向（各偏转 ±54.7°）+ 一个平面内 120° 方向
+      const c = Math.cos((54.735 * Math.PI) / 180);
+      const s = Math.sin((54.735 * Math.PI) / 180);
+      candidates.push(vNorm(vAdd(vScale(negBis, c), vScale(n, s))));
+      candidates.push(vNorm(vAdd(vScale(negBis, c), vScale(n, -s))));
+      candidates.push(negBis);
+    } else {
+      const ref = Math.abs(unitDirs[0].z) < 0.85 ? { x: 0, y: 0, z: 1 } : { x: 0, y: 1, z: 0 };
+      candidates.push(vNorm(vCross(unitDirs[0], ref)));
+    }
+  } else {
+    // 3 个或更多邻原子：取所有邻原子单位向量之和的反方向（四面体第 4 键或五配位轴向）
+    let sum: Vec3 = { x: 0, y: 0, z: 0 };
+    for (const d of unitDirs) sum = vAdd(sum, d);
+    if (vLen(sum) > 1e-3) {
+      candidates.push(vNorm(vScale(sum, -1)));
+    }
+    // 再补充斐波那契球面采样兜底（如八面体/高配位空位）
+    const nPts = 24;
+    const golden = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < nPts; i++) {
+      const y = 1 - (i / (nPts - 1)) * 2;
+      const r = Math.sqrt(Math.max(0, 1 - y * y));
+      const theta = golden * i;
+      candidates.push({ x: Math.cos(theta) * r, y, z: Math.sin(theta) * r });
+    }
+  }
+
+  let best = candidates[0] ?? { x: 1, y: 0, z: 0 };
+  let bestScore = -Infinity;
+  for (const cand of candidates) {
+    const pos = vAdd(center, vScale(cand, bondLen));
+    let minNeighborAngle = Math.PI;
+    for (const d of unitDirs) {
+      const ang = Math.acos(Math.max(-1, Math.min(1, vDot(cand, d))));
+      if (ang < minNeighborAngle) minNeighborAngle = ang;
+    }
+    let minOtherDist = 99;
+    for (const p of allAtomPositions) {
+      const d = vLen(vSub(pos, p));
+      if (d > 1e-3 && d < minOtherDist) minOtherDist = d;
+    }
+    const score = minNeighborAngle * 2.0 + Math.min(minOtherDist, 3.0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  }
+  return best;
+}
+
+/** 将 3D 坐标按轻微斜轴测视角投影回干净的 2D 画布坐标 */
+function project3DTo2D(atoms: AtomNode[]): AtomNode[] {
+  if (atoms.length === 0) return atoms;
+  const pts = atoms.map(getAtomPos3);
+  const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+  const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+  const cz = pts.reduce((s, p) => s + p.z, 0) / pts.length;
+
+  // 斜轴测旋转（yaw 22°, pitch 18°）避免立方烷/棱柱烷正视图重合
+  const yaw = (22 * Math.PI) / 180;
+  const pitch = (18 * Math.PI) / 180;
+  const cyaw = Math.cos(yaw);
+  const syaw = Math.sin(yaw);
+  const cpitch = Math.cos(pitch);
+  const spitch = Math.sin(pitch);
+
+  const scale = BOND_LEN / 1.54;
+  return atoms.map((a, idx) => {
+    const p = pts[idx];
+    const x0 = p.x - cx;
+    const y0 = p.y - cy;
+    const z0 = p.z - cz;
+    const x1 = x0 * cyaw + z0 * syaw;
+    const z1 = -x0 * syaw + z0 * cyaw;
+    const y2 = y0 * cpitch - z1 * spitch;
+    return {
+      ...a,
+      pos_3d: [Number(p.x.toFixed(4)), Number(p.y.toFixed(4)), Number(p.z.toFixed(4))],
+      pos_2d: [Number((x1 * scale).toFixed(2)), Number((-y2 * scale).toFixed(2))],
+    };
+  });
+}
+
+/** 构造带有精确 3D 坐标的 V2000 Molfile 供 3Dmol.js 渲染 */
+function build3DMolfileFromGraph(graph: ChemGraph): string {
+  const atoms = graph.atoms;
+  const bonds = graph.bonds;
+  const idToIdx = new Map<number, number>();
+  atoms.forEach((a, i) => idToIdx.set(a.id, i + 1));
+
+  const lines: string[] = [
+    'Carbene3DBuilder',
+    '  Carbene   3D',
+    '',
+    `${String(atoms.length).padStart(3, ' ')}${String(bonds.length).padStart(3, ' ')}  0  0  0  0  0  0  0  0999 V2000`,
+  ];
+
+  for (const a of atoms) {
+    const p = getAtomPos3(a);
+    const sym = (elementByNum(a.atomic_num)?.symbol ?? 'C').padEnd(3, ' ');
+    lines.push(
+      `${p.x.toFixed(4).padStart(10, ' ')}${p.y.toFixed(4).padStart(10, ' ')}${p.z.toFixed(4).padStart(10, ' ')} ${sym} 0  0  0  0  0  0  0  0  0  0  0  0`
+    );
+  }
+
+  for (const b of bonds) {
+    const i1 = idToIdx.get(b.from);
+    const i2 = idToIdx.get(b.to);
+    if (!i1 || !i2) continue;
+    const order = b.is_aromatic ? 4 : b.order === 2 ? 2 : b.order === 3 ? 3 : 1;
+    lines.push(`${String(i1).padStart(3, ' ')}${String(i2).padStart(3, ' ')}${String(order).padStart(3, ' ')}  0  0  0  0`);
+  }
+
+  const charged = atoms
+    .map((a, idx) => ({ idx: idx + 1, q: a.formal_charge || 0 }))
+    .filter((item) => item.q !== 0);
+  if (charged.length > 0) {
+    const chunk = charged.slice(0, 8);
+    lines.push(
+      `M  CHG${String(chunk.length).padStart(3, ' ')}` +
+        chunk.map((c) => `${String(c.idx).padStart(4, ' ')}${String(c.q).padStart(4, ' ')}`).join('')
+    );
+  }
+  lines.push('M  END');
+  return lines.join('\n');
+}
+
+interface GeometryAudit {
+  badBonds: number;
+  stericClashes: number;
+  has3DDepth: boolean;
+}
+
+/** 实时 3D 几何内核校验：检测异常键长与非键空间碰撞 */
+function audit3DGeometry(graph: ChemGraph): GeometryAudit {
+  if (graph.atoms.length < 2) {
+    return { badBonds: 0, stericClashes: 0, has3DDepth: false };
+  }
+  const posMap = new Map<number, Vec3>();
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const a of graph.atoms) {
+    const p = getAtomPos3(a);
+    posMap.set(a.id, p);
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+
+  const bonded = new Set<string>();
+  let badBonds = 0;
+  for (const b of graph.bonds) {
+    const key = b.from < b.to ? `${b.from}-${b.to}` : `${b.to}-${b.from}`;
+    bonded.add(key);
+    const p1 = posMap.get(b.from);
+    const p2 = posMap.get(b.to);
+    if (!p1 || !p2) continue;
+    const d = vLen(vSub(p1, p2));
+    if (d < 0.85 || d > 2.65) badBonds += 1;
+  }
+
+  let stericClashes = 0;
+  for (let i = 0; i < graph.atoms.length; i++) {
+    for (let j = i + 1; j < graph.atoms.length; j++) {
+      const a = graph.atoms[i];
+      const b = graph.atoms[j];
+      const key = a.id < b.id ? `${a.id}-${b.id}` : `${b.id}-${a.id}`;
+      if (bonded.has(key)) continue;
+      const p1 = posMap.get(a.id)!;
+      const p2 = posMap.get(b.id)!;
+      if (vLen(vSub(p1, p2)) < 1.05) stericClashes += 1;
+    }
+  }
+
+  return {
+    badBonds,
+    stericClashes,
+    has3DDepth: maxZ - minZ > 0.15,
+  };
+}
+
+function nextAtomId(atoms: AtomNode[]): number {
+  return atoms.reduce((m, a) => Math.max(m, a.id), 0) + 1;
+}
+
+function nextBondId(bonds: BondEdge[]): number {
+  return bonds.reduce((m, b) => Math.max(m, b.id), 0) + 1;
+}
+
+export const Editor3DBuilder: React.FC = () => {
+  const doc = useWorkspaceStore((s) => s.doc);
+  const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
+  const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
+  const setEditorViewMode = useWorkspaceStore((s) => s.setEditorViewMode);
+  const commitActiveGraphEdit = useWorkspaceStore((s) => s.commitActiveGraphEdit);
+  const themeId = useWorkspaceStore((s) => s.themeId);
+  const customColors = useWorkspaceStore((s) => s.customColors);
+
+  const activeNode = doc.nodes.find((n) => n.id === editingNodeId) || doc.nodes[0];
+  const graph = activeNode?.graph;
+
+  const [mode, setMode] = useState<Builder3DMode>('grow');
+  const [selectedZ, setSelectedZ] = useState<number>(6);
+  const [bondOrder, setBondOrder] = useState<1 | 2 | 3>(1);
+  const [selectedAtomId, setSelectedAtomId] = useState<number | null>(null);
+  const [showLabels, setShowLabels] = useState<boolean>(true);
+  const [isRelaxing, setIsRelaxing] = useState<boolean>(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const viewerRef = useRef<$3Dmol.GLViewer | null>(null);
+  const hasAutoZoomedRef = useRef<string | null>(null);
+  const stateRef = useRef({ mode, selectedZ, bondOrder, selectedAtomId, graph });
+  stateRef.current = { mode, selectedZ, bondOrder, selectedAtomId, graph };
+
+  const activeTheme = useMemo(() => resolveTheme(themeId, customColors), [themeId, customColors]);
+  const isDarkTheme = activeTheme.isDark;
+  const viewerBg = activeTheme.viewer3dBg;
+
+  const summary = useMemo(() => (graph ? computeSummary(graph) : null), [graph]);
+  const audit = useMemo(
+    () => (graph ? audit3DGeometry(graph) : { badBonds: 0, stericClashes: 0, has3DDepth: false }),
+    [graph]
+  );
+
+  const flashNotice = useCallback((msg: string) => {
+    setNotice(msg);
+    window.setTimeout(() => {
+      setNotice((prev) => (prev === msg ? null : prev));
+    }, 2400);
+  }, []);
+
+  /** 加载立体起始模板 */
+  const applyTemplate3D = useCallback(
+    (tpl: Template3DDef) => {
+      if (!graph) return;
+      const newAtoms: AtomNode[] = tpl.atoms.map((a, idx) => ({
+        id: idx + 1,
+        atomic_num: a.z,
+        formal_charge: a.charge ?? 0,
+        lone_pairs: 0,
+        radical_electrons: 0,
+        implicit_h: 0,
+        pos_2d: [0, 0],
+        pos_3d: [...a.pos3] as [number, number, number],
+      }));
+      const projected = project3DTo2D(newAtoms);
+      const newBonds: BondEdge[] = tpl.bonds.map(([u, v, order], idx) => ({
+        id: idx + 1,
+        from: u + 1,
+        to: v + 1,
+        order,
+        stereo: 'None',
+      }));
+      setSelectedAtomId(null);
+      hasAutoZoomedRef.current = null;
+      commitActiveGraphEdit((draft) => {
+        draft.atoms = projected;
+        draft.bonds = newBonds;
+      });
+      flashNotice(`已载入 3D 模板：${tpl.name}`);
+    },
+    [graph, commitActiveGraphEdit, flashNotice]
+  );
+
+  /** 空白画布时一键放置首个中心原子 */
+  const placeSeedAtom = useCallback(() => {
+    if (!graph) return;
+    const atom: AtomNode = {
+      id: 1,
+      atomic_num: selectedZ,
+      formal_charge: 0,
+      lone_pairs: 0,
+      radical_electrons: 0,
+      implicit_h: 0,
+      pos_2d: [0, 0],
+      pos_3d: [0, 0, 0],
+    };
+    setSelectedAtomId(1);
+    hasAutoZoomedRef.current = null;
+    commitActiveGraphEdit((draft) => {
+      draft.atoms = [atom];
+      draft.bonds = [];
+    });
+    flashNotice(`已放置起始原子 ${elementByNum(selectedZ)?.symbol ?? 'C'}，继续点击它即可按 VSEPR 立体生长`);
+  }, [graph, selectedZ, commitActiveGraphEdit, flashNotice]);
+
+  /** 3Dmol 点击原子回调：支持生长 / 两点成键成桥 / 替换元素 / 删除原子 */
+  const handleAtomClick3D = useCallback(
+    (atomSerial: number) => {
+      const { mode: curMode, selectedZ: curZ, bondOrder: curOrder, selectedAtomId: curSel, graph: curGraph } =
+        stateRef.current;
+      if (!curGraph) return;
+      const target = curGraph.atoms[atomSerial - 1];
+      if (!target) return;
+
+      if (curMode === 'grow') {
+        const center = getAtomPos3(target);
+        const neighborDirs: Vec3[] = [];
+        for (const b of curGraph.bonds) {
+          if (b.from === target.id || b.to === target.id) {
+            const otherId = b.from === target.id ? b.to : b.from;
+            const other = curGraph.atoms.find((a) => a.id === otherId);
+            if (other) neighborDirs.push(vSub(getAtomPos3(other), center));
+          }
+        }
+        const bLen = STANDARD_BOND_ANGSTROM[curOrder] ?? 1.54;
+        const dir = computeBestVseprDirection(
+          center,
+          neighborDirs,
+          curGraph.atoms.map(getAtomPos3),
+          bLen
+        );
+        const newPos = vAdd(center, vScale(dir, bLen));
+        const newId = nextAtomId(curGraph.atoms);
+        const newAtom: AtomNode = {
+          id: newId,
+          atomic_num: curZ,
+          formal_charge: 0,
+          lone_pairs: 0,
+          radical_electrons: 0,
+          implicit_h: 0,
+          pos_2d: [0, 0],
+          pos_3d: [
+            Number(newPos.x.toFixed(4)),
+            Number(newPos.y.toFixed(4)),
+            Number(newPos.z.toFixed(4)),
+          ],
+        };
+        const newBond: BondEdge = {
+          id: nextBondId(curGraph.bonds),
+          from: target.id,
+          to: newId,
+          order: curOrder,
+          stereo: 'None',
+        };
+        const updatedAtoms = project3DTo2D([...curGraph.atoms, newAtom]);
+        commitActiveGraphEdit((draft) => {
+          draft.atoms = updatedAtoms;
+          draft.bonds = [...curGraph.bonds, newBond];
+        });
+        setSelectedAtomId(newId);
+        return;
+      }
+
+      if (curMode === 'bond') {
+        if (curSel === null || curSel === target.id) {
+          setSelectedAtomId(target.id);
+          flashNotice(`已选起点原子 #${target.id}，请再点击另一原子成键/成桥`);
+          return;
+        }
+        const existingIdx = curGraph.bonds.findIndex(
+          (b) => (b.from === curSel && b.to === target.id) || (b.from === target.id && b.to === curSel)
+        );
+        let nextBonds: BondEdge[];
+        if (existingIdx >= 0) {
+          const ex = curGraph.bonds[existingIdx];
+          const nextOrd = ex.order === 1 ? 2 : ex.order === 2 ? 3 : 1;
+          nextBonds = curGraph.bonds.map((b, i) => (i === existingIdx ? { ...b, order: nextOrd } : b));
+          flashNotice(`已切换键级为 ${nextOrd === 2 ? '双键' : nextOrd === 3 ? '三键' : '单键'}`);
+        } else {
+          const newBond: BondEdge = {
+            id: nextBondId(curGraph.bonds),
+            from: curSel,
+            to: target.id,
+            order: curOrder,
+            stereo: 'None',
+          };
+          nextBonds = [...curGraph.bonds, newBond];
+          flashNotice(`已在 #${curSel} 与 #${target.id} 之间建立立体桥键`);
+        }
+        const updatedAtoms = project3DTo2D(curGraph.atoms);
+        commitActiveGraphEdit((draft) => {
+          draft.atoms = updatedAtoms;
+          draft.bonds = nextBonds;
+        });
+        setSelectedAtomId(null);
+        return;
+      }
+
+      if (curMode === 'element') {
+        const updatedAtoms = curGraph.atoms.map((a) =>
+          a.id === target.id ? { ...a, atomic_num: curZ } : a
+        );
+        commitActiveGraphEdit((draft) => {
+          draft.atoms = updatedAtoms;
+        });
+        setSelectedAtomId(target.id);
+        return;
+      }
+
+      if (curMode === 'delete') {
+        const updatedAtoms = curGraph.atoms.filter((a) => a.id !== target.id);
+        const updatedBonds = curGraph.bonds.filter((b) => b.from !== target.id && b.to !== target.id);
+        commitActiveGraphEdit((draft) => {
+          draft.atoms = updatedAtoms;
+          draft.bonds = updatedBonds;
+        });
+        if (curSel === target.id) setSelectedAtomId(null);
+      }
+    },
+    [commitActiveGraphEdit, flashNotice]
+  );
+
+  /** 借助 3D 构象引擎弛豫当前分子坐标并同步回 2D 投影 */
+  const handleRelax3D = useCallback(async () => {
+    if (!graph || graph.atoms.length < 2 || isRelaxing) return;
+    setIsRelaxing(true);
+    try {
+      const mol2d = exportV2000Molfile(graph);
+      const sdf3d = await molfileTo3DSdfWorker(mol2d);
+      if (sdf3d && sdf3d.includes('V2000')) {
+        const [, parsed] = await parseMolfileV2000(sdf3d, 'relaxed.sdf');
+        if (parsed && parsed.atoms.length >= graph.atoms.length) {
+          const updatedAtoms = graph.atoms.map((a, idx) => {
+            const p = parsed.atoms[idx];
+            if (p?.pos_3d && p.pos_3d.every((n: number) => Number.isFinite(n))) {
+              return { ...a, pos_3d: p.pos_3d };
+            }
+            return a;
+          });
+          const projected = project3DTo2D(updatedAtoms);
+          commitActiveGraphEdit((draft) => {
+            draft.atoms = projected;
+          });
+          flashNotice('3D 构象弛豫与几何校验已完成');
+        } else {
+          flashNotice('未能匹配弛豫坐标，已保留当前 3D 构型');
+        }
+      }
+    } catch {
+      flashNotice('3D 构象弛豫失败，请检查键合完整性');
+    } finally {
+      setIsRelaxing(false);
+    }
+  }, [graph, isRelaxing, commitActiveGraphEdit, flashNotice]);
+
+  /** 将当前 3D 立体坐标投影同步回 2D 视图 */
+  const handleSync2DProjection = useCallback(() => {
+    if (!graph || graph.atoms.length === 0) return;
+    const projected = project3DTo2D(graph.atoms);
+    commitActiveGraphEdit((draft) => {
+      draft.atoms = projected;
+    });
+    flashNotice('已按 3D 立体视角同步更新 2D 投影坐标');
+  }, [graph, commitActiveGraphEdit, flashNotice]);
+
+  // 初始化 3Dmol.js WebGL 容器（复用多功能检查器内核）
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const viewer = $3Dmol.createViewer(el, {
+      backgroundColor: viewerBg,
+      antialias: true,
+    });
+    viewerRef.current = viewer;
+
+    const onUnifiedWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      viewer.zoom(factor, 0);
+      viewer.render();
+    };
+    el.addEventListener('wheel', onUnifiedWheel, { passive: false, capture: true });
+
+    const ro = new ResizeObserver(() => {
+      viewerRef.current?.resize();
+      viewerRef.current?.render();
+    });
+    ro.observe(el);
+
+    return () => {
+      el.removeEventListener('wheel', onUnifiedWheel, { capture: true });
+      ro.disconnect();
+      viewer.clear();
+      viewerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    viewer.setBackgroundColor(viewerBg, 1.0);
+    viewer.render();
+  }, [viewerBg]);
+
+  // 每次分子图变化时重绘 3Dmol 模型与点击交互
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    viewer.removeAllLabels();
+    viewer.removeAllShapes();
+    viewer.removeAllModels();
+
+    if (!graph || graph.atoms.length === 0) {
+      viewer.render();
+      return;
+    }
+
+    const mol3d = build3DMolfileFromGraph(graph);
+    const model = viewer.addModel(mol3d, 'mol');
+    viewer.setStyle(
+      {},
+      {
+        stick: { radius: 0.16, colorscheme: 'Jmol' },
+        sphere: { scale: 0.3, colorscheme: 'Jmol' },
+      }
+    );
+
+    if (showLabels) {
+      graph.atoms.forEach((a) => {
+        const sym = elementByNum(a.atomic_num)?.symbol ?? 'C';
+        const p = getAtomPos3(a);
+        if (sym !== 'C' || a.id === selectedAtomId) {
+          viewer.addLabel(`${sym}${a.id === selectedAtomId ? ' *' : ''}`, {
+            position: { x: p.x, y: p.y, z: p.z },
+            fontSize: 11,
+            fontColor: isDarkTheme ? '#e2e8f0' : '#0f172a',
+            backgroundColor: isDarkTheme ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.82)',
+            backgroundOpacity: 0.85,
+            borderThickness: 0,
+            inFront: true,
+          });
+        }
+      });
+    }
+
+    if (selectedAtomId !== null) {
+      const selAtom = graph.atoms.find((a) => a.id === selectedAtomId);
+      if (selAtom) {
+        const p = getAtomPos3(selAtom);
+        viewer.addSphere({
+          center: { x: p.x, y: p.y, z: p.z },
+          radius: 0.56,
+          color: '#38bdf8',
+          opacity: 0.36,
+        });
+      }
+    }
+
+    model.setClickable({}, true, (atom: { serial?: number }) => {
+      if (atom && typeof atom.serial === 'number') {
+        handleAtomClick3D(atom.serial);
+      }
+    });
+
+    if (hasAutoZoomedRef.current !== activeNode?.id) {
+      viewer.zoomTo();
+      viewer.zoom(0.85);
+      hasAutoZoomedRef.current = activeNode?.id ?? 'init';
+    }
+    viewer.render();
+  }, [graph, activeNode?.id, selectedAtomId, showLabels, isDarkTheme, handleAtomClick3D]);
+
+  if (!activeNode || !graph) return null;
+
+  return (
+    <div className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col">
+      {/* 顶部工具条（与 2D 编辑器视觉风格一致，含 2D 骨架 / 3D 立体一键切换） */}
+      <div className="h-10 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {/* 2D / 3D 视图分段切换 */}
+          <div className="inline-flex items-center rounded-md border border-slate-700/80 bg-slate-950/70 p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setEditorViewMode('2d')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-slate-100 transition-colors"
+              title="切换到 2D 骨架视图编辑"
+            >
+              <PenTool className="w-3 h-3" />
+              2D 骨架
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorViewMode('3d')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/35"
+              title="当前处于 3D 立体构建视图"
+            >
+              <Box className="w-3 h-3" />
+              3D 立体
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[11px] text-slate-400 shrink-0">正在编辑</span>
+            <span className="font-semibold text-sky-300 truncate max-w-[180px]" title={activeNode.title}>
+              {activeNode.title}
+            </span>
+          </div>
+
+          <span className="h-4 w-px bg-slate-700 shrink-0" />
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleRelax3D()}
+              disabled={graph.atoms.length < 2 || isRelaxing}
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 disabled:opacity-40 text-[11px] font-medium transition-colors"
+              title="调用 3D 构象引擎优化立体几何与键长，并同步更新 2D 投影"
+            >
+              {isRelaxing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+              )}
+              3D 弛豫
+            </button>
+            <button
+              type="button"
+              onClick={handleSync2DProjection}
+              disabled={graph.atoms.length === 0}
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 disabled:opacity-40 text-[11px] font-medium transition-colors"
+              title="将当前 3D 立体坐标投影同步回 2D 骨架视图"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
+              同步投影到 2D
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                viewerRef.current?.zoomTo();
+                viewerRef.current?.zoom(0.85);
+                viewerRef.current?.render();
+              }}
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 text-[11px] font-medium transition-colors"
+              title="重置 3D 视角居中"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+              居中
+            </button>
+          </div>
+
+          <span className="h-4 w-px bg-slate-700 shrink-0" />
+
+          <button
+            type="button"
+            onClick={() => setShowLabels((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
+              showLabels
+                ? 'cb-pill-accent border-sky-500/40'
+                : 'bg-transparent border-slate-700/60 text-slate-400 hover:text-slate-200'
+            }`}
+            title="显示/隐藏杂原子与选中原子标签"
+          >
+            {showLabels ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+            标签
+          </button>
+
+          {notice && (
+            <span className="cb-pill-success px-2 py-0.5 rounded-full text-[11px] shrink-0">
+              {notice}
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => closeNodeEditor()}
+          className="cb-btn-primary inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold shrink-0"
+        >
+          <Check className="w-3.5 h-3.5" />
+          完成并返回画布
+        </button>
+      </div>
+
+      {/* 主体：左侧 3D 构建面板 + 中央 3Dmol.js 交互视口 */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <aside className="w-60 shrink-0 border-r border-slate-800 bg-slate-900/80 overflow-y-auto p-2.5 space-y-3 select-none">
+          {/* 操作模式 */}
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">
+              3D 编辑模式
+            </div>
+            <div className="grid grid-cols-2 gap-1">
+              {(
+                [
+                  { id: 'grow', label: '点原子生长', icon: <Plus className="w-3.5 h-3.5" /> },
+                  { id: 'bond', label: '两点成桥', icon: <Link2 className="w-3.5 h-3.5" /> },
+                  { id: 'element', label: '替换元素', icon: <Atom className="w-3.5 h-3.5" /> },
+                  { id: 'delete', label: '删除原子', icon: <Trash2 className="w-3.5 h-3.5" /> },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setMode(item.id);
+                    if (item.id !== 'bond') setSelectedAtomId(null);
+                  }}
+                  className={`flex items-center gap-1.5 px-2 py-1.5 rounded-md text-[11px] font-medium border transition-colors ${
+                    mode === item.id
+                      ? 'bg-sky-500/20 border-sky-500/50 text-sky-200'
+                      : 'bg-slate-950/40 border-slate-800 text-slate-300 hover:bg-slate-800/70'
+                  }`}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 键级 */}
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">
+              成键键级
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {([1, 2, 3] as const).map((ord) => (
+                <button
+                  key={ord}
+                  type="button"
+                  onClick={() => setBondOrder(ord)}
+                  className={`py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                    bondOrder === ord
+                      ? 'bg-sky-500/20 border-sky-500/50 text-sky-200'
+                      : 'bg-slate-950/40 border-slate-800 text-slate-300 hover:bg-slate-800/70'
+                  }`}
+                >
+                  {ord === 1 ? '单键' : ord === 2 ? '双键' : '三键'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 元素选择 */}
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">
+              生长 / 替换元素
+            </div>
+            <div className="grid grid-cols-4 gap-1">
+              {QUICK_ELEMENTS_3D.map((el) => (
+                <button
+                  key={el.z}
+                  type="button"
+                  onClick={() => setSelectedZ(el.z)}
+                  title={`${el.name} (${el.symbol})`}
+                  className={`py-1 rounded-md text-[11px] font-mono font-semibold border transition-colors ${
+                    selectedZ === el.z
+                      ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                      : 'bg-slate-950/40 border-slate-800 text-slate-300 hover:bg-slate-800/70'
+                  }`}
+                >
+                  {el.symbol}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 立体起始模板 */}
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 mb-1.5">
+              3D 立体起始模板
+            </div>
+            <div className="space-y-1">
+              {TEMPLATES_3D.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => applyTemplate3D(tpl)}
+                  className="w-full text-left px-2 py-1.5 rounded-md border border-slate-800 bg-slate-950/40 hover:bg-slate-800/80 hover:border-sky-500/40 transition-colors"
+                >
+                  <div className="text-[11px] font-medium text-slate-200">{tpl.name}</div>
+                  <div className="text-[10px] text-slate-400">{tpl.subtitle}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </aside>
+
+        {/* 中央 3D WebGL 视口 */}
+        <div className="relative flex-1 min-w-0 h-full overflow-hidden">
+          <div ref={containerRef} className="w-full h-full" />
+
+          {/* 空白分子引导浮层 */}
+          {graph.atoms.length === 0 && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <div className="pointer-events-auto bg-slate-900/90 border border-slate-700/80 rounded-xl px-5 py-4 shadow-xl text-center max-w-sm space-y-2.5">
+                <div className="text-sm font-semibold text-slate-100">开始在 3D 空间构建立体分子</div>
+                <p className="text-xs text-slate-400">
+                  放置首个起始原子按 VSEPR 角度生长，或直接从左侧载入棱柱烷、立方烷、金刚烷、椅式环己烷等 3D 骨架模板。
+                </p>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={placeSeedAtom}
+                    className="cb-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    放置起始 {elementByNum(selectedZ)?.symbol ?? 'C'} 原子
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyTemplate3D(TEMPLATES_3D[2])}
+                    className="cb-btn-secondary px-3 py-1.5 rounded-md border border-slate-700 text-xs font-medium"
+                  >
+                    载入棱柱烷
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 左下角实时 3D 几何内核验证 HUD */}
+          <div className="absolute left-3 bottom-3 pointer-events-none flex flex-wrap items-center gap-2">
+            <div className="bg-slate-900/90 backdrop-blur border border-slate-700/70 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-200 flex items-center gap-2.5 shadow-lg">
+              <span className="font-mono text-sky-300 font-semibold">
+                {summary?.formula || '空白'}
+              </span>
+              <span className="text-slate-400">
+                {graph.atoms.length} 原子 · {graph.bonds.length} 键
+              </span>
+              {graph.atoms.length >= 2 &&
+                (audit.badBonds === 0 && audit.stericClashes === 0 ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-400">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    3D 几何验证通过
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    {audit.badBonds > 0 ? `${audit.badBonds} 键长异常` : ''}
+                    {audit.badBonds > 0 && audit.stericClashes > 0 ? ' · ' : ''}
+                    {audit.stericClashes > 0 ? `${audit.stericClashes} 处空间碰撞` : ''}
+                  </span>
+                ))}
+            </div>
+          </div>
+
+          {/* 右下角交互提示 */}
+          <div className="absolute right-3 bottom-3 pointer-events-none bg-slate-900/80 backdrop-blur border border-slate-800 rounded-lg px-2.5 py-1 text-[10px] text-slate-400">
+            左键拖动旋转 · 滚轮缩放 · 点击原子执行「
+            {mode === 'grow'
+              ? 'VSEPR 立体生长'
+              : mode === 'bond'
+                ? '两点成键/成桥'
+                : mode === 'element'
+                  ? '替换元素'
+                  : '删除原子'}
+            」
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

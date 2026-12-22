@@ -940,56 +940,145 @@ export function computeCageLayoutCoords(
   return out;
 }
 
-/** 直接对 ChemGraph 应用笼状/桥环教材投影坐标与立体楔形/虚线键（命中时原地更新并返回 true） */
+/** 直接对 ChemGraph 应用笼状/桥环教材投影坐标与立体楔形/虚线键（按连通分量独立处理，避免影响同图其他分子或造成重叠） */
 export function applyCageLayoutToGraph(graph: ChemGraph): boolean {
-  const existing = new Map<number, [number, number]>();
-  for (const a of graph.atoms) {
-    existing.set(a.id, a.pos_2d);
+  if (graph.atoms.length === 0) return false;
+  const adj = new Map<number, number[]>();
+  for (const a of graph.atoms) adj.set(a.id, []);
+  for (const b of graph.bonds) {
+    adj.get(b.from)?.push(b.to);
+    adj.get(b.to)?.push(b.from);
   }
-  const next = computeCageLayoutCoords(graph.atoms, graph.bonds, existing);
-  if (!next) return false;
+  const visited = new Set<number>();
+  const components: Array<ChemGraph['atoms']> = [];
   for (const a of graph.atoms) {
-    if (next[a.id]) {
-      a.pos_2d = next[a.id];
-    }
-  }
-  const cageStereo = computeCageStereoBonds(graph.atoms, graph.bonds);
-  if (cageStereo && cageStereo.length > 0) {
-    const stereoMap = new Map<string, { from: number; to: number; stereo: 'Wedge' | 'Dash' }>();
-    for (const edge of cageStereo) {
-      const k = edge.from < edge.to ? `${edge.from}|${edge.to}` : `${edge.to}|${edge.from}`;
-      stereoMap.set(k, edge);
-    }
-    for (const b of graph.bonds) {
-      if (b.order !== 1) continue;
-      const k = b.from < b.to ? `${b.from}|${b.to}` : `${b.to}|${b.from}`;
-      const hit = stereoMap.get(k);
-      if (hit) {
-        b.from = hit.from;
-        b.to = hit.to;
-        b.stereo = hit.stereo;
+    if (visited.has(a.id)) continue;
+    const comp: ChemGraph['atoms'] = [];
+    const stack = [a.id];
+    visited.add(a.id);
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      const node = graph.atoms.find((x) => x.id === u);
+      if (node) comp.push(node);
+      for (const v of adj.get(u) ?? []) {
+        if (!visited.has(v)) {
+          visited.add(v);
+          stack.push(v);
+        }
       }
     }
-  } else {
-    // 非手性对称笼（如 P4S3、金刚烷、立方烷、富勒烯等）若不定义立体楔形键，清除历史上残留的错误楔/虚线键
-    const heavyIds = new Set(graph.atoms.filter((a) => a.atomic_num !== 1).map((a) => a.id));
-    const heavyDeg = new Map<number, number>();
-    for (const b of graph.bonds) {
-      if (heavyIds.has(b.from) && heavyIds.has(b.to)) {
-        heavyDeg.set(b.from, (heavyDeg.get(b.from) ?? 0) + 1);
-        heavyDeg.set(b.to, (heavyDeg.get(b.to) ?? 0) + 1);
+    components.push(comp);
+  }
+
+  let anyApplied = false;
+  for (const compAtoms of components) {
+    const idSet = new Set(compAtoms.map((a) => a.id));
+    const compBonds = graph.bonds.filter((b) => idSet.has(b.from) && idSet.has(b.to));
+    const existing = new Map<number, [number, number]>();
+    let origCx = 0;
+    let origCy = 0;
+    for (const a of compAtoms) {
+      existing.set(a.id, a.pos_2d);
+      origCx += a.pos_2d[0];
+      origCy += a.pos_2d[1];
+    }
+    origCx /= compAtoms.length;
+    origCy /= compAtoms.length;
+
+    const next = computeCageLayoutCoords(compAtoms, compBonds, existing);
+    if (!next) continue;
+    anyApplied = true;
+
+    // 多组分时保持该笼状分量停留在原质心附近，不把所有分量都强行拉回 (310, 240) 导致重叠
+    let newCx = 0;
+    let newCy = 0;
+    for (const a of compAtoms) {
+      const p = next[a.id] ?? a.pos_2d;
+      newCx += p[0];
+      newCy += p[1];
+    }
+    newCx /= compAtoms.length;
+    newCy /= compAtoms.length;
+    const dx = components.length > 1 ? origCx - newCx : 0;
+    const dy = components.length > 1 ? origCy - newCy : 0;
+
+    for (const a of compAtoms) {
+      if (next[a.id]) {
+        a.pos_2d = [
+          Math.round((next[a.id][0] + dx) * 100) / 100,
+          Math.round((next[a.id][1] + dy) * 100) / 100,
+        ];
       }
     }
-    const allPureCage =
-      heavyIds.size >= 6 &&
-      Array.from(heavyIds).every((id) => (heavyDeg.get(id) ?? 0) >= 2);
-    if (allPureCage) {
-      for (const b of graph.bonds) {
-        if (b.stereo === 'Wedge' || b.stereo === 'Dash') {
-          b.stereo = 'None';
+    const cageStereo = computeCageStereoBonds(compAtoms, compBonds);
+    if (cageStereo && cageStereo.length > 0) {
+      const stereoMap = new Map<string, { from: number; to: number; stereo: 'Wedge' | 'Dash' }>();
+      for (const edge of cageStereo) {
+        const k = edge.from < edge.to ? `${edge.from}|${edge.to}` : `${edge.to}|${edge.from}`;
+        stereoMap.set(k, edge);
+      }
+      for (const b of compBonds) {
+        if (b.order !== 1) continue;
+        const k = b.from < b.to ? `${b.from}|${b.to}` : `${b.to}|${b.from}`;
+        const hit = stereoMap.get(k);
+        if (hit) {
+          b.from = hit.from;
+          b.to = hit.to;
+          b.stereo = hit.stereo;
+        }
+      }
+    } else {
+      const heavyIds = new Set(compAtoms.filter((a) => a.atomic_num !== 1).map((a) => a.id));
+      const heavyDeg = new Map<number, number>();
+      for (const b of compBonds) {
+        if (heavyIds.has(b.from) && heavyIds.has(b.to)) {
+          heavyDeg.set(b.from, (heavyDeg.get(b.from) ?? 0) + 1);
+          heavyDeg.set(b.to, (heavyDeg.get(b.to) ?? 0) + 1);
+        }
+      }
+      const allPureCage =
+        heavyIds.size >= 6 &&
+        Array.from(heavyIds).every((id) => (heavyDeg.get(id) ?? 0) >= 2);
+      if (allPureCage) {
+        for (const b of compBonds) {
+          if (b.stereo === 'Wedge' || b.stereo === 'Dash') {
+            b.stereo = 'None';
+          }
         }
       }
     }
   }
-  return true;
+
+  // 多组分防重叠兜底：若任意两分量包围盒发生重叠，按左→右顺序自动推开
+  if (anyApplied && components.length > 1) {
+    const PAD = 42;
+    const boxes = components.map((compAtoms) => {
+      const xs = compAtoms.map((a) => a.pos_2d[0]);
+      const ys = compAtoms.map((a) => a.pos_2d[1]);
+      return {
+        compAtoms,
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      };
+    });
+    boxes.sort((a, b) => a.minX - b.minX);
+    for (let i = 1; i < boxes.length; i++) {
+      const prev = boxes[i - 1];
+      const cur = boxes[i];
+      const yOverlap = !(cur.maxY + PAD < prev.minY || cur.minY - PAD > prev.maxY);
+      const minAllowedX = prev.maxX + PAD * 1.8;
+      if (yOverlap && cur.minX < minAllowedX) {
+        const shiftX = minAllowedX - cur.minX;
+        for (const a of cur.compAtoms) {
+          a.pos_2d = [Math.round((a.pos_2d[0] + shiftX) * 100) / 100, a.pos_2d[1]];
+        }
+        cur.minX += shiftX;
+        cur.maxX += shiftX;
+      }
+    }
+  }
+
+  return anyApplied;
 }

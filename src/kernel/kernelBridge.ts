@@ -567,7 +567,7 @@ export async function openChemFile(): Promise<OpenedFilePayload | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.r2c,.chemdoc,.cdxml,.mol,.sdf,.sd,.png,.svg,.json';
+    input.accept = '.cproj,.r2c,.chemdoc,.cdxml,.mol,.sdf,.sd,.png,.svg,.json';
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) {

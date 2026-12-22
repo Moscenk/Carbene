@@ -8,16 +8,19 @@ import {
   Box,
   Calculator,
   Camera,
+  ChevronDown,
   Download,
   FlaskConical,
   FileText,
   FolderOpen,
+  FolderPlus,
   GitBranch,
   GitFork,
   Globe,
   Grid3X3,
   Layers,
   LayoutGrid,
+  PenTool,
   Plus,
   Save,
   Scale,
@@ -59,6 +62,9 @@ export const TopToolbar: React.FC = () => {
   const editingNodeId = useWorkspaceStore((s) => s.editingNodeId);
   const closeNodeEditor = useWorkspaceStore((s) => s.closeNodeEditor);
   const newTab = useWorkspaceStore((s) => s.newTab);
+  const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
+  const newProject = useWorkspaceStore((s) => s.newProject);
+  const saveProjectBundle = useWorkspaceStore((s) => s.saveProjectBundle);
   const activeEditingNode = editingNodeId
     ? doc.nodes.find((n) => n.id === editingNodeId) || doc.nodes[0]
     : null;
@@ -131,12 +137,13 @@ export const TopToolbar: React.FC = () => {
   );
 
   const [openMenu, setOpenMenu] = useState<
-    'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status' | null
+    'new' | 'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status' | null
   >(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left?: number; right?: number } | null>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const leftMenuRef = useRef<HTMLDivElement>(null);
   const portalMenuRef = useRef<HTMLDivElement>(null);
+  const newBtnRef = useRef<HTMLButtonElement>(null);
   const saveBtnRef = useRef<HTMLButtonElement>(null);
   const exportBtnRef = useRef<HTMLButtonElement>(null);
   const favBtnRef = useRef<HTMLButtonElement>(null);
@@ -144,22 +151,24 @@ export const TopToolbar: React.FC = () => {
   const toolsBtnRef = useRef<HTMLButtonElement>(null);
   const statusBtnRef = useRef<HTMLButtonElement>(null);
 
-  const computeMenuPos = (which: 'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status') => {
+  const computeMenuPos = (which: 'new' | 'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status') => {
     const btn =
-      which === 'save'
-        ? saveBtnRef.current
-        : which === 'export'
-          ? exportBtnRef.current
-          : which === 'favorites'
-            ? favBtnRef.current
-            : which === 'components'
-              ? compBtnRef.current
-              : which === 'tools'
-                ? toolsBtnRef.current
-                : statusBtnRef.current;
+      which === 'new'
+        ? newBtnRef.current
+        : which === 'save'
+          ? saveBtnRef.current
+          : which === 'export'
+            ? exportBtnRef.current
+            : which === 'favorites'
+              ? favBtnRef.current
+              : which === 'components'
+                ? compBtnRef.current
+                : which === 'tools'
+                  ? toolsBtnRef.current
+                  : statusBtnRef.current;
     if (!btn) return null;
     const rect = btn.getBoundingClientRect();
-    if (which === 'save' || which === 'export') {
+    if (which === 'new' || which === 'save' || which === 'export') {
       return {
         top: Math.round(rect.bottom + 6),
         left: Math.max(8, Math.round(rect.left)),
@@ -171,7 +180,7 @@ export const TopToolbar: React.FC = () => {
     };
   };
 
-  const toggleHeaderMenu = (which: 'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status') => {
+  const toggleHeaderMenu = (which: 'new' | 'save' | 'export' | 'favorites' | 'components' | 'tools' | 'status') => {
     if (openMenu === which) {
       setOpenMenu(null);
       setMenuPos(null);
@@ -463,25 +472,29 @@ export const TopToolbar: React.FC = () => {
           </button>
         ) : (
           <>
-            <button
-              type="button"
-              onClick={() => newTab()}
-              className="cb-topbar-hide-mobile cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-              title="新建空白画布标签页 (Alt+N)"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              新画布
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleOpenFile()}
-              className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
-              title="打开 .r2c / .chemdoc / .mol / .sdf / Smart-PNG / Smart-SVG"
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span className="cb-topbar-label">打开</span>
-            </button>
             <div className="inline-flex items-center gap-0.5" ref={leftMenuRef}>
+              <button
+                ref={newBtnRef}
+                type="button"
+                onClick={() => toggleHeaderMenu('new')}
+                className={`inline-flex items-center gap-1 h-8 px-2 text-xs font-medium transition-colors ${
+                  openMenu === 'new' ? 'cb-major-active font-semibold' : 'cb-btn-ghost'
+                }`}
+                title="新建节点（2D / 3D）、画布或项目"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>新建</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleOpenFile()}
+                className="cb-btn-ghost inline-flex items-center gap-1 h-8 px-2 text-xs font-medium"
+                title="打开 .cproj 项目 / .r2c / .chemdoc / .mol / .sdf / Smart-PNG / Smart-SVG"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                <span className="cb-topbar-label">打开</span>
+              </button>
               <button
                 ref={saveBtnRef}
                 type="button"
@@ -505,6 +518,74 @@ export const TopToolbar: React.FC = () => {
                 导出
               </button>
             </div>
+            {openMenu === 'new' &&
+              menuPos &&
+              createPortal(
+                <div
+                  ref={portalMenuRef}
+                  style={{ position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 120 }}
+                  className="cb-bauhaus-card w-56 bg-slate-900 border border-slate-700 p-1.5 space-y-0.5 text-xs font-sans text-slate-200 shadow-2xl"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      addBlankNode(undefined, undefined, undefined, false);
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <PenTool className="w-3.5 h-3.5 text-sky-400" />
+                      新建 2D 节点
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400">手绘</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      addBlankNode(undefined, undefined, undefined, true);
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Box className="w-3.5 h-3.5 text-emerald-400" />
+                      新建 3D 立体节点
+                    </span>
+                    <span className="font-mono text-[10px] text-emerald-400">3D</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-800" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      newTab();
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Layers className="w-3.5 h-3.5 text-sky-400" />
+                      新建画布
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400">Alt+N</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      newProject();
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <FolderPlus className="w-3.5 h-3.5 text-amber-400" />
+                      新建项目
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400">多画布</span>
+                  </button>
+                </div>,
+                document.body
+              )}
             {openMenu === 'save' &&
               menuPos &&
               createPortal(
@@ -517,11 +598,23 @@ export const TopToolbar: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
+                      void saveProjectBundle();
+                    }}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left font-medium text-sky-300"
+                  >
+                    <span>保存完整项目 (.cproj)</span>
+                    <span className="font-mono text-[10px] text-sky-400">全部画布+草稿</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-800" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
                       void saveCurrentProject();
                     }}
                     className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-left"
                   >
-                    <span>保存</span>
+                    <span>保存当前画布</span>
                     <span className="font-mono text-[10px] text-slate-400">Ctrl+S</span>
                   </button>
                   <button

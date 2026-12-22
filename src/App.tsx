@@ -25,6 +25,9 @@ import { TopToolbar } from './ui/TopToolbar';
 import { hasDomModalOverlay, hasOpenGlobalModal, isEditableTarget } from './ui/layerFocus';
 
 // 按需懒加载重型抽屉与弹窗（显著缩小首屏 JS 体积）
+const Editor3DBuilder = lazy(() =>
+  import('./editor2d/Editor3DBuilder').then((m) => ({ default: m.Editor3DBuilder }))
+);
 const MolecularInspectorDrawer = lazy(() =>
   import('./ui/MolecularInspectorDrawer').then((m) => ({ default: m.MolecularInspectorDrawer }))
 );
@@ -116,9 +119,14 @@ export const App: React.FC = () => {
   const redo = useWorkspaceStore((s) => s.redo);
   const tabs = useWorkspaceStore((s) => s.tabs);
   const activeTabId = useWorkspaceStore((s) => s.activeTabId);
-  const newTab = useWorkspaceStore((s) => s.newTab);
   const addBlankNode = useWorkspaceStore((s) => s.addBlankNode);
   const switchTab = useWorkspaceStore((s) => s.switchTab);
+  const newTab = useWorkspaceStore((s) => s.newTab);
+  const editorViewMode = useWorkspaceStore((s) => s.editorViewMode);
+  const projectName = useWorkspaceStore((s) => s.projectName);
+  const setProjectName = useWorkspaceStore((s) => s.setProjectName);
+  const [editingProjectName, setEditingProjectName] = useState(false);
+  const [projectNameDraft, setProjectNameDraft] = useState('');
   const closeTab = useWorkspaceStore((s) => s.closeTab);
   const closeOtherTabs = useWorkspaceStore((s) => s.closeOtherTabs);
   const renameTab = useWorkspaceStore((s) => s.renameTab);
@@ -592,9 +600,47 @@ export const App: React.FC = () => {
           if (tabCtxMenu) setTabCtxMenu(null);
         }}
       >
-        <div className="flex items-end gap-1 overflow-x-auto no-scrollbar flex-1 min-w-0 pt-1">
+        <div className="flex items-end gap-0 overflow-x-auto no-scrollbar flex-1 min-w-0 pt-1">
+          {/* 左侧项目标识（双击重命名） */}
+          <div className="flex items-center pr-2 mr-1.5 pb-1.5 border-r border-slate-700/60 shrink-0">
+            {editingProjectName ? (
+              <input
+                autoFocus
+                value={projectNameDraft}
+                onChange={(e) => setProjectNameDraft(e.target.value)}
+                onBlur={() => {
+                  setProjectName(projectNameDraft);
+                  setEditingProjectName(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    setProjectName(projectNameDraft);
+                    setEditingProjectName(false);
+                  } else if (e.key === 'Escape') {
+                    setEditingProjectName(false);
+                  }
+                }}
+                className="w-28 px-1.5 py-0.5 rounded bg-slate-950 border border-sky-400 text-slate-100 text-[11px] focus:outline-none"
+              />
+            ) : (
+              <button
+                type="button"
+                onDoubleClick={() => {
+                  setProjectNameDraft(projectName);
+                  setEditingProjectName(true);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-slate-400 hover:text-sky-300 hover:bg-slate-800/60 transition-colors max-w-[132px]"
+                title={`当前项目：${projectName}（双击重命名，含 ${tabs.length} 个画布）`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />
+                <span className="truncate">{projectName}</span>
+              </button>
+            )}
+          </div>
+
           {tabs.map((tab, idx) => {
             const isActive = tab.id === activeTabId;
+            const nextIsActive = tabs[idx + 1]?.id === activeTabId;
             const liveDoc = isActive ? doc : tab.doc;
             const displayTitle = liveDoc.title || tab.title;
             const nodeCount = liveDoc.nodes.length;
@@ -632,12 +678,16 @@ export const App: React.FC = () => {
                 onClick={() => {
                   if (!isEditing) switchTab(tab.id);
                 }}
-                className={`group relative inline-flex items-center gap-1.5 h-8 px-3 text-[calc(0.6875rem*var(--cb-text-scale))] transition-colors shrink-0 cursor-pointer ${
+                className={`group relative inline-flex items-center gap-1.5 h-8 px-3 text-[calc(0.6875rem*var(--cb-text-scale))] transition-all shrink-0 cursor-pointer select-none ${
                   isActive
-                    ? 'cb-tab-active font-bold'
-                    : 'cb-btn-ghost font-medium'
+                    ? 'cb-tab-active rounded-t-lg font-semibold shadow-sm z-10'
+                    : 'cb-btn-ghost rounded-t-md font-medium opacity-80 hover:opacity-100'
                 }`}
               >
+                {/* 浏览器式非激活标签之间的细竖分隔线 */}
+                {!isActive && !nextIsActive && idx < tabs.length - 1 && (
+                  <span className="pointer-events-none absolute right-0 top-2 bottom-2 w-px bg-slate-600/40" />
+                )}
                 {isEditing ? (
                   <input
                     autoFocus
@@ -670,7 +720,7 @@ export const App: React.FC = () => {
                       setEditingTabId(tab.id);
                       setEditingTabTitle(displayTitle);
                     }}
-                    className="truncate max-w-[148px] text-left"
+                    className="truncate max-w-[136px] text-left"
                     title={`${displayTitle}（双击重命名 · 右键更多 · 中键关闭）`}
                   >
                     {displayTitle}
@@ -678,7 +728,7 @@ export const App: React.FC = () => {
                 )}
                 <span
                   className={`px-1 py-0 font-mono text-[10px] shrink-0 ${
-                    isActive ? 'opacity-80' : 'opacity-70'
+                    isActive ? 'opacity-80' : 'opacity-65'
                   }`}
                 >
                   {nodeCount > 0 ? nodeCount : (locale === 'en' ? 'empty' : '空')}
@@ -691,8 +741,8 @@ export const App: React.FC = () => {
                   }}
                   aria-label="Close tab"
                   title={tabs.length <= 1 ? (locale === 'en' ? 'Reset to blank canvas' : '关闭并重置为空白画布') : (locale === 'en' ? 'Close tab (Alt+W)' : '关闭标签页 (Alt+W)')}
-                  className={`p-0.5 hover:text-rose-400 transition-opacity ${
-                    isActive ? 'opacity-90' : 'opacity-60 group-hover:opacity-100'
+                  className={`p-0.5 rounded-full hover:bg-rose-500/20 hover:text-rose-400 transition-opacity ${
+                    isActive ? 'opacity-85' : 'opacity-50 group-hover:opacity-100'
                   }`}
                 >
                   <X className="w-3 h-3" />
@@ -700,6 +750,16 @@ export const App: React.FC = () => {
               </div>
             );
           })}
+
+          {/* 紧随最后一个标签页的浏览器式「+」新建画布按钮 */}
+          <button
+            type="button"
+            onClick={() => newTab()}
+            className="ml-1 mb-1 w-7 h-7 rounded-md cb-btn-ghost inline-flex items-center justify-center shrink-0 hover:bg-slate-800/60"
+            title={locale === 'en' ? 'New canvas tab (Alt+N)' : '新建画布标签页 (Alt+N)'}
+          >
+            <Plus className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {/* 新建空白分子节点按钮（主工具栏已将「新画布」置于主位） */}
@@ -811,7 +871,17 @@ export const App: React.FC = () => {
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
           <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
-            {editingNodeId ? <Editor2DCanvas /> : <InfiniteCanvas />}
+            {editingNodeId ? (
+              editorViewMode === '3d' ? (
+                <Suspense fallback={null}>
+                  <Editor3DBuilder />
+                </Suspense>
+              ) : (
+                <Editor2DCanvas />
+              )
+            ) : (
+              <InfiniteCanvas />
+            )}
           </div>
 
           {/* 上下文自适应生长：检测到反应边时浮现投料计算栏 */}

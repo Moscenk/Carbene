@@ -950,10 +950,110 @@ export function refineTerminalDoubleBondCoords(
 
 /**
  * 共享 OpenChemLib 2D 排版清洁器（Worker 与 Node 测试回退共用）：
- * 在调用 inventCoordinates 前写入原始 pos_2d 与 Wedge/Dash 立体标志，
- * 使 OpenChemLib 先识别并锁定 (E)/(Z) 双键构型与手性 (R)/(S)，再重排 120°/180° 标准键角。
+ * 1. 先按连通分量拆分多组分图，每个独立分子各自执行 OCL 2D 规范化或 3D 笼状投影，
+ *    避免单个笼状分子命中模板后跳过同一画布内的其他分子（如环庚烷 + 棱柱烷）；
+ * 2. 在调用 inventCoordinates 前写入原始 pos_2d 与 Wedge/Dash 立体标志，
+ *    使 OpenChemLib 先识别并锁定 (E)/(Z) 双键构型与手性 (R)/(S)，再重排 120°/180° 标准键角；
+ * 3. 多组分按原左→右相对顺序无碰撞排布，杜绝重叠。
  */
 export function clean2DCoordinatesWithOcl(
+  MoleculeClass: typeof OclMolecule,
+  payload: Clean2DPayload,
+  cageLayoutFn?: (
+    atoms: Array<{ id: number; atomic_num: number }>,
+    bonds: Array<{ from: number; to: number }>,
+    existing: Map<number, [number, number]>
+  ) => Record<number, [number, number]> | null
+): Record<number, [number, number]> {
+  const { atoms, bonds } = payload;
+  if (atoms.length === 0) return {};
+
+  // 先按连通分量拆分：单组分直接走原流程，多组分逐一独立规范化再无重叠排布
+  const adj = new Map<number, number[]>();
+  for (const a of atoms) adj.set(a.id, []);
+  for (const b of bonds) {
+    adj.get(b.from)?.push(b.to);
+    adj.get(b.to)?.push(b.from);
+  }
+  const visited = new Set<number>();
+  const components: Array<Clean2DPayload['atoms']> = [];
+  for (const a of atoms) {
+    if (visited.has(a.id)) continue;
+    const comp: Clean2DPayload['atoms'] = [];
+    const stack = [a.id];
+    visited.add(a.id);
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      const node = atoms.find((x) => x.id === u);
+      if (node) comp.push(node);
+      for (const v of adj.get(u) ?? []) {
+        if (!visited.has(v)) {
+          visited.add(v);
+          stack.push(v);
+        }
+      }
+    }
+    components.push(comp);
+  }
+
+  if (components.length > 1) {
+    const TARGET_BOND_PX = 72;
+    const COMP_GAP_PX = Math.round(TARGET_BOND_PX * 1.45);
+    const items = components.map((compAtoms, idx) => {
+      const idSet = new Set(compAtoms.map((a) => a.id));
+      const compBonds = bonds.filter((b) => idSet.has(b.from) && idSet.has(b.to));
+      const validXs = compAtoms
+        .map((a) => a.pos_2d?.[0])
+        .filter((v): v is number => Number.isFinite(v));
+      const origCx =
+        validXs.length > 0 ? validXs.reduce((s, v) => s + v, 0) / validXs.length : idx * 200;
+      const coords = cleanSingleComponent2DWithOcl(
+        MoleculeClass,
+        { atoms: compAtoms, bonds: compBonds },
+        cageLayoutFn
+      );
+      const pts = compAtoms.map((a) => coords[a.id] ?? [0, 0]);
+      const minX = Math.min(...pts.map((p) => p[0]));
+      const maxX = Math.max(...pts.map((p) => p[0]));
+      const minY = Math.min(...pts.map((p) => p[1]));
+      const maxY = Math.max(...pts.map((p) => p[1]));
+      return {
+        compAtoms,
+        origCx,
+        coords,
+        minX,
+        maxX,
+        minY,
+        maxY,
+        width: Math.max(TARGET_BOND_PX * 0.7, maxX - minX),
+        cy: (minY + maxY) / 2,
+      };
+    });
+
+    items.sort((a, b) => a.origCx - b.origCx);
+    const totalW =
+      items.reduce((s, it) => s + it.width, 0) + COMP_GAP_PX * (items.length - 1);
+    let cursorX = 310 - totalW / 2;
+    const out: Record<number, [number, number]> = {};
+    for (const it of items) {
+      const shiftX = cursorX - it.minX;
+      const shiftY = 240 - it.cy;
+      for (const a of it.compAtoms) {
+        const p = it.coords[a.id] ?? [0, 0];
+        out[a.id] = [
+          Math.round((p[0] + shiftX) * 100) / 100,
+          Math.round((p[1] + shiftY) * 100) / 100,
+        ];
+      }
+      cursorX += it.width + COMP_GAP_PX;
+    }
+    return out;
+  }
+
+  return cleanSingleComponent2DWithOcl(MoleculeClass, payload, cageLayoutFn);
+}
+
+function cleanSingleComponent2DWithOcl(
   MoleculeClass: typeof OclMolecule,
   payload: Clean2DPayload,
   cageLayoutFn?: (

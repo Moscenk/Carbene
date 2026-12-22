@@ -8,12 +8,14 @@ import {
   Eraser,
   FileText,
   FlaskConical,
+  FolderOpen,
   GripHorizontal,
   ImagePlus,
   Minus,
   MousePointer2,
   PenTool,
   Pipette,
+  Plus,
   Redo2,
   Spline,
   Square,
@@ -1479,14 +1481,16 @@ export const ScratchpadModal: React.FC = () => {
         )}
       </div>
 
-      {/* 单页自由混排草稿画布（手绘层 + 文字块 + 物质卡片 + 截图贴纸共存） */}
-      <div
-        ref={boardScrollRef}
-        className="relative flex-1 overflow-auto bg-slate-100"
-        onClick={() => {
-          if (showNodePicker) setShowNodePicker(false);
-        }}
-      >
+  {/* 单页自由混排草稿画布（左侧分画布项目目录 + 右侧当前画布草稿区） */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <ScratchpadCanvasDirectory />
+        <div
+          ref={boardScrollRef}
+          className="relative flex-1 overflow-auto bg-slate-100"
+          onClick={() => {
+            if (showNodePicker) setShowNodePicker(false);
+          }}
+        >
         <div
           className="relative bg-white shadow-inner"
           style={{ width: BOARD_W, height: BOARD_H }}
@@ -1782,6 +1786,7 @@ export const ScratchpadModal: React.FC = () => {
           />
         </div>
       </div>
+      </div>
 
       {/* 右边缘、下边缘与右下角窗口自由缩放手柄 */}
       <div
@@ -1836,3 +1841,88 @@ export const ScratchpadModal: React.FC = () => {
     </div>
   );
 };
+
+/** 草稿纸左侧分画布目录：按当前项目的画布列表展示并快速切换对应草稿 */
+const ScratchpadCanvasDirectory: React.FC = () => {
+  const tabs = useWorkspaceStore((s) => s.tabs);
+  const activeTabId = useWorkspaceStore((s) => s.activeTabId);
+  const doc = useWorkspaceStore((s) => s.doc);
+  const projectName = useWorkspaceStore((s) => s.projectName);
+  const switchTab = useWorkspaceStore((s) => s.switchTab);
+  const newTab = useWorkspaceStore((s) => s.newTab);
+
+  return (
+    <aside className="w-44 shrink-0 border-r border-slate-800 bg-slate-950/80 flex flex-col min-h-0 select-none">
+      <div className="px-2.5 py-2 border-b border-slate-800/80 flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <FolderOpen className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span
+            className="text-[11px] font-semibold text-slate-200 truncate"
+            title={projectName}
+          >
+            {projectName}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => newTab()}
+          className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-sky-300 transition-colors shrink-0"
+          title="在当前项目中新建画布"
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      <div className="px-2 py-1 text-[10px] font-medium text-slate-500 uppercase tracking-wide">
+        画布目录 ({tabs.length})
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto px-1.5 pb-2 space-y-0.5">
+        {tabs.map((tab, idx) => {
+          const isActive = tab.id === activeTabId;
+          const tabDoc = isActive ? doc : tab.doc;
+          const title = (tabDoc?.title || tab.title || `画布 ${idx + 1}`).trim();
+          const sp = tabDoc?.scratchpad;
+          const noteCount = sp?.notes?.length ?? 0;
+          const cardCount = sp?.cards?.length ?? 0;
+          const imgCount = sp?.images?.length ?? 0;
+          const hasDrawing = Boolean(sp?.drawingDataUrl);
+          const hasText = Boolean(sp?.text?.trim());
+          const hasAnyDraft = noteCount > 0 || cardCount > 0 || imgCount > 0 || hasDrawing || hasText;
+          const draftItems = noteCount + cardCount + imgCount + (hasDrawing ? 1 : 0);
+
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                if (!isActive) switchTab(tab.id);
+              }}
+              className={`w-full text-left px-2 py-1.5 rounded-md border transition-colors flex flex-col gap-0.5 ${
+                isActive
+                  ? 'bg-sky-500/15 border-sky-500/40 text-sky-100'
+                  : 'bg-transparent border-transparent text-slate-300 hover:bg-slate-800/70 hover:text-slate-100'
+              }`}
+              title={`${title}${hasAnyDraft ? '（含草稿记录）' : '（暂无草稿）'}`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-medium truncate">{title}</span>
+                {hasAnyDraft && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
+                    title="此画布包含笔记或涂鸦"
+                  />
+                )}
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <span>{tabDoc?.nodes?.length ?? 0} 分子</span>
+                <span>{draftItems > 0 ? `${draftItems} 项草稿` : hasText ? '含文本' : '空白草稿'}</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </aside>
+  );
+};
+

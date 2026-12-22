@@ -354,10 +354,18 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
       const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
       const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / denom;
       if (t > 0.14 && t < 0.86 && u > 0.14 && u < 0.86) {
-        // 优先让前景实楔/粗键压过背景普通键/虚楔；同级则让下方（更大 Y，等轴测视觉前景）键压过上方背键
+        // 1. 若具备真实 3D 坐标且 Z 深度差异显著，优先按真实 3D 前景（更大 Z）压过背景键；
+        // 2. 否则优先让前景实楔/粗键压过背景普通键/虚楔；
+        // 3. 同级则让下方（更大 Y，等轴测视觉前景）键压过上方背键。
+        const has3Di = Boolean(ai1.pos_3d && ai2.pos_3d);
+        const has3Dj = Boolean(aj1.pos_3d && aj2.pos_3d);
+        const midZi = has3Di ? (ai1.pos_3d![2] + ai2.pos_3d![2]) * 0.5 : 0;
+        const midZj = has3Dj ? (aj1.pos_3d![2] + aj2.pos_3d![2]) * 0.5 : 0;
         const isFrontStereo = (b: BondEdge) =>
           b.stereo === 'Wedge' || b.stereo === 'Bold' || b.stereo === 'HollowWedge';
-        if (isFrontStereo(bi) && !isFrontStereo(bj)) {
+        if (has3Di && has3Dj && Math.abs(midZi - midZj) > 0.25) {
+          crossingOverBonds.add(midZi >= midZj ? bi.id : bj.id);
+        } else if (isFrontStereo(bi) && !isFrontStereo(bj)) {
           crossingOverBonds.add(bi.id);
         } else if (isFrontStereo(bj) && !isFrontStereo(bi)) {
           crossingOverBonds.add(bj.id);
@@ -376,7 +384,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           ...graph.bonds.filter((b) => crossingOverBonds.has(b.id)),
         ]
       : graph.bonds;
-  const bondBridgeHaloColor = isDark ? '#0f172a' : '#f8f6f1';
+  const bondBridgeHaloColor = isDark ? '#0f172a' : '#ffffff';
 
   return (
     <g>
@@ -820,6 +828,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (bond.order === 2 && !isAromaticPiBond) {
+            const isOverCrossing = crossingOverBonds.has(bond.id);
             const layout = doubleBondLayout ?? computeDoubleBondLayout(graph, bond, nx, ny);
             if (layout.mode === 'inner') {
               const gap = 5.6 * layout.side;
@@ -832,6 +841,28 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
               const iy2 = y1 + dy * (1 - effTrimEnd) + ny * gap;
               return (
                 <g>
+                  {isOverCrossing && (
+                    <>
+                      <line
+                        x1={x1 + dx * 0.08}
+                        y1={y1 + dy * 0.08}
+                        x2={x2 - dx * 0.08}
+                        y2={y2 - dy * 0.08}
+                        stroke={bondBridgeHaloColor}
+                        strokeWidth={9.5}
+                        strokeLinecap="round"
+                      />
+                      <line
+                        x1={ix1}
+                        y1={iy1}
+                        x2={ix2}
+                        y2={iy2}
+                        stroke={bondBridgeHaloColor}
+                        strokeWidth={7.5}
+                        strokeLinecap="round"
+                      />
+                    </>
+                  )}
                   <line
                     x1={x1}
                     y1={y1}
@@ -866,6 +897,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             );
             return (
               <g>
+                {isOverCrossing && (
+                  <line
+                    x1={x1 + dx * 0.08}
+                    y1={y1 + dy * 0.08}
+                    x2={x2 - dx * 0.08}
+                    y2={y2 - dy * 0.08}
+                    stroke={bondBridgeHaloColor}
+                    strokeWidth={13.0}
+                    strokeLinecap="round"
+                  />
+                )}
                 <line
                   x1={line1[0]}
                   y1={line1[1]}
@@ -889,6 +931,7 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
           }
 
           if (bond.order === 3) {
+            const isOverCrossing = crossingOverBonds.has(bond.id);
             const off = 4.6;
             const t1 = layoutA?.visible ? 0.02 : 0.08;
             const t2 = layoutB?.visible ? 0.98 : 0.92;
@@ -898,6 +941,17 @@ export const MoleculeSvg: React.FC<MoleculeSvgProps> = ({
             const sy2 = y1 + dy * t2;
             return (
               <g>
+                {isOverCrossing && (
+                  <line
+                    x1={x1 + dx * 0.08}
+                    y1={y1 + dy * 0.08}
+                    x2={x2 - dx * 0.08}
+                    y2={y2 - dy * 0.08}
+                    stroke={bondBridgeHaloColor}
+                    strokeWidth={15.5}
+                    strokeLinecap="round"
+                  />
+                )}
                 <line
                   x1={x1}
                   y1={y1}

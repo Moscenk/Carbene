@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Atom,
+  Box,
   ClipboardCopy,
   Copy,
   CornerUpRight,
@@ -10,6 +11,7 @@ import {
   Hexagon,
   MousePointer2,
   Pentagon,
+  PenTool,
   RotateCcw,
   RotateCw,
   Sparkles,
@@ -723,6 +725,28 @@ export const Editor2DCanvas: React.FC = () => {
     }
   };
 
+  const collectConnectedComponentAtomIds = (seedAtomId: number): number[] => {
+    const adj = new Map<number, number[]>();
+    for (const a of graph.atoms) adj.set(a.id, []);
+    for (const b of graph.bonds) {
+      adj.get(b.from)?.push(b.to);
+      adj.get(b.to)?.push(b.from);
+    }
+    const visited = new Set<number>();
+    const stack = [seedAtomId];
+    visited.add(seedAtomId);
+    while (stack.length > 0) {
+      const u = stack.pop()!;
+      for (const v of adj.get(u) ?? []) {
+        if (!visited.has(v)) {
+          visited.add(v);
+          stack.push(v);
+        }
+      }
+    }
+    return Array.from(visited);
+  };
+
   const handleAtomPointerDown = (atom: AtomNode, e: React.PointerEvent) => {
     e.stopPropagation();
     setCtxMenu(null);
@@ -740,6 +764,14 @@ export const Editor2DCanvas: React.FC = () => {
 
     if (activeTool === 'select') {
       const [x, y] = clientToSvg(e);
+      if (e.detail >= 2) {
+        const compIds = collectConnectedComponentAtomIds(atom.id);
+        setSelectedAtomIds((prev) =>
+          e.shiftKey ? Array.from(new Set([...prev, ...compIds])) : compIds
+        );
+        setDragMove(null);
+        return;
+      }
       if (e.shiftKey) {
         setSelectedAtomIds((prev) =>
           prev.includes(atom.id) ? prev.filter((id) => id !== atom.id) : [...prev, atom.id]
@@ -799,6 +831,14 @@ export const Editor2DCanvas: React.FC = () => {
 
     if (activeTool === 'select') {
       const [x, y] = clientToSvg(e);
+      if (e.detail >= 2) {
+        const compIds = collectConnectedComponentAtomIds(bond.from);
+        setSelectedAtomIds((prev) =>
+          e.shiftKey ? Array.from(new Set([...prev, ...compIds])) : compIds
+        );
+        setDragMove(null);
+        return;
+      }
       if (e.shiftKey) {
         setSelectedAtomIds((prev) => Array.from(new Set([...prev, bond.from, bond.to])));
       } else if (!selectedAtomIds.includes(bond.from) || !selectedAtomIds.includes(bond.to)) {
@@ -1144,68 +1184,111 @@ export const Editor2DCanvas: React.FC = () => {
       className="relative flex-1 min-h-0 w-full h-full bg-[#0b1120] overflow-hidden flex flex-col"
     >
       {/* 顶部返回无限画布面包屑 + 框选操作栏 */}
-      <div className="h-9 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2">
+      <div className="h-10 px-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-slate-400 shrink-0">正在编辑：</span>
-          <span className="font-semibold text-sky-300 truncate max-w-[140px]">{activeNode.title}</span>
-          <button
-            type="button"
-            onClick={() => void cleanActive2DLayout()}
-            disabled={graph.atoms.length < 2}
-            className="cb-btn-secondary ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
-            title="立即重排 2D 构型（等键长/等内角、自动清理失效楔形键、保手性并贴合原朝向，可 Ctrl+Z 撤销）"
-          >
-            <Wand2 className="w-3 h-3 text-sky-400" />
-            立即重排
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCopyImageToClipboard()}
-            disabled={graph.atoms.length === 0}
-            className="cb-pill-accent inline-flex items-center gap-1 px-2 py-0.5 rounded disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0"
-            title="复制 3x 高清白底结构图到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT"
-          >
-            <ClipboardCopy className="w-3 h-3" />
-            复制高清图
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMagneticSnap((v) => {
-                const next = !v;
-                try { localStorage.setItem('carbene-editor2d-magnetic-snap', next ? '1' : '0'); } catch {}
-                return next;
-              });
-            }}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0 border transition-colors ${
-              magneticSnap
-                ? 'cb-pill-accent border-sky-500/40'
-                : 'cb-btn-secondary border-slate-700/70 opacity-70'
-            }`}
-            title="磁吸连接：画键靠近已有原子时自动磁吸闭合（点击切换开关）"
-          >
-            磁吸连接：{magneticSnap ? '开' : '关'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAngleSnap15((v) => {
-                const next = !v;
-                try { localStorage.setItem('carbene-editor2d-angle-snap-15', next ? '1' : '0'); } catch {}
-                return next;
-              });
-            }}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] font-medium shrink-0 border transition-colors ${
-              angleSnap15
-                ? 'cb-pill-accent border-sky-500/40'
-                : 'cb-btn-secondary border-slate-700/70 opacity-70'
-            }`}
-            title="15° 角度吸附：默认完全自由绘制，按住 Alt 可临时切换 15° 步进吸附（点击切换常驻开关）"
-          >
-            15°吸附：{angleSnap15 ? '开' : '关'}
-          </button>
+          {/* 2D 骨架 / 3D 立体 视图分段切换 */}
+          <div className="inline-flex items-center rounded-md border border-slate-700/80 bg-slate-950/70 p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().setEditorViewMode('2d')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/35"
+              title="当前处于 2D 骨架编辑视图"
+            >
+              <PenTool className="w-3 h-3" />
+              2D 骨架
+            </button>
+            <button
+              type="button"
+              onClick={() => useWorkspaceStore.getState().setEditorViewMode('3d')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium text-slate-400 hover:text-slate-100 transition-colors"
+              title="切换到 3D 立体构建与几何验证视图"
+            >
+              <Box className="w-3 h-3" />
+              3D 立体
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[11px] text-slate-400 shrink-0">正在编辑</span>
+            <span
+              className="font-semibold text-sky-300 truncate max-w-[180px]"
+              title={activeNode.title}
+            >
+              {activeNode.title}
+            </span>
+          </div>
+
+          <span className="h-4 w-px bg-slate-700 shrink-0" />
+
+          {/* 动作按钮组（统一描边风格） */}
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => void cleanActive2DLayout()}
+              disabled={graph.atoms.length < 2}
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
+              title="立即重排 2D 构型（按连通分子独立规整、等键长/等内角、保手性并防重叠，可 Ctrl+Z 撤销）"
+            >
+              <Wand2 className="w-3.5 h-3.5 text-sky-400" />
+              重排
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyImageToClipboard()}
+              disabled={graph.atoms.length === 0}
+              className="cb-btn-secondary inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-700/70 disabled:opacity-40 text-[calc(0.6875rem*var(--cb-text-scale))] font-medium transition-colors"
+              title="复制 3x 高清白底结构图到系统剪贴板，可直接 Ctrl+V 粘贴至 Word / PPT"
+            >
+              <ClipboardCopy className="w-3.5 h-3.5 text-slate-400" />
+              复制图
+            </button>
+          </div>
+
+          <span className="h-4 w-px bg-slate-700 shrink-0" />
+
+          {/* 状态开关组（胶囊 Toggle 风格，与动作按钮视觉区隔） */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setMagneticSnap((v) => {
+                  const next = !v;
+                  try { localStorage.setItem('carbene-editor2d-magnetic-snap', next ? '1' : '0'); } catch {}
+                  return next;
+                });
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[calc(0.6875rem*var(--cb-text-scale))] font-medium border transition-colors ${
+                magneticSnap
+                  ? 'cb-pill-accent border-sky-500/40'
+                  : 'bg-transparent border-slate-700/60 text-slate-400 hover:text-slate-200'
+              }`}
+              title="磁吸连接：画键靠近已有原子时自动磁吸闭合（点击切换）"
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${magneticSnap ? 'bg-sky-400' : 'bg-slate-500'}`} />
+              磁吸
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAngleSnap15((v) => {
+                  const next = !v;
+                  try { localStorage.setItem('carbene-editor2d-angle-snap-15', next ? '1' : '0'); } catch {}
+                  return next;
+                });
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[calc(0.6875rem*var(--cb-text-scale))] font-medium border transition-colors ${
+                angleSnap15
+                  ? 'cb-pill-accent border-sky-500/40'
+                  : 'bg-transparent border-slate-700/60 text-slate-400 hover:text-slate-200'
+              }`}
+              title="15° 角度吸附：按住 Alt 可临时切换 15° 步进吸附（点击切换常驻）"
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${angleSnap15 ? 'bg-sky-400' : 'bg-slate-500'}`} />
+              15°吸附
+            </button>
+          </div>
           {clipNotice && (
-            <span className="cb-pill-success px-2 py-0.5 rounded text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
+            <span className="cb-pill-success px-2 py-0.5 rounded-full text-[calc(0.6875rem*var(--cb-text-scale))] shrink-0">
               {clipNotice}
             </span>
           )}
@@ -1215,6 +1298,20 @@ export const Editor2DCanvas: React.FC = () => {
               <span className="text-sky-300 font-mono text-[calc(0.6875rem*var(--cb-text-scale))] mr-0.5">
                 已选 {selectedAtomIds.length} 原子
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const expanded = new Set<number>();
+                  for (const id of selectedAtomIds) {
+                    for (const cid of collectConnectedComponentAtomIds(id)) expanded.add(cid);
+                  }
+                  setSelectedAtomIds(Array.from(expanded));
+                }}
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 text-[calc(0.6875rem*var(--cb-text-scale))]"
+                title="扩展选中至所属整个连通分子（也可在选择模式下双击任意原子/化学键）"
+              >
+                选整分子
+              </button>
               <button
                 type="button"
                 onClick={() => rotateSelected(-15)}

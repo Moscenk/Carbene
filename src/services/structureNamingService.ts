@@ -313,11 +313,79 @@ export async function resolveStructureName(
     allowOnline?: boolean;
     cipLabels?: Array<{ atomId?: number; label: string }>;
     cipBonds?: Array<{ bondId: number; label: 'E' | 'Z' }>;
+    _skipMultiSplit?: boolean;
   }
 ): Promise<ResolvedStructureName> {
   const fallbackSys = generateSystematicNameOffline(graph, opts);
   if (graph.atoms.length === 0) {
     return { nameZh: '空结构', nameEn: 'Empty', source: 'iupac-rules' };
+  }
+
+  // 多组分图检测：若包含 >=2 个不相连的独立中性组分（例如在编辑器里同时画了环庚烷 + 棱柱烷二烯），
+  // 分别命名每个组分并以「 · 」拼接，缺中文俗名时回退至系统名或分子式，绝不丢弃任一组分。
+  if (!opts?._skipMultiSplit && graph.atoms.length >= 2) {
+    const adj = new Map<number, number[]>();
+    for (const a of graph.atoms) adj.set(a.id, []);
+    for (const b of graph.bonds) {
+      adj.get(b.from)?.push(b.to);
+      adj.get(b.to)?.push(b.from);
+    }
+    const visited = new Set<number>();
+    const comps: Array<ChemGraph['atoms']> = [];
+    for (const a of graph.atoms) {
+      if (visited.has(a.id)) continue;
+      const comp: ChemGraph['atoms'] = [];
+      const stack = [a.id];
+      visited.add(a.id);
+      while (stack.length > 0) {
+        const u = stack.pop()!;
+        const found = graph.atoms.find((x) => x.id === u);
+        if (found) comp.push(found);
+        for (const v of adj.get(u) ?? []) {
+          if (!visited.has(v)) {
+            visited.add(v);
+            stack.push(v);
+          }
+        }
+      }
+      comps.push(comp);
+    }
+    const charges = comps.map((c) => c.reduce((s, a) => s + (a.formal_charge || 0), 0));
+    const isSaltPair = charges.some((q) => q > 0) && charges.some((q) => q < 0);
+    if (comps.length >= 2 && !isSaltPair) {
+      const partZh: string[] = [];
+      const partEn: string[] = [];
+      for (const comp of comps) {
+        const idSet = new Set(comp.map((a) => a.id));
+        const subGraph: ChemGraph = {
+          ...graph,
+          atoms: comp,
+          bonds: graph.bonds.filter((b) => idSet.has(b.from) && idSet.has(b.to)),
+        };
+        const subRes = await resolveStructureName(subGraph, {
+          allowOnline: opts?.allowOnline ?? false,
+          _skipMultiSplit: true,
+        });
+        const subFormula = computeSummary(subGraph).formula || '未知组分';
+        const zh =
+          subRes.nameZh && subRes.nameZh !== '空结构' && subRes.nameZh !== '无机物种'
+            ? subRes.nameZh
+            : subRes.nameEn && subRes.nameEn !== 'Empty' && subRes.nameEn !== 'inorganic species'
+              ? subRes.nameEn
+              : subFormula;
+        const en =
+          subRes.nameEn && subRes.nameEn !== 'Empty' && subRes.nameEn !== 'inorganic species'
+            ? subRes.nameEn
+            : subFormula;
+        partZh.push(zh);
+        partEn.push(en);
+      }
+      return {
+        nameZh: partZh.join(' · '),
+        nameEn: partEn.join(' · '),
+        source: 'iupac-rules',
+      };
+    }
   }
 
   const { Molecule } = await import('openchemlib');
