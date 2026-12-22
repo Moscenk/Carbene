@@ -13,7 +13,7 @@
 | 版本 | 支持状态 |
 | --- | --- |
 | `1.0.x (beta)` | 当前主力维护与安全修复 |
-| `0.9.x` | 仅关键安全修复，建议升级至 `1.0.0-beta.5`+ |
+| `0.9.x` | 仅关键安全修复，建议升级至 `1.0.0-beta.6`+ |
 | `< 0.9.0` | 已停止支持，请升级至最新版 |
 
 ### 2. 安全边界与设计原则
@@ -44,7 +44,7 @@
 | Version | Supported |
 | --- | --- |
 | `1.0.x (beta)` | Actively supported |
-| `0.9.x` | Critical security fixes only — upgrade to `1.0.0-beta.5`+ recommended |
+| `0.9.x` | Critical security fixes only — upgrade to `1.0.0-beta.6`+ recommended |
 | `< 0.9.0` | End of life — please upgrade to latest |
 
 ### Security Model

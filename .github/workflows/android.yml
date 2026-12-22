@@ -112,6 +112,36 @@ jobs:
           cp "$CACHE_SO" src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
           ls -lh src-tauri/gen/android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
 
+      - name: Cache Gradle dependencies & wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json', 'src-tauri/Cargo.toml', 'src-tauri/tauri.conf.json') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Configure Gradle mirror fallbacks (mitigate Maven Central 429)
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirrors.gradle <<'EOF'
+          allprojects {
+            buildscript {
+              repositories {
+                maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
+                maven { url 'https://maven.aliyun.com/repository/public' }
+                maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+              }
+            }
+            repositories {
+              maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
+              maven { url 'https://maven.aliyun.com/repository/public' }
+            }
+          }
+          EOF
+
       - name: Build Android arm64 APK
         shell: bash
         run: pnpm tauri android build --apk --target aarch64

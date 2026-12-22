@@ -34,7 +34,7 @@ import type { AtomNode, BondEdge, ChemGraph } from '../kernel/types';
 import { molfileTo3DSdfWorker } from '../services/oclWorkerClient';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { resolveTheme } from '../theme/themes';
-import { BOND_LEN, type HydrogenDisplayMode } from './geometry';
+import { BOND_LEN, type CustomAtomDisplayOptions, type HydrogenDisplayMode } from './geometry';
 import { EditorHydrogenBar } from './EditorHydrogenBar';
 
 try {
@@ -503,7 +503,8 @@ function build3DMolfileFromGraph(
   graph: ChemGraph,
   includeImplicitH = false,
   hydrogenMode: HydrogenDisplayMode = 'smart',
-  xtbImplicitHByParent?: Map<number, Vec3[]> | null
+  xtbImplicitHByParent?: Map<number, Vec3[]> | null,
+  customAtomDisplay?: CustomAtomDisplayOptions
 ): string {
   const baseAtoms = graph.atoms;
   const baseBonds = graph.bonds;
@@ -530,6 +531,10 @@ function build3DMolfileFromGraph(
     for (let idx = 0; idx < baseAtoms.length; idx++) {
       const a = baseAtoms[idx];
       if (hydrogenMode === 'hetero' && a.atomic_num === 6) continue;
+      if (hydrogenMode === 'custom' && customAtomDisplay) {
+        if (a.atomic_num === 6 && !customAtomDisplay.expandCarbonH) continue;
+        if (a.atomic_num !== 6 && !customAtomDisplay.expandHeteroH) continue;
+      }
       let bondSum = 0;
       const neighborDirs: Vec3[] = [];
       const center = molAtoms[idx].p;
@@ -805,6 +810,7 @@ export const Editor3DBuilder: React.FC = () => {
   const themeId = useWorkspaceStore((s) => s.themeId);
   const customColors = useWorkspaceStore((s) => s.customColors);
   const hydrogenMode = useWorkspaceStore((s) => s.hydrogenDisplayMode);
+  const customAtomDisplay = useWorkspaceStore((s) => s.customAtomDisplay);
   const computeSettings = useWorkspaceStore((s) => s.computeSettings);
 
   const activeNode = doc.nodes.find((n) => n.id === editingNodeId) || doc.nodes[0];
@@ -840,7 +846,9 @@ export const Editor3DBuilder: React.FC = () => {
     moved: boolean;
     basePosMap?: Map<number, Vec3>;
     moveIds?: Set<number>;
+    latestMovedAtoms?: AtomNode[];
   } | null>(null);
+  const renderPreviewRef = useRef<((previewAtoms: AtomNode[]) => void) | null>(null);
   const stateRef = useRef({ mode, navMode, selectedZ, bondOrder, selectedAtomId, selectedAtomIds, graph });
   stateRef.current = { mode, navMode, selectedZ, bondOrder, selectedAtomId, selectedAtomIds, graph };
 
@@ -1056,14 +1064,7 @@ export const Editor3DBuilder: React.FC = () => {
     if (!graph || graph.atoms.length < 1 || isRelaxing) return;
     setIsRelaxing(true);
     try {
-      const hasImplicitH = graph.atoms.some((a) => {
-        let bondSum = 0;
-        for (const b of graph.bonds) {
-          if (b.from === a.id || b.to === a.id) bondSum += b.is_aromatic ? 1.5 : b.order || 1;
-        }
-        return computeImplicitHFor3D(a, bondSum) > 0;
-      });
-      const includeHInXtb = autoFillImplicitH3D || graph.atoms.length === 1 || hasImplicitH;
+      const includeHInXtb = autoFillImplicitH3D;
       const { xyz: initialXyz, implicitHParentIds } = buildInitialXyzForXtb(graph, includeHInXtb);
       const xtbOpts = buildXtbRunOptions(computeSettings, 'opt', 1);
       const xtbRes = await runXtbRefine(graph, undefined, initialXyz, null, null, xtbOpts);
@@ -1328,10 +1329,8 @@ export const Editor3DBuilder: React.FC = () => {
             ] as [number, number, number],
           };
         });
-        const projected = project3DTo2D(movedAtoms);
-        commitActiveGraphEdit((draft) => {
-          draft.atoms = projected;
-        });
+        op.latestMovedAtoms = movedAtoms;
+        renderPreviewRef.current?.(movedAtoms);
       }
     };
     const onPointerUp = (e: PointerEvent) => {
@@ -1341,6 +1340,15 @@ export const Editor3DBuilder: React.FC = () => {
       const rect = el.getBoundingClientRect();
       const lx = e.clientX - rect.left;
       const ly = e.clientY - rect.top;
+
+      if (op.kind === 'move' && op.moved && op.latestMovedAtoms) {
+        e.stopImmediatePropagation();
+        const finalAtoms = project3DTo2D(op.latestMovedAtoms);
+        void commitActiveGraphEdit((draft) => {
+          draft.atoms = finalAtoms;
+        }, '移动 3D 原子');
+        return;
+      }
 
       if (op.kind === 'marquee') {
         setMarqueeBox(null);
@@ -1369,11 +1377,37 @@ export const Editor3DBuilder: React.FC = () => {
       }
     };
 
+    // 拦截 3Dmol 底层 mouse 事件，防止选择模式框选或移动模式拖动时误触发 3Dmol 视角旋转
+    const onMouseDownGuard = (e: MouseEvent) => {
+      const { navMode: curNav } = stateRef.current;
+      if (e.button === 2) {
+        e.stopImmediatePropagation();
+      } else if (curNav === 'move' && e.button === 0) {
+        e.stopImmediatePropagation();
+      }
+    };
+    const onMouseMoveGuard = (e: MouseEvent) => {
+      const op = dragOpRef.current;
+      if (!op) return;
+      if (op.moved && (op.kind === 'marquee' || op.kind === 'move' || op.kind === 'orbit')) {
+        e.stopImmediatePropagation();
+      }
+    };
+    const onMouseUpGuard = (e: MouseEvent) => {
+      const op = dragOpRef.current;
+      if (op && op.moved && (op.kind === 'marquee' || op.kind === 'move' || op.kind === 'orbit')) {
+        e.stopImmediatePropagation();
+      }
+    };
+
     el.addEventListener('wheel', onUnifiedWheel, { passive: false, capture: true });
     el.addEventListener('contextmenu', onContextMenu, { capture: true });
     el.addEventListener('pointerdown', onPointerDown, { capture: true });
+    el.addEventListener('mousedown', onMouseDownGuard, { capture: true });
     window.addEventListener('pointermove', onPointerMove, { capture: true });
+    window.addEventListener('mousemove', onMouseMoveGuard, { capture: true });
     window.addEventListener('pointerup', onPointerUp, { capture: true });
+    window.addEventListener('mouseup', onMouseUpGuard, { capture: true });
 
     const ro = new ResizeObserver(() => {
       viewerRef.current?.resize();
@@ -1385,8 +1419,11 @@ export const Editor3DBuilder: React.FC = () => {
       el.removeEventListener('wheel', onUnifiedWheel, { capture: true });
       el.removeEventListener('contextmenu', onContextMenu, { capture: true });
       el.removeEventListener('pointerdown', onPointerDown, { capture: true });
+      el.removeEventListener('mousedown', onMouseDownGuard, { capture: true });
       window.removeEventListener('pointermove', onPointerMove, { capture: true });
+      window.removeEventListener('mousemove', onMouseMoveGuard, { capture: true });
       window.removeEventListener('pointerup', onPointerUp, { capture: true });
+      window.removeEventListener('mouseup', onMouseUpGuard, { capture: true });
       ro.disconnect();
       viewer.clear();
       viewerRef.current = null;
@@ -1404,92 +1441,118 @@ export const Editor3DBuilder: React.FC = () => {
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer) return;
-    viewer.removeAllLabels();
-    viewer.removeAllShapes();
-    viewer.removeAllModels();
+    const renderScene = (sceneGraph: ChemGraph, keepCamera: boolean) => {
+      viewer.removeAllLabels();
+      viewer.removeAllShapes();
+      viewer.removeAllModels();
 
-    if (!graph || graph.atoms.length === 0) {
-      viewer.render();
-      return;
-    }
-
-    const xtbCache =
-      xtbImplicitHCacheRef.current && xtbImplicitHCacheRef.current.key === graphTopologyKey(graph)
-        ? xtbImplicitHCacheRef.current.byParent
-        : null;
-    const mol3d = build3DMolfileFromGraph(graph, autoFillImplicitH3D, hydrogenMode, xtbCache);
-    viewer.addModel(mol3d, 'mol');
-    viewer.setStyle(
-      {},
-      {
-        stick: { radius: 0.16, colorscheme: 'Jmol' },
-        sphere: { scale: 0.34, colorscheme: 'Jmol' },
+      if (sceneGraph.atoms.length === 0) {
+        viewer.render();
+        return;
       }
-    );
-    viewer.setStyle(
-      { elem: 'H' },
-      {
-        stick: { radius: 0.11, colorscheme: 'Jmol' },
-        sphere: { scale: 0.24, colorscheme: 'Jmol' },
-      }
-    );
 
-    const highlightIds = new Set<number>(selectedAtomIds);
-    if (selectedAtomId !== null) highlightIds.add(selectedAtomId);
-
-    const pos3Map = buildConsistentPos3Map(graph.atoms);
-    if (showLabels) {
-      graph.atoms.forEach((a) => {
-        const sym = elementByNum(a.atomic_num)?.symbol ?? 'C';
-        const p = pos3Map.get(a.id) ?? getAtomPos3(a);
-        const isSel = highlightIds.has(a.id);
-        if (sym !== 'C' || isSel) {
-          viewer.addLabel(`${sym}${isSel ? ' *' : ''}`, {
-            position: { x: p.x, y: p.y, z: p.z },
-            fontSize: 11,
-            fontColor: isDarkTheme ? '#e2e8f0' : '#0f172a',
-            backgroundColor: isDarkTheme ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.82)',
-            backgroundOpacity: 0.85,
-            borderThickness: 0,
-            inFront: true,
-          });
+      const xtbCache =
+        xtbImplicitHCacheRef.current && xtbImplicitHCacheRef.current.key === graphTopologyKey(sceneGraph)
+          ? xtbImplicitHCacheRef.current.byParent
+          : null;
+      const mol3d = build3DMolfileFromGraph(
+        sceneGraph,
+        autoFillImplicitH3D,
+        hydrogenMode,
+        xtbCache,
+        customAtomDisplay
+      );
+      viewer.addModel(mol3d, 'mol');
+      viewer.setStyle(
+        {},
+        {
+          stick: { radius: 0.16, colorscheme: 'Jmol' },
+          sphere: { scale: 0.34, colorscheme: 'Jmol' },
         }
-      });
-    }
+      );
+      viewer.setStyle(
+        { elem: 'H' },
+        {
+          stick: { radius: 0.11, colorscheme: 'Jmol' },
+          sphere: { scale: 0.24, colorscheme: 'Jmol' },
+        }
+      );
 
-    for (const hid of highlightIds) {
-      const selAtom = graph.atoms.find((a) => a.id === hid);
-      if (selAtom) {
-        const p = pos3Map.get(selAtom.id) ?? getAtomPos3(selAtom);
-        viewer.addSphere({
-          center: { x: p.x, y: p.y, z: p.z },
-          radius: 0.56,
-          color: '#38bdf8',
-          opacity: 0.36,
+      const highlightIds = new Set<number>(selectedAtomIds);
+      if (selectedAtomId !== null) highlightIds.add(selectedAtomId);
+
+      const pos3Map = buildConsistentPos3Map(sceneGraph.atoms);
+      if (showLabels) {
+        sceneGraph.atoms.forEach((a) => {
+          const sym = elementByNum(a.atomic_num)?.symbol ?? 'C';
+          const p = pos3Map.get(a.id) ?? getAtomPos3(a);
+          const isSel = highlightIds.has(a.id);
+          if (sym !== 'C' || isSel) {
+            viewer.addLabel(`${sym}${isSel ? ' *' : ''}`, {
+              position: { x: p.x, y: p.y, z: p.z },
+              fontSize: 11,
+              fontColor: isDarkTheme ? '#e2e8f0' : '#0f172a',
+              backgroundColor: isDarkTheme ? 'rgba(15,23,42,0.72)' : 'rgba(255,255,255,0.82)',
+              backgroundOpacity: 0.85,
+              borderThickness: 0,
+              inFront: true,
+            });
+          }
         });
       }
-    }
 
-    viewer.setClickable({}, true, (atom: { index?: number; serial?: number }) => {
-      const idx =
-        typeof atom?.index === 'number'
-          ? atom.index
-          : typeof atom?.serial === 'number'
-            ? atom.serial - 1
-            : -1;
-      if (idx >= 0 && idx < graph.atoms.length) {
-        handleAtomClick3D(idx);
-      } else if (idx >= graph.atoms.length) {
-        flashNotice('此为自动补全的隐式氢；提高键级会自动消除，或选左侧 H 添加显式氢');
+      for (const hid of highlightIds) {
+        const selAtom = sceneGraph.atoms.find((a) => a.id === hid);
+        if (selAtom) {
+          const p = pos3Map.get(selAtom.id) ?? getAtomPos3(selAtom);
+          viewer.addSphere({
+            center: { x: p.x, y: p.y, z: p.z },
+            radius: 0.56,
+            color: '#38bdf8',
+            opacity: 0.36,
+          });
+        }
       }
-    });
 
-    if (hasAutoZoomedRef.current !== activeNode?.id) {
-      viewer.zoomTo();
-      viewer.zoom(0.85);
-      hasAutoZoomedRef.current = activeNode?.id ?? 'init';
+      viewer.setClickable({}, true, (atom: { index?: number; serial?: number }) => {
+        const idx =
+          typeof atom?.index === 'number'
+            ? atom.index
+            : typeof atom?.serial === 'number'
+              ? atom.serial - 1
+              : -1;
+        if (idx >= 0 && idx < sceneGraph.atoms.length) {
+          handleAtomClick3D(idx);
+        } else if (idx >= sceneGraph.atoms.length) {
+          flashNotice('此为自动补全的隐式氢；提高键级会自动消除，或选左侧 H 添加显式氢');
+        }
+      });
+
+      if (!keepCamera && hasAutoZoomedRef.current !== activeNode?.id) {
+        viewer.zoomTo();
+        viewer.zoom(0.85);
+        hasAutoZoomedRef.current = activeNode?.id ?? 'init';
+      }
+      viewer.render();
+    };
+
+    if (!graph) {
+      viewer.removeAllLabels();
+      viewer.removeAllShapes();
+      viewer.removeAllModels();
+      viewer.render();
+      renderPreviewRef.current = null;
+      return;
     }
-    viewer.render();
+    renderPreviewRef.current = (previewAtoms) => {
+      const savedView = viewer.getView();
+      renderScene({ ...graph, atoms: previewAtoms }, true);
+      if (savedView) {
+        viewer.setView(savedView);
+        viewer.render();
+      }
+    };
+    renderScene(graph, false);
   }, [
     graph,
     activeNode?.id,
@@ -1498,6 +1561,7 @@ export const Editor3DBuilder: React.FC = () => {
     showLabels,
     autoFillImplicitH3D,
     hydrogenMode,
+    customAtomDisplay,
     xtbCacheVersion,
     isDarkTheme,
     handleAtomClick3D,

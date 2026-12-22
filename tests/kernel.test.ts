@@ -22,7 +22,8 @@ import { buildMechanismPlan, buildReactionIntermediates } from '../src/kernel/me
 import { resolvePhysicalState, stripFormulaSuffixFromTitle, sanitizeNodeSpinLabel } from '../src/kernel/physicalStateEngine';
 import { compareSemverStrings } from '../src/kernel/kernelBridge';
 import { analyzeDelocalizedPiSystems } from '../src/kernel/delocalizedPi';
-import { BOND_LEN, expandGraphHydrogensForDisplay, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { BOND_LEN, buildForceShowCarbonSet, expandGraphHydrogensForDisplay, shouldForceShowCarbonLabel } from '../src/editor2d/geometry';
+import { runValenceDiagnostics } from '../src/kernel/localKernel';
 import { translateIupacEnToZh, verifyChineseTitleAgainstGraph } from '../src/kernel/iupacEngine';
 import { PERIODIC_ELEMENTS, deriveAtomicStructure } from '../src/kernel/periodicTableData';
 import { fuseMultiTrackCandidates, splitMultiComponentSmilesIntoSpecies } from '../src/kernel/reactionConsensus';
@@ -10363,59 +10364,62 @@ async function runAsyncArchitectureTests() {
     });
   }
 
-  // 回归测试 #140：通用非环高配位正多边形均匀排布 + 自定义模式等角排布/立体投影开关
+  // 回归测试 #140：通用非环高配位正多边形均匀排布 + 自定义模式等角排布/立体投影开关（严格有限值断言）
   try {
+    const angleDiffsDeg = (g: ReturnType<typeof expandGraphHydrogensForDisplay>, hubId: number) => {
+      const c = g.atoms.find((a) => a.id === hubId)!;
+      if (!Number.isFinite(c.pos_2d[0]) || !Number.isFinite(c.pos_2d[1])) {
+        throw new Error(`Hub atom ${hubId} has non-finite pos_2d: ${JSON.stringify(c.pos_2d)}`);
+      }
+      const angles = g.bonds
+        .filter((b) => b.from === c.id || b.to === c.id)
+        .map((b) => {
+          const nid = b.from === c.id ? b.to : b.from;
+          const n = g.atoms.find((a) => a.id === nid)!;
+          if (!Number.isFinite(n.pos_2d[0]) || !Number.isFinite(n.pos_2d[1])) {
+            throw new Error(`Neighbor atom ${nid} has non-finite pos_2d`);
+          }
+          let deg = (Math.atan2(n.pos_2d[1] - c.pos_2d[1], n.pos_2d[0] - c.pos_2d[0]) * 180) / Math.PI;
+          if (deg < 0) deg += 360;
+          return deg;
+        })
+        .sort((a, b) => a - b);
+      return {
+        angles,
+        diffs: angles.map((a, i) => (angles[(i + 1) % angles.length] - a + 360) % 360),
+      };
+    };
+
     const tBuBr = parseSmilesV08('CC(C)(C)Br');
     const smartExp = expandGraphHydrogensForDisplay(tBuBr, 'smart');
     const center = smartExp.atoms.find((a) => a.atomic_num === 6 && smartExp.bonds.filter((b) => b.from === a.id || b.to === a.id).length === 4);
     if (!center) throw new Error('t-BuBr central quaternary carbon not found');
-    const nbrAngles = smartExp.bonds
-      .filter((b) => b.from === center.id || b.to === center.id)
-      .map((b) => {
-        const nid = b.from === center.id ? b.to : b.from;
-        const n = smartExp.atoms.find((a) => a.id === nid)!;
-        let deg = (Math.atan2(n.y - center.y, n.x - center.x) * 180) / Math.PI;
-        if (deg < 0) deg += 360;
-        return deg;
-      })
-      .sort((a, b) => a - b);
-    const diffs = nbrAngles.map((a, i) => ((nbrAngles[(i + 1) % 4] - a + 360) % 360));
-    if (diffs.some((d) => Math.abs(d - 90) > 5)) {
+    const { diffs } = angleDiffsDeg(smartExp, center.id);
+    if (diffs.length !== 4 || diffs.some((d) => !Number.isFinite(d) || Math.abs(d - 90) > 5)) {
       throw new Error(`Expected 90° orthogonal cross in smart mode, got diffs=${diffs.map((x) => x.toFixed(1)).join(',')}`);
     }
 
     // 自定义模式开启等角排布应同样呈 90°；关闭等角排布后不再强制十字化；关闭立体投影应压平楔形键
     const customOn = expandGraphHydrogensForDisplay(tBuBr, 'custom', {
-      showAllHydrogens: false,
-      showHeteroHydrogens: true,
-      showTerminalCarbonHydrogens: false,
-      showCarbonSymbol: false,
+      showSkeletonCarbon: false,
+      expandCarbonH: false,
+      expandHeteroH: true,
+      showActiveSiteH: false,
       equiangularLayout: true,
       showStereoProjection: true,
     });
-    const cCustom = customOn.atoms.find((a) => a.id === center.id)!;
-    const cAngles = customOn.bonds
-      .filter((b) => b.from === cCustom.id || b.to === cCustom.id)
-      .map((b) => {
-        const nid = b.from === cCustom.id ? b.to : b.from;
-        const n = customOn.atoms.find((a) => a.id === nid)!;
-        let deg = (Math.atan2(n.y - cCustom.y, n.x - cCustom.x) * 180) / Math.PI;
-        if (deg < 0) deg += 360;
-        return deg;
-      })
-      .sort((a, b) => a - b);
-    const cDiffs = cAngles.map((a, i) => ((cAngles[(i + 1) % 4] - a + 360) % 360));
-    if (cDiffs.some((d) => Math.abs(d - 90) > 5)) {
+    const { diffs: cDiffs } = angleDiffsDeg(customOn, center.id);
+    if (cDiffs.length !== 4 || cDiffs.some((d) => !Number.isFinite(d) || Math.abs(d - 90) > 5)) {
       throw new Error(`Expected 90° orthogonal cross in custom mode with equiangularLayout=true, got ${cDiffs.map((x) => x.toFixed(1)).join(',')}`);
     }
 
     const chiralWithWedge = cloneGraph(tBuBr);
     chiralWithWedge.bonds[0].stereo = 'Wedge';
     const flatStereo = expandGraphHydrogensForDisplay(chiralWithWedge, 'custom', {
-      showAllHydrogens: false,
-      showHeteroHydrogens: true,
-      showTerminalCarbonHydrogens: false,
-      showCarbonSymbol: false,
+      showSkeletonCarbon: false,
+      expandCarbonH: false,
+      expandHeteroH: true,
+      showActiveSiteH: false,
       equiangularLayout: false,
       showStereoProjection: false,
     });
@@ -10427,25 +10431,15 @@ async function runAsyncArchitectureTests() {
     const sf6 = parseSmilesV08('FS(F)(F)(F)(F)F');
     const sf6Exp = expandGraphHydrogensForDisplay(sf6, 'smart');
     const sAtom = sf6Exp.atoms.find((a) => a.atomic_num === 16)!;
-    const sfAngles = sf6Exp.bonds
-      .filter((b) => b.from === sAtom.id || b.to === sAtom.id)
-      .map((b) => {
-        const nid = b.from === sAtom.id ? b.to : b.from;
-        const n = sf6Exp.atoms.find((a) => a.id === nid)!;
-        let deg = (Math.atan2(n.y - sAtom.y, n.x - sAtom.x) * 180) / Math.PI;
-        if (deg < 0) deg += 360;
-        return deg;
-      })
-      .sort((a, b) => a - b);
-    const sfDiffs = sfAngles.map((a, i) => ((sfAngles[(i + 1) % 6] - a + 360) % 360));
-    if (sfDiffs.some((d) => Math.abs(d - 60) > 5)) {
+    const { diffs: sfDiffs } = angleDiffsDeg(sf6Exp, sAtom.id);
+    if (sfDiffs.length !== 6 || sfDiffs.some((d) => !Number.isFinite(d) || Math.abs(d - 60) > 5)) {
       throw new Error(`Expected 60° star for SF6, got ${sfDiffs.map((x) => x.toFixed(1)).join(',')}`);
     }
 
     results.push({
       name: '回归测试 #140（v1.0.0-beta.5：通用非环高配位均匀排布 + 自定义模式等角/立体投影开关）',
       ok: true,
-      detail: `t-BuBr smart/custom=90° | SF6=60° | showStereoProjection=false flattened`,
+      detail: `t-BuBr smart/custom=[${diffs.map((d) => d.toFixed(0)).join(',')}]° | SF6=[${sfDiffs.map((d) => d.toFixed(0)).join(',')}]° | showStereoProjection=false flattened`,
     });
   } catch (err) {
     results.push({
@@ -10565,14 +10559,22 @@ async function runAsyncArchitectureTests() {
     if (ch4Hs.length !== 4) {
       throw new Error(`Expected 4 expanded H on CH4, got ${ch4Hs.length}`);
     }
+    let chSampleLen = 0;
     for (const h of ch4Hs) {
-      const d = Math.hypot(h.x - ch4C.x, h.y - ch4C.y);
-      if (d < BOND_LEN * 0.8) {
-        throw new Error(`CH4 C-H bond too short: ${d.toFixed(1)}px (BOND_LEN=${BOND_LEN})`);
+      const d = Math.hypot(h.pos_2d[0] - ch4C.pos_2d[0], h.pos_2d[1] - ch4C.pos_2d[1]);
+      if (!Number.isFinite(d) || d < BOND_LEN * 0.8) {
+        throw new Error(`CH4 C-H bond invalid/too short: ${d}px (BOND_LEN=${BOND_LEN})`);
       }
+      chSampleLen = d;
     }
 
-    // 3. 复杂嵌套取代基中文 IUPAC 翻译与防截断校验（绝不回退为裸「丙烯」）
+    // 3. O(N) buildForceShowCarbonSet 与 shouldForceShowCarbonLabel 一致
+    const forceSet = buildForceShowCarbonSet(c2o4);
+    if (!c2o4Cs.every((c) => forceSet.has(c.id))) {
+      throw new Error('buildForceShowCarbonSet mismatch on C2O4^2-');
+    }
+
+    // 4. 复杂嵌套取代基中文 IUPAC 翻译与防截断校验（绝不回退为裸「丙烯」）
     const complexMol = parseSmilesV08('C=CCS(=O)SCC(Br)C');
     const zhParen = translateIupacEnToZh('3-(((2-bromopropyl)sulfanyl)sulfinyl)propene');
     const zhBracket = translateIupacEnToZh('3-[((2-bromopropyl)sulfanyl)sulfinyl]prop-1-ene');
@@ -10592,11 +10594,213 @@ async function runAsyncArchitectureTests() {
     results.push({
       name: '回归测试 #143（v1.0.0-beta.5：有机无机统一碳标签 + C–H 键长比例 + 嵌套取代基中文 IUPAC 防截断）',
       ok: true,
-      detail: `CH4/CO2/CO3/C2O4=C | C-H=${Math.hypot(ch4Hs[0].x - ch4C.x, ch4Hs[0].y - ch4C.y).toFixed(1)}px | zh=${zhParen}`,
+      detail: `CH4/CO2/CO3/C2O4=C | C-H=${chSampleLen.toFixed(1)}px | zh=${zhParen}`,
     });
   } catch (err) {
     results.push({
       name: '回归测试 #143（v1.0.0-beta.5：有机无机统一碳标签 + C–H 键长比例 + 嵌套取代基中文 IUPAC 防截断）',
+      ok: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+
+  // 回归测试 #144：4–10 配位 2D 等角相位（4 配位延长臂 × 45° 对称外展 / 5·6·7·9 顶点朝上 / 8·10 延长臂半步偏移）+ IF7 零超价告警 + 单环与卡宾 IUPAC 命名
+  try {
+    const getHubAngles = (g: ReturnType<typeof expandGraphHydrogensForDisplay>, hubId: number) => {
+      const c = g.atoms.find((a) => a.id === hubId)!;
+      const degs = g.bonds
+        .filter((b) => b.from === c.id || b.to === c.id)
+        .map((b) => {
+          const nid = b.from === c.id ? b.to : b.from;
+          const n = g.atoms.find((a) => a.id === nid)!;
+          return (Math.atan2(n.pos_2d[1] - c.pos_2d[1], n.pos_2d[0] - c.pos_2d[0]) * 180) / Math.PI;
+        })
+        .sort((a, b) => a - b);
+      const diffs = degs.map((a, i) => (degs[(i + 1) % degs.length] - a + 360) % 360);
+      return { degs, diffs };
+    };
+    const angClose = (a: number, b: number, tol = 5) => {
+      const d = Math.abs((((a - b) % 360) + 540) % 360 - 180);
+      return d <= tol;
+    };
+
+    // (1) 季戊四醇与 3,3-二乙基戊烷：4 配位延长臂 × 字 45° 对称外展（零撞车 / 零 卐 字）
+    for (const [label, smi] of [
+      ['季戊四醇', 'OCC(CO)(CO)CO'],
+      ['3,3-二乙基戊烷', 'CCC(CC)(CC)CC'],
+    ] as const) {
+      const g = expandGraphHydrogensForDisplay(parseSmilesV08(smi), 'smart');
+      const hub = g.atoms.find((a) => a.atomic_num === 6 && g.bonds.filter((b) => b.from === a.id || b.to === a.id).length === 4)!;
+      const { degs, diffs } = getHubAngles(g, hub.id);
+      const expectedX = [-135, -45, 45, 135];
+      if (diffs.some((d) => !Number.isFinite(d) || Math.abs(d - 90) > 5)) {
+        throw new Error(`${label} angles not orthogonal: ${diffs.map((x) => x.toFixed(1)).join(',')}`);
+      }
+      if (!expectedX.every((t) => degs.some((a) => angClose(a, t, 5)))) {
+        throw new Error(`${label} expected 45° × layout [-135,-45,45,135], got [${degs.map((x) => x.toFixed(1)).join(',')}]`);
+      }
+      // 验证左两臂向外向左折、右两臂向外向右折
+      for (const b of g.bonds.filter((e) => e.from === hub.id || e.to === hub.id)) {
+        const armId = b.from === hub.id ? b.to : b.from;
+        const arm = g.atoms.find((a) => a.id === armId)!;
+        const nextBond = g.bonds.find((e) => (e.from === armId && e.to !== hub.id) || (e.to === armId && e.from !== hub.id));
+        if (!nextBond) continue;
+        const childId = nextBond.from === armId ? nextBond.to : nextBond.from;
+        const child = g.atoms.find((a) => a.id === childId)!;
+        const isRight = arm.pos_2d[0] > hub.pos_2d[0];
+        if (isRight && child.pos_2d[0] <= arm.pos_2d[0]) {
+          throw new Error(`${label} right arm folded inward: arm.x=${arm.pos_2d[0]}, child.x=${child.pos_2d[0]}`);
+        }
+        if (!isRight && child.pos_2d[0] >= arm.pos_2d[0]) {
+          throw new Error(`${label} left arm folded inward: arm.x=${arm.pos_2d[0]}, child.x=${child.pos_2d[0]}`);
+        }
+      }
+      // 末端重原子两两间距与左右严格镜像对称检查（45° × 字 + 水平外展：上下成对间距 ≈ √2·L ≈ 1.414L）
+      const armBondLen = Math.max(
+        40,
+        Math.min(
+          64,
+          ...g.bonds
+            .filter((e) => e.from === hub.id || e.to === hub.id)
+            .map((e) => {
+              const a = g.atoms.find((x) => x.id === e.from)!;
+              const b = g.atoms.find((x) => x.id === e.to)!;
+              return Math.hypot(a.pos_2d[0] - b.pos_2d[0], a.pos_2d[1] - b.pos_2d[1]);
+            })
+        )
+      );
+      const terms = g.atoms.filter((a) => g.bonds.filter((b) => b.from === a.id || b.to === a.id).length === 1);
+      for (let i = 0; i < terms.length; i++) {
+        for (let j = i + 1; j < terms.length; j++) {
+          const d = Math.hypot(terms[i].pos_2d[0] - terms[j].pos_2d[0], terms[i].pos_2d[1] - terms[j].pos_2d[1]);
+          if (!Number.isFinite(d) || d < armBondLen * 1.3) {
+            throw new Error(`${label} terminal atoms too close: ${d.toFixed(1)}px (arm=${armBondLen.toFixed(1)}px)`);
+          }
+        }
+      }
+      const leftTerms = terms.filter((t) => t.pos_2d[0] < hub.pos_2d[0]).sort((a, b) => a.pos_2d[1] - b.pos_2d[1]);
+      const rightTerms = terms.filter((t) => t.pos_2d[0] > hub.pos_2d[0]).sort((a, b) => a.pos_2d[1] - b.pos_2d[1]);
+      if (leftTerms.length !== 2 || rightTerms.length !== 2) {
+        throw new Error(`${label} expected 2 left & 2 right terminal atoms, got ${leftTerms.length}/${rightTerms.length}`);
+      }
+      const leftGapY = Math.abs(leftTerms[1].pos_2d[1] - leftTerms[0].pos_2d[1]);
+      const rightGapY = Math.abs(rightTerms[1].pos_2d[1] - rightTerms[0].pos_2d[1]);
+      if (Math.abs(leftGapY - rightGapY) > 1.5) {
+        throw new Error(`${label} left/right vertical gap asymmetric: left=${leftGapY.toFixed(1)}px, right=${rightGapY.toFixed(1)}px`);
+      }
+    }
+
+    // (2) 5/6/7/8/9/10 配位相位与超价告警核验
+    const pcl5 = expandGraphHydrogensForDisplay(parseSmilesV08('ClP(Cl)(Cl)(Cl)Cl'), 'smart');
+    const pAtom = pcl5.atoms.find((a) => a.atomic_num === 15)!;
+    const pGeo = getHubAngles(pcl5, pAtom.id);
+    if (pGeo.diffs.some((d) => Math.abs(d - 72) > 5) || !pGeo.degs.some((a) => angClose(a, -90, 5))) {
+      throw new Error(`PCl5 expected 72° vertex-up (-90°), got degs=${pGeo.degs.map((x) => x.toFixed(1)).join(',')}`);
+    }
+
+    const if7 = parseSmilesV08('FI(F)(F)(F)(F)(F)F');
+    const if7Diags = runValenceDiagnostics(if7);
+    if (if7Diags.length > 0) {
+      throw new Error(`IF7 should have 0 valence warnings, got ${JSON.stringify(if7Diags)}`);
+    }
+    const if7Exp = expandGraphHydrogensForDisplay(if7, 'smart');
+    const iAtom = if7Exp.atoms.find((a) => a.atomic_num === 53)!;
+    const iGeo = getHubAngles(if7Exp, iAtom.id);
+    if (iGeo.diffs.some((d) => Math.abs(d - 360 / 7) > 5) || !iGeo.degs.some((a) => angClose(a, -90, 5))) {
+      throw new Error(`IF7 expected 51.4° vertex-up (-90°), got degs=${iGeo.degs.map((x) => x.toFixed(1)).join(',')}`);
+    }
+
+    // 合成 8/9/10 配位星型中心（8/10 含延长臂应自动偏移半步相位 π/n；9 配位顶点朝上 -90°）
+    const makeStar = (n: number, extended: boolean) => {
+      const atoms = [{ id: 1, atomic_num: 42, formal_charge: 0, radical_electrons: 0, lone_pairs: 0, implicit_h: 0, pos_2d: [0, 0] as [number, number] }];
+      const bonds: Array<{ id: number; from: number; to: number; order: 1; stereo: 'None' }> = [];
+      let nextId = 2;
+      let nextBid = 1;
+      for (let i = 0; i < n; i++) {
+        const ang = (i * 2 * Math.PI) / n;
+        const lid = nextId++;
+        atoms.push({ id: lid, atomic_num: 6, formal_charge: 0, radical_electrons: 0, lone_pairs: 0, implicit_h: 0, pos_2d: [Math.cos(ang) * 48, Math.sin(ang) * 48] });
+        bonds.push({ id: nextBid++, from: 1, to: lid, order: 1, stereo: 'None' });
+        if (extended) {
+          const eid = nextId++;
+          atoms.push({ id: eid, atomic_num: 7, formal_charge: 0, radical_electrons: 0, lone_pairs: 0, implicit_h: 0, pos_2d: [Math.cos(ang) * 96, Math.sin(ang) * 96] });
+          bonds.push({ id: nextBid++, from: lid, to: eid, order: 1, stereo: 'None' });
+        }
+      }
+      return { id: `star-${n}`, title: `star-${n}`, atoms, bonds, overlays: [], revision: 1 };
+    };
+    const g8 = expandGraphHydrogensForDisplay(makeStar(8, true), 'smart');
+    const geo8 = getHubAngles(g8, 1);
+    if (geo8.diffs.some((d) => Math.abs(d - 45) > 5) || !geo8.degs.some((a) => angClose(a, -67.5, 5))) {
+      throw new Error(`8-coord extended expected 45° with -67.5° phase, got [${geo8.degs.map((x) => x.toFixed(1)).join(',')}]`);
+    }
+    const g9 = expandGraphHydrogensForDisplay(makeStar(9, false), 'smart');
+    const geo9 = getHubAngles(g9, 1);
+    if (geo9.diffs.some((d) => Math.abs(d - 40) > 5) || !geo9.degs.some((a) => angClose(a, -90, 5))) {
+      throw new Error(`9-coord expected 40° vertex-up (-90°), got [${geo9.degs.map((x) => x.toFixed(1)).join(',')}]`);
+    }
+    const g10 = expandGraphHydrogensForDisplay(makeStar(10, true), 'smart');
+    const geo10 = getHubAngles(g10, 1);
+    if (geo10.diffs.some((d) => Math.abs(d - 36) > 5) || !geo10.degs.some((a) => angClose(a, -72, 5))) {
+      throw new Error(`10-coord extended expected 36° with -72° phase, got [${geo10.degs.map((x) => x.toFixed(1)).join(',')}]`);
+    }
+
+    // (3) 离线 IUPAC 单环碳环与二价卡宾命名核验
+    const dmcp = generateSystematicNameOffline(parseSmilesV08('CC1CC1C'));
+    if (!dmcp.nameEn.toLowerCase().includes('1,2-dimethylcyclopropane')) {
+      throw new Error(`Expected 1,2-dimethylcyclopropane, got ${dmcp.nameEn} / ${dmcp.nameZh}`);
+    }
+    const dcdmcp = generateSystematicNameOffline(parseSmilesV08('CC1C(C)C1(Cl)Cl'));
+    if (!dcdmcp.nameEn.toLowerCase().includes('1,1-dichloro-2,3-dimethylcyclopropane')) {
+      throw new Error(`Expected 1,1-dichloro-2,3-dimethylcyclopropane, got ${dcdmcp.nameEn} / ${dcdmcp.nameZh}`);
+    }
+    const ch2Carbene = {
+      id: 'ch2-test',
+      title: 'ch2',
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, radical_electrons: 0, lone_pairs: 1, implicit_h: 0, pos_2d: [0, 0] as [number, number] },
+        { id: 2, atomic_num: 1, formal_charge: 0, radical_electrons: 0, lone_pairs: 0, implicit_h: 0, pos_2d: [-30, 20] as [number, number] },
+        { id: 3, atomic_num: 1, formal_charge: 0, radical_electrons: 0, lone_pairs: 0, implicit_h: 0, pos_2d: [30, 20] as [number, number] },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1 as const, stereo: 'None' as const },
+        { id: 2, from: 1, to: 3, order: 1 as const, stereo: 'None' as const },
+      ],
+      overlays: [],
+      revision: 1,
+    };
+    const ch2Name = generateSystematicNameOffline(ch2Carbene);
+    if (ch2Name.nameEn.toLowerCase() !== 'methylene' || ch2Name.nameZh !== '亚甲基') {
+      throw new Error(`Expected methylene/亚甲基 for :CH2, got ${ch2Name.nameEn} / ${ch2Name.nameZh}`);
+    }
+    const ccl2Carbene = {
+      id: 'ccl2-test',
+      title: 'ccl2',
+      atoms: [
+        { id: 1, atomic_num: 6, formal_charge: 0, radical_electrons: 0, lone_pairs: 1, implicit_h: 0, pos_2d: [0, 0] as [number, number] },
+        { id: 2, atomic_num: 17, formal_charge: 0, radical_electrons: 0, lone_pairs: 3, implicit_h: 0, pos_2d: [-40, 20] as [number, number] },
+        { id: 3, atomic_num: 17, formal_charge: 0, radical_electrons: 0, lone_pairs: 3, implicit_h: 0, pos_2d: [40, 20] as [number, number] },
+      ],
+      bonds: [
+        { id: 1, from: 1, to: 2, order: 1 as const, stereo: 'None' as const },
+        { id: 2, from: 1, to: 3, order: 1 as const, stereo: 'None' as const },
+      ],
+      overlays: [],
+      revision: 1,
+    };
+    const ccl2Name = generateSystematicNameOffline(ccl2Carbene);
+    if (ccl2Name.nameEn.toLowerCase() !== 'dichlorocarbene' || ccl2Name.nameZh !== '二氯卡宾') {
+      throw new Error(`Expected dichlorocarbene/二氯卡宾 for :CCl2, got ${ccl2Name.nameEn} / ${ccl2Name.nameZh}`);
+    }
+
+    results.push({
+      name: '回归测试 #144（4–10 配位 2D 相位/45°×对称外展 + IF₇ 零误报 + 单环与卡宾 IUPAC 命名）',
+      ok: true,
+      detail: `4-ext=×45° | PCl5=72° | IF7=51.4°(0 warn) | 8/10=-67.5°/-72° | 9=40°(-90°) | ${dmcp.nameEn} | ${ccl2Name.nameZh}`,
+    });
+  } catch (err) {
+    results.push({
+      name: '回归测试 #144（4–10 配位 2D 相位/45°×对称外展 + IF₇ 零误报 + 单环与卡宾 IUPAC 命名）',
       ok: false,
       detail: err instanceof Error ? err.message : String(err),
     });

@@ -24,15 +24,15 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** 版本号出现位置：文件 + 正则（捕获组 1 为版本号） */
+/** 版本号出现位置：文件 + 正则（捕获组 1 为前缀，2 为版本号，3 为后缀） */
 const TARGETS = [
-  { file: 'package.json', re: /("version"\s*:\s*")(\d+\.\d+\.\d+)(")/ },
-  { file: 'Cargo.toml', re: /(\[workspace\.package\][\s\S]*?version\s*=\s*")(\d+\.\d+\.\d+)(")/ },
-  { file: 'src-tauri/Cargo.toml', re: /(^version\s*=\s*")(\d+\.\d+\.\d+)(")/m },
+  { file: 'package.json', re: /("version"\s*:\s*")(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(")/ },
+  { file: 'Cargo.toml', re: /(\[workspace\.package\][\s\S]*?version\s*=\s*")(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(")/ },
+  { file: 'src-tauri/Cargo.toml', re: /(^version\s*=\s*")(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(")/m },
   // crates/* 使用 version.workspace = true，继承 workspace.package.version，无需单独改写
-  { file: 'src-tauri/tauri.conf.json', re: /("version"\s*:\s*")(\d+\.\d+\.\d+)(")/ },
-  { file: 'src/kernel/kernelBridge.ts', re: /(__APP_VERSION__\s*:\s*')(\d+\.\d+\.\d+)(')/ },
-  { file: 'public/sw.js', re: /(const\s+VERSION\s*=\s*'carbene-v)(\d+\.\d+\.\d+)(')/ },
+  { file: 'src-tauri/tauri.conf.json', re: /("version"\s*:\s*")(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(")/ },
+  { file: 'src/kernel/kernelBridge.ts', re: /(__APP_VERSION__\s*:\s*')(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(')/g },
+  { file: 'public/sw.js', re: /(const\s+VERSION\s*=\s*'carbene-v)(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(')/ },
 ];
 
 function readCurrent() {
@@ -41,9 +41,9 @@ function readCurrent() {
 }
 
 function parseSemver(v) {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v.trim());
+  const m = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/.exec(v.trim());
   if (!m) return null;
-  return { major: +m[1], minor: +m[2], patch: +m[3] };
+  return { major: +m[1], minor: +m[2], patch: +m[3], pre: m[4] || '' };
 }
 
 function bump(cur, kind) {
@@ -53,7 +53,7 @@ function bump(cur, kind) {
   if (kind === 'minor') return `${v.major}.${v.minor + 1}.0`;
   if (kind === 'major') return `${v.major + 1}.0.0`;
   if (parseSemver(kind)) return kind;
-  throw new Error(`未知的版本参数: ${kind}（可用 patch / minor / major / x.y.z）`);
+  throw new Error(`未知的版本参数: ${kind}（可用 patch / minor / major / x.y.z / x.y.z-beta.n）`);
 }
 
 const args = process.argv.slice(2);

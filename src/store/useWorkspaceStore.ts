@@ -3101,7 +3101,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   editorViewMode: '2d',
-  setEditorViewMode: (mode) => set({ editorViewMode: mode }),
+  setEditorViewMode: (mode) =>
+    set({
+      editorViewMode: mode,
+      statusMessage:
+        mode === '3d'
+          ? '已进入 3D 立体分子构筑视图（左侧选元素 · 右键旋转 · 拖动/移动与画布一致）'
+          : '已进入共享 2D 分子编辑器（支持 30° 吸附绘键与协同弯箭头推演）',
+    }),
 
   projectName: (() => {
     try {

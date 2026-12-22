@@ -67,6 +67,18 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
 
 你可以像用绿色软件一样直接双击运行 `Carbene.exe`（所有项目、配置与离线库都保存在同级 `data/` 目录里），也可以点开上面的 **Web Demo** 在浏览器里直接试用大部分功能。
 
+### v1.0.0-beta.6 新特性亮点（IUPAC 4–10 配位相位规范与 45° × 外展 · 单环/卡宾命名 · 3D 交互修复 · Android Gradle 缓存）
+- **4–10 配位 2D 等角相位规范与 $O(N+E)$ 碳标签预计算（`geometry.ts` · `MoleculeSvg.tsx`）**：
+  - **4 配位**：单原子端基（`SO₄²⁻`、`CCl₄`、新戊烷）保持 **`+` 字正交**；含 ≥3 条多原子延长支链的对称季碳（季戊四醇、3,3-二乙基戊烷等）自动旋转 **`45°` 为 `×` 字交叉**并沿臂轴对称外展（左臂向左、右臂向右，彻底避免 卐 字风车与基团撞车）；
+  - **5–10 配位**：5 / 6 / 7 / 9 配位保持顶点朝上（`-90°`）左右对称；8 / 10 等更大偶数配位带延长支链时自动错开半步相位（`22.5°` / `18°`），弦长拉长上限升至 `2.05×`；
+  - 新增单遍 $O(N+E)$ `buildForceShowCarbonSet(graph)` 替代逐原子全图扫描。
+- **超价诊断、离线 IUPAC 单环/卡宾命名与 3D 编辑器修复**：
+  - **主族扩壳上限**：`runValenceDiagnostics` 区分卤素 `14e` 与稀有气体 `16e/18e`，彻底消除 `IF₇` / `[XeF₈]²⁻` 误报超价告警；
+  - **单环碳环与二价卡宾命名**：修复显式 C–H 导致 `:CH₂ → cyclomethane` 与总链长误判 `cyclopentane` 的 bug，补齐 `:CH₂` / `:CCl₂` 等二价卡宾中英命名及单环碳环 `2k` 种最低位次编号；
+  - **3D 编辑器交互与状态统一**：移动模式改为拖动期间原地预览、`pointerup` 单次提交撤销栈；拦截底层 mouse 事件消除选择框选与视角旋转冲突；接入 `customAtomDisplay` 并严格遵循 `autoFillImplicitH3D`；顶栏/状态栏在 3D 视图下同步显示 `3D 立体`。
+- **测试严谨度、版本同步与 Android CI 容错（`144/144 TS PASS` + `13/13 Rust PASS` · `0 warnings`）**：
+  - 修复 `#140` / `#143` 误读 `.x/.y` 导致的 `NaN` 假通过并新增 `#144` 全覆盖断言；同步根 `Cargo.toml` 版本号并为 `bump-version.mjs` 支持 SemVer 预发布版；`android.yml` 增加 `~/.gradle/caches` / `wrapper` 持久化缓存与多镜像回退缓解 Maven Central `429`。
+
 ### v1.0.0-beta.5 新特性亮点（2D/3D 节点编辑器统一包豪斯三区重构 · 自定义等角/立体投影 · SemVer 2.0 更新与 DirectML 缓存修复 · Cloudflare 自动部署）
 - **2D 与 3D 节点编辑器彻底重写与视觉统一（`Editor2DCanvas.tsx` · `Editor3DBuilder.tsx`）**：
   - **修复 2D 节点编辑器严重交互缺陷**：框选命中、`selectionBox` 选区框、磁吸吸附与键/箭头起点全部严格对齐展示层坐标（彻底消除展开氢/等角排布后的偏移错位）；新增完整画布平移（Space / 中键 / 右键拖拽）、光标锚定滚轮缩放、打开自动居中与网格开关，拖动原子自动清除过期 3D 坐标；
@@ -74,7 +86,7 @@ Carbene 把**画分子、查物性、推机理、算热力学与投料、导出�
   - **包豪斯三区统一布局**：2D 与 3D 编辑器采用完全一致的三区统筹设计——**左侧**双列 18 常用元素栏 + `118▾` 周期表 + 环/模板入口、**左下角**成键/构建横排坞、**右下角**完整复刻无限画布底部操作坞（选择/拖动/移动、刷新、撤销/重做、复制、全选、**红色橡皮擦**、聚焦/适应/网格、缩放），并剔除节点编辑器用不到的配平/计量按钮。
 - **自定义显示模式补齐与高配位排布生效（`geometry.ts` · `InfiniteCanvas.tsx`）**：
   - 修复「自定义」显示模式下未正确应用非环高配位均匀排布的问题，并在自定义多选区新增 **「等角排布」** 与 **「立体投影」** 复选框（均持久化至工作区配置）。
-- **核心健壮性修复、CI/CD 与全量测试通过（`142/142 TS PASS` + `13/13 Rust PASS` · `0 warnings`）**：
+- **核心健壮性修复、CI/CD 与全量测试通过**：
   - **SemVer 2.0 预发布版本更新检测**：修复前端 `compareSemverStrings` 与 Rust `compare_semver` 直接截断 `-beta.x` 导致预发布版无法检测到后续 beta 或 `1.0.0` 正式版的问题，并将 Web 端 `checkAppUpdate()` 改为读取 `__APP_VERSION__`；
   - **DirectML GPU 开关全量缓存同步与性能优化**：切换硬件加速时同步清空 `T5_ENGINE_CACHE`、`GRAPHEDIT_CACHE`、`SUITE_SESSIONS` 并重置 `RXN_ACTIVE_DEVICE`；`detect_dml_dll_support()` 改为 `OnceLock` 单次探测，避免重复读取 17.3 MB DLL；消除全部 Rust 编译告警并修复 `onnx_inference_runs_when_model_present` 闭壳层价态测试底物；
   - **Cloudflare Pages 自动部署**：`.github/workflows/pages.yml` 新增 `deploy-cloudflare` 任务，推送 `main` 后同步部署至 GitHub Pages 与 Cloudflare Pages；重拍修复 `README` 全部实机核验截图并清理历史未引用旧图。
@@ -436,6 +448,17 @@ pnpm tauri build
 Carbene is an open-source, **local-first desktop chemistry workbench** built with Tauri v2, Rust, React/TypeScript, OpenChemLib-JS, and 3Dmol.js. It brings pro-grade 2D drawing, curved-arrow & dynamic substrate mechanism reasoning, multi-tab synthesis canvases, 3D conformers, spectroscopy, a 567k-compound Tier 0/Tier 1 offline knowledge base, ELN experiment sheet export, and optional quantum/AI tools into one clean workspace—with no mandatory cloud account or Python runtime.
 
 Try the zero-download **[Web Demo on Cloudflare Pages](https://carbene.pages.dev/)** (featuring the full **567k D1 FTS5 substance database** + **31 browser-cached ONNX GNN/BE models**, with a [GitHub Pages mirror](https://moscenk.github.io/Carbene/)) directly in your browser, or pick from three Windows portable editions (`portable-lite.zip` core-only with graceful degradation, `portable-standard.zip` default with the full 567k `carbene_core.sqlite`, and `portable-extended.zip` bundling GFN2-xTB + ReactionT5v2 INT8 ONNX powered by pure Rust `ort` + `tokenizers` with zero Python runtime), or use the Windows NSIS component installer (`-setup.exe`) with optional user `PATH` registration (automatically cleaned on uninstall).
+
+### What's New in v1.0.0-beta.6
+
+- **IUPAC 4–10 Coordination 2D Phase Rules & 45° `×` Symmetric Layout (`geometry.ts`, `MoleculeSvg.tsx`)**:
+  - Keeps single-atom 4-coord centers (`SO₄²⁻`, `CCl₄`, neopentane) as orthogonal `+`, rotates 4-coord quaternary centers with ≥3 extended arms (pentaerythritol, 3,3-diethylpentane) by **`45°` to `×`** with outward mirror reflection (no swastika / crowding), keeps 5/6/7/9-coord vertex-up for bilateral symmetry, offsets extended even 8/10-coord centers by a half-step (`22.5°` / `18°`), raises adaptive chord-length scaling to `2.05×`, and adds single-pass $O(N+E)$ `buildForceShowCarbonSet(graph)`.
+- **Hypervalent Diagnostics, Monocyclic/Carbene IUPAC & 3D Editor Fixes**:
+  - Uses element-aware Period ≥ 3 expanded-shell limits (`Cl/Br/I` `14e`, `Kr/Xe/Rn` `16e/18e`), clearing false `IF₇` / `[XeF₈]²⁻` warnings.
+  - Fixes offline IUPAC naming for monocyclic carbocycles (`1,2-dimethylcyclopropane`, `1,1-dichloro-2,3-dimethylcyclopropane`) and simple divalent carbenes (`methylene`, `dichlorocarbene`), replacing the explicit-H `isCyclic` check with `cyclomaticNumber === 1`.
+  - Fixes 3D Editor move mode (in-place preview + single undo commit on `pointerup`), prevents 3Dmol camera rotation during marquee/move via capture-phase mouse guards, syncs `customAtomDisplay` & `autoFillImplicitH3D` in 3D rendering/xTB, and updates 3D topbar/status copy.
+- **Verified Regressions, Prerelease Bump Tooling & Resilient Android CI (`144/144 TS PASS` + `13/13 Rust PASS`)**:
+  - Fixes vacuous `NaN` `.x/.y` assertions in `#140`/`#143`, adds `#144`, updates `bump-version.mjs` for SemVer prereleases, syncs root `Cargo.toml`, and adds Gradle cache + multi-mirror fallbacks in `android.yml`.
 
 ### What's New in v1.0.0-beta.4
 

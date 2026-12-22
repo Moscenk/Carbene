@@ -1137,6 +1137,28 @@ export function generateOfflineIupacName(
     return computeSummary(graph).formula;
   }
 
+  // 简单二价卡宾命名（:CH₂ 亚甲基、:CCl₂ 二氯卡宾、:CF₂、:CBr₂、:CClF 等），防止显式 C–H 误判成环甲烷
+  if (carbons.length === 1 && atoms.length <= 3) {
+    const cAtom = carbons[0];
+    if (cAtom.formal_charge === 0 && (cAtom.lone_pairs > 0 || cAtom.radical_electrons >= 2)) {
+      if (atoms.length === 1) return 'methylene';
+      const cNbrs = (adj.get(cAtom.id) ?? []).map((n) => atomMap.get(n.to)).filter((a): a is AtomNode => Boolean(a));
+      const HAL_PREFIX: Record<number, string> = { 9: 'fluoro', 17: 'chloro', 35: 'bromo', 53: 'iodo' };
+      if (cNbrs.length === atoms.length - 1 && cNbrs.every((nb) => HAL_PREFIX[nb.atomic_num])) {
+        const counts = new Map<string, number>();
+        for (const nb of cNbrs) {
+          const p = HAL_PREFIX[nb.atomic_num];
+          counts.set(p, (counts.get(p) ?? 0) + 1);
+        }
+        const sorted = Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+        const prefix = sorted
+          .map(([p, cnt]) => `${cnt > 1 ? MULTIPLIERS[cnt] ?? String(cnt) : ''}${p}`)
+          .join('');
+        return `${prefix}carbene`;
+      }
+    }
+  }
+
   // 独立酯命名特例：当最高优先级主官能团为酯 (-COOR, rank 8) 时，拆分为 "<alcohol radical> <acyl>oate"
   if (maxGlobalFgRank === 8) {
     const esterC = carbons.find((c) => getEsterBridgeO(c.id) !== null);
@@ -1188,8 +1210,50 @@ export function generateOfflineIupacName(
     }
   }
 
-  // 最长主链 DFS（优先包含最多最高级主官能团，其次包含重键，再次最长碳链；加严格步数上限防止任何复杂图阻塞主线程）
+  // 单环碳环（cyclomaticNumber === 1）：剥离度为 1 的支链原子得到唯一环原子序列，按最低位次枚举 2*k 种编号方向
   let bestChain: number[] = [];
+  let isMonoCarbocycle = false;
+  if (cyclomaticNumber === 1) {
+    const degMap = new Map<number, number>();
+    const peelQueue: number[] = [];
+    for (const a of atoms) {
+      const d = (adj.get(a.id) ?? []).filter((n) => atomMap.has(n.to)).length;
+      degMap.set(a.id, d);
+      if (d <= 1) peelQueue.push(a.id);
+    }
+    const pruned = new Set<number>();
+    while (peelQueue.length > 0) {
+      const u = peelQueue.shift()!;
+      if (pruned.has(u)) continue;
+      pruned.add(u);
+      for (const n of adj.get(u) ?? []) {
+        if (!atomMap.has(n.to) || pruned.has(n.to)) continue;
+        const nd = (degMap.get(n.to) ?? 0) - 1;
+        degMap.set(n.to, nd);
+        if (nd <= 1) peelQueue.push(n.to);
+      }
+    }
+    const ringNodes = atoms.filter((a) => !pruned.has(a.id));
+    if (ringNodes.length >= 3 && ringNodes.every((a) => a.atomic_num === 6)) {
+      const ringSet = new Set(ringNodes.map((a) => a.id));
+      const cycle: number[] = [ringNodes[0].id];
+      let prev = -1;
+      let cur = ringNodes[0].id;
+      while (cycle.length < ringNodes.length) {
+        const nextNb = (adj.get(cur) ?? []).find((n) => ringSet.has(n.to) && n.to !== prev);
+        if (!nextNb) break;
+        prev = cur;
+        cur = nextNb.to;
+        cycle.push(cur);
+      }
+      if (cycle.length === ringNodes.length) {
+        bestChain = cycle;
+        isMonoCarbocycle = true;
+      }
+    }
+  }
+
+  // 最长主链 DFS（优先包含最多最高级主官能团，其次包含重键，再次最长碳链；加严格步数上限防止任何复杂图阻塞主线程）
   let bestChainFgCount = -1;
   let bestChainUnsatCount = -1;
   let chainDfsSteps = 0;
@@ -1217,10 +1281,12 @@ export function generateOfflineIupacName(
       visited.delete(n.to);
     }
   };
-  for (const c of carbons) {
-    if (chainDfsSteps > MAX_CHAIN_DFS_STEPS) break;
-    const initFg = maxGlobalFgRank > 0 && carbonFgRank(c.id) === maxGlobalFgRank ? 1 : 0;
-    dfs(c.id, [c.id], new Set([c.id]), initFg, 0);
+  if (!isMonoCarbocycle) {
+    for (const c of carbons) {
+      if (chainDfsSteps > MAX_CHAIN_DFS_STEPS) break;
+      const initFg = maxGlobalFgRank > 0 && carbonFgRank(c.id) === maxGlobalFgRank ? 1 : 0;
+      dfs(c.id, [c.id], new Set([c.id]), initFg, 0);
+    }
   }
 
   const chainLen = Math.min(12, bestChain.length);
@@ -1267,8 +1333,8 @@ export function generateOfflineIupacName(
       if (maxGlobalFgRank > 0 && carbonFgRank(cid) === maxGlobalFgRank) {
         fgLocs.push(loc);
       }
-      if (i + 1 < seq.length) {
-        const nextId = seq[i + 1];
+      if (i + 1 < seq.length || isMonoCarbocycle) {
+        const nextId = seq[(i + 1) % seq.length];
         const bondToNext = (adj.get(cid) ?? []).find((n) => n.to === nextId);
         if (bondToNext && bondToNext.order >= 2) {
           multLocs.push(loc);
@@ -1299,25 +1365,42 @@ export function generateOfflineIupacName(
     return a.length - b.length;
   };
 
-  const fwd = evaluateDirection(bestChain);
-  const revSeq = [...bestChain].reverse();
-  const rev = evaluateDirection(revSeq);
+  const isBetterEval = (
+    cand: ReturnType<typeof evaluateDirection>,
+    curr: ReturnType<typeof evaluateDirection>
+  ): boolean => {
+    const cFg = compareVec(cand.fgLocs, curr.fgLocs);
+    if (cFg !== 0) return cFg < 0;
+    const cMult = compareVec(cand.multLocs, curr.multLocs);
+    if (cMult !== 0) return cMult < 0;
+    const cSub = compareVec(cand.subLocs, curr.subLocs);
+    if (cSub !== 0) return cSub < 0;
+    return compareVec(cand.alphaLocs, curr.alphaLocs) < 0;
+  };
 
-  let pickRev = false;
-  const cFg = compareVec(rev.fgLocs, fwd.fgLocs);
-  if (cFg !== 0) pickRev = cFg < 0;
-  else {
-    const cMult = compareVec(rev.multLocs, fwd.multLocs);
-    if (cMult !== 0) pickRev = cMult < 0;
-    else {
-      const cSub = compareVec(rev.subLocs, fwd.subLocs);
-      if (cSub !== 0) pickRev = cSub < 0;
-      else pickRev = compareVec(rev.alphaLocs, fwd.alphaLocs) < 0;
+  let orderedChain = bestChain;
+  let chosen = evaluateDirection(bestChain);
+  if (isMonoCarbocycle) {
+    const k = bestChain.length;
+    for (let s = 0; s < k; s++) {
+      const rotFwd = [...bestChain.slice(s), ...bestChain.slice(0, s)];
+      const rotRev = [rotFwd[0], ...rotFwd.slice(1).reverse()];
+      for (const seq of [rotFwd, rotRev]) {
+        const ev = evaluateDirection(seq);
+        if (isBetterEval(ev, chosen)) {
+          orderedChain = seq;
+          chosen = ev;
+        }
+      }
+    }
+  } else {
+    const revSeq = [...bestChain].reverse();
+    const rev = evaluateDirection(revSeq);
+    if (isBetterEval(rev, chosen)) {
+      orderedChain = revSeq;
+      chosen = rev;
     }
   }
-
-  const orderedChain = pickRev ? revSeq : bestChain;
-  const chosen = pickRev ? rev : fwd;
 
   // 若主碳链上存在未被 classifyBranchSub 覆盖的重原子支链（如 -S(=O)-S-R、含杂原子桥连大片段等），
   // 禁止静默丢弃支链而误命为碎片烃名（如把大蒜素加溴化氢产物误命为 "propene/丙烯"），回退到分子式。
@@ -1329,9 +1412,9 @@ export function generateOfflineIupacName(
   const doubleLocs: number[] = [];
   const tripleLocs: number[] = [];
   const ezTags: string[] = [];
-  for (let i = 0; i + 1 < orderedChain.length; i++) {
+  for (let i = 0; i < (isMonoCarbocycle ? orderedChain.length : orderedChain.length - 1); i++) {
     const u = orderedChain[i];
-    const v = orderedChain[i + 1];
+    const v = orderedChain[(i + 1) % orderedChain.length];
     const b = (adj.get(u) ?? []).find((n) => n.to === v);
     if (b?.order === 2) {
       const loc = i + 1;
@@ -1393,8 +1476,8 @@ export function generateOfflineIupacName(
     suffix = orderedChain.length >= 3 ? `-${loc}-amine` : 'amine';
   }
 
-  const isCyclic = graph.bonds.length >= atoms.length;
-  const ringPrefix = isCyclic && carbons.length === chainLen ? 'cyclo' : '';
+  const isCyclic = cyclomaticNumber === 1;
+  const ringPrefix = isMonoCarbocycle ? 'cyclo' : isCyclic && carbons.length === chainLen ? 'cyclo' : '';
   const prefixStr = sortedSubTokens.length > 0 ? sortedSubTokens.join('-') : '';
   const combinedPrefix = `${stereoPrefix}${ezPrefix}${prefixStr}`;
   return `${combinedPrefix}${ringPrefix}${root}${infix}${suffix}`;
@@ -1540,6 +1623,11 @@ const EXACT_EN_TO_ZH: Record<string, string> = {
   cyclohexene: '环己烯',
   '4-vinylcyclohexene': '4-乙烯基环己烯',
   '4-ethenylcyclohexene': '4-乙烯基环己烯',
+  methylene: '亚甲基',
+  dichlorocarbene: '二氯卡宾',
+  difluorocarbene: '二氟卡宾',
+  dibromocarbene: '二溴卡宾',
+  diiodocarbene: '二碘卡宾',
   'nadic anhydride': '纳迪克酸酐',
   'diethyl ether': '乙醚',
   'ethyl methyl ketone': '甲乙酮',

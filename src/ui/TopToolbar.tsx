@@ -93,6 +93,7 @@ export const TopToolbar: React.FC = () => {
   const showScratchpad = useWorkspaceStore((s) => s.showScratchpad);
   const toggleScratchpad = useWorkspaceStore((s) => s.toggleScratchpad);
   const activeNodeId = useWorkspaceStore((s) => s.activeNodeId);
+  const editorViewMode = useWorkspaceStore((s) => s.editorViewMode);
   const showCopilotDrawer = useWorkspaceStore((s) => s.showCopilotDrawer);
   const toggleCopilotDrawer = useWorkspaceStore((s) => s.toggleCopilotDrawer);
   const showBatchDrawer = useWorkspaceStore((s) => s.showBatchDrawer);
@@ -784,7 +785,9 @@ export const TopToolbar: React.FC = () => {
       <div className="cb-topbar-center w-full min-w-0 flex items-center gap-1.5 justify-center">
         {editingNodeId ? (
           <div className="flex items-center gap-2 min-w-0 h-8 px-3 bg-slate-950 text-xs">
-            <span className="text-slate-400 shrink-0 hidden sm:inline">2D 编辑</span>
+            <span className="text-slate-400 shrink-0 hidden sm:inline">
+              {editorViewMode === '3d' ? '3D 立体' : '2D 编辑'}
+            </span>
             <span className="font-semibold text-slate-100 truncate max-w-[200px]">
               {activeEditingNode?.title ?? '未命名分子'}
             </span>
@@ -794,7 +797,9 @@ export const TopToolbar: React.FC = () => {
               </span>
             )}
             <span className="text-[calc(0.625rem*var(--cb-text-scale))] text-slate-500 hidden lg:inline truncate">
-              左侧浮动工具栏切换绘键/元素 · Enter 推演弯箭头
+              {editorViewMode === '3d'
+                ? '左侧切换元素 · 点击原子生长/成键 · 右键旋转视角'
+                : '左侧浮动工具栏切换绘键/元素 · Enter 推演弯箭头'}
             </span>
           </div>
         ) : (

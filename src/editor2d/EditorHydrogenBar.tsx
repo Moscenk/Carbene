@@ -98,7 +98,16 @@ export const EditorHydrogenBar: React.FC<EditorHydrogenBarProps> = ({
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => setHydrogenDisplayMode(preset.id)}
+                onClick={() => {
+                  setHydrogenDisplayMode(preset.id);
+                  if (is3D && onToggleAutoFillImplicitH3D) {
+                    if (preset.id === 'none' && autoFillImplicitH3D) {
+                      onToggleAutoFillImplicitH3D(false);
+                    } else if (preset.id !== 'none' && !autoFillImplicitH3D) {
+                      onToggleAutoFillImplicitH3D(true);
+                    }
+                  }
+                }}
                 title={preset.desc}
                 className={`h-6 px-1 text-[11px] font-medium border whitespace-nowrap transition-colors ${
                   hydrogenDisplayMode === preset.id

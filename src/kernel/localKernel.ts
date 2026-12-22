@@ -378,12 +378,23 @@ export function runValenceDiagnostics(graph: ChemGraph): ValenceDiag[] {
         severity: 'Error',
         message: `${elem.symbol}#${atom.id} 超出八隅体限制（当前价层 ${valenceShellE} 电子，上限 ${elem.max_octet_electrons}）`,
       });
-    } else if (elem.period >= 3 && valenceShellE > 12) {
-      diags.push({
-        atom_id: atom.id,
-        severity: 'Warning',
-        message: `${elem.symbol}#${atom.id} 超价态提示（当前价层 ${valenceShellE} 电子）`,
-      });
+    } else if (elem.period >= 3) {
+      // 按主族最大合理扩壳价层电子判定超价告警（卤素 Cl/Br/I 支持七价如 IF₇/IO₄⁻；稀有气体支持 XeF₆/[XeF₈]²⁻）
+      const maxHyperValenceE =
+        atom.atomic_num === 17 || atom.atomic_num === 35 || atom.atomic_num === 53
+          ? 14
+          : atom.atomic_num === 36 || atom.atomic_num === 54 || atom.atomic_num === 86
+            ? atom.formal_charge <= -2
+              ? 18
+              : 16
+            : 12;
+      if (valenceShellE > maxHyperValenceE) {
+        diags.push({
+          atom_id: atom.id,
+          severity: 'Warning',
+          message: `${elem.symbol}#${atom.id} 超价态提示（当前价层 ${valenceShellE} 电子）`,
+        });
+      }
     }
   }
 

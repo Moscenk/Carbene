@@ -95,19 +95,18 @@ export interface AtomLabelLayout {
 const LEFT_HYDRIDE_ELEMENTS = new Set([8, 9, 16, 17, 34, 35, 52, 53]); // H2O, HF, H2S, HCl, H2Se, HBr, H2Te, HI
 
 /**
- * 兼顾有机化学键线式与无机化学规范的统一「碳标签显隐」规则：
- * 1. 不参与任何 C–C 键的孤立碳（覆盖全部含碳无机物如 CO₂/CO₃²⁻/CN⁻/SCN⁻/金属 M–CO 配体，以及 CH₄/CCl₄/HCHO/尿素等 C1 小分子）→ 强制显 C；
- * 2. 无氢双碳无机物（草酸根 C₂O₄²⁻、氰气 C₂N₂、碳化钙 C₂²⁻ 等）→ 强制显 C；
- * 3. 180° 共线碳（累积二烯 =C=、CO₂）、带形式电荷 / 自由基 / 卡宾孤对碳 → 强制显 C；
- * 4. 其余处于有机碳骨架中（至少连有 1 条 C–C 键）的普通碳（如新戊烷中心季碳、叔丁基溴、芳环/烷链顶点）→ 按键线式默认省略 C。
+ * O(N + E) 单遍预计算图中应强制显示碳标签 `C` 的原子 ID 集合（兼顾有机键线式与无机规范）：
+ * 1. 不参与任何 C–C 键的孤立碳（含碳无机物如 CO₂/CO₃²⁻/CN⁻/SCN⁻/M–CO、C1 小分子如 CH₄/CCl₄/HCHO/尿素）→ 显 C；
+ * 2. 无氢双碳无机物（草酸根 C₂O₄²⁻、氰气 C₂N₂、碳化钙 C₂²⁻ 等）→ 显 C；
+ * 3. 180° 共线碳（累积二烯 =C=、CO₂）、带形式电荷 / 自由基 / 卡宾孤对碳 → 显 C；
+ * 4. 其余处于有机碳骨架中（至少连有 1 条 C–C 键）的普通碳 → 按键线式默认省略 C。
  */
-export function shouldForceShowCarbonLabel(graph: ChemGraph, atom: AtomNode): boolean {
-  if (atom.atomic_num !== 6) return false;
-  if (atom.formal_charge !== 0 || atom.radical_electrons !== 0) return true;
-
+export function buildForceShowCarbonSet(graph: ChemGraph): Set<number> {
+  const result = new Set<number>();
   const atomById = new Map<number, AtomNode>();
   let carbonCount = 0;
   let hasAnyCH = false;
+
   for (const a of graph.atoms) {
     atomById.set(a.id, a);
     if (a.atomic_num === 6) {
@@ -115,10 +114,12 @@ export function shouldForceShowCarbonLabel(graph: ChemGraph, atom: AtomNode): bo
       if (a.implicit_h > 0) hasAnyCH = true;
     }
   }
+  if (carbonCount === 0) return result;
 
-  let hasCCNeighbor = false;
-  const nbrCoords: Array<[number, number]> = [];
-  const nbrOrders: number[] = [];
+  const hasCC = new Set<number>();
+  const nbrCoordsByAtom = new Map<number, Array<[number, number]>>();
+  const nbrOrdersByAtom = new Map<number, number[]>();
+
   for (const b of graph.bonds) {
     const u = atomById.get(b.from);
     const v = atomById.get(b.to);
@@ -126,39 +127,75 @@ export function shouldForceShowCarbonLabel(graph: ChemGraph, atom: AtomNode): bo
     if ((u.atomic_num === 6 && v.atomic_num === 1) || (v.atomic_num === 6 && u.atomic_num === 1)) {
       hasAnyCH = true;
     }
-    if (b.from === atom.id) {
-      if (v.atomic_num === 6) hasCCNeighbor = true;
-      nbrCoords.push(v.pos_2d);
-      nbrOrders.push(b.order);
-    } else if (b.to === atom.id) {
-      if (u.atomic_num === 6) hasCCNeighbor = true;
-      nbrCoords.push(u.pos_2d);
-      nbrOrders.push(b.order);
+    if (u.atomic_num === 6 && v.atomic_num === 6) {
+      hasCC.add(u.id);
+      hasCC.add(v.id);
+    }
+    if (u.atomic_num === 6) {
+      let cs = nbrCoordsByAtom.get(u.id);
+      let os = nbrOrdersByAtom.get(u.id);
+      if (!cs) { cs = []; nbrCoordsByAtom.set(u.id, cs); }
+      if (!os) { os = []; nbrOrdersByAtom.set(u.id, os); }
+      cs.push(v.pos_2d);
+      os.push(b.order);
+    }
+    if (v.atomic_num === 6) {
+      let cs = nbrCoordsByAtom.get(v.id);
+      let os = nbrOrdersByAtom.get(v.id);
+      if (!cs) { cs = []; nbrCoordsByAtom.set(v.id, cs); }
+      if (!os) { os = []; nbrOrdersByAtom.set(v.id, os); }
+      cs.push(u.pos_2d);
+      os.push(b.order);
     }
   }
 
-  // 卡宾等带孤对电子的缺配位碳
-  if (atom.lone_pairs > 0 && nbrCoords.length <= 2) return true;
-  // 无 C–C 键连接的碳（所有含碳无机物、M–CO/CN 配体与 C1 小分子）
-  if (!hasCCNeighbor) return true;
-  // 无氢双碳无机物（草酸根、氰气、碳化钙等）
-  if (carbonCount === 2 && !hasAnyCH) return true;
-  // 180° 共线碳（累积二烯 =C= 或两键近似 180° 共线）
-  if (nbrCoords.length === 2) {
-    if (nbrOrders.every((o) => o === 2)) return true;
-    const [ax, ay] = atom.pos_2d;
-    const v1x = nbrCoords[0][0] - ax;
-    const v1y = nbrCoords[0][1] - ay;
-    const v2x = nbrCoords[1][0] - ax;
-    const v2y = nbrCoords[1][1] - ay;
-    const l1 = Math.hypot(v1x, v1y);
-    const l2 = Math.hypot(v2x, v2y);
-    if (l1 > 1e-3 && l2 > 1e-3) {
-      const cosAng = (v1x * v2x + v1y * v2y) / (l1 * l2);
-      if (cosAng < -0.96) return true;
+  for (const a of graph.atoms) {
+    if (a.atomic_num !== 6) continue;
+    if (a.formal_charge !== 0 || a.radical_electrons !== 0) {
+      result.add(a.id);
+      continue;
+    }
+    const nbrCoords = nbrCoordsByAtom.get(a.id) ?? [];
+    const nbrOrders = nbrOrdersByAtom.get(a.id) ?? [];
+    if (a.lone_pairs > 0 && nbrCoords.length <= 2) {
+      result.add(a.id);
+      continue;
+    }
+    if (!hasCC.has(a.id)) {
+      result.add(a.id);
+      continue;
+    }
+    if (carbonCount === 2 && !hasAnyCH) {
+      result.add(a.id);
+      continue;
+    }
+    if (nbrCoords.length === 2) {
+      if (nbrOrders.every((o) => o === 2)) {
+        result.add(a.id);
+        continue;
+      }
+      const [ax, ay] = a.pos_2d;
+      const v1x = nbrCoords[0][0] - ax;
+      const v1y = nbrCoords[0][1] - ay;
+      const v2x = nbrCoords[1][0] - ax;
+      const v2y = nbrCoords[1][1] - ay;
+      const l1 = Math.hypot(v1x, v1y);
+      const l2 = Math.hypot(v2x, v2y);
+      if (l1 > 1e-3 && l2 > 1e-3) {
+        const cosAng = (v1x * v2x + v1y * v2y) / (l1 * l2);
+        if (cosAng < -0.96) {
+          result.add(a.id);
+        }
+      }
     }
   }
-  return false;
+
+  return result;
+}
+
+export function shouldForceShowCarbonLabel(graph: ChemGraph, atom: AtomNode): boolean {
+  if (atom.atomic_num !== 6) return false;
+  return buildForceShowCarbonSet(graph).has(atom.id);
 }
 
 /**
@@ -760,7 +797,7 @@ export function expandGraphHydrogensForDisplay(
           return { nbId, sub, size: sub.length, hasRing, curAng, hasImpH, hasNestedHub };
         });
 
-        // 高配位自适应键长：保证正 n 边形相邻配体弦长 >= 1.05 * baseLen
+        // 高配位自适应键长：保证正 n 边形相邻配体弦长 >= 1.05 * baseLen（覆盖 7–10+ 配位）
         const dMin = baseLen * 1.05;
         const baseEffLen =
           totalCoord <= 5
@@ -768,7 +805,7 @@ export function expandGraphHydrogensForDisplay(
             : totalCoord === 6
               ? Math.round(baseLen * 1.05)
               : Math.min(
-                  Math.round(baseLen * 1.8),
+                  Math.round(baseLen * 2.05),
                   Math.max(baseLen, Math.round(dMin / (2 * Math.sin(Math.PI / totalCoord))))
                 );
 
@@ -783,6 +820,7 @@ export function expandGraphHydrogensForDisplay(
 
         // 为可移动邻居分配目标角度
         const assignments = new Map<number, number>();
+        let isXCross4 = false;
         if (lockedNbId !== null) {
           const locked = branchInfo.find((b) => b.nbId === lockedNbId)!;
           const movable = branchInfo
@@ -813,8 +851,17 @@ export function expandGraphHydrogensForDisplay(
               .sort((x, y) => posMap.get(x.nbId)![1] - posMap.get(y.nbId)![1]);
             assignments.set(leaves[0].nbId, -Math.PI / 2);
             assignments.set(leaves[1].nbId, Math.PI / 2);
+          } else if (heavyBranches.length >= 3) {
+            // IUPAC GR-3.2：带多原子延长支链的 4 配位对称季碳（如季戊四醇、3,3-二乙基戊烷）
+            // 整体旋转 45° 为 × 字交叉，并对称外展避开 卐 字风车与基团撞车
+            isXCross4 = true;
+            const slots = [(-3 * Math.PI) / 4, -Math.PI / 4, Math.PI / 4, (3 * Math.PI) / 4];
+            const sorted = [...branchInfo].sort((x, y) => x.curAng - y.curAng);
+            for (let i = 0; i < sorted.length; i++) {
+              assignments.set(sorted[i].nbId, slots[i]);
+            }
           } else {
-            // 纯对称 4 配位（SO₄²⁻、PO₄³⁻、ClO₄⁻、新戊烷、2-溴-2-甲基丙烷等）：标准正交十字
+            // 单原子端基 4 配位（SO₄²⁻、PO₄³⁻、ClO₄⁻、CCl₄、新戊烷、2-溴-2-甲基丙烷等）：标准 + 字正交十字
             const slots = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
             const sorted = [...branchInfo].sort((x, y) => x.curAng - y.curAng);
             for (let i = 0; i < sorted.length; i++) {
@@ -829,7 +876,14 @@ export function expandGraphHydrogensForDisplay(
             assignments.set(sorted[i].nbId, slots[i]);
           }
         } else {
-          // 2/3/5/6/7/8+ 配位等角正多边形辐射
+          // 2/3/5/6/7/8/9/10+ 配位等角正多边形辐射：
+          // - 奇数（5/7/9）与 6 配位（八面体经典投影）：顶点朝上 (-π/2)，保留左右镜像对称轴
+          // - 8/10 等更大偶数配位带延长支链时：错开半步相位 (-π/2 + π/n)，如 8 配位 22.5°、10 配位 18°
+          const hasExtendedArm = branchInfo.some((b) => b.size > 1 || b.hasRing);
+          const startAngle =
+            totalCoord >= 8 && totalCoord % 2 === 0 && hasExtendedArm
+              ? -Math.PI / 2 + Math.PI / totalCoord
+              : -Math.PI / 2;
           const slots =
             totalCoord === 2
               ? (hub.lone_pairs ?? 0) > 0
@@ -839,7 +893,7 @@ export function expandGraphHydrogensForDisplay(
                 ? [-Math.PI / 2, Math.PI / 6, (5 * Math.PI) / 6]
                 : Array.from(
                     { length: n },
-                    (_, i) => -Math.PI / 2 + (2 * Math.PI * i) / totalCoord
+                    (_, i) => startAngle + (2 * Math.PI * i) / totalCoord
                   );
           const sorted = [...branchInfo].sort((x, y) => x.curAng - y.curAng);
           for (let i = 0; i < sorted.length; i++) {
@@ -876,6 +930,38 @@ export function expandGraphHydrogensForDisplay(
             const nx = newNbX + rx * cosD - ry * sinD;
             const ny = newNbY + rx * sinD + ry * cosD;
             posMap.set(wId, [Math.round(nx * 10) / 10, Math.round(ny * 10) / 10]);
+          }
+
+          // × 字 45° 季碳延长臂严格水平对称外展（左两臂 180°、右两臂 0°）：
+          // 消除 OCL 原始输入角微差造成的左右不对称，并将上下成对基团间距从 0.896L 提升至 √2·L ≈ 1.414L
+          if (isXCross4 && b.size >= 2 && !b.hasRing) {
+            const childIds = (adj.get(b.nbId) ?? []).filter((id) => id !== hubId && b.sub.includes(id));
+            if (childIds.length > 0) {
+              const desiredOutAng = Math.cos(targetAng) >= 0 ? 0 : Math.PI;
+              let cdx = 0;
+              let cdy = 0;
+              for (const cid of childIds) {
+                const cp = posMap.get(cid)!;
+                cdx += cp[0] - newNbX;
+                cdy += cp[1] - newNbY;
+              }
+              cdx /= childIds.length;
+              cdy /= childIds.length;
+              if (Math.hypot(cdx, cdy) > 1e-3) {
+                const rotChild = desiredOutAng - Math.atan2(cdy, cdx);
+                const cosR = Math.cos(rotChild);
+                const sinR = Math.sin(rotChild);
+                for (const wId of b.sub) {
+                  if (wId === b.nbId) continue;
+                  const wp = posMap.get(wId)!;
+                  const vx = wp[0] - newNbX;
+                  const vy = wp[1] - newNbY;
+                  const mx = newNbX + vx * cosR - vy * sinR;
+                  const my = newNbY + vx * sinR + vy * cosR;
+                  posMap.set(wId, [Math.round(mx * 10) / 10, Math.round(my * 10) / 10]);
+                }
+              }
+            }
           }
           mutated = true;
         }
