@@ -140,8 +140,8 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     width: 1920px;
     height: 1080px;
     overflow: hidden;
-    background: #0B0F17;
-    color: #F8FAFC;
+    background: #F5F3EE;
+    color: #181715;
     font-family: 'Sarasa UI SC', 'Microsoft YaHei', sans-serif;
   }
 
@@ -150,21 +150,21 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     width: 1920px;
     height: 1080px;
     background:
-      radial-gradient(ellipse 760px 620px at 14% 26%, rgba(200, 35, 27, 0.24) 0%, rgba(200, 35, 27, 0) 68%),
-      radial-gradient(ellipse 840px 700px at 84% 72%, rgba(20, 70, 160, 0.30) 0%, rgba(20, 70, 160, 0) 70%),
-      radial-gradient(ellipse 520px 400px at 56% 12%, rgba(245, 158, 11, 0.10) 0%, rgba(245, 158, 11, 0) 72%),
-      #0B0F17;
+      radial-gradient(ellipse 760px 620px at 14% 26%, rgba(200, 35, 27, 0.08) 0%, rgba(200, 35, 27, 0) 68%),
+      radial-gradient(ellipse 840px 700px at 84% 72%, rgba(20, 70, 160, 0.09) 0%, rgba(20, 70, 160, 0) 70%),
+      radial-gradient(ellipse 520px 400px at 56% 12%, rgba(245, 158, 11, 0.06) 0%, rgba(245, 158, 11, 0) 72%),
+      #F5F3EE;
   }
 
-  /* Subtle precision dot/line grid */
+  /* Subtle precision line grid */
   .grid-overlay {
     position: absolute;
     inset: 0;
     background-image:
-      linear-gradient(rgba(255,255,255,0.036) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,0.036) 1px, transparent 1px);
+      linear-gradient(rgba(24,23,21,0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(24,23,21,0.055) 1px, transparent 1px);
     background-size: 48px 48px;
-    mask-image: radial-gradient(ellipse 92% 90% at 50% 50%, black 40%, transparent 100%);
+    mask-image: radial-gradient(ellipse 96% 94% at 50% 50%, black 50%, transparent 100%);
     pointer-events: none;
   }
 
@@ -173,7 +173,7 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     position: absolute;
     top: 0; left: 0; right: 0;
     height: 6px;
-    background: linear-gradient(90deg, #C8231B 0%, #F59E0B 34%, #1446A0 72%, #0891B2 100%);
+    background: linear-gradient(90deg, #C8231B 0%, #D9480F 34%, #1446A0 72%, #0891B2 100%);
   }
 
   /* Subtle side bar accent */
@@ -181,7 +181,7 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     position: absolute;
     left: 0; top: 6px; bottom: 0;
     width: 10px;
-    background: linear-gradient(180deg, #C8231B 0%, #7F1D1D 52%, #1446A0 100%);
+    background: linear-gradient(180deg, #C8231B 0%, #D9480F 48%, #1446A0 100%);
   }
 
   /* ---- LEFT COLUMN (x: 68..815) ---- */
@@ -205,13 +205,13 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     font-size: 40px;
     font-weight: 800;
     letter-spacing: -0.02em;
-    color: #FFFFFF;
+    color: #181715;
     line-height: 1;
   }
   .ver-pill {
     padding: 6px 13px;
-    background: #FFFFFF;
-    color: #0B0F17;
+    background: #181715;
+    color: #FFFFFF;
     font-size: 19px;
     font-weight: 800;
     letter-spacing: 0.02em;
@@ -226,13 +226,13 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     font-weight: 700;
     border-radius: 3px;
     line-height: 1;
-    box-shadow: 0 4px 16px rgba(200,35,27,0.38);
+    box-shadow: 0 4px 12px rgba(200,35,27,0.22);
   }
   .badge-blue {
-    padding: 7px 14px;
-    background: rgba(20,70,160,0.34);
-    border: 1.5px solid #3B82F6;
-    color: #DBEAFE;
+    padding: 6px 14px;
+    background: #EAF1FF;
+    border: 1.5px solid #1446A0;
+    color: #1446A0;
     font-size: 18px;
     font-weight: 700;
     border-radius: 3px;
@@ -247,35 +247,33 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     font-weight: 800;
     line-height: 1.07;
     letter-spacing: -0.02em;
-    color: #FFFFFF;
-    text-shadow: 0 6px 26px rgba(0,0,0,0.45);
+    color: #181715;
   }
   .title-line-2 {
     font-size: 92px;
     font-weight: 800;
     line-height: 1.08;
     letter-spacing: -0.025em;
-    background: linear-gradient(105deg, #FF5A4E 0%, #FF823A 55%, #FFB347 100%);
+    background: linear-gradient(105deg, #C8231B 0%, #D9480F 65%, #E8590C 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 6px 22px rgba(200, 35, 27, 0.25));
     margin-top: 4px;
   }
   .subtitle {
     margin-top: 22px;
     font-size: 26px;
     font-weight: 600;
-    color: #CBD5E1;
+    color: #47443D;
     letter-spacing: 0.01em;
     display: flex;
     align-items: center;
     gap: 12px;
   }
   .subtitle-dot {
-    width: 8px;
-    height: 8px;
+    width: 9px;
+    height: 9px;
     border-radius: 999px;
-    background: #FF6B5B;
+    background: #C8231B;
     display: inline-block;
     flex-shrink: 0;
   }
@@ -289,17 +287,17 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
   }
   .feat-card {
     position: relative;
-    background: linear-gradient(135deg, rgba(22, 30, 46, 0.94) 0%, rgba(16, 22, 34, 0.92) 100%);
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-left: 5px solid var(--ac, #E03E36);
+    background: #FFFFFF;
+    border: 1.5px solid #D8D3C8;
+    border-left: 5px solid var(--ac, #C8231B);
     padding: 18px 20px 18px 22px;
     border-radius: 4px;
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 8px 20px rgba(24, 23, 21, 0.07);
   }
   .feat-title {
     font-size: 26px;
     font-weight: 800;
-    color: #FFFFFF;
+    color: #181715;
     line-height: 1.18;
     letter-spacing: -0.01em;
   }
@@ -307,7 +305,7 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     margin-top: 6px;
     font-size: 18px;
     font-weight: 600;
-    color: #94A3B8;
+    color: #57534B;
     line-height: 1.25;
   }
   .feat-tag {
@@ -315,9 +313,8 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     right: 14px;
     top: 16px;
     font-size: 13px;
-    font-weight: 700;
-    color: var(--ac, #E03E36);
-    opacity: 0.92;
+    font-weight: 800;
+    color: var(--ac, #C8231B);
     letter-spacing: 0.04em;
   }
 
@@ -327,31 +324,32 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     align-items: center;
     gap: 16px;
     padding: 14px 20px;
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: #FFFFFF;
+    border: 1.5px solid #181715;
     border-radius: 4px;
+    box-shadow: 0 8px 18px rgba(24, 23, 21, 0.08);
     width: fit-content;
   }
   .cta-label {
     font-size: 19px;
     font-weight: 700;
-    color: #94A3B8;
+    color: #57534B;
   }
   .cta-url {
     font-size: 22px;
     font-weight: 800;
-    color: #60A5FA;
+    color: #1446A0;
     letter-spacing: 0.01em;
   }
   .cta-sep {
     width: 1.5px;
     height: 20px;
-    background: rgba(148,163,184,0.35);
+    background: #D8D3C8;
   }
   .cta-lic {
     font-size: 18px;
-    font-weight: 700;
-    color: #E2E8F0;
+    font-weight: 800;
+    color: #181715;
   }
 
   /* ---- RIGHT VISUAL STAGE (x: 858..1860) ---- */
@@ -367,11 +365,11 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     position: absolute;
     border-radius: 6px;
     background: #FFFFFF;
-    border: 2px solid rgba(255, 255, 255, 0.85);
+    border: 2px solid #262522;
     overflow: hidden;
     box-shadow:
-      0 26px 64px rgba(0, 0, 0, 0.58),
-      0 0 0 1px rgba(15, 23, 42, 0.35);
+      0 18px 42px rgba(24, 23, 21, 0.16),
+      0 4px 12px rgba(24, 23, 21, 0.08);
   }
   .shot-label {
     position: absolute;
@@ -382,13 +380,13 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     align-items: center;
     gap: 8px;
     padding: 6px 14px;
-    background: rgba(11, 15, 23, 0.90);
+    background: #181715;
     border: 1.5px solid var(--lc, #C8231B);
     color: #FFFFFF;
     font-size: 17px;
     font-weight: 700;
     border-radius: 3px;
-    box-shadow: 0 6px 18px rgba(0,0,0,0.42);
+    box-shadow: 0 6px 14px rgba(24,23,21,0.22);
     letter-spacing: 0.01em;
   }
   .shot-dot {
@@ -417,7 +415,7 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     top: 0;
     width: 1002px;
     height: 556px;
-    border-color: rgba(255, 255, 255, 0.92);
+    border-color: #262522;
   }
   .hero-split {
     display: flex;
@@ -479,7 +477,8 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     width: 530px;
     height: 292px;
     background: #FFFFFF;
-    border-color: rgba(245, 158, 11, 0.88);
+    border: 2px solid #262522;
+    border-top: 4px solid #C25E00;
   }
   /* Full Macro Lab content crop (05_macro_lab/f_0075.jpg x:312..1448 = 1136px, y:212..710 = 498px) */
   .card-macro img {
@@ -500,7 +499,8 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     top: 584px;
     width: 452px;
     height: 292px;
-    border-color: rgba(236, 72, 153, 0.88);
+    border: 2px solid #262522;
+    border-top: 4px solid #BE185D;
   }
   /* Crop 08b_periodic/f_0040.jpg rows 1..6 (x:216..1518 = 1302px, y:560..878 = 318px) */
   .card-periodic .crop-box {
@@ -551,7 +551,7 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
     <!-- LEFT: Brand + Hook Headline + 2x3 Feature Overview + CTA -->
     <div class="left-col">
       <div class="brand-row">
-        <svg width="62" height="62" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;box-shadow:0 6px 22px rgba(0,0,0,0.45)">
+        <svg width="62" height="62" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;box-shadow:0 6px 16px rgba(24,23,21,0.14)">
           <rect x="0" y="0" width="100" height="100" fill="#FFFFFF"/>
           <rect x="1.5" y="1.5" width="97" height="97" fill="none" stroke="#181715" stroke-width="3"/>
           <polyline points="16.5,67 50,52.5 83.5,67" fill="none" stroke="#000000" stroke-width="9" stroke-linecap="square" stroke-linejoin="miter"/>
@@ -574,32 +574,32 @@ function buildCoverHtml({ heroSrc, macroSrc, periodicSrc }) {
       </div>
 
       <div class="feat-grid">
-        <div class="feat-card" style="--ac:#EF4444">
+        <div class="feat-card" style="--ac:#C8231B">
           <span class="feat-tag">CORE</span>
           <div class="feat-title">自动反应推演</div>
           <div class="feat-sub">产物 · ΔG / 能垒 · 3D TS‡</div>
         </div>
-        <div class="feat-card" style="--ac:#3B82F6">
+        <div class="feat-card" style="--ac:#1446A0">
           <span class="feat-tag">567K</span>
           <div class="feat-title">56.7 万离线库</div>
           <div class="feat-sub">多维筛选 · 中文物态与 GHS</div>
         </div>
-        <div class="feat-card" style="--ac:#F59E0B">
+        <div class="feat-card" style="--ac:#C25E00">
           <span class="feat-tag">ODE</span>
           <div class="feat-title">宏观烧瓶仿真</div>
           <div class="feat-sub">转化率 · 温升曲线 · SOP</div>
         </div>
-        <div class="feat-card" style="--ac:#14B8A6">
+        <div class="feat-card" style="--ac:#0F766E">
           <span class="feat-tag">50+189</span>
           <div class="feat-title">弯箭头与四谱</div>
           <div class="feat-sub">动态机理图谱 · NMR / IR</div>
         </div>
-        <div class="feat-card" style="--ac:#EC4899">
+        <div class="feat-card" style="--ac:#BE185D">
           <span class="feat-tag">AME2020</span>
           <div class="feat-title">异构 · 核 · 周期律</div>
           <div class="feat-sub">图论枚举 · 衰变链 · 热图</div>
         </div>
-        <div class="feat-card" style="--ac:#8B5CF6">
+        <div class="feat-card" style="--ac:#6D28D9">
           <span class="feat-tag">MULTI</span>
           <div class="feat-title">全平台即开即用</div>
           <div class="feat-sub">Win / Mac / Linux / Android</div>
@@ -688,8 +688,8 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
     width: 1440px;
     height: 1080px;
     overflow: hidden;
-    background: #0B0F17;
-    color: #F8FAFC;
+    background: #F5F3EE;
+    color: #181715;
     font-family: 'Sarasa UI SC', 'Microsoft YaHei', sans-serif;
   }
   .canvas {
@@ -697,32 +697,32 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
     width: 1440px;
     height: 1080px;
     background:
-      radial-gradient(ellipse 680px 520px at 16% 20%, rgba(200, 35, 27, 0.25) 0%, rgba(200, 35, 27, 0) 68%),
-      radial-gradient(ellipse 760px 580px at 84% 76%, rgba(20, 70, 160, 0.30) 0%, rgba(20, 70, 160, 0) 70%),
-      radial-gradient(ellipse 460px 360px at 54% 10%, rgba(245, 158, 11, 0.11) 0%, rgba(245, 158, 11, 0) 72%),
-      #0B0F17;
+      radial-gradient(ellipse 680px 520px at 16% 20%, rgba(200, 35, 27, 0.08) 0%, rgba(200, 35, 27, 0) 68%),
+      radial-gradient(ellipse 760px 580px at 84% 76%, rgba(20, 70, 160, 0.09) 0%, rgba(20, 70, 160, 0) 70%),
+      radial-gradient(ellipse 460px 360px at 54% 10%, rgba(245, 158, 11, 0.06) 0%, rgba(245, 158, 11, 0) 72%),
+      #F5F3EE;
   }
   .grid-overlay {
     position: absolute;
     inset: 0;
     background-image:
-      linear-gradient(rgba(255,255,255,0.036) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,0.036) 1px, transparent 1px);
+      linear-gradient(rgba(24,23,21,0.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(24,23,21,0.055) 1px, transparent 1px);
     background-size: 48px 48px;
-    mask-image: radial-gradient(ellipse 94% 92% at 50% 50%, black 42%, transparent 100%);
+    mask-image: radial-gradient(ellipse 96% 94% at 50% 50%, black 50%, transparent 100%);
     pointer-events: none;
   }
   .top-stripe {
     position: absolute;
     top: 0; left: 0; right: 0;
     height: 6px;
-    background: linear-gradient(90deg, #C8231B 0%, #F59E0B 34%, #1446A0 72%, #0891B2 100%);
+    background: linear-gradient(90deg, #C8231B 0%, #D9480F 34%, #1446A0 72%, #0891B2 100%);
   }
   .left-bar {
     position: absolute;
     left: 0; top: 6px; bottom: 0;
     width: 10px;
-    background: linear-gradient(180deg, #C8231B 0%, #7F1D1D 52%, #1446A0 100%);
+    background: linear-gradient(180deg, #C8231B 0%, #D9480F 48%, #1446A0 100%);
   }
 
   /* ---- TOP LEFT COPY (x:54..660, y:48..468) ---- */
@@ -745,13 +745,13 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
     font-size: 34px;
     font-weight: 800;
     letter-spacing: -0.02em;
-    color: #FFFFFF;
+    color: #181715;
     line-height: 1;
   }
   .ver-pill {
     padding: 5px 11px;
-    background: #FFFFFF;
-    color: #0B0F17;
+    background: #181715;
+    color: #FFFFFF;
     font-size: 16px;
     font-weight: 800;
     border-radius: 3px;
@@ -765,13 +765,13 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
     font-weight: 700;
     border-radius: 3px;
     line-height: 1;
-    box-shadow: 0 4px 14px rgba(200,35,27,0.38);
+    box-shadow: 0 4px 12px rgba(200,35,27,0.22);
   }
   .badge-blue {
-    padding: 6px 12px;
-    background: rgba(20,70,160,0.34);
-    border: 1.5px solid #3B82F6;
-    color: #DBEAFE;
+    padding: 5px 12px;
+    background: #EAF1FF;
+    border: 1.5px solid #1446A0;
+    color: #1446A0;
     font-size: 16px;
     font-weight: 700;
     border-radius: 3px;
@@ -782,58 +782,57 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
     font-weight: 800;
     line-height: 1.06;
     letter-spacing: -0.02em;
-    color: #FFFFFF;
-    text-shadow: 0 6px 24px rgba(0,0,0,0.45);
+    color: #181715;
   }
   .title-line-2 {
     font-size: 82px;
     font-weight: 800;
     line-height: 1.07;
     letter-spacing: -0.025em;
-    background: linear-gradient(105deg, #FF5A4E 0%, #FF823A 55%, #FFB347 100%);
+    background: linear-gradient(105deg, #C8231B 0%, #D9480F 65%, #E8590C 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 6px 20px rgba(200, 35, 27, 0.25));
     margin-top: 2px;
   }
   .subtitle {
     margin-top: 14px;
     font-size: 22px;
     font-weight: 600;
-    color: #CBD5E1;
+    color: #47443D;
     display: flex;
     align-items: center;
     gap: 10px;
   }
   .subtitle-dot {
     width: 8px; height: 8px; border-radius: 999px;
-    background: #FF6B5B; display: inline-block; flex-shrink: 0;
+    background: #C8231B; display: inline-block; flex-shrink: 0;
   }
   .bottom-cta {
     display: inline-flex;
     align-items: center;
     gap: 14px;
     padding: 11px 18px;
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid rgba(148, 163, 184, 0.24);
+    background: #FFFFFF;
+    border: 1.5px solid #181715;
     border-radius: 4px;
+    box-shadow: 0 8px 18px rgba(24, 23, 21, 0.08);
     width: fit-content;
   }
-  .cta-label { font-size: 17px; font-weight: 700; color: #94A3B8; }
-  .cta-url { font-size: 20px; font-weight: 800; color: #60A5FA; }
-  .cta-sep { width: 1.5px; height: 18px; background: rgba(148,163,184,0.35); }
-  .cta-lic { font-size: 16px; font-weight: 700; color: #E2E8F0; }
+  .cta-label { font-size: 17px; font-weight: 700; color: #57534B; }
+  .cta-url { font-size: 20px; font-weight: 800; color: #1446A0; }
+  .cta-sep { width: 1.5px; height: 18px; background: #D8D3C8; }
+  .cta-lic { font-size: 16px; font-weight: 800; color: #181715; }
 
   /* ---- SHARED SHOT CARD ---- */
   .shot-card {
     position: absolute;
     border-radius: 6px;
     background: #FFFFFF;
-    border: 2px solid rgba(255, 255, 255, 0.90);
+    border: 2px solid #262522;
     overflow: hidden;
     box-shadow:
-      0 22px 54px rgba(0, 0, 0, 0.56),
-      0 0 0 1px rgba(15, 23, 42, 0.35);
+      0 16px 38px rgba(24, 23, 21, 0.16),
+      0 4px 10px rgba(24, 23, 21, 0.08);
   }
   .shot-label {
     position: absolute;
@@ -843,13 +842,13 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
     align-items: center;
     gap: 7px;
     padding: 5px 12px;
-    background: rgba(11, 15, 23, 0.90);
+    background: #181715;
     border: 1.5px solid var(--lc, #C8231B);
     color: #FFFFFF;
     font-size: 15px;
     font-weight: 700;
     border-radius: 3px;
-    box-shadow: 0 5px 14px rgba(0,0,0,0.42);
+    box-shadow: 0 5px 12px rgba(24,23,21,0.22);
   }
   .shot-dot {
     width: 8px; height: 8px; border-radius: 999px;
@@ -903,28 +902,29 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
   }
   .feat-card {
     position: relative;
-    background: linear-gradient(135deg, rgba(22, 30, 46, 0.95) 0%, rgba(16, 22, 34, 0.92) 100%);
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-left: 5px solid var(--ac, #E03E36);
+    background: #FFFFFF;
+    border: 1.5px solid #D8D3C8;
+    border-left: 5px solid var(--ac, #C8231B);
     padding: 16px 20px 16px 22px;
     border-radius: 4px;
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 8px 20px rgba(24, 23, 21, 0.07);
     display: flex;
     flex-direction: column;
     justify-content: center;
   }
-  .feat-title { font-size: 25px; font-weight: 800; color: #FFFFFF; line-height: 1.15; }
-  .feat-sub { margin-top: 6px; font-size: 18px; font-weight: 600; color: #94A3B8; line-height: 1.2; }
+  .feat-title { font-size: 25px; font-weight: 800; color: #181715; line-height: 1.15; }
+  .feat-sub { margin-top: 6px; font-size: 18px; font-weight: 600; color: #57534B; line-height: 1.2; }
   .feat-tag {
     position: absolute; right: 16px; top: 15px;
-    font-size: 13px; font-weight: 700; color: var(--ac, #E03E36);
+    font-size: 13px; font-weight: 800; color: var(--ac, #C8231B);
     letter-spacing: 0.04em;
   }
 
   /* ---- BOTTOM LEFT MACRO LAB (x:54..752, y:720..1026 => 698×306) ---- */
   .card-macro {
     left: 54px; top: 720px; width: 698px; height: 306px;
-    border-color: rgba(245, 158, 11, 0.88);
+    border: 2px solid #262522;
+    border-top: 4px solid #C25E00;
   }
   .card-macro img {
     width: 1081px; height: 565px;
@@ -934,7 +934,8 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
   /* ---- BOTTOM RIGHT PERIODIC TABLE (x:774..1388, y:720..996 => 614×276, clear of Bilibili badge!) ---- */
   .card-periodic {
     left: 774px; top: 720px; width: 614px; height: 276px;
-    border-color: rgba(236, 72, 153, 0.88);
+    border: 2px solid #262522;
+    border-top: 4px solid #BE185D;
   }
   .card-periodic img {
     width: 830px; height: 434px;
@@ -962,7 +963,7 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
 
     <div class="tl-col">
       <div class="brand-row">
-        <svg width="54" height="54" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;box-shadow:0 6px 20px rgba(0,0,0,0.45)">
+        <svg width="54" height="54" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0;box-shadow:0 6px 16px rgba(24,23,21,0.14)">
           <rect x="0" y="0" width="100" height="100" fill="#FFFFFF"/>
           <rect x="1.5" y="1.5" width="97" height="97" fill="none" stroke="#181715" stroke-width="3"/>
           <polyline points="16.5,67 50,52.5 83.5,67" fill="none" stroke="#000000" stroke-width="9" stroke-linecap="square" stroke-linejoin="miter"/>
@@ -1005,32 +1006,32 @@ function buildCover4x3Html({ heroSrc, macroSrc, periodicSrc }) {
     </div>
 
     <div class="feat-grid">
-      <div class="feat-card" style="--ac:#EF4444">
+      <div class="feat-card" style="--ac:#C8231B">
         <span class="feat-tag">CORE</span>
         <div class="feat-title">自动反应推演</div>
         <div class="feat-sub">产物 · ΔG / 能垒 · 3D TS‡</div>
       </div>
-      <div class="feat-card" style="--ac:#3B82F6">
+      <div class="feat-card" style="--ac:#1446A0">
         <span class="feat-tag">567K</span>
         <div class="feat-title">56.7 万离线库</div>
         <div class="feat-sub">多维筛选 · 中文物态与 GHS</div>
       </div>
-      <div class="feat-card" style="--ac:#F59E0B">
+      <div class="feat-card" style="--ac:#C25E00">
         <span class="feat-tag">ODE</span>
         <div class="feat-title">宏观烧瓶仿真</div>
         <div class="feat-sub">转化率 · 温升曲线 · SOP</div>
       </div>
-      <div class="feat-card" style="--ac:#14B8A6">
+      <div class="feat-card" style="--ac:#0F766E">
         <span class="feat-tag">50+189</span>
         <div class="feat-title">弯箭头与四谱</div>
         <div class="feat-sub">动态机理图谱 · NMR / IR</div>
       </div>
-      <div class="feat-card" style="--ac:#EC4899">
+      <div class="feat-card" style="--ac:#BE185D">
         <span class="feat-tag">AME2020</span>
         <div class="feat-title">异构 · 核 · 周期律</div>
         <div class="feat-sub">图论枚举 · 衰变链 · 热图</div>
       </div>
-      <div class="feat-card" style="--ac:#8B5CF6">
+      <div class="feat-card" style="--ac:#6D28D9">
         <span class="feat-tag">MULTI</span>
         <div class="feat-title">全平台即开即用</div>
         <div class="feat-sub">Win / Mac / Linux / Android</div>
